@@ -112,7 +112,7 @@ const lab = {
     ),
     {
       title: 'Send the static IPs to Larkspur',
-      how: `Private spaces, ${SPACE}, Network, under Static IPs: Mail these addresses. Send them to ${CONTACT}. Larkspur answers in about ten minutes and adds the addresses to its allowlist. Move the clock forward to see the answer in the Inbox.`,
+      how: `Private spaces, ${SPACE}, Network, under Outbound Static IPs: Mail these addresses. Send them to ${CONTACT}. Larkspur answers in about ten minutes and adds the addresses to its allowlist. Move the clock forward to see the answer in the Inbox.`,
       done: partnerOk,
     },
     {

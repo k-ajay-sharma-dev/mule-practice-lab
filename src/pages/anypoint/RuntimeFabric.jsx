@@ -1,12 +1,12 @@
-// Runtime Manager, Runtime Fabrics: the list of fabrics and a fabric page with Nodes, Applications, Associated
-// environments, Ingress, Persistence gateway, Alerts, Events and a kubectl terminal. The rules live in lab/platform-rtf.js.
+// Runtime Manager, Runtime Fabrics: the list of fabrics and a fabric page with Nodes, Applications,
+// Environments, Ingress, Persistence gateway, Alerts, Events and a kubectl terminal. The rules live in lab/platform-rtf.js.
 import { useEffect, useRef, useState } from 'react'
 import { mark, stamp } from '../../lab/platform.js'
 import { addNode, age, cpuText, instanceOf, INSTANCES, kubectl, memText, NAMESPACES, NODE, nodeUse, rtfAlerts, rtfApps, rtfEndpoint, systemPods } from '../../lab/platform-rtf.js'
 import { Btn, Copy, Dot, Errors, Link, Note, SideNav, Table, Tabs } from './parts.jsx'
 import './skins/runtimes.css'
 
-const TABS = ['Nodes', 'Applications', 'Associated environments', 'Ingress', 'Persistence gateway', 'Alerts', 'Events', 'kubectl']
+const TABS = ['Nodes', 'Applications', 'Environments', 'Ingress', 'Persistence gateway', 'Alerts', 'Events', 'kubectl']
 const SEEN = { Nodes: 'rtf-nodes' }
 
 export default function RuntimeFabric({ state, update, place, go, openEnv }) {
@@ -79,7 +79,7 @@ function FabricPage({ state, inst, tab, readOnly, update, go }) {
       <Tabs tabs={TABS} value={tab} onChange={(t) => go({ rtf: inst.name, tab: t })} />
       {tab === 'Nodes' && <NodesTab {...props} />}
       {tab === 'Applications' && <AppsTab {...props} />}
-      {tab === 'Associated environments' && <EnvsTab {...props} />}
+      {tab === 'Environments' && <EnvsTab {...props} />}
       {tab === 'Ingress' && <IngressTab {...props} />}
       {tab === 'Persistence gateway' && <PersistenceTab />}
       {tab === 'Alerts' && <AlertsTab {...props} />}
@@ -210,7 +210,7 @@ function AppsTab({ state, inst, go }) {
   )
 }
 
-// ---------- Associated environments ----------
+// ---------- Environments ----------
 
 function EnvsTab({ state, inst }) {
   return (

@@ -83,12 +83,12 @@ const lab = {
     ),
     {
       title: 'Open the DNS settings of the space',
-      how: `Private spaces from the console menu, ${SPACE}, tab DNS. The list of internal domains is empty.`,
+      how: `Private spaces from the console menu, ${SPACE}, tab Network. Under Internal DNS servers press Configure. The list of internal domains is empty.`,
       done: (s) => Boolean(s.seen[`ps-dns:${SPACE}`]),
     },
     {
       title: 'Forward the company domain',
-      how: `On the DNS tab add the internal domain corp.brightmart.lab with the DNS servers from the mail of the ERP team, 10.20.0.53 and 10.20.0.54. They sit in 10.20.0.0/16, which the VPN already routes.`,
+      how: `Under Internal DNS servers add the internal domain corp.brightmart.lab with the DNS servers from the mail of the ERP team, 10.20.0.53 and 10.20.0.54. They sit in 10.20.0.0/16, which the VPN already routes.`,
       done: dnsOk,
     },
     ask(
@@ -105,7 +105,7 @@ const lab = {
     ),
     {
       title: 'Open the VPN connection',
-      how: `Private spaces, ${SPACE}, tab Private network. Look at ${VPN}: its static routes, the status of both tunnels, and its log.`,
+      how: `Private spaces, ${SPACE}, tab Network. Under Connections open ${VPN} and look at its static routes, the status of both tunnels, and its log.`,
       done: (s) => Boolean(s.seen[`ps-vpn:${SPACE}`]),
     },
     {

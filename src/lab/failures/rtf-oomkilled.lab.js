@@ -45,7 +45,7 @@ const lab = {
   steps: [
     {
       title: 'List the pods of the Sandbox namespace',
-      how: `Runtime Fabric, ${RTF}, kubectl. Run kubectl get pods -n ${NS}. The namespace is the environment ID; Associated environments lists it. Look at STATUS and RESTARTS.`,
+      how: `Runtime Fabric, ${RTF}, kubectl. Run kubectl get pods -n ${NS}. The namespace is the environment ID. The Environments tab lists it. Look at STATUS and RESTARTS.`,
       done: (s) => seen(s, `rtf-pods:${EXPORT}`),
     },
     {

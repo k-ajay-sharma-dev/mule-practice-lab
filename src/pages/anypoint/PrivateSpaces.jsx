@@ -1,5 +1,5 @@
-// CloudHub 2.0 private spaces in Runtime Manager: the list of spaces and a space page with the tabs Network, Private
-// network, Firewall rules, Domains & TLS, DNS and Applications. The rules live in lab/platform-network.js.
+// CloudHub 2.0 private spaces in Runtime Manager: the list of spaces and a space page with the tabs Network, Firewall
+// rules, Domains & TLS, Environments and Applications. The rules live in lab/platform-network.js.
 import { useEffect, useState } from 'react'
 import { mark, stamp } from '../../lab/platform.js'
 import {
@@ -9,10 +9,10 @@ import {
 import { Btn, Copy, Errors, Field, Input, Link, Note, Select, SideNav, Table, Tabs } from './parts.jsx'
 import './skins/runtimes.css'
 
-// The console groups the private network, its connections and the internal DNS servers on the Network tab, then
-// Firewall rules, Domains & TLS and Environments. The lab keeps Private network and DNS as their own tabs, next to Network.
-const TABS = ['Network', 'Private network', 'DNS', 'Firewall rules', 'Domains & TLS', 'Environments', 'Applications']
-const SEEN = { 'Private network': 'ps-vpn', 'Firewall rules': 'ps-fw', DNS: 'ps-dns' }
+// As in the console, the Network tab holds the private network, its Connections and the Internal DNS servers.
+// Opening a VPN connection there marks ps-vpn, and Configure under Internal DNS servers marks ps-dns.
+const TABS = ['Network', 'Firewall rules', 'Domains & TLS', 'Environments', 'Applications']
+const SEEN = { 'Firewall rules': 'ps-fw' }
 
 export default function PrivateSpaces({ state, update, place, go, openEnv }) {
   // a lab without network state shows the console defaults, read only, so nothing changes the outbound IP of its apps
@@ -24,7 +24,7 @@ export default function PrivateSpaces({ state, update, place, go, openEnv }) {
       <SideNav env={state.env} onEnv={openEnv} items={[{ title: 'Runtime Manager' }, ['Private Spaces', 'Private Spaces']]} value="Private Spaces" onPick={() => go({})} />
       <main className="pc-main rt-skin">
         {readOnly && <Note>This lab does not use private networking. The page shows the settings of the practice console and cannot be changed here.</Note>}
-        {space ? <SpacePage key={space.name} state={view} space={space} tab={place.tab ?? 'Network'} readOnly={readOnly} update={update} go={go} /> : <SpaceList state={view} go={go} />}
+        {space ? <SpacePage key={space.name} state={view} space={space} tab={TABS.includes(place.tab) ? place.tab : 'Network'}readOnly={readOnly} update={update} go={go} /> : <SpaceList state={view} go={go} />}
       </main>
     </>
   )
@@ -72,6 +72,7 @@ function SpacePage({ state, space, tab, readOnly, update, go }) {
     if (!readOnly && SEEN[tab]) update((s) => mark(s, `${SEEN[tab]}:${space.name}`))
   }, [space.name, tab, readOnly, update])
   const props = { state, space, readOnly, update }
+  const seen = (key) => !readOnly && update((s) => mark(s, `${key}:${space.name}`))
   return (
     <>
       <p className="pc-crumb">
@@ -85,11 +86,20 @@ function SpacePage({ state, space, tab, readOnly, update, go }) {
         {space.region}. Environments: {space.envs.join(', ')}.
       </p>
       <Tabs tabs={TABS} value={tab} onChange={(t) => go({ space: space.name, tab: t })} />
-      {tab === 'Network' && <NetworkTab {...props} />}
-      {tab === 'Private network' && <PrivateNetworkTab {...props} />}
+      {tab === 'Network' && (
+        <>
+          <NetworkTab {...props} />
+          <ConnectionsSection {...props} seen={seen} />
+          <DnsSection {...props} seen={seen} />
+          <section className="ps-section">
+            <h3>Log</h3>
+            <Log list={space.log} />
+            {!space.log?.length && <p className="pc-dim">No changes yet.</p>}
+          </section>
+        </>
+      )}
       {tab === 'Firewall rules' && <FirewallTab {...props} />}
       {tab === 'Domains & TLS' && <DomainsTab {...props} />}
-      {tab === 'DNS' && <DnsTab {...props} />}
       {tab === 'Environments' && <EnvsTab {...props} />}
       {tab === 'Applications' && <AppsTab {...props} />}
     </>
@@ -123,7 +133,7 @@ function NetworkTab({ state, space, readOnly, update }) {
         <dd>{space.region}</dd>
       </dl>
       <p className="pc-dim">Reserved corporate CIDRs are the ranges of your company network. The platform keeps the space clear of them, so routes to them work.</p>
-      <h3 className="rt-section-title">Static IPs</h3>
+      <h3 className="rt-section-title">Outbound Static IPs</h3>
       <p className="pc-dim">Outbound calls of the apps in this space leave from these public addresses. Give all of them to a partner that allowlists you.</p>
       {!st.enabled ? (
         <div className="ps-row">
@@ -138,7 +148,7 @@ function NetworkTab({ state, space, readOnly, update }) {
         </p>
       ) : (
         <Table
-          heads={['Outbound Static IPs', 'Status', '']}
+          heads={['Address', 'Status', '']}
           rows={ips.map((ip) => (
             <tr key={ip}>
               <td className="pc-mono">{ip}</td>
@@ -153,9 +163,6 @@ function NetworkTab({ state, space, readOnly, update }) {
         />
       )}
       {ips.length > 0 && !readOnly && <MailTool state={state} ips={ips} update={update} />}
-      <h3>Log</h3>
-      <Log list={space.log} />
-      {!space.log?.length && <p className="pc-dim">No changes yet.</p>}
     </section>
   )
 }
@@ -219,17 +226,40 @@ function MailTool({ state, ips, update }) {
   )
 }
 
-// ---------- Private network ----------
+// ---------- Network: Connections ----------
 
-function PrivateNetworkTab({ space, readOnly, update, state }) {
+function ConnectionsSection({ space, readOnly, update, state, seen }) {
+  const [open, setOpen] = useState(null)
+  const toggle = (name) => {
+    setOpen(open === name ? null : name)
+    if (open !== name) seen('ps-vpn')
+  }
   return (
     <section className="ps-section">
       <h3 className="rt-section-title">Connections</h3>
       <h4 className="rt-subhead">VPN</h4>
-      {space.vpns.length === 0 && <p className="pc-dim">No VPN connections.</p>}
-      {space.vpns.map((v) => (
-        <Vpn key={v.name} state={state} space={space} vpn={v} readOnly={readOnly} update={update} />
-      ))}
+      <Table
+        heads={['Name', 'Remote IP address', 'Status']}
+        empty="No VPN connections."
+        rows={space.vpns.map((v) => (
+          <tr key={v.name}>
+            <td>
+              <Link aria-expanded={open === v.name} onClick={() => toggle(v.name)}>
+                {v.name}
+              </Link>
+            </td>
+            <td className="pc-mono">{v.remoteIp}</td>
+            <td>
+              <Status value={v.status} />
+            </td>
+          </tr>
+        ))}
+      />
+      {space.vpns
+        .filter((v) => v.name === open)
+        .map((v) => (
+          <Vpn key={v.name} state={state} space={space} vpn={v} readOnly={readOnly} update={update} />
+        ))}
       <h4 className="rt-subhead">Transit gateway</h4>
       <Table
         heads={['Name', 'Transit gateway ID', 'Status', 'Routes']}
@@ -424,9 +454,10 @@ function DomainsTab({ space }) {
   )
 }
 
-// ---------- DNS ----------
+// ---------- Network: Internal DNS servers ----------
 
-function DnsTab({ state, space, readOnly, update }) {
+function DnsSection({ state, space, readOnly, update, seen }) {
+  const [configure, setConfigure] = useState(false)
   const [domain, setDomain] = useState('')
   const [servers, setServers] = useState('')
   const [errors, setErrors] = useState([])
@@ -440,8 +471,21 @@ function DnsTab({ state, space, readOnly, update }) {
   }
   return (
     <section className="ps-section">
+      <div className="ps-row">
+        <h3 className="rt-section-title">Internal DNS servers</h3>
+        {!configure && !readOnly && (
+          <Btn
+            onClick={() => {
+              setConfigure(true)
+              seen('ps-dns')
+            }}
+          >
+            Configure
+          </Btn>
+        )}
+      </div>
       <p className="pc-dim">Names under an internal domain are sent to your DNS servers, over the VPN or transit gateway, so those servers must be reachable from the space. Every other name goes to the default DNS of the space, which knows public names only.</p>
-      <h3>Internal domains</h3>
+      <h4 className="rt-subhead">Internal domains</h4>
       <Table
         heads={['Domain', 'DNS servers', '']}
         empty="No internal domains. Only public names resolve."
@@ -450,7 +494,7 @@ function DnsTab({ state, space, readOnly, update }) {
             <td className="pc-mono">{z.domain}</td>
             <td className="pc-mono">{z.servers.join(', ')}</td>
             <td>
-              {!readOnly && (
+              {!readOnly && configure && (
                 <Link aria-label={`Remove ${z.domain}`} onClick={() => update((s) => removeInternalDomain(s, space.name, z.domain))}>
                   Remove
                 </Link>
@@ -459,7 +503,7 @@ function DnsTab({ state, space, readOnly, update }) {
           </tr>
         ))}
       />
-      {!readOnly && (
+      {!readOnly && configure && (
         <div className="ps-form">
           <Field label="Domain">
             <Input value={domain} onChange={setDomain} placeholder="corp.example.com" />
@@ -468,6 +512,7 @@ function DnsTab({ state, space, readOnly, update }) {
             <Input value={servers} onChange={setServers} placeholder="10.20.0.53, 10.20.0.54" />
           </Field>
           <div className="ps-row">
+            <Btn onClick={() => setConfigure(false)}>Done</Btn>
             <Btn kind="primary" onClick={add}>
               Add domain
             </Btn>

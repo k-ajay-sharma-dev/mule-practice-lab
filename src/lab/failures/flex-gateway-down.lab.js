@@ -12,9 +12,9 @@ const gw = (s) => gatewayOf(s, FLEX)
 const lab = {
   id: 'p-flex-gateway-down',
   group: 'Runtime Fabric and gateways',
-  title: 'The gateway is Disconnected and the new policy is not there',
+  title: 'The gateway is Not Running and the new policy is not there',
   minutes: 25,
-  scenario: `The Partner Tracking API runs on the Flex Gateway ${FLEX} in the Brightmart data center. The client secret of the Partner Portal leaked and is used from ${LEAK_IP}. At 07:10 the security team added an IP Allowlist with the partner network to the API in API Manager and closed the incident. Since a data center firewall change at 06:30, Runtime Manager shows the gateway Disconnected, but partner traffic still flows. It is 08:20. Find out whether the allowlist works, and make it work.`,
+  scenario: `The Partner Tracking API runs on the Flex Gateway ${FLEX} in the Brightmart data center. The client secret of the Partner Portal leaked and is used from ${LEAK_IP}. At 07:10 the security team added an IP Allowlist with the partner network to the API in API Manager and closed the incident. Since a data center firewall change at 06:30, Runtime Manager shows the gateway as Not Running, but partner traffic still flows. It is 08:20. Find out whether the allowlist works, and make it work.`,
   start() {
     const clock = at(1, 5)
     let s = newPlatform({
@@ -58,8 +58,8 @@ const lab = {
       {
         t: at(1, 8, 12),
         to: OPS,
-        subject: `${FLEX} is Disconnected`,
-        body: `Runtime Manager shows the Flex Gateway ${FLEX} as Disconnected since about 06:31. The firewall team applied change CHG 20417 to the DMZ at 06:30, which allows named destinations only. Partner calls still answer, so nobody was paged. Network operations`,
+        subject: `${FLEX} is Not Running`,
+        body: `Runtime Manager shows the Flex Gateway ${FLEX} as Not Running since about 06:31. The firewall team applied change CHG 20417 to the DMZ at 06:30, which allows named destinations only. Partner calls still answer, so nobody was paged. Network operations`,
         source: 'Network operations',
       },
     )
@@ -69,7 +69,7 @@ const lab = {
     { title: 'Read the mails', how: 'Open the Inbox from the menu under Lab tools. There is one from security and one from network operations.', done: (s) => Boolean(s.seen.inbox) },
     {
       title: `Open ${FLEX}`,
-      how: `Flex Gateway, Flex Gateways, ${FLEX}. Look at the status, the last seen time of the replicas and the note on the Overview. Then open APIs and compare the applied and the latest configuration version.`,
+      how: `Flex Gateway, Omni Gateways, ${FLEX}. Look at the status, the last seen time of the replicas and the note on the Overview. Then open APIs and compare the applied and the latest configuration version.`,
       done: (s) => Boolean(s.seen[`flex:${FLEX}`]),
     },
     ask(
@@ -96,7 +96,7 @@ const lab = {
     },
     {
       title: 'Reconnect the gateway',
-      how: `${FLEX}, Overview, Restart flex-gateway, or move the clock a minute: the agent retries by itself. The status turns Connected and the last seen time is now.`,
+      how: `${FLEX}, Overview, Restart flex-gateway, or move the clock a minute: the agent retries by itself. The status turns Running and the last seen time is now.`,
       done: (s) => gw(s).status === 'Connected' && controlChecks(gw(s)).every((c) => c.allowed) && gw(s).lastSeen >= s.clock - 2 * MINUTE,
     },
     {
@@ -117,15 +117,15 @@ const lab = {
       'Which statement about a Flex Gateway in Connected Mode is right?',
       [
         'Anypoint opens an inbound connection to the gateway on port 8081, so the firewall must allow it',
-        'It needs a registration with flexctl and outbound HTTPS on 443 from every replica to the control plane hosts. Nothing comes in from Anypoint. While disconnected it keeps serving its APIs with the last applied policies and certificates, but new APIs, policy changes and contract changes do not reach it, and Runtime Manager shows it Disconnected',
+        'It needs a registration with flexctl and outbound HTTPS on 443 from every replica to the control plane hosts. Nothing comes in from Anypoint. While disconnected it keeps serving its APIs with the last applied policies and certificates, but new APIs, policy changes and contract changes do not reach it, and Runtime Manager shows it Not Running',
         'When the control plane is unreachable the gateway stops all traffic to be safe',
         'Connected Mode stores the policies on the gateway host as YAML that you edit by hand',
       ],
       1,
-      'A disconnected gateway fails open on configuration: it is safe for availability and unsafe for a security change that is urgent. That is why a Disconnected gateway should alert, and why a security fix is not done until the applied configuration version on the gateway is the latest. Local Mode is the other way round: YAML files on the host and no control plane at all.',
+      'A disconnected gateway fails open on configuration: it is safe for availability and unsafe for a security change that is urgent. That is why a gateway that shows Not Running should alert, and why a security fix is not done until the applied configuration version on the gateway is the latest. Local Mode is the other way round: YAML files on the host and no control plane at all.',
     ),
   ],
-  why: 'In Connected Mode a Flex Gateway calls the Anypoint control plane outbound on port 443: it sends heartbeats, so Runtime Manager shows it Connected with a last seen time, and it pulls the configuration of its APIs from API Manager. A firewall that blocks those hosts leaves the gateway Disconnected. It keeps serving with the configuration it applied last, so traffic flows and nobody notices, but every change in API Manager waits in the control plane. Check the applied configuration version on the gateway after a security change. The control plane hosts of the lab are a short list made for the lab; the real list is on the Flex Gateway prerequisites page. In the lab the agent retries once a lab minute.',
+  why: 'In Connected Mode a Flex Gateway calls the Anypoint control plane outbound on port 443: it sends heartbeats, so Runtime Manager shows it Running with a last seen time, and it pulls the configuration of its APIs from API Manager. A firewall that blocks those hosts cuts the gateway off, and Runtime Manager shows it Not Running. It keeps serving with the configuration it applied last, so traffic flows and nobody notices, but every change in API Manager waits in the control plane. Check the applied configuration version on the gateway after a security change. The control plane hosts of the lab are a short list made for the lab; the real list is on the Flex Gateway prerequisites page. In the lab the agent retries once a lab minute.',
   docs: 'https://docs.mulesoft.com/gateway/latest/',
   solve(start) {
     let s = mark(mark(mark(start, 'inbox'), `flex:${FLEX}`), 'flex-logs')

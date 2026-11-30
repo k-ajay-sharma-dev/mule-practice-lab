@@ -1,4 +1,4 @@
-// Runtime Manager, Flex Gateways: the self-managed gateways, their replicas, the APIs they serve with the configuration
+// Runtime Manager, Omni Gateways: the self-managed gateways, their replicas, the APIs they serve with the configuration
 // version they applied, an Envoy style log, and the outbound firewall rules of their hosts in the data center.
 // The rules live in lab/platform-flex.js; the policy decisions come from lab/engine.js.
 import { useEffect, useMemo, useState } from 'react'
@@ -28,11 +28,11 @@ export default function FlexGateway({ state, update, place, go, openEnv }) {
   }, [placeholder, update])
   const preview = useMemo(() => (readOnly ? previewFlex(state) : null), [readOnly, state])
   const view = readOnly ? preview : placeholder ? upgradeFlex(state) : state
-  const page = place.page ?? 'Flex Gateways'
+  const page = place.page ?? 'Omni Gateways'
   const gw = place.gateway ? gatewayOf(view, place.gateway) : null
   return (
     <>
-      <SideNav env={state.env} onEnv={openEnv} items={[{ title: 'Runtime Manager' }, ['Flex Gateways', 'Flex Gateways']]} value="Flex Gateways" onPick={(p) => go({ page: p, gateway: null })} />
+      <SideNav env={state.env} onEnv={openEnv} items={[{ title: 'Runtime Manager' }, ['Omni Gateways', 'Omni Gateways']]} value="Omni Gateways" onPick={(p) => go({ page: p, gateway: null })} />
       <main className="pc-main rt-skin">
         {readOnly && <Note>This lab does not use Flex Gateway. The page shows the gateway of the practice console and cannot be changed here.</Note>}
         {gw ? (
@@ -49,7 +49,10 @@ export default function FlexGateway({ state, update, place, go, openEnv }) {
 
 const GOOD = ['Connected', 'In sync', 'active', 'Allowed']
 const BAD = ['Disconnected', 'inactive', 'Blocked']
-const Status = ({ value }) => <span className={`fx-status ${GOOD.includes(value) ? 'fx-good' : BAD.includes(value) ? 'fx-bad' : 'fx-idle'}`}>{value}</span>
+// the engine keeps Connected and Disconnected; Runtime Manager shows a gateway or replica as Running or Not Running
+const LABEL = { Connected: 'Running', Disconnected: 'Not Running' }
+const label = (value) => LABEL[value] ?? value
+const Status = ({ value }) => <span className={`fx-status ${GOOD.includes(value) ? 'fx-good' : BAD.includes(value) ? 'fx-bad' : 'fx-idle'}`}>{label(value)}</span>
 
 // a replica counts as connected when it reported in the last two minutes and the gateway is connected
 const replicaUp = (state, gw, r) => state.clock - r.seen <= 2 * 60000 && gw.status === 'Connected'
@@ -63,18 +66,18 @@ function GatewayList({ state, go }) {
   return (
     <>
       <div className="pc-title">
-        <h2>Flex Gateways</h2>
+        <h2>Omni Gateways</h2>
       </div>
       <p className="pc-dim">Self-managed gateways that run on your own Linux hosts, Docker or Kubernetes. In Connected Mode a gateway gets its APIs and policies from API Manager and reports to Runtime Manager.</p>
       <div className="rt-toolbar">
-        <Select value={status} onChange={setStatus} options={[['', 'Any Status'], ...statuses.map((x) => [x, x])]} aria-label="Status" />
+        <Select value={status} onChange={setStatus} options={[['', 'Any Status'], ...statuses.map((x) => [x, label(x)])]} aria-label="Status" />
         <Btn kind="primary" onClick={() => go({ page: 'Add a Flex Gateway' })}>
           + Add Gateway
         </Btn>
       </div>
       <Table
         heads={['Name', 'Status', 'Mode', 'Platform', 'Version', 'Replicas', 'Last seen', 'APIs']}
-        empty={status ? `No Flex Gateways with the status ${status}.` : `No Flex Gateways in ${state.env}.`}
+        empty={status ? `No Omni Gateways with the status ${label(status)}.` : `No Omni Gateways in ${state.env}.`}
         rows={list.map((g) => (
           <tr key={g.name}>
             <td>
@@ -109,7 +112,7 @@ function AddGateway({ state, go }) {
   return (
     <>
       <p className="pc-crumb">
-        <Link onClick={() => go({ page: 'Flex Gateways' })}>Flex Gateways</Link> / Add Gateway
+        <Link onClick={() => go({ page: 'Omni Gateways' })}>Omni Gateways</Link> / Add Gateway
       </p>
       <div className="pc-title">
         <h2>Add Gateway</h2>
@@ -167,7 +170,7 @@ function GatewayPage({ state, gw, tab, readOnly, update, go }) {
   return (
     <>
       <p className="pc-crumb">
-        <Link onClick={() => go({ gateway: null, page: 'Flex Gateways' })}>Flex Gateways</Link> / {gw.name}
+        <Link onClick={() => go({ gateway: null, page: 'Omni Gateways' })}>Omni Gateways</Link> / {gw.name}
       </p>
       <div className="pc-title">
         <h2>{gw.name}</h2>
@@ -304,7 +307,7 @@ function Apis({ state, gw, readOnly, update, go }) {
                 Version {l.v}, from {stamp(l.t)}
               </dd>
             </dl>
-            {!same && <Note>{gw.status === 'Connected' ? 'The gateway applies the latest version on its next poll.' : `Version ${l.v} waits in the control plane. The gateway is ${gw.status} and runs version ${ap?.v ?? 'none'}.`}</Note>}
+            {!same && <Note>{gw.status === 'Connected' ? 'The gateway applies the latest version on its next poll.' : `Version ${l.v} waits in the control plane. The gateway is ${label(gw.status)} and runs version ${ap?.v ?? 'none'}.`}</Note>}
             <h4 className="fx-h4">Policies the gateway runs, in order</h4>
             <PolicyList policies={ap?.policies ?? []} />
             {!same && (

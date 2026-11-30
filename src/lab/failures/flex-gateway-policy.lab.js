@@ -79,7 +79,7 @@ const lab = {
     { title: 'Read the mail of the partner', how: 'Open the Inbox from the menu under Lab tools. Read the mail of the identity team as well.', done: (s) => Boolean(s.seen.inbox) },
     {
       title: `Open the logs of ${FLEX}`,
-      how: `Flex Gateway, Flex Gateways, ${FLEX}, Logs. Look at the access lines of /partner-shipments and the jwt-validation-flex lines before them.`,
+      how: `Flex Gateway, Omni Gateways, ${FLEX}, Logs. Look at the access lines of /partner-shipments and the jwt-validation-flex lines before them.`,
       done: (s) => Boolean(s.seen['flex-logs']),
     },
     {
