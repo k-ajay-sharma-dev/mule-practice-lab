@@ -756,8 +756,8 @@ function Alerts({ state, update }) {
   return (
     <>
       <div className="pc-bar">
-        <Btn kind="primary" onClick={() => setCreating(true)}>
-          + Create Alert
+        <Btn kind="primary" aria-label="Create a new alert" title="Create a new alert" onClick={() => setCreating(true)}>
+          +
         </Btn>
       </div>
       <Table

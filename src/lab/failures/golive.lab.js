@@ -346,7 +346,7 @@ const part1 = {
     ),
     {
       title: 'Alert on failed deployments',
-      how: `Runtime Manager, Alerts, Create Alert. Severity Critical, application All, condition Deployment failure, recipients ${OPS}. Then Monitoring, Alerts, Create Alert for ${KV_APP}: Message Error Count Above 0 to dba-team@brightmart.example.`,
+      how: `Runtime Manager, Alerts, the blue plus icon (+). Severity Critical, application All, condition Deployment failure, recipients ${OPS}. Then Monitoring, Alerts, Create Alert for ${KV_APP}: Message Error Count Above 0 to dba-team@brightmart.example.`,
       done: (s) => s.rmAlerts.some((a) => a.enabled && a.env === 'Sandbox' && a.app === 'All' && a.condition === 'Deployment failure' && String(a.recipients ?? '').includes(OPS)) && alerted(s, KV_APP, 'dba-team@brightmart.example'),
     },
   ],
