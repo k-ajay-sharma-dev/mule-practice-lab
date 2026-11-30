@@ -604,6 +604,10 @@ const attack = {
   },
 }
 
+// the app made from the shipments-eapi file, whatever name it was given; a running one first
+const shipApps = (s) => s.apps.filter((a) => a.pkg === 'shipments-eapi' || a.name === 'shipments-eapi')
+const shipApp = (s) => shipApps(s).find((a) => a.status === 'Running') ?? shipApps(s).at(-1)
+
 const badDeploy = {
   id: 'p-api-deploy',
   group: 'API operations',
@@ -614,10 +618,10 @@ const badDeploy = {
   steps: [
     { title: 'Create a Deployment failure alert', how: 'Runtime Manager, Alerts, Create Alert. Condition Deployment failure, for all applications.', done: (s) => s.rmAlerts.some((a) => a.condition === 'Deployment failure' && a.recipients) },
     { title: 'Deploy without properties', how: 'Runtime Manager, Deploy application. Name shipments-eapi, choose the file, no properties, Deploy Application.', done: (s) => s.apps.some((a) => a.error) || Boolean(s.mail.length) },
-    { title: 'Read the mail and the logs', how: 'The Inbox has the alert. The log of the application names the property.', done: (s) => Boolean(s.seen.inbox) && Boolean(s.seen['logs:shipments-eapi']) },
+    { title: 'Read the mail and the logs', how: 'The Inbox has the alert. The log of the application names the property.', done: (s) => Boolean(s.seen.inbox) && shipApps(s).some((a) => s.seen[`logs:${a.name}`]) },
     ask('Read the error', 'Which property is missing?', ['db.host', 'partner.url', 'api.id', 'http.port'], 1, 'Mule checks every ${...} placeholder when the application starts, so a missing value stops the deployment.'),
-    { title: 'Add it and deploy again', how: 'Settings, Properties, partner.url is https://partner.brightmart.lab/shipments, Apply Changes.', done: (s) => app(s, 'shipments-eapi')?.status === 'Running' && propsValue(app(s, 'shipments-eapi'), 'partner.url') === 'https://partner.brightmart.lab/shipments' },
-    { title: 'Call it', how: 'API client, GET /shipments, 200.', done: (s) => called(s, 'shipments-eapi', 200) },
+    { title: 'Add it and deploy again', how: 'Settings, Properties, partner.url is https://partner.brightmart.lab/shipments, Apply Changes.', done: (s) => shipApp(s)?.status === 'Running' && propsValue(shipApp(s), 'partner.url') === 'https://partner.brightmart.lab/shipments' },
+    { title: 'Call it', how: 'API client, GET /shipments, 200.', done: (s) => shipApps(s).some((a) => called(s, a.name, 200)) },
   ],
   why: 'A missing property fails at start and not at the first call, which is why a deployment alert finds it at once.',
   docs: `${CH2}ch2-config-app-alerts`,

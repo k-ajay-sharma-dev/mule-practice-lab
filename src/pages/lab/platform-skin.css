@@ -1443,3 +1443,8 @@
   white-space: nowrap;
   cursor: pointer;
 }
+/* the step count stays on one line; the read controls move to the next line when the panel is narrow */
+.pl-guide-bar > .pc-grow,
+.pl-guide-bar > .pl-grow {
+  white-space: nowrap;
+}
