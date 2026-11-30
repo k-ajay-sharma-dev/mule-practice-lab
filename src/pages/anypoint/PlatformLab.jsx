@@ -3,7 +3,7 @@ import { labDone, PLATFORM_LABS, stepDone } from '../../lab/platform-labs.js'
 import AnypointConsole from './AnypointConsole.jsx'
 import { Btn, Copy } from './parts.jsx'
 import ExplainAloud, { talkingPoints } from '../lab/ExplainAloud.jsx'
-import ReadAloud, { useSpeech } from '../lab/ReadAloud.jsx'
+import ReadAloud, { readAuto, saveAuto, useAutoRead, useSpeech } from '../lab/ReadAloud.jsx'
 import { setHideHow, useHideHow } from '../lab/lab-prefs.js'
 import { labPointsFor, recordDrill } from '../../store/lab-points.js'
 import { noteSolve } from '../../store/solves.js'
@@ -227,6 +227,8 @@ function Guide({ lab, state, answers, finished, gaveUp, onAnswer, onRestart, onE
   const box = useRef(null)
   const speech = useSpeech()
   const reading = readingOf(lab, shown, hideHow && !done[shown] && !howShown[shown], finished)
+  const [auto, setAuto] = useState(readAuto)
+  useAutoRead(speech, { lab: lab.id, step: finished ? -1 : current, text: readingOf(lab, current, hideHow && !howShown[current], false).text, on: auto })
   useEffect(() => {
     setOpen(null)
     const aside = box.current?.parentElement
@@ -248,7 +250,7 @@ function Guide({ lab, state, answers, finished, gaveUp, onAnswer, onRestart, onE
         <p className="pc-dim pc-grow">
           {count} of {done.length} steps
         </p>
-        <ReadAloud speech={speech} text={reading.text} label={reading.label} />
+        <ReadAloud speech={speech} text={reading.text} label={reading.label} auto={auto} onAuto={(on) => (setAuto(on), saveAuto(on), on || speech.stop())} />
         <label className="pc-dim pl-hide-how">
           <input type="checkbox" checked={hideHow} onChange={(e) => setHideHow(e.target.checked)} /> Hide the how text
         </label>

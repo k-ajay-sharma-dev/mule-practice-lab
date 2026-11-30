@@ -23,10 +23,14 @@ function saveRate(n) {
   }
 }
 
-// an English voice on this computer if there is one: it works offline and keeps the text in the browser
+// The voices only say their name, not who speaks: these names are women's voices of Windows, macOS, Edge and Chrome.
+const FEMALE = /zira|aria|jenny|michelle|sonia|libby|natasha|clara|emma|ava|samantha|victoria|karen|moira|tessa|fiona|susan|hazel|heera|serena|allison|female|woman/i
+// An English woman's voice on this computer if there is one (it works offline and keeps the text in the browser), then
+// one online, then any English voice.
 function pickVoice() {
   const voices = window.speechSynthesis.getVoices().filter((v) => /^en\b|^en-/i.test(v.lang))
-  return voices.find((v) => v.localService && v.default) ?? voices.find((v) => v.localService) ?? voices[0] ?? null
+  const woman = voices.filter((v) => FEMALE.test(v.name))
+  return woman.find((v) => v.localService) ?? woman[0] ?? voices.find((v) => v.localService && v.default) ?? voices.find((v) => v.localService) ?? voices[0] ?? null
 }
 
 // sentences of at most about 200 characters, so no single utterance runs long
@@ -36,7 +40,8 @@ export function sentencesOf(text) {
     .replace(/\s+/g, ' ')
     .trim()
   if (!clean) return []
-  const parts = clean.match(/[^.!?]+[.!?]+(?=\s|$)|[^.!?]+$/g) ?? [clean]
+  // a sentence ends at . ! or ? before a space, so names like ines.park stay whole
+  const parts = clean.split(/(?<=[.!?])\s+/)
   const out = []
   for (const p of parts.map((x) => x.trim()).filter(Boolean)) {
     if (p.length <= 200) out.push(p)
@@ -66,7 +71,8 @@ export function useSpeech() {
     if (canSpeak) window.speechSynthesis.cancel()
     setSpeaking(false)
   }
-  function speak(text) {
+  // `onDone` runs when the whole text was read, not when it was stopped
+  function speak(text, onDone) {
     if (!canSpeak) return
     stop()
     const parts = sentencesOf(text)
@@ -79,7 +85,12 @@ export function useSpeech() {
       if (voice) u.voice = voice
       u.lang = voice?.lang ?? 'en-US'
       u.rate = rate
-      if (i === parts.length - 1) u.onend = () => run.current === mine && setSpeaking(false)
+      if (i === parts.length - 1)
+        u.onend = () => {
+          if (run.current !== mine) return
+          setSpeaking(false)
+          onDone?.()
+        }
       u.onerror = () => run.current === mine && setSpeaking(false)
       window.speechSynthesis.speak(u)
     })
@@ -91,8 +102,62 @@ export function useSpeech() {
   return { speaking, speak, stop, rate, setRate }
 }
 
-// The button and the speed. `text` is what to read now; `label` says what it is.
-export default function ReadAloud({ speech, text, label = 'Read aloud' }) {
+// ---------- auto read ----------
+
+const AUTO_KEY = 'pl.readAuto'
+const FIRST_MS = 10000 // after the lab opens
+const NEXT_MS = 5000 // after a step is done
+const REPEAT_MS = 60000 // after the last reading of a step that is still not done
+export function readAuto() {
+  try {
+    return localStorage.getItem(AUTO_KEY) !== 'off'
+  } catch {
+    return true
+  }
+}
+export function saveAuto(on) {
+  try {
+    localStorage.setItem(AUTO_KEY, on ? 'on' : 'off')
+  } catch {
+    // storage blocked: the choice lasts for this visit
+  }
+}
+
+// Reads the current step by itself: 10 seconds after the lab opens, 5 seconds after a step is done, and again a minute
+// after each reading while the step is still not done. Stop ends the repeats of that step; the next step starts again.
+export function useAutoRead(speech, { lab, step, text, on }) {
+  const latest = useRef({ speech, text })
+  latest.current = { speech, text }
+  const last = useRef(null) // the lab and step of the last time this ran
+  useEffect(() => {
+    if (!canSpeak || !on || step < 0) return undefined
+    let timer
+    let gone = false
+    const read = () => {
+      if (gone) return
+      // a tab in the background waits for its next turn instead of talking
+      if (document.hidden) {
+        timer = setTimeout(read, REPEAT_MS)
+        return
+      }
+      latest.current.speech.speak(latest.current.text, () => {
+        if (!gone) timer = setTimeout(read, REPEAT_MS)
+      })
+    }
+    // 5 seconds only when a step of the same lab is now done; opening or reopening a lab waits 10
+    const advanced = last.current?.lab === lab && step > last.current.step
+    last.current = { lab, step }
+    timer = setTimeout(read, advanced ? NEXT_MS : FIRST_MS)
+    return () => {
+      gone = true
+      clearTimeout(timer)
+    }
+  }, [lab, step, on])
+}
+
+// The button and the speed. `text` is what to read now; `label` says what it is. `auto` and `onAuto` show the switch
+// of the auto read.
+export default function ReadAloud({ speech, text, label = 'Read aloud', auto, onAuto }) {
   if (!canSpeak) return null
   const { speaking, speak, stop, rate, setRate } = speech
   return (
@@ -113,6 +178,11 @@ export default function ReadAloud({ speech, text, label = 'Read aloud' }) {
           </option>
         ))}
       </select>
+      {onAuto && (
+        <label className="pc-dim pl-read-auto" title="Reads the current step 10 seconds after the lab opens, 5 seconds after each step is done, and again every minute while it is not done">
+          <input type="checkbox" checked={auto} onChange={(e) => onAuto(e.target.checked)} /> Auto read
+        </label>
+      )}
     </span>
   )
 }

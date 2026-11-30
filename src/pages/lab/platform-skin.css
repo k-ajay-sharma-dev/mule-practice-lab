@@ -1432,6 +1432,14 @@
 }
 
 /* read aloud in the step panel: the browser voice reads the open step (ReadAloud.jsx) */
-.pl-read { display: inline-flex; align-items: center; gap: 4px; }
+.pl-read { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .pl-read-btn { white-space: nowrap; }
 .pl-read-rate { padding: 3px 4px; border: 1px solid var(--pc-line, #c9cdd6); border-radius: 4px; background: var(--pc-bg, #fff); color: var(--pc-text, inherit); font: inherit; font-size: 12px; }
+.pl-read-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
