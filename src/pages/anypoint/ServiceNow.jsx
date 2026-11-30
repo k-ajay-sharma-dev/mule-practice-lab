@@ -23,7 +23,7 @@ const LABELS = {
   number: 'Number', opened_at: 'Opened', short_description: 'Short description', description: 'Description', caller_id: 'Caller', category: 'Category', impact: 'Impact', urgency: 'Urgency', priority: 'Priority', state: 'State',
   assignment_group: 'Assignment group', assigned_to: 'Assigned to', cmdb_ci: 'Configuration item', correlation_id: 'Correlation ID', correlation_display: 'Correlation display', close_code: 'Resolution code', close_notes: 'Resolution notes', work_notes: 'Work notes',
   sys_id: 'Sys ID', sys_created_on: 'Created', sys_created_by: 'Created by', sys_updated_on: 'Updated', sys_updated_by: 'Updated by', sys_mod_count: 'Updates',
-  user_name: 'User ID', first_name: 'First name', last_name: 'Last name', name: 'Name', email: 'Email', active: 'Active', web_service_access_only: 'Web service access only', internal_integration_user: 'Internal Integration User', locked_out: 'Locked out', roles: 'Roles',
+  user_name: 'User ID', first_name: 'Given name', last_name: 'Family name', name: 'Name', email: 'Email', active: 'Active', web_service_access_only: 'Web service access only', internal_integration_user: 'Internal Integration User', locked_out: 'Locked out', roles: 'Roles',
   sys_class_name: 'Class', support_group: 'Support group', operational_status: 'Operational status', location: 'Location',
 }
 const label = (f) => LABELS[f] ?? f
@@ -531,7 +531,7 @@ function UserExtras({ y, act, say, user, now }) {
         </div>
       </section>
       <section className="sn-section">
-        <h3>Set password</h3>
+        <h3>Set Password</h3>
         <div className="sn-row">
           <input className="sn-input" type="password" autoComplete="new-password" aria-label="New password" value={pw} onChange={(e) => setPw(e.target.value)} />
           <Btn kind="primary" disabled={!pw} onClick={() => (say(act((s) => sn.setUserFields(s, user.user_name, { password: pw })), 'Password saved'), setPw(''))}>
@@ -803,6 +803,9 @@ function Explorer({ y, act }) {
 
 // ---------- rate limits, OAuth, transform maps ----------
 
+// the engine keeps User, Role and All users; the form shows the names of the real Apply to choices
+const APPLY_TO = { User: 'Single user', Role: 'Users with role', 'All users': 'All users' }
+
 function RateRules({ y, state, act, say, msg }) {
   const blank = { sys_id: '', name: '', type: 'User', who: '', limit: '1000', active: true }
   const [d, setD] = useState(null)
@@ -815,12 +818,12 @@ function RateRules({ y, state, act, say, msg }) {
       <Msg msg={msg} />
       <p className="sn-dim">A rule counts the REST requests of a user per hour. Past the limit the instance answers 429 Too Many Requests until the hour resets. Every answer carries X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset. A rule for a user wins over one for a role, which wins over All users.</p>
       <Table
-        heads={['Name', 'REST API', 'Applies to', 'User or role', 'Rate limit per hour', 'Active', '']}
+        heads={['Name', 'REST API', 'Apply to', 'User or role', 'Request limit per hour', 'Active', '']}
         rows={y.rateRules.map((r) => (
           <tr key={r.sys_id}>
             <td>{r.name}</td>
             <td>{r.resource}</td>
-            <td>{r.type}</td>
+            <td>{APPLY_TO[r.type] ?? r.type}</td>
             <td>{r.who}</td>
             <td>{r.limit}</td>
             <td>{String(r.active)}</td>
@@ -838,11 +841,11 @@ function RateRules({ y, state, act, say, msg }) {
           <Box checked={d.active} onChange={(v) => setD({ ...d, active: v })}>
             Active
           </Box>
-          <Field label="Rate limit per hour">
+          <Field label="Request limit per hour">
             <Txt value={d.limit} onChange={(v) => setD({ ...d, limit: v })} inputMode="numeric" />
           </Field>
-          <Field label="Applies to">
-            <Sel value={d.type} onChange={(v) => setD({ ...d, type: v, who: '' })} options={['User', 'Role', 'All users']} />
+          <Field label="Apply to">
+            <Sel value={d.type} onChange={(v) => setD({ ...d, type: v, who: '' })} options={Object.entries(APPLY_TO)} />
           </Field>
           {d.type !== 'All users' && (
             <Field label={d.type}>

@@ -250,7 +250,7 @@ const lab = {
     },
     {
       title: 'Create the integration user in ServiceNow',
-      how: `ServiceNow from the console menu, User Administration, Users, New. User ID ${SVC}, First name Store, Last name Incidents, check Web service access only, Submit. Open the user: under Roles add ${REST_ROLE} and ${WRITE_ROLE}, and under Set password give it a password of yours. No itil, no admin: ${WRITE_ROLE} reads and writes incidents, and ${REST_ROLE} lets it call the REST API.`,
+      how: `ServiceNow from the console menu, User Administration, Users, New. User ID ${SVC}, Given name Store, Family name Incidents, check Web service access only, Submit. Open the user: under Roles add ${REST_ROLE} and ${WRITE_ROLE}, and under Set Password give it a password of yours. No itil, no admin: ${WRITE_ROLE} reads and writes incidents, and ${REST_ROLE} lets it call the REST API.`,
       done: userOk,
     },
     {
@@ -297,7 +297,7 @@ const lab = {
     },
     {
       title: 'Fix the limit for the integration user and replay',
-      how: `The ServiceNow team keeps the role rule for people and their scripts, and agrees to ${USER_LIMIT} requests an hour for ${SVC}: a rule for a user wins over a rule for a role. Rate Limit Rules, New: Name Store incident integration, Applies to User, User ${SVC}, Rate limit per hour ${USER_LIMIT}, Active, Submit. Do not change the role rule. Then Runtime Manager, ${SN_PKG}, Schedules, select ${SN_REPLAY}, Run. Move the clock 1 minute: the Subscriber sends each alert, the first opens one incident for ${KEY2} and the rest are work notes on it, and both queues are empty.`,
+      how: `The ServiceNow team keeps the role rule for people and their scripts, and agrees to ${USER_LIMIT} requests an hour for ${SVC}: a rule for a user wins over a rule for a role. Rate Limit Rules, New: Name Store incident integration, Apply to Single user, User ${SVC}, Request limit per hour ${USER_LIMIT}, Active, Submit. Do not change the role rule. Then Runtime Manager, ${SN_PKG}, Schedules, select ${SN_REPLAY}, Run. Move the clock 1 minute: the Subscriber sends each alert, the first opens one incident for ${KEY2} and the rest are work notes on it, and both queues are empty.`,
       done: (s) => {
         const r = replayOf(s)
         const saved = ruleSavedAt(s)

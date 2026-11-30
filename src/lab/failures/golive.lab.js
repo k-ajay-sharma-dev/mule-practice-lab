@@ -1717,7 +1717,7 @@ const part6 = {
     ),
     {
       title: `ServiceNow: the web service user ${SN_SVC}`,
-      how: `ServiceNow from the console menu, User Administration, Users, New: User ID ${SN_SVC}, First name Brightmart, Last name WMS Alerts, Web service access only, Submit. Open it, Roles: add ${SN_REST_ROLE} and sn_incident_write, no admin, no itil. Set password ${SN_PASSWORD}, Save.`,
+      how: `ServiceNow from the console menu, User Administration, Users, New: User ID ${SN_SVC}, Given name Brightmart, Family name WMS Alerts, Web service access only, Submit. Open it, Roles: add ${SN_REST_ROLE} and sn_incident_write, no admin, no itil. Set Password ${SN_PASSWORD}, Save.`,
       done: p6.snUserOk,
     },
     {

@@ -62,7 +62,7 @@ const lab = {
     { title: 'Read the request', how: 'Open the Inbox from the top bar and read the mail of warehouse operations. Note the user, the group, the rule for repeats and who gets the alert.', done: (s) => Boolean(s.seen.inbox) },
     {
       title: 'Create the integration user',
-      how: `ServiceNow from the console menu, User Administration, Users, New. User ID ${SVC}, First name Brightmart, Last name WMS Alerts, tick Web service access only, and Submit.`,
+      how: `ServiceNow from the console menu, User Administration, Users, New. User ID ${SVC}, Given name Brightmart, Family name WMS Alerts, tick Web service access only, and Submit.`,
       done: userOk,
     },
     {
@@ -84,7 +84,7 @@ const lab = {
     ),
     {
       title: 'Give the app a credential',
-      how: `Basic: open ${SVC}, Set password, enter a password of at least 8 characters and Save. OAuth: System OAuth, Application Registry, New, Create an OAuth API endpoint for external clients, Name WMS bridge, OAuth application user ${SVC}, Submit, and copy the Client ID and Client Secret it shows once.`,
+      how: `Basic: open ${SVC}, Set Password, enter a password of at least 8 characters and Save. OAuth: System OAuth, Application Registry, New, Create an OAuth API endpoint for external clients, Name WMS bridge, OAuth application user ${SVC}, Submit, and copy the Client ID and Client Secret it shows once.`,
       done: credOk,
     },
     ask(

@@ -720,7 +720,7 @@ export const saveRateRule = (state, rule) =>
   edit(state, (s, y, now) => {
     const limit = Number(rule.limit)
     if (!word(rule.name)) return { error: 'Name is mandatory' }
-    if (!(limit >= 1)) return { error: 'Rate limit per hour must be 1 or more' }
+    if (!(limit >= 1)) return { error: 'Request limit per hour must be 1 or more' }
     if (!['User', 'Role', 'All users'].includes(rule.type)) return { error: 'Pick who the rule applies to' }
     if (rule.type === 'User' && !userOf(y, rule.who)) return { error: `No user ${word(rule.who)}` }
     if (rule.type === 'Role' && !ROLES[rule.who]) return { error: `No role ${word(rule.who)}` }
