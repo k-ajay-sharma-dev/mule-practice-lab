@@ -484,9 +484,9 @@ function Report({ y, act, go, r }) {
   const save = (
     <div className="wd-row">
       <Btn kind="primary" onClick={() => setM(act((s) => editReport(s, r.name, def)))}>
-        Save
+        OK
       </Btn>
-      <small className="pc-dim">Save keeps the changes on Columns, Share and Advanced together.</small>
+      <small className="pc-dim">OK keeps the changes on Columns, Share and Advanced together.</small>
     </div>
   )
   return (
@@ -884,7 +884,7 @@ function GroupCard({ y, name, g, act, setM }) {
         ))}
       />
       <Btn kind="primary" onClick={save}>
-        Save permissions
+        OK
       </Btn>
     </section>
   )

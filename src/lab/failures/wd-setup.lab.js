@@ -105,12 +105,12 @@ const lab = {
     ),
     {
       title: 'Create the security group',
-      how: `Workday, Security groups, Create Security Group: name ${GROUP}, tick ${ISU}, OK. Under Domain security policies of the group tick Get for the three domains of the answer before and Save permissions. The changes wait as pending: enter a comment under Activate Pending Security Policy Changes and press Activate.`,
+      how: `Workday, Security groups, Create Security Group: name ${GROUP}, tick ${ISU}, OK. Under Domain security policies of the group tick Get for the three domains of the answer before and press OK. The changes wait as pending: enter a comment under Activate Pending Security Policy Changes and press Activate.`,
       done: groupOk,
     },
     {
       title: 'Build the report',
-      how: `Workday, Custom reports, Create Custom Report: name ${REPORT}, data source All Active Workers, Create. Tick the fields Employee_ID, Worker, Email, Location and Last_Functionally_Updated, tick Enable As Web Service and share with ${GROUP}, Save. Under Prompts add Updated_From (Last_Functionally_Updated, From) and Updated_To (same field, To). Web service URLs shows the RaaS URL with the owner ${SCREEN_USER}.`,
+      how: `Workday, Custom reports, Create Custom Report: name ${REPORT}, data source All Active Workers, Create. Tick the fields Employee_ID, Worker, Email, Location and Last_Functionally_Updated, tick Enable As Web Service and share with ${GROUP}, OK. Under Prompts add Updated_From (Last_Functionally_Updated, From) and Updated_To (same field, To). Web service URLs shows the RaaS URL with the owner ${SCREEN_USER}.`,
       done: reportOk,
     },
     {

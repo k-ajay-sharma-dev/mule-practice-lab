@@ -285,12 +285,12 @@ const lab = {
     },
     {
       title: 'Give it read access to the report fields only',
-      how: `Workday, Security groups, Create Security Group: name ${GROUP}, tick ${ISU}, OK. Under Domain security policies tick Get for ${DOMAINS.PUBLIC}, ${DOMAINS.STAFFING} and ${DOMAINS.CONTACT}, Save permissions. Then enter a comment under Activate Pending Security Policy Changes and press Activate.`,
+      how: `Workday, Security groups, Create Security Group: name ${GROUP}, tick ${ISU}, OK. Under Domain security policies tick Get for ${DOMAINS.PUBLIC}, ${DOMAINS.STAFFING} and ${DOMAINS.CONTACT}, OK. Then enter a comment under Activate Pending Security Policy Changes and press Activate.`,
       done: groupOk,
     },
     {
       title: 'Build the RaaS report',
-      how: `Workday, Custom reports, Create Custom Report: name ${REPORT}, data source All Active Workers, Create. Tick ${FIELDS.join(', ')}, tick Enable As Web Service, share with ${GROUP}, Save. Under Prompts add Updated_From (Last_Functionally_Updated, From) and Updated_To (same field, To). Web service URLs shows the owner ${SCREEN_USER} for raas.owner.`,
+      how: `Workday, Custom reports, Create Custom Report: name ${REPORT}, data source All Active Workers, Create. Tick ${FIELDS.join(', ')}, tick Enable As Web Service, share with ${GROUP}, OK. Under Prompts add Updated_From (Last_Functionally_Updated, From) and Updated_To (same field, To). Web service URLs shows the owner ${SCREEN_USER} for raas.owner.`,
       done: reportOk,
     },
     {

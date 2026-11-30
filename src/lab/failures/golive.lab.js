@@ -1690,12 +1690,12 @@ const part6 = {
     { title: 'Read the handover of the HR, service and commerce systems', how: 'Open the Inbox from the menu under Lab tools. Note the users, groups, roles, report fields and alert addresses.', done: (s) => Boolean(s.seen.inbox) },
     {
       title: `Workday: the ISU ${WD_ISU} and its security group`,
-      how: `Workday from the console menu, Integration system users, Create Integration System User: ${WD_ISU}, password ${WD_PASSWORD}, Require New Password at Next Sign In unticked, Do Not Allow UI Sessions ticked. Password rules: tick ${WD_ISU} under System Users exempt from password expiration, Save. Security groups, Create Security Group ${WD_GROUP} with ${WD_ISU}; tick Get on Worker Data: Public Worker Reports, Worker Data: Staffing and Person Data: Work Contact Information, Save permissions, then Activate Pending Security Policy Changes with a comment.`,
+      how: `Workday from the console menu, Integration system users, Create Integration System User: ${WD_ISU}, password ${WD_PASSWORD}, Require New Password at Next Sign In unticked, Do Not Allow UI Sessions ticked. Password rules: tick ${WD_ISU} under System Users exempt from password expiration, Save. Security groups, Create Security Group ${WD_GROUP} with ${WD_ISU}; tick Get on Worker Data: Public Worker Reports, Worker Data: Staffing and Person Data: Work Contact Information, OK, then Activate Pending Security Policy Changes with a comment.`,
       done: p6.groupOk,
     },
     {
       title: `Workday: the report ${WD_REPORT} as a web service`,
-      how: `Custom reports, Create Custom Report: ${WD_REPORT}, data source All Active Workers. Fields Employee_ID, Worker, Email, Location and Last_Functionally_Updated, Enable As Web Service, share with ${WD_GROUP}, Save. Prompts: Updated_From (Last_Functionally_Updated, From) and Updated_To (same field, To).`,
+      how: `Custom reports, Create Custom Report: ${WD_REPORT}, data source All Active Workers. Fields Employee_ID, Worker, Email, Location and Last_Functionally_Updated, Enable As Web Service, share with ${WD_GROUP}, OK. Prompts: Updated_From (Last_Functionally_Updated, From) and Updated_To (same field, To).`,
       done: p6.reportOk,
     },
     {
