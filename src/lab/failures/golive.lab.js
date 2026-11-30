@@ -2671,7 +2671,7 @@ const part10 = {
     ),
     {
       title: 'Read the run on the dashboard',
-      how: 'Monitoring, Built-in dashboards, web-shop-exp-api, View. The response times of the orders, the 400, 401 and 429 of the negative tests and the 502 while SAP was down are all there.',
+      how: 'Monitoring, Built-in dashboards, click web-shop-exp-api in the Entities List. The response times of the orders, the 400, 401 and 429 of the negative tests and the 502 while SAP was down are all there.',
       done: (s) => p10.retried(s) && p10.hits(s, 'web-shop-exp-api', 429, null, null, QA_CLIENT).length >= 5 && Boolean(s.seen['dash:web-shop-exp-api']),
     },
   ],

@@ -67,7 +67,7 @@ const lab = {
   steps: [
     {
       title: 'See when the 401s started',
-      how: 'Monitoring, Built-in dashboards, delivery-api, Overview. Choose a time range of a few hours and read Inbound Request Volume by Response Type.',
+      how: 'Monitoring, Built-in dashboards, delivery-api, Overview. Choose a time range of a few hours and read the Inbound Request Volume chart. It splits the calls by response type.',
       done: (s) => Boolean(s.seen[`dash:${NAME}`]),
     },
     sawLogs(NAME),

@@ -37,7 +37,7 @@ const lab = {
   steps: [
     {
       title: `Open the built-in dashboard of ${EAPI}`,
-      how: `Monitoring, Built-in dashboards, ${EAPI}, View. The Average Response Time is well under a second. Most baskets are small and fast, so the average hides the slow ones.`,
+      how: `Monitoring, Built-in dashboards, click ${EAPI} in the Entities List. The Inbound Request Latency is well under a second. Most baskets are small and fast, so the average hides the slow ones.`,
       done: (s) => Boolean(s.seen[`dash:${EAPI}`]),
     },
     {

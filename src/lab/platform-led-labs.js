@@ -18,7 +18,7 @@ const layerOf = (s, d) => app(s, d.app)?.props[LAYER_PROPERTY]
 const apiOf = (s, d, env = 'Sandbox') => s.apis.find((a) => a.env === env && a.name === d.name)
 const active = (s, d, env) => Boolean(apiOf(s, d, env)) && apiStatus(s, apiOf(s, d, env)) === 'Active'
 const contract = (s, d, client, env) => apiOf(s, d, env)?.contracts.find((c) => c.client === client && c.status === 'approved')
-const sawDash = (d, tab) => ({ title: `Open the dashboard of ${d.app}`, how: `Monitoring, Built-in dashboards, choose ${d.app}, View.${tab ? ` Then the ${tab} tab.` : ''}`, done: (s) => Boolean(s.seen[`dash:${d.app}${tab ? `:${tab}` : ''}`]) })
+const sawDash = (d, tab) => ({ title: `Open the dashboard of ${d.app}`, how: `Monitoring, Built-in dashboards, click ${d.app} in the Entities List.${tab ? ` Then the ${tab} tab.` : ''}`, done: (s) => Boolean(s.seen[`dash:${d.app}${tab ? `:${tab}` : ''}`]) })
 const sawMap = { title: 'Open the map', how: 'Open Visualizer from the menu. Each box is an application, each line is a call.', done: (s) => Boolean(s.seen.visualizer) }
 const getMobile = (s, client = MOBILE_APP) => call(s, mobile.app, client, '/my-orders/O-1001')
 const calm = (s, d, code) => recent(s, d.app, 3).length > 0 && recent(s, d.app, 3).every((e) => e.s === (code ?? 200))

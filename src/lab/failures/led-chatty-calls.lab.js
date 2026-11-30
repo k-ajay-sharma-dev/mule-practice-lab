@@ -63,7 +63,7 @@ const lab = {
     return until(s, at(1, 9))
   },
   steps: [
-    { title: 'See the failures', how: `Monitoring, Built-in dashboards, ${partner.app}, View. Look at the response time and the errors since 08:30.`, done: (s) => Boolean(s.seen[`dash:${partner.app}`]) },
+    { title: 'See the failures', how: `Monitoring, Built-in dashboards, click ${partner.app} in the Entities List. Look at the response time and the errors since 08:30.`, done: (s) => Boolean(s.seen[`dash:${partner.app}`]) },
     {
       title: 'Call the new endpoint',
       how: `API client, ${partner.app} as Partner Portal, GET ${LINES}. The answer is 504 after 5 seconds, or 503 when the quota below is used up.`,

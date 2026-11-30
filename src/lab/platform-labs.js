@@ -144,7 +144,7 @@ const fullLifeCycle = {
     { title: 'Create an API alert', how: 'API instance, Alerts, Add alert. Alert type Policy Violation, with your recipient.', done: (s) => Boolean(E2E.api(s)?.alerts.some((a) => a.type === 'Policy Violation' && a.recipients)) },
     { title: 'Create a Monitoring alert', how: 'Monitoring, Alerts, Create Alert. Resource type Application, metric Message Error Count, Above 0.', done: (s) => s.monAlerts.some((a) => a.metric === 'Message Error Count' && a.resource === 'Application' && Number(a.threshold) === 0) },
     { title: 'Trigger the API alert', how: 'In API client send a few more calls without credentials, then move the clock 1 minute. The mail arrives in the Inbox.', done: (s) => s.mail.some((m) => m.source === 'API Manager') },
-    { title: 'Read the dashboard', how: 'Monitoring, Built-in dashboards, choose the application, View. Compare the Overview and Errors tabs.', done: (s) => Boolean(E2E.app(s)) && Boolean(s.seen[`dash:${E2E.app(s).name}`]) },
+    { title: 'Read the dashboard', how: 'Monitoring, Built-in dashboards, click the application in the Entities List. Compare the Overview and Errors tabs.', done: (s) => Boolean(E2E.app(s)) && Boolean(s.seen[`dash:${E2E.app(s).name}`]) },
   ],
   why: 'The asset in Exchange is the contract, the API instance is the place where policies and clients live, and autodiscovery is the link between the instance and the running application. The link needs two things: the API ID and the credentials of the same environment.',
   docs: 'https://docs.mulesoft.com/mule-gateway/mule-gateway-config-autodiscovery-mule4',
@@ -585,7 +585,7 @@ const attack = {
     return until(s, at(1, 9))
   },
   steps: [
-    { title: 'See the violations', how: 'Monitoring, Built-in dashboards, choose the API, Policies tab.', done: (s) => Boolean(s.seen['dash:19400555:Policies']) },
+    { title: 'See the violations', how: 'Monitoring, Built-in dashboards, click the API in the Entities List, Policies tab.', done: (s) => Boolean(s.seen['dash:19400555:Policies']) },
     { title: 'Add a Policy Violation alert', how: 'API Manager, the API, Alerts, Add alert. Policy Violation, with a recipient.', done: (s) => Boolean(apiById(s, '19400555')?.alerts.some((a) => a.type === 'Policy Violation' && a.recipients)) },
     { title: 'See it fire', how: 'Move the clock a few minutes and open the Inbox.', done: (s) => s.mail.some((m) => m.source === 'API Manager') },
     { title: 'Block the address', how: 'Policies, Add policy, IP Blocklist with 203.0.113.66. Keep Client ID Enforcement.', done: (s) => Boolean(apiById(s, '19400555')?.policies.some((p) => p.type === 'ip-block' && /203\.0\.113\./.test(p.settings.list)) && apiById(s, '19400555').policies.some((p) => p.type === 'client-id')) },

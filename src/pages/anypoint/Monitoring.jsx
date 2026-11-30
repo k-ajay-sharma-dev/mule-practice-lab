@@ -68,7 +68,6 @@ function Tiles({ items }) {
 
 function PickDashboard({ state, go }) {
   const list = resourcesOf(state)
-  const [pick, setPick] = useState('')
   const from = state.clock - HOUR
   const entities = list.map(([key]) => {
     const app = key.startsWith('app:') ? appNamed(state, key.slice(4)) : null
@@ -82,17 +81,11 @@ function PickDashboard({ state, go }) {
     <div className="mon-insights">
       <div className="pc-center">
         <h2>Using built-in dashboards</h2>
-        <p className="pc-dim">Dashboards are collections of useful metrics, and they are ready for each of your applications and APIs.</p>
+        <p className="pc-dim">Dashboards are collections of useful metrics, and they are ready for each of your applications and APIs. Click a name in the Entities List to open its dashboard.</p>
         <div className="pc-bar">
           <Field label="Environment">
             <Select value={state.env} onChange={() => {}} options={[state.env]} />
           </Field>
-          <Field label="Resource name">
-            <Select value={pick} onChange={setPick} options={list} placeholder="Select a resource" />
-          </Field>
-          <Btn kind="primary" disabled={!pick} onClick={() => go({ page: 'Built-in dashboards', target: pick })}>
-            View
-          </Btn>
         </div>
       </div>
       <h3 className="pc-h3">Performance Metrics</h3>
@@ -218,12 +211,11 @@ function Dashboard({ state, update, target, go }) {
       <div className="pc-charts">
         {tab === 'Overview' && app && (
           <>
-            {line('Average Response Time', ms, COLORS.teal, { unit: ' ms' })}
-            {line('Inbound Request Volume', (l) => l.filter((e) => e.k === 'in').length)}
+            {line('Inbound Request Latency', ms, COLORS.teal, { unit: ' ms' })}
+            {chart('Inbound Request Volume', codes(events))}
             {line('Failed Inbound Request Volume', (l) => l.filter((e) => e.k === 'in' && failedCall(e)).length, COLORS.red)}
             {line('Mule Messages', (l) => l.length)}
             {line('Failed Mule Messages', (l) => l.reduce((n, e) => n + (e.n ?? (isFailed(e) ? 1 : 0)), 0), COLORS.red)}
-            {chart('Inbound Request Volume by Response Type', codes(events))}
           </>
         )}
         {tab === 'Overview' && api && (

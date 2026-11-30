@@ -25,7 +25,7 @@ const lab = {
     return until(s, at(1, 9))
   },
   steps: [
-    { title: 'Read the dashboard', how: `Monitoring, Built-in dashboards, ${NAME}, View. The response time climbed first, then the errors came. Look at the Infrastructure tab too: the CPU is low.`, done: (s) => Boolean(s.seen[`dash:${NAME}`]) },
+    { title: 'Read the dashboard', how: `Monitoring, Built-in dashboards, click ${NAME} in the Entities List. The response time climbed first, then the errors came. Look at the Infrastructure tab too: the CPU is low.`, done: (s) => Boolean(s.seen[`dash:${NAME}`]) },
     { title: 'Find the error in the logs', how: `Runtime Manager, Applications, ${NAME}, Logs, or Monitoring, Log Search with log-level: ERROR AND appId: ${NAME}.`, done: (s) => Boolean(s.seen[`logs:${NAME}`] || s.seen.logsearch) },
     ask(
       'Read the error',
