@@ -104,6 +104,20 @@ function Timer({ since }) {
 }
 
 // The drill panel: the scenario and a timer. The steps tick in the background; questions show when they are next.
+const INCIDENT = 'Incident open. You are on call. Work in the console until the problem is fixed.'
+// What the drill reads: the question of the incident lead if one is open, else the last hint bought for an open step,
+// else the incident.
+function drillReading(lab, current, done, hints) {
+  const step = current >= 0 ? lab.steps[current] : null
+  if (step?.ask) return { label: 'Read the question', text: questionText(step) }
+  const hint = Object.keys(hints).map(Number).filter((i) => !done[i]).sort((a, b) => a - b).at(-1)
+  if (hint !== undefined) {
+    const h = lab.steps[hint]
+    return { label: 'Read the hint', text: [`Hint: ${h.title}.`, hints[hint] > 1 ? h.how : ''].filter(Boolean).join(' ') }
+  }
+  return { label: 'Read the incident', text: `${INCIDENT} ${lab.scenario}`, incident: true }
+}
+
 function DrillGuide({ lab, state, answers, drill, onHint, onAnswer, onGiveUp }) {
   const done = lab.steps.map((step, i) => stepDone(step, i, state, answers))
   const count = done.filter(Boolean).length
@@ -112,13 +126,19 @@ function DrillGuide({ lab, state, answers, drill, onHint, onAnswer, onGiveUp }) 
   const level = target < 0 ? 2 : (drill.hints[target] ?? 0)
   const hinted = Object.keys(drill.hints).map(Number).sort((a, b) => a - b)
   const [confirm, setConfirm] = useState(false)
+  const speech = useSpeech()
+  const [auto, setAuto] = useState(readAuto)
+  const reading = drillReading(lab, current, done, drill.hints)
+  // the steps are hidden, so it reads what is on the screen: the incident, a question of the lead, a hint bought
+  const beat = count + Object.values(drill.hints).reduce((a, b) => a + b, 0)
+  useAutoRead(speech, { lab: `${lab.id}:drill`, step: beat, text: reading.text, intro: reading.incident ? 'On call drill.' : `On call drill. ${INCIDENT} ${lab.scenario}`, on: auto })
   return (
     <div className="pc-guide-in pl-drill">
       <div className="pc-guide-head">
         <b className="pc-grow">On call drill</b>
         <Timer since={drill.startedAt} />
       </div>
-      <p className="pl-drill-page">Incident open. You are on call. Work in the console until the problem is fixed.</p>
+      <p className="pl-drill-page">{INCIDENT}</p>
       <p>{lab.scenario}</p>
       <div className="pc-progress" role="progressbar" aria-valuemin={0} aria-valuemax={done.length} aria-valuenow={count} aria-label="Steps done">
         <i style={{ width: `${(count / done.length) * 100}%` }} />
@@ -126,6 +146,9 @@ function DrillGuide({ lab, state, answers, drill, onHint, onAnswer, onGiveUp }) 
       <p className="pc-dim">
         {count} of {done.length} steps done. Target time about {lab.minutes} min.
       </p>
+      <div className="pl-guide-bar">
+        <ReadAloud speech={speech} text={reading.text} label={reading.label} auto={auto} onAuto={(on) => (setAuto(on), saveAuto(on), on || speech.stop())} />
+      </div>
       {current >= 0 && lab.steps[current].ask && (
         <div className="pl-drill-ask">
           <b>Question from the incident lead</b>
@@ -167,7 +190,25 @@ function DrillGuide({ lab, state, answers, drill, onHint, onAnswer, onGiveUp }) 
   )
 }
 
+function resultText(lab, result) {
+  const m = Math.floor(result.seconds / 60)
+  const sec = Math.round(result.seconds % 60)
+  const points = talkingPoints(lab).map(([label, text]) => `${label}: ${text}`)
+  return [`Incident resolved in ${m} minutes and ${sec} seconds.`, `Score ${result.score} of 100.`, 'What to say in the interview.', ...points].join(' ')
+}
+
 function DrillResult({ lab, result, onExplain, onSteps, onNewDrill }) {
+  const speech = useSpeech()
+  const text = resultText(lab, result)
+  const said = useRef(text)
+  said.current = text
+  // with auto read on, the result is read once, 5 seconds after the incident is resolved
+  useEffect(() => {
+    if (!readAuto()) return undefined
+    const timer = setTimeout(() => speech.speak(said.current), 5000)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   return (
     <div className="pc-guide-in pl-drill">
       <div className="pc-done pl-drill-result" role="status">
@@ -196,6 +237,9 @@ function DrillResult({ lab, result, onExplain, onSteps, onNewDrill }) {
           {result.labPoints ? `+${result.labPoints} points for solving the lab. ` : ''}
           {result.bonus ? `+${result.bonus} drill bonus points.` : 'No new bonus points: your best drill score for this lab is the one that counts.'}
         </p>
+      </div>
+      <div className="pl-guide-bar">
+        <ReadAloud speech={speech} text={text} label="Read the result" />
       </div>
       <b>What to say in the interview</b>
       <dl className="pl-explain-points">
@@ -303,9 +347,12 @@ function Guide({ lab, state, answers, finished, gaveUp, onAnswer, onRestart, onE
 
 // What the read aloud button says: the open step, or the lab's lesson once it is solved, or the scenario. A question is
 // read with its options and never with its answer.
+// a question with its options, never its answer
+const questionText = (step) => [`${step.title}.`, step.ask, ...step.options.map((o, i) => `Option ${i + 1}: ${o}.`)].join(' ')
+
 function readingOf(lab, shown, howHidden, finished) {
   const step = lab.steps[shown]
-  if (step?.ask) return { label: `Read step ${shown + 1}`, text: [`${step.title}.`, step.ask, ...step.options.map((o, i) => `Option ${i + 1}: ${o}.`)].join(' ') }
+  if (step?.ask) return { label: `Read step ${shown + 1}`, text: questionText(step) }
   if (step) return { label: `Read step ${shown + 1}`, text: [step.title + '.', howHidden ? 'The how text is hidden.' : step.how, !howHidden && step.code ? 'The code for this step is on the screen.' : ''].filter(Boolean).join(' ') }
   if (finished) return { label: 'Read the lesson', text: lab.why }
   return { label: 'Read the scenario', text: lab.scenario }
