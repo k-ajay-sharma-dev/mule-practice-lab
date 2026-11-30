@@ -4,7 +4,14 @@
 const textOf = (lab) => [lab.scenario, lab.why, ...lab.steps.flatMap((x) => [x.title, x.how, x.ask, ...(x.options ?? [])])].filter(Boolean).join('\n')
 const mailOf = (state) => (state.mail ?? []).map((m) => `${m.subject}\n${m.body}`).join('\n')
 // the whole words of a text, so a name is not found inside a longer one (dock-booking-sap in dock-booking-sapi)
-const wordsOf = (text) => new Set(text.split(/[^A-Za-z0-9_-]+/).filter(Boolean))
+// A version and what follows it go first, so inventory-sapi-2.0.0-mule-application.jar gives inventory-sapi and no
+// inventory-sapi-2.
+const wordsOf = (text) => new Set(text.replace(/-\d+(?:\.\d+)+[\w.-]*/g, ' ').split(/[^A-Za-z0-9_-]+/).filter(Boolean))
+const sameStart = (a, b) => {
+  let i = 0
+  while (i < a.length && a[i] === b[i]) i++
+  return i
+}
 
 function distance(a, b) {
   const row = Array.from({ length: b.length + 1 }, (_, i) => i)
@@ -44,7 +51,7 @@ export function strayApps(lab, state, labs) {
     // the file it was made from is the usual name; else a name of the lab text that is close to it
     let expected = a.pkg && a.pkg !== name && a.pkg.includes('-') && own.has(a.pkg) && !known.has(a.pkg) ? a.pkg : null
     if (!expected) {
-      const near = names.map((w) => [w, distance(name, w)]).filter(([, d]) => d <= Math.max(2, Math.floor(name.length / 6))).sort((x, y) => x[1] - y[1])
+      const near = names.map((w) => [w, distance(name, w)]).filter(([, d]) => d <= Math.max(2, Math.floor(name.length / 6))).sort((x, y) => x[1] - y[1] || sameStart(name, y[0]) - sameStart(name, x[0]))
       expected = near[0]?.[0] ?? null
     }
     if (expected) out.push({ name, env: a.env, expected })
