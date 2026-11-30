@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "runner": "node runner/server.js",
     "check-content": "node scripts/check-content.js",
-    "check-flows": "node scripts/check-flows.js"
+    "check-flows": "node scripts/check-flows.js",
+    "check-undefined": "node scripts/check-undefined.js"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
@@ -25,6 +26,8 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^6.2.1",
+    "eslint": "^9.39.5",
+    "globals": "^17.14.0",
     "vite": "^8.3.5"
   }
 }
