@@ -125,9 +125,10 @@ export function saveAuto(on) {
 
 // Reads the current step by itself: 10 seconds after the lab opens, 5 seconds after a step is done, and again a minute
 // after each reading while the step is still not done. Stop ends the repeats of that step; the next step starts again.
-export function useAutoRead(speech, { lab, step, text, on }) {
-  const latest = useRef({ speech, text })
-  latest.current = { speech, text }
+// `intro` (the title and the scenario) comes first in the reading when the lab opens, not after a step or in a repeat.
+export function useAutoRead(speech, { lab, step, text, intro, on }) {
+  const latest = useRef({ speech, text, intro })
+  latest.current = { speech, text, intro }
   const last = useRef(null) // the lab and step of the last time this ran
   useEffect(() => {
     if (!canSpeak || !on || step < 0) return undefined
@@ -140,13 +141,17 @@ export function useAutoRead(speech, { lab, step, text, on }) {
         timer = setTimeout(read, REPEAT_MS)
         return
       }
-      latest.current.speech.speak(latest.current.text, () => {
+      const { intro: first, text: now } = latest.current
+      const opening = withIntro
+      withIntro = false
+      latest.current.speech.speak(opening && first ? `${first} ${now}` : now, () => {
         if (!gone) timer = setTimeout(read, REPEAT_MS)
       })
     }
     // 5 seconds only when a step of the same lab is now done; opening or reopening a lab waits 10
     const advanced = last.current?.lab === lab && step > last.current.step
     last.current = { lab, step }
+    let withIntro = !advanced
     timer = setTimeout(read, advanced ? NEXT_MS : FIRST_MS)
     return () => {
       gone = true

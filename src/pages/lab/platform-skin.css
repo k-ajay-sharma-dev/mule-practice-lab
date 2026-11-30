@@ -1446,6 +1446,8 @@
 /* the step count stays on one line; the read controls move to the next line when the panel is narrow */
 .pl-guide-bar > .pc-grow,
 .pl-guide-bar > .pl-grow {
+  /* its own width at least: flex 1 with no minimum shrank it to "0 of" */
+  flex: 1 0 auto;
   white-space: nowrap;
 }
 /* an app deployed with a name the lab does not use */
