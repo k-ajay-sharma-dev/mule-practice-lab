@@ -85,12 +85,12 @@ const lab = {
     { title: 'Read the mail of the LIS team', how: 'Open the Inbox from the menu under Lab tools.', done: (s) => Boolean(s.seen.inbox) },
     {
       title: 'See the open visits in the LIS',
-      how: 'HL7 interfaces from the console menu, tab Bayview LIS. In Encounters, V30007, V30003 and V30012 are Admitted or Registered and have no discharge time.',
+      how: 'HL7 interfaces from the console menu, Bayview LIS. In Encounters, V30007, V30003 and V30012 are Admitted or Registered and have no discharge time.',
       done: (s) => Boolean(s.seen['hl7:lis']),
     },
     {
       title: 'Compare the order on both legs',
-      how: `Tab Message log. Search V30007 and open the A03 ${A03_CTL}. In the list, Epic sent the A08 before the A03 on ${IFACE}, and on the LIS leg the A03 went first and the A08 after it. Look at the A08 in Parsed: PV1 has PV1-44 Admit Date/Time but no PV1-45 Discharge Date/Time, while the A03 has both.`,
+      how: `Message Browser. Search V30007 and open the A03 ${A03_CTL}. In the list, Epic sent the A08 before the A03 on ${IFACE}, and on the LIS leg the A03 went first and the A08 after it. Look at the A08 in Parsed: PV1 has PV1-44 Admit Date/Time but no PV1-45 Discharge Date/Time, while the A03 has both.`,
       done: (s) => Boolean(s.seen[`hl7-msg:${A03_CTL}`]),
     },
     ask(
@@ -111,13 +111,13 @@ const lab = {
       done: ordered,
     },
     {
-      title: 'Resend the three discharges',
-      how: 'Message log. Search each visit, V30007, V30003 and V30012, open its A03 from Epic and press Resend. Move the clock a minute. In Bayview LIS the three visits are Discharged.',
+      title: 'Reprocess the three discharges',
+      how: 'Message Browser. Search each visit, V30007, V30003 and V30012, open its A03 from Epic and press Reprocess Message. Move the clock a minute. In Bayview LIS the three visits are Discharged.',
       done: (s) => ordered(s) && repaired(s),
     },
     {
       title: 'Prove the order holds after a backlog',
-      how: `Tab Interfaces, press ${IFACE} to open it, then Stop. Move the clock 15 minutes while Epic queues the updates, then Start. Move the clock 2 minutes. The logs of ${FEED} show the backlog in one poll, and it reached the LIS in the order Epic sent it.`,
+      how: `Dashboard, press ${IFACE} to open it, then Stop. Move the clock 15 minutes while Epic queues the updates, then Start. Move the clock 2 minutes. The logs of ${FEED} show the backlog in one poll, and it reached the LIS in the order Epic sent it.`,
       done: (s) => {
         const a = feedApp(s)
         return ordered(s) && (a?.store?.bursts ?? []).some((b) => b.t > a.updated && b.n >= 4 && b.inOrder)

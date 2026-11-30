@@ -55,7 +55,7 @@ const lab = {
     { title: 'Read the request', how: 'Open the Inbox from the menu under Lab tools.', done: (s) => Boolean(s.seen.inbox) },
     {
       title: 'Create the Epic outbound interface',
-      how: `HL7 interfaces from the console menu, tab Interfaces, New interface. Interface ID ${IFACE}, message type ADT, events A01, A03, A04 and A08 only, destination host ${MULE_HOST}, port ${PORT}, TLS on, ACK timeout 30 s, on AE Continue. Create. It starts Stopped.`,
+      how: `HL7 interfaces from the console menu, Dashboard, New Channel. Interface ID ${IFACE}, message type ADT, events A01, A03, A04 and A08 only, destination host ${MULE_HOST}, port ${PORT}, TLS on, ACK timeout 30 s, on AE Continue. Create. It starts Stopped.`,
       done: ifaceOk,
     },
     ask(
@@ -87,17 +87,17 @@ const lab = {
     },
     {
       title: 'Start the interface and see it connect',
-      how: `HL7 interfaces, Interfaces, ${IFACE}, Start. Move the clock a minute. The interface shows Connected, and under MLLP listeners port ${PORT} belongs to ${INTAKE} with TLS.`,
+      how: `HL7 interfaces, Dashboard, ${IFACE}, Start. Move the clock a minute. The interface shows Connected, and under MLLP listeners port ${PORT} belongs to ${INTAKE} with TLS.`,
       done: (s) => propsOk(s) && running(s) && iface(s)?.status === 'Running' && Boolean(iface(s)?.connected) && Boolean(s.seen['hl7:interfaces']),
     },
     {
       title: 'Send a test registration',
-      how: `On ${IFACE} pick A04 register test patient and press Send test message. Move the clock a minute. The Message log shows the A04 from Epic with ACK AA and the same control ID on the LIS leg, and tab Bayview LIS lists ZZTEST, BRIGHTMART with MRN ${TEST_MRN}.`,
+      how: `On ${IFACE} pick A04 register test patient and press Send test message. Move the clock a minute. The Message Browser shows the A04 from Epic with ACK AA and the same control ID on the LIS leg, and Bayview LIS lists ZZTEST, BRIGHTMART with MRN ${TEST_MRN}.`,
       done: (s) => testOk(s) && Boolean(s.seen['hl7:lis']),
     },
     {
       title: 'Send a bad message',
-      how: `On ${IFACE} pick A04 without PID-3 and press Send test message. Move the clock a minute. The ACK is AE with ERR 101 Required field missing at PID^1^3, and tab Error store holds the message with its reason.`,
+      how: `On ${IFACE} pick A04 without PID-3 and press Send test message. Move the clock a minute. The ACK is AE with ERR 101 Required field missing at PID^1^3, and Error store holds the message with its reason.`,
       done: (s) => badOk(s) && Boolean(s.seen['hl7:errors']),
     },
     {

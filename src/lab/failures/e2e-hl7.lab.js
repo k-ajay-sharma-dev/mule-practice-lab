@@ -174,7 +174,7 @@ const lab = {
     ),
     {
       title: 'Create the Epic outbound interface',
-      how: `HL7 interfaces from the console menu, Interfaces, New interface. Interface ID ${IFACE}, Message type ADT, Destination host ${MULE_HOST}, Port ${PORT}, ACK timeout (s) 30, On AE Continue, Events A01, A03, A04 and A08 only, TLS (MLLP over TLS) on. Create. It starts Stopped.`,
+      how: `HL7 interfaces from the console menu, Dashboard, New Channel. Interface ID ${IFACE}, Message type ADT, Destination host ${MULE_HOST}, Port ${PORT}, ACK timeout (s) 30, On AE Continue, Events A01, A03, A04 and A08 only, TLS (MLLP over TLS) on. Create. It starts Stopped.`,
       done: ifaceOk,
     },
     {
@@ -195,12 +195,12 @@ const lab = {
     },
     {
       title: 'Start the interface and see it connect',
-      how: `HL7 interfaces, Interfaces, ${IFACE}, Start. Move the clock a minute. It shows Connected, and under MLLP listeners port ${PORT} belongs to ${APP} with TLS.`,
+      how: `HL7 interfaces, Dashboard, ${IFACE}, Start. Move the clock a minute. It shows Connected, and under MLLP listeners port ${PORT} belongs to ${APP} with TLS.`,
       done: (s) => configOk(s, 'Sandbox') && iface(s)?.status === 'Running' && Boolean(iface(s)?.connected) && Boolean(s.seen['hl7:interfaces']),
     },
     {
       title: 'Send a registration and follow it',
-      how: `On ${IFACE} pick A04 register test patient and Send test message, then move the clock a minute. Message log: open the A04 by its Control ID and read the ACK, MSA-1 AA. Runtime Manager, ${APP}, Logs: the line with correlationId set to that control ID says it was sent to the LIS. Bayview LIS lists ZZTEST, BRIGHTMART with MRN ${TEST_MRN} and one visit.`,
+      how: `On ${IFACE} pick A04 register test patient and Send test message, then move the clock a minute. Message Browser: open the A04 by its Control ID and read the ACK, MSA-1 AA. Runtime Manager, ${APP}, Logs: the line with correlationId set to that control ID says it was sent to the LIS. Bayview LIS lists ZZTEST, BRIGHTMART with MRN ${TEST_MRN} and one visit.`,
       done: (s) => Boolean(first(s, 'A04', TEST_MRN)) && Boolean(s.seen[`hl7-msg:${first(s, 'A04', TEST_MRN).ctl}`]) && Boolean(s.seen['hl7:lis']) && Boolean(s.hl7?.lis?.patients?.[TEST_MRN]),
     },
     ask(
@@ -221,8 +221,8 @@ const lab = {
       done: (s) => Boolean(api(s)?.contracts.some((c) => c.client === CONSOLE && c.status === 'approved')),
     },
     {
-      title: 'Resend the registration and prove no duplicate',
-      how: `Message log, open the A04 of ${TEST_MRN} and press Resend. Move the clock a minute. The new try gets AA, the log of ${APP} says duplicate, and Bayview LIS still has one visit for ${TEST_MRN}. API client, ${APP}, client application ${CONSOLE}, GET /status shows duplicates 1.`,
+      title: 'Reprocess the registration and prove no duplicate',
+      how: `Message Browser, open the A04 of ${TEST_MRN} and press Reprocess Message. Move the clock a minute. The new try gets AA, the log of ${APP} says duplicate, and Bayview LIS still has one visit for ${TEST_MRN}. API client, ${APP}, client application ${CONSOLE}, GET /status shows duplicates 1.`,
       done: (s) => dupOk(s) && (s.lastCalls ?? []).some((c) => c.app === app(s)?.name && c.env === 'Sandbox' && c.status === 200 && /^\/status/.test(c.path)),
     },
     {
@@ -232,7 +232,7 @@ const lab = {
     },
     {
       title: 'Register the patient and replay the update',
-      how: `Send A04 register second test patient and move the clock a minute: AA. Then Message log, open the A08 of ${TEST_MRN_2} that got AE and press Resend. Move the clock a minute. It gets AA, and Bayview LIS shows visit VT2002 Admitted in 4W 407 B.`,
+      how: `Send A04 register second test patient and move the clock a minute: AA. Then Message Browser, open the A08 of ${TEST_MRN_2} that got AE and press Reprocess Message. Move the clock a minute. It gets AA, and Bayview LIS shows visit VT2002 Admitted in 4W 407 B.`,
       done: replayed,
     },
     {
@@ -247,7 +247,7 @@ const lab = {
     },
     {
       title: 'See a message arrive in Production',
-      how: `HL7 interfaces, ${PRD_IFACE}, Start, and move the clock a minute: Connected to port ${PRD_PORT}. Send A04 register test patient on it and move the clock a minute. The Message log shows the A04 on ${PRD_IFACE} with AA from the Production app.`,
+      how: `HL7 interfaces, ${PRD_IFACE}, Start, and move the clock a minute: Connected to port ${PRD_PORT}. Send A04 register test patient on it and move the clock a minute. The Message Browser shows the A04 on ${PRD_IFACE} with AA from the Production app.`,
       done: (s) => configOk(s, 'Production') && log(s, PRD_IFACE).some((e) => e.type === 'ADT^A04' && e.ack === 'AA'),
     },
   ],

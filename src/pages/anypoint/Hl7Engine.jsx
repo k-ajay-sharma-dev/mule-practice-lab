@@ -1,7 +1,7 @@
 // HL7 interfaces: an integration engine view of Bayview Health. The outbound interfaces of Epic with their MLLP
-// connection, queue and ACK counts; the MLLP listeners of the Mule apps; the message log with a search by MRN, visit or
-// control ID, the raw MLLP frame and the parsed tree, and Resend; the Bayview LIS that receives the messages; and the
-// error store. The rules live in lab/platform-hl7.js.
+// connection, queue and ACK counts on the Dashboard; the MLLP listeners of the Mule apps; the Message Browser with a Text
+// Search by MRN, visit or control ID, the raw MLLP frame and the parsed tree, and Reprocess; the Bayview LIS that receives
+// the messages; and the error store. The rules live in lab/platform-hl7.js.
 import { Fragment, useEffect, useState } from 'react'
 import { mark, stamp, timeText } from '../../lab/platform.js'
 import {
@@ -11,8 +11,8 @@ import {
 import { Btn, Check, Errors, Field, Input, Link, Note, Select, SideNav, Table, Tabs } from './parts.jsx'
 import './skins/hl7.css'
 
-const VIEWS = ['Interfaces', 'Message log', 'Bayview LIS', 'Error store']
-const SEEN = { Interfaces: 'hl7:interfaces', 'Message log': 'hl7:log', 'Bayview LIS': 'hl7:lis', 'Error store': 'hl7:errors' }
+const VIEWS = ['Dashboard', 'Message Browser', 'Bayview LIS', 'Error store']
+const SEEN = { Dashboard: 'hl7:interfaces', 'Message Browser': 'hl7:log', 'Bayview LIS': 'hl7:lis', 'Error store': 'hl7:errors' }
 const ACK_FILTERS = [['', 'All'], ['AA', 'AA'], ['AE', 'AE'], ['AR', 'AR'], ['timeout', 'No ACK in time']]
 // an HL7 DTM value as a date and time to read
 const when = (v) => (/^\d{12}/.test(v ?? '') ? `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)} ${v.slice(8, 10)}:${v.slice(10, 12)}` : /^\d{8}$/.test(v ?? '') ? `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}` : v || '')
@@ -28,7 +28,7 @@ const AckTag = ({ e }) =>
 
 export default function Hl7Engine({ state, update, place, go }) {
   const h = state.hl7
-  const view = VIEWS.includes(place?.view) ? place.view : 'Interfaces'
+  const view = VIEWS.includes(place?.view) ? place.view : 'Dashboard'
   // a save from before HL7 was built, or the open console, holds a placeholder: build the system on first open
   useEffect(() => {
     if (h && !isFilled(h)) update((s) => upgradeHl7(s))
@@ -83,8 +83,8 @@ export default function Hl7Engine({ state, update, place, go }) {
             <b>{n.queued}</b>
           </div>
         </div>
-        {view === 'Interfaces' && <Interfaces {...props} />}
-        {view === 'Message log' && (place?.msg && entryOf(h, place.msg) ? <Message key={place.msg} {...props} e={entryOf(h, place.msg)} /> : <MessageLog {...props} />)}
+        {view === 'Dashboard' && <Interfaces {...props} />}
+        {view === 'Message Browser' && (place?.msg && entryOf(h, place.msg) ? <Message key={place.msg} {...props} e={entryOf(h, place.msg)} /> : <MessageLog {...props} />)}
         {view === 'Bayview LIS' && <Lis {...props} />}
         {view === 'Error store' && <ErrorStore {...props} />}
       </main>
@@ -105,7 +105,7 @@ function InterfaceForm({ h, form, setForm, editing, onSave, onCancel }) {
   const toggle = (e, on) => setForm({ ...form, events: on ? [...form.events, e] : form.events.filter((x) => x !== e) })
   return (
     <section className="h7-card">
-      <h3>{editing ? `Edit ${form.id}` : 'New interface'}</h3>
+      <h3>{editing ? `Edit ${form.id}` : 'New Channel'}</h3>
       <p className="pc-dim">An outbound interface of Epic Bridges: Epic opens an MLLP connection to the destination, sends one message, and waits for its ACK before the next.</p>
       <div className="h7-grid">
         <Field label="Interface ID" required hint="Letters, digits and _">
@@ -209,7 +209,7 @@ function Interfaces({ state, h, act, place }) {
         <h3>Outbound interfaces of Epic</h3>
         {!form && (
           <Btn kind="primary" onClick={() => (setForm({ ...blank }), setEditing(false), setOpen(null))}>
-            New interface
+            New Channel
           </Btn>
         )}
       </div>
@@ -299,20 +299,20 @@ function MessageLog({ h, act, go }) {
   const [text, setText] = useState('')
   const [leg, setLeg] = useState('')
   const [ack, setAck] = useState('')
-  const [picked, setPicked] = useState([])
   const [done, setDone] = useState(null)
   const reset = () => (setText(''), setLeg(''), setAck(''))
   const list = searchLog(h, { text, leg, ack })
+  // Reprocess Results works on every message that matches the search, as in Mirth Connect; only messages that Epic sent go again
+  const again = list.filter((e) => e.leg !== 'LIS' && ifaceOf(h, e.leg)).map((e) => e.id)
   const legs = [['', 'All'], ...h.interfaces.map((i) => [i.id, i.id]), ['LIS', 'Bayview LIS']]
   const rows = list.map((e) => (
     <tr key={e.id}>
-      <td>{e.leg !== 'LIS' && ifaceOf(h, e.leg) && <input type="checkbox" checked={picked.includes(e.id)} onChange={(x) => setPicked(x.target.checked ? [...picked, e.id] : picked.filter((y) => y !== e.id))} aria-label={`Select ${e.ctl}`} />}</td>
       <td>{timeText(e.t)}</td>
       <td>{legName(e.leg)}</td>
       <td>{e.leg === 'LIS' ? 'Mule to LIS' : 'Epic to Mule'}</td>
       <td className="h7-mono">{e.type}</td>
       <td>
-        <Link onClick={() => go({ view: 'Message log', msg: e.id })}>{e.ctl}</Link>
+        <Link onClick={() => go({ view: 'Message Browser', msg: e.id })}>{e.ctl}</Link>
       </td>
       <td className="h7-mono">{e.mrn}</td>
       <td>{e.tries}</td>
@@ -324,11 +324,11 @@ function MessageLog({ h, act, go }) {
   return (
     <>
       <div className="h7-filters">
-        <Field label="Search by MRN or control ID" hint="An MRN, a visit number or MSH-10">
-          <Input value={text} onChange={setText} aria-label="Search by MRN or control ID" />
+        <Field label="Text Search" hint="An MRN, a visit number or MSH-10">
+          <Input value={text} onChange={setText} aria-label="Text Search" />
         </Field>
-        <Field label="Interface">
-          <Select value={leg} onChange={setLeg} options={legs} aria-label="Interface" />
+        <Field label="Connector">
+          <Select value={leg} onChange={setLeg} options={legs} aria-label="Connector" />
         </Field>
         <Field label="ACK">
           <Select value={ack} onChange={setAck} options={ACK_FILTERS} aria-label="ACK" />
@@ -339,18 +339,15 @@ function MessageLog({ h, act, go }) {
       </div>
       <div className="h7-actions">
         <Btn
-          disabled={!picked.length}
-          onClick={() => {
-            setDone(act((s) => resend(s, picked)))
-            setPicked([])
-          }}
+          disabled={!again.length}
+          onClick={() => setDone(act((s) => resend(s, again)))}
         >
-          Resend selected
+          Reprocess Results
         </Btn>
         {done !== null && <span className="pc-dim">{done} message{done === 1 ? '' : 's'} back in the queue of Epic. Move the clock a minute.</span>}
       </div>
-      <Table heads={['', 'Received Date', 'Interface', 'Direction', 'Type', 'Control ID', 'MRN', 'Try', 'ACK']} rows={rows} empty="No message matches." />
-      <Note>The newest message is first. Resend works on messages that Epic sent: Epic puts the same message, with the same MSH-10, at the end of the queue of its interface.</Note>
+      <Table heads={['Received Date', 'Connector', 'Direction', 'Type', 'Control ID', 'MRN', 'Try', 'ACK']} rows={rows} empty="No message matches." />
+      <Note>The newest message is first. Reprocess Results sends again every message in the list that Epic sent: Epic puts the same message, with the same MSH-10, at the end of the queue of its interface.</Note>
     </>
   )
 }
@@ -446,7 +443,7 @@ function Message({ h, e, update, act, go, place }) {
   return (
     <section className="h7-card">
       <p className="pc-dim">
-        <Link onClick={() => go({ view: 'Message log' })}>Message log</Link> / {e.ctl}
+        <Link onClick={() => go({ view: 'Message Browser' })}>Message Browser</Link> / {e.ctl}
       </p>
       <h3>
         {e.type} {e.ctl} <AckTag e={e} />
@@ -454,7 +451,7 @@ function Message({ h, e, update, act, go, place }) {
       <dl className="h7-dl">
         <dt>Received Date</dt>
         <dd>{stamp(e.t)}</dd>
-        <dt>Interface</dt>
+        <dt>Connector</dt>
         <dd>
           {legName(e.leg)}, {e.leg === 'LIS' ? `${e.app} to the LIS` : `Epic to ${e.app}`}
         </dd>
@@ -472,7 +469,7 @@ function Message({ h, e, update, act, go, place }) {
       <div className="h7-actions">
         {canResend && (
           <Btn kind="primary" onClick={() => setDone(act((s) => resend(s, [e.id])))}>
-            Resend
+            Reprocess Message
           </Btn>
         )}
         {done !== null && <span className="pc-dim">Back in the queue of {e.leg}. Move the clock a minute.</span>}
@@ -501,7 +498,7 @@ function Message({ h, e, update, act, go, place }) {
           <ul className="h7-list">
             {same.map((x) => (
               <li key={x.id}>
-                <Link onClick={() => go({ view: 'Message log', msg: x.id })}>
+                <Link onClick={() => go({ view: 'Message Browser', msg: x.id })}>
                   {timeText(x.t)} {legName(x.leg)}, try {x.tries}
                 </Link>{' '}
                 <AckTag e={x} />

@@ -64,17 +64,17 @@ const lab = {
     { title: 'Read the mail of the LIS team', how: 'Open the Inbox from the menu under Lab tools.', done: (s) => Boolean(s.seen.inbox) },
     {
       title: 'See the copies in the LIS',
-      how: 'HL7 interfaces from the console menu, tab Bayview LIS. In Encounters the rows marked Duplicate have a visit number that was opened before.',
+      how: 'HL7 interfaces from the console menu, Bayview LIS. In Encounters the rows marked Duplicate have a visit number that was opened before.',
       done: (s) => Boolean(s.seen['hl7:lis']),
     },
     {
       title: 'Find a message that Epic sent twice',
-      how: 'Tab Message log. Set ACK to No ACK in time, or search the control ID of a duplicate visit, and open an entry with Try 2. The first try has the note: ACK came after the timeout and Epic closed the connection.',
+      how: 'Message Browser. Set ACK to No ACK in time, or search the control ID of a duplicate visit, and open an entry with Try 2. The first try has the note: ACK came after the timeout and Epic closed the connection.',
       done: (s) => Boolean(s.seen['hl7:retry']),
     },
     {
       title: `Look at the interface ${IFACE}`,
-      how: `Tab Interfaces. Read ACK timeouts and Reconnects of ${IFACE}, then press ${IFACE} to open it and read its ACK timeout of 30 s.`,
+      how: `Dashboard. Read ACK timeouts and Reconnects of ${IFACE}, then press ${IFACE} to open it and read its ACK timeout of 30 s.`,
       done: (s) => Boolean(s.seen['hl7:interfaces']),
     },
     ask(

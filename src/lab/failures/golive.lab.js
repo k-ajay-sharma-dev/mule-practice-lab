@@ -1992,17 +1992,17 @@ const part7 = {
     ),
     {
       title: `HL7: the interface ${HL7_IFACE} and ${HL7_INTAKE}`,
-      how: `HL7 interfaces from the console menu, Interfaces, New interface: ${HL7_IFACE}, message type ADT, events A01, A03, A04 and A08 only, host ${HL7_MULE_HOST}, port ${HL7_PORT}, TLS on, ACK timeout 30, on AE Continue. Create. Deploy ${HL7_INTAKE} with mllp.host 0.0.0.0, mllp.port ${HL7_PORT}, mllp.tls.enabled true, lis.host ${HL7_LIS_HOST}, lis.port ${HL7_LIS_PORT}, hl7.ackMode AFTER_PROCESSING and mllp.tls.keystorePassword protected.`,
+      how: `HL7 interfaces from the console menu, Dashboard, New Channel: ${HL7_IFACE}, message type ADT, events A01, A03, A04 and A08 only, host ${HL7_MULE_HOST}, port ${HL7_PORT}, TLS on, ACK timeout 30, on AE Continue. Create. Deploy ${HL7_INTAKE} with mllp.host 0.0.0.0, mllp.port ${HL7_PORT}, mllp.tls.enabled true, lis.host ${HL7_LIS_HOST}, lis.port ${HL7_LIS_PORT}, hl7.ackMode AFTER_PROCESSING and mllp.tls.keystorePassword protected.`,
       done: p7.hl7Deployed,
     },
     {
       title: 'HL7: start the interface and register a test patient',
-      how: `Interfaces, ${HL7_IFACE}, Start, move the clock a minute: Connected. Pick A04 register test patient and Send test message, move the clock a minute: the Message log shows ACK AA, and tab Bayview LIS lists MRN ${HL7_TEST_MRN}.`,
+      how: `Dashboard, ${HL7_IFACE}, Start, move the clock a minute: Connected. Pick A04 register test patient and Send test message, move the clock a minute: the Message Browser shows ACK AA, and Bayview LIS lists MRN ${HL7_TEST_MRN}.`,
       done: p7.hl7Flow,
     },
     {
       title: 'HL7: a message without PID-3 is answered AE and kept',
-      how: `On ${HL7_IFACE} pick A04 without PID-3 and Send test message, move the clock a minute. The ACK is AE with ERR 101 at PID^1^3, and tab Error store holds the message with its reason.`,
+      how: `On ${HL7_IFACE} pick A04 without PID-3 and Send test message, move the clock a minute. The ACK is AE with ERR 101 at PID^1^3, and Error store holds the message with its reason.`,
       done: p7.hl7Bad,
     },
     ask(

@@ -668,7 +668,7 @@ export function hl7Ctx(s, app) {
           q.tries++
           i.n.sent++
           count++
-          const entry = logEntry(h, { t, leg: i.id, app: who, ctl: p.msh.controlId, type: p.msh.type, mrn: mrnOf(p), raw: q.raw, tries: q.tries, ...(q.resent && { note: 'Resent from the message log' }) })
+          const entry = logEntry(h, { t, leg: i.id, app: who, ctl: p.msh.controlId, type: p.msh.type, mrn: mrnOf(p), raw: q.raw, tries: q.tries, ...(q.resent && { note: 'Reprocessed from the Message Browser' }) })
           const msg = { id: entry.id, controlId: p.msh.controlId, type: p.msh.type, event: p.msh.event, raw: q.raw, parsed: p, iface: i.id, tries: q.tries }
           spent = 0
           let back = null

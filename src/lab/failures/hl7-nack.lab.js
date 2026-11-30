@@ -76,8 +76,8 @@ const lab = {
   steps: [
     { title: 'Read the mail of the LIS team', how: 'Open the Inbox from the menu under Lab tools.', done: (s) => Boolean(s.seen.inbox) },
     {
-      title: 'Find the merge in the message log',
-      how: `HL7 interfaces from the console menu, Message log. Enter 880044 in Search by MRN or control ID and open the ADT^A40 that ${IFACE} sent at 07:40. Read its ACK: MSA-1 and the ERR segment.`,
+      title: 'Find the merge in the Message Browser',
+      how: `HL7 interfaces from the console menu, Message Browser. Enter 880044 in Text Search and open the ADT^A40 that ${IFACE} sent at 07:40. Read its ACK: MSA-1 and the ERR segment.`,
       done: (s) => Boolean(s.seen[`hl7-msg:${MERGE_CTL}`]),
     },
     {
@@ -103,13 +103,13 @@ const lab = {
       done: fixed,
     },
     {
-      title: 'Resend the merge',
-      how: `HL7 interfaces, Message log, open the A40 ${MERGE_CTL} and press Resend. Epic puts the same message, with the same MSH-10, in the queue of ${IFACE}. Move the clock a minute, then open the Bayview LIS tab: 880044 shows Merged into 880021.`,
+      title: 'Reprocess the merge',
+      how: `HL7 interfaces, Message Browser, open the A40 ${MERGE_CTL} and press Reprocess Message. Epic puts the same message, with the same MSH-10, in the queue of ${IFACE}. Move the clock a minute, then open Bayview LIS: 880044 shows Merged into 880021.`,
       done: (s) => fixed(s) && merged(s) && Boolean(s.seen['hl7:lis']),
     },
     {
-      title: 'Resend every other message that got AE',
-      how: 'Message log, set ACK to AE, tick the messages and press Resend selected. Move the clock a minute. Each control ID that got AE now also has an entry with AA. Without this the LIS misses the admission, the discharge and the updates of the morning.',
+      title: 'Reprocess every other message that got AE',
+      how: 'Message Browser, set ACK to AE and press Reprocess Results. Move the clock a minute. Each control ID that got AE now also has an entry with AA. Without this the LIS misses the admission, the discharge and the updates of the morning.',
       done: (s) => fixed(s) && allAccepted(s),
     },
     ask(
