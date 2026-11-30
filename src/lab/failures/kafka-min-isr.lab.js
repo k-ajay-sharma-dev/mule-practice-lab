@@ -62,7 +62,7 @@ const lab = {
     ),
     {
       title: 'Bring the brokers back',
-      how: 'Kafka, Brokers. Start broker 2 and broker 3. The Under replicated and Offline partitions go back to 0. In the lab a broker that starts is in sync again at once; a real one first copies what it missed.',
+      how: 'Kafka, Brokers. Start broker 2 and broker 3. URP goes back to 0, and Online shows every partition again. In the lab a broker that starts is in sync again at once; a real one first copies what it missed.',
       done: allUp,
     },
     ask(

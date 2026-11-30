@@ -212,12 +212,12 @@ const lab = {
     ),
     {
       title: `Create ${TOPIC} and its dead letter topic`,
-      how: `Kafka, cluster ${CLUSTER}, Topics, Add a topic. Topic name ${TOPIC}, Number of partitions 6, Replication factor 3, Min in sync replicas 2, Time to retain data ${RETENTION}. Create topic. Add a topic again: ${DLT}, 1 partition, Replication factor 3.`,
+      how: `Kafka, cluster ${CLUSTER}, Topics, Add a Topic. Topic Name ${TOPIC}, Number of Partitions 6, Replication Factor 3, Min In Sync Replicas 2, Time to retain data ${RETENTION}. Create topic. Add a Topic again: ${DLT}, 1 partition, Replication Factor 3.`,
       done: topicsOk,
     },
     {
       title: 'Give each user only the rights it needs',
-      how: `Kafka, ACLs, Create ACL, one entry at a time, all ALLOW: User:${API_USER} WRITE on TOPIC ${TOPIC}; User:${WMS_USER} READ on TOPIC ${TOPIC}; User:${WMS_USER} READ on GROUP ${GROUP} with pattern PREFIXED, which covers ${REPLAY_GROUP} too; User:${WMS_USER} WRITE and READ on TOPIC ${DLT}. No ALL, no * and no CLUSTER rights. The cluster denies everything that has no ACL.`,
+      how: `Kafka, ACL, Create ACL, one entry at a time, all ALLOW: User:${API_USER} WRITE on TOPIC ${TOPIC}; User:${WMS_USER} READ on TOPIC ${TOPIC}; User:${WMS_USER} READ on GROUP ${GROUP} with pattern PREFIXED, which covers ${REPLAY_GROUP} too; User:${WMS_USER} WRITE and READ on TOPIC ${DLT}. No ALL, no * and no CLUSTER rights. The cluster denies everything that has no ACL.`,
       done: aclsOk,
     },
     e2e.manage({ name: NAME, assetId: ASSET, label: 'order-events-sbx' }),

@@ -156,7 +156,7 @@ const lab = {
     },
     {
       title: 'Correct the booked stock',
-      how: `Runtime Manager, ${WMS}, Object Store: inbound has what the WMS booked per SKU. The ASNs announce 336 of H-300, 120 of H-100 and 60 of H-200 (plus any new ASN booked once). Then Kafka UI, ${TOPIC}, Produce message, with a value such as {"type":"StockAdjustment","adjustmentId":"ADJ-1103-1","reason":"duplicate ASNs","lines":[{"sku":"H-300","qty":-480},{"sku":"H-100","qty":-240}]} using your own numbers. A compensating event keeps the history; editing the WMS by hand would hide it. Move the clock until the consumer has read it.`,
+      how: `Runtime Manager, ${WMS}, Object Store: inbound has what the WMS booked per SKU. The ASNs announce 336 of H-300, 120 of H-100 and 60 of H-200 (plus any new ASN booked once). Then Kafka UI, ${TOPIC}, Produce Message, with a value such as {"type":"StockAdjustment","adjustmentId":"ADJ-1103-1","reason":"duplicate ASNs","lines":[{"sku":"H-300","qty":-480},{"sku":"H-100","qty":-240}]} using your own numbers. A compensating event keeps the history; editing the WMS by hand would hide it. Move the clock until the consumer has read it.`,
       done: corrected,
     },
     ask(

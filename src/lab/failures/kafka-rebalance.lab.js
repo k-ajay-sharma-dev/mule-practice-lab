@@ -90,7 +90,7 @@ const lab = {
     },
     ask(
       'Reset the offsets',
-      `To clean up, a colleague opens Kafka, Consumers, ${GROUP}, Reset offsets and chooses latest while ${NAME} runs. Kafka answers GROUP_NOT_INACTIVE: Assignments can only be reset if the group is inactive, but the current state is Stable. What is true?`,
+      `To clean up, a colleague opens Kafka, Consumers, ${GROUP}, Reset offset and chooses latest while ${NAME} runs. Kafka answers GROUP_NOT_INACTIVE: Assignments can only be reset if the group is inactive, but the current state is Stable. What is true?`,
       [
         'Kafka UI has a bug, try again',
         `Offsets can be reset only for a group with no active members. Stop ${NAME} first, reset, then start it. And latest would also skip the orders that have no invoice yet`,

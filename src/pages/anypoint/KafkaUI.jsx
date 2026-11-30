@@ -14,7 +14,7 @@ const NAV = [
   ['topics', 'Topics'],
   ['consumers', 'Consumers'],
   ['schemas', 'Schema Registry'],
-  ['acls', 'ACLs'],
+  ['acls', 'ACL'],
 ]
 const size = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`)
 const pretty = (v) => {
@@ -61,8 +61,8 @@ const STATE_KIND = { Stable: 'good', Empty: 'idle', PreparingRebalance: 'warn', 
 function Stats({ items }) {
   return (
     <div className="kf-stats">
-      {items.map(([label, value, kind]) => (
-        <div key={label} className={`kf-stat${kind ? ` kf-stat-${kind}` : ''}`}>
+      {items.map(([label, value, kind, title]) => (
+        <div key={label} className={`kf-stat${kind ? ` kf-stat-${kind}` : ''}`} title={title}>
           <small>{label}</small>
           <b>{value}</b>
         </div>
@@ -220,10 +220,9 @@ function Brokers({ cluster, run }) {
             'Partitions',
             [
               ['Online', `${parts.length - offline} of ${parts.length}`, offline ? 'bad' : 'good'],
-              ['Under replicated', under, under ? 'bad' : 'good'],
+              ['URP', under, under ? 'bad' : 'good', 'Under replicated partitions'],
               ['In Sync Replicas', `${isr} of ${replicas}`, isr < replicas ? 'bad' : 'good'],
               ['Out Of Sync Replicas', replicas - isr],
-              ['Offline partitions', offline, offline ? 'bad' : 'good'],
             ],
           ],
         ]}
@@ -277,11 +276,11 @@ function Topics({ cluster, run, to }) {
       <div className="kf-title">
         <h2>Topics</h2>
         <Btn kind="primary" onClick={() => setAdding(true)}>
-          <span aria-hidden="true">+ </span>Add a topic
+          <span aria-hidden="true">+ </span>Add a Topic
         </Btn>
       </div>
       <input className="kf-input kf-search" placeholder="Search by Topic Name" aria-label="Search by Topic Name" value={find} onChange={(e) => setFind(e.target.value)} />
-      <KfTable heads={['Topic name', 'Partitions', 'Out of sync replicas', 'Replication factor', 'Number of messages', 'Size']} empty="No topics found">
+      <KfTable heads={['Topic Name', 'Partitions', 'Out of sync replicas', 'Replication Factor', 'Number of messages', 'Size']} empty="No topics found">
         {list.map(([n, t]) => (
           <tr key={n}>
             <td>
@@ -333,12 +332,12 @@ function AddTopic({ cluster, run, close }) {
       <h2>Create</h2>
       <div className="kf-topic-form">
         <div className="kf-form-row">
-          <Field label="Topic name">
+          <Field label="Topic Name *">
             <input className="kf-input" autoFocus value={f.name} onChange={set('name')} placeholder="returns.v1" />
           </Field>
         </div>
         <div className="kf-form-row">
-          <Field label="Number of partitions">
+          <Field label="Number of Partitions *">
             <input className="kf-input" type="number" min="1" value={f.partitions} onChange={set('partitions')} />
           </Field>
           <Field label="Cleanup policy">
@@ -350,10 +349,10 @@ function AddTopic({ cluster, run, close }) {
           </Field>
         </div>
         <div className="kf-form-row">
-          <Field label="Min in sync replicas">
+          <Field label="Min In Sync Replicas">
             <input className="kf-input" type="number" min="1" value={f.minIsr} onChange={set('minIsr')} />
           </Field>
-          <Field label="Replication factor" hint={`The cluster has ${cluster.brokers.length} brokers.`}>
+          <Field label="Replication Factor" hint={`The cluster has ${cluster.brokers.length} brokers.`}>
             <input className="kf-input" type="number" min="1" value={f.replicationFactor} onChange={set('replicationFactor')} />
           </Field>
         </div>
@@ -399,7 +398,7 @@ function Topic({ cluster, name, tab, run, to, update }) {
       <div className="kf-title">
         <h2>{name}</h2>
         <Btn kind="primary" onClick={() => setProducing(true)}>
-          Produce message
+          Produce Message
         </Btn>
       </div>
       <KfTabs tabs={['Overview', 'Messages', 'Consumers', 'Settings']} value={tab} onChange={(x) => to({ view: 'topics', topic: name, tab: x })} />
@@ -411,7 +410,7 @@ function Topic({ cluster, name, tab, run, to, update }) {
                 null,
                 [
                   ['Partitions', t.partitions.length],
-                  ['Replication factor', t.partitions[0]?.replicas.length],
+                  ['Replication Factor', t.partitions[0]?.replicas.length],
                   ['URP', urp, urp ? 'bad' : 'good'],
                   ['In Sync Replicas', `${isr} of ${replicas}`, isr < replicas ? 'bad' : 'good'],
                   ['Type', name.startsWith('__') ? 'Internal' : 'External'],
@@ -610,7 +609,7 @@ function Produce({ cluster, topic, run, close }) {
         <div className="kf-foot">
           <Btn onClick={close}>Close</Btn>
           <Btn kind="primary" onClick={send}>
-            Produce message
+            Produce Message
           </Btn>
         </div>
       }
@@ -692,7 +691,7 @@ function Settings({ cluster, name, t, run }) {
         })}
       </KfTable>
       <div className="kf-row">
-        <Field label="Number of partitions" hint="Partitions can only grow. Keys then go to other partitions.">
+        <Field label="Number of Partitions" hint="Partitions can only grow. Keys then go to other partitions.">
           <input className="kf-input" type="number" min={t.partitions.length + 1} value={count} onChange={(e) => setCount(e.target.value)} />
         </Field>
         <Btn onClick={() => run((s) => addPartitions(s, cluster.name, name, count))}>Increase partitions</Btn>
@@ -756,7 +755,7 @@ function Group({ cluster, id, run, to, update }) {
       </div>
       <div className="kf-title">
         <h2>{id}</h2>
-        <Btn onClick={() => setResetting(true)}>Reset offsets</Btn>
+        <Btn onClick={() => setResetting(true)}>Reset offset</Btn>
         <Btn kind="danger" onClick={() => run((s) => deleteGroup(s, cluster.name, id)).ok && to({ view: 'consumers' })}>
           Delete consumer group
         </Btn>
@@ -861,7 +860,7 @@ function ResetOffsets({ cluster, id, topics, run, close }) {
         <div className="kf-foot">
           <Btn onClick={close}>Cancel</Btn>
           <Btn kind="primary" onClick={save}>
-            Reset offsets
+            Reset Offsets
           </Btn>
         </div>
       }
@@ -1033,7 +1032,7 @@ function Schemas({ cluster, run, subject, to }) {
           </select>
         </label>
         <Btn kind="primary" onClick={() => setCreating(true)}>
-          <span aria-hidden="true">+ </span>Create a subject
+          <span aria-hidden="true">+ </span>Create Schema
         </Btn>
       </div>
       <input className="kf-input kf-search" placeholder="Search by Schema Name" aria-label="Search by Schema Name" value={find} onChange={(e) => setFind(e.target.value)} />
@@ -1192,7 +1191,7 @@ function NewSubject({ cluster, run, to, close }) {
       <div className="kf-foot">
         <Btn onClick={close}>Cancel</Btn>
         <Btn kind="primary" onClick={save}>
-          Create subject
+          Submit
         </Btn>
       </div>
     </div>

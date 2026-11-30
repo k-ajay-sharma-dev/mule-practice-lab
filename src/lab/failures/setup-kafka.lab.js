@@ -104,7 +104,7 @@ const lab = {
     { title: 'Read the request', how: 'Open the Inbox from the menu under Lab tools. Note the topic, the users, the group, the retention and who gets the alerts.', done: (s) => Boolean(s.seen.inbox) },
     {
       title: `Create the topic ${TOPIC}`,
-      how: `Kafka, Topics, Add a topic. Topic name ${TOPIC}, Number of partitions 6, Replication factor 3, Min in sync replicas 2, Time to retain data ${RETENTION}. Create topic.`,
+      how: `Kafka, Topics, Add a Topic. Topic Name ${TOPIC}, Number of Partitions 6, Replication Factor 3, Min In Sync Replicas 2, Time to retain data ${RETENTION}. Create topic.`,
       done: topicOk,
     },
     ask(
@@ -121,12 +121,12 @@ const lab = {
     ),
     {
       title: 'Add the dead letter topic and the ACLs',
-      how: `Topics, Add a topic: ${DLT}, 1 partition, Replication factor 3. Then ACLs, Create ACL, one entry at a time, all LITERAL and ALLOW: User:${PRODUCER_USER} WRITE on TOPIC ${TOPIC}; User:${CONSUMER_USER} READ on TOPIC ${TOPIC}; User:${CONSUMER_USER} READ on GROUP ${GROUP}; User:${CONSUMER_USER} WRITE on TOPIC ${DLT}. No ALL, no * and no CLUSTER rights: the step is met only when each user has what it needs and nothing more.`,
+      how: `Topics, Add a Topic: ${DLT}, 1 partition, Replication Factor 3. Then ACL, Create ACL, one entry at a time, all LITERAL and ALLOW: User:${PRODUCER_USER} WRITE on TOPIC ${TOPIC}; User:${CONSUMER_USER} READ on TOPIC ${TOPIC}; User:${CONSUMER_USER} READ on GROUP ${GROUP}; User:${CONSUMER_USER} WRITE on TOPIC ${DLT}. No ALL, no * and no CLUSTER rights: the step is met only when each user has what it needs and nothing more.`,
       done: aclsOk,
     },
     {
       title: 'Register the value schema',
-      how: `Schema Registry, Create a subject. Subject ${SUBJECT}, and an Avro record with orderId (string), customerId (string), status (string) and total (double), for example ${SCHEMA}. Create subject.`,
+      how: `Schema Registry, Create Schema. Subject ${SUBJECT}, and an Avro record with orderId (string), customerId (string), status (string) and total (double), for example ${SCHEMA}. Submit.`,
       done: schemaOk,
     },
     {
@@ -158,7 +158,7 @@ const lab = {
     },
     {
       title: 'Send a poison event',
-      how: `Kafka, Topics, ${TOPIC}, Produce message. Key bad-1 and a value that is not an order, for example {"orderId": 42 (cut off). Move the clock 2 minutes. The log of ${CONSUMER} sends it to ${DLT}, ${DLT} holds it with x-original-topic, x-original-partition, x-original-offset and x-exception headers, and the lag of ${GROUP} is 0 again: the partition is not stuck.`,
+      how: `Kafka, Topics, ${TOPIC}, Produce Message. Key bad-1 and a value that is not an order, for example {"orderId": 42 (cut off). Move the clock 2 minutes. The log of ${CONSUMER} sends it to ${DLT}, ${DLT} holds it with x-original-topic, x-original-partition, x-original-offset and x-exception headers, and the lag of ${GROUP} is 0 again: the partition is not stuck.`,
       done: deadOk,
     },
     {

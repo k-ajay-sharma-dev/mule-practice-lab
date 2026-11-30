@@ -773,12 +773,12 @@ const part3 = {
     { title: 'Read the messaging handover', how: 'Open the Inbox from the menu under Lab tools. Note per system the destinations, the users, the number of tries and the alert address.', done: (s) => Boolean(s.seen.inbox) },
     {
       title: `Kafka: the topic ${K_TOPIC}, its dead letter topic and the schema`,
-      how: `Kafka from the console menu, Topics, Add a topic. ${K_TOPIC}: Number of partitions 6, Replication factor 3, Min in sync replicas 2, Time to retain data ${K_RETENTION}. Create topic. Then ${K_DLT} with 1 partition and replication factor 3. Schema Registry, Create a subject: ${K_SUBJECT} with an Avro record of orderId, customerId and status (string) and total (double), for example ${K_SCHEMA}.`,
+      how: `Kafka from the console menu, Topics, Add a Topic. ${K_TOPIC}: Number of Partitions 6, Replication Factor 3, Min In Sync Replicas 2, Time to retain data ${K_RETENTION}. Create topic. Then ${K_DLT} with 1 partition and Replication Factor 3. Schema Registry, Create Schema: ${K_SUBJECT} with an Avro record of orderId, customerId and status (string) and total (double), for example ${K_SCHEMA}.`,
       done: (s) => p3.topicsOk(s) && p3.schemaOk(s),
     },
     {
       title: 'Kafka: one ACL per need',
-      how: `ACLs, Create ACL, all LITERAL and ALLOW: User:${K_PRODUCER_USER} WRITE on TOPIC ${K_TOPIC}; User:${K_CONSUMER_USER} READ on TOPIC ${K_TOPIC}; User:${K_CONSUMER_USER} READ on GROUP ${K_GROUP}; User:${K_CONSUMER_USER} WRITE on TOPIC ${K_DLT}. No ALL, no * and no CLUSTER rights.`,
+      how: `ACL, Create ACL, all LITERAL and ALLOW: User:${K_PRODUCER_USER} WRITE on TOPIC ${K_TOPIC}; User:${K_CONSUMER_USER} READ on TOPIC ${K_TOPIC}; User:${K_CONSUMER_USER} READ on GROUP ${K_GROUP}; User:${K_CONSUMER_USER} WRITE on TOPIC ${K_DLT}. No ALL, no * and no CLUSTER rights.`,
       done: p3.aclsOk,
     },
     {
@@ -788,7 +788,7 @@ const part3 = {
     },
     {
       title: 'Kafka: 20 test events in, one poison event out of the way',
-      how: `API client: POST /orders/test-events?count=20 on ${K_PRODUCER}, move the clock 2 minutes. Each event has its orderId as key and the lag of ${K_GROUP} is 0. Then Topics, ${K_TOPIC}, Produce message with key bad-1 and the value {"orderId": 42 (cut off). Move the clock 2 minutes: the consumer sends it to ${K_DLT} with the x-original-topic header, and the lag is 0 again.`,
+      how: `API client: POST /orders/test-events?count=20 on ${K_PRODUCER}, move the clock 2 minutes. Each event has its orderId as key and the lag of ${K_GROUP} is 0. Then Topics, ${K_TOPIC}, Produce Message with key bad-1 and the value {"orderId": 42 (cut off). Move the clock 2 minutes: the consumer sends it to ${K_DLT} with the x-original-topic header, and the lag is 0 again.`,
       done: p3.kafkaFlow,
     },
     ask(
@@ -3490,7 +3490,7 @@ const part14 = {
     ),
     {
       title: 'Kafka: the ACLs in Production',
-      how: `Kafka, ${K_CLUSTER_PRD}, ACLs: the four of part 3, on the Production cluster. ACLs are not copied between clusters.`,
+      how: `Kafka, ${K_CLUSTER_PRD}, ACL: the four of part 3, on the Production cluster. ACLs are not copied between clusters.`,
       code: K_ACLS.map(([u, r, nm, o]) => `User:${u} ${r} ${nm} ${o} ALLOW`).join('\n'),
       done: p14m.acls,
     },
