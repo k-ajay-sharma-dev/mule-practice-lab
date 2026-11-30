@@ -56,7 +56,7 @@ const lab = {
   steps: [
     {
       title: 'Open Activity Monitor',
-      how: `Databases from the console menu, under Systems. Pick ${DB} in Object Explorer and open Activity Monitor. Read the Processes grid: Task State, Wait Type, Blocked By, Head Blocker and Open Transactions.`,
+      how: `Databases from the console menu, under Systems. Pick ${DB} in Object Explorer and open Activity Monitor. Read the Processes grid: Task State, Wait Type, Blocked By and Head Blocker. Click a row to see its open transaction and the locks it holds.`,
       done: (s) => Boolean(s.seen[`db-activity:${DB}`]),
     },
     ask(
@@ -85,7 +85,7 @@ const lab = {
     ),
     {
       title: 'Kill the head blocker',
-      how: `Activity Monitor, Processes, Kill Process on session ${BLOCKER}. In a query window KILL ${BLOCKER} does the same. Do this first: in production this is the fast way to give the database back.`,
+      how: `Activity Monitor, Processes. Right-click session ${BLOCKER} and choose Kill Process. In a query window KILL ${BLOCKER} does the same. Do this first: in production this is the fast way to give the database back.`,
       done: (s) => (srv(s)?.kills ?? []).some((k) => k.app === REFUND && k.openTran > 0),
     },
     ask(

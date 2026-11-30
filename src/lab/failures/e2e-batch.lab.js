@@ -207,7 +207,7 @@ const lab = {
     },
     {
       title: 'Give the load its own login with least privilege',
-      how: `Databases from the console menu, server ${DB}, New Query. Run\nCREATE LOGIN ${LOGIN} WITH PASSWORD = '${PASSWORD}', DEFAULT_DATABASE = ${DATABASE};\nCREATE USER ${LOGIN} FOR LOGIN ${LOGIN} WITH DEFAULT_SCHEMA = dbo;\n${GRANTS(LOGIN)}\nNo role, no DELETE, nothing on other tables. The tab Logins and users shows the permissions.`,
+      how: `Databases from the console menu, server ${DB}, New Query. Run\nCREATE LOGIN ${LOGIN} WITH PASSWORD = '${PASSWORD}', DEFAULT_DATABASE = ${DATABASE};\nCREATE USER ${LOGIN} FOR LOGIN ${LOGIN} WITH DEFAULT_SCHEMA = dbo;\n${GRANTS(LOGIN)}\nNo role, no DELETE, nothing on other tables. In Object Explorer, Security, Logins, click the login: the Security tab shows its permissions.`,
       done: leastOk,
     },
     {

@@ -1,6 +1,7 @@
 // Databases: SQL Server in the style of SQL Server Management Studio and Oracle in the style of Oracle SQL Developer.
 // Object Explorer, a query window with results and messages, Activity Monitor with blocking and Kill Process, the
-// execution plan, the deadlock graph of system_health, logins and users, and how the Mule Database config maps.
+// execution plan, the deadlock graph of system_health, logins and users, and how the Mule Database config maps
+// (with the lab-made Connections by application grid).
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { mark } from '../../lab/platform.js'
 import { activityOf, deadlockXml, indexList, killSession, loginsOf, msText, ORACLE, poolsOf, runSql, showPlan, sqlTime, tablesOf, upgradeDatabases, usersOf } from '../../lab/platform-db.js'
@@ -12,7 +13,7 @@ const SQL_VIEWS = [
   ['activity', 'Activity Monitor'],
   ['plan', 'Execution Plan'],
   ['deadlocks', 'Deadlocks'],
-  ['security', 'Logins and users'],
+  ['security', 'Security'],
   ['mule', 'Mule config'],
 ]
 const ORA_VIEWS = [
@@ -31,7 +32,7 @@ const n = (x) => Math.round(x).toLocaleString('en-US')
 const cell = (v) => (v === null || v === undefined ? 'NULL' : typeof v === 'number' ? String(v) : String(v))
 const Btn = ({ kind = 'plain', ...props }) => <button type="button" className={`db-btn db-btn-${kind}`} {...props} />
 
-function Grid({ heads, rows, empty = 'No rows.', onRow, picked }) {
+function Grid({ heads, rows, empty = 'No rows.', onRow, picked, onMenu }) {
   return (
     <div className="db-grid-box">
       <table className="db-grid">
@@ -47,7 +48,21 @@ function Grid({ heads, rows, empty = 'No rows.', onRow, picked }) {
         </thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={i} className={`${onRow ? 'db-pick' : ''}${picked === i ? ' on' : ''}`} onClick={onRow ? () => onRow(i) : undefined}>
+            // onMenu: a right-click menu on the row, as the Processes grid of SSMS has; Shift+F10 or the menu key opens it from the keyboard
+            <tr
+              key={i}
+              className={`${onRow ? 'db-pick' : ''}${picked === i ? ' on' : ''}`}
+              onClick={onRow ? () => onRow(i) : undefined}
+              tabIndex={onMenu ? 0 : undefined}
+              onContextMenu={onMenu ? (e) => { e.preventDefault(); onMenu(i, e.clientX, e.clientY) } : undefined}
+              onKeyDown={onMenu ? (e) => {
+                if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                  e.preventDefault()
+                  const r = e.currentTarget.getBoundingClientRect()
+                  onMenu(i, r.left + 40, r.bottom)
+                }
+              } : undefined}
+            >
               <td className="db-rn">{i + 1}</td>
               {r.map((v, j) => (
                 <td key={j} className={v === null || v === undefined ? 'db-null' : ''}>
@@ -408,16 +423,16 @@ function ActivityPane({ ora, title, open = false, children }) {
 function Activity({ srv, now, kill }) {
   const ora = srv.vendor === ORACLE
   const list = useMemo(() => activityOf(srv, now), [srv, now])
-  const pools = poolsOf(srv)
   const [pick, setPick] = useState(null)
   const [ask, setAsk] = useState(null)
+  const [menu, setMenu] = useState(null)
   const sel = list.find((x) => x.id === pick)
   const waiting = list.filter((x) => x.wait).length
   const heads = list.filter((x) => x.headBlocker).length
   const rows = list.map((x) =>
     ora
       ? [x.id, x.serial, x.login, x.status === 'suspended' || x.status === 'running' ? 'ACTIVE' : 'INACTIVE', x.host, x.program, x.wait ? x.wait.type : 'SQL*Net message from client', Math.round((x.wait ? x.waitMs : now - x.lastBatch) / 1000), x.blockedBy ?? null, x.openTran ? 'YES' : 'NO', x.headBlocker ? <b className="db-head">Blocker</b> : '']
-      : [x.id, 1, x.login, srv.database, x.status === 'suspended' ? 'SUSPENDED' : x.status === 'running' ? 'RUNNING' : '', x.pending ? x.pending.kind.toUpperCase() : x.status === 'sleeping' ? '' : 'SELECT', x.program, x.waitMs, x.wait?.type ?? '', x.wait?.resource ?? '', x.blockedBy ?? '', x.headBlocker ? <b className="db-head">1</b> : '', x.openTran, x.host],
+      : [x.id, 1, x.login, srv.database, x.status === 'suspended' ? 'SUSPENDED' : x.status === 'running' ? 'RUNNING' : '', x.pending ? x.pending.kind.toUpperCase() : x.status === 'sleeping' ? '' : 'SELECT', x.program, x.waitMs, x.wait?.type ?? '', x.wait?.resource ?? '', x.blockedBy ?? '', x.headBlocker ? <b className="db-head">1</b> : '', x.host, 'default'],
   )
   return (
     <div className="db-activity">
@@ -432,11 +447,30 @@ function Activity({ srv, now, kill }) {
       </ActivityPane>
       <ActivityPane ora={ora} title={ora ? 'Sessions (v$session)' : 'Processes'} open>
       <Grid
-        heads={ora ? ['SID', 'SERIAL#', 'USERNAME', 'STATUS', 'MACHINE', 'PROGRAM', 'EVENT', 'SECONDS_IN_WAIT', 'BLOCKING_SESSION', 'IN TRANSACTION', ''] : ['Session ID', 'User Process', 'Login', 'Database', 'Task State', 'Command', 'Application', 'Wait Time (ms)', 'Wait Type', 'Wait Resource', 'Blocked By', 'Head Blocker', 'Open Transactions', 'Host Name']}
+        heads={ora ? ['SID', 'SERIAL#', 'USERNAME', 'STATUS', 'MACHINE', 'PROGRAM', 'EVENT', 'SECONDS_IN_WAIT', 'BLOCKING_SESSION', 'IN TRANSACTION', ''] : ['Session ID', 'User Process', 'Login', 'Database', 'Task State', 'Command', 'Application', 'Wait Time (ms)', 'Wait Type', 'Wait Resource', 'Blocked By', 'Head Blocker', 'Host Name', 'Workload Group']}
         rows={rows}
         onRow={(i) => setPick(list[i].id)}
         picked={list.findIndex((x) => x.id === pick)}
+        onMenu={ora ? undefined : (i, x, y) => { setPick(list[i].id); setMenu({ id: list[i].id, x, y }) }}
       />
+      {menu && (
+        <>
+          <div className="db-menu-back" onClick={() => setMenu(null)} onContextMenu={(e) => { e.preventDefault(); setMenu(null) }} />
+          <div className="db-menu" role="menu" aria-label={`Session ${menu.id}`} style={{ left: menu.x, top: menu.y }} onKeyDown={(e) => e.key === 'Escape' && setMenu(null)}>
+            <button type="button" role="menuitem" autoFocus onClick={() => setMenu(null)}>
+              Details
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              disabled={list.find((x) => x.id === menu.id)?.kind === 'console'}
+              onClick={() => { setAsk(list.find((x) => x.id === menu.id)); setMenu(null) }}
+            >
+              Kill Process
+            </button>
+          </div>
+        </>
+      )}
       {sel && (
         <div className="db-detail">
           <h4>
@@ -464,11 +498,12 @@ function Activity({ srv, now, kill }) {
             )}
           </dl>
           <pre className="db-sqltext">{(sel.pending?.text ?? sel.sql) || '(no statement yet)'}</pre>
-          {sel.kind !== 'console' && (
+          {ora && sel.kind !== 'console' && (
             <Btn kind="danger" onClick={() => setAsk(sel)}>
-              {ora ? 'Kill Session' : 'Kill Process'}
+              Kill Session
             </Btn>
           )}
+          {!ora && <p className="db-hint">Right-click a row in Processes for Kill Process.</p>}
         </div>
       )}
       </ActivityPane>
@@ -488,14 +523,6 @@ function Activity({ srv, now, kill }) {
           </ActivityPane>
         </>
       )}
-      <ActivityPane ora={ora} title="Connections by application" open>
-        <p className="db-hint">Grouped by program and host, as sys.dm_exec_sessions shows them. The pool size comes from the Mule config of each app (lab-made: a real server does not know the pool of the client).</p>
-        <Grid
-          heads={['Application', 'Environment', 'Login', 'maxPoolSize', 'Open', 'In use', 'Idle', 'Waiting on a lock', 'In a held transaction', 'Pool timeouts', 'Last error']}
-          rows={pools.map((p) => [p.app, p.env, p.cfg?.user ?? '', p.max, p.open, <b key="u" className={p.inUse >= p.max ? 'db-bad' : ''}>{p.inUse}</b>, p.idle, p.waiting, p.held, p.timeouts, p.lastError ? `${sqlTime(p.lastError.t).slice(11, 19)} ${p.lastError.text.slice(0, 120)}` : ''])}
-          empty="No app has connected yet."
-        />
-      </ActivityPane>
       {srv.kills.length > 0 && (
         <ActivityPane ora={ora} title="Ended sessions" open>
           <Grid heads={['Time', 'Session', 'Application', 'Login', 'Ended by', 'Open transaction', 'Rows rolled back', 'Sessions it blocked']} rows={srv.kills.map((k) => [sqlTime(k.t).slice(11, 19), k.id, k.app ?? '', k.login, k.by === 'restart' ? 'The app restarted' : ora ? 'ALTER SYSTEM KILL SESSION' : 'KILL', k.openTran ? 'yes' : 'no', k.undo, k.blocked])} />
@@ -811,6 +838,13 @@ function MuleConfig({ srv }) {
       <h3>How the Mule Database config maps to {ora ? 'Oracle' : 'SQL Server'}</h3>
       <pre className="db-xml">{xml}</pre>
       <Grid heads={['Connector field', 'On the server', 'When it is wrong']} rows={MAPPING} />
+      <h3>Connections by application</h3>
+      <p className="db-hint">Lab-made: the server sessions grouped by app, with the pool size from the Mule config of each app. A real server does not know the pool of the client.</p>
+      <Grid
+        heads={['Application', 'Environment', 'Login', 'maxPoolSize', 'Open', 'In use', 'Idle', 'Waiting on a lock', 'In a held transaction', 'Pool timeouts', 'Last error']}
+        rows={pools.map((p) => [p.app, p.env, p.cfg?.user ?? '', p.max, p.open, <b key="u" className={p.inUse >= p.max ? 'db-bad' : ''}>{p.inUse}</b>, p.idle, p.waiting, p.held, p.timeouts, p.lastError ? `${sqlTime(p.lastError.t).slice(11, 19)} ${p.lastError.text.slice(0, 120)}` : ''])}
+        empty="No app has connected yet."
+      />
       <h3>What each app uses now</h3>
       <Grid
         heads={['Application', 'user', 'maxPoolSize', 'maxWait (s)', 'queryTimeout (s)', 'fetchSize', 'transactionIsolation', 'Transaction timeout (s)']}

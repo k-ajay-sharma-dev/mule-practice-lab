@@ -16,3 +16,10 @@
 .db .db-pane[open] > summary { border-bottom: 1px solid #c5cbd6; }
 .db .db-pane-body { padding: 8px 10px; }
 .db .db-pane-body > .db-hint:first-child { margin-top: 0; }
+
+/* Right-click menu of a row in Processes (Details, Kill Process) */
+.db .db-menu-back { position: fixed; inset: 0; z-index: 40; }
+.db .db-menu { position: fixed; z-index: 41; display: flex; flex-direction: column; min-width: 150px; padding: 2px; border: 1px solid #a0a8b8; background: #f5f6f8; box-shadow: 2px 2px 6px rgba(0, 0, 0, 0.25); }
+.db .db-menu button { padding: 4px 18px; border: 0; background: transparent; color: #1f2333; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.db .db-menu button:hover:not(:disabled), .db .db-menu button:focus-visible { background: #dce7f6; }
+.db .db-menu button:disabled { color: #8a90a0; cursor: default; }

@@ -111,7 +111,7 @@ const lab = {
     },
     {
       title: 'Find and end the head blocker',
-      how: `Lab tools, Databases, ${DB}, Activity Monitor. The sessions of ${SAPI} are suspended with LCK_M_S and all name one session in Blocked By. That head blocker is sleeping with 1 open transaction, login mule_etl, host a replica of ${IMPORT}. Kill Process on it (or KILL in a query window). SQL Server rolls its updates back, so the prices of yesterday stay. The import polls every 15 minutes and starts again, so fix it soon.`,
+      how: `Lab tools, Databases, ${DB}, Activity Monitor. The sessions of ${SAPI} are suspended with LCK_M_S and all name one session in Blocked By. That head blocker is sleeping with 1 open transaction (click its row to see it), login mule_etl, host a replica of ${IMPORT}. Right-click it and choose Kill Process (or KILL in a query window). SQL Server rolls its updates back, so the prices of yesterday stay. The import polls every 15 minutes and starts again, so fix it soon.`,
       done: killed,
     },
     {

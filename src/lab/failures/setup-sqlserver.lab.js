@@ -89,7 +89,7 @@ const lab = {
     },
     {
       title: 'Grant only what the app needs',
-      how: `Run GRANT SELECT, INSERT, UPDATE ON ${TABLE} TO ${LOGIN}; Do not add the user to db_owner, db_datawriter or db_ddladmin, and do not grant DELETE. Databases, Logins and users shows the permissions. If you granted too much, REVOKE DELETE ON ${TABLE} FROM ${LOGIN} or ALTER ROLE db_owner DROP MEMBER ${LOGIN} takes it back.`,
+      how: `Run GRANT SELECT, INSERT, UPDATE ON ${TABLE} TO ${LOGIN}; Do not add the user to db_owner, db_datawriter or db_ddladmin, and do not grant DELETE. In Databases, Object Explorer, Security, Logins, click the login: the Security tab shows its permissions. If you granted too much, REVOKE DELETE ON ${TABLE} FROM ${LOGIN} or ALTER ROLE db_owner DROP MEMBER ${LOGIN} takes it back.`,
       done: leastOk,
     },
     {
@@ -104,7 +104,7 @@ const lab = {
     },
     {
       title: 'Test the connection and see it on the server',
-      how: `Lab tools, API client. Application ${NAME}, GET /health. It answers 200 when the SELECT runs as ${LOGIN}. Then Databases, ${DB}, Activity Monitor: under Connections by application ${NAME} has an open connection with login ${LOGIN}. A 503 says why in the body and in the logs: 18456 is the password, 4060 the user or the database, 229 a missing grant.`,
+      how: `Lab tools, API client. Application ${NAME}, GET /health. It answers 200 when the SELECT runs as ${LOGIN}. Then Databases, ${DB}, Activity Monitor: in Processes a session of ${NAME} has login ${LOGIN}. Lab tools, Mule Database config shows its pool under Connections by application. A 503 says why in the body and in the logs: 18456 is the password, 4060 the user or the database, 229 a missing grant.`,
       done: (s) => called(s, NAME, 200, 'GET', /^\/health/) && Boolean(s.seen[`db-activity:${DB}`]) && poolOpen(s),
     },
     {

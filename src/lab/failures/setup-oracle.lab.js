@@ -108,7 +108,7 @@ const lab = {
     },
     {
       title: 'Test the connection and see the session',
-      how: `Lab tools, API client. Application ${NAME}, GET /health. It answers 200 when the SELECT runs as ${USER}. Then Databases, ${DB}, Sessions: the session of ${USER} from JDBC Thin Client, and under Connections by application its pool. A 503 names the cause: ORA-01017 user or password, ORA-01045 no CREATE SESSION, ORA-12514 or ORA-12505 the URL, ORA-01031 a missing grant.`,
+      how: `Lab tools, API client. Application ${NAME}, GET /health. It answers 200 when the SELECT runs as ${USER}. Then Databases, ${DB}, Sessions: the session of ${USER} from JDBC Thin Client. Diagnostics, Mule Database config shows its pool under Connections by application. A 503 names the cause: ORA-01017 user or password, ORA-01045 no CREATE SESSION, ORA-12514 or ORA-12505 the URL, ORA-01031 a missing grant.`,
       done: (s) => called(s, NAME, 200, 'GET', /^\/health/) && Boolean(s.seen[`db-activity:${DB}`]) && poolOpen(s),
     },
     {

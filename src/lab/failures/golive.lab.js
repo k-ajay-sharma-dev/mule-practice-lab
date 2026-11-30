@@ -515,7 +515,7 @@ const part2 = {
     },
     {
       title: 'SQL Server: read only, nothing more',
-      how: `Run ALTER ROLE db_datareader ADD MEMBER ${POS_LOGIN}; Not db_datawriter, not db_owner, no DELETE. The POS tables are made by the store systems, and pos-sys-api only reads them. Databases, Logins and users shows the roles.`,
+      how: `Run ALTER ROLE db_datareader ADD MEMBER ${POS_LOGIN}; Not db_datawriter, not db_owner, no DELETE. The POS tables are made by the store systems, and pos-sys-api only reads them. In Databases, Object Explorer, Security, Logins, click the login: the Security tab shows its roles.`,
       done: p2.posReadOnly,
     },
     {

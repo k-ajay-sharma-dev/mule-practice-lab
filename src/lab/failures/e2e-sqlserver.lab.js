@@ -201,7 +201,7 @@ const lab = {
     },
     {
       title: 'Give the API its own login with least privilege',
-      how: `Databases from the console menu, server ${DB}, New Query. Run\nCREATE LOGIN ${LOGIN} WITH PASSWORD = '${PASSWORD}', DEFAULT_DATABASE = ${DATABASE};\nCREATE USER ${LOGIN} FOR LOGIN ${LOGIN} WITH DEFAULT_SCHEMA = dbo;\nGRANT SELECT, INSERT ON ${TABLE} TO ${LOGIN};\nNo role such as db_datawriter or db_owner, no UPDATE or DELETE. The tab Logins and users shows the permissions. The old ETL login mule_etl is in db_ddladmin and could drop the table, so do not borrow it.`,
+      how: `Databases from the console menu, server ${DB}, New Query. Run\nCREATE LOGIN ${LOGIN} WITH PASSWORD = '${PASSWORD}', DEFAULT_DATABASE = ${DATABASE};\nCREATE USER ${LOGIN} FOR LOGIN ${LOGIN} WITH DEFAULT_SCHEMA = dbo;\nGRANT SELECT, INSERT ON ${TABLE} TO ${LOGIN};\nNo role such as db_datawriter or db_owner, no UPDATE or DELETE. In Object Explorer, Security, Logins, click the login: the Security tab shows its permissions. The old ETL login mule_etl is in db_ddladmin and could drop the table, so do not borrow it.`,
       done: leastOk,
     },
     {
