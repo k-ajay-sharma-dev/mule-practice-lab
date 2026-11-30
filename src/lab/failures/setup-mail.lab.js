@@ -109,7 +109,7 @@ const lab = {
     },
     {
       title: 'See a customer mail handled and moved',
-      how: `Customers write to ${BOX} every 5 minutes. Move the clock 15 minutes. Each minute the app reads the unread mail of INBOX. A return request is logged and moved to Processed. Open Processed in the webmail of ${BOX} and find it there, not in INBOX.`,
+      how: `Customers write to ${BOX} every 5 minutes. Move the clock 15 minutes. Each minute the app reads the unread mail of INBOX. A return request is logged and moved to Processed. Open Processed in the webmail of ${BOX} and find it there, not in Inbox.`,
       done: (s) => (store(s).returns ?? []).some((r) => folder(s, 'Processed').some((m) => m.messageId === r.mid) && !folder(s, 'INBOX').some((m) => m.messageId === r.mid)),
     },
     {

@@ -129,7 +129,7 @@ const lab = {
     },
     {
       title: 'Look at the mailbox flags',
-      how: `Mail server, mailbox ${BOX}. Every ASN mail is still in INBOX and still unread: nothing ever marked it as read or moved it. The Server log tab shows each poll as UID SEARCH UNSEEN with a BODY.PEEK fetch, which sets no flag. Do not open the mails in the webmail before the fix, because opening one marks it as read.`,
+      how: `Mail server, mailbox ${BOX}. Every ASN mail is still in the Inbox and still unread: nothing ever marked it as read or moved it. The Server log tab shows each poll as UID SEARCH UNSEEN with a BODY.PEEK fetch, which sets no flag. Do not open the mails in the webmail before the fix, because opening one marks it as read.`,
       done: (s) => Boolean(s.seen[`mail:${BOX}`]),
     },
     ask(

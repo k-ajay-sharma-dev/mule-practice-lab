@@ -218,7 +218,7 @@ const lab = {
     },
     {
       title: 'Follow the order to its confirmation',
-      how: `Runtime Manager, ${APP}, Logs: the lines of the mail share one event ID, the correlation ID, from the Message-ID to the confirmation sent and the move. Mail server, Mailbox ${QA}: open Brightmart order confirmation PO-9001, 4 x H-100 Hand soap 500 ml, total 12.80. Mailbox ${SBX_BOX}: the order mail is in Processed, not INBOX. Then API client, ${APP}, client application ${CONSOLE}, GET /orders/PO-9001 answers 200.`,
+      how: `Runtime Manager, ${APP}, Logs: the lines of the mail share one event ID, the correlation ID, from the Message-ID to the confirmation sent and the move. Mail server, Mailbox ${QA}: open Brightmart order confirmation PO-9001, 4 x H-100 Hand soap 500 ml, total 12.80. Mailbox ${SBX_BOX}: the order mail is in Processed, not Inbox. Then API client, ${APP}, client application ${CONSOLE}, GET /orders/PO-9001 answers 200.`,
       done: (s) => {
         const o = qaOrder(s)
         const c = o && confirmationIn(s, QA, 'PO-9001')
@@ -247,7 +247,7 @@ const lab = {
     },
     {
       title: 'Fix the cause and move the mail back',
-      how: `The account team confirms Tidepool Cafe as a customer. Runtime Manager, ${APP}, Settings, Properties: orders.senders ${SBX_SENDERS},${TIDEPOOL}, Apply Changes. Then in the webmail, folder Error: if you opened the mail, Mark as unread, because the app reads only unread mail. Move it to INBOX and move the clock a minute. Order PO-7731 is confirmed, the mail is in Processed, and the Mailbox ${TIDEPOOL} has the confirmation.`,
+      how: `The account team confirms Tidepool Cafe as a customer. Runtime Manager, ${APP}, Settings, Properties: orders.senders ${SBX_SENDERS},${TIDEPOOL}, Apply Changes. Then in the webmail, folder Error: if you opened the mail, choose Mark, As unread, because the app reads only unread mail. Move it to Inbox and move the clock a minute. Order PO-7731 is confirmed, the mail is in Processed, and the Mailbox ${TIDEPOOL} has the confirmation.`,
       done: (s) => (app(s)?.props?.['orders.senders'] ?? '').toLowerCase().includes(TIDEPOOL) && orders(s).some((o) => o.po === 'PO-7731') && Boolean(confirmationIn(s, TIDEPOOL, 'PO-7731')) && folder(s, SBX_BOX, 'Processed').some((m) => m.messageId === tidepool(s)?.messageId),
     },
     {

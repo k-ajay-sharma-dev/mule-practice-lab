@@ -16,6 +16,8 @@ const TABS = ['Compose', 'Mail', 'Server log', 'Accounts', 'Settings', 'In the M
 const size = (n) => (n >= MB ? `${(n / MB).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`)
 const has = (m, f) => m.flags.includes(f)
 const folderOrder = (names) => [...SYSTEM_FOLDERS.filter((f) => names.includes(f)), ...names.filter((f) => !SYSTEM_FOLDERS.includes(f)).sort()]
+// Roundcube shows the IMAP folder INBOX as Inbox. The server and the apps keep the name INBOX.
+const shown = (f) => (f === 'INBOX' ? 'Inbox' : f)
 const nameOf = (from) => String(from ?? '').replace(/<.*>/, '').trim() || String(from ?? '')
 // Roundcube's From/To column shows To in the Sent folder
 const SENT = ['Sent']
@@ -138,7 +140,7 @@ function MailView({ state, update, account, acc }) {
             return (
               <li key={f}>
                 <button type="button" className={f === here ? 'on' : ''} onClick={() => setFolder(f)}>
-                  <span>{f}</span>
+                  <span>{shown(f)}</span>
                   {n > 0 && <b>{n}</b>}
                 </button>
               </li>
@@ -159,9 +161,9 @@ function MailView({ state, update, account, acc }) {
         </div>
       </nav>
 
-      <section className="ms-list" aria-label={`Messages in ${here}`}>
+      <section className="ms-list" aria-label={`Messages in ${shown(here)}`}>
         <div className="rc-panehead">
-          <b>{here}</b>
+          <b>{shown(here)}</b>
           <span className="pc-dim">
             {list.length} {list.length === 1 ? 'message' : 'messages'}
           </span>
@@ -224,16 +226,16 @@ function MailView({ state, update, account, acc }) {
             <summary title="Mark messages">Mark</summary>
             <div className="rc-pop" role="menu" aria-label="Mark messages">
               <button type="button" role="menuitem" disabled={!msg || has(msg, '\\Seen')} onClick={(e) => (flag('\\Seen', true), closeMenu(e))}>
-                Mark as read
+                As read
               </button>
               <button type="button" role="menuitem" disabled={!msg || !has(msg, '\\Seen')} onClick={(e) => (flag('\\Seen', false), closeMenu(e))}>
-                Mark as unread
+                As unread
               </button>
               <button type="button" role="menuitem" disabled={!msg || has(msg, '\\Flagged')} onClick={(e) => (flag('\\Flagged', true), closeMenu(e))}>
-                Mark as flagged
+                As flagged
               </button>
               <button type="button" role="menuitem" disabled={!msg || !has(msg, '\\Flagged')} onClick={(e) => (flag('\\Flagged', false), closeMenu(e))}>
-                Mark as unflagged
+                As unflagged
               </button>
             </div>
           </details>
@@ -244,7 +246,7 @@ function MailView({ state, update, account, acc }) {
                 {source ? 'Hide source' : 'Show source'}
               </button>
               <span className="ms-move">
-                <Select value={moveTo} onChange={setMoveTo} placeholder="Move to..." options={names.filter((f) => f !== here)} aria-label="Move to folder" />
+                <Select value={moveTo} onChange={setMoveTo} placeholder="Move to..." options={names.filter((f) => f !== here).map((f) => [f, shown(f)])} aria-label="Move to folder" />
                 <Btn disabled={!msg || !moveTo} onClick={(e) => (update((s) => webMove(s, account, here, msg.uid, moveTo)), setPick(null), setMoveTo(''), closeMenu(e))}>
                   Move
                 </Btn>
@@ -450,7 +452,7 @@ function NewAccount({ y, update }) {
         Create account
       </Btn>
       {error && <p className="ms-reply bad">{error}</p>}
-      <p className="pc-dim">A new mailbox has INBOX, Sent and Junk. Create other folders in the webmail, under the folder list.</p>
+      <p className="pc-dim">A new mailbox has Inbox, Sent and Junk. Create other folders in the webmail, under the folder list.</p>
     </form>
   )
 }
@@ -467,7 +469,7 @@ function Accounts({ state, update, open }) {
             <tr>
               <th scope="col">Address</th>
               <th scope="col">Used of quota</th>
-              <th scope="col">Unread in INBOX</th>
+              <th scope="col">Unread in Inbox</th>
               <th scope="col">Sign in</th>
               <th scope="col">App passwords</th>
             </tr>

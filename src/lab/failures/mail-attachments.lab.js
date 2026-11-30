@@ -140,7 +140,7 @@ const lab = {
     },
     {
       title: 'Watch the next invoices',
-      how: `Move the clock 20 minutes after the last change. A new invoice is forwarded as application/pdf or as a link, the supplier gets a confirmation, and the last run has no error. To process the invoices that failed, move them from Error back to INBOX in ${BOX}.`,
+      how: `Move the clock 20 minutes after the last change. A new invoice is forwarded as application/pdf or as a link, the supplier gets a confirmation, and the last run has no error. To process the invoices that failed, move them from Error back to Inbox in ${BOX}.`,
       done: (s) => {
         if (!tlsOk(s) || !binaryOk(s) || !sizeOk(s) || s.clock < app(s, NAME).updated + 20 * MINUTE) return false
         const done = since(app(s, NAME).store?.done, s)

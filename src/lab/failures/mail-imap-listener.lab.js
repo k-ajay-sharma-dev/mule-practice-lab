@@ -80,7 +80,7 @@ const lab = {
     { ...sawLogs(NAME), how: `Runtime Manager, Applications, ${NAME}, Logs. Before 08:40 each poll creates the same orders again. After 08:40 an order that cannot be read fails, and the log says deleteAfterRetrieve already deleted it.` },
     {
       title: 'Look at the mailbox and the server log',
-      how: `Mail server from the console menu. Open the mailbox ${BOX}: the INBOX is almost empty and the Error folder too. Then open the tab Server log: each poll is a UID FETCH with BODY.PEEK, then UID STORE +FLAGS (\\Deleted) and EXPUNGE. Opening a mail in the webmail sets \\Seen, so do not open the INBOX mails before the fix.`,
+      how: `Mail server from the console menu. Open the mailbox ${BOX}: the Inbox is almost empty and the Error folder too. Then open the tab Server log: each poll is a UID FETCH with BODY.PEEK, then UID STORE +FLAGS (\\Deleted) and EXPUNGE. Opening a mail in the webmail sets \\Seen, so do not open the Inbox mails before the fix.`,
       done: (s) => Boolean(s.seen[`mail:${BOX}`] && s.seen['mail-log']),
     },
     ask(
