@@ -1,4 +1,4 @@
-﻿// The Brightmart go-live labs: the whole landscape set up from nothing and tested end to end. See platform-labs.js.
+// The Brightmart go-live labs: the whole landscape set up from nothing and tested end to end. See platform-labs.js.
 //
 // One Brightmart from the first part to the last. Each part starts from the solved state of the part before (trimmed:
 // old logs, traffic and history go, configuration stays), adds the systems and jars the teams hand over that day, and
@@ -1126,7 +1126,7 @@ const part4 = {
     },
     {
       title: `FTP: deploy ${FTP_APP}, a binary zip in, a damaged zip out`,
-      how: `Deploy ${FTP_APP} with ftp.host ${FTP_HOST}, ftp.port 21, ftp.user ${FTP_USER}, ftp.passive true, ftp.transferMode BINARY, ftp.inDir ${FTP_OUTBOX}, ftp.doneDir ${FTP_DONE}, ftp.errorDir ${FTP_ERROR} and ftp.password protected. In the client, Quickconnect as ${FTP_USER}, Transfer type Binary, upload ${FTP_GOOD} to ${FTP_OUTBOX} and move the clock 5 minutes: it is in ${FTP_DONE} with its 18 KB. Then Transfer type ASCII, upload ${FTP_BAD}, move the clock 5 minutes: COMPRESSION:INVALID_ARCHIVE, and the zip is in ${FTP_ERROR}.`,
+      how: `Deploy ${FTP_APP} with ftp.host ${FTP_HOST}, ftp.port 21, ftp.user ${FTP_USER}, ftp.passive true, ftp.transferMode BINARY, ftp.inDir ${FTP_OUTBOX}, ftp.doneDir ${FTP_DONE}, ftp.errorDir ${FTP_ERROR} and ftp.password protected. In the client, Quickconnect as ${FTP_USER}, Transfer menu: Transfer type Binary, upload ${FTP_GOOD} to ${FTP_OUTBOX} and move the clock 5 minutes: it is in ${FTP_DONE} with its 18 KB. Then Transfer menu: Transfer type ASCII, upload ${FTP_BAD}, move the clock 5 minutes: COMPRESSION:INVALID_ARCHIVE, and the zip is in ${FTP_ERROR}.`,
       done: (s) => p4.ftpLoaded(s) && p4.ftpRejected(s),
     },
     {

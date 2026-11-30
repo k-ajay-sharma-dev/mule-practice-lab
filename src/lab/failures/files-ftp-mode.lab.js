@@ -125,7 +125,7 @@ const lab = {
     ),
     {
       title: 'Set the transfer mode to BINARY',
-      how: 'Properties: set ftp.transferMode to BINARY, or remove it to get the default. Apply Changes. In the client you can compare: download the ZIP with Transfer type ASCII and then Binary in the site manager, and look at the sizes.',
+      how: 'Properties: set ftp.transferMode to BINARY, or remove it to get the default. Apply Changes. In the client you can compare: download the ZIP with Transfer type ASCII and then Binary in the Transfer menu, and look at the sizes.',
       done: binaryOk,
     },
     {

@@ -35,6 +35,7 @@ export default function SftpClient({ state, update }) {
   const [folder, setFolder] = useState(null)
   const [newLocal, setNewLocal] = useState(null)
   const [siteManager, setSiteManager] = useState(false)
+  const [transferMenu, setTransferMenu] = useState(false)
   const [prompt, setPrompt] = useState(null) // the host key dialog: { kind, host, port, pub, old, always }
   const logBox = useRef(null)
   const host = session?.host ?? form.host
@@ -191,6 +192,9 @@ export default function SftpClient({ state, update }) {
         <Btn aria-expanded={siteManager} onClick={() => setSiteManager(!siteManager)}>
           Site Manager
         </Btn>
+        <Btn aria-expanded={transferMenu} onClick={() => setTransferMenu(!transferMenu)}>
+          Transfer
+        </Btn>
         {session && <Btn onClick={disconnect}>Disconnect</Btn>}
         <span className="fz-toolbar-sep" aria-hidden="true" />
         <b>{session ? `${session.auth.user}@${session.host}` : 'Not connected'}</b>
@@ -227,6 +231,17 @@ export default function SftpClient({ state, update }) {
           </Btn>
         </div>
       </form>
+      {transferMenu && (
+        <section className="sy-fz-sm" aria-label="Transfer menu">
+          <div>
+            <b className="sy-sub">Transfer type</b>
+            <span className="pc-dim">For FTP and FTPS. It applies to the next transfer at once. SFTP always copies bytes as they are.</span>
+            <div className="sy-fz-sm-row">
+              <Radios name="fz-type" value={form.type} onChange={(v) => set({ type: v })} options={TYPES.map((m) => [m, m, m === 'Auto' ? 'ASCII for known text files such as .txt and .xml, Binary for the rest' : m === 'ASCII' ? 'Converts line endings' : 'Copies every byte'])} />
+            </div>
+          </div>
+        </section>
+      )}
       {siteManager && (
         <section className="sy-fz-sm" aria-label="Site Manager">
           <div>
@@ -235,10 +250,6 @@ export default function SftpClient({ state, update }) {
             <div className="sy-fz-sm-row">
               <span>Transfer mode</span>
               <Radios name="fz-mode" value={form.mode} onChange={(v) => set({ mode: v })} options={MODES.map((m) => [m, m, m === 'Default' ? 'Passive, the default of FileZilla' : m === 'Active' ? 'The server connects back to this computer' : 'This computer opens the data connection'])} />
-            </div>
-            <div className="sy-fz-sm-row">
-              <span>Transfer type</span>
-              <Radios name="fz-type" value={form.type} onChange={(v) => set({ type: v })} options={TYPES.map((m) => [m, m, m === 'Auto' ? 'ASCII for known text files such as .txt and .xml, Binary for the rest' : m === 'ASCII' ? 'Converts line endings' : 'Copies every byte'])} />
             </div>
           </div>
           <div>
@@ -364,7 +375,7 @@ export default function SftpClient({ state, update }) {
           </div>
           <div className="sy-fz-cmds">
             <Btn kind="primary" disabled={!session || !pickLocal} onClick={uploadNow}>
-              Upload →
+              Upload
             </Btn>
             <Check checked={slow} onChange={setSlow}>
               Slow link: leave the upload running
@@ -460,7 +471,7 @@ export default function SftpClient({ state, update }) {
               </div>
               <div className="sy-fz-cmds">
                 <Btn kind="primary" disabled={!target || target.dir} onClick={downloadNow}>
-                  ← Download
+                  Download
                 </Btn>
                 <Btn disabled={!target || target.dir} onClick={() => act((f) => f.remove(target.path), `Deleted ${target.path}`) && setPickRemote(null)}>
                   Delete

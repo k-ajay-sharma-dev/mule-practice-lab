@@ -124,12 +124,12 @@ const lab = {
     },
     {
       title: 'Drop a test zip in binary mode',
-      how: `In the client, Quickconnect to ${HOST} as ${USER} with its password. Site Manager: Transfer type Binary. Open ${OUTBOX}, pick ${GOOD} on the local site and Upload. Move the clock 5 minutes. The log shows the receipts extracted and the zip is in ${DONE} with the same size, 18 KB.`,
+      how: `In the client, Quickconnect to ${HOST} as ${USER} with its password. Transfer menu: Transfer type Binary. Open ${OUTBOX}, pick ${GOOD} on the local site and Upload. Move the clock 5 minutes. The log shows the receipts extracted and the zip is in ${DONE} with the same size, 18 KB.`,
       done: loaded,
     },
     {
       title: 'Send a damaged zip',
-      how: `Site Manager: Transfer type ASCII. Upload ${BAD} to ${OUTBOX}. ASCII mode changes the line ending bytes, so the zip no longer opens. Move the clock 5 minutes. The log warns COMPRESSION:INVALID_ARCHIVE and the zip is in ${ERROR}, not lost. Set the transfer type back to Binary.`,
+      how: `Transfer menu: Transfer type ASCII. Upload ${BAD} to ${OUTBOX}. ASCII mode changes the line ending bytes, so the zip no longer opens. Move the clock 5 minutes. The log warns COMPRESSION:INVALID_ARCHIVE and the zip is in ${ERROR}, not lost. Set the transfer type back to Binary.`,
       done: rejected,
     },
     {

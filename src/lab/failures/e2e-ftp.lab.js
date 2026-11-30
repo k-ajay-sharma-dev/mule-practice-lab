@@ -274,7 +274,7 @@ const lab = {
     ),
     {
       title: 'Drop the first price file in binary',
-      how: `SFTP and FTP, Protocol FTP, Quickconnect to ${SBX} as ${USER} with its password. Site Manager: Transfer type Binary. Open ${IN}, pick ${GOOD} on the local site and Upload. Move the clock 5 minutes. The listener writes 3 prices and the zip is in ${DONE} with the same size, 18 KB.`,
+      how: `SFTP and FTP, Protocol FTP, Quickconnect to ${SBX} as ${USER} with its password. Transfer menu: Transfer type Binary. Open ${IN}, pick ${GOOD} on the local site and Upload. Move the clock 5 minutes. The listener writes 3 prices and the zip is in ${DONE} with the same size, 18 KB.`,
       done: loadedOk,
     },
     {
@@ -284,12 +284,12 @@ const lab = {
     },
     {
       title: 'Receive a zip sent in ASCII',
-      how: `Play the old client of Kestrel: Site Manager, Transfer type ASCII, and Upload ${BAD} to ${IN}. Move the clock 5 minutes. The log warns COMPRESSION:INVALID_ARCHIVE and the zip is in ${ERROR}, not lost, with no price of it in the table.`,
+      how: `Play the old client of Kestrel: Transfer menu, Transfer type ASCII, and Upload ${BAD} to ${IN}. Move the clock 5 minutes. The log warns COMPRESSION:INVALID_ARCHIVE and the zip is in ${ERROR}, not lost, with no price of it in the table.`,
       done: rejectedOk,
     },
     {
       title: 'Send it again in binary and replay it',
-      how: `Site Manager, Transfer type Binary. Open ${ERROR} and Upload ${BAD} over the damaged copy. Then API client, POST /price-files/${BAD}/replay as ${CLIENT.name}: 202. Move the clock 5 minutes. KF-40021 has 5.12 EUR.`,
+      how: `Transfer menu, Transfer type Binary. Open ${ERROR} and Upload ${BAD} over the damaged copy. Then API client, POST /price-files/${BAD}/replay as ${CLIENT.name}: 202. Move the clock 5 minutes. KF-40021 has 5.12 EUR.`,
       done: replayedOk,
     },
     kit.steps.alert(ALERT_TO),
