@@ -248,7 +248,7 @@ function Sidebar({ collapsed, onToggle, onClose }) {
       return false
     }
   })
-  const MORE = ['/tracks', '/flashcards', '/interview', '/readiness', '/projects', '/stories', '/platform-lab', '/calm', '/search', '/settings']
+  const MORE = ['/tracks', '/flashcards', '/interview', '/readiness', '/projects', '/stories', '/calm', '/search', '/settings']
   const showMore = moreOpen || MORE.some((p) => pathname === p || pathname.startsWith(`${p}/`))
   function toggleMore() {
     const next = !showMore
@@ -305,6 +305,7 @@ function Sidebar({ collapsed, onToggle, onClose }) {
               </span>,
             ),
           )}
+          {item('/platform-lab', 'lab', 'Platform Lab')}
         </div>
         <div className="side-group">
           <div className="side-group-title">Tools</div>
@@ -327,7 +328,6 @@ function Sidebar({ collapsed, onToggle, onClose }) {
               {item('/readiness', 'readiness', 'Readiness')}
               {item('/projects', 'projects', 'My Projects')}
               {item('/stories', 'stories', 'My Stories')}
-              {item('/platform-lab', 'lab', 'Platform Lab')}
               {item('/calm', 'calm', 'Calm Corner')}
               {item('/search', 'search', 'Search')}
               {item('/settings', 'settings', 'Settings')}
