@@ -1970,7 +1970,7 @@ const part7 = {
     { title: 'Read the handover of Brightmart Care and logistics', how: 'Open the Inbox from the menu under Lab tools. Note the scopes, the key alias, the events, the ports, the bucket, the queues and the alert addresses.', done: (s) => Boolean(s.seen.inbox) },
     {
       title: `Epic: the backend app ${EPIC_APP} with the least scopes and its own key`,
-      how: `Epic (FHIR) from the console menu, Backend apps, Create: ${EPIC_APP}, audience Backend Systems, Create app. Under Incoming APIs tick only system/Patient.read and system/Observation.read, Save APIs. Brightmart keys, Generate key pair: Alias and Key ID (kid) ${EPIC_ALIAS}. Backend apps, ${EPIC_APP}, Public keys: pick ${EPIC_ALIAS}, Add public key.`,
+      how: `Epic (FHIR) from the console menu, Build Apps, Create: ${EPIC_APP}, Application Audience Backend Systems, Save & Ready for Sandbox. Under Incoming APIs tick only system/Patient.read and system/Observation.read, Save APIs. Brightmart keys, Generate key pair: Alias and Key ID (kid) ${EPIC_ALIAS}. Build Apps, ${EPIC_APP}, Public keys: pick ${EPIC_ALIAS}, Add public key.`,
       done: p7.epicReady,
     },
     {
@@ -4000,7 +4000,7 @@ const part16 = {
     },
     {
       title: `Epic: ${EPIC_SYNC} with the production client ID`,
-      how: `Epic, Backend apps, ${EPIC_APP}: copy the Production client ID. Production, Deploy application ${EPIC_SYNC}: the values of Sandbox with epic.tokenUrl ${EPIC_PROD_TOKEN_URL}, epic.fhirBase ${EPIC_PROD_BASE} and epic.clientId the Production client ID. The key and its kid stay the same. Schedules, Run.`,
+      how: `Epic, Build Apps, ${EPIC_APP}: copy the Production Client ID. Production, Deploy application ${EPIC_SYNC}: the values of Sandbox with epic.tokenUrl ${EPIC_PROD_TOKEN_URL}, epic.fhirBase ${EPIC_PROD_BASE} and epic.clientId the Production Client ID. The key and its kid stay the same. Schedules, Run.`,
       done: (s) => p14.open(s) && p16.epic(s),
     },
     {

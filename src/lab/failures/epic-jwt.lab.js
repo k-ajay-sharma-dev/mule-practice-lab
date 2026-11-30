@@ -88,7 +88,7 @@ const lab = {
     ),
     {
       title: 'Give Epic the new public key',
-      how: `Epic (FHIR), Brightmart keys: ${NEW} shows its public JWK. Then Backend apps, ${EPIC_APP}. Under Public keys pick ${NEW} and press Add public key. Keep ${OLD} for now. Using the JWK Set URL with ${NEW} published under Brightmart keys works too.`,
+      how: `Epic (FHIR), Brightmart keys: ${NEW} shows its public JWK. Then Build Apps, ${EPIC_APP}. Under Public keys pick ${NEW} and press Add public key. Keep ${OLD} for now. Using the JWK Set URL with ${NEW} published under Brightmart keys works too.`,
       done: (s) => hasKey(s, NEW),
     },
     {
@@ -115,7 +115,7 @@ const lab = {
     ),
     {
       title: 'Remove the retired key',
-      how: `Epic (FHIR), Backend apps, ${EPIC_APP}, Public keys. Press Remove on ${OLD}. Its private key is destroyed, so the public key has no use and only widens what Epic trusts. The next token request must still give 200.`,
+      how: `Epic (FHIR), Build Apps, ${EPIC_APP}, Public keys. Press Remove on ${OLD}. Its private key is destroyed, so the public key has no use and only widens what Epic trusts. The next token request must still give 200.`,
       done: (s) => working(s) && !hasKey(s, OLD) && tokensOf(s).at(-1)?.st === 200,
     },
     ask(

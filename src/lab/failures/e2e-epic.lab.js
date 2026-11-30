@@ -228,12 +228,12 @@ const lab = {
     ),
     {
       title: 'Register the Epic backend app with the least scopes',
-      how: `Epic (FHIR), Backend apps, Create. Application name ${EPIC_APP}, Application audience Backend Systems, Create app. Open it and under Incoming APIs tick only system/Patient.read and system/Observation.read, then Save APIs.`,
+      how: `Epic (FHIR), Build Apps, Create. Application Name ${EPIC_APP}, Application Audience Backend Systems, Save & Ready for Sandbox. Open it and under Incoming APIs tick only system/Patient.read and system/Observation.read, then Save APIs.`,
       done: (s) => Boolean(reg(s)) && leastOk(s),
     },
     {
       title: 'Make the key pair and give Epic the public key',
-      how: `Epic (FHIR), Brightmart keys, Generate key pair with Alias ${ALIAS} and Key ID (kid) ${ALIAS}. Then Backend apps, ${EPIC_APP}, Public keys: pick ${ALIAS} and Add public key. The private key stays in the key store of the app.`,
+      how: `Epic (FHIR), Brightmart keys, Generate key pair with Alias ${ALIAS} and Key ID (kid) ${ALIAS}. Then Build Apps, ${EPIC_APP}, Public keys: pick ${ALIAS} and Add public key. The private key stays in the key store of the app.`,
       done: (s) => Boolean(ownKey(s)),
     },
     {
@@ -307,7 +307,7 @@ const lab = {
     ),
     {
       title: 'Promote and deploy to Production',
-      how: `Switch to Production. API Manager, Add API, Promote API from environment, source Sandbox, include Policies. Runtime Manager in Production, Deploy application ${APP} from the same jar: api.id the Production instance, the Production client ID and secret, epic.tokenUrl ${PROD_TOKEN_URL}, epic.fhirBase ${PROD_BASE}, epic.clientId Client ID (production) of ${EPIC_APP}, db.host ${PRD.host} and the Production db.password, protected. The API must show Active.`,
+      how: `Switch to Production. API Manager, Add API, Promote API from environment, source Sandbox, include Policies. Runtime Manager in Production, Deploy application ${APP} from the same jar: api.id the Production instance, the Production client ID and secret, epic.tokenUrl ${PROD_TOKEN_URL}, epic.fhirBase ${PROD_BASE}, epic.clientId Production Client ID of ${EPIC_APP}, db.host ${PRD.host} and the Production db.password, protected. The API must show Active.`,
       done: (s) => configOk(s, 'Production') && activeIn(s, 'Production') && Boolean(api(s, 'Production')?.policies.some((p) => p.type === 'client-id')),
     },
     {

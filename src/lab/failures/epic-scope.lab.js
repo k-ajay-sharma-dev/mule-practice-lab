@@ -94,7 +94,7 @@ const lab = {
     },
     {
       title: 'Allow it on the app registration',
-      how: `Epic (FHIR), Backend apps, ${EPIC_APP}. Under Incoming APIs tick system/Observation.read and press Save APIs. Do not pick system/*.read.`,
+      how: `Epic (FHIR), Build Apps, ${EPIC_APP}. Under Incoming APIs tick system/Observation.read and press Save APIs. Do not pick system/*.read.`,
       done: regAllows,
     },
     {

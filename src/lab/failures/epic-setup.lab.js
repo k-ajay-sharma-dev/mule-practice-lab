@@ -96,7 +96,7 @@ const lab = {
     { title: 'Read the request', how: 'Open the Inbox from the menu under Lab tools. Note the app name, the data allowed, the key alias, the MRNs and who gets the alert.', done: (s) => Boolean(s.seen.inbox) },
     {
       title: 'Register the backend app',
-      how: `Epic (FHIR) from the console menu, Backend apps, Create. Application name ${EPIC_APP}, Application audience Backend Systems. Press Create app. Epic gives it a non-production and a production client ID.`,
+      how: `Epic (FHIR) from the console menu, Build Apps, Create. Application Name ${EPIC_APP}, Application Audience Backend Systems. Press Save & Ready for Sandbox. Epic gives it a non-production and a production client ID.`,
       done: (s) => Boolean(reg(s)),
     },
     {
@@ -106,7 +106,7 @@ const lab = {
     },
     {
       title: 'Make the key pair and give Epic the public key',
-      how: `Epic (FHIR), Brightmart keys. Under Generate key pair enter Alias ${ALIAS} and Key ID (kid) ${ALIAS}, and press Generate key pair. Then Backend apps, ${EPIC_APP}, Public keys: pick ${ALIAS} and press Add public key. Publishing it on the Brightmart JWK Set URL and saving that URL on the app works too.`,
+      how: `Epic (FHIR), Brightmart keys. Under Generate key pair enter Alias ${ALIAS} and Key ID (kid) ${ALIAS}, and press Generate key pair. Then Build Apps, ${EPIC_APP}, Public keys: pick ${ALIAS} and press Add public key. Publishing it on the Brightmart JWK Set URL and saving that URL on the app works too.`,
       done: keyReady,
     },
     ask(

@@ -1,4 +1,4 @@
-// Epic (FHIR): the Epic side of Bayview Health, a fictional hospital. Backend apps holds the SMART backend services
+// Epic (FHIR): the Epic side of Bayview Health, a fictional hospital. Build Apps holds the SMART backend services
 // registrations with their client IDs, incoming APIs (scopes) and public keys, as on the Build Apps page of Epic on FHIR.
 // Brightmart keys is a lab tool for the signing keys in the key store of the Brightmart apps. The FHIR browser runs R4 queries
 // as an Epic analyst, the Audit log lists the FHIR calls of the apps, and Token requests the calls to the token endpoint
@@ -12,14 +12,14 @@ import {
 import { Btn, Check, Field, Input, Link, Note, Select, SideNav, Table } from './parts.jsx'
 import './skins/epic.css'
 
-const VIEWS = ['Backend apps', 'Brightmart keys', 'FHIR browser', 'Audit log', 'Token requests']
-const SEEN = { 'Backend apps': 'epic:apps', 'Brightmart keys': 'epic:keys', 'Audit log': 'epic:audit', 'Token requests': 'epic:tokens' }
+const VIEWS = ['Build Apps', 'Brightmart keys', 'FHIR browser', 'Audit log', 'Token requests']
+const SEEN = { 'Build Apps': 'epic:apps', 'Brightmart keys': 'epic:keys', 'Audit log': 'epic:audit', 'Token requests': 'epic:tokens' }
 const json = (v) => JSON.stringify(v, null, 2)
 const Status = ({ code }) => <span className={`ep-code ep-${code >= 400 || code === 0 ? 'bad' : 'good'}`}>{code}</span>
 
 export default function EpicFhir({ state, update, place, go }) {
   const y = state.epic
-  const view = VIEWS.includes(place?.view) ? place.view : 'Backend apps'
+  const view = VIEWS.includes(place?.view) ? place.view : 'Build Apps'
   // a save from before Epic was built, or the open console, holds a placeholder: build the system on first open
   useEffect(() => {
     if (y && !isFilled(y)) update((s) => upgradeEpic(s))
@@ -51,7 +51,7 @@ export default function EpicFhir({ state, update, place, go }) {
         <header className="ep-bar">
           <b>Epic on FHIR</b>
           <nav className="ep-topnav" aria-label="Epic on FHIR menu">
-            <button type="button" aria-current={view === 'Backend apps' ? 'page' : undefined} onClick={() => go({ view: 'Backend apps' })}>
+            <button type="button" aria-current={view === 'Build Apps' ? 'page' : undefined} onClick={() => go({ view: 'Build Apps' })}>
               Build Apps
             </button>
           </nav>
@@ -59,7 +59,7 @@ export default function EpicFhir({ state, update, place, go }) {
           <span className="ep-env">Non-production</span>
           <span className="ep-clock">FHIR R4 | {timeText(state.clock)}</span>
         </header>
-        {view === 'Backend apps' && (place?.app && appOf(y, place.app) ? <AppPage key={place.app} {...props} a={appOf(y, place.app)} /> : <AppList {...props} />)}
+        {view === 'Build Apps' && (place?.app && appOf(y, place.app) ? <AppPage key={place.app} {...props} a={appOf(y, place.app)} /> : <AppList {...props} />)}
         {view === 'Brightmart keys' && <Keys {...props} />}
         {view === 'FHIR browser' && <Browser {...props} />}
         {view === 'Audit log' && <Audit y={y} nameOf={nameOf} />}
@@ -79,13 +79,13 @@ function AppList({ y, act, go }) {
     setMsg(r)
     if (r.ok) {
       setForm(null)
-      go({ view: 'Backend apps', app: r.clientId })
+      go({ view: 'Build Apps', app: r.clientId })
     }
   }
   return (
     <>
       <div className="pc-title">
-        <h2>Backend apps</h2>
+        <h2>My Apps</h2>
         {!form && (
           <Btn kind="primary" onClick={() => (setForm({ name: '', audience: 'Backend Systems' }), setMsg(null))}>
             Create
@@ -97,10 +97,10 @@ function AppList({ y, act, go }) {
         <section className="ep-card">
           <h3>Create an App</h3>
           <div className="ep-grid">
-            <Field label="Application name" required>
-              <Input value={form.name} onChange={(name) => setForm({ ...form, name })} aria-label="Application name" />
+            <Field label="Application Name" required>
+              <Input value={form.name} onChange={(name) => setForm({ ...form, name })} aria-label="Application Name" />
             </Field>
-            <Field label="Application audience" hint="Who uses the app. A backend app runs without a user.">
+            <Field label="Application Audience" hint="Who uses the app. A backend app runs without a user.">
               <Select value={form.audience} onChange={(audience) => setForm({ ...form, audience })} options={['Backend Systems', 'Clinicians or Administrative Users', 'Patients']} />
             </Field>
           </div>
@@ -114,21 +114,20 @@ function AppList({ y, act, go }) {
           </p>
           <div className="ep-row">
             <Btn kind="primary" onClick={create}>
-              Create app
+              Save &amp; Ready for Sandbox
             </Btn>
             <Btn onClick={() => setForm(null)}>Cancel</Btn>
           </div>
         </section>
       )}
       {msg && <p className={msg.ok ? 'ep-ok' : 'ep-err'} role="status">{msg.text}</p>}
-      <h3 className="ep-section">My Apps</h3>
       <Table
-        heads={['Application name', 'Audience', 'Non-Production Client ID', 'Incoming APIs', 'Public keys']}
+        heads={['Application Name', 'Audience', 'Non-Production Client ID', 'Incoming APIs', 'Public keys']}
         empty="No backend apps yet"
         rows={y.apps.map((a) => (
           <tr key={a.clientId}>
             <td>
-              <Link onClick={() => go({ view: 'Backend apps', app: a.clientId })}>{a.name}</Link>
+              <Link onClick={() => go({ view: 'Build Apps', app: a.clientId })}>{a.name}</Link>
             </td>
             <td>{a.audience}</td>
             <td className="ep-mono">{a.clientId}</td>
@@ -151,15 +150,15 @@ function AppPage({ y, a, act, go }) {
   return (
     <>
       <p className="pc-dim">
-        <Link onClick={() => go({ view: 'Backend apps' })}>Backend apps</Link> / {a.name}
+        <Link onClick={() => go({ view: 'Build Apps' })}>My Apps</Link> / {a.name}
       </p>
       <h2>{a.name}</h2>
       {msg && <p className={msg.ok ? 'ep-ok' : 'ep-err'} role="status">{msg.text}</p>}
       <dl className="ep-dl">
         {[
           ['Non-Production Client ID', a.clientId],
-          ['Client ID (production)', a.prodId],
-          ['Application audience', a.audience],
+          ['Production Client ID', a.prodId],
+          ['Application Audience', a.audience],
           ['Uses OAuth 2.0', 'Yes'],
           ['SMART on FHIR Version', 'R4'],
           ['Token endpoint', TOKEN_URL],
