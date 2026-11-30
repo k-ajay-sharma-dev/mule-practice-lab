@@ -185,7 +185,7 @@ const INDEX = 'mule'
 const HEC_TOKEN = 'mule-golive'
 
 const PLAN = [
-  'Hello, welcome to the Brightmart go-live. We bring the whole integration landscape live in eleven working days, one part a day:',
+  'Hello, welcome to the Brightmart go-live. We bring the whole integration landscape live one part a day, in fourteen parts:',
   '1. Foundations: the team and its rights, the login of the release pipeline, the key vault and log forwarding to Splunk.',
   '2. Databases: SQL Server, Oracle and Snowflake.',
   '3. Messaging: Kafka, Anypoint MQ, ActiveMQ and Azure Service Bus.',
@@ -196,7 +196,9 @@ const PLAN = [
   '8. The API layers: the specs in Exchange, the API instances, the policies and the contracts.',
   '9. Deploy: every application of the three layers in Sandbox, Running and Active.',
   '10. The test run with QA.',
-  '11. Production cutover and the go-live sign-off.',
+  '11 and 12. Wave 1 to Production: the web shop and every API it calls, the smoke test and the sign-off.',
+  '13. Wave 2 to Production: the mobile app, the store tablets, the partners and the suppliers.',
+  '14. Wave 2 to Production: the system integrations of parts 2 to 7.',
   `Today, part 1. Every application lives in the business group Ecommerce. Invite ${DEV}, our new integration developer (business group Ecommerce), and put her in a team called ${TEAM}: she builds and deploys in Sandbox and may only read Production. Nobody deploys to Production by hand: the release pipeline ${PIPELINE} does, with its own connected app ${CICD}, never a person's login. Its first run must be green.`,
   `The database team wants the password of ${KV_APP} in the key vault ${VAULT} as ${KV_SECRET} (practice value ${KV_PASSWORD}). The app registration is ${KV_CLIENT} with the client secret ${KV_CLIENT_SECRET}, and it reads the secret over HTTPS on each run.`,
   `Security wants every app log in Splunk: an index ${INDEX}, the HTTP Event Collector on, one token ${HEC_TOKEN} that writes only to ${INDEX}, and an alert on ERROR lines to ${OPS}. Deployment failures in Sandbox go to ${OPS} as well.`,
@@ -258,10 +260,10 @@ const part1 = {
   group: 'Brightmart go-live',
   title: 'Go-live part 1: foundations, access, secrets and logs',
   minutes: 45,
-  scenario: `Brightmart takes its whole integration landscape live, and you lead the go-live. Nothing is set up in Anypoint yet. Today is part 1 of 11: the people and their rights, the login of the release pipeline, the key vault for passwords and the forwarding of every log to Splunk. Everything after this builds on it. The Inbox has the plan from ${LEAD}.`,
+  scenario: `Brightmart takes its whole integration landscape live, and you lead the go-live. Nothing is set up in Anypoint yet. Today is part 1 of 14: the people and their rights, the login of the release pipeline, the key vault for passwords and the forwarding of every log to Splunk. Everything after this builds on it. The Inbox has the plan from ${LEAD}.`,
   start: part1Start,
   steps: [
-    { title: 'Read the go-live plan', how: 'Open the Inbox from the menu under Lab tools. The plan lists the eleven parts, the team, the pipeline, the vault and the logging rules.', done: (s) => Boolean(s.seen.inbox) },
+    { title: 'Read the go-live plan', how: 'Open the Inbox from the menu under Lab tools. The plan lists the fourteen parts, the team, the pipeline, the vault and the logging rules.', done: (s) => Boolean(s.seen.inbox) },
     {
       title: `Invite ${DEV}`,
       how: `Access Management from the console menu, Users, Invite Users. Username ${DEV}, Name Ines Park, Business group Ecommerce.`,
@@ -3042,4 +3044,226 @@ const part12 = {
   answers: { 8: 1, 11: 1 },
 }
 
-export const LABS = [part1, part2, part3, part4, part5, part6, part7, part8, part9, part10, part11, part12]
+// ---------- part 13: wave 2, the other channels ----------
+
+// The apps of wave 2 that are APIs: the mobile app, the store tablets, the partners and the suppliers, with the Process
+// and System APIs only they call. They also call APIs of wave 1, which run in Production already.
+const W2_LAYER = (layer) => WAVE2.filter((d) => d.layer === layer)
+const W2_SYS_REAL = W2_LAYER('System').filter((d) => REAL_SYSTEMS.includes(d.name))
+const W2_SYS_OTHER = W2_LAYER('System').filter((d) => !REAL_SYSTEMS.includes(d.name))
+const W2_TOP = [...W2_LAYER('Process'), ...W2_LAYER('Experience')]
+const W2_START = at(14, 8, 45)
+const W2_END = at(14, 18, 0)
+const W2_SHORT = 'Brightmart go-live wave 2: the other channels to Production'
+const W2_CIS = WAVE2.map((d) => d.name)
+const W2_CHANNELS = CHANNEL_CONTRACTS.filter(([name]) => name !== 'web-shop-exp-api')
+const W2_PLANS = {
+  impl: `The runbook of wave 1. Promote the ${W2_LAYER('System').length} System API instances, add the contracts of ${PROCESS_CLIENT}, deploy them with the Production sheet and prove the three over our systems. Then the ${W2_LAYER('Process').length} Process and ${W2_LAYER('Experience').length} Experience APIs with their contracts, the alerts of ops and the contracts of the channels, then one read per channel.`,
+  test: 'Smoke test: one read per channel in Production. The mobile app reads a customer, the store tablet a store dashboard and a return, Driftwood Cafes a catalog item and Northwind Supplies a purchase order. Wave 1 keeps running, checked on its dashboard.',
+  backout: 'No channel calls the APIs of wave 2 in Production until the switch of each channel, so stopping the new Experience APIs and pointing the channels back to their old endpoints is the backout, within 60 minutes. The APIs of wave 1 are not changed by this change.',
+}
+const W2_SMOKE = [
+  ['mobile-app-exp-api', 'Brightmart Mobile App', '/me/C-7'],
+  ['store-tablet-exp-api', 'Store Tablet', '/stores/S-12/dashboard'],
+  ['store-tablet-exp-api', 'Store Tablet', '/returns/R-310'],
+  ['partner-b2b-exp-api', 'Driftwood Cafes', '/catalog/H-100'],
+  ['supplier-exp-api', 'Northwind Supplies', '/purchase-orders/PO-7781'],
+]
+const p13 = {}
+p13.since = at(14, 0)
+p13.ticket = (s) => (s.release?.tickets ?? []).find((t) => t.env === PRD && t.short.trim() && t.type === 'Normal' && W2_CIS.every((n) => t.cis.includes(n)))
+p13.planned = (s) => {
+  const t = p13.ticket(s)
+  return Boolean(t) && ['Moderate', 'High'].includes(t.risk) && ['impl', 'test', 'backout'].every((k) => String(t[k] ?? '').trim().length >= 20) && t.start !== null && t.start <= at(14, 9, 0) && t.end >= W2_END && Number(t.rollbackMinutes) > 0 && Number(t.rollbackMinutes) <= 120
+}
+p13.state = (s, ...states) => p13.planned(s) && states.includes(p13.ticket(s).state)
+// every client application of the apps that call these APIs has an approved contract in Production
+p13.contracts = (s, list) => list.every((d) => internalClientsOf(d.name).every((c) => p8.contract(s, d, c, PRD)?.status === 'approved'))
+p13.channels = (s) => W2_CHANNELS.every(([name, client, tier]) => {
+  const c = p8.contract(s, estateDef(name), client, PRD)
+  return c?.status === 'approved' && (c.tier ?? '') === tier
+})
+// the load client of QA has no business in Production
+p13.noQa = (s) => !s.apis.some((a) => a.env === PRD && a.contracts.some((c) => c.client === QA_CLIENT))
+p13.hit = (s, name, client, path) => (s.events ?? []).some((e) => e.k === 'in' && e.app === name && e.env === PRD && e.t >= p13.since && e.s === 200 && e.m === 'GET' && e.c === client && e.p === path)
+p13.smoked = (s) => p9.allLive(s, WAVE2, PRD) && W2_SMOKE.every(([name, client, path]) => p13.hit(s, name, client, path))
+
+function part13Start() {
+  const s = nextDay(solvedOf(part12), 14, {
+    logs: 0,
+    keepMail: 1,
+    mail: [
+      {
+        subject: 'Go-live part 13: wave 2, the other channels',
+        body: [
+          `Good morning. Wave 1 ran a week in hypercare without an incident, so wave 2 starts today with the same runbook. First the other channels: the mobile app, the store tablets, Driftwood Cafes and Northwind Supplies. That is ${WAVE2.length} APIs: ${W2_CIS.join(', ')}. They also call APIs of wave 1, which run in Production already and are not part of this change.`,
+          `Open a Normal change "${W2_SHORT}" with risk Moderate, the plans below, the window ${whenText(W2_START)} to ${whenText(W2_END)}, a rollback window of 60 minutes and the ${W2_CIS.length} apps as configuration items. The gate is still on.`,
+          `Implementation plan: ${W2_PLANS.impl}`,
+          `Test plan: ${W2_PLANS.test}`,
+          `Backout plan: ${W2_PLANS.backout}`,
+          `The contracts in Production: ${PROCESS_CLIENT} on what the new Process APIs call, ${EXPERIENCE_CLIENT} on what the new Experience APIs call (the store tablet also reads availability-prc-api of wave 1), and the channels as in Sandbox: Brightmart Mobile App, Store Tablet, Driftwood Cafes on Gold and Northwind Supplies on Silver. Not ${QA_CLIENT}. The new Process APIs alert ${OPS}.`,
+          'Lena',
+        ].join('\n\n'),
+      },
+    ],
+  })
+  return { ...s, env: 'Sandbox' }
+}
+
+const part13 = {
+  id: 'p-golive-13',
+  group: 'Brightmart go-live',
+  title: 'Go-live part 13: wave 2, the other channels in Production',
+  minutes: 60,
+  scenario: `A week after the web shop went live, wave 2 of the Brightmart cutover starts. Open a second change, then move the ${WAVE2.length} APIs of the mobile app, the store tablets, the partners and the suppliers to Production with the runbook of wave 1: bottom up, contracts per environment, alerts before the first call, and one read per channel as the smoke test.`,
+  start: () => part13Start(),
+  steps: [
+    { title: 'Read the plan of wave 2', how: 'Open the Inbox from the menu under Lab tools. Note the apps, the window, the plans and the contracts.', done: (s) => Boolean(s.seen.inbox) },
+    ask(
+      'Why a second wave',
+      'Why did Brightmart put the web shop live first and wait a week before the other channels?',
+      [
+        'CloudHub limits a deploy to 15 apps',
+        'A smaller first wave means fewer things change at once, so a problem in Production is found and fixed fast. A week of hypercare proves the shared Process and System APIs under real load before more channels call them, and what the team learned goes into the runbook of wave 2',
+        'The other channels were not tested',
+        'Production had no room for more apps',
+      ],
+      1,
+      'Waves limit the blast radius. The first wave carries the most important channel and proves the shared layers, and every later wave reuses the same runbook with less risk.',
+    ),
+    {
+      title: 'Open the change of wave 2',
+      how: `Change and release, Change board, New change. Type Normal, Risk Moderate, Short description "${W2_SHORT}", the three plans from the mail, Planned start ${whenText(W2_START)}, Planned end ${whenText(W2_END)}, Rollback window (minutes) 60, Configuration items the list below. Save.`,
+      code: W2_CIS.join(', '),
+      done: p13.planned,
+    },
+    ask(
+      'Standard or Normal',
+      'Wave 2 follows a runbook that already worked. Could it be a Standard change?',
+      [
+        'Yes, the runbook is proven',
+        'No. A Standard change is a low risk change from the catalog, done many times the same way, such as a redeploy of a known version. These apps have never run in Production and the mobile app has real customers, so the change board assesses and approves it as a Normal change',
+        'Yes, because wave 1 was approved',
+        'Only an Emergency change can deploy several apps',
+      ],
+      1,
+      'The type follows the risk and how often the exact change was done before, not how good the team feels. A proven runbook lowers the risk to Moderate, it does not make the change pre-approved.',
+    ),
+    {
+      title: 'Get it approved and start',
+      how: `On the change, Request approval, then Run the approvers (lab). When it is Scheduled, Start implementation: the window opened at ${whenText(W2_START)}.`,
+      done: (s) => p13.state(s, 'Implement', 'Review', 'Closed'),
+    },
+    {
+      title: `Promote the ${W2_LAYER('System').length} System API instances`,
+      how: `Switch to Production. API Manager, Add API, Promote API from environment: Source Environment Sandbox, the policies, the tiers and the alerts, Promote. For ${W2_LAYER('System').map((d) => d.name).join(', ')}. Then Exchange, Request access on each Production instance for ${PROCESS_CLIENT}.`,
+      done: (s) => p11.promoted(s, W2_LAYER('System')) && p13.contracts(s, W2_LAYER('System')),
+    },
+    {
+      title: `The ${W2_SYS_REAL.length} System APIs over our systems`,
+      how: prdDeployHow(W2_SYS_REAL),
+      code: sheetOf(W2_SYS_REAL, PRD),
+      done: (s) => p13.state(s, 'Implement', 'Review', 'Closed') && p9.allLive(s, W2_SYS_REAL, PRD),
+    },
+    {
+      title: 'Prove them on the systems of Production',
+      how: `API client in Production, as ${PROCESS_CLIENT}: customers-sys-api-v1 GET /customers/C-7 reads Salesforce, purchase-orders-sys-api GET /purchase-orders/PO-7781 reads SAP, edi-sys-api GET /documents/855/PO-7781 reads Partner Manager. Each one 200.`,
+      done: (s) => p9.allLive(s, W2_SYS_REAL, PRD) && p11.hit(s, 'customers-sys-api-v1', 200, 'GET', /^\/customers\/C-7$/, p13.since) && p11.hit(s, 'purchase-orders-sys-api', 200, 'GET', /^\/purchase-orders\/PO-7781$/, p13.since) && p11.hit(s, 'edi-sys-api', 200, 'GET', /^\/documents\/855\/PO-7781$/, p13.since),
+    },
+    {
+      title: `The other ${W2_SYS_OTHER.length} System APIs`,
+      how: prdDeployHow(W2_SYS_OTHER),
+      code: sheetOf(W2_SYS_OTHER, PRD),
+      done: (s) => p13.state(s, 'Implement', 'Review', 'Closed') && p9.allLive(s, W2_SYS_OTHER, PRD),
+    },
+    {
+      title: `Promote the ${W2_TOP.length} Process and Experience instances`,
+      how: `Production, API Manager, Promote API from environment with the policies, the tiers and the alerts: ${W2_TOP.map((d) => d.name).join(', ')}. partner-b2b-exp-api and supplier-exp-api keep their SLA tiers.`,
+      done: (s) => p11.promoted(s, W2_TOP),
+    },
+    {
+      title: 'The contracts of the apps in Production',
+      how: `Exchange, Request access on the Production instances: ${PROCESS_CLIENT} on every API the new Process APIs call that has no contract yet, and ${EXPERIENCE_CLIENT} on customers-prc-api, returns-prc-api, purchasing-prc-api, store-ops-prc-api and availability-prc-api, which the store tablet reads.`,
+      done: (s) => p13.contracts(s, [...ofLayer('System'), ...ofLayer('Process')]),
+    },
+    {
+      title: 'The contracts of the channels',
+      how: 'Exchange, Request access on the Production instances: Brightmart Mobile App on mobile-app-exp-api, Store Tablet on store-tablet-exp-api, Driftwood Cafes on partner-b2b-exp-api SLA tier Gold, Northwind Supplies on supplier-exp-api Silver. Then API Manager, partner-b2b-exp-api in Production, Client Applications, Approve Driftwood Cafes.',
+      done: (s) => p13.channels(s) && p13.noQa(s),
+    },
+    ask(
+      'The load client of QA',
+      `${QA_CLIENT} has a contract on web-shop-exp-api in Sandbox. Should it get one in Production too, to test there?`,
+      [
+        'Yes, so QA can rerun the quota test',
+        'No. Production contracts are for the real callers only. A load test there takes quota and capacity from customers, and a test client that can call Production is one more key that can leak. The smoke tests run with the client of the channel itself',
+        'Yes, with Bronze it cannot do harm',
+        'Only during the change window',
+      ],
+      1,
+      'Each environment grants access on its own. Leaving the test clients out of Production is part of what makes the split between environments real.',
+    ),
+    {
+      title: `The ${W2_LAYER('Process').length} Process APIs and their alerts`,
+      how: `${prdDeployHow(W2_LAYER('Process'))} Then Monitoring, Alerts, Create Alert for each: Resource Application, Metric Message Error Count, Above 0 for 1 minute, Severity High, Recipients ${OPS}.`,
+      code: sheetOf(W2_LAYER('Process'), PRD),
+      done: (s) => p13.state(s, 'Implement', 'Review', 'Closed') && p9.allLive(s, W2_LAYER('Process'), PRD) && W2_LAYER('Process').every((d) => p12.alerted(s, d.name)),
+    },
+    {
+      title: `The ${W2_LAYER('Experience').length} Experience APIs`,
+      how: prdDeployHow(W2_LAYER('Experience')),
+      code: sheetOf(W2_LAYER('Experience'), PRD),
+      done: (s) => p13.state(s, 'Implement', 'Review', 'Closed') && p9.allLive(s, W2_LAYER('Experience'), PRD),
+    },
+    {
+      title: 'One read per channel',
+      how: `API client in Production, Send as the client of each channel, each one 200: ${W2_SMOKE.map(([name, client, path]) => `${name} GET ${path} as ${client}`).join(', ')}.`,
+      done: p13.smoked,
+    },
+    {
+      title: 'Close the change',
+      how: 'Change board, the change of wave 2, Move to Review. Close code Successful, Close notes: the APIs of wave 2 live, the reads of the four channels, nothing rolled back, the system integrations next. Close change.',
+      done: (s) => {
+        const t = p13.ticket(s)
+        return p13.smoked(s) && t?.state === 'Closed' && t.closeCode === 'Successful' && String(t.closeNotes ?? '').trim().length >= 20
+      },
+    },
+  ],
+  why: 'The second wave reuses the runbook of the first: a Normal change with its plans, window and configuration items, the System layer first and proven on the real systems, then the Process and Experience layers. The new APIs also call APIs of wave 1, which stay out of the change because nothing in them changes, but they get new contracts, because every caller asks for access in each environment. Only the real channels get contracts in Production, never the test clients. The smoke test is one read per channel with the client of that channel.',
+  docs: 'https://docs.mulesoft.com/api-manager/latest/promote-api-instance-task',
+  solve(start) {
+    let s = mark(start, 'inbox')
+    const made = newTicket(s, {})
+    s = made.state
+    const id = made.id
+    s = setTicket(s, id, { type: 'Normal', risk: 'Moderate', short: W2_SHORT, ...W2_PLANS, start: W2_START, end: W2_END, rollbackMinutes: 60, cis: [...W2_CIS] }).state
+    s = requestApproval(s, id).state
+    s = playApprovers(s).state
+    s = startImplement(s, id).state
+    s = { ...s, env: PRD }
+    const grant = (list) => {
+      for (const d of list) for (const c of internalClientsOf(d.name)) if (p8.contract(s, d, c, PRD)?.status !== 'approved') s = requestAccess(s, p8.api(s, d, PRD).id, c)
+    }
+    s = promoteAll(s, W2_LAYER('System'))
+    grant(W2_LAYER('System'))
+    for (const d of W2_SYS_REAL) s = deployEstate(s, d, PRD)
+    const inner = clientNamed(s, PROCESS_CLIENT)
+    s = call(s, 'customers-sys-api-v1', inner, '/customers/C-7').state
+    s = call(s, 'purchase-orders-sys-api', inner, '/purchase-orders/PO-7781').state
+    s = call(s, 'edi-sys-api', inner, '/documents/855/PO-7781').state
+    for (const d of W2_SYS_OTHER) s = deployEstate(s, d, PRD)
+    s = promoteAll(s, W2_TOP)
+    grant([...ofLayer('System'), ...ofLayer('Process')])
+    for (const [name, client, tier] of W2_CHANNELS) s = requestAccess(s, p8.api(s, estateDef(name), PRD).id, client, tier || undefined)
+    s = setContract(s, p8.api(s, estateDef('partner-b2b-exp-api'), PRD).id, 'Driftwood Cafes', { status: 'approved' })
+    for (const d of W2_LAYER('Process')) s = deployEstate(s, d, PRD)
+    for (const d of W2_LAYER('Process')) s = errorAlert(s, d.name, OPS, `${d.title} errors`)
+    for (const d of W2_LAYER('Experience')) s = deployEstate(s, d, PRD)
+    for (const [name, client, path] of W2_SMOKE) s = call(s, name, clientNamed(s, client), path).state
+    s = toReview(s, id).state
+    return closeTicket(s, id, 'Successful', 'The APIs of wave 2 live. The mobile app, the store tablet, Driftwood Cafes and Northwind Supplies each read 200 in Production. Nothing rolled back. The system integrations follow.').state
+  },
+  answers: { 1: 1, 3: 1, 12: 1 },
+}
+
+export const LABS = [part1, part2, part3, part4, part5, part6, part7, part8, part9, part10, part11, part12, part13]

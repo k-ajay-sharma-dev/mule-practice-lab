@@ -30,6 +30,7 @@ import { snowflakeCtx, snowflakeTick } from './platform-snowflake.js'
 import { awsCtx, awsTick } from './platform-aws.js'
 import { msgraphCtx, msgraphTick } from './platform-msgraph.js'
 import { shopifyCtx, shopifyTick } from './platform-shopify.js'
+import { eachSide, inSide } from './platform-sides.js'
 import { deployProblems, parseMule, problemText } from './platform-xml.js'
 import { addInstance, batchInstanceOf, stopInstance } from './platform-batch.js'
 import { replicaIds } from './platform-capacity.js'
@@ -243,7 +244,7 @@ function runJob(s, app, schedule, manual = false, node) {
     event(s, { k: 'skip', app: app.name, env: app.env, fl: schedule.flow })
     return
   }
-  const result = packageOf(app.pkg).run[schedule.flow](ctxOf(s, app, { node, backend: (id) => backendOf(s, app, id) }))
+  const result = inSide(s, app.env, () => packageOf(app.pkg).run[schedule.flow](ctxOf(s, app, { node, backend: (id) => backendOf(s, app, id) })))
   log(s, app, result.log, s.clock, node)
   schedule.busyUntil = now + result.ms
   schedule.last = { t: now, ok: result.ok, manual, error: result.errorType ?? null }
@@ -366,7 +367,7 @@ function consumeQueues(s) {
       let done = false
       while (!done) {
         m.deliveries = (m.deliveries ?? 0) + 1
-        const result = pkg.consume(ctx(), m)
+        const result = inSide(s, app.env, () => pkg.consume(ctx(), m))
         linked(s, q.name, app.name, app.env, result.ok ? 200 : 500, 120)
         event(s, { k: 'msg', app: app.name, env: app.env, fl: result.flow ?? result.error?.flow ?? 'order-events-flow', s: result.ok ? 'ok' : 'failed', ms: 120, e: result.errorType, n: result.ok ? 0 : 1 })
         if (result.ok) {
@@ -526,7 +527,7 @@ function callApp(s, target, req) {
   })
   let r
   try {
-    r = pkg.handle?.(ctx, req) ?? { status: 404, ms: 3, body: '' }
+    r = inSide(s, app.env, () => pkg.handle?.(ctx, req)) ?? { status: 404, ms: 3, body: '' }
   } catch (e) {
     if (!(e instanceof MqDenied)) throw e
     // the flow has no error handler for it, so the default one answers 500 with the error description
@@ -576,7 +577,7 @@ export function deployErrors(state, form, existing) {
 function startError(s, app, server) {
   const need = packageOf(app.pkg).minMule
   if (server && need && versionCompare(server.runtime, need) < 0) return `This application needs Mule runtime ${need} or newer. The server ${server.agent?.name ?? server.host} runs ${server.runtime}.`
-  return packageOf(app.pkg).boot?.(ctxOf(s, app, { node: server?.agent?.name })) ?? null
+  return inSide(s, app.env, () => packageOf(app.pkg).boot?.(ctxOf(s, app, { node: server?.agent?.name }))) ?? null
 }
 // a version error is the lab's own wording; a missing property reads like the runtime's exception
 const failLine = (app, gone) => line('ERROR', `Failed to deploy artifact [${app.name}]\n${/needs Mule runtime/.test(gone) ? gone : `org.mule.runtime.deployment.model.api.DeploymentInitException: ConfigurationPropertiesException: ${gone}`}`, 'org.mule.runtime.module.deployment')
@@ -630,7 +631,7 @@ function boot(s, app) {
     for (const r of Object.keys(app.mem ?? {})) Number(r) > app.replicas && delete app.mem[r]
   } else {
     delete app.mem
-    if (packageOf(app.pkg).volatileStore?.(ctxOf(s, app))) app.store = {}
+    if (inSide(s, app.env, () => packageOf(app.pkg).volatileStore?.(ctxOf(s, app)))) app.store = {}
   }
   if (app.targetType) {
     app.nodes = {}
@@ -902,6 +903,13 @@ export function advance(state, ms) {
       if (s.aws) awsTick(s)
       if (s.msgraph) msgraphTick(s)
       if (s.shopify) shopifyTick(s)
+      // the systems of Production kept beside the Sandbox ones (platform-sides.js)
+      eachSide(s, () => {
+        if (s.sap) sapTick(s)
+        if (s.workday) workdayTick(s)
+        if (s.servicenow) servicenowTick(s)
+        if (s.shopify) shopifyTick(s)
+      })
       checkAlerts(s)
     }
     s.clock = Math.max(end, s.clock)

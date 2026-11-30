@@ -3426,3 +3426,8 @@ tr.ms-gr-bad td { color: #b10e1c; }
     font: inherit;
   }
 }
+
+/* the Sandbox or Production side of a system that keeps both in one lab state */
+.pc-side { display: flex; align-items: center; gap: 6px; padding: 6px 16px; border-bottom: 1px solid var(--pc-line); background: var(--pc-soft); font-size: 13px; color: var(--pc-dim); flex-wrap: wrap; }
+.pc-side button { border: 1px solid var(--pc-line); background: var(--pc-bg); color: var(--pc-text); border-radius: 4px; padding: 3px 10px; font: inherit; cursor: pointer; }
+.pc-side button.on { border-color: var(--pc-blue); background: var(--pc-blue); color: #fff; }

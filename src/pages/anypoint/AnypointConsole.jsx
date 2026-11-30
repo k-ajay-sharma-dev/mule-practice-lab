@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { advance, dayText, ENVS, finishDeploys, HOUR, MINUTE, nextJob } from '../../lab/platform.js'
+import { hasSide, sideView } from '../../lab/platform-sides.js'
 import { Btn } from './parts.jsx'
 import './anypoint.css'
 import '../lab/platform-skin.css'
@@ -173,6 +174,9 @@ export const Badge = ({ name }) => (
 )
 
 const STARTING_MS = 1400
+// the systems that keep a Production side of their own in a lab state (platform-sides.js), by product
+const SIDED = { SAP: 'sap', Workday: 'workday', ServiceNow: 'servicenow', Shopify: 'shopify' }
+const PRD = 'Production'
 
 // `onChange` takes an updater. `guide` is drawn beside the pages, for a lab.
 // start opens a product instead of the home page; bare leaves out the Anypoint header and menu (the Systems tab)
@@ -182,6 +186,8 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
   const [full, setFull] = useState(false)
   const [showGuide, setShowGuide] = useState(true)
   const [envs, setEnvs] = useState(false)
+  // per product, the side of the system on screen: Sandbox, or Production when the lab has one
+  const [sides, setSides] = useState({})
   const root = useRef(null)
   const starting = state.apps.some((a) => a.status === 'Starting')
 
@@ -219,6 +225,11 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
     setPlace((p) => ({ product: p.product }))
   }
   const Page = PRODUCTS[place.product]
+  const sideKey = SIDED[place.product]
+  const sided = Boolean(sideKey) && hasSide(state, sideKey)
+  const onPrd = sided && sides[place.product] === PRD
+  const pageState = onPrd ? sideView(state, PRD) : state
+  const pageUpdate = onPrd ? (fn) => update((s) => sideView(fn(sideView(s, PRD)), PRD)) : update
   const shown = place.lastApi ? { product: place.product, api: state.lastApi } : place
   const job = nextJob(state)
   const move = (ms) => update((s) => advance(s, ms))
@@ -288,7 +299,17 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
           )}
           {Page ? (
             <Suspense fallback={<main className="pc-main"><p className="pc-empty">Opening {place.product}.</p></main>}>
-              <Page state={state} update={update} place={shown} go={go} openEnv={() => setEnvs(!envs)} />
+              {sided && (
+                <div className="pc-side" role="group" aria-label={`Side of ${place.product}`}>
+                  <span>System of</span>
+                  {['Sandbox', PRD].map((e) => (
+                    <button key={e} type="button" className={(onPrd ? PRD : 'Sandbox') === e ? 'on' : ''} aria-pressed={(onPrd ? PRD : 'Sandbox') === e} onClick={() => setSides((x) => ({ ...x, [place.product]: e }))}>
+                      {e}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <Page key={onPrd ? 'prd' : 'sbx'} state={pageState} update={pageUpdate} place={shown} go={go} openEnv={() => setEnvs(!envs)} />
             </Suspense>
           ) : (
             <Home go={setPlace} title={title} />
