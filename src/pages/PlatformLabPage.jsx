@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import WideToggle from '../components/WideToggle.jsx'
 import './lab/platform-skin.css'
 
@@ -28,7 +29,13 @@ const VIEWS = [
 ]
 
 export default function PlatformLabPage() {
-  const [view, setView] = useState('systems')
+  // a lab in the address (Back, Forward or a link) opens the Guided Labs
+  const [params] = useSearchParams()
+  const inUrl = params.get('lab')
+  const [view, setView] = useState(inUrl ? 'guided' : 'systems')
+  useEffect(() => {
+    if (inUrl) setView('guided')
+  }, [inUrl])
 
   return (
     <div className="lab-page">

@@ -180,7 +180,8 @@ const PRD = 'Production'
 
 // `onChange` takes an updater. `guide` is drawn beside the pages, for a lab.
 // start opens a product instead of the home page; bare leaves out the Anypoint header and menu (the Systems tab)
-export default function AnypointConsole({ state, onChange: update, guide, title, start, bare }) {
+// `onBack` shows a button back to the list of labs in full screen, where the page around the console is hidden
+export default function AnypointConsole({ state, onChange: update, guide, title, start, bare, onBack }) {
   const [place, setPlace] = useState({ product: start ?? 'Home' })
   const [menu, setMenu] = useState(false)
   const [full, setFull] = useState(false)
@@ -238,6 +239,7 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
   return (
     <div ref={root} className={`pc-skin pc-shell${full ? ' pc-full' : ''}`}>
       <div className="pc-clock" aria-label="Lab clock">
+        {full && onBack && <Btn onClick={() => (setFull(false), onBack())}>← All labs</Btn>}
         <b>{dayText(state.clock)}</b>
         <span>Move the lab clock:</span>
         <Btn onClick={() => move(MINUTE)}>+1 min</Btn>

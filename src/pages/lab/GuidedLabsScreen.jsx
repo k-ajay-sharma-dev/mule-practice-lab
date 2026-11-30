@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { GUIDED_LABS, labById, runCheck } from '../../lab/labs.js'
 import { GROUPS, PLATFORM_LABS } from '../../lab/platform-labs.js'
 import { PIPELINE_LABS } from '../../lab/pipeline-labs.js'
@@ -163,6 +164,11 @@ function saveProgress({ solved, configs }) {
 export default function GuidedLabsScreen() {
   const [progress, setProgress] = useState(loadProgress)
   const [labId, setLabId] = useState(null)
+  // The open lab is in the address (?lab=id), so the Back and Forward buttons of the browser move between the list and
+  // the labs, and a lab has a link. A drill and a mystery show only drill or mystery, so the address gives nothing away.
+  const [params, setParams] = useSearchParams()
+  const inUrl = params.get('lab')
+  const showInUrl = (value) => (value ?? null) !== inUrl && setParams(value ? { lab: value } : {})
   const lab = ALL.find((l) => l.id === labId)
   const solvedCount = ALL.filter((l) => progress.solved[l.id]).length
 
@@ -201,11 +207,13 @@ export default function GuidedLabsScreen() {
     if (!picked) return
     setDrill({ labId: picked.id, startedAt: Date.now() })
     setLabId(picked.id)
+    showInUrl('drill')
   }
   const openLab = (id) => {
     setDrill(null)
     setMystery(null)
     setLabId(id)
+    showInUrl(id)
   }
 
   // a mystery incident: a random console lab from the chosen groups, shown masked until it is solved or revealed
@@ -221,6 +229,7 @@ export default function GuidedLabsScreen() {
     setDrill(null)
     setMystery({ labId: picked.id, runId: Date.now(), end: null })
     setLabId(picked.id)
+    showInUrl('mystery')
   }
   const solving = mystery?.labId === labId ? mystery : null
   const revealed = useRef(false)
@@ -246,6 +255,19 @@ export default function GuidedLabsScreen() {
     markSolved()
     endMystery('solved')
   }, [markSolved, endMystery])
+  // Back, Forward or a link changed the address: show what it names. A drill or a mystery that is over cannot come back,
+  // so its address goes back to the list.
+  useEffect(() => {
+    const now = drill?.labId === labId ? 'drill' : mystery?.labId === labId ? 'mystery' : labId
+    if ((inUrl ?? null) === (now ?? null)) return
+    if (inUrl === 'drill' || inUrl === 'mystery') {
+      setParams({}, { replace: true })
+      return
+    }
+    setDrill(null)
+    setMystery(null)
+    setLabId(inUrl && ALL.some((l) => l.id === inUrl) ? inUrl : null)
+  }, [inUrl]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!labId) setDrills(readDrills())
   }, [labId])
@@ -393,6 +415,7 @@ export default function GuidedLabsScreen() {
             onSolved={solving ? onMysterySolved : markSolved}
             drill={drilling}
             onNewDrill={startDrill}
+            onBack={() => openLab(null)}
           />
         </Suspense>
       ) : (

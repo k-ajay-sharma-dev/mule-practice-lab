@@ -30,7 +30,7 @@ const clock = (seconds) => {
 }
 
 // `drill` ({ startedAt }) opens the lab as an on call drill: a fresh start, the steps hidden, a timer and paid hints.
-export function PlatformLab({ lab, solved, onSolved, drill, onNewDrill }) {
+export function PlatformLab({ lab, solved, onSolved, drill, onNewDrill, onBack }) {
   const [run, setRun] = useState(() => {
     const saved = read(LAB_KEY)
     return !drill && saved?.id === lab.id && isState(saved.state) ? { id: lab.id, state: saved.state, answers: saved.answers ?? {} } : { id: lab.id, state: lab.start(), answers: {} }
@@ -84,7 +84,7 @@ export function PlatformLab({ lab, solved, onSolved, drill, onNewDrill }) {
     guide = <Guide lab={lab} state={state} answers={answers} finished={finished} gaveUp={Boolean(oncall?.gaveUp)} onAnswer={answer} onRestart={restart} onExplain={onExplain} />
   return (
     <>
-      <AnypointConsole key={round} state={state} onChange={update} title={drilling ? `On call: ${lab.title}` : lab.title} guide={guide} />
+      <AnypointConsole key={round} state={state} onChange={update} title={drilling ? `On call: ${lab.title}` : lab.title} guide={guide} onBack={onBack} />
       {explain && <ExplainAloud lab={lab} onClose={() => setExplain(false)} />}
     </>
   )
