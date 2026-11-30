@@ -230,7 +230,7 @@ function Guide({ lab, state, answers, finished, gaveUp, onAnswer, onRestart, onE
   const reading = readingOf(lab, shown, hideHow && !done[shown] && !howShown[shown], finished)
   const [auto, setAuto] = useState(readAuto)
   const stray = useMemo(() => (finished ? [] : strayApps(lab, state, PLATFORM_LABS)), [lab, state, finished])
-  useAutoRead(speech, { lab: lab.id, step: finished ? -1 : current, text: readingOf(lab, current, hideHow && !howShown[current], false).text, intro: `${lab.title}. ${lab.scenario}`, on: auto })
+  useAutoRead(speech, { lab: lab.id, step: finished ? -1 : current, text: readingOf(lab, current, hideHow && !howShown[current], false).text, intro: `${lab.title}. ${lab.scenario}`, lesson: `Lab solved. ${lab.why}`, on: auto })
   useEffect(() => {
     setOpen(null)
     const aside = box.current?.parentElement

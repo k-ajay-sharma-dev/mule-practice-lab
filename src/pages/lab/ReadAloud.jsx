@@ -33,6 +33,23 @@ function pickVoice() {
   return woman.find((v) => v.localService) ?? woman[0] ?? voices.find((v) => v.localService && v.default) ?? voices.find((v) => v.localService) ?? voices[0] ?? null
 }
 
+// A long sentence in parts of at most 200 characters, cut after a comma when there is one past the middle (the pause of
+// the voice falls where a reader pauses), else at the last space.
+function chunks(text) {
+  const out = []
+  let rest = text
+  while (rest.length > 200) {
+    const head = rest.slice(0, 201)
+    const comma = head.lastIndexOf(', ')
+    const space = head.lastIndexOf(' ')
+    const cut = comma >= 100 ? comma + 1 : space > 0 ? space : 200
+    out.push(rest.slice(0, cut).trim())
+    rest = rest.slice(cut).trim()
+  }
+  if (rest) out.push(rest)
+  return out
+}
+
 // sentences of at most about 200 characters, so no single utterance runs long
 export function sentencesOf(text) {
   const clean = String(text ?? '')
@@ -45,7 +62,7 @@ export function sentencesOf(text) {
   const out = []
   for (const p of parts.map((x) => x.trim()).filter(Boolean)) {
     if (p.length <= 200) out.push(p)
-    else out.push(...(p.match(/.{1,200}(?:,\s|\s|$)/g) ?? [p]).map((x) => x.trim()).filter(Boolean))
+    else out.push(...chunks(p))
   }
   return out
 }
@@ -126,14 +143,26 @@ export function saveAuto(on) {
 // Reads the current step by itself: 10 seconds after the lab opens, 5 seconds after a step is done, and again a minute
 // after each reading while the step is still not done. Stop ends the repeats of that step; the next step starts again.
 // `intro` (the title and the scenario) comes first in the reading when the lab opens, not after a step or in a repeat.
-export function useAutoRead(speech, { lab, step, text, intro, on }) {
-  const latest = useRef({ speech, text, intro })
-  latest.current = { speech, text, intro }
+// `step` is -1 when the lab is solved: if it was solved now, `lesson` is read once, 5 seconds later.
+export function useAutoRead(speech, { lab, step, text, intro, lesson, on }) {
+  const latest = useRef({ speech, text, intro, lesson })
+  latest.current = { speech, text, intro, lesson }
   const last = useRef(null) // the lab and step of the last time this ran
   useEffect(() => {
-    if (!canSpeak || !on || step < 0) return undefined
+    if (!canSpeak || !on) return undefined
     let timer
     let gone = false
+    if (step < 0) {
+      // solved while open, not opened already solved
+      const now = last.current?.lab === lab && last.current.step >= 0
+      last.current = { lab, step }
+      if (!now) return undefined
+      timer = setTimeout(() => !gone && latest.current.lesson && latest.current.speech.speak(latest.current.lesson), NEXT_MS)
+      return () => {
+        gone = true
+        clearTimeout(timer)
+      }
+    }
     const read = () => {
       if (gone) return
       // a tab in the background waits for its next turn instead of talking
