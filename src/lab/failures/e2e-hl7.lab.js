@@ -152,7 +152,7 @@ const lab = {
     { title: 'Read the request', how: 'Open the Inbox from the menu under Lab tools. Note the events, the port, TLS, the key stores, the ACK rule, the duplicates rule and who gets the alerts.', done: (s) => Boolean(s.seen.inbox) },
     { title: 'Create the API specification', how: `Design Center, Create new, New API Specification. Project Name ${PROJECT}, so the asset ID becomes ${ASSET}. It is the ops API of the feed: the messages themselves come over MLLP.`, done: (s) => Boolean(project(s)) },
     { title: 'Write the RAML', how: 'Add GET /status and GET /messages/{controlId}, each with a 200 example, and a 404 example for an unknown control ID. You can paste this one.', code: RAML, done: (s) => Boolean(project(s)) && resources(project(s).raml) },
-    { title: 'Try it in the mocking service', how: 'In the Documentation panel turn on Mocking service, open GET of /status, Try it, Send.', done: (s) => Boolean(s.seen.mock) && Boolean(project(s)) },
+    { title: 'Try it in the mocking service', how: 'In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, open GET of /status, Try it, Send.', done: (s) => Boolean(s.seen.mock) && Boolean(project(s)) },
     { title: 'Publish to Exchange', how: 'Publish, Asset version 1.0.0, API version v1, LifeCycle State Stable, Publish to Exchange.', done: (s) => Boolean(asset(s)) },
     {
       title: 'Import the spec into Studio',

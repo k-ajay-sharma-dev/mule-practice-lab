@@ -253,7 +253,7 @@ const lab = {
       code: RAML,
       done: designed,
     },
-    { title: 'Try it in the mocking service', how: 'In the Documentation panel turn on the mocking service, choose GET /sync/status, Try it, Send. The HR operations team sees the answer before any code exists.', done: (s) => designed(s) && Boolean(s.seen.mock) },
+    { title: 'Try it in the mocking service', how: 'In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, choose GET /sync/status, Try it, Send. The HR operations team sees the answer before any code exists.', done: (s) => designed(s) && Boolean(s.seen.mock) },
     { title: 'Publish to Exchange', how: `Publish at the top right. Asset id ${ASSET}, asset version 1.0.0, API version v1, LifeCycle State Stable.`, done: (s) => s.assets.some((a) => a.assetId === ASSET) },
     {
       title: 'Build the flow in Studio',

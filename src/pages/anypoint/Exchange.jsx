@@ -84,7 +84,7 @@ function Asset({ group, state, update, go }) {
   const openVersions = () => { setManaging(true); update((s) => mark(s, `versions:${asset.assetId}`)) }
   return (
     <>
-      <SideNav back={['Assets list', () => go({})]} items={[['Home', 'Home'], { title: 'Specification' }, ['Summary', 'Summary'], ['Endpoints', 'Endpoints'], null, ['API instances', 'API instances'], ...(conformance.status === 'Not validated' ? [] : [['Conformance Status', 'Conformance Status']])]} value={page} onPick={setPage} />
+      <SideNav back={['Assets list', () => go({})]} items={[['Home', 'Home'], { title: 'Specification' }, ['Summary', 'Summary'], ['Endpoints', 'Endpoints'], null, ['Instances', 'Instances'], ...(conformance.status === 'Not validated' ? [] : [['Conformance Status', 'Conformance Status']])]} value={page} onPick={setPage} />
       <main className="pc-main xd-portal">
         <div className="pc-title xd-head">
           <span className="pc-asset-icon">REST</span>
@@ -121,7 +121,7 @@ function Asset({ group, state, update, go }) {
             {page === 'Summary' && <pre className="pc-pre">{asset.raml}</pre>}
             {page === 'Endpoints' && <Table heads={['Resource', 'Methods']} rows={resources.map((r) => <tr key={r.path}><td className="pc-mono">{r.path}</td><td>{Object.keys(r.methods).map((m) => <span key={m} className={`pc-method pc-m-${m}`}>{m.toUpperCase()}</span>)}</td></tr>)} />}
             {/* every version of the asset, with the client applications that hold a contract: who still uses v1 */}
-            {page === 'API instances' && <Table heads={['Environment', 'Instance', 'Version', 'Status', 'Client applications']} empty="No API instances. Create one in API Manager." rows={instances.map((a) => <tr key={a.id}><td>{a.env}</td><td><Link onClick={() => go({ product: 'API Manager', api: a.id, env: a.env })}>{a.label || a.id}</Link></td><td>{a.version}, {a.apiVersion}</td><td><Dot status={apiStatus(state, a)} /></td><td>{(a.contracts ?? []).map((c) => (c.status === 'approved' ? c.client : `${c.client} (${c.status})`)).join(', ') || 'None'}</td></tr>)} />}
+            {page === 'Instances' && <Table heads={['Environment', 'Instance', 'Version', 'Status', 'Client applications']} empty="No API instances. Create one in API Manager." rows={instances.map((a) => <tr key={a.id}><td>{a.env}</td><td><Link onClick={() => go({ product: 'API Manager', api: a.id, env: a.env })}>{a.label || a.id}</Link></td><td>{a.version}, {a.apiVersion}</td><td><Dot status={apiStatus(state, a)} /></td><td>{(a.contracts ?? []).map((c) => (c.status === 'approved' ? c.client : `${c.client} (${c.status})`)).join(', ') || 'None'}</td></tr>)} />}
             {/* read only: the rulesets this version was validated against and what they found */}
             {page === 'Conformance Status' && (
               <>

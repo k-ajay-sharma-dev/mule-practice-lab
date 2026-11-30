@@ -191,7 +191,7 @@ const lab = {
     },
     {
       title: 'Try the mock, then publish to Exchange',
-      how: `In the Documentation panel turn on the mocking service, choose GET /loads/{loadId}, Try it, Send. Then Publish: asset ID ${ASSET}, asset version 1.0.0, API version v1, LifeCycle State Stable.`,
+      how: `In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, choose GET /loads/{loadId}, Try it, Send. Then Publish: asset ID ${ASSET}, asset version 1.0.0, API version v1, LifeCycle State Stable.`,
       done: (s) => Boolean(s.seen.mock) && s.assets.some((x) => x.assetId === ASSET),
     },
     {

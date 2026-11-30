@@ -228,7 +228,7 @@ const lab = {
   steps: [
     { title: 'Read the request', how: 'Open the Inbox from the top bar. Note the caller, the size of a POD, the bucket, the queues and their settings, the user, the login, the rule for an unknown order, the alert recipient and the Production values.', done: (s) => Boolean(s.seen.inbox) },
     { title: 'Design the Proof of Delivery API', how: 'Design Center, Create new, New API Specification, name Proof of Delivery API. Write POST /pods and GET /pods/{shipment} with examples. You can use this RAML.', code: RAML, done: designed },
-    { title: 'Try it in the mocking service', how: 'In the Documentation panel turn on the mocking service, choose POST /pods, Try it, Send. Swiftline can build against the 202 before the app exists.', done: (s) => designed(s) && Boolean(s.seen.mock) },
+    { title: 'Try it in the mocking service', how: 'In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, choose POST /pods, Try it, Send. Swiftline can build against the 202 before the app exists.', done: (s) => designed(s) && Boolean(s.seen.mock) },
     { title: 'Publish to Exchange', how: `Publish at the top right. Asset id ${ASSET}, asset version 1.0.0, API version v1, LifeCycle State Stable.`, done: (s) => s.assets.some((a) => a.assetId === ASSET) },
     {
       title: 'Build the flows in Studio',

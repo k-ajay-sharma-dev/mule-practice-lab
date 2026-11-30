@@ -121,7 +121,7 @@ const lab = {
     },
     {
       title: 'Fix one specification in Design Center',
-      how: 'On the page of a failing API choose Open in Design Center. Make the change the issue asks for: https in the baseUri of Inventory, a securitySchemes entry with securedBy for Suppliers, or 401 and 403 under responses of each method of Warehouse. The problems bar must stay at No problems.',
+      how: 'On the page of a failing API choose Open in Design Center. Make the change the issue asks for: https in the baseUri of Inventory, a securitySchemes entry with securedBy for Suppliers, or 401 and 403 under responses of each method of Warehouse. The Project Errors panel must stay at No errors.',
       done: (s) => FAILING.some((a) => projectOf(s, a.assetId)?.raml && secure(projectOf(s, a.assetId).raml)),
     },
     {

@@ -102,6 +102,9 @@ function Designer({ project, state, update, go }) {
   const keep = () => update((s) => { const p = s.projects.find((x) => x.id === project.id); return !p || projectRaml(s, p) === raml ? s : saveProject(s, project.id, raml) })
   const errors = useMemo(() => ramlErrors(raml), [raml])
   const model = useMemo(() => (errors.length ? null : parseRaml(raml).model), [raml, errors])
+  const [tool, setTool] = useState('docs')
+  // Select by Default of the Mocking Service Configuration: Try it then picks the Mocking Service as its server
+  const [byDefault, setByDefault] = useState(false)
 
   return (
     <div className="pc-designer xd-design xd-designer">
@@ -127,7 +130,7 @@ function Designer({ project, state, update, go }) {
           <CodeEditor light language="yaml" value={raml} onChange={setRaml} />
         </div>
         <div className={`pc-problems${errors.length ? ' bad' : ''}`} role="status" title="Project Errors">
-          {errors.length === 0 ? 'No problems' : `${errors.length} problem${errors.length === 1 ? '' : 's'}. Line ${errors[0].line}: ${errors[0].message}`}
+          <b>Project Errors</b> {errors.length === 0 ? 'No errors' : `${errors.length} error${errors.length === 1 ? '' : 's'}. Line ${errors[0].line}: ${errors[0].message}`}
         </div>
         <div className="pc-shelf">
           {SHELF.map(([name, words]) => (
@@ -140,35 +143,50 @@ function Designer({ project, state, update, go }) {
           ))}
         </div>
       </section>
-      <Console raml={raml} model={model} project={project} update={update} />
-      {/* the right-hand tool bar: Documentation is the pane on its left */}
+      {tool === 'docs' && <Console raml={raml} model={model} project={project} update={update} byDefault={byDefault} />}
+      {tool === 'mock' && <MockConfig project={project} byDefault={byDefault} setByDefault={setByDefault} />}
+      {/* the right-hand tool bar: each tool opens its pane on the left of the bar */}
       <nav className="xd-tools" aria-label="Tool bar">
-        <button type="button" className="on" aria-pressed="true" title="Documentation">
-          Documentation
-        </button>
-        <button type="button" disabled title="Not part of the lab">
-          Mocking Service Configuration
-        </button>
+        {[['docs', 'Documentation'], ['mock', 'Mocking Service Configuration']].map(([id, label]) => (
+          <button key={id} type="button" className={tool === id ? 'on' : ''} aria-pressed={tool === id} title={label} onClick={() => setTool(id)}>
+            {label}
+          </button>
+        ))}
       </nav>
       {publishing && <Publish project={{ ...project, raml }} state={state} update={update} model={model} onClose={() => setPublishing(false)} go={go} />}
     </div>
   )
 }
 
-function Console({ raml, model, project, update }) {
-  const [on, setOn] = useState(false)
+// the Mocking Service Configuration pane of the tool bar. Make Public is not saved in the lab.
+function MockConfig({ project, byDefault, setByDefault }) {
+  const [shared, setShared] = useState(false)
+  return (
+    <aside className="pc-console" aria-label="Mocking Service Configuration">
+      <div className="pc-console-head">
+        <b className="pc-grow">Mocking Service Configuration</b>
+      </div>
+      <label className="pc-switch">
+        <input type="checkbox" checked={byDefault} onChange={(e) => setByDefault(e.target.checked)} /> Select by Default
+      </label>
+      <p className="pc-dim">The Mocking Service is the server Try it uses in the Documentation.</p>
+      <label className="pc-switch">
+        <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} /> Make Public
+      </label>
+      {shared && <p className="pc-mono pc-url">https://mocks.lab.example/{slug(project.name)}</p>}
+    </aside>
+  )
+}
+
+function Console({ raml, model, project, update, byDefault }) {
   const [open, setOpen] = useState(null)
   return (
     <aside className="pc-console" aria-label="Documentation">
       <div className="pc-console-head">
         <b className="pc-grow">Documentation</b>
         <span className="xd-summary">Summary</span>
-        <label className="pc-switch">
-          <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} /> Mocking service
-        </label>
       </div>
-      {on && <p className="pc-mono pc-url">https://mocks.lab.example/{slug(project.name)}</p>}
-      {!model && <p className="pc-dim">Fix the problems to see the documentation.</p>}
+      {!model && <p className="pc-dim">Fix the Project Errors to see the documentation.</p>}
       {model && (
         <>
           <p>
@@ -192,14 +210,16 @@ function Console({ raml, model, project, update }) {
           ))}
         </>
       )}
-      {open && model && <TryIt key={`${open.method}${open.path}`} raml={raml} open={open} on={on} base={`https://mocks.lab.example/${slug(project.name)}`} update={update} onClose={() => setOpen(null)} />}
+      {open && model && <TryIt key={`${open.method}${open.path}`} raml={raml} open={open} byDefault={byDefault} base={`https://mocks.lab.example/${slug(project.name)}`} update={update} onClose={() => setOpen(null)} />}
     </aside>
   )
 }
 
-function TryIt({ raml, open, on, base, update, onClose }) {
+function TryIt({ raml, open, byDefault, base, update, onClose }) {
   const [path, setPath] = useState(open.path.replace(/\{(\w+)\}/g, 'O-1001'))
   const [result, setResult] = useState(null)
+  const [server, setServer] = useState(byDefault ? 'mock' : '')
+  const on = server === 'mock'
   return (
     <div className="pc-try">
       <div className="pc-console-head">
@@ -212,6 +232,7 @@ function TryIt({ raml, open, on, base, update, onClose }) {
       <p className="pc-dim">{open.op?.description}</p>
       <p>Responses: {Object.keys(open.op?.responses ?? {}).join(', ') || 'none declared'}</p>
       <b>Try it</b>
+      <Select value={server} onChange={setServer} options={[['', 'Select server'], ['mock', 'Mocking Service']]} aria-label="Select server" />
       <Input aria-label="Path" value={path} onChange={setPath} />
       {on && (
         <p className="pc-dim xd-request-url">
@@ -221,7 +242,7 @@ function TryIt({ raml, open, on, base, update, onClose }) {
       <Btn kind="primary" disabled={!on} onClick={() => { setResult(mockCall(raml, open.method.toUpperCase(), path)); update((s) => mark(s, 'mock')) }}>
         Send
       </Btn>
-      {!on && <p className="pc-dim">Turn on the mocking service to send a request.</p>}
+      {!on && <p className="pc-dim">Choose the Mocking Service in Select server to send a request.</p>}
       {result && (
         <>
           <p>

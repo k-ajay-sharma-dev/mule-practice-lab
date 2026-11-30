@@ -135,7 +135,7 @@ const MAIL = [
   'Welcome to the integration team. Our estate has 37 APIs in three layers. All of them run in Sandbox. Phase 1, the mobile app with every API it reaches, is live in Production. The web shop, stores, B2B, suppliers, carriers, finance and planning follow in phase 2. Start in Exchange to see the APIs by domain, then open API Manager and Runtime Manager. Here is what waits for you this week.',
   '1. Pelican Wholesale is a new partner. It asked for the Gold tier on partner-b2b-exp-api in Sandbox. Approve the contract in API Manager and send them the client ID of their application.',
   '2. Northwind Supplies is on the Bronze tier of supplier-exp-api. Monitoring shows 429 answers for them. They asked for Silver.',
-  '3. products-sys-api runs v1 and v2 side by side. The API instances page of the asset in Exchange shows who still uses v1. It is store-ops-prc-api.',
+  '3. products-sys-api runs v1 and v2 side by side. The Instances page of the asset in Exchange shows who still uses v1. It is store-ops-prc-api.',
   '4. customers-sys-api v1 is deprecated and retires on 31 January 2027. returns-prc-api is the last consumer.',
   '5. catalog-prc-api 2.2.0 passed its tests in Sandbox. Production still runs 2.1.0. Promote it. Compare the properties of both environments first, because the hosts and the keys differ.',
   '6. The carrier alert fired in Production. carriers-sys-api gets 401 from Bayline. Bayline rotated the key. The new one is in the key vault brightmart-kv as carrier-apikey-prd. Update the secure property carrier.apikey.',

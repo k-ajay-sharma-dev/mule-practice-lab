@@ -179,7 +179,7 @@ const lab = {
       code: RAML,
       done: (s) => s.projects.some((p) => ramlErrors(p.raml).length === 0 && mockCall(p.raml, 'GET', '/members/HC-40001').status === 200),
     },
-    { title: 'Try it in the mocking service', how: 'In the Documentation panel turn on the Mocking service, choose GET /members/{customerId}, Try it, Send. The service desk can try the contract before the app exists.', done: (s) => Boolean(s.seen.mock) && s.projects.some((p) => /loyalty/i.test(p.name)) },
+    { title: 'Try it in the mocking service', how: 'In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, choose GET /members/{customerId}, Try it, Send. The service desk can try the contract before the app exists.', done: (s) => Boolean(s.seen.mock) && s.projects.some((p) => /loyalty/i.test(p.name)) },
     { title: 'Publish it to Exchange', how: `Publish, Publish to Exchange. Asset ID ${ASSET}, version 1.0.0, API version v1, LifeCycle State Stable.`, done: (s) => Boolean(asset(s)) },
     {
       title: 'Build the flow in Studio',

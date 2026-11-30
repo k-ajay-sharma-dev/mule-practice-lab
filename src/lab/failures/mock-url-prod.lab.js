@@ -107,7 +107,7 @@ const lab = {
     },
     {
       title: 'Try the URL the partner uses',
-      how: `Design Center, open ${PROJECT}. In the Documentation panel turn on the mocking service and compare its URL with the one in the mail. Choose POST /orders, Try it, Send a few times. The answer is always ${EXAMPLE_ID}.`,
+      how: `Design Center, open ${PROJECT}. In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, choose POST /orders and Try it. Compare the Request URL with the one in the mail. Send a few times. The answer is always ${EXAMPLE_ID}.`,
       done: (s) => Boolean(s.seen.mock),
     },
     ask(
@@ -129,7 +129,7 @@ const lab = {
       'Bayside got a public mock URL. What do the API Designer docs say about it?',
       ['It expires by itself after 24 hours', 'It can never be made private again', 'It stays valid until you turn Make Public off or until an optional expiration date you set. Turning it off invalidates the URL, and turning it on again gives a different URL', 'It forwards to the implementation once an API instance exists'],
       2,
-      'In API Designer, the Mocking Service Configuration of the root file has a Make Public slider and an optional expiration date for the public link. Disabling it invalidates the URL. In this lab the mocking service switch of Design Center is not saved, so the lab cannot check it; in your organization turn Make Public off once the real endpoint is in use.',
+      'In API Designer, the Mocking Service Configuration of the root file has a Make Public slider and an optional expiration date for the public link. Disabling it invalidates the URL. In this lab the Make Public slider is not saved, so the lab cannot check it; in your organization turn Make Public off once the real endpoint is in use.',
     ),
     {
       title: 'Request access for the partner',

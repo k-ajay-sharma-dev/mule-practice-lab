@@ -122,7 +122,7 @@ const fullLifeCycle = {
   steps: [
     { title: 'Create the API specification', how: 'Open the menu at the top left and choose Design Center. Choose Create new, New API Specification, and call it Orders System API.', done: (s) => s.projects.some((p) => /orders/i.test(p.name)) },
     { title: 'Write the RAML', how: 'In the editor add GET and POST on /orders, and GET on /orders/{orderId}. You can write your own or use this one.', code: ORDERS_RAML, done: (s) => s.projects.some(E2E.resources) },
-    { title: 'Try it in the mocking service', how: 'In the Documentation panel turn on the mocking service, choose GET /orders, Try it, Send. You get the example back before any code exists.', done: (s) => Boolean(s.seen.mock) },
+    { title: 'Try it in the mocking service', how: 'In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, choose GET /orders, Try it, Send. You get the example back before any code exists.', done: (s) => Boolean(s.seen.mock) },
     { title: 'Publish to Exchange', how: 'Choose Publish at the top right. Asset version 1.0.0, API version v1, LifeCycle State Stable.', done: (s) => Boolean(E2E.asset(s)) },
     { title: 'Find the asset in Exchange', how: 'Open Exchange from the menu and open Orders System API. This is what other teams see.', done: (s) => Object.keys(s.seen).some((k) => /^asset:.*orders/.test(k)) },
     { title: 'Import the specification into Studio', how: 'Open Anypoint Studio from the menu and choose Import a published API. APIkit makes one flow per method.', done: (s) => s.studio.some((p) => /orders/.test(p.assetId)) },

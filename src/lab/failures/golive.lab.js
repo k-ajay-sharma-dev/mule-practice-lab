@@ -2194,7 +2194,7 @@ const part8 = {
     { title: 'See what the domain teams published', how: 'Exchange, search customers and open Customers System API. It has v2 2.2.0 and the deprecated v1 1.6.0. The Process and Experience APIs that call it decide which instance they need.', done: (s) => Boolean(s.seen['asset:customers-sys-api']) },
     {
       title: 'Design the Notifications System API and mock it',
-      how: 'Design Center, Create new, New API Specification, Project Name Notifications System API, RAML 1.0, Create API. Paste the spec into the RAML editor. Turn on the Mocking service, pick POST /emails, Try it, Send: 202 with the example.',
+      how: 'Design Center, Create new, New API Specification, Project Name Notifications System API, RAML 1.0, Create API. Paste the spec into the RAML editor. In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, pick POST /emails, Try it, Send: 202 with the example.',
       code: ramlOf(estateDef('notifications-sys-api')),
       done: (s) => Boolean(p8.project(s, 'notifications-sys-api')) && Boolean(s.seen.mock),
     },

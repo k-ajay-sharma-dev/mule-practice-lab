@@ -250,7 +250,7 @@ const lab = {
   steps: [
     { title: 'Read the request', how: 'Open the Inbox from the top bar. Note the source, the target tables, the schedule, the volume, the rule for a day loaded twice, the caller of the API, the alert recipient and the Production values.', done: (s) => Boolean(s.seen.inbox) },
     { title: 'Design the Sales Load API', how: 'Design Center, Create new, New API Specification, name Sales Load API. Write POST /loads and GET /loads/{date} with examples. You can use this RAML.', code: RAML, done: designed },
-    { title: 'Try it in the mocking service', how: `In the Documentation panel turn on the mocking service, choose GET /loads/{date} with ${DATE}, Try it, Send.`, done: (s) => designed(s) && Boolean(s.seen.mock) },
+    { title: 'Try it in the mocking service', how: `In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, choose GET /loads/{date} with ${DATE}, Try it, Send.`, done: (s) => designed(s) && Boolean(s.seen.mock) },
     { title: 'Publish to Exchange', how: `Publish at the top right. Asset id ${ASSET}, asset version 1.0.0, API version v1, LifeCycle State Stable.`, done: (s) => s.assets.some((a) => a.assetId === ASSET) },
     {
       title: 'Build the flow in Studio',

@@ -143,7 +143,7 @@ const lab = {
     },
     {
       title: 'Add the response example and the 401 and 403',
-      how: 'Under responses of the same post, add an example to the 201 body, such as { "returnId": "R-310" }, and declare 401 and 403 with a description. The problems bar stays at No problems.',
+      how: 'Under responses of the same post, add an example to the 201 body, such as { "returnId": "R-310" }, and declare 401 and 403 with a description. The Project Errors panel stays at No errors.',
       done: (s) => draftOf(s).trim() !== '' && issuesOf(draftOf(s)).length === 0,
     },
     {

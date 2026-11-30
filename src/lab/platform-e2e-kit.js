@@ -52,7 +52,7 @@ export const e2e = {
       code: raml,
       done: (s) => specOk(s, name, routes),
     },
-    { title: 'Try it in the mocking service', how: `In the Documentation panel turn on the mocking service, choose ${tryIt}, Try it, Send. The mock answers from the examples of the spec, so the callers can build against it before any code exists.`, done: (s) => specOk(s, name, routes) && Boolean(s.seen.mock) },
+    { title: 'Try it in the mocking service', how: `In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, choose ${tryIt}, Try it, Send. The mock answers from the examples of the spec, so the callers can build against it before any code exists.`, done: (s) => specOk(s, name, routes) && Boolean(s.seen.mock) },
     { title: 'Publish it to Exchange', how: `Publish at the top right. Asset version 1.0.0, API version v1, LifeCycle State Stable, and keep the Asset ID ${assetId}. Studio and API Manager find the API by that ID.`, done: (s) => s.assets.some((a) => a.assetId === assetId) },
   ],
   studio: ({ name, assetId, how, code }) => ({
@@ -144,7 +144,7 @@ export function e2eKit(cfg) {
       code: cfg.raml,
       done: specOk,
     }),
-    mock: () => ({ title: 'Try it in the mocking service', how: `In the Documentation panel turn on the mocking service, choose ${cfg.mock}, Try it, Send. The callers of the API can build against the example before any flow exists.`, done: (s) => specOk(s) && Boolean(s.seen.mock) }),
+    mock: () => ({ title: 'Try it in the mocking service', how: `In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, choose ${cfg.mock}, Try it, Send. The callers of the API can build against the example before any flow exists.`, done: (s) => specOk(s) && Boolean(s.seen.mock) }),
     publish: () => ({ title: 'Publish to Exchange', how: `Publish at the top right. Asset version 1.0.0, API version v1, LifeCycle State Stable. The asset id is ${assetId}.`, done: check.published }),
     studio: () => ({
       title: 'Import the specification into Studio',
