@@ -69,7 +69,7 @@ const lab = {
         'A JWT signed with the private key of the store',
       ],
       1,
-      'The receiver must hash the exact bytes it received, before any parsing, with the API secret key (client secret) of the app, and compare the base64 result with the header in a timing safe way. The API key and the access token are other values. Webhooks made by hand in Settings, Notifications are signed with the key shown on that page instead.',
+      'The receiver must hash the exact bytes it received, before any parsing, with the API secret key (client secret) of the app, and compare the base64 result with the header in a timing safe way. The API key and the access token are other values. Webhooks made by hand in Settings, Notifications, Webhooks are signed with the key shown on that page instead.',
     ),
     {
       title: 'Hash the raw body',

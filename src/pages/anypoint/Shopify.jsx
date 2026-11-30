@@ -1,7 +1,7 @@
 // Shopify: an admin screen of the Brightmart web store brightmart-goods.myshopify.com. Orders (with a lab-made Create test order),
-// Products and their inventory per location, Apps (Develop apps: custom apps with Admin API access scopes, API
+// Products with their Inventory per location, Apps (Develop apps: legacy custom apps with Admin API access scopes, API
 // credentials, webhook subscriptions with their deliveries, and a lab-made log of the Admin API calls with their cost),
-// and Settings, Notifications with the webhooks made by hand. The store is a lab tool: one staff account does everything.
+// and Settings (Notifications, Webhooks) with the webhooks made by hand. The store is a lab tool: one staff account does everything.
 import { Fragment, useEffect, useState } from 'react'
 import { endpointOf, mark, stamp, timeText } from '../../lab/platform.js'
 import {
@@ -17,7 +17,7 @@ const NAV = [
   ['products', 'Products'],
   ['apps', 'Apps'],
 ]
-const SETTINGS = [['notifications', 'Settings, Notifications']]
+const SETTINGS = [['notifications', 'Settings']]
 const ALL_PAGES = [...NAV, ...SETTINGS]
 
 // the header of a page: a back link, the title, its badges and the primary action at the right
@@ -186,10 +186,10 @@ function Products({ y, act }) {
   const [edit, setEdit] = useState({})
   return (
     <>
-      <PageHead title="Products" />
+      <PageHead back={<span className="shp-crumb shp-dim">Products</span>} title="Inventory" />
       <p className="shp-dim">Inventory is tracked for each variant at each location. Selling is stopped when a variant is out of stock at Brightmart Warehouse.</p>
       <Table
-        heads={['Product', 'SKU', 'Status', 'Price', ...y.locations.map((l) => `${l.name}: available`), 'Inventory item']}
+        heads={['Product', 'SKU', 'Status', 'Price', ...y.locations.map((l) => `${l.name}: Available`), 'Inventory item']}
         rows={variants(y).map((v) => (
           <tr key={v.id}>
             <td>{v.product.title}</td>
@@ -238,7 +238,7 @@ function Apps({ y, state, act, place }) {
   if (a) return <AppPage a={a} y={y} state={state} act={act} first={place?.tab} back={() => setOpen(null)} />
   return (
     <>
-      <PageHead title="Apps and sales channels, Develop apps">
+      <PageHead back={<span className="shp-crumb shp-dim">Apps</span>} title="Develop apps">
         <Btn kind="primary" onClick={() => setForm({ name: '', developer: '' })}>
           Create an app
         </Btn>
@@ -266,6 +266,7 @@ function Apps({ y, state, act, place }) {
           <Btn onClick={() => setForm(null)}>Cancel</Btn>
         </form>
       )}
+      <h3>Legacy custom apps</h3>
       <Table
         heads={['App', 'Status', 'Access scopes', 'Created', 'Webhook subscriptions']}
         empty="No custom apps yet."
@@ -574,7 +575,7 @@ function Calls({ a, y, state }) {
   )
 }
 
-// ---------- Settings, Notifications ----------
+// ---------- Settings, Notifications, Webhooks ----------
 
 function Notifications({ y, state, act }) {
   return (

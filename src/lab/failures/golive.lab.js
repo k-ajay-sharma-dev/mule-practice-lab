@@ -3995,7 +3995,7 @@ const part16 = {
     },
     {
       title: `Shopify: both apps, the webhook and a test order`,
-      how: `Production, Deploy application ${SHP_ORDER_API} with mq.queue ${SHP_QUEUE_PRD}, and ${SHP_BRIDGE} from ${SHP_BRIDGE_JAR} with shopify.shop ${SHP_SHOP_PRD}, shopify.apiVersion ${SHP_API_VERSION}, orders.queue ${SHP_QUEUE_PRD}, and the token and the API secret key as protected properties. Shopify Production, Notifications, Create webhook orders/create to the address of the Production bridge and ${SHP_BRIDGE_PATH}. Create a test order and move the clock 2 minutes.`,
+      how: `Production, Deploy application ${SHP_ORDER_API} with mq.queue ${SHP_QUEUE_PRD}, and ${SHP_BRIDGE} from ${SHP_BRIDGE_JAR} with shopify.shop ${SHP_SHOP_PRD}, shopify.apiVersion ${SHP_API_VERSION}, orders.queue ${SHP_QUEUE_PRD}, and the token and the API secret key as protected properties. Shopify Production, Settings, Notifications, Webhooks, Create webhook orders/create to the address of the Production bridge and ${SHP_BRIDGE_PATH}. Create a test order and move the clock 2 minutes.`,
       done: (s) => p14.open(s) && p16.shop(s),
     },
     {

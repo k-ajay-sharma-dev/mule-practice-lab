@@ -180,7 +180,7 @@ const lab = {
     { title: 'Add Autodiscovery and export the jar', how: `In Studio open Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${MAIN}. Then choose Export.`, done: (s) => Boolean(project(s)?.jar && project(s).autodiscovery?.apiId === '${api.id}' && project(s).autodiscovery.flowRef === MAIN) },
     {
       title: 'Create the Shopify custom app with two scopes',
-      how: `Shopify from the console menu, Apps and sales channels, Develop apps, Create an app: App name ${SHOP_APP}, App developer ${OPS}, Create app. Configuration, Admin API access scopes: tick read_orders and write_inventory only (write includes read), Save. API credentials, Install app. Then Reveal token once and copy the shpat_ token, and copy the API secret key: it signs the webhooks.`,
+      how: `Shopify from the console menu, Apps, Develop apps, Create an app: App name ${SHOP_APP}, App developer ${OPS}, Create app. Configuration, Admin API access scopes: tick read_orders and write_inventory only (write includes read), Save. API credentials, Install app. Then Reveal token once and copy the shpat_ token, and copy the API secret key: it signs the webhooks.`,
       done: (s) => Boolean(shopApp(s)?.installed) && sameSet(shopApp(s).granted, SCOPES) && Boolean(shopApp(s).tokenShown),
     },
     {
@@ -218,7 +218,7 @@ const lab = {
     ),
     {
       title: 'Send stock back to Shopify',
-      how: `API client, application ${APP}, PUT /stock/${STOCK.sku} as ${WAREHOUSE_CLIENT.name} with ${body({ available: STOCK.available })}. The flow finds the inventory item of the SKU and runs inventorySetQuantities; the log shows the delta. Shopify, Products: ${STOCK.sku} shows ${STOCK.available} available at Brightmart Warehouse.`,
+      how: `API client, application ${APP}, PUT /stock/${STOCK.sku} as ${WAREHOUSE_CLIENT.name} with ${body({ available: STOCK.available })}. The flow finds the inventory item of the SKU and runs inventorySetQuantities; the log shows the delta. Shopify, Products, Inventory: ${STOCK.sku} shows ${STOCK.available} available at Brightmart Warehouse.`,
       done: (s) => availableOf(y(s), STOCK.sku, WAREHOUSE) === STOCK.available && Boolean(s.seen['shopify:products']) && (s.lastCalls ?? []).some((c) => c.app === APP && c.method === 'PUT' && c.status === 200),
     },
     {
@@ -245,7 +245,7 @@ const lab = {
       },
     },
   ],
-  why: `The ecommerce team wanted each Shopify order in the order system within a minute and the warehouse stock in Shopify. I designed a Store Stock API in RAML for the warehouse, tried it in the mocking service and published it to Exchange. In Studio one flow is the HTTPS listener for orders/create: it checks X-Shopify-Hmac-Sha256 with the API secret key, skips a webhook ID it has seen, maps the order in DataWeave and publishes it to Anypoint MQ, then answers 200 well inside the 5 seconds Shopify waits. The other flow takes PUT /stock/{sku}, finds the inventory item and runs inventorySetQuantities on the Admin GraphQL API. In Shopify I created a custom app with read_orders and write_inventory only, installed it, kept the token and secret in protected properties and subscribed orders/create to the app. In MQ the queue has a dead letter queue after 3 attempts. API Manager has Client ID Enforcement for the warehouse; the webhook path relies on the HMAC instead. A test order went webhook, queue, order system, which I followed by the webhook ID and order number in the logs, and a stock count showed up in Shopify Products. An order with a SKU the order system did not know went to the dead letter queue; after the item was added I moved it back and it was stored. Monitoring alerts the team, and for Production I promoted the instance and deployed with the live store values.`,
+  why: `The ecommerce team wanted each Shopify order in the order system within a minute and the warehouse stock in Shopify. I designed a Store Stock API in RAML for the warehouse, tried it in the mocking service and published it to Exchange. In Studio one flow is the HTTPS listener for orders/create: it checks X-Shopify-Hmac-Sha256 with the API secret key, skips a webhook ID it has seen, maps the order in DataWeave and publishes it to Anypoint MQ, then answers 200 well inside the 5 seconds Shopify waits. The other flow takes PUT /stock/{sku}, finds the inventory item and runs inventorySetQuantities on the Admin GraphQL API. In Shopify I created a custom app with read_orders and write_inventory only, installed it, kept the token and secret in protected properties and subscribed orders/create to the app. In MQ the queue has a dead letter queue after 3 attempts. API Manager has Client ID Enforcement for the warehouse; the webhook path relies on the HMAC instead. A test order went webhook, queue, order system, which I followed by the webhook ID and order number in the logs, and a stock count showed up in Shopify Products, Inventory. An order with a SKU the order system did not know went to the dead letter queue; after the item was added I moved it back and it was stored. Monitoring alerts the team, and for Production I promoted the instance and deployed with the live store values.`,
   docs: 'https://shopify.dev/docs/api/admin-graphql/latest/mutations/inventorySetQuantities',
   solve(start) {
     let s = mark(start, 'inbox')

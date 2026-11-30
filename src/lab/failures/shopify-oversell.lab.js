@@ -58,7 +58,7 @@ const lab = {
     { title: 'Read the mail', how: 'Open the Inbox and read the mail of the Brightmart ecommerce team.', done: (s) => Boolean(s.seen.inbox) },
     {
       title: 'Compare Shopify and the app',
-      how: `Shopify from the console menu, Products: H-2000 has 0 available at Brightmart Warehouse. API client, application ${STOCK}, GET /stock/H-2000: the app still has some.`,
+      how: `Shopify from the console menu, Products, Inventory: H-2000 has 0 available at Brightmart Warehouse. API client, application ${STOCK}, GET /stock/H-2000: the app still has some.`,
       done: (s) => Boolean(s.seen['shopify:products']) && called(s, STOCK, 200, 'GET', /^\/stock\/H-2000/),
     },
     {
@@ -103,7 +103,7 @@ const lab = {
     },
     {
       title: 'Prove it holds',
-      how: `Move the clock 10 minutes. More bursts of two orders come in and arrive out of order, and the Logs of ${STOCK} show Dropped an older update. Shopify, Products and GET /stock answer the same numbers.`,
+      how: `Move the clock 10 minutes. More bursts of two orders come in and arrive out of order, and the Logs of ${STOCK} show Dropped an older update. Shopify, Products, Inventory and GET /stock answer the same numbers.`,
       done: (s) => reconciled(s) && s.clock >= a(s).store.reconciledAt + 10 * MINUTE && deliveredSince(s, a(s).store.reconciledAt) >= 4 && matches(s),
     },
   ],
