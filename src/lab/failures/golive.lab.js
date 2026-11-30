@@ -1131,7 +1131,7 @@ const part4 = {
     },
     {
       title: `Blob: the container ${BLOB_CONTAINER}, its SAS and the firewall`,
-      how: `Azure Blob Storage from the console menu, ${BLOB_ACCOUNT}, Containers, + Container: ${BLOB_CONTAINER}, Private. Shared access signature: scope Container ${BLOB_CONTAINER}, Permissions Create and Write only, expiry after 30 days, key1, Generate SAS and connection string, copy the SAS token. Networking: keep Enabled from selected virtual networks and IP addresses and ${OFFICE}, add ${DEFAULT_EGRESS}, Save.`,
+      how: `Azure Blob Storage from the console menu, ${BLOB_ACCOUNT}, Containers, + Container: ${BLOB_CONTAINER}, Private. Shared access signature: scope Container ${BLOB_CONTAINER}, Permissions Create and Write only, expiry after 30 days, key1, Generate SAS and connection string, copy the SAS token. Networking: keep Enabled from selected networks and ${OFFICE}, add ${DEFAULT_EGRESS}, Save.`,
       done: p4.blobReady,
     },
     {
@@ -1153,7 +1153,7 @@ const part4 = {
     ),
     {
       title: `Files: the share ${FILES_SHARE}, its folders and its SAS`,
-      how: `Azure Files from the console menu, ${FILES_ACCOUNT}, File shares, + File share: ${FILES_SHARE}, Quota (GiB) 50. Open it, Add directory: picks, scans, errors. Shared access signature: scope File share ${FILES_SHARE}, Permissions Read, Write, List and Create, expiry after 30 days, key1, Generate SAS and connection string.`,
+      how: `Azure Files from the console menu, ${FILES_ACCOUNT}, Classic file shares, + Classic file share: ${FILES_SHARE}, Quota (GiB) 50. Open it, Add directory: picks, scans, errors. Shared access signature: scope File share ${FILES_SHARE}, Permissions Read, Write, List and Create, expiry after 30 days, key1, Generate SAS and connection string.`,
       done: p4.filesReady,
     },
     {

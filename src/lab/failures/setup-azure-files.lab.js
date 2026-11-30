@@ -71,7 +71,7 @@ const lab = {
     { title: 'Read the request', how: 'Open the Inbox from the top bar and read the mail of warehouse IT. Note the share, the quota, the directories and who gets the alert.', done: (s) => Boolean(s.seen.inbox) },
     {
       title: 'Create the file share',
-      how: `Azure Files from the console menu, ${ACCOUNT}, File shares, + File share. Name ${SHARE}, Quota (GiB) ${QUOTA}. Create.`,
+      how: `Azure Files from the console menu, ${ACCOUNT}, Classic file shares, + Classic file share. Name ${SHARE}, Quota (GiB) ${QUOTA}. Create.`,
       done: shareOk,
     },
     {
@@ -104,7 +104,7 @@ const lab = {
     },
     {
       title: 'See the app write a pick list',
-      how: `Runtime Manager, ${NAME}, Schedules, ${PICKS}, Run. Azure Files, ${ACCOUNT}, File shares, ${SHARE}, picks: the pick list is there, and the Activity log shows Create File by ${NAME}.`,
+      how: `Runtime Manager, ${NAME}, Schedules, ${PICKS}, Run. Azure Files, ${ACCOUNT}, Classic file shares, ${SHARE}, picks: the pick list is there, and the Activity log shows Create File by ${NAME}.`,
       done: wrote,
     },
     {

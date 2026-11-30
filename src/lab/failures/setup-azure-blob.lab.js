@@ -119,7 +119,7 @@ const lab = {
     },
     {
       title: 'Let the app through the firewall',
-      how: `${ACCOUNT}, Networking. Keep Enabled from selected virtual networks and IP addresses and keep ${OFFICE}. Add ${DEFAULT_EGRESS} and Save. Do not switch to All networks.`,
+      how: `${ACCOUNT}, Networking. Keep Enabled from selected networks and keep ${OFFICE}. Add ${DEFAULT_EGRESS} and Save. Do not switch to All networks.`,
       done: networkOk,
     },
     {

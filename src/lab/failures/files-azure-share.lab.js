@@ -48,7 +48,7 @@ const MAIL_STORAGE = {
     'Hello team,',
     'at 07:30 we made two changes to the storage account brightmartstore, as planned in the security review:',
     `1. We rotated key1. key2 follows on Thursday 5 November, so both keys are new by the end of the week.`,
-    `2. Public network access is now "Enabled from selected virtual networks and IP addresses". The rule allows the office and warehouse range ${OFFICE}.`,
+    `2. Public network access is now "Enabled from selected networks". The rule allows the office and warehouse range ${OFFICE}.`,
     'Tell us if an app needs another address on the list. Storage team',
   ].join('\n\n'),
   source: 'Storage team',
@@ -97,7 +97,7 @@ const lab = {
     ),
     {
       title: 'Let the app through the firewall',
-      how: `Azure Files, ${ACCOUNT}, Networking. Keep "Enabled from selected virtual networks and IP addresses" and keep ${OFFICE}. Add the static outbound address of the private space, ${DEFAULT_EGRESS}, and Save. Do not switch to All networks, and do not add a wide range such as 0.0.0.0/0. One address is enough.`,
+      how: `Azure Files, ${ACCOUNT}, Networking. Keep "Enabled from selected networks" and keep ${OFFICE}. Add the static outbound address of the private space, ${DEFAULT_EGRESS}, and Save. Do not switch to All networks, and do not add a wide range such as 0.0.0.0/0. One address is enough.`,
       done: networkOk,
     },
     ask(
@@ -119,7 +119,7 @@ const lab = {
     },
     {
       title: 'See a new snapshot on the share',
-      how: `Schedules, ${FLOW}, Run, or move the clock 15 minutes. The log shows ${SNAPSHOT} written, and Azure Files, ${ACCOUNT}, File shares, ${SHARE}, out shows a new modified time.`,
+      how: `Schedules, ${FLOW}, Run, or move the clock 15 minutes. The log shows ${SNAPSHOT} written, and Azure Files, ${ACCOUNT}, Classic file shares, ${SHARE}, out shows a new modified time.`,
       done: (s) => networkOk(s) && sasOk(s) && Boolean(last(s)?.ok) && last(s).t > at(1, 9) && (acc(s)?.shares[SHARE]?.files[`out/${SNAPSHOT}`]?.t ?? 0) > at(1, 9),
     },
     ask(

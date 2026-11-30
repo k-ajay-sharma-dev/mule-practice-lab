@@ -216,7 +216,7 @@ function Networking({ x, onSave, kind }) {
       <div className="sy-az-radios" role="radiogroup">
         {(kind === 'vault'
           ? [['All networks', 'Enabled from all networks'], ['Selected networks', 'Allow public access from specific virtual networks and IP addresses'], ['Disabled', 'Disable public access']]
-          : [['All networks', 'Enabled from all networks'], ['Selected networks', 'Enabled from selected virtual networks and IP addresses'], ['Disabled', 'Disabled']]
+          : [['All networks', 'Enabled from all networks'], ['Selected networks', 'Enabled from selected networks'], ['Disabled', 'Disabled']]
         ).map(([v, label]) => (
           <label key={v}>
             <input type="radio" name={`net-${kind}`} checked={mode === v} onChange={() => setMode(v)} /> {label}
@@ -235,7 +235,7 @@ function Networking({ x, onSave, kind }) {
 
 // ---------- Storage accounts ----------
 
-const STORAGE_MENU = ['Overview', 'Activity log', { title: 'Data storage' }, 'Containers', 'File shares', { title: 'Security + networking' }, 'Networking', 'Access keys', 'Shared access signature']
+const STORAGE_MENU = ['Overview', 'Activity log', { title: 'Data storage' }, 'Containers', 'Classic file shares', { title: 'Security + networking' }, 'Networking', 'Access keys', 'Shared access signature']
 
 function StoragePortal({ state, update, start }) {
   const accounts = Object.values(state.systems?.storage ?? {})
@@ -247,7 +247,7 @@ function StoragePortal({ state, update, start }) {
     if (acc) update((s) => mark(s, `blob:${acc.account}`))
   }, [acc?.account, update]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (acc && blade === 'File shares') update((s) => mark(s, `share:${acc.account}`))
+    if (acc && blade === 'Classic file shares') update((s) => mark(s, `share:${acc.account}`))
   }, [acc?.account, blade, update]) // eslint-disable-line react-hooks/exhaustive-deps
   const home = () => { setName(null); setInside(null) }
   const pick = (b) => { setBlade(b); setInside(null) }
@@ -286,13 +286,13 @@ function StoragePortal({ state, update, start }) {
   return (
     <Shell crumbs={crumbs}>
       {inside && blade === 'Containers' && <Container key={inside} state={state} update={update} acc={acc} name={inside} />}
-      {inside && blade === 'File shares' && <Share key={inside} state={state} update={update} acc={acc} name={inside} />}
+      {inside && blade === 'Classic file shares' && <Share key={inside} state={state} update={update} acc={acc} name={inside} />}
       {!inside && (
         <Resource icon="▦" name={acc.account} kind="Storage account" menu={STORAGE_MENU} blade={blade} onBlade={pick}>
           {blade === 'Overview' && <StorageOverview acc={acc} update={update} />}
           {blade === 'Activity log' && <ActivityLog log={acc.log} />}
           {blade === 'Containers' && <Containers state={state} update={update} acc={acc} open={setInside} />}
-          {blade === 'File shares' && <Shares update={update} acc={acc} open={setInside} />}
+          {blade === 'Classic file shares' && <Shares update={update} acc={acc} open={setInside} />}
           {blade === 'Networking' && <Networking key={acc.account} x={acc} kind="storage" onSave={(n) => update((s) => setNetwork(s, 'storage', acc.account, n))} />}
           {blade === 'Access keys' && <AccessKeys acc={acc} update={update} />}
           {blade === 'Shared access signature' && <SasBlade state={state} update={update} acc={acc} />}
@@ -557,7 +557,7 @@ function Shares({ update, acc, open }) {
     <>
       <Cmd>
         <CBtn icon="+" onClick={() => setAdding({ name: '', quota: 100 })}>
-          File share
+          Classic file share
         </CBtn>
         <CBtn icon="🗑" disabled={!picked.length} onClick={() => { picked.forEach((n) => update((s) => removeShare(s, acc.account, n))); setPicked([]) }}>
           Delete share
@@ -586,7 +586,7 @@ function Shares({ update, acc, open }) {
       <Info>A file share is a folder tree that servers mount over SMB on port 445, and that apps reach over the REST API. A file there is visible while it is still written, unlike a blob.</Info>
       {adding && (
         <Pane
-          title="New file share"
+          title="New classic file share"
           onClose={() => setAdding(null)}
           foot={
             <ABtn primary disabled={!/^[a-z0-9](?:[a-z0-9-]{1,61})[a-z0-9]$/.test(adding.name) || Boolean(acc.shares[adding.name]) || !(Number(adding.quota) >= 1)} onClick={() => { update((s) => addShare(s, acc.account, adding.name, Math.floor(Number(adding.quota)))); setAdding(null) }}>
@@ -861,7 +861,7 @@ function SasBlade({ state, update, acc }) {
 }
 
 export const BlobStorage = (props) => <StoragePortal {...props} start="Containers" />
-export const FileShares = (props) => <StoragePortal {...props} start="File shares" />
+export const FileShares = (props) => <StoragePortal {...props} start="Classic file shares" />
 
 // ---------- Key Vault ----------
 

@@ -189,7 +189,7 @@ const lab = {
     kit.steps.export(START_XML, 'The project has the mule-config.xml below: the poll, the groupBy, the upsert and the rename into processed. '),
     {
       title: 'Create the file share',
-      how: `Azure Files from the console menu, ${SBX}, File shares, + File share. Name ${SHARE}, Quota (GiB) ${QUOTA}. Create.`,
+      how: `Azure Files from the console menu, ${SBX}, Classic file shares, + Classic file share. Name ${SHARE}, Quota (GiB) ${QUOTA}. Create.`,
       done: shareOk,
     },
     {
@@ -223,7 +223,7 @@ const lab = {
     ),
     {
       title: 'Drop the first store report',
-      how: `Azure Files, ${SBX}, File shares, ${SHARE}, inbox, Upload, Browse for files ${GOOD}. Upload. Move the clock a minute. The log shows 3 tills of S014 grouped into one row, and the report is in processed.`,
+      how: `Azure Files, ${SBX}, Classic file shares, ${SHARE}, inbox, Upload, Browse for files ${GOOD}. Upload. Move the clock a minute. The log shows 3 tills of S014 grouped into one row, and the report is in processed.`,
       done: loadedOk,
     },
     {
