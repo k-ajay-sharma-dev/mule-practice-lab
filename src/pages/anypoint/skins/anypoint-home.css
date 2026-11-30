@@ -20,3 +20,17 @@
 .ap-top .ap-top-me {
   cursor: default;
 }
+
+/* the search at the top of the product menu */
+.ap-drawer > .ap-drawer-find {
+  width: calc(100% - 16px);
+  margin: 4px 8px 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--pc-line);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 13px;
+}
+.ap-drawer > .ap-drawer-none {
+  padding: 8px 12px;
+}

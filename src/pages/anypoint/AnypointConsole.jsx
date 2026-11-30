@@ -133,6 +133,51 @@ const MENU = [
   ['Lab tools', [['API client', 'Send requests.'], ['Inbox', 'Mail that alerts send.'], ['Anypoint Studio', 'The steps that link an app to an API.'], ['Flow editor', 'The Mule configuration XML of an app.'], ['Backends', 'Stop or slow a system.'], ['Data center', 'Your Windows servers: files, PowerShell and the link to Anypoint.'], ['Capacity planner', 'Pick vCores and replicas for a load and a budget.']]],
   ['Practice drills', [['Policy test bench', 'Policy order, quotas and the headers a request gets.'], ['Deployment drill', 'Properties, replicas, logs and rollback.'], ['Exchange versioning', 'Versions, lifecycle and reserved numbers.']]],
 ]
+// What the product menu shows for a search: each group with the products whose name, group or text has every word
+function menuMatches(find) {
+  const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) return MENU
+  return MENU.map(([group, list]) => [group, list.filter(([p, text]) => words.every((w) => `${p} ${group} ${text}`.toLowerCase().includes(w)))]).filter(([, list]) => list.length)
+}
+
+function MenuSearch({ find, setFind, open, close, current }) {
+  const groups = menuMatches(find)
+  const first = groups[0]?.[1][0]?.[0]
+  return (
+    <>
+      <input
+        type="search"
+        className="ap-drawer-find"
+        placeholder="Search products"
+        aria-label="Search products"
+        value={find}
+        autoFocus
+        onChange={(e) => setFind(e.target.value)}
+        onKeyDown={(e) => {
+          // Enter opens the first match; Escape clears the search, then closes the menu
+          if (e.key === 'Enter' && first) open(first)
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            if (find) setFind('')
+            else close()
+          }
+        }}
+      />
+      {groups.map(([name, list]) => (
+        <div key={name}>
+          <b>{name}</b>
+          {list.map(([p, text]) => (
+            <button key={p} type="button" title={text} className={p === current ? 'on' : ''} onClick={() => open(p)}>
+              <Badge name={p} /> {p}
+            </button>
+          ))}
+        </div>
+      ))}
+      {!groups.length && <p className="pc-empty ap-drawer-none">No product matches "{find}".</p>}
+    </>
+  )
+}
+
 const COLOR = {
   'Policy test bench': '#0b827c',
   'Deployment drill': '#2e5bba',
@@ -211,6 +256,11 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
     </button>
   )
   const [menu, setMenu] = useState(false)
+  // the search at the top of the product menu: a name, a group or a word of what the product does
+  const [find, setFind] = useState('')
+  useEffect(() => {
+    if (!menu) setFind('')
+  }, [menu])
   const [full, setFull] = useState(false)
   const [showGuide, setShowGuide] = useState(true)
   const [envs, setEnvs] = useState(false)
@@ -305,16 +355,16 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
               <button type="button" className={`ap-drawer-home${place.product === 'Home' ? ' on' : ''}`} onClick={() => { setMenu(false); setPlace({ product: 'Home' }) }}>
                 Anypoint Platform
               </button>
-              {MENU.map(([name, list]) => (
-                <div key={name}>
-                  <b>{name}</b>
-                  {list.map(([p]) => (
-                    <button key={p} type="button" className={p === place.product ? 'on' : ''} onClick={() => { setMenu(false); setPlace({ product: p }) }}>
-                      <Badge name={p} /> {p}
-                    </button>
-                  ))}
-                </div>
-              ))}
+              <MenuSearch
+                find={find}
+                setFind={setFind}
+                open={(p) => {
+                  setMenu(false)
+                  setPlace({ product: p })
+                }}
+                close={() => setMenu(false)}
+                current={place.product}
+              />
             </nav>
           )}
           {envs && (
