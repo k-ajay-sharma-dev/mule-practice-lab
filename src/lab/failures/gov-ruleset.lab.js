@@ -95,15 +95,15 @@ const lab = {
     })
   },
   steps: [
-    { title: 'Open API Governance', how: 'Open the menu at the top left and choose API Governance. The Overview counts the APIs by conformance. With no profile every API is Not validated.', done: (s) => Boolean(s.seen['gov:overview']) },
+    { title: 'Open API Governance', how: 'Open the menu at the top left and choose API Governance. The Overview counts the APIs by conformance. With no profile every API is Not Validated.', done: (s) => Boolean(s.seen['gov:overview']) },
     {
       title: 'Create the profile for the System layer',
-      how: `Profiles, Create profile. Profile name System API security. Under Rulesets tick ${OWASP} and ${HTTPS}. Under Filter criteria set Filter by to Category: API layer and Value to System, and keep the lifecycle states Development and Stable. Tick Send notifications with architecture@brightmart.example as the recipient. Create profile.`,
+      how: `Profiles, New Profile. Profile name System API security. Under Rulesets tick ${OWASP} and ${HTTPS}. Under Filter criteria set Filter by to Category: API layer and Value to System, and keep the lifecycle states Development and Stable. Tick Send notifications with architecture@brightmart.example as the recipient. Create profile.`,
       done: (s) => profilesOf(s).some(systemProfile),
     },
     {
       title: 'Open each API that is not conformant',
-      how: 'APIs, filter on Not conformant, and open each API. The Issues table names the ruleset, the rule, the severity and the location in the specification.',
+      how: 'Governed Services, filter on Not Conformant, and open each API. The Issues table names the ruleset, the rule, the severity and the location in the specification.',
       done: (s) => FAILING.every((a) => Boolean(s.seen[`gov:api:${a.assetId}`])),
     },
     {
@@ -117,7 +117,7 @@ const lab = {
       ],
       right: 0,
       reason:
-        'Each System API breaks one rule with severity error. Payments System API passes. The Orders Process API uses http too, yet it shows Not validated: the profile selects the System layer only, so the filter criteria decide what is checked at all.',
+        'Each System API breaks one rule with severity error. Payments System API passes. The Orders Process API uses http too, yet it shows Not Validated: the profile selects the System layer only, so the filter criteria decide what is checked at all.',
     },
     {
       title: 'Fix one specification in Design Center',
@@ -131,7 +131,7 @@ const lab = {
     },
     {
       title: 'See it turn conformant',
-      how: 'API Governance, APIs. Open the API again. The newest version shows Conformant for the profile.',
+      how: 'API Governance, Governed Services. Open the API again. The newest version shows Conformant for the profile.',
       done: (s) => republished(s).some((a) => s.seen[`gov:api:${a.assetId}:${latestOf(s, a.assetId).version}`] && conformanceOf(s, latestOf(s, a.assetId), parseRaml).status === 'Conformant'),
     },
     {
@@ -139,7 +139,7 @@ const lab = {
       title: 'Choose the version',
       options: [
         'To overwrite the old version, so nobody sees it',
-        'A published version in Exchange cannot change. The fix adds to the contract and breaks no consumer, so it is a minor version. The old version stays and keeps showing Not conformant until it is deprecated',
+        'A published version in Exchange cannot change. The fix adds to the contract and breaks no consumer, so it is a minor version. The old version stays and keeps showing Not Conformant until it is deprecated',
         'A major version, because anything about security breaks consumers',
         'No version is needed: Exchange reads the project in Design Center',
       ],
@@ -161,7 +161,7 @@ const lab = {
         'API Governance reads the design: the specification in Exchange. It does not see the API instance, its policies or the certificate of the listener. A conformant specification next to an instance with no policy is still open, so a runtime check in API Manager belongs next to the design check.',
     },
   ],
-  why: 'API Governance applies rulesets to the specifications that a profile selects. The filter criteria matter as much as the rules: an API outside every profile shows Not validated, which is not the same as Conformant. A rule with severity error makes the version Not conformant; warnings are advice. A fix is a new version in Exchange, because a published version never changes. Governance checks the design only. The policies on the API instance and the TLS of the runtime are checked somewhere else. In the lab the rulesets are a small set of rules with the names of the MuleSoft rulesets, the API layer comes from the tags of the asset, and conformance is computed when you look.',
+  why: 'API Governance applies rulesets to the specifications that a profile selects. The filter criteria matter as much as the rules: an API outside every profile shows Not Validated, which is not the same as Conformant. A rule with severity error makes the version Not Conformant; warnings are advice. A fix is a new version in Exchange, because a published version never changes. Governance checks the design only. The policies on the API instance and the TLS of the runtime are checked somewhere else. In the lab the rulesets are a small set of rules with the names of the MuleSoft rulesets, the API layer comes from the tags of the asset, and conformance is computed when you look.',
   docs: 'https://docs.mulesoft.com/api-governance/',
   solve(start) {
     let s = mark(start, 'gov:overview')

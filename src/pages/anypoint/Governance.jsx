@@ -11,7 +11,9 @@ import { Btn, Check, Errors, Field, Input, Link, Modal, Note, Select, SideNav, T
 import './skins/api-manager.css'
 
 const STATUS_CLASS = { Conformant: 'ok', 'Not conformant': 'bad', 'Not validated': 'none' }
-const Status = ({ value }) => <span className={`gov-badge gov-${STATUS_CLASS[value] ?? 'none'}`}>{value}</span>
+// the engine keeps the status in sentence case; the console shows the real names
+const STATUS_TEXT = { 'Not conformant': 'Not Conformant', 'Not validated': 'Not Validated' }
+const Status = ({ value }) => <span className={`gov-badge gov-${STATUS_CLASS[value] ?? 'none'}`}>{STATUS_TEXT[value] ?? value}</span>
 const Severity = ({ value }) => <span className={`gov-sev gov-sev-${value}`}>{value[0].toUpperCase() + value.slice(1)}</span>
 const life = (x) => x[0].toUpperCase() + x.slice(1)
 
@@ -23,7 +25,7 @@ export default function Governance({ state, update, place, go }) {
   }, [g, update])
   const rows = useMemo(() => apiRows(state, parseRaml), [state.assets, state.governance]) // eslint-disable-line react-hooks/exhaustive-deps
   const page = place.api ? 'APIs' : place.profile ? 'Profiles' : (place.page ?? 'Overview')
-  const nav = [{ title: 'API Governance' }, ['Overview', 'Overview'], ['Profiles', 'Profiles'], ['Rulesets', 'Rulesets'], ['APIs', 'APIs']]
+  const nav = [{ title: 'API Governance' }, ['Overview', 'Overview'], ['Profiles', 'Profiles'], ['Rulesets', 'Rulesets'], ['APIs', 'Governed Services']]
 
   return (
     <>
@@ -53,12 +55,12 @@ function Overview({ state, update, rows, go }) {
       <h3 className="apim-gov-h">Conformance Status</h3>
       <div className="gov-tiles">
         <div className="ok"><b>{t.conformant}</b><span>Conformant APIs</span></div>
-        <div className="bad"><b>{t.notConformant}</b><span>Not conformant APIs</span></div>
-        <div><b>{t.notValidated}</b><span>Not validated APIs</span></div>
+        <div className="bad"><b>{t.notConformant}</b><span>Not Conformant APIs</span></div>
+        <div><b>{t.notValidated}</b><span>Not Validated APIs</span></div>
         <div><b>{profiles.length}</b><span>Governance profiles</span></div>
       </div>
       {profiles.length === 0 && <Note>No governance profile exists yet, so no API is validated. Create a profile under Profiles.</Note>}
-      <h3>Not conformant APIs</h3>
+      <h3>Not Conformant APIs</h3>
       <Table
         heads={['API', 'Version', 'API layer', 'Errors', 'Warnings']}
         empty="Every governed API is conformant."
@@ -74,7 +76,7 @@ function Overview({ state, update, rows, go }) {
       />
       <h3>Profiles</h3>
       <Table
-        heads={['Profile', 'APIs', 'Not conformant', 'Blocks publishing']}
+        heads={['Profile', 'APIs', 'Not Conformant', 'Blocks publishing']}
         empty="No profiles yet."
         rows={profiles.map((p) => {
           const list = profileRows(state, p, parseRaml)
@@ -102,11 +104,11 @@ function Profiles({ state, update, go }) {
     <>
       <div className="pc-bar">
         <h2 className="pc-grow">Governance profiles</h2>
-        <Btn kind="primary" onClick={() => setCreating(true)}>Create profile</Btn>
+        <Btn kind="primary" onClick={() => setCreating(true)}>New Profile</Btn>
       </div>
       <p className="pc-dim">A profile selects APIs by filter criteria and applies rulesets to them. The conformance of each selected API version shows in API Governance and in Exchange.</p>
       <Table
-        heads={['Profile', 'Filter criteria', 'Rulesets', 'APIs', 'Not conformant', 'Notifications', 'Blocks publishing']}
+        heads={['Profile', 'Filter criteria', 'Rulesets', 'APIs', 'Not Conformant', 'Notifications', 'Blocks publishing']}
         empty="No profiles yet. Create one to start validating APIs."
         rows={profiles.map((p) => {
           const list = profileRows(state, p, parseRaml)
@@ -213,7 +215,7 @@ function ProfileForm({ state, update, profile, onClose, onDone }) {
   return (
     <Modal
       wide
-      title={profile ? `Edit ${profile.name}` : 'Create profile'}
+      title={profile ? `Edit ${profile.name}` : 'New Profile'}
       onClose={onClose}
       foot={
         <>
@@ -323,7 +325,7 @@ function Rulesets({ update }) {
   )
 }
 
-// ---------- APIs ----------
+// ---------- Governed Services ----------
 
 function Apis({ rows, go }) {
   const [status, setStatus] = useState('')
@@ -331,10 +333,10 @@ function Apis({ rows, go }) {
   const shown = rows.filter((r) => (!status || r.status === status) && `${r.name} ${r.assetId}`.toLowerCase().includes(term.trim().toLowerCase()))
   return (
     <>
-      <h2>APIs</h2>
+      <h2>Governed Services</h2>
       <div className="pc-bar">
         <Input value={term} onChange={setTerm} placeholder="Search APIs" aria-label="Search APIs" />
-        <Select value={status} onChange={setStatus} placeholder="All statuses" options={['Conformant', 'Not conformant', 'Not validated']} aria-label="Conformance" />
+        <Select value={status} onChange={setStatus} placeholder="All statuses" options={[['Conformant', 'Conformant'], ['Not conformant', 'Not Conformant'], ['Not validated', 'Not Validated']]} aria-label="Conformance" />
       </div>
       <Table
         heads={['API', 'Version', 'API layer', 'Profiles', 'Conformance', 'Errors', 'Warnings']}
@@ -383,7 +385,7 @@ function ApiView({ id, state, update, go }) {
   if (!asset)
     return (
       <>
-        <Link onClick={() => go({ page: 'APIs' })}>← APIs</Link>
+        <Link onClick={() => go({ page: 'APIs' })}>← Governed Services</Link>
         <p className="pc-empty pc-boxed">This API is not in Exchange.</p>
       </>
     )
@@ -394,7 +396,7 @@ function ApiView({ id, state, update, go }) {
   const cli = cliRun(state, asset, parseRaml)
   return (
     <>
-      <Link onClick={() => go({ page: 'APIs' })}>← APIs</Link>
+      <Link onClick={() => go({ page: 'APIs' })}>← Governed Services</Link>
       <div className="pc-bar">
         <div className="pc-grow">
           <h2>{asset.name}</h2>

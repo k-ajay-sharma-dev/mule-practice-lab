@@ -111,7 +111,7 @@ const lab = {
     }),
   steps: [
     { title: 'Find the profile that blocks', how: 'Try Publish in Design Center on Store App Experience API and read the errors. Then open API Governance, Profiles. Experience API release gate has Blocks publishing set to Yes.', done: (s) => Boolean(s.seen['gov:profiles']) },
-    { title: 'Read the issues of the draft', how: 'API Governance, APIs, Store App Experience API. The Design Center draft section runs the profile over the unpublished project and lists each failed rule with its location.', done: (s) => Boolean(s.seen[`gov:api:${ASSET}`]) },
+    { title: 'Read the issues of the draft', how: 'API Governance, Governed Services, Store App Experience API. The Design Center draft section runs the profile over the unpublished project and lists each failed rule with its location.', done: (s) => Boolean(s.seen[`gov:api:${ASSET}`]) },
     {
       ask: 'Which rules block the publish of 1.4.0?',
       title: 'Name the failed rules',
