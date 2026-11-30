@@ -5,6 +5,7 @@ import {
   addMonAlert, advance, at, callApi, cronError, cronMatches, deployApp, finishDeploys, mockCall, newApp, newPlatform, nextJob, nextRun, publish, createProject, saveProject, queryLogs, setBackend, stamp,
 } from '../src/lab/platform.js'
 import { GROUPS, labDone, openConsole, PLATFORM_LABS, stepDone } from '../src/lab/platform-labs.js'
+import { ANY_NAME, strayApps } from '../src/lab/name-check.js'
 
 // every failure package has its own name: the registry spreads them into one object, so a repeated name hides one
 {
@@ -141,6 +142,38 @@ for (const lab of PLATFORM_LABS.filter((l) => !only || only.has(l.id))) {
   // One lab is saved at a time (PlatformLab.jsx, pl.lab.console), well inside the 5 MB the browser gives the site. The
   // last parts of the go-live hold the whole landscape in two environments, with a day of logs of about 100 apps.
   assert.ok(size < 800000, `${lab.id} is ${size} characters when saved`)
+  checkNames(lab, start, end, answers)
+}
+
+// The apps the learner deploys get other names everywhere a name is used. A lab in ANY_NAME must still pass, and any
+// other lab must not, so the guide's note about a name the lab does not use is right. No note shows on the solution.
+function checkNames(lab, start, end, answers) {
+  assert.deepEqual(strayApps(lab, start, PLATFORM_LABS), [], `${lab.id}: a name note at the start`)
+  assert.deepEqual(strayApps(lab, end, PLATFORM_LABS), [], `${lab.id}: a name note on the solution`)
+  const had = new Set(start.apps.map((a) => a.name))
+  const mine = [...new Set(end.apps.map((a) => a.name).filter((n) => !had.has(n)))]
+  if (!mine.length) return
+  const renamed = renameApps(end, mine)
+  const passes = lab.steps.every((step, i) => {
+    try {
+      return stepDone(step, i, renamed, answers)
+    } catch {
+      return false
+    }
+  })
+  if (ANY_NAME.has(lab.id)) assert.ok(passes, `${lab.id}: is in ANY_NAME but a step needs the app names`)
+  else assert.ok(!passes, `${lab.id}: any app name works, add it to ANY_NAME in src/lab/name-check.js`)
+}
+function renameApps(state, names) {
+  const KEEP = new Set(['pkg', 'jar', 'jars', 'assetId', 'asset', 'artifactId', 'groupId', 'project', 'file'])
+  const res = names.map((n) => [new RegExp(`(?<![\\w-])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g'), `${n}-v9`])
+  const walk = (v, key) => {
+    if (typeof v === 'string') return KEEP.has(key) ? v : res.reduce((s, [re, to]) => s.replace(re, to), v)
+    if (Array.isArray(v)) return v.map((x) => walk(x, key))
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [walk(k, ''), walk(x, k)]))
+    return v
+  }
+  return walk(state, '')
 }
 
 console.log(`Platform console: ${PLATFORM_LABS.length} labs, ${PLATFORM_LABS.reduce((n, l) => n + l.steps.length, 0)} steps. All checks passed.`)

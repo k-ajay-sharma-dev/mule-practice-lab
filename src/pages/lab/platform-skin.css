@@ -1448,3 +1448,13 @@
 .pl-guide-bar > .pl-grow {
   white-space: nowrap;
 }
+/* an app deployed with a name the lab does not use */
+.pl-name-note {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-left: 3px solid #b26a00;
+  border-radius: 4px;
+  background: #fff6e5;
+  color: #4a3000;
+  font-size: 13px;
+}

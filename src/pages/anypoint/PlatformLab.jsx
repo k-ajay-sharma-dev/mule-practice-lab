@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { labDone, PLATFORM_LABS, stepDone } from '../../lab/platform-labs.js'
+import { strayApps } from '../../lab/name-check.js'
 import AnypointConsole from './AnypointConsole.jsx'
 import { Btn, Copy } from './parts.jsx'
 import ExplainAloud, { talkingPoints } from '../lab/ExplainAloud.jsx'
@@ -228,6 +229,7 @@ function Guide({ lab, state, answers, finished, gaveUp, onAnswer, onRestart, onE
   const speech = useSpeech()
   const reading = readingOf(lab, shown, hideHow && !done[shown] && !howShown[shown], finished)
   const [auto, setAuto] = useState(readAuto)
+  const stray = useMemo(() => (finished ? [] : strayApps(lab, state, PLATFORM_LABS)), [lab, state, finished])
   useAutoRead(speech, { lab: lab.id, step: finished ? -1 : current, text: readingOf(lab, current, hideHow && !howShown[current], false).text, on: auto })
   useEffect(() => {
     setOpen(null)
@@ -255,6 +257,11 @@ function Guide({ lab, state, answers, finished, gaveUp, onAnswer, onRestart, onE
           <input type="checkbox" checked={hideHow} onChange={(e) => setHideHow(e.target.checked)} /> Hide the how text
         </label>
       </div>
+      {stray.map((x) => (
+        <p key={x.name} className="pl-name-note" role="status">
+          Your app <b>{x.name}</b>{x.env === 'Production' ? ' in Production' : ''} has a name this lab does not use, so the steps do not see it. They look for <b>{x.expected}</b>. Deploy it with that name.
+        </p>
+      ))}
       {gaveUp && !finished && <p className="pc-dim">You gave up the drill, so all steps are open. Finish the lab to mark it solved.</p>}
       {finished && (
         <div className="pc-done" role="status">
