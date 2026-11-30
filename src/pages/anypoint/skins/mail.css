@@ -23,6 +23,9 @@
   .rc-mail {
     display: grid;
     grid-template-columns: 96px minmax(0, 1fr);
+    /* the header keeps its own height; in full screen the extra height goes to the menu and the page, not the header */
+    grid-template-rows: auto minmax(0, 1fr);
+    align-content: start;
     align-items: start;
     gap: 0;
     border: 1px solid var(--rc-border);
