@@ -3,6 +3,7 @@ import { labDone, PLATFORM_LABS, stepDone } from '../../lab/platform-labs.js'
 import AnypointConsole from './AnypointConsole.jsx'
 import { Btn, Copy } from './parts.jsx'
 import ExplainAloud, { talkingPoints } from '../lab/ExplainAloud.jsx'
+import ReadAloud, { useSpeech } from '../lab/ReadAloud.jsx'
 import { setHideHow, useHideHow } from '../lab/lab-prefs.js'
 import { labPointsFor, recordDrill } from '../../store/lab-points.js'
 import { noteSolve } from '../../store/solves.js'
@@ -224,6 +225,8 @@ function Guide({ lab, state, answers, finished, gaveUp, onAnswer, onRestart, onE
   const shown = open ?? current
   const count = done.filter(Boolean).length
   const box = useRef(null)
+  const speech = useSpeech()
+  const reading = readingOf(lab, shown, hideHow && !done[shown] && !howShown[shown], finished)
   useEffect(() => {
     setOpen(null)
     const aside = box.current?.parentElement
@@ -245,6 +248,7 @@ function Guide({ lab, state, answers, finished, gaveUp, onAnswer, onRestart, onE
         <p className="pc-dim pc-grow">
           {count} of {done.length} steps
         </p>
+        <ReadAloud speech={speech} text={reading.text} label={reading.label} />
         <label className="pc-dim pl-hide-how">
           <input type="checkbox" checked={hideHow} onChange={(e) => setHideHow(e.target.checked)} /> Hide the how text
         </label>
@@ -286,6 +290,16 @@ function Guide({ lab, state, answers, finished, gaveUp, onAnswer, onRestart, onE
       </ol>
     </div>
   )
+}
+
+// What the read aloud button says: the open step, or the lab's lesson once it is solved, or the scenario. A question is
+// read with its options and never with its answer.
+function readingOf(lab, shown, howHidden, finished) {
+  const step = lab.steps[shown]
+  if (step?.ask) return { label: `Read step ${shown + 1}`, text: [`${step.title}.`, step.ask, ...step.options.map((o, i) => `Option ${i + 1}: ${o}.`)].join(' ') }
+  if (step) return { label: `Read step ${shown + 1}`, text: [step.title + '.', howHidden ? 'The how text is hidden.' : step.how, !howHidden && step.code ? 'The code for this step is on the screen.' : ''].filter(Boolean).join(' ') }
+  if (finished) return { label: 'Read the lesson', text: lab.why }
+  return { label: 'Read the scenario', text: lab.scenario }
 }
 
 function Step({ step, index, answer, onAnswer }) {
