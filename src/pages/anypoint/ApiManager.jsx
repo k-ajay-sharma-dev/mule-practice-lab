@@ -354,6 +354,8 @@ function Instance({ api, tab, state, update, go }) {
         API Status: <Dot status={apiStatus(state, api)} /> <span>Asset Version: {api.version}</span> <span>Type: RAML/OAS</span>
       </p>
       <Page api={api} state={state} update={update} go={go} />
+      {/* Actions, Delete API opens it, on any tab of the instance */}
+      {deleting && <DeleteApi api={api} state={state} update={update} go={go} onClose={() => setDeleting(false)} />}
     </>
   )
 }
@@ -805,7 +807,6 @@ function Settings({ api, state, update }) {
           Save
         </Btn>
       </div>
-      {deleting && <DeleteApi api={api} state={state} update={update} go={go} onClose={() => setDeleting(false)} />}
     </>
   )
 }
