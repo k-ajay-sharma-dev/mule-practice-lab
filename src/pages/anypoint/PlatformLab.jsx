@@ -191,10 +191,14 @@ function DrillGuide({ lab, state, answers, drill, onHint, onAnswer, onGiveUp }) 
 }
 
 function resultText(lab, result) {
-  const m = Math.floor(result.seconds / 60)
-  const sec = Math.round(result.seconds % 60)
-  const points = talkingPoints(lab).map(([label, text]) => `${label}: ${text}`)
-  return [`Incident resolved in ${m} minutes and ${sec} seconds.`, `Score ${result.score} of 100.`, 'What to say in the interview.', ...points].join(' ')
+  const total = Math.round(result.seconds)
+  const unit = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+  const m = Math.floor(total / 60)
+  const sec = total % 60
+  const time = [m ? unit(m, 'minute') : '', sec || !m ? unit(sec, 'second') : ''].filter(Boolean).join(' and ')
+  // each part ends with a stop, so the voice does not run a title into the next label
+  const points = talkingPoints(lab).map(([label, text]) => `${label}: ${/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`}`)
+  return [`Incident resolved in ${time}.`, `Score ${result.score} of 100.`, 'What to say in the interview.', ...points].join(' ')
 }
 
 function DrillResult({ lab, result, onExplain, onSteps, onNewDrill }) {
