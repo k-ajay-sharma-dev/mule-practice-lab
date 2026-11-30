@@ -9,20 +9,36 @@ import {
   subsOf, throttleOf, TOPICS, totalOrders, uninstallApp, upgradeShopify, variants,
 } from '../../lab/platform-shopify.js'
 import { Btn, Check, Field, Input, Note, Select, Table, Tabs } from './parts.jsx'
+import './skins/shopify.css'
 
+// the store areas at the top of the sidebar; Settings sits apart at the bottom, as in the Shopify admin
 const NAV = [
   ['orders', 'Orders'],
   ['products', 'Products'],
   ['apps', 'Apps'],
-  ['notifications', 'Settings, Notifications'],
 ]
+const SETTINGS = [['notifications', 'Settings, Notifications']]
+const ALL_PAGES = [...NAV, ...SETTINGS]
+
+// the header of a page: a back link, the title, its badges and the primary action at the right
+function PageHead({ back, title, badge, children }) {
+  return (
+    <div className="shp-head">
+      {back}
+      <h2>
+        {title} {badge}
+      </h2>
+      {children && <div className="shp-head-actions">{children}</div>}
+    </div>
+  )
+}
 const eur = (n) => `€${Number(n).toFixed(2)}`
 const codeText = (r) => (r ? (r.code ? `${r.code}` : r.text.split(':')[0]) : '')
 const ok = (r) => r && r.code >= 200 && r.code < 300
 
 export default function Shopify({ state, update, place }) {
   const y = state.shopify
-  const [page, setPage] = useState(NAV.some(([k]) => k === place?.page) ? place.page : 'orders')
+  const [page, setPage] = useState(ALL_PAGES.some(([k]) => k === place?.page) ? place.page : 'orders')
   const [msg, setMsg] = useState(null)
 
   useEffect(() => {
@@ -49,21 +65,28 @@ export default function Shopify({ state, update, place }) {
     return r.result
   }
   const props = { y, state, update, act, place }
+  const navButton = ([k, label]) => (
+    <button key={k} type="button" className={page === k ? 'on' : ''} aria-current={page === k ? 'page' : undefined} onClick={() => (setPage(k), setMsg(null))}>
+      {label}
+    </button>
+  )
   return (
-    <main className="pc-main shp-app">
+    <main className="pc-main shp-app shp-skin">
       <div className="shp-top">
         <b className="shp-logo">shopify</b>
-        <span>{y.name}</span>
-        <span className="shp-dim">{y.shop}</span>
+        <span className="shp-search" aria-hidden="true">
+          Search
+        </span>
         <span className="shp-clock">{timeText(state.clock)}</span>
+        <span className="shp-store">
+          <span>{y.name}</span>
+          <span className="shp-dim">{y.shop}</span>
+        </span>
       </div>
       <div className="shp-shell">
         <nav className="shp-nav" aria-label="Shopify admin">
-          {NAV.map(([k, label]) => (
-            <button key={k} type="button" className={page === k ? 'on' : ''} aria-current={page === k ? 'page' : undefined} onClick={() => (setPage(k), setMsg(null))}>
-              {label}
-            </button>
-          ))}
+          {NAV.map(navButton)}
+          <div className="shp-nav-end">{SETTINGS.map(navButton)}</div>
         </nav>
         <section className="shp-page">
           {msg && (
@@ -90,7 +113,7 @@ function Orders({ y, act }) {
   const o = open && y.orders.find((x) => x.name === open)
   return (
     <>
-      <h2>Orders</h2>
+      <PageHead title="Orders" />
       <form className="shp-card shp-row" onSubmit={(e) => (e.preventDefault(), act((s) => createTestOrder(s, { sku: form.sku, qty: Number(form.qty) || 1, email: form.email })))}>
         <h3>Create test order</h3>
         <Field label="Product">
@@ -135,15 +158,22 @@ function Orders({ y, act }) {
       {o && (
         <div className="shp-card">
           <h3>
-            Order {o.name} <small className="shp-dim">id {o.id}</small>
+            Order {o.name} <span className="shp-badge">{o.financial === 'paid' ? 'Paid' : o.financial}</span> <small className="shp-dim">id {o.id}</small>
           </h3>
-          <Table heads={['SKU', 'Product', 'Quantity', 'Price']} rows={o.lines.map((l) => <tr key={l.id}><td>{l.sku}</td><td>{l.title}</td><td>{l.qty}</td><td>{eur(l.price)}</td></tr>)} />
+          <div className="shp-section">
+            <h4>
+              <span className={`shp-badge ${o.fulfillment === 'fulfilled' ? '' : 'warn'}`}>{o.fulfillment === 'fulfilled' ? 'Fulfilled' : 'Unfulfilled'}</span>
+            </h4>
+            <Table heads={['SKU', 'Product', 'Quantity', 'Price']} rows={o.lines.map((l) => <tr key={l.id}><td>{l.sku}</td><td>{l.title}</td><td>{l.qty}</td><td>{eur(l.price)}</td></tr>)} />
+            <div className="shp-section-foot">
+              <Btn kind="primary" disabled={o.fulfillment === 'fulfilled'} onClick={() => act((s) => fulfillOrder(s, o.name))}>
+                Mark as fulfilled
+              </Btn>
+            </div>
+          </div>
           <p className="shp-dim">
             Created {stamp(o.t)}, updated {stamp(o.updatedAt)}. {o.fulfillments.length} fulfillment{o.fulfillments.length === 1 ? '' : 's'}.
           </p>
-          <Btn disabled={o.fulfillment === 'fulfilled'} onClick={() => act((s) => fulfillOrder(s, o.name))}>
-            Fulfill items
-          </Btn>
         </div>
       )}
     </>
@@ -156,7 +186,7 @@ function Products({ y, act }) {
   const [edit, setEdit] = useState({})
   return (
     <>
-      <h2>Products</h2>
+      <PageHead title="Products" />
       <p className="shp-dim">Inventory is tracked for each variant at each location. Selling is stopped when a variant is out of stock at Brightmart Warehouse.</p>
       <Table
         heads={['Product', 'SKU', 'Status', 'Price', ...y.locations.map((l) => `${l.name}: available`), 'Inventory item']}
@@ -208,13 +238,12 @@ function Apps({ y, state, act, place }) {
   if (a) return <AppPage a={a} y={y} state={state} act={act} first={place?.tab} back={() => setOpen(null)} />
   return (
     <>
-      <h2>Apps and sales channels, Develop apps</h2>
-      <p className="shp-dim">Custom apps are made for this store only. Each one gets its own Admin API access token, access scopes and API secret key.</p>
-      <div className="shp-row">
+      <PageHead title="Apps and sales channels, Develop apps">
         <Btn kind="primary" onClick={() => setForm({ name: '', developer: '' })}>
           Create an app
         </Btn>
-      </div>
+      </PageHead>
+      <p className="shp-dim">Custom apps are made for this store only. Each one gets its own Admin API access token, access scopes and API secret key.</p>
       {form && (
         <form className="shp-card shp-row" onSubmit={(e) => {
           e.preventDefault()
@@ -268,12 +297,15 @@ function AppPage({ a, y, state, act, first, back }) {
   }, [tab, a.id]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
-      <button type="button" className="pc-link" onClick={back}>
-        ← Develop apps
-      </button>
-      <h2>
-        {a.name} <span className={`shp-badge ${a.installed ? 'good' : 'warn'}`}>{a.installed ? 'Installed' : 'Not installed'}</span>
-      </h2>
+      <PageHead
+        back={
+          <button type="button" className="pc-link shp-crumb" onClick={back}>
+            ← Develop apps
+          </button>
+        }
+        title={a.name}
+        badge={<span className={`shp-badge ${a.installed ? 'good' : 'warn'}`}>{a.installed ? 'Installed' : 'Not installed'}</span>}
+      />
       <Tabs tabs={APP_TABS} value={tab} onChange={setTab} />
       {tab === 'Overview' && (
         <div className="shp-card">
@@ -411,7 +443,7 @@ function Webhooks({ owner, y, state, act }) {
               <td>{w.fails ? `${w.fails}, since ${stamp(w.failingSince)}` : 0}</td>
               <td>
                 <Btn onClick={() => act((s) => deleteSubscription(s, w.id))}>Delete</Btn>
-                {owner === 'admin' && <Btn onClick={() => act((s) => sendTestNotification(s, w.id))}>Send test notification</Btn>}
+                {owner === 'admin' && <Btn onClick={() => act((s) => sendTestNotification(s, w.id))}>Send test</Btn>}
               </td>
             </tr>
           ))}
@@ -547,7 +579,7 @@ function Calls({ a, y, state }) {
 function Notifications({ y, state, act }) {
   return (
     <>
-      <h2>Settings, Notifications, Webhooks</h2>
+      <PageHead back={<span className="shp-crumb shp-dim">Settings, Notifications</span>} title="Webhooks" />
       <p className="shp-dim">
         Webhooks made here belong to the store, not to an app. Your webhooks will be signed with <code className="shp-secret">{y.notifyKey}</code>
       </p>

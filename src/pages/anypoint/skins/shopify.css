@@ -1,0 +1,59 @@
+/* Shopify skin: scoped to the Shopify admin screen (.shp-skin). Layout closer to the Shopify admin:
+   a dark top bar with search and the store at the right, Settings apart at the bottom of the sidebar,
+   and page headers with the title at the left and the primary action at the right. */
+
+/* top bar: logo, search in the middle, clock and store at the right */
+.shp-skin .shp-top { gap: 16px; }
+.shp-skin .shp-search {
+  flex: 0 1 420px;
+  margin: 0 auto;
+  padding: 4px 12px;
+  border-radius: 8px;
+  background: #303030;
+  color: #a8a8a8;
+  font-size: 12px;
+}
+.shp-skin .shp-clock { margin-left: 0; }
+.shp-skin .shp-store { display: grid; line-height: 1.2; text-align: right; }
+.shp-skin .shp-store .shp-dim { font-size: 11px; }
+
+/* sidebar: Settings at the bottom, apart from the store areas */
+.shp-skin .shp-nav { grid-template-rows: auto auto auto 1fr; }
+.shp-skin .shp-nav-end {
+  display: grid;
+  align-content: end;
+  gap: 2px;
+  margin-top: 16px;
+  padding-top: 8px;
+  border-top: 1px solid #dcdcdc;
+}
+
+/* page header: back link, title with badges, primary action at the right */
+.shp-skin .shp-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.shp-skin .shp-head .shp-crumb { flex-basis: 100%; font-size: 13px; }
+.shp-skin .shp-head h2 { flex: 1 1 auto; min-width: 0; }
+.shp-skin .shp-head-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+
+/* order detail: the lines sit in a section headed by their fulfillment status */
+.shp-skin .shp-section {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #e3e3e3;
+  border-radius: 10px;
+  min-width: 0;
+}
+.shp-skin .shp-section h4 { margin: 0; }
+.shp-skin .shp-section h4 .shp-badge { margin-left: 0; }
+.shp-skin .shp-section-foot { display: flex; justify-content: flex-end; }
+
+@media (max-width: 760px) {
+  .shp-skin .shp-search { display: none; }
+  .shp-skin .shp-store { margin-left: auto; }
+  .shp-skin .shp-nav-end { margin-top: 0; padding-top: 0; border-top: 0; display: flex; }
+}

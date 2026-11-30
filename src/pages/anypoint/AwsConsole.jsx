@@ -12,6 +12,7 @@ import {
   subscribe, unsubscribe, upgradeAws, uploadObject,
 } from '../../lab/platform-aws.js'
 import { Btn, Check, Copy, Errors, Field, Link, Radios, Select, Table, Tabs } from './parts.jsx'
+import './skins/aws.css'
 
 const SERVICES = ['S3', 'SQS', 'SNS', 'IAM', 'KMS', 'CloudTrail']
 const SEEN = { S3: 'aws:s3', SQS: 'aws:sqs', SNS: 'aws:sns', IAM: 'aws:iam', KMS: 'aws:kms', CloudTrail: 'aws:trail' }
@@ -67,6 +68,22 @@ function useSeen(update, ...keys) {
     if (k) update((s) => k.split('|').reduce(mark, s))
   }, [k]) // eslint-disable-line react-hooks/exhaustive-deps
 }
+// the left navigation pane of a service console, as each AWS console has one, with the page next to it
+function Shell({ title, items, value, onChange, children }) {
+  return (
+    <section className="aws-iam aws-shell">
+      <nav className="aws-side" aria-label={title}>
+        <b>{title}</b>
+        {items.map((x) => (
+          <button key={x} type="button" className={value === x ? 'on' : ''} aria-current={value === x ? 'page' : undefined} onClick={() => onChange(x)}>
+            {x}
+          </button>
+        ))}
+      </nav>
+      <div className="aws-main">{children}</div>
+    </section>
+  )
+}
 
 export default function AwsConsole({ state, update, place }) {
   const y = state.aws
@@ -96,7 +113,7 @@ export default function AwsConsole({ state, update, place }) {
   }
   const props = { y, state, update, act }
   return (
-    <main className="pc-main aws-app">
+    <main className="pc-main aws-app aws-skin">
       <header className="aws-bar">
         <b className="aws-logo">aws</b>
         <nav className="aws-services" aria-label="Services">
@@ -129,15 +146,21 @@ function S3(props) {
   const { y } = props
   const [open, setOpen] = useState(null)
   const [creating, setCreating] = useState(false)
-  if (creating) return <CreateBucket {...props} done={(name) => (setCreating(false), name && setOpen(name))} />
-  if (open && y.buckets[open]) return <Bucket key={open} {...props} name={open} back={() => setOpen(null)} />
+  const home = () => (setCreating(false), setOpen(null))
+  return (
+    <Shell title="Amazon S3" items={['General purpose buckets']} value="General purpose buckets" onChange={home}>
+      {creating ? <CreateBucket {...props} done={(name) => (setCreating(false), name && setOpen(name))} /> : open && y.buckets[open] ? <Bucket key={open} {...props} name={open} back={() => setOpen(null)} /> : <BucketList y={y} create={() => setCreating(true)} open={setOpen} />}
+    </Shell>
+  )
+}
+function BucketList({ y, create, open: setOpen }) {
   const list = Object.values(y.buckets).sort((a, b) => a.name.localeCompare(b.name))
   return (
     <section>
-      <Crumbs items={[['Amazon S3'], ['Buckets']]} />
+      <Crumbs items={[['Amazon S3'], ['General purpose buckets']]} />
       <div className="aws-head">
         <h2>General purpose buckets ({list.length})</h2>
-        <Btn kind="primary" onClick={() => setCreating(true)}>
+        <Btn kind="primary" onClick={create}>
           Create bucket
         </Btn>
       </div>
@@ -180,6 +203,7 @@ function EncryptionFields({ y, value, onChange }) {
   const keys = Object.values(y.keys)
   return (
     <>
+      <span className="pc-label">Encryption type</span>
       <Radios name="sse" value={value.type} onChange={(type) => onChange({ ...value, type, key: type === 'SSE-KMS' ? value.key || keys[0]?.alias || '' : '' })} options={ENCRYPTIONS} />
       {value.type === 'SSE-KMS' && (
         <Field label="AWS KMS key">
@@ -202,7 +226,7 @@ function CreateBucket({ y, act, done }) {
   }
   return (
     <section>
-      <Crumbs items={[['Amazon S3'], ['Buckets', () => done(null)], ['Create bucket']]} />
+      <Crumbs items={[['Amazon S3'], ['General purpose buckets', () => done(null)], ['Create bucket']]} />
       <h2>Create bucket</h2>
       <div className="aws-card">
         <h3>General configuration</h3>
@@ -212,6 +236,10 @@ function CreateBucket({ y, act, done }) {
         <Field label="Bucket name" hint="Bucket names must be unique and must not contain spaces or uppercase letters.">
           <Txt value={name} onChange={setName} placeholder="myawsbucket" />
         </Field>
+      </div>
+      <div className="aws-card">
+        <h3>Object Ownership</h3>
+        <Kv rows={[['ACLs disabled (recommended)', 'Bucket owner enforced']]} />
       </div>
       <div className="aws-card">
         <h3>Block Public Access settings for this bucket</h3>
@@ -238,7 +266,7 @@ function Bucket({ y, update, act, name, back }) {
   useSeen(update, `aws:s3:${name}`, `aws:s3:${name}:${tab}`)
   return (
     <section>
-      <Crumbs items={[['Amazon S3'], ['Buckets', back], [name]]} />
+      <Crumbs items={[['Amazon S3'], ['General purpose buckets', back], [name]]} />
       <h2>{name}</h2>
       <Tabs tabs={['Objects', 'Properties', 'Permissions']} value={tab} onChange={setTab} />
       {tab === 'Objects' && <Objects b={b} act={act} />}
@@ -350,6 +378,7 @@ function BucketPerms({ b, act }) {
   const [editBpa, setEditBpa] = useState(false)
   const [bpa, setBpa] = useState(b.bpa)
   const [text, setText] = useState(b.policy)
+  const [editPolicy, setEditPolicy] = useState(false)
   const [errors, setErrors] = useState([])
   const [msg, setMsg] = useState(null)
   return (
@@ -374,34 +403,55 @@ function BucketPerms({ b, act }) {
         )}
       </div>
       <div className="aws-card">
-        <h3>Bucket policy</h3>
-        <p className="pc-dim">
-          The bucket policy, written in JSON, provides access to the objects stored in the bucket. Bucket ARN <code>{arnBucket(b.name)}</code>
-        </p>
-        <Json value={text} onChange={setText} label="Bucket policy" />
-        <Errors list={errors} />
-        <Flash msg={msg} />
-        <div className="pc-foot">
-          <Btn
-            onClick={() => {
-              const r = act((s) => setBucketPolicy(s, b.name, ''))
-              setErrors(r.errors ?? [])
-              setText('')
-            }}
-          >
-            Delete
-          </Btn>
-          <Btn
-            kind="primary"
-            onClick={() => {
-              const r = act((s) => setBucketPolicy(s, b.name, text))
-              setErrors(r.errors ?? [])
-              setMsg(r.errors ? null : { type: 'ok', text: 'Successfully edited bucket policy.' })
-            }}
-          >
-            Save changes
-          </Btn>
+        <div className="aws-head">
+          <h3>{editPolicy ? 'Edit bucket policy' : 'Bucket policy'}</h3>
+          {!editPolicy && (
+            <div className="aws-acts">
+              <Btn onClick={() => (setEditPolicy(true), setText(b.policy), setErrors([]), setMsg(null))}>Edit</Btn>
+              <Btn
+                disabled={!b.policy}
+                onClick={() => {
+                  const r = act((s) => setBucketPolicy(s, b.name, ''))
+                  setErrors(r.errors ?? [])
+                  setText('')
+                  setMsg(r.errors ? null : { type: 'ok', text: 'Successfully deleted bucket policy.' })
+                }}
+              >
+                Delete
+              </Btn>
+            </div>
+          )}
         </div>
+        <p className="pc-dim">The bucket policy, written in JSON, provides access to the objects stored in the bucket.</p>
+        <Flash msg={msg} />
+        {editPolicy ? (
+          <>
+            <Kv rows={[['Bucket ARN', <code key="arn">{arnBucket(b.name)}</code>]]} />
+            <Field label="Policy">
+              <Json value={text} onChange={setText} label="Bucket policy" />
+            </Field>
+            <Errors list={errors} />
+            <div className="pc-foot">
+              <Btn onClick={() => (setEditPolicy(false), setErrors([]))}>Cancel</Btn>
+              <Btn
+                kind="primary"
+                onClick={() => {
+                  const r = act((s) => setBucketPolicy(s, b.name, text))
+                  setErrors(r.errors ?? [])
+                  if (!r.errors) setEditPolicy(false)
+                  setMsg(r.errors ? null : { type: 'ok', text: 'Successfully edited bucket policy.' })
+                }}
+              >
+                Save changes
+              </Btn>
+            </div>
+          </>
+        ) : (
+          <>
+            <Errors list={errors} />
+            {b.policy ? <pre className="pc-pre">{b.policy}</pre> : <p className="pc-empty">No policy to display.</p>}
+          </>
+        )}
       </div>
     </>
   )
@@ -413,7 +463,13 @@ function Kms({ y, update, act }) {
   const [open, setOpen] = useState(null)
   const k = open && y.keys[open]
   useSeen(update, k && `aws:kms:${k.alias}`)
-  if (k) return <KeyPage key={k.id + k.policy} k={k} act={act} back={() => setOpen(null)} />
+  return (
+    <Shell title="Key Management Service" items={['Customer managed keys']} value="Customer managed keys" onChange={() => setOpen(null)}>
+      {k ? <KeyPage key={k.id + k.policy} k={k} act={act} back={() => setOpen(null)} /> : <KeyList y={y} open={setOpen} />}
+    </Shell>
+  )
+}
+function KeyList({ y, open: setOpen }) {
   const list = Object.values(y.keys)
   return (
     <section>
@@ -474,15 +530,20 @@ function Sqs(props) {
   const { y, state } = props
   const [open, setOpen] = useState(null)
   const [creating, setCreating] = useState(false)
-  if (creating) return <QueueForm {...props} done={(name) => (setCreating(false), name && setOpen(name))} />
-  if (open && y.queues[open]) return <Queue key={open} {...props} name={open} back={() => setOpen(null)} />
+  return (
+    <Shell title="Amazon SQS" items={['Queues']} value="Queues" onChange={() => (setCreating(false), setOpen(null))}>
+      {creating ? <QueueForm {...props} done={(name) => (setCreating(false), name && setOpen(name))} /> : open && y.queues[open] ? <Queue key={open} {...props} name={open} back={() => setOpen(null)} /> : <QueueList y={y} state={state} create={() => setCreating(true)} open={setOpen} />}
+    </Shell>
+  )
+}
+function QueueList({ y, state, create, open: setOpen }) {
   const list = Object.values(y.queues).sort((a, b) => a.name.localeCompare(b.name))
   return (
     <section>
       <Crumbs items={[['Amazon SQS'], ['Queues']]} />
       <div className="aws-head">
         <h2>Queues ({list.length})</h2>
-        <Btn kind="primary" onClick={() => setCreating(true)}>
+        <Btn kind="primary" onClick={create}>
           Create queue
         </Btn>
       </div>
@@ -577,8 +638,9 @@ function QueueForm({ y, act, done, edit }) {
         />
         {f.dlqOn && (
           <>
+            <p className="pc-dim aws-wide-row">Dead-letter queue settings</p>
             <Field label="Choose queue">
-              <Select value={f.dlq} onChange={(dlq) => set({ dlq })} placeholder="Choose a queue" options={dlqs.map((x) => x.name)} />
+              <Select value={f.dlq} onChange={(dlq) => set({ dlq })} placeholder="Choose a queue" options={dlqs.map((x) => [x.name, arnQueue(x.name)])} />
             </Field>
             <NumField label="Maximum receives" value={f.maxReceives} onChange={(maxReceives) => set({ maxReceives })} hint="Should be between 1 and 1000." />
           </>
@@ -630,6 +692,7 @@ function Queue(props) {
           ) : (
             <Btn onClick={() => setPurging(true)}>Purge</Btn>
           )}
+          <Btn onClick={() => setTab('Send and receive messages')}>Send and receive messages</Btn>
           {sources.length > 0 && (
             <Btn
               kind="primary"
@@ -657,7 +720,7 @@ function Queue(props) {
               ['Message retention period', `${q.retention} seconds`],
               ['Delivery delay', `${q.delay} seconds`],
               ['Receive message wait time', `${q.wait} seconds`],
-              ['Maximum message size', '256 KB'],
+              ['Maximum message size', '1024 KiB'],
               ['Messages available', c.visible],
               ['Messages in flight (not available to other consumers)', c.inFlight],
               ['Messages delayed', c.delayed],
@@ -786,6 +849,7 @@ function SendReceive({ q, act, now }) {
         <p className="pc-dim">
           Messages available {queueCounts(q, now).visible}. Polling receives up to 10 messages: each receive counts toward the receive count, and the messages stay hidden from other consumers for {q.visibility} seconds.
         </p>
+        {polled && <h4>Messages</h4>}
         {polled && (
           <Table
             heads={['', 'ID', 'Sent', 'Size', 'Receive count']}
@@ -858,16 +922,34 @@ function AccessPolicy({ q, act }) {
 // ---------- SNS ----------
 
 function Sns(props) {
-  const { y, act } = props
+  const { y } = props
+  const [page, setPage] = useState('Topics')
   const [open, setOpen] = useState(null)
-  const [name, setName] = useState('')
-  const [errors, setErrors] = useState([])
-  if (open && y.topics[open]) return <Topic key={open} {...props} name={open} back={() => setOpen(null)} />
+  const [creating, setCreating] = useState(false)
+  const go = (x) => (setPage(x), setOpen(null), setCreating(false))
+  const openTopic = (n) => (setPage('Topics'), setCreating(false), setOpen(n))
+  let body
+  if (page === 'Subscriptions') body = <SubList y={y} openTopic={openTopic} />
+  else if (creating) body = <CreateTopic {...props} done={(n) => (setCreating(false), n && setOpen(n))} />
+  else if (open && y.topics[open]) body = <Topic key={open} {...props} name={open} back={() => setOpen(null)} />
+  else body = <TopicList y={y} create={() => setCreating(true)} open={setOpen} />
+  return (
+    <Shell title="Amazon SNS" items={['Topics', 'Subscriptions']} value={page} onChange={go}>
+      {body}
+    </Shell>
+  )
+}
+function TopicList({ y, create, open: setOpen }) {
   const list = Object.values(y.topics)
   return (
     <section>
       <Crumbs items={[['Amazon SNS'], ['Topics']]} />
-      <h2>Topics ({list.length})</h2>
+      <div className="aws-head">
+        <h2>Topics ({list.length})</h2>
+        <Btn kind="primary" onClick={create}>
+          Create topic
+        </Btn>
+      </div>
       <Table
         heads={['Name', 'Type', 'ARN', 'Subscriptions']}
         rows={list.map((t) => (
@@ -882,22 +964,72 @@ function Sns(props) {
         ))}
         empty="No topics."
       />
-      <div className="aws-card aws-inline">
-        <Field label="Create topic: Name">
+    </section>
+  )
+}
+function CreateTopic({ act, done }) {
+  const [name, setName] = useState('')
+  const [errors, setErrors] = useState([])
+  return (
+    <section>
+      <Crumbs items={[['Amazon SNS'], ['Topics', () => done(null)], ['Create topic']]} />
+      <h2>Create topic</h2>
+      <div className="aws-card">
+        <h3>Details</h3>
+        <span className="pc-label">Type</span>
+        <Radios
+          name="ttype"
+          value="Standard"
+          onChange={() => {}}
+          options={[
+            ['FIFO', 'FIFO', 'The name of a FIFO topic ends with .fifo.', true],
+            ['Standard', 'Standard'],
+          ]}
+        />
+        <Field label="Name">
           <Txt value={name} onChange={setName} placeholder="MyTopic" />
         </Field>
+      </div>
+      <Errors list={errors} />
+      <div className="pc-foot">
+        <Btn onClick={() => done(null)}>Cancel</Btn>
         <Btn
           kind="primary"
           onClick={() => {
             const r = act((s) => createTopic(s, name))
             setErrors(r.errors ?? [])
-            if (!r.errors) setOpen(r.name)
+            if (!r.errors) done(r.name)
           }}
         >
           Create topic
         </Btn>
-        <Errors list={errors} />
       </div>
+    </section>
+  )
+}
+// every subscription of every topic, as the Subscriptions page of the SNS console lists them
+function SubList({ y, openTopic }) {
+  const list = Object.values(y.topics).flatMap((t) => t.subs.map((x) => ({ ...x, topic: t.name })))
+  return (
+    <section>
+      <Crumbs items={[['Amazon SNS'], ['Subscriptions']]} />
+      <h2>Subscriptions ({list.length})</h2>
+      <p className="pc-dim">To create, edit or delete a subscription, open its topic.</p>
+      <Table
+        heads={['ID', 'Endpoint', 'Status', 'Protocol', 'Topic']}
+        rows={list.map((x) => (
+          <tr key={`${x.topic}:${x.id}`}>
+            <td className="pc-mono">{x.id.slice(0, 8)}</td>
+            <td className="pc-mono">{x.endpoint}</td>
+            <td>Confirmed</td>
+            <td>SQS</td>
+            <td>
+              <Link onClick={() => openTopic(x.topic)}>{x.topic}</Link>
+            </td>
+          </tr>
+        ))}
+        empty="No subscriptions."
+      />
     </section>
   )
 }
@@ -917,7 +1049,8 @@ function Topic({ y, update, act, name, back }) {
         </Btn>
       </div>
       <div className="aws-card">
-        <Kv rows={[['Name', name], ['ARN', t.arn], ['Type', 'Standard']]} />
+        <h3>Details</h3>
+        <Kv rows={[['Name', name], ['ARN', t.arn], ['Type', 'Standard'], ['Topic owner', ACCOUNT]]} />
       </div>
       {publishing && <Publish t={t} act={act} />}
       <Tabs tabs={['Subscriptions', 'Monitoring']} value={tab} onChange={setTab} />
@@ -1010,6 +1143,8 @@ function Subs({ y, t, act }) {
       {(creating || editing) && (
         <div className="aws-card">
           <h3>{editing ? 'Edit subscription' : 'Create subscription'}</h3>
+          <h4>Details</h4>
+          <Kv rows={[['Topic ARN', t.arn]]} />
           {!editing && (
             <div className="pc-pair">
               <Field label="Protocol">
@@ -1054,10 +1189,14 @@ function Publish({ t, act }) {
   const [msg, setMsg] = useState(null)
   return (
     <div className="aws-card">
-      <h3>Publish message to {t.name}</h3>
+      <h3>Publish message to topic</h3>
+      <Kv rows={[['Topic ARN', t.arn]]} />
+      <h4>Message details</h4>
       <Field label="Subject (optional)">
         <Txt value={subject} onChange={setSubject} />
       </Field>
+      <h4>Message body</h4>
+      <Radios name="payload" value="same" onChange={() => {}} options={[['same', 'Identical payload for all delivery protocols'], ['custom', 'Custom payload for each delivery protocol', '', true]]} />
       <Field label="Message body">
         <textarea className="pc-input pc-mono" rows={4} value={body} onChange={(e) => setBody(e.target.value)} aria-label="Message body" />
       </Field>
@@ -1087,7 +1226,7 @@ function Iam(props) {
   const [view, setView] = useState(['Users'])
   const go = (...v) => setView(v)
   return (
-    <section className="aws-iam">
+    <section className="aws-iam aws-shell">
       <nav className="aws-side" aria-label="Identity and Access Management">
         <b>Access management</b>
         {['Users', 'Roles', 'Policy simulator'].map((x) => (
@@ -1105,16 +1244,50 @@ function Iam(props) {
   )
 }
 
+const ago = (now, t) => `${Math.max(0, Math.round((now - t) / 60000))} minutes ago`
 function Users({ y, state, act, open }) {
+  const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
   const [errors, setErrors] = useState([])
   const list = Object.values(y.users)
+  if (creating)
+    return (
+      <>
+        <Crumbs items={[['IAM'], ['Users', () => setCreating(false)], ['Create user']]} />
+        <h2>Create user</h2>
+        <div className="aws-card">
+          <h3>Specify user details</h3>
+          <Field label="User name">
+            <Txt value={name} onChange={setName} placeholder="svc-my-app" />
+          </Field>
+        </div>
+        <Errors list={errors} />
+        <div className="pc-foot">
+          <Btn onClick={() => setCreating(false)}>Cancel</Btn>
+          <Btn
+            kind="primary"
+            onClick={() => {
+              const r = act((s) => createUser(s, name))
+              setErrors(r.errors ?? [])
+              if (!r.errors) open(r.name)
+            }}
+          >
+            Create user
+          </Btn>
+        </div>
+      </>
+    )
   return (
     <>
       <Crumbs items={[['IAM'], ['Users']]} />
-      <h2>Users ({list.length})</h2>
+      <div className="aws-head">
+        <h2>Users ({list.length})</h2>
+        <Btn kind="primary" onClick={() => (setCreating(true), setName(''), setErrors([]))}>
+          Create user
+        </Btn>
+      </div>
       <Table
-        heads={['User name', 'Access keys', 'Permissions policies', 'Last activity', 'Creation time']}
+        heads={['User name', 'Permissions policies', 'Access key ID', 'Access key last used', 'Creation time']}
         rows={list.map((u) => {
           const used = Math.max(...u.keys.map((k) => k.lastUsed ?? -Infinity))
           return (
@@ -1122,35 +1295,29 @@ function Users({ y, state, act, open }) {
               <td>
                 <Link onClick={() => open(u.name)}>{u.name}</Link>
               </td>
-              <td>{u.keys.length ? u.keys.map((k) => `${k.id.slice(-4)} ${k.status}`).join(', ') : 'None'}</td>
               <td>{[...Object.keys(u.policies), ...u.managed].join(', ') || 'None'}</td>
-              <td>{Number.isFinite(used) ? `${Math.max(0, Math.round((state.clock - used) / 60000))} minutes ago` : 'Never'}</td>
+              <td>
+                {u.keys.length
+                  ? u.keys.map((k) => (
+                      <span key={k.id} className="aws-keyid">
+                        <Status on={k.status === 'Active'}>{k.status}</Status> <code>{k.id}</code>
+                      </span>
+                    ))
+                  : 'None'}
+              </td>
+              <td>{Number.isFinite(used) ? ago(state.clock, used) : 'Never'}</td>
               <td>{stamp(u.created)}</td>
             </tr>
           )
         })}
       />
-      <div className="aws-card aws-inline">
-        <Field label="Create user: User name">
-          <Txt value={name} onChange={setName} placeholder="svc-my-app" />
-        </Field>
-        <Btn
-          kind="primary"
-          onClick={() => {
-            const r = act((s) => createUser(s, name))
-            setErrors(r.errors ?? [])
-            if (!r.errors) open(r.name)
-          }}
-        >
-          Create user
-        </Btn>
-        <Errors list={errors} />
-      </div>
     </>
   )
 }
+const Status = ({ on, children }) => <span className={`aws-status ${on ? 'aws-on' : 'aws-off'}`}>{children}</span>
 
 const TRUST_TEMPLATE = policyDoc({ Effect: 'Allow', Principal: { AWS: ARN_ROOT }, Action: 'sts:AssumeRole' })
+const ENTITY_TYPES = [['custom', 'Custom trust policy']]
 function Roles({ y, act, open }) {
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
@@ -1159,43 +1326,53 @@ function Roles({ y, act, open }) {
   const [errors, setErrors] = useState([])
   const list = Object.values(y.roles)
   const trusted = (r) => (readJson(r.trust)?.Statement ?? []).flatMap((st) => [].concat(st.Principal?.AWS ?? st.Principal?.Service ?? [])).map((p) => (p === ARN_ROOT ? `Account ${ACCOUNT}` : p.split('/').at(-1)))
+  if (creating)
+    return (
+      <>
+        <Crumbs items={[['IAM'], ['Roles', () => setCreating(false)], ['Create role']]} />
+        <h2>Create role</h2>
+        <div className="aws-card">
+          <h3>Select trusted entity</h3>
+          <span className="pc-label">Trusted entity type</span>
+          <Radios name="entity" value="custom" onChange={() => {}} options={ENTITY_TYPES} />
+          <Field label="Custom trust policy">
+            <Json value={trust} onChange={setTrust} label="Trust policy" rows={10} />
+          </Field>
+        </div>
+        <div className="aws-card">
+          <h3>Name, review, and create</h3>
+          <Field label="Role name">
+            <Txt value={name} onChange={setName} />
+          </Field>
+          <Field label="Maximum session duration">
+            <Select value={max} onChange={(v) => setMax(Number(v))} options={SESSIONS} />
+          </Field>
+        </div>
+        <Errors list={errors} />
+        <div className="pc-foot">
+          <Btn onClick={() => setCreating(false)}>Cancel</Btn>
+          <Btn
+            kind="primary"
+            onClick={() => {
+              const r = act((s) => createRole(s, { name, trust, maxSession: max }))
+              setErrors(r.errors ?? [])
+              if (!r.errors) open(r.name)
+            }}
+          >
+            Create role
+          </Btn>
+        </div>
+      </>
+    )
   return (
     <>
       <Crumbs items={[['IAM'], ['Roles']]} />
       <div className="aws-head">
         <h2>Roles ({list.length})</h2>
-        <Btn kind="primary" onClick={() => setCreating(!creating)}>
+        <Btn kind="primary" onClick={() => (setCreating(true), setErrors([]))}>
           Create role
         </Btn>
       </div>
-      {creating && (
-        <div className="aws-card">
-          <h3>Create role</h3>
-          <Field label="Role name">
-            <Txt value={name} onChange={setName} />
-          </Field>
-          <Field label="Trust policy (custom trust policy)">
-            <Json value={trust} onChange={setTrust} label="Trust policy" rows={10} />
-          </Field>
-          <Field label="Maximum session duration">
-            <Select value={max} onChange={(v) => setMax(Number(v))} options={SESSIONS} />
-          </Field>
-          <Errors list={errors} />
-          <div className="pc-foot">
-            <Btn onClick={() => setCreating(false)}>Cancel</Btn>
-            <Btn
-              kind="primary"
-              onClick={() => {
-                const r = act((s) => createRole(s, { name, trust, maxSession: max }))
-                setErrors(r.errors ?? [])
-                if (!r.errors) open(r.name)
-              }}
-            >
-              Create role
-            </Btn>
-          </div>
-        </div>
-      )}
       <Table
         heads={['Role name', 'Trusted entities', 'Maximum session duration', 'Creation time']}
         rows={list.map((r) => (
@@ -1224,9 +1401,14 @@ function Holder({ y, state, update, act, kind, name, back }) {
     <>
       <Crumbs items={[['IAM'], [kind === 'role' ? 'Roles' : 'Users', back], [name]]} />
       <h2>{name}</h2>
-      <div className="aws-card">
-        <Kv rows={[['ARN', h.arn], ['Created', stamp(h.created)], ...(kind === 'role' ? [['Maximum session duration', <MaxSession key={h.maxSession} h={h} act={act} />]] : [])]} />
-      </div>
+      {kind === 'role' ? (
+        <RoleSummary key={h.maxSession} h={h} act={act} />
+      ) : (
+        <div className="aws-card">
+          <h3>Summary</h3>
+          <Kv rows={[['ARN', h.arn], ['Created', stamp(h.created)], ...h.keys.map((k, i) => [`Access key ${i + 1}`, `${k.id} (${k.status}). ${k.lastUsed === null ? 'Never used.' : `Used ${ago(state.clock, k.lastUsed)}.`}`])]} />
+        </div>
+      )}
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
       {tab === 'Permissions' && <Permissions h={h} kind={kind} act={act} />}
       {tab === 'Security credentials' && <Keys u={h} act={act} now={state.clock} />}
@@ -1234,13 +1416,42 @@ function Holder({ y, state, update, act, kind, name, back }) {
     </>
   )
 }
-function MaxSession({ h, act }) {
+function RoleSummary({ h, act }) {
+  const [editing, setEditing] = useState(false)
   const [v, setV] = useState(h.maxSession)
+  const [errors, setErrors] = useState([])
+  const label = SESSIONS.find(([s]) => s === h.maxSession)?.[1] ?? `${h.maxSession} seconds`
   return (
-    <span className="aws-inline">
-      <Select value={v} onChange={(x) => setV(Number(x))} options={SESSIONS} aria-label="Maximum session duration" />
-      {v !== h.maxSession && <Btn onClick={() => act((s) => setMaxSession(s, h.name, v))}>Save changes</Btn>}
-    </span>
+    <div className="aws-card">
+      <div className="aws-head">
+        <h3>Summary</h3>
+        {!editing && <Btn onClick={() => setEditing(true)}>Edit</Btn>}
+      </div>
+      {editing ? (
+        <>
+          <Kv rows={[['ARN', h.arn]]} />
+          <Field label="Maximum session duration">
+            <Select value={v} onChange={(x) => setV(Number(x))} options={SESSIONS} aria-label="Maximum session duration" />
+          </Field>
+          <Errors list={errors} />
+          <div className="pc-foot">
+            <Btn onClick={() => (setEditing(false), setV(h.maxSession), setErrors([]))}>Cancel</Btn>
+            <Btn
+              kind="primary"
+              onClick={() => {
+                const r = act((s) => setMaxSession(s, h.name, v))
+                setErrors(r.errors ?? [])
+                if (!r.errors) setEditing(false)
+              }}
+            >
+              Save changes
+            </Btn>
+          </div>
+        </>
+      ) : (
+        <Kv rows={[['ARN', h.arn], ['Creation date', stamp(h.created)], ['Maximum session duration', label]]} />
+      )}
+    </div>
   )
 }
 
@@ -1250,6 +1461,7 @@ function Permissions({ h, kind, act }) {
   const [pname, setPname] = useState('')
   const [text, setText] = useState('')
   const [managed, setManaged] = useState('')
+  const [menu, setMenu] = useState(false)
   const [errors, setErrors] = useState([])
   const startInline = (n) => {
     setMode(n ? `edit:${n}` : 'inline')
@@ -1267,10 +1479,21 @@ function Permissions({ h, kind, act }) {
       <div className="aws-head">
         <h3>Permissions policies ({Object.keys(h.policies).length + h.managed.length})</h3>
         <div className="aws-acts">
-          <Btn onClick={() => (setMode('attach'), setErrors([]))}>Attach policies directly</Btn>
-          <Btn kind="primary" onClick={() => startInline(null)}>
-            Create inline policy
-          </Btn>
+          <div className="aws-menu-box">
+            <Btn kind="primary" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+              Add permissions ▾
+            </Btn>
+            {menu && (
+              <div className="aws-menu" role="menu">
+                <button type="button" role="menuitem" onClick={() => (setMenu(false), setMode('attach'), setErrors([]))}>
+                  Add permissions
+                </button>
+                <button type="button" role="menuitem" onClick={() => (setMenu(false), startInline(null))}>
+                  Create inline policy
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
       <Table
@@ -1299,7 +1522,9 @@ function Permissions({ h, kind, act }) {
       />
       {mode === 'attach' && (
         <div className="aws-card aws-inline">
-          <Field label="AWS managed policy">
+          <h3 className="aws-wide">Add permissions</h3>
+          <p className="pc-dim aws-wide">Permissions options: Attach policies directly.</p>
+          <Field label="Permissions policies">
             <Select value={managed} onChange={setManaged} placeholder="Choose a policy" options={Object.keys(MANAGED)} />
           </Field>
           <Btn
@@ -1361,7 +1586,8 @@ function Keys({ u, act, now }) {
       <Errors list={errors} />
       {made && (
         <div className="aws-flash aws-ok aws-key" role="status">
-          <b>Access key created. This is the only time that the secret access key can be viewed or downloaded. You cannot recover it later.</b>
+          <b>Retrieve access keys</b>
+          <span>This is the only time that the secret access key can be viewed or downloaded. You cannot recover it later.</span>
           <span>
             Access key <code>{made.id}</code> <Copy text={made.id} />
           </span>
@@ -1371,23 +1597,28 @@ function Keys({ u, act, now }) {
         </div>
       )}
       <Table
-        heads={['Access key ID', 'Status', 'Created', 'Last used', '']}
+        heads={['Access key ID', 'Status', 'Created', 'Last used', 'Actions']}
         rows={u.keys.map((k) => (
           <tr key={k.id}>
             <td className="pc-mono">{k.id}</td>
-            <td>{k.status}</td>
-            <td>{stamp(k.created)}</td>
-            <td>{k.lastUsed === null ? 'Never' : `${Math.max(0, Math.round((now - k.lastUsed) / 60000))} minutes ago`}</td>
             <td>
-              <Link onClick={() => act((s) => setAccessKeyStatus(s, u.name, k.id, k.status === 'Active' ? 'Inactive' : 'Active'))}>{k.status === 'Active' ? 'Deactivate' : 'Activate'}</Link>{' '}
-              <Link
-                onClick={() => {
-                  const r = act((s) => deleteAccessKey(s, u.name, k.id))
-                  setErrors(r.errors ?? [])
+              <Status on={k.status === 'Active'}>{k.status}</Status>
+            </td>
+            <td>{stamp(k.created)}</td>
+            <td>{k.lastUsed === null ? 'Never' : ago(now, k.lastUsed)}</td>
+            <td>
+              <Select
+                value=""
+                aria-label={`Actions for ${k.id}`}
+                placeholder="Actions"
+                options={[k.status === 'Active' ? 'Deactivate' : 'Activate', 'Delete']}
+                onChange={(a) => {
+                  if (a === 'Delete') {
+                    const r = act((s) => deleteAccessKey(s, u.name, k.id))
+                    setErrors(r.errors ?? [])
+                  } else if (a) act((s) => setAccessKeyStatus(s, u.name, k.id, a === 'Deactivate' ? 'Inactive' : 'Active'))
                 }}
-              >
-                Delete
-              </Link>
+              />
             </td>
           </tr>
         ))}
@@ -1494,12 +1725,13 @@ function Simulator({ y, update }) {
 
 // ---------- CloudTrail ----------
 
+// in the order of the Lookup attributes list of the CloudTrail console
 const LOOKUPS = [
-  ['name', 'Event name'],
-  ['user', 'User name'],
-  ['res', 'Resource name'],
-  ['src', 'Event source'],
   ['key', 'AWS access key'],
+  ['name', 'Event name'],
+  ['src', 'Event source'],
+  ['res', 'Resource name'],
+  ['user', 'User name'],
 ]
 const record = (e) => ({
   eventVersion: '1.09',
@@ -1528,46 +1760,69 @@ function Trail({ y, update }) {
   const e = open && y.trail.find((x) => x.id === open)
   useSeen(update, e && `aws:event:${e.name}`, e?.code && `aws:event:${e.code}`)
   return (
-    <section>
-      <Crumbs items={[['CloudTrail'], ['Event history']]} />
-      <h2>Event history ({list.length})</h2>
-      <p className="pc-dim">The last events of the trail brightmart-trail, with S3 and SQS data events on. Lab-made: the history keeps the newest 60 events.</p>
-      <div className="aws-card aws-inline">
-        <Field label="Lookup attributes">
-          <Select value={by} onChange={setBy} options={LOOKUPS} />
-        </Field>
-        <Field label="Enter a value">
-          <Txt value={value} onChange={setValue} placeholder="For example AssumeRole" />
-        </Field>
-      </div>
-      <Table
-        heads={['Event name', 'Event time', 'User name', 'Event source', 'Resource name', 'Error code']}
-        rows={list.map((x) => (
-          <tr key={x.id} className={x.code ? 'aws-err' : ''}>
-            <td>
-              <Link onClick={() => setOpen(x.id)}>{x.name}</Link>
-            </td>
-            <td>{stamp(x.t)}</td>
-            <td>{x.user || 'None'}</td>
-            <td>{sourceOf(x.src)}</td>
-            <td className="aws-res">{x.res}</td>
-            <td>{x.code || 'None'}</td>
-          </tr>
-        ))}
-        empty="No events match."
-      />
-      {e && (
-        <div className="aws-card">
+    <Shell title="CloudTrail" items={['Event history']} value="Event history" onChange={() => setOpen(null)}>
+      {e ? (
+        <section>
+          <Crumbs items={[['CloudTrail'], ['Event history', () => setOpen(null)], [e.name]]} />
           <div className="aws-head">
-            <h3>
-              {e.name} at {stamp(e.t)}
-            </h3>
+            <h2>{e.name}</h2>
             <Btn onClick={() => setOpen(null)}>Close</Btn>
           </div>
-          <b>Event record</b>
-          <pre className="pc-pre">{JSON.stringify(record(e), null, 2)}</pre>
-        </div>
+          <div className="aws-card">
+            <h3>Details</h3>
+            <Kv
+              rows={[
+                ['Event time', stamp(e.t)],
+                ['User name', e.user || 'None'],
+                ['Event name', e.name],
+                ['Event source', sourceOf(e.src)],
+                ['AWS access key', e.key || 'None'],
+                ['Event ID', e.id],
+                ['Read only', String(/^(Get|List|Head|Receive|Describe)/.test(e.name))],
+                ['Error code', e.code || 'None'],
+              ]}
+            />
+          </div>
+          <div className="aws-card">
+            <h3>Resources referenced</h3>
+            <Table heads={['Resource name']} rows={[<tr key="r"><td className="aws-res">{e.res}</td></tr>]} empty="No resources referenced." />
+          </div>
+          <div className="aws-card">
+            <h3>Event record</h3>
+            <pre className="pc-pre">{JSON.stringify(record(e), null, 2)}</pre>
+          </div>
+        </section>
+      ) : (
+        <section>
+          <Crumbs items={[['CloudTrail'], ['Event history']]} />
+          <h2>Event history ({list.length})</h2>
+          <p className="pc-dim">The last events of the trail brightmart-trail, with S3 and SQS data events on. Lab-made: the history keeps the newest 60 events.</p>
+          <div className="aws-card aws-inline">
+            <Field label="Lookup attributes">
+              <Select value={by} onChange={setBy} options={LOOKUPS} />
+            </Field>
+            <Field label="Enter a value">
+              <Txt value={value} onChange={setValue} placeholder="For example AssumeRole" />
+            </Field>
+          </div>
+          <Table
+            heads={['Event name', 'Event time', 'User name', 'Event source', 'Resource name', 'Error code']}
+            rows={list.map((x) => (
+              <tr key={x.id} className={x.code ? 'aws-err' : ''}>
+                <td>
+                  <Link onClick={() => setOpen(x.id)}>{x.name}</Link>
+                </td>
+                <td>{stamp(x.t)}</td>
+                <td>{x.user || 'None'}</td>
+                <td>{sourceOf(x.src)}</td>
+                <td className="aws-res">{x.res}</td>
+                <td>{x.code || 'None'}</td>
+              </tr>
+            ))}
+            empty="No events match."
+          />
+        </section>
       )}
-    </section>
+    </Shell>
   )
 }

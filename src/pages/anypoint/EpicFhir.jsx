@@ -10,6 +10,7 @@ import {
   upgradeEpic,
 } from '../../lab/platform-epic.js'
 import { Btn, Check, Field, Input, Link, Note, Select, SideNav, Table } from './parts.jsx'
+import './skins/epic.css'
 
 const VIEWS = ['Backend apps', 'Brightmart keys', 'FHIR browser', 'Audit log', 'Token requests']
 const SEEN = { 'Backend apps': 'epic:apps', 'Brightmart keys': 'epic:keys', 'Audit log': 'epic:audit', 'Token requests': 'epic:tokens' }
@@ -46,9 +47,14 @@ export default function EpicFhir({ state, update, place, go }) {
   return (
     <>
       <SideNav items={[{ title: 'Epic on FHIR' }, ...VIEWS.map((v) => [v, v])]} value={view} onPick={(v) => go({ view: v })} />
-      <main className="pc-main ep-main">
+      <main className="pc-main ep-main ep-skin">
         <header className="ep-bar">
-          <b>Epic</b>
+          <b>Epic on FHIR</b>
+          <nav className="ep-topnav" aria-label="Epic on FHIR menu">
+            <button type="button" aria-current={view === 'Backend apps' ? 'page' : undefined} onClick={() => go({ view: 'Backend apps' })}>
+              Build Apps
+            </button>
+          </nav>
           <span>{ORG}</span>
           <span className="ep-env">Non-production</span>
           <span className="ep-clock">FHIR R4 | {timeText(state.clock)}</span>
@@ -89,7 +95,7 @@ function AppList({ y, act, go }) {
       <p className="pc-dim">Apps that call the FHIR APIs of {ORG} without a user: SMART backend services. Each app signs a JWT with its private key and trades it for an access token at the token endpoint.</p>
       {form && (
         <section className="ep-card">
-          <h3>Create app</h3>
+          <h3>Create an App</h3>
           <div className="ep-grid">
             <Field label="Application name" required>
               <Input value={form.name} onChange={(name) => setForm({ ...form, name })} aria-label="Application name" />
@@ -98,6 +104,14 @@ function AppList({ y, act, go }) {
               <Select value={form.audience} onChange={(audience) => setForm({ ...form, audience })} options={['Backend Systems', 'Clinicians or Administrative Users', 'Patients']} />
             </Field>
           </div>
+          <p className="ep-fixed">
+            <span>
+              <b>Uses OAuth 2.0</b> Always on in Epic on FHIR
+            </span>
+            <span>
+              <b>SMART on FHIR Version</b> R4
+            </span>
+          </p>
           <div className="ep-row">
             <Btn kind="primary" onClick={create}>
               Create app
@@ -107,8 +121,9 @@ function AppList({ y, act, go }) {
         </section>
       )}
       {msg && <p className={msg.ok ? 'ep-ok' : 'ep-err'} role="status">{msg.text}</p>}
+      <h3 className="ep-section">My Apps</h3>
       <Table
-        heads={['Application name', 'Audience', 'Non-production client ID', 'Incoming APIs', 'Public keys']}
+        heads={['Application name', 'Audience', 'Non-Production Client ID', 'Incoming APIs', 'Public keys']}
         empty="No backend apps yet"
         rows={y.apps.map((a) => (
           <tr key={a.clientId}>
@@ -142,9 +157,11 @@ function AppPage({ y, a, act, go }) {
       {msg && <p className={msg.ok ? 'ep-ok' : 'ep-err'} role="status">{msg.text}</p>}
       <dl className="ep-dl">
         {[
-          ['Non-production client ID', a.clientId],
+          ['Non-Production Client ID', a.clientId],
           ['Client ID (production)', a.prodId],
           ['Application audience', a.audience],
+          ['Uses OAuth 2.0', 'Yes'],
+          ['SMART on FHIR Version', 'R4'],
           ['Token endpoint', TOKEN_URL],
           ['FHIR base URL', BASE],
           ['Production token endpoint', PROD_TOKEN_URL],
@@ -176,6 +193,7 @@ function AppPage({ y, a, act, go }) {
       <section className="ep-card">
         <h3>Public keys</h3>
         <p className="pc-dim">Epic checks the signature of the JWT with the public key whose kid is in the JWT header. Only public keys go here.</p>
+        <p className="ep-tip">Epic recommends a JWK Set URL. From the May 2026 version of Epic, backend apps must use a JWK Set URL instead of a static public key. Use separate keys for Non-Production and Production.</p>
         <Table
           heads={['kid', 'Thumbprint', 'Source', '']}
           empty="No public key. Every token request gets invalid_client."

@@ -9,13 +9,23 @@ import {
   ACCOUNT, ADMIN_USER, blockerOf, fingerprintOf, isFilled, META_DAYS, runWorksheet, setWorksheet, SF_HOST, SIZE_TEXT, SIZES, stagePath, tsText, upgradeSnowflake, uploadFile, userRoles,
 } from '../../lab/platform-snowflake.js'
 import { Modal } from './parts.jsx'
+import './skins/snowflake.css'
 
+// the navigation menu of Snowsight: three areas, each with its groups. The item names stay the ones the labs use.
 const NAV = [
-  ['Projects', [['worksheets', 'Worksheets']]],
-  ['Data', [['databases', 'Databases']]],
-  ['Monitoring', [['queries', 'Query History'], ['copies', 'Copy History']]],
-  ['Admin', [['warehouses', 'Warehouses'], ['monitors', 'Resource Monitors'], ['users', 'Users & Roles']]],
+  [
+    'Work with data',
+    [
+      ['Projects', [['worksheets', 'Worksheets']]],
+      ['Ingestion', [['copies', 'Copy History']]],
+      ['Monitoring', [['queries', 'Query History']]],
+    ],
+  ],
+  ['Horizon Catalog', [['Catalog', [['databases', 'Databases']]]]],
+  ['Manage', [['Admin', [['warehouses', 'Warehouses'], ['monitors', 'Resource Monitors'], ['users', 'Users & Roles']]]]],
 ]
+// where each page sits, for the line above its title
+const CRUMB = { worksheets: 'Projects', databases: 'Catalog', queries: 'Monitoring', copies: 'Ingestion', warehouses: 'Admin', monitors: 'Admin » Cost management', users: 'Admin' }
 const SEEN = { worksheets: 'snf:worksheet', databases: 'snf:databases', queries: 'snf:query-history', copies: 'snf:copy-history', warehouses: 'snf:warehouses', monitors: 'snf:monitors', users: 'snf:users' }
 const START_SQL = 'SELECT CURRENT_ROLE(), CURRENT_WAREHOUSE(), CURRENT_DATABASE(), CURRENT_SCHEMA();'
 const SUSPEND_OPTIONS = [
@@ -32,6 +42,35 @@ const time = (t) => (t === null || t === undefined ? '' : tsText(t))
 const cell = (v) => (v === null || v === undefined ? 'NULL' : typeof v === 'boolean' ? String(v).toUpperCase() : typeof v === 'number' ? String(Math.round(v * 1e6) / 1e6) : String(v))
 const credits = (c) => (Math.round((c ?? 0) * 100) / 100).toFixed(2)
 const Btn = ({ kind = 'plain', ...props }) => <button type="button" className={`snf-btn snf-btn-${kind}`} {...props} />
+// the More options (...) menu of a row, as on the Warehouses and Resource Monitors lists
+function More({ items }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <span className="snf-more">
+      <button type="button" className="snf-more-btn" aria-label="More options" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        ...
+      </button>
+      {open && (
+        <span className="snf-more-menu" role="menu">
+          {items.map(([label, fn]) => (
+            <button
+              key={label}
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false)
+                fn()
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </span>
+      )}
+    </span>
+  )
+}
+const Crumb = ({ view }) => <p className="snf-crumb">{CRUMB[view]}</p>
 const Pill = ({ text }) => {
   const k = ['Started', 'Succeeded', 'Loaded', 'Active', 'Key pair'].includes(text) ? 'good' : ['Failed', 'Load failed', 'Quota reached'].includes(text) ? 'bad' : ['Partially loaded', 'Password'].includes(text) ? 'warn' : 'idle'
   return <span className={`snf-pill snf-${k}`}>{text}</span>
@@ -107,28 +146,35 @@ export default function Snowflake({ state, update, place, go }) {
   const props = { y, state, update, run, place, to }
 
   return (
-    <main className="pc-main snf">
+    <main className="pc-main snf snf-skin">
       <div className="snf-shell">
         <nav className="snf-nav" aria-label="Snowsight">
-          <div className="snf-acct">
-            <b>{ACCOUNT}</b>
-            <small>{SF_HOST}</small>
-            <small>
-              {ADMIN_USER} · {y.ws.role}
-            </small>
-          </div>
-          {NAV.map(([title, items]) => (
-            <div key={title}>
-              <h3>{title}</h3>
-              {items.map(([k, label]) => (
-                <button key={k} type="button" className={view === k ? 'on' : ''} aria-current={view === k ? 'page' : undefined} onClick={() => to(k)}>
-                  {label}
-                </button>
+          <div className="snf-brand">Snowsight</div>
+          {NAV.map(([area, groups]) => (
+            <div key={area} className="snf-area">
+              <p className="snf-area-name">{area}</p>
+              {groups.map(([title, items]) => (
+                <div key={title}>
+                  <h3>{title}</h3>
+                  {items.map(([k, label]) => (
+                    <button key={k} type="button" className={view === k ? 'on' : ''} aria-current={view === k ? 'page' : undefined} onClick={() => to(k)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
               ))}
             </div>
           ))}
+          <div className="snf-acct" aria-label="Account and user">
+            <b>
+              {ADMIN_USER} · {y.ws.role}
+            </b>
+            <small>{ACCOUNT}</small>
+            <small>{SF_HOST}</small>
+          </div>
         </nav>
         <section className="snf-page">
+          <Crumb view={view} />
           {view === 'worksheets' && <Worksheet {...props} />}
           {view === 'databases' && <Databases {...props} />}
           {view === 'queries' && <QueryHistory {...props} />}
@@ -144,7 +190,7 @@ export default function Snowflake({ state, update, place, go }) {
 
 // ---------- worksheet ----------
 
-function Result({ out }) {
+function Result({ out, ws }) {
   if (!out) return <p className="snf-note">Run the worksheet to see results here. Ctrl+Enter runs it.</p>
   const last = out.results?.at(-1)
   return (
@@ -161,14 +207,34 @@ function Result({ out }) {
         </div>
       )}
       {out.ok && last && (
-        <>
-          <p className="snf-meta">
-            <b>{last.rows.length} {last.rows.length === 1 ? 'row' : 'rows'}</b>
-            <span>Query ID {last.qid}</span>
-            <span>{last.ms} ms</span>
-          </p>
-          <Grid cols={last.cols} rows={last.rows} empty="Query produced no results." />
-        </>
+        <div className="snf-result-split">
+          <div className="snf-result-main">
+            <div className="snf-tabs snf-result-tabs" aria-label="Result view">
+              <span className="on">Results</span>
+            </div>
+            <p className="snf-meta">
+              <b>{last.rows.length} {last.rows.length === 1 ? 'row' : 'rows'}</b>
+              <span>Query ID {last.qid}</span>
+              <span>{last.ms} ms</span>
+            </p>
+            <Grid cols={last.cols} rows={last.rows} empty="Query produced no results." />
+          </div>
+          <aside className="snf-qdetails" aria-label="Query Details">
+            <h4>Query Details</h4>
+            <dl>
+              <dt>Query duration</dt>
+              <dd>{last.ms} ms</dd>
+              <dt>Rows</dt>
+              <dd>{last.rows.length}</dd>
+              <dt>Query ID</dt>
+              <dd>{last.qid}</dd>
+              <dt>Role</dt>
+              <dd>{ws.role}</dd>
+              <dt>Warehouse</dt>
+              <dd>{ws.wh ?? 'No warehouse'}</dd>
+            </dl>
+          </aside>
+        </div>
       )}
     </div>
   )
@@ -244,7 +310,7 @@ function Worksheet({ y, state, update }) {
           }
         }}
       />
-      <Result out={out} />
+      <Result out={out} ws={y.ws} />
       <p className="snf-note">The worksheet runs every statement in order and stops at the first error. USE ROLE, USE WAREHOUSE and USE DATABASE change the context above. PUT runs from SnowSQL or a driver; in Snowsight upload files with + Files on a stage.</p>
     </>
   )
@@ -307,7 +373,7 @@ function Databases({ y, state, update, place, to }) {
           {sch && kind === 'TABLE' && sch.tables[n] && <TableView y={y} fq={fq} t={sch.tables[n]} />}
           {sch && kind === 'VIEW' && sch.views[n] && (
             <>
-              <h3>{fq}</h3>
+              <ObjPath fq={fq} kind="Views" />
               <p className="snf-meta">
                 <span>View</span>
                 <span>Owner {sch.views[n].owner}</span>
@@ -323,27 +389,55 @@ function Databases({ y, state, update, place, to }) {
   )
 }
 
+// the database and schema above the name of an object, as on its page in Catalog, Explorer
+const ObjPath = ({ fq, kind }) => {
+  const [d, s, n] = fq.split('.')
+  return (
+    <div className="snf-objhead">
+      <p className="snf-objpath">
+        {d} » {s} » {kind}
+      </p>
+      <h3>{n}</h3>
+    </div>
+  )
+}
+
 function TableView({ y, fq, t }) {
-  const [tab, setTab] = useState('Columns')
+  const [tab, setTab] = useState('Table Details')
   const loads = y.copies.filter((c) => c.table === fq).slice().reverse()
+  const ddl = `CREATE TABLE ${fq.split('.').pop()} (\n${t.cols.map((c) => `\t${c.name} ${c.type}`).join(',\n')}\n);`
   return (
     <>
-      <h3>{fq}</h3>
+      <ObjPath fq={fq} kind="Tables" />
       <p className="snf-meta">
         <span>Table</span>
         <span>{t.rows.length} rows</span>
         <span>Owner {t.owner}</span>
       </p>
       <div className="snf-tabs" role="tablist">
-        {['Columns', 'Data Preview', 'Copy History'].map((x) => (
+        {['Table Details', 'Columns', 'Data Preview', 'Copy History'].map((x) => (
           <button key={x} type="button" role="tab" aria-selected={tab === x} className={tab === x ? 'on' : ''} onClick={() => setTab(x)}>
             {x}
           </button>
         ))}
       </div>
+      {tab === 'Table Details' && (
+        <>
+          <dl className="snf-facts">
+            <dt>Type</dt>
+            <dd>Table</dd>
+            <dt>Owner</dt>
+            <dd>{t.owner}</dd>
+            <dt>Rows</dt>
+            <dd>{t.rows.length}</dd>
+          </dl>
+          <h4 className="snf-sub">Table definition</h4>
+          <pre className="snf-pre">{ddl}</pre>
+        </>
+      )}
       {tab === 'Columns' && <Grid cols={['Name', 'Type', 'Nullable']} rows={t.cols.map((c) => [c.name, c.type, 'Y'])} />}
       {tab === 'Data Preview' && <Grid cols={t.cols.map((c) => c.name)} rows={t.rows} max={100} empty="The table is empty." />}
-      {tab === 'Copy History' && <Grid cols={['Time', 'File', 'Status', 'Rows loaded', 'Errors', 'First error']} rows={loads.map((c) => [time(c.t), c.file, <Pill key="s" text={c.status} />, c.loaded, c.errors, c.first])} empty="No loads into this table." />}
+      {tab === 'Copy History' && <Grid cols={['File Name', 'Loaded', 'Status', 'Rows', 'Errors', 'First error']} rows={loads.map((c) => [c.file, time(c.t), <Pill key="s" text={c.status} />, c.loaded, c.errors, c.first])} empty="No loads into this table." />}
     </>
   )
 }
@@ -371,13 +465,14 @@ function StageView({ y, state, fq, st, update }) {
   return (
     <>
       <header className="snf-subhead">
-        <h3>{fq}</h3>
+        <ObjPath fq={fq} kind="Stages" />
         {!st.url && (
           <Btn kind="primary" onClick={() => setAdding(true)}>
             + Files
           </Btn>
         )}
       </header>
+      <h4 className="snf-sub">Stage Details</h4>
       <p className="snf-meta">
         <span>{st.url ? 'External stage' : 'Internal stage'}</span>
         {st.url && <span>URL {st.url}</span>}
@@ -395,7 +490,7 @@ function StageView({ y, state, fq, st, update }) {
       </p>
       {adding && (
         <Modal
-          title={`Upload files to ${fq.split('.').pop()}`}
+          title="Upload Your Files"
           onClose={() => setAdding(false)}
           wide
           foot={
@@ -408,6 +503,7 @@ function StageView({ y, state, fq, st, update }) {
           }
         >
           <div className="snf-form">
+            <p className="snf-note">Stage {fq}</p>
             <label>
               <span>File name</span>
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="orders_20261103.csv" />
@@ -436,7 +532,7 @@ function FormatView({ fq, f }) {
   ]
   return (
     <>
-      <h3>{fq}</h3>
+      <ObjPath fq={fq} kind="File formats" />
       <p className="snf-meta">
         <span>File format</span>
         <span>Owner {f.owner}</span>
@@ -451,10 +547,12 @@ function FormatView({ fq, f }) {
 function QueryHistory({ y }) {
   const [user, setUser] = useState('')
   const [st, setSt] = useState('')
+  const [wh, setWh] = useState('')
   const [picked, setPicked] = useState(null)
   const users = [...new Set(y.queries.map((q) => q.user))]
+  const whs = [...new Set(y.queries.map((q) => q.wh).filter(Boolean))]
   const list = y.queries
-    .filter((q) => (!user || q.user === user) && (!st || (st === 'Failed') === !q.ok))
+    .filter((q) => (!user || q.user === user) && (!st || (st === 'Failed') === !q.ok) && (!wh || q.wh === wh))
     .slice()
     .reverse()
   const q = picked !== null ? list[picked] : null
@@ -463,7 +561,18 @@ function QueryHistory({ y }) {
       <header className="snf-head">
         <h2>Query History</h2>
       </header>
+      <div className="snf-tabs" aria-label="Query History view">
+        <span className="on">Individual Queries</span>
+      </div>
       <div className="snf-ctx">
+        <label>
+          <span>Status</span>
+          <select value={st} onChange={(e) => (setSt(e.target.value), setPicked(null))}>
+            <option value="">All</option>
+            <option>Succeeded</option>
+            <option>Failed</option>
+          </select>
+        </label>
         <label>
           <span>User</span>
           <select value={user} onChange={(e) => (setUser(e.target.value), setPicked(null))}>
@@ -474,17 +583,18 @@ function QueryHistory({ y }) {
           </select>
         </label>
         <label>
-          <span>Status</span>
-          <select value={st} onChange={(e) => (setSt(e.target.value), setPicked(null))}>
-            <option value="">All</option>
-            <option>Succeeded</option>
-            <option>Failed</option>
+          <span>Warehouse</span>
+          <select value={wh} onChange={(e) => (setWh(e.target.value), setPicked(null))}>
+            <option value="">All warehouses</option>
+            {whs.map((w) => (
+              <option key={w}>{w}</option>
+            ))}
           </select>
         </label>
       </div>
       <Grid
-        cols={['Status', 'SQL text', 'User', 'Role', 'Warehouse', 'Duration', 'Rows', 'Start time', 'Client']}
-        rows={list.map((x) => [<Pill key="s" text={x.ok ? 'Succeeded' : 'Failed'} />, x.sql.length > 70 ? `${x.sql.slice(0, 70)}...` : x.sql, x.user, x.role, x.wh, `${x.ms} ms`, x.rows, time(x.t), x.client])}
+        cols={['SQL Text', 'Query ID', 'Status', 'User', 'Warehouse', 'Duration', 'Started', 'Role', 'Rows', 'Client']}
+        rows={list.map((x) => [x.sql.length > 70 ? `${x.sql.slice(0, 70)}...` : x.sql, x.id, <Pill key="s" text={x.ok ? 'Succeeded' : 'Failed'} />, x.user, x.wh, `${x.ms} ms`, time(x.t), x.role, x.rows, x.client])}
         onRow={setPicked}
         picked={picked}
         empty="No queries yet."
@@ -492,6 +602,7 @@ function QueryHistory({ y }) {
       {q && (
         <div className="snf-card">
           <h3>Query details</h3>
+          <h4 className="snf-sub">Details</h4>
           <p className="snf-meta">
             <span>Query ID {q.id}</span>
             <span>{q.user}</span>
@@ -499,6 +610,7 @@ function QueryHistory({ y }) {
             <span>{q.wh ?? 'No warehouse'}</span>
             <span>{time(q.t)}</span>
           </p>
+          <h4 className="snf-sub">SQL Text</h4>
           <pre className="snf-pre">{q.sql}</pre>
           {!q.ok && (
             <div className="snf-err">
@@ -514,14 +626,25 @@ function QueryHistory({ y }) {
 
 function CopyHistory({ y }) {
   const [table, setTable] = useState('')
+  const [status, setStatus] = useState('')
   const tables = [...new Set(y.copies.map((c) => c.table))]
-  const list = y.copies.filter((c) => !table || c.table === table).slice().reverse()
+  const statuses = [...new Set(y.copies.map((c) => c.status))]
+  const list = y.copies.filter((c) => (!table || c.table === table) && (!status || c.status === status)).slice().reverse()
   return (
     <>
       <header className="snf-head">
         <h2>Copy History</h2>
       </header>
       <div className="snf-ctx">
+        <label>
+          <span>Status</span>
+          <select value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">All</option>
+            {statuses.map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+        </label>
         <label>
           <span>Table</span>
           <select value={table} onChange={(e) => setTable(e.target.value)}>
@@ -532,7 +655,14 @@ function CopyHistory({ y }) {
           </select>
         </label>
       </div>
-      <Grid cols={['Time', 'Table', 'File', 'Status', 'Rows loaded', 'Rows parsed', 'Errors', 'First error', 'User']} rows={list.map((c) => [time(c.t), c.table.split('.').pop(), c.file, <Pill key="s" text={c.status} />, c.loaded, c.parsed, c.errors, c.first, c.user])} empty="No loads yet." />
+      <Grid
+        cols={['File Name', 'Loaded', 'Status', 'Database', 'Schema', 'Table', 'Rows', 'Location', 'Rows parsed', 'Errors', 'First error', 'User']}
+        rows={list.map((c) => {
+          const [d, s, t] = c.table.split('.')
+          return [c.file, time(c.t), <Pill key="s" text={c.status} />, d, s, t, c.loaded, c.stage ? `@${c.stage}` : '', c.parsed, c.errors, c.first, c.user]
+        })}
+        empty="No loads yet."
+      />
       <p className="snf-note">A COPY that skipped every file because of the load metadata loaded nothing, so it is not here. Query History has it, with the result Copy executed with 0 files processed.</p>
     </>
   )
@@ -636,20 +766,25 @@ function Warehouses({ y, run }) {
         </div>
       )}
       <Grid
-        cols={['Name', 'Status', 'Size', 'Auto suspend', 'Auto resume', 'Resource monitor', 'Credits used', 'Last event', '']}
+        cols={['Name', 'Status', 'Size', 'Owner', 'Resumed', 'Auto suspend', 'Auto resume', 'Resource monitor', 'Credits used', 'Last event', '']}
         rows={Object.entries(y.warehouses).map(([n, w]) => [
           <b key="n">{n}</b>,
           <Pill key="s" text={w.state === 'STARTED' ? 'Started' : 'Suspended'} />,
           SIZE_TEXT[w.size],
+          w.owner ?? '',
+          w.state === 'STARTED' ? time(w.startedAt) : '',
           suspendText(w.autoSuspend),
           w.autoResume ? 'Yes' : 'No',
           w.monitor ? `${w.monitor}${blockerOf(y, n) ? ' (quota reached)' : ''}` : '',
           credits(w.credits),
           w.log.at(-1) ? `${tsText(w.log.at(-1).t).slice(5, 16)} ${w.log.at(-1).text}` : '',
-          <span key="a" className="snf-actions">
-            {w.state === 'STARTED' ? <Btn onClick={() => act(`ALTER WAREHOUSE ${n} SUSPEND;`)}>Suspend</Btn> : <Btn onClick={() => act(`ALTER WAREHOUSE ${n} RESUME;`)}>Resume</Btn>}
-            <Btn onClick={() => setEditing({ name: n })}>Edit</Btn>
-          </span>,
+          <More
+            key="a"
+            items={[
+              w.state === 'STARTED' ? ['Suspend', () => act(`ALTER WAREHOUSE ${n} SUSPEND;`)] : ['Resume', () => act(`ALTER WAREHOUSE ${n} RESUME;`)],
+              ['Edit', () => setEditing({ name: n })],
+            ]}
+          />,
         ])}
       />
       <p className="snf-note">A started warehouse bills credits every second it runs, busy or idle, with 60 seconds as the minimum per resume (lab: one minute of credits per lab minute). Credits used is the total of the lab. The dialogs run their SQL with the role of the worksheet, {y.ws.role}.</p>
@@ -668,7 +803,9 @@ function Warehouses({ y, run }) {
   )
 }
 
-const triggerText = (m) => m.triggers.map((t) => `${t.pct}% ${t.action === 'SUSPEND_IMMEDIATE' ? 'Suspend immediately' : t.action === 'SUSPEND' ? 'Suspend' : 'Notify'}`).join(', ')
+// the action names of the Actions part of a resource monitor in Snowsight
+const triggerText = (m) => m.triggers.map((t) => `${t.pct}% ${t.action === 'SUSPEND_IMMEDIATE' ? 'Notify & Suspend Immediately' : t.action === 'SUSPEND' ? 'Notify & Suspend' : 'Notify'}`).join(', ')
+const resetsText = (f) => (f ? f.charAt(0) + f.slice(1).toLowerCase() : '')
 function Monitors({ y, run }) {
   const [editing, setEditing] = useState(null)
   const [quota, setQuota] = useState('')
@@ -690,7 +827,7 @@ function Monitors({ y, run }) {
         </div>
       )}
       <Grid
-        cols={['Name', 'Credit quota', 'Used', 'Remaining', 'Use', 'Frequency', 'Triggers', 'Warehouses', 'Status', '']}
+        cols={['Name', 'Credit quota', 'Used', 'Remaining', 'Use', 'Resets', 'Actions', 'Warehouses', 'Status', '']}
         rows={Object.entries(y.monitors).map(([n, m]) => {
           const whs = Object.entries(y.warehouses).filter(([, w]) => w.monitor === n).map(([x]) => x)
           const pct = m.quota ? Math.min(100, (m.used / m.quota) * 100) : 0
@@ -703,19 +840,22 @@ function Monitors({ y, run }) {
             <span key="b" className={`snf-bar${pct >= 100 ? ' full' : pct >= 80 ? ' warn' : ''}`} role="img" aria-label={`${Math.round(pct)} percent used`}>
               <i style={{ width: `${pct}%` }} />
             </span>,
-            m.frequency,
+            resetsText(m.frequency),
             triggerText(m),
             whs.join(', '),
             <Pill key="s" text={full ? 'Quota reached' : 'Active'} />,
-            <Btn
+            <More
               key="e"
-              onClick={() => {
-                setEditing(n)
-                setQuota(String(m.quota))
-              }}
-            >
-              Edit
-            </Btn>,
+              items={[
+                [
+                  'Edit',
+                  () => {
+                    setEditing(n)
+                    setQuota(String(m.quota))
+                  },
+                ],
+              ]}
+            />,
           ]
         })}
         empty="No resource monitors."

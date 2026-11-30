@@ -3,15 +3,17 @@
 // Rate Limit Rules, the Application Registry, Transform Maps, the System Log and the REST transactions. A lab tool: the
 // screen is used as brightmart.admin, and the REST API Explorer can run as another user.
 import { useEffect, useMemo, useState } from 'react'
+import './skins/servicenow.css'
 import { mark } from '../../lab/platform.js'
 import * as sn from '../../lab/platform-servicenow.js'
 
+// the All menu: applications and their modules. A module may sit under a sub heading, as REST under System Web Services.
 const NAV = [
   ['Incident', [['incident', 'All'], ['incident-open', 'Open'], ['incident-new', 'Create New']]],
   ['Configuration', [['cmdb_ci', 'Configuration Items']]],
   ['User Administration', [['sys_user', 'Users'], ['sys_user_group', 'Groups']]],
   ['System Security', [['acl', 'Access Control (ACL)']]],
-  ['System Web Services', [['explorer', 'REST API Explorer'], ['rate', 'Rate Limit Rules']]],
+  ['System Web Services', [['explorer', 'REST API Explorer', 'REST'], ['rate', 'Rate Limit Rules', 'REST']]],
   ['System OAuth', [['oauth', 'Application Registry']]],
   ['System Import Sets', [['transform', 'Transform Maps']]],
   ['System Logs', [['syslog', 'System Log, All'], ['tx', 'Transactions (REST)'], ['audit', 'History (sys_audit)']]],
@@ -86,6 +88,14 @@ const Head = ({ title, count, children }) => (
 )
 
 const PAGES = NAV.flatMap(([, items]) => items.map(([k]) => k))
+const NavItem = ({ sub, on, onClick, children }) => (
+  <>
+    {sub && <h4>{sub}</h4>}
+    <button type="button" className={on ? 'on' : ''} aria-current={on ? 'page' : undefined} onClick={onClick}>
+      {children}
+    </button>
+  </>
+)
 
 // place.page opens a page of the navigator, place.rec ({ table, id }) a form
 export default function ServiceNow({ state, update, place }) {
@@ -93,6 +103,8 @@ export default function ServiceNow({ state, update, place }) {
   const [page, setPage] = useState(PAGES.includes(place?.page) ? place.page : 'incident')
   const [rec, setRec] = useState(place?.rec ?? null) // { table, id } of an open form
   const [msg, setMsg] = useState(null)
+  const [pinned, setPinned] = useState(true) // the All menu, pinned open on the left
+  const [navFilter, setNavFilter] = useState('')
 
   // a save from before ServiceNow was built, or the open console, holds a placeholder: build the instance on first open
   useEffect(() => {
@@ -137,33 +149,50 @@ export default function ServiceNow({ state, update, place }) {
   const props = { y, state, act, say, open, msg }
   const table = page.replace('-open', '')
 
+  // the contextual app pill names where you are: the open record's table, or the module
+  const here = NAV.flatMap(([g, items]) => items.map(([k, text]) => [k, `${g}, ${text}`])).find(([k]) => k === page)?.[1]
+  const pill = rec ? (sn.SCHEMA[rec.table]?.label ?? rec.table) : here
+  // the Filter field of the All menu keeps the modules whose name or application matches
+  const f = navFilter.trim().toLowerCase()
+  const shown = NAV.map(([group, items]) => [group, f && !group.toLowerCase().includes(f) ? items.filter(([, text, sub]) => `${text} ${sub ?? ''}`.toLowerCase().includes(f)) : items]).filter(([, items]) => items.length)
+
   return (
-    <main className="pc-main sn-app">
+    <main className="pc-main sn-app sn-skin">
       <header className="sn-top">
         <b className="sn-logo">servicenow</b>
+        <button type="button" className="sn-menu" aria-expanded={pinned} aria-controls="sn-all-menu" onClick={() => setPinned(!pinned)}>
+          All
+        </button>
+        {pill && <span className="sn-pill">{pill}</span>}
         <span className="sn-inst">{sn.INSTANCE}</span>
         <span className="sn-who">System Administrator ({sn.ADMIN_USER})</span>
       </header>
-      <div className="sn-shell">
-        <nav className="sn-nav" aria-label="Application navigator">
-          {NAV.map(([group, items]) => (
-            <div key={group}>
-              <h3>{group}</h3>
-              {items.map(([k, text]) => (
-                <button key={k} type="button" className={page === k ? 'on' : ''} aria-current={page === k ? 'page' : undefined} onClick={() => pick(k)}>
-                  {text}
-                </button>
-              ))}
-            </div>
-          ))}
-        </nav>
+      <div className={`sn-shell${pinned ? '' : ' sn-unpinned'}`}>
+        {pinned && (
+          <nav id="sn-all-menu" className="sn-nav" aria-label="All menu">
+            <label className="sn-nav-filter">
+              <input className="sn-input" type="search" aria-label="Filter" placeholder="Filter" value={navFilter} onChange={(e) => setNavFilter(e.target.value)} />
+            </label>
+            {shown.map(([group, items]) => (
+              <div key={group}>
+                <h3>{group}</h3>
+                {items.map(([k, text, sub], i) => (
+                  <NavItem key={k} sub={sub && sub !== items[i - 1]?.[2] ? sub : null} on={page === k} onClick={() => pick(k)}>
+                    {text}
+                  </NavItem>
+                ))}
+              </div>
+            ))}
+            {shown.length === 0 && <p className="sn-nav-none">No modules match.</p>}
+          </nav>
+        )}
         <section className="sn-page">
           {rec ? (
             <Form key={`${rec.table}${rec.id}`} {...props} table={rec.table} id={rec.id} back={() => setRec(null)} />
           ) : page === 'incident-new' ? (
             <NewIncident {...props} done={(id) => open('incident', id)} />
           ) : sn.SCHEMA[table] ? (
-            <List key={page} {...props} table={table} preset={page === 'incident-open' ? [{ field: 'state', op: 'IN', value: '1,2,3' }] : []} />
+            <List key={page} {...props} table={table} onNew={table === 'incident' ? () => pick('incident-new') : null} preset={page === 'incident-open' ? [{ field: 'state', op: 'IN', value: '1,2,3' }] : []} />
           ) : page === 'acl' ? (
             <Acls {...props} />
           ) : page === 'explorer' ? (
@@ -202,21 +231,38 @@ function ValueInput({ y, table, field, value, onChange }) {
   if (ref) return <Sel aria-label="Value" value={value} onChange={onChange} options={[['', '-- None --'], ...sn.rowsOf(y, ref).map((r) => [r.sys_id, String(r[sn.SCHEMA[ref].display])])]} />
   return <Txt aria-label="Value" value={value} onChange={onChange} />
 }
-function List({ y, act, say, open, msg, table, preset }) {
+// one condition of the breadcrumb, in words: Short description contains WMS
+const OP_TEXT = Object.fromEntries(sn.OPERATORS.map(([op, text]) => [op, text]))
+function condText(y, table, c) {
+  const one = (x) => (sn.typeOf(table, c.field) === 'c' ? (sn.CHOICES[c.field]?.[x] ?? x) : x)
+  const v = c.op === '=' || c.op === '!=' ? sn.displayOf(y, table, c.field, c.value) || c.value : c.op === 'IN' ? String(c.value).split(',').map((x) => one(x.trim())).join(', ') : c.value
+  return `${label(c.field)} ${OP_TEXT[c.op] ?? c.op}${['ISEMPTY', 'ISNOTEMPTY'].includes(c.op) ? '' : ` ${v}`}`
+}
+function List({ y, act, say, open, msg, table, preset, onNew }) {
   const schema = sn.SCHEMA[table]
   const fields = Object.keys(schema.fields).filter((f) => sn.typeOf(table, f) !== 'j')
   const [conds, setConds] = useState(preset)
   const [query, setQuery] = useState(encode(preset))
+  const [applied, setApplied] = useState(preset) // the conditions of the breadcrumb
+  const [builder, setBuilder] = useState(true) // the condition builder, opened with the show/hide filter icon
   const [at, setAt] = useState(0)
   const [chosen, setChosen] = useState([])
   const [bulk, setBulk] = useState(null)
   const rows = useMemo(() => sn.select(y, table, query).rows, [y, table, query])
   const shown = rows.slice(at, at + PAGE)
   const setCond = (i, patch) => setConds(conds.map((c, k) => (k === i ? { ...c, ...patch, ...(patch.field && { value: '' }) } : c)))
-  const run = () => {
-    setQuery(encode(conds))
+  const applyConds = (list) => {
+    setQuery(encode(list))
+    setApplied(list.filter((c) => c.field && c.op))
     setAt(0)
     setChosen([])
+  }
+  const run = () => applyConds(conds)
+  // a breadcrumb keeps the conditions up to the one you pick; All drops them all
+  const crumb = (n) => {
+    const keep = applied.slice(0, n)
+    setConds(keep)
+    applyConds(keep)
   }
   const all = rows.length > 0 && rows.every((r) => chosen.includes(r.sys_id))
   const apply = () => {
@@ -230,6 +276,10 @@ function List({ y, act, say, open, msg, table, preset }) {
   return (
     <>
       <Head title={schema.label} count={rows.length}>
+        <Btn aria-pressed={builder} title="Show / hide filter" onClick={() => setBuilder(!builder)}>
+          Filter
+        </Btn>
+        {onNew && <Btn onClick={onNew}>New</Btn>}
         {table === 'sys_user' && <NewUser act={act} say={say} />}
         {table === 'incident' && chosen.length > 0 && (
           <Btn kind="primary" onClick={() => setBulk({ state: '', assignment_group: '', close_code: '', work_notes: '' })}>
@@ -238,7 +288,37 @@ function List({ y, act, say, open, msg, table, preset }) {
         )}
       </Head>
       <Msg msg={msg} />
+      <nav className="sn-bread" aria-label="Filter breadcrumb">
+        <button type="button" className="sn-link" onClick={() => crumb(0)}>
+          All
+        </button>
+        {applied.map((c, i) => (
+          <span key={i}>
+            <span className="sn-sep" aria-hidden="true">
+              {'>'}{' '}
+            </span>
+            {i === applied.length - 1 ? (
+              <b>{condText(y, table, c)}</b>
+            ) : (
+              <button type="button" className="sn-link" onClick={() => crumb(i + 1)}>
+                {condText(y, table, c)}
+              </button>
+            )}
+          </span>
+        ))}
+      </nav>
+      {builder && (
       <div className="sn-filter" role="group" aria-label="Filter conditions">
+        <div className="sn-cb-bar">
+          <Btn onClick={() => setConds([...conds, { field: '', op: '=', value: '' }])} title="Add filter condition">
+            AND
+          </Btn>
+          <span className="sn-sp" />
+          <Btn kind="primary" onClick={run}>
+            Run
+          </Btn>
+          <Btn onClick={() => crumb(0)}>Clear</Btn>
+        </div>
         {conds.map((c, i) => (
           <div key={i} className="sn-cond">
             {i > 0 && <span className="sn-and">AND</span>}
@@ -250,25 +330,12 @@ function List({ y, act, say, open, msg, table, preset }) {
             </button>
           </div>
         ))}
-        <div className="sn-row">
-          <Btn onClick={() => setConds([...conds, { field: '', op: '=', value: '' }])}>Add filter condition</Btn>
-          <Btn kind="primary" onClick={run}>
-            Run
-          </Btn>
-          <Btn
-            onClick={() => {
-              setConds([])
-              setQuery('')
-              setAt(0)
-            }}
-          >
-            Clear
-          </Btn>
-        </div>
+        {conds.length === 0 && <p className="sn-dim">No conditions. Press AND to add one.</p>}
         <p className="sn-crumb">
           <b>{schema.label}</b> {query ? <code>{query}</code> : 'All'}
         </p>
       </div>
+      )}
       {bulk && (
         <div className="sn-bulk" role="group" aria-label="Update selected">
           <h3>Update {chosen.length} selected records</h3>
@@ -337,6 +404,12 @@ const EDIT = {
   sys_user_group: ['description', 'email'],
   cmdb_ci: [],
 }
+// the field order of the real forms (Create an incident, Create a user); fields not named here follow
+const ORDER = {
+  incident: ['number', 'caller_id', 'category', 'cmdb_ci', 'state', 'impact', 'urgency', 'priority', 'assignment_group', 'assigned_to', 'short_description', 'description'],
+  sys_user: ['user_name', 'first_name', 'last_name', 'locked_out', 'active', 'web_service_access_only', 'internal_integration_user', 'email'],
+}
+const RESOLUTION = ['close_code', 'close_notes'] // the Resolution Information tab of an incident
 function Editor({ y, table, field, value, onChange }) {
   const t = sn.typeOf(table, field)
   const ref = sn.refTable(table, field)
@@ -351,6 +424,7 @@ function Form({ y, state, act, say, msg, table, id, back }) {
   const editable = EDIT[table] ?? []
   const [draft, setDraft] = useState(() => Object.fromEntries(editable.map((f) => [f, r?.[f] ?? (sn.typeOf(table, f) === 'b' ? false : '')])))
   const [note, setNote] = useState('')
+  const [tab, setTab] = useState('notes') // the section tab of an incident form
   if (!r)
     return (
       <>
@@ -359,7 +433,22 @@ function Form({ y, state, act, say, msg, table, id, back }) {
       </>
     )
   const schema = sn.SCHEMA[table]
-  const readOnly = Object.keys(schema.fields).filter((f) => !editable.includes(f) && sn.typeOf(table, f) !== 'j' && f !== 'roles')
+  const all = Object.keys(schema.fields).filter((f) => sn.typeOf(table, f) !== 'j' && f !== 'roles')
+  // the fields in the order of the real form, then the rest (system fields) after them; the resolution fields of an
+  // incident sit on their own section tab
+  const tabbed = table === 'incident' ? RESOLUTION : []
+  const first = (ORDER[table] ?? []).filter((f) => all.includes(f))
+  const fields = [...first, ...all.filter((f) => !first.includes(f) && !tabbed.includes(f))]
+  const cell = (f) =>
+    editable.includes(f) ? (
+      <Field key={f} label={sn.typeOf(table, f) === 'b' ? '' : label(f)} wide={f === 'description' || f === 'close_notes' || f === 'short_description'}>
+        <Editor y={y} table={table} field={f} value={draft[f]} onChange={(v) => setDraft({ ...draft, [f]: v })} />
+      </Field>
+    ) : (
+      <Field key={f} label={label(f)}>
+        <span className="sn-ro">{sn.displayOf(y, table, f, r[f]) || ' '}</span>
+      </Field>
+    )
   const save = () => {
     const values = { ...draft, ...(note.trim() && { work_notes: note }) }
     const res = act((s) => sn.saveRecord(s, table, id, values))
@@ -378,37 +467,46 @@ function Form({ y, state, act, say, msg, table, id, back }) {
         )}
       </Head>
       <Msg msg={msg} />
-      <div className="sn-form">
-        {readOnly.map((f) => (
-          <Field key={f} label={label(f)}>
-            <span className="sn-ro">{sn.displayOf(y, table, f, r[f]) || ' '}</span>
-          </Field>
-        ))}
-        {editable.map((f) => (
-          <Field key={f} label={sn.typeOf(table, f) === 'b' ? '' : label(f)} wide={f === 'description' || f === 'close_notes' || f === 'short_description'}>
-            <Editor y={y} table={table} field={f} value={draft[f]} onChange={(v) => setDraft({ ...draft, [f]: v })} />
-          </Field>
-        ))}
-        {table === 'incident' && (
-          <Field label="Work notes" wide>
-            <textarea className="sn-input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
-          </Field>
-        )}
-      </div>
-      {table === 'sys_user' && <UserExtras y={y} act={act} say={say} user={r} now={state.clock ?? 0} />}
-      {table === 'incident' && (r.work_notes ?? []).length > 0 && (
-        <section className="sn-section">
-          <h3>Activity</h3>
-          <ul className="sn-activity">
-            {[...r.work_notes].reverse().map((w, i) => (
-              <li key={i}>
-                <b>{w.by}</b> <small>{w.t}</small>
-                <p>{w.text}</p>
-              </li>
+      <div className="sn-form">{fields.map(cell)}</div>
+      {table === 'incident' && (
+        <>
+          <div className="sn-tabs" role="tablist" aria-label="Form sections">
+            {[
+              ['notes', 'Notes'],
+              ['resolution', 'Resolution Information'],
+            ].map(([k, t]) => (
+              <button key={k} type="button" role="tab" id={`sn-tab-${k}`} aria-selected={tab === k} aria-controls="sn-tab-body" onClick={() => setTab(k)}>
+                {t}
+              </button>
             ))}
-          </ul>
-        </section>
+          </div>
+          <div className="sn-tab-body" id="sn-tab-body" role="tabpanel" aria-labelledby={`sn-tab-${tab}`}>
+            {tab === 'notes' ? (
+              <>
+                <Field label="Work notes" wide>
+                  <textarea className="sn-input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
+                </Field>
+                {(r.work_notes ?? []).length > 0 && (
+                  <section className="sn-section">
+                    <h3>Activity</h3>
+                    <ul className="sn-activity">
+                      {[...r.work_notes].reverse().map((w, i) => (
+                        <li key={i}>
+                          <b>{w.by}</b> <small>{w.t}</small>
+                          <p>{w.text}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+              </>
+            ) : (
+              <div className="sn-form">{tabbed.filter((f) => all.includes(f)).map(cell)}</div>
+            )}
+          </div>
+        </>
       )}
+      {table === 'sys_user' && <UserExtras y={y} act={act} say={say} user={r} now={state.clock ?? 0} />}
       <section className="sn-section">
         <h3>History</h3>
         <Table heads={['Created', 'Field', 'Old value', 'New value', 'User']} rows={history.map((a) => <tr key={a.sys_id}><td>{a.sys_created_on}</td><td>{a.fieldname}</td><td>{a.oldvalue}</td><td>{a.newvalue}</td><td>{a.user}</td></tr>)} empty="No history" />
@@ -467,7 +565,7 @@ function NewIncident({ y, act, say, msg, done }) {
       </Head>
       <Msg msg={msg} />
       <div className="sn-form">
-        {Object.keys(d).map((f) => (
+        {['category', 'cmdb_ci', 'impact', 'urgency', 'assignment_group', 'short_description', 'description', 'correlation_id'].map((f) => (
           <Field key={f} label={label(f)} wide={f === 'short_description' || f === 'description'}>
             <Editor y={y} table="incident" field={f} value={d[f]} onChange={set(f)} />
           </Field>
@@ -491,7 +589,7 @@ function NewUser({ act, say }) {
   return (
     <div className="sn-bulk" role="group" aria-label="New user">
       <h3>User New record</h3>
-      {['user_name', 'first_name', 'last_name', 'email'].map((f) => (
+      {['user_name', 'first_name', 'last_name'].map((f) => (
         <Field key={f} label={label(f)}>
           <Txt value={d[f]} onChange={(v) => setD({ ...d, [f]: v })} />
         </Field>
@@ -502,6 +600,9 @@ function NewUser({ act, say }) {
       <Box checked={d.internal_integration_user} onChange={(v) => setD({ ...d, internal_integration_user: v })}>
         Internal Integration User
       </Box>
+      <Field label={label('email')}>
+        <Txt value={d.email} onChange={(v) => setD({ ...d, email: v })} />
+      </Field>
       <div className="sn-row">
         <Btn kind="primary" onClick={submit}>
           Submit
@@ -533,17 +634,19 @@ function Acls({ y, act, say, msg }) {
       </div>
       {nu && (
         <div className="sn-bulk" role="group" aria-label="New ACL">
-          <Field label="Name (table or table.field)">
-            <Txt value={nu.name} onChange={(v) => setNu({ ...nu, name: v })} />
-          </Field>
+          <h3>Access Control New record</h3>
           <Field label="Operation">
             <Sel value={nu.operation} onChange={(v) => setNu({ ...nu, operation: v })} options={['read', 'write', 'create', 'delete']} />
           </Field>
-          <Field label="Requires role (comma separated)">
-            <Txt value={nu.roles} onChange={(v) => setNu({ ...nu, roles: v })} />
+          <Field label="Name (table or table.field)">
+            <Txt value={nu.name} onChange={(v) => setNu({ ...nu, name: v })} />
           </Field>
           <Field label="Description">
             <Txt value={nu.description} onChange={(v) => setNu({ ...nu, description: v })} />
+          </Field>
+          <p className="sn-group-title">Conditions</p>
+          <Field label="Requires role (comma separated)">
+            <Txt value={nu.roles} onChange={(v) => setNu({ ...nu, roles: v })} />
           </Field>
           <div className="sn-row">
             <Btn
@@ -614,7 +717,19 @@ function Explorer({ y, act }) {
   return (
     <>
       <Head title="REST API Explorer" />
-      <p className="sn-dim">Namespace now, API Table API, version latest. Lab: Run as sends the request as that user, the way you test after impersonating it.</p>
+      <div className="sn-api" role="group" aria-label="API">
+        <Field label="Namespace">
+          <Sel value="now" onChange={() => {}} options={['now']} />
+        </Field>
+        <Field label="API Name">
+          <Sel value="Table API" onChange={() => {}} options={['Table API']} />
+        </Field>
+        <Field label="Version">
+          <Sel value="latest" onChange={() => {}} options={['latest']} />
+        </Field>
+      </div>
+      <p className="sn-dim">Lab: Run as sends the request as that user, the way you test after impersonating it.</p>
+      <h3 className="sn-resource">{d.method === 'GET' && !d.sysId.trim() ? 'Retrieve records from a table (GET)' : d.method === 'POST' ? 'Create a record (POST)' : `${d.method} /now/table/{tableName}/{sys_id}`}</h3>
       <div className="sn-form">
         <Field label="Run as">
           <Sel value={d.as} onChange={set('as')} options={sn.rowsOf(y, 'sys_user').map((u) => [u.user_name, u.user_name])} />
@@ -622,12 +737,14 @@ function Explorer({ y, act }) {
         <Field label="HTTP method">
           <Sel value={d.method} onChange={set('method')} options={METHODS} />
         </Field>
+        <p className="sn-group-title">Path Parameters</p>
         <Field label="tableName">
           <Sel value={d.table} onChange={set('table')} options={sn.TABLES} />
         </Field>
         <Field label="sys_id (for one record)">
           <Txt value={d.sysId} onChange={set('sysId')} />
         </Field>
+        <p className="sn-group-title">Query Parameters</p>
         <Field label="sysparm_query" wide>
           <Txt value={d.sysparm_query} onChange={set('sysparm_query')} placeholder="stateIN1,2,3^ORDERBYsys_created_on" />
         </Field>
@@ -670,7 +787,7 @@ function Explorer({ y, act }) {
           ) : (
             <>
               <p>
-                Status code <b className={res.status < 400 ? 'sn-good' : 'sn-bad'}>{res.status}</b>, {res.ms} ms
+                Status code <b className={res.status < 400 ? 'sn-good' : 'sn-bad'}>{res.status}</b>, Execution time {res.ms} ms
               </p>
               <h4>Headers</h4>
               <pre className="sn-pre">{Object.entries({ 'Content-Type': 'application/json;charset=UTF-8', ...res.headers }).map(([k, v]) => `${k}: ${v}`).join('\n')}</pre>
@@ -718,6 +835,12 @@ function RateRules({ y, state, act, say, msg }) {
           <Field label="Name">
             <Txt value={d.name} onChange={(v) => setD({ ...d, name: v })} />
           </Field>
+          <Box checked={d.active} onChange={(v) => setD({ ...d, active: v })}>
+            Active
+          </Box>
+          <Field label="Rate limit per hour">
+            <Txt value={d.limit} onChange={(v) => setD({ ...d, limit: v })} inputMode="numeric" />
+          </Field>
           <Field label="Applies to">
             <Sel value={d.type} onChange={(v) => setD({ ...d, type: v, who: '' })} options={['User', 'Role', 'All users']} />
           </Field>
@@ -726,12 +849,6 @@ function RateRules({ y, state, act, say, msg }) {
               <Sel value={d.who} onChange={(v) => setD({ ...d, who: v })} options={[['', '-- choose --'], ...(d.type === 'User' ? sn.rowsOf(y, 'sys_user').map((u) => [u.user_name, u.user_name]) : Object.keys(sn.ROLES).map((r) => [r, r]))]} />
             </Field>
           )}
-          <Field label="Rate limit per hour">
-            <Txt value={d.limit} onChange={(v) => setD({ ...d, limit: v })} inputMode="numeric" />
-          </Field>
-          <Box checked={d.active} onChange={(v) => setD({ ...d, active: v })}>
-            Active
-          </Box>
           <div className="sn-row">
             <Btn
               kind="primary"

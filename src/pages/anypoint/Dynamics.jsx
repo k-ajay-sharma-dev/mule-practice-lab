@@ -11,9 +11,29 @@ import {
   setUserRoles, SP_HOST, TABLES, TENANT, TENANT_ID, TENANT_NAME, upgradeMsgraph,
 } from '../../lab/platform-msgraph.js'
 import { Btn, Check, Copy, Field, Input, Note, Select, Tabs, Table } from './parts.jsx'
+import './skins/dynamics.css'
 
 const TABS = ['App registrations', 'Dataverse', 'SharePoint', 'Request log']
 const BLADES = ['Overview', 'Certificates & secrets', 'API permissions', 'Expiry alerts']
+// the left menu of an app registration: Overview, then the Manage group, as in the Microsoft Entra admin center
+const BLADE_GROUPS = [[null, ['Overview']], ['Manage', ['Certificates & secrets', 'API permissions']], ['Lab tools', ['Expiry alerts']]]
+// a breadcrumb trail; each step is a label or [label, onClick]
+const Crumbs = ({ trail }) => (
+  <nav className="dyn-crumbs" aria-label="Breadcrumb">
+    {trail.map((c, i) => (
+      <span key={i}>
+        {i > 0 && <span className="dyn-crumb-sep" aria-hidden="true">&gt;</span>}
+        {Array.isArray(c) ? (
+          <button type="button" className="pc-link" onClick={c[1]}>
+            {c[0]}
+          </button>
+        ) : (
+          <span>{c}</span>
+        )}
+      </span>
+    ))}
+  </nav>
+)
 const bytes = (n) => (n >= MIB ? `${(n / MIB).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`)
 const day = (t) => stamp(t).slice(0, 10)
 const Badge = ({ kind, children }) => <span className={`ms-gr-badge ${kind}`}>{children}</span>
@@ -50,7 +70,7 @@ export default function Dynamics({ state, update, place }) {
   }
   const props = { m, state, update, act, place: place ?? {} }
   return (
-    <main className="pc-main ms-gr">
+    <main className="pc-main ms-gr dyn-skin">
       <header className="ms-gr-top">
         <b>Microsoft 365</b>
         <span>{TENANT_NAME}</span>
@@ -84,6 +104,7 @@ function Entra({ m, state, update, act, place }) {
   }
   return (
     <section className="ms-gr-panel" aria-label="App registrations">
+      <Crumbs trail={['Entra ID', 'App registrations']} />
       <h2>App registrations</h2>
       <form
         className="ms-gr-form"
@@ -102,9 +123,12 @@ function Entra({ m, state, update, act, place }) {
         <Btn kind="primary" type="submit" disabled={!name.trim()}>
           Register
         </Btn>
-        <span className="ms-gr-dim">Supported account types: this organization only (single tenant)</span>
+        <span className="ms-gr-dim">Supported account types: Single tenant only ({TENANT_NAME})</span>
       </form>
       {err && <p className="ms-gr-err">{err}</p>}
+      <p className="dyn-subtab">
+        <span className="on">All applications</span>
+      </p>
       <Table
         heads={['Display name', 'Application (client) ID', 'Created on', 'Certificates & secrets']}
         rows={m.apps.map((r) => (
@@ -129,16 +153,19 @@ function Registration({ reg, state, act, back, blade: first }) {
   const [blade, setBlade] = useState(BLADES.includes(first) ? first : BLADES[0])
   return (
     <section className="ms-gr-panel" aria-label={reg.name}>
-      <button type="button" className="pc-link" onClick={back}>
-        App registrations
-      </button>
+      <Crumbs trail={['Entra ID', ['App registrations', back], reg.name]} />
       <h2>{reg.name}</h2>
       <div className="ms-gr-split">
         <nav className="ms-gr-nav" aria-label="Manage">
-          {BLADES.map((b) => (
-            <button key={b} type="button" className={blade === b ? 'on' : ''} aria-current={blade === b ? 'page' : undefined} onClick={() => setBlade(b)}>
-              {b}
-            </button>
+          {BLADE_GROUPS.map(([group, list]) => (
+            <div key={group ?? 'top'} className="dyn-nav-group">
+              {group && <b>{group}</b>}
+              {list.map((b) => (
+                <button key={b} type="button" className={blade === b ? 'on' : ''} aria-current={blade === b ? 'page' : undefined} onClick={() => setBlade(b)}>
+                  {b}
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
         <div className="ms-gr-body">
@@ -158,7 +185,7 @@ function Overview({ reg, act, back }) {
     ['Application (client) ID', reg.appId, true],
     ['Object ID', reg.objectId],
     ['Directory (tenant) ID', TENANT_ID, true],
-    ['Supported account types', 'My organization only'],
+    ['Supported account types', 'Single tenant only'],
     ['Client credentials', `${reg.certs.length} certificate${reg.certs.length === 1 ? '' : 's'}, ${reg.secrets.length} secret${reg.secrets.length === 1 ? '' : 's'}`],
     ['OAuth 2.0 token endpoint (v2)', LOGIN_URL, true],
     ['Dataverse scope', `${ORG_URL}/.default`, true],
@@ -198,7 +225,7 @@ function Secrets({ reg, now, act }) {
     <>
       <h3>Certificates & secrets</h3>
       <p className="ms-gr-dim">Credentials let the app authenticate as itself to the token endpoint. A certificate is safer than a client secret.</p>
-      <Tabs tabs={['Client secrets', 'Certificates']} value={view} onChange={setView} kind="pill" />
+      <Tabs tabs={['Certificates', 'Client secrets']} value={view} onChange={setView} kind="pill" />
       {view === 'Client secrets' ? (
         <>
           <form
@@ -348,7 +375,9 @@ function Permissions({ reg, act }) {
           act((s) => addPermission(s, reg.appId, { api, name: pick, type }))
         }}
       >
-        <b>Add a permission</b>
+        <b>
+          Add a permission <span className="ms-gr-dim">Request API permissions</span>
+        </b>
         <Field label="API">
           <Select value={api} onChange={setApi} options={Object.keys(PERMISSIONS)} />
         </Field>
@@ -408,6 +437,7 @@ function Dataverse({ m, update, act, place }) {
       <h2>
         Dataverse <span className="ms-gr-dim">{ORG_URL}</span>
       </h2>
+      <Crumbs trail={TABLES[page] ? ['Tables', TABLES[page].label] : ['Settings', 'Users + permissions', page === 'users' ? 'Application users' : 'Security roles']} />
       <div className="ms-gr-split">
         <nav className="ms-gr-nav" aria-label="Dataverse">
           <b>Tables</b>
@@ -416,7 +446,7 @@ function Dataverse({ m, update, act, place }) {
               {d.label}
             </button>
           ))}
-          <b>Security</b>
+          <b>Users + permissions</b>
           <button type="button" className={page === 'users' ? 'on' : ''} onClick={() => setPage('users')}>
             Application users
           </button>
@@ -444,6 +474,8 @@ function TableView({ table, m, act, first }) {
   const [keyCol, setKeyCol] = useState(Object.keys(d.cols)[1] ?? Object.keys(d.cols)[0])
   const [err, setErr] = useState('')
   const cols = Object.keys(d.cols)
+  // the logical name Dataverse fills in from the display name of a new key
+  const keyLogical = keyName.trim() ? `brightmart_${keyName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '')}` : ''
   const all = rowsOf(m, table)
   const dupes = dupeCol ? dupesOf(m, table, dupeCol) : []
   const shown = useMemo(() => {
@@ -511,7 +543,7 @@ function TableView({ table, m, act, first }) {
             className="ms-gr-form"
             onSubmit={(e) => {
               e.preventDefault()
-              const r = act((s) => addKey(s, table, { name: keyName.trim() ? `brightmart_${keyName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '')}` : '', cols: [keyCol] }))
+              const r = act((s) => addKey(s, table, { name: keyLogical, cols: [keyCol] }))
               if (r?.error) return setErr(r.error)
               setErr('')
               setKeyName('')
@@ -519,6 +551,9 @@ function TableView({ table, m, act, first }) {
           >
             <Field label="New key: display name">
               <Input value={keyName} onChange={setKeyName} placeholder="Account Number Key" />
+            </Field>
+            <Field label="Name" hint="Filled from the display name">
+              <Input value={keyLogical} onChange={() => {}} readOnly />
             </Field>
             <Field label="Column">
               <Select value={keyCol} onChange={setKeyCol} options={cols.map((c) => [c, colLabel(c)])} />
@@ -583,11 +618,13 @@ function AppUsers({ m, act }) {
           setRoles([])
         }}
       >
-        <b>New app user</b>
+        <b>
+          New app user <span className="ms-gr-dim">Create a new app user</span>
+        </b>
         <Field label="App">
           <Select value={pick} onChange={setAppId} options={free.map((a) => [a.appId, `${a.name} (${a.appId})`])} disabled={!free.length} />
         </Field>
-        <Field label="Business unit">
+        <Field label="Business Unit">
           <Input value="brightmart" onChange={() => {}} readOnly />
         </Field>
         <Field label="Security roles">{roleBoxes(roles, setRoles)}</Field>
@@ -597,11 +634,12 @@ function AppUsers({ m, act }) {
       </form>
       {err && <p className="ms-gr-err">{err}</p>}
       <Table
-        heads={['Name', 'App ID', 'Business unit', 'Security roles', 'Status', '']}
+        heads={['Name', 'App ID', 'App type', 'Business unit', 'Security roles', 'State', '']}
         rows={m.dv.users.map((u) => (
           <tr key={u.appId}>
             <td>{u.name}</td>
             <td className="pc-mono">{u.appId}</td>
+            <td>Custom</td>
             <td>brightmart</td>
             <td>
               {editing === u.appId ? (
@@ -617,7 +655,7 @@ function AppUsers({ m, act }) {
             </td>
             <td>Active</td>
             <td>
-              <Btn onClick={() => (setEditing(u.appId), setEditRoles(u.roles))}>Manage roles</Btn> <Btn onClick={() => act((s) => removeAppUser(s, u.appId))}>Remove</Btn>
+              <Btn onClick={() => (setEditing(u.appId), setEditRoles(u.roles))}>Edit security roles</Btn> <Btn onClick={() => act((s) => removeAppUser(s, u.appId))}>Remove</Btn>
             </td>
           </tr>
         ))}

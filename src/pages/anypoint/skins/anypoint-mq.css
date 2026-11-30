@@ -1,0 +1,28 @@
+/* Anypoint MQ skin: scoped to the main area of the MQ screen (.mq-skin). Modals are portaled and keep the shared look. */
+
+/* the search box and the type filter of Destinations sit on one line */
+.mq-skin .pc-bar > select {
+  max-width: 200px;
+}
+
+/* the destination ID column reads as the key of the row */
+.mq-skin table td:first-child {
+  white-space: nowrap;
+}
+
+/* the counts of the Destinations list line up on the right like numbers */
+.mq-skin table td:nth-child(3),
+.mq-skin table td:nth-child(4) {
+  font-variant-numeric: tabular-nums;
+}
+
+/* the type tags next to a queue or exchange name */
+.mq-skin .mq-tag {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* the details and settings of a queue or exchange read as a compact list */
+.mq-skin .mq-facts dt {
+  font-weight: 600;
+}

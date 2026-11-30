@@ -7,8 +7,11 @@ import {
   removeVpnRoute, sendMail, spaceOf, spacesOf, staticIpsOf, upgradeNetwork,
 } from '../../lab/platform-network.js'
 import { Btn, Copy, Errors, Field, Input, Link, Note, Select, SideNav, Table, Tabs } from './parts.jsx'
+import './skins/runtimes.css'
 
-const TABS = ['Network', 'Private network', 'Firewall rules', 'Domains & TLS', 'DNS', 'Applications']
+// The console groups the private network, its connections and the internal DNS servers on the Network tab, then
+// Firewall rules, Domains & TLS and Environments. The lab keeps Private network and DNS as their own tabs, next to Network.
+const TABS = ['Network', 'Private network', 'DNS', 'Firewall rules', 'Domains & TLS', 'Environments', 'Applications']
 const SEEN = { 'Private network': 'ps-vpn', 'Firewall rules': 'ps-fw', DNS: 'ps-dns' }
 
 export default function PrivateSpaces({ state, update, place, go, openEnv }) {
@@ -18,8 +21,8 @@ export default function PrivateSpaces({ state, update, place, go, openEnv }) {
   const space = place.space && spaceOf(view, place.space)
   return (
     <>
-      <SideNav env={state.env} onEnv={openEnv} items={[['Private Spaces', 'Private Spaces']]} value="Private Spaces" onPick={() => go({})} />
-      <main className="pc-main">
+      <SideNav env={state.env} onEnv={openEnv} items={[{ title: 'Runtime Manager' }, ['Private Spaces', 'Private Spaces']]} value="Private Spaces" onPick={() => go({})} />
+      <main className="pc-main rt-skin">
         {readOnly && <Note>This lab does not use private networking. The page shows the settings of the practice console and cannot be changed here.</Note>}
         {space ? <SpacePage key={space.name} state={view} space={space} tab={place.tab ?? 'Network'} readOnly={readOnly} update={update} go={go} /> : <SpaceList state={view} go={go} />}
       </main>
@@ -71,14 +74,14 @@ function SpacePage({ state, space, tab, readOnly, update, go }) {
   const props = { state, space, readOnly, update }
   return (
     <>
-      <p className="pc-dim">
+      <p className="pc-crumb">
         <Link onClick={() => go({ space: null })}>Private Spaces</Link> / {space.name}
       </p>
       <div className="pc-title">
         <h2>{space.name}</h2>
         <Status value={space.status} />
       </div>
-      <p className="pc-dim">
+      <p className="pc-dim rt-sub">
         {space.region}. Environments: {space.envs.join(', ')}.
       </p>
       <Tabs tabs={TABS} value={tab} onChange={(t) => go({ space: space.name, tab: t })} />
@@ -87,6 +90,7 @@ function SpacePage({ state, space, tab, readOnly, update, go }) {
       {tab === 'Firewall rules' && <FirewallTab {...props} />}
       {tab === 'Domains & TLS' && <DomainsTab {...props} />}
       {tab === 'DNS' && <DnsTab {...props} />}
+      {tab === 'Environments' && <EnvsTab {...props} />}
       {tab === 'Applications' && <AppsTab {...props} />}
     </>
   )
@@ -113,13 +117,13 @@ function NetworkTab({ state, space, readOnly, update }) {
       <dl className="ps-facts">
         <dt>CIDR block</dt>
         <dd className="pc-mono">{space.cidr}</dd>
-        <dt>Reserved CIDRs</dt>
+        <dt>Reserved Corporate CIDR</dt>
         <dd className="pc-mono">{space.reserved?.join(', ') || 'None'}</dd>
         <dt>Region</dt>
         <dd>{space.region}</dd>
       </dl>
-      <p className="pc-dim">Reserved CIDRs are the ranges of your company network. The platform keeps the space clear of them, so routes to them work.</p>
-      <h3>Static IPs</h3>
+      <p className="pc-dim">Reserved corporate CIDRs are the ranges of your company network. The platform keeps the space clear of them, so routes to them work.</p>
+      <h3 className="rt-section-title">Static IPs</h3>
       <p className="pc-dim">Outbound calls of the apps in this space leave from these public addresses. Give all of them to a partner that allowlists you.</p>
       {!st.enabled ? (
         <div className="ps-row">
@@ -134,7 +138,7 @@ function NetworkTab({ state, space, readOnly, update }) {
         </p>
       ) : (
         <Table
-          heads={['Static IP', 'Status', '']}
+          heads={['Outbound Static IPs', 'Status', '']}
           rows={ips.map((ip) => (
             <tr key={ip}>
               <td className="pc-mono">{ip}</td>
@@ -220,12 +224,13 @@ function MailTool({ state, ips, update }) {
 function PrivateNetworkTab({ space, readOnly, update, state }) {
   return (
     <section className="ps-section">
-      <h3>VPN connections</h3>
+      <h3 className="rt-section-title">Connections</h3>
+      <h4 className="rt-subhead">VPN</h4>
       {space.vpns.length === 0 && <p className="pc-dim">No VPN connections.</p>}
       {space.vpns.map((v) => (
         <Vpn key={v.name} state={state} space={space} vpn={v} readOnly={readOnly} update={update} />
       ))}
-      <h3>Transit gateway attachments</h3>
+      <h4 className="rt-subhead">Transit gateway</h4>
       <Table
         heads={['Name', 'Transit gateway ID', 'Status', 'Routes']}
         empty="No transit gateway attachments."
@@ -280,7 +285,7 @@ function Vpn({ state, space, vpn, readOnly, update }) {
           </tr>
         ))}
       />
-      <h4>Static routes</h4>
+      <h4>Static Routes</h4>
       {vpn.pending && <p className="pc-dim">Updating. The new routes are active in about two minutes.</p>}
       <ul className="ps-chips">
         {routes.map((r) => (
@@ -352,8 +357,8 @@ function Rules({ state, space, dir, readOnly, update }) {
             <td>{r.from === r.to ? r.from : `${r.from}-${r.to}`}</td>
             <td>
               {!readOnly && (
-                <Link aria-label={`Remove ${dir} rule ${i + 1}`} onClick={() => update((s) => removeFirewallRule(s, space.name, dir, i))}>
-                  Remove
+                <Link aria-label={`Delete ${dir} rule ${i + 1}`} onClick={() => update((s) => removeFirewallRule(s, space.name, dir, i))}>
+                  Delete
                 </Link>
               )}
             </td>
@@ -470,6 +475,27 @@ function DnsTab({ state, space, readOnly, update }) {
         </div>
       )}
       <Errors list={errors} />
+    </section>
+  )
+}
+
+// ---------- Environments ----------
+
+// read only: the lab does not change which environments use the space
+function EnvsTab({ state, space }) {
+  return (
+    <section className="ps-section">
+      <p className="pc-dim">The environments whose apps can be deployed to this private space. The lab shows them and does not change them.</p>
+      <Table
+        heads={['Environment', 'Apps in this space']}
+        empty="No environments are associated with this private space."
+        rows={space.envs.map((env) => (
+          <tr key={env}>
+            <td>{env}</td>
+            <td>{appsIn(state, space.name).filter((a) => a.env === env).length}</td>
+          </tr>
+        ))}
+      />
     </section>
   )
 }

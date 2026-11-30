@@ -8,6 +8,7 @@ import {
   ready, regenerateSecret, release, setQueue, sourcesOf, tagSent, targetsOf, TIME_UNITS, ttlOf, unbindQueue, usage,
 } from '../../lab/platform-mq.js'
 import { Btn, Chart, Check, Copy, Field, Input, Link, Modal, Note, Radios, Select, SideNav, Table } from './parts.jsx'
+import './skins/anypoint-mq.css'
 
 // The lab has one region. The queues are the same in each environment of the lab (lab choice).
 const REGION = 'US East (Ohio)'
@@ -22,7 +23,7 @@ export default function AnypointMQ({ state, update, place, go, openEnv }) {
   return (
     <>
       <SideNav env={state.env} onEnv={openEnv} items={[['Destinations', 'Destinations'], ['Client Apps', 'Client Apps'], ['Usage', 'Usage']]} value={section} onPick={(s) => go({ section: s })} />
-      <main className="pc-main">
+      <main className="pc-main mq-skin">
         {section === 'Destinations' && <Destinations state={state} update={update} go={go} />}
         {section === 'Client Apps' && <ClientApps state={state} update={update} />}
         {section === 'Usage' && <Usage state={state} update={update} />}
@@ -43,10 +44,13 @@ function Destinations({ state, update, go }) {
   const [adding, setAdding] = useState(false)
   const [form, setForm] = useState(null)
   const [find, setFind] = useState('')
+  const [kind, setKind] = useState('All types')
   const now = state.clock
   const hit = (name) => name.toLowerCase().includes(find.trim().toLowerCase())
+  const showQueue = (q) => kind === 'All types' || (kind === 'Queues' && !isFifo(q)) || (kind === 'FIFO queues' && isFifo(q))
+  const showExchange = (x) => kind === 'All types' || (kind === 'Exchanges' && !x.fifo) || (kind === 'FIFO exchanges' && x.fifo)
   const rows = [
-    ...state.queues.filter((q) => hit(q.name)).map((q) => (
+    ...state.queues.filter((q) => hit(q.name) && showQueue(q)).map((q) => (
       <tr key={`q-${q.name}`}>
         <td>
           <Link onClick={() => go({ queue: q.name, tab: 'Details' })}>{q.name}</Link>
@@ -59,13 +63,13 @@ function Destinations({ state, update, go }) {
         <td>{durationText(ttlOf(q))}</td>
       </tr>
     )),
-    ...exchangesOf(state).filter((x) => hit(x.name)).map((x) => (
+    ...exchangesOf(state).filter((x) => hit(x.name) && showExchange(x)).map((x) => (
       <tr key={`x-${x.name}`}>
         <td>
           <Link onClick={() => go({ exchange: x.name, tab: 'Details' })}>{x.name}</Link>
           {x.fifo && <span className="mq-tag">FIFO</span>}
         </td>
-        <td>Message exchange</td>
+        <td>{x.fifo ? 'FIFO exchange' : 'Exchange'}</td>
         <td colSpan={3} className="pc-dim">
           {x.bindings.length === 0 ? 'No bound queues' : `Bound to ${x.bindings.join(', ')}`}
         </td>
@@ -83,7 +87,7 @@ function Destinations({ state, update, go }) {
           </Btn>
           {adding && (
             <div className="mq-menu" role="menu">
-              {[['Queue', { kind: 'queue', fifo: false }], ['FIFO Queue', { kind: 'queue', fifo: true }], ['Message Exchange', { kind: 'exchange', fifo: false }]].map(([label, f]) => (
+              {[['Queue', { kind: 'queue', fifo: false }], ['FIFO Queue', { kind: 'queue', fifo: true }], ['Exchange', { kind: 'exchange', fifo: false }], ['FIFO Exchange', { kind: 'exchange', fifo: true }]].map(([label, f]) => (
                 <button key={label} type="button" role="menuitem" onClick={() => { setAdding(false); setForm(f) }}>
                   {label}
                 </button>
@@ -95,11 +99,12 @@ function Destinations({ state, update, go }) {
       <Region env={state.env} />
       <div className="pc-bar">
         <Input value={find} onChange={setFind} placeholder="Search destinations" aria-label="Search destinations" />
+        <Select aria-label="Filter by type" value={kind} onChange={setKind} options={['All types', 'Queues', 'FIFO queues', 'Exchanges', 'FIFO exchanges']} />
       </div>
-      <Table heads={['Name', 'Type', 'Messages in flight', 'Messages ready', 'TTL']} empty="No destinations in this environment." rows={rows} />
+      <Table heads={['ID', 'Type', 'Messages in flight', 'Messages ready', 'TTL']} empty="No destinations in this environment." rows={rows} />
       <p className="pc-dim mq-small">In flight: taken by a client and not acknowledged yet. Ready: waiting for a consumer.</p>
       {form?.kind === 'queue' && <QueueForm state={state} fifo={form.fifo} onClose={() => setForm(null)} onSave={(f) => { update((s) => createQueue(s, f)); setForm(null); go({ queue: f.name, tab: 'Details' }) }} />}
-      {form?.kind === 'exchange' && <ExchangeForm state={state} onClose={() => setForm(null)} onSave={(f) => { update((s) => createExchange(s, f)); setForm(null); go({ exchange: f.name, tab: 'Details' }) }} />}
+      {form?.kind === 'exchange' && <ExchangeForm state={state} fifo={form.fifo} onClose={() => setForm(null)} onSave={(f) => { update((s) => createExchange(s, f)); setForm(null); go({ exchange: f.name, tab: 'Details' }) }} />}
     </>
   )
 }
@@ -143,7 +148,7 @@ function QueueForm({ state, fifo, queue, onClose, onSave }) {
   const sent = { ...f, dlq: f.useDlq ? f.dlq : '', attempts: String(f.attempts).trim() === '' ? NaN : Number(f.attempts) }
   const errors = queueErrors(state, sent, Boolean(queue))
   const dlqs = state.queues.filter((q) => q.name !== f.name && isFifo(q) === f.fifo).map((q) => q.name)
-  const title = queue ? `Settings of ${queue.name}` : f.fifo ? 'Create FIFO Queue' : 'Create Queue'
+  const title = queue ? `Queue Settings for ${queue.name}` : f.fifo ? 'Create FIFO Queue' : 'Create Queue'
   return (
     <Modal
       title={title}
@@ -198,21 +203,21 @@ function QueueForm({ state, fifo, queue, onClose, onSave }) {
   )
 }
 
-function ExchangeForm({ state, onClose, onSave }) {
-  const [f, setF] = useState({ name: '', fifo: false, encrypted: false, bindings: [] })
+function ExchangeForm({ state, fifo, onClose, onSave }) {
+  const [f, setF] = useState({ name: '', fifo: Boolean(fifo), encrypted: false, bindings: [] })
   const [tried, setTried] = useState(false)
   const set = (patch) => setF({ ...f, ...patch })
   const errors = exchangeErrors(state, f)
   const fits = state.queues.filter((q) => isFifo(q) === f.fifo)
   return (
     <Modal
-      title="Create Message Exchange"
+      title={f.fifo ? 'Create FIFO Exchange' : 'Create Exchange'}
       onClose={onClose}
       foot={
         <>
           <Btn onClick={onClose}>Cancel</Btn>
           <Btn kind="primary" onClick={() => (errors.length ? setTried(true) : onSave(f))}>
-            Create Exchange
+            Save Changes
           </Btn>
         </>
       }
@@ -251,8 +256,8 @@ function ExchangeForm({ state, onClose, onSave }) {
 function QueuePage({ state, queue, tab, update, go, openEnv }) {
   return (
     <>
-      <SideNav env={state.env} onEnv={openEnv} back={['Destinations', () => go({})]} items={[{ title: queue.name }, ['Details', 'Details'], ['Message Browser', 'Message Browser'], ['Message Sender', 'Message Sender']]} value={tab} onPick={(t) => go({ queue: queue.name, tab: t })} />
-      <main className="pc-main">
+      <SideNav env={state.env} onEnv={openEnv} back={['Destinations', () => go({})]} items={[{ title: queue.name }, ['Details', 'Queue Settings'], ['Message Browser', 'Message Browser'], ['Message Sender', 'Message Sender']]} value={tab} onPick={(t) => go({ queue: queue.name, tab: t })} />
+      <main className="pc-main mq-skin">
         <div className="pc-title">
           <h2 className="mq-name">{queue.name}</h2>
           <span className="mq-tag">{isFifo(queue) ? 'FIFO queue' : 'Queue'}</span>
@@ -270,6 +275,7 @@ function QueuePage({ state, queue, tab, update, go, openEnv }) {
 function QueueDetails({ state, queue, update, go }) {
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [sure, setSure] = useState(false)
   const now = state.clock
   const users = state.apps.filter((a) => destinationsOf(state, a).some((d) => d.name === queue.name))
   const via = exchangesFor(state, queue.name)
@@ -306,7 +312,7 @@ function QueueDetails({ state, queue, update, go }) {
       </dl>
       <div className="pc-bar">
         <Btn onClick={() => setEditing(true)}>Edit settings</Btn>
-        <Btn kind="danger" onClick={() => setDeleting(true)}>
+        <Btn kind="danger" onClick={() => { setSure(false); setDeleting(true) }}>
           Delete queue
         </Btn>
       </div>
@@ -323,18 +329,21 @@ function QueueDetails({ state, queue, update, go }) {
       )}
       {deleting && (
         <Modal
-          title={`Delete ${queue.name}`}
+          title="Delete Queue"
           onClose={() => setDeleting(false)}
           foot={
             <>
               <Btn onClick={() => setDeleting(false)}>Cancel</Btn>
-              <Btn kind="danger" onClick={() => { update((s) => deleteQueue(s, queue.name)); go({}) }}>
-                Delete
+              <Btn kind="danger" disabled={!sure} onClick={() => { update((s) => deleteQueue(s, queue.name)); go({}) }}>
+                Delete Queue
               </Btn>
             </>
           }
         >
           <p>The queue and its {queue.messages.length} messages are deleted. Applications that use it fail until it exists again.</p>
+          <Check checked={sure} onChange={setSure}>
+            I understand that {queue.name} is deleted for good.
+          </Check>
         </Modal>
       )}
     </>
@@ -463,7 +472,7 @@ function Browser({ state, queue, update }) {
           </dl>
           <div className="pc-bar">
             <Btn kind="danger" onClick={() => { update((s) => ackMessage(s, queue.name, message.id)); setIds(ids.filter((i) => i !== message.id)); setOpen(null) }}>
-              Delete message
+              Delete
             </Btn>
           </div>
           <p className="pc-dim mq-small">Delete acknowledges the message. It is gone for good and no longer counts toward the delivery attempts.</p>
@@ -489,7 +498,7 @@ function Browser({ state, queue, update }) {
       )}
       {purging && (
         <Modal
-          title={`Purge ${queue.name}`}
+          title="Purge Messages"
           onClose={() => setPurging(false)}
           foot={
             <>
@@ -500,7 +509,7 @@ function Browser({ state, queue, update }) {
             </>
           }
         >
-          <p>Purge deletes all {queue.messages.length} messages in the queue, in flight ones too. They cannot be brought back.</p>
+          <p>Purge deletes all {queue.messages.length} messages in {queue.name}, in flight ones too. They cannot be brought back.</p>
           <Check checked={sure} onChange={setSure}>
             I understand that the messages are deleted for good.
           </Check>
@@ -532,7 +541,7 @@ function Sender({ state, fifo, onSend, to }) {
       <Field label="Payload">
         <textarea className="pc-input pc-mono" rows={5} value={body} onChange={(e) => setBody(e.target.value)} />
       </Field>
-      <h3 className="pc-h3">Properties</h3>
+      <h3 className="pc-h3">User Properties</h3>
       <div className="mq-props">
         {props.map(([k, v], i) => (
           <div key={i} className="mq-prop-row">
@@ -543,7 +552,7 @@ function Sender({ state, fifo, onSend, to }) {
             </Btn>
           </div>
         ))}
-        <Btn onClick={() => setProps([...props, ['', '']])}>Add property</Btn>
+        <Btn onClick={() => setProps([...props, ['', '']])}>Add Property</Btn>
       </div>
       <div className="pc-bar mq-send">
         <Btn kind="primary" disabled={!body.trim()} onClick={send}>
@@ -560,15 +569,16 @@ function Sender({ state, fifo, onSend, to }) {
 function ExchangePage({ state, exchange, tab, update, go, openEnv }) {
   const [adding, setAdding] = useState('')
   const [deleting, setDeleting] = useState(false)
+  const [sure, setSure] = useState(false)
   const free = state.queues.filter((q) => isFifo(q) === exchange.fifo && !exchange.bindings.includes(q.name)).map((q) => q.name)
   const errors = adding ? bindingErrors(state, exchange, [adding]) : []
   return (
     <>
-      <SideNav env={state.env} onEnv={openEnv} back={['Destinations', () => go({})]} items={[{ title: exchange.name }, ['Details', 'Details'], ['Message Sender', 'Message Sender']]} value={tab} onPick={(t) => go({ exchange: exchange.name, tab: t })} />
-      <main className="pc-main">
+      <SideNav env={state.env} onEnv={openEnv} back={['Destinations', () => go({})]} items={[{ title: exchange.name }, ['Details', 'Exchange Settings'], ['Message Sender', 'Message Sender']]} value={tab} onPick={(t) => go({ exchange: exchange.name, tab: t })} />
+      <main className="pc-main mq-skin">
         <div className="pc-title">
           <h2 className="mq-name">{exchange.name}</h2>
-          <span className="mq-tag">{exchange.fifo ? 'FIFO message exchange' : 'Message exchange'}</span>
+          <span className="mq-tag">{exchange.fifo ? 'FIFO exchange' : 'Exchange'}</span>
         </div>
         <Region env={state.env} />
         {tab === 'Details' && (
@@ -576,18 +586,27 @@ function ExchangePage({ state, exchange, tab, update, go, openEnv }) {
             <p>A message sent to this exchange is copied to each bound queue. An exchange has no message browser: open a bound queue to see its messages. With no binding a message is accepted and lost.</p>
             <h3 className="pc-h3">Bindings</h3>
             <Table
-              heads={['Queue', 'Messages ready', '']}
-              empty="No queue is bound."
-              rows={exchange.bindings.map((b) => {
+              heads={['Queue', 'Status', 'Messages ready', '']}
+              empty={`No ${exchange.fifo ? 'FIFO' : 'standard'} queue to bind.`}
+              rows={[...exchange.bindings, ...free].map((b) => {
                 const q = state.queues.find((x) => x.name === b)
+                const bound = exchange.bindings.includes(b)
+                const blocked = !bound && bindingErrors(state, exchange, [b]).length > 0
                 return (
                   <tr key={b}>
                     <td>
                       <Link onClick={() => go({ queue: b, tab: 'Message Browser' })}>{b}</Link>
                     </td>
+                    <td>{bound ? 'Bound' : 'Not bound'}</td>
                     <td>{q ? ready(q, state.clock).length : 'Deleted'}</td>
                     <td>
-                      <Btn onClick={() => update((s) => unbindQueue(s, exchange.name, b))}>Unbind</Btn>
+                      {bound ? (
+                        <Btn onClick={() => update((s) => unbindQueue(s, exchange.name, b))}>Unbind</Btn>
+                      ) : (
+                        <Btn kind="primary" disabled={blocked} onClick={() => update((s) => bindQueue(s, exchange.name, b))}>
+                          Bind
+                        </Btn>
+                      )}
                     </td>
                   </tr>
                 )
@@ -600,7 +619,7 @@ function ExchangePage({ state, exchange, tab, update, go, openEnv }) {
               <Btn kind="primary" disabled={!adding || errors.length > 0} onClick={() => { update((s) => bindQueue(s, exchange.name, adding)); setAdding('') }}>
                 Bind
               </Btn>
-              <Btn kind="danger" onClick={() => setDeleting(true)}>
+              <Btn kind="danger" onClick={() => { setSure(false); setDeleting(true) }}>
                 Delete exchange
               </Btn>
             </div>
@@ -622,18 +641,21 @@ function ExchangePage({ state, exchange, tab, update, go, openEnv }) {
         )}
         {deleting && (
           <Modal
-            title={`Delete ${exchange.name}`}
+            title="Delete Exchange"
             onClose={() => setDeleting(false)}
             foot={
               <>
                 <Btn onClick={() => setDeleting(false)}>Cancel</Btn>
-                <Btn kind="danger" onClick={() => { update((s) => deleteExchange(s, exchange.name)); go({}) }}>
-                  Delete
+                <Btn kind="danger" disabled={!sure} onClick={() => { update((s) => deleteExchange(s, exchange.name)); go({}) }}>
+                  Delete Exchange
                 </Btn>
               </>
             }
           >
             <p>The exchange and its bindings are deleted. The bound queues and their messages stay.</p>
+            <Check checked={sure} onChange={setSure}>
+              I understand that {exchange.name} is deleted for good.
+            </Check>
           </Modal>
         )}
       </main>

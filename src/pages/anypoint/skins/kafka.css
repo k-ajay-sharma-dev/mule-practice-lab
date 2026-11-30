@@ -1,0 +1,579 @@
+/* Kafka skin: the light theme of kafbat UI (UI for Apache Kafka). Every rule is under .kf-skin, the root of the
+   Kafka screen, or under a modal that holds a .kf-sheet, so nothing reaches other screens.
+   Colours come from the light theme of the product: white page and menu, neutral greys, a near black primary button,
+   pale tags, and a grey metrics band. */
+
+.kf-skin {
+  --kf-bg: #ffffff;
+  --kf-panel: #ffffff;
+  --kf-raise: #f1f2f3;
+  --kf-line: #e3e6e8;
+  --kf-text: #171a1c;
+  --kf-dim: #5c6970;
+  --kf-accent: #3e3e74;
+  --kf-good: #29a352;
+  --kf-warn: #8a6100;
+  --kf-bad: #cf1717;
+  --kf-metrics: #f1f2f3;
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 14px;
+  background: var(--kf-bg);
+  color: var(--kf-text);
+}
+
+/* the top bar: product name, cluster picker and version */
+.kf-skin .kf-head {
+  min-height: 52px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--kf-line);
+  background: #ffffff;
+}
+.kf-skin .kf-logo {
+  color: var(--kf-text);
+  font-size: 16px;
+  font-weight: 700;
+}
+.kf-skin .kf-cluster,
+.kf-skin .kf-version {
+  color: var(--kf-dim);
+}
+
+/* the left menu: each cluster, the current one open with its pages under it */
+.kf-skin .kf-nav {
+  gap: 0;
+  padding: 12px 8px;
+  border-right: 1px solid var(--kf-line);
+  background: #ffffff;
+}
+.kf-skin .kf-nav-cluster {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-bottom: 4px;
+}
+.kf-skin .kf-nav-cluster > b,
+.kf-skin .kf-nav .kf-nav-name {
+  padding: 8px 10px;
+  color: var(--kf-text);
+  font-size: 14px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.kf-skin .kf-nav-cluster > b::before,
+.kf-skin .kf-nav .kf-nav-name::before {
+  display: inline-block;
+  width: 14px;
+  color: var(--kf-dim);
+  content: '\25B8';
+}
+.kf-skin .kf-nav-cluster.open > b::before {
+  content: '\25BE';
+}
+.kf-skin .kf-nav-cluster > button:not(.kf-nav-name) {
+  padding: 6px 10px 6px 28px;
+  border-radius: 8px;
+  color: var(--kf-dim);
+  font-size: 14px;
+}
+.kf-skin .kf-nav button:hover {
+  background: var(--kf-raise);
+  color: var(--kf-text);
+}
+.kf-skin .kf-nav button.on {
+  background: transparent;
+  color: #0b0d0e;
+  font-weight: 600;
+}
+
+/* page heading and back link */
+.kf-skin .kf-page {
+  padding: 0 24px 28px;
+}
+.kf-skin .kf-page > h2,
+.kf-skin .kf-title {
+  min-height: 64px;
+  margin: 0;
+  display: flex;
+  align-items: center;
+}
+.kf-skin h2 {
+  color: var(--kf-text);
+  font-size: 20px;
+  font-weight: 500;
+}
+.kf-skin h3 {
+  color: var(--kf-text);
+  font-size: 16px;
+  font-weight: 500;
+}
+.kf-skin .kf-crumbs {
+  margin: 12px 0 -14px;
+  color: var(--kf-dim);
+  font-size: 12px;
+}
+.kf-skin .kf-crumbs .kf-a {
+  color: var(--kf-dim);
+}
+
+/* buttons: light secondary, near black primary */
+.kf-skin .kf-btn {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 4px;
+  background: #e3e6e8;
+  color: var(--kf-text);
+  font-weight: 500;
+}
+.kf-skin .kf-btn:hover {
+  background: #d5dadd;
+}
+.kf-skin .kf-btn-primary {
+  background: #2f3639;
+  color: #ffffff;
+}
+.kf-skin .kf-btn-primary:hover {
+  background: #171a1c;
+}
+.kf-skin .kf-btn-danger {
+  background: #fad1d1;
+  color: #b81414;
+}
+.kf-skin .kf-btn-danger:hover {
+  background: #f5a3a3;
+}
+.kf-skin .kf-a {
+  color: var(--kf-text);
+  font-weight: 500;
+}
+.kf-skin .kf-a:hover {
+  color: #0b0d0e;
+}
+
+/* inputs */
+.kf-skin .kf-input,
+.kf-skin .kf-cluster select {
+  border: 1px solid #abb5ba;
+  border-radius: 4px;
+  background: #ffffff;
+  color: var(--kf-text);
+}
+.kf-skin .kf-input:disabled {
+  background: #f1f2f3;
+  color: var(--kf-dim);
+}
+.kf-skin .kf-input:focus {
+  border-color: #454f54;
+}
+.kf-skin .kf-search {
+  width: min(100%, 360px);
+  margin: 4px 0 12px;
+}
+
+/* the metrics band: a grey band of titled sections, each a row of white indicators */
+.kf-skin .kf-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 0 -24px 16px;
+  padding: 12px 24px 16px;
+  background: var(--kf-metrics);
+}
+.kf-skin .kf-metrics-section {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.kf-skin .kf-metrics-section > h4 {
+  margin: 0 0 8px;
+  color: var(--kf-text);
+  font-size: 14px;
+  font-weight: 500;
+}
+.kf-skin .kf-metrics .kf-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 0;
+}
+.kf-skin .kf-stats {
+  gap: 8px;
+}
+.kf-skin .kf-stat {
+  flex: 1 1 120px;
+  gap: 6px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 0;
+  background: #ffffff;
+}
+.kf-skin .kf-metrics .kf-stat:first-child {
+  border-radius: 8px 0 0 8px;
+}
+.kf-skin .kf-metrics .kf-stat:last-child {
+  border-radius: 0 8px 8px 0;
+}
+.kf-skin .kf-stat small {
+  color: var(--kf-dim);
+  font-size: 12px;
+  font-weight: 500;
+}
+.kf-skin .kf-stat b {
+  color: var(--kf-text);
+  font-size: 16px;
+  font-weight: 500;
+}
+.kf-skin .kf-stat-good small::after,
+.kf-skin .kf-stat-bad small::after,
+.kf-skin .kf-stat-warn small::after {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: #33cc66;
+  content: '';
+}
+.kf-skin .kf-stat-bad small::after {
+  background: #e51a1a;
+}
+.kf-skin .kf-stat-warn small::after {
+  background: #ffd439;
+}
+.kf-skin .kf-stat-bad b {
+  color: #e51a1a;
+}
+.kf-skin .kf-stat-good b,
+.kf-skin .kf-stat-warn b {
+  color: var(--kf-text);
+}
+
+/* tables: no outer box, grey header text, thin row lines */
+.kf-skin .kf-table-box {
+  border: 0;
+  border-radius: 0;
+}
+.kf-skin .kf-table th {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--kf-line);
+  background: #ffffff;
+  color: var(--kf-dim);
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.kf-skin .kf-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #f1f2f3;
+  color: var(--kf-text);
+}
+.kf-skin .kf-table tbody tr:hover td {
+  background: #f9fafa;
+}
+.kf-skin .kf-open > td,
+.kf-skin .kf-open > td:hover {
+  padding: 8px 12px 12px 40px;
+  background: #f9fafa !important;
+}
+.kf-skin .kf-open .kf-table th,
+.kf-skin .kf-open .kf-table td {
+  background: transparent;
+}
+.kf-skin .kf-expand-cell {
+  width: 32px;
+}
+.kf-skin .kf-expand {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--kf-dim);
+  font: inherit;
+  cursor: pointer;
+}
+.kf-skin .kf-lag {
+  color: #b81414;
+}
+
+/* tags: pale chips with dark text */
+.kf-skin .kf-tag {
+  padding: 2px 8px;
+  border-radius: 16px;
+  color: #171a1c;
+  font-size: 12px;
+  font-weight: 500;
+}
+.kf-skin .kf-tag-good {
+  background: #d6f5e0;
+}
+.kf-skin .kf-tag-warn {
+  background: #ffeecc;
+}
+.kf-skin .kf-tag-bad {
+  background: #fad1d1;
+}
+.kf-skin .kf-tag-idle {
+  background: #f1f2f3;
+  color: #171a1c;
+}
+.kf-skin .kf-tag-info {
+  background: #e3f2fd;
+  color: #171a1c;
+}
+
+/* replicas of a partition: the leader bold, a replica out of sync in red */
+.kf-skin .kf-replica {
+  background: transparent;
+  color: var(--kf-text);
+}
+.kf-skin .kf-replica.lead {
+  background: transparent;
+  color: #0b0d0e;
+  font-weight: 700;
+}
+.kf-skin .kf-replica.out {
+  background: transparent;
+  color: #e51a1a;
+}
+
+/* tabs of a topic and of an open message */
+.kf-skin .kf-tabs {
+  gap: 24px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--kf-line);
+}
+.kf-skin .kf-tabs button {
+  padding: 12px 0;
+  color: var(--kf-dim);
+  font-weight: 500;
+}
+.kf-skin .kf-tabs button.on {
+  border-bottom-color: #171a1c;
+  color: var(--kf-text);
+}
+
+/* filters and form rows */
+.kf-skin .kf-field > span {
+  color: var(--kf-text);
+  font-weight: 500;
+}
+.kf-skin .kf-field > small,
+.kf-skin .kf-help,
+.kf-skin .kf-dim {
+  color: var(--kf-dim);
+}
+.kf-skin .kf-custom {
+  color: #8a6100;
+}
+.kf-skin .kf-topic-form {
+  display: grid;
+  gap: 16px;
+  max-width: 820px;
+}
+.kf-skin .kf-form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+}
+.kf-skin .kf-form-wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+.kf-skin .kf-retain {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.kf-skin .kf-retain button {
+  padding: 4px 10px;
+  border: 1px solid var(--kf-line);
+  border-radius: 4px;
+  background: #f1f2f3;
+  color: var(--kf-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.kf-skin .kf-retain button.on {
+  border-color: #2f3639;
+  background: #2f3639;
+  color: #ffffff;
+}
+.kf-skin .kf-foot {
+  display: flex;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.kf-skin .kf-global {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--kf-dim);
+  font-size: 14px;
+}
+
+/* the schema and the facts beside it, and the open message */
+.kf-skin .kf-detail pre {
+  border: 1px solid var(--kf-line);
+  background: #f9fafa;
+  color: var(--kf-text);
+}
+.kf-skin .kf-detail-even {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.kf-skin .kf-latest {
+  padding: 12px 16px 4px;
+  border: 1px solid var(--kf-line);
+  border-radius: 8px;
+}
+.kf-skin .kf-latest h3 {
+  margin-top: 0;
+}
+.kf-skin .kf-schema-edit {
+  display: grid;
+  gap: 16px;
+}
+.kf-skin .kf-schema-edit > .kf-btn {
+  justify-self: start;
+}
+.kf-skin .kf-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-content: start;
+  gap: 6px 16px;
+  margin: 0;
+}
+.kf-skin .kf-facts dt {
+  color: var(--kf-dim);
+  font-size: 12px;
+}
+.kf-skin .kf-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.kf-skin .kf-msg .kf-tabs {
+  margin-bottom: 8px;
+}
+
+/* messages shown to the learner */
+.kf-skin .kf-err {
+  border-color: #f5a3a3;
+  background: #fad1d1;
+  color: #b81414;
+}
+.kf-skin .kf-ok {
+  color: #29a352;
+}
+.kf-skin .kf-warn {
+  background: #ffeecc;
+  color: #5c4200;
+}
+
+/* Produce Message and Create ACL open as a panel on the right, like the sliding sidebar of the real product */
+.pc-modal-back:has(.kf-sheet) {
+  place-items: stretch end;
+  padding: 0;
+}
+.pc-modal-back:has(.kf-sheet) > .pc-modal {
+  width: min(640px, 100%);
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+}
+.pc-modal-back:has(.kf-sheet) .pc-modal-head h3 {
+  font-size: 20px;
+  font-weight: 500;
+}
+.pc-modal-back:has(.kf-sheet) .pc-modal-body {
+  flex: 1;
+  overflow: auto;
+}
+.pc-modal-back:has(.kf-sheet) .kf-foot {
+  justify-content: flex-start;
+}
+.pc-modal-back:has(.kf-sheet) .kf-btn-primary {
+  border-color: #2f3639;
+  background: #2f3639;
+}
+.pc-modal .kf-sheet-topic {
+  margin: 0;
+  color: #5c6970;
+}
+.pc-modal .kf-group {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #e3e6e8;
+  border-radius: 6px;
+}
+.pc-modal .kf-group legend {
+  padding: 0 4px;
+  color: #171a1c;
+  font-size: 13px;
+  font-weight: 600;
+}
+.pc-modal .kf-seg {
+  display: inline-flex;
+  justify-self: start;
+  overflow: hidden;
+  border: 1px solid #c7ced1;
+  border-radius: 4px;
+}
+.pc-modal .kf-seg label {
+  display: flex;
+  align-items: center;
+  padding: 4px 14px;
+  color: #454f54;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pc-modal .kf-seg input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.pc-modal .kf-seg label:has(input:focus-visible) {
+  outline: 2px solid #454f54;
+  outline-offset: -2px;
+}
+.pc-modal .kf-seg-allow.on {
+  background: #d6f5e0;
+  color: #171a1c;
+}
+.pc-modal .kf-seg-deny.on {
+  background: #fad1d1;
+  color: #171a1c;
+}
+
+@media (max-width: 760px) {
+  .kf-skin .kf-page {
+    padding: 0 12px 20px;
+  }
+  .kf-skin .kf-metrics {
+    margin: 0 -12px 12px;
+    padding: 12px;
+  }
+  .kf-skin .kf-nav-cluster {
+    flex-direction: row;
+    align-items: center;
+    margin: 0;
+  }
+  .kf-skin .kf-nav-cluster > b {
+    display: none;
+  }
+  .kf-skin .kf-nav-cluster > button:not(.kf-nav-name) {
+    flex: none;
+    padding: 6px 10px;
+  }
+  .kf-skin .kf-detail-even {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kf-skin .kf-global {
+    margin-left: 0;
+  }
+  .kf-skin .kf-open > td {
+    padding-left: 12px;
+  }
+}

@@ -8,7 +8,8 @@ import {
   ACK_CODES, ackCounts, ADT_EVENTS, createInterface, entryOf, ERR_CODES, EVENTS, ifaceOf, interfaceProblems, isFilled, MULE_HOST, PATIENT_CLASS, readAck, releaseHold, resend, searchLog, sendTest, startInterface, stopInterface, TEST_KINDS, treeOf,
   updateInterface, upgradeHl7,
 } from '../../lab/platform-hl7.js'
-import { Btn, Check, Errors, Field, Input, Link, Note, Select, Table, Tabs } from './parts.jsx'
+import { Btn, Check, Errors, Field, Input, Link, Note, Select, SideNav, Table, Tabs } from './parts.jsx'
+import './skins/hl7.css'
 
 const VIEWS = ['Interfaces', 'Message log', 'Bayview LIS', 'Error store']
 const SEEN = { Interfaces: 'hl7:interfaces', 'Message log': 'hl7:log', 'Bayview LIS': 'hl7:lis', 'Error store': 'hl7:errors' }
@@ -17,6 +18,10 @@ const ACK_FILTERS = [['', 'All'], ['AA', 'AA'], ['AE', 'AE'], ['AR', 'AR'], ['ti
 const when = (v) => (/^\d{12}/.test(v ?? '') ? `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)} ${v.slice(8, 10)}:${v.slice(10, 12)}` : /^\d{8}$/.test(v ?? '') ? `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}` : v || '')
 const person = (n) => String(n ?? '').split('^').filter(Boolean).join(', ')
 const legName = (leg) => (leg === 'LIS' ? 'Bayview LIS' : leg)
+// the view links of the left panel, as in the Mirth Connect Administrator: a panel title, then one link per view
+const NAV = [{ title: 'HL7 interfaces' }, ...VIEWS.map((v) => [v, v])]
+// a count cell that stands out when it is above zero, like Queued and Errored on the Mirth Connect Dashboard
+const Hot = ({ n }) => <td className={n > 0 ? 'h7-hot' : ''}>{n}</td>
 
 const AckTag = ({ e }) =>
   e.status === 'timeout' ? <span className="h7-tag h7-late">No ACK in time</span> : e.ack ? <span className={`h7-tag h7-${e.ack.toLowerCase()}`} title={ACK_CODES[e.ack]}>{e.ack}</span> : <span className="h7-tag">Waiting</span>
@@ -49,39 +54,41 @@ export default function Hl7Engine({ state, update, place, go }) {
   const n = ackCounts(h)
   const props = { state, h, update, act, place, go }
   return (
-    <main className="pc-main h7">
-      <div className="pc-title">
-        <h2>HL7 interfaces</h2>
-        <span className="pc-dim">Bayview Health, HL7 v2.5.1 over MLLP</span>
-      </div>
-      <div className="h7-tiles" aria-label="ACK counts">
-        <div>
-          <small>ACK AA</small>
-          <b className="h7-good">{n.AA}</b>
+    <>
+      <SideNav items={NAV} value={view} onPick={(v) => go({ view: v })} />
+      <main className="pc-main h7 h7-skin">
+        <div className="pc-title">
+          <h2>HL7 interfaces</h2>
+          <span className="pc-dim">Bayview Health, HL7 v2.5.1 over MLLP</span>
         </div>
-        <div>
-          <small>NACK AE</small>
-          <b className={n.AE ? 'h7-bad' : ''}>{n.AE}</b>
+        <div className="h7-tiles" aria-label="ACK counts">
+          <div>
+            <small>ACK AA</small>
+            <b className="h7-good">{n.AA}</b>
+          </div>
+          <div>
+            <small>NACK AE</small>
+            <b className={n.AE ? 'h7-bad' : ''}>{n.AE}</b>
+          </div>
+          <div>
+            <small>NACK AR</small>
+            <b className={n.AR ? 'h7-bad' : ''}>{n.AR}</b>
+          </div>
+          <div>
+            <small>ACK timeouts</small>
+            <b className={n.timeout ? 'h7-warn' : ''}>{n.timeout}</b>
+          </div>
+          <div>
+            <small>Queued in Epic</small>
+            <b>{n.queued}</b>
+          </div>
         </div>
-        <div>
-          <small>NACK AR</small>
-          <b className={n.AR ? 'h7-bad' : ''}>{n.AR}</b>
-        </div>
-        <div>
-          <small>ACK timeouts</small>
-          <b className={n.timeout ? 'h7-warn' : ''}>{n.timeout}</b>
-        </div>
-        <div>
-          <small>Queued in Epic</small>
-          <b>{n.queued}</b>
-        </div>
-      </div>
-      <Tabs tabs={VIEWS} value={view} onChange={(v) => go({ view: v })} />
-      {view === 'Interfaces' && <Interfaces {...props} />}
-      {view === 'Message log' && (place?.msg && entryOf(h, place.msg) ? <Message key={place.msg} {...props} e={entryOf(h, place.msg)} /> : <MessageLog {...props} />)}
-      {view === 'Bayview LIS' && <Lis {...props} />}
-      {view === 'Error store' && <ErrorStore {...props} />}
-    </main>
+        {view === 'Interfaces' && <Interfaces {...props} />}
+        {view === 'Message log' && (place?.msg && entryOf(h, place.msg) ? <Message key={place.msg} {...props} e={entryOf(h, place.msg)} /> : <MessageLog {...props} />)}
+        {view === 'Bayview LIS' && <Lis {...props} />}
+        {view === 'Error store' && <ErrorStore {...props} />}
+      </main>
+    </>
   )
 }
 
@@ -176,8 +183,9 @@ function Interfaces({ state, h, act, place }) {
         <span className={`h7-tag h7-${conn(x).toLowerCase().replace(/ /g, '')}`}>{conn(x)}</span>
         {x.lastError && <div className="h7-err h7-small">{x.lastError}</div>}
       </td>
-      <td>{x.queue.length}</td>
+      <Hot n={x.queue.length} />
       <td>{x.n.sent}</td>
+      <Hot n={x.n.AE + x.n.AR + x.n.timeout} />
       <td>{x.n.AA}</td>
       <td>{x.n.AE}</td>
       <td>{x.n.AR}</td>
@@ -221,7 +229,7 @@ function Interfaces({ state, h, act, place }) {
           }}
         />
       )}
-      <Table heads={['Interface', 'Messages', 'Destination', 'TLS', 'Status', 'Queued', 'Sent', 'AA', 'AE', 'AR', 'ACK timeouts', 'Reconnects']} rows={rows} empty="No outbound interfaces yet." />
+      <Table heads={['Interface', 'Messages', 'Destination', 'TLS', 'Status', 'Queued', 'Sent', 'Errored', 'AA', 'AE', 'AR', 'ACK timeouts', 'Reconnects']} rows={rows} empty="No outbound interfaces yet." />
       {i && !form && (
         <section className="h7-card" aria-label={`Interface ${i.id}`}>
           <h3>
@@ -293,6 +301,7 @@ function MessageLog({ h, act, go }) {
   const [ack, setAck] = useState('')
   const [picked, setPicked] = useState([])
   const [done, setDone] = useState(null)
+  const reset = () => (setText(''), setLeg(''), setAck(''))
   const list = searchLog(h, { text, leg, ack })
   const legs = [['', 'All'], ...h.interfaces.map((i) => [i.id, i.id]), ['LIS', 'Bayview LIS']]
   const rows = list.map((e) => (
@@ -324,6 +333,9 @@ function MessageLog({ h, act, go }) {
         <Field label="ACK">
           <Select value={ack} onChange={setAck} options={ACK_FILTERS} aria-label="ACK" />
         </Field>
+        <Btn onClick={reset} disabled={!text && !leg && !ack}>
+          Reset
+        </Btn>
       </div>
       <div className="h7-actions">
         <Btn
@@ -337,7 +349,7 @@ function MessageLog({ h, act, go }) {
         </Btn>
         {done !== null && <span className="pc-dim">{done} message{done === 1 ? '' : 's'} back in the queue of Epic. Move the clock a minute.</span>}
       </div>
-      <Table heads={['', 'Time', 'Interface', 'Direction', 'Message', 'Control ID', 'MRN', 'Try', 'ACK']} rows={rows} empty="No message matches." />
+      <Table heads={['', 'Received Date', 'Interface', 'Direction', 'Type', 'Control ID', 'MRN', 'Try', 'ACK']} rows={rows} empty="No message matches." />
       <Note>The newest message is first. Resend works on messages that Epic sent: Epic puts the same message, with the same MSH-10, at the end of the queue of its interface.</Note>
     </>
   )
@@ -440,7 +452,7 @@ function Message({ h, e, update, act, go, place }) {
         {e.type} {e.ctl} <AckTag e={e} />
       </h3>
       <dl className="h7-dl">
-        <dt>Time</dt>
+        <dt>Received Date</dt>
         <dd>{stamp(e.t)}</dd>
         <dt>Interface</dt>
         <dd>

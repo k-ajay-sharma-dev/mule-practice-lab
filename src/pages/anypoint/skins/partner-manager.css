@@ -1,0 +1,52 @@
+/* Partner Manager skin: scoped to the wrapper of the Partner Manager screen (.pm-skin). */
+
+/* the wrapper holds the sidebar and the main area without changing the layout of the console */
+div.pm-skin {
+  display: contents;
+}
+
+/* the host entry and the section entries of the sidebar read as one list */
+.pm-skin .pc-side > button:not(.pc-btn) {
+  font-weight: 500;
+}
+
+/* the sections of a partner or host page (About, Identifiers, Certificates, Endpoints) sit as compact panels */
+.pm-skin .pm-card {
+  border-radius: 4px;
+  gap: 10px;
+}
+.pm-skin .pm-card > h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* tables inside a section panel lose the outer box so the panel frames them */
+.pm-skin .pm-card .pc-table-box {
+  margin: 0;
+}
+
+/* the Endpoints heading groups the AS2 and SFTP panels below it */
+.pm-skin h3.pm-section {
+  margin: 20px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* the sections of a message flow (Receive from, Source message, Map, Target at) read as a row of steps */
+.pm-skin .pm-steps span {
+  display: inline-grid;
+  gap: 2px;
+  padding: 6px 12px;
+  background: var(--pc-bg);
+}
+.pm-skin .pm-steps span::before {
+  display: none;
+}
+.pm-skin .pm-steps b {
+  font-weight: 600;
+}
+.pm-skin .pm-steps small {
+  color: var(--pc-dim);
+  font-size: 11px;
+}

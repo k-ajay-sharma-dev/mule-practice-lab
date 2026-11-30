@@ -1,0 +1,26 @@
+/* SAP GUI skin. Every rule is scoped under .sg-app, the root of SapGui.jsx. */
+
+/* SAP Easy Access: the SAP Menu as a tree root with its folders under it */
+.sg-app .sg-easy { display: grid; gap: 8px; }
+.sg-app .sg-easy-root { display: block; padding: 2px 6px; border-bottom: 1px solid #d5dbe2; color: #1d2d3e; font-size: 13px; }
+.sg-app .sg-easy .sg-home { padding-left: 16px; }
+.sg-app .sg-easy .sg-home h3 { margin: 4px 0 2px; font-size: 13px; }
+
+/* the first row of buttons of a transaction sits like the application toolbar under the title bar */
+.sg-app .sg-body > .sg-actions:first-child { margin: -12px -12px 0; padding: 5px 12px; background: #f7f9fb; border-bottom: 1px solid #d5dbe2; }
+
+/* tree labels and nodes */
+.sg-app .sg-tree-label { color: #354a5f; font-weight: 600; font-size: 12px; }
+.sg-app .sg-idoc-tree .sg-segs { display: grid; gap: 2px; }
+.sg-app .sg-idoc-tree .sg-segs .sg-segs { margin: 2px 0 4px 16px; }
+.sg-app .sg-idoc-tree small { color: #6a7887; }
+.sg-app .sg-idoc > .sg-actions { margin-bottom: 8px; }
+
+/* BD87: message types under each status node */
+.sg-app .sg-mestyp { list-style: none; margin: 0 0 4px 28px; padding: 0; color: #354a5f; font-size: 12px; }
+
+/* SM59: read only fields and the tab strip of the destination */
+.sg-app .sg-ro { display: inline-block; padding: 3px 6px; border: 1px solid #d5dbe2; border-radius: 2px; background: #f2f4f7; color: #1d2d3e; font-size: 13px; }
+.sg-app .sg-tabstrip { display: flex; gap: 2px; margin: 6px 0 2px; border-bottom: 1px solid #a9b4c2; }
+.sg-app .sg-tabstrip span { padding: 3px 12px; border: 1px solid #a9b4c2; border-bottom: 0; border-radius: 3px 3px 0 0; background: #e5e9ee; color: #354a5f; font-size: 12px; }
+.sg-app .sg-tabstrip span.on { background: #fff; color: #1d2d3e; font-weight: 600; margin-bottom: -1px; }

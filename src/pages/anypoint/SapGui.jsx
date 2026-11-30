@@ -4,6 +4,7 @@
 // data, SE37 runs function modules and SU01 keeps the users. The tab "In the Mule app" maps all of it to the SAP
 // connector configuration of each app. A lab tool: one dialog user, BRIGHT_DEV, does everything.
 import { useEffect, useMemo, useState } from 'react'
+import './skins/sap.css'
 import { mark, stamp, timeText } from '../../lab/platform.js'
 import {
   addInbound, addOutbound, AREA, areaText, availableOf, createDestination, createLogicalSystem, createPartner, createPort, createUser, deleteDestination, deleteLuws, executeLuws, FUNCTION_MODULES, GW_SERVICE, IDOC_TYPES,
@@ -13,7 +14,7 @@ import {
 import { Btn, Check, Field, Input, Select, Tabs, Table } from './parts.jsx'
 
 const TRANSACTIONS = {
-  SMEN: 'SAP Menu',
+  SMEN: 'SAP Easy Access',
   WE02: 'IDoc List',
   WE05: 'IDoc List',
   WE19: 'Test Tool for IDoc Processing',
@@ -154,21 +155,24 @@ export default function SapGui({ state, update, place }) {
 
 function Home({ go }) {
   return (
-    <nav className="sg-home" aria-label="SAP menu">
-      {MENU.map(([group, codes]) => (
-        <section key={group}>
-          <h3>{group}</h3>
-          <ul>
-            {codes.map((c) => (
-              <li key={c}>
-                <button type="button" className="sg-link" onClick={() => go(c)}>
-                  <code>{c}</code> {TRANSACTIONS[c]}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
+    <nav className="sg-easy" aria-label="SAP Menu">
+      <b className="sg-easy-root">SAP Menu</b>
+      <div className="sg-home">
+        {MENU.map(([group, codes]) => (
+          <section key={group}>
+            <h3>{group}</h3>
+            <ul>
+              {codes.map((c) => (
+                <li key={c}>
+                  <button type="button" className="sg-link" onClick={() => go(c)}>
+                    <code>{c}</code> {TRANSACTIONS[c]}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
     </nav>
   )
 }
@@ -251,19 +255,53 @@ function IdocList({ y, go }) {
   )
 }
 
+// The IDoc display of WE02: a tree with the IDoc number as root and the control record, data records and status records under it
 function IdocDetail({ d, back }) {
-  const [seg, setSeg] = useState(0)
-  const s = d.segs[seg]
+  // 'control', 'status' or the index of a data record
+  const [node, setNode] = useState('status')
+  const s = typeof node === 'number' ? d.segs[node] : null
+  const nodeBtn = (key, label) => (
+    <button type="button" className={`sg-link${node === key ? ' on' : ''}`} onClick={() => setNode(key)}>
+      {label}
+    </button>
+  )
   return (
     <div className="sg-idoc">
-      <p>
+      <div className="sg-actions">
         <Btn onClick={back}>Back to the list</Btn>
-      </p>
+      </div>
       <div className="sg-split">
-        <section aria-label="IDoc tree">
+        <section className="sg-idoc-tree" aria-label="IDoc tree">
           <h3>
             IDoc {d.docnum} <Light c={d.status} />
           </h3>
+          <ul className="sg-segs">
+            <li>{nodeBtn('control', 'Control record')}</li>
+            <li>
+              <span className="sg-tree-label">Data records</span> <small className="pc-dim">Total number: {d.segs.length}</small>
+              <ul className="sg-segs">
+                {d.segs.map(([name, level], i) => (
+                  <li key={i} style={{ paddingLeft: `${(level - 1) * 16}px` }}>
+                    {nodeBtn(i, <>{name} <small>Segment {String(i + 1).padStart(6, '0')}</small></>)}
+                  </li>
+                ))}
+              </ul>
+            </li>
+            <li>
+              {nodeBtn('status', 'Status records')}
+              <ul className="sg-segs">
+                {[...d.hist].reverse().map((h, i) => (
+                  <li key={i}>
+                    <Light c={h.c} /> {h.c} <small>{statusText(h.c)}</small>
+                  </li>
+                ))}
+              </ul>
+            </li>
+          </ul>
+        </section>
+        <section aria-label="Record">
+          {node === 'control' && (
+            <>
           <h4>Control record</h4>
           <dl className="sg-dl">
             {[
@@ -285,24 +323,16 @@ function IdocDetail({ d, back }) {
               </div>
             ))}
           </dl>
-          <h4>Data records</h4>
-          <ul className="sg-segs">
-            {d.segs.map(([name, level], i) => (
-              <li key={i} style={{ paddingLeft: `${(level - 1) * 16}px` }}>
-                <button type="button" className={`sg-link${i === seg ? ' on' : ''}`} onClick={() => setSeg(i)}>
-                  {name}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-        <section>
+            </>
+          )}
           {s && (
             <>
               <h4>Segment {s[0]}</h4>
               <Table heads={['Field', 'Value']} rows={Object.entries(s[2]).map(([k, v]) => <tr key={k}><td>{k}</td><td><code>{String(v)}</code></td></tr>)} />
             </>
           )}
+          {node === 'status' && (
+            <>
           <h4>Status records</h4>
           <Table
             heads={['', 'Status', 'Text', 'Message', 'Time']}
@@ -318,6 +348,8 @@ function IdocDetail({ d, back }) {
               </tr>
             ))}
           />
+            </>
+          )}
         </section>
       </div>
     </div>
@@ -361,9 +393,16 @@ function Bd87({ y, act, msg }) {
                       <Light c={c} /> {c} {statusText(c)} ({list.length})
                     </Check>
                     <button type="button" className="sg-link" onClick={() => setOpen({ ...open, [key]: !open[key] })}>
-                      {open[key] ? 'Hide IDocs' : 'Show IDocs'}
+                      {open[key] ? 'Hide IDocs' : 'Display IDocs'}
                     </button>
                   </div>
+                  <ul className="sg-mestyp" aria-label={`Message types in status ${c}`}>
+                    {[...new Set(list.map((d) => d.mestyp))].sort().map((m) => (
+                      <li key={m}>
+                        {m} <span className="pc-dim">({list.filter((d) => d.mestyp === m).length})</span>
+                      </li>
+                    ))}
+                  </ul>
                   {open[key] && (
                     <ul>
                       {list.slice(-60).map((d) => (
@@ -541,8 +580,12 @@ function Sm59({ y, act, msg }) {
           >
             <h3>New RFC destination, connection type T</h3>
             <Field label="RFC Destination"><Input value={f.name} onChange={(name) => setF({ ...f, name })} /></Field>
+            <Field label="Connection Type"><span className="sg-ro">T TCP/IP Connection</span></Field>
             <Field label="Description"><Input value={f.text} onChange={(text) => setF({ ...f, text })} /></Field>
-            <p className="pc-dim">Technical Settings, Activation Type: Registered Server Program</p>
+            <div className="sg-tabstrip" aria-hidden="true">
+              <span className="on">Technical Settings</span>
+            </div>
+            <Field label="Activation Type"><span className="sg-ro">Registered Server Program</span></Field>
             <Field label="Program ID"><Input value={f.programId} onChange={(programId) => setF({ ...f, programId })} /></Field>
             <Field label="Gateway Host"><Input value={f.gwhost} onChange={(gwhost) => setF({ ...f, gwhost })} /></Field>
             <Field label="Gateway Service"><Input value={f.gwserv} onChange={(gwserv) => setF({ ...f, gwserv })} /></Field>
@@ -557,7 +600,13 @@ function Sm59({ y, act, msg }) {
               {d.name} <small>Connection type {d.type}</small>
             </h3>
             <dl className="sg-dl">
+              <div><dt>Connection Type</dt><dd>{d.type === 'T' ? 'T TCP/IP Connection' : '3 ABAP Connection'}</dd></div>
               <div><dt>Description</dt><dd>{d.text}</dd></div>
+            </dl>
+            <div className="sg-tabstrip" aria-hidden="true">
+              <span className="on">Technical Settings</span>
+            </div>
+            <dl className="sg-dl">
               {d.type === 'T' ? (
                 <>
                   <div><dt>Activation Type</dt><dd>{d.activation ?? 'Registered Server Program'}</dd></div>
@@ -626,6 +675,7 @@ function We20({ y, act, msg }) {
     <div className="sg-split">
       <section>
         <div className="sg-tree">
+          <span className="sg-tree-label">Partner Profiles</span>
           <b>Partner type LS</b>
           {y.partners.map((x) => (
             <button key={x.prn} type="button" className={`sg-node${x.prn === pick ? ' on' : ''}`} onClick={() => setPick(x.prn)}>
@@ -645,7 +695,7 @@ function We20({ y, act, msg }) {
           </h3>
           <h4>Inbound parameters</h4>
           <Table
-            heads={['Message type', 'Process code', 'Processing', '']}
+            heads={['Message type', 'Process code', 'Processing by function module', '']}
             rows={p.inbound.map((r) => (
               <tr key={r.mestyp}>
                 <td>{r.mestyp}</td>
@@ -660,7 +710,7 @@ function We20({ y, act, msg }) {
           <div className="sg-select">
             <Field label="Message type"><Select value={inb.mestyp} onChange={(mestyp) => setInb({ ...inb, mestyp, process: PROCESS_CODES[mestyp] ?? '' })} options={MESTYPES} /></Field>
             <Field label="Process code"><Input value={inb.process} onChange={(process) => setInb({ ...inb, process })} /></Field>
-            <Field label="Processing"><Select value={inb.trigger} onChange={(trigger) => setInb({ ...inb, trigger })} options={[['immediately', 'Trigger immediately'], ['background', 'Trigger by background program']]} /></Field>
+            <Field label="Processing by function module"><Select value={inb.trigger} onChange={(trigger) => setInb({ ...inb, trigger })} options={[['immediately', 'Trigger immediately'], ['background', 'Trigger by background program']]} /></Field>
             <Btn onClick={() => { const ok = act((s) => addInbound(s, p.prn, inb)); msg(ok ? 'S' : 'E', ok ? `Inbound parameter ${inb.mestyp} added` : `${p.prn} has ${inb.mestyp} inbound already`) }}>Add inbound parameter</Btn>
           </div>
           <h4>Outbound parameters</h4>
@@ -883,13 +933,23 @@ function Se37({ y, act, msg }) {
         <p>This module takes IDocs over tRFC from a sender such as the Send IDoc operation. Test IDocs in WE19.</p>
       ) : (
         <>
-          <h3>Test: import parameters and tables</h3>
-          {Object.entries(vals).map(([k, v]) => (
-            <label key={k} className="sg-param">
-              <span>{k}</span>
-              {/^\s*[[{]/.test(v) ? <textarea className="pc-input" rows={Math.min(8, v.split('\n').length)} value={v} onChange={(e) => setVals({ ...vals, [k]: e.target.value })} /> : <input className="pc-input" value={v} onChange={(e) => setVals({ ...vals, [k]: e.target.value })} />}
-            </label>
-          ))}
+          <h3>Test Function Module</h3>
+          {[
+            ['Import parameters', Object.entries(vals).filter(([k]) => k in (fm?.imports ?? {}))],
+            ['Tables', Object.entries(vals).filter(([k]) => !(k in (fm?.imports ?? {})))],
+          ].map(([section, entries]) =>
+            entries.length ? (
+              <div key={section}>
+                <h4>{section}</h4>
+                {entries.map(([k, v]) => (
+                  <label key={k} className="sg-param">
+                    <span>{k}</span>
+                    {/^\s*[[{]/.test(v) ? <textarea className="pc-input" rows={Math.min(8, v.split('\n').length)} value={v} onChange={(e) => setVals({ ...vals, [k]: e.target.value })} /> : <input className="pc-input" value={v} onChange={(e) => setVals({ ...vals, [k]: e.target.value })} />}
+                  </label>
+                ))}
+              </div>
+            ) : null,
+          )}
           <Check checked={sequence} onChange={setSequence}>
             Test sequence: run BAPI_TRANSACTION_COMMIT after it in the same session
           </Check>

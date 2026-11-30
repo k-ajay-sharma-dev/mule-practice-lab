@@ -1,0 +1,208 @@
+/* Exchange and Design Center skin. Every rule is scoped under .xd-exchange (Exchange root) or .xd-design
+   (Design Center root and API Designer) so nothing leaks into other screens. */
+
+/* the page roots keep the flex layout of the console page */
+.xd-exchange,
+.xd-design:not(.xd-designer) {
+  display: contents;
+}
+
+/* Exchange home: search, then the filter row (Type, Lifecycle state) and Sort by on the right */
+.xd-exchange .xd-find > .pc-input {
+  flex: 1 1 320px;
+  max-width: 560px;
+}
+.xd-exchange .xd-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.xd-exchange .xd-filters > select.pc-input {
+  width: auto;
+  min-width: 140px;
+  border-radius: 16px;
+}
+.xd-exchange .xd-sort {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--pc-dim);
+  font-size: 12px;
+}
+.xd-exchange .xd-sort select.pc-input {
+  width: auto;
+}
+.xd-exchange .xd-count {
+  margin: 0 0 4px;
+  font-size: 12px;
+}
+.xd-exchange .pc-assets {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+.xd-exchange .pc-assets button {
+  border-radius: 6px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+.xd-exchange .pc-assets .xd-type {
+  color: var(--pc-blue);
+  font-weight: 600;
+}
+
+/* asset portal: name and version menu at the top, the page on the left, the asset details pane on the right */
+.xd-exchange .xd-head {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--pc-line);
+}
+.xd-exchange .xd-head-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.xd-exchange .xd-head-name h2 {
+  margin: 0;
+}
+.xd-exchange .xd-head-name select.pc-input {
+  width: auto;
+}
+.xd-exchange .xd-portal-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 240px;
+  gap: 20px;
+  align-items: start;
+}
+.xd-exchange .xd-portal-page {
+  min-width: 0;
+}
+.xd-exchange .xd-details {
+  padding: 12px;
+  border: 1px solid var(--pc-line);
+  border-radius: 4px;
+  background: var(--pc-soft);
+  font-size: 12.5px;
+}
+.xd-exchange .xd-details dl {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 12px;
+}
+.xd-exchange .xd-details dt {
+  margin-top: 6px;
+  color: var(--pc-dim);
+  font-size: 11px;
+  font-weight: 600;
+}
+.xd-exchange .xd-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.xd-exchange .xd-chip {
+  margin: 0 4px 2px 0;
+}
+.xd-exchange .xd-details-title {
+  display: block;
+  margin-bottom: 4px;
+}
+.xd-exchange .xd-versions {
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+.xd-exchange .xd-versions li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.xd-exchange .xd-versions button {
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  color: var(--pc-blue);
+  font: inherit;
+  cursor: pointer;
+}
+.xd-exchange .xd-versions button.on {
+  color: var(--pc-ink);
+  font-weight: 700;
+}
+@container (max-width: 640px) {
+  .xd-exchange .xd-portal-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Design Center: Projects title on the left, Create new on the right */
+.xd-design .xd-projects-bar {
+  align-items: center;
+}
+.xd-design .xd-projects-bar h2 {
+  margin: 0;
+}
+.xd-design .xd-projects-bar .pc-menu {
+  right: 0;
+  left: auto;
+}
+
+/* API Designer: Files, editor, the Documentation pane, then the right-hand tool bar */
+.xd-designer.pc-designer {
+  grid-template-columns: 130px minmax(0, 1fr) minmax(190px, 28%) auto;
+}
+.xd-designer .xd-branch {
+  padding: 1px 8px;
+  border: 1px solid var(--pc-line);
+  border-radius: 10px;
+  font-size: 11px;
+}
+.xd-designer .xd-summary {
+  padding: 1px 8px;
+  border: 1px solid var(--pc-line);
+  border-radius: 3px;
+  color: var(--pc-dim);
+  font-size: 11px;
+}
+.xd-designer .xd-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 4px;
+  border-left: 1px solid var(--pc-line);
+  background: var(--pc-soft);
+}
+.xd-designer .xd-tools button {
+  max-width: 90px;
+  padding: 6px 4px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: none;
+  color: var(--pc-text);
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+}
+.xd-designer .xd-tools button.on {
+  border-color: var(--pc-blue);
+  background: #eaf5fe;
+  color: var(--pc-ink);
+}
+.xd-designer .xd-tools button:disabled {
+  color: #8f95a5;
+  cursor: default;
+}
+.xd-designer .xd-request-url {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .xd-designer.pc-designer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .xd-designer .xd-tools {
+    flex-direction: row;
+    border-top: 1px solid var(--pc-line);
+    border-left: 0;
+  }
+}

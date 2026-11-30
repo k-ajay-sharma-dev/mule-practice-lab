@@ -1,6 +1,8 @@
 // The mail server of the lab: a webmail in the style of Roundcube on top, and the admin pages of the server
 // (accounts, ports and limits, the protocol log) beside it. The tab "In the Mule app" maps the server to the Email
 // connector configuration of each app that uses it. A lab tool: the admin view opens any mailbox without its password.
+// Layout and names follow Roundcube Webmail with its Elastic skin: task menu, folder list, message list, preview.
+import './skins/mail.css'
 import { useEffect, useMemo, useState } from 'react'
 import { mark, stamp, timeText } from '../../lab/platform.js'
 import {
@@ -9,11 +11,19 @@ import {
 } from '../../lab/platform-mailserver.js'
 import { Btn, Check, Field, Input, Note, Select, Tabs } from './parts.jsx'
 
-const TABS = ['Mail', 'Compose', 'Server log', 'Accounts', 'Settings', 'In the Mule app']
+// Roundcube puts Compose first in its task menu, then Mail. The admin pages of the lab follow.
+const TABS = ['Compose', 'Mail', 'Server log', 'Accounts', 'Settings', 'In the Mule app']
 const size = (n) => (n >= MB ? `${(n / MB).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`)
 const has = (m, f) => m.flags.includes(f)
 const folderOrder = (names) => [...SYSTEM_FOLDERS.filter((f) => names.includes(f)), ...names.filter((f) => !SYSTEM_FOLDERS.includes(f)).sort()]
 const nameOf = (from) => String(from ?? '').replace(/<.*>/, '').trim() || String(from ?? '')
+// Roundcube's From/To column shows To in the Sent folder
+const SENT = ['Sent']
+// close the popup menu (a details element) that holds the clicked item
+const closeMenu = (e) => {
+  const d = e.currentTarget.closest('details')
+  if (d) d.open = false
+}
 // sample files the compose page can attach
 const SAMPLES = [
   samplePdf('INV-sample.pdf', 421888),
@@ -49,7 +59,7 @@ export default function MailServer({ state, update }) {
     )
 
   return (
-    <main className="pc-main ms-app">
+    <main className="pc-main ms-app rc-mail">
       <header className="ms-head">
         <div className="ms-brand">
           <b>Brightmart Webmail</b>
@@ -97,9 +107,31 @@ function MailView({ state, update, account, acc }) {
   }
   const flag = (name, on) => msg && update((s) => webFlag(s, account, here, msg.uid, name, on))
 
+  const sent = SENT.includes(here)
+  const pct = acc.quota ? Math.round((used / acc.quota) * 100) : 0
+
   return (
     <div className="ms-mail">
       <nav className="ms-folders" aria-label="Folders">
+        <div className="rc-panehead">
+          <b className="rc-user" title={account}>
+            {account}
+          </b>
+          <details className="rc-menu">
+            <summary title="Folder actions...">Actions</summary>
+            <div className="rc-pop" role="menu" aria-label="Folder actions">
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!list.some((m) => has(m, '\\Deleted'))}
+                onClick={(e) => (update((s) => webExpunge(s, account, here)), closeMenu(e))}
+                title="Expunge: remove the mails marked \Deleted"
+              >
+                Compact
+              </button>
+            </div>
+          </details>
+        </div>
         <ul>
           {names.map((f) => {
             const n = unreadOf(acc.folders[f])
@@ -119,69 +151,61 @@ function MailView({ state, update, account, acc }) {
             Create
           </Btn>
         </form>
-        <div className="ms-quota" title={`${used} of ${acc.quota} bytes`}>
+        <div className="ms-quota" title={`${size(used)} of ${size(acc.quota)} (${used} of ${acc.quota} bytes)`}>
           <span>
-            Quota {size(used)} of {size(acc.quota)}
+            Disk usage {pct}%, {size(used)} of {size(acc.quota)}
           </span>
           <i style={{ width: `${Math.min(100, (used / acc.quota) * 100)}%` }} className={used / acc.quota > 0.9 ? 'full' : ''} />
         </div>
       </nav>
 
       <section className="ms-list" aria-label={`Messages in ${here}`}>
-        <div className="ms-toolbar">
-          <Btn disabled={!msg} onClick={() => flag('\\Seen', !has(msg, '\\Seen'))}>
-            {msg && has(msg, '\\Seen') ? 'Mark as unread' : 'Mark as read'}
-          </Btn>
-          <Btn disabled={!msg} onClick={() => flag('\\Flagged', !has(msg, '\\Flagged'))}>
-            {msg && has(msg, '\\Flagged') ? 'Unflag' : 'Flag'}
-          </Btn>
-          <span className="ms-move">
-            <Select value={moveTo} onChange={setMoveTo} placeholder="Move to..." options={names.filter((f) => f !== here)} aria-label="Move to folder" />
-            <Btn disabled={!msg || !moveTo} onClick={() => (update((s) => webMove(s, account, here, msg.uid, moveTo)), setPick(null), setMoveTo(''))}>
-              Move
-            </Btn>
+        <div className="rc-panehead">
+          <b>{here}</b>
+          <span className="pc-dim">
+            {list.length} {list.length === 1 ? 'message' : 'messages'}
           </span>
-          <Btn disabled={!msg} onClick={() => update((s) => webDelete(s, account, here, msg.uid))}>
-            Delete
-          </Btn>
-          <Btn disabled={!list.some((m) => has(m, '\\Deleted'))} onClick={() => update((s) => webExpunge(s, account, here))} title="Expunge: remove the mails marked \Deleted">
-            Compact
-          </Btn>
         </div>
         <div className="ms-table">
           <table>
             <thead>
               <tr>
-                <th scope="col" aria-label="Flags" />
-                <th scope="col">From</th>
                 <th scope="col">Subject</th>
+                <th scope="col" aria-label="Status" />
+                <th scope="col">{sent ? 'To' : 'From'}</th>
                 <th scope="col">Date</th>
                 <th scope="col">Size</th>
+                <th scope="col" aria-label="Flag" />
+                <th scope="col" aria-label="Attachment" />
               </tr>
             </thead>
             <tbody>
               {list.map((m) => (
-                <tr key={m.uid} className={`${pick === m.uid ? 'on' : ''}${has(m, '\\Seen') ? '' : ' unread'}${has(m, '\\Deleted') ? ' deleted' : ''}`} onClick={() => open(m)}>
-                  <td className="ms-flags">
-                    <span title={has(m, '\\Seen') ? 'Read' : 'Unread'} className={has(m, '\\Seen') ? 'dot' : 'dot new'} />
-                    {has(m, '\\Flagged') && <span title="Flagged">★</span>}
-                    {m.attachments.length > 0 && <span title="Has attachments">📎</span>}
-                    {has(m, '\\Deleted') && <span title="Marked \Deleted">🗑</span>}
-                  </td>
+                <tr
+                  key={m.uid}
+                  className={`${pick === m.uid ? 'on' : ''}${has(m, '\\Seen') ? '' : ' unread'}${has(m, '\\Flagged') ? ' flagged' : ''}${has(m, '\\Deleted') ? ' deleted' : ''}`}
+                  onClick={() => open(m)}
+                >
                   <td>
                     <button type="button" className="ms-open" onClick={(e) => (e.stopPropagation(), open(m))}>
-                      {nameOf(m.from)}
+                      {m.subject || '(no subject)'}
                     </button>
                   </td>
-                  <td>{m.subject || '(no subject)'}</td>
+                  <td className="ms-flags">
+                    <span title={has(m, '\\Seen') ? 'Read' : 'Unread'} className={has(m, '\\Seen') ? 'dot' : 'dot new'} />
+                    {has(m, '\\Deleted') && <span title="Marked \Deleted">🗑</span>}
+                  </td>
+                  <td>{sent ? m.to.map(nameOf).join(', ') : nameOf(m.from)}</td>
                   <td>{stamp(m.date).slice(5, 16)}</td>
                   <td>{size(m.size)}</td>
+                  <td className="ms-flags">{has(m, '\\Flagged') && <span title="Flagged">★</span>}</td>
+                  <td className="ms-flags">{m.attachments.length > 0 && <span title="Has attachments">📎</span>}</td>
                 </tr>
               ))}
               {!list.length && (
                 <tr>
-                  <td colSpan={5} className="pc-empty">
-                    The folder is empty.
+                  <td colSpan={7} className="pc-empty">
+                    No messages found in this mailbox.
                   </td>
                 </tr>
               )}
@@ -192,6 +216,42 @@ function MailView({ state, update, account, acc }) {
       </section>
 
       <article className="ms-view" aria-label="Message">
+        <div className="ms-toolbar rc-toolbar" role="toolbar" aria-label="Message toolbar">
+          <Btn disabled={!msg} onClick={() => update((s) => webDelete(s, account, here, msg.uid))}>
+            Delete
+          </Btn>
+          <details className="rc-menu">
+            <summary title="Mark messages">Mark</summary>
+            <div className="rc-pop" role="menu" aria-label="Mark messages">
+              <button type="button" role="menuitem" disabled={!msg || has(msg, '\\Seen')} onClick={(e) => (flag('\\Seen', true), closeMenu(e))}>
+                Mark as read
+              </button>
+              <button type="button" role="menuitem" disabled={!msg || !has(msg, '\\Seen')} onClick={(e) => (flag('\\Seen', false), closeMenu(e))}>
+                Mark as unread
+              </button>
+              <button type="button" role="menuitem" disabled={!msg || has(msg, '\\Flagged')} onClick={(e) => (flag('\\Flagged', true), closeMenu(e))}>
+                Mark as flagged
+              </button>
+              <button type="button" role="menuitem" disabled={!msg || !has(msg, '\\Flagged')} onClick={(e) => (flag('\\Flagged', false), closeMenu(e))}>
+                Mark as unflagged
+              </button>
+            </div>
+          </details>
+          <details className="rc-menu">
+            <summary title="More actions...">More</summary>
+            <div className="rc-pop" role="menu" aria-label="More actions">
+              <button type="button" role="menuitem" disabled={!msg} onClick={(e) => (setSource(!source), closeMenu(e))}>
+                {source ? 'Hide source' : 'Show source'}
+              </button>
+              <span className="ms-move">
+                <Select value={moveTo} onChange={setMoveTo} placeholder="Move to..." options={names.filter((f) => f !== here)} aria-label="Move to folder" />
+                <Btn disabled={!msg || !moveTo} onClick={(e) => (update((s) => webMove(s, account, here, msg.uid, moveTo)), setPick(null), setMoveTo(''), closeMenu(e))}>
+                  Move
+                </Btn>
+              </span>
+            </div>
+          </details>
+        </div>
         {!msg && <p className="pc-empty">Select a mail to read it.</p>}
         {msg && (
           <>
@@ -209,17 +269,22 @@ function MailView({ state, update, account, acc }) {
               )}
               <dt>Date</dt>
               <dd>{stamp(msg.date)}</dd>
-              <dt>Message-ID</dt>
-              <dd>
-                <code>{msg.messageId}</code>
-              </dd>
-              <dt>Flags</dt>
-              <dd>{msg.flags.length ? msg.flags.join(' ') : 'none'}</dd>
-              <dt>Size</dt>
-              <dd>
-                {size(msg.size)} ({msg.size} bytes, UID {msg.uid})
-              </dd>
             </dl>
+            <details className="rc-allheaders" open>
+              <summary>Headers</summary>
+              <dl className="ms-headers">
+                <dt>Message-ID</dt>
+                <dd>
+                  <code>{msg.messageId}</code>
+                </dd>
+                <dt>Flags</dt>
+                <dd>{msg.flags.length ? msg.flags.join(' ') : 'none'}</dd>
+                <dt>Size</dt>
+                <dd>
+                  {size(msg.size)} ({msg.size} bytes, UID {msg.uid})
+                </dd>
+              </dl>
+            </details>
             {msg.attachments.length > 0 && (
               <ul className="ms-atts" aria-label="Attachments">
                 {msg.attachments.map((a, i) => (
@@ -234,11 +299,6 @@ function MailView({ state, update, account, acc }) {
                 ))}
               </ul>
             )}
-            <div className="ms-viewbar">
-              <Check checked={source} onChange={setSource}>
-                Show source
-              </Check>
-            </div>
             {source ? <pre className="ms-source">{sourceOf(msg)}</pre> : <pre className="ms-body">{msg.text || stripTags(msg.html) || '(no text)'}</pre>}
           </>
         )}
@@ -284,7 +344,8 @@ function Compose({ state, update, account, acc, done }) {
     }
   }
   return (
-    <form className="ms-compose" onSubmit={(e) => (e.preventDefault(), send())}>
+    <form className="ms-compose rc-compose" onSubmit={(e) => (e.preventDefault(), send())}>
+      <h3 className="rc-composehead">Compose</h3>
       <Field label="From">
         <Input value={`${acc.name} <${account}>`} onChange={() => {}} readOnly />
       </Field>
@@ -301,7 +362,8 @@ function Compose({ state, update, account, acc, done }) {
         <textarea className="pc-input ms-text" value={form.text} onChange={(e) => set({ text: e.target.value })} rows={7} />
       </Field>
       <fieldset className="ms-attach">
-        <legend>Attach a sample file</legend>
+        <legend>Options and attachments</legend>
+        <b className="rc-attachhead">Attach a sample file</b>
         {SAMPLES.map((a) => (
           <Check key={a.name} checked={files.includes(a.name)} onChange={(on) => setFiles((f) => (on ? [...f, a.name] : f.filter((x) => x !== a.name)))}>
             {a.name}, {a.contentType}, {size(a.size)} ({size(encodedSize(a))} in {a.encoding})

@@ -1,0 +1,107 @@
+/* Workday tenant skin (Workday.jsx). Colours are the Workday Canvas palette (@workday/canvas-colors-web):
+   blueberry 400 #0875e1 and 500 #005cb9, soap 100 to 500, licorice 300 and 500, cinnamon 500, green apple 600, cantaloupe 600.
+   Every rule is scoped under .wd-skin, the main area of the Workday screen, so nothing reaches other screens. */
+.wd-skin {
+  --wd-blue: #005cb9;
+  --wd-primary: #0875e1;
+  --wd-line: #dfe2e6;
+  --wd-soft: #f6f7f8;
+  --wd-dim: #5e6a75;
+  --wd-ink: #333d47;
+  background: #f6f7f8;
+  color: var(--wd-ink);
+}
+
+/* cards and form groups on the soap page background */
+.wd-skin .wd-card,
+.wd-skin .wd-tile {
+  border-color: var(--wd-line);
+  background: #fff;
+}
+.wd-skin .wd-fields {
+  border-color: var(--wd-line);
+  background: #fff;
+}
+
+/* primary buttons in blueberry */
+.wd-skin .pc-btn-primary {
+  border-color: var(--wd-primary);
+  background: var(--wd-primary);
+}
+.wd-skin .pc-btn-primary:hover:enabled {
+  border-color: var(--wd-blue);
+  background: var(--wd-blue);
+}
+.wd-skin .pc-btn {
+  border-color: #ced3d9;
+}
+
+/* tabs of the worker profile and of Edit Custom Report: left aligned, underlined in blueberry */
+.wd-skin .pc-tabs-line {
+  border-bottom-color: var(--wd-line);
+}
+.wd-skin .pc-tabs-line button {
+  flex: 0 0 auto;
+  color: var(--wd-dim);
+}
+.wd-skin .pc-tabs-line button.on {
+  border-bottom-color: var(--wd-primary);
+  color: var(--wd-ink);
+}
+
+/* tables: soap header row */
+.wd-skin .pc-table th {
+  border-bottom: 1px solid #ced3d9;
+  background: #f0f1f2;
+  color: var(--wd-ink);
+}
+.wd-skin .pc-table-box {
+  border: 1px solid var(--wd-line);
+  border-radius: 4px;
+  background: #fff;
+}
+
+/* status colours */
+.wd-skin .wd-good {
+  background: #e8f4ec;
+  color: #217a37;
+}
+.wd-skin .wd-wait {
+  background: #fff3e0;
+  color: #c06c00;
+}
+.wd-skin .wd-tag.wd-bad {
+  background: #fdeceb;
+  color: #de2e21;
+}
+.wd-skin td.wd-bad,
+.wd-skin .wd-err {
+  color: #de2e21;
+}
+.wd-skin .wd-ok {
+  color: #217a37;
+}
+
+/* the report header of Edit Custom Report: Report Name, Report Type, Data Source, Owner */
+.wd-skin .wd-head {
+  margin: 4px 0 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--wd-line);
+  border-radius: 4px;
+  background: #fff;
+}
+
+/* Share tab: the sharing choices one under the other */
+.wd-skin .wd-fields.wd-one {
+  grid-template-columns: 1fr;
+}
+.wd-skin .wd-radio {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+  cursor: pointer;
+}
+.wd-skin .wd-row small {
+  align-self: center;
+}

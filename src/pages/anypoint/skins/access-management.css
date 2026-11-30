@@ -1,0 +1,17 @@
+/* Access Management skin: scoped to the main area of the Access Management screen (.am-skin). */
+
+/* the Name and Username columns of the Users list both open the user, as in the product */
+.am-skin .am-userlink {
+  font-weight: 600;
+}
+
+/* the read only Settings tab of a user or a team */
+.am-skin .am-settings {
+  margin-top: 12px;
+  max-width: 640px;
+}
+
+/* the Type column of the audit log stays on one line */
+.am-skin .am-objtype {
+  white-space: nowrap;
+}

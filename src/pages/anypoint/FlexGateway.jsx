@@ -10,6 +10,7 @@ import {
 } from '../../lab/platform-flex.js'
 import { policyByType } from '../../lab/policies.js'
 import { Btn, Check, Copy, Errors, Field, Input, Link, Note, Select, SideNav, Table, Tabs } from './parts.jsx'
+import './skins/runtimes.css'
 
 const TABS = ['Overview', 'APIs', 'Logs', 'Host network']
 const SEEN = { APIs: 'flex-apis', Logs: 'flex-logs', 'Host network': 'flex-net' }
@@ -31,8 +32,8 @@ export default function FlexGateway({ state, update, place, go, openEnv }) {
   const gw = place.gateway ? gatewayOf(view, place.gateway) : null
   return (
     <>
-      <SideNav env={state.env} onEnv={openEnv} items={[{ title: 'Runtime Manager' }, ['Flex Gateways', 'Flex Gateways'], ['Add a Flex Gateway', 'Add a Flex Gateway']]} value={gw ? 'Flex Gateways' : page} onPick={(p) => go({ page: p, gateway: null })} />
-      <main className="pc-main">
+      <SideNav env={state.env} onEnv={openEnv} items={[{ title: 'Runtime Manager' }, ['Flex Gateways', 'Flex Gateways']]} value="Flex Gateways" onPick={(p) => go({ page: p, gateway: null })} />
+      <main className="pc-main rt-skin">
         {readOnly && <Note>This lab does not use Flex Gateway. The page shows the gateway of the practice console and cannot be changed here.</Note>}
         {gw ? (
           <GatewayPage key={gw.name} state={view} gw={gw} tab={place.tab ?? 'Overview'} readOnly={readOnly} update={update} go={go} />
@@ -50,26 +51,37 @@ const GOOD = ['Connected', 'In sync', 'active', 'Allowed']
 const BAD = ['Disconnected', 'inactive', 'Blocked']
 const Status = ({ value }) => <span className={`fx-status ${GOOD.includes(value) ? 'fx-good' : BAD.includes(value) ? 'fx-bad' : 'fx-idle'}`}>{value}</span>
 
+// a replica counts as connected when it reported in the last two minutes and the gateway is connected
+const replicaUp = (state, gw, r) => state.clock - r.seen <= 2 * 60000 && gw.status === 'Connected'
+
 function GatewayList({ state, go }) {
-  const list = gatewaysOf(state)
+  const all = gatewaysOf(state)
+  const [status, setStatus] = useState('')
+  const statusOf = (g) => (g.mode === 'Connected' ? g.status : 'Local')
+  const statuses = [...new Set(all.map(statusOf))]
+  const list = status ? all.filter((g) => statusOf(g) === status) : all
   return (
     <>
       <div className="pc-title">
         <h2>Flex Gateways</h2>
       </div>
-      <div className="pc-bar">
+      <p className="pc-dim">Self-managed gateways that run on your own Linux hosts, Docker or Kubernetes. In Connected Mode a gateway gets its APIs and policies from API Manager and reports to Runtime Manager.</p>
+      <div className="rt-toolbar">
+        <Select value={status} onChange={setStatus} options={[['', 'Any Status'], ...statuses.map((x) => [x, x])]} aria-label="Status" />
         <Btn kind="primary" onClick={() => go({ page: 'Add a Flex Gateway' })}>
           + Add Gateway
         </Btn>
       </div>
-      <p className="pc-dim">Self-managed gateways that run on your own Linux hosts, Docker or Kubernetes. In Connected Mode a gateway gets its APIs and policies from API Manager and reports to Runtime Manager.</p>
       <Table
         heads={['Name', 'Status', 'Mode', 'Platform', 'Version', 'Replicas', 'Last seen', 'APIs']}
-        empty={`No Flex Gateways in ${state.env}.`}
+        empty={status ? `No Flex Gateways with the status ${status}.` : `No Flex Gateways in ${state.env}.`}
         rows={list.map((g) => (
           <tr key={g.name}>
             <td>
               <Link onClick={() => go({ gateway: g.name, tab: 'Overview' })}>{g.name}</Link>
+              <small className="rt-count">
+                {g.replicas.filter((r) => replicaUp(state, g, r)).length} connected {g.replicas.filter((r) => replicaUp(state, g, r)).length === 1 ? 'replica' : 'replicas'}
+              </small>
             </td>
             <td>
               <Status value={g.mode === 'Connected' ? g.status : 'Local'} />
@@ -96,11 +108,11 @@ function AddGateway({ state, go }) {
   const n = name.trim() || 'my-gateway'
   return (
     <>
-      <p className="pc-dim">
-        <Link onClick={() => go({ page: 'Flex Gateways' })}>Flex Gateways</Link> / Add a Flex Gateway
+      <p className="pc-crumb">
+        <Link onClick={() => go({ page: 'Flex Gateways' })}>Flex Gateways</Link> / Add Gateway
       </p>
       <div className="pc-title">
-        <h2>Add a Flex Gateway</h2>
+        <h2>Add Gateway</h2>
       </div>
       <p className="pc-dim">Install Flex Gateway on your host, then register it with the command below. The registration writes registration.yaml and the certificates of the gateway to the output directory. Run the commands on your host; the lab does not run them.</p>
       <Field label="Gateway name" hint="The name Runtime Manager shows">
@@ -109,7 +121,8 @@ function AddGateway({ state, go }) {
       <Tabs tabs={['Linux', 'Docker', 'Local Mode']} value={tab} onChange={setTab} />
       {tab !== 'Local Mode' ? (
         <>
-          <h3 className="pc-h3">{tab === 'Linux' ? 'Install on Ubuntu and register in Connected Mode' : 'Run in a container and register in Connected Mode'}</h3>
+          <h3 className="pc-h3">Register your gateway</h3>
+          <p className="pc-dim">{tab === 'Linux' ? 'Install on Ubuntu and register in Connected Mode.' : 'Run in a container and register in Connected Mode.'}</p>
           <ol className="fx-steps">
             {installCommands(n, tab).map((c, i) => (
               <li key={i}>
@@ -153,14 +166,14 @@ function GatewayPage({ state, gw, tab, readOnly, update, go }) {
   const props = { state, gw, readOnly, update, go }
   return (
     <>
-      <p className="pc-dim">
+      <p className="pc-crumb">
         <Link onClick={() => go({ gateway: null, page: 'Flex Gateways' })}>Flex Gateways</Link> / {gw.name}
       </p>
       <div className="pc-title">
         <h2>{gw.name}</h2>
         <Status value={gw.status} />
       </div>
-      <p className="pc-dim">
+      <p className="pc-dim rt-sub">
         {gw.mode} Mode, {gw.platform}, Flex Gateway {gw.version}, {state.env}.
       </p>
       <Tabs tabs={TABS} value={tab} onChange={(t) => go({ gateway: gw.name, tab: t })} />
@@ -207,7 +220,7 @@ function Overview({ state, gw, readOnly, update }) {
             <td className="pc-mono">{r.id}</td>
             <td className="pc-mono">{r.ip}</td>
             <td>
-              <Status value={state.clock - r.seen <= 2 * 60000 && gw.status === 'Connected' ? 'Connected' : 'Disconnected'} />
+              <Status value={replicaUp(state, gw, r) ? 'Connected' : 'Disconnected'} />
             </td>
             <td>{r.seen ? `${stamp(r.seen)} (${ago(state.clock, r.seen)})` : 'Never'}</td>
           </tr>
@@ -274,6 +287,7 @@ function Apis({ state, gw, readOnly, update, go }) {
                 <Link onClick={() => go({ product: 'API Manager', api: a.id, tab: 'Policies' })}>{a.name}</Link> ({a.id})
               </h3>
               <Status value={same ? 'In sync' : 'Pending'} />
+              <Link onClick={() => go({ product: 'API Manager', api: a.id, tab: 'Policies' })}>View details</Link>
             </div>
             <dl className="pc-facts">
               <dt>Listener</dt>

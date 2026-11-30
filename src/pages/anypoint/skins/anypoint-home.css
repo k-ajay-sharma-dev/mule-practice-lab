@@ -1,0 +1,22 @@
+/* Anypoint Platform home, top bar and product menu.
+   Every rule is scoped to the classes this skin adds in AnypointConsole.jsx (ap-top, ap-drawer, ap-home). */
+
+/* the product menu opens from the top left and starts with the Anypoint Platform link that goes back home */
+.ap-drawer > .ap-drawer-home {
+  margin-bottom: 4px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--pc-line);
+  font-weight: 600;
+}
+
+/* the business group name and the initials circle sit at the top right */
+.ap-top .ap-top-org {
+  padding: 3px 8px;
+  border: 1px solid var(--pc-line);
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.ap-top .ap-top-me {
+  cursor: default;
+}

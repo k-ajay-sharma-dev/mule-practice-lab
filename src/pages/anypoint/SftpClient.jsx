@@ -2,6 +2,7 @@
 // It is a lab tool: the client part looks like a file transfer client, and the server part (users, rights, keys,
 // passive ports, host key, stop and start, server log) is what an administrator of the server would see.
 import { useEffect, useMemo, useRef, useState } from 'react'
+import './skins/sftp.css'
 import { mark, stamp } from '../../lab/platform.js'
 import {
   addServerUser, ASCII_EXT, clientDo, entriesOf, finishWrite, fingerprint, isBinary, knownHostsLine, lockServerUser, loginError, newUserKey, norm, parseError, pasvReply, PORTS, putFile, putLocal,
@@ -185,8 +186,13 @@ export default function SftpClient({ state, update }) {
   const known = state.systems.local.knownHosts ?? {}
 
   return (
-    <main className="pc-main sy-fz">
-      <div className="sy-fz-head">
+    <main className="pc-main sy-fz fz-skin">
+      <div className="sy-fz-head fz-toolbar" role="toolbar" aria-label="Toolbar">
+        <Btn aria-expanded={siteManager} onClick={() => setSiteManager(!siteManager)}>
+          Site Manager
+        </Btn>
+        {session && <Btn onClick={disconnect}>Disconnect</Btn>}
+        <span className="fz-toolbar-sep" aria-hidden="true" />
         <b>{session ? `${session.auth.user}@${session.host}` : 'Not connected'}</b>
         <span className="pc-dim">File transfer client. A lab tool in the style of FileZilla.</span>
       </div>
@@ -218,10 +224,6 @@ export default function SftpClient({ state, update }) {
         <div className="sy-fz-go">
           <Btn kind="primary" type="submit">
             Quickconnect
-          </Btn>
-          {session && <Btn onClick={disconnect}>Disconnect</Btn>}
-          <Btn aria-expanded={siteManager} onClick={() => setSiteManager(!siteManager)}>
-            Site Manager
           </Btn>
         </div>
       </form>
@@ -508,17 +510,40 @@ export default function SftpClient({ state, update }) {
 
       <section className="sy-fz-bottom" aria-label="Transfer queue and server">
         <Tabs tabs={['Queued files', 'Failed transfers', 'Successful transfers', 'Server', 'In the Mule app']} value={bottom} onChange={setBottom} />
-        {bottom === 'Queued files' && <p className="pc-dim">No files in the queue. A lab transfer ends at once.</p>}
+        {bottom === 'Queued files' && (
+          <div className="sy-fz-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Server/Local file</th>
+                  <th>Direction</th>
+                  <th>Remote file</th>
+                  <th>Size</th>
+                  <th>Priority</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td colSpan={6} className="pc-dim">
+                    No files in the queue. A lab transfer ends at once.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
         {(bottom === 'Failed transfers' || bottom === 'Successful transfers') && (
           <div className="sy-fz-table">
             <table>
               <thead>
                 <tr>
-                  <th>Time</th>
                   <th>Server/Local file</th>
                   <th>Direction</th>
                   <th>Remote file</th>
                   <th>Size</th>
+                  <th>Priority</th>
+                  <th>Time</th>
                   <th>Reason</th>
                 </tr>
               </thead>
@@ -529,16 +554,19 @@ export default function SftpClient({ state, update }) {
                   .reverse()
                   .map((x) => (
                     <tr key={x.id}>
-                      <td>{stamp(x.t)}</td>
                       <td>
                         {x.user ? `${x.user}@` : ''}
                         {x.host}
                         <br />
                         <small>{x.local}</small>
                       </td>
-                      <td>{x.direction === 'upload' ? '→→' : '←←'}</td>
+                      <td className="pc-mono" title={x.direction === 'upload' ? 'Upload' : 'Download'}>
+                        {x.direction === 'upload' ? '-->>' : '<<--'}
+                      </td>
                       <td>{x.remote}</td>
                       <td>{x.size !== undefined ? size(x.size) : ''}</td>
+                      <td>Normal</td>
+                      <td>{stamp(x.t)}</td>
                       <td>{x.error ?? ''}</td>
                     </tr>
                   ))}

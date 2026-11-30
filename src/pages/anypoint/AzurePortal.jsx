@@ -7,6 +7,7 @@ import {
   removeFile, removeShare, sasState, secretUri, setNetwork, setSecretVersion, setSystemUp, setTier, setVaultAccess, setVaultModel, setVaultRoles, TIERS, VAULT_PERMS, VAULT_ROLES,
 } from '../../lab/platform-systems.js'
 import { Check, Copy, Input, Select } from './parts.jsx'
+import './skins/azure-storage.css'
 
 const MIN = 60000
 const DAY = 24 * 60 * MIN
@@ -153,12 +154,13 @@ const Row = ({ label, group, children }) =>
     </label>
   )
 const Info = ({ children, kind = 'info' }) => <p className={`sy-az-info ${kind}`}>{children}</p>
-function Masked({ value, label = 'Show' }) {
-  const [show, setShow] = useState(false)
+function Masked({ value, label = 'Show', reveal = false }) {
+  const [own, setShow] = useState(false)
+  const show = reveal || own
   return (
     <span className="sy-az-masked">
       <code>{show ? value : '•'.repeat(Math.min(24, Math.max(8, String(value).length)))}</code>
-      <ABtn onClick={() => setShow(!show)}>{show ? 'Hide' : label}</ABtn>
+      {!reveal && <ABtn onClick={() => setShow(!show)}>{show ? 'Hide' : label}</ABtn>}
       <Copy text={value} />
     </span>
   )
@@ -209,16 +211,20 @@ function Networking({ x, onSave, kind }) {
           Discard
         </CBtn>
       </Cmd>
-      <h3 className="sy-az-h3">Public network access</h3>
+      {kind === 'vault' && <h3 className="sy-az-h3 sy-az-tab">Firewalls and virtual networks</h3>}
+      <h3 className="sy-az-h3">{kind === 'vault' ? 'Allow access from' : 'Public network access'}</h3>
       <div className="sy-az-radios" role="radiogroup">
-        {[['All networks', 'Enabled from all networks'], ['Selected networks', 'Enabled from selected virtual networks and IP addresses'], ['Disabled', 'Disabled']].map(([v, label]) => (
+        {(kind === 'vault'
+          ? [['All networks', 'Enabled from all networks'], ['Selected networks', 'Allow public access from specific virtual networks and IP addresses'], ['Disabled', 'Disable public access']]
+          : [['All networks', 'Enabled from all networks'], ['Selected networks', 'Enabled from selected virtual networks and IP addresses'], ['Disabled', 'Disabled']]
+        ).map(([v, label]) => (
           <label key={v}>
             <input type="radio" name={`net-${kind}`} checked={mode === v} onChange={() => setMode(v)} /> {label}
           </label>
         ))}
       </div>
       {mode === 'Selected networks' && (
-        <Row label="Firewall: address range">
+        <Row label={kind === 'vault' ? 'Firewall: IPv4 address or CIDR' : 'Firewall: address range'}>
           <Input value={ips} onChange={setIps} placeholder="IP address or CIDR, such as 203.0.113.24" />
         </Row>
       )}
@@ -305,6 +311,7 @@ function StorageOverview({ acc, update }) {
           {acc.up ? 'Make unavailable (lab)' : 'Make available (lab)'}
         </CBtn>
       </Cmd>
+      <h3 className="sy-az-h3 sy-az-section">Essentials</h3>
       <Essentials
         items={[
           ['Resource group', 'brightmart-integration-rg'], ['Location', acc.region], ['Subscription', 'Brightmart Lab'], ['Status', acc.up ? 'Primary: Available' : 'Primary: Unavailable (lab outage)'],
@@ -374,7 +381,7 @@ function Containers({ state, update, acc, open }) {
             <Input value={adding.name} onChange={(v) => setAdding({ ...adding, name: v })} placeholder="lowercase letters, numbers and hyphens" />
           </Row>
           <Row label="Anonymous access level">
-            <Select value={adding.access} onChange={(v) => setAdding({ ...adding, access: v })} options={['Private', 'Blob', 'Container']} />
+            <Select value={adding.access} onChange={(v) => setAdding({ ...adding, access: v })} options={[['Private', 'Private (no anonymous access)'], 'Blob', 'Container']} />
           </Row>
           <Info>Private means no anonymous access. Callers then need an account key, a SAS or an identity with a role.</Info>
         </Pane>
@@ -408,7 +415,7 @@ function Container({ state, update, acc, name }) {
       </header>
       <div className="sy-az-page">
         <Cmd>
-          <CBtn icon="⇪" onClick={() => setUpload({ name: '', content: '', local: '', tier: 'Hot', overwrite: false, error: null })}>
+          <CBtn icon="⇪" onClick={() => setUpload({ name: '', content: '', local: '', tier: 'Hot', folder: '', overwrite: false, error: null })}>
             Upload
           </CBtn>
           <CBtn icon="🗑" disabled={!picked.length} onClick={() => { picked.forEach((p) => update((s) => removeFile(s, target, p))); setPicked([]) }}>
@@ -463,7 +470,8 @@ function Container({ state, update, acc, name }) {
               primary
               disabled={!upload.name.trim()}
               onClick={() => {
-                const path = `${prefix ? `${prefix}/` : ''}${upload.name.trim()}`
+                const sub = (upload.folder ?? '').trim().replace(/^\/+|\/+$/g, '')
+                const path = `${prefix ? `${prefix}/` : ''}${sub ? `${sub}/` : ''}${upload.name.trim()}`
                 if (c.blobs[path] && !upload.overwrite) return setUpload({ ...upload, error: '1 blob already exists. Select Overwrite if files already exist.' })
                 const content = upload.local ? state.systems.local.files[upload.local]?.content ?? '' : upload.content
                 update((s) => putFile(s, target, path, content, { tier: upload.tier, ...(upload.local && { size: state.systems.local.files[upload.local].size }) }))
@@ -485,12 +493,16 @@ function Container({ state, update, acc, name }) {
               <textarea className="pc-input pc-mono" rows={4} value={upload.content} onChange={(e) => setUpload({ ...upload, content: e.target.value })} />
             </Row>
           )}
-          <Row label="Access tier">
-            <Select value={upload.tier} onChange={(v) => setUpload({ ...upload, tier: v })} options={TIERS} />
-          </Row>
           <Check checked={upload.overwrite} onChange={(v) => setUpload({ ...upload, overwrite: v })}>
             Overwrite if files already exist
           </Check>
+          <h3 className="sy-az-h3 sy-az-section">Advanced</h3>
+          <Row label="Access tier">
+            <Select value={upload.tier} onChange={(v) => setUpload({ ...upload, tier: v })} options={TIERS} />
+          </Row>
+          <Row label="Upload to folder">
+            <Input value={upload.folder} onChange={(v) => setUpload({ ...upload, folder: v })} placeholder="Leave empty for the current folder" />
+          </Row>
           {upload.error && <Info kind="bad">{upload.error}</Info>}
         </Pane>
       )}
@@ -718,8 +730,17 @@ function Share({ state, update, acc, name }) {
 }
 
 function AccessKeys({ acc, update }) {
+  const [shown, setShown] = useState(false)
   return (
     <>
+      <Cmd>
+        <CBtn icon="⏰" disabled title="Not part of the lab">
+          Set rotation reminder
+        </CBtn>
+        <CBtn icon="👁" aria-pressed={shown} onClick={() => setShown(!shown)}>
+          {shown ? 'Hide keys' : 'Show keys'}
+        </CBtn>
+      </Cmd>
       <Info>Access keys give full access to the account. Rotate one key at a time: move apps to key2, rotate key1, then move them back. A SAS signed with a key stops working when that key is rotated.</Info>
       <Row label="Storage account name" group>
         <code>{acc.account}</code>
@@ -728,14 +749,14 @@ function AccessKeys({ acc, update }) {
         <div key={k} className="sy-az-key">
           <div className="sy-az-keyhead">
             <b>{k}</b>
-            <ABtn onClick={() => update((s) => regenerateKey(s, acc.account, k))}>Rotate key</ABtn>
+            <ABtn onClick={() => update((s) => regenerateKey(s, acc.account, k))}>Regenerate</ABtn>
             <span className="sy-az-dim">Last rotated: {acc.keysRotated[k] ? azTime(acc.keysRotated[k]) : 'never'}</span>
           </div>
           <Row label="Key" group>
-            <Masked value={acc.keys[k]} />
+            <Masked value={acc.keys[k]} reveal={shown} />
           </Row>
           <Row label="Connection string" group>
-            <Masked value={connectionString(acc, k)} />
+            <Masked value={connectionString(acc, k)} reveal={shown} />
           </Row>
         </div>
       ))}
@@ -980,6 +1001,11 @@ function SecretForm({ state, update, v, form, setForm, fixedName }) {
       }
     >
       {!fixedName && (
+        <Row label="Upload options">
+          <Select value="Manual" onChange={() => {}} options={['Manual']} />
+        </Row>
+      )}
+      {!fixedName && (
         <Row label="Name">
           <Input value={form.name} onChange={(val) => set({ name: val })} placeholder="letters, numbers and hyphens" />
         </Row>
@@ -1141,11 +1167,7 @@ function Policies({ state, update, v }) {
             </ABtn>
           }
         >
-          {edit.isNew && (
-            <Row label="Principal">
-              <Select value={edit.principal} onChange={(p) => setEdit({ ...edit, principal: p })} placeholder="Select an app identity" options={principals(state, v)} />
-            </Row>
-          )}
+          <h3 className="sy-az-h3 sy-az-section">Permissions</h3>
           <Row label="Secret permissions" group>
             <div className="sy-az-checks">
               {VAULT_PERMS.map((p) => (
@@ -1155,6 +1177,20 @@ function Policies({ state, update, v }) {
               ))}
             </div>
           </Row>
+          <h3 className="sy-az-h3 sy-az-section">Principal</h3>
+          {edit.isNew ? (
+            <Row label="Principal">
+              <Select value={edit.principal} onChange={(p) => setEdit({ ...edit, principal: p })} placeholder="Select an app identity" options={principals(state, v)} />
+            </Row>
+          ) : (
+            <Row label="Principal" group>
+              <span>{edit.principal}</span>
+            </Row>
+          )}
+          <h3 className="sy-az-h3 sy-az-section">Review + create</h3>
+          <p className="sy-az-dim sy-az-review">
+            {edit.principal.trim() || 'No principal selected'}: secret permissions {edit.perms.length ? edit.perms.map(cap).join(', ') : 'none'}.
+          </p>
         </Pane>
       )}
     </>

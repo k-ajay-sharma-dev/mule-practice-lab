@@ -1,0 +1,30 @@
+/* Runtime Manager skin: scoped to the main area of the Runtime Manager screen (.rm-skin). */
+
+/* Settings and Deploy Application: the Runtime, Ingress, Properties and Monitoring tabs sit on one line above the form */
+.rm-skin .pc-tabs-line {
+  margin-top: 16px;
+  margin-bottom: 12px;
+}
+
+/* section labels of a settings tab (Runtime version, Replicas, Logging) read as headings */
+.rm-skin .pc-split > b {
+  font-weight: 600;
+  color: var(--pc-ink);
+}
+
+/* the log level of the Monitoring tab is shown, not changed */
+.rm-skin .pc-split select[disabled] {
+  max-width: 160px;
+}
+
+/* Deploy Application: the page title sits above the name, file and target fields */
+.rm-skin > h2 {
+  margin-bottom: 12px;
+}
+
+/* the Deploy Application and Apply Changes footer is separated from the tab content */
+.rm-skin .pc-foot {
+  border-top: 1px solid var(--pc-line);
+  padding-top: 12px;
+  margin-top: 16px;
+}

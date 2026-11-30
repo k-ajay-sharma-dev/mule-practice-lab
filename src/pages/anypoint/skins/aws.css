@@ -1,0 +1,116 @@
+/* AWS console skin: scoped to the AWS screen (.aws-skin). Each service has a left navigation pane, as the S3, SQS, SNS,
+   IAM, KMS and CloudTrail consoles do, and its pages sit next to it. */
+
+/* the left navigation pane of each service */
+.aws-skin .aws-shell {
+  margin: -14px -18px -24px;
+  min-height: 100%;
+}
+.aws-skin .aws-side {
+  background: #fff;
+  padding: 14px 0;
+}
+.aws-skin .aws-side b {
+  padding: 4px 18px 10px;
+  font-size: 16px;
+}
+.aws-skin .aws-side button {
+  padding: 6px 18px;
+}
+.aws-skin .aws-side button.on {
+  color: var(--aws-blue);
+}
+.aws-skin .aws-shell > .aws-main {
+  padding: 14px 18px 24px 2px;
+}
+
+/* a short line that spans the whole row of a grid form */
+.aws-skin .aws-grid > .aws-wide-row {
+  grid-column: 1 / -1;
+  margin: 4px 0 0;
+  font-weight: 700;
+}
+
+/* container headers: the title and its buttons on one line, with a rule under it */
+.aws-skin .aws-card > .aws-head:first-child,
+.aws-skin .aws-card > h3:first-child {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--aws-line);
+  margin-bottom: 10px;
+}
+
+/* the Add permissions button and its menu */
+.aws-skin .aws-menu-box {
+  position: relative;
+}
+.aws-skin .aws-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 5;
+  display: grid;
+  min-width: 190px;
+  padding: 4px 0;
+  background: #fff;
+  border: 1px solid var(--aws-line);
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0, 28, 36, 0.18);
+}
+.aws-skin .aws-menu button {
+  padding: 7px 14px;
+  border: 0;
+  background: none;
+  text-align: left;
+  font: inherit;
+  color: var(--aws-ink);
+  cursor: pointer;
+}
+.aws-skin .aws-menu button:hover,
+.aws-skin .aws-menu button:focus-visible {
+  background: #f2f8fd;
+  color: var(--aws-blue);
+}
+
+/* status indicators: green for Active, grey for Inactive */
+.aws-skin .aws-status {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.aws-skin .aws-status.aws-on {
+  color: var(--aws-green);
+}
+.aws-skin .aws-status.aws-off {
+  color: var(--aws-dim);
+}
+.aws-skin .aws-keyid {
+  display: block;
+  white-space: nowrap;
+}
+.aws-skin .aws-keyid code {
+  font-size: 12px;
+}
+
+/* the Actions menu of an access key stays compact */
+.aws-skin td > select.pc-input {
+  width: auto;
+  min-width: 120px;
+}
+
+@media (max-width: 760px) {
+  .aws-skin .aws-shell {
+    margin: -10px -10px -24px;
+  }
+  .aws-skin .aws-shell > .aws-main {
+    padding: 10px;
+  }
+  .aws-skin .aws-side {
+    padding: 6px 4px;
+  }
+  .aws-skin .aws-keyid {
+    white-space: normal;
+  }
+  .aws-skin .aws-menu {
+    left: 0;
+    right: auto;
+  }
+}

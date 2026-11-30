@@ -1,0 +1,15 @@
+/* Azure Service Bus screen (ServiceBus.jsx). Every rule is scoped under .sb-skin, the class on the page root. */
+
+/* the Peek Mode / Receive Mode dropdown of Service Bus Explorer */
+.sb-skin .sb-mode { padding: 0 6px 0 0; }
+.sb-skin .sb-mode .pc-input { width: auto; min-width: 140px; }
+
+/* the subscription dropdown on a topic's Service Bus Explorer */
+.sb-skin .sb-count select.pc-input { width: auto; min-width: 180px; }
+
+/* the Receive mode choice in the Receive messages pane */
+.sb-skin .sb-radios { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.sb-skin .sb-radios label { display: inline-flex; gap: 6px; align-items: center; }
+
+/* the Filters section on a subscription's Overview */
+.sb-skin .sb-filters { margin-top: 16px; padding-top: 4px; border-top: 1px solid var(--az-line); }

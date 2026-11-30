@@ -3,17 +3,19 @@ import CodeEditor from '../../components/CodeEditor.jsx'
 import { createProject, dayText, mark, mockCall, projectRaml, publish, ramlErrors, saveProject, slug } from '../../lab/platform.js'
 import { parseRaml } from '../../raml/parse.js'
 import { Btn, Errors, Field, Input, Link, Modal, Radios, Select, SideNav, Table } from './parts.jsx'
+import './skins/exchange-design.css'
 
 export default function DesignCenter({ state, update, place, go }) {
   const project = state.projects.find((p) => p.id === place.project)
   if (project) return <Designer key={project.id} project={project} state={state} update={update} go={go} />
   return (
-    <>
+    // the root keeps the layout of the console (display: contents) and scopes the skin of Design Center
+    <div className="xd-design">
       <SideNav items={[['All projects', 'All projects'], ['Shared with me', 'Shared with me', true]]} value="All projects" onPick={() => {}} />
       <main className="pc-main">
         <Projects state={state} update={update} go={go} />
       </main>
-    </>
+    </div>
   )
 }
 
@@ -23,7 +25,9 @@ function Projects({ state, update, go }) {
   const taken = state.projects.some((p) => p.name.toLowerCase() === name?.trim().toLowerCase())
   return (
     <>
-      <div className="pc-bar">
+      <div className="pc-bar xd-projects-bar">
+        <h2>Projects</h2>
+        <span className="pc-grow" />
         <div className="pc-drop">
           <Btn kind="primary" aria-expanded={menu} onClick={() => setMenu(!menu)}>
             Create new ▾
@@ -42,7 +46,6 @@ function Projects({ state, update, go }) {
           )}
         </div>
       </div>
-      <h2>API Projects</h2>
       <Table
         heads={['Name', 'Project Type', 'Updated', 'Published']}
         empty="No projects yet."
@@ -101,11 +104,11 @@ function Designer({ project, state, update, go }) {
   const model = useMemo(() => (errors.length ? null : parseRaml(raml).model), [raml, errors])
 
   return (
-    <div className="pc-designer">
+    <div className="pc-designer xd-design xd-designer">
       <div className="pc-design-bar">
         <Link onClick={() => { keep(); go({}) }}>← Projects</Link>
         <b className="pc-grow">{project.name}</b>
-        <span className="pc-dim">master</span>
+        <span className="pc-dim xd-branch" title="Branch">master</span>
         <Btn kind="primary" onClick={() => { keep(); setPublishing(true) }}>
           Publish
         </Btn>
@@ -123,7 +126,7 @@ function Designer({ project, state, update, go }) {
         <div className="pc-editor-box">
           <CodeEditor light language="yaml" value={raml} onChange={setRaml} />
         </div>
-        <div className={`pc-problems${errors.length ? ' bad' : ''}`} role="status">
+        <div className={`pc-problems${errors.length ? ' bad' : ''}`} role="status" title="Project Errors">
           {errors.length === 0 ? 'No problems' : `${errors.length} problem${errors.length === 1 ? '' : 's'}. Line ${errors[0].line}: ${errors[0].message}`}
         </div>
         <div className="pc-shelf">
@@ -138,6 +141,15 @@ function Designer({ project, state, update, go }) {
         </div>
       </section>
       <Console raml={raml} model={model} project={project} update={update} />
+      {/* the right-hand tool bar: Documentation is the pane on its left */}
+      <nav className="xd-tools" aria-label="Tool bar">
+        <button type="button" className="on" aria-pressed="true" title="Documentation">
+          Documentation
+        </button>
+        <button type="button" disabled title="Not part of the lab">
+          Mocking Service Configuration
+        </button>
+      </nav>
       {publishing && <Publish project={{ ...project, raml }} state={state} update={update} model={model} onClose={() => setPublishing(false)} go={go} />}
     </div>
   )
@@ -150,6 +162,7 @@ function Console({ raml, model, project, update }) {
     <aside className="pc-console" aria-label="Documentation">
       <div className="pc-console-head">
         <b className="pc-grow">Documentation</b>
+        <span className="xd-summary">Summary</span>
         <label className="pc-switch">
           <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} /> Mocking service
         </label>
@@ -179,12 +192,12 @@ function Console({ raml, model, project, update }) {
           ))}
         </>
       )}
-      {open && model && <TryIt key={`${open.method}${open.path}`} raml={raml} open={open} on={on} update={update} onClose={() => setOpen(null)} />}
+      {open && model && <TryIt key={`${open.method}${open.path}`} raml={raml} open={open} on={on} base={`https://mocks.lab.example/${slug(project.name)}`} update={update} onClose={() => setOpen(null)} />}
     </aside>
   )
 }
 
-function TryIt({ raml, open, on, update, onClose }) {
+function TryIt({ raml, open, on, base, update, onClose }) {
   const [path, setPath] = useState(open.path.replace(/\{(\w+)\}/g, 'O-1001'))
   const [result, setResult] = useState(null)
   return (
@@ -200,6 +213,11 @@ function TryIt({ raml, open, on, update, onClose }) {
       <p>Responses: {Object.keys(open.op?.responses ?? {}).join(', ') || 'none declared'}</p>
       <b>Try it</b>
       <Input aria-label="Path" value={path} onChange={setPath} />
+      {on && (
+        <p className="pc-dim xd-request-url">
+          Request URL <span className="pc-mono">{base}{path}</span>
+        </p>
+      )}
       <Btn kind="primary" disabled={!on} onClick={() => { setResult(mockCall(raml, open.method.toUpperCase(), path)); update((s) => mark(s, 'mock')) }}>
         Send
       </Btn>

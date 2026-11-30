@@ -1,7 +1,8 @@
 // ActiveMQ: the two brokers of the lab. brightmart-amq is ActiveMQ Classic, shown as its web console (/admin) with Home,
 // Queues, Topics, Subscribers, Connections, Network, Scheduled and Send. brightmart-artemis is ActiveMQ Artemis, shown as
-// its management console with Status, Connections, Consumers, Addresses, Queues and Send. Users, Broker config and
-// "In the Mule app" are lab pages: the real consoles have no page for them.
+// its HawtIO management console: the left menu (Artemis, Artemis JMX, JMX, Runtime) and the Artemis tabs Status,
+// Connections, Sessions, Producers, Consumers, Addresses, Queues and Broker Diagram. Send Message and Address settings,
+// Users, Broker config and "In the Mule app" are lab pages: the real consoles have no tab for them.
 import { useEffect, useMemo, useState } from 'react'
 import { mark, stamp } from '../../lab/platform.js'
 import {
@@ -9,6 +10,7 @@ import {
   messageView, moveAll, moveMessage, parseUrl, policyOf, purgeQueue, queueBytes, removeAuthEntry, removeUser, restartNode, retryMessage, sendTo, setConfig, sizeText, subActive, subQueueName, subsOf, upgradeJms, usageOf, usersOf,
 } from '../../lab/platform-jms.js'
 import { Note } from './parts.jsx'
+import './skins/activemq.css'
 
 const CLASSIC_NAV = [
   ['home', 'Home'],
@@ -20,15 +22,24 @@ const CLASSIC_NAV = [
   ['scheduled', 'Scheduled'],
   ['send', 'Send'],
 ]
+// the tabs of the Artemis plugin, in the order of the console. Sessions, Producers and Broker Diagram have no data in the lab.
 const ARTEMIS_NAV = [
   ['status', 'Status'],
   ['connections', 'Connections'],
+  ['sessions', 'Sessions', true],
+  ['producers', 'Producers', true],
   ['consumers', 'Consumers'],
   ['addresses', 'Addresses'],
   ['queues', 'Queues'],
-  ['send', 'Send message'],
+  ['diagram', 'Broker Diagram', true],
+]
+// pages the real console reaches from a row menu or keeps in Artemis JMX
+const ARTEMIS_LAB_NAV = [
+  ['send', 'Send Message'],
   ['settings', 'Address settings'],
 ]
+// the left menu of the console: only Artemis is part of the lab
+const ARTEMIS_SIDE = ['Artemis', 'Artemis JMX', 'JMX', 'Runtime']
 const LAB_NAV = [
   ['users', 'Users'],
   ['config', 'Broker config'],
@@ -576,7 +587,7 @@ function Send({ b, run, dest, type }) {
   const artemis = b.kind === ARTEMIS
   return (
     <>
-      <h2>{artemis ? 'Send message' : 'Send a JMS Message'}</h2>
+      <h2>{artemis ? 'Send Message' : 'Send a JMS Message'}</h2>
       <div className="amq-send">
         <label>
           {artemis ? 'Address' : 'Destination'}
@@ -970,27 +981,78 @@ function Mule({ state, b }) {
 // ---------- ActiveMQ Artemis console ----------
 
 function Artemis({ state, b, view, place, to, run, result, update }) {
+  const [side, setSide] = useState(true)
   return (
-    <div className="amq-x">
+    <div className={`amq-x${side ? '' : ' amq-x-noside'}`}>
       <header className="amq-x-head">
-        <b>Apache ActiveMQ Artemis</b>
-        <span>
-          {b.name} · {b.version}
+        <span className="amq-x-brand">
+          <button type="button" className="amq-x-burger" aria-label={side ? 'Hide the menu' : 'Show the menu'} aria-expanded={side} onClick={() => setSide(!side)}>
+            ☰
+          </button>
+          <b>Management Console</b>
+        </span>
+        <span className="amq-x-tools">
+          <span>
+            {b.name} · Artemis {b.version}
+          </span>
+          <span className="amq-x-user" title="Help and About are not in the lab">
+            ?
+          </span>
+          <span className="amq-x-user">admin</span>
         </span>
       </header>
-      <nav className="amq-x-tabs" aria-label="Artemis">
-        {[...ARTEMIS_NAV, ...LAB_NAV].map(([k, label]) => (
-          <button key={k} type="button" className={view === k ? 'on' : ''} aria-current={view === k ? 'page' : undefined} onClick={() => to({ view: k })}>
-            {label}
-          </button>
-        ))}
-      </nav>
+      <div className="amq-x-body">
+        {side && (
+          <nav className="amq-x-side" aria-label="Console menu">
+            {ARTEMIS_SIDE.map((label, i) =>
+              i === 0 ? (
+                <button key={label} type="button" className="on" aria-current="page" onClick={() => to({ view: 'status' })}>
+                  {label}
+                </button>
+              ) : (
+                <span key={label} className="off" title="Not in the lab">
+                  {label}
+                </span>
+              ),
+            )}
+          </nav>
+        )}
+        <div className="amq-x-main">
+          <h1 className="amq-x-title">Artemis</h1>
+          <nav className="amq-x-tabs" aria-label="Artemis">
+            {ARTEMIS_NAV.map(([k, label, off]) =>
+              off ? (
+                <button key={k} type="button" disabled title="Not in the lab">
+                  {label}
+                </button>
+              ) : (
+                <button key={k} type="button" className={view === k ? 'on' : ''} aria-current={view === k ? 'page' : undefined} onClick={() => to({ view: k })}>
+                  {label}
+                </button>
+              ),
+            )}
+            <span className="amq-x-sep" aria-hidden="true" />
+            {[...ARTEMIS_LAB_NAV, ...LAB_NAV].map(([k, label]) => (
+              <button key={k} type="button" className={`lab${view === k ? ' on' : ''}`} title="Lab page" aria-current={view === k ? 'page' : undefined} onClick={() => to({ view: k })}>
+                {label}
+              </button>
+            ))}
+          </nav>
+          <ArtemisPage state={state} b={b} view={view} place={place} to={to} run={run} result={result} update={update} />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function ArtemisPage({ state, b, view, place, to, run, result, update }) {
+  return (
       <section className="amq-x-page">
         <Msg r={result} />
         {view === 'status' && <XStatus state={state} b={b} run={run} />}
         {view === 'connections' && <XConnections b={b} />}
         {view === 'consumers' && <XConsumers b={b} />}
-        {view === 'addresses' && !place.dest && <XAddresses b={b} to={to} />}
+        {view === 'addresses' && !place.dest && <XAddresses b={b} to={to} run={run} />}
         {view === 'addresses' && place.dest && <XAddress key={place.dest} b={b} name={place.dest} to={to} run={run} update={update} />}
         {view === 'queues' && <XQueues b={b} to={to} run={run} />}
         {view === 'browse' && <XBrowse key={place.dest} b={b} name={place.dest} run={run} update={update} />}
@@ -1000,7 +1062,6 @@ function Artemis({ state, b, view, place, to, run, result, update }) {
         {view === 'config' && <Config b={b} run={run} />}
         {view === 'mule' && <Mule state={state} b={b} />}
       </section>
-    </div>
   )
 }
 
@@ -1087,20 +1148,52 @@ const xQueues = (b) => [
   ...b.subs.map((x) => ({ name: subQueueName(b, x), address: x.topic, routing: 'MULTICAST', durable: x.durable, consumers: consumersOf(b, `s:${x.key}`).length, count: x.messages.length, added: x.enqueued, acked: x.dequeued, delivering: x.messages.filter((m) => m.held).length, sub: x })),
 ]
 
-function XAddresses({ b, to }) {
+function XAddresses({ b, to, run }) {
+  const [form, setForm] = useState(null)
   const rows = [...Object.keys(b.queues).map((n) => [n, 'ANYCAST', 1]), ...Object.keys(b.topics).map((n) => [n, 'MULTICAST', subsOf(b, n).length])].sort((x, y) => x[0].localeCompare(y[0]))
+  const type = (r) => (r === 'ANYCAST' ? 'queue' : 'topic')
   return (
-    <T heads={['Name', 'Routing Types', 'Queue Count']}>
-      {rows.map(([n, r, c]) => (
-        <tr key={`${n}${r}`}>
-          <td>
-            <A onClick={() => to({ view: 'addresses', dest: n })}>{n}</A>
-          </td>
-          <td>{r}</td>
-          <td>{c}</td>
-        </tr>
-      ))}
-    </T>
+    <>
+      <div className="amq-x-bar">
+        <B kind="primary" onClick={() => setForm(form ? null : { name: '', routing: 'ANYCAST' })}>
+          Create Address
+        </B>
+      </div>
+      {form && (
+        <div className="amq-send amq-x-form">
+          <label>
+            Address name <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          </label>
+          <label>
+            Routing type
+            <select value={form.routing} onChange={(e) => setForm({ ...form, routing: e.target.value })}>
+              <option>ANYCAST</option>
+              <option>MULTICAST</option>
+            </select>
+          </label>
+          <B kind="primary" onClick={() => run((s) => createDestination(s, b.name, type(form.routing), form.name.trim())).ok && setForm(null)}>
+            Create Address
+          </B>
+        </div>
+      )}
+      <T heads={['Name', 'Routing Types', 'Queue Count', 'Actions']}>
+        {rows.map(([n, r, c]) => (
+          <tr key={`${n}${r}`}>
+            <td>
+              <A onClick={() => to({ view: 'addresses', dest: n })}>{n}</A>
+            </td>
+            <td>{r}</td>
+            <td>
+              <A onClick={() => to({ view: 'addresses', dest: n })}>{c}</A>
+            </td>
+            <td className="amq-ops">
+              <A onClick={() => to({ view: 'send', dest: n, type: type(r) })}>Send Message</A>
+              <A onClick={() => run((s) => deleteDestination(s, b.name, type(r), n))}>Delete Address</A>
+            </td>
+          </tr>
+        ))}
+      </T>
+    </>
   )
 }
 
@@ -1125,20 +1218,25 @@ function QueueTable({ b, rows, to, run }) {
       {rows.map((q) => (
         <tr key={`${q.address}/${q.name}`}>
           <td className="amq-mono">{q.name}</td>
-          <td>{q.address}</td>
+          <td>
+            <A onClick={() => to({ view: 'addresses', dest: q.address })}>{q.address}</A>
+          </td>
           <td>{q.routing}</td>
           <td>{String(q.durable)}</td>
-          <td>{q.consumers}</td>
-          <td>{q.count}</td>
+          <td>
+            <A onClick={() => to({ view: 'consumers' })}>{q.consumers}</A>
+          </td>
+          <td>{q.box ? <A onClick={() => to({ view: 'browse', dest: q.name })}>{q.count}</A> : q.count}</td>
           <td>{q.added}</td>
           <td>{q.acked}</td>
           <td>{q.delivering}</td>
           <td className="amq-ops">
             {q.box && (
               <>
-                <A onClick={() => to({ view: 'browse', dest: q.name })}>Browse</A>
-                <A onClick={() => to({ view: 'send', dest: q.name, type: 'queue' })}>Send</A>
+                <A onClick={() => to({ view: 'send', dest: q.name, type: 'queue' })}>Send Message</A>
                 <A onClick={() => run((s) => purgeQueue(s, b.name, q.name))}>Purge</A>
+                <A onClick={() => to({ view: 'browse', dest: q.name })}>Browse</A>
+                <A onClick={() => run((s) => deleteDestination(s, b.name, 'queue', q.name))}>Delete</A>
               </>
             )}
             {q.sub && q.durable && !q.consumers && <A onClick={() => run((s) => deleteSubscription(s, b.name, q.sub.key))}>Delete</A>}

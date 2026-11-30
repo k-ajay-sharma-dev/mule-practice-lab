@@ -1,0 +1,19 @@
+/* Salesforce skin: scoped to the Salesforce Setup screen (.sf-skin on the page root). */
+
+/* Setup tree: Quick Find on top, then Administration, Platform Tools and Settings with their folders */
+.sf-skin .sf-quickfind { display: block; padding: 0 12px 8px; border-bottom: 1px solid var(--sf-line); }
+.sf-skin .sf-quickfind input { box-sizing: border-box; width: 100%; padding: 6px 8px; border: 1px solid #c9c9c9; border-radius: 4px; font: inherit; color: var(--sf-ink); background: #fff; }
+.sf-skin .sf-quickfind input:focus { outline: 0; border-color: var(--sf-blue); box-shadow: 0 0 3px var(--sf-blue); }
+.sf-skin .sf-nav h4 { margin: 6px 14px 2px 18px; font-size: 12px; font-weight: 700; color: var(--sf-ink); }
+.sf-skin .sf-nav h4 ~ button { padding-left: 30px; }
+.sf-skin .sf-nav-none { margin: 10px 14px; color: var(--sf-dim); font-size: 12px; }
+
+/* a list inside a card (In Progress Jobs, Completed Jobs) has no second border */
+.sf-skin .sf-card .sf-table-box { border: 0; border-radius: 0; }
+
+@media (max-width: 760px) {
+  .sf-skin .sf-nav div { display: contents; }
+  .sf-skin .sf-nav h4 { display: none; }
+  .sf-skin .sf-nav h4 ~ button { padding-left: 8px; }
+  .sf-skin .sf-quickfind { flex-basis: 100%; padding: 0 0 6px; border-bottom: 0; }
+}

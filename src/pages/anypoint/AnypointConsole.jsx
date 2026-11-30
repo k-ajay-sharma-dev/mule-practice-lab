@@ -4,6 +4,7 @@ import { hasSide, sideView } from '../../lab/platform-sides.js'
 import { Btn } from './parts.jsx'
 import './anypoint.css'
 import '../lab/platform-skin.css'
+import './skins/anypoint-home.css'
 
 // Each product page is downloaded the first time it is opened, so the console itself opens faster.
 const page = (load, name = 'default') => lazy(() => load().then((m) => ({ default: m[name] })))
@@ -121,9 +122,9 @@ const PRODUCTS = {
   'Exchange versioning': drill(ExchangeScreen, 'Publish versions, change their lifecycle and see which numbers stay reserved.'),
 }
 const MENU = [
-  ['APIs', [['Design Center', 'Design, mock and publish API specifications.'], ['Exchange', 'Discover and share assets.'], ['API Manager', 'Manage, secure and watch API instances.'], ['API Governance', 'Rulesets, profiles and API conformance.'], ['Partner Manager', 'B2B partners, AS2 and EDI message tracking.']]],
+  ['APIs', [['Design Center', 'Design, mock and publish API specifications.'], ['Exchange', 'Discover and share assets.'], ['API Manager', 'Manage, secure and watch API instances.'], ['Partner Manager', 'B2B partners, AS2 and EDI message tracking.'], ['API Governance', 'Rulesets, profiles and API conformance.']]],
   ['Runtimes and release', [['Runtime Manager', 'Deploy and manage applications.'], ['Runtime Fabric', 'Runtime Fabric clusters: nodes, pods and events.'], ['Flex Gateway', 'Self-managed gateways in front of APIs.'], ['Private spaces', 'CloudHub 2.0 networking: static IPs, VPN, DNS and firewall.'], ['Batch jobs', 'Batch job instances, steps and failed records.'], ['Change and release', 'Change tickets, approvals and release plans.']]],
-  ['Monitoring', [['Monitoring', 'Dashboards, alerts and logs.'], ['Visualizer', 'The map of your applications.'], ['Splunk', 'Search the logs that apps forward.']]],
+  ['Monitoring', [['Visualizer', 'The map of your applications.'], ['Monitoring', 'Dashboards, alerts and logs.'], ['Splunk', 'Search the logs that apps forward.']]],
   ['Messaging', [['MQ', 'Anypoint MQ: queues, exchanges and client apps.'], ['ActiveMQ', 'Apache ActiveMQ Classic and Artemis brokers for JMS: queues, topics, durable subscribers.'], ['Kafka', 'Apache Kafka: brokers, topics, consumer groups and schemas.'], ['Azure Service Bus', 'Queues, topics, subscriptions and sessions.'], ['Mail server', 'SMTP and IMAP mailboxes.']]],
   ['Files and data', [['SFTP and FTP', 'A file transfer client on the SFTP and FTP servers.'], ['Azure Blob Storage', 'Containers, blobs, SAS tokens and access keys.'], ['Azure Files', 'File shares of the storage account.'], ['Databases', 'SQL Server and Oracle: query, sessions, locks, plans.'], ['Snowflake', 'Warehouses, stages, loads and queries.']]],
   ['Business systems', [['Salesforce', 'Salesforce Setup, objects, API usage, Bulk jobs and events.'], ['SAP', 'SAP GUI: IDocs, BAPIs and RFC destinations.'], ['Workday', 'Workers, business processes, reports and integration users.'], ['ServiceNow', 'Incidents, the Table API, users and ACLs.'], ['Dynamics and SharePoint', 'Dataverse tables, SharePoint sites and Entra app registrations.'], ['Shopify', 'Store admin, webhooks, apps and API limits.']]],
@@ -281,7 +282,7 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
         <Btn onClick={() => setFull(!full)}>{full ? 'Exit full screen' : 'Full screen'}</Btn>
       </div>
       {!bare && (
-      <header className="pc-top">
+      <header className="pc-top ap-top">
         <button type="button" className="pc-burger" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
           ☰
         </button>
@@ -291,8 +292,8 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
         <button type="button" className="pc-top-btn" onClick={() => go({ product: 'Inbox' })}>
           Inbox{unread > 0 && <i>{unread}</i>}
         </button>
-        <span className="pc-org">Brightmart Lab</span>
-        <span className="pc-avatar" aria-hidden="true">
+        <span className="pc-org ap-top-org" title="Business group">Brightmart Lab</span>
+        <span className="pc-avatar ap-top-me" title="Your profile" aria-hidden="true">
           YO
         </span>
       </header>
@@ -300,9 +301,9 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
       <div className={`pc-body${guide && showGuide ? ' with-guide' : ''}`}>
         <div className="pc-page">
           {menu && (
-            <nav className="pc-drawer" aria-label="Products">
-              <button type="button" onClick={() => { setMenu(false); setPlace({ product: 'Home' }) }}>
-                Anypoint Platform home
+            <nav className="pc-drawer ap-drawer" aria-label="Products">
+              <button type="button" className={`ap-drawer-home${place.product === 'Home' ? ' on' : ''}`} onClick={() => { setMenu(false); setPlace({ product: 'Home' }) }}>
+                Anypoint Platform
               </button>
               {MENU.map(([name, list]) => (
                 <div key={name}>
@@ -357,7 +358,7 @@ function Home({ go, title }) {
   const groups = MENU.map(([name, list]) => [name, q ? list.filter(([p, text]) => `${name} ${p} ${text}`.toLowerCase().includes(q)) : list]).filter(([, list]) => list.length)
   const first = groups[0]?.[1][0]?.[0]
   return (
-    <main className="pc-main pc-home">
+    <main className="pc-main pc-home ap-home">
       <div className="pc-hello">
         <div>
           <h2>{title ?? 'Welcome'}</h2>

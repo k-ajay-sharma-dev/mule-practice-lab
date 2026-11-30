@@ -8,6 +8,7 @@ import {
   PERMISSIONS, reasonFor, removeMember, removeScope, revoke, revokeOldSecret, ROLE_NAMES, ROLES, rotateSecret, runPipeline, SCOPES, scopeEnvScoped, setPipelineAuth, setUserEnabled, teamsOf, TOKEN_URL, USER_GRANTS,
 } from '../../lab/platform-access.js'
 import { Btn, Check, Copy, Errors, Field, Input, Link, Modal, Note, Radios, Select, SideNav, Table, Tabs } from './parts.jsx'
+import './skins/access-management.css'
 
 const SECTIONS = ['Organization', 'Business Groups', 'Users', 'Teams', 'Roles', 'Connected Apps', 'Environments', 'Audit Log']
 const SEEN = { Users: 'access:users', Teams: 'access:teams', Roles: 'access:roles', 'Connected Apps': 'access:connected-apps', 'Audit Log': 'access:audit', 'CI pipeline': 'access:ci' }
@@ -28,7 +29,7 @@ export default function AccessManagement({ state, update, place, go }) {
   return (
     <>
       <SideNav items={items} value={section} onPick={(x) => go({ section: x })} />
-      <main className="pc-main am-main">
+      <main className="pc-main am-main am-skin">
         {section === 'Organization' && <Organization {...props} />}
         {section === 'Business Groups' && <BusinessGroups {...props} />}
         {section === 'Users' && (place.user ? <UserPage key={place.user} {...props} username={place.user} /> : <Users {...props} />)}
@@ -113,10 +114,12 @@ function Users({ state, update, go }) {
   const [invite, setInvite] = useState(null)
   const rows = a.users.map((u) => (
     <tr key={u.username}>
+      <td className="am-userlink">
+        <Link onClick={() => go({ section: 'Users', user: u.username })}>{u.name}</Link>
+      </td>
       <td>
         <Link onClick={() => go({ section: 'Users', user: u.username })}>{u.username}</Link>
       </td>
-      <td>{u.name}</td>
       <td>{u.email}</td>
       <td>{bgName(state, u.bg)}</td>
       <td>{teamsOf(state, u.username).map((t) => t.name).join(', ') || 'None'}</td>
@@ -133,7 +136,7 @@ function Users({ state, update, go }) {
           Invite Users
         </Btn>
       </div>
-      <Table heads={['Username', 'Name', 'Email', 'Business group', 'Teams', 'Status']} rows={rows} />
+      <Table heads={['Name', 'Username', 'Email', 'Business group', 'Teams', 'Status']} rows={rows} />
       {invite && (
         <Modal
           title="Invite Users"
@@ -142,7 +145,7 @@ function Users({ state, update, go }) {
             <>
               <Btn onClick={() => setInvite(null)}>Cancel</Btn>
               <Btn kind="primary" disabled={!/^[a-z0-9][a-z0-9._-]{2,40}$/i.test(invite.username) || a.users.some((u) => u.username === invite.username.toLowerCase())} onClick={() => (update((s) => inviteUser(s, invite)), setInvite(null))}>
-                Invite
+                Send Invitation
               </Btn>
             </>
           }
@@ -182,7 +185,21 @@ function UserPage({ state, update, go, username }) {
       <p className="pc-dim">
         {u.username}, {u.email}, business group {bgName(state, u.bg)}.
       </p>
-      <Tabs tabs={['Permissions', 'Teams', 'Roles']} value={tab} onChange={setTab} />
+      <Tabs tabs={['Settings', 'Permissions', 'Teams', 'Roles']} value={tab} onChange={setTab} />
+      {tab === 'Settings' && (
+        <dl className="am-facts am-settings">
+          <dt>Name</dt>
+          <dd>{u.name}</dd>
+          <dt>Username</dt>
+          <dd>{u.username}</dd>
+          <dt>Email</dt>
+          <dd>{u.email}</dd>
+          <dt>Business group</dt>
+          <dd>{bgName(state, u.bg)}</dd>
+          <dt>Status</dt>
+          <dd>{u.enabled ? 'Enabled' : 'Disabled'}</dd>
+        </dl>
+      )}
       {tab === 'Permissions' && <Matrix state={state} username={u.username} />}
       {tab === 'Teams' && <UserTeams state={state} username={u.username} go={go} />}
       {tab === 'Roles' && <Grants state={state} update={update} to={`user:${u.username}`} />}
@@ -373,7 +390,7 @@ function Teams({ state, update, go }) {
                   setForm(null)
                 }}
               >
-                Create
+                Save
               </Btn>
             </>
           }
@@ -416,7 +433,17 @@ function TeamPage({ state, update, go, id }) {
         )}
       </div>
       <p className="pc-dim">Business group {bgName(state, t.bg)}.</p>
-      <Tabs tabs={['Members', 'Permissions']} value={tab} onChange={setTab} />
+      <Tabs tabs={['Members', 'Permissions', 'Settings']} value={tab} onChange={setTab} />
+      {tab === 'Settings' && (
+        <dl className="am-facts am-settings">
+          <dt>Team name</dt>
+          <dd>{t.name}</dd>
+          <dt>Business group</dt>
+          <dd>{bgName(state, t.bg)}</dd>
+          <dt>Members</dt>
+          <dd>{t.members.length}</dd>
+        </dl>
+      )}
       {tab === 'Members' && (
         <>
           <Table
@@ -444,7 +471,7 @@ function TeamPage({ state, update, go, id }) {
                 setWho('')
               }}
             >
-              Add Members
+              Add members
             </Btn>
           </div>
         </>
@@ -732,7 +759,7 @@ function Environments({ state, update }) {
           <Select value={form.type} onChange={(v) => setForm({ ...form, type: v })} options={['Sandbox', 'Production']} />
         </Field>
         <Btn kind="primary" disabled={!form.name.trim()} onClick={() => (update((s) => createEnvironment(s, form)), setForm({ ...form, name: '' }))}>
-          Add environment
+          Add Environment
         </Btn>
       </div>
       <Note>The console switch of the lab uses Sandbox and Production, so a new environment shows here only.</Note>
@@ -750,10 +777,9 @@ function AuditLog({ state }) {
       <td className="pc-mono">{stamp(e.t)}</td>
       <td>{e.user}</td>
       <td>{e.product}</td>
+      <td className="am-objtype">{e.type}</td>
       <td>{e.action}</td>
-      <td>
-        {e.type}: {e.object}
-      </td>
+      <td>{e.object}</td>
       <td>{bgName(state, e.bg)}</td>
       <td>{e.env ?? ''}</td>
       <td>
@@ -769,7 +795,7 @@ function AuditLog({ state }) {
       <Field label="Filter">
         <Input value={text} onChange={setText} placeholder="User, action, object or result" />
       </Field>
-      <Table heads={['Timestamp', 'User', 'Product', 'Action', 'Object', 'Business group', 'Environment', 'Result']} rows={rows} empty="No entries." />
+      <Table heads={['Timestamp', 'User', 'Product', 'Type', 'Action', 'Object', 'Business group', 'Environment', 'Result']} rows={rows} empty="No entries." />
     </>
   )
 }

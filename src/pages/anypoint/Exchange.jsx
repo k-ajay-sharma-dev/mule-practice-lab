@@ -3,22 +3,28 @@ import { apiStatus, assetGroups, createClient, dayText, LIFECYCLE_MOVES, mark, r
 import { parseRaml } from '../../raml/parse.js'
 import { conformanceOf } from '../../lab/platform-governance.js'
 import { Btn, Copy, Dot, Errors, Field, Input, Link, Modal, Note, Select, SideNav, Table } from './parts.jsx'
+import './skins/exchange-design.css'
 
 export default function Exchange({ state, update, place, go }) {
   const groups = assetGroups(state)
   const group = groups.find((g) => g[0].assetId === place.asset)
-  if (group) return <Asset key={place.asset} group={group} state={state} update={update} go={go} />
-  return <Home groups={groups} state={state} go={go} place={place} />
+  // the root keeps the layout of the console (display: contents) and scopes the skin of Exchange
+  return <div className="xd-exchange">{group ? <Asset key={place.asset} group={group} state={state} update={update} go={go} /> : <Home groups={groups} state={state} go={go} place={place} />}</div>
 }
 
 function Home({ groups, state, go, place }) {
   const [term, setTerm] = useState('')
+  const [type, setType] = useState('')
+  const [life, setLife] = useState('')
+  const [sort, setSort] = useState('Last modified')
   const page = place.page ?? 'Brightmart Lab'
   // the search reads the name, the asset ID, the owner team and the tags, so "orders", "Process" or "Payments team" all find something
-  const shown = groups.filter((g) => [g[0].name, g[0].assetId, g[0].team, ...(g[0].tags ?? [])].join(' ').toLowerCase().includes(term.toLowerCase()))
+  const found = groups.filter((g) => [g[0].name, g[0].assetId, g[0].team, ...(g[0].tags ?? [])].join(' ').toLowerCase().includes(term.toLowerCase()))
+  // the filters and the order only change what the list shows, never the assets
+  const shown = found.filter((g) => !life || (g[0].lifecycle ?? 'stable') === life).sort(sort === 'Name' ? (a, b) => a[0].name.localeCompare(b[0].name) : (a, b) => (b[0].t ?? 0) - (a[0].t ?? 0))
   return (
     <>
-      <SideNav items={[['Brightmart Lab', 'Brightmart Lab'], ['Shared', 'Shared with me', true], null, ['My applications', 'My applications'], ['Public', 'Public portal', true]]} value={page} onPick={(p) => go({ page: p })} />
+      <SideNav items={[['All assets', 'All assets'], ['MuleSoft', 'Provided by MuleSoft', true], ['Brightmart Lab', 'Brightmart Lab'], ['Shared', 'Shared with me', true], null, ['My applications', 'My applications'], ['Public', 'Public portal', true]]} value={page} onPick={(p) => go({ page: p })} />
       <main className="pc-main">
         {page === 'My applications' ? (
           <>
@@ -27,19 +33,30 @@ function Home({ groups, state, go, place }) {
           </>
         ) : (
           <>
-            <div className="pc-bar">
-              <Input value={term} onChange={setTerm} placeholder="Search for assets" aria-label="Search for assets" />
+            <h2>{page === 'All assets' ? 'All assets' : page}</h2>
+            <div className="pc-bar xd-find">
+              <Input value={term} onChange={setTerm} placeholder="Search assets" aria-label="Search assets" />
             </div>
-            <h2>Assets</h2>
+            <div className="xd-filters">
+              {/* every asset of the lab is a REST API, so both choices show the same list */}
+              <Select value={type} onChange={setType} options={[['', 'All types'], ['rest-api', 'REST API']]} aria-label="Type" />
+              <Select value={life} onChange={setLife} options={[['', 'Lifecycle state'], ['stable', 'Stable'], ['development', 'Development'], ['deprecated', 'Deprecated']]} aria-label="Lifecycle state" />
+              <span className="pc-grow" />
+              <label className="xd-sort">
+                Sort by <Select value={sort} onChange={setSort} options={['Name', 'Last modified']} aria-label="Sort by" />
+              </label>
+            </div>
+            <p className="pc-dim xd-count">{shown.length} asset{shown.length === 1 ? '' : 's'}</p>
             {shown.length === 0 && <div className="pc-empty pc-boxed">No assets match.</div>}
             <div className="pc-assets">
               {shown.map((g) => (
                 <button key={g[0].assetId} type="button" onClick={() => go({ asset: g[0].assetId })}>
                   <span className="pc-asset-icon">REST</span>
                   <b>{g[0].name}</b>
-                  <small>REST API{g[0].tags?.length ? `, ${g[0].tags.join(', ')}` : ''}</small>
+                  <small className="xd-type">REST API</small>
+                  {g[0].tags?.length > 0 && <small>{g[0].tags.join(', ')}</small>}
                   <small>
-                    {g[0].version}, {g[0].lifecycle}
+                    {g[0].version}, {g[0].lifecycle ?? 'stable'}
                   </small>
                   {g[0].lifecycle === 'deprecated' && <span className="pc-tag pc-tag-deprecated">Deprecated</span>}
                 </button>
@@ -60,24 +77,25 @@ function Asset({ group, state, update, go }) {
   const asset = group.find((a) => a.version === version) ?? group[0]
   useEffect(() => update((s) => mark(s, `asset:${asset.assetId}`)), [asset.assetId, update])
   const instances = state.apis.filter((a) => a.assetId === asset.assetId)
-  const resources = parseRaml(asset.raml).model?.resources ?? []
+  const model = parseRaml(asset.raml).model
+  const resources = model?.resources ?? []
+  const conformance = conformanceOf(state, asset, parseRaml)
+  const life = asset.lifecycle ?? 'stable'
+  const openVersions = () => { setManaging(true); update((s) => mark(s, `versions:${asset.assetId}`)) }
   return (
     <>
-      <SideNav back={['Assets list', () => go({})]} items={[['Home', 'Home'], { title: 'Specification' }, ['Summary', 'Summary'], ['Endpoints', 'Endpoints'], null, ['API instances', 'API instances']]} value={page} onPick={setPage} />
-      <main className="pc-main">
-        <div className="pc-title">
+      <SideNav back={['Assets list', () => go({})]} items={[['Home', 'Home'], { title: 'Specification' }, ['Summary', 'Summary'], ['Endpoints', 'Endpoints'], null, ['API instances', 'API instances'], ...(conformance.status === 'Not validated' ? [] : [['Conformance Status', 'Conformance Status']])]} value={page} onPick={setPage} />
+      <main className="pc-main xd-portal">
+        <div className="pc-title xd-head">
           <span className="pc-asset-icon">REST</span>
-          <div>
+          <div className="xd-head-name">
             <h2>{asset.name}</h2>
-            <span className="pc-dim">
-              REST API, published {dayText(asset.t)}, asset ID {asset.assetId}
-            </span>{' '}
+            {/* the version menu sits next to the asset name, as in the asset portal */}
+            <Select value={version} onChange={setVersion} options={group.map((a) => [a.version, `${a.version}, ${a.apiVersion}, ${a.lifecycle ?? 'stable'}`])} aria-label="Version" />
             {/* API Governance: the conformance of this version */}
-            {((c) => <span className={`pc-tag gov-tag gov-tag-${c.replace(/\s/g, '-').toLowerCase()}`} title="API Governance">{c}</span>)(conformanceOf(state, asset, parseRaml).status)}
+            <span className={`pc-tag gov-tag gov-tag-${conformance.status.replace(/\s/g, '-').toLowerCase()}`} title="API Governance">{conformance.status}</span>
           </div>
           <span className="pc-grow" />
-          <Select value={version} onChange={setVersion} options={group.map((a) => [a.version, `${a.version}, ${a.apiVersion}, ${a.lifecycle}`])} aria-label="Version" />
-          <Btn onClick={() => { setManaging(true); update((s) => mark(s, `versions:${asset.assetId}`)) }}>Manage versions</Btn>
           <Btn kind="primary" onClick={() => setAsking(true)}>
             Request access
           </Btn>
@@ -92,21 +110,68 @@ function Asset({ group, state, update, go }) {
             <span className="pc-tag">Development</span> Version {asset.version} is still in development.
           </Note>
         )}
-        {page === 'Home' && (
-          <>
-            <p>{String(parseRaml(asset.raml).model?.root.description ?? 'No description yet.')}</p>
-            {asset.team && (
-              <p className="pc-dim">
-                Owner: {asset.team}. Tags: {(asset.tags ?? []).join(', ')}.
-              </p>
+        <div className="xd-portal-body">
+          <div className="xd-portal-page">
+            {page === 'Home' && (
+              <>
+                <p>{String(model?.root.description ?? 'No description yet.')}</p>
+                <Note>Other teams find the API here. They read the specification, try it and request access to an instance.</Note>
+              </>
             )}
-            <Note>Other teams find the API here. They read the specification, try it and request access to an instance.</Note>
-          </>
-        )}
-        {page === 'Summary' && <pre className="pc-pre">{asset.raml}</pre>}
-        {page === 'Endpoints' && <Table heads={['Resource', 'Methods']} rows={resources.map((r) => <tr key={r.path}><td className="pc-mono">{r.path}</td><td>{Object.keys(r.methods).map((m) => <span key={m} className={`pc-method pc-m-${m}`}>{m.toUpperCase()}</span>)}</td></tr>)} />}
-        {/* every version of the asset, with the client applications that hold a contract: who still uses v1 */}
-        {page === 'API instances' && <Table heads={['Environment', 'Instance', 'Version', 'Status', 'Client applications']} empty="No API instances. Create one in API Manager." rows={state.apis.filter((a) => a.assetId === asset.assetId).map((a) => <tr key={a.id}><td>{a.env}</td><td><Link onClick={() => go({ product: 'API Manager', api: a.id, env: a.env })}>{a.label || a.id}</Link></td><td>{a.version}, {a.apiVersion}</td><td><Dot status={apiStatus(state, a)} /></td><td>{(a.contracts ?? []).map((c) => (c.status === 'approved' ? c.client : `${c.client} (${c.status})`)).join(', ') || 'None'}</td></tr>)} />}
+            {page === 'Summary' && <pre className="pc-pre">{asset.raml}</pre>}
+            {page === 'Endpoints' && <Table heads={['Resource', 'Methods']} rows={resources.map((r) => <tr key={r.path}><td className="pc-mono">{r.path}</td><td>{Object.keys(r.methods).map((m) => <span key={m} className={`pc-method pc-m-${m}`}>{m.toUpperCase()}</span>)}</td></tr>)} />}
+            {/* every version of the asset, with the client applications that hold a contract: who still uses v1 */}
+            {page === 'API instances' && <Table heads={['Environment', 'Instance', 'Version', 'Status', 'Client applications']} empty="No API instances. Create one in API Manager." rows={instances.map((a) => <tr key={a.id}><td>{a.env}</td><td><Link onClick={() => go({ product: 'API Manager', api: a.id, env: a.env })}>{a.label || a.id}</Link></td><td>{a.version}, {a.apiVersion}</td><td><Dot status={apiStatus(state, a)} /></td><td>{(a.contracts ?? []).map((c) => (c.status === 'approved' ? c.client : `${c.client} (${c.status})`)).join(', ') || 'None'}</td></tr>)} />}
+            {/* read only: the rulesets this version was validated against and what they found */}
+            {page === 'Conformance Status' && (
+              <>
+                <p>
+                  <b>{conformance.status}</b> <span className="pc-dim">{conformance.errors} errors, {conformance.warnings} warnings, {conformance.infos} infos.</span>
+                </p>
+                <Table heads={['Ruleset', 'Severity', 'Rule', 'Location', 'Message']} empty="No issues." rows={conformance.issues.map((i, n) => <tr key={n}><td>{i.ruleset}</td><td>{i.severity}</td><td>{i.title ?? i.rule}</td><td className="pc-mono">{i.location}</td><td>{i.message}</td></tr>)} />
+              </>
+            )}
+          </div>
+          {/* the asset details pane: metadata of the version, its versions and Manage versions */}
+          <aside className="xd-details" aria-label="Asset details">
+            <dl>
+              <dt>Asset type</dt>
+              <dd>REST API</dd>
+              <dt>Organization</dt>
+              <dd>Brightmart Lab</dd>
+              <dt>Version</dt>
+              <dd>{asset.version}</dd>
+              <dt>API version</dt>
+              <dd>{asset.apiVersion}</dd>
+              <dt>Lifecycle state</dt>
+              <dd>{life[0].toUpperCase() + life.slice(1)}</dd>
+              <dt>Last updated date</dt>
+              <dd>{dayText(asset.t)}</dd>
+              <dt>Asset ID</dt>
+              <dd className="pc-mono">{asset.assetId}</dd>
+              {asset.team && (
+                <>
+                  <dt>Owner</dt>
+                  <dd>{asset.team}</dd>
+                </>
+              )}
+              <dt>Tags</dt>
+              <dd>{(asset.tags ?? []).length ? asset.tags.map((t) => <span key={t} className="pc-tag xd-chip">{t}</span>) : <span className="pc-dim">None</span>}</dd>
+            </dl>
+            <b className="xd-details-title">Asset versions</b>
+            <ul className="xd-versions">
+              {group.map((a) => (
+                <li key={a.version}>
+                  <button type="button" className={a.version === asset.version ? 'on' : ''} onClick={() => setVersion(a.version)}>
+                    {a.version}
+                  </button>
+                  <small>{a.lifecycle === 'deprecated' ? <span className="pc-tag pc-tag-deprecated">Deprecated</span> : a.lifecycle === 'development' ? 'Development' : ''}</small>
+                </li>
+              ))}
+            </ul>
+            <Btn onClick={openVersions}>Manage versions</Btn>
+          </aside>
+        </div>
       </main>
       {asking && <Access instances={instances} state={state} update={update} onClose={() => setAsking(false)} />}
       {managing && <Versions group={group} state={state} update={update} onClose={() => setManaging(false)} />}
@@ -171,7 +236,7 @@ function Access({ instances, state, update, onClose }) {
     const contract = api.contracts.find((x) => x.client === who)
     const waits = contract?.status === 'pending' || contract?.change
     return (
-      <Modal title="Request API access" onClose={onClose} foot={<Btn kind="primary" onClick={onClose}>Close</Btn>}>
+      <Modal title="Request API Access" onClose={onClose} foot={<Btn kind="primary" onClick={onClose}>Close</Btn>}>
         <p className={waits ? 'pc-warn' : 'pc-good'}>{waits ? 'Your request was submitted and waits for approval.' : 'Your request has been received and approved.'}</p>
         <p className="pc-dim">Use this client ID and client secret to access the requested API instance.</p>
         <dl className="pc-facts one">

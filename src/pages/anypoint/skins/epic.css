@@ -1,0 +1,65 @@
+/* Epic on FHIR skin: scoped to the main area of the Epic (FHIR) screen (.ep-skin). */
+
+/* the top bar holds the site name and the Build Apps menu item, as on fhir.epic.com */
+.ep-skin .ep-bar {
+  gap: 6px 18px;
+}
+.ep-skin .ep-topnav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.ep-skin .ep-topnav button {
+  padding: 2px 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ep-skin .ep-topnav button[aria-current='page'] {
+  border-bottom-color: #fff;
+}
+.ep-skin .ep-topnav button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+/* Build Apps: the My Apps heading sits above the list of apps */
+.ep-skin .ep-section {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--pc-ink);
+}
+
+/* the read only settings of the Create an App form and the app page */
+.ep-skin .ep-fixed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--pc-dim);
+}
+.ep-skin .ep-fixed b {
+  color: var(--pc-ink);
+  font-weight: 600;
+}
+
+/* the JWK Set URL advice under Public keys */
+.ep-skin .ep-tip {
+  margin: 0;
+  padding: 6px 10px;
+  border-left: 3px solid #7a1f2b;
+  background: var(--pc-soft);
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .ep-skin .ep-topnav {
+    width: 100%;
+  }
+}

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { mark, stamp } from '../../lab/platform.js'
 import { addNode, age, cpuText, instanceOf, INSTANCES, kubectl, memText, NAMESPACES, NODE, nodeUse, rtfAlerts, rtfApps, rtfEndpoint, systemPods } from '../../lab/platform-rtf.js'
 import { Btn, Copy, Dot, Errors, Link, Note, SideNav, Table, Tabs } from './parts.jsx'
+import './skins/runtimes.css'
 
 const TABS = ['Nodes', 'Applications', 'Associated environments', 'Ingress', 'Persistence gateway', 'Alerts', 'Events', 'kubectl']
 const SEEN = { Nodes: 'rtf-nodes' }
@@ -14,8 +15,8 @@ export default function RuntimeFabric({ state, update, place, go, openEnv }) {
   const inst = place.rtf && instanceOf(state, place.rtf)
   return (
     <>
-      <SideNav env={state.env} onEnv={openEnv} items={[['Runtime Fabrics', 'Runtime Fabrics']]} value="Runtime Fabrics" onPick={() => go({})} />
-      <main className="pc-main">
+      <SideNav env={state.env} onEnv={openEnv} items={[{ title: 'Runtime Manager' }, ['Runtime Fabrics', 'Runtime Fabrics']]} value="Runtime Fabrics" onPick={() => go({})} />
+      <main className="pc-main rt-skin">
         {readOnly && <Note>This lab does not use Runtime Fabric. The page shows the practice cluster and cannot be changed here.</Note>}
         {inst ? <FabricPage key={inst.name} state={state} inst={inst} tab={place.tab ?? 'Nodes'} readOnly={readOnly} update={update} go={go} /> : <FabricList state={state} go={go} />}
       </main>
@@ -65,14 +66,14 @@ function FabricPage({ state, inst, tab, readOnly, update, go }) {
   const props = { state, inst, readOnly, update, go }
   return (
     <>
-      <p className="pc-dim">
+      <p className="pc-crumb">
         <Link onClick={() => go({})}>Runtime Fabrics</Link> / {inst.name}
       </p>
       <div className="pc-title">
         <h2>{inst.name}</h2>
         <Dot status={inst.status} />
       </div>
-      <p className="pc-dim">
+      <p className="pc-dim rt-sub">
         {inst.vendor}, {inst.region}. Kubernetes {inst.k8s}. Agent version {inst.version}. {inst.nodes.length} worker nodes.
       </p>
       <Tabs tabs={TABS} value={tab} onChange={(t) => go({ rtf: inst.name, tab: t })} />
@@ -180,7 +181,7 @@ function AppsTab({ state, inst, go }) {
               <Dot status={a.status} />
               <span className="pc-dim">
                 {a.env}. {ready} of {a.replicas} replicas ready. {a.rtf.cpu} vCores reserved, {a.rtf.limit} vCore limit, {a.rtf.memory} GB memory. Mule {a.version}.
-                {a.rtf.spread ? ' Replicas enforced across nodes.' : ' Replicas may share a node.'}
+                {a.rtf.spread ? ' Enforce deploying replicas across nodes: on.' : ' Enforce deploying replicas across nodes: off, so replicas may share a node.'}
                 {a.rtf.lastMile ? ' Last-mile security on.' : ''}
               </span>
             </div>

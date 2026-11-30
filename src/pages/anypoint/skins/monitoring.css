@@ -1,0 +1,68 @@
+/* Anypoint Monitoring and API Visualizer skin: scoped to the main area of each screen (.mon-skin, .vis-skin). */
+
+/* Anypoint Insights: Performance Metrics and the Overview of a details page show their numbers as tiles */
+.mon-skin .mon-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+  margin: 10px 0 14px;
+}
+.mon-skin .mon-tiles > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--pc-line);
+  border-radius: 4px;
+  background: var(--pc-bg);
+}
+.mon-skin .mon-tiles small {
+  color: var(--pc-dim);
+  font-size: 12px;
+}
+.mon-skin .mon-tiles b {
+  color: var(--pc-ink);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+/* the landing page keeps the resource picker above the entity list */
+.mon-skin .mon-insights > .pc-center {
+  margin-bottom: 8px;
+}
+.mon-skin .mon-insights .pc-h3 {
+  margin-top: 18px;
+}
+
+/* the dashboard tabs sit close to the header facts, as in Application Details */
+.mon-skin .pc-tabs-pill {
+  margin: 8px 0 10px;
+}
+
+/* API Visualizer: Search services and the Metric card sit above the canvas */
+.vis-skin .vis-cards {
+  align-items: flex-end;
+  margin-top: 6px;
+}
+.vis-skin .vis-cards input {
+  min-width: 220px;
+}
+
+/* matching services are highlighted and the others fade */
+.vis-skin .pc-node.vis-faded {
+  opacity: 0.35;
+}
+.vis-skin .pc-node.vis-hit {
+  border-color: var(--pc-blue);
+}
+
+@media (max-width: 640px) {
+  .mon-skin .mon-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .vis-skin .vis-cards input {
+    min-width: 0;
+    width: 100%;
+  }
+}

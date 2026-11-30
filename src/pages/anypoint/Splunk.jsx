@@ -2,6 +2,7 @@
 // statistics and a chart. Settings has Indexes and Data inputs, HTTP Event Collector. Alerts lists the saved alerts.
 // The tab "In the Mule app" is a lab tool: the log4j2.xml in src/main/resources of each app and the Disable CloudHub
 // logs checkbox of Runtime Manager, with a Redeploy, so the whole path from a Mule app to an index is on one screen.
+import './skins/splunk.css'
 import { useEffect, useMemo, useState } from 'react'
 import { stamp } from '../../lab/platform.js'
 import { change } from '../../lab/platform-kit.js'
@@ -9,9 +10,12 @@ import {
   addAlert, addIndex, addToken, ELK_SNIPPET, fieldsOf, HEC_URL, log4jTemplate, loggingOf, parseLog4j, rangeOf, rawOf, runSearch, runSpl, setAlert, setHecGlobal, setIndex, setToken, testAlert, TIME_RANGES, upgradeObservability, viewAlerts, viewHec,
 } from '../../lab/platform-observability.js'
 import { COLORS } from './charts.js'
-import { Btn, Chart, Check, Errors, Field, Input, Note, Select, Table, Tabs } from './parts.jsx'
+import { Btn, Chart, Check, Errors, Field, Input, Note, Select, Table } from './parts.jsx'
 
-const PAGES = [['search', 'Search'], ['alerts', 'Alerts'], ['indexes', 'Settings: Indexes'], ['hec', 'Settings: HTTP Event Collector'], ['mule', 'In the Mule app']]
+// The app bar of Search and Reporting holds the views (Search, Alerts). Settings sits in the system bar above it.
+const APP_PAGES = [['search', 'Search'], ['alerts', 'Alerts']]
+const SYS_PAGES = [['indexes', 'Settings: Indexes'], ['hec', 'Settings: HTTP Event Collector']]
+const SELECTED = ['host', 'source', 'sourcetype']
 const PALETTE = [COLORS.green, COLORS.blue, COLORS.amber, COLORS.violet, COLORS.teal, COLORS.red]
 
 export default function Splunk({ state, update }) {
@@ -30,20 +34,30 @@ export default function Splunk({ state, update }) {
       </main>
     )
   const sp = o.splunk
+  const navButton = ([k, label], extra = '') => (
+    <button key={k} type="button" className={`${extra}${page === k ? ' on' : ''}`.trim()} aria-current={page === k ? 'page' : undefined} onClick={() => setPage(k)}>
+      {label}
+    </button>
+  )
   return (
-    <main className="pc-main sk-app">
+    <main className="pc-main sk-app sk-skin">
       <header className="sk-head">
-        <b className="sk-logo">
-          splunk<span>&gt;</span>enterprise
-        </b>
-        <nav className="sk-nav" aria-label="Splunk">
-          {PAGES.map(([k, label]) => (
-            <button key={k} type="button" className={page === k ? 'on' : ''} aria-current={page === k ? 'page' : undefined} onClick={() => setPage(k)}>
-              {label}
-            </button>
-          ))}
-        </nav>
-        <span className="sk-host">{sp.host}</span>
+        <div className="sk-sys">
+          <b className="sk-logo">
+            splunk<span>&gt;</span>enterprise
+          </b>
+          <span className="sk-host">{sp.host}</span>
+          <nav className="sk-nav" aria-label="Splunk settings">
+            {SYS_PAGES.map((p) => navButton(p))}
+            {navButton(['mule', 'In the Mule app'], 'sk-lab')}
+          </nav>
+        </div>
+        <div className="sk-appbar">
+          <span className="sk-appname">Search &amp; Reporting</span>
+          <nav className="sk-nav" aria-label="Search and Reporting">
+            {APP_PAGES.map((p) => navButton(p))}
+          </nav>
+        </div>
       </header>
       {page === 'search' && <Search state={state} update={update} query={query} setQuery={setQuery} />}
       {page === 'alerts' && <Alerts state={state} update={update} openSearch={(q) => (setQuery(q), setPage('search'))} />}
@@ -58,7 +72,8 @@ export default function Splunk({ state, update }) {
 
 function Search({ state, update, query, setQuery }) {
   const o = state.observability
-  const [range, setRange] = useState('60m')
+  // the time range picker of Splunk starts on Last 24 hours
+  const [range, setRange] = useState('24h')
   const [ran, setRan] = useState(null)
   const [tab, setTab] = useState('Events')
   const [open, setOpen] = useState({})
@@ -80,6 +95,7 @@ function Search({ state, update, query, setQuery }) {
 
   return (
     <>
+      <h2 className="sk-title">New Search</h2>
       <form className="sk-search" onSubmit={submit}>
         <textarea className="pc-input sk-q" value={query} onChange={(e) => setQuery(e.target.value)} rows={2} aria-label="Search" spellCheck="false" onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && submit(e)} />
         <Select value={range} onChange={setRange} options={TIME_RANGES.map(([k, label]) => [k, label])} aria-label="Time range" />
@@ -96,14 +112,33 @@ function Search({ state, update, query, setQuery }) {
           <div className="sk-count">
             <b>{result.events.length}</b> events ({TIME_RANGES.find((r) => r[0] === ran.range)?.[1]}){result.kind === 'table' && `, ${result.rows.length} results`}
           </div>
-          <Tabs tabs={['Events', 'Statistics', 'Visualization']} value={tab} onChange={setTab} />
+          <div className="pc-tabs pc-tabs-line sk-rtabs" role="tablist">
+            {[
+              ['Events', result.events.length],
+              ['Statistics', result.kind === 'table' ? result.rows.length : null],
+              ['Visualization', null],
+            ].map(([t, n]) => (
+              <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
+                {t === 'Visualization' ? 'Visualizations' : t}
+                {n != null && <small>({n})</small>}
+              </button>
+            ))}
+          </div>
           {tab === 'Events' && (
             <div className="sk-events">
               <aside className="sk-fields" aria-label="Fields">
                 <b>Fields</b>
-                {fields.map(([k, n, top]) => (
-                  <div key={k} title={top.map(([v, c]) => `${v} (${c})`).join('\n')}>
-                    <span>{k}</span> <small>{n}</small>
+                {[
+                  ['Selected Fields', fields.filter(([k]) => SELECTED.includes(k))],
+                  ['Interesting Fields', fields.filter(([k]) => !SELECTED.includes(k))],
+                ].map(([group, list]) => (
+                  <div key={group} className="sk-fgroups">
+                    <small className="sk-fgroup">{group}</small>
+                    {list.map(([k, n, top]) => (
+                      <div key={k} title={top.map(([v, c]) => `${v} (${c})`).join('\n')}>
+                        <span>{k}</span> <small>{n}</small>
+                      </div>
+                    ))}
                   </div>
                 ))}
               </aside>
@@ -192,29 +227,38 @@ function Alerts({ state, update, openSearch }) {
   return (
     <>
       <div className="pc-bar">
-        <h3 className="pc-grow">Searches, reports, and alerts</h3>
+        <h2 className="sk-title pc-grow">Alerts</h2>
         <Btn kind="primary" onClick={() => (setForm(BLANK_ALERT), setErrors([]))}>
           New Alert
         </Btn>
       </div>
+      <p className="sk-sub">Every alert of this app, with its schedule, its trigger condition and its email.</p>
       {form && (
         <div className="sk-form">
+          <b className="sk-dlg">Save As Alert</b>
+          <b className="sk-sec">Settings</b>
           <Field label="Title" required>
             <Input value={form.name} onChange={(name) => set({ name })} />
           </Field>
           <Field label="Search" required wide>
             <Input value={form.search} onChange={(search) => set({ search })} placeholder="index=mule level=ERROR" />
           </Field>
+          <div className="pc-field">
+            <span className="pc-label">Alert type</span>
+            <span className="sk-ro">Scheduled</span>
+          </div>
           <Field label="Run every (minutes)">
             <Input value={form.every} onChange={(every) => set({ every })} inputMode="numeric" />
           </Field>
           <Field label="Over the last (minutes)">
             <Input value={form.window} onChange={(window) => set({ window })} inputMode="numeric" />
           </Field>
+          <b className="sk-sec">Trigger conditions</b>
           <Field label="Trigger when Number of Results is greater than">
             <Input value={form.threshold} onChange={(threshold) => set({ threshold })} inputMode="numeric" />
           </Field>
-          <Field label="Send email to">
+          <b className="sk-sec">Alert actions: Send Email</b>
+          <Field label="To">
             <Input value={form.to} onChange={(to) => set({ to })} />
           </Field>
           <Errors list={errors} />
@@ -261,7 +305,12 @@ function Indexes({ state, update }) {
   const sp = state.observability.splunk
   const [name, setName] = useState('')
   const [errors, setErrors] = useState([])
-  const count = (n) => sp.events.filter((e) => e.index === n).length
+  const eventsOf = (n) => sp.events.filter((e) => e.index === n)
+  const span = (n) => {
+    const times = eventsOf(n).map((e) => e._time)
+    if (!times.length) return ['', '']
+    return [stamp(times.reduce((a, b) => (b < a ? b : a))), stamp(times.reduce((a, b) => (b > a ? b : a)))]
+  }
   const create = (e) => {
     e.preventDefault()
     const r = addIndex(state, name)
@@ -273,23 +322,33 @@ function Indexes({ state, update }) {
   }
   return (
     <>
-      <h3>Indexes</h3>
+      <div className="sk-crumbs">
+        Settings » <b>Indexes</b>
+      </div>
+      <h2 className="sk-title">Indexes</h2>
       <form className="pc-bar" onSubmit={create}>
         <Field label="Index Name">
           <Input value={name} onChange={setName} placeholder="mule" />
         </Field>
+        <div className="pc-field">
+          <span className="pc-label">Index Data Type</span>
+          <span className="sk-ro">Events</span>
+        </div>
         <Btn kind="primary" type="submit">
           New Index
         </Btn>
       </form>
       <Errors list={errors} />
       <Table
-        heads={['Name', 'Event Count', 'Status', 'Actions']}
+        heads={['Name', 'Status', 'Type', 'Event Count', 'Earliest Event', 'Latest Event', 'Actions']}
         rows={sp.indexes.map((x) => (
           <tr key={x.name}>
             <td>{x.name}</td>
-            <td>{count(x.name)}</td>
-            <td>{x.enabled ? 'Enabled' : 'Disabled'}</td>
+            <td className={x.enabled ? 'sk-on' : 'sk-off'}>{x.enabled ? 'Enabled' : 'Disabled'}</td>
+            <td>Events</td>
+            <td>{eventsOf(x.name).length}</td>
+            <td>{span(x.name)[0]}</td>
+            <td>{span(x.name)[1]}</td>
             <td>
               <Btn onClick={() => update((s) => setIndex(s, x.name, !x.enabled))}>{x.enabled ? 'Disable' : 'Enable'}</Btn>
             </td>
@@ -317,8 +376,11 @@ function Hec({ state, update }) {
   }
   return (
     <>
+      <div className="sk-crumbs">
+        Data Inputs » <b>HTTP Event Collector</b>
+      </div>
       <div className="pc-bar">
-        <h3 className="pc-grow">HTTP Event Collector</h3>
+        <h2 className="sk-title pc-grow">HTTP Event Collector</h2>
         <Btn kind="primary" onClick={() => (setForm({ name: '', sourcetype: 'mule:app', indexes: [], index: '' }), setErrors([]))}>
           New Token
         </Btn>
@@ -328,13 +390,18 @@ function Hec({ state, update }) {
         <Field label="All Tokens">
           <Select value={sp.allTokens ? 'Enabled' : 'Disabled'} onChange={(v) => update((s) => setHecGlobal(s, { allTokens: v === 'Enabled' }))} options={['Enabled', 'Disabled']} />
         </Field>
+        <div className="pc-field">
+          <span className="pc-label">Enable SSL</span>
+          <span className="sk-ro">On</span>
+        </div>
         <Field label="HTTP Port Number">
           <Input value={String(sp.port)} onChange={() => {}} readOnly />
         </Field>
-        <small className="pc-hint">Enable SSL is on. Apps send to {HEC_URL} with the header Authorization: Splunk &lt;token&gt;.</small>
+        <small className="pc-hint">Apps send to {HEC_URL} with the header Authorization: Splunk &lt;token&gt;.</small>
       </div>
       {form && (
         <div className="sk-form">
+          <b className="sk-dlg">New Token</b>
           <Field label="Name" required>
             <Input value={form.name} onChange={(name) => setForm({ ...form, name })} />
           </Field>
@@ -342,7 +409,7 @@ function Hec({ state, update }) {
             <Input value={form.sourcetype} onChange={(sourcetype) => setForm({ ...form, sourcetype })} />
           </Field>
           <div className="pc-field">
-            <span className="pc-label">Allowed Indexes</span>
+            <span className="pc-label">Select Allowed Indexes</span>
             <div className="pc-levels">
               {enabled.map((n) => (
                 <Check key={n} checked={form.indexes.includes(n)} onChange={(on) => setForm({ ...form, indexes: on ? [...form.indexes, n] : form.indexes.filter((x) => x !== n), index: on && !form.index ? n : form.index })}>

@@ -1,0 +1,63 @@
+/* Dynamics and SharePoint skin: scoped to the root of the screen (.dyn-skin). The base rules stay in anypoint.css (prefix ms-gr). */
+
+/* breadcrumb trail above the page title, as in the Microsoft Entra admin center and Power Platform admin center */
+.dyn-skin .dyn-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 0;
+  margin: 6px 0 2px;
+  font-size: 12px;
+  color: var(--ms-gr-dim);
+}
+.dyn-skin .dyn-crumbs .pc-link {
+  font-size: 12px;
+}
+.dyn-skin .dyn-crumb-sep {
+  margin: 0 6px;
+  color: var(--ms-gr-dim);
+}
+
+/* the page title sits close under its breadcrumb */
+.dyn-skin .dyn-crumbs + h2 {
+  margin-top: 2px;
+}
+.dyn-skin h2 + .dyn-crumbs {
+  margin-top: -4px;
+  margin-bottom: 8px;
+}
+
+/* the left menu of an app registration is split in groups: Overview, Manage, Lab tools */
+.dyn-skin .dyn-nav-group {
+  display: flex;
+  flex-direction: column;
+}
+
+/* the All applications sub tab above the list of app registrations */
+.dyn-skin .dyn-subtab {
+  display: flex;
+  gap: 16px;
+  margin: 10px 0 0;
+  border-bottom: 1px solid var(--ms-gr-line);
+}
+.dyn-skin .dyn-subtab span {
+  padding: 4px 2px 6px;
+  font-size: 13px;
+}
+.dyn-skin .dyn-subtab .on {
+  border-bottom: 2px solid var(--ms-gr-blue);
+  font-weight: 600;
+}
+
+/* table headers in the ink colour and weight of the portal */
+.dyn-skin .pc-table th {
+  color: var(--ms-gr-ink);
+  font-weight: 600;
+}
+
+@media (max-width: 760px) {
+  .dyn-skin .dyn-nav-group {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}

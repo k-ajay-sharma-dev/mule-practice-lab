@@ -8,6 +8,7 @@ import {
   apiRows, CLI, cliRun, conformanceOf, createProfile, criteriaText, deleteProfile, LAYERS, latestOf, layerOf, LIFECYCLE_STATES, profileById, profileRows, profilesOf, RULESETS, selects, totalsOf, updateProfile, upgradeGovernance,
 } from '../../lab/platform-governance.js'
 import { Btn, Check, Errors, Field, Input, Link, Modal, Note, Select, SideNav, Table } from './parts.jsx'
+import './skins/api-manager.css'
 
 const STATUS_CLASS = { Conformant: 'ok', 'Not conformant': 'bad', 'Not validated': 'none' }
 const Status = ({ value }) => <span className={`gov-badge gov-${STATUS_CLASS[value] ?? 'none'}`}>{value}</span>
@@ -27,7 +28,7 @@ export default function Governance({ state, update, place, go }) {
   return (
     <>
       <SideNav items={nav} value={page} onPick={(p) => go({ page: p })} />
-      <main className="pc-main gov">
+      <main className="pc-main gov apim-gov">
         {page === 'Overview' && <Overview state={state} update={update} rows={rows} go={go} />}
         {page === 'Profiles' && !place.profile && <Profiles state={state} update={update} rows={rows} go={go} />}
         {page === 'Profiles' && place.profile && <ProfileView key={place.profile} id={place.profile} state={state} update={update} go={go} />}
@@ -49,6 +50,7 @@ function Overview({ state, update, rows, go }) {
   return (
     <>
       <h2>Overview</h2>
+      <h3 className="apim-gov-h">Conformance Status</h3>
       <div className="gov-tiles">
         <div className="ok"><b>{t.conformant}</b><span>Conformant APIs</span></div>
         <div className="bad"><b>{t.notConformant}</b><span>Not conformant APIs</span></div>
@@ -220,14 +222,9 @@ function ProfileForm({ state, update, profile, onClose, onDone }) {
         </>
       }
     >
-      <div className="pc-two">
-        <div>
-          <Field label="Profile name" required>
-            <Input value={f.name} onChange={(name) => set({ name })} placeholder="System API security" />
-          </Field>
-          <Field label="Description">
-            <Input value={f.description} onChange={(description) => set({ description })} />
-          </Field>
+      <div className="apim-gov-steps">
+        <section>
+          <span className="apim-gov-step">1. Select Rulesets</span>
           <fieldset className="gov-set">
             <legend>Rulesets</legend>
             {RULESETS.map((r) => (
@@ -236,8 +233,9 @@ function ProfileForm({ state, update, profile, onClose, onDone }) {
               </Check>
             ))}
           </fieldset>
-        </div>
-        <div>
+        </section>
+        <section>
+          <span className="apim-gov-step">2. Define Filter Criteria</span>
           <fieldset className="gov-set">
             <legend>Filter criteria</legend>
             <Field label="Filter by">
@@ -261,6 +259,9 @@ function ProfileForm({ state, update, profile, onClose, onDone }) {
             ))}
             <p className="pc-dim">The newest version of {count} API{count === 1 ? '' : 's'} matches.</p>
           </fieldset>
+        </section>
+        <section>
+          <span className="apim-gov-step">3. Set Notifications</span>
           <fieldset className="gov-set">
             <legend>Notifications</legend>
             <Check checked={f.notify} onChange={(notify) => set({ notify })}>Send notifications</Check>
@@ -270,9 +271,18 @@ function ProfileForm({ state, update, profile, onClose, onDone }) {
               </Field>
             )}
           </fieldset>
+        </section>
+        <section>
+          <span className="apim-gov-step">4. Specify General Information</span>
+          <Field label="Profile name" required>
+            <Input value={f.name} onChange={(name) => set({ name })} placeholder="System API security" />
+          </Field>
+          <Field label="Description">
+            <Input value={f.description} onChange={(description) => set({ description })} />
+          </Field>
           <Check checked={f.block} onChange={(block) => set({ block })}>Block publishing (lab option)</Check>
           <Note>Lab option. Real Anypoint reports conformance and does not stop a publish. Teams make the rules a gate with {CLI} in CI.</Note>
-        </div>
+        </section>
       </div>
       <Errors list={errors} />
     </Modal>

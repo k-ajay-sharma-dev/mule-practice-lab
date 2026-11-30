@@ -5,15 +5,28 @@
 import { useEffect, useMemo, useState } from 'react'
 import { mark } from '../../lab/platform.js'
 import * as sf from '../../lab/platform-salesforce.js'
+import './skins/salesforce.css'
 
+// The Setup tree of Lightning Experience: three sections (Administration, Platform Tools, Settings), each with folders.
+// Each entry is [section, [[folder, [[view, label], ...]], ...]]. An empty name has no heading.
 const NAV = [
-  ['', [['home', 'Setup Home']]],
-  ['Administration', [['users', 'Users'], ['profiles', 'Profiles'], ['permsets', 'Permission Sets']]],
-  ['Platform Tools', [['objects', 'Object Manager'], ['apps', 'App Manager'], ['cdc', 'Change Data Capture'], ['events', 'Platform Events']]],
-  ['Environments', [['bulk', 'Bulk Data Load Jobs'], ['overview', 'System Overview']]],
-  ['Settings', [['company', 'Company Information'], ['network', 'Network Access'], ['logins', 'Login History']]],
-  ['Apps', [['accounts', 'Accounts'], ['console', 'Developer Console']]],
+  ['', [['', [['home', 'Setup Home']]]]],
+  ['Administration', [['Users', [['users', 'Users'], ['profiles', 'Profiles'], ['permsets', 'Permission Sets']]]]],
+  [
+    'Platform Tools',
+    [
+      ['Apps', [['apps', 'App Manager']]],
+      ['Objects and Fields', [['objects', 'Object Manager']]],
+      ['', [['cdc', 'Change Data Capture'], ['events', 'Platform Events']]],
+      ['Environments', [['bulk', 'Bulk Data Load Jobs'], ['overview', 'System Overview']]],
+    ],
+  ],
+  ['Settings', [['', [['company', 'Company Information'], ['network', 'Network Access'], ['logins', 'Login History']]]]],
+  ['Outside Setup', [['', [['accounts', 'Accounts'], ['console', 'Developer Console']]]]],
 ]
+const IN_PROGRESS = ['Open', 'UploadComplete', 'InProgress']
+// Job Type as the Bulk Data Load Jobs page names it
+const JOB_TYPE = { Classic: 'Bulk V1', V2Ingest: 'Bulk V2', V2Query: 'Bulk V2 Query' }
 const SEEN = { home: 'sf:home', overview: 'sf:limits', company: 'sf:limits', bulk: 'sf:bulk', job: 'sf:bulk', objects: 'sf:objects', object: 'sf:objects', cdc: 'sf:cdc', logins: 'sf:login-history', events: 'sf:events', apps: 'sf:apps', app: 'sf:apps', accounts: 'sf:accounts', users: 'sf:users', profiles: 'sf:profiles', profile: 'sf:profiles', permsets: 'sf:permsets', permset: 'sf:permsets', network: 'sf:network', console: 'sf:console' }
 const START_SOQL = 'SELECT Id, Name, Brightmart_Customer_Id__c, LastModifiedDate\nFROM Account\nORDER BY Name\nLIMIT 20'
 const LEVELS = ['none', 'read', 'edit']
@@ -107,6 +120,7 @@ export default function Salesforce({ state, update, place, go }) {
   const now = state.clock ?? 0
   const to = (next) => go({ org: orgName, ...next })
   const [errors, setErrors] = useState([])
+  const [find, setFind] = useState('')
   useEffect(() => setErrors([]), [place])
   useEffect(() => {
     if (SEEN[view] && org) update((s) => mark(s, SEEN[view]))
@@ -115,7 +129,7 @@ export default function Salesforce({ state, update, place, go }) {
 
   if (!org)
     return (
-      <main className="pc-main sf">
+      <main className="pc-main sf sf-skin">
         <p className="pc-empty pc-boxed">No Salesforce org is connected to this console.</p>
       </main>
     )
@@ -132,14 +146,20 @@ export default function Salesforce({ state, update, place, go }) {
   const pages = { home: Home, users: Users, profiles: Holders, profile: Holder, permsets: Holders, permset: Holder, objects: Objects, object: ObjectPage, apps: Apps, app: AppPage, cdc: Cdc, events: Events, bulk: Bulk, job: Job, overview: Overview, company: Company, network: Network, logins: Logins, accounts: Accounts, console: Console }
   const Page = pages[view] ?? Home
   const active = { profile: 'profiles', permset: 'permsets', object: 'objects', app: 'apps', job: 'bulk' }[view] ?? view
+  const q = find.trim().toLowerCase()
+  const tree = NAV.map(([section, folders]) => [section, folders.map(([folder, items]) => [folder, items.filter(([, label]) => !q || label.toLowerCase().includes(q) || folder.toLowerCase().includes(q))]).filter(([, items]) => items.length)]).filter(([, folders]) => folders.length)
+  const inObjects = view === 'objects' || view === 'object'
   return (
-    <main className="pc-main sf">
+    <main className="pc-main sf sf-skin">
       <div className="sf-top">
         <span className="sf-cloud" aria-hidden="true">
           sf
         </span>
         <b>Setup</b>
-        <button type="button" className={view === 'objects' || view === 'object' ? 'on' : ''} onClick={() => to({ view: 'objects' })}>
+        <button type="button" className={inObjects ? '' : 'on'} onClick={() => to({ view: 'home' })}>
+          Home
+        </button>
+        <button type="button" className={inObjects ? 'on' : ''} onClick={() => to({ view: 'objects' })}>
           Object Manager
         </button>
         <span className="sf-grow" />
@@ -156,16 +176,25 @@ export default function Salesforce({ state, update, place, go }) {
       </div>
       <div className="sf-shell">
         <nav className="sf-nav" aria-label="Setup">
-          {NAV.map(([group, items]) => (
-            <div key={group || 'home'}>
-              {group && <h3>{group}</h3>}
-              {items.map(([k, label]) => (
-                <button key={k} type="button" className={active === k ? 'on' : ''} onClick={() => to({ view: k })}>
-                  {label}
-                </button>
+          <label className="sf-quickfind">
+            <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Quick Find" aria-label="Quick Find" />
+          </label>
+          {tree.map(([section, folders]) => (
+            <div key={section || 'home'}>
+              {section && <h3>{section}</h3>}
+              {folders.map(([folder, items], i) => (
+                <div key={folder || i}>
+                  {folder && <h4>{folder}</h4>}
+                  {items.map(([k, label]) => (
+                    <button key={k} type="button" className={active === k ? 'on' : ''} onClick={() => to({ view: k })}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
               ))}
             </div>
           ))}
+          {tree.length === 0 && <p className="sf-nav-none">No Setup pages match.</p>}
         </nav>
         <div className="sf-page">
           <Errors list={errors} />
@@ -833,28 +862,46 @@ function Events({ org, orgName, now, plain }) {
 
 // ---------- Bulk Data Load Jobs ----------
 
+// End Time and Time to Complete of a finished job, from its last change (an aborted job keeps no end time in the lab)
+const endOf = (j) => (['JobComplete', 'Failed'].includes(j.state) && j.systemModstamp ? sf.timeOf(j.systemModstamp) : null)
+const took = (j) => {
+  const end = endOf(j)
+  if (end === null) return ''
+  const s = Math.max(0, Math.round((end - sf.timeOf(j.createdDate)) / 1000))
+  return `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`
+}
+
 function Bulk({ org, to }) {
   const jobs = [...(org.jobs ?? [])].reverse()
+  const running = jobs.filter((j) => IN_PROGRESS.includes(j.state))
+  const done = jobs.filter((j) => !IN_PROGRESS.includes(j.state))
+  const id = (j) => (
+    <button key="i" type="button" className="sf-a" onClick={() => to({ view: 'job', job: j.id })}>
+      {j.id.slice(0, 15)}
+    </button>
+  )
+  const status = (j) => <span key="s" className={j.state === 'Failed' || j.numberRecordsFailed ? 'sf-bad' : j.state === 'JobComplete' ? 'sf-ok' : ''}>{j.state}</span>
   return (
     <>
       <Head title="Bulk Data Load Jobs" />
-      <Table
-        heads={['Job ID', 'Submitted By', 'Start Time', 'Object', 'Operation', 'Status', 'Records Processed', 'Records Failed', 'Job Type']}
-        rows={jobs.map((j) => [
-          <button key="i" type="button" className="sf-a" onClick={() => to({ view: 'job', job: j.id })}>
-            {j.id.slice(0, 15)}
-          </button>,
-          j.createdById,
-          when(sf.timeOf(j.createdDate)),
-          j.object,
-          j.operation,
-          <span key="s" className={j.state === 'Failed' || j.numberRecordsFailed ? 'sf-bad' : j.state === 'JobComplete' ? 'sf-ok' : ''}>{j.state}</span>,
-          n(j.numberRecordsProcessed),
-          n(j.numberRecordsFailed),
-          j.jobType === 'Classic' ? 'Bulk API' : 'Bulk API 2.0',
-        ])}
-        empty="No bulk jobs in the last 7 days."
-      />
+      <Card title={`In Progress Jobs (${running.length})`}>
+        <Table
+          heads={['Job ID', 'Submitted By', 'Start Time', 'Object', 'Operation', 'Status', 'Records Processed', 'Job Type']}
+          rows={running.map((j) => [id(j), j.createdById, when(sf.timeOf(j.createdDate)), j.object, j.operation, status(j), n(j.numberRecordsProcessed), JOB_TYPE[j.jobType] ?? j.jobType])}
+          empty="No jobs are in progress."
+        />
+      </Card>
+      <Card title={`Completed Jobs (${done.length})`}>
+        <Table
+          heads={['Job ID', 'Submitted By', 'Start Time', 'End Time', 'Time to Complete', 'Object', 'Operation', 'Status', 'Records Processed', 'Records Failed', 'Job Type']}
+          rows={done.map((j) => {
+            const end = endOf(j)
+            return [id(j), j.createdById, when(sf.timeOf(j.createdDate)), end === null ? '' : when(end), took(j), j.object, j.operation, status(j), n(j.numberRecordsProcessed), n(j.numberRecordsFailed), JOB_TYPE[j.jobType] ?? j.jobType]
+          })}
+          empty="No jobs completed in the last 7 days."
+        />
+        <p className="sf-note">In Salesforce a completed job leaves this list seven days after it completes.</p>
+      </Card>
     </>
   )
 }
@@ -881,13 +928,15 @@ function Job({ org, orgName, place, to, plain }) {
             ['Concurrency Mode', j.concurrencyMode],
             ['Content Type', j.contentType],
             ['API Version', j.apiVersion.toFixed(1)],
-            ['Job Type', j.jobType],
+            ['Job Type', JOB_TYPE[j.jobType] ?? j.jobType],
             ['Records Processed', n(j.numberRecordsProcessed)],
             ['Records Failed', n(j.numberRecordsFailed)],
             ['Retries', j.retries],
             ['Total Processing Time (ms)', n(j.totalProcessingTime)],
             ['Created By', j.createdById],
             ['Start Time', when(sf.timeOf(j.createdDate))],
+            ['End Time', endOf(j) === null ? '' : when(endOf(j))],
+            ['Time to Complete', took(j)],
           ]}
         />
       </Card>

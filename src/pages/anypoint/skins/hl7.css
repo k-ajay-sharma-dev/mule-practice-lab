@@ -1,0 +1,32 @@
+/* HL7 interfaces skin, modelled on the Mirth Connect (NextGen Connect) Administrator: views on the left, dense
+   tables, counts that stand out when above zero. Every rule is scoped under .h7-skin on the main area of the screen. */
+
+/* the Dashboard of Mirth Connect highlights Queued and Errored when they are greater than 0 */
+.h7-skin td.h7-hot {
+  font-weight: 700;
+  color: var(--pc-bad);
+  background: var(--pc-soft);
+}
+
+/* the counts of the interface table line up like numbers */
+.h7-skin .pc-table td {
+  font-variant-numeric: tabular-nums;
+}
+
+/* denser rows, closer to the table of the Administrator */
+.h7-skin .pc-table th,
+.h7-skin .pc-table td {
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+
+/* the message search options sit on one line with Reset at the end */
+.h7-skin .h7-filters {
+  grid-template-columns: minmax(200px, 2fr) repeat(2, minmax(150px, 1fr)) auto;
+}
+
+@media (max-width: 760px) {
+  .h7-skin .h7-filters {
+    grid-template-columns: 1fr;
+  }
+}

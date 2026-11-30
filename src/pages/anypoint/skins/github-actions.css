@@ -1,0 +1,72 @@
+/* GitHub Actions screen (src/pages/lab/PipelineScreen.jsx). Every rule is scoped under .gha-skin, the class on the page root. */
+
+/* the bar above the runs: the workflow_dispatch note on the left, the Run workflow dropdown on the right */
+.gha-skin .gha-dispatch {
+  gap: 0;
+  padding: 0;
+  overflow: visible;
+}
+.gha-skin .gha-dispatch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
+}
+.gha-skin .gha-dispatch-toggle[aria-expanded='true'] {
+  background: #eff2f5;
+}
+
+/* the panel the dropdown opens: Branch, the workflow inputs, then the green Run workflow button */
+.gha-skin .gha-dispatch-panel {
+  display: grid;
+  gap: 12px;
+  margin: 0 16px 12px auto;
+  padding: 16px;
+  width: min(100%, 420px);
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgb(140 149 159 / 0.2);
+}
+.gha-skin .gha-dispatch-panel .gh-field {
+  flex: none;
+}
+.gha-skin .gha-dispatch-panel .gh-dispatch-row {
+  justify-content: flex-end;
+}
+
+/* the log header: job name on the left, Search logs on the right */
+.gha-skin .gh-logs-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.gha-skin .gha-log-search {
+  width: min(100%, 260px);
+  height: 30px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  background: #0d1117;
+  color: #e6edf3;
+  font: inherit;
+  font-size: 13px;
+}
+.gha-skin .gha-log-search::placeholder {
+  color: #9198a1;
+}
+.gha-skin .gha-log-search:focus {
+  outline: 2px solid #1f6feb;
+  outline-offset: -1px;
+}
+
+/* line numbers come from the line itself, so they stay right when Search logs hides lines */
+.gha-skin .gh-log li[data-line]::before {
+  content: attr(data-line);
+}

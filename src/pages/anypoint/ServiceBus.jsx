@@ -9,6 +9,7 @@ import {
   filterError, hostOf, keysOf, MAX_LOCK, namespacesOf, peekMessages, policyErrors, purgeDeadLetters, regenerateKey, removePolicy, resendDeadLetters, resolve, setPolicyClaims, setRule, SIZES_MB, topicCounts, updateEntity, upgradeServiceBus,
 } from '../../lab/platform-servicebus.js'
 import { Check, Copy, Input, Select } from './parts.jsx'
+import './skins/service-bus.css'
 
 const SEC = 1000
 const MIN = 60 * SEC
@@ -25,7 +26,7 @@ const gb = (mb) => `${mb / 1024} GB`
 
 function Shell({ crumbs, children }) {
   return (
-    <main className="pc-main sy-az">
+    <main className="pc-main sy-az sb-skin">
       <div className="sy-az-top">
         <b>Microsoft Azure</b>
         <span className="sy-az-lab">Lab copy</span>
@@ -527,7 +528,8 @@ function CreatePane({ state, ns, form, setForm, onCreate, topic }) {
 
 const QUEUE_MENU = ['Overview', 'Service Bus Explorer', { title: 'Settings' }, 'Shared access policies', 'Properties']
 const TOPIC_MENU = ['Overview', 'Service Bus Explorer', { title: 'Entities' }, 'Subscriptions', { title: 'Settings' }, 'Shared access policies', 'Properties']
-const SUB_MENU = ['Overview', 'Service Bus Explorer', { title: 'Settings' }, 'Properties', 'Rules']
+// the filters of a subscription are a Filters section on its Overview page, as in the portal
+const SUB_MENU = ['Overview', 'Service Bus Explorer', { title: 'Settings' }, 'Properties']
 
 function Entity({ state, update, ns, r, open }) {
   const [blade, setBlade] = useState('Overview')
@@ -539,23 +541,28 @@ function Entity({ state, update, ns, r, open }) {
   const menu = { queue: QUEUE_MENU, topic: TOPIC_MENU, subscription: SUB_MENU }[r.kind]
   return (
     <Resource icon={r.kind === 'topic' ? '⋔' : '▤'} name={r.entity.name} kind={kind} menu={menu} blade={blade} onBlade={setBlade}>
-      {blade === 'Overview' && <EntityOverview update={update} ns={ns} r={r} />}
+      {blade === 'Overview' && <EntityOverview state={state} update={update} ns={ns} r={r} />}
       {blade === 'Service Bus Explorer' && <Explorer state={state} update={update} ns={ns} r={r} seenKey={seenKey} />}
       {blade === 'Properties' && <Properties key={r.path} update={update} ns={ns} r={r} />}
       {blade === 'Subscriptions' && <Subscriptions state={state} update={update} ns={ns} t={r.entity} open={(name) => open(`${r.entity.name}/subscriptions/${name}`)} />}
-      {blade === 'Rules' && <Rules update={update} ns={ns} r={r} />}
       {blade === 'Shared access policies' && <EntityPolicies state={state} update={update} ns={ns} r={r} />}
     </Resource>
   )
 }
 
-function EntityOverview({ update, ns, r }) {
+function EntityOverview({ state, update, ns, r }) {
   const e = r.entity
   const c = r.kind === 'topic' ? topicCounts(e) : countsOf(e)
   const [sure, setSure] = useState(false)
+  const [form, setForm] = useState(null)
   return (
     <>
       <Cmd>
+        {r.kind === 'topic' && (
+          <CBtn icon="+" onClick={() => setForm(blank('subscription'))}>
+            Subscription
+          </CBtn>
+        )}
         <CBtn icon="🗑" onClick={() => setSure(true)}>
           Delete
         </CBtn>
@@ -574,8 +581,8 @@ function EntityOverview({ update, ns, r }) {
           ['Status', e.status], ['Created', azTime(e.created)], ['Updated', azTime(e.updated)], ['URL', `https://${hostOf(ns.name)}/${r.path}`],
           ...(r.kind !== 'subscription' ? [['Max size', `${gb(e.maxSizeMb)} (${bytes(c.sizeBytes)} used)`]] : []),
           ...(r.kind !== 'topic' ? [['Lock duration', durationText(e.lockMs)], ['Max delivery count', String(e.maxDelivery)], ['Requires session', e.sessions ? 'Yes' : 'No']] : []),
-          ['Message time to live', durationText(e.ttlMs)], ...(r.kind !== 'subscription' ? [['Duplicate detection', e.dupDetect ? `Enabled, ${durationText(e.dupWindowMs)} window` : 'Disabled']] : []),
-          ...(r.kind !== 'topic' ? [['Dead lettering on expiration', e.dlOnExpire ? 'Enabled' : 'Disabled']] : []),
+          ['Message time to live', durationText(e.ttlMs)], ...(r.kind !== 'subscription' ? [['Duplicate detection window', e.dupDetect ? durationText(e.dupWindowMs) : 'Disabled']] : []),
+          ...(r.kind !== 'topic' ? [['Dead lettering on message expiration', e.dlOnExpire ? 'Enabled' : 'Disabled']] : []),
         ]}
       />
       <div className="sy-az-tiles sb-counts">
@@ -597,6 +604,13 @@ function EntityOverview({ update, ns, r }) {
       </div>
       {r.kind === 'topic' && <Info>A topic keeps no messages of its own. Each subscription gets a copy of the messages its rules match, and the counts above are the sum of the subscriptions.</Info>}
       {c.deferred > 0 && <Info>{c.deferred} of the active messages are deferred. A receiver gets them only by their sequence number.</Info>}
+      {r.kind === 'subscription' && (
+        <section className="sb-filters" aria-label="Filters">
+          <b className="sy-az-h3">Filters</b>
+          <Rules update={update} ns={ns} r={r} />
+        </section>
+      )}
+      {form && <CreatePane state={state} ns={ns} topic={e.name} form={form} setForm={setForm} onCreate={(f) => update((s) => createSubscription(s, ns.name, e.name, f))} />}
     </>
   )
 }
@@ -734,7 +748,9 @@ function Explorer({ state, update, ns, r, seenKey }) {
   const [openMsg, setOpenMsg] = useState(null)
   const [picked, setPicked] = useState([])
   const [sending, setSending] = useState(false)
+  const [receiving, setReceiving] = useState(false)
   const [note, setNote] = useState(null)
+  const [subName, setSubName] = useState('') // on a topic: the subscription to peek or receive from
   const dead = tab === 'dead'
   const label = r.kind === 'queue' ? 'Queue' : 'Subscription'
   useEffect(() => {
@@ -751,19 +767,26 @@ function Explorer({ state, update, ns, r, seenKey }) {
     setShown({ kind: 'receive', list: got?.messages ?? [], deleted: deleteMode })
   }
   const live = (m) => (dead ? r.entity.dlq : r.entity.messages).find((x) => x.seq === m.seq)
-  if (r.kind === 'topic')
+  if (r.kind === 'topic') {
+    const subs = Object.keys(r.entity.subscriptions)
+    const sub = subName && subs.includes(subName) ? resolve(ns, `${r.entity.name}/subscriptions/${subName}`) : null
     return (
       <>
         <Cmd>
           <CBtn icon="✉" onClick={() => setSending(true)}>
             Send messages
           </CBtn>
+          <label className="sb-count">
+            Subscription <Select aria-label="Subscription" value={subName} onChange={setSubName} placeholder="Select a subscription" options={subs} />
+          </label>
         </Cmd>
-        <Info>Messages are sent to a topic and received from its subscriptions. Open a subscription to peek or receive.</Info>
+        <Info>Messages are sent to a topic and received from its subscriptions. Select a subscription to peek or receive.</Info>
         {note && <Info kind={note.kind}>{note.text}</Info>}
         {sending && <SendPane state={state} update={update} ns={ns} r={r} onClose={() => setSending(false)} onDone={setNote} />}
+        {sub && <Explorer key={sub.path} state={state} update={update} ns={ns} r={sub} seenKey={sub.path} />}
       </>
     )
+  }
   const c = countsOf(r.entity)
   return (
     <>
@@ -776,30 +799,22 @@ function Explorer({ state, update, ns, r, seenKey }) {
         </button>
       </div>
       <Cmd>
-        <div className="sb-mode" role="radiogroup" aria-label="Mode">
-          <label>
-            <input type="radio" name="sb-mode" checked={mode === 'peek'} onChange={() => setMode('peek')} /> Peek Mode
-          </label>
-          <label>
-            <input type="radio" name="sb-mode" checked={mode === 'receive'} onChange={() => setMode('receive')} /> Receive Mode
-          </label>
-        </div>
+        <span className="sb-mode">
+          <Select aria-label="Mode" value={mode} onChange={setMode} options={[['peek', 'Peek Mode'], ['receive', 'Receive Mode']]} />
+        </span>
         {mode === 'peek' ? (
-          <CBtn icon="👁" onClick={peek}>
-            Peek from start
-          </CBtn>
+          <>
+            <CBtn icon="👁" onClick={peek}>
+              Peek from start
+            </CBtn>
+            <label className="sb-count">
+              Messages <Num min="1" max="100" value={count} onChange={setCount} />
+            </label>
+          </>
         ) : (
-          <CBtn icon="⇩" onClick={receive}>
+          <CBtn icon="⇩" onClick={() => setReceiving(true)}>
             Receive messages
           </CBtn>
-        )}
-        <label className="sb-count">
-          Messages <Num min="1" max="100" value={count} onChange={setCount} />
-        </label>
-        {mode === 'receive' && (
-          <Check checked={deleteMode} onChange={setDeleteMode}>
-            ReceiveAndDelete
-          </Check>
         )}
         {!dead && r.kind === 'queue' && (
           <CBtn icon="✉" onClick={() => setSending(true)}>
@@ -866,6 +881,33 @@ function Explorer({ state, update, ns, r, seenKey }) {
       )}
       {!shown && <p className="sy-az-dim">Peek shows messages without locking them. Receive takes them: PeekLock locks each for the lock duration of {durationText(r.entity.lockMs)} until you settle it, ReceiveAndDelete removes them.</p>}
       {sending && <SendPane state={state} update={update} ns={ns} r={r} onClose={() => setSending(false)} onDone={setNote} />}
+      {receiving && (
+        <Pane
+          title="Receive messages"
+          sub={dead ? `${r.path} (dead-letter)` : r.path}
+          onClose={() => setReceiving(false)}
+          foot={
+            <ABtn primary onClick={() => { receive(); setReceiving(false) }}>
+              Receive
+            </ABtn>
+          }
+        >
+          <Row label="Receive mode" group>
+            <div className="sb-radios" role="radiogroup" aria-label="Receive mode">
+              <label>
+                <input type="radio" name="sb-recv" checked={!deleteMode} onChange={() => setDeleteMode(false)} /> PeekLock
+              </label>
+              <label>
+                <input type="radio" name="sb-recv" checked={deleteMode} onChange={() => setDeleteMode(true)} /> ReceiveAndDelete
+              </label>
+            </div>
+          </Row>
+          <Row label="Number of messages">
+            <Num min="1" max="100" value={count} onChange={setCount} />
+          </Row>
+          {deleteMode && <Info kind="warn">ReceiveAndDelete removes each message from the {dead ? 'dead-letter queue' : r.kind} as it is shown. PeekLock keeps it until you settle it.</Info>}
+        </Pane>
+      )}
       {openMsg && (
         <MessagePane
           m={openMsg}
@@ -905,7 +947,7 @@ function MessagePane({ m, dead, locked, onClose, onSettle }) {
             <ABtn primary onClick={() => onSettle('complete')}>
               Complete
             </ABtn>
-            <ABtn onClick={() => onSettle('abandon')}>Abandon</ABtn>
+            <ABtn onClick={() => onSettle('abandon')}>Abandon lock</ABtn>
             {!dead && <ABtn onClick={() => setDl({ reason: 'ManualDeadLetter', description: '' })}>Dead-letter</ABtn>}
             {!dead && <ABtn onClick={() => onSettle('defer')}>Defer</ABtn>}
           </>
@@ -955,7 +997,8 @@ function MessagePane({ m, dead, locked, onClose, onSettle }) {
   )
 }
 
-const TYPES = ['application/json', 'text/plain', 'application/xml']
+// the values the engine gets, with the names the portal shows
+const TYPES = [['text/plain', 'Text/Plain'], ['application/xml', 'Application/Xml'], ['application/json', 'Application/Json']]
 function SendPane({ state, update, ns, r, onClose, onDone }) {
   const [f, setF] = useState({ contentType: 'application/json', body: '', messageId: '', sessionId: '', correlationId: '', subject: '', props: '', delayMin: 0, count: 1 })
   const [error, setError] = useState(null)
@@ -999,7 +1042,7 @@ function SendPane({ state, update, ns, r, onClose, onDone }) {
         </ABtn>
       }
     >
-      <Row label="Content type">
+      <Row label="Content Type">
         <Select value={f.contentType} onChange={(v) => set({ contentType: v })} options={TYPES} />
       </Row>
       <Row label="Message body">

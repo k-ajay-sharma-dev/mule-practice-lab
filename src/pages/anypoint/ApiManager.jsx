@@ -7,6 +7,7 @@ import { docsUrl, POLICIES, policyByType } from '../../lab/policies.js'
 import { FLEX_RUNTIME, flexFields } from '../../lab/platform-flex.js'
 import { bucketsOf, COLORS } from './charts.js'
 import { Btn, Chart, Check, Copy, Dot, Errors, Field, Input, Link, Modal, Note, RadioCards, Radios, Select, SideNav, Table } from './parts.jsx'
+import './skins/api-manager.css'
 
 const HOME = [['API Administration', 'API Administration'], ['API Groups', 'API Groups', true], null, ['Automated Policies', 'Automated Policies', true], ['Client Applications', 'Client Applications'], ['Custom Policies', 'Custom Policies', true], null, ['Mule API Analytics', 'Mule API Analytics', true]]
 const INSTANCE = [['API Summary', 'API Summary'], ['Alerts', 'Alerts'], ['Contracts', 'Contracts'], ['Policies', 'Policies'], ['SLA Tiers', 'SLA Tiers'], ['Settings', 'Settings']]
@@ -18,7 +19,7 @@ export default function ApiManager({ state, update, place, go, openEnv }) {
     return (
       <>
         <SideNav env={state.env} onEnv={openEnv} back={['API Administration', () => go({ page: 'API Administration' })]} items={INSTANCE} value={tab} onPick={(t) => go({ api: id, tab: t })} />
-        <main className="pc-main">
+        <main className="pc-main apim">
           <Instance key={id} api={api} tab={tab} state={state} update={update} go={go} />
         </main>
       </>
@@ -26,7 +27,7 @@ export default function ApiManager({ state, update, place, go, openEnv }) {
   return (
     <>
       <SideNav env={state.env} onEnv={openEnv} items={HOME} value={page === 'Add API' || page === 'Promote API' ? 'API Administration' : page} onPick={(p) => go({ page: p })} />
-      <main className="pc-main">
+      <main className="pc-main apim">
         {page === 'API Administration' && <Administration state={state} update={update} go={go} />}
         {page === 'Add API' && <AddApi state={state} update={update} go={go} />}
         {page === 'Promote API' && <Promote state={state} update={update} go={go} />}
@@ -196,15 +197,18 @@ function AddApi({ state, update, go }) {
             <Field label="Instance label" hint="Tells two instances of the same API apart.">
               <Input value={f.label} onChange={(label) => set({ label })} placeholder="orders-sbx" />
             </Field>
-            <Field label="Consumer endpoint">
-              <Input value={f.consumer} onChange={(consumer) => set({ consumer })} placeholder="https://api.brightmart.example/orders/v1" />
-            </Field>
-            <Field label="Client provider" required>
-              <Select value={f.client} onChange={(client) => set({ client })} options={['Anypoint Platform']} />
-            </Field>
-            <Check checked={f.manual} onChange={(manual) => set({ manual })}>
-              Manual Approval
-            </Check>
+            <fieldset className="apim-group">
+              <legend>Advanced Options</legend>
+              <Field label="Consumer endpoint">
+                <Input value={f.consumer} onChange={(consumer) => set({ consumer })} placeholder="https://api.brightmart.example/orders/v1" />
+              </Field>
+              <Field label="Client provider" required>
+                <Select value={f.client} onChange={(client) => set({ client })} options={['Anypoint Platform']} />
+              </Field>
+              <Check checked={f.manual} onChange={(manual) => set({ manual })}>
+                Manual Approval
+              </Check>
+            </fieldset>
           </>
         )}
         {step === 3 && (
@@ -310,6 +314,8 @@ const Clients = ({ state }) => (
 // ---------- one instance ----------
 
 function Instance({ api, tab, state, update, go }) {
+  const [actions, setActions] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   useEffect(() => update((s) => mark(s, `api:${api.id}`)), [api.id, update])
   const page = { 'API Summary': Summary, Alerts, Contracts, Policies, 'SLA Tiers': Tiers, Settings }[tab] ?? Summary
   const Page = page
@@ -318,10 +324,31 @@ function Instance({ api, tab, state, update, go }) {
       <div className="pc-crumb">
         <Link onClick={() => go({ page: 'API Administration' })}>API Administration ({state.env})</Link> / {api.name} ({api.version}) / {tab}
       </div>
-      <div className="pc-title">
+      <div className="pc-title apim-title">
         <h2>{api.name}</h2>
         <span className="pc-version">{api.version}</span>
         {state.assets.find((a) => a.assetId === api.assetId && a.version === api.version)?.lifecycle === 'deprecated' && <span className="pc-tag pc-tag-deprecated">Deprecated</span>}
+        <div className="pc-drop apim-actions">
+          <Btn aria-expanded={actions} onClick={() => setActions(!actions)}>
+            Actions ▾
+          </Btn>
+          {actions && (
+            <div className="pc-menu">
+              <button type="button" onClick={() => { setActions(false); go({ api: api.id, tab: 'Settings' }) }}>
+                Change API specification
+              </button>
+              <button type="button" disabled title="Not part of the lab">
+                Deprecate API
+              </button>
+              <button type="button" disabled title="Not part of the lab">
+                Export API
+              </button>
+              <button type="button" onClick={() => { setActions(false); setDeleting(true) }}>
+                Delete API
+              </button>
+            </div>
+          )}
+        </div>
       </div>
       <p className="pc-about">
         API Status: <Dot status={apiStatus(state, api)} /> <span>Asset Version: {api.version}</span> <span>Type: RAML/OAS</span>
@@ -475,10 +502,11 @@ function Tiers({ api, update }) {
           <Field label="Name" required>
             <Input value={t.name} onChange={(name) => set({ name })} />
           </Field>
-          <Field label="Approval">
+          <Field label="Approval method">
             <Select value={t.approval} onChange={(approval) => set({ approval })} options={['Automatic', 'Manual']} />
           </Field>
-          <div className="pc-pair">
+          <fieldset className="pc-pair apim-limits">
+            <legend>Limits</legend>
             <Field label="# of Reqs" required>
               <Input type="number" min="1" value={t.requests} onChange={(requests) => set({ requests })} />
             </Field>
@@ -488,7 +516,7 @@ function Tiers({ api, update }) {
             <Field label="Time Unit">
               <Select value={t.unit} onChange={(unit) => set({ unit })} options={UNITS} />
             </Field>
-          </div>
+          </fieldset>
           <Errors list={t.name ? errors : []} />
         </Modal>
       )}
@@ -684,10 +712,10 @@ function Alerts({ api, update }) {
             <Field label="Occurrences, at least">
               <Input type="number" min="1" value={a.atLeast} onChange={(atLeast) => set({ atLeast })} />
             </Field>
-            <Field label="For at least (periods)">
+            <Field label="For at least">
               <Input type="number" min="1" value={a.periods} onChange={(periods) => set({ periods })} />
             </Field>
-            <Field label="Consecutive period of (minutes)">
+            <Field label="consecutive period(s) of (minutes)">
               <Input type="number" min="1" value={a.period} onChange={(period) => set({ period })} />
             </Field>
           </div>
@@ -736,11 +764,10 @@ function DeleteApi({ api, state, update, go, onClose }) {
   )
 }
 
-function Settings({ api, state, update, go }) {
+function Settings({ api, state, update }) {
   const [f, setF] = useState({ label: api.label, consumer: api.consumer, upstream: api.upstream })
   const [version, setVersion] = useState(api.version)
   const [said, setSaid] = useState('')
-  const [deleting, setDeleting] = useState(false)
   // the platform offers only the versions of the same major; another major needs a new instance
   const versions = state.assets.filter((a) => a.assetId === api.assetId && sameMajor(a.version, api.version)).map((a) => [a.version, a.lifecycle === 'deprecated' ? `${a.version}, deprecated` : a.version])
   const save = () => {
@@ -755,7 +782,7 @@ function Settings({ api, state, update, go }) {
         </Field>
         <Field label="Asset version">
           <Select value={version} onChange={setVersion} options={versions.length ? versions : [api.version]} />
-          <small className="pc-hint">Only versions of the same major are offered. A new major version needs its own API instance.</small>
+          <small className="pc-hint">Only versions of the same major are offered. A new major version needs its own API instance. To delete the instance, use Actions, Delete API.</small>
         </Field>
         <Field label="Instance label">
           <Input value={f.label} onChange={(label) => setF({ ...f, label })} />
@@ -774,9 +801,6 @@ function Settings({ api, state, update, go }) {
         <span className="pc-dim pc-grow" aria-live="polite">
           {said}
         </span>
-        <Btn kind="danger" onClick={() => setDeleting(true)}>
-          Delete API
-        </Btn>
         <Btn kind="primary" onClick={save}>
           Save
         </Btn>

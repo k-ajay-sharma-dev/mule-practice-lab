@@ -1,0 +1,28 @@
+/* Azure portal skin for Blob Storage, Azure Files and Key Vault (AzurePortal.jsx). Every rule is scoped under .sy-az, the root of that screen. */
+
+/* section headings inside a blade or a pane: Essentials, Advanced, Permissions, Principal, Review + create */
+.sy-az .sy-az-section {
+  margin: 12px 0 2px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--az-line);
+}
+
+/* the Firewalls and virtual networks tab of the Key Vault Networking blade */
+.sy-az .sy-az-tab {
+  display: inline-block;
+  margin: 8px 0 0;
+  padding: 0 2px 6px;
+  border-bottom: 2px solid var(--az-blue);
+  font-weight: 600;
+}
+
+/* the short summary on the Review + create step of an access policy */
+.sy-az .sy-az-review {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* the toggled Show keys button of Access keys */
+.sy-az .sy-az-cbtn[aria-pressed='true'] {
+  background: var(--az-soft);
+}

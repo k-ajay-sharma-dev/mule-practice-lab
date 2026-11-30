@@ -42,6 +42,7 @@ import './exchange.css'
 import ExplainAloud from './ExplainAloud.jsx'
 import { setHideHow, useHideHow } from './lab-prefs.js'
 import { rebrandText } from '../../lab/rebrand.js'
+import '../anypoint/skins/github-actions.css'
 
 const STATE_KEY = 'pl.lab.pipeline'
 const GUIDED_KEY = 'pl.lab.cicd' // the guided lab in progress, one at a time
@@ -99,6 +100,7 @@ export default function PipelineScreen({ guided, solved, onSolved }) {
   const [outcome, setOutcome] = useState(null)
   const [view, setView] = useState('runs')
   const [openRun, setOpenRun] = useState(null)
+  const [dispatchOpen, setDispatchOpen] = useState(false)
   const active = Boolean(running(state))
   const scenario = SCENARIOS.find((s) => s.id === scenarioId)
   const run = openRun === null ? null : state.runs.find((r) => r.id === openRun)
@@ -128,6 +130,7 @@ export default function PipelineScreen({ guided, solved, onSolved }) {
   // a new run opens on its own page, as it does after "Run workflow"
   function begin(next) {
     if (next === state) return
+    setDispatchOpen(false)
     setOutcome(null)
     setState(next)
     setOpenRun(next.runs[0].id)
@@ -159,7 +162,7 @@ export default function PipelineScreen({ guided, solved, onSolved }) {
   }
 
   return (
-    <div className="gh lab-skin-light" aria-label="Release pipeline">
+    <div className="gh gha-skin lab-skin-light" aria-label="Release pipeline">
       <header className="gh-repo">
         <div className="gh-repo-title">
           <Icon name="repo" />
@@ -224,36 +227,53 @@ export default function PipelineScreen({ guided, solved, onSolved }) {
                   <span className="gh-dim mono">.github/workflows/release.yml</span>
                 </div>
               </div>
-              <div className="gh-dispatch">
-                <span className="gh-dim">
-                  This workflow has a <code>workflow_dispatch</code> event trigger.
-                </span>
-                <div className="gh-dispatch-row">
-                  {guided ? (
-                    <span className="gh-field gh-dim">The lab has set the options for this exercise.</span>
-                  ) : (
-                  <label className="gh-field">
-                    <span>Exercise</span>
-                    <select className="gh-input" value={scenarioId} onChange={(e) => chooseScenario(e.target.value)}>
-                      <option value="">Default options, or your own</option>
-                      {SCENARIOS.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.title}
-                          {s.incident ? ` (${s.incident})` : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  )}
-                  {scenario && !guided && (
-                    <button className="gh-btn" onClick={() => setConfig({ ...config, ...scenario.fix })} disabled={active}>
-                      Apply the fix
-                    </button>
-                  )}
-                  <button className="gh-btn gh-btn-green" onClick={() => begin(startRun(state, config))} disabled={active}>
-                    <Icon name="play" /> Run workflow
+              {/* As on GitHub: the Run workflow dropdown above the runs opens a panel with the Branch choice, the
+                  workflow inputs and the green Run workflow button that starts the run. */}
+              <div className="gh-dispatch gha-dispatch">
+                <div className="gha-dispatch-bar">
+                  <span className="gh-dim">
+                    This workflow has a <code>workflow_dispatch</code> event trigger.
+                  </span>
+                  <button className="gh-btn gha-dispatch-toggle" aria-expanded={dispatchOpen} onClick={() => setDispatchOpen(!dispatchOpen)}>
+                    Run workflow <span aria-hidden="true">▾</span>
                   </button>
                 </div>
+                {dispatchOpen && (
+                  <div className="gha-dispatch-panel" role="group" aria-label="Run workflow">
+                    <label className="gh-field">
+                      <span>Branch</span>
+                      <select className="gh-input mono" value="main" onChange={() => {}}>
+                        <option value="main">main</option>
+                      </select>
+                    </label>
+                    {guided ? (
+                      <span className="gh-field gh-dim">The lab has set the options for this exercise.</span>
+                    ) : (
+                      <label className="gh-field">
+                        <span>Exercise</span>
+                        <select className="gh-input" value={scenarioId} onChange={(e) => chooseScenario(e.target.value)}>
+                          <option value="">Default options, or your own</option>
+                          {SCENARIOS.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.title}
+                              {s.incident ? ` (${s.incident})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    <div className="gh-dispatch-row">
+                      {scenario && !guided && (
+                        <button className="gh-btn" onClick={() => setConfig({ ...config, ...scenario.fix })} disabled={active}>
+                          Apply the fix
+                        </button>
+                      )}
+                      <button className="gh-btn gh-btn-green" onClick={() => begin(startRun(state, config))} disabled={active}>
+                        <Icon name="play" /> Run workflow
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
               <RunList runs={state.runs} onOpen={setOpenRun} />
             </>
@@ -263,7 +283,7 @@ export default function PipelineScreen({ guided, solved, onSolved }) {
             <section className="gh-box gh-pad" aria-label="Pipeline options">
               <h2 className="gh-h">Workflow options</h2>
               <p className="gh-dim small">
-                What the next run of release.yml uses.{guided ? '' : ' Pick an exercise on the runs page to load its options.'}
+                What the next run of release.yml uses.{guided ? '' : ' Pick an exercise under Run workflow on the runs page to load its options.'}
               </p>
               <Options config={config} onChange={setConfig} />
             </section>
@@ -350,6 +370,7 @@ function RunList({ runs, onOpen }) {
 
 function RunPage({ run, active, onBack, onSkip, onSeen, onView }) {
   const [picked, setPicked] = useState(null)
+  const [logQuery, setLogQuery] = useState('')
   const stages = run.stages
   const notable = [...stages].reverse().find((s) => s.status === 'failed' || s.status === 'warned')
   const latest = [...stages].reverse().find((s) => s.status !== 'pending' && s.status !== 'skipped')
@@ -357,6 +378,9 @@ function RunPage({ run, active, onBack, onSkip, onSeen, onView }) {
   const status = runStatus(run)
   const shownId = shown?.id
   const shownDone = shown && shown.status !== 'pending' && shown.status !== 'skipped'
+  // the Search logs box keeps the lines that hold the text, with their own line numbers
+  const needle = logQuery.trim().toLowerCase()
+  const logLines = (shown?.logs ?? []).map((l, i) => ({ ...l, i })).filter((l) => !needle || l.text.toLowerCase().includes(needle))
 
   // a guided lab counts a job log as read once it is on screen with output
   useEffect(() => {
@@ -438,6 +462,14 @@ function RunPage({ run, active, onBack, onSkip, onSeen, onView }) {
               <b>{shown.name}</b>
               <span>{STATUS_TEXT[shown.status]}</span>
             </div>
+            <input
+              className="gha-log-search"
+              type="search"
+              placeholder="Search logs"
+              aria-label="Search logs"
+              value={logQuery}
+              onChange={(e) => setLogQuery(e.target.value)}
+            />
           </div>
           <div className="gh-step">
             <div className="gh-step-head">
@@ -447,10 +479,11 @@ function RunPage({ run, active, onBack, onSkip, onSeen, onView }) {
             {shown.status === 'pending' && <p className="gh-log-note mono">Waiting for the job to start…</p>}
             {shown.status === 'skipped' && <p className="gh-log-note mono">This job was skipped because an earlier job failed.</p>}
             {shown.status === 'passed' && shown.logs.length === 0 && <p className="gh-log-note mono">This step produced no output.</p>}
-            {shown.logs.length > 0 && (
+            {shown.logs.length > 0 && needle && logLines.length === 0 && <p className="gh-log-note mono">No lines match "{logQuery.trim()}".</p>}
+            {logLines.length > 0 && (
               <ol className="gh-log mono">
-                {shown.logs.map((l, i) => (
-                  <li key={i} className={`gh-log-${l.level.toLowerCase()}`}>
+                {logLines.map((l) => (
+                  <li key={l.i} data-line={l.i + 1} className={`gh-log-${l.level.toLowerCase()}`}>
                     {l.level === 'ERROR' ? 'Error: ' : l.level === 'WARN' ? 'Warning: ' : ''}
                     {l.text}
                     <Assumed basis={l.basis} />

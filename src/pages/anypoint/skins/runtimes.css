@@ -1,0 +1,86 @@
+/* Runtime Fabrics, Private Spaces and Flex Gateways skin: scoped to the main area of these Runtime Manager screens (.rt-skin). */
+
+/* breadcrumb above the title, as on a Runtime Manager detail page */
+.rt-skin .pc-crumb {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+
+/* page title row: name, then the status beside it */
+.rt-skin .pc-title {
+  margin-bottom: 6px;
+}
+.rt-skin .pc-title h2 {
+  font-size: 22px;
+  font-weight: 600;
+}
+
+/* one line of facts under the title */
+.rt-skin .rt-sub {
+  margin: 0 0 12px;
+  font-size: 13px;
+}
+
+/* list pages: a row with the filter on the left and the main action on the right */
+.rt-skin .rt-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.rt-skin .rt-toolbar select.pc-input {
+  width: auto;
+  min-width: 140px;
+}
+
+/* denser tables with small headers, closer to the Runtime Manager lists */
+.rt-skin .pc-table th {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.rt-skin .pc-table td,
+.rt-skin .pc-table th {
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+
+/* the number of connected replicas under a gateway name */
+.rt-skin .rt-count {
+  display: block;
+  color: var(--pc-dim);
+  font-size: 12px;
+}
+
+/* section headings inside a tab */
+.rt-skin .rt-section-title {
+  margin: 16px 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.rt-skin .rt-section-title:first-child {
+  margin-top: 4px;
+}
+.rt-skin .rt-subhead {
+  margin: 12px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--pc-dim);
+}
+
+/* status pills read a little stronger on a white page */
+.rt-skin .ps-status,
+.rt-skin .fx-status {
+  border: 1px solid var(--pc-line);
+}
+
+@media (max-width: 600px) {
+  .rt-skin .rt-toolbar {
+    align-items: stretch;
+  }
+  .rt-skin .rt-toolbar select.pc-input {
+    flex: 1 1 auto;
+  }
+}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import './skins/monitoring.css'
 import {
   addMonAlert, apiById, API_ALERT_CODES, API_METRICS, apiStatus, appNamed, APP_METRICS, cpuOf, DAY, dayText, endpointOf, eventsOf, heapOf, HOUR, isFailed, mark, MINUTE, MON_SEVERITIES, OPERATORS, queryLogs,
   removeMonAlert, setMonAlert, stamp,
@@ -11,6 +12,8 @@ import { LogLines } from './RuntimeManager.jsx'
 
 const RANGES = [[30 * MINUTE, '30 minutes'], [HOUR, '1 hour'], [6 * HOUR, '6 hours'], [DAY, '24 hours'], [3 * DAY, '3 days']]
 const APP_TABS = ['Overview', 'Requests', 'Errors', 'Flows', 'JVM', 'Infrastructure']
+// the alert statuses of Anypoint Monitoring basic alerts
+const ALERT_STATES = ['Alerting', 'OK', 'Pending', 'No data', 'Paused']
 const API_TABS = ['Overview', 'Requests', 'Errors', 'Policies', 'Performance', 'Client Applications']
 
 export default function Monitoring({ state, update, place, go, openEnv }) {
@@ -20,11 +23,11 @@ export default function Monitoring({ state, update, place, go, openEnv }) {
       <SideNav
         env={state.env}
         onEnv={openEnv}
-        items={[{ title: 'Monitoring' }, ['Built-in dashboards', 'Built-in dashboards'], ['Custom dashboards', 'Custom dashboards'], ['Alerts', 'Alerts'], ['Functional Monitoring', 'Functional Monitoring', true], ['Traces', 'Traces'], null, { title: 'Logs' }, ['Log Search', 'Log Search'], ['Log Points', 'Log Points', true], null, { title: 'Other' }, ['Settings', 'Settings', true]]}
+        items={[{ title: 'Monitoring' }, ['Built-in dashboards', 'Built-in dashboards'], ['Custom dashboards', 'Custom dashboards'], ['Alerts', 'Alerts'], ['Functional Monitoring', 'Functional Monitoring', true], ['Traces', 'Traces'], null, { title: 'Logs' }, ['Log Search', 'Log Search'], ['Log Points', 'Log Points', true], ['Raw Data', 'Raw Data', true], null, { title: 'Other' }, ['Settings', 'Settings', true]]}
         value={page}
         onPick={(p) => go({ page: p })}
       />
-      <main className="pc-main">
+      <main className="pc-main mon-skin">
         {page === 'Built-in dashboards' && (target ? <Dashboard key={target} state={state} update={update} target={target} go={go} /> : <PickDashboard state={state} go={go} />)}
         {page === 'Alerts' && <Alerts state={state} update={update} />}
         {page === 'Log Search' && <LogSearch state={state} update={update} />}
@@ -40,24 +43,78 @@ const resourcesOf = (state) => [
   ...state.apis.filter((a) => a.env === state.env).map((a) => [`api:${a.id}`, `${a.name} ${a.apiVersion}, ${a.label || a.id}  (API)`]),
 ]
 
+// a percentile of a list of response times, as Anypoint Insights shows p95 and p99
+const pctl = (list, q) => {
+  if (!list.length) return null
+  const sorted = [...list].sort((a, b) => a - b)
+  return sorted[Math.max(0, Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1))]
+}
+const failedCall = (e) => isFailed(e) || e.s >= 400
+const rate = (n, d) => (d ? `${Math.round((1000 * n) / d) / 10}%` : '0%')
+const msText = (v) => (v === null ? 'No data' : `${v} ms`)
+
+function Tiles({ items }) {
+  return (
+    <div className="mon-tiles">
+      {items.map(([label, value]) => (
+        <div key={label}>
+          <small>{label}</small>
+          <b>{value}</b>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function PickDashboard({ state, go }) {
   const list = resourcesOf(state)
   const [pick, setPick] = useState('')
+  const from = state.clock - HOUR
+  const entities = list.map(([key]) => {
+    const app = key.startsWith('app:') ? appNamed(state, key.slice(4)) : null
+    const api = app ? null : apiById(state, key.slice(4))
+    const calls = eventsOf(state, app ? { app: app.name, env: app.env } : { api: api.id }, from, state.clock).filter((e) => e.k === 'in')
+    return { key, name: app ? app.name : `${api.name} ${api.apiVersion}`, type: app ? 'Application' : 'API', calls: calls.length, failed: calls.filter(failedCall).length, p99: pctl(calls.map((e) => e.ms), 0.99), deploy: app ? app.target : '' }
+  })
+  const total = entities.reduce((n, e) => n + e.calls, 0)
+  const failed = entities.reduce((n, e) => n + e.failed, 0)
   return (
-    <div className="pc-center">
-      <h2>Using built-in dashboards</h2>
-      <p className="pc-dim">Dashboards are collections of useful metrics, and they are ready for each of your applications and APIs.</p>
-      <div className="pc-bar">
-        <Field label="Environment">
-          <Select value={state.env} onChange={() => {}} options={[state.env]} />
-        </Field>
-        <Field label="Resource name">
-          <Select value={pick} onChange={setPick} options={list} placeholder="Select a resource" />
-        </Field>
-        <Btn kind="primary" disabled={!pick} onClick={() => go({ page: 'Built-in dashboards', target: pick })}>
-          View
-        </Btn>
+    <div className="mon-insights">
+      <div className="pc-center">
+        <h2>Using built-in dashboards</h2>
+        <p className="pc-dim">Dashboards are collections of useful metrics, and they are ready for each of your applications and APIs.</p>
+        <div className="pc-bar">
+          <Field label="Environment">
+            <Select value={state.env} onChange={() => {}} options={[state.env]} />
+          </Field>
+          <Field label="Resource name">
+            <Select value={pick} onChange={setPick} options={list} placeholder="Select a resource" />
+          </Field>
+          <Btn kind="primary" disabled={!pick} onClick={() => go({ page: 'Built-in dashboards', target: pick })}>
+            View
+          </Btn>
+        </div>
       </div>
+      <h3 className="pc-h3">Performance Metrics</h3>
+      <p className="pc-dim">The last hour of {state.env}.</p>
+      <Tiles items={[['Total Entities', entities.length], ['Entities with Errors', entities.filter((e) => e.failed > 0).length], ['Total Requests', total], ['Error Rate', rate(failed, total)]]} />
+      <h3 className="pc-h3">Entities List</h3>
+      <Table
+        heads={['Entity Name', 'Entity Type', 'Request Volume', 'Response Time (p99)', 'Error Rate', 'Deployment Type']}
+        empty="No applications or APIs in this environment."
+        rows={entities.map((e) => (
+          <tr key={e.key}>
+            <td>
+              <Link onClick={() => go({ page: 'Built-in dashboards', target: e.key })}>{e.name}</Link>
+            </td>
+            <td>{e.type}</td>
+            <td>{e.calls}</td>
+            <td>{e.p99 === null ? '' : `${e.p99} ms`}</td>
+            <td className={e.failed ? 'pc-bad' : ''}>{rate(e.failed, e.calls)}</td>
+            <td>{e.deploy}</td>
+          </tr>
+        ))}
+      />
     </div>
   )
 }
@@ -68,6 +125,16 @@ const by = (list, key) => {
   return [...map].sort((a, b) => b[1] - a[1])
 }
 const avg = (list) => (list.length ? Math.round(list.reduce((n, e) => n + e.ms, 0) / list.length) : null)
+// the slowest paths first, as in the Top 20 Paths charts of the Performance tab
+const byPath = (list, fn) => {
+  const map = new Map()
+  for (const e of list) map.set(e.p || 'none', [...(map.get(e.p || 'none') ?? []), e])
+  return [...map]
+    .map(([p, l]) => [p, fn(l)])
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 20)
+    .map(([p, v]) => [p, `${v} ms`])
+}
 
 function Dashboard({ state, update, target, go }) {
   const kind = target.slice(0, 3)
@@ -138,25 +205,52 @@ function Dashboard({ state, update, target, go }) {
         )}
       </dl>
 
+      {tab === 'Overview' && (
+        <Tiles
+          items={[
+            ['Average Latency', msText(avg(calls))],
+            ['P95 Latency', msText(pctl(calls.map((e) => e.ms), 0.95))],
+            ['Total Requests Volume', calls.length],
+            app ? ['Mule Messages Volume', all.length] : ['Policy Violations', calls.filter((e) => e.pol).length],
+          ]}
+        />
+      )}
       <div className="pc-charts">
-        {tab === 'Overview' && (
+        {tab === 'Overview' && app && (
           <>
-            {app && line('Mule Messages', (l) => l.length)}
             {line('Average Response Time', ms, COLORS.teal, { unit: ' ms' })}
-            {app ? line('Failed Mule Messages', (l) => l.reduce((n, e) => n + (e.n ?? (isFailed(e) ? 1 : 0)), 0), COLORS.red) : line('Failed Requests', (l) => l.filter((e) => e.s >= 400).length, COLORS.red)}
+            {line('Inbound Request Volume', (l) => l.filter((e) => e.k === 'in').length)}
+            {line('Failed Inbound Request Volume', (l) => l.filter((e) => e.k === 'in' && failedCall(e)).length, COLORS.red)}
+            {line('Mule Messages', (l) => l.length)}
+            {line('Failed Mule Messages', (l) => l.reduce((n, e) => n + (e.n ?? (isFailed(e) ? 1 : 0)), 0), COLORS.red)}
             {chart('Inbound Request Volume by Response Type', codes(events))}
-            {api && line('Total Requests', (l) => l.length)}
           </>
         )}
-        {tab === 'Requests' && (
+        {tab === 'Overview' && api && (
+          <>
+            {line('Request Latency', ms, COLORS.teal, { unit: ' ms' })}
+            {line('Request Volume', (l) => l.length)}
+            {line('Failed Requests', (l) => l.filter((e) => e.s >= 400).length, COLORS.red)}
+            {line('Total 4xx Errors', (l) => l.filter((e) => e.k === 'in' && e.s >= 400 && e.s < 500).length, COLORS.amber)}
+            {line('Total 5xx Errors', (l) => l.filter((e) => e.k === 'in' && e.s >= 500).length, COLORS.red)}
+            {line('Policy Violations', (l) => l.filter((e) => e.pol).length, COLORS.violet)}
+          </>
+        )}
+        {tab === 'Requests' && app && (
           <>
             {line('Inbound Request Volume', (l) => l.filter((e) => e.k === 'in').length)}
             {line('Inbound Maximum Response Time', (l) => Math.max(0, ...l.filter((e) => e.k === 'in').map((e) => e.ms)) || null, COLORS.teal, { unit: ' ms' })}
           </>
         )}
+        {tab === 'Requests' && api && (
+          <>
+            {chart('Request Volume by HTTP Method', by(calls, 'm').slice(0, 4).map(([name], i) => ({ name, color: [COLORS.blue, COLORS.teal, COLORS.violet, COLORS.amber][i], points: count((e) => e.k === 'in' && (e.m || 'none') === name) })))}
+            {chart('Request Volume by Response Code', codes(events))}
+          </>
+        )}
         {tab === 'Errors' && (
           <>
-            {chart('Requests by Response Type', codes(events))}
+            {chart(app ? 'Requests by Response Type' : 'Failed Requests Volume by Response Code', app ? codes(events) : codes(events).slice(1))}
             {line(app ? 'Failed Mule Messages' : 'Failed Requests', (l) => l.filter((e) => isFailed(e) || (api && e.s >= 400)).length, COLORS.red)}
           </>
         )}
@@ -175,19 +269,29 @@ function Dashboard({ state, update, target, go }) {
           </>
         )}
         {tab === 'Policies' && line('Policy Violations', (l) => l.filter((e) => e.pol).length, COLORS.red)}
-        {tab === 'Performance' && line('Average Response Time', ms, COLORS.teal, { unit: ' ms' })}
+        {tab === 'Performance' && line('Request Latency by Endpoint', ms, COLORS.teal, { unit: ' ms' })}
         {tab === 'Client Applications' && chart('Requests by Client Application', by(calls, 'c').slice(0, 4).map(([name], i) => ({ name, color: [COLORS.blue, COLORS.teal, COLORS.violet, COLORS.amber][i], points: count((e) => (e.c || 'none') === name) })))}
       </div>
 
-      {tab === 'Requests' && rows(by(calls.map((e) => ({ x: `${e.m} ${e.p}` })), 'x'), ['Request Volume by Endpoint', 'Requests'])}
+      {tab === 'Requests' && rows(by(calls.map((e) => ({ x: app ? `${e.m} ${e.p}` : e.p })), 'x').slice(0, app ? undefined : 20), [app ? 'Request Volume by HTTP Endpoint' : 'Request Volume by Top N paths', 'Requests'])}
+      {tab === 'Requests' && app && rows(byPath(calls.map((e) => ({ ...e, p: `${e.m} ${e.p}` })), avg), ['Request Latency by Endpoint', 'Average'])}
       {tab === 'Errors' && (
         <>
-          {rows(by(calls.map((e) => ({ x: String(e.s) })), 'x'), ['Response code', 'Requests'])}
-          {rows(by(failures.map((e) => ({ x: e.e ?? e.pol ?? String(e.s) })), 'x'), ['Top failures', 'Count'])}
+          {app ? rows(by(calls.map((e) => ({ x: String(e.s) })), 'x'), ['Response code', 'Requests']) : rows(by(calls.filter((e) => e.s >= 400).map((e) => ({ x: String(e.s) })), 'x'), ['Failed Requests Volume by Response Code', 'Requests'])}
+          {api && rows(by(calls.filter((e) => e.s >= 400), 'm'), ['Failed Requests Volume by HTTP Method', 'Requests'])}
+          {api && rows(by(calls.filter((e) => e.s >= 400), 'p').slice(0, 20), ['Failed Requests by Top N Paths', 'Requests'])}
+          {rows(by(failures.map((e) => ({ x: e.e ?? e.pol ?? String(e.s) })), 'x').slice(0, 20), ['Top 20 Failed Requests by Total Count', 'Count'])}
         </>
       )}
       {tab === 'Flows' && rows(by(all, 'fl'), ['Flow', 'Messages'])}
-      {tab === 'Policies' && rows(by(calls.filter((e) => e.pol), 'pol'), ['Policy', 'Violations'])}
+      {tab === 'Policies' && rows(by(calls.filter((e) => e.pol), 'p'), ['Policy Violations by Path', 'Violations'])}
+      {tab === 'Policies' && rows(by(calls.filter((e) => e.pol), 'pol'), ['Policy Violations by Policy', 'Violations'])}
+      {tab === 'Performance' && (
+        <>
+          {rows(byPath(calls, avg), ['Top 20 Paths by Average Response Time', 'Average'])}
+          {rows(byPath(calls, (l) => pctl(l.map((e) => e.ms), 0.95)), ['Top 20 Paths by 95th Percentile Response Time', 'p95'])}
+        </>
+      )}
       {tab === 'Client Applications' && rows(by(calls, 'c'), ['Client application', 'Requests'])}
       {tab === 'Overview' && app && app.schedules.length > 0 && <Note>Dashboards show messages and failures. They have no job list, so a job that never ran leaves no mark here. Check Schedules and Logs in Runtime Manager.</Note>}
     </>
@@ -200,12 +304,15 @@ function Alerts({ state, update }) {
   const [creating, setCreating] = useState(false)
   const [term, setTerm] = useState('')
   const [severity, setSeverity] = useState('')
-  const list = state.monAlerts.filter((a) => a.env === state.env && a.title.toLowerCase().includes(term.toLowerCase()) && (!severity || a.severity === severity))
+  const [status, setStatus] = useState('')
+  const statusOf = (a) => (a.enabled ? a.state : 'Paused')
+  const list = state.monAlerts.filter((a) => a.env === state.env && a.title.toLowerCase().includes(term.toLowerCase()) && (!severity || a.severity === severity) && (!status || statusOf(a) === status))
   return (
     <>
       <div className="pc-bar">
         <Input value={term} onChange={setTerm} placeholder="Search by name" aria-label="Search by name" />
         <Select value={severity} onChange={setSeverity} options={MON_SEVERITIES} placeholder="Severity" aria-label="Severity" />
+        <Select value={status} onChange={setStatus} options={ALERT_STATES} placeholder="Status" aria-label="Status" />
         <span className="pc-grow" />
         <Btn kind="primary" onClick={() => setCreating(true)}>
           Create Alert
@@ -219,7 +326,7 @@ function Alerts({ state, update }) {
             <td>{a.title}</td>
             <td>{a.severity}</td>
             <td>
-              <Dot status={a.enabled ? a.state : 'Paused'} />
+              <Dot status={statusOf(a)} />
             </td>
             <td>
               {a.metric} {a.operator.toLowerCase()} {a.threshold}
@@ -345,7 +452,7 @@ function LogSearch({ state, update }) {
           Search
         </Btn>
       </form>
-      <p className="pc-dim">Fields: appId, log-level, logger, message. Join terms with AND. A star matches any text. A quoted phrase matches as it is.</p>
+      <p className="pc-dim">Fields: appId, log-level, logger, message. Join terms with AND. A star matches any text. A quoted phrase matches as it is. A search shows up to 500 log entries.</p>
       {query !== null && (
         <>
           <div className="pc-underline">{rows.length} log entries</div>

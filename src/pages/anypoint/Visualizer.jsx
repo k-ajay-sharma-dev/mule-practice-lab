@@ -1,8 +1,17 @@
-import { useEffect, useState } from 'react'
-import { apiStatus, dayText, endpointOf, eventsOf, HOUR, internalOf, isFailed, mark, MINUTE, pairing, propsOf } from '../../lab/platform.js'
+import { Fragment, useEffect, useState } from 'react'
+import './skins/monitoring.css'
+import { apiStatus, cpuOf, dayText, endpointOf, eventsOf, heapOf, HOUR, internalOf, isFailed, mark, MINUTE, pairing, propsOf } from '../../lab/platform.js'
 import { BACKENDS, LAYER_PROPERTY, LAYERS } from '../../lab/platform-led.js'
 import { packageOf } from '../../lab/platform-packages.js'
-import { Btn, Dot, Link, Note, SideNav, Table, Tabs } from './parts.jsx'
+import { Btn, Dot, Field, Input, Link, Note, Select, SideNav, Table, Tabs } from './parts.jsx'
+
+// the names of the three visualizations in API Visualizer; the lab keeps Policy as the key of the third
+const VIEWS = [['Architecture', 'Architecture'], ['Troubleshooting', 'Troubleshooting'], ['Policy', 'Policies']]
+const labelOf = (view) => VIEWS.find(([v]) => v === view)?.[1] ?? view
+// the metrics of the Metric card in the Troubleshooting visualization
+const METRICS = ['Avg response time', 'Avg throughput', 'Failure rate', 'Avg CPU utilization', 'Avg memory utilization']
+const perMinute = (calls) => `${Math.round((10 * calls) / (FRESH / MINUTE)) / 10}/min`
+const failRate = (errors, calls) => (calls ? `${Math.round((1000 * errors) / calls) / 10}%` : '0%')
 
 const W = 196
 const H = 70
@@ -69,6 +78,8 @@ function pathOf(a, b) {
 
 export default function Visualizer({ state, update, place, go, openEnv }) {
   const { view = 'Architecture', node } = place
+  const [find, setFind] = useState('')
+  const [metric, setMetric] = useState(METRICS[0])
   const graph = graphOf(state)
   const picked = graph.nodes.find((n) => n.id === node)
   useEffect(() => update((s) => mark(s, 'visualizer')), [update])
@@ -77,17 +88,29 @@ export default function Visualizer({ state, update, place, go, openEnv }) {
   }, [node, update])
   return (
     <>
-      <SideNav env={state.env} onEnv={openEnv} items={[['Architecture', 'Architecture'], ['Troubleshooting', 'Troubleshooting'], ['Policy', 'Policy']]} value={view} onPick={(v) => go({ view: v, node })} />
-      <main className="pc-main">
+      <SideNav env={state.env} onEnv={openEnv} items={[{ title: 'API Visualizer' }, ...VIEWS]} value={view} onPick={(v) => go({ view: v, node })} />
+      <main className="pc-main vis-skin">
         <div className="pc-title">
-          <h2>{view}</h2>
+          <h2>{labelOf(view)}</h2>
         </div>
         <p className="pc-dim">
           The calls of the last 15 minutes. The layer comes from the property {LAYER_PROPERTY}. Move the lab clock to bring new traffic.
         </p>
         {graph.nodes.length === 0 && <p className="pc-empty pc-boxed">No applications in this environment.</p>}
-        {graph.nodes.length > 0 && <NetworkMap graph={graph} view={view} state={state} picked={picked} onPick={(id) => go({ view, node: id })} />}
-        {picked && <Details node={picked} graph={graph} state={state} go={go} />}
+        {graph.nodes.length > 0 && (
+          <div className="pc-bar vis-cards">
+            <Field label="Search services">
+              <Input value={find} onChange={setFind} placeholder="Service name" />
+            </Field>
+            {view === 'Troubleshooting' && (
+              <Field label="Metric">
+                <Select value={metric} onChange={setMetric} options={METRICS} />
+              </Field>
+            )}
+          </div>
+        )}
+        {graph.nodes.length > 0 && <NetworkMap graph={graph} view={view} metric={metric} find={find.trim().toLowerCase()} state={state} picked={picked} onPick={(id) => go({ view, node: id })} />}
+        {picked && <Details key={picked.id} node={picked} graph={graph} state={state} view={view} go={go} />}
         {graph.edges.length > 0 && (
           <>
             <h3 className="pc-h3">Connections</h3>
@@ -114,7 +137,29 @@ export default function Visualizer({ state, update, place, go, openEnv }) {
 
 const nameOf = (graph, id) => graph.nodes.find((n) => n.id === id)?.name ?? id
 
-function textOf(node, view, state) {
+// the value of the chosen metric on a node, as the Metric card of the Troubleshooting visualization sets it
+function metricOfNode(node, metric, state) {
+  if (metric === 'Avg CPU utilization' || metric === 'Avg memory utilization') {
+    if (!node.app) return 'No data'
+    const v = (metric === 'Avg CPU utilization' ? cpuOf : heapOf)(state, node.app, state.clock - FRESH, state.clock)
+    return `${Math.round(v)}%`
+  }
+  if (!node.calls) return 'No calls'
+  if (metric === 'Avg throughput') return perMinute(node.calls)
+  if (metric === 'Failure rate') return `${failRate(node.errors, node.calls)} failed`
+  return node.ms === null || node.ms === undefined ? `${node.calls} calls` : `${node.ms} ms`
+}
+
+// the value of the chosen metric on a connection; a connection without traffic shows none
+function metricOfEdge(e, metric) {
+  if (!e.calls) return null
+  if (metric === 'Avg throughput') return perMinute(e.calls)
+  if (metric === 'Failure rate') return failRate(e.errors, e.calls)
+  if (metric === 'Avg response time') return e.ms === null ? null : `${e.ms} ms`
+  return null
+}
+
+function textOf(node, view, state, metric) {
   if (!node.app) return node.kind
   if (node.status !== 'Running') return node.status
   if (view === 'Policy') {
@@ -122,12 +167,14 @@ function textOf(node, view, state) {
     if (pair.state === 'none') return 'Not managed'
     return pair.api ? `${pair.api.policies.length} polic${pair.api.policies.length === 1 ? 'y' : 'ies'}` : 'Blocked'
   }
-  if (view === 'Troubleshooting') return node.calls ? `${node.errors} of ${node.calls} failed, ${node.ms} ms` : 'No calls'
+  if (view === 'Troubleshooting') return metricOfNode(node, metric, state)
   return packageOf(node.app.pkg).handle ? (node.app.publicEndpoint === false ? 'Private' : 'Public endpoint') : 'No endpoint'
 }
 
-function NetworkMap({ graph, view, state, picked, onPick }) {
+function NetworkMap({ graph, view, metric, find, state, picked, onPick }) {
   const near = (e) => !picked || e.from === picked.id || e.to === picked.id
+  // Search services highlights the services whose names match and fades the others
+  const hit = (n) => !find || n.name.toLowerCase().includes(find) || n.id.toLowerCase().includes(find)
   const at = (id) => graph.nodes.find((n) => n.id === id)
   return (
     <div className="pc-map-box" tabIndex={0} aria-label="Application network">
@@ -143,12 +190,13 @@ function NetworkMap({ graph, view, state, picked, onPick }) {
           {graph.edges.map((e) => {
             const p = pathOf(at(e.from), at(e.to))
             const bad = e.errors > 0
+            const label = view === 'Troubleshooting' ? metricOfEdge(e, metric) : null
             return (
               <g key={e.key} className={`pc-edge${bad ? ' bad' : ''}${e.calls === 0 ? ' old' : ''}${near(e) ? '' : ' far'}`}>
                 <path d={p.d} markerEnd={`url(#pc-arrow${bad ? '-bad' : ''})`} />
-                {view === 'Troubleshooting' && e.ms !== null && (
+                {label && (
                   <text x={p.x} y={p.y - 5} textAnchor="middle">
-                    {e.ms} ms
+                    {label}
                   </text>
                 )}
               </g>
@@ -163,9 +211,9 @@ function NetworkMap({ graph, view, state, picked, onPick }) {
         {graph.nodes.map((n) => {
           const bad = n.errors > 0 || (n.app && n.status !== 'Running')
           return (
-            <button key={n.id} type="button" aria-pressed={picked?.id === n.id} className={`pc-node${bad ? ' bad' : ''}${n.app ? '' : ' out'}${picked?.id === n.id ? ' on' : ''}`} style={{ left: n.x, top: n.y, width: W, height: H }} onClick={() => onPick(picked?.id === n.id ? undefined : n.id)}>
+            <button key={n.id} type="button" aria-pressed={picked?.id === n.id} className={`pc-node${bad ? ' bad' : ''}${n.app ? '' : ' out'}${picked?.id === n.id ? ' on' : ''}${hit(n) ? '' : ' vis-faded'}${find && hit(n) ? ' vis-hit' : ''}`} style={{ left: n.x, top: n.y, width: W, height: H }} onClick={() => onPick(picked?.id === n.id ? undefined : n.id)}>
               <b>{n.name}</b>
-              <span>{textOf(n, view, state)}</span>
+              <span>{textOf(n, view, state, metric)}</span>
               {bad && <i>{n.app && n.status !== 'Running' ? 'Down' : 'Errors'}</i>}
             </button>
           )
@@ -175,8 +223,11 @@ function NetworkMap({ graph, view, state, picked, onPick }) {
   )
 }
 
-function Details({ node, graph, state, go }) {
-  const [tab, setTab] = useState('Info')
+function Details({ node, graph, state, view, go }) {
+  // the node card has a Details tab, and a Monitoring tab in the Troubleshooting visualization; API is a lab tab
+  const tabs = ['Details', ...(view === 'Troubleshooting' ? ['Monitoring'] : []), 'API']
+  const [pick, setTab] = useState('Details')
+  const tab = tabs.includes(pick) ? pick : 'Details'
   const list = (edges, key) => edges.map((e) => nameOf(graph, e[key])).join(', ') || 'None'
   const calls = list(graph.edges.filter((e) => e.from === node.id), 'to')
   const callers = list(graph.edges.filter((e) => e.to === node.id), 'from')
@@ -192,12 +243,13 @@ function Details({ node, graph, state, go }) {
         {app && (
           <>
             <Btn onClick={() => go({ product: 'Runtime Manager', app: app.name, tab: 'Dashboard' })}>Runtime Manager</Btn>
-            <Btn onClick={() => go({ product: 'Monitoring', page: 'Built-in dashboards', target: `app:${app.name}` })}>Monitoring</Btn>
+            <Btn onClick={() => go({ product: 'Runtime Manager', app: app.name, tab: 'Logs' })}>View logs</Btn>
+            <Btn onClick={() => go({ product: 'Monitoring', page: 'Built-in dashboards', target: `app:${app.name}` })}>View dashboard</Btn>
           </>
         )}
       </div>
-      {app && <Tabs tabs={['Info', 'API']} value={tab} onChange={setTab} />}
-      {(tab === 'Info' || !app) && (
+      {app && <Tabs tabs={tabs} value={tab} onChange={setTab} />}
+      {(tab === 'Details' || !app) && (
         <dl className="pc-facts">
           <dt>Calls</dt>
           <dd>{calls}</dd>
@@ -225,6 +277,16 @@ function Details({ node, graph, state, go }) {
               <dd>{node.kind}</dd>
             </>
           )}
+        </dl>
+      )}
+      {tab === 'Monitoring' && app && (
+        <dl className="pc-facts">
+          {METRICS.map((m) => (
+            <Fragment key={m}>
+              <dt>{m}</dt>
+              <dd>{metricOfNode(node, m, state)}</dd>
+            </Fragment>
+          ))}
         </dl>
       )}
       {tab === 'API' && app && !api && <p className="pc-dim">No API instance is linked to this application.</p>}

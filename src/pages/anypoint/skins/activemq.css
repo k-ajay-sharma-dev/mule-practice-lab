@@ -1,0 +1,36 @@
+/* ActiveMQ Artemis console skin: a HawtIO 4 / PatternFly page with a dark masthead, a left menu and the Artemis tabs.
+   Every rule is scoped under .amq-main .amq-x so nothing reaches other screens. */
+.amq-main .amq-x { display: flex; flex-direction: column; min-width: 0; }
+.amq-main .amq-x-head { gap: 6px 16px; padding: 0 16px; min-height: 52px; background: #151515; }
+.amq-main .amq-x-brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.amq-main .amq-x-brand b { font-size: 16px; font-weight: 500; }
+.amq-main .amq-x-burger { padding: 4px 8px; border: 0; background: none; color: #fff; font-size: 18px; line-height: 1; cursor: pointer; }
+.amq-main .amq-x-burger:focus-visible { outline: 2px solid #73bcf7; }
+.amq-main .amq-x-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-width: 0; }
+.amq-main .amq-x-user { color: #fff; font-size: 13px; }
+.amq-main .amq-x-body { display: flex; min-width: 0; }
+.amq-main .amq-x-side { flex: 0 0 190px; display: flex; flex-direction: column; padding: 8px 0; background: #212427; }
+.amq-main .amq-x-side button, .amq-main .amq-x-side span { display: block; padding: 8px 16px; border: 0; border-left: 3px solid transparent; background: none; color: #c7c7c7; font: inherit; text-align: left; }
+.amq-main .amq-x-side button { cursor: pointer; }
+.amq-main .amq-x-side .on { border-left-color: #73bcf7; background: #4f5255; color: #fff; }
+.amq-main .amq-x-side .off { color: #8a8d90; cursor: default; }
+.amq-main .amq-x-main { flex: 1 1 auto; min-width: 0; background: #f0f0f0; }
+.amq-main .amq-x-title { margin: 0; padding: 14px 16px 6px; background: #fff; font-size: 20px; font-weight: 400; }
+.amq-main .amq-x-tabs { background: #fff; padding: 0 8px; }
+.amq-main .amq-x-tabs button.on { background: none; }
+.amq-main .amq-x-tabs button:disabled { color: #8a8d90; cursor: default; }
+.amq-main .amq-x-tabs button.lab { color: #6a6e73; font-size: 12px; }
+.amq-main .amq-x-tabs button.lab.on { color: var(--amq-x-blue); }
+.amq-main .amq-x-sep { align-self: stretch; width: 1px; margin: 6px 8px; background: #d2d2d2; }
+.amq-main .amq-x-page { margin: 16px; background: #fff; border: 1px solid #d2d2d2; }
+.amq-main .amq-x-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.amq-main .amq-x-form { margin-bottom: 10px; padding: 10px; border: 1px solid #d2d2d2; background: #fafafa; }
+.amq-main .amq-x .amq-btn.primary { background: var(--amq-x-blue); border-color: var(--amq-x-blue); color: #fff; }
+@media (max-width: 640px) {
+  .amq-main .amq-x-body { flex-direction: column; }
+  .amq-main .amq-x-side { flex: none; flex-direction: row; flex-wrap: wrap; padding: 0; }
+  .amq-main .amq-x-side button, .amq-main .amq-x-side span { padding: 8px 10px; border-left: 0; border-bottom: 3px solid transparent; }
+  .amq-main .amq-x-side .on { border-bottom-color: #73bcf7; }
+  .amq-main .amq-x-head { padding: 6px 10px; }
+  .amq-main .amq-x-page { margin: 8px 0; }
+}

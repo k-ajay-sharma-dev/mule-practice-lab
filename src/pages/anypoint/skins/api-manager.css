@@ -1,0 +1,75 @@
+/* API Manager and API Governance skin. Every rule is scoped under .apim (API Manager main) or .apim-gov
+   (API Governance main) so nothing leaks into other screens. */
+
+/* instance header: the Actions menu sits at the right end of the title row */
+.apim .apim-title {
+  align-items: center;
+}
+.apim .apim-actions {
+  margin-left: auto;
+}
+.apim .apim-actions .pc-menu {
+  right: 0;
+  left: auto;
+  width: 220px;
+}
+.apim .apim-actions .pc-menu button {
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.apim .apim-actions .pc-menu button:hover {
+  background: var(--pc-soft);
+}
+
+/* Add API, Downstream: the Advanced Options group */
+.apim .apim-group {
+  margin: 12px 0 0;
+  padding: 8px 12px 6px;
+  border: 1px solid var(--pc-line);
+  border-radius: 4px;
+}
+.apim .apim-group > legend {
+  padding: 0 4px;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+/* SLA tier dialog: the Limits group. Modals render in a portal, so these rules use class names only these screens set. */
+.pc-modal .apim-limits {
+  margin: 4px 0 8px;
+  padding: 8px 12px 0;
+  border: 1px solid var(--pc-line);
+  border-radius: 4px;
+}
+.pc-modal .apim-limits > legend {
+  padding: 0 4px;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+/* API Governance: the profile form follows the steps of the real wizard, in a 2 by 2 grid */
+.pc-modal .apim-gov-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0 18px;
+}
+.pc-modal .apim-gov-step {
+  display: block;
+  margin: 0 0 4px;
+  color: var(--pc-dim);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.apim-gov .apim-gov-h {
+  margin: 4px 0 8px;
+  font-size: 14px;
+}

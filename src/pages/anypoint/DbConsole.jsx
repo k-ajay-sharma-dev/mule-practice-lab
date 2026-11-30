@@ -5,11 +5,12 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import { mark } from '../../lab/platform.js'
 import { activityOf, deadlockXml, indexList, killSession, loginsOf, msText, ORACLE, poolsOf, runSql, showPlan, sqlTime, tablesOf, upgradeDatabases, usersOf } from '../../lab/platform-db.js'
 import { Modal } from './parts.jsx'
+import './skins/databases.css'
 
 const SQL_VIEWS = [
   ['query', 'Query'],
   ['activity', 'Activity Monitor'],
-  ['plan', 'Execution plan'],
+  ['plan', 'Execution Plan'],
   ['deadlocks', 'Deadlocks'],
   ['security', 'Logins and users'],
   ['mule', 'Mule config'],
@@ -86,6 +87,8 @@ export default function DbConsole({ state, update, place, go }) {
   const [texts, setTexts] = useState({})
   const [outs, setOuts] = useState({})
   const [error, setError] = useState('')
+  // SSMS: Include Actual Execution Plan is a toggle on the SQL Editor toolbar; Execute then returns the actual plan
+  const [actual, setActual] = useState(false)
 
   // a save from while the engine was a placeholder has only { created }: fill in the servers of the lab
   const placeholder = Boolean(state.databases && !state.databases.servers)
@@ -114,9 +117,9 @@ export default function DbConsole({ state, update, place, go }) {
   const out = outs[name]
   const setOut = (o) => setOuts((x) => ({ ...x, [name]: o }))
 
-  const execute = (actualPlan) => {
-    const r = runSql(state, name, text, { actualPlan })
-    update((s) => runSql(s, name, text, { actualPlan }).state)
+  const execute = (actualPlan, sql = text) => {
+    const r = runSql(state, name, sql, { actualPlan })
+    update((s) => runSql(s, name, sql, { actualPlan }).state)
     setOut({ ...r.out, tab: r.out.grids.length ? 'results' : 'messages', at: state.clock })
   }
   const estimated = () => {
@@ -159,20 +162,57 @@ export default function DbConsole({ state, update, place, go }) {
             </select>
           </label>
         </header>
-        <div className="db-toolbar" role="toolbar" aria-label="Query">
-          <Btn onClick={() => to({ view: 'query' })}>{ora ? 'SQL Worksheet' : 'New Query'}</Btn>
-          <Btn kind="go" onClick={() => { to({ view: 'query' }); execute(false) }} title={ora ? 'Run Script (F5)' : 'Execute (F5)'}>
-            {ora ? 'Run Script' : 'Execute'}
-          </Btn>
-          <Btn onClick={estimated} title={ora ? 'Explain Plan (F10)' : 'Display Estimated Execution Plan (Ctrl+L)'}>
-            {ora ? 'Explain Plan' : 'Display Estimated Execution Plan'}
-          </Btn>
-          {!ora && (
-            <Btn onClick={() => { to({ view: 'query' }); execute(true) }} title="Include Actual Execution Plan (Ctrl+M), then execute">
-              Execute with actual plan
-            </Btn>
+        <div className="db-toolbar" role="toolbar" aria-label={ora ? 'SQL Worksheet' : 'Standard and SQL Editor'}>
+          {ora ? (
+            <>
+              <span className="db-tbgroup">
+                <Btn onClick={() => to({ view: 'query' })}>SQL Worksheet</Btn>
+              </span>
+              <span className="db-tbgroup">
+                <Btn kind="go" onClick={() => { to({ view: 'query' }); execute(false) }} title="Run Script (F5)">
+                  Run Script
+                </Btn>
+                <Btn onClick={() => { to({ view: 'query' }); execute(false, 'COMMIT;') }} title="Commit">
+                  Commit
+                </Btn>
+                <Btn onClick={() => { to({ view: 'query' }); execute(false, 'ROLLBACK;') }} title="Rollback">
+                  Rollback
+                </Btn>
+              </span>
+              <span className="db-tbgroup">
+                <Btn onClick={estimated} title="Explain Plan (F10)">
+                  Explain Plan
+                </Btn>
+                <Btn onClick={() => { setText(''); to({ view: 'query' }) }} title="Clear">
+                  Clear
+                </Btn>
+              </span>
+              <span className="db-tbgroup">
+                <Btn onClick={() => to({ view: 'activity' })}>Sessions</Btn>
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="db-tbgroup">
+                <Btn onClick={() => to({ view: 'query' })}>New Query</Btn>
+                <Btn onClick={() => to({ view: 'activity' })}>Activity Monitor</Btn>
+              </span>
+              <span className="db-tbgroup">
+                <select className="db-tbdb" value={srv.database} disabled aria-label="Available databases">
+                  <option value={srv.database}>{srv.database}</option>
+                </select>
+                <Btn kind="go" onClick={() => { to({ view: 'query' }); execute(actual) }} title="Execute (F5)">
+                  Execute
+                </Btn>
+                <Btn onClick={estimated} title="Display Estimated Execution Plan (Ctrl+L)">
+                  Display Estimated Execution Plan
+                </Btn>
+                <Btn aria-pressed={actual} className={`db-btn db-btn-plain db-toggle${actual ? ' on' : ''}`} onClick={() => setActual((x) => !x)} title="Include Actual Execution Plan (Ctrl+M). Execute then shows the plan it used.">
+                  Include Actual Execution Plan
+                </Btn>
+              </span>
+            </>
           )}
-          <Btn onClick={() => to({ view: 'activity' })}>{ora ? 'Sessions' : 'Activity Monitor'}</Btn>
           <span className="db-grow" />
           {me?.openTran > 0 && <span className="db-warn-chip">{ora ? 'Uncommitted changes in this worksheet' : `Open transaction in this window (@@TRANCOUNT ${me.openTran})`}</span>}
         </div>
@@ -185,7 +225,7 @@ export default function DbConsole({ state, update, place, go }) {
                 {error}
               </p>
             )}
-            {view === 'query' && <Query srv={srv} text={text} setText={setText} out={out} setOut={setOut} me={me} execute={execute} name={name} update={update} />}
+            {view === 'query' && <Query srv={srv} text={text} setText={setText} out={out} setOut={setOut} me={me} execute={execute} actual={!ora && actual} name={name} update={update} />}
             {view === 'activity' && <Activity srv={srv} now={state.clock} kill={kill} />}
             {view === 'plan' && <Plans key={name} srv={srv} picked={place.plan} to={to} name={name} update={update} />}
             {view === 'deadlocks' && <Deadlocks srv={srv} picked={place.deadlock} to={to} />}
@@ -199,6 +239,7 @@ export default function DbConsole({ state, update, place, go }) {
           <span>{ora ? me?.login ?? 'BRIGHTMART_DBA' : `${me?.login ?? 'BRIGHTMART\\dba'} (${me?.id ?? '-'})`}</span>
           <span>{srv.database}</span>
           <span>{sqlTime(state.clock).slice(0, 19)}</span>
+          {out && <span>{out.grids.reduce((x, g) => x + g.rows.length, 0)} rows</span>}
         </footer>
       </div>
     </main>
@@ -209,7 +250,7 @@ export default function DbConsole({ state, update, place, go }) {
 
 function Explorer({ srv, name, to, openTable, place }) {
   const ora = srv.vendor === ORACLE
-  const [open, setOpen] = useState({ tables: true, security: false, xe: true })
+  const [open, setOpen] = useState({ dbs: true, db: true, tables: true, dbsec: false, security: false, logins: true, mgmt: true, xe: true, xes: true, lab: true })
   const flip = (k) => setOpen((o) => ({ ...o, [k]: !o[k] }))
   const Node = ({ k, label, children }) => (
     <li>
@@ -226,28 +267,64 @@ function Explorer({ srv, name, to, openTable, place }) {
       </button>
     </li>
   )
+  const tableLeaves = Object.keys(tablesOf(srv)).map((tk) => <Leaf key={tk} label={tk} on={place.view === 'table' && place.table === tk} onClick={() => openTable(tk)} />)
+  const loginLeaves = loginsOf(srv).map((l) => <Leaf key={l.name} label={`${l.name}${l.disabled || l.status === 'LOCKED' ? ' (disabled)' : ''}`} onClick={() => to({ view: 'security' })} />)
+  if (!ora)
+    // SSMS: server, then Databases, Security and Management, as Object Explorer shows them
+    return (
+      <nav className="db-explorer" aria-label="Object Explorer">
+        <b className="db-explorer-head">Object Explorer</b>
+        <ul>
+          <li>
+            <span className="db-server">{`${srv.host} (SQL Server ${srv.version.match(/\d+\.\d+\.\d+\.\d+/)?.[0] ?? '16.0'}, BRIGHTMART\\dba)`}</span>
+            <ul>
+              <Leaf label="Activity Monitor" on={place.view === 'activity'} onClick={() => to({ view: 'activity' })} />
+              <Node k="dbs" label="Databases">
+                <Node k="db" label={srv.database}>
+                  <Node k="tables" label="Tables">
+                    {tableLeaves}
+                  </Node>
+                  <Node k="dbsec" label="Security">
+                    <Leaf label="Users" on={place.view === 'security'} onClick={() => to({ view: 'security' })} />
+                  </Node>
+                </Node>
+              </Node>
+              <Node k="security" label="Security">
+                <Node k="logins" label="Logins">
+                  {loginLeaves}
+                </Node>
+              </Node>
+              <Node k="mgmt" label="Management">
+                <Node k="xe" label="Extended Events">
+                  <Node k="xes" label="Sessions">
+                    <Leaf label="system_health" on={place.view === 'deadlocks'} onClick={() => to({ view: 'deadlocks' })} />
+                  </Node>
+                </Node>
+              </Node>
+              <Node k="lab" label="Lab tools">
+                <Leaf label="Mule Database config" on={place.view === 'mule'} onClick={() => to({ view: 'mule' })} />
+              </Node>
+            </ul>
+          </li>
+        </ul>
+      </nav>
+    )
   return (
-    <nav className="db-explorer" aria-label={ora ? 'Connections' : 'Object Explorer'}>
-      <b className="db-explorer-head">{ora ? 'Connections' : 'Object Explorer'}</b>
+    <nav className="db-explorer" aria-label="Connections">
+      <b className="db-explorer-head">Connections</b>
       <ul>
         <li>
-          <span className="db-server">
-            {ora ? `${name} (${srv.service})` : `${srv.host} (SQL Server 16.0, BRIGHTMART\\dba)`}
-          </span>
+          <span className="db-server">{`${name} (${srv.service})`}</span>
           <ul>
-            <Node k="tables" label={ora ? 'Tables (BRIGHTMART)' : `Databases, ${srv.database}, Tables`}>
-              {Object.keys(tablesOf(srv)).map((tk) => (
-                <Leaf key={tk} label={tk} on={place.view === 'table' && place.table === tk} onClick={() => openTable(tk)} />
-              ))}
+            <Node k="tables" label="Tables (BRIGHTMART)">
+              {tableLeaves}
             </Node>
-            <Node k="security" label={ora ? 'Other Users' : 'Security, Logins'}>
-              {loginsOf(srv).map((l) => (
-                <Leaf key={l.name} label={`${l.name}${l.disabled || l.status === 'LOCKED' ? ' (disabled)' : ''}`} onClick={() => to({ view: 'security' })} />
-              ))}
+            <Node k="security" label="Other Users">
+              {loginLeaves}
             </Node>
-            <Node k="xe" label={ora ? 'Diagnostics' : 'Management'}>
-              <Leaf label={ora ? 'Sessions (v$session)' : 'Activity Monitor'} on={place.view === 'activity'} onClick={() => to({ view: 'activity' })} />
-              <Leaf label={ora ? 'Deadlock trace files' : 'Extended Events, system_health'} on={place.view === 'deadlocks'} onClick={() => to({ view: 'deadlocks' })} />
+            <Node k="xe" label="Diagnostics">
+              <Leaf label="Sessions (v$session)" on={place.view === 'activity'} onClick={() => to({ view: 'activity' })} />
+              <Leaf label="Deadlock trace files" on={place.view === 'deadlocks'} onClick={() => to({ view: 'deadlocks' })} />
               <Leaf label="Mule Database config" on={place.view === 'mule'} onClick={() => to({ view: 'mule' })} />
             </Node>
           </ul>
@@ -259,17 +336,30 @@ function Explorer({ srv, name, to, openTable, place }) {
 
 // ---------- query window ----------
 
-function Query({ srv, text, setText, out, setOut, me, execute }) {
+function Query({ srv, text, setText, out, setOut, me, execute, actual, name }) {
   const ora = srv.vendor === ORACLE
   const tab = out?.tab ?? 'results'
   const key = (e) => {
     if (e.key === 'F5' || (e.ctrlKey && e.key === 'Enter')) {
       e.preventDefault()
-      execute(false)
+      execute(Boolean(actual))
     }
   }
   return (
     <div className="db-query">
+      {/* the document tab of the editor: SSMS shows the file, server, database and login; SQL Developer the connection */}
+      <div className="db-doctab">
+        {ora ? (
+          <b>{name}</b>
+        ) : (
+          <>
+            <b>SQLQuery1.sql</b>
+            <span>
+              {srv.host}.{srv.database} ({me?.login ?? 'BRIGHTMART\\dba'} ({me?.id ?? ''}))
+            </span>
+          </>
+        )}
+      </div>
       <textarea className="db-editor" aria-label={ora ? 'SQL Worksheet' : 'Query editor'} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={key} />
       <p className="db-hint">
         {ora
@@ -279,7 +369,7 @@ function Query({ srv, text, setText, out, setOut, me, execute }) {
       {out && (
         <>
           <Tabs
-            tabs={[...(out.grids.length ? [['results', ora ? 'Query Result' : 'Results']] : []), ['messages', ora ? 'Script Output' : 'Messages'], ...(out.plans?.length ? [['plan', 'Execution plan']] : [])]}
+            tabs={[...(out.grids.length ? [['results', ora ? 'Query Result' : 'Results']] : []), ['messages', ora ? 'Script Output' : 'Messages'], ...(out.plans?.length ? [['plan', 'Execution Plan']] : [])]}
             value={tab}
             onChange={(t) => setOut({ ...out, tab: t })}
           />
@@ -298,6 +388,23 @@ function Query({ srv, text, setText, out, setOut, me, execute }) {
 
 // ---------- Activity Monitor ----------
 
+// SSMS shows Activity Monitor as panes that expand and collapse. SQL Developer has no such window, so Oracle stays flat.
+function ActivityPane({ ora, title, open = false, children }) {
+  if (ora)
+    return (
+      <>
+        {title && <h3>{title}</h3>}
+        {children}
+      </>
+    )
+  return (
+    <details className="db-pane" open={open}>
+      <summary>{title}</summary>
+      <div className="db-pane-body">{children}</div>
+    </details>
+  )
+}
+
 function Activity({ srv, now, kill }) {
   const ora = srv.vendor === ORACLE
   const list = useMemo(() => activityOf(srv, now), [srv, now])
@@ -310,18 +417,20 @@ function Activity({ srv, now, kill }) {
   const rows = list.map((x) =>
     ora
       ? [x.id, x.serial, x.login, x.status === 'suspended' || x.status === 'running' ? 'ACTIVE' : 'INACTIVE', x.host, x.program, x.wait ? x.wait.type : 'SQL*Net message from client', Math.round((x.wait ? x.waitMs : now - x.lastBatch) / 1000), x.blockedBy ?? null, x.openTran ? 'YES' : 'NO', x.headBlocker ? <b className="db-head">Blocker</b> : '']
-      : [x.id, x.kind === 'console' ? 'User process' : 'User process', x.login, srv.database, x.status === 'suspended' ? 'SUSPENDED' : x.status === 'running' ? 'RUNNING' : '', x.pending ? x.pending.kind.toUpperCase() : x.status === 'sleeping' ? '' : 'SELECT', x.program, x.waitMs, x.wait?.type ?? '', x.wait?.resource ?? '', x.blockedBy ?? '', x.headBlocker ? <b className="db-head">1</b> : '', x.openTran, x.host],
+      : [x.id, 1, x.login, srv.database, x.status === 'suspended' ? 'SUSPENDED' : x.status === 'running' ? 'RUNNING' : '', x.pending ? x.pending.kind.toUpperCase() : x.status === 'sleeping' ? '' : 'SELECT', x.program, x.waitMs, x.wait?.type ?? '', x.wait?.resource ?? '', x.blockedBy ?? '', x.headBlocker ? <b className="db-head">1</b> : '', x.openTran, x.host],
   )
   return (
     <div className="db-activity">
-      <div className="db-tiles">
-        <div><small>{ora ? 'User sessions' : 'Processes'}</small><b>{list.length}</b></div>
-        <div className={waiting ? 'warn' : ''}><small>Waiting tasks</small><b>{waiting}</b></div>
-        <div className={heads ? 'bad' : ''}><small>Head blockers</small><b>{heads}</b></div>
-        <div><small>Open transactions</small><b>{list.filter((x) => x.openTran).length}</b></div>
-        <div><small>Deadlocks (system_health)</small><b>{srv.deadlocks.length}</b></div>
-      </div>
-      <h3>{ora ? 'Sessions (v$session)' : 'Processes'}</h3>
+      <ActivityPane ora={ora} title={ora ? '' : 'Overview'} open>
+        <div className="db-tiles">
+          <div><small>{ora ? 'User sessions' : 'Processes'}</small><b>{list.length}</b></div>
+          <div className={waiting ? 'warn' : ''}><small>{ora ? 'Waiting tasks' : 'Waiting Tasks'}</small><b>{waiting}</b></div>
+          <div className={heads ? 'bad' : ''}><small>Head blockers</small><b>{heads}</b></div>
+          <div><small>Open transactions</small><b>{list.filter((x) => x.openTran).length}</b></div>
+          <div><small>Deadlocks (system_health)</small><b>{srv.deadlocks.length}</b></div>
+        </div>
+      </ActivityPane>
+      <ActivityPane ora={ora} title={ora ? 'Sessions (v$session)' : 'Processes'} open>
       <Grid
         heads={ora ? ['SID', 'SERIAL#', 'USERNAME', 'STATUS', 'MACHINE', 'PROGRAM', 'EVENT', 'SECONDS_IN_WAIT', 'BLOCKING_SESSION', 'IN TRANSACTION', ''] : ['Session ID', 'User Process', 'Login', 'Database', 'Task State', 'Command', 'Application', 'Wait Time (ms)', 'Wait Type', 'Wait Resource', 'Blocked By', 'Head Blocker', 'Open Transactions', 'Host Name']}
         rows={rows}
@@ -362,18 +471,35 @@ function Activity({ srv, now, kill }) {
           )}
         </div>
       )}
-      <h3>Connections by application</h3>
-      <p className="db-hint">Grouped by program and host, as sys.dm_exec_sessions shows them. The pool size comes from the Mule config of each app (lab-made: a real server does not know the pool of the client).</p>
-      <Grid
-        heads={['Application', 'Environment', 'Login', 'maxPoolSize', 'Open', 'In use', 'Idle', 'Waiting on a lock', 'In a held transaction', 'Pool timeouts', 'Last error']}
-        rows={pools.map((p) => [p.app, p.env, p.cfg?.user ?? '', p.max, p.open, <b key="u" className={p.inUse >= p.max ? 'db-bad' : ''}>{p.inUse}</b>, p.idle, p.waiting, p.held, p.timeouts, p.lastError ? `${sqlTime(p.lastError.t).slice(11, 19)} ${p.lastError.text.slice(0, 120)}` : ''])}
-        empty="No app has connected yet."
-      />
-      {srv.kills.length > 0 && (
+      </ActivityPane>
+      {!ora && (
         <>
-          <h3>Ended sessions</h3>
-          <Grid heads={['Time', 'Session', 'Application', 'Login', 'Ended by', 'Open transaction', 'Rows rolled back', 'Sessions it blocked']} rows={srv.kills.map((k) => [sqlTime(k.t).slice(11, 19), k.id, k.app ?? '', k.login, k.by === 'restart' ? 'The app restarted' : ora ? 'ALTER SYSTEM KILL SESSION' : 'KILL', k.openTran ? 'yes' : 'no', k.undo, k.blocked])} />
+          <ActivityPane ora={ora} title="Resource Waits">
+            <Grid heads={['Wait Category', 'Wait Time (ms/sec)', 'Recent Wait Time (ms/sec)', 'Average Waiter Count', 'Cumulative Wait Time (sec)']} rows={[]} empty="The lab does not record wait statistics. The Wait Type of each process is in Processes." />
+          </ActivityPane>
+          <ActivityPane ora={ora} title="Data File I/O">
+            <Grid heads={['Database', 'File Name', 'MB/sec Read', 'MB/sec Written', 'Response Time (ms)']} rows={[]} empty="The lab does not record file I/O." />
+          </ActivityPane>
+          <ActivityPane ora={ora} title="Recent Expensive Queries">
+            <Grid heads={['Query', 'Executions/min', 'CPU (ms/sec)', 'Physical Reads/sec', 'Logical Writes/sec', 'Logical Reads/sec', 'Average Duration (ms)', 'Plan Count']} rows={[]} empty="The lab does not record query statistics. Use the Execution Plan tab for one query." />
+          </ActivityPane>
+          <ActivityPane ora={ora} title="Active Expensive Queries">
+            <p className="db-empty">The lab does not record query statistics. A running statement shows in Processes with its Command and Wait Type.</p>
+          </ActivityPane>
         </>
+      )}
+      <ActivityPane ora={ora} title="Connections by application" open>
+        <p className="db-hint">Grouped by program and host, as sys.dm_exec_sessions shows them. The pool size comes from the Mule config of each app (lab-made: a real server does not know the pool of the client).</p>
+        <Grid
+          heads={['Application', 'Environment', 'Login', 'maxPoolSize', 'Open', 'In use', 'Idle', 'Waiting on a lock', 'In a held transaction', 'Pool timeouts', 'Last error']}
+          rows={pools.map((p) => [p.app, p.env, p.cfg?.user ?? '', p.max, p.open, <b key="u" className={p.inUse >= p.max ? 'db-bad' : ''}>{p.inUse}</b>, p.idle, p.waiting, p.held, p.timeouts, p.lastError ? `${sqlTime(p.lastError.t).slice(11, 19)} ${p.lastError.text.slice(0, 120)}` : ''])}
+          empty="No app has connected yet."
+        />
+      </ActivityPane>
+      {srv.kills.length > 0 && (
+        <ActivityPane ora={ora} title="Ended sessions" open>
+          <Grid heads={['Time', 'Session', 'Application', 'Login', 'Ended by', 'Open transaction', 'Rows rolled back', 'Sessions it blocked']} rows={srv.kills.map((k) => [sqlTime(k.t).slice(11, 19), k.id, k.app ?? '', k.login, k.by === 'restart' ? 'The app restarted' : ora ? 'ALTER SYSTEM KILL SESSION' : 'KILL', k.openTran ? 'yes' : 'no', k.undo, k.blocked])} />
+        </ActivityPane>
       )}
       {ask && (
         <Modal

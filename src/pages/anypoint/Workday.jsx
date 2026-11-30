@@ -12,6 +12,7 @@ import {
   setMembers, setPasswordRules, setPermissions, shortTime, soapUrl, SOURCES, statusOf, testReport, upgradeWorkday, wdDate, widOf, wsdlUrl,
 } from '../../lab/platform-workday.js'
 import { Btn, Check, Field, Input, Link, Note, Select, SideNav, Table, Tabs } from './parts.jsx'
+import './skins/workday.css'
 
 const VIEWS = ['Home', 'Workers', 'Business processes', 'Custom reports', 'Integration system users', 'Security groups', 'Password rules', 'Reference IDs', 'Integration events', 'Signons']
 const SEEN = { Workers: 'wd:workers', 'Business processes': 'wd:bp', 'Custom reports': 'wd:reports', 'Integration system users': 'wd:isu', 'Security groups': 'wd:groups', 'Password rules': 'wd:rules', 'Reference IDs': 'wd:refs', 'Integration events': 'wd:events', Signons: 'wd:signons' }
@@ -87,7 +88,7 @@ export default function Workday({ state, update, place, go }) {
   return (
     <>
       <SideNav items={[{ title: 'Workday' }, ...VIEWS.map((v) => [v, v])]} value={view} onPick={(v) => open(v)} />
-      <main className="pc-main wd-main">
+      <main className="pc-main wd-main wd-skin">
         <header className="wd-bar">
           <b className="wd-logo">workday.</b>
           <form className="wd-search" onSubmit={search} role="search">
@@ -428,10 +429,13 @@ function Reports({ y, act, go }) {
         <section className="wd-card">
           <h3>Create Custom Report</h3>
           <div className="wd-grid">
-            <Field label="Report name" required hint="A report for a web service has letters, digits and _ only.">
-              <Input value={form.name} onChange={(name) => setForm({ ...form, name })} aria-label="Report name" />
+            <Field label="Report Name" required hint="A report for a web service has letters, digits and _ only.">
+              <Input value={form.name} onChange={(name) => setForm({ ...form, name })} aria-label="Report Name" />
             </Field>
-            <Field label="Data source">
+            <Field label="Report Type" hint="An Advanced report can be enabled as a web service.">
+              <input className="pc-input" value="Advanced" readOnly aria-label="Report Type" />
+            </Field>
+            <Field label="Data Source">
               <Select value={form.source} onChange={(source) => setForm({ ...form, source })} options={Object.keys(SOURCES)} />
             </Field>
           </div>
@@ -445,17 +449,18 @@ function Reports({ y, act, go }) {
       )}
       <Msg m={m} />
       <Table
-        heads={['Report name', 'Owner', 'Data source', 'Web service', 'Prompts', 'Shared with']}
+        heads={['Report Name', 'Report Type', 'Owner', 'Data Source', 'Web service', 'Prompts', 'Shared with']}
         rows={Object.values(y.reports).map((r) => (
           <tr key={r.name}>
             <td>
               <Link onClick={() => go({ view: 'Custom reports', report: r.name })}>{r.name}</Link>
             </td>
+            <td>Advanced</td>
             <td>{r.owner}</td>
             <td>{r.source}</td>
             <td>{r.ws ? 'Enabled' : 'No'}</td>
             <td>{r.prompts.map((p) => p.name).join(', ') || 'None'}</td>
-            <td>{r.share.join(', ') || 'Owner only'}</td>
+            <td>{r.share.join(', ') || "Don't share report definition"}</td>
           </tr>
         ))}
       />
@@ -470,41 +475,107 @@ function Report({ y, act, go, r }) {
   const [pf, setPf] = useState({ name: '', field: src.dates[0], op: 'from' })
   const [params, setParams] = useState({})
   const [test, setTest] = useState(null)
+  // the tabs of Edit Custom Report: Columns, Prompts, Share and Advanced
+  const [tab, setTab] = useState('Columns')
+  // Share tab: Don't share report definition, or Share with specific authorized groups and users
+  const [shareMode, setShareMode] = useState(r.share.length ? 'specific' : 'none')
   const toggle = (list, v, on) => (on ? [...list, v] : list.filter((x) => x !== v))
   const example = `${raasUrl(r)}${r.prompts.map((p) => `&${p.name}=${p.op === 'from' ? '2026-11-02T00:00:00.000+00:00' : '2026-11-03T00:00:00.000+00:00'}`).join('')}`
+  const save = (
+    <div className="wd-row">
+      <Btn kind="primary" onClick={() => setM(act((s) => editReport(s, r.name, def)))}>
+        Save
+      </Btn>
+      <small className="pc-dim">Save keeps the changes on Columns, Share and Advanced together.</small>
+    </div>
+  )
   return (
     <>
       <Link onClick={() => go({ view: 'Custom reports' })}>← Custom reports</Link>
-      <h2>{r.name}</h2>
-      <p className="pc-dim">
-        Owner {r.owner}. Data source {r.source}, secured by the domain {src.domain}.
-      </p>
-      <section className="wd-card">
-        <h3>Definition</h3>
-        <fieldset className="wd-fields">
-          <legend>Fields</legend>
-          {src.fields.map((f) => (
-            <Check key={f} checked={def.fields.includes(f)} onChange={(on) => setDef({ ...def, fields: toggle(def.fields, f, on) })}>
-              {f} <small className="pc-dim">{FIELDS[f]}</small>
-            </Check>
-          ))}
-        </fieldset>
-        <Check checked={def.ws} onChange={(ws) => setDef({ ...def, ws })}>
-          Enable As Web Service
-        </Check>
-        <fieldset className="wd-fields">
-          <legend>Share with these security groups</legend>
-          {Object.keys(y.groups).map((g) => (
-            <Check key={g} checked={def.share.includes(g)} onChange={(on) => setDef({ ...def, share: toggle(def.share, g, on) })}>
-              {g}
-            </Check>
-          ))}
-        </fieldset>
-        <Btn kind="primary" onClick={() => setM(act((s) => editReport(s, r.name, def)))}>
-          Save
-        </Btn>
-        <Msg m={m} />
-      </section>
+      <h2>Edit Custom Report {r.name}</h2>
+      <dl className="wd-dl wd-head">
+        <dt>Report Name</dt>
+        <dd>{r.name}</dd>
+        <dt>Report Type</dt>
+        <dd>Advanced</dd>
+        <dt>Data Source</dt>
+        <dd>
+          {r.source} <small className="pc-dim">secured by the domain {src.domain}</small>
+        </dd>
+        <dt>Owner</dt>
+        <dd>{r.owner}</dd>
+      </dl>
+      <Tabs tabs={['Columns', 'Prompts', 'Share', 'Advanced']} value={tab} onChange={setTab} />
+      {tab === 'Columns' && (
+        <section className="wd-card">
+          <fieldset className="wd-fields">
+            <legend>Fields</legend>
+            {src.fields.map((f) => (
+              <Check key={f} checked={def.fields.includes(f)} onChange={(on) => setDef({ ...def, fields: toggle(def.fields, f, on) })}>
+                {f} <small className="pc-dim">{FIELDS[f]}</small>
+              </Check>
+            ))}
+          </fieldset>
+          {save}
+          <Msg m={m} />
+        </section>
+      )}
+      {tab === 'Share' && (
+        <section className="wd-card">
+          <fieldset className="wd-fields wd-one">
+            <legend>Report Definition Sharing</legend>
+            <label className="wd-radio">
+              <input
+                type="radio"
+                name={`share-${r.name}`}
+                checked={shareMode === 'none'}
+                onChange={() => {
+                  setShareMode('none')
+                  setDef({ ...def, share: [] })
+                }}
+              />{' '}
+              Don't share report definition
+            </label>
+            <label className="wd-radio">
+              <input type="radio" name={`share-${r.name}`} checked={shareMode === 'specific'} onChange={() => setShareMode('specific')} /> Share with specific authorized groups and users
+            </label>
+          </fieldset>
+          <fieldset className="wd-fields">
+            <legend>Share with these security groups</legend>
+            {Object.keys(y.groups).map((g) => (
+              <Check
+                key={g}
+                checked={def.share.includes(g)}
+                onChange={(on) => {
+                  if (on) setShareMode('specific')
+                  setDef({ ...def, share: toggle(def.share, g, on) })
+                }}
+              >
+                {g}
+              </Check>
+            ))}
+          </fieldset>
+          {save}
+          <Msg m={m} />
+        </section>
+      )}
+      {tab === 'Advanced' && (
+        <section className="wd-card">
+          <h3>Web Services Options</h3>
+          <Check checked={def.ws} onChange={(ws) => setDef({ ...def, ws })}>
+            Enable As Web Service
+          </Check>
+          <dl className="wd-dl">
+            <dt>Namespace</dt>
+            <dd>
+              <code>urn:com.workday.report/{r.name}</code>
+            </dd>
+          </dl>
+          {save}
+          <Msg m={m} />
+        </section>
+      )}
+      {tab === 'Prompts' && (
       <section className="wd-card">
         <h3>Prompts</h3>
         <p className="pc-dim">Each prompt filters a date field. A web service caller passes it as a query parameter; a prompt that is not passed does not filter.</p>
@@ -549,10 +620,12 @@ function Report({ y, act, go, r }) {
         >
           Add prompt
         </Btn>
+        <Msg m={m} />
       </section>
+      )}
       <section className="wd-card">
         <h3>Web service URLs</h3>
-        {!r.ws && <p className="wd-err">Enable As Web Service is off, so these URLs answer 404.</p>}
+        {!r.ws && <p className="wd-err">Enable As Web Service is off on the Advanced tab, so these URLs answer 404.</p>}
         <dl className="wd-dl">
           <dt>REST (JSON)</dt>
           <dd>
@@ -626,16 +699,18 @@ function Isus({ y, state, act }) {
                 <Input value={form.user} onChange={(user) => setForm({ ...form, user })} aria-label="User Name" />
               </Field>
             )}
-            <Field label={form.edit ? 'New Password' : 'Password'} required={!form.edit} hint={form.edit ? 'Leave it empty to keep the password.' : 'At least 8 characters.'}>
-              <Input type="password" value={form.password} onChange={(password) => setForm({ ...form, password })} aria-label={form.edit ? 'New Password' : 'Password'} autoComplete="new-password" />
-            </Field>
-            <Field label="Session Timeout Minutes" hint="0 means no timeout.">
-              <input className="pc-input" value={form.timeout} onChange={(e) => setForm({ ...form, timeout: e.target.value })} aria-label="Session Timeout Minutes" />
+            <Field label="New Password" required={!form.edit} hint={form.edit ? 'Leave it empty to keep the password.' : 'At least 8 characters.'}>
+              <Input type="password" value={form.password} onChange={(password) => setForm({ ...form, password })} aria-label="New Password" autoComplete="new-password" />
             </Field>
           </div>
           <Check checked={form.requireNew} onChange={(requireNew) => setForm({ ...form, requireNew })}>
             Require New Password at Next Sign In
           </Check>
+          <div className="wd-grid">
+            <Field label="Session Timeout Minutes" hint="0 means no timeout.">
+              <input className="pc-input" value={form.timeout} onChange={(e) => setForm({ ...form, timeout: e.target.value })} aria-label="Session Timeout Minutes" />
+            </Field>
+          </div>
           <Check checked={form.noUi} onChange={(noUi) => setForm({ ...form, noUi })}>
             Do Not Allow UI Sessions
           </Check>
@@ -694,11 +769,11 @@ function Groups({ y, act }) {
         <section className="wd-card">
           <h3>Create Security Group</h3>
           <div className="wd-grid">
-            <Field label="Name" required>
-              <Input value={form.name} onChange={(name) => setForm({ ...form, name })} aria-label="Name" />
-            </Field>
             <Field label="Type of Tenanted Security Group">
               <input className="pc-input" value={GROUP_TYPE} readOnly aria-label="Type of Tenanted Security Group" />
+            </Field>
+            <Field label="Name" required>
+              <Input value={form.name} onChange={(name) => setForm({ ...form, name })} aria-label="Name" />
             </Field>
           </div>
           <fieldset className="wd-fields">
@@ -790,6 +865,7 @@ function GroupCard({ y, name, g, act, setM }) {
       </fieldset>
       <Btn onClick={() => setM(act((s) => setMembers(s, name, members)))}>Save members</Btn>
       <h4>Domain security policies</h4>
+      <p className="pc-dim">Integration Permissions: Get reads the domain through web services. Put also writes and includes Get.</p>
       <Table
         heads={['Domain', 'Get', 'Put', 'Active now']}
         rows={DOMAIN_LIST.map((d) => (

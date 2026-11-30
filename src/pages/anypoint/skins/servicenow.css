@@ -1,0 +1,49 @@
+/* ServiceNow skin: scoped to the ServiceNow screen (.sn-skin on the page root). Next Experience look: a dark unified
+   navigation bar on top, the All menu as a pinned panel on the left with its Filter field, a contextual app pill. */
+
+/* unified navigation */
+.sn-skin .sn-top { gap: 10px; padding: 0 12px; min-height: 48px; }
+.sn-skin .sn-menu { padding: 6px 12px; border: 0; border-radius: 4px; background: none; font: inherit; font-size: 14px; color: #fff; cursor: pointer; }
+.sn-skin .sn-menu:hover, .sn-skin .sn-menu[aria-expanded='true'] { background: rgba(255, 255, 255, 0.14); }
+.sn-skin .sn-menu[aria-expanded='true'] { box-shadow: inset 0 -3px 0 var(--sn-green); }
+.sn-skin .sn-pill { max-width: 40ch; padding: 4px 14px; border-radius: 16px; background: rgba(255, 255, 255, 0.16); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sn-skin .sn-top .sn-inst { margin-left: auto; }
+.sn-skin .sn-top .sn-who { margin-left: 0; }
+
+/* All menu, pinned: Filter field on top, applications in bold, modules under them */
+.sn-skin .sn-shell.sn-unpinned { grid-template-columns: minmax(0, 1fr); }
+.sn-skin .sn-nav-filter { display: block; padding: 4px 10px 8px; border-bottom: 1px solid var(--sn-line); }
+.sn-skin .sn-nav-filter input { width: 100%; }
+.sn-skin .sn-nav h3 { margin: 12px 12px 4px; font-size: 13px; color: var(--sn-ink); text-transform: none; letter-spacing: 0; }
+.sn-skin .sn-nav h4 { margin: 4px 12px 2px 20px; font-size: 12px; font-weight: 600; color: var(--sn-dim); }
+.sn-skin .sn-nav h4 ~ button { padding-left: 30px; }
+.sn-skin .sn-nav-none { margin: 10px 12px; font-size: 12px; color: var(--sn-dim); }
+
+/* list: title bar, filter breadcrumb, condition builder toolbar */
+.sn-skin .sn-head .sn-btn[aria-pressed='true'] { border-color: var(--sn-teal); background: #e3f0ee; }
+.sn-skin .sn-bread { display: flex; flex-wrap: wrap; gap: 2px 4px; align-items: center; margin: 0 0 8px; font-size: 13px; }
+.sn-skin .sn-bread .sn-sep { color: var(--sn-dim); }
+.sn-skin .sn-cb-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--sn-line); }
+.sn-skin .sn-cb-bar .sn-sp { flex: 1; }
+
+/* forms: two columns, section tabs under the fields */
+.sn-skin .sn-form { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.sn-skin .sn-tabs { display: flex; flex-wrap: wrap; gap: 0; margin: 14px 0 0; border-bottom: 1px solid var(--sn-line); }
+.sn-skin .sn-tabs button { padding: 7px 14px; border: 0; border-bottom: 3px solid transparent; background: none; font: inherit; font-size: 13px; color: var(--sn-ink); cursor: pointer; }
+.sn-skin .sn-tabs button[aria-selected='true'] { border-bottom-color: var(--sn-teal); font-weight: 700; }
+.sn-skin .sn-tab-body { padding: 12px; border: 1px solid var(--sn-line); border-top: 0; border-radius: 0 0 4px 4px; background: var(--sn-card); }
+.sn-skin .sn-tab-body .sn-form { padding: 0; border: 0; }
+
+/* REST API Explorer: API picker row, Path Parameters group */
+.sn-skin .sn-api { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: end; margin-bottom: 10px; }
+.sn-skin .sn-api .sn-field { min-width: 140px; }
+.sn-skin .sn-resource { margin: 4px 0 8px; font-size: 15px; }
+.sn-skin .sn-group-title { grid-column: 1 / -1; margin: 6px 0 0; font-size: 13px; font-weight: 700; color: var(--sn-ink); }
+
+@media (max-width: 760px) {
+  .sn-skin .sn-nav h4 { display: none; }
+  .sn-skin .sn-nav h4 ~ button { padding-left: 8px; }
+  .sn-skin .sn-nav-filter { flex-basis: 100%; padding: 0 0 6px; border-bottom: 0; }
+  .sn-skin .sn-pill { max-width: 100%; }
+  .sn-skin .sn-top .sn-inst { margin-left: 0; }
+}

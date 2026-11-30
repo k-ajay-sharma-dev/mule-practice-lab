@@ -1,0 +1,183 @@
+/* Mail server: the webmail looks like Roundcube with its Elastic skin.
+   Colours and sizes come from skins/elastic/styles/colors.less and variables.less of Roundcube:
+   task menu #2f3a3f, main colour #37beff, header #f4f4f4, font #2c363a, list line 35px, 14px text.
+   Every rule sits under .rc-mail, the root of MailServer.jsx. */
+
+.rc-mail {
+  --rc-main: #37beff;
+  --rc-font: #2c363a;
+  --rc-border: #d4dbde;
+  --rc-header: #f4f4f4;
+  --rc-menu: #2f3a3f;
+  --rc-menu-on: #45555c;
+  --rc-sel: #ebf9ff;
+  --rc-flagged: #ff5552;
+  --rc-unread: #ffd452;
+  --rc-dim: #6b7a80;
+  font-size: 14px;
+  color: var(--rc-font);
+}
+
+/* task menu: a dark column on the left, Compose in the main colour */
+@media (min-width: 900px) {
+  .rc-mail {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    align-items: start;
+    gap: 0;
+    border: 1px solid var(--rc-border);
+    border-radius: 4px;
+    overflow: hidden;
+    background: #fff;
+  }
+  .rc-mail > .ms-head { grid-column: 1 / -1; border-radius: 0; }
+  .rc-mail > .pc-tabs { grid-column: 1; align-self: stretch; flex-direction: column; }
+  .rc-mail > :not(.ms-head):not(.pc-tabs) { grid-column: 2; margin: 12px; }
+}
+.rc-mail > .pc-tabs.pc-tabs-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--rc-menu);
+}
+.rc-mail > .pc-tabs.pc-tabs-line > button {
+  flex: none;
+  margin: 0;
+  padding: 12px 6px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.rc-mail > .pc-tabs.pc-tabs-line > button:hover { background: var(--rc-menu-on); color: #fff; }
+.rc-mail > .pc-tabs.pc-tabs-line > button.on { background: var(--rc-menu-on); color: #fff; box-shadow: none; }
+.rc-mail > .pc-tabs.pc-tabs-line > button:first-child { color: var(--rc-main); font-weight: 600; }
+.rc-mail > .pc-tabs.pc-tabs-line > button:focus-visible { outline: 2px solid var(--rc-main); outline-offset: -2px; }
+@media (max-width: 899px) {
+  .rc-mail > .pc-tabs { border-radius: 4px; }
+  .rc-mail > .pc-tabs.pc-tabs-line > button { padding: 8px 10px; }
+}
+
+/* the three panes: folders, list, preview, with a grey header row each */
+.rc-mail .ms-mail { gap: 0; border: 1px solid var(--rc-border); border-radius: 4px; overflow: hidden; }
+.rc-mail .ms-folders,
+.rc-mail .ms-list,
+.rc-mail .ms-view { border: 0; border-radius: 0; padding: 0 0 8px; gap: 0; }
+.rc-mail .ms-folders { background: #fff; border-right: 1px solid var(--rc-border); }
+.rc-mail .ms-list { border-right: 1px solid var(--rc-border); }
+.rc-mail .ms-view > :not(.rc-toolbar) { margin-left: 10px; margin-right: 10px; }
+.rc-mail .ms-view > * + * { margin-top: 8px; }
+.rc-mail .ms-list > .pc-note, .rc-mail .ms-list > p { margin: 8px; }
+.rc-mail .rc-panehead,
+.rc-mail .rc-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-height: 46px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--rc-border);
+  background: var(--rc-header);
+}
+.rc-mail .rc-panehead { justify-content: space-between; }
+.rc-mail .rc-panehead b { min-width: 0; overflow-wrap: anywhere; }
+.rc-mail .rc-user { font-weight: 600; }
+
+/* folder list */
+.rc-mail .ms-folders ul { padding: 6px 0; }
+.rc-mail .ms-folders li button { padding: 8px 12px; border-left-width: 3px; }
+.rc-mail .ms-folders li button.on { background: var(--rc-sel); }
+.rc-mail .ms-folders li button b { padding: 0 7px; border-radius: 9px; line-height: 18px; background: var(--rc-main); }
+.rc-mail .ms-newfolder { margin: 0 10px; }
+.rc-mail .ms-quota { margin: 10px 10px 0; padding-top: 8px; border-top: 1px solid var(--rc-border); color: var(--rc-dim); }
+.rc-mail .ms-quota i { background: var(--rc-main); }
+
+/* message list: 35px lines, selected row in a light tint of the main colour */
+.rc-mail .ms-table th { padding: 8px; background: #fff; color: var(--rc-dim); font-weight: 600; font-size: 13px; }
+.rc-mail .ms-table td { padding: 8px; border-bottom-color: #ebeeef; line-height: 19px; }
+.rc-mail .ms-table tr.on td { background: var(--rc-sel); }
+.rc-mail .ms-table tr.unread td { font-weight: 700; }
+.rc-mail .ms-table tr.flagged td { color: var(--rc-flagged); }
+.rc-mail .ms-table tr.deleted td { color: rgba(44, 54, 58, 0.5); }
+.rc-mail .ms-flags .dot.new { border-color: #e0b52d; background: var(--rc-unread); }
+.rc-mail .ms-open { font-weight: inherit; }
+
+/* toolbar menus: Mark, More and Actions open a small popup */
+.rc-mail .rc-menu { position: relative; }
+.rc-mail .rc-menu > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+.rc-mail .rc-menu > summary::-webkit-details-marker { display: none; }
+.rc-mail .rc-menu > summary::after { content: '\25BE'; font-size: 11px; color: var(--rc-dim); }
+.rc-mail .rc-menu > summary:hover,
+.rc-mail .rc-menu[open] > summary { border-color: var(--rc-border); background: #fff; }
+.rc-mail .rc-menu > summary:focus-visible { outline: 2px solid var(--rc-main); outline-offset: 1px; }
+.rc-mail .rc-pop {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  display: grid;
+  gap: 2px;
+  min-width: 190px;
+  max-width: min(320px, 80vw);
+  padding: 6px;
+  border: 1px solid var(--rc-border);
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+.rc-mail .ms-folders .rc-pop { left: auto; right: 0; }
+.rc-mail .rc-pop > button[role='menuitem'] {
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--rc-font);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rc-mail .rc-pop > button[role='menuitem']:hover:not(:disabled) { background: var(--rc-main); color: #fff; }
+.rc-mail .rc-pop > button[role='menuitem']:disabled { color: #a9b3b6; cursor: default; }
+.rc-mail .rc-pop .ms-move { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-top: 1px solid #ebeeef; }
+.rc-mail .rc-pop .ms-move .pc-input { flex: 1 1 120px; min-width: 0; }
+
+/* preview: headers, the Headers toggle */
+.rc-mail .rc-allheaders > summary { color: var(--rc-dim); font-size: 13px; cursor: pointer; }
+.rc-mail .rc-allheaders > dl { margin-top: 4px; }
+
+/* compose: Options and attachments on the left, headers with labels on the left of the fields */
+.rc-mail .rc-compose { grid-template-columns: 240px minmax(0, 1fr); max-width: 1000px; gap: 8px 16px; padding: 0 0 12px; border: 1px solid var(--rc-border); border-radius: 4px; }
+.rc-mail .rc-compose > .rc-composehead { grid-column: 1 / -1; margin: 0; padding: 12px; border-bottom: 1px solid var(--rc-border); background: var(--rc-header); font-size: 15px; }
+.rc-mail .rc-compose > .pc-field { grid-column: 2; display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; gap: 4px 10px; margin-right: 12px; }
+.rc-mail .rc-compose > .pc-field > .pc-hint { grid-column: 2; }
+.rc-mail .rc-compose > .pc-field.pc-wide { align-items: start; }
+.rc-mail .rc-compose > .ms-attach { grid-column: 1; grid-row: 2 / span 5; align-self: start; margin-left: 12px; background: #fff; }
+.rc-mail .rc-compose > .ms-attach legend { padding: 0 4px; font-weight: 600; }
+.rc-mail .rc-compose .rc-attachhead { color: var(--rc-dim); font-size: 13px; }
+.rc-mail .rc-compose > .ms-send,
+.rc-mail .rc-compose > .ms-reply { grid-column: 2; margin-right: 12px; }
+@media (max-width: 760px) {
+  .rc-mail .rc-compose { grid-template-columns: 1fr; }
+  .rc-mail .rc-compose > .pc-field,
+  .rc-mail .rc-compose > .ms-attach,
+  .rc-mail .rc-compose > .ms-send,
+  .rc-mail .rc-compose > .ms-reply { grid-column: 1; grid-row: auto; margin-left: 12px; margin-right: 12px; grid-template-columns: 1fr; }
+}

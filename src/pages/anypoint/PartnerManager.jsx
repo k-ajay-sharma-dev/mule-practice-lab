@@ -9,10 +9,12 @@ import {
   certsOf, setEndpoint, setFlow, setUnitMap, slugOf, STATUSES, txById, undeployFlow,
 } from '../../lab/platform-b2b.js'
 import { Btn, Check, Errors, Field, Input, Link, Note, Select, SideNav, Table, Tabs } from './parts.jsx'
+import './skins/partner-manager.css'
 
 const VIEWS = ['Partners', 'Message flows', 'Tracking', 'Document types', 'Certificates']
 const SEEN = { Partners: 'b2b:partners', Tracking: 'b2b:tracking', Certificates: 'b2b:certs' }
 const nameOf = (b, id) => partnerOf(b, id)?.name ?? id
+const HOST = '__host'
 
 export default function PartnerManager({ state, update, place, go }) {
   const b = state.b2b
@@ -22,15 +24,22 @@ export default function PartnerManager({ state, update, place, go }) {
   }, [view, Boolean(b), update]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!b)
     return (
-      <main className="pc-main">
+      <main className="pc-main pm-skin">
         <h2>Partner Manager</h2>
         <p className="pc-empty pc-boxed">This lab has no B2B partners.</p>
       </main>
     )
   const props = { state, b, update, place, go }
+  // the sidebar of the real product opens the host page (the business group, here Brightmart) above Partners
+  const host = hostOf(b)
+  const onHost = Boolean(host) && view === 'Partners' && place.partner === host.id
   return (
-    <>
-      <SideNav items={[{ title: 'Partner Manager' }, ...VIEWS.map((v) => [v, v])]} value={view} onPick={(v) => go({ view: v })} />
+    <div className="pm-skin">
+      <SideNav
+        items={[{ title: 'Partner Manager' }, ...(host ? [[HOST, host.name]] : []), ...VIEWS.map((v) => [v, v])]}
+        value={onHost ? HOST : view}
+        onPick={(v) => go(v === HOST ? { view: 'Partners', partner: host.id } : { view: v })}
+      />
       <main className="pc-main pm-main">
         {view === 'Partners' && (place.partner && partnerOf(b, place.partner) ? <PartnerPage key={place.partner} {...props} p={partnerOf(b, place.partner)} /> : <PartnerList {...props} />)}
         {view === 'Message flows' && (place.flow && flowOf(b, place.flow) ? <FlowPage key={place.flow} {...props} f={flowOf(b, place.flow)} /> : <FlowList {...props} />)}
@@ -38,7 +47,7 @@ export default function PartnerManager({ state, update, place, go }) {
         {view === 'Document types' && <DocTypes {...props} />}
         {view === 'Certificates' && <Certificates {...props} />}
       </main>
-    </>
+    </div>
   )
 }
 
@@ -135,26 +144,64 @@ function PartnerPage({ b, update, go, p }) {
   const set = (k) => (v) => (setEp({ ...ep, [k]: v }), setSaved(''))
   return (
     <>
-      <Crumb go={go} view="Partners" label="Partners" name={p.name} />
+      {!p.host && <Crumb go={go} view="Partners" label="Partners" name={p.name} />}
       <div className="pc-title">
         <h2>{p.name}</h2>
         <StatusTag value={p.host ? 'Host' : p.role} />
       </div>
       <section className="pm-card">
-        <h3>Identifiers</h3>
+        <h3>About</h3>
         <dl className="pm-dl">
-          <dt>X12 ISA qualifier</dt>
-          <dd className="pm-mono">
-            {p.isaQual} ({ISA_QUALIFIERS[p.isaQual] ?? 'unknown'})
-          </dd>
-          <dt>X12 ISA ID</dt>
-          <dd className="pm-mono">{p.isaId}</dd>
-          <dt>X12 GS ID</dt>
-          <dd className="pm-mono">{p.gsId}</dd>
+          <dt>Name</dt>
+          <dd>{p.name}</dd>
           <dt>Contact</dt>
           <dd>{p.contact || 'None'}</dd>
         </dl>
       </section>
+      <section className="pm-card">
+        <h3>Identifiers</h3>
+        <Table
+          heads={['Type', 'Qualifier', 'Identifier Value']}
+          rows={[
+            <tr key="isa">
+              <td>X12-ISA</td>
+              <td className="pm-mono">
+                {p.isaQual} ({ISA_QUALIFIERS[p.isaQual] ?? 'unknown'})
+              </td>
+              <td className="pm-mono">{p.isaId}</td>
+            </tr>,
+            <tr key="gs">
+              <td>X12 GS</td>
+              <td></td>
+              <td className="pm-mono">{p.gsId}</td>
+            </tr>,
+            ...(p.as2?.as2Id
+              ? [
+                  <tr key="as2">
+                    <td>AS2 ID</td>
+                    <td></td>
+                    <td className="pm-mono">{p.as2.as2Id}</td>
+                  </tr>,
+                ]
+              : []),
+          ]}
+        />
+      </section>
+      <section className="pm-card">
+        <h3>Certificates</h3>
+        <Table
+          heads={['Certificate name', 'Use', 'Expires']}
+          rows={certs.map((c) => (
+            <tr key={c.id}>
+              <td className="pm-mono">{c.alias}</td>
+              <td>{c.use}</td>
+              <td>{dateText(c.notAfter)}</td>
+            </tr>
+          ))}
+          empty={p.host ? 'No certificate.' : 'No certificate. Import the ones the partner sent under Certificates.'}
+        />
+      </section>
+      <h3 className="pm-section">Endpoints</h3>
       <section className="pm-card">
         <h3>AS2 endpoint</h3>
         {p.host ? (
@@ -304,7 +351,7 @@ function FlowList({ state, b, update, go }) {
               <Select value={form.partner} onChange={set('partner')} placeholder="Pick a partner" options={partnersOf(b).filter((p) => !p.host).map((p) => [p.id, p.name])} aria-label="Partner" />
             </Field>
             <Field label="Direction">
-              <Select value={form.dir} onChange={set('dir')} options={[['inbound', 'Inbound'], ['outbound', 'Outbound']]} aria-label="Direction" />
+              <Select value={form.dir} onChange={set('dir')} options={[['inbound', 'Inbound, receive from partner'], ['outbound', 'Outbound, send to partner']]} aria-label="Direction" />
             </Field>
             <Field label="Document type">
               <Select value={form.type} onChange={set('type')} options={DOC_TYPE_IDS.filter((t) => t !== '997').map((t) => [t, `${t} ${DOC_TYPES[t].name}`])} aria-label="Document type" />
@@ -352,6 +399,7 @@ function FlowPage({ b, update, go, f }) {
   const [deployErrs, setDeployErrs] = useState([])
   const status = flowStatus(f)
   const inbound = f.dir === 'inbound'
+  const hostName = hostOf(b)?.name ?? 'host'
   return (
     <>
       <Crumb go={go} view="Message flows" label="Message flows" name={f.name} />
@@ -370,13 +418,28 @@ function FlowPage({ b, update, go, f }) {
             Deploy
           </Btn>
         ) : (
-          <Btn onClick={() => update((s) => undeployFlow(s, f.id))}>Stop</Btn>
+          <Btn onClick={() => update((s) => undeployFlow(s, f.id))}>Undeploy</Btn>
         )}
       </div>
       <Errors list={deployErrs} />
-      <div className="pm-pipe" aria-label="Flow steps">
-        {(inbound ? [`Receive AS2 from ${nameOf(b, f.partner)}`, `Validate X12 ${f.type}`, 'Send 997', 'Map to JSON', `Send to ${f.target?.name}`] : [`Source ${f.source?.name}`, `Write X12 ${f.type}`, `Send AS2 to ${nameOf(b, f.partner)}`, 'MDN', '997 from partner']).map((x) => (
-          <span key={x}>{x}</span>
+      <div className="pm-pipe pm-steps" aria-label="Flow steps">
+        {(inbound
+          ? [
+              [`Receive from ${nameOf(b, f.partner)}`, 'AS2'],
+              ['Source message', `X12 ${f.type}${f.validate ? ', validated' : ''}${f.ack997 ? ', 997 sent' : ''}`],
+              ['Map', 'X12 to JSON'],
+              [`Target at ${hostName}`, f.target?.name ?? 'Not set'],
+            ]
+          : [
+              [`Source at ${hostName}`, f.source?.name ?? 'Not set'],
+              ['Map', 'JSON to X12'],
+              ['Message type', `X12 ${f.type}, 997 expected`],
+              [`Send to ${nameOf(b, f.partner)}`, 'AS2 with MDN'],
+            ]
+        ).map(([x, d]) => (
+          <span key={x}>
+            <b>{x}</b> <small>{d}</small>
+          </span>
         ))}
       </div>
       {inbound && (
@@ -481,6 +544,7 @@ function Tracking({ b, update, go }) {
       <div className="pc-title">
         <h2>Tracking</h2>
       </div>
+      <Tabs tabs={['Transmissions']} value="Transmissions" onChange={() => {}} />
       <div className="pm-row">
         <Input value={q} onChange={setQ} placeholder="Search by control number, document or Message-ID" aria-label="Search" />
         <Select value={partner} onChange={setPartner} placeholder="All partners" options={partnersOf(b).filter((p) => !p.host).map((p) => [p.id, p.name])} aria-label="Partner" />
@@ -521,6 +585,8 @@ function TxPage({ b, update, go, place, tx }) {
       {tab === 'Summary' ? (
         <>
           <dl className="pm-dl pm-card">
+            <dt>Transmission Id</dt>
+            <dd className="pm-mono">{tx.id}</dd>
             <dt>Direction</dt>
             <dd>{tx.dir === 'in' ? `Inbound from ${nameOf(b, tx.partner)}` : `Outbound to ${nameOf(b, tx.partner)}`}</dd>
             <dt>Control numbers</dt>
@@ -539,7 +605,7 @@ function TxPage({ b, update, go, place, tx }) {
             )}
             {tx.resentOf && (
               <>
-                <dt>Resend of</dt>
+                <dt>Original Transmission Id</dt>
                 <dd>
                   <Link onClick={() => go({ view: 'Tracking', tx: tx.resentOf })}>{tx.resentOf}</Link>
                 </dd>
@@ -557,7 +623,7 @@ function TxPage({ b, update, go, place, tx }) {
             </section>
           )}
           <section className="pm-card">
-            <h3>AS2</h3>
+            <h3>{tx.dir === 'out' ? `Sent to ${nameOf(b, tx.partner)}` : 'Received transmission'}</h3>
             <dl className="pm-dl">
               <dt>Message-ID</dt>
               <dd className="pm-mono">{tx.as2?.messageId}</dd>
@@ -573,7 +639,7 @@ function TxPage({ b, update, go, place, tx }) {
               )}
               <dt>MIC sent</dt>
               <dd className="pm-mono">{tx.as2?.mic ?? 'None'}</dd>
-              <dt>MDN</dt>
+              <dt>{tx.dir === 'out' ? 'Received MDN' : 'Sent MDN'}</dt>
               <dd className={mdn && !mdnOk(mdn) ? 'pm-badtext' : ''}>{mdn ? `${mdn.signed ? 'Signed' : 'Unsigned'} MDN at ${stamp(mdn.t)}. Disposition: ${mdn.disposition}` : 'No MDN yet'}</dd>
               {mdn && (
                 <>
@@ -719,7 +785,7 @@ function Certificates({ state, b, update }) {
       </div>
       <p className="pc-dim">Public certificates of the partners and the certificates of the host. Brightmart's private keys stay in its keystore.</p>
       <Table
-        heads={['Alias', 'Owner', 'Use', 'Subject', 'SHA-1 fingerprint', 'Valid from', 'Expires', 'Left', 'Used by']}
+        heads={['Certificate name', 'Owner', 'Use', 'Subject', 'SHA-1 fingerprint', 'Valid from', 'Expires', 'Left', 'Used by']}
         rows={certsOf(b).map((c) => (
           <tr key={c.id}>
             <td className="pm-mono">{c.alias}</td>
@@ -736,7 +802,7 @@ function Certificates({ state, b, update }) {
       />
       <h3>Certificates sent by partners</h3>
       <Table
-        heads={['Alias', 'Partner', 'Use', 'Valid from', 'Expires', 'Note', '']}
+        heads={['Certificate name', 'Partner', 'Use', 'Valid from', 'Expires', 'Note', '']}
         rows={offeredOf(b).map((c) => (
           <tr key={c.id}>
             <td className="pm-mono">{c.alias}</td>

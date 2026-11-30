@@ -10,6 +10,7 @@ import { isRtfTarget, rtfDefaults, rtfEndpoint, rtfTargets, RTF_CPU, RTF_LIMIT, 
 import { NodeTable, ServersPage } from './Servers.jsx'
 import { Btn, Chart, Check, Dot, Errors, Field, Input, Link, Modal, Note, Select, SideNav, Table, Tabs } from './parts.jsx'
 import { bucketsOf, COLORS } from './charts.js'
+import './skins/runtime-manager.css'
 
 const MASK = '••••••'
 
@@ -20,7 +21,7 @@ export default function RuntimeManager({ state, update, place, go, openEnv }) {
     return (
       <>
         <SideNav env={state.env} onEnv={openEnv} back={['Applications', () => go({ page: 'Applications' })]} items={[['Dashboard', 'Dashboard'], ['Logs', 'Logs'], ['Schedules', 'Schedules'], ['Object Store', 'Object Store'], null, ['Settings', 'Settings'], ['History', 'Configuration history']]} value={tab ?? 'Dashboard'} onPick={(t) => go({ app: name, tab: t })} />
-        <main className="pc-main">
+        <main className="pc-main rm-skin">
           <AppPage key={name} app={app} tab={tab ?? 'Dashboard'} state={state} update={update} go={go} />
         </main>
       </>
@@ -28,7 +29,7 @@ export default function RuntimeManager({ state, update, place, go, openEnv }) {
   return (
     <>
       <SideNav env={state.env} onEnv={openEnv} items={[['Applications', 'Applications'], ['Servers', 'Servers'], ['Omni Gateways', 'Omni Gateways', true], ['Alerts', 'Alerts'], null, ['VPCs', 'VPCs', true], ['Private Spaces', 'Private Spaces'], ['Load Balancers', 'Load Balancers', true]]} value={page === 'Deploy' ? 'Applications' : page} onPick={(p) => go(p === 'Private Spaces' ? { product: 'Private spaces' } : { page: p })} />
-      <main className="pc-main">
+      <main className="pc-main rm-skin">
         {page === 'Deploy' && <Deploy state={state} update={update} go={go} />}
         {page === 'Alerts' && <Alerts state={state} update={update} />}
         {page === 'Servers' && <ServersPage state={state} update={update} go={go} />}
@@ -244,7 +245,7 @@ function Overview({ app, state, update, go }) {
       <dl className="pc-facts">
         <dt>Public Endpoint</dt>
         <dd>{packageOf(app.pkg).handle && app.publicEndpoint !== false ? endpointOf(app) : 'None'}</dd>
-        <dt>Private Endpoint</dt>
+        <dt>Internal Endpoint</dt>
         <dd>{packageOf(app.pkg).handle ? internalOf(app) : 'None'}</dd>
         <dt>Target</dt>
         <dd>{app.target}</dd>
@@ -496,8 +497,8 @@ function Properties({ rows, onChange }) {
           <div className="pc-props">
             {rows.map((r, i) => (
               <div key={i} className="pc-prop">
-                <Input aria-label="Key" placeholder="Key" value={r.key} onChange={(key) => set(i, { key })} />
-                <Input aria-label="Value" placeholder={r.kept ? MASK : 'Value'} type={r.secret ? 'password' : 'text'} autoComplete="off" value={r.kept ? '' : r.value} onChange={(value) => set(i, { value, kept: false })} />
+                <Input aria-label="Key" placeholder="New Key" value={r.key} onChange={(key) => set(i, { key })} />
+                <Input aria-label="Value" placeholder={r.kept ? MASK : 'New Value'} type={r.secret ? 'password' : 'text'} autoComplete="off" value={r.kept ? '' : r.value} onChange={(value) => set(i, { value, kept: false })} />
                 <button type="button" className={`pc-lock${r.secret ? ' on' : ''}`} aria-pressed={r.secret} onClick={() => set(i, { secret: !r.secret, ...(r.kept && { kept: false, value: '' }) })}>
                   {r.secret ? 'Protected' : 'Protect'}
                 </button>
@@ -531,16 +532,15 @@ function RuntimeTab({ form, set }) {
       </div>
       <b>Replicas</b>
       <div className="pc-pair">
-        <Field label="Replica Count">
-          <Select value={form.replicas} onChange={(n) => set({ replicas: Number(n) })} options={[1, 2, 3, 4, 5, 6, 7, 8]} />
-        </Field>
-        {form.rtf ? (
-          <RtfFields form={form} set={set} />
-        ) : (
+        {!form.rtf && (
           <Field label="Replica size">
             <Select value={form.vCores} onChange={(n) => set({ vCores: Number(n) })} options={REPLICA_SIZES.map((n) => [n, `${n} vCores`])} />
           </Field>
         )}
+        <Field label="Replica Count">
+          <Select value={form.replicas} onChange={(n) => set({ replicas: Number(n) })} options={[1, 2, 3, 4, 5, 6, 7, 8]} />
+        </Field>
+        {form.rtf && <RtfFields form={form} set={set} />}
       </div>
       <b>Deployment Model</b>
       <div className="pc-pair">
@@ -590,6 +590,13 @@ function Deploy({ state, update, go }) {
         <Field label="Application Name" required>
           <Input value={form.name} onChange={(name) => set({ name })} placeholder="orders-sapi" />
         </Field>
+        <Field label="Application File" required hint={jars.length === 0 ? 'No files yet. Export an application from Anypoint Studio first.' : chosen ? packageOf(chosen.pkg).note : undefined}>
+          <Select value={form.jar} onChange={(jar) => {
+              const j = jars.find((x) => x.jar === jar)
+              // a jar exported from Studio may carry its mule-config.xml, so the Flow editor can open the app
+              set({ jar, pkg: j?.pkg ?? '', ...(j?.xml && { xml: j.xml }) })
+            }} placeholder="Choose file" options={jars.map((j) => j.jar)} />
+        </Field>
         <Field label="Deployment Target">
           <Select
             value={form.targetType ? `${form.targetType}|${form.target}` : form.target}
@@ -600,19 +607,12 @@ function Deploy({ state, update, go }) {
             options={[['Shared Space', 'Shared Space, US East (Ohio), CloudHub 2.0'], [PRIVATE_SPACE, `Private Space ${PRIVATE_SPACE}, US East (Ohio)`], ...rtfTargets(state).map((t) => [t.name, `Runtime Fabric: ${t.name}, ${t.vendor} ${t.region}`]), ...hybridTargets(state).map((t) => [`${t.type}|${t.name}`, `${t.type}: ${t.name}, your data center`])]}
           />
         </Field>
-        <Field label="Application File" required hint={jars.length === 0 ? 'No files yet. Export an application from Anypoint Studio first.' : chosen ? packageOf(chosen.pkg).note : undefined}>
-          <Select value={form.jar} onChange={(jar) => {
-              const j = jars.find((x) => x.jar === jar)
-              // a jar exported from Studio may carry its mule-config.xml, so the Flow editor can open the app
-              set({ jar, pkg: j?.pkg ?? '', ...(j?.xml && { xml: j.xml }) })
-            }} placeholder="Choose file" options={jars.map((j) => j.jar)} />
-        </Field>
       </div>
-      <Tabs tabs={['Runtime', 'Ingress', 'Properties', 'Logging']} value={tab} onChange={setTab} />
+      <Tabs tabs={['Runtime', 'Ingress', 'Properties', 'Monitoring']} value={tab} onChange={setTab} />
       {tab === 'Runtime' && (form.targetType ? <HybridRuntime /> : <RuntimeTab form={form} set={set} />)}
       {tab === 'Ingress' && (form.targetType ? <HybridIngress app={{ name: form.name, env: state.env, targetType: form.targetType }} /> : form.rtf ? <RtfIngress app={{ name: form.name, env: state.env, rtf: form.rtf }} form={form} set={set} /> : <Ingress app={{ name: form.name, env: state.env }} target={form.target} on={form.publicEndpoint} onChange={(publicEndpoint) => set({ publicEndpoint })} />)}
       {tab === 'Properties' && <Properties rows={rows} onChange={setRows} />}
-      {tab === 'Logging' && <LoggingTab />}
+      {tab === 'Monitoring' && <MonitoringTab />}
       <Errors list={errors} />
       <div className="pc-foot">
         <Btn onClick={() => go({ page: 'Applications' })}>Cancel</Btn>
@@ -631,14 +631,14 @@ const Ingress = ({ app, target, on, onChange }) => (
       <Check checked={on} disabled={target === 'Shared Space'} onChange={onChange}>
         Use a public endpoint
       </Check>
-      <p className="pc-dim">{!app.name ? 'Give the application a name first.' : on ? endpointOf(app) : 'None. The application is reached through the private endpoint only.'}</p>
+      <p className="pc-dim">{!app.name ? 'Give the application a name first.' : on ? endpointOf(app) : 'None. The application is reached through the internal endpoint only.'}</p>
       {target === 'Shared Space' && <p className="pc-dim">In the shared space every application has a public endpoint. A private space lets you take it away.</p>}
     </div>
-    <b>Private endpoint</b>
+    <b>Internal endpoint</b>
     <div className="pc-dim">{app.name ? internalOf(app) : ''}</div>
-    <b>Last-mile security</b>
+    <b>Last-Mile Security</b>
     <Check checked={false} disabled onChange={() => {}}>
-      Enable last-mile security
+      Enable Last-Mile Security
     </Check>
   </div>
 )
@@ -668,9 +668,9 @@ const RtfIngress = ({ app, form, set }) => (
       </Check>
       <p className="pc-dim">{!app.name ? 'Give the application a name first.' : form.publicEndpoint ? rtfEndpoint(app) : 'None. Other apps in the cluster reach it through its Kubernetes service.'}</p>
     </div>
-    <b>Last-mile security</b>
+    <b>Last-Mile Security</b>
     <Check checked={form.rtf.lastMile} onChange={(lastMile) => set({ rtf: { ...form.rtf, lastMile } })}>
-      Enable last-mile security
+      Enable Last-Mile Security
     </Check>
   </div>
 )
@@ -686,13 +686,20 @@ const HybridIngress = ({ app }) => (
     <p className="pc-dim">Neither a server group nor an on premises cluster has a built in load balancer. Brightmart puts its own in front of the servers: {app.name ? endpointOf(app) : 'give the application a name first'}.</p>
   </div>
 )
-const LoggingTab = () => (
-  <>
-    <Check checked onChange={() => {}}>
-      Forward application logs to Anypoint Platform
-    </Check>
-    <p className="pc-dim">The lab keeps the log levels of the application at INFO.</p>
-  </>
+const MonitoringTab = () => (
+  <div className="pc-split">
+    <b>Logging</b>
+    <div>
+      <Check checked onChange={() => {}}>
+        Forward application logs to Anypoint Platform
+      </Check>
+    </div>
+    <b>Log levels</b>
+    <div>
+      <Select value="INFO" onChange={() => {}} options={['INFO']} disabled aria-label="Log level" />
+      <p className="pc-dim">The lab keeps the log levels of the application at INFO.</p>
+    </div>
+  </div>
 )
 
 function Settings({ app, state, update, go }) {
@@ -720,11 +727,11 @@ function Settings({ app, state, update, go }) {
           <Select value={jar} onChange={setJar} options={[...new Set([app.jar, ...jars.map((j) => j.jar)])]} />
         </Field>
       </div>
-      <Tabs tabs={['Runtime', 'Ingress', 'Properties', 'Logging']} value={tab} onChange={setTab} />
+      <Tabs tabs={['Runtime', 'Ingress', 'Properties', 'Monitoring']} value={tab} onChange={setTab} />
       {tab === 'Runtime' && (app.targetType ? <HybridRuntime /> : <RuntimeTab form={form} set={set} />)}
       {tab === 'Ingress' && (app.targetType ? <HybridIngress app={app} /> : form.rtf ? <RtfIngress app={app} form={form} set={set} /> : <Ingress app={app} target={app.target} on={form.publicEndpoint} onChange={(publicEndpoint) => set({ publicEndpoint })} />)}
       {tab === 'Properties' && <Properties rows={rows} onChange={setRows} />}
-      {tab === 'Logging' && <LoggingTab />}
+      {tab === 'Monitoring' && <MonitoringTab />}
       <Errors list={errors} />
       <div className="pc-foot">
         <span className="pc-dim pc-grow" aria-live="polite">
@@ -784,13 +791,13 @@ function AlertForm({ state, onClose, onSave }) {
   const errors = [!a.name.trim() && 'Give the alert a name.', a.name.length > 40 && 'A name has at most 40 characters.', !a.recipients.trim() && 'Add a recipient.'].filter(Boolean)
   return (
     <Modal
-      title="Create Alert"
+      title="Create an Alert"
       onClose={onClose}
       foot={
         <>
           <Btn onClick={onClose}>Cancel</Btn>
           <Btn kind="primary" disabled={errors.length > 0} onClick={() => onSave({ ...a, subject: a.subject.replace('${severity}', a.severity).replace('${resource}', a.app === 'All' ? 'an application' : a.app) })}>
-            Create Alert
+            Submit
           </Btn>
         </>
       }
