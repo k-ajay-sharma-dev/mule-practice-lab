@@ -45,7 +45,7 @@ const lab = {
     sawLogs(LOADER),
     {
       title: 'Look at LOAD_WH and its monitor',
-      how: 'Snowflake from the console menu, Admin, Warehouses. Compare Status, Auto suspend and Auto resume of LOAD_WH. Then Admin, Resource Monitors: Used against Credit quota of LOAD_MONITOR.',
+      how: 'Snowflake from the console menu, Compute, Warehouses. Compare Status, Auto Suspend and Auto Resume of LOAD_WH. Then Admin, Cost management, Resource Monitors: Used against Credit Quota of LOAD_MONITOR.',
       done: (s) => Boolean(s.seen['snf:warehouses']),
     },
     ask(
@@ -62,12 +62,12 @@ const lab = {
     ),
     {
       title: 'Make LOAD_WH suspend when idle',
-      how: "Admin, Warehouses, LOAD_WH, Edit: set Auto suspend to 1 minute and Save Warehouse. Or in a Worksheet: ALTER WAREHOUSE LOAD_WH SET AUTO_SUSPEND = 60;",
+      how: "Compute, Warehouses, LOAD_WH, Edit: set Auto Suspend to 1 minute and Save Warehouse. Or in a Worksheet: ALTER WAREHOUSE LOAD_WH SET AUTO_SUSPEND = 60;",
       done: suspendsOk,
     },
     {
       title: `Raise the quota to the ${QUOTA} credits finance approved`,
-      how: `Admin, Resource Monitors, LOAD_MONITOR, Edit: Credit quota ${QUOTA}, Save. Or in a Worksheet with the role ACCOUNTADMIN: ALTER RESOURCE MONITOR LOAD_MONITOR SET CREDIT_QUOTA = ${QUOTA}; Only ACCOUNTADMIN can change a resource monitor.`,
+      how: `Admin, Cost management, Resource Monitors, LOAD_MONITOR, Edit: Credit Quota ${QUOTA}, Save. Or in a Worksheet with the role ACCOUNTADMIN: ALTER RESOURCE MONITOR LOAD_MONITOR SET CREDIT_QUOTA = ${QUOTA}; Only ACCOUNTADMIN can change a resource monitor.`,
       done: quotaOk,
     },
     ask(
@@ -84,12 +84,12 @@ const lab = {
     ),
     {
       title: 'Turn AUTO_RESUME on again',
-      how: 'Admin, Warehouses, LOAD_WH, Edit: tick Auto resume and Save Warehouse. Or: ALTER WAREHOUSE LOAD_WH SET AUTO_RESUME = TRUE;',
+      how: 'Compute, Warehouses, LOAD_WH, Edit: tick Auto Resume and Save Warehouse. Or: ALTER WAREHOUSE LOAD_WH SET AUTO_RESUME = TRUE;',
       done: resumeOk,
     },
     {
       title: 'See the backlog load and nothing lost',
-      how: `Runtime Manager, ${LOADER}, Schedules: tick ${LOADER_FLOW} and Run, or move the clock 15 minutes. The PUTs of the failed runs left their files in the stage, so one COPY loads them all. Check Snowflake, Copy History, and in a Worksheet SELECT COUNT(*) FROM ORDERS; against Databases, BRIGHTMART_DW, RAW, ORDERS_STAGE, where no file is left unloaded. Then Admin, Warehouses: LOAD_WH suspends again a minute after the load.`,
+      how: `Runtime Manager, ${LOADER}, Schedules: tick ${LOADER_FLOW} and Run, or move the clock 15 minutes. The PUTs of the failed runs left their files in the stage, so one COPY loads them all. Check Snowflake, Copy history, and in a Worksheet SELECT COUNT(*) FROM ORDERS; against Catalog, Explorer, BRIGHTMART_DW, RAW, ORDERS_STAGE, where no file is left unloaded. Then Compute, Warehouses: LOAD_WH suspends again a minute after the load.`,
       done: (s) => {
         const a = app(s, LOADER)
         const last = a?.schedules.find((x) => x.flow === LOADER_FLOW)?.last

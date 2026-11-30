@@ -1,7 +1,7 @@
 // Snowflake: a Snowsight style screen of account BRIGHTMART-DW. A worksheet runs SQL with a role, warehouse, database and
-// schema context; Databases shows tables, views, stages with their files and load metadata, and file formats; Query
-// History and Copy History show every statement and load with its error code; Admin has the warehouses (resume,
-// suspend, edit), the resource monitors and the users, roles and logins. A lab tool: one person, BRIGHTMART_ADMIN, does
+// schema context; Catalog, Explorer shows tables, views, stages with their files and load metadata, and file formats;
+// Query History and Copy history show every statement and load with its error code; Compute has the warehouses (resume,
+// suspend, edit), Admin, Cost management the resource monitors, and Governance & security the users, roles and logins. A lab tool: one person, BRIGHTMART_ADMIN, does
 // everything. The dialogs run the same SQL that Snowsight runs, in the context of the worksheet.
 import { useEffect, useState } from 'react'
 import { mark } from '../../lab/platform.js'
@@ -17,15 +17,27 @@ const NAV = [
     'Work with data',
     [
       ['Projects', [['worksheets', 'Worksheets']]],
-      ['Ingestion', [['copies', 'Copy History']]],
+      ['Ingestion', [['copies', 'Copy history']]],
       ['Monitoring', [['queries', 'Query History']]],
     ],
   ],
-  ['Horizon Catalog', [['Catalog', [['databases', 'Databases']]]]],
-  ['Manage', [['Admin', [['warehouses', 'Warehouses'], ['monitors', 'Resource Monitors'], ['users', 'Users & Roles']]]]],
+  [
+    'Horizon Catalog',
+    [
+      ['Catalog', [['databases', 'Explorer']]],
+      ['Governance & security', [['users', 'Users & roles']]],
+    ],
+  ],
+  [
+    'Manage',
+    [
+      ['Compute', [['warehouses', 'Warehouses']]],
+      ['Admin', [['monitors', 'Cost management']]],
+    ],
+  ],
 ]
 // where each page sits, for the line above its title
-const CRUMB = { worksheets: 'Projects', databases: 'Catalog', queries: 'Monitoring', copies: 'Ingestion', warehouses: 'Admin', monitors: 'Admin » Cost management', users: 'Admin' }
+const CRUMB = { worksheets: 'Projects', databases: 'Catalog', queries: 'Monitoring', copies: 'Ingestion', warehouses: 'Compute', monitors: 'Admin » Cost management', users: 'Governance & security' }
 const SEEN = { worksheets: 'snf:worksheet', databases: 'snf:databases', queries: 'snf:query-history', copies: 'snf:copy-history', warehouses: 'snf:warehouses', monitors: 'snf:monitors', users: 'snf:users' }
 const START_SQL = 'SELECT CURRENT_ROLE(), CURRENT_WAREHOUSE(), CURRENT_DATABASE(), CURRENT_SCHEMA();'
 const SUSPEND_OPTIONS = [
@@ -340,7 +352,7 @@ function Databases({ y, state, update, place, to }) {
   return (
     <>
       <header className="snf-head">
-        <h2>Databases</h2>
+        <h2>Explorer</h2>
       </header>
       <div className="snf-split">
         <div className="snf-tree" role="tree" aria-label="Objects">
@@ -633,7 +645,7 @@ function CopyHistory({ y }) {
   return (
     <>
       <header className="snf-head">
-        <h2>Copy History</h2>
+        <h2>Copy history</h2>
       </header>
       <div className="snf-ctx">
         <label>
@@ -714,7 +726,7 @@ function WarehouseForm({ w, name, monitors, onClose, onSave, creating }) {
           </select>
         </label>
         <label>
-          <span>Auto suspend</span>
+          <span>Auto Suspend</span>
           <select value={f.autoSuspend} onChange={(e) => setF({ ...f, autoSuspend: Number(e.target.value) })}>
             {opts.map(([v, l]) => (
               <option key={v} value={v}>
@@ -725,7 +737,7 @@ function WarehouseForm({ w, name, monitors, onClose, onSave, creating }) {
         </label>
         <label className="snf-checkline">
           <input type="checkbox" checked={f.autoResume} onChange={(e) => setF({ ...f, autoResume: e.target.checked })} />
-          <span>Auto resume</span>
+          <span>Auto Resume</span>
         </label>
         {!creating && (
           <label>
@@ -766,7 +778,7 @@ function Warehouses({ y, run }) {
         </div>
       )}
       <Grid
-        cols={['Name', 'Status', 'Size', 'Owner', 'Resumed', 'Auto suspend', 'Auto resume', 'Resource monitor', 'Credits used', 'Last event', '']}
+        cols={['Name', 'Status', 'Size', 'Owner', 'Resumed', 'Auto Suspend', 'Auto Resume', 'Resource monitor', 'Credits used', 'Last event', '']}
         rows={Object.entries(y.warehouses).map(([n, w]) => [
           <b key="n">{n}</b>,
           <Pill key="s" text={w.state === 'STARTED' ? 'Started' : 'Suspended'} />,
@@ -827,7 +839,7 @@ function Monitors({ y, run }) {
         </div>
       )}
       <Grid
-        cols={['Name', 'Credit quota', 'Used', 'Remaining', 'Use', 'Resets', 'Actions', 'Warehouses', 'Status', '']}
+        cols={['Name', 'Credit Quota', 'Used', 'Remaining', 'Use', 'Resets', 'Actions', 'Warehouses', 'Status', '']}
         rows={Object.entries(y.monitors).map(([n, m]) => {
           const whs = Object.entries(y.warehouses).filter(([, w]) => w.monitor === n).map(([x]) => x)
           const pct = m.quota ? Math.min(100, (m.used / m.quota) * 100) : 0
@@ -876,7 +888,7 @@ function Monitors({ y, run }) {
         >
           <div className="snf-form">
             <label>
-              <span>Credit quota</span>
+              <span>Credit Quota</span>
               <input inputMode="decimal" value={quota} onChange={(e) => setQuota(e.target.value)} />
             </label>
             <pre className="snf-pre">{`ALTER RESOURCE MONITOR ${editing} SET CREDIT_QUOTA = ${quota.trim() || 0};`}</pre>
@@ -893,7 +905,7 @@ function UsersRoles({ y }) {
   return (
     <>
       <header className="snf-head">
-        <h2>Users & Roles</h2>
+        <h2>Users & roles</h2>
       </header>
       <div className="snf-tabs" role="tablist">
         {['Users', 'Roles', 'Login History'].map((x) => (

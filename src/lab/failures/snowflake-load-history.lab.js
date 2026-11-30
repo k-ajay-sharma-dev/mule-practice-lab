@@ -62,7 +62,7 @@ const lab = {
     { title: 'Read the mail of finance', how: 'Open the Inbox from the menu under Lab tools.', done: (s) => Boolean(s.seen.inbox) },
     {
       title: 'Read the copy history of ORDERS',
-      how: 'Snowflake from the console menu, Copy History. Each file of the stage was loaded in its night, and again at 08:45 by the forced run. The run at 08:30 is not there: it loaded no file.',
+      how: 'Snowflake from the console menu, Ingestion, Copy history. Each file of the stage was loaded in its night, and again at 08:45 by the forced run. The run at 08:30 is not there: it loaded no file.',
       done: (s) => Boolean(s.seen['snf:copy-history']),
     },
     {

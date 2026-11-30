@@ -79,7 +79,7 @@ const lab = {
     },
     {
       title: 'Load the night',
-      how: `Runtime Manager, ${POS_COPY}, Schedules: tick ${POS_FLOW} and Run. The logs show store_102 PARTIALLY_LOADED and the query ID of the load. Snowflake, Copy History shows the three files.`,
+      how: `Runtime Manager, ${POS_COPY}, Schedules: tick ${POS_FLOW} and Run. The logs show store_102 PARTIALLY_LOADED and the query ID of the load. Snowflake, Copy history shows the three files.`,
       done: (s) => sales(s).length >= TOTAL - 1 && unique(sales(s)) && unloadedFiles(y(s), TABLE, STAGE).length === 0,
     },
     {

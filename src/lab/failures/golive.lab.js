@@ -566,7 +566,7 @@ const part2 = {
     },
     {
       title: `Snowflake: deploy ${STOCK_APP} and load a snapshot`,
-      how: `Runtime Manager, Deploy application, name ${STOCK_APP}, file ${STOCK_JAR}. Properties snowflake.account brightmart-dw, snowflake.user ${SF_USER}, snowflake.role ${SF_ROLE}, snowflake.warehouse ${SF_WH}, snowflake.database ${SF_DB}, snowflake.schema ${SF_SC}, snowflake.stage STOCK_STAGE, and snowflake.privateKey with Protect. Deploy. API client GET /health answers 200. Then Schedules, ${STOCK_FLOW}, Run, and in the worksheet SELECT COUNT(*) FROM ${SF_TABLE}; matches the rows in Copy History.`,
+      how: `Runtime Manager, Deploy application, name ${STOCK_APP}, file ${STOCK_JAR}. Properties snowflake.account brightmart-dw, snowflake.user ${SF_USER}, snowflake.role ${SF_ROLE}, snowflake.warehouse ${SF_WH}, snowflake.database ${SF_DB}, snowflake.schema ${SF_SC}, snowflake.stage STOCK_STAGE, and snowflake.privateKey with Protect. Deploy. API client GET /health answers 200. Then Schedules, ${STOCK_FLOW}, Run, and in the worksheet SELECT COUNT(*) FROM ${SF_TABLE}; matches the rows in Copy history.`,
       done: (s) => {
         const c = p2.firstLoad(s)
         return p2.sfDeployed(s) && called(s, STOCK_APP, 200, 'GET', /^\/health/) && Boolean(c) && sfCountOf(p2.y(s), SF_TABLE) >= c.loaded && (p2.y(s).queries ?? []).some((q) => q.ok && q.user === SF_ADMIN_USER && /COUNT/i.test(q.sql) && /STOCK_LEVELS/i.test(q.sql) && q.t >= c.t && Number(q.first) >= c.loaded)
@@ -3472,7 +3472,7 @@ const part14 = {
     },
     {
       title: `Snowflake: ${STOCK_APP} loads a snapshot`,
-      how: `Production, Deploy application ${STOCK_APP} with the values below. Schedules, ${STOCK_FLOW}, Run. Snowflake, Copy History: the rows went into ${SFP_TABLE} as ${SFP.user}.`,
+      how: `Production, Deploy application ${STOCK_APP} with the values below. Schedules, ${STOCK_FLOW}, Run. Snowflake, Copy history: the rows went into ${SFP_TABLE} as ${SFP.user}.`,
       code: prdSheet(STOCK_APP, STOCK_PRD.props, STOCK_PRD.secrets),
       done: (s) => p14.open(s) && p14m.stock(s),
     },

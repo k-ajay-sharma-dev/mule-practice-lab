@@ -624,7 +624,7 @@ function parseSource(p) {
   } else if (p.is('TABLE', '(')) {
     p.expect('TABLE', '(')
     const name = p.qname().join('.')
-    if (name !== 'VALIDATE') lab(`the table function ${name} is not part of the lab. Use Copy History in Snowsight`)
+    if (name !== 'VALIDATE') lab(`the table function ${name} is not part of the lab. Use Copy history in Snowsight`)
     p.expect('(')
     const table = p.qname()
     p.expect(',', 'JOB_ID', '=>')

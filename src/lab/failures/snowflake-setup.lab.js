@@ -101,17 +101,17 @@ const lab = {
     { title: 'Read the request', how: 'Open the Inbox from the menu under Lab tools. The mail has every name, the public key and who gets the alerts.', done: (s) => Boolean(s.seen.inbox) },
     {
       title: `Create the warehouse ${WH}`,
-      how: `Snowflake from the console menu, Admin, Warehouses, + Warehouse: name ${WH}, size X-Small, Auto suspend 1 minute, Auto resume ticked, Create Warehouse. Or in a Worksheet: CREATE WAREHOUSE ${WH} WITH WAREHOUSE_SIZE = 'XSMALL' AUTO_SUSPEND = 60 AUTO_RESUME = TRUE INITIALLY_SUSPENDED = TRUE;`,
+      how: `Snowflake from the console menu, Compute, Warehouses, + Warehouse: name ${WH}, size X-Small, Auto Suspend 1 minute, Auto Resume ticked, Create Warehouse. Or in a Worksheet: CREATE WAREHOUSE ${WH} WITH WAREHOUSE_SIZE = 'XSMALL' AUTO_SUSPEND = 60 AUTO_RESUME = TRUE INITIALLY_SUSPENDED = TRUE;`,
       done: whOk,
     },
     {
       title: 'Create the file format and the stage',
-      how: `Snowflake, Worksheets: CREATE FILE FORMAT ${FORMAT} TYPE = CSV SKIP_HEADER = 1; then CREATE STAGE ${STAGE} FILE_FORMAT = (FORMAT_NAME = '${FORMAT}'); A stage without URL is an internal stage. Databases, ${DB}, ${SC} shows both.`,
+      how: `Snowflake, Worksheets: CREATE FILE FORMAT ${FORMAT} TYPE = CSV SKIP_HEADER = 1; then CREATE STAGE ${STAGE} FILE_FORMAT = (FORMAT_NAME = '${FORMAT}'); A stage without URL is an internal stage. Catalog, Explorer, ${DB}, ${SC} shows both.`,
       done: stageOk,
     },
     {
       title: `Create the role ${ROLE} with the least grants`,
-      how: `In the worksheet: CREATE ROLE ${ROLE}; then GRANT USAGE ON WAREHOUSE ${WH}, USAGE ON DATABASE ${DB}, USAGE ON SCHEMA ${DB}.${SC}, SELECT, INSERT ON TABLE ${TABLE}, READ, WRITE ON STAGE ${STAGE} and USAGE ON FILE FORMAT ${FORMAT}, each TO ROLE ${ROLE}. Admin, Users & Roles, Roles lists the grants. Nothing more: no ALL, no other tables.`,
+      how: `In the worksheet: CREATE ROLE ${ROLE}; then GRANT USAGE ON WAREHOUSE ${WH}, USAGE ON DATABASE ${DB}, USAGE ON SCHEMA ${DB}.${SC}, SELECT, INSERT ON TABLE ${TABLE}, READ, WRITE ON STAGE ${STAGE} and USAGE ON FILE FORMAT ${FORMAT}, each TO ROLE ${ROLE}. Governance & security, Users & roles, Roles lists the grants. Nothing more: no ALL, no other tables.`,
       done: roleOk,
     },
     ask(
@@ -128,7 +128,7 @@ const lab = {
     ),
     {
       title: `Create the key pair user ${USER}`,
-      how: `In the worksheet: CREATE USER ${USER} TYPE = SERVICE DEFAULT_ROLE = ${ROLE} DEFAULT_WAREHOUSE = ${WH} RSA_PUBLIC_KEY = 'the public key from the mail'; then GRANT ROLE ${ROLE} TO USER ${USER}; TYPE = SERVICE takes no password, so only the key can log on. Admin, Users & Roles shows Key pair under Authentication.`,
+      how: `In the worksheet: CREATE USER ${USER} TYPE = SERVICE DEFAULT_ROLE = ${ROLE} DEFAULT_WAREHOUSE = ${WH} RSA_PUBLIC_KEY = 'the public key from the mail'; then GRANT ROLE ${ROLE} TO USER ${USER}; TYPE = SERVICE takes no password, so only the key can log on. Governance & security, Users & roles shows Key pair under Authentication.`,
       done: userOk,
     },
     {
@@ -138,12 +138,12 @@ const lab = {
     },
     {
       title: 'Test the connection',
-      how: `API client from the console menu, application ${STOCK_APP}, GET /health. It answers 200 with the user, role and warehouse of the session. Snowflake, Admin, Users & Roles shows the Last login of ${USER}; a 503 here has the Snowflake error, such as 390144 JWT token is invalid for a wrong key.`,
+      how: `API client from the console menu, application ${STOCK_APP}, GET /health. It answers 200 with the user, role and warehouse of the session. Snowflake, Governance & security, Users & roles shows the Last login of ${USER}; a 503 here has the Snowflake error, such as 390144 JWT token is invalid for a wrong key.`,
       done: (s) => deployedOk(s) && called(s, STOCK_APP, 200, 'GET', /^\/health/) && Boolean(y(s)?.users?.[USER]?.lastLogin),
     },
     {
       title: 'Load a snapshot and check the counts',
-      how: `Runtime Manager, ${STOCK_APP}, Schedules: tick ${STOCK_FLOW} and Run, or wait 15 minutes. Snowflake, Copy History shows the file Loaded with 12 rows. Then in the worksheet: SELECT COUNT(*) FROM ${TABLE}; and compare it with the rows loaded.`,
+      how: `Runtime Manager, ${STOCK_APP}, Schedules: tick ${STOCK_FLOW} and Run, or wait 15 minutes. Snowflake, Copy history shows the file Loaded with 12 rows. Then in the worksheet: SELECT COUNT(*) FROM ${TABLE}; and compare it with the rows loaded.`,
       done: (s) => {
         const c = firstLoad(s)
         return Boolean(c) && countOf(y(s), TABLE) >= c.loaded && (y(s).queries ?? []).some((q) => q.ok && q.user === ADMIN_USER && /COUNT/i.test(q.sql) && /STOCK_LEVELS/i.test(q.sql) && q.t >= c.t && Number(q.first) >= c.loaded)
@@ -151,7 +151,7 @@ const lab = {
     },
     {
       title: 'Send a bad file and see it handled',
-      how: `API client, ${STOCK_APP}, POST /stock/upload with a CSV body: the header line ${HEADER}, then H-1250,DC-NORTH,40,2026-11-03 10:00:00 and H-1300,DC-NORTH,twelve,2026-11-03 10:00:00 and H-2000,DC-SOUTH,7,2026-11-03 10:00:00 on lines of their own. It answers 422: 2 rows loaded, 1 rejected, Numeric value 'twelve' is not recognized. Copy History shows the file Partially loaded; the bad row is kept for VALIDATE, not lost.`,
+      how: `API client, ${STOCK_APP}, POST /stock/upload with a CSV body: the header line ${HEADER}, then H-1250,DC-NORTH,40,2026-11-03 10:00:00 and H-1300,DC-NORTH,twelve,2026-11-03 10:00:00 and H-2000,DC-SOUTH,7,2026-11-03 10:00:00 on lines of their own. It answers 422: 2 rows loaded, 1 rejected, Numeric value 'twelve' is not recognized. Copy history shows the file Partially loaded; the bad row is kept for VALIDATE, not lost.`,
       done: (s) => called(s, STOCK_APP, 422, 'POST', /^\/stock\/upload/) && (y(s)?.copies ?? []).some((c) => c.table === TABLE && c.user === USER && c.status === 'Partially loaded'),
     },
     {

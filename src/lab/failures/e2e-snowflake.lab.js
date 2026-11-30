@@ -282,7 +282,7 @@ const lab = {
     },
     {
       title: `Create the role ${ROLE}`,
-      how: `Snowflake from the console menu, Worksheets. CREATE ROLE ${ROLE}; then GRANT USAGE ON WAREHOUSE ${WH}, USAGE ON DATABASE ${DB}, USAGE ON SCHEMA ${DB}.${SC}, READ, WRITE ON STAGE ${STAGE}, USAGE ON FILE FORMAT ${FORMAT}, SELECT, INSERT, TRUNCATE ON TABLE ${STG} and SELECT, INSERT, UPDATE ON TABLE ${TABLE}, each TO ROLE ${ROLE}. Admin, Users & Roles lists the grants.`,
+      how: `Snowflake from the console menu, Worksheets. CREATE ROLE ${ROLE}; then GRANT USAGE ON WAREHOUSE ${WH}, USAGE ON DATABASE ${DB}, USAGE ON SCHEMA ${DB}.${SC}, READ, WRITE ON STAGE ${STAGE}, USAGE ON FILE FORMAT ${FORMAT}, SELECT, INSERT, TRUNCATE ON TABLE ${STG} and SELECT, INSERT, UPDATE ON TABLE ${TABLE}, each TO ROLE ${ROLE}. Governance & security, Users & roles lists the grants.`,
       done: roleOk,
     },
     {
@@ -307,7 +307,7 @@ const lab = {
     },
     {
       title: 'Load the day and follow the order',
-      how: `Runtime Manager, ${SF_PKG}, Schedules, tick ${SF_FLOW}, Run: it loads the day before, ${DATE}. Logs: the lines of one correlationId show the orders read, the file, COPY and MERGE. Snowflake, Copy History shows the file Loaded. In a worksheet: SELECT * FROM ${TABLE} WHERE ORDER_ID = 'O-1008'; shows the mapped values, and SELECT COUNT(*) FROM ${TABLE} WHERE BUSINESS_DATE = '${DATE}'; matches the 6 orders of the source.`,
+      how: `Runtime Manager, ${SF_PKG}, Schedules, tick ${SF_FLOW}, Run: it loads the day before, ${DATE}. Logs: the lines of one correlationId show the orders read, the file, COPY and MERGE. Snowflake, Copy history shows the file Loaded. In a worksheet: SELECT * FROM ${TABLE} WHERE ORDER_ID = 'O-1008'; shows the mapped values, and SELECT COUNT(*) FROM ${TABLE} WHERE BUSINESS_DATE = '${DATE}'; matches the 6 orders of the source.`,
       done: (s) => {
         const t = loadedAt(s)
         return deployedOk(s) && t !== undefined && Boolean(dwOrder(s, 'O-1008')) && dwOrder(s, 'O-1008').TOTAL === 96.4 && dwCount(s) === sourceCount(s) && Boolean(s.seen[`logs:${appOf(s).name}`]) && Boolean(s.seen['snf:copy-history']) && adminAsked(s, /O-1008/, t) && adminAsked(s, /COUNT/i, t)
@@ -327,7 +327,7 @@ const lab = {
     ),
     {
       title: 'A row Snowflake rejects',
-      how: `The order system has a new status. Database console, ${SRC}: UPDATE dbo.orders SET status = 'PARTIALLY_REFUNDED' WHERE order_id = 'O-1006'; Then API client as ${CALLER.name}, POST /loads with {"date":"${DATE}"}. The answer is 422: 1 row rejected, String 'PARTIALLY_REFUNDED' is too long and would be truncated. Copy History shows the file Partially loaded. The good rows were merged; O-1006 keeps its old status and is not lost: the log names it and Snowflake keeps the row for VALIDATE.`,
+      how: `The order system has a new status. Database console, ${SRC}: UPDATE dbo.orders SET status = 'PARTIALLY_REFUNDED' WHERE order_id = 'O-1006'; Then API client as ${CALLER.name}, POST /loads with {"date":"${DATE}"}. The answer is 422: 1 row rejected, String 'PARTIALLY_REFUNDED' is too long and would be truncated. Copy history shows the file Partially loaded. The good rows were merged; O-1006 keeps its old status and is not lost: the log names it and Snowflake keeps the row for VALIDATE.`,
       done: (s) => (s.lastCalls ?? []).some((c) => c.app === appOf(s)?.name && c.status === 422 && /^\/loads/.test(c.path)) && (y(s)?.copies ?? []).some((c) => c.table === STG && c.user === USER && c.status === 'Partially loaded'),
     },
     {
@@ -367,7 +367,7 @@ const lab = {
       },
     },
   ],
-  why: `I built the daily sales load from SQL Server to Snowflake end to end. The request gave the source, the target, the 02:30 schedule, the volume and two rules: a day loaded twice must not double, and a rejected row must not vanish. I designed a small Sales Load API for status and reload, mocked it and published it to Exchange. In Studio the app selects the orders of the business date, maps them to CSV with DataWeave, PUTs one file per run to an internal stage, COPYs it into a truncated staging table with ON_ERROR = CONTINUE and MERGEs on ORDER_ID into DAILY_SALES. In SQL Server the app has a login with SELECT on one table; in Snowflake a role with only the grants the statements need and a TYPE = SERVICE user with an RSA key, the private key a secure property. API Manager got the instance with Client ID Enforcement, then the deploy with autodiscovery. I inserted a test order, ran the load, followed its correlation ID in the log, Copy History and a SELECT, and matched the counts. A new status longer than the column was rejected by COPY: the good rows merged, the bad row stayed visible; I widened the column and reloaded the day, and MERGE kept the count right. Last, an alert and Production with its own source, database, role, user and key, where the load ran for real. In the lab Production lives in the same Snowflake account as its own database.`,
+  why: `I built the daily sales load from SQL Server to Snowflake end to end. The request gave the source, the target, the 02:30 schedule, the volume and two rules: a day loaded twice must not double, and a rejected row must not vanish. I designed a small Sales Load API for status and reload, mocked it and published it to Exchange. In Studio the app selects the orders of the business date, maps them to CSV with DataWeave, PUTs one file per run to an internal stage, COPYs it into a truncated staging table with ON_ERROR = CONTINUE and MERGEs on ORDER_ID into DAILY_SALES. In SQL Server the app has a login with SELECT on one table; in Snowflake a role with only the grants the statements need and a TYPE = SERVICE user with an RSA key, the private key a secure property. API Manager got the instance with Client ID Enforcement, then the deploy with autodiscovery. I inserted a test order, ran the load, followed its correlation ID in the log, Copy history and a SELECT, and matched the counts. A new status longer than the column was rejected by COPY: the good rows merged, the bad row stayed visible; I widened the column and reloaded the day, and MERGE kept the count right. Last, an alert and Production with its own source, database, role, user and key, where the load ran for real. In the lab Production lives in the same Snowflake account as its own database.`,
   docs: 'https://docs.mulesoft.com/snowflake-connector/latest/',
   solve(start) {
     let s = mark(start, 'inbox')
