@@ -117,7 +117,7 @@ const lab = {
     ),
     {
       title: 'Send the ALE audit to Mule',
-      how: `Command field WE20, partner type LS, ${WEB_PARTNER}. Under Add outbound parameter pick message type ALEAUD, receiver port ${MULE_PORT}, basic type ALEAUD01, Transfer IDoc immediately, and press Add outbound parameter. The job RBDSTATE then sends the status of the inbound IDocs of ${WEB_PARTNER} back through port ${MULE_PORT} and destination ${MULE_DEST} (SM59).`,
+      how: `Command field WE20, partner type LS, ${WEB_PARTNER}. Under Add outbound parameter pick message type ALEAUD, receiver port ${MULE_PORT}, basic type ALEAUD01, output mode Transfer IDoc Immed., and press Add outbound parameter. The job RBDSTATE then sends the status of the inbound IDocs of ${WEB_PARTNER} back through port ${MULE_PORT} and destination ${MULE_DEST} (SM59).`,
       done: auditOn,
     },
     {

@@ -218,7 +218,7 @@ const lab = {
     },
     {
       title: 'Create the partner profile',
-      how: `Command field BD54: New logical system ${WEB_PARTNER}, Save. Then WE20: New partner number ${WEB_PARTNER}, Create partner. Add inbound parameter ORDERS with process code ORDE and Trigger immediately. Add outbound parameter ALEAUD with receiver port ${PORT}, basic type ALEAUD01, Transfer IDoc immediately.`,
+      how: `Command field BD54: New logical system ${WEB_PARTNER}, Save. Then WE20: New partner number ${WEB_PARTNER}, Create partner. Add inbound parameter ORDERS with process code ORDE and Trigger immediately. Add outbound parameter ALEAUD with receiver port ${PORT}, basic type ALEAUD01, output mode Transfer IDoc Immed.`,
       done: partnerOk,
     },
     {

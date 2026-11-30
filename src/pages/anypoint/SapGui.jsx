@@ -721,7 +721,7 @@ function We20({ y, act, msg }) {
                 <td>{r.mestyp}</td>
                 <td>{r.port}</td>
                 <td>{r.idoctp}</td>
-                <td>{r.mode === 'collect' ? 'Collect IDocs' : 'Transfer IDoc immediately'}</td>
+                <td>{r.mode === 'collect' ? 'Collect IDocs' : 'Transfer IDoc Immed.'}</td>
                 <td><Btn onClick={() => act((s) => removeOutbound(s, p.prn, r.mestyp))}>Remove</Btn></td>
               </tr>
             ))}
@@ -730,7 +730,7 @@ function We20({ y, act, msg }) {
             <Field label="Message type"><Select value={out.mestyp} onChange={(mestyp) => setOut({ ...out, mestyp, idoctp: IDOC_TYPES[mestyp] ?? '' })} options={MESTYPES} /></Field>
             <Field label="Receiver port"><Select value={out.port} onChange={(port) => setOut({ ...out, port })} options={y.ports.map((x) => x.name)} placeholder="Choose a port" /></Field>
             <Field label="Basic type"><Input value={out.idoctp} onChange={(idoctp) => setOut({ ...out, idoctp })} /></Field>
-            <Field label="Output mode"><Select value={out.mode} onChange={(mode) => setOut({ ...out, mode })} options={[['immediately', 'Transfer IDoc immediately'], ['collect', 'Collect IDocs']]} /></Field>
+            <Field label="Output mode"><Select value={out.mode} onChange={(mode) => setOut({ ...out, mode })} options={[['immediately', 'Transfer IDoc Immed.'], ['collect', 'Collect IDocs']]} /></Field>
             <Btn disabled={!out.port} onClick={() => { const ok = act((s) => addOutbound(s, p.prn, out)); msg(ok ? 'S' : 'E', ok ? `Outbound parameter ${out.mestyp} added` : `${p.prn} has ${out.mestyp} outbound already`) }}>Add outbound parameter</Btn>
           </div>
         </section>
