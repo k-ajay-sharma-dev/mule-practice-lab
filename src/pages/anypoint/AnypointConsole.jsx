@@ -182,7 +182,33 @@ const PRD = 'Production'
 // start opens a product instead of the home page; bare leaves out the Anypoint header and menu (the Systems tab)
 // `onBack` shows a button back to the list of labs in full screen, where the page around the console is hidden
 export default function AnypointConsole({ state, onChange: update, guide, title, start, bare, onBack }) {
-  const [place, setPlace] = useState({ product: start ?? 'Home' })
+  const [place, setPlaceNow] = useState({ product: start ?? 'Home' })
+  // the pages seen before, for the Back button: each move to another page adds the page it leaves
+  const [trail, setTrail] = useState([])
+  const placeNow = useRef(place)
+  placeNow.current = place
+  const setPlace = (next) => {
+    const from = placeNow.current
+    const to = typeof next === 'function' ? next(from) : next
+    if (JSON.stringify(to) === JSON.stringify(from)) return
+    setTrail((t) => [...t.slice(-49), from])
+    placeNow.current = to
+    setPlaceNow(to)
+  }
+  function back() {
+    const to = trail.at(-1)
+    if (!to) return
+    setMenu(false)
+    setEnvs(false)
+    setTrail((t) => t.slice(0, -1))
+    placeNow.current = to
+    setPlaceNow(to)
+  }
+  const backButton = (
+    <button type="button" className="pc-top-btn pc-back" disabled={!trail.length} onClick={back} title={trail.length ? 'Back to the page before' : 'No page before this one'}>
+      ← Back
+    </button>
+  )
   const [menu, setMenu] = useState(false)
   const [full, setFull] = useState(false)
   const [showGuide, setShowGuide] = useState(true)
@@ -223,7 +249,7 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
   const setEnv = (env) => {
     update((s) => ({ ...s, env }))
     setEnvs(false)
-    setPlace((p) => ({ product: p.product }))
+    setPlaceNow((p) => ({ product: p.product }))
   }
   const Page = PRODUCTS[place.product]
   const sideKey = SIDED[place.product]
@@ -240,6 +266,7 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
     <div ref={root} className={`pc-skin pc-shell${full ? ' pc-full' : ''}`}>
       <div className="pc-clock" aria-label="Lab clock">
         {full && onBack && <Btn onClick={() => (setFull(false), onBack())}>← All labs</Btn>}
+        {bare && backButton}
         <b>{dayText(state.clock)}</b>
         <span>Move the lab clock:</span>
         <Btn onClick={() => move(MINUTE)}>+1 min</Btn>
@@ -258,6 +285,7 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
         <button type="button" className="pc-burger" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
           ☰
         </button>
+        {backButton}
         {place.product !== 'Home' && <Badge name={place.product} />}
         <b className="pc-grow">{place.product === 'Home' ? 'Anypoint Platform' : place.product}</b>
         <button type="button" className="pc-top-btn" onClick={() => go({ product: 'Inbox' })}>
