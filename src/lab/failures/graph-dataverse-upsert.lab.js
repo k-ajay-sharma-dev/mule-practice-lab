@@ -56,7 +56,7 @@ const lab = {
   steps: [
     {
       title: 'See the duplicates',
-      how: 'Dynamics and SharePoint from the console menu, Dataverse tab, table Account, Rows. Pick Account Number under Show duplicates of: each customer has several rows with the same number, created by the app.',
+      how: 'Dynamics and SharePoint from the console menu, Dataverse tab, table Account, Table columns and data. Pick Account Number under Show duplicates of: each customer has several rows with the same number, created by the app.',
       done: (s) => Boolean(s.seen['msgraph:table:account']),
     },
     ask(
@@ -78,7 +78,7 @@ const lab = {
     },
     {
       title: 'Clean up and activate the key',
-      how: 'Rows, Show duplicates of Account Number, Select all but the oldest, Delete. Then Keys: if the key Failed, press Reactivate. Move the clock a minute: the key shows Active. In real Dynamics you would merge the duplicates, so related rows move to the account you keep.',
+      how: 'Table columns and data, Show duplicates of Account Number, Select all but the oldest, Delete. Then Keys: if the key Failed, press Reactivate. Move the clock a minute: the key shows Active. In real Dynamics you would merge the duplicates, so related rows move to the account you keep.',
       done: active,
     },
     ask(

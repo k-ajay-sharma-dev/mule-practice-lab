@@ -124,7 +124,7 @@ const lab = {
     },
     {
       title: 'Create the application user with a custom role',
-      how: `Dataverse tab, Security roles, New role ${ROLE}: tick Create, Read and Write on Account only, Save. Then Application users, New app user: pick ${REG}, tick the role ${ROLE}, Create. Dataverse needs no API permission for an app; it trusts the application user and its roles.`,
+      how: `Dataverse tab, Security roles, + New role, Role name ${ROLE}: tick Create, Read and Write on Account only, Save. Then Application users, New app user: pick ${REG}, tick the role ${ROLE}, Create. Dataverse needs no API permission for an app; it trusts the application user and its roles.`,
       done: userOk,
     },
     ask(

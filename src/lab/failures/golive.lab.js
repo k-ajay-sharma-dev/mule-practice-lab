@@ -1727,12 +1727,12 @@ const part6 = {
     },
     {
       title: `Dynamics: the app registration ${G_REG} with Sites.Selected`,
-      how: `Dynamics and SharePoint from the console menu, App registrations, New registration ${G_REG}. Certificates & secrets, New client secret, 180 days, copy the Value. API permissions, Add a permission: Microsoft Graph, Application permissions, Sites.Selected, Grant admin consent. SharePoint tab, site ${G_SITE}, Site permissions: app ${G_REG}, role write, Grant.`,
+      how: `Dynamics and SharePoint from the console menu, App registrations, New registration, Name ${G_REG}, Register. Certificates & secrets, New client secret, 180 days, copy the Value. API permissions, Add a permission: Microsoft Graph, Application permissions, Sites.Selected, Grant admin consent. SharePoint tab, site ${G_SITE}, Site permissions: app ${G_REG}, role write, Grant.`,
       done: p6.graphLeast,
     },
     {
       title: `Dynamics: the application user with the role ${G_ROLE}`,
-      how: `Dataverse tab, Security roles, New role ${G_ROLE}: Create, Read and Write on Account only, Save. Application users, New app user: ${G_REG} with the role ${G_ROLE}, Create. Not System Administrator.`,
+      how: `Dataverse tab, Security roles, + New role, Role name ${G_ROLE}: Create, Read and Write on Account only, Save. Application users, New app user: ${G_REG} with the role ${G_ROLE}, Create. Not System Administrator.`,
       done: p6.gUserOk,
     },
     {

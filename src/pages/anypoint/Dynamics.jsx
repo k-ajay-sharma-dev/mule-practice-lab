@@ -106,6 +106,7 @@ function Entra({ m, state, update, act, place }) {
     <section className="ms-gr-panel" aria-label="App registrations">
       <Crumbs trail={['Entra ID', 'App registrations']} />
       <h2>App registrations</h2>
+      <h3>New registration</h3>
       <form
         className="ms-gr-form"
         onSubmit={(e) => {
@@ -117,7 +118,7 @@ function Entra({ m, state, update, act, place }) {
           setOpen(r.appId)
         }}
       >
-        <Field label="New registration: display name">
+        <Field label="Name">
           <Input value={name} onChange={setName} placeholder="brightmart-my-app" />
         </Field>
         <Btn kind="primary" type="submit" disabled={!name.trim()}>
@@ -464,9 +465,12 @@ function Dataverse({ m, update, act, place }) {
   )
 }
 
+// the table hub section that lists the rows of a table
+const DATA_TAB = 'Table columns and data'
+
 function TableView({ table, m, act, first }) {
   const d = TABLES[table]
-  const [view, setView] = useState(first === 'Keys' ? 'Keys' : 'Rows')
+  const [view, setView] = useState(first === 'Keys' ? 'Keys' : DATA_TAB)
   const [find, setFind] = useState('')
   const [dupeCol, setDupeCol] = useState('')
   const [picked, setPicked] = useState([])
@@ -495,8 +499,8 @@ function TableView({ table, m, act, first }) {
       <h3>
         {d.label} <span className="ms-gr-dim">{d.set}</span>
       </h3>
-      <Tabs tabs={['Rows', 'Keys']} value={view} onChange={setView} kind="pill" />
-      {view === 'Rows' ? (
+      <Tabs tabs={[DATA_TAB, 'Keys']} value={view} onChange={setView} kind="pill" />
+      {view === DATA_TAB ? (
         <>
           <div className="ms-gr-form">
             <Field label="Search">
@@ -710,10 +714,10 @@ function Roles({ m, act }) {
         }}
       >
         <div className="ms-gr-form">
-          <Field label={role ? 'Role' : 'New role: name'}>
+          <Field label={role ? 'Role' : 'Role name'}>
             <Input value={name} onChange={(v) => (setName(v), m.dv.roles[v] && setPrivs(structuredClone(m.dv.roles[v].privs)))} placeholder="Brightmart My App" />
           </Field>
-          <Btn onClick={() => open('')}>New role</Btn>
+          <Btn onClick={() => open('')}>+ New role</Btn>
         </div>
         <p className="ms-gr-dim">Lab-made: every privilege is at Organization level. {locked && 'System roles cannot be changed here.'}</p>
         <div className="pc-table-box">

@@ -188,7 +188,7 @@ const lab = {
     { title: 'Add Autodiscovery and export the jar', how: `In Studio open Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${MAIN}. Then choose Export.`, done: (s) => Boolean(project(s)?.jar && project(s).autodiscovery?.apiId === '${api.id}' && project(s).autodiscovery.flowRef === MAIN) },
     {
       title: 'Register the app in Entra ID',
-      how: `Dynamics and SharePoint from the console menu, App registrations, New registration: display name ${REG}, Register. Open it, Certificates & secrets, New client secret, expiry 180 days, Add. Copy the Value now: it shows only once.`,
+      how: `Dynamics and SharePoint from the console menu, App registrations, New registration, Name ${REG}, Register. Open it, Certificates & secrets, New client secret, expiry 180 days, Add. Copy the Value now: it shows only once.`,
       done: (s) => validSecret(s).length > 0,
     },
     {
@@ -198,7 +198,7 @@ const lab = {
     },
     {
       title: 'Create the application user with its own role',
-      how: `Dataverse tab, Security roles, New role ${ROLE}: tick Create, Read and Write on Contact only, Save. Then Application users, New app user: pick ${REG}, tick the role ${ROLE}, Create. No Delete, no other table, not System Administrator.`,
+      how: `Dataverse tab, Security roles, + New role, Role name ${ROLE}: tick Create, Read and Write on Contact only, Save. Then Application users, New app user: pick ${REG}, tick the role ${ROLE}, Create. No Delete, no other table, not System Administrator.`,
       done: userOk,
     },
     ask(
