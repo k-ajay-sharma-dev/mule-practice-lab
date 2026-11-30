@@ -319,12 +319,12 @@ const part1 = {
     },
     {
       title: `Create the Splunk index ${INDEX} and turn on HEC`,
-      how: `Splunk from the console menu, Settings: Indexes. Type ${INDEX} in Index Name, New Index. Then Settings: HTTP Event Collector, Global Settings: All Tokens Enabled. HEC listens on port 8088.`,
+      how: `Splunk from the console menu, Settings, Indexes. New Index, type ${INDEX} in Name, Save. Then Settings, Data inputs, HTTP Event Collector. Under Global Settings set All Tokens to Enabled. HEC listens on port 8088.`,
       done: (s) => Boolean(p1.splunk(s)?.indexes.some((x) => x.name === INDEX && x.enabled) && p1.splunk(s)?.allTokens),
     },
     {
       title: `Create the token ${HEC_TOKEN} for ${INDEX} only`,
-      how: `HTTP Event Collector, New Token: name ${HEC_TOKEN}, allowed index ${INDEX} and nothing else, default index ${INDEX}, source type mule:app. Create. The apps get its value as the protected property splunk.hec.token when they are deployed in part 9.`,
+      how: `HTTP Event Collector, New Token: name ${HEC_TOKEN}, Next. Then source type mule:app, allowed index ${INDEX} and nothing else, default index ${INDEX}, Review, Submit. The apps get its value as the protected property splunk.hec.token when they are deployed in part 9.`,
       done: (s) => Boolean(p1.token(s)),
     },
     {
@@ -2502,7 +2502,7 @@ const part9 = {
     { title: 'See the layers in Visualizer', how: 'Open Visualizer from the menu and choose catalog-prc-api. The map has the Experience, Process and System layers with the lines of the call.', done: (s) => p9.allLive(s, DEPLOYED) && Boolean(s.seen['vis:catalog-prc-api']) },
     {
       title: 'Forward the logs of the order path to Splunk',
-      how: `Splunk, In the Mule app, for ${LOGGED.join(', ')}: Insert template (index mule, the Async wrapper and the CLOUDHUB appender), tick Disable CloudHub logs, Redeploy. Then in Runtime Manager add the protected property splunk.hec.token with the value of the token ${HEC_TOKEN} from Splunk, HTTP Event Collector.`,
+      how: `Splunk, In the Mule app, for ${LOGGED.join(', ')}: Insert template (index mule, the Async wrapper and the CLOUDHUB appender), tick Disable CloudHub logs, Redeploy. Then in Runtime Manager add the protected property splunk.hec.token with the value of the token ${HEC_TOKEN} from Splunk, Settings, Data inputs, HTTP Event Collector.`,
       done: (s) => LOGGED.every((n) => p9.splunkOk(s, n)),
     },
     {
@@ -2975,7 +2975,7 @@ const part12 = {
     },
     {
       title: 'Forward the logs of Production to Splunk',
-      how: `Splunk, HTTP Event Collector, New Token: name ${PRD_TOKEN}, allowed index ${INDEX} only, default index ${INDEX}, Create. Then Splunk, In the Mule app, for ${LOGGED.join(', ')} in Production: Insert template, tick Disable CloudHub logs, Redeploy, and in Runtime Manager the protected property splunk.hec.token with the value of ${PRD_TOKEN}.`,
+      how: `Splunk, Settings, Data inputs, HTTP Event Collector, New Token: name ${PRD_TOKEN}, Next. Then allowed index ${INDEX} only, default index ${INDEX}, Review, Submit. Then Splunk, In the Mule app, for ${LOGGED.join(', ')} in Production: Insert template, tick Disable CloudHub logs, Redeploy, and in Runtime Manager the protected property splunk.hec.token with the value of ${PRD_TOKEN}.`,
       done: (s) => LOGGED.every((n) => p12.splunkOk(s, n)),
     },
     ask(

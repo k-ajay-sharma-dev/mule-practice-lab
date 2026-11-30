@@ -41,17 +41,17 @@ const lab = {
   steps: [
     {
       title: `Create the index ${INDEX}`,
-      how: `Splunk from the console menu, Settings: Indexes. Type ${INDEX} in Index Name and click New Index.`,
+      how: `Splunk from the console menu, Settings, Indexes. Click New Index, type ${INDEX} in Name and click Save.`,
       done: (s) => Boolean(sp(s)?.indexes.some((x) => x.name === INDEX && x.enabled)),
     },
     {
       title: 'Turn on HTTP Event Collector',
-      how: 'Settings: HTTP Event Collector (Settings, Data inputs, HTTP Event Collector in Splunk), Global Settings: set All Tokens to Enabled. HEC listens on port 8088.',
+      how: 'Settings, Data inputs, HTTP Event Collector. Under Global Settings set All Tokens to Enabled. HEC listens on port 8088.',
       done: (s) => Boolean(sp(s)?.allTokens),
     },
     {
       title: `Create a token bound to ${INDEX}`,
-      how: `On the HTTP Event Collector page, New Token: name mule-returns, allowed index ${INDEX}, default index ${INDEX}, source type mule:app. Create. Copy the Token Value.`,
+      how: `On the HTTP Event Collector page, New Token: name mule-returns, Next. Then source type mule:app, allowed index ${INDEX}, default index ${INDEX}, Review, Submit. Copy the Token Value.`,
       done: (s) => Boolean(tokenFor(s)),
     },
     {

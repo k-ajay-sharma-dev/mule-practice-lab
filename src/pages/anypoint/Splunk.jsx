@@ -10,11 +10,12 @@ import {
   addAlert, addIndex, addToken, ELK_SNIPPET, fieldsOf, HEC_URL, log4jTemplate, loggingOf, parseLog4j, rangeOf, rawOf, runSearch, runSpl, setAlert, setHecGlobal, setIndex, setToken, testAlert, TIME_RANGES, upgradeObservability, viewAlerts, viewHec,
 } from '../../lab/platform-observability.js'
 import { COLORS } from './charts.js'
-import { Btn, Chart, Check, Errors, Field, Input, Note, Select, Table } from './parts.jsx'
+import { Btn, Chart, Check, Errors, Field, Input, Link, Note, Select, Table } from './parts.jsx'
 
 // The app bar of Search and Reporting holds the views (Search, Alerts). Settings sits in the system bar above it.
 const APP_PAGES = [['search', 'Search'], ['alerts', 'Alerts']]
-const SYS_PAGES = [['indexes', 'Settings: Indexes'], ['hec', 'Settings: HTTP Event Collector']]
+// The Settings menu of the system bar: Indexes, and Data inputs, where HTTP Event Collector is one of the local inputs.
+const SETTINGS = [['indexes', 'Indexes'], ['inputs', 'Data inputs']]
 const SELECTED = ['host', 'source', 'sourcetype']
 const PALETTE = [COLORS.green, COLORS.blue, COLORS.amber, COLORS.violet, COLORS.teal, COLORS.red]
 
@@ -22,6 +23,7 @@ export default function Splunk({ state, update }) {
   const o = state.observability
   const [page, setPage] = useState('search')
   const [query, setQuery] = useState('index=mule')
+  const [menu, setMenu] = useState(false)
   // a save from before Splunk was built holds a placeholder: seed the Splunk server of Brightmart
   useEffect(() => {
     if (o && !o.splunk) update((s) => ({ ...s, observability: upgradeObservability(structuredClone(s.observability), s.clock) }))
@@ -48,7 +50,20 @@ export default function Splunk({ state, update }) {
           </b>
           <span className="sk-host">{sp.host}</span>
           <nav className="sk-nav" aria-label="Splunk settings">
-            {SYS_PAGES.map((p) => navButton(p))}
+            <div className="sk-menuwrap">
+              <button type="button" className={['indexes', 'inputs', 'hec'].includes(page) ? 'on' : undefined} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+                Settings ▾
+              </button>
+              {menu && (
+                <div className="sk-menu" role="menu">
+                  {SETTINGS.map(([k, label]) => (
+                    <button key={k} type="button" role="menuitem" onClick={() => (setPage(k), setMenu(false))}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             {navButton(['mule', 'In the Mule app'], 'sk-lab')}
           </nav>
         </div>
@@ -62,6 +77,7 @@ export default function Splunk({ state, update }) {
       {page === 'search' && <Search state={state} update={update} query={query} setQuery={setQuery} />}
       {page === 'alerts' && <Alerts state={state} update={update} openSearch={(q) => (setQuery(q), setPage('search'))} />}
       {page === 'indexes' && <Indexes state={state} update={update} />}
+      {page === 'inputs' && <DataInputs state={state} openHec={() => setPage('hec')} />}
       {page === 'hec' && <Hec state={state} update={update} />}
       {page === 'mule' && <InMule state={state} update={update} />}
     </main>
@@ -303,7 +319,7 @@ function Alerts({ state, update, openSearch }) {
 
 function Indexes({ state, update }) {
   const sp = state.observability.splunk
-  const [name, setName] = useState('')
+  const [name, setName] = useState(null)
   const [errors, setErrors] = useState([])
   const eventsOf = (n) => sp.events.filter((e) => e.index === n)
   const span = (n) => {
@@ -317,7 +333,7 @@ function Indexes({ state, update }) {
     setErrors(r.errors)
     if (!r.errors.length) {
       update((s) => addIndex(s, name).state)
-      setName('')
+      setName(null)
     }
   }
   return (
@@ -325,20 +341,31 @@ function Indexes({ state, update }) {
       <div className="sk-crumbs">
         Settings » <b>Indexes</b>
       </div>
-      <h2 className="sk-title">Indexes</h2>
-      <form className="pc-bar" onSubmit={create}>
-        <Field label="Index Name">
-          <Input value={name} onChange={setName} placeholder="mule" />
-        </Field>
-        <div className="pc-field">
-          <span className="pc-label">Index Data Type</span>
-          <span className="sk-ro">Events</span>
-        </div>
-        <Btn kind="primary" type="submit">
+      <div className="pc-bar">
+        <h2 className="sk-title pc-grow">Indexes</h2>
+        <Btn kind="primary" onClick={() => (setName(''), setErrors([]))}>
           New Index
         </Btn>
-      </form>
-      <Errors list={errors} />
+      </div>
+      {name != null && (
+        <form className="sk-form" onSubmit={create}>
+          <b className="sk-dlg">New Index</b>
+          <Field label="Name">
+            <Input value={name} onChange={setName} placeholder="mule" />
+          </Field>
+          <div className="pc-field">
+            <span className="pc-label">Index Data Type</span>
+            <span className="sk-ro">Events</span>
+          </div>
+          <Errors list={errors} />
+          <div className="pc-bar">
+            <Btn onClick={() => setName(null)}>Cancel</Btn>
+            <Btn kind="primary" type="submit">
+              Save
+            </Btn>
+          </div>
+        </form>
+      )}
       <Table
         heads={['Name', 'Status', 'Type', 'Event Count', 'Earliest Event', 'Latest Event', 'Actions']}
         rows={sp.indexes.map((x) => (
@@ -360,28 +387,60 @@ function Indexes({ state, update }) {
   )
 }
 
+function DataInputs({ state, openHec }) {
+  const sp = state.observability.splunk
+  return (
+    <>
+      <div className="sk-crumbs">
+        Settings » <b>Data inputs</b>
+      </div>
+      <h2 className="sk-title">Data inputs</h2>
+      <p className="sk-sub">Local inputs</p>
+      <Table
+        heads={['Type', 'Inputs']}
+        rows={[
+          <tr key="hec">
+            <td>
+              <Link onClick={openHec}>HTTP Event Collector</Link>
+            </td>
+            <td>{sp.tokens.length}</td>
+          </tr>,
+        ]}
+      />
+      <Note>The lab has one local input type. Splunk also lists files and directories, TCP, UDP and scripts here.</Note>
+    </>
+  )
+}
+
 function Hec({ state, update }) {
   const sp = state.observability.splunk
   const [form, setForm] = useState(null)
   const [errors, setErrors] = useState([])
   useEffect(() => update(viewHec), [update])
   const enabled = sp.indexes.filter((x) => x.enabled).map((x) => x.name)
-  const save = () => {
-    const r = addToken(state, form)
+  // The New Token wizard: Select Source, Next, Input Settings, Review, then Submit creates the token.
+  const token = () => ({ name: form.name, sourcetype: form.sourcetype, indexes: form.indexes, index: form.index })
+  const review = () => {
+    const r = addToken(state, token())
+    setErrors(r.errors)
+    if (!r.errors.length) setForm({ ...form, step: 'review' })
+  }
+  const submit = () => {
+    const r = addToken(state, token())
     setErrors(r.errors)
     if (!r.errors.length) {
-      update((s) => addToken(s, form).state)
+      update((s) => addToken(s, token()).state)
       setForm(null)
     }
   }
   return (
     <>
       <div className="sk-crumbs">
-        Data Inputs » <b>HTTP Event Collector</b>
+        Settings » Data inputs » <b>HTTP Event Collector</b>
       </div>
       <div className="pc-bar">
         <h2 className="sk-title pc-grow">HTTP Event Collector</h2>
-        <Btn kind="primary" onClick={() => (setForm({ name: '', sourcetype: 'mule:app', indexes: [], index: '' }), setErrors([]))}>
+        <Btn kind="primary" onClick={() => (setForm({ step: 'source', name: '', sourcetype: 'mule:app', indexes: [], index: '' }), setErrors([]))}>
           New Token
         </Btn>
       </div>
@@ -402,31 +461,69 @@ function Hec({ state, update }) {
       {form && (
         <div className="sk-form">
           <b className="sk-dlg">New Token</b>
-          <Field label="Name" required>
-            <Input value={form.name} onChange={(name) => setForm({ ...form, name })} />
-          </Field>
-          <Field label="Source type">
-            <Input value={form.sourcetype} onChange={(sourcetype) => setForm({ ...form, sourcetype })} />
-          </Field>
-          <div className="pc-field">
-            <span className="pc-label">Select Allowed Indexes</span>
-            <div className="pc-levels">
-              {enabled.map((n) => (
-                <Check key={n} checked={form.indexes.includes(n)} onChange={(on) => setForm({ ...form, indexes: on ? [...form.indexes, n] : form.indexes.filter((x) => x !== n), index: on && !form.index ? n : form.index })}>
-                  {n}
-                </Check>
-              ))}
-            </div>
-          </div>
-          <Field label="Default Index">
-            <Select value={form.index} onChange={(index) => setForm({ ...form, index })} options={form.indexes} placeholder="Choose" />
-          </Field>
+          {form.step === 'source' && (
+            <>
+              <b className="sk-sec">Select Source</b>
+              <Field label="Name" required>
+                <Input value={form.name} onChange={(name) => setForm({ ...form, name })} />
+              </Field>
+            </>
+          )}
+          {form.step === 'input' && (
+            <>
+              <b className="sk-sec">Input Settings</b>
+              <Field label="Source type">
+                <Input value={form.sourcetype} onChange={(sourcetype) => setForm({ ...form, sourcetype })} />
+              </Field>
+              <div className="pc-field">
+                <span className="pc-label">Select Allowed Indexes</span>
+                <div className="pc-levels">
+                  {enabled.map((n) => (
+                    <Check key={n} checked={form.indexes.includes(n)} onChange={(on) => setForm({ ...form, indexes: on ? [...form.indexes, n] : form.indexes.filter((x) => x !== n), index: on && !form.index ? n : form.index })}>
+                      {n}
+                    </Check>
+                  ))}
+                </div>
+              </div>
+              <Field label="Default Index">
+                <Select value={form.index} onChange={(index) => setForm({ ...form, index })} options={form.indexes} placeholder="Choose" />
+              </Field>
+            </>
+          )}
+          {form.step === 'review' && (
+            <>
+              <b className="sk-sec">Review</b>
+              <dl className="pc-facts">
+                <dt>Name</dt>
+                <dd>{form.name}</dd>
+                <dt>Source type</dt>
+                <dd>{form.sourcetype || 'Automatic'}</dd>
+                <dt>Allowed Indexes</dt>
+                <dd>{form.indexes.join(', ')}</dd>
+                <dt>Default Index</dt>
+                <dd>{form.index}</dd>
+              </dl>
+            </>
+          )}
           <Errors list={errors} />
           <div className="pc-bar">
             <Btn onClick={() => setForm(null)}>Cancel</Btn>
-            <Btn kind="primary" onClick={save}>
-              Create
-            </Btn>
+            {form.step !== 'source' && <Btn onClick={() => (setForm({ ...form, step: form.step === 'review' ? 'input' : 'source' }), setErrors([]))}>&lt;</Btn>}
+            {form.step === 'source' && (
+              <Btn kind="primary" onClick={() => (setForm({ ...form, step: 'input' }), setErrors([]))}>
+                Next
+              </Btn>
+            )}
+            {form.step === 'input' && (
+              <Btn kind="primary" onClick={review}>
+                Review
+              </Btn>
+            )}
+            {form.step === 'review' && (
+              <Btn kind="primary" onClick={submit}>
+                Submit
+              </Btn>
+            )}
           </div>
         </div>
       )}

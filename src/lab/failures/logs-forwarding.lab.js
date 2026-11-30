@@ -63,7 +63,7 @@ const lab = {
     },
     {
       title: 'Ask Splunk what it refused',
-      how: 'Settings: HTTP Event Collector (Settings, Data inputs, HTTP Event Collector in Splunk): note the token of mule-orders. Then search index=_internal sourcetype=splunkd HttpInputDataHandler over Last 60 minutes. splunkd refuses a request each minute with parsing_err="Invalid token", reply=4: HEC answered 403 {"text":"Invalid token","code":4}.',
+      how: 'Settings, Data inputs, HTTP Event Collector: note the token of mule-orders. Then search index=_internal sourcetype=splunkd HttpInputDataHandler over Last 60 minutes. splunkd refuses a request each minute with parsing_err="Invalid token", reply=4: HEC answered 403 {"text":"Invalid token","code":4}.',
       done: (s) => Boolean(s.seen['splunk:hec'] && s.seen['splunk:internal']),
     },
     { ...sawLogs(NAME), how: `Runtime Manager, Applications, ${NAME}, Logs. The log is empty after the release. Then open Splunk, In the Mule app, and read the log4j2.xml of ${NAME}: the token in the Authorization header is not the one HEC knows, and the CLOUDHUB appender is gone.` },
