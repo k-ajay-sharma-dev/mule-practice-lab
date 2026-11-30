@@ -683,7 +683,7 @@ function ClientApps({ state, update }) {
       <Region env={state.env} />
       <p className="pc-dim">A client app has a client ID and secret for one environment. A Mule application puts them in its Anypoint MQ configuration to publish and consume. Give each application its own pair. MuleSoft now recommends connected apps for new work.</p>
       <Table
-        heads={['Name', 'Client ID', 'Client Secret', 'Uses', '']}
+        heads={['Name', 'Client App ID', 'Client Secret', 'Uses', '']}
         empty={`No client apps in ${state.env}.`}
         rows={list.map((c) => {
           const uses = appOf(c.name) ? destinationsOf(state, appOf(c.name)) : []
@@ -719,7 +719,7 @@ function ClientApps({ state, update }) {
             <>
               <Btn onClick={() => setMaking(null)}>Cancel</Btn>
               <Btn kind="primary" disabled={!making.trim() || list.some((c) => c.name === making.trim())} onClick={() => { update((s) => addClientApp(s, state.env, making.trim())); setMaking(null) }}>
-                Save
+                Save Changes
               </Btn>
             </>
           }

@@ -176,7 +176,7 @@ const lab = {
     },
     {
       title: 'Create a client app for each app',
-      how: `MQ, Client Apps, + Add. App Name ${MQ_CLIENTS.eapi}, Save. + Add again: ${MQ_CLIENTS.papi}. Each has its own Client ID and Client Secret in Sandbox, so one secret can be regenerated without touching the other app.`,
+      how: `MQ, Client Apps, + Add. App Name ${MQ_CLIENTS.eapi}, Save Changes. + Add again: ${MQ_CLIENTS.papi}. Each has its own Client App ID and Client Secret in Sandbox, so one secret can be regenerated without touching the other app.`,
       done: (s) => Boolean(made(s, SBX, MQ_CLIENTS.eapi) && made(s, SBX, MQ_CLIENTS.papi)) && Boolean(s.seen['mq-clients']),
     },
     e2e.manage({ name: NAME, assetId: ASSET, label: 'returns-sbx' }),

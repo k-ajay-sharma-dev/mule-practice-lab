@@ -255,7 +255,7 @@ const lab = {
     },
     {
       title: 'Create the retry queues and the client app',
-      how: `MQ, Destinations, + Add, Queue. First ${DLQ}, Standard queue, Create Queue. Then + Add, Queue: ${QUEUE}, Standard queue, check Assign a Dead Letter Queue, Dead Letter Queue Name ${DLQ}, Delivery attempts before reroute ${ATTEMPTS}. Create Queue. Then Client Apps, + Add, App Name ${MQC}, Save, and copy its Client ID and Client Secret.`,
+      how: `MQ, Destinations, + Add, Queue. First ${DLQ}, Standard queue, Create Queue. Then + Add, Queue: ${QUEUE}, Standard queue, check Assign a Dead Letter Queue, Dead Letter Queue Name ${DLQ}, Delivery attempts before reroute ${ATTEMPTS}. Create Queue. Then Client Apps, + Add, App Name ${MQC}, Save Changes, and copy its Client App ID and Client Secret.`,
       done: queuesOk,
     },
     {

@@ -80,7 +80,7 @@ const lab = {
     ),
     {
       title: `Create the client app ${CLIENT}`,
-      how: `MQ, Client Apps, + Add. App Name ${CLIENT}, Save. It gets a Client ID and a Client Secret for Sandbox. Copy the Client ID, and Show the Client Secret to copy it.`,
+      how: `MQ, Client Apps, + Add. App Name ${CLIENT}, Save Changes. It gets a Client App ID and a Client Secret for Sandbox. Copy the Client App ID, and Show the Client Secret to copy it.`,
       done: (s) => Boolean(client(s)) && Boolean(s.seen['mq-clients']),
     },
     ask(

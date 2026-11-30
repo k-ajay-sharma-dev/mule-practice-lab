@@ -805,7 +805,7 @@ const part3 = {
     ),
     {
       title: `Anypoint MQ: ${MQ_QUEUE}, its dead letter queue and the client app`,
-      how: `MQ from the console menu, Destinations, + Add, Queue: ${MQ_DLQ} as a Standard queue, Create Queue. Then ${MQ_QUEUE}, Standard queue, Assign a Dead Letter Queue ${MQ_DLQ}, Delivery attempts before reroute ${MQ_ATTEMPTS}. Then Client Apps, + Add, App Name ${MQ_CLIENT}, Save, and copy its Client ID and Client Secret.`,
+      how: `MQ from the console menu, Destinations, + Add, Queue: ${MQ_DLQ} as a Standard queue, Create Queue. Then ${MQ_QUEUE}, Standard queue, Assign a Dead Letter Queue ${MQ_DLQ}, Delivery attempts before reroute ${MQ_ATTEMPTS}. Then Client Apps, + Add, App Name ${MQ_CLIENT}, Save Changes, and copy its Client App ID and Client Secret.`,
       done: (s) => p3.mqQueuesOk(s) && Boolean(p3.mqClient(s)),
     },
     {
