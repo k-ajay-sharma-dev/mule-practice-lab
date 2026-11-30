@@ -1445,12 +1445,12 @@ const part5 = {
     },
     {
       title: 'EDI: Bayside Foods as a partner with its AS2 endpoint',
-      how: `Partner Manager from the console menu, Partners, New partner: Bayside Foods, ISA qualifier 01, ISA ID 987654321, GS ID BAYSIDE. Certificates: Import ${B2B_SIGN} and ${B2B_ENC}. Partners, Bayside Foods, AS2 endpoint: Partner AS2 identifier ${B2B_AS2}, URL ${B2B_URL}, the two certificates, MDN Synchronous, Signed MDN. Save endpoint.`,
+      how: `Partner Manager from the console menu, Partners, Create partner, Partner: Bayside Foods, ISA qualifier 01, ISA ID 987654321, GS ID BAYSIDE. Certificates: Import ${B2B_SIGN} and ${B2B_ENC}. Partners, Bayside Foods, AS2 endpoint: Partner AS2 identifier ${B2B_AS2}, URL ${B2B_URL}, the two certificates, MDN Synchronous, Signed MDN. Save endpoint.`,
       done: p5.partnerOk,
     },
     {
       title: 'EDI: the 850 flow to the order API, and a test 850',
-      how: `Deploy ${B2B_APP} (no properties). Partner Manager, Message flows, New message flow: Bayside Foods, Inbound, 850, Target ${B2B_APP}, Validate X12 ticked. Create flow. Settings: Send 997. Alerts: Alert when a 997 rejects a document and on a negative MDN, recipient ${OPS}. Deploy. Partners, Bayside Foods, Request test 850, move the clock 5 minutes: Tracking shows BF-10001 Acknowledged with a 997 A.`,
+      how: `Deploy ${B2B_APP} (no properties). Partner Manager, Message Flows, New message flow: Bayside Foods, Inbound, 850, Target ${B2B_APP}, Validate X12 ticked. Create flow. Settings: Send 997 functional acknowledgement (X12). Alerts: Alert when a 997 rejects a document and on a negative MDN, recipient ${OPS}. Deploy. Partners, Bayside Foods, Request test 850, move the clock 5 minutes: Activity, Transmissions shows BF-10001 Acknowledged with a 997 A.`,
       done: p5.b2bFlow,
     },
     ask(
@@ -1471,7 +1471,7 @@ const part5 = {
       done: (s) => alerted(s, SF_APP, CRM_INT) && alerted(s, SAP_BRIDGE, SAP_TEAM) && alerted(s, MAIL_APP, SERVICE_DESK),
     },
   ],
-  why: 'Each business system gets an integration identity that belongs to no person and holds only what the job needs: an API only Salesforce user with a permission set, reached through a connected app with the JWT bearer flow and a certificate; a System user in SAP with a registered RFC destination, a tRFC port and a partner profile for the IDocs; a mailbox with its own app password, STARTTLS on 587 and IMAPS on 993; and an EDI partner with its identifiers, certificates and AS2 endpoint. Each app is deployed with its secrets protected, then proven in the system screen: Accounts in Salesforce, IDoc status 53 in WE02, the mail in the webmail, the 850 acknowledged in Tracking. Bad input lands somewhere visible: the Error folder, a 997 reject, an alert.',
+  why: 'Each business system gets an integration identity that belongs to no person and holds only what the job needs: an API only Salesforce user with a permission set, reached through a connected app with the JWT bearer flow and a certificate; a System user in SAP with a registered RFC destination, a tRFC port and a partner profile for the IDocs; a mailbox with its own app password, STARTTLS on 587 and IMAPS on 993; and an EDI partner with its identifiers, certificates and AS2 endpoint. Each app is deployed with its secrets protected, then proven in the system screen: Accounts in Salesforce, IDoc status 53 in WE02, the mail in the webmail, the 850 acknowledged in Activity. Bad input lands somewhere visible: the Error folder, a 997 reject, an alert.',
   docs: `${DOCS}salesforce-connector/latest/`,
   solve(start) {
     let s = mark(start, 'inbox')

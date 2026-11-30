@@ -11,8 +11,8 @@ import {
 import { Btn, Check, Errors, Field, Input, Link, Note, Select, SideNav, Table, Tabs } from './parts.jsx'
 import './skins/partner-manager.css'
 
-const VIEWS = ['Partners', 'Message flows', 'Tracking', 'Document types', 'Certificates']
-const SEEN = { Partners: 'b2b:partners', Tracking: 'b2b:tracking', Certificates: 'b2b:certs' }
+const VIEWS = ['Partners', 'Message Flows', 'Activity', 'Document types', 'Certificates']
+const SEEN = { Partners: 'b2b:partners', Activity: 'b2b:tracking', Certificates: 'b2b:certs' }
 const nameOf = (b, id) => partnerOf(b, id)?.name ?? id
 const HOST = '__host'
 
@@ -42,8 +42,8 @@ export default function PartnerManager({ state, update, place, go }) {
       />
       <main className="pc-main pm-main">
         {view === 'Partners' && (place.partner && partnerOf(b, place.partner) ? <PartnerPage key={place.partner} {...props} p={partnerOf(b, place.partner)} /> : <PartnerList {...props} />)}
-        {view === 'Message flows' && (place.flow && flowOf(b, place.flow) ? <FlowPage key={place.flow} {...props} f={flowOf(b, place.flow)} /> : <FlowList {...props} />)}
-        {view === 'Tracking' && (place.tx && txById(b, place.tx) ? <TxPage key={place.tx} {...props} tx={txById(b, place.tx)} /> : <Tracking {...props} />)}
+        {view === 'Message Flows' && (place.flow && flowOf(b, place.flow) ? <FlowPage key={place.flow} {...props} f={flowOf(b, place.flow)} /> : <FlowList {...props} />)}
+        {view === 'Activity' && (place.tx && txById(b, place.tx) ? <TxPage key={place.tx} {...props} tx={txById(b, place.tx)} /> : <Tracking {...props} />)}
         {view === 'Document types' && <DocTypes {...props} />}
         {view === 'Certificates' && <Certificates {...props} />}
       </main>
@@ -63,6 +63,7 @@ const Crumb = ({ go, view, label, name }) => (
 const EMPTY_PARTNER = { name: '', isaQual: '', isaId: '', gsId: '', contact: '' }
 function PartnerList({ b, update, go }) {
   const [form, setForm] = useState(null)
+  const [menu, setMenu] = useState(false)
   const errs = form ? partnerProblems(b, form) : []
   const [tried, setTried] = useState(false)
   const rows = partnersOf(b).map((p) => (
@@ -85,9 +86,19 @@ function PartnerList({ b, update, go }) {
       <div className="pc-title">
         <h2>Partners</h2>
         {!form && (
-          <Btn kind="primary" onClick={() => (setForm(EMPTY_PARTNER), setTried(false))}>
-            New partner
-          </Btn>
+          <div className="pc-drop">
+            <Btn kind="primary" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+              Create partner ▾
+            </Btn>
+            {menu && (
+              <div className="pc-menu" role="menu">
+                <button type="button" role="menuitem" onClick={() => (setForm(EMPTY_PARTNER), setTried(false), setMenu(false))}>
+                  <b>Partner</b>
+                  <small>A trading partner with its X12 identifiers.</small>
+                </button>
+              </div>
+            )}
+          </div>
         )}
       </div>
       <p className="pc-dim">The host Brightmart and its trading partners. A partner profile holds the X12 identifiers that its envelopes carry and the endpoints it sends and receives on.</p>
@@ -316,7 +327,7 @@ function FlowList({ state, b, update, go }) {
   const rows = flowsOf(b).map((f) => (
     <tr key={f.id}>
       <td>
-        <Link onClick={() => go({ view: 'Message flows', flow: f.id })}>{f.name}</Link>
+        <Link onClick={() => go({ view: 'Message Flows', flow: f.id })}>{f.name}</Link>
       </td>
       <td>{nameOf(b, f.partner)}</td>
       <td>{f.dir === 'inbound' ? 'Inbound' : 'Outbound'}</td>
@@ -332,7 +343,7 @@ function FlowList({ state, b, update, go }) {
   return (
     <>
       <div className="pc-title">
-        <h2>Message flows</h2>
+        <h2>Message Flows</h2>
         {!form && (
           <Btn kind="primary" onClick={() => (setForm(EMPTY_FLOW), setTried(false))}>
             New message flow
@@ -365,7 +376,7 @@ function FlowList({ state, b, update, go }) {
                   Validate X12
                 </Check>
                 <Check checked={form.ack997} onChange={set('ack997')}>
-                  Send 997
+                  Send 997 functional acknowledgement (X12)
                 </Check>
               </Field>
             )}
@@ -392,7 +403,7 @@ function FlowList({ state, b, update, go }) {
 
 function FlowPage({ b, update, go, f }) {
   const [settings, setSettings] = useState({ validate: Boolean(f.validate), ack997: Boolean(f.ack997) })
-  const [alerts, setAlerts] = useState({ rejected997: Boolean(f.alerts?.rejected997), negativeMdn: Boolean(f.alerts?.negativeMdn), to: f.alerts?.to ?? '', window: f.ackWindowMin ? String(f.ackWindowMin) : '' })
+  const [alerts, setAlerts] = useState({ rejected997: Boolean(f.alerts?.rejected997), negativeMdn: Boolean(f.alerts?.negativeMdn), to: f.alerts?.to ?? '', expect: Boolean(f.ackWindowMin), window: f.ackWindowMin ? String(f.ackWindowMin) : '' })
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [note, setNote] = useState('')
@@ -402,7 +413,7 @@ function FlowPage({ b, update, go, f }) {
   const hostName = hostOf(b)?.name ?? 'host'
   return (
     <>
-      <Crumb go={go} view="Message flows" label="Message flows" name={f.name} />
+      <Crumb go={go} view="Message Flows" label="Message Flows" name={f.name} />
       <div className="pc-title">
         <h2>{f.name}</h2>
         <StatusTag value={status} />
@@ -449,7 +460,7 @@ function FlowPage({ b, update, go, f }) {
             Validate X12
           </Check>
           <Check checked={settings.ack997} onChange={(v) => setSettings({ ...settings, ack997: v })}>
-            Send 997
+            Send 997 functional acknowledgement (X12)
           </Check>
           {!settings.validate && <Note>Without validation no document is checked, and every 997 says accepted.</Note>}
           <div className="pm-actions">
@@ -493,10 +504,15 @@ function FlowPage({ b, update, go, f }) {
         <Check checked={alerts.negativeMdn} onChange={(v) => setAlerts({ ...alerts, negativeMdn: v })}>
           Alert on a negative MDN
         </Check>
+        {!inbound && (
+          <Check checked={alerts.expect} onChange={(v) => setAlerts({ ...alerts, expect: v })}>
+            Expect functional acknowledgement
+          </Check>
+        )}
         <div className="pm-grid">
-          {!inbound && (
-            <Field label="997 expected within (minutes)" hint="Empty: no limit">
-              <input className="pc-input" value={alerts.window} onChange={(e) => setAlerts({ ...alerts, window: e.target.value.replace(/[^0-9]/g, '') })} aria-label="997 expected within (minutes)" />
+          {!inbound && alerts.expect && (
+            <Field label="Mark overdue after (minutes)" hint="Empty: no limit">
+              <input className="pc-input" value={alerts.window} onChange={(e) => setAlerts({ ...alerts, window: e.target.value.replace(/[^0-9]/g, '') })} aria-label="Mark overdue after (minutes)" />
             </Field>
           )}
           <Field label="Alert recipients">
@@ -504,7 +520,7 @@ function FlowPage({ b, update, go, f }) {
           </Field>
         </div>
         <div className="pm-actions">
-          <Btn onClick={() => (update((s) => setFlow(s, f.id, { ackWindowMin: alerts.window ? Number(alerts.window) : null, alerts: { rejected997: alerts.rejected997, negativeMdn: alerts.negativeMdn, to: alerts.to.trim() } })), setNote('Alerts saved.'))}>Save alerts</Btn>
+          <Btn onClick={() => (update((s) => setFlow(s, f.id, { ackWindowMin: alerts.expect && alerts.window ? Number(alerts.window) : null, alerts: { rejected997: alerts.rejected997, negativeMdn: alerts.negativeMdn, to: alerts.to.trim() } })), setNote('Alerts saved.'))}>Save alerts</Btn>
           {note && <span className="pc-dim">{note}</span>}
         </div>
       </section>
@@ -527,7 +543,7 @@ function Tracking({ b, update, go }) {
       <td>{nameOf(b, t.partner)}</td>
       <td>{t.type}</td>
       <td>
-        <Link onClick={() => go({ view: 'Tracking', tx: t.id })}>{t.ref || t.id}</Link>
+        <Link onClick={() => go({ view: 'Activity', tx: t.id })}>{t.ref || t.id}</Link>
       </td>
       <td className="pm-mono">{t.isa}</td>
       <td className="pm-mono">{t.gs}</td>
@@ -542,7 +558,7 @@ function Tracking({ b, update, go }) {
   return (
     <>
       <div className="pc-title">
-        <h2>Tracking</h2>
+        <h2>Activity</h2>
       </div>
       <Tabs tabs={['Transmissions']} value="Transmissions" onChange={() => {}} />
       <div className="pm-row">
@@ -572,7 +588,7 @@ function TxPage({ b, update, go, place, tx }) {
   const mdn = tx.as2?.mdn
   return (
     <>
-      <Crumb go={go} view="Tracking" label="Tracking" name={`${tx.type} ${tx.ref || tx.id}`} />
+      <Crumb go={go} view="Activity" label="Activity" name={`${tx.type} ${tx.ref || tx.id}`} />
       <div className="pc-title">
         <h2>
           {tx.type} {DOC_TYPES[tx.type]?.name ?? ''} {tx.ref}
@@ -581,7 +597,7 @@ function TxPage({ b, update, go, place, tx }) {
         {tx.dir === 'out' && tx.type !== '997' && <Btn onClick={() => update((s) => resendTx(s, tx.id))}>Resend</Btn>}
         {tx.dir === 'in' && tx.src && tx.status === 'Failed' && <Btn onClick={() => update((s) => requestResend(s, tx.id))}>Request resend</Btn>}
       </div>
-      <Tabs tabs={['Summary', 'Raw EDI']} value={tab} onChange={(t) => go({ view: 'Tracking', tx: tx.id, tab: t })} />
+      <Tabs tabs={['Summary', 'Raw EDI']} value={tab} onChange={(t) => go({ view: 'Activity', tx: tx.id, tab: t })} />
       {tab === 'Summary' ? (
         <>
           <dl className="pm-dl pm-card">
@@ -607,7 +623,7 @@ function TxPage({ b, update, go, place, tx }) {
               <>
                 <dt>Original Transmission Id</dt>
                 <dd>
-                  <Link onClick={() => go({ view: 'Tracking', tx: tx.resentOf })}>{tx.resentOf}</Link>
+                  <Link onClick={() => go({ view: 'Activity', tx: tx.resentOf })}>{tx.resentOf}</Link>
                 </dd>
               </>
             )}

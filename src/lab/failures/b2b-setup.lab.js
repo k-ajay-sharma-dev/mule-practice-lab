@@ -56,7 +56,7 @@ const lab = {
   steps: [
     {
       title: 'Create the partner with its X12 identifiers',
-      how: 'Partner Manager from the console menu, Partners, New partner. Name Bayside Foods, ISA qualifier 01, ISA ID 987654321, GS ID BAYSIDE, the contact from the sheet. Press Create partner.',
+      how: 'Partner Manager from the console menu, Partners, Create partner, Partner. Name Bayside Foods, ISA qualifier 01, ISA ID 987654321, GS ID BAYSIDE, the contact from the sheet. Press Create partner.',
       done: (s) => partner(s)?.isaQual === '01' && partner(s)?.isaId === '987654321' && partner(s)?.gsId === 'BAYSIDE',
     },
     { title: 'Import the partner certificates', how: `Certificates. Under Certificates sent by partners press Import on ${SIGN} and on ${ENC}.`, done: (s) => Boolean(certOf(s.b2b, SIGN) && certOf(s.b2b, ENC)) },
@@ -79,10 +79,10 @@ const lab = {
     ),
     {
       title: 'Create the inbound 850 flow',
-      how: `Message flows, New message flow. Partner Bayside Foods, Direction Inbound, Document type 850, name it, pick ${NAME} in Target, keep Validate X12 ticked. Press Create flow.`,
+      how: `Message Flows, New message flow. Partner Bayside Foods, Direction Inbound, Document type 850, name it, pick ${NAME} in Target, keep Validate X12 ticked. Press Create flow.`,
       done: (s) => Boolean(flow(s)?.validate && flow(s)?.target?.app === NAME),
     },
-    { title: 'Send a 997 for each 850', how: 'Open the new flow. Under Settings tick Send 997, then press Save settings.', done: (s) => flow(s)?.ack997 === true },
+    { title: 'Send a 997 for each 850', how: 'Open the new flow. Under Settings tick Send 997 functional acknowledgement (X12), then press Save settings.', done: (s) => flow(s)?.ack997 === true },
     {
       title: 'Alert when something goes wrong',
       how: `In the same flow, Alerts: tick Alert when a 997 rejects a document and Alert on a negative MDN, put ${OPS} in Alert recipients and press Save alerts.`,
@@ -94,16 +94,16 @@ const lab = {
       'The test 850 will come back with a 997 AK9 A. Is the setup done then?',
       [
         'Yes. A 997 with A means the order is in the order system',
-        'Not yet. The 997 says only that the X12 passed the checks. It is done when Tracking shows the 850 Acknowledged and delivered, and the order API has the order. The MDN, the 997 and the target each prove one part',
+        'Not yet. The 997 says only that the X12 passed the checks. It is done when Activity shows the 850 Acknowledged and delivered, and the order API has the order. The MDN, the 997 and the target each prove one part',
         'Yes, as soon as the MDN says processed',
         'Only when Bayside sends a second test',
       ],
       1,
-      'An end to end test follows one document through every hop: AS2 and its MDN, the envelope and validation, the 997 back to the partner, the mapping, and the call to the target. Search Tracking by the interchange number and check each line of its history, then look for the order itself.',
+      'An end to end test follows one document through every hop: AS2 and its MDN, the envelope and validation, the 997 back to the partner, the mapping, and the call to the target. Search the transmissions in Activity by the interchange number and check each line of its history, then look for the order itself.',
     ),
     {
       title: 'Take the test 850 to an order',
-      how: 'Partners, Bayside Foods, press Request test 850. Move the clock 5 minutes. In Tracking the 850 BF-10001 is Acknowledged with a 997 A, and the logs of brightmart-b2b-order-api show the order. If it failed, read its history, fix the setup and request the test again.',
+      how: 'Partners, Bayside Foods, press Request test 850. Move the clock 5 minutes. In Activity, Transmissions the 850 BF-10001 is Acknowledged with a 997 A, and the logs of brightmart-b2b-order-api show the order. If it failed, read its history, fix the setup and request the test again.',
       done: (s) => {
         const tx = txOf(s.b2b).find((t) => t.dir === 'in' && t.partner === ID && t.type === '850' && t.status === 'Acknowledged' && t.ack?.code === 'A' && mdnOk(t.as2?.mdn))
         return Boolean(tx && app(s, NAME)?.store?.orders?.[tx.ref])

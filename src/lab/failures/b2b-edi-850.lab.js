@@ -45,8 +45,8 @@ const lab = {
     return until(s, at(1, 9))
   },
   steps: [
-    { title: 'Open the tracking of Partner Manager', how: 'Partner Manager from the console menu, Tracking. Pick Northwind Supplies in Partner: every 850 since 07:10 is Failed, and a 997 went back for each one.', done: (s) => Boolean(s.seen['b2b:tracking']) },
-    { title: 'Read the raw EDI', how: 'In Tracking, open one of the failed 850s and its tab Raw EDI. Count the segments from ST to SE and compare with SE01. Read the PO1 segments. Then search for the interchange number of its 997 and read AK3, AK4 and AK5.', done: (s) => Boolean(s.seen['b2b:raw']) },
+    { title: 'Open the transmissions of Partner Manager', how: 'Partner Manager from the console menu, Activity, Transmissions. Pick Northwind Supplies in Partner: every 850 since 07:10 is Failed, and a 997 went back for each one.', done: (s) => Boolean(s.seen['b2b:tracking']) },
+    { title: 'Read the raw EDI', how: 'In Activity, Transmissions, open one of the failed 850s and its tab Raw EDI. Count the segments from ST to SE and compare with SE01. Read the PO1 segments. Then search for the interchange number of its 997 and read AK3, AK4 and AK5.', done: (s) => Boolean(s.seen['b2b:raw']) },
     ask(
       'What the 997s reject',
       'What do the 997s tell Northwind?',
@@ -78,12 +78,12 @@ const lab = {
     },
     {
       title: 'Accept BX and map it, with validation on',
-      how: 'Document types, X12 850. Under Partner code lists pick Northwind Supplies, type BX in Code and press Add code. Then Message flows, Northwind 850 to Order API: under Unit mapping put BX in X12 code, pick BOX in Order API unit and press Add mapping. Leave Validate X12 ticked.',
+      how: 'Document types, X12 850. Under Partner code lists pick Northwind Supplies, type BX in Code and press Add code. Then Message Flows, Northwind 850 to Order API: under Unit mapping put BX in X12 code, pick BOX in Order API unit and press Add mapping. Leave Validate X12 ticked.',
       done: (s) => (codesOf(s.b2b, PARTNER, '850|PO103') ?? []).includes('BX') && Boolean(flow(s)?.unitMap?.BX) && flow(s)?.validate === true,
     },
     {
       title: 'Alert on a rejected 997',
-      how: `Message flows, Northwind 850 to Order API, Alerts. Tick Alert when a 997 rejects a document, put ${OPS} in Alert recipients and press Save alerts.`,
+      how: `Message Flows, Northwind 850 to Order API, Alerts. Tick Alert when a 997 rejects a document, put ${OPS} in Alert recipients and press Save alerts.`,
       done: (s) => Boolean(flow(s)?.alerts?.rejected997 && flow(s)?.alerts?.to?.trim()),
     },
     ask(
@@ -100,7 +100,7 @@ const lab = {
     ),
     {
       title: 'Get the lost orders again',
-      how: 'Tracking, pick Northwind Supplies in Partner and press Request resend of all failed. Move the clock 5 minutes: Northwind sends each PO again with new control numbers, and the order intake creates the orders. If a resend fails, read its errors, fix the cause and request it again.',
+      how: 'Activity, Transmissions. Pick Northwind Supplies in Partner and press Request resend of all failed. Move the clock 5 minutes: Northwind sends each PO again with new control numbers, and the order intake creates the orders. If a resend fails, read its errors, fix the cause and request it again.',
       done: (s) => flow(s)?.validate === true && failedRefs(s).length > 0 && failedRefs(s).every((r) => orders(s)[r]),
     },
   ],

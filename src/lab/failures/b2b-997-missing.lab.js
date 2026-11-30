@@ -28,7 +28,7 @@ const lab = {
   title: 'Ship notices sent, never received',
   minutes: 25,
   scenario:
-    'Every 15 minutes a truck leaves the Brightmart warehouse, and brightmart-asn-dispatch sends Bayline Logistics an 856 ship notice through Partner Manager over AS2. The app logs each one as sent. It is Tuesday 09:00. Bayline writes that they have no ship notices from Brightmart and cannot plan the trucks at their hub. Tracking keeps today\'s transmissions.',
+    'Every 15 minutes a truck leaves the Brightmart warehouse, and brightmart-asn-dispatch sends Bayline Logistics an 856 ship notice through Partner Manager over AS2. The app logs each one as sent. It is Tuesday 09:00. Bayline writes that they have no ship notices from Brightmart and cannot plan the trucks at their hub. Activity keeps today\'s transmissions.',
   start() {
     const now = at(8, 6)
     const s = newPlatform({
@@ -43,7 +43,7 @@ const lab = {
     return until(s, at(8, 9))
   },
   steps: [
-    { title: 'Open the tracking of Partner Manager', how: 'Partner Manager from the console menu, Tracking. Pick Bayline Logistics in Partner: every 856 since 06:00 is Failed, and none has a 997.', done: (s) => Boolean(s.seen['b2b:tracking']) },
+    { title: 'Open the transmissions of Partner Manager', how: 'Partner Manager from the console menu, Activity, Transmissions. Pick Bayline Logistics in Partner: every 856 since 06:00 is Failed, and none has a 997.', done: (s) => Boolean(s.seen['b2b:tracking']) },
     { title: 'Read the MDN and the raw EDI', how: 'Open one of the failed 856s. Its Summary shows the MDN that Bayline returned, with the disposition and no Received-Content-MIC. Then open the tab Raw EDI to see the interchange that was sent.', done: (s) => Boolean(s.seen['b2b:raw']) },
     ask(
       'MDN or 997',
@@ -77,12 +77,12 @@ const lab = {
     ),
     {
       title: 'Resend the failed ship notices',
-      how: 'Tracking, pick Bayline Logistics in Partner and press Resend all failed. They go out again with the same control numbers, which Bayline never processed. Move the clock 5 minutes and check their MDNs and 997s.',
+      how: 'Activity, Transmissions. Pick Bayline Logistics in Partner and press Resend all failed. They go out again with the same control numbers, which Bayline never processed. Move the clock 5 minutes and check their MDNs and 997s.',
       done: (s) => lost(s).length > 0 && lost(s).every((t) => recovered(s, t)),
     },
     {
       title: 'Alert on a negative MDN and a missing 997',
-      how: `Message flows, Ship notice 856 to Bayline, Alerts. Tick Alert on a negative MDN, put 30 in 997 expected within (minutes), put ${OPS} in Alert recipients and press Save alerts.`,
+      how: `Message Flows, Ship notice 856 to Bayline, Alerts. Tick Alert on a negative MDN, tick Expect functional acknowledgement, put 30 in Mark overdue after (minutes), put ${OPS} in Alert recipients and press Save alerts.`,
       done: (s) => Boolean(flow(s)?.alerts?.negativeMdn && flow(s)?.alerts?.to?.trim()) && Number(flow(s)?.ackWindowMin) > 0 && Number(flow(s)?.ackWindowMin) <= 240,
     },
     {

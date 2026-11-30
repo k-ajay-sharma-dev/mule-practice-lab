@@ -413,7 +413,7 @@ function applyMdn(s, b, tx, mdn) {
   if (good) return
   setStatus(tx, 'Failed', now, 'Negative MDN: the partner did not process the message.')
   const flow = flowOf(b, tx.flow)
-  if (flow?.alerts?.negativeMdn) alert(s, b, flow, `Negative MDN from ${partnerOf(b, tx.partner)?.name}: ${tx.type} ${tx.ref}`, `Interchange ${tx.isa} (${tx.type} ${tx.ref}) to ${partnerOf(b, tx.partner)?.name}: the MDN says "${mdn.disposition}". The partner has not received the document. Check the encryption certificate of the partner endpoint, then resend it from Tracking.`)
+  if (flow?.alerts?.negativeMdn) alert(s, b, flow, `Negative MDN from ${partnerOf(b, tx.partner)?.name}: ${tx.type} ${tx.ref}`, `Interchange ${tx.isa} (${tx.type} ${tx.ref}) to ${partnerOf(b, tx.partner)?.name}: the MDN says "${mdn.disposition}". The partner has not received the document. Check the encryption certificate of the partner endpoint, then resend it from Activity, Transmissions.`)
 }
 
 // Sends one document to a partner through its outbound message flow
@@ -501,7 +501,7 @@ function receiveIn(s, b, key, raw, extra = {}) {
     const sent = sendOut(s, b, partner.id, '997', { set: ack.set }, { ref: `AK1 ${group.gs[6]}` })
     tx.ack = { code: ack.code, isa: sent.isa, t: now, sent: true }
     hist(tx, tx.status, now, `997 with AK9 ${ack.code} (${ACK_CODES[ack.code]}) sent to ${partner.name} as interchange ${sent.isa}.`)
-    if (ack.code !== 'A' && flow.alerts?.rejected997) alert(s, b, flow, `997 ${ack.code} sent to ${partner.name}: ${type} ${tx.ref}`, `Partner Manager rejected ${type} ${tx.ref} from ${partner.name} (interchange ${tx.isa}, group ${tx.gs}) and sent a 997 with AK9 ${ack.code}. Errors: ${tx.errors.join('; ')}. Open Tracking and search for ${tx.isa}.`)
+    if (ack.code !== 'A' && flow.alerts?.rejected997) alert(s, b, flow, `997 ${ack.code} sent to ${partner.name}: ${type} ${tx.ref}`, `Partner Manager rejected ${type} ${tx.ref} from ${partner.name} (interchange ${tx.isa}, group ${tx.gs}) and sent a 997 with AK9 ${ack.code}. Errors: ${tx.errors.join('; ')}. Open Activity, Transmissions and search for ${tx.isa}.`)
   }
   if (tx.status === 'Failed') return tx
   // map and deliver to the target of the flow. Lab made: the target app takes its documents with ctx.b2b.receive
