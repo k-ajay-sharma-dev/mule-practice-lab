@@ -10,8 +10,8 @@ import {
 import { Btn, Check, Copy, Errors, Field, Input, Link, Modal, Note, Radios, Select, SideNav, Table, Tabs } from './parts.jsx'
 import './skins/access-management.css'
 
-const SECTIONS = ['Organization', 'Business Groups', 'Users', 'Teams', 'Roles', 'Connected Apps', 'Environments', 'Audit Log']
-const SEEN = { Users: 'access:users', Teams: 'access:teams', Roles: 'access:roles', 'Connected Apps': 'access:connected-apps', 'Audit Log': 'access:audit', 'CI pipeline': 'access:ci' }
+const SECTIONS = ['Organization', 'Business Groups', 'Users', 'Teams', 'Roles', 'Connected Apps', 'Environments', 'Audit Logs']
+const SEEN = { Users: 'access:users', Teams: 'access:teams', Roles: 'access:roles', 'Connected Apps': 'access:connected-apps', 'Audit Logs': 'access:audit', 'CI pipeline': 'access:ci' }
 const ENV_NAMES = ['Sandbox', 'Production']
 const PERM_NAMES = PERMISSIONS.map((p) => p[0])
 const typeText = (t) => (t === 'user' ? 'App acts on behalf of a user' : 'App acts on its own behalf (client credentials)')
@@ -37,7 +37,7 @@ export default function AccessManagement({ state, update, place, go }) {
         {section === 'Roles' && <Roles {...props} />}
         {section === 'Connected Apps' && (place.app ? <AppPage key={place.app} {...props} clientId={place.app} /> : <ConnectedApps {...props} />)}
         {section === 'Environments' && <Environments {...props} />}
-        {section === 'Audit Log' && <AuditLog {...props} />}
+        {section === 'Audit Logs' && <AuditLog {...props} />}
         {section === 'CI pipeline' && a.ci && <Pipeline {...props} />}
       </main>
     </>
@@ -139,7 +139,7 @@ function Users({ state, update, go }) {
       <Table heads={['Name', 'Username', 'Email', 'Business group', 'Teams', 'Status']} rows={rows} />
       {invite && (
         <Modal
-          title="Invite Users"
+          title="Invite user"
           onClose={() => setInvite(null)}
           foot={
             <>
@@ -550,7 +550,7 @@ function ConnectedApps({ state, update, go }) {
       <Table heads={['Name', 'Type', 'Client ID', 'Scopes', 'Owner']} rows={rows} empty="No connected apps yet." />
       {form && (
         <Modal
-          title="Create app"
+          title="Create App"
           wide
           onClose={() => setForm(null)}
           foot={
@@ -790,7 +790,7 @@ function AuditLog({ state }) {
   return (
     <>
       <div className="pc-title">
-        <h2>Audit Log</h2>
+        <h2>Audit Logs</h2>
       </div>
       <Field label="Filter">
         <Input value={text} onChange={setText} placeholder="User, action, object or result" />

@@ -38,7 +38,7 @@ const lab = {
   },
   steps: [
     { title: 'Read the mail from Dana', how: 'Open the Inbox from the menu under Lab tools.', done: (s) => Boolean(s.seen.inbox) },
-    { title: 'Find the denied deploy in the audit log', how: 'Access Management, Audit Log. Compare the two deploys of Dana: Sandbox Allowed, Production Denied.', done: (s) => Boolean(s.seen['access:audit']) },
+    { title: 'Find the denied deploy in the audit log', how: 'Access Management, Audit Logs. Compare the two deploys of Dana: Sandbox Allowed, Production Denied.', done: (s) => Boolean(s.seen['access:audit']) },
     { title: 'Read the permissions of Dana', how: `Access Management, Users, ${DANA}, Permissions. The matrix shows each permission per business group and environment, and where it comes from.`, done: (s) => Boolean(s.seen['access:users']) },
     ask(
       'Why Sandbox works and Production does not',

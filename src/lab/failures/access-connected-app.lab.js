@@ -56,7 +56,7 @@ const lab = {
     ),
     {
       title: 'Create a connected app for the pipeline',
-      how: 'Access Management, Connected Apps, Create app. Name it orders-sync-ci, choose App acts on its own behalf (client credentials) and press Save. Open it and press Add Scopes: Exchange Contributor for business group Ecommerce, and View Environment, Runtime Manager: Read Applications, Runtime Manager: Create Applications and Runtime Manager: Manage Applications for Ecommerce, environments Sandbox and Production. Press Add Scopes in the dialog.',
+      how: 'Access Management, Connected Apps, Create App. Name it orders-sync-ci, choose App acts on its own behalf (client credentials) and press Save. Open it and press Add Scopes: Exchange Contributor for business group Ecommerce, and View Environment, Runtime Manager: Read Applications, Runtime Manager: Create Applications and Runtime Manager: Manage Applications for Ecommerce, environments Sandbox and Production. Press Add Scopes in the dialog.',
       done: (s) => Boolean(s.seen['access:connected-apps']) && goodApps(s).length > 0,
     },
     {

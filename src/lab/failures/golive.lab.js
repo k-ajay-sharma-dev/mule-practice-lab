@@ -267,7 +267,7 @@ const part1 = {
     { title: 'Read the go-live plan', how: 'Open the Inbox from the menu under Lab tools. The plan lists the sixteen parts, the team, the pipeline, the vault and the logging rules.', done: (s) => Boolean(s.seen.inbox) },
     {
       title: `Invite ${DEV}`,
-      how: `Access Management from the console menu, Users, Invite Users. Username ${DEV}, Name Ines Park, Business group Ecommerce.`,
+      how: `Access Management from the console menu, Users, Invite user. Username ${DEV}, Name Ines Park, Business group Ecommerce.`,
       done: (s) => accessOf(s).users.some((u) => u.username === DEV && u.bg === 'ecom'),
     },
     {
@@ -277,7 +277,7 @@ const part1 = {
     },
     {
       title: 'Check what the team can do',
-      how: `Access Management, Users, ${DEV}. Under Check access (lab tool) check Manage Applications in Ecommerce for Sandbox, then for Production. Sandbox answers Allowed, Production answers 403. Both lines are in the Audit Log.`,
+      how: `Access Management, Users, ${DEV}. Under Check access (lab tool) check Manage Applications in Ecommerce for Sandbox, then for Production. Sandbox answers Allowed, Production answers 403. Both lines are in Audit Logs.`,
       done: (s) => p1.rightsOk(s) && p1.checked(s, 'Sandbox', 'Allowed') && p1.checked(s, 'Production', 'Denied'),
     },
     ask(
@@ -294,7 +294,7 @@ const part1 = {
     ),
     {
       title: `Create the connected app ${CICD}`,
-      how: `Access Management, Connected Apps, Create app. Name ${CICD}, App acts on its own behalf (client credentials), Save. Open it, Add Scopes: Exchange Contributor for Ecommerce, and View Environment, Runtime Manager: Read Applications, Runtime Manager: Create Applications and Runtime Manager: Manage Applications for Ecommerce, environments Sandbox and Production. Nothing else.`,
+      how: `Access Management, Connected Apps, Create App. Name ${CICD}, App acts on its own behalf (client credentials), Save. Open it, Add Scopes: Exchange Contributor for Ecommerce, and View Environment, Runtime Manager: Read Applications, Runtime Manager: Create Applications and Runtime Manager: Manage Applications for Ecommerce, environments Sandbox and Production. Nothing else.`,
       done: (s) => Boolean(p1.cicd(s)) && leastScopes(p1.cicd(s)) && pipelineMissing(s, p1.cicd(s).clientId).length === 0,
     },
     {
