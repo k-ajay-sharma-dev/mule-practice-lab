@@ -2276,6 +2276,11 @@ html:has(.lab-page) {
   .app.wide-view .sidebar {
     display: none;
   }
+  /* the room the menu gave up goes to the work area, not to an empty strip on the right */
+  .app.wide-view .content,
+  .app.wide-view .lab-page {
+    max-width: none;
+  }
 }
 .app.wide-view .problem-head {
   align-items: center;
