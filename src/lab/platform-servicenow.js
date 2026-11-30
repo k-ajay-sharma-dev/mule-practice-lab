@@ -404,7 +404,8 @@ export const cfgOf = (p = {}) => ({ instance: p['snow.instance'], auth: p['snow.
 // basic auth logs in as the user; OAuth here is the client credentials grant, which acts as the OAuth application user
 // of the Application Registry entry (lab-made: the token call and its cache are folded into each request)
 export function login(y, cfg, now) {
-  if (host(cfg?.instance) !== INSTANCE) return { ok: false, status: 0, type: 'HTTP:CONNECTIVITY', error: `Couldn't connect. The host ${host(cfg?.instance) || '(empty)'} cannot be resolved`, body: null, headers: {}, ms: 30 }
+  // the instance of this side: a Production side (platform-sides.js) has its own
+  if (host(cfg?.instance) !== (y?.instance ?? INSTANCE)) return { ok: false, status: 0, type: 'HTTP:CONNECTIVITY', error: `Couldn't connect. The host ${host(cfg?.instance) || '(empty)'} cannot be resolved`, body: null, headers: {}, ms: 30 }
   if (same(cfg.auth, 'oauth')) {
     const reg = y.oauth.find((o) => o.client_id === word(cfg.clientId))
     const u = reg && userOf(y, reg.user)

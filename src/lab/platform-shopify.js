@@ -424,7 +424,8 @@ function webOrder(y, lines, now, { email, test = false, note } = {}) {
 // ---------- the Admin API: auth, scopes, buckets ----------
 
 const callLog = (y, now, app, kind, text, status, cost) => push(y.calls, { t: now, app, kind, text: String(text).slice(0, 160), status, ...(cost !== undefined && { cost }) }, MAX_CALLS)
-const shopOk = (cfg) => word(cfg?.shop).replace(/^https:\/\//, '').replace(/\/$/, '').toLowerCase() === SHOP
+// the shop of this side: a Production side (platform-sides.js) has its own domain
+const shopOk = (cfg, y) => word(cfg?.shop).replace(/^https:\/\//, '').replace(/\/$/, '').toLowerCase() === (y?.shop ?? SHOP)
 const appByToken = (y, token) => (word(token) ? y.apps.find((a) => a.installed && a.token === word(token)) : null)
 const hasScope = (a, scope) => a.granted.includes(scope) || (scope.startsWith('read_') && a.granted.includes(scope.replace('read_', 'write_')))
 const INVALID_TOKEN = '[API] Invalid API key or access token (unrecognized login or wrong password)'
@@ -802,7 +803,7 @@ function mutate(s, y, a, f, t) {
 
 function runGraphql(s, y, cfg, query, vars, t, who) {
   const a = appByToken(y, cfg?.accessToken)
-  if (!shopOk(cfg)) return { ok: false, status: 0, ms: 3000, type: 'HTTP:CONNECTIVITY', body: null, error: `Couldn't connect. The host ${word(cfg?.shop) || '(empty)'} cannot be resolved` }
+  if (!shopOk(cfg, y)) return { ok: false, status: 0, ms: 3000, type: 'HTTP:CONNECTIVITY', body: null, error: `Couldn't connect. The host ${word(cfg?.shop) || '(empty)'} cannot be resolved` }
   if (!a) {
     callLog(y, t, who, 'GraphQL', '401 Invalid API key or access token', 401)
     return { ok: false, status: 401, ms: 120, type: 'HTTP:UNAUTHORIZED', body: { errors: INVALID_TOKEN } }
@@ -867,7 +868,7 @@ function runGraphql(s, y, cfg, query, vars, t, who) {
 
 const queryParams = (path) => Object.fromEntries(new URLSearchParams(String(path).split('?')[1] ?? ''))
 function runRest(s, y, cfg, method, path, body, t, who) {
-  if (!shopOk(cfg)) return { ok: false, status: 0, ms: 3000, type: 'HTTP:CONNECTIVITY', error: `Couldn't connect. The host ${word(cfg?.shop) || '(empty)'} cannot be resolved`, headers: {} }
+  if (!shopOk(cfg, y)) return { ok: false, status: 0, ms: 3000, type: 'HTTP:CONNECTIVITY', error: `Couldn't connect. The host ${word(cfg?.shop) || '(empty)'} cannot be resolved`, headers: {} }
   const a = appByToken(y, cfg?.accessToken)
   if (!a) {
     callLog(y, t, who, 'REST', `${method} ${path.split('?')[0]}: 401`, 401)

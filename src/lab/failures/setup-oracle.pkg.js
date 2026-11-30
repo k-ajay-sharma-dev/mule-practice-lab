@@ -4,6 +4,10 @@
 import { info, muleError, needs, warn } from '../platform-log.js'
 
 export const DB = 'brightmart-ora'
+// the Production database of the go-live (golive.lab.js part 14): a second server, chosen by the host in db.url
+export const DB_PRD = 'brightmart-ora-prd'
+export const HOST_PRD = 'ora-prd.brightmart.lab'
+const dbOf = (p) => (String(urlOf(p['db.url'])?.host ?? '').toLowerCase() === HOST_PRD ? DB_PRD : DB)
 export const NAME = 'brightmart-carrier-events-sapi'
 export const JAR = `${NAME}-1.0.0-mule-application.jar`
 export const EVENTS = 'BRIGHTMART.SHIPMENT_EVENTS'
@@ -38,7 +42,7 @@ export const PACKAGES = {
       const path = req.path.split('?')[0]
       const url = urlOf(ctx.props['db.url'])
       if (req.method === 'GET' && path === '/health') {
-        const r = url ? ctx.db.select(DB, cfg, `SELECT EVENT_ID FROM ${EVENTS} FETCH FIRST 1 ROWS ONLY`) : badUrl(ctx.props['db.url'])
+        const r = url ? ctx.db.select(dbOf(ctx.props), cfg, `SELECT EVENT_ID FROM ${EVENTS} FETCH FIRST 1 ROWS ONLY`) : badUrl(ctx.props['db.url'])
         if (!r.ok) return failed(r, el(1, 'Check database', 'select'), 503)
         return { status: 200, ms: r.ms + 6, log: [info(`Health check: SELECT on ${EVENTS} as ${String(cfg.user).toUpperCase()} answered in ${r.ms} ms`)], body: json({ status: 'UP', service: url.service ?? null, maxPoolSize: Number(cfg.maxPoolSize) || 5 }) }
       }
@@ -55,7 +59,7 @@ export const PACKAGES = {
       const id = 900000 + store.n
       const ship = Number(e.shipmentId)
       const status = String(e.status).trim().toUpperCase()
-      const r = ctx.db.transaction(DB, cfg, (tx) => {
+      const r = ctx.db.transaction(dbOf(ctx.props), cfg, (tx) => {
         const ins = tx.insert(`INSERT INTO ${EVENTS} (EVENT_ID, SHIPMENT_ID, STATUS, EVENT_AT, LOCATION) VALUES (:id, :ship, :status, SYSTIMESTAMP, :loc)`, { id, ship, status, loc: String(e.location ?? '') })
         if (!ins.ok) return { step: el(2, 'Insert event', 'insert') }
         const up = tx.update(`UPDATE ${SHIPMENTS} SET STATUS = :status WHERE SHIPMENT_ID = :ship`, { status, ship })

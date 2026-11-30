@@ -12,11 +12,12 @@ import {
 import { callsOf, DEPLOYED, estateDef, SAMPLE as ESTATE_SAMPLE, secretOf, urlKey } from '../platform-enterprise-packages.js'
 import { CHANNELS, ramlOf } from '../platform-enterprise.js'
 import { LAYER_PROPERTY } from '../platform-led.js'
+import { sideView } from '../platform-sides.js'
 import { addWorkNote, closeTicket, newTicket, playApprovers, requestApproval, setTicket, startImplement, toReview, whenText } from '../platform-release.js'
 import { app, ask, call, called, change, OPS } from '../platform-kit.js'
 import { loginsOf, newOracle, newSqlServer, runSql, serverOf, tablesOf, usersOf } from '../platform-db.js'
 import { ADMIN_ROLES as SF_ADMIN_ROLES, ADMIN_USER as SF_ADMIN_USER, brightmartOrders, countOf as sfCountOf, formatAt, newSnowflake, publicKeyOf, runWorksheet, script as snowflakeScript, stageAt } from '../platform-snowflake.js'
-import { DB as ORA_DB, EVENTS as ORA_EVENTS, NAME as ORA_APP, SHIPMENTS as ORA_SHIPMENTS, urlOf as oraUrlOf } from './setup-oracle.pkg.js'
+import { DB as ORA_DB, DB_PRD as ORA_DB_PRD, EVENTS as ORA_EVENTS, HOST_PRD as ORA_HOST_PRD, NAME as ORA_APP, SHIPMENTS as ORA_SHIPMENTS, urlOf as oraUrlOf } from './setup-oracle.pkg.js'
 import { STOCK_APP, STOCK_FLOW, STOCK_JAR } from './snowflake-setup.pkg.js'
 import { addAcl, authorized as kafkaAuthorized, createTopic, lagOf as kafkaLagOf, newCluster, newKafka, produceMessage, registerSchema } from '../platform-kafka.js'
 import { ackModeOf as kafkaAckModeOf, acksOf as kafkaAcksOf, BOOTSTRAP as K_BOOTSTRAP, CLUSTER as K_CLUSTER, clusterOf as kafkaClusterOf, CONSUMER as K_CONSUMER, CONSUMER_PW as K_CONSUMER_PW, CONSUMER_USER as K_CONSUMER_USER, DLT as K_DLT, GROUP as K_GROUP, keyed as kafkaKeyed, PRODUCER as K_PRODUCER, PRODUCER_PW as K_PRODUCER_PW, PRODUCER_USER as K_PRODUCER_USER, resetOf as kafkaResetOf, TOPIC as K_TOPIC } from './setup-kafka.pkg.js'
@@ -68,7 +69,7 @@ import { addressOf as shpAddressOf, API_VERSION as SHP_API_VERSION, createApp as
 import { BRIDGE as SHP_BRIDGE, BRIDGE_JAR as SHP_BRIDGE_JAR, BRIDGE_PATH as SHP_BRIDGE_PATH, ORDER_API as SHP_ORDER_API } from './shopify-setup.pkg.js'
 import {
   addPublicKey as addEpicPublicKey, ALGS as EPIC_ALGS, BASE as EPIC_BASE, createBackendApp, generateKeyPair, KEYSTORE_PASSWORD as EPIC_KEYSTORE_PASSWORD, keyOf as epicKeyOf, MAX_EXP as EPIC_MAX_EXP, newEpic, obsOf as epicObsOf, patientByMrn as epicPatientByMrn,
-  publicKeysOf as epicPublicKeysOf, seedApp as seedEpicApp, seedKey as seedEpicKey, setAppScopes as setEpicAppScopes, TOKEN_URL as EPIC_TOKEN_URL,
+  PROD_BASE as EPIC_PROD_BASE, PROD_TOKEN_URL as EPIC_PROD_TOKEN_URL, publicKeysOf as epicPublicKeysOf, seedApp as seedEpicApp, seedKey as seedEpicKey, setAppScopes as setEpicAppScopes, TOKEN_URL as EPIC_TOKEN_URL,
 } from '../platform-epic.js'
 import { PATIENT_SYNC as EPIC_SYNC, SYNC_FLOW as EPIC_SYNC_FLOW } from './epic-setup.pkg.js'
 import { createInterface, LIS_HOST as HL7_LIS_HOST, LIS_PORT as HL7_LIS_PORT, MULE_HOST as HL7_MULE_HOST, newHl7, newInterface, newLis, PATIENTS as HL7_PATIENTS, sendTest, startInterface, TEST_MRN as HL7_TEST_MRN } from '../platform-hl7.js'
@@ -79,7 +80,7 @@ import {
 } from '../platform-aws.js'
 import { POD_BRIDGE as AWS_BRIDGE, POD_JAR as AWS_POD_JAR, POD_SAMPLE as AWS_POD_SAMPLE } from './aws-setup.pkg.js'
 import { addAlert, addIndex, addToken, defaultObservability, fill as fillObservability, log4jTemplate, runSearch, setHecGlobal } from '../platform-observability.js'
-import { FLOW as KV_FLOW, NAME as KV_APP, OLD_PASSWORD as KV_PASSWORD } from './setup-key-vault.pkg.js'
+import { FLOW as KV_FLOW, NAME as KV_APP, NEW_PASSWORD as KV_NEW_PASSWORD, OLD_PASSWORD as KV_PASSWORD } from './setup-key-vault.pkg.js'
 
 const DOCS = 'https://docs.mulesoft.com/'
 const LEAD = 'Lena Dorsey, integration lead'
@@ -185,7 +186,7 @@ const INDEX = 'mule'
 const HEC_TOKEN = 'mule-golive'
 
 const PLAN = [
-  'Hello, welcome to the Brightmart go-live. We bring the whole integration landscape live one part a day, in fourteen parts:',
+  'Hello, welcome to the Brightmart go-live. We bring the whole integration landscape live one part a day, in sixteen parts:',
   '1. Foundations: the team and its rights, the login of the release pipeline, the key vault and log forwarding to Splunk.',
   '2. Databases: SQL Server, Oracle and Snowflake.',
   '3. Messaging: Kafka, Anypoint MQ, ActiveMQ and Azure Service Bus.',
@@ -198,7 +199,7 @@ const PLAN = [
   '10. The test run with QA.',
   '11 and 12. Wave 1 to Production: the web shop and every API it calls, the smoke test and the sign-off.',
   '13. Wave 2 to Production: the mobile app, the store tablets, the partners and the suppliers.',
-  '14. Wave 2 to Production: the system integrations of parts 2 to 7.',
+  '14 to 16. Wave 2 to Production: the system integrations of parts 1 to 7, over three days.',
   `Today, part 1. Every application lives in the business group Ecommerce. Invite ${DEV}, our new integration developer (business group Ecommerce), and put her in a team called ${TEAM}: she builds and deploys in Sandbox and may only read Production. Nobody deploys to Production by hand: the release pipeline ${PIPELINE} does, with its own connected app ${CICD}, never a person's login. Its first run must be green.`,
   `The database team wants the password of ${KV_APP} in the key vault ${VAULT} as ${KV_SECRET} (practice value ${KV_PASSWORD}). The app registration is ${KV_CLIENT} with the client secret ${KV_CLIENT_SECRET}, and it reads the secret over HTTPS on each run.`,
   `Security wants every app log in Splunk: an index ${INDEX}, the HTTP Event Collector on, one token ${HEC_TOKEN} that writes only to ${INDEX}, and an alert on ERROR lines to ${OPS}. Deployment failures in Sandbox go to ${OPS} as well.`,
@@ -260,10 +261,10 @@ const part1 = {
   group: 'Brightmart go-live',
   title: 'Go-live part 1: foundations, access, secrets and logs',
   minutes: 45,
-  scenario: `Brightmart takes its whole integration landscape live, and you lead the go-live. Nothing is set up in Anypoint yet. Today is part 1 of 14: the people and their rights, the login of the release pipeline, the key vault for passwords and the forwarding of every log to Splunk. Everything after this builds on it. The Inbox has the plan from ${LEAD}.`,
+  scenario: `Brightmart takes its whole integration landscape live, and you lead the go-live. Nothing is set up in Anypoint yet. Today is part 1 of 16: the people and their rights, the login of the release pipeline, the key vault for passwords and the forwarding of every log to Splunk. Everything after this builds on it. The Inbox has the plan from ${LEAD}.`,
   start: part1Start,
   steps: [
-    { title: 'Read the go-live plan', how: 'Open the Inbox from the menu under Lab tools. The plan lists the fourteen parts, the team, the pipeline, the vault and the logging rules.', done: (s) => Boolean(s.seen.inbox) },
+    { title: 'Read the go-live plan', how: 'Open the Inbox from the menu under Lab tools. The plan lists the sixteen parts, the team, the pipeline, the vault and the logging rules.', done: (s) => Boolean(s.seen.inbox) },
     {
       title: `Invite ${DEV}`,
       how: `Access Management from the console menu, Users, Invite Users. Username ${DEV}, Name Ines Park, Business group Ecommerce.`,
@@ -3266,4 +3267,823 @@ const part13 = {
   answers: { 1: 1, 3: 1, 12: 1 },
 }
 
-export const LABS = [part1, part2, part3, part4, part5, part6, part7, part8, part9, part10, part11, part12, part13]
+// ---------- parts 14 to 16: wave 2, the system integrations ----------
+
+// The integration apps of parts 1 to 7 go to Production under one change over three days. The system teams own the
+// Production side of their systems and hand over what the apps need; the integration team owns its own Anypoint MQ
+// queues, the Kafka ACLs of its users, the access of its apps to the vaults and its Service Bus policies.
+const INT_APPS = [KV_APP, ORA_APP, STOCK_APP, K_PRODUCER, K_CONSUMER, MQ_APP, AMQ_APP, SB_APP, SFTP_APP, FTP_APP, BLOB_APP, FILES_APP, SF_APP, SAP_BRIDGE, MAIL_APP, B2B_APP, WD_FEED, SN_WMS, G_BRIDGE, SHP_ORDER_API, SHP_BRIDGE, EPIC_SYNC, HL7_INTAKE, AWS_BRIDGE]
+const I_START = at(15, 8, 45)
+const I_END = at(17, 18, 0)
+const I_SHORT = 'Brightmart go-live wave 2: the system integrations to Production'
+const I_PLANS = {
+  impl: 'Day 1: the data and messaging integrations (key vault, Oracle, Snowflake, Kafka, Anypoint MQ, ActiveMQ, Service Bus). Day 2: files, Salesforce, SAP, mail and EDI. Day 3: Workday, ServiceNow, Dynamics, Shopify, Epic, HL7 and AWS. Each app: what the integration team owns in Production, the deploy with the Production values from the handover of the system team, one test record followed into the system, and the alert of its owner.',
+  test: 'One test record per integration in Production, made with the test data the system teams agreed (test shipment, test event, test refund, test pickup, test file, test order, test patient). Each one is found in the target system and removed or marked by its owner afterwards.',
+  backout: 'Stop the Production app of the integration that fails. The Sandbox apps and the old jobs keep running until the owner signs off its integration, so nothing is lost. Each app is backed out on its own within 60 minutes.',
+}
+const p14 = {}
+p14.ticket = (s) => (s.release?.tickets ?? []).find((t) => t.env === PRD && t.short.trim() && t.type === 'Normal' && INT_APPS.every((n) => t.cis.includes(n)))
+p14.planned = (s) => {
+  const t = p14.ticket(s)
+  return Boolean(t) && t.risk === 'High' && ['impl', 'test', 'backout'].every((k) => String(t[k] ?? '').trim().length >= 20) && t.start !== null && t.start <= at(15, 9, 0) && t.end >= I_END && Number(t.rollbackMinutes) > 0 && Number(t.rollbackMinutes) <= 120
+}
+p14.state = (s, ...states) => p14.planned(s) && states.includes(p14.ticket(s).state)
+p14.open = (s) => p14.state(s, 'Implement', 'Review', 'Closed')
+const prdApp = (s, name) => appIn(s, name, PRD)
+// the app runs in Production with exactly these plain and protected values
+p14.config = (s, name, props, secrets = {}) => {
+  const a = prdApp(s, name)
+  return a?.status === 'Running' && Object.entries(props).every(([k, v]) => String(a.props?.[k] ?? '') === String(v)) && Object.entries(secrets).every(([k, v]) => a.secrets?.[k] === v && a.props?.[k] === undefined)
+}
+// what the step shows: the Production values of one app, as the handover lists them
+const prdSheet = (name, props, secrets = {}) => [`# ${name}`, ...Object.entries(props).map(([k, v]) => `${k}=${v}`), '# protected', ...Object.entries(secrets).map(([k, v]) => `${k}=${v}`)].join('\n')
+const tested = (s, name, done = (st, id) => (st.done ?? []).includes(id)) => {
+  const st = prdApp(s, name)?.store ?? {}
+  return (st.test ?? []).length > 0 && st.test.every((id) => done(st, id))
+}
+const prdAlerted = (s, name, to) => s.monAlerts.some((x) => x.enabled && x.env === PRD && x.resource === 'Application' && x.name_ === name && x.metric === 'Message Error Count' && String(x.recipients ?? '').toLowerCase().includes(to))
+const prdDeploy = (s, name, props, secrets, extra) => deploy({ ...s, env: PRD }, name, props, secrets, extra)
+
+// ---------- part 14: data and messaging ----------
+
+const VAULT_PRD = 'brightmart-kv-prd'
+const KV_PRD = { props: { 'kv.name': VAULT_PRD, 'kv.secret.name': KV_SECRET, 'kv.client.id': 'lab-app-registration-0078', 'db.host': 'orders-db-prd.brightmart.lab', 'db.name': 'OrderHistory' }, secrets: { 'kv.client.secret': 'lab-practice-client-secret-78' } }
+const ORA_PRD_URL = `jdbc:oracle:thin:@//${ORA_HOST_PRD}:1521/BRIGHTMARTPDB`
+const ORA_PRD = { props: { 'db.url': ORA_PRD_URL, 'db.user': ORA_USER, 'db.pool.max': '5', 'db.queryTimeout': '5' }, secrets: { 'db.password': 'Track-Prd-2026' } }
+const SFP = { db: 'BRIGHTMART_DW_PRD', wh: 'STOCK_PRD_WH', role: 'STOCK_LOADER_PRD', user: 'MULE_STOCK_PRD', key: 'lab-only-private-key-stock-prd' }
+const SFP_TABLE = `${SFP.db}.${SF_SC}.STOCK_LEVELS`
+const SFP_FORMAT = `${SFP.db}.${SF_SC}.CSV_STOCK`
+const SFP_STAGE = `${SFP.db}.${SF_SC}.STOCK_STAGE`
+const SFP_SCRIPT = [
+  `CREATE WAREHOUSE ${SFP.wh} WITH WAREHOUSE_SIZE = 'XSMALL' AUTO_SUSPEND = 60 AUTO_RESUME = TRUE INITIALLY_SUSPENDED = TRUE;`,
+  `CREATE FILE FORMAT ${SFP_FORMAT} TYPE = CSV SKIP_HEADER = 1; CREATE STAGE ${SFP_STAGE} FILE_FORMAT = (FORMAT_NAME = '${SFP_FORMAT}');`,
+  `CREATE ROLE ${SFP.role}; GRANT USAGE ON WAREHOUSE ${SFP.wh} TO ROLE ${SFP.role}; GRANT USAGE ON DATABASE ${SFP.db} TO ROLE ${SFP.role}; GRANT USAGE ON SCHEMA ${SFP.db}.${SF_SC} TO ROLE ${SFP.role};`,
+  `GRANT SELECT, INSERT ON TABLE ${SFP_TABLE} TO ROLE ${SFP.role}; GRANT READ, WRITE ON STAGE ${SFP_STAGE} TO ROLE ${SFP.role}; GRANT USAGE ON FILE FORMAT ${SFP_FORMAT} TO ROLE ${SFP.role};`,
+  `CREATE USER ${SFP.user} TYPE = SERVICE DEFAULT_ROLE = ${SFP.role} DEFAULT_WAREHOUSE = ${SFP.wh} RSA_PUBLIC_KEY = '${publicKeyOf(SFP.key)}'; GRANT ROLE ${SFP.role} TO USER ${SFP.user};`,
+].join('\n')
+const STOCK_PRD = { props: { 'snowflake.account': 'brightmart-dw', 'snowflake.user': SFP.user, 'snowflake.role': SFP.role, 'snowflake.warehouse': SFP.wh, 'snowflake.database': SFP.db, 'snowflake.schema': SF_SC, 'snowflake.stage': 'STOCK_STAGE' }, secrets: { 'snowflake.privateKey': SFP.key } }
+const K_CLUSTER_PRD = 'brightmart-events-prd'
+const K_BOOTSTRAP_PRD = [1, 2, 3].map((n) => `kafka-${n}.${K_CLUSTER_PRD}.lab:9092`).join(',')
+const K_PW_PRD = { producer: 'oa-prd-26', consumer: 'wh-prd-26' }
+const K_PRD = {
+  producer: { props: { 'kafka.bootstrapServers': K_BOOTSTRAP_PRD, 'kafka.topic': K_TOPIC, 'kafka.username': K_PRODUCER_USER, 'kafka.acks': 'ALL', 'kafka.key': '#[payload.orderId]' }, secrets: { 'kafka.password': K_PW_PRD.producer } },
+  consumer: { props: { 'kafka.bootstrapServers': K_BOOTSTRAP_PRD, 'kafka.topic': K_TOPIC, 'kafka.groupId': K_GROUP, 'kafka.username': K_CONSUMER_USER, 'kafka.ackMode': 'MANUAL', 'kafka.autoOffsetReset': 'EARLIEST', 'kafka.dlt': K_DLT }, secrets: { 'kafka.password': K_PW_PRD.consumer } },
+}
+const K_ACLS = [[K_PRODUCER_USER, 'TOPIC', K_TOPIC, 'WRITE'], [K_CONSUMER_USER, 'TOPIC', K_TOPIC, 'READ'], [K_CONSUMER_USER, 'GROUP', K_GROUP, 'READ'], [K_CONSUMER_USER, 'TOPIC', K_DLT, 'WRITE']]
+const MQ_QUEUE_PRD = `${MQ_QUEUE}-prd`
+const MQ_DLQ_PRD = `${MQ_QUEUE}-prd-dlq`
+const MQ_CLIENT_PRD = 'returns-refund-prd'
+const AMQ_PRD = 'brightmart-amq-prd'
+const AMQ_URL_PRD = `failover:(tcp://amq1-prd.brightmart.lab:61616,tcp://amq2-prd.brightmart.lab:61616)?randomize=false&jms.prefetchPolicy.queuePrefetch=1`
+const AMQ_CFG_PRD = { props: { 'jms.url': AMQ_URL_PRD, 'jms.user': AMQ_USER, 'jms.queue': AMQ_QUEUE, 'jms.maxRedelivery': '3', 'jms.transactionalAction': 'ALWAYS_BEGIN' }, secrets: { 'jms.password': 'Refunds-Prd-2026' } }
+const SB_NS_PRD = 'brightmart-bus-prd'
+const DBA = 'dba-team@brightmart.example'
+
+const p14m = {}
+p14m.since = at(15, 0)
+p14m.kv = (s) => p14.config(s, KV_APP, KV_PRD.props, KV_PRD.secrets) && (prdApp(s, KV_APP)?.store?.runs ?? 0) > 0
+p14m.oraRows = (s) => (serverOf(s, ORA_DB_PRD) ? tablesOf(serverOf(s, ORA_DB_PRD))[ORA_EVENTS]?.rows : null) ?? []
+p14m.ora = (s) => p14.config(s, ORA_APP, ORA_PRD.props, ORA_PRD.secrets) && p14m.oraRows(s).length > 0
+p14m.stock = (s) => p14.config(s, STOCK_APP, STOCK_PRD.props, STOCK_PRD.secrets) && (s.snowflake?.copies ?? []).some((c) => c.user === SFP.user && c.table === SFP_TABLE && c.loaded > 0) && sfCountOf(s.snowflake, SFP_TABLE) > 0
+p14m.cluster = (s) => s.kafka?.clusters?.[K_CLUSTER_PRD]
+p14m.can = (s, user, resource, name, op) => Boolean(p14m.cluster(s)) && kafkaAuthorized(p14m.cluster(s), `User:${user}`, resource, name, op)
+p14m.acls = (s) => {
+  const c = p14m.cluster(s)
+  const wide = (c?.acls ?? []).some((a) => a.permission === 'ALLOW' && (a.operation === 'ALL' || a.name === '*' || a.principal === 'User:*' || a.resource === 'CLUSTER'))
+  return Boolean(c) && !wide && K_ACLS.every(([u, r, n, o]) => p14m.can(s, u, r, n, o)) && !p14m.can(s, K_PRODUCER_USER, 'TOPIC', K_TOPIC, 'READ')
+}
+p14m.kafka = (s) => {
+  const lag = p14m.cluster(s) ? kafkaLagOf(p14m.cluster(s), K_TOPIC, K_GROUP) : null
+  const done = new Set(prdApp(s, K_CONSUMER)?.store?.done ?? [])
+  const sent = prdApp(s, K_PRODUCER)?.store?.test ?? []
+  return p14.config(s, K_PRODUCER, K_PRD.producer.props, K_PRD.producer.secrets) && p14.config(s, K_CONSUMER, K_PRD.consumer.props, K_PRD.consumer.secrets) && sent.length > 0 && sent.every((id) => done.has(id)) && Boolean(lag?.ok) && lag.total === 0
+}
+p14m.mqClient = (s) => mqClientApps(s, PRD).find((c) => c.name === MQ_CLIENT_PRD && !c.auto)
+p14m.mqQueues = (s) => {
+  const q = s.queues.find((x) => x.name === MQ_QUEUE_PRD)
+  const d = s.queues.find((x) => x.name === MQ_DLQ_PRD)
+  return Boolean(q && d) && !mqIsFifo(q) && q.dlq === MQ_DLQ_PRD && q.attempts === MQ_ATTEMPTS
+}
+p14m.mq = (s) => {
+  const c = p14m.mqClient(s)
+  return Boolean(c) && p14m.mqQueues(s) && p14.config(s, MQ_APP, { 'mq.url': MQ_URL, 'mq.queue': MQ_QUEUE_PRD }, { 'mq.clientId': c.clientId, 'mq.clientSecret': c.clientSecret }) && tested(s, MQ_APP)
+}
+p14m.amq = (s) => p14.config(s, AMQ_APP, AMQ_CFG_PRD.props, AMQ_CFG_PRD.secrets) && tested(s, AMQ_APP) && (brokerOf(s, AMQ_PRD)?.queues?.[AMQ_QUEUE]?.messages.length ?? 1) === 0
+p14m.sbq = (s) => namespaceOf(s, SB_NS_PRD)?.queues?.[SB_QUEUE]
+p14m.sbPolicies = (s) => ['Send', 'Listen'].every((c, i) => sbEntityPoliciesOf(p14m.sbq(s)).find((p) => p.name === [SB_SEND, SB_LISTEN][i])?.claims.join() === c)
+p14m.sb = (s) => {
+  const a = prdApp(s, SB_APP)
+  const strings = (name) => ['primary', 'secondary'].map((w) => sbEntityConnectionString(s, SB_NS_PRD, SB_QUEUE, name, w))
+  return p14m.sbPolicies(s) && p14.config(s, SB_APP, { 'sb.queue': SB_QUEUE }) && strings(SB_SEND).includes(a.secrets?.['sb.sendConnectionString']) && strings(SB_LISTEN).includes(a.secrets?.['sb.listenConnectionString']) && tested(s, SB_APP, (st, id) => st.notified?.[id] === 1)
+}
+const P14_OWNERS = [[KV_APP, DBA], [ORA_APP, LOGISTICS], [STOCK_APP, SUPPLY_DATA], [K_CONSUMER, WAREHOUSE_ONCALL], [MQ_APP, RETURNS_SUPPORT], [AMQ_APP, FINANCE_INT], [SB_APP, STORES_ONCALL]]
+
+function part14Start() {
+  const s = nextDay(solvedOf(part13), 15, {
+    logs: 0,
+    keepMail: 1,
+    mail: [
+      {
+        subject: 'Go-live part 14: day 1 of the integrations, data and messaging',
+        body: [
+          `Good morning. The channels of wave 2 run in Production. Now the ${INT_APPS.length} integration apps of parts 1 to 7, over three days under one change. Open a Normal change "${I_SHORT}" with risk High (customer, payment and patient data move), the plans below, the window ${whenText(I_START)} to ${whenText(I_END)}, a rollback window of 60 minutes and the ${INT_APPS.length} apps as configuration items: ${INT_APPS.join(', ')}.`,
+          `Implementation plan: ${I_PLANS.impl}`,
+          `Test plan: ${I_PLANS.test}`,
+          `Backout plan: ${I_PLANS.backout}`,
+          `The system teams built their Production side last week. Key vault ${VAULT_PRD}: the DBAs stored ${KV_SECRET}, the app registration of Production is lab-app-registration-0078. Oracle ${ORA_DB_PRD} on ${ORA_HOST_PRD}: ${ORA_USER} with its grants, password Track-Prd-2026. Snowflake: the database ${SFP.db} with the table ${SFP_TABLE}; the rest of the loader objects are ours, with the key ${SFP.key}. Kafka ${K_CLUSTER_PRD}: the topic, the dead letter topic, the schema and the SCRAM users (${K_PRODUCER_USER} ${K_PW_PRD.producer}, ${K_CONSUMER_USER} ${K_PW_PRD.consumer}), no ACLs. ActiveMQ ${AMQ_PRD}: the queue with its own dead letter queue and ${AMQ_USER} (Refunds-Prd-2026) with read and write on it. Service Bus ${SB_NS_PRD}: the queue ${SB_QUEUE}, no policies.`,
+          `Ours today: the access of ${KV_APP} to ${VAULT_PRD}, the Snowflake loader objects, the Kafka ACLs, the Anypoint MQ queue ${MQ_QUEUE_PRD} with ${MQ_DLQ_PRD} and its client app ${MQ_CLIENT_PRD} (Anypoint MQ keeps one namespace here, so the Production queues carry -prd), and the Service Bus policies. Then each app with the values of Production, one test record, and the alert of its owner in Production.`,
+          'Lena',
+        ].join('\n\n'),
+      },
+    ],
+  })
+  // the Production sides the system teams handed over
+  const clock = s.clock
+  s.systems.vaults[VAULT_PRD] = newVault(VAULT_PRD)
+  let n = addSecretVersion(s, VAULT_PRD, KV_SECRET, KV_NEW_PASSWORD, { contentType: 'password' })
+  n.databases.servers[ORA_DB_PRD] = newOracle(ORA_DB_PRD, { host: ORA_HOST_PRD })
+  n = runSql(n, ORA_DB_PRD, `CREATE TABLE ${ORA_EVENTS} (EVENT_ID NUMBER(12) PRIMARY KEY, SHIPMENT_ID NUMBER(12) NOT NULL REFERENCES ${ORA_SHIPMENTS} (SHIPMENT_ID), STATUS VARCHAR2(16) NOT NULL, EVENT_AT TIMESTAMP WITH TIME ZONE, LOCATION VARCHAR2(80))`).state
+  n = runSql(n, ORA_DB_PRD, `CREATE USER ${ORA_USER} IDENTIFIED BY "${ORA_PRD.secrets['db.password']}" PROFILE APP_USERS;\nGRANT CREATE SESSION TO ${ORA_USER};\nGRANT SELECT, INSERT ON ${ORA_EVENTS} TO ${ORA_USER};\nGRANT SELECT, UPDATE ON ${ORA_SHIPMENTS} TO ${ORA_USER};`).state
+  snowflakeScript(n.snowflake, `CREATE DATABASE ${SFP.db}; CREATE SCHEMA ${SFP.db}.${SF_SC}; CREATE TABLE ${SFP_TABLE} (SKU VARCHAR(20), WAREHOUSE_CODE VARCHAR(10), QTY NUMBER(10,0), SNAPSHOT_AT TIMESTAMP_NTZ);`, clock)
+  n.kafka.clusters[K_CLUSTER_PRD] = newCluster(K_CLUSTER_PRD, 3, { authorizer: true, scram: { admin: 'admin-prd-lab-26', [K_PRODUCER_USER]: K_PW_PRD.producer, [K_CONSUMER_USER]: K_PW_PRD.consumer } })
+  n = createTopic(n, K_CLUSTER_PRD, { name: K_TOPIC, partitions: 6, replicationFactor: 3, config: { 'min.insync.replicas': '2', 'retention.ms': K_RETENTION } }).state
+  n = createTopic(n, K_CLUSTER_PRD, { name: K_DLT, partitions: 1, replicationFactor: 3, config: {} }).state
+  n = registerSchema(n, K_CLUSTER_PRD, K_SUBJECT, K_SCHEMA).state
+  const base = classicBroker(clock)
+  const node = (name, role) => ({ name, host: `${name}-prd.brightmart.lab`, aliases: [], port: 61616, web: 8161, role, up: true, since: clock, downUntil: null })
+  n.jms.brokers[AMQ_PRD] = classicBroker(clock, {
+    name: AMQ_PRD,
+    nodes: [node('amq1', 'master'), node('amq2', 'slave')],
+    users: { admin: { password: 'admin-prd-lab', groups: ['admins'] }, [AMQ_USER]: { password: AMQ_CFG_PRD.secrets['jms.password'], groups: [AMQ_GROUP] } },
+    auth: [...base.auth.filter((e) => e.read === 'admins'), { type: 'queue', match: AMQ_QUEUE, read: AMQ_GROUP, write: AMQ_GROUP, admin: '' }],
+    config: { ...base.config, policies: [{ match: AMQ_QUEUE, strategy: 'individual', queuePrefix: 'DLQ.', useQueueForQueueMessages: true, memoryLimit: 0 }] },
+    history: [{ t: clock, text: `Broker ${AMQ_PRD} started on amq1. amq2 waits for the lock on the shared store.` }],
+  })
+  n = createDestination(n, AMQ_PRD, 'queue', AMQ_QUEUE).state
+  n.serviceBus.namespaces[SB_NS_PRD] = newSbNamespace(SB_NS_PRD, clock)
+  n = createSbQueue(n, SB_NS_PRD, { name: SB_QUEUE, lockMs: MINUTE, maxDelivery: 5, ttlMs: 14 * SB_TIME.DAY, dupDetect: true, dupWindowMs: 60 * MINUTE, maxSizeMb: 1024, sessions: false, dlOnExpire: false })
+  return { ...n, env: 'Sandbox', clock }
+}
+
+const part14 = {
+  id: 'p-golive-14',
+  group: 'Brightmart go-live',
+  title: 'Go-live part 14: the integrations in Production, data and messaging',
+  minutes: 70,
+  scenario: `Day 1 of three for the integrations of wave 2. Open the change for all ${INT_APPS.length} integration apps, then move the data and messaging ones to Production: the key vault sync, the Oracle carrier events, the Snowflake stock loader, the Kafka producer and consumer, the Anypoint MQ refunds, the ActiveMQ ledger and the Service Bus pickups. The system teams built their side; you add what the integration team owns, deploy with the Production values and follow one test record into each system.`,
+  start: () => part14Start(),
+  steps: [
+    { title: 'Read the handover', how: 'Open the Inbox from the menu under Lab tools. Note the change, what each system team built, and what is ours.', done: (s) => Boolean(s.seen.inbox) },
+    ask(
+      'Who builds the Production side',
+      'Why do the system teams build the Production side of their systems, and not the integration team that built Sandbox?',
+      [
+        'The integration team has no time',
+        'Separation of duties. The owner of a system decides who gets in and with what rights, keeps its Production credentials and audits them. The integration team asks for exactly what its app needs and gets values it never chose, so one person cannot both grant and use the access to customer data',
+        'Production systems cannot be changed by Mule',
+        'Sandbox and Production are the same system',
+      ],
+      1,
+      'In Production the owner of the data controls access. The handover lists what was made, and the integration team proves it works with one test record without asking for more.',
+    ),
+    {
+      title: 'Open the change of the integrations',
+      how: `Change and release, Change board, New change. Type Normal, Risk High, Short description "${I_SHORT}", the three plans from the mail, Planned start ${whenText(I_START)}, Planned end ${whenText(I_END)}, Rollback window (minutes) 60, Configuration items the list below. Save, Request approval, Run the approvers (lab), Start implementation.`,
+      code: INT_APPS.join(', '),
+      done: (s) => p14.open(s),
+    },
+    {
+      title: `Key vault: ${KV_APP} in Production`,
+      how: `Azure Key Vault, ${VAULT_PRD}, Access policies: ${KV_APP} with Get on secrets only. Then Runtime Manager in Production, Deploy application ${KV_APP} with the values below (the line under # protected as a protected property). Schedules, history-sync-flow, Run: the log says Got ${KV_SECRET} and Copied.`,
+      code: prdSheet(KV_APP, KV_PRD.props, KV_PRD.secrets),
+      done: (s) => p14.open(s) && p14m.kv(s),
+    },
+    {
+      title: `Oracle: ${ORA_APP} and a test event`,
+      how: `Production, Deploy application ${ORA_APP} with the values below. API client in Production, POST /tracking-events with the test event of the carrier: 201. Databases, ${ORA_DB_PRD}, query ${ORA_EVENTS}: the new row.`,
+      code: `${prdSheet(ORA_APP, ORA_PRD.props, ORA_PRD.secrets)}\n\n# test event\n${ORA_EVENT}`,
+      done: (s) => p14.open(s) && p14m.ora(s),
+    },
+    {
+      title: 'Snowflake: the loader objects of Production',
+      how: `Snowflake, Worksheets, as ACCOUNTADMIN: run the script below. It is the script of part 2 on the Production database ${SFP.db}, with its own warehouse, role and service user, and the public key of the Production key.`,
+      code: SFP_SCRIPT,
+      done: (s) => Boolean(s.snowflake?.users?.[SFP.user]) && Boolean(s.snowflake?.roles?.[SFP.role]) && Boolean(s.snowflake?.warehouses?.[SFP.wh]),
+    },
+    {
+      title: `Snowflake: ${STOCK_APP} loads a snapshot`,
+      how: `Production, Deploy application ${STOCK_APP} with the values below. Schedules, ${STOCK_FLOW}, Run. Snowflake, Copy History: the rows went into ${SFP_TABLE} as ${SFP.user}.`,
+      code: prdSheet(STOCK_APP, STOCK_PRD.props, STOCK_PRD.secrets),
+      done: (s) => p14.open(s) && p14m.stock(s),
+    },
+    ask(
+      'One account, two databases',
+      `Snowflake has one account for Sandbox and Production here. What keeps ${STOCK_APP} of Sandbox away from the data of Production?`,
+      [
+        'Nothing, one account is one environment',
+        `The role. ${SF_ROLE} has grants only on ${SF_DB} and ${SFP.role} only on ${SFP.db}, each with its own user, key and warehouse. A Sandbox key cannot load into Production because its role sees no Production object, and the warehouses bill each environment on its own`,
+        'The warehouse size',
+        'Snowflake blocks writes from Sandbox apps',
+      ],
+      1,
+      'Inside one account the environments are split by role based access control: one database, warehouse, role and service user per environment, and no role that reaches both.',
+    ),
+    {
+      title: 'Kafka: the ACLs in Production',
+      how: `Kafka, ${K_CLUSTER_PRD}, ACLs: the four of part 3, on the Production cluster. ACLs are not copied between clusters.`,
+      code: K_ACLS.map(([u, r, nm, o]) => `User:${u} ${r} ${nm} ${o} ALLOW`).join('\n'),
+      done: p14m.acls,
+    },
+    {
+      title: 'Kafka: the producer and the consumer with a test event',
+      how: `Production, Deploy application ${K_PRODUCER} and ${K_CONSUMER} (3 replicas) with the values below. Move the clock 2 minutes, then API client, ${K_PRODUCER}, POST /orders/test-events?count=1. Move the clock 2 minutes: the consumer has it and the lag of ${K_GROUP} on ${K_CLUSTER_PRD} is 0.`,
+      code: `${prdSheet(K_PRODUCER, K_PRD.producer.props, K_PRD.producer.secrets)}\n\n${prdSheet(K_CONSUMER, K_PRD.consumer.props, K_PRD.consumer.secrets)}`,
+      done: (s) => p14.open(s) && p14m.kafka(s),
+    },
+    {
+      title: 'Anypoint MQ: the queues and the client app of Production',
+      how: `Switch to Production. MQ, Queues: ${MQ_DLQ_PRD} (standard), then ${MQ_QUEUE_PRD} (standard) with the dead letter queue ${MQ_DLQ_PRD} after ${MQ_ATTEMPTS} deliveries. Client Apps: ${MQ_CLIENT_PRD}.`,
+      done: (s) => p14m.mqQueues(s) && Boolean(p14m.mqClient(s)),
+    },
+    {
+      title: `Anypoint MQ: ${MQ_APP} with a test refund`,
+      how: `Production, Deploy application ${MQ_APP}: mq.url ${MQ_URL}, mq.queue ${MQ_QUEUE_PRD}, and as protected properties mq.clientId and mq.clientSecret of ${MQ_CLIENT_PRD}. API client, POST /returns/test?count=1. Move the clock 2 minutes: the refund is booked.`,
+      done: (s) => p14.open(s) && p14m.mq(s),
+    },
+    {
+      title: `ActiveMQ: ${AMQ_APP} with a test refund`,
+      how: `Production, Deploy application ${AMQ_APP} with the values below: the failover URL of both Production nodes. API client, POST /refunds/test?count=1. Move the clock 1 minute: ${AMQ_QUEUE} on ${AMQ_PRD} is empty again.`,
+      code: prdSheet(AMQ_APP, AMQ_CFG_PRD.props, AMQ_CFG_PRD.secrets),
+      done: (s) => p14.open(s) && p14m.amq(s),
+    },
+    {
+      title: `Service Bus: the policies and ${SB_APP}`,
+      how: `Azure Service Bus, ${SB_NS_PRD}, ${SB_QUEUE}, Shared access policies: ${SB_SEND} with Send only and ${SB_LISTEN} with Listen only. Production, Deploy application ${SB_APP}: sb.queue ${SB_QUEUE}, and as protected properties the primary connection strings of both policies. API client, POST /pickups/test?count=1. Move the clock 2 minutes: the store was told once.`,
+      done: (s) => p14.open(s) && p14m.sb(s),
+    },
+    {
+      title: 'Alert the owners in Production',
+      how: `Production, Monitoring, Alerts, Create Alert per app: Resource Application, Metric Message Error Count, Above 0 for 1 minute, Severity High. ${P14_OWNERS.map(([nm, to]) => `${nm} to ${to}`).join(', ')}.`,
+      done: (s) => P14_OWNERS.every(([nm, to]) => prdAlerted(s, nm, to)),
+    },
+    {
+      title: 'Write day 1 in the change',
+      how: 'Change board, the change of the integrations, Work notes: the data and messaging integrations live in Production, each test record found in its system. Post.',
+      done: (s) => (p14.ticket(s)?.notes ?? []).some((x) => x.who === 'You' && x.t >= p14m.since && /messaging|data/i.test(x.text) && /live|production/i.test(x.text)),
+    },
+  ],
+  why: 'Moving an integration to Production is the same app with the values of the other side. The system teams build their Production side and hand over what they made; the integration team adds only what it owns and repeats its least privilege setup there, because ACLs, vault access, queues and policies are not copied between environments. Each app is proven with one agreed test record found in the target system, and its owner is alerted in Production before real data flows. The change covers all integrations over three days, and the work notes say where it stands.',
+  docs: 'https://docs.mulesoft.com/cloudhub-2/ch2-deploy-cloudhub',
+  solve(start) {
+    let s = mark(start, 'inbox')
+    const made = newTicket(s, {})
+    s = made.state
+    const id = made.id
+    s = setTicket(s, id, { type: 'Normal', risk: 'High', short: I_SHORT, ...I_PLANS, start: I_START, end: I_END, rollbackMinutes: 60, cis: [...INT_APPS] }).state
+    s = startImplement(playApprovers(requestApproval(s, id).state).state, id).state
+    s = { ...s, env: PRD }
+    s = setVaultAccess(s, VAULT_PRD, KV_APP, ['get'])
+    s = prdDeploy(s, KV_APP, KV_PRD.props, KV_PRD.secrets)
+    s = runNow(s, KV_APP, KV_FLOW)
+    s = prdDeploy(s, ORA_APP, ORA_PRD.props, ORA_PRD.secrets)
+    s = call(s, ORA_APP, null, '/tracking-events', 'POST', ORA_EVENT).state
+    s = runWorksheet(s, SFP_SCRIPT).state
+    s = finishDeploys(deployApp(s, { name: STOCK_APP, pkg: STOCK_APP, jar: STOCK_JAR, replicas: 1, vCores: 0.1, ...STOCK_PRD }).state)
+    s = runNow(s, STOCK_APP, STOCK_FLOW)
+    for (const [u, r, nm, o] of K_ACLS) s = addAcl(s, K_CLUSTER_PRD, { principal: `User:${u}`, resource: r, name: nm, pattern: 'LITERAL', operation: o, permission: 'ALLOW', host: '*' }).state
+    s = prdDeploy(s, K_PRODUCER, K_PRD.producer.props, K_PRD.producer.secrets)
+    s = prdDeploy(s, K_CONSUMER, K_PRD.consumer.props, K_PRD.consumer.secrets, { replicas: 3 })
+    s = advance(s, 2 * MINUTE)
+    s = call(s, K_PRODUCER, null, '/orders/test-events?count=1', 'POST').state
+    s = advance(s, 2 * MINUTE)
+    s = createMqQueue(s, { name: MQ_DLQ_PRD, fifo: false, ttl: MQ_DEFAULT_TTL, lockTtl: MQ_DEFAULT_LOCK_TTL })
+    s = createMqQueue(s, { name: MQ_QUEUE_PRD, fifo: false, ttl: MQ_DEFAULT_TTL, lockTtl: MQ_DEFAULT_LOCK_TTL, dlq: MQ_DLQ_PRD, attempts: MQ_ATTEMPTS })
+    s = addMqClientApp(s, PRD, MQ_CLIENT_PRD)
+    const c = mqClientApps(s, PRD).find((x) => x.name === MQ_CLIENT_PRD)
+    s = prdDeploy(s, MQ_APP, { 'mq.url': MQ_URL, 'mq.queue': MQ_QUEUE_PRD }, { 'mq.clientId': c.clientId, 'mq.clientSecret': c.clientSecret })
+    s = call(s, MQ_APP, null, '/returns/test?count=1', 'POST').state
+    s = advance(s, 2 * MINUTE)
+    s = prdDeploy(s, AMQ_APP, AMQ_CFG_PRD.props, AMQ_CFG_PRD.secrets)
+    s = call(s, AMQ_APP, null, '/refunds/test?count=1', 'POST').state
+    s = advance(s, MINUTE)
+    s = addEntityPolicy(s, SB_NS_PRD, SB_QUEUE, SB_SEND, ['Send'])
+    s = addEntityPolicy(s, SB_NS_PRD, SB_QUEUE, SB_LISTEN, ['Listen'])
+    s = prdDeploy(s, SB_APP, { 'sb.queue': SB_QUEUE }, { 'sb.sendConnectionString': sbEntityConnectionString(s, SB_NS_PRD, SB_QUEUE, SB_SEND), 'sb.listenConnectionString': sbEntityConnectionString(s, SB_NS_PRD, SB_QUEUE, SB_LISTEN) })
+    s = call(s, SB_APP, null, '/pickups/test?count=1', 'POST').state
+    s = advance(s, 2 * MINUTE)
+    for (const [nm, to] of P14_OWNERS) s = errorAlert(s, nm, to, `${nm} failed in Production`)
+    return addWorkNote(s, id, 'Day 1: the data and messaging integrations live in Production. Each test record was found in its system.')
+  },
+  answers: { 1: 1, 7: 1 },
+}
+
+// ---------- part 15: files, Salesforce, SAP, mail and EDI ----------
+
+const SFTP_HOST_PRD = 'sftp-prd.brightmart.lab'
+const SFTP_KEY_PRD = 'mule_brightline-prd.pem'
+const SFTP_TEST = 'stock-brightline-prd-test.csv'
+const FTP_HOST_PRD = 'ftp-prd.brightmart.lab'
+const FTP_PASSWORD_PRD = 'Pos-Prd-Ftp-26' // a practice value of the lab
+const FTP_TEST = 'pos-sales-prd-test-0001.zip'
+const BLOB_ACCOUNT_PRD = 'brightmartexportsprd'
+const BLOB_CLIENT_PRD = { id: 'lab-app-registration-0043', secret: 'lab-practice-client-secret-43' } // practice values of the lab
+const FILES_ACCOUNT_PRD = 'brightmartwarehouseprd'
+const SCAN_TEST = 'scan-prd-test-0001.csv'
+const SF_PRD_USER = 'mule.loyalty@brightmart.example'
+const SF_PRD_CERT = 'brightmart-loyalty-jwt-prd-2027'
+const SF_KEYSTORE_PASSWORD = 'lab-keystore' // the practice value of the keystores of the lab
+const SAP_HOST_PRD = 'sap-prd.brightmart.lab'
+const SAP_TEST_ORDER = '{"customer":"4712","material":"H-1300","qty":1}'
+const MAIL_BOX_PRD = 'orders@brightmart.example'
+const sftpPrd = { 'sftp.host': SFTP_HOST_PRD, 'sftp.port': '22', 'sftp.user': SFTP_USER, 'sftp.inDir': SFTP_IN, 'sftp.moveToDirectory': SFTP_ARCHIVE, 'sftp.errorDir': SFTP_ERROR, 'sftp.timeBetweenSizeCheck': '5' }
+const ftpPrd = { props: { 'ftp.host': FTP_HOST_PRD, 'ftp.port': '21', 'ftp.user': FTP_USER, 'ftp.passive': 'true', 'ftp.transferMode': 'BINARY', 'ftp.inDir': FTP_OUTBOX, 'ftp.doneDir': FTP_DONE, 'ftp.errorDir': FTP_ERROR }, secrets: { 'ftp.password': FTP_PASSWORD_PRD } }
+const blobPrd = { props: { 'blob.account': BLOB_ACCOUNT_PRD, 'blob.container': BLOB_CONTAINER, 'blob.prefix': BLOB_PREFIX, 'kv.name': VAULT_PRD, 'kv.secret.name': BLOB_SECRET, 'kv.client.id': BLOB_CLIENT_PRD.id }, secrets: { 'kv.client.secret': BLOB_CLIENT_PRD.secret } }
+const filesPrd = { 'share.account': FILES_ACCOUNT_PRD, 'share.name': FILES_SHARE, 'share.picksDir': 'picks', 'share.scansDir': 'scans', 'share.errorDir': 'errors' }
+const sapPrd = { props: { 'sap.applicationServerHost': SAP_HOST_PRD, 'sap.systemNumber': '00', 'sap.client': SAP_CLIENT, 'sap.username': SAP_RFC_USER, 'sap.gatewayHost': SAP_HOST_PRD, 'sap.gatewayService': SAP_GW_SERVICE, 'sap.programId': SAP_PROGRAM_ID }, secrets: { 'sap.password': RFC_PASSWORD } }
+const mailPrd = { 'smtp.host': MAIL_HOST, 'smtp.port': '587', 'smtp.starttls': 'true', 'smtp.user': MAIL_BOX_PRD, 'imap.host': MAIL_HOST, 'imap.port': '993', 'imap.protocol': 'imaps', 'imap.user': MAIL_BOX_PRD }
+const P15_OWNERS = [[SFTP_APP, SUPPLY_INT], [FTP_APP, STORE_SYSTEMS], [BLOB_APP, CRM_TEAM], [FILES_APP, WAREHOUSE_IT], [SF_APP, CRM_INT], [SAP_BRIDGE, SAP_TEAM], [MAIL_APP, SERVICE_DESK], [B2B_APP, OPS]]
+
+const p15 = {}
+p15.since = at(16, 0)
+// a Production side of a system kept as one object, read from outside a swap
+p15.side = (s, key) => s.sides?.[PRD]?.[key]
+p15.server = (s, host) => s.systems?.servers?.[host]
+p15.sftp = (s) => {
+  const a = prdApp(s, SFTP_APP)
+  return p14.config(s, SFTP_APP, { ...sftpPrd, 'sftp.knownHosts': knownHostsLine(SFTP_HOST_PRD, p15.server(s, SFTP_HOST_PRD)) }, { 'sftp.identityFile': SFTP_KEY_PRD }) && Boolean(p15.server(s, SFTP_HOST_PRD)?.files[`${SFTP_ARCHIVE}/${SFTP_TEST}`]) && (a.store?.loaded ?? []).some((x) => x.name === SFTP_TEST)
+}
+p15.ftp = (s) => p14.config(s, FTP_APP, ftpPrd.props, ftpPrd.secrets) && Boolean(p15.server(s, FTP_HOST_PRD)?.files[`${FTP_DONE}/${FTP_TEST}`]) && (prdApp(s, FTP_APP).store?.loaded ?? []).some((x) => x.name === FTP_TEST)
+p15.storage = (s, acc) => s.systems?.storage?.[acc]
+p15.blobSas = (s) => (p15.storage(s, BLOB_ACCOUNT_PRD)?.sas ?? []).some((x) => x.box === BLOB_CONTAINER && x.services === 'b' && x.perms === 'cw' && sasState(s, BLOB_ACCOUNT_PRD, x) === 'Active')
+p15.blob = (s) => {
+  const a = prdApp(s, BLOB_APP)
+  const last = a?.schedules.find((x) => x.flow === BLOB_FLOW)?.last
+  const b = p15.storage(s, BLOB_ACCOUNT_PRD)?.containers?.[BLOB_CONTAINER]?.blobs?.[blobName(BLOB_PREFIX, last?.t ?? 0)]
+  return p15.blobSas(s) && p14.config(s, BLOB_APP, blobPrd.props, blobPrd.secrets) && Boolean(last?.ok) && b?.owner === BLOB_APP
+}
+p15.filesSas = (s) => (p15.storage(s, FILES_ACCOUNT_PRD)?.sas ?? []).find((x) => x.box === FILES_SHARE && x.services === 'f' && x.perms === 'rcwl' && sasState(s, FILES_ACCOUNT_PRD, x) === 'Active')
+p15.files = (s) => {
+  const sas = p15.filesSas(s)
+  return Boolean(sas) && p14.config(s, FILES_APP, filesPrd, { 'share.sas': `?${sas.token}` }) && (prdApp(s, FILES_APP).store?.scans ?? []).some((x) => x.name === SCAN_TEST && x.lines === 3)
+}
+p15.org = (s) => sfOrgOf(s, PRD)
+p15.capp = (s) => (p15.org(s)?.connectedApps ?? []).find((a) => a.certificate?.name === SF_PRD_CERT)
+p15.sfProps = (s) => ({ 'salesforce.auth': 'jwt', 'salesforce.url': 'https://login.salesforce.com', 'salesforce.audienceUrl': 'https://login.salesforce.com', 'salesforce.consumerKey': p15.capp(s)?.consumerKey ?? '', 'salesforce.keyStore': `${SF_PRD_CERT}.jks`, 'salesforce.principal': SF_PRD_USER })
+p15.sf = (s) => p14.config(s, SF_APP, p15.sfProps(s), { 'salesforce.keyStorePassword': SF_KEYSTORE_PASSWORD }) && SF_MEMBERS.every((m) => (p15.org(s)?.records.Account ?? []).some((r) => r.Brightmart_Customer_Id__c === m.Brightmart_Customer_Id__c && r.Loyalty_Tier__c === m.Loyalty_Tier__c && r.LastModifiedBy === SF_PRD_USER))
+p15.sap = (s) => p14.config(s, SAP_BRIDGE, sapPrd.props, sapPrd.secrets) && (p15.side(s, 'sap')?.idocs ?? []).some((d) => d.dir === 'in' && d.mestyp === 'ORDERS' && d.t >= p15.since)
+p15.box = (s) => s.mailServer?.accounts?.[MAIL_BOX_PRD]
+p15.mail = (s) => {
+  const key = p15.box(s)?.appPasswords?.[0]?.value
+  const sent = prdApp(s, MAIL_APP)?.store?.sent ?? []
+  const inbox = s.mailServer?.accounts?.[MAIL_TEST]?.folders?.INBOX ?? []
+  return Boolean(key) && p14.config(s, MAIL_APP, mailPrd, { 'smtp.password': key, 'imap.password': key }) && sent.some((x) => x.to === MAIL_TEST && inbox.some((m) => m.messageId === x.messageId))
+}
+p15.b2b = (s) => p14.config(s, B2B_APP, {}) && Object.keys(prdApp(s, B2B_APP).store?.orders ?? {}).length > 0
+
+function part15Start() {
+  const s = nextDay(solvedOf(part14), 16, {
+    logs: 0,
+    keepMail: 1,
+  })
+  const clock = s.clock
+  // SFTP and FTP: the platform team built the Production servers with the same users and folders
+  const sb = s.systems.servers[SFTP_HOST]
+  const sftp = newServerSys(SFTP_HOST_PRD, { ip: '10.20.6.20', users: structuredClone(sb.users), dirs: [...sb.dirs] })
+  sftp.users[SFTP_USER] = { ...sftp.users[SFTP_USER], key: SFTP_KEY_PRD }
+  s.systems.servers[SFTP_HOST_PRD] = sftp
+  s.systems.local.files[SFTP_KEY_PRD] = fileRec('-----BEGIN LAB KEY FILE-----\nlab practice key of mule_brightline in Production\n-----END LAB KEY FILE-----\n', { t: clock })
+  s.systems.local.files[SFTP_TEST] = fileRec(`${SFTP_HEADER}\nBL-2001,DUB-1,120\nBL-2002,ROT-2,40\n`, { t: clock })
+  if (s.systems.local.files[FTP_GOOD]) s.systems.local.files[FTP_TEST] = { ...structuredClone(s.systems.local.files[FTP_GOOD]), t: clock }
+  const fb = s.systems.servers[FTP_HOST]
+  const ftp = newServerSys(FTP_HOST_PRD, { protocol: 'FTP', ip: '10.20.6.21', users: structuredClone(fb.users), dirs: [...fb.dirs], passive: { from: 50000, to: 50100, open: true } })
+  ftp.users[FTP_USER] = { ...ftp.users[FTP_USER], password: FTP_PASSWORD_PRD }
+  s.systems.servers[FTP_HOST_PRD] = ftp
+  // Azure: the storage accounts of Production, with the firewall of the go-live
+  s.systems.storage[BLOB_ACCOUNT_PRD] = newStorage(BLOB_ACCOUNT_PRD, { containers: { [BLOB_CONTAINER]: newContainer({}, { created: clock }) }, network: { mode: 'Selected networks', ips: [OFFICE, DEFAULT_EGRESS] } })
+  s.systems.storage[FILES_ACCOUNT_PRD] = newStorage(FILES_ACCOUNT_PRD, { shares: { [FILES_SHARE]: newShare({}, { dirs: ['', ...FILES_DIRS], quota: 50, created: clock }) } })
+  // Salesforce: the admins of the Production org made the integration user, its permission set and the connected app
+  s.salesforce.orgs[PRD].certificates.push({ name: SF_PRD_CERT, expires: Date.UTC(2027, 10, 30) - SF_BASE })
+  let n = sfCreateUser(s, PRD, { username: SF_PRD_USER, name: 'Loyalty Sync', profile: SF_PROFILE, password: 'Loyalty-Sync-Prd-26' }).state
+  n = createPermset(n, PRD, { label: 'Loyalty Sync Integration', name: SF_PERMSET }).state
+  n = setApiEnabled(n, PRD, 'permset', SF_PERMSET, true)
+  n = setObjectAccess(n, PRD, 'permset', SF_PERMSET, 'Account', 'RCE')
+  for (const f of SF_FIELDS) n = setFieldAccess(n, PRD, 'permset', SF_PERMSET, 'Account', f, 'edit')
+  n = assignPermset(n, PRD, SF_PRD_USER, SF_PERMSET)
+  n = sfCreateConnectedApp(n, PRD, { name: SF_CAPP, email: OPS, oauth: true, certificate: SF_PRD_CERT, scopes: ['Manage user data via APIs (api)'] }).state
+  n = setConnectedApp(n, PRD, SF_CAPP, { permittedUsers: 'Admin approved users are pre-authorized', permsets: [SF_PERMSET] })
+  // SAP: Basis built the Production system from the transports of the QA system: the same RFC user, destination, port
+  // and partner profile, on its own application server. Partner Manager: the B2B team promoted Bayside Foods.
+  const sap = structuredClone(n.sap)
+  sap.host = SAP_HOST_PRD
+  sap.dests = sap.dests.map((d) => (d.gwhost ? { ...d, gwhost: SAP_HOST_PRD } : d))
+  sap.idocs = []
+  sap.trfc = []
+  const b2b = structuredClone(n.b2b)
+  b2b.tx = []
+  b2b.inq = []
+  // the mail team: the Production mailbox of the order mails, with its folders and the app password of the mailer
+  n = addMailAccount(n, MAIL_BOX_PRD, 'Brightmart Orders', 'Orders-Mailbox-Prd-2611')
+  n = webAddFolder(webAddFolder(n, MAIL_BOX_PRD, 'Processed'), MAIL_BOX_PRD, 'Error')
+  n = addAppPassword(n, MAIL_BOX_PRD, MAIL_APP)
+  n = setMailAccount(n, MAIL_BOX_PRD, { appOnly: true })
+  const key = n.mailServer.accounts[MAIL_BOX_PRD].appPasswords[0].value
+  const consumerKey = (n.salesforce.orgs[PRD].connectedApps ?? []).find((a) => a.certificate?.name === SF_PRD_CERT)?.consumerKey
+  n.mail = [
+    ...n.mail,
+    {
+      t: at(16, 8, 30),
+      to: OPS,
+      source: LEAD,
+      subject: 'Go-live part 15: day 2 of the integrations, files and the core business systems',
+      body: [
+        'Good morning. Day 1 is in the change. Today the files, Salesforce, SAP, mail and EDI, with the handovers of the system teams below.',
+        `SFTP ${SFTP_HOST_PRD}: ${SFTP_USER} with the same folders and the key file ${SFTP_KEY_PRD} on your computer; the known_hosts line is on the Server tab. FTP ${FTP_HOST_PRD}: ${FTP_USER} with the password ${FTP_PASSWORD_PRD}, passive ports open. Test files: ${SFTP_TEST} and ${FTP_TEST}.`,
+        `Azure: the storage accounts ${BLOB_ACCOUNT_PRD} (container ${BLOB_CONTAINER}, firewall as in Sandbox) and ${FILES_ACCOUNT_PRD} (share ${FILES_SHARE} with its folders). The SAS tokens are ours: Create and Write on the container, stored in ${VAULT_PRD} as ${BLOB_SECRET} for the app registration ${BLOB_CLIENT_PRD.id} (secret ${BLOB_CLIENT_PRD.secret}); Read, Create, Write and List on the share. Test scan: ${SCAN_TEST}.`,
+        `Salesforce Production (login.salesforce.com): the user ${SF_PRD_USER} with the permission set ${SF_PERMSET}, and the connected app ${SF_CAPP} with the certificate ${SF_PRD_CERT}, consumer key ${consumerKey}. The keystore ${SF_PRD_CERT}.jks has the password of Sandbox.`,
+        `SAP: Basis built the Production system from the transports of QA on ${SAP_HOST_PRD}, client ${SAP_CLIENT}, with the same RFC user, destination, port and partner profile. Our System APIs in Production move to it as well. Mail: the mailbox ${MAIL_BOX_PRD} with the folders Processed and Error and an app password for ${MAIL_APP}: ${key}. EDI: the B2B team promoted Bayside Foods and its 850 flow to the Production environment of Partner Manager.`,
+        'Lena',
+      ].join('\n\n'),
+    },
+  ]
+  return { ...n, env: 'Sandbox', clock, sides: { [PRD]: { sap, b2b } } }
+}
+
+const part15 = {
+  id: 'p-golive-15',
+  group: 'Brightmart go-live',
+  title: 'Go-live part 15: the integrations in Production, files and core systems',
+  minutes: 70,
+  scenario: 'Day 2 of three for the integrations of wave 2. Move the file transfers, the Salesforce loyalty sync, the SAP IDoc bridge, the order mailer and the EDI order API to Production. Most of the Production side comes from the system teams; the SAS tokens are yours. SAP and Partner Manager now show a Sandbox and a Production side: switch with the System of buttons at the top of their screens.',
+  start: () => part15Start(),
+  steps: [
+    { title: 'Read the handovers of day 2', how: 'Open the Inbox from the menu under Lab tools.', done: (s) => Boolean(s.seen.inbox) },
+    {
+      title: `SFTP: ${SFTP_APP} and a test file`,
+      how: `Production, Deploy application ${SFTP_APP} with the values below and sftp.knownHosts the line from the Server tab of ${SFTP_HOST_PRD}; sftp.identityFile ${SFTP_KEY_PRD} as a protected property. Then SFTP and FTP, Transfer: upload ${SFTP_TEST} from your computer to ${SFTP_IN} on ${SFTP_HOST_PRD} as ${SFTP_USER} with the key file ${SFTP_KEY_PRD}, and move the clock 2 minutes: the file is in ${SFTP_ARCHIVE}.`,
+      code: prdSheet(SFTP_APP, sftpPrd, { 'sftp.identityFile': SFTP_KEY_PRD }),
+      done: (s) => p14.open(s) && p15.sftp(s),
+    },
+    {
+      title: `FTP: ${FTP_APP} and a test zip`,
+      how: `Production, Deploy application ${FTP_APP} with the values below. SFTP and FTP, Transfer: upload ${FTP_TEST} from your computer in binary mode to ${FTP_OUTBOX} on ${FTP_HOST_PRD} as ${FTP_USER}, passive, and move the clock 6 minutes: the file is in ${FTP_DONE}.`,
+      code: prdSheet(FTP_APP, ftpPrd.props, ftpPrd.secrets),
+      done: (s) => p14.open(s) && p15.ftp(s),
+    },
+    {
+      title: `Blob: the SAS of Production and ${BLOB_APP}`,
+      how: `Azure Blob Storage, ${BLOB_ACCOUNT_PRD}, Shared access signature: Blob service, container ${BLOB_CONTAINER}, Create and Write, 30 days, key1, Generate. Azure Key Vault, ${VAULT_PRD}: secret ${BLOB_SECRET} with the token (with its leading ?), and Access policies: ${BLOB_APP} with Get. Then Production, Deploy application ${BLOB_APP} with the values below, Schedules, Run: the export is in the container.`,
+      code: prdSheet(BLOB_APP, blobPrd.props, blobPrd.secrets),
+      done: (s) => p14.open(s) && p15.blob(s),
+    },
+    {
+      title: `Files: the SAS of Production and ${FILES_APP}`,
+      how: `Azure Files, ${FILES_ACCOUNT_PRD}, Shared access signature: File service, share ${FILES_SHARE}, Read, Create, Write and List, 30 days, Generate. Production, Deploy application ${FILES_APP} with the values below and share.sas the token as a protected property. Put ${SCAN_TEST} in scans and move the clock 2 minutes.`,
+      code: `${prdSheet(FILES_APP, filesPrd, { 'share.sas': '?<the SAS token>' })}\n\n# ${SCAN_TEST}\n${SCAN_GOOD_CSV}`,
+      done: (s) => p14.open(s) && p15.files(s),
+    },
+    ask(
+      'A new SAS per environment',
+      'Why does Production get its own SAS tokens, when the Sandbox ones work and expire in a month anyway?',
+      [
+        'A SAS only works in one region',
+        'A SAS is signed with the key of one storage account and names one container or share, so a Sandbox token cannot open Production at all. More important, each token is a secret of its own: it can be revoked by rotating the key of that account without touching the other environment',
+        'Production tokens never expire',
+        'Azure refuses to copy a token',
+      ],
+      1,
+      'Credentials belong to one environment. The blast radius of a leaked Sandbox token stops at Sandbox, and the rotation of a Production key does not break the tests.',
+    ),
+    {
+      title: `Salesforce: ${SF_APP} on the Production org`,
+      how: `Production, Deploy application ${SF_APP} with the values below: login.salesforce.com for the URL and the audience, the consumer key of the Production connected app, the Production keystore and user. Schedules, the test flow, Run, then move the clock 6 minutes: the members are Accounts in the Production org, last changed by ${SF_PRD_USER}.`,
+      code: `# ${SF_APP}\nsalesforce.auth=jwt\nsalesforce.url=https://login.salesforce.com\nsalesforce.audienceUrl=https://login.salesforce.com\nsalesforce.consumerKey=<consumer key from the mail>\nsalesforce.keyStore=${SF_PRD_CERT}.jks\nsalesforce.principal=${SF_PRD_USER}\n# protected\nsalesforce.keyStorePassword=${SF_KEYSTORE_PASSWORD}`,
+      done: (s) => p14.open(s) && p15.sf(s),
+    },
+    {
+      title: `SAP: ${SAP_BRIDGE} on the Production system`,
+      how: `SAP GUI, System of Production at the top: WE20 shows the partner ${SAP_WEB_PARTNER} that came with the transports. Production, Deploy application ${SAP_BRIDGE} with the values below. Move the clock 2 minutes, then API client, POST /orders with the test order: SAP GUI on Production, WE02, the new ORDERS IDoc.`,
+      code: `${prdSheet(SAP_BRIDGE, sapPrd.props, sapPrd.secrets)}\n\n# test order\n${SAP_TEST_ORDER}`,
+      done: (s) => p14.open(s) && p15.sap(s),
+    },
+    ask(
+      'How SAP Production is set up',
+      'The partner profile, the port and the RFC destination appeared in SAP Production without anyone typing them there. How?',
+      [
+        'SAP copies them every night',
+        'Through transports. Basis records the configuration in a transport request in the QA system and imports it into Production, so Production gets exactly what was tested. Nobody configures Production by hand, and the transport log shows who moved what and when',
+        'Mule creates them on the first call',
+        'Production reads them from QA',
+      ],
+      1,
+      'SAP has its own release process: development, QA and Production are separate systems, and configuration moves between them as transports. The integration team asks Basis to transport what it needs instead of asking for rights in Production.',
+    ),
+    {
+      title: `Mail: ${MAIL_APP} with the Production mailbox`,
+      how: `Production, Deploy application ${MAIL_APP} with the values below and the app password from the mail as smtp.password and imap.password (protected). API client, POST /orders/O-5003/confirmation with {"email":"${MAIL_TEST}","name":"QA shop"}: 202, and the mail is in the inbox of ${MAIL_TEST}.`,
+      code: prdSheet(MAIL_APP, mailPrd, { 'smtp.password': '<app password from the mail>', 'imap.password': '<app password from the mail>' }),
+      done: (s) => p14.open(s) && p15.mail(s),
+    },
+    {
+      title: `EDI: ${B2B_APP} and a test 850 from Bayside Foods`,
+      how: `Production, Deploy application ${B2B_APP} (no properties). Partner Manager, System of Production at the top, Partners, Bayside Foods, Request a test message. Move the clock 5 minutes: the 850 reached the Production app and Bayside Foods got its acknowledgement.`,
+      done: (s) => p14.open(s) && p15.b2b(s),
+    },
+    {
+      title: 'Alert the owners in Production',
+      how: `Production, Monitoring, Alerts, Create Alert per app: Resource Application, Metric Message Error Count, Above 0 for 1 minute, Severity High. ${P15_OWNERS.map(([nm, to]) => `${nm} to ${to}`).join(', ')}.`,
+      done: (s) => P15_OWNERS.every(([nm, to]) => prdAlerted(s, nm, to)),
+    },
+    {
+      title: 'Write day 2 in the change',
+      how: 'Change board, the change of the integrations, Work notes: files, Salesforce, SAP, mail and EDI live in Production, each test record found. Post.',
+      done: (s) => (p14.ticket(s)?.notes ?? []).some((x) => x.who === 'You' && x.t >= p15.since && /sap|files|salesforce/i.test(x.text) && /live|production/i.test(x.text)),
+    },
+  ],
+  why: 'The second day follows the same pattern system by system: the owner hands over the Production side, the integration team deploys the same jar with the Production values and proves it with one agreed test record found in the target system. Secrets are made per environment: a new key file, a new password, new SAS tokens in the Production vault, a new certificate for the JWT login to the Production org. SAP Production is built by transports from QA, so it holds exactly what was tested, and the System APIs move to it with the IDoc bridge.',
+  docs: 'https://docs.mulesoft.com/cloudhub-2/ch2-deploy-cloudhub',
+  solve(start) {
+    let s = { ...mark(start, 'inbox'), env: PRD }
+    s = prdDeploy(s, SFTP_APP, { ...sftpPrd, 'sftp.knownHosts': knownHostsLine(SFTP_HOST_PRD, p15.server(s, SFTP_HOST_PRD)) }, { 'sftp.identityFile': SFTP_KEY_PRD })
+    s = transfer(s, { direction: 'upload', host: SFTP_HOST_PRD, auth: { user: SFTP_USER, key: SFTP_KEY_PRD }, local: SFTP_TEST, remote: `${SFTP_IN}/${SFTP_TEST}` }).state
+    s = advance(s, 2 * MINUTE)
+    s = prdDeploy(s, FTP_APP, ftpPrd.props, ftpPrd.secrets)
+    s = transfer(s, { direction: 'upload', host: FTP_HOST_PRD, auth: { user: FTP_USER, password: FTP_PASSWORD_PRD, port: 21, passive: true, transferMode: 'BINARY' }, local: FTP_TEST, remote: `${FTP_OUTBOX}/${FTP_TEST}` }).state
+    s = advance(s, 6 * MINUTE)
+    const sas = createSas(s, BLOB_ACCOUNT_PRD, { services: 'b', box: BLOB_CONTAINER, perms: 'cw', expires: s.clock + 30 * DAY_MS, key: 'key1' })
+    s = addSecretVersion(sas.state, VAULT_PRD, BLOB_SECRET, `?${sas.token}`, { contentType: 'SAS token' })
+    s = setVaultAccess(s, VAULT_PRD, BLOB_APP, ['get'])
+    s = prdDeploy(s, BLOB_APP, blobPrd.props, blobPrd.secrets)
+    s = runNow(s, BLOB_APP, BLOB_FLOW)
+    const fsas = createSas(s, FILES_ACCOUNT_PRD, { services: 'f', box: FILES_SHARE, perms: 'rcwl', expires: s.clock + 30 * DAY_MS, key: 'key1' })
+    s = prdDeploy(fsas.state, FILES_APP, filesPrd, { 'share.sas': `?${fsas.token}` })
+    s = advance(putFile(s, `share:${FILES_ACCOUNT_PRD}/${FILES_SHARE}`, `scans/${SCAN_TEST}`, SCAN_GOOD_CSV), 2 * MINUTE)
+    s = prdDeploy(s, SF_APP, p15.sfProps(s), { 'salesforce.keyStorePassword': SF_KEYSTORE_PASSWORD })
+    s = advance(runNow(s, SF_APP, SF_TEST), 6 * MINUTE)
+    s = finishDeploys(deployApp(s, { name: SAP_BRIDGE, pkg: SAP_BRIDGE, jar: SAP_BRIDGE_JAR, replicas: 1, vCores: 0.1, ...sapPrd }).state)
+    s = advance(s, 2 * MINUTE)
+    s = call(s, SAP_BRIDGE, null, '/orders', 'POST', SAP_TEST_ORDER).state
+    const key = p15.box(s).appPasswords[0].value
+    s = prdDeploy(s, MAIL_APP, mailPrd, { 'smtp.password': key, 'imap.password': key })
+    s = call(s, MAIL_APP, null, '/orders/O-5003/confirmation', 'POST', `{"email":"${MAIL_TEST}","name":"QA shop"}`).state
+    s = prdDeploy(s, B2B_APP, {})
+    s = sideView(requestB2bTest(sideView(s, PRD), B2B_ID), PRD)
+    s = advance(s, 5 * MINUTE)
+    for (const [nm, to] of P15_OWNERS) s = errorAlert(s, nm, to, `${nm} failed in Production`)
+    return addWorkNote(s, p14.ticket(s).id, 'Day 2: files, Salesforce, SAP, mail and EDI live in Production. Each test record was found in its system.')
+  },
+  answers: { 5: 1, 8: 1 },
+}
+
+// ---------- part 16: HR, service, commerce, care and cloud ----------
+
+const WD_PRD = { host: 'wd5-services1.workday.lab', tenant: 'brightmart', password: 'Feed-Prd-Pass-1117' } // practice values of the lab
+const SN_PRD = { instance: 'brightmart-prod.service-now.lab', password: 'Wms-Bridge-Prd-2611' }
+const G_REG_PRD = `${G_REG}-prd`
+const G_TEST_PRD = 'C-2101'
+const SHP_SHOP_PRD = 'brightmart-live.myshopify.com'
+const SHP_QUEUE_PRD = `${SHP_QUEUE}-prd`
+const HL7_IFACE_PRD = `${HL7_IFACE}_PRD`
+const HL7_PORT_PRD = 6691
+const AWS_PRD = { bucket: `${AWS_BUCKET}-prd`, queue: `${AWS_QUEUE}-prd`, dlq: `${AWS_QUEUE}-prd-dlq`, user: `${AWS_USER}-prd` }
+const AWS_TEST_POD = AWS_POD_SAMPLE.replace('SL-40021', 'SL-50001')
+const wdPrd = { props: { 'workday.host': WD_PRD.host, 'workday.tenant': WD_PRD.tenant, 'workday.username': WD_ISU, 'raas.owner': WD_SCREEN_USER, 'raas.report': WD_REPORT, 'workday.responseTimeout': '60000' }, secrets: { 'workday.password': WD_PRD.password } }
+const snPrd = { props: { 'snow.instance': `https://${SN_PRD.instance}`, 'snow.auth': 'basic', 'snow.username': SN_SVC, 'snow.assignmentGroup': SN_GROUP }, secrets: { 'snow.password': SN_PRD.password } }
+const P16_OWNERS = [[WD_FEED, HR_INT], [SN_WMS, WMS_ONCALL], [G_BRIDGE, CRM_INT], [SHP_BRIDGE, ECOM_INT], [EPIC_SYNC, CARE_INT], [HL7_INTAKE, HL7_ONCALL], [AWS_BRIDGE, LOGISTICS_INT]]
+
+const p16 = {}
+p16.since = at(17, 0)
+p16.wd = (s) => {
+  const last = prdApp(s, WD_FEED)?.schedules.find((x) => x.flow === WD_FEED_FLOW)?.last
+  return p14.config(s, WD_FEED, wdPrd.props, wdPrd.secrets) && Boolean(last?.ok) && last.t >= p16.since
+}
+p16.sn = (s) => p14.config(s, SN_WMS, snPrd.props, snPrd.secrets) && snRowsOf(p15.side(s, 'servicenow') ?? {}, 'incident').some((r) => r.sys_created_by === SN_SVC && r.correlation_id)
+p16.reg = (s) => gRegNamed(s.msgraph, G_REG_PRD)
+p16.gSecret = (s) => p16.reg(s)?.secrets?.at(-1)?.value
+p16.gProps = (s) => ({ 'azure.tenantId': G_TENANT_ID, 'azure.clientId': p16.reg(s)?.appId ?? '', 'dataverse.url': G_ORG_URL, 'sharepoint.hostname': G_SP_HOST, 'sharepoint.sitePath': `/sites/${G_SITE}`, 'sharepoint.library': G_LIB })
+p16.g = (s) => p14.config(s, G_BRIDGE, p16.gProps(s), { 'azure.clientSecret': p16.gSecret(s) }) && gRowsOf(s.msgraph, 'account').some((r) => r.accountnumber === G_TEST_PRD)
+p16.shopApp = (s) => (p15.side(s, 'shopify')?.apps ?? []).find((a) => a.name.toLowerCase() === SHP_APP_NAME.toLowerCase())
+p16.shop = (s) => {
+  const a = p16.shopApp(s)
+  const bridge = prdApp(s, SHP_BRIDGE)
+  return Boolean(a?.installed ?? a) && (a?.scopes ?? []).join() === 'read_orders' && Boolean(s.queues.find((q) => q.name === SHP_QUEUE_PRD)) && p14.config(s, SHP_ORDER_API, { 'mq.queue': SHP_QUEUE_PRD }) && bridge?.props?.['shopify.shop'] === SHP_SHOP_PRD && bridge.props['orders.queue'] === SHP_QUEUE_PRD && Object.keys(prdApp(s, SHP_ORDER_API)?.store?.orders ?? {}).length > 0
+}
+p16.epicApp = (s) => (s.epic?.apps ?? []).find((a) => a.name === EPIC_APP)
+p16.epic = (s) => {
+  const a = prdApp(s, EPIC_SYNC)
+  return a?.status === 'Running' && a.props['epic.tokenUrl'] === EPIC_PROD_TOKEN_URL && a.props['epic.fhirBase'] === EPIC_PROD_BASE && a.props['epic.clientId'] === p16.epicApp(s)?.prodId && (s.epic?.tokenLog ?? []).some((x) => x.env === PRD && x.st === 200 && x.c === p16.epicApp(s)?.prodId) && Object.keys(a.store?.patients ?? {}).length > 0
+}
+p16.iface = (s) => (s.hl7?.interfaces ?? []).find((x) => x.id === HL7_IFACE_PRD)
+p16.hl7 = (s) => {
+  const a = prdApp(s, HL7_INTAKE)
+  return a?.status === 'Running' && String(a.props['mllp.port']) === String(HL7_PORT_PRD) && p16.iface(s)?.status === 'Running' && (s.hl7?.log ?? []).some((x) => x.leg === HL7_IFACE_PRD && x.t >= p16.since && x.ack === 'AA' && x.type === 'ADT^A04')
+}
+p16.aws = (s) => {
+  const a = prdApp(s, AWS_BRIDGE)
+  const b = s.aws?.buckets?.[AWS_PRD.bucket]
+  return a?.status === 'Running' && a.props['s3.bucket'] === AWS_PRD.bucket && a.props['sqs.queueUrl'] === awsQueueUrl(AWS_PRD.queue) && Object.keys(b?.objects ?? {}).some((k) => k.startsWith('pod/'))
+}
+p16.closed = (s) => {
+  const t = p14.ticket(s)
+  return t?.state === 'Closed' && t.closeCode === 'Successful' && String(t.closeNotes ?? '').trim().length >= 20
+}
+
+function part16Start() {
+  const s = nextDay(solvedOf(part15), 17, { logs: 0, keepMail: 1 })
+  const clock = s.clock
+  // Workday: the security team made the integration user, its group and the report in the Production tenant
+  let wd = { ...s, workday: newWorkday(clock, { host: WD_PRD.host, tenant: WD_PRD.tenant }) }
+  wd = wdCreateIsu(wd, { user: WD_ISU, password: WD_PRD.password, requireNew: false, noUi: true }).state
+  wd = wdSetPasswordRules(wd, { exempt: [...wd.workday.rules.exempt, WD_ISU] }).state
+  wd = wdCreateGroup(wd, { name: WD_GROUP, members: [WD_ISU] }).state
+  for (const d of [WD_DOMAINS.PUBLIC, WD_DOMAINS.STAFFING, WD_DOMAINS.CONTACT]) wd = wdSetPermissions(wd, WD_GROUP, d, ['Get']).state
+  wd = wdActivatePending(wd, 'Worker feed to the identity hub').state
+  wd = wdCreateReport(wd, { name: WD_REPORT, source: 'All Active Workers' }).state
+  wd = wdEditReport(wd, WD_REPORT, { fields: [...WD_NEED, 'Last_Functionally_Updated'], ws: true, share: [WD_GROUP] }).state
+  wd = wdAddPrompt(wd, WD_REPORT, { name: 'Updated_From', field: 'Last_Functionally_Updated', op: 'from' }).state
+  wd = wdAddPrompt(wd, WD_REPORT, { name: 'Updated_To', field: 'Last_Functionally_Updated', op: 'to' }).state
+  // ServiceNow: the platform team made the web service user on the Production instance
+  let sn = { ...s, servicenow: newServicenow(clock, { instance: SN_PRD.instance }) }
+  sn = snCreateUser(sn, { user_name: SN_SVC, first_name: 'Brightmart', last_name: 'WMS Alerts', web_service_access_only: true }).state
+  sn = snSetRole(sn, SN_SVC, SN_REST_ROLE, true).state
+  sn = snSetRole(sn, SN_SVC, 'sn_incident_write', true).state
+  sn = snSetUserFields(sn, SN_SVC, { password: SN_PRD.password }).state
+  // Entra ID and Dataverse: the Production registration of the bridge, with its grants and its application user
+  let n = gRegisterApp(s, G_REG_PRD).state
+  const reg = gRegNamed(n.msgraph, G_REG_PRD)
+  const secret = gAddSecret(n, reg.appId, { desc: 'mule-production', days: 180 })
+  n = gAddPermission(secret.state, reg.appId, { api: 'Microsoft Graph', name: 'Sites.Selected', type: 'Application' }).state
+  n = gGrantConsent(n, reg.appId).state
+  n = gGrantSite(n, gSiteNamed(n.msgraph, G_SITE).id, reg.appId, 'write').state
+  n = gCreateAppUser(n, reg.appId, [G_ROLE]).state
+  const regSecret = secret.result.value
+  // HL7: the interface team made the Production interface on its own port; AWS: the cloud team made the bucket, the
+  // queues and the user with its policy
+  n = createInterface(n, { id: HL7_IFACE_PRD, name: 'ADT to LIS through MuleSoft, Production', type: 'ADT', events: HL7_EVENTS, host: HL7_MULE_HOST, port: String(HL7_PORT_PRD), tls: true, ackTimeout: '30', onAe: 'Continue' }).state
+  n = createBucket(n, { name: AWS_PRD.bucket, encryption: { type: 'SSE-KMS', key: AWS_KMS } }).state
+  n = createAwsQueue(n, { name: AWS_PRD.dlq, visibility: 30, retention: 1209600, wait: 20, delay: 0 }).state
+  n = createAwsQueue(n, { name: AWS_PRD.queue, visibility: 60, retention: 345600, wait: 20, delay: 0, dlq: AWS_PRD.dlq, maxReceives: 3 }).state
+  n = createAwsUser(n, AWS_PRD.user).state
+  n = putAwsPolicy(n, 'user', AWS_PRD.user, 'pod-bridge', awsPolicyDoc(
+    { Sid: 'WritePods', Effect: 'Allow', Action: 's3:PutObject', Resource: arnBucket(AWS_PRD.bucket, 'pod/*') },
+    { Sid: 'CheckBucket', Effect: 'Allow', Action: 's3:ListBucket', Resource: arnBucket(AWS_PRD.bucket) },
+    { Sid: 'PodEvents', Effect: 'Allow', Action: ['sqs:SendMessage', 'sqs:ReceiveMessage', 'sqs:DeleteMessage', 'sqs:GetQueueAttributes'], Resource: arnQueue(AWS_PRD.queue) },
+    { Sid: 'EncryptPods', Effect: 'Allow', Action: 'kms:GenerateDataKey', Resource: p7.keyArn(n) },
+  )).state
+  const epicPrd = p16.epicApp(n)?.prodId
+  n.mail = [
+    ...n.mail,
+    {
+      t: at(17, 8, 30),
+      to: OPS,
+      source: LEAD,
+      subject: 'Go-live part 16: day 3 of the integrations, the last ones',
+      body: [
+        'Good morning. Day 2 is in the change. Today the last seven integrations, then the change closes.',
+        `Workday Production: host ${WD_PRD.host}, tenant ${WD_PRD.tenant}. Security made ${WD_ISU} (password ${WD_PRD.password}) in ${WD_GROUP} and the report ${WD_REPORT} as a web service, the same as in the implementation tenant. ServiceNow Production: https://${SN_PRD.instance}, the user ${SN_SVC} with the password ${SN_PRD.password}.`,
+        `Dynamics and SharePoint: Entra ID has the registration ${G_REG_PRD} with Sites.Selected on the site ${G_SITE} and an application user with ${G_ROLE}; its client secret is ${regSecret}. Test customer ${G_TEST_PRD}.`,
+        `Shopify: the live store ${SHP_SHOP_PRD}. The custom app ${SHP_APP_NAME}, the queue ${SHP_QUEUE_PRD} and the webhook are ours, as in Sandbox.`,
+        `Epic: the backend app ${EPIC_APP} has a production client ID of its own (${epicPrd}); Production uses ${EPIC_PROD_TOKEN_URL}. HL7: the interface team made ${HL7_IFACE_PRD} to Mule on port ${HL7_PORT_PRD}. AWS: the bucket ${AWS_PRD.bucket}, the queues ${AWS_PRD.queue} and ${AWS_PRD.dlq}, and the user ${AWS_PRD.user} with the policy of Sandbox on them; its access key is ours to make.`,
+        'Lena',
+      ].join('\n\n'),
+    },
+  ]
+  return { ...n, env: 'Sandbox', clock, sides: { [PRD]: { ...n.sides[PRD], workday: wd.workday, servicenow: sn.servicenow, shopify: newShopifyStore(clock, { shop: SHP_SHOP_PRD }) } } }
+}
+
+const part16 = {
+  id: 'p-golive-16',
+  group: 'Brightmart go-live',
+  title: 'Go-live part 16: the last integrations in Production and the sign-off',
+  minutes: 75,
+  scenario: 'Day 3 of three for the integrations of wave 2, and the last day of the go-live. Move the Workday worker feed, the ServiceNow incident bridge, the Dynamics customer bridge, the Shopify order bridge, the Epic patient sync, the HL7 ADT intake and the AWS proof of delivery bridge to Production, then close the change: the whole Brightmart landscape runs in Production. Workday, ServiceNow and Shopify now show a Sandbox and a Production side.',
+  start: () => part16Start(),
+  steps: [
+    { title: 'Read the handovers of day 3', how: 'Open the Inbox from the menu under Lab tools.', done: (s) => Boolean(s.seen.inbox) },
+    {
+      title: `Workday: ${WD_FEED} on the Production tenant`,
+      how: `Production, Deploy application ${WD_FEED} from ${WD_FEED_JAR} with the values below. Schedules, ${WD_FEED_FLOW}, Run: the log has the count of active workers of the Production tenant.`,
+      code: prdSheet(WD_FEED, wdPrd.props, wdPrd.secrets),
+      done: (s) => p14.open(s) && p16.wd(s),
+    },
+    {
+      title: `ServiceNow: ${SN_WMS} and a test incident`,
+      how: `Production, Deploy application ${SN_WMS} from ${SN_WMS_JAR} with the values below. API client, POST /alerts with the test alert below. ServiceNow, System of Production, Incidents: the new incident, created by ${SN_SVC}, in ${SN_GROUP}.`,
+      code: `${prdSheet(SN_WMS, snPrd.props, snPrd.secrets)}\n\n# test alert\n${SN_WMS_ALERT}`,
+      done: (s) => p14.open(s) && p16.sn(s),
+    },
+    {
+      title: `Dynamics: ${G_BRIDGE} and a test customer`,
+      how: `Production, Deploy application ${G_BRIDGE} from ${G_BRIDGE_JAR}: the values of Sandbox with azure.clientId the Application ID of ${G_REG_PRD} and azure.clientSecret its secret from the mail (protected). API client, POST /customers with {"accountNumber":"${G_TEST_PRD}","name":"Brightmart Test Customer","city":"Leeds"}.`,
+      done: (s) => p14.open(s) && p16.g(s),
+    },
+    ask(
+      'One tenant, two registrations',
+      `Dynamics has one tenant here. Why does Production get its own app registration ${G_REG_PRD} and not a second secret on ${G_REG}?`,
+      [
+        'One registration has room for one secret',
+        'The registration is the identity. Its own registration gives Production its own grants, its own application user in Dataverse and its own sign-in log, so the Sandbox app can be removed or rotated without touching Production, and an audit shows which environment did what',
+        'Production needs a different API',
+        'Entra ID refuses two secrets',
+      ],
+      1,
+      'One identity per app and environment keeps access, logs and rotation apart. A second secret on one registration would give Sandbox the same rights as Production.',
+    ),
+    {
+      title: `Shopify: the custom app and the queue of Production`,
+      how: `Shopify, System of Production at the top. Apps, Develop apps, Create an app ${SHP_APP_NAME}, Admin API scopes read_orders, Install, Reveal token once. Switch Anypoint to Production, MQ, Queues: ${SHP_QUEUE_PRD} (standard).`,
+      done: (s) => Boolean(p16.shopApp(s)) && (p16.shopApp(s).scopes ?? []).join() === 'read_orders' && Boolean(s.queues.find((q) => q.name === SHP_QUEUE_PRD)),
+    },
+    {
+      title: `Shopify: both apps, the webhook and a test order`,
+      how: `Production, Deploy application ${SHP_ORDER_API} with mq.queue ${SHP_QUEUE_PRD}, and ${SHP_BRIDGE} from ${SHP_BRIDGE_JAR} with shopify.shop ${SHP_SHOP_PRD}, shopify.apiVersion ${SHP_API_VERSION}, orders.queue ${SHP_QUEUE_PRD}, and the token and the API secret key as protected properties. Shopify Production, Notifications, Create webhook orders/create to the address of the Production bridge and ${SHP_BRIDGE_PATH}. Create a test order and move the clock 2 minutes.`,
+      done: (s) => p14.open(s) && p16.shop(s),
+    },
+    {
+      title: `Epic: ${EPIC_SYNC} with the production client ID`,
+      how: `Epic, Backend apps, ${EPIC_APP}: copy the Production client ID. Production, Deploy application ${EPIC_SYNC}: the values of Sandbox with epic.tokenUrl ${EPIC_PROD_TOKEN_URL}, epic.fhirBase ${EPIC_PROD_BASE} and epic.clientId the Production client ID. The key and its kid stay the same. Schedules, Run.`,
+      done: (s) => p14.open(s) && p16.epic(s),
+    },
+    {
+      title: `HL7: ${HL7_INTAKE} on port ${HL7_PORT_PRD} and a test A04`,
+      how: `Production, Deploy application ${HL7_INTAKE}: the values of Sandbox with mllp.port ${HL7_PORT_PRD}. Move the clock 1 minute. HL7 interfaces, ${HL7_IFACE_PRD}, Start, then Send test A04 and move the clock 2 minutes: the LIS answered AA.`,
+      done: (s) => p14.open(s) && p16.hl7(s),
+    },
+    {
+      title: `AWS: ${AWS_BRIDGE} with its own key and a test POD`,
+      how: `AWS, IAM, Users, ${AWS_PRD.user}, Create access key. Production, Deploy application ${AWS_BRIDGE}: aws.region ${AWS_REGION}, aws.accessKeyId the new key, s3.bucket ${AWS_PRD.bucket}, sqs.queueUrl of ${AWS_PRD.queue}, and aws.secretAccessKey protected. API client, POST /pod with the test POD below, move the clock 2 minutes: the object is under pod/ in ${AWS_PRD.bucket}.`,
+      code: AWS_TEST_POD,
+      done: (s) => p14.open(s) && p16.aws(s),
+    },
+    {
+      title: 'Alert the owners in Production',
+      how: `Production, Monitoring, Alerts, Create Alert per app: Resource Application, Metric Message Error Count, Above 0 for 1 minute, Severity High. ${P16_OWNERS.map(([nm, to]) => `${nm} to ${to}`).join(', ')}.`,
+      done: (s) => P16_OWNERS.every(([nm, to]) => prdAlerted(s, nm, to)),
+    },
+    ask(
+      'After the go-live',
+      'Every app of Brightmart runs in Production. What happens to the Sandbox apps and the old jobs?',
+      [
+        'Delete them all today',
+        'The old jobs stop when each owner signs off its integration, after a period of hypercare in which both are watched. Sandbox stays: it is where the next change is built and tested before it goes to Production, so it keeps its own users, keys and test data',
+        'Sandbox apps move to Production',
+        'Nothing changes, both stay forever',
+      ],
+      1,
+      'A go-live ends with sign-offs, hypercare and the retirement of the old path, not with deletion of the test environment. Every later change runs the same way: Sandbox, a change, Production.',
+    ),
+    {
+      title: 'Close the change',
+      how: `Change board, the change of the integrations, Move to Review. Close code Successful, Close notes: the ${INT_APPS.length} integrations live in Production over three days, one test record each, nothing rolled back, hypercare with the owners. Close change.`,
+      done: (s) => p16.wd(s) && p16.aws(s) && p16.closed(s),
+    },
+  ],
+  why: 'The last day finishes the landscape. Each system gets the same treatment: the owner builds the Production side, the integration team deploys the same jar with the values of Production and proves it with one test record seen in the target system, and the owner is alerted in Production. Identities stay per environment, even inside one tenant or one account: a registration, a production client ID, an access key, a port. When every integration is proven the change closes with its evidence, and the go-live turns into hypercare and the retirement of the old jobs.',
+  docs: 'https://docs.mulesoft.com/cloudhub-2/ch2-deploy-cloudhub',
+  solve(start) {
+    let s = { ...mark(start, 'inbox'), env: PRD }
+    s = finishDeploys(deployApp(s, { name: WD_FEED, pkg: WD_FEED, jar: WD_FEED_JAR, replicas: 1, vCores: 0.1, ...wdPrd }).state)
+    s = runNow(s, WD_FEED, WD_FEED_FLOW)
+    s = finishDeploys(deployApp(s, { name: SN_WMS, pkg: SN_WMS, jar: SN_WMS_JAR, replicas: 1, vCores: 0.1, ...snPrd }).state)
+    s = call(s, SN_WMS, null, '/alerts', 'POST', SN_WMS_ALERT).state
+    s = finishDeploys(deployApp(s, { name: G_BRIDGE, pkg: G_BRIDGE, jar: G_BRIDGE_JAR, replicas: 1, vCores: 0.1, props: p16.gProps(s), secrets: { 'azure.clientSecret': p16.gSecret(s) } }).state)
+    s = call(s, G_BRIDGE, null, '/customers', 'POST', `{"accountNumber":"${G_TEST_PRD}","name":"Brightmart Test Customer","city":"Leeds"}`).state
+    // Shopify Production: the custom app, made on the Production side of the store
+    let v = sideView(s, PRD)
+    v = shpCreateApp(v, { name: SHP_APP_NAME, developer: OPS }).state
+    const shop = (v.shopify.apps ?? []).find((a) => a.name === SHP_APP_NAME).id
+    v = shpSaveScopes(v, shop, ['read_orders']).state
+    v = shpInstallApp(v, shop).state
+    const r = shpRevealToken(v, shop)
+    const apiSecret = r.state.shopify.apps.find((a) => a.id === shop).secret
+    s = sideView(r.state, PRD)
+    s = createMqQueue(s, { name: SHP_QUEUE_PRD, fifo: false, ttl: MQ_DEFAULT_TTL, lockTtl: MQ_DEFAULT_LOCK_TTL })
+    s = prdDeploy(s, SHP_ORDER_API, { 'mq.queue': SHP_QUEUE_PRD })
+    s = finishDeploys(deployApp(s, { name: SHP_BRIDGE, pkg: SHP_BRIDGE, jar: SHP_BRIDGE_JAR, replicas: 1, vCores: 0.1, props: { 'shopify.shop': SHP_SHOP_PRD, 'shopify.apiVersion': SHP_API_VERSION, 'orders.queue': SHP_QUEUE_PRD }, secrets: { 'shopify.accessToken': r.result, 'shopify.apiSecret': apiSecret } }).state)
+    v = sideView(s, PRD)
+    v = shpCreateSubscription(v, shop, { topic: 'orders/create', address: `${endpointOf(prdApp(v, SHP_BRIDGE))}/api${SHP_BRIDGE_PATH}`, format: 'json', apiVersion: SHP_API_VERSION }).state
+    v = shpCreateTestOrder(v, { sku: 'H-1250', qty: 1 }).state
+    s = advance(sideView(v, PRD), 2 * MINUTE)
+    const epic = p16.epicApp(s)
+    const sbx = appIn(s, EPIC_SYNC)
+    s = prdDeploy(s, EPIC_SYNC, { ...sbx.props, 'epic.tokenUrl': EPIC_PROD_TOKEN_URL, 'epic.fhirBase': EPIC_PROD_BASE, 'epic.clientId': epic.prodId }, sbx.secrets)
+    s = runNow(s, EPIC_SYNC, EPIC_SYNC_FLOW)
+    const hl7 = appIn(s, HL7_INTAKE)
+    s = finishDeploys(deployApp(s, { name: HL7_INTAKE, pkg: HL7_INTAKE, jar: HL7_INTAKE_JAR, replicas: 1, vCores: 0.1, props: { ...hl7.props, 'mllp.port': String(HL7_PORT_PRD) }, secrets: hl7.secrets }).state)
+    s = advance(s, MINUTE)
+    s = startInterface(s, HL7_IFACE_PRD).state
+    s = advance(s, MINUTE)
+    s = sendTest(s, HL7_IFACE_PRD, 'A04').state
+    s = advance(s, 2 * MINUTE)
+    const k = createAccessKey(s, AWS_PRD.user)
+    s = finishDeploys(deployApp(k.state, { name: AWS_BRIDGE, pkg: AWS_BRIDGE, jar: AWS_POD_JAR, replicas: 1, vCores: 0.1, props: { 'aws.region': AWS_REGION, 'aws.accessKeyId': k.result.id, 's3.bucket': AWS_PRD.bucket, 'sqs.queueUrl': awsQueueUrl(AWS_PRD.queue) }, secrets: { 'aws.secretAccessKey': k.result.secret } }).state)
+    s = call(s, AWS_BRIDGE, null, '/pod', 'POST', AWS_TEST_POD).state
+    s = advance(s, 2 * MINUTE)
+    for (const [nm, to] of P16_OWNERS) s = errorAlert(s, nm, to, `${nm} failed in Production`)
+    const id = p14.ticket(s).id
+    s = toReview(s, id).state
+    return closeTicket(s, id, 'Successful', `The ${INT_APPS.length} integrations live in Production over three days, one test record each found in its system. Nothing rolled back. Hypercare with the owners until the old jobs stop.`).state
+  },
+  answers: { 4: 1, 11: 1 },
+}
+
+export const LABS = [part1, part2, part3, part4, part5, part6, part7, part8, part9, part10, part11, part12, part13, part14, part15, part16]

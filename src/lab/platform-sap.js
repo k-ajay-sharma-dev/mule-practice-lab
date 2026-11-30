@@ -601,6 +601,8 @@ export function sapCtx(s, app) {
   const now = () => s.clock ?? 0
   const sessions = new Map()
   return {
+    // the application server of the system this app sees: the Production side has its own (platform-sides.js)
+    host: () => sys().host,
     sendIdoc(cfg, idoc) {
       const y = sys()
       const l = logon(y, cfg)

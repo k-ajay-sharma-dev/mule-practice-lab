@@ -275,6 +275,9 @@ const SF = {
   Production: { 'salesforce.auth': 'basic', 'salesforce.url': 'https://login.salesforce.com/services/Soap/u/61.0', 'salesforce.username': 'mule.integration@brightmart.example', 'salesforce.password': 'Hrb-Int-Prod-26', 'salesforce.securityToken': 'labTokenProd7x2' },
 }
 const SAP = { applicationServerHost: 'sap.brightmart.lab', systemNumber: '00', client: '100', username: 'MULE_RFC', password: 'Rfc-Brightmart-2611' }
+// A Production app logs on to the application server of the SAP it reaches: the go-live gives Production its own
+// system in part 15 (platform-sides.js), with the same RFC user, and until then both environments share one.
+const sapOf = (ctx) => (ctx.app?.env === 'Production' && ctx.sap.host ? { ...SAP, applicationServerHost: ctx.sap.host() } : SAP)
 const SMTP = { protocol: 'smtp', host: 'mail.brightmart.lab', port: '587', user: 'no-reply@brightmart.example', password: 'nrpl-mule-0b93', tls: true }
 const POS_DB = 'brightmart-sql'
 const POS = { user: 'mule_reports', password: 'Reports-Lab-2026', database: 'BrightmartOrders' }
@@ -339,7 +342,7 @@ const REAL = {
   },
   'inventory-sys-api': {
     'GET /stock/{sku}': ({ ctx, params }) => {
-      const r = ctx.sap.executeBapi(SAP, 'BAPI_MATERIAL_AVAILABILITY', { PLANT: '1000', MATERIAL: params.sku, UNIT: 'PC' })
+      const r = ctx.sap.executeBapi(sapOf(ctx), 'BAPI_MATERIAL_AVAILABILITY', { PLANT: '1000', MATERIAL: params.sku, UNIT: 'PC' })
       if (!r.ok) return failed(r, SAP_OP)
       const bad = sapError(r)
       if (bad) return notFound(bad.MESSAGE)
@@ -350,10 +353,10 @@ const REAL = {
     // the reservation is a sales order of the web shop: SAP counts its quantity as no longer available
     'POST /reservations': ({ ctx, body }) => {
       const lines = linesOf(body)
-      const t = ctx.sap.begin(SAP)
+      const t = ctx.sap.begin(sapOf(ctx))
       if (!t.ok) return failed(t, SAP_OP)
       const ref = String(body.orderId ?? body.cartId ?? '').slice(0, 20)
-      const r = ctx.sap.executeBapi(SAP, 'BAPI_SALESORDER_CREATEFROMDAT2', {
+      const r = ctx.sap.executeBapi(sapOf(ctx), 'BAPI_SALESORDER_CREATEFROMDAT2', {
         ORDER_HEADER_IN: { DOC_TYPE: 'TA', SALES_ORG: '1000', DISTR_CHAN: '10', DIVISION: '00', PURCH_NO_C: ref },
         ORDER_PARTNERS: [{ PARTN_ROLE: 'AG', PARTN_NUMB: SHOP_CUSTOMER }],
         ORDER_ITEMS_IN: lines.map((l, i) => ({ ITM_NUMBER: String((i + 1) * 10).padStart(6, '0'), MATERIAL: l.sku, TARGET_QTY: String(l.qty) })),
@@ -371,7 +374,7 @@ const REAL = {
   'purchase-orders-sys-api': {
     'POST /purchase-orders': ({ ctx, body }) => {
       const lines = linesOf(body, 'H-100', 480)
-      const r = ctx.sap.executeBapi(SAP, 'BAPI_PO_CREATE1', { POHEADER: { DOC_TYPE: 'NB', VENDOR: SUPPLIER.vendor, PURCH_ORG: '1000', COLLECT_NO: String(body.poId ?? '').slice(0, 10) }, POITEM: lines.map((l, i) => ({ PO_ITEM: String((i + 1) * 10).padStart(5, '0'), MATERIAL: l.sku, PLANT: '1000', QUANTITY: String(l.qty) })) })
+      const r = ctx.sap.executeBapi(sapOf(ctx), 'BAPI_PO_CREATE1', { POHEADER: { DOC_TYPE: 'NB', VENDOR: SUPPLIER.vendor, PURCH_ORG: '1000', COLLECT_NO: String(body.poId ?? '').slice(0, 10) }, POITEM: lines.map((l, i) => ({ PO_ITEM: String((i + 1) * 10).padStart(5, '0'), MATERIAL: l.sku, PLANT: '1000', QUANTITY: String(l.qty) })) })
       if (!r.ok) return failed(r, SAP_OP)
       const bad = sapError(r)
       if (bad) return { status: 400, out: { message: bad.MESSAGE } }
@@ -380,7 +383,7 @@ const REAL = {
     // the numbers of SAP purchase orders start with 45; the sample PO-7781 is not in SAP
     'GET /purchase-orders/{poId}': ({ ctx, params }) => {
       if (!/^45\d{8}$/.test(params.poId)) return null
-      const r = ctx.sap.executeBapi(SAP, 'BAPI_PO_GETDETAIL1', { PURCHASEORDER: params.poId })
+      const r = ctx.sap.executeBapi(sapOf(ctx), 'BAPI_PO_GETDETAIL1', { PURCHASEORDER: params.poId })
       if (!r.ok) return failed(r, SAP_OP)
       const bad = sapError(r)
       if (bad) return notFound(bad.MESSAGE)

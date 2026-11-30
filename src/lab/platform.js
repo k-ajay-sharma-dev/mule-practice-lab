@@ -906,6 +906,7 @@ export function advance(state, ms) {
       // the systems of Production kept beside the Sandbox ones (platform-sides.js)
       eachSide(s, () => {
         if (s.sap) sapTick(s)
+        if (s.b2b) b2bTick(s)
         if (s.workday) workdayTick(s)
         if (s.servicenow) servicenowTick(s)
         if (s.shopify) shopifyTick(s)

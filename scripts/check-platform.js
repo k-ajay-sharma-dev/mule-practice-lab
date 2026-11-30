@@ -138,8 +138,9 @@ for (const lab of PLATFORM_LABS.filter((l) => !only || only.has(l.id))) {
     assert.ok(!/[—–]| - /.test(text) && !/\b(simply|just|easy|easily|easier|simpler)\b/i.test(text), `${lab.id}: style in "${step.title}"`)
   }
   const size = JSON.stringify(end).length
-  // one lab is saved at a time (PlatformLab.jsx, pl.lab.console), well inside the 5 MB the browser gives the site
-  assert.ok(size < 500000, `${lab.id} is ${size} characters when saved`)
+  // One lab is saved at a time (PlatformLab.jsx, pl.lab.console), well inside the 5 MB the browser gives the site. The
+  // last parts of the go-live hold the whole landscape in two environments, with a day of logs of about 100 apps.
+  assert.ok(size < 800000, `${lab.id} is ${size} characters when saved`)
 }
 
 console.log(`Platform console: ${PLATFORM_LABS.length} labs, ${PLATFORM_LABS.reduce((n, l) => n + l.steps.length, 0)} steps. All checks passed.`)

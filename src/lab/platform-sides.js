@@ -1,10 +1,10 @@
-// The Production side of systems the lab keeps as one object: s.sap, s.shopify, s.workday and s.servicenow.
+// The Production side of systems the lab keeps as one object: s.sap, s.shopify, s.workday, s.servicenow and s.b2b.
 //
 // state.sides[env] holds a second copy of such a system under the same key, for example sides.Production.sap. While a
 // Production app runs, and while the engines tick for that side, the copy is swapped in place of the Sandbox one, so
 // the engines and the packages work unchanged and see the system of their own environment. The screens show either
 // side with sideView(). A state without sides works as before.
-export const SIDED = ['sap', 'shopify', 'workday', 'servicenow']
+export const SIDED = ['sap', 'shopify', 'workday', 'servicenow', 'b2b']
 
 // the side swapped in at the moment, per state object (a swap never outlives the call that made it)
 const current = new WeakMap()
