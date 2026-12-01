@@ -317,7 +317,8 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
     <div ref={root} className={`pc-skin pc-shell${full ? ' pc-full' : ''}`}>
       <div className="pc-clock" aria-label="Lab clock">
         {full && onBack && <Btn onClick={() => (setFull(false), onBack())}>← All labs</Btn>}
-        {bare && backButton}
+        {/* Back sits at the start of the lab bar on every screen, with or without the console header */}
+        {backButton}
         <b>{dayText(state.clock)}</b>
         <span>Move the lab clock:</span>
         <Btn onClick={() => move(MINUTE)}>+1 min</Btn>
@@ -336,7 +337,6 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
         <button type="button" className="pc-burger" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
           ☰
         </button>
-        {backButton}
         {place.product !== 'Home' && <Badge name={place.product} />}
         <b className="pc-grow">{place.product === 'Home' ? 'Anypoint Platform' : place.product}</b>
         <button type="button" className="pc-top-btn" onClick={() => go({ product: 'Inbox' })}>
