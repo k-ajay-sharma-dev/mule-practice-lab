@@ -306,6 +306,7 @@ function Sidebar({ collapsed, onToggle, onClose }) {
             ),
           )}
           {item('/platform-lab', 'lab', 'Platform Lab')}
+          {item('/failure-lab', 'failure', 'Failure Lab')}
         </div>
         <div className="side-group">
           <div className="side-group-title">Tools</div>

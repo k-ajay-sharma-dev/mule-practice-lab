@@ -29,6 +29,7 @@ jobs:
       - run: npm ci
       # a name used where it is not defined breaks a page only when it renders, which the build does not catch
       - run: npm run check-undefined
+      - run: npm run check-failure-sim
       # the build also validates every problem file and fails on a broken one, so a bad edit never goes live
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3

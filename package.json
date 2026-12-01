@@ -12,7 +12,8 @@
     "runner": "node runner/server.js",
     "check-content": "node scripts/check-content.js",
     "check-flows": "node scripts/check-flows.js",
-    "check-undefined": "node scripts/check-undefined.js"
+    "check-undefined": "node scripts/check-undefined.js",
+    "check-failure-sim": "node scripts/check-failure-sim.js"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

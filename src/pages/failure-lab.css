@@ -1,0 +1,358 @@
+/* Adapter Failure Lab */
+.fl-page h1 {
+  margin: 4px 0 6px;
+}
+.fl-page > .muted {
+  max-width: 900px;
+}
+.fl-layout {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 16px;
+  align-items: start;
+}
+.fl-list {
+  position: sticky;
+  top: 12px;
+  display: grid;
+  gap: 14px;
+}
+.fl-list > div {
+  display: grid;
+  gap: 2px;
+}
+.fl-list b {
+  margin-bottom: 4px;
+  font-size: 0.78rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.fl-list button {
+  padding: 6px 10px;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.88rem;
+  text-align: left;
+  cursor: pointer;
+}
+.fl-list button:hover {
+  background: var(--surface-2);
+}
+.fl-list button.on {
+  border-left-color: var(--accent);
+  background: var(--surface-2);
+  font-weight: 600;
+}
+.fl-main {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.fl-card {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  min-width: 0;
+}
+.fl-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.72rem;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.fl-q {
+  margin: 6px 0 10px;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+.fl-script {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.fl-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.fl-chip em {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--success);
+}
+.fl-chip.rec {
+  border-style: dashed;
+}
+.fl-chip.done {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--text);
+}
+.fl-chip.now {
+  border-color: var(--warning);
+  color: var(--text);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--warning) 30%, transparent);
+}
+.fl-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.fl-answer {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--success);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.fl-answer p {
+  margin: 4px 0 0;
+  line-height: 1.55;
+}
+.fl-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.fl-clock {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.fl-systems {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+.fl-sys {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fl-sys i {
+  grid-row: span 2;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--success);
+}
+.fl-sys span {
+  font-size: 0.78rem;
+  color: var(--success);
+}
+.fl-sys.down {
+  border-color: var(--danger);
+}
+.fl-sys.down i {
+  background: var(--danger);
+}
+.fl-sys.down span {
+  color: var(--danger);
+}
+.fl-settings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-top: 12px;
+}
+.fl-settings label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.fl-settings select {
+  padding: 4px 8px;
+  font-size: 0.85rem;
+}
+.fl-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+}
+.fl-totals > div {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.fl-totals b {
+  font-size: 1.1rem;
+}
+.fl-totals span {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.fl-totals .warn {
+  border-color: var(--danger);
+}
+.fl-totals .warn b {
+  color: var(--danger);
+}
+.fl-feed {
+  display: grid;
+  gap: 4px;
+  max-height: 360px;
+  margin: 8px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: thin;
+}
+.fl-feed li {
+  display: grid;
+  grid-template-columns: 70px 120px minmax(0, 1fr);
+  gap: 8px;
+  padding: 5px 8px;
+  border-left: 3px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-2);
+  font-size: 0.86rem;
+  line-height: 1.45;
+  animation: fl-in 0.35s ease;
+}
+.fl-feed li .mono {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.fl-feed li.ok {
+  border-left-color: var(--success);
+}
+.fl-feed li.warn {
+  border-left-color: var(--warning);
+}
+.fl-feed li.bad {
+  border-left-color: var(--danger);
+}
+@keyframes fl-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fl-feed li {
+    animation: none;
+  }
+}
+.fl-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.fl-tabs button {
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+.fl-tabs button.on {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+.fl-table {
+  overflow-x: auto;
+}
+.fl-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+.fl-table th,
+.fl-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.fl-table th {
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.fl-empty {
+  margin: 4px 0;
+}
+.fl-status {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--surface-3);
+}
+.fl-status.s-completed,
+.fl-status.s-processed {
+  background: color-mix(in srgb, var(--success) 20%, transparent);
+  color: var(--success);
+}
+.fl-status.s-processing {
+  background: color-mix(in srgb, var(--warning) 22%, transparent);
+  color: var(--warning);
+}
+.fl-status.s-failed,
+.fl-status.s-notice-failed,
+.fl-status.s-schema-failed {
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+  color: var(--danger);
+}
+@media (max-width: 860px) {
+  .fl-layout {
+    grid-template-columns: 1fr;
+  }
+  .fl-list {
+    position: static;
+    grid-template-columns: 1fr;
+  }
+  .fl-feed li {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}
+/* on a phone the scenarios are a dropdown, so the simulator stays near the top */
+.fl-pick {
+  display: none;
+}
+@media (max-width: 860px) {
+  .fl-list {
+    display: none;
+  }
+  .fl-pick {
+    display: grid;
+    gap: 4px;
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+}
