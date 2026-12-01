@@ -1,36 +1,152 @@
-/* Adapter Failure Lab */
+/* Failure Lab */
 .fl-page h1 {
   margin: 4px 0 6px;
 }
-.fl-page > .muted {
-  max-width: 900px;
+.fl-intro {
+  max-width: 860px;
 }
-.fl-layout {
+.fl-intro b {
+  color: var(--text);
+}
+.fl-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.72rem;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* source and target pickers */
+.fl-setup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  margin: 16px 0 14px;
+}
+.fl-setup label {
   display: grid;
-  grid-template-columns: 230px minmax(0, 1fr);
-  gap: 16px;
-  margin-top: 16px;
+  gap: 4px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.fl-setup select {
+  min-width: 220px;
+}
+
+/* the diagram */
+.fl-pipeline {
+  display: grid;
+  gap: 18px;
+  padding: 18px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.fl-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 28px;
+}
+.fl-box {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  align-content: start;
+  min-height: 64px;
+  padding: 10px 12px;
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  transition: border-color 0.3s, background 0.3s, box-shadow 0.3s;
+}
+.fl-box b {
+  font-size: 0.92rem;
+}
+.fl-box span {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.fl-box em {
+  position: absolute;
+  top: -10px;
+  right: 8px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 0.68rem;
+  font-style: normal;
+  font-weight: 700;
+}
+/* arrows between the main boxes */
+.fl-row:first-child .fl-box:not(:last-child)::after {
+  content: '→';
+  position: absolute;
+  top: 50%;
+  right: -22px;
+  transform: translateY(-50%);
+  color: var(--muted);
+  font-size: 1.1rem;
+}
+/* the side boxes hang under app 1 and the queue */
+.fl-side .fl-box {
+  border-style: dashed;
+  min-height: 54px;
+}
+.fl-side .fl-box::before {
+  content: '';
+  position: absolute;
+  top: -20px;
+  left: 50%;
+  height: 18px;
+  border-left: 2px dashed var(--border);
+}
+.fl-box.ok {
+  border-color: var(--success);
+  background: color-mix(in srgb, var(--success) 10%, var(--surface-2));
+}
+.fl-box.warn {
+  border-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 12%, var(--surface-2));
+}
+.fl-box.bad {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface-2));
+}
+.fl-box.info {
+  border-color: var(--accent);
+}
+.fl-box.breaks {
+  border-color: var(--danger);
+  border-style: dashed;
+}
+.fl-box.now {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+/* menu and story */
+.fl-body {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 18px;
+  margin-top: 18px;
   align-items: start;
 }
-.fl-list {
-  position: sticky;
-  top: 12px;
+.fl-menu {
   display: grid;
-  gap: 14px;
+  gap: 12px;
 }
-.fl-list > div {
+.fl-menu > div {
   display: grid;
   gap: 2px;
 }
-.fl-list b {
-  margin-bottom: 4px;
+.fl-menu b {
+  margin-bottom: 2px;
   font-size: 0.78rem;
   color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
-.fl-list button {
-  padding: 6px 10px;
+.fl-menu button {
+  padding: 5px 10px;
   border: 0;
   border-left: 3px solid transparent;
   border-radius: 6px;
@@ -41,213 +157,110 @@
   text-align: left;
   cursor: pointer;
 }
-.fl-list button:hover {
+.fl-menu button:hover {
   background: var(--surface-2);
 }
-.fl-list button.on {
+.fl-menu button.on {
   border-left-color: var(--accent);
   background: var(--surface-2);
   font-weight: 600;
 }
-.fl-main {
+.fl-story {
   display: grid;
-  gap: 14px;
-  min-width: 0;
-}
-.fl-card {
-  padding: 14px 16px;
+  gap: 12px;
+  padding: 16px 18px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--surface);
   min-width: 0;
 }
-.fl-label {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 0.72rem;
-  color: var(--accent);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-.fl-q {
-  margin: 6px 0 10px;
-  font-size: 1.05rem;
-  font-weight: 600;
-}
-.fl-script {
+.fl-story-head {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 12px;
-}
-.fl-chip {
-  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 9px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  font-size: 0.8rem;
-  color: var(--muted);
-}
-.fl-chip em {
-  font-style: normal;
-  font-weight: 600;
-  color: var(--success);
-}
-.fl-chip.rec {
-  border-style: dashed;
-}
-.fl-chip.done {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--text);
-}
-.fl-chip.now {
-  border-color: var(--warning);
-  color: var(--text);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--warning) 30%, transparent);
-}
-.fl-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.fl-answer {
-  margin-top: 12px;
-  padding: 10px 12px;
-  border-left: 3px solid var(--success);
-  border-radius: 6px;
-  background: var(--surface-2);
-}
-.fl-answer p {
-  margin: 4px 0 0;
-  line-height: 1.55;
-}
-.fl-head {
-  display: flex;
   justify-content: space-between;
-  align-items: center;
-}
-.fl-clock {
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-.fl-systems {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 8px;
-  margin: 10px 0 12px;
 }
-.fl-sys {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  gap: 2px 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-2);
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+.fl-story h2 {
+  margin: 0;
+  font-size: 1.25rem;
 }
-.fl-sys i {
-  grid-row: span 2;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--success);
-}
-.fl-sys span {
+.fl-pattern {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent);
   font-size: 0.78rem;
-  color: var(--success);
+  font-weight: 600;
 }
-.fl-sys.down {
-  border-color: var(--danger);
+.fl-breaks {
+  margin: 0;
+  font-size: 1rem;
 }
-.fl-sys.down i {
-  background: var(--danger);
-}
-.fl-sys.down span {
-  color: var(--danger);
-}
-.fl-settings {
+.fl-play {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 16px;
-  margin-top: 12px;
-}
-.fl-settings label {
-  display: grid;
-  gap: 4px;
-  font-size: 0.8rem;
-  color: var(--muted);
-}
-.fl-settings select {
-  padding: 4px 8px;
-  font-size: 0.85rem;
-}
-.fl-totals {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
   gap: 8px;
 }
-.fl-totals > div {
-  display: grid;
-  gap: 2px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-}
-.fl-totals b {
-  font-size: 1.1rem;
-}
-.fl-totals span {
-  font-size: 0.75rem;
-  color: var(--muted);
-}
-.fl-totals .warn {
+.fl-without.on {
   border-color: var(--danger);
+  background: var(--danger);
+  color: #fff;
 }
-.fl-totals .warn b {
-  color: var(--danger);
-}
-.fl-feed {
+.fl-steps {
   display: grid;
-  gap: 4px;
-  max-height: 360px;
-  margin: 8px 0 0;
+  gap: 6px;
+  margin: 0;
   padding: 0;
-  overflow-y: auto;
   list-style: none;
-  scrollbar-width: thin;
 }
-.fl-feed li {
+.fl-steps li {
   display: grid;
-  grid-template-columns: 70px 120px minmax(0, 1fr);
-  gap: 8px;
-  padding: 5px 8px;
-  border-left: 3px solid var(--border);
-  border-radius: 4px;
+  grid-template-columns: 26px 150px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
   background: var(--surface-2);
-  font-size: 0.86rem;
-  line-height: 1.45;
+  line-height: 1.5;
   animation: fl-in 0.35s ease;
 }
-.fl-feed li .mono {
+.fl-then {
+  grid-column: 1 / -1;
+  margin: 4px 0 2px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--success);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.fl-n {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-contrast);
   font-size: 0.75rem;
+  font-weight: 700;
+}
+.fl-steps li.ok .fl-n {
+  background: var(--success);
+  color: #fff;
+}
+.fl-steps li.warn .fl-n {
+  background: var(--warning);
+  color: #fff;
+}
+.fl-steps li.bad .fl-n {
+  background: var(--danger);
+  color: #fff;
+}
+.fl-node {
+  font-size: 0.8rem;
+  font-weight: 600;
   color: var(--muted);
-}
-.fl-feed li.ok {
-  border-left-color: var(--success);
-}
-.fl-feed li.warn {
-  border-left-color: var(--warning);
-}
-.fl-feed li.bad {
-  border-left-color: var(--danger);
 }
 @keyframes fl-in {
   from {
@@ -256,97 +269,109 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .fl-feed li {
+  .fl-steps li {
     animation: none;
   }
+  .fl-box {
+    transition: none;
+  }
 }
-.fl-tabs {
+.fl-result {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--success);
+}
+.fl-result.without {
+  border-color: var(--danger);
+}
+.fl-result > div {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  margin-bottom: 10px;
-  border-bottom: 1px solid var(--border);
+  gap: 8px;
 }
-.fl-tabs button {
+.fl-result > div > div {
+  display: grid;
+  min-width: 110px;
   padding: 6px 10px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: 0.86rem;
-  cursor: pointer;
+  border-radius: 8px;
+  background: var(--surface-2);
 }
-.fl-tabs button.on {
-  border-bottom-color: var(--accent);
-  color: var(--text);
-  font-weight: 600;
+.fl-result b {
+  font-size: 1.15rem;
 }
-.fl-table {
-  overflow-x: auto;
-}
-.fl-table table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.84rem;
-}
-.fl-table th,
-.fl-table td {
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-  vertical-align: top;
-}
-.fl-table th {
-  color: var(--muted);
-  font-weight: 600;
-  white-space: nowrap;
-}
-.fl-empty {
-  margin: 4px 0;
-}
-.fl-status {
-  padding: 1px 7px;
-  border-radius: 999px;
+.fl-result span {
   font-size: 0.75rem;
-  font-weight: 600;
-  white-space: nowrap;
-  background: var(--surface-3);
+  color: var(--muted);
 }
-.fl-status.s-completed,
-.fl-status.s-processed {
-  background: color-mix(in srgb, var(--success) 20%, transparent);
+.fl-result .good b {
   color: var(--success);
 }
-.fl-status.s-processing {
-  background: color-mix(in srgb, var(--warning) 22%, transparent);
-  color: var(--warning);
-}
-.fl-status.s-failed,
-.fl-status.s-notice-failed,
-.fl-status.s-schema-failed {
-  background: color-mix(in srgb, var(--danger) 18%, transparent);
+.fl-result .bad b {
   color: var(--danger);
 }
+.fl-interview {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.fl-q {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.fl-answer {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--success);
+  border-radius: 6px;
+  background: var(--surface-2);
+  line-height: 1.55;
+}
+
+/* phone: the diagram runs top to bottom and the menu sits above the story */
 @media (max-width: 860px) {
-  .fl-layout {
+  .fl-row {
+    grid-template-columns: 1fr;
+    gap: 22px;
+  }
+  .fl-row:first-child .fl-box:not(:last-child)::after {
+    content: '↓';
+    top: auto;
+    bottom: -21px;
+    right: 50%;
+    transform: translateX(50%);
+  }
+  .fl-side {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .fl-side > div:first-child {
+    display: none;
+  }
+  .fl-side .fl-box::before {
+    display: none;
+  }
+  .fl-body {
     grid-template-columns: 1fr;
   }
-  .fl-list {
-    position: static;
-    grid-template-columns: 1fr;
+  .fl-steps li {
+    grid-template-columns: 26px minmax(0, 1fr);
   }
-  .fl-feed li {
-    grid-template-columns: 1fr;
-    gap: 2px;
+  .fl-steps li .fl-text {
+    grid-column: 2;
   }
 }
-/* on a phone the scenarios are a dropdown, so the simulator stays near the top */
+
+/* on a phone, what breaks is a dropdown so the story stays close to the diagram */
 .fl-pick {
   display: none;
 }
 @media (max-width: 860px) {
-  .fl-list {
+  .fl-menu {
     display: none;
   }
   .fl-pick {
@@ -355,13 +380,4 @@
     font-size: 0.8rem;
     color: var(--muted);
   }
-}
-.fl-files {
-  align-items: center;
-  margin-top: 8px;
-}
-.fl-files select {
-  width: auto;
-  padding: 4px 8px;
-  font-size: 0.85rem;
 }
