@@ -11,7 +11,14 @@ export const SYSTEMS = [
   ['db', 'Oracle', 'Merchandising staging tables, rejects, Job Log and Run Log'],
   ['load', 'Load service', 'The merchandising system service that loads stock movements'],
   ['notify', 'Notify service', 'Sends acknowledgements back and alert emails'],
+  ['sftp', 'SFTP server', 'A supplier drops order files here'],
+  ['ftp', 'FTP server', 'An older store system drops files here'],
+  ['share', 'Azure File Share', 'A warehouse app writes files to this share'],
+  ['api', 'Target API', 'The REST API the order messages are posted to'],
 ]
+export const SOURCES = ['sftp', 'ftp', 'blob', 'share']
+const PER_MESSAGE = 100 // records in one ActiveMQ message on the way to the target API
+const MAX_REDELIVER = 3
 export const NAME = Object.fromEntries(SYSTEMS.map(([k, n]) => [k, n]))
 
 const STALE = 3 * 3600 // a job PROCESSING this long is treated as dead
@@ -20,7 +27,14 @@ const SPLIT_SECONDS = 6
 
 export const newState = (settings = {}) => ({
   clock: 8 * 3600,
-  settings: { dupCheck: 'all', write: 'merge', read: 'stream', split: 2000, perFile: 150, lock: 'on', guard: 'on', ...settings },
+  settings: { dupCheck: 'all', write: 'merge', read: 'stream', split: 2000, perFile: 150, lock: 'on', guard: 'on', stable: 'on', idem: 'on', ...settings },
+  src: { sftp: [], ftp: [], blob: [], share: [] },
+  archived: [],
+  apiQ: [],
+  apiDlq: [],
+  target: [],
+  apiGot: 0,
+  apiDup: 0,
   up: Object.fromEntries(SYSTEMS.map(([k]) => [k, true])),
   faults: {},
   outbox: [],
@@ -80,7 +94,7 @@ const newJob = (s, flow, extra) => {
 const fail = (s, job, step, reason) => {
   Object.assign(job, { status: 'FAILED', step, reason })
   run(s, job, step, 'failed', reason)
-  ev(s, job.flow === 'in' ? 'Inbound' : 'Outbound', `${job.id} failed at ${step}: ${reason}. Job Log: FAILED with the reason.`, 'bad')
+  ev(s, APP[job.flow], `${job.id} failed at ${step}: ${reason}. Job Log: FAILED with the reason.`, 'bad')
   alert(s, `${job.id} failed at ${step}: ${reason}`)
 }
 const crash = (s, job, step, reason) => {
@@ -342,6 +356,170 @@ function releaseRows(s, job) {
   return n
 }
 
+// ---------- files to a target API: a source folder, ActiveMQ, then the API ----------
+
+const APP = { in: 'Inbound', out: 'Outbound', api: 'File poller' }
+
+function drop(s, o) {
+  const id = 1000 + s.n++
+  const records = o.records ?? 1000
+  const file = { name: `orders-${id}.csv`, sum: `c${id}`, records, written: o.writing ? Math.round(records * 0.4) : records, writing: !!o.writing, bad: o.bad ?? 0 }
+  s.src[o.source].push(file)
+  ev(s, 'Sender', `${o.writing ? 'Starts writing' : 'Writes'} ${file.name} (${num(records)} orders) to ${NAME[o.source]}${o.writing ? `. ${num(file.written)} written so far` : ''}.`)
+}
+
+function poll(s, src) {
+  tick(s, 5)
+  const n = NAME[src]
+  if (!s.up[src]) return ev(s, 'File poller', `${n}: connection refused. Files stay where they are; the next poll tries again.`, 'warn')
+  if (s.faults.auth === src) {
+    ev(s, 'File poller', src === 'share' ? `${n}: 403, the SAS token has expired.` : `${n}: login rejected, the key or password no longer works.`, 'bad')
+    return alert(s, `${n} rejects the connector's credentials. Polling cannot work until they are renewed.`)
+  }
+  const list = s.src[src]
+  if (!list.length) return ev(s, 'File poller', `${n}: no new files.`)
+  for (const file of [...list]) {
+    if (file.writing) {
+      if (s.settings.stable === 'on') {
+        ev(s, 'File poller', `${file.name} is still growing since the last poll (and has no .done marker). Left for the next poll.`, 'info')
+        continue
+      }
+      ev(s, 'File poller', `Takes ${file.name} while the sender is still writing it: only ${num(file.written)} of ${num(file.records)} orders are in it.`, 'bad')
+      file.records = file.written
+      file.writing = false
+      file.cut = true
+    }
+    if (s.faults.dropAt === src) {
+      delete s.faults.dropAt
+      ev(s, 'File poller', `The ${n} connection drops halfway through downloading ${file.name}. The size does not match the listing, so the copy is thrown away. The file stays on the server for the next poll.`, 'bad')
+      continue
+    }
+    if (!s.up.db) return ev(s, 'File poller', 'Oracle is unreachable, so no Job Log row can be written. The file is left on the server for the next poll.', 'bad')
+    const ref = `${src}:${file.name}:${file.sum}`
+    const prior = s.jobs.filter((j) => j.ref === ref)
+    if (prior.some((j) => j.status === 'COMPLETED')) {
+      ev(s, 'File poller', `${file.name} with the same checksum is already COMPLETED in the Job Log. It is a duplicate: moved to the archive without sending.`, 'warn')
+      archive(s, src, file)
+      continue
+    }
+    if (prior.length) {
+      ev(s, 'File poller', `${file.name} has job ${prior.at(-1).id} in the Job Log as ${prior.at(-1).status}. Left for the restart app, which knows what was already sent.`, 'info')
+      continue
+    }
+    const job = newJob(s, 'api', { ref, file: file.name, source: src, total: file.records, batches: Math.ceil(file.records / PER_MESSAGE), published: [], bad: file.bad })
+    run(s, job, 'picked', 'done', `${num(file.records)} orders from ${n}`)
+    ev(s, 'File poller', `Picked ${file.name} from ${n}. Job ${job.id}: ${num(file.records)} orders in ${job.batches} messages of up to ${PER_MESSAGE}.`, 'ok')
+    if (!publish(s, job)) continue
+    archive(s, src, file, job)
+  }
+}
+
+function publish(s, job) {
+  for (let b = 1; b <= job.batches; b++) {
+    if (job.published.includes(b)) continue
+    tick(s, 1)
+    if (s.faults.brokerDownAtBatch === b) {
+      delete s.faults.brokerDownAtBatch
+      s.up.broker = false
+      ev(s, 'ActiveMQ', 'ActiveMQ went down.', 'bad')
+    }
+    if (!s.up.broker) {
+      fail(s, job, `message ${b}`, `ActiveMQ unreachable after ${job.published.length} of ${job.batches} messages`)
+      return false
+    }
+    const records = Math.min(PER_MESSAGE, job.total - (b - 1) * PER_MESSAGE)
+    s.apiQ.push({ id: `${job.id}-${b}`, job: job.id, batch: b, records, tries: 0, bad: job.bad && b === Math.ceil(job.batches / 2) })
+    job.published.push(b)
+  }
+  run(s, job, 'published', 'done', `${job.batches} messages on the queue`)
+  ev(s, 'File poller', `${job.id}: all ${job.batches} messages published to ActiveMQ.`, 'ok')
+  return true
+}
+
+function archive(s, src, file, job) {
+  if (s.faults.archiveFail) {
+    delete s.faults.archiveFail
+    if (job) Object.assign(job, { status: 'COMPLETED', step: 'archive' })
+    return ev(s, 'File poller', `Moving ${file.name} to /archive fails. The file stays in the folder, so the next poll will see it again.`, 'warn')
+  }
+  s.src[src] = s.src[src].filter((f) => f !== file)
+  s.archived.push({ source: src, name: file.name })
+  if (job) {
+    Object.assign(job, { status: 'COMPLETED', step: 'archived' })
+    run(s, job, 'archived', 'done')
+  }
+}
+
+function consume(s) {
+  tick(s, 2)
+  if (!s.up.broker) return ev(s, 'API consumer', 'ActiveMQ unreachable. No messages to take; they stay in the broker.', 'warn')
+  if (!s.apiQ.length) return ev(s, 'API consumer', 'The queue is empty.')
+  let guard = 0
+  while (s.apiQ.length && guard++ < 500) {
+    const m = s.apiQ.shift()
+    tick(s, 1)
+    const f = s.faults.api
+    const hit = f && f.left > 0 && (f.batch === undefined || f.batch === m.batch)
+    const redeliver = (why) => {
+      m.tries++
+      if (m.tries > MAX_REDELIVER) {
+        s.apiDlq.push({ ...m, reason: why })
+        return ev(s, 'API consumer', `${m.id}: ${why}. Redelivered ${MAX_REDELIVER} times already, so ActiveMQ moves it to the dead letter queue.`, 'bad')
+      }
+      s.apiQ.push(m)
+      ev(s, 'API consumer', `${m.id}: ${why}. The message is rolled back and ActiveMQ redelivers it (attempt ${m.tries + 1}).`, 'warn')
+    }
+    if (!s.up.api) {
+      redeliver('connection refused by the target API')
+      continue
+    }
+    if (m.bad) {
+      s.apiDlq.push({ ...m, reason: '400 Bad Request: invalid order data' })
+      ev(s, 'API consumer', `${m.id}: 400 Bad Request. Retrying cannot fix bad data, so it goes straight to the dead letter queue with the response.`, 'bad')
+      continue
+    }
+    if (hit && f.code === 401) {
+      f.left--
+      ev(s, 'API consumer', `${m.id}: 401, the OAuth token expired. Gets a new token and retries once.`, 'warn')
+    } else if (hit && f.code === 429) {
+      f.left--
+      tick(s, 30)
+      ev(s, 'API consumer', `${m.id}: 429 Too Many Requests. Waits the 30 seconds in Retry-After, then tries again.`, 'warn')
+      s.apiQ.unshift(m)
+      continue
+    } else if (hit && f.code === 500) {
+      f.left--
+      redeliver('500 from the target API')
+      continue
+    } else if (hit && f.code === 'timeout') {
+      f.left--
+      deliver(s, m)
+      redeliver('timed out waiting for the response, but the target had already saved the orders')
+      continue
+    }
+    deliver(s, m)
+  }
+}
+
+function deliver(s, m) {
+  if (s.target.includes(m.id)) {
+    if (s.settings.idem === 'on') return ev(s, 'Target API', `${m.id} carries an idempotency key the API has seen: 200, nothing saved twice.`, 'ok')
+    s.apiDup += m.records
+    s.apiGot += m.records
+    return ev(s, 'Target API', `${m.id} arrives again with no idempotency key: ${m.records} orders saved twice.`, 'bad')
+  }
+  s.target.push(m.id)
+  s.apiGot += m.records
+  ev(s, 'Target API', `${m.id}: 201 Created, ${m.records} orders saved.`, 'ok')
+}
+
+function restartApi(s, job) {
+  const file = s.src[job.source].find((f) => job.ref === `${job.source}:${f.name}:${f.sum}`)
+  ev(s, 'Restart', `${job.id}: the Run Log shows ${job.published.length} of ${job.batches} messages published. Case: publish only the rest, then archive the file.`, 'info')
+  job.status = 'PROCESSING'
+  if (publish(s, job) && file) archive(s, job.source, file, job)
+}
+
 // ---------- restart ----------
 
 function restart(s) {
@@ -358,6 +536,7 @@ function restart(s) {
     job.restarts++
     if (job.status === 'PROCESSING') ev(s, 'Restart', `${job.id} has been PROCESSING for ${Math.floor((s.clock - job.updated) / 3600)} h with no progress: treated as dead.`, 'warn')
     if (job.flow === 'in') restartIn(s, job)
+    else if (job.flow === 'api') restartApi(s, job)
     else restartOut(s, job)
   }
 }
@@ -452,6 +631,32 @@ export function apply(state, a) {
     case 'seed':
       seed(s, a.n)
       break
+    case 'drop':
+      drop(s, a)
+      break
+    case 'finish':
+      for (const f of SOURCES.flatMap((k) => s.src[k]).filter((x) => x.writing)) {
+        Object.assign(f, { writing: false, written: f.records })
+        ev(s, 'Sender', `Finishes writing ${f.name} and adds its .done marker.`)
+      }
+      break
+    case 'poll':
+      poll(s, a.source)
+      break
+    case 'consume':
+      consume(s)
+      break
+    case 'replay': {
+      const n = s.apiDlq.length
+      s.apiQ.push(...s.apiDlq.map((m) => ({ ...m, tries: 0, bad: a.fixed ? false : m.bad })))
+      s.apiDlq = []
+      ev(s, 'Support', `Moves ${n} message(s) from the dead letter queue back to the queue${a.fixed ? ' after the data was corrected' : ''}.`, 'info')
+      break
+    }
+    case 'fix':
+      delete s.faults.auth
+      ev(s, 'Support', `Renews the ${a.source === 'share' ? 'SAS token' : 'key'} in the connector's secure properties.`, 'ok')
+      break
     case 'change': {
       const pick = [...s.rows.filter((r) => r.lock), ...s.rows.filter((r) => !r.lock)].slice(0, a.n)
       for (const r of pick) r.ver++
@@ -462,7 +667,7 @@ export function apply(state, a) {
   return s
 }
 
-export const SETTING_NAME = { dupCheck: 'Duplicate check', write: 'Write mode', read: 'Read mode', lock: 'Processing lock', guard: 'One run at a time' }
+export const SETTING_NAME = { dupCheck: 'Duplicate check', write: 'Write mode', read: 'Read mode', lock: 'Processing lock', guard: 'One run at a time', stable: 'Wait for complete files', idem: 'Idempotency key' }
 
 // a few words for each action, for the script chips on the page
 export function actionLabel(a) {
@@ -491,6 +696,18 @@ export function actionLabel(a) {
       return `${num(a.n)} item changes waiting`
     case 'change':
       return `Buyers change ${num(a.n)} items`
+    case 'drop':
+      return a.label ?? `${a.writing ? 'Sender starts writing' : 'Sender drops'} ${num(a.records ?? 1000)} orders on ${NAME[a.source]}`
+    case 'finish':
+      return 'Sender finishes the file'
+    case 'poll':
+      return `Poller checks ${NAME[a.source]}`
+    case 'consume':
+      return 'Consumer posts to the API'
+    case 'replay':
+      return a.fixed ? 'Support fixes the data and replays' : 'Support replays the dead letters'
+    case 'fix':
+      return `Support renews the ${a.source === 'share' ? 'SAS token' : 'credentials'}`
   }
   return a.type
 }
@@ -757,7 +974,182 @@ export const SCENARIOS = [
     answer: 'Between the failure and the restart, buyers changed 50 of those items. Resending what was picked would send old data. Releasing the lock and selecting again sends the current version of every row.',
     check: (s) => expect(s.rows.every((r) => r.sent === r.ver), 'current versions should be sent'),
   },
+  ...apiScenarios(),
 ]
+
+function apiScenarios() {
+  const sent = (n) => (s) => expect(s.apiGot === n && s.apiDup === 0 && !s.apiQ.length, `target should have ${num(n)} orders once each`)
+  const sftp = { type: 'drop', source: 'sftp', records: 1000 }
+  const poll = (source = 'sftp') => ({ type: 'poll', source })
+  const consume = { type: 'consume' }
+  return [
+    {
+      id: 'api-happy',
+      flow: 'api',
+      title: 'Everything works',
+      setup: [sftp],
+      script: [poll(), consume],
+      recover: [],
+      question: 'Walk me through a file going from SFTP to the target API.',
+      answer: 'The poller lists the SFTP folder, takes only complete files, and checks the file name and checksum against the Job Log. It writes a job row, splits the file into messages of 100 orders and publishes them to ActiveMQ, then moves the file to /archive. A separate consumer takes each message and posts it to the target API. The queue in the middle means a slow or broken API never blocks the file pickup.',
+      check: sent(1000),
+    },
+    {
+      id: 'api-sftp-down',
+      flow: 'api',
+      title: 'SFTP server down',
+      setup: [{ type: 'up', sys: 'sftp', value: false }, sftp],
+      script: [poll()],
+      recover: [{ type: 'up', sys: 'sftp', value: true }, poll(), consume],
+      question: 'The SFTP server is down when the poller runs. What happens?',
+      answer: 'The connection is refused, so the poll does nothing and the files stay on the server. Nothing is lost and nothing is half done. The next poll on the schedule tries again. If it stays down past a set time, an alert goes to support.',
+      check: sent(1000),
+    },
+    {
+      id: 'api-sftp-auth',
+      flow: 'api',
+      title: 'SFTP key rejected',
+      setup: [sftp, { type: 'fault', key: 'auth', value: 'sftp' }],
+      script: [poll()],
+      recover: [{ type: 'fix', source: 'sftp' }, poll(), consume],
+      question: 'The SFTP server starts rejecting the connector\'s key. How is that different from the server being down?',
+      answer: 'Down is temporary, so retrying on the next poll is right. A rejected key will not fix itself, so retrying only fills the logs and can lock the account. We raise an alert, support renews the key in the secure properties, and the next poll picks the file up.',
+      check: sent(1000),
+    },
+    {
+      id: 'api-partial',
+      flow: 'api',
+      title: 'File still being written',
+      setup: [{ ...sftp, writing: true }],
+      script: [poll()],
+      recover: [{ type: 'finish' }, poll(), consume],
+      question: 'The poller finds a file the sender is still writing. How do you avoid reading half a file?',
+      answer: 'We only take a file once it is complete: its size has not changed since the last poll, or the sender has written a .done marker next to it. Until then it is left alone. Set "Wait for complete files" to off and play it again: the poller reads 400 of the 1,000 orders and the rest never arrive.',
+      check: sent(1000),
+    },
+    {
+      id: 'api-ftp-drop',
+      flow: 'api',
+      title: 'FTP drops mid download',
+      setup: [{ type: 'drop', source: 'ftp', records: 1000 }, { type: 'fault', key: 'dropAt', value: 'ftp' }],
+      script: [poll('ftp')],
+      recover: [poll('ftp'), consume],
+      question: 'The FTP connection drops halfway through a download. What stops you sending a partial file?',
+      answer: 'We compare the downloaded size with the size in the folder listing. They differ, so the copy is thrown away before anything is published, and the file stays on the server. The next poll downloads it again in full. A file is only moved to the archive after all its messages are on the queue.',
+      check: sent(1000),
+    },
+    {
+      id: 'api-share-auth',
+      flow: 'api',
+      title: 'File Share SAS expired',
+      setup: [{ type: 'drop', source: 'share', records: 1000 }, { type: 'fault', key: 'auth', value: 'share' }],
+      script: [poll('share')],
+      recover: [{ type: 'fix', source: 'share' }, poll('share'), consume],
+      question: 'Reading from Azure File Share starts failing with 403. What is the cause and the fix?',
+      answer: 'A 403 on Azure storage usually means the SAS token expired or lost a permission. Retrying will not help, so we alert, support issues a new SAS token and puts it in the secure properties. To avoid it, track the expiry date and renew the token before it runs out.',
+      check: sent(1000),
+    },
+    {
+      id: 'api-blob-src',
+      flow: 'api',
+      title: 'Azure Blob source down',
+      setup: [{ type: 'drop', source: 'blob', records: 1000 }, { type: 'up', sys: 'blob', value: false }],
+      script: [poll('blob')],
+      recover: [{ type: 'up', sys: 'blob', value: true }, poll('blob'), consume],
+      question: 'The files come from an Azure Blob container, and Blob is unreachable. What happens?',
+      answer: 'The same as any source that is down: the poll fails, the blobs stay in the container and the next poll picks them up. Nothing was published, so there is nothing to undo.',
+      check: sent(1000),
+    },
+    {
+      id: 'api-archive',
+      flow: 'api',
+      title: 'Archive move fails',
+      setup: [sftp, { type: 'fault', key: 'archiveFail', value: true }],
+      script: [poll(), consume, poll()],
+      recover: [],
+      question: 'All messages are published, but moving the file to /archive fails. What happens on the next poll?',
+      answer: 'The file is still in the folder, so the next poll sees it again. Before doing anything it checks the file name and checksum in the Job Log. That job is COMPLETED, so the file is a duplicate: it is archived without sending anything again.',
+      check: (s) => expect(s.apiGot === 1000 && s.archived.length === 1, 'should send once and archive on the second poll'),
+    },
+    {
+      id: 'api-broker',
+      flow: 'api',
+      title: 'ActiveMQ down mid publish',
+      setup: [sftp, { type: 'fault', key: 'brokerDownAtBatch', value: 4 }],
+      script: [poll()],
+      recover: [{ type: 'up', sys: 'broker', value: true }, poll(), { type: 'restart' }, consume],
+      question: 'Three of ten messages are published, then ActiveMQ goes down. How do you avoid sending those three twice?',
+      answer: 'The job is FAILED with three messages published in the Run Log, and the file is not archived. The next poll sees a failed job for that file and leaves it to restart. Restart reads the Run Log, publishes only messages 4 to 10, then archives the file.',
+      check: sent(1000),
+    },
+    {
+      id: 'api-500',
+      flow: 'api',
+      title: 'Target API returns 500',
+      setup: [sftp, { type: 'fault', key: 'api', value: { code: 500, left: 2 } }],
+      script: [poll(), consume],
+      recover: [],
+      question: 'The target API returns 500 for a couple of calls. What happens to those messages?',
+      answer: 'A 500 may be temporary, so the consumer does not acknowledge the message. It rolls back and ActiveMQ redelivers it. Once the API answers, it goes through. Nothing is lost, because the message only leaves the queue after a success.',
+      check: sent(1000),
+    },
+    {
+      id: 'api-down',
+      flow: 'api',
+      title: 'Target API down for long',
+      setup: [sftp, { type: 'up', sys: 'api', value: false }],
+      script: [poll(), consume],
+      recover: [{ type: 'up', sys: 'api', value: true }, { type: 'replay' }, consume],
+      question: 'The target API is down for an hour. Where do the messages end up, and how do you recover?',
+      answer: 'Each message is redelivered 3 times, then ActiveMQ moves it to the dead letter queue, so the queue does not spin forever. The file side is unaffected and already archived. When the API is back, support replays the dead letter queue and every order goes through.',
+      check: sent(1000),
+    },
+    {
+      id: 'api-429',
+      flow: 'api',
+      title: 'Rate limited (429)',
+      setup: [sftp, { type: 'fault', key: 'api', value: { code: 429, left: 3 } }],
+      script: [poll(), consume],
+      recover: [],
+      question: 'The API starts answering 429 Too Many Requests. What do you do?',
+      answer: 'A 429 is the API asking us to slow down, not an error in our data. We wait the time in the Retry-After header and try again, without counting it as a failed delivery. If it happens often, we lower the consumer\'s concurrency so we stay under the limit.',
+      check: sent(1000),
+    },
+    {
+      id: 'api-400',
+      flow: 'api',
+      title: 'Bad data (400)',
+      setup: [{ ...sftp, bad: 1, label: 'Sender drops 1,000 orders, some invalid' }],
+      script: [poll(), consume],
+      recover: [{ type: 'replay', fixed: true }, consume],
+      question: 'One message gets 400 Bad Request. Do you retry it?',
+      answer: 'No. A 400 means our data is wrong, and sending the same data again gets the same answer. It goes straight to the dead letter queue with the API\'s response, so support can see why. The other messages carry on. Once the data is corrected, support replays it.',
+      check: sent(1000),
+    },
+    {
+      id: 'api-401',
+      flow: 'api',
+      title: 'Token expired (401)',
+      setup: [sftp, { type: 'fault', key: 'api', value: { code: 401, left: 1 } }],
+      script: [poll(), consume],
+      recover: [],
+      question: 'A call returns 401 because the OAuth token expired. What happens?',
+      answer: 'The consumer gets a new token from the token endpoint and retries that call once. If it is still 401, the credentials themselves are wrong, so it alerts instead of looping.',
+      check: sent(1000),
+    },
+    {
+      id: 'api-timeout',
+      flow: 'api',
+      title: 'Timeout after the API saved',
+      setup: [sftp, { type: 'fault', key: 'api', value: { code: 'timeout', left: 1 } }],
+      script: [poll(), consume],
+      recover: [],
+      question: 'The call times out, but the API had already saved the orders. The message is redelivered. Are they saved twice?',
+      answer: 'Not if every message carries an idempotency key, such as the message ID. The API sees a key it already processed and returns success without saving again. Set "Idempotency key" to off and play it again: those 100 orders are saved twice.',
+      check: sent(1000),
+    },
+  ]
+}
 
 // run a scenario from the start to the end of its recovery; returns the final state
 export function playAll(sc) {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { SCENARIOS, SYSTEMS, SETTING_NAME, apply, actionLabel, newState, num, time } from '../adapter/failure-sim.js'
+import { NAME, SCENARIOS, SOURCES, SYSTEMS, SETTING_NAME, apply, actionLabel, newState, num, time } from '../adapter/failure-sim.js'
 import './failure-lab.css'
 
 // Adapter Failure Lab: pick a failure, watch each app react, then watch the recovery. Nothing is saved.
@@ -8,6 +8,7 @@ const STEP_MS = 900
 const GROUPS = [
   ['in', 'Inbound: platform to Brightmart'],
   ['out', 'Outbound: Brightmart to platform'],
+  ['api', 'Files to a target API'],
 ]
 const SETTINGS = [
   ['dupCheck', [['all', 'any earlier job'], ['completed', 'completed jobs only']]],
@@ -15,8 +16,11 @@ const SETTINGS = [
   ['read', [['stream', 'streamed'], ['memory', 'whole file in memory']]],
   ['lock', [['on', 'on'], ['off', 'off']]],
   ['guard', [['on', 'on'], ['off', 'off']]],
+  ['stable', [['on', 'on'], ['off', 'off']]],
+  ['idem', [['on', 'on'], ['off', 'off']]],
 ]
-const TABS = ['Job Log', 'Run Log', 'Rejects', 'Queues', 'Azure Blob', 'Outbound rows', 'Sent']
+const TABS = ['Job Log', 'Run Log', 'Rejects', 'Queues', 'Source folders', 'Azure Blob', 'Outbound rows', 'Sent']
+const FIRST_TAB = { in: 'Job Log', out: 'Outbound rows', api: 'Queues' }
 
 // Start over keeps the settings the learner changed, so a scenario can be replayed with MERGE or without the lock
 const start = (sc, settings) => sc.setup.reduce(apply, newState(settings ?? sc.settings))
@@ -30,6 +34,7 @@ export default function FailureLabPage() {
   const [played, setPlayed] = useState(0)
   const [showAnswer, setShowAnswer] = useState(false)
   const [tab, setTab] = useState('Job Log')
+  const [source, setSource] = useState('sftp')
   const feed = useRef(null)
 
   const reset = (next = sc, settings) => {
@@ -38,7 +43,7 @@ export default function FailureLabPage() {
     setPending([])
     setPlayed(0)
     setShowAnswer(false)
-    setTab(next.flow === 'out' ? 'Outbound rows' : 'Job Log')
+    setTab(FIRST_TAB[next.flow])
   }
   const pick = (next) => {
     setParams({ s: next.id }, { replace: true })
@@ -190,6 +195,28 @@ export default function FailureLabPage() {
                 Wait 3 hours
               </button>
             </div>
+            <div className="fl-buttons fl-files">
+              <span className="small muted">Files to API:</span>
+              <select className="input" aria-label="Source" value={source} disabled={busy} onChange={(e) => setSource(e.target.value)}>
+                {SOURCES.map((k) => (
+                  <option key={k} value={k}>
+                    {NAME[k]}
+                  </option>
+                ))}
+              </select>
+              <button type="button" className="btn btn-sm" disabled={busy} onClick={() => act({ type: 'drop', source, records: 1000 })}>
+                Drop a file
+              </button>
+              <button type="button" className="btn btn-sm" disabled={busy} onClick={() => act({ type: 'poll', source })}>
+                Poll
+              </button>
+              <button type="button" className="btn btn-sm" disabled={busy} onClick={() => act({ type: 'consume' })}>
+                Post to API
+              </button>
+              <button type="button" className="btn btn-sm" disabled={busy || !sim.apiDlq.length} onClick={() => act({ type: 'replay' })}>
+                Replay dead letters
+              </button>
+            </div>
             <div className="fl-settings">
               {SETTINGS.map(([key, opts]) => (
                 <label key={key}>
@@ -206,7 +233,7 @@ export default function FailureLabPage() {
             </div>
           </section>
 
-          <Totals sim={sim} />
+          <Totals sim={sim} flow={sc.flow} />
 
           <section className="fl-card">
             <span className="fl-label">What happens</span>
@@ -238,7 +265,9 @@ export default function FailureLabPage() {
   )
 }
 
-function Totals({ sim }) {
+// the counters that matter for the flow being played
+const FOR = { in: [0, 1, 2, 3, 4, 5, 7], out: [6, 7, 8], api: [9, 10, 11, 7] }
+function Totals({ sim, flow }) {
   const items = [
     ['Rows in staging', sim.staging],
     ['Duplicate rows', sim.dupRows, sim.dupRows > 0],
@@ -249,7 +278,10 @@ function Totals({ sim }) {
     ['Outbound notices', sim.published.length],
     ['Alert emails', sim.emails.length, sim.emails.length > 0],
     ['Sent twice', sim.dupSent, sim.dupSent > 0],
-  ]
+    ['Orders at target API', sim.apiGot],
+    ['Saved twice by API', sim.apiDup, sim.apiDup > 0],
+    ['API dead letters', sim.apiDlq.length, sim.apiDlq.length > 0],
+  ].filter((x, i) => FOR[flow].includes(i))
   return (
     <div className="fl-totals">
       {items.map(([label, n, warn]) => (
@@ -324,8 +356,18 @@ function Data({ tab, sim }) {
             ...sim.queue.map((m) => ['Inbound queue', m.ref, `${num(m.count)} records${m.malformed ? ', malformed' : ''}`]),
             ...sim.dlq.map((m) => ['Dead letter queue', m.ref, m.reason]),
             ...sim.dupq.map((m) => ['Duplicate queue', m.ref, 'already in the Job Log']),
+            ...sim.apiQ.map((m) => ['Orders to API', m.id, `${m.records} orders${m.tries ? `, delivery attempt ${m.tries + 1}` : ''}`]),
+            ...sim.apiDlq.map((m) => ['API dead letter queue', m.id, m.reason]),
           ]}
           empty="All queues are empty."
+        />
+      )
+    case 'Source folders':
+      return (
+        <Table
+          heads={['Server', 'File', 'Orders', 'State']}
+          rows={[...SOURCES.flatMap((k) => sim.src[k].map((f) => [NAME[k], f.name, num(f.writing ? f.written : f.records), f.writing ? 'still being written' : 'waiting in the folder'])), ...sim.archived.map((a) => [NAME[a.source], `archive/${a.name}`, '', 'archived'])]}
+          empty="No files on SFTP, FTP, Blob or the File Share."
         />
       )
     case 'Azure Blob':
