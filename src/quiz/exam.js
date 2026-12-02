@@ -1,4 +1,5 @@
 import { grade } from './quiz.js'
+import { cleanPause } from './pause.js'
 
 // Practice exam rules. Plain functions with no page or storage code, so scripts/check-exam.js can test them.
 // An exam item is { id, q }: a problem id and the index of one question in that problem's quiz.
@@ -79,5 +80,5 @@ export function validSession(s, isKnown) {
   if (s.finishedIso && !Array.isArray(s.results)) return null
   const responses = s.responses && typeof s.responses === 'object' && !Array.isArray(s.responses) ? s.responses : {}
   const flagged = Array.isArray(s.flagged) ? s.flagged : []
-  return { ...s, items, responses, flagged, current: Math.min(Math.max(0, Number(s.current) || 0), items.length - 1) }
+  return cleanPause({ ...s, items, responses, flagged, current: Math.min(Math.max(0, Number(s.current) || 0), items.length - 1) })
 }

@@ -68,3 +68,14 @@ export function onLocalChange(listener) {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
+
+// Keys a sync brought in from another device. A page that holds a key in its own state (an exam in progress) listens
+// here to pick up the newer copy. Kept apart from onLocalChange, which starts a sync, so a pull does not start another.
+const remoteListeners = new Set()
+export function onRemoteChange(listener) {
+  remoteListeners.add(listener)
+  return () => remoteListeners.delete(listener)
+}
+export function notifyRemote(keys) {
+  for (const key of keys) remoteListeners.forEach((l) => l(key))
+}

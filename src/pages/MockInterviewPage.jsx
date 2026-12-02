@@ -14,7 +14,9 @@ import { TRACK_OPTIONS, TRACKS, trackLists } from '../data/tracks.js'
 import { isLabArea, LAB_AREAS, labAreaLabel, labTalkLists, pickTalk, validTalk } from '../quiz/lab-sources.js'
 import { DEFAULT_LEVELS, evenMix, fitsLevels, LEVEL_OPTIONS } from '../study/mix.js'
 import { checkRunner } from '../runner/client.js'
-import { writeLocal } from '../store/local.js'
+import { onRemoteChange, writeLocal } from '../store/local.js'
+import { AllowPause, PauseButton, PausedPanel } from '../components/Pause.jsx'
+import { cleanPause, endMs, minutesWorked, pauseSession, readAllowPause, resumeSession, saveAllowPause, workNow } from '../quiz/pause.js'
 import { scheduleReview, statusOf, useProgress } from '../store/progress.js'
 import { BLINK_MS } from '../study/timer.js'
 
@@ -71,7 +73,7 @@ function readSession() {
   if (s.finishedIso && !Array.isArray(s.results)) return null
   const results = s.results?.filter((r) => r && problemById.has(r.id))
   const talkMarks = s.talkMarks && typeof s.talkMarks === 'object' && !Array.isArray(s.talkMarks) ? s.talkMarks : {}
-  return { ...s, items, talk, talkMarks, results, current: Math.min(Math.max(0, Number(s.current) || 0), Math.max(0, items.length - 1)) }
+  return cleanPause({ ...s, items, talk, talkMarks, results, current: Math.min(Math.max(0, Number(s.current) || 0), Math.max(0, items.length - 1)) })
 }
 
 function readHistory() {
@@ -84,7 +86,8 @@ const solvedInRound = (entry, startIso, endIso) => {
   const at = entry?.solvedAt
   return typeof at === 'string' && at > startIso && at <= endIso
 }
-const roundEnd = (s) => new Date(new Date(s.startedIso).getTime() + s.minutes * 60000).toISOString()
+// the time limit after the start, moved on by the time spent paused
+const roundEnd = (s) => new Date(endMs(s)).toISOString()
 
 // A design round: one flow or architecture problem that fits the time, unsolved first.
 function buildDesignRound({ levels, tracks, which, minutes }, progress) {
@@ -145,12 +148,24 @@ export default function MockInterviewPage() {
   const [session, setSession] = useState(readSession)
   const [history, setHistory] = useState(readHistory)
 
+  // a round started, paused or finished on another device arrives with a sync: show that copy
+  useEffect(
+    () =>
+      onRemoteChange((key) => {
+        if (key === CURRENT_KEY) setSession(readSession())
+        if (key === HISTORY_KEY) setHistory(readHistory())
+      }),
+    [],
+  )
+
   function save(next) {
     setSession(next)
     write(CURRENT_KEY, next)
   }
 
-  function finish(s = session) {
+  function finish(current = session) {
+    // a pause still on ends with the round; its time is not counted
+    const s = resumeSession(current)
     // if the time ran out while you were on another page, the round ends at the time limit, not now
     const now = new Date().toISOString()
     const end = roundEnd(s)
@@ -167,7 +182,7 @@ export default function MockInterviewPage() {
     // the problem open at the end gets the time since it was opened
     const spent = { ...(s.spent ?? {}) }
     const openId = s.items[s.current]
-    spent[openId] = (spent[openId] ?? 0) + Math.max(0, Date.parse(finishedIso) - (s.enteredAt ?? Date.parse(s.startedIso)))
+    spent[openId] = (spent[openId] ?? 0) + Math.max(0, workNow(s, Date.parse(finishedIso)) - (s.enteredAt ?? Date.parse(s.startedIso)))
     results.filter((r) => !r.solved).forEach((r) => scheduleReview(r.id))
     const done = { ...s, finishedIso, results, spent }
     const nextHistory = [
@@ -220,17 +235,20 @@ export default function MockInterviewPage() {
 
   if (session.finishedIso && session.kind === 'talk') return <TalkSummary session={session} onClose={() => save(null)} onDelete={deleteThis} />
   if (session.finishedIso) return <Summary session={session} onClose={() => save(null)} onDelete={deleteThis} onExplain={explained} onTalk={talked} />
-  if (session.kind === 'talk') return <TalkRunning session={session} onMark={(marks) => save({ ...session, talkMarks: marks })} onFinish={() => finish()} />
-  // time on each problem: the one you leave gets the time since you opened it
+  const onPause = () => save(pauseSession(session))
+  const onResume = () => save(resumeSession(session))
+  if (session.kind === 'talk')
+    return <TalkRunning session={session} onMark={(marks) => save({ ...session, talkMarks: marks })} onFinish={() => finish()} onPause={onPause} onResume={onResume} />
+  // time on each problem: the one you leave gets the time since you opened it, on the round's clock without pauses
   function select(i) {
     if (i === session.current) return
-    const now = Date.now()
+    const now = workNow(session)
     const id = session.items[session.current]
     const spent = { ...(session.spent ?? {}) }
     spent[id] = (spent[id] ?? 0) + Math.max(0, now - (session.enteredAt ?? Date.parse(session.startedIso)))
     save({ ...session, current: i, spent, enteredAt: now })
   }
-  return <Running session={session} progress={progress} onSelect={select} onFinish={() => finish()} />
+  return <Running session={session} progress={progress} onSelect={select} onFinish={() => finish()} onPause={onPause} onResume={onResume} />
 }
 
 function Setup({ history, onStart, onHistory }) {
@@ -247,6 +265,7 @@ function Setup({ history, onStart, onHistory }) {
   const [tracks, setTracks] = useState([])
   const [runner, setRunner] = useState('checking')
   const [empty, setEmpty] = useState(false)
+  const [allowPause, setAllowPause] = useState(readAllowPause)
 
   useEffect(() => {
     checkRunner().then((r) => setRunner(r.ok ? 'online' : 'offline'))
@@ -282,7 +301,20 @@ function Setup({ history, onStart, onHistory }) {
     setBusy(false)
     if (kind === 'talk' && !talk.length) return setEmpty(true)
     savePace(pace)
-    onStart({ kind, items, talk, talkMarks: {}, current: 0, minutes, pace: kind === 'mixed' ? pace : 'full', startedIso: new Date().toISOString() })
+    saveAllowPause(allowPause)
+    onStart({
+      kind,
+      items,
+      talk,
+      talkMarks: {},
+      current: 0,
+      minutes,
+      pace: kind === 'mixed' ? pace : 'full',
+      startedIso: new Date().toISOString(),
+      allowPause,
+      pausedMs: 0,
+      pausedAt: null,
+    })
   }
 
   return (
@@ -345,6 +377,7 @@ function Setup({ history, onStart, onHistory }) {
           </div>
         )}
       </div>
+      <AllowPause value={allowPause} onChange={setAllowPause} noun="interview" />
       {kind === 'design' && (
         <p className="muted small">
           A design round is one problem picked to fit your time, with no plan box, no hints and no reference. When the
@@ -403,7 +436,7 @@ const PACES = [
   { key: 'full', title: 'One clock', hint: 'One timer for the whole round. Spend it as you like.' },
 ]
 
-function Running({ session, progress, onSelect, onFinish }) {
+function Running({ session, progress, onSelect, onFinish, onPause, onResume }) {
   const remaining = useRemaining(session)
   const solvedNow = (id) => solvedInRound(progress[id], session.startedIso, roundEnd(session))
   const finished = useRef(false)
@@ -415,6 +448,8 @@ function Running({ session, progress, onSelect, onFinish }) {
       onFinish()
     }
   }, [remaining, onFinish])
+
+  if (session.pausedAt) return <PausedPanel session={session} remaining={remaining} noun="interview" onResume={onResume} />
 
   const mins = Math.floor(remaining / 60000)
   const secs = Math.floor((remaining % 60000) / 1000)
@@ -458,6 +493,7 @@ function Running({ session, progress, onSelect, onFinish }) {
         {split && <span className={`mock-on-this small${over ? ' warn-text' : ' muted'}`} title="Time on this problem against its share of the round">
           On this one {fmt(onThis)} of ~{share[session.current]}m{over && session.current < session.items.length - 1 ? ' · time to move on' : ''}
         </span>}
+        <PauseButton session={session} onPause={onPause} />
         <button
           className="btn btn-sm"
           onClick={() => {
@@ -474,7 +510,7 @@ function Running({ session, progress, onSelect, onFinish }) {
             {p.title} <span className="mono muted small">{p.id.toUpperCase()}</span>
           </h2>
           <p className="muted small">
-            Treat the <b>Explain it</b> and reference tabs as off-limits until the round is over — that is the interview.
+            Treat the <b>Explain it</b> and reference tabs as off-limits until the round is over. That is the interview.
           </p>
           <ProblemWorkspace id={p.id} guided={false} clock={clock} />
         </>
@@ -545,7 +581,7 @@ function Summary({ session, onClose, onDelete, onExplain, onTalk }) {
     .slice(0, 6)
     .map(([t]) => t)
   const suggested = TRACKS.filter((t) => t.tags?.some((tag) => weakTags.includes(tag))).slice(0, 3)
-  const minutesUsed = Math.round((new Date(session.finishedIso) - new Date(session.startedIso)) / 60000)
+  const minutesUsed = Math.round(minutesWorked(session))
   // where the time went: each problem's minutes against its share (shared-out rounds), from the time it was open
   const tracked = session.kind !== 'design' && session.spent && Object.keys(session.spent).length > 0
   const split = session.pace !== 'full'
@@ -560,7 +596,7 @@ function Summary({ session, onClose, onDelete, onExplain, onTalk }) {
         {score} / {results.length} solved
       </h1>
       <p className="muted">
-        {minutesUsed} of {session.minutes} minutes used.{' '}
+        {minutesUsed} of {session.minutes} minutes used.{session.pauses > 0 && ` Paused ${session.pauses} ${session.pauses === 1 ? 'time' : 'times'}, not counted.`}{' '}
         {score === results.length
           ? 'A clean round — try a harder difficulty next time.'
           : 'Unsolved problems are now on your review schedule.'}
@@ -711,7 +747,7 @@ function TalkQuestions({ questions, marks, onMark, openScenario = false }) {
 }
 
 // A talk round: open lab questions on one clock. Finish when every one is marked, or when the time runs out.
-function TalkRunning({ session, onMark, onFinish }) {
+function TalkRunning({ session, onMark, onFinish, onPause, onResume }) {
   const remaining = useRemaining(session)
   const finished = useRef(false)
   useEffect(() => {
@@ -720,6 +756,7 @@ function TalkRunning({ session, onMark, onFinish }) {
       onFinish()
     }
   }, [remaining, onFinish])
+  if (session.pausedAt) return <PausedPanel session={session} remaining={remaining} noun="interview" onResume={onResume} />
   const mins = Math.floor(remaining / 60000)
   const secs = Math.floor((remaining % 60000) / 1000)
   const marks = session.talkMarks ?? {}
@@ -734,6 +771,7 @@ function TalkRunning({ session, onMark, onFinish }) {
         <span className="muted small">
           {marked} of {session.talk.length} marked
         </span>
+        <PauseButton session={session} onPause={onPause} />
         <button
           className="btn btn-sm"
           onClick={() => {
@@ -754,7 +792,7 @@ function TalkRunning({ session, onMark, onFinish }) {
 
 function TalkSummary({ session, onClose, onDelete }) {
   const score = session.results.filter((r) => r.solved).length
-  const minutesUsed = Math.round((new Date(session.finishedIso) - new Date(session.startedIso)) / 60000)
+  const minutesUsed = Math.round(minutesWorked(session))
   return (
     <div className="mock-page">
       <p className="eyebrow">// production talk result</p>
@@ -762,7 +800,7 @@ function TalkSummary({ session, onClose, onDelete }) {
         {score} / {session.results.length} answered well
       </h1>
       <p className="muted">
-        {minutesUsed} of {session.minutes} minutes used.{' '}
+        {minutesUsed} of {session.minutes} minutes used.{session.pauses > 0 && ` Paused ${session.pauses} ${session.pauses === 1 ? 'time' : 'times'}, not counted.`}{' '}
         {score === session.results.length ? 'A clean round.' : 'Practise the ones you missed in the lab they came from.'}
       </p>
       <section className="explain-round">

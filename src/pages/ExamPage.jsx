@@ -26,7 +26,9 @@ import {
   topicScores,
   validSession,
 } from '../quiz/exam.js'
-import { writeLocal } from '../store/local.js'
+import { onRemoteChange, writeLocal } from '../store/local.js'
+import { AllowPause, PauseButton, PausedPanel } from '../components/Pause.jsx'
+import { endMs, minutesWorked, pauseSession, readAllowPause, resumeSession, saveAllowPause } from '../quiz/pause.js'
 import { scheduleReview } from '../store/progress.js'
 import { choiceLabel, DEFAULT_LEVELS, evenMix, fitsLevels, LEVEL_OPTIONS } from '../study/mix.js'
 import { BLINK_MS, LOW_MS } from '../study/timer.js'
@@ -77,7 +79,7 @@ async function loadExamProblems(ids) {
 // Lab questions stay out of review and Weak Spots, which only know site problems.
 const siteOnly = (list, idOf = (x) => x) => list.filter((x) => !isLabId(idOf(x)))
 
-const newSession = (items, focus, minutes) => ({
+const newSession = (items, focus, minutes, allowPause = false) => ({
   items,
   focus,
   current: 0,
@@ -85,11 +87,24 @@ const newSession = (items, focus, minutes) => ({
   flagged: [],
   minutes: minutes ?? items.length * MINUTES_PER_QUESTION,
   startedIso: new Date().toISOString(),
+  allowPause,
+  pausedMs: 0,
+  pausedAt: null,
 })
 
 export default function ExamPage() {
   const [session, setSession] = useState(readSession)
   const [history, setHistory] = useState(readHistory)
+
+  // an exam started, answered, paused or finished on another device arrives with a sync: show that copy
+  useEffect(
+    () =>
+      onRemoteChange((key) => {
+        if (key === CURRENT_KEY) setSession(readSession())
+        if (key === HISTORY_KEY) setHistory(readHistory())
+      }),
+    [],
+  )
   const [loaded, setLoaded] = useState(null) // problem id -> full problem
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -115,11 +130,14 @@ export default function ExamPage() {
   }
 
   const questionOf = (item) => loaded?.get(item.id)?.quiz?.[item.q]
+  const sessionNow = session
 
   function finish() {
+    // a pause still on ends with the exam; its time is not counted
+    const session = resumeSession(sessionNow)
     // if time ran out while you were away, the exam ended at the time limit, not now
     const now = new Date().toISOString()
-    const end = new Date(new Date(session.startedIso).getTime() + session.minutes * 60000).toISOString()
+    const end = new Date(endMs(session)).toISOString()
     const finishedIso = now < end ? now : end
     const items = session.items.filter(questionOf)
     const results = scoreExam(items, session.responses, questionOf)
@@ -164,7 +182,7 @@ export default function ExamPage() {
           keepHistory(kept)
           save(null)
         }}
-        onRetake={(items) => save(newSession(items, RETAKE_FOCUS))}
+        onRetake={(items) => save(newSession(items, RETAKE_FOCUS, undefined, session.allowPause))}
       />
     )
   }
@@ -179,6 +197,7 @@ function Setup({ history, onStart, onHistory }) {
   const [levels, setLevels] = useState(DEFAULT_LEVELS)
   const [tracks, setTracks] = useState([])
   const [details, setDetails] = useState(false)
+  const [allowPause, setAllowPause] = useState(readAllowPause)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
 
@@ -201,7 +220,8 @@ function Setup({ history, onStart, onHistory }) {
       const chosen = chooseQuestions(loaded, count, seen, Math.random, (q) => details || !q.detail)
       // a focus made up only of detail questions still gets an exam
       const items = chosen.length ? chosen : chooseQuestions(loaded, count, seen)
-      onStart(newSession(items, focusLabel(tracks), minutes))
+      saveAllowPause(allowPause)
+      onStart(newSession(items, focusLabel(tracks), minutes, allowPause))
     } catch {
       setFailed(true)
       setBusy(false)
@@ -240,6 +260,7 @@ function Setup({ history, onStart, onHistory }) {
           <input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} />
           Include detail questions: exact limits, defaults and names you can only learn by reading the docs
         </label>
+        <AllowPause value={allowPause} onChange={setAllowPause} noun="exam" />
       </div>
 
       {poolSize === 0 && <p className="warn-text small">No quizzes match this focus and difficulty. Try a wider choice.</p>}
@@ -278,6 +299,8 @@ function Running({ session, questionOf, loaded, onChange, onFinish }) {
     if (remaining === 0) finishOnce()
   })
 
+  if (session.pausedAt) return <PausedPanel session={session} remaining={remaining} noun="exam" onResume={() => onChange(resumeSession(session))} />
+
   const { items, current, responses, flagged } = session
   const item = items[current]
   const key = itemKey(item)
@@ -306,6 +329,7 @@ function Running({ session, questionOf, loaded, onChange, onFinish }) {
         <span className="exam-count muted small">
           {answered} of {items.length} answered
         </span>
+        <PauseButton session={session} onPause={() => onChange(pauseSession(session))} />
         <button className="btn btn-sm" onClick={confirmFinish}>
           Finish
         </button>
@@ -385,7 +409,7 @@ function Result({ session, questionOf, loaded, onClose, onDelete, onRetake }) {
       ]),
     [results],
   )
-  const minutesUsed = Math.max(1, Math.round((new Date(session.finishedIso) - new Date(session.startedIso)) / 60000))
+  const minutesUsed = Math.max(1, Math.round(minutesWorked(session)))
   const wrong = results.filter((r) => !r.ok)
   const skipped = results.filter((r) => !r.answered).length
   const filters = {
@@ -403,6 +427,7 @@ function Result({ session, questionOf, loaded, onClose, onDelete, onRetake }) {
       </div>
       <p className="muted">
         {minutesUsed} of {session.minutes} minutes used.
+        {session.pauses > 0 && ` Paused ${session.pauses} ${session.pauses === 1 ? 'time' : 'times'}, not counted.`}
         {skipped > 0 && ` ${skipped} left unanswered.`}
         {siteOnly(missedProblems(session.results)).length > 0 && ' Your wrong answers are saved to Weak Spots, and their problems are on your review schedule.'}
       </p>

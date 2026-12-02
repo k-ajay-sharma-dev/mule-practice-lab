@@ -4986,3 +4986,17 @@ a.spots-stat:hover {
     flex-basis: 100%;
   }
 }
+
+/* the screen shown in place of the questions while an exam or interview is paused */
+.paused-panel {
+  max-width: 620px;
+  margin: 40px auto;
+  padding: 28px 24px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  text-align: center;
+}
+.paused-panel h1 {
+  margin: 4px 0 12px;
+}

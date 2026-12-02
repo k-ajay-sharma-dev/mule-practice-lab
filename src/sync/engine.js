@@ -27,7 +27,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore'
-import { onLocalChange, readMeta, SYNCED_KEYS, writeMeta } from '../store/local.js'
+import { notifyRemote, onLocalChange, readMeta, SYNCED_KEYS, writeMeta } from '../store/local.js'
 import { reloadFromStorage } from '../store/progress.js'
 import { EMULATOR_CONFIG, firebaseConfig, useEmulator } from './config.js'
 import { mergeEntry, sameEntry } from './merge.js'
@@ -213,6 +213,7 @@ async function syncOnce(uid) {
   // data saved before sync existed has no change time: treat it as the oldest version, so it is uploaded
   // when the account has none, but never overrides what another device already saved
   for (const key of STATE_KEYS) if (meta[key] == null && localStorage.getItem(key) != null) meta[key] = 1
+  const pulledKeys = []
   remoteState.forEach((d) => {
     seen(d)
     const key = d.id
@@ -228,6 +229,7 @@ async function syncOnce(uid) {
       const merged = JSON.stringify(COMBINED[key](readJson(key, {}), remoteValue))
       if (merged !== localStorage.getItem(key)) {
         localStorage.setItem(key, merged)
+        pulledKeys.push(key)
         changed = true
       }
       if (merged !== value) meta[key] = Math.max(Date.now(), (pushedKeys[key] ?? 0) + 1) // push the combined copy
@@ -238,11 +240,13 @@ async function syncOnce(uid) {
       else localStorage.setItem(key, value)
       meta[key] = updatedAt
       pushedKeys[key] = updatedAt
+      pulledKeys.push(key)
       changed = true
     }
   })
   writeMeta(meta)
   if (changed) reloadFromStorage()
+  if (pulledKeys.length) notifyRemote(pulledKeys)
 
   // ---- push what changed here
   const ops = []
