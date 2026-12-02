@@ -1,20 +1,41 @@
+import { lazy, Suspense, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { problemById } from '../data/problems.js'
 import { REVIEW_INTERVALS, removeReview, reviewOutcome, todayKey, useProgress, useReview } from '../store/progress.js'
 import { isDesign, sawAnswer } from '../study/independence.js'
 import ProblemList from '../components/ProblemList.jsx'
 
-function dueLabel(due) {
-  const days = Math.round((new Date(`${due}T00:00:00`) - new Date(`${todayKey()}T00:00:00`)) / 86400000)
-  if (days < 0) return `overdue ${-days}d`
-  if (days === 0) return 'due today'
-  if (days === 1) return 'tomorrow'
-  return `in ${days} days`
+import { AREAS, dueLabel as dueIn } from './review/lab-cards.js'
+import './review/lab-review.css'
+
+// the Platform Lab and Failure Lab cards, with their data, load only when this page shows them
+const LabReview = lazy(() => import('./review/LabReview.jsx'))
+const AREA_KEY = 'pl.review.area'
+
+const dueLabel = (due) => dueIn(due, todayKey())
+
+function readArea() {
+  try {
+    const a = localStorage.getItem(AREA_KEY)
+    return AREAS.some(([k]) => k === a) ? a : 'all'
+  } catch {
+    return 'all'
+  }
 }
 
 export default function ReviewPage() {
   const review = useReview()
   const progress = useProgress()
+  const [area, setArea] = useState(readArea)
+  const pickArea = (a) => {
+    setArea(a)
+    try {
+      localStorage.setItem(AREA_KEY, a)
+    } catch {
+      // storage blocked: the filter resets on the next visit
+    }
+  }
+  const showProblems = area === 'all' || area === 'problems'
   const today = todayKey()
   const items = Object.entries(review)
     .map(([id, r]) => ({ ...r, problem: problemById.get(id) }))
@@ -45,9 +66,21 @@ export default function ReviewPage() {
       <h1>Review</h1>
       <p className="muted">
         Problems you missed, rated <b>Partial</b> or marked <b>Revisit</b> come back after{' '}
-        {REVIEW_INTERVALS.join(', ')} days. Solve one again when it is due — or explain it out loud and mark it below —
-        to push it further out. After the last step it leaves the list.
+        {REVIEW_INTERVALS.join(', ')} days. Solve one again when it is due, or explain it out loud and mark it below,
+        to push it further out. After the last step it leaves the list. Labs you solved in the Platform Lab and failures
+        you solved in the Failure Lab come back on the same days, as a question with the lesson after it.
       </p>
+
+      <div className="review-filters" role="group" aria-label="Show review items from">
+        {AREAS.map(([key, label]) => (
+          <button key={key} className={`chip-btn${area === key ? ' active' : ''}`} aria-pressed={area === key} onClick={() => pickArea(key)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {showProblems && (
+        <>
 
       {rebuild.length > 0 && (
         <>
@@ -89,7 +122,7 @@ export default function ReviewPage() {
           ))}
         </div>
       ) : (
-        <div className="empty-row muted problem-table">Nothing due. Nice work — keep solving new problems.</div>
+        <div className="empty-row muted problem-table">No problems due. Nice work. Keep solving new ones.</div>
       )}
 
       <h2 className="section-heading">
@@ -113,6 +146,14 @@ export default function ReviewPage() {
         )}
         empty="Nothing scheduled yet. Missed answers, Partial and Revisit ratings land here."
       />
+        </>
+      )}
+
+      {area !== 'problems' && (
+        <Suspense fallback={<p className="muted small">Loading the labs…</p>}>
+          <LabReview area={area} />
+        </Suspense>
+      )}
       <p className="muted small">
         Tip: use <Link to="/flashcards">Flashcards</Link> for a quick daily warm-up on interview follow-ups.
       </p>

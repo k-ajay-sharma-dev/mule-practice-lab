@@ -24,6 +24,8 @@ export const BACKUP_KEYS = [
   'pl.wrong',
   'pl.stories',
   'pl.lab.solved',
+  'fl.solved',
+  'pl.lab.review',
 ]
 
 // Keys saved to the account. Theme and page size stay per device. So do the runner settings on a copy served from

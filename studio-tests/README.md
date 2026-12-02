@@ -509,7 +509,7 @@ Also paste back the correct name for every item below that turned out different.
 | Item | Correct name or value | 
 |---|---|
 | `ackMode` on the Kafka listeners | |
-| `consumerCommitKey` on `kafka:commit` | |
+| `commitKey` on `kafka:commit` (was `consumerCommitKey`; `commitKey` read from the 4.7.6 connector jar) | |
 | `preserveMessages` and `queueUrl` on `sqs:receivemessages` | |
 | `receiptHandle` on `sqs:delete-message` | |
 | SQS namespace | |
@@ -522,7 +522,6 @@ Each of these is marked `TODO verify in Studio` in the file named, except the JS
 | Item | File | Why it is unconfirmed |
 |---|---|---|
 | `ackMode` attribute | Kafka XML in tests 2 and 3 | The reference gives the display name Acknowledgement mode only |
-| `consumerCommitKey` attribute | Kafka XML in tests 2 and 3 | The reference gives the display name Consumer commit key only |
 | `attributes.consumerCommitKey` | Kafka XML in tests 2 and 3 | The field is documented, but no expression is shown, and on the batch listener it sits in Consumer Context |
 | `outputMimeType` on `file:listener` | `file-raw-read.xml` | The field is listed on the source, but the XML name is shown only on `file:read` |
 | Namespace `mule/sqs` or `mule/amazon-sqs` | `sqs-attributes.xml` | The docs page gives both |

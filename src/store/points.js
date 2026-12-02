@@ -45,11 +45,12 @@ export function countPoints(progress) {
   return { total, solved }
 }
 
-// The total also holds Platform Lab points (store/lab-points.js): labs solved once each, and the on call drill bonus.
-// `solved` stays the count of problems.
+// The total also holds Platform Lab points (store/lab-points.js): labs solved once each, and the on call drill bonus,
+// and Failure Lab points: failures solved once each. `solved` stays the count of problems; `solvedAll` adds the labs
+// and the failures.
 export function usePoints() {
   const counted = countPoints(useProgress())
   const lab = useLabPoints()
-  const total = counted.total + lab.labPoints + lab.drillPoints
-  return { ...counted, total, problemPoints: counted.total, ...lab, ...levelOf(total) }
+  const total = counted.total + lab.labPoints + lab.drillPoints + lab.failurePoints
+  return { ...counted, total, problemPoints: counted.total, solvedAll: counted.solved + lab.labs + lab.failures, ...lab, ...levelOf(total) }
 }

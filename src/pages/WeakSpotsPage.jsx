@@ -10,6 +10,13 @@ import { loadBoxes } from '../store/flash.js'
 import { clearMistakes, useMistakes } from '../store/mistakes.js'
 import { scheduleReview, statusOf, useProgress, useReview } from '../store/progress.js'
 import { forgetWrong, promptText, rankWrong, recordAnswers, RIGHT_DAYS_TO_CLEAR, sameQuestion, useWrong } from '../store/wrong.js'
+import { failureLink, failureSystemProgress, PLATFORM_GROUPS, platformLabLink } from '../store/lab-groups.js'
+import { readDrills } from '../store/lab-points.js'
+import { useLabProgress } from '../store/lab-progress.js'
+import { readWriteups } from '../store/lab-writeups.js'
+import { readSolvedLabs } from '../store/labs.js'
+import { groupStats } from './lab/WeakTopics.jsx'
+import { readMysteries } from './lab/mystery.js'
 
 // One place for everything you keep getting wrong: quiz questions to retry here, weak topics, and the slips on
 // flow and architecture designs. The Learning Path and the sidebar point here when there is something to fix.
@@ -249,6 +256,104 @@ function WeakTopics({ report, review }) {
   )
 }
 
+// The weak areas of the Platform Lab (per group) and the Failure Lab (per system). A Platform Lab group is weak when it
+// has trouble on record (give ups, hints, low drill scores, thin write-ups, from the same stores the Platform Lab
+// page reads) or is started and not finished. The Failure Lab keeps only what is solved, so a system is weaker the
+// more of its failures are left. Each area lists the labs or failures to do next.
+const LAB_AREAS_SHOWN = 4
+function labWeakAreas() {
+  const sections = PLATFORM_GROUPS.filter((g) => g.labs.length).map((g) => [g.name, g.labs])
+  const platform = groupStats(sections, readSolvedLabs(), { drills: readDrills(), writeups: readWriteups(), mysteries: readMysteries() })
+    .filter((g) => g.done < g.total || g.troubled)
+    .sort((a, b) => Number(b.troubled) - Number(a.troubled) || Number(b.done > 0) - Number(a.done > 0) || b.weakness - a.weakness)
+    .slice(0, LAB_AREAS_SHOWN)
+    .map((g) => ({
+      key: `p:${g.name}`,
+      name: g.name,
+      where: 'Platform Lab',
+      count: `${g.done}/${g.total} solved${g.giveUps ? `, ${g.giveUps} give up${g.giveUps === 1 ? '' : 's'}` : ''}${g.hints ? `, ${g.hints} hint${g.hints === 1 ? '' : 's'}` : ''}`,
+      share: g.total ? 1 - g.done / g.total : 0,
+      next: g.next.map(([lab, why]) => ({ id: lab.id, title: lab.title, why, to: platformLabLink(lab.id) })),
+    }))
+  const failure = failureSystemProgress()
+    .filter((s) => s.solved < s.total)
+    .sort((a, b) => Number(b.solved > 0) - Number(a.solved > 0) || a.solved / a.total - b.solved / b.total)
+    .slice(0, LAB_AREAS_SHOWN)
+    .map((s) => ({
+      key: `f:${s.id}`,
+      name: s.name,
+      where: 'Failure Lab',
+      count: `${s.solved}/${s.total} solved`,
+      share: 1 - s.solved / s.total,
+      next: s.next.slice(0, 2).map((f) => ({ id: f.id, title: f.title, why: 'not solved yet', to: failureLink(s.id, f.id) })),
+    }))
+  return [...platform, ...failure]
+}
+
+function LabWeakAreas() {
+  const labs = useLabProgress() // draw again when a lab or a failure is solved
+  const areas = useMemo(labWeakAreas, [labs.platform.solved, labs.failure.solved]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [openKey, setOpenKey] = useState(null)
+  return (
+    <section className="spots-section">
+      <div className="spots-head">
+        <h2>
+          Weak lab areas <span className="muted">({areas.length})</span>
+        </h2>
+        <span className="muted small">
+          Platform Lab {labs.platform.solved}/{labs.platform.total} solved. Failure Lab {labs.failure.solved}/{labs.failure.total} solved.
+        </span>
+      </div>
+      {areas.length === 0 ? (
+        <p className="spots-empty muted small">Every lab and failure is solved with no trouble on record.</p>
+      ) : (
+        <ul className="topic-list">
+          {areas.map((a) => {
+            const open = openKey === a.key
+            return (
+              <li key={a.key} className={open ? 'open' : ''}>
+                <button className="topic-row" onClick={() => setOpenKey(open ? null : a.key)} aria-expanded={open}>
+                  <span className="topic-name">
+                    {a.name} <span className="muted small">· {a.where}</span>
+                  </span>
+                  <span className="topic-bar" aria-hidden="true">
+                    <span style={{ width: `${Math.max(8, a.share * 100)}%` }} />
+                  </span>
+                  <span className="muted small topic-count">{a.count}</span>
+                  <span className="wrong-chevron" aria-hidden="true">
+                    {open ? '▾' : '▸'}
+                  </span>
+                </button>
+                {open && (
+                  <div className="topic-body">
+                    {a.next.length ? (
+                      <ul className="mistakes-list">
+                        {a.next.map((n) => (
+                          <li key={n.id}>
+                            <span>
+                              <Link to={n.to}>{n.title}</Link>
+                            </span>
+                            <span className="muted small">{n.why}</span>
+                            <Link className="btn btn-ghost btn-sm" to={n.to}>
+                              Open
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="muted small">Every lab here is solved. Open the Platform Lab to drill one again.</p>
+                    )}
+                  </div>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
+  )
+}
+
 // The settings and parts that keep going wrong on flow and architecture designs (from Check design and Find it)
 function designSlips(mistakes) {
   const settings = new Map()
@@ -426,6 +531,7 @@ export default function WeakSpotsPage() {
 
       {!nothing && <WrongQuestions wrong={wrong} openKeys={openKeys} setOpenKeys={setOpenKeys} />}
       {!nothing && <WeakTopics report={report} review={review} />}
+      <LabWeakAreas />
       {mistakes.length > 0 && <DesignSlips mistakes={mistakes} progress={progress} />}
 
       {report.untouched.length > 0 && (

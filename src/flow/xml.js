@@ -464,7 +464,8 @@ function elementXml(n, d) {
     case 'kafka-bulk-publish':
       return el(d, 'kafka:bulk-publish', { 'config-ref': 'Kafka_Producer_config', messages: c.messages === '#[payload]' ? undefined : c.messages })
     case 'kafka-commit':
-      return el(d, 'kafka:commit', { 'config-ref': 'Kafka_Consumer_config', consumerCommitKey: c.consumerCommitKey })
+      // the XML attribute of the Consumer commit key field is commitKey (Kafka connector 4.x)
+      return el(d, 'kafka:commit', { 'config-ref': 'Kafka_Consumer_config', commitKey: c.consumerCommitKey })
     case 'kafka-consume':
       return el(d, 'kafka:consume', { 'config-ref': 'Kafka_Consumer_config', ackMode: c.ackMode, timeout: c.timeout, timeoutTimeUnit: c.timeoutTimeUnit })
     case 'kafka-seek':

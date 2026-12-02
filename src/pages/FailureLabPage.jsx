@@ -1,321 +1,508 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { GROUPS, RESULT_KEYS, SOURCES, TARGETS, failuresFor, nodeLabel } from '../failure-lab/failures.js'
+import { SYSTEMS, systemOf, failureOf } from '../failure-lab/systems/index.js'
+import { SEVERITY, clockText, markSolved, solvedIds, start, step, tryPermanent, tryQuick } from '../failure-lab/engine.js'
+import { lineDiff } from '../lab/git.js'
+import { noteSolve } from '../store/solves.js'
 import './failure-lab.css'
 
-// Failure Lab: one common integration pipeline. Pick a source, a target and something to break, then step through
-// what happens on the diagram, with the fix in place or without it. You go at your own pace: Next and Back, or
-// auto play at a speed you choose. Nothing is saved.
-const MAIN = ['source', 'pick', 'queue', 'process', 'target']
-const SOURCE_NAMES = { sftp: 'SFTP', ftp: 'FTP', blob: 'Azure Blob', share: 'Azure File Share' }
-const TARGET_NAMES = { db: 'Database (Oracle, SQL Server)', api: 'REST API' }
+// Failure Lab: pick a system, pick a failure, and work it as on the job. The flow runs on a clock with the failure in
+// it: you read the console, the counters and the evidence, get it working tonight with a quick fix, then change the
+// flow or the configuration so it cannot happen again, deploy, and watch the same trouble come back and be handled.
 const SPEEDS = [
-  ['slow', 'Slow', 5000],
-  ['normal', 'Normal', 3000],
-  ['fast', 'Fast', 1500],
+  [1, 1500],
+  [2, 750],
+  [4, 350],
 ]
-const TONE_WORD = { ok: 'Works', warn: 'Careful', bad: 'Fails', info: 'Note' }
-const num = (n) => Number(n).toLocaleString('en-US')
 
 export default function FailureLabPage() {
   const [params, setParams] = useSearchParams()
-  const source = SOURCES[params.get('src')] ? params.get('src') : 'sftp'
-  const target = TARGETS[params.get('to')] ? params.get('to') : 'db'
-  const list = useMemo(() => failuresFor(source, target), [source, target])
-  const f = list.find((x) => x.id === params.get('f')) ?? list[0]
-  const [mode, setMode] = useState('fix')
-  const [at, setAt] = useState(0) // how many steps are shown
-  const [auto, setAuto] = useState(false)
-  const [speed, setSpeed] = useState('normal')
-  const [answer, setAnswer] = useState(false)
-
-  const set = (k, v) => {
-    const next = new URLSearchParams(params)
-    next.set(k, v)
-    setParams(next, { replace: true })
-  }
-  const steps = mode === 'without' && f.without ? f.without : [...f.fix, ...f.recover]
-  const total = steps.length
-  const done = at >= total
-
-  const restart = (m = mode) => {
-    setMode(m)
-    setAt(0)
-    setAuto(false)
-  }
-  useEffect(() => {
-    restart('fix')
-    setAnswer(false)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [f.id, source, target])
-
-  // auto play: one step every few seconds, and it stops by itself at the end
-  useEffect(() => {
-    if (!auto) return
-    if (at >= total) {
-      setAuto(false)
-      return
-    }
-    const ms = SPEEDS.find(([k]) => k === speed)[2]
-    const t = setTimeout(() => setAt((n) => n + 1), at === 0 ? 400 : ms)
-    return () => clearTimeout(t)
-  }, [auto, at, total, speed])
-
-  const next = () => setAt((n) => Math.min(total, n + 1))
-  const back = () => {
-    setAuto(false)
-    setAt((n) => Math.max(0, n - 1))
-  }
-  const jump = (n) => {
-    setAuto(false)
-    setAt(n)
-  }
-  // the arrow keys step forward and back, unless you are typing in a field
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.target.closest?.('input, select, textarea')) return
-      if (e.key === 'ArrowRight') setAt((n) => Math.min(total, n + 1))
-      else if (e.key === 'ArrowLeft') {
-        setAuto(false)
-        setAt((n) => Math.max(0, n - 1))
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [total])
-
-  const shown = steps.slice(0, at)
-  const current = shown.at(-1)
-  // each box shows the colour of the last step that touched it so far
-  const tone = {}
-  for (const st of shown) tone[st.node] = st.tone
+  const sys = systemOf(params.get('sys'))
+  const f = failureOf(sys, params.get('f'))
+  const go = (next) => setParams(next, { replace: false })
+  const [solved, setSolved] = useState(solvedIds)
 
   return (
     <div className="fl-page">
       <p className="eyebrow">// failure lab</p>
       <h1>Failure Lab</h1>
+      {!sys && <Systems solved={solved} open={(id) => go({ sys: id })} />}
+      {sys && !f && <Failures sys={sys} solved={solved} back={() => go({})} open={(id) => go({ sys: sys.id, f: id })} />}
+      {sys && f && (
+        <Incident
+          key={f.id}
+          sys={sys}
+          f={f}
+          home={() => go({})}
+          back={() => go({ sys: sys.id })}
+          onSolved={() => {
+            // a first solve counts toward the points, so the celebration shows it
+            if (!solvedIds().has(f.id)) noteSolve(`Failure solved: ${f.title ?? 'failure'}`)
+            markSolved(f.id)
+            setSolved(solvedIds())
+          }}
+          next={() => {
+            const list = sys.failures
+            const after = list[(list.indexOf(f) + 1) % list.length]
+            go({ sys: sys.id, f: after.id })
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+// ---------- the systems ----------
+
+function Systems({ solved, open }) {
+  const groups = [...new Set(SYSTEMS.map((s) => s.group))]
+  const total = SYSTEMS.reduce((n, s) => n + s.failures.length, 0)
+  return (
+    <>
       <p className="muted fl-intro">
-        A common integration: a file arrives on a server, <b>Mule app 1</b> checks it and puts the records on an <b>ActiveMQ</b> queue, and <b>Mule app 2</b> delivers them. Pick what breaks and step through what happens, at your own pace.
+        Pick a system, then a failure. Each one runs live: the Mule console, the counters and the evidence show what is wrong. Get it working with a <b>quick fix</b>, then make the <b>permanent fix</b> in the flow or the configuration, deploy it, and watch the same trouble come back and be handled. {total} failures in {SYSTEMS.length} systems.
       </p>
-
-      <div className="fl-layout">
-        <aside className="fl-aside">
-          <div className="fl-setup">
-            <label>
-              Files come from
-              <select className="input" value={source} onChange={(e) => set('src', e.target.value)}>
-                {Object.keys(SOURCES).map((k) => (
-                  <option key={k} value={k}>
-                    {SOURCE_NAMES[k]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Data goes to
-              <select className="input" value={target} onChange={(e) => set('to', e.target.value)}>
-                {Object.keys(TARGETS).map((k) => (
-                  <option key={k} value={k}>
-                    {TARGET_NAMES[k]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="fl-pick">
-              What breaks
-              <select className="input" value={f.id} onChange={(e) => set('f', e.target.value)}>
-                <option value="normal">Nothing breaks</option>
-                {GROUPS.map(([g, label]) => (
-                  <optgroup key={g} label={label}>
-                    {list
-                      .filter((x) => x.at === g)
-                      .map((x) => (
-                        <option key={x.id} value={x.id}>
-                          {x.title}
-                        </option>
-                      ))}
-                  </optgroup>
-                ))}
-              </select>
-            </label>
-          </div>
-          <nav className="fl-menu" aria-label="What breaks">
-            <span className="fl-label">What breaks</span>
-            <button type="button" className={f.id === 'normal' ? 'on' : ''} onClick={() => set('f', 'normal')}>
-              Nothing breaks
-            </button>
-            {GROUPS.map(([g, label]) => (
-              <div key={g}>
-                <b>{label}</b>
-                {list
-                  .filter((x) => x.at === g)
-                  .map((x) => (
-                    <button key={x.id} type="button" className={x.id === f.id ? 'on' : ''} onClick={() => set('f', x.id)}>
-                      {x.title}
-                    </button>
-                  ))}
-              </div>
-            ))}
-          </nav>
-        </aside>
-
-        <section className="fl-main">
-          <header className="fl-head">
-            <div>
-              <h2>{f.title}</h2>
-              <p>{f.breaks}</p>
-            </div>
-            <span className="fl-pattern" title="The pattern that handles it">
-              {f.pattern}
-            </span>
-          </header>
-
-          {f.without && (
-            <div className="fl-modes" role="tablist" aria-label="Play">
-              <button type="button" role="tab" aria-selected={mode === 'fix'} className={mode === 'fix' ? 'on fix' : ''} onClick={() => restart('fix')}>
-                ✓ With the fix
-              </button>
-              <button type="button" role="tab" aria-selected={mode === 'without'} className={mode === 'without' ? 'on without' : ''} onClick={() => restart('without')}>
-                ✕ Without the fix
-              </button>
-            </div>
-          )}
-
-          <Pipeline source={source} target={target} tone={tone} current={current?.node} breaks={at === 0 ? f.at : null} />
-
-          <div className="fl-control">
-          <div className={`fl-now ${current?.tone ?? 'idle'}`} aria-live="polite">
-            {current ? (
-              <>
-                <div className="fl-now-top">
-                  <span className="fl-now-step">
-                    Step {at} of {total}
+      {groups.map((g) => (
+        <section key={g} className="fl-group">
+          <h2>{g}</h2>
+          <div className="fl-systems">
+            {SYSTEMS.filter((s) => s.group === g).map((s) => {
+              const done = s.failures.filter((x) => solved.has(x.id)).length
+              return (
+                <button key={s.id} type="button" className="fl-system" onClick={() => open(s.id)}>
+                  <span className="fl-system-name">{s.name}</span>
+                  <span className="fl-system-about">{s.about}</span>
+                  <span className="fl-system-count">
+                    {s.failures.length} failures{done ? ` · ${done} solved` : ''}
                   </span>
-                  <span className="fl-now-node">{nodeLabel(current.node, source, target)[0]}</span>
-                  <span className="fl-now-tone">{TONE_WORD[current.tone]}</span>
-                  {mode === 'fix' && at > f.fix.length && <span className="fl-now-rec">Recovery</span>}
-                </div>
-                <p>{current.text}</p>
-              </>
-            ) : (
-              <p className="fl-now-hint">
-                {mode === 'without' ? 'Without the fix: see what goes wrong.' : f.id === 'normal' ? 'A normal run, with nothing broken.' : 'With the fix in place.'} Press <b>Next</b> for the first step, or <b>Auto play</b>.
-              </p>
-            )}
+                </button>
+              )
+            })}
           </div>
+        </section>
+      ))}
+    </>
+  )
+}
 
-          <div className="fl-player">
-            <button type="button" className="btn btn-sm" disabled={at === 0} onClick={back} title="Previous step (left arrow)">
-              ◀ Back
+// ---------- the failures of one system ----------
+
+function Failures({ sys, solved, back, open }) {
+  return (
+    <>
+      <nav className="fl-crumbs">
+        <button type="button" onClick={back}>
+          All systems
+        </button>
+        <span>/</span>
+        <b>{sys.name}</b>
+      </nav>
+      <p className="muted fl-intro">{sys.about}.</p>
+      <ul className="fl-failures">
+        {sys.failures.map((x) => (
+          <li key={x.id}>
+            <button type="button" onClick={() => open(x.id)}>
+              <span className={`fl-sev fl-${x.severity}`} title={SEVERITY[x.severity]}>
+                {x.severity}
+              </span>
+              <span className="fl-failure-main">
+                <b>
+                  {x.title}
+                  {solved.has(x.id) && <span className="fl-solved"> ✓ solved</span>}
+                </b>
+                <span className="muted">{x.symptom}</span>
+                <code>{x.error}</code>
+              </span>
             </button>
-            <button type="button" className="btn btn-primary btn-sm" disabled={done} onClick={next} title="Next step (right arrow)">
-              Next ▶
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
+// ---------- one failure, live ----------
+
+function Incident({ sys, f, home, back, onSolved, next }) {
+  const [sim, setSim] = useState(() => start(f))
+  const [running, setRunning] = useState(true)
+  const [speed, setSpeed] = useState(1)
+  const [tab, setTab] = useState('flow')
+  const [panel, setPanel] = useState('quick')
+  const [pick, setPick] = useState(null) // the permanent change being looked at
+  const [answer, setAnswer] = useState(false)
+  const reported = useRef(false)
+
+  // the clock
+  useEffect(() => {
+    if (!running) return
+    const ms = SPEEDS.find(([k]) => k === speed)[1]
+    const t = setInterval(() => setSim((s) => step(f, s)), ms)
+    return () => clearInterval(t)
+  }, [running, speed, f])
+
+  useEffect(() => {
+    if (sim.done && !reported.current) {
+      reported.current = true
+      onSolved()
+    }
+  }, [sim.done, onSolved])
+
+  const restart = () => {
+    setSim(start(f))
+    setPick(null)
+    setPanel('quick')
+    setRunning(true)
+    reported.current = false
+  }
+  const quick = (i) => {
+    setSim((s) => tryQuick(f, s, i))
+    if (f.quick.options[i].ok) setPanel('permanent')
+  }
+  const deploy = () => {
+    setSim((s) => tryPermanent(f, s, pick))
+    if (f.permanent.options[pick].ok) setTab('flow')
+  }
+
+  const stage = sim.done ? 4 : sim.mode === 'fixed' ? 3 : sim.quickOk ? 2 : sim.quickTries.length ? 1 : 0
+  const fixedOption = f.permanent.options.find((o) => o.ok)
+  const fileNow = sim.mode === 'fixed' ? fixedOption.after : f.permanent.before
+
+  return (
+    <>
+      <nav className="fl-crumbs">
+        <button type="button" onClick={home}>
+          All systems
+        </button>
+        <span>/</span>
+        <button type="button" onClick={back}>
+          {sys.name}
+        </button>
+        <span>/</span>
+        <b>{f.title}</b>
+      </nav>
+
+      <header className="fl-incident-head">
+        <div>
+          <h2>
+            <span className={`fl-sev fl-${f.severity}`} title={SEVERITY[f.severity]}>
+              {f.severity}
+            </span>{' '}
+            {f.title}
+          </h2>
+          <p className="fl-meta">
+            <span>
+              App <code>{f.app}</code>
+            </span>
+            <span>
+              Flow <code>{f.flow.name}</code>
+            </span>
+            <span className="fl-err">{f.error}</span>
+          </p>
+        </div>
+        <StatusBadge sim={sim} />
+      </header>
+      <p className="fl-story">{f.story}</p>
+
+      <ol className="fl-stages" aria-label="Where you are">
+        {['Investigate', 'Quick fix', 'Permanent fix', 'Retest'].map((name, i) => (
+          <li key={name} className={stage > i ? 'done' : stage === i ? 'now' : ''}>
+            <span>{stage > i ? '✓' : i + 1}</span> {name}
+          </li>
+        ))}
+      </ol>
+
+      <div className="fl-controls">
+        <button type="button" className="fl-btn" onClick={() => setRunning(!running)} aria-pressed={!running}>
+          {running ? '❚❚ Pause' : '▶ Run'}
+        </button>
+        <span className="fl-speed" role="group" aria-label="Speed">
+          {SPEEDS.map(([k]) => (
+            <button key={k} type="button" className={speed === k ? 'on' : ''} onClick={() => setSpeed(k)}>
+              {k}x
             </button>
-            <button type="button" className="btn btn-sm" disabled={done} onClick={() => setAuto((v) => !v)}>
-              {auto ? '⏸ Pause' : '⏵ Auto play'}
+          ))}
+        </span>
+        <button type="button" className="fl-btn" onClick={restart}>
+          ↺ Restart
+        </button>
+        <span className="fl-clock mono">{clockText(sim.tick)}</span>
+      </div>
+
+      <div className="fl-work">
+        <section className="fl-card fl-left">
+          <div className="fl-tabs" role="tablist">
+            <button type="button" role="tab" aria-selected={tab === 'flow'} onClick={() => setTab('flow')}>
+              Flow
             </button>
-            <label className="fl-speed">
-              Speed
-              <select className="input" value={speed} onChange={(e) => setSpeed(e.target.value)}>
-                {SPEEDS.map(([k, l]) => (
-                  <option key={k} value={k}>
-                    {l}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button type="button" className="btn btn-ghost btn-sm" disabled={at === 0} onClick={() => restart()}>
-              ↺ Start again
+            <button type="button" role="tab" aria-selected={tab === 'evidence'} onClick={() => setTab('evidence')}>
+              Evidence ({f.evidence.length})
             </button>
-            <div className="fl-dots">
-              {steps.map((st, i) => (
-                <button key={i} type="button" aria-label={`Go to step ${i + 1}`} className={`${i < at ? st.tone : ''}${i === at - 1 ? ' cur' : ''}`} onClick={() => jump(i + 1)} />
+            <button type="button" role="tab" aria-selected={tab === 'file'} onClick={() => setTab('file')}>
+              {f.permanent.file.split('/').pop()}
+            </button>
+          </div>
+          {tab === 'flow' && <FlowView f={f} sim={sim} />}
+          {tab === 'evidence' && (
+            <div className="fl-evidence">
+              {f.evidence.map((e) => (
+                <details key={e.title} open>
+                  <summary>{e.title}</summary>
+                  <pre>{e.text}</pre>
+                </details>
               ))}
             </div>
-          </div>
-          </div>
-          <p className="small muted fl-keys">The right and left arrow keys also step forward and back. Click a dot to jump to a step.</p>
-
-          {at > 0 && (
-            <ol className="fl-steps">
-              {shown.map((st, i) => (
-                <li key={`${mode}-${i}`} className={`${st.tone}${i === at - 1 ? ' cur' : ''}`}>
-                  {mode === 'fix' && i === f.fix.length && <span className="fl-then">Then it recovers</span>}
-                  <button type="button" className="fl-n" onClick={() => jump(i + 1)} aria-label={`Go to step ${i + 1}`}>
-                    {i + 1}
-                  </button>
-                  <span className="fl-node">{nodeLabel(st.node, source, target)[0]}</span>
-                  <span className="fl-text">{st.text}</span>
-                </li>
-              ))}
-            </ol>
           )}
-          {done && <Result r={f.result[mode === 'without' && f.without ? 'without' : 'fix']} mode={mode} />}
+          {tab === 'file' && (
+            <div className="fl-file">
+              <p className="fl-path mono">{f.permanent.file}</p>
+              <pre>{fileNow}</pre>
+            </div>
+          )}
+        </section>
 
-          <section className="fl-interview">
-            <span className="fl-label">In the interview</span>
-            <p className="fl-q">“{f.ask}”</p>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAnswer((v) => !v)}>
-              {answer ? 'Hide the answer' : 'Show a good answer'}
-            </button>
-            {answer && <p className="fl-answer">{f.answer}</p>}
-          </section>
+        <section className="fl-right">
+          <Counters f={f} sim={sim} />
+          <Console sim={sim} />
         </section>
       </div>
-    </div>
-  )
-}
 
-const ICON = {
-  source: <path d="M4 5h16v5H4zM4 14h16v5H4zM7 7.5h.01M7 16.5h.01" />,
-  pick: <path d="M12 3l7 4v10l-7 4-7-4V7zM12 12l7-4M12 12v9M12 12L5 8" />,
-  queue: <path d="M3 7h4v10H3zM10 7h4v10h-4zM17 7h4v10h-4z" />,
-  process: <path d="M12 3l7 4v10l-7 4-7-4V7zM12 12l7-4M12 12v9M12 12L5 8" />,
-  target: <path d="M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3v12c0 1.7-3.1 3-7 3s-7-1.3-7-3zM5 6c0 1.7 3.1 3 7 3s7-1.3 7-3M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3" />,
-  api: <path d="M8 8l-4 4 4 4M16 8l4 4-4 4M14 5l-4 14" />,
-  alert: <path d="M3 6h18v12H3zM3 6l9 7 9-7" />,
-  dlq: <path d="M4 4h16v4H4zM6 8v12h12V8M10 12h4" />,
-}
-
-function Pipeline({ source, target, tone, current, breaks }) {
-  const box = (id) => {
-    const [name, what] = nodeLabel(id, source, target)
-    return (
-      <div key={id} className={`fl-box fl-b-${id} ${tone[id] ?? ''}${current === id ? ' now' : ''}${breaks === id ? ' breaks' : ''}`}>
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          {id === 'target' && target === 'api' ? ICON.api : ICON[id]}
-        </svg>
-        <b>{name}</b>
-        <span>{what}</span>
-        {breaks === id && <em>breaks here</em>}
-      </div>
-    )
-  }
-  return (
-    <div className="fl-pipeline" aria-label="The pipeline">
-      <div className="fl-row">{MAIN.map(box)}</div>
-      <div className="fl-row fl-under">
-        <div />
-        {box('alert')}
-        {box('dlq')}
-      </div>
-    </div>
-  )
-}
-
-function Result({ r, mode }) {
-  const bad = ['lost', 'dup', 'waiting']
-  return (
-    <div className={`fl-result ${mode}`}>
-      <span className="fl-label">{mode === 'without' ? 'End result without the fix' : 'End result'}</span>
-      <div>
-        {RESULT_KEYS.filter(([k]) => k === 'received' || k === 'delivered' || r[k] > 0).map(([k, label]) => (
-          <div key={k} className={bad.includes(k) ? 'bad' : k === 'delivered' && r.delivered === r.received ? 'good' : ''}>
-            <b className="mono">{num(r[k])}</b>
-            <span>{label}</span>
+      {sim.done ? (
+        <div className="fl-solved-banner" role="status">
+          <b>Solved.</b> The same trouble came back after your change and the app handled it.
+          <button type="button" className="fl-btn fl-primary" onClick={next}>
+            Next failure →
+          </button>
+        </div>
+      ) : (
+        <section className="fl-card fl-actions">
+          {sim.mode === 'patched' && <p className="fl-hint">Running again on the quick fix. {f.quick.relapse ? 'Watch the console: a quick fix does not remove the cause.' : 'Now make sure it cannot happen again.'}</p>}
+          {sim.quickOk && sim.mode === 'broken' && <p className="fl-hint">It is back. The quick fix only bought time: the change belongs in the app.</p>}
+          {sim.mode === 'fixed' && <p className="fl-hint">Deployed. Watch the console: the same trouble comes back and the app now handles it.</p>}
+          <div className="fl-tabs" role="tablist">
+            <button type="button" role="tab" aria-selected={panel === 'quick'} onClick={() => setPanel('quick')}>
+              Quick fix: get it working now
+            </button>
+            <button type="button" role="tab" aria-selected={panel === 'permanent'} onClick={() => setPanel('permanent')}>
+              Permanent fix: change the app
+            </button>
           </div>
-        ))}
+          {panel === 'quick' && <QuickPanel f={f} sim={sim} quick={quick} />}
+          {panel === 'permanent' && <PermanentPanel f={f} sim={sim} pick={pick} setPick={setPick} deploy={deploy} />}
+        </section>
+      )}
+
+      <section className="fl-card fl-runbook">
+        <div className="fl-runbook-head">
+          <h3>Runbook</h3>
+          {!sim.done && !answer && (
+            <button type="button" className="fl-btn" onClick={() => setAnswer(true)}>
+              Show the answer
+            </button>
+          )}
+        </div>
+        {sim.done || answer ? (
+          <Runbook f={f} />
+        ) : (
+          <p className="muted">The cause, the quick fix, the permanent fix, where to change it and how to prevent it. It opens once you solve the failure, or now if you want it.</p>
+        )}
+      </section>
+    </>
+  )
+}
+
+function StatusBadge({ sim }) {
+  const [text, cls] =
+    sim.mode === 'fixed' ? [sim.done ? 'Fixed and retested' : 'Fixed, waiting for the retest', 'ok'] : sim.mode === 'patched' ? ['Running on a quick fix', 'warn'] : ['Failing', 'bad']
+  return <span className={`fl-status fl-${cls}`}>{text}</span>
+}
+
+// the flow, drawn like the canvas in Anypoint Studio: the processors in order and the error handler under them
+function FlowView({ f, sim }) {
+  const steps = sim.mode === 'fixed' && f.flow.after ? f.flow.after : f.flow.steps
+  const handler = sim.mode === 'fixed' && f.flow.handlerAfter ? f.flow.handlerAfter : f.flow.handler
+  const failing = sim.mode === 'broken'
+  const failIdx = steps.findIndex((s) => s[0] === f.failAt)
+  // the event moves one processor a tick; while failing it never gets past the step that fails
+  const stop = failing && failIdx >= 0 ? failIdx : steps.length - 1
+  const at = sim.tick % (stop + 1)
+  return (
+    <div className="fl-flow">
+      <div className="fl-flow-name mono">{f.flow.name}</div>
+      <ol className="fl-steps">
+        {steps.map(([id, name, detail], i) => {
+          const bad = failing && id === f.failAt
+          const warn = sim.mode === 'patched' && id === f.failAt
+          return (
+            <li key={id + i} className={bad ? 'bad' : warn ? 'warn' : sim.mode === 'fixed' ? 'ok' : ''}>
+              {i === at && <span className="fl-dot" aria-hidden="true" />}
+              <b>{name}</b>
+              <span>{detail}</span>
+              {bad && <em>✖ fails here</em>}
+              {warn && <em>quick fix in place</em>}
+            </li>
+          )
+        })}
+      </ol>
+      {handler && (
+        <div className={`fl-handler ${failing && f.failAt === 'handler' ? 'bad' : ''}`}>
+          <span className="muted">Error handling</span> <b>{handler[0]}</b> <span>{handler[1]}</span>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Spark({ values }) {
+  if (values.length < 2) return null
+  const max = Math.max(...values, 1)
+  const min = Math.min(...values, 0)
+  const pts = values.map((v, i) => `${(i / (values.length - 1)) * 100},${28 - ((v - min) / (max - min || 1)) * 26}`).join(' ')
+  return (
+    <svg viewBox="0 0 100 30" preserveAspectRatio="none" className="fl-spark" aria-hidden="true">
+      <polyline points={pts} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+    </svg>
+  )
+}
+
+function Counters({ f, sim }) {
+  const ticks = Object.keys(sim.history)
+    .map(Number)
+    .filter((t) => t > sim.tick - 30)
+    .sort((a, b) => a - b)
+  return (
+    <div className="fl-card fl-counters">
+      {f.metrics.map((m) => {
+        const series = ticks.map((t) => sim.history[t][m.id])
+        const v = sim.values[m.id]
+        const before = series[Math.max(0, series.length - 5)] ?? v
+        const trend = v > before + 0.01 ? '▲' : v < before - 0.01 ? '▼' : '■'
+        return (
+          <div key={m.id} className="fl-counter">
+            <span className="fl-counter-label">{m.label}</span>
+            <span className="fl-counter-value">
+              {Math.round(v).toLocaleString('en-US')} <small>{trend}</small>
+            </span>
+            <Spark values={series} />
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function Console({ sim }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    const el = ref.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [sim.log.length])
+  return (
+    <div className="fl-console" ref={ref} aria-label="Mule console" tabIndex={0}>
+      {sim.log.map((l, i) => (
+        <div key={i} className={`fl-line fl-${l.lvl}`}>
+          <span className="fl-t">{clockText(l.t)}</span> <span className="fl-lvl">{l.lvl.padEnd(5)}</span> {l.text}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function QuickPanel({ f, sim, quick }) {
+  if (sim.mode === 'fixed') return <p className="muted">The permanent fix is deployed. No quick fix is needed now.</p>
+  return (
+    <div className="fl-options">
+      <p className="muted">It is the middle of the night and the business needs it working. What do you do first?</p>
+      {f.quick.options.map((o, i) => {
+        const tried = sim.quickTries.includes(i)
+        return (
+          <div key={i} className={`fl-option ${tried ? (o.ok ? 'right' : 'wrong') : ''}`}>
+            <button type="button" disabled={tried || sim.mode === 'patched'} onClick={() => quick(i)}>
+              {tried ? (o.ok ? '✓ ' : '✗ ') : ''}
+              {o.label}
+            </button>
+            {tried && <p>{o.note}</p>}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function PermanentPanel({ f, sim, pick, setPick, deploy }) {
+  const p = f.permanent
+  const diff = useMemo(() => (pick == null ? null : lineDiff(p.before, p.options[pick].after)), [p, pick])
+  if (sim.mode === 'fixed') return <p className="muted">Deployed. Watch the console: the same trouble comes back and the app now handles it.</p>
+  const tried = pick != null && sim.fixTries.includes(pick)
+  return (
+    <div className="fl-perm">
+      <p className="fl-where">
+        <span className="muted">Where:</span> {p.where}
+        <br />
+        <span className="muted">File:</span> <code>{p.file}</code>
+      </p>
+      <div className="fl-perm-grid">
+        <div className="fl-options">
+          {p.options.map((o, i) => {
+            const t = sim.fixTries.includes(i)
+            return (
+              <div key={i} className={`fl-option ${t ? 'wrong' : ''} ${pick === i ? 'picked' : ''}`}>
+                <button type="button" onClick={() => setPick(i)} aria-pressed={pick === i}>
+                  {t ? '✗ ' : ''}
+                  {o.label}
+                </button>
+                {t && <p>{o.note}</p>}
+              </div>
+            )
+          })}
+        </div>
+        <div className="fl-diff-box">
+          {diff ? (
+            <>
+              <pre className="fl-diff">
+                {diff.map((l, i) => (
+                  <div key={i} className={l.type === '+' ? 'add' : l.type === '-' ? 'del' : ''}>
+                    <span aria-hidden="true">{l.type}</span>
+                    {l.text}
+                  </div>
+                ))}
+              </pre>
+              <button type="button" className="fl-btn fl-primary" disabled={tried} onClick={deploy}>
+                Commit and deploy this change
+              </button>
+            </>
+          ) : (
+            <p className="muted">Pick a change to see it as a diff of {p.file.split('/').pop()}.</p>
+          )}
+        </div>
       </div>
+    </div>
+  )
+}
+
+function Runbook({ f }) {
+  const ok = f.permanent.options.find((o) => o.ok)
+  return (
+    <div className="fl-rb">
+      <h4>What happened</h4>
+      <p>{f.cause}</p>
+      <h4>Quick fix</h4>
+      <p>{f.runbook.quick}</p>
+      <h4>Permanent fix</h4>
+      <p>{f.runbook.permanent}</p>
+      <p className="muted">{ok.note}</p>
+      <h4>Where to change it</h4>
+      <ul>
+        {f.runbook.where.map((w) => (
+          <li key={w}>{w}</li>
+        ))}
+      </ul>
+      <h4>Prevent it</h4>
+      <ul>
+        {f.runbook.prevent.map((w) => (
+          <li key={w}>{w}</li>
+        ))}
+      </ul>
     </div>
   )
 }

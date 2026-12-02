@@ -2,15 +2,22 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { categoryBySlug } from '../data/categories.js'
 import { problemById, problems } from '../data/problems.js'
-import { currentStage, PHASES, phaseProblems } from '../data/roadmap.js'
+import { PHASES, phaseProblems } from '../data/roadmap.js'
 import { statusOf, todayKey, useProgress, useReview } from '../store/progress.js'
 import { LevelBadge, StatusBadge } from '../components/Badges.jsx'
 import Pagination, { paginate } from '../components/Pagination.jsx'
 import TodayPlan from '../components/TodayPlan.jsx'
 import { promptText, rankWrong, useWrong } from '../store/wrong.js'
 import { signIn, useSyncStatus } from '../sync/status.js'
+import { solvedFailureIds, solvedPlatformLabIds, useLabProgress } from '../store/lab-progress.js'
+import { LAB_AREAS, useRoadmapLabs } from './learning-path-labs.js'
+import './learning-path.css'
 
 const PHASE_PAGE_SIZE = 10
+
+// The first stage with work left, problems or labs: you move on by finishing a stage, not by the date. Null once
+// everything is solved.
+const currentStage = (phases) => phases.find((ph) => ph.done < ph.list.length || ph.labsDone < ph.labs.length) ?? null
 
 // The problem you last worked on (its progress carries the time, so this also works across synced devices), and
 // when that one is solved, the next unsolved problem in the same tab.
@@ -81,8 +88,9 @@ export default function DashboardPage() {
   const [openPhase, setOpenPhase] = useState(null)
   const [phasePage, setPhasePage] = useState(1)
 
-  function togglePhase(stage) {
-    setOpenPhase(openPhase === stage ? null : stage)
+  // the open list of a stage: '3:problems' or '3:labs'
+  function togglePhase(key) {
+    setOpenPhase(openPhase === key ? null : key)
     setPhasePage(1)
   }
 
@@ -91,12 +99,22 @@ export default function DashboardPage() {
   const solved = count('solved')
   const pct = problems.length ? Math.round((solved / problems.length) * 100) : 0
 
+  // The Platform Lab and the Failure Lab: the totals are known at once, the lab items load after the page shows.
+  // useLabProgress renders the page again when a lab or a failure is solved.
+  const labProgress = useLabProgress()
+  const roadmapLabs = useRoadmapLabs()
+  const solvedLabs = new Set([...solvedPlatformLabIds().map((id) => `pl:${id}`), ...solvedFailureIds().map((id) => `fl:${id}`)])
+  const isLabSolved = (l) => solvedLabs.has(l.key)
+
   const phases = PHASES.map((ph) => {
     const list = phaseProblems(ph, problems)
-    return { ...ph, list, done: list.filter(isSolved).length }
+    const labs = roadmapLabs ? roadmapLabs.filter((l) => l.stage === ph.stage) : []
+    return { ...ph, list, done: list.filter(isSolved).length, labs, labsDone: labs.filter(isLabSolved).length }
   })
   const activePhase = currentStage(phases)
   const nextUp = activePhase?.list.find((p) => !isSolved(p))
+  // every problem of the stage is solved: the next step is one of its labs
+  const nextLab = nextUp ? null : activePhase?.labs.find((l) => !isLabSolved(l))
   const resume = lastWorked(progress)
   const wrong = useWrong().filter((w) => problemById.has(w.pid))
   const weakest = rankWrong(wrong)[0]
@@ -125,8 +143,8 @@ export default function DashboardPage() {
             your own pace, and practise the interview follow-ups out loud.
           </p>
           <div className="hero-actions">
-            {nextUp && (
-              <Link className="btn btn-primary" to={`/${nextUp.category}/${nextUp.id}`}>
+            {(nextUp || nextLab) && (
+              <Link className="btn btn-primary" to={nextUp ? `/${nextUp.category}/${nextUp.id}` : nextLab.to}>
                 Continue the roadmap →
               </Link>
             )}
@@ -171,7 +189,7 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {(nextUp || resume || weakest) && (
+      {(nextUp || nextLab || resume || weakest) && (
         <section className="next-row">
           {weakest && (
             <NextCard
@@ -191,6 +209,16 @@ export default function DashboardPage() {
               target={nextUp}
               meta={`${categoryBySlug.get(nextUp.category)?.label ?? ''} · ${activePhase.title}`}
               action="Start"
+            />
+          )}
+          {nextLab && (
+            <NextCard
+              icon="path"
+              label={`Roadmap · Stage ${activePhase.stage}`}
+              title={nextLab.title}
+              meta={`${nextLab.area} · ${nextLab.group}`}
+              action="Start"
+              to={nextLab.to}
             />
           )}
           {resume && resume.target.id !== nextUp?.id && <NextCard icon="resume" {...resume} />}
@@ -236,7 +264,7 @@ export default function DashboardPage() {
         <Link to="/mock" className="practice-card practice-link">
           <span className="stat-label">Mock interview</span>
           <strong>Timed mixed round</strong>
-          <span className="muted small">DataWeave, flow, architecture, incident and quiz — scored with weak areas.</span>
+          <span className="muted small">DataWeave, flow, architecture, incident and quiz. Scored, with weak areas.</span>
         </Link>
         <Link to="/flashcards" className="practice-card practice-link">
           <span className="stat-label">Flashcards</span>
@@ -251,11 +279,34 @@ export default function DashboardPage() {
       </section>
 
       <h2 className="section-heading">Roadmap</h2>
+      <section className="lp-lab-row" aria-label="Labs on the roadmap">
+        {[
+          ['platform', '/platform-lab', 'Guided labs in the Anypoint console and the CI/CD pipeline.', labProgress.platform],
+          ['failure', '/failure-lab', 'Production failures by system. Find the cause, fix it and retest.', labProgress.failure],
+        ].map(([kind, to, about, p]) => (
+          <Link key={kind} to={to} className="lp-lab-card">
+            <span className="lp-lab-head">
+              <strong>{LAB_AREAS[kind]}</strong>
+              <span className="mono small muted">
+                {p.solved}/{p.total} solved
+              </span>
+            </span>
+            <span className="muted small">{about} Its labs sit in the stages below.</span>
+            <div className="progress-bar">
+              <div style={{ width: `${p.total ? (p.solved / p.total) * 100 : 0}%` }} />
+            </div>
+          </Link>
+        ))}
+      </section>
       <section className="phase-grid">
         {phases.map((ph) => {
-          const state = ph.done === ph.list.length ? 'done' : ph === activePhase ? 'current' : 'upcoming'
-          const open = openPhase === ph.stage
+          const complete = ph.done === ph.list.length && roadmapLabs !== null && ph.labsDone === ph.labs.length
+          const state = complete ? 'done' : ph === activePhase ? 'current' : 'upcoming'
+          const open = openPhase === `${ph.stage}:problems`
+          const labsOpen = openPhase === `${ph.stage}:labs`
           const paged = open && paginate(ph.list, phasePage, PHASE_PAGE_SIZE)
+          const labsPaged = labsOpen && paginate(ph.labs, phasePage, PHASE_PAGE_SIZE)
+          const labAreas = [...new Set(ph.labs.map((l) => l.area))]
           return (
             <article key={ph.stage} className={`phase-card phase-${state}`}>
               <header>
@@ -279,9 +330,54 @@ export default function DashboardPage() {
                   {ph.done}/{ph.list.length}
                 </span>
               </div>
-              <button className="btn btn-ghost phase-toggle" onClick={() => togglePhase(ph.stage)}>
-                {open ? 'Hide problems' : `Show ${ph.list.length} problems`}
-              </button>
+              {ph.labs.length > 0 && (
+                <div className="phase-progress lp-lab-progress" title={labAreas.join(' and ')}>
+                  <span className="small muted lp-lab-label">Labs</span>
+                  <div className="progress-bar">
+                    <div style={{ width: `${(ph.labsDone / ph.labs.length) * 100}%` }} />
+                  </div>
+                  <span className="mono small muted">
+                    {ph.labsDone}/{ph.labs.length}
+                  </span>
+                </div>
+              )}
+              <div className="lp-toggles">
+                <button className="btn btn-ghost phase-toggle" onClick={() => togglePhase(`${ph.stage}:problems`)}>
+                  {open ? 'Hide problems' : `Show ${ph.list.length} problems`}
+                </button>
+                {ph.labs.length > 0 && (
+                  <button className="btn btn-ghost phase-toggle" onClick={() => togglePhase(`${ph.stage}:labs`)}>
+                    {labsOpen ? 'Hide labs' : `Show ${ph.labs.length} labs`}
+                  </button>
+                )}
+              </div>
+              {labsOpen && (
+                <ul className="phase-list">
+                  {labsPaged.items.map((l) => (
+                    <li key={l.key}>
+                      <Link to={l.to}>
+                        <span className="phase-list-title">{l.title}</span>
+                        <span className="phase-list-meta">
+                          <span className={`lp-area lp-area-${l.kind}`}>{l.area}</span>
+                          <span className="muted small">{l.group}</span>
+                          <StatusBadge status={isLabSolved(l) ? 'solved' : 'not-started'} />
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {labsOpen && (
+                <Pagination
+                  compact
+                  page={labsPaged.page}
+                  pageCount={labsPaged.pageCount}
+                  total={ph.labs.length}
+                  start={labsPaged.start}
+                  shown={labsPaged.items.length}
+                  onPage={setPhasePage}
+                />
+              )}
               {open && (
                 <ul className="phase-list">
                   {paged.items.map((p) => (

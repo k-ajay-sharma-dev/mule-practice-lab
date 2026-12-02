@@ -5,7 +5,7 @@
 //
 // The browser stays the working copy (fast, works offline). Each sync pulls only what changed since the last
 // pull (by server time, so device clocks don't matter for that), merges it, then pushes what changed here.
-// Conflicts: per problem the two copies are merged part by part (see merge.js); activity days and solved labs are combined; other keys go to the newest write.
+// Conflicts: per problem the two copies are merged part by part (see merge.js); activity days, solved labs and solved failures are combined; other keys go to the newest write.
 import { initializeApp } from 'firebase/app'
 import {
   connectAuthEmulator,
@@ -32,12 +32,18 @@ import { reloadFromStorage } from '../store/progress.js'
 import { EMULATOR_CONFIG, firebaseConfig, useEmulator } from './config.js'
 import { mergeEntry, sameEntry } from './merge.js'
 import { LAB_SOLVED_KEY, mergeSolvedLabs } from '../store/labs.js'
+import { FAILURE_SOLVED_KEY, mergeSolvedFailures, readSolvedFailures } from '../store/failures.js'
 import { setStatus } from './status.js'
 
 const PROGRESS_KEY = 'pl.progress'
 const ACTIVITY_KEY = 'pl.activity'
 // keys whose two copies are combined instead of the newest one winning
-const COMBINED = { [ACTIVITY_KEY]: (a, b) => mergeActivity(a, b), [LAB_SOLVED_KEY]: (a, b) => mergeSolvedLabs(a, b) }
+const COMBINED = {
+  [ACTIVITY_KEY]: (a, b) => mergeActivity(a, b),
+  [LAB_SOLVED_KEY]: (a, b) => mergeSolvedLabs(a, b),
+  // a list, which readJson does not return: read this browser's copy here
+  [FAILURE_SOLVED_KEY]: (_, b) => mergeSolvedFailures(readSolvedFailures(), b),
+}
 const STATE_KEYS = SYNCED_KEYS.filter((k) => k !== PROGRESS_KEY)
 // { uid, lastPull: {seconds, nanoseconds}, pushed: {problemId: updatedAt}, pushedKeys: {key: ms} }
 const SYNC_STATE_KEY = 'pl.sync.state'

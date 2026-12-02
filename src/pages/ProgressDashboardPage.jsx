@@ -5,6 +5,10 @@ import { problemById, problems } from '../data/problems.js'
 import { LevelBadge } from '../components/Badges.jsx'
 import { statusOf, todayKey, useActivity, useProgress, useReview } from '../store/progress.js'
 import { LEVEL_NAMES, POINTS, pointsFor, usePoints } from '../store/points.js'
+import { labPointsFor } from '../store/lab-points.js'
+import { readSolvedLabs } from '../store/labs.js'
+import { useLabProgress } from '../store/lab-progress.js'
+import { failureLink, failureSystemProgress, platformGroupProgress } from '../store/lab-groups.js'
 import { independence } from '../study/independence.js'
 import {
   buckets,
@@ -121,6 +125,17 @@ export default function ProgressDashboardPage() {
   const custom = period === 'custom'
   const periodLabel = custom ? 'in this range' : PERIODS.find((p) => p.key === period).label.toLowerCase()
   const today = todayKey()
+  // the Platform Lab and the Failure Lab count like the sections: solved/total, and in Total solved
+  const labs = useLabProgress()
+  const allSolved = solvedNow + labs.platform.solved + labs.failure.solved
+  const allTotal = problems.length + labs.platform.total + labs.failure.total
+  const solvedLabs = readSolvedLabs()
+  const labInPeriod = (id) => {
+    if (!solvedLabs[id]) return false
+    const day = todayKey(new Date(solvedLabs[id]))
+    return (!from || day >= from) && (!to || day <= to)
+  }
+  const labsNow = Object.keys(solvedLabs).filter(labInPeriod).length
   const due = Object.entries(review).filter(([id, r]) => r.due <= today && problemById.has(id)).length
   const unit = chart[0]?.unit ?? 'day'
   const inPeriod = (b) => (!from || b.to >= from) && (!to || b.from <= to)
@@ -183,8 +198,8 @@ export default function ProgressDashboardPage() {
         <Kpi label="Day streak" value={streak(activity)} hint={`${Object.keys(activity).length} active days in all`} />
         <Kpi
           label="Total solved"
-          value={`${solvedNow} / ${problems.length}`}
-          hint={`${problems.length ? Math.round((solvedNow / problems.length) * 100) : 0}% of all problems${revisit ? `, ${revisit} marked Revisit` : ''}`}
+          value={`${allSolved} / ${allTotal}`}
+          hint={`${allTotal ? Math.round((allSolved / allTotal) * 100) : 0}% of all problems and labs${revisit ? `, ${revisit} marked Revisit` : ''}`}
         />
       </section>
 
@@ -298,6 +313,22 @@ export default function ProgressDashboardPage() {
                 </Link>
               )
             })}
+            {[
+              ['/platform-lab', 'Platform Lab', labs.platform.solved, labs.platform.total, labsNow],
+              // the Failure Lab keeps no solve times, so it shows no count for the period
+              ['/failure-lab', 'Failure Lab', labs.failure.solved, labs.failure.total, null],
+            ].map(([path, label, done, total, now]) => (
+              <Link key={path} to={path} className="pd-row">
+                <span className="pd-row-name">{label}</span>
+                <span className={`pd-row-now${now ? '' : ' zero'}`}>{now == null ? '' : now ? `+${now}` : '0'}</span>
+                <span className="pd-bar" aria-hidden="true">
+                  <span style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
+                </span>
+                <span className="mono small muted pd-row-count">
+                  {done}/{total}
+                </span>
+              </Link>
+            ))}
           </div>
         </div>
         <div className="pd-card">
@@ -335,6 +366,8 @@ export default function ProgressDashboardPage() {
           </div>
         </div>
       </section>
+
+      <LabsProgress solvedLabs={solvedLabs} labInPeriod={labInPeriod} periodLabel={periodLabel} />
 
       <section className="pd-card pd-activity">
         <div className="pd-card-head">
@@ -718,10 +751,52 @@ function SolvedTable({ events }) {
   )
 }
 
+// Progress per Platform Lab group and per Failure Lab system, shown like the sections above. A group gets its count
+// for the period from the time each lab was first solved; the Failure Lab keeps no solve times, so it shows overall only.
+function LabsProgress({ solvedLabs, labInPeriod, periodLabel }) {
+  useLabProgress() // draw again when a lab or a failure is solved
+  const groups = platformGroupProgress(solvedLabs)
+  const systems = failureSystemProgress()
+  const row = (key, to, name, done, total, now) => (
+    <Link key={key} to={to} className="pd-row">
+      <span className="pd-row-name">{name}</span>
+      <span className={`pd-row-now${now ? '' : ' zero'}`}>{now == null ? '' : now ? `+${now}` : '0'}</span>
+      <span className="pd-bar" aria-hidden="true">
+        <span style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
+      </span>
+      <span className="mono small muted pd-row-count">
+        {done}/{total}
+      </span>
+    </Link>
+  )
+  return (
+    <section className="pd-split">
+      <div className="pd-card">
+        <div className="pd-card-head">
+          <h2>Platform Lab by group</h2>
+          <span className="muted small">{periodLabel} · overall</span>
+        </div>
+        <div className="pd-rows">
+          {groups.map((g) => row(g.name, '/platform-lab', g.name, g.solved, g.total, g.labs.filter((l) => labInPeriod(l.id)).length))}
+        </div>
+      </div>
+      <div className="pd-card">
+        <div className="pd-card-head">
+          <h2>Failure Lab by system</h2>
+          <span className="muted small">overall</span>
+        </div>
+        <div className="pd-rows">
+          {systems.map((s) => row(s.id, s.next[0] ? failureLink(s.id, s.next[0].id) : '/failure-lab', s.name, s.solved, s.total, null))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
 // Points earned so far, the level they give, how close the next level is, and what it takes to get there.
 // `first` maps each solved problem to the day it was first solved, so points today and this week count new solves only.
 function PointsCard({ first }) {
-  const { total, level, name, from, to, into, need, solved } = usePoints()
+  const { total, level, name, from, to, into, need, solvedAll } = usePoints()
   const pct = Math.round((into / need) * 100)
   const left = need - into
   const nextName = LEVEL_NAMES[level] ?? `Level ${level + 1}`
@@ -734,6 +809,12 @@ function PointsCard({ first }) {
     const pts = pointsFor(problemById.get(id))
     if (day === today) todayPts += pts
     if (day >= weekFrom && day <= today) weekPts += pts
+  }
+  // Platform Lab solves keep the time they were first solved, so they count here too
+  for (const [id, at] of Object.entries(readSolvedLabs())) {
+    const day = todayKey(new Date(at))
+    if (day === today) todayPts += labPointsFor(id)
+    if (day >= weekFrom && day <= today) weekPts += labPointsFor(id)
   }
 
   // circle around the level number: how far into this level you are
@@ -756,7 +837,7 @@ function PointsCard({ first }) {
         <div className="lvl-who">
           <span className="lvl-name">{name}</span>
           <span className="lvl-total">
-            <span className="points-star">★</span> <b>{total.toLocaleString()}</b> points · {solved} solved
+            <span className="points-star">★</span> <b>{total.toLocaleString()}</b> points · {solvedAll} solved
           </span>
         </div>
       </div>

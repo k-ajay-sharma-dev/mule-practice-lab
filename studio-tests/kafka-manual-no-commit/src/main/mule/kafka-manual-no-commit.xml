@@ -57,9 +57,9 @@ http://www.mulesoft.org/schema/mule/kafka http://www.mulesoft.org/schema/mule/ka
         <logger level="INFO" message='#["MANUAL received: " ++ write({body: vars.body, topic: attributes.topic, partition: attributes.partition, offset: attributes.offset, receivedAt: now()}, "application/json", {indent: false})]'/>
         <choice>
             <when expression='#[vars.body startsWith "COMMIT"]'>
-                <!-- TODO verify in Studio: XML attribute consumerCommitKey. The reference lists
-                     the field as Consumer commit key and gives no XML name. -->
-                <kafka:commit config-ref="Consumer_Manual" consumerCommitKey="#[vars.commitKey]"/>
+                <!-- The Consumer commit key field is the XML attribute commitKey (read from the
+                     connector 4.7.6 jar; the reference gives no XML name). -->
+                <kafka:commit config-ref="Consumer_Manual" commitKey="#[vars.commitKey]"/>
                 <logger level="INFO" message='#["MANUAL committed body=" ++ vars.body]'/>
             </when>
             <otherwise>

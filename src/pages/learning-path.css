@@ -1,0 +1,65 @@
+/* The Platform Lab and the Failure Lab on the Learning Path (DashboardPage.jsx) */
+.lp-lab-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.lp-lab-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+}
+.lp-lab-card:hover {
+  border-color: var(--accent);
+}
+.lp-lab-card:hover strong {
+  color: var(--accent);
+}
+.lp-lab-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+.lp-lab-card .progress-bar {
+  margin-top: 2px;
+}
+.phase-progress.lp-lab-progress {
+  margin-top: 0;
+}
+.lp-lab-label {
+  min-width: 2.5em;
+}
+.lp-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lp-area {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.lp-area-platform {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.lp-area-failure {
+  color: var(--warning, var(--accent));
+  border-color: var(--warning, var(--accent));
+}
+@media (max-width: 640px) {
+  .lp-lab-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -11,6 +11,7 @@ import MultiPick from '../components/MultiPick.jsx'
 import TimePicker from '../components/TimePicker.jsx'
 import Markdown from '../components/Markdown.jsx'
 import { TRACK_OPTIONS, TRACKS, trackLists } from '../data/tracks.js'
+import { isLabArea, LAB_AREAS, labAreaLabel, labTalkLists, pickTalk, validTalk } from '../quiz/lab-sources.js'
 import { DEFAULT_LEVELS, evenMix, fitsLevels, LEVEL_OPTIONS } from '../study/mix.js'
 import { checkRunner } from '../runner/client.js'
 import { writeLocal } from '../store/local.js'
@@ -21,6 +22,18 @@ import { BLINK_MS } from '../study/timer.js'
 const CURRENT_KEY = 'pl.mock.current'
 const HISTORY_KEY = 'pl.mock.history'
 const ROUND = ['code', 'flow', 'raml', 'diagram', 'investigation', 'quiz']
+
+// The Focus picker offers the topic tracks and the two labs. A lab in the focus of a mixed or design round adds
+// production follow-ups at the end; a talk round is made of lab questions only.
+const FOCUS_OPTIONS = [...TRACK_OPTIONS, ...LAB_AREAS]
+const TALK_COUNT = 5
+const TALK_MINUTES = 3 // suggested per open question
+const FOLLOW_UPS = 3
+const siteTracks = (focus) => focus.filter((slug) => !isLabArea(slug))
+const focusLabs = (focus) => focus.filter(isLabArea)
+const allLabs = LAB_AREAS.map((a) => a.value)
+// open questions asked in recent rounds, so a new round asks others first
+const seenTalk = (history) => new Set(history.slice(0, 10).flatMap((h) => [...(h.talk ?? []), ...h.results.map((r) => r.id)]))
 
 const read = (key, fallback) => {
   try {
@@ -51,11 +64,14 @@ function readSession() {
   const s = read(CURRENT_KEY, null)
   if (!s || typeof s !== 'object' || !Array.isArray(s.items)) return null
   const items = s.items.filter((id) => problemById.has(id))
-  if (!items.length || typeof s.startedIso !== 'string' || isNaN(Date.parse(s.startedIso))) return null
+  const talk = validTalk(s.talk)
+  if (!items.length && !(s.kind === 'talk' && talk.length)) return null
+  if (typeof s.startedIso !== 'string' || isNaN(Date.parse(s.startedIso))) return null
   if (!Number.isFinite(s.minutes) || s.minutes <= 0) return null
   if (s.finishedIso && !Array.isArray(s.results)) return null
   const results = s.results?.filter((r) => r && problemById.has(r.id))
-  return { ...s, items, results, current: Math.min(Math.max(0, Number(s.current) || 0), items.length - 1) }
+  const talkMarks = s.talkMarks && typeof s.talkMarks === 'object' && !Array.isArray(s.talkMarks) ? s.talkMarks : {}
+  return { ...s, items, talk, talkMarks, results, current: Math.min(Math.max(0, Number(s.current) || 0), Math.max(0, items.length - 1)) }
 }
 
 function readHistory() {
@@ -139,6 +155,14 @@ export default function MockInterviewPage() {
     const now = new Date().toISOString()
     const end = roundEnd(s)
     const finishedIso = now < end ? now : end
+    if (s.kind === 'talk') {
+      // a talk round scores the questions you marked as had; one left unmarked counts as missed
+      const results = s.talk.map((t) => ({ id: t.key, area: t.area, solved: s.talkMarks?.[t.key] === true }))
+      const nextHistory = [{ date: finishedIso, kind: 'talk', score: results.filter((r) => r.solved).length, total: results.length, results }, ...history].slice(0, 20)
+      setHistory(nextHistory)
+      write(HISTORY_KEY, nextHistory)
+      return save({ ...s, finishedIso, results })
+    }
     const results = s.items.map((id) => ({ id, solved: solvedInRound(progress[id], s.startedIso, finishedIso) }))
     // the problem open at the end gets the time since it was opened
     const spent = { ...(s.spent ?? {}) }
@@ -147,7 +171,14 @@ export default function MockInterviewPage() {
     results.filter((r) => !r.solved).forEach((r) => scheduleReview(r.id))
     const done = { ...s, finishedIso, results, spent }
     const nextHistory = [
-      { date: done.finishedIso, kind: s.kind ?? 'mixed', score:results.filter((r) => r.solved).length, total: results.length, results },
+      {
+        date: done.finishedIso,
+        kind: s.kind ?? 'mixed',
+        score: results.filter((r) => r.solved).length,
+        total: results.length,
+        results,
+        ...(s.talk?.length ? { talk: s.talk.map((t) => t.key) } : {}),
+      },
       ...history,
     ].slice(0, 20)
     setHistory(nextHistory)
@@ -178,7 +209,18 @@ export default function MockInterviewPage() {
     }
   }
 
-  if (session.finishedIso) return <Summary session={session} onClose={() => save(null)} onDelete={deleteThis} onExplain={explained} />
+  // production follow-ups after a mixed or design round: marked like the design follow-ups, the count joins the history
+  function talked(marks) {
+    save({ ...session, talkMarks: marks })
+    const done = session.talk.filter((t) => marks[t.key] !== undefined)
+    if (done.length === session.talk.length) {
+      keepHistory(history.map((h) => (h.date === session.finishedIso ? { ...h, talked: done.filter((t) => marks[t.key]).length, talkAsked: done.length } : h)))
+    }
+  }
+
+  if (session.finishedIso && session.kind === 'talk') return <TalkSummary session={session} onClose={() => save(null)} onDelete={deleteThis} />
+  if (session.finishedIso) return <Summary session={session} onClose={() => save(null)} onDelete={deleteThis} onExplain={explained} onTalk={talked} />
+  if (session.kind === 'talk') return <TalkRunning session={session} onMark={(marks) => save({ ...session, talkMarks: marks })} onFinish={() => finish()} />
   // time on each problem: the one you leave gets the time since you opened it
   function select(i) {
     if (i === session.current) return
@@ -197,7 +239,9 @@ function Setup({ history, onStart, onHistory }) {
   const [which, setWhich] = useState('either')
   const [chosenMinutes, setMinutes] = useState(null)
   const [pace, setPace] = useState(readPace) // 'split': a share of the time per problem; 'full': one clock
-  const suggested = kind === 'design' ? 20 : 45
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const suggested = kind === 'design' ? 20 : kind === 'talk' ? TALK_COUNT * TALK_MINUTES : 45
   const minutes = chosenMinutes ?? suggested
   const [levels, setLevels] = useState(DEFAULT_LEVELS)
   const [tracks, setTracks] = useState([])
@@ -208,15 +252,37 @@ function Setup({ history, onStart, onHistory }) {
     checkRunner().then((r) => setRunner(r.ok ? 'online' : 'offline'))
   }, [])
 
-  function start() {
+  // the lab questions load only when the round needs them
+  async function labQuestions(areas, count) {
+    if (!areas.length) return []
+    return pickTalk(await labTalkLists(areas), count, seenTalk(history))
+  }
+
+  async function start() {
+    setEmpty(false)
+    setFailed(false)
+    const labs = focusLabs(tracks)
+    const site = siteTracks(tracks)
     // a runner still waking up counts as available; only a definite "offline" drops the DataWeave problem
     const items =
-      kind === 'design'
-        ? buildDesignRound({ levels, tracks, which, minutes }, progress)
-        : buildRound({ levels, tracks, skipCode: runner === 'offline', minutes, pace }, progress)
-    if (!items.length) return setEmpty(true)
+      kind === 'talk'
+        ? []
+        : kind === 'design'
+          ? buildDesignRound({ levels, tracks: site, which, minutes }, progress)
+          : buildRound({ levels, tracks: site, skipCode: runner === 'offline', minutes, pace }, progress)
+    if (kind !== 'talk' && !items.length) return setEmpty(true)
+    setBusy(true)
+    let talk
+    try {
+      talk = kind === 'talk' ? await labQuestions(labs.length ? labs : allLabs, TALK_COUNT) : await labQuestions(labs, FOLLOW_UPS)
+    } catch {
+      setBusy(false)
+      return setFailed(true)
+    }
+    setBusy(false)
+    if (kind === 'talk' && !talk.length) return setEmpty(true)
     savePace(pace)
-    onStart({ kind, items, current: 0, minutes, pace: kind === 'mixed' ? pace : 'full', startedIso: new Date().toISOString() })
+    onStart({ kind, items, talk, talkMarks: {}, current: 0, minutes, pace: kind === 'mixed' ? pace : 'full', startedIso: new Date().toISOString() })
   }
 
   return (
@@ -226,7 +292,8 @@ function Setup({ history, onStart, onHistory }) {
       <p className="muted">
         A timed, mixed round like a real technical interview: DataWeave, flow design, API design, architecture, a
         production incident and a quiz, top to bottom. Then you get a score and your weak areas. Anything unsolved goes
-        on your review schedule.
+        on your review schedule. Pick the Failure Lab or the Platform Lab in Focus to end the round with production
+        follow-ups, or choose a talk round made of lab questions only.
       </p>
 
       <div className={`mock-setup${kind === 'design' ? ' four-up' : ''}`}>
@@ -235,6 +302,7 @@ function Setup({ history, onStart, onHistory }) {
           <select className="input" value={kind} onChange={(e) => setKind(e.target.value)}>
             <option value="mixed">Mixed: one of each kind</option>
             <option value="design">Design: one flow or architecture, then explain it</option>
+            <option value="talk">Production talk: lab incidents, explained out loud</option>
           </select>
         </label>
         {kind === 'design' && (
@@ -247,8 +315,14 @@ function Setup({ history, onStart, onHistory }) {
             </select>
           </label>
         )}
-        <MultiPick label="Difficulty" options={LEVEL_OPTIONS} value={levels} onChange={setLevels} allLabel="Any level" />
-        <MultiPick label="Focus" options={TRACK_OPTIONS} value={tracks} onChange={setTracks} />
+        {kind === 'talk' ? (
+          <MultiPick label="Labs" options={LAB_AREAS} value={focusLabs(tracks)} onChange={setTracks} allLabel="Both labs" />
+        ) : (
+          <>
+            <MultiPick label="Difficulty" options={LEVEL_OPTIONS} value={levels} onChange={setLevels} allLabel="Any level" />
+            <MultiPick label="Focus" options={FOCUS_OPTIONS} value={tracks} onChange={setTracks} />
+          </>
+        )}
         <TimePicker value={minutes} onChange={setMinutes} suggested={suggested} />
         {kind === 'mixed' && (
           <div className="field pace-pick">
@@ -277,15 +351,28 @@ function Setup({ history, onStart, onHistory }) {
           time is up, you answer the interviewer's follow-up questions about your design out loud and mark each one.
         </p>
       )}
+      {kind === 'talk' && (
+        <p className="muted small">
+          A talk round is {TALK_COUNT} open questions from the Failure Lab and the Platform Lab, the kind an interviewer
+          asks about production. Answer each one out loud, then show the model answer and mark yourself honestly. A
+          question you leave unmarked counts as missed.
+        </p>
+      )}
+      {kind !== 'talk' && focusLabs(tracks).length > 0 && (
+        <p className="muted small">
+          With a lab in Focus, the round ends with {FOLLOW_UPS} production follow-ups from that lab, answered out loud.
+        </p>
+      )}
       {empty && <p className="warn-text small">No problem matches this choice. Try another focus or difficulty.</p>}
+      {failed && <p className="warn-text small">Couldn't load the lab questions. Check your connection and try again.</p>}
       {runner === 'offline' && kind === 'mixed' && (
         <p className="warn-text small">
           The DataWeave runner is offline, so this round skips the DataWeave problem. Start the runner (see Settings) to
           include it.
         </p>
       )}
-      <button className="btn btn-primary" onClick={start}>
-        Start the interview
+      <button className="btn btn-primary" onClick={start} disabled={busy}>
+        {busy ? 'Preparing…' : 'Start the interview'}
       </button>
 
       {history.length > 0 && (
@@ -298,9 +385,10 @@ function Setup({ history, onStart, onHistory }) {
               </span>
               <span className="muted small history-detail">
                 {h.results
-                  .map((r) => `${r.solved ? '✓' : '✗'} ${EXERCISE_LABELS[problemById.get(r.id)?.exercise] ?? r.id}`)
+                  .map((r) => `${r.solved ? '✓' : '✗'} ${r.area ? labAreaLabel(r.area) : (EXERCISE_LABELS[problemById.get(r.id)?.exercise] ?? r.id)}`)
                   .join('  ')}
                 {h.asked > 0 && ` · explained ${h.explained} of ${h.asked}`}
+                {h.talkAsked > 0 && ` · follow-ups ${h.talked} of ${h.talkAsked}`}
               </span>
             </>
           )}
@@ -446,7 +534,7 @@ function ExplainRound({ id, marks, onMark }) {
   )
 }
 
-function Summary({ session, onClose, onDelete, onExplain }) {
+function Summary({ session, onClose, onDelete, onExplain, onTalk }) {
   const results = session.results
   const score = results.filter((r) => r.solved).length
   const missed = results.filter((r) => !r.solved).map((r) => problemById.get(r.id)).filter(Boolean)
@@ -513,6 +601,19 @@ function Summary({ session, onClose, onDelete, onExplain }) {
         <ExplainRound id={session.items[0]} marks={session.explain ?? {}} onMark={onExplain} />
       )}
 
+      {session.talk?.length > 0 && (
+        <section className="explain-round">
+          <h2 className="section-heading">
+            Production follow-ups{' '}
+            <span className="muted">
+              ({session.talk.filter((t) => session.talkMarks?.[t.key] !== undefined).length} / {session.talk.length})
+            </span>
+          </h2>
+          <p className="muted small">The interviewer moves on to production. Answer each one out loud first, then show the answer and mark yourself honestly.</p>
+          <TalkQuestions questions={session.talk} marks={session.talkMarks ?? {}} onMark={onTalk} />
+        </section>
+      )}
+
       {missed.length > 0 && (
         <>
           <h2 className="section-heading">Weak areas</h2>
@@ -544,6 +645,133 @@ function Summary({ session, onClose, onDelete, onExplain }) {
         <Link className="btn btn-ghost" to="/review">
           Open review
         </Link>
+        <button className="btn btn-ghost" onClick={onDelete}>
+          Delete this round
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// Open questions from the labs: the scenario, the question, then the model answer and a mark once you have answered.
+// Without onMark the answers show with the marks already given, for the result page.
+function TalkQuestions({ questions, marks, onMark, openScenario = false }) {
+  const [shown, setShown] = useState({})
+  return questions.map((t, i) => (
+    <div key={t.key} className="explain-q talk-q">
+      <p className="small muted">
+        {labAreaLabel(t.area)}: {t.title}
+      </p>
+      {t.scenario && (
+        <details className="talk-scenario" open={openScenario}>
+          <summary className="small">Scenario</summary>
+          <div className="small">
+            <Markdown>{t.scenario}</Markdown>
+          </div>
+        </details>
+      )}
+      <p>
+        <b>{i + 1}.</b> {t.prompt}
+      </p>
+      {shown[t.key] || marks[t.key] !== undefined || !onMark ? (
+        <>
+          <div className="explain-a small">
+            <Markdown>{t.answer}</Markdown>
+          </div>
+          {onMark ? (
+            <div className="rating">
+              <button className={`btn btn-sm${marks[t.key] === true ? ' active-toggle' : ''}`} onClick={() => onMark({ ...marks, [t.key]: true })}>
+                I had it
+              </button>
+              <button className={`btn btn-sm btn-ghost${marks[t.key] === false ? ' active-toggle' : ''}`} onClick={() => onMark({ ...marks, [t.key]: false })}>
+                I missed it
+              </button>
+            </div>
+          ) : (
+            <p className="small">
+              <span className={marks[t.key] ? 'ok-text' : 'err-text'}>
+                {marks[t.key] ? '✓ You had it' : marks[t.key] === false ? '✗ You missed it' : '✗ Not marked'}
+              </span>
+              {t.link && (
+                <>
+                  {' · '}
+                  <Link to={t.link}>Practise it in the {labAreaLabel(t.area)} →</Link>
+                </>
+              )}
+            </p>
+          )}
+        </>
+      ) : (
+        <button className="btn btn-sm" onClick={() => setShown({ ...shown, [t.key]: true })}>
+          I answered it out loud. Show the answer
+        </button>
+      )}
+    </div>
+  ))
+}
+
+// A talk round: open lab questions on one clock. Finish when every one is marked, or when the time runs out.
+function TalkRunning({ session, onMark, onFinish }) {
+  const remaining = useRemaining(session)
+  const finished = useRef(false)
+  useEffect(() => {
+    if (remaining === 0 && !finished.current) {
+      finished.current = true
+      onFinish()
+    }
+  }, [remaining, onFinish])
+  const mins = Math.floor(remaining / 60000)
+  const secs = Math.floor((remaining % 60000) / 1000)
+  const marks = session.talkMarks ?? {}
+  const marked = session.talk.filter((t) => marks[t.key] !== undefined).length
+  const left = session.talk.length - marked
+  return (
+    <div className="mock-page mock-running">
+      <div className="mock-bar">
+        <span className={`mock-timer mono${remaining < 2 * 60000 ? ' err-text' : ''}${remaining < BLINK_MS ? ' timer-blink' : ''}`}>
+          {String(mins).padStart(2, '0')}:{String(secs).padStart(2, '0')}
+        </span>
+        <span className="muted small">
+          {marked} of {session.talk.length} marked
+        </span>
+        <button
+          className="btn btn-sm"
+          onClick={() => {
+            if (confirm(left ? `${left} unmarked ${left === 1 ? 'question counts' : 'questions count'} as missed. Finish the round?` : 'Finish the round?')) onFinish()
+          }}
+        >
+          Finish
+        </button>
+      </div>
+      <h2 className="mock-title">Production talk</h2>
+      <p className="muted small">Answer each question out loud before you open its answer. Then mark yourself honestly.</p>
+      <section className="explain-round">
+        <TalkQuestions questions={session.talk} marks={marks} onMark={onMark} openScenario />
+      </section>
+    </div>
+  )
+}
+
+function TalkSummary({ session, onClose, onDelete }) {
+  const score = session.results.filter((r) => r.solved).length
+  const minutesUsed = Math.round((new Date(session.finishedIso) - new Date(session.startedIso)) / 60000)
+  return (
+    <div className="mock-page">
+      <p className="eyebrow">// production talk result</p>
+      <h1>
+        {score} / {session.results.length} answered well
+      </h1>
+      <p className="muted">
+        {minutesUsed} of {session.minutes} minutes used.{' '}
+        {score === session.results.length ? 'A clean round.' : 'Practise the ones you missed in the lab they came from.'}
+      </p>
+      <section className="explain-round">
+        <TalkQuestions questions={session.talk} marks={session.talkMarks ?? {}} />
+      </section>
+      <div className="hero-actions">
+        <button className="btn btn-primary" onClick={onClose}>
+          New interview
+        </button>
         <button className="btn btn-ghost" onClick={onDelete}>
           Delete this round
         </button>

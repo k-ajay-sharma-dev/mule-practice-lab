@@ -8,6 +8,8 @@ import { useFocusSession } from '../store/focus.js'
 import { readOriginScroll, rememberOrigin, saveOriginScroll } from '../store/origin.js'
 import { statusOf, todayKey, useProgress, useReview } from '../store/progress.js'
 import { usePoints } from '../store/points.js'
+import { useLabProgress } from '../store/lab-progress.js'
+import { useLabReview } from '../store/lab-review.js'
 import { useWrong } from '../store/wrong.js'
 import Celebration from './Celebration.jsx'
 import { FocusBar, FocusSummary } from './FocusSession.jsx'
@@ -238,7 +240,11 @@ function Sidebar({ collapsed, onToggle, onClose }) {
   const review = useReview()
   const progress = useProgress()
   const today = todayKey()
-  const dueCount = Object.entries(review).filter(([id, r]) => r.due <= today && problemById.has(id)).length
+  const labReview = useLabReview()
+  // problems due today, plus the solved labs and failures due for review
+  const dueCount =
+    Object.entries(review).filter(([id, r]) => r.due <= today && problemById.has(id)).length +
+    Object.values(labReview).filter((r) => !r.done && r.due <= today).length
   const wrongCount = useWrong().filter((w) => problemById.has(w.pid)).length
   const { pathname } = useLocation()
   const [moreOpen, setMoreOpen] = useState(() => {
@@ -266,6 +272,14 @@ function Sidebar({ collapsed, onToggle, onClose }) {
     c.total++
     if (statusOf(progress[p.id]) === 'solved') c.solved++
   }
+
+  // the Platform Lab and the Failure Lab count their solves too; the totals come from the build (store/lab-progress.js)
+  const labs = useLabProgress()
+  const labCount = ({ solved, total }) => (
+    <span className="side-count mono" title={`${solved} of ${total} solved`}>
+      {solved}/{total}
+    </span>
+  )
 
   const item = (to, icon, label, extra, end) => (
     <NavLink key={to} to={to} end={end} className="side-link" title={collapsed ? label : undefined}>
@@ -305,8 +319,8 @@ function Sidebar({ collapsed, onToggle, onClose }) {
               </span>,
             ),
           )}
-          {item('/platform-lab', 'lab', 'Platform Lab')}
-          {item('/failure-lab', 'failure', 'Failure Lab')}
+          {item('/platform-lab', 'lab', 'Platform Lab', labCount(labs.platform))}
+          {item('/failure-lab', 'failure', 'Failure Lab', labCount(labs.failure))}
         </div>
         <div className="side-group">
           <div className="side-group-title">Tools</div>

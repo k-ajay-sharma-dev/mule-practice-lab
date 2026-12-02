@@ -14,6 +14,8 @@
     "check-flows": "node scripts/check-flows.js",
     "check-undefined": "node scripts/check-undefined.js",
     "check-failure-sim": "node scripts/check-failure-sim.js",
+    "check-review-labs": "node scripts/check-review-labs.js",
+    "check-lab-questions": "node scripts/check-lab-questions.js",
     "check-jira": "node scripts/check-jira.js"
   },
   "dependencies": {

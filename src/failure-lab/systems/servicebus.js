@@ -1,0 +1,623 @@
+// Azure Service Bus failures: what goes wrong in a Mule flow that reads from or sends to Azure Service Bus queues and
+// topics, and the change to the flow or to the queue settings (kept as Bicep) that stops it for good. Shape: see sftp.js.
+
+const QUEUE = (props) => `resource ordersQueue 'Microsoft.ServiceBus/namespaces/queues@2022-10-01-preview' = {
+  parent: sbNamespace
+  name: 'orders'
+  properties: {
+${props}
+  }
+}`
+
+const BASE_PROPS = `    lockDuration: 'PT30S'
+    maxDeliveryCount: 10
+    defaultMessageTimeToLive: 'P7D'
+    deadLetteringOnMessageExpiration: true
+    requiresDuplicateDetection: false`
+
+export default [
+  {
+    id: 'servicebus-lock-lost',
+    title: 'Lock expires while the order is still in work',
+    severity: 'P2',
+    error: 'MessageLockLostException: The lock supplied is invalid. Either the lock expired, or the message has already been removed from the queue',
+    symptom: 'Large orders take 70 seconds. The lock is 30 seconds, so each large order is delivered again, booked twice, and the complete fails.',
+    story:
+      'Pelican Wholesale sends orders to the Service Bus queue orders. orders-sb-consumer reads each one and creates it in the ERP, which takes 3 seconds for a small order and up to 70 seconds for an order of 900 lines. Last week someone turned off Enable Auto Lock Renewal on the listener to cut calls to Service Bus, so nothing extends the lock while an order is in work. Tonight 31 large orders were created twice in the ERP, and the log is full of lock lost errors.',
+    app: 'orders-sb-consumer',
+    flow: {
+      name: 'orders-sbFlow',
+      steps: [
+        ['src', 'Azure Service Bus Message Listener', 'queue orders, ackMode MANUAL, auto lock renewal off'],
+        ['map', 'Transform Message', 'order to ERP'],
+        ['erp', 'HTTP Request', 'POST /erp/orders, up to 70 s'],
+        ['done', 'Azure Service Bus Complete', 'lock token of the message'],
+      ],
+      handler: ['On Error Propagate', 'ANY: abandon'],
+    },
+    failAt: 'done',
+    metrics: [
+      { id: 'lockLost', label: 'Lock lost errors', start: 31, broken: 0.5, patched: 0, fixed: 0 },
+      { id: 'dupes', label: 'Orders created twice in the ERP', start: 31, broken: 0.5, patched: -3, fixed: -3 },
+    ],
+    logs: {
+      start: [['ERROR', 'orders-sbFlow: MessageLockLostException on complete, order PW-{n}, deliveryCount 2']],
+      broken: [
+        ['INFO', 'orders-sbFlow: order PW-{n}, 870 lines, ERP create started'],
+        ['INFO', 'orders-sbFlow: order PW-{n} received again, deliveryCount 2 (lock expired at 30 s)'],
+        ['ERROR', 'orders-sbFlow: MessageLockLostException on complete, order PW-{n}'],
+      ],
+      patched: [['INFO', 'orders-sbFlow: order PW-{n}, 12 lines, created and completed']],
+      fixed: [['INFO', 'orders-sbFlow: order PW-{n} created and completed']],
+    },
+    evidence: [
+      { title: 'Azure portal: queue orders, properties', text: 'Lock duration: 30 seconds\nMax delivery count: 10\nActive messages: 52\nDead-lettered messages: 0' },
+      { title: 'Message Listener in orders-sb.xml, General tab', text: 'Acknowledgement mode: MANUAL\nEnable Auto Lock Renewal: false\nMax Auto Lock Renew Duration: PT5M (unused while renewal is off)' },
+      { title: 'ERP: orders created for PW-55190', text: '01:14:02 created SO-771002 (870 lines)\n01:14:33 created SO-771019 (870 lines)' },
+      { title: 'infra/servicebus.bicep', text: QUEUE(BASE_PROPS) },
+    ],
+    quick: {
+      options: [
+        { label: 'Cancel the 31 duplicate sales orders in the ERP and hold the large orders for manual entry tonight', ok: true, note: 'The duplicates are reversed and no new ones are made tonight. The next large order is delivered twice again.', log: [['INFO', 'ERP: 31 duplicate sales orders cancelled'], ['INFO', 'Pelican: orders over 500 lines held for manual entry']] },
+        { label: 'Restart orders-sb-consumer', ok: false, note: 'The lock duration is set on the queue and renewal is still off. After the restart a large order still outlives its 30 second lock.' },
+        { label: 'Raise maxDeliveryCount to 50', ok: false, note: 'More deliveries means more chances to create the same order again. The lock is still too short.' },
+      ],
+      relapse: 10,
+      back: [['INFO', 'orders-sbFlow: order PW-60221, 910 lines, ERP create started'], ['ERROR', 'orders-sbFlow: MessageLockLostException on complete'], ['WARN', 'Large orders are created twice again.']],
+    },
+    permanent: {
+      file: 'infra/servicebus.bicep',
+      where: 'The Bicep template of the Service Bus namespace: the orders queue',
+      lang: 'bicep',
+      before: QUEUE(BASE_PROPS),
+      options: [
+        {
+          label: 'Set the lock duration to 5 minutes, above the slowest order',
+          ok: true,
+          note: 'With auto lock renewal off, the lock duration of the queue alone keeps the message locked. PT5M is the largest lock a queue allows and well above the 70 second worst case, so the lock holds until the flow completes the message. Turning Enable Auto Lock Renewal back on in the listener is also wise, but only covers work shorter than Max Auto Lock Renew Duration (PT5M by default). The ERP call also sends the order id as its key, so a redelivery after a crash is refused by the ERP.',
+          after: QUEUE(`    lockDuration: 'PT5M'
+    maxDeliveryCount: 10
+    defaultMessageTimeToLive: 'P7D'
+    deadLetteringOnMessageExpiration: true
+    requiresDuplicateDetection: false`),
+        },
+        {
+          label: 'Lower maxDeliveryCount to 1',
+          ok: false,
+          note: 'The second delivery now goes to the dead letter queue in place of the ERP, but the first try still loses its lock and its complete fails. Large orders land in the dead letter queue even though they were created.',
+          after: QUEUE(`    lockDuration: 'PT30S'
+    maxDeliveryCount: 1
+    defaultMessageTimeToLive: 'P7D'
+    deadLetteringOnMessageExpiration: true
+    requiresDuplicateDetection: false`),
+        },
+        {
+          label: 'Turn on duplicate detection for the queue',
+          ok: false,
+          note: 'Duplicate detection drops a second send of the same message id. A redelivery after a lock expiry is the same message coming back, not a new send, so it is not caught.',
+          after: QUEUE(`    lockDuration: 'PT30S'
+    maxDeliveryCount: 10
+    defaultMessageTimeToLive: 'P7D'
+    deadLetteringOnMessageExpiration: true
+    requiresDuplicateDetection: true
+    duplicateDetectionHistoryTimeWindow: 'PT10M'`),
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'orders-sbFlow: order PW-{n}, 940 lines, ERP create started'],
+      ['DEBUG', 'orders-sbFlow: 74 s in work, lock valid until 5 minutes'],
+      ['INFO', 'orders-sbFlow: order PW-{n} created and completed, delivered once'],
+    ],
+    cause: 'In peek lock mode the message is hidden from other receivers only for the lock duration. Auto lock renewal was turned off on the listener, the queue had a 30 second lock, and large orders take 70 seconds, so the lock ran out, the message was delivered again and created again, and the first complete failed with lock lost.',
+    runbook: {
+      quick: 'Cancel the duplicates in the target system and keep large messages away from the automatic path for tonight.',
+      permanent: 'Set lockDuration above the slowest message (up to 5 minutes). Keep Enable Auto Lock Renewal on in the listener, and for work longer than 5 minutes set Max Auto Lock Renew Duration above the slowest message. Make the target call idempotent on the business key.',
+      where: ['infra/servicebus.bicep: lockDuration of the orders queue', 'The Message Listener in orders-sb.xml: Enable Auto Lock Renewal and Max Auto Lock Renew Duration', 'The ERP call: send the order id so a second create is refused'],
+      prevent: ['Alert on lock lost errors and on deliveryCount above 1', 'Measure the slowest message before choosing the lock duration', 'Review any change that turns off auto lock renewal'],
+    },
+  },
+
+  {
+    id: 'servicebus-dlq-unnoticed',
+    title: 'Messages pile up in the dead letter queue unseen',
+    severity: 'P2',
+    error: 'No error in the app: messages moved to orders/$DeadLetterQueue with reason MaxDeliveryCountExceeded',
+    symptom: 'Customers ask where their orders are. 1,900 orders have sat in the dead letter queue for three days.',
+    story:
+      'orders-sb-consumer reads the queue orders. On Friday the ERP rejected orders with a new product code for three days. Each message failed 10 times and Service Bus moved it to the dead letter queue. The app logged a warning per try, nobody watched the dead letter queue, and on Monday customer service found 1,900 orders missing.',
+    app: 'orders-sb-consumer',
+    flow: {
+      name: 'orders-sbFlow',
+      steps: [
+        ['src', 'Azure Service Bus Message Listener', 'queue orders'],
+        ['map', 'Transform Message', 'order to ERP'],
+        ['erp', 'HTTP Request', 'POST /erp/orders'],
+      ],
+      handler: ['On Error Propagate', 'ANY: abandon, logs a warning'],
+      after: [
+        ['src', 'Azure Service Bus Message Listener', 'queue orders'],
+        ['map', 'Transform Message', 'order to ERP'],
+        ['erp', 'HTTP Request', 'POST /erp/orders'],
+        ['dlq', 'orders-dlqFlow', 'reads orders/$DeadLetterQueue, files a ticket, parks the order'],
+      ],
+    },
+    failAt: 'erp',
+    metrics: [
+      { id: 'dlq', label: 'Orders in the dead letter queue', start: 1900, broken: 5, patched: -150, fixed: -150 },
+      { id: 'hours', label: 'Hours since the oldest one arrived', start: 72, broken: 0.25, patched: -6, fixed: -6 },
+      { id: 'tickets', label: 'Support tickets opened for dead letters', start: 0, broken: 0, patched: 0, fixed: 0, retest: 1 },
+    ],
+    logs: {
+      start: [['WARN', 'orders-sbFlow: HTTP:BAD_REQUEST unknown product code GX-{n}, message abandoned, deliveryCount 10']],
+      broken: [['WARN', 'orders-sbFlow: HTTP:BAD_REQUEST unknown product code GX-{n}, message abandoned, deliveryCount 10']],
+      patched: [['INFO', 'dlq-resubmit: order PW-{n} sent back to orders and created']],
+      fixed: [['INFO', 'orders-sbFlow: order PW-{n} created and completed']],
+    },
+    evidence: [
+      { title: 'Azure portal: queue orders', text: 'Active messages: 0\nDead-lettered messages: 1,900\nOldest dead letter: Fri 01:12' },
+      { title: 'One dead letter', text: 'DeadLetterReason: MaxDeliveryCountExceeded\nDeadLetterErrorDescription: Message could not be consumed after 10 delivery attempts.\nbody: {"orderId":"PW-61022","lines":[{"sku":"GX-4410"}]}' },
+    ],
+    quick: {
+      options: [
+        { label: 'Load the new product codes in the ERP, then resubmit the dead letters with Service Bus Explorer', ok: true, note: 'The cause in the ERP is fixed first, so the 1,900 orders go through on the resubmit. The next time messages are dead lettered, nobody is told again.', log: [['INFO', 'ERP: 214 new product codes loaded'], ['INFO', 'Service Bus Explorer: 1,900 dead letters resubmitted to orders']] },
+        { label: 'Restart orders-sb-consumer', ok: false, note: 'The app reads the queue orders, not its dead letter queue. The 1,900 orders stay where they are.' },
+        { label: 'Resubmit the dead letters at once, before the ERP is fixed', ok: false, note: 'Each order fails 10 more times on the same product code and goes back to the dead letter queue.' },
+      ],
+      relapse: 10,
+      back: [['WARN', 'orders-sbFlow: HTTP:BAD_REQUEST customer account blocked, message abandoned, deliveryCount 10'], ['WARN', 'Orders go to the dead letter queue again and nothing reports them.']],
+    },
+    permanent: {
+      file: 'src/main/mule/orders-dlq.xml',
+      where: 'Anypoint Studio: a new flow in orders-sb-consumer that reads the dead letter queue',
+      lang: 'xml',
+      before: `<!-- orders-sb-consumer has no flow for the dead letter queue.
+     Dead letters stay in orders/$DeadLetterQueue until someone looks. -->`,
+      options: [
+        {
+          label: 'Add a flow that reads the dead letter queue, files a ticket and parks the order',
+          ok: true,
+          note: 'Every dead letter now becomes a ticket with the order id and the reason, and the message is copied to a table where support can fix and resubmit it. Nothing waits silently for days.',
+          after: `<flow name="orders-dlqFlow">
+  <azure-service-bus-messaging:message-listener config-ref="Service_Bus"
+      ackMode="AUTO"
+      destinationName="orders/$DeadLetterQueue"/>
+  <db:insert config-ref="Ops_DB">
+    <db:sql>INSERT INTO PARKED_ORDERS (order_id, reason, body)
+            VALUES (:id, :reason, :body)</db:sql>
+    <db:input-parameters>#[{
+      id: payload.orderId,
+      reason: attributes.deadLetterReason,
+      body: write(payload, 'application/json')
+    }]</db:input-parameters>
+  </db:insert>
+  <flow-ref name="open-support-ticket"/>
+</flow>`,
+        },
+        {
+          label: 'Raise maxDeliveryCount to 2000 so messages stay in the main queue',
+          ok: false,
+          note: 'A bad order now loops 2,000 times in the main queue, taking the consumer\'s time, and still nobody is told it is failing.',
+          after: `<!-- infra/servicebus.bicep changed in place of a flow:
+     maxDeliveryCount: 2000 -->`,
+        },
+        {
+          label: 'Catch the error with On Error Continue so messages are completed',
+          ok: false,
+          note: 'The dead letter queue stays empty because each failed order is now completed and deleted. The orders are lost in place of parked.',
+          after: `<error-handler>
+  <on-error-continue type="ANY">
+    <logger level="WARN" message="#[error.description]"/>
+  </on-error-continue>
+</error-handler>`,
+        },
+      ],
+    },
+    retest: [
+      ['WARN', 'orders-sbFlow: HTTP:BAD_REQUEST customer account blocked, deliveryCount 10, moved to the dead letter queue'],
+      ['INFO', 'orders-dlqFlow: order PW-{n} parked, reason MaxDeliveryCountExceeded'],
+      ['INFO', 'orders-dlqFlow: ticket INC-{n} opened for integration-support'],
+    ],
+    cause: 'Service Bus moves a message to the dead letter queue after maxDeliveryCount failed tries. That keeps it safe, but nothing in the design read the dead letter queue or alerted on it, so 1,900 orders waited three days unseen.',
+    runbook: {
+      quick: 'Fix the cause in the target first, then resubmit the dead letters to the main queue with Service Bus Explorer.',
+      permanent: 'Give every queue a dead letter flow (or an Azure Monitor alert on the dead lettered message count) that turns each dead letter into a ticket and parks the message for a controlled resubmit.',
+      where: ['src/main/mule/orders-dlq.xml: a listener on orders/$DeadLetterQueue', 'Azure Monitor: an alert on DeadletteredMessages above 0'],
+      prevent: ['A daily report of the dead letter count of every queue', 'A runbook step for resubmitting dead letters after the cause is fixed'],
+    },
+  },
+
+  {
+    id: 'servicebus-receive-and-delete',
+    title: 'Receive and delete loses messages on a crash',
+    severity: 'P1',
+    error: 'java.lang.OutOfMemoryError: Java heap space (worker restarted while 40 messages were in work)',
+    symptom: 'After every worker restart some payments are missing. The messages were already deleted when they were received.',
+    story:
+      'Northwind Supplies sends payment confirmations to the queue payments. payments-sb-consumer was set to receive and delete to make it faster. Tonight the worker ran out of memory and restarted. The 40 payments it had in work were gone from the queue and never posted to the ledger.',
+    app: 'payments-sb-consumer',
+    flow: {
+      name: 'payments-sbFlow',
+      steps: [
+        ['src', 'Azure Service Bus Message Listener', 'queue payments, receive and delete'],
+        ['map', 'Transform Message', 'payment to ledger'],
+        ['ledger', 'Database Insert', 'LEDGER_ENTRIES'],
+      ],
+      handler: ['On Error Propagate', 'ANY: logs'],
+      after: [
+        ['src', 'Azure Service Bus Message Listener', 'queue payments, peek lock, MANUAL'],
+        ['map', 'Transform Message', 'payment to ledger'],
+        ['ledger', 'Database Insert', 'LEDGER_ENTRIES'],
+        ['done', 'Azure Service Bus Complete', 'after the insert'],
+      ],
+      handlerAfter: ['On Error Propagate', 'Azure Service Bus Abandon: the message comes back'],
+    },
+    failAt: 'ledger',
+    metrics: [
+      { id: 'lost', label: 'Payments lost', start: 40, broken: 1, patched: -5, fixed: -5 },
+      { id: 'unmatched', label: 'Bank lines without a ledger entry', start: 40, broken: 1, patched: -5, fixed: -5 },
+    ],
+    logs: {
+      start: [['ERROR', 'java.lang.OutOfMemoryError: Java heap space'], ['WARN', 'Worker restarted, 40 messages in work were not finished']],
+      broken: [
+        ['INFO', 'payments-sbFlow: payment PY-{n} received (removed from the queue)'],
+        ['ERROR', 'payments-sbFlow: DB:CONNECTIVITY Connection reset, payment PY-{n} not posted'],
+      ],
+      patched: [['INFO', 'bank-reconcile: payment PY-{n} rebuilt from the bank file and posted']],
+      fixed: [['INFO', 'payments-sbFlow: payment PY-{n} posted and completed']],
+    },
+    evidence: [
+      { title: 'The listener in payments-sb.xml', text: '<azure-service-bus-messaging:message-listener config-ref="Service_Bus"\n    ackMode="IMMEDIATE" destinationName="payments"/>' },
+      { title: 'Bank reconciliation', text: 'Bank lines today: 6,210\nLedger entries today: 6,170\nUnmatched: 40' },
+    ],
+    quick: {
+      options: [
+        { label: 'Rebuild the 40 missing payments from the bank file and post them', ok: true, note: 'The ledger matches the bank again. The next restart or database error loses payments again.', log: [['INFO', 'bank-reconcile: 40 unmatched bank lines found'], ['INFO', 'bank-reconcile: posting the missing ledger entries']] },
+        { label: 'Look in the dead letter queue of payments', ok: false, note: 'In receive and delete mode a message is deleted on receipt. It cannot be abandoned or dead lettered, so it is not there.' },
+        { label: 'Scale the worker to 2 vCores so it does not run out of memory', ok: false, note: 'This crash may not repeat, but any error after the receive, a database reset included, still loses the payment.' },
+      ],
+      relapse: 8,
+      back: [['ERROR', 'payments-sbFlow: DB:CONNECTIVITY Connection reset, payment not posted'], ['WARN', 'Payments are lost again: messages are still deleted on receipt.']],
+    },
+    permanent: {
+      file: 'src/main/mule/payments-sb.xml',
+      where: 'Anypoint Studio: the listener and the error handler of payments-sbFlow',
+      lang: 'xml',
+      before: `<azure-service-bus-messaging:message-listener config-ref="Service_Bus"
+    ackMode="IMMEDIATE" destinationName="payments"/>
+<ee:transform doc:name="Payment to ledger"/>
+<db:insert config-ref="Ledger_DB">...</db:insert>
+<error-handler>
+  <on-error-propagate type="ANY">
+    <logger level="ERROR" message="#[error.description]"/>
+  </on-error-propagate>
+</error-handler>`,
+      options: [
+        {
+          label: 'Use peek lock with a manual complete after the insert and abandon on error',
+          ok: true,
+          note: 'ackMode MANUAL receives in peek lock mode, and IMMEDIATE is receive and delete. The message stays in the queue, locked, until the flow completes it. A crash or error leaves it there, it comes back when the lock ends or on abandon, and after maxDeliveryCount it is dead lettered in place of lost.',
+          after: `<azure-service-bus-messaging:message-listener config-ref="Service_Bus"
+    ackMode="MANUAL" destinationName="payments"/>
+<ee:transform doc:name="Payment to ledger"/>
+<db:insert config-ref="Ledger_DB">...</db:insert>
+<azure-service-bus-messaging:complete-message config-ref="Service_Bus"
+    lockToken="#[attributes.lockToken]"/>
+<error-handler>
+  <on-error-propagate type="ANY">
+    <azure-service-bus-messaging:abandon-message config-ref="Service_Bus"
+        lockToken="#[attributes.lockToken]"/>
+  </on-error-propagate>
+</error-handler>`,
+        },
+        {
+          label: 'Keep receive and delete and wrap the insert in until-successful',
+          ok: false,
+          note: 'Retries help with a short database blip, but the message is already deleted. A crash in the middle or a longer outage still loses the payment.',
+          after: `<azure-service-bus-messaging:message-listener config-ref="Service_Bus"
+    ackMode="IMMEDIATE" destinationName="payments"/>
+<ee:transform doc:name="Payment to ledger"/>
+<until-successful maxRetries="5" millisBetweenRetries="3000">
+  <db:insert config-ref="Ledger_DB">...</db:insert>
+</until-successful>
+<error-handler>
+  <on-error-propagate type="ANY">
+    <logger level="ERROR" message="#[error.description]"/>
+  </on-error-propagate>
+</error-handler>`,
+        },
+        {
+          label: 'Keep receive and delete and log the full payment on error so it can be keyed again',
+          ok: false,
+          note: 'Payment data now sits in the logs, which is a security problem, and a crash writes no log at all.',
+          after: `<azure-service-bus-messaging:message-listener config-ref="Service_Bus"
+    ackMode="IMMEDIATE" destinationName="payments"/>
+<ee:transform doc:name="Payment to ledger"/>
+<db:insert config-ref="Ledger_DB">...</db:insert>
+<error-handler>
+  <on-error-propagate type="ANY">
+    <logger level="ERROR" message="#[write(payload, 'application/json')]"/>
+  </on-error-propagate>
+</error-handler>`,
+        },
+      ],
+    },
+    retest: [
+      ['WARN', 'Worker restarted during a deploy, 22 messages in work'],
+      ['INFO', 'Service Bus: 22 locks expired, messages available again in payments'],
+      ['INFO', 'payments-sbFlow: 22 payments posted and completed after the restart'],
+    ],
+    cause: 'Receive and delete removes the message from the queue the moment it is handed to the app. If anything fails after that, a crash, a restart or a database error, there is no copy left to deliver again.',
+    runbook: {
+      quick: 'Rebuild the lost messages from another source of truth (here the bank file) and post them.',
+      permanent: 'Use peek lock: complete the message only after the work is saved, abandon it on error, and let maxDeliveryCount send it to the dead letter queue when it keeps failing.',
+      where: ['src/main/mule/payments-sb.xml: ackMode of the listener, complete-message and abandon-message'],
+      prevent: ['Allow receive and delete only for data that can be lost, such as telemetry', 'A daily reconciliation of the target against the source'],
+    },
+  },
+
+  {
+    id: 'servicebus-duplicate-send',
+    title: 'A retried send creates two shipments',
+    severity: 'P2',
+    error: 'No error: the same shipment request arrives twice in the queue',
+    symptom: 'Some parcels are booked twice with the carrier. The sender retried a send that had worked.',
+    story:
+      'shipments-sb-publisher sends a booking request to the queue shipments for each packed order, with the order id as the message id. When a send times out it retries it. Tonight the namespace was slow and 46 sends timed out on the client after Service Bus had already stored them. Bayline Carriers booked 46 parcels twice.',
+    app: 'shipments-sb-publisher',
+    flow: {
+      name: 'shipments-publishFlow',
+      steps: [
+        ['src', 'Database Listener', 'packed orders'],
+        ['map', 'Transform Message', 'booking request'],
+        ['send', 'Azure Service Bus Send', 'queue shipments, messageId order id, retried on timeout'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+    },
+    failAt: 'send',
+    metrics: [
+      { id: 'dupes', label: 'Duplicate bookings at the carrier', start: 46, broken: 1, patched: -6, fixed: -6 },
+      { id: 'cost', label: 'Extra carrier cost (EUR)', start: 690, broken: 15, patched: 0, fixed: 0 },
+    ],
+    logs: {
+      start: [['WARN', 'shipments-publishFlow: send timed out for order PW-{n}, retrying'], ['INFO', 'shipments-publishFlow: send for order PW-{n} succeeded on retry']],
+      broken: [
+        ['WARN', 'shipments-publishFlow: send timed out for order PW-{n}, retrying'],
+        ['INFO', 'shipments-consumer: booking for PW-{n} received twice, two parcels booked'],
+      ],
+      patched: [['INFO', 'carrier-cancel: duplicate parcel for PW-{n} cancelled']],
+      fixed: [['INFO', 'shipments-publishFlow: order PW-{n} sent']],
+    },
+    evidence: [
+      { title: 'Queue shipments: two messages for PW-70188', text: 'MessageId: PW-70188  Enqueued 01:22:04.110\nMessageId: PW-70188  Enqueued 01:22:09.870' },
+      { title: 'infra/servicebus.bicep (shipments)', text: 'requiresDuplicateDetection: false' },
+    ],
+    quick: {
+      options: [
+        { label: 'Cancel the duplicate parcels with the carrier before pickup', ok: true, note: 'Cancelled before pickup costs nothing. The next slow night makes new duplicates.', log: [['INFO', 'Carrier portal: 46 duplicate parcels cancelled']] },
+        { label: 'Turn off the retry on send', ok: false, note: 'The duplicates stop, but a send that really failed is now lost and the parcel is never booked.' },
+        { label: 'Restart shipments-sb-publisher', ok: false, note: 'The timeouts came from a slow namespace. The duplicates are already in the queue.' },
+      ],
+      relapse: 10,
+      back: [['WARN', 'shipments-publishFlow: send timed out, retrying'], ['INFO', 'shipments-consumer: booking received twice, two parcels booked']],
+    },
+    permanent: {
+      file: 'infra/servicebus.bicep',
+      where: 'The Bicep template of the Service Bus namespace: the shipments queue',
+      lang: 'bicep',
+      before: `resource shipmentsQueue 'Microsoft.ServiceBus/namespaces/queues@2022-10-01-preview' = {
+  parent: sbNamespace
+  name: 'shipments'
+  properties: {
+    lockDuration: 'PT1M'
+    maxDeliveryCount: 10
+    requiresDuplicateDetection: false
+  }
+}`,
+      options: [
+        {
+          label: 'Turn on duplicate detection with a 10 minute window',
+          ok: true,
+          note: 'The sender already uses the order id as the message id. With duplicate detection, Service Bus drops any second message with the same id within 10 minutes, so a retried send is accepted but stored once. The queue must be created again for this setting.',
+          after: `resource shipmentsQueue 'Microsoft.ServiceBus/namespaces/queues@2022-10-01-preview' = {
+  parent: sbNamespace
+  name: 'shipments'
+  properties: {
+    lockDuration: 'PT1M'
+    maxDeliveryCount: 10
+    requiresDuplicateDetection: true
+    duplicateDetectionHistoryTimeWindow: 'PT10M'
+  }
+}`,
+        },
+        {
+          label: 'Make the queue session enabled',
+          ok: false,
+          note: 'Sessions keep messages of one session in order. They do not drop a second copy of the same message.',
+          after: `resource shipmentsQueue 'Microsoft.ServiceBus/namespaces/queues@2022-10-01-preview' = {
+  parent: sbNamespace
+  name: 'shipments'
+  properties: {
+    lockDuration: 'PT1M'
+    maxDeliveryCount: 10
+    requiresSession: true
+    requiresDuplicateDetection: false
+  }
+}`,
+        },
+        {
+          label: 'Lower maxDeliveryCount to 1',
+          ok: false,
+          note: 'Delivery count is about the receiver. The two copies are two separate messages, each delivered once.',
+          after: `resource shipmentsQueue 'Microsoft.ServiceBus/namespaces/queues@2022-10-01-preview' = {
+  parent: sbNamespace
+  name: 'shipments'
+  properties: {
+    lockDuration: 'PT1M'
+    maxDeliveryCount: 1
+    requiresDuplicateDetection: false
+  }
+}`,
+        },
+      ],
+    },
+    retest: [
+      ['WARN', 'shipments-publishFlow: send timed out for order PW-{n}, retrying'],
+      ['DEBUG', 'Service Bus: message id PW-{n} already seen within 10 minutes, second copy dropped'],
+      ['INFO', 'shipments-consumer: booking for PW-{n} received once, one parcel booked'],
+    ],
+    cause: 'A send can time out on the client after the broker has stored the message. The retry then stores a second copy. The queue did not have duplicate detection, so both copies were delivered and both parcels booked.',
+    runbook: {
+      quick: 'Find the order ids with two bookings and cancel the second parcel before pickup.',
+      permanent: 'Set a stable message id (the business key) on the send and turn on requiresDuplicateDetection with a window longer than the retry period. Make the consumer idempotent as well.',
+      where: ['infra/servicebus.bicep: requiresDuplicateDetection and duplicateDetectionHistoryTimeWindow', 'The send operation: messageId from the order id'],
+      prevent: ['Never use a random message id for business messages', 'Alert on two bookings for the same order at the carrier'],
+    },
+  },
+
+  {
+    id: 'servicebus-subscription-filter',
+    title: 'The EU subscription receives every region',
+    severity: 'P2',
+    error: 'No error: the EU warehouse app receives US and APAC orders as well',
+    symptom: 'The EU warehouse ships orders meant for other regions. Its subscription has the right filter, and still receives everything.',
+    story:
+      'Northwind Supplies publishes all orders to the topic orders with a region property. The subscription eu-warehouse should only get region EU. A filter rule region = \'EU\' was added in the portal last week. Since then the EU warehouse app has picked 600 orders from other regions.',
+    app: 'eu-warehouse-sb-consumer',
+    flow: {
+      name: 'eu-warehouseFlow',
+      steps: [
+        ['src', 'Azure Service Bus Message Listener', 'topic orders, subscription eu-warehouse'],
+        ['map', 'Transform Message', 'order to pick list'],
+        ['wms', 'HTTP Request', 'POST /eu-wms/picks'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+    },
+    failAt: 'src',
+    metrics: [
+      { id: 'wrong', label: 'Orders from other regions picked in the EU', start: 600, broken: 4, patched: 0, fixed: 0 },
+      { id: 'held', label: 'Wrong pick lists not yet stopped', start: 120, broken: 4, patched: -20, fixed: -20 },
+    ],
+    logs: {
+      start: [['INFO', 'eu-warehouseFlow: order NW-{n} region US, pick list sent to EU WMS']],
+      broken: [
+        ['INFO', 'eu-warehouseFlow: order NW-{n} region EU, pick list sent'],
+        ['INFO', 'eu-warehouseFlow: order NW-{n} region APAC, pick list sent'],
+      ],
+      patched: [['INFO', 'eu-warehouseFlow: order NW-{n} region EU, pick list sent']],
+      fixed: [['INFO', 'eu-warehouseFlow: order NW-{n} region EU, pick list sent']],
+    },
+    evidence: [
+      { title: 'Azure portal: subscription eu-warehouse, rules', text: '$Default   SqlFilter 1=1\neu-only    SqlFilter region = \'EU\'' },
+      { title: 'infra/servicebus.bicep (eu-warehouse)', text: 'resource euWarehouse ... name: \'eu-warehouse\'\n// no rules declared' },
+    ],
+    quick: {
+      options: [
+        { label: 'Delete the $Default rule of eu-warehouse in the portal and stop the wrong pick lists', ok: true, note: 'Only eu-only is left, so only EU orders reach the subscription. The next pipeline deploy creates the subscription again with its $Default rule.', log: [['INFO', 'Azure portal: rule $Default deleted from eu-warehouse'], ['INFO', 'EU WMS: 120 pick lists for other regions cancelled']] },
+        { label: 'Add a choice in the flow that skips orders whose region is not EU', ok: false, note: 'It stops the picks, but it is a flow change, not a quick fix, and the subscription still receives every order of every region.' },
+        { label: 'Restart eu-warehouse-sb-consumer', ok: false, note: 'The rules live on the subscription in Service Bus. The app sees whatever the subscription gives it.' },
+      ],
+      relapse: 10,
+      back: [['INFO', 'Pipeline: infra/servicebus.bicep deployed, subscription eu-warehouse updated'], ['INFO', 'eu-warehouseFlow: order NW-90112 region US, pick list sent to EU WMS'], ['WARN', 'The $Default rule is back and so are the other regions.']],
+    },
+    permanent: {
+      file: 'infra/servicebus.bicep',
+      where: 'The Bicep template of the Service Bus namespace: the eu-warehouse subscription',
+      lang: 'bicep',
+      before: `resource euWarehouse 'Microsoft.ServiceBus/namespaces/topics/subscriptions@2022-10-01-preview' = {
+  parent: ordersTopic
+  name: 'eu-warehouse'
+  properties: {
+    lockDuration: 'PT1M'
+    maxDeliveryCount: 10
+  }
+}`,
+      options: [
+        {
+          label: 'Declare the $Default rule in Bicep with the EU filter',
+          ok: true,
+          note: 'A subscription always gets a $Default rule that passes every message, and any extra rule is added next to it. Defining $Default itself as region = \'EU\' replaces the catch all, and keeping it in Bicep means every deploy sets it again.',
+          after: `resource euWarehouse 'Microsoft.ServiceBus/namespaces/topics/subscriptions@2022-10-01-preview' = {
+  parent: ordersTopic
+  name: 'eu-warehouse'
+  properties: {
+    lockDuration: 'PT1M'
+    maxDeliveryCount: 10
+  }
+}
+
+resource euOnly 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules@2022-10-01-preview' = {
+  parent: euWarehouse
+  name: '$Default'
+  properties: {
+    filterType: 'SqlFilter'
+    sqlFilter: {
+      sqlExpression: 'region = \\'EU\\''
+    }
+  }
+}`,
+        },
+        {
+          label: 'Add a second rule eu-only next to the subscription',
+          ok: false,
+          note: 'Rules are combined with OR. With $Default (1=1) still there, every message matches and the new rule changes nothing.',
+          after: `resource euWarehouse 'Microsoft.ServiceBus/namespaces/topics/subscriptions@2022-10-01-preview' = {
+  parent: ordersTopic
+  name: 'eu-warehouse'
+  properties: {
+    lockDuration: 'PT1M'
+    maxDeliveryCount: 10
+  }
+}
+
+resource euOnly 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules@2022-10-01-preview' = {
+  parent: euWarehouse
+  name: 'eu-only'
+  properties: {
+    filterType: 'SqlFilter'
+    sqlFilter: {
+      sqlExpression: 'region = \\'EU\\''
+    }
+  }
+}`,
+        },
+        {
+          label: 'Use a correlation filter on the label EU',
+          ok: false,
+          note: 'The publisher puts the region in a custom property, not in the label, so the filter would match nothing. And next to $Default it would still let everything through.',
+          after: `resource euWarehouse 'Microsoft.ServiceBus/namespaces/topics/subscriptions@2022-10-01-preview' = {
+  parent: ordersTopic
+  name: 'eu-warehouse'
+  properties: {
+    lockDuration: 'PT1M'
+    maxDeliveryCount: 10
+  }
+}
+
+resource euLabel 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules@2022-10-01-preview' = {
+  parent: euWarehouse
+  name: 'eu-label'
+  properties: {
+    filterType: 'CorrelationFilter'
+    correlationFilter: {
+      label: 'EU'
+    }
+  }
+}`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'Pipeline: infra/servicebus.bicep deployed, subscription eu-warehouse rule $Default region = \'EU\''],
+      ['DEBUG', 'Service Bus: order NW-{n} region US not matched by eu-warehouse'],
+      ['INFO', 'eu-warehouseFlow: only EU orders received, 0 from other regions'],
+    ],
+    cause: 'Every new subscription gets a $Default rule with the filter 1=1. The EU filter was added as a second rule, and rules are combined with OR, so the catch all rule still let every order through.',
+    runbook: {
+      quick: 'Remove the $Default rule in the portal and cancel the wrong pick lists.',
+      permanent: 'Declare the subscription rules in Bicep and define $Default itself with the filter, so the catch all is replaced on every deploy.',
+      where: ['infra/servicebus.bicep: a rules resource named $Default under the eu-warehouse subscription'],
+      prevent: ['Never change filters in the portal: change them in the template', 'A test message per region after each deploy, checked against each subscription'],
+    },
+  },
+]

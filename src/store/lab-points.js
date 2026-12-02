@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { onLocalChange, writeLocal } from './local.js'
 import { LAB_SOLVED_KEY } from './labs.js'
 import { cleanWriteups, WRITEUP_BONUS, WRITEUP_PASS, WRITEUPS_KEY } from './lab-writeups.js'
+import { FAILURE_POINTS, FAILURE_SOLVED_KEY } from './failures.js'
 
 // Points from the Platform Lab, counted the same way as problem points: from what is already saved, so nothing is
 // awarded twice. A lab counts once, the first time it is in pl.lab.solved. That key syncs, so a lab solved on two
@@ -57,25 +58,28 @@ export function recordDrill(entry) {
 // the total in store/points.js counts them; writeupPoints shows the share on its own.
 export const writeupPointsOf = (writeups) => Object.values(writeups).filter((w) => w.best >= WRITEUP_PASS).length * WRITEUP_BONUS
 
-const KEYS = [LAB_SOLVED_KEY, DRILLS_KEY, WRITEUPS_KEY]
+// The Failure Lab solves (fl.solved, store/failures.js) are read here too, so one store gives every lab count and point.
+const KEYS = [LAB_SOLVED_KEY, DRILLS_KEY, WRITEUPS_KEY, FAILURE_SOLVED_KEY]
 
-// One snapshot for the three keys, rebuilt only when one of the texts changes
-let last = { raw: [], value: { labs: 0, labPoints: 0, solvePoints: 0, drillPoints: 0, writeupPoints: 0 } }
+// One snapshot for the four keys, rebuilt only when one of the texts changes
+let last = { raw: [], value: { labs: 0, labPoints: 0, solvePoints: 0, drillPoints: 0, writeupPoints: 0, failures: 0, failurePoints: 0 } }
 function getSnapshot() {
-  let raw = [null, null, null]
+  let raw = [null, null, null, null]
   try {
     raw = KEYS.map((k) => localStorage.getItem(k))
   } catch {
     // storage blocked: no lab points
   }
   if (raw.every((r, i) => r === last.raw[i])) return last.value
-  const [solvedRaw, drillsRaw, writeupsRaw] = raw
+  const [solvedRaw, drillsRaw, writeupsRaw, failuresRaw] = raw
   const solved = parse(solvedRaw)
   const ids = isObject(solved) ? Object.keys(solved).filter((id) => typeof solved[id] === 'string' && solved[id]) : []
   const solvePoints = ids.reduce((sum, id) => sum + labPointsFor(id), 0)
   const drillPoints = Object.values(cleanDrills(parse(drillsRaw)).best).reduce((sum, s) => sum + drillBonus(s), 0)
   const writeupPoints = writeupPointsOf(cleanWriteups(parse(writeupsRaw)))
-  last = { raw, value: { labs: ids.length, labPoints: solvePoints + writeupPoints, solvePoints, drillPoints, writeupPoints } }
+  const failed = parse(failuresRaw)
+  const failures = Array.isArray(failed) ? new Set(failed.filter((id) => typeof id === 'string' && id)).size : 0
+  last = { raw, value: { labs: ids.length, labPoints: solvePoints + writeupPoints, solvePoints, drillPoints, writeupPoints, failures, failurePoints: failures * FAILURE_POINTS } }
   return last.value
 }
 
@@ -89,7 +93,7 @@ function subscribe(listener) {
   }
 }
 
-// { labs, labPoints (solves plus write-ups), solvePoints, drillPoints, writeupPoints }. A sync writes pl.lab.solved straight to storage; the progress reload that follows
+// { labs, labPoints (solves plus write-ups), solvePoints, drillPoints, writeupPoints, failures, failurePoints }. A sync writes pl.lab.solved straight to storage; the progress reload that follows
 // renders the points again and the snapshot reads the new text then.
 export function useLabPoints() {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)

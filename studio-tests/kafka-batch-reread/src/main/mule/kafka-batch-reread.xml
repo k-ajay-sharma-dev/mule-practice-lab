@@ -129,9 +129,9 @@ else
                 </try>
 
                 <try>
-                    <!-- TODO verify in Studio: XML attribute consumerCommitKey. The reference lists
-                         the field as Consumer commit key and gives no XML name. -->
-                    <kafka:commit config-ref="Consumer_Batch" consumerCommitKey="#[vars.commitKey]"/>
+                    <!-- The Consumer commit key field is the XML attribute commitKey (read from the
+                         connector 4.7.6 jar; the reference gives no XML name). -->
+                    <kafka:commit config-ref="Consumer_Batch" commitKey="#[vars.commitKey]"/>
                     <logger level="INFO" message="HANDLER commit done"/>
                     <error-handler>
                         <on-error-continue type="ANY" logException="false">

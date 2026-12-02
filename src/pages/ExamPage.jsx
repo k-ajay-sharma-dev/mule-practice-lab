@@ -9,7 +9,8 @@ import MultiPick from '../components/MultiPick.jsx'
 import TimePicker from '../components/TimePicker.jsx'
 import { loadProblems, problemById, problems } from '../data/problems.js'
 import { recordAnswers } from '../store/wrong.js'
-import { TRACK_OPTIONS, trackLists, trackProblems, TRACKS, tracksLabel } from '../data/tracks.js'
+import { trackBySlug, TRACK_OPTIONS, trackLists, trackProblems, TRACKS } from '../data/tracks.js'
+import { isLabArea, isLabId, LAB_AREAS, labAreaLabel, labAreaOfId, labExamLists, labExamProblems } from '../quiz/lab-sources.js'
 import {
   chooseQuestions,
   examSummary,
@@ -27,7 +28,7 @@ import {
 } from '../quiz/exam.js'
 import { writeLocal } from '../store/local.js'
 import { scheduleReview } from '../store/progress.js'
-import { DEFAULT_LEVELS, evenMix, fitsLevels, LEVEL_OPTIONS } from '../study/mix.js'
+import { choiceLabel, DEFAULT_LEVELS, evenMix, fitsLevels, LEVEL_OPTIONS } from '../study/mix.js'
 import { BLINK_MS, LOW_MS } from '../study/timer.js'
 
 // A timed exam across every quiz on the site: one question at a time, no feedback until the end, then a score by topic.
@@ -44,16 +45,37 @@ const read = (key, fallback) => {
 }
 const write = (key, value) => writeLocal(key, value == null ? null : JSON.stringify(value))
 
-const readSession = () => validSession(read(CURRENT_KEY, null), (id) => problemById.has(id))
+const readSession = () => validSession(read(CURRENT_KEY, null), (id) => problemById.has(id) || isLabId(id))
 
 function readHistory() {
   const h = read(HISTORY_KEY, [])
   return Array.isArray(h) ? h.filter((x) => x && typeof x.date === 'string' && Array.isArray(x.results)) : []
 }
 
-// one list of quizzes per chosen topic
-const quizLists = (levels, tracks) =>
-  trackLists(tracks, problems).map((list) => list.filter((p) => p.exercise === 'quiz' && fitsLevels(levels)(p)))
+// The Focus picker offers the topic tracks and the two labs. Nothing chosen means every quiz and both labs.
+const FOCUS_OPTIONS = [...TRACK_OPTIONS, ...LAB_AREAS]
+const siteTracks = (focus) => focus.filter((slug) => !isLabArea(slug))
+const labAreas = (focus) => (focus.length ? focus.filter(isLabArea) : LAB_AREAS.map((a) => a.value))
+const focusLabel = (focus) => choiceLabel(focus.map((slug) => labAreaLabel(slug) ?? trackBySlug.get(slug)?.title ?? slug))
+
+// one list of quizzes per chosen topic; a focus of labs only takes no site quizzes
+function quizLists(levels, focus) {
+  const tracks = siteTracks(focus)
+  if (focus.length && !tracks.length) return []
+  return trackLists(tracks, problems).map((list) => list.filter((p) => p.exercise === 'quiz' && fitsLevels(levels)(p)))
+}
+
+// Site problems load from their own chunks, lab questions from the lab data.
+async function loadExamProblems(ids) {
+  const [site, labs] = await Promise.all([
+    loadProblems(ids.filter((id) => !isLabId(id))),
+    ids.some(isLabId) ? labExamProblems(ids.filter(isLabId)) : [],
+  ])
+  return [...site.filter(Boolean), ...labs]
+}
+
+// Lab questions stay out of review and Weak Spots, which only know site problems.
+const siteOnly = (list, idOf = (x) => x) => list.filter((x) => !isLabId(idOf(x)))
 
 const newSession = (items, focus, minutes) => ({
   items,
@@ -78,8 +100,8 @@ export default function ExamPage() {
     let live = true
     setLoaded(null)
     setFailed(false)
-    loadProblems(ids.split(',')).then(
-      (list) => live && setLoaded(new Map(list.filter(Boolean).map((p) => [p.id, p]))),
+    loadExamProblems(ids.split(',')).then(
+      (list) => live && setLoaded(new Map(list.map((p) => [p.id, p]))),
       () => live && setFailed(true),
     )
     return () => {
@@ -101,8 +123,8 @@ export default function ExamPage() {
     const finishedIso = now < end ? now : end
     const items = session.items.filter(questionOf)
     const results = scoreExam(items, session.responses, questionOf)
-    missedProblems(results).forEach((id) => scheduleReview(id))
-    recordAnswers(results.filter((r) => r.answered).map((r) => ({ pid: r.id, qi: r.q, q: questionOf(r), ok: r.ok })))
+    siteOnly(missedProblems(results)).forEach((id) => scheduleReview(id))
+    recordAnswers(siteOnly(results, (r) => r.id).filter((r) => r.answered).map((r) => ({ pid: r.id, qi: r.q, q: questionOf(r), ok: r.ok })))
     const { correct, total, pct, passed } = examSummary(results)
     const entry = { date: finishedIso, focus: session.focus, correct, total, pct, passed, results: results.map(({ id, q, ok, answered }) => ({ id, q, ok, answered })) }
     const next = [entry, ...history].slice(0, MAX_HISTORY)
@@ -161,18 +183,25 @@ function Setup({ history, onStart, onHistory }) {
   const [failed, setFailed] = useState(false)
 
   const lists = useMemo(() => quizLists(levels, tracks), [levels, tracks])
-  const poolSize = useMemo(() => evenMix(lists).length, [lists])
+  const labs = labAreas(tracks)
+  // the lab questions load on start, so a focus with a lab always has a pool
+  const poolSize = useMemo(() => evenMix(lists).length, [lists]) + labs.length
 
   async function start() {
     setBusy(true)
     setFailed(false)
     try {
-      const loaded = (await loadProblems(evenMix(lists, shuffled).slice(0, count).map((p) => p.id))).filter(Boolean)
+      const labLists = labs.length ? await labExamLists(labs) : []
+      // with nothing chosen the labs join the one list of every quiz, so they come up in proportion to their size
+      const mixLists = tracks.length ? [...lists, ...labLists] : [[...(lists[0] ?? []), ...labLists.flat()]]
+      const picks = evenMix(mixLists, shuffled).slice(0, count)
+      const site = (await loadProblems(picks.filter((p) => !isLabId(p.id)).map((p) => p.id))).filter(Boolean)
+      const loaded = [...site, ...picks.filter((p) => isLabId(p.id))]
       const seen = seenInHistory(history)
       const chosen = chooseQuestions(loaded, count, seen, Math.random, (q) => details || !q.detail)
       // a focus made up only of detail questions still gets an exam
       const items = chosen.length ? chosen : chooseQuestions(loaded, count, seen)
-      onStart(newSession(items, tracksLabel(tracks), minutes))
+      onStart(newSession(items, focusLabel(tracks), minutes))
     } catch {
       setFailed(true)
       setBusy(false)
@@ -184,7 +213,7 @@ function Setup({ history, onStart, onHistory }) {
       <p className="eyebrow">// practice exam</p>
       <h1>Practice Exam</h1>
       <p className="muted">
-        A timed exam drawn from every quiz on the site. Pick how many questions and how long you have: the suggested
+        A timed exam drawn from every quiz on the site, the Failure Lab and the Platform Lab. Pick how many questions and how long you have: the suggested
         time is {MINUTES_PER_QUESTION} minutes per question, but any time works. You see one
         question at a time and no answers until you finish, then a score by topic and a review of each question. Problems
         behind your wrong answers go on your review schedule.
@@ -205,7 +234,7 @@ function Setup({ history, onStart, onHistory }) {
           </select>
         </label>
         <MultiPick label="Difficulty" options={LEVEL_OPTIONS} value={levels} onChange={setLevels} allLabel="Any level" />
-        <MultiPick label="Focus" options={TRACK_OPTIONS} value={tracks} onChange={setTracks} />
+        <MultiPick label="Focus" options={FOCUS_OPTIONS} value={tracks} onChange={setTracks} />
         <TimePicker value={minutes} onChange={setMinutes} suggested={count * MINUTES_PER_QUESTION} />
         <label className="exam-details small muted">
           <input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} />
@@ -349,7 +378,11 @@ function Result({ session, questionOf, loaded, onClose, onDelete, onRetake }) {
   const [show, setShow] = useState(results.some((r) => !r.ok) ? 'wrong' : 'all')
   const { correct, total, pct, passed } = examSummary(results)
   const topics = useMemo(
-    () => topicScores(results, TRACKS.map((t) => ({ slug: t.slug, title: t.title, ids: new Set(trackProblems(t).map((p) => p.id)) }))),
+    () =>
+      topicScores(results, [
+        ...TRACKS.map((t) => ({ slug: t.slug, title: t.title, link: `/tracks/${t.slug}`, ids: new Set(trackProblems(t).map((p) => p.id)) })),
+        ...LAB_AREAS.map((a) => ({ slug: a.value, title: a.label, link: `/${a.value}`, ids: new Set(results.map((r) => r.id).filter((id) => labAreaOfId(id) === a.value)) })),
+      ]),
     [results],
   )
   const minutesUsed = Math.max(1, Math.round((new Date(session.finishedIso) - new Date(session.startedIso)) / 60000))
@@ -371,7 +404,7 @@ function Result({ session, questionOf, loaded, onClose, onDelete, onRetake }) {
       <p className="muted">
         {minutesUsed} of {session.minutes} minutes used.
         {skipped > 0 && ` ${skipped} left unanswered.`}
-        {missedProblems(session.results).length > 0 && ' Your wrong answers are saved to Weak Spots, and their problems are on your review schedule.'}
+        {siteOnly(missedProblems(session.results)).length > 0 && ' Your wrong answers are saved to Weak Spots, and their problems are on your review schedule.'}
       </p>
 
       {topics.length > 0 && (
@@ -381,7 +414,7 @@ function Result({ session, questionOf, loaded, onClose, onDelete, onRetake }) {
           <ul className="exam-topics">
             {topics.slice(0, 8).map((t) => (
               <li key={t.slug}>
-                <Link to={`/tracks/${t.slug}`}>{t.title}</Link>
+                <Link to={t.link}>{t.title}</Link>
                 <div className="progress-bar">
                   <div style={{ width: `${t.pct}%` }} />
                 </div>
@@ -435,9 +468,15 @@ function Result({ session, questionOf, loaded, onClose, onDelete, onRetake }) {
               submitted
               onChange={() => {}}
             />
-            <Link className="small" to={`/${p.category}/${p.id}`}>
-              Open the full problem: {p.title} →
-            </Link>
+            {p.link ? (
+              <Link className="small" to={p.link}>
+                Practise it in the {labAreaLabel(p.area)} →
+              </Link>
+            ) : (
+              <Link className="small" to={`/${p.category}/${p.id}`}>
+                Open the full problem: {p.title} →
+              </Link>
+            )}
           </div>
         )
       })}
