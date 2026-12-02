@@ -37,7 +37,7 @@ export default {
           noError: true,
           db: { product_feed_staging: { count: 0 } },
           files: { [`/feeds/oversize/${name}`]: { exists: true }, [`/feeds/done/${name}`]: { exists: false } },
-          emails: [{ to: 'feed-team@marrowpine.example', subject: name, count: 1 }],
+          emails: [{ to: 'feed-team@brightmart.example', subject: name, count: 1 }],
         },
       },
     ],
@@ -52,7 +52,7 @@ export default {
           route({ expression: '#[attributes.size > (p("feed.maxBytes") as Number)]' }, [
             step('file-move', { sourcePath: '#[vars.filePath]', targetPath: '/feeds/oversize' }),
             step('email-send', {
-              toAddresses: 'feed-team@marrowpine.example',
+              toAddresses: 'feed-team@brightmart.example',
               subject: '#["Oversized feed " ++ attributes.fileName ++ " parked"]',
               content: '#["The file is " ++ (attributes.size as String) ++ " bytes, over the limit of " ++ p("feed.maxBytes") ++ ". It is in /feeds/oversize and was not loaded."]',
               contentType: 'text/plain',
@@ -79,13 +79,13 @@ export default {
     ]),
   ),
   description: `
-Marrow & Pine Home, a fictional home furnishings retailer, loads a product feed from a marketplace partner. The partner drops \`PRODUCT_FEED_<date>.csv\` in a mounted folder \`/feeds/in\`. A normal file is about **300 MB**.
+Brightmart, a fictional retailer, loads a product feed from a marketplace partner. The partner drops \`PRODUCT_FEED_<date>.csv\` in a mounted folder \`/feeds/in\`. A normal file is about **300 MB**.
 
 Twice this year the partner sent a broken export of **40 GB**: every product repeated for every store. The load filled the worker's disk buffer, the app was restarted, and the same file was picked up again, over and over.
 
 **Requirements**
 - Read the limit from the property \`feed.maxBytes\` (2 GB today), so operations can change it.
-- A file over the limit is moved to \`/feeds/oversize\`, not loaded, and \`feed-team@marrowpine.example\` gets an email with the file name in the subject.
+- A file over the limit is moved to \`/feeds/oversize\`, not loaded, and \`feed-team@brightmart.example\` gets an email with the file name in the subject.
 - A file under the limit is loaded through a Batch Job into \`dbo.product_feed_staging\` (\`sku\`, \`title\`, \`price\` as a number) and moved to \`/feeds/done\`.
 
 **What each system sends back**

@@ -81,7 +81,7 @@ export default {
     },
   ],
   description: `
-Brindle Outdoor runs a few hundred stores. Every night each store system writes a sales file and an inventory file to an Azure file share. A Mule app on CloudHub must collect these files and send them to the planning platform over SFTP before the morning planning run.
+Brightmart runs a few hundred stores. Every night each store system writes a sales file and an inventory file to an Azure file share. A Mule app on CloudHub must collect these files and send them to the planning platform over SFTP before the morning planning run.
 
 A developer first tried the File connector and found it cannot see the share.
 

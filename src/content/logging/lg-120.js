@@ -9,7 +9,7 @@ export default {
   estMinutes: 20,
   quiz: fromLogging(["log-6071","log-6072","log-6073","log-6074","log-6075"]),
   description: `
-A Saltmarsh order passes through the Order Process API and three System APIs. The team traces orders in Kibana. Keep one correlation ID and one set of field names across all four apps.
+A Brightmart order passes through the Order Process API and three System APIs. The team traces orders in Kibana. Keep one correlation ID and one set of field names across all four apps.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

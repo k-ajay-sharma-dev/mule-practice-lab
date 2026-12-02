@@ -86,7 +86,7 @@ export default {
     },
   },
   description: `
-Larkfield Grocers, a fictional grocery chain, sends daily sales to the planning platform as files on the platform's **FTP server**. For each file, the platform later writes a **load ACK file**: loaded, rows, rejects. Finance wants each ACK recorded in the **ERP**, against the export it belongs to.
+Brightmart, a fictional retailer, sends daily sales to the planning platform as files on the platform's **FTP server**. For each file, the platform later writes a **load ACK file**: loaded, rows, rejects. Finance wants each ACK recorded in the **ERP**, against the export it belongs to.
 
 Today one job does both: it writes tonight's files, then reads the ACKs and calls the ERP. When the ERP was down for maintenance the whole job failed, and that night's sales never reached the platform.
 

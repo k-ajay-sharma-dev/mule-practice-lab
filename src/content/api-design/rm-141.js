@@ -6,7 +6,7 @@ export default {
   tags: ['raml', 'api-design', 'data-types', 'identifiers', 'pattern', 'uri-parameters', 'retail'],
   estMinutes: 15,
   description: `
-Brackenfield Pharmacy runs a loyalty scheme. Its first Loyalty Transactions API declared two ids as integers, because they are made of digits. Two bugs followed:
+Brightmart runs a loyalty scheme. Its first Loyalty Transactions API declared two ids as integers, because they are made of digits. Two bugs followed:
 
 - **Transaction ids** are 19 digits long. The web app reads JSON numbers as JavaScript numbers, which cannot hold every 19 digit value exactly, so some ids changed in the last digits and lookups failed.
 - **Member numbers** are 8 digits and many start with zeros, such as \`00412789\`. As a number, \`00412789\` became \`412789\`, and the call centre could not find the member.

@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers loads supplier items with a batch job. A batch aggregator writes blocks into a staging table, with a row by row fallback that sends bad rows to a reject table. The job log table has a row per run and rows per step. Today the job log shows 12,000 loaded, but staging has 11,943 rows.
+Brightmart loads supplier items with a batch job. A batch aggregator writes blocks into a staging table, with a row by row fallback that sends bad rows to a reject table. The job log table has a row per run and rows per step. Today the job log shows 12,000 loaded, but staging has 11,943 rows.
 
 **Questions**
 1. Why did a counter set in a batch step not reach On Complete?

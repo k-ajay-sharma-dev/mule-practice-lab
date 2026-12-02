@@ -133,7 +133,7 @@ export default {
     ),
   ),
   description: `
-Marrow & Pine Home, a fictional home furnishings retailer, gets purchase plans back from the planning platform after each weekly run. The platform writes parts of up to **100,000 lines** and then a control file to Marrow & Pine's **SFTP server**, folder \`/plan/out/po\`:
+Brightmart, a fictional retailer, gets purchase plans back from the planning platform after each weekly run. The platform writes parts of up to **100,000 lines** and then a control file to Brightmart's **SFTP server**, folder \`/plan/out/po\`:
 
 \`\`\`
 PO_PLAN_20261113.ctl

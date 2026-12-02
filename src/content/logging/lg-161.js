@@ -9,7 +9,7 @@ export default {
   estMinutes: 25,
   quiz: fromLogging(["log-13001","log-13002","log-13003","log-13004","log-13005"]),
   description: `
-Larkfield Grocers polls an Azure file share for store sales files. Log the polls that matter and the files skipped while still being written.
+Brightmart polls an Azure file share for store sales files. Log the polls that matter and the files skipped while still being written.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

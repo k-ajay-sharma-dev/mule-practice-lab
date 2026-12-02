@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-Marrow & Pine Home stores the plans it gets back from the planning platform in a SQL Server database that the ERP reads. A new Mule app must write to it. The DBA gives you a server name, a named instance, a database and a SQL login. The first test fails with a certificate error.
+Brightmart stores the plans it gets back from the planning platform in a SQL Server database that the ERP reads. A new Mule app must write to it. The DBA gives you a server name, a named instance, a database and a SQL login. The first test fails with a certificate error.
 
 **Questions**
 1. What do you add to the Mule project to connect?

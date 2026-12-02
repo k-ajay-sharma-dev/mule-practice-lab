@@ -10,11 +10,11 @@ const next = (example) => ({
 const durationVar = { must: /vars\.durationMs/, say: 'Add how long it took: durationMs=$(vars.durationMs).' }
 
 export const SET_17 = [
-  // ---------- lg-201 Harrow Garden Supply: expiring queue messages ----------
+  // ---------- lg-201 Brightmart: expiring queue messages ----------
   {
     id: 'log-17001',
     kind: 'level',
-    situation: 'Harrow Garden Supply found 380 stock messages moved to the expiry queue because their time to live ran out while the consumer was down.',
+    situation: 'Brightmart found 380 stock messages moved to the expiry queue because their time to live ran out while the consumer was down.',
     answer: ['ERROR', 'WARN'],
     explain: 'Data was not applied in time. ERROR if stock is now wrong, WARN if a snapshot will follow.',
   },
@@ -46,7 +46,7 @@ export const SET_17 = [
     id: 'log-17004',
     kind: 'write',
     situation:
-      'Harrow messages expired. vars.queue, vars.expiryQueue, vars.count and vars.ttlHours hold the facts. A full snapshot will be sent. Write the line, with what happens next.',
+      'Brightmart messages expired. vars.queue, vars.expiryQueue, vars.count and vars.ttlHours hold the facts. A full snapshot will be sent. Write the line, with what happens next.',
     available: ['vars.queue', 'vars.expiryQueue', 'vars.count', 'vars.ttlHours', 'payload'],
     level: ['ERROR', 'WARN'],
     checks: [
@@ -70,7 +70,7 @@ export const SET_17 = [
     id: 'log-17005',
     kind: 'write',
     situation:
-      'The Harrow consumer started again after being down. vars.queue, vars.depth and vars.downMinutes hold the facts. Write the line.',
+      'The Brightmart consumer started again after being down. vars.queue, vars.depth and vars.downMinutes hold the facts. Write the line.',
     available: ['vars.queue', 'vars.depth', 'vars.downMinutes', 'payload'],
     level: ['INFO', 'WARN'],
     checks: [
@@ -164,11 +164,11 @@ export const SET_17 = [
     explain: 'restored should match the wrong deletes.',
   },
 
-  // ---------- lg-203 Larkfield Grocers: share snapshots and overwrites ----------
+  // ---------- lg-203 Brightmart: share snapshots and overwrites ----------
   {
     id: 'log-17011',
     kind: 'level',
-    situation: 'A Larkfield plan file with 0 rows was about to overwrite yesterday’s plan. The flow refused to write it.',
+    situation: 'A Brightmart plan file with 0 rows was about to overwrite yesterday’s plan. The flow refused to write it.',
     answer: ['ERROR'],
     explain: 'Stores keep yesterday’s plan, but today’s plan is missing. ERROR.',
   },
@@ -200,7 +200,7 @@ export const SET_17 = [
     id: 'log-17014',
     kind: 'write',
     situation:
-      'A Larkfield plan write was refused and yesterday’s plan is kept. vars.fileName, vars.rows, vars.yesterdayRows and vars.minPct hold the facts. Write the line, with what happens next.',
+      'A Brightmart plan write was refused and yesterday’s plan is kept. vars.fileName, vars.rows, vars.yesterdayRows and vars.minPct hold the facts. Write the line, with what happens next.',
     available: ['vars.fileName', 'vars.rows', 'vars.yesterdayRows', 'vars.minPct', 'payload'],
     level: ['ERROR'],
     checks: [
@@ -224,7 +224,7 @@ export const SET_17 = [
     id: 'log-17015',
     kind: 'write',
     situation:
-      'A Larkfield file was restored from a share snapshot. vars.path, vars.snapshot and vars.rows hold the facts. Write the line.',
+      'A Brightmart file was restored from a share snapshot. vars.path, vars.snapshot and vars.rows hold the facts. Write the line.',
     available: ['vars.path', 'vars.snapshot', 'vars.rows', 'vars.sasToken', 'payload'],
     level: ['WARN', 'INFO'],
     checks: [
@@ -240,11 +240,11 @@ export const SET_17 = [
     explain: 'The snapshot time shows exactly which version came back.',
   },
 
-  // ---------- lg-204 Brindle Outdoor: SFTP read checks ----------
+  // ---------- lg-204 Brightmart: SFTP read checks ----------
   {
     id: 'log-17016',
     kind: 'level',
-    situation: 'After upload, Brindle checks that the planning platform account can read the file. The check failed with permission denied.',
+    situation: 'After upload, Brightmart checks that the planning platform account can read the file. The check failed with permission denied.',
     answer: ['ERROR'],
     explain: 'The receiver cannot read it, so the data will not arrive.',
   },
@@ -254,10 +254,10 @@ export const SET_17 = [
     situation:
       'locations.txt was uploaded to /to-planning with mode 600, so the planning-reader account cannot read it. Which line best records the failed check?',
     options: [
-      'Upload failed, access denied path=/to-planning/locations.txt account=marrow-int mode=600 next=check upload credentials',
+      'Upload failed, access denied path=/to-planning/locations.txt account=brightmart-int mode=600 next=check upload credentials',
       'Reader access check failed path=/to-planning/locations.txt readerAccount=planning-reader mode=600 next=ask server owner to fix permissions',
       'Reader access check failed path=/to-planning/locations.txt readerAccount=planning-reader mode=600 next=retry upload in 5 minutes',
-      'Reader access check failed path=/to-planning/locations.txt readerAccount=planning-reader mode=644 owner=marrow-int next=ask server owner to fix permissions',
+      'Reader access check failed path=/to-planning/locations.txt readerAccount=planning-reader mode=644 owner=brightmart-int next=ask server owner to fix permissions',
     ],
     answer: 1,
     explain: 'The path, the reader account, the mode and the owner as next step say exactly what to fix. The upload worked, so access denied on the upload and new credentials are the wrong story. A retry uploads the file with the same mode and fails again. mode=644 is not what the file has; with 644 the reader could read it, so the line contradicts its own failure.',
@@ -275,7 +275,7 @@ export const SET_17 = [
     id: 'log-17019',
     kind: 'write',
     situation:
-      'A Brindle read check failed. The server owner must fix the permissions. vars.path, vars.readerAccount and vars.mode hold the facts. Write the line, with what happens next.',
+      'A Brightmart read check failed. The server owner must fix the permissions. vars.path, vars.readerAccount and vars.mode hold the facts. Write the line, with what happens next.',
     available: ['vars.path', 'vars.readerAccount', 'vars.mode', 'vars.password', 'payload'],
     level: ['ERROR'],
     checks: [
@@ -298,7 +298,7 @@ export const SET_17 = [
     id: 'log-17020',
     kind: 'write',
     situation:
-      'A Brindle upload stopped because the server disk is full. The temp file was deleted, and the file is sent again after cleanup. vars.path and vars.sizeBytes hold the facts. Write the line, with the error and what happens next.',
+      'A Brightmart upload stopped because the server disk is full. The temp file was deleted, and the file is sent again after cleanup. vars.path and vars.sizeBytes hold the facts. Write the line, with the error and what happens next.',
     available: ['vars.path', 'vars.sizeBytes', 'error.errorType', 'error.description', 'payload'],
     level: ['ERROR'],
     checks: [
@@ -318,11 +318,11 @@ export const SET_17 = [
     explain: 'The size tells the server owner how much space is needed.',
   },
 
-  // ---------- lg-205 Marrow & Pine Home: unmatched FTP files ----------
+  // ---------- lg-205 Brightmart: unmatched FTP files ----------
   {
     id: 'log-17021',
     kind: 'level',
-    situation: 'A Marrow & Pine FTP poll found 3 files that do not match the agreed name pattern.',
+    situation: 'A Brightmart FTP poll found 3 files that do not match the agreed name pattern.',
     answer: ['WARN'],
     explain: 'Skips must be visible, so WARN, not DEBUG.',
   },
@@ -353,7 +353,7 @@ export const SET_17 = [
     id: 'log-17024',
     kind: 'write',
     situation:
-      'Marrow & Pine found files that do not match. vars.host, vars.dir, vars.unmatched, vars.pattern and vars.firstName hold the facts. Write the line.',
+      'Brightmart found files that do not match. vars.host, vars.dir, vars.unmatched, vars.pattern and vars.firstName hold the facts. Write the line.',
     available: ['vars.host', 'vars.dir', 'vars.unmatched', 'vars.pattern', 'vars.firstName', 'payload'],
     level: ['WARN'],
     checks: [
@@ -377,7 +377,7 @@ export const SET_17 = [
     id: 'log-17025',
     kind: 'write',
     situation:
-      'A Marrow & Pine passive data connection failed because the server advertised a private address. vars.host and vars.advertised hold the facts. Write the line, with the error.',
+      'A Brightmart passive data connection failed because the server advertised a private address. vars.host and vars.advertised hold the facts. Write the line, with the error.',
     available: ['vars.host', 'vars.advertised', 'error.errorType', 'error.description', 'vars.password'],
     level: ['ERROR'],
     checks: [
@@ -396,11 +396,11 @@ export const SET_17 = [
     explain: 'A private address in advertised points straight at the partner’s NAT settings.',
   },
 
-  // ---------- lg-206 Larkfield Grocers: long transactions in SQL Server ----------
+  // ---------- lg-206 Brightmart: long transactions in SQL Server ----------
   {
     id: 'log-17026',
     kind: 'level',
-    situation: 'A Larkfield check found a transaction open for 8 hours on the sales database.',
+    situation: 'A Brightmart check found a transaction open for 8 hours on the sales database.',
     answer: ['WARN', 'ERROR'],
     explain: 'It can fill tempdb and block work. WARN early, ERROR when it threatens the nightly runs.',
   },
@@ -431,7 +431,7 @@ export const SET_17 = [
     id: 'log-17029',
     kind: 'write',
     situation:
-      'A Larkfield check found a long open transaction. vars.db, vars.sessionId, vars.program and vars.openMinutes hold the facts. Write the line.',
+      'A Brightmart check found a long open transaction. vars.db, vars.sessionId, vars.program and vars.openMinutes hold the facts. Write the line.',
     available: ['vars.db', 'vars.sessionId', 'vars.program', 'vars.openMinutes', 'vars.sqlText'],
     level: ['WARN', 'ERROR'],
     checks: [
@@ -454,7 +454,7 @@ export const SET_17 = [
     id: 'log-17030',
     kind: 'write',
     situation:
-      'A Larkfield extract failed because tempdb was full. It will rerun in date ranges. vars.extract and vars.rangeDays hold the facts. Write the line, with the error and what happens next.',
+      'A Brightmart extract failed because tempdb was full. It will rerun in date ranges. vars.extract and vars.rangeDays hold the facts. Write the line, with the error and what happens next.',
     available: ['vars.extract', 'vars.rangeDays', 'error.errorType', 'error.description'],
     level: ['ERROR'],
     checks: [
@@ -473,11 +473,11 @@ export const SET_17 = [
     explain: 'rangeDays shows how the rerun is split.',
   },
 
-  // ---------- lg-207 Fenwick Supply: Oracle session use ----------
+  // ---------- lg-207 Brightmart: Oracle session use ----------
   {
     id: 'log-17031',
     kind: 'level',
-    situation: 'Fenwick’s Oracle session use reached 90 percent of its limit after a scale up.',
+    situation: 'Brightmart’s Oracle session use reached 90 percent of its limit after a scale up.',
     answer: ['WARN'],
     explain: 'A warning before connections are refused.',
   },
@@ -515,7 +515,7 @@ export const SET_17 = [
     id: 'log-17034',
     kind: 'write',
     situation:
-      'Fenwick session use is high. vars.db, vars.used, vars.limit and vars.pct hold the facts. Write the line.',
+      'Brightmart session use is high. vars.db, vars.used, vars.limit and vars.pct hold the facts. Write the line.',
     available: ['vars.db', 'vars.used', 'vars.limit', 'vars.pct', 'vars.connectionString'],
     level: ['WARN'],
     checks: [
@@ -534,7 +534,7 @@ export const SET_17 = [
     id: 'log-17035',
     kind: 'write',
     situation:
-      'Fenwick rows were rejected because a code had no mapping. They wait in the reject table. vars.field, vars.value and vars.count hold the facts. Write the line, with what happens next.',
+      'Brightmart rows were rejected because a code had no mapping. They wait in the reject table. vars.field, vars.value and vars.count hold the facts. Write the line, with what happens next.',
     available: ['vars.field', 'vars.value', 'vars.count', 'payload'],
     level: ['WARN'],
     checks: [
@@ -553,11 +553,11 @@ export const SET_17 = [
     explain: 'The value tells the business exactly which mapping to add.',
   },
 
-  // ---------- lg-208 Marrow & Pine Home: email bounces ----------
+  // ---------- lg-208 Brightmart: email bounces ----------
   {
     id: 'log-17036',
     kind: 'level',
-    situation: 'Marrow & Pine processed the bounce mailbox and found 40 permanent bounces for store reports.',
+    situation: 'Brightmart processed the bounce mailbox and found 40 permanent bounces for store reports.',
     answer: ['WARN'],
     explain: 'Reports did not arrive. WARN with counts.',
   },
@@ -594,7 +594,7 @@ export const SET_17 = [
     id: 'log-17039',
     kind: 'write',
     situation:
-      'Marrow & Pine processed bounces. vars.template, vars.permanent, vars.temporary and vars.marked hold the facts. Write the line.',
+      'Brightmart processed bounces. vars.template, vars.permanent, vars.temporary and vars.marked hold the facts. Write the line.',
     available: ['vars.template', 'vars.permanent', 'vars.temporary', 'vars.marked', 'vars.addresses'],
     level: ['WARN', 'INFO'],
     checks: [
@@ -618,7 +618,7 @@ export const SET_17 = [
     id: 'log-17040',
     kind: 'write',
     situation:
-      'A Marrow & Pine contact was marked bad after a permanent bounce. vars.storeId, vars.bounceCode and vars.template hold the facts. Write the line.',
+      'A Brightmart contact was marked bad after a permanent bounce. vars.storeId, vars.bounceCode and vars.template hold the facts. Write the line.',
     available: ['vars.storeId', 'vars.bounceCode', 'vars.template', 'vars.address'],
     level: ['INFO', 'WARN'],
     checks: [

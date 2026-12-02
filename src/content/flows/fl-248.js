@@ -71,7 +71,7 @@ export default {
     ]),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, gets supplier item costs as files. The suppliers' portal writes \`SUPPLIER_ITEMS_<date>.csv\` to an **Azure File Share** mounted at \`/mnt/supplier-share\`, folder \`in\`. A file holds about **300,000 rows**:
+Brightmart, a fictional retailer, gets supplier item costs as files. The suppliers' portal writes \`SUPPLIER_ITEMS_<date>.csv\` to an **Azure File Share** mounted at \`/mnt/supplier-share\`, folder \`in\`. A file holds about **300,000 rows**:
 
 \`\`\`
 supplier_id,item_id,unit_cost

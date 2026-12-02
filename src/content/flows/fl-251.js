@@ -77,7 +77,7 @@ export default {
     ]),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, gets an on hand snapshot from its warehouse system every night: \`STOCK_SNAPSHOT_<date>.csv\` on the WMS **FTP server**, folder \`/wms/stock\`, about **4 million rows**:
+Brightmart, a fictional retailer, gets an on hand snapshot from its warehouse system every night: \`STOCK_SNAPSHOT_<date>.csv\` on the WMS **FTP server**, folder \`/wms/stock\`, about **4 million rows**:
 
 \`\`\`
 snapshot_date,store,sku,on_hand

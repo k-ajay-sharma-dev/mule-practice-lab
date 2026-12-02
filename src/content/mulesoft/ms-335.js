@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Marrow & Pine Home receives large item and barcode files from a partner. The partner once put the full file content in each JMS message. The broker slowed down and ran out of storage. The new design uploads each file to blob storage and sends a small notification on the queue.
+Brightmart receives large item and barcode files from a partner. The partner once put the full file content in each JMS message. The broker slowed down and ran out of storage. The new design uploads each file to blob storage and sends a small notification on the queue.
 
 **Questions**
 1. What is a claim check, and why does it help here?

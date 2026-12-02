@@ -9,7 +9,7 @@ export default {
   estMinutes: 25,
   quiz: fromLogging(["log-15026","log-15027","log-15028","log-15029","log-15030"]),
   description: `
-Marrow & Pine Home sends job report emails after each job. Log sends and failures without exposing addresses.
+Brightmart sends job report emails after each job. Log sends and failures without exposing addresses.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

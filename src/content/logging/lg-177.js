@@ -9,7 +9,7 @@ export default {
   estMinutes: 25,
   quiz: fromLogging(["log-14031","log-14032","log-14033","log-14034","log-14035"]),
   description: `
-Larkfield Grocers loads millions of rows with bulk inserts. Log one summary per load and each fallback block.
+Brightmart loads millions of rows with bulk inserts. Log one summary per load and each fallback block.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

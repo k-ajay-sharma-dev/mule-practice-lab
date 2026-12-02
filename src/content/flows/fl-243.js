@@ -139,7 +139,7 @@ export default {
     ]),
   ),
   description: `
-Fenwick Supply, a fictional builders' merchant, receives supplier invoices as CSV attachments in a shared mailbox read over **IMAP**:
+Brightmart, a fictional retailer, receives supplier invoices as CSV attachments in a shared mailbox read over **IMAP**:
 
 \`\`\`
 invoice_no,line_no,item_id,amount

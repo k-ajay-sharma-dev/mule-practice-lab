@@ -76,7 +76,7 @@ export default {
     },
   ],
   description: `
-Marrow & Pine Home loads several message types into Oracle staging tables with one shared batch flow. A batch aggregator does a bulk insert, with the size from a property. Support cannot tell from the logs which table a failed insert was for. A second team wants to reuse the flow to write all records to one CSV file for an archive.
+Brightmart loads several message types into Oracle staging tables with one shared batch flow. A batch aggregator does a bulk insert, with the size from a property. Support cannot tell from the logs which table a failed insert was for. A second team wants to reuse the flow to write all records to one CSV file for an archive.
 
 **Questions**
 1. How does a fixed size aggregator group records?

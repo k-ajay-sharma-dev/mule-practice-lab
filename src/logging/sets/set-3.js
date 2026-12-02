@@ -7,12 +7,12 @@ const next = (example) => ({ must: /next|moved|retry|again|kept/i, say: `Say wha
 const has = (re, say) => ({ must: re, say })
 
 export const SET_3 = [
-  // ---------- lg-061 Greenfield Grocers: store sales files ----------
+  // ---------- lg-061 Brightmart: store sales files ----------
   {
     id: 'log-3001',
     kind: 'level',
     situation:
-      'At Greenfield Grocers a File Listener watches /data/inbound/sales. It has picked up the daily sales file of store 214, and the flow starts to read it.',
+      'At Brightmart a File Listener watches /data/inbound/sales. It has picked up the daily sales file of store 214, and the flow starts to read it.',
     answer: ['INFO'],
     explain:
       'A file arriving is a normal event you want to see in production. One INFO line per file is a small volume, and it proves the file came in.',
@@ -20,9 +20,9 @@ export const SET_3 = [
   {
     id: 'log-3002',
     kind: 'choice',
-    situation: 'The Greenfield sales flow has moved the file of store 214 to the archive folder. Which message is best?',
+    situation: 'The Brightmart sales flow has moved the file of store 214 to the archive folder. Which message is best?',
     options: [
-      'Archived: storeId,date,sku,qty,amount 214,2026-11-12,GG-1001,3,4.50 214,2026-11-12,GG-1002,1,2.10',
+      'Archived: storeId,date,sku,qty,amount 214,2026-11-12,BM-1001,3,4.50 214,2026-11-12,BM-1002,1,2.10',
       'Sales file moving to archive fileName=store-214-2026-11-12.csv archiveFolder=/data/archive/sales correlationId=5d21c9',
       'Sales file archived fileName=store-214-2026-11-12.csv archiveFolder=/data/archive/sales sizeBytes=48213 correlationId=5d21c9',
       'Sales file archived fileName=store-214-2026-11-12.csv correlationId=5d21c9',
@@ -34,7 +34,7 @@ export const SET_3 = [
   {
     id: 'log-3003',
     kind: 'multi',
-    situation: 'Right after the File Listener in the Greenfield sales flow. The sales files are about 40 MB each. Which are problems with this logger?',
+    situation: 'Right after the File Listener in the Brightmart sales flow. The sales files are about 40 MB each. Which are problems with this logger?',
     code: '<logger level="INFO" message="#[payload]" />',
     options: [
       'Mule cuts every INFO line to 100 characters, so the size does not matter',
@@ -52,7 +52,7 @@ export const SET_3 = [
     id: 'log-3004',
     kind: 'write',
     situation:
-      'Write the first logger of the Greenfield sales flow, right after the File Listener. Nothing has parsed the file yet, so the payload is still the raw content. The file name and size are in the attributes of the listener.',
+      'Write the first logger of the Brightmart sales flow, right after the File Listener. Nothing has parsed the file yet, so the payload is still the raw content. The file name and size are in the attributes of the listener.',
     available: ['attributes.fileName', 'attributes.size', 'attributes.path', 'payload', 'correlationId'],
     level: ['INFO'],
     checks: [
@@ -93,12 +93,12 @@ export const SET_3 = [
       'The sales were loaded, so the work did not fail. But a file with the same name came twice, which someone should look at. WARN, with where the file is now.',
   },
 
-  // ---------- lg-062 Brackenfield Tools: stock export scheduler ----------
+  // ---------- lg-062 Brightmart: stock export scheduler ----------
   {
     id: 'log-3006',
     kind: 'level',
     situation:
-      'At Brackenfield Tools a Scheduler runs the stock export every 10 minutes. This run finds no stock changes since the last one, so it writes no file.',
+      'At Brightmart a Scheduler runs the stock export every 10 minutes. This run finds no stock changes since the last one, so it writes no file.',
     answer: ['DEBUG'],
     explain:
       'An empty run is normal and happens many times a day. At INFO it would be 144 lines a day that say nothing. Keep it at DEBUG, and log the runs that export something at INFO.',
@@ -107,7 +107,7 @@ export const SET_3 = [
     id: 'log-3007',
     kind: 'choice',
     situation:
-      'A Brackenfield stock export run, started by a Scheduler every 10 minutes, has written its file to /exports/stock. Which message is best?',
+      'A Brightmart stock export run, started by a Scheduler every 10 minutes, has written its file to /exports/stock. Which message is best?',
     options: [
       'Stock export written fileName=stock-20261112-1410.csv rows=842 time=1930 correlationId=a41f07',
       'Stock export written fileName=stock-20261112-1410.csv rows=842 durationMs=1930 correlationId=a41f07',
@@ -121,7 +121,7 @@ export const SET_3 = [
   {
     id: 'log-3008',
     kind: 'multi',
-    situation: 'The first logger of the Brackenfield stock export, which a Scheduler starts every 10 minutes. Which are problems?',
+    situation: 'The first logger of the Brightmart stock export, which a Scheduler starts every 10 minutes. Which are problems?',
     code: `<logger level="INFO" message='#["Scheduler fired"]' />`,
     options: [
       'A flow started by a Scheduler has no correlation ID, so there is nothing to add',
@@ -138,7 +138,7 @@ export const SET_3 = [
     id: 'log-3009',
     kind: 'write',
     situation:
-      'Write the last logger of a Brackenfield stock export run that wrote a file. vars.fileName, vars.rowCount and vars.durationMs are set.',
+      'Write the last logger of a Brightmart stock export run that wrote a file. vars.fileName, vars.rowCount and vars.durationMs are set.',
     available: ['vars.fileName', 'vars.rowCount', 'vars.durationMs', 'payload', 'correlationId'],
     level: ['INFO'],
     checks: [
@@ -275,12 +275,12 @@ export const SET_3 = [
       'In On Complete the payload is the BatchJobResult, so the counts are fields of it. INFO is fine, or WARN when you want failed runs to stand out. Never write the whole result.',
   },
 
-  // ---------- lg-064 Kestrel Office Supplies: invoice files over FTP ----------
+  // ---------- lg-064 Brightmart: invoice files over FTP ----------
   {
     id: 'log-3016',
     kind: 'level',
     situation:
-      'Kestrel Office Supplies writes invoice files to a partner FTP server. The FTP Write fails with FTP:FILE_ALREADY_EXISTS, because an earlier run already sent this invoice. The flow counts it as delivered and goes on.',
+      'Brightmart writes invoice files to a partner FTP server. The FTP Write fails with FTP:FILE_ALREADY_EXISTS, because an earlier run already sent this invoice. The flow counts it as delivered and goes on.',
     answer: ['WARN'],
     explain:
       'Nothing is lost, so it is not ERROR. But the same invoice was sent twice, which is not expected. WARN lets the team count these and find the cause.',
@@ -288,7 +288,7 @@ export const SET_3 = [
   {
     id: 'log-3017',
     kind: 'choice',
-    situation: 'The Kestrel invoice flow has written an invoice file to the partner FTP folder /in/invoices. Which message is best?',
+    situation: 'The Brightmart invoice flow has written an invoice file to the partner FTP folder /in/invoices. Which message is best?',
     options: [
       'Invoice file sending invoiceId=INV-88213 fileName=INV-88213.csv folder=/in/invoices correlationId=93be0d',
       'Invoice file received invoiceId=INV-88213 fileName=INV-88213.csv folder=/in/invoices correlationId=93be0d',
@@ -302,7 +302,7 @@ export const SET_3 = [
   {
     id: 'log-3018',
     kind: 'multi',
-    situation: 'A colleague adds this line before the FTP Write in the Kestrel invoice flow, to debug a login problem. Which are problems?',
+    situation: 'A colleague adds this line before the FTP Write in the Brightmart invoice flow, to debug a login problem. Which are problems?',
     code: `<logger level="DEBUG" message="#['FTP login user=' ++ p('ftp.user') ++ ' password=' ++ p('secure::ftp.password')]" />`,
     options: [
       'DEBUG is off in production, so the password is safe',
@@ -318,7 +318,7 @@ export const SET_3 = [
     id: 'log-3019',
     kind: 'write',
     situation:
-      'Write the logger after the FTP Write of the Kestrel invoice flow has worked. vars.invoiceId and vars.fileName are set. The folder is /in/invoices.',
+      'Write the logger after the FTP Write of the Brightmart invoice flow has worked. vars.invoiceId and vars.fileName are set. The folder is /in/invoices.',
     available: ['vars.invoiceId', 'vars.fileName', "p('ftp.host')", "p('secure::ftp.password')", 'payload', 'correlationId'],
     level: ['INFO'],
     checks: [
@@ -442,12 +442,12 @@ export const SET_3 = [
       'One line per record is 50,000 lines a night, so DEBUG, or TRACE if your team keeps DEBUG for less detail. When a premium looks wrong, turn on DEBUG for this category and the line shows the price each policy got.',
   },
 
-  // ---------- lg-066 Orchard Medical Supplies: Batch Aggregator ----------
+  // ---------- lg-066 Brightmart: Batch Aggregator ----------
   {
     id: 'log-3026',
     kind: 'level',
     situation:
-      'Orchard Medical Supplies sends its catalog in chunks: a Batch Aggregator with size 500 writes each chunk to SFTP. One chunk takes 41 seconds, where chunks usually take about 1 second. The job still ends on time.',
+      'Brightmart sends its catalog in chunks: a Batch Aggregator with size 500 writes each chunk to SFTP. One chunk takes 41 seconds, where chunks usually take about 1 second. The job still ends on time.',
     answer: ['WARN'],
     explain:
       'Nothing failed, but the slow chunk is not normal. A WARN with the chunk and the duration warns you before the job starts to miss its window.',
@@ -455,7 +455,7 @@ export const SET_3 = [
   {
     id: 'log-3027',
     kind: 'choice',
-    situation: 'The Orchard Batch Aggregator has written a chunk of 500 catalog records to SFTP. Which message is best?',
+    situation: 'The Brightmart Batch Aggregator has written a chunk of 500 catalog records to SFTP. Which message is best?',
     options: [
       'Catalog chunk written records=500 durationMs=812 correlationId=17ab3e',
       'Catalog chunk written part=part-0042.csv records=500 durationMs=812 correlationId=17ab3e',
@@ -469,7 +469,7 @@ export const SET_3 = [
   {
     id: 'log-3028',
     kind: 'multi',
-    situation: 'A logger in the Orchard Batch Aggregator, size 500. The job has 120,000 records. Which are problems?',
+    situation: 'A logger in the Brightmart Batch Aggregator, size 500. The job has 120,000 records. Which are problems?',
     code: `<logger level="INFO" message="#['Chunk ' ++ write(payload, 'application/json')]" />`,
     options: [
       'The logger runs once per record, not once per chunk',
@@ -486,7 +486,7 @@ export const SET_3 = [
     id: 'log-3029',
     kind: 'write',
     situation:
-      'Write the logger in the Orchard Batch Aggregator after the SFTP Write of a chunk. payload is the array of records in the chunk. vars.partName holds the part file name.',
+      'Write the logger in the Brightmart Batch Aggregator after the SFTP Write of a chunk. payload is the array of records in the chunk. vars.partName holds the part file name.',
     available: ['sizeOf(payload)', 'vars.partName', 'payload', 'payload[0].sku', 'correlationId'],
     level: ['INFO', 'DEBUG'],
     checks: [
@@ -506,7 +506,7 @@ export const SET_3 = [
     id: 'log-3030',
     kind: 'write',
     situation:
-      'In the Orchard Batch Aggregator the SFTP Write sits in a Try. Its On Error Propagate logs and rethrows, so the 500 records of the chunk are marked failed and nobody resends them on their own. Write that logger. vars.partName is set.',
+      'In the Brightmart Batch Aggregator the SFTP Write sits in a Try. Its On Error Propagate logs and rethrows, so the 500 records of the chunk are marked failed and nobody resends them on their own. Write that logger. vars.partName is set.',
     available: ['vars.partName', 'sizeOf(payload)', 'error.errorType', 'error.description', 'payload', 'correlationId'],
     level: ['ERROR'],
     checks: [
@@ -853,12 +853,12 @@ export const SET_3 = [
       'The file name and the size come from the attributes, not from the stream. The flow can then read the file once, in its mapping.',
   },
 
-  // ---------- lg-071 Willowdene Pharmacy: nightly reconciliation ----------
+  // ---------- lg-071 Brightmart: nightly reconciliation ----------
   {
     id: 'log-3051',
     kind: 'level',
     situation:
-      'Willowdene Pharmacy loads stock moves each night. The file trailer says 18,240 records, the flow read 18,240 and loaded 18,240.',
+      'Brightmart loads stock moves each night. The file trailer says 18,240 records, the flow read 18,240 and loaded 18,240.',
     answer: ['INFO'],
     explain:
       'The counts agree, which is the normal end of the load. One INFO line with the three counts proves the night\'s data is whole.',
@@ -867,7 +867,7 @@ export const SET_3 = [
     id: 'log-3052',
     kind: 'level',
     situation:
-      'The Willowdene trailer says 18,240 records, but the file holds 18,236. The flow stops before it loads anything, and tomorrow\'s stock orders depend on this load.',
+      'The Brightmart trailer says 18,240 records, but the file holds 18,236. The flow stops before it loads anything, and tomorrow\'s stock orders depend on this load.',
     answer: ['ERROR'],
     explain:
       'Nothing was loaded and the stock orders will be wrong unless someone gets a full file. That needs a person, so ERROR.',
@@ -875,7 +875,7 @@ export const SET_3 = [
   {
     id: 'log-3053',
     kind: 'choice',
-    situation: 'The Willowdene counts do not match and the load stops. Which message is best?',
+    situation: 'The Brightmart counts do not match and the load stops. Which message is best?',
     options: [
       'Stock moves loaded with a count mismatch fileName=moves-20261112.dat expected=18240 found=18236 loaded=18236 missing=4 correlationId=7a2c91',
       'Stock moves not loaded, rows=[{"sku":"CP-4410","qty":-2,"store":"S-12"},{"sku":"CP-4411","qty":5,"store":"S-12"}]',
@@ -889,7 +889,7 @@ export const SET_3 = [
   {
     id: 'log-3054',
     kind: 'multi',
-    situation: 'Which of these belong in the reconciliation line at the end of the Willowdene nightly load?',
+    situation: 'Which of these belong in the reconciliation line at the end of the Brightmart nightly load?',
     options: [
       'The total rows loaded by all stores this month',
       'The record count the trailer promised',
@@ -905,7 +905,7 @@ export const SET_3 = [
     id: 'log-3055',
     kind: 'write',
     situation:
-      'Write the reconciliation logger at the end of a Willowdene load where loaded plus rejected equals the trailer count. vars.expectedCount, vars.readCount, vars.loadedCount and vars.rejectedCount are set.',
+      'Write the reconciliation logger at the end of a Brightmart load where loaded plus rejected equals the trailer count. vars.expectedCount, vars.readCount, vars.loadedCount and vars.rejectedCount are set.',
     available: ['vars.expectedCount', 'vars.readCount', 'vars.loadedCount', 'vars.rejectedCount', 'payload', 'correlationId'],
     level: ['INFO'],
     checks: [

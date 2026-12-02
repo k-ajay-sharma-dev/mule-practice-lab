@@ -78,7 +78,7 @@ export default {
     ),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, builds its nightly item feed inside SQL Server. A stored procedure, \`dbo.usp_generate_item_outbound(@jobId)\`, fills an outbound table and returns \`row_count\`. A Mule flow runs it at 22:00.
+Brightmart, a fictional retailer, builds its nightly item feed inside SQL Server. A stored procedure, \`dbo.usp_generate_item_outbound(@jobId)\`, fills an outbound table and returns \`row_count\`. A Mule flow runs it at 22:00.
 
 Support checks \`dbo.job_log\` (\`job_id\`, \`job_name\`, \`status\`, \`row_count\`, \`error_text\`) each morning. The DBA team gives you \`dbo.usp_job_start(@jobName)\`, which inserts a \`STARTED\` row and returns its new \`job_id\`.
 

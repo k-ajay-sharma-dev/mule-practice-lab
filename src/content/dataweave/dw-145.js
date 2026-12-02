@@ -6,7 +6,7 @@ export default {
   tags: ['strings', 'filter', 'joinBy', 'trim', 'null-handling', 'address', 'json'],
   estMinutes: 10,
   description: `
-Larkspur Mail Order prints parcel labels from its customer records. The label printer wants each address as a list of lines. Some records have no company, and many have an empty second street line. Today the labels show blank lines and stray commas.
+Brightmart prints parcel labels from its customer records. The label printer wants each address as a list of lines. Some records have no company, and many have an empty second street line. Today the labels show blank lines and stray commas.
 
 Output one object per customer, in input order, with:
 

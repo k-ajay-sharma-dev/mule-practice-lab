@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Marrow & Pine Home sends a daily reject report from Mule to its German and French buying teams. The body is HTML with a small table, and a CSV of rejects is attached. Users report broken accents in the body and the CSV, and one user could not open the attachment on a phone.
+Brightmart sends a daily reject report from Mule to its German and French buying teams. The body is HTML with a small table, and a CSV of rejects is attached. Users report broken accents in the body and the CSV, and one user could not open the attachment on a phone.
 
 **Questions**
 1. Why are accents broken, and how do you fix it?

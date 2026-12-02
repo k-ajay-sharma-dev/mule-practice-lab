@@ -121,7 +121,7 @@ export default {
   ),
   optionalSteps: [{ type: 'on-error-propagate', why: 'It only logs. Without it the error still rolls back the transaction and the request is redelivered.' }],
   description: `
-Larkfield Grocers, a fictional grocery chain, has many apps that need to email customers. Instead of each one talking to the mail relay, they put a request on the JMS queue \`EMAIL.REQUESTS\`:
+Brightmart, a fictional retailer, has many apps that need to email customers. Instead of each one talking to the mail relay, they put a request on the JMS queue \`EMAIL.REQUESTS\`:
 
 \`\`\`json
 { "requestId": "ER-90001", "template": "delivery-slot", "to": "r.hale@mail.example",

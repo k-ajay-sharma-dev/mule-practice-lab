@@ -9,7 +9,7 @@ export default {
   estMinutes: 25,
   quiz: fromLogging(["log-15031","log-15032","log-15033","log-15034","log-15035"]),
   description: `
-Marrow & Pine Home reads supplier ASNs from a mailbox. Log each email processed or rejected.
+Brightmart reads supplier ASNs from a mailbox. Log each email processed or rejected.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

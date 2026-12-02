@@ -78,7 +78,7 @@ export default {
     ]),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, sends item master data to the planning platform: every item that changed, every night. The SQL Server table \`items\` has \`item_id\`, \`description\`, \`dept\`, \`unit_cost\` and \`updated_at\`.
+Brightmart, a fictional retailer, sends item master data to the planning platform: every item that changed, every night. The SQL Server table \`items\` has \`item_id\`, \`description\`, \`dept\`, \`unit_cost\` and \`updated_at\`.
 
 The platform collects files from an **Azure File Share**, folder \`outbound/items\`. On the integration host the share is mounted over SMB at \`/mnt/plan-share\`. The platform polls the folder every few minutes and takes any file that matches \`ITEM_*.csv\`.
 

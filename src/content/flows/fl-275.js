@@ -72,7 +72,7 @@ export default {
     ]),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, gets a **store grade** for each store from the planning platform (A, B or C, used to size the shelves). The platform writes a full snapshot to an **Azure File Share** each night, folder \`outbound/grades\`, named \`STORE_GRADES_<yyyyMMdd>.csv\`:
+Brightmart, a fictional retailer, gets a **store grade** for each store from the planning platform (A, B or C, used to size the shelves). The platform writes a full snapshot to an **Azure File Share** each night, folder \`outbound/grades\`, named \`STORE_GRADES_<yyyyMMdd>.csv\`:
 
 \`\`\`
 store,grade
@@ -80,7 +80,7 @@ store,grade
 0102,A
 \`\`\`
 
-Brindle's Mule runtime for this job runs **on premises** on a Linux host that mounts the share over SMB at \`/mnt/planning\`. CloudHub cannot mount SMB shares, which is why this job runs on that host.
+Brightmart's Mule runtime for this job runs **on premises** on a Linux host that mounts the share over SMB at \`/mnt/planning\`. CloudHub cannot mount SMB shares, which is why this job runs on that host.
 
 The grades go to \`dbo.store_grade\` (\`store\`, \`grade\`) in SQL Server. The job runs at 06:00. After a long weekend outage, three snapshots were waiting. The old job loaded them one by one, in the order the file system listed them, and Tuesday ended with Saturday's grades.
 

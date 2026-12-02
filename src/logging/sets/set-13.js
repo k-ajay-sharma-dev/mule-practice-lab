@@ -14,11 +14,11 @@ const fileLabel = { must: /file(Name)?\s*"?\s*[=:]/i, say: 'Label the file name,
 const noKey = { not: /privateKey|passphrase|vars\.password/i, say: 'Do not log the private key, the passphrase or a password.' }
 
 export const SET_13 = [
-  // ---------- lg-161 Larkfield Grocers: polling the share ----------
+  // ---------- lg-161 Brightmart: polling the share ----------
   {
     id: 'log-13001',
     kind: 'level',
-    situation: 'Larkfield Grocers polls a file share every 5 minutes for store sales files. This poll found 12 new files.',
+    situation: 'Brightmart polls a file share every 5 minutes for store sales files. This poll found 12 new files.',
     answer: ['INFO'],
     explain: 'A poll that finds work is worth one INFO line. Empty polls belong at DEBUG.',
   },
@@ -26,7 +26,7 @@ export const SET_13 = [
     id: 'log-13002',
     kind: 'choice',
     situation:
-      'Larkfield polls a file share every 5 minutes. Over weeks the polls grew slower, because processed files are never moved out of /inbound/sales. This poll listed 9,400 entries and found 12 new. Which line would have shown the cause?',
+      'Brightmart polls a file share every 5 minutes. Over weeks the polls grew slower, because processed files are never moved out of /inbound/sales. This poll listed 9,400 entries and found 12 new. Which line would have shown the cause?',
     options: [
       'Share polled share=store-files directory=/inbound/sales found=12 durationMs=8400',
       'Share polled share=store-files listed=9400 found=12 durationMs=8400 files=sales_S001.csv,…',
@@ -39,7 +39,7 @@ export const SET_13 = [
   {
     id: 'log-13003',
     kind: 'multi',
-    situation: 'The Larkfield poll is slower each week. Which facts on the poll line would show why?',
+    situation: 'The Brightmart poll is slower each week. Which facts on the poll line would show why?',
     options: [
       'The poll interval',
       'How many entries were listed in total',
@@ -54,7 +54,7 @@ export const SET_13 = [
     id: 'log-13004',
     kind: 'write',
     situation:
-      'A Larkfield poll found new files. vars.share, vars.directory, vars.listed, vars.found and vars.durationMs hold the facts. Write the line.',
+      'A Brightmart poll found new files. vars.share, vars.directory, vars.listed, vars.found and vars.durationMs hold the facts. Write the line.',
     available: ['vars.share', 'vars.directory', 'vars.listed', 'vars.found', 'vars.durationMs', 'vars.sasToken', 'payload'],
     level: ['INFO'],
     checks: [
@@ -79,7 +79,7 @@ export const SET_13 = [
     id: 'log-13005',
     kind: 'write',
     situation:
-      'A Larkfield file was skipped because its size was still changing between two checks. vars.fileName and vars.sizeBytes hold the facts. It will be checked again on the next poll. Write the line.',
+      'A Brightmart file was skipped because its size was still changing between two checks. vars.fileName and vars.sizeBytes hold the facts. It will be checked again on the next poll. Write the line.',
     available: ['vars.fileName', 'vars.sizeBytes', 'payload'],
     level: ['DEBUG', 'INFO'],
     checks: [
@@ -97,11 +97,11 @@ export const SET_13 = [
     explain: 'If a file is skipped for hours, this line shows the sender never finished it.',
   },
 
-  // ---------- lg-162 Larkfield Grocers: loading a file from the share ----------
+  // ---------- lg-162 Brightmart: loading a file from the share ----------
   {
     id: 'log-13006',
     kind: 'level',
-    situation: 'A Larkfield sales file loaded into staging. All rows passed and the trailer count matched.',
+    situation: 'A Brightmart sales file loaded into staging. All rows passed and the trailer count matched.',
     answer: ['INFO'],
     explain: 'A normal finished file gets one INFO line.',
   },
@@ -109,7 +109,7 @@ export const SET_13 = [
     id: 'log-13007',
     kind: 'choice',
     situation:
-      'A Larkfield sales file loaded into staging. Its trailer says 2,412 rows and all 2,412 passed. Which line lets anyone check the load was complete?',
+      'A Brightmart sales file loaded into staging. Its trailer says 2,412 rows and all 2,412 passed. Which line lets anyone check the load was complete?',
     options: [
       'File loaded file=sales_S041_20261118.csv rows=2412 rejected=0 durationMs=1900 sizeBytes=184220',
       'File loaded file=sales_S041_20261118.csv rows=2412 trailerRows=2412 rejected=0 durationMs=1900 next=move to /error',
@@ -122,7 +122,7 @@ export const SET_13 = [
   {
     id: 'log-13008',
     kind: 'multi',
-    situation: 'Which facts on the load line prove a Larkfield file was loaded completely?',
+    situation: 'Which facts on the load line prove a Brightmart file was loaded completely?',
     options: [
       'Rows read',
       'The file size in bytes',
@@ -137,7 +137,7 @@ export const SET_13 = [
     id: 'log-13009',
     kind: 'write',
     situation:
-      'A Larkfield file loaded. vars.fileName, vars.rows, vars.trailerRows, vars.rejected and vars.durationMs hold the facts. Write the line.',
+      'A Brightmart file loaded. vars.fileName, vars.rows, vars.trailerRows, vars.rejected and vars.durationMs hold the facts. Write the line.',
     available: ['vars.fileName', 'vars.rows', 'vars.trailerRows', 'vars.rejected', 'vars.durationMs', 'payload'],
     level: ['INFO'],
     checks: [
@@ -161,7 +161,7 @@ export const SET_13 = [
     id: 'log-13010',
     kind: 'write',
     situation:
-      'A Larkfield file has fewer rows than its trailer says. It is moved to the error folder and not loaded. vars.fileName, vars.rows and vars.trailerRows hold the facts. Write the line.',
+      'A Brightmart file has fewer rows than its trailer says. It is moved to the error folder and not loaded. vars.fileName, vars.rows and vars.trailerRows hold the facts. Write the line.',
     available: ['vars.fileName', 'vars.rows', 'vars.trailerRows', 'payload'],
     level: ['ERROR', 'WARN'],
     checks: [
@@ -181,7 +181,7 @@ export const SET_13 = [
     explain: 'A store’s sales are missing until someone acts, so ERROR.',
   },
 
-  // ---------- lg-163 Larkfield Grocers: control files for plan sets ----------
+  // ---------- lg-163 Brightmart: control files for plan sets ----------
   {
     id: 'log-13011',
     kind: 'level',
@@ -207,7 +207,7 @@ export const SET_13 = [
   {
     id: 'log-13013',
     kind: 'multi',
-    situation: 'Which Larkfield control file checks deserve a line when they fail?',
+    situation: 'Which Brightmart control file checks deserve a line when they fail?',
     options: [
       'A file named in the control file is missing',
       'A control file that arrived before its plan files',
@@ -222,7 +222,7 @@ export const SET_13 = [
     id: 'log-13014',
     kind: 'write',
     situation:
-      'A Larkfield plan set is still incomplete. vars.controlFile, vars.expected and vars.present hold the facts. Write the line.',
+      'A Brightmart plan set is still incomplete. vars.controlFile, vars.expected and vars.present hold the facts. Write the line.',
     available: ['vars.controlFile', 'vars.expected', 'vars.present', 'payload'],
     level: ['INFO', 'WARN'],
     checks: [
@@ -245,7 +245,7 @@ export const SET_13 = [
     id: 'log-13015',
     kind: 'write',
     situation:
-      'The cut off passed and the Larkfield plan set is still incomplete. Stores keep yesterday’s plan. vars.controlFile, vars.expected, vars.present and vars.missing hold the facts. Write the line.',
+      'The cut off passed and the Brightmart plan set is still incomplete. Stores keep yesterday’s plan. vars.controlFile, vars.expected, vars.present and vars.missing hold the facts. Write the line.',
     available: ['vars.controlFile', 'vars.expected', 'vars.present', 'vars.missing', 'payload'],
     level: ['ERROR'],
     checks: [
@@ -266,11 +266,11 @@ export const SET_13 = [
     explain: 'The missing names tell the planning team exactly what to resend.',
   },
 
-  // ---------- lg-164 Larkfield Grocers: moves, locks and the error folder ----------
+  // ---------- lg-164 Brightmart: moves, locks and the error folder ----------
   {
     id: 'log-13016',
     kind: 'level',
-    situation: 'After loading, a Larkfield file could not be moved to processed because another program holds it open. The file may be loaded again.',
+    situation: 'After loading, a Brightmart file could not be moved to processed because another program holds it open. The file may be loaded again.',
     answer: ['ERROR', 'WARN'],
     explain: 'A failed move can lead to a repeat load. ERROR if loads are not idempotent, WARN if they are.',
   },
@@ -278,7 +278,7 @@ export const SET_13 = [
     id: 'log-13017',
     kind: 'choice',
     situation:
-      'After loading, a Larkfield file could not be moved to /processed. The share answered 409 SharingViolation because another program holds the file open. Which line best records it?',
+      'After loading, a Brightmart file could not be moved to /processed. The share answered 409 SharingViolation because another program holds the file open. Which line best records it?',
     options: [
       'Move failed file=plan_S412.txt from=/inbound to=/processed status=409 reason=Conflict',
       'Move failed file=plan_S412.txt status=409 code=SharingViolation next=load again',
@@ -291,7 +291,7 @@ export const SET_13 = [
   {
     id: 'log-13018',
     kind: 'multi',
-    situation: 'A Larkfield file must be handled once, even when a move fails. Which lines help prove it?',
+    situation: 'A Brightmart file must be handled once, even when a move fails. Which lines help prove it?',
     options: [
       'Claimed, when moved to the working folder',
       'Each row inserted',
@@ -306,7 +306,7 @@ export const SET_13 = [
     id: 'log-13019',
     kind: 'write',
     situation:
-      'A Larkfield move failed. vars.fileName, vars.from, vars.to, vars.statusCode and vars.errorCode hold the facts. Write the line.',
+      'A Brightmart move failed. vars.fileName, vars.from, vars.to, vars.statusCode and vars.errorCode hold the facts. Write the line.',
     available: ['vars.fileName', 'vars.from', 'vars.to', 'vars.statusCode', 'vars.errorCode', 'payload'],
     level: ['ERROR', 'WARN'],
     checks: [
@@ -330,7 +330,7 @@ export const SET_13 = [
     id: 'log-13020',
     kind: 'write',
     situation:
-      'A Larkfield file failed validation and was moved to the error folder. vars.fileName, vars.reason and vars.target hold the facts. Write the line.',
+      'A Brightmart file failed validation and was moved to the error folder. vars.fileName, vars.reason and vars.target hold the facts. Write the line.',
     available: ['vars.fileName', 'vars.reason', 'vars.target', 'payload'],
     level: ['WARN', 'ERROR'],
     checks: [
@@ -348,7 +348,7 @@ export const SET_13 = [
     explain: 'The reason lets the sender fix and resend.',
   },
 
-  // ---------- lg-165 Larkfield Grocers: writing exports to the share ----------
+  // ---------- lg-165 Brightmart: writing exports to the share ----------
   {
     id: 'log-13021',
     kind: 'level',
@@ -360,12 +360,12 @@ export const SET_13 = [
     id: 'log-13022',
     kind: 'choice',
     situation:
-      'A 3 GB Larkfield export to the planning share finished after one range retry and was renamed to its final name. The receiver will compare rows with what it reads. Which line best records it?',
+      'A 3 GB Brightmart export to the planning share finished after one range retry and was renamed to its final name. The receiver will compare rows with what it reads. Which line best records it?',
     options: [
       'Export written share=planning file=sales_history.csv sizeBytes=3221225472 rows=41200331 rangeRetries=1 durationMs=842000',
       'Export written share=planning file=sales_history.csv.tmp sizeBytes=3221225472 rows=41200331 rangeRetries=1 next=rename',
       'Export written share=planning file=sales_history.csv sizeBytes=3221225472 rangeRetries=1 durationMs=842000 ranges=768',
-      'Export written url=https://larkfield.file.core.windows.net/planning/sales_history.csv?sv=…&sig=… rows=41200331',
+      'Export written url=https://brightmart.file.core.windows.net/planning/sales_history.csv?sv=…&sig=… rows=41200331',
     ],
     answer: 0,
     explain: 'The final name, size, rows, retries and duration let the receiver compare what it reads. The temp name with next=rename describes a step that already happened, since the file was renamed. Without the row count the receiver cannot compare rows. The signed URL leaks access to the share.',
@@ -373,7 +373,7 @@ export const SET_13 = [
   {
     id: 'log-13023',
     kind: 'multi',
-    situation: 'Which steps of a safe Larkfield export to the share deserve a line?',
+    situation: 'Which steps of a safe Brightmart export to the share deserve a line?',
     options: [
       'Writing started under a temp name',
       'A range retried',
@@ -388,7 +388,7 @@ export const SET_13 = [
     id: 'log-13024',
     kind: 'write',
     situation:
-      'A Larkfield export finished and was renamed to its final name. vars.share, vars.fileName, vars.sizeBytes, vars.rows and vars.durationMs hold the facts. Write the line.',
+      'A Brightmart export finished and was renamed to its final name. vars.share, vars.fileName, vars.sizeBytes, vars.rows and vars.durationMs hold the facts. Write the line.',
     available: ['vars.share', 'vars.fileName', 'vars.sizeBytes', 'vars.rows', 'vars.durationMs', 'vars.shareUrl', 'payload'],
     level: ['INFO'],
     checks: [
@@ -413,7 +413,7 @@ export const SET_13 = [
     id: 'log-13025',
     kind: 'write',
     situation:
-      'A Larkfield export gave up after range retries. The temp file was deleted and the export must be run again. vars.fileName and vars.offset hold the facts. Write the line, with the error and what happens next.',
+      'A Brightmart export gave up after range retries. The temp file was deleted and the export must be run again. vars.fileName and vars.offset hold the facts. Write the line, with the error and what happens next.',
     available: ['vars.fileName', 'vars.offset', 'error.errorType', 'error.description', 'vars.sasToken', 'payload'],
     level: ['ERROR'],
     checks: [
@@ -434,11 +434,11 @@ export const SET_13 = [
     explain: 'The next field tells the receiver no broken file was left behind.',
   },
 
-  // ---------- lg-166 Brindle Outdoor: SFTP connections ----------
+  // ---------- lg-166 Brightmart: SFTP connections ----------
   {
     id: 'log-13026',
     kind: 'level',
-    situation: 'Brindle Outdoor could not connect to a partner SFTP server. The reconnection strategy will try again in 30 seconds.',
+    situation: 'Brightmart could not connect to a partner SFTP server. The reconnection strategy will try again in 30 seconds.',
     answer: ['WARN'],
     explain: 'A retry is coming. WARN, and ERROR if all retries fail.',
   },
@@ -446,12 +446,12 @@ export const SET_13 = [
     id: 'log-13027',
     kind: 'choice',
     situation:
-      'Brindle Outdoor could not connect to a partner SFTP server. The reconnection strategy will try again in 30 seconds. Last month a changed host key caused the same symptom. Which line best records it?',
+      'Brightmart could not connect to a partner SFTP server. The reconnection strategy will try again in 30 seconds. Last month a changed host key caused the same symptom. Which line best records it?',
     options: [
-      'SFTP connect failed partner=northwind host=sftp.northwind.example port=22 user=brindle-int attempt=1 next=retry in 30s elapsedMs=30012',
-      'SFTP connect failed partner=northwind host=sftp.northwind.example port=22 user=brindle-int errorType=SFTP:CONNECTIVITY next=given up',
-      'SFTP connect failed partner=northwind host=sftp.northwind.example port=22 user=brindle-int errorType=SFTP:CONNECTIVITY attempt=1 next=retry in 30s',
-      'SFTP connect failed partner=northwind host=sftp.northwind.example port=22 user=brindle-int errorType=SFTP:CONNECTIVITY cause=host key changed',
+      'SFTP connect failed partner=northwind host=sftp.northwind.example port=22 user=brightmart-int attempt=1 next=retry in 30s elapsedMs=30012',
+      'SFTP connect failed partner=northwind host=sftp.northwind.example port=22 user=brightmart-int errorType=SFTP:CONNECTIVITY next=given up',
+      'SFTP connect failed partner=northwind host=sftp.northwind.example port=22 user=brightmart-int errorType=SFTP:CONNECTIVITY attempt=1 next=retry in 30s',
+      'SFTP connect failed partner=northwind host=sftp.northwind.example port=22 user=brightmart-int errorType=SFTP:CONNECTIVITY cause=host key changed',
     ],
     answer: 2,
     explain: 'Host, user, error type, attempt and next step say what failed and that a retry follows. Without the error type a changed host key looks like any other failure. next=given up is wrong, since the strategy retries in 30 seconds. cause=host key changed states last month\'s cause as a fact; nothing in this failure shows it, and a wrong cause sends support to the wrong owner.',
@@ -460,7 +460,7 @@ export const SET_13 = [
     id: 'log-13028',
     kind: 'multi',
     situation:
-      'Which Brindle SFTP failures point to different owners, so the error type and description are worth logging?',
+      'Which Brightmart SFTP failures point to different owners, so the error type and description are worth logging?',
     options: [
       'Host key changed',
       'A listing that returned zero files',
@@ -475,7 +475,7 @@ export const SET_13 = [
     id: 'log-13029',
     kind: 'write',
     situation:
-      'A Brindle SFTP connection failed. vars.partner, vars.host, vars.user and vars.attempt hold the facts. A retry follows. Write the line, with the error and what happens next.',
+      'A Brightmart SFTP connection failed. vars.partner, vars.host, vars.user and vars.attempt hold the facts. A retry follows. Write the line, with the error and what happens next.',
     available: ['vars.partner', 'vars.host', 'vars.user', 'vars.attempt', 'vars.password', 'vars.privateKey', 'error.errorType', 'error.description'],
     level: ['WARN'],
     checks: [
@@ -501,7 +501,7 @@ export const SET_13 = [
     id: 'log-13030',
     kind: 'write',
     situation:
-      'A Brindle connection was refused because the server host key changed. Nothing is sent until the new key is verified. vars.partner, vars.host and vars.fingerprint hold the facts. Write the line, with what happens next.',
+      'A Brightmart connection was refused because the server host key changed. Nothing is sent until the new key is verified. vars.partner, vars.host and vars.fingerprint hold the facts. Write the line, with what happens next.',
     available: ['vars.partner', 'vars.host', 'vars.fingerprint', 'vars.privateKey', 'error.errorType', 'error.description'],
     level: ['ERROR'],
     checks: [
@@ -521,7 +521,7 @@ export const SET_13 = [
     explain: 'The fingerprint is public and lets you compare with what the partner sends.',
   },
 
-  // ---------- lg-167 Brindle Outdoor: the SFTP listener ----------
+  // ---------- lg-167 Brightmart: the SFTP listener ----------
   {
     id: 'log-13031',
     kind: 'level',
@@ -533,9 +533,9 @@ export const SET_13 = [
     id: 'log-13032',
     kind: 'choice',
     situation:
-      'Brindle runs its SFTP listener on a two node cluster, and only one node should poll. Some store files are processed twice. Which pick line helps prove whether both nodes poll?',
+      'Brightmart runs its SFTP listener on a two node cluster, and only one node should poll. Some store files are processed twice. Which pick line helps prove whether both nodes poll?',
     options: [
-      'File picked partner=store-041 path=/in/rcv_S041_20261118.csv sizeBytes=241800 app=brindle-sftp',
+      'File picked partner=store-041 path=/in/rcv_S041_20261118.csv sizeBytes=241800 app=brightmart-sftp',
       'File picked partner=store-041 path=/in/rcv_S041_20261118.csv sizeBytes=241800 thread=io.12',
       'File picked partner=store-041 path=/in/rcv_S041_20261118.csv sizeBytes=241800 node=mule-node-1',
       'File picked partner=store-041 path=/in/rcv_S041_20261118.csv node=mule-node-1 content=S041,…',
@@ -546,7 +546,7 @@ export const SET_13 = [
   {
     id: 'log-13033',
     kind: 'multi',
-    situation: 'Files are processed twice in the Brindle cluster. Which facts on the pick line help prove it?',
+    situation: 'Files are processed twice in the Brightmart cluster. Which facts on the pick line help prove it?',
     options: [
       'The node name',
       'The correlation ID',
@@ -561,7 +561,7 @@ export const SET_13 = [
     id: 'log-13034',
     kind: 'write',
     situation:
-      'A Brindle file was picked. vars.partner, attributes.path, attributes.size and vars.node hold the facts. Write the line.',
+      'A Brightmart file was picked. vars.partner, attributes.path, attributes.size and vars.node hold the facts. Write the line.',
     available: ['vars.partner', 'attributes.path', 'attributes.size', 'vars.node', 'payload'],
     level: ['INFO'],
     checks: [
@@ -583,7 +583,7 @@ export const SET_13 = [
     id: 'log-13035',
     kind: 'write',
     situation:
-      'A Brindle file was skipped because the same name and checksum were loaded before. vars.fileName, vars.checksum and vars.firstLoadedAt hold the facts. Write the line.',
+      'A Brightmart file was skipped because the same name and checksum were loaded before. vars.fileName, vars.checksum and vars.firstLoadedAt hold the facts. Write the line.',
     available: ['vars.fileName', 'vars.checksum', 'vars.firstLoadedAt', 'payload'],
     level: ['WARN', 'INFO'],
     checks: [
@@ -602,11 +602,11 @@ export const SET_13 = [
     explain: 'firstLoadedAt helps the sender see they resent an old file.',
   },
 
-  // ---------- lg-168 Brindle Outdoor: outbound uploads to the planning platform ----------
+  // ---------- lg-168 Brightmart: outbound uploads to the planning platform ----------
   {
     id: 'log-13036',
     kind: 'level',
-    situation: 'Brindle uploaded the nightly item file to the planning platform and renamed it from .tmp to its final name.',
+    situation: 'Brightmart uploaded the nightly item file to the planning platform and renamed it from .tmp to its final name.',
     answer: ['INFO'],
     explain: 'A finished upload is normal, one INFO line.',
   },
@@ -614,7 +614,7 @@ export const SET_13 = [
     id: 'log-13037',
     kind: 'choice',
     situation:
-      'Brindle uploads a nightly item delta to the planning platform, which applies deltas in sequence order. The file is written under a temp name and renamed when complete. Which line best records the finished upload?',
+      'Brightmart uploads a nightly item delta to the planning platform, which applies deltas in sequence order. The file is written under a temp name and renamed when complete. Which line best records the finished upload?',
     options: [
       'File uploaded partner=planning-platform path=/to-planning/items_20261118_0412.txt sizeBytes=812000000 rows=58210 durationMs=410000',
       'File uploaded partner=planning-platform path=/to-planning/items_20261118_0412.txt sizeBytes=812000000 seq=412 durationMs=410000',
@@ -628,7 +628,7 @@ export const SET_13 = [
     id: 'log-13038',
     kind: 'multi',
     situation:
-      'The planning platform says the 0412 delta from Brindle is incomplete. Which facts on your upload line help settle it?',
+      'The planning platform says the 0412 delta from Brightmart is incomplete. Which facts on your upload line help settle it?',
     options: [
       'The size you sent',
       'The upload speed in MB per second',
@@ -643,7 +643,7 @@ export const SET_13 = [
     id: 'log-13039',
     kind: 'write',
     situation:
-      'A Brindle upload finished. vars.partner, vars.path, vars.sizeBytes, vars.rows, vars.seq and vars.durationMs hold the facts. Write the line.',
+      'A Brightmart upload finished. vars.partner, vars.path, vars.sizeBytes, vars.rows, vars.seq and vars.durationMs hold the facts. Write the line.',
     available: ['vars.partner', 'vars.path', 'vars.sizeBytes', 'vars.rows', 'vars.seq', 'vars.durationMs', 'payload'],
     level: ['INFO'],
     checks: [
@@ -668,7 +668,7 @@ export const SET_13 = [
     id: 'log-13040',
     kind: 'write',
     situation:
-      'A Brindle upload failed and the temp file was removed. The file will be sent again in the next run. vars.partner, vars.path and vars.seq hold the facts. Write the line, with the error and what happens next.',
+      'A Brightmart upload failed and the temp file was removed. The file will be sent again in the next run. vars.partner, vars.path and vars.seq hold the facts. Write the line, with the error and what happens next.',
     available: ['vars.partner', 'vars.path', 'vars.seq', 'error.errorType', 'error.description', 'payload'],
     level: ['ERROR', 'WARN'],
     checks: [
@@ -689,7 +689,7 @@ export const SET_13 = [
     explain: 'The sequence tells the receiver a gap is coming and why.',
   },
 
-  // ---------- lg-169 Brindle Outdoor: plans back from the planning platform ----------
+  // ---------- lg-169 Brightmart: plans back from the planning platform ----------
   {
     id: 'log-13041',
     kind: 'level',
@@ -701,7 +701,7 @@ export const SET_13 = [
     id: 'log-13042',
     kind: 'choice',
     situation:
-      'A plan file loaded into the Brindle store database: 48,000 rows, 47,997 merged and 3 rejected. Each run also writes a row to the job log table. Which line best records the load?',
+      'A plan file loaded into the Brightmart store database: 48,000 rows, 47,997 merged and 3 rejected. Each run also writes a row to the job log table. Which line best records the load?',
     options: [
       'Plan loaded file=orders_20261118.csv rows=48000 merged=47997 rejected=3 durationMs=190000 runAt=02:10',
       'Plan loaded file=orders_20261118.csv rows=48000 merged=47997 rejected=3 jobId=J-5521 durationMs=190000',
@@ -714,7 +714,7 @@ export const SET_13 = [
   {
     id: 'log-13043',
     kind: 'multi',
-    situation: 'Which facts belong on a Brindle rejected plan row line?',
+    situation: 'Which facts belong on a Brightmart rejected plan row line?',
     options: [
       'The line number in the file',
       'The whole row of 40 fields',
@@ -729,7 +729,7 @@ export const SET_13 = [
     id: 'log-13044',
     kind: 'write',
     situation:
-      'A Brindle plan file loaded. vars.fileName, vars.rows, vars.merged, vars.rejected, vars.jobId and vars.durationMs hold the facts. Write the line.',
+      'A Brightmart plan file loaded. vars.fileName, vars.rows, vars.merged, vars.rejected, vars.jobId and vars.durationMs hold the facts. Write the line.',
     available: ['vars.fileName', 'vars.rows', 'vars.merged', 'vars.rejected', 'vars.jobId', 'vars.durationMs', 'payload'],
     level: ['INFO'],
     checks: [
@@ -754,7 +754,7 @@ export const SET_13 = [
     id: 'log-13045',
     kind: 'write',
     situation:
-      'A Brindle plan row was rejected. vars.lineNo, vars.store, vars.item and vars.reason hold the facts. It goes to the reject table. Write the line, with what happens next.',
+      'A Brightmart plan row was rejected. vars.lineNo, vars.store, vars.item and vars.reason hold the facts. It goes to the reject table. Write the line, with what happens next.',
     available: ['vars.lineNo', 'vars.store', 'vars.item', 'vars.reason', 'payload'],
     level: ['WARN'],
     checks: [
@@ -775,11 +775,11 @@ export const SET_13 = [
     explain: 'The planning team can fix the row from these facts alone.',
   },
 
-  // ---------- lg-170 Brindle Outdoor: PGP and secure transfer ----------
+  // ---------- lg-170 Brightmart: PGP and secure transfer ----------
   {
     id: 'log-13046',
     kind: 'level',
-    situation: 'Brindle encrypted the payment file with the bank’s public key and uploaded it.',
+    situation: 'Brightmart encrypted the payment file with the bank’s public key and uploaded it.',
     answer: ['INFO'],
     explain: 'A normal, important event. One INFO line with the key ID.',
   },
@@ -787,7 +787,7 @@ export const SET_13 = [
     id: 'log-13047',
     kind: 'choice',
     situation:
-      'Brindle encrypted the payment file with the bank’s public key and uploaded it. If the bank cannot decrypt it, support must know which key was used. Which line best records the upload?',
+      'Brightmart encrypted the payment file with the bank’s public key and uploaded it. If the bank cannot decrypt it, support must know which key was used. Which line best records the upload?',
     options: [
       'Encrypted file uploaded partner=bank path=/in/pay_20261118.pgp payments=1240 cipher=AES256 sizeBytes=812400',
       'Encrypted file uploaded partner=bank path=/in/pay_20261118.pgp recipientKeyId=0xE5F6A7B8 firstAccount=20-00-00 12345678',
@@ -800,7 +800,7 @@ export const SET_13 = [
   {
     id: 'log-13048',
     kind: 'multi',
-    situation: 'Which of these must never appear in the Brindle payment upload logs?',
+    situation: 'Which of these must never appear in the Brightmart payment upload logs?',
     options: [
       'The number of payments in the file',
       'The private key or its passphrase',
@@ -815,7 +815,7 @@ export const SET_13 = [
     id: 'log-13049',
     kind: 'write',
     situation:
-      'A Brindle payment file was encrypted and uploaded. vars.partner, vars.path, vars.keyId and vars.payments hold the facts. Write the line.',
+      'A Brightmart payment file was encrypted and uploaded. vars.partner, vars.path, vars.keyId and vars.payments hold the facts. Write the line.',
     available: ['vars.partner', 'vars.path', 'vars.keyId', 'vars.payments', 'vars.passphrase', 'vars.privateKey', 'payload'],
     level: ['INFO'],
     checks: [

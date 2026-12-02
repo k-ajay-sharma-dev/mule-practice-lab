@@ -58,9 +58,9 @@ export default {
     },
   },
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, counts stock in its stores twice a year. Staff scan shelves with **handhelds**, and each handheld uploads a count file per aisle. The planning platform picks the files up from an **Azure File Share**.
+Brightmart, a fictional retailer, counts stock in its stores twice a year. Staff scan shelves with **handhelds**, and each handheld uploads a count file per aisle. The planning platform picks the files up from an **Azure File Share**.
 
-Brindle's runtime on CloudHub cannot mount the share over SMB. A small **share writer** API runs on an on premises server that mounts it. Today the handhelds call that API directly. Its server is patched at night, which is exactly when stores count, and the handhelds show "upload failed" and staff scan the aisle again.
+Brightmart's runtime on CloudHub cannot mount the share over SMB. A small **share writer** API runs on an on premises server that mounts it. Today the handhelds call that API directly. Its server is patched at night, which is exactly when stores count, and the handhelds show "upload failed" and staff scan the aisle again.
 
 **Numbers**
 - About **2 count files a second** on a count night.

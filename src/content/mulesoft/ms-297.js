@@ -81,7 +81,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers extracts daily sales and on hand stock from SQL Server for the planning platform. The extract blocked store updates, so a developer added \`WITH (NOLOCK)\` to every query. Since then, the platform sometimes reports sales totals that do not match the store system, and once a store had two rows for the same item.
+Brightmart extracts daily sales and on hand stock from SQL Server for the planning platform. The extract blocked store updates, so a developer added \`WITH (NOLOCK)\` to every query. Since then, the platform sometimes reports sales totals that do not match the store system, and once a store had two rows for the same item.
 
 **Questions**
 1. What isolation level is in play, and why did the extract block?

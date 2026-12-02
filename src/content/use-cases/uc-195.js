@@ -66,7 +66,7 @@ export default {
     },
   },
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, runs an inbound adapter that loads documents from the planning platform into the merchandising **Oracle** database. After each job the business wants an email: how many lines loaded, how many were rejected.
+Brightmart, a fictional retailer, runs an inbound adapter that loads documents from the planning platform into the merchandising **Oracle** database. After each job the business wants an email: how many lines loaded, how many were rejected.
 
 The first version sent the email at the end of each job, in the adapter. When the **mail relay** was down for an hour of maintenance, every job failed at its last step, the notifications went round the queue, and documents were loaded again and again.
 

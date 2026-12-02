@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers loads supplier item files into Oracle staging tables. Rejected rows go to a reject table. Each run emails the buying team a CSV of all rejects. Some runs reject tens of thousands of rows and the mail bounces. When it does arrive, the team cannot see what to fix first.
+Brightmart loads supplier item files into Oracle staging tables. Rejected rows go to a reject table. Each run emails the buying team a CSV of all rejects. Some runs reject tens of thousands of rows and the mail bounces. When it does arrive, the team cannot see what to fix first.
 
 **Questions**
 1. Why do some reports bounce?

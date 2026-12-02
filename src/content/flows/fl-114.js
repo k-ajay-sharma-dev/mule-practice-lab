@@ -83,7 +83,7 @@ export default {
     ]),
     flow('send-welcome-email', source('vm-listener', { queueName: 'welcome-emails' }), [
       step('logger', { level: 'INFO', message: '#["Sending welcome email to " ++ payload.email]' }),
-      step('email-send', { toAddresses: '#[payload.email]', subject: 'Welcome to Northwind Outdoor', content: '#["Hello " ++ payload.firstName]', contentType: 'text/plain' }),
+      step('email-send', { toAddresses: '#[payload.email]', subject: 'Welcome to Brightmart', content: '#["Hello " ++ payload.firstName]', contentType: 'text/plain' }),
     ]),
   ),
   description: `

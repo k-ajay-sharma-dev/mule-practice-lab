@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'sftp', 'planning-platform', 'replenishment-plans', 'pipe-delimited', 'header-trailer', 'groupBy', 'text/plain'],
   estMinutes: 30,
   description: `
-Brindle Outdoor gets a replenishment plan back from the planning platform each morning, as a pipe delimited file on SFTP. The warehouse system wants one file per store. Mule reads the plan, checks it, and builds the store files.
+Brightmart gets a replenishment plan back from the planning platform each morning, as a pipe delimited file on SFTP. The warehouse system wants one file per store. Mule reads the plan, checks it, and builds the store files.
 
 The plan has three record types:
 

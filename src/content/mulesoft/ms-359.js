@@ -81,7 +81,7 @@ export default {
     },
   ],
   description: `
-Fenwick Supply receives a weekly inventory snapshot from a supplier. It used to be 300 MB. This week it was 1.5 GB, and the worker crashed with OutOfMemoryError. The flow reads the file, logs it at debug level, validates rows in DataWeave, and sends the content to a Scatter Gather that stores a copy and runs the load.
+Brightmart receives a weekly inventory snapshot from a supplier. It used to be 300 MB. This week it was 1.5 GB, and the worker crashed with OutOfMemoryError. The flow reads the file, logs it at debug level, validates rows in DataWeave, and sends the content to a Scatter Gather that stores a copy and runs the load.
 
 **Questions**
 1. What do you check first?

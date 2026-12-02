@@ -71,7 +71,7 @@ export default {
     },
   },
   description: `
-Larkfield Grocers, a fictional grocery chain, gets store allocations from the planning platform after each planning run. The platform writes allocation files to **its FTP server**. Each allocation must reach the **WMS**, which reserves the stock and builds the picks.
+Brightmart, a fictional retailer, gets store allocations from the planning platform after each planning run. The platform writes allocation files to **its FTP server**. Each allocation must reach the **WMS**, which reserves the stock and builds the picks.
 
 The old job downloaded a file and called the WMS line by line. During the WMS's monthly maintenance it failed halfway, and nobody could tell which lines had arrived.
 

@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'azure-file-share', 'planning-platform', 'control-files', 'file-names', 'dynamic-keys', 'multiple-inputs', 'json'],
   estMinutes: 35,
   description: `
-Marrow & Pine Home stores write inventory files to an Azure file share for the planning platform. Each store first writes a data file named \`INV_<store>_<yyyyMMdd>_<seq>.dat\`, for example \`INV_S0412_20261117_003.dat\`, where the store is \`S\` and four digits and the sequence has three digits. When the data file is complete, the store writes a control file with the same name and the \`.ctl\` extension. The control file holds \`records=N;bytes=N\`.
+Brightmart stores write inventory files to an Azure file share for the planning platform. Each store first writes a data file named \`INV_<store>_<yyyyMMdd>_<seq>.dat\`, for example \`INV_S0412_20261117_003.dat\`, where the store is \`S\` and four digits and the sequence has three digits. When the data file is complete, the store writes a control file with the same name and the \`.ctl\` extension. The control file holds \`records=N;bytes=N\`.
 
 A Mule poller lists the share and reads every control file. Decide what to do with each file.
 

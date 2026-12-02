@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'azure-file-share', 'rest-api', 'create-file', 'http-headers', 'splitBy', 'json'],
   estMinutes: 10,
   description: `
-Brindle Outdoor writes export files to an Azure file share from a Mule app on CloudHub, using the REST API. The first call is Create File. It creates the file with its full size and no content yet. The content is written afterwards with Put Range calls.
+Brightmart writes export files to an Azure file share from a Mule app on CloudHub, using the REST API. The first call is Create File. It creates the file with its full size and no content yet. The content is written afterwards with Put Range calls.
 
 Build the request that an HTTP Request operation will send:
 
@@ -27,7 +27,7 @@ The credential is added by the connector configuration, so it is not part of thi
       name: 'payload',
       mime: 'application/json',
       content: `{
-  "share": { "account": "brindleexports", "name": "planning-out" },
+  "share": { "account": "brightmartexports", "name": "planning-out" },
   "directory": "/sales/2026/11/",
   "file": { "name": "SALES_20261118_0001.csv", "sizeBytes": 2483201, "contentType": "text/csv" },
   "apiVersion": "2023-11-03"
@@ -38,7 +38,7 @@ The credential is added by the connector configuration, so it is not part of thi
     mime: 'application/json',
     content: `{
   "method": "PUT",
-  "url": "https://brindleexports.file.core.windows.net/planning-out/sales/2026/11/SALES_20261118_0001.csv",
+  "url": "https://brightmartexports.file.core.windows.net/planning-out/sales/2026/11/SALES_20261118_0001.csv",
   "headers": {
     "x-ms-type": "file",
     "x-ms-content-length": "2483201",
@@ -97,11 +97,11 @@ var path = if (isEmpty(dir)) payload.file.name else dir ++ "/" ++ payload.file.n
           name: 'payload',
           mime: 'application/json',
           content:
-            '{ "share": { "account": "brindleexports", "name": "drop" }, "directory": "/", "file": { "name": "items.txt", "sizeBytes": 0, "contentType": "text/plain" }, "apiVersion": "2023-11-03" }',
+            '{ "share": { "account": "brightmartexports", "name": "drop" }, "directory": "/", "file": { "name": "items.txt", "sizeBytes": 0, "contentType": "text/plain" }, "apiVersion": "2023-11-03" }',
         },
       ],
       expected:
-        '{ "method": "PUT", "url": "https://brindleexports.file.core.windows.net/drop/items.txt", "headers": { "x-ms-type": "file", "x-ms-content-length": "0", "x-ms-content-type": "text/plain", "x-ms-version": "2023-11-03" } }',
+        '{ "method": "PUT", "url": "https://brightmartexports.file.core.windows.net/drop/items.txt", "headers": { "x-ms-type": "file", "x-ms-content-length": "0", "x-ms-content-type": "text/plain", "x-ms-version": "2023-11-03" } }',
     },
     {
       name: 'Doubled slashes in the directory',
@@ -110,11 +110,11 @@ var path = if (isEmpty(dir)) payload.file.name else dir ++ "/" ++ payload.file.n
           name: 'payload',
           mime: 'application/json',
           content:
-            '{ "share": { "account": "brindleexports", "name": "planning-out" }, "directory": "inventory//stores/", "file": { "name": "INV_S0412.dat", "sizeBytes": 58210, "contentType": "application/octet-stream" }, "apiVersion": "2023-11-03" }',
+            '{ "share": { "account": "brightmartexports", "name": "planning-out" }, "directory": "inventory//stores/", "file": { "name": "INV_S0412.dat", "sizeBytes": 58210, "contentType": "application/octet-stream" }, "apiVersion": "2023-11-03" }',
         },
       ],
       expected:
-        '{ "method": "PUT", "url": "https://brindleexports.file.core.windows.net/planning-out/inventory/stores/INV_S0412.dat", "headers": { "x-ms-type": "file", "x-ms-content-length": "58210", "x-ms-content-type": "application/octet-stream", "x-ms-version": "2023-11-03" } }',
+        '{ "method": "PUT", "url": "https://brightmartexports.file.core.windows.net/planning-out/inventory/stores/INV_S0412.dat", "headers": { "x-ms-type": "file", "x-ms-content-length": "58210", "x-ms-content-type": "application/octet-stream", "x-ms-version": "2023-11-03" } }',
     },
   ],
   followUps: [

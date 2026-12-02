@@ -9,7 +9,7 @@ export default {
   estMinutes: 15,
   quiz: fromLogging(["log-2026","log-2027","log-2028","log-2029","log-2030"]),
   description: `
-Corvane Pharmacy moves refill events that keep failing to a dead-letter queue, and a second flow raises a support ticket for each one. Log the last failure and the DLQ handler.
+Brightmart moves refill events that keep failing to a dead-letter queue, and a second flow raises a support ticket for each one. Log the last failure and the DLQ handler.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

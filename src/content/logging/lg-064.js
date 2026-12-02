@@ -9,7 +9,7 @@ export default {
   estMinutes: 10,
   quiz: fromLogging(["log-3016","log-3017","log-3018","log-3019","log-3020"]),
   description: `
-Kestrel Office Supplies writes invoice files to a partner FTP server. Sometimes the server is down, and sometimes a file was already sent. Log every outcome without leaking the FTP login.
+Brightmart writes invoice files to a partner FTP server. Sometimes the server is down, and sometimes a file was already sent. Log every outcome without leaking the FTP login.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

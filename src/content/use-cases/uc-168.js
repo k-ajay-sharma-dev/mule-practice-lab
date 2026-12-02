@@ -89,7 +89,7 @@ export default {
     },
   },
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, is wiring its planning platform in. Every exchange goes through one **Azure File Share**, \`plan-share\`, which the platform reads and writes:
+Brightmart, a fictional retailer, is wiring its planning platform in. Every exchange goes through one **Azure File Share**, \`plan-share\`, which the platform reads and writes:
 
 - **Out**: items, stores and suppliers each night, and daily sales and stock. An outbound job reads them from **SQL Server** through a retail data System API and writes files to the share.
 - **Back**: replenishment plans. A collector job reads each plan file and puts a notification on a queue. A plans Process API writes the plan to SQL Server, through the same System API, and to the **WMS**, through a WMS System API.

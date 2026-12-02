@@ -9,7 +9,7 @@ export default {
   estMinutes: 25,
   quiz: fromLogging(["log-14036","log-14037","log-14038","log-14039","log-14040"]),
   description: `
-Larkfield Grocers updates stock in parallel and sometimes hits deadlocks. Log each victim and each final failure.
+Brightmart updates stock in parallel and sometimes hits deadlocks. Log each victim and each final failure.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

@@ -9,7 +9,7 @@ export default {
   estMinutes: 25,
   quiz: fromLogging(["log-14001","log-14002","log-14003","log-14004","log-14005"]),
   description: `
-Marrow & Pine Home downloads supplier files over FTP. Log each transfer so you can prove the copy was exact.
+Brightmart downloads supplier files over FTP. Log each transfer so you can prove the copy was exact.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

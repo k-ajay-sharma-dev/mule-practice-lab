@@ -108,7 +108,7 @@ export default {
     },
   },
   description: `
-Larkfield Grocers, a fictional grocery chain, runs a product data hub. Suppliers send item notices on a queue; the **items adapter** downloads each body from **Azure Blob Storage** and writes the items through a **merchandising System API** into **Oracle**. Messages that failed go to a failure table, and a **restart job** replays them after a fix.
+Brightmart, a fictional retailer, runs a product data hub. Suppliers send item notices on a queue; the **items adapter** downloads each body from **Azure Blob Storage** and writes the items through a **merchandising System API** into **Oracle**. Messages that failed go to a failure table, and a **restart job** replays them after a fix.
 
 At the last month end a bad code map failed **100,000** messages. The restart job put them all back on the adapter's queue at once. Live notices waited behind them for three hours, and stores opened with missing prices.
 

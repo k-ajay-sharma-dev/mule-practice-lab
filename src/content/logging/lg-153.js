@@ -9,7 +9,7 @@ export default {
   estMinutes: 25,
   quiz: fromLogging(["log-12011","log-12012","log-12013","log-12014","log-12015"]),
   description: `
-Fenwick Supply’s product hub gets a JMS notification that points to a JSON file in blob storage. Log the checks it runs before it sends an ack.
+Brightmart’s product hub gets a JMS notification that points to a JSON file in blob storage. Log the checks it runs before it sends an ack.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

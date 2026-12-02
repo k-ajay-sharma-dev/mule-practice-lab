@@ -9,7 +9,7 @@ export default {
   estMinutes: 15,
   quiz: fromLogging(["log-5021","log-5022","log-5023","log-5024","log-5025"]),
   description: `
-At Copperleaf Coffee, a Try scope protects each sale from a slow loyalty system. Log the loyalty failures and the result of the sale.
+At Brightmart, a Try scope protects each sale from a slow loyalty system. Log the loyalty failures and the result of the sale.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

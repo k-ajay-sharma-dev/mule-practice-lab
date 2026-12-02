@@ -6,16 +6,16 @@ export default {
   tags: ['myproject', 'queues', 'sbdh', 'gs1', 'xml', 'namespaces', 'code-map', 'product-data-hub'],
   estMinutes: 20,
   description: `
-Kestrel Home Supply runs a product data hub. Item master data is loaded into Oracle staging tables, and a flow publishes it to an outbound JMS queue for a supply chain planning platform. The platform expects GS1 style XML wrapped in a Standard Business Document Header (SBDH) envelope.
+Brightmart runs a product data hub. Item master data is loaded into Oracle staging tables, and a flow publishes it to an outbound JMS queue for a supply chain planning platform. The platform expects GS1 style XML wrapped in a Standard Business Document Header (SBDH) envelope.
 
 The input has a \`header\`, the \`codeMaps\` the hub loaded from its cross reference table, and the staging \`rows\`. Build one XML message:
 
 - Root \`sh:StandardBusinessDocument\`, where \`sh\` is \`http://www.unece.org/cefact/namespaces/StandardBusinessDocumentHeader\`
 - \`sh:StandardBusinessDocumentHeader\` with:
   - \`sh:HeaderVersion\`: \`1.0\`
-  - \`sh:Sender\` and \`sh:Receiver\`, each with an \`sh:Identifier\` that has the attribute \`Authority="KESTREL"\`
+  - \`sh:Sender\` and \`sh:Receiver\`, each with an \`sh:Identifier\` that has the attribute \`Authority="BRIGHTMART"\`
   - \`sh:DocumentIdentification\` with \`sh:Standard\` (\`GS1\`), \`sh:TypeVersion\`, \`sh:InstanceIdentifier\` (the message id), \`sh:Type\` (\`Item\`) and \`sh:CreationDateAndTime\`
-- Then \`itm:ItemMessage\`, where \`itm\` is \`urn:kestrel:pdh:item:1\`, with the attributes \`count\` (number of items) and \`unmapped\` (number of codes not found in a code map), holding one \`itm:Item\` per row with \`itm:ItemId\`, \`itm:Description\` (trimmed), \`itm:UnitOfMeasure\`, \`itm:Status\` and \`itm:PackQuantity\`
+- Then \`itm:ItemMessage\`, where \`itm\` is \`urn:brightmart:pdh:item:1\`, with the attributes \`count\` (number of items) and \`unmapped\` (number of codes not found in a code map), holding one \`itm:Item\` per row with \`itm:ItemId\`, \`itm:Description\` (trimmed), \`itm:UnitOfMeasure\`, \`itm:Status\` and \`itm:PackQuantity\`
 
 Translate \`UOM_CODE\` through \`codeMaps.uom\` and \`STATUS_CODE\` through \`codeMaps.status\`. An unknown code becomes \`UNMAPPED\`. The \`unmapped\` attribute counts unknown codes, not rows, so a row with both codes unknown adds 2. Keep the elements in the order listed above and the items in row order.
 `,
@@ -25,7 +25,7 @@ Translate \`UOM_CODE\` through \`codeMaps.uom\` and \`STATUS_CODE\` through \`co
       mime: 'application/json',
       content: `{
   "header": {
-    "sender": "KESTREL-PDH",
+    "sender": "BRIGHTMART-PDH",
     "receiver": "PLANHUB",
     "messageId": "PDH-ITEM-20261118-0007",
     "typeVersion": "3.4",
@@ -50,10 +50,10 @@ Translate \`UOM_CODE\` through \`codeMaps.uom\` and \`STATUS_CODE\` through \`co
   <sh:StandardBusinessDocumentHeader>
     <sh:HeaderVersion>1.0</sh:HeaderVersion>
     <sh:Sender>
-      <sh:Identifier Authority="KESTREL">KESTREL-PDH</sh:Identifier>
+      <sh:Identifier Authority="BRIGHTMART">BRIGHTMART-PDH</sh:Identifier>
     </sh:Sender>
     <sh:Receiver>
-      <sh:Identifier Authority="KESTREL">PLANHUB</sh:Identifier>
+      <sh:Identifier Authority="BRIGHTMART">PLANHUB</sh:Identifier>
     </sh:Receiver>
     <sh:DocumentIdentification>
       <sh:Standard>GS1</sh:Standard>
@@ -63,7 +63,7 @@ Translate \`UOM_CODE\` through \`codeMaps.uom\` and \`STATUS_CODE\` through \`co
       <sh:CreationDateAndTime>2026-11-18T09:30:00Z</sh:CreationDateAndTime>
     </sh:DocumentIdentification>
   </sh:StandardBusinessDocumentHeader>
-  <itm:ItemMessage xmlns:itm="urn:kestrel:pdh:item:1" count="3" unmapped="1">
+  <itm:ItemMessage xmlns:itm="urn:brightmart:pdh:item:1" count="3" unmapped="1">
     <itm:Item>
       <itm:ItemId>RLR-2201</itm:ItemId>
       <itm:Description>Paint roller set, 9 in</itm:Description>
@@ -91,7 +91,7 @@ Translate \`UOM_CODE\` through \`codeMaps.uom\` and \`STATUS_CODE\` through \`co
   starterCode: `%dw 2.0
 output application/xml
 ns sh http://www.unece.org/cefact/namespaces/StandardBusinessDocumentHeader
-ns itm urn:kestrel:pdh:item:1
+ns itm urn:brightmart:pdh:item:1
 var h = payload.header
 ---
 sh#StandardBusinessDocument: {
@@ -102,7 +102,7 @@ sh#StandardBusinessDocument: {
 `,
   hints: [
     'Declare both prefixes with `ns` in the header, then write keys such as `sh#Sender` and `itm#Item`.',
-    'An attribute goes between the key and the colon: `sh#Identifier @(Authority: "KESTREL"): h.sender`.',
+    'An attribute goes between the key and the colon: `sh#Identifier @(Authority: "BRIGHTMART"): h.sender`.',
     'A code map lookup with a default: `fun mapCode(map, code) = map[code] default "UNMAPPED"`.',
     'Several `itm#Item` elements come from `(items map (i) -> { itm#Item: { ... } })` inside the parent object.',
     'Translate the rows once into a `var`, then count the `UNMAPPED` values from that list for the attribute.',
@@ -110,7 +110,7 @@ sh#StandardBusinessDocument: {
   solution: `%dw 2.0
 output application/xml
 ns sh http://www.unece.org/cefact/namespaces/StandardBusinessDocumentHeader
-ns itm urn:kestrel:pdh:item:1
+ns itm urn:brightmart:pdh:item:1
 var h = payload.header
 var maps = payload.codeMaps
 
@@ -129,8 +129,8 @@ var unmapped = sizeOf(items filter ($.uom == "UNMAPPED")) + sizeOf(items filter 
 sh#StandardBusinessDocument: {
   sh#StandardBusinessDocumentHeader: {
     sh#HeaderVersion: "1.0",
-    sh#Sender: { sh#Identifier @(Authority: "KESTREL"): h.sender },
-    sh#Receiver: { sh#Identifier @(Authority: "KESTREL"): h.receiver },
+    sh#Sender: { sh#Identifier @(Authority: "BRIGHTMART"): h.sender },
+    sh#Receiver: { sh#Identifier @(Authority: "BRIGHTMART"): h.receiver },
     sh#DocumentIdentification: {
       sh#Standard: "GS1",
       sh#TypeVersion: h.typeVersion,
@@ -170,11 +170,11 @@ sh#StandardBusinessDocument: {
           name: 'payload',
           mime: 'application/json',
           content:
-            '{ "header": { "sender": "KESTREL-PDH", "receiver": "PLANHUB", "messageId": "PDH-ITEM-20261118-0008", "typeVersion": "3.4", "createdAt": "2026-11-18T10:00:00Z" }, "codeMaps": { "uom": { "CASE": "CS" }, "status": { "A": "ACTIVE" } }, "rows": [{ "ITEM_ID": "SCR-0042", "DESCRIPTION": "Wood screw box", "UOM_CODE": "CASE", "STATUS_CODE": "A", "PACK_QTY": 10 }] }',
+            '{ "header": { "sender": "BRIGHTMART-PDH", "receiver": "PLANHUB", "messageId": "PDH-ITEM-20261118-0008", "typeVersion": "3.4", "createdAt": "2026-11-18T10:00:00Z" }, "codeMaps": { "uom": { "CASE": "CS" }, "status": { "A": "ACTIVE" } }, "rows": [{ "ITEM_ID": "SCR-0042", "DESCRIPTION": "Wood screw box", "UOM_CODE": "CASE", "STATUS_CODE": "A", "PACK_QTY": 10 }] }',
         },
       ],
       expected:
-        '<?xml version="1.0" encoding="UTF-8"?><sh:StandardBusinessDocument xmlns:sh="http://www.unece.org/cefact/namespaces/StandardBusinessDocumentHeader"><sh:StandardBusinessDocumentHeader><sh:HeaderVersion>1.0</sh:HeaderVersion><sh:Sender><sh:Identifier Authority="KESTREL">KESTREL-PDH</sh:Identifier></sh:Sender><sh:Receiver><sh:Identifier Authority="KESTREL">PLANHUB</sh:Identifier></sh:Receiver><sh:DocumentIdentification><sh:Standard>GS1</sh:Standard><sh:TypeVersion>3.4</sh:TypeVersion><sh:InstanceIdentifier>PDH-ITEM-20261118-0008</sh:InstanceIdentifier><sh:Type>Item</sh:Type><sh:CreationDateAndTime>2026-11-18T10:00:00Z</sh:CreationDateAndTime></sh:DocumentIdentification></sh:StandardBusinessDocumentHeader><itm:ItemMessage xmlns:itm="urn:kestrel:pdh:item:1" count="1" unmapped="0"><itm:Item><itm:ItemId>SCR-0042</itm:ItemId><itm:Description>Wood screw box</itm:Description><itm:UnitOfMeasure>CS</itm:UnitOfMeasure><itm:Status>ACTIVE</itm:Status><itm:PackQuantity>10</itm:PackQuantity></itm:Item></itm:ItemMessage></sh:StandardBusinessDocument>',
+        '<?xml version="1.0" encoding="UTF-8"?><sh:StandardBusinessDocument xmlns:sh="http://www.unece.org/cefact/namespaces/StandardBusinessDocumentHeader"><sh:StandardBusinessDocumentHeader><sh:HeaderVersion>1.0</sh:HeaderVersion><sh:Sender><sh:Identifier Authority="BRIGHTMART">BRIGHTMART-PDH</sh:Identifier></sh:Sender><sh:Receiver><sh:Identifier Authority="BRIGHTMART">PLANHUB</sh:Identifier></sh:Receiver><sh:DocumentIdentification><sh:Standard>GS1</sh:Standard><sh:TypeVersion>3.4</sh:TypeVersion><sh:InstanceIdentifier>PDH-ITEM-20261118-0008</sh:InstanceIdentifier><sh:Type>Item</sh:Type><sh:CreationDateAndTime>2026-11-18T10:00:00Z</sh:CreationDateAndTime></sh:DocumentIdentification></sh:StandardBusinessDocumentHeader><itm:ItemMessage xmlns:itm="urn:brightmart:pdh:item:1" count="1" unmapped="0"><itm:Item><itm:ItemId>SCR-0042</itm:ItemId><itm:Description>Wood screw box</itm:Description><itm:UnitOfMeasure>CS</itm:UnitOfMeasure><itm:Status>ACTIVE</itm:Status><itm:PackQuantity>10</itm:PackQuantity></itm:Item></itm:ItemMessage></sh:StandardBusinessDocument>',
     },
   ],
   followUps: [

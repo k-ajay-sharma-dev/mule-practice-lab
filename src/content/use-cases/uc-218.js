@@ -67,7 +67,7 @@ export default {
     },
   },
   description: `
-Marrow & Pine Home, a fictional home furnishings retailer, sends store and customer email through an **email provider**. The provider reports each bounce by calling a **webhook**: an HTTPS POST with the address and the bounce type. Mule must mark the contact in **SQL Server** so the next send skips it.
+Brightmart, a fictional retailer, sends store and customer email through an **email provider**. The provider reports each bounce by calling a **webhook**: an HTTPS POST with the address and the bounce type. Mule must mark the contact in **SQL Server** so the next send skips it.
 
 The provider's rules (check yours; most providers have similar ones):
 - Answer each call with a 2xx within **5 seconds**, or the call counts as failed.

@@ -9,7 +9,7 @@ export default {
   estMinutes: 25,
   quiz: fromLogging(["log-14021","log-14022","log-14023","log-14024","log-14025"]),
   description: `
-Marrow & Pine Home receives store sales over FTP, SFTP and a file share. Log a daily reconciliation against finance.
+Brightmart receives store sales over FTP, SFTP and a file share. Log a daily reconciliation against finance.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

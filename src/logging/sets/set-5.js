@@ -7,12 +7,12 @@ const noSecureProp = { not: /secure::/, say: 'Never log a secure:: property. A L
 const nextStep = (re, example) => ({ must: re, say: `Say what happens next, such as ${example}.` })
 
 export const SET_5 = [
-  // ---------- lg-091 Greenleaf Garden Centres: On Error Continue or On Error Propagate ----------
+  // ---------- lg-091 Brightmart: On Error Continue or On Error Propagate ----------
   {
     id: 'log-5001',
     kind: 'level',
     situation:
-      'The Greenleaf Store Finder API adds a weather forecast to each store page. The Weather API answers 503. An On Error Continue leaves the forecast out, and the API still returns 200 with the store details.',
+      'The Brightmart Store Finder API adds a weather forecast to each store page. The Weather API answers 503. An On Error Continue leaves the forecast out, and the API still returns 200 with the store details.',
     answer: ['WARN'],
     explain:
       'On Error Continue handled it and the customer still sees the store. Something unexpected happened, so WARN. ERROR would wake someone up for a missing forecast.',
@@ -319,12 +319,12 @@ export const SET_5 = [
       'A business refusal is not a failure, so WARN or INFO. The member ID lets a librarian look up the account, and the count shows the rule worked as it should.',
   },
 
-  // ---------- lg-095 Copperleaf Coffee: Try scopes ----------
+  // ---------- lg-095 Brightmart: Try scopes ----------
   {
     id: 'log-5021',
     kind: 'level',
     situation:
-      'At Copperleaf Coffee, a Try scope wraps the call that adds loyalty points after a sale. Its On Error Continue catches HTTP:TIMEOUT, stores the points for a later run, and the sale goes on as normal.',
+      'At Brightmart, a Try scope wraps the call that adds loyalty points after a sale. Its On Error Continue catches HTTP:TIMEOUT, stores the points for a later run, and the sale goes on as normal.',
     answer: ['WARN'],
     explain:
       'The sale worked and the points will be added later, so nothing is lost. A WARN lets the team see when the loyalty system is often slow.',
@@ -496,12 +496,12 @@ export const SET_5 = [
       'The carrier name shows at once if one carrier or all of them are down. ERROR fits when customers get no tracking, and WARN is fair if the outage is short and on the carrier side.',
   },
 
-  // ---------- lg-097 Meadowbrook Pharmacy: Until Successful ----------
+  // ---------- lg-097 Brightmart: Until Successful ----------
   {
     id: 'log-5031',
     kind: 'level',
     situation:
-      'At Meadowbrook Pharmacy, an Until Successful scope sends a prescription refill to the Dispensing API. You log a line before each attempt, including the first one, which works almost every time.',
+      'At Brightmart, an Until Successful scope sends a prescription refill to the Dispensing API. You log a line before each attempt, including the first one, which works almost every time.',
     answer: ['DEBUG'],
     explain:
       'A line before every call adds nothing in production when the call works. Keep it at DEBUG, and log failed attempts and the final result at higher levels.',
@@ -936,12 +936,12 @@ export const SET_5 = [
       'The inputs and the result of the calculation show where the amount goes wrong. It is DEBUG, so it only appears while the category is raised. The account number is never needed for that.',
   },
 
-  // ---------- lg-102 Tidewater Retail: log volume and cost ----------
+  // ---------- lg-102 Brightmart: log volume and cost ----------
   {
     id: 'log-5056',
     kind: 'level',
     situation:
-      'The Tidewater Price API takes 300 requests per second. A developer wants to log, for each request, the list of the 50 product IDs it returned.',
+      'The Brightmart Price API takes 300 requests per second. A developer wants to log, for each request, the list of the 50 product IDs it returned.',
     answer: ['DEBUG', 'TRACE'],
     explain:
       'At that rate one long line per request is many gigabytes a day. Log the count at INFO and keep the list at DEBUG or TRACE for when you troubleshoot.',
@@ -964,7 +964,7 @@ export const SET_5 = [
     id: 'log-5058',
     kind: 'level',
     situation:
-      'The load balancer calls the /health endpoint of each Tidewater app every 5 seconds. The flow answers status=UP and logs one line every time it is called. Which level fits that line?',
+      'The load balancer calls the /health endpoint of each Brightmart app every 5 seconds. The flow answers status=UP and logs one line every time it is called. Which level fits that line?',
     answer: ['DEBUG', 'TRACE'],
     explain:
       'A call every 5 seconds is over 17,000 lines a day per app that say nothing new. Keep the healthy answer at DEBUG or lower. When the health check fails, that is the line worth an INFO or WARN.',
@@ -972,7 +972,7 @@ export const SET_5 = [
   {
     id: 'log-5059',
     kind: 'multi',
-    situation: 'Tidewater runs 40 apps on CloudHub 1.0 and sends logs to a paid log tool. Which statements are right?',
+    situation: 'Brightmart runs 40 apps on CloudHub 1.0 and sends logs to a paid log tool. Which statements are right?',
     options: [
       'Production apps on CloudHub keep logs longer than sandbox apps, so the 30 day limit does not apply',
       'Most log tools charge by the volume they take in, so a big line on every request costs money every month',

@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Marrow & Pine Home loads plans from the planning platform into SQL Server through a procedure \`usp_LoadPlan\`. Mule passes the plan rows, and the procedure returns a run id as an output parameter and a result set of rejected rows. Some nights the procedure takes 20 minutes instead of one. Once, an error raised inside the procedure never reached Mule, and the job reported success.
+Brightmart loads plans from the planning platform into SQL Server through a procedure \`usp_LoadPlan\`. Mule passes the plan rows, and the procedure returns a run id as an output parameter and a result set of rejected rows. Some nights the procedure takes 20 minutes instead of one. Once, an error raised inside the procedure never reached Mule, and the job reported success.
 
 **Questions**
 1. How do you call the procedure and read both outputs in Mule?

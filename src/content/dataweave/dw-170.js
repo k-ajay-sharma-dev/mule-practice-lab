@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'sftp', 'planning-platform', 'file-names', 'dates', 'number-format', 'json'],
   estMinutes: 10,
   description: `
-Brindle Outdoor sends daily feeds to the planning platform over SFTP. Each file name holds the feed, the business date and a sequence number, so the platform can load files in order and spot a gap. Mule writes each file under a temporary name first and renames it when the upload is complete.
+Brightmart sends daily feeds to the planning platform over SFTP. Each file name holds the feed, the business date and a sequence number, so the platform can load files in order and spot a gap. Mule writes each file under a temporary name first and renames it when the upload is complete.
 
 Build the names and paths:
 

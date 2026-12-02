@@ -93,7 +93,7 @@ export default {
     ]),
   ),
   description: `
-Fenwick Supply, a fictional builders' merchant, receives advance ship notices from a plumbing supplier. The supplier puts \`ASN_<date>_<nn>.csv\` files in \`/outbound/asn\` on **its own SFTP server**:
+Brightmart, a fictional retailer, receives advance ship notices from a plumbing supplier. The supplier puts \`ASN_<date>_<nn>.csv\` files in \`/outbound/asn\` on **its own SFTP server**:
 
 \`\`\`
 asn,sku,qty

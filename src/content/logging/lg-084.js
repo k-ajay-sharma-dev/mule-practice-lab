@@ -9,7 +9,7 @@ export default {
   estMinutes: 15,
   quiz: fromLogging(["log-4041","log-4042","log-4043","log-4044","log-4045"]),
   description: `
-Oakvale Furniture posts invoices to NetSuite. Calls can hit the concurrency limit, records can be refused, and some invoices are already there.
+Brightmart posts invoices to NetSuite. Calls can hit the concurrency limit, records can be refused, and some invoices are already there.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

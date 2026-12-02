@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Marrow & Pine Home sends a daily pipe delimited sales file to the planning platform. A Mule app reads the file from a store system FTP server on Windows and writes it to a Linux FTP drop. After a change to the connection, the platform rejects the file: every line ends with a stray carriage return. The same week, a zipped inventory file from the same server cannot be opened.
+Brightmart sends a daily pipe delimited sales file to the planning platform. A Mule app reads the file from a store system FTP server on Windows and writes it to a Linux FTP drop. After a change to the connection, the platform rejects the file: every line ends with a stray carriage return. The same week, a zipped inventory file from the same server cannot be opened.
 
 **Questions**
 1. What is the difference between ASCII and binary mode?

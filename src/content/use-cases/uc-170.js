@@ -75,7 +75,7 @@ export default {
     },
   },
   description: `
-Larkfield Grocers, a fictional grocery chain, exchanges files with the planning platform through the **platform's SFTP server**:
+Brightmart, a fictional retailer, exchanges files with the planning platform through the **platform's SFTP server**:
 
 - **Out**: each night a job reads store sales from the store sales database and writes CSV files to the server. On Sundays the files are full histories.
 - **Back**: the platform writes purchase order files to the same server. A collector job reads them and creates the orders in the merchandising **ERP**, through an ERP System API.

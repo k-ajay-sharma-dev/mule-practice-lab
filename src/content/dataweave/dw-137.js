@@ -6,7 +6,7 @@ export default {
   tags: ['moving-average', 'ranges', 'index', 'orderBy', 'round', 'retail', 'json'],
   estMinutes: 20,
   description: `
-Hollin Bakery has one shop. Its till sends one total per day. Daily sales jump around with the weather, so the owner wants a **three-day moving average** to see the trend.
+Brightmart has a bakery counter in one store. Its till sends one total per day. Daily sales jump around with the weather, so the store manager wants a **three-day moving average** to see the trend.
 
 The average for a day is the mean of that day and the two days before it. The first two days have no full window, so they are left out.
 
@@ -110,7 +110,7 @@ var days = payload orderBy $.date
     },
     {
       q: 'The shop is closed on Mondays, so some dates are missing. Is a three-row window still three days?',
-      a: 'No. It is three trading days, which may cover four calendar days. If the owner wants calendar days, fill the missing dates with zero sales first, or pick the window by date instead of by position.',
+      a: 'No. It is three trading days, which may cover four calendar days. If the store manager wants calendar days, fill the missing dates with zero sales first, or pick the window by date instead of by position.',
     },
     {
       q: 'How would you make the window size a setting?',

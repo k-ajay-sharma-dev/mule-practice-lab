@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Marrow & Pine Home receives item and supplier item messages from a queue. Each message has a message ID, and the JSON it points to has a sender document ID. Mule loads the data into Oracle staging tables. Last month the sender replayed a day of messages, the loads failed with ORA-00001, and some messages were loaded twice where no constraint existed.
+Brightmart receives item and supplier item messages from a queue. Each message has a message ID, and the JSON it points to has a sender document ID. Mule loads the data into Oracle staging tables. Last month the sender replayed a day of messages, the loads failed with ORA-00001, and some messages were loaded twice where no constraint existed.
 
 **Questions**
 1. How do you stop the same message from being loaded twice?

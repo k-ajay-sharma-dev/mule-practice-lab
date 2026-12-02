@@ -9,7 +9,7 @@ export default {
   estMinutes: 25,
   quiz: fromLogging(["log-17016","log-17017","log-17018","log-17019","log-17020"]),
   description: `
-Brindle Outdoor checks the receiver can read each upload and handles a full server disk. Log what an admin needs to fix it.
+Brightmart checks the receiver can read each upload and handles a full server disk. Log what an admin needs to fix it.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

@@ -21,7 +21,7 @@ export default [
     error: 'HTTP:SERVICE_UNAVAILABLE: HTTP POST on resource /v1/orders failed: service unavailable (503)',
     symptom: 'The warehouse API was down for 40 minutes. The queue is empty, and 214 orders never reached the warehouse.',
     story:
-      'Northwind Supplies publishes every web order to orders-queue. orders-mq-consumer takes each message and posts it to the warehouse API. Tonight the warehouse API was in maintenance from 01:20 to 02:00. The consumer logged 214 errors, yet orders-queue shows 0 messages in flight and the warehouse has none of those orders.',
+      'Brightmart publishes every web order to orders-queue. orders-mq-consumer takes each message and posts it to the warehouse API. Tonight the warehouse API was in maintenance from 01:20 to 02:00. The consumer logged 214 errors, yet orders-queue shows 0 messages in flight and the warehouse has none of those orders.',
     app: 'orders-mq-consumer',
     flow: {
       name: 'orders-consumeFlow',
@@ -390,7 +390,7 @@ export default [
     error: 'ANYPOINT-MQ:PUBLISHING: Message body size 14.2 MB exceeds the maximum allowed size of 10 MB',
     symptom: 'The nightly catalog publish fails for the largest category. Prices on the web shop stay a day old.',
     story:
-      'Pelican Wholesale runs catalog-mq-publisher every night. It reads all products of a category from the product database, with base64 images, and publishes one message per category to catalog-queue. The web shop app subscribes. Tonight the Garden category grew past 3,000 products and the publish fails.',
+      'Brightmart runs catalog-mq-publisher every night. It reads all products of a category from the product database, with base64 images, and publishes one message per category to catalog-queue. The web shop app subscribes. Tonight the Garden category grew past 3,000 products and the publish fails.',
     app: 'catalog-mq-publisher',
     flow: {
       name: 'catalog-publishFlow',

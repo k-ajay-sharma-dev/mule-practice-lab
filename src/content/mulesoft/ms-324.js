@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-Marrow & Pine Home loads product changes with a batch job. Each record has an action: CREATE, UPDATE or DELETE. Deletes need a different step. Records that fail validation must end up in a reject table with the reason, and must not reach the load step.
+Brightmart loads product changes with a batch job. Each record has an action: CREATE, UPDATE or DELETE. Deletes need a different step. Records that fail validation must end up in a reject table with the reason, and must not reach the load step.
 
 **Questions**
 1. What do the three accept policies do?

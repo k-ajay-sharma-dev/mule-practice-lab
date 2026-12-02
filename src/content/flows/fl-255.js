@@ -118,7 +118,7 @@ export default {
     ),
   ),
   description: `
-Hollin Garden Supply, a fictional garden centre chain, runs an inbound adapter: it reads item and barcode messages from the JMS queue \`items.inbound\`, fetches each body from **Azure Blob Storage** and loads it into the merchandising database. When a message fails for good, the adapter parks it in SQL Server:
+Brightmart, a fictional retailer, runs an inbound adapter: it reads item and barcode messages from the JMS queue \`items.inbound\`, fetches each body from **Azure Blob Storage** and loads it into the merchandising database. When a message fails for good, the adapter parks it in SQL Server:
 
 \`\`\`
 dbo.message_failures (message_id, message_type, body, status)

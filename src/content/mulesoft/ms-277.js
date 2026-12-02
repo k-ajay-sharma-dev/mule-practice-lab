@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Marrow & Pine Home sends a nightly inventory snapshot to the planning platform: one row per store and item, about 9 million rows and 1.8 GB as CSV. The data comes from a SQL Server database and goes to the platform's SFTP server. The first version ran out of memory on a 4 GB worker.
+Brightmart sends a nightly inventory snapshot to the planning platform: one row per store and item, about 9 million rows and 1.8 GB as CSV. The data comes from a SQL Server database and goes to the platform's SFTP server. The first version ran out of memory on a 4 GB worker.
 
 **Questions**
 1. Why did the flow run out of memory?

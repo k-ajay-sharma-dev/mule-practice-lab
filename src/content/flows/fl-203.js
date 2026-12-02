@@ -87,7 +87,7 @@ export default {
     ),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, gets a store and item forecast from the planning platform each week. The platform puts two files on its **FTP server**, folder \`/plan/out\`:
+Brightmart, a fictional retailer, gets a store and item forecast from the planning platform each week. The platform puts two files on its **FTP server**, folder \`/plan/out\`:
 
 1. The data file \`FCST_<week>.csv\`, which can take minutes to write.
 2. Then a small marker \`FCST_<week>.ok\`, which holds the row count.

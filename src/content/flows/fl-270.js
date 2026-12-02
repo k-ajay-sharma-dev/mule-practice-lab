@@ -65,7 +65,7 @@ export default {
             job_log: { has: [{ job_id: 701, status: 'COMPLETED' }] },
           },
           files: { [`/plan/archive/${ctlName}`]: { exists: true }, '/plan/archive/STORE_ORDERS_20261113_1.csv': { exists: true } },
-          emails: [{ to: 'replenishment@larkfield.example', subject: 'COMPLETED', count: 1 }],
+          emails: [{ to: 'replenishment@brightmart.example', subject: 'COMPLETED', count: 1 }],
         },
       },
       {
@@ -76,7 +76,7 @@ export default {
         expect: {
           db: { store_order_plan: { has: [{ store: '0412', qty: 5 }] }, store_order_staging: { count: 0 }, job_log: { has: [{ job_id: 701, status: 'FAILED' }] } },
           files: { [`/plan/error/${ctlName}`]: { exists: true } },
-          emails: [{ to: 'replenishment@larkfield.example', has: 'too large', count: 1 }],
+          emails: [{ to: 'replenishment@brightmart.example', has: 'too large', count: 1 }],
         },
       },
       {
@@ -86,7 +86,7 @@ export default {
         overrides: { systems: { files: { [`${dir}/STORE_ORDERS_20261113_2.csv`]: 'store,sku,qty\n0420,4410300,8' } } },
         expect: {
           db: { store_order_plan: { count: 2 }, store_order_staging: { count: 0 }, job_log: { has: [{ job_id: 701, status: 'FAILED' }] } },
-          emails: [{ to: 'replenishment@larkfield.example', has: 'checksum', count: 1 }],
+          emails: [{ to: 'replenishment@brightmart.example', has: 'checksum', count: 1 }],
         },
       },
       {
@@ -149,7 +149,7 @@ export default {
               scope('foreach', { collection: '#[vars.parts]' }, [step('sftp-move', { sourcePath: '#["/plan/out/orders/" ++ payload.name]', targetPath: '/plan/archive', overwrite: 'true' })]),
               step('sftp-move', { sourcePath: '#[vars.ctlPath]', targetPath: '/plan/archive', overwrite: 'true' }),
               scope('async', {}, [
-                step('email-send', { toAddresses: 'replenishment@larkfield.example', subject: '#["Store order plan job " ++ (vars.jobId as String) ++ " COMPLETED"]', content: '#["Parts merged: " ++ (sizeOf(vars.parts) as String)]', contentType: 'text/plain' }),
+                step('email-send', { toAddresses: 'replenishment@brightmart.example', subject: '#["Store order plan job " ++ (vars.jobId as String) ++ " COMPLETED"]', content: '#["Parts merged: " ++ (sizeOf(vars.parts) as String)]', contentType: 'text/plain' }),
               ]),
             ]),
           ],
@@ -158,7 +158,7 @@ export default {
               step('db-delete', { database: 'SQL Server', sql: 'DELETE FROM dbo.store_order_staging WHERE job_id = :jobId', inputParameters: '#[{ jobId: vars.jobId }]' }),
               step('db-update', failed('vars.bad joinBy "; "')),
               step('sftp-move', { sourcePath: '#[vars.ctlPath]', targetPath: '/plan/error', overwrite: 'true' }),
-              step('email-send', { toAddresses: 'replenishment@larkfield.example', subject: '#["Store order plan job " ++ (vars.jobId as String) ++ " FAILED"]', content: '#[vars.bad joinBy "\\n"]', contentType: 'text/plain' }),
+              step('email-send', { toAddresses: 'replenishment@brightmart.example', subject: '#["Store order plan job " ++ (vars.jobId as String) ++ " FAILED"]', content: '#[vars.bad joinBy "\\n"]', contentType: 'text/plain' }),
             ],
           },
         ),
@@ -167,7 +167,7 @@ export default {
     ),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, gets store order plans from the planning platform every night. The platform writes the parts and then a control file to Larkfield's **SFTP server**, folder \`/plan/out/orders\`. Each control line is \`<part>|<rows>|<MD5>\`:
+Brightmart, a fictional retailer, gets store order plans from the planning platform every night. The platform writes the parts and then a control file to Brightmart's **SFTP server**, folder \`/plan/out/orders\`. Each control line is \`<part>|<rows>|<MD5>\`:
 
 \`\`\`
 STORE_ORDERS_20261113_1.csv|2|712cab8c25ad6c202bbb8320848b0ed6
@@ -184,7 +184,7 @@ Past incidents: a 9 GB part (the platform repeated every store) took the worker 
 - Start when the control file appears, and start a job row \`STORE_ORDERS_IN\`.
 - Get every part's size from a listing. A part that is missing, or over the property \`plan.maxPartBytes\`, is bad and is not read.
 - Read each other part as text, check its MD5, and stage it under the job ID if it matches.
-- No bad part: one MERGE, job \`COMPLETED\`, parts and control file to \`/plan/archive\`, and a report to \`replenishment@larkfield.example\` that never holds up the flow.
+- No bad part: one MERGE, job \`COMPLETED\`, parts and control file to \`/plan/archive\`, and a report to \`replenishment@brightmart.example\` that never holds up the flow.
 - Any bad part: delete the job's staging rows, job \`FAILED\` with the reasons, control file to \`/plan/error\`, and email the reasons.
 - Any error: job \`FAILED\`.
 

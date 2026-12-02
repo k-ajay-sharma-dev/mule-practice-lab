@@ -56,7 +56,7 @@ export default {
     },
   },
   description: `
-Larkfield Grocers, a fictional grocery chain, gives each store a dashboard of sales, waste and stock. The dashboards ran their queries on the same **Oracle primary** that takes web shop orders. On Monday mornings, when every store opens its dashboard at once, order writes slowed to several seconds and checkouts failed.
+Brightmart, a fictional retailer, gives each store a dashboard of sales, waste and stock. The dashboards ran their queries on the same **Oracle primary** that takes web shop orders. On Monday mornings, when every store opens its dashboard at once, order writes slowed to several seconds and checkouts failed.
 
 The DBA team keeps a **standby copy** of the database (Oracle Active Data Guard), open read only, a few seconds behind the primary.
 

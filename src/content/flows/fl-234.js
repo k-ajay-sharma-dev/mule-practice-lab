@@ -101,7 +101,7 @@ export default {
     ]),
   ),
   description: `
-Marrow & Pine Home, a fictional homewares retailer, releases customer orders to its warehouse. The order system puts each order on the JMS queue \`ORDER.RELEASE\`:
+Brightmart, a fictional retailer, releases customer orders to its warehouse. The order system puts each order on the JMS queue \`ORDER.RELEASE\`:
 
 \`\`\`json
 { "orderId": "SO-91001", "dc": "DC-SOUTH", "lines": [ { "sku": "RUG-WOOL-160", "qty": 1 } ] }

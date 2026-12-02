@@ -81,7 +81,7 @@ export default {
     },
   ],
   description: `
-Brindle Outdoor sends nightly on hand inventory from three distribution centers to the planning platform. Each center writes a fixed width file of up to 3 GB to its own FTP server, reachable through a VPN. The platform sends replenishment plans back as a set of files on its FTP server, which Mule loads into the ERP database. Last month a VPN drop left a half loaded inventory snapshot, and the platform planned with wrong stock.
+Brightmart sends nightly on hand inventory from three distribution centers to the planning platform. Each center writes a fixed width file of up to 3 GB to its own FTP server, reachable through a VPN. The platform sends replenishment plans back as a set of files on its FTP server, which Mule loads into the ERP database. Last month a VPN drop left a half loaded inventory snapshot, and the platform planned with wrong stock.
 
 **Questions**
 1. How would you collect and read the large inventory files?

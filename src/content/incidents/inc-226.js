@@ -9,7 +9,7 @@ export default {
     logs: [
       { text: "2026-11-18 06:00:00 INFO  [store-feed] Poll directory=Z:/inbound/stores found=0", relevant: true, why: "The app reads a drive letter that only existed on the old server." },
       { text: "2026-11-18 06:00:00 INFO  [store-feed] Runtime=CloudHub 2.0 worker=store-feed-1", relevant: true, why: "The app now runs in CloudHub." },
-      { text: "2026-11-18 06:00:01 INFO  [ops] Files waiting on share \\\\brindlefiles\\inbound\\stores count=212", relevant: true, why: "The files are on the share, not on the worker." },
+      { text: "2026-11-18 06:00:01 INFO  [ops] Files waiting on share \\\\brightmartfiles\\inbound\\stores count=212", relevant: true, why: "The files are on the share, not on the worker." },
       { text: "2026-11-18 06:05:00 WARN  [planning-export] No store files received for 2026-11-18", relevant: true, why: "The downstream export is missing data." },
       { text: "2026-11-18 23:59:00 INFO  [store-feed] GET /health 200", relevant: false },
     ],
@@ -32,7 +32,7 @@ export default {
         options: [
           "Call the Azure Files REST API over HTTPS with a SAS or identity",
           "Mount the share in the worker at start-up with a net use command",
-          "Point the File connector at the UNC path \\\\brindlefiles\\inbound",
+          "Point the File connector at the UNC path \\\\brightmartfiles\\inbound",
           "Map Z: in the CloudHub runtime settings of the application",
         ],
         answer: 0,
@@ -90,7 +90,7 @@ These lines are illustrative and were written for this scenario. Real log format
 \`\`\`
 2026-11-18 06:00:00 INFO  [store-feed] Poll directory=Z:/inbound/stores found=0
 2026-11-18 06:00:00 INFO  [store-feed] Runtime=CloudHub 2.0 worker=store-feed-1
-2026-11-18 06:00:01 INFO  [ops] Files waiting on share \\\\brindlefiles\\inbound\\stores count=212
+2026-11-18 06:00:01 INFO  [ops] Files waiting on share \\\\brightmartfiles\\inbound\\stores count=212
 2026-11-18 06:05:00 WARN  [planning-export] No store files received for 2026-11-18
 \`\`\`
 

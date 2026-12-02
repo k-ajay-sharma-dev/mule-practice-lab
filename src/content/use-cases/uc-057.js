@@ -10,7 +10,7 @@ export default {
   diagram: {
     task: 'draw the target (month 18) application network for customer and loyalty: both brands\' channels and the trade portal, their Experience APIs, the unified customer, loyalty and trade-account Process APIs, and the System APIs over Salesforce, the cross-reference store and the loyalty SaaS.',
     checks: [
-      { label: 'HomeCo channels, the BuildIt app and the trade portal each call an Experience API', rule: { type: 'each', of: ['mobile-app', 'web-app', 'internal-app', 'device'], min: 3, edgeTo: 'experience-api' } },
+      { label: 'Brightmart channels, the BuildIt app and the trade portal each call an Experience API', rule: { type: 'each', of: ['mobile-app', 'web-app', 'internal-app', 'device'], min: 3, edgeTo: 'experience-api' } },
       { label: 'Every Experience API goes through a Process API', rule: { type: 'each', of: 'experience-api', edgeTo: 'process-api' } },
       { label: 'Experience APIs never call System APIs directly', rule: { type: 'no-edge', from: 'experience-api', to: 'system-api' } },
       { label: 'Both brands share one unified customer-profile Process API', rule: { type: 'edge', from: 'experience-api', to: { type: 'process-api', label: ['customer', 'profile'] }, min: 2 } },
@@ -21,12 +21,12 @@ export default {
     ],
     reference: diagram(
       {
-        happ: ['mobile-app', 'HomeCo app'],
-        hpos: ['internal-app', 'HomeCo store POS'],
+        happ: ['mobile-app', 'Brightmart app'],
+        hpos: ['internal-app', 'Brightmart store POS'],
         bapp: ['mobile-app', 'BuildIt app'],
         trade: ['web-app', 'Trade portal'],
-        eh: ['experience-api', 'exp-homeco-app', { replicas: 2 }],
-        ep: ['experience-api', 'exp-homeco-pos'],
+        eh: ['experience-api', 'exp-brightmart-app', { replicas: 2 }],
+        ep: ['experience-api', 'exp-brightmart-pos'],
         eb: ['experience-api', 'exp-buildit-app (same contract)', { replicas: 2 }],
         et: ['experience-api', 'exp-trade-portal'],
         pcust: ['process-api', 'prc-customer-profile v3', { replicas: 2, vCores: '0.5' }],
@@ -49,9 +49,9 @@ export default {
       tests: [
         {
           name: 'Both brands on a Saturday peak',
-          about: 'The HomeCo app sends 60 profile reads a second, the BuildIt app 30 and the store tills 40. All of them go through the one shared customer profile API, which must carry 130 a second.',
+          about: 'The Brightmart app sends 60 profile reads a second, the BuildIt app 30 and the store tills 40. All of them go through the one shared customer profile API, which must carry 130 a second.',
           traffic: [
-            { name: 'HomeCo app', from: { label: 'HomeCo app' }, rps: 60, to: 'crm' },
+            { name: 'Brightmart app', from: { label: 'Brightmart app' }, rps: 60, to: 'crm' },
             { name: 'BuildIt app', from: { label: 'BuildIt app' }, rps: 30, to: 'crm' },
             { name: 'store tills', from: 'internal-app', rps: 40, to: 'crm' },
           ],
@@ -59,9 +59,9 @@ export default {
         },
         {
           name: 'A zone goes down',
-          about: 'The HomeCo app sends 30 profile reads a second and the BuildIt app 15 while one availability zone is down for 15 minutes. The shared APIs run 2 replicas, so neither brand loses its customer view.',
+          about: 'The Brightmart app sends 30 profile reads a second and the BuildIt app 15 while one availability zone is down for 15 minutes. The shared APIs run 2 replicas, so neither brand loses its customer view.',
           traffic: [
-            { name: 'HomeCo app', from: { label: 'HomeCo app' }, rps: 30, to: 'crm' },
+            { name: 'Brightmart app', from: { label: 'Brightmart app' }, rps: 30, to: 'crm' },
             { name: 'BuildIt app', from: { label: 'BuildIt app' }, rps: 15, to: 'crm' },
           ],
           incidents: [{ zone: true, at: 5, forMin: 15 }],
@@ -72,13 +72,13 @@ export default {
     },
   },
   description: `
-**HomeCo**, a home-improvement retailer, has acquired its competitor **BuildIt**. Both were MuleSoft customers with their own Anypoint organisations and API-led networks. The board wants **one customer and loyalty experience within 18 months**, while both brands keep trading during the transition.
+**Brightmart**, a home-improvement retailer, has acquired its competitor **BuildIt**. Both were MuleSoft customers with their own Anypoint organisations and API-led networks. The board wants **one customer and loyalty experience within 18 months**, while both brands keep trading during the transition.
 
-**HomeCo network (relevant part)**
+**Brightmart network (relevant part)**
 
 | Layer | API | Backed by / consumers |
 |---|---|---|
-| Experience | exp-homeco-app, exp-homeco-web, exp-homeco-pos | HomeCo app, web, 300 stores' POS |
+| Experience | exp-brightmart-app, exp-brightmart-web, exp-brightmart-pos | Brightmart app, web, 300 stores' POS |
 | Process | prc-customer-profile (v2) | Customer view + loyalty balance |
 | Process | prc-loyalty (v1) | Earn/burn points |
 | Process | prc-orders (v3) | Online orders |
@@ -99,11 +99,11 @@ export default {
 
 Facts:
 - **~1.5 M customers exist in both** companies (same person, different IDs, often different emails/addresses).
-- Target state: Salesforce is the customer master, HomeCo's loyalty SaaS the loyalty platform; BuildIt's trade accounts (B2B) have no HomeCo equivalent.
+- Target state: Salesforce is the customer master, Brightmart's loyalty SaaS the loyalty platform; BuildIt's trade accounts (B2B) have no Brightmart equivalent.
 - Dynamics and the BuildIt rewards DB are decommissioned at month 15. SAP ECC stays until a later ERP project.
-- Different naming conventions, different error models, different security (HomeCo: OAuth via Okta; BuildIt: client ID/secret only), and two Anypoint orgs.
+- Different naming conventions, different error models, different security (Brightmart: OAuth via Okta; BuildIt: client ID/secret only), and two Anypoint orgs.
 - Brand apps must keep working throughout; app releases need ~6 weeks for store approval and user adoption.
-- On a Saturday peak the HomeCo app reads 60 profiles a second, the BuildIt app 30 and the store tills 40. Both brands must keep their customer view when one availability zone is down.
+- On a Saturday peak the Brightmart app reads 60 profiles a second, the BuildIt app 30 and the store tills 40. Both brands must keep their customer view when one availability zone is down.
 
 **Questions:**
 1. Describe the **target** application network for customer and loyalty (APIs per layer).
@@ -136,7 +136,7 @@ Facts:
 
 | Layer | API | Resources | Responsibility | Consumers |
 |---|---|---|---|---|
-| Experience | **exp-homeco-app / -web / -pos** (existing) | unchanged contracts | HomeCo channels | HomeCo channels |
+| Experience | **exp-brightmart-app / -web / -pos** (existing) | unchanged contracts | Brightmart channels | Brightmart channels |
 | Experience | **exp-buildit-app** (replaces buildit-mobile-api, same contract) | unchanged contract | BuildIt brand app | BuildIt app |
 | Experience | **exp-trade-portal** (replaces buildit-trade-portal-api) | \`GET /accounts/{id}\`, \`GET /accounts/{id}/orders\` | B2B trade portal | Trade portal |
 | Process | **prc-customer-profile v3** | \`GET /customers/{goldenId}\`, \`GET /customers?email=\`, \`POST /customers/{id}/brand-memberships\` | Unified B2C customer, brand memberships, consent per brand | all B2C Experience APIs |
@@ -150,9 +150,9 @@ Facts:
 | Retired | dynamics-customer-sapi, rewards-db-sapi, customer-api, rewards-api | None | Decommissioned in months 15 to 18 | None |
 
 \`\`\`
-  HomeCo app/web/POS        BuildIt app        Trade portal
+  Brightmart app/web/POS        BuildIt app        Trade portal
          |                      |                   |
-  exp-homeco-*         exp-buildit-app       exp-trade-portal          Experience
+  exp-brightmart-*         exp-buildit-app       exp-trade-portal          Experience
          |                      |                   |
          +-----------+----------+                   |
                      v                              v
@@ -165,23 +165,23 @@ Facts:
 **Overlapping System APIs and duplicates.**
 - Do **not** merge sys-salesforce-customers and dynamics-customer-sapi into one "super System API". System APIs map to systems of record. Instead the **Process layer** owns the unified view.
 - **Identity resolution**: one-off + continuous matching (deterministic on verified email/phone/loyalty card, probabilistic on name + address) in an MDM tool or Salesforce matching/duplicate rules, with a stewardship queue for uncertain matches. Result: a **golden ID** in Salesforce; sys-customer-xref stores BuildIt Dynamics ID ↔ golden ID (and rewards member ID ↔ loyalty SaaS member ID).
-- Merged customers get **brand memberships** and **consent per brand** (marketing consent given to BuildIt does not automatically transfer to HomeCo; legal review).
+- Merged customers get **brand memberships** and **consent per brand** (marketing consent given to BuildIt does not automatically transfer to Brightmart; legal review).
 
 **Phased migration**
 
 | Phase | Months | What happens | Channels affected |
 |---|---|---|---|
-| 0. Platform | 0–3 | Move BuildIt apps into the HomeCo Anypoint org as a business group; Okta federation for BuildIt; apply standard policies; inventory and classify BuildIt APIs in Exchange | None |
-| 1. Façade | 2–6 | Build **prc-customer-profile v3** with canonical model; implement it with **routing**: HomeCo IDs → Salesforce, BuildIt IDs → Dynamics (via existing dynamics-customer-sapi) + xref. Re-point buildit-mobile-api from customer-api to prc-customer-profile v3 **behind its unchanged contract** (it becomes exp-buildit-app) | None visible |
+| 0. Platform | 0–3 | Move BuildIt apps into the Brightmart Anypoint org as a business group; Okta federation for BuildIt; apply standard policies; inventory and classify BuildIt APIs in Exchange | None |
+| 1. Façade | 2–6 | Build **prc-customer-profile v3** with canonical model; implement it with **routing**: Brightmart IDs → Salesforce, BuildIt IDs → Dynamics (via existing dynamics-customer-sapi) + xref. Re-point buildit-mobile-api from customer-api to prc-customer-profile v3 **behind its unchanged contract** (it becomes exp-buildit-app) | None visible |
 | 2. Identity merge | 4–9 | Match & merge; load BuildIt customers into Salesforce; sys-customer-xref populated; dual-write or CDC Dynamics → Salesforce to keep data in sync while BuildIt systems still take updates | None visible |
 | 3. Loyalty | 8–14 | prc-loyalty v2 routes by member; migrate balances from rewards DB to loyalty SaaS in waves, with a freeze window per wave; combined balances for merged customers per business rules | Apps get "your points are now combined" via minor release |
 | 4. Switch-over | 12–15 | Route all BuildIt reads/writes to Salesforce; Dynamics read-only then retired; trade accounts served by prc-trade-accounts on Salesforce business accounts | Trade portal moves to exp-trade-portal (contract kept or v2 with migration window) |
-| 5. Clean-up | 15–18 | Remove legacy APIs; deprecate prc-customer-profile v2 after HomeCo Experience APIs migrate to v3 | None |
+| 5. Clean-up | 15–18 | Remove legacy APIs; deprecate prc-customer-profile v2 after Brightmart Experience APIs migrate to v3 | None |
 
 **Contract stability and versioning.**
 - **Experience contracts stay stable** (brand apps cannot be changed quickly): the change happens underneath. This is the strongest argument for the Experience/Process split.
-- **prc-customer-profile v3** is a new **major** version (golden ID, brand memberships, per-brand consent) deployed alongside v2; HomeCo Experience APIs migrate on their own schedule.
-- **prc-loyalty v2** major (brand-aware rules, merged balances); v1 kept until HomeCo channels migrate.
+- **prc-customer-profile v3** is a new **major** version (golden ID, brand memberships, per-brand consent) deployed alongside v2; Brightmart Experience APIs migrate on their own schedule.
+- **prc-loyalty v2** major (brand-aware rules, merged balances); v1 kept until Brightmart channels migrate.
 - Additive changes to sys-salesforce-customers (business accounts, memberships) are minor if existing fields keep meaning; otherwise v3.
 - IDs: v3 responses include \`goldenId\` and \`legacyIds[]\`; v3 accepts legacy IDs and resolves via xref so old app versions keep working.
 
@@ -196,7 +196,7 @@ Facts:
   followUps: [
     { q: 'Why not keep both networks and integrate them via a few bridge APIs?', a: 'That leaves two sources of truth for customers and loyalty, which contradicts the business goal and doubles run cost. Bridges are fine as a temporary step (phase 1 routing), not as the target.' },
     { q: 'BuildIt\'s customer-api mixes process and system logic. Reuse it?', a: 'Treat it as legacy: keep it running while consumers move, but don\'t build on it. Its logic is re-implemented properly in prc-customer-profile v3 and sys APIs, then it is retired.' },
-    { q: 'How does the Process API know whether an ID is HomeCo or BuildIt during transition?', a: 'Via sys-customer-xref (or ID format/prefix): it resolves any incoming ID to the golden ID and to the system currently authoritative for that customer, a routing rule that changes per migration phase.' },
+    { q: 'How does the Process API know whether an ID is Brightmart or BuildIt during transition?', a: 'Via sys-customer-xref (or ID format/prefix): it resolves any incoming ID to the golden ID and to the system currently authoritative for that customer, a routing rule that changes per migration phase.' },
     { q: 'What is the biggest non-technical risk?', a: 'Ownership and consent: deciding which team owns the merged customer domain and whether customers\' marketing consents can be combined. Both must be settled early or the technical plan stalls.' },
   ],
 }

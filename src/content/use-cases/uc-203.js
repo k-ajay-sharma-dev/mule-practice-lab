@@ -68,7 +68,7 @@ export default {
     },
   },
   description: `
-Ashgrove Pharmacy, a fictional pharmacy chain, receives goods receipts from its warehouse partner as messages on the queue \`receipts.in\`. An **adapter** reads each message and writes the receipt through a **merchandising System API** into **Oracle**. A message that fails all its deliveries goes to \`receipts.failed\`.
+Brightmart, a fictional retailer, receives goods receipts from its warehouse partner as messages on the queue \`receipts.in\`. An **adapter** reads each message and writes the receipt through a **merchandising System API** into **Oracle**. A message that fails all its deliveries goes to \`receipts.failed\`.
 
 After a bad release, **60,000** receipts ended on \`receipts.failed\`. The fix is out, and a **restart job** will republish them to \`receipts.in\`, at a pace of about 10 a second, while the partner keeps sending new receipts.
 

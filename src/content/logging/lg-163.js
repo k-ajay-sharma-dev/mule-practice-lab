@@ -9,7 +9,7 @@ export default {
   estMinutes: 25,
   quiz: fromLogging(["log-13011","log-13012","log-13013","log-13014","log-13015"]),
   description: `
-The planning platform sends a set of plan files and a control file. Larkfield Grocers loads the set only when it is complete. Log the waiting and the cut off.
+The planning platform sends a set of plan files and a control file. Brightmart loads the set only when it is complete. Log the waiting and the cut off.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

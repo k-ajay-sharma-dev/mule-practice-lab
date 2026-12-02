@@ -110,7 +110,7 @@ export default {
     ),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, stages item data in Oracle before it reaches the merchandising tables. When a batch is staged, a request arrives on the **JMS** queue \`pdh.apply.request\`: \`{ "batchId": 7310 }\`.
+Brightmart, a fictional retailer, stages item data in Oracle before it reaches the merchandising tables. When a batch is staged, a request arrives on the **JMS** queue \`pdh.apply.request\`: \`{ "batchId": 7310 }\`.
 
 The DBA team owns the procedure that moves a batch from staging into the base tables:
 

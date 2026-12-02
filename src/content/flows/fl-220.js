@@ -67,7 +67,7 @@ export default {
     ]),
   ),
   description: `
-Marrow & Pine Home, a fictional homewares retailer, sends a full stock snapshot to the planning platform every night: every store and SKU with its on hand quantity, about **30 million rows** from the SQL Server table \`dbo.store_on_hand\` (\`store\`, \`sku\`, \`on_hand\`, key \`store\` + \`sku\`).
+Brightmart, a fictional retailer, sends a full stock snapshot to the planning platform every night: every store and SKU with its on hand quantity, about **30 million rows** from the SQL Server table \`dbo.store_on_hand\` (\`store\`, \`sku\`, \`on_hand\`, key \`store\` + \`sku\`).
 
 The first version ran one big select against the primary database at 03:00. It ran out of memory in Mule, and while it ran, the stores' tills slowed down.
 

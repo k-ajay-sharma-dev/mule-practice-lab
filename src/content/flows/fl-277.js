@@ -39,7 +39,7 @@ export default {
         overrides: { systems: { files: { [`${dir}/DAILY_SALES_20261112.csv`]: 'store,sku,units\n0101,TENT-2P-OLV,1' } } },
         expect: {
           files: { [`${dir}/DAILY_SALES_20261113.csv`]: { exists: true }, [`${dir}/DAILY_SALES_20261112.csv`]: { exists: true } },
-          emails: [{ to: 'planning-support@brindle.example', has: 'DAILY_SALES_20261112.csv', count: 1 }],
+          emails: [{ to: 'planning-support@brightmart.example', has: 'DAILY_SALES_20261112.csv', count: 1 }],
         },
       },
       {
@@ -74,7 +74,7 @@ export default {
             step('logger', { level: 'WARN', message: '#["Files not picked up by the platform: " ++ (vars.waiting joinBy ", ")]' }),
             scope('async', {}, [
               step('email-send', {
-                toAddresses: 'planning-support@brindle.example',
+                toAddresses: 'planning-support@brightmart.example',
                 subject: 'Sales files waiting on the planning platform SFTP',
                 content: '#["These files were not picked up: " ++ (vars.waiting joinBy ", ") ++ ". Tonight\'s file " ++ vars.fileName ++ " was sent as usual."]',
                 contentType: 'text/plain',
@@ -87,14 +87,14 @@ export default {
     ]),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, sends yesterday's sales to the planning platform every night at 02:00. The view \`dbo.v_sales_yesterday\` in SQL Server gives the rows (\`store\`, \`sku\`, \`units\`). The file goes to the platform's **SFTP server**, folder \`/inbound/sales\`, as \`DAILY_SALES_<yyyyMMdd>.csv\` with a header line.
+Brightmart, a fictional retailer, sends yesterday's sales to the planning platform every night at 02:00. The view \`dbo.v_sales_yesterday\` in SQL Server gives the rows (\`store\`, \`sku\`, \`units\`). The file goes to the platform's **SFTP server**, folder \`/inbound/sales\`, as \`DAILY_SALES_<yyyyMMdd>.csv\` with a header line.
 
 The platform moves each file away once it has loaded it, so the folder should be empty when the job starts. Twice this year the platform's loader stopped for days. Nobody noticed until the planners saw flat sales in their forecasts.
 
 **Requirements**
 - Before writing, see what is still in the folder. Files left from earlier nights mean the platform is not loading.
 - Send tonight's file anyway; the platform loads every waiting file when it starts again.
-- When old files are waiting, email planning support (\`planning-support@brindle.example\`) with their names. A mail outage must not stop the file.
+- When old files are waiting, email planning support (\`planning-support@brightmart.example\`) with their names. A mail outage must not stop the file.
 - Never replace a file that is already in the folder: the platform may be reading it.
 
 **Facts**

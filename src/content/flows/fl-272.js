@@ -105,7 +105,7 @@ export default {
     ]),
   ),
   description: `
-Fenwick Supply, a fictional builders' merchant, sends price changes from its pricing system to the stores. Each change arrives on the **JMS** queue \`item.price.events\`:
+Brightmart, a fictional retailer, sends price changes from its pricing system to the stores. Each change arrives on the **JMS** queue \`item.price.events\`:
 
 \`\`\`json
 { "itemId": "TAP-MIXER-CHR", "price": 49.5, "version": 4 }

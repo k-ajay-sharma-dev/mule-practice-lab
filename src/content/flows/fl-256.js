@@ -71,7 +71,7 @@ export default {
         expect: {
           db: { job_log: { has: [{ job_id: 71, status: 'FAILED' }] } },
           files: { [`/prices/error/${name}`]: { exists: true }, [`/prices/done/${name}`]: { exists: false } },
-          emails: [{ to: 'pricing-support@brindle.example', subject: 'FAILED', count: 1 }],
+          emails: [{ to: 'pricing-support@brightmart.example', subject: 'FAILED', count: 1 }],
         },
       },
     ],
@@ -104,7 +104,7 @@ export default {
                   step('db-update', jobUpdate('"FAILED"')),
                   step('sftp-move', { sourcePath: '#[vars.filePath]', targetPath: '/prices/error', overwrite: 'true' }),
                   step('email-send', {
-                    toAddresses: 'pricing-support@brindle.example',
+                    toAddresses: 'pricing-support@brightmart.example',
                     subject: '#["Price file " ++ vars.fileName ++ " FAILED"]',
                     content: '#["Job " ++ (vars.jobId as String) ++ ": " ++ (payload.failedRecords as String) ++ " of " ++ (payload.totalRecords as String) ++ " rows failed. The file is in /prices/error."]',
                     contentType: 'text/plain',
@@ -124,7 +124,7 @@ export default {
     ]),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, gets price changes from its pricing system every night: \`PRICE_CHANGES_<date>.csv\` on the **SFTP server**, folder \`/prices/in\`, about **2 million rows**:
+Brightmart, a fictional retailer, gets price changes from its pricing system every night: \`PRICE_CHANGES_<date>.csv\` on the **SFTP server**, folder \`/prices/in\`, about **2 million rows**:
 
 \`\`\`
 sku,store_group,new_price,effective
@@ -138,7 +138,7 @@ The job runs with max failed records -1. A few bad rows a night are normal. But 
 **Requirements**
 - Stop the job once it is clear the file is broken: after **1,000** failed rows.
 - When the job ends, decide:
-  - 1,000 rows or more failed, or more than half the rows failed: job \`FAILED\`, file to \`/prices/error\`, email \`pricing-support@brindle.example\` with "FAILED" in the subject;
+  - 1,000 rows or more failed, or more than half the rows failed: job \`FAILED\`, file to \`/prices/error\`, email \`pricing-support@brightmart.example\` with "FAILED" in the subject;
   - otherwise: \`COMPLETED\` when nothing failed, else \`COMPLETED_WITH_ERRORS\`, file to \`/prices/done\`.
 - Write \`loaded\` and \`failed\` to the job row in both cases.
 

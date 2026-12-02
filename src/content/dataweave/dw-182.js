@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'sql-server', 'planning-platform', 'change-tracking', 'delta', 'watermark', 'json'],
   estMinutes: 22,
   description: `
-Marrow & Pine Home sends item changes from SQL Server to the planning platform every hour, using Change Tracking. The flow first reads \`CHANGE_TRACKING_CURRENT_VERSION()\` and \`CHANGE_TRACKING_MIN_VALID_VERSION\`, then runs:
+Brightmart sends item changes from SQL Server to the planning platform every hour, using Change Tracking. The flow first reads \`CHANGE_TRACKING_CURRENT_VERSION()\` and \`CHANGE_TRACKING_MIN_VALID_VERSION\`, then runs:
 
 \`\`\`sql
 SELECT ct.ItemId AS CtItemId, ct.SYS_CHANGE_OPERATION AS Op, ct.SYS_CHANGE_VERSION AS Version,

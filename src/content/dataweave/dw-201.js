@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'large-files', 'planning-platform', 'split-files', 'part-files', 'json'],
   estMinutes: 20,
   description: `
-Brindle Outdoor sends daily sales to the planning platform as CSV files. The platform accepts parts up to a row limit and a byte limit, so a large feed is split. Before writing, the flow plans the parts from the row count and the byte count of the extract.
+Brightmart sends daily sales to the planning platform as CSV files. The platform accepts parts up to a row limit and a byte limit, so a large feed is split. Before writing, the flow plans the parts from the row count and the byte count of the extract.
 
 \`payload\` holds \`feed\`, \`businessDate\` (\`YYYY-MM-DD\`), \`totalRows\` and \`totalBytes\`. \`vars\` holds \`maxPartRows\` and \`maxPartBytes\`.
 

@@ -9,7 +9,7 @@ export default {
   estMinutes: 25,
   quiz: fromLogging(["log-14041","log-14042","log-14043","log-14044","log-14045"]),
   description: `
-Larkfield Grocers sends item changes to the planning platform with delta extracts. Log each window so gaps can be proven.
+Brightmart sends item changes to the planning platform with delta extracts. Log each window so gaps can be proven.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

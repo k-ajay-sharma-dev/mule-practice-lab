@@ -75,7 +75,7 @@ export default {
     },
   ],
   description: `
-Brindle Outdoor runs a Mule app that writes store sales into SQL Server for the planning extract. It has an HTTP listener and a scheduler, and runs on four workers. At month end, requests start failing with errors about waiting for a connection, yet the DBA sees few active queries.
+Brightmart runs a Mule app that writes store sales into SQL Server for the planning extract. It has an HTTP listener and a scheduler, and runs on four workers. At month end, requests start failing with errors about waiting for a connection, yet the DBA sees few active queries.
 
 **Questions**
 1. Why does Mule pool connections, and how does the pool work?

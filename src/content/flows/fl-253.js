@@ -72,7 +72,7 @@ export default {
     ]),
   ),
   description: `
-Hollin Garden Supply, a fictional garden centre chain, receives goods from a warehouse partner. For each delivery the partner writes a receiving advice as a JSON file to **Azure Blob Storage** (container \`inbound\`) and sends a small notice on the **JMS** queue \`receiving.notify\`:
+Brightmart, a fictional retailer, receives goods from a warehouse partner. For each delivery the partner writes a receiving advice as a JSON file to **Azure Blob Storage** (container \`inbound\`) and sends a small notice on the **JMS** queue \`receiving.notify\`:
 
 \`\`\`json
 { "messageId": "RA-1001", "blobName": "receiving/RA-1001.json", "lineCount": 3 }

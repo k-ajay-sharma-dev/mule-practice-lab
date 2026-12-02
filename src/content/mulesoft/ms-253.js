@@ -74,7 +74,7 @@ export default {
     },
   ],
   description: `
-Kestrel Home Supply runs a product data hub. Partners upload GS1 style JSON files to an Azure Blob container, and the Mule hub reads them, then writes metadata to mark each one processed. Today every partner and the hub use the same account key, stored in several properties files.
+Brightmart runs a product data hub. Partners upload GS1 style JSON files to an Azure Blob container, and the Mule hub reads them, then writes metadata to mark each one processed. Today every partner and the hub use the same account key, stored in several properties files.
 
 The security team wants this fixed before the next audit.
 

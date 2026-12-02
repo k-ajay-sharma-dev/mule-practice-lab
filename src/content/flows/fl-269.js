@@ -54,7 +54,7 @@ export default {
             '/inbound/weekly/WEEKLY_SALES_*.ctl': { count: 1, has: '_1.csv|5|' },
           },
           db: { job_log: { has: [{ job_id: 91, status: 'COMPLETED', detail: 'parts=1 rows=5' }] } },
-          emails: [{ to: 'planning-support@hollin.example', subject: 'COMPLETED', count: 1 }],
+          emails: [{ to: 'planning-support@brightmart.example', subject: 'COMPLETED', count: 1 }],
         },
       },
       {
@@ -62,7 +62,7 @@ export default {
         about: 'No part can be written, so no control file appears. Job 91 is FAILED and support is told.',
         trigger: { schedule: {} },
         overrides: { systems: { files: { fault: true, faultOn: 'ftp' } } },
-        expect: { error: 'FTP:CONNECTIVITY', files: { '/inbound/weekly/*.ctl': { count: 0 } }, db: { job_log: { has: [{ job_id: 91, status: 'FAILED' }] } }, emails: [{ to: 'planning-support@hollin.example', subject: 'FAILED', count: 1 }] },
+        expect: { error: 'FTP:CONNECTIVITY', files: { '/inbound/weekly/*.ctl': { count: 0 } }, db: { job_log: { has: [{ job_id: 91, status: 'FAILED' }] } }, emails: [{ to: 'planning-support@brightmart.example', subject: 'FAILED', count: 1 }] },
       },
       {
         name: 'The mail server is down',
@@ -102,7 +102,7 @@ export default {
         }),
         scope('async', {}, [
           step('email-send', {
-            toAddresses: 'planning-support@hollin.example',
+            toAddresses: 'planning-support@brightmart.example',
             subject: '#["Weekly sales job " ++ (vars.jobId as String) ++ " COMPLETED"]',
             content: '#[(vars.parts map ($.name ++ ": " ++ ($.rows as String) ++ " rows, md5 " ++ $.md5)) joinBy "\\n"]',
             contentType: 'text/plain',
@@ -112,21 +112,21 @@ export default {
       [
         handler('on-error-propagate', { type: 'ANY' }, [
           step('db-update', { database: 'SQL Server', sql: "UPDATE dbo.job_log SET status = 'FAILED', detail = :detail WHERE job_id = :jobId", inputParameters: '#[{ jobId: vars.jobId, detail: error.description }]' }),
-          step('email-send', { toAddresses: 'planning-support@hollin.example', subject: '#["Weekly sales job " ++ ((vars.jobId default "?") as String) ++ " FAILED"]', content: '#[error.description]', contentType: 'text/plain' }),
+          step('email-send', { toAddresses: 'planning-support@brightmart.example', subject: '#["Weekly sales job " ++ ((vars.jobId default "?") as String) ++ " FAILED"]', content: '#[error.description]', contentType: 'text/plain' }),
         ]),
       ],
     ),
   ),
   description: `
-Hollin Garden Supply, a fictional garden centre chain, sends the planning platform its weekly sales every Monday at 00:30: about **20 million rows** from \`dbo.weekly_sales\` in SQL Server, to the platform's **FTP server**, folder \`/inbound/weekly\`.
+Brightmart, a fictional retailer, sends the planning platform its weekly sales every Monday at 00:30: about **20 million rows** from \`dbo.weekly_sales\` in SQL Server, to the platform's **FTP server**, folder \`/inbound/weekly\`.
 
 The platform's rules:
 - Parts named \`WEEKLY_SALES_<date>_<n>.csv\`, at most **500,000 rows** each. \`.tmp\` files are ignored.
 - A control file \`WEEKLY_SALES_<date>.ctl\` starts the load. One line per part, \`<file name>|<rows>|<MD5 of the file>\`, then \`TOTAL|<rows>\`. A part whose MD5 does not match is refused, with the whole set.
 
-Hollin's own rules:
+Brightmart's own rules:
 - Every run has a row in \`dbo.job_log\` (\`job_id\`, \`job_name\`, \`status\`, \`detail\`), started by \`dbo.usp_job_start(@jobName)\`.
-- Planning support (\`planning-support@hollin.example\`) gets a report after each run. The mail server is not reliable at night.
+- Planning support (\`planning-support@brightmart.example\`) gets a report after each run. The mail server is not reliable at night.
 
 **Requirements**
 - Start a job row \`WEEKLY_SALES_OUT\`.

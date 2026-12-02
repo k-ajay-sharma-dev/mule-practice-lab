@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'sql-server', 'planning-platform', 'calendar', 'dates', 'rounding', 'multiple-inputs', 'json'],
   estMinutes: 35,
   description: `
-Brindle Outdoor gets a weekly store forecast from the planning platform, by fiscal year and fiscal week. The store replenishment system in SQL Server needs daily quantities. Mule reads the fiscal calendar table and a day profile from the database, spreads each week over its seven days, and bulk inserts the daily rows.
+Brightmart gets a weekly store forecast from the planning platform, by fiscal year and fiscal week. The store replenishment system in SQL Server needs daily quantities. Mule reads the fiscal calendar table and a day profile from the database, spreads each week over its seven days, and bulk inserts the daily rows.
 
 **Inputs**
 - \`payload\`: forecast lines with \`store\`, \`item\`, \`fiscalYear\`, \`fiscalWeek\` and \`qty\`, a whole number

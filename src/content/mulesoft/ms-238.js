@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Gilmore Home Retail has 30 Mule apps. Each one calls the internal audit API with copied code: a DataWeave transform that builds the event, two headers and an HTTP Request. The copies have drifted, and the audit team now finds events with missing fields.
+Brightmart has 30 Mule apps. Each one calls the internal audit API with copied code: a DataWeave transform that builds the event, two headers and an HTTP Request. The copies have drifted, and the audit team now finds events with missing fields.
 
 A second team needs to connect to a warehouse robot vendor that only speaks its own TCP protocol and pushes messages when a pallet moves.
 

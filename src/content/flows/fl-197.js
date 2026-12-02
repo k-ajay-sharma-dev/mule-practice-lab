@@ -101,7 +101,7 @@ export default {
     ]),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, lets the planning platform propose purchase orders. Each planning run puts a CSV on Larkfield's **SFTP server**, folder \`/outbound/po\`, named \`PO_PLAN_<date>_<run>.csv\`:
+Brightmart, a fictional retailer, lets the planning platform propose purchase orders. Each planning run puts a CSV on Brightmart's **SFTP server**, folder \`/outbound/po\`, named \`PO_PLAN_<date>_<run>.csv\`:
 
 \`\`\`
 plan_line,supplier_id,sku,dc,qty,need_date

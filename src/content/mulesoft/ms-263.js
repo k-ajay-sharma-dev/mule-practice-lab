@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-Marrow & Pine Home reads store files from an Azure file share with the REST API. The first version used the storage account key, copied into a property file. A security review asked the team to replace it.
+Brightmart reads store files from an Azure file share with the REST API. The first version used the storage account key, copied into a property file. A security review asked the team to replace it.
 
 **Questions**
 1. What are the choices for authenticating to the Azure Files REST API?

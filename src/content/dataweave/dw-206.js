@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'azure-blob', 'claim-check', 'url', 'validation', 'json'],
   estMinutes: 15,
   description: `
-Brindle Outdoor sends item files to its product data hub with a claim check. A small queue message carries a blob URL, and the hub downloads the file. The download operation wants the container and the blob name, not the URL. The hub must also refuse URLs that point anywhere else.
+Brightmart sends item files to its product data hub with a claim check. A small queue message carries a blob URL, and the hub downloads the file. The download operation wants the container and the blob name, not the URL. The hub must also refuse URLs that point anywhere else.
 
 \`payload\` has \`messageId\` and \`blobUrl\`. \`vars\` has \`expectedAccount\` and \`expectedContainer\`. A blob URL looks like \`https://<account>.blob.core.windows.net/<container>/<blob name>\`.
 
@@ -26,20 +26,20 @@ Output \`messageId\`, \`account\`, \`container\`, \`blobName\`, \`folder\`, \`fi
       mime: 'application/json',
       content: `{
   "messageId": "ID:hub-9012",
-  "blobUrl": "https://brindlehubdata.blob.core.windows.net/inbound/item/2026/11/18/item_9012.json?sv=2024-01-01&sig=REDACTED"
+  "blobUrl": "https://brightmarthub.blob.core.windows.net/inbound/item/2026/11/18/item_9012.json?sv=2024-01-01&sig=REDACTED"
 }`,
     },
     {
       name: 'vars',
       mime: 'application/json',
-      content: `{ "expectedAccount": "brindlehubdata", "expectedContainer": "inbound" }`,
+      content: `{ "expectedAccount": "brightmarthub", "expectedContainer": "inbound" }`,
     },
   ],
   expected: {
     mime: 'application/json',
     content: `{
   "messageId": "ID:hub-9012",
-  "account": "brindlehubdata",
+  "account": "brightmarthub",
   "container": "inbound",
   "blobName": "item/2026/11/18/item_9012.json",
   "folder": "item/2026/11/18",
@@ -101,26 +101,26 @@ var reason =
     {
       name: 'Wrong container',
       inputs: [
-        { name: 'payload', mime: 'application/json', content: '{ "messageId": "ID:hub-9013", "blobUrl": "https://brindlehubdata.blob.core.windows.net/archive/item_9013.json" }' },
-        { name: 'vars', mime: 'application/json', content: '{ "expectedAccount": "brindlehubdata", "expectedContainer": "inbound" }' },
+        { name: 'payload', mime: 'application/json', content: '{ "messageId": "ID:hub-9013", "blobUrl": "https://brightmarthub.blob.core.windows.net/archive/item_9013.json" }' },
+        { name: 'vars', mime: 'application/json', content: '{ "expectedAccount": "brightmarthub", "expectedContainer": "inbound" }' },
       ],
       expected:
-        '{ "messageId": "ID:hub-9013", "account": "brindlehubdata", "container": "archive", "blobName": "item_9013.json", "folder": "", "fileName": "item_9013.json", "hadQuery": false, "valid": false, "reason": "WRONG_CONTAINER" }',
+        '{ "messageId": "ID:hub-9013", "account": "brightmarthub", "container": "archive", "blobName": "item_9013.json", "folder": "", "fileName": "item_9013.json", "hadQuery": false, "valid": false, "reason": "WRONG_CONTAINER" }',
     },
     {
       name: 'Plain http and no blob name',
       inputs: [
-        { name: 'payload', mime: 'application/json', content: '{ "messageId": "ID:hub-9014", "blobUrl": "http://brindlehubdata.blob.core.windows.net/inbound" }' },
-        { name: 'vars', mime: 'application/json', content: '{ "expectedAccount": "brindlehubdata", "expectedContainer": "inbound" }' },
+        { name: 'payload', mime: 'application/json', content: '{ "messageId": "ID:hub-9014", "blobUrl": "http://brightmarthub.blob.core.windows.net/inbound" }' },
+        { name: 'vars', mime: 'application/json', content: '{ "expectedAccount": "brightmarthub", "expectedContainer": "inbound" }' },
       ],
       expected:
-        '{ "messageId": "ID:hub-9014", "account": "brindlehubdata", "container": "inbound", "blobName": "", "folder": "", "fileName": "", "hadQuery": false, "valid": false, "reason": "NOT_HTTPS" }',
+        '{ "messageId": "ID:hub-9014", "account": "brightmarthub", "container": "inbound", "blobName": "", "folder": "", "fileName": "", "hadQuery": false, "valid": false, "reason": "NOT_HTTPS" }',
     },
     {
       name: 'Another storage account',
       inputs: [
         { name: 'payload', mime: 'application/json', content: '{ "messageId": "ID:hub-9015", "blobUrl": "https://otherstore.blob.core.windows.net/inbound/a/b.json" }' },
-        { name: 'vars', mime: 'application/json', content: '{ "expectedAccount": "brindlehubdata", "expectedContainer": "inbound" }' },
+        { name: 'vars', mime: 'application/json', content: '{ "expectedAccount": "brightmarthub", "expectedContainer": "inbound" }' },
       ],
       expected:
         '{ "messageId": "ID:hub-9015", "account": "otherstore", "container": "inbound", "blobName": "a/b.json", "folder": "a", "fileName": "b.json", "hadQuery": false, "valid": false, "reason": "WRONG_ACCOUNT" }',

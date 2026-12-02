@@ -114,7 +114,7 @@ export default {
     ),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, runs a product data hub. After an inventory transaction message has passed its intake checks, a request arrives on the **JMS** queue \`pdh.invtxn.process\`:
+Brightmart, a fictional retailer, runs a product data hub. After an inventory transaction message has passed its intake checks, a request arrives on the **JMS** queue \`pdh.invtxn.process\`:
 
 \`\`\`json
 { "messageId": "INV-88214", "blobName": "invtxn/INV-88214.json" }

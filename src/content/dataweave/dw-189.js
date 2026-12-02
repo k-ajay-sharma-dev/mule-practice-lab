@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'oracle', 'sequences', 'technical-keys', 'bulk-insert', 'flatten', 'json'],
   estMinutes: 35,
   description: `
-Larkfield Grocers loads item messages into two Oracle staging tables: one row per item and one row per barcode. Every row needs a technical key from a sequence, and each barcode row needs its item key. To avoid one call per row, the flow first counts the rows and fetches blocks of sequence values, for example with \`SELECT ITEM_SEQ.NEXTVAL AS ID FROM DUAL CONNECT BY LEVEL <= :n\`. The results arrive in \`vars.itemKeys\` and \`vars.barcodeKeys\`.
+Brightmart loads item messages into two Oracle staging tables: one row per item and one row per barcode. Every row needs a technical key from a sequence, and each barcode row needs its item key. To avoid one call per row, the flow first counts the rows and fetches blocks of sequence values, for example with \`SELECT ITEM_SEQ.NEXTVAL AS ID FROM DUAL CONNECT BY LEVEL <= :n\`. The results arrive in \`vars.itemKeys\` and \`vars.barcodeKeys\`.
 
 **Rules**
 - Items take item keys in order: the first item gets the first key.

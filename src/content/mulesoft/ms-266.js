@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Marrow & Pine Home sends a weekly product catalog export of about 3 GB to a partner through an Azure file share. The Mule worker has 1.5 GB of heap. The first run failed with an out of memory error, and a later run left a file that the partner could not read.
+Brightmart sends a weekly product catalog export of about 3 GB to a partner through an Azure file share. The Mule worker has 1.5 GB of heap. The first run failed with an out of memory error, and a later run left a file that the partner could not read.
 
 **Questions**
 1. How does Mule hold a large payload, and what makes it run out of memory?

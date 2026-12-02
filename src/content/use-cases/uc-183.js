@@ -65,7 +65,7 @@ export default {
     },
   },
   description: `
-Marrow & Pine Home, a fictional homewares retailer, saves store allocations in the retail **SQL Server** and sends each one to the **WMS**.
+Brightmart, a fictional retailer, saves store allocations in the retail **SQL Server** and sends each one to the **WMS**.
 
 The first design saved the allocation, then published a message. Twice the save rolled back after the message had gone, and the warehouse picked stock for an allocation that did not exist. Once the save worked and the publish failed, and the allocation was never picked.
 

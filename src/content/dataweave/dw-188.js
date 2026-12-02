@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'oracle', 'staging', 'rejects', 'job-log', 'duplicates', 'groupBy', 'json'],
   estMinutes: 30,
   description: `
-Marrow & Pine Home loads supplier item messages into Oracle. Before the load, Mule must check the message and each record, and produce three things for three tables: staging rows, reject rows and one job log row.
+Brightmart loads supplier item messages into Oracle. Before the load, Mule must check the message and each record, and produce three things for three tables: staging rows, reject rows and one job log row.
 
 **Inputs**
 - \`payload.header\`: \`messageId\`, \`documentId\` and \`messageType\`

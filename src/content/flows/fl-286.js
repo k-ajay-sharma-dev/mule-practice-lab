@@ -1,13 +1,13 @@
 import { design, flow, route, router, source, step } from '../../flow/dsl.js'
 
 const contacts = [
-  { store: '0412', email: 'mgr-0412@brindle.example', status: 'ACTIVE' },
-  { store: '0415', email: 'mgr-0415@brindle.example', status: 'ACTIVE' },
+  { store: '0412', email: 'mgr-0412@brightmart.example', status: 'ACTIVE' },
+  { store: '0415', email: 'mgr-0415@brightmart.example', status: 'ACTIVE' },
 ]
 const tables = { store_contact: { key: 'email', columns: ['store', 'email', 'status'], rows: contacts } }
 const dsn = (recipient, status, text) =>
-  `This is the mail system at host relay.brindle.example.\n\n${text}\n\nReporting-MTA: dns; relay.brindle.example\n\nFinal-Recipient: rfc822; ${recipient}\nAction: failed\nStatus: ${status}\nDiagnostic-Code: smtp; ${text}`
-const mail = (id, subject, body) => ({ source: 'email-listener', payload: body, attributes: { id, subject, fromAddresses: ['mailer-daemon@relay.brindle.example'] } })
+  `This is the mail system at host relay.brightmart.example.\n\n${text}\n\nReporting-MTA: dns; relay.brightmart.example\n\nFinal-Recipient: rfc822; ${recipient}\nAction: failed\nStatus: ${status}\nDiagnostic-Code: smtp; ${text}`
+const mail = (id, subject, body) => ({ source: 'email-listener', payload: body, attributes: { id, subject, fromAddresses: ['mailer-daemon@relay.brightmart.example'] } })
 
 export default {
   id: 'fl-286',
@@ -28,18 +28,18 @@ export default {
       {
         name: 'A hard bounce',
         about: 'Store 0412\'s manager address no longer exists (status 5.1.1). The contact is marked BOUNCED and the bounce is filed in Processed.',
-        trigger: mail('M-901', 'Undelivered Mail Returned to Sender', dsn('mgr-0412@brindle.example', '5.1.1', '550 5.1.1 User unknown')),
+        trigger: mail('M-901', 'Undelivered Mail Returned to Sender', dsn('mgr-0412@brightmart.example', '5.1.1', '550 5.1.1 User unknown')),
         expect: {
           noError: true,
-          db: { store_contact: { has: [{ email: 'mgr-0412@brindle.example', status: 'BOUNCED' }, { email: 'mgr-0415@brindle.example', status: 'ACTIVE' }] } },
+          db: { store_contact: { has: [{ email: 'mgr-0412@brightmart.example', status: 'BOUNCED' }, { email: 'mgr-0415@brightmart.example', status: 'ACTIVE' }] } },
           connector: [{ type: 'email-move', settings: { emailId: 'M-901', targetFolder: 'Processed' }, count: 1 }],
         },
       },
       {
         name: 'A soft bounce',
         about: 'Store 0415\'s mailbox is full (status 4.2.2). That passes, so the contact stays ACTIVE. The bounce is still filed in Processed.',
-        trigger: mail('M-902', 'Delivery Status Notification (Delay)', dsn('mgr-0415@brindle.example', '4.2.2', '452 4.2.2 Mailbox full')),
-        expect: { noError: true, db: { store_contact: { has: [{ email: 'mgr-0415@brindle.example', status: 'ACTIVE' }] } }, connector: [{ type: 'email-move', settings: { targetFolder: 'Processed' }, count: 1 }] },
+        trigger: mail('M-902', 'Delivery Status Notification (Delay)', dsn('mgr-0415@brightmart.example', '4.2.2', '452 4.2.2 Mailbox full')),
+        expect: { noError: true, db: { store_contact: { has: [{ email: 'mgr-0415@brightmart.example', status: 'ACTIVE' }] } }, connector: [{ type: 'email-move', settings: { targetFolder: 'Processed' }, count: 1 }] },
       },
       {
         name: 'Not a bounce',
@@ -77,14 +77,14 @@ export default {
     ]),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, emails a weekly stock report to the manager of each of its 140 stores. The addresses are in \`dbo.store_contact\` (\`store\`, \`email\`, \`status\`) in SQL Server; the report job skips contacts that are not \`ACTIVE\`.
+Brightmart, a fictional retailer, emails a weekly stock report to the manager of each of its 140 stores. The addresses are in \`dbo.store_contact\` (\`store\`, \`email\`, \`status\`) in SQL Server; the report job skips contacts that are not \`ACTIVE\`.
 
-Managers move between stores, and old addresses are closed. The mail relay sends each failure back to the bounce mailbox \`reports-bounces@brindle.example\`, where nobody reads it. Last month 23 stores got no report for weeks.
+Managers move between stores, and old addresses are closed. The mail relay sends each failure back to the bounce mailbox \`reports-bounces@brightmart.example\`, where nobody reads it. Last month 23 stores got no report for weeks.
 
 A bounce is a delivery status report. The part that matters looks like this:
 
 \`\`\`
-Final-Recipient: rfc822; mgr-0412@brindle.example
+Final-Recipient: rfc822; mgr-0412@brightmart.example
 Action: failed
 Status: 5.1.1
 \`\`\`
@@ -104,7 +104,7 @@ The mailbox also gets out of office replies and the odd message from a person.
 - Match the contact on \`email\`. Move a mail with **Email Move** and its \`attributes.id\`. The folders already exist.
 
 **What each system sends back**
-- The IMAP listener gives one message per mail: the body text as \`payload\`, and \`attributes.id\` (such as \`M-901\`), \`attributes.subject\` and \`attributes.fromAddresses\` (here \`mailer-daemon@relay.brindle.example\`).
+- The IMAP listener gives one message per mail: the body text as \`payload\`, and \`attributes.id\` (such as \`M-901\`), \`attributes.subject\` and \`attributes.fromAddresses\` (here \`mailer-daemon@relay.brightmart.example\`).
 - An out of office reply is plain text with no \`Final-Recipient\` or \`Status\` line.
 - The Database Update gives \`affectedRows\`, 0 when no contact has that address.
 

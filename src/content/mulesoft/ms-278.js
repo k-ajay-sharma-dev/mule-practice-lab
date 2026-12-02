@@ -77,7 +77,7 @@ export default {
     },
   ],
   description: `
-Brindle Outdoor sends several files each night to a logistics partner over SFTP. The partner allows two sessions per account, and its firewall closes idle connections after five minutes. Since a new parallel flow went live, about one run in five fails with login and connection errors, and support reruns them by hand.
+Brightmart sends several files each night to a logistics partner over SFTP. The partner allows two sessions per account, and its firewall closes idle connections after five minutes. Since a new parallel flow went live, about one run in five fails with login and connection errors, and support reruns them by hand.
 
 **Questions**
 1. Why are the runs failing?

@@ -81,7 +81,7 @@ export default {
     },
   ],
   description: `
-Brindle Outdoor sends daily store sales to the planning platform over SFTP. The extract is about 4 GB. The upload often failed near the end, and twice the platform loaded a file while it was still being written, which gave half a day of sales to the planners.
+Brightmart sends daily store sales to the planning platform over SFTP. The extract is about 4 GB. The upload often failed near the end, and twice the platform loaded a file while it was still being written, which gave half a day of sales to the planners.
 
 **Questions**
 1. Why split the extract into parts?

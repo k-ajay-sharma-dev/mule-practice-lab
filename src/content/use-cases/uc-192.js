@@ -91,7 +91,7 @@ export default {
     },
   },
   description: `
-Fenwick Supply, a fictional builders' merchant, is replacing its planning integration. You are asked to present the whole design.
+Brightmart, a fictional retailer, is replacing its planning integration. You are asked to present the whole design.
 
 - **Inbound.** The planning platform sends master data and plans. It stores each document in **Azure Blob Storage** and puts a small notification on a **JMS queue** (a claim check). An inbound adapter loads each document into the merchandising **Oracle** database, with a failure queue that a restart app replays from.
 - **Outbound.** A scheduled outbound job asks Oracle to generate messages (a PL/SQL procedure) and writes them as files to blob storage for the platform.

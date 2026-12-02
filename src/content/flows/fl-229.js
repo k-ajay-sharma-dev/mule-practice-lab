@@ -97,7 +97,7 @@ export default {
     ),
   ),
   description: `
-Marrow & Pine Home, a fictional homewares retailer, lets store managers move stock between stores. Stock is in the Oracle table \`store_stock\` (\`store_id\`, \`sku\`, \`qty\`). Each move is recorded in \`stock_transfers\` (\`transfer_id\`, \`from_store\`, \`to_store\`, \`sku\`, \`qty\`).
+Brightmart, a fictional retailer, lets store managers move stock between stores. Stock is in the Oracle table \`store_stock\` (\`store_id\`, \`sku\`, \`qty\`). Each move is recorded in \`stock_transfers\` (\`transfer_id\`, \`from_store\`, \`to_store\`, \`sku\`, \`qty\`).
 
 \`\`\`json
 POST /transfers

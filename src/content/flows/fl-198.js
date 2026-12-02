@@ -47,7 +47,7 @@ export default {
         name: 'An order is left unanswered',
         about: 'At 10:00, OPP-4990 has waited since 07:10 for its ACK. The DC team gets one email naming it. OPP-4995, sent at 09:30, is not overdue yet.',
         trigger: { schedule: { flow: 'overdue-check' } },
-        expect: { emails: [{ to: 'dc-ops@orchardpoint.example', count: 1, has: 'OPP-4990' }] },
+        expect: { emails: [{ to: 'dc-ops@brightmart.example', count: 1, has: 'OPP-4990' }] },
       },
       {
         name: 'Nothing is overdue',
@@ -87,7 +87,7 @@ export default {
       router('choice', {}, [
         route({ expression: '#[not isEmpty(payload)]' }, [
           step('email-send', {
-            toAddresses: 'dc-ops@orchardpoint.example',
+            toAddresses: 'dc-ops@brightmart.example',
             subject: '#["3PL has not acknowledged " ++ (sizeOf(payload) as String) ++ " order(s)"]',
             content: '#[(payload map ($.order_id ++ " sent " ++ $.sent_at ++ " in " ++ $.sent_file)) joinBy "\\n"]',
             contentType: 'text/plain',
@@ -97,9 +97,9 @@ export default {
     ]),
   ),
   description: `
-Orchard Point Pharma, a fictional medicines wholesaler, uses a third party logistics provider (3PL) to ship orders to pharmacies. The two exchange files over the 3PL's **SFTP server**:
+Brightmart, a fictional retailer, uses a third party logistics provider (3PL) to ship orders to pharmacies. The two exchange files over the 3PL's **SFTP server**:
 
-- Orchard Point puts order files in \`/to3pl/orders\`. The 3PL's system takes any \`*.csv\` there the moment it appears.
+- Brightmart puts order files in \`/to3pl/orders\`. The 3PL's system takes any \`*.csv\` there the moment it appears.
 - The 3PL puts acknowledgement files in \`/from3pl/acks\`, \`ACK_<time>.csv\`, with \`order_id\` and \`result\`. An \`archive\` folder exists under it.
 
 The PostgreSQL table \`orders\` has \`order_id\`, \`customer\`, \`sku\`, \`qty\`, \`status\` (\`READY\`, \`SENT\`, \`ACKED\`), \`sent_at\` and \`sent_file\`.
@@ -109,7 +109,7 @@ Medicines have tight delivery promises. Last month an order file was never picke
 **Requirements**
 - Every 15 minutes, send all \`READY\` orders in one file, \`ORD_<yyyyMMddHHmmss>.csv\`. The 3PL must never take a half written file. Mark the orders \`SENT\` with the time and file name only when the file is in place.
 - When an ACK file arrives, mark each order it names \`ACKED\`, but only if it is \`SENT\`. Archive the ACK file.
-- Every 30 minutes, find orders still \`SENT\` after two hours, and email \`dc-ops@orchardpoint.example\` listing them. No email when there are none.
+- Every 30 minutes, find orders still \`SENT\` after two hours, and email \`dc-ops@brightmart.example\` listing them. No email when there are none.
 
 **Facts**
 - Name the flows \`send-orders\`, \`receive-acks\` and \`overdue-check\`.
@@ -162,7 +162,7 @@ Medicines have tight delivery promises. Last month an order file was never picke
 `,
   followUps: [
     {
-      q: 'An ACK arrives for an order Orchard Point never sent. What should happen?',
+      q: 'An ACK arrives for an order Brightmart never sent. What should happen?',
       a: 'The update changes nothing. Log it as a warning with the ACK file name: it may be a mistake on the 3PL side worth raising.',
     },
     {

@@ -68,7 +68,7 @@ export default {
     ]),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, records store returns (damaged or out of date stock sent back to the depot) in Oracle. The till app posts each return:
+Brightmart, a fictional retailer, records store returns (damaged or out of date stock sent back to the depot) in Oracle. The till app posts each return:
 
 \`\`\`json
 POST /store-returns

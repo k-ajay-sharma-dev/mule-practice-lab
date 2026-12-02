@@ -64,7 +64,7 @@ export default {
     ),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, runs a product data hub. Suppliers send item notices on the **JMS** queue \`pdh.items.notify\`:
+Brightmart, a fictional retailer, runs a product data hub. Suppliers send item notices on the **JMS** queue \`pdh.items.notify\`:
 
 \`\`\`json
 { "messageId": "IT-5001", "messageType": "Item", "blobName": "items/IT-5001.json" }

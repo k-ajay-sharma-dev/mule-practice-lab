@@ -9,7 +9,7 @@ export default {
     logs: [
       { text: "2026-11-18 02:00:00 INFO  [loc-out] Wrote locations_20261118.dat records=612 recordLength=200", relevant: true, why: "Fixed width records of 200 characters." },
       { text: "2026-11-18 02:20:00 ERROR [planning-platform] Record 612 length=207 expected=200", relevant: true, why: "One record is too long." },
-      { text: "2026-11-18 02:20:00 INFO  [planning-platform] Record 612 store=S612 name=\"Marrow & Pine Home Riverside Retail Park\"", relevant: true, why: "A long store name overflowed." },
+      { text: "2026-11-18 02:20:00 INFO  [planning-platform] Record 612 store=S612 name=\"Brightmart Home & Garden Riverside Retail Park\"", relevant: true, why: "A long store name overflowed." },
       { text: "2026-11-18 02:21:00 INFO  [planning-platform] File rejected, no locations updated", relevant: true, why: "The whole file is rejected." },
       { text: "2026-11-18 23:59:00 INFO  [loc-out] GET /health 200", relevant: false },
     ],
@@ -88,7 +88,7 @@ These lines are illustrative and were written for this scenario. Real log format
 \`\`\`
 2026-11-18 02:00:00 INFO  [loc-out] Wrote locations_20261118.dat records=612 recordLength=200
 2026-11-18 02:20:00 ERROR [planning-platform] Record 612 length=207 expected=200
-2026-11-18 02:20:00 INFO  [planning-platform] Record 612 store=S612 name="Marrow & Pine Home Riverside Retail Park"
+2026-11-18 02:20:00 INFO  [planning-platform] Record 612 store=S612 name="Brightmart Home & Garden Riverside Retail Park"
 2026-11-18 02:21:00 INFO  [planning-platform] File rejected, no locations updated
 \`\`\`
 

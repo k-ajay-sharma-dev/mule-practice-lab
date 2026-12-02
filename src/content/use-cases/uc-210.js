@@ -106,7 +106,7 @@ export default {
     },
   },
   description: `
-Larkfield Grocers, a fictional grocery chain, moves large files both ways around its store SQL Server:
+Brightmart, a fictional retailer, moves large files both ways around its store SQL Server:
 - **In:** each store drops a nightly file of up to **400 MB** on the **SFTP hub**. A **relay job** uploads it to **Azure Blob Storage** and puts a notice on a queue. A **store loader** downloads the file and writes it through a **store data System API** into **SQL Server**.
 - **Out:** an **export job** reads the new plan through the same System API and sends it in parts to the **planning platform's upload API**.
 

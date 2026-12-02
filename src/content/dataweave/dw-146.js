@@ -6,7 +6,7 @@ export default {
   tags: ['numbers', 'round', 'units', 'map', 'variables', 'logistics', 'json'],
   estMinutes: 10,
   description: `
-Bellmoor Outdoor Gear ships from a warehouse in the United States, where parcels are measured in inches and pounds. A new European carrier wants every parcel in centimetres and kilograms.
+Brightmart ships from a warehouse in the United States, where parcels are measured in inches and pounds. A new European carrier wants every parcel in centimetres and kilograms.
 
 Output one object per parcel, in input order, with:
 

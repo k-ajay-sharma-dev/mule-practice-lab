@@ -8,7 +8,7 @@ const tables = (config, runs = []) => ({
   entity_log: { rows: entityLog },
   report_runs: { columns: ['report_type', 'run_date', 'status'], rows: runs },
 })
-const normal = [cfg('Item', 'item-team@marrowpine.example'), cfg('Barcode', 'barcode-team@marrowpine.example')]
+const normal = [cfg('Item', 'item-team@brightmart.example'), cfg('Barcode', 'barcode-team@brightmart.example')]
 
 export default {
   id: 'fl-244',
@@ -36,9 +36,9 @@ export default {
         expect: {
           noError: true,
           emails: [
-            { to: 'item-team@marrowpine.example', count: 1, has: 'IN PROCESSED: 3' },
-            { to: 'item-team@marrowpine.example', count: 1, has: 'OUT SENT: 2' },
-            { to: 'barcode-team@marrowpine.example', count: 1, has: 'IN PROCESSED: 2' },
+            { to: 'item-team@brightmart.example', count: 1, has: 'IN PROCESSED: 3' },
+            { to: 'item-team@brightmart.example', count: 1, has: 'OUT SENT: 2' },
+            { to: 'barcode-team@brightmart.example', count: 1, has: 'IN PROCESSED: 2' },
           ],
           db: { report_runs: { count: 2, has: [{ report_type: 'Item', run_date: '2026-11-13', status: 'SENT' }, { report_type: 'Barcode', status: 'SENT' }] } },
         },
@@ -47,15 +47,15 @@ export default {
         name: 'One type has no recipients',
         about: 'Someone cleared the Barcode recipients. That report fails and is recorded as FAILED; the Item report still goes.',
         trigger: { schedule: {} },
-        overrides: { systems: { db: { tables: tables([cfg('Item', 'item-team@marrowpine.example'), cfg('Barcode', '')]) } } },
-        expect: { emails: [{ to: 'item-team@marrowpine.example', count: 1 }, { count: 1 }], db: { report_runs: { has: [{ report_type: 'Item', status: 'SENT' }, { report_type: 'Barcode', status: 'FAILED' }] } }, logs: [{ level: 'ERROR', has: 'Barcode' }] },
+        overrides: { systems: { db: { tables: tables([cfg('Item', 'item-team@brightmart.example'), cfg('Barcode', '')]) } } },
+        expect: { emails: [{ to: 'item-team@brightmart.example', count: 1 }, { count: 1 }], db: { report_runs: { has: [{ report_type: 'Item', status: 'SENT' }, { report_type: 'Barcode', status: 'FAILED' }] } }, logs: [{ level: 'ERROR', has: 'Barcode' }] },
       },
       {
         name: 'Support reruns the job at 09:00',
         about: 'The Item report went out at 07:00, so only Barcode, which failed then, is sent now.',
         trigger: { schedule: {} },
         overrides: { systems: { db: { tables: tables(normal, [{ report_type: 'Item', run_date: '2026-11-13', status: 'SENT' }, { report_type: 'Barcode', run_date: '2026-11-13', status: 'FAILED' }]) } } },
-        expect: { emails: [{ to: 'item-team@marrowpine.example', count: 0 }, { to: 'barcode-team@marrowpine.example', count: 1 }] },
+        expect: { emails: [{ to: 'item-team@brightmart.example', count: 0 }, { to: 'barcode-team@brightmart.example', count: 1 }] },
       },
     ],
   },
@@ -110,7 +110,7 @@ export default {
     ]),
   ),
   description: `
-Marrow & Pine Home, a fictional homewares retailer, runs a small report app beside its integration adapters. Every inbound and outbound message is logged in the Oracle table \`entity_log\` (\`message_type\`, \`direction\` \`IN\` or \`OUT\`, \`status\`, \`log_date\`, \`ref\`). Each team gets a morning email for its message type.
+Brightmart, a fictional retailer, runs a small report app beside its integration adapters. Every inbound and outbound message is logged in the Oracle table \`entity_log\` (\`message_type\`, \`direction\` \`IN\` or \`OUT\`, \`status\`, \`log_date\`, \`ref\`). Each team gets a morning email for its message type.
 
 Oracle tables:
 - \`report_config\` (\`report_type\`, \`recipients\` comma separated, \`active\`): which reports to send, to whom.
@@ -128,7 +128,7 @@ Oracle tables:
 
 **What each system sends back**
 - Oracle returns unquoted column names in upper case, so a row reads \`{ "DIRECTION": ..., "STATUS": ..., "MSG_COUNT": ... }\`.
-- **Database Select** on \`report_config\`: \`[ { "REPORT_TYPE": "Barcode", "RECIPIENTS": "barcode-team@marrowpine.example" }, { "REPORT_TYPE": "Item", "RECIPIENTS": "item-team@marrowpine.example" } ]\`. A cleared list has \`RECIPIENTS\` as an empty string.
+- **Database Select** on \`report_config\`: \`[ { "REPORT_TYPE": "Barcode", "RECIPIENTS": "barcode-team@brightmart.example" }, { "REPORT_TYPE": "Item", "RECIPIENTS": "item-team@brightmart.example" } ]\`. A cleared list has \`RECIPIENTS\` as an empty string.
 - **Database Select** on \`report_runs\`: an empty list when the type has no \`SENT\` row today.
 - The count query (\`SELECT direction, status, COUNT(*) AS msg_count ... GROUP BY direction, status\`) for Item on 2026-11-12:
 \`\`\`json

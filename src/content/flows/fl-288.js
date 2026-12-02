@@ -100,13 +100,13 @@ export default {
     ]),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, sends changed items from its product data hub to the warehouse partner every night at 22:00. Items waiting to go out have \`status\` = \`NEW\` in the Oracle table \`outbound_item\` (\`item_id\`, \`description\`, \`dept\`, \`status\`, \`job_id\`). On a busy night there are **400,000**.
+Brightmart, a fictional retailer, sends changed items from its product data hub to the warehouse partner every night at 22:00. Items waiting to go out have \`status\` = \`NEW\` in the Oracle table \`outbound_item\` (\`item_id\`, \`description\`, \`dept\`, \`status\`, \`job_id\`). On a busy night there are **400,000**.
 
 The partner's rules:
 - Each message is a JSON blob in the \`pdh-outbound\` container: \`{ "jobId", "messageType": "Item", "items": [ { "itemId", "description", "department" } ] }\`, with **at most 1,000 items**.
 - For each blob, a notice on the **JMS** queue \`pdh.outbound.notify\`: \`{ "jobId", "messageType": "Item", "blobName", "items": <count> }\`. A notice must never point at a blob that is not there.
 
-Larkfield's rules:
+Brightmart's rules:
 - A job row, started by \`JOB_START(p_job_name IN, p_job_id OUT)\` with name \`ITEM_OUT\`, closed with \`COMPLETED\`, \`PARTIAL\` or \`FAILED\` and the \`sent\` and \`failed\` counts.
 - An item is marked \`SENT\` with the job ID only when its message has gone out. Anything not sent stays \`NEW\` and goes tomorrow.
 

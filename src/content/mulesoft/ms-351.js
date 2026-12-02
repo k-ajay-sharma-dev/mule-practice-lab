@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers reloads its store forecast table in SQL Server each night from the planning platform. Today the flow truncates the table and inserts about 4 million rows. Replenishment reports that run early show missing stores, and one night the load failed halfway and left the table half full until morning.
+Brightmart reloads its store forecast table in SQL Server each night from the planning platform. Today the flow truncates the table and inserts about 4 million rows. Replenishment reports that run early show missing stores, and one night the load failed halfway and left the table half full until morning.
 
 **Questions**
 1. What is the difference between DELETE, TRUNCATE and a swap?

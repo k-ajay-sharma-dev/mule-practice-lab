@@ -81,7 +81,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers exchanges files with a supply chain planning platform, three distribution centers and an ERP. Master data and daily sales go to the platform, receipts and stock come in from the distribution centers, and plans come back from the platform for the ERP and the warehouse systems. Today each feed is a separate Mule app with its own rules, and support cannot answer "did you get our file?" without searching logs.
+Brightmart exchanges files with a supply chain planning platform, three distribution centers and an ERP. Master data and daily sales go to the platform, receipts and stock come in from the distribution centers, and plans come back from the platform for the ERP and the warehouse systems. Today each feed is a separate Mule app with its own rules, and support cannot answer "did you get our file?" without searching logs.
 
 The team wants one SFTP hub design for all partners.
 

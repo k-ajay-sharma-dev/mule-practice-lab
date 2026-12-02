@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Brindle Outdoor runs an inbound adapter that loads item messages from a JMS queue into Oracle. Messages that fail go to a failure queue. A restart app reads the failure queue in a loop and puts messages back on the main queue. After a database outage, the restart app ran too early. Every message failed again, some were lost when the app crashed, and a few loaded twice.
+Brightmart runs an inbound adapter that loads item messages from a JMS queue into Oracle. Messages that fail go to a failure queue. A restart app reads the failure queue in a loop and puts messages back on the main queue. After a database outage, the restart app ran too early. Every message failed again, some were lost when the app crashed, and a few loaded twice.
 
 **Questions**
 1. What does a good restart app check before it replays?

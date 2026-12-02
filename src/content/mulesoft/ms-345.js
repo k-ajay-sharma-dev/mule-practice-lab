@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers collects store files from an Azure File Share. Stores write the files from a Windows tool. The Mule app reads them over the REST API. Some files are never picked up, and support found names such as \`Sales 0142 #2.CSV\` and \`stock:0150.csv\` in the logs.
+Brightmart collects store files from an Azure File Share. Stores write the files from a Windows tool. The Mule app reads them over the REST API. Some files are never picked up, and support found names such as \`Sales 0142 #2.CSV\` and \`stock:0150.csv\` in the logs.
 
 **Questions**
 1. How does Azure File Share treat upper and lower case in names?

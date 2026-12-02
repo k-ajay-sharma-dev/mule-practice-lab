@@ -9,7 +9,7 @@ export default {
   estMinutes: 25,
   quiz: fromLogging(["log-13016","log-13017","log-13018","log-13019","log-13020"]),
   description: `
-Larkfield Grocers moves each file to working, processed or error folders. Log every move so you can prove a file was handled once.
+Brightmart moves each file to working, processed or error folders. Log every move so you can prove a file was handled once.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

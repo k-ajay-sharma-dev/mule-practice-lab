@@ -83,7 +83,7 @@ export default {
     ),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, still runs a legacy warehouse system at its east distribution centre. Each night it writes the day's goods receipts to an **FTP server** as a **fixed width** text file, \`/wms/receipts/RCV_<date>.txt\`:
+Brightmart, a fictional retailer, still runs a legacy warehouse system at its east distribution centre. Each night it writes the day's goods receipts to an **FTP server** as a **fixed width** text file, \`/wms/receipts/RCV_<date>.txt\`:
 
 \`\`\`
 H20261112DC-EAST

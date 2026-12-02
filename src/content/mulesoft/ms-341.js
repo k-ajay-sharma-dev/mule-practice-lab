@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-In interviews for integration roles, a common opener is "What delivery guarantee does your queue give?" Brindle Outdoor's product data hub reads item notifications from JMS, loads them into Oracle and sends acknowledgements back. Explain the guarantees in plain words and relate them to that hub.
+In interviews for integration roles, a common opener is "What delivery guarantee does your queue give?" Brightmart's product data hub reads item notifications from JMS, loads them into Oracle and sends acknowledgements back. Explain the guarantees in plain words and relate them to that hub.
 
 **Questions**
 1. What do at most once, at least once and exactly once mean?

@@ -7,7 +7,7 @@ export default {
   estMinutes: 25,
   investigation: {
     logs: [
-      { text: "2026-11-18 10:00:00 INFO  [po-mail] Sent from=orders@marrow-home.example.com via relay=mail.cloudsend.example.com", relevant: true, why: "A new sending service." },
+      { text: "2026-11-18 10:00:00 INFO  [po-mail] Sent from=orders@brightmart.example.com via relay=mail.cloudsend.example.com", relevant: true, why: "A new sending service." },
       { text: "2026-11-18 10:30:00 WARN  [supplier-c] Your POs are in our spam folder", relevant: true, why: "Partners do not see them." },
       { text: "2026-11-18 10:31:00 INFO  [mail-team] SPF record does not include cloudsend.example.com, no DKIM signature", relevant: true, why: "Authentication records are missing." },
       { text: "2026-11-18 10:31:00 INFO  [mail-team] DMARC policy quarantine", relevant: true, why: "Failing mail is quarantined." },
@@ -86,7 +86,7 @@ export default {
 ## Logs
 These lines are illustrative and were written for this scenario. Real log formats differ.
 \`\`\`
-2026-11-18 10:00:00 INFO  [po-mail] Sent from=orders@marrow-home.example.com via relay=mail.cloudsend.example.com
+2026-11-18 10:00:00 INFO  [po-mail] Sent from=orders@brightmart.example.com via relay=mail.cloudsend.example.com
 2026-11-18 10:30:00 WARN  [supplier-c] Your POs are in our spam folder
 2026-11-18 10:31:00 INFO  [mail-team] SPF record does not include cloudsend.example.com, no DKIM signature
 2026-11-18 10:31:00 INFO  [mail-team] DMARC policy quarantine

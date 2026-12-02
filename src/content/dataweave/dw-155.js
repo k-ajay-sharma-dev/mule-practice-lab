@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'queues', 'jms', 'ack-message', 'claim-check', 'conditional', 'product-data-hub', 'json'],
   estMinutes: 10,
   description: `
-Kestrel Home Supply runs a product data hub. Partners send GS1 style messages such as Item, ReceivingAdvice and TransferOrder. Each one arrives as a small JMS notification that points to a JSON file in Azure Blob Storage. When the hub has loaded the file, it sends a final ACK back on a JMS reply queue.
+Brightmart runs a product data hub. Partners send GS1 style messages such as Item, ReceivingAdvice and TransferOrder. Each one arrives as a small JMS notification that points to a JSON file in Azure Blob Storage. When the hub has loaded the file, it sends a final ACK back on a JMS reply queue.
 
 The input holds the original \`notification\` and the \`run\` results from the job log. Build the ACK:
 

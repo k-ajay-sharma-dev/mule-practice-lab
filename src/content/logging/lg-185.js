@@ -9,7 +9,7 @@ export default {
   estMinutes: 25,
   quiz: fromLogging(["log-15021","log-15022","log-15023","log-15024","log-15025"]),
   description: `
-Fenwick Supply claims job rows with locks. Log lock waits and rollbacks so a session left open can be found.
+Brightmart claims job rows with locks. Log lock waits and rollbacks so a session left open can be found.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

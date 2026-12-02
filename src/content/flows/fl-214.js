@@ -86,7 +86,7 @@ export default {
     ),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, gets cost price files from its suppliers on its **FTP server**, folder \`/costs/in\`, named \`COSTS_<supplier>_<date>.csv\`. The planning platform uses the costs and lead times, read from the SQL Server table \`dbo.supplier_item\` (key \`supplier_id\` + \`sku\`; \`unit_cost\` NOT NULL, \`lead_days\`, \`updated_file\`).
+Brightmart, a fictional retailer, gets cost price files from its suppliers on its **FTP server**, folder \`/costs/in\`, named \`COSTS_<supplier>_<date>.csv\`. The planning platform uses the costs and lead times, read from the SQL Server table \`dbo.supplier_item\` (key \`supplier_id\` + \`sku\`; \`unit_cost\` NOT NULL, \`lead_days\`, \`updated_file\`).
 
 A file holds every item the supplier sells: most rows already exist, some change, a few are new.
 

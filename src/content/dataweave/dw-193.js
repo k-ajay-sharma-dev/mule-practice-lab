@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'email', 'alerts', 'privacy', 'regex', 'oracle', 'json'],
   estMinutes: 25,
   description: `
-Marrow & Pine Home sends an alert email when an order load into Oracle fails. The old alert copied the error text and the failed records into the mail, so names, email addresses and card numbers ended up in inboxes. The privacy team asks for alerts with keys and codes only.
+Brightmart sends an alert email when an order load into Oracle fails. The old alert copied the error text and the failed records into the mail, so names, email addresses and card numbers ended up in inboxes. The privacy team asks for alerts with keys and codes only.
 
 The flow passes an error event with \`app\`, \`env\`, \`runId\`, \`errorType\`, \`description\` and the failed \`records\`.
 
@@ -32,22 +32,22 @@ Nothing else from the records may appear in the output.
   "env": "prod",
   "runId": 9004,
   "errorType": "DB:QUERY_EXECUTION",
-  "description": "ORA-00001: unique constraint (STG.UK_CUSTOMER_EMAIL) violated, value jane.doe@marrow.example, card 4111111111111111",
+  "description": "ORA-00001: unique constraint (STG.UK_CUSTOMER_EMAIL) violated, value jane.doe@brightmart.example, card 4111111111111111",
   "records": [
-    { "orderId": "MP-50012", "customerName": "Jane Doe", "email": "jane.doe@marrow.example", "phone": "+44 7700 900123" },
-    { "orderId": "MP-50013", "customerName": "Sam Lee", "email": "sam.lee@marrow.example", "phone": "+44 7700 900456" },
-    { "orderId": "MP-50014", "customerName": "Ana Ruiz", "email": "ana.ruiz@marrow.example", "phone": "+44 7700 900789" },
-    { "orderId": "MP-50015", "customerName": "Tom Park", "email": "tom.park@marrow.example", "phone": "+44 7700 900111" },
-    { "orderId": "MP-50016", "customerName": "Mia Chen", "email": "mia.chen@marrow.example", "phone": "+44 7700 900222" },
-    { "orderId": "MP-50017", "customerName": "Leo Hart", "email": "leo.hart@marrow.example", "phone": "+44 7700 900333" },
-    { "orderId": "MP-50018", "customerName": "Ivy Moss", "email": "ivy.moss@marrow.example", "phone": "+44 7700 900444" }
+    { "orderId": "BM-50012", "customerName": "Jane Doe", "email": "jane.doe@brightmart.example", "phone": "+44 7700 900123" },
+    { "orderId": "BM-50013", "customerName": "Sam Lee", "email": "sam.lee@brightmart.example", "phone": "+44 7700 900456" },
+    { "orderId": "BM-50014", "customerName": "Ana Ruiz", "email": "ana.ruiz@brightmart.example", "phone": "+44 7700 900789" },
+    { "orderId": "BM-50015", "customerName": "Tom Park", "email": "tom.park@brightmart.example", "phone": "+44 7700 900111" },
+    { "orderId": "BM-50016", "customerName": "Mia Chen", "email": "mia.chen@brightmart.example", "phone": "+44 7700 900222" },
+    { "orderId": "BM-50017", "customerName": "Leo Hart", "email": "leo.hart@brightmart.example", "phone": "+44 7700 900333" },
+    { "orderId": "BM-50018", "customerName": "Ivy Moss", "email": "ivy.moss@brightmart.example", "phone": "+44 7700 900444" }
   ]
 }`,
     },
     {
       name: 'vars',
       mime: 'application/json',
-      content: `{ "maxKeys": 5, "jobLogUrl": "https://ops.marrow.example/jobs/" }`,
+      content: `{ "maxKeys": 5, "jobLogUrl": "https://ops.brightmart.example/jobs/" }`,
     },
   ],
   expected: {
@@ -58,9 +58,9 @@ Nothing else from the records may appear in the output.
   "errorType": "DB:QUERY_EXECUTION",
   "safeReason": "ORA-00001: unique constraint (STG.UK_CUSTOMER_EMAIL) violated, value [email], card [number]",
   "recordCount": 7,
-  "recordKeys": ["MP-50012", "MP-50013", "MP-50014", "MP-50015", "MP-50016"],
+  "recordKeys": ["BM-50012", "BM-50013", "BM-50014", "BM-50015", "BM-50016"],
   "moreKeys": 2,
-  "details": "https://ops.marrow.example/jobs/9004"
+  "details": "https://ops.brightmart.example/jobs/9004"
 }`,
   },
   starterCode: `%dw 2.0
@@ -115,7 +115,7 @@ var count = sizeOf(keys)
 
 **Keys and a link.** Order IDs let authorised people look up the records in the system. The link goes to the job log, which has access control. A count of left out keys keeps the mail short when thousands fail.
 
-**Example domains in tests.** Test data uses \`marrow.example\` addresses, so a test mail can never reach a real person.
+**Example domains in tests.** Test data uses \`brightmart.example\` addresses, so a test mail can never reach a real person.
 `,
   tests: [
     {
@@ -125,12 +125,12 @@ var count = sizeOf(keys)
           name: 'payload',
           mime: 'application/json',
           content:
-            '{ "app": "order-sync", "env": "test", "runId": 9005, "errorType": "EMAIL:CONNECTIVITY", "description": "Connection refused by relay for ops@marrow.example", "records": [] }',
+            '{ "app": "order-sync", "env": "test", "runId": 9005, "errorType": "EMAIL:CONNECTIVITY", "description": "Connection refused by relay for ops@brightmart.example", "records": [] }',
         },
-        { name: 'vars', mime: 'application/json', content: '{ "maxKeys": 5, "jobLogUrl": "https://ops.marrow.example/jobs/" }' },
+        { name: 'vars', mime: 'application/json', content: '{ "maxKeys": 5, "jobLogUrl": "https://ops.brightmart.example/jobs/" }' },
       ],
       expected:
-        '{ "subject": "[TEST] order-sync run 9005 failed: EMAIL:CONNECTIVITY", "errorCode": "EMAIL:CONNECTIVITY", "errorType": "EMAIL:CONNECTIVITY", "safeReason": "Connection refused by relay for [email]", "recordCount": 0, "recordKeys": [], "moreKeys": 0, "details": "https://ops.marrow.example/jobs/9005" }',
+        '{ "subject": "[TEST] order-sync run 9005 failed: EMAIL:CONNECTIVITY", "errorCode": "EMAIL:CONNECTIVITY", "errorType": "EMAIL:CONNECTIVITY", "safeReason": "Connection refused by relay for [email]", "recordCount": 0, "recordKeys": [], "moreKeys": 0, "details": "https://ops.brightmart.example/jobs/9005" }',
     },
     {
       name: 'Short numbers stay',
@@ -139,12 +139,12 @@ var count = sizeOf(keys)
           name: 'payload',
           mime: 'application/json',
           content:
-            '{ "app": "order-sync", "env": "prod", "runId": 9006, "errorType": "DB:QUERY_EXECUTION", "description": "ORA-12899: value too large for column STG.ORDER_STAGE.NOTE (actual: 412, maximum: 400)", "records": [{ "orderId": "MP-60001", "customerName": "Kai Wood" }] }',
+            '{ "app": "order-sync", "env": "prod", "runId": 9006, "errorType": "DB:QUERY_EXECUTION", "description": "ORA-12899: value too large for column STG.ORDER_STAGE.NOTE (actual: 412, maximum: 400)", "records": [{ "orderId": "BM-60001", "customerName": "Kai Wood" }] }',
         },
-        { name: 'vars', mime: 'application/json', content: '{ "maxKeys": 5, "jobLogUrl": "https://ops.marrow.example/jobs/" }' },
+        { name: 'vars', mime: 'application/json', content: '{ "maxKeys": 5, "jobLogUrl": "https://ops.brightmart.example/jobs/" }' },
       ],
       expected:
-        '{ "subject": "[PROD] order-sync run 9006 failed: ORA-12899", "errorCode": "ORA-12899", "errorType": "DB:QUERY_EXECUTION", "safeReason": "ORA-12899: value too large for column STG.ORDER_STAGE.NOTE (actual: 412, maximum: 400)", "recordCount": 1, "recordKeys": ["MP-60001"], "moreKeys": 0, "details": "https://ops.marrow.example/jobs/9006" }',
+        '{ "subject": "[PROD] order-sync run 9006 failed: ORA-12899", "errorCode": "ORA-12899", "errorType": "DB:QUERY_EXECUTION", "safeReason": "ORA-12899: value too large for column STG.ORDER_STAGE.NOTE (actual: 412, maximum: 400)", "recordCount": 1, "recordKeys": ["BM-60001"], "moreKeys": 0, "details": "https://ops.brightmart.example/jobs/9006" }',
     },
   ],
   followUps: [

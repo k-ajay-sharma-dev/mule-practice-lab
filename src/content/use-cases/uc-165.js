@@ -67,7 +67,7 @@ export default {
     },
   },
   description: `
-Marrow & Pine Home, a fictional homewares retailer, gets replenishment plans back from the planning platform. The platform writes plan files to an **Azure File Share**. Each plan must reach two places: the ordering tables in **SQL Server**, and the **WMS**, which reserves stock for the orders.
+Brightmart, a fictional retailer, gets replenishment plans back from the planning platform. The platform writes plan files to an **Azure File Share**. Each plan must reach two places: the ordering tables in **SQL Server**, and the **WMS**, which reserves stock for the orders.
 
 The old job read a file and called both systems in one go. When the WMS was down for its monthly maintenance, the job failed, and plans were half applied: in SQL Server but not in the WMS.
 

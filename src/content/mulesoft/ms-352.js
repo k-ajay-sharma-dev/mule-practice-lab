@@ -81,7 +81,7 @@ export default {
     },
   ],
   description: `
-Brindle Outdoor extracts daily store sales from SQL Server for the planning platform. The query ran in 40 seconds for months. Last night it took 15 minutes and the file reached the platform late. Nobody changed the query. There was a release of the Mule app the day before, and a backfill of old sales on the weekend.
+Brightmart extracts daily store sales from SQL Server for the planning platform. The query ran in 40 seconds for months. Last night it took 15 minutes and the file reached the platform late. Nobody changed the query. There was a release of the Mule app the day before, and a backfill of old sales on the weekend.
 
 **Questions**
 1. What do you check first?

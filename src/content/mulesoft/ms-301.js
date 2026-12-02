@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Fenwick Supply keeps its merchandising staging tables in Oracle. A new Mule app must read and write them. The DBA sends a host, a port, a service name and a schema user. The first test fails with ORA-12505. Later, in test, the first calls each morning fail and then recover.
+Brightmart keeps its merchandising staging tables in Oracle. A new Mule app must read and write them. The DBA sends a host, a port, a service name and a schema user. The first test fails with ORA-12505. Later, in test, the first calls each morning fail and then recover.
 
 **Questions**
 1. What do you add to the Mule project to connect?

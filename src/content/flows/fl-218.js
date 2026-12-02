@@ -95,7 +95,7 @@ export default {
     ),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, loads daily store sales into SQL Server for the planning platform's sales feed. The till system writes \`STORE_SALES_<date>.csv\` to an **Azure File Share** mounted at \`/mnt/scm-share\`, about 2 million rows a day:
+Brightmart, a fictional retailer, loads daily store sales into SQL Server for the planning platform's sales feed. The till system writes \`STORE_SALES_<date>.csv\` to an **Azure File Share** mounted at \`/mnt/scm-share\`, about 2 million rows a day:
 
 \`\`\`
 sale_id,store,sku,units

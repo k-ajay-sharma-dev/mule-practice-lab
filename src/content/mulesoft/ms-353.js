@@ -81,7 +81,7 @@ export default {
     },
   ],
   description: `
-Marrow & Pine Home's product data hub checks each incoming document against Oracle for duplicates, then loads staging tables. Some suppliers send \`""\` for fields they do not have. Support found the same item document loaded four times, a report that returned no rows for no clear reason, and ORA-01400 errors in a bulk insert.
+Brightmart's product data hub checks each incoming document against Oracle for duplicates, then loads staging tables. Some suppliers send \`""\` for fields they do not have. Support found the same item document loaded four times, a report that returned no rows for no clear reason, and ORA-01400 errors in a bulk insert.
 
 **Questions**
 1. How does Oracle store an empty string?

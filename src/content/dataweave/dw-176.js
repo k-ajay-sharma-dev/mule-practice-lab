@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'ftp', 'planning-platform', 'fixed-width', 'header-trailer', 'text/plain', 'receipts-feed', 'json'],
   estMinutes: 22,
   description: `
-Brindle Outdoor distribution centers write a daily receipts file to their FTP server. Mule collects it and passes the receipts on to the planning platform. The file is fixed width text, one record per line:
+Brightmart distribution centers write a daily receipts file to their FTP server. Mule collects it and passes the receipts on to the planning platform. The file is fixed width text, one record per line:
 
 | Record | Positions (from 0) | Fields |
 | --- | --- | --- |

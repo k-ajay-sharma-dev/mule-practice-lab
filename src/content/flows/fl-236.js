@@ -19,7 +19,7 @@ export default {
   flowChecks: [
     { label: 'Web orders are read from WEB.ORDERS and inserted into web_orders', rule: { type: 'all', rules: [{ type: 'source', component: 'jms-listener', where: { destination: 'WEB.ORDERS' } }, { type: 'exists', component: 'db-insert', where: { sql: 'web_orders' } }] } },
     { label: 'A failed order is kept on WEB.ORDERS.FAILED', rule: { type: 'inside', component: 'jms-publish', within: 'on-error-continue', where: { destination: 'WEB.ORDERS.FAILED' } } },
-    { label: 'The error handler emails integration support', rule: { type: 'inside', component: 'email-send', within: 'on-error-continue', where: { toAddresses: 'integration-support@brindle.example' } } },
+    { label: 'The error handler emails integration support', rule: { type: 'inside', component: 'email-send', within: 'on-error-continue', where: { toAddresses: 'integration-support@brightmart.example' } } },
     { label: 'The alert body names the order and the correlation ID, and no customer field', rule: { type: 'exists', component: 'email-send', where: { content: { all: ['orderId', 'correlationId'], not: 'customer' } } } },
   ],
   simulation: {
@@ -40,7 +40,7 @@ export default {
           ack: 'acked',
           sent: [{ destination: 'WEB.ORDERS.FAILED', count: 1 }],
           emails: [
-            { to: 'integration-support@brindle.example', count: 1, has: 'WO-55120' },
+            { to: 'integration-support@brightmart.example', count: 1, has: 'WO-55120' },
             { has: 'DB:QUERY_EXECUTION', count: 1 },
             { has: 'jo.bloggs', count: 0 },
             { has: 'Fen Lane', count: 0 },
@@ -67,7 +67,7 @@ export default {
           step('set-variable', { variableName: 'errorType', value: '#[error.errorType.namespace ++ ":" ++ error.errorType.identifier]' }),
           scope('async', {}, [
             step('email-send', {
-              toAddresses: 'integration-support@brindle.example',
+              toAddresses: 'integration-support@brightmart.example',
               subject: '#["Web order " ++ vars.orderId ++ " not loaded"]',
               content: '#["orderId: " ++ vars.orderId ++ "\\nerror: " ++ vars.errorType ++ "\\ncorrelationId: " ++ correlationId ++ "\\nThe order is on WEB.ORDERS.FAILED."]',
             }),
@@ -77,7 +77,7 @@ export default {
     ),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, loads web orders from the JMS queue \`WEB.ORDERS\` into the Oracle table \`web_orders\`:
+Brightmart, a fictional retailer, loads web orders from the JMS queue \`WEB.ORDERS\` into the Oracle table \`web_orders\`:
 
 \`\`\`json
 { "orderId": "WO-55120",
@@ -90,7 +90,7 @@ When a load failed, the old flow emailed support the whole message. The privacy 
 **Requirements**
 - Insert each order into \`web_orders\`.
 - When it fails, put the order on \`WEB.ORDERS.FAILED\`, where support can replay it.
-- Email \`integration-support@brindle.example\` an alert with the order ID, the error type and the correlation ID. No customer data at all.
+- Email \`integration-support@brightmart.example\` an alert with the order ID, the error type and the correlation ID. No customer data at all.
 - A mail problem must not change what happens to the order.
 
 **Facts**
@@ -122,7 +122,7 @@ When a load failed, the old flow emailed support the whole message. The privacy 
 3. **On Error Continue** (ANY):
    - **JMS Publish** the order to \`WEB.ORDERS.FAILED\`.
    - **Set Variable** \`errorType\` = \`namespace:identifier\`.
-   - **Async**: **Email Send** to \`integration-support@brindle.example\`: order ID, error type, correlation ID, and where the order is.
+   - **Async**: **Email Send** to \`integration-support@brightmart.example\`: order ID, error type, correlation ID, and where the order is.
 
 **Who can read WEB.ORDERS.FAILED?** It holds customer data, so the queue needs the same access rules as the order system, and a retention limit.
 `,

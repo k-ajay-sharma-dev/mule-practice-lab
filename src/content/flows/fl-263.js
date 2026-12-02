@@ -45,7 +45,7 @@ export default {
         overrides: { systems: { files: { [part2]: short } } },
         expect: {
           files: { '/plan/ready/*': { count: 0 }, '/plan/error/FCST_20261113.ctl': { exists: true } },
-          emails: [{ to: 'planning-support@brindle.example', has: 'FCST_20261113_2.csv', count: 1 }],
+          emails: [{ to: 'planning-support@brightmart.example', has: 'FCST_20261113_2.csv', count: 1 }],
         },
       },
       {
@@ -53,7 +53,7 @@ export default {
         about: 'Part 2 never arrived. The read fails, the gap is recorded, and the set is reported the same way.',
         trigger: { file: { path: ctl } },
         overrides: { systems: { files: { [part2]: null } } },
-        expect: { files: { '/plan/ready/*': { count: 0 }, '/plan/error/FCST_20261113.ctl': { exists: true } }, emails: [{ to: 'planning-support@brindle.example', has: 'missing', count: 1 }] },
+        expect: { files: { '/plan/ready/*': { count: 0 }, '/plan/error/FCST_20261113.ctl': { exists: true } }, emails: [{ to: 'planning-support@brightmart.example', has: 'missing', count: 1 }] },
       },
     ],
   },
@@ -91,7 +91,7 @@ export default {
           otherwise: [
             step('ftp-move', { sourcePath: '#[vars.ctlPath]', targetPath: '/plan/error', overwrite: 'true' }),
             step('email-send', {
-              toAddresses: 'planning-support@brindle.example',
+              toAddresses: 'planning-support@brightmart.example',
               subject: '#["Forecast set " ++ attributes.fileName ++ " held back"]',
               content: '#[vars.bad joinBy "\\n"]',
               contentType: 'text/plain',
@@ -102,7 +102,7 @@ export default {
     ]),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, gets weekly store forecasts back from the planning platform. The platform writes the forecast in parts to its **FTP server**, folder \`/plan/out/fcst\`, and a control file last:
+Brightmart, a fictional retailer, gets weekly store forecasts back from the planning platform. The platform writes the forecast in parts to its **FTP server**, folder \`/plan/out/fcst\`, and a control file last:
 
 \`\`\`
 FCST_20261113.ctl
@@ -119,7 +119,7 @@ Twice the platform's upload was cut off: part 9 arrived with half its rows, and 
 - Start when a control file appears.
 - For each part it names: check the part exists and has exactly the rows the control file says.
 - All good: move every part, then the control file, to \`/plan/ready\`.
-- Anything wrong: move nothing to ready, move the control file to \`/plan/error\`, and email \`planning-support@brindle.example\` a line per problem.
+- Anything wrong: move nothing to ready, move the control file to \`/plan/error\`, and email \`planning-support@brightmart.example\` a line per problem.
 
 **Facts**
 - Control files match \`FCST_*.ctl\`. The parts are in the same folder.

@@ -92,7 +92,7 @@ export default {
     ]),
   ),
   description: `
-Marrow & Pine Home, a fictional homewares retailer, gets store allocations back from the planning platform: how many of each item the warehouse should pick for each store. The platform writes numbered files to Marrow & Pine's **SFTP server**, folder \`/outbound/alloc\`: \`ALLOC_41.csv\`, \`ALLOC_42.csv\` and so on.
+Brightmart, a fictional retailer, gets store allocations back from the planning platform: how many of each item the warehouse should pick for each store. The platform writes numbered files to Brightmart's **SFTP server**, folder \`/outbound/alloc\`: \`ALLOC_41.csv\`, \`ALLOC_42.csv\` and so on.
 
 \`\`\`
 alloc_id,store,sku,qty

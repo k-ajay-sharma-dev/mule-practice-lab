@@ -80,7 +80,7 @@ export default {
     ),
   ),
   description: `
-Marrow & Pine Home, a fictional home furnishings retailer, lets the planning platform pull the item master from SQL Server through an API: \`GET /api/items\`. There are **1.8 million items** in \`dbo.item\` (\`item_id\`, \`description\`, \`category\`), and the platform pulls them all each night, page by page.
+Brightmart, a fictional retailer, lets the planning platform pull the item master from SQL Server through an API: \`GET /api/items\`. There are **1.8 million items** in \`dbo.item\` (\`item_id\`, \`description\`, \`category\`), and the platform pulls them all each night, page by page.
 
 The first version took \`page\` and \`size\` and ran \`ORDER BY item_id OFFSET (:page * :size) ROWS FETCH NEXT :size ROWS ONLY\`. Two problems showed up:
 - Page 3,000 took 40 seconds: SQL Server reads and throws away every row before the offset.

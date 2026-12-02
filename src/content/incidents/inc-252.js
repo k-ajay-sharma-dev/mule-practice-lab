@@ -7,7 +7,7 @@ export default {
   estMinutes: 15,
   investigation: {
     logs: [
-      { text: "2026-11-18 09:00:00 WARN  [audit] Clear text credentials seen on port 21 user=marrow-int", relevant: true, why: "FTP sends passwords unencrypted." },
+      { text: "2026-11-18 09:00:00 WARN  [audit] Clear text credentials seen on port 21 user=brightmart-int", relevant: true, why: "FTP sends passwords unencrypted." },
       { text: "2026-11-18 09:00:00 INFO  [audit] Source=integration runtime destination=ftp.supplier-a.example", relevant: true, why: "It comes from our integration." },
       { text: "2026-11-18 09:01:00 INFO  [supplier-a] Supports FTPS explicit on port 21 and SFTP on port 22", relevant: true, why: "Secure options exist." },
       { text: "2026-11-18 09:02:00 INFO  [order-out] Uploads per day=48", relevant: false },
@@ -18,7 +18,7 @@ export default {
         prompt: "What is the problem?",
         options: [
           "Plain FTP sends the login and files without encryption",
-          "The marrow-int password is too short and never rotated",
+          "The brightmart-int password is too short and never rotated",
           "Port 21 is open, and it should be closed for uploads",
           "The integration logs print the password on each of 48 runs",
         ],
@@ -85,7 +85,7 @@ export default {
 ## Logs
 These lines are illustrative and were written for this scenario. Real log formats differ.
 \`\`\`
-2026-11-18 09:00:00 WARN  [audit] Clear text credentials seen on port 21 user=marrow-int
+2026-11-18 09:00:00 WARN  [audit] Clear text credentials seen on port 21 user=brightmart-int
 2026-11-18 09:00:00 INFO  [audit] Source=integration runtime destination=ftp.supplier-a.example
 2026-11-18 09:01:00 INFO  [supplier-a] Supports FTPS explicit on port 21 and SFTP on port 22
 \`\`\`

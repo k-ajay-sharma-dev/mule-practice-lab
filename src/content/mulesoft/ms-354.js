@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-Fenwick Supply's product data hub loads about 9 million inventory transaction rows into Oracle staging each night. The current flow commits once at the end. Last week it failed after 2 hours 50 minutes, rolled back for 40 minutes, and the ERP batch started on an empty table. A DBA also reported ORA-01555 errors in a report that runs during the load.
+Brightmart's product data hub loads about 9 million inventory transaction rows into Oracle staging each night. The current flow commits once at the end. Last week it failed after 2 hours 50 minutes, rolled back for 40 minutes, and the ERP batch started on an empty table. A DBA also reported ORA-01555 errors in a report that runs during the load.
 
 **Questions**
 1. What are the risks of one commit at the end, and of very frequent commits?

@@ -8,7 +8,7 @@ export default {
   investigation: {
     logs: [
       { text: "2026-11-18 07:45:00 INFO  [deploy] Secrets moved to vault, files removed from app", relevant: true, why: "A change moved secrets." },
-      { text: "2026-11-18 08:00:02 ERROR [plan-upload] SFTP auth failed user=larkfield-int error=Auth fail", relevant: true, why: "Authentication fails." },
+      { text: "2026-11-18 08:00:02 ERROR [plan-upload] SFTP auth failed user=brightmart-int error=Auth fail", relevant: true, why: "Authentication fails." },
       { text: "2026-11-18 08:00:02 WARN  [plan-upload] identityFile=keys/sftp_id not found, falling back to password", relevant: true, why: "The key file path no longer exists." },
       { text: "2026-11-18 08:05:00 INFO  [plan-upload] Queue depth=34", relevant: true, why: "Files are waiting." },
       { text: "2026-11-18 23:59:00 INFO  [plan-upload] GET /health 200", relevant: false },
@@ -19,7 +19,7 @@ export default {
         prompt: "Why does auth fail?",
         options: [
           "The key file was removed, so the app tries a password, which fails",
-          "The partner locked larkfield-int after too many failed logins",
+          "The partner locked brightmart-int after too many failed logins",
           "The partner’s host key changed, so the server refuses the login",
           "The vault holds the key, but its passphrase is wrong in config",
         ],
@@ -32,7 +32,7 @@ export default {
         options: [
           "Point the connector to the key from the vault and redeploy",
           "Copy the key back into keys/sftp_id in the app and redeploy",
-          "Ask the partner to allow password login for larkfield-int",
+          "Ask the partner to allow password login for brightmart-int",
           "Make a new key pair and send the private key to the partner",
         ],
         answer: 0,
@@ -87,7 +87,7 @@ export default {
 These lines are illustrative and were written for this scenario. Real log formats differ.
 \`\`\`
 2026-11-18 07:45:00 INFO  [deploy] Secrets moved to vault, files removed from app
-2026-11-18 08:00:02 ERROR [plan-upload] SFTP auth failed user=larkfield-int error=Auth fail
+2026-11-18 08:00:02 ERROR [plan-upload] SFTP auth failed user=brightmart-int error=Auth fail
 2026-11-18 08:00:02 WARN  [plan-upload] identityFile=keys/sftp_id not found, falling back to password
 2026-11-18 08:05:00 INFO  [plan-upload] Queue depth=34
 \`\`\`

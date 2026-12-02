@@ -86,7 +86,7 @@ export default {
     ]),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, sends the planning platform one row per store per day: units and sales amount. The source is the day's sales file, \`STORE_SALES_<date>.csv\` on the **SFTP server**, folder \`/sales/in\`: about **40 million lines**, 4 GB.
+Brightmart, a fictional retailer, sends the planning platform one row per store per day: units and sales amount. The source is the day's sales file, \`STORE_SALES_<date>.csv\` on the **SFTP server**, folder \`/sales/in\`: about **40 million lines**, 4 GB.
 
 The current flow reads the file, runs \`payload groupBy $.store\` in a Transform, sums each group and writes \`STORE_TOTALS_<date>.csv\` to the platform's **FTP server**, folder \`/inbound/store-totals\`. The result is only 600 rows, but the flow needs the whole file in memory to get there, and since the summer it fails most Mondays.
 

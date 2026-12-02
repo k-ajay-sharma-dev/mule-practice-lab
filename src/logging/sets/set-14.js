@@ -12,11 +12,11 @@ const noPwd = { not: /password|vars\.connectionString/i, say: 'Do not log a pass
 const noSql = { not: /vars\.sqlText|vars\.params/i, say: 'Do not log the full SQL text or its parameter values. Log the statement name.' }
 
 export const SET_14 = [
-  // ---------- lg-171 Marrow & Pine Home: FTP downloads ----------
+  // ---------- lg-171 Brightmart: FTP downloads ----------
   {
     id: 'log-14001',
     kind: 'level',
-    situation: 'Marrow & Pine Home downloaded a supplier cost file over FTP. The size matched the server listing.',
+    situation: 'Brightmart downloaded a supplier cost file over FTP. The size matched the server listing.',
     answer: ['INFO'],
     explain: 'A finished transfer gets one INFO line.',
   },
@@ -24,16 +24,16 @@ export const SET_14 = [
     id: 'log-14002',
     kind: 'choice',
     situation:
-      'Marrow & Pine downloads costs.zip from several suppliers. Today ftp.supplier-b.example sent /out/costs.zip in binary mode: 4,101,118 bytes read, and the server listing gave the same size. Which line best records the download?',
+      'Brightmart downloads costs.zip from several suppliers. Today ftp.supplier-b.example sent /out/costs.zip in binary mode: 4,101,118 bytes read, and the server listing gave the same size. Which line best records the download?',
     options: [
       'FTP download finished host=ftp.supplier-b.example path=/out/costs.zip sizeBytes=4101118 mode=BINARY durationMs=5200 status=OK',
       'FTP download finished file=costs.zip sizeBytes=4101118 serverSize=4101118 mode=BINARY durationMs=5200',
       'FTP download finished host=ftp.supplier-b.example path=/out/costs.zip sizeBytes=4101118 serverSize=4101118 mode=BINARY durationMs=5200',
-      'FTP download finished host=ftp.supplier-b.example path=/out/costs.zip sizeBytes=4101118 serverSize=4101118 user=marrow-int',
+      'FTP download finished host=ftp.supplier-b.example path=/out/costs.zip sizeBytes=4101118 serverSize=4101118 user=brightmart-int',
     ],
     answer: 2,
     explain:
-      'Both sizes and the mode show the copy was exact. The line with status=OK has no server size, so nothing proves the whole file arrived. The line with only file=costs.zip has no host or folder, and several suppliers send that name. The line with user=marrow-int leaves out the mode, which is what explains a zip broken by ASCII mode.',
+      'Both sizes and the mode show the copy was exact. The line with status=OK has no server size, so nothing proves the whole file arrived. The line with only file=costs.zip has no host or folder, and several suppliers send that name. The line with user=brightmart-int leaves out the mode, which is what explains a zip broken by ASCII mode.',
   },
   {
     id: 'log-14003',
@@ -47,7 +47,7 @@ export const SET_14 = [
     id: 'log-14004',
     kind: 'write',
     situation:
-      'A Marrow & Pine FTP download finished. vars.host, vars.path, vars.sizeBytes, vars.serverSize, vars.mode and vars.durationMs hold the facts. Write the line.',
+      'A Brightmart FTP download finished. vars.host, vars.path, vars.sizeBytes, vars.serverSize, vars.mode and vars.durationMs hold the facts. Write the line.',
     available: ['vars.host', 'vars.path', 'vars.sizeBytes', 'vars.serverSize', 'vars.mode', 'vars.durationMs', 'vars.password', 'payload'],
     level: ['INFO'],
     checks: [
@@ -73,7 +73,7 @@ export const SET_14 = [
     id: 'log-14005',
     kind: 'write',
     situation:
-      'A Marrow & Pine download read fewer bytes than the server size. The file is not loaded and will be downloaded again. vars.path, vars.sizeBytes and vars.serverSize hold the facts. Write the line, with what happens next.',
+      'A Brightmart download read fewer bytes than the server size. The file is not loaded and will be downloaded again. vars.path, vars.sizeBytes and vars.serverSize hold the facts. Write the line, with what happens next.',
     available: ['vars.path', 'vars.sizeBytes', 'vars.serverSize', 'payload'],
     level: ['WARN', 'ERROR'],
     checks: [
@@ -92,7 +92,7 @@ export const SET_14 = [
     explain: 'The retry should fix it. Repeated mismatches need an ERROR.',
   },
 
-  // ---------- lg-172 Marrow & Pine Home: FTP connections and modes ----------
+  // ---------- lg-172 Brightmart: FTP connections and modes ----------
   {
     id: 'log-14006',
     kind: 'level',
@@ -118,7 +118,7 @@ export const SET_14 = [
   {
     id: 'log-14008',
     kind: 'multi',
-    situation: 'Marrow & Pine logs the FTP connector settings once at startup, to explain later transfer problems. Which belong on that line?',
+    situation: 'Brightmart logs the FTP connector settings once at startup, to explain later transfer problems. Which belong on that line?',
     options: ['Passive or active mode', 'The number of files downloaded on the last run', 'Transfer type, ASCII or BINARY', 'Host and port', 'The name of the flow that holds the FTP config'],
     answers: [0, 2, 3],
     explain: 'Settings that change behaviour belong there. The count from the last run is not a setting and is old at startup. The flow name does not change how a transfer behaves.',
@@ -127,7 +127,7 @@ export const SET_14 = [
     id: 'log-14009',
     kind: 'write',
     situation:
-      'A Marrow & Pine FTP LIST timed out. vars.host, vars.passive and vars.timeoutMs hold the facts. Write the line, with the error.',
+      'A Brightmart FTP LIST timed out. vars.host, vars.passive and vars.timeoutMs hold the facts. Write the line, with the error.',
     available: ['vars.host', 'vars.passive', 'vars.timeoutMs', 'vars.password', 'error.errorType', 'error.description'],
     level: ['ERROR', 'WARN'],
     checks: [
@@ -150,7 +150,7 @@ export const SET_14 = [
     id: 'log-14010',
     kind: 'write',
     situation:
-      'A Marrow & Pine FTP connection was refused during the partner maintenance window. The reconnection strategy will retry. vars.partner, vars.host and vars.attempt hold the facts. Write the line, with the error and what happens next.',
+      'A Brightmart FTP connection was refused during the partner maintenance window. The reconnection strategy will retry. vars.partner, vars.host and vars.attempt hold the facts. Write the line, with the error and what happens next.',
     available: ['vars.partner', 'vars.host', 'vars.attempt', 'vars.password', 'error.errorType', 'error.description'],
     level: ['WARN'],
     checks: [
@@ -171,7 +171,7 @@ export const SET_14 = [
     explain: 'The attempt number shows whether retries will outlast the window.',
   },
 
-  // ---------- lg-173 Marrow & Pine Home: FTP uploads to the planning platform ----------
+  // ---------- lg-173 Brightmart: FTP uploads to the planning platform ----------
   {
     id: 'log-14011',
     kind: 'level',
@@ -208,7 +208,7 @@ export const SET_14 = [
     id: 'log-14014',
     kind: 'write',
     situation:
-      'A Marrow & Pine upload timed out. vars.path and vars.runId hold the facts. The flow will check for the final file before retrying. Write the line, with the error type and what happens next.',
+      'A Brightmart upload timed out. vars.path and vars.runId hold the facts. The flow will check for the final file before retrying. Write the line, with the error type and what happens next.',
     available: ['vars.path', 'vars.runId', 'error.errorType', 'error.description', 'payload'],
     level: ['WARN'],
     checks: [
@@ -249,7 +249,7 @@ export const SET_14 = [
     explain: 'This line proves the duplicate was avoided.',
   },
 
-  // ---------- lg-174 Marrow & Pine Home: fixed width exports ----------
+  // ---------- lg-174 Brightmart: fixed width exports ----------
   {
     id: 'log-14016',
     kind: 'level',
@@ -291,7 +291,7 @@ export const SET_14 = [
     id: 'log-14019',
     kind: 'write',
     situation:
-      'A Marrow & Pine field was truncated. vars.fileName, vars.record, vars.field, vars.width, vars.originalLength and vars.store hold the facts. Write the line.',
+      'A Brightmart field was truncated. vars.fileName, vars.record, vars.field, vars.width, vars.originalLength and vars.store hold the facts. Write the line.',
     available: ['vars.fileName', 'vars.record', 'vars.field', 'vars.width', 'vars.originalLength', 'vars.store', 'vars.value'],
     level: ['WARN', 'INFO'],
     checks: [
@@ -315,7 +315,7 @@ export const SET_14 = [
     id: 'log-14020',
     kind: 'write',
     situation:
-      'A Marrow & Pine fixed width file failed its record length check and was not uploaded. vars.fileName, vars.badRecords and vars.recordLength hold the facts. Write the line, with what happens next.',
+      'A Brightmart fixed width file failed its record length check and was not uploaded. vars.fileName, vars.badRecords and vars.recordLength hold the facts. Write the line, with what happens next.',
     available: ['vars.fileName', 'vars.badRecords', 'vars.recordLength', 'payload'],
     level: ['ERROR'],
     checks: [
@@ -335,7 +335,7 @@ export const SET_14 = [
     explain: 'Stopping here is better than the platform rejecting the file at 02:20.',
   },
 
-  // ---------- lg-175 Marrow & Pine Home: daily reconciliation across transports ----------
+  // ---------- lg-175 Brightmart: daily reconciliation across transports ----------
   {
     id: 'log-14021',
     kind: 'level',
@@ -370,7 +370,7 @@ export const SET_14 = [
     id: 'log-14024',
     kind: 'write',
     situation:
-      'Write the Marrow & Pine reconciliation line. vars.date, vars.stores, vars.expected, vars.hubTotal and vars.financeTotal hold the facts.',
+      'Write the Brightmart reconciliation line. vars.date, vars.stores, vars.expected, vars.hubTotal and vars.financeTotal hold the facts.',
     available: ['vars.date', 'vars.stores', 'vars.expected', 'vars.hubTotal', 'vars.financeTotal', 'payload'],
     level: ['INFO'],
     checks: [
@@ -415,11 +415,11 @@ export const SET_14 = [
     explain: 'topStore points to where to start looking.',
   },
 
-  // ---------- lg-176 Larkfield Grocers: SQL Server connections ----------
+  // ---------- lg-176 Brightmart: SQL Server connections ----------
   {
     id: 'log-14026',
     kind: 'level',
-    situation: 'A Larkfield request waited 5 seconds for a database connection and then failed because the pool was exhausted.',
+    situation: 'A Brightmart request waited 5 seconds for a database connection and then failed because the pool was exhausted.',
     answer: ['ERROR'],
     explain: 'A request failed for the user. ERROR, with pool facts.',
   },
@@ -450,7 +450,7 @@ export const SET_14 = [
     id: 'log-14029',
     kind: 'write',
     situation:
-      'A Larkfield request failed waiting for a connection. vars.db, vars.maxPoolSize and vars.waitMs hold the facts. Write the line, with the error type and the correlation ID.',
+      'A Brightmart request failed waiting for a connection. vars.db, vars.maxPoolSize and vars.waitMs hold the facts. Write the line, with the error type and the correlation ID.',
     available: ['vars.db', 'vars.maxPoolSize', 'vars.waitMs', 'vars.connectionString', 'error.errorType', 'correlationId'],
     level: ['ERROR'],
     checks: [
@@ -474,7 +474,7 @@ export const SET_14 = [
     id: 'log-14030',
     kind: 'write',
     situation:
-      'A Larkfield write failed because the database became read only after a failover. It will retry. vars.db, vars.server and vars.attempt hold the facts. Write the line, with the error, what happens next and the correlation ID.',
+      'A Brightmart write failed because the database became read only after a failover. It will retry. vars.db, vars.server and vars.attempt hold the facts. Write the line, with the error, what happens next and the correlation ID.',
     available: ['vars.db', 'vars.server', 'vars.attempt', 'vars.connectionString', 'error.errorType', 'error.description', 'correlationId'],
     level: ['WARN'],
     checks: [
@@ -496,7 +496,7 @@ export const SET_14 = [
     explain: 'server shows whether the app still points at an old node.',
   },
 
-  // ---------- lg-177 Larkfield Grocers: bulk loads ----------
+  // ---------- lg-177 Brightmart: bulk loads ----------
   {
     id: 'log-14031',
     kind: 'level',
@@ -532,7 +532,7 @@ export const SET_14 = [
     id: 'log-14034',
     kind: 'write',
     situation:
-      'A Larkfield bulk load finished. vars.table, vars.rows, vars.blocks, vars.fallbackBlocks, vars.rejected and vars.durationMs hold the facts. Write the line.',
+      'A Brightmart bulk load finished. vars.table, vars.rows, vars.blocks, vars.fallbackBlocks, vars.rejected and vars.durationMs hold the facts. Write the line.',
     available: ['vars.table', 'vars.rows', 'vars.blocks', 'vars.fallbackBlocks', 'vars.rejected', 'vars.durationMs', 'payload'],
     level: ['INFO'],
     checks: [
@@ -557,7 +557,7 @@ export const SET_14 = [
     id: 'log-14035',
     kind: 'write',
     situation:
-      'A Larkfield bulk block failed and the flow switched to row by row for it. vars.table, vars.block and vars.rows hold the facts. Write the line, with the error.',
+      'A Brightmart bulk block failed and the flow switched to row by row for it. vars.table, vars.block and vars.rows hold the facts. Write the line, with the error.',
     available: ['vars.table', 'vars.block', 'vars.rows', 'error.errorType', 'error.description', 'payload'],
     level: ['WARN'],
     checks: [
@@ -577,11 +577,11 @@ export const SET_14 = [
     explain: 'The block number finds the rows in the source quickly.',
   },
 
-  // ---------- lg-178 Larkfield Grocers: deadlocks and retries ----------
+  // ---------- lg-178 Brightmart: deadlocks and retries ----------
   {
     id: 'log-14036',
     kind: 'level',
-    situation: 'A Larkfield update was chosen as a deadlock victim, error 1205. It will retry after 200 ms.',
+    situation: 'A Brightmart update was chosen as a deadlock victim, error 1205. It will retry after 200 ms.',
     answer: ['WARN'],
     explain: 'A retry follows. Count these, they show contention.',
   },
@@ -613,7 +613,7 @@ export const SET_14 = [
     id: 'log-14039',
     kind: 'write',
     situation:
-      'A Larkfield update was a deadlock victim. vars.table, vars.key, vars.attempt and vars.sqlError hold the facts. A retry follows. Write the line, with what happens next.',
+      'A Brightmart update was a deadlock victim. vars.table, vars.key, vars.attempt and vars.sqlError hold the facts. A retry follows. Write the line, with what happens next.',
     available: ['vars.table', 'vars.key', 'vars.attempt', 'vars.sqlError', 'vars.sqlText', 'vars.params'],
     level: ['WARN'],
     checks: [
@@ -637,7 +637,7 @@ export const SET_14 = [
     id: 'log-14040',
     kind: 'write',
     situation:
-      'A Larkfield update failed after its last retry and was sent to the reject table. vars.table, vars.key and vars.attempts hold the facts. Write the line, with the error and what happens next.',
+      'A Brightmart update failed after its last retry and was sent to the reject table. vars.table, vars.key and vars.attempts hold the facts. Write the line, with the error and what happens next.',
     available: ['vars.table', 'vars.key', 'vars.attempts', 'error.errorType', 'error.description', 'vars.sqlText'],
     level: ['ERROR'],
     checks: [
@@ -658,11 +658,11 @@ export const SET_14 = [
     explain: 'The reject table and this line together let someone fix it later.',
   },
 
-  // ---------- lg-179 Larkfield Grocers: delta extracts ----------
+  // ---------- lg-179 Brightmart: delta extracts ----------
   {
     id: 'log-14041',
     kind: 'level',
-    situation: 'A Larkfield delta extract read 410 changed items and moved its watermark forward.',
+    situation: 'A Brightmart delta extract read 410 changed items and moved its watermark forward.',
     answer: ['INFO'],
     explain: 'Each run that sends data gets one INFO line.',
   },
@@ -694,7 +694,7 @@ export const SET_14 = [
     id: 'log-14044',
     kind: 'write',
     situation:
-      'A Larkfield delta extract finished. vars.table, vars.from, vars.to, vars.rows and vars.durationMs hold the facts. Write the line.',
+      'A Brightmart delta extract finished. vars.table, vars.from, vars.to, vars.rows and vars.durationMs hold the facts. Write the line.',
     available: ['vars.table', 'vars.from', 'vars.to', 'vars.rows', 'vars.durationMs', 'payload'],
     level: ['INFO'],
     checks: [
@@ -718,7 +718,7 @@ export const SET_14 = [
     id: 'log-14045',
     kind: 'write',
     situation:
-      'A Larkfield delta extract found its stored watermark is later than the newest row in the table, a sign of a restore. It stops and does not move the watermark. vars.table, vars.watermark and vars.maxInTable hold the facts. Write the line, with what happens next.',
+      'A Brightmart delta extract found its stored watermark is later than the newest row in the table, a sign of a restore. It stops and does not move the watermark. vars.table, vars.watermark and vars.maxInTable hold the facts. Write the line, with what happens next.',
     available: ['vars.table', 'vars.watermark', 'vars.maxInTable', 'payload'],
     level: ['ERROR'],
     checks: [
@@ -738,11 +738,11 @@ export const SET_14 = [
     explain: 'Stopping here avoids resending or skipping data after a restore.',
   },
 
-  // ---------- lg-180 Larkfield Grocers: merging plans and forecasts ----------
+  // ---------- lg-180 Brightmart: merging plans and forecasts ----------
   {
     id: 'log-14046',
     kind: 'level',
-    situation: 'Before a MERGE, a Larkfield check found 14 duplicate keys in the forecast staging table. The latest row of each is kept.',
+    situation: 'Before a MERGE, a Brightmart check found 14 duplicate keys in the forecast staging table. The latest row of each is kept.',
     answer: ['WARN'],
     explain: 'The load continues by an agreed rule, but the sender should hear about it.',
   },
@@ -774,7 +774,7 @@ export const SET_14 = [
     id: 'log-14049',
     kind: 'write',
     situation:
-      'A Larkfield forecast MERGE finished. vars.target, vars.inserted, vars.updated, vars.unchanged and vars.durationMs hold the facts. Write the line.',
+      'A Brightmart forecast MERGE finished. vars.target, vars.inserted, vars.updated, vars.unchanged and vars.durationMs hold the facts. Write the line.',
     available: ['vars.target', 'vars.inserted', 'vars.updated', 'vars.unchanged', 'vars.durationMs', 'payload'],
     level: ['INFO'],
     checks: [
@@ -798,7 +798,7 @@ export const SET_14 = [
     id: 'log-14050',
     kind: 'write',
     situation:
-      'A Larkfield forecast MERGE failed and was rolled back. Nothing changed in the target. vars.target and vars.rows hold the facts. Write the line, with the error and what happens next.',
+      'A Brightmart forecast MERGE failed and was rolled back. Nothing changed in the target. vars.target and vars.rows hold the facts. Write the line, with the error and what happens next.',
     available: ['vars.target', 'vars.rows', 'error.errorType', 'error.description', 'vars.sqlText', 'payload'],
     level: ['ERROR'],
     checks: [

@@ -48,7 +48,7 @@ export default {
     },
   },
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, gives store staff a handheld app to look up stock: how many of an item the store has, and how many the nearest stores have. Stock lives in an **Oracle database**.
+Brightmart, a fictional retailer, gives store staff a handheld app to look up stock: how many of an item the store has, and how many the nearest stores have. Stock lives in an **Oracle database**.
 
 The first version let the app run SQL against Oracle with a shared account. The DBA team wants that gone: one account, used by one API, with the queries they can see and tune.
 

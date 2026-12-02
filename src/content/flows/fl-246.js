@@ -33,7 +33,7 @@ export default {
         name: 'The first alert of its kind',
         about: 'No row yet for this key. A row is created and on call gets the email.',
         trigger: alert(),
-        expect: { noError: true, db: { alert_state: { count: 1, has: [{ suppressed_count: 0 }] } }, emails: [{ to: 'oncall-integration@marrowpine.example', count: 1, subject: 'inv-process:DB:CONNECTIVITY' }] },
+        expect: { noError: true, db: { alert_state: { count: 1, has: [{ suppressed_count: 0 }] } }, emails: [{ to: 'oncall-integration@brightmart.example', count: 1, subject: 'inv-process:DB:CONNECTIVITY' }] },
       },
       {
         name: 'The same alert ten minutes later',
@@ -97,7 +97,7 @@ export default {
         route({ expression: '#[vars.send]' }, [
           scope('async', {}, [
             step('email-send', {
-              toAddresses: 'oncall-integration@marrowpine.example',
+              toAddresses: 'oncall-integration@brightmart.example',
               subject: '#["[" ++ vars.a.severity ++ "] " ++ vars.a.alertKey]',
               content: '#[vars.a.app ++ ": " ++ vars.a.text ++ (if (vars.held > 0) "\\n" ++ (vars.held as String) ++ " more since the last email." else "")]',
             }),
@@ -107,13 +107,13 @@ export default {
     ]),
   ),
   description: `
-Marrow & Pine Home, a fictional homewares retailer, has every integration app publish its alerts to the JMS queue \`OPS.ALERTS\`:
+Brightmart, a fictional retailer, has every integration app publish its alerts to the JMS queue \`OPS.ALERTS\`:
 
 \`\`\`json
 { "app": "inv-process", "alertKey": "inv-process:DB:CONNECTIVITY", "severity": "ERROR", "text": "Could not get a connection from the pool" }
 \`\`\`
 
-An alert mailer emails them to \`oncall-integration@marrowpine.example\`. During a 40 minute Oracle outage last month it sent 3,100 emails. The mail relay locked the sending account, and the one alert that mattered (a CRITICAL from another app) never arrived.
+An alert mailer emails them to \`oncall-integration@brightmart.example\`. During a 40 minute Oracle outage last month it sent 3,100 emails. The mail relay locked the sending account, and the one alert that mattered (a CRITICAL from another app) never arrived.
 
 The team added \`alert_state\` (\`alert_key\` key, \`last_sent_at\` as \`yyyy-MM-ddTHH:mm:ss\`, \`suppressed_count\`).
 

@@ -83,7 +83,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers receives supplier lead times and pack sizes over plain FTP from an older supplier system. Mule loads them, and they flow into the item master sent to the planning platform. A security review flags the feed. The supplier says it cannot offer SFTP or FTPS for six months.
+Brightmart receives supplier lead times and pack sizes over plain FTP from an older supplier system. Mule loads them, and they flow into the item master sent to the planning platform. A security review flags the feed. The supplier says it cannot offer SFTP or FTPS for six months.
 
 **Questions**
 1. What exactly is at risk with plain FTP?

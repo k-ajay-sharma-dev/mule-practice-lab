@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-Marrow & Pine Home receives replenishment plans from the planning platform every night on the platform's SFTP server. The Mule app polls the outbound folder. This morning, no plans were loaded and the stores had no orders. The app shows as running.
+Brightmart receives replenishment plans from the planning platform every night on the platform's SFTP server. The Mule app polls the outbound folder. This morning, no plans were loaded and the stores had no orders. The app shows as running.
 
 **Questions**
 1. What do you check first?

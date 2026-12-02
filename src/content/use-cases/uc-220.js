@@ -97,7 +97,7 @@ export default {
     },
   },
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, sends the planning platform a **weekly sales history** every Sunday: about **30 GB**, from SQL Server, to the platform's **SFTP server**. The platform wants it in parts of about **50 MB**, roughly 600 of them, and loads the set when a control file arrives.
+Brightmart, a fictional retailer, sends the planning platform a **weekly sales history** every Sunday: about **30 GB**, from SQL Server, to the platform's **SFTP server**. The platform wants it in parts of about **50 MB**, roughly 600 of them, and loads the set when a control file arrives.
 
 Today one job reads, writes and uploads each part in turn. Last month a session dropped at part 412, the job failed, and the rerun started from part 1. The history arrived on Tuesday.
 

@@ -73,7 +73,7 @@ export default {
     ]),
   ),
   description: `
-Marrow & Pine Home, a fictional homewares retailer, receives supplier item documents from the planning platform on the JMS queue \`SUPPLIER.ITEM.WORK\`:
+Brightmart, a fictional retailer, receives supplier item documents from the planning platform on the JMS queue \`SUPPLIER.ITEM.WORK\`:
 
 \`\`\`json
 { "messageId": "MSG-51077",

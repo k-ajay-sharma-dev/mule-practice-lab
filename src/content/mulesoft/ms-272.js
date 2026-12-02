@@ -57,12 +57,12 @@ export default {
     },
     {
       type: 'single',
-      prompt: 'The connection sets a working directory of /home/brindle. The Write operation uses the path outbound/sales.csv. Where does the file go?',
+      prompt: 'The connection sets a working directory of /home/brightmart. The Write operation uses the path outbound/sales.csv. Where does the file go?',
       options: [
         '/outbound/sales.csv',
-        '/home/brindle/outbound/sales.csv',
+        '/home/brightmart/outbound/sales.csv',
         '/home/sftpuser/outbound/sales.csv',
-        '/home/brindle/sales.csv',
+        '/home/brightmart/sales.csv',
       ],
       answer: 1,
       explain: 'Relative paths are resolved against the working directory. Absolute paths start with a slash.',
@@ -81,7 +81,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers is building its first Mule flows with the SFTP connector: one sends daily sales to the planning platform, and one picks up order plans that come back. The team wants a quick tour of the connector.
+Brightmart is building its first Mule flows with the SFTP connector: one sends daily sales to the planning platform, and one picks up order plans that come back. The team wants a quick tour of the connector.
 
 **Questions**
 1. Which source and operations does the connector offer?

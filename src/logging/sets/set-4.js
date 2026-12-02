@@ -12,7 +12,7 @@ export const SET_4 = [
     id: 'log-4001',
     kind: 'level',
     situation:
-      'The Customer System API of Brightmoor Outdoor runs a Salesforce Query for one account by its account number. One record comes back, as expected. You log the result once per request.',
+      'The Customer System API of Brightmart runs a Salesforce Query for one account by its account number. One record comes back, as expected. You log the result once per request.',
     answer: ['INFO', 'DEBUG'],
     explain:
       'A lookup that works is a normal event you want to see in production, so INFO, and one line per request is a fair volume. DEBUG is also fair when this API is called very often and nobody reads the successful lookups.',
@@ -23,7 +23,7 @@ export const SET_4 = [
     situation: 'The Salesforce Query for all accounts in the North region has returned. Which message is best?',
     options: [
       `Salesforce accounts queried query=SELECT Id, Name, Phone FROM Account WHERE Region__c = 'North' durationMs=380 correlationId=5d1e9a`,
-      'Accounts queried: [{"Id":"001Kx00000AbCdE","Name":"Brightmoor Outdoor","Phone":"+1 555 0100"}]',
+      'Accounts queried: [{"Id":"001Kx00000AbCdE","Name":"Trailhead Cycling Club","Phone":"+1 555 0100"}]',
       'Salesforce accounts queried region=North records=42 durationMs=380 correlationId=5d1e9a',
       'Salesforce accounts queried region=North returned some results durationMs=380 correlationId=5d1e9a',
     ],
@@ -83,7 +83,7 @@ export const SET_4 = [
     id: 'log-4006',
     kind: 'level',
     situation:
-      'The Price API of Kestrel Home Goods looks up a product in Object Store before it calls the database. The key is in the store. This happens hundreds of times a minute.',
+      'The Price API of Brightmart looks up a product in Object Store before it calls the database. The key is in the store. This happens hundreds of times a minute.',
     answer: ['DEBUG', 'TRACE'],
     explain:
       'A cache hit is the normal case and very frequent. At INFO it would flood the log. DEBUG, or TRACE, lets you turn it on while you check the cache.',
@@ -94,10 +94,10 @@ export const SET_4 = [
     situation:
       'The cache entry for a product had expired, so the flow read the price from the database and stored it again in the Object Store price-cache. Which DEBUG message is best?',
     options: [
-      'Price cache miss, loaded from database sku=KH-2207 objectStore=price-cache ttlMinutes=30 correlationId=c41b7e',
+      'Price cache miss, loaded from database sku=BM-2207 objectStore=price-cache ttlMinutes=30 correlationId=c41b7e',
       'Price cache miss, loaded from database objectStore=price-cache ttlMinutes=30 correlationId=c41b7e',
-      'Stored in OS: {"sku":"KH-2207","price":19.99,"cost":11.20,"supplierId":"SUP-88"}',
-      'Price cache hit, served from cache sku=KH-2207 objectStore=price-cache ttlMinutes=30 ageSeconds=1260 correlationId=c41b7e',
+      'Stored in OS: {"sku":"BM-2207","price":19.99,"cost":11.20,"supplierId":"SUP-88"}',
+      'Price cache hit, served from cache sku=BM-2207 objectStore=price-cache ttlMinutes=30 ageSeconds=1260 correlationId=c41b7e',
     ],
     answer: 0,
     explain:
@@ -147,10 +147,10 @@ export const SET_4 = [
     situation:
       'A product was never cached, so the Object Store Retrieve has no value for it. The flow loads the price from the database. Which message is best?',
     options: [
-      'Price lookup failed errorType=OS:KEY_NOT_FOUND sku=KH-3310 objectStore=price-cache next=500 to caller correlationId=c41b7e',
-      'Price not cached, loading from database sku=KH-3310 objectStore=price-cache correlationId=c41b7e',
-      'Price not cached sku=KH-3310 objectStore=price-cache',
-      'Price not cached, loading from database sku=KH-3310 objectStore=price-cache correlationId=c41b7e, logged at WARN',
+      'Price lookup failed errorType=OS:KEY_NOT_FOUND sku=BM-3310 objectStore=price-cache next=500 to caller correlationId=c41b7e',
+      'Price not cached, loading from database sku=BM-3310 objectStore=price-cache correlationId=c41b7e',
+      'Price not cached sku=BM-3310 objectStore=price-cache',
+      'Price not cached, loading from database sku=BM-3310 objectStore=price-cache correlationId=c41b7e, logged at WARN',
     ],
     answer: 1,
     explain:
@@ -243,7 +243,7 @@ export const SET_4 = [
     id: 'log-4016',
     kind: 'level',
     situation:
-      'In the Stock System API of Pinecrest Grocers, a Database Select for the stock of one store returned 0 rows. The store is new and has no stock yet. The API answers with an empty list.',
+      'In the Stock System API of Brightmart, a Database Select for the stock of one store returned 0 rows. The store is new and has no stock yet. The API answers with an empty list.',
     answer: ['INFO', 'DEBUG'],
     explain:
       'An empty result is a normal answer here, not a failure. INFO with rows=0 records it. DEBUG is also fair if the API is called very often.',
@@ -253,10 +253,10 @@ export const SET_4 = [
     kind: 'choice',
     situation: 'A Database Update lowered the stock of one SKU after a sale. Which message is best?',
     options: [
-      'Stock decreased table=stock sku=PG-5521 quantity=2 newQty=14 affectedRows=1 durationMs=14 correlationId=91ad3f',
-      'Stock decreased storeId=S-118 sku=PG-5521 quantity=2 affectedRows=1 durationMs=14 correlationId=91ad3f',
+      'Stock decreased table=stock sku=BM-5521 quantity=2 newQty=14 affectedRows=1 durationMs=14 correlationId=91ad3f',
+      'Stock decreased storeId=S-118 sku=BM-5521 quantity=2 affectedRows=1 durationMs=14 correlationId=91ad3f',
       'Stock decreased sql=UPDATE stock SET qty = :newQty WHERE store_id = :storeId AND sku = :sku durationMs=14 correlationId=91ad3f',
-      'Stock decreased storeId=S-118 sku=PG-5521 quantity=2 durationMs=14 correlationId=91ad3f',
+      'Stock decreased storeId=S-118 sku=BM-5521 quantity=2 durationMs=14 correlationId=91ad3f',
     ],
     answer: 1,
     explain:
@@ -397,7 +397,7 @@ export const SET_4 = [
     id: 'log-4026',
     kind: 'level',
     situation:
-      'At Fernhill Tools, BAPI_SALESORDER_CREATEFROMDAT2 ran without a Mule error, but its RETURN table holds a message of TYPE E: the material is blocked. No sales order was created, and the order is held for the sales team.',
+      'At Brightmart, BAPI_SALESORDER_CREATEFROMDAT2 ran without a Mule error, but its RETURN table holds a message of TYPE E: the material is blocked. No sales order was created, and the order is held for the sales team.',
     answer: ['ERROR'],
     explain:
       'A BAPI reports business errors in its RETURN table, not as a Mule error. The order is not in SAP and a person must act, so ERROR. A refusal that answers the caller at once, such as a 409 on a repeat request, is WARN: there the work is finished and nothing waits. Here the order should exist, no caller is told, and it sits until someone unblocks the material.',
@@ -447,10 +447,10 @@ export const SET_4 = [
     situation:
       'The BAPI RETURN table holds a message of TYPE W: the requested delivery date was moved by two days. The sales order was created. Which message is best?',
     options: [
-      'SAP sales order not created sapMessageType=W sapMessage="delivery date moved" orderId=FT-88213 correlationId=3b7d0c',
-      'SAP sales order created with warning sapOrderNo=0000123456 orderId=FT-88213 sapMessageType=W sapMessage="delivery date moved" correlationId=3b7d0c',
+      'SAP sales order not created sapMessageType=W sapMessage="delivery date moved" orderId=BM-88213 correlationId=3b7d0c',
+      'SAP sales order created with warning sapOrderNo=0000123456 orderId=BM-88213 sapMessageType=W sapMessage="delivery date moved" correlationId=3b7d0c',
       'SAP RETURN: <RETURN><item><TYPE>W</TYPE><MESSAGE>...</MESSAGE></item><item>...</item></RETURN>',
-      'SAP sales order created sapOrderNo=0000123456 orderId=FT-88213 sapMessageType=S deliveryDate=2026-11-20 durationMs=820 correlationId=3b7d0c',
+      'SAP sales order created sapOrderNo=0000123456 orderId=BM-88213 sapMessageType=S deliveryDate=2026-11-20 durationMs=820 correlationId=3b7d0c',
     ],
     answer: 1,
     explain:
@@ -652,7 +652,7 @@ export const SET_4 = [
     id: 'log-4041',
     kind: 'level',
     situation:
-      'Oakvale Furniture posts invoices to NetSuite. One call was refused because too many requests ran at the same time for the account. The flow waits 10 seconds and tries again.',
+      'Brightmart posts invoices to NetSuite. One call was refused because too many requests ran at the same time for the account. The flow waits 10 seconds and tries again.',
     answer: ['WARN'],
     explain:
       'A concurrency limit that a retry handles is unexpected but handled, so WARN. Many of these lines mean the flow sends too many calls in parallel.',
@@ -827,7 +827,7 @@ export const SET_4 = [
     id: 'log-4051',
     kind: 'level',
     situation:
-      'The Claims API of Redwood Pharmacy waited for a free database connection. All 10 connections in the pool were busy, and after 30 seconds it raised DB:CONNECTIVITY. Every request at that time failed.',
+      'The Claims API of Brightmart waited for a free database connection. All 10 connections in the pool were busy, and after 30 seconds it raised DB:CONNECTIVITY. Every request at that time failed.',
     answer: ['ERROR'],
     explain:
       'No request could reach the database, so the work failed and someone must act, for example find the query that holds the connections.',
@@ -914,7 +914,7 @@ export const SET_4 = [
     id: 'log-4056',
     kind: 'level',
     situation:
-      'Copperfield Wholesale loads 400,000 price book entries with a Salesforce Bulk API 2.0 job. The flow polls the job state every 30 seconds until it ends. Each poll returns InProgress.',
+      'Brightmart loads 400,000 price book entries with a Salesforce Bulk API 2.0 job. The flow polls the job state every 30 seconds until it ends. Each poll returns InProgress.',
     answer: ['DEBUG', 'TRACE'],
     explain:
       'A poll that says InProgress is not news. At INFO a long job writes hundreds of empty lines. Log the polls at DEBUG, or TRACE if you keep DEBUG for the job itself, and the final state at INFO or WARN.',

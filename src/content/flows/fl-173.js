@@ -127,7 +127,7 @@ export default {
     ]),
   ),
   description: `
-Copperline Home Supply’s product data hub (fictional) generates outbound messages in Oracle (Item updates for store groups, orders for suppliers). Each one lands in the table \`pdh_outbound_messages\` (\`message_id\`, \`message_type\`, \`recipient_id\`, \`body\`, \`status\`, \`attempts\`, \`blob_name\`) with status \`READY\`. \`body\` is the JSON document.
+Brightmart’s product data hub (fictional) generates outbound messages in Oracle (Item updates for store groups, orders for suppliers). Each one lands in the table \`pdh_outbound_messages\` (\`message_id\`, \`message_type\`, \`recipient_id\`, \`body\`, \`status\`, \`attempts\`, \`blob_name\`) with status \`READY\`. \`body\` is the JSON document.
 
 Recipients take them the same way the hub takes inbound documents, by claim check: the document goes to the Azure Blob Storage container \`pdh-outbound\`, and a small notification goes to the JMS queue \`PDH.OUTBOUND.NOTIFY\`:
 

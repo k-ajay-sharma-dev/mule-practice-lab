@@ -6,7 +6,7 @@ export default {
   tags: ['raml', 'api-design', 'process-api', 'privacy', 'gdpr', 'async', 'oauth2', 'scopes', 'idempotency', 'binary', 'retail'],
   estMinutes: 40,
   description: `
-Mossley Home Stores must answer customers who ask for a copy of their personal data or ask for it to be erased. The data sits in five systems: the web shop, loyalty, marketing, customer service and the order archive. Today staff email each team and track the requests in a spreadsheet, and some answers miss the legal deadline.
+Brightmart must answer customers who ask for a copy of their personal data or ask for it to be erased. The data sits in five systems: the web shop, loyalty, marketing, customer service and the order archive. Today staff email each team and track the requests in a spreadsheet, and some answers miss the legal deadline.
 
 A new **Process API** takes requests from the customer service tool and runs them across the systems in the background. The design rules:
 

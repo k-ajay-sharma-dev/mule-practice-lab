@@ -81,7 +81,7 @@ export default {
     },
   ],
   description: `
-Brindle Outdoor runs about twenty inbound flows into Oracle staging tables. Each run should record when it started, which steps ran, how many records were good and bad, and how it ended. Today counts are only in the Mule log, and when a load fails, the step rows written during the run vanish with the rollback.
+Brightmart runs about twenty inbound flows into Oracle staging tables. Each run should record when it started, which steps ran, how many records were good and bad, and how it ended. Today counts are only in the Mule log, and when a load fails, the step rows written during the run vanish with the rollback.
 
 **Questions**
 1. What tables do you need, and what goes in each?

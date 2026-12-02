@@ -84,7 +84,7 @@ export default {
     ]),
   ),
   description: `
-Coldharbour Seeds, a fictional plant nursery group, buys young plants from growers. Each grower uploads a stock file to Coldharbour's **SFTP server**, into its own folder: \`/growers/<grower_id>/out\`. Each grower has its own login and can only see its folder. Folders \`archive\` and \`error\` sit next to \`out\` for each grower.
+Brightmart, a fictional retailer, buys young plants from growers. Each grower uploads a stock file to Brightmart's **SFTP server**, into its own folder: \`/growers/<grower_id>/out\`. Each grower has its own login and can only see its folder. Folders \`archive\` and \`error\` sit next to \`out\` for each grower.
 
 A file looks like:
 
@@ -93,7 +93,7 @@ variety,lot,qty
 TOMATO-SUNGOLD,L-4411,1200
 \`\`\`
 
-The grower is not in the file. It is known only from the folder. The PostgreSQL table \`growers\` lists the growers, with \`active\` set to 1 for those Coldharbour still buys from. Rows go to \`grower_stock\` (\`grower_id\`, \`variety\`, \`lot\`, \`qty\`, \`file_name\`).
+The grower is not in the file. It is known only from the folder. The PostgreSQL table \`growers\` lists the growers, with \`active\` set to 1 for those Brightmart still buys from. Rows go to \`grower_stock\` (\`grower_id\`, \`variety\`, \`lot\`, \`qty\`, \`file_name\`).
 
 New growers are added every month, and the team does not want a new flow or listener for each one.
 

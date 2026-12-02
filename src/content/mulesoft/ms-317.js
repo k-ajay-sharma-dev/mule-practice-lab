@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-Fenwick Supply sends job reports and alerts through a cloud mail service. On busy nights many mails fail. Some errors are 421, some 550 for a list address that was removed, and once 535 after a password change. The current flow retries every error five times.
+Brightmart sends job reports and alerts through a cloud mail service. On busy nights many mails fail. Some errors are 421, some 550 for a list address that was removed, and once 535 after a password change. The current flow retries every error five times.
 
 **Questions**
 1. What do 2xx, 4xx and 5xx replies mean?

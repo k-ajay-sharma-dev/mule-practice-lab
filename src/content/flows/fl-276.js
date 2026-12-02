@@ -100,7 +100,7 @@ export default {
     ),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, gets store allocations back from the planning platform. The platform writes \`ALLOC_<date>_<nn>.csv\` files to an **Azure File Share**, folder \`outbound/alloc\`:
+Brightmart, a fictional retailer, gets store allocations back from the planning platform. The platform writes \`ALLOC_<date>_<nn>.csv\` files to an **Azure File Share**, folder \`outbound/alloc\`:
 
 \`\`\`
 store,sku,qty
@@ -108,9 +108,9 @@ store,sku,qty
 0311,EGGS-6-FR,30
 \`\`\`
 
-Larkfield's Mule runtime for the planning flows runs **on premises** and mounts the share at \`/mnt/planning\`. The lines go to \`dbo.alloc_staging\` (\`file_name\`, \`store\`, \`sku\`, \`qty\`) in SQL Server, and a nightly job takes them on to the warehouse.
+Brightmart's Mule runtime for the planning flows runs **on premises** and mounts the share at \`/mnt/planning\`. The lines go to \`dbo.alloc_staging\` (\`file_name\`, \`store\`, \`sku\`, \`qty\`) in SQL Server, and a nightly job takes them on to the warehouse.
 
-The planning team cannot see Larkfield's logs. They asked for a **result file** per plan in \`inbound/alloc-results\`, named \`<plan file>.result\`, that their monitor reads:
+The planning team cannot see Brightmart's logs. They asked for a **result file** per plan in \`inbound/alloc-results\`, named \`<plan file>.result\`, that their monitor reads:
 
 \`\`\`
 file=ALLOC_20261113_01.csv

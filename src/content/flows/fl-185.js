@@ -102,7 +102,7 @@ export default {
     ]),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, sends store sales to the planning platform once a day. Each store's till server copies a file to an **Azure File Share**, mounted over SMB on the integration host at \`/mnt/pos-share\`. Files land in \`sales/in\` as \`STORE_<store>_<yyyyMMdd>.csv\`:
+Brightmart, a fictional retailer, sends store sales to the planning platform once a day. Each store's till server copies a file to an **Azure File Share**, mounted over SMB on the integration host at \`/mnt/pos-share\`. Files land in \`sales/in\` as \`STORE_<store>_<yyyyMMdd>.csv\`:
 
 \`\`\`
 store,sku,business_date,units,net_sales

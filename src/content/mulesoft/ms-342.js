@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-Brindle Outdoor deployed a new version of its product data hub on Tuesday evening. By Wednesday morning the inbound item queue on ActiveMQ held 18,000 messages and stores had no new prices. The app status was green and there were no errors in the logs.
+Brightmart deployed a new version of its product data hub on Tuesday evening. By Wednesday morning the inbound item queue on ActiveMQ held 18,000 messages and stores had no new prices. The app status was green and there were no errors in the logs.
 
 **Questions**
 1. What do you check first, and where?

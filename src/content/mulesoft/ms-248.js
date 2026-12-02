@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-Kestrel Home Supply runs a product data hub. Item master changes land in Oracle staging tables. A flow reads them, builds GS1 style XML wrapped in a Standard Business Document Header (SBDH), translating codes through a code map, and publishes one message per item change to an ActiveMQ queue for a supply chain planning platform.
+Brightmart runs a product data hub. Item master changes land in Oracle staging tables. A flow reads them, builds GS1 style XML wrapped in a Standard Business Document Header (SBDH), translating codes through a code map, and publishes one message per item change to an ActiveMQ queue for a supply chain planning platform.
 
 The planning team reports that some items show an old pack size. The logs show two updates for the same item, sent 3 seconds apart, processed in reverse order by two consumers.
 

@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-Marrow & Pine Home wants its nightly inbound jobs to send a short report email to the support team. The mail team says to use the internal relay, gives a host name and port 587, and says TLS is required. The first test fails with a certificate error.
+Brightmart wants its nightly inbound jobs to send a short report email to the support team. The mail team says to use the internal relay, gives a host name and port 587, and says TLS is required. The first test fails with a certificate error.
 
 **Questions**
 1. Which connector and configuration do you use?
@@ -124,7 +124,7 @@ Marrow & Pine Home wants its nightly inbound jobs to send a short report email t
     },
     {
       q: 'What from address do you use?',
-      a: 'A shared no reply or integration mailbox on the company domain, such as integration@marrow.example, which the mail team allows to send.',
+      a: 'A shared no reply or integration mailbox on the company domain, such as integration@brightmart.example, which the mail team allows to send.',
     },
   ],
 }

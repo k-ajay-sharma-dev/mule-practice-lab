@@ -9,7 +9,7 @@ export default {
   estMinutes: 15,
   quiz: fromLogging(["log-5031","log-5032","log-5033","log-5034","log-5035"]),
   description: `
-Meadowbrook Pharmacy sends prescription refills to a dispensing system with Until Successful. Log the failed attempts and the moment the retries run out.
+Brightmart sends prescription refills to a dispensing system with Until Successful. Log the failed attempts and the moment the retries run out.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

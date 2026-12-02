@@ -63,7 +63,7 @@ export default {
         about: 'Job 520 already has 2 attempts and fails again. It becomes ABANDONED, so it is never picked again, and support is emailed.',
         trigger: { schedule: {} },
         overrides: { systems: { db: thirdTry } },
-        expect: { db: { job_log: { has: [{ job_id: 520, status: 'ABANDONED', attempts: 3 }] } }, emails: [{ to: 'replenishment-support@brindle.example', has: '520', count: 1 }] },
+        expect: { db: { job_log: { has: [{ job_id: 520, status: 'ABANDONED', attempts: 3 }] } }, emails: [{ to: 'replenishment-support@brightmart.example', has: '520', count: 1 }] },
       },
       {
         name: 'SQL Server is down',
@@ -95,7 +95,7 @@ export default {
                   route({ expression: '#[vars.job.attempts + 1 >= 3]' }, [
                     step('db-update', { database: 'SQL Server', sql: "UPDATE dbo.job_log SET status = 'ABANDONED' WHERE job_id = :jobId", inputParameters: '#[{ jobId: vars.job.job_id }]' }),
                     step('email-send', {
-                      toAddresses: 'replenishment-support@brindle.example',
+                      toAddresses: 'replenishment-support@brightmart.example',
                       subject: '#["Replenishment job " ++ (vars.job.job_id as String) ++ " abandoned after 3 attempts"]',
                       content: '#["Job " ++ (vars.job.job_id as String) ++ " could not be merged: " ++ error.description]',
                       contentType: 'text/plain',
@@ -110,7 +110,7 @@ export default {
     ]),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, loads replenishment plans into SQL Server. The load app stages each plan in \`dbo.repl_staging\` (by \`job_id\`) and runs \`dbo.usp_merge_replenishment(@jobId)\`. When the merge fails, the load marks the job \`FAILED\` in \`dbo.job_log\` (\`job_id\`, \`job_name\`, \`status\`, \`attempts\`) and **keeps the staging rows**.
+Brightmart, a fictional retailer, loads replenishment plans into SQL Server. The load app stages each plan in \`dbo.repl_staging\` (by \`job_id\`) and runs \`dbo.usp_merge_replenishment(@jobId)\`. When the merge fails, the load marks the job \`FAILED\` in \`dbo.job_log\` (\`job_id\`, \`job_name\`, \`status\`, \`attempts\`) and **keeps the staging rows**.
 
 Most failures are passing: a lock timeout during the nightly index rebuild, or a failover of the availability group. Today support reruns them by hand each morning.
 
@@ -120,7 +120,7 @@ Build a **restart** flow:
 - Every 30 minutes, first check that SQL Server answers (\`SELECT 1\`). If it does not, stop the run.
 - Pick \`REPL_PLAN_IN\` jobs with status \`FAILED\` and fewer than 3 attempts.
 - For each job, run the merge procedure again. On success mark it \`COMPLETED\`.
-- On failure add one to \`attempts\`. When that makes 3, mark it \`ABANDONED\` and email \`replenishment-support@brindle.example\`.
+- On failure add one to \`attempts\`. When that makes 3, mark it \`ABANDONED\` and email \`replenishment-support@brightmart.example\`.
 - One job failing must not stop the others.
 
 **Facts**

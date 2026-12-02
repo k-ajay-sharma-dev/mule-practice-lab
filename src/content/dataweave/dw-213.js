@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'batch', 'performance', 'job-log', 'oracle', 'json'],
   estMinutes: 25,
   description: `
-Brindle Outdoor loads supplier items with a batch job: a lookup step that translates codes, and a load step whose aggregator bulk inserts blocks into Oracle staging. The job used to take 6 minutes and now takes 40. Each step writes a log row per block it handles. Support wants to see where the time goes before anyone changes the block size.
+Brightmart loads supplier items with a batch job: a lookup step that translates codes, and a load step whose aggregator bulk inserts blocks into Oracle staging. The job used to take 6 minutes and now takes 40. Each step writes a log row per block it handles. Support wants to see where the time goes before anyone changes the block size.
 
 \`payload.blocks\` holds the block log: \`step\`, \`block\`, \`records\` and \`millis\`.
 

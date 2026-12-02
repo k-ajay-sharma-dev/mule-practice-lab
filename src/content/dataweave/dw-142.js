@@ -6,7 +6,7 @@ export default {
   tags: ['dynamic-keys', 'index', 'columnar', 'analytics', 'map', 'json'],
   estMinutes: 15,
   description: `
-Tollbridge Outdoor runs 40 shops. Its sales reporting tool has an API that returns results in a compact form: one list of column names, and a list of rows where each row is a list of values in the same order as the columns.
+Brightmart runs 40 shops. Its sales reporting tool has an API that returns results in a compact form: one list of column names, and a list of rows where each row is a list of values in the same order as the columns.
 
 The stock planning system wants normal JSON records, one object per row, with the column names as keys.
 

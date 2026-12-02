@@ -50,7 +50,7 @@ export default {
     },
   },
   description: `
-Quarry Hill Hardware, a fictional chain of hardware stores, sends its item and location master data to the planning platform every night. The data lives in the **merchandising SQL Server**. The platform collects files only from **its own FTP server**.
+Brightmart, a fictional retailer, sends its item and location master data to the planning platform every night. The data lives in the **merchandising SQL Server**. The platform collects files only from **its own FTP server**.
 
 A scheduled Mule job reads the tables and writes one file per store group and data type.
 

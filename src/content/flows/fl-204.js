@@ -78,7 +78,7 @@ export default {
     ]),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, sends stock changes to the planning platform every half hour. Each change is a row in the SQL Server table \`dbo.inventory_changes\` (\`change_id\`, \`store\`, \`sku\`, \`on_hand\`, \`changed_at_utc\`). The column is in **UTC**. The stores span two time zones, and the Mule runtime runs in UTC as well.
+Brightmart, a fictional retailer, sends stock changes to the planning platform every half hour. Each change is a row in the SQL Server table \`dbo.inventory_changes\` (\`change_id\`, \`store\`, \`sku\`, \`on_hand\`, \`changed_at_utc\`). The column is in **UTC**. The stores span two time zones, and the Mule runtime runs in UTC as well.
 
 The last point sent is kept in \`dbo.extract_watermark\` (\`extract_name\` = \`INVENTORY_DELTA\`, \`last_until_utc\`). The platform reads files from its **FTP server**, folder \`/inbound/inventory\`, named \`INV_DELTA_<time>.csv\`.
 

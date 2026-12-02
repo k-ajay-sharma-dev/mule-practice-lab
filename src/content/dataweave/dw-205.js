@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'queues', 'jms', 'redelivery', 'idempotency', 'json'],
   estMinutes: 20,
   description: `
-Brindle Outdoor runs a product data hub. A JMS listener takes notifications that point to item files in blob storage. Last night the hub lost its database connection for a while. Messages were rolled back and the broker sent them again, some of them several times. A few had already been processed before the outage, but their acknowledgement never reached the broker.
+Brightmart runs a product data hub. A JMS listener takes notifications that point to item files in blob storage. Last night the hub lost its database connection for a while. Messages were rolled back and the broker sent them again, some of them several times. A few had already been processed before the outage, but their acknowledgement never reached the broker.
 
 \`payload.messages\` is a list of messages pulled for a replay check, in arrival order: \`messageId\`, \`docType\`, \`redelivered\` (the JMSRedelivered flag) and \`deliveryCount\`. \`vars.processedIds\` holds the message IDs already in the processed table. \`vars.maxDeliveries\` is the delivery limit.
 

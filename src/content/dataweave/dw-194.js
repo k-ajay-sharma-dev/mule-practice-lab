@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'email', 'outbox', 'smtp', 'retries', 'backoff', 'json'],
   estMinutes: 35,
   description: `
-Fenwick Supply sends job reports and alerts through an outbox table. A sender flow claims rows, tries to send each one, and collects the SMTP reply code and text. This script turns those results into updates for the outbox table and a list of alerts.
+Brightmart sends job reports and alerts through an outbox table. A sender flow claims rows, tries to send each one, and collects the SMTP reply code and text. This script turns those results into updates for the outbox table and a list of alerts.
 
 **Inputs**
 - \`payload.results\`: \`id\`, \`code\` and \`text\` per send attempt

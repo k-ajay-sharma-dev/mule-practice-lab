@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'large-files', 'sftp', 'file-size', 'routing', 'json'],
   estMinutes: 12,
   description: `
-Hollin Garden Supply picks up CSV files from an SFTP folder. Small files are fine to read into memory. Large files must go to a streaming flow. Huge files are refused before anyone opens them, and empty files are only markers.
+Brightmart picks up CSV files from an SFTP folder. Small files are fine to read into memory. Large files must go to a streaming flow. Huge files are refused before anyone opens them, and empty files are only markers.
 
 \`payload\` is the folder listing with \`fileName\` and \`size\` in bytes. \`vars.streamOverBytes\` and \`vars.rejectOverBytes\` hold the limits.
 

@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Kestrel Home Supply runs a product data hub on ActiveMQ and Oracle. A JMS listener receives notifications that point to GS1 style files in Azure Blob Storage. The hub records each notification message id and each sender document id in Oracle, then loads the records into staging tables.
+Brightmart runs a product data hub on ActiveMQ and Oracle. A JMS listener receives notifications that point to GS1 style files in Azure Blob Storage. The hub records each notification message id and each sender document id in Oracle, then loads the records into staging tables.
 
 Last quarter an Item file was loaded twice and created duplicate staging rows. The logs show the same message id on two consumers within 50 milliseconds.
 

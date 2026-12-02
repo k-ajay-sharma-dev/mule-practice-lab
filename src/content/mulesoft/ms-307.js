@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Fenwick Supply generates outbound item and transfer messages in Oracle. A package builds the messages into outbound tables, which can take many minutes. Mule exposes a scheduler and an HTTP endpoint per message type that start a run, then another flow reads the generated rows through a ref cursor and sends them on.
+Brightmart generates outbound item and transfer messages in Oracle. A package builds the messages into outbound tables, which can take many minutes. Mule exposes a scheduler and an HTTP endpoint per message type that start a run, then another flow reads the generated rows through a ref cursor and sends them on.
 
 **Questions**
 1. How do you call a package procedure with in and out parameters from Mule?

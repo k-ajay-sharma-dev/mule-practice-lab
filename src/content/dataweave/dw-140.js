@@ -6,7 +6,7 @@ export default {
   tags: ['avg', 'min', 'max', 'round', 'numbers', 'logistics', 'json'],
   estMinutes: 10,
   description: `
-Pellham Home Goods pays a courier to take parcels from its depot to customers. The contract says each parcel should arrive within a target time. Every evening an integration gets the day's deliveries and sends a short summary to the transport manager.
+Brightmart pays a courier to take parcels from its depot to customers. The contract says each parcel should arrive within a target time. Every evening an integration gets the day's deliveries and sends a short summary to the transport manager.
 
 Output one object with:
 
@@ -26,11 +26,11 @@ DataWeave has \`avg\`, \`min\` and \`max\` for a list of numbers, and \`round\` 
   "courier": "Swiftline Couriers",
   "targetMinutes": 45,
   "deliveries": [
-    { "parcelId": "PH-3101", "minutes": 42 },
-    { "parcelId": "PH-3102", "minutes": 35 },
-    { "parcelId": "PH-3103", "minutes": 58 },
-    { "parcelId": "PH-3104", "minutes": 27 },
-    { "parcelId": "PH-3105", "minutes": 40 }
+    { "parcelId": "BM-3101", "minutes": 42 },
+    { "parcelId": "BM-3102", "minutes": 35 },
+    { "parcelId": "BM-3103", "minutes": 58 },
+    { "parcelId": "BM-3104", "minutes": 27 },
+    { "parcelId": "BM-3105", "minutes": 40 }
   ]
 }`,
     },
@@ -92,7 +92,7 @@ var times = payload.deliveries map $.minutes
         {
           name: 'payload',
           mime: 'application/json',
-          content: '{ "courier": "Fenwick Freight", "targetMinutes": 45, "deliveries": [{ "parcelId": "PH-4001", "minutes": 50 }] }',
+          content: '{ "courier": "Fenwick Freight", "targetMinutes": 45, "deliveries": [{ "parcelId": "BM-4001", "minutes": 50 }] }',
         },
       ],
       expected: '{ "courier": "Fenwick Freight", "parcels": 1, "averageMinutes": 50, "fastestMinutes": 50, "slowestMinutes": 50, "overTarget": 1 }',
@@ -104,7 +104,7 @@ var times = payload.deliveries map $.minutes
           name: 'payload',
           mime: 'application/json',
           content:
-            '{ "courier": "Swiftline Couriers", "targetMinutes": 30, "deliveries": [{ "parcelId": "PH-5001", "minutes": 30 }, { "parcelId": "PH-5002", "minutes": 12 }, { "parcelId": "PH-5003", "minutes": 13 }] }',
+            '{ "courier": "Swiftline Couriers", "targetMinutes": 30, "deliveries": [{ "parcelId": "BM-5001", "minutes": 30 }, { "parcelId": "BM-5002", "minutes": 12 }, { "parcelId": "BM-5003", "minutes": 13 }] }',
         },
       ],
       expected: '{ "courier": "Swiftline Couriers", "parcels": 3, "averageMinutes": 18, "fastestMinutes": 12, "slowestMinutes": 30, "overTarget": 0 }',

@@ -6,7 +6,7 @@ export default {
   tags: ['raml', 'api-design', 'audit', 'nested-resources', 'read-only', 'union-types', 'nil', 'wholesale'],
   estMinutes: 20,
   description: `
-Wexcombe Wholesale changes orders after they are placed: staff fix delivery dates, customer service changes quantities, and the warehouse sets the status. When a customer disputes an invoice, nobody can say who changed what and when.
+Brightmart changes orders after they are placed: staff fix delivery dates, customer service changes quantities, and the warehouse sets the status. When a customer disputes an invoice, nobody can say who changed what and when.
 
 The order system now writes one history entry per changed field. A new API shows that trail to the customer service tool. History is evidence, so the contract must make it **read-only**: no caller may add, change or remove an entry through the API.
 

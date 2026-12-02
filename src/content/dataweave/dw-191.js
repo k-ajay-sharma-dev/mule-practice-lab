@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'email', 'rejects', 'reports', 'groupBy', 'json'],
   estMinutes: 22,
   description: `
-Larkfield Grocers emails the buying team about rejected item rows after each load. Attaching every reject made some mails too large, so the email now carries a summary and a link to the full reject file. The flow reads the reject rows for the run from Oracle into \`payload\`.
+Brightmart emails the buying team about rejected item rows after each load. Attaching every reject made some mails too large, so the email now carries a summary and a link to the full reject file. The flow reads the reject rows for the run from Oracle into \`payload\`.
 
 Build:
 
@@ -41,7 +41,7 @@ The rows come from the database in no fixed order.
   "runId": 9001,
   "fileName": "items_20261118.json",
   "attachLimitRows": 5,
-  "reportUrl": "https://reports.larkfield.example/rejects"
+  "reportUrl": "https://reports.brightmart.example/rejects"
 }`,
     },
   ],
@@ -56,7 +56,7 @@ The rows come from the database in no fixed order.
     { "reason": "Missing barcode", "count": 2, "examples": ["TN-220", "CK-500"] }
   ],
   "attachCsv": false,
-  "link": "https://reports.larkfield.example/rejects?run=9001"
+  "link": "https://reports.brightmart.example/rejects?run=9001"
 }`,
   },
   starterCode: `%dw 2.0
@@ -113,11 +113,11 @@ var summary = (payload groupBy (r) -> r.REASON_TEXT) pluck (rows, reason) -> {
         {
           name: 'vars',
           mime: 'application/json',
-          content: '{ "runId": 9020, "fileName": "items_20261119.json", "attachLimitRows": 5, "reportUrl": "https://reports.larkfield.example/rejects" }',
+          content: '{ "runId": 9020, "fileName": "items_20261119.json", "attachLimitRows": 5, "reportUrl": "https://reports.brightmart.example/rejects" }',
         },
       ],
       expected:
-        '{ "subject": "Item load 9020: 1 reject in items_20261119.json", "totalRejects": 1, "byReason": [{ "reason": "Missing barcode", "count": 1, "examples": ["EG-120"] }], "attachCsv": true, "link": "https://reports.larkfield.example/rejects?run=9020" }',
+        '{ "subject": "Item load 9020: 1 reject in items_20261119.json", "totalRejects": 1, "byReason": [{ "reason": "Missing barcode", "count": 1, "examples": ["EG-120"] }], "attachCsv": true, "link": "https://reports.brightmart.example/rejects?run=9020" }',
     },
     {
       name: 'No rejects',
@@ -126,11 +126,11 @@ var summary = (payload groupBy (r) -> r.REASON_TEXT) pluck (rows, reason) -> {
         {
           name: 'vars',
           mime: 'application/json',
-          content: '{ "runId": 9021, "fileName": "items_20261119b.json", "attachLimitRows": 5, "reportUrl": "https://reports.larkfield.example/rejects" }',
+          content: '{ "runId": 9021, "fileName": "items_20261119b.json", "attachLimitRows": 5, "reportUrl": "https://reports.brightmart.example/rejects" }',
         },
       ],
       expected:
-        '{ "subject": "Item load 9021: 0 rejects in items_20261119b.json", "totalRejects": 0, "byReason": [], "attachCsv": false, "link": "https://reports.larkfield.example/rejects?run=9021" }',
+        '{ "subject": "Item load 9021: 0 rejects in items_20261119b.json", "totalRejects": 0, "byReason": [], "attachCsv": false, "link": "https://reports.brightmart.example/rejects?run=9021" }',
     },
   ],
   followUps: [

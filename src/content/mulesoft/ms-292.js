@@ -81,7 +81,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers writes each plan run it gets from the planning platform into a \`PlanRun\` header table with an IDENTITY key, then writes the plan lines with that key. Sometimes the lines end up linked to the wrong run. The code reads \`@@IDENTITY\` after the insert, and the table has an audit trigger.
+Brightmart writes each plan run it gets from the planning platform into a \`PlanRun\` header table with an IDENTITY key, then writes the plan lines with that key. Sometimes the lines end up linked to the wrong run. The code reads \`@@IDENTITY\` after the insert, and the table has an audit trigger.
 
 **Questions**
 1. What are the ways to get a new identity value?

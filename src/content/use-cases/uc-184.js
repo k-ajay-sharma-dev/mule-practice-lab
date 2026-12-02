@@ -70,7 +70,7 @@ export default {
     },
   },
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, gets replenishment plans back from the planning platform as files. A collector reads them and each plan line must be written to the retail **SQL Server**.
+Brightmart, a fictional retailer, gets replenishment plans back from the planning platform as files. A collector reads them and each plan line must be written to the retail **SQL Server**.
 
 The first loader wrote lines straight from the file, in one long transaction per file. Deadlocks with the nightly stock update failed whole files, and on Sundays the index rebuild made every write time out.
 

@@ -90,7 +90,7 @@ export default {
     ]),
   ),
   description: `
-Marrow & Pine Home, a fictional homewares retailer, gets store allocations from the planning platform as \`ALLOC_<date>_<run>.csv\` on its **FTP server**, folder \`/plan/alloc\`. Each allocation must be stored in SQL Server (\`dbo.store_allocation\`) **and** announced to the WMS as an event on the JMS queue \`wms.allocations\`, so the warehouse can reserve stock.
+Brightmart, a fictional retailer, gets store allocations from the planning platform as \`ALLOC_<date>_<run>.csv\` on its **FTP server**, folder \`/plan/alloc\`. Each allocation must be stored in SQL Server (\`dbo.store_allocation\`) **and** announced to the WMS as an event on the JMS queue \`wms.allocations\`, so the warehouse can reserve stock.
 
 The first version inserted the rows and then published each event. When the broker restarted halfway, some allocations were in the database but the WMS never heard of them. Swapping the order made it worse: events for rows that then failed to insert.
 

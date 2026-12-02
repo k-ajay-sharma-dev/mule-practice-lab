@@ -70,7 +70,7 @@ export default {
     ]),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, gets supplier item updates from the planning platform. Each update arrives as a small JMS notification on the queue \`ITEM.NOTIFY\`. The document itself waits in blob storage, and the notification only points at it (a claim check):
+Brightmart, a fictional retailer, gets supplier item updates from the planning platform. Each update arrives as a small JMS notification on the queue \`ITEM.NOTIFY\`. The document itself waits in blob storage, and the notification only points at it (a claim check):
 
 \`\`\`json
 { "messageId": "MSG-30411", "messageType": "SupplierItem", "blobName": "inbound/MSG-30411.json" }

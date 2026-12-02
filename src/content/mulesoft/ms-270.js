@@ -83,7 +83,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers sends daily store sales to the planning platform. A Mule app polls an Azure file share over REST every ten minutes, sends each new file over SFTP, then archives it with a copy and a delete.
+Brightmart sends daily store sales to the planning platform. A Mule app polls an Azure file share over REST every ten minutes, sends each new file over SFTP, then archives it with a copy and a delete.
 
 On Monday morning the planners reported that store 0412 showed double sales for Sunday and store 0415 showed no sales at all. Sunday was the busiest day of the year and the inbound directory held more files than usual.
 

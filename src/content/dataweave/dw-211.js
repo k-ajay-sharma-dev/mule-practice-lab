@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'oracle', 'staging', 'code-map', 'rejects', 'json'],
   estMinutes: 25,
   description: `
-Brindle Outdoor loads item messages into an Oracle staging table. Two things keep failing in production. Bulk inserts stop on ORA-12899 (value too large) for descriptions with accented letters that fit the character limit. And the duplicate check misses items, because some senders send \`""\` and others leave the field out, and Oracle stores an empty string as NULL.
+Brightmart loads item messages into an Oracle staging table. Two things keep failing in production. Bulk inserts stop on ORA-12899 (value too large) for descriptions with accented letters that fit the character limit. And the duplicate check misses items, because some senders send \`""\` and others leave the field out, and Oracle stores an empty string as NULL.
 
 \`payload.items\` holds the items. \`vars.uomMap\` translates sender unit codes. \`vars.maxDescBytes\` is the byte size of the \`DESCRIPTION\` column.
 
@@ -25,11 +25,11 @@ Output \`rows\`, \`rejects\` and \`warnings\` (\`itemId\`, \`warning\`).
       mime: 'application/json',
       content: `{
   "items": [
-    { "itemId": " 100245 ", "description": "Trail tent 2 person", "uom": "EA", "brand": "Brindle" },
+    { "itemId": " 100245 ", "description": "Trail tent 2 person", "uom": "EA", "brand": "Brightmart" },
     { "itemId": "100246", "description": "Crème waterproof jacket, größe M", "uom": "CS", "brand": "" },
     { "itemId": "100247", "description": "Camping stove", "uom": "PK", "brand": "Ridgeway" },
-    { "itemId": "", "description": "Sleeping mat", "uom": "EA", "brand": "Brindle" },
-    { "itemId": "100249", "description": "   ", "brand": "Brindle" },
+    { "itemId": "", "description": "Sleeping mat", "uom": "EA", "brand": "Brightmart" },
+    { "itemId": "100249", "description": "   ", "brand": "Brightmart" },
     { "itemId": "100250", "description": "Headlamp", "brand": null }
   ]
 }`,
@@ -44,7 +44,7 @@ Output \`rows\`, \`rejects\` and \`warnings\` (\`itemId\`, \`warning\`).
     mime: 'application/json',
     content: `{
   "rows": [
-    { "ITEM_ID": "100245", "DESCRIPTION": "Trail tent 2 person", "UOM": "EACH", "BRAND": "Brindle" },
+    { "ITEM_ID": "100245", "DESCRIPTION": "Trail tent 2 person", "UOM": "EACH", "BRAND": "Brightmart" },
     { "ITEM_ID": "100247", "DESCRIPTION": "Camping stove", "UOM": "EACH", "BRAND": "Ridgeway" },
     { "ITEM_ID": "100250", "DESCRIPTION": "Headlamp", "UOM": "EACH", "BRAND": null }
   ],

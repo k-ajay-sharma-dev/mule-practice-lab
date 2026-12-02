@@ -107,7 +107,7 @@ export default {
     ),
   ),
   description: `
-Copperline Home Supply’s product data hub (fictional) moves a notification to the JMS queue \`PDH.INBOUND.FAILED\` when processing fails for a reason outside the message, such as Oracle or blob storage being down. Once the cause is fixed, support must put those messages back on the main queue \`PDH.INBOUND.NOTIFY\`.
+Brightmart’s product data hub (fictional) moves a notification to the JMS queue \`PDH.INBOUND.FAILED\` when processing fails for a reason outside the message, such as Oracle or blob storage being down. Once the cause is fixed, support must put those messages back on the main queue \`PDH.INBOUND.NOTIFY\`.
 
 Today a support engineer does this by hand in the broker console. You build a small **restart app** they call with \`POST /pdh/restart\`.
 

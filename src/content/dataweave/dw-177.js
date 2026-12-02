@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'ftp', 'planning-platform', 'delimited', 'groupBy', 'file-names', 'replenishment-feed', 'json'],
   estMinutes: 20,
   description: `
-Marrow & Pine Home gets a replenishment plan from the planning platform as JSON. Each distribution center collects its own file from an FTP server, so Mule must write one semicolon delimited file per center. The writer uploads each file under a temporary name and renames it when done.
+Brightmart gets a replenishment plan from the planning platform as JSON. Each distribution center collects its own file from an FTP server, so Mule must write one semicolon delimited file per center. The writer uploads each file under a temporary name and renames it when done.
 
 Build a list with one entry per distribution center that has at least one line to send, sorted by \`dc\` as text:
 

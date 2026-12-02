@@ -6,7 +6,7 @@ export default {
   tags: ['raml', 'api-design', 'delta-sync', 'change-feed', 'tombstones', 'paging', 'status-codes', 'headers', 'wholesale'],
   estMinutes: 30,
   description: `
-Thornbury Wholesale has 180,000 products. Four Mule integrations copy them into other systems: the web shop, the warehouse, a marketplace and a pricing tool. Each one downloads the full catalogue every hour, which takes 20 minutes and loads the product database all day.
+Brightmart has 180,000 products. Four Mule integrations copy them into other systems: the web shop, the warehouse, a marketplace and a pricing tool. Each one downloads the full catalogue every hour, which takes 20 minutes and loads the product database all day.
 
 The new contract adds a **changes feed**, so each integration fetches only what changed since its last run:
 

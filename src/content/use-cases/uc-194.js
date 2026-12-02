@@ -56,7 +56,7 @@ export default {
     },
   },
   description: `
-Larkfield Grocers, a fictional grocery chain, emails each of its 600 stores when shelf prices change. A price notice job builds one notice per store every Monday morning.
+Brightmart, a fictional retailer, emails each of its 600 stores when shelf prices change. A price notice job builds one notice per store every Monday morning.
 
 The company **mail relay** lets this sending account send about **30 emails a minute** (one every two seconds). Above that it refuses mail and may lock the account. The old job sent all 600 in a loop: most were refused, and some stores printed last week's labels.
 

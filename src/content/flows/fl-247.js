@@ -67,7 +67,7 @@ export default {
     ]),
   ),
   description: `
-Marrow & Pine Home, a fictional home furnishings retailer, gets its loyalty members from a loyalty vendor every night. The vendor drops \`LOYALTY_MEMBERS_<date>.csv\` on Marrow & Pine's **SFTP server**, folder \`/loyalty/in\`. A file holds about **800,000 rows**:
+Brightmart, a fictional retailer, gets its loyalty members from a loyalty vendor every night. The vendor drops \`LOYALTY_MEMBERS_<date>.csv\` on Brightmart's **SFTP server**, folder \`/loyalty/in\`. A file holds about **800,000 rows**:
 
 \`\`\`
 member_id,email,store,points

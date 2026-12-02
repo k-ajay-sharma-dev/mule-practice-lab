@@ -88,7 +88,7 @@ const AG_BEFORE = `<db:config name="Order_DB">
 </db:config>
 
 <!-- config-prod.yaml -->
-<!-- mssql.host: "sqlnode-a.db.northwind.example" -->`
+<!-- mssql.host: "sqlnode-a.db.brightmart.example" -->`
 
 export default [
   {
@@ -98,7 +98,7 @@ export default [
     error: 'DB:QUERY_EXECUTION: Transaction (Process ID 87) was deadlocked on lock resources with another process and has been chosen as the deadlock victim. Rerun the transaction. (Msg 1205)',
     symptom: 'Every night at 02:00 some orders fail with Msg 1205 and stay NEW. The goods receipts that run at the same time fail too.',
     story:
-      'Northwind Supplies runs stock-db-sync on SQL Server. order-allocateFlow allocates new orders: in one transaction it sets ORDER_HEADER to ALLOCATED, then takes the quantity off STOCK_LEVEL. goods-receiptFlow books deliveries: in one transaction it adds to STOCK_LEVEL, then releases backorders in ORDER_HEADER. Both run at 02:00. Tonight 14 orders and 6 receipts failed with a deadlock.',
+      'Brightmart runs stock-db-sync on SQL Server. order-allocateFlow allocates new orders: in one transaction it sets ORDER_HEADER to ALLOCATED, then takes the quantity off STOCK_LEVEL. goods-receiptFlow books deliveries: in one transaction it adds to STOCK_LEVEL, then releases backorders in ORDER_HEADER. Both run at 02:00. Tonight 14 orders and 6 receipts failed with a deadlock.',
     app: 'stock-db-sync',
     flow: {
       name: 'order-allocateFlow',
@@ -397,7 +397,7 @@ ALTER INDEX PK_ORDER_LINE ON dbo.ORDER_LINE REBUILD WITH (ONLINE = ON);`,
     error: 'java.lang.OutOfMemoryError: GC overhead limit exceeded (GET /reports/stock-levels)',
     symptom: 'One report call reads the whole STOCK_LEVEL table into memory. The caller times out, retries, and the app crashes.',
     story:
-      'Northwind Supplies\' BI tool refreshes a stock dashboard every hour by calling GET /reports/stock-levels on report-export-api. The API returns every row of STOCK_LEVEL. When it was built the table had 200,000 rows. Today it has 6.1 million. The call runs for 9 minutes, the BI tool times out at 2 minutes and retries, and three copies of the query run at once until the worker runs out of heap.',
+      'Brightmart\'s BI tool refreshes a stock dashboard every hour by calling GET /reports/stock-levels on report-export-api. The API returns every row of STOCK_LEVEL. When it was built the table had 200,000 rows. Today it has 6.1 million. The call runs for 9 minutes, the BI tool times out at 2 minutes and retries, and three copies of the query run at once until the worker runs out of heap.',
     app: 'report-export-api',
     flow: {
       name: 'get-stock-reportFlow',
@@ -525,7 +525,7 @@ output application/json
     error: 'No error in Mule: requests hang. The callers get HTTP:TIMEOUT after 30 s',
     symptom: 'One slow price query for a big customer never ends. Each retry takes another connection until every API of the app hangs.',
     story:
-      'price-lookup-api gives the web shop the net prices of a customer. Most customers have a few hundred price rows. Pelican Wholesale has 2.1 million. Tonight SQL Server compiled the query with a plan made for a small customer, and for Pelican it runs for 14 minutes. The select has no queryTimeout. The web shop gives up after 30 seconds and retries, each retry holds another of the 10 connections, and after 3 minutes every price lookup hangs.',
+      'price-lookup-api gives the Brightmart web shop the net prices of a customer. Most customers have a few hundred price rows. Pelican Wholesale has 2.1 million. Tonight SQL Server compiled the query with a plan made for a small customer, and for Pelican it runs for 14 minutes. The select has no queryTimeout. The web shop gives up after 30 seconds and retries, each retry holds another of the 10 connections, and after 3 minutes every price lookup hangs.',
     app: 'price-lookup-api',
     flow: {
       name: 'get-customer-pricesFlow',
@@ -777,7 +777,7 @@ WHERE store_id = :storeId AND sku = :sku</db:sql>
     error: 'DB:CONNECTIVITY: The target database, \'ORDERS\', is participating in an availability group and is currently not accessible for queries (Msg 976)',
     symptom: 'The database failed over during patching. The app still connects to the old primary by its node name and every write fails.',
     story:
-      'Northwind Supplies runs the ORDERS database in an Always On availability group on two nodes, sqlnode-a and sqlnode-b, behind the listener orders-ag-lsnr. At 02:05 the DBA failed over to sqlnode-b to patch sqlnode-a. order-db-sync connects to sqlnode-a by name, so it now talks to a secondary that does not accept queries. Its pooled connections broke at the failover, and every new one lands on the wrong node.',
+      'Brightmart runs the ORDERS database in an Always On availability group on two nodes, sqlnode-a and sqlnode-b, behind the listener orders-ag-lsnr. At 02:05 the DBA failed over to sqlnode-b to patch sqlnode-a. order-db-sync connects to sqlnode-a by name, so it now talks to a secondary that does not accept queries. Its pooled connections broke at the failover, and every new one lands on the wrong node.',
     app: 'order-db-sync',
     flow: {
       name: 'order-syncFlow',
@@ -821,7 +821,7 @@ WHERE store_id = :storeId AND sku = :sku</db:sql>
     ],
     quick: {
       options: [
-        { label: 'Set mssql.host to sqlnode-b in Runtime Manager and restart', ok: true, note: 'The app now talks to the current primary and the orders sync again. When the DBA fails back to sqlnode-a after the patch, the app is on the wrong node again.', log: [['INFO', 'Runtime Manager: mssql.host = sqlnode-b.db.northwind.example, application restarted'], ['INFO', 'Order_DB: connected to sqlnode-b']] },
+        { label: 'Set mssql.host to sqlnode-b in Runtime Manager and restart', ok: true, note: 'The app now talks to the current primary and the orders sync again. When the DBA fails back to sqlnode-a after the patch, the app is on the wrong node again.', log: [['INFO', 'Runtime Manager: mssql.host = sqlnode-b.db.brightmart.example, application restarted'], ['INFO', 'Order_DB: connected to sqlnode-b']] },
         { label: 'Restart order-db-sync', ok: false, note: 'New connections go to the same host name, sqlnode-a, which is still the secondary.', log: [['INFO', 'Application restarted'], ['ERROR', 'order-syncFlow: DB:CONNECTIVITY Msg 976 database ORDERS not accessible for queries']] },
         { label: 'Ask the DBA to make the secondary readable', ok: false, note: 'A readable secondary accepts SELECT, not INSERT. The order writes still fail, now with a read-only error.', log: [['ERROR', 'order-syncFlow: DB:QUERY_EXECUTION Failed to update database ORDERS because the database is read-only']] },
       ],
@@ -855,13 +855,13 @@ WHERE store_id = :storeId AND sku = :sku</db:sql>
 </db:config>
 
 <!-- config-prod.yaml -->
-<!-- mssql.host: "orders-ag-lsnr.db.northwind.example" -->`,
+<!-- mssql.host: "orders-ag-lsnr.db.brightmart.example" -->`,
         },
         {
           label: 'Point mssql.host to sqlnode-b for good',
           ok: false,
           note: 'It works until the next failover, which can be tonight\'s failback. A node name is always one failover away from the wrong node.',
-          after: AG_BEFORE.replace('sqlnode-a.db.northwind.example', 'sqlnode-b.db.northwind.example'),
+          after: AG_BEFORE.replace('sqlnode-a.db.brightmart.example', 'sqlnode-b.db.brightmart.example'),
         },
         {
           label: 'Add reconnect-forever to the connection',

@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Brindle Outdoor runs an inbound adapter that loads item messages into staging tables. At the end it publishes an acknowledgement and sends a notification email to support. Last week the mail relay was slow, jobs took minutes longer, and one job was marked failed only because the email could not be sent.
+Brightmart runs an inbound adapter that loads item messages into staging tables. At the end it publishes an acknowledgement and sends a notification email to support. Last week the mail relay was slow, jobs took minutes longer, and one job was marked failed only because the email could not be sent.
 
 **Questions**
 1. Why should the email not be part of the job result?

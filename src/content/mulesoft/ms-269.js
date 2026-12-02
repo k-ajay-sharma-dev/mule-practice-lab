@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-Marrow & Pine Home sends daily data to a supply chain planning platform. The store systems write sales and inventory files to an on premises file server. The company is moving that file server to an Azure file share, and the integration team must decide how Mule collects the files and sends them to the planning platform over SFTP.
+Brightmart sends daily data to a supply chain planning platform. The store systems write sales and inventory files to an on premises file server. The company is moving that file server to an Azure file share, and the integration team must decide how Mule collects the files and sends them to the planning platform over SFTP.
 
 Mule runs on CloudHub today. The store systems are owned by another team, which has a long change queue.
 

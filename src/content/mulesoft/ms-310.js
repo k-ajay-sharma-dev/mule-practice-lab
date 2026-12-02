@@ -81,7 +81,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers loads item, barcode and stock messages into Oracle staging tables that are cleared and refilled every night. The loads got slower as volumes grew, a temporary table showed rows from an earlier run, and a large JSON message did not fit its column.
+Brightmart loads item, barcode and stock messages into Oracle staging tables that are cleared and refilled every night. The loads got slower as volumes grew, a temporary table showed rows from an earlier run, and a large JSON message did not fit its column.
 
 **Questions**
 1. Why does the step that joins the staging table slow down, and what fixes it?

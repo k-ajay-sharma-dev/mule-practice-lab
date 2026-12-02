@@ -6,7 +6,7 @@ export default {
   tags: ['raml', 'api-design', 'batch-read', 'query-parameters', 'arrays', 'partial-results', 'scalar-types', 'retail'],
   estMinutes: 25,
   description: `
-Saltmarsh Grocers has a mobile app that shows the price of every item in a shopping list, up to 50 items. Today the app calls \`GET /stores/{storeId}/prices/{sku}\` once per item. On a weak phone signal, 50 calls take several seconds, and the API gateway counts each one against the app's rate limit.
+Brightmart has a mobile app that shows the price of every item in a shopping list, up to 50 items. Today the app calls \`GET /stores/{storeId}/prices/{sku}\` once per item. On a weak phone signal, 50 calls take several seconds, and the API gateway counts each one against the app's rate limit.
 
 The new contract adds a **batch read**: one GET with a list of SKUs. Some SKUs may have been withdrawn since the list was written. The call must still return the prices it found and say which SKUs it did not find, instead of failing the whole request.
 

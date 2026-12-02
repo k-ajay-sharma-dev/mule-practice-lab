@@ -55,7 +55,7 @@ export default {
     ]),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, gets weekly store promotions from the planning platform as \`PROMO_W<week>.csv\` on the platform's **FTP server**, folder \`/outbound/promo\`:
+Brightmart, a fictional retailer, gets weekly store promotions from the planning platform as \`PROMO_W<week>.csv\` on the platform's **FTP server**, folder \`/outbound/promo\`:
 
 \`\`\`
 store,sku,promo_price

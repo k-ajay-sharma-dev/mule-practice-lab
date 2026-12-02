@@ -74,7 +74,7 @@ export default {
     ),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, records goods received in each store. The store servers write \`RCPT_<store>_<date>.csv\` to an **Azure File Share**, which is mounted on the Mule host at \`/mnt/scm-share\`:
+Brightmart, a fictional retailer, records goods received in each store. The store servers write \`RCPT_<store>_<date>.csv\` to an **Azure File Share**, which is mounted on the Mule host at \`/mnt/scm-share\`:
 
 \`\`\`
 line,store,sku,qty

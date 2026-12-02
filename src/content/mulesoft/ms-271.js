@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-Brindle Outdoor exchanges files with suppliers, a logistics partner and a supply chain planning platform. Some partners offer SFTP, one offers FTPS and an old supplier still uses plain FTP. A new team member asks what the difference is.
+Brightmart exchanges files with suppliers, a logistics partner and a supply chain planning platform. Some partners offer SFTP, one offers FTPS and an old supplier still uses plain FTP. A new team member asks what the difference is.
 
 **Questions**
 1. What are SFTP, FTPS and FTP, and which ports do they use?

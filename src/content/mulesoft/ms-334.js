@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers receives three large feeds: store sales as CSV, stock moves as one big JSON array, and supplier catalogues as XML with a header and millions of item elements. Each feed is mapped to rows for a database. All three flows run out of memory on peak days.
+Brightmart receives three large feeds: store sales as CSV, stock moves as one big JSON array, and supplier catalogues as XML with a header and millions of item elements. Each feed is mapped to rows for a database. All three flows run out of memory on peak days.
 
 **Questions**
 1. How do you make each reader stream?

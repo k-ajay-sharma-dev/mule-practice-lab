@@ -77,7 +77,7 @@ export default [
     error: 'java.nio.file.FileSystemException: The process cannot access the file because it is being used by another process',
     symptom: 'The move to archive fails on every poll, the file stays in the folder, and its returns are loaded again and again.',
     story:
-      'The warehouse system at Pelican Wholesale writes customer returns to returns_YYYYMMDD_HHMM.csv on the returns file share. It writes in bursts and keeps the file open for up to 15 minutes until the batch closes. returns-share-intake runs on a Windows server with the share mapped, polls the in folder every 30 seconds, loads the rows into RETURNS_STG and moves the file to archive. Tonight finance found 214 returns credited twice.',
+      'The warehouse system at Brightmart writes customer returns to returns_YYYYMMDD_HHMM.csv on the returns file share. It writes in bursts and keeps the file open for up to 15 minutes until the batch closes. returns-share-intake runs on a Windows server with the share mapped, polls the in folder every 30 seconds, loads the rows into RETURNS_STG and moves the file to archive. Tonight finance found 214 returns credited twice.',
     app: 'returns-share-intake',
     flow: {
       name: 'returns-intakeFlow',
@@ -208,7 +208,7 @@ export default [
     error: 'java.io.IOException: No space left on device (writing /mnt/invoices/ready/INV-58213.pdf)',
     symptom: 'Since 01:10 no invoice reaches the accounting system. Each write to the share fails.',
     story:
-      'invoice-share-export writes every Northwind Supplies invoice as a PDF to the ready folder of the invoices file share, where the accounting system picks it up, and a second copy to archive. The share has a quota of 100 GiB. Nobody ever cleaned the archive. At 01:10 the share reached its quota.',
+      'invoice-share-export writes every Brightmart invoice as a PDF to the ready folder of the invoices file share, where the accounting system picks it up, and a second copy to archive. The share has a quota of 100 GiB. Nobody ever cleaned the archive. At 01:10 the share reached its quota.',
     app: 'invoice-share-export',
     flow: {
       name: 'invoice-exportFlow',

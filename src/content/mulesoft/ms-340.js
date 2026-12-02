@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers gets replenishment plans back from the planning platform each night: up to 8 part files of 500 MB each and a control file, on SFTP. The plan is loaded into Oracle for the ERP to create store orders. Last month the flow started on the first part before the rest arrived, and stores received orders for a third of the plan.
+Brightmart gets replenishment plans back from the planning platform each night: up to 8 part files of 500 MB each and a control file, on SFTP. The plan is loaded into Oracle for the ERP to create store orders. Last month the flow started on the first part before the rest arrived, and stores received orders for a third of the plan.
 
 **Questions**
 1. When should the flow start, and how does it claim the set?

@@ -96,7 +96,7 @@ export default {
     ]),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, sends price changes to its stores. Head office writes each change to the Oracle work table \`price_outbox\` (\`id\`, \`store_id\`, \`price_json\`, \`status\`, \`attempts\`) with status \`READY\`. Each store's system takes \`POST /stores/{storeId}/prices\` with the JSON in \`price_json\`.
+Brightmart, a fictional retailer, sends price changes to its stores. Head office writes each change to the Oracle work table \`price_outbox\` (\`id\`, \`store_id\`, \`price_json\`, \`status\`, \`attempts\`) with status \`READY\`. Each store's system takes \`POST /stores/{storeId}/prices\` with the JSON in \`price_json\`.
 
 The sender app runs on **two workers** in a cluster, both polling the table every 30 seconds. Before Christmas the first version sent some prices twice (both workers read the same rows), and once it held row locks for minutes while a slow store answered, which blocked head office from writing new prices.
 

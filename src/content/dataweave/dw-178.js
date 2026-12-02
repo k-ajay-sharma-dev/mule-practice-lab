@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'ftp', 'listing', 'time-zones', 'dates', 'regex', 'text/plain', 'json'],
   estMinutes: 25,
   description: `
-Larkfield Grocers reads plan files from an old FTP server that does not support MLSD. The flow gets the raw \`LIST\` output as text and must turn it into a clean file list. Lines look like this:
+Brightmart reads plan files from an old FTP server that does not support MLSD. The flow gets the raw \`LIST\` output as text and must turn it into a clean file list. Lines look like this:
 
 \`\`\`
 -rw-r--r--    1 ftp      ftp         20480 Nov 17 23:40 REPL_20261117.csv

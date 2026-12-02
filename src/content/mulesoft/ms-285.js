@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Marrow & Pine Home sends a nightly store sales file to the planning platform over FTP. Twice last month the platform loaded a partial file: it picked the file while Mule was still writing it. The platform team asks for a reliable handoff.
+Brightmart sends a nightly store sales file to the planning platform over FTP. Twice last month the platform loaded a partial file: it picked the file while Mule was still writing it. The platform team asks for a reliable handoff.
 
 **Questions**
 1. Why does the platform see partial files?

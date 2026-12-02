@@ -70,7 +70,7 @@ export default {
     },
   },
   description: `
-Larkfield Grocers, a fictional grocery chain, sends a confirmation email for every web shop order. The checkout API sent the email itself, through the company **mail relay** (SMTP), before answering the shopper.
+Brightmart, a fictional retailer, sends a confirmation email for every web shop order. The checkout API sent the email itself, through the company **mail relay** (SMTP), before answering the shopper.
 
 When the relay was slow one evening, every checkout waited for it. When it was down for maintenance, checkouts failed although the orders were fine.
 

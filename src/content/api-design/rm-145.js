@@ -6,7 +6,7 @@ export default {
   tags: ['raml', 'api-design', 'soft-delete', 'archive', 'action-resources', 'query-parameters', 'status-codes', 'procurement'],
   estMinutes: 20,
   description: `
-Ferncastle Builders Merchants keeps its supplier records in a procurement system. Last year someone deleted a supplier through the old API, and finance could no longer open seven years of that supplier's invoices.
+Brightmart keeps its supplier records in a procurement system. Last year someone deleted a supplier through the old API, and finance could no longer open seven years of that supplier's invoices.
 
 The new contract never deletes a supplier. It **archives** it instead: the record stays, but it is hidden from normal lists and no new orders can use it. An archived supplier can be restored.
 

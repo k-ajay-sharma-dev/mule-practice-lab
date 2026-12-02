@@ -81,7 +81,7 @@ export default {
     },
   ],
   description: `
-Brindle Outdoor gets replenishment plans back from the planning platform. Each morning the platform drops a pipe delimited plan file in an SFTP folder. A Mule flow with the On New or Updated File source must pick it up, transform it, and load it into the ERP before 06:00.
+Brightmart gets replenishment plans back from the planning platform. Each morning the platform drops a pipe delimited plan file in an SFTP folder. A Mule flow with the On New or Updated File source must pick it up, transform it, and load it into the ERP before 06:00.
 
 **Questions**
 1. How does the listener decide which files to pick?

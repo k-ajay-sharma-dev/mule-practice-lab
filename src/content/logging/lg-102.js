@@ -9,7 +9,7 @@ export default {
   estMinutes: 10,
   quiz: fromLogging(["log-5056","log-5057","log-5058","log-5059","log-5060"]),
   description: `
-Tidewater Retail runs 40 apps on CloudHub and pays its log tool by volume. Cut the noise and keep the lines that matter.
+Brightmart runs 40 apps on CloudHub and pays its log tool by volume. Cut the noise and keep the lines that matter.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

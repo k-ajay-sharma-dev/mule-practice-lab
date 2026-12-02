@@ -82,7 +82,7 @@ export default {
     },
   },
   description: `
-Fenwick Supply, a fictional builders' merchant, runs a nightly **item batch** that works out every changed item: about **90,000 changes** at 100 a second for 15 minutes. Three systems need each change:
+Brightmart, a fictional retailer, runs a nightly **item batch** that works out every changed item: about **90,000 changes** at 100 a second for 15 minutes. Three systems need each change:
 - the **warehouse system (WMS)**, through a WMS System API;
 - the **online shop platform**, which takes at most **25 updates a second**;
 - the **data warehouse**.

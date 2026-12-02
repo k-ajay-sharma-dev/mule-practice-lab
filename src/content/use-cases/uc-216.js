@@ -67,7 +67,7 @@ export default {
     },
   },
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, keeps sales and stock in one **SQL Server**. Two kinds of caller reach it through Mule:
+Brightmart, a fictional retailer, keeps sales and stock in one **SQL Server**. Two kinds of caller reach it through Mule:
 - The **store tills** write each sale as it happens. A till that cannot write queues sales locally and the store manager is called.
 - The **planning platform** pulls stock and sales pages through an extract API, all evening.
 

@@ -84,7 +84,7 @@ export default {
     ),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, sends fresh produce orders to a fruit supplier each night. The supplier takes them only on its own **FTP server**, folder \`/supplier/in\`, as \`ORDERS_<yyyyMMddHHmm>.csv\`.
+Brightmart, a fictional retailer, sends fresh produce orders to a fruit supplier each night. The supplier takes them only on its own **FTP server**, folder \`/supplier/in\`, as \`ORDERS_<yyyyMMddHHmm>.csv\`.
 
 Orders wait in the SQL Server table \`dbo.supplier_orders\` (\`order_id\`, \`supplier_id\`, \`sku\`, \`qty\`, \`status\`) with status \`READY\`. Every run writes a row to \`dbo.job_log\` (\`job_id\`, \`job_name\`, \`status\`, \`detail\`), which the morning support check reads.
 

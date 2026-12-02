@@ -70,7 +70,7 @@ export default {
     },
   },
   description: `
-Copperline Home Supply (fictional) runs 600 stores. At closing time each **store system** sends the day's stock movements (InventoryTransaction messages: sales, returns, transfers, write offs) so that the **supply chain planning platform**, a SaaS product, can plan the night's replenishment.
+Brightmart (fictional) runs 600 stores. At closing time each **store system** sends the day's stock movements (InventoryTransaction messages: sales, returns, transfers, write offs) so that the **supply chain planning platform**, a SaaS product, can plan the night's replenishment.
 
 Most stores close at 21:00, so most movements arrive in the ten minutes after. Last month the platform was swamped, stores got errors, and the night's orders were planned on yesterday's stock.
 

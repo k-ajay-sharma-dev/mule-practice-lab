@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'sftp', 'planning-platform', 'fixed-width', 'header-trailer', 'text/plain', 'sales-feed', 'number-format'],
   estMinutes: 25,
   description: `
-Brindle Outdoor sends daily store sales to the planning platform over SFTP. The platform expects a fixed width text file. Mule reads the sales rows from the database and writes the file.
+Brightmart sends daily store sales to the planning platform over SFTP. The platform expects a fixed width text file. Mule reads the sales rows from the database and writes the file.
 
 Each line has fixed positions. Numbers are padded on the left with zeros. Text is padded on the right with spaces and cut to its width.
 
@@ -23,7 +23,7 @@ The net amount comes as a decimal such as 389.97, which is 38997 cents. The trai
       name: 'payload',
       mime: 'application/json',
       content: `{
-  "sender": "BRINDLE",
+  "sender": "BRIGHTMART",
   "fileDate": "2026-11-18",
   "rows": [
     { "STORE_ID": 12, "SKU": "TENT-2P-GRN", "SALES_DATE": "2026-11-17", "UNITS": 3, "NET_AMOUNT": 389.97 },
@@ -35,7 +35,7 @@ The net amount comes as a decimal such as 389.97, which is 38997 cents. The trai
   ],
   expected: {
     mime: 'text/plain',
-    content: `HDRBRINDLE   20261118SALESDLY
+    content: `HDRBRIGHTMART20261118SALESDLY
 DTL00012TENT-2P-GRN    2026111700000030000038997
 DTL00012STOVE-CMP-1    2026111700000010000005450
 DTL00207SLEEPINGBAG-WIN2026111700000020000025998
@@ -93,8 +93,8 @@ var trailer = "TRL" ++ num(sizeOf(details), 7) ++ num(totalUnits, 9) ++ num(tota
   tests: [
     {
       name: 'No sales for the day',
-      inputs: [{ name: 'payload', mime: 'application/json', content: '{ "sender": "BRINDLE", "fileDate": "2026-12-25", "rows": [] }' }],
-      expected: 'HDRBRINDLE   20261225SALESDLY\nTRL0000000000000000000000000000',
+      inputs: [{ name: 'payload', mime: 'application/json', content: '{ "sender": "BRIGHTMART", "fileDate": "2026-12-25", "rows": [] }' }],
+      expected: 'HDRBRIGHTMART20261225SALESDLY\nTRL0000000000000000000000000000',
     },
     {
       name: 'A long sender name is cut',
@@ -103,11 +103,11 @@ var trailer = "TRL" ++ num(sizeOf(details), 7) ++ num(totalUnits, 9) ++ num(tota
           name: 'payload',
           mime: 'application/json',
           content:
-            '{ "sender": "BRINDLEOUTDOOR", "fileDate": "2026-11-19", "rows": [{ "STORE_ID": 3, "SKU": "MAP-01", "SALES_DATE": "2026-11-18", "UNITS": 10, "NET_AMOUNT": 19.9 }] }',
+            '{ "sender": "BRIGHTMARTONLINE", "fileDate": "2026-11-19", "rows": [{ "STORE_ID": 3, "SKU": "MAP-01", "SALES_DATE": "2026-11-18", "UNITS": 10, "NET_AMOUNT": 19.9 }] }',
         },
       ],
       expected:
-        'HDRBRINDLEOUT20261119SALESDLY\nDTL00003MAP-01         2026111800000100000001990\nTRL0000001000000010000000001990',
+        'HDRBRIGHTMART20261119SALESDLY\nDTL00003MAP-01         2026111800000100000001990\nTRL0000001000000010000000001990',
     },
   ],
   followUps: [

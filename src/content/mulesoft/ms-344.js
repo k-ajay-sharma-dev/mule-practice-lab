@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-Fenwick Supply's product data hub receives item files as blobs and loads them into Oracle. Three requests arrived in one month. A buyer wants a file from last Tuesday replayed after a code map fix. Audit wants 7 years of proof of what suppliers sent. And finance wants storage costs down.
+Brightmart's product data hub receives item files as blobs and loads them into Oracle. Three requests arrived in one month. A buyer wants a file from last Tuesday replayed after a code map fix. Audit wants 7 years of proof of what suppliers sent. And finance wants storage costs down.
 
 Today the hub keeps all blobs hot in one container for 30 days, and senders reuse blob names.
 

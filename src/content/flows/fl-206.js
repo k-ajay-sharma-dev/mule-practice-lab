@@ -114,7 +114,7 @@ export default {
     ),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, gets store allocations from the planning platform after each run. The platform writes \`ALLOC_<date>_<run>.csv\` to its **FTP server**, folder \`/plan/out/alloc\`:
+Brightmart, a fictional retailer, gets store allocations from the planning platform after each run. The platform writes \`ALLOC_<date>_<run>.csv\` to its **FTP server**, folder \`/plan/out/alloc\`:
 
 \`\`\`
 alloc_line,store,sku,qty

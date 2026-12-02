@@ -97,7 +97,7 @@ export default {
     },
   },
   description: `
-Quarry Hill Hardware, a fictional chain of hardware stores, is wiring in the planning platform. Every exchange goes through the **platform's FTP server**:
+Brightmart, a fictional retailer, is wiring in the planning platform. Every exchange goes through the **platform's FTP server**:
 
 - **Out**: items, stores and suppliers each night, and daily sales and stock. An outbound job reads them from **SQL Server** through a retail data System API and writes files to the FTP server.
 - **Back**: replenishment plans. A collector job reads each plan file and puts each line on a queue. A plans Process API writes the line to SQL Server, through the same System API, and to the **WMS**, through a WMS System API.

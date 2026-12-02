@@ -64,7 +64,7 @@ export default {
     },
   },
   description: `
-Fenwick Supply, a fictional builders' merchant, sends each of its **600 stores** four planogram files before it opens, one per department: where each product goes on the shelf. The files go to the **store hub SFTP server**, one folder per store; each store's back office system picks up its own.
+Brightmart, a fictional retailer, sends each of its **600 stores** four planogram files before it opens, one per department: where each product goes on the shelf. The files go to the **store hub SFTP server**, one folder per store; each store's back office system picks up its own.
 
 At 05:00 the planogram release job writes all 2,400 files. It used to upload them itself. The hub allows only a few uploads at once, refused the rest, and 140 stores opened with last week's layout.
 

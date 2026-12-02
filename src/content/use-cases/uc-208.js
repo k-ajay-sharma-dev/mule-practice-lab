@@ -73,7 +73,7 @@ export default {
     },
   },
   description: `
-Marrow & Pine Home, a fictional home furnishings retailer, gets weekly purchase plans back from the planning platform: about **14 parts of 300 MB** on the platform's **SFTP server**, with a control file.
+Brightmart, a fictional retailer, gets weekly purchase plans back from the planning platform: about **14 parts of 300 MB** on the platform's **SFTP server**, with a control file.
 
 The new design:
 - A **plans collector** job checks the control file, copies the parts into an internal **file store**, and puts one notice per **chunk of 10,000 lines** on a queue: part name, first line, last line.

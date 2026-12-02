@@ -3,7 +3,7 @@ import { design, flow, handler, route, router, scope, source, step } from '../..
 const notice = (n, status = 'PENDING') => ({
   id: n,
   store_id: String(100 + n).padStart(4, '0'),
-  to_addr: `store${String(100 + n).padStart(4, '0')}@larkfield.example`,
+  to_addr: `store${String(100 + n).padStart(4, '0')}@brightmart.example`,
   subject: 'Price changes for Monday',
   body: 'Your shelf edge labels for Monday are ready to print.',
   status,
@@ -83,7 +83,7 @@ export default {
     ),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, emails each of its 400 stores when shelf prices change. Head office writes one row per store to the Oracle table \`store_notices\` (\`id\`, \`store_id\`, \`to_addr\`, \`subject\`, \`body\`, \`status\` = \`PENDING\`).
+Brightmart, a fictional retailer, emails each of its 400 stores when shelf prices change. Head office writes one row per store to the Oracle table \`store_notices\` (\`id\`, \`store_id\`, \`to_addr\`, \`subject\`, \`body\`, \`status\` = \`PENDING\`).
 
 The company mail relay allows each sending account **30 emails a minute**. Above that it answers \`421\` and, if pushed, locks the account for an hour. The first sender sent all 400 in a loop; the account was locked by the 31st, and most stores got nothing that day.
 
@@ -95,7 +95,7 @@ The company mail relay allows each sending account **30 emails a minute**. Above
 
 **What each system sends back**
 - Oracle returns unquoted column names in upper case, so a row reads \`{ "ID": ..., "TO_ADDR": ..., "SUBJECT": ... }\`.
-- **Database Select** on \`store_notices\`: a list of rows such as \`[ { "ID": 1, "TO_ADDR": "store0101@larkfield.example", "SUBJECT": "Price changes for Monday", "BODY": "Your shelf edge labels for Monday are ready to print." } ]\`, or an empty list when nothing waits.
+- **Database Select** on \`store_notices\`: a list of rows such as \`[ { "ID": 1, "TO_ADDR": "store0101@brightmart.example", "SUBJECT": "Price changes for Monday", "BODY": "Your shelf edge labels for Monday are ready to print." } ]\`, or an empty list when nothing waits.
 
 **What failures look like**
 - The relay pushes back: Email Send raises an \`EMAIL\` error (the \`421\` reply is in the description). Let it leave the For Each and reach the flow's handler, which logs a WARN.

@@ -143,7 +143,7 @@ export default [
     error: 'Batch job instance stopped: max failed records (0) reached',
     symptom: 'The nightly price job stops after a few hundred records. 39,000 prices are not loaded because of one row.',
     story:
-      'price-batch-load loads 40,000 prices for Northwind Supplies each night. The job has the default maxFailedRecords 0. Tonight record 612 has a price of "N/A". The record fails, the job stops, and the remaining 39,388 records are never processed. The stores open with yesterday\'s prices.',
+      'price-batch-load loads 40,000 prices for Brightmart each night. The job has the default maxFailedRecords 0. Tonight record 612 has a price of "N/A". The record fails, the job stops, and the remaining 39,388 records are never processed. The stores open with yesterday\'s prices.',
     app: 'price-batch-load',
     flow: {
       name: 'price-batchFlow',

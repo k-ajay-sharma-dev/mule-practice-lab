@@ -86,7 +86,7 @@ export default {
     },
   },
   description: `
-Larkfield Grocers, a fictional grocery chain, has a dozen apps that each send email their own way: different relays, different templates, no shared list of customers who unsubscribed. The privacy team found that an app had emailed customers who had opted out years ago.
+Brightmart, a fictional retailer, has a dozen apps that each send email their own way: different relays, different templates, no shared list of customers who unsubscribed. The privacy team found that an app had emailed customers who had opted out years ago.
 
 You are asked to design **one email service** for the company:
 - Apps call a notifications API with a template name, an address and data. They must be known apps.

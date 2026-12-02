@@ -81,7 +81,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers moves its distribution center receipts from an on premises FTP server to Mule running in a cloud network. Login works. Every listing and download times out. The FTP server sits behind NAT, and the logs show PASV replies with an address in 10.20.0.0/16.
+Brightmart moves its distribution center receipts from an on premises FTP server to Mule running in a cloud network. Login works. Every listing and download times out. The FTP server sits behind NAT, and the logs show PASV replies with an address in 10.20.0.0/16.
 
 **Questions**
 1. What is the difference between active and passive mode?

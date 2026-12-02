@@ -52,7 +52,7 @@ export default {
     },
   },
   description: `
-Larkfield Grocers, a fictional grocery chain, sends each store's daily sales to the planning platform. The till server in every store copies a CSV to an **Azure File Share** overnight. The planning platform takes files only from its own **SFTP server**.
+Brightmart, a fictional retailer, sends each store's daily sales to the planning platform. The till server in every store copies a CSV to an **Azure File Share** overnight. The planning platform takes files only from its own **SFTP server**.
 
 A scheduled Mule job on an integration host, with the share mounted over SMB, copies each file to the platform and archives it on the share.
 

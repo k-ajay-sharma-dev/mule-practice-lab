@@ -2,7 +2,7 @@ import { design, flow, source, step } from '../../flow/dsl.js'
 
 const name = 'WEEKLY_POS_2026W46.dat'
 const file = `/landing/${name}`
-const data = 'H|2026W46|BRINDLE\nD|0101|TENT-2P-OLV|2\nD|0102|JKT-RAIN-M|5\nT|2'
+const data = 'H|2026W46|BRIGHTMART\nD|0101|TENT-2P-OLV|2\nD|0102|JKT-RAIN-M|5\nT|2'
 
 export default {
   id: 'fl-264',
@@ -48,7 +48,7 @@ export default {
         name: 'The same week again',
         about: 'The vendor resends week 46 with a fix. The archive already has a copy under that name; the new one replaces it and the hand off goes through.',
         trigger: { file: { path: file } },
-        overrides: { systems: { files: { [`/archive/weekly/${name}`]: 'H|2026W46|BRINDLE\nT|0' } } },
+        overrides: { systems: { files: { [`/archive/weekly/${name}`]: 'H|2026W46|BRIGHTMART\nT|0' } } },
         expect: { noError: true, files: { [`/archive/weekly/${name}`]: { has: 'T|2' }, [`/planning/pickup/${name}.ok`]: { exists: true } } },
       },
     ],
@@ -65,7 +65,7 @@ export default {
     ]),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, receives a weekly point of sale extract from its till vendor: \`WEEKLY_POS_<week>.dat\`, about **4 GB**. The vendor uploads it to \`/landing\` on Brindle's **SFTP server**. The planning platform collects it from \`/planning/pickup\` on the **same server**, once a marker \`<file name>.ok\` is there. A copy must stay in \`/archive/weekly\`.
+Brightmart, a fictional retailer, receives a weekly point of sale extract from its till vendor: \`WEEKLY_POS_<week>.dat\`, about **4 GB**. The vendor uploads it to \`/landing\` on Brightmart's **SFTP server**. The planning platform collects it from \`/planning/pickup\` on the **same server**, once a marker \`<file name>.ok\` is there. A copy must stay in \`/archive/weekly\`.
 
 The current flow reads the file and writes it twice, to the archive and to pickup. That moves 8 GB through the Mule worker, takes 40 minutes, and fails when the network between the worker and the server is slow.
 

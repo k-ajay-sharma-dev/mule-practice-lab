@@ -9,7 +9,7 @@ export default {
   estMinutes: 20,
   quiz: fromLogging(["log-7006","log-7007","log-7008","log-7009","log-7010"]),
   description: `
-Larkspur Pharmacy reads prescriptions from a queue with an Idempotent Message Validator. After a broker reconnect, some messages arrive twice. Log duplicates and failures so the team can prove nothing was filled twice, without putting patient data in the logs.
+Brightmart reads prescriptions from a queue with an Idempotent Message Validator. After a broker reconnect, some messages arrive twice. Log duplicates and failures so the team can prove nothing was filled twice, without putting patient data in the logs.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

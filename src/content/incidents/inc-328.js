@@ -9,7 +9,7 @@ export default {
     logs: [
       { text: "2026-11-17 18:00:00 INFO  [sftp-server] Server umask changed to 077", relevant: true, why: "The server default changed." },
       { text: "2026-11-18 03:00:00 INFO  [loc-out] Uploaded /to-planning/locations.txt", relevant: true, why: "The upload works." },
-      { text: "2026-11-18 03:00:00 INFO  [sftp-server] File mode 600 owner=larkfield-int", relevant: true, why: "Only the owner can read." },
+      { text: "2026-11-18 03:00:00 INFO  [sftp-server] File mode 600 owner=brightmart-int", relevant: true, why: "Only the owner can read." },
       { text: "2026-11-18 03:20:00 ERROR [planning-platform] Permission denied reading /to-planning/locations.txt", relevant: true, why: "The reader cannot open it." },
       { text: "2026-11-18 03:25:00 INFO  [loc-out] GET /health 200", relevant: false },
     ],
@@ -88,7 +88,7 @@ These lines are illustrative and were written for this scenario. Real log format
 \`\`\`
 2026-11-17 18:00:00 INFO  [sftp-server] Server umask changed to 077
 2026-11-18 03:00:00 INFO  [loc-out] Uploaded /to-planning/locations.txt
-2026-11-18 03:00:00 INFO  [sftp-server] File mode 600 owner=larkfield-int
+2026-11-18 03:00:00 INFO  [sftp-server] File mode 600 owner=brightmart-int
 2026-11-18 03:20:00 ERROR [planning-platform] Permission denied reading /to-planning/locations.txt
 \`\`\`
 

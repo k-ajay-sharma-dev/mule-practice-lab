@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'azure-file-share', 'archive', 'file-names', 'planning-platform', 'json'],
   estMinutes: 25,
   description: `
-Fenwick Supply collects store sales files from an Azure File Share and sends them on to the planning platform. After a run, each file moves out of the inbound folder. Stores sometimes send a file with the same name twice in a day, and last week a move overwrote the first copy in the archive. Audit could not tell what the store had sent first.
+Brightmart collects store sales files from an Azure File Share and sends them on to the planning platform. After a run, each file moves out of the inbound folder. Stores sometimes send a file with the same name twice in a day, and last week a move overwrote the first copy in the archive. Audit could not tell what the store had sent first.
 
 \`payload.files\` lists the handled files: \`path\`, \`handledAt\` (UTC) and \`status\` (\`LOADED\` or \`REJECTED\`). \`vars.existing\` lists the full paths already in the archive and error folders.
 

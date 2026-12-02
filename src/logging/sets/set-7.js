@@ -99,12 +99,12 @@ export const SET_7 = [
       'Now the work has failed and a person must book the load, so ERROR. The next field tells support where the shipment waits.',
   },
 
-  // ---------- lg-122 Larkspur Pharmacy: duplicate messages ----------
+  // ---------- lg-122 Brightmart: duplicate messages ----------
   {
     id: 'log-7006',
     kind: 'level',
     situation:
-      'Larkspur Pharmacy reads prescriptions from a queue. The Idempotent Message Validator rejects a message that was already processed, and the flow catches MULE:DUPLICATE_MESSAGE and drops the copy. It happens a few times a day after the broker reconnects.',
+      'Brightmart reads prescriptions from a queue. The Idempotent Message Validator rejects a message that was already processed, and the flow catches MULE:DUPLICATE_MESSAGE and drops the copy. It happens a few times a day after the broker reconnects.',
     answer: ['INFO', 'WARN'],
     explain:
       'A copy after a reconnect is expected with at least once delivery, and the app handled it. INFO is enough. WARN is fine too if the team wants to count them, since there are only a few a day.',
@@ -112,7 +112,7 @@ export const SET_7 = [
   {
     id: 'log-7007',
     kind: 'choice',
-    situation: 'Which line should Larkspur Pharmacy log when it drops a duplicate prescription message?',
+    situation: 'Which line should Brightmart log when it drops a duplicate prescription message?',
     options: [
       'MULE:DUPLICATE_MESSAGE raised by the Idempotent Message Validator in flow prescription-consumer',
       'Duplicate prescription message skipped messageId=msg-7781 queue=rx-inbound source=prescriber-gateway deliveryCount=2 correlationId=7f3c2a',
@@ -127,7 +127,7 @@ export const SET_7 = [
     id: 'log-7008',
     kind: 'multi',
     situation:
-      'A pharmacist says one Larkspur prescription was filled twice. Which log lines help prove whether the duplicate check worked?',
+      'A pharmacist says one Brightmart prescription was filled twice. Which log lines help prove whether the duplicate check worked?',
     options: [
       'A line when each message arrives, with messageId and prescriptionId',
       'A count of messages read per minute, logged once a minute',
@@ -143,7 +143,7 @@ export const SET_7 = [
     id: 'log-7009',
     kind: 'write',
     situation:
-      'The Larkspur flow caught MULE:DUPLICATE_MESSAGE and drops the copy. vars.prescriptionId, vars.messageId and vars.deliveryCount hold the facts. Write the line.',
+      'The Brightmart flow caught MULE:DUPLICATE_MESSAGE and drops the copy. vars.prescriptionId, vars.messageId and vars.deliveryCount hold the facts. Write the line.',
     available: ['vars.prescriptionId', 'vars.messageId', 'vars.deliveryCount', 'payload', 'payload.patient.dateOfBirth', 'correlationId'],
     level: ['INFO', 'WARN'],
     checks: [
@@ -167,7 +167,7 @@ export const SET_7 = [
     id: 'log-7010',
     kind: 'write',
     situation:
-      'The Pharmacy System API answered 500 on the fifth delivery of a Larkspur prescription message. The message has used all its deliveries and goes to the dead letter queue. vars.prescriptionId and vars.deliveryCount are set. Write the line, with the delivery count and where the message went.',
+      'The Pharmacy System API answered 500 on the fifth delivery of a Brightmart prescription message. The message has used all its deliveries and goes to the dead letter queue. vars.prescriptionId and vars.deliveryCount are set. Write the line, with the delivery count and where the message went.',
     available: ['vars.prescriptionId', 'vars.deliveryCount', 'error.errorType', 'error.description', 'payload', 'payload.patient.name', 'correlationId'],
     level: ['ERROR'],
     checks: [

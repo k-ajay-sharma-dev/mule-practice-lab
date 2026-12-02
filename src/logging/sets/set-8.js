@@ -100,12 +100,12 @@ export const SET_8 = [
       'One line per accepted event is a normal volume. The duplicate flag shows when the sender retries, which often means our answers were too slow.',
   },
 
-  // ---------- lg-127 Orrin Hardware: shadow mode for a new pricing engine ----------
+  // ---------- lg-127 Brightmart: shadow mode for a new pricing engine ----------
   {
     id: 'log-8006',
     kind: 'level',
     situation:
-      'Orrin Hardware runs a new pricing engine in shadow mode: both engines price each quote, and the customer gets the old price. When the two prices differ by more than 1%, you log one line so the team can study the gaps.',
+      'Brightmart runs a new pricing engine in shadow mode: both engines price each quote, and the customer gets the old price. When the two prices differ by more than 1%, you log one line so the team can study the gaps.',
     answer: ['INFO', 'WARN'],
     explain:
       'Differences are expected while the new engine is tested, and the customer is not affected. INFO fits. WARN is fine too if the team alerts on a rise in mismatches.',
@@ -113,7 +113,7 @@ export const SET_8 = [
   {
     id: 'log-8007',
     kind: 'choice',
-    situation: 'Which line should Orrin Hardware log when the shadow engine gives a different price?',
+    situation: 'Which line should Brightmart log when the shadow engine gives a different price?',
     options: [
       'Shadow price mismatch quoteId=Q-7781 sku=SKU-118 oldPrice=19.90 newPrice=18.40 diffPct=-7.5 newEngine=price-engine-v2',
       'Shadow price mismatch quoteId=Q-7781 sku=SKU-118 price=19.90 diffPct=-7.5 served=old',
@@ -127,7 +127,7 @@ export const SET_8 = [
   {
     id: 'log-8008',
     kind: 'multi',
-    situation: 'Which facts make the Orrin shadow mode logs useful for deciding when to switch?',
+    situation: 'Which facts make the Brightmart shadow mode logs useful for deciding when to switch?',
     options: [
       'Which engine served the customer',
       'The difference as text, such as "new engine is cheaper"',
@@ -143,7 +143,7 @@ export const SET_8 = [
     id: 'log-8009',
     kind: 'write',
     situation:
-      'The Orrin shadow engine priced a quote differently. vars.quoteId, vars.sku, vars.oldPrice, vars.newPrice and vars.diffPct hold the facts. The customer got the old price. Say which engine served the customer. Write the line.',
+      'The Brightmart shadow engine priced a quote differently. vars.quoteId, vars.sku, vars.oldPrice, vars.newPrice and vars.diffPct hold the facts. The customer got the old price. Say which engine served the customer. Write the line.',
     available: ['vars.quoteId', 'vars.sku', 'vars.oldPrice', 'vars.newPrice', 'vars.diffPct', 'payload', 'payload.customer.email', 'correlationId'],
     level: ['INFO', 'WARN'],
     checks: [
@@ -169,7 +169,7 @@ export const SET_8 = [
     id: 'log-8010',
     kind: 'write',
     situation:
-      'The Orrin shadow call to the new pricing engine timed out. The customer got the old price as normal. vars.quoteId holds the quote. Write the line, and say the customer was not affected.',
+      'The Brightmart shadow call to the new pricing engine timed out. The customer got the old price as normal. vars.quoteId holds the quote. Write the line, and say the customer was not affected.',
     available: ['vars.quoteId', 'error.errorType', 'error.description', 'payload', 'correlationId'],
     level: ['WARN'],
     checks: [
@@ -278,12 +278,12 @@ export const SET_8 = [
       'With tenantId and durationMs on every request, the team can see when one client is slow or sends far more traffic than the others.',
   },
 
-  // ---------- lg-129 Bellmont Furniture: two-way sync conflicts ----------
+  // ---------- lg-129 Brightmart: two-way sync conflicts ----------
   {
     id: 'log-8016',
     kind: 'level',
     situation:
-      'Bellmont Furniture syncs customers both ways between its CRM and ERP. Both changed the same customer\'s phone in one sync window. The agreed rule says the ERP wins for contact fields, and the sync applied it.',
+      'Brightmart syncs customers both ways between its CRM and ERP. Both changed the same customer\'s phone in one sync window. The agreed rule says the ERP wins for contact fields, and the sync applied it.',
     answer: ['INFO', 'WARN'],
     explain:
       'A rule settled it, so nothing failed. INFO is enough. WARN is fine if the team wants to watch how often both systems edit the same record.',
@@ -291,7 +291,7 @@ export const SET_8 = [
   {
     id: 'log-8017',
     kind: 'choice',
-    situation: 'Which line should Bellmont log when a sync conflict is settled by a rule?',
+    situation: 'Which line should Brightmart log when a sync conflict is settled by a rule?',
     options: [
       'Sync conflict resolved customerId=C-2231 field=phone crmVersion=14 erpVersion=15 detectedBy=nightly-sync correlationId=7f3c2a',
       'Sync conflict resolved customerId=C-2231 field=phone winner=crm rule=erp-wins-contact-fields correlationId=7f3c2a',
@@ -305,7 +305,7 @@ export const SET_8 = [
   {
     id: 'log-8018',
     kind: 'multi',
-    situation: 'Which facts belong on the Bellmont conflict line?',
+    situation: 'Which facts belong on the Brightmart conflict line?',
     options: [
       'Both phone numbers, so support can see which value was lost',
       'The customer ID',
@@ -321,7 +321,7 @@ export const SET_8 = [
     id: 'log-8019',
     kind: 'write',
     situation:
-      'The Bellmont sync settled a conflict by rule. vars.customerId, vars.field, vars.winner and vars.rule hold the facts. Write the line.',
+      'The Brightmart sync settled a conflict by rule. vars.customerId, vars.field, vars.winner and vars.rule hold the facts. Write the line.',
     available: ['vars.customerId', 'vars.field', 'vars.winner', 'vars.rule', 'payload', 'payload.phone', 'correlationId'],
     level: ['INFO', 'WARN'],
     checks: [
@@ -346,7 +346,7 @@ export const SET_8 = [
     id: 'log-8020',
     kind: 'write',
     situation:
-      'The ERP rejected a Bellmont customer update, so the CRM and ERP now differ for that customer. The record goes on the sync error list for a person to fix. vars.customerId and vars.field hold the facts. Write the line.',
+      'The ERP rejected a Brightmart customer update, so the CRM and ERP now differ for that customer. The record goes on the sync error list for a person to fix. vars.customerId and vars.field hold the facts. Write the line.',
     available: ['vars.customerId', 'vars.field', 'error.errorType', 'error.description', 'payload', 'correlationId'],
     level: ['ERROR'],
     checks: [

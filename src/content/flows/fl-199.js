@@ -54,7 +54,7 @@ export default {
     ]),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, sends its item master to the planning platform every night. The platform collects files from its own **FTP server**, folder \`/inbound/items\`, and loads any \`.csv\` it finds there.
+Brightmart, a fictional retailer, sends its item master to the planning platform every night. The platform collects files from its own **FTP server**, folder \`/inbound/items\`, and loads any \`.csv\` it finds there.
 
 Items live in the SQL Server table \`dbo.items\` (\`item_id\`, \`description\`, \`dept\`, \`unit_cost\`, \`status\`). Items with status \`DRAFT\` are not ready and must not be sent.
 

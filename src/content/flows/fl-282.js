@@ -132,7 +132,7 @@ export default {
     ]),
   ),
   description: `
-Ashcombe Pharmacy, a fictional pharmacy chain, sends master data to its warehouse partner as outbound messages: ITEM, LOCATION, SUPPLIER. SQL Server generates them. A nightly scheduler starts the runs, and support needs to start one by hand after a fix.
+Brightmart, a fictional retailer, sends master data to its warehouse partner as outbound messages: ITEM, LOCATION, SUPPLIER. SQL Server generates them. A nightly scheduler starts the runs, and support needs to start one by hand after a fix.
 
 The DBA team provides:
 - \`dbo.job_log\` (\`job_id\`, \`message_type\`, \`status\`, \`messages\`, \`detail\`).

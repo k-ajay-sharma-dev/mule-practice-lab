@@ -59,7 +59,7 @@ export default {
             '/inbound/master/MASTER_*.ctl': { count: 1, has: '.csv|3' },
           },
           db: { job_log: { has: [{ job_id: 8, status: 'COMPLETED' }, { job_id: 7, status: 'COMPLETED' }] } },
-          emails: [{ to: 'planning-support@brindle.example', subject: 'COMPLETED', count: 1 }],
+          emails: [{ to: 'planning-support@brightmart.example', subject: 'COMPLETED', count: 1 }],
         },
       },
       {
@@ -71,7 +71,7 @@ export default {
           error: 'FTP:CONNECTIVITY',
           files: { '/inbound/master/*.ctl': { count: 0 } },
           db: { job_log: { has: [{ job_id: 8, status: 'FAILED' }] } },
-          emails: [{ to: 'planning-support@brindle.example', subject: 'FAILED', count: 1 }],
+          emails: [{ to: 'planning-support@brightmart.example', subject: 'FAILED', count: 1 }],
         },
       },
     ],
@@ -106,7 +106,7 @@ export default {
         }),
         scope('async', {}, [
           step('email-send', {
-            toAddresses: 'planning-support@brindle.example',
+            toAddresses: 'planning-support@brightmart.example',
             subject: '#["Master data job " ++ (vars.jobId as String) ++ " COMPLETED"]',
             content: '#[(vars.bundle map ((b) -> b.entity ++ ": " ++ (sizeOf(b.rows) as String) ++ " rows")) joinBy "\\n"]',
             contentType: 'text/plain',
@@ -121,7 +121,7 @@ export default {
             inputParameters: '#[{ jobId: vars.jobId, detail: error.description }]',
           }),
           step('email-send', {
-            toAddresses: 'planning-support@brindle.example',
+            toAddresses: 'planning-support@brightmart.example',
             subject: '#["Master data job " ++ ((vars.jobId default "?") as String) ++ " FAILED"]',
             content: '#[error.description]',
             contentType: 'text/plain',
@@ -131,13 +131,13 @@ export default {
     ),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, sends three master data files to the planning platform every night: items, locations and suppliers. The platform reads them from its **FTP server**, folder \`/inbound/master\`.
+Brightmart, a fictional retailer, sends three master data files to the planning platform every night: items, locations and suppliers. The platform reads them from its **FTP server**, folder \`/inbound/master\`.
 
 The platform's loading rule: it starts only when a control file \`MASTER_<stamp>.ctl\` appears. The control file has one line per data file, \`<file name>|<row count>\`, and the platform checks each count. It ignores \`.tmp\` files.
 
 The data is in SQL Server: \`dbo.items\`, \`dbo.locations\`, \`dbo.suppliers\`. Every run must have a row in \`dbo.job_log\` (\`job_id\`, \`job_name\`, \`status\`, \`detail\`). The DBA team gives you \`dbo.usp_job_start(@jobName)\`, which inserts the row with status \`STARTED\` and returns the new \`job_id\`.
 
-Support at \`planning-support@brindle.example\` wants an email after every run: the counts on success, the reason on failure. Last month the mail server was slow and held up the run by four minutes.
+Support at \`planning-support@brightmart.example\` wants an email after every run: the counts on success, the reason on failure. Last month the mail server was slow and held up the run by four minutes.
 
 **Requirements**
 - Start a job row, then read the three tables.

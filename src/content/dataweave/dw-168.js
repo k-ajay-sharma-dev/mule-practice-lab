@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'azure-file-share', 'put-range', 'large-files', 'ranges', 'do-block', 'json'],
   estMinutes: 25,
   description: `
-Marrow & Pine Home uploads large catalog exports to an Azure file share over the REST API. After Create File reserves the full size, the content goes up in Put Range calls. One call may write at most 4 MiB, which is 4,194,304 bytes.
+Brightmart uploads large catalog exports to an Azure file share over the REST API. After Create File reserves the full size, the content goes up in Put Range calls. One call may write at most 4 MiB, which is 4,194,304 bytes.
 
 The input has \`fileName\`, \`sizeBytes\` and the \`chunkBytes\` the team asked for. Build the plan:
 

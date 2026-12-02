@@ -81,7 +81,7 @@ export default {
     },
   ],
   description: `
-Kestrel Home Supply runs a product data hub with three replicas of the Mule app. Each loads GS1 style files from Azure Blob Storage when a JMS notification arrives, and marks the blob processed by writing its metadata. Last month a blob ended up with metadata from two runs mixed together, and a partner's own metadata vanished. In another case a partner uploaded a corrected file with the same name while the hub was loading the first one.
+Brightmart runs a product data hub with three replicas of the Mule app. Each loads GS1 style files from Azure Blob Storage when a JMS notification arrives, and marks the blob processed by writing its metadata. Last month a blob ended up with metadata from two runs mixed together, and a partner's own metadata vanished. In another case a partner uploaded a corrected file with the same name while the hub was loading the first one.
 
 **Questions**
 1. What are ETags, and how do conditional writes help?

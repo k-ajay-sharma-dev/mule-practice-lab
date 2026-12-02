@@ -11,7 +11,7 @@ export default {
       prompt: 'Match each application to the need that decides its placement.',
       pairs: [
         ['`sys-sap-orders` calls SAP in the company data centre', 'Network connection: VPN or transit gateway attachment'],
-        ['`exp-partner-api` must answer at `api.northwind-foods.example`', 'Vanity domain name, which needs a private space'],
+        ['`exp-partner-api` must answer at `api.brightmart.example`', 'Vanity domain name, which needs a private space'],
         ['`sys-bank-payments` calls a bank that allowlists its callers', 'Static application source IP addresses, which need a private space'],
         ['`exp-store-hours` is public, uses `cloudhub.io` and calls only SaaS', 'None of these: a shared space is enough'],
       ],
@@ -102,7 +102,7 @@ export default {
     },
   ],
   description: `
-Northwind Foods is moving **40 applications** to CloudHub 2.0. Some are public and simple. Others reach SAP in a data centre, call a bank from a fixed address, or face partners on a branded domain.
+Brightmart is moving **40 applications** to CloudHub 2.0. Some are public and simple. Others reach SAP in a data centre, call a bank from a fixed address, or face partners on a branded domain.
 
 Other facts:
 - The company is on a usage-based pricing contract.

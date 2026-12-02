@@ -8,7 +8,7 @@ export default {
   investigation: {
     logs: [
       { text: "2026-11-17 22:00:00 INFO  [network] New firewall blocks inbound connections to integration subnet", relevant: true, why: "The firewall now blocks the server calling back." },
-      { text: "2026-11-18 06:00:01 INFO  [store-ftp] Connected host=ftp.store-net.example user=marrow-int", relevant: true, why: "Login works on the control channel." },
+      { text: "2026-11-18 06:00:01 INFO  [store-ftp] Connected host=ftp.store-net.example user=brightmart-int", relevant: true, why: "Login works on the control channel." },
       { text: "2026-11-18 06:00:01 INFO  [store-ftp] passive=false", relevant: true, why: "Active mode makes the server connect back to Mule." },
       { text: "2026-11-18 06:00:31 ERROR [store-ftp] LIST timed out after 30000 ms", relevant: true, why: "The data channel never opens." },
       { text: "2026-11-18 23:59:00 INFO  [store-ftp] GET /health 200", relevant: false },
@@ -87,7 +87,7 @@ export default {
 These lines are illustrative and were written for this scenario. Real log formats differ.
 \`\`\`
 2026-11-17 22:00:00 INFO  [network] New firewall blocks inbound connections to integration subnet
-2026-11-18 06:00:01 INFO  [store-ftp] Connected host=ftp.store-net.example user=marrow-int
+2026-11-18 06:00:01 INFO  [store-ftp] Connected host=ftp.store-net.example user=brightmart-int
 2026-11-18 06:00:01 INFO  [store-ftp] passive=false
 2026-11-18 06:00:31 ERROR [store-ftp] LIST timed out after 30000 ms
 \`\`\`

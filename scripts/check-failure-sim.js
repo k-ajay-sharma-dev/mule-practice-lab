@@ -13,7 +13,7 @@ const one = process.argv[2]
 const SYSTEMS = one ? [{ id: path.basename(one, '.js'), failures: (await import(pathToFileURL(path.resolve(one)).href)).default }] : LISTED
 
 const BANNED = /\b(simply|just|easy|easily|easier|simpler)\b|[–—]| - /i
-const SPECIFIC = /\b(inbound|outbound|job log|run log|notice|splits?|merchandising|brightmart|harbor|advance auto|claire'?s|blue yonder|jda|pmm)\b/i
+const SPECIFIC = /\b(inbound|outbound|job log|run log|notice|splits?|merchandising|harbor|advance auto|claire'?s|blue yonder|jda|pmm)\b/i
 const LEVELS = ['INFO', 'WARN', 'ERROR', 'DEBUG']
 const problems = []
 const ids = new Set()

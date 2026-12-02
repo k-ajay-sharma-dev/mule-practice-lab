@@ -81,7 +81,7 @@ export default {
     },
   ],
   description: `
-Pellow Pharmacy moves daily sales files of up to 1 GB from SFTP to a database. Each flow has Loggers with \`#[payload]\` from development. In production, the log system rejected huge events, memory use jumped, and customer IDs appeared in the logs.
+Brightmart moves daily sales files of up to 1 GB from SFTP to a database. Each flow has Loggers with \`#[payload]\` from development. In production, the log system rejected huge events, memory use jumped, and customer IDs appeared in the logs.
 
 **Questions**
 1. What is wrong with logging the payload in a large file flow?

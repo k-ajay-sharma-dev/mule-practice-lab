@@ -9,7 +9,7 @@ export default {
   estMinutes: 20,
   quiz: fromLogging(["log-8006","log-8007","log-8008","log-8009","log-8010"]),
   description: `
-Orrin Hardware is testing a new pricing engine. Both engines price every quote, and customers still get the old price. Log the differences and the shadow failures so the team can decide, with numbers, when to switch.
+Brightmart is testing a new pricing engine. Both engines price every quote, and customers still get the old price. Log the differences and the shadow failures so the team can decide, with numbers, when to switch.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

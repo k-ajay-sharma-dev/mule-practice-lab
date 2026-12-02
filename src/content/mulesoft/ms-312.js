@@ -79,7 +79,7 @@ export default {
     },
   ],
   description: `
-Fenwick Supply gets purchase order confirmations from a few small suppliers by email, with a CSV attached. The mail team created a shared mailbox for the integration. Mule must pick up new mails, process the attachment and not pick the same mail up twice.
+Brightmart gets purchase order confirmations from a few small suppliers by email, with a CSV attached. The mail team created a shared mailbox for the integration. Mule must pick up new mails, process the attachment and not pick the same mail up twice.
 
 **Questions**
 1. IMAP or POP3, and why?

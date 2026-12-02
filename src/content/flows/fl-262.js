@@ -68,7 +68,7 @@ export default {
     ]),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, sends the planning platform a weekly sales history every Monday at 01:00: about **20 million rows** from \`dbo.sales_history\` in SQL Server, to the platform's **FTP server**, folder \`/inbound/history\`.
+Brightmart, a fictional retailer, sends the planning platform a weekly sales history every Monday at 01:00: about **20 million rows** from \`dbo.sales_history\` in SQL Server, to the platform's **FTP server**, folder \`/inbound/history\`.
 
 The platform's loading rules:
 - No part file may hold more than **1 million rows**.

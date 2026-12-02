@@ -9,7 +9,7 @@ export default {
   estMinutes: 25,
   quiz: fromLogging(["log-17031","log-17032","log-17033","log-17034","log-17035"]),
   description: `
-Fenwick Supply watches Oracle session use after scaling and logs code map misses.
+Brightmart watches Oracle session use after scaling and logs code map misses.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

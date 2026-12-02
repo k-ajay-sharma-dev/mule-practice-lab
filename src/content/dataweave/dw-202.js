@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'large-files', 'planning-platform', 'control-file', 'checksum', 'csv'],
   estMinutes: 20,
   description: `
-Brindle Outdoor writes a large sales feed to the planning platform as several part files. After the last part, the flow writes a control file. The platform reads it to check that every part arrived whole before it loads anything.
+Brightmart writes a large sales feed to the planning platform as several part files. After the last part, the flow writes a control file. The platform reads it to check that every part arrived whole before it loads anything.
 
 \`payload\` holds the stats of each part as it was written: \`partNo\`, \`fileName\`, \`rows\`, \`bytes\`, \`checksum\` (hex, shortened here) and \`createdAt\`. A part that was written again after an error appears twice. \`vars\` holds \`feed\` and \`businessDate\` (\`YYYYMMDD\`).
 

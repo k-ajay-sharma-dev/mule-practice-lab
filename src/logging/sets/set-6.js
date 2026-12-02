@@ -20,12 +20,12 @@ const status = (code) => ({
 })
 
 export const SET_6 = [
-  // ---------- lg-106 Brightleaf Grocers: one ID across two APIs ----------
+  // ---------- lg-106 Brightmart: one ID across two APIs ----------
   {
     id: 'log-6001',
     kind: 'level',
     situation:
-      'The Brightleaf Mobile Experience API receives GET /baskets/{basketId}. The caller sent an X-Correlation-ID header. You log one line when the request arrives.',
+      'The Brightmart Mobile Experience API receives GET /baskets/{basketId}. The caller sent an X-Correlation-ID header. You log one line when the request arrives.',
     answer: ['INFO'],
     explain:
       'A request arriving is a normal event you want in production, so INFO. Because the caller sent X-Correlation-ID, this line already carries the same ID as the caller.',
@@ -34,7 +34,7 @@ export const SET_6 = [
     id: 'log-6002',
     kind: 'level',
     situation:
-      'Before the HTTP Request to the Brightleaf Basket Process API, you log the path and the names of the headers you are about to send. You only need it to check the header mapping while you build the flow in dev.',
+      'Before the HTTP Request to the Brightmart Basket Process API, you log the path and the names of the headers you are about to send. You only need it to check the header mapping while you build the flow in dev.',
     answer: ['DEBUG'],
     explain:
       'Detail you need while you build is DEBUG. It stays off in production. The line after the call, with the status and the duration, is the one for INFO.',
@@ -43,7 +43,7 @@ export const SET_6 = [
     id: 'log-6003',
     kind: 'choice',
     situation:
-      'The Brightleaf Basket Process API has priced a basket. It also makes a requestId of its own with uuid(). Which line can be joined to the lines the Experience API wrote for the same request?',
+      'The Brightmart Basket Process API has priced a basket. It also makes a requestId of its own with uuid(). Which line can be joined to the lines the Experience API wrote for the same request?',
     options: [
       'Basket priced basketId=B-2291 items=7 durationMs=184 sessionId=S-4410',
       'Basket priced basketId=B-2291 items=7 durationMs=184 correlationId=7f3c2a',
@@ -58,7 +58,7 @@ export const SET_6 = [
     id: 'log-6004',
     kind: 'multi',
     situation:
-      'For the same basket request, the Brightleaf Basket Process API logs a different correlation ID from the Experience API. What can cause it?',
+      'For the same basket request, the Brightmart Basket Process API logs a different correlation ID from the Experience API. What can cause it?',
     options: [
       'The Process API flow starts with a Set Variable that stores uuid() as vars.requestId',
       'The HTTP Request in the Experience API has sendCorrelationId="NEVER", so no X-Correlation-ID header is sent',
@@ -73,7 +73,7 @@ export const SET_6 = [
     id: 'log-6005',
     kind: 'write',
     situation:
-      "Write the first logger of the Brightleaf Basket Process API flow. Mule has set correlationId from the caller's X-Correlation-ID header. vars.basketId holds the basket. Say that the request arrived, with the basket and the correlation ID.",
+      "Write the first logger of the Brightmart Basket Process API flow. Mule has set correlationId from the caller's X-Correlation-ID header. vars.basketId holds the basket. Say that the request arrived, with the basket and the correlation ID.",
     available: ['vars.basketId', 'attributes.method', 'attributes.headers', 'payload', 'payload.customer.email', 'correlationId'],
     level: ['INFO'],
     checks: [
@@ -180,12 +180,12 @@ export const SET_6 = [
       'The quote went out, but the data was not as expected, so WARN. A count of these lines per postcodeArea tells the pricing team which rates to add.',
   },
 
-  // ---------- lg-108 Alderwood Pharmacy: timing each call ----------
+  // ---------- lg-108 Brightmart: timing each call ----------
   {
     id: 'log-6011',
     kind: 'level',
     situation:
-      'The Alderwood Prescription API called the Stock System API. It answered 200 in 4200 ms. It usually takes about 300 ms and the timeout is 5000 ms. The flow goes on.',
+      'The Brightmart Prescription API called the Stock System API. It answered 200 in 4200 ms. It usually takes about 300 ms and the timeout is 5000 ms. The flow goes on.',
     answer: ['WARN'],
     explain:
       'The call worked, so it is not an ERROR. It was far slower than usual and close to the timeout, which is unexpected. WARN lets the team see the trend before calls start to time out.',
@@ -193,7 +193,7 @@ export const SET_6 = [
   {
     id: 'log-6012',
     kind: 'choice',
-    situation: 'The Alderwood team wants a chart of how long the Stock System API takes. Which line is best?',
+    situation: 'The Brightmart team wants a chart of how long the Stock System API takes. Which line is best?',
     options: [
       'Stock checked status=200 durationMs=412 storeId=PC-118 correlationId=7f3c2a',
       'Stock checked durationMs=412ms storeId=PC-118 correlationId=7f3c2a',
@@ -222,7 +222,7 @@ export const SET_6 = [
   {
     id: 'log-6014',
     kind: 'multi',
-    situation: 'The only logger around the Alderwood Stock System call is this one, before the call. There is none after it:',
+    situation: 'The only logger around the Brightmart Stock System call is this one, before the call. There is none after it:',
     code: `<logger level="INFO" message='#["Calling Stock System API"]' />`,
     options: [
       'Nobody can tell from the log how long the call took',
@@ -240,7 +240,7 @@ export const SET_6 = [
     id: 'log-6015',
     kind: 'write',
     situation:
-      'Write the logger after the Alderwood Stock System call, which worked in normal time. vars.durationMs holds how long the call took, attributes.statusCode the HTTP status, and vars.storeId the store.',
+      'Write the logger after the Brightmart Stock System call, which worked in normal time. vars.durationMs holds how long the call took, attributes.statusCode the HTTP status, and vars.storeId the store.',
     available: ['vars.storeId', 'vars.durationMs', 'attributes.statusCode', 'payload', 'payload.patient.nhsNumber', 'correlationId'],
     level: ['INFO'],
     checks: [
@@ -427,12 +427,12 @@ export const SET_6 = [
       'In Kibana, fareCount and durationMs are numbers you can chart. A search with fareCount 0 stands out, and a slow search shows on a graph without parsing text.',
   },
 
-  // ---------- lg-111 Maplewood Hardware: Parallel For Each ----------
+  // ---------- lg-111 Brightmart: Parallel For Each ----------
   {
     id: 'log-6026',
     kind: 'level',
     situation:
-      'A Parallel For Each in the Maplewood Price API sends a price update to each of 40 stores. Inside it, you want one line per store with the store ID, for troubleshooting.',
+      'A Parallel For Each in the Brightmart Price API sends a price update to each of 40 stores. Inside it, you want one line per store with the store ID, for troubleshooting.',
     answer: ['DEBUG'],
     explain:
       'One line per item inside a loop is DEBUG. After the Parallel For Each, one INFO line with the counts tells production what it needs.',
@@ -440,7 +440,7 @@ export const SET_6 = [
   {
     id: 'log-6027',
     kind: 'choice',
-    situation: 'After the Maplewood Parallel For Each, which line is best?',
+    situation: 'After the Brightmart Parallel For Each, which line is best?',
     options: [
       'Price update sent to stores storesTotal=40 durationMs=5120 maxConcurrency=8 batchNo=B-311 correlationId=7f3c2a',
       'Parallel For Each finished maxConcurrency=8 correlationId=7f3c2a',
@@ -455,7 +455,7 @@ export const SET_6 = [
     id: 'log-6028',
     kind: 'multi',
     situation:
-      'Inside the Maplewood Parallel For Each, a logger reads vars.batchNo, which was set before the scope. Which statements are true?',
+      'Inside the Brightmart Parallel For Each, a logger reads vars.batchNo, which was set before the scope. Which statements are true?',
     options: [
       'vars.batchNo, set before the Parallel For Each, can be read in every route',
       'Each route gets a new correlation ID, so its lines cannot be joined',
@@ -471,7 +471,7 @@ export const SET_6 = [
     id: 'log-6029',
     kind: 'write',
     situation:
-      "Inside the Maplewood Parallel For Each, write the line for one store. payload is one store's price list, payload.storeId holds the store and payload.prices the prices. vars.batchNo was set before the scope.",
+      "Inside the Brightmart Parallel For Each, write the line for one store. payload is one store's price list, payload.storeId holds the store and payload.prices the prices. vars.batchNo was set before the scope.",
     available: ['payload.storeId', 'sizeOf(payload.prices)', 'vars.batchNo', 'payload', 'correlationId'],
     level: ['DEBUG'],
     checks: [
@@ -493,7 +493,7 @@ export const SET_6 = [
     id: 'log-6030',
     kind: 'write',
     situation:
-      'Two Maplewood stores failed. The Parallel For Each raised MULE:COMPOSITE_ROUTING, and the On Error Continue puts the failed stores on a retry list. vars.failedStores holds their IDs as one text, such as "ST-12,ST-31", vars.failedCount the count and vars.batchNo the batch. Write the logger.',
+      'Two Brightmart stores failed. The Parallel For Each raised MULE:COMPOSITE_ROUTING, and the On Error Continue puts the failed stores on a retry list. vars.failedStores holds their IDs as one text, such as "ST-12,ST-31", vars.failedCount the count and vars.batchNo the batch. Write the logger.',
     available: ['vars.failedStores', 'vars.failedCount', 'vars.batchNo', 'error.errorType', 'payload', 'correlationId'],
     level: ['WARN'],
     checks: [
@@ -938,12 +938,12 @@ export const SET_6 = [
       'The caller got a rate, so the flow handled it: WARN. rateAgeSec shows how far behind the rate is, which matters more the longer the provider is down.',
   },
 
-  // ---------- lg-117 Quillstone Books: incident between two apps ----------
+  // ---------- lg-117 Brightmart: incident between two apps ----------
   {
     id: 'log-6056',
     kind: 'level',
     situation:
-      'During a Quillstone incident you find that 37 orders reached the Web Order Experience API but never reached the Order Process API. The Experience API answered 202 to each. What level should its line have when the call to the Process API fails and the order is dropped?',
+      'During a Brightmart incident you find that 37 orders reached the Web Order Experience API but never reached the Order Process API. The Experience API answered 202 to each. What level should its line have when the call to the Process API fails and the order is dropped?',
     answer: ['ERROR'],
     explain:
       'An order was lost and someone must act, so ERROR. Had this line existed at ERROR, an alert would have fired on the first lost order, not after 37 complaints.',
@@ -951,7 +951,7 @@ export const SET_6 = [
   {
     id: 'log-6057',
     kind: 'choice',
-    situation: 'A Quillstone customer complains about order WEB-55871. Which Splunk search finds every line of that request in both apps?',
+    situation: 'A Brightmart customer complains about order WEB-55871. Which Splunk search finds every line of that request in both apps?',
     options: [
       'index=mule "WEB-55871" (app=order-experience-api OR app=order-process-api)',
       'index=mule level=ERROR orderId=WEB-55871 earliest=-24h',
@@ -966,7 +966,7 @@ export const SET_6 = [
     id: 'log-6058',
     kind: 'multi',
     situation:
-      'You follow one Quillstone correlation ID. The Experience API has "Order received" and "Calling Order Process API" lines, then nothing. The Process API has no line with that ID. What can explain it?',
+      'You follow one Brightmart correlation ID. The Experience API has "Order received" and "Calling Order Process API" lines, then nothing. The Process API has no line with that ID. What can explain it?',
     options: [
       'The Process API never got the request, for example because of a network or gateway failure',
       'The Process API Listener ignores X-Correlation-ID unless the header name is sent in lower case',
@@ -981,7 +981,7 @@ export const SET_6 = [
   {
     id: 'log-6059',
     kind: 'multi',
-    situation: 'After the Quillstone incident, the team reviews the Experience API logger that comes after the Process API call:',
+    situation: 'After the Brightmart incident, the team reviews the Experience API logger that comes after the Process API call:',
     code: `<logger level="INFO" message='#["Order forwarded"]' />`,
     options: [
       'A complaint about one order cannot be matched to this line',
@@ -999,7 +999,7 @@ export const SET_6 = [
     id: 'log-6060',
     kind: 'write',
     situation:
-      'Write the Quillstone Experience API logger in the On Error Propagate for the call to the Order Process API, so the next incident is found at once. vars.orderId is set. The caller gets 502.',
+      'Write the Brightmart Experience API logger in the On Error Propagate for the call to the Order Process API, so the next incident is found at once. vars.orderId is set. The caller gets 502.',
     available: ['vars.orderId', 'error.errorType', 'error.description', 'payload', 'payload.customer.email', 'correlationId'],
     level: ['ERROR'],
     checks: [
@@ -1022,12 +1022,12 @@ export const SET_6 = [
       'An alert on this ERROR line finds the first lost order. The order ID matches complaints, and the error type tells you whether it was a timeout, a refused connection or a 500.',
   },
 
-  // ---------- lg-118 Fellstone Outfitters: Transform failures ----------
+  // ---------- lg-118 Brightmart: Transform failures ----------
   {
     id: 'log-6061',
     kind: 'level',
     situation:
-      'In the Fellstone Catalog API, a Transform Message fails with MULE:EXPRESSION because one product in a partner catalog update has the price "N/A". The flow answers 400 to the partner, who must fix the data.',
+      'In the Brightmart Catalog API, a Transform Message fails with MULE:EXPRESSION because one product in a partner catalog update has the price "N/A". The flow answers 400 to the partner, who must fix the data.',
     answer: ['WARN'],
     explain:
       "The partner's data was wrong and the flow answered with a 400, so WARN. Nobody on your team must act unless many partners start to fail.",
@@ -1036,12 +1036,12 @@ export const SET_6 = [
     id: 'log-6062',
     kind: 'choice',
     situation:
-      'The Fellstone mapping failed on the price of one product. Which error handler line best helps the partner and support fix the failed catalog update?',
+      'The Brightmart mapping failed on the price of one product. Which error handler line best helps the partner and support fix the failed catalog update?',
     options: [
-      'Catalog update rejected: price is not a number errorType=MULE:EXPRESSION sku=FS-4471 field=price partnerId=P-22 status=400 correlationId=7f3c2a',
+      'Catalog update rejected: price is not a number errorType=MULE:EXPRESSION sku=BM-4471 field=price partnerId=P-22 status=400 correlationId=7f3c2a',
       'Catalog update rejected errorType=MULE:EXPRESSION status=400 items=1200 correlationId=7f3c2a',
       'Catalog update rejected: price is not a number errorType=MULE:EXPRESSION field=price status=400 correlationId=7f3c2a',
-      'Catalog update rejected: price is not a number errorType=HTTP:BAD_REQUEST sku=FS-4471 field=price status=400 correlationId=7f3c2a',
+      'Catalog update rejected: price is not a number errorType=HTTP:BAD_REQUEST sku=BM-4471 field=price status=400 correlationId=7f3c2a',
     ],
     answer: 0,
     explain:
@@ -1050,7 +1050,7 @@ export const SET_6 = [
   {
     id: 'log-6063',
     kind: 'multi',
-    situation: 'In the Fellstone On Error Propagate for MULE:EXPRESSION, which answers 400:',
+    situation: 'In the Brightmart On Error Propagate for MULE:EXPRESSION, which answers 400:',
     code: '<logger level="ERROR" message="#[error.detailedDescription]" />',
     options: [
       'A DataWeave error can quote part of the input, which may hold personal data',
@@ -1068,7 +1068,7 @@ export const SET_6 = [
     id: 'log-6064',
     kind: 'write',
     situation:
-      'Write the Fellstone On Error Propagate logger for MULE:EXPRESSION. vars.sku holds the product being mapped, set in a For Each, and vars.partnerId the partner. The flow answers 400.',
+      'Write the Brightmart On Error Propagate logger for MULE:EXPRESSION. vars.sku holds the product being mapped, set in a For Each, and vars.partnerId the partner. The flow answers 400.',
     available: ['vars.sku', 'vars.partnerId', 'error.errorType', 'error.detailedDescription', 'payload', 'correlationId'],
     level: ['WARN'],
     checks: [
@@ -1094,7 +1094,7 @@ export const SET_6 = [
     id: 'log-6065',
     kind: 'write',
     situation:
-      'To find which value breaks the Fellstone mapping, the team adds a line before the Transform, used in the dev environment only. Write it as one JSON object on one line, with event, sku, priceType and correlationId. payload.sku holds the product, and typeOf(payload.price) as String gives the type of the price.',
+      'To find which value breaks the Brightmart mapping, the team adds a line before the Transform, used in the dev environment only. Write it as one JSON object on one line, with event, sku, priceType and correlationId. payload.sku holds the product, and typeOf(payload.price) as String gives the type of the price.',
     available: ['payload.sku', 'typeOf(payload.price) as String', 'payload', 'correlationId'],
     level: ['DEBUG'],
     checks: [
@@ -1202,12 +1202,12 @@ export const SET_6 = [
       'sampled: false tells the reader this count is exact, unlike the success lines. The error type is written as text, such as HTTP:TIMEOUT, so it is one searchable value.',
   },
 
-  // ---------- lg-120 Saltmarsh Outdoor: one order through four apps in Kibana ----------
+  // ---------- lg-120 Brightmart: one order through four apps in Kibana ----------
   {
     id: 'log-6071',
     kind: 'level',
     situation:
-      'The Saltmarsh Order Process API calls the Tax, Stock and Payment System APIs. At the end of each request it logs one line with the time each call took, such as taxMs=120 stockMs=340 payMs=610.',
+      'The Brightmart Order Process API calls the Tax, Stock and Payment System APIs. At the end of each request it logs one line with the time each call took, such as taxMs=120 stockMs=340 payMs=610.',
     answer: ['INFO'],
     explain:
       'One line per request with the timings is a normal event and very useful in production. When an order is slow, it shows at once which system took the time.',
@@ -1216,7 +1216,7 @@ export const SET_6 = [
     id: 'log-6072',
     kind: 'choice',
     situation:
-      'In Kibana, the other Saltmarsh apps log orderId, durationMs as a number, and correlationId. Which line from the Stock System API fits?',
+      'In Kibana, the other Brightmart apps log orderId, durationMs as a number, and correlationId. Which line from the Stock System API fits?',
     options: [
       '{"event":"Stock reserved","order_id":"SO-3381","corr":"7f3c2a","time":"340"}',
       '{"Event":"STOCK RESERVED","OrderID":"SO-3381","elapsed":"0.34s","CorrelationID":"7f3c2a"}',
@@ -1231,7 +1231,7 @@ export const SET_6 = [
     id: 'log-6073',
     kind: 'multi',
     situation:
-      'The Saltmarsh Order Process API calls the Tax, Stock and Payment System APIs. Which ways keep the same correlation ID in every app?',
+      'The Brightmart Order Process API calls the Tax, Stock and Payment System APIs. Which ways keep the same correlation ID in every app?',
     options: [
       'Set sendCorrelationId="ALWAYS" on the HTTP Request, so Mule sends the X-Correlation-ID header',
       'Each System API makes its own ID with uuid() and logs it next to the caller\'s orderId',
@@ -1247,7 +1247,7 @@ export const SET_6 = [
     id: 'log-6074',
     kind: 'write',
     situation:
-      'Write the Saltmarsh Order Process API last line as one JSON object on one line, with event, orderId, taxMs, stockMs, payMs, totalMs and correlationId. vars.timings holds tax, stock and pay times in ms, vars.totalMs the total and vars.orderId the order.',
+      'Write the Brightmart Order Process API last line as one JSON object on one line, with event, orderId, taxMs, stockMs, payMs, totalMs and correlationId. vars.timings holds tax, stock and pay times in ms, vars.totalMs the total and vars.orderId the order.',
     available: ['vars.orderId', 'vars.timings.tax', 'vars.timings.stock', 'vars.timings.pay', 'vars.totalMs', 'payload', 'correlationId'],
     level: ['INFO'],
     checks: [
@@ -1274,7 +1274,7 @@ export const SET_6 = [
     id: 'log-6075',
     kind: 'write',
     situation:
-      'In the Saltmarsh chain, the Payment System API call failed with HTTP:SERVICE_UNAVAILABLE after the stock was reserved. The flow releases the stock and answers 503. Write the line as one JSON object on one line, with event, orderId, target, errorType, error, next and correlationId.',
+      'In the Brightmart chain, the Payment System API call failed with HTTP:SERVICE_UNAVAILABLE after the stock was reserved. The flow releases the stock and answers 503. Write the line as one JSON object on one line, with event, orderId, target, errorType, error, next and correlationId.',
     available: [
       'vars.orderId',
       'error.errorType',

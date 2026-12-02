@@ -6,7 +6,7 @@ export default {
   tags: ['raml', 'api-design', 'paging', 'headers', 'response-headers', 'query-parameters', 'wholesale'],
   estMinutes: 15,
   description: `
-Pennine Office Supplies has a portal where business customers see their past orders, 20 per page. The portal team wants to show "Page 2 of 12", but the API only returns the orders on the current page. Today the portal asks for every order once to count them, which is slow for large customers.
+Brightmart has a portal where business customers see their past orders, 20 per page. The portal team wants to show "Page 2 of 12", but the API only returns the orders on the current page. Today the portal asks for every order once to count them, which is slow for large customers.
 
 The team agrees to keep the body a plain list, so existing callers do not break, and to send the total in a **response header**.
 

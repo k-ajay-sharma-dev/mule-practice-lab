@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'azure-blob', 'claim-check', 'last-modified', 'dates', 'filter', 'orderBy', 'product-data-hub', 'json'],
   estMinutes: 25,
   description: `
-Kestrel Home Supply runs a product data hub. Each GS1 style message arrives as a JSON file in Azure Blob Storage under \`inbound/<message type>/\`, with a small JMS notification that points to it. When the hub has loaded a file, it sets the blob metadata \`status\` to \`PROCESSED\`. When a load fails for good, it sets \`FAILED\`.
+Brightmart runs a product data hub. Each GS1 style message arrives as a JSON file in Azure Blob Storage under \`inbound/<message type>/\`, with a small JMS notification that points to it. When the hub has loaded a file, it sets the blob metadata \`status\` to \`PROCESSED\`. When a load fails for good, it sets \`FAILED\`.
 
 Sometimes a notification is lost, so a file is never loaded. A check runs every hour on a list of blobs and their metadata. Sort them out:
 

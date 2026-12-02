@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'queues', 'dlq', 'failure-queue', 'groupBy', 'pluck', 'minBy', 'reporting', 'product-data-hub', 'json'],
   estMinutes: 25,
   description: `
-Kestrel Home Supply runs a product data hub that reads GS1 style notifications from JMS queues. When a message fails for good, the hub moves it to a failure queue. A separate restart app checks that the database and blob storage are healthy, then republishes failed messages to their main queue.
+Brightmart runs a product data hub that reads GS1 style notifications from JMS queues. When a message fails for good, the hub moves it to a failure queue. A separate restart app checks that the database and blob storage are healthy, then republishes failed messages to their main queue.
 
 Before the restart app runs, a flow browses the failure queue and sends a plan to support, who decide what to republish and what to fix first.
 

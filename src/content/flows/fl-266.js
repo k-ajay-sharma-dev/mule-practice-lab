@@ -49,7 +49,7 @@ export default {
         expect: {
           files: { '/plan/ready/*': { count: 0 }, [`/plan/error/${ctlName}`]: { exists: true } },
           db: { file_set_log: { count: 1 } },
-          emails: [{ to: 'planning-support@larkfield.example', has: 'ALLOC_20261113_2.csv', count: 1 }],
+          emails: [{ to: 'planning-support@brightmart.example', has: 'ALLOC_20261113_2.csv', count: 1 }],
         },
       },
       {
@@ -104,7 +104,7 @@ export default {
                 otherwise: [
                   step('ftp-move', { sourcePath: '#[vars.ctlPath]', targetPath: '/plan/error', overwrite: 'true' }),
                   step('email-send', {
-                    toAddresses: 'planning-support@larkfield.example',
+                    toAddresses: 'planning-support@brightmart.example',
                     subject: '#["Allocation set " ++ vars.setName ++ " held back"]',
                     content: '#[vars.bad joinBy "\\n"]',
                     contentType: 'text/plain',
@@ -118,7 +118,7 @@ export default {
     ]),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, gets store allocations back from the planning platform. The platform writes the parts and then a control file to its **FTP server**, folder \`/plan/out/alloc\`. Each control line is \`<part>|<rows>|<MD5 of the part file>\`:
+Brightmart, a fictional retailer, gets store allocations back from the planning platform. The platform writes the parts and then a control file to its **FTP server**, folder \`/plan/out/alloc\`. Each control line is \`<part>|<rows>|<MD5 of the part file>\`:
 
 \`\`\`
 ALLOC_20261113_1.csv|2|712cab8c25ad6c202bbb8320848b0ed6
@@ -137,7 +137,7 @@ Two incidents:
 - Start when a control file appears. If its name is already in \`dbo.file_set_log\`, log a WARN, move it to \`/plan/duplicate\` and stop.
 - For each part: read it as text, work out its MD5 and its row count, and compare both with the control line.
 - All parts good: move them, then the control file, to \`/plan/ready\`, and insert the set as \`RELEASED\`.
-- Any part bad: release nothing, move the control file to \`/plan/error\`, and email \`planning-support@larkfield.example\` a line per bad part.
+- Any part bad: release nothing, move the control file to \`/plan/error\`, and email \`planning-support@brightmart.example\` a line per bad part.
 
 **Facts**
 - Control files match \`ALLOC_*.ctl\`. The parts are in the same folder.

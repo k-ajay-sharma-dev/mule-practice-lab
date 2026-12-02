@@ -8,7 +8,7 @@ export default {
   investigation: {
     logs: [
       { text: "2026-11-18 11:00:00 INFO  [order-alert] Sending alert body=#[payload]", relevant: true, why: "The alert includes the whole payload." },
-      { text: "2026-11-18 11:00:00 INFO  [order-alert] Recipients=integration-alerts@marrow.example.com (64 members)", relevant: true, why: "A large list receives it." },
+      { text: "2026-11-18 11:00:00 INFO  [order-alert] Recipients=integration-alerts@brightmart.example.com (64 members)", relevant: true, why: "A large list receives it." },
       { text: "2026-11-18 11:30:00 WARN  [privacy] Personal data found in alert emails", relevant: true, why: "Privacy flagged it." },
       { text: "2026-11-18 11:31:00 INFO  [order-alert] Alerts sent today=212", relevant: true, why: "Many emails already went out." },
       { text: "2026-11-18 23:59:00 INFO  [order-alert] GET /health 200", relevant: false },
@@ -87,7 +87,7 @@ export default {
 These lines are illustrative and were written for this scenario. Real log formats differ.
 \`\`\`
 2026-11-18 11:00:00 INFO  [order-alert] Sending alert body=#[payload]
-2026-11-18 11:00:00 INFO  [order-alert] Recipients=integration-alerts@marrow.example.com (64 members)
+2026-11-18 11:00:00 INFO  [order-alert] Recipients=integration-alerts@brightmart.example.com (64 members)
 2026-11-18 11:30:00 WARN  [privacy] Personal data found in alert emails
 2026-11-18 11:31:00 INFO  [order-alert] Alerts sent today=212
 \`\`\`

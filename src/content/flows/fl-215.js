@@ -94,7 +94,7 @@ export default {
     ]),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, creates purchase orders from the planning platform's plans. Each planning run writes one JSON file to Larkfield's **SFTP server**, folder \`/plan/po\`:
+Brightmart, a fictional retailer, creates purchase orders from the planning platform's plans. Each planning run writes one JSON file to Brightmart's **SFTP server**, folder \`/plan/po\`:
 
 \`\`\`json
 { "run_id": "R2210",

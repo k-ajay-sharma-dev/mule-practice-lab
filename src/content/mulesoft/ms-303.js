@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-Brindle Outdoor sends item messages that Mule loads into Oracle staging tables for the merchandising system: one header row per item and child rows for barcodes and attributes. Every row needs a technical key from a sequence, and child rows must carry the parent key. Today the flow calls NEXTVAL once per row in a For Each, and a 20,000 item file takes far too long.
+Brightmart sends item messages that Mule loads into Oracle staging tables for the merchandising system: one header row per item and child rows for barcodes and attributes. Every row needs a technical key from a sequence, and child rows must carry the parent key. Today the flow calls NEXTVAL once per row in a For Each, and a 20,000 item file takes far too long.
 
 **Questions**
 1. How do you get keys for many rows without one call per row?

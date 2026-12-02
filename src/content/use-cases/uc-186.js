@@ -92,7 +92,7 @@ export default {
     },
   },
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, keeps sales, stock and plans in one retail **SQL Server**, in an **Always On availability group** with a readable secondary. The store tills write to the primary all night, because some stores trade late.
+Brightmart, a fictional retailer, keeps sales, stock and plans in one retail **SQL Server**, in an **Always On availability group** with a readable secondary. The store tills write to the primary all night, because some stores trade late.
 
 Each night the integration sends sales and stock to the planning platform as files on **its FTP server**, and loads the replenishment plans that come back. You are asked to design the SQL Server side of it.
 

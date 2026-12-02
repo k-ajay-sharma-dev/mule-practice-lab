@@ -62,9 +62,9 @@ export default {
     ]),
   ),
   description: `
-Marrow & Pine Home, a fictional homewares retailer, gets return authorisations from a supplier. The supplier will not send files anywhere: it puts them on **its own FTP server**, folder \`/returns/out\`, named \`RET_<supplier>_<date>_<n>.csv\`. It also keeps a \`readme.txt\` there.
+Brightmart, a fictional retailer, gets return authorisations from a supplier. The supplier will not send files anywhere: it puts them on **its own FTP server**, folder \`/returns/out\`, named \`RET_<supplier>_<date>_<n>.csv\`. It also keeps a \`readme.txt\` there.
 
-Marrow & Pine's returns application reads files from a local folder, \`/data/returns/landing\`. The supplier asks that collected files be **deleted** from its server.
+Brightmart's returns application reads files from a local folder, \`/data/returns/landing\`. The supplier asks that collected files be **deleted** from its server.
 
 **Requirements**
 - Check the supplier's server every 15 minutes.

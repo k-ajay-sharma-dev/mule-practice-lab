@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Brindle Outdoor must connect to the planning platform's SFTP server with key based login. The first draft of the app packs the private key in the project, has no known hosts file, and keeps the passphrase in a plain property.
+Brightmart must connect to the planning platform's SFTP server with key based login. The first draft of the app packs the private key in the project, has no known hosts file, and keeps the passphrase in a plain property.
 
 **Questions**
 1. How does key based SFTP login work?

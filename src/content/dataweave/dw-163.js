@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'azure-blob', 'blob-metadata', 'claim-check', 'reduce', 'regex', 'dw::core::URL', 'product-data-hub', 'json'],
   estMinutes: 30,
   description: `
-Kestrel Home Supply runs a product data hub. When the hub has loaded a GS1 style file from Azure Blob Storage, it marks the blob processed by writing metadata. Setting blob metadata replaces all of the existing metadata, so the hub must send the sender's metadata back together with its own.
+Brightmart runs a product data hub. When the hub has loaded a GS1 style file from Azure Blob Storage, it marks the blob processed by writing metadata. Setting blob metadata replaces all of the existing metadata, so the hub must send the sender's metadata back together with its own.
 
 Metadata names must be valid C# identifiers and are not case sensitive, and the values travel as HTTP headers. The team uses these rules:
 

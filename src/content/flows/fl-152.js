@@ -73,7 +73,7 @@ export default {
     ]),
   ),
   description: `
-Kestrel Office Supplies, a fictional wholesaler, receives every order on one ActiveMQ queue, \`ORDERS.IN\`. Each message carries a \`channel\`:
+Brightmart, a fictional retailer, receives every order on one ActiveMQ queue, \`ORDERS.IN\`. Each message carries a \`channel\`:
 
 \`{ "orderId": "SO-50021", "channel": "B2B", "customerId": "C-20871", "total": 412.5 }\`
 

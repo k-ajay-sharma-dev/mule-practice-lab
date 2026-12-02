@@ -50,7 +50,7 @@ export default {
     },
   },
   description: `
-Larkfield Grocers, a fictional grocery chain, lets the planning platform pull items, stores and stock from the retail **SQL Server** through APIs, page by page. Store managers' reports read the same data.
+Brightmart, a fictional retailer, lets the planning platform pull items, stores and stock from the retail **SQL Server** through APIs, page by page. Store managers' reports read the same data.
 
 The APIs were set up with the smallest size and one replica each. At 02:00, when the platform starts its pulls, about half the calls were refused, and the platform's run started late.
 

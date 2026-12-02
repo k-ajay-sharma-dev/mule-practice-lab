@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-Brindle Outdoor receives weekly purchase plans from the planning platform as CSV files on an FTP server. A Mule app must pick each new file, load it into the ERP staging database, and move it to an archive folder. In test, some files are processed twice and one file was read while it was still arriving.
+Brightmart receives weekly purchase plans from the planning platform as CSV files on an FTP server. A Mule app must pick each new file, load it into the ERP staging database, and move it to an archive folder. In test, some files are processed twice and one file was read while it was still arriving.
 
 **Questions**
 1. Which connection settings matter?

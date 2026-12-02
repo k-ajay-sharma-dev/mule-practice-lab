@@ -15,7 +15,7 @@ export default {
   flowChecks: [
     { label: 'A Scheduler starts the export at 02:00', rule: { type: 'source', component: 'scheduler', where: { expression: '0 0 2' } } },
     { label: 'The export procedure runs before the run is recorded', rule: { type: 'before', first: 'db-stored-procedure', firstWhere: { sql: 'EXPORT_PKG.BUILD_STORE_FILE' }, then: 'db-insert', thenWhere: { sql: 'job_runs' } } },
-    { label: 'The report email to the planning team is sent in an Async scope', rule: { type: 'inside', component: 'email-send', within: 'async', where: { toAddresses: 'planning-team@larkfield.example' } } },
+    { label: 'The report email to the planning team is sent in an Async scope', rule: { type: 'inside', component: 'email-send', within: 'async', where: { toAddresses: 'planning-team@brightmart.example' } } },
     { label: 'The report goes out after the run is recorded', rule: { type: 'before', first: 'db-insert', then: 'async' } },
   ],
   simulation: {
@@ -25,7 +25,7 @@ export default {
         name: 'A normal night',
         about: 'The procedure builds 412 rows, the run is recorded as COMPLETED, and the planning team gets a report that says 412.',
         trigger: { schedule: {} },
-        expect: { noError: true, db: { job_runs: { has: [{ job_name: 'STORE_EXPORT', status: 'COMPLETED', row_count: 412 }] } }, emails: [{ to: 'planning-team@larkfield.example', count: 1, has: '412' }] },
+        expect: { noError: true, db: { job_runs: { has: [{ job_name: 'STORE_EXPORT', status: 'COMPLETED', row_count: 412 }] } }, emails: [{ to: 'planning-team@brightmart.example', count: 1, has: '412' }] },
       },
       {
         name: 'The mail server is down',
@@ -39,7 +39,7 @@ export default {
         about: 'The procedure fails. No report goes to the planning team, because there is nothing to report, and an ERROR is logged.',
         trigger: { schedule: {} },
         overrides: { systems: { db: { failWhen: [{ match: 'BUILD_STORE_FILE', fault: 'QUERY_EXECUTION', description: 'ORA-01555: snapshot too old' }] } } },
-        expect: { emails: [{ to: 'planning-team@larkfield.example', count: 0 }], logs: [{ level: 'ERROR' }], db: { job_runs: { count: 0 } } },
+        expect: { emails: [{ to: 'planning-team@brightmart.example', count: 0 }], logs: [{ level: 'ERROR' }], db: { job_runs: { count: 0 } } },
       },
     ],
   },
@@ -57,7 +57,7 @@ export default {
         }),
         scope('async', {}, [
           step('email-send', {
-            toAddresses: 'planning-team@larkfield.example',
+            toAddresses: 'planning-team@brightmart.example',
             subject: '#["Store export completed: " ++ (vars.built.p_rows as String) ++ " stores"]',
             content: '#["The nightly store export finished at " ++ (now() as String {format: "HH:mm"}) ++ " with " ++ (vars.built.p_rows as String) ++ " stores."]',
           }),
@@ -67,9 +67,9 @@ export default {
     ),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, builds a store master file for the planning platform every night. The Oracle procedure \`EXPORT_PKG.BUILD_STORE_FILE(p_rows OUT NUMBER)\` builds it and returns the number of stores. Each run is recorded in \`job_runs\` (\`job_name\`, \`status\`, \`row_count\`).
+Brightmart, a fictional retailer, builds a store master file for the planning platform every night. The Oracle procedure \`EXPORT_PKG.BUILD_STORE_FILE(p_rows OUT NUMBER)\` builds it and returns the number of stores. Each run is recorded in \`job_runs\` (\`job_name\`, \`status\`, \`row_count\`).
 
-The planning team wants a short email each morning saying the export worked and how many stores it held. They read \`planning-team@larkfield.example\`.
+The planning team wants a short email each morning saying the export worked and how many stores it held. They read \`planning-team@brightmart.example\`.
 
 Last month the mail relay was down for maintenance one night. The export had worked, but the email step failed the whole job, and support reran an export that was already done.
 
@@ -104,7 +104,7 @@ Last month the mail relay was down for maintenance one night. The export had wor
 1. **Scheduler** cron \`0 0 2 * * ?\`.
 2. **Database Stored Procedure** \`{ call EXPORT_PKG.BUILD_STORE_FILE(:p_rows) }\` with \`p_rows\` as an output parameter, Target \`built\`.
 3. **Database Insert** into \`job_runs\`.
-4. **Async**: **Email Send** to \`planning-team@larkfield.example\`, with the count in the subject and the body.
+4. **Async**: **Email Send** to \`planning-team@brightmart.example\`, with the count in the subject and the body.
 5. **On Error Continue** (ANY): ERROR log.
 
 **Who hears about a failure?** The ERROR log feeds the monitoring alert. A failure email to support is fine as well, also in an Async scope.

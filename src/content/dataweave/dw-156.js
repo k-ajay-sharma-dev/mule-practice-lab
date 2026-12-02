@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'queues', 'splitting', 'filter', 'map', 'sum', 'ordering-key', 'retail', 'json'],
   estMinutes: 18,
   description: `
-Pellmark Garden Supplies receives one JSON batch of web orders each night. The integration used to send the whole batch to the ERP in one call, and one bad order failed all of them. The new design publishes one queue message per order, so each order succeeds or fails on its own.
+Brightmart receives one JSON batch of web orders each night. The integration used to send the whole batch to the ERP in one call, and one bad order failed all of them. The new design publishes one queue message per order, so each order succeeds or fails on its own.
 
 Rules:
 

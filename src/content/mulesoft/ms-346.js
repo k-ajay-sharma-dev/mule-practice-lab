@@ -81,7 +81,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers gets store order plans from the planning platform and publishes one file per region to an Azure File Share. Store back office systems read the files over SMB in the early morning. Twice this month a store ordered from half a file, and once the nightly write failed because "the file is in use".
+Brightmart gets store order plans from the planning platform and publishes one file per region to an Azure File Share. Store back office systems read the files over SMB in the early morning. Twice this month a store ordered from half a file, and once the nightly write failed because "the file is in use".
 
 **Questions**
 1. What goes wrong when you overwrite a file that readers have open?

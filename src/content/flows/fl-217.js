@@ -83,7 +83,7 @@ export default {
     ]),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, sends the planning platform a year of sales history to train its forecasts. Every Monday a weekly history file lands on Brindle's **SFTP server**, folder \`/history/in\`, named \`SALES_HIST_<week>.csv\`. A file holds **about 5 million rows**:
+Brightmart, a fictional retailer, sends the planning platform a year of sales history to train its forecasts. Every Monday a weekly history file lands on Brightmart's **SFTP server**, folder \`/history/in\`, named \`SALES_HIST_<week>.csv\`. A file holds **about 5 million rows**:
 
 \`\`\`
 business_date,store,sku,units,net_sales

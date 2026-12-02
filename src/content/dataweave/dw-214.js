@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'large-files', 'parallel', 'planning-platform', 'reduce', 'json'],
   estMinutes: 30,
   description: `
-Larkfield Grocers gets a nightly plan from the planning platform as several part files of very different sizes. Three workers each stream one part at a time into Oracle staging. The parts were handed out in name order, so one worker got far more megabytes than the others and finished an hour after the others. The load window is tight.
+Brightmart gets a nightly plan from the planning platform as several part files of very different sizes. Three workers each stream one part at a time into Oracle staging. The parts were handed out in name order, so one worker got far more megabytes than the others and finished an hour after the others. The load window is tight.
 
 \`payload.parts\` lists the parts: \`name\` and \`sizeMb\`. \`vars.workers\` is the number of workers. \`vars.maxPartMb\` is the largest part one worker may take, set by its temp disk.
 

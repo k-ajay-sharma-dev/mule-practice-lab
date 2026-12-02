@@ -9,7 +9,7 @@ export default {
   estMinutes: 10,
   quiz: fromLogging(["log-4006","log-4007","log-4008","log-4009","log-4010"]),
   description: `
-The Price API of Kestrel Home Goods keeps product prices in an Object Store cache and reads the database only on a miss. Log the cache so it helps without flooding the log.
+The Price API of Brightmart keeps product prices in an Object Store cache and reads the database only on a miss. Log the cache so it helps without flooding the log.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

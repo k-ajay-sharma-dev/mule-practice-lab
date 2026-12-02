@@ -151,7 +151,7 @@ export default {
           inputParameters: '#[{ jobId: vars.jobId, messageId: vars.note.messageId }]',
           target: 'started',
         }),
-        step('azure-download-blob', { container: 'fenwick-inbound', fileName: '#[vars.note.blobName]' }),
+        step('azure-download-blob', { container: 'brightmart-inbound', fileName: '#[vars.note.blobName]' }),
         step('set-variable', { variableName: 'doc', value: '#[payload]' }),
         step('db-select', {
           database: 'Oracle',
@@ -204,7 +204,7 @@ export default {
         step('jms-publish', { destination: 'INV.ACK', persistentDelivery: 'true' }),
         scope('async', {}, [
           step('email-send', {
-            toAddresses: 'inventory-support@fenwick.example',
+            toAddresses: 'inventory-support@brightmart.example',
             subject: '#["InventoryTransaction " ++ vars.note.messageId ++ " processed"]',
             content: '#["Accepted " ++ (sizeOf(vars.good) as String) ++ ", rejected " ++ (sizeOf(vars.bad) as String) ++ ". Job " ++ vars.jobId]',
           }),
@@ -231,9 +231,9 @@ export default {
     { type: 'db-update', flow: 'inv-process', why: 'The FAILED status on inbound_messages helps support, but the job log row and the failure queue already record the failure.' },
   ],
   description: `
-Fenwick Supply, a fictional builders' merchant, receives inventory transactions (stock adjustments from its distribution centres) through the planning platform. You build both halves of the inbound adapter.
+Brightmart, a fictional retailer, receives inventory transactions (stock adjustments from its distribution centres) through the planning platform. You build both halves of the inbound adapter.
 
-**The notification.** A small JMS message on \`INV.NOTIFY\` points at a JSON document in Azure Blob Storage, container \`fenwick-inbound\`:
+**The notification.** A small JMS message on \`INV.NOTIFY\` points at a JSON document in Azure Blob Storage, container \`brightmart-inbound\`:
 \`{ "messageId", "messageType": "InventoryTransaction", "blobName" }\`
 
 **The document.** \`{ "senderDocId": "FX-ADJ-20261113-07", "lines": [ { "lineNo", "sku", "location", "qty" } ] }\`
@@ -257,7 +257,7 @@ Fenwick Supply, a fictional builders' merchant, receives inventory transactions 
 - Translate each location through the code map. Reject lines with an unknown location (\`UNKNOWN_LOCATION\`) or a negative quantity (\`NEGATIVE_QTY\`).
 - In one transaction: bulk insert the rejects, MERGE the good lines into staging (the sender may resend a corrected document), and mark the message \`PROCESSED\` with its sender document ID.
 - Mark the job \`COMPLETED\` with both counts, then send the final ACK \`{ messageId, senderDocId, status, accepted, rejected }\`, status \`PROCESSED\` or \`PROCESSED_WITH_ERRORS\`.
-- Email \`inventory-support@fenwick.example\` a summary. A mail problem must never fail or slow the load.
+- Email \`inventory-support@brightmart.example\` a summary. A mail problem must never fail or slow the load.
 - Any other failure: mark the job \`FAILED\` and put the notification on \`INV.FAILED\`, where the restart app picks it up. No final ACK.
 
 **Facts**

@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'azure-blob', 'blob-naming', 'dates', 'format', 'strings', 'map', 'json'],
   estMinutes: 10,
   description: `
-Orchard Lane Foods writes nightly exports from several systems to one Azure Blob Storage container called \`nightly-exports\`. To keep the container tidy and cheap to list, each blob name starts with the system and the date:
+Brightmart writes nightly exports from several systems to one Azure Blob Storage container called \`nightly-exports\`. To keep the container tidy and cheap to list, each blob name starts with the system and the date:
 
 \`<system>/<yyyy>/<MM>/<dd>/<file name>\`
 

@@ -60,13 +60,13 @@ export default {
         about: 'The platform says LOADED but only 2 rows. That is a lost row, so the log says MISMATCH and support is emailed.',
         trigger: { file: { path: ackPath } },
         overrides: { systems: { files: { [ackPath]: ack('LOADED', 2) } } },
-        expect: { db: { file_send_log: { has: [{ file_name: sent, status: 'MISMATCH' }] } }, emails: [{ to: 'planning-support@brindle.example', has: sent, count: 1 }] },
+        expect: { db: { file_send_log: { has: [{ file_name: sent, status: 'MISMATCH' }] } }, emails: [{ to: 'planning-support@brightmart.example', has: sent, count: 1 }] },
       },
       {
         name: 'No ACK after two hours',
         about: 'The 07:30 file is still SENT at 10:00. Support is emailed about it. The file acknowledged yesterday is not mentioned.',
         trigger: { schedule: { flow: 'ack-overdue' } },
-        expect: { emails: [{ to: 'planning-support@brindle.example', has: sent, count: 1 }] },
+        expect: { emails: [{ to: 'planning-support@brightmart.example', has: sent, count: 1 }] },
       },
     ],
   },
@@ -107,7 +107,7 @@ export default {
           route({ expression: '#[not isEmpty(vars.sent)]' }, [
             step('db-update', { database: 'SQL Server', sql: "UPDATE dbo.file_send_log SET status = 'MISMATCH' WHERE file_name = :fileName", inputParameters: '#[{ fileName: vars.ack.file_name }]' }),
             step('email-send', {
-              toAddresses: 'planning-support@brindle.example',
+              toAddresses: 'planning-support@brightmart.example',
               subject: 'Sales file not fully loaded by the planning platform',
               content: '#[vars.ack.file_name ++ ": sent " ++ (vars.sent[0].row_count as String) ++ " rows, platform says " ++ vars.ack.status ++ " " ++ vars.ack.rows_loaded]',
               contentType: 'text/plain',
@@ -124,7 +124,7 @@ export default {
       router('choice', {}, [
         route({ expression: '#[not isEmpty(payload)]' }, [
           step('email-send', {
-            toAddresses: 'planning-support@brindle.example',
+            toAddresses: 'planning-support@brightmart.example',
             subject: 'Sales files with no ACK after two hours',
             content: '#[(payload map ((f) -> f.file_name ++ " sent at " ++ f.sent_at)) joinBy "\\n"]',
             contentType: 'text/plain',
@@ -134,7 +134,7 @@ export default {
     ]),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, sends yesterday's store sales to the planning platform each night. The platform reads \`SALES_<yyyyMMddHHmm>.csv\` from its **FTP server**, folder \`/inbound/sales\`, and ignores \`.tmp\` files.
+Brightmart, a fictional retailer, sends yesterday's store sales to the planning platform each night. The platform reads \`SALES_<yyyyMMddHHmm>.csv\` from its **FTP server**, folder \`/inbound/sales\`, and ignores \`.tmp\` files.
 
 After loading a file the platform writes an acknowledgement to \`/outbound/ack\`, named \`ACK_<data file name>\`:
 
@@ -147,7 +147,7 @@ SQL Server tables:
 - \`dbo.daily_sales\` (\`sale_id\`, \`business_date\`, \`store\`, \`sku\`, \`units\`, \`sent_file\`). \`sent_file\` is null until the row is sent.
 - \`dbo.file_send_log\` (\`file_name\` key, \`row_count\`, \`status\`, \`sent_at\` as UTC text).
 
-Twice last quarter the platform dropped rows during a load and still wrote \`LOADED\`. Once it wrote no ACK at all, and nobody noticed for two days. Support is \`planning-support@brindle.example\`.
+Twice last quarter the platform dropped rows during a load and still wrote \`LOADED\`. Once it wrote no ACK at all, and nobody noticed for two days. Support is \`planning-support@brightmart.example\`.
 
 **Requirements**
 - Send unsent sales at 02:00 under a \`.tmp\` name and rename. Then, together, log the file as \`SENT\` with its row count and mark the sales with the file name.

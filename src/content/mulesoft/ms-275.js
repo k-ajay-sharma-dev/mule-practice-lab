@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers sends daily sales and inventory files to the planning platform over SFTP, and reads order plans that come back. Twice last month the planning platform loaded a sales file that was cut short, and once Mule read a plan file that was still uploading.
+Brightmart sends daily sales and inventory files to the planning platform over SFTP, and reads order plans that come back. Twice last month the planning platform loaded a sales file that was cut short, and once Mule read a plan file that was still uploading.
 
 **Questions**
 1. Why do half written files happen on SFTP?

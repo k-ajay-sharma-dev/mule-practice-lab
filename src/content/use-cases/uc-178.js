@@ -71,7 +71,7 @@ export default {
     },
   },
   description: `
-Marrow & Pine Home, a fictional homewares retailer, raises purchase orders from the planning platform's plans. The platform writes PO files to **its FTP server**; each line must be created in the **merchandising ERP** through its API.
+Brightmart, a fictional retailer, raises purchase orders from the planning platform's plans. The platform writes PO files to **its FTP server**; each line must be created in the **merchandising ERP** through its API.
 
 The ERP team allows **20 calls a second** and no more. The first design read a file and created the lines straight away. Right after a planning run it called the ERP far faster than that, got refused, and failed whole files.
 

@@ -66,7 +66,7 @@ export default {
     },
   },
   description: `
-Fenwick Sports, a fictional sports retailer, lets store staff request stock from other stores in the **store app**. Requests are stored in the retail **SQL Server**, which runs in an **Always On availability group** of two nodes. The app reaches it through the group's **listener**.
+Brightmart, a fictional retailer, lets store staff request stock from other stores in the **store app**. Requests are stored in the retail **SQL Server**, which runs in an **Always On availability group** of two nodes. The app reaches it through the group's **listener**.
 
 The first design wrote each request to SQL Server while the store app waited. During a failover the app showed errors for two minutes, and staff sent the same request again and again.
 

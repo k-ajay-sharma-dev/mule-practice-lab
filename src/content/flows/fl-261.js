@@ -45,7 +45,7 @@ export default {
     ]),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, produces a nightly sales export for the planning platform loader. The export lands in \`/exports/out\` as \`SALES_EXPORT_<date>.csv\`, about **1.2 GB**.
+Brightmart, a fictional retailer, produces a nightly sales export for the planning platform loader. The export lands in \`/exports/out\` as \`SALES_EXPORT_<date>.csv\`, about **1.2 GB**.
 
 A developer first published the whole file as one message on the JMS queue \`sales.export.ready\`. The broker refused messages that large. Splitting the file into thousands of messages filled the broker's disk on the first night.
 

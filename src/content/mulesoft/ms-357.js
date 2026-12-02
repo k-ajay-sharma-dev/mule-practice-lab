@@ -79,7 +79,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers' product data hub loads several large nightly files into Oracle staging. A new architect suggests replacing the batch jobs with one JMS message per record, so the load can scale across workers. The team asks you to compare the two before anything changes.
+Brightmart's product data hub loads several large nightly files into Oracle staging. A new architect suggests replacing the batch jobs with one JMS message per record, so the load can scale across workers. The team asks you to compare the two before anything changes.
 
 **Questions**
 1. What does a batch job give you that per record messages do not?

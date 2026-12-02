@@ -58,7 +58,7 @@ export default {
     ),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, sends daily store sales to the planning platform, which forecasts demand and plans replenishment. Each night the point of sale system writes one CSV a store to an **Azure File Share**. The share is mounted over SMB on the integration host at \`/mnt/scm-share\`, so Mule sees it as a local folder.
+Brightmart, a fictional retailer, sends daily store sales to the planning platform, which forecasts demand and plans replenishment. Each night the point of sale system writes one CSV a store to an **Azure File Share**. The share is mounted over SMB on the integration host at \`/mnt/scm-share\`, so Mule sees it as a local folder.
 
 A file looks like \`SALES_0412_20261112.csv\`:
 

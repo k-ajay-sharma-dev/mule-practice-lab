@@ -8,19 +8,19 @@ export default {
   quiz: [
     {
       type: 'single',
-      prompt: 'Alerts go out with From: alerts@brindle.example through a cloud service that uses bounces@mailsvc.example as the envelope sender. The brindle.example SPF record does not list the service, yet receivers report SPF pass. How?',
+      prompt: 'Alerts go out with From: alerts@brightmart.example through a cloud service that uses bounces@mailsvc.example as the envelope sender. The brightmart.example SPF record does not list the service, yet receivers report SPF pass. How?',
       options: [
         'SPF checks the envelope sender domain, and the mailsvc.example record lists the service',
-        'SPF checks the From header domain, and receivers still cached an older brindle.example record',
+        'SPF checks the From header domain, and receivers still cached an older brightmart.example record',
         'SPF counts as passed whenever the mail also carries a valid DKIM signature',
         'SPF checks the reverse DNS name of the sending IP, which ends in a trusted domain',
       ],
       answer: 0,
-      explain: 'SPF checks whether the sending IP is listed in a DNS TXT record of the envelope sender domain, from MAIL FROM, which can differ from the From header people see. Here that is mailsvc.example, so SPF passes, but it says nothing about brindle.example. SPF and DKIM are separate checks, and reverse DNS is not part of SPF.',
+      explain: 'SPF checks whether the sending IP is listed in a DNS TXT record of the envelope sender domain, from MAIL FROM, which can differ from the From header people see. Here that is mailsvc.example, so SPF passes, but it says nothing about brightmart.example. SPF and DKIM are separate checks, and reverse DNS is not part of SPF.',
     },
     {
       type: 'single',
-      prompt: 'The cloud service signs each alert with DKIM for brindle.example. An outbound gateway then adds a legal footer to the body. Receivers now report DKIM fail. Why?',
+      prompt: 'The cloud service signs each alert with DKIM for brightmart.example. An outbound gateway then adds a legal footer to the body. Receivers now report DKIM fail. Why?',
       options: [
         'DKIM signs only the headers, so the fail must come from a missing key in DNS',
         'The signature covers a hash of the body, so the footer added after signing breaks it',
@@ -32,27 +32,27 @@ export default {
     },
     {
       type: 'single',
-      prompt: 'A mail has From: alerts@brindle.example. SPF passes for bounces.mailsvc.example and DKIM passes with d=mailsvc.example. brindle.example publishes a DMARC policy of p=reject. What happens?',
+      prompt: 'A mail has From: alerts@brightmart.example. SPF passes for bounces.mailsvc.example and DKIM passes with d=mailsvc.example. brightmart.example publishes a DMARC policy of p=reject. What happens?',
       options: [
         'DMARC passes, since one passing check, SPF or DKIM, is enough for it',
         'DMARC passes on DKIM, since alignment applies to the SPF check only',
-        'DMARC fails, since neither passing domain aligns with brindle.example',
-        'DMARC is skipped, since p=reject covers only mail from brindle.example IPs',
+        'DMARC fails, since neither passing domain aligns with brightmart.example',
+        'DMARC is skipped, since p=reject covers only mail from brightmart.example IPs',
       ],
       answer: 2,
-      explain: 'DMARC needs SPF or DKIM to pass with a domain that aligns with the From header domain. Both checks passed, but for mailsvc.example, so DMARC fails and the policy asks receivers to reject the mail. Alignment applies to both checks. The policy is about the From domain, not the sending IPs. The fix is DKIM signing with d=brindle.example or an aligned envelope sender.',
+      explain: 'DMARC needs SPF or DKIM to pass with a domain that aligns with the From header domain. Both checks passed, but for mailsvc.example, so DMARC fails and the policy asks receivers to reject the mail. Alignment applies to both checks. The policy is about the From domain, not the sending IPs. The fix is DKIM signing with d=brightmart.example or an aligned envelope sender.',
     },
     {
       type: 'single',
-      prompt: 'A Mule app sends through a cloud mail service with From: alerts@brindle.example. Receivers mark it as spam. The service IPs are not in the brindle.example SPF record. What is the fix?',
+      prompt: 'A Mule app sends through a cloud mail service with From: alerts@brightmart.example. Receivers mark it as spam. The service IPs are not in the brightmart.example SPF record. What is the fix?',
       options: [
         'Lower the sending rate so receivers learn to trust the service IPs',
-        'Have the domain owner add the service to SPF and set up DKIM for brindle.example',
-        'Set a Reply-To on brindle.example so receivers see a real mailbox behind the alerts',
+        'Have the domain owner add the service to SPF and set up DKIM for brightmart.example',
+        'Set a Reply-To on brightmart.example so receivers see a real mailbox behind the alerts',
         'Publish a DMARC policy of reject so receivers trust the domain more',
       ],
       answer: 1,
-      explain: 'DKIM signing for brindle.example on the service makes DMARC align. A reject policy would block these mails, not help them. DNS changes for the company domain belong to the mail or DNS team, not the integration team.',
+      explain: 'DKIM signing for brightmart.example on the service makes DMARC align. A reject policy would block these mails, not help them. DNS changes for the company domain belong to the mail or DNS team, not the integration team.',
     },
     {
       type: 'multi',
@@ -70,19 +70,19 @@ export default {
     },
     {
       type: 'single',
-      prompt: 'A burst of alerts from alerts@brindle.example got the domain marked as a spam source, and staff mail from brindle.example now lands in spam too. What keeps this from happening again?',
+      prompt: 'A burst of alerts from alerts@brightmart.example got the domain marked as a spam source, and staff mail from brightmart.example now lands in spam too. What keeps this from happening again?',
       options: [
-        'Give the alerts a different display name, such as Brindle Alerts, so receivers keep them apart',
-        'Spread the alerts across several From addresses on brindle.example to share the load',
-        'Set the brindle.example DMARC policy to p=none, so alerts are no longer judged by it',
-        'Send system mail from a subdomain such as notify.brindle.example, with its own SPF, DKIM and DMARC',
+        'Give the alerts a different display name, such as Brightmart Alerts, so receivers keep them apart',
+        'Spread the alerts across several From addresses on brightmart.example to share the load',
+        'Set the brightmart.example DMARC policy to p=none, so alerts are no longer judged by it',
+        'Send system mail from a subdomain such as notify.brightmart.example, with its own SPF, DKIM and DMARC',
       ],
       answer: 3,
-      explain: 'A subdomain separates the reputation and DMARC policy of system mail from people mail, so a problem in one does not hurt the other. It still needs its own SPF, DKIM and DMARC setup. Receivers rate the domain, not the display name or the local part, so new names or addresses on brindle.example share the same reputation. p=none only stops the policy from acting and does not change reputation.',
+      explain: 'A subdomain separates the reputation and DMARC policy of system mail from people mail, so a problem in one does not hurt the other. It still needs its own SPF, DKIM and DMARC setup. Receivers rate the domain, not the display name or the local part, so new names or addresses on brightmart.example share the same reputation. p=none only stops the policy from acting and does not change reputation.',
     },
   ],
   description: `
-Brindle Outdoor moved its Mule job reports and supplier notices from an internal relay to a cloud mail service. Since then some suppliers never receive notices, and internal users find reports in the spam folder. The mail team mentions SPF, DKIM and DMARC.
+Brightmart moved its Mule job reports and supplier notices from an internal relay to a cloud mail service. Since then some suppliers never receive notices, and internal users find reports in the spam folder. The mail team mentions SPF, DKIM and DMARC.
 
 **Questions**
 1. What do SPF, DKIM and DMARC each check?

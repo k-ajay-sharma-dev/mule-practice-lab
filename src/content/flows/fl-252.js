@@ -97,7 +97,7 @@ export default {
     ]),
   ),
   description: `
-Marrow & Pine Home, a fictional home furnishings retailer, sends the planning platform a weekly sales history. A file \`SALES_HIST_<week>.csv\` lands on a mounted share, folder \`/sales/hist/in\`, with about **6 million lines**. Each line has its own number:
+Brightmart, a fictional retailer, sends the planning platform a weekly sales history. A file \`SALES_HIST_<week>.csv\` lands on a mounted share, folder \`/sales/hist/in\`, with about **6 million lines**. Each line has its own number:
 
 \`\`\`
 line,store,sku,units

@@ -77,7 +77,7 @@ export default {
     ]),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, sends the day's store to store transfers to the planning platform at 23:30. The platform wants **one file per region** on its **FTP server**, folder \`/inbound/transfers\`, named \`TRANSFERS_<region>_<yyyyMMdd>.csv\`:
+Brightmart, a fictional retailer, sends the day's store to store transfers to the planning platform at 23:30. The platform wants **one file per region** on its **FTP server**, folder \`/inbound/transfers\`, named \`TRANSFERS_<region>_<yyyyMMdd>.csv\`:
 
 \`\`\`
 from_store,to_store,sku,qty

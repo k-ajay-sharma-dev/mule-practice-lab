@@ -81,7 +81,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers receives weekly replenishment plans from the planning platform. Mule loads them into a SQL Server \`PlanLine\` table keyed by store, item and week. A new plan version should update the line, a new key should insert it. The first version used a MERGE per row and took two hours. The second version, a set based MERGE, fails some nights with a duplicate row error, and once deleted all lines for stores that were not in a partial file.
+Brightmart receives weekly replenishment plans from the planning platform. Mule loads them into a SQL Server \`PlanLine\` table keyed by store, item and week. A new plan version should update the line, a new key should insert it. The first version used a MERGE per row and took two hours. The second version, a set based MERGE, fails some nights with a duplicate row error, and once deleted all lines for stores that were not in a partial file.
 
 **Questions**
 1. How should the plan rows reach the MERGE?

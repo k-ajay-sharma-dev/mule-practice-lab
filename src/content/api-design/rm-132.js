@@ -6,7 +6,7 @@ export default {
   tags: ['raml', 'api-design', 'data-types', 'recursive-types', 'trees', 'traits', 'query-parameters', 'retail'],
   estMinutes: 20,
   description: `
-Hearthstone Hardware sells DIY goods online. Its categories form a tree: **Tools** holds **Power tools**, which holds **Drills** and **Saws**. Some branches are two levels deep, others five.
+Brightmart sells DIY goods online. Its categories form a tree: **Tools** holds **Power tools**, which holds **Drills** and **Saws**. Some branches are two levels deep, others five.
 
 The old API had types \`Level1Category\`, \`Level2Category\` and \`Level3Category\`, and could not show a fourth level. The new contract uses one type that **refers to itself**: a \`Category\` can hold a list of \`Category\`. RAML allows this. Make the list optional, so a leaf can leave it out and end the tree.
 

@@ -62,7 +62,7 @@ export default {
     ]),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, loads every till transaction of the day into SQL Server for the planning platform's sales feed. The till system writes \`TILL_TXN_<date>.csv\` to the **SFTP server**, folder \`/tills/in\`. Before Christmas a file is about **3 GB**, around 40 million lines:
+Brightmart, a fictional retailer, loads every till transaction of the day into SQL Server for the planning platform's sales feed. The till system writes \`TILL_TXN_<date>.csv\` to the **SFTP server**, folder \`/tills/in\`. Before Christmas a file is about **3 GB**, around 40 million lines:
 
 \`\`\`
 txn_id,store,till,sku,qty,amount

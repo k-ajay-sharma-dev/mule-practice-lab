@@ -49,7 +49,7 @@ export default {
     ]),
   ),
   description: `
-Larchmont Bakeries, a fictional chain, closes each shop's tills at night. The till system publishes one message per shop to the Anypoint MQ queue \`till-batches\`:
+Brightmart, a fictional retailer, closes each shop's tills at night. The till system publishes one message per shop to the Anypoint MQ queue \`till-batches\`:
 
 \`{ "storeId": "ST-114", "businessDate": "2026-11-12", "sales": [ { "saleId", "sku", "qty", "amount" }, ... ] }\`
 

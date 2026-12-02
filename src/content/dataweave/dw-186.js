@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'oracle', 'ora-01795', 'in-list', 'divideBy', 'json'],
   estMinutes: 20,
   description: `
-Fenwick Supply looks up the status of many items in Oracle before a load. The flow built one query with all item IDs in an \`IN\` list, and large files fail with ORA-01795, because an \`IN\` list holds at most 1,000 expressions.
+Brightmart looks up the status of many items in Oracle before a load. The flow built one query with all item IDs in an \`IN\` list, and large files fail with ORA-01795, because an \`IN\` list holds at most 1,000 expressions.
 
 Build the queries in chunks:
 

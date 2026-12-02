@@ -45,9 +45,9 @@ export default {
     },
     {
       type: 'single',
-      prompt: 'A failed record alert contains: "Order 88123 for Jane Doe, jane@marrow.example, card ending 4242 failed." What should change?',
+      prompt: 'A failed record alert contains: "Order 88123 for Jane Doe, jane@brightmart.example, card ending 4242 failed." What should change?',
       options: [
-        'Mask the email as j***@marrow.example, and keep the name and card ending for support',
+        'Mask the email as j***@brightmart.example, and keep the name and card ending for support',
         'Keep the order number and the reason, and drop the customer fields',
         'Drop the card ending, since card data is regulated, and keep the name and email',
         'Keep the text, and send the alert only to the internal support group',
@@ -81,7 +81,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers sends alert emails from several Mule apps when jobs or records fail. Some alerts were sent for loads that later rolled back. During an outage the team got hundreds of mails. An audit found customer names and email addresses in old alerts kept in personal mailboxes.
+Brightmart sends alert emails from several Mule apps when jobs or records fail. Some alerts were sent for loads that later rolled back. During an outage the team got hundreds of mails. An audit found customer names and email addresses in old alerts kept in personal mailboxes.
 
 **Questions**
 1. Why did alerts go out for work that rolled back, and how does an outbox fix it?
@@ -110,7 +110,7 @@ Larkfield Grocers sends alert emails from several Mule apps when jobs or records
 
 **2. The outbox.** The table holds an ID, mail type, recipient group, template data, a dedupe key with a unique constraint, status, attempts, next try time and last error. A sender flow on a scheduler claims NEW rows, for example with \`FOR UPDATE SKIP LOCKED\` in Oracle, sends them, and marks them SENT. Temporary failures set a later next try time. After a limit, rows go to FAILED and raise an alert in monitoring. Recipients are groups resolved at send time, not personal addresses in each row.
 
-**3. Alert content.** Include the app, environment, job or run ID, record keys, an error code, a short safe reason, a count and a link to the job log or report. Leave out names, contact details, payment data and raw error texts that may echo record values. Use example domains such as \`marrow.example\` in tests.
+**3. Alert content.** Include the app, environment, job or run ID, record keys, an error code, a short safe reason, a count and a link to the job log or report. Leave out names, contact details, payment data and raw error texts that may echo record values. Use example domains such as \`brightmart.example\` in tests.
 
 **4. Alert storms.** Use the dedupe key with a time window, such as job plus error code per 15 minutes, so repeats update a count instead of creating rows. Send one alert with the count, and a recovery mail when the job works again.
 `,

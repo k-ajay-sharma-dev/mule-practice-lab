@@ -7,9 +7,9 @@ export default {
   estMinutes: 30,
   investigation: {
     logs: [
-      { text: "2026-11-18 20:00:00 INFO  [ops] DNS sftp.brindle.example now points to the new server (TTL 86400)", relevant: true, why: "The name moved in the evening, and resolvers may keep the old address for up to a day." },
+      { text: "2026-11-18 20:00:00 INFO  [ops] DNS sftp.brightmart.example now points to the new server (TTL 86400)", relevant: true, why: "The name moved in the evening, and resolvers may keep the old address for up to a day." },
       { text: "2026-11-18 20:05:00 INFO  [old-sftp] partnerx: upload /in/orders_X_2001.csv (1.2 MB)", relevant: true, why: "Partner X still writes to the old server." },
-      { text: "2026-11-18 20:10:00 INFO  [order-in] Poll sftp.brindle.example /in found=0", relevant: true, why: "Mule now reads only the new server, so it never sees the file." },
+      { text: "2026-11-18 20:10:00 INFO  [order-in] Poll sftp.brightmart.example /in found=0", relevant: true, why: "Mule now reads only the new server, so it never sees the file." },
       { text: "2026-11-18 20:15:00 INFO  [new-sftp] partnery: upload /in/orders_Y_5530.csv (0.4 MB)", relevant: false },
       { text: "2026-11-18 23:59:00 INFO  [order-in] GET /health 200", relevant: false },
       { text: "2026-11-19 08:00:00 WARN  [customer-service] Orders missing from partner X since 20:00", relevant: true, why: "The orders are waiting on the old server." },
@@ -83,16 +83,16 @@ export default {
 - Since last night, no orders from partner X have reached the order system. Other partners are fine.
 
 ## Change / Context
-- Brindle Outdoor, a fictional outdoor gear retailer, moved its partner SFTP server to a new machine at 20:00.
-- The cutover changed the DNS record \`sftp.brindle.example\` to the new server. The old server was left running.
-- The Mule app \`order-in\` polls \`sftp.brindle.example\` every 10 minutes.
+- Brightmart, a fictional retailer, moved its partner SFTP server to a new machine at 20:00.
+- The cutover changed the DNS record \`sftp.brightmart.example\` to the new server. The old server was left running.
+- The Mule app \`order-in\` polls \`sftp.brightmart.example\` every 10 minutes.
 
 ## Logs
 These lines are illustrative and were written for this scenario. Real log formats differ.
 \`\`\`
-2026-11-18 20:00:00 INFO  [ops] DNS sftp.brindle.example now points to the new server (TTL 86400)
+2026-11-18 20:00:00 INFO  [ops] DNS sftp.brightmart.example now points to the new server (TTL 86400)
 2026-11-18 20:05:00 INFO  [old-sftp] partnerx: upload /in/orders_X_2001.csv (1.2 MB)
-2026-11-18 20:10:00 INFO  [order-in] Poll sftp.brindle.example /in found=0
+2026-11-18 20:10:00 INFO  [order-in] Poll sftp.brightmart.example /in found=0
 2026-11-19 08:00:00 WARN  [customer-service] Orders missing from partner X since 20:00
 \`\`\`
 

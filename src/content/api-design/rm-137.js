@@ -6,7 +6,7 @@ export default {
   tags: ['raml', 'api-design', 'put', 'upsert', 'http-methods', 'status-codes', 'inheritance', 'franchise'],
   estMinutes: 20,
   description: `
-Pippin Bakeries is a franchise with 300 branches. Each branch already has a code from the franchise system, such as \`BR-042\`. A Mule integration copies branches from that system into a new Branch Directory API every night.
+Brightmart is a franchise retailer with 300 branches. Each branch already has a code from the franchise system, such as \`BR-042\`. A Mule integration copies branches from that system into a new Branch Directory API every night.
 
 The first draft used \`POST /branches\` and let the API make up a new id. When the nightly job ran twice, every branch was created twice. The franchise code is the real id, so the new contract uses **PUT on the item address**:
 
@@ -137,16 +137,16 @@ types:
       city: string
       managerEmail?: string
     example:
-      name: Pippin Bakeries Market Street
+      name: Brightmart Market Street
       city: Leeds
-      managerEmail: market.street@pippin.example.com
+      managerEmail: market.street@brightmart.example.com
   Branch:
     type: BranchInput
     properties:
       branchCode: string
     example:
       branchCode: BR-042
-      name: Pippin Bakeries Market Street
+      name: Brightmart Market Street
       city: Leeds
   Error:
     type: object

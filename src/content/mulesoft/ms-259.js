@@ -75,7 +75,7 @@ export default {
     },
   ],
   description: `
-Kestrel Home Supply runs a product data hub. Partners upload GS1 style JSON files to an Azure Blob container and then send a JMS notification on ActiveMQ. Twice this year a partner's notification was lost, and the files sat unloaded for days. Another partner sometimes notifies before its upload has finished.
+Brightmart runs a product data hub. Partners upload GS1 style JSON files to an Azure Blob container and then send a JMS notification on ActiveMQ. Twice this year a partner's notification was lost, and the files sat unloaded for days. Another partner sometimes notifies before its upload has finished.
 
 An architect proposes Azure Event Grid BlobCreated events. The team must decide whether to replace the notifications, add events, or add a sweep.
 

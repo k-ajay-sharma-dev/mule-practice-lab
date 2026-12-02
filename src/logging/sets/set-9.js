@@ -364,12 +364,12 @@ export const SET_9 = [
       'The distributor will not get its orders on time, so ERROR. The next field tells support the file is safe and when it will be tried again.',
   },
 
-  // ---------- lg-135 Grayling Distribution: queue backlogs ----------
+  // ---------- lg-135 Brightmart: queue backlogs ----------
   {
     id: 'log-9021',
     kind: 'level',
     situation:
-      'Grayling Distribution checks its orders-in queue every minute. The oldest message has waited 25 minutes, and the target is under 10 minutes. You log one line when the backlog goes above target.',
+      'Brightmart checks its orders-in queue every minute. The oldest message has waited 25 minutes, and the target is under 10 minutes. You log one line when the backlog goes above target.',
     answer: ['WARN'],
     explain:
       'Orders are late but not lost, and the consumers are still working. WARN is the signal to add consumers or look at a slow downstream system.',
@@ -377,7 +377,7 @@ export const SET_9 = [
   {
     id: 'log-9022',
     kind: 'choice',
-    situation: 'Which line should Grayling log when the queue backlog goes above target?',
+    situation: 'Which line should Brightmart log when the queue backlog goes above target?',
     options: [
       'Queue backlog above target queue=orders-in depth=18450 consumers=2 prefetch=10 broker=anypoint-mq',
       'Queue backlog above target queue=orders-in depth=18450 targetDepth=5000 consumers=2',
@@ -392,7 +392,7 @@ export const SET_9 = [
     id: 'log-9023',
     kind: 'multi',
     situation:
-      'In one hour the Grayling orders-in depth went from 2000 to 18450. The consumer summary lines show consumedPerMin falling from 400 to 120 over that hour, and the ERP call lines show durationMs rising from 500 to 3000. Which conclusions do these numbers support?',
+      'In one hour the Brightmart orders-in depth went from 2000 to 18450. The consumer summary lines show consumedPerMin falling from 400 to 120 over that hour, and the ERP call lines show durationMs rising from 500 to 3000. Which conclusions do these numbers support?',
     options: [
       'Adding consumers is the fix, since each new consumer adds about 60 messages a minute',
       'The consumers slowed down because the ERP calls slowed down, so fewer messages left the queue',
@@ -408,7 +408,7 @@ export const SET_9 = [
     id: 'log-9024',
     kind: 'write',
     situation:
-      'The Grayling backlog went above target. vars.queue, vars.depth, vars.oldestAgeS and vars.targetS hold the facts. Write the line.',
+      'The Brightmart backlog went above target. vars.queue, vars.depth, vars.oldestAgeS and vars.targetS hold the facts. Write the line.',
     available: ['vars.queue', 'vars.depth', 'vars.oldestAgeS', 'vars.targetS', 'payload'],
     level: ['WARN'],
     checks: [
@@ -430,7 +430,7 @@ export const SET_9 = [
     id: 'log-9025',
     kind: 'write',
     situation:
-      'The Grayling backlog is back under target. vars.queue, vars.depth and vars.backlogMinutes (how long it was above target) hold the facts. Write the line.',
+      'The Brightmart backlog is back under target. vars.queue, vars.depth and vars.backlogMinutes (how long it was above target) hold the facts. Write the line.',
     available: ['vars.queue', 'vars.depth', 'vars.backlogMinutes', 'payload'],
     level: ['INFO'],
     checks: [

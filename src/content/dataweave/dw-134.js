@@ -6,7 +6,7 @@ export default {
   tags: ['reduce', 'accumulator', 'dates', 'groupBy', 'sessions', 'retail', 'json'],
   estMinutes: 30,
   description: `
-Moorgate Books runs an online shop. Its analytics feed sends page views from many visitors, mixed together and not in time order. The marketing team wants the views split into **sessions**.
+Brightmart runs an online shop. Its analytics feed sends page views from many visitors, mixed together and not in time order. The marketing team wants the views split into **sessions**.
 
 A session is a run of one visitor's page views where each view comes no more than 30 minutes after the one before. A gap of more than 30 minutes starts a new session. A gap of exactly 30 minutes stays in the same session.
 

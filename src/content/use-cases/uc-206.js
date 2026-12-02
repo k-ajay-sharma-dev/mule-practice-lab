@@ -64,7 +64,7 @@ export default {
     },
   },
   description: `
-Marrow & Pine Home, a fictional home furnishings retailer, takes product catalogues from marketplace partners. Today partners POST the whole file, up to **800 MB**, to a catalogue API, which loads it before answering. Uploads time out, partners retry, and the same catalogue loads three times.
+Brightmart, a fictional retailer, takes product catalogues from marketplace partners. Today partners POST the whole file, up to **800 MB**, to a catalogue API, which loads it before answering. Uploads time out, partners retry, and the same catalogue loads three times.
 
 The new design:
 1. The partner uploads the file to **Azure Blob Storage**, with a short lived upload link the API gives it.

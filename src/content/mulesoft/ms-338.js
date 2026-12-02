@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Pellow Pharmacy runs its file flows on small cloud workers. At month end, several 3 GB files arrive together. The app ran out of temp disk and then of heap. The team asks whether to buy bigger workers.
+Brightmart runs its file flows on small cloud workers. At month end, several 3 GB files arrive together. The app ran out of temp disk and then of heap. The team asks whether to buy bigger workers.
 
 **Questions**
 1. What uses memory and temp disk in a large file flow?

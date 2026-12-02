@@ -28,7 +28,7 @@ export default {
       rule: {
         type: 'all',
         rules: [
-          { type: 'exists', component: 'email-send', where: { content: 'reports.fenwick.example/rejects?jobId=' } },
+          { type: 'exists', component: 'email-send', where: { content: 'reports.brightmart.example/rejects?jobId=' } },
           { type: 'absent', component: 'email-send', where: { attachments: { set: true } } },
         ],
       },
@@ -45,9 +45,9 @@ export default {
         expect: {
           noError: true,
           emails: [
-            { to: 'data-stewards@fenwick.example', count: 1, subject: 'J-40417' },
+            { to: 'data-stewards@brightmart.example', count: 1, subject: 'J-40417' },
             { has: 'UNKNOWN_SUPPLIER: 3', count: 1 },
-            { has: 'https://reports.fenwick.example/rejects?jobId=J-40417', count: 1 },
+            { has: 'https://reports.brightmart.example/rejects?jobId=J-40417', count: 1 },
           ],
         },
       },
@@ -80,10 +80,10 @@ export default {
           otherwise: [
             step('db-select', { database: 'Oracle', sql: 'SELECT reason, COUNT(*) AS line_count FROM job_rejects WHERE job_id = :jobId GROUP BY reason ORDER BY reason', inputParameters: '#[{ jobId: vars.jobId }]', target: 'byReason' }),
             step('email-send', {
-              toAddresses: 'data-stewards@fenwick.example',
+              toAddresses: 'data-stewards@brightmart.example',
               subject: '#["Rejects in job " ++ vars.jobId ++ " (" ++ vars.job[0].MESSAGE_TYPE ++ "): " ++ (vars.job[0].BAD_COUNT as String)]',
               content:
-                '#["Job " ++ vars.jobId ++ " loaded " ++ (vars.job[0].GOOD_COUNT as String) ++ " lines and rejected " ++ (vars.job[0].BAD_COUNT as String) ++ ".\\n\\n" ++ ((vars.byReason map ((r) -> r.REASON ++ ": " ++ (r.LINE_COUNT as String))) joinBy "\\n") ++ "\\n\\nSee the rows: https://reports.fenwick.example/rejects?jobId=" ++ vars.jobId]',
+                '#["Job " ++ vars.jobId ++ " loaded " ++ (vars.job[0].GOOD_COUNT as String) ++ " lines and rejected " ++ (vars.job[0].BAD_COUNT as String) ++ ".\\n\\n" ++ ((vars.byReason map ((r) -> r.REASON ++ ": " ++ (r.LINE_COUNT as String))) joinBy "\\n") ++ "\\n\\nSee the rows: https://reports.brightmart.example/rejects?jobId=" ++ vars.jobId]',
             }),
           ],
         },
@@ -91,11 +91,11 @@ export default {
     ]),
   ),
   description: `
-Fenwick Supply, a fictional builders' merchant, logs every inbound load in the Oracle table \`job_log\` (\`job_id\`, \`message_type\`, \`status\`, \`good_count\`, \`bad_count\`) and its bad lines in \`job_rejects\` (\`job_id\`, \`line_no\`, \`reason\`). When a load finishes, the adapter publishes \`{ "jobId": "J-40417" }\` to the JMS queue \`JOB.COMPLETED\`.
+Brightmart, a fictional retailer, logs every inbound load in the Oracle table \`job_log\` (\`job_id\`, \`message_type\`, \`status\`, \`good_count\`, \`bad_count\`) and its bad lines in \`job_rejects\` (\`job_id\`, \`line_no\`, \`reason\`). When a load finishes, the adapter publishes \`{ "jobId": "J-40417" }\` to the JMS queue \`JOB.COMPLETED\`.
 
-The data stewards (\`data-stewards@fenwick.example\`) fix rejects. They used to get every bad row in the email body. Then a broken supplier file rejected 40,000 lines, the email was refused by the mail server, and nobody knew.
+The data stewards (\`data-stewards@brightmart.example\`) fix rejects. They used to get every bad row in the email body. Then a broken supplier file rejected 40,000 lines, the email was refused by the mail server, and nobody knew.
 
-The reports team runs a rejects screen at \`https://reports.fenwick.example/rejects?jobId=<job>\`, behind the company login.
+The reports team runs a rejects screen at \`https://reports.brightmart.example/rejects?jobId=<job>\`, behind the company login.
 
 **Requirements**
 - On each completed job, read the job row. An unknown job ID: WARN and stop.
@@ -135,7 +135,7 @@ The reports team runs a rejects screen at \`https://reports.fenwick.example/reje
 3. **Choice**:
    - \`isEmpty(vars.job)\`: WARN.
    - \`vars.job[0].BAD_COUNT == 0\`: INFO.
-   - Otherwise: **Database Select** \`SELECT reason, COUNT(*) AS line_count FROM job_rejects WHERE job_id = :jobId GROUP BY reason\`, Target \`byReason\`. **Email Send** to \`data-stewards@fenwick.example\` with the counts, one line per reason, and the link.
+   - Otherwise: **Database Select** \`SELECT reason, COUNT(*) AS line_count FROM job_rejects WHERE job_id = :jobId GROUP BY reason\`, Target \`byReason\`. **Email Send** to \`data-stewards@brightmart.example\` with the counts, one line per reason, and the link.
 
 **Mail must not hold up the queue.** This flow does only reporting, so a mail failure can let the message be redelivered. Add a redelivery limit, or move the send into an Async scope if one lost report is acceptable.
 `,

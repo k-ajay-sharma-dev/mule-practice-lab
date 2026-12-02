@@ -62,7 +62,7 @@ export default {
     },
   },
   description: `
-Larkfield Grocers, a fictional grocery chain, loads store sales every night with a Mule **batch job**: it reads \`STORE_SALES_<date>.csv\` from the **SFTP server** and writes groups of 1,000 rows to **SQL Server**.
+Brightmart, a fictional retailer, loads store sales every night with a Mule **batch job**: it reads \`STORE_SALES_<date>.csv\` from the **SFTP server** and writes groups of 1,000 rows to **SQL Server**.
 
 Once a month SQL Server is patched during the load window, for up to **40 minutes**. The job failed every group in that time. The batch counts said so, but reloading the gaps took a morning.
 

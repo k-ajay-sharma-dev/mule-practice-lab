@@ -156,7 +156,7 @@ export default {
     ]),
   ),
   description: `
-Copperline Home Supply’s product data hub (fictional) also **sends** messages: Item, SupplierItem, Barcode and TransferOrder updates for suppliers and stores. Oracle builds them. The PL/SQL procedure \`PDH_OUTBOUND.GENERATE(job_id, message_type)\` reads the changes since the last run and writes the outbound messages, which can take several minutes.
+Brightmart’s product data hub (fictional) also **sends** messages: Item, SupplierItem, Barcode and TransferOrder updates for suppliers and stores. Oracle builds them. The PL/SQL procedure \`PDH_OUTBOUND.GENERATE(job_id, message_type)\` reads the changes since the last run and writes the outbound messages, which can take several minutes.
 
 You build the outbound app.
 

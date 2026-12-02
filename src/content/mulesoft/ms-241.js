@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Tamsin Home Retail is moving order events from point to point HTTP calls to Anypoint MQ. Three systems need each order event: the warehouse, the loyalty system and the data warehouse. A junior developer asks how the pieces fit together.
+Brightmart is moving order events from point to point HTTP calls to Anypoint MQ. Three systems need each order event: the warehouse, the loyalty system and the data warehouse. A junior developer asks how the pieces fit together.
 
 **Questions**
 1. What are queues, exchanges and bindings, and how would you use them here?

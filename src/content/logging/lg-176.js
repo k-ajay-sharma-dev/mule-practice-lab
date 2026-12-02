@@ -9,7 +9,7 @@ export default {
   estMinutes: 25,
   quiz: fromLogging(["log-14026","log-14027","log-14028","log-14029","log-14030"]),
   description: `
-Larkfield Grocers calls SQL Server from several APIs. Log pool timeouts and failover errors with the facts needed to fix them.
+Brightmart calls SQL Server from several APIs. Log pool timeouts and failover errors with the facts needed to fix them.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

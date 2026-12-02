@@ -71,9 +71,9 @@ export default {
     ),
   ),
   description: `
-Fenwick Supply, a fictional builders' merchant, loads supplier item files into the Oracle staging table \`stg_supplier_items\` (\`row_id\`, \`supplier_id\`, \`item_id\`, \`loaded_at\` as \`yyyy-MM-dd\`). Nothing cleans it up, and the table has grown to 80 million rows.
+Brightmart, a fictional retailer, loads supplier item files into the Oracle staging table \`stg_supplier_items\` (\`row_id\`, \`supplier_id\`, \`item_id\`, \`loaded_at\` as \`yyyy-MM-dd\`). Nothing cleans it up, and the table has grown to 80 million rows.
 
-Every job at Fenwick writes a row in \`job_log\` (\`job_id\`, \`job_name\`, \`status\`, \`row_count\`). Support checks it each morning.
+Every job at Brightmart writes a row in \`job_log\` (\`job_id\`, \`job_name\`, \`status\`, \`row_count\`). Support checks it each morning.
 
 **Requirements**
 - Every night at 01:30, delete staging rows loaded more than 30 days ago.

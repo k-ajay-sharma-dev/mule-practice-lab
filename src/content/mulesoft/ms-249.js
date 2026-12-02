@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Kestrel Home Supply runs a product data hub. Notifications for GS1 style files arrive on an ActiveMQ queue, point to JSON files in Azure Blob Storage, and are loaded into Oracle staging tables. When a load fails after its retries, the notification goes to a failure queue.
+Brightmart runs a product data hub. Notifications for GS1 style files arrive on an ActiveMQ queue, point to JSON files in Azure Blob Storage, and are loaded into Oracle staging tables. When a load fails after its retries, the notification goes to a failure queue.
 
 The team wants a restart app that brings failed messages back. A first version republished everything every 10 minutes. During a long Oracle outage it moved the same 4,000 messages round in circles, and the job log tables grew by a million rows.
 

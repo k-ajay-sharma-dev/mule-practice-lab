@@ -74,7 +74,7 @@ export default {
     },
   ],
   description: `
-Brindle Outdoor still receives a weekly store master file from an old supplier system over plain FTP. A new team member can log in from a test client, but the first directory listing hangs. They ask how FTP actually works.
+Brightmart still receives a weekly store master file from an old supplier system over plain FTP. A new team member can log in from a test client, but the first directory listing hangs. They ask how FTP actually works.
 
 **Questions**
 1. What are the control channel and the data channel?

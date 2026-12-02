@@ -20,7 +20,7 @@ export default {
     { label: 'A Scheduler runs every Monday at 07:00', rule: { type: 'source', component: 'scheduler', where: { expression: { all: ['0 0 7', 'MON'] } } } },
     { label: 'The rejects are counted by reason in Oracle', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['item_rejects', 'COUNT', 'GROUP BY reason'] } } } },
     { label: 'The week\'s rows are read for the attachment', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['item_rejects', 'sku', 'rejected_on >='] } } } },
-    { label: 'The email is HTML, to the data team, with the rows attached', rule: { type: 'exists', component: 'email-send', where: { contentType: 'text/html', toAddresses: 'item-data@marrowpine.example', attachments: { set: true } } } },
+    { label: 'The email is HTML, to the data team, with the rows attached', rule: { type: 'exists', component: 'email-send', where: { contentType: 'text/html', toAddresses: 'item-data@brightmart.example', attachments: { set: true } } } },
     { label: 'No email is sent when the week had no rejects', rule: { type: 'inside', component: 'email-send', within: 'choice', inSlot: 'otherwise' } },
   ],
   simulation: {
@@ -30,7 +30,7 @@ export default {
         name: 'A week with rejects',
         about: 'Three rejects fall in the last seven days: two UNKNOWN_SUPPLIER and one MISSING_BARCODE. The email table shows both reasons with their counts.',
         trigger: { schedule: {} },
-        expect: { noError: true, emails: [{ to: 'item-data@marrowpine.example', count: 1, has: 'UNKNOWN_SUPPLIER</td><td>2' }, { has: 'MISSING_BARCODE</td><td>1', count: 1 }] },
+        expect: { noError: true, emails: [{ to: 'item-data@brightmart.example', count: 1, has: 'UNKNOWN_SUPPLIER</td><td>2' }, { has: 'MISSING_BARCODE</td><td>1', count: 1 }] },
       },
       {
         name: 'A clean week',
@@ -67,7 +67,7 @@ export default {
                 '%dw 2.0\noutput text/plain\n---\n"<p>Item rejects since " ++ vars.since ++ "</p><table><tr><th>Reason</th><th>Lines</th></tr>" ++ ((vars.summary map ((r) -> "<tr><td>" ++ r.REASON ++ "</td><td>" ++ (r.LINE_COUNT as String) ++ "</td></tr>")) joinBy "") ++ "</table><p>The rows are attached as rejects.csv.</p>"',
             }),
             step('email-send', {
-              toAddresses: 'item-data@marrowpine.example',
+              toAddresses: 'item-data@brightmart.example',
               subject: '#["Item rejects this week: " ++ (sum(vars.summary map $.LINE_COUNT) as String)]',
               content: '#[payload]',
               contentType: 'text/html',
@@ -79,7 +79,7 @@ export default {
     ]),
   ),
   description: `
-Marrow & Pine Home, a fictional homewares retailer, rejects item lines that fail its checks into the Oracle table \`item_rejects\` (\`reject_id\`, \`sku\`, \`supplier_id\`, \`reason\`, \`rejected_on\` as \`yyyy-MM-dd\`). The item data team fixes them at the start of each week, and asked for a summary at \`item-data@marrowpine.example\`.
+Brightmart, a fictional retailer, rejects item lines that fail its checks into the Oracle table \`item_rejects\` (\`reject_id\`, \`sku\`, \`supplier_id\`, \`reason\`, \`rejected_on\` as \`yyyy-MM-dd\`). The item data team fixes them at the start of each week, and asked for a summary at \`item-data@brightmart.example\`.
 
 **Requirements**
 - Every Monday at 07:00, look at the rejects of the last seven days.
@@ -117,7 +117,7 @@ Marrow & Pine Home, a fictional homewares retailer, rejects item lines that fail
 4. **Choice**: empty, INFO log. Otherwise:
    - **Database Select** the rows, Target \`detail\`.
    - **Transform** the HTML table.
-   - **Email Send** to \`item-data@marrowpine.example\`, body type \`text/html\`, attachments \`{ "rejects.csv": write(vars.detail, "application/csv") }\`.
+   - **Email Send** to \`item-data@brightmart.example\`, body type \`text/html\`, attachments \`{ "rejects.csv": write(vars.detail, "application/csv") }\`.
 `,
   followUps: [
     {

@@ -6,7 +6,7 @@ export default {
   tags: ['topological-sort', 'recursion', 'graphs', 'every', 'arrays-module', 'scheduling', 'interview-classic', 'json'],
   estMinutes: 35,
   description: `
-Ashcombe Building Supplies runs a set of nightly integration jobs. Some jobs need others to finish first: invoices need orders and prices, and statements need invoices. Today the order is a hand-kept list, and a new job added in the wrong place broke last week's run.
+Brightmart runs a set of nightly integration jobs. Some jobs need others to finish first: invoices need orders and prices, and statements need invoices. Today the order is a hand-kept list, and a new job added in the wrong place broke last week's run.
 
 The job list says what each job depends on. Work out the run plan:
 

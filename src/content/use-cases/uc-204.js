@@ -95,7 +95,7 @@ export default {
     },
   },
   description: `
-Larkfield Grocers, a fictional grocery chain, is rebuilding its nightly sales batch on CloudHub 2.0:
+Brightmart, a fictional retailer, is rebuilding its nightly sales batch on CloudHub 2.0:
 - A **sales load job** (a Mule batch job) reads \`STORE_SALES_<date>.csv\` files from the **SFTP server** and puts each group of 1,000 rows on a queue.
 - A **sales loader** reads the queue and writes each group through a **sales data System API** into **SQL Server**, with a job log row per file.
 - A **report job** reads the job log through the same System API at 06:00 and sends the morning report to support by **email**.

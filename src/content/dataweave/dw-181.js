@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'sql-server', 'planning-platform', 'blocks', 'parameters', 'insert', 'json'],
   estMinutes: 22,
   description: `
-Brindle Outdoor loads item master rows from the planning platform into a SQL Server staging table. Instead of one INSERT per row, Mule sends multi row INSERT statements with named parameters. SQL Server allows at most 2,100 parameters in one request and 1,000 rows in one VALUES list, so the rows must be split into blocks.
+Brightmart loads item master rows from the planning platform into a SQL Server staging table. Instead of one INSERT per row, Mule sends multi row INSERT statements with named parameters. SQL Server allows at most 2,100 parameters in one request and 1,000 rows in one VALUES list, so the rows must be split into blocks.
 
 **Inputs**
 - \`payload\`: the rows, as objects

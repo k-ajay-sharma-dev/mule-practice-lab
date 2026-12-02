@@ -305,7 +305,7 @@ payload map { sku: $.sku, price: $.price as Number, currency: $.currency }]]></e
     error: 'HTTP:TIMEOUT: HTTP PUT on resource /lake/orders/order_history.csv failed: Timeout exceeded (300000 ms)',
     symptom: 'The nightly export to the data lake fails after 5 minutes. Each retry sends the whole 2 GB again and fails again.',
     story:
-      'history-blob-export reads the order history of Pelican Wholesale from SQL Server every night, writes it as CSV and uploads it to the lake container, where the analytics team reads it at 05:00. A year ago the file was 300 MB. Tonight it is 2.1 GB. The upload is one PUT Blob with a 5 minute timeout, wrapped in an until-successful with 3 retries. All 4 tries timed out, and the analytics job ran on yesterday\'s data.',
+      'history-blob-export reads the order history of Brightmart from SQL Server every night, writes it as CSV and uploads it to the lake container, where the analytics team reads it at 05:00. A year ago the file was 300 MB. Tonight it is 2.1 GB. The upload is one PUT Blob with a 5 minute timeout, wrapped in an until-successful with 3 retries. All 4 tries timed out, and the analytics job ran on yesterday\'s data.',
     app: 'history-blob-export',
     flow: {
       name: 'history-exportFlow',
@@ -613,7 +613,7 @@ payload]]></ee:set-payload>
     error: 'HTTP:FORBIDDEN: 403 AuthenticationFailed, Signature not valid in the specified time frame',
     symptom: 'Every upload to the exports container fails with 403 since midnight. Nothing changed in the app.',
     story:
-      'sales-blob-export writes the daily sales extract of Northwind Supplies to the exports container, where an analytics job picks it up at 03:00. Each request carries a SAS token kept in config-prod.yaml. Someone made the token in the portal a year ago, valid for one year. It expired at midnight, and the extract job at 03:00 found nothing.',
+      'sales-blob-export writes the daily sales extract of Brightmart to the exports container, where an analytics job picks it up at 03:00. Each request carries a SAS token kept in config-prod.yaml. Someone made the token in the portal a year ago, valid for one year. It expired at midnight, and the extract job at 03:00 found nothing.',
     app: 'sales-blob-export',
     flow: {
       name: 'sales-exportFlow',

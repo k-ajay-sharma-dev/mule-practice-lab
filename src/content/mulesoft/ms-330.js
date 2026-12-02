@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers loads a 6 million row inventory file each night into Oracle staging. The batch job takes 90 minutes. Last month the runtime crashed at minute 70. The team reloaded the whole file, missed the cut off for the stores, and found duplicate rows in staging the next day.
+Brightmart loads a 6 million row inventory file each night into Oracle staging. The batch job takes 90 minutes. Last month the runtime crashed at minute 70. The team reloaded the whole file, missed the cut off for the stores, and found duplicate rows in staging the next day.
 
 **Questions**
 1. How do run IDs help a large load?

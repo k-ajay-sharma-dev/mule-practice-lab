@@ -15,7 +15,7 @@ export default [
     error: "HTTP:TIMEOUT: HTTP POST on resource 'https://api.bayline.example.com/v2/rates' failed: Timeout exceeded",
     symptom: 'At month end the carrier rate API answers in 12 to 25 seconds. Mule gives up at 10 and the quote screen shows an error.',
     story:
-      'shipments-papi asks Bayline Carriers for a freight rate each time a Pelican Wholesale buyer opens the quote screen. Bayline reprices its whole network at month end, and tonight its rate API takes 12 to 25 seconds. Every quote that takes longer than 10 seconds fails with HTTP:TIMEOUT. Bayline says their side answered every call.',
+      'shipments-papi asks Bayline Carriers for a freight rate each time a Brightmart buyer opens the quote screen. Bayline reprices its whole network at month end, and tonight its rate API takes 12 to 25 seconds. Every quote that takes longer than 10 seconds fails with HTTP:TIMEOUT. Bayline says their side answered every call.',
     app: 'shipments-papi',
     flow: {
       name: 'post-quotes-flow',
@@ -141,7 +141,7 @@ export default [
     error: "HTTP:TIMEOUT: HTTP GET on resource 'https://inventory-sapi.example.com/api/stock' failed: Timeout exceeded",
     symptom: 'At peak, orders-papi times out on inventory-sapi while inventory-sapi sits at 15% CPU and answers in 80 ms.',
     story:
-      'orders-papi checks stock in inventory-sapi for every order line on the Northwind Supplies web shop. Today is the spring sale, with about 40 calls a second. orders-papi answers in 10 seconds or fails with HTTP:TIMEOUT, but inventory-sapi says it is idle. The request config was copied from a dev template last sprint.',
+      'orders-papi checks stock in inventory-sapi for every order line on the Brightmart web shop. Today is the spring sale, with about 40 calls a second. orders-papi answers in 10 seconds or fails with HTTP:TIMEOUT, but inventory-sapi says it is idle. The request config was copied from a dev template last sprint.',
     app: 'orders-papi',
     flow: {
       name: 'post-orders-flow',
@@ -401,7 +401,7 @@ export default [
     error: 'No error: HTTP:TIMEOUT was retried, and the supplier created the order on each try',
     symptom: 'Northwind Supplies ships some orders two or three times. The Mule log shows a timeout and then a success.',
     story:
-      'orders-papi sends each Pelican Wholesale purchase order to Northwind Supplies with POST /orders, inside until-successful with 3 retries. Northwind is slow at night and sometimes answers after 12 seconds. Mule times out at 10, retries, and Northwind creates a second order for the same purchase order. This week 37 orders were shipped twice.',
+      'orders-papi sends each Brightmart purchase order to Northwind Supplies with POST /orders, inside until-successful with 3 retries. Northwind is slow at night and sometimes answers after 12 seconds. Mule times out at 10, retries, and Northwind creates a second order for the same purchase order. This week 37 orders were shipped twice.',
     app: 'orders-papi',
     flow: {
       name: 'send-po-flow',

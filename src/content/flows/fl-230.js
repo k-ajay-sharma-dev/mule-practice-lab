@@ -1,6 +1,6 @@
 import { design, flow, handler, route, router, scope, source, step } from '../../flow/dsl.js'
 
-const file = '/data/fenwick/items/in/ITEMS_20261113.csv'
+const file = '/data/brightmart/items/in/ITEMS_20261113.csv'
 const head = 'item_id,description,case_qty'
 const rows = (bad) =>
   [1, 2, 3, 4, 5, 6, 7].map((n) => `FX-${1000 + n},Item ${n},${bad && n === 5 ? '' : n * 6}`).join('\n')
@@ -18,7 +18,7 @@ export default {
   tags: ['myproject', 'oracle', 'batch', 'batch-aggregator', 'bulk-insert', 'fallback', 'reject-table', 'job-log'],
   estMinutes: 45,
   flowChecks: [
-    { label: 'Item files are picked up from /data/fenwick/items/in', rule: { type: 'source', component: 'file-listener', where: { directory: '/data/fenwick/items/in' } } },
+    { label: 'Item files are picked up from /data/brightmart/items/in', rule: { type: 'source', component: 'file-listener', where: { directory: '/data/brightmart/items/in' } } },
     { label: 'The job is logged as STARTED before the batch job runs', rule: { type: 'before', first: 'db-insert', firstWhere: { sql: { all: ['job_log', 'STARTED'] } }, then: 'batch-job' } },
     { label: 'Each aggregator group is bulk inserted into stg_items', rule: { type: 'inside', component: 'db-bulk-insert', within: 'batch-aggregator', where: { sql: 'stg_items' } } },
     { label: 'The bulk insert runs in its own transaction, so a failed group leaves no rows behind', rule: { type: 'inside', component: 'db-bulk-insert', within: 'try', withinWhere: { transactionalAction: 'ALWAYS_BEGIN' } } },
@@ -51,7 +51,7 @@ export default {
     ],
   },
   referenceFlow: design(
-    flow('items-file-to-staging', source('file-listener', { directory: '/data/fenwick/items/in', matcher: 'ITEMS_*.csv', postAction: 'none', timeBetweenSizeCheck: 10000 }), [
+    flow('items-file-to-staging', source('file-listener', { directory: '/data/brightmart/items/in', matcher: 'ITEMS_*.csv', postAction: 'none', timeBetweenSizeCheck: 10000 }), [
       step('set-variable', { variableName: 'jobId', value: '#[uuid()]' }),
       step('db-insert', {
         database: 'Oracle',
@@ -111,7 +111,7 @@ export default {
     ]),
   ),
   description: `
-Fenwick Supply, a fictional builders' merchant, loads the planning platform's item file into the Oracle staging table \`stg_items\` (\`job_id\`, \`item_id\` unique, \`description\`, \`case_qty\` NOT NULL). Files land in \`/data/fenwick/items/in\` as \`ITEMS_<date>.csv\` and can hold 300,000 rows.
+Brightmart, a fictional retailer, loads the planning platform's item file into the Oracle staging table \`stg_items\` (\`job_id\`, \`item_id\` unique, \`description\`, \`case_qty\` NOT NULL). Files land in \`/data/brightmart/items/in\` as \`ITEMS_<date>.csv\` and can hold 300,000 rows.
 
 \`\`\`
 item_id,description,case_qty
@@ -156,7 +156,7 @@ Every run has a row in \`job_log\` (\`job_id\`, \`job_name\`, \`status\`, \`tota
     'On Complete runs once, after every record. It is the place to close the job row.',
   ],
   solution: `
-1. **File On New or Updated File** on \`/data/fenwick/items/in\`, \`ITEMS_*.csv\`.
+1. **File On New or Updated File** on \`/data/brightmart/items/in\`, \`ITEMS_*.csv\`.
 2. **Set Variable** \`jobId\`. **Database Insert** the \`STARTED\` row.
 3. **Transform** the CSV rows to the column names, with \`job_id\`.
 4. **Batch Job**, Max failed records -1, step \`load\`:

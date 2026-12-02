@@ -100,7 +100,7 @@ export default {
     ]),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, receives master data messages from its central merchandising team. One message can hold several **record types**, in the GS1 style: items, their barcodes, and now and then types this hub does not take yet. A notice on the **JMS** queue \`pdh.masterdata.process\` points to the blob (container \`pdh-inbound\`):
+Brightmart, a fictional retailer, receives master data messages from its central merchandising team. One message can hold several **record types**, in the GS1 style: items, their barcodes, and now and then types this hub does not take yet. A notice on the **JMS** queue \`pdh.masterdata.process\` points to the blob (container \`pdh-inbound\`):
 
 \`\`\`json
 [

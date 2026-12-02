@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers has three new flows. One builds an order response from its lines. One gets prices, stock and promotions from three systems for a store app. One loads a nightly file of 2 million sales rows. A developer used Parallel For Each for all three.
+Brightmart has three new flows. One builds an order response from its lines. One gets prices, stock and promotions from three systems for a store app. One loads a nightly file of 2 million sales rows. A developer used Parallel For Each for all three.
 
 **Questions**
 1. What does each scope do with results and errors?

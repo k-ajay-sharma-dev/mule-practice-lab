@@ -73,7 +73,7 @@ export default {
     },
   },
   description: `
-Larkfield Grocers, a fictional grocery chain, runs a product data hub. Its item adapter answers every supplier message with ACKs: \`RECEIVED\`, then \`LOADED\` or \`FAILED\`. Today the adapter posts each ACK straight to the **supplier portal's ACK API**. When the portal is slow or down, the adapter's own flow fails after it has already loaded the items, and the message is replayed and loaded twice.
+Brightmart, a fictional retailer, runs a product data hub. Its item adapter answers every supplier message with ACKs: \`RECEIVED\`, then \`LOADED\` or \`FAILED\`. Today the adapter posts each ACK straight to the **supplier portal's ACK API**. When the portal is slow or down, the adapter's own flow fails after it has already loaded the items, and the message is replayed and loaded twice.
 
 The plan: the adapter puts each ACK on a queue, \`pdh.ack\`, and an **ACK relay** posts them to the portal.
 

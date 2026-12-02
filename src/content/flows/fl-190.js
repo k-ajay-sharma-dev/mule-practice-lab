@@ -84,7 +84,7 @@ export default {
     ),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, gets a store and item forecast back from the planning platform each week. The platform puts it on Larkfield's **SFTP server** in \`/outbound/forecast\`, named \`FCST_<week>_<run>.csv\`:
+Brightmart, a fictional retailer, gets a store and item forecast back from the planning platform each week. The platform puts it on Brightmart's **SFTP server** in \`/outbound/forecast\`, named \`FCST_<week>_<run>.csv\`:
 
 \`\`\`
 forecast_week,store,sku,units

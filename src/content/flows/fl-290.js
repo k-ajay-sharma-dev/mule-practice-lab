@@ -75,7 +75,7 @@ export default {
     ]),
   ),
   description: `
-Thornbury Home & Garden, a fictional garden and DIY retailer, sends yesterday's till lines to the planning platform at 03:00: about **25 million rows** from \`dbo.sales_line\` (\`store\`, \`sku\`, \`units\`) in SQL Server, for 600 stores.
+Brightmart, a fictional retailer, sends yesterday's till lines to the planning platform at 03:00: about **25 million rows** from \`dbo.sales_line\` (\`store\`, \`sku\`, \`units\`) in SQL Server, for 600 stores.
 
 The platform now wants **one file per store** on its **SFTP server**, folder \`/inbound/store-sales\`:
 - Named \`SALES_<store>_<yyyyMMdd>.csv\`, with the header \`store,sku,units\` once, at the top.

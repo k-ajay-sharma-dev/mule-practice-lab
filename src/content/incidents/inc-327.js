@@ -10,7 +10,7 @@ export default {
       { text: "2026-11-18 06:30:00 INFO  [it] svc-files password rotated", relevant: true, why: "The password changed." },
       { text: "2026-11-18 07:00:00 INFO  [share-reader] Mounting as service account svc-files", relevant: true, why: "A service account mounts the share." },
       { text: "2026-11-18 07:00:00 INFO  [share-reader] Using credential cached on host since 2026-08-01", relevant: true, why: "The host still has the old password." },
-      { text: "2026-11-18 07:00:01 ERROR [share-reader] Access denied \\\\larkfieldfiles\\inbound", relevant: true, why: "The mount fails." },
+      { text: "2026-11-18 07:00:01 ERROR [share-reader] Access denied \\\\brightmartfiles\\inbound", relevant: true, why: "The mount fails." },
       { text: "2026-11-18 07:05:00 INFO  [share-reader] GET /health 200", relevant: false },
     ],
     questions: [
@@ -89,7 +89,7 @@ These lines are illustrative and were written for this scenario. Real log format
 2026-11-18 06:30:00 INFO  [it] svc-files password rotated
 2026-11-18 07:00:00 INFO  [share-reader] Mounting as service account svc-files
 2026-11-18 07:00:00 INFO  [share-reader] Using credential cached on host since 2026-08-01
-2026-11-18 07:00:01 ERROR [share-reader] Access denied \\\\larkfieldfiles\\inbound
+2026-11-18 07:00:01 ERROR [share-reader] Access denied \\\\brightmartfiles\\inbound
 \`\`\`
 
 ## Your tasks

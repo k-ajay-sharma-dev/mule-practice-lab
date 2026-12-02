@@ -268,7 +268,7 @@ export default async ({ failsOn, passes, one, all, step }) => {
   // FL-285
   // A written address.
   await failsOn('fl-285', 'from the data', (d) => {
-    one(d, 'email-send').config.toAddresses = 'stock-team@fenwick.example'
+    one(d, 'email-send').config.toAddresses = 'stock-team@brightmart.example'
   })
   // Inactive recipients are mailed too.
   await failsOn('fl-285', 'Run: Two active recipients', (d) => {

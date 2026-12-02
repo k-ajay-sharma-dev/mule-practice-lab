@@ -81,7 +81,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers has 300 stores. Each store system writes a nightly inventory snapshot to an Azure file share over SMB. A Mule app polls the share over REST and sends the snapshots to the planning platform. Several times a month the planning platform gets a snapshot that stops in the middle, and the store then shows as out of stock for most items.
+Brightmart has 300 stores. Each store system writes a nightly inventory snapshot to an Azure file share over SMB. A Mule app polls the share over REST and sends the snapshots to the planning platform. Several times a month the planning platform gets a snapshot that stops in the middle, and the store then shows as out of stock for most items.
 
 **Questions**
 1. Why does the reader see half written files?

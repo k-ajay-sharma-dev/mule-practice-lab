@@ -6,7 +6,7 @@ export default {
   tags: ['some', 'every', 'arrays-module', 'arrays', 'logistics', 'json'],
   estMinutes: 10,
   description: `
-Brackenford Supplies runs a warehouse. Pickers scan each line of an order as they take the goods from the shelf. Before an order goes to the packing desk, an integration checks the scans.
+Brightmart runs a warehouse. Pickers scan each line of an order as they take the goods from the shelf. Before an order goes to the packing desk, an integration checks the scans.
 
 Output one object per order with:
 

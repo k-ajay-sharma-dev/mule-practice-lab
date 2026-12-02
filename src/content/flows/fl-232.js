@@ -114,7 +114,7 @@ export default {
   ),
   optionalSteps: [{ type: 'choice', why: 'The WARN for rejected lines helps support, but the ACK already carries the reject count.' }],
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, collects each store's daily sales as a JSON file in **Azure Blob Storage**, container \`store-sales\`. A small JMS notification on \`STORE.SALES.NOTIFY\` points at it (a claim check):
+Brightmart, a fictional retailer, collects each store's daily sales as a JSON file in **Azure Blob Storage**, container \`store-sales\`. A small JMS notification on \`STORE.SALES.NOTIFY\` points at it (a claim check):
 
 \`\`\`json
 { "messageId": "MSG-72310", "blobName": "sales/2026-11-12/0101.json" }

@@ -69,7 +69,7 @@ export default {
             repl_rejects: { count: 1, has: [{ job_id: 513, line: '3', reason: 'UNKNOWN_STORE' }] },
             job_log: { has: [{ job_id: 513, status: 'COMPLETED', detail: 'good=2 rejected=1' }] },
           },
-          emails: [{ to: 'replenishment-support@brindle.example', subject: '513', count: 1 }],
+          emails: [{ to: 'replenishment-support@brightmart.example', subject: '513', count: 1 }],
           files: { [`/plan/out/repl/archive/${name}`]: { exists: true } },
         },
       },
@@ -123,7 +123,7 @@ export default {
         step('db-update', { database: 'SQL Server', sql: "UPDATE dbo.job_log SET status = 'COMPLETED', detail = :detail WHERE job_id = :jobId", inputParameters: '#[{ jobId: vars.jobId, detail: vars.detail }]' }),
         scope('async', {}, [
           step('email-send', {
-            toAddresses: 'replenishment-support@brindle.example',
+            toAddresses: 'replenishment-support@brightmart.example',
             subject: '#["Replenishment plan job " ++ (vars.jobId as String) ++ ": " ++ vars.detail]',
             content: '#[(vars.bad map ((b) -> "Line " ++ b.line ++ ": " ++ b.reason)) joinBy "\\n" default "No rejects"]',
             contentType: 'text/plain',
@@ -140,7 +140,7 @@ export default {
     ),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, gets replenishment plans from the planning platform after every run. The platform writes \`REPL_<date>_<run>.csv\` to its **FTP server**, folder \`/plan/out/repl\`:
+Brightmart, a fictional retailer, gets replenishment plans from the planning platform after every run. The platform writes \`REPL_<date>_<run>.csv\` to its **FTP server**, folder \`/plan/out/repl\`:
 
 \`\`\`
 line,store,sku,qty
@@ -155,7 +155,7 @@ The DBA team has set up:
 - \`dbo.usp_merge_replenishment(@jobId)\`: one MERGE of the job's staging rows into \`dbo.store_replenishment\`.
 - Open stores in \`dbo.stores\` (\`store\`, \`is_open\`).
 
-Support (\`replenishment-support@brindle.example\`) wants an email per plan with the counts and the rejected lines. The mail server is slow some mornings.
+Support (\`replenishment-support@brightmart.example\`) wants an email per plan with the counts and the rejected lines. The mail server is slow some mornings.
 
 **Requirements**
 - Start a job row \`REPL_PLAN_IN\` for each file.

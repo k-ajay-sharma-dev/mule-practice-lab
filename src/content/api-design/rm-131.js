@@ -6,7 +6,7 @@ export default {
   tags: ['raml', 'api-design', 'redirects', 'status-codes', 'headers', 'resources', 'retail'],
   estMinutes: 15,
   description: `
-Greenacre Garden Centres has a Plant Catalogue API. Its first version named the collection \`/plantlist\`. The new design standard says collections are plural nouns, so the resource is now \`/plants\`.
+Brightmart has a Plant Catalogue API. Its first version named the collection \`/plantlist\`. The new design standard says collections are plural nouns, so the resource is now \`/plants\`.
 
 Two shop apps and a supplier still call \`/plantlist\`. Instead of breaking them, the old path stays in the contract and **redirects** callers to the new one:
 

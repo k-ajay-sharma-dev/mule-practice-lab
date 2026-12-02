@@ -23,7 +23,7 @@ export default [
     error: 'MessageLockLostException: The lock supplied is invalid. Either the lock expired, or the message has already been removed from the queue',
     symptom: 'Large orders take 70 seconds. The lock is 30 seconds, so each large order is delivered again, booked twice, and the complete fails.',
     story:
-      'Pelican Wholesale sends orders to the Service Bus queue orders. orders-sb-consumer reads each one and creates it in the ERP, which takes 3 seconds for a small order and up to 70 seconds for an order of 900 lines. Last week someone turned off Enable Auto Lock Renewal on the listener to cut calls to Service Bus, so nothing extends the lock while an order is in work. Tonight 31 large orders were created twice in the ERP, and the log is full of lock lost errors.',
+      'Brightmart sends orders to the Service Bus queue orders. orders-sb-consumer reads each one and creates it in the ERP, which takes 3 seconds for a small order and up to 70 seconds for an order of 900 lines. Last week someone turned off Enable Auto Lock Renewal on the listener to cut calls to Service Bus, so nothing extends the lock while an order is in work. Tonight 31 large orders were created twice in the ERP, and the log is full of lock lost errors.',
     app: 'orders-sb-consumer',
     flow: {
       name: 'orders-sbFlow',
@@ -58,7 +58,7 @@ export default [
     ],
     quick: {
       options: [
-        { label: 'Cancel the 31 duplicate sales orders in the ERP and hold the large orders for manual entry tonight', ok: true, note: 'The duplicates are reversed and no new ones are made tonight. The next large order is delivered twice again.', log: [['INFO', 'ERP: 31 duplicate sales orders cancelled'], ['INFO', 'Pelican: orders over 500 lines held for manual entry']] },
+        { label: 'Cancel the 31 duplicate sales orders in the ERP and hold the large orders for manual entry tonight', ok: true, note: 'The duplicates are reversed and no new ones are made tonight. The next large order is delivered twice again.', log: [['INFO', 'ERP: 31 duplicate sales orders cancelled'], ['INFO', 'Brightmart: orders over 500 lines held for manual entry']] },
         { label: 'Restart orders-sb-consumer', ok: false, note: 'The lock duration is set on the queue and renewal is still off. After the restart a large order still outlives its 30 second lock.' },
         { label: 'Raise maxDeliveryCount to 50', ok: false, note: 'More deliveries means more chances to create the same order again. The lock is still too short.' },
       ],
@@ -234,7 +234,7 @@ export default [
     error: 'java.lang.OutOfMemoryError: Java heap space (worker restarted while 40 messages were in work)',
     symptom: 'After every worker restart some payments are missing. The messages were already deleted when they were received.',
     story:
-      'Northwind Supplies sends payment confirmations to the queue payments. payments-sb-consumer was set to receive and delete to make it faster. Tonight the worker ran out of memory and restarted. The 40 payments it had in work were gone from the queue and never posted to the ledger.',
+      'Brightmart sends payment confirmations to the queue payments. payments-sb-consumer was set to receive and delete to make it faster. Tonight the worker ran out of memory and restarted. The 40 payments it had in work were gone from the queue and never posted to the ledger.',
     app: 'payments-sb-consumer',
     flow: {
       name: 'payments-sbFlow',
@@ -482,7 +482,7 @@ export default [
     error: 'No error: the EU warehouse app receives US and APAC orders as well',
     symptom: 'The EU warehouse ships orders meant for other regions. Its subscription has the right filter, and still receives everything.',
     story:
-      'Northwind Supplies publishes all orders to the topic orders with a region property. The subscription eu-warehouse should only get region EU. A filter rule region = \'EU\' was added in the portal last week. Since then the EU warehouse app has picked 600 orders from other regions.',
+      'Brightmart publishes all orders to the topic orders with a region property. The subscription eu-warehouse should only get region EU. A filter rule region = \'EU\' was added in the portal last week. Since then the EU warehouse app has picked 600 orders from other regions.',
     app: 'eu-warehouse-sb-consumer',
     flow: {
       name: 'eu-warehouseFlow',

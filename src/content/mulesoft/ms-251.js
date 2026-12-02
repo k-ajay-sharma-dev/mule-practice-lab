@@ -8,12 +8,12 @@ export default {
   quiz: [
     {
       type: 'single',
-      prompt: 'An old config holds the URL https://penhallowdata.blob.core.windows.net/nightly/eu/stock.csv. A developer moves it into Azure Blob connector settings. Which split is right?',
+      prompt: 'An old config holds the URL https://brightmartdata.blob.core.windows.net/nightly/eu/stock.csv. A developer moves it into Azure Blob connector settings. Which split is right?',
       options: [
-        'Account penhallowdata, container nightly/eu, blob name stock.csv',
-        'Account penhallowdata, container nightly, blob name eu/stock.csv',
-        'Account penhallowdata, container eu, blob name stock.csv in folder nightly',
-        'Account blob, container penhallowdata, blob name nightly/eu/stock.csv',
+        'Account brightmartdata, container nightly/eu, blob name stock.csv',
+        'Account brightmartdata, container nightly, blob name eu/stock.csv',
+        'Account brightmartdata, container eu, blob name stock.csv in folder nightly',
+        'Account blob, container brightmartdata, blob name nightly/eu/stock.csv',
       ],
       answer: 1,
       explain: 'The storage account is in the host name, then comes the container, then the full blob name, which may contain slashes. A container name cannot contain a slash, so everything after the first segment of the path belongs to the blob name. The word blob in the host is the service, not the account.',
@@ -21,7 +21,7 @@ export default {
     {
       type: 'multi',
       prompt: 'A flow builds a container name for each partner from a template. Which generated names does Azure accept?',
-      options: ['penhallow-invoices-2026', 'Penhallow-Invoices', 'ab', 'erp-exports-eu', 'erp--exports-eu'],
+      options: ['brightmart-invoices-2026', 'Brightmart-Invoices', 'ab', 'erp-exports-eu', 'erp--exports-eu'],
       answer: [0, 3],
       explain: 'Container names use lower case letters, numbers and single hyphens, start with a letter or number, and are 3 to 63 characters long. Upper case letters are refused, two characters is too short, and two hyphens in a row are not allowed.',
     },
@@ -73,7 +73,7 @@ export default {
     },
   ],
   description: `
-Penhallow Retail is moving nightly file exchange from an SFTP server to Azure Blob Storage. The integration team has used SFTP for years and asks how the Blob Storage concepts map to what they know.
+Brightmart is moving nightly file exchange from an SFTP server to Azure Blob Storage. The integration team has used SFTP for years and asks how the Blob Storage concepts map to what they know.
 
 **Questions**
 1. What are a storage account, a container and a blob?

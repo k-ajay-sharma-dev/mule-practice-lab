@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Brindle Outdoor runs a Mule app on two workers that updates on hand stock in SQL Server from store files, before the nightly extract for the planning platform. A stored procedure in another app adjusts the same rows for transfers. A few times a night, one side fails with error 1205, and some updates are lost.
+Brightmart runs a Mule app on two workers that updates on hand stock in SQL Server from store files, before the nightly extract for the planning platform. A stored procedure in another app adjusts the same rows for transfers. A few times a night, one side fails with error 1205, and some updates are lost.
 
 **Questions**
 1. What is a deadlock, and how does SQL Server resolve it?

@@ -69,7 +69,7 @@ export default {
     ]),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, sends store sales to the planning platform each night over **SFTP**. Sales sit in the SQL Server table \`daily_sales\` (\`sale_id\`, \`business_date\`, \`store\`, \`sku\`, \`units\`, \`net_sales\`, \`exported\`). \`exported\` is 0 until a row has been sent.
+Brightmart, a fictional retailer, sends store sales to the planning platform each night over **SFTP**. Sales sit in the SQL Server table \`daily_sales\` (\`sale_id\`, \`business_date\`, \`store\`, \`sku\`, \`units\`, \`net_sales\`, \`exported\`). \`exported\` is 0 until a row has been sent.
 
 The platform's rule for its \`/inbound/sales\` folder:
 - Put the data file \`DAILY_SALES_<yyyyMMddHHmmss>.csv\` first.

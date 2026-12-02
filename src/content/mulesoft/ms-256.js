@@ -74,7 +74,7 @@ export default {
     },
   ],
   description: `
-Kestrel Home Supply runs a product data hub. Partners upload GS1 style JSON files to an \`inbound\` container in Azure Blob Storage, and a JMS notification tells the hub to load each one. After a successful load, the hub sets the blob metadata \`status\` to \`PROCESSED\`.
+Brightmart runs a product data hub. Partners upload GS1 style JSON files to an \`inbound\` container in Azure Blob Storage, and a JMS notification tells the hub to load each one. After a successful load, the hub sets the blob metadata \`status\` to \`PROCESSED\`.
 
 The container has grown to 4 TB. Finance asks for processed files to move to cheaper storage after 30 days and be deleted after a year. Audit says unprocessed files must never be deleted silently.
 

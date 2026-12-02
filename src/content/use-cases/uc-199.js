@@ -59,7 +59,7 @@ export default {
     },
   },
   description: `
-Larkfield Grocers, a fictional grocery chain, loads the day's store sales every night. A Mule batch job reads \`STORE_SALES_<date>.csv\` from the **SFTP server** and writes groups of 500 rows through a **sales data System API** into **SQL Server**.
+Brightmart, a fictional retailer, loads the day's store sales every night. A Mule batch job reads \`STORE_SALES_<date>.csv\` from the **SFTP server** and writes groups of 500 rows through a **sales data System API** into **SQL Server**.
 
 Two problems in the first month:
 - A stock job runs at the same time. SQL Server picks some inserts as **deadlock victims** (error 1205). Each one failed its group of 500, and the morning check found holes.

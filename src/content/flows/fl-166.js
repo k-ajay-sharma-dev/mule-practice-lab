@@ -132,7 +132,7 @@ export default {
     ),
   ),
   description: `
-Copperline Home Supply’s product data hub (fictional) takes in GS1 style documents by claim check: the sender uploads the JSON document to the Azure Blob Storage container \`pdh-inbound\`, and the intake flow puts a small notification on the JMS queue \`PDH.INBOUND.WORK\`:
+Brightmart’s product data hub (fictional) takes in GS1 style documents by claim check: the sender uploads the JSON document to the Azure Blob Storage container \`pdh-inbound\`, and the intake flow puts a small notification on the JMS queue \`PDH.INBOUND.WORK\`:
 
 \`{ "messageId": "MSG-90501", "messageType": "Item", "senderId": "RIDGEWAY-TOOLS", "blobName": "inbound/RIDGEWAY-TOOLS/MSG-90501.json" }\`
 

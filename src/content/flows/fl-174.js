@@ -113,7 +113,7 @@ export default {
     ]),
   ),
   description: `
-Copperline Home Supply (fictional) lets suppliers drop price and item feeds in the Azure Blob Storage container \`supplier-drops\`. A Mule flow listed the container every minute, which meant up to a minute of delay, many empty listings, and a watermark that once skipped files.
+Brightmart (fictional) lets suppliers drop price and item feeds in the Azure Blob Storage container \`supplier-drops\`. A Mule flow listed the container every minute, which meant up to a minute of delay, many empty listings, and a watermark that once skipped files.
 
 The platform team has set up **Azure Event Grid** on the storage account. It posts events to \`POST /events/blob-created\` as a JSON array. A BlobCreated event looks like:
 

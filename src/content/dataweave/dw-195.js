@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'batch', 'block-size', 'staging', 'logging', 'divideBy', 'json'],
   estMinutes: 12,
   description: `
-Brindle Outdoor loads item rows into an Oracle staging table in blocks. The block size comes from a property, like the size of a batch aggregator. Support wants one log line per block that names the staging table, so support can find a failed block in the logs.
+Brightmart loads item rows into an Oracle staging table in blocks. The block size comes from a property, like the size of a batch aggregator. Support wants one log line per block that names the staging table, so support can find a failed block in the logs.
 
 The rows are in \`payload\` in line order. \`vars.blockSize\` holds the block size and \`vars.tableName\` the staging table.
 

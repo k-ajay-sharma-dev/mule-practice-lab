@@ -77,7 +77,7 @@ export default {
   ),
   optionalSteps: [{ type: 'choice', why: 'Without the explicit check, reading a missing CSV fails anyway and the email still goes to Error. The Raise Error only gives a clearer reason in the log.' }],
   description: `
-Fenwick Supply, a fictional builders' merchant, has small suppliers who cannot use the supplier portal. They email delivery notices (ASNs) as a CSV attachment to a shared mailbox, read over **IMAP**:
+Brightmart, a fictional retailer, has small suppliers who cannot use the supplier portal. They email delivery notices (ASNs) as a CSV attachment to a shared mailbox, read over **IMAP**:
 
 \`\`\`
 asn_no,line_no,item_id,qty

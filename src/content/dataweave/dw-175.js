@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'ftp', 'listing', 'file-selection', 'dates', 'filter', 'json'],
   estMinutes: 15,
   description: `
-Brindle Outdoor collects store master files from a supplier FTP server. A scheduled Mule flow lists the folder and must decide which files to read. The supplier writes files slowly, so a file is only safe to read when it has not changed for a few minutes.
+Brightmart collects store master files from a supplier FTP server. A scheduled Mule flow lists the folder and must decide which files to read. The supplier writes files slowly, so a file is only safe to read when it has not changed for a few minutes.
 
 **Inputs**
 - \`payload\`: the listing, each entry with \`name\`, \`size\`, \`directory\` and \`modified\`, an ISO date time in UTC

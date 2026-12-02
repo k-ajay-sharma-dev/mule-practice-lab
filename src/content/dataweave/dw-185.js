@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'oracle', 'code-map', 'staging', 'lookup', 'json'],
   estMinutes: 15,
   description: `
-Brindle Outdoor receives item messages and loads them into an Oracle staging table for the merchandising system. The sender uses its own codes for the unit of measure and the item status. A code map table in Oracle translates them. Mule reads the map once per run into \`vars.codeMap\`, one row per code:
+Brightmart receives item messages and loads them into an Oracle staging table for the merchandising system. The sender uses its own codes for the unit of measure and the item status. A code map table in Oracle translates them. Mule reads the map once per run into \`vars.codeMap\`, one row per code:
 
 \`\`\`json
 { "MAP_TYPE": "UOM", "SOURCE_CODE": "EA", "TARGET_CODE": "EACH" }

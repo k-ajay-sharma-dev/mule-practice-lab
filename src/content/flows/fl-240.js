@@ -1,6 +1,6 @@
 import { design, flow, handler, route, router, scope, source, step } from '../../flow/dsl.js'
 
-const msg = (id, attempts, nextTry, status = 'PENDING') => ({ id, to_addr: `store${id}@larkfield.example`, subject: 'Delivery slot changed', body: 'Your Thursday delivery moves to 06:00.', status, attempts, next_try_at: nextTry })
+const msg = (id, attempts, nextTry, status = 'PENDING') => ({ id, to_addr: `store${id}@brightmart.example`, subject: 'Delivery slot changed', body: 'Your Thursday delivery moves to 06:00.', status, attempts, next_try_at: nextTry })
 const rows = [msg(1, 0, '2026-11-13T09:50:00'), msg(2, 4, '2026-11-13T09:40:00'), msg(3, 1, '2026-11-13T23:00:00'), msg(4, 0, '2026-11-13T09:00:00', 'SENT')]
 const tables = () => ({ email_outbox: { key: 'id', rows: structuredClone(rows) } })
 
@@ -86,7 +86,7 @@ export default {
     ]),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, emails its stores about delivery changes. Other apps write each email to the Oracle table \`email_outbox\` (\`id\`, \`to_addr\`, \`subject\`, \`body\`, \`status\`, \`attempts\`, \`next_try_at\` as \`yyyy-MM-ddTHH:mm:ss\`) with status \`PENDING\`, \`attempts\` 0 and \`next_try_at\` = now.
+Brightmart, a fictional retailer, emails its stores about delivery changes. Other apps write each email to the Oracle table \`email_outbox\` (\`id\`, \`to_addr\`, \`subject\`, \`body\`, \`status\`, \`attempts\`, \`next_try_at\` as \`yyyy-MM-ddTHH:mm:ss\`) with status \`PENDING\`, \`attempts\` 0 and \`next_try_at\` = now.
 
 The company's mail relay answers **421 try again later** (a 4xx reply) when it is busy, often for a few minutes at a time around 06:00. The first sender retried every email every minute, which kept the relay busy for longer.
 
@@ -105,8 +105,8 @@ The company's mail relay answers **421 try again later** (a 4xx reply) when it i
 - Oracle returns unquoted column names in upper case, so a row reads \`{ "ID": ..., "TO_ADDR": ..., "ATTEMPTS": ... }\`.
 - **Database Select** on \`email_outbox\`: a list of due rows. In the tests emails 1 and 2 are due:
 \`\`\`json
-[ { "ID": 1, "TO_ADDR": "store1@larkfield.example", "SUBJECT": "Delivery slot changed", "BODY": "Your Thursday delivery moves to 06:00.", "ATTEMPTS": 0 },
-  { "ID": 2, "TO_ADDR": "store2@larkfield.example", "SUBJECT": "Delivery slot changed", "BODY": "...", "ATTEMPTS": 4 } ]
+[ { "ID": 1, "TO_ADDR": "store1@brightmart.example", "SUBJECT": "Delivery slot changed", "BODY": "Your Thursday delivery moves to 06:00.", "ATTEMPTS": 0 },
+  { "ID": 2, "TO_ADDR": "store2@brightmart.example", "SUBJECT": "Delivery slot changed", "BODY": "...", "ATTEMPTS": 4 } ]
 \`\`\`
 
 **What failures look like**

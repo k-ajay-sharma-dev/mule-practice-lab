@@ -99,7 +99,7 @@ export default {
     ),
   ),
   description: `
-Marrow & Pine Home, a fictional homewares retailer, moves stock between stores. Each store's back office uploads a transfer file to the head office **FTP server**, folder \`/transfers/in\`, named \`TRF_<store>_<date>.csv\`.
+Brightmart, a fictional retailer, moves stock between stores. Each store's back office uploads a transfer file to the head office **FTP server**, folder \`/transfers/in\`, named \`TRF_<store>_<date>.csv\`.
 
 The uploader in the stores is old. When it is not sure an upload worked, it uploads the **same file again**, often after the first copy was already loaded and archived. Stores also fix mistakes by uploading a corrected file **under the same name**.
 

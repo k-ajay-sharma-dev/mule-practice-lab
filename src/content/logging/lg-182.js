@@ -9,7 +9,7 @@ export default {
   estMinutes: 25,
   quiz: fromLogging(["log-15006","log-15007","log-15008","log-15009","log-15010"]),
   description: `
-Fenwick Supply sends bad rows to a reject table. Log each one with the Oracle code and the column.
+Brightmart sends bad rows to a reject table. Log each one with the Oracle code and the column.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

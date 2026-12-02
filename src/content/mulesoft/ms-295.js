@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Marrow & Pine Home loads a daily inventory file of 1.5 million rows into a SQL Server staging table before it goes to the planning platform. The Mule batch job uses a bulk insert in an aggregator of 1,000 rows. One night a block failed on a single bad date, and 999 good rows were lost with it. The job still reported success.
+Brightmart loads a daily inventory file of 1.5 million rows into a SQL Server staging table before it goes to the planning platform. The Mule batch job uses a bulk insert in an aggregator of 1,000 rows. One night a block failed on a single bad date, and 999 good rows were lost with it. The job still reported success.
 
 **Questions**
 1. How does bulk insert work in the Database connector?

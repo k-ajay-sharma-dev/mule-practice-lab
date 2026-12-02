@@ -17,7 +17,7 @@ export default [
     error: 'SALESFORCE:LIMIT_EXCEEDED: REQUEST_LIMIT_EXCEEDED: TotalRequests Limit exceeded',
     symptom: 'A price list change touched 60,000 accounts. The sync sent one call per account and the whole org ran out of API calls.',
     story:
-      'accounts-sfdc-sync sends every changed customer account from the Pelican Wholesale ERP to Salesforce. It loops over the changed accounts and upserts them one at a time. Tonight a new price list touched 60,000 accounts. At 01:40 the org reached its 24 hour limit of 100,000 API requests. Since then every call fails, and the web store integration that shares the org fails too.',
+      'accounts-sfdc-sync sends every changed customer account from the Brightmart ERP to Salesforce. It loops over the changed accounts and upserts them one at a time. Tonight a new price list touched 60,000 accounts. At 01:40 the org reached its 24 hour limit of 100,000 API requests. Since then every call fails, and the web store integration that shares the org fails too.',
     app: 'accounts-sfdc-sync',
     flow: {
       name: 'accounts-syncFlow',
@@ -151,7 +151,7 @@ payload map {
     error: 'UNABLE_TO_LOCK_ROW: unable to obtain exclusive access to this record',
     symptom: 'The nightly contact load fails on 1 contact in 6. Most failures belong to the few accounts with thousands of contacts.',
     story:
-      'contacts-sfdc-load loads about 30,000 contacts a night for Northwind Supplies. It cuts the list into chunks of 200 and creates them in a Parallel For Each with 8 threads. Bayline Carriers has 3,000 contacts, so its contacts land in many chunks at once. Every contact insert locks the parent account, and the parallel chunks wait on each other until Salesforce gives up.',
+      'contacts-sfdc-load loads about 30,000 contacts a night for Brightmart. It cuts the list into chunks of 200 and creates them in a Parallel For Each with 8 threads. Bayline Carriers has 3,000 contacts, so its contacts land in many chunks at once. Every contact insert locks the parent account, and the parallel chunks wait on each other until Salesforce gives up.',
     app: 'contacts-sfdc-load',
     flow: {
       name: 'contacts-loadFlow',
@@ -313,7 +313,7 @@ import divideBy from dw::core::Arrays
     error: 'SALESFORCE:CONNECTIVITY: Read timed out (the create had already been saved)',
     symptom: 'Sales finds two or three copies of new customer accounts. Each copy was made by the same sync after a timeout.',
     story:
-      'customers-sfdc-sync creates a Salesforce account for every new Pelican Wholesale customer. The create sits in until-successful with 3 retries. Last week the sales team added an Apex trigger that makes a save take up to 40 seconds. The connector gives up after 30 seconds and retries, but Salesforce had saved the first create. Sales found 37 duplicate accounts this morning.',
+      'customers-sfdc-sync creates a Salesforce account for every new Brightmart customer. The create sits in until-successful with 3 retries. Last week the sales team added an Apex trigger that makes a save take up to 40 seconds. The connector gives up after 30 seconds and retries, but Salesforce had saved the first create. Sales found 37 duplicate accounts this morning.',
     app: 'customers-sfdc-sync',
     flow: {
       name: 'customers-syncFlow',
@@ -452,7 +452,7 @@ import divideBy from dw::core::Arrays
     error: 'No error: the query never returns deleted records',
     symptom: 'Sales deleted or merged 1,240 accounts this quarter. The warehouse still counts them, and revenue per customer is wrong.',
     story:
-      'accounts-sfdc-extract reads the accounts changed since the last run from Salesforce every hour and upserts them into the Northwind Supplies data warehouse. When sales merges two accounts, Salesforce deletes the loser. The finance team found 1,240 accounts that are gone in Salesforce but still active in the warehouse, with their orders counted twice.',
+      'accounts-sfdc-extract reads the accounts changed since the last run from Salesforce every hour and upserts them into the Brightmart data warehouse. When sales merges two accounts, Salesforce deletes the loser. The finance team found 1,240 accounts that are gone in Salesforce but still active in the warehouse, with their orders counted twice.',
     app: 'accounts-sfdc-extract',
     flow: {
       name: 'accounts-extractFlow',

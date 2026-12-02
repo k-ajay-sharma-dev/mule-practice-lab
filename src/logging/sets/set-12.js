@@ -12,11 +12,11 @@ const blobLabel = { must: /blob(Name)?\s*"?\s*[=:]/i, say: 'Label the blob name,
 const noSas = { not: /sasToken|sig=|attributes\.headers|vars\.blobUrl/i, say: 'Do not log the SAS token or a signed URL. Log the container and blob name.' }
 
 export const SET_12 = [
-  // ---------- lg-151 Harrow Garden Supply: publishing to a queue ----------
+  // ---------- lg-151 Brightmart: publishing to a queue ----------
   {
     id: 'log-12001',
     kind: 'level',
-    situation: 'Harrow Garden Supply publishes each new order to a queue for the warehouse. The broker accepted the message.',
+    situation: 'Brightmart publishes each new order to a queue for the warehouse. The broker accepted the message.',
     answer: ['INFO', 'DEBUG'],
     explain: 'A successful publish is normal. INFO when you want one line per order in production, DEBUG when another line already records the order.',
   },
@@ -24,10 +24,10 @@ export const SET_12 = [
     id: 'log-12002',
     kind: 'choice',
     situation:
-      'Harrow publishes each new order to the warehouse-orders queue. The broker accepted order SO-7001 and returned message ID m-55120. Later the warehouse says it never got the order. Which publish line helps most?',
+      'Brightmart publishes each new order to the warehouse-orders queue. The broker accepted order SO-7001 and returned message ID m-55120. Later the warehouse says it never got the order. Which publish line helps most?',
     options: [
       'Message published queue=warehouse-orders orderId=SO-7001 sizeBytes=2140 correlationId=7f3c2a',
-      'Message published messageId=m-55120 orderId=SO-7001 broker=harrow-mq-prod correlationId=7f3c2a',
+      'Message published messageId=m-55120 orderId=SO-7001 broker=brightmart-mq-prod correlationId=7f3c2a',
       'Message published queue=warehouse-orders messageId=m-55120 orderId=SO-7001 correlationId=7f3c2a',
       'Message published queue=warehouse-orders messageId=m-55120 orderId=SO-7001 status=delivered',
     ],
@@ -37,7 +37,7 @@ export const SET_12 = [
   {
     id: 'log-12003',
     kind: 'multi',
-    situation: 'The warehouse says it never received SO-7001. Which facts on the Harrow publish line help trace it?',
+    situation: 'The warehouse says it never received SO-7001. Which facts on the Brightmart publish line help trace it?',
     options: [
       'The order ID',
       'The time the order was created in the API',
@@ -52,7 +52,7 @@ export const SET_12 = [
     id: 'log-12004',
     kind: 'write',
     situation:
-      'A Harrow order was published. vars.queue, vars.messageId and vars.orderId hold the facts. Write the line.',
+      'A Brightmart order was published. vars.queue, vars.messageId and vars.orderId hold the facts. Write the line.',
     available: ['vars.queue', 'vars.messageId', 'vars.orderId', 'payload', 'correlationId'],
     level: ['INFO'],
     checks: [
@@ -74,7 +74,7 @@ export const SET_12 = [
     id: 'log-12005',
     kind: 'write',
     situation:
-      'Publishing a Harrow order failed because the broker could not be reached. The order is saved in an outbox table and a job will publish it again. vars.queue and vars.orderId hold the facts. Write the line.',
+      'Publishing a Brightmart order failed because the broker could not be reached. The order is saved in an outbox table and a job will publish it again. vars.queue and vars.orderId hold the facts. Write the line.',
     available: ['vars.queue', 'vars.orderId', 'error.errorType', 'error.description', 'payload', 'correlationId'],
     level: ['WARN'],
     checks: [
@@ -95,12 +95,12 @@ export const SET_12 = [
     explain: 'The order is safe in the outbox, so WARN, not ERROR. The next field stops someone republishing by hand.',
   },
 
-  // ---------- lg-152 Harrow Garden Supply: ack and nack ----------
+  // ---------- lg-152 Brightmart: ack and nack ----------
   {
     id: 'log-12006',
     kind: 'level',
     situation:
-      'A Harrow consumer could not reach the ERP and nacked the message, so it will be delivered again. This was the second delivery of five allowed.',
+      'A Brightmart consumer could not reach the ERP and nacked the message, so it will be delivered again. This was the second delivery of five allowed.',
     answer: ['WARN'],
     explain: 'The message will be retried, so nothing is lost yet. WARN shows the pressure building.',
   },
@@ -108,11 +108,11 @@ export const SET_12 = [
     id: 'log-12007',
     kind: 'choice',
     situation:
-      'A Harrow consumer could not reach the ERP and nacked message m-55120. This was delivery 2 of the 5 allowed before the DLQ. Which line best records it?',
+      'A Brightmart consumer could not reach the ERP and nacked message m-55120. This was delivery 2 of the 5 allowed before the DLQ. Which line best records it?',
     options: [
       'Message nacked messageId=m-55120 orderId=SO-7001 deliveryCount=2 maxDeliveries=5 errorType=HTTP:CONNECTIVITY next=sent to DLQ',
       'Message nacked messageId=m-55120 orderId=SO-7001 deliveryCount=2 maxDeliveries=5 errorType=HTTP:CONNECTIVITY next=redelivery',
-      'Message nacked messageId=m-55120 orderId=SO-7001 attempt=1 errorType=HTTP:CONNECTIVITY erpUrl=https://erp.harrow.example next=redelivery',
+      'Message nacked messageId=m-55120 orderId=SO-7001 attempt=1 errorType=HTTP:CONNECTIVITY erpUrl=https://erp.brightmart.example next=redelivery',
       'Message nacked messageId=m-55120 orderId=SO-7001 deliveryCount=2 maxDeliveries=5 errorType=HTTP:BAD_REQUEST next=redelivery',
     ],
     answer: 1,
@@ -121,7 +121,7 @@ export const SET_12 = [
   {
     id: 'log-12008',
     kind: 'multi',
-    situation: 'Which outcomes of a consumed Harrow message each deserve their own line?',
+    situation: 'Which outcomes of a consumed Brightmart message each deserve their own line?',
     options: [
       'Each wait of the listener that found no message',
       'Acked after the work committed',
@@ -136,7 +136,7 @@ export const SET_12 = [
     id: 'log-12009',
     kind: 'write',
     situation:
-      'A Harrow message was nacked for a retry. vars.messageId, vars.orderId and vars.deliveryCount hold the facts, and five deliveries are allowed. Write the line.',
+      'A Brightmart message was nacked for a retry. vars.messageId, vars.orderId and vars.deliveryCount hold the facts, and five deliveries are allowed. Write the line.',
     available: ['vars.messageId', 'vars.orderId', 'vars.deliveryCount', 'error.errorType', 'payload', 'correlationId'],
     level: ['WARN'],
     checks: [
@@ -161,7 +161,7 @@ export const SET_12 = [
     id: 'log-12010',
     kind: 'write',
     situation:
-      'A Harrow message used its last delivery and went to the DLQ. vars.messageId, vars.orderId and vars.dlq hold the facts. Write the line.',
+      'A Brightmart message used its last delivery and went to the DLQ. vars.messageId, vars.orderId and vars.dlq hold the facts. Write the line.',
     available: ['vars.messageId', 'vars.orderId', 'vars.dlq', 'error.errorType', 'error.description', 'payload', 'correlationId'],
     level: ['ERROR'],
     checks: [
@@ -182,12 +182,12 @@ export const SET_12 = [
     explain: 'The order will not move until someone acts, so ERROR, with the DLQ name and the reason.',
   },
 
-  // ---------- lg-153 Fenwick Supply: claim check notifications ----------
+  // ---------- lg-153 Brightmart: claim check notifications ----------
   {
     id: 'log-12011',
     kind: 'level',
     situation:
-      'Fenwick Supply’s product hub receives a JMS notification that points to a JSON file in blob storage. The notification is valid and the blob exists. The hub sends a RECEIVED ack.',
+      'Brightmart’s product hub receives a JMS notification that points to a JSON file in blob storage. The notification is valid and the blob exists. The hub sends a RECEIVED ack.',
     answer: ['INFO'],
     explain: 'This is the normal start of every message. One INFO line marks it.',
   },
@@ -195,11 +195,11 @@ export const SET_12 = [
     id: 'log-12012',
     kind: 'choice',
     situation:
-      'Fenwick’s product hub gets a JMS notification that points to a JSON file in blob storage. It is valid and the blob exists, so the hub sends a RECEIVED ack. Which line best records it?',
+      'Brightmart’s product hub gets a JMS notification that points to a JSON file in blob storage. It is valid and the blob exists, so the hub sends a RECEIVED ack. Which line best records it?',
     options: [
       'Notification received messageId=N-9001 messageType=Item sizeBytes=812440 receivedAt=2026-11-18T04:12:00Z correlationId=7f3c2a',
       'Notification received messageId=N-9001 messageType=Item container=inbound-items blob=2026/11/18/batch-41.json correlationId=7f3c2a',
-      'Notification received messageId=N-9001 messageType=Item blobUrl=https://fenwick.blob.core.windows.net/inbound-items/batch-41.json?sv=…&sig=…',
+      'Notification received messageId=N-9001 messageType=Item blobUrl=https://brightmart.blob.core.windows.net/inbound-items/batch-41.json?sv=…&sig=…',
       'Notification received messageId=N-9001 messageType=Item container=inbound-items blob=2026/11/18/batch-41.json ack=COMPLETED correlationId=7f3c2a',
     ],
     answer: 1,
@@ -208,7 +208,7 @@ export const SET_12 = [
   {
     id: 'log-12013',
     kind: 'multi',
-    situation: 'Before it acks, the Fenwick hub checks each notification. Which failed checks deserve their own line?',
+    situation: 'Before it acks, the Brightmart hub checks each notification. Which failed checks deserve their own line?',
     options: [
       'Notification schema invalid',
       'Notification arrived a few seconds after its sentAt time',
@@ -223,7 +223,7 @@ export const SET_12 = [
     id: 'log-12014',
     kind: 'write',
     situation:
-      'A Fenwick notification was accepted. vars.messageId, vars.messageType, vars.container and vars.blobName hold the facts. Write the line.',
+      'A Brightmart notification was accepted. vars.messageId, vars.messageType, vars.container and vars.blobName hold the facts. Write the line.',
     available: ['vars.messageId', 'vars.messageType', 'vars.container', 'vars.blobName', 'vars.blobUrl', 'payload', 'correlationId'],
     level: ['INFO'],
     checks: [
@@ -248,7 +248,7 @@ export const SET_12 = [
     id: 'log-12015',
     kind: 'write',
     situation:
-      'A Fenwick notification points to a blob that does not exist. The hub sends a REJECTED ack. vars.messageId, vars.container and vars.blobName hold the facts. Write the line.',
+      'A Brightmart notification points to a blob that does not exist. The hub sends a REJECTED ack. vars.messageId, vars.container and vars.blobName hold the facts. Write the line.',
     available: ['vars.messageId', 'vars.container', 'vars.blobName', 'vars.blobUrl', 'payload', 'correlationId'],
     level: ['WARN', 'ERROR'],
     checks: [
@@ -270,12 +270,12 @@ export const SET_12 = [
     explain: 'The sender has been told and can resend, so WARN fits. Use ERROR if your team must chase every one.',
   },
 
-  // ---------- lg-154 Fenwick Supply: the restart app ----------
+  // ---------- lg-154 Brightmart: the restart app ----------
   {
     id: 'log-12016',
     kind: 'level',
     situation:
-      'Fenwick’s restart app checks the database and blob storage before reprocessing. The database check failed, so it does nothing this run.',
+      'Brightmart’s restart app checks the database and blob storage before reprocessing. The database check failed, so it does nothing this run.',
     answer: ['WARN'],
     explain: 'Skipping is the right choice, and the next run will try again. WARN shows the backlog is waiting.',
   },
@@ -283,7 +283,7 @@ export const SET_12 = [
     id: 'log-12017',
     kind: 'choice',
     situation:
-      'Fenwick’s restart app republished messages from the failure queue: 312 were republished and 4 skipped as duplicates. Operations must know the queue is empty afterwards. Which line best records the run?',
+      'Brightmart’s restart app republished messages from the failure queue: 312 were republished and 4 skipped as duplicates. Operations must know the queue is empty afterwards. Which line best records the run?',
     options: [
       'Restart run finished runId=R-1118 republished=312 skipped=4 failureQueueLeft=0 durationMs=8120 republishedIds=M-1,M-2,…',
       'Restart run finished runId=R-1118 republished=312 failureQueueLeft=0 durationMs=8120',
@@ -296,7 +296,7 @@ export const SET_12 = [
   {
     id: 'log-12018',
     kind: 'multi',
-    situation: 'Which facts on the restart summary help prove Fenwick’s reprocessing worked?',
+    situation: 'Which facts on the restart summary help prove Brightmart’s reprocessing worked?',
     options: [
       'How long each message waited on the failure queue',
       'How many messages were republished',
@@ -311,7 +311,7 @@ export const SET_12 = [
     id: 'log-12019',
     kind: 'write',
     situation:
-      'Fenwick’s restart run finished. vars.runId, vars.republished, vars.skipped, vars.left and vars.durationMs hold the facts. Write the line.',
+      'Brightmart’s restart run finished. vars.runId, vars.republished, vars.skipped, vars.left and vars.durationMs hold the facts. Write the line.',
     available: ['vars.runId', 'vars.republished', 'vars.skipped', 'vars.left', 'vars.durationMs', 'payload'],
     level: ['INFO'],
     checks: [
@@ -335,7 +335,7 @@ export const SET_12 = [
     id: 'log-12020',
     kind: 'write',
     situation:
-      'The Fenwick restart app skipped its run because the health check failed. The next scheduled run will try again. vars.check holds which check failed. Write the line.',
+      'The Brightmart restart app skipped its run because the health check failed. The next scheduled run will try again. vars.check holds which check failed. Write the line.',
     available: ['vars.check', 'error.errorType', 'error.description', 'payload'],
     level: ['WARN'],
     checks: [
@@ -354,7 +354,7 @@ export const SET_12 = [
     explain: 'Reprocessing while the database is down only fails again. The line says why the backlog is still there.',
   },
 
-  // ---------- lg-155 Fenwick Supply: staging loads with a bulk fallback ----------
+  // ---------- lg-155 Brightmart: staging loads with a bulk fallback ----------
   {
     id: 'log-12021',
     kind: 'level',
@@ -380,7 +380,7 @@ export const SET_12 = [
   {
     id: 'log-12023',
     kind: 'multi',
-    situation: 'A Fenwick staging load of 2 million rows runs every night. Which lines help after it?',
+    situation: 'A Brightmart staging load of 2 million rows runs every night. Which lines help after it?',
     options: [
       'One INFO line per batch that loaded cleanly, with its batch number',
       'One WARN when a batch falls back to one by one inserts',
@@ -688,12 +688,12 @@ export const SET_12 = [
     explain: 'If a file is processed twice, this line shows whether the move happened.',
   },
 
-  // ---------- lg-159 Fenwick Supply: the job run summary ----------
+  // ---------- lg-159 Brightmart: the job run summary ----------
   {
     id: 'log-12041',
     kind: 'level',
     situation:
-      'Fenwick’s hub finished an Item message: 4,800 records, 4,790 loaded and 10 rejected. The final ack was sent.',
+      'Brightmart’s hub finished an Item message: 4,800 records, 4,790 loaded and 10 rejected. The final ack was sent.',
     answer: ['INFO'],
     explain: 'A finished job is normal, even with some rejects. Rejects have their own lines.',
   },
@@ -701,7 +701,7 @@ export const SET_12 = [
     id: 'log-12042',
     kind: 'choice',
     situation:
-      'Fenwick’s hub finished an Item message: 4,800 records, 4,790 loaded and 10 rejected. A COMPLETED ack was sent. Which line best summarises the job?',
+      'Brightmart’s hub finished an Item message: 4,800 records, 4,790 loaded and 10 rejected. A COMPLETED ack was sent. Which line best summarises the job?',
     options: [
       'Job finished jobId=J-20117 messageId=N-9001 records=4800 loaded=4790 rejected=10 durationMs=91200 heapMb=812',
       'Job finished jobId=J-20117 messageId=N-9001 records=4800 loaded=4800 rejected=10 ack=COMPLETED durationMs=91200',
@@ -714,7 +714,7 @@ export const SET_12 = [
   {
     id: 'log-12043',
     kind: 'multi',
-    situation: 'A report checks each Fenwick job summary. Which numbers let it prove nothing went missing?',
+    situation: 'A report checks each Brightmart job summary. Which numbers let it prove nothing went missing?',
     options: [
       'The time each record took',
       'Records received',
@@ -729,7 +729,7 @@ export const SET_12 = [
     id: 'log-12044',
     kind: 'write',
     situation:
-      'Write the Fenwick job summary. vars.jobId, vars.messageId, vars.messageType, vars.records, vars.loaded, vars.rejected and vars.durationMs hold the facts. The final ack was COMPLETED.',
+      'Write the Brightmart job summary. vars.jobId, vars.messageId, vars.messageType, vars.records, vars.loaded, vars.rejected and vars.durationMs hold the facts. The final ack was COMPLETED.',
     available: ['vars.jobId', 'vars.messageId', 'vars.messageType', 'vars.records', 'vars.loaded', 'vars.rejected', 'vars.durationMs', 'payload'],
     level: ['INFO'],
     checks: [
@@ -755,7 +755,7 @@ export const SET_12 = [
     id: 'log-12045',
     kind: 'write',
     situation:
-      'A Fenwick job failed after loading some records. The message goes to the failure queue for the restart app. vars.jobId, vars.messageId and vars.loaded hold the facts. Write the line.',
+      'A Brightmart job failed after loading some records. The message goes to the failure queue for the restart app. vars.jobId, vars.messageId and vars.loaded hold the facts. Write the line.',
     available: ['vars.jobId', 'vars.messageId', 'vars.loaded', 'error.errorType', 'error.description', 'payload'],
     level: ['ERROR'],
     checks: [

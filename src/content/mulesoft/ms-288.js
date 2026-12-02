@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Marrow & Pine Home sends a weekly full item master to the planning platform over FTP. The file is about 4 GB. The platform's FTP server has a maintenance window on Sunday nights, and the firewall drops idle connections after 15 minutes. Last week the upload failed at 3 GB and the platform loaded nothing until Monday.
+Brightmart sends a weekly full item master to the planning platform over FTP. The file is about 4 GB. The platform's FTP server has a maintenance window on Sunday nights, and the firewall drops idle connections after 15 minutes. Last week the upload failed at 3 GB and the platform loaded nothing until Monday.
 
 **Questions**
 1. How should the app behave during the maintenance window?

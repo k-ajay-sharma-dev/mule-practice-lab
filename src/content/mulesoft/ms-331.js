@@ -78,7 +78,7 @@ export default {
     },
   ],
   description: `
-Hollin Garden Supply copies large files from SFTP to blob storage. A developer added a Logger of the payload for debugging. In production a 1.5 GB file filled the temp disk, and a test with an in memory stream failed with a buffer error.
+Brightmart copies large files from SFTP to blob storage. A developer added a Logger of the payload for debugging. In production a 1.5 GB file filled the temp disk, and a test with an in memory stream failed with a buffer error.
 
 **Questions**
 1. What are the three streaming strategies?

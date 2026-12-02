@@ -60,7 +60,7 @@ export default {
     },
   },
   description: `
-Fenwick Sports, a fictional sports retailer, collects each store's daily sales file. The tills upload to a **stores' FTP hub** in the head office. The planning platform reads sales only from **its own FTP server**, in the cloud.
+Brightmart, a fictional retailer, collects each store's daily sales file. The tills upload to a **stores' FTP hub** in the head office. The planning platform reads sales only from **its own FTP server**, in the cloud.
 
 A relay job on CloudHub 2.0 reads each new file from the hub and writes it to the platform's server.
 

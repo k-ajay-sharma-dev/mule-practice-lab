@@ -52,7 +52,7 @@ export default {
     },
   },
   description: `
-Fenwick Sports, a fictional sports retailer, sends each store's sales to the planning platform every night, one file per store, to the **platform's FTP server**. The sales are in the retail **SQL Server**, which also serves the store tills.
+Brightmart, a fictional retailer, sends each store's sales to the planning platform every night, one file per store, to the **platform's FTP server**. The sales are in the retail **SQL Server**, which also serves the store tills.
 
 The database runs in an **Always On availability group** with a readable secondary (a read replica). The first version of the extract read the primary. Its heavy queries slowed the tills in the stores that trade late.
 

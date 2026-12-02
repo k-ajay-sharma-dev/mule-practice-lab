@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-Brindle Outdoor loads a nightly stock file of about 200,000 rows into a database. A new developer asks how the batch job works, why the flow log says "done" after two seconds, and where the final counts come from.
+Brightmart loads a nightly stock file of about 200,000 rows into a database. A new developer asks how the batch job works, why the flow log says "done" after two seconds, and where the final counts come from.
 
 **Questions**
 1. What are the three phases and what happens in each?

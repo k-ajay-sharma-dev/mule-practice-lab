@@ -230,7 +230,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
   })
   // A failure email to support as well, in its own Async scope.
   await passes('fl-235', (d) => {
-    d.flows[0].errorHandlers[0].steps.push(scope('async', {}, [step('email-send', { toAddresses: 'integration-support@larkfield.example', subject: 'Store export FAILED', content: '#[error.errorType.identifier]' })]))
+    d.flows[0].errorHandlers[0].steps.push(scope('async', {}, [step('email-send', { toAddresses: 'integration-support@brightmart.example', subject: 'Store export FAILED', content: '#[error.errorType.identifier]' })]))
   })
 
   // FL-236

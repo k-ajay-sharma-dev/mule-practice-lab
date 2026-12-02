@@ -81,7 +81,7 @@ export default {
     },
   ],
   description: `
-Brindle Outdoor sends item, location and on hand stock changes from SQL Server to the planning platform every hour. Today the extract uses \`LastModified > @lastRun\`. The platform team found items whose changes never arrived, deleted items that are still active in the platform, and once a full day was missing after the job was paused for a week.
+Brightmart sends item, location and on hand stock changes from SQL Server to the planning platform every hour. Today the extract uses \`LastModified > @lastRun\`. The platform team found items whose changes never arrived, deleted items that are still active in the platform, and once a full day was missing after the job was paused for a week.
 
 **Questions**
 1. Why does the time based delta miss changes?

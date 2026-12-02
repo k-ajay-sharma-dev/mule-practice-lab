@@ -12,11 +12,11 @@ const noSql = { not: /vars\.sqlText|vars\.params/i, say: 'Do not log the full SQ
 const noRecipients = { not: /vars\.recipients|vars\.toList|vars\.body/i, say: 'Do not log the recipient list or the email body. Log a count and the template.' }
 
 export const SET_15 = [
-  // ---------- lg-181 Fenwick Supply: staging and MERGE in Oracle ----------
+  // ---------- lg-181 Brightmart: staging and MERGE in Oracle ----------
   {
     id: 'log-15001',
     kind: 'level',
-    situation: 'Fenwick Supply merged 60,000 staged items into the item table. 410 were new and the rest updated.',
+    situation: 'Brightmart merged 60,000 staged items into the item table. 410 were new and the rest updated.',
     answer: ['INFO'],
     explain: 'A normal finished merge gets one INFO line with counts.',
   },
@@ -47,7 +47,7 @@ export const SET_15 = [
     id: 'log-15004',
     kind: 'write',
     situation:
-      'A Fenwick item MERGE finished. vars.jobId, vars.staged, vars.inserted, vars.updated, vars.rejected and vars.durationMs hold the facts. Write the line.',
+      'A Brightmart item MERGE finished. vars.jobId, vars.staged, vars.inserted, vars.updated, vars.rejected and vars.durationMs hold the facts. Write the line.',
     available: ['vars.jobId', 'vars.staged', 'vars.inserted', 'vars.updated', 'vars.rejected', 'vars.durationMs', 'vars.sqlText'],
     level: ['INFO'],
     checks: [
@@ -72,7 +72,7 @@ export const SET_15 = [
     id: 'log-15005',
     kind: 'write',
     situation:
-      'Counts do not add up after a Fenwick load: staged 4,800, loaded 4,740, rejected 0. The hub sends PARTIAL, not COMPLETED. vars.jobId, vars.staged, vars.loaded and vars.rejected hold the facts. Write the line, with what happens next.',
+      'Counts do not add up after a Brightmart load: staged 4,800, loaded 4,740, rejected 0. The hub sends PARTIAL, not COMPLETED. vars.jobId, vars.staged, vars.loaded and vars.rejected hold the facts. Write the line, with what happens next.',
     available: ['vars.jobId', 'vars.staged', 'vars.loaded', 'vars.rejected', 'payload'],
     level: ['ERROR'],
     checks: [
@@ -93,11 +93,11 @@ export const SET_15 = [
     explain: 'Records went missing silently. This line and the honest ack catch it.',
   },
 
-  // ---------- lg-182 Fenwick Supply: rejects and constraint errors ----------
+  // ---------- lg-182 Brightmart: rejects and constraint errors ----------
   {
     id: 'log-15006',
     kind: 'level',
-    situation: 'One Fenwick row failed with ORA-12899, value too large for column. It goes to the reject table and the rest load.',
+    situation: 'One Brightmart row failed with ORA-12899, value too large for column. It goes to the reject table and the rest load.',
     answer: ['WARN'],
     explain: 'Handled by design. WARN so the data team sees it.',
   },
@@ -135,7 +135,7 @@ export const SET_15 = [
     id: 'log-15009',
     kind: 'write',
     situation:
-      'A Fenwick row was rejected and goes to the reject table. vars.table, vars.itemId, vars.oraCode and vars.column hold the facts. Write the line, with what happens next.',
+      'A Brightmart row was rejected and goes to the reject table. vars.table, vars.itemId, vars.oraCode and vars.column hold the facts. Write the line, with what happens next.',
     available: ['vars.table', 'vars.itemId', 'vars.oraCode', 'vars.column', 'vars.sqlText', 'vars.params'],
     level: ['WARN'],
     checks: [
@@ -159,7 +159,7 @@ export const SET_15 = [
     id: 'log-15010',
     kind: 'write',
     situation:
-      'A Fenwick block hit ORA-00001 on insert and was retried as a MERGE. vars.table, vars.block and vars.rows hold the facts. Write the line, with the error.',
+      'A Brightmart block hit ORA-00001 on insert and was retried as a MERGE. vars.table, vars.block and vars.rows hold the facts. Write the line, with the error.',
     available: ['vars.table', 'vars.block', 'vars.rows', 'error.errorType', 'error.description', 'vars.sqlText'],
     level: ['WARN', 'INFO'],
     checks: [
@@ -179,11 +179,11 @@ export const SET_15 = [
     explain: 'Many of these mean the load should use MERGE from the start.',
   },
 
-  // ---------- lg-183 Fenwick Supply: stored procedures ----------
+  // ---------- lg-183 Brightmart: stored procedures ----------
   {
     id: 'log-15011',
     kind: 'level',
-    situation: 'A Fenwick outbound procedure returned a cursor with 0 rows on a business day.',
+    situation: 'A Brightmart outbound procedure returned a cursor with 0 rows on a business day.',
     answer: ['WARN'],
     explain: 'Zero rows on a business day is unusual. Warn so someone checks.',
   },
@@ -215,7 +215,7 @@ export const SET_15 = [
     id: 'log-15014',
     kind: 'write',
     situation:
-      'A Fenwick procedure finished normally and returned rows. vars.procedure, vars.fromDate, vars.rows and vars.durationMs hold the facts. Write the line.',
+      'A Brightmart procedure finished normally and returned rows. vars.procedure, vars.fromDate, vars.rows and vars.durationMs hold the facts. Write the line.',
     available: ['vars.procedure', 'vars.fromDate', 'vars.rows', 'vars.durationMs', 'vars.params', 'payload'],
     level: ['INFO'],
     checks: [
@@ -239,7 +239,7 @@ export const SET_15 = [
     id: 'log-15015',
     kind: 'write',
     situation:
-      'A Fenwick async procedure call failed. The job row is set to FAILED. vars.procedure, vars.jobId and the error hold the facts. Write the line, with the error and what happens next.',
+      'A Brightmart async procedure call failed. The job row is set to FAILED. vars.procedure, vars.jobId and the error hold the facts. Write the line, with the error and what happens next.',
     available: ['vars.procedure', 'vars.jobId', 'error.errorType', 'error.description', 'vars.params'],
     level: ['ERROR'],
     checks: [
@@ -259,7 +259,7 @@ export const SET_15 = [
     explain: 'The job ID links the console status to this line.',
   },
 
-  // ---------- lg-184 Fenwick Supply: job rows and the outbound console ----------
+  // ---------- lg-184 Brightmart: job rows and the outbound console ----------
   {
     id: 'log-15016',
     kind: 'level',
@@ -273,7 +273,7 @@ export const SET_15 = [
     situation: 'Support user support-07 started outbound job J-901 for locations from the console. Which line best records it?',
     options: [
       'Outbound job started jobId=J-901 type=Location trigger=console status=STARTED',
-      'Outbound job started jobId=J-901 type=Location trigger=console requestedBy=jane.doe@fenwick.example status=STARTED',
+      'Outbound job started jobId=J-901 type=Location trigger=console requestedBy=jane.doe@brightmart.example status=STARTED',
       'Outbound job started jobId=J-901 type=Location trigger=console requestedBy=support-07 status=STARTED',
       'Outbound job started correlationId=3e9a1f type=Location trigger=console requestedBy=support-07 status=STARTED',
     ],
@@ -294,7 +294,7 @@ export const SET_15 = [
     id: 'log-15019',
     kind: 'write',
     situation:
-      'A Fenwick job started. vars.jobId, vars.jobType, vars.trigger and vars.requestedBy hold the facts. Write the line.',
+      'A Brightmart job started. vars.jobId, vars.jobType, vars.trigger and vars.requestedBy hold the facts. Write the line.',
     available: ['vars.jobId', 'vars.jobType', 'vars.trigger', 'vars.requestedBy', 'vars.userEmail', 'payload'],
     level: ['INFO'],
     checks: [
@@ -318,7 +318,7 @@ export const SET_15 = [
     id: 'log-15020',
     kind: 'write',
     situation:
-      'A Fenwick start request was refused because a job of the same type is already running. vars.jobType, vars.runningJobId and vars.requestedBy hold the facts. The API returns 409. Write the line.',
+      'A Brightmart start request was refused because a job of the same type is already running. vars.jobType, vars.runningJobId and vars.requestedBy hold the facts. The API returns 409. Write the line.',
     available: ['vars.jobType', 'vars.runningJobId', 'vars.requestedBy', 'payload'],
     level: ['INFO', 'WARN'],
     checks: [
@@ -337,11 +337,11 @@ export const SET_15 = [
     explain: 'This line proves the guard worked.',
   },
 
-  // ---------- lg-185 Fenwick Supply: locks and long transactions ----------
+  // ---------- lg-185 Brightmart: locks and long transactions ----------
   {
     id: 'log-15021',
     kind: 'level',
-    situation: 'A Fenwick run waited 10 seconds for a row lock on the job table and gave up with ORA-30006. The run will try again next time.',
+    situation: 'A Brightmart run waited 10 seconds for a row lock on the job table and gave up with ORA-30006. The run will try again next time.',
     answer: ['WARN'],
     explain: 'The run will try later. WARN shows contention.',
   },
@@ -378,7 +378,7 @@ export const SET_15 = [
     id: 'log-15024',
     kind: 'write',
     situation:
-      'A Fenwick lock wait timed out. vars.table, vars.waitSec and vars.oraCode hold the facts. The run will retry next time. Write the line.',
+      'A Brightmart lock wait timed out. vars.table, vars.waitSec and vars.oraCode hold the facts. The run will retry next time. Write the line.',
     available: ['vars.table', 'vars.waitSec', 'vars.oraCode', 'vars.sqlText'],
     level: ['WARN'],
     checks: [
@@ -400,7 +400,7 @@ export const SET_15 = [
     id: 'log-15025',
     kind: 'write',
     situation:
-      'A Fenwick run failed mid transaction and rolled back. vars.jobId and vars.rowsClaimed hold the facts. Write the line, with the error.',
+      'A Brightmart run failed mid transaction and rolled back. vars.jobId and vars.rowsClaimed hold the facts. Write the line, with the error.',
     available: ['vars.jobId', 'vars.rowsClaimed', 'error.errorType', 'error.description', 'vars.sqlText'],
     level: ['ERROR'],
     checks: [
@@ -419,11 +419,11 @@ export const SET_15 = [
     explain: 'The rollback line proves the locks were released.',
   },
 
-  // ---------- lg-186 Marrow & Pine Home: async notification emails ----------
+  // ---------- lg-186 Brightmart: async notification emails ----------
   {
     id: 'log-15026',
     kind: 'level',
-    situation: 'A Marrow & Pine job report email was sent after the job completed.',
+    situation: 'A Brightmart job report email was sent after the job completed.',
     answer: ['INFO', 'DEBUG'],
     explain: 'INFO if support checks report delivery, DEBUG otherwise.',
   },
@@ -432,7 +432,7 @@ export const SET_15 = [
     kind: 'choice',
     situation: 'The job report for J-5521 went to 4 recipients with template job-report, 18,400 bytes. Which line best records it?',
     options: [
-      'Email sent template=job-report jobId=J-5521 to=anna@marrow.example,raj@marrow.example,+2 sizeBytes=18400',
+      'Email sent template=job-report jobId=J-5521 to=anna@brightmart.example,raj@brightmart.example,+2 sizeBytes=18400',
       'Email sent template=job-report recipients=4 sizeBytes=18400',
       'Email sent template=job-report jobId=J-5521 recipients=4 body=Dear team, the job J-5521 finished …',
       'Email sent template=job-report jobId=J-5521 recipients=4 sizeBytes=18400',
@@ -454,7 +454,7 @@ export const SET_15 = [
     id: 'log-15029',
     kind: 'write',
     situation:
-      'A Marrow & Pine report email was sent. vars.template, vars.jobId and vars.recipientCount hold the facts. Write the line.',
+      'A Brightmart report email was sent. vars.template, vars.jobId and vars.recipientCount hold the facts. Write the line.',
     available: ['vars.template', 'vars.jobId', 'vars.recipientCount', 'vars.recipients', 'vars.body'],
     level: ['INFO'],
     checks: [
@@ -475,7 +475,7 @@ export const SET_15 = [
     id: 'log-15030',
     kind: 'write',
     situation:
-      'A Marrow & Pine email failed with a temporary SMTP error. The job status is not changed. It will retry. vars.template, vars.jobId, vars.smtpCode and vars.attempt hold the facts. Write the line, with what happens next.',
+      'A Brightmart email failed with a temporary SMTP error. The job status is not changed. It will retry. vars.template, vars.jobId, vars.smtpCode and vars.attempt hold the facts. Write the line, with what happens next.',
     available: ['vars.template', 'vars.jobId', 'vars.smtpCode', 'vars.attempt', 'vars.recipients', 'error.description'],
     level: ['WARN'],
     checks: [
@@ -496,11 +496,11 @@ export const SET_15 = [
     explain: '“job status unchanged” stops anyone reloading data for an email problem.',
   },
 
-  // ---------- lg-187 Marrow & Pine Home: mailbox polling ----------
+  // ---------- lg-187 Brightmart: mailbox polling ----------
   {
     id: 'log-15031',
     kind: 'level',
-    situation: 'A Marrow & Pine mailbox poller read a supplier ASN email, posted it and moved it to the processed folder.',
+    situation: 'A Brightmart mailbox poller read a supplier ASN email, posted it and moved it to the processed folder.',
     answer: ['INFO'],
     explain: 'One INFO line per business document.',
   },
@@ -531,7 +531,7 @@ export const SET_15 = [
     id: 'log-15034',
     kind: 'write',
     situation:
-      'A Marrow & Pine email was processed. vars.mailbox, vars.messageId, vars.asn and vars.folder hold the facts. Write the line.',
+      'A Brightmart email was processed. vars.mailbox, vars.messageId, vars.asn and vars.folder hold the facts. Write the line.',
     available: ['vars.mailbox', 'vars.messageId', 'vars.asn', 'vars.folder', 'vars.from', 'vars.subject', 'payload'],
     level: ['INFO'],
     checks: [
@@ -555,7 +555,7 @@ export const SET_15 = [
     id: 'log-15035',
     kind: 'write',
     situation:
-      'A Marrow & Pine email had no valid attachment and was moved to the error folder. vars.mailbox, vars.messageId and vars.reason hold the facts. Write the line.',
+      'A Brightmart email had no valid attachment and was moved to the error folder. vars.mailbox, vars.messageId and vars.reason hold the facts. Write the line.',
     available: ['vars.mailbox', 'vars.messageId', 'vars.reason', 'vars.from', 'payload'],
     level: ['WARN'],
     checks: [
@@ -574,7 +574,7 @@ export const SET_15 = [
     explain: 'The reason tells support what to ask the supplier for.',
   },
 
-  // ---------- lg-188 Marrow & Pine Home: report emails with summaries ----------
+  // ---------- lg-188 Brightmart: report emails with summaries ----------
   {
     id: 'log-15036',
     kind: 'level',
@@ -616,7 +616,7 @@ export const SET_15 = [
     id: 'log-15039',
     kind: 'write',
     situation:
-      'A Marrow & Pine reject report was stored and a summary sent. vars.jobId, vars.rejects, vars.container, vars.blobName and vars.sizeBytes hold the facts. Write the line.',
+      'A Brightmart reject report was stored and a summary sent. vars.jobId, vars.rejects, vars.container, vars.blobName and vars.sizeBytes hold the facts. Write the line.',
     available: ['vars.jobId', 'vars.rejects', 'vars.container', 'vars.blobName', 'vars.sizeBytes', 'vars.link', 'payload'],
     level: ['INFO'],
     checks: [
@@ -641,7 +641,7 @@ export const SET_15 = [
     id: 'log-15040',
     kind: 'write',
     situation:
-      'A Marrow & Pine reject rate was far above normal. vars.jobId, vars.rejectPct, vars.normalPct and vars.topReason hold the facts. Write the line.',
+      'A Brightmart reject rate was far above normal. vars.jobId, vars.rejectPct, vars.normalPct and vars.topReason hold the facts. Write the line.',
     available: ['vars.jobId', 'vars.rejectPct', 'vars.normalPct', 'vars.topReason', 'payload'],
     level: ['WARN', 'ERROR'],
     checks: [
@@ -661,7 +661,7 @@ export const SET_15 = [
     explain: 'The top reason usually points to one upstream change.',
   },
 
-  // ---------- lg-189 Marrow & Pine Home: the daily integration report ----------
+  // ---------- lg-189 Brightmart: the daily integration report ----------
   {
     id: 'log-15041',
     kind: 'level',
@@ -695,7 +695,7 @@ export const SET_15 = [
     id: 'log-15044',
     kind: 'write',
     situation:
-      'Write the Marrow & Pine daily report line. vars.date, vars.expected, vars.completed, vars.failed and vars.missing hold the facts.',
+      'Write the Brightmart daily report line. vars.date, vars.expected, vars.completed, vars.failed and vars.missing hold the facts.',
     available: ['vars.date', 'vars.expected', 'vars.completed', 'vars.failed', 'vars.missing', 'payload'],
     level: ['INFO', 'ERROR'],
     checks: [
@@ -719,7 +719,7 @@ export const SET_15 = [
     id: 'log-15045',
     kind: 'write',
     situation:
-      'An expected Marrow & Pine job has no row by its deadline. vars.job, vars.deadline and vars.lastRun hold the facts. Write the line.',
+      'An expected Brightmart job has no row by its deadline. vars.job, vars.deadline and vars.lastRun hold the facts. Write the line.',
     available: ['vars.job', 'vars.deadline', 'vars.lastRun', 'payload'],
     level: ['ERROR'],
     checks: [
@@ -737,7 +737,7 @@ export const SET_15 = [
     explain: 'lastRun shows how long it has been silent.',
   },
 
-  // ---------- lg-190 Marrow & Pine Home: alerts with impact ----------
+  // ---------- lg-190 Brightmart: alerts with impact ----------
   {
     id: 'log-15046',
     kind: 'level',
@@ -778,7 +778,7 @@ export const SET_15 = [
     id: 'log-15049',
     kind: 'write',
     situation:
-      'Write the Marrow & Pine impact alert line. vars.impact, vars.scope, vars.cause, vars.jobId and vars.route hold the facts.',
+      'Write the Brightmart impact alert line. vars.impact, vars.scope, vars.cause, vars.jobId and vars.route hold the facts.',
     available: ['vars.impact', 'vars.scope', 'vars.cause', 'vars.jobId', 'vars.route', 'payload'],
     level: ['ERROR'],
     checks: [
@@ -802,7 +802,7 @@ export const SET_15 = [
     id: 'log-15050',
     kind: 'write',
     situation:
-      'Marrow & Pine grouped 140 repeats of the same error into one alert. vars.cause, vars.count, vars.firstAt and vars.lastAt hold the facts. Write the line.',
+      'Brightmart grouped 140 repeats of the same error into one alert. vars.cause, vars.count, vars.firstAt and vars.lastAt hold the facts. Write the line.',
     available: ['vars.cause', 'vars.count', 'vars.firstAt', 'vars.lastAt', 'payload'],
     level: ['WARN', 'ERROR'],
     checks: [

@@ -79,7 +79,7 @@ export default {
     },
   ],
   description: `
-Brindle Outdoor's product data hub has a report app that mails a daily summary of inbound and outbound runs to the integration team. The mail is sent in an Async scope at the end of the report flow. Nobody noticed for three days that it had stopped. The report flow itself shows as successful each day.
+Brightmart's product data hub has a report app that mails a daily summary of inbound and outbound runs to the integration team. The mail is sent in an Async scope at the end of the report flow. Nobody noticed for three days that it had stopped. The report flow itself shows as successful each day.
 
 **Questions**
 1. How do you trace where the mail stopped?

@@ -64,7 +64,7 @@ export default {
             { destination: 'supplier.items.ack', has: { messageId: 'SI-77120', status: 'RECEIVED' } },
             { destination: 'supplier.items.ack', has: { messageId: 'SI-77120', status: 'COMPLETED', loaded: 3 } },
           ],
-          emails: [{ to: 'merch-support@pellrook.example', subject: 'SI-77120', count: 1 }],
+          emails: [{ to: 'merch-support@brightmart.example', subject: 'SI-77120', count: 1 }],
         },
       },
       {
@@ -159,7 +159,7 @@ export default {
                   step('jms-publish', { destination: 'supplier.items.ack', destinationType: 'QUEUE', persistentDelivery: 'true' }),
                   scope('async', {}, [
                     step('email-send', {
-                      toAddresses: 'merch-support@pellrook.example',
+                      toAddresses: 'merch-support@brightmart.example',
                       subject: '#["Supplier items " ++ vars.messageId ++ ": " ++ vars.status]',
                       content: '#["Job " ++ (vars.jobId as String) ++ " loaded=" ++ (vars.loaded as String) ++ " failed=" ++ (vars.failed as String)]',
                       contentType: 'text/plain',
@@ -174,7 +174,7 @@ export default {
     ]),
   ),
   description: `
-Pell & Rook Hardware, a fictional hardware chain, receives supplier item costs from a supplier portal. For each upload the portal writes a JSON list to **Azure Blob Storage** (container \`inbound\`) and sends a notice on the **JMS** queue \`supplier.items.notify\`:
+Brightmart, a fictional retailer, receives supplier item costs from a supplier portal. For each upload the portal writes a JSON list to **Azure Blob Storage** (container \`inbound\`) and sends a notice on the **JMS** queue \`supplier.items.notify\`:
 
 \`\`\`json
 { "messageId": "SI-77120", "blobName": "supplier-items/SI-77120.json" }
@@ -188,7 +188,7 @@ The Oracle side, built by the DBA team:
 - \`stg_supplier_item\` (key \`supplier_id\` + \`item_id\`, \`cost\`, \`job_id\`): a resent item replaces its cost.
 - \`supplier_item_rejects\` (\`job_id\`, \`supplier_id\`, \`item_id\`, \`reason\`).
 
-The portal expects ACKs on \`supplier.items.ack\`: \`RECEIVED\` as soon as a notice is accepted, then a final one with the status and counts. Merchandising support (\`merch-support@pellrook.example\`) wants a report email per message; the mail server goes down a few times a month.
+The portal expects ACKs on \`supplier.items.ack\`: \`RECEIVED\` as soon as a notice is accepted, then a final one with the status and counts. Merchandising support (\`merch-support@brightmart.example\`) wants a report email per message; the mail server goes down a few times a month.
 
 **Requirements**
 - A notice whose message ID is already in \`msg_log\`: log a WARN, ACK \`DUPLICATE\`, do nothing else.

@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-Marrow & Pine Home runs a hub that reads item files from Azure Blob Storage with a claim check: a queue message names the blob and the hub downloads it. This week support saw three kinds of failures: some 403 errors in the morning, a few 404 errors for blobs that clearly exist, and one 409.
+Brightmart runs a hub that reads item files from Azure Blob Storage with a claim check: a queue message names the blob and the hub downloads it. This week support saw three kinds of failures: some 403 errors in the morning, a few 404 errors for blobs that clearly exist, and one 409.
 
 **Questions**
 1. How do you tell the 403 errors apart?

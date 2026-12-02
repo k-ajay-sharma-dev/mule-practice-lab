@@ -104,7 +104,7 @@ export default {
     ]),
   ),
   description: `
-Marrow & Pine Home, a fictional home furnishings retailer, gets supplier costs as JSON blobs in the **Azure Blob Storage** container \`supplier-prices\`, folder \`inbound/\`. Suppliers write a blob per day and sometimes **overwrite** it with corrected costs. Nobody may delete or move the blobs: the buying team reads them too.
+Brightmart, a fictional retailer, gets supplier costs as JSON blobs in the **Azure Blob Storage** container \`supplier-prices\`, folder \`inbound/\`. Suppliers write a blob per day and sometimes **overwrite** it with corrected costs. Nobody may delete or move the blobs: the buying team reads them too.
 
 A blob holds rows like \`{ "supplier": "HARTWELL", "sku": "SOFA-3S-GRY", "cost": 412.0 }\`. List Blobs gives each blob's \`name\` and \`eTag\` (check the shape your connector version returns; some nest the eTag under properties). Azure gives a blob a new eTag every time it is written.
 

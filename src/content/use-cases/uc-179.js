@@ -69,7 +69,7 @@ export default {
     },
   },
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, exports sales and stock files every night for the planning platform, which reads them from **its FTP server**. The platform's server has a **maintenance window** most nights, of up to 40 minutes, and the exact time moves.
+Brightmart, a fictional retailer, exports sales and stock files every night for the planning platform, which reads them from **its FTP server**. The platform's server has a **maintenance window** most nights, of up to 40 minutes, and the exact time moves.
 
 The old export wrote straight to the FTP server. When the window hit, the export failed partway and was rerun by hand in the morning, after the planning run had started.
 

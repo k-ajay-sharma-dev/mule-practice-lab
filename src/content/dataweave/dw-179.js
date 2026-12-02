@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'ftp', 'planning-platform', 'reconnection', 'temp-rename', 'reconciliation', 'multiple-inputs', 'json'],
   estMinutes: 35,
   description: `
-Brindle Outdoor uploads the weekly item master to the planning platform's FTP server as several part files. Each part is written as \`<name>.tmp\` and renamed to \`<name>\` when complete. Last night the server's maintenance window cut the batch off. After reconnecting, the flow lists the folder and must decide what to do for each part.
+Brightmart uploads the weekly item master to the planning platform's FTP server as several part files. Each part is written as \`<name>.tmp\` and renamed to \`<name>\` when complete. Last night the server's maintenance window cut the batch off. After reconnecting, the flow lists the folder and must decide what to do for each part.
 
 **Inputs**
 - \`payload\`: the batch manifest, each part with \`name\` and \`size\` in bytes

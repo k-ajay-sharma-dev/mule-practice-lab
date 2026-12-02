@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'sql-server', 'planning-platform', 'bulk-insert', 'staging', 'sales-feed', 'json'],
   estMinutes: 15,
   description: `
-Larkfield Grocers stores send daily sales to a Mule API. Before the nightly extract for the planning platform, Mule writes each store's sales into a SQL Server staging table with the Database bulk insert operation. The operation needs a list of objects, one per row, whose keys match the named parameters of the INSERT:
+Brightmart stores send daily sales to a Mule API. Before the nightly extract for the planning platform, Mule writes each store's sales into a SQL Server staging table with the Database bulk insert operation. The operation needs a list of objects, one per row, whose keys match the named parameters of the INSERT:
 
 \`\`\`sql
 INSERT INTO dbo.StoreSalesStage

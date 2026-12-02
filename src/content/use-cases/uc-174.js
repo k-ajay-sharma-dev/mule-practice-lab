@@ -87,7 +87,7 @@ export default {
     },
   },
   description: `
-Marrow & Pine Home, a fictional homewares retailer with **400 stores**, runs every exchange with the planning platform through the **platform's SFTP server**:
+Brightmart, a fictional retailer with **400 stores**, runs every exchange with the planning platform through the **platform's SFTP server**:
 
 - **Sales out**: at closing, every store's tills post the day's sales to Mule. The platform wants them as files on its server.
 - **Master data out**: each night, items and stores from the merchandising **ERP**.

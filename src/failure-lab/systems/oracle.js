@@ -19,7 +19,7 @@ export default [
     error: 'DB:QUERY_EXECUTION: ORA-00060: deadlock detected while waiting for resource',
     symptom: 'Every night a few dozen stock reservations fail with ORA-00060. Rerun one by one, the same orders go through.',
     story:
-      'Northwind Supplies reserves stock for web orders. At 02:00 stock-reservation-sync reads about 6,000 orders from RESERVATION_STG and runs 4 orders at a time in a Parallel For Each. Each order is one transaction that updates one STOCK_RESERVATION row per order line, in the order the lines arrived. Tonight 37 orders failed with ORA-00060 and their stock was never reserved. The warehouse starts picking at 05:00.',
+      'Brightmart reserves stock for web orders. At 02:00 stock-reservation-sync reads about 6,000 orders from RESERVATION_STG and runs 4 orders at a time in a Parallel For Each. Each order is one transaction that updates one STOCK_RESERVATION row per order line, in the order the lines arrived. Tonight 37 orders failed with ORA-00060 and their stock was never reserved. The warehouse starts picking at 05:00.',
     app: 'stock-reservation-sync',
     flow: {
       name: 'reserve-stockFlow',
@@ -310,7 +310,7 @@ Peeked binds:  :1  VARCHAR2(32)  '40018834'`,
           label: 'Ask Bayline to send version 1 events again until the app is fixed',
           ok: true,
           note: 'Version 1 sends orderRef as a string, the bind is VARCHAR2 again, the index is used and the queue drains in minutes. Bayline plans to retire version 1, and when they switch back the full scans return.',
-          log: [['INFO', 'Bayline: event version for subscriber pelican set back to v1'], ['INFO', 'shipment-eventFlow: lookup 2 ms']],
+          log: [['INFO', 'Bayline: event version for subscriber brightmart set back to v1'], ['INFO', 'shipment-eventFlow: lookup 2 ms']],
         },
         {
           label: 'Gather fresh statistics on ORDERS',
@@ -555,7 +555,7 @@ GET /prices/history?category=TOOLS&from=2021-11-01&to=2026-11-01    partner repo
     error: 'DB:CONNECTIVITY: ORA-12519, TNS:no appropriate service handler found',
     symptom: 'After scaling to 6 replicas for the sale, new replicas cannot connect, and other apps on the same database start failing too.',
     story:
-      'order-capture-api writes web orders for Northwind Supplies to Oracle. For tonight\'s sale it was scaled from 2 to 6 replicas. Each replica has a pool with minPoolSize 20 and maxPoolSize 50, so the app alone can ask for 300 sessions. The database allows 400 processes for all apps. Since 01:00 new connections fail with ORA-12519, and invoice-db-sync on the same database fails as well.',
+      'order-capture-api writes web orders for Brightmart to Oracle. For tonight\'s sale it was scaled from 2 to 6 replicas. Each replica has a pool with minPoolSize 20 and maxPoolSize 50, so the app alone can ask for 300 sessions. The database allows 400 processes for all apps. Since 01:00 new connections fail with ORA-12519, and invoice-db-sync on the same database fails as well.',
     app: 'order-capture-api',
     flow: {
       name: 'post-orderFlow',
@@ -880,7 +880,7 @@ TNS-12537: TNS:connection closed (old sessions from 10.20.4.17, last call 3,602 
     error: 'DB:QUERY_EXECUTION: ORA-01000: maximum open cursors exceeded',
     symptom: 'The customer export dies after about 300 customers every night with ORA-01000, and no file is sent.',
     story:
-      'customer-db-export builds the nightly customer file for Pelican Wholesale. It selects 2,100 active customers, then in a For Each looks up each customer\'s billing address with a Database Select and checks if one exists. The database has OPEN_CURSORS set to 300. Since the customer count passed 300 last week, the export fails every night at the same point.',
+      'customer-db-export builds the nightly customer file for Brightmart. It selects 2,100 active customers, then in a For Each looks up each customer\'s billing address with a Database Select and checks if one exists. The database has OPEN_CURSORS set to 300. Since the customer count passed 300 last week, the export fails every night at the same point.',
     app: 'customer-db-export',
     flow: {
       name: 'customer-exportFlow',

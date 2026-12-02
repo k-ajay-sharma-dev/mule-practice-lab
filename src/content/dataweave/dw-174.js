@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'sftp', 'planning-platform', 'partner-folders', 'idempotency', 'sequence-gaps', 'groupBy', 'multiple-inputs'],
   estMinutes: 35,
   description: `
-Larkfield Grocers runs an SFTP hub. Each distribution center sends plan confirmation files into its own folder, \`/inbound/<sender>/\`. Files are named \`PLAN_<seq>.txt\` with a six digit sequence, and must be loaded in sequence order with no gaps. The hub lists every folder and decides what to do.
+Brightmart runs an SFTP hub. Each distribution center sends plan confirmation files into its own folder, \`/inbound/<sender>/\`. Files are named \`PLAN_<seq>.txt\` with a six digit sequence, and must be loaded in sequence order with no gaps. The hub lists every folder and decides what to do.
 
 **Inputs**
 - \`payload\`: the listing, each with \`path\`, \`size\` and \`checksum\`

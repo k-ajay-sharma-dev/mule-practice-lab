@@ -59,7 +59,7 @@ export default {
     },
   },
   description: `
-Fenwick Supply, a fictional builders' merchant, loads the planning platform's replenishment plan into its merchandising **Oracle** database every evening: about **450,000 row groups** of a few hundred rows each, read from a file by a plan load job. The same Oracle takes **store orders** from the tills until 22:00.
+Brightmart, a fictional retailer, loads the planning platform's replenishment plan into its merchandising **Oracle** database every evening: about **450,000 row groups** of a few hundred rows each, read from a file by a plan load job. The same Oracle takes **store orders** from the tills until 22:00.
 
 Last month the job wrote straight to Oracle as fast as it could. Oracle reached its limit, and for half an hour store orders failed at the tills.
 

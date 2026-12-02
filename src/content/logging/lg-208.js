@@ -9,7 +9,7 @@ export default {
   estMinutes: 25,
   quiz: fromLogging(["log-17036","log-17037","log-17038","log-17039","log-17040"]),
   description: `
-Marrow & Pine Home processes bounces after sending store reports. Log counts and marked contacts without addresses.
+Brightmart processes bounces after sending store reports. Log counts and marked contacts without addresses.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

@@ -70,7 +70,7 @@ export default {
     },
   },
   description: `
-The product data hub of Copperline Home Supply (fictional) also **sends** documents: Item, Barcode and TransferOrder updates for its store groups. The documents are generated in the hub's **Oracle database** by a PL/SQL package.
+The product data hub of Brightmart (fictional) also **sends** documents: Item, Barcode and TransferOrder updates for its store groups. The documents are generated in the hub's **Oracle database** by a PL/SQL package.
 
 Each outbound run is for one message type. A **nightly scheduled job** starts the Item run, and the **hub support console** lets support start a run for any type. Each run is recorded as a job row, and Oracle generates the messages in the background.
 

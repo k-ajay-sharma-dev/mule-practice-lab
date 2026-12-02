@@ -1,10 +1,10 @@
 import { design, flow, route, router, source, step } from '../../flow/dsl.js'
 
 const recipients = [
-  { job_name: 'STOCK_SNAPSHOT_OUT', email: 'stock-team@fenwick.example', active: 1 },
-  { job_name: 'STOCK_SNAPSHOT_OUT', email: 'night-ops@fenwick.example', active: 1 },
-  { job_name: 'STOCK_SNAPSHOT_OUT', email: 'old-planner@fenwick.example', active: 0 },
-  { job_name: 'PRICE_FILE_IN', email: 'pricing@fenwick.example', active: 1 },
+  { job_name: 'STOCK_SNAPSHOT_OUT', email: 'stock-team@brightmart.example', active: 1 },
+  { job_name: 'STOCK_SNAPSHOT_OUT', email: 'night-ops@brightmart.example', active: 1 },
+  { job_name: 'STOCK_SNAPSHOT_OUT', email: 'old-planner@brightmart.example', active: 0 },
+  { job_name: 'PRICE_FILE_IN', email: 'pricing@brightmart.example', active: 1 },
 ]
 const tables = { job_recipient: { columns: ['job_name', 'email', 'active'], rows: recipients } }
 const jobEvent = (jobName) => ({ message: { kind: 'jms', destination: 'job.events', payload: { jobName, jobId: 5521, status: 'COMPLETED', loaded: 48210, failed: 3 } } })
@@ -31,9 +31,9 @@ export default {
         expect: {
           noError: true,
           emails: [
-            { to: 'stock-team@fenwick.example', subject: 'COMPLETED', count: 1 },
-            { to: 'night-ops@fenwick.example', count: 1 },
-            { to: 'old-planner@fenwick.example', count: 0 },
+            { to: 'stock-team@brightmart.example', subject: 'COMPLETED', count: 1 },
+            { to: 'night-ops@brightmart.example', count: 1 },
+            { to: 'old-planner@brightmart.example', count: 0 },
           ],
         },
       },
@@ -41,7 +41,7 @@ export default {
         name: 'Another job, another list',
         about: 'The price file job reports to pricing only.',
         trigger: jobEvent('PRICE_FILE_IN'),
-        expect: { noError: true, emails: [{ to: 'pricing@fenwick.example', count: 1 }, { to: 'stock-team@fenwick.example', count: 0 }] },
+        expect: { noError: true, emails: [{ to: 'pricing@brightmart.example', count: 1 }, { to: 'stock-team@brightmart.example', count: 0 }] },
       },
       {
         name: 'Nobody is listed',
@@ -72,7 +72,7 @@ export default {
     ]),
   ),
   description: `
-Fenwick Supply, a fictional builders' merchant, has a dozen nightly jobs. When a job ends it publishes an event on the **JMS** queue \`job.events\`:
+Brightmart, a fictional retailer, has a dozen nightly jobs. When a job ends it publishes an event on the **JMS** queue \`job.events\`:
 
 \`\`\`json
 { "jobName": "STOCK_SNAPSHOT_OUT", "jobId": 5521, "status": "COMPLETED", "loaded": 48210, "failed": 3 }
@@ -94,7 +94,7 @@ The support team now keeps the lists in Oracle, in \`job_recipient\` (\`job_name
 - Oracle returns unquoted column names in upper case, so a row reads \`{ "EMAIL": ... }\`.
 - \`SELECT email FROM job_recipient ...\` gives a list of rows, empty when nobody is listed:
 \`\`\`json
-[ { "EMAIL": "night-ops@fenwick.example" }, { "EMAIL": "stock-team@fenwick.example" } ]
+[ { "EMAIL": "night-ops@brightmart.example" }, { "EMAIL": "stock-team@brightmart.example" } ]
 \`\`\`
 
 **Design the flow.**

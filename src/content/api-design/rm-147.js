@@ -6,7 +6,7 @@ export default {
   tags: ['raml', 'api-design', 'patch', 'json-patch', 'media-types', 'any-type', 'status-codes', 'retail'],
   estMinutes: 25,
   description: `
-Ashdown Hardware's product information team edits thousands of products a day: a new price, one extra tag, a corrected weight. The current API only has \`PUT\`, so every small edit sends the whole product back, and two editors working on one product overwrite each other's changes.
+Brightmart's product information team edits thousands of products a day: a new price, one extra tag, a corrected weight. The current API only has \`PUT\`, so every small edit sends the whole product back, and two editors working on one product overwrite each other's changes.
 
 The team chooses **JSON Patch** (RFC 6902). A patch is a list of operations, applied in order, and the whole list either succeeds or changes nothing. The \`test\` operation lets the editor say "only change the price if it is still 12.50".
 

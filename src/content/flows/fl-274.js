@@ -170,7 +170,7 @@ export default {
     ]),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, runs a product data hub. Suppliers send a small notice on the **JMS** queue \`pdh.supplieritem.notify\` and write the lines as a JSON blob to **Azure Blob Storage** (container \`pdh-inbound\`):
+Brightmart, a fictional retailer, runs a product data hub. Suppliers send a small notice on the **JMS** queue \`pdh.supplieritem.notify\` and write the lines as a JSON blob to **Azure Blob Storage** (container \`pdh-inbound\`):
 
 \`\`\`json
 { "messageId": "SI-30417", "messageType": "SupplierItem", "blobName": "supplier-item/SI-30417.json" }

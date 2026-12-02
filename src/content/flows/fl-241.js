@@ -90,7 +90,7 @@ export default {
     ]),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, takes click and collect orders through \`POST /click-collect-orders\`:
+Brightmart, a fictional retailer, takes click and collect orders through \`POST /click-collect-orders\`:
 
 \`\`\`json
 { "orderId": "CC-30881", "storeId": "0101", "email": "r.hale@mail.example", "items": 3 }

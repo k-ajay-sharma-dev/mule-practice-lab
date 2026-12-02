@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'large-files', 'checksum', 'manifest', 'planning-platform', 'json'],
   estMinutes: 25,
   description: `
-Larkfield Grocers downloads forecast files from the planning platform each night. The platform also sends a manifest with the name, size and SHA-256 of each file. After the downloads, a flow computes the size and checksum of what it received. Only when everything matches may the load start.
+Brightmart downloads forecast files from the planning platform each night. The platform also sends a manifest with the name, size and SHA-256 of each file. After the downloads, a flow computes the size and checksum of what it received. Only when everything matches may the load start.
 
 \`payload.files\` is the manifest: \`name\`, \`bytes\` and \`sha256\`. \`vars.received\` lists what is in the landing folder, with the same fields. Checksums are shortened here.
 

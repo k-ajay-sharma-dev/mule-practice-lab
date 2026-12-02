@@ -79,7 +79,7 @@ export default {
     ]),
   ),
   description: `
-Copperline Home Supply’s product data hub (fictional) receives each document as a JSON blob in the Azure Blob Storage container \`pdh-inbound\`. The router passes Item documents to the JMS queue \`PDH.ITEM.WORK\`:
+Brightmart’s product data hub (fictional) receives each document as a JSON blob in the Azure Blob Storage container \`pdh-inbound\`. The router passes Item documents to the JMS queue \`PDH.ITEM.WORK\`:
 
 \`{ "messageId", "senderId", "messageType": "Item", "blobName": "inbound/RIDGEWAY-TOOLS/MSG-90501.json", "lines": [ { "gtin", "description", "brand" } ] }\`
 

@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers loads item and barcode messages into Oracle staging tables. Large files go through a batch job. A batch aggregator collects records and a Bulk insert writes them, with the block size from a property. When one row is bad, the whole block fails, and good rows in that block are lost. The team wants good rows loaded and bad rows in a reject table with the reason.
+Brightmart loads item and barcode messages into Oracle staging tables. Large files go through a batch job. A batch aggregator collects records and a Bulk insert writes them, with the block size from a property. When one row is bad, the whole block fails, and good rows in that block are lost. The team wants good rows loaded and bad rows in a reject table with the reason.
 
 **Questions**
 1. Why use an aggregator with Bulk insert, and how do you pick the size?

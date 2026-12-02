@@ -90,7 +90,7 @@ export default {
     ]),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, receives goods receipts from its distribution centres on the JMS queue \`RECEIPT.WORK\`:
+Brightmart, a fictional retailer, receives goods receipts from its distribution centres on the JMS queue \`RECEIPT.WORK\`:
 
 \`\`\`json
 { "messageId": "MSG-61020", "dc": "DC-NORTH",

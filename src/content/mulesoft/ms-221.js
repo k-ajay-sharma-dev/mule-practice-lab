@@ -79,7 +79,7 @@ export default {
     },
   ],
   description: `
-Brookvale Pharmacy runs 40 shops. When a doctor sends an electronic prescription, a Mule flow turns it into a dispense request for the shop's system. The flow needs the new body, and it also needs the patient id and the shop code later for logging and routing.
+Brightmart runs 40 shops. When a doctor sends an electronic prescription, a Mule flow turns it into a dispense request for the shop's system. The flow needs the new body, and it also needs the patient id and the shop code later for logging and routing.
 
 A new developer built it with five components in a row: a Set Variable for the patient id, a Set Variable for the shop code, a Transform for the body, a Set Payload to change the MIME type, and a Logger. A reviewer says one Transform Message can do most of this.
 

@@ -66,7 +66,7 @@ export default {
     },
   },
   description: `
-Copperline Home Supply, a fictional home improvement retailer, is building a **product data hub**. Suppliers and its own distribution centres (DCs) send GS1 style documents to it: Item, SupplierItem, ReceivingAdvice, InventoryTransaction and Barcode. The hub checks them and loads them into its **Oracle database**, where the ERP and the planning tools pick them up.
+Brightmart, a fictional retailer, is building a **product data hub**. Suppliers and its own distribution centres (DCs) send GS1 style documents to it: Item, SupplierItem, ReceivingAdvice, InventoryTransaction and Barcode. The hub checks them and loads them into its **Oracle database**, where the ERP and the planning tools pick them up.
 
 Documents range from a few kilobytes to 80 MB. The hub's Oracle database is patched once a month, for up to an hour, during trading hours.
 

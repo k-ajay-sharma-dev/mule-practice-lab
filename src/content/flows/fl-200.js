@@ -69,7 +69,7 @@ export default {
     ),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, counts stock in each store once a week. The handheld system in each store uploads a CSV to the head office **FTP server**, folder \`/stockcount/in\`, named \`COUNT_<store>_<date>.csv\`:
+Brightmart, a fictional retailer, counts stock in each store once a week. The handheld system in each store uploads a CSV to the head office **FTP server**, folder \`/stockcount/in\`, named \`COUNT_<store>_<date>.csv\`:
 
 \`\`\`
 store,sku,counted_qty,count_date

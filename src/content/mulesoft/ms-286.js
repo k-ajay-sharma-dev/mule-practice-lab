@@ -76,7 +76,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers must move a supplier feed from plain FTP to FTPS before a security audit. The supplier offers explicit FTPS on port 21. In test, the Mule app logs in, but listings fail, and after a firewall change the server reports that the data connection did not resume the TLS session.
+Brightmart must move a supplier feed from plain FTP to FTPS before a security audit. The supplier offers explicit FTPS on port 21. In test, the Mule app logs in, but listings fail, and after a firewall change the server reports that the data connection did not resume the TLS session.
 
 **Questions**
 1. What is the difference between explicit and implicit FTPS?

@@ -81,7 +81,7 @@ export default {
     },
   ],
   description: `
-Marrow & Pine Home's product data hub loads supplier items with a batch job: a lookup step that translates codes with code maps, and a load step whose aggregator bulk inserts into Oracle staging, with a row by row fallback. The job used to take 6 minutes. Since a release two weeks ago it takes 40, and last night it seemed to hang.
+Brightmart's product data hub loads supplier items with a batch job: a lookup step that translates codes with code maps, and a load step whose aggregator bulk inserts into Oracle staging, with a row by row fallback. The job used to take 6 minutes. Since a release two weeks ago it takes 40, and last night it seemed to hang.
 
 **Questions**
 1. What do you check first?

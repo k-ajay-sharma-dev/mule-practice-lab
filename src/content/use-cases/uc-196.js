@@ -74,7 +74,7 @@ export default {
     },
   },
   description: `
-Fenwick Supply, a fictional builders' merchant, receives delivery notes, invoices and drawings from small suppliers by email. A collector job reads the shared **supplier mailbox** over IMAP and the documents end up in the **Purchasing Oracle** database.
+Brightmart, a fictional retailer, receives delivery notes, invoices and drawings from small suppliers by email. A collector job reads the shared **supplier mailbox** over IMAP and the documents end up in the **Purchasing Oracle** database.
 
 The old collector did everything in one go: read the email, parse the attachment, write to Oracle, then move the email. When Oracle was down the collector failed, emails piled up in the inbox, and the mailbox provider started throttling the account.
 

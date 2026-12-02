@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'batch', 'restart', 'replay', 'idempotency', 'groupBy', 'json'],
   estMinutes: 28,
   description: `
-Marrow & Pine Home runs a restart app next to its inbound adapter. It reads messages from a failure queue and puts them back on the main queue. Before each run it checks the database and blob storage. Some messages failed twice, so they appear more than once.
+Brightmart runs a restart app next to its inbound adapter. It reads messages from a failure queue and puts them back on the main queue. Before each run it checks the database and blob storage. Some messages failed twice, so they appear more than once.
 
 \`payload\` holds the failure queue entries with \`messageId\`, \`messageType\`, \`failedAt\`, \`attempt\` and \`errorType\`. \`vars\` holds:
 

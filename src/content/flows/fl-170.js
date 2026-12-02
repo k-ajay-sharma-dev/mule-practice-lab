@@ -122,7 +122,7 @@ export default {
     ]),
   ),
   description: `
-Copperline Home Supply’s product data hub (fictional) receives SupplierItem documents from suppliers: their item number, GTIN and cost price for every product they sell. A big supplier sends 200,000 lines in one JSON blob in the Azure Blob Storage container \`pdh-inbound\`. A notification on the JMS queue \`PDH.SUPPLIERITEM.WORK\` names it:
+Brightmart’s product data hub (fictional) receives SupplierItem documents from suppliers: their item number, GTIN and cost price for every product they sell. A big supplier sends 200,000 lines in one JSON blob in the Azure Blob Storage container \`pdh-inbound\`. A notification on the JMS queue \`PDH.SUPPLIERITEM.WORK\` names it:
 
 \`{ "messageId": "MSG-93010", "senderId": "HALDEN-PAINTS", "blobName": "inbound/HALDEN-PAINTS/MSG-93010.json" }\`
 

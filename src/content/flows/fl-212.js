@@ -75,7 +75,7 @@ export default {
     ]),
   ),
   description: `
-Marrow & Pine Home, a fictional homewares retailer, sends store master data to the planning platform. Stores change a few times a week: a refit, a new store, a closure. The platform wants only the stores that changed, every hour, on its **FTP server** in \`/inbound/locations\`, as \`STORES_<yyyyMMddHHmm>.csv\`.
+Brightmart, a fictional retailer, sends store master data to the planning platform. Stores change a few times a week: a refit, a new store, a closure. The platform wants only the stores that changed, every hour, on its **FTP server** in \`/inbound/locations\`, as \`STORES_<yyyyMMddHHmm>.csv\`.
 
 The SQL Server table \`dbo.stores\` (\`store_id\`, \`store_name\`, \`region\`, \`status\`, \`rv\`) has a **rowversion** column \`rv\`: SQL Server gives it a new, higher value every time the row changes. Here it is read as a number.
 

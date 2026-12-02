@@ -142,7 +142,7 @@ export default {
         step('jms-publish', { destination: 'PDH.ACK', destinationType: 'QUEUE', persistentDelivery: 'true' }),
         scope('async', {}, [
           step('email-send', {
-            toAddresses: 'pdh-support@copperline.example',
+            toAddresses: 'pdh-support@brightmart.example',
             subject: '#["ReceivingAdvice " ++ vars.doc.messageId ++ " processed"]',
             content: '#["Accepted " ++ (sizeOf(vars.good) as String) ++ ", rejected " ++ (sizeOf(vars.bad) as String)]',
           }),
@@ -163,7 +163,7 @@ export default {
     ),
   ),
   description: `
-Copperline Home Supply’s product data hub (fictional) routes each document type to a process flow of its own. You build the one for **ReceivingAdvice**: a distribution centre telling the hub what it received against purchase orders.
+Brightmart’s product data hub (fictional) routes each document type to a process flow of its own. You build the one for **ReceivingAdvice**: a distribution centre telling the hub what it received against purchase orders.
 
 The router has already downloaded the document and puts it on the JMS queue \`PDH.RECADV.WORK\`:
 
@@ -181,7 +181,7 @@ Oracle tables:
 - Bulk insert the bad lines into \`pdh_rejects\` and the good lines into \`stg_receiving_advice\`. Both or neither: a half load confuses the ERP team.
 - Log the counts, then mark the job \`COMPLETE\` with them.
 - Send the final ACK to \`PDH.ACK\`: \`{ messageId, senderDocumentId, status, accepted, rejected }\`, with status \`PROCESSED\` or \`PROCESSED_WITH_ERRORS\`.
-- Email \`pdh-support@copperline.example\` a summary. A mail problem must not fail or slow the run.
+- Email \`pdh-support@brightmart.example\` a summary. A mail problem must not fail or slow the run.
 - If the load fails, mark the job \`FAILED\` and put the document's header (without the lines) on \`PDH.INBOUND.FAILED\`, where the restart app picks it up later. No ACK in that case.
 
 **Facts**
@@ -225,7 +225,7 @@ Oracle tables:
 6. **Logger** with the counts.
 7. **Database Update** \`pdh_job_log\` to \`COMPLETE\` with \`good_count\` and \`bad_count\`.
 8. **Set Payload** the ACK, **JMS Publish** to \`PDH.ACK\`.
-9. **Async**: **Email Send** to \`pdh-support@copperline.example\`.
+9. **Async**: **Email Send** to \`pdh-support@brightmart.example\`.
 10. Flow handler **On Error Continue** (ANY): ERROR log, **Database Update** the job to \`FAILED\`, payload = the header, **JMS Publish** to \`PDH.INBOUND.FAILED\`.
 
 **Sequence numbers.** The real hub takes a batch number from an Oracle sequence before the load and stamps every staging row with it. Add a Select of the sequence before step 5 if the ERP load needs it.

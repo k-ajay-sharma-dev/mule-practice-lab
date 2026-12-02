@@ -71,7 +71,7 @@ export default {
     },
   },
   description: `
-Marrow & Pine Home, a fictional homewares retailer, receives item documents from the planning platform. Documents can be several megabytes, so the platform uses a **claim check**: it stores the document in **Azure Blob Storage** and puts a small notification on a **JMS queue**. An inbound adapter loads each document into the merchandising **Oracle** database.
+Brightmart, a fictional retailer, receives item documents from the planning platform. Documents can be several megabytes, so the platform uses a **claim check**: it stores the document in **Azure Blob Storage** and puts a small notification on a **JMS queue**. An inbound adapter loads each document into the merchandising **Oracle** database.
 
 Two Oracle habits shaped the last incident review:
 - The **nightly backup** slows every load to about **15 seconds** for half an hour. The adapter's calls timed out after 10 seconds, the messages were redelivered, and the backup took even longer.

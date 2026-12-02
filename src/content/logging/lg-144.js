@@ -9,7 +9,7 @@ export default {
   estMinutes: 25,
   quiz: fromLogging(["log-11016","log-11017","log-11018","log-11019","log-11020"]),
   description: `
-Larkspur Books wants its search to answer within a second. Log slow searches with the shape of the query, so the team can find the cause without logging what customers typed.
+Brightmart wants its search to answer within a second. Log slow searches with the shape of the query, so the team can find the cause without logging what customers typed.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

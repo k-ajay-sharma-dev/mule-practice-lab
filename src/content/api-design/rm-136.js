@@ -6,7 +6,7 @@ export default {
   tags: ['raml', 'api-design', 'search', 'status-codes', 'not-found', 'query-parameters', 'retail'],
   estMinutes: 15,
   description: `
-Fernhill Garden Centres has a product search in its shop app. The first version of the API answered \`404 Not Found\` when a search matched nothing. The app showed a red error page for a search such as "blue tulips", and the support team got calls about a broken shop.
+Brightmart has a product search in its shop app. The first version of the API answered \`404 Not Found\` when a search matched nothing. The app showed a red error page for a search such as "blue tulips", and the support team got calls about a broken shop.
 
 The new contract follows one rule:
 

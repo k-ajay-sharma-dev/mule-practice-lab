@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers moves its planning database to a SQL Server Always On availability group with two replicas in the main data center and one asynchronous replica in another region. Mule apps write plans from the planning platform into it every 15 minutes and run a large nightly extract of sales and stock. During a failover test, writes failed for 40 seconds, one plan batch was loaded twice, and the extract slowed the primary.
+Brightmart moves its planning database to a SQL Server Always On availability group with two replicas in the main data center and one asynchronous replica in another region. Mule apps write plans from the planning platform into it every 15 minutes and run a large nightly extract of sales and stock. During a failover test, writes failed for 40 seconds, one plan batch was loaded twice, and the extract slowed the primary.
 
 **Questions**
 1. How should the Mule connection be configured?

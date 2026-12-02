@@ -118,7 +118,7 @@ export default {
     ),
   ),
   description: `
-Copperline Home Supply, a fictional home improvement retailer, runs a **product data hub**. Suppliers and internal systems exchange GS1 style messages with it: Item, SupplierItem, ReceivingAdvice, InventoryTransaction and others.
+Brightmart, a fictional retailer, runs a **product data hub**. Suppliers and internal systems exchange GS1 style messages with it: Item, SupplierItem, ReceivingAdvice, InventoryTransaction and others.
 
 The documents can be large, so a sender does not put them on the queue. It uploads the JSON document to Azure Blob Storage and sends a small **notification** to the JMS queue \`PDH.INBOUND.NOTIFY\`. This is the claim check pattern:
 

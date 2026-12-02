@@ -60,7 +60,7 @@ export default {
     },
   },
   description: `
-Marrow & Pine Home, a fictional homewares retailer, writes web shop orders into an **Oracle** database. Once a month Oracle switches to its standby (Data Guard switchover) for patching; the database is unavailable for up to **25 minutes**, and so far the shop has shown "try again later" for that time.
+Brightmart, a fictional retailer, writes web shop orders into an **Oracle** database. Once a month Oracle switches to its standby (Data Guard switchover) for patching; the database is unavailable for up to **25 minutes**, and so far the shop has shown "try again later" for that time.
 
 The shop also runs in two availability zones, and last quarter one zone failed for 20 minutes.
 

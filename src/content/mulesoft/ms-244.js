@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-Kestrel Home Supply runs a product data hub. Partners send GS1 style messages such as Item, SupplierItem, ReceivingAdvice and TransferOrder. Some files are tens of megabytes. Each partner uploads the JSON file to Azure Blob Storage and sends a small notification on an ActiveMQ queue. A Mule JMS listener reads the notification and starts the load.
+Brightmart runs a product data hub. Partners send GS1 style messages such as Item, SupplierItem, ReceivingAdvice and TransferOrder. Some files are tens of megabytes. Each partner uploads the JSON file to Azure Blob Storage and sends a small notification on an ActiveMQ queue. A Mule JMS listener reads the notification and starts the load.
 
 **Questions**
 1. What is the claim check pattern, and why use it here?

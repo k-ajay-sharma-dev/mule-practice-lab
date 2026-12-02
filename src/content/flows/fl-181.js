@@ -83,7 +83,7 @@ export default {
     ),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, sends on hand stock to the planning platform every morning. The stock system writes two files to an **Azure File Share**, mounted over SMB on the integration host at \`/mnt/scm-share\`:
+Brightmart, a fictional retailer, sends on hand stock to the planning platform every morning. The stock system writes two files to an **Azure File Share**, mounted over SMB on the integration host at \`/mnt/scm-share\`:
 
 - \`onhand/in/ONHAND_20261113.csv\`, one row a store and item:
 \`\`\`

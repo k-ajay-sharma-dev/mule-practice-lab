@@ -6,12 +6,12 @@ const next = (example) => ({ must: /next\s*"?\s*[=:]/i, say: `Say what happens n
 const has = (re, say) => ({ must: re, say })
 
 export const SET_2 = [
-  // ---------- lg-046 Larkspur Grocers: publishing order events to Anypoint MQ ----------
+  // ---------- lg-046 Brightmart: publishing order events to Anypoint MQ ----------
   {
     id: 'log-2001',
     kind: 'level',
     situation:
-      'Larkspur Grocers: the Order Process API saved an order and the Anypoint MQ Publish of an OrderPlaced message to the queue larkspur-orders worked. You log one line after each publish.',
+      'Brightmart: the Order Process API saved an order and the Anypoint MQ Publish of an OrderPlaced message to the queue brightmart-orders worked. You log one line after each publish.',
     answer: ['INFO'],
     explain:
       'A publish that worked is a normal event you want to see in production. When a store says it never got an order, this line shows the message left the API.',
@@ -19,12 +19,12 @@ export const SET_2 = [
   {
     id: 'log-2002',
     kind: 'choice',
-    situation: 'Larkspur Grocers: which line is best after the OrderPlaced message is published to Anypoint MQ?',
+    situation: 'Brightmart: which line is best after the OrderPlaced message is published to Anypoint MQ?',
     options: [
-      'OrderPlaced published queue=larkspur-orders orderId=LG-88120 messageId=3f9a1c07 correlationId=c41d9e',
-      'OrderPlaced published queue=larkspur-orders orderId=LG-88120 correlationId=c41d9e',
-      'OrderPlaced publishing queue=larkspur-orders orderId=LG-88120 messageId=3f9a1c07 correlationId=c41d9e',
-      'OrderPlaced published queue=larkspur-orders orderId=LG-88120 messageId=3f9a1c07 deliveryCount=1 correlationId=c41d9e',
+      'OrderPlaced published queue=brightmart-orders orderId=BM-88120 messageId=3f9a1c07 correlationId=c41d9e',
+      'OrderPlaced published queue=brightmart-orders orderId=BM-88120 correlationId=c41d9e',
+      'OrderPlaced publishing queue=brightmart-orders orderId=BM-88120 messageId=3f9a1c07 correlationId=c41d9e',
+      'OrderPlaced published queue=brightmart-orders orderId=BM-88120 messageId=3f9a1c07 deliveryCount=1 correlationId=c41d9e',
     ],
     answer: 0,
     explain:
@@ -33,7 +33,7 @@ export const SET_2 = [
   {
     id: 'log-2003',
     kind: 'multi',
-    situation: 'Larkspur Grocers: right after an Anypoint MQ Publish that worked, the flow has this logger. Pick every problem.',
+    situation: 'Brightmart: right after an Anypoint MQ Publish that worked, the flow has this logger. Pick every problem.',
     code: `<logger level="ERROR" message='#["MQ publish " ++ write(payload)]' />`,
     options: [
       'The order is safe in this line, because the queue has encryption turned on',
@@ -45,18 +45,18 @@ export const SET_2 = [
     ],
     answers: [1, 2, 3],
     explain:
-      'Queue encryption protects the message inside Anypoint MQ, not the copy your Logger writes, so write(payload) still puts the whole order and its customer data in the log. ERROR would raise alerts for good news, and WARN is still a warning about something that worked: a normal event is INFO. With no queue, message ID or correlation ID the line cannot be found in Anypoint MQ or joined to the order. deliveryCount belongs to the consumer: the publisher cannot know how often the message will be delivered. Write "OrderPlaced published queue=larkspur-orders orderId=$(vars.orderId) messageId=$(vars.messageId) correlationId=$(correlationId)".',
+      'Queue encryption protects the message inside Anypoint MQ, not the copy your Logger writes, so write(payload) still puts the whole order and its customer data in the log. ERROR would raise alerts for good news, and WARN is still a warning about something that worked: a normal event is INFO. With no queue, message ID or correlation ID the line cannot be found in Anypoint MQ or joined to the order. deliveryCount belongs to the consumer: the publisher cannot know how often the message will be delivered. Write "OrderPlaced published queue=brightmart-orders orderId=$(vars.orderId) messageId=$(vars.messageId) correlationId=$(correlationId)".',
   },
   {
     id: 'log-2004',
     kind: 'write',
     situation:
-      'Larkspur Grocers: the flow gives each OrderPlaced message its own ID, kept in vars.messageId, and publishes it to the Anypoint MQ queue larkspur-orders. Write the logger after the Publish. vars.orderId holds the order ID.',
+      'Brightmart: the flow gives each OrderPlaced message its own ID, kept in vars.messageId, and publishes it to the Anypoint MQ queue brightmart-orders. Write the logger after the Publish. vars.orderId holds the order ID.',
     available: ['vars.orderId', 'vars.messageId', 'payload', 'payload.customer.email', 'correlationId'],
     level: ['INFO'],
     checks: [
       says(/publish|sent|queued/i, 'OrderPlaced published'),
-      has(/larkspur-orders|queue\s*=/i, 'Name the queue, such as queue=larkspur-orders.'),
+      has(/brightmart-orders|queue\s*=/i, 'Name the queue, such as queue=brightmart-orders.'),
       labelled('messageId', 'messageId=$(vars.messageId)'),
       labelled('orderId'),
       corr,
@@ -66,7 +66,7 @@ export const SET_2 = [
     ],
     model: {
       level: 'INFO',
-      message: '#["OrderPlaced published queue=larkspur-orders messageId=$(vars.messageId) orderId=$(vars.orderId) correlationId=$(correlationId)"]',
+      message: '#["OrderPlaced published queue=brightmart-orders messageId=$(vars.messageId) orderId=$(vars.orderId) correlationId=$(correlationId)"]',
     },
     explain:
       'The message ID finds the message in Anypoint MQ, and the store app can log the same ID when it receives it. The order ID and correlation ID join this line to the rest of the order.',
@@ -75,7 +75,7 @@ export const SET_2 = [
     id: 'log-2005',
     kind: 'write',
     situation:
-      'Larkspur Grocers: the order is saved in the database, but the Publish to larkspur-orders failed with ANYPOINT-MQ:CONNECTIVITY. The stores will not hear about this order until someone sends the event again. Write the logger in the On Error Propagate. vars.orderId is set.',
+      'Brightmart: the order is saved in the database, but the Publish to brightmart-orders failed with ANYPOINT-MQ:CONNECTIVITY. The stores will not hear about this order until someone sends the event again. Write the logger in the On Error Propagate. vars.orderId is set.',
     available: ['vars.orderId', 'error.errorType', 'error.description', 'payload', 'correlationId'],
     level: ['ERROR'],
     checks: [
@@ -90,7 +90,7 @@ export const SET_2 = [
     model: {
       level: 'ERROR',
       message:
-        '#["OrderPlaced publish failed, the event must be sent again queue=larkspur-orders orderId=$(vars.orderId) errorType=$(error.errorType) error=$(error.description) next=resend correlationId=$(correlationId)"]',
+        '#["OrderPlaced publish failed, the event must be sent again queue=brightmart-orders orderId=$(vars.orderId) errorType=$(error.errorType) error=$(error.description) next=resend correlationId=$(correlationId)"]',
     },
     explain:
       'The order exists but nobody downstream knows about it, so someone must act: ERROR. A name=value pair holds one token, so the prose goes in the first words and next=resend stays short. The order ID tells the reader which event to send again.',
@@ -430,12 +430,12 @@ export const SET_2 = [
       'The claim was stored, so this is not an ERROR, but a second copy may come. The time and the limit side by side show how far over it went, and the claim ID lets the team check for a double claim.',
   },
 
-  // ---------- lg-051 Corvane Pharmacy: the dead-letter queue ----------
+  // ---------- lg-051 Brightmart: the dead-letter queue ----------
   {
     id: 'log-2026',
     kind: 'level',
     situation:
-      'Corvane Pharmacy: the queue refills has a DLQ and max deliveries of 5. A refill event fails on its 5th delivery, so Anypoint MQ will move it to refills-dlq.',
+      'Brightmart: the queue refills has a DLQ and max deliveries of 5. A refill event fails on its 5th delivery, so Anypoint MQ will move it to refills-dlq.',
     answer: ['ERROR'],
     explain:
       'The retries are used up and the refill is not done. A person has to look at the DLQ, so ERROR. The earlier failed deliveries were WARN.',
@@ -443,12 +443,12 @@ export const SET_2 = [
   {
     id: 'log-2027',
     kind: 'choice',
-    situation: 'Corvane Pharmacy: a separate flow subscribes to refills-dlq and raises a support ticket for each message. Which first line is best?',
+    situation: 'Brightmart: a separate flow subscribes to refills-dlq and raises a support ticket for each message. Which first line is best?',
     options: [
-      'Refill event read from DLQ queue=refills-dlq messageId=a90d33e1 refillId=CP-20419 deliveryCount=5 correlationId=61be0c',
-      'Refill event read from DLQ queue=refills-dlq refillId=CP-20419 deliveryCount=5 correlationId=61be0c',
-      'Refill event read from DLQ queue=refills-dlq messageId=a90d33e1 refillId=CP-20419 patient=L. Grant deliveryCount=5 correlationId=61be0c',
-      'Support ticket raised queue=refills-dlq messageId=a90d33e1 refillId=CP-20419 deliveryCount=5 correlationId=61be0c',
+      'Refill event read from DLQ queue=refills-dlq messageId=a90d33e1 refillId=BM-20419 deliveryCount=5 correlationId=61be0c',
+      'Refill event read from DLQ queue=refills-dlq refillId=BM-20419 deliveryCount=5 correlationId=61be0c',
+      'Refill event read from DLQ queue=refills-dlq messageId=a90d33e1 refillId=BM-20419 patient=L. Grant deliveryCount=5 correlationId=61be0c',
+      'Support ticket raised queue=refills-dlq messageId=a90d33e1 refillId=BM-20419 deliveryCount=5 correlationId=61be0c',
     ],
     answer: 0,
     explain:
@@ -457,7 +457,7 @@ export const SET_2 = [
   {
     id: 'log-2028',
     kind: 'multi',
-    situation: 'Corvane Pharmacy: which lines does the flow that reads refills-dlq and raises tickets need? Pick every one that applies.',
+    situation: 'Brightmart: which lines does the flow that reads refills-dlq and raises tickets need? Pick every one that applies.',
     options: [
       'A line only when a ticket cannot be raised, because the ticket itself records each success',
       'A line when a message is read from the DLQ, with its message ID and refill ID',
@@ -473,7 +473,7 @@ export const SET_2 = [
     id: 'log-2029',
     kind: 'write',
     situation:
-      'Corvane Pharmacy: the refill flow fails on the last allowed delivery. vars.refillId, vars.messageId and vars.deliveryCount are set. Write the logger in the On Error Propagate, before the message goes to refills-dlq.',
+      'Brightmart: the refill flow fails on the last allowed delivery. vars.refillId, vars.messageId and vars.deliveryCount are set. Write the logger in the On Error Propagate, before the message goes to refills-dlq.',
     available: ['vars.refillId', 'vars.messageId', 'vars.deliveryCount', 'error.errorType', 'error.description', 'payload', 'payload.patient.name', 'correlationId'],
     level: ['ERROR'],
     checks: [
@@ -499,7 +499,7 @@ export const SET_2 = [
     id: 'log-2030',
     kind: 'write',
     situation:
-      'Corvane Pharmacy: the DLQ flow has raised a support ticket for a failed refill. vars.ticketNumber, vars.refillId and vars.messageId are set. Write the logger.',
+      'Brightmart: the DLQ flow has raised a support ticket for a failed refill. vars.ticketNumber, vars.refillId and vars.messageId are set. Write the logger.',
     available: ['vars.ticketNumber', 'vars.refillId', 'vars.messageId', 'payload', 'payload.patient.phone', 'correlationId'],
     level: ['INFO'],
     checks: [
@@ -690,24 +690,24 @@ export const SET_2 = [
       'Both statuses side by side show why the event was ignored. WARN fits if this should not happen, INFO if the team expects it now and then. ERROR does not fit: the app handled it.',
   },
 
-  // ---------- lg-054 Velora Furniture: fan-out through an Anypoint MQ exchange ----------
+  // ---------- lg-054 Brightmart: fan-out through an Anypoint MQ exchange ----------
   {
     id: 'log-2041',
     kind: 'level',
     situation:
-      'Velora Furniture: the Product API publishes a product update to the Anypoint MQ exchange product-updates. The exchange copies it to three bound queues: web-products, store-products and search-products. The publish worked.',
+      'Brightmart: the Product API publishes a product update to the Anypoint MQ exchange product-updates. The exchange copies it to three bound queues: web-products, store-products and search-products. The publish worked.',
     answer: ['INFO'],
     explain: 'One publish that worked is a normal event. One INFO line is enough: the exchange makes the copies, not your flow.',
   },
   {
     id: 'log-2042',
     kind: 'choice',
-    situation: 'Velora Furniture: which line is best after the Product API publishes to the exchange product-updates?',
+    situation: 'Brightmart: which line is best after the Product API publishes to the exchange product-updates?',
     options: [
-      'Product update published queue=product-updates productId=VF-2209 messageId=5e01b7c2 correlationId=8d11fa',
-      'Product update published to web-products, store-products and search-products productId=VF-2209',
-      'Product update published exchange=product-updates productId=VF-2209 correlationId=8d11fa',
-      'Product update published exchange=product-updates productId=VF-2209 messageId=5e01b7c2 durationMs=21 correlationId=8d11fa',
+      'Product update published queue=product-updates productId=BM-2209 messageId=5e01b7c2 correlationId=8d11fa',
+      'Product update published to web-products, store-products and search-products productId=BM-2209',
+      'Product update published exchange=product-updates productId=BM-2209 correlationId=8d11fa',
+      'Product update published exchange=product-updates productId=BM-2209 messageId=5e01b7c2 durationMs=21 correlationId=8d11fa',
     ],
     answer: 3,
     explain:
@@ -717,7 +717,7 @@ export const SET_2 = [
     id: 'log-2043',
     kind: 'multi',
     situation:
-      'Velora Furniture: the store team says product VF-2209 never reached the stores. Which log lines let you find where it stopped? Pick every one that applies.',
+      'Brightmart: the store team says product BM-2209 never reached the stores. Which log lines let you find where it stopped? Pick every one that applies.',
     options: [
       'One ERROR line in the publisher for each consumer that is slow',
       'The publisher line with the exchange, productId and messageId',
@@ -733,7 +733,7 @@ export const SET_2 = [
     id: 'log-2044',
     kind: 'write',
     situation:
-      'Velora Furniture: write the first logger of the search team flow, which subscribes to the queue search-products. Name the queue, since three flows log the same update. vars.productId is set. The MQ message ID is in attributes.messageId.',
+      'Brightmart: write the first logger of the search team flow, which subscribes to the queue search-products. Name the queue, since three flows log the same update. vars.productId is set. The MQ message ID is in attributes.messageId.',
     available: ['vars.productId', 'attributes.messageId', 'attributes.deliveryCount', 'payload', 'correlationId'],
     level: ['INFO'],
     checks: [
@@ -756,7 +756,7 @@ export const SET_2 = [
     id: 'log-2045',
     kind: 'write',
     situation:
-      'Velora Furniture: the web-products consumer could not update the web shop, which answered 503. The On Error Propagate leaves the message on web-products for redelivery. The other two queues are not affected. vars.productId is set. Write the logger.',
+      'Brightmart: the web-products consumer could not update the web shop, which answered 503. The On Error Propagate leaves the message on web-products for redelivery. The other two queues are not affected. vars.productId is set. Write the logger.',
     available: ['vars.productId', 'attributes.messageId', 'error.errorType', 'error.description', 'payload', 'correlationId'],
     level: ['WARN'],
     checks: [
@@ -1201,12 +1201,12 @@ export const SET_2 = [
       'The age and the target side by side show how bad it is. The partition tells you if one slow partition, or the whole group, is behind.',
   },
 
-  // ---------- lg-060 Brightmoor Stores: a poison record on a Kafka topic ----------
+  // ---------- lg-060 Brightmart: a poison record on a Kafka topic ----------
   {
     id: 'log-2071',
     kind: 'level',
     situation:
-      'Brightmoor Stores: a record on the topic loyalty-points is not valid JSON. The listener uses MANUAL ack mode. The flow publishes the record to the dead-letter topic loyalty-points.dlt and calls Commit, so the partition moves on. The points for that one customer are not added until someone fixes it.',
+      'Brightmart: a record on the topic loyalty-points is not valid JSON. The listener uses MANUAL ack mode. The flow publishes the record to the dead-letter topic loyalty-points.dlt and calls Commit, so the partition moves on. The points for that one customer are not added until someone fixes it.',
     answer: ['ERROR', 'WARN'],
     explain:
       'ERROR fits when nobody watches the dead-letter topic, because one customer stays without points until a person fixes the record. WARN fits when the team works that topic every day, since the flow handled the record and the partition kept moving. Both are defensible here, so pick the one that matches who acts on the line.',
@@ -1214,7 +1214,7 @@ export const SET_2 = [
   {
     id: 'log-2072',
     kind: 'choice',
-    situation: 'Brightmoor Stores: which line is best when a record that cannot be read is sent to loyalty-points.dlt?',
+    situation: 'Brightmart: which line is best when a record that cannot be read is sent to loyalty-points.dlt?',
     options: [
       'Poison record skipped topic=loyalty-points partition=5 offset=330918 key=BM-88102 error="Unexpected character at 1:42" committed=true next=commit correlationId=f60b3d',
       'Poison record sent to dead-letter topic topic=loyalty-points partition=5 offset=330918 key=BM-88102 error="Unexpected character at 1:42" next=loyalty-points.dlt pointsAdded=120 correlationId=f60b3d',
@@ -1229,7 +1229,7 @@ export const SET_2 = [
     id: 'log-2073',
     kind: 'multi',
     situation:
-      'Brightmoor Stores: before the dead-letter topic existed, the loyalty-points listener had this in its On Error Propagate. The bad record failed again and again. Pick every problem.',
+      'Brightmart: before the dead-letter topic existed, the loyalty-points listener had this in its On Error Propagate. The bad record failed again and again. Pick every problem.',
     code: `<logger level="WARN" message="Retrying record" />`,
     options: [
       'Kafka moves a bad record to a dead-letter topic by itself after 3 attempts',
@@ -1246,7 +1246,7 @@ export const SET_2 = [
     id: 'log-2074',
     kind: 'write',
     situation:
-      'Brightmoor Stores: a record could not be read as JSON. The listener uses MANUAL ack mode, so the flow publishes the record to loyalty-points.dlt and then calls Commit. Write the logger in the On Error Continue. The attributes are still the Kafka record attributes.',
+      'Brightmart: a record could not be read as JSON. The listener uses MANUAL ack mode, so the flow publishes the record to loyalty-points.dlt and then calls Commit. Write the logger in the On Error Continue. The attributes are still the Kafka record attributes.',
     available: ['attributes.key', 'attributes.partition', 'attributes.offset', 'error.errorType', 'error.description', 'payload', 'correlationId'],
     level: ['ERROR', 'WARN'],
     checks: [
@@ -1271,7 +1271,7 @@ export const SET_2 = [
     id: 'log-2075',
     kind: 'write',
     situation:
-      'Brightmoor Stores: an operator fixed a record and the replay flow published it from loyalty-points.dlt back to loyalty-points. vars.customerId and vars.originalOffset are set. Write the logger.',
+      'Brightmart: an operator fixed a record and the replay flow published it from loyalty-points.dlt back to loyalty-points. vars.customerId and vars.originalOffset are set. Write the logger.',
     available: ['vars.customerId', 'vars.originalOffset', 'payload', 'payload.customer.email', 'correlationId'],
     level: ['INFO'],
     checks: [

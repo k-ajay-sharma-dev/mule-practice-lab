@@ -93,12 +93,12 @@ export const SET_11 = [
     explain: 'The field name is enough to count which checks customers trip over. The value they typed may be personal data.',
   },
 
-  // ---------- lg-142 Copperleaf Electronics: stock holds that expire ----------
+  // ---------- lg-142 Brightmart: stock holds that expire ----------
   {
     id: 'log-11006',
     kind: 'level',
     situation:
-      'Copperleaf Electronics holds stock for 15 minutes while a customer pays. A hold ran out because the customer left, and the stock went back on sale.',
+      'Brightmart holds stock for 15 minutes while a customer pays. A hold ran out because the customer left, and the stock went back on sale.',
     answer: ['INFO', 'DEBUG'],
     explain: 'Abandoned baskets are normal. INFO is fine for a count, and DEBUG fits when there are thousands a day and only the total matters.',
   },
@@ -106,7 +106,7 @@ export const SET_11 = [
     id: 'log-11007',
     kind: 'choice',
     situation:
-      'Copperleaf holds stock for 15 minutes while a customer pays. A hold ran out because the customer left, and the stock went back on sale. Support often asks why an item left a basket and then sold out. Which line best records it?',
+      'Brightmart holds stock for 15 minutes while a customer pays. A hold ran out because the customer left, and the stock went back on sale. Support often asks why an item left a basket and then sold out. Which line best records it?',
     options: [
       'Stock hold expired holdId=H-77120 sku=TV-5501 qty=1 heldForSec=900 next=retry release',
       'Stock hold expired holdId=H-77120 sku=TV-5501 stockOnHand=14 next=stock released',
@@ -119,7 +119,7 @@ export const SET_11 = [
   {
     id: 'log-11008',
     kind: 'multi',
-    situation: 'Copperleaf items show as sold out while the warehouse has them. Which lines help find the cause?',
+    situation: 'Brightmart items show as sold out while the warehouse has them. Which lines help find the cause?',
     options: [
       'A line for each page view of the item',
       'A line when each hold is created, with the hold ID and quantity',
@@ -134,7 +134,7 @@ export const SET_11 = [
     id: 'log-11009',
     kind: 'write',
     situation:
-      'A Copperleaf hold ran out, and the stock went back on sale. vars.holdId, vars.sku, vars.qty and vars.heldForSec hold the facts. Write the line.',
+      'A Brightmart hold ran out, and the stock went back on sale. vars.holdId, vars.sku, vars.qty and vars.heldForSec hold the facts. Write the line.',
     available: ['vars.holdId', 'vars.sku', 'vars.qty', 'vars.heldForSec', 'vars.basket', 'payload'],
     level: ['INFO', 'DEBUG'],
     checks: [
@@ -156,7 +156,7 @@ export const SET_11 = [
     id: 'log-11010',
     kind: 'write',
     situation:
-      'The stock system did not answer when Copperleaf tried to release a hold. A cleanup job will try again in 5 minutes. vars.holdId and vars.sku hold the IDs. Write the line.',
+      'The stock system did not answer when Brightmart tried to release a hold. A cleanup job will try again in 5 minutes. vars.holdId and vars.sku hold the IDs. Write the line.',
     available: ['vars.holdId', 'vars.sku', 'error.errorType', 'error.description', 'payload'],
     level: ['WARN'],
     checks: [
@@ -263,11 +263,11 @@ export const SET_11 = [
     explain: 'The merchant will miss the event unless someone acts. ERROR fits, and WARN is fine if your team treats merchant outages as theirs to fix.',
   },
 
-  // ---------- lg-144 Larkspur Books: slow searches ----------
+  // ---------- lg-144 Brightmart: slow searches ----------
   {
     id: 'log-11016',
     kind: 'level',
-    situation: 'Larkspur Books\' search API answered in 3.2 seconds. The target is 1 second. The result was correct.',
+    situation: 'Brightmart\'s search API answered in 3.2 seconds. The target is 1 second. The result was correct.',
     answer: ['WARN'],
     explain: 'It worked, but well past the target. WARN on slow requests gives a list to work on before customers give up.',
   },
@@ -275,7 +275,7 @@ export const SET_11 = [
     id: 'log-11017',
     kind: 'choice',
     situation:
-      'Larkspur Books wants to group slow searches by cause. A search took 3.2 seconds against a 1 second target, and the customer got the results. Which line best records it?',
+      'Brightmart wants to group slow searches by cause. A search took 3.2 seconds against a 1 second target, and the customer got the results. Which line best records it?',
     options: [
       'Search timed out durationMs=3210 targetMs=1000 filters=3 sort=price results=412 page=1 correlationId=7f3c2a',
       'Slow search durationMs=3210 targetMs=1000 filters=3 sort=price results=412 page=1 correlationId=7f3c2a',
@@ -288,7 +288,7 @@ export const SET_11 = [
   {
     id: 'log-11018',
     kind: 'multi',
-    situation: 'Which facts help find why some Larkspur searches are slow, without logging what customers typed?',
+    situation: 'Which facts help find why some Brightmart searches are slow, without logging what customers typed?',
     options: [
       'The customer ID, to see which customers search slowly',
       'How many filters and which sort order',
@@ -303,7 +303,7 @@ export const SET_11 = [
     id: 'log-11019',
     kind: 'write',
     situation:
-      'A Larkspur search was slow. vars.durationMs, vars.filters, vars.sort, vars.results and vars.page hold the facts. The target is 1000 ms. Write the line.',
+      'A Brightmart search was slow. vars.durationMs, vars.filters, vars.sort, vars.results and vars.page hold the facts. The target is 1000 ms. Write the line.',
     available: ['vars.durationMs', 'vars.filters', 'vars.sort', 'vars.results', 'vars.page', 'attributes.queryParams.q', 'payload', 'correlationId'],
     level: ['WARN'],
     checks: [
@@ -328,7 +328,7 @@ export const SET_11 = [
     id: 'log-11020',
     kind: 'write',
     situation:
-      'The search engine did not answer within 5 seconds. Larkspur shows a "try again" page. vars.durationMs holds the time waited. Write the line.',
+      'The search engine did not answer within 5 seconds. Brightmart shows a "try again" page. vars.durationMs holds the time waited. Write the line.',
     available: ['vars.durationMs', 'error.errorType', 'error.description', 'payload', 'correlationId'],
     level: ['ERROR', 'WARN'],
     checks: [
@@ -347,12 +347,12 @@ export const SET_11 = [
     explain: 'The customer got no result, so the request failed. Many of these at once point at the engine, not at one query.',
   },
 
-  // ---------- lg-145 Northgate Furniture: order states ----------
+  // ---------- lg-145 Brightmart: order states ----------
   {
     id: 'log-11021',
     kind: 'level',
     situation:
-      'Northgate Furniture orders move from PLACED to PAID to PICKED to SHIPPED. A message tries to move an order from PLACED straight to SHIPPED. The app refuses it.',
+      'Brightmart orders move from PLACED to PAID to PICKED to SHIPPED. A message tries to move an order from PLACED straight to SHIPPED. The app refuses it.',
     answer: ['WARN', 'ERROR'],
     explain: 'The app protected the data, but an upstream system is sending a step it should not. WARN at least, and ERROR if it means an order is stuck.',
   },
@@ -360,12 +360,12 @@ export const SET_11 = [
     id: 'log-11022',
     kind: 'choice',
     situation:
-      'Northgate orders go PLACED, PAID, PICKED, SHIPPED. A message from the warehouse system tries to move order NF-20117 from PLACED to SHIPPED, and the app refuses it. The fix needs the team that sent it. Which line best records the refusal?',
+      'Brightmart orders go PLACED, PAID, PICKED, SHIPPED. A message from the warehouse system tries to move order BM-20117 from PLACED to SHIPPED, and the app refuses it. The fix needs the team that sent it. Which line best records the refusal?',
     options: [
-      'Order status change refused orderId=NF-20117 to=SHIPPED source=wms reason=not allowed correlationId=7f3c2a',
-      'Order status change refused orderId=NF-20117 from=PLACED to=SHIPPED reason=not allowed host=mule-worker-2 correlationId=7f3c2a',
-      'Order status changed orderId=NF-20117 from=PLACED to=SHIPPED source=wms correlationId=7f3c2a',
-      'Order status change refused orderId=NF-20117 from=PLACED to=SHIPPED source=wms reason=not allowed correlationId=7f3c2a',
+      'Order status change refused orderId=BM-20117 to=SHIPPED source=wms reason=not allowed correlationId=7f3c2a',
+      'Order status change refused orderId=BM-20117 from=PLACED to=SHIPPED reason=not allowed host=mule-worker-2 correlationId=7f3c2a',
+      'Order status changed orderId=BM-20117 from=PLACED to=SHIPPED source=wms correlationId=7f3c2a',
+      'Order status change refused orderId=BM-20117 from=PLACED to=SHIPPED source=wms reason=not allowed correlationId=7f3c2a',
     ],
     answer: 3,
     explain: 'The line names the order, both statuses, the sender and the reason. Without from, the reader cannot see which steps were skipped. host names the replica that refused it, not the system that sent it. "Order status changed" reads as if the change happened.',
@@ -373,7 +373,7 @@ export const SET_11 = [
   {
     id: 'log-11023',
     kind: 'multi',
-    situation: 'Northgate order NF-20117 was marked SHIPPED twice. Which lines let you rebuild its life from the logs?',
+    situation: 'Brightmart order BM-20117 was marked SHIPPED twice. Which lines let you rebuild its life from the logs?',
     options: [
       'A DEBUG dump of the whole order at every step',
       'One line for each status change, with from, to and the source',
@@ -388,7 +388,7 @@ export const SET_11 = [
     id: 'log-11024',
     kind: 'write',
     situation:
-      'A Northgate order moved to a new status. vars.orderId, vars.fromStatus, vars.toStatus and vars.source hold the facts. Write the line.',
+      'A Brightmart order moved to a new status. vars.orderId, vars.fromStatus, vars.toStatus and vars.source hold the facts. Write the line.',
     available: ['vars.orderId', 'vars.fromStatus', 'vars.toStatus', 'vars.source', 'payload', 'correlationId'],
     level: ['INFO'],
     checks: [
@@ -412,7 +412,7 @@ export const SET_11 = [
     id: 'log-11025',
     kind: 'write',
     situation:
-      'A Northgate status change was refused because the step is not allowed. The message goes to a review queue. vars.orderId, vars.fromStatus, vars.toStatus and vars.source hold the facts. Write the line.',
+      'A Brightmart status change was refused because the step is not allowed. The message goes to a review queue. vars.orderId, vars.fromStatus, vars.toStatus and vars.source hold the facts. Write the line.',
     available: ['vars.orderId', 'vars.fromStatus', 'vars.toStatus', 'vars.source', 'payload', 'correlationId'],
     level: ['WARN', 'ERROR'],
     checks: [

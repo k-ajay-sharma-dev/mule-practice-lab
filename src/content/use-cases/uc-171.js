@@ -71,7 +71,7 @@ export default {
     },
   },
   description: `
-Ferrand Supplies, a fictional wholesale distributor, trades with 120 partners that cannot call APIs. Each partner logs in to Ferrand's **SFTP server** and drops files in its own folder: orders, and invoices for goods Ferrand bought.
+Brightmart, a fictional retailer with a wholesale arm, trades with 120 partners that cannot call APIs. Each partner logs in to Brightmart's **SFTP server** and drops files in its own folder: orders, and invoices for goods Brightmart bought.
 
 A collector job reads the files. Today it calls the ERP for orders and the finance system for invoices, one file after another. When the finance system was down for an afternoon, invoice files failed, the collector kept retrying them, and orders behind them waited too.
 

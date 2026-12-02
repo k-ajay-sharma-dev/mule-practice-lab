@@ -80,7 +80,7 @@ export default {
     },
   ],
   description: `
-Brindle Outdoor sends store master data to the planning platform. One feed comes from a legacy system over FTP. After a change on the legacy side, store names with accents looked wrong on the planning screens, and the next day the item feed failed because \`item_id\` was null in every row.
+Brightmart sends store master data to the planning platform. One feed comes from a legacy system over FTP. After a change on the legacy side, store names with accents looked wrong on the planning screens, and the next day the item feed failed because \`item_id\` was null in every row.
 
 **Questions**
 1. How do you tell which encoding mix up happened from what you see?

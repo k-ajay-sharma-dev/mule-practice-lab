@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'sql-server', 'planning-platform', 'merge', 'rejects', 'dedupe', 'groupBy', 'json'],
   estMinutes: 28,
   description: `
-Larkfield Grocers loads weekly replenishment plans from the planning platform into SQL Server with a MERGE on store, item and week. MERGE fails when two source rows have the same key, and bad rows must not reach the table. Mule prepares the source rows and a reject list first.
+Brightmart loads weekly replenishment plans from the planning platform into SQL Server with a MERGE on store, item and week. MERGE fails when two source rows have the same key, and bad rows must not reach the table. Mule prepares the source rows and a reject list first.
 
 **Inputs**
 - \`payload\`: plan lines with \`store\`, \`item\`, \`week\`, \`qty\` and \`planVersion\`

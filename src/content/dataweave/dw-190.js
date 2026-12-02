@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'email', 'job-report', 'job-log', 'notifications', 'json'],
   estMinutes: 15,
   description: `
-Brindle Outdoor sends a short job report email after each inbound run, from an Async scope at the end of the flow. The flow reads the job log row and passes the result of this script to the Email Send operation.
+Brightmart sends a short job report email after each inbound run, from an Async scope at the end of the flow. The flow reads the job log row and passes the result of this script to the Email Send operation.
 
 Build:
 
@@ -45,15 +45,15 @@ The times in the job log are UTC.
       name: 'vars',
       mime: 'application/json',
       content: `{
-  "recipients": " support@brindle.example, buying-ops@brindle.example ,",
-  "reportBaseUrl": "https://reports.brindle.example/jobs/"
+  "recipients": " support@brightmart.example, buying-ops@brightmart.example ,",
+  "reportBaseUrl": "https://reports.brightmart.example/jobs/"
 }`,
     },
   ],
   expected: {
     mime: 'application/json',
     content: `{
-  "to": ["support@brindle.example", "buying-ops@brindle.example"],
+  "to": ["support@brightmart.example", "buying-ops@brightmart.example"],
   "subject": "[PROD] Item inbound run 9001: PARTIAL (980 loaded, 20 rejected)",
   "priority": "high",
   "bodyLines": [
@@ -63,7 +63,7 @@ The times in the job log are UTC.
     "Started: 2026-11-18 02:00 UTC",
     "Duration: 14 min",
     "Received 1000, loaded 980, rejected 20, duplicates 0",
-    "Details: https://reports.brindle.example/jobs/9001"
+    "Details: https://reports.brightmart.example/jobs/9001"
   ]
 }`,
   },
@@ -124,10 +124,10 @@ var minutes = floor(((ended as Number) - (started as Number)) / 60)
           content:
             '{ "RUN_ID": 9010, "JOB_NAME": "Barcode inbound", "ENV": "test", "STATUS": "SUCCESS", "STARTED_AT": "2026-11-18T23:58:10Z", "ENDED_AT": "2026-11-19T00:01:05Z", "RECEIVED": 40, "LOADED": 40, "REJECTED": 0, "DUPLICATES": 2 }',
         },
-        { name: 'vars', mime: 'application/json', content: '{ "recipients": "qa@brindle.example", "reportBaseUrl": "https://reports.brindle.example/jobs/" }' },
+        { name: 'vars', mime: 'application/json', content: '{ "recipients": "qa@brightmart.example", "reportBaseUrl": "https://reports.brightmart.example/jobs/" }' },
       ],
       expected:
-        '{ "to": ["qa@brindle.example"], "subject": "[TEST] Barcode inbound run 9010: SUCCESS (40 loaded, 0 rejected)", "priority": "normal", "bodyLines": ["Job: Barcode inbound", "Run: 9010", "Status: SUCCESS", "Started: 2026-11-18 23:58 UTC", "Duration: 2 min", "Received 40, loaded 40, rejected 0, duplicates 2", "Details: https://reports.brindle.example/jobs/9010"] }',
+        '{ "to": ["qa@brightmart.example"], "subject": "[TEST] Barcode inbound run 9010: SUCCESS (40 loaded, 0 rejected)", "priority": "normal", "bodyLines": ["Job: Barcode inbound", "Run: 9010", "Status: SUCCESS", "Started: 2026-11-18 23:58 UTC", "Duration: 2 min", "Received 40, loaded 40, rejected 0, duplicates 2", "Details: https://reports.brightmart.example/jobs/9010"] }',
     },
   ],
   followUps: [

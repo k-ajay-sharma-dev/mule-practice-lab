@@ -77,9 +77,9 @@ export default {
     ),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, gets pick wave plans from the planning platform four times a day. The platform writes them to **its FTP server**, folder \`/plan/out/waves\`, as \`WAVE_<dc>_<date>_<time>.dat\`. The warehouse system (WMS) reads waves only from **its own FTP server**, folder \`/wms/in/waves\`, and picks up any file there at once.
+Brightmart, a fictional retailer, gets pick wave plans from the planning platform four times a day. The platform writes them to **its FTP server**, folder \`/plan/out/waves\`, as \`WAVE_<dc>_<date>_<time>.dat\`. The warehouse system (WMS) reads waves only from **its own FTP server**, folder \`/wms/in/waves\`, and picks up any file there at once.
 
-The \`.dat\` format belongs to the WMS vendor. Nobody at Larkfield should change it: Mule only carries it across.
+The \`.dat\` format belongs to the WMS vendor. Nobody at Brightmart should change it: Mule only carries it across.
 
 Things that went wrong with the old script:
 - The WMS read a wave while the copy was still running, and picked half a wave.

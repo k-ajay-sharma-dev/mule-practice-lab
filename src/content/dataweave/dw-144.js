@@ -6,7 +6,7 @@ export default {
   tags: ['intervals', 'merge', 'reduce', 'accumulator', 'orderBy', 'dates', 'distinctBy', 'json'],
   estMinutes: 30,
   description: `
-Corriedale Foods runs nightly integrations between its ERP, CRM, warehouse and payroll systems. Each system team publishes its own maintenance windows. During any window, the integration platform must pause the jobs that call that system's neighbours, so operations wants one list of **blackout periods** for the whole estate.
+Brightmart runs nightly integrations between its ERP, CRM, warehouse and payroll systems. Each system team publishes its own maintenance windows. During any window, the integration platform must pause the jobs that call that system's neighbours, so operations wants one list of **blackout periods** for the whole estate.
 
 Merge the windows into periods:
 

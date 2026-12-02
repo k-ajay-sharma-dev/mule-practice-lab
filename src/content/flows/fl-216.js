@@ -78,7 +78,7 @@ export default {
   ),
   optionalSteps: [{ type: 'on-error-propagate', flow: 'stock-adjustments-in', why: 'It only logs a WARN. Without it the error still ends the flow and the message still goes back to the broker.' }],
   description: `
-Larkfield Grocers, a fictional grocery chain, records stock adjustments (breakage, theft, recounts) from the stores. Each one arrives as a JMS message on the queue \`stock.adjustments\`:
+Brightmart, a fictional retailer, records stock adjustments (breakage, theft, recounts) from the stores. Each one arrives as a JMS message on the queue \`stock.adjustments\`:
 
 \`\`\`json
 { "adjustment_id": "ADJ-99120", "store": "0412", "sku": "4410021", "delta": -6 }

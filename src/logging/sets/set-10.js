@@ -100,23 +100,23 @@ export const SET_10 = [
       'One line for the pattern is better than 400 lines. Security logs often keep the source IP, which counts as personal data in some places, so keep these lines only as long as your retention rules allow.',
   },
 
-  // ---------- lg-137 Fernhill Grocers: price changes to stores ----------
+  // ---------- lg-137 Brightmart: price changes to stores ----------
   {
     id: 'log-10006',
     kind: 'level',
-    situation: 'Fernhill Grocers sends a new shelf price to a store system. The store accepts it, and the new price starts tomorrow.',
+    situation: 'Brightmart sends a new shelf price to a store system. The store accepts it, and the new price starts tomorrow.',
     answer: ['INFO'],
     explain: 'A price change is a normal business event that someone may need to prove later. INFO keeps it in production.',
   },
   {
     id: 'log-10007',
     kind: 'choice',
-    situation: 'Which line best records a Fernhill price change?',
+    situation: 'Which line best records a Brightmart price change?',
     options: [
       'Price changed sku=40012 storeId=S-118 newPrice=2.19 effectiveFrom=2026-11-19 currency=GBP source=pricing-hub reason=promo promoCode=W11 correlationId=7f3c2a',
       'Price changed sku=40012 storeId=S-118 oldPrice=2.49 newPrice=2.19 effectiveFrom=2026-11-19 changeId=PC-7781 approvedBy=U-552 correlationId=7f3c2a',
       'Price changed sku=40012 storeId=S-118 oldPrice=2.49 newPrice=2.19 changeId=PC-7781 approvedBy=U-552 correlationId=7f3c2a',
-      'Price changed by maria.santos@fernhill.example sku=40012 storeId=S-118 newPrice=2.19',
+      'Price changed by maria.santos@brightmart.example sku=40012 storeId=S-118 newPrice=2.19',
     ],
     answer: 1,
     explain:
@@ -142,7 +142,7 @@ export const SET_10 = [
     id: 'log-10009',
     kind: 'write',
     situation:
-      'A Fernhill store accepted a new price. vars.sku, vars.storeId, vars.oldPrice, vars.newPrice and vars.changeId hold the facts. Write the line.',
+      'A Brightmart store accepted a new price. vars.sku, vars.storeId, vars.oldPrice, vars.newPrice and vars.changeId hold the facts. Write the line.',
     available: ['vars.sku', 'vars.storeId', 'vars.oldPrice', 'vars.newPrice', 'vars.changeId', 'payload', 'correlationId'],
     level: ['INFO'],
     checks: [
@@ -167,7 +167,7 @@ export const SET_10 = [
     id: 'log-10010',
     kind: 'write',
     situation:
-      'A Fernhill store system refused a new price because it is below cost. The change goes to the pricing team. vars.sku, vars.storeId, vars.newPrice and vars.reason hold the facts. Write the line.',
+      'A Brightmart store system refused a new price because it is below cost. The change goes to the pricing team. vars.sku, vars.storeId, vars.newPrice and vars.reason hold the facts. Write the line.',
     available: ['vars.sku', 'vars.storeId', 'vars.newPrice', 'vars.reason', 'payload', 'correlationId'],
     level: ['WARN'],
     checks: [

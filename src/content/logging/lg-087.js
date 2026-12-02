@@ -9,7 +9,7 @@ export default {
   estMinutes: 20,
   quiz: fromLogging(["log-4056","log-4057","log-4058","log-4059","log-4060"]),
   description: `
-Copperfield Wholesale loads 400,000 price book entries into Salesforce each night with Bulk API 2.0 jobs. Log the job, not the records.
+Brightmart loads 400,000 price book entries into Salesforce each night with Bulk API 2.0 jobs. Log the job, not the records.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

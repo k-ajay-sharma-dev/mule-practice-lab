@@ -9,7 +9,7 @@ export default {
   estMinutes: 25,
   quiz: fromLogging(["log-13041","log-13042","log-13043","log-13044","log-13045"]),
   description: `
-Brindle Outdoor loads plan files from the planning platform into the store database with MERGE and a reject table. Log the load and each rejected row.
+Brightmart loads plan files from the planning platform into the store database with MERGE and a reject table. Log the load and each rejected row.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

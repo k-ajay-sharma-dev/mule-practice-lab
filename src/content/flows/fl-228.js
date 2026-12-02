@@ -84,7 +84,7 @@ export default {
     ]),
   ),
   description: `
-Larkfield Grocers, a fictional grocery chain, keeps store orders in Oracle. The DBA team does not allow apps to query the order tables directly. Instead they offer a PL/SQL procedure:
+Brightmart, a fictional retailer, keeps store orders in Oracle. The DBA team does not allow apps to query the order tables directly. Instead they offer a PL/SQL procedure:
 
 \`\`\`sql
 ORDERS_PKG.GET_OPEN_ORDERS(

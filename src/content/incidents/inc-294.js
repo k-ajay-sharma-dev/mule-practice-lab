@@ -8,7 +8,7 @@ export default {
   investigation: {
     logs: [
       { text: "2026-11-01 09:00:00 INFO  [it-notice] Basic auth for SMTP will be disabled on 2026-11-18", relevant: true, why: "Notice given." },
-      { text: "2026-11-18 08:00:00 INFO  [notify] Auth=LOGIN user=notify@marrow.example.com", relevant: true, why: "The app uses user and password." },
+      { text: "2026-11-18 08:00:00 INFO  [notify] Auth=LOGIN user=notify@brightmart.example.com", relevant: true, why: "The app uses user and password." },
       { text: "2026-11-18 08:00:01 ERROR [notify] SMTP AUTH failed 535 5.7.139 Authentication unsuccessful, basic authentication is disabled", relevant: true, why: "The provider turned off basic auth." },
       { text: "2026-11-18 08:05:00 WARN  [notify] Pending notifications=930", relevant: true, why: "Notifications pile up." },
       { text: "2026-11-18 23:59:00 INFO  [notify] GET /health 200", relevant: false },
@@ -87,7 +87,7 @@ export default {
 These lines are illustrative and were written for this scenario. Real log formats differ.
 \`\`\`
 2026-11-01 09:00:00 INFO  [it-notice] Basic auth for SMTP will be disabled on 2026-11-18
-2026-11-18 08:00:00 INFO  [notify] Auth=LOGIN user=notify@marrow.example.com
+2026-11-18 08:00:00 INFO  [notify] Auth=LOGIN user=notify@brightmart.example.com
 2026-11-18 08:00:01 ERROR [notify] SMTP AUTH failed 535 5.7.139 Authentication unsuccessful, basic authentication is disabled
 2026-11-18 08:05:00 WARN  [notify] Pending notifications=930
 \`\`\`

@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'sftp', 'acknowledgement', 'planning-platform', 'reconciliation', 'json'],
   estMinutes: 30,
   description: `
-Marrow & Pine Home sends daily sales and inventory files to the planning platform over SFTP. For each file the platform drops an acknowledgement file in a return folder, with the same base name and a \`.ack\` extension. When it reprocesses a file, it writes a newer ack with the same name, and the poller keeps both. Nobody noticed for three days that the platform had rejected the inventory file, so the plans were built on old stock.
+Brightmart sends daily sales and inventory files to the planning platform over SFTP. For each file the platform drops an acknowledgement file in a return folder, with the same base name and a \`.ack\` extension. When it reprocesses a file, it writes a newer ack with the same name, and the poller keeps both. Nobody noticed for three days that the platform had rejected the inventory file, so the plans were built on old stock.
 
 \`payload.sent\` lists what was sent: \`fileName\`, \`sentAt\` and \`rows\`. \`vars.acks\` lists the parsed ack files: \`ackFile\`, \`result\` (\`ACCEPTED\` or \`REJECTED\`), \`rowsAccepted\`, \`rowsRejected\` and \`receivedAt\`. \`vars.now\` is the check time and \`vars.overdueHours\` the wait limit. All times are UTC.
 

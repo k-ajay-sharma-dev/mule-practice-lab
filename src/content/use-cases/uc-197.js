@@ -62,7 +62,7 @@ export default {
     },
   },
   description: `
-Marrow & Pine Home, a fictional homewares retailer, sends two kinds of email through one company **mail relay**:
+Brightmart, a fictional retailer, sends two kinds of email through one company **mail relay**:
 - **Transactional**: password resets, order confirmations. A shopper is waiting for each one.
 - **Campaign**: the marketing team's campaign tool sends to 100,000 customers at once.
 

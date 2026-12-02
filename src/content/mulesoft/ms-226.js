@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Kestrel Garden Stores has a Mule app that takes online orders and works out a total with delivery charges. A tester reports that orders with a voucher come out with the wrong total. The developer added six Loggers to find the problem, and the log is now hard to read.
+Brightmart has a Mule app that takes online orders and works out a total with delivery charges. A tester reports that orders with a voucher come out with the wrong total. The developer added six Loggers to find the problem, and the log is now hard to read.
 
 A senior developer suggests using the Studio debugger instead.
 

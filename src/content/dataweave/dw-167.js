@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'azure-file-share', 'planning-platform', 'pipe-delimited', 'header-trailer', 'text/plain', 'inventory-feed', 'json'],
   estMinutes: 20,
   description: `
-Larkfield Grocers stores write a nightly inventory snapshot to an Azure file share. A Mule app reads each file and loads it for the planning platform. The file is pipe delimited text with a header, detail lines and a trailer:
+Brightmart stores write a nightly inventory snapshot to an Azure file share. A Mule app reads each file and loads it for the planning platform. The file is pipe delimited text with a header, detail lines and a trailer:
 
 - \`H|sender|fileType|snapshotDate|store\`, where the date is \`yyyyMMdd\`
 - \`D|store|sku|onHand|onOrder|uom\`, one per item
@@ -29,7 +29,7 @@ Skip blank lines and spaces around a line.
     {
       name: 'payload',
       mime: 'text/plain',
-      content: `H|LARKFIELD|INVSNAP|20261117|0412
+      content: `H|BRIGHTMART|INVSNAP|20261117|0412
 D|0412|SKU-10021|48|12|EA
 D|0412|SKU-10022|0|24|EA
 D|0412|SKU-20010|7|0|CS
@@ -110,7 +110,7 @@ var errors =
         {
           name: 'payload',
           mime: 'text/plain',
-          content: 'H|LARKFIELD|INVSNAP|20261117|0415\nD|0415|SKU-10021|30|0|EA\nT|2|42\n',
+          content: 'H|BRIGHTMART|INVSNAP|20261117|0415\nD|0415|SKU-10021|30|0|EA\nT|2|42\n',
         },
       ],
       expected:
@@ -122,7 +122,7 @@ var errors =
         {
           name: 'payload',
           mime: 'text/plain',
-          content: 'H|LARKFIELD|INVSNAP|20261116|0419\n\nD|0419|SKU-30001|5|5|EA\n',
+          content: 'H|BRIGHTMART|INVSNAP|20261116|0419\n\nD|0419|SKU-30001|5|5|EA\n',
         },
       ],
       expected:

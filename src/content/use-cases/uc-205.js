@@ -12,7 +12,7 @@ export default {
   tags: ['myproject', 'large-files', 'sftp', 'timeout', 'retry', 'planning'],
   estMinutes: 25,
   diagram: {
-    task: 'draw one relay job that reads each history part from Brindle\'s landing SFTP server and writes it to the planning platform\'s SFTP server. Nothing else talks to the planning platform\'s server.',
+    task: 'draw one relay job that reads each history part from Brightmart\'s landing SFTP server and writes it to the planning platform\'s SFTP server. Nothing else talks to the planning platform\'s server.',
     checks: [
       { label: 'The relay job reads the landing server', rule: { type: 'edge', from: 'batch-job', to: landing } },
       { label: 'The relay job writes the planning platform\'s server', rule: { type: 'edge', from: 'batch-job', to: planning } },
@@ -21,7 +21,7 @@ export default {
     ],
     reference: diagram(
       {
-        land: ['sftp-server', 'Brindle landing SFTP'],
+        land: ['sftp-server', 'Brightmart landing SFTP'],
         job: ['batch-job', 'history-parts-relay', { timeoutMs: 300000, retries: 2 }],
         plan: ['sftp-server', 'Planning platform SFTP'],
       },
@@ -52,7 +52,7 @@ export default {
     },
   },
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, sends the planning platform a weekly sales history in **parts of about 2 GB**. The export writes the parts to Brindle's **landing SFTP server**. A Mule **relay job** reads each part and writes it to the **planning platform's SFTP server**.
+Brightmart, a fictional retailer, sends the planning platform a weekly sales history in **parts of about 2 GB**. The export writes the parts to Brightmart's **landing SFTP server**. A Mule **relay job** reads each part and writes it to the **planning platform's SFTP server**.
 
 The first run failed every part. The relay's calls gave up after the default 10 seconds, but an upload of 2 GB over the link to the platform takes about **two minutes**. Then the platform's server refused some logins when other customers uploaded at the same time.
 
@@ -84,7 +84,7 @@ The first run failed every part. The relay's calls gave up after the default 10 
   solution: `
 **Design**
 \`\`\`
-history-parts-relay ─► Brindle landing SFTP
+history-parts-relay ─► Brightmart landing SFTP
 history-parts-relay ─► Planning platform SFTP
 \`\`\`
 

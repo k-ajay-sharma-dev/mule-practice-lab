@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Brindle Outdoor reads daily replenishment plans from the planning platform's FTP server, which runs on US Eastern time. The Mule listener uses the watermark. After the change to winter time, two files were skipped. In early January, a December file was read as if it were from next December.
+Brightmart reads daily replenishment plans from the planning platform's FTP server, which runs on US Eastern time. The Mule listener uses the watermark. After the change to winter time, two files were skipped. In early January, a December file was read as if it were from next December.
 
 **Questions**
 1. How do LIST and MLSD listings differ?

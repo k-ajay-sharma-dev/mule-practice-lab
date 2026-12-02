@@ -102,7 +102,7 @@ export default [
     error: 'org.apache.kafka.clients.consumer.CommitFailedException: Commit cannot be completed since the group has already rebalanced',
     symptom: 'The consumer group rebalances every few minutes. Lag on orders.v1 climbs and the same orders are processed again and again.',
     story:
-      'Northwind Supplies publishes every web order to orders.v1 (6 partitions). orders-kafka-consumer uses the Batch message listener, takes up to 500 records per poll and, for each one, calls the credit API and inserts the order. Since 01:30 the credit API answers in about 1.2 seconds. A poll of 500 records now takes 10 minutes. Lag is 18,400 and growing, and the order team sees the same orders inserted twice.',
+      'Brightmart publishes every web order to orders.v1 (6 partitions). orders-kafka-consumer uses the Batch message listener, takes up to 500 records per poll and, for each one, calls the credit API and inserts the order. Since 01:30 the credit API answers in about 1.2 seconds. A poll of 500 records now takes 10 minutes. Lag is 18,400 and growing, and the order team sees the same orders inserted twice.',
     app: 'orders-kafka-consumer',
     flow: {
       name: 'orders-consumerFlow',
@@ -392,7 +392,7 @@ export default [
     error: 'MULE:EXPRESSION: Unable to parse "two" as Number at qty, record orders.v1-3@88120',
     symptom: 'Partition 3 of orders.v1 is stuck on one offset. The same error repeats every second and the orders behind it wait.',
     story:
-      'Pelican Wholesale publishes orders to orders.v1. orders-kafka-consumer reads them with ackMode MANUAL and commits after the insert. At 01:50 a partner sent an order with qty "two". The transform fails, the error propagates, the offset is not committed and the connector reads the same record again. Partitions 0 to 5 flow except partition 3, where 2,200 orders wait.',
+      'Brightmart publishes orders to orders.v1. orders-kafka-consumer reads them with ackMode MANUAL and commits after the insert. At 01:50 a partner sent an order with qty "two". The transform fails, the error propagates, the offset is not committed and the connector reads the same record again. Partitions 0 to 5 flow except partition 3, where 2,200 orders wait.',
     app: 'orders-kafka-consumer',
     flow: {
       name: 'orders-consumerFlow',
@@ -428,7 +428,7 @@ export default [
     ],
     quick: {
       options: [
-        { label: 'Copy the bad record out, stop the app, move partition 3 past it with --reset-offsets --shift-by 1, then start', ok: true, note: 'The group skips offset 88120 and partition 3 drains. Send the saved record to Pelican to correct and publish again. The next bad record blocks its partition the same way.', log: [['INFO', 'kafka-consumer-groups: orders-consumer, orders.v1:3 offset 88120 to 88121'], ['INFO', 'Application started, orders.v1-3 reading from 88121']] },
+        { label: 'Copy the bad record out, stop the app, move partition 3 past it with --reset-offsets --shift-by 1, then start', ok: true, note: 'The group skips offset 88120 and partition 3 drains. Send the saved record back to the partner to correct and publish again. The next bad record blocks its partition the same way.', log: [['INFO', 'kafka-consumer-groups: orders-consumer, orders.v1:3 offset 88120 to 88121'], ['INFO', 'Application started, orders.v1-3 reading from 88121']] },
         { label: 'Restart orders-kafka-consumer', ok: false, note: 'The committed offset of partition 3 is still 88120. The first poll after the restart reads the bad record again.', log: [['INFO', 'Application restarted'], ['ERROR', 'orders-consumerFlow: MULE:EXPRESSION Unable to parse "two" as Number, record orders.v1-3@88120']] },
         { label: 'Delete the bad record from the topic', ok: false, note: 'Kafka cannot delete one record. kafka-delete-records removes everything before an offset on the partition, which would throw away good orders too.' },
         { label: 'Set autoOffsetReset to LATEST and redeploy', ok: false, note: 'autoOffsetReset only applies when the group has no committed offset. This group has one, so nothing changes.' },
@@ -537,7 +537,7 @@ export default [
     error: 'No error: a CANCELLED order shows PAID in the customer system',
     symptom: 'Some cancelled orders show as paid. The events for one order went to different partitions and were applied in the wrong order.',
     story:
-      'Northwind Supplies publishes order events (CREATED, PAID, CANCELLED) to orders.v1, which has 6 partitions. order-events-api publishes each event with no key, and it runs with mule.kafka.publish.useNull=true, so the key is null. order-status-consumer runs 6 consumers and writes the latest status. Tonight 37 orders that customers cancelled show PAID, and the warehouse is about to ship them.',
+      'Brightmart publishes order events (CREATED, PAID, CANCELLED) to orders.v1, which has 6 partitions. order-events-api publishes each event with no key, and it runs with mule.kafka.publish.useNull=true, so the key is null. order-status-consumer runs 6 consumers and writes the latest status. Tonight 37 orders that customers cancelled show PAID, and the warehouse is about to ship them.',
     app: 'order-events-api',
     flow: {
       name: 'order-events-publishFlow',

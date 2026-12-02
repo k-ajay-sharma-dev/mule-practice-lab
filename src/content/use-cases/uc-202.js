@@ -78,7 +78,7 @@ export default {
     },
   },
   description: `
-Pell & Rook Hardware, a fictional hardware chain, receives item data from a **supplier portal**. For each upload the portal writes the items as a JSON body to **Azure Blob Storage** and puts a small notice on the queue \`items.notify\`: the message ID and the blob name. An **items adapter** reads the notice, downloads the body and loads the items through a **merchandising System API** into **Oracle**.
+Brightmart, a fictional retailer, receives item data from a **supplier portal**. For each upload the portal writes the items as a JSON body to **Azure Blob Storage** and puts a small notice on the queue \`items.notify\`: the message ID and the blob name. An **items adapter** reads the notice, downloads the body and loads the items through a **merchandising System API** into **Oracle**.
 
 **Numbers**
 - About **1 notice a second** most of the day; up to **15 a second** when a big supplier resends.

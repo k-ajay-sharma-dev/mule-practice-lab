@@ -9,7 +9,7 @@ export default {
   estMinutes: 25,
   quiz: fromLogging(["log-15041","log-15042","log-15043","log-15044","log-15045"]),
   description: `
-Marrow & Pine Home emails a daily integration report. Log expected against completed so missing runs show.
+Brightmart emails a daily integration report. Log expected against completed so missing runs show.
 
 Answer every question, then press **Check answers**. The rules for good log lines are at the top of the Logging Lab page.
 `,

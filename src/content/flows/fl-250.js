@@ -131,7 +131,7 @@ export default {
     ),
   ),
   description: `
-Brindle Outdoor, a fictional outdoor gear retailer, moves new web orders to its ERP. Every **10 minutes** a scheduled flow reads the orders with status \`NEW\` from \`dbo.web_order_inbox\` in SQL Server and, through a Batch Job, inserts each one into \`dbo.erp_order_staging\` and marks it \`MOVED\`.
+Brightmart, a fictional retailer, moves new web orders to its ERP. Every **10 minutes** a scheduled flow reads the orders with status \`NEW\` from \`dbo.web_order_inbox\` in SQL Server and, through a Batch Job, inserts each one into \`dbo.erp_order_staging\` and marks it \`MOVED\`.
 
 On a normal day a run takes two minutes. On Black Friday one run took 25 minutes. The scheduler started two more runs while it was going, and they read the same \`NEW\` orders. The ERP got 900 orders twice.
 

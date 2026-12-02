@@ -45,7 +45,7 @@ export default {
     ]),
   ),
   description: `
-Marrow & Pine Home, a fictional homewares retailer, is moving its stock planning to the planning platform. The platform needs to know every location it plans for. Each night it loads a full list of locations from its SFTP server.
+Brightmart, a fictional retailer, is moving its stock planning to the planning platform. The platform needs to know every location it plans for. Each night it loads a full list of locations from its SFTP server.
 
 The SQL Server table \`stores\` has \`store_id\`, \`store_name\`, \`region\`, \`open_date\` and \`status\` (\`OPEN\`, \`PLANNED\` or \`CLOSED\`). Planned stores are included so the platform can build stock before they open. Closed stores are left out.
 

@@ -106,7 +106,7 @@ export default {
     ),
   ),
   description: `
-Marrow & Pine Home, a fictional homewares retailer, gets replenishment plans back from the planning platform: what to order, for which location, and by when. The platform writes each plan run as a CSV to an **Azure File Share**. On the integration host the share is mounted over SMB at \`/mnt/plan-share\`, and new files land in \`plans/in\`:
+Brightmart, a fictional retailer, gets replenishment plans back from the planning platform: what to order, for which location, and by when. The platform writes each plan run as a CSV to an **Azure File Share**. On the integration host the share is mounted over SMB at \`/mnt/plan-share\`, and new files land in \`plans/in\`:
 
 \`\`\`
 sku,location,need_date,order_qty

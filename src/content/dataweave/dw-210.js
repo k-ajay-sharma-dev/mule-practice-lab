@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'sql-server', 'reload', 'reconciliation', 'planning-platform', 'json'],
   estMinutes: 20,
   description: `
-Larkfield Grocers reloads its store forecast table in SQL Server every night from the planning platform. The flow loads a shadow table, then switches it with the live table so readers never see a half loaded table. One night a store file was empty, the switch went ahead, and that store's forecast disappeared from the replenishment screens.
+Brightmart reloads its store forecast table in SQL Server every night from the planning platform. The flow loads a shadow table, then switches it with the live table so readers never see a half loaded table. One night a store file was empty, the switch went ahead, and that store's forecast disappeared from the replenishment screens.
 
 \`payload.staged\` holds row counts per store in the shadow table. \`vars.live\` holds the counts in the current live table. \`vars.maxDropPct\` is the largest drop allowed per store.
 

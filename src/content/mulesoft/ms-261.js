@@ -8,12 +8,12 @@ export default {
   quiz: [
     {
       type: 'single',
-      prompt: 'A developer moves the path https://larkfieldstore.file.core.windows.net/drops/store042/sales.csv into Mule connector settings. Which split is right?',
+      prompt: 'A developer moves the path https://brightmartstore.file.core.windows.net/drops/store042/sales.csv into Mule connector settings. Which split is right?',
       options: [
-        'Account larkfieldstore, container drops, blob name store042/sales.csv',
-        'Account larkfieldstore, share drops/store042, file sales.csv',
-        'Account larkfieldstore, share drops, file store042/sales.csv at the root',
-        'Account larkfieldstore, share drops, directory store042, file sales.csv',
+        'Account brightmartstore, container drops, blob name store042/sales.csv',
+        'Account brightmartstore, share drops/store042, file sales.csv',
+        'Account brightmartstore, share drops, file store042/sales.csv at the root',
+        'Account brightmartstore, share drops, directory store042, file sales.csv',
       ],
       answer: 3,
       explain: 'A storage account holds shares. A share holds directories and files, and directories can nest. The file host name marks Azure Files, so there is no container or blob. A share name has no slash, and store042 is a real directory, not part of a file name.',
@@ -75,7 +75,7 @@ export default {
     },
   ],
   description: `
-Larkfield Grocers moved the network drive where its store systems drop files into an Azure file share. The integration team now has to read and write files there from Mule, and a new developer asks what Azure Files really is.
+Brightmart moved the network drive where its store systems drop files into an Azure file share. The integration team now has to read and write files there from Mule, and a new developer asks what Azure Files really is.
 
 **Questions**
 1. How is Azure Files organised?

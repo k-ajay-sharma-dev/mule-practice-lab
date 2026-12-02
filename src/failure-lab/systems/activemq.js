@@ -81,7 +81,7 @@ export default [
     error: 'DB:CONNECTIVITY: Connection is closed (SQL Server failover), the message was already acknowledged',
     symptom: 'The database keeps failing over. Every order read in those minutes is gone: not in the table, not in the queue, not in a DLQ.',
     story:
-      'Northwind Supplies publishes web orders to the queue ORDERS.NEW on ActiveMQ. orders-jms-consumer reads them with 4 consumers, inserts each order into ORDERS on SQL Server and publishes ORDER.ACCEPTED. Last month someone set ackMode IMMEDIATE to make the listener faster. Tonight the database cluster is failing over between nodes again and again. The web shop shows 37 orders that are nowhere in ORDERS.',
+      'Brightmart publishes web orders to the queue ORDERS.NEW on ActiveMQ. orders-jms-consumer reads them with 4 consumers, inserts each order into ORDERS on SQL Server and publishes ORDER.ACCEPTED. Last month someone set ackMode IMMEDIATE to make the listener faster. Tonight the database cluster is failing over between nodes again and again. The web shop shows 37 orders that are nowhere in ORDERS.',
     app: 'orders-jms-consumer',
     flow: {
       name: 'orders-consumerFlow',
@@ -327,7 +327,7 @@ export default [
     error: 'No error: the broker drops topic messages that have no subscriber',
     symptom: 'Price changes published while price-jms-sync was down never arrive. The web store shows old prices.',
     story:
-      'Pelican Wholesale publishes every price change to the topic PRICE.CHANGES. price-jms-sync subscribes and sends each change to the web store price API. The app is redeployed every night at 02:00 and takes about 20 minutes to warm its cache. Any price change published in that window is lost: this morning 312 store prices were out of date.',
+      'Brightmart publishes every price change to the topic PRICE.CHANGES. price-jms-sync subscribes and sends each change to the web store price API. The app is redeployed every night at 02:00 and takes about 20 minutes to warm its cache. Any price change published in that window is lost: this morning 312 store prices were out of date.',
     app: 'price-jms-sync',
     flow: {
       name: 'price-syncFlow',
@@ -433,7 +433,7 @@ export default [
     error: 'No error: SHIPPED is saved first, then PICKED overwrites it',
     symptom: 'Customers see Picked for orders that already shipped. 16 consumers handle the events of one order in parallel.',
     story:
-      'Northwind Supplies sends order status events (CREATED, PICKED, PACKED, SHIPPED) to the queue ORDER.STATUS. order-status-sync updates the order portal. It runs on 2 replicas with 8 consumers each to keep up with the morning peak. Events of one order often arrive a few milliseconds apart, so two consumers take them at the same time and the older one can finish last. 46 orders show the wrong status tonight.',
+      'Brightmart sends order status events (CREATED, PICKED, PACKED, SHIPPED) to the queue ORDER.STATUS. order-status-sync updates the order portal. It runs on 2 replicas with 8 consumers each to keep up with the morning peak. Events of one order often arrive a few milliseconds apart, so two consumers take them at the same time and the older one can finish last. 46 orders show the wrong status tonight.',
     app: 'order-status-sync',
     flow: {
       name: 'status-syncFlow',
@@ -537,7 +537,7 @@ export default [
     error: 'JMS:CONNECTIVITY: Could not connect to broker URL: tcp://amq-a.example.internal:61616. Reason: java.net.ConnectException: Connection refused',
     symptom: 'The primary broker failed and the standby took over. The app keeps reconnecting to the dead primary and reads nothing.',
     story:
-      'Pelican Wholesale runs ActiveMQ as a primary and standby pair on shared storage: amq-a is live, amq-b waits for the lock. At 02:00 the disk of amq-a failed and amq-b became live within a minute. Producers that use a failover URL moved to amq-b. picking-jms-consumer has only amq-a in its broker URL, so it retries amq-a forever while pick requests pile up on amq-b.',
+      'Brightmart runs ActiveMQ as a primary and standby pair on shared storage: amq-a is live, amq-b waits for the lock. At 02:00 the disk of amq-a failed and amq-b became live within a minute. Producers that use a failover URL moved to amq-b. picking-jms-consumer has only amq-a in its broker URL, so it retries amq-a forever while pick requests pile up on amq-b.',
     app: 'picking-jms-consumer',
     flow: {
       name: 'pick-requestsFlow',

@@ -82,7 +82,7 @@ export default {
     },
   ],
   description: `
-Marrow & Pine Home sends job reports and reads a supplier mailbox through a cloud mail provider with a service account and password. The provider announced it will stop accepting basic authentication for these protocols. Security also asks why one password is shared by all environments.
+Brightmart sends job reports and reads a supplier mailbox through a cloud mail provider with a service account and password. The provider announced it will stop accepting basic authentication for these protocols. Security also asks why one password is shared by all environments.
 
 **Questions**
 1. What is changing, and why?

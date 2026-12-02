@@ -6,7 +6,7 @@ export default {
   tags: ['myproject', 'batch', 'on-complete', 'job-log', 'rejects', 'json'],
   estMinutes: 20,
   description: `
-Larkfield Grocers loads supplier items with a batch job. A batch aggregator does a bulk insert into a staging table. When a block fails, a row by row fallback loads the good rows and sends the bad ones to a reject table. The batch job still counts those bad rows as successful, because the aggregator handled the error.
+Brightmart loads supplier items with a batch job. A batch aggregator does a bulk insert into a staging table. When a block fails, a row by row fallback loads the good rows and sends the bad ones to a reject table. The batch job still counts those bad rows as successful, because the aggregator handled the error.
 
 In On Complete, \`payload\` holds the batch job result fields. \`vars.fallbackRejects\` holds the number of rows the fallback rejected, \`vars.runId\` the run and \`vars.tableName\` the staging table.
 

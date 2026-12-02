@@ -71,7 +71,7 @@ export default {
     },
   },
   description: `
-Copperline Home Supply (fictional) lets suppliers drop product feeds into the **Azure Blob Storage** container \`supplier-drops\`. Each feed must be imported into the **product catalogue platform**, a SaaS product.
+Brightmart (fictional) lets suppliers drop product feeds into the **Azure Blob Storage** container \`supplier-drops\`. Each feed must be imported into the **product catalogue platform**, a SaaS product.
 
 A Mule flow listed the container every minute. It missed files twice when its watermark was wrong, and it hammered the catalogue on Monday mornings.
 

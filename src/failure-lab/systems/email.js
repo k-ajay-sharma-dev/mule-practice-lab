@@ -34,7 +34,7 @@ const O365 = `<email:imap-config name="Orders_IMAP">
 </email:smtp-config>`
 
 const DELIVERY_SEND = `<email:send config-ref="Mail_SMTP"
-      fromAddress="deliveries@pelican.example.com"
+      fromAddress="deliveries@brightmart.example.com"
       subject="#['Your delivery on ' ++ payload.deliveryDate]">
     <email:to-addresses>
       <email:to-address value="#[payload.email]"/>
@@ -54,10 +54,10 @@ output application/csv
 ---
 payload</ee:set-payload>
 </ee:transform>
-<email:send config-ref="Mail_SMTP" fromAddress="reports@northwind.example.com"
+<email:send config-ref="Mail_SMTP" fromAddress="reports@brightmart.example.com"
     subject="#['Sales report ' ++ vars.month]">
   <email:to-addresses>
-    <email:to-address value="store-managers@northwind.example.com"/>
+    <email:to-address value="store-managers@brightmart.example.com"/>
   </email:to-addresses>
   <email:body contentType="text/plain">
     <email:content>The sales report of the month is attached.</email:content>
@@ -66,10 +66,10 @@ payload</ee:set-payload>
 </email:send>`
 
 const ALERT_MAIL = `<email:send config-ref="Alert_SMTP"
-                fromAddress="alerts@pelican.example.com"
+                fromAddress="alerts@brightmart.example.com"
                 subject="#['Price row failed: ' ++ payload.sku]">
               <email:to-addresses>
-                <email:to-address value="integration-support@pelican.example.com"/>
+                <email:to-address value="integration-support@brightmart.example.com"/>
               </email:to-addresses>
               <email:body contentType="text/plain">
                 <email:content>#[error.description]</email:content>
@@ -211,7 +211,7 @@ export default [
     error: 'EMAIL:CONNECTIVITY: A1 NO AUTHENTICATE failed',
     symptom: 'At midnight the mail team turned off password logins for IMAP and SMTP. No order mail has been read since.',
     story:
-      'Northwind Supplies takes purchase orders by mail at orders@northwind.example.com. orders-mail-intake reads the mailbox over IMAP with a user and password, books each order and sends a confirmation over SMTP. At 00:00 the mail team turned off basic authentication for IMAP, POP3 and SMTP on the whole tenant. Since then every login fails and orders wait in the mailbox.',
+      'Brightmart takes purchase orders by mail at orders@brightmart.example.com. orders-mail-intake reads the mailbox over IMAP with a user and password, books each order and sends a confirmation over SMTP. At 00:00 the mail team turned off basic authentication for IMAP, POP3 and SMTP on the whole tenant. Since then every login fails and orders wait in the mailbox.',
     app: 'orders-mail-intake',
     flow: {
       name: 'orders-mailFlow',
@@ -339,7 +339,7 @@ mail.oauth.scope: "https://graph.microsoft.com/.default" -->`,
     error: 'EMAIL:SEND: 451 4.7.0 Rate limit exceeded: 30 messages a minute for this sender',
     symptom: 'The 06:00 run sends 2,400 delivery mails at once. After the first 30, the mail server refuses the rest.',
     story:
-      'Pelican Wholesale mails every customer the day and time slot of their delivery. At 06:00 delivery-mail-sender reads 2,400 deliveries for the day and sends one mail each in a Parallel For Each. The company mail server allows 30 mails a minute from deliveries@pelican.example.com. Tonight 2,340 mails were refused, and On Error Continue only logged them, so customers called the help desk.',
+      'Brightmart mails every customer the day and time slot of their delivery. At 06:00 delivery-mail-sender reads 2,400 deliveries for the day and sends one mail each in a Parallel For Each. The company mail server allows 30 mails a minute from deliveries@brightmart.example.com. Tonight 2,340 mails were refused, and On Error Continue only logged them, so customers called the help desk.',
     app: 'delivery-mail-sender',
     flow: {
       name: 'delivery-mailFlow',
@@ -376,13 +376,13 @@ mail.oauth.scope: "https://graph.microsoft.com/.default" -->`,
       fixed: [['INFO', 'delivery-mailFlow: delivery D-{n} mailed through the relay']],
     },
     evidence: [
-      { title: 'Mail server policy for deliveries@pelican.example.com', text: 'Sending limit: 30 messages a minute, 10,000 a day\nOver the limit: 451 4.7.0, the client should try again later' },
-      { title: 'Mail team: bulk relay', text: 'relay.mail.example.com, port 587, STARTTLS\nFor application mail, 600 messages a minute per app account\nDKIM signed for pelican.example.com' },
+      { title: 'Mail server policy for deliveries@brightmart.example.com', text: 'Sending limit: 30 messages a minute, 10,000 a day\nOver the limit: 451 4.7.0, the client should try again later' },
+      { title: 'Mail team: bulk relay', text: 'relay.mail.example.com, port 587, STARTTLS\nFor application mail, 600 messages a minute per app account\nDKIM signed for brightmart.example.com' },
       { title: 'The send in delivery-mail.xml', text: `<parallel-foreach collection="#[payload]">\n  ${DELIVERY_SEND}\n</parallel-foreach>` },
     ],
     quick: {
       options: [
-        { label: 'Ask the mail team to raise the limit of the sender for today, then rerun only the 2,340 refused deliveries', ok: true, note: 'The missing mails go out and nobody gets a second one. The raise is for today only, and tomorrow at 06:00 the flow sends 2,400 at once again.', log: [['INFO', 'Mail team: deliveries@pelican.example.com limit 300 a minute until 23:59'], ['INFO', 'delivery-mailFlow: rerun for 2340 refused deliveries started']] },
+        { label: 'Ask the mail team to raise the limit of the sender for today, then rerun only the 2,340 refused deliveries', ok: true, note: 'The missing mails go out and nobody gets a second one. The raise is for today only, and tomorrow at 06:00 the flow sends 2,400 at once again.', log: [['INFO', 'Mail team: deliveries@brightmart.example.com limit 300 a minute until 23:59'], ['INFO', 'delivery-mailFlow: rerun for 2340 refused deliveries started']] },
         { label: 'Rerun the whole 06:00 flow now', ok: false, note: 'The 60 customers who got a mail get a second one, and the run hits the same limit after 30 mails.', log: [['INFO', 'delivery-mailFlow: 2400 deliveries for today, sending'], ['ERROR', 'delivery-mailFlow: EMAIL:SEND 451 4.7.0 Rate limit exceeded: 30 messages a minute for this sender']] },
         { label: 'Send the mails from a team member mailbox with a mail merge', ok: false, note: 'A personal mailbox has the same kind of limit, and customer data leaves the integration for a laptop.' },
       ],
@@ -439,7 +439,7 @@ smtp.relay.user: "svc-delivery-mail" -->
           note: 'Each customer needs their own date and time slot, so one mail cannot carry it. Mail servers also cap recipients per message, often at 500.',
           after: `${SMTP}
 
-<email:send config-ref="Mail_SMTP" fromAddress="deliveries@pelican.example.com"
+<email:send config-ref="Mail_SMTP" fromAddress="deliveries@brightmart.example.com"
     subject="Your delivery today">
   <email:bcc-addresses>
     <email:bcc-address value="#[payload.email joinBy ',']"/>
@@ -483,7 +483,7 @@ smtp.relay.user: "svc-delivery-mail" -->
     error: 'EMAIL:SEND: 552 5.3.4 Message size exceeds fixed maximum message size',
     symptom: 'The nightly sales report goes out fine all month. At month end the CSV is 61 MB and the mail is refused.',
     story:
-      'Northwind Supplies mails a sales report to 40 store managers every night. sales-report-mailer selects the sales lines of the month, writes them as CSV and attaches the file. On the last night of the month the CSV is 61 MB, a little over 82 MB once it is encoded in the mail, and the mail server takes up to 35 MB. The send fails, and the scheduler tries again each hour.',
+      'Brightmart mails a sales report to 40 store managers every night. sales-report-mailer selects the sales lines of the month, writes them as CSV and attaches the file. On the last night of the month the CSV is 61 MB, a little over 82 MB once it is encoded in the mail, and the mail server takes up to 35 MB. The send fails, and the scheduler tries again each hour.',
     app: 'sales-report-mailer',
     flow: {
       name: 'sales-reportFlow',
@@ -528,7 +528,7 @@ smtp.relay.user: "svc-delivery-mail" -->
     ],
     quick: {
       options: [
-        { label: 'Save tonight\'s CSV on the shared reports site by hand and mail the managers the link', ok: true, note: 'The managers get the report this morning. The next nights of the month the file is still over the limit, and the flow fails again.', log: [['INFO', 'sales_2026-11.csv uploaded to the reports site'], ['INFO', 'Mail to store-managers@northwind.example.com: the link to the report']] },
+        { label: 'Save tonight\'s CSV on the shared reports site by hand and mail the managers the link', ok: true, note: 'The managers get the report this morning. The next nights of the month the file is still over the limit, and the flow fails again.', log: [['INFO', 'sales_2026-11.csv uploaded to the reports site'], ['INFO', 'Mail to store-managers@brightmart.example.com: the link to the report']] },
         { label: 'Run the flow again by hand', ok: false, note: 'The CSV is the same size and the server refuses it the same way.', log: [['INFO', 'sales-reportFlow: started by hand'], ['ERROR', 'sales-reportFlow: EMAIL:SEND 552 5.3.4 Message size exceeds fixed maximum message size']] },
         { label: 'Ask the mail team to raise the size limit to 150 MB', ok: false, note: 'Many store mailboxes and phones refuse such a mail on the receiving side, and 40 copies of 82 MB fill the mail stores every night.' },
       ],
@@ -557,10 +557,10 @@ payload</ee:set-payload>
 </ee:transform>
 <!-- uploads the stream to the reports container, returns a link valid 7 days -->
 <flow-ref name="store-report-in-blob" target="reportLink"/>
-<email:send config-ref="Mail_SMTP" fromAddress="reports@northwind.example.com"
+<email:send config-ref="Mail_SMTP" fromAddress="reports@brightmart.example.com"
     subject="#['Sales report ' ++ vars.month]">
   <email:to-addresses>
-    <email:to-address value="store-managers@northwind.example.com"/>
+    <email:to-address value="store-managers@brightmart.example.com"/>
   </email:to-addresses>
   <email:body contentType="text/html; charset=UTF-8">
     <email:content>#['<p>The sales report of ' ++ vars.month ++ ' is ready.</p>'
@@ -595,7 +595,7 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
     retest: [
       ['INFO', 'sales-reportFlow: 01:00, 631800 sales lines, CSV 63.0 MB streamed to the reports container'],
       ['DEBUG', 'sales-reportFlow: heap 34%, mail size 6 KB'],
-      ['INFO', 'sales-reportFlow: mail with the link sent to store-managers@northwind.example.com'],
+      ['INFO', 'sales-reportFlow: mail with the link sent to store-managers@brightmart.example.com'],
     ],
     cause: 'The flow attaches the whole month of sales lines to one mail. The file grows every day of the month, and encoding adds about a third. On the last nights the mail is over the 35 MB the server accepts, and the whole file is held in memory to build it.',
     runbook: {
@@ -610,10 +610,10 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
     id: 'email-alert-flood',
     title: 'One alert mail per failed record floods support',
     severity: 'P3',
-    error: 'EMAIL:SEND: 421 4.7.0 Sending limit reached for alerts@pelican.example.com',
+    error: 'EMAIL:SEND: 421 4.7.0 Sending limit reached for alerts@brightmart.example.com',
     symptom: 'A bad price file sends 18,400 alert mails. The support mailbox fills up and a real outage alert is lost in it.',
     story:
-      'Pelican Wholesale loads about 52,000 vendor prices every night with a Batch Job in price-feed-sync. Each failed record sends a mail to integration-support@pelican.example.com from the error handler in the batch step. Tonight the vendor left the currency column empty and 18,400 records failed. The support team got 18,400 mails, the mail server then blocked the sender, and an alert about an order system outage went unseen for an hour.',
+      'Brightmart loads about 52,000 vendor prices every night with a Batch Job in price-feed-sync. Each failed record sends a mail to integration-support@brightmart.example.com from the error handler in the batch step. Tonight the vendor left the currency column empty and 18,400 records failed. The support team got 18,400 mails, the mail server then blocked the sender, and an alert about an order system outage went unseen for an hour.',
     app: 'price-feed-sync',
     flow: {
       name: 'price-feedFlow',
@@ -646,7 +646,7 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
       broken: [
         ['ERROR', 'upsert-price: currency is empty for SKU-{n}, alert mail sent'],
         ['ERROR', 'upsert-price: currency is empty for SKU-{n}, alert mail sent'],
-        ['ERROR', 'upsert-price: EMAIL:SEND 421 4.7.0 Sending limit reached for alerts@pelican.example.com'],
+        ['ERROR', 'upsert-price: EMAIL:SEND 421 4.7.0 Sending limit reached for alerts@brightmart.example.com'],
         ['WARN', 'Support: order-api outage alert from 02:40 found under 9000 price alerts'],
       ],
       patched: [['INFO', 'Support mailbox rule: price alert moved to the Price feed folder']],
@@ -704,10 +704,10 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
     </batch:step>
   </batch:process-records>
   <batch:on-complete>
-    <email:send config-ref="Alert_SMTP" fromAddress="alerts@pelican.example.com"
+    <email:send config-ref="Alert_SMTP" fromAddress="alerts@brightmart.example.com"
         subject="#['Price feed: ' ++ payload.failedRecords ++ ' of ' ++ payload.totalRecords ++ ' rows failed']">
       <email:to-addresses>
-        <email:to-address value="integration-support@pelican.example.com"/>
+        <email:to-address value="integration-support@brightmart.example.com"/>
       </email:to-addresses>
       <email:body contentType="text/plain">
         <email:content>#['Loaded: ' ++ payload.successfulRecords ++ '. Failed: ' ++ payload.failedRecords ++ '. The failed rows are attached.']</email:content>
