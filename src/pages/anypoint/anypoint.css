@@ -400,6 +400,8 @@
 }
 .pc-field {
   display: grid;
+  /* a taller field beside it (a long hint) must not stretch this one's label and input */
+  align-content: start;
   gap: 4px;
   margin-bottom: 12px;
   min-width: 0;
@@ -1237,7 +1239,10 @@ button.pc-method {
 .pc-guide {
   position: relative;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
+  /* a long JSON body or URL wraps inside the step instead of pushing the panel sideways */
+  overflow-wrap: anywhere;
   border-left: 1px solid var(--pc-line);
   background: var(--pc-soft);
 }
