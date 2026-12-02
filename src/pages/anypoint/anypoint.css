@@ -1252,6 +1252,12 @@ button.pc-method {
 .pc-guide-in > * {
   margin-bottom: 10px !important;
 }
+.pl-ticket-note {
+  padding: 8px 10px;
+  border-left: 3px solid #0c66e4;
+  border-radius: 3px;
+  background: #e9f2ff;
+}
 .pc-guide-head {
   display: flex;
   align-items: center;

@@ -51,6 +51,7 @@ const Snowflake = page(() => import('./Snowflake.jsx'))
 const AwsConsole = page(() => import('./AwsConsole.jsx'))
 const Dynamics = page(() => import('./Dynamics.jsx'))
 const Shopify = page(() => import('./Shopify.jsx'))
+const Jira = page(() => import('./Jira.jsx'))
 const ApiManagerScreen = page(() => import('../lab/ApiManagerScreen.jsx'))
 const ExchangeScreen = page(() => import('../lab/ExchangeScreen.jsx'))
 const RuntimeManagerScreen = page(() => import('../lab/RuntimeManagerScreen.jsx'))
@@ -117,6 +118,7 @@ const PRODUCTS = {
   AWS: AwsConsole,
   'Dynamics and SharePoint': Dynamics,
   Shopify: Shopify,
+  Jira,
   'Policy test bench': drill(ApiManagerScreen, 'Apply policies in order, then send requests and see which policy decides.'),
   'Deployment drill': drill(RuntimeManagerScreen, 'Deploy with properties, scale, read the logs and roll back.'),
   'Exchange versioning': drill(ExchangeScreen, 'Publish versions, change their lifecycle and see which numbers stay reserved.'),
@@ -130,7 +132,7 @@ const MENU = [
   ['Business systems', [['Salesforce', 'Salesforce Setup, objects, API usage, Bulk jobs and events.'], ['SAP', 'SAP GUI: IDocs, BAPIs and RFC destinations.'], ['Workday', 'Workers, business processes, reports and integration users.'], ['ServiceNow', 'Incidents, the Table API, users and ACLs.'], ['Dynamics and SharePoint', 'Dataverse tables, SharePoint sites and Entra app registrations.'], ['Shopify', 'Store admin, webhooks, apps and API limits.']]],
   ['Healthcare', [['Epic (FHIR)', 'Bayview Health Epic: FHIR R4 resources and backend apps.'], ['HL7 interfaces', 'HL7 v2 over MLLP: connections, messages, ACKs.']]],
   ['Cloud and security', [['AWS', 'S3, SQS, SNS and IAM.'], ['Azure Key Vault', 'Secrets, versions and access policies.'], ['Access Management', 'Business groups, users, roles and connected apps.'], ['Secure properties tool', 'Encrypt and decrypt property values with a key.']]],
-  ['Lab tools', [['API client', 'Send requests.'], ['Inbox', 'Mail that alerts send.'], ['Anypoint Studio', 'The steps that link an app to an API.'], ['Flow editor', 'The Mule configuration XML of an app.'], ['Backends', 'Stop or slow a system.'], ['Data center', 'Your Windows servers: files, PowerShell and the link to Anypoint.'], ['Capacity planner', 'Pick vCores and replicas for a load and a budget.']]],
+  ['Lab tools', [['Jira', 'The team board: tickets, sub-tasks, comments and the sprint.'], ['API client', 'Send requests.'], ['Inbox', 'Mail that alerts send.'], ['Anypoint Studio', 'The steps that link an app to an API.'], ['Flow editor', 'The Mule configuration XML of an app.'], ['Backends', 'Stop or slow a system.'], ['Data center', 'Your Windows servers: files, PowerShell and the link to Anypoint.'], ['Capacity planner', 'Pick vCores and replicas for a load and a budget.']]],
   ['Practice drills', [['Policy test bench', 'Policy order, quotas and the headers a request gets.'], ['Deployment drill', 'Properties, replicas, logs and rollback.'], ['Exchange versioning', 'Versions, lifecycle and reserved numbers.']]],
 ]
 // What the product menu shows for a search: each group with the products whose name, group or text has every word
@@ -212,6 +214,7 @@ const COLOR = {
   AWS: '#ff9900',
   'Dynamics and SharePoint': '#0078d4',
   Shopify: '#5e8e3e',
+  Jira: '#0c66e4',
   'Exchange versioning': '#0176d3', 'Design Center': '#0b5cab', Exchange: '#0176d3', 'API Manager': '#0b827c', 'Runtime Manager': '#2e5bba', MQ: '#7f56d9', Monitoring: '#1b6fd0', Visualizer: '#0f6e84', Backends: '#8a4b08', 'Data center': '#00539b', 'Anypoint Studio': '#525f7f', 'API client': '#b86e00', Inbox: '#525f7f' }
 export const Badge = ({ name }) => (
   <span className="pc-badge" style={{ background: COLOR[name] ?? '#0176d3' }} aria-hidden="true">
@@ -226,8 +229,9 @@ const PRD = 'Production'
 
 // `onChange` takes an updater. `guide` is drawn beside the pages, for a lab.
 // start opens a product instead of the home page; bare leaves out the Anypoint header and menu (the Systems tab)
+// `ticket` is the Jira ticket of a lab ({ issue, steps, done }), shown on the Jira board
 // `onBack` shows a button back to the list of labs in full screen, where the page around the console is hidden
-export default function AnypointConsole({ state, onChange: update, guide, title, start, bare, onBack }) {
+export default function AnypointConsole({ state, onChange: update, guide, title, start, bare, onBack, ticket }) {
   const [place, setPlaceNow] = useState({ product: start ?? 'Home' })
   // the pages seen before, for the Back button: each move to another page adds the page it leaves
   const [trail, setTrail] = useState([])
@@ -277,7 +281,7 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
 
   useEffect(() => {
     if (!full) return undefined
-    const key = (e) => e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.pc-modal') && setFull(false)
+    const key = (e) => e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.pc-modal, .jr-modal') && setFull(false)
     document.addEventListener('keydown', key)
     document.documentElement.classList.add('pc-locked')
     return () => {
@@ -390,7 +394,7 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
                   ))}
                 </div>
               )}
-              <Page key={onPrd ? 'prd' : 'sbx'} state={pageState} update={pageUpdate} place={shown} go={go} openEnv={() => setEnvs(!envs)} />
+              <Page key={onPrd ? 'prd' : 'sbx'} state={pageState} update={pageUpdate} place={shown} go={go} openEnv={() => setEnvs(!envs)} ticket={ticket} />
             </Suspense>
           ) : (
             <Home go={setPlace} title={title} />

@@ -9,6 +9,7 @@ import { setHideHow, useHideHow } from '../lab/lab-prefs.js'
 import { labPointsFor, recordDrill } from '../../store/lab-points.js'
 import { noteSolve } from '../../store/solves.js'
 import { isState, read, useSaved } from './console-save.js'
+import { review } from '../../lab/jira.js'
 
 const LAB_KEY = 'pl.lab.console' // the lab in progress, one at a time, because a state is large
 export const platformLabById = new Map(PLATFORM_LABS.map((l) => [l.id, l]))
@@ -49,6 +50,13 @@ export function PlatformLab({ lab, solved, onSolved, drill, onNewDrill, onBack }
   useEffect(() => {
     if (finished && !solved) onSolved()
   }, [finished, solved, onSolved])
+  // a lab that comes as a Jira ticket: its steps are the sub-tasks, and the reviewer comments once they are all done
+  const done = lab.steps.map((step, i) => stepDone(step, i, state, answers))
+  const workDone = lab.steps.every((step, i) => step.ticket || done[i])
+  const ticket = lab.jira ? { issue: lab.jira, steps: lab.steps, done } : null
+  useEffect(() => {
+    if (lab.jira && workDone && !state.jira?.review) update((s) => review(s, lab.jira))
+  }, [lab.jira, workDone, state.jira?.review, update])
   const drilling = oncall && !oncall.gaveUp && !oncall.result
   const ended = useRef(false)
   useEffect(() => {
@@ -84,7 +92,7 @@ export function PlatformLab({ lab, solved, onSolved, drill, onNewDrill, onBack }
     guide = <Guide lab={lab} state={state} answers={answers} finished={finished} gaveUp={Boolean(oncall?.gaveUp)} onAnswer={answer} onRestart={restart} onExplain={onExplain} />
   return (
     <>
-      <AnypointConsole key={round} state={state} onChange={update} title={drilling ? `On call: ${lab.title}` : lab.title} guide={guide} onBack={onBack} />
+      <AnypointConsole key={round} state={state} onChange={update} title={drilling ? `On call: ${lab.title}` : lab.title} guide={guide} onBack={onBack} ticket={ticket} start={ticket ? 'Jira' : undefined} />
       {explain && <ExplainAloud lab={lab} onClose={() => setExplain(false)} />}
     </>
   )
@@ -293,6 +301,11 @@ function Guide({ lab, state, answers, finished, gaveUp, onAnswer, onRestart, onE
         <Btn onClick={onRestart}>Restart</Btn>
       </div>
       <p>{lab.scenario}</p>
+      {lab.jira && (
+        <p className="pl-ticket-note">
+          This work came as Jira ticket <b>{lab.jira.key}</b>. The steps below are its sub-tasks. Jira moves the ticket as you finish them, and the last step closes it.
+        </p>
+      )}
       <div className="pc-progress" role="progressbar" aria-valuemin={0} aria-valuemax={done.length} aria-valuenow={count} aria-label="Steps done">
         <i style={{ width: `${(count / done.length) * 100}%` }} />
       </div>
