@@ -15,9 +15,9 @@ export default [
     title: 'A 3 GB price blob runs the worker out of memory',
     severity: 'P1',
     error: 'java.lang.OutOfMemoryError: Java heap space',
-    symptom: 'Northwind sent a full price file of 3 GB in place of the usual delta. The app crashes, restarts and picks it again.',
+    symptom: 'Brightmart sent a full price file of 3 GB in place of the usual delta. The app crashes, restarts and picks it again.',
     story:
-      'Northwind Supplies drops price files in the price-files container, folder new/. price-blob-sync checks the folder every 5 minutes, maps each row to JSON and posts the prices to the pricing API in pages of 500. A normal delta file is 15 MB. Tonight Northwind sent prices_full_20261102.csv, 3.1 GB and 28 million rows. The app runs on 1 vCore and restarted 5 times in 30 minutes.',
+      'Brightmart drops price files in the price-files container, folder new/. price-blob-sync checks the folder every 5 minutes, maps each row to JSON and posts the prices to the pricing API in pages of 500. A normal delta file is 15 MB. Tonight Brightmart sent prices_full_20261102.csv, 3.1 GB and 28 million rows. The app runs on 1 vCore and restarted 5 times in 30 minutes.',
     app: 'price-blob-sync',
     flow: {
       name: 'price-syncFlow',
@@ -65,7 +65,7 @@ export default [
     ],
     quick: {
       options: [
-        { label: 'Copy the full file to the price-hold container and delete it from new/, so the delta files flow again', ok: true, note: 'The crashes stop and the deltas are posted. The full file is still not loaded, and the next full file from Northwind crashes the app again.', log: [['INFO', 'az storage blob copy: price-files/new/prices_full_20261102.csv to price-hold'], ['INFO', 'Application started, heap 30%']] },
+        { label: 'Copy the full file to the price-hold container and delete it from new/, so the delta files flow again', ok: true, note: 'The crashes stop and the deltas are posted. The full file is still not loaded, and the next full file from Brightmart crashes the app again.', log: [['INFO', 'az storage blob copy: price-files/new/prices_full_20261102.csv to price-hold'], ['INFO', 'Application started, heap 30%']] },
         { label: 'Scale price-blob-sync to 4 vCores', ok: false, note: 'Four times the cost, and memory use still grows with the file. A 3 GB CSV as Java objects needs far more than 3 GB of heap.', log: [['INFO', 'Scaling price-blob-sync to 4 vCores'], ['WARN', 'Heap used 91% and growing']] },
         { label: 'Restart the application', ok: false, note: 'The blob is still in new/. The next schedule downloads it again and the heap fills again.', log: [['INFO', 'Application restarted'], ['ERROR', 'java.lang.OutOfMemoryError: Java heap space']] },
       ],

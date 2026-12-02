@@ -32,7 +32,7 @@ export default [
     error: 'No error: the flow succeeds with part of the file',
     symptom: 'Orders go missing. The flow ran without errors, but the file it loaded was only half there.',
     story:
-      'Pelican Wholesale uploads orders_YYYYMMDD.csv (about 40 MB) to /upload every night. orders-sftp-intake polls every 30 seconds, loads the orders into ORDERS_STG and moves the file to /archive. Tonight the upload was slow. The finance team says 2,140 of 5,000 orders are missing, and the flow log shows no error.',
+      'Brightmart uploads orders_YYYYMMDD.csv (about 40 MB) to /upload every night. orders-sftp-intake polls every 30 seconds, loads the orders into ORDERS_STG and moves the file to /archive. Tonight the upload was slow. The finance team says 2,140 of 5,000 orders are missing, and the flow log shows no error.',
     app: 'orders-sftp-intake',
     flow: {
       name: 'orders-intakeFlow',
@@ -71,7 +71,7 @@ export default [
     ],
     quick: {
       options: [
-        { label: 'Ask Pelican to upload the full file again, then copy it from /archive back to /upload once it is complete', ok: true, note: 'The complete file is loaded again. The insert must skip the 2,860 rows already in the table (MERGE on order_id), or you clean the batch first.', log: [['INFO', 'Vendor: orders_20261103.csv uploaded again, 40.2 MB, complete'], ['INFO', 'orders-intakeFlow: new file /upload/orders_20261103.csv, size 40.2 MB']] },
+        { label: 'Ask Brightmart to upload the full file again, then copy it from /archive back to /upload once it is complete', ok: true, note: 'The complete file is loaded again. The insert must skip the 2,860 rows already in the table (MERGE on order_id), or you clean the batch first.', log: [['INFO', 'Vendor: orders_20261103.csv uploaded again, 40.2 MB, complete'], ['INFO', 'orders-intakeFlow: new file /upload/orders_20261103.csv, size 40.2 MB']] },
         { label: 'Restart the application', ok: false, note: 'The file is already in /archive. A restart polls an empty /upload and loads nothing.', log: [['INFO', 'Application restarted'], ['INFO', 'orders-intakeFlow: poll /upload, 0 files']] },
         { label: 'Change the poll from 30 seconds to 5 minutes', ok: false, note: 'A longer poll makes it less likely, not impossible, and tonight\'s missing orders are still missing.' },
       ],
@@ -189,7 +189,7 @@ export default [
     ],
     quick: {
       options: [
-        { label: 'Move orders_0200.csv from /upload to /error by hand and tell the vendor', ok: true, note: 'The next poll no longer sees the bad file, so the files behind it are loaded. Send the file back to Pelican to correct row 318.', log: [['INFO', 'sftp> rename /upload/orders_0200.csv /error/orders_0200.csv']] },
+        { label: 'Move orders_0200.csv from /upload to /error by hand and tell the vendor', ok: true, note: 'The next poll no longer sees the bad file, so the files behind it are loaded. Send the file back to Brightmart to correct row 318.', log: [['INFO', 'sftp> rename /upload/orders_0200.csv /error/orders_0200.csv']] },
         { label: 'Restart the application', ok: false, note: 'The file is still in /upload. The first poll after the restart fails on it again.', log: [['INFO', 'Application restarted'], ['ERROR', 'orders-intakeFlow: MULE:EXPRESSION Unable to parse "12,50" as Number, orders_0200.csv row 318']] },
         { label: 'Fix row 318 in the file on the server', ok: false, note: 'Never change vendor data on the server by hand: the file no longer matches what the vendor sent, and there is no record of who changed it.' },
       ],
@@ -268,7 +268,7 @@ export default [
     error: 'SFTP:CONNECTIVITY: Connection reset, listener stopped',
     symptom: 'The vendor rebooted their SFTP server. Mule stopped polling and files pile up until someone restarts the app.',
     story:
-      'At 01:40 Pelican Wholesale patched and rebooted their SFTP server. Since then orders-sftp-intake does nothing: no errors, no polls. Files keep arriving in /upload.',
+      'At 01:40 Brightmart patched and rebooted their SFTP server. Since then orders-sftp-intake does nothing: no errors, no polls. Files keep arriving in /upload.',
     app: 'orders-sftp-intake',
     flow: {
       name: 'orders-intakeFlow',
@@ -376,7 +376,7 @@ export default [
     error: 'java.lang.OutOfMemoryError: Java heap space',
     symptom: 'A 900 MB month-end file crashes the app. It restarts, picks the same file and crashes again.',
     story:
-      'Pelican sends a stock file every night of about 20 MB. Tonight is month end and the file is 900 MB. orders-sftp-intake runs on 1 vCore. The app restarted 4 times in 20 minutes.',
+      'Brightmart sends a stock file every night of about 20 MB. Tonight is month end and the file is 900 MB. orders-sftp-intake runs on 1 vCore. The app restarted 4 times in 20 minutes.',
     app: 'stock-sftp-intake',
     flow: {
       name: 'stock-intakeFlow',
@@ -667,7 +667,7 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
     error: 'SFTP:CONNECTIVITY: Too many authentication failures / server refused session (limit 2)',
     symptom: 'At busy times a third of the file moves fail with a session error, and the retries hide most of it.',
     story:
-      'Pelican\'s SFTP server allows 2 sessions per user. The flow lists /upload and then reads and moves 30 small files in a parallel For Each. At 02:00 a third of the moves fail with a session refused error.',
+      'Brightmart\'s SFTP server allows 2 sessions per user. The flow lists /upload and then reads and moves 30 small files in a parallel For Each. At 02:00 a third of the moves fail with a session refused error.',
     app: 'orders-sftp-intake',
     flow: {
       name: 'orders-intakeFlow',
@@ -700,7 +700,7 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
     ],
     quick: {
       options: [
-        { label: 'Ask Pelican to raise the limit to 10 sessions for tonight', ok: true, note: 'The moves succeed tonight. Their security team will put the limit back, and a vendor limit is theirs to set.', log: [['INFO', 'Vendor: MaxSessions raised to 10 for user svc-mule (temporary)']] },
+        { label: 'Ask Brightmart to raise the limit to 10 sessions for tonight', ok: true, note: 'The moves succeed tonight. Their security team will put the limit back, and a vendor limit is theirs to set.', log: [['INFO', 'Vendor: MaxSessions raised to 10 for user svc-mule (temporary)']] },
         { label: 'Add reconnect-forever to the connection', ok: false, note: 'Reconnection retries a lost connection. A refused session is refused again on the retry while the others are still open, and the flow slows down.' },
         { label: 'Restart the application', ok: false, note: 'The next poll opens 10 sessions again.' },
       ],

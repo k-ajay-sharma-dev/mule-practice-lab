@@ -189,8 +189,8 @@ payload map {
       fixed: [['INFO', 'contacts-loadFlow: account group {id}, contacts created in order']],
     },
     evidence: [
-      { title: 'SELECT AccountId, COUNT(Id) FROM Contact load file, top 3', text: 'Bayline Carriers   3,014\nPelican Wholesale  1,220\nNorthwind Depot      640\nall others            <40 each' },
-      { title: 'Salesforce: failed rows by parent', text: 'UNABLE_TO_LOCK_ROW  4,800 rows\n  Bayline Carriers   3,010\n  Pelican Wholesale  1,190\n  other              600' },
+      { title: 'SELECT AccountId, COUNT(Id) FROM Contact load file, top 3', text: 'Bayline Carriers   3,014\nBrightmart  1,220\nBrightmart Depot      640\nall others            <40 each' },
+      { title: 'Salesforce: failed rows by parent', text: 'UNABLE_TO_LOCK_ROW  4,800 rows\n  Bayline Carriers   3,010\n  Brightmart  1,190\n  other              600' },
       { title: 'The chunking in contacts-load.xml', text: '%dw 2.0\noutput application/java\nimport divideBy from dw::core::Arrays\n---\n(payload orderBy $.contactId) divideBy 200' },
     ],
     quick: {

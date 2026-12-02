@@ -525,7 +525,7 @@ output application/json
     error: 'No error in Mule: requests hang. The callers get HTTP:TIMEOUT after 30 s',
     symptom: 'One slow price query for a big customer never ends. Each retry takes another connection until every API of the app hangs.',
     story:
-      'price-lookup-api gives the Brightmart web shop the net prices of a customer. Most customers have a few hundred price rows. Pelican Wholesale has 2.1 million. Tonight SQL Server compiled the query with a plan made for a small customer, and for Pelican it runs for 14 minutes. The select has no queryTimeout. The web shop gives up after 30 seconds and retries, each retry holds another of the 10 connections, and after 3 minutes every price lookup hangs.',
+      'price-lookup-api gives the Brightmart web shop the net prices of a customer. Most customers have a few hundred price rows. Brightmart has 2.1 million. Tonight SQL Server compiled the query with a plan made for a small customer, and for Brightmart it runs for 14 minutes. The select has no queryTimeout. The web shop gives up after 30 seconds and retries, each retry holds another of the 10 connections, and after 3 minutes every price lookup hangs.',
     app: 'price-lookup-api',
     flow: {
       name: 'get-customer-pricesFlow',
@@ -568,12 +568,12 @@ output application/json
     ],
     quick: {
       options: [
-        { label: 'Find the runaway sessions in sys.dm_exec_requests and KILL them', ok: true, note: 'The 10 queries are cancelled, the connections come back to the pool and the other customers get their prices. The bad plan is still cached, and the next time Pelican logs in the pool fills again.', log: [['INFO', 'DBA: KILL 62, 65, 68, 70, 71, 73, 74, 77, 79, 81'], ['INFO', 'Pricing_DB pool: 1 of 10 connections busy']] },
-        { label: 'Restart price-lookup-api', ok: false, note: 'The connections close, but SQL Server keeps running the queries until it tries to send rows. The web shop retries Pelican within a minute and the pool fills again.', log: [['INFO', 'Application restarted'], ['WARN', 'Pricing_DB pool: 10 of 10 connections busy']] },
+        { label: 'Find the runaway sessions in sys.dm_exec_requests and KILL them', ok: true, note: 'The 10 queries are cancelled, the connections come back to the pool and the other customers get their prices. The bad plan is still cached, and the next time Brightmart logs in the pool fills again.', log: [['INFO', 'DBA: KILL 62, 65, 68, 70, 71, 73, 74, 77, 79, 81'], ['INFO', 'Pricing_DB pool: 1 of 10 connections busy']] },
+        { label: 'Restart price-lookup-api', ok: false, note: 'The connections close, but SQL Server keeps running the queries until it tries to send rows. The web shop retries Brightmart within a minute and the pool fills again.', log: [['INFO', 'Application restarted'], ['WARN', 'Pricing_DB pool: 10 of 10 connections busy']] },
         { label: 'Run DBCC FREEPROCCACHE on the production server', ok: false, note: 'It throws away every plan of every app on the server, so the CPU spikes while they all compile again. The next call from a small customer can compile the same plan.' },
       ],
       relapse: 9,
-      back: [['INFO', 'Pelican Wholesale buyers log in to the web shop'], ['WARN', 'get-customer-pricesFlow: GET /customers/PW-0001/prices running for 120 s'], ['WARN', 'Pricing_DB pool: 10 of 10 connections busy']],
+      back: [['INFO', 'Brightmart buyers log in to the web shop'], ['WARN', 'get-customer-pricesFlow: GET /customers/PW-0001/prices running for 120 s'], ['WARN', 'Pricing_DB pool: 10 of 10 connections busy']],
     },
     permanent: {
       file: 'src/main/mule/price-lookup.xml',
@@ -584,7 +584,7 @@ output application/json
         {
           label: 'Give the select a queryTimeout shorter than the caller\'s timeout, and answer 503 when it fires',
           ok: true,
-          note: 'After 20 seconds the driver cancels the query on SQL Server and the connection goes back to the pool, before the web shop gives up at 30. One slow customer now costs one connection for 20 seconds, not the whole pool for 14 minutes. The 503 tells the caller to retry later. The bad plan still needs its own fix (OPTION (RECOMPILE) or a plan guide) so Pelican gets prices.',
+          note: 'After 20 seconds the driver cancels the query on SQL Server and the connection goes back to the pool, before the web shop gives up at 30. One slow customer now costs one connection for 20 seconds, not the whole pool for 14 minutes. The 503 tells the caller to retry later. The bad plan still needs its own fix (OPTION (RECOMPILE) or a plan guide) so Brightmart gets prices.',
           after: `<flow name="get-customer-pricesFlow">
   <http:listener config-ref="Api_Listener" path="/customers/{customerId}/prices"/>
   <!-- db.query.timeout: "20" (web shop gives up at 30 s) -->
@@ -630,7 +630,7 @@ ${PRICE_BEFORE}`,
       ],
     },
     retest: [
-      ['INFO', 'Pelican Wholesale buyers log in to the web shop'],
+      ['INFO', 'Brightmart buyers log in to the web shop'],
       ['WARN', 'get-customer-pricesFlow: DB:QUERY_EXECUTION The query has timed out after 20 s, customer PW-0001, HTTP 503'],
       ['INFO', 'Pricing_DB pool: 2 of 10 connections busy, other customers 200 in 20 ms'],
     ],

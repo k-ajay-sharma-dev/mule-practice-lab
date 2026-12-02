@@ -381,7 +381,7 @@ export default [
         { label: 'Mark CL-88213 as exported in the database so the run goes past it', ok: false, note: 'The run goes on, and the claim is never sent to the claims team. A freight claim has a deadline, and nobody would know it was skipped.' },
       ],
       relapse: 9,
-      back: [['INFO', 'CRM: new customer Pelican "Express" Wholesale'], ['ERROR', 'claims-exportFlow: FILE:ILLEGAL_PATH Illegal char <"> at index 14, claim CL-88301, run stopped']],
+      back: [['INFO', 'CRM: new customer Brightmart "Express" Wholesale'], ['ERROR', 'claims-exportFlow: FILE:ILLEGAL_PATH Illegal char <"> at index 14, claim CL-88301, run stopped']],
     },
     permanent: {
       file: 'src/main/mule/claims-export.xml',
@@ -439,8 +439,8 @@ import encodeURIComponent from dw::core::URL
       ],
     },
     retest: [
-      ['INFO', 'CRM: new customer Pelican "Express" Wholesale'],
-      ['DEBUG', 'claims-exportFlow: file name for CL-88301 is CL-88301_Pelican _Express_ Wholesale.json'],
+      ['INFO', 'CRM: new customer Brightmart "Express" Wholesale'],
+      ['DEBUG', 'claims-exportFlow: file name for CL-88301 is CL-88301_Brightmart _Express_ Wholesale.json'],
       ['INFO', 'claims-exportFlow: 12 claims written, 0 failed'],
     ],
     cause: 'The file name is built from free text in the CRM. A customer name with a colon and a question mark gives a path that Windows and Azure Files refuse, so the write fails with FILE:ILLEGAL_PATH. On Error Propagate stops the whole run, and the claim is selected first again on the next run.',

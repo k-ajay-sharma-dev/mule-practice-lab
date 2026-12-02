@@ -399,22 +399,22 @@ export default [
     title: 'A retried POST creates the order twice',
     severity: 'P2',
     error: 'No error: HTTP:TIMEOUT was retried, and the supplier created the order on each try',
-    symptom: 'Northwind Supplies ships some orders two or three times. The Mule log shows a timeout and then a success.',
+    symptom: 'Brightmart ships some orders two or three times. The Mule log shows a timeout and then a success.',
     story:
-      'orders-papi sends each Brightmart purchase order to Northwind Supplies with POST /orders, inside until-successful with 3 retries. Northwind is slow at night and sometimes answers after 12 seconds. Mule times out at 10, retries, and Northwind creates a second order for the same purchase order. This week 37 orders were shipped twice.',
+      'orders-papi sends each web purchase order to the Brightmart ERP with POST /orders, inside until-successful with 3 retries. The ERP is slow at night and sometimes answers after 12 seconds. Mule times out at 10, retries, and the ERP creates a second order for the same purchase order. This week 37 orders were shipped twice.',
     app: 'orders-papi',
     flow: {
       name: 'send-po-flow',
       steps: [
         ['src', 'Anypoint MQ Subscriber', 'purchase-orders queue'],
-        ['map', 'Transform Message', 'PO to Northwind order'],
+        ['map', 'Transform Message', 'PO to ERP order'],
         ['call', 'Until Successful + HTTP Request', 'POST /orders, 3 retries'],
         ['save', 'Database Update', 'PURCHASE_ORDERS status SENT'],
       ],
       handler: ['On Error Propagate', 'ANY: message back to the queue'],
       after: [
         ['src', 'Anypoint MQ Subscriber', 'purchase-orders queue'],
-        ['map', 'Transform Message', 'PO to Northwind order'],
+        ['map', 'Transform Message', 'PO to ERP order'],
         ['call', 'Until Successful + HTTP Request', 'POST /orders, Idempotency-Key = PO number'],
         ['save', 'Database Update', 'PURCHASE_ORDERS status SENT'],
       ],
@@ -422,54 +422,54 @@ export default [
     failAt: 'call',
     metrics: [
       { id: 'sent', label: 'Purchase orders sent', start: 410, broken: 2, patched: 2, fixed: 2 },
-      { id: 'dupes', label: 'Duplicate orders at Northwind', start: 37, broken: 0.5, patched: 0, fixed: 0 },
+      { id: 'dupes', label: 'Duplicate orders in the ERP', start: 37, broken: 0.5, patched: 0, fixed: 0 },
       { id: 'caught', label: 'Repeats answered from the idempotency key', start: 0, broken: 0, patched: 0, fixed: 0, retest: 1 },
     ],
     logs: {
       start: [
         ['ERROR', 'send-po-flow: HTTP:TIMEOUT POST /orders after 10000 ms, PO-{n}'],
         ['WARN', 'send-po-flow: until-successful retry 1 of 3'],
-        ['INFO', 'send-po-flow: PO-{n} accepted, Northwind order NW-88213'],
+        ['INFO', 'send-po-flow: PO-{n} accepted, ERP order ER-88213'],
       ],
       broken: [
         ['INFO', 'send-po-flow: PO-{n} accepted (201)'],
         ['ERROR', 'send-po-flow: HTTP:TIMEOUT POST /orders after 10000 ms, PO-{n}, retrying'],
-        ['INFO', 'send-po-flow: PO-{n} accepted (201) on retry, Northwind already created it on the first try'],
+        ['INFO', 'send-po-flow: PO-{n} accepted (201) on retry, the ERP already created it on the first try'],
       ],
       patched: [['INFO', 'send-po-flow: PO-{n} accepted (201)']],
       fixed: [['INFO', 'send-po-flow: PO-{n} accepted (201), Idempotency-Key PO-{n}']],
     },
     evidence: [
-      { title: 'Northwind order report for PO-4471', text: 'NW-88207  PO-4471  created 01:12:04  qty 40\nNW-88213  PO-4471  created 01:12:19  qty 40' },
-      { title: 'Northwind API guide: POST /orders', text: 'Send an Idempotency-Key header (max 64 chars).\nA repeat with the same key within 24 hours returns the first response (201)\nand creates nothing new.' },
-      { title: 'The call in send-po.xml', text: '<until-successful maxRetries="${northwind.maxRetries}" millisBetweenRetries="5000">\n  <http:request method="POST" config-ref="Northwind_API" path="/orders"/>\n</until-successful>' },
+      { title: 'ERP order report for PO-4471', text: 'ER-88207  PO-4471  created 01:12:04  qty 40\nER-88213  PO-4471  created 01:12:19  qty 40' },
+      { title: 'ERP API guide: POST /orders', text: 'Send an Idempotency-Key header (max 64 chars).\nA repeat with the same key within 24 hours returns the first response (201)\nand creates nothing new.' },
+      { title: 'The call in send-po.xml', text: '<until-successful maxRetries="${erp.maxRetries}" millisBetweenRetries="5000">\n  <http:request method="POST" config-ref="ERP_API" path="/orders"/>\n</until-successful>' },
     ],
     quick: {
       options: [
-        { label: 'Set northwind.maxRetries to 0 in Runtime Manager and ask Northwind to cancel the 37 duplicates', ok: true, note: 'No retry, no second order. The duplicates are cancelled before they ship. But the first network blip now fails the PO with nobody to resend it, and someone will turn the retries back on.', log: [['INFO', 'Runtime Manager: northwind.maxRetries set to 0, app restarted'], ['INFO', 'Northwind: 37 duplicate orders cancelled']] },
-        { label: 'Delete the duplicate rows from PURCHASE_ORDERS', ok: false, note: 'Our table has one row per PO and is right. The duplicates are at Northwind, and they still ship.' },
+        { label: 'Set erp.maxRetries to 0 in Runtime Manager and ask the ERP team to cancel the 37 duplicates', ok: true, note: 'No retry, no second order. The duplicates are cancelled before they ship. But the first network blip now fails the PO with nobody to resend it, and someone will turn the retries back on.', log: [['INFO', 'Runtime Manager: erp.maxRetries set to 0, app restarted'], ['INFO', 'ERP: 37 duplicate orders cancelled']] },
+        { label: 'Delete the duplicate rows from PURCHASE_ORDERS', ok: false, note: 'Our table has one row per PO and is right. The duplicates are in the ERP, and they still ship.' },
         { label: 'Restart orders-papi', ok: false, note: 'The next slow answer is retried in the same way and creates another duplicate.', log: [['INFO', 'Application restarted'], ['ERROR', 'send-po-flow: HTTP:TIMEOUT POST /orders after 10000 ms, retrying']] },
       ],
       relapse: 10,
-      back: [['WARN', 'northwind.maxRetries set back to 3: a network blip failed 6 POs with no retry'], ['INFO', 'send-po-flow: PO-{n} accepted on retry, Northwind already created it on the first try']],
+      back: [['WARN', 'erp.maxRetries set back to 3: a network blip failed 6 POs with no retry'], ['INFO', 'send-po-flow: PO-{n} accepted on retry, the ERP already created it on the first try']],
     },
     permanent: {
       file: 'src/main/mule/send-po.xml',
-      where: 'Anypoint Studio: the HTTP Request to Northwind in send-po-flow, Headers tab',
+      where: 'Anypoint Studio: the HTTP Request to the ERP in send-po-flow, Headers tab',
       lang: 'xml',
-      before: `<until-successful maxRetries="\${northwind.maxRetries}"
+      before: `<until-successful maxRetries="\${erp.maxRetries}"
     millisBetweenRetries="5000">
-  <http:request method="POST" config-ref="Northwind_API"
+  <http:request method="POST" config-ref="ERP_API"
       path="/orders"/>
 </until-successful>`,
       options: [
         {
           label: 'Send the PO number as Idempotency-Key on every try',
           ok: true,
-          note: 'The key is the same on the first call and on each retry, so Northwind creates the order once and answers the repeats with the first 201. The retry stays, so a network blip is still recovered. The key comes from the business data, not from a new random id per try.',
-          after: `<until-successful maxRetries="\${northwind.maxRetries}"
+          note: 'The key is the same on the first call and on each retry, so the ERP creates the order once and answers the repeats with the first 201. The retry stays, so a network blip is still recovered. The key comes from the business data, not from a new random id per try.',
+          after: `<until-successful maxRetries="\${erp.maxRetries}"
     millisBetweenRetries="5000">
-  <http:request method="POST" config-ref="Northwind_API"
+  <http:request method="POST" config-ref="ERP_API"
       path="/orders">
     <http:headers>#[{
       'Idempotency-Key': vars.poNumber
@@ -481,26 +481,26 @@ export default [
           label: 'Remove until-successful so a POST is never retried',
           ok: false,
           note: 'No duplicates, but every timeout and connection reset now fails the PO. The message goes back to the queue and is sent again anyway, so the duplicates come back through redelivery.',
-          after: `<http:request method="POST" config-ref="Northwind_API"
+          after: `<http:request method="POST" config-ref="ERP_API"
     path="/orders"/>`,
         },
         {
           label: 'Wait 30 seconds between retries',
           ok: false,
           note: 'The first try already created the order. A longer wait does not change that the second try creates another one.',
-          after: `<until-successful maxRetries="\${northwind.maxRetries}"
+          after: `<until-successful maxRetries="\${erp.maxRetries}"
     millisBetweenRetries="30000">
-  <http:request method="POST" config-ref="Northwind_API"
+  <http:request method="POST" config-ref="ERP_API"
       path="/orders"/>
 </until-successful>`,
         },
         {
           label: 'Send a new random UUID as Idempotency-Key',
           ok: false,
-          note: 'The UUID is made again on each try, so every retry carries a new key and Northwind treats it as a new order.',
-          after: `<until-successful maxRetries="\${northwind.maxRetries}"
+          note: 'The UUID is made again on each try, so every retry carries a new key and the ERP treats it as a new order.',
+          after: `<until-successful maxRetries="\${erp.maxRetries}"
     millisBetweenRetries="5000">
-  <http:request method="POST" config-ref="Northwind_API"
+  <http:request method="POST" config-ref="ERP_API"
       path="/orders">
     <http:headers>#[{ 'Idempotency-Key': uuid() }]</http:headers>
   </http:request>
@@ -510,14 +510,14 @@ export default [
     },
     retest: [
       ['ERROR', 'send-po-flow: HTTP:TIMEOUT POST /orders after 10000 ms, PO-{n}, retrying'],
-      ['INFO', 'send-po-flow: PO-{n} retry answered 201 with the first order NW-88302, Idempotency-Key matched'],
-      ['INFO', 'Northwind order report: one order for each PO, 0 duplicates'],
+      ['INFO', 'send-po-flow: PO-{n} retry answered 201 with the first order ER-88302, Idempotency-Key matched'],
+      ['INFO', 'ERP order report: one order for each PO, 0 duplicates'],
     ],
     cause: 'A POST that times out may still have been processed by the partner. until-successful retries it as if nothing happened, and the partner has no way to tell a retry from a new order, so it creates a second one.',
     runbook: {
       quick: 'Turn off the retry for tonight and ask the partner to cancel the duplicates before they ship.',
       permanent: 'Make the POST idempotent: send a business key (the PO number) as Idempotency-Key, the same on every try, so the partner answers a repeat with the first result. Keep the retry for connectivity errors.',
-      where: ['src/main/mule/send-po.xml: http:headers on the http:request to Northwind', 'The interface agreement: which header the partner reads and how long it keeps the key'],
+      where: ['src/main/mule/send-po.xml: http:headers on the http:request to the ERP', 'The interface agreement: which header the partner reads and how long it keeps the key'],
       prevent: ['Never retry a POST without an idempotency key or a check the partner offers', 'A daily report of orders with the same PO number at the partner'],
     },
   },

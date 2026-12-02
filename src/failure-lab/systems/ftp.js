@@ -16,7 +16,7 @@ export default [
     error: 'FTP:CONNECTIVITY: 425 Can\'t open data connection',
     symptom: 'Login works, but every listing fails. Nothing has been read since the app moved to CloudHub.',
     story:
-      'Northwind Supplies drops price files on its FTP server in /upload. price-ftp-intake ran for years on a server in the office and was moved to CloudHub last weekend with the same configuration. Since then every poll logs in and then fails on the listing. The price team says no prices changed since Saturday.',
+      'Brightmart drops price files on its FTP server in /upload. price-ftp-intake ran for years on a server in the office and was moved to CloudHub last weekend with the same configuration. Since then every poll logs in and then fails on the listing. The price team says no prices changed since Saturday.',
     app: 'price-ftp-intake',
     flow: {
       name: 'price-intakeFlow',
@@ -56,7 +56,7 @@ export default [
     quick: {
       options: [
         { label: 'Pull the files with an FTP client from the office server, where the old setup still works, and load them through the manual load flow', ok: true, note: 'Prices are current again tonight. Tomorrow the files land in /upload again and the cloud app still cannot list them.', log: [['INFO', 'ftp> get prices_20261102.csv (office server)'], ['INFO', 'Manual load: prices_20261102.csv into PRICE_STG']] },
-        { label: 'Ask Northwind to open port 21 to the CloudHub IP', ok: false, note: 'Port 21 is the control connection and it already works: the login succeeds. In active mode the server connects back to Mule for the data, and that is the part that fails.' },
+        { label: 'Ask Brightmart to open port 21 to the CloudHub IP', ok: false, note: 'Port 21 is the control connection and it already works: the login succeeds. In active mode the server connects back to Mule for the data, and that is the part that fails.' },
         { label: 'Add reconnect-forever to the FTP connection', ok: false, note: 'The connection is not lost. Every new try sends the same PORT command and the server again cannot reach the worker.', log: [['WARN', 'Vendor_FTP: reconnecting'], ['ERROR', 'price-intakeFlow: FTP:CONNECTIVITY 425 Can\'t open data connection']] },
       ],
       relapse: 8,
@@ -103,7 +103,7 @@ export default [
       ],
     },
     retest: [
-      ['INFO', 'Northwind: prices_20261104.csv uploaded to /upload'],
+      ['INFO', 'Brightmart: prices_20261104.csv uploaded to /upload'],
       ['DEBUG', 'Vendor_FTP: PASV, 227 Entering Passive Mode, data port 50112'],
       ['INFO', 'price-intakeFlow: prices_20261104.csv read, 3120 prices inserted, moved to /archive'],
     ],
@@ -230,7 +230,7 @@ export default [
     error: 'FTPS:CONNECTIVITY: PKIX path building failed: unable to find valid certification path to requested target',
     symptom: 'Every FTPS connection fails the TLS handshake since 06:00. The vendor says nothing changed except a new certificate.',
     story:
-      'Pelican Wholesale sends invoices over FTPS (explicit TLS on port 21). invoice-ftps-intake trusts the server with a truststore that holds the vendor certificate itself. This morning Pelican renewed its certificate, issued by a new intermediate CA. Since 06:00 no invoice has been read.',
+      'Brightmart sends invoices over FTPS (explicit TLS on port 21). invoice-ftps-intake trusts the server with a truststore that holds the vendor certificate itself. This morning Brightmart renewed its certificate, issued by a new intermediate CA. Since 06:00 no invoice has been read.',
     app: 'invoice-ftps-intake',
     flow: {
       name: 'invoice-intakeFlow',
@@ -248,19 +248,19 @@ export default [
       { id: 'handshake', label: 'TLS handshakes failed', start: 120, broken: 2, patched: 0, fixed: 0 },
     ],
     logs: {
-      start: [['ERROR', 'Pelican_FTPS: javax.net.ssl.SSLHandshakeException: PKIX path building failed: unable to find valid certification path to requested target']],
+      start: [['ERROR', 'Brightmart_FTPS: javax.net.ssl.SSLHandshakeException: PKIX path building failed: unable to find valid certification path to requested target']],
       broken: [
-        ['DEBUG', 'Pelican_FTPS: AUTH TLS, 234 Proceed with negotiation'],
+        ['DEBUG', 'Brightmart_FTPS: AUTH TLS, 234 Proceed with negotiation'],
         ['ERROR', 'invoice-intakeFlow: FTPS:CONNECTIVITY PKIX path building failed, server certificate not trusted'],
       ],
       patched: [['INFO', 'invoice-intakeFlow: inv_{n}.xml read, inserted and moved to /archive']],
       fixed: [['INFO', 'invoice-intakeFlow: inv_{n}.xml read, inserted and moved to /archive']],
-      deployed: [['DEBUG', 'Pelican_FTPS: TLS handshake ok, chain trusted up to Example Root CA in vendor-ca-prod.jks']],
+      deployed: [['DEBUG', 'Brightmart_FTPS: TLS handshake ok, chain trusted up to Example Root CA in vendor-ca-prod.jks']],
     },
     evidence: [
       { title: 'openssl s_client -starttls ftp -connect ftps.pelican.example:21', text: 'Certificate chain\n 0 s:CN = ftps.pelican.example\n   i:CN = Example Issuing CA 2026\n 1 s:CN = Example Issuing CA 2026\n   i:CN = Example Root CA\nVerify return code: 0 (ok)' },
       { title: 'keytool -list -keystore pelican-ftps.jks', text: 'Keystore contains 1 entry\npelican-ftps-2025, trustedCertEntry\nOwner: CN=ftps.pelican.example  Valid until: 2026-11-03' },
-      { title: 'The connection in global.xml', text: '<ftps:config name="Pelican_FTPS">\n  <ftps:connection host="\${ftps.host}" port="21"\n      username="\${ftps.user}" password="\${secure::ftps.password}">\n    <tls:context>\n      <tls:trust-store path="pelican-ftps.jks" password="\${secure::ftps.truststorePassword}"/>\n    </tls:context>\n  </ftps:connection>\n</ftps:config>' },
+      { title: 'The connection in global.xml', text: '<ftps:config name="Brightmart_FTPS">\n  <ftps:connection host="\${ftps.host}" port="21"\n      username="\${ftps.user}" password="\${secure::ftps.password}">\n    <tls:context>\n      <tls:trust-store path="pelican-ftps.jks" password="\${secure::ftps.truststorePassword}"/>\n    </tls:context>\n  </ftps:connection>\n</ftps:config>' },
     ],
     quick: {
       options: [
@@ -269,13 +269,13 @@ export default [
         { label: 'Restart the application', ok: false, note: 'The truststore in the jar is the same after a restart. The handshake fails the same way.', log: [['INFO', 'Application restarted'], ['ERROR', 'invoice-intakeFlow: FTPS:CONNECTIVITY PKIX path building failed']] },
       ],
       relapse: 10,
-      back: [['WARN', 'Pelican rotated to a short lived certificate (90 days), new leaf certificate today'], ['ERROR', 'invoice-intakeFlow: FTPS:CONNECTIVITY PKIX path building failed']],
+      back: [['WARN', 'Brightmart rotated to a short lived certificate (90 days), new leaf certificate today'], ['ERROR', 'invoice-intakeFlow: FTPS:CONNECTIVITY PKIX path building failed']],
     },
     permanent: {
       file: 'src/main/mule/global.xml',
-      where: 'Anypoint Studio: the TLS context of the Pelican_FTPS connection, and the properties per environment',
+      where: 'Anypoint Studio: the TLS context of the Brightmart_FTPS connection, and the properties per environment',
       lang: 'xml',
-      before: `<ftps:config name="Pelican_FTPS">
+      before: `<ftps:config name="Brightmart_FTPS">
   <ftps:connection host="\${ftps.host}" port="21"
       username="\${ftps.user}" password="\${secure::ftps.password}">
     <tls:context>
@@ -288,7 +288,7 @@ export default [
           label: 'Trust the issuing root CA in a truststore set per environment, password in secure properties',
           ok: true,
           note: 'The truststore holds the root CA that signs the chain, not one leaf certificate, so a renewal under the same CA keeps working. Path and password come from properties, so test and prod can trust different servers and the password is not in the code.',
-          after: `<ftps:config name="Pelican_FTPS">
+          after: `<ftps:config name="Brightmart_FTPS">
   <ftps:connection host="\${ftps.host}" port="21"
       username="\${ftps.user}" password="\${secure::ftps.password}">
     <tls:context>
@@ -304,7 +304,7 @@ export default [
           label: 'Remove the tls:context so the JVM default truststore is used',
           ok: false,
           note: 'The FTPS connection needs a TLS context. Without it the connector does not trust the vendor chain either, and the change is no longer visible in the project.',
-          after: `<ftps:config name="Pelican_FTPS">
+          after: `<ftps:config name="Brightmart_FTPS">
   <ftps:connection host="\${ftps.host}" port="21"
       username="\${ftps.user}" password="\${secure::ftps.password}"/>
 </ftps:config>`,
@@ -313,7 +313,7 @@ export default [
           label: 'Keep the truststore and add reconnect-forever',
           ok: false,
           note: 'Every reconnection does the same handshake against the same old certificate and fails. It only fills the log.',
-          after: `<ftps:config name="Pelican_FTPS">
+          after: `<ftps:config name="Brightmart_FTPS">
   <ftps:connection host="\${ftps.host}" port="21"
       username="\${ftps.user}" password="\${secure::ftps.password}">
     <reconnection>
@@ -328,8 +328,8 @@ export default [
       ],
     },
     retest: [
-      ['INFO', 'Pelican renewed the FTPS certificate again, same issuing CA'],
-      ['DEBUG', 'Pelican_FTPS: AUTH TLS, chain verified up to Example Root CA'],
+      ['INFO', 'Brightmart renewed the FTPS certificate again, same issuing CA'],
+      ['DEBUG', 'Brightmart_FTPS: AUTH TLS, chain verified up to Example Root CA'],
       ['INFO', 'invoice-intakeFlow: inv_{n}.xml read, inserted and moved to /archive'],
     ],
     cause: 'The truststore held the vendor server certificate itself. When the vendor renewed it, the new certificate was not in the truststore and the chain could not be built to anything trusted, so every TLS handshake failed.',
@@ -348,7 +348,7 @@ export default [
     error: 'FTP:CONNECTIVITY: Read timed out while listing /',
     symptom: 'Polls take minutes and then time out. Files are read hours late or not at all.',
     story:
-      'orders-ftp-intake reads order files from Northwind Supplies. The listener points at the root folder, and the vendor keeps 7 years of files in /archive and /history under it. That is now 410,000 files. Each poll lists all of them before it finds the 3 new files in /upload.',
+      'orders-ftp-intake reads order files from Brightmart. The listener points at the root folder, and the vendor keeps 7 years of files in /archive and /history under it. That is now 410,000 files. Each poll lists all of them before it finds the 3 new files in /upload.',
     app: 'orders-ftp-intake',
     flow: {
       name: 'orders-intakeFlow',
@@ -380,7 +380,7 @@ export default [
     ],
     quick: {
       options: [
-        { label: 'Ask Northwind to move /history off the server for now', ok: true, note: 'The listing halves and the polls finish again. The listener still walks every folder, and /archive keeps growing by a few hundred files a day.', log: [['INFO', 'Vendor: /history moved to cold storage, 197305 files']] },
+        { label: 'Ask Brightmart to move /history off the server for now', ok: true, note: 'The listing halves and the polls finish again. The listener still walks every folder, and /archive keeps growing by a few hundred files a day.', log: [['INFO', 'Vendor: /history moved to cold storage, 197305 files']] },
         { label: 'Raise the response timeout to 30 minutes', ok: false, note: 'The poll stops timing out and takes 30 minutes instead. Files are still late, and the vendor server is busy all night.' },
         { label: 'Poll every 10 minutes in place of every minute', ok: false, note: 'Each poll still lists 410,000 entries and times out. Fewer polls means fewer failures, not a working poll.' },
       ],
@@ -461,7 +461,7 @@ export default [
     error: 'FTP:CONNECTIVITY: 530 Login incorrect',
     symptom: 'After the 90 day password change the login fails, and the retries lock the account for every environment.',
     story:
-      'Pelican Wholesale rotates FTP passwords every 90 days. orders-ftp-intake has the password in config.yaml, in plain text, the same file for dev, test and prod. Pelican changed it at 01:00. The app retried every 5 seconds and after 10 failures Pelican locked the account, which test also uses.',
+      'Brightmart rotates FTP passwords every 90 days. orders-ftp-intake has the password in config.yaml, in plain text, the same file for dev, test and prod. Brightmart changed it at 01:00. The app retried every 5 seconds and after 10 failures Brightmart locked the account, which test also uses.',
     app: 'orders-ftp-intake',
     flow: {
       name: 'orders-intakeFlow',
@@ -490,16 +490,16 @@ export default [
     evidence: [
       { title: 'src/main/resources/config.yaml', text: 'ftp:\n  host: "ftp.pelican.example"\n  user: "svc-mule"\n  password: "plain-text-sample"' },
       { title: 'The connection in global.xml', text: '<ftp:config name="Vendor_FTP">\n  <ftp:connection host="\${ftp.host}" username="\${ftp.user}"\n      password="\${ftp.password}">\n    <reconnection>\n      <reconnect-forever frequency="5000"/>\n    </reconnection>\n  </ftp:connection>\n</ftp:config>' },
-      { title: 'Mail from Pelican', text: 'The new password for svc-mule is in the shared vault. The account is unlocked on request, at most twice a month.' },
+      { title: 'Mail from Brightmart', text: 'The new password for svc-mule is in the shared vault. The account is unlocked on request, at most twice a month.' },
     ],
     quick: {
       options: [
-        { label: 'Stop the app, ask Pelican to unlock the account, set ftp.password in Runtime Manager Properties and start the app', ok: true, note: 'A property set in Runtime Manager overrides the yaml, so the app logs in tonight. The plain password is still in git, and the next rotation needs the same night call.', log: [['INFO', 'Vendor: account svc-mule unlocked'], ['INFO', 'Runtime Manager: property ftp.password updated, application restarted']] },
+        { label: 'Stop the app, ask Brightmart to unlock the account, set ftp.password in Runtime Manager Properties and start the app', ok: true, note: 'A property set in Runtime Manager overrides the yaml, so the app logs in tonight. The plain password is still in git, and the next rotation needs the same night call.', log: [['INFO', 'Vendor: account svc-mule unlocked'], ['INFO', 'Runtime Manager: property ftp.password updated, application restarted']] },
         { label: 'Restart the application', ok: false, note: 'It logs in with the same old password, fails, and keeps the account locked.', log: [['INFO', 'Application restarted'], ['ERROR', 'Vendor_FTP: 530 Login incorrect']] },
-        { label: 'Edit config.yaml with the new password and redeploy now', ok: false, note: 'The account is still locked, so the new password fails too until Pelican unlocks it. And a new plain password goes into git.' },
+        { label: 'Edit config.yaml with the new password and redeploy now', ok: false, note: 'The account is still locked, so the new password fails too until Brightmart unlocks it. And a new plain password goes into git.' },
       ],
       relapse: 10,
-      back: [['WARN', 'Pelican: 90 days later, password rotated again'], ['ERROR', 'Vendor_FTP: 530 Login incorrect, account locked after 10 tries']],
+      back: [['WARN', 'Brightmart: 90 days later, password rotated again'], ['ERROR', 'Vendor_FTP: 530 Login incorrect, account locked after 10 tries']],
     },
     permanent: {
       file: 'src/main/mule/global.xml',
@@ -564,7 +564,7 @@ export default [
       ],
     },
     retest: [
-      ['INFO', 'Pelican: password for svc-mule rotated, new value in the shared vault'],
+      ['INFO', 'Brightmart: password for svc-mule rotated, new value in the shared vault'],
       ['INFO', 'Ops: secure-prod.yaml ftp.password encrypted with the new value, redeployed in 4 minutes'],
       ['WARN', 'Vendor_FTP: 530 Login incorrect between rotation and redeploy, reconnect 1 of 3 in 300 s'],
       ['INFO', 'Vendor_FTP: login ok, account never locked, orders-intakeFlow polling again'],

@@ -10,7 +10,7 @@ export default [
     error: 'java.lang.OutOfMemoryError: Java heap space (batch queue loading)',
     symptom: 'The product job crashes the worker a few minutes after it starts. Small record files never did this.',
     story:
-      'product-batch-load reads the product file of Pelican Wholesale and loads it with a Batch Job. Each record used to be a few hundred bytes. This month Pelican added full descriptions and base64 images, so each record is about 1.5 MB. The job keeps blockSize 100 and the default 16 threads. The worker is 1 vCore.',
+      'product-batch-load reads the product file of Brightmart and loads it with a Batch Job. Each record used to be a few hundred bytes. This month Brightmart added full descriptions and base64 images, so each record is about 1.5 MB. The job keeps blockSize 100 and the default 16 threads. The worker is 1 vCore.',
     app: 'product-batch-load',
     flow: {
       name: 'product-batchFlow',
@@ -50,12 +50,12 @@ export default [
     ],
     quick: {
       options: [
-        { label: 'Move the file to /hold, ask Pelican to send it in files of 5,000 products, and load them one by one', ok: true, note: 'Smaller files go through on the same worker. Each full file next month crashes it again.', log: [['INFO', 'sftp> rename /upload/products_20261103.json /hold/'], ['INFO', 'Pelican: 10 files of 5000 products sent']] },
+        { label: 'Move the file to /hold, ask Brightmart to send it in files of 5,000 products, and load them one by one', ok: true, note: 'Smaller files go through on the same worker. Each full file next month crashes it again.', log: [['INFO', 'sftp> rename /upload/products_20261103.json /hold/'], ['INFO', 'Brightmart: 10 files of 5000 products sent']] },
         { label: 'Scale the worker to 4 vCores', ok: false, note: 'A bigger worker also gets more threads, so more blocks are in memory at once. Memory use grows with it and it crashes all the same.', log: [['INFO', 'Scaling product-batch-load to 4 vCores'], ['WARN', 'Heap used 94% and growing']] },
         { label: 'Restart the application', ok: false, note: 'The file is still in /upload and the job starts again with the same settings.', log: [['ERROR', 'java.lang.OutOfMemoryError: Java heap space']] },
       ],
       relapse: 10,
-      back: [['INFO', 'Pelican: full product file sent again, 49000 records'], ['ERROR', 'java.lang.OutOfMemoryError: Java heap space']],
+      back: [['INFO', 'Brightmart: full product file sent again, 49000 records'], ['ERROR', 'java.lang.OutOfMemoryError: Java heap space']],
     },
     permanent: {
       file: 'src/main/mule/product-batch.xml',
@@ -123,7 +123,7 @@ export default [
       ],
     },
     retest: [
-      ['INFO', 'Pelican: full product file, 49000 records of about 1.5 MB'],
+      ['INFO', 'Brightmart: full product file, 49000 records of about 1.5 MB'],
       ['DEBUG', 'product-batch: 4 threads, blocks of 10 records, heap 44%'],
       ['INFO', 'product-batch: instance done, 49000 successful, 0 failed, heap never above 52%'],
     ],
