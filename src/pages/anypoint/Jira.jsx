@@ -447,8 +447,8 @@ function Issue({ issue, subtasks: children, dev, y, now, update, close }) {
             {dev && (
               <details className="jr-details jr-dev" open>
                 <summary>Development</summary>
-                {dev.branches.length + dev.prs.length === 0 ? (
-                  <p className="jr-dim">Name a GitHub branch after {issue.key}, such as {issue.key}-short-name, and it shows here.</p>
+                {dev.branches.length + dev.prs.length + dev.commits.length === 0 ? (
+                  <p className="jr-dim">Name a GitHub branch after {issue.key}, such as {issue.key}-short-name, and start the commit message with {issue.key}. Both then show here.</p>
                 ) : (
                   <ul>
                     {dev.branches.map((b) => (
@@ -459,6 +459,12 @@ function Issue({ issue, subtasks: children, dev, y, now, update, close }) {
                     {dev.prs.map((p) => (
                       <li key={`p:${p.repo}:${p.id}`}>
                         <span aria-hidden="true">⇄</span> {p.repo} #{p.id} <Lozenge status={p.status === 'merged' ? 'Done' : p.status === 'open' ? 'In Review' : 'To Do'} /> <span className="jr-dim">{p.status === 'merged' ? 'merged' : p.status}</span>
+                      </li>
+                    ))}
+                    {dev.commits.map((c) => (
+                      <li key={`c:${c.repo}:${c.sha}`}>
+                        <span aria-hidden="true">◉</span> <code>{c.sha}</code> {c.message} <span className="jr-dim">in {c.repo}{c.branch ? ` on ${c.branch}` : ' on main'}</span>
+                        {c.description && <span className="jr-dim"> ({c.description})</span>}
                       </li>
                     ))}
                   </ul>

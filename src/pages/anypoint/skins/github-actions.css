@@ -171,7 +171,8 @@
 .gha-skin .ghc-lang { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #00a0df; vertical-align: -1px; }
 .gha-skin .ghc-push { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; border: 1px solid #d4a72c66; border-radius: 6px; background: #fff8c5; }
 .gha-skin .ghc-new-branch { display: inline-flex; flex-wrap: wrap; gap: 6px; }
-.gha-skin .ghc-new-branch .gh-input { width: 220px; height: 28px; }
+.gha-skin .ghc-new-branch .gh-input { width: 220px; max-width: 100%; height: 28px; }
+.gha-skin .ghc-new-branch .ghc-commit-msg { width: 300px; }
 .gha-skin .ghc-error { margin: 0; padding: 8px 12px; border: 1px solid #ff818266; border-radius: 6px; background: #ffebe9; color: #82071e; }
 .gha-skin .ghc-files { width: 100%; border-collapse: collapse; }
 .gha-skin .ghc-files td { padding: 8px 14px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }

@@ -119,7 +119,10 @@ function Code({ state, update, repo, mine, openPulls }) {
   const [file, setFile] = useState(null)
   const [history, setHistory] = useState(false)
   const [branchForm, setBranchForm] = useState(null)
+  const [message, setMessage] = useState(null) // null keeps the message that follows the ticket in the branch name
   const [error, setError] = useState('')
+  const key = branchForm ? gh.ticketIn(branchForm) : null
+  const shownMessage = message ?? (key ? `${key}: ` : '')
   const [compare, setCompare] = useState(null) // the branch of a pull request being written
   const files = gh.filesOf(state, repo)
   const commits = gh.commitsOf(state, repo)
@@ -161,7 +164,7 @@ function Code({ state, update, repo, mine, openPulls }) {
         </span>
         <span className="lab-grow" />
         {branchForm === null ? (
-          <button type="button" className="gh-btn gh-btn-sm" onClick={() => (setBranchForm(''), setError(''))}>
+          <button type="button" className="gh-btn gh-btn-sm" onClick={() => (setBranchForm(''), setMessage(null), setError(''))}>
             New branch
           </button>
         ) : (
@@ -175,18 +178,26 @@ function Code({ state, update, repo, mine, openPulls }) {
               onChange={(e) => setBranchForm(e.target.value)}
               onKeyDown={(e) => e.key === 'Escape' && setBranchForm(null)}
             />
+            <input
+              className="gh-input ghc-commit-msg"
+              aria-label="Commit message"
+              placeholder="BM-142: what you changed"
+              value={shownMessage}
+              onChange={(e) => setMessage(e.target.value)}
+              onKeyDown={(e) => e.key === 'Escape' && setBranchForm(null)}
+            />
             <button
               type="button"
               className="gh-btn gh-btn-sm gh-btn-green"
               onClick={() => {
-                const why = gh.branchError(state, repo.name, branchForm)
+                const why = gh.branchError(state, repo.name, branchForm) ?? gh.commitError(shownMessage.replace(/^[A-Z][A-Z0-9]+-\d+:\s*$/, ''))
                 if (why) return setError(why)
-                update((s) => gh.createBranch(s, repo.name, branchForm))
+                update((s) => gh.createBranch(s, repo.name, branchForm, shownMessage))
                 setBranchForm(null)
                 setError('')
               }}
             >
-              Create branch
+              Create branch and commit
             </button>
             <button type="button" className="gh-btn gh-btn-sm" onClick={() => setBranchForm(null)}>
               Cancel
@@ -199,7 +210,7 @@ function Code({ state, update, repo, mine, openPulls }) {
           {error}
         </p>
       )}
-      {branchForm !== null && <p className="gh-dim small">Name the branch after the Jira ticket, such as BM-142-vendor-password. Jira then shows it on the ticket.</p>}
+      {branchForm !== null && <p className="gh-dim small">Name the branch after the Jira ticket, such as BM-142-vendor-password. Start the commit message with the ticket key too, as in BM-142: Update the vendor password. Jira then shows the branch and the commit on the ticket.</p>}
       <div className="gh-box">
         <div className="gr-last">
           <Who name={last.author} />
@@ -353,6 +364,7 @@ function Pull({ state, update, repo, pr, back }) {
   const approved = pr.reviews.some((x) => x.state === 'approved')
   const label = { open: 'Open', merged: 'Merged', closed: 'Closed' }[pr.status]
   const sbx = repo.apps.find((a) => a.env === 'Sandbox')
+  const pushed = pr.commits ?? state.github?.repos?.[repo.name]?.branches?.find((b) => b.name === pr.branch)?.commits ?? []
   const run = pr.status === 'merged' ? gh.runsOf(state, repo).find((r) => r.title.startsWith(`Merge pull request #${pr.id} `)) : null
   return (
     <div className="gr-pr">
@@ -374,6 +386,21 @@ function Pull({ state, update, repo, pr, back }) {
         </div>
         <p className="ghc-pre">{pr.body || <span className="gh-dim">No description provided.</span>}</p>
       </div>
+      {pushed.length > 0 && (
+        <ul className="gh-box gr-commits">
+          {pushed.map((c) => (
+            <li key={c.sha}>
+              <span className="gr-commit-main">
+                <b>{c.message}</b>
+                <span className="gh-dim small">
+                  <Who name={c.author} /> you committed {since(c.t, state.clock)}
+                </span>
+              </span>
+              <span className="mono small gr-sha">{c.sha}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {pr.reviews.map((r, i) => (
         <div key={i} className="gh-box gr-comment">
           <div className="gr-comment-head small">

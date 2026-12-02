@@ -258,7 +258,14 @@ export function branchError(state, repo, name) {
   if (n === 'main' || (own(state, repo).branches ?? []).some((b) => b.name === n)) return `The branch ${n} already exists.`
   return null
 }
-export const createBranch = (s, repo, name) => editRepo(s, repo, (r) => ({ ...r, branches: [...r.branches, { name: name.trim(), from: 'main', t: s.clock }] }))
+// a branch starts with the commit you push on it; its message names the Jira ticket so Jira links it
+export function createBranch(s, repo, name, message = '') {
+  const n = name.trim()
+  const m = message.trim()
+  const commits = m ? [{ sha: shaOf(`${repo}:${n}:${m}:${s.clock}`), message: m, author: 'You', t: s.clock }] : []
+  return editRepo(s, repo, (r) => ({ ...r, branches: [...r.branches, { name: n, from: 'main', t: s.clock, commits }] }))
+}
+export const commitError = (message) => (message.trim() ? null : 'Write a commit message. Start it with the Jira ticket key, as in BM-142: ...')
 
 export function openPullRequest(s, repo, { branch, title, body }) {
   return editRepo(s, repo, (r) => ({ ...r, prs: [...r.prs, { id: r.prs.length + 1, branch, title: title.trim(), body: body.trim(), t: s.clock, status: 'open', reviews: [] }] }))
@@ -293,17 +300,21 @@ export function merge(s, repo, id) {
   const { state, deploy } = deploySandbox(s, repo)
   return editRepo(state, repo, (r) => {
     const pr = r.prs.find((p) => p.id === id)
-    const commit = { sha: shaOf(`${repo}:merge:${id}:${s.clock}`), message: `Merge pull request #${id} from ${ORG}/${pr.branch}`, author: 'You', t: s.clock, pr: id }
-    return { ...r, commits: [...(r.commits ?? []), commit], branches: r.branches.filter((b) => b.name !== pr.branch), prs: r.prs.map((p) => (p.id === id ? { ...p, status: 'merged', merged: s.clock, deploy } : p)) }
+    const branch = r.branches.find((b) => b.name === pr.branch)
+    const carried = branch?.commits ?? []
+    const commit = { sha: shaOf(`${repo}:merge:${id}:${s.clock}`), message: `Merge pull request #${id} from ${ORG}/${pr.branch}`, description: pr.title, author: 'You', t: s.clock + 1, pr: id }
+    return { ...r, commits: [...(r.commits ?? []), ...carried, commit], branches: r.branches.filter((b) => b.name !== pr.branch), prs: r.prs.map((p) => (p.id === id ? { ...p, status: 'merged', merged: s.clock, deploy, commits: carried } : p)) }
   })
 }
 export const closePr = (s, repo, id) => editRepo(s, repo, (r) => ({ ...r, prs: r.prs.map((p) => (p.id === id ? { ...p, status: 'closed', closed: s.clock } : p)) }))
 
 // every branch and pull request that names a Jira ticket, for the Development panel of the ticket
 export function developmentOf(state, key) {
-  const out = { branches: [], prs: [] }
+  const out = { branches: [], prs: [], commits: [] }
   for (const [repo, r] of Object.entries(state.github?.repos ?? {})) {
     for (const b of r.branches ?? []) if (ticketIn(b.name) === key) out.branches.push({ repo, ...b })
+    const all = [...(r.commits ?? []), ...(r.branches ?? []).flatMap((b) => (b.commits ?? []).map((c) => ({ ...c, branch: b.name })))]
+    for (const c of all) if (ticketIn(c.message) === key || ticketIn(c.description ?? '') === key) out.commits.push({ repo, ...c })
     for (const p of r.prs ?? []) if (ticketIn(p.branch) === key || ticketIn(p.title) === key) out.prs.push({ repo, ...p })
   }
   return out
