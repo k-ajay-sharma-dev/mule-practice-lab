@@ -195,8 +195,8 @@ const lab = {
       done: (s) => project(s)?.pkg === PKG,
     },
     {
-      title: 'Add API Autodiscovery and export',
-      how: `In Studio, Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. Then Export, which builds the deployable jar.`,
+      title: 'Add API Autodiscovery and commit it',
+      how: `In Studio, Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. Then Commit and push. The pipeline builds the deployable jar.`,
       done: (s) => Boolean(project(s)?.jar) && project(s).autodiscovery?.apiId === '${api.id}' && /-main$/.test(project(s).autodiscovery.flowRef ?? ''),
     },
     {
@@ -210,7 +210,7 @@ const lab = {
       done: (s) => Boolean(apiOf(s)?.policies.some((p) => p.type === 'client-id')) && Boolean(s.seen['env:Sandbox']),
     },
     {
-      title: 'Deploy the exported jar',
+      title: 'Deploy the build of the pipeline',
       how: `Runtime Manager, Deploy application. Name ${APP}, Application File the jar you exported. Properties: db.host=${HOST}, db.port=1433, db.database=${DATABASE}, db.user=${LOGIN}, db.pool.max=5, api.id=the API Instance ID, anypoint.platform.client_id. Add db.password and anypoint.platform.client_secret and choose Protect for both. Deploy Application. The API in API Manager turns Active.`,
       done: (s) => running(s) && deployedOk(s) && apiStatus(s, apiOf(s)) === 'Active',
     },
@@ -300,7 +300,7 @@ const lab = {
     ),
     {
       title: 'Promote the API and deploy to Production',
-      how: `Switch to Production with the environment button. API Manager, Add API, Promote API from environment, Source Environment Sandbox, with policies. Runtime Manager in Production, Deploy application: name ${APP}, Application File the exported jar. Properties: db.host=${HOST_PRD}, db.port=1433, db.database=${DATABASE}, db.user=${LOGIN}, db.pool.max=5, api.id=the Production API Instance ID, anypoint.platform.client_id of Production. Protect db.password (the Production password from the mail) and anypoint.platform.client_secret of Production. The jar still holds the first cut of mule-config.xml, so open the Flow editor in Production and deploy the same two fixes. In a real project they are committed in Studio and the jar is exported again.`,
+      how: `Switch to Production with the environment button. API Manager, Add API, Promote API from environment, Source Environment Sandbox, with policies. Runtime Manager in Production, Deploy application: name ${APP}, Application File the build of the pipeline. Properties: db.host=${HOST_PRD}, db.port=1433, db.database=${DATABASE}, db.user=${LOGIN}, db.pool.max=5, api.id=the Production API Instance ID, anypoint.platform.client_id of Production. Protect db.password (the Production password from the mail) and anypoint.platform.client_secret of Production. The jar still holds the first cut of mule-config.xml, so open the Flow editor in Production and deploy the same two fixes. In a real project they are committed in Studio and the jar is exported again.`,
       done: (s) => {
         const x = prd(s)
         const api = apiOf(s, 'Production')

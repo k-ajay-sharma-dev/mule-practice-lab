@@ -2222,8 +2222,8 @@ const part8 = {
       'Design first lets consumers and implementers work at the same time against one agreed contract. A change found in a mock costs minutes. Found after go-live it costs a new major version.',
     ),
     {
-      title: 'Import the three APIs into Studio and export the jars',
-      how: 'Studio from the console menu, Import a published API, pick each of the three. Create API Autodiscovery: API ID ${api.id}, Flow Name <api name>-main, OK. Then Export.',
+      title: 'Import the three APIs into Studio and commit them',
+      how: 'Studio from the console menu, Import a published API, pick each of the three. Create API Autodiscovery: API ID ${api.id}, Flow Name <api name>-main, OK. Then Commit and push. The pipeline builds the jar.',
       done: (s) => LEARNER.every((n) => p8.studioOk(s, n)),
     },
     {

@@ -274,8 +274,8 @@ const lab = {
       'A delta by Last_Functionally_Updated brings a worker on every change: email, location, job. Replays and retries send rows again on purpose. With the employee ID as the key, update first and insert when nothing was updated (or a MERGE), the target ends in the same state however often a row arrives.',
     ),
     {
-      title: 'Add API Autodiscovery and export the jar',
-      how: `In Studio open Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. Then choose Export to package the application.`,
+      title: 'Add API Autodiscovery and commit it',
+      how: `In Studio open Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. Then choose Commit and push. The pipeline builds the jar.`,
       done: (s) => Boolean(project(s)?.autodiscovery?.apiId && project(s).autodiscovery.flowRef === `${ASSET}-main` && project(s).jar),
     },
     {
@@ -305,7 +305,7 @@ const lab = {
     },
     {
       title: 'Deploy the app',
-      how: `Runtime Manager, Deploy application, name ${WD_PKG}, the exported jar. Properties: workday.host ${WD_HOST}, workday.tenant ${TENANT}, workday.username ${ISU}, raas.owner ${SCREEN_USER}, raas.report ${REPORT}, db.host ${DB_HOST}, db.database ${DB_NAME}, db.user ${DB_USER}, sync.since ${SINCE}, api.id the API Instance ID, anypoint.platform.client_id. Protect workday.password, db.password and anypoint.platform.client_secret. Deploy: the app is Running and the API Active.`,
+      how: `Runtime Manager, Deploy application, name ${WD_PKG}, the build of the pipeline. Properties: workday.host ${WD_HOST}, workday.tenant ${TENANT}, workday.username ${ISU}, raas.owner ${SCREEN_USER}, raas.report ${REPORT}, db.host ${DB_HOST}, db.database ${DB_NAME}, db.user ${DB_USER}, sync.since ${SINCE}, api.id the API Instance ID, anypoint.platform.client_id. Protect workday.password, db.password and anypoint.platform.client_secret. Deploy: the app is Running and the API Active.`,
       done: deployedOk,
     },
     {

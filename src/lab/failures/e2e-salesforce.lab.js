@@ -194,7 +194,7 @@ const lab = {
       1,
       'Create would add a second Account each time a member changes. Upsert matches on a field marked External ID (and Unique): no match creates, one match updates, two matches give DUPLICATE_EXTERNAL_ID. The key comes from the source system, so the app keeps no table of Salesforce IDs.',
     ),
-    { title: 'Add Autodiscovery and export the jar', how: `In Studio open Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${MAIN}. Then choose Export.`, done: (s) => Boolean(project(s)?.jar && project(s).autodiscovery?.apiId === '${api.id}' && project(s).autodiscovery.flowRef === MAIN) },
+    { title: 'Add Autodiscovery and commit it', how: `In Studio open Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${MAIN}. Then choose Commit and push. The pipeline builds the jar.`, done: (s) => Boolean(project(s)?.jar && project(s).autodiscovery?.apiId === '${api.id}' && project(s).autodiscovery.flowRef === MAIN) },
     {
       title: 'Create the integration user in the Sandbox org',
       how: `Salesforce, Org Sandbox, Users, New User. Last Name Loyalty Account Sync, Username ${SBX_USER} (a sandbox appends .uat to every username), Profile ${PROFILE} (API only, with no object access of its own), Password ${SF_PASSWORD}. Save. The security token arrives in the Inbox.`,

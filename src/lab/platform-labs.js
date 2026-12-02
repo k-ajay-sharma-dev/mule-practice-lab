@@ -8,6 +8,7 @@ import {
 import { app, ask, asset, call, called, change, CLIENTS, creds, OPS, policy, propsValue, recent, sawLogs, until, withProp, withSecret } from './platform-kit.js'
 import { LED_LABS } from './platform-led-labs.js'
 import { FAILURE_LABS } from './platform-failure-labs.js'
+import { withRelease } from './platform-git-release.js'
 
 export { openConsole } from './platform-project.js'
 
@@ -127,7 +128,7 @@ const fullLifeCycle = {
     { title: 'Find the asset in Exchange', how: 'Open Exchange from the menu and open Orders System API. This is what other teams see.', done: (s) => Object.keys(s.seen).some((k) => /^asset:.*orders/.test(k)) },
     { title: 'Import the specification into Studio', how: 'Open Anypoint Studio from the menu and choose Import a published API. APIkit makes one flow per method.', done: (s) => s.studio.some((p) => /orders/.test(p.assetId)) },
     { title: 'Create the API instance', how: 'API Manager, API Administration, Add API, Add new API. Mule Gateway, Connect to existing application (basic endpoint). Select the API from Exchange, give an instance label, then Save & Deploy. The status starts as Unregistered.', done: (s) => Boolean(E2E.api(s)) },
-    { title: 'Add API Autodiscovery in Studio', how: 'In Studio open Global Elements, Create, API Autodiscovery. API ID ${api.id}, Flow Name the main flow. Then choose Export to package the application.', done: (s) => s.studio.some((p) => p.autodiscovery?.apiId && /-main$/.test(p.autodiscovery.flowRef ?? '') && p.jar) },
+    { title: 'Add API Autodiscovery in Studio', how: 'In Studio open Global Elements, Create, API Autodiscovery. API ID ${api.id}, Flow Name the main flow. Then choose Commit and push. The pipeline builds the jar.', done: (s) => s.studio.some((p) => p.autodiscovery?.apiId && /-main$/.test(p.autodiscovery.flowRef ?? '') && p.jar) },
     { title: 'Copy the environment credentials', how: 'API Manager, API Administration, the Environment information button. It shows the client ID and client secret of Sandbox.', done: (s) => Boolean(s.seen['env:Sandbox']) },
     {
       title: 'Deploy the application',
@@ -654,7 +655,9 @@ const badDeploy = {
   answers: { 3: 1 },
 }
 
-export const PLATFORM_LABS = [fullLifeCycle, promote, ...LED_LABS, nightly, disabled, overlap, batch, sftp, silent, dlq, memory, zone, badDeploy, unregistered, wrongCreds, quota, errors500, slow, attack, ...FAILURE_LABS]
+const ALL_LABS = [fullLifeCycle, promote, ...LED_LABS, nightly, disabled, overlap, batch, sftp, silent, dlq, memory, zone, badDeploy, unregistered, wrongCreds, quota, errors500, slow, attack, ...FAILURE_LABS]
+// every lab that deploys an app by hand ends with the release through Git and the pipeline
+export const PLATFORM_LABS = ALL_LABS.map(withRelease)
 
 export const stepDone = (step, index, state, answers) => (step.ask ? answers[index] === step.right : Boolean(step.done(state)))
 export const labDone = (lab, state, answers) => lab.steps.every((step, i) => stepDone(step, i, state, answers))

@@ -256,7 +256,7 @@ const lab = {
     kit.steps.instance(),
     kit.steps.access(),
     {
-      title: 'Deploy from the exported jar',
+      title: 'Deploy the build of the pipeline',
       how: `Runtime Manager, Deploy application. Application Name ${NAME}, Application File ${ASSET}-1.0.0-mule-application.jar. Properties tab, Text view: ftp.host ${SBX}, ftp.port 21, ftp.user ${USER}, ftp.passive true, ftp.transferMode BINARY, ftp.inDir ${IN}, ftp.doneDir ${DONE}, ftp.errorDir ${ERROR}, db.host ${DB_HOST[DB_SBX]}, db.port 1521, db.service PRICINGPDB, db.user ${DB_USER}, api.id with the API Instance ID, anypoint.platform.client_id. Then in the Table view add ftp.password, db.password and anypoint.platform.client_secret, each with Protect. Deploy, wait for Running, and check that the API instance is Active.`,
       done: deployedOk,
     },
@@ -312,7 +312,7 @@ const lab = {
       done: prodOk,
     },
   ],
-  why: 'The pricing team wanted the daily price zips of Kestrel Foods in the pricing database instead of typing them. I designed the Partner Price Files System API, mocked it and published it to Exchange, and imported it in Studio. The flow is an FTP listener in passive mode with transferMode BINARY, a Compression extract, a DataWeave mapping from ART_NO and cents to our SKU in euros, and an Oracle update guarded by VALID_FROM so an older file never overwrites a newer price. On the FTP server the app has its own user with write rights on its three folders only, and the passive ports are open on the firewall. In API Manager the instance has Client ID Enforcement and the Pricing Desk has a contract. I deployed the exported jar with protected passwords, dropped a zip in binary and followed one price from the correlation ID in the log to the row in Oracle. A zip sent in ASCII mode landed whole in the error folder; after it was sent again in binary, the replay operation put it back and it loaded. Failures alert the pricing team, and Production runs the same jar with its own server, database and API instance.',
+  why: 'The pricing team wanted the daily price zips of Kestrel Foods in the pricing database instead of typing them. I designed the Partner Price Files System API, mocked it and published it to Exchange, and imported it in Studio. The flow is an FTP listener in passive mode with transferMode BINARY, a Compression extract, a DataWeave mapping from ART_NO and cents to our SKU in euros, and an Oracle update guarded by VALID_FROM so an older file never overwrites a newer price. On the FTP server the app has its own user with write rights on its three folders only, and the passive ports are open on the firewall. In API Manager the instance has Client ID Enforcement and the Pricing Desk has a contract. I deployed the build of the pipeline with protected passwords, dropped a zip in binary and followed one price from the correlation ID in the log to the row in Oracle. A zip sent in ASCII mode landed whole in the error folder; after it was sent again in binary, the replay operation put it back and it loaded. Failures alert the pricing team, and Production runs the same jar with its own server, database and API instance.',
   docs: 'https://docs.mulesoft.com/ftp-connector/latest/',
   solve(s0) {
     let s = mark(s0, 'inbox')

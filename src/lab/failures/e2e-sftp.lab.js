@@ -1,7 +1,7 @@
 // The end to end lab of SFTP. See platform-labs.js for the shape of a lab.
 // The file also holds e2eKit: the steps and solve moves that the four file labs share (SFTP, FTP, Azure Blob and
 // Azure Files): the spec in Design Center, Exchange, Studio with the package of the lab (state.studioPkgs), the API
-// instance with Client ID Enforcement, the deployment from the exported jar and the promotion to Production.
+// instance with Client ID Enforcement, the deployment of the pipeline build and the promotion to Production.
 import {
   addApi, addMonAlert, advance, apiStatus, appNamed, applyPolicy, at, deployApp, finishDeploys, importSpec, jarsOf, mark, MINUTE, mockCall, newPlatform, packageJar, pairing,
   projectRaml, promoteApi, publish, ramlErrors, requestAccess, saveProject, setStudio, createProject,
@@ -262,7 +262,7 @@ const lab = {
     kit.steps.instance(),
     kit.steps.access(),
     {
-      title: 'Deploy from the exported jar',
+      title: 'Deploy the build of the pipeline',
       how: `Runtime Manager, Deploy application. Application Name ${NAME}, Application File ${ASSET}-1.0.0-mule-application.jar. Properties tab, Text view: sftp.host ${SBX}, sftp.port 22, sftp.user ${USER}, sftp.inDir ${IN}, sftp.archiveDir ${ARCHIVE}, sftp.errorDir ${ERROR}, sftp.timeBetweenSizeCheck 5, sftp.knownHosts with the known_hosts line of the Server tab, db.host ${DB_HOST[DB_SBX]}, db.port 1433, db.database BrightmartStock, db.user ${DB_USER}, api.id with the API Instance ID, anypoint.platform.client_id. Then in the Table view add sftp.identityFile (the name of the key file), db.password and anypoint.platform.client_secret, each with Protect. Deploy, wait for Running, and check that the API instance is Active.`,
       done: deployedOk,
     },
@@ -318,7 +318,7 @@ const lab = {
       done: prodOk,
     },
   ],
-  why: 'Supply planning needed the stock of Glenmore in the stock database. I designed the Supplier Stock Files System API in Design Center, tried it in the mocking service and published it to Exchange. In Studio I imported the spec, wrote the SFTP listener with a size check, a DataWeave mapping from item_code and site to our SKU and warehouse, and an upsert on sku and warehouse, so a repeated or replayed file is safe. On the SFTP server the app got its own user with a key and write rights on its inbox, archive and error folders only, and the host key is pinned. In API Manager the instance has Client ID Enforcement and the portal has a contract. I deployed the exported jar with the properties of Sandbox and protected secrets, dropped a file, and followed one line from the correlation ID in the log to the row in SQL Server. A bad file went whole to the error folder, and after the fix the replay operation put it back for the listener. An alert reaches the supply team, and Production uses the same jar with its own host, key, database and API instance.',
+  why: 'Supply planning needed the stock of Glenmore in the stock database. I designed the Supplier Stock Files System API in Design Center, tried it in the mocking service and published it to Exchange. In Studio I imported the spec, wrote the SFTP listener with a size check, a DataWeave mapping from item_code and site to our SKU and warehouse, and an upsert on sku and warehouse, so a repeated or replayed file is safe. On the SFTP server the app got its own user with a key and write rights on its inbox, archive and error folders only, and the host key is pinned. In API Manager the instance has Client ID Enforcement and the portal has a contract. I deployed the build of the pipeline with the properties of Sandbox and protected secrets, dropped a file, and followed one line from the correlation ID in the log to the row in SQL Server. A bad file went whole to the error folder, and after the fix the replay operation put it back for the listener. An alert reaches the supply team, and Production uses the same jar with its own host, key, database and API instance.',
   docs: 'https://docs.mulesoft.com/sftp-connector/latest/',
   solve(s0) {
     let s = mark(s0, 'inbox')

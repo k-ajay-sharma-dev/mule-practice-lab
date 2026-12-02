@@ -177,7 +177,7 @@ const lab = {
       1,
       'A webhook receiver checks the signature, stores the event and answers. The work happens behind the queue with its own redelivery and dead letter queue, so a problem in the order system never reaches Shopify. A reconcile with the Admin API catches anything a webhook missed.',
     ),
-    { title: 'Add Autodiscovery and export the jar', how: `In Studio open Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${MAIN}. Then choose Export.`, done: (s) => Boolean(project(s)?.jar && project(s).autodiscovery?.apiId === '${api.id}' && project(s).autodiscovery.flowRef === MAIN) },
+    { title: 'Add Autodiscovery and commit it', how: `In Studio open Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${MAIN}. Then choose Commit and push. The pipeline builds the jar.`, done: (s) => Boolean(project(s)?.jar && project(s).autodiscovery?.apiId === '${api.id}' && project(s).autodiscovery.flowRef === MAIN) },
     {
       title: 'Create the Shopify custom app with two scopes',
       how: `Shopify from the console menu, Apps, Develop apps, Create an app: App name ${SHOP_APP}, App developer ${OPS}, Create app. Configuration, Admin API access scopes: tick read_orders and write_inventory only (write includes read), Save. API credentials, Install app. Then Reveal token once and copy the shpat_ token, and copy the API secret key: it signs the webhooks.`,

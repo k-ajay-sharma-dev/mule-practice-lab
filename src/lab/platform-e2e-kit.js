@@ -1,6 +1,6 @@
 // The shared kit of the end to end labs (group 'End to end by system'): checks, steps and solve moves for the parts every
 // integration has: the spec in Design Center, Exchange, Studio with the package of the lab (state.studioPkgs), the API
-// instance with Client ID Enforcement, the deployment from the exported jar, alerts and the promotion to Production.
+// instance with Client ID Enforcement, the deployment of the pipeline build, alerts and the promotion to Production.
 // Two styles live here: `e2e` with the helpers above it (Kafka, Anypoint MQ, ActiveMQ, Service Bus) and `e2eKit(cfg)`
 // (SFTP, FTP, Azure Blob, Azure Files).
 import {
@@ -67,8 +67,8 @@ export const e2e = {
     done: (s) => clientIdOn(s, assetId) && Boolean(s.seen['env:Sandbox']),
   }),
   export: ({ assetId }) => ({
-    title: 'Add API Autodiscovery and export the jar',
-    how: `Back in Studio, Create API Autodiscovery: API ID \${api.id}, Flow Name ${assetId}-main, OK. Then Export. The jar now carries the link to API Manager; the ID itself comes from a property, because each environment has its own instance.`,
+    title: 'Add API Autodiscovery and commit it',
+    how: `Back in Studio, Create API Autodiscovery: API ID \${api.id}, Flow Name ${assetId}-main, OK. Then Commit and push, and the pipeline builds the jar. The jar carries the link to API Manager; the ID itself comes from a property, because each environment has its own instance.`,
     done: (s) => s.studio.some((p) => p.assetId === assetId && p.autodiscovery?.apiId === '${api.id}' && p.autodiscovery.flowRef === `${assetId}-main` && p.jar),
   }),
   promote: ({ name, assetId }) => ({
@@ -148,12 +148,12 @@ export function e2eKit(cfg) {
     publish: () => ({ title: 'Publish to Exchange', how: `Publish at the top right. Asset version 1.0.0, API version v1, LifeCycle State Stable. The asset id is ${assetId}.`, done: check.published }),
     studio: () => ({
       title: 'Import the specification into Studio',
-      how: `Anypoint Studio from the console menu, Import a published API, ${title}. APIkit makes one flow per method. Lab made: the project also holds the flows the team wrote on this spec, so the jar you export runs the whole integration.`,
+      how: `Anypoint Studio from the console menu, Import a published API, ${title}. APIkit makes one flow per method. Lab made: the project also holds the flows the team wrote on this spec, so the jar the pipeline builds runs the whole integration.`,
       done: check.imported,
     }),
     export: (code, more = '') => ({
-      title: 'Add API Autodiscovery and export',
-      how: `In the project, Global Elements, Create API Autodiscovery. API ID \${api.id}, Flow Name ${assetId}-main. Then Export. ${more}The code below is the part of the project that moves the data.`,
+      title: 'Add API Autodiscovery and commit it',
+      how: `In the project, Global Elements, Create API Autodiscovery. API ID \${api.id}, Flow Name ${assetId}-main. Then Commit and push. ${more}The code below is the part of the project that moves the data.`,
       code,
       done: check.exported,
     }),

@@ -4,7 +4,7 @@
 // The history comes from the console: every configuration Runtime Manager applied is a commit and a workflow run.
 // Merging a pull request deploys the app to Sandbox again, as the deploy-sandbox job of the release workflow does.
 // Your own branches and pull requests live in state.github, so they are saved with the lab.
-import { appNamed, DAY, deployApp, MINUTE } from './platform.js'
+import { appNamed, DAY, deployApp, MINUTE, packageJar } from './platform.js'
 
 export const ORG = 'brightmart-foods'
 export const REVIEWER = 'Daniel Ortiz'
@@ -264,6 +264,14 @@ export function createBranch(s, repo, name, message = '') {
   const m = message.trim()
   const commits = m ? [{ sha: shaOf(`${repo}:${n}:${m}:${s.clock}`), message: m, author: 'You', t: s.clock }] : []
   return editRepo(s, repo, (r) => ({ ...r, branches: [...r.branches, { name: n, from: 'main', t: s.clock, commits }] }))
+}
+// Commit and push in Studio: the project goes to the repository of the app and the release pipeline builds the jar
+export function commitStudio(s, name) {
+  const p = s.studio.find((x) => x.name === name)
+  const repo = p.pkg && p.pkg !== 'api' ? p.pkg : p.name
+  const next = packageJar(s, name)
+  const jar = next.studio.find((x) => x.name === name).jar
+  return editRepo(next, repo, (r) => ({ ...r, created: true, commits: [...(r.commits ?? []), { sha: shaOf(`${repo}:studio:${jar}:${s.clock}`), message: `Commit the project ${name}`, author: 'You', t: s.clock }] }))
 }
 export const commitError = (message) => (message.trim() ? null : 'Write a commit message. Start it with the Jira ticket key, as in BM-142: ...')
 

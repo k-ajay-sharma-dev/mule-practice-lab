@@ -220,7 +220,7 @@ const lab = {
     kit.steps.instance(),
     kit.steps.access(),
     {
-      title: 'Deploy from the exported jar',
+      title: 'Deploy the build of the pipeline',
       how: `Runtime Manager, Deploy application. Application Name ${NAME}, Application File ${ASSET}-1.0.0-mule-application.jar. Properties tab: blob.account ${SBX}, blob.container ${CONTAINER}, api.id with the API Instance ID, anypoint.platform.client_id. Then add blob.sas with the SAS token of the API and anypoint.platform.client_secret, each with Protect. Deploy, wait for Running, and check that the API instance is Active.`,
       done: deployedOk,
     },

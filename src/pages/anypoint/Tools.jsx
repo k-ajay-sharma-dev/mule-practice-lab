@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { assetGroups, callApi, dayText, endpointOf, importSpec, mark, packageJar, setBackend, setStudio, studioFlows } from '../../lab/platform.js'
+import { assetGroups, callApi, dayText, endpointOf, importSpec, mark, setBackend, setStudio, studioFlows } from '../../lab/platform.js'
+import * as gh from '../../lab/github.js'
 import { BACKENDS } from '../../lab/platform-led.js'
 import { ENTERPRISE_BACKENDS } from '../../lab/platform-enterprise-packages.js'
 import { packageOf } from '../../lab/platform-packages.js'
@@ -34,11 +35,11 @@ export function Studio({ state, update, place, go }) {
               <h2>{project.name}</h2>
               <span className="pc-version">{project.version}</span>
               <span className="pc-grow" />
-              <Btn kind="primary" onClick={() => update((s) => packageJar(s, project.name))}>
-                Export
+              <Btn kind="primary" onClick={() => update((s) => gh.commitStudio(s, project.name))}>
+                Commit and push
               </Btn>
             </div>
-            {project.jar && <p className="pc-good">Exported {project.jar}. Runtime Manager can deploy it.</p>}
+            {project.jar && <p className="pc-good">Committed and pushed. The release pipeline built {project.jar}. Runtime Manager can deploy it the first time, and after that the pipeline does.</p>}
             <h3 className="pc-h3">Flows made by APIkit</h3>
             <ul className="pc-flows">
               {studioFlows(project).map((f) => (

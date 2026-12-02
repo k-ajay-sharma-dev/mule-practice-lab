@@ -214,8 +214,8 @@ const lab = {
       done: (s) => project(s)?.pkg === PKG,
     },
     {
-      title: 'Add API Autodiscovery and export',
-      how: `In Studio, Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. Then Export.`,
+      title: 'Add API Autodiscovery and commit it',
+      how: `In Studio, Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. Then Commit and push. The pipeline builds the jar.`,
       done: (s) => Boolean(project(s)?.jar) && project(s).autodiscovery?.apiId === '${api.id}' && /-main$/.test(project(s).autodiscovery.flowRef ?? ''),
     },
     ask(
@@ -241,7 +241,7 @@ const lab = {
       done: (s) => Boolean(apiOf(s)?.policies.some((p) => p.type === 'client-id')) && Boolean(s.seen['env:Sandbox']),
     },
     {
-      title: 'Deploy the exported jar',
+      title: 'Deploy the build of the pipeline',
       how: `Runtime Manager, Deploy application. Name ${APP}, Application File the jar you exported. Properties: db.url=${URL}, db.user=${USER}, catalog.db.host=${SHOP_HOST}, catalog.db.port=1433, catalog.db.database=${CATALOG_DB}, catalog.db.user=${SHOP_LOGIN}, sync.pageSize=500, api.id=the API Instance ID, anypoint.platform.client_id. Protect db.password, catalog.db.password and anypoint.platform.client_secret. Deploy Application. The API turns Active.`,
       done: (s) => running(s) && deployedOk(s) && apiStatus(s, apiOf(s)) === 'Active',
     },
@@ -316,7 +316,7 @@ const lab = {
     },
     {
       title: 'Promote the API and deploy to Production',
-      how: `Switch to Production. API Manager, Add API, Promote API from environment, Source Environment Sandbox, with policies. Runtime Manager in Production, Deploy application: name ${APP}, the exported jar. Properties: db.url=${URL_PRD}, db.user=${USER}, catalog.db.host=${SHOP_HOST_PRD}, catalog.db.port=1433, catalog.db.database=${CATALOG_DB}, catalog.db.user=${SHOP_LOGIN}, sync.pageSize=500, api.id=the Production API Instance ID, the client ID of Production. Protect db.password and catalog.db.password with the Production passwords from the mail, and the client secret of Production.`,
+      how: `Switch to Production. API Manager, Add API, Promote API from environment, Source Environment Sandbox, with policies. Runtime Manager in Production, Deploy application: name ${APP}, the build of the pipeline. Properties: db.url=${URL_PRD}, db.user=${USER}, catalog.db.host=${SHOP_HOST_PRD}, catalog.db.port=1433, catalog.db.database=${CATALOG_DB}, catalog.db.user=${SHOP_LOGIN}, sync.pageSize=500, api.id=the Production API Instance ID, the client ID of Production. Protect db.password and catalog.db.password with the Production passwords from the mail, and the client secret of Production.`,
       done: (s) => {
         const x = prd(s)
         const api = apiOf(s, 'Production')

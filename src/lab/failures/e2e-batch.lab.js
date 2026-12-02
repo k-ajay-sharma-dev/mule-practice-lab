@@ -201,8 +201,8 @@ const lab = {
       done: (s) => project(s)?.pkg === PKG,
     },
     {
-      title: 'Add API Autodiscovery and export',
-      how: `In Studio, Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. Then Export.`,
+      title: 'Add API Autodiscovery and commit it',
+      how: `In Studio, Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. Then Commit and push. The pipeline builds the jar.`,
       done: (s) => Boolean(project(s)?.jar) && project(s).autodiscovery?.apiId === '${api.id}' && /-main$/.test(project(s).autodiscovery.flowRef ?? ''),
     },
     {
@@ -216,7 +216,7 @@ const lab = {
       done: (s) => Boolean(apiOf(s)?.policies.some((p) => p.type === 'client-id')) && Boolean(s.seen['env:Sandbox']),
     },
     {
-      title: 'Deploy the exported jar',
+      title: 'Deploy the build of the pipeline',
       how: `Runtime Manager, Deploy application. Name ${APP}, Application File the jar you exported. Properties: sftp.host=${SFTP}, sftp.user=${SFTP_USER}, db.host=${HOST}, db.port=1433, db.database=${DATABASE}, db.user=${LOGIN}, report.to=${TEAM}, api.id=the API Instance ID, anypoint.platform.client_id. Protect sftp.password, db.password and anypoint.platform.client_secret. Deploy Application. The API turns Active.`,
       done: (s) => a(s)?.status === 'Running' && deployedOk(s) && apiStatus(s, apiOf(s)) === 'Active',
     },
@@ -313,7 +313,7 @@ const lab = {
     ),
     {
       title: 'Promote the API and deploy to Production',
-      how: `Switch to Production. API Manager, Add API, Promote API from environment, Source Environment Sandbox, with policies. Runtime Manager in Production, Deploy application: name ${APP}, the exported jar, sftp.host=${SFTP_PRD}, sftp.user=${SFTP_USER}, db.host=${HOST_PRD}, db.port=1433, db.database=${DATABASE}, db.user=${LOGIN}, report.to=${TEAM}, api.id=the Production API Instance ID and the client ID of Production. Protect the Production passwords from the mail and the client secret. The jar still holds the first cut of the job, so deploy your fixed mule-config.xml with the Flow editor in Production too; in a real project it is committed in Studio and exported again.`,
+      how: `Switch to Production. API Manager, Add API, Promote API from environment, Source Environment Sandbox, with policies. Runtime Manager in Production, Deploy application: name ${APP}, the build of the pipeline, sftp.host=${SFTP_PRD}, sftp.user=${SFTP_USER}, db.host=${HOST_PRD}, db.port=1433, db.database=${DATABASE}, db.user=${LOGIN}, report.to=${TEAM}, api.id=the Production API Instance ID and the client ID of Production. Protect the Production passwords from the mail and the client secret. The jar still holds the first cut of the job, so deploy your fixed mule-config.xml with the Flow editor in Production too; in a real project it is committed in Studio and exported again.`,
       done: (s) => {
         const x = prd(s)
         const api = apiOf(s, 'Production')

@@ -249,8 +249,8 @@ const lab = {
       'SQS messages are limited to 256 KB, and large payloads on a queue cost time and money on every receive. The claim check pattern stores the payload and passes a reference. It also decouples the API from the order system: the POST succeeds when S3 and SQS have it, even if the database is slow.',
     ),
     {
-      title: 'Add API Autodiscovery and export the jar',
-      how: `In Studio open Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. Then choose Export.`,
+      title: 'Add API Autodiscovery and commit it',
+      how: `In Studio open Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. Then choose Commit and push. The pipeline builds the jar.`,
       done: (s) => Boolean(project(s)?.autodiscovery?.apiId && project(s).autodiscovery.flowRef === `${ASSET}-main` && project(s).jar),
     },
     {
@@ -275,7 +275,7 @@ const lab = {
     },
     {
       title: 'Deploy the app',
-      how: `Runtime Manager, Deploy application, name ${AWS_PKG}, the exported jar. Properties: aws.region ${REGION}, aws.accessKeyId the key ID, s3.bucket ${BUCKET}, sqs.queueUrl ${queueUrl(QUEUE)}, db.host sql.brightmart.lab, db.database BrightmartOrders, db.user ${DB_USER}, api.id, anypoint.platform.client_id. Protect aws.secretAccessKey, db.password and anypoint.platform.client_secret. The app is Running and the API Active.`,
+      how: `Runtime Manager, Deploy application, name ${AWS_PKG}, the build of the pipeline. Properties: aws.region ${REGION}, aws.accessKeyId the key ID, s3.bucket ${BUCKET}, sqs.queueUrl ${queueUrl(QUEUE)}, db.host sql.brightmart.lab, db.database BrightmartOrders, db.user ${DB_USER}, api.id, anypoint.platform.client_id. Protect aws.secretAccessKey, db.password and anypoint.platform.client_secret. The app is Running and the API Active.`,
       done: deployedOk,
     },
     {

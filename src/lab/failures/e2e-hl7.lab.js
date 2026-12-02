@@ -184,8 +184,8 @@ const lab = {
     },
     { title: 'Apply Client ID Enforcement', how: 'API instance, Policies, Add policy, Client ID Enforcement. The status of the feed is patient data too, so only known clients read it.', done: (s) => Boolean(api(s)?.policies.some((p) => p.type === 'client-id')) },
     {
-      title: 'Add API Autodiscovery and export',
-      how: `Anypoint Studio, ${ASSET}, Create API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. OK, then Export.`,
+      title: 'Add API Autodiscovery and commit it',
+      how: `Anypoint Studio, ${ASSET}, Create API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. OK, then Commit and push. The pipeline builds the jar.`,
       done: (s) => Boolean(studio(s)?.autodiscovery?.apiId) && /-main$/.test(studio(s)?.autodiscovery?.flowRef ?? '') && Boolean(studio(s)?.jar),
     },
     {

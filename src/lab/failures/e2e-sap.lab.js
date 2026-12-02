@@ -205,7 +205,7 @@ const lab = {
       1,
       'A BAPI is a synchronous RFC: good when the caller needs the sales order number in the same response, but the caller must handle every error and commit. ALE with IDocs suits the request: the web shop gets 202, SAP keeps every order with a status history in WE02, failed ones wait in 51 for BD87, and the ALEAUD audit carries the result back.',
     ),
-    { title: 'Add Autodiscovery and export the jar', how: `In Studio open Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${MAIN}. Then choose Export.`, done: (s) => Boolean(project(s)?.jar && project(s).autodiscovery?.apiId === '${api.id}' && project(s).autodiscovery.flowRef === MAIN) },
+    { title: 'Add Autodiscovery and commit it', how: `In Studio open Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${MAIN}. Then choose Commit and push. The pipeline builds the jar.`, done: (s) => Boolean(project(s)?.jar && project(s).autodiscovery?.apiId === '${api.id}' && project(s).autodiscovery.flowRef === MAIN) },
     {
       title: 'Create the RFC user',
       how: `SAP from the console menu. Command field SU01. User ${USER}, user type System, password ${PASSWORD}, Create. A System user cannot log on with the SAP GUI and its password does not expire, so it fits an interface.`,

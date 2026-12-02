@@ -244,8 +244,8 @@ const lab = {
       'The Table API inserts a record for every POST; it has no upsert of its own. The client keeps the rule: a stable key per problem, stored in correlation_id, and a query with stateIN1,2,3 so a closed incident does not swallow a new failure. An import set with a coalesce field is the other way to get the same result.',
     ),
     {
-      title: 'Add API Autodiscovery and export the jar',
-      how: `In Studio open Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. Then choose Export.`,
+      title: 'Add API Autodiscovery and commit it',
+      how: `In Studio open Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. Then choose Commit and push. The pipeline builds the jar.`,
       done: (s) => Boolean(project(s)?.autodiscovery?.apiId && project(s).autodiscovery.flowRef === `${ASSET}-main` && project(s).jar),
     },
     {
@@ -265,7 +265,7 @@ const lab = {
     },
     {
       title: 'Deploy the app',
-      how: `Runtime Manager, Deploy application, name ${SN_PKG}, the exported jar. Properties: snow.instance ${INSTANCE_URL}, snow.username ${SVC}, snow.assignmentGroup ${GROUP}, mq.url ${MQ_URL}, mq.retryQueue ${QUEUE}, mq.dlq ${DLQ}, api.id, anypoint.platform.client_id. Protect snow.password, mq.clientId, mq.clientSecret and anypoint.platform.client_secret. The app is Running and the API Active.`,
+      how: `Runtime Manager, Deploy application, name ${SN_PKG}, the build of the pipeline. Properties: snow.instance ${INSTANCE_URL}, snow.username ${SVC}, snow.assignmentGroup ${GROUP}, mq.url ${MQ_URL}, mq.retryQueue ${QUEUE}, mq.dlq ${DLQ}, api.id, anypoint.platform.client_id. Protect snow.password, mq.clientId, mq.clientSecret and anypoint.platform.client_secret. The app is Running and the API Active.`,
       done: deployedOk,
     },
     {

@@ -271,8 +271,8 @@ const lab = {
       'COPY INTO is a bulk append. Idempotency comes from the key: stage the batch, then MERGE (or DELETE the date and INSERT) inside Snowflake. Truncate the staging table first, so it only ever holds this run. Note that TRUNCATE also clears the load metadata of the staging table, while DELETE keeps it.',
     ),
     {
-      title: 'Add API Autodiscovery and export the jar',
-      how: `In Studio open Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. Then choose Export.`,
+      title: 'Add API Autodiscovery and commit it',
+      how: `In Studio open Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. Then choose Commit and push. The pipeline builds the jar.`,
       done: (s) => Boolean(project(s)?.autodiscovery?.apiId && project(s).autodiscovery.flowRef === `${ASSET}-main` && project(s).jar),
     },
     {
@@ -297,7 +297,7 @@ const lab = {
     },
     {
       title: 'Deploy the app',
-      how: `Runtime Manager, Deploy application, name ${SF_PKG}, the exported jar. Properties: db.host sql.brightmart.lab, db.database BrightmartOrders, db.user ${DB_USER}, snowflake.account brightmart-dw, snowflake.user ${USER}, snowflake.role ${ROLE}, snowflake.warehouse ${WH}, snowflake.database ${DB}, snowflake.schema ${SC}, snowflake.stage SALES_STAGE, api.id, anypoint.platform.client_id. Protect db.password, snowflake.privateKey and anypoint.platform.client_secret. The app is Running and the API Active.`,
+      how: `Runtime Manager, Deploy application, name ${SF_PKG}, the build of the pipeline. Properties: db.host sql.brightmart.lab, db.database BrightmartOrders, db.user ${DB_USER}, snowflake.account brightmart-dw, snowflake.user ${USER}, snowflake.role ${ROLE}, snowflake.warehouse ${WH}, snowflake.database ${DB}, snowflake.schema ${SC}, snowflake.stage SALES_STAGE, api.id, anypoint.platform.client_id. Protect db.password, snowflake.privateKey and anypoint.platform.client_secret. The app is Running and the API Active.`,
       done: deployedOk,
     },
     {

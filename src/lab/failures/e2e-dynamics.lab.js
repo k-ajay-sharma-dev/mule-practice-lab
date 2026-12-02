@@ -185,7 +185,7 @@ const lab = {
       1,
       'POST always creates, so a resend makes a duplicate. PATCH addressed by the alternate key is an upsert, and the key also makes Dataverse refuse a second row with the same number. If-Match: * would allow only an update, If-None-Match: * only a create.',
     ),
-    { title: 'Add Autodiscovery and export the jar', how: `In Studio open Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${MAIN}. Then choose Export.`, done: (s) => Boolean(project(s)?.jar && project(s).autodiscovery?.apiId === '${api.id}' && project(s).autodiscovery.flowRef === MAIN) },
+    { title: 'Add Autodiscovery and commit it', how: `In Studio open Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${MAIN}. Then choose Commit and push. The pipeline builds the jar.`, done: (s) => Boolean(project(s)?.jar && project(s).autodiscovery?.apiId === '${api.id}' && project(s).autodiscovery.flowRef === MAIN) },
     {
       title: 'Register the app in Entra ID',
       how: `Dynamics and SharePoint from the console menu, App registrations, New registration, Name ${REG}, Register. Open it, Certificates & secrets, New client secret, expiry 180 days, Add. Copy the Value now: it shows only once.`,
