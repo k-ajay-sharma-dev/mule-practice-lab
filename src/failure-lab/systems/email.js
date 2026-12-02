@@ -797,4 +797,610 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
       prevent: ['Validate the vendor file header and a sample of rows before the batch starts, and reject the whole file once', 'Send alerts for one job to one thread or one incident, not one per record'],
     },
   },
+
+  {
+    id: 'email-imap-dead-socket',
+    title: 'Returns listener goes quiet and logs nothing',
+    severity: 'P2',
+    error: 'No error: the poll thread waits on a connection the firewall already dropped',
+    symptom: 'Around 11:00 no return mail has been read for 3 hours. The listener shows started and the log has no error.',
+    story:
+      'Brightmart takes online returns at returns@brightmart.example.com. returns-mail-intake polls INBOX over IMAP every 30 seconds and books each return. Between 04:00 and 08:00 the mailbox is quiet. The firewall between the worker and the mail server drops a connection that is idle for 15 minutes and sends no reset. Mule still thinks the connection is open, the next poll writes into it, and with no read timeout set the poll thread waits for an answer that never comes. The flow stays started, nothing fails, and the customers wait.',
+    app: 'returns-mail-intake',
+    flow: {
+      name: 'returns-mailFlow',
+      steps: [
+        ['src', 'On New Email IMAP', 'Returns_IMAP, every 30 s, no timeouts'],
+        ['parse', 'Transform Message', 'mail to return'],
+        ['db', 'Database Insert', 'RETURNS'],
+        ['log', 'Logger', 'return booked'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'On New Email IMAP', 'Returns_IMAP, read timeout 30 s, reconnect forever'],
+        ['parse', 'Transform Message', 'mail to return'],
+        ['db', 'Database Insert', 'RETURNS'],
+        ['log', 'Logger', 'return booked'],
+      ],
+    },
+    failAt: 'src',
+    metrics: [
+      { id: 'waiting', label: 'Return mails waiting in INBOX', start: 6, broken: 18, patched: -30, fixed: -30 },
+      { id: 'hung', label: 'Minutes since the last poll', start: 190, broken: 5, patched: -190, fixed: -190 },
+      { id: 'booked', label: 'Returns booked this hour', start: 0, broken: 0, patched: 6, fixed: 6 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'returns-mailFlow: INBOX poll, 2 mails read, return R-{n} booked'],
+        ['WARN', 'returns-mailFlow: last poll finished 190 minutes ago, no error logged'],
+      ],
+      broken: [
+        ['WARN', 'returns-mailFlow: poll started and not finished, thread waiting in the socket read'],
+        ['WARN', 'Customer service: return R-{n} not in the system, mail sent 2 hours ago'],
+      ],
+      patched: [['INFO', 'returns-mailFlow: INBOX poll, 14 mails read, return R-{n} booked']],
+      fixed: [['INFO', 'returns-mailFlow: INBOX poll, return R-{n} booked']],
+    },
+    evidence: [
+      { title: 'Thread dump of returns-mail-intake', text: '"returns-mailFlow.01" WAITING\n  at java.net.SocketInputStream.socketRead0(Native Method)\n  at com.sun.mail.iap.ResponseInputStream.readResponse\n  at com.sun.mail.imap.IMAPFolder.getMessageCount\nNo timeout is set on this socket' },
+      { title: 'Firewall idle timeout', text: 'TCP sessions idle for more than 900 s are removed from the table\nNo RST is sent to either side, the next packet is silently dropped' },
+      { title: 'The connection in global.xml', text: `<email:imap-config name="Returns_IMAP">
+  <email:imaps-connection host="\${mail.imap.host}" port="993"
+      user="\${mail.user}" password="\${secure::mail.password}"/>
+</email:imap-config>` },
+    ],
+    quick: {
+      options: [
+        { label: 'Restart the application and read the waiting mails', ok: true, note: 'The restart opens a fresh connection and the waiting returns are booked. Nothing changed in the flow, so the next quiet night the firewall drops the connection again and the poll hangs again.', log: [['INFO', 'Application restarted'], ['INFO', 'Returns_IMAP: connected to INBOX'], ['INFO', 'returns-mailFlow: INBOX poll, 24 mails read, return R-{n} booked']] },
+        { label: 'Change the poll frequency from 30 seconds to 5 seconds', ok: false, note: 'A faster poll still writes into the dead connection once it is dropped, and still waits with no timeout. It only makes the hang start sooner.', log: [['INFO', 'Application redeployed with frequency 5000'], ['WARN', 'returns-mailFlow: poll started and not finished, thread waiting in the socket read']] },
+        { label: 'Stop and start the flow in Runtime Manager every morning', ok: false, note: 'The hang can start at any quiet hour, not at one fixed time, and each hang still costs hours of waiting returns.' },
+      ],
+      relapse: 12,
+      back: [['INFO', 'returns-mailFlow: 04:00, mailbox quiet'], ['WARN', 'returns-mailFlow: poll started and not finished, thread waiting in the socket read']],
+    },
+    permanent: {
+      file: 'src/main/mule/global.xml',
+      where: 'Anypoint Studio: the Returns_IMAP connection configuration',
+      lang: 'xml',
+      before: `<email:imap-config name="Returns_IMAP">
+  <email:imaps-connection host="\${mail.imap.host}" port="993"
+      user="\${mail.user}" password="\${secure::mail.password}"/>
+</email:imap-config>`,
+      options: [
+        {
+          label: 'Set a connect, read and write timeout on the connection and a reconnection strategy that never gives up',
+          ok: true,
+          note: 'With mail.imaps.timeout the read on a dead socket ends after 30 seconds with an error, so the poll thread is free again. The connection is then seen as broken, and reconnect-forever opens a new one every 10 seconds until the server answers. A drop by the firewall costs one poll, not hours.',
+          after: `<email:imap-config name="Returns_IMAP">
+  <email:imaps-connection host="\${mail.imap.host}" port="993"
+      user="\${mail.user}" password="\${secure::mail.password}">
+    <reconnection>
+      <reconnect-forever frequency="10000"/>
+    </reconnection>
+    <email:properties>
+      <email:property key="mail.imaps.connectiontimeout" value="15000"/>
+      <email:property key="mail.imaps.timeout" value="30000"/>
+      <email:property key="mail.imaps.writetimeout" value="30000"/>
+    </email:properties>
+  </email:imaps-connection>
+</email:imap-config>`,
+        },
+        {
+          label: 'Add a reconnection strategy only',
+          ok: false,
+          note: 'A reconnection runs when Mule gets an error. A read on a dead socket never returns and never raises one, so the strategy is never used.',
+          after: `<email:imap-config name="Returns_IMAP">
+  <email:imaps-connection host="\${mail.imap.host}" port="993"
+      user="\${mail.user}" password="\${secure::mail.password}">
+    <reconnection>
+      <reconnect-forever frequency="10000"/>
+    </reconnection>
+  </email:imaps-connection>
+</email:imap-config>`,
+        },
+        {
+          label: 'Set only the connection timeout to 15 seconds',
+          ok: false,
+          note: 'mail.imaps.connectiontimeout covers opening a new connection. The hang is in a read on a connection that is already open, which needs mail.imaps.timeout.',
+          after: `<email:imap-config name="Returns_IMAP">
+  <email:imaps-connection host="\${mail.imap.host}" port="993"
+      user="\${mail.user}" password="\${secure::mail.password}">
+    <email:properties>
+      <email:property key="mail.imaps.connectiontimeout" value="15000"/>
+    </email:properties>
+  </email:imaps-connection>
+</email:imap-config>`,
+        },
+        {
+          label: 'Raise the poll thread pool so a hung poll does not block the next one',
+          ok: false,
+          note: 'The listener never runs two polls of one source at the same time. More threads change nothing, and each hung poll still holds a thread for good.',
+          after: `<email:imap-config name="Returns_IMAP">
+  <email:imaps-connection host="\${mail.imap.host}" port="993"
+      user="\${mail.user}" password="\${secure::mail.password}"/>
+</email:imap-config>
+<!-- a bigger pool in the scheduler settings of the runtime does not end a socket read -->`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'returns-mailFlow: 04:00, mailbox quiet, connection idle for 16 minutes'],
+      ['WARN', 'Returns_IMAP: read timed out after 30000 ms on a closed connection, reconnecting in 10000 ms'],
+      ['INFO', 'Returns_IMAP: reconnected to INBOX'],
+      ['INFO', 'returns-mailFlow: INBOX poll, 3 mails read, return R-{n} booked'],
+    ],
+    cause: 'The connection has no read timeout. When the firewall drops an idle connection without a reset, the poll writes into it and waits for an answer that never comes. Mule gets no error, so no reconnection runs and the listener stays started and silent.',
+    runbook: {
+      quick: 'Restart the application to get a new connection and book the waiting returns.',
+      permanent: 'Set mail.imaps.connectiontimeout, timeout and writetimeout on the connection, and a reconnect-forever strategy, so a dead socket ends in an error and a new connection.',
+      where: ['src/main/mule/global.xml: the Returns_IMAP configuration'],
+      prevent: ['Alert when no poll has finished for 10 minutes, not only on errors', 'Set timeouts on every connector config by default'],
+    },
+  },
+
+  {
+    id: 'email-charset-garbled',
+    title: 'Customer mails show question marks in place of accents',
+    severity: 'P3',
+    error: 'No error: the mail is sent, the text and the attachment name arrive garbled',
+    symptom: 'German customers receive "Gr??e" and "?29,90" in the order mail, and the invoice file is named "Rechnung_M=FCller.pdf".',
+    story:
+      'Brightmart sends a confirmation mail for every order, with the invoice as a PDF named after the customer. order-confirm-mailer builds a plain text body in DataWeave and sends it with the Email connector. The body has no charset, the mail server then sends it as US-ASCII, and every accent and the euro sign become a question mark. The invoice name with an umlaut arrives as a raw encoded string in some mail apps. Nothing fails, so the first sign was the help desk.',
+    app: 'order-confirm-mailer',
+    flow: {
+      name: 'order-confirmFlow',
+      steps: [
+        ['src', 'VM Listener', 'order-confirmed queue'],
+        ['body', 'Transform Message', 'order to mail text'],
+        ['send', 'Email Send', 'text/plain, no charset, PDF attached'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'VM Listener', 'order-confirmed queue'],
+        ['body', 'Transform Message', 'order to mail text, UTF-8'],
+        ['send', 'Email Send', 'UTF-8 body and filename encoding'],
+      ],
+    },
+    failAt: 'send',
+    metrics: [
+      { id: 'garbled', label: 'Mails with garbled text today', start: 420, broken: 40, patched: 0, fixed: 0 },
+      { id: 'calls', label: 'Help desk calls about the mail', start: 18, broken: 3, patched: -8, fixed: -18 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'order-confirmFlow: confirmation mailed for order O-{n} to Jörg.Müller@example.com'],
+        ['WARN', 'Help desk: customer sees "Gr??e" and "?29,90" in the confirmation of O-{n}'],
+      ],
+      broken: [
+        ['INFO', 'order-confirmFlow: confirmation mailed for order O-{n}'],
+        ['WARN', 'Help desk: the invoice of order O-{n} is named Rechnung_M=FCller.pdf'],
+      ],
+      patched: [['INFO', 'Help desk: customer {n} received the confirmation of O-{n} again as a PDF']],
+      fixed: [['INFO', 'order-confirmFlow: confirmation mailed for order O-{n}, text and file name are correct']],
+    },
+    evidence: [
+      { title: 'Raw headers of a received mail', text: 'Content-Type: text/plain\nContent-Transfer-Encoding: 7bit\nContent-Type: application/pdf; name="Rechnung_M=FCller.pdf"\nBody: Gr??e aus Hamburg, Summe ?29,90' },
+      { title: 'The send in order-confirm.xml', text: `<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+    subject="#['Ihre Bestellung ' ++ payload.orderId]">
+  <email:body contentType="text/plain">
+    <email:content>#[vars.mailText]</email:content>
+  </email:body>
+  <email:attachments>#[{ ('Rechnung_' ++ payload.lastName ++ '.pdf'): vars.invoicePdf }]</email:attachments>
+</email:send>` },
+    ],
+    quick: {
+      options: [
+        { label: 'Resend the mails of today as a PDF from the shop back office', ok: true, note: 'The customers get a readable confirmation. The flow is unchanged, so every new order is garbled again.', log: [['INFO', 'Back office: 420 confirmations resent as PDF'], ['INFO', 'Help desk: calls about the mail are down']] },
+        { label: 'Restart the application', ok: false, note: 'The charset is missing in the flow. After a restart the next mail has the same plain header.', log: [['INFO', 'Application restarted'], ['INFO', 'order-confirmFlow: confirmation mailed for order O-{n}, text still garbled']] },
+        { label: 'Ask customers to set their mail app to UTF-8', ok: false, note: 'The mail does not say which charset it uses, and the text already lost the characters. No setting on the receiving side can bring them back.' },
+      ],
+      relapse: 8,
+      back: [['INFO', 'order-confirmFlow: new orders arrive'], ['WARN', 'Help desk: customer sees "Gr??e" and "?29,90" in the confirmation of O-{n}']],
+    },
+    permanent: {
+      file: 'src/main/mule/order-confirm.xml',
+      where: 'Anypoint Studio: the Mail_SMTP configuration and the Email Send of order-confirmFlow',
+      lang: 'xml',
+      before: `${SMTP}
+
+<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+    subject="#['Ihre Bestellung ' ++ payload.orderId]">
+  <email:body contentType="text/plain">
+    <email:content>#[vars.mailText]</email:content>
+  </email:body>
+  <email:attachments>#[{ ('Rechnung_' ++ payload.lastName ++ '.pdf'): vars.invoicePdf }]</email:attachments>
+</email:send>`,
+      options: [
+        {
+          label: 'Send the body as UTF-8 and turn on MIME encoding of the subject and the file name',
+          ok: true,
+          note: 'contentType with charset=UTF-8 and encoding="UTF-8" make the body carry its charset, so accents and the euro sign arrive as they are. mail.mime.charset covers the subject, and mail.mime.encodefilename with mail.mime.encodeparameters write the attachment name in the encoded form that mail apps decode. The text is not changed anywhere.',
+          after: `<email:smtp-config name="Mail_SMTP">
+  <email:smtp-connection host="\${smtp.host}" port="587"
+      user="\${smtp.user}" password="\${secure::smtp.password}">
+    <email:properties>
+      <email:property key="mail.smtp.starttls.enable" value="true"/>
+      <email:property key="mail.mime.charset" value="UTF-8"/>
+      <email:property key="mail.mime.encodefilename" value="true"/>
+      <email:property key="mail.mime.encodeparameters" value="true"/>
+    </email:properties>
+  </email:smtp-connection>
+</email:smtp-config>
+
+<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+    subject="#['Ihre Bestellung ' ++ payload.orderId]">
+  <email:body contentType="text/plain; charset=UTF-8" encoding="UTF-8">
+    <email:content>#[vars.mailText]</email:content>
+  </email:body>
+  <email:attachments>#[{ ('Rechnung_' ++ payload.lastName ++ '.pdf'): vars.invoicePdf }]</email:attachments>
+</email:send>`,
+        },
+        {
+          label: 'Remove accents and the euro sign in DataWeave before the send',
+          ok: false,
+          note: 'The mail reads without question marks, but "Müller" becomes "Muller" and the price shows EUR. Customer names must stay as the customer wrote them, and the real fix is a charset.',
+          after: `<ee:transform>
+  <ee:set-variable variableName="mailText">%dw 2.0
+output text/plain
+import * from dw::core::Strings
+---
+(vars.mailText replace "€" with "EUR") then deaccent($)</ee:set-variable>
+</ee:transform>
+<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+    subject="#['Ihre Bestellung ' ++ payload.orderId]">
+  <email:body contentType="text/plain">
+    <email:content>#[vars.mailText]</email:content>
+  </email:body>
+</email:send>`,
+        },
+        {
+          label: 'Use charset=ISO-8859-1 on the body',
+          ok: false,
+          note: 'ISO-8859-1 has the umlauts but not the euro sign, so the price still shows a question mark, and the customers with a Polish or Czech name lose their letters as well.',
+          after: `<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+    subject="#['Ihre Bestellung ' ++ payload.orderId]">
+  <email:body contentType="text/plain; charset=ISO-8859-1" encoding="ISO-8859-1">
+    <email:content>#[vars.mailText]</email:content>
+  </email:body>
+</email:send>`,
+        },
+        {
+          label: 'Set the charset on the body only',
+          ok: false,
+          note: 'The body is right, but the attachment name still goes out as a raw string and the subject is not encoded, so the invoice name and a subject with an umlaut stay broken.',
+          after: `<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+    subject="#['Ihre Bestellung ' ++ payload.orderId]">
+  <email:body contentType="text/plain; charset=UTF-8" encoding="UTF-8">
+    <email:content>#[vars.mailText]</email:content>
+  </email:body>
+  <email:attachments>#[{ ('Rechnung_' ++ payload.lastName ++ '.pdf'): vars.invoicePdf }]</email:attachments>
+</email:send>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'order-confirmFlow: order O-{n} confirmed for Jörg Müller'],
+      ['DEBUG', 'Mail_SMTP: Content-Type text/plain; charset=UTF-8, file name encoded as =?UTF-8?Q?Rechnung_M=C3=BCller.pdf?='],
+      ['INFO', 'order-confirmFlow: mail delivered, text "Größe M, € 29,90" and the file name show correctly'],
+    ],
+    cause: 'The body is sent as text/plain with no charset, so the mail goes out as US-ASCII and every character outside it becomes a question mark. The attachment name and the subject are written raw with no MIME encoding, so mail apps show them garbled.',
+    runbook: {
+      quick: 'Resend the confirmations of the day in another form, such as a PDF from the back office.',
+      permanent: 'Declare UTF-8 on the body with contentType charset and encoding, and set mail.mime.charset, mail.mime.encodefilename and mail.mime.encodeparameters on the SMTP connection.',
+      where: ['src/main/mule/order-confirm.xml: Mail_SMTP and the email:send of order-confirmFlow'],
+      prevent: ['Keep a test order with an umlaut, the euro sign and a long file name in every mail test', 'Read the raw headers of one received mail after each change to the send'],
+    },
+  },
+
+  {
+    id: 'email-auto-reply-loop',
+    title: 'Auto reply sent back and forth with a partner mailbox',
+    severity: 'P2',
+    error: 'EMAIL:SEND: 421 4.7.0 Too many messages to bayline.example.com in 1 hour',
+    symptom: 'In 40 minutes the shared mailbox sends and receives 3,100 mails with a Bayline Carriers address, and the mail server blocks the sender.',
+    story:
+      'Brightmart answers every request to support@brightmart.example.com with a mail that says the case number. support-auto-reply reads INBOX, opens a case and sends the answer from the same address. A Bayline Carriers dispatcher sent a request while their own out of office was on. Their auto responder replied to our answer, the flow opened a new case for that reply and answered it, and the two systems wrote to each other until the mail server stopped the sender.',
+    app: 'support-auto-reply',
+    flow: {
+      name: 'support-replyFlow',
+      steps: [
+        ['src', 'On New Email IMAP', 'support INBOX, every 30 s'],
+        ['case', 'Database Insert', 'CASES, one case per mail'],
+        ['send', 'Email Send', 'answer with the case number, to the sender'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'On New Email IMAP', 'support INBOX, every 30 s'],
+        ['auto', 'Choice', 'skip automatic mail and own address'],
+        ['case', 'Database Insert', 'CASES, one case per mail'],
+        ['send', 'Email Send', 'Auto-Submitted: auto-replied'],
+      ],
+    },
+    failAt: 'send',
+    metrics: [
+      { id: 'cases', label: 'Cases opened by the loop', start: 1500, broken: 60, patched: 0, fixed: 0 },
+      { id: 'mails', label: 'Mails exchanged per hour', start: 3100, broken: 150, patched: -3100, fixed: -3100 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'support-replyFlow: case C-{n} opened for dispatch@bayline.example.com, answer sent'],
+        ['INFO', 'support-replyFlow: case C-{n} opened for dispatch@bayline.example.com, answer sent'],
+      ],
+      broken: [
+        ['INFO', 'support-replyFlow: case C-{n} opened for "Automatic reply: Your request C-{n}", answer sent'],
+        ['WARN', 'support-replyFlow: 1500 cases from one sender in 40 minutes'],
+        ['ERROR', 'support-replyFlow: EMAIL:SEND 421 4.7.0 Too many messages to bayline.example.com in 1 hour'],
+      ],
+      patched: [['INFO', 'Support: loop with dispatch@bayline.example.com stopped, 1500 cases closed as duplicates']],
+      fixed: [['INFO', 'support-replyFlow: mail from dispatch@bayline.example.com is an automatic reply, no case opened']],
+    },
+    evidence: [
+      { title: 'Headers of the mail from the Bayline auto responder', text: 'From: dispatch@bayline.example.com\nSubject: Automatic reply: Your request C-90412\nAuto-Submitted: auto-replied\nX-Auto-Response-Suppress: All\nPrecedence: auto_reply' },
+      { title: 'Cases by sender in the last hour', text: 'dispatch@bayline.example.com   1512\nother senders                    41' },
+      { title: 'The flow in support-reply.xml', text: `<email:listener-imap config-ref="Support_IMAP" folder="INBOX">...</email:listener-imap>
+<db:insert config-ref="Support_DB">...</db:insert>
+<email:send config-ref="Mail_SMTP" fromAddress="support@brightmart.example.com"
+    subject="#['Your request ' ++ vars.caseId]">
+  <email:to-addresses>
+    <email:to-address value="#[attributes.fromAddress]"/>
+  </email:to-addresses>
+  <email:body contentType="text/plain">
+    <email:content>#['We opened case ' ++ vars.caseId ++ '.']</email:content>
+  </email:body>
+</email:send>` },
+    ],
+    quick: {
+      options: [
+        { label: 'Stop the flow, block dispatch@bayline.example.com in the mail rules and close the duplicate cases', ok: true, note: 'The loop ends and the mail server unblocks the sender. Any other automatic responder, from any other partner, starts the same loop again.', log: [['INFO', 'Runtime Manager: support-replyFlow stopped'], ['INFO', 'Mail rules: dispatch@bayline.example.com blocked'], ['INFO', 'UPDATE CASES SET status = DUPLICATE: 1512 rows']] },
+        { label: 'Restart the application', ok: false, note: 'The mailbox still holds the unread automatic replies. After the restart the flow answers them and the loop goes on.', log: [['INFO', 'Application restarted'], ['INFO', 'support-replyFlow: case C-{n} opened for "Automatic reply: Your request C-{n}", answer sent']] },
+        { label: 'Delete the mails from Bayline Carriers in the mailbox', ok: false, note: 'Real requests from that carrier are deleted with them, and the next automatic reply from anyone starts the loop again.' },
+      ],
+      relapse: 12,
+      back: [['INFO', 'support-replyFlow: request from a vendor with an out of office on'], ['ERROR', 'support-replyFlow: second automatic reply in 2 minutes, loop started again']],
+    },
+    permanent: {
+      file: 'src/main/mule/support-reply.xml',
+      where: 'Anypoint Studio: before the insert and the Email Send of support-replyFlow',
+      lang: 'xml',
+      before: `<db:insert config-ref="Support_DB">...</db:insert>
+<email:send config-ref="Mail_SMTP" fromAddress="support@brightmart.example.com"
+    subject="#['Your request ' ++ vars.caseId]">
+  <email:to-addresses>
+    <email:to-address value="#[attributes.fromAddress]"/>
+  </email:to-addresses>
+  <email:body contentType="text/plain">
+    <email:content>#['We opened case ' ++ vars.caseId ++ '.']</email:content>
+  </email:body>
+</email:send>`,
+      options: [
+        {
+          label: 'Skip mails that are automatic or from our own address, and mark our answer as an automatic reply',
+          ok: true,
+          note: 'RFC 3834 says a system that answers by itself must not answer a mail that has an Auto-Submitted value other than no, and must mark its own answers with Auto-Submitted: auto-replied. The flow also skips Precedence bulk, junk and auto_reply, an empty return path, and its own address. Two systems that follow this rule can never loop, whatever the partner has set up.',
+          after: `<set-variable variableName="isAutomatic"
+    value="#[(attributes.headers.'Auto-Submitted' default 'no') != 'no'
+      or (attributes.headers.'Precedence' default '') matches /(?i)(bulk|junk|auto_reply)/
+      or (attributes.headers.'X-Auto-Response-Suppress' default '') != ''
+      or (attributes.returnPath default '') == ''
+      or lower(attributes.fromAddress) == 'support@brightmart.example.com']"/>
+<choice>
+  <when expression="#[vars.isAutomatic]">
+    <logger level="INFO" message="#['Automatic mail from ' ++ attributes.fromAddress ++ ', no case, no answer']"/>
+  </when>
+  <otherwise>
+    <db:insert config-ref="Support_DB">...</db:insert>
+    <email:send config-ref="Mail_SMTP" fromAddress="support@brightmart.example.com"
+        subject="#['Your request ' ++ vars.caseId]">
+      <email:to-addresses>
+        <email:to-address value="#[attributes.fromAddress]"/>
+      </email:to-addresses>
+      <email:body contentType="text/plain">
+        <email:content>#['We opened case ' ++ vars.caseId ++ '.']</email:content>
+      </email:body>
+      <email:headers>#[{ 'Auto-Submitted': 'auto-replied', 'X-Auto-Response-Suppress': 'All' }]</email:headers>
+    </email:send>
+  </otherwise>
+</choice>`,
+        },
+        {
+          label: 'Skip the answer when the subject starts with "Automatic reply"',
+          ok: false,
+          note: 'The text of the subject depends on the language and the product of the sender: "Out of Office", "Abwesenheit", "Re:". The standard header is the same for all of them.',
+          after: `<choice>
+  <when expression="#[not (attributes.subject startsWith 'Automatic reply')]">
+    <db:insert config-ref="Support_DB">...</db:insert>
+    <email:send config-ref="Mail_SMTP" fromAddress="support@brightmart.example.com" subject="#['Your request ' ++ vars.caseId]">...</email:send>
+  </when>
+</choice>`,
+        },
+        {
+          label: 'Answer a sender at most once every 5 minutes',
+          ok: false,
+          note: 'The loop slows down to one round every 5 minutes and goes on all day. The flow still opens a case for each automatic mail and still answers a robot.',
+          after: `<os:retrieve key="#['last-' ++ attributes.fromAddress]" objectStore="lastAnswer">
+  <os:default-value>#[null]</os:default-value>
+</os:retrieve>
+<choice>
+  <when expression="#[isEmpty(payload) or now() > ((payload as DateTime) + |PT5M|)]">
+    <db:insert config-ref="Support_DB">...</db:insert>
+    <email:send config-ref="Mail_SMTP" fromAddress="support@brightmart.example.com" subject="#['Your request ' ++ vars.caseId]">...</email:send>
+  </when>
+</choice>`,
+        },
+        {
+          label: 'Send the answer from no-reply@brightmart.example.com',
+          ok: false,
+          note: 'The auto responder still answers the address it received from, and a no-reply mailbox that bounces or answers makes a second loop. The answer still has no automatic marker.',
+          after: `<email:send config-ref="Mail_SMTP" fromAddress="no-reply@brightmart.example.com"
+    subject="#['Your request ' ++ vars.caseId]">
+  <email:to-addresses>
+    <email:to-address value="#[attributes.fromAddress]"/>
+  </email:to-addresses>
+  <email:body contentType="text/plain">
+    <email:content>#['We opened case ' ++ vars.caseId ++ '.']</email:content>
+  </email:body>
+</email:send>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'support-replyFlow: request from dispatch@bayline.example.com, case C-{n} opened, answer sent with Auto-Submitted: auto-replied'],
+      ['DEBUG', 'support-replyFlow: Bayline auto responder answered, Auto-Submitted is auto-replied'],
+      ['INFO', 'support-replyFlow: automatic mail from dispatch@bayline.example.com, no case, no answer'],
+    ],
+    cause: 'The flow answers every mail it reads, with no check on who sent it. An out of office reply is a mail like any other, so it got its own case and its own answer, which the auto responder answered again. Neither side marked its mails as automatic.',
+    runbook: {
+      quick: 'Stop the flow, block the looping sender, and close the duplicate cases.',
+      permanent: 'Before opening a case, skip mail with Auto-Submitted other than no, Precedence bulk, junk or auto_reply, X-Auto-Response-Suppress, an empty return path or our own address. Send each answer with Auto-Submitted: auto-replied.',
+      where: ['src/main/mule/support-reply.xml: the choice before the insert and the email:headers of the send'],
+      prevent: ['Alert when one sender opens more than 10 cases in an hour', 'Test the flow with an out of office mailbox in the test environment'],
+    },
+  },
+
+  {
+    id: 'email-smtp-old-tls',
+    title: 'Remittance mails to Bayline refused after the relay drops old TLS',
+    severity: 'P2',
+    error: 'EMAIL:CONNECTIVITY: javax.net.ssl.SSLHandshakeException: Received fatal alert: protocol_version',
+    symptom: 'From 22:00 every remittance mail to Bayline Carriers fails at connect. The credentials are fine.',
+    story:
+      'Brightmart pays Bayline Carriers every night and mails a remittance advice through the partner relay smtp.bayline.example.com. Years ago the connection got the property mail.smtp.ssl.protocols=TLSv1 to work with an old relay. At 22:00 the Bayline mail team switched their relay to TLS 1.2 and 1.3 only. The handshake now ends with a protocol alert before the login, and 640 remittance advices are waiting.',
+    app: 'remittance-mailer',
+    flow: {
+      name: 'remittance-mailFlow',
+      steps: [
+        ['src', 'Scheduler', 'cron 22:30'],
+        ['db', 'Database Select', 'REMITTANCE not yet mailed'],
+        ['each', 'For Each', 'one mail per payment'],
+        ['send', 'Email Send', 'Bayline_SMTP, STARTTLS, TLSv1'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Scheduler', 'cron 22:30'],
+        ['db', 'Database Select', 'REMITTANCE not yet mailed'],
+        ['each', 'For Each', 'one mail per payment'],
+        ['send', 'Email Send', 'Bayline_SMTP, TLS context 1.2 and 1.3'],
+      ],
+    },
+    failAt: 'send',
+    metrics: [
+      { id: 'waiting', label: 'Remittance advices waiting', start: 640, broken: 12, patched: -640, fixed: -640 },
+      { id: 'handshake', label: 'Handshakes refused', start: 1, broken: 1, patched: 0, fixed: 0 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'remittance-mailFlow: 640 remittance advices to mail'],
+        ['ERROR', 'Bayline_SMTP: EMAIL:CONNECTIVITY javax.net.ssl.SSLHandshakeException: Received fatal alert: protocol_version'],
+      ],
+      broken: [
+        ['ERROR', 'Bayline_SMTP: EMAIL:CONNECTIVITY Received fatal alert: protocol_version, payment P-{n} not mailed'],
+        ['WARN', 'Bayline Carriers: no remittance advice for payment P-{n}, accounts receivable asks for it'],
+      ],
+      patched: [['INFO', 'remittance-mailFlow: payment P-{n} mailed through the temporary old TLS rule']],
+      fixed: [['INFO', 'remittance-mailFlow: payment P-{n} mailed, TLSv1.3 negotiated']],
+    },
+    evidence: [
+      { title: 'Bayline mail team change', text: '22:00 smtp.bayline.example.com accepts TLS 1.2 and TLS 1.3 only\nTLS 1.0 and 1.1 are refused with the protocol_version alert' },
+      { title: 'Handshake test from the worker', text: 'openssl s_client -starttls smtp -connect smtp.bayline.example.com:587 -tls1\n  alert protocol version\nopenssl s_client ... -tls1_2\n  Protocol: TLSv1.2, Verify return code: 0 (ok)' },
+      { title: 'The connection in global.xml', text: `<email:smtp-config name="Bayline_SMTP">
+  <email:smtp-connection host="\${bayline.smtp.host}" port="587"
+      user="\${bayline.smtp.user}" password="\${secure::bayline.smtp.password}">
+    <email:properties>
+      <email:property key="mail.smtp.starttls.enable" value="true"/>
+      <email:property key="mail.smtp.ssl.protocols" value="TLSv1"/>
+    </email:properties>
+  </email:smtp-connection>
+</email:smtp-config>` },
+    ],
+    quick: {
+      options: [
+        { label: 'Ask the Bayline mail team to allow TLS 1.0 again for our address until the app is changed', ok: true, note: 'The handshake works and the 640 advices go out. It is a weaker protocol on their side, they will remove it again, and the flow fails again the day they do.', log: [['INFO', 'Bayline mail team: TLS 1.0 allowed for our address until Friday'], ['INFO', 'remittance-mailFlow: 640 advices mailed']] },
+        { label: 'Reset the relay password in secure properties', ok: false, note: 'The error comes before the login. The handshake ends on the protocol, so a new password is never sent.', log: [['INFO', 'Secure property bayline.smtp.password updated, app restarted'], ['ERROR', 'Bayline_SMTP: EMAIL:CONNECTIVITY Received fatal alert: protocol_version']] },
+        { label: 'Restart the application', ok: false, note: 'The restart offers the same TLS 1.0 and the relay refuses it the same way.', log: [['INFO', 'Application restarted'], ['ERROR', 'Bayline_SMTP: EMAIL:CONNECTIVITY Received fatal alert: protocol_version']] },
+      ],
+      relapse: 10,
+      back: [['INFO', 'Bayline mail team: the temporary TLS 1.0 rule for our address ended'], ['ERROR', 'Bayline_SMTP: EMAIL:CONNECTIVITY Received fatal alert: protocol_version']],
+    },
+    permanent: {
+      file: 'src/main/mule/global.xml',
+      where: 'Anypoint Studio: the Bayline_SMTP connection configuration, with a TLS context in global.xml',
+      lang: 'xml',
+      before: `<email:smtp-config name="Bayline_SMTP">
+  <email:smtp-connection host="\${bayline.smtp.host}" port="587"
+      user="\${bayline.smtp.user}" password="\${secure::bayline.smtp.password}">
+    <email:properties>
+      <email:property key="mail.smtp.starttls.enable" value="true"/>
+      <email:property key="mail.smtp.ssl.protocols" value="TLSv1"/>
+    </email:properties>
+  </email:smtp-connection>
+</email:smtp-config>`,
+      options: [
+        {
+          label: 'Remove the TLSv1 property and give the connection a TLS context that enables TLS 1.2 and 1.3',
+          ok: true,
+          note: 'The old property pinned the handshake to a protocol the relay no longer accepts. The tls:context lists the protocols the app may use, so it negotiates TLS 1.3 with this relay and TLS 1.2 with a partner that has no 1.3. The trust store keeps the certificate check on. STARTTLS stays on and a plain connection is never used.',
+          after: `<tls:context name="Bayline_TLS" enabledProtocols="TLSv1.2,TLSv1.3">
+  <tls:trust-store path="\${tls.truststore.path}"
+      password="\${secure::tls.truststore.password}" type="jks"/>
+</tls:context>
+
+<email:smtp-config name="Bayline_SMTP">
+  <email:smtp-connection host="\${bayline.smtp.host}" port="587"
+      user="\${bayline.smtp.user}" password="\${secure::bayline.smtp.password}"
+      tlsContext="Bayline_TLS">
+    <email:properties>
+      <email:property key="mail.smtp.starttls.enable" value="true"/>
+      <email:property key="mail.smtp.starttls.required" value="true"/>
+    </email:properties>
+  </email:smtp-connection>
+</email:smtp-config>`,
+        },
+        {
+          label: 'Set mail.smtp.ssl.trust to * so every certificate is accepted',
+          ok: false,
+          note: 'The failure is the protocol version, not the certificate, so the handshake still ends in the same alert. And * switches off the check of the relay certificate for every later connection.',
+          after: `<email:smtp-config name="Bayline_SMTP">
+  <email:smtp-connection host="\${bayline.smtp.host}" port="587"
+      user="\${bayline.smtp.user}" password="\${secure::bayline.smtp.password}">
+    <email:properties>
+      <email:property key="mail.smtp.starttls.enable" value="true"/>
+      <email:property key="mail.smtp.ssl.protocols" value="TLSv1"/>
+      <email:property key="mail.smtp.ssl.trust" value="*"/>
+    </email:properties>
+  </email:smtp-connection>
+</email:smtp-config>`,
+        },
+        {
+          label: 'Send on port 25 with no TLS',
+          ok: false,
+          note: 'The remittance advices carry bank details and are sent in clear text, and the relay of a partner does not take unencrypted mail from outside.',
+          after: `<email:smtp-config name="Bayline_SMTP">
+  <email:smtp-connection host="\${bayline.smtp.host}" port="25"
+      user="\${bayline.smtp.user}" password="\${secure::bayline.smtp.password}"/>
+</email:smtp-config>`,
+        },
+        {
+          label: 'Enable only TLS 1.3 in the context',
+          ok: false,
+          note: 'This relay takes it, but the next partner relay or a fallback relay that has TLS 1.2 only is refused the same way. Allowing 1.2 and 1.3 covers every current mail server.',
+          after: `<tls:context name="Bayline_TLS" enabledProtocols="TLSv1.3">
+  <tls:trust-store path="\${tls.truststore.path}"
+      password="\${secure::tls.truststore.password}" type="jks"/>
+</tls:context>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'remittance-mailFlow: 22:30, 655 remittance advices to mail'],
+      ['DEBUG', 'Bayline_SMTP: STARTTLS negotiated, protocol TLSv1.3, certificate smtp.bayline.example.com verified'],
+      ['INFO', 'remittance-mailFlow: 655 of 655 advices mailed, 0 refused'],
+    ],
+    cause: 'The connection forces mail.smtp.ssl.protocols to TLSv1, which was needed for an old relay years ago. The Bayline relay now accepts TLS 1.2 and 1.3 only, so the handshake ends with a protocol_version alert before the login.',
+    runbook: {
+      quick: 'Ask the partner mail team to allow the old protocol for our address for a few days, and mail the waiting advices.',
+      permanent: 'Remove the forced TLSv1 property and add a tls:context with enabledProtocols TLSv1.2,TLSv1.3 and a trust store to the SMTP connection, with STARTTLS required.',
+      where: ['src/main/mule/global.xml: Bayline_SMTP and the Bayline_TLS context', 'src/main/resources/config-prod.yaml: tls.truststore.*'],
+      prevent: ['Search every Mule app for pinned mail.*.ssl.protocols properties', 'Ask partners for their TLS change calendar and test the handshake from the worker before each change'],
+    },
+  },
 ]

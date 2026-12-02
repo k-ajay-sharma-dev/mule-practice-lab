@@ -610,4 +610,496 @@ export default [
       prevent: ['Alert on the dead letter queue depth and on the circuit breaker opening', 'Write a replay flow from the dead letter queue to the main queue, run by support with an approval'],
     },
   },
+
+  {
+    id: 'anypointmq-fifo-order-lost',
+    title: 'Shipment events arrive out of order on a FIFO queue',
+    severity: 'P2',
+    error: 'No error: status DELIVERED is applied before status IN_TRANSIT',
+    symptom: 'Some shipments show IN_TRANSIT after they were delivered. Customers get a delivered mail, then an in transit mail.',
+    story:
+      'Bayline Carriers sends shipment status events to Brightmart through bayline-events-publisher, which publishes to shipments.fifo. shipments-mq-consumer runs on 2 replicas and updates the order tracking page. The queue is FIFO, yet 120 shipments a day end with an old status. The publisher sets a new messageGroupId for every message.',
+    app: 'bayline-events-publisher',
+    flow: {
+      name: 'bayline-eventsFlow',
+      steps: [
+        ['src', 'HTTP Listener', 'POST /events from Bayline Carriers'],
+        ['map', 'Transform Message', 'event to tracking JSON'],
+        ['pub', 'Anypoint MQ Publish', 'shipments.fifo, messageGroupId is a new uuid()'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'HTTP Listener', 'POST /events from Bayline Carriers'],
+        ['map', 'Transform Message', 'event to tracking JSON'],
+        ['pub', 'Anypoint MQ Publish', 'shipments.fifo, messageGroupId is the shipment number'],
+      ],
+    },
+    failAt: 'pub',
+    metrics: [
+      { id: 'stale', label: 'Shipments with an old status', start: 120, broken: 4, patched: -6, fixed: -6 },
+      { id: 'mails', label: 'Wrong status mails to customers per hour', start: 35, broken: 2, patched: -3, fixed: -3 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'replica-0 shipments-consumeFlow: shipment BC-{n} status IN_TRANSIT applied'],
+        ['INFO', 'replica-1 shipments-consumeFlow: shipment BC-{n} status DELIVERED applied'],
+      ],
+      broken: [
+        ['INFO', 'bayline-eventsFlow: shipment BC-{n} event IN_TRANSIT published, messageGroupId 5c1e0a77'],
+        ['INFO', 'bayline-eventsFlow: shipment BC-{n} event DELIVERED published, messageGroupId a93d41f0'],
+        ['WARN', 'replica-1 shipments-consumeFlow: shipment BC-{n} event IN_TRANSIT applied after DELIVERED'],
+      ],
+      patched: [['INFO', 'shipments-replay: shipment BC-{n} status DELIVERED set again from the carrier history']],
+      fixed: [['INFO', 'replica-0 shipments-consumeFlow: shipment BC-{n} events applied in order']],
+    },
+    evidence: [
+      { title: 'Events of shipment BC-70231 in the carrier history', text: '02:11:04 PICKED_UP\n02:40:18 IN_TRANSIT\n03:02:51 DELIVERED' },
+      { title: 'Tracking page audit for BC-70231', text: '02:11:05 PICKED_UP applied by replica-0\n03:02:52 DELIVERED applied by replica-1\n03:02:53 IN_TRANSIT applied by replica-0' },
+      { title: 'The publish in bayline-events.xml', text: '<anypoint-mq:publish config-ref="Anypoint_MQ"\n    destination="shipments.fifo"\n    messageGroupId="#[uuid()]">\n  <anypoint-mq:body>#[payload]</anypoint-mq:body>\n</anypoint-mq:publish>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Set the status again for the 120 shipments from the carrier history, in event order', ok: true, note: 'The tracking page shows the right status again. The publisher still gives every message its own group, so the next busy night mixes up events again.', log: [['INFO', 'shipments-replay: 120 shipments read from the carrier history'], ['INFO', 'shipments-replay: last status set for each']] },
+        { label: 'Restart shipments-mq-consumer', ok: false, note: 'The wrong order is set when the messages are published, not when they are read. A restart changes nothing, and the old statuses stay.' },
+        { label: 'Purge shipments.fifo', ok: false, note: 'Purging deletes events that were not read yet, so more shipments end with no status at all.' },
+      ],
+      relapse: 8,
+      back: [['INFO', 'bayline-eventsFlow: shipment BC-{n} event IN_TRANSIT published, messageGroupId 0b7d22c9'], ['INFO', 'bayline-eventsFlow: shipment BC-{n} event DELIVERED published, messageGroupId e41f9a13'], ['WARN', 'Old statuses are back: every message is still its own group.']],
+    },
+    permanent: {
+      file: 'src/main/mule/bayline-events.xml',
+      where: 'Anypoint Studio: the publish step of bayline-eventsFlow',
+      lang: 'xml',
+      before: `<anypoint-mq:publish config-ref="Anypoint_MQ"
+    destination="shipments.fifo"
+    messageGroupId="#[uuid()]">
+  <anypoint-mq:body>#[payload]</anypoint-mq:body>
+</anypoint-mq:publish>`,
+      options: [
+        {
+          label: 'Use the shipment number as the messageGroupId',
+          ok: true,
+          note: 'A FIFO queue keeps the order inside one message group and gives a group to one consumer at a time. All events of one shipment now stay in order, while different shipments are still read by both replicas at the same time.',
+          after: `<anypoint-mq:publish config-ref="Anypoint_MQ"
+    destination="shipments.fifo"
+    messageGroupId="#[payload.shipmentNumber]">
+  <anypoint-mq:body>#[payload]</anypoint-mq:body>
+</anypoint-mq:publish>`,
+        },
+        {
+          label: 'Use one fixed messageGroupId for every message',
+          ok: false,
+          note: 'The order is kept, because the whole queue is one group. But only one message is in work at a time, so the 2 replicas give no gain and a busy night builds a backlog of hours.',
+          after: `<anypoint-mq:publish config-ref="Anypoint_MQ"
+    destination="shipments.fifo"
+    messageGroupId="bayline">
+  <anypoint-mq:body>#[payload]</anypoint-mq:body>
+</anypoint-mq:publish>`,
+        },
+        {
+          label: 'Sort the events by time inside the transform before the publish',
+          ok: false,
+          note: 'The transform sees one event at a time, so there is nothing to sort. Each event is still published as its own group and read in any order.',
+          after: `<ee:transform doc:name="Sort by time">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+(payload.events orderBy $.occurredAt)]]></ee:set-payload>
+  </ee:message>
+</ee:transform>
+<anypoint-mq:publish config-ref="Anypoint_MQ"
+    destination="shipments.fifo"
+    messageGroupId="#[uuid()]">
+  <anypoint-mq:body>#[payload]</anypoint-mq:body>
+</anypoint-mq:publish>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'bayline-eventsFlow: shipment BC-{n} events PICKED_UP, IN_TRANSIT, DELIVERED published, messageGroupId BC-{n}'],
+      ['INFO', 'replica-0 shipments-consumeFlow: shipment BC-{n} PICKED_UP and IN_TRANSIT applied'],
+      ['INFO', 'replica-1 shipments-consumeFlow: shipment BC-{n} DELIVERED applied after IN_TRANSIT, 0 old statuses'],
+    ],
+    cause: 'A FIFO queue only orders messages inside one message group. The publisher gave every message a new uuid() as its group, so each event was its own group and the 2 replicas read them at the same time. The order of one shipment was lost.',
+    runbook: {
+      quick: 'Set the last known status again for the affected shipments from the carrier history.',
+      permanent: 'Set messageGroupId to the business key whose order matters, here the shipment number. Pick a key with many values so groups still run in parallel.',
+      where: ['src/main/mule/bayline-events.xml: messageGroupId of anypoint-mq:publish'],
+      prevent: ['Keep the event time in the message and ignore an event older than the stored one', 'Test with 2 replicas and several events for one key, not one message at a time'],
+    },
+  },
+
+  {
+    id: 'anypointmq-publish-lost-after-commit',
+    title: 'Orders saved in the database never reach the queue',
+    severity: 'P1',
+    error: 'ANYPOINT-MQ:CONNECTIVITY: Connection timed out while publishing to orders-queue',
+    symptom: '48 orders exist in the order database but the warehouse never received them. Customers paid and nothing ships.',
+    story:
+      'The Brightmart order API saves each order in the database and then publishes it to orders-queue for the warehouse. At 14:10 the connection to Anypoint MQ timed out for 6 minutes. The API still answered 201 to the web shop, and 48 orders have a row and no message.',
+    app: 'orders-api',
+    flow: {
+      name: 'orders-createFlow',
+      steps: [
+        ['src', 'HTTP Listener', 'POST /orders'],
+        ['db', 'Database Insert', 'row in orders'],
+        ['pub', 'Anypoint MQ Publish', 'orders-queue'],
+      ],
+      handler: ['On Error Continue', 'ANY: logs the error, answers 201'],
+      after: [
+        ['src', 'HTTP Listener', 'POST /orders'],
+        ['db', 'Database Insert', 'rows in orders and order_outbox, one transaction'],
+        ['out', 'Scheduler', 'every 10 seconds, reads order_outbox rows with status NEW'],
+        ['pub', 'Anypoint MQ Publish', 'orders-queue, then status SENT'],
+      ],
+    },
+    failAt: 'pub',
+    metrics: [
+      { id: 'missing', label: 'Orders saved without a message', start: 48, broken: 2, patched: -5, fixed: -5 },
+      { id: 'paid', label: 'Paid orders not shipping', start: 48, broken: 2, patched: -5, fixed: -5 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', 'orders-createFlow: ANYPOINT-MQ:CONNECTIVITY Connection timed out while publishing, order NW-{n}'],
+        ['INFO', 'orders-createFlow: order NW-{n} saved, answered 201'],
+      ],
+      broken: [
+        ['ERROR', 'orders-createFlow: ANYPOINT-MQ:CONNECTIVITY Connection timed out while publishing, order NW-{n}'],
+        ['INFO', 'orders-createFlow: order NW-{n} saved, answered 201'],
+      ],
+      patched: [['INFO', 'orders-replay: order NW-{n} published to orders-queue from the database']],
+      fixed: [['INFO', 'orders-outboxFlow: order NW-{n} published, row marked SENT']],
+    },
+    evidence: [
+      { title: 'Orders table against the warehouse, 14:10 to 14:16', text: 'Rows in orders: 211\nOrders received by the warehouse: 163\nMissing: 48' },
+      { title: 'The flow in orders-create.xml', text: '<flow name="orders-createFlow">\n  <http:listener config-ref="HTTP_Listener" path="/orders"/>\n  <db:insert config-ref="Orders_DB">\n    <db:sql>INSERT INTO orders (order_id, body) VALUES (:id, :body)</db:sql>\n  </db:insert>\n  <anypoint-mq:publish config-ref="Anypoint_MQ" destination="orders-queue"/>\n  <error-handler>\n    <on-error-continue type="ANY">\n      <logger level="ERROR" message="#[error.description]"/>\n    </on-error-continue>\n  </error-handler>\n</flow>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Select the 48 orders with no warehouse record and publish them again by hand', ok: true, note: 'The orders reach the warehouse. Check the warehouse first for any that did get in. The next time the queue is unreachable the same thing happens.', log: [['INFO', 'orders-replay: 48 order ids read from the database'], ['INFO', 'orders-replay: publishing to orders-queue']] },
+        { label: 'Restart orders-api', ok: false, note: 'The messages were never published, and the app keeps no copy of them. A restart brings nothing back.' },
+        { label: 'Raise the Anypoint MQ connection timeout to 60 seconds', ok: false, note: 'A 6 minute outage still outlasts it, and the customer waits a minute for each answer.' },
+      ],
+      relapse: 10,
+      back: [['ERROR', 'orders-createFlow: ANYPOINT-MQ:CONNECTIVITY Connection timed out while publishing, order NW-{n}'], ['INFO', 'orders-createFlow: order NW-{n} saved, answered 201'], ['WARN', 'Saved orders have no message again: the row and the message are separate steps.']],
+    },
+    permanent: {
+      file: 'src/main/mule/orders-create.xml',
+      where: 'Anypoint Studio: orders-createFlow and a new orders-outboxFlow',
+      lang: 'xml',
+      before: `<db:insert config-ref="Orders_DB">
+  <db:sql>INSERT INTO orders (order_id, body) VALUES (:id, :body)</db:sql>
+</db:insert>
+<anypoint-mq:publish config-ref="Anypoint_MQ" destination="orders-queue"/>
+<error-handler>
+  <on-error-continue type="ANY">
+    <logger level="ERROR" message="#[error.description]"/>
+  </on-error-continue>
+</error-handler>`,
+      options: [
+        {
+          label: 'Save an outbox row with the order and publish from the outbox',
+          ok: true,
+          note: 'The order and its outbox row are saved in one transaction, so both exist or neither does. A scheduled flow publishes the NEW rows and marks them SENT only after the publish worked, so an outage only delays the orders. A crash between publish and update sends a message twice, so the warehouse flow must check the order id.',
+          after: `<try transactionalAction="ALWAYS_BEGIN">
+  <db:insert config-ref="Orders_DB">
+    <db:sql>INSERT INTO orders (order_id, body) VALUES (:id, :body)</db:sql>
+    <db:input-parameters>#[{id: payload.orderId, body: write(payload, 'application/json')}]</db:input-parameters>
+  </db:insert>
+  <db:insert config-ref="Orders_DB">
+    <db:sql>INSERT INTO order_outbox (order_id, status) VALUES (:id, 'NEW')</db:sql>
+    <db:input-parameters>#[{id: payload.orderId}]</db:input-parameters>
+  </db:insert>
+</try>
+
+<flow name="orders-outboxFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <fixed-frequency frequency="10" timeUnit="SECONDS"/>
+    </scheduling-strategy>
+  </scheduler>
+  <db:select config-ref="Orders_DB">
+    <db:sql>SELECT TOP 100 o.order_id, o.body FROM order_outbox x JOIN orders o ON o.order_id = x.order_id WHERE x.status = 'NEW' ORDER BY x.id</db:sql>
+  </db:select>
+  <foreach>
+    <set-variable variableName="orderId" value="#[payload.order_id]"/>
+    <anypoint-mq:publish config-ref="Anypoint_MQ" destination="orders-queue">
+      <anypoint-mq:body>#[payload.body]</anypoint-mq:body>
+    </anypoint-mq:publish>
+    <db:update config-ref="Orders_DB">
+      <db:sql>UPDATE order_outbox SET status = 'SENT' WHERE order_id = :id</db:sql>
+      <db:input-parameters>#[{id: vars.orderId}]</db:input-parameters>
+    </db:update>
+  </foreach>
+</flow>`,
+        },
+        {
+          label: 'Publish first and save the order after the publish worked',
+          ok: false,
+          note: 'A failed publish now stops the order, which is honest. But a failed database insert after a good publish sends the warehouse an order that does not exist in the database, and the same gap is back in the other direction.',
+          after: `<anypoint-mq:publish config-ref="Anypoint_MQ" destination="orders-queue"/>
+<db:insert config-ref="Orders_DB">
+  <db:sql>INSERT INTO orders (order_id, body) VALUES (:id, :body)</db:sql>
+</db:insert>`,
+        },
+        {
+          label: 'Wrap the publish in until-successful, 5 retries 5 seconds apart',
+          ok: false,
+          note: 'Retries last 25 seconds, and a 6 minute outage is longer. The retries also run in the memory of the app, so a restart in the middle loses the orders that were waiting.',
+          after: `<db:insert config-ref="Orders_DB">
+  <db:sql>INSERT INTO orders (order_id, body) VALUES (:id, :body)</db:sql>
+</db:insert>
+<until-successful maxRetries="5" millisBetweenRetries="5000">
+  <anypoint-mq:publish config-ref="Anypoint_MQ" destination="orders-queue"/>
+</until-successful>
+<error-handler>
+  <on-error-continue type="ANY">
+    <logger level="ERROR" message="#[error.description]"/>
+  </on-error-continue>
+</error-handler>`,
+        },
+      ],
+    },
+    retest: [
+      ['ERROR', 'orders-outboxFlow: ANYPOINT-MQ:CONNECTIVITY Connection timed out, order NW-{n} stays NEW'],
+      ['INFO', 'orders-createFlow: 6 minutes of orders saved with an outbox row, answered 201'],
+      ['INFO', 'orders-outboxFlow: Anypoint MQ reachable, 211 orders published and marked SENT'],
+      ['INFO', 'orders-consumeFlow: 211 orders posted to the warehouse, 0 missing'],
+    ],
+    cause: 'Saving the order and publishing the message are two separate steps with no shared transaction. When the publish failed, On Error Continue hid the error and the API answered 201. The order was saved and nothing kept track that its message was missing.',
+    runbook: {
+      quick: 'Find orders with no warehouse record and publish them again from the database, after checking which ones the warehouse has.',
+      permanent: 'Use an outbox: save the order and an outbox row in one transaction, publish from the outbox in a scheduled flow, and mark the row SENT only after the publish worked. Make the consumer check the order id.',
+      where: ['src/main/mule/orders-create.xml: try scope with two inserts and the new orders-outboxFlow', 'Database: table order_outbox with an index on status'],
+      prevent: ['Alert when an outbox row stays NEW for more than 5 minutes', 'Never end a failed publish with On Error Continue'],
+    },
+  },
+
+  {
+    id: 'anypointmq-ttl-expired-prices',
+    title: 'Price updates expire while the consumer is stopped',
+    severity: 'P2',
+    error: 'No error: messages expired in price-queue after 1 hour',
+    symptom: 'After a weekend freeze the web shop shows old prices for 1,800 products. The price queue is empty and nothing failed.',
+    story:
+      'Brightmart publishes price changes to price-queue and the web shop consumer applies them. On Friday evening the consumer was stopped for a 3 hour change freeze. When it started again the queue was empty, because price-queue has a default message TTL of 1 hour and the updates of that period had expired.',
+    app: 'webshop-price-consumer',
+    flow: {
+      name: 'price-consumeFlow',
+      steps: [
+        ['src', 'Anypoint MQ Subscriber', 'price-queue, MANUAL'],
+        ['map', 'Transform Message', 'price change to shop JSON'],
+        ['shop', 'HTTP Request', 'PUT /products/{id}/price'],
+        ['ack', 'Anypoint MQ Ack', 'after 200'],
+      ],
+      handler: ['On Error Propagate', 'Anypoint MQ Nack'],
+    },
+    failAt: 'src',
+    metrics: [
+      { id: 'old', label: 'Products with an old price on the web shop', start: 1800, broken: 30, patched: -400, fixed: -400 },
+      { id: 'expired', label: 'Messages expired in the last 24 hours', start: 1800, broken: 20, patched: -300, fixed: -300 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'price-consumeFlow: subscriber started, price-queue has 0 messages'],
+        ['WARN', 'Anypoint MQ: 1800 messages in price-queue expired (TTL 3600000 ms)'],
+      ],
+      broken: [
+        ['WARN', 'Anypoint MQ: message {id} in price-queue expired (TTL 3600000 ms), age 1 h'],
+        ['INFO', 'price-consumeFlow: price of product P-{n} updated'],
+      ],
+      patched: [['INFO', 'price-replay: price of product P-{n} read from the price list and published']],
+      fixed: [['INFO', 'price-consumeFlow: price of product P-{n} updated, version {n}']],
+    },
+    evidence: [
+      { title: 'Anypoint MQ: price-queue settings', text: 'Type: Standard\nDefault TTL: 1 hour\nDefault lock TTL: 2 minutes\nDead letter queue: price-dlq\nMax deliveries: 5' },
+      { title: 'Queue activity Friday', text: '18:00 consumer stopped\n18:00 to 21:00 published 2,950 price changes\n21:05 consumer started, messages in queue 1,150\nExpired: 1,800' },
+    ],
+    quick: {
+      options: [
+        { label: 'Publish the current price list again for the products that changed in the freeze', ok: true, note: 'The web shop gets the right prices again. The next stop of the consumer longer than 1 hour loses updates again.', log: [['INFO', 'price-replay: 1,800 products read from the price list'], ['INFO', 'price-replay: publishing to price-queue']] },
+        { label: 'Restart webshop-price-consumer', ok: false, note: 'The expired messages were deleted by Anypoint MQ. There is nothing left to read, and the prices stay old.' },
+        { label: 'Look in price-dlq for the missing updates', ok: false, note: 'A message only moves to the dead letter queue after failed deliveries. These expired while they waited, so they were never delivered.' },
+      ],
+      relapse: 10,
+      back: [['INFO', 'price-consumeFlow: subscriber stopped for the monthly patch'], ['WARN', 'Anypoint MQ: 940 messages in price-queue expired (TTL 3600000 ms)'], ['WARN', 'Prices are old again: the TTL is still shorter than a stop of the consumer.']],
+    },
+    permanent: {
+      file: 'mq-config/price-queue.json',
+      where: 'Anypoint MQ: the settings of price-queue, kept in the repository and applied by the pipeline through the MQ Admin API',
+      lang: 'json',
+      before: `{
+  "queueId": "price-queue",
+  "fifo": false,
+  "encrypted": true,
+  "defaultTtl": 3600000,
+  "defaultLockTtl": 120000,
+  "deadLetterQueueId": "price-dlq",
+  "maxDeliveries": 5
+}`,
+      options: [
+        {
+          label: 'Set the default TTL to 3 days, longer than any planned stop and a weekend',
+          ok: true,
+          note: 'Updates now wait up to 3 days for a stopped consumer. Keep a version or a change time in each message and let the consumer ignore a price older than the one stored, so a late message never overwrites a newer price.',
+          after: `{
+  "queueId": "price-queue",
+  "fifo": false,
+  "encrypted": true,
+  "defaultTtl": 259200000,
+  "defaultLockTtl": 120000,
+  "deadLetterQueueId": "price-dlq",
+  "maxDeliveries": 5
+}`,
+        },
+        {
+          label: 'Raise the default lock TTL to 3 hours',
+          ok: false,
+          note: 'The lock only protects a message while a consumer holds it. It does not change how long a waiting message lives, so the updates still expire after 1 hour.',
+          after: `{
+  "queueId": "price-queue",
+  "fifo": false,
+  "encrypted": true,
+  "defaultTtl": 3600000,
+  "defaultLockTtl": 10800000,
+  "deadLetterQueueId": "price-dlq",
+  "maxDeliveries": 5
+}`,
+        },
+        {
+          label: 'Raise maxDeliveries to 50',
+          ok: false,
+          note: 'Max deliveries counts failed tries. The messages were not delivered at all while they waited, so the limit never mattered, and a real bad message now loops 50 times.',
+          after: `{
+  "queueId": "price-queue",
+  "fifo": false,
+  "encrypted": true,
+  "defaultTtl": 3600000,
+  "defaultLockTtl": 120000,
+  "deadLetterQueueId": "price-dlq",
+  "maxDeliveries": 50
+}`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'price-consumeFlow: subscriber stopped for the change freeze, 3 hours'],
+      ['INFO', 'Anypoint MQ: price-queue holds 2,950 messages, oldest age 2 h 58 min, 0 expired'],
+      ['INFO', 'price-consumeFlow: subscriber started, 2,950 price changes applied, older versions skipped'],
+    ],
+    cause: 'A message that is not read before its TTL ends is deleted by Anypoint MQ, with no error and no dead letter. The queue kept price changes for 1 hour, and the consumer was stopped for 3 hours, so 1,800 updates expired.',
+    runbook: {
+      quick: 'Publish the current prices again for the products that changed while the consumer was stopped.',
+      permanent: 'Set the TTL from the longest stop you accept, plus margin. Put a version in each message and ignore older ones, so a long TTL is safe.',
+      where: ['mq-config/price-queue.json: defaultTtl', 'src/main/mule/price-consume.xml: skip a price with an older version than the stored one'],
+      prevent: ['Alert on the oldest message age in the queue, well below the TTL', 'Plan a consumer stop with the TTL in mind, and run a full price sync after a long one'],
+    },
+  },
+
+  {
+    id: 'anypointmq-exchange-missing-binding',
+    title: 'New loyalty queue gets no messages from the exchange',
+    severity: 'P3',
+    error: 'No error: loyalty-queue stays at 0 messages',
+    symptom: 'Customers have not received loyalty points for 2 days. The loyalty consumer is running and its queue is empty.',
+    story:
+      'Brightmart publishes an event for every placed order to the exchange order-events. inventory-queue and billing-queue are bound to it and work. Two days ago the loyalty team created loyalty-queue and started loyalty-mq-consumer. The consumer shows no error and has received nothing. 5,400 orders have no points.',
+    app: 'loyalty-mq-consumer',
+    flow: {
+      name: 'loyalty-consumeFlow',
+      steps: [
+        ['src', 'Anypoint MQ Subscriber', 'loyalty-queue, MANUAL'],
+        ['map', 'Transform Message', 'order event to points request'],
+        ['pts', 'HTTP Request', 'POST /points on the loyalty API'],
+        ['ack', 'Anypoint MQ Ack', 'after 201'],
+      ],
+      handler: ['On Error Propagate', 'Anypoint MQ Nack'],
+    },
+    failAt: 'src',
+    metrics: [
+      { id: 'missing', label: 'Orders without loyalty points', start: 5400, broken: 80, patched: -1500, fixed: -1500 },
+      { id: 'waiting', label: 'Messages in loyalty-queue', start: 0, broken: 0, patched: 0, fixed: 0, retest: 40 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'loyalty-consumeFlow: subscriber started, loyalty-queue has 0 messages'],
+        ['DEBUG', 'loyalty-consumeFlow: no message received in the last 60 s'],
+      ],
+      broken: [
+        ['DEBUG', 'loyalty-consumeFlow: no message received in the last 60 s'],
+        ['INFO', 'orders-eventFlow: order NW-{n} event published to order-events'],
+      ],
+      patched: [['INFO', 'loyalty-replay: order NW-{n} points of 120 added from the order export']],
+      fixed: [['INFO', 'loyalty-consumeFlow: order NW-{n} points added, loyalty API returned 201']],
+    },
+    evidence: [
+      { title: 'Anypoint MQ: exchange order-events', text: 'Messages published last hour: 210\nBindings:\n  inventory-queue  received 210\n  billing-queue    received 210' },
+      { title: 'Anypoint MQ: loyalty-queue', text: 'Messages in queue: 0\nMessages received last hour: 0\nBound to: no exchange' },
+    ],
+    quick: {
+      options: [
+        { label: 'Load the last 2 days of orders from the order export and add the points through the loyalty API', ok: true, note: 'The customers get their points. Check the loyalty API for orders it already has. The next queue that someone creates for the exchange has the same gap.', log: [['INFO', 'loyalty-replay: 5,400 orders read from the order export'], ['INFO', 'loyalty-replay: posting to /points']] },
+        { label: 'Restart loyalty-mq-consumer', ok: false, note: 'The app reads the queue correctly and the queue is empty. Nothing arrives because nothing is routed to it.' },
+        { label: 'Point the loyalty subscriber at inventory-queue', ok: false, note: 'The subscriber then competes with the inventory consumer for the same messages. Each order goes to one of them, so inventory misses orders and loyalty gets half.' },
+      ],
+      relapse: 8,
+      back: [['INFO', 'Loyalty team: loyalty-queue-v2 created for the new tier program'], ['DEBUG', 'loyalty-consumeFlow: no message received in the last 60 s'], ['WARN', 'The new queue is empty too: it is not bound to the exchange.']],
+    },
+    permanent: {
+      file: 'mq-config/order-events-exchange.json',
+      where: 'Anypoint MQ: the settings of the exchange order-events, kept in the repository and applied by the pipeline through the MQ Admin API',
+      lang: 'json',
+      before: `{
+  "exchangeId": "order-events",
+  "encrypted": true,
+  "bindings": [
+    { "queueId": "inventory-queue" },
+    { "queueId": "billing-queue" }
+  ]
+}`,
+      options: [
+        {
+          label: 'Bind loyalty-queue to the exchange',
+          ok: true,
+          note: 'The exchange copies every message to each bound queue, so loyalty-queue now gets its own copy of each order event and the other queues are not touched. Keep the bindings in the repository so a new queue is added by a reviewed change.',
+          after: `{
+  "exchangeId": "order-events",
+  "encrypted": true,
+  "bindings": [
+    { "queueId": "inventory-queue" },
+    { "queueId": "billing-queue" },
+    { "queueId": "loyalty-queue" }
+  ]
+}`,
+        },
+        {
+          label: 'Change the loyalty subscriber destination to order-events',
+          ok: false,
+          note: 'A subscriber reads from a queue, not from an exchange. An exchange keeps no messages, it only routes them, so the subscriber fails to start on that destination.',
+          after: `<anypoint-mq:subscriber config-ref="Anypoint_MQ"
+    destination="order-events" acknowledgementMode="MANUAL"/>`,
+        },
+        {
+          label: 'Publish every order event twice, once to the exchange and once to loyalty-queue',
+          ok: false,
+          note: 'Loyalty gets its messages, but the publisher now knows every consumer. The next team has to change the publisher again, and a failed second publish leaves the two copies different.',
+          after: `<anypoint-mq:publish config-ref="Anypoint_MQ" destination="order-events"/>
+<anypoint-mq:publish config-ref="Anypoint_MQ" destination="loyalty-queue"/>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'orders-eventFlow: order NW-{n} event published to order-events'],
+      ['INFO', 'Anypoint MQ: order-events delivered to inventory-queue, billing-queue and loyalty-queue'],
+      ['INFO', 'loyalty-consumeFlow: order NW-{n} points added, loyalty API returned 201, 40 messages read'],
+    ],
+    cause: 'An exchange only copies a message to the queues bound to it. loyalty-queue was created and read by a consumer, but nobody bound it to order-events, so no message was routed to it. Publishing worked and nothing reported an error.',
+    runbook: {
+      quick: 'Add the missed points from the order export through the loyalty API, after checking which orders already have them.',
+      permanent: 'Add the queue to the bindings of the exchange. Keep exchange bindings in the repository and apply them from the pipeline, together with the queue settings.',
+      where: ['mq-config/order-events-exchange.json: bindings', 'Anypoint MQ console: Destinations, order-events, Bindings'],
+      prevent: ['Alert on a queue that received no message for an hour while its exchange did', 'Add the binding to the checklist for every new queue'],
+    },
+  },
 ]

@@ -620,4 +620,522 @@ resource euLabel 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules@202
       prevent: ['Never change filters in the portal: change them in the template', 'A test message per region after each deploy, checked against each subscription'],
     },
   },
+
+  {
+    id: 'servicebus-session-order',
+    title: 'Updates of one customer are applied out of order',
+    severity: 'P2',
+    error: 'No error: update 3 of customer C-{n} is applied before update 2, and update 2 then overwrites it',
+    symptom: 'Customer records show an old address or an old status. Each update arrived in the right order, but the CRM applied them in another order.',
+    story:
+      'Brightmart publishes every change to a customer account to the queue customer-updates: address first, then phone, then the blocked flag. crm-sb-consumer runs on 2 workers with 8 concurrent calls each, so 16 messages are in work at once. When two updates of one customer are taken together, the slower one finishes last and wins. 140 customers now have stale data, and 12 blocked customers are shown as active.',
+    app: 'crm-sb-consumer',
+    flow: {
+      name: 'customer-updatesFlow',
+      steps: [
+        ['src', 'Azure Service Bus Message Listener', 'queue customer-updates, 2 workers, 8 concurrent calls'],
+        ['map', 'Transform Message', 'update to CRM change'],
+        ['crm', 'HTTP Request', 'PUT /crm/customers/{id}'],
+        ['done', 'Azure Service Bus Complete', 'lock token of the message'],
+      ],
+      handler: ['On Error Propagate', 'ANY: abandon'],
+    },
+    failAt: 'crm',
+    metrics: [
+      { id: 'stale', label: 'Customers with stale data in the CRM', start: 140, broken: 3, patched: -12, fixed: -12 },
+      { id: 'blocked', label: 'Blocked customers shown as active', start: 12, broken: 0.5, patched: -2, fixed: -2 },
+    ],
+    logs: {
+      start: [['WARN', 'customer-updatesFlow: customer C-{n} update seq 2 finished after update seq 3, CRM kept seq 2']],
+      broken: [
+        ['INFO', 'customer-updatesFlow: customer C-{n} update seq 2 received on worker 1'],
+        ['INFO', 'customer-updatesFlow: customer C-{n} update seq 3 received on worker 2'],
+        ['WARN', 'customer-updatesFlow: customer C-{n} update seq 2 finished after update seq 3, CRM kept seq 2'],
+      ],
+      patched: [['INFO', 'crm-resync: customer C-{n} rebuilt from the customer master']],
+      fixed: [['INFO', 'customer-updatesFlow: customer C-{n} update seq {n} applied in order']],
+    },
+    evidence: [
+      { title: 'Queue customer-updates: messages of customer C-20417', text: 'seq 1  address     enqueued 02:10:01.220\nseq 2  phone       enqueued 02:10:01.640\nseq 3  blocked     enqueued 02:10:02.015' },
+      { title: 'CRM audit trail of C-20417', text: '02:10:02.380 seq 1 applied\n02:10:02.790 seq 3 applied (blocked = true)\n02:10:03.410 seq 2 applied (blocked = false restored from old record)' },
+      { title: 'infra/servicebus.bicep', text: 'resource updatesQueue ... name: \'customer-updates\'\n  requiresSession: false' },
+    ],
+    quick: {
+      options: [
+        { label: 'Rebuild the 140 customers in the CRM from the customer master', ok: true, note: 'The CRM matches the master again and the 12 blocked customers are blocked. The next two updates taken together can swap again.', log: [['INFO', 'crm-resync: 140 customers rebuilt from the customer master'], ['INFO', 'CRM: 12 customers set to blocked']] },
+        { label: 'Stop one of the two workers', ok: false, note: 'The other worker still takes 8 messages at once, and two updates of one customer can still be in work together.' },
+        { label: 'Restart crm-sb-consumer', ok: false, note: 'Order is not kept by a restart. The same workers read the same queue with the same concurrency.' },
+      ],
+      relapse: 8,
+      back: [['WARN', 'customer-updatesFlow: customer C-{n} update seq 2 finished after update seq 3, CRM kept seq 2'], ['WARN', 'Updates of one customer are applied out of order again.']],
+    },
+    permanent: {
+      file: 'infra/servicebus.bicep',
+      where: 'The Bicep template of the Service Bus namespace: the customer-updates queue',
+      lang: 'bicep',
+      before: `resource updatesQueue 'Microsoft.ServiceBus/namespaces/queues@2022-10-01-preview' = {
+  parent: sbNamespace
+  name: 'customer-updates'
+  properties: {
+    lockDuration: 'PT1M'
+    maxDeliveryCount: 10
+    requiresSession: false
+  }
+}`,
+      options: [
+        {
+          label: 'Make the queue session enabled and send each message with the customer id as the session id',
+          ok: true,
+          note: 'A session is locked by one receiver at a time and its messages come in the order they were sent. Different customers still run in parallel on all workers, but the updates of one customer are handled one after the other. The publisher sets sessionId to the customer id and the listener is set to read sessions.',
+          after: `resource updatesQueue 'Microsoft.ServiceBus/namespaces/queues@2022-10-01-preview' = {
+  parent: sbNamespace
+  name: 'customer-updates'
+  properties: {
+    lockDuration: 'PT1M'
+    maxDeliveryCount: 10
+    requiresSession: true
+  }
+}`,
+        },
+        {
+          label: 'Turn off partitioning on the queue',
+          ok: false,
+          note: 'A queue without partitions keeps the order of the log, but competing receivers still take several messages together. The order of finishing is not the order of sending.',
+          after: `resource updatesQueue 'Microsoft.ServiceBus/namespaces/queues@2022-10-01-preview' = {
+  parent: sbNamespace
+  name: 'customer-updates'
+  properties: {
+    lockDuration: 'PT1M'
+    maxDeliveryCount: 10
+    enablePartitioning: false
+    requiresSession: false
+  }
+}`,
+        },
+        {
+          label: 'Turn on duplicate detection for the queue',
+          ok: false,
+          note: 'Duplicate detection drops a second copy of the same message id. The three updates are three different messages, so nothing is dropped and the order is not changed.',
+          after: `resource updatesQueue 'Microsoft.ServiceBus/namespaces/queues@2022-10-01-preview' = {
+  parent: sbNamespace
+  name: 'customer-updates'
+  properties: {
+    lockDuration: 'PT1M'
+    maxDeliveryCount: 10
+    requiresSession: false
+    requiresDuplicateDetection: true
+    duplicateDetectionHistoryTimeWindow: 'PT10M'
+  }
+}`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'customer-updatesFlow: session C-{n} locked by worker 1, 3 updates in the queue'],
+      ['DEBUG', 'customer-updatesFlow: worker 2 reads other sessions, C-{n} waits for its lock'],
+      ['INFO', 'customer-updatesFlow: customer C-{n} updates seq 1, 2 and 3 applied in order'],
+    ],
+    cause: 'Several receivers on one queue take messages in parallel, so the order of finishing is not the order of sending. Without sessions nothing ties the updates of one customer to one receiver, and a slower earlier update overwrote a later one.',
+    runbook: {
+      quick: 'Rebuild the affected records in the target from the source of truth.',
+      permanent: 'Use a session enabled queue and send the business key (the customer id) as the session id, and read it with a session listener. Keep updates idempotent with a version or sequence number.',
+      where: ['infra/servicebus.bicep: requiresSession on the customer-updates queue', 'The publisher: sessionId from the customer id', 'The listener in crm-sb.xml: read sessions'],
+      prevent: ['Send a sequence number with each update and refuse an older one in the CRM', 'Test two updates of one customer sent together before a go live'],
+    },
+  },
+
+  {
+    id: 'servicebus-message-too-large',
+    title: 'Large orders are refused as too big for the queue',
+    severity: 'P2',
+    error: 'MessageSizeExceededException: The received message (delivery-id:0, size:312450 bytes) exceeds the limit (262144 bytes) currently allowed on the link.',
+    symptom: 'Orders with many lines are never sent. The publisher fails with a size error, retries, and the order does not reach the warehouse.',
+    story:
+      'Brightmart packs an order into a JSON message and sends it to the queue fulfilment. Most orders are 4 KB. Wholesale orders of 2,000 lines are about 300 KB. The namespace is on the Standard tier, where a message can be 256 KB at most, so every wholesale order fails on the send. Since Monday 64 wholesale orders have not reached the warehouse.',
+    app: 'fulfilment-sb-publisher',
+    flow: {
+      name: 'fulfilment-publishFlow',
+      steps: [
+        ['src', 'Database Listener', 'confirmed orders'],
+        ['map', 'Transform Message', 'order to JSON'],
+        ['send', 'Azure Service Bus Send', 'queue fulfilment, whole order as the body'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Database Listener', 'confirmed orders'],
+        ['map', 'Transform Message', 'order to JSON'],
+        ['store', 'HTTP Request', 'PUT the order to the claims container'],
+        ['send', 'Azure Service Bus Send', 'queue fulfilment, small message with the claim reference'],
+      ],
+    },
+    failAt: 'send',
+    metrics: [
+      { id: 'stuck', label: 'Wholesale orders not sent', start: 64, broken: 2, patched: -8, fixed: -8 },
+      { id: 'late', label: 'Hours since the oldest one was confirmed', start: 48, broken: 0.25, patched: -4, fixed: -4 },
+    ],
+    logs: {
+      start: [['ERROR', 'fulfilment-publishFlow: MessageSizeExceededException, order PW-{n}, 312450 bytes, limit 262144']],
+      broken: [
+        ['INFO', 'fulfilment-publishFlow: order PW-{n}, 2,000 lines, 312450 bytes, send started'],
+        ['ERROR', 'fulfilment-publishFlow: MessageSizeExceededException, order PW-{n}, limit 262144'],
+      ],
+      patched: [['INFO', 'warehouse-manual: order PW-{n} keyed in by hand']],
+      fixed: [['INFO', 'fulfilment-publishFlow: order PW-{n} sent, 612 bytes']],
+    },
+    evidence: [
+      { title: 'Azure portal: namespace', text: 'Pricing tier: Standard\nMax message size: 256 KB' },
+      { title: 'Sizes of orders sent last week', text: 'under 10 KB: 41,200\n10 KB to 256 KB: 380\nover 256 KB: 64 (all refused)' },
+    ],
+    quick: {
+      options: [
+        { label: 'Send the 64 wholesale orders to the warehouse as a file and key them in by hand tonight', ok: true, note: 'The 64 orders reach the warehouse. The next wholesale order over 256 KB fails on the send again.', log: [['INFO', 'Brightmart: 64 wholesale orders sent to the warehouse as a file'], ['INFO', 'warehouse-manual: orders being keyed in']] },
+        { label: 'Restart fulfilment-sb-publisher', ok: false, note: 'The size limit is a rule of the Standard tier. The same 312450 byte message is refused after the restart.' },
+        { label: 'Raise maxSizeInMegabytes on the queue', ok: false, note: 'That setting is the total size of the queue, not the size of one message.' },
+      ],
+      relapse: 8,
+      back: [['ERROR', 'fulfilment-publishFlow: MessageSizeExceededException, order PW-{n}, limit 262144'], ['WARN', 'Wholesale orders are refused again.']],
+    },
+    permanent: {
+      file: 'src/main/mule/fulfilment-publish.xml',
+      where: 'Anypoint Studio: the flow fulfilment-publishFlow, before the send',
+      lang: 'xml',
+      before: `<flow name="fulfilment-publishFlow">
+  <db:listener config-ref="Orders_DB" table="CONFIRMED_ORDERS"/>
+  <ee:transform doc:name="Order to JSON"/>
+  <azure-service-bus-messaging:send-message config-ref="Service_Bus"
+      destinationName="fulfilment">
+    <azure-service-bus-messaging:body>#[payload]</azure-service-bus-messaging:body>
+  </azure-service-bus-messaging:send-message>
+</flow>`,
+      options: [
+        {
+          label: 'Store the order in a blob container and send a small message with its reference',
+          ok: true,
+          note: 'This is the claim check pattern. The order body goes to storage, where size is not a problem, and the queue carries only the order id and the blob path (about 600 bytes). The consumer reads the blob by that path. It works on any tier and for any order size.',
+          after: `<flow name="fulfilment-publishFlow">
+  <db:listener config-ref="Orders_DB" table="CONFIRMED_ORDERS"/>
+  <ee:transform doc:name="Order to JSON"/>
+  <set-variable variableName="claimPath" value="#['claims/' ++ payload.orderId ++ '.json']"/>
+  <http:request method="PUT" config-ref="Claims_Storage" path="#[vars.claimPath]"/>
+  <azure-service-bus-messaging:send-message config-ref="Service_Bus"
+      destinationName="fulfilment">
+    <azure-service-bus-messaging:body>#[output application/json --- { orderId: vars.orderId, claim: vars.claimPath }]</azure-service-bus-messaging:body>
+  </azure-service-bus-messaging:send-message>
+</flow>`,
+        },
+        {
+          label: 'Compress the body with gzip before the send',
+          ok: false,
+          note: 'Compression may bring some orders under 256 KB, but not all, and the limit comes back when orders grow or a product list is added. The design still depends on the size.',
+          after: `<flow name="fulfilment-publishFlow">
+  <db:listener config-ref="Orders_DB" table="CONFIRMED_ORDERS"/>
+  <ee:transform doc:name="Order to gzip JSON"/>
+  <azure-service-bus-messaging:send-message config-ref="Service_Bus"
+      destinationName="fulfilment">
+    <azure-service-bus-messaging:body>#[payload]</azure-service-bus-messaging:body>
+  </azure-service-bus-messaging:send-message>
+</flow>`,
+        },
+        {
+          label: 'Retry the send with until-successful',
+          ok: false,
+          note: 'The same message is the same size on every try. It fails 5 times in a row and the order is still not sent.',
+          after: `<flow name="fulfilment-publishFlow">
+  <db:listener config-ref="Orders_DB" table="CONFIRMED_ORDERS"/>
+  <ee:transform doc:name="Order to JSON"/>
+  <until-successful maxRetries="5" millisBetweenRetries="5000">
+    <azure-service-bus-messaging:send-message config-ref="Service_Bus"
+        destinationName="fulfilment">
+      <azure-service-bus-messaging:body>#[payload]</azure-service-bus-messaging:body>
+    </azure-service-bus-messaging:send-message>
+  </until-successful>
+</flow>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'fulfilment-publishFlow: order PW-{n}, 2,000 lines, 312450 bytes, stored at claims/PW-{n}.json'],
+      ['INFO', 'fulfilment-publishFlow: order PW-{n} sent, 612 bytes'],
+      ['INFO', 'fulfilment-consumer: order PW-{n} read from the claim and sent to the warehouse'],
+    ],
+    cause: 'A Standard tier namespace refuses any message over 256 KB. The flow put the whole order in the message body, so orders of 2,000 lines were too big and failed on every send, retried or not.',
+    runbook: {
+      quick: 'Move the refused orders to the target by another route and key them in.',
+      permanent: 'Use the claim check pattern: store large bodies in blob storage and send the reference. The consumer reads the body by its reference. Keep the message small whatever the tier.',
+      where: ['src/main/mule/fulfilment-publish.xml: store the body, then send orderId and claim', 'The consumer flow: read the blob by the claim before it processes the order'],
+      prevent: ['Alert on message size above 200 KB', 'Add a storage lifecycle rule that deletes claims after 30 days'],
+    },
+  },
+
+  {
+    id: 'servicebus-ttl-expired-lost',
+    title: 'Messages expire during a stop and are lost',
+    severity: 'P1',
+    error: 'No error: 830 messages expired in queue returns after 1 hour and were deleted',
+    symptom: 'After a night when the consumer was stopped, 830 return requests never arrived. The queue is empty and the dead letter queue is empty too.',
+    story:
+      'Brightmart sends return requests to the queue returns. The queue was created with a message time to live of 1 hour, so stale messages do not pile up. Last night a deploy left returns-sb-consumer stopped for 5 hours. Every message older than 1 hour expired. Dead lettering on expiration was off, so Service Bus deleted them with no trace and 830 refunds were never started.',
+    app: 'returns-sb-consumer',
+    flow: {
+      name: 'returnsFlow',
+      steps: [
+        ['src', 'Azure Service Bus Message Listener', 'queue returns'],
+        ['map', 'Transform Message', 'return to refund'],
+        ['refund', 'HTTP Request', 'POST /payments/refunds'],
+      ],
+      handler: ['On Error Propagate', 'ANY: abandon'],
+    },
+    failAt: 'src',
+    metrics: [
+      { id: 'lost', label: 'Return requests lost', start: 830, broken: 3, patched: -60, fixed: -60 },
+      { id: 'refunds', label: 'Customers waiting for a refund', start: 830, broken: 3, patched: -60, fixed: -60 },
+    ],
+    logs: {
+      start: [['WARN', 'returnsFlow: queue returns is empty after the restart, 830 messages missing']],
+      broken: [
+        ['INFO', 'returnsFlow: consumer stopped, messages waiting in returns'],
+        ['WARN', 'Service Bus: message RT-{n} older than PT1H removed from returns'],
+      ],
+      patched: [['INFO', 'returns-replay: return RT-{n} read from the shop table and sent again']],
+      fixed: [['INFO', 'returnsFlow: return RT-{n} refunded and completed']],
+    },
+    evidence: [
+      { title: 'Azure portal: queue returns', text: 'Active messages: 0\nDead-lettered messages: 0\nMessage time to live: 1 hour\nDead lettering on message expiration: Disabled' },
+      { title: 'infra/servicebus.bicep (returns)', text: 'defaultMessageTimeToLive: \'PT1H\'\ndeadLetteringOnMessageExpiration: false' },
+    ],
+    quick: {
+      options: [
+        { label: 'Read the return requests of last night from the shop table and send them to the queue again', ok: true, note: 'The 830 returns are sent again and the refunds start. The next long stop expires the new messages in the same way.', log: [['INFO', 'returns-replay: 830 return requests found in the shop table'], ['INFO', 'returns-replay: 830 messages sent to returns']] },
+        { label: 'Look for the messages in the dead letter queue', ok: false, note: 'Dead lettering on expiration is off, so an expired message is deleted and not moved anywhere.' },
+        { label: 'Restart returns-sb-consumer', ok: false, note: 'The consumer is running. The messages are not there to read because they expired.' },
+      ],
+      relapse: 10,
+      back: [['WARN', 'Service Bus: message RT-{n} older than PT1H removed from returns'], ['WARN', 'Return requests expire during a stop again.']],
+    },
+    permanent: {
+      file: 'infra/servicebus.bicep',
+      where: 'The Bicep template of the Service Bus namespace: the returns queue',
+      lang: 'bicep',
+      before: `resource returnsQueue 'Microsoft.ServiceBus/namespaces/queues@2022-10-01-preview' = {
+  parent: sbNamespace
+  name: 'returns'
+  properties: {
+    lockDuration: 'PT1M'
+    maxDeliveryCount: 10
+    defaultMessageTimeToLive: 'PT1H'
+    deadLetteringOnMessageExpiration: false
+  }
+}`,
+      options: [
+        {
+          label: 'Set a time to live of 14 days and dead letter the messages that still expire',
+          ok: true,
+          note: 'A return request is a business record, so it must live longer than the longest stop you can think of. 14 days covers a long outage. With deadLetteringOnMessageExpiration on, a message that does expire goes to the dead letter queue where it can be read, so nothing disappears.',
+          after: `resource returnsQueue 'Microsoft.ServiceBus/namespaces/queues@2022-10-01-preview' = {
+  parent: sbNamespace
+  name: 'returns'
+  properties: {
+    lockDuration: 'PT1M'
+    maxDeliveryCount: 10
+    defaultMessageTimeToLive: 'P14D'
+    deadLetteringOnMessageExpiration: true
+  }
+}`,
+        },
+        {
+          label: 'Raise the time to live to 14 days and keep dead lettering off',
+          ok: false,
+          note: 'This covers a long stop, but any message that still expires, for example after a longer outage, is deleted with no trace again.',
+          after: `resource returnsQueue 'Microsoft.ServiceBus/namespaces/queues@2022-10-01-preview' = {
+  parent: sbNamespace
+  name: 'returns'
+  properties: {
+    lockDuration: 'PT1M'
+    maxDeliveryCount: 10
+    defaultMessageTimeToLive: 'P14D'
+    deadLetteringOnMessageExpiration: false
+  }
+}`,
+        },
+        {
+          label: 'Raise maxDeliveryCount to 100',
+          ok: false,
+          note: 'Delivery count only counts tries by a receiver. The messages expired before any receiver took them, so the count never moved.',
+          after: `resource returnsQueue 'Microsoft.ServiceBus/namespaces/queues@2022-10-01-preview' = {
+  parent: sbNamespace
+  name: 'returns'
+  properties: {
+    lockDuration: 'PT1M'
+    maxDeliveryCount: 100
+    defaultMessageTimeToLive: 'PT1H'
+    deadLetteringOnMessageExpiration: false
+  }
+}`,
+        },
+      ],
+    },
+    retest: [
+      ['WARN', 'returns-sb-consumer stopped for 6 hours during a deploy, 410 messages waiting'],
+      ['INFO', 'Service Bus: 410 messages kept in returns, time to live P14D'],
+      ['INFO', 'returnsFlow: 410 returns refunded and completed after the restart'],
+    ],
+    cause: 'Messages have a time to live. When one runs out, Service Bus either deletes it or, if dead lettering on expiration is on, moves it to the dead letter queue. The queue had a 1 hour time to live and dead lettering off, so a 5 hour stop deleted 830 return requests.',
+    runbook: {
+      quick: 'Rebuild the lost messages from the source system and send them to the queue again.',
+      permanent: 'Set the time to live of a business queue above the longest stop you accept (days, not hours) and turn on deadLetteringOnMessageExpiration so an expired message can be read and resent.',
+      where: ['infra/servicebus.bicep: defaultMessageTimeToLive and deadLetteringOnMessageExpiration of the returns queue'],
+      prevent: ['Alert when the oldest message in a queue is older than half its time to live', 'Use a short time to live only for data that is useless after that time'],
+    },
+  },
+
+  {
+    id: 'servicebus-dlq-resubmit-loop',
+    title: 'The dead letter flow sends a bad order back for ever',
+    severity: 'P2',
+    error: 'HTTP:BAD_REQUEST unknown product code GX-4410 (order PW-61022, resubmit 41)',
+    symptom: 'The same 38 orders fail, are dead lettered, and are sent back to the queue again and again. The ERP error log grows by thousands of lines a day.',
+    story:
+      'Brightmart added a flow orders-dlqFlow that reads orders/$DeadLetterQueue and sends each message back to the queue orders, so a failed order gets another chance. It works for short ERP outages. Last week 38 orders with a product code that does not exist in the ERP were dead lettered. The flow sent them back, each failed 10 times, was dead lettered, and was sent back again. Some orders are now at resubmit 40.',
+    app: 'orders-sb-consumer',
+    flow: {
+      name: 'orders-dlqFlow',
+      steps: [
+        ['src', 'Azure Service Bus Message Listener', 'orders/$DeadLetterQueue'],
+        ['resend', 'Azure Service Bus Send', 'queue orders, same body'],
+        ['done', 'Azure Service Bus Complete', 'dead letter message'],
+      ],
+      handler: ['On Error Propagate', 'ANY: abandon'],
+      after: [
+        ['src', 'Azure Service Bus Message Listener', 'orders/$DeadLetterQueue'],
+        ['check', 'Choice', 'resubmitCount below 3'],
+        ['resend', 'Azure Service Bus Send', 'queue orders, resubmitCount plus 1'],
+        ['park', 'Database Insert', 'PARKED_ORDERS and a ticket, when the count is 3'],
+        ['done', 'Azure Service Bus Complete', 'dead letter message'],
+      ],
+    },
+    failAt: 'resend',
+    metrics: [
+      { id: 'loops', label: 'Orders stuck in the resubmit loop', start: 38, broken: 0, patched: -38, fixed: -38 },
+      { id: 'errors', label: 'ERP errors per hour from these orders', start: 1500, broken: 40, patched: -300, fixed: -300 },
+      { id: 'parked', label: 'Orders parked for support', start: 0, broken: 0, patched: 0, fixed: 0, retest: 1 },
+    ],
+    logs: {
+      start: [['WARN', 'orders-dlqFlow: order PW-{n} sent back to orders, resubmit 41']],
+      broken: [
+        ['WARN', 'orders-sbFlow: HTTP:BAD_REQUEST unknown product code GX-{n}, deliveryCount 10, moved to the dead letter queue'],
+        ['WARN', 'orders-dlqFlow: order PW-{n} sent back to orders, resubmit 42'],
+      ],
+      patched: [['INFO', 'ops: orders-dlqFlow stopped, 38 orders moved to PARKED_ORDERS']],
+      fixed: [['INFO', 'orders-dlqFlow: order PW-{n} resubmitted once and created']],
+    },
+    evidence: [
+      { title: 'Dead letter message of order PW-61022', text: 'DeadLetterReason: MaxDeliveryCountExceeded\napplicationProperties.resubmitCount: (not set)\nenqueued 6 days ago, resubmitted 41 times' },
+      { title: 'ERP error log, last 24 hours', text: 'HTTP 400 unknown product code GX-4410: 34,100 lines\nHTTP 400 any other reason: 120 lines' },
+    ],
+    quick: {
+      options: [
+        { label: 'Stop orders-dlqFlow and move the 38 orders to the parked table by hand', ok: true, note: 'The loop stops and the ERP log goes quiet. Nothing resubmits dead letters while the flow is stopped, so the next bad order stays in the dead letter queue unseen, and a restart brings the loop back.', log: [['INFO', 'orders-dlqFlow stopped'], ['INFO', 'ops: 38 orders moved to PARKED_ORDERS']] },
+        { label: 'Purge the dead letter queue', ok: false, note: 'The 38 orders are deleted with it, and the good orders waiting for a resubmit as well. The flow itself is unchanged.' },
+        { label: 'Raise maxDeliveryCount on orders to 20', ok: false, note: 'Each cycle now takes longer and writes more errors, but the order is dead lettered and resubmitted in the same way.' },
+      ],
+      relapse: 10,
+      back: [['INFO', 'orders-dlqFlow started again after a deploy'], ['WARN', 'orders-dlqFlow: order PW-{n} sent back to orders, resubmit 1'], ['WARN', 'The dead letter flow loops on a bad order again.']],
+    },
+    permanent: {
+      file: 'src/main/mule/orders-dlq.xml',
+      where: 'Anypoint Studio: the flow orders-dlqFlow, the step that sends a dead letter back',
+      lang: 'xml',
+      before: `<flow name="orders-dlqFlow">
+  <azure-service-bus-messaging:message-listener config-ref="Service_Bus"
+      ackMode="MANUAL" destinationName="orders/$DeadLetterQueue"/>
+  <azure-service-bus-messaging:send-message config-ref="Service_Bus"
+      destinationName="orders">
+    <azure-service-bus-messaging:body>#[payload]</azure-service-bus-messaging:body>
+  </azure-service-bus-messaging:send-message>
+  <azure-service-bus-messaging:complete-message config-ref="Service_Bus"
+      lockToken="#[attributes.lockToken]"/>
+</flow>`,
+      options: [
+        {
+          label: 'Count the resubmits in a message property and park the order after 3',
+          ok: true,
+          note: 'Each resubmit adds 1 to resubmitCount. After 3 the flow stops sending the order back, parks it with its reason, and opens a ticket. A short ERP outage is still covered by the first resubmits, and a bad order cannot loop.',
+          after: `<flow name="orders-dlqFlow">
+  <azure-service-bus-messaging:message-listener config-ref="Service_Bus"
+      ackMode="MANUAL" destinationName="orders/$DeadLetterQueue"/>
+  <set-variable variableName="tries" value="#[(attributes.applicationProperties.resubmitCount default 0) as Number]"/>
+  <choice>
+    <when expression="#[vars.tries &lt; 3]">
+      <azure-service-bus-messaging:send-message config-ref="Service_Bus"
+          destinationName="orders">
+        <azure-service-bus-messaging:body>#[payload]</azure-service-bus-messaging:body>
+        <azure-service-bus-messaging:properties>#[{ resubmitCount: vars.tries + 1 }]</azure-service-bus-messaging:properties>
+      </azure-service-bus-messaging:send-message>
+    </when>
+    <otherwise>
+      <db:insert config-ref="Ops_DB">
+        <db:sql>INSERT INTO PARKED_ORDERS (order_id, reason, body) VALUES (:id, :reason, :body)</db:sql>
+        <db:input-parameters>#[{ id: payload.orderId, reason: attributes.deadLetterReason, body: write(payload, 'application/json') }]</db:input-parameters>
+      </db:insert>
+      <flow-ref name="open-support-ticket"/>
+    </otherwise>
+  </choice>
+  <azure-service-bus-messaging:complete-message config-ref="Service_Bus"
+      lockToken="#[attributes.lockToken]"/>
+</flow>`,
+        },
+        {
+          label: 'Wait 10 minutes before each resubmit',
+          ok: false,
+          note: 'The loop is slower, so the ERP log is quieter, but a bad order is still sent back for ever and never reaches a person.',
+          after: `<flow name="orders-dlqFlow">
+  <azure-service-bus-messaging:message-listener config-ref="Service_Bus"
+      ackMode="MANUAL" destinationName="orders/$DeadLetterQueue"/>
+  <until-successful maxRetries="1" millisBetweenRetries="600000">
+    <azure-service-bus-messaging:send-message config-ref="Service_Bus"
+        destinationName="orders">
+      <azure-service-bus-messaging:body>#[payload]</azure-service-bus-messaging:body>
+    </azure-service-bus-messaging:send-message>
+  </until-successful>
+  <azure-service-bus-messaging:complete-message config-ref="Service_Bus"
+      lockToken="#[attributes.lockToken]"/>
+</flow>`,
+        },
+        {
+          label: 'Complete the dead letter message without sending it back when the reason is a bad request',
+          ok: false,
+          note: 'The loop stops, but the order is deleted with no copy and no ticket. The customer never gets the order and nobody knows.',
+          after: `<flow name="orders-dlqFlow">
+  <azure-service-bus-messaging:message-listener config-ref="Service_Bus"
+      ackMode="MANUAL" destinationName="orders/$DeadLetterQueue"/>
+  <choice>
+    <when expression="#[attributes.deadLetterReason contains 'BAD_REQUEST']">
+      <logger level="WARN" message="#['Dropped ' ++ payload.orderId]"/>
+    </when>
+    <otherwise>
+      <azure-service-bus-messaging:send-message config-ref="Service_Bus"
+          destinationName="orders">
+        <azure-service-bus-messaging:body>#[payload]</azure-service-bus-messaging:body>
+      </azure-service-bus-messaging:send-message>
+    </otherwise>
+  </choice>
+  <azure-service-bus-messaging:complete-message config-ref="Service_Bus"
+      lockToken="#[attributes.lockToken]"/>
+</flow>`,
+        },
+      ],
+    },
+    retest: [
+      ['WARN', 'orders-sbFlow: HTTP:BAD_REQUEST unknown product code GX-{n}, order PW-{n} moved to the dead letter queue again'],
+      ['INFO', 'orders-dlqFlow: order PW-{n} at resubmit 3, not sent back'],
+      ['INFO', 'orders-dlqFlow: order PW-{n} parked, ticket INC-{n} opened for integration-support'],
+    ],
+    cause: 'A flow that returns every dead letter to the main queue has no end for an order that can never succeed. The message goes through 10 tries, the dead letter queue and a resubmit, over and over, and nothing counts the cycles or hands the order to a person.',
+    runbook: {
+      quick: 'Stop the resubmit flow and move the looping orders to a parked table.',
+      permanent: 'Put a resubmit count on the message (an application property), resend only below a limit such as 3, then park the order with its reason and open a ticket.',
+      where: ['src/main/mule/orders-dlq.xml: the resubmitCount check, the send and the park step'],
+      prevent: ['Alert on a resubmit count above 3', 'Never resubmit automatically a failure that is caused by the data of the message']
+    },
+  },
 ]

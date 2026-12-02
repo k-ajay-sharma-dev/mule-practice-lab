@@ -736,4 +736,588 @@ export default [
       prevent: ['A test with a file that has known bad records, checking the mail count', 'Never count across records with a flow variable inside a batch step'],
     },
   },
+
+  {
+    id: 'batch-accept-expression-skips',
+    title: 'A step accept expression skips every record',
+    severity: 'P2',
+    error: 'No error: step send-welcome processed 0 of 18,400 records',
+    symptom: 'The loyalty job ends green, but no new member gets a welcome offer. The step counters show 0.',
+    story:
+      'loyalty-batch-load loads the new member file of Brightmart. The step send-welcome has acceptExpression #[payload.status == "ACTIVE"]. Last week the partner changed the file and now writes status in lower case, "active". The job finishes without an error, the records are not failed, they are only skipped by the step. 18,400 members get nothing.',
+    app: 'loyalty-batch-load',
+    flow: {
+      name: 'loyalty-batchFlow',
+      steps: [
+        ['src', 'SFTP On New or Updated File', '/upload/members_*.csv'],
+        ['load', 'Batch Job', 'maxFailedRecords 100'],
+        ['step', 'Batch Step', 'send-welcome, acceptExpression status == "ACTIVE"'],
+        ['done', 'On Complete', 'mail: job result'],
+      ],
+      handler: null,
+      after: [
+        ['src', 'SFTP On New or Updated File', '/upload/members_*.csv'],
+        ['load', 'Batch Job', 'maxFailedRecords 100'],
+        ['step', 'Batch Step', 'send-welcome, accept upper(status) == "ACTIVE"'],
+        ['done', 'On Complete', 'mail: counts per step, alert when a step took 0'],
+      ],
+    },
+    failAt: 'step',
+    metrics: [
+      { id: 'welcomed', label: 'Members welcomed (thousands)', start: 0, broken: 0, patched: 6, fixed: 18.4, max: 18.4 },
+      { id: 'skipped', label: 'Members skipped by the step (thousands)', start: 18.4, broken: 0, patched: -6, fixed: -18.4 },
+      { id: 'failed', label: 'Records failed', start: 0, broken: 0, patched: 0, fixed: 0 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'loyalty-batch: instance {id} created, 18400 records'],
+        ['INFO', 'loyalty-batch: step send-welcome accepted 0 records'],
+      ],
+      broken: [
+        ['INFO', 'loyalty-batch: instance {id} done, 18400 successful, 0 failed'],
+        ['WARN', 'Marketing: welcome mails sent last night 0, expected about 18000'],
+      ],
+      patched: [['INFO', 'Marketing: welcome offer {n} sent from the manual list']],
+      fixed: [['INFO', 'loyalty-batch: send-welcome block {n} accepted']],
+    },
+    evidence: [
+      { title: 'members_20261110.csv', text: 'member_id,email,status\nM-200031,a.ruiz@example.com,active\nM-200032,k.osei@example.com,active\n(last month: status was ACTIVE)' },
+      { title: 'The step in loyalty-batch.xml', text: '<batch:step name="send-welcome"\n    acceptExpression="#[payload.status == \'ACTIVE\']">\n  <http:request config-ref="Offer_API" method="POST" path="/welcome"/>\n</batch:step>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Build the welcome list from the file with a filter on lower case status and send it by hand from the offer tool', ok: true, note: 'The 18,400 members get their offer today. Next month the partner may change the case again and the step skips everything again.', log: [['INFO', 'Marketing: welcome list of 18400 members loaded into the offer tool']] },
+        { label: 'Rerun the job on the same file', ok: false, note: 'The expression is the same, so the step skips the same records and the job ends green again.', log: [['INFO', 'loyalty-batch: step send-welcome accepted 0 records']] },
+        { label: 'Raise maxFailedRecords to 1000', ok: false, note: 'No record fails here. A skipped record is not a failed record, so the limit never comes into play.' },
+      ],
+      relapse: 10,
+      back: [['INFO', 'loyalty-batch: instance created, 17900 records, status now "Active"'], ['INFO', 'loyalty-batch: step send-welcome accepted 0 records']],
+    },
+    permanent: {
+      file: 'src/main/mule/loyalty-batch.xml',
+      where: 'Anypoint Studio: the Batch Step properties (Accept Expression) and batch:on-complete',
+      lang: 'xml',
+      before: `<batch:job jobName="loyalty-batch" maxFailedRecords="100">
+  <batch:process-records>
+    <batch:step name="send-welcome"
+        acceptExpression="#[payload.status == 'ACTIVE']">
+      <http:request config-ref="Offer_API" method="POST" path="/welcome"/>
+    </batch:step>
+  </batch:process-records>
+  <batch:on-complete>
+    <flow-ref name="mail-summary"/>
+  </batch:on-complete>
+</batch:job>`,
+      options: [
+        {
+          label: 'Compare in a case safe way, and check in On Complete that the step took records',
+          ok: true,
+          note: 'The expression normalises the value (upper, trim, default empty) before it compares, so a change of case or a space does not skip the member. On Complete reads the step counters of the job result and raises an alert when a step with work to do accepted 0, so a silent skip is seen the same night.',
+          after: `<batch:job jobName="loyalty-batch" maxFailedRecords="\${batch.loyalty.maxFailed}">
+  <batch:process-records>
+    <batch:step name="send-welcome"
+        acceptExpression="#[upper(trim(payload.status default '')) == 'ACTIVE']">
+      <http:request config-ref="Offer_API" method="POST" path="/welcome"/>
+    </batch:step>
+  </batch:process-records>
+  <batch:on-complete>
+    <choice>
+      <when expression="#[payload.successfulRecords == 0 and payload.totalRecords > 0]">
+        <flow-ref name="alert-marketing-no-records-accepted"/>
+      </when>
+    </choice>
+    <flow-ref name="mail-summary"/>
+  </batch:on-complete>
+</batch:job>`,
+        },
+        {
+          label: 'Remove the accept expression and call the offer API for every record',
+          ok: false,
+          note: 'Members with other statuses (closed, blocked) now get a welcome offer. The expression was there for a reason, only its comparison was too strict.',
+          after: `<batch:job jobName="loyalty-batch" maxFailedRecords="100">
+  <batch:process-records>
+    <batch:step name="send-welcome">
+      <http:request config-ref="Offer_API" method="POST" path="/welcome"/>
+    </batch:step>
+  </batch:process-records>
+</batch:job>`,
+        },
+        {
+          label: 'Change the expression to status == "active" to match the new file',
+          ok: false,
+          note: 'It works until the partner sends "Active" or "ACTIVE" again. It moves the same break to the next change of the file, and a skip is still silent.',
+          after: `<batch:job jobName="loyalty-batch" maxFailedRecords="100">
+  <batch:process-records>
+    <batch:step name="send-welcome"
+        acceptExpression="#[payload.status == 'active']">
+      <http:request config-ref="Offer_API" method="POST" path="/welcome"/>
+    </batch:step>
+  </batch:process-records>
+</batch:job>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'loyalty-batch: instance created, 17900 records, status "Active"'],
+      ['DEBUG', 'loyalty-batch: accept expression upper(trim(status)) matched 17610 records'],
+      ['INFO', 'loyalty-batch: instance done, 17610 welcomed, 290 skipped (closed), 0 failed'],
+    ],
+    cause: 'A Batch Step with an acceptExpression only takes the records for which it is true. The comparison was exact on case, so when the partner moved to lower case no record matched. A skipped record is neither failed nor an error, so the job ended green with 0 records processed in the step.',
+    runbook: {
+      quick: 'Build the list from the file by hand and send the welcome offers from the offer tool.',
+      permanent: 'Normalise the value in the accept expression (upper, trim, default), and in On Complete alert when a step that should have work accepted 0 records.',
+      where: ['src/main/mule/loyalty-batch.xml: acceptExpression of send-welcome and the check in batch:on-complete'],
+      prevent: ['Ask the partner for a written list of allowed status values', 'Add a daily check that welcomes sent are close to new members'],
+    },
+  },
+
+  {
+    id: 'batch-aggregator-block-fails',
+    title: 'One long value fails a bulk insert of 500 records',
+    severity: 'P2',
+    error: 'java.sql.BatchUpdateException: ORA-12899: value too large for column "ORDERS"."SHIP_NOTE" (actual: 310, maximum: 255)',
+    symptom: 'Each night a few thousand orders are missing from the order table, always in groups of 500.',
+    story:
+      'order-batch-load loads the nightly orders of Brightmart with a Batch Job. The aggregator collects 500 records and runs one Database Bulk insert. One order has a ship note of 310 characters, the column holds 255. The database rejects the whole bulk call, so all 500 records of that group are marked failed, 499 of them good. Tonight 7 groups failed and 3,493 good orders did not load.',
+    app: 'order-batch-load',
+    flow: {
+      name: 'order-batchFlow',
+      steps: [
+        ['src', 'SFTP On New or Updated File', '/upload/orders_*.csv'],
+        ['load', 'Batch Job', 'maxFailedRecords 5000'],
+        ['step', 'Batch Step', 'map the order'],
+        ['agg', 'Batch Aggregator', 'size 500, Database Bulk insert'],
+      ],
+      handler: null,
+      after: [
+        ['src', 'SFTP On New or Updated File', '/upload/orders_*.csv'],
+        ['load', 'Batch Job', 'maxFailedRecords 5000'],
+        ['step', 'Batch Step', 'map and validate each order, a bad one fails alone'],
+        ['agg', 'Batch Aggregator', 'size 500, Database Bulk insert of valid orders only'],
+      ],
+    },
+    failAt: 'agg',
+    metrics: [
+      { id: 'missing', label: 'Good orders not loaded', start: 3493, broken: 0, patched: -3493, fixed: 0 },
+      { id: 'failed', label: 'Records failed tonight', start: 3500, broken: 0, patched: 0, fixed: -3493 },
+      { id: 'loaded', label: 'Orders loaded (thousands)', start: 96.5, broken: 0, patched: 3.5, fixed: 3.5, max: 100 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', 'order-batch: aggregator of step map-order failed: java.sql.BatchUpdateException: ORA-12899: value too large for column "ORDERS"."SHIP_NOTE" (actual: 310, maximum: 255)'],
+        ['WARN', 'order-batch: 500 records of the group marked failed'],
+      ],
+      broken: [
+        ['INFO', 'order-batch: instance {id} done, 96500 successful, 3500 failed'],
+        ['WARN', 'Sales: orders missing in the order table, shipping cannot see them'],
+      ],
+      patched: [['INFO', 'Support: orders of failed group {n} inserted one by one by hand']],
+      fixed: [['INFO', 'order-batch: group {n} bulk inserted, bad orders rejected alone']],
+    },
+    evidence: [
+      { title: 'The database error', text: 'java.sql.BatchUpdateException: ORA-12899: value too large for column "ORDERS"."SHIP_NOTE" (actual: 310, maximum: 255)\nThe bulk call is one unit: a bad row fails the 500 rows sent with it.' },
+      { title: 'The step in order-batch.xml', text: '<batch:step name="map-order">\n  <ee:transform doc:name="to ORDERS row"/>\n  <batch:aggregator size="500">\n    <db:bulk-insert config-ref="Order_DB">...</db:bulk-insert>\n  </batch:aggregator>\n</batch:step>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Find the long notes in the file, cut them to 255, and load the failed groups by hand', ok: true, note: 'The 3,493 good orders are loaded and shipping can see them. Any long note in a later file fails a group again.', log: [['INFO', 'Support: 7 ship notes cut to 255 characters'], ['INFO', 'order-batch: 3500 orders loaded from the corrected rows']] },
+        { label: 'Ask the database team to widen SHIP_NOTE to 4000', ok: false, note: 'This file loads, but the next bad value (a null key, a wrong date) fails a group in the same way. The design still sends bad rows into a bulk call.', log: [['INFO', 'DBA: SHIP_NOTE widened to 4000']] },
+        { label: 'Rerun the job on the same file', ok: false, note: 'The same 7 groups carry the same long notes and fail again.', log: [['ERROR', 'order-batch: aggregator failed, ORA-12899, 500 records marked failed']] },
+      ],
+      relapse: 10,
+      back: [['INFO', 'order-batch: instance created, 101200 records'], ['ERROR', 'java.sql.BatchUpdateException: ORA-12899: value too large for column "ORDERS"."SHIP_NOTE" (actual: 288, maximum: 255)']],
+    },
+    permanent: {
+      file: 'src/main/mule/order-batch.xml',
+      where: 'Anypoint Studio: the map-order Batch Step, before its aggregator, and a step for failures',
+      lang: 'xml',
+      before: `<batch:job jobName="order-batch" maxFailedRecords="5000">
+  <batch:process-records>
+    <batch:step name="map-order">
+      <ee:transform doc:name="to ORDERS row"/>
+      <batch:aggregator size="500">
+        <db:bulk-insert config-ref="Order_DB">
+          <db:sql>INSERT INTO ORDERS (order_no, sku, qty, ship_note)
+                  VALUES (:orderNo, :sku, :qty, :shipNote)</db:sql>
+        </db:bulk-insert>
+      </batch:aggregator>
+    </batch:step>
+  </batch:process-records>
+</batch:job>`,
+      options: [
+        {
+          label: 'Validate each record in the step so a bad one fails alone, and keep the failed ones in a rejects step',
+          ok: true,
+          note: 'A record that fails in the step never reaches the aggregator, because the next steps and the aggregator only take records that have not failed. The bad order is marked failed on its own, and the 499 good ones are bulk inserted. The rejects step stores the bad record with its reason, so it can be corrected.',
+          after: `<batch:job jobName="order-batch" maxFailedRecords="\${batch.order.maxFailed}">
+  <batch:process-records>
+    <batch:step name="map-order">
+      <ee:transform doc:name="to ORDERS row"/>
+      <validation:is-true expression="#[sizeOf(payload.shipNote default '') <= 255]"
+          message="ship_note longer than 255"/>
+      <validation:is-not-null value="#[payload.orderNo]"
+          message="order_no is empty"/>
+      <batch:aggregator size="500">
+        <db:bulk-insert config-ref="Order_DB">
+          <db:sql>INSERT INTO ORDERS (order_no, sku, qty, ship_note)
+                  VALUES (:orderNo, :sku, :qty, :shipNote)</db:sql>
+        </db:bulk-insert>
+      </batch:aggregator>
+    </batch:step>
+    <batch:step name="keep-rejects" acceptPolicy="ONLY_FAILURES">
+      <db:insert config-ref="Ops_DB">
+        <db:sql>INSERT INTO ORDER_REJECTS (order_no, reason, loaded_at)
+                VALUES (:orderNo, :reason, CURRENT_TIMESTAMP)</db:sql>
+        <db:input-parameters>#[{ orderNo: payload.orderNo, reason: error.description }]</db:input-parameters>
+      </db:insert>
+    </batch:step>
+  </batch:process-records>
+</batch:job>
+<!-- config-prod.yaml: batch.order.maxFailed: "5000" -->`,
+        },
+        {
+          label: 'Set the aggregator size to 1',
+          ok: false,
+          note: 'A bad row now fails alone, but there are 100,000 single row inserts again. The job is slow, and it is the problem the aggregator was added to solve.',
+          after: `<batch:job jobName="order-batch" maxFailedRecords="5000">
+  <batch:process-records>
+    <batch:step name="map-order">
+      <ee:transform doc:name="to ORDERS row"/>
+      <batch:aggregator size="1">
+        <db:bulk-insert config-ref="Order_DB">...</db:bulk-insert>
+      </batch:aggregator>
+    </batch:step>
+  </batch:process-records>
+</batch:job>`,
+        },
+        {
+          label: 'Wrap the bulk insert in a try with On Error Continue',
+          ok: false,
+          note: 'The 500 records are not marked failed, so the job reports them as successful while the database loaded none of them. The loss is hidden and nothing stores the rejects.',
+          after: `<batch:job jobName="order-batch" maxFailedRecords="5000">
+  <batch:process-records>
+    <batch:step name="map-order">
+      <ee:transform doc:name="to ORDERS row"/>
+      <batch:aggregator size="500">
+        <try>
+          <db:bulk-insert config-ref="Order_DB">...</db:bulk-insert>
+          <error-handler>
+            <on-error-continue type="DB:QUERY_EXECUTION">
+              <logger level="WARN" message="bulk insert failed"/>
+            </on-error-continue>
+          </error-handler>
+        </try>
+      </batch:aggregator>
+    </batch:step>
+  </batch:process-records>
+</batch:job>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'order-batch: instance created, 101200 records'],
+      ['WARN', 'order-batch: record 20310 failed in step map-order: ship_note longer than 255'],
+      ['INFO', 'order-batch keep-rejects: order 88120417 stored in ORDER_REJECTS'],
+      ['INFO', 'order-batch: instance done, 101199 successful, 1 failed, 0 good orders lost'],
+    ],
+    cause: 'A Database Bulk insert is one call, and the database rejects the whole call when one row breaks a rule. The aggregator sent 500 records at once with a note that was too long, so all 500 were marked failed. The bad data was not checked before it was grouped.',
+    runbook: {
+      quick: 'Cut the long values in the file and load the failed groups by hand.',
+      permanent: 'Validate each record in the step before the aggregator so a bad one fails alone, bulk insert only valid rows, and keep the failed ones in a step with acceptPolicy ONLY_FAILURES.',
+      where: ['src/main/mule/order-batch.xml: validations in map-order and the keep-rejects step'],
+      prevent: ['Keep field limits of the table in one place and check them in the transform', 'Alert when failed records come in multiples of the aggregator size'],
+    },
+  },
+
+  {
+    id: 'batch-whole-file-in-memory',
+    title: 'A transform before the Batch Job loads the whole file in memory',
+    severity: 'P1',
+    error: 'java.lang.OutOfMemoryError: Java heap space (DataWeave transform before batch:job)',
+    symptom: 'The shipment job crashes a minute after it starts, before any batch step has run. Small files were fine.',
+    story:
+      'shipment-batch-load reads the daily shipment file of Bayline Carriers (about 600 MB, 4 million rows). The flow has a Transform Message that turns the CSV into an array of objects, and then starts the Batch Job with that payload. The Batch Job only streams its input if it is handed a stream. The transform builds the whole array in the heap first, and the worker has 1.5 GB.',
+    app: 'shipment-batch-load',
+    flow: {
+      name: 'shipment-batchFlow',
+      steps: [
+        ['src', 'SFTP On New or Updated File', '/upload/shipments_*.csv'],
+        ['map', 'Transform Message', 'CSV to array of objects, all rows'],
+        ['load', 'Batch Job', 'input is the array'],
+        ['step', 'Batch Step', 'insert the shipment'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'SFTP On New or Updated File', '/upload/shipments_*.csv, streaming'],
+        ['load', 'Batch Job', 'input is the CSV stream'],
+        ['step', 'Batch Step', 'map one record and insert it'],
+      ],
+    },
+    failAt: 'map',
+    metrics: [
+      { id: 'heap', label: 'Heap used (%)', start: 98, broken: 0, patched: -10, fixed: -60, max: 100 },
+      { id: 'restarts', label: 'Worker restarts', start: 4, broken: 0.25, patched: 0, fixed: 0 },
+      { id: 'loaded', label: 'Shipments loaded (millions)', start: 0, broken: 0, patched: 1, fixed: 4, max: 4 },
+    ],
+    logs: {
+      start: [['ERROR', 'java.lang.OutOfMemoryError: Java heap space'], ['WARN', 'Worker restarted by CloudHub: out of memory']],
+      broken: [
+        ['INFO', 'shipment-batchFlow: file shipments_20261112.csv read, 612 MB'],
+        ['WARN', 'GC overhead: 95% of time in garbage collection, transform in progress'],
+        ['ERROR', 'java.lang.OutOfMemoryError: Java heap space'],
+      ],
+      patched: [['INFO', 'shipment-batchFlow: part file {n} of 8 loaded']],
+      fixed: [['INFO', 'shipment-batchFlow: batch instance {id} created from stream, heap 38%']],
+    },
+    evidence: [
+      { title: 'The flow in shipment-batch.xml', text: '<sftp:listener config-ref="Carrier_SFTP" directory="/upload"/>\n<ee:transform>\n  <ee:message><ee:set-payload><![CDATA[%dw 2.0\noutput application/java\n---\npayload map (r) -> { id: r.id, status: r.status }]]></ee:set-payload></ee:message>\n</ee:transform>\n<batch:job jobName="shipment-batch">...</batch:job>' },
+      { title: 'The numbers', text: 'File:               612 MB CSV, 4,000,000 rows\nAs Java objects:    about 3 GB\nHeap on the worker: 1.5 GB\nThe job fails in the transform, before the first step.' },
+    ],
+    quick: {
+      options: [
+        { label: 'Cut the file into 8 parts of 500,000 rows with the carrier tool and load them one by one', ok: true, note: 'Each part fits in memory and the day is loaded. The next full file from the carrier crashes the worker again.', log: [['INFO', 'Carrier file cut into 8 parts of 500000 rows'], ['INFO', 'shipment-batch: part 1 of 8 loaded']] },
+        { label: 'Scale the worker to 2 vCores', ok: false, note: 'The heap is still smaller than the 3 GB array. The same transform fails a little later.', log: [['INFO', 'Scaling shipment-batch-load to 2 vCores'], ['ERROR', 'java.lang.OutOfMemoryError: Java heap space']] },
+        { label: 'Lower blockSize to 10', ok: false, note: 'The job never starts. The heap is full before the Batch Job, so the block size is never used.' },
+      ],
+      relapse: 10,
+      back: [['INFO', 'Carrier: full file sent again, 4100000 rows'], ['ERROR', 'java.lang.OutOfMemoryError: Java heap space']],
+    },
+    permanent: {
+      file: 'src/main/mule/shipment-batch.xml',
+      where: 'Anypoint Studio: remove the Transform Message before the Batch Job and map inside the Batch Step',
+      lang: 'xml',
+      before: `<flow name="shipment-batchFlow">
+  <sftp:listener config-ref="Carrier_SFTP" directory="/upload"/>
+  <ee:transform doc:name="all rows to objects">
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+payload map (r) -> { id: r.id, status: r.status }]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+  <batch:job jobName="shipment-batch" blockSize="200">
+    <batch:process-records>
+      <batch:step name="load-shipment">
+        <db:insert config-ref="Ship_DB">...</db:insert>
+      </batch:step>
+    </batch:process-records>
+  </batch:job>
+</flow>`,
+      options: [
+        {
+          label: 'Give the job the CSV stream as input and map one record at a time inside the step',
+          ok: true,
+          note: 'The listener gives a stream and the Batch Job reads it record by record into its queue, so the file never sits in the heap as one array. The mapping moves into the step, where it runs per record. Memory depends on block size and threads, not on the file size.',
+          after: `<flow name="shipment-batchFlow">
+  <sftp:listener config-ref="Carrier_SFTP" directory="/upload">
+    <repeatable-file-store-stream inMemorySize="512" bufferUnit="KB"/>
+  </sftp:listener>
+  <batch:job jobName="shipment-batch"
+      blockSize="\${batch.shipment.blockSize}"
+      maxConcurrency="\${batch.shipment.threads}">
+    <batch:process-records>
+      <batch:step name="load-shipment">
+        <ee:transform doc:name="one record to row">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{ id: payload.id, status: payload.status }]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+        <db:insert config-ref="Ship_DB">...</db:insert>
+      </batch:step>
+    </batch:process-records>
+  </batch:job>
+</flow>`,
+        },
+        {
+          label: 'Keep the transform and add output application/json deferred=true',
+          ok: false,
+          note: 'Deferred output only delays the write of the result. The transform still holds a map over the whole array in memory when the Batch Job iterates it, and the heap still fills.',
+          after: `<ee:transform doc:name="all rows to objects">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/json deferred=true
+---
+payload map (r) -> { id: r.id, status: r.status }]]></ee:set-payload>
+  </ee:message>
+</ee:transform>
+<batch:job jobName="shipment-batch" blockSize="200">...</batch:job>`,
+        },
+        {
+          label: 'Use an in memory repeatable stream of 2 GB on the listener',
+          ok: false,
+          note: 'A buffer of 2 GB in a 1.5 GB heap is the same crash with a different name. The file still has to be read as a whole array by the transform.',
+          after: `<sftp:listener config-ref="Carrier_SFTP" directory="/upload">
+  <repeatable-in-memory-stream initialBufferSize="2" maxBufferSize="2048" bufferUnit="MB"/>
+</sftp:listener>
+<ee:transform doc:name="all rows to objects">...</ee:transform>
+<batch:job jobName="shipment-batch" blockSize="200">...</batch:job>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'shipment-batchFlow: shipments_20261113.csv, 4100000 rows, 618 MB'],
+      ['DEBUG', 'shipment-batch: input is a stream, 4 threads, blocks of 50 records, heap 41%'],
+      ['INFO', 'shipment-batch: instance done, 4100000 successful, 0 failed, heap never above 55%'],
+    ],
+    cause: 'The Transform Message before the Batch Job mapped the whole file into one array, so the full 4 million rows had to be in the heap at once, about 3 GB for a 1.5 GB heap. A Batch Job can read a stream record by record, but not once a transform has turned it into one big in memory array.',
+    runbook: {
+      quick: 'Cut the file into parts that fit in memory and load them one by one.',
+      permanent: 'Pass the stream to the Batch Job and do the mapping per record inside the Batch Step, never over the whole payload before the job.',
+      where: ['src/main/mule/shipment-batch.xml: the listener stream and the transform moved into load-shipment'],
+      prevent: ['Test with a file 3 times the largest one so far', 'Review any transform with map over payload before a Batch Job'],
+    },
+  },
+
+  {
+    id: 'batch-same-key-out-of-order',
+    title: 'The older price wins because records run in parallel',
+    severity: 'P2',
+    error: 'No error: the table holds the older of two prices for 2,100 SKUs',
+    symptom: 'Shelf prices are wrong for some SKUs after the nightly job, always the first of two changes in the file.',
+    story:
+      'pricechange-batch-load loads the price change file of Brightmart. A SKU that changed twice in a day has two rows, 09:00 and 17:00. The Batch Job runs 8 threads and writes each row with an update by SKU. Records of one block run in parallel and the blocks run in parallel too, so the 09:00 row sometimes writes after the 17:00 row. 2,100 SKUs end with the morning price.',
+    app: 'pricechange-batch-load',
+    flow: {
+      name: 'pricechange-batchFlow',
+      steps: [
+        ['src', 'SFTP On New or Updated File', '/upload/pricechanges_*.csv'],
+        ['load', 'Batch Job', 'maxConcurrency 8, one row per change'],
+        ['step', 'Batch Step', 'Database Update by SKU'],
+      ],
+      handler: null,
+      after: [
+        ['src', 'SFTP On New or Updated File', '/upload/pricechanges_*.csv'],
+        ['group', 'Transform Message', 'keep the latest row per SKU, streaming'],
+        ['load', 'Batch Job', 'maxConcurrency 8, one row per SKU'],
+        ['step', 'Batch Step', 'Database Update by SKU, only if newer'],
+      ],
+    },
+    failAt: 'step',
+    metrics: [
+      { id: 'wrong', label: 'SKUs with the older price', start: 2100, broken: 0, patched: -2100, fixed: -2100 },
+      { id: 'checked', label: 'Price changes verified (thousands)', start: 0, broken: 0, patched: 2.1, fixed: 61, max: 61 },
+      { id: 'complaints', label: 'Store price complaints', start: 38, broken: 0.5, patched: -38, fixed: -38 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'pricechange-batch: instance {id} created, 61000 records'],
+        ['DEBUG', 'pricechange-batch: SKU-44120 valid_from 17:00 written before SKU-44120 valid_from 09:00'],
+      ],
+      broken: [
+        ['INFO', 'pricechange-batch: instance {id} done, 61000 successful, 0 failed'],
+        ['WARN', 'Stores: shelf labels of 38 SKUs show the morning price'],
+      ],
+      patched: [['INFO', 'Pricing: SKU {n} corrected by hand to the evening price']],
+      fixed: [['INFO', 'pricechange-batch: block {n} updated, latest row per SKU']],
+    },
+    evidence: [
+      { title: 'pricechanges_20261114.csv', text: 'sku,price,valid_from\nSKU-44120,9.99,2026-11-14T09:00:00\nSKU-44120,8.49,2026-11-14T17:00:00\n(the table ended with 9.99)' },
+      { title: 'The step in pricechange-batch.xml', text: '<batch:step name="update-price">\n  <db:update config-ref="Price_DB">\n    <db:sql>UPDATE PRICE SET price = :price WHERE sku = :sku</db:sql>\n  </db:update>\n</batch:step>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Query the file for SKUs with two rows, and apply the latest price by hand with a script', ok: true, note: 'The 2,100 shelf prices are right again before opening. Any day with two changes for a SKU can reverse it again.', log: [['INFO', 'Pricing: 2100 SKUs updated to the latest valid_from by script']] },
+        { label: 'Set maxConcurrency to 1 and rerun', ok: false, note: 'One thread keeps the file order, so the prices are right, but the job needs about 8 times longer and misses the opening. A restart or a retry in the step can still change the order.' },
+        { label: 'Sort the file in the SFTP folder before the job starts', ok: false, note: 'A sorted file is read in order, but the job runs the records in parallel from the queue. Order of the file does not mean order of the writes.' },
+      ],
+      relapse: 10,
+      back: [['INFO', 'pricechange-batch: instance created, 63400 records'], ['DEBUG', 'pricechange-batch: SKU-51877 valid_from 17:00 written before SKU-51877 valid_from 09:00']],
+    },
+    permanent: {
+      file: 'src/main/mule/pricechange-batch.xml',
+      where: 'Anypoint Studio: a Transform Message before the Batch Job and the SQL of the update-price step',
+      lang: 'xml',
+      before: `<flow name="pricechange-batchFlow">
+  <sftp:listener config-ref="Brightmart_SFTP" directory="/upload"/>
+  <batch:job jobName="pricechange-batch" maxConcurrency="8">
+    <batch:process-records>
+      <batch:step name="update-price">
+        <db:update config-ref="Price_DB">
+          <db:sql>UPDATE PRICE SET price = :price WHERE sku = :sku</db:sql>
+          <db:input-parameters>#[payload]</db:input-parameters>
+        </db:update>
+      </batch:step>
+    </batch:process-records>
+  </batch:job>
+</flow>`,
+      options: [
+        {
+          label: 'Keep only the latest row per SKU before the job, and guard the update with valid_from',
+          ok: true,
+          note: 'With one row per SKU, parallel records can no longer overwrite each other for the same key. The WHERE clause with valid_from adds a second guard, so an older row from a late retry or an old file never replaces a newer price. The job keeps its 8 threads.',
+          after: `<flow name="pricechange-batchFlow">
+  <sftp:listener config-ref="Brightmart_SFTP" directory="/upload">
+    <repeatable-file-store-stream inMemorySize="512" bufferUnit="KB"/>
+  </sftp:listener>
+  <ee:transform doc:name="latest row per SKU">
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/java deferred=true
+---
+(payload groupBy $.sku) pluck (rows) ->
+  (rows orderBy $.valid_from)[-1]]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+  <batch:job jobName="pricechange-batch" maxConcurrency="\${batch.price.threads}">
+    <batch:process-records>
+      <batch:step name="update-price">
+        <db:update config-ref="Price_DB">
+          <db:sql>UPDATE PRICE SET price = :price, valid_from = :validFrom
+                  WHERE sku = :sku AND valid_from &lt; :validFrom</db:sql>
+          <db:input-parameters>#[payload]</db:input-parameters>
+        </db:update>
+      </batch:step>
+    </batch:process-records>
+  </batch:job>
+</flow>`,
+        },
+        {
+          label: 'Set maxConcurrency to 1 for the whole job',
+          ok: false,
+          note: 'The order inside the file is kept, but 61,000 updates on one thread miss the opening time. It also hides the missing guard, so any retry that replays an old row still overwrites a newer price.',
+          after: `<batch:job jobName="pricechange-batch" maxConcurrency="1">
+  <batch:process-records>
+    <batch:step name="update-price">
+      <db:update config-ref="Price_DB">
+        <db:sql>UPDATE PRICE SET price = :price WHERE sku = :sku</db:sql>
+        <db:input-parameters>#[payload]</db:input-parameters>
+      </db:update>
+    </batch:step>
+  </batch:process-records>
+</batch:job>`,
+        },
+        {
+          label: 'Add a second step that updates the SKUs again at the end',
+          ok: false,
+          note: 'The second step is also run in parallel on the same queue of records, so it races the same way and can leave the morning price again. It doubles the database work for no guarantee.',
+          after: `<batch:job jobName="pricechange-batch" maxConcurrency="8">
+  <batch:process-records>
+    <batch:step name="update-price">
+      <db:update config-ref="Price_DB">...</db:update>
+    </batch:step>
+    <batch:step name="update-price-again">
+      <db:update config-ref="Price_DB">...</db:update>
+    </batch:step>
+  </batch:process-records>
+</batch:job>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'pricechange-batch: file has 63400 rows, 61250 distinct SKUs'],
+      ['DEBUG', 'pricechange-batch: SKU-51877 only the 17:00 row (8.49) goes to the job'],
+      ['INFO', 'pricechange-batch: instance done, 61250 successful, 0 failed, 0 SKUs with an older price'],
+    ],
+    cause: 'A Batch Job does not keep the order of records. It reads the input in blocks and runs the records on several threads, so two rows for the same SKU are written in any order. The unguarded UPDATE let the 09:00 row overwrite the 17:00 row.',
+    runbook: {
+      quick: 'Find the SKUs with more than one row and apply the latest price by hand.',
+      permanent: 'Reduce the input to one row per key (latest by valid_from) before the job, and guard the update with a valid_from comparison so an older row never replaces a newer one.',
+      where: ['src/main/mule/pricechange-batch.xml: the latest row transform and the WHERE of update-price'],
+      prevent: ['Never rely on record order inside a Batch Job', 'Compare table prices with the file after each run and alert on a difference'],
+    },
+  },
 ]

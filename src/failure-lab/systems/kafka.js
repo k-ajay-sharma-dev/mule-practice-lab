@@ -94,6 +94,73 @@ const INVOICE_BEFORE = `<flow name="invoice-consumerFlow">
       commitKey="#[vars.commitKey]"/>
 </flow>`
 
+const TLS_BEFORE = `<kafka:consumer-config name="Rates_Consumer">
+  <kafka:consumer-ssl-connection groupId="\${kafka.groupId}">
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="\${kafka.bootstrap}"/>
+    </kafka:bootstrap-servers>
+    <kafka:topic-patterns>
+      <kafka:topic-pattern value="rates.v1"/>
+    </kafka:topic-patterns>
+    <tls:context>
+      <tls:trust-store path="truststore-2024.jks"
+          password="\${secure::kafka.truststore.password}" type="jks"/>
+    </tls:context>
+  </kafka:consumer-ssl-connection>
+</kafka:consumer-config>
+<!-- truststore-2024.jks is packaged in src/main/resources and holds
+     one entry: carrier-root-ca-2024 -->`
+
+const LARGE_BEFORE = `<flow name="manifest-publishFlow">
+  <http:listener config-ref="Api_Listener" path="/manifests/{manifestId}"/>
+  <set-variable variableName="manifestId"
+      value="#[attributes.uriParams.manifestId]"/>
+  <ee:transform doc:name="Manifest to event"/>
+  <kafka:publish config-ref="Manifest_Producer" topic="manifests.v1"
+      key="#[vars.manifestId]"/>
+</flow>
+<!-- Manifest_Producer uses the defaults: max.request.size 1048576.
+     The broker limit message.max.bytes is 1048588. -->`
+
+const OFFSET_BEFORE = `<kafka:consumer-config name="Stock_Consumer">
+  <kafka:consumer-plaintext-connection groupId="\${kafka.groupId}"
+      autoOffsetReset="LATEST">
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="\${kafka.bootstrap}"/>
+    </kafka:bootstrap-servers>
+    <kafka:topic-patterns>
+      <kafka:topic-pattern value="stock.v1"/>
+    </kafka:topic-patterns>
+  </kafka:consumer-plaintext-connection>
+</kafka:consumer-config>
+
+<flow name="stock-consumerFlow">
+  <kafka:message-listener config-ref="Stock_Consumer" ackMode="MANUAL"
+      outputMimeType="application/json"/>
+  <set-variable variableName="commitKey"
+      value="#[attributes.consumerCommitKey]"/>
+  <ee:transform doc:name="Stock event to row"/>
+  <db:insert config-ref="Stock_DB">
+    <db:sql>INSERT INTO STOCK_LEVEL (sku, store_id, qty, updated_at)
+VALUES (:sku, :storeId, :qty, :updatedAt)</db:sql>
+  </db:insert>
+  <kafka:commit config-ref="Stock_Consumer"
+      commitKey="#[vars.commitKey]"/>
+</flow>
+<!-- config.yaml in prod: kafka.groupId: "stock-consumer-v2"
+     (it was "stock-consumer" until the 01:10 deploy) -->`
+
+const BLOCK_BEFORE = `<flow name="order-intakeFlow">
+  <http:listener config-ref="Api_Listener" path="/orders"/>
+  <ee:transform doc:name="Order to event"/>
+  <kafka:publish config-ref="Orders_Producer" topic="orders.v1"
+      key="#[payload.orderId]"/>
+  <ee:transform doc:name="201 response"/>
+</flow>
+<!-- Orders_Producer: producer-plaintext-connection with the defaults
+     (max.block.ms 60000, request.timeout.ms 30000, delivery.timeout.ms 120000)
+     HTTP clients of the API time out after 30 seconds -->`
+
 export default [
   {
     id: 'kafka-rebalance-loop',
@@ -953,6 +1020,657 @@ export default [
       permanent: 'Make the consumer idempotent on the business key: an idempotent message validator with a persistent object store shared by all replicas, an On Error Continue for MULE:DUPLICATE_MESSAGE that commits, and an Idempotency-Key on the call to billing.',
       where: ['src/main/mule/invoice-consumer.xml: the validator and the error handler of invoice-consumerFlow', 'A persistent object store invoiced-shipments with a TTL longer than the topic retention you replay from'],
       prevent: ['A unique key on INVOICES.shipment_id in the billing database', 'Test every consumer by replaying a partition from an older offset before go-live'],
+    },
+  },
+
+  {
+    id: 'kafka-tls-truststore-expired-ca',
+    title: 'Brokers get a new certificate and the consumer cannot connect',
+    severity: 'P1',
+    error: 'javax.net.ssl.SSLHandshakeException: PKIX path building failed: sun.security.provider.certpath.SunCertPathBuilderException: unable to find valid certification path to requested target',
+    symptom: 'rates-kafka-consumer stopped reading at 03:05. It logs the same handshake error every 30 seconds and the rate cards in the pricing database are 4 hours old.',
+    story:
+      'Bayline Carriers publishes rate cards to rates.v1 over TLS. rates-kafka-consumer trusts a truststore-2024.jks that was packaged into the application. At 03:00 the Kafka team renewed the broker certificates, which are now signed by carrier-root-ca-2025. The old root is not in the truststore, so every connection to the brokers fails the handshake. Lag on rates.v1 is 4,800 and growing.',
+    app: 'rates-kafka-consumer',
+    flow: {
+      name: 'rates-consumerFlow',
+      steps: [
+        ['src', 'Kafka Message listener', 'rates.v1 over TLS, truststore-2024.jks'],
+        ['map', 'Transform Message', 'rate card to PRICING row'],
+        ['db', 'Database Upsert', 'PRICING'],
+        ['commit', 'Kafka Commit', 'after the upsert'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Kafka Message listener', 'rates.v1 over TLS, truststore path from a property, old and new roots'],
+        ['map', 'Transform Message', 'rate card to PRICING row'],
+        ['db', 'Database Upsert', 'PRICING'],
+        ['commit', 'Kafka Commit', 'after the upsert'],
+      ],
+    },
+    failAt: 'src',
+    metrics: [
+      { id: 'lag', label: 'Consumer lag on rates.v1', start: 4800, broken: 600, patched: -1500, fixed: -1800 },
+      { id: 'handshakes', label: 'Failed TLS handshakes tonight', start: 480, broken: 30, patched: 0, fixed: 0 },
+      { id: 'stale', label: 'Rate cards older than 1 hour', start: 640, broken: 40, patched: -120, fixed: -150 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', '[Consumer clientId=rates-kafka-consumer-0, groupId=rates-consumer] Connection to node -1 (kafka-1.example.com/10.20.4.11:9093) failed authentication due to: SSL handshake failed'],
+        ['ERROR', 'rates-kafka-consumer: javax.net.ssl.SSLHandshakeException: PKIX path building failed: unable to find valid certification path to requested target'],
+      ],
+      broken: [
+        ['WARN', '[groupId=rates-consumer] Bootstrap broker kafka-1.example.com:9093 (id: -1 rack: null) disconnected'],
+        ['ERROR', 'rates-kafka-consumer: SSLHandshakeException: PKIX path building failed, retrying in 30 s'],
+        ['WARN', 'rates-consumerFlow: no poll for 4 h 12 min'],
+      ],
+      patched: [['INFO', 'rates-consumerFlow: rate card RC-{n} written to PRICING, offset committed']],
+      fixed: [['INFO', 'rates-consumerFlow: rate card RC-{n} written to PRICING, offset committed (broker certificate signed by carrier-root-ca-2025)']],
+    },
+    evidence: [
+      { title: 'openssl s_client -connect kafka-1.example.com:9093 (issuer of the broker certificate)', text: 'subject=CN = kafka-1.example.com\nissuer=CN = Carrier Root CA 2025\nnotBefore=Nov 18 03:00:00 2026 GMT  notAfter=Nov 18 03:00:00 2027 GMT\nVerify return code: 0 (ok) with the 2025 root' },
+      { title: 'keytool -list -keystore truststore-2024.jks', text: 'Keystore type: JKS\nYour keystore contains 1 entry\n\ncarrier-root-ca-2024, Nov 20, 2024, trustedCertEntry\nCertificate fingerprint (SHA-256): 4B:19:...' },
+      { title: 'The connection in global.xml', text: TLS_BEFORE },
+    ],
+    quick: {
+      options: [
+        { label: 'Import carrier-root-ca-2025 into truststore-2024.jks with keytool and redeploy the same build', ok: true, note: 'The consumer now trusts the new root, connects, and drains the lag. The truststore is still a file packaged in the application, so the next root change needs the same rebuild at 3 in the morning.', log: [['INFO', 'keytool: carrier-root-ca-2025 added to truststore-2024.jks'], ['INFO', 'Application redeployed'], ['INFO', '[groupId=rates-consumer] Successfully joined group, assigned rates.v1-0..2']] },
+        { label: 'Restart rates-kafka-consumer', ok: false, note: 'A restart reads the same truststore. The handshake fails again on the first connection.', log: [['INFO', 'Application restarted'], ['ERROR', 'rates-kafka-consumer: SSLHandshakeException: PKIX path building failed']] },
+        { label: 'Switch the connection to the plain listener on port 9092', ok: false, note: 'The brokers closed the plain listener a year ago, and sending rate cards without TLS would break the security rules anyway.' },
+        { label: 'Ask the Kafka team to put the old certificates back', ok: false, note: 'The old certificates have expired, which is why they were renewed. Clients would fail on the expired date instead.' },
+      ],
+      relapse: 12,
+      back: [['WARN', 'Kafka team: intermediate certificate carrier-issuing-ca-02 rotated'], ['ERROR', 'rates-kafka-consumer: SSLHandshakeException: PKIX path building failed'], ['WARN', 'The handshake fails again: the truststore is a file inside the build and nobody planned its next change.']],
+    },
+    permanent: {
+      file: 'src/main/mule/global.xml and config.yaml',
+      where: 'Anypoint Studio: the TLS context of the Rates_Consumer connection, and the truststore file in each environment',
+      lang: 'xml',
+      before: TLS_BEFORE,
+      options: [
+        {
+          label: 'Read the truststore path from a property, and keep the old and the new root in that file',
+          ok: true,
+          note: 'The truststore is configuration, not code. A new root is a file change plus a restart, with no build. While both roots are in the file, the consumer connects before and after the renewal, so the date of the broker change no longer matters. Certificate and hostname checks stay on.',
+          after: `<kafka:consumer-config name="Rates_Consumer">
+  <kafka:consumer-ssl-connection groupId="\${kafka.groupId}">
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="\${kafka.bootstrap}"/>
+    </kafka:bootstrap-servers>
+    <kafka:topic-patterns>
+      <kafka:topic-pattern value="rates.v1"/>
+    </kafka:topic-patterns>
+    <tls:context>
+      <tls:trust-store path="\${kafka.truststore.path}"
+          password="\${secure::kafka.truststore.password}" type="jks"/>
+    </tls:context>
+  </kafka:consumer-ssl-connection>
+</kafka:consumer-config>
+<!-- config.yaml: kafka.truststore.path: "/opt/mule/certs/kafka-trust.jks"
+     the file holds carrier-root-ca-2024 and carrier-root-ca-2025 -->`,
+        },
+        {
+          label: 'Set insecure="true" on the trust store so any certificate is accepted',
+          ok: false,
+          note: 'The handshake passes because nothing is checked. Anyone who can reach the network can pose as a broker and read or change the rate cards. This is the one change security review will reject.',
+          after: `<kafka:consumer-config name="Rates_Consumer">
+  <kafka:consumer-ssl-connection groupId="\${kafka.groupId}">
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="\${kafka.bootstrap}"/>
+    </kafka:bootstrap-servers>
+    <kafka:topic-patterns>
+      <kafka:topic-pattern value="rates.v1"/>
+    </kafka:topic-patterns>
+    <tls:context>
+      <tls:trust-store path="truststore-2024.jks"
+          password="\${secure::kafka.truststore.password}" type="jks"
+          insecure="true"/>
+    </tls:context>
+  </kafka:consumer-ssl-connection>
+</kafka:consumer-config>`,
+        },
+        {
+          label: 'Replace the client key store with a new one signed by the 2025 root',
+          ok: false,
+          note: 'The key store is the identity the consumer shows to the broker. The error is that the consumer does not trust the identity of the broker, which is the trust store. A new client certificate changes nothing here.',
+          after: `<kafka:consumer-config name="Rates_Consumer">
+  <kafka:consumer-ssl-connection groupId="\${kafka.groupId}">
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="\${kafka.bootstrap}"/>
+    </kafka:bootstrap-servers>
+    <kafka:topic-patterns>
+      <kafka:topic-pattern value="rates.v1"/>
+    </kafka:topic-patterns>
+    <tls:context>
+      <tls:trust-store path="truststore-2024.jks"
+          password="\${secure::kafka.truststore.password}" type="jks"/>
+      <tls:key-store path="client-2025.jks" alias="rates-consumer"
+          keyPassword="\${secure::kafka.key.password}"
+          password="\${secure::kafka.keystore.password}" type="jks"/>
+    </tls:context>
+  </kafka:consumer-ssl-connection>
+</kafka:consumer-config>`,
+        },
+        {
+          label: 'Turn off the hostname check (ssl.endpoint.identification.algorithm empty)',
+          ok: false,
+          note: 'The handshake failed at path building, before any hostname is compared. The chain still ends at a root the truststore does not hold, so it fails the same way. It also removes a protection for nothing.',
+          after: `<kafka:consumer-config name="Rates_Consumer">
+  <kafka:consumer-ssl-connection groupId="\${kafka.groupId}">
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="\${kafka.bootstrap}"/>
+    </kafka:bootstrap-servers>
+    <kafka:topic-patterns>
+      <kafka:topic-pattern value="rates.v1"/>
+    </kafka:topic-patterns>
+    <kafka:consumer-properties>
+      <kafka:consumer-property key="ssl.endpoint.identification.algorithm" value=""/>
+    </kafka:consumer-properties>
+    <tls:context>
+      <tls:trust-store path="truststore-2024.jks"
+          password="\${secure::kafka.truststore.password}" type="jks"/>
+    </tls:context>
+  </kafka:consumer-ssl-connection>
+</kafka:consumer-config>`,
+        },
+      ],
+    },
+    retest: [
+      ['WARN', 'Kafka team: broker certificates rotated again, now signed by carrier-root-ca-2026'],
+      ['INFO', 'rates-kafka-consumer: truststore kafka-trust.jks replaced with 2025 and 2026 roots, application restarted, no build'],
+      ['INFO', 'rates-consumerFlow: connected to kafka-1.example.com:9093, rate card RC-{n} written, 0 handshake errors'],
+    ],
+    cause: 'A TLS client only trusts the roots in its truststore. The brokers moved to a certificate signed by a new root, and the truststore packaged in the application held only the old one, so the chain could not be built. The truststore was part of the build, with no owner and no date for its next change.',
+    runbook: {
+      quick: 'Add the new root to the truststore (keytool -importcert), redeploy, and let the consumer drain the lag. Never set insecure="true" to get past it.',
+      permanent: 'Keep the truststore outside the build: its path is a property per environment, the file holds the old and the new root while a renewal is planned, and the TLS context keeps certificate and hostname checks on.',
+      where: ['src/main/mule/global.xml: the tls:trust-store of the Rates_Consumer connection', 'config.yaml: kafka.truststore.path per environment, and the truststore file that goes with it'],
+      prevent: ['The Kafka team announces a certificate change two weeks ahead and publishes the new root', 'Alert on certificate expiry of the brokers and of every truststore entry, 30 days before'],
+    },
+  },
+
+  {
+    id: 'kafka-record-too-large',
+    title: 'A large manifest is rejected as too big for the topic',
+    severity: 'P2',
+    error: 'org.apache.kafka.common.errors.RecordTooLargeException: The message is 2412331 bytes when serialized which is larger than 1048576, which is the value of the max.request.size configuration.',
+    symptom: 'Most manifests are published, but the big ones fail with a 500 and never reach manifests.v1. Carriers keep sending them again.',
+    story:
+      'Bayline Carriers sends a shipping manifest to manifest-publisher, which publishes the full manifest JSON as one record to manifests.v1. Normal manifests are 40 to 200 KB. Since the holiday peak some are 2 to 9 MB because they list every parcel of a truck. Those fail on the producer side. 140 manifests were rejected tonight and the carriers resend them, which fails again.',
+    app: 'manifest-publisher',
+    flow: {
+      name: 'manifest-publishFlow',
+      steps: [
+        ['src', 'HTTP Listener', 'POST /manifests/{manifestId}'],
+        ['map', 'Transform Message', 'manifest to event'],
+        ['pub', 'Kafka Publish', 'manifests.v1, the whole manifest in one record'],
+      ],
+      handler: ['On Error Propagate', 'ANY: 500 to the caller'],
+      after: [
+        ['src', 'HTTP Listener', 'POST /manifests/{manifestId}'],
+        ['store', 'HTTP Request', 'PUT the manifest file to the Blob store'],
+        ['map', 'Transform Message', 'small event: id, blob path, parcel count, checksum'],
+        ['pub', 'Kafka Publish', 'manifests.v1, a record of about 1 KB'],
+      ],
+    },
+    failAt: 'pub',
+    metrics: [
+      { id: 'rejected', label: 'Manifests rejected tonight', start: 140, broken: 8, patched: 0, fixed: 0 },
+      { id: 'resent', label: 'Manifests the carriers sent again', start: 95, broken: 6, patched: -20, fixed: -30 },
+      { id: 'big', label: 'Manifests in the Blob store, not yet announced', start: 0, broken: 0, patched: 0, fixed: 0, retest: 4 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', 'manifest-publishFlow: KAFKA:CONNECTIVITY RecordTooLargeException: The message is 2412331 bytes, larger than max.request.size 1048576'],
+        ['WARN', 'manifest-publishFlow: manifest MF-{n} returned 500 to carrier'],
+      ],
+      broken: [
+        ['INFO', 'manifest-publishFlow: manifest MF-{n} 118 KB published to manifests.v1-2'],
+        ['ERROR', 'manifest-publishFlow: RecordTooLargeException for manifest MF-{n}, 3.4 MB'],
+        ['WARN', 'manifest-publishFlow: manifest MF-{n} sent again by the carrier, 3.4 MB'],
+      ],
+      patched: [['INFO', 'manifest-publishFlow: manifest MF-{n} 2.1 MB compressed to 310 KB, published to manifests.v1-2']],
+      fixed: [['INFO', 'manifest-publishFlow: manifest MF-{n} stored in the Blob store, 1 KB reference published to manifests.v1-2']],
+    },
+    evidence: [
+      { title: 'Manifest sizes in the last 24 hours (Anypoint Monitoring)', text: 'under 1 MB     1,812\n1 to 4 MB        118\n4 to 9 MB         22\nlargest        8.9 MB' },
+      { title: 'kafka-configs --describe --entity-type topics --entity-name manifests.v1', text: 'max.message.bytes=1048588 (default)\nThe broker setting message.max.bytes is also 1048588.' },
+      { title: 'The flow in manifest-publisher.xml', text: LARGE_BEFORE },
+    ],
+    quick: {
+      options: [
+        { label: 'Turn on gzip compression in the producer (compressionType) and redeploy', ok: true, note: 'The JSON manifests compress to about 15 percent of their size, so the 2 to 3 MB ones fit under 1 MB and publish. The limit applies to the compressed batch. A manifest that is 9 MB, or one that does not compress well, still fails.', log: [['INFO', 'Manifest_Producer: compressionType GZIP'], ['INFO', 'Application redeployed']] },
+        { label: 'Restart manifest-publisher', ok: false, note: 'A restart sends the same 2.4 MB record against the same 1 MB limit.', log: [['INFO', 'Application restarted'], ['ERROR', 'manifest-publishFlow: RecordTooLargeException for manifest MF-{n}']] },
+        { label: 'Ask the carriers to stop sending manifests above 1 MB', ok: false, note: 'The carriers cannot cut a truck load into smaller manifests, and the business needs every parcel listed.' },
+      ],
+      relapse: 9,
+      back: [['ERROR', 'manifest-publishFlow: RecordTooLargeException for manifest MF-{n}, 8.9 MB, 1.4 MB after compression'], ['WARN', 'Big manifests fail again: compression moved the limit, it did not remove it.']],
+    },
+    permanent: {
+      file: 'src/main/mule/manifest-publisher.xml',
+      where: 'Anypoint Studio: manifest-publishFlow, a store step before the Kafka Publish',
+      lang: 'xml',
+      before: LARGE_BEFORE,
+      options: [
+        {
+          label: 'Store the manifest in the Blob store and publish a small event that points to it',
+          ok: true,
+          note: 'Kafka is built for many small records, so the payload goes to storage built for files and the record carries the path, the parcel count and a checksum. The record is about 1 KB whatever the manifest size. The file is written first, so a published reference always points to a file that exists. The consumer reads the file by path and checks the checksum.',
+          after: `<flow name="manifest-publishFlow">
+  <http:listener config-ref="Api_Listener" path="/manifests/{manifestId}"/>
+  <set-variable variableName="manifestId"
+      value="#[attributes.uriParams.manifestId]"/>
+  <set-variable variableName="blobPath"
+      value="#['manifests/' ++ now() as String {format: 'yyyy/MM/dd'}
+              ++ '/' ++ vars.manifestId ++ '.json']"/>
+  <http:request config-ref="Blob_API" method="PUT" path="#[vars.blobPath]">
+    <http:headers>#[{ 'x-ms-blob-type': 'BlockBlob' }]</http:headers>
+  </http:request>
+  <ee:transform doc:name="Small event">
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  manifestId: vars.manifestId,
+  blobPath: vars.blobPath,
+  parcels: sizeOf(payload.parcels default []),
+  sha256: payload.sha256
+}]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+  <kafka:publish config-ref="Manifest_Producer" topic="manifests.v1"
+      key="#[vars.manifestId]"/>
+</flow>`,
+        },
+        {
+          label: 'Raise max.request.size on the producer to 10 MB',
+          ok: false,
+          note: 'The producer now sends the record, and the broker rejects it, because message.max.bytes is still about 1 MB. Raising the broker, topic and every consumer fetch size as well makes every partition read and replicate multi megabyte records, which slows the whole cluster.',
+          after: `<flow name="manifest-publishFlow">
+  <http:listener config-ref="Api_Listener" path="/manifests/{manifestId}"/>
+  <set-variable variableName="manifestId"
+      value="#[attributes.uriParams.manifestId]"/>
+  <ee:transform doc:name="Manifest to event"/>
+  <kafka:publish config-ref="Manifest_Producer" topic="manifests.v1"
+      key="#[vars.manifestId]"/>
+</flow>
+<!-- global.xml, Manifest_Producer:
+<kafka:producer-plaintext-connection maximumRequestSize="10485760"> -->`,
+        },
+        {
+          label: 'Cut the manifest into pieces of 500 parcels and publish each piece as a record',
+          ok: false,
+          note: 'Every record is under the limit, but nothing tells a consumer how many pieces to expect. If the publish fails after piece 3 of 6, the consumer holds half a manifest and cannot tell. It needs a piece number, a total and a reassembly store, which is more machinery than a file reference.',
+          after: `<flow name="manifest-publishFlow">
+  <http:listener config-ref="Api_Listener" path="/manifests/{manifestId}"/>
+  <set-variable variableName="manifestId"
+      value="#[attributes.uriParams.manifestId]"/>
+  <foreach collection="#[payload.parcels as Array groupBy (item, index) -> floor(index / 500) pluck $]">
+    <kafka:publish config-ref="Manifest_Producer" topic="manifests.v1"
+        key="#[vars.manifestId]"/>
+  </foreach>
+</flow>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'manifest-publishFlow: manifest MF-{n} 8.9 MB written to the Blob store'],
+      ['INFO', 'manifest-publishFlow: reference of 1.1 KB published to manifests.v1-4, no size error'],
+      ['INFO', 'manifest-consumerFlow: manifest MF-{n} read from the Blob store, checksum matches'],
+    ],
+    cause: 'The producer limits one request to max.request.size, 1 MB by default, and the broker limits one message to message.max.bytes. The flow published the whole manifest as one record, which was fine while manifests were small. Peak manifests are several megabytes and are refused before they leave the producer. Compression only moves the limit.',
+    runbook: {
+      quick: 'Turn on compression so most big manifests fit, and watch the size of the largest one. This buys time only.',
+      permanent: 'Do not send large payloads through Kafka. Write the file to blob storage, publish a record with its path, size and checksum, and have the consumer fetch it. Keep every record small.',
+      where: ['src/main/mule/manifest-publisher.xml: the store step and the Kafka Publish of manifest-publishFlow', 'The manifest consumer: read the file by blobPath and check sha256', 'A lifecycle rule on the Blob container that deletes manifests after 30 days'],
+      prevent: ['Alert when a record is over 500 KB or a RecordTooLargeException is seen', 'Design rule: a topic carries events and references, not documents'],
+    },
+  },
+
+  {
+    id: 'kafka-offset-reset-skips',
+    title: 'A new group id starts at the end of the topic and skips an hour',
+    severity: 'P2',
+    error: 'No error: [Consumer clientId=stock-kafka-consumer-0, groupId=stock-consumer-v2] Resetting offset for partition stock.v1-0 to position FetchPosition{offset=7731204} (policy latest)',
+    symptom: 'After the 01:10 deploy, 41,000 stock updates from before it never reached the stock database. Stores show wrong quantities for fast selling items.',
+    story:
+      'Brightmart publishes every stock change to stock.v1 (3 partitions). stock-kafka-consumer applies them to the stock database. A config cleanup at 01:10 renamed kafka.groupId from stock-consumer to stock-consumer-v2. The new group has no committed offsets, and the connection uses autoOffsetReset LATEST, so it began at the end of the topic. The 52 minutes of events published during the deploy window were never read.',
+    app: 'stock-kafka-consumer',
+    flow: {
+      name: 'stock-consumerFlow',
+      steps: [
+        ['src', 'Kafka Message listener', 'stock.v1, new group, autoOffsetReset LATEST'],
+        ['map', 'Transform Message', 'stock event to row'],
+        ['db', 'Database Insert', 'STOCK_LEVEL'],
+        ['commit', 'Kafka Commit', 'after the insert'],
+      ],
+      handler: null,
+      after: [
+        ['src', 'Kafka Message listener', 'stock.v1, autoOffsetReset EARLIEST, group id fixed in config'],
+        ['map', 'Transform Message', 'stock event to row'],
+        ['db', 'Database MERGE', 'STOCK_LEVEL, only if the event is newer'],
+        ['commit', 'Kafka Commit', 'after the MERGE'],
+      ],
+    },
+    failAt: 'src',
+    metrics: [
+      { id: 'skipped', label: 'Stock updates never applied', start: 41000, broken: 800, patched: -41000, fixed: 0 },
+      { id: 'wrong', label: 'SKUs with a wrong quantity in a store', start: 3300, broken: 60, patched: -3300, fixed: 0 },
+      { id: 'replayed', label: 'Events applied again that were already applied', start: 0, broken: 0, patched: 0, fixed: 0, retest: 220 },
+    ],
+    logs: {
+      start: [
+        ['INFO', '[Consumer clientId=stock-kafka-consumer-0, groupId=stock-consumer-v2] Found no committed offset for partition stock.v1-0'],
+        ['INFO', '[groupId=stock-consumer-v2] Resetting offset for partition stock.v1-0 to position FetchPosition{offset=7731204} (policy latest)'],
+      ],
+      broken: [
+        ['INFO', 'stock-consumerFlow: event stock.v1-0@{n} applied, committed'],
+        ['WARN', 'stock-reconcile: store ST-{n} SKU-{n} on hand 14 in the stock database, 9 in the store system'],
+      ],
+      patched: [['INFO', 'stock-replay: events from 00:18 read again, stock.v1-1@{n} applied']],
+      fixed: [['INFO', 'stock-consumerFlow: event stock.v1-1@{n} applied only if newer, committed']],
+    },
+    evidence: [
+      { title: 'kafka-consumer-groups --describe --group stock-consumer-v2', text: 'TOPIC     PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG\nstock.v1  0          7731204         7731390         186\nstock.v1  1          7702118         7702300         182\nstock.v1  2          7745903         7746070         167\n\nThe group started at 01:10. The old group stock-consumer stopped at offset 7690410 on partition 0.' },
+      { title: 'Event count on stock.v1 between 00:18 and 01:10', text: 'Partition 0: 13,980 events (offsets 7690410 to 7704390)\nTotal for the 3 partitions: 41,000' },
+      { title: 'The connection and the flow in stock-consumer.xml', text: OFFSET_BEFORE },
+    ],
+    quick: {
+      options: [
+        { label: 'Stop the app, reset group stock-consumer-v2 to the offsets of the old group with --reset-offsets --to-offset (or --to-datetime 00:18), then start it', ok: true, note: 'The group reads the missed hour and the quantities are corrected. Another new group id, a new environment, or a group that expires after being idle starts at the end again. The stock table needs the replay to apply only newer events, or old events will overwrite newer rows.', log: [['INFO', 'kafka-consumer-groups: group stock-consumer-v2, stock.v1 offsets reset to 2026-11-18T00:18:00'], ['INFO', 'Application started, replaying from 00:18']] },
+        { label: 'Restart stock-kafka-consumer', ok: false, note: 'The group already has committed offsets at the end of the topic. A restart continues from there, and the missed hour stays missed.', log: [['INFO', 'Application restarted'], ['INFO', '[groupId=stock-consumer-v2] Setting offset for partition stock.v1-0 to the committed offset 7731390']] },
+        { label: 'Change the group id back to stock-consumer and redeploy', ok: false, note: 'The old group stopped at 00:18 and its offsets are still there, so this would work once. But the config in the repository still says v2, and the next deploy from it makes another new group at the end of the topic.' },
+        { label: 'Reload the whole stock table from the nightly file', ok: false, note: 'The nightly file is from yesterday. It would undo the 14 hours of updates that were applied correctly before the rename.' },
+      ],
+      relapse: 9,
+      back: [['INFO', 'Deploy 1.9.0 to the staging copy: groupId stock-consumer-test'], ['INFO', '[groupId=stock-consumer-test] Resetting offset for partition stock.v1-0 to position FetchPosition{offset=7801112} (policy latest)'], ['WARN', 'A new group id skips the backlog again: the consumer still starts at the end when it has no offsets.']],
+    },
+    permanent: {
+      file: 'src/main/mule/global.xml and src/main/mule/stock-consumer.xml',
+      where: 'Anypoint Studio: the Stock_Consumer connection (autoOffsetReset) and the database step of stock-consumerFlow',
+      lang: 'xml',
+      before: OFFSET_BEFORE,
+      options: [
+        {
+          label: 'Use autoOffsetReset EARLIEST, and write with a MERGE that only accepts a newer event',
+          ok: true,
+          note: 'A group with no offsets, new or expired, now starts at the oldest record the topic still holds, and nothing is skipped. Reading old records means some are applied again, so the MERGE compares updated_at and ignores an event older than the row. A replay can then never overwrite a newer quantity.',
+          after: `<kafka:consumer-config name="Stock_Consumer">
+  <kafka:consumer-plaintext-connection groupId="\${kafka.groupId}"
+      autoOffsetReset="EARLIEST">
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="\${kafka.bootstrap}"/>
+    </kafka:bootstrap-servers>
+    <kafka:topic-patterns>
+      <kafka:topic-pattern value="stock.v1"/>
+    </kafka:topic-patterns>
+  </kafka:consumer-plaintext-connection>
+</kafka:consumer-config>
+
+<flow name="stock-consumerFlow">
+  <kafka:message-listener config-ref="Stock_Consumer" ackMode="MANUAL"
+      outputMimeType="application/json"/>
+  <set-variable variableName="commitKey"
+      value="#[attributes.consumerCommitKey]"/>
+  <ee:transform doc:name="Stock event to row"/>
+  <db:update config-ref="Stock_DB">
+    <db:sql>MERGE INTO STOCK_LEVEL t
+USING (SELECT :sku AS sku, :storeId AS store_id, :qty AS qty,
+              :updatedAt AS updated_at) s
+ON (t.sku = s.sku AND t.store_id = s.store_id)
+WHEN MATCHED THEN UPDATE SET t.qty = s.qty, t.updated_at = s.updated_at
+  WHERE t.updated_at &lt; s.updated_at
+WHEN NOT MATCHED THEN INSERT (sku, store_id, qty, updated_at)
+  VALUES (s.sku, s.store_id, s.qty, s.updated_at)</db:sql>
+  </db:update>
+  <kafka:commit config-ref="Stock_Consumer"
+      commitKey="#[vars.commitKey]"/>
+</flow>
+<!-- config.yaml: kafka.groupId is the same value in every deploy of this
+     app, and a change of it is a reviewed change with a plan for the offsets -->`,
+        },
+        {
+          label: 'Use autoOffsetReset NONE so the app fails when the group has no offsets',
+          ok: false,
+          note: 'Nothing is skipped silently any more, which is better than LATEST. But the consumer now fails to start on every new group with NoOffsetForPartitionException, and someone must set the offsets by hand each time. The skip becomes an outage and the replay problem is still there.',
+          after: `<kafka:consumer-config name="Stock_Consumer">
+  <kafka:consumer-plaintext-connection groupId="\${kafka.groupId}"
+      autoOffsetReset="NONE">
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="\${kafka.bootstrap}"/>
+    </kafka:bootstrap-servers>
+    <kafka:topic-patterns>
+      <kafka:topic-pattern value="stock.v1"/>
+    </kafka:topic-patterns>
+  </kafka:consumer-plaintext-connection>
+</kafka:consumer-config>
+
+<flow name="stock-consumerFlow">
+  <kafka:message-listener config-ref="Stock_Consumer" ackMode="MANUAL"
+      outputMimeType="application/json"/>
+  <set-variable variableName="commitKey"
+      value="#[attributes.consumerCommitKey]"/>
+  <ee:transform doc:name="Stock event to row"/>
+  <db:insert config-ref="Stock_DB">...</db:insert>
+  <kafka:commit config-ref="Stock_Consumer"
+      commitKey="#[vars.commitKey]"/>
+</flow>`,
+        },
+        {
+          label: 'Use autoOffsetReset EARLIEST and keep the plain INSERT',
+          ok: false,
+          note: 'The consumer reads from the start of the topic. With a plain INSERT, every event of a row that already exists fails on the primary key, and the ones that pass overwrite newer data with older. Replaying a topic needs an idempotent, order aware write.',
+          after: `<kafka:consumer-config name="Stock_Consumer">
+  <kafka:consumer-plaintext-connection groupId="\${kafka.groupId}"
+      autoOffsetReset="EARLIEST">
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="\${kafka.bootstrap}"/>
+    </kafka:bootstrap-servers>
+    <kafka:topic-patterns>
+      <kafka:topic-pattern value="stock.v1"/>
+    </kafka:topic-patterns>
+  </kafka:consumer-plaintext-connection>
+</kafka:consumer-config>
+
+<flow name="stock-consumerFlow">
+  <kafka:message-listener config-ref="Stock_Consumer" ackMode="MANUAL"
+      outputMimeType="application/json"/>
+  <set-variable variableName="commitKey"
+      value="#[attributes.consumerCommitKey]"/>
+  <ee:transform doc:name="Stock event to row"/>
+  <db:insert config-ref="Stock_DB">
+    <db:sql>INSERT INTO STOCK_LEVEL (sku, store_id, qty, updated_at)
+VALUES (:sku, :storeId, :qty, :updatedAt)</db:sql>
+  </db:insert>
+  <kafka:commit config-ref="Stock_Consumer"
+      commitKey="#[vars.commitKey]"/>
+</flow>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'Deploy 1.9.1 with a new group id stock-consumer-v3 on the staging copy'],
+      ['INFO', '[groupId=stock-consumer-v3] Resetting offset for partition stock.v1-0 to position FetchPosition{offset=7512004} (policy earliest)'],
+      ['INFO', 'stock-consumerFlow: 220 events already applied were ignored as not newer, 0 events skipped, quantities match the store system'],
+    ],
+    cause: 'autoOffsetReset only applies when a group has no committed offset. Renaming the group id made a brand new group, and LATEST starts a new group at the end of the topic, so everything published while the old group was stopped and the new one was starting was never read. Nothing failed, so there was no alert.',
+    runbook: {
+      quick: 'Stop the consumer, move the group offsets back to the time it was last running (--reset-offsets --to-datetime), and start it. Make the write ignore older events first.',
+      permanent: 'Set autoOffsetReset to EARLIEST for consumers that must not miss data, and make the write idempotent and order aware (MERGE that checks the event time or a version). Treat the group id as a fixed value in config.',
+      where: ['src/main/mule/global.xml: autoOffsetReset of the Stock_Consumer connection', 'src/main/mule/stock-consumer.xml: the MERGE in stock-consumerFlow', 'config.yaml: kafka.groupId, changed only through a reviewed change'],
+      prevent: ['Alert when a group id appears that has no committed offsets while the topic has records', 'Reconcile stock counts between the stock database and the store system every hour'],
+    },
+  },
+
+  {
+    id: 'kafka-publish-blocks-http',
+    title: 'A Kafka outage makes every HTTP call to the order API hang',
+    severity: 'P1',
+    error: 'org.apache.kafka.common.errors.TimeoutException: Topic orders.v1 not present in metadata after 60000 ms.',
+    symptom: 'When the brokers are not reachable, POST /orders hangs for 30 seconds and the callers get a gateway timeout. Within two minutes the API does not answer anything, not even the health check.',
+    story:
+      'Brightmart web checkout calls order-api, which publishes each order to orders.v1 inside the HTTP request. At 14:20 a network change cut the app from the Kafka brokers for 6 minutes. The producer waits up to 60 seconds (max.block.ms) to fetch metadata before it fails. The listener threads all sat in that wait, the checkout timed out at 30 seconds, and the API stopped answering. 1,900 checkouts failed and many customers placed the order twice.',
+    app: 'order-api',
+    flow: {
+      name: 'order-intakeFlow',
+      steps: [
+        ['src', 'HTTP Listener', 'POST /orders'],
+        ['map', 'Transform Message', 'order to event'],
+        ['pub', 'Kafka Publish', 'orders.v1, waits up to 60 s for metadata'],
+        ['resp', 'Transform Message', '201 response'],
+      ],
+      handler: ['On Error Propagate', 'ANY: 500 to the caller'],
+      after: [
+        ['src', 'HTTP Listener', 'POST /orders'],
+        ['map', 'Transform Message', 'order to event'],
+        ['pub', 'Kafka Publish', 'orders.v1, max.block.ms 3 s'],
+        ['resp', 'Transform Message', '201 response'],
+      ],
+      handlerAfter: ['On Error Continue', 'KAFKA:CONNECTIVITY, KAFKA:TIMEOUT: save to ORDER_OUTBOX, answer 202'],
+    },
+    failAt: 'pub',
+    metrics: [
+      { id: 'timeouts', label: 'Checkout calls that timed out', start: 1900, broken: 120, patched: -400, fixed: -500 },
+      { id: 'threads', label: 'Listener threads busy (of 30)', start: 30, broken: 0, patched: -22, fixed: -26, max: 30 },
+      { id: 'outbox', label: 'Orders waiting in ORDER_OUTBOX', start: 0, broken: 0, patched: 0, fixed: 0, retest: 38 },
+    ],
+    logs: {
+      start: [
+        ['WARN', '[Producer clientId=order-api-producer] Connection to node -1 (kafka-1.example.com/10.20.4.11:9092) could not be established. Broker may not be available.'],
+        ['ERROR', 'order-intakeFlow: KAFKA:TIMEOUT Topic orders.v1 not present in metadata after 60000 ms'],
+      ],
+      broken: [
+        ['WARN', 'order-intakeFlow: POST /orders waiting for Kafka metadata, 28 s'],
+        ['ERROR', 'order-api: HTTP listener has no free thread, request queued'],
+        ['WARN', 'Checkout: POST /orders timed out after 30 s, customer retried'],
+      ],
+      patched: [['INFO', 'order-intakeFlow: Kafka not reachable, POST /orders answered 500 after 3 s']],
+      fixed: [['INFO', 'order-intakeFlow: order NW-{n} saved to ORDER_OUTBOX, answered 202 in 3.1 s']],
+    },
+    evidence: [
+      { title: 'Runtime Manager: order-api, last 10 minutes', text: '14:20  Listener threads busy 30 of 30\n14:21  p95 response time 30,000 ms (client timeout)\n14:23  Health check /status timed out, worker marked unhealthy\n14:26  Kafka connection restored' },
+      { title: 'Order database: orders created twice for one cart', text: 'CART_ID   ORDERS\nC-902114  2\nC-902161  2\n... 212 rows (checkout retried after a timeout)' },
+      { title: 'The flow in order-api.xml', text: BLOCK_BEFORE },
+    ],
+    quick: {
+      options: [
+        { label: 'Set the producer property max.block.ms to 3000 and request.timeout.ms to 5000 and restart the app', ok: true, note: 'A publish now fails in about 3 seconds, so the threads are free and the API and the health check keep answering. The caller gets a 500 and the order is not saved anywhere, so the checkout has to be tried again.', log: [['INFO', 'Orders_Producer: max.block.ms 3000, request.timeout.ms 5000'], ['INFO', 'Application restarted']] },
+        { label: 'Restart order-api', ok: false, note: 'The restart frees the threads for a moment. The brokers are still not reachable, and the new threads wait 60 seconds each again.', log: [['INFO', 'Application restarted'], ['WARN', 'order-intakeFlow: POST /orders waiting for Kafka metadata, 12 s']] },
+        { label: 'Raise the timeout of the checkout client from 30 to 90 seconds', ok: false, note: 'The caller waits longer for a failure that comes after 60 seconds anyway, while the listener threads stay busy for as long. The API still stops answering.' },
+        { label: 'Scale order-api from 2 to 4 workers', ok: false, note: 'Twice the threads, and twice the threads waiting 60 seconds. They are all used up a minute later.', log: [['INFO', 'Scaling order-api to 4 workers']] },
+      ],
+      relapse: 9,
+      back: [['WARN', 'Kafka: broker kafka-1 restarted, producers cannot connect for 90 s'], ['ERROR', 'order-intakeFlow: KAFKA:TIMEOUT after 3 s, 500 to the caller'], ['WARN', 'Orders are lost for the checkout again: the API stays up but has nowhere to keep an order while Kafka is away.']],
+    },
+    permanent: {
+      file: 'src/main/mule/order-api.xml and src/main/mule/global.xml',
+      where: 'Anypoint Studio: the Kafka Publish and the error handler of order-intakeFlow, and the Orders_Producer connection',
+      lang: 'xml',
+      before: BLOCK_BEFORE,
+      options: [
+        {
+          label: 'Fail the publish fast, and on a Kafka error save the order to an outbox table and answer 202',
+          ok: true,
+          note: 'The short max.block.ms keeps the threads free. The order is written to the database in the same call, so nothing is lost while Kafka is away, and the caller gets a 202 it can trust. A second flow publishes the outbox rows when Kafka is back, with the order id as the key, and the consumers skip an order they already have.',
+          after: `<kafka:producer-config name="Orders_Producer">
+  <kafka:producer-plaintext-connection producerAck="ALL"
+      idempotence="true"
+      requestTimeout="5" requestTimeoutTimeUnit="SECONDS"
+      deliveryTimeout="10" deliveryTimeoutTimeUnit="SECONDS">
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="\${kafka.bootstrap}"/>
+    </kafka:bootstrap-servers>
+    <kafka:producer-properties>
+      <kafka:producer-property key="max.block.ms" value="3000"/>
+    </kafka:producer-properties>
+  </kafka:producer-plaintext-connection>
+</kafka:producer-config>
+
+<flow name="order-intakeFlow">
+  <http:listener config-ref="Api_Listener" path="/orders"/>
+  <ee:transform doc:name="Order to event"/>
+  <kafka:publish config-ref="Orders_Producer" topic="orders.v1"
+      key="#[payload.orderId]"/>
+  <ee:transform doc:name="201 response"/>
+  <error-handler>
+    <on-error-continue type="KAFKA:CONNECTIVITY, KAFKA:TIMEOUT">
+      <db:insert config-ref="Orders_DB">
+        <db:sql>INSERT INTO ORDER_OUTBOX (order_id, payload, created_at)
+VALUES (:orderId, :payload, SYSDATE)</db:sql>
+        <db:input-parameters>#[{ orderId: payload.orderId,
+                                  payload: write(payload, 'application/json') }]</db:input-parameters>
+      </db:insert>
+      <ee:transform doc:name="202 response"/>
+    </on-error-continue>
+  </error-handler>
+</flow>`,
+        },
+        {
+          label: 'Wrap the Kafka Publish in an async scope so the HTTP call returns at once',
+          ok: false,
+          note: 'The caller gets a 201 before anything is published, so an order the brokers never receive is reported as accepted. The threads of the async scope still wait 60 seconds, and the work queued behind them sits in memory until the worker runs out of heap.',
+          after: `<flow name="order-intakeFlow">
+  <http:listener config-ref="Api_Listener" path="/orders"/>
+  <ee:transform doc:name="Order to event"/>
+  <async doc:name="Publish in the background">
+    <kafka:publish config-ref="Orders_Producer" topic="orders.v1"
+        key="#[payload.orderId]"/>
+  </async>
+  <ee:transform doc:name="201 response"/>
+</flow>`,
+        },
+        {
+          label: 'Wrap the Kafka Publish in until-successful with 10 retries',
+          ok: false,
+          note: 'Each try still waits the full block time, and the caller is held for all of them. Ten tries with a long wait make the hang much worse, and the listener threads are used up even sooner.',
+          after: `<flow name="order-intakeFlow">
+  <http:listener config-ref="Api_Listener" path="/orders"/>
+  <ee:transform doc:name="Order to event"/>
+  <until-successful maxRetries="10" millisBetweenRetries="3000">
+    <kafka:publish config-ref="Orders_Producer" topic="orders.v1"
+        key="#[payload.orderId]"/>
+  </until-successful>
+  <ee:transform doc:name="201 response"/>
+</flow>`,
+        },
+        {
+          label: 'Set max.block.ms to 3000 and keep the 500 error with nothing saved',
+          ok: false,
+          note: 'The threads are free and the API stays up, which is the right first half. But the order is gone, the customer pays and sees an error, and the next try creates a second order in the cases where the first one did get through.',
+          after: `<kafka:producer-config name="Orders_Producer">
+  <kafka:producer-plaintext-connection producerAck="ALL"
+      idempotence="true">
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="\${kafka.bootstrap}"/>
+    </kafka:bootstrap-servers>
+    <kafka:producer-properties>
+      <kafka:producer-property key="max.block.ms" value="3000"/>
+    </kafka:producer-properties>
+  </kafka:producer-plaintext-connection>
+</kafka:producer-config>
+
+<flow name="order-intakeFlow">
+  <http:listener config-ref="Api_Listener" path="/orders"/>
+  <ee:transform doc:name="Order to event"/>
+  <kafka:publish config-ref="Orders_Producer" topic="orders.v1"
+      key="#[payload.orderId]"/>
+  <ee:transform doc:name="201 response"/>
+</flow>`,
+        },
+      ],
+    },
+    retest: [
+      ['WARN', 'Network change: order-api cannot reach the Kafka brokers for 4 minutes'],
+      ['INFO', 'order-intakeFlow: 38 orders saved to ORDER_OUTBOX, each answered 202 in about 3 s, listener threads busy 4 of 30'],
+      ['INFO', 'order-outboxFlow: Kafka back, 38 orders published to orders.v1 with the order id as key, rows marked sent'],
+    ],
+    cause: 'The Kafka producer blocks the calling thread for up to max.block.ms, 60 seconds by default, while it waits for metadata. The publish sat inside the HTTP request, so each checkout call kept a listener thread for the whole wait. A 6 minute outage used all the threads, the health check failed too, and the callers timed out and tried again. There was no place to keep an order while Kafka was away.',
+    runbook: {
+      quick: 'Lower max.block.ms and the request timeouts so a failed publish returns in seconds and frees the thread. Callers still see errors until Kafka is back.',
+      permanent: 'Fail fast on the publish, and catch the Kafka errors in the flow: write the order to an outbox table and answer 202. A scheduled flow publishes the outbox rows with the order id as key and marks them sent. Use an idempotent producer and idempotent consumers.',
+      where: ['src/main/mule/global.xml: max.block.ms, requestTimeout and deliveryTimeout on the Orders_Producer connection', 'src/main/mule/order-api.xml: the error handler of order-intakeFlow and the outbox flow that publishes the rows'],
+      prevent: ['Load test the API with the brokers unreachable and check the health check still answers', 'Alert when ORDER_OUTBOX has rows older than 5 minutes'],
     },
   },
 ]

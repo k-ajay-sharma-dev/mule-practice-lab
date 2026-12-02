@@ -577,4 +577,536 @@ export default [
       prevent: ['A separate account per environment', 'A calendar reminder 7 days before each vendor rotation, and the runbook step to update the secure value'],
     },
   },
+
+  {
+    id: 'ftp-filename-encoding',
+    title: 'Files with accented letters in the name cannot be moved',
+    severity: 'P2',
+    error: 'FTP:FILE_DOES_NOT_EXIST: 550 /upload/POD_M??ller Soehne_20261103.csv: No such file or directory',
+    symptom: 'Files with an accented letter in the name stay in /upload after they are loaded. Files with plain names move to /archive as usual.',
+    story:
+      'Bayline Carriers sends proof of delivery files named after the receiving customer, such as POD_Müller Soehne_20261103.csv. pod-ftp-intake reads them, loads the events and moves the file to /archive. Since Bayline added customers in Germany and France, every file with an accented letter or a space is read and loaded, and then the move fails with 550. The files pile up in /upload.',
+    app: 'pod-ftp-intake',
+    flow: {
+      name: 'pod-intakeFlow',
+      steps: [
+        ['src', 'FTP On New or Updated File', '/upload, POD_*.csv'],
+        ['read', 'Transform Message', 'CSV to Java'],
+        ['db', 'Database Bulk insert', 'POD_EVENTS'],
+        ['move', 'FTP Move', 'to /archive'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+    },
+    failAt: 'move',
+    metrics: [
+      { id: 'stuck', label: 'Files stuck in /upload', start: 4, broken: 0.5, patched: -1, fixed: -1 },
+      { id: 'errors', label: 'Move errors (550)', start: 30, broken: 3, patched: 0, fixed: 0 },
+    ],
+    logs: {
+      start: [['ERROR', 'pod-intakeFlow: FTP:FILE_DOES_NOT_EXIST 550 /upload/POD_M??ller Soehne_20261103.csv: No such file or directory']],
+      broken: [
+        ['INFO', 'pod-intakeFlow: POD_M??ller Soehne_{n}.csv read, 212 events inserted'],
+        ['ERROR', 'pod-intakeFlow: FTP:FILE_DOES_NOT_EXIST 550 move to /archive failed, file name not found on the server'],
+      ],
+      patched: [['INFO', 'pod-intakeFlow: POD_{n}.csv read, inserted and moved to /archive']],
+      fixed: [['INFO', 'pod-intakeFlow: POD_Müller Soehne_{n}.csv read, inserted and moved to /archive']],
+      deployed: [['DEBUG', 'Carrier_FTP: FEAT lists UTF8, control encoding UTF-8']],
+    },
+    evidence: [
+      { title: 'Vendor FTP server log', text: '02:04:11 LIST /upload\n02:04:12 RETR /upload/POD_M\\xc3\\xbcller Soehne_20261103.csv  (226 ok)\n02:04:13 RNFR /upload/POD_M\\xc3\\x83\\xc2\\xbcller Soehne_20261103.csv\n02:04:13 550 No such file or directory\n02:04:13 FEAT: UTF8 is on' },
+      { title: 'The connection in global.xml', text: '<ftp:config name="Carrier_FTP">\n  <ftp:connection host="\${ftp.host}" port="21"\n      username="\${ftp.user}" password="\${secure::ftp.password}"\n      workingDir="/upload"/>\n</ftp:config>' },
+      { title: 'Folder listing as the worker sees it', text: 'POD_20261103_0001.csv\nPOD_M??ller Soehne_20261103.csv\nPOD_Caf??_Rive_20261103.csv' },
+    ],
+    quick: {
+      options: [
+        { label: 'Ask Bayline to rename the 4 stuck files without accents, then move them to /archive by hand', ok: true, note: 'The folder is clean tonight. Every new file for a customer with an accent in the name fails the same way, because the connection still reads names in the wrong encoding.', log: [['INFO', 'ftp> rename "POD_Müller Soehne_20261103.csv" POD_Mueller_Soehne_20261103.csv'], ['INFO', 'ftp> rename ... /archive/, 4 files moved']] },
+        { label: 'Wrap the move in until-successful with 5 tries', ok: false, note: 'Each try asks for the same garbled name and the server answers 550 every time. A wrong name does not become right by trying again.', log: [['WARN', 'pod-intakeFlow: until-successful, try 2 of 5'], ['ERROR', 'pod-intakeFlow: FTP:FILE_DOES_NOT_EXIST 550']] },
+        { label: 'Restart the application', ok: false, note: 'The connection comes back with the same encoding and the same names. The files are still in /upload and the move fails again.', log: [['INFO', 'Application restarted'], ['ERROR', 'pod-intakeFlow: FTP:FILE_DOES_NOT_EXIST 550']] },
+      ],
+      relapse: 8,
+      back: [['ERROR', 'pod-intakeFlow: FTP:FILE_DOES_NOT_EXIST 550 /upload/POD_Caf??_Rive_20261103.csv'], ['WARN', 'A new file with an accent in its name is stuck: the connection still decodes names in the wrong encoding.']],
+    },
+    permanent: {
+      file: 'src/main/mule/global.xml',
+      where: 'Anypoint Studio: the Carrier_FTP connection, General tab',
+      lang: 'xml',
+      before: `<ftp:config name="Carrier_FTP">
+  <ftp:connection host="\${ftp.host}" port="21"
+      username="\${ftp.user}" password="\${secure::ftp.password}"
+      workingDir="/upload"/>
+</ftp:config>`,
+      options: [
+        {
+          label: 'Set the control encoding of the connection to UTF-8, as a property',
+          ok: true,
+          note: 'File names travel on the control connection. The server sends them in UTF-8, and the connector decoded them with another charset, so the name it sent back in the move did not exist. With controlEncoding set to UTF-8 the same bytes go in both directions.',
+          after: `<ftp:config name="Carrier_FTP">
+  <ftp:connection host="\${ftp.host}" port="21"
+      username="\${ftp.user}" password="\${secure::ftp.password}"
+      workingDir="/upload"
+      controlEncoding="\${ftp.controlEncoding}"/>
+</ftp:config>
+<!-- config-prod.yaml: ftp.controlEncoding: "UTF-8" -->`,
+        },
+        {
+          label: 'Switch the transfer mode to BINARY',
+          ok: false,
+          note: 'The transfer mode decides how the content of a file is sent. The file already reads fine. The name is the part that is wrong.',
+          after: `<ftp:config name="Carrier_FTP">
+  <ftp:connection host="\${ftp.host}" port="21"
+      username="\${ftp.user}" password="\${secure::ftp.password}"
+      workingDir="/upload" transferMode="BINARY"/>
+</ftp:config>`,
+        },
+        {
+          label: 'Set outputEncoding="UTF-8" on the listener',
+          ok: false,
+          note: 'That encoding is for the text inside the payload, which already loads correctly. The file name on the control connection keeps the wrong charset.',
+          after: `<ftp:config name="Carrier_FTP">
+  <ftp:connection host="\${ftp.host}" port="21"
+      username="\${ftp.user}" password="\${secure::ftp.password}"
+      workingDir="/upload"/>
+</ftp:config>
+<ftp:listener config-ref="Carrier_FTP" directory="/upload"
+    outputEncoding="UTF-8"/>`,
+        },
+        {
+          label: 'Rebuild the name in DataWeave before the move',
+          ok: false,
+          note: 'The connector encodes whatever name it gets with the same wrong charset on the way out. A repaired string still becomes bytes the server does not know, and a pattern for each accent cannot cover every customer.',
+          after: `<ftp:config name="Carrier_FTP">
+  <ftp:connection host="\${ftp.host}" port="21"
+      username="\${ftp.user}" password="\${secure::ftp.password}"
+      workingDir="/upload"/>
+</ftp:config>
+<ftp:move config-ref="Carrier_FTP"
+    sourcePath="#[attributes.path replace '??' with 'u']"
+    targetPath="/archive"/>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'Bayline Carriers: POD_Müller Soehne_20261104.csv uploaded to /upload'],
+      ['DEBUG', 'Carrier_FTP: RNFR and RNTO with the name in UTF-8, 250 ok'],
+      ['INFO', 'pod-intakeFlow: POD_Müller Soehne_20261104.csv read, inserted and moved to /archive'],
+    ],
+    cause: 'The connection has no control encoding, so the connector decodes file names with its default charset. The server sends names in UTF-8. A name with an accent comes back as a different string, and the move asks for a file that does not exist. Plain ASCII names are the same in both charsets, which is why they worked.',
+    runbook: {
+      quick: 'Rename the stuck files to plain ASCII names with the vendor and move them by hand.',
+      permanent: 'Set controlEncoding="UTF-8" on the ftp:connection as a property per environment, after the vendor confirms with FEAT that its server uses UTF-8.',
+      where: ['src/main/mule/global.xml: controlEncoding on ftp:connection', 'src/main/resources/config-prod.yaml: ftp.controlEncoding'],
+      prevent: ['A test file with accents and a space in the name in every partner test run', 'Alert on a read that is not followed by a move within 5 minutes'],
+    },
+  },
+
+  {
+    id: 'ftp-two-workers-duplicate',
+    title: 'Two workers pick up the same remittance file',
+    severity: 'P1',
+    error: 'Remittance REM-20261103-0042 inserted twice into PAYMENTS, by worker 0 and worker 1',
+    symptom: 'Every remittance file is posted twice since the app got a second worker. Customer accounts are credited double.',
+    story:
+      'Brightmart sends remittance files to /upload. remittance-ftp-intake was moved to 2 CloudHub workers for availability. Each worker is a separate copy of the app and each one runs its own FTP listener. Both list /upload at 02:00, both see REM-20261103-0042.csv, and both insert it. The finance team found credits twice the size of the payments.',
+    app: 'remittance-ftp-intake',
+    flow: {
+      name: 'remittance-intakeFlow',
+      steps: [
+        ['src', 'FTP On New or Updated File', '/upload, REM_*.csv'],
+        ['read', 'Transform Message', 'CSV to Java'],
+        ['db', 'Database Insert', 'PAYMENTS'],
+        ['move', 'FTP Move', 'to /archive'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+    },
+    failAt: 'db',
+    metrics: [
+      { id: 'dup', label: 'Remittances posted twice', start: 0, broken: 2, patched: 0, fixed: 0 },
+      { id: 'amount', label: 'Amount credited twice (USD)', start: 0, broken: 5200, patched: 0, fixed: 0 },
+    ],
+    logs: {
+      start: [['WARN', 'remittance-intakeFlow: REM-20261103-0042.csv read by worker 0 and by worker 1 within 2 s']],
+      broken: [
+        ['INFO', 'remittance-intakeFlow [worker 0]: REM_{n}.csv read, 58 payments inserted'],
+        ['INFO', 'remittance-intakeFlow [worker 1]: REM_{n}.csv read, 58 payments inserted'],
+        ['ERROR', 'remittance-intakeFlow: the same remittance is in PAYMENTS twice, no unique key on file name and line'],
+      ],
+      patched: [['INFO', 'remittance-intakeFlow [worker 0]: REM_{n}.csv read, inserted and moved to /archive']],
+      fixed: [['INFO', 'remittance-intakeFlow: REM_{n}.csv read once, inserted and moved to /archive']],
+      deployed: [['DEBUG', 'Seen_Files: persistent object store, shared by all workers of the app']],
+    },
+    evidence: [
+      { title: 'Runtime Manager', text: 'remittance-ftp-intake  Workers: 2  Worker size: 0.1 vCores\nworker 0: STARTED  worker 1: STARTED' },
+      { title: 'select file_name, count(*) from PAYMENTS group by file_name', text: 'REM_20261103_0041.csv  58\nREM_20261103_0042.csv  116\nREM_20261103_0043.csv  58' },
+      { title: 'The listener in remittance-intake.xml', text: '<ftp:listener config-ref="Vendor_FTP" directory="/upload"\n    moveToDirectory="/archive">\n  <scheduling-strategy><fixed-frequency frequency="30000"/></scheduling-strategy>\n  <ftp:matcher filenamePattern="REM_*.csv"/>\n</ftp:listener>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Scale the application to 1 worker and reverse the duplicate payments in PAYMENTS', ok: true, note: 'Only one listener polls, so no new duplicates appear. There is no failover now, and the next time someone adds a worker for a load peak the duplicates are back.', log: [['INFO', 'Runtime Manager: workers 2 to 1, application restarted'], ['INFO', 'Finance: 14 duplicate remittances reversed in PAYMENTS']] },
+        { label: 'Delete the duplicate rows from PAYMENTS every morning', ok: false, note: 'It cleans the numbers after the fact. Both workers still read every file, and the accounts are credited double until the clean up runs.' },
+        { label: 'Restart worker 1', ok: false, note: 'It comes back and starts to poll again at once. Both workers still run their own listener.', log: [['INFO', 'Worker 1 restarted'], ['WARN', 'remittance-intakeFlow [worker 1]: listener started, polling /upload']] },
+      ],
+      relapse: 10,
+      back: [['WARN', 'Ops raised the app to 2 workers again for the month end load'], ['ERROR', 'remittance-intakeFlow: REM_20261130_0007.csv posted by worker 0 and worker 1']],
+    },
+    permanent: {
+      file: 'src/main/mule/remittance-intake.xml',
+      where: 'Anypoint Studio: the start of remittance-intakeFlow, right after the FTP listener',
+      lang: 'xml',
+      before: `<flow name="remittance-intakeFlow">
+  <ftp:listener config-ref="Vendor_FTP" directory="/upload"
+      moveToDirectory="/archive">
+    <scheduling-strategy>
+      <fixed-frequency frequency="30000"/>
+    </scheduling-strategy>
+    <ftp:matcher filenamePattern="REM_*.csv"/>
+  </ftp:listener>
+  <ee:transform doc:name="CSV to Java"/>
+  <db:insert config-ref="Finance_DB"/>
+</flow>`,
+      options: [
+        {
+          label: 'Add an idempotent message validator on the file name and size, with a persistent object store, and skip duplicates',
+          ok: true,
+          note: 'A persistent object store on CloudHub is shared by all workers of the app, and the validator stores the key and checks it in one step. The second worker finds the key, raises a duplicate error and skips the file. The app keeps its 2 workers and the failover.',
+          after: `<os:object-store name="Seen_Files" persistent="true"
+    entryTtl="7" entryTtlUnit="DAYS"/>
+<flow name="remittance-intakeFlow">
+  <ftp:listener config-ref="Vendor_FTP" directory="/upload"
+      moveToDirectory="/archive">
+    <scheduling-strategy>
+      <fixed-frequency frequency="30000"/>
+    </scheduling-strategy>
+    <ftp:matcher filenamePattern="REM_*.csv"/>
+  </ftp:listener>
+  <idempotent-message-validator objectStore="Seen_Files"
+      idExpression="#[attributes.fileName ++ '-' ++ attributes.size]"/>
+  <ee:transform doc:name="CSV to Java"/>
+  <db:insert config-ref="Finance_DB"/>
+  <error-handler>
+    <on-error-continue type="VALIDATION:DUPLICATE_MESSAGE">
+      <logger level="INFO" message="#['Skipped, already read: ' ++ attributes.fileName]"/>
+    </on-error-continue>
+  </error-handler>
+</flow>`,
+        },
+        {
+          label: 'Set primaryNodeOnly="true" on the listener',
+          ok: false,
+          note: 'That setting works inside a cluster, where one node is primary. Two CloudHub workers are two separate copies of the app, and each one counts as its own primary, so both still poll.',
+          after: `<flow name="remittance-intakeFlow">
+  <ftp:listener config-ref="Vendor_FTP" directory="/upload"
+      moveToDirectory="/archive" primaryNodeOnly="true">
+    <scheduling-strategy>
+      <fixed-frequency frequency="30000"/>
+    </scheduling-strategy>
+    <ftp:matcher filenamePattern="REM_*.csv"/>
+  </ftp:listener>
+  <ee:transform doc:name="CSV to Java"/>
+  <db:insert config-ref="Finance_DB"/>
+</flow>`,
+        },
+        {
+          label: 'Add the validator with an object store that is not persistent',
+          ok: false,
+          note: 'A store that is not persistent lives in the memory of one worker. Worker 1 never sees the keys of worker 0, so both still pass the check, and a restart forgets every key.',
+          after: `<os:object-store name="Seen_Files" persistent="false"/>
+<flow name="remittance-intakeFlow">
+  <ftp:listener config-ref="Vendor_FTP" directory="/upload"
+      moveToDirectory="/archive">
+    <scheduling-strategy>
+      <fixed-frequency frequency="30000"/>
+    </scheduling-strategy>
+    <ftp:matcher filenamePattern="REM_*.csv"/>
+  </ftp:listener>
+  <idempotent-message-validator objectStore="Seen_Files"
+      idExpression="#[attributes.fileName ++ '-' ++ attributes.size]"/>
+  <ee:transform doc:name="CSV to Java"/>
+  <db:insert config-ref="Finance_DB"/>
+</flow>`,
+        },
+        {
+          label: 'Poll every 30 seconds on worker 0 and every 45 seconds on worker 1',
+          ok: false,
+          note: 'The two polls still overlap while a file is read, and a file that takes longer than 15 seconds to load is seen by both. Timing is a hope, not a guard.',
+          after: `<flow name="remittance-intakeFlow">
+  <ftp:listener config-ref="Vendor_FTP" directory="/upload"
+      moveToDirectory="/archive">
+    <scheduling-strategy>
+      <fixed-frequency frequency="\${poll.frequency}"/>
+    </scheduling-strategy>
+    <ftp:matcher filenamePattern="REM_*.csv"/>
+  </ftp:listener>
+  <ee:transform doc:name="CSV to Java"/>
+  <db:insert config-ref="Finance_DB"/>
+</flow>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'Brightmart: REM_20261104_0001.csv uploaded to /upload'],
+      ['INFO', 'remittance-intakeFlow [worker 0]: REM_20261104_0001.csv read, 58 payments inserted, moved to /archive'],
+      ['WARN', 'remittance-intakeFlow [worker 1]: VALIDATION:DUPLICATE_MESSAGE REM_20261104_0001.csv-9120, skipped'],
+    ],
+    cause: 'Each CloudHub worker runs its own copy of the app and its own FTP listener. Nothing in the flow remembered which files had been read, so both workers listed the same file within seconds and both inserted it. The listener move happens after the insert, too late to stop the second reader.',
+    runbook: {
+      quick: 'Run the app on 1 worker and have finance reverse the duplicate payments.',
+      permanent: 'Check each file once with an idempotent message validator on the file name and size, backed by a persistent object store shared by the workers, and treat the duplicate error as a normal skip.',
+      where: ['src/main/mule/remittance-intake.xml: idempotent-message-validator and the error handler', 'src/main/mule/global.xml: the os:object-store Seen_Files'],
+      prevent: ['A unique key on file name and line number in PAYMENTS, as a second guard', 'Run a two worker test in the test environment before any app that polls goes to 2 workers'],
+    },
+  },
+
+  {
+    id: 'ftp-partial-upload',
+    title: 'A file is read while the vendor is still uploading it',
+    severity: 'P2',
+    error: 'EXPRESSION: Unexpected end of CSV input at line 188412, column 17',
+    symptom: 'Some of the large order files fail to parse and are parked in /error. The same file is fine when it is sent again.',
+    story:
+      'Brightmart uploads the daily order file, 410,000 lines and 780 MB, to /upload over a slow link. The upload takes 11 minutes. orders-ftp-intake polls every 30 seconds, lists the file as soon as it appears, and starts to read it while the upload is going on. The parser reaches the end of what exists so far and fails in the middle of a line. The flow parks the file in /error and never loads it again.',
+    app: 'orders-ftp-intake',
+    flow: {
+      name: 'orders-intakeFlow',
+      steps: [
+        ['src', 'FTP On New or Updated File', '/upload, orders_*.csv'],
+        ['read', 'Transform Message', 'CSV to Java, streaming'],
+        ['db', 'Database Bulk insert', 'ORDERS_STG'],
+        ['move', 'FTP Move', 'to /archive'],
+      ],
+      handler: ['On Error Continue', 'move to /error'],
+    },
+    failAt: 'read',
+    metrics: [
+      { id: 'parked', label: 'Files in /error', start: 2, broken: 0.25, patched: 0, fixed: 0 },
+      { id: 'missing', label: 'Orders not loaded', start: 12000, broken: 800, patched: -1500, fixed: -2000 },
+    ],
+    logs: {
+      start: [['ERROR', 'orders-intakeFlow: EXPRESSION Unexpected end of CSV input at line 188412, column 17, orders_20261102.csv']],
+      broken: [
+        ['INFO', 'orders-intakeFlow: new file /upload/orders_{n}.csv, size 312 MB and growing'],
+        ['ERROR', 'orders-intakeFlow: EXPRESSION Unexpected end of CSV input, file moved to /error'],
+      ],
+      patched: [['INFO', 'Manual load: orders_{n}.csv loaded into ORDERS_STG']],
+      fixed: [['INFO', 'orders-intakeFlow: orders_{n}.csv complete, 410212 rows inserted, moved to /archive']],
+    },
+    evidence: [
+      { title: 'Vendor FTP server log', text: '02:00:07 STOR orders_20261102.csv started, 220 KB/s\n02:00:31 RETR orders_20261102.csv (by svc-mule), 312 MB sent\n02:11:12 STOR orders_20261102.csv completed, 780 MB' },
+      { title: 'The listener in orders-intake.xml', text: '<ftp:listener config-ref="Vendor_FTP" directory="/upload"\n    moveToDirectory="/archive">\n  <scheduling-strategy><fixed-frequency frequency="30000"/></scheduling-strategy>\n  <ftp:matcher filenamePattern="orders_*.csv"/>\n</ftp:listener>' },
+      { title: 'Mail from Brightmart', text: 'Our upload tool writes the file under its final name from the first byte. It cannot upload to a temporary name and rename. A file that takes more than 2 minutes to grow is normal on slow nights.' },
+    ],
+    quick: {
+      options: [
+        { label: 'Wait for the upload to end, copy the parked files from /error back to /upload and let the app read them', ok: true, note: 'The orders are loaded tonight. Tomorrow the app lists the new file within 30 seconds of its first byte and fails the same way.', log: [['INFO', 'ftp> rename /error/orders_20261102.csv /upload/orders_20261102.csv'], ['INFO', 'orders-intakeFlow: orders_20261102.csv complete, 410212 rows inserted']] },
+        { label: 'Set autoDelete="true" on the listener', ok: false, note: 'The listener then deletes the file after the failed read. The partial file is gone and the vendor has to send the whole file again.' },
+        { label: 'Add a 60 second sleep after the listener', ok: false, note: 'The listener opened a stream on the file when it listed it. A pause inside the flow does not tell the listener to wait, and the stream still ends where the upload was.', log: [['INFO', 'orders-intakeFlow: sleeping 60 s'], ['ERROR', 'orders-intakeFlow: EXPRESSION Unexpected end of CSV input']] },
+      ],
+      relapse: 8,
+      back: [['INFO', 'orders-intakeFlow: new file /upload/orders_20261103.csv, size 44 MB and growing'], ['ERROR', 'orders-intakeFlow: EXPRESSION Unexpected end of CSV input, file moved to /error']],
+    },
+    permanent: {
+      file: 'src/main/mule/orders-intake.xml',
+      where: 'Anypoint Studio: the matcher of the FTP listener in orders-intakeFlow',
+      lang: 'xml',
+      before: `<ftp:listener config-ref="Vendor_FTP" directory="/upload"
+    moveToDirectory="/archive">
+  <scheduling-strategy>
+    <fixed-frequency frequency="30000"/>
+  </scheduling-strategy>
+  <ftp:matcher filenamePattern="orders_*.csv"/>
+</ftp:listener>`,
+      options: [
+        {
+          label: 'Add notUpdatedInTheLast to the matcher, longer than the slowest pause of the upload',
+          ok: true,
+          note: 'The matcher skips a file that changed in the last 3 minutes, so a file that is still growing is not listed. Once it has been quiet for 3 minutes it is read as a whole. The setting is a property, so it can follow the vendor.',
+          after: `<ftp:listener config-ref="Vendor_FTP" directory="/upload"
+    moveToDirectory="/archive">
+  <scheduling-strategy>
+    <fixed-frequency frequency="30000"/>
+  </scheduling-strategy>
+  <ftp:matcher filenamePattern="orders_*.csv"
+      notUpdatedInTheLast="\${orders.quietMinutes}"
+      timeUnit="MINUTES"/>
+</ftp:listener>
+<!-- config-prod.yaml: orders.quietMinutes: "3" -->`,
+        },
+        {
+          label: 'Add notUpdatedInTheLast="1" SECONDS to the matcher',
+          ok: false,
+          note: 'A slow upload pauses for longer than a second between blocks. The file looks quiet in one of those pauses, the listener reads it and the stream ends early again.',
+          after: `<ftp:listener config-ref="Vendor_FTP" directory="/upload"
+    moveToDirectory="/archive">
+  <scheduling-strategy>
+    <fixed-frequency frequency="30000"/>
+  </scheduling-strategy>
+  <ftp:matcher filenamePattern="orders_*.csv"
+      notUpdatedInTheLast="1" timeUnit="SECONDS"/>
+</ftp:listener>`,
+        },
+        {
+          label: 'Poll every 10 minutes in place of every 30 seconds',
+          ok: false,
+          note: 'The listing is less frequent, but any poll can still land in the middle of an upload that takes 11 minutes. It only makes the failure rarer and the good files later.',
+          after: `<ftp:listener config-ref="Vendor_FTP" directory="/upload"
+    moveToDirectory="/archive">
+  <scheduling-strategy>
+    <fixed-frequency frequency="600000"/>
+  </scheduling-strategy>
+  <ftp:matcher filenamePattern="orders_*.csv"/>
+</ftp:listener>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'Brightmart: orders_20261104.csv upload started, 780 MB, 11 minutes'],
+      ['DEBUG', 'orders-intakeFlow: orders_20261104.csv updated 40 s ago, skipped by the matcher'],
+      ['INFO', 'orders-intakeFlow: orders_20261104.csv quiet for 3 minutes, 410212 rows inserted, moved to /archive'],
+    ],
+    cause: 'The vendor tool writes the file under its final name from the first byte. The listener listed it while it was still growing and the parser hit the current end of the file in the middle of a line. The error handler parked the file, so the finished file was never read.',
+    runbook: {
+      quick: 'Wait for the upload to finish, then put the parked file back in /upload so the listener reads it.',
+      permanent: 'Add notUpdatedInTheLast to the ftp:matcher, longer than the longest pause of the vendor upload. If the vendor can upload to a temporary name and rename, match only the final name.',
+      where: ['src/main/mule/orders-intake.xml: ftp:matcher of the listener', 'src/main/resources/config-prod.yaml: orders.quietMinutes'],
+      prevent: ['Agree a rename on completion, or a small marker file, with the vendor', 'Compare the rows loaded with the row count in the vendor trailer line'],
+    },
+  },
+
+  {
+    id: 'ftp-slow-stream-reset',
+    title: 'A slow export is cut by the firewall while it uploads',
+    severity: 'P2',
+    error: 'FTP:CONNECTIVITY: Connection reset by peer while writing /results/prices_20261102.csv',
+    symptom: 'The nightly price export to the partner server fails after about 5 minutes. A small export works.',
+    story:
+      'price-ftp-export builds a price file of 2.4 million rows with DataWeave and writes it straight to the Bayline Carriers FTP server. The transform streams its output, so the upload starts at once and runs for 9 minutes while DataWeave works. The firewall between the worker and Bayline drops a connection that sends nothing on the control channel for 300 seconds. At minute 5 the connection is cut and the file on the server is partial.',
+    app: 'price-ftp-export',
+    flow: {
+      name: 'price-exportFlow',
+      steps: [
+        ['src', 'Scheduler', 'every night at 02:00'],
+        ['db', 'Database Select', 'PRICES, streaming'],
+        ['build', 'Transform Message', 'rows to CSV, 2.4 M rows'],
+        ['write', 'FTP Write', '/results/prices.csv'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+    },
+    failAt: 'write',
+    metrics: [
+      { id: 'failed', label: 'Failed exports', start: 1, broken: 0.25, patched: 0, fixed: 0 },
+      { id: 'late', label: 'Hours the partner prices are old', start: 26, broken: 0.5, patched: -4, fixed: -6 },
+    ],
+    logs: {
+      start: [['ERROR', 'price-exportFlow: FTP:CONNECTIVITY Connection reset by peer while writing /results/prices_20261102.csv']],
+      broken: [
+        ['INFO', 'price-exportFlow: writing /results/prices_{n}.csv, 1.1 million rows sent'],
+        ['ERROR', 'price-exportFlow: FTP:CONNECTIVITY Connection reset by peer, partial file left on the server'],
+      ],
+      patched: [['INFO', 'Manual upload: prices_{n}.csv sent to /results in 90 s']],
+      fixed: [['INFO', 'price-exportFlow: prices_{n}.csv built in 8 min, uploaded in 70 s, renamed']],
+      deployed: [['DEBUG', 'price-exportFlow: file:write /tmp/prices.csv done before the FTP connection is opened']],
+    },
+    evidence: [
+      { title: 'Firewall rule for the partner address', text: 'tcp/21 and passive data ports, idle session timeout: 300 s\nsessions dropped for idle time last night: 2' },
+      { title: 'Partner FTP server log', text: '02:01:10 STOR /results/prices_20261102.csv started\n02:06:11 control connection closed by firewall\n02:09:44 data connection closed, 3.1 GB received, 226 never sent\nfile size on the server: 1,114,822,044 bytes, expected about 2.9 GB' },
+      { title: 'The write in price-export.xml', text: '<ftp:write config-ref="Partner_FTP"\n    path="/results/prices.csv">\n  <ftp:content>#[payload]</ftp:content>\n</ftp:write>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Run the export in a test environment with a longer firewall timeout, or from an FTP client, and upload the file by hand', ok: true, note: 'The partner has prices tonight. The next export builds the file inside the transfer again and is cut after 5 minutes as before.', log: [['INFO', 'ftp> put prices_20261102.csv, 2.9 GB, 90 s'], ['INFO', 'Partner: prices_20261102.csv received, size ok']] },
+        { label: 'Raise the response timeout of the FTP connection to 30 minutes', ok: false, note: 'The timeout on the worker is not the one that fires. The firewall drops the connection at 300 seconds whatever the client waits for.' },
+        { label: 'Add more memory to the worker', ok: false, note: 'The transform streams, so memory is not the limit. A bigger worker builds the rows a little faster, still not in under 5 minutes.', log: [['INFO', 'Worker size 0.2 vCores to 1 vCore, redeployed'], ['ERROR', 'price-exportFlow: FTP:CONNECTIVITY Connection reset by peer']] },
+      ],
+      relapse: 8,
+      back: [['INFO', 'price-exportFlow: writing /results/prices_20261103.csv, 900000 rows sent'], ['ERROR', 'price-exportFlow: FTP:CONNECTIVITY Connection reset by peer']],
+    },
+    permanent: {
+      file: 'src/main/mule/price-export.xml',
+      where: 'Anypoint Studio: the end of price-exportFlow, between the transform and the FTP write',
+      lang: 'xml',
+      before: `<ee:transform doc:name="Rows to CSV">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/csv
+---
+payload]]></ee:set-payload>
+  </ee:message>
+</ee:transform>
+<ftp:write config-ref="Partner_FTP"
+    path="/results/prices.csv">
+  <ftp:content>#[payload]</ftp:content>
+</ftp:write>`,
+      options: [
+        {
+          label: 'Build the file on local storage first, then upload it to a temporary name and rename it',
+          ok: true,
+          note: 'The slow work happens before the FTP connection is opened, so the control channel is never idle for minutes. The upload of a finished file takes about 70 seconds, and the rename at the end means the partner never sees a partial file.',
+          after: `<ee:transform doc:name="Rows to CSV">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/csv
+---
+payload]]></ee:set-payload>
+  </ee:message>
+</ee:transform>
+<file:write path="/tmp/prices.csv"/>
+<file:read path="/tmp/prices.csv"/>
+<ftp:write config-ref="Partner_FTP"
+    path="/results/prices.csv.part">
+  <ftp:content>#[payload]</ftp:content>
+</ftp:write>
+<ftp:rename config-ref="Partner_FTP"
+    path="/results/prices.csv.part" to="prices.csv"/>`,
+        },
+        {
+          label: 'Add reconnect-forever to the FTP connection',
+          ok: false,
+          note: 'A reconnection does not resume a half sent stream. The write starts again from the first row, builds for 9 minutes and is cut again at minute 5.',
+          after: `<ee:transform doc:name="Rows to CSV">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/csv
+---
+payload]]></ee:set-payload>
+  </ee:message>
+</ee:transform>
+<ftp:write config-ref="Partner_FTP"
+    path="/results/prices.csv">
+  <reconnection>
+    <reconnect-forever frequency="30000"/>
+  </reconnection>
+  <ftp:content>#[payload]</ftp:content>
+</ftp:write>`,
+        },
+        {
+          label: 'Write with mode APPEND so a cut upload continues',
+          ok: false,
+          note: 'Append adds to what is on the server. After a cut, the next run adds all rows again after the partial data, and the partner gets a file with duplicate and missing rows.',
+          after: `<ee:transform doc:name="Rows to CSV">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/csv
+---
+payload]]></ee:set-payload>
+  </ee:message>
+</ee:transform>
+<ftp:write config-ref="Partner_FTP"
+    path="/results/prices.csv" mode="APPEND">
+  <ftp:content>#[payload]</ftp:content>
+</ftp:write>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'price-exportFlow: 2.4 million rows built into /tmp/prices.csv in 8 minutes, no FTP connection open'],
+      ['DEBUG', 'Partner_FTP: STOR /results/prices.csv.part, 2.9 GB in 70 s, 226 Transfer complete'],
+      ['INFO', 'price-exportFlow: renamed to /results/prices.csv, the partner reads a complete file'],
+    ],
+    cause: 'The transform streams straight into the FTP write, so the upload runs as long as DataWeave needs to build the rows. While it waits for the next rows, nothing travels on the control channel, and the firewall drops it after 300 seconds. The server keeps the partial file.',
+    runbook: {
+      quick: 'Build the file and upload it by hand with an FTP client, then check the size with the partner.',
+      permanent: 'Do the slow work first: write the finished file to local storage, then upload it quickly to a temporary name and rename it when complete. Keep the FTP connection closed while the file is built.',
+      where: ['src/main/mule/price-export.xml: file:write, ftp:write and ftp:rename after the transform'],
+      prevent: ['Ask the partner for the firewall idle timeout of every route before a long transfer is designed', 'Compare the size written with the size on the server after each export']
+    },
+  },
 ]

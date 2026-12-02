@@ -783,4 +783,467 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       prevent: ['Record the session limit of every vendor server in the interface agreement', 'Put pool sizes in properties (sftp.maxSessions) so each environment matches its server'],
     },
   },
+
+  {
+    id: 'sftp-host-key-changed',
+    title: 'Host key changed after the server was rebuilt',
+    severity: 'P1',
+    error: 'SFTP:CONNECTIVITY: HostKey has been changed: sftp.brightmart.example',
+    symptom: 'After the vendor rebuilt their SFTP server, every connection is refused and no file has moved since 03:10.',
+    story:
+      'Brightmart moved their SFTP service to new servers at 03:10. The address is the same, but the server has a new host key. orders-sftp-intake pins the key of the old server in a known_hosts file, so the connector now refuses to talk to a host it does not recognise. Nothing is loaded and 6 files are waiting.',
+    app: 'orders-sftp-intake',
+    flow: {
+      name: 'orders-intakeFlow',
+      steps: [
+        ['src', 'SFTP On New or Updated File', '/upload, *.csv, known_hosts pinned'],
+        ['read', 'Transform Message', 'CSV to Java'],
+        ['db', 'Database Bulk insert', 'ORDERS_STG'],
+        ['move', 'SFTP Move', 'to /archive'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+    },
+    failAt: 'src',
+    metrics: [
+      { id: 'waiting', label: 'Files waiting in /upload', start: 6, broken: 1, patched: -1, fixed: -1 },
+      { id: 'refused', label: 'Connections refused (host key)', start: 12, broken: 2, patched: 0, fixed: 0 },
+      { id: 'polls', label: 'Polls in the last 5 minutes', start: 0, broken: 0, patched: 10, fixed: 10, max: 10 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', 'Vendor_SFTP: SFTP:CONNECTIVITY HostKey has been changed: sftp.brightmart.example'],
+        ['ERROR', 'orders-intakeFlow: cannot open the connection, polling stopped'],
+      ],
+      broken: [['ERROR', 'Vendor_SFTP: SFTP:CONNECTIVITY HostKey has been changed: sftp.brightmart.example, retry in 30 s']],
+      patched: [['INFO', 'orders-intakeFlow: poll /upload, orders_{n}.csv loaded and moved']],
+      fixed: [['INFO', 'orders-intakeFlow: poll /upload, orders_{n}.csv loaded and moved']],
+      deployed: [['INFO', 'Vendor_SFTP: host key verified against known_hosts, connection established']],
+    },
+    evidence: [
+      { title: 'The known_hosts file in src/main/resources', text: 'sftp.brightmart.example ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQC7x2...old-server' },
+      { title: 'What the new servers present (ssh-keyscan)', text: 'sftp.brightmart.example ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDm91...new-node-a  (SHA256:Qm8f1xTz0aVd2c)\nsftp.brightmart.example ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCp40...new-node-b  (SHA256:Zk3uR7Lw9pHe5s)\nThe vendor has two nodes behind one address.' },
+      { title: 'The connection in global.xml', text: '<sftp:config name="Vendor_SFTP">\n  <sftp:connection host="${sftp.host}" port="22"\n      username="${sftp.user}" password="${secure::sftp.password}"\n      workingDir="/upload"\n      knownHostsFile="classpath:known_hosts"/>\n</sftp:config>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Ask Brightmart to install the old host key on the new servers', ok: true, note: 'The key matches the pinned one again, so the connection opens and the 6 waiting files load. It holds until the vendor fails over or rebuilds a node, which brings a key you have never seen.', log: [['INFO', 'Vendor: old host key restored on node-a and node-b'], ['INFO', 'Vendor_SFTP: host key verified, connection established']] },
+        { label: 'Add reconnect-forever to the connection', ok: false, note: 'Reconnecting retries a lost connection. A host key that does not match is refused the same way on every retry.', log: [['WARN', 'Vendor_SFTP: reconnecting in 30000 ms'], ['ERROR', 'Vendor_SFTP: SFTP:CONNECTIVITY HostKey has been changed']] },
+        { label: 'Restart the application', ok: false, note: 'The known_hosts file is packaged with the app. After the restart it still holds only the old key.', log: [['INFO', 'Application restarted'], ['ERROR', 'Vendor_SFTP: SFTP:CONNECTIVITY HostKey has been changed: sftp.brightmart.example']] },
+      ],
+      relapse: 10,
+      back: [['WARN', 'Brightmart failed over to node-b during patching'], ['ERROR', 'Vendor_SFTP: SFTP:CONNECTIVITY HostKey has been changed: sftp.brightmart.example']],
+    },
+    permanent: {
+      file: 'src/main/mule/global.xml',
+      where: 'Anypoint Studio: the Vendor_SFTP configuration and the known_hosts file of the project',
+      lang: 'xml',
+      before: `<sftp:config name="Vendor_SFTP">
+  <sftp:connection host="\${sftp.host}" port="22"
+      username="\${sftp.user}" password="\${secure::sftp.password}"
+      workingDir="/upload"
+      knownHostsFile="classpath:known_hosts"/>
+</sftp:config>`,
+      options: [
+        {
+          label: 'Keep the keys of every vendor node in known_hosts, and load the file from a property',
+          ok: true,
+          note: 'Host key checking stays on, so a wrong server is still refused. The file lists the old key and the keys of both new nodes, checked against the fingerprints the vendor sent in writing. A failover to either node connects, and the next planned key change is a file change, not a code change.',
+          after: `<!-- known_hosts now holds three lines: the old key, node-a and node-b -->
+<sftp:config name="Vendor_SFTP">
+  <sftp:connection host="\${sftp.host}" port="22"
+      username="\${sftp.user}" password="\${secure::sftp.password}"
+      workingDir="/upload"
+      knownHostsFile="\${sftp.knownHosts}">
+    <reconnection>
+      <reconnect-forever frequency="30000"/>
+    </reconnection>
+  </sftp:connection>
+</sftp:config>`,
+        },
+        {
+          label: 'Replace the old key with the key of node-a only',
+          ok: false,
+          note: 'It works until the vendor fails over to node-b, which presents a different key. The same error comes back at the worst time.',
+          after: `<!-- known_hosts holds one line: node-a -->
+<sftp:config name="Vendor_SFTP">
+  <sftp:connection host="\${sftp.host}" port="22"
+      username="\${sftp.user}" password="\${secure::sftp.password}"
+      workingDir="/upload"
+      knownHostsFile="classpath:known_hosts"/>
+</sftp:config>`,
+        },
+        {
+          label: 'Remove knownHostsFile so the connector trusts any server',
+          ok: false,
+          note: 'The error goes away because nothing is checked any more. Anyone who can answer on that address can now receive the credentials and the order files.',
+          after: `<sftp:config name="Vendor_SFTP">
+  <sftp:connection host="\${sftp.host}" port="22"
+      username="\${sftp.user}" password="\${secure::sftp.password}"
+      workingDir="/upload"/>
+</sftp:config>`,
+        },
+      ],
+    },
+    retest: [
+      ['WARN', 'Brightmart failed over to node-b during patching'],
+      ['DEBUG', 'Vendor_SFTP: host key SHA256:Zk3uR7Lw9pHe5s found in known_hosts line 3'],
+      ['INFO', 'Vendor_SFTP: connection established, orders-intakeFlow polling again'],
+    ],
+    cause: 'The connection pins one host key in a known_hosts file packaged inside the app. The vendor rebuilt the service on two nodes with new keys, so the key the server presents no longer matches and the connector refuses it. This is the check doing its job: the fault is that the pinned list was never meant to change.',
+    runbook: {
+      quick: 'Ask the vendor to install the old host key on the new servers, or add the new fingerprints to known_hosts and redeploy once you have confirmed them with the vendor.',
+      permanent: 'Keep host key checking on. Put the keys of every vendor node (and the old key during the move) in a known_hosts file loaded through a property, and add reconnect-forever for a source. Confirm every fingerprint with the vendor by another channel before you trust it.',
+      where: ['src/main/mule/global.xml: knownHostsFile of the sftp:connection', 'The known_hosts file and the sftp.knownHosts property of each environment'],
+      prevent: ['Ask the vendor to announce host key changes before a rebuild, and write the fingerprints in the interface agreement', 'Alert when no poll succeeds for 10 minutes, not only on errors'],
+    },
+  },
+
+  {
+    id: 'sftp-write-not-atomic',
+    title: 'The carrier picks up a half-written manifest',
+    severity: 'P2',
+    error: 'No error in Mule: Bayline rejects manifest_0200.csv (truncated, 1,203 of 3,480 rows)',
+    symptom: 'Bayline Carriers rejects shipment manifests as truncated, and Mule shows a successful write every time.',
+    story:
+      'Every night shipment-manifest-export builds manifest_YYYYMMDD.csv for Bayline Carriers (about 3,500 rows, 18 MB) and writes it to the Bayline SFTP folder /manifests. Bayline\'s own job watches that folder and reads any new file at once. On a slow night it read the file after 1,203 rows and sent back a rejection. Mule logged a successful write.',
+    app: 'shipment-manifest-export',
+    flow: {
+      name: 'manifest-exportFlow',
+      steps: [
+        ['src', 'Scheduler', 'daily 02:00'],
+        ['build', 'Transform Message', 'shipments to CSV'],
+        ['write', 'SFTP Write', '/manifests/manifest_YYYYMMDD.csv'],
+        ['log', 'Logger', 'manifest sent'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Scheduler', 'daily 02:00'],
+        ['build', 'Transform Message', 'shipments to CSV'],
+        ['write', 'SFTP Write', '/manifests/manifest_YYYYMMDD.csv.tmp'],
+        ['rename', 'SFTP Rename', 'to manifest_YYYYMMDD.csv'],
+        ['log', 'Logger', 'manifest sent'],
+      ],
+    },
+    failAt: 'write',
+    metrics: [
+      { id: 'sent', label: 'Manifests written', start: 4, broken: 0.25, patched: 0.25, fixed: 0.25 },
+      { id: 'rejected', label: 'Manifests rejected by Bayline', start: 1, broken: 0.25, patched: 0, fixed: 0 },
+      { id: 'late', label: 'Shipments without a manifest', start: 1203, broken: 40, patched: -400, fixed: -400 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'manifest-exportFlow: writing /manifests/manifest_20261103.csv, 18.2 MB'],
+        ['INFO', 'manifest-exportFlow: manifest sent'],
+        ['WARN', 'Bayline SFTP (their log): manifest_20261103.csv read at 1,203 rows, file still open for write'],
+      ],
+      broken: [
+        ['INFO', 'manifest-exportFlow: manifest_{n}.csv written, manifest sent'],
+        ['WARN', 'Bayline response: manifest_{n}.csv rejected, row count does not match the trailer'],
+      ],
+      patched: [['INFO', 'manifest-exportFlow: manifest_{n}.csv written again, accepted by Bayline']],
+      fixed: [['INFO', 'manifest-exportFlow: manifest_{n}.csv.tmp written, renamed, accepted by Bayline']],
+    },
+    evidence: [
+      { title: 'Bayline folder listing during the write', text: '-rw-r--r-- 1 bayline 7340032 Nov  3 02:00 manifest_20261103.csv\n(the size grows for 40 seconds, the file is visible from the first byte)' },
+      { title: 'Bayline rejection message', text: 'REJECT manifest_20261103.csv\nreason: trailer says 3480 rows, file has 1203' },
+      { title: 'The write in manifest-export.xml', text: '<sftp:write config-ref="Bayline_SFTP"\n    path="/manifests/manifest_#[now() as String {format: \'yyyyMMdd\'}].csv"\n    mode="OVERWRITE"/>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Send the manifest again with Bayline paused for 5 minutes, then ask them to resume', ok: true, note: 'With their job paused, the full file is visible when they read it. It works only while they stay paused, and the next night has the same race.', log: [['INFO', 'Bayline: pickup job paused by their operator'], ['INFO', 'manifest-exportFlow: manifest_20261103.csv written again, 3480 rows'], ['INFO', 'Bayline: pickup job resumed, manifest accepted']] },
+        { label: 'Schedule the export 30 minutes earlier', ok: false, note: 'The file is still visible from its first byte, so Bayline can read it at any moment of the write. A different time only moves the race.' },
+        { label: 'Set mode="APPEND" on the write', ok: false, note: 'APPEND adds to a file that may already exist and still shows the half file while it grows. A retry would also double the rows.' },
+      ],
+      relapse: 10,
+      back: [['INFO', 'manifest-exportFlow: writing /manifests/manifest_20261104.csv, 18.9 MB'], ['WARN', 'Bayline response: manifest_20261104.csv rejected, file read while still open for write']],
+    },
+    permanent: {
+      file: 'src/main/mule/manifest-export.xml',
+      where: 'Anypoint Studio: the SFTP Write of manifest-exportFlow',
+      lang: 'xml',
+      before: `<sftp:write config-ref="Bayline_SFTP"
+    path="/manifests/manifest_#[now() as String {format: 'yyyyMMdd'}].csv"
+    mode="OVERWRITE"/>
+<logger level="INFO" message="manifest sent"/>`,
+      options: [
+        {
+          label: 'Write to a .tmp name, then rename it to the final name',
+          ok: true,
+          note: 'Bayline only reads *.csv, so the .tmp file is never picked while it grows. A rename inside one folder is one step on the server, so the final name appears only when the file is complete. A failed write leaves a .tmp file that the next run overwrites.',
+          after: `<sftp:write config-ref="Bayline_SFTP"
+    path="/manifests/manifest_#[now() as String {format: 'yyyyMMdd'}].csv.tmp"
+    mode="OVERWRITE"/>
+<sftp:rename config-ref="Bayline_SFTP"
+    path="/manifests/manifest_#[now() as String {format: 'yyyyMMdd'}].csv.tmp"
+    to="manifest_#[now() as String {format: 'yyyyMMdd'}].csv"
+    overwrite="true"/>
+<logger level="INFO" message="manifest sent"/>`,
+        },
+        {
+          label: 'Write the .csv name and add a Logger to check the size after the write',
+          ok: false,
+          note: 'The check runs after the write, when the damage is done. The file was visible and readable for the whole 40 seconds of the write.',
+          after: `<sftp:write config-ref="Bayline_SFTP"
+    path="/manifests/manifest_#[now() as String {format: 'yyyyMMdd'}].csv"
+    mode="OVERWRITE"/>
+<sftp:read config-ref="Bayline_SFTP"
+    path="/manifests/manifest_#[now() as String {format: 'yyyyMMdd'}].csv"/>
+<logger level="INFO" message="#[sizeOf(payload)]"/>`,
+        },
+        {
+          label: 'Use mode="CREATE_NEW" so a second write cannot replace the file',
+          ok: false,
+          note: 'CREATE_NEW fails when the file exists, which helps with duplicates. The first write is still visible from its first byte, so Bayline can still read half of it.',
+          after: `<sftp:write config-ref="Bayline_SFTP"
+    path="/manifests/manifest_#[now() as String {format: 'yyyyMMdd'}].csv"
+    mode="CREATE_NEW"/>
+<logger level="INFO" message="manifest sent"/>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'manifest-exportFlow: writing /manifests/manifest_20261104.csv.tmp, 18.9 MB (slow line)'],
+      ['DEBUG', 'Bayline SFTP (their log): no *.csv file in /manifests, nothing to read'],
+      ['INFO', 'manifest-exportFlow: renamed to manifest_20261104.csv, 3512 rows, accepted by Bayline'],
+    ],
+    cause: 'The write puts the final file name on the server from the first byte. Bayline reads any new .csv at once, so on a slow night they read the file in the middle of the write. Mule sees a successful write because the write itself did succeed.',
+    runbook: {
+      quick: 'Ask Bayline to pause their pickup, write the manifest again, then ask them to resume. Check the row count against their trailer check.',
+      permanent: 'Write under a name the receiver ignores (.tmp), then rename to the final name when the write is complete. Agree the convention with the receiver, or send a .done trigger file after the data file.',
+      where: ['src/main/mule/manifest-export.xml: the sftp:write and a new sftp:rename after it', 'The interface agreement with Bayline Carriers: the file name rules'],
+      prevent: ['Put a control total (row count) in a trailer line, so a truncated file is rejected, not loaded', 'Alert when Bayline rejects a manifest, not only when Mule fails'],
+    },
+  },
+
+  {
+    id: 'sftp-clock-skew-file-age',
+    title: 'Files never look old enough to read',
+    severity: 'P2',
+    error: 'No error: poll /upload, 0 files matched (6 files in the folder)',
+    symptom: 'The listener polls every 30 seconds and finds nothing, while the folder holds files from this morning.',
+    story:
+      'orders-sftp-intake only reads a file that has not changed in the last 120 seconds, so it never takes a file still being uploaded. Since the last server patch, the vendor server clock runs 2 hours ahead of the Mule worker. Files get a modified time in the future, so none of them ever looks 120 seconds old.',
+    app: 'orders-sftp-intake',
+    flow: {
+      name: 'orders-intakeFlow',
+      steps: [
+        ['src', 'SFTP On New or Updated File', 'notUpdatedInTheLast 120 s'],
+        ['read', 'Transform Message', 'CSV to Java'],
+        ['db', 'Database Bulk insert', 'ORDERS_STG'],
+        ['move', 'SFTP Move', 'to /archive'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+    },
+    failAt: 'src',
+    metrics: [
+      { id: 'waiting', label: 'Files waiting in /upload', start: 6, broken: 1, patched: -1, fixed: -1 },
+      { id: 'polls', label: 'Polls that matched a file', start: 0, broken: 0, patched: 1, fixed: 1, max: 20 },
+      { id: 'age', label: 'Oldest waiting file (minutes)', start: 95, broken: 8, patched: -20, fixed: -20 },
+    ],
+    logs: {
+      start: [['INFO', 'orders-intakeFlow: poll /upload, 0 files matched']],
+      broken: [
+        ['INFO', 'orders-intakeFlow: poll /upload, 0 files matched'],
+        ['DEBUG', 'orders-intakeFlow: orders_{n}.csv skipped, modified time is 119 minutes in the future'],
+      ],
+      patched: [['INFO', 'orders-intakeFlow: poll /upload, orders_{n}.csv loaded and moved']],
+      fixed: [['INFO', 'orders-intakeFlow: poll /upload, orders_{n}.csv loaded and moved']],
+    },
+    evidence: [
+      { title: 'On the vendor server: date, and ls -l --time-style=full-iso /upload', text: 'Tue Nov  3 03:41:07 UTC 2026\n-rw-r--r-- 1 svc-mule 21044180 2026-11-03 03:39:12 orders_0140.csv\n(the Mule worker clock reads 01:41, the same file was written at 01:39 real time)' },
+      { title: 'The listener in orders-intake.xml', text: '<sftp:listener config-ref="Vendor_SFTP" directory="/upload"\n    moveToDirectory="/archive">\n  <sftp:matcher filenamePattern="*.csv" notUpdatedInTheLast="120"\n      timeUnit="SECONDS"/>\n</sftp:listener>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Ask Brightmart to correct the clock of their server, and the files load at once', ok: true, note: 'The modified times are real again and the 6 files pass the age check. It lasts until the next time their time sync drifts, because the flow still trusts the vendor clock.', log: [['INFO', 'Vendor: server clock corrected with NTP, now 01:44:20 UTC'], ['INFO', 'orders-intakeFlow: poll /upload, orders_0140.csv matched']] },
+        { label: 'Remove the matcher so every file is read at once', ok: false, note: 'The files load, and the next slow upload is read half written. The age check was there for a reason.', log: [['INFO', 'orders-intakeFlow: poll /upload, 6 files matched'], ['WARN', 'orders-intakeFlow: orders_0300.csv read while still growing (1.2 MB of 21 MB)']] },
+        { label: 'Restart the application', ok: false, note: 'The vendor timestamps are still in the future, so the age check still fails after the restart.', log: [['INFO', 'Application restarted'], ['INFO', 'orders-intakeFlow: poll /upload, 0 files matched']] },
+      ],
+      relapse: 12,
+      back: [['WARN', 'Vendor server clock drifted again, 70 minutes ahead'], ['INFO', 'orders-intakeFlow: poll /upload, 0 files matched']],
+    },
+    permanent: {
+      file: 'src/main/mule/orders-intake.xml',
+      where: 'Anypoint Studio: the SFTP listener of orders-intakeFlow',
+      lang: 'xml',
+      before: `<sftp:listener config-ref="Vendor_SFTP" directory="/upload"
+    moveToDirectory="/archive">
+  <scheduling-strategy>
+    <fixed-frequency frequency="30000"/>
+  </scheduling-strategy>
+  <sftp:matcher filenamePattern="*.csv" notUpdatedInTheLast="120"
+      timeUnit="SECONDS"/>
+</sftp:listener>`,
+      options: [
+        {
+          label: 'Judge a finished file by its size staying the same, not by its time',
+          ok: true,
+          note: 'timeBetweenSizeCheck compares two sizes read from the server, so no clock is involved. The file is taken when its size has not changed for 15 seconds, whatever the vendor clock says. A drifting clock on either side no longer matters.',
+          after: `<sftp:listener config-ref="Vendor_SFTP" directory="/upload"
+    moveToDirectory="/archive"
+    timeBetweenSizeCheck="15" timeBetweenSizeCheckUnit="SECONDS">
+  <scheduling-strategy>
+    <fixed-frequency frequency="30000"/>
+  </scheduling-strategy>
+  <sftp:matcher filenamePattern="*.csv"/>
+</sftp:listener>`,
+        },
+        {
+          label: 'Lower notUpdatedInTheLast to 10 seconds',
+          ok: false,
+          note: 'A future modified time is still in the future, whatever the limit. The file is skipped until the clocks meet, and a short limit also lets a file in while it is still being uploaded.',
+          after: `<sftp:listener config-ref="Vendor_SFTP" directory="/upload"
+    moveToDirectory="/archive">
+  <scheduling-strategy>
+    <fixed-frequency frequency="30000"/>
+  </scheduling-strategy>
+  <sftp:matcher filenamePattern="*.csv" notUpdatedInTheLast="10"
+      timeUnit="SECONDS"/>
+</sftp:listener>`,
+        },
+        {
+          label: 'Add 2 hours to the age check with a DataWeave expression',
+          ok: false,
+          note: 'The offset is a guess about today\'s drift. When the vendor fixes their clock, or it drifts to another value, the check is wrong again in the other direction.',
+          after: `<sftp:listener config-ref="Vendor_SFTP" directory="/upload"
+    moveToDirectory="/archive">
+  <scheduling-strategy>
+    <fixed-frequency frequency="30000"/>
+  </scheduling-strategy>
+  <!-- the age is compared in a Choice with: now() - attributes.timestamp - |PT2H| -->
+  <sftp:matcher filenamePattern="*.csv" notUpdatedInTheLast="120"
+      timeUnit="SECONDS"/>
+</sftp:listener>`,
+        },
+      ],
+    },
+    retest: [
+      ['WARN', 'Vendor server clock drifted again, 70 minutes ahead'],
+      ['DEBUG', 'orders-intakeFlow: orders_0420.csv size 20.9 MB then 20.9 MB after 15 s, stable'],
+      ['INFO', 'orders-intakeFlow: orders_0420.csv loaded and moved to /archive'],
+    ],
+    cause: 'The listener decides a file is finished by comparing its modified time with the clock of the Mule worker. The time is set by the vendor server, whose clock is 2 hours ahead, so every file looks like it was changed in the future and none ever becomes old enough. No error is raised because the flow is working as it was told.',
+    runbook: {
+      quick: 'Ask the vendor to fix the clock on their server (NTP), and check the pickup resumes. Compare date on the server with the worker time.',
+      permanent: 'Do not depend on a time from another system to know a file is complete. Use timeBetweenSizeCheck (two size reads on the server), or a .done trigger file, and keep the matcher on the file name only.',
+      where: ['src/main/mule/orders-intake.xml: the sftp:listener and its sftp:matcher'],
+      prevent: ['Alert when files wait in /upload for more than 15 minutes while polls run without errors', 'Write the time sync expectation (NTP) in the interface agreement'],
+    },
+  },
+
+  {
+    id: 'sftp-key-passphrase-missing',
+    title: 'Key login fails after the key was rotated',
+    severity: 'P1',
+    error: 'SFTP:CONNECTIVITY: Auth fail (publickey), identity file is encrypted and no passphrase is set',
+    symptom: 'After the key rotation, the SFTP login fails on every poll and the vendor log shows the key was never offered.',
+    story:
+      'Brightmart asked for key based login only. The security team created a new key pair and put the private key in the project. The new key is protected with a passphrase, and the connection has no passphrase set, so the connector cannot read the key. It falls back to nothing, and the vendor has switched passwords off.',
+    app: 'orders-sftp-intake',
+    flow: {
+      name: 'orders-intakeFlow',
+      steps: [
+        ['src', 'SFTP On New or Updated File', '/upload, key login'],
+        ['read', 'Transform Message', 'CSV to Java'],
+        ['db', 'Database Bulk insert', 'ORDERS_STG'],
+        ['move', 'SFTP Move', 'to /archive'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+    },
+    failAt: 'src',
+    metrics: [
+      { id: 'waiting', label: 'Files waiting in /upload', start: 3, broken: 1, patched: -1, fixed: -1 },
+      { id: 'authfail', label: 'Failed logins', start: 4, broken: 1, patched: 0, fixed: 0 },
+      { id: 'polls', label: 'Polls in the last 5 minutes', start: 0, broken: 0, patched: 10, fixed: 10, max: 10 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', 'Vendor_SFTP: SFTP:CONNECTIVITY Auth fail'],
+        ['WARN', 'Vendor_SFTP: identity file brightmart_rsa is encrypted, no passphrase set, key skipped'],
+      ],
+      broken: [['ERROR', 'Vendor_SFTP: SFTP:CONNECTIVITY Auth fail (publickey), retry in 30 s']],
+      patched: [['INFO', 'orders-intakeFlow: poll /upload, orders_{n}.csv loaded and moved']],
+      fixed: [['INFO', 'orders-intakeFlow: poll /upload, orders_{n}.csv loaded and moved']],
+      deployed: [['INFO', 'Vendor_SFTP: identity file brightmart_rsa loaded, publickey accepted']],
+    },
+    evidence: [
+      { title: 'Vendor auth log', text: 'sshd: svc-mule from 10.8.0.14: no publickey offered\nsshd: PasswordAuthentication is disabled for svc-mule\nsshd: Failed none for svc-mule' },
+      { title: 'The head of the key file', text: '-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,7F3A19C0D52E88B1' },
+      { title: 'The connection in global.xml', text: '<sftp:config name="Vendor_SFTP">\n  <sftp:connection host="${sftp.host}" port="22"\n      username="${sftp.user}"\n      identityFile="${app.home}/keys/brightmart_rsa"\n      workingDir="/upload"/>\n</sftp:config>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Ask Brightmart to switch passwords back on for svc-mule for tonight', ok: true, note: 'The old password login works again and the 3 files load. The vendor will switch it off again as agreed, so this buys one night.', log: [['INFO', 'Vendor: PasswordAuthentication enabled for svc-mule (temporary)'], ['INFO', 'Vendor_SFTP: connection established with password']] },
+        { label: 'Replace the key with one created without a passphrase', ok: false, note: 'It would log in, but a private key with no passphrase sits in the project readable by anyone with the repository. The security team rejected that when they set the passphrase.' },
+        { label: 'Restart the application', ok: false, note: 'The key file is the same and still has no passphrase on the connection. Every login fails again.', log: [['INFO', 'Application restarted'], ['ERROR', 'Vendor_SFTP: SFTP:CONNECTIVITY Auth fail (publickey)']] },
+      ],
+      relapse: 8,
+      back: [['INFO', 'Vendor: PasswordAuthentication disabled for svc-mule (as agreed)'], ['ERROR', 'Vendor_SFTP: SFTP:CONNECTIVITY Auth fail (publickey)']],
+    },
+    permanent: {
+      file: 'src/main/mule/global.xml',
+      where: 'Anypoint Studio: the Vendor_SFTP connection, Security fields',
+      lang: 'xml',
+      before: `<sftp:config name="Vendor_SFTP">
+  <sftp:connection host="\${sftp.host}" port="22"
+      username="\${sftp.user}"
+      identityFile="\${app.home}/keys/brightmart_rsa"
+      workingDir="/upload"/>
+</sftp:config>`,
+      options: [
+        {
+          label: 'Set the passphrase from a secure property and allow publickey only',
+          ok: true,
+          note: 'The connector decrypts the key with the passphrase kept in the encrypted properties file, so the secret is not in the XML or the repository. preferredAuthenticationMethods publickey stops the connector from trying methods the vendor has switched off.',
+          after: `<sftp:config name="Vendor_SFTP">
+  <sftp:connection host="\${sftp.host}" port="22"
+      username="\${sftp.user}"
+      identityFile="\${app.home}/keys/brightmart_rsa"
+      passphrase="\${secure::sftp.keyPassphrase}"
+      preferredAuthenticationMethods="PUBLIC_KEY"
+      workingDir="/upload">
+    <reconnection>
+      <reconnect-forever frequency="30000"/>
+    </reconnection>
+  </sftp:connection>
+</sftp:config>`,
+        },
+        {
+          label: 'Add the passphrase as a plain text value in the XML',
+          ok: false,
+          note: 'It logs in, and the passphrase is now in the repository next to the key it protects. Anyone who reads the project has both halves.',
+          after: `<sftp:config name="Vendor_SFTP">
+  <sftp:connection host="\${sftp.host}" port="22"
+      username="\${sftp.user}"
+      identityFile="\${app.home}/keys/brightmart_rsa"
+      passphrase="my-key-passphrase"
+      workingDir="/upload"/>
+</sftp:config>`,
+        },
+        {
+          label: 'Add a password next to the key as a fallback',
+          ok: false,
+          note: 'The vendor has switched password login off, so the fallback is refused. The key still cannot be read, and the log gets two failures per poll.',
+          after: `<sftp:config name="Vendor_SFTP">
+  <sftp:connection host="\${sftp.host}" port="22"
+      username="\${sftp.user}" password="\${secure::sftp.password}"
+      identityFile="\${app.home}/keys/brightmart_rsa"
+      workingDir="/upload"/>
+</sftp:config>`,
+        },
+      ],
+    },
+    retest: [
+      ['WARN', 'Vendor_SFTP: connection reset by peer (vendor patch)'],
+      ['WARN', 'Vendor_SFTP: reconnecting in 30000 ms, attempt 1'],
+      ['INFO', 'Vendor_SFTP: identity file brightmart_rsa decrypted, publickey accepted, polling again'],
+    ],
+    cause: 'The new private key is encrypted with a passphrase, but the connection sets only the key file. The connector cannot read the key, so it offers nothing, and the vendor only accepts keys. The failure shows as Auth fail, which looks like a wrong key but is a missing secret.',
+    runbook: {
+      quick: 'Ask the vendor to switch password login on for one night, or set the passphrase in the runtime properties and redeploy.',
+      permanent: 'Add passphrase="${secure::sftp.keyPassphrase}" to the sftp:connection, keep the secret in the encrypted properties file of each environment, and set preferredAuthenticationMethods to publickey. Add reconnect-forever for a source.',
+      where: ['src/main/mule/global.xml: identityFile and passphrase of the sftp:connection', 'The secure properties file of each environment: sftp.keyPassphrase'],
+      prevent: ['Write the key rotation steps in a checklist: key file, passphrase, test login in the lower environment first', 'Alert on 3 failed logins in a row, not only on a stopped flow'],
+    },
+  },
 ]

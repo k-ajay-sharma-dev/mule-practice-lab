@@ -728,4 +728,601 @@ sfdc:
       prevent: ['Never use a person\'s login for an integration; keep a list of integration users outside the access review', 'Alert on the first invalid_grant and track the certificate expiry date'],
     },
   },
+
+  {
+    id: 'salesforce-duplicate-external-id',
+    title: 'One upsert batch holds the same external id twice',
+    severity: 'P2',
+    error: 'DUPLICATE_EXTERNAL_ID: Duplicate external id specified: A-10442',
+    symptom: 'The account upsert fails for whole batches of 200. The error names an account number that appears twice in the same batch.',
+    story:
+      'accounts-sfdc-upsert reads the account changes of the day from the Brightmart ERP. The ERP writes one change row per edit, so an account edited three times has three rows. The flow sends them to Salesforce in batches of 200 with an upsert on ERP_Account_Id__c. When two rows of the same account land in one batch, Salesforce refuses the whole call. Yesterday 31 batches failed and 6,200 accounts were not updated.',
+    app: 'accounts-sfdc-upsert',
+    flow: {
+      name: 'accounts-upsertFlow',
+      steps: [
+        ['src', 'Scheduler', 'every 30 min'],
+        ['read', 'Database Select', 'change rows since last run'],
+        ['map', 'Transform Message', 'change rows to Accounts'],
+        ['each', 'For Each', 'batchSize 200'],
+        ['sfdc', 'Salesforce Upsert', 'Account on ERP_Account_Id__c'],
+      ],
+      handler: ['On Error Continue', 'ANY: logs the batch'],
+      after: [
+        ['src', 'Scheduler', 'every 30 min'],
+        ['read', 'Database Select', 'change rows since last run'],
+        ['map', 'Transform Message', 'latest change per account'],
+        ['each', 'For Each', 'batchSize 200'],
+        ['sfdc', 'Salesforce Upsert', 'Account on ERP_Account_Id__c'],
+      ],
+    },
+    failAt: 'sfdc',
+    metrics: [
+      { id: 'stale', label: 'Accounts not updated in Salesforce', start: 6200, broken: 200, patched: -400, fixed: -700 },
+      { id: 'failedBatches', label: 'Batches refused today', start: 31, broken: 1, patched: 0, fixed: 0 },
+      { id: 'updated', label: 'Accounts updated today', start: 18400, broken: 0, patched: 400, fixed: 700, max: 30000 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'accounts-upsertFlow: 6840 change rows read, 35 batches of 200'],
+        ['ERROR', 'accounts-upsertFlow: batch 12 failed: DUPLICATE_EXTERNAL_ID: Duplicate external id specified: A-10442'],
+      ],
+      broken: [
+        ['ERROR', 'accounts-upsertFlow: batch {n} of 200 refused: DUPLICATE_EXTERNAL_ID: Duplicate external id specified: A-{n}'],
+        ['INFO', 'accounts-upsertFlow: batch {n} of 200 upserted'],
+      ],
+      patched: [['INFO', 'accounts-upsertFlow (manual run): batch {n}, one row per account, 200 upserted']],
+      fixed: [['INFO', 'accounts-upsertFlow: batch {n}, 200 accounts, latest change kept, upserted']],
+    },
+    evidence: [
+      { title: 'Change rows of account A-10442 in the ERP', text: 'A-10442  08:02:11  credit_limit 5000\nA-10442  08:02:40  credit_limit 7500\nA-10442  08:03:05  payment_terms NET45' },
+      { title: 'Salesforce API response for batch 12', text: '[{"success":false,"errors":[{"statusCode":"DUPLICATE_EXTERNAL_ID","message":"Duplicate external id specified: A-10442","fields":["ERP_Account_Id__c"]}]}]' },
+      { title: 'The transform in accounts-upsert.xml', text: '%dw 2.0\noutput application/java\n---\npayload map {\n  ERP_Account_Id__c: $.accountNo,\n  Credit_Limit__c: $.creditLimit,\n  Payment_Terms__c: $.paymentTerms\n}' },
+    ],
+    quick: {
+      options: [
+        { label: 'Run the batches again with a batch size of 1 for the failed accounts', ok: true, note: 'One account per call cannot hold the same id twice, so the 6,200 accounts load. The calls are slow and the order of the rows decides which edit wins. Tomorrow the flow runs with 200 again.', log: [['INFO', 'accounts-upsertFlow (manual run): 6200 accounts, batchSize 1']] },
+        { label: 'Rerun the failed batches as they are', ok: false, note: 'The same rows are in the same batches, so the same ids are twice in the same call. Every batch is refused again.', log: [['ERROR', 'accounts-upsertFlow: batch {n} of 200 refused: DUPLICATE_EXTERNAL_ID: Duplicate external id specified: A-{n}']] },
+        { label: 'Make ERP_Account_Id__c not unique in Salesforce', ok: false, note: 'Salesforce needs a unique external id to match a record. Without it the upsert has nothing to match on and the accounts would be copied.' },
+      ],
+      relapse: 8,
+      back: [['INFO', 'accounts-upsertFlow: next run, batchSize 200, 33 batches'], ['ERROR', 'accounts-upsertFlow: batch {n} of 200 refused: DUPLICATE_EXTERNAL_ID: Duplicate external id specified: A-{n}']],
+    },
+    permanent: {
+      file: 'src/main/mule/accounts-upsert.xml',
+      where: 'Anypoint Studio: the Transform Message before the For Each of accounts-upsertFlow',
+      lang: 'xml',
+      before: `<ee:transform doc:name="Change rows to Accounts">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+payload map {
+  ERP_Account_Id__c: $.accountNo,
+  Credit_Limit__c: $.creditLimit,
+  Payment_Terms__c: $.paymentTerms
+}]]></ee:set-payload>
+  </ee:message>
+</ee:transform>`,
+      options: [
+        {
+          label: 'Keep only the latest change row of each account before the batches are cut',
+          ok: true,
+          note: 'Sorting by change time and then distinctBy the account number leaves one row per id in the whole list, so no batch can hold the same id twice. The last edit is the one Salesforce gets.',
+          after: `<ee:transform doc:name="Latest change per account">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+(payload orderBy -($.changedAt as DateTime))
+  distinctBy $.accountNo
+  map {
+    ERP_Account_Id__c: $.accountNo,
+    Credit_Limit__c: $.creditLimit,
+    Payment_Terms__c: $.paymentTerms
+  }]]></ee:set-payload>
+  </ee:message>
+</ee:transform>`,
+        },
+        {
+          label: 'Set the For Each batch size to 1',
+          ok: false,
+          note: 'No duplicates inside a call, but 6,840 rows become 6,840 calls. The run spends the daily API limit and takes hours.',
+          after: `<foreach collection="#[payload]" batchSize="1">
+  <salesforce:upsert config-ref="Salesforce_Config"
+      objectType="Account" externalIdFieldName="ERP_Account_Id__c">
+    <salesforce:records>#[payload]</salesforce:records>
+  </salesforce:upsert>
+</foreach>`,
+        },
+        {
+          label: 'Use distinctBy on the whole row after the mapping',
+          ok: false,
+          note: 'distinctBy on the whole object removes only rows that are equal in every field. Two edits of the same account have different values, so both stay and the id is still twice in the batch.',
+          after: `<ee:transform doc:name="Change rows to Accounts">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+(payload map {
+  ERP_Account_Id__c: $.accountNo,
+  Credit_Limit__c: $.creditLimit,
+  Payment_Terms__c: $.paymentTerms
+}) distinctBy $]]></ee:set-payload>
+  </ee:message>
+</ee:transform>`,
+        },
+        {
+          label: 'Wrap the upsert in until-successful with 3 retries',
+          ok: false,
+          note: 'The retry sends the same batch with the same duplicate, so it is refused each time. Three more refused calls per batch.',
+          after: `<foreach collection="#[payload]" batchSize="200">
+  <until-successful maxRetries="3" millisBetweenRetries="5000">
+    <salesforce:upsert config-ref="Salesforce_Config"
+        objectType="Account" externalIdFieldName="ERP_Account_Id__c">
+      <salesforce:records>#[payload]</salesforce:records>
+    </salesforce:upsert>
+  </until-successful>
+</foreach>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'accounts-upsertFlow: 6910 change rows read, 5120 accounts after the latest change is kept'],
+      ['DEBUG', 'accounts-upsertFlow: account A-10442 sent once, credit_limit 7500, payment_terms NET45'],
+      ['INFO', 'accounts-upsertFlow: 26 batches of up to 200 upserted, 0 DUPLICATE_EXTERNAL_ID'],
+    ],
+    cause: 'Salesforce refuses an upsert call when the same external id appears twice in it, because it cannot tell which row should win. The ERP writes one change row per edit, and the flow cut the list into batches without reducing it to one row per account.',
+    runbook: {
+      quick: 'Rerun the failed accounts with a batch size of 1 once, and tell the owners that the order of the rows decides the final values.',
+      permanent: 'Reduce the list to one row per external id before the batches are cut: orderBy the change time, descending, then distinctBy the id. Then map the fields.',
+      where: ['src/main/mule/accounts-upsert.xml: the Transform Message before the foreach of accounts-upsertFlow'],
+      prevent: ['Log how many rows were dropped as older changes, so a sudden jump is visible', 'Check the failed batches by error code after each run, not only a total'],
+    },
+  },
+
+  {
+    id: 'salesforce-save-result-ignored',
+    title: 'A create call with rows that failed is logged as a success',
+    severity: 'P2',
+    error: 'No exception: the create returned a SaveResult list with items where successful is false',
+    symptom: 'The flow logs 500 leads created every run. Marketing counts about 410 new leads, and nobody knows which ones are missing.',
+    story:
+      'leads-sfdc-load sends the web store sign-ups of Brightmart to Salesforce as leads, 500 a run. The create operation does not throw when single rows are refused, for example a missing last name or a bad email. It returns one result per row. The flow never reads that list and logs the size of the input. For three weeks about 90 leads a day have been lost without an error.',
+    app: 'leads-sfdc-load',
+    flow: {
+      name: 'leads-loadFlow',
+      steps: [
+        ['src', 'Anypoint MQ Subscriber', 'signup-batches queue'],
+        ['map', 'Transform Message', 'sign-ups to Leads'],
+        ['sfdc', 'Salesforce Create', 'Lead, 500 a call'],
+        ['log', 'Logger', 'leads created'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Anypoint MQ Subscriber', 'signup-batches queue'],
+        ['map', 'Transform Message', 'sign-ups to Leads'],
+        ['sfdc', 'Salesforce Create', 'Lead, 500 a call'],
+        ['chk', 'Transform Message', 'failed rows with their error'],
+        ['dlq', 'Anypoint MQ Publish', 'signup-rejects queue'],
+      ],
+    },
+    failAt: 'sfdc',
+    metrics: [
+      { id: 'lost', label: 'Sign-ups lost without an error', start: 1890, broken: 90, patched: -120, fixed: -90 },
+      { id: 'parked', label: 'Rejected sign-ups in the rejects queue', start: 0, broken: 0, patched: 0, fixed: 90, retest: 1 },
+      { id: 'created', label: 'Leads created today', start: 410, broken: 4, patched: 0, fixed: 4 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'leads-loadFlow: 500 leads created'],
+        ['WARN', 'Marketing: 410 new leads in Salesforce today, 500 sign-ups in the web store'],
+      ],
+      broken: [
+        ['INFO', 'leads-loadFlow: 500 leads created'],
+        ['DEBUG', 'leads-loadFlow: SaveResult items, 410 successful true, 90 successful false (REQUIRED_FIELD_MISSING, INVALID_EMAIL_ADDRESS)'],
+      ],
+      patched: [['INFO', 'leads-loadFlow (manual reload): 90 corrected sign-ups created']],
+      fixed: [['WARN', 'leads-loadFlow: 90 of 500 rows refused, sent to signup-rejects with their error code']],
+    },
+    evidence: [
+      { title: 'Salesforce: new Lead records today', text: 'Created today: 410\nWeb store sign-ups today: 500' },
+      { title: 'Payload after salesforce:create (debug)', text: '{ "items": [\n  { "id": "00Q5e00000A1", "successful": true, "errors": [] },\n  { "id": null, "successful": false, "errors": [{ "statusCode": "REQUIRED_FIELD_MISSING", "message": "Required fields are missing: [LastName]" }] },\n  ... ] }' },
+      { title: 'The end of leads-load.xml', text: '<salesforce:create config-ref="Salesforce_Config" type="Lead">\n  <salesforce:records>#[payload]</salesforce:records>\n</salesforce:create>\n<logger level="INFO" message="#[sizeOf(vars.leads) ++ \' leads created\']"/>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Compare the sign-ups with the leads and reload the missing ones after fixing their data by hand', ok: true, note: 'The 1,890 lost sign-ups are found and loaded, so marketing has its leads. The flow still ignores the result list, so the next bad row is lost the same way.', log: [['INFO', 'Reconcile: 1890 sign-ups with no Lead found, data corrected by support'], ['INFO', 'leads-loadFlow (manual reload): 1890 leads created']] },
+        { label: 'Restart leads-sfdc-load', ok: false, note: 'There is no stuck state. The flow runs as designed and the refused rows are still not read.', log: [['INFO', 'Application restarted'], ['INFO', 'leads-loadFlow: 500 leads created']] },
+        { label: 'Replay the last 3 weeks of the signup-batches queue', ok: false, note: 'The refused rows are refused again for the same data errors, and the 410 good rows of every run are created a second time as duplicate leads.', log: [['INFO', 'Replaying 3 weeks of signup-batches'], ['WARN', 'Salesforce: duplicate leads created, 8200 rows']] },
+      ],
+      relapse: 8,
+      back: [['INFO', 'leads-loadFlow: 500 leads created'], ['DEBUG', 'leads-loadFlow: SaveResult items, 87 successful false, not read']],
+    },
+    permanent: {
+      file: 'src/main/mule/leads-load.xml',
+      where: 'Anypoint Studio: the end of leads-loadFlow, after the Salesforce Create',
+      lang: 'xml',
+      before: `<salesforce:create config-ref="Salesforce_Config" type="Lead">
+  <salesforce:records>#[payload]</salesforce:records>
+</salesforce:create>
+<logger level="INFO" message="#[sizeOf(vars.leads) ++ ' leads created']"/>`,
+      options: [
+        {
+          label: 'Read the result of each row, and send the refused rows with their error to a rejects queue',
+          ok: true,
+          note: 'The result list has the same order as the input, so zip it with the input and keep the rows where successful is false. Those go to a queue with the status code and message, and the log counts both groups. Nothing is lost without a trace.',
+          after: `<salesforce:create config-ref="Salesforce_Config" type="Lead">
+  <salesforce:records>#[vars.leads]</salesforce:records>
+</salesforce:create>
+<ee:transform doc:name="Refused rows with their error">
+  <ee:message>
+    <ee:set-variable variableName="refused"><![CDATA[%dw 2.0
+output application/json
+---
+(vars.leads zip payload.items) filter (not $[1].successful) map {
+  lead: $[0],
+  statusCode: $[1].errors[0].statusCode,
+  message: $[1].errors[0].message
+}]]></ee:set-variable>
+  </ee:message>
+</ee:transform>
+<logger level="WARN" message="#[sizeOf(vars.refused) ++ ' of ' ++ sizeOf(vars.leads) ++ ' rows refused']"/>
+<foreach collection="#[vars.refused]">
+  <anypoint-mq:publish config-ref="Anypoint_MQ_Config" destination="signup-rejects"/>
+</foreach>`,
+        },
+        {
+          label: 'Wrap the create in a Try scope with On Error Continue',
+          ok: false,
+          note: 'The create does not raise an error when single rows are refused. The handler never runs, so the refused rows are still hidden.',
+          after: `<try>
+  <salesforce:create config-ref="Salesforce_Config" type="Lead">
+    <salesforce:records>#[payload]</salesforce:records>
+  </salesforce:create>
+  <error-handler>
+    <on-error-continue type="ANY">
+      <logger level="ERROR" message="#[error.description]"/>
+    </on-error-continue>
+  </error-handler>
+</try>`,
+        },
+        {
+          label: 'Log the first item of the result list after the create',
+          ok: false,
+          note: 'The first row says nothing about the other 499. A good first row shows success while rows 2 to 500 are refused.',
+          after: `<salesforce:create config-ref="Salesforce_Config" type="Lead">
+  <salesforce:records>#[payload]</salesforce:records>
+</salesforce:create>
+<logger level="INFO" message="#['first row successful: ' ++ payload.items[0].successful]"/>`,
+        },
+        {
+          label: 'Check the count of items in the result against the count sent',
+          ok: false,
+          note: 'The result has one item for every row sent, refused or not. The counts always match, so the check passes while 90 rows failed.',
+          after: `<salesforce:create config-ref="Salesforce_Config" type="Lead">
+  <salesforce:records>#[payload]</salesforce:records>
+</salesforce:create>
+<validation:is-true expression="#[sizeOf(payload.items) == sizeOf(vars.leads)]"/>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'leads-loadFlow: 500 leads sent, create returned 500 results'],
+      ['WARN', 'leads-loadFlow: 91 of 500 rows refused (REQUIRED_FIELD_MISSING 62, INVALID_EMAIL_ADDRESS 29), sent to signup-rejects'],
+      ['INFO', 'leads-loadFlow: 409 leads created, 91 rejected rows waiting for review'],
+    ],
+    cause: 'salesforce:create saves each row on its own. When a row is refused, the call still ends as a success, and the refusal sits in the result list. The flow never read that list, so refused rows did not raise an error and nobody saw them.',
+    runbook: {
+      quick: 'Compare the source rows with the Salesforce records, correct the data of the missing ones, and load them again.',
+      permanent: 'After every create, update or upsert, read the result of each row (successful, errors). Send the refused rows with their status code to a rejects queue, and log the counts of both groups.',
+      where: ['src/main/mule/leads-load.xml: the end of leads-loadFlow, after salesforce:create'],
+      prevent: ['Treat a result list as data to check, never as proof that all rows worked', 'Alert when the rejects queue grows faster than an agreed number a day'],
+    },
+  },
+
+  {
+    id: 'salesforce-query-out-of-memory',
+    title: 'A query of 2 million rows runs the app out of memory',
+    severity: 'P2',
+    error: 'java.lang.OutOfMemoryError: Java heap space',
+    symptom: 'The weekly order-history extract worked for a year. This week the app restarts in the middle of the run, and the target table is half filled.',
+    story:
+      'orders-sfdc-extract copies the order lines of Salesforce into a Brightmart reporting table every Sunday. The query returns the rows in pages and the flow turns the whole result into a list with a transform before it writes to the database. That was fine with 300,000 rows. This week the query returns 2.1 million rows, the transform builds one list of them all, and the worker runs out of heap.',
+    app: 'orders-sfdc-extract',
+    flow: {
+      name: 'orders-extractFlow',
+      steps: [
+        ['src', 'Scheduler', 'every Sunday 02:00'],
+        ['sfdc', 'Salesforce Query', 'Order_Line__c, all rows'],
+        ['map', 'Transform Message', 'whole result to rows'],
+        ['db', 'Database Bulk insert', 'RPT.ORDER_LINE'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Scheduler', 'every Sunday 02:00'],
+        ['sfdc', 'Salesforce Query', 'Order_Line__c, streamed in pages'],
+        ['each', 'For Each', 'batchSize 1000'],
+        ['map', 'Transform Message', 'one batch to rows'],
+        ['db', 'Database Bulk insert', 'RPT.ORDER_LINE, 1000 a call'],
+      ],
+    },
+    failAt: 'map',
+    metrics: [
+      { id: 'loaded', label: 'Rows in RPT.ORDER_LINE (thousands)', start: 640, broken: 0, patched: 120, fixed: 400, max: 2100 },
+      { id: 'heap', label: 'Heap used (percent)', start: 96, broken: 0, patched: -30, fixed: -70, max: 100 },
+      { id: 'restarts', label: 'Restarts this week', start: 4, broken: 0.25, patched: 0, fixed: 0 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'orders-extractFlow: query started, Order_Line__c'],
+        ['WARN', 'orders-sfdc-extract: heap at 88% after 640000 rows'],
+        ['ERROR', 'orders-extractFlow: java.lang.OutOfMemoryError: Java heap space'],
+      ],
+      broken: [
+        ['ERROR', 'orders-sfdc-extract: GC overhead limit exceeded, worker restarted'],
+        ['INFO', 'orders-extractFlow: query started, Order_Line__c'],
+      ],
+      patched: [['INFO', 'orders-extractFlow (manual, 1 year of data): {n} rows inserted']],
+      fixed: [['INFO', 'orders-extractFlow: batch {n} of 1000 rows inserted, heap steady']],
+    },
+    evidence: [
+      { title: 'Runtime Manager: orders-sfdc-extract, memory', text: 'Worker 0.1 vCore, heap 512 MB\n02:00  heap 31%\n02:09  heap 88%\n02:11  OutOfMemoryError, worker restarted' },
+      { title: 'SELECT COUNT() FROM Order_Line__c', text: 'Year ago:   310,000\nLast week: 1,980,000\nToday:     2,100,000' },
+      { title: 'The mapping in orders-extract.xml', text: '%dw 2.0\noutput application/java\n---\npayload map {\n  line_id: $.Id,\n  order_no: $.Order__r.Name,\n  qty: $.Quantity__c\n}' },
+    ],
+    quick: {
+      options: [
+        { label: 'Run the extract by hand for one month of data at a time, 6 runs', ok: true, note: 'Each run reads about 300,000 rows, which fits in the heap, so the table is filled. It is manual work, and the Sunday run still reads everything and fails again.', log: [['INFO', 'orders-extractFlow (manual): month 1 of 6, 350000 rows inserted'], ['INFO', 'RPT.ORDER_LINE: 2100000 rows after 6 runs']] },
+        { label: 'Restart orders-sfdc-extract and run it again', ok: false, note: 'The app starts with an empty heap and fills it again at the same point. It fails at the same row count.', log: [['INFO', 'Application restarted'], ['ERROR', 'orders-extractFlow: java.lang.OutOfMemoryError: Java heap space']] },
+        { label: 'Add a LIMIT 500000 to the query', ok: false, note: 'The run finishes, but 1.6 million rows are never copied. The report looks complete and is wrong.', log: [['INFO', 'orders-extractFlow: 500000 rows inserted'], ['WARN', 'RPT.ORDER_LINE: 1600000 rows missing against Salesforce']] },
+      ],
+      relapse: 8,
+      back: [['INFO', 'orders-extractFlow: next Sunday, 2140000 rows'], ['ERROR', 'orders-extractFlow: java.lang.OutOfMemoryError: Java heap space']],
+    },
+    permanent: {
+      file: 'src/main/mule/orders-extract.xml',
+      where: 'Anypoint Studio: the Transform Message and the Database operation after the Salesforce Query of orders-extractFlow',
+      lang: 'xml',
+      before: `<salesforce:query config-ref="Salesforce_Config">
+  <salesforce:salesforce-query>SELECT Id, Order__r.Name, Quantity__c
+    FROM Order_Line__c</salesforce:salesforce-query>
+</salesforce:query>
+<ee:transform doc:name="Whole result to rows">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+payload map {
+  line_id: $.Id,
+  order_no: $.Order__r.Name,
+  qty: $.Quantity__c
+}]]></ee:set-payload>
+  </ee:message>
+</ee:transform>
+<db:bulk-insert config-ref="Database_Config">
+  <db:sql>INSERT INTO RPT.ORDER_LINE (line_id, order_no, qty) VALUES (:line_id, :order_no, :qty)</db:sql>
+</db:bulk-insert>`,
+      options: [
+        {
+          label: 'Read the pages as a stream and insert them in batches of 1000',
+          ok: true,
+          note: 'The connector returns the rows page by page. A For Each with a batch size takes 1000 rows, maps them and inserts them, then lets go of them. The heap holds one batch at a time, so 2 million rows or 20 million use the same memory.',
+          after: `<salesforce:query config-ref="Salesforce_Config">
+  <salesforce:salesforce-query>SELECT Id, Order__r.Name, Quantity__c
+    FROM Order_Line__c</salesforce:salesforce-query>
+  <repeatable-file-store-iterable inMemoryObjects="2000"/>
+</salesforce:query>
+<foreach batchSize="1000">
+  <ee:transform doc:name="One batch to rows">
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+payload map {
+  line_id: $.Id,
+  order_no: $.Order__r.Name,
+  qty: $.Quantity__c
+}]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+  <db:bulk-insert config-ref="Database_Config">
+    <db:sql>INSERT INTO RPT.ORDER_LINE (line_id, order_no, qty) VALUES (:line_id, :order_no, :qty)</db:sql>
+  </db:bulk-insert>
+</foreach>`,
+        },
+        {
+          label: 'Move the app to a larger worker with 2 vCores',
+          ok: false,
+          note: 'More heap delays the failure. The row count grows every month, and the transform still builds one list of all rows, so a larger table fails again on the larger worker.',
+          after: `<!-- Runtime Manager: orders-sfdc-extract, worker size 2 vCores, heap about 3.5 GB -->
+<salesforce:query config-ref="Salesforce_Config">
+  <salesforce:salesforce-query>SELECT Id, Order__r.Name, Quantity__c
+    FROM Order_Line__c</salesforce:salesforce-query>
+</salesforce:query>
+<ee:transform doc:name="Whole result to rows">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+payload map {
+  line_id: $.Id,
+  order_no: $.Order__r.Name,
+  qty: $.Quantity__c
+}]]></ee:set-payload>
+  </ee:message>
+</ee:transform>
+<db:bulk-insert config-ref="Database_Config">
+  <db:sql>INSERT INTO RPT.ORDER_LINE (line_id, order_no, qty) VALUES (:line_id, :order_no, :qty)</db:sql>
+</db:bulk-insert>`,
+        },
+        {
+          label: 'Page the query with LIMIT 2000 and a growing OFFSET in a loop',
+          ok: false,
+          note: 'SOQL allows an OFFSET of 2,000 at most. After that the query fails, and each page is a new call that sorts the data again.',
+          after: `<foreach collection="#[(0 to 1000) as Array]">
+  <salesforce:query config-ref="Salesforce_Config">
+    <salesforce:salesforce-query>SELECT Id, Order__r.Name, Quantity__c
+      FROM Order_Line__c ORDER BY Id LIMIT 2000 OFFSET :off</salesforce:salesforce-query>
+    <salesforce:parameters><![CDATA[#[{ off: payload * 2000 }]]]></salesforce:parameters>
+  </salesforce:query>
+</foreach>`,
+        },
+        {
+          label: 'Add inMemory streaming with a large buffer to the query',
+          ok: false,
+          note: 'An in-memory buffer keeps the rows on the heap. A large buffer holds the whole result there, so the memory use is the same as before.',
+          after: `<salesforce:query config-ref="Salesforce_Config">
+  <salesforce:salesforce-query>SELECT Id, Order__r.Name, Quantity__c
+    FROM Order_Line__c</salesforce:salesforce-query>
+  <repeatable-in-memory-iterable initialBufferSize="2000000" bufferSizeIncrement="500000"/>
+</salesforce:query>
+<ee:transform doc:name="Whole result to rows">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+payload map {
+  line_id: $.Id,
+  order_no: $.Order__r.Name,
+  qty: $.Quantity__c
+}]]></ee:set-payload>
+  </ee:message>
+</ee:transform>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'orders-extractFlow: query started, 2140000 rows expected'],
+      ['DEBUG', 'orders-extractFlow: batch 1070 of 2140, heap 34%'],
+      ['INFO', 'orders-extractFlow: 2140000 rows inserted in 2140 batches, peak heap 38%, no restart'],
+    ],
+    cause: 'The flow turned the whole query result into one list before it wrote anything. Memory use grew with the row count. At 300,000 rows it fit in the heap, at 2.1 million rows it did not.',
+    runbook: {
+      quick: 'Run the extract by hand in slices (for example one month of CreatedDate at a time) so each run fits in the heap.',
+      permanent: 'Treat the query result as a stream: a repeatable file store iterable on the query, then a foreach with a batch size that maps and inserts one batch at a time. Never collect the whole result in a variable or one transform.',
+      where: ['src/main/mule/orders-extract.xml: the salesforce:query, the transform and the db:bulk-insert of orders-extractFlow'],
+      prevent: ['Test every extract with ten times the expected rows', 'Alert when heap use passes 80% during a run, so growth is seen before the crash'],
+    },
+  },
+
+  {
+    id: 'salesforce-soql-apostrophe',
+    title: 'A customer name with an apostrophe breaks the SOQL query',
+    severity: 'P3',
+    error: 'SALESFORCE:INVALID_INPUT: MALFORMED_QUERY: unexpected token: \'s\'',
+    symptom: 'Orders for a few partners fail at the account lookup. All of the names have an apostrophe, such as Bayline\'s Cold Chain.',
+    story:
+      'orders-sfdc-lookup finds the Salesforce account of a Bayline Carriers shipment order by its customer name, before it attaches the order. The query is built by joining text. A name with an apostrophe closes the quoted value early, so Salesforce sees a broken query. 3 to 4 orders a day fail, and a name with a quote and a clause in it would change the query itself.',
+    app: 'orders-sfdc-lookup',
+    flow: {
+      name: 'orders-lookupFlow',
+      steps: [
+        ['src', 'HTTP Listener', 'POST /shipments'],
+        ['sfdc', 'Salesforce Query', 'Account by Name, built as text'],
+        ['map', 'Transform Message', 'order with account id'],
+        ['http', 'HTTP Request', 'carrier tracking API'],
+      ],
+      handler: ['On Error Propagate', 'ANY: 502 to the caller'],
+      after: [
+        ['src', 'HTTP Listener', 'POST /shipments'],
+        ['sfdc', 'Salesforce Query', 'Account by Name, with a parameter'],
+        ['map', 'Transform Message', 'order with account id'],
+        ['http', 'HTTP Request', 'carrier tracking API'],
+      ],
+    },
+    failAt: 'sfdc',
+    metrics: [
+      { id: 'failed', label: 'Shipment orders rejected today', start: 4, broken: 0.25, patched: -1, fixed: -4 },
+      { id: 'ok', label: 'Shipment orders accepted today', start: 296, broken: 2, patched: 1, fixed: 3 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'orders-lookupFlow: shipment order SH-77120 for customer "Bayline\'s Cold Chain"'],
+        ['ERROR', 'orders-lookupFlow: SALESFORCE:INVALID_INPUT: MALFORMED_QUERY: unexpected token: \'s\''],
+      ],
+      broken: [
+        ['ERROR', 'orders-lookupFlow: MALFORMED_QUERY for customer name with an apostrophe, order SH-{n}'],
+        ['INFO', 'orders-lookupFlow: order SH-{n} attached to Account 001{id}'],
+      ],
+      patched: [['INFO', 'orders-lookupFlow (manual): order SH-{n} attached to Account 001{id}']],
+      fixed: [['INFO', 'orders-lookupFlow: order SH-{n} attached to Account 001{id}, name with apostrophe matched']],
+    },
+    evidence: [
+      { title: 'Query text sent to Salesforce for SH-77120', text: 'SELECT Id FROM Account WHERE Name = \'Bayline\'s Cold Chain\'' },
+      { title: 'Salesforce response', text: '[{"message":"unexpected token: \'s\'","errorCode":"MALFORMED_QUERY"}]' },
+      { title: 'The query in orders-lookup.xml', text: '<salesforce:query config-ref="Salesforce_Config">\n  <salesforce:salesforce-query>#["SELECT Id FROM Account WHERE Name = \'" ++ payload.customerName ++ "\'"]</salesforce:salesforce-query>\n</salesforce:query>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Create the failed orders in Salesforce by hand and ask the partners to resend the shipments', ok: true, note: 'The orders go through once the name is matched by a person, so the partners are served today. The query is still built from text, so the next name with an apostrophe fails the same way.', log: [['INFO', 'Support: 4 shipment orders attached by hand'], ['INFO', 'orders-lookupFlow: resend accepted, order SH-{n}']] },
+        { label: 'Restart orders-sfdc-lookup', ok: false, note: 'The query text is wrong for that name, whatever the state of the app. The same name fails the same way.', log: [['INFO', 'Application restarted'], ['ERROR', 'orders-lookupFlow: MALFORMED_QUERY: unexpected token: \'s\'']] },
+        { label: 'Ask the partner to remove apostrophes from their names', ok: false, note: 'The name is the real legal name, and the account in Salesforce has the apostrophe. A changed name finds no account.' },
+      ],
+      relapse: 7,
+      back: [['INFO', 'orders-lookupFlow: order SH-{n} for customer "Bayline\'s Cold Chain"'], ['ERROR', 'orders-lookupFlow: MALFORMED_QUERY: unexpected token: \'s\'']],
+    },
+    permanent: {
+      file: 'src/main/mule/orders-lookup.xml',
+      where: 'Anypoint Studio: the Salesforce Query of orders-lookupFlow',
+      lang: 'xml',
+      before: `<salesforce:query config-ref="Salesforce_Config">
+  <salesforce:salesforce-query>#["SELECT Id FROM Account WHERE Name = '" ++ payload.customerName ++ "'"]</salesforce:salesforce-query>
+</salesforce:query>`,
+      options: [
+        {
+          label: 'Use a named parameter in the query and pass the name in the parameters',
+          ok: true,
+          note: 'The connector sends the value as data and escapes it, so an apostrophe or a quote is part of the name and can never change the query. The query text is fixed, which also closes the door on SOQL injection.',
+          after: `<salesforce:query config-ref="Salesforce_Config">
+  <salesforce:salesforce-query>SELECT Id FROM Account WHERE Name = :customerName</salesforce:salesforce-query>
+  <salesforce:parameters><![CDATA[#[{ customerName: payload.customerName }]]]></salesforce:parameters>
+</salesforce:query>`,
+        },
+        {
+          label: 'Replace the apostrophe with a space before the query',
+          ok: false,
+          note: 'The query runs, but it looks for "Bayline s Cold Chain", which no account has. The lookup returns nothing and the order has no account.',
+          after: `<salesforce:query config-ref="Salesforce_Config">
+  <salesforce:salesforce-query>#["SELECT Id FROM Account WHERE Name = '" ++ (payload.customerName replace "'" with " ") ++ "'"]</salesforce:salesforce-query>
+</salesforce:query>`,
+        },
+        {
+          label: 'Escape the apostrophe with a backslash in DataWeave',
+          ok: false,
+          note: 'It fixes this name, but a name that already holds a backslash or a trailing quote breaks the query again. Hand made escaping misses cases that the connector handles.',
+          after: `<salesforce:query config-ref="Salesforce_Config">
+  <salesforce:salesforce-query>#["SELECT Id FROM Account WHERE Name = '" ++ (payload.customerName replace "'" with "\\\\'") ++ "'"]</salesforce:salesforce-query>
+</salesforce:query>`,
+        },
+        {
+          label: 'Wrap the query in a Try scope and fall back to the account number on an error',
+          ok: false,
+          note: 'The shipment has no account number at this step. The fallback has nothing to look up, and a broken query is hidden in place of fixed.',
+          after: `<try>
+  <salesforce:query config-ref="Salesforce_Config">
+    <salesforce:salesforce-query>#["SELECT Id FROM Account WHERE Name = '" ++ payload.customerName ++ "'"]</salesforce:salesforce-query>
+  </salesforce:query>
+  <error-handler>
+    <on-error-continue type="SALESFORCE:INVALID_INPUT">
+      <set-payload value="#[[]]"/>
+    </on-error-continue>
+  </error-handler>
+</try>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'orders-lookupFlow: shipment order SH-{n} for customer "Bayline\'s Cold Chain"'],
+      ['DEBUG', 'orders-lookupFlow: query SELECT Id FROM Account WHERE Name = :customerName, 1 row'],
+      ['INFO', 'orders-lookupFlow: order SH-{n} attached to Account 001{id}, 0 MALFORMED_QUERY today'],
+    ],
+    cause: 'The query was built by joining text, so the customer name became part of the SOQL. An apostrophe in the name closed the quoted value early and Salesforce saw a broken query. The same flaw lets a crafted name change what the query does.',
+    runbook: {
+      quick: 'Attach the failed orders by hand and have the partners resend them.',
+      permanent: 'Never build a query from text. Write the query with a named parameter (:customerName) and pass the values in salesforce:parameters.',
+      where: ['src/main/mule/orders-lookup.xml: salesforce:salesforce-query of orders-lookupFlow'],
+      prevent: ['Review every query that uses ++ or string joins, in every flow', 'Test lookups with names that hold an apostrophe, a quote and a percent sign'],
+    },
+  },
 ]

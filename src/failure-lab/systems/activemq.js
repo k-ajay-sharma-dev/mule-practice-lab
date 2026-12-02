@@ -736,4 +736,505 @@ export default [
       prevent: ['Size the prefetch to the processing time: small for slow messages, large for fast ones', 'Alert when one consumer has more than 100 messages in flight and others have none'],
     },
   },
+
+  {
+    id: 'activemq-request-reply-timeout',
+    title: 'Shipping quote request times out before the reply',
+    severity: 'P1',
+    error: 'JMS:TIMEOUT: Failed to receive a response from the destination QUOTE.REQUESTS in 5000 MILLISECONDS',
+    symptom: 'At the evening peak, checkout shows "Shipping is not available" for one cart in five. The carrier does answer, but after the checkout has given up.',
+    story:
+      'Brightmart checkout asks Bayline Carriers for a shipping quote. quote-jms-gateway publishes the cart to the queue QUOTE.REQUESTS with a publish-consume and waits for the answer on the temporary reply queue. Bayline answers in about 2 seconds, but between 18:00 and 21:00 their rating engine needs 6 to 12 seconds. The wait on the gateway is 5 seconds. 85 carts have failed in the last hour, and every one of them still got a quote that nobody read.',
+    app: 'quote-jms-gateway',
+    flow: {
+      name: 'quote-requestFlow',
+      steps: [
+        ['src', 'HTTP Listener', 'POST /quote'],
+        ['map', 'Transform Message', 'cart to quote request'],
+        ['pub', 'JMS Publish Consume', 'QUOTE.REQUESTS, wait 5 seconds'],
+        ['resp', 'Transform Message', 'reply to shipping options'],
+      ],
+      handler: ['On Error Propagate', 'ANY: HTTP 500 to checkout'],
+      after: [
+        ['src', 'HTTP Listener', 'POST /quote, response timeout 40 seconds'],
+        ['map', 'Transform Message', 'cart to quote request'],
+        ['pub', 'JMS Publish Consume', 'QUOTE.REQUESTS, wait 30 seconds'],
+        ['resp', 'Transform Message', 'reply to shipping options'],
+      ],
+    },
+    failAt: 'pub',
+    metrics: [
+      { id: 'timeouts', label: 'Checkouts failed on a quote timeout', start: 85, broken: 6, patched: 0, fixed: 0 },
+      { id: 'late', label: 'Quote replies sent after the caller left', start: 85, broken: 6, patched: 0, fixed: 0 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', 'quote-requestFlow: JMS:TIMEOUT Failed to receive a response from the destination QUOTE.REQUESTS in 5000 MILLISECONDS, cart CT-{n}'],
+        ['WARN', 'ActiveMQ: reply for CT-{n} sent to temporary queue ID:amq-a-{id}:1, no consumer, discarded'],
+      ],
+      broken: [
+        ['ERROR', 'quote-requestFlow: JMS:TIMEOUT Failed to receive a response in 5000 MILLISECONDS, cart CT-{n}'],
+        ['WARN', 'ActiveMQ: late reply for CT-{n} discarded, temporary queue already deleted'],
+      ],
+      patched: [['INFO', 'quote-requestFlow: flat rate shipping offered for cart CT-{n}, no request sent']],
+      fixed: [['INFO', 'quote-requestFlow: quote for cart CT-{n} received after 9 seconds, shipping options returned']],
+    },
+    evidence: [
+      { title: 'Bayline responder log, 19:00 to 20:00', text: 'requests 4,812\nreply time p50 2.4 s, p95 11.8 s, max 14.2 s\nreplies sent to a deleted queue: 856' },
+      { title: 'The publish-consume in quote-gateway.xml', text: '<jms:publish-consume config-ref="AMQ_Config" destination="QUOTE.REQUESTS">\n  <jms:message>\n    <jms:body>#[payload]</jms:body>\n  </jms:message>\n  <jms:consume-configuration maximumWait="5"\n      maximumWaitUnit="SECONDS"/>\n</jms:publish-consume>' },
+      { title: 'Checkout API calls to /quote', text: 'status 200: 3,956\nstatus 500: 856 (JMS:TIMEOUT)\nSlowest successful call: 4.9 s' },
+    ],
+    quick: {
+      options: [
+        { label: 'Set quote.flatRate.enabled=true in Runtime Manager so checkout offers the flat rate until Bayline is fast again', ok: true, note: 'Checkout no longer waits for a quote, so carts complete with the flat rate and the failures stop. Customers pay the flat rate instead of the real quote, and when the flag is turned off the peak times out again.', log: [['INFO', 'Runtime Manager: property quote.flatRate.enabled changed to true'], ['INFO', 'quote-requestFlow: flat rate shipping offered, 0 requests sent']] },
+        { label: 'Ask Bayline to purge QUOTE.REQUESTS', ok: false, note: 'The queue is not backing up. Requests are taken at once and answered slowly, so there is nothing to purge and the wait is still 5 seconds.', log: [['INFO', 'QUOTE.REQUESTS: pending 0, consumers 6']] },
+        { label: 'Restart the application', ok: false, note: 'The wait is still 5 seconds and the rating engine is still slow at the peak. The first carts after the restart time out as before.', log: [['INFO', 'Application restarted'], ['ERROR', 'quote-requestFlow: JMS:TIMEOUT Failed to receive a response in 5000 MILLISECONDS, cart CT-{n}']] },
+      ],
+      relapse: 10,
+      back: [['INFO', 'Marketing: real shipping quotes switched back on, quote.flatRate.enabled=false'], ['ERROR', 'quote-requestFlow: JMS:TIMEOUT Failed to receive a response in 5000 MILLISECONDS, cart CT-{n}'], ['WARN', 'Quotes time out again: the wait is still shorter than the slowest reply.']],
+    },
+    permanent: {
+      file: 'src/main/mule/quote-gateway.xml',
+      where: 'Anypoint Studio: the Consume configuration of the JMS Publish Consume and the response timeout of the HTTP Listener',
+      lang: 'xml',
+      before: `<flow name="quote-requestFlow">
+  <http:listener config-ref="Checkout_HTTP" path="/quote"/>
+  <ee:transform doc:name="Cart to quote request"/>
+  <jms:publish-consume config-ref="AMQ_Config" destination="QUOTE.REQUESTS">
+    <jms:message>
+      <jms:body>#[payload]</jms:body>
+    </jms:message>
+    <jms:consume-configuration maximumWait="5"
+        maximumWaitUnit="SECONDS"/>
+  </jms:publish-consume>
+  <ee:transform doc:name="Reply to shipping options"/>
+</flow>`,
+      options: [
+        {
+          label: 'Wait 30 seconds for the reply and give the HTTP Listener a 40 second response timeout',
+          ok: true,
+          note: 'The wait now covers the slowest reply Bayline has sent (14 seconds) with room to spare. The listener must wait longer than the JMS wait, or checkout still gets an HTTP timeout while the flow is waiting. A reply that never comes still fails after 30 seconds with JMS:TIMEOUT.',
+          after: `<flow name="quote-requestFlow">
+  <http:listener config-ref="Checkout_HTTP" path="/quote"
+      responseTimeout="40000"/>
+  <ee:transform doc:name="Cart to quote request"/>
+  <jms:publish-consume config-ref="AMQ_Config" destination="QUOTE.REQUESTS">
+    <jms:message>
+      <jms:body>#[payload]</jms:body>
+    </jms:message>
+    <jms:consume-configuration maximumWait="30"
+        maximumWaitUnit="SECONDS"/>
+  </jms:publish-consume>
+  <ee:transform doc:name="Reply to shipping options"/>
+</flow>`,
+        },
+        {
+          label: 'Wrap the publish-consume in until-successful with 3 retries',
+          ok: false,
+          note: 'Each retry publishes the same cart again. Bayline rates it 3 times, the load on the slow rating engine triples, and every attempt still waits only 5 seconds, so the slow carts fail after 15 seconds.',
+          after: `<until-successful maxRetries="3" millisBetweenRetries="1000">
+  <jms:publish-consume config-ref="AMQ_Config" destination="QUOTE.REQUESTS">
+    <jms:message>
+      <jms:body>#[payload]</jms:body>
+    </jms:message>
+    <jms:consume-configuration maximumWait="5"
+        maximumWaitUnit="SECONDS"/>
+  </jms:publish-consume>
+</until-successful>`,
+        },
+        {
+          label: 'Raise only the response timeout of the HTTP Listener to 40 seconds',
+          ok: false,
+          note: 'The JMS wait still ends after 5 seconds and raises JMS:TIMEOUT. The listener only waits longer for an error that comes at the same time as before.',
+          after: `<http:listener config-ref="Checkout_HTTP" path="/quote"
+    responseTimeout="40000"/>
+...
+<jms:consume-configuration maximumWait="5"
+    maximumWaitUnit="SECONDS"/>`,
+        },
+        {
+          label: 'Publish with a JMS Publish and read the reply with a JMS Consume on a fixed queue QUOTE.REPLIES',
+          ok: false,
+          note: 'A consume on a shared queue takes whichever reply is first, not the one for this cart, unless a selector on the correlation id is set. Without it, customers can get the shipping options of another cart.',
+          after: `<jms:publish config-ref="AMQ_Config" destination="QUOTE.REQUESTS"/>
+<jms:consume config-ref="AMQ_Config" destination="QUOTE.REPLIES"
+    maximumWait="30" maximumWaitUnit="SECONDS"/>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'Evening peak: 4,900 quote requests, reply time p95 12.1 s'],
+      ['INFO', 'quote-requestFlow: quote for cart CT-{n} received after 11 seconds, shipping options returned'],
+      ['INFO', 'quote-requestFlow: 4,900 quotes answered, 0 JMS:TIMEOUT'],
+    ],
+    cause: 'The gateway waits 5 seconds on the temporary reply queue, but the carrier needs up to 14 seconds at the peak. When the wait ends the gateway deletes the reply queue and fails the cart. The carrier still finishes the quote and sends a reply to a queue that is gone.',
+    runbook: {
+      quick: 'Turn on the flat rate fallback so checkout does not wait for a quote, and tell Bayline about the slow rating at the peak.',
+      permanent: 'Set maximumWait on the consume-configuration of the JMS Publish Consume above the slowest known reply time (30 seconds) and make the HTTP Listener response timeout longer than that wait.',
+      where: ['src/main/mule/quote-gateway.xml: consume-configuration of jms:publish-consume in quote-requestFlow', 'The responseTimeout of the http:listener of the same flow'],
+      prevent: ['Set every request reply wait from the measured p99 of the other side, not from a default', 'Alert on JMS:TIMEOUT errors per hour on every publish-consume'],
+    },
+  },
+
+  {
+    id: 'activemq-shared-consumer-queue',
+    title: 'Two apps share one queue and each gets half the orders',
+    severity: 'P1',
+    error: 'No error: each placed order is delivered to only one of the two apps',
+    symptom: 'Loyalty points are missing on about half of the orders, and the invoices of the other half are not created. Both apps are healthy.',
+    story:
+      'Brightmart publishes every placed order to the topic VirtualTopic.ORDER.PLACED. When loyalty-jms-consumer was added next to billing-jms-consumer, a developer copied the listener of billing and kept its queue name Consumer.billing.VirtualTopic.ORDER.PLACED. Both apps now read from the same queue, and ActiveMQ gives each order to one of them. After a week, 3,140 orders have no loyalty points and 3,092 have no invoice.',
+    app: 'loyalty-jms-consumer',
+    flow: {
+      name: 'loyalty-pointsFlow',
+      steps: [
+        ['src', 'JMS On New Message', 'Consumer.billing.VirtualTopic.ORDER.PLACED, 4 consumers'],
+        ['map', 'Transform Message', 'order to points'],
+        ['http', 'HTTP Request', 'POST loyalty API'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'JMS On New Message', 'Consumer.loyalty.VirtualTopic.ORDER.PLACED, 4 consumers'],
+        ['map', 'Transform Message', 'order to points'],
+        ['http', 'HTTP Request', 'POST loyalty API'],
+      ],
+    },
+    failAt: 'src',
+    metrics: [
+      { id: 'nopoints', label: 'Orders without loyalty points', start: 3140, broken: 40, patched: -3140, fixed: 0 },
+      { id: 'noinvoice', label: 'Orders without an invoice', start: 3092, broken: 38, patched: 38, fixed: -3092 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'ActiveMQ: queue Consumer.billing.VirtualTopic.ORDER.PLACED, consumers 8, enqueued 6232, dequeued 6232'],
+        ['WARN', 'Reconcile: order NW-{n} has loyalty points but no invoice'],
+      ],
+      broken: [
+        ['INFO', 'loyalty-pointsFlow: order NW-{n} points sent'],
+        ['INFO', 'billing-invoiceFlow: order NW-{n+1} invoice created, order NW-{n} never seen by billing'],
+      ],
+      patched: [['INFO', 'loyalty-recalc: 3,140 orders given points from the ORDERS table']],
+      fixed: [['INFO', 'loyalty-pointsFlow and billing-invoiceFlow: order NW-{n} received by both consumer queues']],
+    },
+    evidence: [
+      { title: 'ActiveMQ web console: Queues', text: 'Name                                             Consumers  Enqueued  Dequeued\nConsumer.billing.VirtualTopic.ORDER.PLACED              8      6232      6232\n\nQueues named Consumer.loyalty.VirtualTopic.ORDER.PLACED: none' },
+      { title: 'The listener in loyalty-points.xml', text: '<jms:listener config-ref="AMQ_Config"\n    destination="Consumer.billing.VirtualTopic.ORDER.PLACED"\n    numberOfConsumers="4"/>' },
+      { title: 'Reconciliation of the last 7 days', text: 'Orders placed: 6,232\nWith loyalty points: 3,092\nWith an invoice: 3,140\nWith both: 0' },
+    ],
+    quick: {
+      options: [
+        { label: 'Run the loyalty recalculation job on the ORDERS table for the last 7 days and ask billing to rerun its invoice batch', ok: true, note: 'Both gaps are filled from the table of record and the reconciliation shows 0 missing. The two apps still share one queue, so tomorrow\'s orders are shared out between them again.', log: [['INFO', 'loyalty-recalc: 3,140 orders given points'], ['INFO', 'billing-batch: 3,092 invoices created']] },
+        { label: 'Stop loyalty-jms-consumer so that billing reads every order', ok: false, note: 'Billing gets all the orders again, but loyalty points stop completely. One problem is traded for the other.', log: [['INFO', 'Runtime Manager: loyalty-jms-consumer stopped']] },
+        { label: 'Raise numberOfConsumers of both apps to 8', ok: false, note: 'More consumers on the same queue only change who wins each message. Every order is still delivered to one app.', log: [['INFO', 'loyalty-pointsFlow: 8 consumers'], ['WARN', 'Reconcile: order NW-{n} has loyalty points but no invoice']] },
+      ],
+      relapse: 10,
+      back: [['INFO', 'Reconcile: next day, orders placed 904'], ['WARN', 'Reconcile: 451 orders without loyalty points, 453 orders without an invoice'], ['WARN', 'The two apps still share one queue, so the orders are shared out again.']],
+    },
+    permanent: {
+      file: 'src/main/mule/loyalty-points.xml',
+      where: 'Anypoint Studio: the destination of the JMS listener of loyalty-pointsFlow',
+      lang: 'xml',
+      before: `<jms:listener config-ref="AMQ_Config"
+    destination="Consumer.billing.VirtualTopic.ORDER.PLACED"
+    numberOfConsumers="4"/>`,
+      options: [
+        {
+          label: 'Listen on its own queue Consumer.loyalty.VirtualTopic.ORDER.PLACED',
+          ok: true,
+          note: 'With a virtual topic the broker copies each order into one queue per Consumer.<name>.VirtualTopic.<topic>. Loyalty gets its own queue with all the orders, and billing keeps its own. Each app can have several consumers and replicas on its own queue, and the queue keeps the orders while the app is down.',
+          after: `<jms:listener config-ref="AMQ_Config"
+    destination="Consumer.loyalty.VirtualTopic.ORDER.PLACED"
+    numberOfConsumers="4"/>`,
+        },
+        {
+          label: 'Listen on the topic VirtualTopic.ORDER.PLACED with a topic consumer',
+          ok: false,
+          note: 'A plain topic consumer has no queue behind it. Orders published while loyalty restarts are lost, and every replica of the app receives every order and awards the points several times.',
+          after: `<jms:listener config-ref="AMQ_Config"
+    destination="VirtualTopic.ORDER.PLACED">
+  <jms:consumer-type>
+    <jms:topic-consumer/>
+  </jms:consumer-type>
+</jms:listener>`,
+        },
+        {
+          label: 'Keep the shared queue and let billing publish every order again to LOYALTY.ORDERS',
+          ok: false,
+          note: 'Billing now has to run before loyalty, and an order that billing fails on never reaches loyalty. The two apps depend on each other and the shared queue still shares the orders out.',
+          after: `<jms:listener config-ref="AMQ_Config"
+    destination="Consumer.billing.VirtualTopic.ORDER.PLACED"
+    numberOfConsumers="4"/>
+...
+<!-- billing-jms-consumer: after the invoice -->
+<jms:publish config-ref="AMQ_Config" destination="LOYALTY.ORDERS"/>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'ActiveMQ: queues Consumer.billing.VirtualTopic.ORDER.PLACED and Consumer.loyalty.VirtualTopic.ORDER.PLACED created on the first message'],
+      ['INFO', 'Orders placed: 904, copied to 2 consumer queues'],
+      ['INFO', 'Reconcile: 904 orders with loyalty points, 904 with an invoice, 0 missing'],
+    ],
+    cause: 'The two apps listen on the same consumer queue. A queue delivers each message once, to whichever consumer is free, so the orders are shared out between loyalty and billing and each app sees only some of them. The virtual topic only copies an order per queue name, and there is one queue.',
+    runbook: {
+      quick: 'Recalculate the loyalty points and rerun the invoices for the missed orders from the ORDERS table.',
+      permanent: 'Give each app its own queue name Consumer.<app>.VirtualTopic.ORDER.PLACED, and set the destination of its JMS listener to that name.',
+      where: ['src/main/mule/loyalty-points.xml: destination of jms:listener in loyalty-pointsFlow', 'Every new subscriber of a virtual topic needs its own Consumer.<app> prefix'],
+      prevent: ['Name the queue after the app that reads it, never copy a listener without changing the destination', 'Reconcile the orders placed against the points and invoices created every day'],
+    },
+  },
+
+  {
+    id: 'activemq-giant-message-flow-control',
+    title: 'A 120 MB catalog message stalls every publisher',
+    severity: 'P1',
+    error: 'JMS:PUBLISHING: Failed to publish to CATALOG.EXPORT: javax.jms.ResourceAllocationException: Usage Manager Memory Limit reached. Stopping producer to prevent flooding queue://CATALOG.EXPORT',
+    symptom: 'The nightly product export hangs, then fails. Other apps that publish to the same broker slow down for the same minutes.',
+    story:
+      'Brightmart sends its product catalog to the web store with catalog-jms-exporter. The flow reads the catalog file from SFTP and publishes the whole 120 MB JSON as one message to the queue CATALOG.EXPORT. The broker has a memory limit of 512 MB, and the queue keeps the message in memory until the web store reads it. At 02:00 the publish waits for space for 60 seconds and fails. Orders published during the same minutes take 20 seconds each.',
+    app: 'catalog-jms-exporter',
+    flow: {
+      name: 'catalog-exportFlow',
+      steps: [
+        ['src', 'Scheduler', 'every day at 02:00'],
+        ['read', 'SFTP Read', '/catalog/export.json, 120 MB'],
+        ['pub', 'JMS Publish', 'CATALOG.EXPORT, one message with the whole file'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Scheduler', 'every day at 02:00'],
+        ['read', 'SFTP Read', '/catalog/export.json, streamed'],
+        ['pub', 'JMS Publish', 'CATALOG.EXPORT, a pointer of 400 bytes to the SFTP file'],
+      ],
+    },
+    failAt: 'pub',
+    metrics: [
+      { id: 'mem', label: 'Broker memory used (percent)', start: 92, broken: 2, patched: -40, fixed: -60, max: 100 },
+      { id: 'blocked', label: 'Publishers waiting on the broker', start: 6, broken: 1, patched: -6, fixed: -6 },
+    ],
+    logs: {
+      start: [
+        ['WARN', 'ActiveMQ: Usage(default:memory) percentage 92%, producers blocked: 6'],
+        ['ERROR', 'catalog-exportFlow: JMS:PUBLISHING Usage Manager Memory Limit reached, message of 120 MB not accepted'],
+      ],
+      broken: [
+        ['WARN', 'ActiveMQ: Usage(default:memory) percentage {n}%, producer flow control active'],
+        ['ERROR', 'catalog-exportFlow: JMS:PUBLISHING Failed to publish to CATALOG.EXPORT after 60000 ms'],
+      ],
+      patched: [['INFO', 'ActiveMQ: CATALOG.EXPORT purged, memory 41%, producers released']],
+      fixed: [['INFO', 'catalog-exportFlow: pointer for export 2026-11-04 published (412 bytes), broker memory 38%']],
+    },
+    evidence: [
+      { title: 'ActiveMQ web console: broker', text: 'Memory percent used: 92\nStore percent used: 31\nProducers blocked by flow control: 6\n\nQueue CATALOG.EXPORT: pending 1, size 120.4 MB' },
+      { title: 'The publish in catalog-export.xml', text: '<jms:publish config-ref="AMQ_Config" destination="CATALOG.EXPORT">\n  <jms:message>\n    <jms:body>#[payload]</jms:body>\n  </jms:message>\n</jms:publish>' },
+      { title: 'Publish time of the orders app, 02:00 to 02:05', text: 'ORDERS.NEW publish: usual 4 ms, now p95 19,800 ms\nCause: producer flow control, broker memory above the limit' },
+    ],
+    quick: {
+      options: [
+        { label: 'Purge CATALOG.EXPORT in the ActiveMQ web console and rerun the export tomorrow in the quiet hour of 04:00', ok: true, note: 'The 120 MB message leaves memory, the blocked publishers are released and the broker is healthy. The export that failed is gone, and the next run publishes the same giant message and fills the memory again.', log: [['INFO', 'ActiveMQ console: CATALOG.EXPORT purged, 1 message removed'], ['INFO', 'ActiveMQ: memory 41%, producers released']] },
+        { label: 'Ask the web store team to read CATALOG.EXPORT faster', ok: false, note: 'The web store cannot read the message until it is accepted, and it is stuck at the publish. A faster reader does not free memory that is already full.' },
+        { label: 'Restart catalog-jms-exporter', ok: false, note: 'The publish that was waiting is dropped, but the message already in the queue still holds the memory, and the next run adds another 120 MB.', log: [['INFO', 'Application restarted'], ['WARN', 'ActiveMQ: Usage(default:memory) percentage 92%, producers blocked: 6']] },
+      ],
+      relapse: 10,
+      back: [['INFO', 'catalog-exportFlow: scheduled run 2026-11-05 02:00, publishing 120 MB'], ['WARN', 'ActiveMQ: Usage(default:memory) percentage 95%, producer flow control active'], ['ERROR', 'catalog-exportFlow: JMS:PUBLISHING Usage Manager Memory Limit reached']],
+    },
+    permanent: {
+      file: 'src/main/mule/catalog-export.xml',
+      where: 'Anypoint Studio: the end of catalog-exportFlow, before the JMS Publish',
+      lang: 'xml',
+      before: `<flow name="catalog-exportFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <cron expression="0 0 2 * * ?"/>
+    </scheduling-strategy>
+  </scheduler>
+  <sftp:read config-ref="Catalog_SFTP" path="/catalog/export.json"/>
+  <jms:publish config-ref="AMQ_Config" destination="CATALOG.EXPORT">
+    <jms:message>
+      <jms:body>#[payload]</jms:body>
+    </jms:message>
+  </jms:publish>
+</flow>`,
+      options: [
+        {
+          label: 'Publish a small pointer to the file on SFTP and let the web store read the file itself',
+          ok: true,
+          note: 'The message is a few hundred bytes with the path, size and checksum of the file, so the broker never holds the catalog. The web store reads the file from SFTP at its own pace. The file stays on SFTP until the web store confirms it, and the pointer carries the checksum so a half written file is detected.',
+          after: `<flow name="catalog-exportFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <cron expression="0 0 2 * * ?"/>
+    </scheduling-strategy>
+  </scheduler>
+  <sftp:read config-ref="Catalog_SFTP" path="/catalog/export.json"/>
+  <set-variable variableName="fileInfo"
+      value="#[{ path: attributes.path, size: attributes.size, exportId: now() as String { format: 'yyyyMMdd' } }]"/>
+  <jms:publish config-ref="AMQ_Config" destination="CATALOG.EXPORT">
+    <jms:message>
+      <jms:body>#[output application/json --- vars.fileInfo]</jms:body>
+      <jms:properties>#[{ exportId: vars.fileInfo.exportId }]</jms:properties>
+    </jms:message>
+  </jms:publish>
+</flow>`,
+        },
+        {
+          label: 'Add jms.useCompression=true to the broker URL',
+          ok: false,
+          note: 'A JSON catalog shrinks to about 20 MB, but that is still one message the broker keeps in memory, and the catalog grows every month. The next large export hits the same limit.',
+          after: `amq:
+  brokerUrl: "\${amq.brokerUrl}?jms.useCompression=true"`,
+        },
+        {
+          label: 'Raise sendTimeout on the broker URL to 300000',
+          ok: false,
+          note: 'The publisher waits 5 minutes instead of 1 for memory that does not free up, and the other publishers stay blocked 5 times longer. Producer flow control is working as designed.',
+          after: `amq:
+  brokerUrl: "\${amq.brokerUrl}?jms.sendTimeout=300000"`,
+        },
+        {
+          label: 'Set useAsyncSend=true on the broker URL',
+          ok: false,
+          note: 'An async send does not wait for the broker reply, so the flow ends with success. The broker still blocks the producer connection when memory is full, and now the failure is not seen by the flow at all.',
+          after: `amq:
+  brokerUrl: "\${amq.brokerUrl}?jms.useAsyncSend=true"`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'catalog-exportFlow: scheduled run 2026-11-05 02:00, file 120 MB read from SFTP'],
+      ['INFO', 'catalog-exportFlow: pointer for export 20261105 published (412 bytes), broker memory 38%'],
+      ['INFO', 'catalog-store-sync: export 20261105 read from SFTP, 18,400 products updated, orders publish stayed at 4 ms'],
+    ],
+    cause: 'ActiveMQ keeps queue messages in broker memory until they are read, and a message of 120 MB takes a quarter of the memory limit. When the limit is reached, producer flow control blocks every publisher on the broker, not only the one that sent the big message.',
+    runbook: {
+      quick: 'Purge the giant message from the queue so the memory frees up, then rerun the export in a quiet hour.',
+      permanent: 'Use the claim check pattern: keep the file on SFTP and publish a small pointer with the path, size and exportId. The consumer reads the file from SFTP.',
+      where: ['src/main/mule/catalog-export.xml: the jms:publish at the end of catalog-exportFlow', 'catalog-store-sync: the listener reads the pointer and opens the file from SFTP'],
+      prevent: ['Keep a JMS message under 1 MB: send files by reference', 'Alert when broker memory is above 70 percent'],
+    },
+  },
+
+  {
+    id: 'activemq-consumers-exceed-db-pool',
+    title: 'More consumers than database connections',
+    severity: 'P2',
+    error: 'DB:CONNECTIVITY: Timeout waiting for idle object (pool maxTotal 5, maxWaitMillis 5000)',
+    symptom: 'Return restock messages fail and roll back in waves. After 10 deliveries they land in DLQ.RETURNS.RESTOCK, though the Oracle database is healthy.',
+    story:
+      'Brightmart restocks the shelf when a return is scanned. restock-jms-consumer reads RETURNS.RESTOCK with 12 consumers in a JMS transaction and updates INVENTORY on Oracle. The database pool of the app has 5 connections, and the update takes 1.5 to 3 seconds because it locks the stock row. Seven consumers are always waiting for a connection, and after 5 seconds they give up. 640 messages went to the DLQ since morning.',
+    app: 'restock-jms-consumer',
+    flow: {
+      name: 'returns-restockFlow',
+      steps: [
+        ['src', 'JMS On New Message', 'RETURNS.RESTOCK, ALWAYS_BEGIN, 12 consumers'],
+        ['map', 'Transform Message', 'return scan to stock change'],
+        ['db', 'Database Update', 'INVENTORY on Oracle, pool of 5'],
+      ],
+      handler: ['On Error Propagate', 'ANY: rolls back, 10 redeliveries then DLQ'],
+      after: [
+        ['src', 'JMS On New Message', 'RETURNS.RESTOCK, ALWAYS_BEGIN, 4 consumers'],
+        ['map', 'Transform Message', 'return scan to stock change'],
+        ['db', 'Database Update', 'INVENTORY on Oracle, pool of 5'],
+      ],
+    },
+    failAt: 'db',
+    metrics: [
+      { id: 'dlq', label: 'Messages in DLQ.RETURNS.RESTOCK', start: 640, broken: 25, patched: 0, fixed: 0 },
+      { id: 'rolled', label: 'Rollbacks per minute', start: 180, broken: 30, patched: -150, fixed: -180 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', 'returns-restockFlow: DB:CONNECTIVITY Timeout waiting for idle object (pool maxTotal 5, maxWaitMillis 5000), return RT-{n}'],
+        ['WARN', 'returns-restockFlow: transaction rolled back, RT-{n} redelivered (delivery 4)'],
+      ],
+      broken: [
+        ['ERROR', 'returns-restockFlow: DB:CONNECTIVITY Timeout waiting for idle object, return RT-{n}'],
+        ['WARN', 'ActiveMQ: RT-{n} redelivered 10 times, sent to DLQ.RETURNS.RESTOCK'],
+      ],
+      patched: [['INFO', 'returns-restockFlow: return RT-{n} restocked (1 consumer, DLQ replayed)']],
+      fixed: [['INFO', 'returns-restockFlow: return RT-{n} restocked, 4 consumers, pool 5, 0 timeouts']],
+    },
+    evidence: [
+      { title: 'Database pool settings in global.xml', text: '<db:config name="Inventory_DB">\n  <db:oracle-connection host="\${db.host}" port="1521"\n      serviceName="\${db.service}" user="\${db.user}"\n      password="\${secure::db.password}">\n    <db:pooling-profile maxPoolSize="5" maxWait="5" maxWaitUnit="SECONDS"/>\n  </db:oracle-connection>\n</db:config>' },
+      { title: 'The listener in returns-restock.xml', text: '<jms:listener config-ref="AMQ_Config" destination="RETURNS.RESTOCK"\n    transactionalAction="ALWAYS_BEGIN" numberOfConsumers="12"/>' },
+      { title: 'Oracle: sessions of the application user', text: 'SELECT COUNT(*) FROM v$session WHERE username = \'SVC_RESTOCK\';\n5\n\nSESSIONS_PER_USER limit of the profile: 20' },
+    ],
+    quick: {
+      options: [
+        { label: 'Set restock.consumers=1 in Runtime Manager and replay the 640 messages from DLQ.RETURNS.RESTOCK to RETURNS.RESTOCK', ok: true, note: 'One consumer never waits for a connection, so the 640 returns are restocked. A single consumer is slow, and when the property goes back to 12 for the busy hours the timeouts return.', log: [['INFO', 'Runtime Manager: property restock.consumers changed to 1'], ['INFO', 'ActiveMQ console: 640 messages moved from DLQ.RETURNS.RESTOCK to RETURNS.RESTOCK']] },
+        { label: 'Replay the 640 messages from the DLQ and change nothing else', ok: false, note: 'The 12 consumers compete for 5 connections again and the same messages time out and return to the DLQ.', log: [['INFO', 'ActiveMQ console: 640 messages moved to RETURNS.RESTOCK'], ['ERROR', 'returns-restockFlow: DB:CONNECTIVITY Timeout waiting for idle object, return RT-{n}']] },
+        { label: 'Ask the database team to kill the sessions that wait on the INVENTORY row locks', ok: false, note: 'The locks are the short normal ones of the updates themselves. Killing sessions rolls back good work, and the next wave of 12 consumers locks the rows again.' },
+      ],
+      relapse: 10,
+      back: [['INFO', 'Busy hours: restock.consumers set back to 12'], ['ERROR', 'returns-restockFlow: DB:CONNECTIVITY Timeout waiting for idle object, return RT-{n}'], ['WARN', 'Messages roll back in waves again: 12 consumers still share 5 connections.']],
+    },
+    permanent: {
+      file: 'src/main/mule/returns-restock.xml',
+      where: 'Anypoint Studio: the number of consumers of the JMS listener of returns-restockFlow, next to the pooling profile of Inventory_DB',
+      lang: 'xml',
+      before: `<db:pooling-profile maxPoolSize="5" maxWait="5" maxWaitUnit="SECONDS"/>
+
+<jms:listener config-ref="AMQ_Config" destination="RETURNS.RESTOCK"
+    transactionalAction="ALWAYS_BEGIN" numberOfConsumers="12">
+  <redelivery-policy maxRedeliveryCount="10"/>
+</jms:listener>`,
+      options: [
+        {
+          label: 'Set numberOfConsumers to 4 so that the consumers never outnumber the pool of 5',
+          ok: true,
+          note: 'Each consumer holds one connection while its update runs, so 4 consumers always find a free one and nothing waits. At 2 seconds an update, 4 consumers restock about 7,200 returns an hour, more than the 3,000 of the busiest hour. Keep the consumers below maxPoolSize, and change both together.',
+          after: `<db:pooling-profile maxPoolSize="5" maxWait="5" maxWaitUnit="SECONDS"/>
+
+<jms:listener config-ref="AMQ_Config" destination="RETURNS.RESTOCK"
+    transactionalAction="ALWAYS_BEGIN" numberOfConsumers="4">
+  <redelivery-policy maxRedeliveryCount="10"/>
+</jms:listener>`,
+        },
+        {
+          label: 'Raise maxPoolSize to 50 to match the 12 consumers and more',
+          ok: false,
+          note: 'The Oracle profile allows 20 sessions for the application user. The pool fails with ORA-02391 (exceeded simultaneous SESSIONS_PER_USER limit) above 20, and more connections only add more sessions that wait on the same stock rows.',
+          after: `<db:pooling-profile maxPoolSize="50" maxWait="5" maxWaitUnit="SECONDS"/>
+
+<jms:listener config-ref="AMQ_Config" destination="RETURNS.RESTOCK"
+    transactionalAction="ALWAYS_BEGIN" numberOfConsumers="12">
+  <redelivery-policy maxRedeliveryCount="10"/>
+</jms:listener>`,
+        },
+        {
+          label: 'Raise the pool maxWait to 60 seconds',
+          ok: false,
+          note: 'The consumers wait longer for a connection and fewer time out, but each transaction stays open for up to a minute. Throughput is still limited by 5 connections, the queue backs up and the broker timeouts begin.',
+          after: `<db:pooling-profile maxPoolSize="5" maxWait="60" maxWaitUnit="SECONDS"/>
+
+<jms:listener config-ref="AMQ_Config" destination="RETURNS.RESTOCK"
+    transactionalAction="ALWAYS_BEGIN" numberOfConsumers="12">
+  <redelivery-policy maxRedeliveryCount="10"/>
+</jms:listener>`,
+        },
+        {
+          label: 'Wrap the database update in until-successful with 5 retries',
+          ok: false,
+          note: 'A retry waits for the same busy pool, and the consumer keeps its message and its transaction while it retries. The 12 consumers hold their place longer and the queue backs up.',
+          after: `<until-successful maxRetries="5" millisBetweenRetries="2000">
+  <db:update config-ref="Inventory_DB">
+    <db:sql>UPDATE INVENTORY SET on_hand = on_hand + :qty WHERE sku = :sku</db:sql>
+  </db:update>
+</until-successful>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'returns-restockFlow: 4 consumers, pool 5, 2,400 returns in the busy hour'],
+      ['DEBUG', 'Inventory_DB: pool active 4, idle 1, waiting 0'],
+      ['INFO', 'returns-restockFlow: 2,400 returns restocked, 0 timeouts, 0 messages in DLQ.RETURNS.RESTOCK'],
+    ],
+    cause: 'Every consumer holds a pooled connection during its update, and the update takes 2 seconds because it locks a stock row. With 12 consumers and 5 connections, 7 consumers wait, and after 5 seconds they raise a timeout, roll back, and the message comes back until it reaches the DLQ.',
+    runbook: {
+      quick: 'Reduce the consumers to 1 with the restock.consumers property and replay the DLQ messages.',
+      permanent: 'Set numberOfConsumers of the JMS listener below maxPoolSize of the database pooling profile (4 consumers for a pool of 5). Raise them together, and stay under the SESSIONS_PER_USER limit of Oracle.',
+      where: ['src/main/mule/returns-restock.xml: numberOfConsumers of jms:listener in returns-restockFlow', 'src/main/mule/global.xml: db:pooling-profile of Inventory_DB'],
+      prevent: ['Write the rule next to the listener: consumers must be lower than the pool size', 'Alert when the number of waiting connections of a pool is above 0 for 5 minutes'],
+    },
+  },
 ]

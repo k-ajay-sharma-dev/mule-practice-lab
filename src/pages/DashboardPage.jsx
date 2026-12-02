@@ -96,12 +96,15 @@ export default function DashboardPage() {
 
   const isSolved = (p) => statusOf(progress[p.id]) === 'solved'
   const count = (status) => problems.filter((p) => statusOf(progress[p.id]) === status).length
-  const solved = count('solved')
-  const pct = problems.length ? Math.round((solved / problems.length) * 100) : 0
+  const solvedProblems = count('solved')
 
   // The Platform Lab and the Failure Lab: the totals are known at once, the lab items load after the page shows.
   // useLabProgress renders the page again when a lab or a failure is solved.
   const labProgress = useLabProgress()
+  // every problem, every Platform Lab lab and every Failure Lab failure counts the same, as on the Dashboard
+  const solved = solvedProblems + labProgress.platform.solved + labProgress.failure.solved
+  const total = problems.length + labProgress.platform.total + labProgress.failure.total
+  const pct = total ? Math.round((solved / total) * 100) : 0
   const roadmapLabs = useRoadmapLabs()
   const solvedLabs = new Set([...solvedPlatformLabIds().map((id) => `pl:${id}`), ...solvedFailureIds().map((id) => `fl:${id}`)])
   const isLabSolved = (l) => solvedLabs.has(l.key)
@@ -174,7 +177,7 @@ export default function DashboardPage() {
             <div>
               <dt>Solved</dt>
               <dd>
-                {solved.toLocaleString()} <span className="muted">/ {problems.length.toLocaleString()}</span>
+                {solved.toLocaleString()} <span className="muted">/ {total.toLocaleString()}</span>
               </dd>
             </div>
             {activePhase && (

@@ -69,6 +69,86 @@ const PRICE_WRITE = `<file:config name="Price_Share">
       path="#['store-prices/prices_' ++ vars.storeId ++ '.csv']"/>
 </flow>`
 
+const ORDER_LISTENER = `<file:config name="Orders_Share">
+  <!-- the orders file share, mapped on the Windows runtime -->
+  <file:connection workingDir="\${share.ordersRoot}"/>
+</file:config>
+
+<flow name="order-intakeFlow">
+  <file:listener config-ref="Orders_Share" directory="in"
+      watermarkMode="MODIFIED_TIMESTAMP">
+    <scheduling-strategy>
+      <fixed-frequency frequency="10000"/>
+    </scheduling-strategy>
+    <file:matcher filenamePattern="order_*.xml"/>
+  </file:listener>
+  <ee:transform doc:name="XML to Java"/>
+  <db:insert config-ref="Orders_DB">...</db:insert>
+</flow>`
+
+const STOCK_WRITE = `<file:config name="Stock_Share">
+  <file:connection workingDir="/mnt/stock"/>
+</file:config>
+
+<!-- the same flow runs in stock-store-export (server A) and stock-dc-export (server B) -->
+<flow name="stock-adjustFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <fixed-frequency frequency="300000"/>
+    </scheduling-strategy>
+  </scheduler>
+  <db:select config-ref="Stock_DB">...</db:select>
+  <ee:transform doc:name="Java to CSV, no header"/>
+  <file:write config-ref="Stock_Share" mode="APPEND"
+      path="#['ready/adjustments_' ++ (now() as String {format: 'yyyyMMdd'}) ++ '.csv']"/>
+</flow>`
+
+const SETTLEMENT_WRITE = `<file:config name="Settlement_Share">
+  <file:connection workingDir="/mnt/settlement"/>
+</file:config>
+
+<flow name="settlement-exportFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <cron expression="0 0 4 * * ?"/>
+    </scheduling-strategy>
+  </scheduler>
+  <db:select config-ref="Freight_DB" fetchSize="1000">...</db:select>
+  <foreach batchSize="500">
+    <ee:transform doc:name="Java to CSV"/>
+    <file:write config-ref="Settlement_Share" mode="APPEND"
+        path="#['ready/settlement_' ++ vars.runDate ++ '.csv']"/>
+  </foreach>
+</flow>`
+
+const SALES_LOAD = `<file:config name="History_Share">
+  <file:connection workingDir="\${share.historyRoot}"/>
+</file:config>
+
+<flow name="sales-history-loadFlow">
+  <file:listener config-ref="History_Share" directory="in"
+      moveToDirectory="archive" outputMimeType="application/csv; header=true">
+    <scheduling-strategy>
+      <fixed-frequency frequency="60000"/>
+    </scheduling-strategy>
+    <file:matcher filenamePattern="sales_*.csv"/>
+  </file:listener>
+  <ee:transform doc:name="CSV to Java">
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+payload map (r) -> {
+  storeId: r.store_id,
+  sku: r.sku,
+  qty: r.qty as Number,
+  soldOn: r.sold_on as Date
+}]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+  <db:bulk-insert config-ref="Sales_DB">...</db:bulk-insert>
+</flow>`
+
 export default [
   {
     id: 'fileshare-file-in-use',
@@ -713,6 +793,546 @@ import encodeURIComponent from dw::core::URL
       permanent: 'Make the flow prove the share is there: read a marker file that exists only on the share, set createParentDirectories="false" on the write, and alert on FILE:ILLEGAL_PATH. On the VM, mount with _netdev, nofail and x-systemd.automount.',
       where: ['src/main/mule/price-export.xml: the marker read, the file:write and the error handler', '/etc/fstab on the Mule VM: the mount options of /mnt/prices'],
       prevent: ['Monitor the mount itself (findmnt) on every Mule VM that uses a share', 'Have the stores report the date of the price file they loaded'],
+    },
+  },
+
+  {
+    id: 'fileshare-listing-slow',
+    title: 'Polling a folder with 212,000 files takes 95 seconds',
+    severity: 'P2',
+    error: 'No error: each poll takes longer than its 10 second frequency',
+    symptom: 'Web orders reach the warehouse 14 minutes late and the delay grows through the day. The app is up and logs no error.',
+    story:
+      'The Brightmart web shop writes one order_*.xml file per order to the in folder of the orders file share. order-share-intake polls the folder every 10 seconds with a watermark on the modified time and loads each new order into ORDERS_STG. Nobody ever moved the old files, and after 14 months the folder holds 212,000 of them. Listing the folder over SMB now takes 95 seconds. The listener cannot start a new poll while one is running, so each new order waits for the next listing.',
+    app: 'order-share-intake',
+    flow: {
+      name: 'order-intakeFlow',
+      steps: [
+        ['src', 'File On New or Updated File', 'in/order_*.xml, every 10 s, watermark on modified time'],
+        ['read', 'Transform Message', 'XML to Java'],
+        ['db', 'Database Insert', 'ORDERS_STG'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'File On New or Updated File', 'in/order_*.xml, every 10 s, no watermark, move to processed'],
+        ['read', 'Transform Message', 'XML to Java'],
+        ['db', 'Database Insert', 'ORDERS_STG'],
+        ['house', 'order-archiveFlow', 'nightly: move processed files older than a day into archive/yyyy-MM'],
+      ],
+    },
+    failAt: 'src',
+    metrics: [
+      { id: 'lag', label: 'Minutes from order file to the warehouse', start: 14, broken: 1, patched: -3, fixed: -3 },
+      { id: 'listing', label: 'Seconds to list the in folder', start: 95, broken: 3, patched: -30, fixed: -30 },
+      { id: 'waiting', label: 'Orders waiting in the in folder', start: 1800, broken: 120, patched: -600, fixed: -600 },
+    ],
+    logs: {
+      start: [['DEBUG', 'order-intakeFlow: poll in, 211906 entries listed in 94.8 s, 61 newer than the watermark']],
+      broken: [
+        ['DEBUG', 'order-intakeFlow: poll in, {n} entries listed in 96.1 s, 74 newer than the watermark'],
+        ['WARN', 'Warehouse system: order_{n}.xml was written 15 minutes ago and is not in the pick queue'],
+      ],
+      patched: [['INFO', 'order-intakeFlow: order_{n}.xml loaded, 9 entries listed in 0.2 s']],
+      fixed: [['INFO', 'order-intakeFlow: order_{n}.xml loaded and moved to processed, 12 entries listed in 0.2 s']],
+      deployed: [['INFO', 'order-archiveFlow: 211840 files moved from processed to archive/2026-10']],
+    },
+    evidence: [
+      { title: 'Measure-Command { Get-ChildItem in | Out-Null }', text: 'Days              : 0\nMinutes           : 1\nSeconds           : 34\n(in holds 211,906 files, oldest order_20250902_000117.xml)' },
+      { title: 'Warehouse view: orders by age in the pick queue', text: 'AGE_MIN   ORDERS\n-------   ------\n0 to 5       112\n6 to 10      240\n11 to 15     388\nover 15      1060' },
+      { title: 'The listener in order-intake.xml', text: ORDER_LISTENER },
+    ],
+    quick: {
+      options: [
+        { label: 'Move every order file older than 7 days out of in into a backlog folder, then restart the flow', ok: true, note: 'The listing drops to a few thousand entries and takes a second. The shop adds about 15,000 files a day, so the folder is slow again in a few weeks.', log: [['INFO', 'PS> Get-ChildItem in -Filter order_*.xml | Where LastWriteTime -lt (Get-Date).AddDays(-7) | Move-Item -Destination backlog'], ['INFO', 'Runtime Manager: flow order-intakeFlow restarted']] },
+        { label: 'Narrow the file name pattern to order_2026*.xml', ok: false, note: 'The matcher runs after the folder is listed. The share still returns all 212,000 entries and the poll takes the same 95 seconds.', log: [['DEBUG', 'order-intakeFlow: poll in, 211994 entries listed in 95.3 s, 67 matched']] },
+        { label: 'Restart order-share-intake', ok: false, note: 'The folder is as large as before. The first poll after the restart lists everything again.', log: [['INFO', 'Application restarted'], ['DEBUG', 'order-intakeFlow: poll in, 212001 entries listed in 95.0 s']] },
+      ],
+      relapse: 10,
+      back: [['WARN', 'order-intakeFlow: in holds 71000 files again, poll takes 31 s'], ['WARN', 'Warehouse system: order_{n}.xml is 6 minutes old and not in the pick queue']],
+    },
+    permanent: {
+      file: 'src/main/mule/order-intake.xml',
+      where: 'Anypoint Studio: the File listener of order-intakeFlow, and a new order-archiveFlow',
+      lang: 'xml',
+      before: ORDER_LISTENER,
+      options: [
+        {
+          label: 'Move each file to processed after the load, turn the watermark off, and archive processed files nightly into monthly folders',
+          ok: true,
+          note: 'The in folder only holds orders that are not loaded yet, so a poll lists a handful of files. The watermark is not needed because a loaded file is gone from in. The nightly flow keeps processed small as well, and the archive has one folder per month so no folder gets large again.',
+          after: `<file:matcher name="older_than_a_day"
+    notUpdatedInTheLast="1" timeUnit="DAYS" directories="EXCLUDE"/>
+
+<flow name="order-intakeFlow">
+  <file:listener config-ref="Orders_Share" directory="in"
+      watermarkMode="DISABLED" moveToDirectory="processed">
+    <scheduling-strategy>
+      <fixed-frequency frequency="10000"/>
+    </scheduling-strategy>
+    <file:matcher filenamePattern="order_*.xml"/>
+  </file:listener>
+  <ee:transform doc:name="XML to Java"/>
+  <db:insert config-ref="Orders_DB">...</db:insert>
+</flow>
+
+<flow name="order-archiveFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <cron expression="0 0 3 * * ?"/>
+    </scheduling-strategy>
+  </scheduler>
+  <file:list config-ref="Orders_Share" directoryPath="processed"
+      matcher="older_than_a_day"/>
+  <foreach>
+    <file:move config-ref="Orders_Share" sourcePath="#[attributes.path]"
+        targetPath="#['archive/' ++ (attributes.lastModifiedTime as String {format: 'yyyy-MM'})]"
+        createParentDirectories="true"/>
+  </foreach>
+</flow>`,
+        },
+        {
+          label: 'Poll every 60 seconds so a listing is never still running',
+          ok: false,
+          note: 'The listing still takes 95 seconds and now each order waits up to 2.5 minutes for the next one. The folder keeps growing and the delay gets worse.',
+          after: `<file:listener config-ref="Orders_Share" directory="in"
+    watermarkMode="MODIFIED_TIMESTAMP">
+  <scheduling-strategy>
+    <fixed-frequency frequency="60000"/>
+  </scheduling-strategy>
+  <file:matcher filenamePattern="order_*.xml"/>
+</file:listener>`,
+        },
+        {
+          label: 'Add a matcher that only takes files updated in the last 10 minutes',
+          ok: false,
+          note: 'The matcher filters after the listing, so the share still sends 212,000 entries. A poll that is late or a restart of more than 10 minutes then skips orders for good.',
+          after: `<file:matcher name="recent_only" updatedSince="#[now() - |PT10M|]"/>
+
+<file:listener config-ref="Orders_Share" directory="in"
+    watermarkMode="MODIFIED_TIMESTAMP">
+  <scheduling-strategy>
+    <fixed-frequency frequency="10000"/>
+  </scheduling-strategy>
+  <file:matcher filenamePattern="order_*.xml"/>
+</file:listener>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'Peak hour: 410 order files in 10 minutes'],
+      ['INFO', 'order-intakeFlow: 410 orders loaded and moved to processed, the longest poll took 0.4 s'],
+      ['INFO', 'order-archiveFlow: 14870 files from processed moved to archive/2026-11'],
+    ],
+    cause: 'The listener lists the whole folder at every poll, and the matcher and the watermark only run on that full list. Nothing ever left the in folder, so each poll listed 212,000 entries over SMB. A poll that takes 95 seconds cannot keep a 10 second frequency, and new orders wait behind it.',
+    runbook: {
+      quick: 'Move the old files out of the folder the listener reads and restart the flow. The listing is short again until the folder refills.',
+      permanent: 'Keep the listened folder small. Move each file to processed after the load with moveToDirectory, turn the watermark off, and add a nightly flow that moves processed files into monthly archive folders.',
+      where: ['src/main/mule/order-intake.xml: the file:listener attributes and the new order-archiveFlow', 'src/main/resources/config-prod.yaml: the retention of the archive'],
+      prevent: ['Alert when a poll takes longer than half of its frequency', 'Every folder a flow reads has a rule for where its files go after the load'],
+    },
+  },
+
+  {
+    id: 'fileshare-append-collision',
+    title: 'Two apps append to one file and the rows mix',
+    severity: 'P2',
+    error: 'Replenishment load: row 4812 has 9 columns, expected 6 (adjustments_20261103.csv)',
+    symptom: 'The replenishment system rejects the daily stock adjustment file. Both Mule apps report every write as successful.',
+    story:
+      'Brightmart sends stock adjustments to the replenishment system as one csv per day. stock-store-export on server A writes the store adjustments and stock-dc-export on server B writes the warehouse adjustments, and both append their rows to ready/adjustments_YYYYMMDD.csv on the stock file share every 5 minutes. When both run in the same minute, their rows are written in the middle of each other. Tonight the file has 38 cut rows, the load stopped, and the replenishment orders for 61 stores were not calculated.',
+    app: 'stock-store-export',
+    flow: {
+      name: 'stock-adjustFlow',
+      steps: [
+        ['src', 'Scheduler', 'every 5 minutes'],
+        ['db', 'Database Select', 'adjustments not yet sent'],
+        ['csv', 'Transform Message', 'Java to CSV, no header'],
+        ['write', 'File Write', 'APPEND to ready/adjustments_yyyyMMdd.csv, shared with the other app'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Scheduler', 'every 5 minutes'],
+        ['db', 'Database Select', 'adjustments not yet sent'],
+        ['csv', 'Transform Message', 'Java to CSV, with header'],
+        ['write', 'File Write', 'CREATE_NEW ready/adjustments_app_yyyyMMdd_HHmmss.csv, one file per app and run'],
+      ],
+    },
+    failAt: 'write',
+    metrics: [
+      { id: 'badRows', label: 'Cut or mixed rows in today\'s file', start: 38, broken: 9, patched: 0, fixed: 0 },
+      { id: 'rejected', label: 'Files rejected by the replenishment load', start: 3, broken: 0.5, patched: 0, fixed: 0 },
+      { id: 'stores', label: 'Stores with replenishment calculated', start: 0, broken: 0, patched: 15, fixed: 15, max: 61 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'stock-adjustFlow: 212 adjustments appended to ready/adjustments_20261103.csv'],
+        ['ERROR', 'Replenishment load: row 4812 has 9 columns, expected 6, file rejected'],
+      ],
+      broken: [
+        ['INFO', 'stock-adjustFlow: {n} adjustments appended to ready/adjustments_20261103.csv'],
+        ['ERROR', 'Replenishment load: adjustments_20261103.csv rejected, cut row near line {n}'],
+      ],
+      patched: [['INFO', 'Replenishment load: adjustments_20261103.csv, {n} rows loaded, 0 rejected']],
+      fixed: [['INFO', 'Replenishment load: adjustments_stock-store-export_20261103_0{n}.csv loaded, 0 rejected']],
+    },
+    evidence: [
+      { title: 'Rows 4810 to 4813 of adjustments_20261103.csv', text: '4810: ST0412,SKU88213,-3,ADJ,2026-11-03,A\n4811: ST0412,SKU88301,-1,ADJ,2026-11-03,A\n4812: ST0412,SKU88DC0071,DC04,40,RCV,20,2026-11-03,B\n4813: 2,2026-11-03,A\n(row 4812 holds the start of a warehouse row and the end of a store row)' },
+      { title: 'Write times from the share log', text: '04:15:02.114  stock-store-export    APPEND  ready/adjustments_20261103.csv  218 KB\n04:15:02.121  stock-dc-export       APPEND  ready/adjustments_20261103.csv  96 KB\n(both apps run on a 5 minute schedule that starts at 04:00)' },
+      { title: 'The flow in stock-adjust.xml', text: STOCK_WRITE },
+    ],
+    quick: {
+      options: [
+        { label: 'Pause stock-dc-export, rebuild today\'s file from the stock tables with a one-off run of stock-store-export, and start stock-dc-export after the load', ok: true, note: 'One writer at a time gives a clean file, and the replenishment load accepts it. The two apps still share the same name tomorrow, and the next time both run in the same minute the rows mix again.', log: [['INFO', 'Runtime Manager: stock-dc-export stopped'], ['INFO', 'stock-adjustFlow: file rebuilt, 4930 rows written to ready/adjustments_20261103.csv'], ['INFO', 'Replenishment load: adjustments_20261103.csv, 4930 rows loaded']] },
+        { label: 'Delete adjustments_20261103.csv and wait for the next runs', ok: false, note: 'The adjustments already sent are marked as done in the database, so they are never written again. The file starts again with only the rows of the next runs.', log: [['INFO', 'PS> Remove-Item ready\\adjustments_20261103.csv'], ['WARN', 'stock-adjustFlow: 0 adjustments to append, 4718 are marked as sent']] },
+        { label: 'Restart both apps', ok: false, note: 'The cut rows are already in the file, and both apps go on appending to the same file on the same schedule.', log: [['INFO', 'Application restarted'], ['INFO', 'stock-adjustFlow: 41 adjustments appended to ready/adjustments_20261103.csv']] },
+      ],
+      relapse: 8,
+      back: [['INFO', 'stock-store-export and stock-dc-export both run at 04:15:00'], ['ERROR', 'Replenishment load: adjustments_20261104.csv rejected, cut row near line {n}']],
+    },
+    permanent: {
+      file: 'src/main/mule/stock-adjust.xml',
+      where: 'Anypoint Studio: the File Write of stock-adjustFlow in both apps, and the replenishment load settings',
+      lang: 'xml',
+      before: STOCK_WRITE,
+      options: [
+        {
+          label: 'Give every app and every run its own file, written with CREATE_NEW and a header, and let the load take all adjustments_*.csv',
+          ok: true,
+          note: 'Two apps never write to the same file, so rows cannot mix. The name holds the app name and the time to the second, and CREATE_NEW fails loudly if a name is ever reused. The replenishment load already reads a folder, so it only needs the pattern adjustments_*.csv.',
+          after: `<flow name="stock-adjustFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <fixed-frequency frequency="300000"/>
+    </scheduling-strategy>
+  </scheduler>
+  <db:select config-ref="Stock_DB">...</db:select>
+  <ee:transform doc:name="Java to CSV, with header"/>
+  <file:write config-ref="Stock_Share" mode="CREATE_NEW"
+      path="#['ready/adjustments_' ++ p('app.name') ++ '_' ++ (now() as String {format: 'yyyyMMdd_HHmmss'}) ++ '.csv']"/>
+</flow>`,
+        },
+        {
+          label: 'Set lock="true" on the File Write in both apps',
+          ok: false,
+          note: 'The lock is kept in the memory of one Mule runtime. The two apps run on two servers, so neither sees the other lock and the appends still overlap.',
+          after: `<flow name="stock-adjustFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <fixed-frequency frequency="300000"/>
+    </scheduling-strategy>
+  </scheduler>
+  <db:select config-ref="Stock_DB">...</db:select>
+  <ee:transform doc:name="Java to CSV, no header"/>
+  <file:write config-ref="Stock_Share" mode="APPEND" lock="true"
+      path="#['ready/adjustments_' ++ (now() as String {format: 'yyyyMMdd'}) ++ '.csv']"/>
+</flow>`,
+        },
+        {
+          label: 'Start stock-dc-export at 2 minutes past each 5 minute mark',
+          ok: false,
+          note: 'It avoids the overlap while both runs are short. A run that takes more than 2 minutes, a restart or a catch up after an outage lands on the other app again, and nothing would show it.',
+          after: `<flow name="stock-adjustFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <cron expression="0 2/5 * * * ?"/>
+    </scheduling-strategy>
+  </scheduler>
+  <db:select config-ref="Stock_DB">...</db:select>
+  <ee:transform doc:name="Java to CSV, no header"/>
+  <file:write config-ref="Stock_Share" mode="APPEND"
+      path="#['ready/adjustments_' ++ (now() as String {format: 'yyyyMMdd'}) ++ '.csv']"/>
+</flow>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'stock-store-export and stock-dc-export both run at 04:15:00'],
+      ['INFO', 'stock-adjustFlow: ready/adjustments_stock-store-export_20261104_041500.csv written, 218 rows'],
+      ['INFO', 'stock-adjustFlow: ready/adjustments_stock-dc-export_20261104_041500.csv written, 96 rows'],
+      ['INFO', 'Replenishment load: 2 files, 314 rows loaded, 0 rejected'],
+    ],
+    cause: 'Both apps append to the same file name. An append is not one step for the share: each writer opens the file, goes to the end and writes its block. Two blocks written in the same moment from two servers land in the middle of each other, and the file holds half rows. The apps see no error, because every write works.',
+    runbook: {
+      quick: 'Stop one app, rebuild the day file from the stock tables with a single writer, and start the app again after the load.',
+      permanent: 'Never let two writers share a file. Write one new file per app and per run with mode CREATE_NEW and a name that holds the app and the time, and let the reader take the whole folder.',
+      where: ['src/main/mule/stock-adjust.xml in both apps: the path and mode of the file:write', 'The replenishment load settings: the file pattern adjustments_*.csv'],
+      prevent: ['Count the rows the apps wrote and the rows the load accepted, and alert when they differ', 'The lock attribute of the File connector only works inside one Mule runtime, so never use it between servers'],
+    },
+  },
+
+  {
+    id: 'fileshare-half-file-visible',
+    title: 'The carrier loads the settlement file while Mule still writes it',
+    severity: 'P2',
+    error: 'Bayline load: control total mismatch, header says 48210 rows, file has 21500 (settlement_20261103.csv)',
+    symptom: 'Bayline Carriers loads a settlement file with less than half of its rows. Mule finishes the export without any error.',
+    story:
+      'Every night settlement-share-export writes the freight settlement for Bayline Carriers to ready/settlement_YYYYMMDD.csv on the settlement file share. It selects 48,210 rows and appends them in batches of 500, which takes about 12 minutes. The Bayline system polls ready every 5 minutes and loads any settlement file it finds. At 04:05 it found the file with 21,500 rows, loaded it and marked the day as done. The other 26,710 rows are missing from the carrier invoices.',
+    app: 'settlement-share-export',
+    flow: {
+      name: 'settlement-exportFlow',
+      steps: [
+        ['src', 'Scheduler', 'every day at 04:00'],
+        ['db', 'Database Select', 'settlement rows of the day'],
+        ['each', 'For Each', 'batches of 500 rows'],
+        ['write', 'File Write', 'APPEND to ready/settlement_yyyyMMdd.csv'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Scheduler', 'every day at 04:00'],
+        ['db', 'Database Select', 'settlement rows of the day'],
+        ['each', 'For Each', 'batches of 500 rows'],
+        ['write', 'File Write', 'APPEND to tmp/settlement_yyyyMMdd.csv'],
+        ['move', 'File Move', 'tmp to ready, after the last batch'],
+      ],
+    },
+    failAt: 'write',
+    metrics: [
+      { id: 'missing', label: 'Settlement rows missing at Bayline', start: 26710, broken: 1500, patched: -9000, fixed: -9000 },
+      { id: 'partial', label: 'Partial files loaded by Bayline', start: 1, broken: 0.25, patched: 0, fixed: 0 },
+      { id: 'complete', label: 'Complete settlement files loaded', start: 0, broken: 0, patched: 0.5, fixed: 1 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'settlement-exportFlow: batch 43 of 97 written to ready/settlement_20261103.csv, 21500 rows'],
+        ['WARN', 'Bayline load: settlement_20261103.csv loaded at 04:05, control total mismatch, header says 48210 rows, file has 21500'],
+      ],
+      broken: [
+        ['INFO', 'settlement-exportFlow: batch {n} of 97 written to ready/settlement_20261103.csv'],
+        ['WARN', 'Bayline load: settlement_20261103.csv is marked as done for 2026-11-03, later rows are ignored'],
+      ],
+      patched: [['INFO', 'Bayline load: settlement_20261103.csv, 48210 rows loaded, control total matches']],
+      fixed: [['INFO', 'settlement-exportFlow: tmp/settlement_{n}.csv complete, 48210 rows, moved to ready']],
+    },
+    evidence: [
+      { title: 'Share log, ready/settlement_20261103.csv', text: '04:00:41  settlement-share-export  CREATE   settlement_20261103.csv\n04:05:03  bayline-load            OPEN     settlement_20261103.csv  size 10.2 MB\n04:12:36  settlement-share-export  CLOSE    settlement_20261103.csv  size 23.0 MB\n(the file grows by 0.24 MB every 7 seconds)' },
+      { title: 'Bayline load report', text: 'FILE                      ROWS_HEADER  ROWS_FILE  STATUS\nsettlement_20261103.csv   48210        21500      LOADED, day closed\n(the control total is only a warning in their load)' },
+      { title: 'The flow in settlement-export.xml', text: SETTLEMENT_WRITE },
+    ],
+    quick: {
+      options: [
+        { label: 'Ask Bayline to reopen 2026-11-03 and load the file again now that it is complete', ok: true, note: 'The 48,210 rows reach the carrier invoices. The export is as slow tomorrow, and the carrier finds half a file again if its poll falls inside the 12 minutes.', log: [['INFO', 'Bayline load: day 2026-11-03 reopened'], ['INFO', 'Bayline load: settlement_20261103.csv, 48210 rows loaded, control total matches']] },
+        { label: 'Run settlement-exportFlow again', ok: false, note: 'The new run appends all rows again to the same file, so the file holds the day twice, and Bayline has already closed the day.', log: [['INFO', 'settlement-exportFlow: batch 1 of 97 written to ready/settlement_20261103.csv'], ['WARN', 'Bayline load: day 2026-11-03 is closed, file ignored']] },
+        { label: 'Delete ready/settlement_20261103.csv', ok: false, note: 'Bayline already loaded the half file, so the rows stay half loaded. Nothing is written again until tomorrow night.', log: [['INFO', 'PS> Remove-Item ready\\settlement_20261103.csv'], ['WARN', 'Bayline load: no settlement file for 2026-11-03']] },
+      ],
+      relapse: 10,
+      back: [['INFO', 'settlement-exportFlow: batch 31 of 97 written to ready/settlement_20261104.csv'], ['WARN', 'Bayline load: settlement_20261104.csv loaded at 04:05, control total mismatch, header says 47980 rows, file has 15500']],
+    },
+    permanent: {
+      file: 'src/main/mule/settlement-export.xml',
+      where: 'Anypoint Studio: the For Each and File Write of settlement-exportFlow, and a File Move after the loop',
+      lang: 'xml',
+      before: SETTLEMENT_WRITE,
+      options: [
+        {
+          label: 'Write the batches to a tmp folder on the same share and move the finished file to ready',
+          ok: true,
+          note: 'Bayline only looks in ready, so it never sees a file that is still growing. The move is a rename inside one share, so the whole file appears in one step. If the export fails halfway, the half file stays in tmp and nothing reaches the carrier.',
+          after: `<flow name="settlement-exportFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <cron expression="0 0 4 * * ?"/>
+    </scheduling-strategy>
+  </scheduler>
+  <db:select config-ref="Freight_DB" fetchSize="1000">...</db:select>
+  <foreach batchSize="500">
+    <ee:transform doc:name="Java to CSV"/>
+    <file:write config-ref="Settlement_Share" mode="APPEND"
+        path="#['tmp/settlement_' ++ vars.runDate ++ '.csv']"/>
+  </foreach>
+  <!-- tmp and ready are on the same share, so this is a rename -->
+  <file:move config-ref="Settlement_Share"
+      sourcePath="#['tmp/settlement_' ++ vars.runDate ++ '.csv']"
+      targetPath="ready" overwrite="true"/>
+</flow>`,
+        },
+        {
+          label: 'Collect all 48,210 rows in one payload and write the file once',
+          ok: false,
+          note: 'A single write still takes seconds for a 23 MB file, and the carrier can open it during that time. It also holds the whole day in memory, and the file grows every quarter.',
+          after: `<flow name="settlement-exportFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <cron expression="0 0 4 * * ?"/>
+    </scheduling-strategy>
+  </scheduler>
+  <db:select config-ref="Freight_DB">...</db:select>
+  <ee:transform doc:name="Java to CSV, all rows"/>
+  <file:write config-ref="Settlement_Share"
+      path="#['ready/settlement_' ++ vars.runDate ++ '.csv']"/>
+</flow>`,
+        },
+        {
+          label: 'Set lock="true" on the File Write',
+          ok: false,
+          note: 'The lock only stops other Mule file operations in the same runtime. The Bayline system is not part of that runtime and reads the file as it likes.',
+          after: `<foreach batchSize="500">
+  <ee:transform doc:name="Java to CSV"/>
+  <file:write config-ref="Settlement_Share" mode="APPEND" lock="true"
+      path="#['ready/settlement_' ++ vars.runDate ++ '.csv']"/>
+</foreach>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'Bayline load polls ready at 04:05'],
+      ['DEBUG', 'settlement-exportFlow: batch 43 of 97 written to tmp/settlement_20261104.csv, ready is empty'],
+      ['INFO', 'settlement-exportFlow: tmp/settlement_20261104.csv complete, 47980 rows, moved to ready'],
+      ['INFO', 'Bayline load: settlement_20261104.csv, 47980 rows loaded, control total matches'],
+    ],
+    cause: 'The flow appends each batch straight into the folder the carrier polls, so the file is visible from the first batch. Writing 97 batches takes 12 minutes, and the carrier polls every 5 minutes. It found a growing file, loaded what was there and closed the day. Mule saw no error, because every append worked.',
+    runbook: {
+      quick: 'Wait until the export has finished, then have Bayline reopen the day and load the complete file.',
+      permanent: 'Never build a file in the folder another system reads. Append to a tmp folder on the same share, then use file:move to ready after the last batch. A rename inside one share is a single step.',
+      where: ['src/main/mule/settlement-export.xml: the path of the file:write and the new file:move after the foreach'],
+      prevent: ['Add the row count to the file or a trigger file so the reader can check a total', 'Test with a reader that polls during the write, not after it'],
+    },
+  },
+
+  {
+    id: 'fileshare-big-csv-heap',
+    title: 'A 1.4 GB sales history csv runs out of memory',
+    severity: 'P2',
+    error: 'java.lang.OutOfMemoryError: Java heap space',
+    symptom: 'The monthly sales history load restarts the app every time it starts. The file is still in the in folder and no sales row reaches the database.',
+    story:
+      'At month end the Brightmart finance system copies sales_YYYYMM.csv to the history file share. sales-history-load reads it with a File listener, maps all rows to Java with DataWeave and bulk inserts them into SALES_HISTORY. Last month the file was 380 MB. This month it is 1.4 GB with 9.6 million rows. The app runs on a 0.2 vCore worker with a heap of 512 MB. It has been restarted 4 times in an hour by the out of memory error.',
+    app: 'sales-history-load',
+    flow: {
+      name: 'sales-history-loadFlow',
+      steps: [
+        ['src', 'File On New or Updated File', 'in/sales_*.csv, every 60 s'],
+        ['map', 'Transform Message', 'CSV to Java, all rows in one map'],
+        ['db', 'Database Bulk insert', 'SALES_HISTORY'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'File On New or Updated File', 'in/sales_*.csv, streamed'],
+        ['each', 'For Each', 'batches of 2000 rows'],
+        ['map', 'Transform Message', 'CSV to Java, 2000 rows'],
+        ['db', 'Database Bulk insert', 'SALES_HISTORY'],
+      ],
+    },
+    failAt: 'map',
+    metrics: [
+      { id: 'heap', label: 'Heap used (%)', start: 96, broken: 1, patched: -30, fixed: -50, max: 100 },
+      { id: 'restarts', label: 'Restarts from out of memory', start: 4, broken: 0.5, patched: 0, fixed: 0 },
+      { id: 'loaded', label: 'Sales rows loaded (thousands)', start: 0, broken: 0, patched: 1200, fixed: 1600 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'sales-history-loadFlow: in/sales_202610.csv, 1.4 GB, reading'],
+        ['ERROR', 'sales-history-loadFlow: java.lang.OutOfMemoryError: Java heap space, application restarted'],
+      ],
+      broken: [
+        ['INFO', 'sales-history-loadFlow: in/sales_202610.csv picked again, 1.4 GB, reading'],
+        ['ERROR', 'Mule runtime: java.lang.OutOfMemoryError: Java heap space in the DataWeave transform, 498 of 512 MB used'],
+      ],
+      patched: [['INFO', 'sales-history-loadFlow: {n} thousand rows of sales_202610.csv loaded']],
+      fixed: [['INFO', 'sales-history-loadFlow: batch {n} of 4800 loaded, heap at 44 percent']],
+    },
+    evidence: [
+      { title: 'Mule runtime log before the restart', text: 'GC (Allocation Failure) 498M->497M(512M), 1.84 s\nGC (Allocation Failure) 499M->499M(512M), 2.31 s\njava.lang.OutOfMemoryError: Java heap space\n  at org.mule.weave.v2.model.values.ArrayValue ...' },
+      { title: 'ls -lh in', text: 'sales_202609.csv   380M   (loaded last month)\nsales_202610.csv   1.4G   (this month, 9.6 million rows)' },
+      { title: 'The flow in sales-history-load.xml', text: SALES_LOAD },
+    ],
+    quick: {
+      options: [
+        { label: 'Raise the worker from 0.2 to 2 vCores, which gives a 3.5 GB heap, and let the load run', ok: true, note: 'The whole file fits in memory this time and the load finishes. The files grow every month, so the next large month fills the bigger heap too.', log: [['INFO', 'Runtime Manager: worker size 0.2 vCore changed to 2 vCores'], ['INFO', 'sales-history-loadFlow: in/sales_202610.csv, 1.4 GB, reading']] },
+        { label: 'Restart sales-history-load', ok: false, note: 'The file is still in the in folder with the same size. The first poll reads it into memory again and the heap runs out at the same place.', log: [['INFO', 'Application restarted'], ['ERROR', 'sales-history-loadFlow: java.lang.OutOfMemoryError: Java heap space']] },
+        { label: 'Rename sales_202610.csv to sales_202610.bak so the listener skips it', ok: false, note: 'The app stops restarting, and the month of sales is not in the database. Finance reports it missing the next morning.', log: [['INFO', 'PS> Rename-Item in\\sales_202610.csv sales_202610.bak'], ['WARN', 'Finance: SALES_HISTORY has no rows for 2026-10']] },
+      ],
+      relapse: 9,
+      back: [['INFO', 'Finance system: sales_202611.csv copied to in, 1.9 GB'], ['ERROR', 'Mule runtime: java.lang.OutOfMemoryError: Java heap space in the DataWeave transform']],
+    },
+    permanent: {
+      file: 'src/main/mule/sales-history-load.xml',
+      where: 'Anypoint Studio: the File listener Advanced tab, and a For Each around the Transform Message of sales-history-loadFlow',
+      lang: 'xml',
+      before: SALES_LOAD,
+      options: [
+        {
+          label: 'Stream the csv and load it in batches of 2000 rows with For Each',
+          ok: true,
+          note: 'With streaming=true DataWeave reads the csv row by row, and For Each hands out 2000 rows at a time. Only one batch is in memory, so the heap stays flat for a 1.4 GB or a 10 GB file. The file is moved to archive only after the last batch is loaded.',
+          after: `<flow name="sales-history-loadFlow">
+  <file:listener config-ref="History_Share" directory="in"
+      moveToDirectory="archive"
+      outputMimeType="application/csv; header=true; streaming=true">
+    <scheduling-strategy>
+      <fixed-frequency frequency="60000"/>
+    </scheduling-strategy>
+    <file:matcher filenamePattern="sales_*.csv"/>
+  </file:listener>
+  <foreach batchSize="2000">
+    <ee:transform doc:name="CSV to Java">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+payload map (r) -> {
+  storeId: r.store_id,
+  sku: r.sku,
+  qty: r.qty as Number,
+  soldOn: r.sold_on as Date
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <db:bulk-insert config-ref="Sales_DB">...</db:bulk-insert>
+  </foreach>
+</flow>`,
+        },
+        {
+          label: 'Give the stream a larger in memory buffer of 2 GB',
+          ok: false,
+          note: 'An in memory stream keeps what it has read so the payload can be read twice. For a 1.4 GB file that is 1.4 GB of heap on a 512 MB worker, and it fails in the same way.',
+          after: `<file:listener config-ref="History_Share" directory="in"
+    moveToDirectory="archive" outputMimeType="application/csv; header=true">
+  <scheduling-strategy>
+    <fixed-frequency frequency="60000"/>
+  </scheduling-strategy>
+  <file:matcher filenamePattern="sales_*.csv"/>
+  <repeatable-in-memory-stream initialBufferSize="512" bufferSizeIncrement="512"
+      maxBufferSize="2048" bufferUnit="MB"/>
+</file:listener>`,
+        },
+        {
+          label: 'Cut the payload into chunks of 2000 with divideBy before the insert',
+          ok: false,
+          note: 'divideBy builds the list of all 4,800 chunks first, so the whole file is still read into memory before the first insert. The heap runs out in the same transform.',
+          after: `<file:listener config-ref="History_Share" directory="in"
+    moveToDirectory="archive" outputMimeType="application/csv; header=true">
+  <scheduling-strategy>
+    <fixed-frequency frequency="60000"/>
+  </scheduling-strategy>
+  <file:matcher filenamePattern="sales_*.csv"/>
+</file:listener>
+<ee:transform doc:name="CSV to chunks">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+payload divideBy 2000]]></ee:set-payload>
+  </ee:message>
+</ee:transform>
+<foreach>
+  <db:bulk-insert config-ref="Sales_DB">...</db:bulk-insert>
+</foreach>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'Finance system: sales_202611.csv copied to in, 1.9 GB, 13.1 million rows'],
+      ['INFO', 'sales-history-loadFlow: batch 1 of 6550 loaded, heap at 41 percent'],
+      ['INFO', 'sales-history-loadFlow: batch 6550 of 6550 loaded, heap at 43 percent, 13100000 rows'],
+      ['INFO', 'sales-history-loadFlow: in/sales_202611.csv moved to archive'],
+    ],
+    cause: 'The transform maps the whole csv to one Java list, so every row of the file sits in the heap at once. A 380 MB file fit in 512 MB, and a 1.4 GB file does not. The garbage collector cannot free rows that the list still holds, the heap fills, and the runtime restarts the app. The file stays in the in folder and the next poll starts again.',
+    runbook: {
+      quick: 'Give the worker a larger heap so this month file fits, and plan the real change before the next month.',
+      permanent: 'Stream the file and work in batches. Set streaming=true on the csv mime type, wrap the transform and the insert in a foreach with batchSize, and keep each batch small enough for the smallest worker.',
+      where: ['src/main/mule/sales-history-load.xml: outputMimeType of the file:listener, and the foreach around the transform and the bulk insert'],
+      prevent: ['Test each file flow with a file ten times the size of production', 'Alert when the heap passes 80 percent for 5 minutes'],
     },
   },
 ]

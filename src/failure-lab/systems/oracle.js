@@ -1060,4 +1060,775 @@ payload as Array]]></ee:set-variable>
       prevent: ['Avoid a Database Select per row inside a loop: join or bulk read first', 'Test loops with more rows than the database open_cursors value'],
     },
   },
+
+  {
+    id: 'oracle-clob-heap',
+    title: 'Large text column is read into memory for all rows at once',
+    severity: 'P2',
+    error: 'java.lang.OutOfMemoryError: Java heap space (DB:CONNECTIVITY, worker restarted)',
+    symptom: 'The nightly product content sync runs for 20 minutes, then the worker restarts. No product reaches the catalog platform after row 14,000.',
+    story:
+      'product-content-sync sends the product descriptions of Brightmart to the catalog platform every night. PRODUCT_CONTENT has 180,000 rows, and DESCRIPTION_HTML is a CLOB of about 40 KB per row. A few months ago the select failed with STREAM_MAXIMUM_SIZE_EXCEEDED, and someone set the in memory buffer to unlimited. The rows now grow past the 0.2 vCore worker heap, and the app restarts with an OutOfMemoryError every night.',
+    app: 'product-content-sync',
+    flow: {
+      name: 'content-syncFlow',
+      steps: [
+        ['src', 'Scheduler', 'daily at 01:30'],
+        ['read', 'Database Select', 'PRODUCT_CONTENT, in memory buffer unlimited'],
+        ['map', 'Transform Message', 'rows to the catalog JSON'],
+        ['send', 'HTTP Request', 'catalog platform, one call per product'],
+      ],
+      handler: ['On Error Propagate', 'ANY: the run stops'],
+      after: [
+        ['src', 'Scheduler', 'daily at 01:30'],
+        ['read', 'Database Select', 'fetchSize 200, buffer kept on disk'],
+        ['map', 'For Each', 'batches of 200 products'],
+        ['send', 'HTTP Request', 'catalog platform, one call per batch'],
+      ],
+    },
+    failAt: 'read',
+    metrics: [
+      { id: 'heap', label: 'Worker heap used (%)', start: 97, broken: 0.5, patched: -45, fixed: -65, max: 100 },
+      { id: 'sent', label: 'Products sent to the catalog', start: 14000, broken: 0, patched: 4000, fixed: 12000, max: 180000 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'content-syncFlow: reading PRODUCT_CONTENT, 180,000 rows'],
+        ['ERROR', 'content-syncFlow: java.lang.OutOfMemoryError: Java heap space'],
+      ],
+      broken: [
+        ['WARN', 'Runtime: heap at 98%, full GC took 6,400 ms'],
+        ['ERROR', 'content-syncFlow: java.lang.OutOfMemoryError: Java heap space, product P-{n}'],
+      ],
+      patched: [['INFO', 'content-syncFlow: product P-{n} sent, heap 52%']],
+      fixed: [['INFO', 'content-syncFlow: batch {n} of 200 products sent, heap 31%']],
+    },
+    evidence: [
+      {
+        title: 'Runtime Manager, worker memory (0.2 vCore)',
+        text: `01:31  heap 210 MB of 512 MB
+01:38  heap 441 MB of 512 MB
+01:47  heap 508 MB of 512 MB, GC overhead limit
+01:49  worker restarted`,
+      },
+      {
+        title: 'The lookup in content-sync.xml',
+        text: `<db:select config-ref="Oracle_DB">
+  <repeatable-in-memory-iterable initialBufferSize="1000"
+      bufferSizeIncrement="1000" maxBufferSize="-1"/>
+  <db:sql>SELECT PRODUCT_ID, TITLE, DESCRIPTION_HTML FROM PRODUCT_CONTENT</db:sql>
+</db:select>`,
+      },
+      {
+        title: 'SELECT COUNT(*), ROUND(AVG(DBMS_LOB.GETLENGTH(DESCRIPTION_HTML))) FROM PRODUCT_CONTENT',
+        text: `  COUNT(*)  AVG_LENGTH
+---------  ----------
+   180000       41212`,
+      },
+    ],
+    quick: {
+      options: [
+        {
+          label: 'Scale the app to a 2 vCore worker for tonight and run the sync again',
+          ok: true,
+          note: 'The bigger worker has about 3 GB of heap, enough for the rows read so far, and the sync finishes. The select still keeps every row in memory, so the next growth of the table runs out of memory again.',
+          log: [['INFO', 'Runtime Manager: worker size 0.2 vCore to 2 vCore'], ['INFO', 'content-syncFlow: 180,000 products sent, heap peak 86%']],
+        },
+        {
+          label: 'Restart product-content-sync',
+          ok: false,
+          note: 'The restart starts the same select again, and the heap fills up at the same row.',
+          log: [['INFO', 'Application restarted'], ['ERROR', 'content-syncFlow: java.lang.OutOfMemoryError: Java heap space']],
+        },
+        {
+          label: 'Run the flow a second time to get past the failed rows',
+          ok: false,
+          note: 'No row failed. The worker ran out of memory, and a second run starts at row 1 and stops at the same place.',
+          log: [['INFO', 'content-syncFlow: run by hand'], ['ERROR', 'content-syncFlow: java.lang.OutOfMemoryError: Java heap space']],
+        },
+      ],
+      relapse: 12,
+      back: [
+        ['INFO', 'PRODUCT_CONTENT grew to 240,000 rows after the new season load'],
+        ['ERROR', 'content-syncFlow: java.lang.OutOfMemoryError: Java heap space'],
+      ],
+    },
+    permanent: {
+      file: 'src/main/mule/content-sync.xml',
+      where: 'Anypoint Studio: the Database Select and the send step of content-syncFlow',
+      lang: 'xml',
+      before: `<db:select config-ref="Oracle_DB">
+  <repeatable-in-memory-iterable initialBufferSize="1000"
+      bufferSizeIncrement="1000" maxBufferSize="-1"/>
+  <db:sql>SELECT PRODUCT_ID, TITLE, DESCRIPTION_HTML FROM PRODUCT_CONTENT</db:sql>
+</db:select>
+<ee:transform>
+  <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload map (p) -> { id: p.PRODUCT_ID, title: p.TITLE, html: p.DESCRIPTION_HTML }]]></ee:set-payload></ee:message>
+</ee:transform>
+<http:request config-ref="Catalog_API" method="PUT" path="/products"/>`,
+      options: [
+        {
+          label: 'Read with a small fetchSize, keep the buffer on disk, and send in batches of 200',
+          ok: true,
+          note: 'fetchSize 200 makes the driver pull the CLOB rows in small round trips, and the file store keeps only 200 rows in memory while the rest waits on disk. For Each with batchSize turns the stream into groups of 200, so each Transform and HTTP call handles about 8 MB. The heap stays flat whatever the row count.',
+          after: `<db:select config-ref="Oracle_DB" fetchSize="200">
+  <repeatable-file-store-iterable inMemoryObjects="200"/>
+  <db:sql>SELECT PRODUCT_ID, TITLE, DESCRIPTION_HTML FROM PRODUCT_CONTENT</db:sql>
+</db:select>
+<foreach batchSize="200">
+  <ee:transform>
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload map (p) -> { id: p.PRODUCT_ID, title: p.TITLE, html: p.DESCRIPTION_HTML }]]></ee:set-payload></ee:message>
+  </ee:transform>
+  <http:request config-ref="Catalog_API" method="PUT" path="/products"/>
+</foreach>`,
+        },
+        {
+          label: 'Cut the text with DBMS_LOB.SUBSTR to 4000 characters in the query',
+          ok: false,
+          note: 'The memory use falls, but the catalog now gets descriptions cut at 4000 characters when the average is 40,000. The content is damaged to hide a flow problem.',
+          after: `<db:select config-ref="Oracle_DB">
+  <repeatable-in-memory-iterable initialBufferSize="1000"
+      bufferSizeIncrement="1000" maxBufferSize="-1"/>
+  <db:sql>SELECT PRODUCT_ID, TITLE, DBMS_LOB.SUBSTR(DESCRIPTION_HTML, 4000, 1) AS DESCRIPTION_HTML
+            FROM PRODUCT_CONTENT</db:sql>
+</db:select>
+<ee:transform>
+  <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload map (p) -> { id: p.PRODUCT_ID, title: p.TITLE, html: p.DESCRIPTION_HTML }]]></ee:set-payload></ee:message>
+</ee:transform>
+<http:request config-ref="Catalog_API" method="PUT" path="/products"/>`,
+        },
+        {
+          label: 'Use a non repeatable stream so nothing is buffered',
+          ok: false,
+          note: 'A non repeatable stream can be read only once. The Transform reads it, and the next read of the same payload fails with a closed stream error. The flow also has no batches, so one HTTP call still carries the whole table.',
+          after: `<db:select config-ref="Oracle_DB">
+  <non-repeatable-iterable/>
+  <db:sql>SELECT PRODUCT_ID, TITLE, DESCRIPTION_HTML FROM PRODUCT_CONTENT</db:sql>
+</db:select>
+<ee:transform>
+  <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload map (p) -> { id: p.PRODUCT_ID, title: p.TITLE, html: p.DESCRIPTION_HTML }]]></ee:set-payload></ee:message>
+</ee:transform>
+<http:request config-ref="Catalog_API" method="PUT" path="/products"/>`,
+        },
+        {
+          label: 'Set maxBufferSize to 400000 objects so the limit is a number',
+          ok: false,
+          note: 'A limit of 400,000 rows of 40 KB is 16 GB, far over the heap. The buffer is still in memory, only with a bigger ceiling than the worker can hold.',
+          after: `<db:select config-ref="Oracle_DB">
+  <repeatable-in-memory-iterable initialBufferSize="1000"
+      bufferSizeIncrement="1000" maxBufferSize="400000"/>
+  <db:sql>SELECT PRODUCT_ID, TITLE, DESCRIPTION_HTML FROM PRODUCT_CONTENT</db:sql>
+</db:select>
+<ee:transform>
+  <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload map (p) -> { id: p.PRODUCT_ID, title: p.TITLE, html: p.DESCRIPTION_HTML }]]></ee:set-payload></ee:message>
+</ee:transform>
+<http:request config-ref="Catalog_API" method="PUT" path="/products"/>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'content-syncFlow: 240,000 rows, reading with fetchSize 200, 200 rows in memory'],
+      ['DEBUG', 'Runtime: heap 29% at batch 600, rest of the stream on disk'],
+      ['INFO', 'content-syncFlow: 1,200 batches sent, 240,000 products, peak heap 34%'],
+    ],
+    cause: 'The select keeps every row it reads in an unlimited in memory buffer, and each row carries a 40 KB CLOB. Reading 180,000 rows needs about 7 GB, the 512 MB worker heap fills up at row 14,000, and the JVM stops with an OutOfMemoryError.',
+    runbook: {
+      quick: 'Run the sync on a bigger worker for tonight so the catalog gets its content.',
+      permanent: 'Never buffer a large result in memory: set fetchSize, use repeatable-file-store-iterable with a small inMemoryObjects value, and process the rows in For Each batches.',
+      where: ['src/main/mule/content-sync.xml: the streaming strategy and fetchSize of db:select, the For Each', 'Runtime Manager: worker memory chart around the restart'],
+      prevent: ['A review rule: maxBufferSize of -1 is not allowed on a select with LOB columns', 'Test the sync with the real row count and the real CLOB size'],
+    },
+  },
+
+  {
+    id: 'oracle-row-by-row-insert',
+    title: 'A million rows are inserted one call at a time',
+    severity: 'P2',
+    error: 'No error: the load needs 105 minutes and the stores open in 90',
+    symptom: 'The daily sales load is still running when the store reports are due at 06:00, and the reports show yesterday\'s numbers.',
+    story:
+      'sales-history-load reads the daily sales file of Brightmart (1.2 million rows) and inserts every row into SALES_DAILY with a Database Insert inside a For Each. The app and the database sit in different data centers, and each insert waits 5 ms for the round trip. The file was 500,000 rows last spring and took 40 minutes. Now it takes 105 minutes, and the file is ready at 04:15.',
+    app: 'sales-history-load',
+    flow: {
+      name: 'sales-loadFlow',
+      steps: [
+        ['src', 'Scheduler', 'daily at 04:20'],
+        ['file', 'File Read', 'sales.csv, 1.2 million rows, streamed'],
+        ['each', 'For Each', 'one row at a time'],
+        ['ins', 'Database Insert', 'one row into SALES_DAILY per call'],
+      ],
+      handler: ['On Error Propagate', 'ANY: the run stops'],
+      after: [
+        ['src', 'Scheduler', 'daily at 04:20'],
+        ['file', 'File Read', 'sales.csv, 1.2 million rows, streamed'],
+        ['each', 'For Each', 'batchSize 5000'],
+        ['ins', 'Database Bulk insert', '5,000 rows per call'],
+      ],
+    },
+    failAt: 'ins',
+    metrics: [
+      { id: 'loaded', label: 'Rows loaded by 06:00', start: 640000, broken: 1500, patched: 25000, fixed: 90000, max: 1200000 },
+      { id: 'late', label: 'Store reports with old numbers', start: 412, broken: 3, patched: -60, fixed: -90 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'sales-loadFlow: sales.csv, 1,200,000 rows, load started 04:20'],
+        ['WARN', 'sales-loadFlow: 06:00, 640,112 rows loaded, run not finished'],
+      ],
+      broken: [
+        ['INFO', 'sales-loadFlow: {n}000 rows inserted, 195 rows per second'],
+        ['WARN', 'Reports: store {n} report built before the load finished'],
+      ],
+      patched: [['INFO', 'sales-loadFlow: {n}000 rows inserted, started at 22:00']],
+      fixed: [['INFO', 'sales-loadFlow: batch {n} of 5,000 rows inserted in 90 ms']],
+    },
+    evidence: [
+      {
+        title: 'AWR, 04:00 to 06:00, top SQL by executions',
+        text: `SQL_ID         Executions  Elapsed per exec  Module
+c7h4m0t9x1u2z       640,112          5.1 ms  sales-history-load
+INSERT INTO SALES_DAILY (STORE_ID, SKU, SALE_DATE, QTY, AMOUNT) VALUES (:1, :2, :3, :4, :5)`,
+      },
+      {
+        title: 'Top wait events of the session',
+        text: `Event                        Waits     Time(s)  Avg wait  % DB time
+SQL*Net message from client  640,112   3,104.7   4.85 ms       81.2
+DB CPU                                   388.0               10.1
+log file sync                640,112      212.4   0.33 ms        5.6`,
+      },
+      {
+        title: 'The loop in sales-load.xml',
+        text: `<foreach collection="#[payload]">
+  <db:insert config-ref="Oracle_DB">
+    <db:sql>INSERT INTO SALES_DAILY (STORE_ID, SKU, SALE_DATE, QTY, AMOUNT)
+            VALUES (:storeId, :sku, :saleDate, :qty, :amount)</db:sql>
+    <db:input-parameters>#[{ storeId: payload.store_id, sku: payload.sku,
+      saleDate: payload.sale_date, qty: payload.qty, amount: payload.amount }]</db:input-parameters>
+  </db:insert>
+</foreach>`,
+      },
+    ],
+    quick: {
+      options: [
+        {
+          label: 'Ask the file provider to send the file at 22:00 and move the scheduler to 22:10',
+          ok: true,
+          note: 'The load now has 8 hours before the stores open and finishes at 23:55. The load itself is as slow as before, so the next doubling of the file, or a late file, pushes it back over the deadline.',
+          log: [['INFO', 'Scheduler sales-loadFlow: 22:10'], ['INFO', 'sales-loadFlow: 1,200,000 rows inserted in 105 minutes']],
+        },
+        {
+          label: 'Restart sales-history-load at 05:00 so the load starts fresh',
+          ok: false,
+          note: 'The restart begins at row 1 again and inserts the first rows a second time. The load would need another 105 minutes.',
+          log: [['INFO', 'Application restarted'], ['ERROR', 'sales-loadFlow: DB:QUERY_EXECUTION ORA-00001: unique constraint (SALES.SALES_DAILY_PK) violated']],
+        },
+        {
+          label: 'Ask the DBA to add 4 CPUs to the database',
+          ok: false,
+          note: 'The database is idle for 81% of the time, waiting for the next row from the app. More CPUs do not shorten a round trip.',
+          log: [['INFO', 'DBA: 4 CPUs added'], ['WARN', 'sales-loadFlow: still 195 rows per second']],
+        },
+      ],
+      relapse: 10,
+      back: [
+        ['INFO', 'The sales file grew to 2,100,000 rows for the sale week'],
+        ['WARN', 'sales-loadFlow: 07:00, 1,100,000 rows loaded, run not finished'],
+      ],
+    },
+    permanent: {
+      file: 'src/main/mule/sales-load.xml',
+      where: 'Anypoint Studio: the For Each and the Database Insert of sales-loadFlow',
+      lang: 'xml',
+      before: `<foreach collection="#[payload]">
+  <db:insert config-ref="Oracle_DB">
+    <db:sql>INSERT INTO SALES_DAILY (STORE_ID, SKU, SALE_DATE, QTY, AMOUNT)
+            VALUES (:storeId, :sku, :saleDate, :qty, :amount)</db:sql>
+    <db:input-parameters>#[{ storeId: payload.store_id, sku: payload.sku,
+      saleDate: payload.sale_date, qty: payload.qty, amount: payload.amount }]</db:input-parameters>
+  </db:insert>
+</foreach>`,
+      options: [
+        {
+          label: 'Take the rows in batches of 5,000 and send each batch with one Database Bulk insert',
+          ok: true,
+          note: 'A bulk insert sends the 5,000 rows as one JDBC batch, so the app pays one round trip for 5,000 rows in place of 5,000 round trips. 1.2 million rows are 240 calls, and the load takes about 2 minutes. A failed batch is one clear unit to retry.',
+          after: `<foreach collection="#[payload]" batchSize="5000">
+  <db:bulk-insert config-ref="Oracle_DB">
+    <db:sql>INSERT INTO SALES_DAILY (STORE_ID, SKU, SALE_DATE, QTY, AMOUNT)
+            VALUES (:storeId, :sku, :saleDate, :qty, :amount)</db:sql>
+    <db:bulk-input-parameters><![CDATA[#[payload map (r) -> {
+      storeId: r.store_id, sku: r.sku, saleDate: r.sale_date as Date,
+      qty: r.qty as Number, amount: r.amount as Number }]]]></db:bulk-input-parameters>
+  </db:bulk-insert>
+</foreach>`,
+        },
+        {
+          label: 'Use a Parallel For Each with maxConcurrency 8 around the insert',
+          ok: false,
+          note: 'Eight sessions share the work, but every row is still one round trip, and 8 sessions commit 1.2 million times together on the same table. The load gets about 4 times faster and the commit waits grow, where a bulk insert makes it 50 times faster.',
+          after: `<parallel-foreach collection="#[payload]" maxConcurrency="8">
+  <db:insert config-ref="Oracle_DB">
+    <db:sql>INSERT INTO SALES_DAILY (STORE_ID, SKU, SALE_DATE, QTY, AMOUNT)
+            VALUES (:storeId, :sku, :saleDate, :qty, :amount)</db:sql>
+    <db:input-parameters>#[{ storeId: payload.store_id, sku: payload.sku,
+      saleDate: payload.sale_date, qty: payload.qty, amount: payload.amount }]</db:input-parameters>
+  </db:insert>
+</parallel-foreach>`,
+        },
+        {
+          label: 'Put the whole For Each in one Try with ALWAYS_BEGIN so there is one commit',
+          ok: false,
+          note: 'One commit saves the log file sync wait, which was 5% of the time. The 1.2 million round trips remain, and one failed row now rolls back every row loaded so far, with a very large undo.',
+          after: `<try transactionalAction="ALWAYS_BEGIN">
+  <foreach collection="#[payload]">
+    <db:insert config-ref="Oracle_DB" transactionalAction="ALWAYS_JOIN">
+      <db:sql>INSERT INTO SALES_DAILY (STORE_ID, SKU, SALE_DATE, QTY, AMOUNT)
+              VALUES (:storeId, :sku, :saleDate, :qty, :amount)</db:sql>
+      <db:input-parameters>#[{ storeId: payload.store_id, sku: payload.sku,
+        saleDate: payload.sale_date, qty: payload.qty, amount: payload.amount }]</db:input-parameters>
+    </db:insert>
+  </foreach>
+</try>`,
+        },
+        {
+          label: 'Add an APPEND hint to the insert so it uses direct path',
+          ok: false,
+          note: 'The APPEND hint only works for INSERT SELECT. On a VALUES insert Oracle ignores it, and even APPEND_VALUES keeps one call per row. The round trips are the cost, not the way the block is written.',
+          after: `<foreach collection="#[payload]">
+  <db:insert config-ref="Oracle_DB">
+    <db:sql>INSERT /*+ APPEND */ INTO SALES_DAILY (STORE_ID, SKU, SALE_DATE, QTY, AMOUNT)
+            VALUES (:storeId, :sku, :saleDate, :qty, :amount)</db:sql>
+    <db:input-parameters>#[{ storeId: payload.store_id, sku: payload.sku,
+      saleDate: payload.sale_date, qty: payload.qty, amount: payload.amount }]</db:input-parameters>
+  </db:insert>
+</foreach>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'sales-loadFlow: sales.csv, 2,100,000 rows, sale week file'],
+      ['DEBUG', 'sales-loadFlow: batch 120 of 420 inserted, 5,000 rows in 88 ms'],
+      ['INFO', 'sales-loadFlow: 2,100,000 rows inserted in 3 min 40 s, reports built at 04:30'],
+    ],
+    cause: 'The For Each sends one INSERT for each row, and every call waits 5 ms for the round trip between the two data centers. 1.2 million rows times 5 ms is 100 minutes of waiting, and the database spends 81% of its time waiting for the next row. The load grew with the file until it passed the 06:00 deadline.',
+    runbook: {
+      quick: 'Start the load earlier, or get the file earlier, so it finishes before the reports are built.',
+      permanent: 'Insert in batches: For Each with batchSize, and Database Bulk insert with a list of parameter rows, so one round trip carries thousands of rows.',
+      where: ['src/main/mule/sales-load.xml: the For Each and the insert', 'AWR: executions of the INSERT and the SQL*Net message from client wait'],
+      prevent: ['A review rule: no Database Insert or Update inside a For Each over a file or table', 'A runtime alert when the load runs past 60% of the time window'],
+    },
+  },
+
+  {
+    id: 'oracle-timezone-day-boundary',
+    title: 'The daily extract cuts the day at midnight UTC, not store time',
+    severity: 'P2',
+    error: 'No error: daily sales totals are 22% below the finance figures',
+    symptom: 'Every morning the sales extract is about a fifth lower than the finance report, and the missing amounts show up in the next day\'s extract.',
+    story:
+      'daily-sales-extract sends the previous day\'s sales of Brightmart stores to the finance platform at 00:30. The stores are in Chicago, and SALE_TS is an Oracle DATE column in store local time with no zone. The flow builds the day from now() on a worker that runs in UTC, so yesterday starts and ends at midnight UTC. That is 18:00 to 18:00 in Chicago, and the evening sales are counted a day late.',
+    app: 'daily-sales-extract',
+    flow: {
+      name: 'sales-extractFlow',
+      steps: [
+        ['src', 'Scheduler', 'daily at 00:30 UTC'],
+        ['day', 'Transform Message', 'from and to: midnight UTC of yesterday and today'],
+        ['read', 'Database Select', 'SALES where SALE_TS between from and to'],
+        ['send', 'HTTP Request', 'finance platform'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Scheduler', 'daily at 00:30 UTC'],
+        ['day', 'Transform Message', 'from and to: midnight in the store time zone'],
+        ['read', 'Database Select', 'SALE_TS bound as TIMESTAMP, half open range'],
+        ['send', 'HTTP Request', 'finance platform'],
+      ],
+    },
+    failAt: 'day',
+    metrics: [
+      { id: 'gap', label: 'Daily total below the finance figure (%)', start: 22, broken: 0, patched: -22, fixed: -22, max: 30 },
+      { id: 'wrong', label: 'Wrong daily files sent', start: 6, broken: 1, patched: 0, fixed: 0 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'sales-extractFlow: range 2026-11-02T00:00:00Z to 2026-11-03T00:00:00Z, 41,208 sales'],
+        ['WARN', 'Finance: extract of 2026-11-02 is 22% below the register report'],
+      ],
+      broken: [
+        ['INFO', 'sales-extractFlow: range 2026-11-0{n}T00:00:00Z to the next midnight, sales sent'],
+        ['WARN', 'Finance: extract total does not match the register report'],
+      ],
+      patched: [['INFO', 'sales-extractFlow: rerun by hand with the dates 2026-11-0{n}, total matches']],
+      fixed: [['INFO', 'sales-extractFlow: store day 2026-11-0{n} sent, total matches']],
+    },
+    evidence: [
+      {
+        title: 'The range in the logs against the register report',
+        text: `Extract range (UTC)                           Rows    Total
+2026-11-02T00:00:00Z .. 2026-11-03T00:00:00Z  41,208  $1,914,300
+Register report, Chicago day 2026-11-02       52,844  $2,454,100
+
+Sale at 20:41 Chicago on Nov 2: SALE_TS 2026-11-02 20:41:09, in the extract of Nov 3`,
+      },
+      {
+        title: 'The day in sales-extract.xml',
+        text: `%dw 2.0
+output application/java
+---
+{ from: ((now() - |P1D|) as Date) as DateTime,
+  to: (now() as Date) as DateTime }`,
+      },
+      {
+        title: 'SELECT column_name, data_type FROM user_tab_columns WHERE table_name = \'SALES\'',
+        text: `COLUMN_NAME  DATA_TYPE
+-----------  ---------
+SALE_ID      NUMBER
+STORE_ID     NUMBER
+SALE_TS      DATE
+AMOUNT       NUMBER(12,2)
+(SALE_TS has no time zone: it is the store clock)`,
+      },
+    ],
+    quick: {
+      options: [
+        {
+          label: 'Rerun the extract by hand for the last 6 days with the Chicago dates, and tell finance to replace the files',
+          ok: true,
+          note: 'The six files now hold the right day, and the totals match the register reports. The flow still uses midnight UTC, so tomorrow\'s file is wrong again.',
+          log: [['INFO', 'sales-extractFlow: rerun for 2026-10-28 to 2026-11-02 with Chicago day boundaries'], ['INFO', 'Finance: 6 files replaced, totals match']],
+        },
+        {
+          label: 'Ask the DBA to run ALTER SESSION SET TIME_ZONE for the app user',
+          ok: false,
+          note: 'The session time zone changes how TIMESTAMP WITH TIME ZONE values are shown. SALE_TS is a DATE with no zone, and the wrong part is the range built in the flow.',
+          log: [['INFO', 'DBA: logon trigger sets TIME_ZONE for SALES_SVC'], ['WARN', 'Finance: extract total still 22% low']],
+        },
+        {
+          label: 'Round the totals up by 22% before sending',
+          ok: false,
+          note: 'The share of evening sales changes by weekday and by season, so the total would be wrong in a new way, and the evening rows would still be in the next day\'s file.',
+          log: [['WARN', 'Finance: total differs by 3% on a Sunday']],
+        },
+      ],
+      relapse: 6,
+      back: [
+        ['INFO', 'Scheduler: daily extract for 2026-11-03'],
+        ['WARN', 'Finance: extract of 2026-11-03 is 21% below the register report'],
+      ],
+    },
+    permanent: {
+      file: 'src/main/mule/sales-extract.xml',
+      where: 'Anypoint Studio: the Transform Message that builds the range, and the Database Select',
+      lang: 'xml',
+      before: `<ee:transform>
+  <ee:variables>
+    <ee:set-variable variableName="range"><![CDATA[%dw 2.0
+output application/java
+---
+{ from: ((now() - |P1D|) as Date) as DateTime,
+  to: (now() as Date) as DateTime }]]></ee:set-variable>
+  </ee:variables>
+</ee:transform>
+<db:select config-ref="Oracle_DB">
+  <db:sql>SELECT SALE_ID, STORE_ID, SALE_TS, AMOUNT FROM SALES
+           WHERE SALE_TS BETWEEN :fromTs AND :toTs</db:sql>
+  <db:input-parameters>#[{ fromTs: vars.range.from, toTs: vars.range.to }]</db:input-parameters>
+</db:select>`,
+      options: [
+        {
+          label: 'Work out the day in the store time zone, bind it as TIMESTAMP, and use a half open range',
+          ok: true,
+          note: 'now() >> the store zone gives the date in Chicago, so yesterday starts and ends at the store midnight, with daylight saving handled by the zone. As LocalDateTime carries no zone, it matches the DATE column. BETWEEN includes both ends, so a sale at exactly midnight would be in two files. The range from >= and < stops that.',
+          after: `<ee:transform>
+  <ee:variables>
+    <ee:set-variable variableName="range"><![CDATA[%dw 2.0
+output application/java
+var storeToday = (now() >> p("store.timezone")) as Date
+---
+{ from: (storeToday - |P1D|) as LocalDateTime,
+  to: storeToday as LocalDateTime }]]></ee:set-variable>
+  </ee:variables>
+</ee:transform>
+<db:select config-ref="Oracle_DB">
+  <db:sql>SELECT SALE_ID, STORE_ID, SALE_TS, AMOUNT FROM SALES
+           WHERE SALE_TS >= :fromTs AND SALE_TS &lt; :toTs</db:sql>
+  <db:parameter-types>
+    <db:parameter-type key="fromTs" type="TIMESTAMP"/>
+    <db:parameter-type key="toTs" type="TIMESTAMP"/>
+  </db:parameter-types>
+  <db:input-parameters>#[{ fromTs: vars.range.from, toTs: vars.range.to }]</db:input-parameters>
+</db:select>`,
+        },
+        {
+          label: 'Start the JVM with -Duser.timezone=America/Chicago',
+          ok: false,
+          note: 'It moves the range, but it changes the clock of every flow, log line and scheduler in the app, and the app breaks again on a worker that runs in another zone. The rule that the extract follows the store day belongs in the flow, not in a setting of the worker.',
+          after: `<!-- JVM argument on the worker: -Duser.timezone=America/Chicago -->
+<ee:transform>
+  <ee:variables>
+    <ee:set-variable variableName="range"><![CDATA[%dw 2.0
+output application/java
+---
+{ from: ((now() - |P1D|) as Date) as DateTime,
+  to: (now() as Date) as DateTime }]]></ee:set-variable>
+  </ee:variables>
+</ee:transform>
+<db:select config-ref="Oracle_DB">
+  <db:sql>SELECT SALE_ID, STORE_ID, SALE_TS, AMOUNT FROM SALES
+           WHERE SALE_TS BETWEEN :fromTs AND :toTs</db:sql>
+  <db:input-parameters>#[{ fromTs: vars.range.from, toTs: vars.range.to }]</db:input-parameters>
+</db:select>`,
+        },
+        {
+          label: 'Start the range 6 hours earlier so the evening sales are inside it',
+          ok: false,
+          note: 'Six hours is right only in winter, and it counts the last 6 hours of the day before in this file and in the one from yesterday. Every sale in that window is sent twice, and the totals are too high.',
+          after: `<ee:transform>
+  <ee:variables>
+    <ee:set-variable variableName="range"><![CDATA[%dw 2.0
+output application/java
+---
+{ from: (((now() - |P1D|) as Date) as DateTime) - |PT6H|,
+  to: ((now() as Date) as DateTime) - |PT6H| }]]></ee:set-variable>
+  </ee:variables>
+</ee:transform>
+<db:select config-ref="Oracle_DB">
+  <db:sql>SELECT SALE_ID, STORE_ID, SALE_TS, AMOUNT FROM SALES
+           WHERE SALE_TS BETWEEN :fromTs AND :toTs</db:sql>
+  <db:input-parameters>#[{ fromTs: vars.range.from, toTs: vars.range.to }]</db:input-parameters>
+</db:select>`,
+        },
+        {
+          label: 'Change the scheduler to 06:30 UTC so the whole Chicago day has passed',
+          ok: false,
+          note: 'The time of the run does not change the range. The flow still takes midnight UTC to midnight UTC from the date it runs on, so the cut is at 18:00 Chicago whatever the run time.',
+          after: `<!-- scheduler: daily at 06:30 UTC -->
+<ee:transform>
+  <ee:variables>
+    <ee:set-variable variableName="range"><![CDATA[%dw 2.0
+output application/java
+---
+{ from: ((now() - |P1D|) as Date) as DateTime,
+  to: (now() as Date) as DateTime }]]></ee:set-variable>
+  </ee:variables>
+</ee:transform>
+<db:select config-ref="Oracle_DB">
+  <db:sql>SELECT SALE_ID, STORE_ID, SALE_TS, AMOUNT FROM SALES
+           WHERE SALE_TS BETWEEN :fromTs AND :toTs</db:sql>
+  <db:input-parameters>#[{ fromTs: vars.range.from, toTs: vars.range.to }]</db:input-parameters>
+</db:select>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'sales-extractFlow: store day 2026-11-04, range 2026-11-04T00:00 to 2026-11-05T00:00 (America/Chicago)'],
+      ['DEBUG', 'sales-extractFlow: sale at 20:41 Chicago is in the file of its own day'],
+      ['INFO', 'sales-extractFlow: 52,844 sales, $2,454,100, total matches the register report'],
+    ],
+    cause: 'The worker runs in UTC, and the flow takes the date from now() and builds midnight UTC for the range. SALE_TS is the store clock in Chicago, so the extract covers 18:00 to 18:00 in Chicago (19:00 in summer), and the evening sales of each day land in the next day\'s file.',
+    runbook: {
+      quick: 'Rerun the wrong days by hand with the store dates, and send the corrected files to finance.',
+      permanent: 'Work out the business day in the time zone of the data (now() >> a zone from a property), bind the range as TIMESTAMP, and use a half open range (>= from, < to).',
+      where: ['src/main/mule/sales-extract.xml: the Transform that builds the range, the db:select and its parameter types', 'The register report for the same store day'],
+      prevent: ['Name the time zone of every DATE column in the data dictionary', 'Run a nightly check of the extract total against the register total'],
+    },
+  },
+
+  {
+    id: 'oracle-ora-00001-redelivery',
+    title: 'A redelivered message hits the unique key it wrote itself',
+    severity: 'P1',
+    error: 'DB:QUERY_EXECUTION: ORA-00001: unique constraint (PAY.PAYMENT_EVENT_PK) violated',
+    symptom: 'About one payment event in a hundred ends up in the dead letter queue with ORA-00001, and the ledger never gets the payment.',
+    story:
+      'payment-event-writer takes payment events of Brightmart from an Anypoint MQ queue, inserts each one into PAYMENT_EVENT (primary key EVENT_ID), and then posts it to the ledger service. When the ledger call times out, the message goes back to the queue. The next delivery runs the insert again, hits ORA-00001 because the row is already there, and fails before it can post to the ledger. After 5 deliveries the message is in the dead letter queue.',
+    app: 'payment-event-writer',
+    flow: {
+      name: 'payment-eventFlow',
+      steps: [
+        ['src', 'Anypoint MQ Subscriber', 'brightmart-payment-events, ack mode MANUAL'],
+        ['ins', 'Database Insert', 'PAYMENT_EVENT, primary key EVENT_ID'],
+        ['post', 'HTTP Request', 'ledger service, 10 s timeout'],
+        ['ack', 'Anypoint MQ Ack', 'after the ledger call'],
+      ],
+      handler: ['On Error Propagate', 'ANY: nack, back to the queue'],
+      after: [
+        ['src', 'Anypoint MQ Subscriber', 'brightmart-payment-events, ack mode MANUAL'],
+        ['ins', 'Database Update', 'MERGE on EVENT_ID, a second delivery changes nothing'],
+        ['post', 'HTTP Request', 'ledger service, 10 s timeout'],
+        ['ack', 'Anypoint MQ Ack', 'after the ledger call'],
+      ],
+    },
+    failAt: 'ins',
+    metrics: [
+      { id: 'dlq', label: 'Events in the dead letter queue', start: 140, broken: 6, patched: -140, fixed: -140 },
+      { id: 'dups', label: 'ORA-00001 errors in the last hour', start: 38, broken: 2, patched: -38, fixed: -38 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', 'payment-eventFlow: HTTP:TIMEOUT ledger service, event E-90114, nack'],
+        ['ERROR', 'payment-eventFlow: DB:QUERY_EXECUTION ORA-00001: unique constraint (PAY.PAYMENT_EVENT_PK) violated, event E-90114, delivery 2'],
+      ],
+      broken: [
+        ['ERROR', 'payment-eventFlow: DB:QUERY_EXECUTION ORA-00001: unique constraint (PAY.PAYMENT_EVENT_PK) violated, event E-{n}'],
+        ['WARN', 'Anypoint MQ: event E-{n} moved to the dead letter queue after 5 deliveries'],
+      ],
+      patched: [['INFO', 'payment-eventFlow: event E-{n} replayed, ledger accepted']],
+      fixed: [['INFO', 'payment-eventFlow: event E-{n} already stored, ledger accepted']],
+    },
+    evidence: [
+      {
+        title: 'Delivery history of event E-90114',
+        text: `delivery 1  10:02:11  insert ok (row committed)  ledger call timeout after 10,000 ms  nack
+delivery 2  10:02:41  insert ORA-00001                          nack
+delivery 3  10:03:41  insert ORA-00001                          nack
+delivery 4  10:05:41  insert ORA-00001                          nack
+delivery 5  10:09:41  insert ORA-00001                          dead letter queue`,
+      },
+      {
+        title: 'The insert in payment-event.xml',
+        text: `<db:insert config-ref="Oracle_DB">
+  <db:sql>INSERT INTO PAYMENT_EVENT (EVENT_ID, ORDER_ID, AMOUNT, STATUS)
+          VALUES (:id, :orderId, :amount, 'NEW')</db:sql>
+  <db:input-parameters>#[{ id: payload.eventId, orderId: payload.orderId,
+    amount: payload.amount }]</db:input-parameters>
+</db:insert>`,
+      },
+      {
+        title: 'Ledger service, p99 latency',
+        text: `10:00  p99 3.1 s
+10:02  p99 12.4 s  (timeouts at 10 s)
+10:06  p99 2.8 s`,
+      },
+    ],
+    quick: {
+      options: [
+        {
+          label: 'Delete the rows of the 140 dead letter events from PAYMENT_EVENT and replay the queue',
+          ok: true,
+          note: 'With no row in the way, the insert works, the ledger call works now that the service is healthy, and the 140 payments reach the ledger. The insert is still not safe for a second delivery, so the next ledger timeout does the same.',
+          log: [['INFO', 'DBA: 140 rows deleted from PAYMENT_EVENT by event id'], ['INFO', 'Anypoint MQ: dead letter queue replayed, 140 messages']],
+        },
+        {
+          label: 'Raise maxDeliveries of the queue from 5 to 50',
+          ok: false,
+          note: 'The insert fails the same way on every delivery. The messages stay longer in the queue and the 50 failures per event add load.',
+          log: [['INFO', 'Anypoint MQ: maxDeliveries 50'], ['ERROR', 'payment-eventFlow: DB:QUERY_EXECUTION ORA-00001: unique constraint (PAY.PAYMENT_EVENT_PK) violated']],
+        },
+        {
+          label: 'Restart payment-event-writer',
+          ok: false,
+          note: 'The rows are still in the table, so each redelivered message fails at the insert again.',
+          log: [['INFO', 'Application restarted'], ['ERROR', 'payment-eventFlow: DB:QUERY_EXECUTION ORA-00001: unique constraint (PAY.PAYMENT_EVENT_PK) violated']],
+        },
+      ],
+      relapse: 10,
+      back: [
+        ['WARN', 'Ledger service slow again, 6 timeouts in 2 minutes'],
+        ['ERROR', 'payment-eventFlow: DB:QUERY_EXECUTION ORA-00001: unique constraint (PAY.PAYMENT_EVENT_PK) violated, event E-90302'],
+      ],
+    },
+    permanent: {
+      file: 'src/main/mule/payment-event.xml',
+      where: 'Anypoint Studio: the Database Insert of payment-eventFlow',
+      lang: 'xml',
+      before: `<db:insert config-ref="Oracle_DB">
+  <db:sql>INSERT INTO PAYMENT_EVENT (EVENT_ID, ORDER_ID, AMOUNT, STATUS)
+          VALUES (:id, :orderId, :amount, 'NEW')</db:sql>
+  <db:input-parameters>#[{ id: payload.eventId, orderId: payload.orderId,
+    amount: payload.amount }]</db:input-parameters>
+</db:insert>`,
+      options: [
+        {
+          label: 'Write the row with a MERGE on EVENT_ID, so a second delivery does nothing',
+          ok: true,
+          note: 'MERGE inserts only when the key is not there. On a redelivery the statement finds the row, changes nothing and returns, so the flow goes on to the ledger call. The insert and the retry are both safe to repeat, and the primary key stays as the last guard against duplicates.',
+          after: `<db:update config-ref="Oracle_DB">
+  <db:sql><![CDATA[MERGE INTO PAYMENT_EVENT t
+USING (SELECT :id AS EVENT_ID FROM DUAL) s
+   ON (t.EVENT_ID = s.EVENT_ID)
+ WHEN NOT MATCHED THEN
+   INSERT (EVENT_ID, ORDER_ID, AMOUNT, STATUS)
+   VALUES (:id, :orderId, :amount, 'NEW')]]></db:sql>
+  <db:input-parameters>#[{ id: payload.eventId, orderId: payload.orderId,
+    amount: payload.amount }]</db:input-parameters>
+</db:update>`,
+        },
+        {
+          label: 'Catch the error with On Error Continue for DB:QUERY_EXECUTION around the insert',
+          ok: false,
+          note: 'ORA-00001 is one of many errors under DB:QUERY_EXECUTION. The handler would also hide a bad column, a lock timeout or a full tablespace, and the flow would post payments to the ledger that were never stored.',
+          after: `<try>
+  <db:insert config-ref="Oracle_DB">
+    <db:sql>INSERT INTO PAYMENT_EVENT (EVENT_ID, ORDER_ID, AMOUNT, STATUS)
+            VALUES (:id, :orderId, :amount, 'NEW')</db:sql>
+    <db:input-parameters>#[{ id: payload.eventId, orderId: payload.orderId,
+      amount: payload.amount }]</db:input-parameters>
+  </db:insert>
+  <error-handler>
+    <on-error-continue type="DB:QUERY_EXECUTION"/>
+  </error-handler>
+</try>`,
+        },
+        {
+          label: 'Check with a Database Select first and insert only when the row is not found',
+          ok: false,
+          note: 'Two deliveries of the same event can run at the same time on two replicas. Both selects find nothing, both inserts run, and one fails with ORA-00001 again. The check and the write must be one statement.',
+          after: `<db:select config-ref="Oracle_DB">
+  <db:sql>SELECT 1 FROM PAYMENT_EVENT WHERE EVENT_ID = :id</db:sql>
+  <db:input-parameters>#[{ id: payload.eventId }]</db:input-parameters>
+</db:select>
+<choice>
+  <when expression="#[isEmpty(payload)]">
+    <db:insert config-ref="Oracle_DB">
+      <db:sql>INSERT INTO PAYMENT_EVENT (EVENT_ID, ORDER_ID, AMOUNT, STATUS)
+              VALUES (:id, :orderId, :amount, 'NEW')</db:sql>
+      <db:input-parameters>#[{ id: vars.event.eventId, orderId: vars.event.orderId,
+        amount: vars.event.amount }]</db:input-parameters>
+    </db:insert>
+  </when>
+</choice>`,
+        },
+        {
+          label: 'Drop the primary key on EVENT_ID so the second insert is allowed',
+          ok: false,
+          note: 'The error is gone, and each redelivery now adds a second row. The ledger and the reports then count a payment twice, and nothing in the table says which row is the real one.',
+          after: `<!-- DDL: ALTER TABLE PAYMENT_EVENT DROP CONSTRAINT PAYMENT_EVENT_PK -->
+<db:insert config-ref="Oracle_DB">
+  <db:sql>INSERT INTO PAYMENT_EVENT (EVENT_ID, ORDER_ID, AMOUNT, STATUS)
+          VALUES (:id, :orderId, :amount, 'NEW')</db:sql>
+  <db:input-parameters>#[{ id: payload.eventId, orderId: payload.orderId,
+    amount: payload.amount }]</db:input-parameters>
+</db:insert>`,
+        },
+      ],
+    },
+    retest: [
+      ['WARN', 'Ledger service slow again, event E-90611 times out, nack'],
+      ['DEBUG', 'payment-eventFlow: event E-90611 delivery 2, MERGE found the row, 0 rows changed'],
+      ['INFO', 'payment-eventFlow: event E-90611 posted to the ledger, acked, dead letter queue empty'],
+    ],
+    cause: 'The flow inserts the row, calls the ledger, and only then acknowledges the message. When the ledger call times out, the row is already committed, and the message comes back. The second delivery runs the same INSERT, Oracle refuses the duplicate key with ORA-00001, and the flow fails before it reaches the ledger again. After 5 deliveries the event is dead lettered.',
+    runbook: {
+      quick: 'Delete the rows of the dead lettered events by event id and replay the dead letter queue.',
+      permanent: 'Make the write safe to repeat: MERGE on the business key (or INSERT with a check in the same statement), so a redelivered message passes the database step and continues to the next step.',
+      where: ['src/main/mule/payment-event.xml: the database write before the ledger call', 'The delivery history of an event in Anypoint MQ and the ORA-00001 lines in the logs'],
+      prevent: ['A review rule: every step after a message source must be safe to run twice', 'Alert when the dead letter queue has more than 10 messages, and read the error before replaying'],
+    },
+  },
 ]

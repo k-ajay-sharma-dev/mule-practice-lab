@@ -90,6 +90,74 @@ const AG_BEFORE = `<db:config name="Order_DB">
 <!-- config-prod.yaml -->
 <!-- mssql.host: "sqlnode-a.db.brightmart.example" -->`
 
+const TRAN_BEFORE = `<flow name="order-importFlow">
+  <anypoint-mq:subscriber config-ref="Order_MQ" destination="order-events"/>
+  <ee:transform doc:name="Event to order and lines"/>
+  <db:execute-script config-ref="Order_DB">
+    <db:sql>BEGIN TRANSACTION</db:sql>
+  </db:execute-script>
+  <db:insert config-ref="Order_DB">
+    <db:sql>INSERT INTO ORDER_HEADER (order_id, customer_id, status)
+VALUES (:orderId, :customerId, 'NEW')</db:sql>
+    <db:input-parameters>#[{ orderId: payload.orderId, customerId: payload.customerId }]</db:input-parameters>
+  </db:insert>
+  <db:bulk-insert config-ref="Order_DB">
+    <db:sql>INSERT INTO ORDER_LINE (order_id, line_no, sku, qty)
+VALUES (:orderId, :lineNo, :sku, :qty)</db:sql>
+    <db:bulk-input-parameters>#[payload.lines]</db:bulk-input-parameters>
+  </db:bulk-insert>
+  <db:execute-script config-ref="Order_DB">
+    <db:sql>COMMIT TRANSACTION</db:sql>
+  </db:execute-script>
+</flow>`
+
+const BOOK_BEFORE = `<flow name="booking-syncFlow">
+  <anypoint-mq:subscriber config-ref="Booking_MQ" destination="carrier-bookings"/>
+  <ee:transform doc:name="Event to booking row"/>
+  <db:insert config-ref="Booking_DB" queryTimeout="30" queryTimeoutUnit="SECONDS">
+    <db:sql>INSERT INTO SHIPMENT_BOOKING (booking_ref, carrier, order_id, booked_at)
+VALUES (:ref, :carrier, :orderId, SYSUTCDATETIME())</db:sql>
+    <db:input-parameters>#[{ ref: payload.bookingRef, carrier: payload.carrier, orderId: payload.orderId }]</db:input-parameters>
+  </db:insert>
+</flow>
+
+<!-- table: UNIQUE constraint UQ_BOOKING_ref on (booking_ref) -->`
+
+const RCSI_BEFORE = `-- db/migrations: how the STOCK database reads today
+-- SELECT name, is_read_committed_snapshot_on, snapshot_isolation_state_desc
+-- FROM sys.databases WHERE name = 'STOCK'
+--   STOCK   0   OFF
+
+-- the select availability-api runs for every store page
+-- SELECT sku, qty_available FROM dbo.STOCK_LEVEL WHERE store_id = @P0
+
+-- the statement stock-reloadFlow runs at 05:30 (one statement, 310,000 rows, about 4 minutes)
+-- UPDATE l SET l.qty_on_hand = c.qty_counted, l.updated_at = SYSUTCDATETIME()
+-- FROM dbo.STOCK_LEVEL l JOIN dbo.STOCK_COUNT_STG c ON c.store_id = l.store_id AND c.sku = l.sku`
+
+const LOAD_BEFORE = `<flow name="sales-loadFlow">
+  <scheduler>
+    <scheduling-strategy><cron expression="0 0 2 * * ?"/></scheduling-strategy>
+  </scheduler>
+  <file:read config-ref="Share_File" path="/in/sales_daily.csv"/>
+  <ee:transform>
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+input payload application/csv
+output application/java
+---
+payload]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+  <foreach>
+    <db:insert config-ref="Sales_DB">
+      <db:sql>INSERT INTO SALES_STG (store_id, sku, qty, sold_at)
+VALUES (:storeId, :sku, :qty, :soldAt)</db:sql>
+      <db:input-parameters>#[{ storeId: payload.store_id, sku: payload.sku, qty: payload.qty as Number, soldAt: payload.sold_at }]</db:input-parameters>
+    </db:insert>
+  </foreach>
+</flow>`
+
 export default [
   {
     id: 'sqlserver-deadlock-opposite-order',
@@ -888,6 +956,523 @@ WHERE store_id = :storeId AND sku = :sku</db:sql>
       permanent: 'Always connect to the availability group listener, with multiSubnetFailover=true, a reconnection strategy with a count, and maxIdleTime on the pool. Never put a node name in a property.',
       where: ['src/main/mule/global.xml: db:mssql-connection of Order_DB', 'src/main/resources/config-prod.yaml: mssql.host', 'The DBA team: the listener name and port of each availability group'],
       prevent: ['Test a manual failover in the test environment before every patch window', 'After a password rotation of the service account, update the secure property and restart within the window, and alert on Login failed (Msg 18456)'],
+    },
+  },
+
+  {
+    id: 'sqlserver-manual-begin-transaction',
+    title: 'BEGIN TRANSACTION in a script leaves a session open',
+    severity: 'P1',
+    error: 'DB:QUERY_EXECUTION: Lock request time out period exceeded. (Msg 1222)',
+    symptom: 'After one bad order, new orders wait on ORDER_HEADER and time out. A sleeping session holds an open transaction and nobody is running a query.',
+    story:
+      'Brightmart imports orders in order-db-import. The flow runs BEGIN TRANSACTION in a Database Execute script, then the inserts, then COMMIT TRANSACTION in another script. Each Database operation takes a connection from the pool on its own, so the three steps do not share one. At 01:12 an order with an unknown SKU failed the line insert, the COMMIT never ran, and the connection that ran BEGIN went back to the pool with its transaction still open. Its locks stay, and 14 sessions wait behind them.',
+    app: 'order-db-import',
+    flow: {
+      name: 'order-importFlow',
+      steps: [
+        ['src', 'Anypoint MQ Subscriber', 'order-events'],
+        ['map', 'Transform Message', 'event to order and lines'],
+        ['begin', 'Database Execute script', 'BEGIN TRANSACTION as a statement'],
+        ['hdr', 'Database Insert', 'ORDER_HEADER'],
+        ['lines', 'Database Bulk insert', 'ORDER_LINE'],
+        ['commit', 'Database Execute script', 'COMMIT TRANSACTION as a statement'],
+      ],
+      handler: ['On Error Propagate', 'ANY: nack, redelivered'],
+      after: [
+        ['src', 'Anypoint MQ Subscriber', 'order-events'],
+        ['map', 'Transform Message', 'event to order and lines'],
+        ['tx', 'Try (ALWAYS_BEGIN)', 'local transaction managed by Mule'],
+        ['hdr', 'Database Insert', 'ORDER_HEADER'],
+        ['lines', 'Database Bulk insert', 'ORDER_LINE'],
+      ],
+    },
+    failAt: 'lines',
+    metrics: [
+      { id: 'blocked', label: 'Sessions waiting on ORDER_HEADER', start: 14, broken: 2, patched: -5, fixed: -7 },
+      { id: 'failed', label: 'Orders failed with Msg 1222', start: 9, broken: 1, patched: 0, fixed: 0 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', 'order-importFlow: DB:QUERY_EXECUTION Lock request time out period exceeded (Msg 1222), order NW-30877'],
+        ['WARN', 'Order_DB pool: 10 of 10 connections busy, 14 requests waiting'],
+      ],
+      broken: [
+        ['ERROR', 'order-importFlow: order NW-{n} DB:QUERY_EXECUTION Lock request time out period exceeded (Msg 1222)'],
+        ['WARN', 'order-importFlow: event {id} redelivered'],
+        ['ERROR', 'order-importFlow: order NW-{n} DB:QUERY_EXECUTION Cannot insert ORDER_LINE, foreign key FK_ORDER_LINE_SKU, BEGIN left open'],
+      ],
+      patched: [['INFO', 'order-importFlow: order NW-{n} imported, ORDER_HEADER and ORDER_LINE stored']],
+      fixed: [['INFO', 'order-importFlow: order NW-{n} imported in one Mule transaction']],
+    },
+    evidence: [
+      {
+        title: 'Sessions with an open transaction and no running request',
+        text: 'session  status    open_tran  last_batch           blocking\n118      sleeping  1          2026-12-02 01:12:07  14 sessions\n131      sleeping  1          2026-12-02 01:40:51  3 sessions\n\nsession 118 holds X locks on ORDER_HEADER (order NW-30871). It runs no query: the app never sent COMMIT or ROLLBACK on that connection.',
+      },
+      { title: 'DBCC OPENTRAN', text: 'Oldest active transaction:\n    SPID (server process ID): 118\n    Name          : user_transaction\n    Start time    : Dec  2 2026  1:12:07:210AM\n    Last request  : BEGIN TRANSACTION' },
+      { title: 'The flow in order-import.xml', text: TRAN_BEFORE },
+    ],
+    quick: {
+      options: [
+        { label: 'Find the sleeping sessions with an open transaction and KILL them', ok: true, note: 'KILL rolls the open transaction back and frees its locks, so the 14 waiting sessions go through at once. The flow code is unchanged: the next order that fails between BEGIN and COMMIT leaves another open session.', log: [['INFO', 'DBA: KILL 118, KILL 131, 2 open transactions rolled back'], ['INFO', 'Order_DB pool: 3 of 10 connections busy, 0 waiting']] },
+        { label: 'Restart order-db-import', ok: false, note: 'It starts with the same flow, and the redelivered poison order fails the same way and opens a new transaction. The pool of the old worker may take minutes to close, so the blocking stays for a while.', log: [['INFO', 'Application restarted'], ['ERROR', 'order-importFlow: DB:QUERY_EXECUTION Lock request time out period exceeded (Msg 1222)']] },
+        { label: 'Set LOCK_TIMEOUT to 120 seconds on the connection', ok: false, note: 'The waiting sessions now wait longer for a lock that nobody will ever release. The pool fills with waiting threads and the whole app stops answering.', log: [['WARN', 'Order_DB pool: 10 of 10 connections busy, 40 requests waiting']] },
+      ],
+      relapse: 8,
+      back: [['INFO', 'order-importFlow: order NW-{n} fails on an unknown SKU, BEGIN not committed'], ['ERROR', 'order-importFlow: DB:QUERY_EXECUTION Lock request time out period exceeded (Msg 1222)']],
+    },
+    permanent: {
+      file: 'src/main/mule/order-import.xml',
+      where: 'Anypoint Studio: the two Execute script steps and the inserts of order-importFlow',
+      lang: 'xml',
+      before: TRAN_BEFORE,
+      options: [
+        {
+          label: 'Remove the BEGIN and COMMIT scripts and run the two inserts in a Try scope with a local transaction',
+          ok: true,
+          note: 'Mule opens the transaction on one connection, runs both inserts on that same connection and commits when the scope ends. When the line insert fails, the error leaves the scope and Mule rolls back on the same connection, so no session keeps an open transaction. The error still propagates, so the event is nacked and goes to the dead letter queue after the redeliveries.',
+          after: `<flow name="order-importFlow">
+  <anypoint-mq:subscriber config-ref="Order_MQ" destination="order-events"/>
+  <ee:transform doc:name="Event to order and lines"/>
+  <try transactionalAction="ALWAYS_BEGIN" transactionType="LOCAL">
+    <db:insert config-ref="Order_DB">
+      <db:sql>INSERT INTO ORDER_HEADER (order_id, customer_id, status)
+VALUES (:orderId, :customerId, 'NEW')</db:sql>
+      <db:input-parameters>#[{ orderId: payload.orderId, customerId: payload.customerId }]</db:input-parameters>
+    </db:insert>
+    <db:bulk-insert config-ref="Order_DB">
+      <db:sql>INSERT INTO ORDER_LINE (order_id, line_no, sku, qty)
+VALUES (:orderId, :lineNo, :sku, :qty)</db:sql>
+      <db:bulk-input-parameters>#[payload.lines]</db:bulk-input-parameters>
+    </db:bulk-insert>
+  </try>
+  <error-handler>
+    <on-error-propagate type="DB:QUERY_EXECUTION">
+      <logger level="ERROR" message="order #[payload.orderId] rolled back: #[error.description]"/>
+    </on-error-propagate>
+  </error-handler>
+</flow>`,
+        },
+        {
+          label: 'Add a ROLLBACK TRANSACTION script in an On Error Continue handler',
+          ok: false,
+          note: 'The rollback script takes a connection from the pool, and it is not the one that ran BEGIN. It fails with Msg 3903 (no corresponding BEGIN TRANSACTION) or rolls back something else, and the original session keeps its locks.',
+          after: TRAN_BEFORE.replace('</flow>', `  <error-handler>
+    <on-error-continue type="DB:QUERY_EXECUTION">
+      <db:execute-script config-ref="Order_DB">
+        <db:sql>ROLLBACK TRANSACTION</db:sql>
+      </db:execute-script>
+    </on-error-continue>
+  </error-handler>
+</flow>`),
+        },
+        {
+          label: 'Start the BEGIN script with SET XACT_ABORT ON',
+          ok: false,
+          note: 'XACT_ABORT rolls back the transaction of the connection that hit the error. Here the failing insert runs on another connection, so the connection that holds the open transaction never sees the error and stays open.',
+          after: TRAN_BEFORE.replace('<db:sql>BEGIN TRANSACTION</db:sql>', '<db:sql>SET XACT_ABORT ON; BEGIN TRANSACTION</db:sql>'),
+        },
+        {
+          label: 'Set maxIdleTime="60" on the pooling profile of Order_DB',
+          ok: false,
+          note: 'Idle connections are closed after a minute, but a connection with an open transaction goes back into use before that. The next order runs its inserts inside the old transaction, and its COMMIT commits the half finished work of the failed order.',
+          after: `<db:config name="Order_DB">
+  <db:mssql-connection host="\${mssql.host}" port="1433"
+      databaseName="ORDERS" user="\${mssql.user}"
+      password="\${secure::mssql.password}">
+    <db:pooling-profile maxPoolSize="10" minPoolSize="2" maxIdleTime="60"/>
+  </db:mssql-connection>
+</db:config>
+
+${TRAN_BEFORE}`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'order-importFlow: order NW-{n} fails on an unknown SKU, line insert rejected'],
+      ['DEBUG', 'order-importFlow: local transaction rolled back on the same connection, 0 open transactions'],
+      ['INFO', 'order-importFlow: next order NW-{n} imported, no lock wait, event of the bad order sent to the dead letter queue'],
+    ],
+    cause: 'BEGIN TRANSACTION and COMMIT TRANSACTION are sent as plain statements, and Mule takes a connection from the pool for each Database operation. The transaction is not tied to the inserts, and when one step fails the COMMIT never runs. The connection that ran BEGIN returns to the pool with the transaction still open, and its locks block every other order.',
+    runbook: {
+      quick: 'Find the sleeping sessions with open_tran above 0 (sys.dm_exec_sessions and DBCC OPENTRAN) and KILL them, so the locks are freed.',
+      permanent: 'Never open a transaction with a statement. Put the operations in a Try scope with transactionalAction ALWAYS_BEGIN and transactionType LOCAL, and let the error propagate so Mule rolls back on the same connection.',
+      where: ['src/main/mule/order-import.xml: the Execute script steps and the inserts of order-importFlow', 'SQL Server: sys.dm_tran_session_transactions and DBCC OPENTRAN', 'Anypoint MQ: the dead letter queue of order-events'],
+      prevent: ['Code review rule: no BEGIN, COMMIT or ROLLBACK in a db:execute-script', 'Alert on a session with an open transaction and no request for more than 5 minutes'],
+    },
+  },
+
+  {
+    id: 'sqlserver-duplicate-key-on-retry',
+    title: 'A redelivered booking fails on the unique key',
+    severity: 'P2',
+    error: 'DB:QUERY_EXECUTION: Violation of UNIQUE KEY constraint \'UQ_BOOKING_ref\'. Cannot insert duplicate key in object \'dbo.SHIPMENT_BOOKING\'. The duplicate key value is (BC-77120). (Msg 2627)',
+    symptom: 'About 30 bookings from Bayline Carriers fail on the unique key every night at 02:10, go back to the queue and end in the dead letter queue. The bookings are already in the table.',
+    story:
+      'Bayline Carriers sends one booking event per shipment. booking-sync inserts it into SHIPMENT_BOOKING, which has a unique constraint on booking_ref. At 02:10 the storage snapshot slows the log writes, and some commits take 31 seconds. The insert has queryTimeout 30, so Mule sees a timeout and nacks the event, but SQL Server committed the row a moment later. The event comes back, the insert runs again and fails with Msg 2627. Tonight 30 events ended in the dead letter queue.',
+    app: 'booking-sync',
+    flow: {
+      name: 'booking-syncFlow',
+      steps: [
+        ['src', 'Anypoint MQ Subscriber', 'carrier-bookings'],
+        ['map', 'Transform Message', 'event to booking row'],
+        ['db', 'Database Insert', 'SHIPMENT_BOOKING, queryTimeout 30 s'],
+      ],
+      handler: ['On Error Propagate', 'ANY: nack, redelivered, then the dead letter queue'],
+      after: [
+        ['src', 'Anypoint MQ Subscriber', 'carrier-bookings'],
+        ['map', 'Transform Message', 'event to booking row'],
+        ['db', 'Database Update', 'MERGE on booking_ref, insert only if missing'],
+      ],
+    },
+    failAt: 'db',
+    metrics: [
+      { id: 'dup', label: 'Bookings failing with Msg 2627', start: 30, broken: 3, patched: -8, fixed: -10 },
+      { id: 'dlq', label: 'Events in the dead letter queue', start: 30, broken: 2, patched: 0, fixed: 0 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', 'booking-syncFlow: DB:QUERY_EXECUTION Violation of UNIQUE KEY constraint UQ_BOOKING_ref, duplicate key value is (BC-77120)'],
+        ['WARN', 'booking-syncFlow: event {id} moved to the dead letter queue after 5 deliveries'],
+      ],
+      broken: [
+        ['WARN', 'booking-syncFlow: booking BC-{n} DB:QUERY_EXECUTION The query has timed out after 30 s, event nacked'],
+        ['ERROR', 'booking-syncFlow: booking BC-{n} redelivered, Msg 2627 duplicate key, row already stored'],
+        ['INFO', 'booking-syncFlow: booking BC-{n} inserted'],
+      ],
+      patched: [['INFO', 'booking-syncFlow: booking BC-{n} checked against SHIPMENT_BOOKING, already stored, event removed']],
+      fixed: [['INFO', 'booking-syncFlow: booking BC-{n} merged, 0 duplicate key errors']],
+    },
+    evidence: [
+      {
+        title: 'SHIPMENT_BOOKING for one failed event',
+        text: 'SELECT booking_ref, carrier, booked_at FROM SHIPMENT_BOOKING WHERE booking_ref = \'BC-77120\'\n\nbooking_ref  carrier   booked_at\nBC-77120     BAYLINE   2026-12-02 02:10:31\n\nThe row exists. It was committed at 02:10:31, one second after Mule gave up at 02:10:30.',
+      },
+      {
+        title: 'Anypoint MQ: one event, deliveries',
+        text: 'event 8c1f  delivery 1  02:10:00  nack, DB:QUERY_EXECUTION query timed out after 30 s\nevent 8c1f  delivery 2  02:10:06  nack, Msg 2627 duplicate key BC-77120\nevent 8c1f  delivery 3  02:10:12  nack, Msg 2627 duplicate key BC-77120\n...\nevent 8c1f  delivery 5  02:10:24  moved to the dead letter queue',
+      },
+      { title: 'The flow in booking-sync.xml', text: BOOK_BEFORE },
+    ],
+    quick: {
+      options: [
+        { label: 'Check the 30 events against SHIPMENT_BOOKING and remove the ones whose booking_ref is already stored from the dead letter queue', ok: true, note: 'The rows are already in the table, so removing the events loses nothing, and the carrier sees all bookings. Any event whose reference is missing is sent back to the main queue. The next slow commit at 02:10 does the same again.', log: [['INFO', 'Anypoint MQ: 30 events checked, 30 already stored, removed from the dead letter queue']] },
+        { label: 'Drop the unique constraint UQ_BOOKING_ref', ok: false, note: 'The errors stop, but the next redelivery inserts a second copy of the booking, and the carrier gets two pickups for one shipment.', log: [['WARN', 'booking-syncFlow: booking BC-{n} inserted twice, 2 rows for one booking_ref']] },
+        { label: 'Restart booking-sync', ok: false, note: 'The events are redelivered to the same flow and fail on the same unique key.', log: [['INFO', 'Application restarted'], ['ERROR', 'booking-syncFlow: DB:QUERY_EXECUTION Violation of UNIQUE KEY constraint UQ_BOOKING_ref']] },
+      ],
+      relapse: 9,
+      back: [['WARN', 'Storage snapshot at 02:10: commits take 31 s'], ['ERROR', 'booking-syncFlow: DB:QUERY_EXECUTION Violation of UNIQUE KEY constraint UQ_BOOKING_ref, duplicate key value is (BC-{n})']],
+    },
+    permanent: {
+      file: 'src/main/mule/booking-sync.xml',
+      where: 'Anypoint Studio: the Database operation of booking-syncFlow',
+      lang: 'xml',
+      before: BOOK_BEFORE,
+      options: [
+        {
+          label: 'Make the write idempotent: a MERGE on booking_ref that inserts only when the row is missing',
+          ok: true,
+          note: 'The same event can now run any number of times with the same result: the first run inserts the row, every later run finds it and changes nothing. HOLDLOCK makes the check and the insert one step, so two consumers with the same event cannot both insert. A real problem, such as a bad carrier code, still fails and is nacked as before.',
+          after: `<flow name="booking-syncFlow">
+  <anypoint-mq:subscriber config-ref="Booking_MQ" destination="carrier-bookings"/>
+  <ee:transform doc:name="Event to booking row"/>
+  <db:update config-ref="Booking_DB" queryTimeout="30" queryTimeoutUnit="SECONDS">
+    <db:sql>MERGE dbo.SHIPMENT_BOOKING WITH (HOLDLOCK) AS t
+USING (SELECT :ref AS booking_ref) AS s
+ON t.booking_ref = s.booking_ref
+WHEN NOT MATCHED THEN
+  INSERT (booking_ref, carrier, order_id, booked_at)
+  VALUES (:ref, :carrier, :orderId, SYSUTCDATETIME());</db:sql>
+    <db:input-parameters>#[{ ref: payload.bookingRef, carrier: payload.carrier, orderId: payload.orderId }]</db:input-parameters>
+  </db:update>
+</flow>`,
+        },
+        {
+          label: 'Check with IF NOT EXISTS (SELECT 1 ...) before the INSERT',
+          ok: false,
+          note: 'The check and the insert are two steps. With 4 consumers, two of them can run the check for the same booking at the same moment, both see no row, and one still fails with Msg 2627.',
+          after: BOOK_BEFORE.replace('<db:sql>INSERT INTO SHIPMENT_BOOKING', '<db:sql>IF NOT EXISTS (SELECT 1 FROM SHIPMENT_BOOKING WHERE booking_ref = :ref)\nINSERT INTO SHIPMENT_BOOKING'),
+        },
+        {
+          label: 'Catch every DB:QUERY_EXECUTION with On Error Continue and ack the event',
+          ok: false,
+          note: 'The duplicate key goes away, and so does every real error: a foreign key failure or a bad value is acked and the booking is lost with only a log line.',
+          after: BOOK_BEFORE.replace('</flow>', `  <error-handler>
+    <on-error-continue type="DB:QUERY_EXECUTION">
+      <logger level="WARN" message="ignored: #[error.description]"/>
+    </on-error-continue>
+  </error-handler>
+</flow>`),
+        },
+        {
+          label: 'Raise queryTimeout from 30 to 120 seconds',
+          ok: false,
+          note: 'The 31 second commits now succeed, but the same thing happens whenever the app restarts or the network drops between the commit and the ack. Any redelivery still inserts the same booking twice.',
+          after: BOOK_BEFORE.replace('queryTimeout="30"', 'queryTimeout="120"'),
+        },
+      ],
+    },
+    retest: [
+      ['WARN', 'booking-syncFlow: booking BC-{n} DB:QUERY_EXECUTION The query has timed out after 30 s, event nacked'],
+      ['DEBUG', 'booking-syncFlow: delivery 2 of booking BC-{n}, MERGE found the row, 0 rows inserted'],
+      ['INFO', 'booking-syncFlow: booking BC-{n} acked, 1 row in SHIPMENT_BOOKING, dead letter queue empty'],
+    ],
+    cause: 'The insert is not idempotent. When the commit finishes a moment after Mule gave up, the row is stored but the event is nacked and delivered again. The second insert hits the unique constraint on booking_ref and fails with Msg 2627, five times, until the event ends in the dead letter queue.',
+    runbook: {
+      quick: 'Compare the events in the dead letter queue with SHIPMENT_BOOKING by booking_ref. Remove the ones already stored and replay the others.',
+      permanent: 'Write with a statement that is safe to run twice: a MERGE with HOLDLOCK (or an upsert on the business key) that inserts only when the key is missing. Keep the unique constraint as the last guard.',
+      where: ['src/main/mule/booking-sync.xml: the db operation of booking-syncFlow', 'SQL Server: the unique constraint UQ_BOOKING_ref on SHIPMENT_BOOKING', 'Anypoint MQ: the dead letter queue of carrier-bookings'],
+      prevent: ['Design rule: every consumer that writes to a database must be safe to run twice for the same event', 'Alert when the dead letter queue gets an event that fails with Msg 2627']
+    },
+  },
+
+  {
+    id: 'sqlserver-readers-blocked-by-update',
+    title: 'Stock reads wait behind one big UPDATE',
+    severity: 'P2',
+    error: 'DB:QUERY_EXECUTION: The query has timed out (GET /stores/118/availability), blocked by another session',
+    symptom: 'Every morning at 05:30 the availability API times out for 4 minutes. The stock reload runs on the same table and the readers wait for it.',
+    story:
+      'availability-api tells the Brightmart store tablets how many units of a SKU a store has, by reading STOCK_LEVEL. At 05:30 stock-reloadFlow loads the counted quantities with one UPDATE on 310,000 rows, which takes about 4 minutes. SQL Server escalates the row locks to a lock on the whole table, and under the default read committed level every read waits for that lock. The tablets show no stock while the reload runs.',
+    app: 'availability-api',
+    flow: {
+      name: 'get-availabilityFlow',
+      steps: [
+        ['src', 'HTTP Listener', 'GET /stores/{storeId}/availability'],
+        ['db', 'Database Select', 'STOCK_LEVEL by store_id, waits for the reload lock'],
+        ['map', 'Transform Message', 'rows to JSON'],
+      ],
+      handler: ['On Error Propagate', 'ANY: HTTP 500'],
+    },
+    failAt: 'db',
+    metrics: [
+      { id: 'timeouts', label: 'Availability calls timed out', start: 70, broken: 4, patched: -20, fixed: -25 },
+      { id: 'waiting', label: 'Sessions waiting on the reload (LCK_M_S)', start: 36, broken: 3, patched: -10, fixed: -12 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', 'get-availabilityFlow: DB:QUERY_EXECUTION The query has timed out, GET /stores/118/availability'],
+        ['WARN', 'Stock_DB pool: 10 of 10 connections busy, 36 sessions waiting for a lock'],
+      ],
+      broken: [
+        ['ERROR', 'get-availabilityFlow: GET /stores/{n}/availability DB:QUERY_EXECUTION The query has timed out after 10 s'],
+        ['INFO', 'stock-reloadFlow: UPDATE STOCK_LEVEL running, {n} rows changed so far'],
+        ['WARN', 'Stock_DB pool: 10 of 10 connections busy'],
+      ],
+      patched: [['INFO', 'get-availabilityFlow: GET /stores/{n}/availability 200 in 18 ms (reload paused)']],
+      fixed: [['INFO', 'get-availabilityFlow: GET /stores/{n}/availability 200 in 21 ms, reload running']],
+    },
+    evidence: [
+      {
+        title: 'sys.dm_exec_requests during the reload',
+        text: 'session  status     wait_type  wait_ms  blocking_session  command\n77       running    -          241000   0                 UPDATE (stock-reloadFlow)\n90       suspended  LCK_M_S    9800     77                SELECT (availability-api)\n91       suspended  LCK_M_S    9400     77                SELECT (availability-api)\n... 34 more sessions waiting on session 77',
+      },
+      { title: 'sys.dm_tran_locks for session 77', text: 'resource_type  request_mode  request_status  count\nOBJECT         X            GRANT           1     (lock escalation from 310,000 row locks)\n\nThe reload holds an exclusive lock on dbo.STOCK_LEVEL for the whole statement.' },
+      { title: 'The database setting and the statements', text: RCSI_BEFORE },
+    ],
+    quick: {
+      options: [
+        { label: 'Pause the stock-reload scheduler and run the reload after 22:00', ok: true, note: 'With no big UPDATE during the morning there is no lock to wait for, so the tablets answer again. The reload only moves: any other big update on the table in the day blocks the readers again.', log: [['INFO', 'Runtime Manager: stock-reloadFlow scheduler stopped'], ['INFO', 'get-availabilityFlow: GET /stores/118/availability 200 in 18 ms']] },
+        { label: 'KILL the reload session 77', ok: false, note: 'SQL Server rolls the 4 minutes of work back, and the rollback holds the lock almost as long. The readers wait anyway, stock stays old, and the reload starts again on its next run.', log: [['WARN', 'DBA: KILL 77, rollback in progress, 62% complete'], ['ERROR', 'get-availabilityFlow: DB:QUERY_EXECUTION The query has timed out']] },
+        { label: 'Restart availability-api', ok: false, note: 'The new connections wait for the same lock, so nothing changes.', log: [['INFO', 'Application restarted'], ['ERROR', 'get-availabilityFlow: DB:QUERY_EXECUTION The query has timed out']] },
+      ],
+      relapse: 9,
+      back: [['INFO', 'Month end: second stock load started at 11:00 on STOCK_LEVEL'], ['ERROR', 'get-availabilityFlow: DB:QUERY_EXECUTION The query has timed out after 10 s']],
+    },
+    permanent: {
+      file: 'db/migrations/V57__stock_read_committed_snapshot.sql',
+      where: 'Database project: a new migration script for the STOCK database',
+      lang: 'sql',
+      before: RCSI_BEFORE,
+      options: [
+        {
+          label: 'Turn on READ_COMMITTED_SNAPSHOT for the STOCK database',
+          ok: true,
+          note: 'Readers now see the last committed version of each row from the version store, in place of waiting for the lock. The reload can run for 4 minutes and the tablets still answer, with the quantities from before the reload until it commits. No change in the Mule flow is needed. The version store uses tempdb, so check its size, and run the ALTER in a quiet window: it needs the database to itself for a moment.',
+          after: `${RCSI_BEFORE}
+
+-- V57: readers use row versions, writers do not block them
+ALTER DATABASE STOCK SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE;`,
+        },
+        {
+          label: 'Add WITH (NOLOCK) to the select of availability-api',
+          ok: false,
+          note: 'The read no longer waits, but it also reads rows in the middle of the update and can skip or repeat rows. A tablet can show a quantity that was never committed.',
+          after: `${RCSI_BEFORE}
+
+-- availability-api select changed to:
+-- SELECT sku, qty_available FROM dbo.STOCK_LEVEL WITH (NOLOCK) WHERE store_id = @P0`,
+        },
+        {
+          label: 'Turn on ALLOW_SNAPSHOT_ISOLATION only',
+          ok: false,
+          note: 'It allows snapshot transactions, but each session must ask for them. The Mule select still runs under read committed with locks, so the readers keep waiting.',
+          after: `${RCSI_BEFORE}
+
+ALTER DATABASE STOCK SET ALLOW_SNAPSHOT_ISOLATION ON;`,
+        },
+        {
+          label: 'Set transactionIsolation="SERIALIZABLE" on the connection of availability-api',
+          ok: false,
+          note: 'Serializable takes more locks, not fewer. The readers wait for the reload all the same and now also block the writers.',
+          after: `${RCSI_BEFORE}
+
+-- global.xml: <db:mssql-connection ... transactionIsolation="SERIALIZABLE"/>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'stock-reloadFlow: 05:30 reload started, UPDATE on 310,000 rows'],
+      ['DEBUG', 'get-availabilityFlow: GET /stores/118/availability read the committed row version, no lock wait'],
+      ['INFO', 'get-availabilityFlow: 4 minutes of reload, 0 timeouts, p95 24 ms'],
+    ],
+    cause: 'The reload updates 310,000 rows in one statement, and SQL Server escalates the row locks to an exclusive lock on the whole table. Under the default read committed level a reader must wait for that lock, so every availability call waits for the 4 minutes of the reload and times out after 10 seconds.',
+    runbook: {
+      quick: 'Pause the reload (or run it outside opening hours) so no exclusive lock is held while the readers work.',
+      permanent: 'Enable READ_COMMITTED_SNAPSHOT on the database in a migration, in a quiet window, and size tempdb for the version store. Also keep big updates in chunks of a few thousand rows, so they escalate less.',
+      where: ['db/migrations: a new script V57 for the STOCK database', 'SQL Server: sys.dm_exec_requests (blocking_session_id) and sys.dm_tran_locks', 'src/main/mule/stock-reload.xml: the size of each update'],
+      prevent: ['Alert on sessions waiting on LCK_M_S for more than 10 seconds', 'Design rule: a table read by an API and loaded in bulk uses row versioning, not hints']
+    },
+  },
+
+  {
+    id: 'sqlserver-row-by-row-insert',
+    title: 'The daily sales load inserts one row at a time',
+    severity: 'P2',
+    error: 'No error: the load finishes at 08:10, after the stores open at 07:00',
+    symptom: 'The sales load of 2.4 million rows takes 6 hours. The morning sales report is empty or half full when the stores open.',
+    story:
+      'Brightmart stores send the day sales in one CSV file of 2.4 million rows, and sales-load puts them in SALES_STG at 02:00. The flow reads the file and, in a For Each, runs one Database Insert per row. Each insert is its own transaction and costs a round trip of about 9 ms. When the file had 400,000 rows the load took 1 hour. At 2.4 million rows it takes 6 hours and the report at 07:00 reads a half loaded table.',
+    app: 'sales-load',
+    flow: {
+      name: 'sales-loadFlow',
+      steps: [
+        ['src', 'Scheduler', 'cron 02:00'],
+        ['read', 'File Read', '/in/sales_daily.csv'],
+        ['map', 'Transform Message', 'CSV to Java, all rows in memory'],
+        ['db', 'Database Insert', 'one row per call inside For Each'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Scheduler', 'cron 02:00'],
+        ['read', 'File Read', '/in/sales_daily.csv'],
+        ['map', 'Transform Message', 'CSV streamed, not held in memory'],
+        ['db', 'Database Bulk insert', '1000 rows per call, one transaction each'],
+      ],
+    },
+    failAt: 'db',
+    metrics: [
+      { id: 'loaded', label: 'Rows loaded (thousands)', start: 300, broken: 20, patched: 60, fixed: 400, max: 2400 },
+      { id: 'late', label: 'Minutes after the 07:00 opening', start: 20, broken: 2, patched: -4, fixed: -8 },
+    ],
+    logs: {
+      start: [
+        ['WARN', 'sales-loadFlow: 2,400,000 rows read, For Each running for 5 h 41 min, 300000 rows inserted'],
+        ['WARN', 'Reports: SALES_STG has 1,820,000 of 2,400,000 rows at 07:00'],
+      ],
+      broken: [
+        ['INFO', 'sales-loadFlow: row {n} inserted into SALES_STG in 9 ms'],
+        ['WARN', 'sales-loadFlow: the load is at 61%, 07:00 is past'],
+        ['INFO', 'sales-loadFlow: row {n} inserted into SALES_STG in 8 ms'],
+      ],
+      patched: [['INFO', 'sales-loadFlow: started at 22:00, row {n} inserted (6 hours, ends before 07:00)']],
+      fixed: [['INFO', 'sales-loadFlow: batch {n} of 1000 rows stored in one transaction in 70 ms']],
+    },
+    evidence: [
+      {
+        title: 'Anypoint Monitoring and SQL Server wait statistics during the load',
+        text: 'Database Insert median time      9 ms     (2.4 million calls)\nSQL Server CPU                   4%\nTop wait type                    WRITELOG (one log flush for each insert)\nMule worker CPU                  6%, heap 71%\n\nNeither side is busy. The load waits for 2.4 million round trips and 2.4 million commits.',
+      },
+      { title: 'Load history', text: 'month   rows       duration\nJune    400,000    1 h 05 min\nSept    1,300,000  3 h 10 min\nDec     2,400,000  6 h 08 min\n\nThe time grows in step with the rows.' },
+      { title: 'The flow in sales-load.xml', text: LOAD_BEFORE },
+    ],
+    quick: {
+      options: [
+        { label: 'Start the load at 22:00 instead of 02:00, from the cron property', ok: true, note: 'The 6 hours now end before 07:00, so the report is full when the stores open. The load is still one row at a time: when the file grows past 3 million rows it overruns again.', log: [['INFO', 'Runtime Manager: sales.load.cron = 0 0 22 * * ?, application restarted']] },
+        { label: 'Raise maxPoolSize from 10 to 40', ok: false, note: 'The For Each uses one connection at a time, so a larger pool is never used. The load takes the same 6 hours.', log: [['INFO', 'Sales_DB pool: 1 of 40 connections busy']] },
+        { label: 'Move sales-load to a worker with 4 vCores', ok: false, note: 'The worker is at 6% CPU. The time is spent waiting for the database round trips, so a bigger worker does not change it.', log: [['INFO', 'Scaling sales-load to 4 vCores'], ['WARN', 'sales-loadFlow: row {n} inserted in 9 ms']] },
+      ],
+      relapse: 10,
+      back: [['INFO', 'sales-loadFlow: the file now has 3,100,000 rows'], ['WARN', 'sales-loadFlow: the load ends at 07:50, after the opening']],
+    },
+    permanent: {
+      file: 'src/main/mule/sales-load.xml',
+      where: 'Anypoint Studio: the transform and the For Each of sales-loadFlow',
+      lang: 'xml',
+      before: LOAD_BEFORE,
+      options: [
+        {
+          label: 'Stream the CSV and bulk insert it in chunks of 1000 rows, one transaction per chunk',
+          ok: true,
+          note: 'A bulk insert sends 1000 rows in one round trip and commits once, so the load needs 2,400 calls in place of 2.4 million, and the time goes from 6 hours to a few minutes. Streaming keeps one chunk in memory, not the whole file. A failed chunk rolls back as a unit and the error shows which chunk, so a rerun is clear. If the file must be loaded all or nothing, load into SALES_STG and swap the table after.',
+          after: `<flow name="sales-loadFlow">
+  <scheduler>
+    <scheduling-strategy><cron expression="\${sales.load.cron}"/></scheduling-strategy>
+  </scheduler>
+  <file:read config-ref="Share_File" path="/in/sales_daily.csv"/>
+  <ee:transform>
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+input payload application/csv streaming=true
+output application/java
+---
+payload]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+  <foreach batchSize="1000">
+    <try transactionalAction="ALWAYS_BEGIN" transactionType="LOCAL">
+      <db:bulk-insert config-ref="Sales_DB">
+        <db:sql>INSERT INTO SALES_STG (store_id, sku, qty, sold_at)
+VALUES (:store_id, :sku, :qty, :sold_at)</db:sql>
+        <db:bulk-input-parameters>#[payload]</db:bulk-input-parameters>
+      </db:bulk-insert>
+    </try>
+  </foreach>
+</flow>`,
+        },
+        {
+          label: 'Load all 2.4 million rows with one Database Bulk insert and no For Each',
+          ok: false,
+          note: 'The whole file is held in memory as Java objects and the worker runs out of heap. It also becomes one huge transaction that fills the transaction log, and one bad row rolls back the 2.4 million.',
+          after: `<flow name="sales-loadFlow">
+  <scheduler>
+    <scheduling-strategy><cron expression="0 0 2 * * ?"/></scheduling-strategy>
+  </scheduler>
+  <file:read config-ref="Share_File" path="/in/sales_daily.csv"/>
+  <ee:transform doc:name="CSV to Java"/>
+  <db:bulk-insert config-ref="Sales_DB">
+    <db:sql>INSERT INTO SALES_STG (store_id, sku, qty, sold_at)
+VALUES (:store_id, :sku, :qty, :sold_at)</db:sql>
+    <db:bulk-input-parameters>#[payload]</db:bulk-input-parameters>
+  </db:bulk-insert>
+</flow>`,
+        },
+        {
+          label: 'Put each Database Insert in an Async scope so rows go in parallel',
+          ok: false,
+          note: 'Async starts 2.4 million tasks with no limit and no error handling: failures are lost, the pool of 10 is the bottleneck, and the worker runs out of threads or memory long before the end.',
+          after: LOAD_BEFORE.replace('    <db:insert', '    <async>\n    <db:insert').replace('</db:insert>', '</db:insert>\n    </async>'),
+        },
+        {
+          label: 'Run two instances of sales-load, one on each replica, on the same file',
+          ok: false,
+          note: 'Both replicas read the same file and insert the same rows, so SALES_STG gets every row twice. The report doubles its sales, and each instance is still row by row.',
+          after: LOAD_BEFORE.replace('<cron expression="0 0 2 * * ?"/>', '<cron expression="0 0 2 * * ?"/>\n    <!-- deployed with 2 replicas, each runs this flow -->'),
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'sales-loadFlow: file sales_daily.csv, 2,400,000 rows, streaming'],
+      ['DEBUG', 'sales-loadFlow: batch 1200 of 2400 stored, heap 38%, WRITELOG waits down 99%'],
+      ['INFO', 'sales-loadFlow: all 2,400 batches stored in 6 minutes, ready long before 07:00'],
+    ],
+    cause: 'The For Each sends one INSERT per row, and each one is its own round trip and its own commit. With 2.4 million rows at 9 ms the load takes 6 hours, because the time grows with the row count and is spent waiting for the database, not working. The load now ends after the stores open.',
+    runbook: {
+      quick: 'Start the load earlier (from a property) so it ends before the report runs, and plan the real fix before the file grows again.',
+      permanent: 'Read the file as a stream and use a Database Bulk insert in chunks (For Each with batchSize of 500 to 5000), each chunk in its own local transaction. Move the chunk size and the cron to properties.',
+      where: ['src/main/mule/sales-load.xml: the transform and the For Each of sales-loadFlow', 'src/main/resources/config-prod.yaml: sales.load.cron', 'SQL Server: wait statistics (WRITELOG) during the load'],
+      prevent: ['Rule: no Database Insert inside a For Each for more than a few hundred rows', 'Alert when a load runs for more than 70% of its time window']
     },
   },
 ]

@@ -903,4 +903,627 @@ payload]]></ee:set-payload>
       prevent: ['Reconcile the count in POD_INDEX with the blob count of the day and alert on a difference', 'Test every listing against a folder with more than one page'],
     },
   },
+
+  {
+    id: 'blob-lease-stuck',
+    title: 'A lease taken for the update is never released',
+    severity: 'P2',
+    error: 'HTTP:CONFLICT: HTTP PUT on resource /snapshots/stock/current.json?comp=lease failed: conflict (409), LeaseAlreadyPresent',
+    symptom: 'The stock snapshot stopped updating at 14:09. Every run since then fails to take the lease and the shops read stock that gets older each minute.',
+    story:
+      'The Brightmart shop pages read snapshots/stock/current.json to show what is on the shelf. stock-blob-publish rewrites it every 10 minutes. To keep a second writer out while it writes, the flow takes a lease on the blob with an infinite duration, writes the JSON and releases the lease. At 14:09 the write timed out after 30 seconds, the error went straight to the handler and the release step never ran. The blob is still locked, and every run since fails on the lease.',
+    app: 'stock-blob-publish',
+    flow: {
+      name: 'stock-publishFlow',
+      steps: [
+        ['src', 'Scheduler', 'every 10 minutes'],
+        ['db', 'Database Select', 'STOCK_LEVEL, current rows'],
+        ['lease', 'HTTP Request', 'Lease Blob, acquire, duration -1 (infinite)'],
+        ['put', 'HTTP Request', 'Put Blob with the lease id, 30 s timeout'],
+        ['rel', 'HTTP Request', 'Lease Blob, release, only when the write worked'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Scheduler', 'every 10 minutes'],
+        ['db', 'Database Select', 'STOCK_LEVEL, current rows'],
+        ['lease', 'HTTP Request', 'Lease Blob, acquire, duration 60 seconds'],
+        ['put', 'HTTP Request', 'Put Blob with the lease id, 30 s timeout'],
+        ['rel', 'HTTP Request', 'Lease Blob, release, on success and in the error handler'],
+      ],
+    },
+    failAt: 'lease',
+    metrics: [
+      { id: 'age', label: 'Minutes since stock/current.json was written', start: 35, broken: 1, patched: -4, fixed: -6 },
+      { id: 'failed', label: 'Runs refused on the lease', start: 3, broken: 0.25, patched: 0, fixed: 0 },
+      { id: 'written', label: 'Stock snapshots written today', start: 52, broken: 0, patched: 0.5, fixed: 1 },
+    ],
+    logs: {
+      start: [['ERROR', 'stock-publishFlow: HTTP:CONFLICT 409 LeaseAlreadyPresent on stock/current.json?comp=lease, There is already a lease on the blob']],
+      broken: [
+        ['INFO', 'stock-publishFlow: run {n}, acquiring a lease on stock/current.json, duration -1'],
+        ['ERROR', 'stock-publishFlow: HTTP:CONFLICT 409 LeaseAlreadyPresent, There is already a lease on the blob'],
+        ['WARN', 'stock-publishFlow: stock/current.json not updated, the last write was at 14:08'],
+      ],
+      patched: [['INFO', 'stock-publishFlow: run {n}, lease acquired, stock/current.json written, 201 Created, lease released']],
+      fixed: [['INFO', 'stock-publishFlow: run {n}, lease of 60 s acquired, 201 Created, lease released']],
+    },
+    evidence: [
+      { title: 'Blob properties of snapshots/stock/current.json', text: 'Lease status    Locked\nLease state     Leased\nLease duration  Infinite\nLast modified   14:08:52' },
+      { title: 'The log around 14:09', text: '14:09:02 Put Blob stock/current.json, HTTP:TIMEOUT after 30000 ms\n14:09:02 On Error Propagate: error logged, flow ended (the release step is after the write)\n14:19:00 acquire lease: 409 LeaseAlreadyPresent\n14:29:00 acquire lease: 409 LeaseAlreadyPresent' },
+      { title: 'The lease request in stock-publish.xml', text: '<http:headers>#[{ \'x-ms-lease-action\': \'acquire\',\n    \'x-ms-lease-duration\': \'-1\' }]</http:headers>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Break the lease with az storage blob lease break, so the next run can take it', ok: true, note: 'The blob is free and the next run writes the new snapshot. The flow still takes an infinite lease and releases it only after a good write, so the next failed write locks the blob again.', log: [['INFO', 'az storage blob lease break: stock/current.json, lease state Broken'], ['INFO', 'stock-publishFlow: the next run takes a new lease']] },
+        { label: 'Delete stock/current.json so the next run creates it again', ok: false, note: 'A delete without the lease id is refused while the lease is held. Even if it went through, the shop pages would get 404 until the next run.', log: [['ERROR', 'az storage blob delete: 412 LeaseIdMissing, There is currently a lease on the blob and no lease ID was specified']] },
+        { label: 'Restart the application', ok: false, note: 'The lease lives on the blob in Azure, not in the app. The first run after the restart gets the same 409.', log: [['INFO', 'Application restarted'], ['ERROR', 'stock-publishFlow: HTTP:CONFLICT 409 LeaseAlreadyPresent']] },
+      ],
+      relapse: 8,
+      back: [['WARN', 'stock-publishFlow: run {n}, Put Blob HTTP:TIMEOUT, the lease was not released'], ['ERROR', 'stock-publishFlow: HTTP:CONFLICT 409 LeaseAlreadyPresent, the blob is locked again']],
+    },
+    permanent: {
+      file: 'src/main/mule/stock-publish.xml',
+      where: 'Anypoint Studio: the lease, the Put Blob and the release in stock-publishFlow',
+      lang: 'xml',
+      before: `<set-variable variableName="snapshot" value="#[payload]"/>
+<http:request config-ref="Blob_API" method="PUT"
+    path="/snapshots/stock/current.json">
+  <http:query-params>#[{ comp: 'lease' }]</http:query-params>
+  <http:headers>#[{ 'x-ms-lease-action': 'acquire',
+      'x-ms-lease-duration': '-1' }]</http:headers>
+</http:request>
+<set-variable variableName="leaseId"
+    value="#[attributes.headers.'x-ms-lease-id']"/>
+<http:request config-ref="Blob_API" method="PUT"
+    path="/snapshots/stock/current.json" responseTimeout="30000">
+  <http:headers>#[{ 'x-ms-blob-type': 'BlockBlob',
+      'x-ms-lease-id': vars.leaseId }]</http:headers>
+  <http:body>#[vars.snapshot]</http:body>
+</http:request>
+<http:request config-ref="Blob_API" method="PUT"
+    path="/snapshots/stock/current.json">
+  <http:query-params>#[{ comp: 'lease' }]</http:query-params>
+  <http:headers>#[{ 'x-ms-lease-action': 'release',
+      'x-ms-lease-id': vars.leaseId }]</http:headers>
+</http:request>`,
+      options: [
+        {
+          label: 'Take a 60 second lease, and release it after the write and in the error handler',
+          ok: true,
+          note: 'A lease of 60 seconds ends by itself even if the worker dies between the acquire and the release, and 60 seconds covers the 30 second write. The error handler releases the lease at once on a failed write, then lets the error go on so the run is still reported as failed. The next run finds the blob free.',
+          after: `<set-variable variableName="snapshot" value="#[payload]"/>
+<http:request config-ref="Blob_API" method="PUT"
+    path="/snapshots/stock/current.json">
+  <http:query-params>#[{ comp: 'lease' }]</http:query-params>
+  <http:headers>#[{ 'x-ms-lease-action': 'acquire',
+      'x-ms-lease-duration': '60' }]</http:headers>
+</http:request>
+<set-variable variableName="leaseId"
+    value="#[attributes.headers.'x-ms-lease-id']"/>
+<try>
+  <http:request config-ref="Blob_API" method="PUT"
+      path="/snapshots/stock/current.json" responseTimeout="30000">
+    <http:headers>#[{ 'x-ms-blob-type': 'BlockBlob',
+        'x-ms-lease-id': vars.leaseId }]</http:headers>
+    <http:body>#[vars.snapshot]</http:body>
+  </http:request>
+  <error-handler>
+    <on-error-propagate>
+      <http:request config-ref="Blob_API" method="PUT"
+          path="/snapshots/stock/current.json">
+        <http:query-params>#[{ comp: 'lease' }]</http:query-params>
+        <http:headers>#[{ 'x-ms-lease-action': 'release',
+            'x-ms-lease-id': vars.leaseId }]</http:headers>
+      </http:request>
+    </on-error-propagate>
+  </error-handler>
+</try>
+<http:request config-ref="Blob_API" method="PUT"
+    path="/snapshots/stock/current.json">
+  <http:query-params>#[{ comp: 'lease' }]</http:query-params>
+  <http:headers>#[{ 'x-ms-lease-action': 'release',
+      'x-ms-lease-id': vars.leaseId }]</http:headers>
+</http:request>`,
+        },
+        {
+          label: 'Keep the infinite lease and release it in the error handler',
+          ok: false,
+          note: 'This covers a timeout, but not a worker that restarts or is killed between the acquire and the release. The error handler never runs then, and an infinite lease stays on the blob until someone breaks it by hand.',
+          after: `<set-variable variableName="snapshot" value="#[payload]"/>
+<http:request config-ref="Blob_API" method="PUT"
+    path="/snapshots/stock/current.json">
+  <http:query-params>#[{ comp: 'lease' }]</http:query-params>
+  <http:headers>#[{ 'x-ms-lease-action': 'acquire',
+      'x-ms-lease-duration': '-1' }]</http:headers>
+</http:request>
+<set-variable variableName="leaseId"
+    value="#[attributes.headers.'x-ms-lease-id']"/>
+<try>
+  <http:request config-ref="Blob_API" method="PUT"
+      path="/snapshots/stock/current.json" responseTimeout="30000">
+    <http:headers>#[{ 'x-ms-blob-type': 'BlockBlob',
+        'x-ms-lease-id': vars.leaseId }]</http:headers>
+    <http:body>#[vars.snapshot]</http:body>
+  </http:request>
+  <error-handler>
+    <on-error-propagate>
+      <http:request config-ref="Blob_API" method="PUT"
+          path="/snapshots/stock/current.json">
+        <http:query-params>#[{ comp: 'lease' }]</http:query-params>
+        <http:headers>#[{ 'x-ms-lease-action': 'release',
+            'x-ms-lease-id': vars.leaseId }]</http:headers>
+      </http:request>
+    </on-error-propagate>
+  </error-handler>
+</try>
+<http:request config-ref="Blob_API" method="PUT"
+    path="/snapshots/stock/current.json">
+  <http:query-params>#[{ comp: 'lease' }]</http:query-params>
+  <http:headers>#[{ 'x-ms-lease-action': 'release',
+      'x-ms-lease-id': vars.leaseId }]</http:headers>
+</http:request>`,
+        },
+        {
+          label: 'Drop the lease and write the blob with no lock at all',
+          ok: false,
+          note: 'The 409 is gone, but so is the protection. The nightly rebuild job also writes this blob, and now whichever write lands last wins with no warning, so an older snapshot can replace a newer one.',
+          after: `<http:request config-ref="Blob_API" method="PUT"
+    path="/snapshots/stock/current.json" responseTimeout="30000">
+  <http:headers>#[{ 'x-ms-blob-type': 'BlockBlob' }]</http:headers>
+  <http:body>#[payload]</http:body>
+</http:request>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'stock-publishFlow: run {n}, lease of 60 s acquired on stock/current.json'],
+      ['WARN', 'stock-publishFlow: Put Blob HTTP:TIMEOUT after 30000 ms'],
+      ['INFO', 'stock-publishFlow: error handler released the lease, the blob is unlocked, the run is reported as failed'],
+      ['INFO', 'stock-publishFlow: next run, lease acquired, stock/current.json written, 201 Created'],
+    ],
+    cause: 'The flow takes a lease with an infinite duration and releases it as the last step. When the write fails, the error goes straight to the handler and the release step is skipped, so the lease stays on the blob for ever. Every later run then fails with LeaseAlreadyPresent and the snapshot gets older.',
+    runbook: {
+      quick: 'Break the lease on the blob with the Azure CLI so the next run can take it, and check that the new snapshot is written.',
+      permanent: 'Take a lease with a finite duration (15 to 60 seconds), pass its id on the write, and release it in the error handler as well as after the write. A finite lease frees the blob by itself even when the worker dies.',
+      where: ['src/main/mule/stock-publish.xml: the acquire, the write and the release of stock-publishFlow'],
+      prevent: ['Never use an infinite lease from a flow that can fail between the acquire and the release', 'Alert when stock/current.json is older than three schedule cycles'],
+    },
+  },
+
+  {
+    id: 'blob-event-duplicates',
+    title: 'The same blob created event arrives twice and the manifest is loaded twice',
+    severity: 'P2',
+    error: 'No error: Event Grid delivered the same BlobCreated event twice and both were loaded',
+    symptom: 'Some manifests show every line twice in MANIFEST_LINE. The Event Grid log shows two deliveries of one event for each of them.',
+    story:
+      'Bayline Carriers uploads a shipment manifest to the manifests container. Event Grid posts a BlobCreated event to the HTTP listener of manifest-blob-loader, which downloads the CSV and bulk inserts the lines into Oracle. Event Grid delivers at least once and expects an answer in 30 seconds. A large manifest takes 40 seconds to load, so the answer comes late, Event Grid sends the event again, and the second delivery loads the same manifest while the first is still running.',
+    app: 'manifest-blob-loader',
+    flow: {
+      name: 'manifest-eventFlow',
+      steps: [
+        ['src', 'HTTP Listener', 'POST /events/blob-created, from Event Grid'],
+        ['get', 'Azure Storage Download blob', 'manifests/{blob from the event}'],
+        ['map', 'Transform Message', 'CSV to Java, one row a line'],
+        ['db', 'Database Bulk insert', 'MANIFEST_LINE, answer sent after the insert'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'HTTP Listener', 'POST /events/blob-created, from Event Grid'],
+        ['idem', 'Idempotent Message Validator', 'key: the event id, persistent object store'],
+        ['get', 'Azure Storage Download blob', 'manifests/{blob from the event}'],
+        ['map', 'Transform Message', 'CSV to Java, one row a line'],
+        ['db', 'Database Bulk insert', 'MANIFEST_LINE, a repeated event is answered 200 and ignored'],
+      ],
+    },
+    failAt: 'db',
+    metrics: [
+      { id: 'dup', label: 'Duplicate rows in MANIFEST_LINE', start: 1600, broken: 60, patched: -250, fixed: -100 },
+      { id: 'twice', label: 'Manifests loaded twice', start: 4, broken: 0.25, patched: 0, fixed: 0 },
+      { id: 'ignored', label: 'Repeated events ignored', start: 0, broken: 0, patched: 0, fixed: 0, retest: 1 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'manifest-eventFlow: event 7c1e0a52 for manifests/man_20261102_04.csv, loaded 410 lines in 40 s'],
+        ['INFO', 'manifest-eventFlow: event 7c1e0a52 for manifests/man_20261102_04.csv, loaded 410 lines in 38 s'],
+      ],
+      broken: [
+        ['INFO', 'manifest-eventFlow: event {id} for manifests/man_20261102_{n}.csv, loading'],
+        ['WARN', 'manifest-eventFlow: event {id} received again, the first delivery is still loading'],
+        ['INFO', 'manifest-eventFlow: event {id} loaded 410 lines, the same manifest is now in MANIFEST_LINE twice'],
+      ],
+      patched: [['INFO', 'Oracle: DELETE of repeated rows in MANIFEST_LINE done, 410 rows removed for man_20261102_{n}.csv']],
+      fixed: [['INFO', 'manifest-eventFlow: event {id}, manifest loaded once, 410 lines']],
+    },
+    evidence: [
+      { title: 'Event Grid delivery log', text: 'id 7c1e0a52  attempt 1  14:02:11  timeout after 30 s\nid 7c1e0a52  attempt 2  14:02:41  200 OK after 38 s\nBoth attempts reached the app.' },
+      { title: 'SELECT manifest_id, line_no, COUNT(*) FROM MANIFEST_LINE GROUP BY manifest_id, line_no HAVING COUNT(*) > 1', text: 'man_20261102_04.csv   1   2\nman_20261102_04.csv   2   2\nman_20261102_04.csv   3   2\n... 410 lines, each twice' },
+      { title: 'The listener flow in manifest-loader.xml', text: '<http:listener config-ref="Events_Listener" path="/events/blob-created"/>\n<!-- no check that this event id was handled before -->' },
+    ],
+    quick: {
+      options: [
+        { label: 'Delete the repeated rows of the affected manifests in Oracle with a ROW_NUMBER query', ok: true, note: 'The reports show the right counts again. Event Grid still sends an event twice whenever a load runs past 30 seconds, so the rows double again with the next large manifest.', log: [['INFO', 'Oracle: DELETE FROM MANIFEST_LINE, rows with ROW_NUMBER() greater than 1, 1600 rows removed']] },
+        { label: 'Replay the failed events from the Event Grid dead letter container', ok: false, note: 'Nothing failed. Both deliveries worked, so there is nothing in the dead letter container, and a replay would load more copies.', log: [['INFO', 'Event Grid: dead letter container is empty']] },
+        { label: 'Restart the application', ok: false, note: 'It changes nothing. The next large manifest runs past 30 seconds again and its event is sent again.', log: [['INFO', 'Application restarted']] },
+      ],
+      relapse: 8,
+      back: [['INFO', 'manifest-eventFlow: event {id} for manifests/man_20261103_09.csv, 52 s to load'], ['WARN', 'manifest-eventFlow: event {id} received again, MANIFEST_LINE has the manifest twice']],
+    },
+    permanent: {
+      file: 'src/main/mule/manifest-loader.xml',
+      where: 'Anypoint Studio: the start of manifest-eventFlow and the error handler of the flow',
+      lang: 'xml',
+      before: `<flow name="manifest-eventFlow">
+  <http:listener config-ref="Events_Listener" path="/events/blob-created"/>
+  <set-variable variableName="blobName"
+      value="#[last(payload[0].subject splitBy '/')]"/>
+  <azure-storage:download-blob config-ref="Blob_Storage">
+    <azure-storage:blob container="manifests" fileName="#[vars.blobName]"/>
+  </azure-storage:download-blob>
+  <ee:transform>
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty as Number }]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+  <db:bulk-insert config-ref="Ops_DB">
+    <db:sql>INSERT INTO MANIFEST_LINE VALUES (:manifestId, :lineNo, :sku, :qty)</db:sql>
+  </db:bulk-insert>
+</flow>`,
+      options: [
+        {
+          label: 'Check the event id with an Idempotent Message Validator on a persistent object store, and answer 200 to a repeat',
+          ok: true,
+          note: 'The validator records the event id before the load starts, so the second delivery is rejected at once even while the first is still running. The persistent store keeps the ids over a restart and is shared by all workers, and the TTL clears old ids. The DUPLICATE_MESSAGE handler answers 200, so Event Grid stops sending the event.',
+          after: `<os:object-store name="Event_Store" persistent="true"
+    entryTtl="1" entryTtlUnit="DAYS"
+    expirationInterval="1" expirationIntervalUnit="HOURS"/>
+<flow name="manifest-eventFlow">
+  <http:listener config-ref="Events_Listener" path="/events/blob-created"/>
+  <idempotent-message-validator idExpression="#[payload[0].id]"
+      objectStore="Event_Store"/>
+  <set-variable variableName="blobName"
+      value="#[last(payload[0].subject splitBy '/')]"/>
+  <azure-storage:download-blob config-ref="Blob_Storage">
+    <azure-storage:blob container="manifests" fileName="#[vars.blobName]"/>
+  </azure-storage:download-blob>
+  <ee:transform>
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty as Number }]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+  <db:bulk-insert config-ref="Ops_DB">
+    <db:sql>INSERT INTO MANIFEST_LINE VALUES (:manifestId, :lineNo, :sku, :qty)</db:sql>
+  </db:bulk-insert>
+  <error-handler>
+    <on-error-continue type="DUPLICATE_MESSAGE">
+      <logger level="WARN" message="Repeated event ignored"/>
+      <set-payload value="#['duplicate ignored']"/>
+    </on-error-continue>
+  </error-handler>
+</flow>`,
+        },
+        {
+          label: 'Use the validator with its default in-memory store',
+          ok: false,
+          note: 'The ids live in the memory of one worker. A second worker has its own empty store and loads the repeat, and a restart forgets every id. A repeat also gets a 500 with no handler, so Event Grid keeps sending it.',
+          after: `<flow name="manifest-eventFlow">
+  <http:listener config-ref="Events_Listener" path="/events/blob-created"/>
+  <idempotent-message-validator idExpression="#[payload[0].id]"/>
+  <set-variable variableName="blobName"
+      value="#[last(payload[0].subject splitBy '/')]"/>
+  <azure-storage:download-blob config-ref="Blob_Storage">
+    <azure-storage:blob container="manifests" fileName="#[vars.blobName]"/>
+  </azure-storage:download-blob>
+  <ee:transform>
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty as Number }]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+  <db:bulk-insert config-ref="Ops_DB">
+    <db:sql>INSERT INTO MANIFEST_LINE VALUES (:manifestId, :lineNo, :sku, :qty)</db:sql>
+  </db:bulk-insert>
+</flow>`,
+        },
+        {
+          label: 'Select the manifest id from MANIFEST_LINE first and insert only when it is not there',
+          ok: false,
+          note: 'Both deliveries run at the same time, so both selects see no rows and both insert. The check and the insert are two steps with nothing between them, and a repeat that comes late is not the only case that fails.',
+          after: `<flow name="manifest-eventFlow">
+  <http:listener config-ref="Events_Listener" path="/events/blob-created"/>
+  <set-variable variableName="blobName"
+      value="#[last(payload[0].subject splitBy '/')]"/>
+  <db:select config-ref="Ops_DB">
+    <db:sql>SELECT COUNT(*) AS c FROM MANIFEST_LINE WHERE manifest_id = :id</db:sql>
+    <db:input-parameters>#[{ id: vars.blobName }]</db:input-parameters>
+  </db:select>
+  <choice>
+    <when expression="#[payload[0].c == 0]">
+      <azure-storage:download-blob config-ref="Blob_Storage">
+        <azure-storage:blob container="manifests" fileName="#[vars.blobName]"/>
+      </azure-storage:download-blob>
+      <db:bulk-insert config-ref="Ops_DB">
+        <db:sql>INSERT INTO MANIFEST_LINE VALUES (:manifestId, :lineNo, :sku, :qty)</db:sql>
+      </db:bulk-insert>
+    </when>
+  </choice>
+</flow>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'manifest-eventFlow: event 3b90d6e1 for manifests/man_20261103_09.csv, loading'],
+      ['WARN', 'manifest-eventFlow: event 3b90d6e1 delivered again after 30 s, MULE:DUPLICATE_MESSAGE, answered 200'],
+      ['INFO', 'manifest-eventFlow: event 3b90d6e1 loaded 410 lines once, Event Grid delivery complete'],
+    ],
+    cause: 'Event Grid delivers each event at least once and sends it again when the answer takes more than 30 seconds. The flow loads the manifest before it answers and keeps no record of the event ids it has handled, so a slow load gets a second delivery that loads the same lines again.',
+    runbook: {
+      quick: 'Delete the repeated rows of the affected manifests in Oracle and rerun the reports.',
+      permanent: 'Treat every event as a possible repeat. Validate the event id with an Idempotent Message Validator on a persistent object store, and answer 200 on MULE:DUPLICATE_MESSAGE so the delivery is closed. Clean the existing repeated rows once.',
+      where: ['src/main/mule/manifest-loader.xml: the idempotent-message-validator, the object store and the on-error-continue of manifest-eventFlow'],
+      prevent: ['Key a repeat check on the event id, not on the blob name, so a corrected file with the same name is still loaded', 'Add a unique key on manifest_id and line_no in Oracle as a second guard'],
+    },
+  },
+
+  {
+    id: 'blob-copy-then-delete',
+    title: 'The archive move deletes the source before the copy finishes',
+    severity: 'P1',
+    error: 'No error: Copy Blob returned 202 Accepted, the source was deleted, and the archive copy ended with x-ms-copy-status failed',
+    symptom: 'Three supplier catalogs are gone from the intake container, and the archive holds a 0 byte file for each of them.',
+    story:
+      'Brightmart suppliers send product catalogs of 2 to 7 GB to the catalog-in container of the intake account. After loading a catalog, catalog-blob-archive moves it to the vault account: a Copy Blob call, then a delete of the source. The first catalogs were small and the copy was done by the time the delete ran. Copying 6 GB between two accounts runs in the background and takes minutes. The flow deletes the source as soon as it gets 202 Accepted, and the copy then fails with nothing left to read.',
+    app: 'catalog-blob-archive',
+    flow: {
+      name: 'catalog-archiveFlow',
+      steps: [
+        ['src', 'Scheduler', 'every 15 minutes, catalogs loaded and not archived'],
+        ['copy', 'HTTP Request', 'Copy Blob to the vault account, 202 Accepted'],
+        ['del', 'Azure Storage Delete blob', 'the source in catalog-in, right after the 202'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Scheduler', 'every 15 minutes, catalogs loaded and not archived'],
+        ['copy', 'HTTP Request', 'Copy Blob to the vault account, 202 Accepted'],
+        ['poll', 'Until Successful', 'Get Blob Properties until x-ms-copy-status is success'],
+        ['del', 'Azure Storage Delete blob', 'the source, only after the size matches'],
+      ],
+    },
+    failAt: 'del',
+    metrics: [
+      { id: 'lost', label: 'Catalogs gone from intake with a failed archive copy', start: 3, broken: 0.25, patched: 0, fixed: 0 },
+      { id: 'zero', label: '0 byte files in the vault container', start: 3, broken: 0.25, patched: -0.25, fixed: -0.25 },
+      { id: 'archived', label: 'Catalogs safely in the vault', start: 120, broken: 0, patched: 0.5, fixed: 1 },
+    ],
+    logs: {
+      start: [['ERROR', 'catalog-archiveFlow: vault/catalog_20261102_03.zip x-ms-copy-status failed, 0 bytes, source already deleted']],
+      broken: [
+        ['INFO', 'catalog-archiveFlow: Copy Blob catalog_20261102_{n}.zip to the vault account, 202 Accepted, x-ms-copy-status pending'],
+        ['INFO', 'catalog-archiveFlow: Delete blob catalog-in/catalog_20261102_{n}.zip, 202 Accepted'],
+        ['ERROR', 'catalog-archiveFlow: vault copy of catalog_20261102_{n}.zip failed, the source blob does not exist'],
+      ],
+      patched: [['INFO', 'catalog-archiveFlow: catalog_{n}.zip resent by the supplier, kept in catalog-in, copied by hand with the status checked']],
+      fixed: [['INFO', 'catalog-archiveFlow: catalog_{n}.zip copy status success, 6.8 GB, source deleted']],
+    },
+    evidence: [
+      { title: 'Get Blob Properties of vault/catalog_20261102_03.zip', text: 'x-ms-copy-status              failed\nx-ms-copy-status-description  404 The specified blob does not exist\nContent-Length                0' },
+      { title: 'The log at the time of the move', text: '02:10:04 Copy Blob catalog_20261102_03.zip, 6.8 GB, 202 Accepted, x-ms-copy-status pending\n02:10:05 Delete blob catalog-in/catalog_20261102_03.zip, 202 Accepted\n02:10:09 the copy finds no source' },
+      { title: 'The two calls in catalog-archive.xml', text: '<http:request method="PUT" ...>  Copy Blob, uses x-ms-copy-source\n<azure-storage:delete-blob ...>  runs on the next line, no check of the copy' },
+    ],
+    quick: {
+      options: [
+        { label: 'Ask the suppliers to resend the three catalogs, and switch the delete step off until the flow is changed', ok: true, note: 'The catalogs come back into intake and are archived by hand with the copy status checked. The flow still deletes right after the 202, so the next large catalog is lost the same way when the step is switched on again.', log: [['INFO', 'catalog-archiveFlow: delete step disabled in the properties, archive.deleteSource=false'], ['INFO', 'Suppliers: 3 catalogs resent to catalog-in']] },
+        { label: 'Run the archive flow again for the three catalogs', ok: false, note: 'The sources are deleted, so Copy Blob finds nothing to copy and returns 404. The vault keeps its 0 byte files.', log: [['ERROR', 'catalog-archiveFlow: Copy Blob 404 CannotVerifyCopySource, the source blob does not exist']] },
+        { label: 'Restart the application', ok: false, note: 'The catalogs are not in intake any more. The restart only brings the next archive run, which deletes in the same way.', log: [['INFO', 'Application restarted']] },
+      ],
+      relapse: 10,
+      back: [['INFO', 'catalog-archiveFlow: delete step enabled again, Copy Blob catalog_20261110_01.zip, 5.9 GB, 202 Accepted'], ['ERROR', 'catalog-archiveFlow: source deleted, vault copy failed, catalog_20261110_01.zip is lost']],
+    },
+    permanent: {
+      file: 'src/main/mule/catalog-archive.xml',
+      where: 'Anypoint Studio: the Copy Blob request and the Delete blob of catalog-archiveFlow',
+      lang: 'xml',
+      before: `<http:request config-ref="Vault_API" method="PUT"
+    path="#['/catalog-archive/' ++ vars.blobName]">
+  <http:headers>#[{ 'x-ms-copy-source': vars.sourceUrl }]</http:headers>
+</http:request>
+<azure-storage:delete-blob config-ref="Blob_Storage">
+  <azure-storage:blob container="catalog-in" fileName="#[vars.blobName]"/>
+</azure-storage:delete-blob>`,
+      options: [
+        {
+          label: 'Poll the copy status until it is success, check the size, and delete the source after that',
+          ok: true,
+          note: 'Copy Blob only starts the copy. Get Blob Properties returns x-ms-copy-status, which is pending until the bytes are in the vault. Until Successful polls it, and the size check against the source proves the copy is whole. The delete is reached only after both, and a copy that never succeeds leaves the source where it is.',
+          after: `<http:request config-ref="Vault_API" method="PUT"
+    path="#['/catalog-archive/' ++ vars.blobName]">
+  <http:headers>#[{ 'x-ms-copy-source': vars.sourceUrl }]</http:headers>
+</http:request>
+<until-successful maxRetries="360" millisBetweenRetries="10000">
+  <http:request config-ref="Vault_API" method="HEAD"
+      path="#['/catalog-archive/' ++ vars.blobName]"/>
+  <validation:is-true
+      expression="#[attributes.headers.'x-ms-copy-status' == 'success']"
+      message="Copy still running"/>
+</until-successful>
+<validation:is-true
+    expression="#[attributes.headers.'content-length' as Number == vars.sourceSize]"
+    message="Vault copy size does not match the source"/>
+<azure-storage:delete-blob config-ref="Blob_Storage">
+  <azure-storage:blob container="catalog-in" fileName="#[vars.blobName]"/>
+</azure-storage:delete-blob>`,
+        },
+        {
+          label: 'Delete the source only when Copy Blob answers 202',
+          ok: false,
+          note: 'A 202 only says that Azure accepted the request and the copy started. It is the answer for every copy, so the check always passes and the source is deleted while the copy is still pending.',
+          after: `<http:request config-ref="Vault_API" method="PUT"
+    path="#['/catalog-archive/' ++ vars.blobName]">
+  <http:headers>#[{ 'x-ms-copy-source': vars.sourceUrl }]</http:headers>
+</http:request>
+<choice>
+  <when expression="#[attributes.statusCode == 202]">
+    <azure-storage:delete-blob config-ref="Blob_Storage">
+      <azure-storage:blob container="catalog-in" fileName="#[vars.blobName]"/>
+    </azure-storage:delete-blob>
+  </when>
+</choice>`,
+        },
+        {
+          label: 'Wait 2 minutes between the copy and the delete',
+          ok: false,
+          note: 'The wait is a guess. A 6 GB copy between accounts can take longer than 2 minutes on a busy day, and then the source is deleted again while the copy is running. A longer wait only makes the guess safer, never certain.',
+          after: `<http:request config-ref="Vault_API" method="PUT"
+    path="#['/catalog-archive/' ++ vars.blobName]">
+  <http:headers>#[{ 'x-ms-copy-source': vars.sourceUrl }]</http:headers>
+</http:request>
+<java:invoke-static class="java.lang.Thread" method="sleep(long)">
+  <java:args>#[{ arg0: 120000 }]</java:args>
+</java:invoke-static>
+<azure-storage:delete-blob config-ref="Blob_Storage">
+  <azure-storage:blob container="catalog-in" fileName="#[vars.blobName]"/>
+</azure-storage:delete-blob>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'catalog-archiveFlow: Copy Blob catalog_20261110_01.zip, 5.9 GB, 202 Accepted, x-ms-copy-status pending'],
+      ['DEBUG', 'catalog-archiveFlow: poll 14 of 360, x-ms-copy-status pending, 3.1 GB of 5.9 GB'],
+      ['INFO', 'catalog-archiveFlow: x-ms-copy-status success, size 5.9 GB matches the source, source deleted'],
+    ],
+    cause: 'Copy Blob between two accounts is asynchronous: it answers 202 Accepted and copies in the background. The flow treated the 202 as a finished copy and deleted the source on the next line. For a large file the copy was still pending, lost its source and ended as failed with 0 bytes.',
+    runbook: {
+      quick: 'Get the lost catalogs from the suppliers, stop the delete step, and archive by hand with the copy status checked.',
+      permanent: 'Delete the source only after the copy is proven: poll x-ms-copy-status until success, compare the size with the source, then delete. Let a copy that never succeeds fail the run and keep the source.',
+      where: ['src/main/mule/catalog-archive.xml: the until-successful and the validation between the Copy Blob and the delete-blob'],
+      prevent: ['Test every move step with a blob larger than the biggest one the supplier can send', 'Keep soft delete on the intake container as a second safety net, and alert on a 0 byte blob in the vault'],
+    },
+  },
+
+  {
+    id: 'blob-content-type',
+    title: 'Uploaded receipts are stored as octet-stream and the browser saves them',
+    severity: 'P3',
+    error: 'No error: the blob is stored with Content-Type application/octet-stream, so the browser saves the PDF instead of showing it',
+    symptom: 'Customers click a receipt link on the portal and get a file download with no extension in place of the PDF in the tab.',
+    story:
+      'The Brightmart portal links each order to its receipt in the receipts container. receipt-blob-publish makes a PDF per order and uploads it with a Put Blob call. After the last release the links no longer open in the browser tab: Chrome saves a file called 100234 and the phone app shows nothing. The PDF bytes are fine. Azure serves each blob with the Content-Type stored on it, and the flow never sets one.',
+    app: 'receipt-blob-publish',
+    flow: {
+      name: 'receipt-publishFlow',
+      steps: [
+        ['src', 'Scheduler', 'every minute, orders without a receipt'],
+        ['pdf', 'Transform Message', 'order to PDF, application/pdf'],
+        ['put', 'HTTP Request', 'Put Blob, x-ms-blob-type only'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Scheduler', 'every minute, orders without a receipt'],
+        ['pdf', 'Transform Message', 'order to PDF, application/pdf'],
+        ['type', 'Set Variable', 'content type from the file extension'],
+        ['put', 'HTTP Request', 'Put Blob with x-ms-blob-content-type and inline disposition'],
+      ],
+    },
+    failAt: 'put',
+    metrics: [
+      { id: 'wrong', label: 'Receipts stored as octet-stream', start: 3100, broken: 40, patched: -1000, fixed: -500 },
+      { id: 'tickets', label: 'Portal tickets: receipt will not open', start: 22, broken: 1, patched: -2, fixed: -3 },
+    ],
+    logs: {
+      start: [['WARN', 'receipt-publishFlow: portal ticket 4418, the receipt link saves a file in place of showing it']],
+      broken: [
+        ['INFO', 'receipt-publishFlow: PUT /receipts/{n}.pdf, 48 KB, 201 Created'],
+        ['WARN', 'Storage: receipts/{n}.pdf served as application/octet-stream'],
+        ['WARN', 'Portal: receipt {n} downloaded, not displayed'],
+      ],
+      patched: [['INFO', 'az storage blob update: receipts/{n}.pdf content type set to application/pdf']],
+      fixed: [['INFO', 'receipt-publishFlow: PUT /receipts/{n}.pdf, 201 Created, content type application/pdf, inline']],
+    },
+    evidence: [
+      { title: 'Get Blob Properties of receipts/100234.pdf', text: 'Content-Type         application/octet-stream\nContent-Length       49,812\nContent-Disposition  (not set)\nx-ms-blob-type       BlockBlob' },
+      { title: 'Curl against the receipt link', text: 'GET https://brightmart.blob.example.net/receipts/100234.pdf\nHTTP/1.1 200 OK\nContent-Type: application/octet-stream\nThe same blob uploaded in the portal shows Content-Type: application/pdf' },
+      { title: 'The upload in receipt-publish.xml', text: '<http:request config-ref="Blob_API" method="PUT" path="...">\n  <http:headers>#[{ \'x-ms-blob-type\': \'BlockBlob\' }]</http:headers>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Run az storage blob update on the receipts container to set the content type of the 3,100 PDFs', ok: true, note: 'Every stored receipt opens in the tab again. The flow still uploads with no content type, so each new receipt is stored as octet-stream and the tickets start again.', log: [['INFO', 'az storage blob update --content-type application/pdf: 3100 blobs updated']] },
+        { label: 'Clear the cache of the portal and the browser', ok: false, note: 'The cache is not the cause. The server answers with application/octet-stream every time, so a fresh request gets the same header.', log: [['INFO', 'Portal cache cleared'], ['WARN', 'Storage: receipts/100235.pdf served as application/octet-stream']] },
+        { label: 'Restart the application', ok: false, note: 'It changes nothing. The next upload sends the same headers and the blob is stored with the same default type.', log: [['INFO', 'Application restarted']] },
+      ],
+      relapse: 8,
+      back: [['INFO', 'receipt-publishFlow: PUT /receipts/{n}.pdf, 201 Created'], ['WARN', 'Portal: receipt {n} downloaded, not displayed. New receipts are octet-stream again.']],
+    },
+    permanent: {
+      file: 'src/main/mule/receipt-publish.xml',
+      where: 'Anypoint Studio: the headers of the Put Blob request in receipt-publishFlow',
+      lang: 'xml',
+      before: `<http:request config-ref="Blob_API" method="PUT"
+    path="#['/receipts/' ++ vars.orderId ++ '.pdf']">
+  <http:headers>#[{ 'x-ms-blob-type': 'BlockBlob' }]</http:headers>
+  <http:body>#[payload]</http:body>
+</http:request>`,
+      options: [
+        {
+          label: 'Send x-ms-blob-content-type from the file extension, with an inline content disposition',
+          ok: true,
+          note: 'Put Blob stores the type in the x-ms-blob-content-type header as a property of the blob, and Azure returns it on every read. The lookup by extension keeps PDFs, PNGs and CSVs right, with octet-stream only for an unknown extension. x-ms-blob-content-disposition inline asks the browser to show the file.',
+          after: `<set-variable variableName="contentType"
+    value="#[{ pdf: 'application/pdf', png: 'image/png', csv: 'text/csv' }[vars.ext] default 'application/octet-stream']"/>
+<http:request config-ref="Blob_API" method="PUT"
+    path="#['/receipts/' ++ vars.orderId ++ '.' ++ vars.ext]">
+  <http:headers>#[{
+      'x-ms-blob-type': 'BlockBlob',
+      'x-ms-blob-content-type': vars.contentType,
+      'x-ms-blob-content-disposition': 'inline'
+  }]</http:headers>
+  <http:body>#[payload]</http:body>
+</http:request>`,
+        },
+        {
+          label: 'Add a Content-Type request header to the upload',
+          ok: false,
+          note: 'The Content-Type of a Put Blob request describes the body of the request. Azure does not copy it to the blob. The stored type comes from x-ms-blob-content-type, so the blob is still octet-stream.',
+          after: `<http:request config-ref="Blob_API" method="PUT"
+    path="#['/receipts/' ++ vars.orderId ++ '.pdf']">
+  <http:headers>#[{
+      'x-ms-blob-type': 'BlockBlob',
+      'Content-Type': 'application/pdf'
+  }]</http:headers>
+  <http:body>#[payload]</http:body>
+</http:request>`,
+        },
+        {
+          label: 'Add rsct=application/pdf to the SAS link that the portal builds',
+          ok: false,
+          note: 'It overrides the type for links the portal signs. The blobs stay octet-stream, so the phone app, the partners and any direct link still get the wrong type, and every new consumer has to know the trick.',
+          after: `<http:request config-ref="Blob_API" method="PUT"
+    path="#['/receipts/' ++ vars.orderId ++ '.pdf']">
+  <http:headers>#[{ 'x-ms-blob-type': 'BlockBlob' }]</http:headers>
+  <http:body>#[payload]</http:body>
+</http:request>
+<!-- the portal link now ends with &rsct=application/pdf in the SAS -->`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'receipt-publishFlow: PUT /receipts/100301.pdf, x-ms-blob-content-type application/pdf, 201 Created'],
+      ['INFO', 'receipt-publishFlow: PUT /receipts/logo_100301.png, x-ms-blob-content-type image/png, 201 Created'],
+      ['INFO', 'Storage: receipts/100301.pdf served as application/pdf, inline, shown in the tab'],
+    ],
+    cause: 'Put Blob stores the content type from the x-ms-blob-content-type header. The flow sends only x-ms-blob-type, so Azure uses its default, application/octet-stream, and serves every receipt with it. A browser saves a file with that type in place of showing it.',
+    runbook: {
+      quick: 'Set the content type on the stored receipts with az storage blob update so the portal links open again.',
+      permanent: 'Send x-ms-blob-content-type on every upload, taken from the file extension with a safe default, and x-ms-blob-content-disposition inline for files meant to be shown. Backfill the old blobs once.',
+      where: ['src/main/mule/receipt-publish.xml: the headers of the Put Blob request and the contentType variable'],
+      prevent: ['Add a check of the Content-Type of the stored blob to the test of every upload flow', 'Keep the extension to type lookup in one shared flow so every app sends the same types'],
+    },
+  },
 ]
