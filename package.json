@@ -13,7 +13,8 @@
     "check-content": "node scripts/check-content.js",
     "check-flows": "node scripts/check-flows.js",
     "check-undefined": "node scripts/check-undefined.js",
-    "check-failure-sim": "node scripts/check-failure-sim.js"
+    "check-failure-sim": "node scripts/check-failure-sim.js",
+    "check-jira": "node scripts/check-jira.js"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

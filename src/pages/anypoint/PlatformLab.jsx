@@ -9,7 +9,7 @@ import { setHideHow, useHideHow } from '../lab/lab-prefs.js'
 import { labPointsFor, recordDrill } from '../../store/lab-points.js'
 import { noteSolve } from '../../store/solves.js'
 import { isState, read, useSaved } from './console-save.js'
-import { review } from '../../lab/jira.js'
+import { review, withTicket } from '../../lab/jira.js'
 
 const LAB_KEY = 'pl.lab.console' // the lab in progress, one at a time, because a state is large
 export const platformLabById = new Map(PLATFORM_LABS.map((l) => [l.id, l]))
@@ -31,10 +31,15 @@ const clock = (seconds) => {
 }
 
 // `drill` ({ startedAt }) opens the lab as an on call drill: a fresh start, the steps hidden, a timer and paid hints.
-export function PlatformLab({ lab, solved, onSolved, drill, onNewDrill, onBack }) {
+export function PlatformLab({ lab: base, solved, onSolved, drill, onNewDrill, onBack }) {
+  // every lab runs through its Jira ticket: a first step picks it up and a last step closes it
+  const lab = useMemo(() => withTicket(base, PLATFORM_LABS.indexOf(base)), [base])
   const [run, setRun] = useState(() => {
     const saved = read(LAB_KEY)
-    return !drill && saved?.id === lab.id && isState(saved.state) ? { id: lab.id, state: saved.state, answers: saved.answers ?? {} } : { id: lab.id, state: lab.start(), answers: {} }
+    if (drill || saved?.id !== lab.id || !isState(saved.state)) return { id: lab.id, state: lab.start(), answers: {}, ticketed: true }
+    // a save from before the tickets has its answers one step earlier, as the step that picks up the ticket came first
+    const answers = saved.ticketed ? (saved.answers ?? {}) : Object.fromEntries(Object.entries(saved.answers ?? {}).map(([i, v]) => [Number(i) + 1, v]))
+    return { id: lab.id, state: saved.state, answers, ticketed: true }
   })
   const [round, setRound] = useState(0)
   const [oncall, setOncall] = useState(() => (drill ? { startedAt: drill.startedAt, hints: {}, wrong: 0, gaveUp: false, result: null, view: 'drill' } : null))
@@ -52,10 +57,10 @@ export function PlatformLab({ lab, solved, onSolved, drill, onNewDrill, onBack }
   }, [finished, solved, onSolved])
   // a lab that comes as a Jira ticket: its steps are the sub-tasks, and the reviewer comments once they are all done
   const done = lab.steps.map((step, i) => stepDone(step, i, state, answers))
-  const workDone = lab.steps.every((step, i) => step.ticket || done[i])
-  const ticket = lab.jira ? { issue: lab.jira, steps: lab.steps, done } : null
+  const workDone = Boolean(state.jira?.started) && lab.steps.every((step, i) => step.ticket || done[i])
+  const ticket = { issue: lab.jira, steps: lab.steps, done }
   useEffect(() => {
-    if (lab.jira && workDone && !state.jira?.review) update((s) => review(s, lab.jira))
+    if (workDone && !state.jira?.review) update((s) => review(s, lab.jira))
   }, [lab.jira, workDone, state.jira?.review, update])
   const drilling = oncall && !oncall.gaveUp && !oncall.result
   const ended = useRef(false)
@@ -75,7 +80,7 @@ export function PlatformLab({ lab, solved, onSolved, drill, onNewDrill, onBack }
     setOncall((d) => ({ ...d, gaveUp: true, view: 'steps' }))
   }
   function restart() {
-    setRun({ id: lab.id, state: lab.start(), answers: {} })
+    setRun({ id: lab.id, state: lab.start(), answers: {}, ticketed: true })
     setRound(round + 1)
   }
   function answer(i, value) {
@@ -92,7 +97,7 @@ export function PlatformLab({ lab, solved, onSolved, drill, onNewDrill, onBack }
     guide = <Guide lab={lab} state={state} answers={answers} finished={finished} gaveUp={Boolean(oncall?.gaveUp)} onAnswer={answer} onRestart={restart} onExplain={onExplain} />
   return (
     <>
-      <AnypointConsole key={round} state={state} onChange={update} title={drilling ? `On call: ${lab.title}` : lab.title} guide={guide} onBack={onBack} ticket={ticket} start={ticket ? 'Jira' : undefined} />
+      <AnypointConsole key={round} state={state} onChange={update} title={drilling ? `On call: ${lab.title}` : lab.title} guide={guide} onBack={onBack} ticket={ticket} start="Jira" />
       {explain && <ExplainAloud lab={lab} onClose={() => setExplain(false)} />}
     </>
   )
@@ -301,11 +306,9 @@ function Guide({ lab, state, answers, finished, gaveUp, onAnswer, onRestart, onE
         <Btn onClick={onRestart}>Restart</Btn>
       </div>
       <p>{lab.scenario}</p>
-      {lab.jira && (
-        <p className="pl-ticket-note">
-          This work came as Jira ticket <b>{lab.jira.key}</b>. The steps below are its sub-tasks. Jira moves the ticket as you finish them, and the last step closes it.
-        </p>
-      )}
+      <p className="pl-ticket-note">
+        This work came as Jira ticket <b>{lab.jira.key}</b>, assigned to you by mail. Move it to In Progress first: no step counts before that. The steps below are its sub-tasks, and the last step closes it.
+      </p>
       <div className="pc-progress" role="progressbar" aria-valuemin={0} aria-valuemax={done.length} aria-valuenow={count} aria-label="Steps done">
         <i style={{ width: `${(count / done.length) * 100}%` }} />
       </div>

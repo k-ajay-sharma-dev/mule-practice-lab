@@ -8,7 +8,6 @@ import {
 import { app, ask, asset, call, called, change, CLIENTS, creds, OPS, policy, propsValue, recent, sawLogs, until, withProp, withSecret } from './platform-kit.js'
 import { LED_LABS } from './platform-led-labs.js'
 import { FAILURE_LABS } from './platform-failure-labs.js'
-import { addComment, assignedMail, close, review } from './jira.js'
 
 export { openConsole } from './platform-project.js'
 
@@ -305,7 +304,7 @@ const batch = {
   answers: { 1: 1, 2: 1, 3: 1 },
 }
 
-// the lab that comes to you as a Jira ticket: the board opens first and the steps are its sub-tasks
+// the Jira ticket of this lab, written by hand. Every other lab gets one made from its title and scenario (jira.js).
 const SFTP_TICKET = {
   key: 'BM-142',
   type: 'Bug',
@@ -333,10 +332,7 @@ const sftp = {
   start: () =>
     until(
       jobs(at(1, 6, 30), [newApp('vendor-sftp-upload', { props: { 'sftp.host': 'sftp.vendor.example', 'sftp.user': 'brightmart' }, secrets: { 'sftp.password': 'Vendor-Old-10' } })], {
-        mail: [
-          { t: at(0, 10), to: OPS, subject: 'SFTP password rotation', body: 'From Tuesday the practice password of user brightmart is Vendor-New-11. The old one stops working at 06:45.', source: 'Vendor' },
-          assignedMail(SFTP_TICKET, SFTP_TICKET.created + 2 * MINUTE),
-        ],
+        mail: [{ t: at(0, 10), to: OPS, subject: 'SFTP password rotation', body: 'From Tuesday the practice password of user brightmart is Vendor-New-11. The old one stops working at 06:45.', source: 'Vendor' }],
       }),
       at(1, 9, 30),
     ),
@@ -347,14 +343,10 @@ const sftp = {
     { title: 'Store it as a protected property', how: 'Settings, Properties. Change sftp.password and keep it protected, so nobody can read it after the deployment. Apply Changes.', done: (s) => app(s, 'vendor-sftp-upload')?.secrets['sftp.password'] === 'Vendor-New-11' && !app(s, 'vendor-sftp-upload').props['sftp.password'] && app(s, 'vendor-sftp-upload').status === 'Running' },
     { title: 'Send the missed files', how: 'Schedules, vendor-upload-flow, Run.', done: (s) => ranOk(s, 'vendor-sftp-upload', 'vendor-upload-flow') },
     { title: 'Wait for the next run', how: 'Move the clock to the next job. It must succeed on its own.', done: (s) => ranOk(s, 'vendor-sftp-upload', 'vendor-upload-flow') && !lastRun(s, 'vendor-sftp-upload', 'vendor-upload-flow').manual },
-    { ticket: true, title: 'Close BM-142 in Jira', how: 'The ticket is In Review and the reviewer commented. Open Jira, BM-142, add a comment with the root cause and the fix, then set the status to Done.', done: (s) => Boolean(s.jira?.closed) },
   ],
   why: 'The error type separates a network problem from a login problem, and that decides who you call. A password belongs in a protected property.',
   docs: `${CH2}ch2-protect-app-props`,
-  solve: (s) => {
-    const fixed = advance(runNow(withSecret(mark(mark(s, 'logs:vendor-sftp-upload'), 'inbox'), 'vendor-sftp-upload', 'sftp.password', 'Vendor-New-11'), 'vendor-sftp-upload', 'vendor-upload-flow'), HOUR)
-    return close(addComment(review(fixed, SFTP_TICKET), SFTP_TICKET, 'Root cause: the vendor rotated the SFTP password. Stored the new one as a protected property and sent the missed files.'), SFTP_TICKET)
-  },
+  solve: (s) => advance(runNow(withSecret(mark(mark(s, 'logs:vendor-sftp-upload'), 'inbox'), 'vendor-sftp-upload', 'sftp.password', 'Vendor-New-11'), 'vendor-sftp-upload', 'vendor-upload-flow'), HOUR),
   answers: { 1: 1 },
 }
 

@@ -67,7 +67,8 @@ export default function Jira({ state, update, ticket }) {
   const status = ticket ? jr.statusOf(y, subs.map((x) => x.done)) : null
   const first = subs.findIndex((x) => !x.done)
   const children = subs.map((x, i) => ({ key: keys[i], type: 'Sub-task', summary: x.step.title, how: x.step.ask ? 'A question to answer. Answer it in the steps panel of the lab.' : x.step.how, status: x.done ? 'Done' : i === first && status !== 'To Do' ? 'In Progress' : 'To Do', assignee: jr.YOU }))
-  const own = ticket ? { ...ticket.issue, status, assignee: jr.YOU, mine: true, updated: Math.max(ticket.issue.created, y?.started ?? 0, y?.review ?? 0, y?.closed ?? 0, ...(y?.comments ?? []).map((c) => c.t)) } : null
+  const created = y?.created ?? ticket?.issue.created ?? now
+  const own = ticket ? { ...ticket.issue, created, status, assignee: jr.YOU, mine: true, updated: Math.max(created, y?.started ?? 0, y?.review ?? 0, y?.closed ?? 0, ...(y?.comments ?? []).map((c) => c.t)) } : null
   const all = [own, ...jr.TEAM_ISSUES].filter(Boolean)
   const words = find.trim().toLowerCase()
   const shown = all.filter((i) => (!mine || i.assignee === jr.YOU) && (!words || `${i.key} ${i.summary}`.toLowerCase().includes(words)))
@@ -263,7 +264,7 @@ function Issue({ issue, subtasks: children, y, now, update, close }) {
     setError('')
     if (to === 'In Progress') return update(jr.startWork)
     if (to === 'In Review') return setError('Automation moves the ticket to In Review when every sub-task is Done.')
-    const why = jr.closeError({ jira: y }, issue.status)
+    const why = jr.closeError({ jira: y }, issue.status, issue)
     if (why) return setError(why)
     update((s) => jr.close(s, issue))
   }

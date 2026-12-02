@@ -1,6 +1,6 @@
-// The Jira board of the lab team. A lab with a `jira` ticket shows it on the board: its steps are the sub-tasks, the
-// status follows the work (To Do, In Progress, In Review) and you close it with a root cause comment. What you change on
-// the ticket lives in state.jira, so it is saved with the lab.
+// The Jira board of the lab team. Every guided lab comes as a ticket assigned to you: you move it to In Progress before
+// any work counts, its steps are the sub-tasks, automation moves it to In Review when they are done, the reviewer asks
+// for a comment, and you close it. What you change on the ticket lives in state.jira, so it is saved with the lab.
 import { DAY, HOUR, MINUTE } from './platform.js'
 import { OPS } from './platform-kit.js'
 
@@ -37,13 +37,65 @@ export function childKeys(ticket, count) {
   return keys
 }
 
-// The status follows the work: a sub-task done moves it to In Progress, all of them to In Review. Done needs your click.
+// groups whose labs build something new come as a Story; the rest are problems to fix and come as a Bug
+const STORY_GROUPS = ['Brightmart go-live', 'Full life cycle', 'End to end by system', 'API-led project', 'Versioning without breaking consumers', 'Your own servers', 'Scaling and release', 'Governance and access', 'Observability']
+const REPORTERS = ['Priya Nair', 'Mei Tanaka', 'Sam Okafor']
+const FIB = [1, 2, 3, 5, 8]
+const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24)
+
+// The ticket of a lab: the one written in the lab, or one made from its title, scenario and group. `index` is the
+// lab's place in the list, so each lab keeps the same key.
+export function ticketFor(lab, index) {
+  if (lab.jira) return lab.jira
+  const story = STORY_GROUPS.includes(lab.group)
+  return {
+    key: `${PROJECT.key}-${200 + index * 20}`,
+    type: story ? 'Story' : 'Bug',
+    priority: story ? 'Medium' : 'High',
+    reporter: REPORTERS[index % REPORTERS.length],
+    summary: lab.title,
+    description: [lab.scenario],
+    acceptance: story
+      ? ['Every sub-task is Done and checked in the console', 'A comment explains what was built and how it was checked']
+      : ['The problem is fixed and the fix is checked in the console', 'The root cause and the fix are written in a comment on this ticket'],
+    labels: [story ? 'feature' : 'prod-support', slug(lab.group)],
+    component: lab.group,
+    points: FIB.find((n) => n * 5 >= (lab.minutes ?? 10)) ?? 8,
+  }
+}
+const isStory = (ticket) => ticket.type === 'Story'
+
+// Every lab runs through its ticket: a first step picks it up, every other step counts only once it is In Progress,
+// and a last step closes it. The assignment mail is in the Inbox when the lab starts.
+export function withTicket(lab, index) {
+  const ticket = ticketFor(lab, index)
+  const pick = { ticket: true, title: `Move ${ticket.key} to In Progress`, how: `Open Jira from the console menu, open ${ticket.key} and set its status to In Progress. Pick up a ticket before you start, so the team sees who works on it. No other step counts until you do.`, done: (s) => Boolean(s.jira?.started) }
+  const close = {
+    ticket: true,
+    title: `Close ${ticket.key} in Jira`,
+    how: isStory(ticket)
+      ? `When every sub-task is done the ticket moves to In Review and ${REVIEWER} comments. Add a comment that sums up what you built and how you checked it, then set the status to Done.`
+      : `When every sub-task is done the ticket moves to In Review and ${REVIEWER} comments. Add a comment with the root cause and the fix, then set the status to Done.`,
+    done: (s) => Boolean(s.jira?.closed),
+  }
+  const gated = lab.steps.map((step) => (step.ask ? step : { ...step, done: (s) => Boolean(s.jira?.started) && Boolean(step.done(s)) }))
+  return {
+    ...lab,
+    jira: ticket,
+    steps: [pick, ...gated, close],
+    start: () => {
+      const s = lab.start()
+      const created = ticket.created ?? s.clock - 50 * MINUTE
+      return { ...s, mail: [...s.mail, assignedMail(ticket, created + 2 * MINUTE)].sort((a, b) => a.t - b.t), jira: { created, comments: [] } }
+    },
+  }
+}
+
+// The status follows the work: In Progress once you pick it up, In Review when every sub-task is done, Done by your click
 export function statusOf(y, done) {
   if (y?.closed) return 'Done'
-  const n = done.filter(Boolean).length
-  if (n === done.length) return 'In Review'
-  if (n > 0 || y?.started) return 'In Progress'
-  return 'To Do'
+  if (!y?.started) return 'To Do'
+  return done.every(Boolean) ? 'In Review' : 'In Progress'
 }
 
 // the mail Jira sends when the ticket is assigned to you, before the lab starts
@@ -51,7 +103,7 @@ export const assignedMail = (ticket, t) => ({
   t,
   to: OPS,
   subject: `[JIRA] ${ticket.reporter} assigned ${ticket.key} to you`,
-  body: `${ticket.key}: ${ticket.summary}. Priority ${ticket.priority}. Open Jira from the console menu to read it. Its sub-tasks are the steps of the work.`,
+  body: `${ticket.key}: ${ticket.summary}. ${ticket.type}, priority ${ticket.priority}. Open Jira from the console menu, move it to In Progress and start. Its sub-tasks are the steps of the work.`,
   source: 'Jira',
 })
 
@@ -66,19 +118,22 @@ export function addComment(s, ticket, text) {
   return edit(s, (y) => ({ ...y, comments: [...(y.comments ?? []), { by: YOU, t: s.clock, text: body }] }))
 }
 
-// the reviewer reads the work once every sub-task is done, and asks for the root cause in a comment
+// the reviewer reads the work once every sub-task is done, and asks for a comment before it is closed
 export function review(s, ticket) {
   if (s.jira?.review) return s
-  const text = `Thanks. The run is green again. Before you close ${ticket.key}, add a comment with the root cause and what you changed, so support can find it next time.`
+  const text = isStory(ticket)
+    ? `Thanks, this looks good. Before you close ${ticket.key}, add a comment that sums up what you built and how you checked it, so the team can find it later.`
+    : `Thanks. It works again. Before you close ${ticket.key}, add a comment with the root cause and what you changed, so support can find it next time.`
   const next = edit(s, (y) => ({ ...y, review: s.clock, comments: [...(y.comments ?? []), { by: REVIEWER, t: s.clock, text }] }))
   return { ...next, mail: mailOf(s, `[JIRA] ${REVIEWER} commented on ${ticket.key}`, `${ticket.key} is In Review. ${REVIEWER}: ${text}`) }
 }
 
 // closing needs a comment of yours written after the review asked for it
-export function closeError(s, status) {
+export function closeError(s, status, ticket) {
   if (status !== 'In Review') return 'Every sub-task must be done first.'
   const mine = (s.jira?.comments ?? []).filter((c) => c.by === YOU && c.t >= (s.jira?.review ?? Infinity))
-  return mine.length ? null : 'Add a comment with the root cause first. The reviewer asked for it.'
+  if (mine.length) return null
+  return ticket && isStory(ticket) ? 'Add a comment that sums up the work first. The reviewer asked for it.' : 'Add a comment with the root cause first. The reviewer asked for it.'
 }
 export function close(s, ticket) {
   const next = edit(s, (y) => ({ ...y, closed: s.clock }))
@@ -87,9 +142,10 @@ export function close(s, ticket) {
 
 // the History tab: what happened to the ticket, oldest first
 export function historyOf(ticket, y) {
+  const created = y?.created ?? ticket.created ?? 0
   const list = [
-    { t: ticket.created, by: ticket.reporter, text: 'created the issue' },
-    { t: ticket.created + 2 * MINUTE, by: ticket.reporter, text: `changed the Assignee to ${YOU}` },
+    { t: created, by: ticket.reporter, text: 'created the issue' },
+    { t: created + 2 * MINUTE, by: ticket.reporter, text: `changed the Assignee to ${YOU}` },
   ]
   if (y?.started) list.push({ t: y.started, by: YOU, text: 'changed the Status from To Do to In Progress' })
   if (y?.review) list.push({ t: y.review, by: 'Automation for Jira', text: 'changed the Status to In Review: all sub-tasks are Done' })

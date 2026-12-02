@@ -43,6 +43,8 @@ import ExplainAloud from './ExplainAloud.jsx'
 import { setHideHow, useHideHow } from './lab-prefs.js'
 import { rebrandText } from '../../lab/rebrand.js'
 import '../anypoint/skins/github-actions.css'
+import { CodeTab, PullRequests } from './GitRepo.jsx'
+import { gitOf, linkRun } from '../../lab/git.js'
 
 const STATE_KEY = 'pl.lab.pipeline'
 const GUIDED_KEY = 'pl.lab.cicd' // the guided lab in progress, one at a time
@@ -101,6 +103,10 @@ export default function PipelineScreen({ guided, solved, onSolved }) {
   const [view, setView] = useState('runs')
   const [openRun, setOpenRun] = useState(null)
   const [dispatchOpen, setDispatchOpen] = useState(false)
+  // the repository tab: Code and Pull requests hold the git side, Actions the workflow runs
+  const [tab, setTab] = useState('actions')
+  const [drafts, setDrafts] = useState({}) // edited files, not committed yet
+  const shownView = tab === 'actions' ? view : null // the Actions pages show only on the Actions tab
   const active = Boolean(running(state))
   const scenario = SCENARIOS.find((s) => s.id === scenarioId)
   const run = openRun === null ? null : state.runs.find((r) => r.id === openRun)
@@ -137,6 +143,21 @@ export default function PipelineScreen({ guided, solved, onSolved }) {
     setView('runs')
   }
 
+  // a commit on main is a push, and a push to main starts release.yml with the new files. Gives back whether it started.
+  function push({ config: next, commit }) {
+    const started = startRun(state, next)
+    if (started === state) {
+      setConfig(next)
+      return false
+    }
+    const run = started.runs[0]
+    started.runs[0] = { ...run, trigger: { event: 'push', sha: commit.sha, message: commit.message } }
+    setConfig(linkRun(next, commit.sha, run.id))
+    begin(started)
+    setTab('actions')
+    return true
+  }
+
   function apply(result) {
     setState(result.state)
     setOutcome(result.outcome)
@@ -152,6 +173,8 @@ export default function PipelineScreen({ guided, solved, onSolved }) {
     setOutcome(null)
     setOpenRun(null)
     setView('runs')
+    setDrafts({})
+    setTab('actions')
   }
 
   function go(key) {
@@ -175,22 +198,24 @@ export default function PipelineScreen({ guided, solved, onSolved }) {
           </button>
         </div>
         <nav className="gh-tabs" aria-label="Repository">
-          <span className="gh-tab">
-            <Icon name="code" /> Code
-          </span>
-          <span className="gh-tab">
-            <Icon name="pr" /> Pull requests
-          </span>
-          <span className="gh-tab gh-tab-on">
-            <Icon name="play" /> Actions
-          </span>
+          {[
+            ['code', 'code', 'Code'],
+            ['pulls', 'pr', 'Pull requests'],
+            ['actions', 'play', 'Actions'],
+          ].map(([key, icon, label]) => (
+            <button key={key} type="button" className={`gh-tab gr-tab${tab === key ? ' gh-tab-on' : ''}`} aria-current={tab === key ? 'page' : undefined} onClick={() => setTab(key)}>
+              <Icon name={icon} /> {label}
+              {key === 'pulls' && gitOf(config).prs.some((p) => p.status === 'open') && <span className="gr-count">{gitOf(config).prs.filter((p) => p.status === 'open').length}</span>}
+            </button>
+          ))}
           <span className="gh-tab">
             <Icon name="gear" /> Settings
           </span>
         </nav>
       </header>
 
-      <div className={`gh-body${guided ? ' with-guide' : ''}`}>
+      <div className={`gh-body${guided ? ' with-guide' : ''}${tab === 'actions' ? '' : ' gr-no-side'}`}>
+        {tab === 'actions' && (
         <aside className="gh-side" aria-label="Actions">
           <div className="gh-side-title">Actions</div>
           {SIDE.slice(0, 1).map(([key, label, icon]) => (
@@ -201,11 +226,14 @@ export default function PipelineScreen({ guided, solved, onSolved }) {
             <SideItem key={key} on={view === key} icon={icon} label={label} onClick={() => go(key)} />
           ))}
         </aside>
+        )}
 
         <main className="gh-main">
-          {outcome && <LabOutcome outcome={outcome} />}
+          {tab === 'code' && <CodeTab config={config} setConfig={setConfig} drafts={drafts} setDrafts={setDrafts} runs={state.runs} onPush={push} onOpenRun={(id) => (setTab('actions'), setView('runs'), setOpenRun(id))} onLoadProject={() => setConfig({ ...config, munit: munitProject('sample') })} StatusIcon={StatusIcon} />}
+          {tab === 'pulls' && <PullRequests config={config} setConfig={setConfig} onPush={push} />}
+          {tab === 'actions' && outcome && <LabOutcome outcome={outcome} />}
 
-          {view === 'runs' && run && (
+          {shownView === 'runs' && run && (
             <RunPage
               key={run.id}
               run={run}
@@ -217,9 +245,9 @@ export default function PipelineScreen({ guided, solved, onSolved }) {
             />
           )}
 
-          {view === 'munit' && <MunitTests config={config} onChange={setConfig} onSeen={(key) => note('views', key)} guided={Boolean(guided)} />}
+          {shownView === 'munit' && <MunitTests config={config} onChange={setConfig} onSeen={(key) => note('views', key)} guided={Boolean(guided)} />}
 
-          {view === 'runs' && !run && (
+          {shownView === 'runs' && !run && (
             <>
               <div className="gh-wf-head">
                 <div>
@@ -279,7 +307,7 @@ export default function PipelineScreen({ guided, solved, onSolved }) {
             </>
           )}
 
-          {view === 'options' && (
+          {shownView === 'options' && (
             <section className="gh-box gh-pad" aria-label="Pipeline options">
               <h2 className="gh-h">Workflow options</h2>
               <p className="gh-dim small">
@@ -289,7 +317,7 @@ export default function PipelineScreen({ guided, solved, onSolved }) {
             </section>
           )}
 
-          {view === 'environments' && (
+          {shownView === 'environments' && (
             <div className="gh-envs">
               {ENVIRONMENTS.map((name) => (
                 <Environment
@@ -308,9 +336,9 @@ export default function PipelineScreen({ guided, solved, onSolved }) {
             </div>
           )}
 
-          {view === 'exchange' && <ExchangeVersions state={state} onFree={(version) => apply(freeReserved(state, version))} />}
+          {shownView === 'exchange' && <ExchangeVersions state={state} onFree={(version) => apply(freeReserved(state, version))} />}
 
-          {view === 'promote' && <Promotion state={state} onPromote={(input) => apply(promoteInstance(state, input))} />}
+          {shownView === 'promote' && <Promotion state={state} onPromote={(input) => apply(promoteInstance(state, input))} />}
         </main>
 
         {guided && (
@@ -355,9 +383,9 @@ function RunList({ runs, onOpen }) {
         <button key={r.id} className="gh-run-row" onClick={() => onOpen(r.id)}>
           <StatusIcon status={runStatus(r)} />
           <span className="gh-run-main">
-            <b>{runTitle(r)}</b>
+            <b>{r.trigger?.message ?? runTitle(r)}</b>
             <span className="gh-dim small">
-              Release pipeline #{r.id}: Manually run · version <span className="mono">{r.version}</span>
+              Release pipeline #{r.id}: {r.trigger ? `Commit ${r.trigger.sha} pushed by you` : 'Manually run'} · version <span className="mono">{r.version}</span>
             </span>
           </span>
           <span className="gh-branch mono">main</span>
@@ -394,12 +422,12 @@ function RunPage({ run, active, onBack, onSkip, onSeen, onView }) {
       </button>
       <h2 className="gh-run-title">
         <StatusIcon status={status} big />
-        {runTitle(run)} <span className="gh-dim">#{run.id}</span>
+        {run.trigger?.message ?? runTitle(run)} <span className="gh-dim">#{run.id}</span>
       </h2>
 
       <div className="gh-box gh-summary">
         <div>
-          <span className="gh-dim small">Triggered via workflow_dispatch</span>
+          <span className="gh-dim small">{run.trigger ? `Triggered via push, commit ${run.trigger.sha}` : 'Triggered via workflow_dispatch'}</span>
           <b>main</b>
         </div>
         <div>
