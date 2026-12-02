@@ -143,7 +143,7 @@ const MAIL = [
   '8. replenishment-nightly-job runs at 02:30 every night. Check its last run in the Schedules tab.',
   '9. Send POST /checkout to web-shop-exp-api with the API client, then open Visualizer. Follow the order from the web shop through orders-prc-api to the customer in Salesforce, payment, the stock reservation in SAP, warehouse, carrier and the customer mail. Then find the order in the systems: the sales order in SAP (VA03), the API usage of customers-sys-api in Salesforce and the mail in the webmail of the customer on the mail server.',
   'Lena Dorsey, integration lead',
-].join(' ')
+].join('\n\n')
 
 // Phase 1 of the program is live in Production: the mobile app, with every API it reaches. The web shop, stores, B2B,
 // suppliers, carriers, finance and planning run in Sandbox and go live in phase 2. It also keeps a week of the console small.

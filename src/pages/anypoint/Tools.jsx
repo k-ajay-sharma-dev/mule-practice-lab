@@ -5,6 +5,7 @@ import { ENTERPRISE_BACKENDS } from '../../lab/platform-enterprise-packages.js'
 import { packageOf } from '../../lab/platform-packages.js'
 import { TOKENS } from '../../lab/policies.js'
 import { Btn, Check, Field, Input, Modal, Note, Select, Table } from './parts.jsx'
+import MailBody from './MailBody.jsx'
 
 // ---------- Anypoint Studio, the part of it that links an application to an API ----------
 
@@ -237,32 +238,68 @@ export function Backends({ state, update }) {
 
 // ---------- Inbox ----------
 
+// The mail of the operations team as a mail client: the list on the left, the open mail on the right, laid out to read.
 export function Inbox({ state, update }) {
+  // what was new before this visit stays marked until you open it
+  const [lastVisit] = useState(() => state.seen.inbox ?? -1)
+  const [opened, setOpened] = useState([])
   useEffect(() => update((s) => mark(s, 'inbox')), [update])
   const [onlyAlerts, setOnlyAlerts] = useState(false)
-  const list = state.mail.filter((m) => !onlyAlerts || /Manager|Monitoring/.test(m.source)).toReversed()
+  const list = state.mail.map((m, i) => ({ ...m, key: `${m.t}-${i}` })).filter((m) => !onlyAlerts || /Manager|Monitoring/.test(m.source)).toReversed()
+  // nothing is open at first, so a narrow screen starts on the list
+  const [openKey, setOpenKey] = useState(null)
+  const open = list.find((m) => m.key === openKey)
+  const unread = (m) => m.t > lastVisit && !opened.includes(m.key)
+  const pick = (m) => {
+    setOpenKey(m.key)
+    setOpened((o) => (o.includes(m.key) ? o : [...o, m.key]))
+  }
   return (
-    <main className="pc-main">
+    <main className="pc-main mb-app">
       <div className="pc-title">
         <h2>Inbox</h2>
+        <span className="pc-dim">{list.filter(unread).length ? `${list.filter(unread).length} unread` : ''}</span>
         <span className="pc-grow" />
         <Check checked={onlyAlerts} onChange={setOnlyAlerts}>
           Alerts only
         </Check>
       </div>
-      <p className="pc-dim">The mail of the operations team. It is a lab tool, so you can see what an alert sends.</p>
       {list.length === 0 && <p className="pc-empty pc-boxed">No mail.</p>}
-      <ul className="pc-mail">
-        {list.map((m, i) => (
-          <li key={`${m.t}-${i}`}>
-            <b>{m.subject}</b>
-            <span className="pc-dim">
-              From {m.source} to {m.to}, {dayText(m.t)}
-            </span>
-            <p>{m.body}</p>
-          </li>
-        ))}
-      </ul>
+      {list.length > 0 && (
+        <div className={`mb-client${open ? ' mb-reading' : ''}`}>
+          <ul className="mb-list" aria-label="Mail">
+            {list.map((m) => (
+              <li key={m.key}>
+                <button type="button" className={`${m.key === openKey ? 'on' : ''}${unread(m) ? ' unread' : ''}`} aria-current={m.key === openKey ? 'true' : undefined} onClick={() => pick(m)}>
+                  <span className="mb-from">{m.source}</span>
+                  <span className="mb-when">{dayText(m.t)}</span>
+                  <span className="mb-subject">{m.subject}</span>
+                  <span className="mb-snippet">{m.body.replace(/\s+/g, ' ').slice(0, 90)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {open ? (
+            <article className="mb-read" aria-label={open.subject}>
+              <button type="button" className="pc-link mb-back" onClick={() => setOpenKey(null)}>
+                ← All mail
+              </button>
+              <h3>{open.subject}</h3>
+              <dl className="mb-head">
+                <dt>From</dt>
+                <dd>{open.source}</dd>
+                <dt>To</dt>
+                <dd>{open.to}</dd>
+                <dt>Date</dt>
+                <dd>{dayText(open.t)}</dd>
+              </dl>
+              <MailBody body={open.body} />
+            </article>
+          ) : (
+            <p className="mb-none pc-dim">Choose a mail to read it.</p>
+          )}
+        </div>
+      )}
     </main>
   )
 }
