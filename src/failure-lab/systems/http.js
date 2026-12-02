@@ -1315,4 +1315,516 @@ output application/json
       prevent: ['Write the partner idle limit in the interface agreement and in config.yaml', 'Alert on HTTP:CONNECTIVITY with Connection reset when the partner shows no outage'],
     },
   },
+
+  {
+    id: 'http-token-ttl-too-long',
+    title: 'The cached token outlives the real one',
+    severity: 'P2',
+    error: "HTTP:UNAUTHORIZED: HTTP POST on resource 'https://api.bayline.example.com/v2/labels' failed: unauthorized (401)",
+    symptom: 'Every hour, for about 30 minutes, every label request fails with 401. Then it works again without anyone touching it.',
+    story:
+      'shipments-papi prints a carrier label at Bayline Carriers for each parcel Brightmart packs. It gets an OAuth token from Bayline and keeps it in an Object Store so it does not ask for one on every call. The token endpoint says a token lives 30 minutes, but the store keeps each entry for 60 minutes. For the second half of every hour Mule sends a token that Bayline no longer accepts.',
+    app: 'shipments-papi',
+    flow: {
+      name: 'post-labels-flow',
+      steps: [
+        ['src', 'HTTP Listener', 'POST /api/labels'],
+        ['auth', 'Object Store Retrieve', 'bayline.token, entries kept 60 minutes'],
+        ['call', 'HTTP Request', 'POST /v2/labels with the Bearer token'],
+        ['resp', 'Transform Message', 'Bayline label to label response'],
+      ],
+      handler: ['On Error Propagate', 'ANY: 500 to the packing station'],
+      after: [
+        ['src', 'HTTP Listener', 'POST /api/labels'],
+        ['auth', 'Object Store Retrieve', 'bayline.token, entries kept 25 minutes from properties'],
+        ['call', 'HTTP Request', 'POST /v2/labels with the Bearer token'],
+        ['resp', 'Transform Message', 'Bayline label to label response'],
+      ],
+    },
+    failAt: 'call',
+    metrics: [
+      { id: 'unauth', label: 'Labels failed with 401', start: 38, broken: 2, patched: 0, fixed: 0 },
+      { id: 'printed', label: 'Labels printed', start: 90, broken: 0.5, patched: 3, fixed: 3 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', "post-labels-flow: HTTP:UNAUTHORIZED HTTP POST on resource 'https://api.bayline.example.com/v2/labels' failed: unauthorized (401)"],
+        ['WARN', 'post-labels-flow: 500 returned to the packing station, parcel P-{n}'],
+      ],
+      broken: [
+        ['DEBUG', 'Token_Store: bayline.token found, stored 41 minutes ago'],
+        ['ERROR', 'post-labels-flow: HTTP:UNAUTHORIZED on POST /v2/labels, parcel P-{n} has no label'],
+        ['INFO', 'post-labels-flow: label for parcel P-{n} printed in 380 ms'],
+      ],
+      patched: [['INFO', 'post-labels-flow: label for parcel P-{n} printed with a new token']],
+      fixed: [['INFO', 'post-labels-flow: label for parcel P-{n} printed, token age {n} s']],
+    },
+    evidence: [
+      { title: 'Bayline token endpoint response', text: '{ "access_token": "eyJ...", "token_type": "Bearer", "expires_in": 1800 }' },
+      { title: 'Anypoint Monitoring: shipments-papi, POST /api/labels', text: 'Requests last hour: 410\n401 errors: 196, all between minute 30 and minute 60 after each token fetch\nErrors in the first 30 minutes: 0' },
+      { title: 'The store in global.xml', text: '<os:object-store name="Token_Store" persistent="true"\n    entryTtl="60" entryTtlUnit="MINUTES"/>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Delete the bayline.token entry from the Object Store so the next call fetches a new token', ok: true, note: 'The next call gets a fresh token and the labels print. The new entry again lives 60 minutes and the token only 30, so it fails again half an hour later.', log: [['INFO', 'Token_Store: bayline.token removed'], ['INFO', 'post-labels-flow: new token fetched, expires_in 1800']] },
+        { label: 'Restart shipments-papi', ok: false, note: 'The Object Store is persistent, so the old token is still there after the restart and the 401 comes back on the first call.', log: [['INFO', 'Application restarted'], ['DEBUG', 'Token_Store: bayline.token found, stored 44 minutes ago'], ['ERROR', 'post-labels-flow: HTTP:UNAUTHORIZED on POST /v2/labels']] },
+        { label: 'Scale shipments-papi to 2 workers', ok: false, note: 'Both workers read the same expired token from the store. Twice the workers means twice the 401 errors.', log: [['INFO', 'Scaling shipments-papi to 2 workers'], ['ERROR', 'post-labels-flow: HTTP:UNAUTHORIZED on POST /v2/labels']] },
+      ],
+      relapse: 10,
+      back: [['DEBUG', 'Token_Store: bayline.token found, stored 33 minutes ago'], ['ERROR', 'post-labels-flow: HTTP:UNAUTHORIZED on POST /v2/labels, the store still keeps entries for 60 minutes']],
+    },
+    permanent: {
+      file: 'src/main/mule/global.xml',
+      where: 'Anypoint Studio: the Token_Store Object Store configuration, plus config.yaml',
+      lang: 'xml',
+      before: `<os:object-store name="Token_Store" persistent="true"
+    entryTtl="60" entryTtlUnit="MINUTES"/>`,
+      options: [
+        {
+          label: 'Set entryTtl from a property to 25 minutes, under the 30 minute life of the token',
+          ok: true,
+          note: 'The entry expires before the token does, so a call never reads a dead token. When the entry is gone the flow asks Bayline for a new one. The 5 minute margin covers clock drift and a slow call. A property keeps the number next to the expires_in of the partner.',
+          after: `<!-- config.yaml: bayline.tokenTtlMinutes: "25" -->
+<os:object-store name="Token_Store" persistent="true"
+    entryTtl="\${bayline.tokenTtlMinutes}" entryTtlUnit="MINUTES"/>`,
+        },
+        {
+          label: 'Wrap the request in until-successful with 3 retries',
+          ok: false,
+          note: 'Each retry sends the same expired token and gets the same 401. The packer waits for 3 more failures and Bayline logs 4 rejected calls for every label.',
+          after: `<until-successful maxRetries="3" millisBetweenRetries="1000">
+  <http:request method="POST" config-ref="Bayline_API"
+      path="/v2/labels"/>
+</until-successful>`,
+        },
+        {
+          label: 'Remove entryTtl so the token is kept until the app restarts',
+          ok: false,
+          note: 'A token with no expiry is never replaced, so after the first 30 minutes every call fails until someone restarts the app. The store is persistent, so even a restart may keep it.',
+          after: `<os:object-store name="Token_Store" persistent="true"/>`,
+        },
+        {
+          label: 'Fetch a new token on every request and drop the store',
+          ok: false,
+          note: 'Bayline limits the token endpoint to 60 requests an hour per client. At 400 labels an hour the token calls themselves start failing with 429, and every label waits for an extra call.',
+          after: `<flow name="post-labels-flow">
+  <http:request method="POST" config-ref="Bayline_Auth" path="/oauth/token"/>
+  <http:request method="POST" config-ref="Bayline_API" path="/v2/labels"/>
+</flow>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'Token_Store: bayline.token expired after 25 minutes, new token fetched'],
+      ['INFO', 'post-labels-flow: label for parcel P-{n} printed, token age 1210 s'],
+      ['INFO', 'post-labels-flow: 0 errors with 401 in the last 2 hours'],
+    ],
+    cause: 'The Object Store keeps the token for 60 minutes but Bayline accepts it for 30. For the second half of each hour the flow reads a token that is already dead and every request is rejected with 401.',
+    runbook: {
+      quick: 'Remove the token entry from the store so the next call fetches a new one. It repeats within the hour until the TTL is fixed.',
+      permanent: 'Set the Object Store entryTtl from a property to less than the expires_in of the token, with a margin for clock drift and slow calls.',
+      where: ['src/main/mule/global.xml: entryTtl on the Token_Store object-store', 'src/main/resources/config.yaml: bayline.tokenTtlMinutes'],
+      prevent: ['Read expires_in from the token response and keep it next to the TTL in the interface notes', 'Alert on a 401 rate above 1% for a partner call'],
+    },
+  },
+
+  {
+    id: 'http-payload-logged',
+    title: 'Card numbers and emails in the request log',
+    severity: 'P1',
+    error: 'SECURITY: log scan found card numbers and email addresses in 1812 lines of orders-papi.log',
+    symptom: 'A nightly scan of the log platform flags orders-papi: full card numbers, names and emails are readable by everyone with access to the logs.',
+    story:
+      'orders-papi sends each Brightmart web order to the payment partner. While testing last month a developer added a Logger before the HTTP Request with the message #[payload], so the whole request body is written at INFO. It went to production with the rest of the flow. The logs are copied to a platform that 40 people can search.',
+    app: 'orders-papi',
+    flow: {
+      name: 'post-payments-flow',
+      steps: [
+        ['src', 'HTTP Listener', 'POST /api/payments'],
+        ['map', 'Transform Message', 'order to payment request'],
+        ['log', 'Logger', 'INFO message: #[payload]'],
+        ['call', 'HTTP Request', 'POST /v1/charges'],
+      ],
+      handler: ['On Error Propagate', 'ANY: 500 to the web shop'],
+      after: [
+        ['src', 'HTTP Listener', 'POST /api/payments'],
+        ['map', 'Transform Message', 'order to payment request'],
+        ['log', 'Logger', 'INFO message: order id and item count only'],
+        ['call', 'HTTP Request', 'POST /v1/charges'],
+      ],
+    },
+    failAt: 'log',
+    metrics: [
+      { id: 'exposed', label: 'Log lines with card data', start: 1812, broken: 90, patched: -400, fixed: -1812 },
+      { id: 'charged', label: 'Payments sent', start: 60, broken: 1, patched: 1, fixed: 1 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', 'log-scan: pattern PAN found in orders-papi.log, 1812 lines in the last 24 hours'],
+        ['WARN', 'log-scan: pattern EMAIL found in orders-papi.log, 1812 lines'],
+      ],
+      broken: [
+        ['INFO', 'post-payments-flow: {"cardNumber":"4111111111111111","holder":"A. Customer","email":"a.customer@example.com","amount":59.90}'],
+        ['INFO', 'post-payments-flow: payment for order ORD-{n} sent in 310 ms'],
+        ['WARN', 'log-scan: pattern PAN found again in orders-papi.log'],
+      ],
+      patched: [['INFO', 'post-payments-flow: payment for order ORD-{n} sent, category set to WARN']],
+      fixed: [['INFO', 'post-payments-flow: payment for order ORD-{n} sent, 3 items']],
+    },
+    evidence: [
+      { title: 'Log scan report', text: 'Rule: PCI card number (Luhn) and email address\nApp: orders-papi, file orders-papi.log\nMatches in the last 24 hours: 1812 lines\nSource: Logger in post-payments-flow, line 41' },
+      { title: 'Log platform access list', text: 'Users who can search orders-papi logs: 40\nRetention: 90 days\nCopies in the long term archive: yes' },
+      { title: 'The Logger in payments.xml', text: '<logger level="INFO"\n    message="#[payload]"\n    category="com.brightmart.orders.payments"/>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Set the log category com.brightmart.orders.payments to WARN in the app log settings', ok: true, note: 'The Logger writes at INFO, so nothing more is written and the leak stops at once. The Logger is still in the flow, and the next deployment resets the log settings to the build default of INFO. The 1812 lines already written stay in the platform until they are purged.', log: [['INFO', 'Log settings: com.brightmart.orders.payments set to WARN'], ['INFO', 'post-payments-flow: payment for order ORD-{n} sent']] },
+        { label: 'Restart orders-papi', ok: false, note: 'The Logger is part of the flow, so the first order after the restart writes the card number again.', log: [['INFO', 'Application restarted'], ['INFO', 'post-payments-flow: {"cardNumber":"4111111111111111","holder":"A. Customer"}']] },
+        { label: 'Delete orders-papi.log from the worker', ok: false, note: 'The log forwarder already sent the lines to the platform and to the archive. New orders write the card number into a new file.', log: [['INFO', 'orders-papi.log removed'], ['INFO', 'post-payments-flow: {"cardNumber":"4111111111111111","holder":"A. Customer"}']] },
+      ],
+      relapse: 10,
+      back: [['INFO', 'orders-papi: new version deployed, log settings reset to the build default'], ['INFO', 'post-payments-flow: {"cardNumber":"4111111111111111","holder":"A. Customer"}']],
+    },
+    permanent: {
+      file: 'src/main/mule/payments.xml',
+      where: 'Anypoint Studio: the Logger before the HTTP Request in post-payments-flow',
+      lang: 'xml',
+      before: `<logger level="INFO"
+    message="#[payload]"
+    category="com.brightmart.orders.payments"/>
+<http:request method="POST" config-ref="Payment_API"
+    path="/v1/charges"/>`,
+      options: [
+        {
+          label: 'Log only the order id and the item count, never the body',
+          ok: true,
+          note: 'The log still says which order was sent and how big it was, which is what support needs. The card data is not in the message, so no log level, appender or forwarder can leak it. Anything sensitive in the body stays out of every log.',
+          after: `<logger level="INFO"
+    message="#['Payment for order ' ++ vars.orderId ++ ' sent, ' ++ sizeOf(payload.items) as String ++ ' items']"
+    category="com.brightmart.orders.payments"/>
+<http:request method="POST" config-ref="Payment_API"
+    path="/v1/charges"/>`,
+        },
+        {
+          label: 'Change the Logger to level DEBUG',
+          ok: false,
+          note: 'The production log level is INFO, so nothing is written today. The first time someone sets DEBUG to look at a problem the card numbers are in the logs again.',
+          after: `<logger level="DEBUG"
+    message="#[payload]"
+    category="com.brightmart.orders.payments"/>
+<http:request method="POST" config-ref="Payment_API"
+    path="/v1/charges"/>`,
+        },
+        {
+          label: 'Mask the card number in the message with a regular expression',
+          ok: false,
+          note: 'The holder name, the email and the address are still in the body. A pattern for one field leaves every other field, and any field added later, readable.',
+          after: `<logger level="INFO"
+    message="#[write(payload, 'application/json') replace /\\d{12}(\\d{4})/ with ('************' ++ \\$1)]"
+    category="com.brightmart.orders.payments"/>
+<http:request method="POST" config-ref="Payment_API"
+    path="/v1/charges"/>`,
+        },
+        {
+          label: 'Set the category com.brightmart.orders to WARN in log4j2.xml',
+          ok: false,
+          note: 'The leak stops, but so does every useful INFO line of the whole app, including the ones support reads to follow an order. The Logger stays in the flow and still has the card data in its message.',
+          after: `<Logger name="com.brightmart.orders" level="WARN"/>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'post-payments-flow: payment for order ORD-{n} sent, 3 items'],
+      ['INFO', 'log-scan: pattern PAN found 0 times in orders-papi.log since the deployment'],
+      ['INFO', 'log-scan: orders-papi passed, 0 lines with card numbers or emails'],
+    ],
+    cause: 'A Logger with message #[payload] writes the whole payment request, with card number, name and email, into the application log at INFO. The log is copied to a platform that many people can search.',
+    runbook: {
+      quick: 'Raise the log category of the Logger above INFO so it stops writing, then purge the lines that were already written from the log platform.',
+      permanent: 'Log identifiers and counts, not the payload. Remove every Logger that prints a whole body of a sensitive flow.',
+      where: ['src/main/mule/payments.xml: the Logger in post-payments-flow', 'src/main/resources/log4j2.xml: the category of the flow'],
+      prevent: ['Code review rule: no Logger prints #[payload] in a flow that carries personal or payment data', 'Keep the nightly log scan, and fail the release when it finds a card number'],
+    },
+  },
+
+  {
+    id: 'http-content-length-copied',
+    title: 'The old Content-Length sent with a new body',
+    severity: 'P2',
+    error: "HTTP:BAD_REQUEST: HTTP POST on resource 'https://api.bayline.example.com/v2/shipments' failed: bad request (400)",
+    symptom: 'Every shipment sent to Bayline comes back 400 with "Unexpected end of JSON input". The same JSON posted by hand with curl is accepted.',
+    story:
+      'shipments-papi receives a shipment as XML from a Brightmart store system, turns it into JSON and posts it to Bayline Carriers. The HTTP Request copies all the headers of the incoming call with #[attributes.headers] so the correlation id travels on. That also copies Content-Length: 2214, the size of the XML. The JSON is 1087 bytes, so Bayline waits for 1127 bytes that never come.',
+    app: 'shipments-papi',
+    flow: {
+      name: 'post-shipments-flow',
+      steps: [
+        ['src', 'HTTP Listener', 'POST /api/shipments, XML'],
+        ['map', 'Transform Message', 'shipment XML to Bayline JSON'],
+        ['call', 'HTTP Request', 'POST /v2/shipments, headers copied from attributes.headers'],
+        ['resp', 'Transform Message', 'Bayline answer to shipment response'],
+      ],
+      handler: ['On Error Propagate', 'ANY: 500 to the store system'],
+      after: [
+        ['src', 'HTTP Listener', 'POST /api/shipments, XML'],
+        ['map', 'Transform Message', 'shipment XML to Bayline JSON'],
+        ['call', 'HTTP Request', 'POST /v2/shipments, headers built for this call'],
+        ['resp', 'Transform Message', 'Bayline answer to shipment response'],
+      ],
+    },
+    failAt: 'call',
+    metrics: [
+      { id: 'rejected', label: 'Shipments rejected with 400', start: 22, broken: 2, patched: 0, fixed: 0 },
+      { id: 'accepted', label: 'Shipments accepted by Bayline', start: 70, broken: 0, patched: 3, fixed: 3 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', "post-shipments-flow: HTTP:BAD_REQUEST HTTP POST on resource 'https://api.bayline.example.com/v2/shipments' failed: bad request (400)"],
+        ['WARN', 'post-shipments-flow: 500 returned to the store system, shipment S-{n}'],
+      ],
+      broken: [
+        ['DEBUG', 'Bayline_API: request headers Content-Length 2214, Content-Type application/xml, body 1087 bytes'],
+        ['ERROR', 'post-shipments-flow: HTTP:BAD_REQUEST Unexpected end of JSON input, shipment S-{n}'],
+        ['ERROR', 'post-shipments-flow: HTTP:BAD_REQUEST on POST /v2/shipments, shipment S-{n}'],
+      ],
+      patched: [['INFO', 'post-shipments-flow: shipment S-{n} accepted by Bayline']],
+      fixed: [['INFO', 'post-shipments-flow: shipment S-{n} accepted, headers built for the call']],
+    },
+    evidence: [
+      { title: 'Bayline answer to the failed call', text: 'HTTP 400\n{ "error": "bad_request", "message": "Unexpected end of JSON input: expected 2214 bytes, got 1087" }' },
+      { title: 'Request headers on the wire', text: 'POST /v2/shipments\nContent-Type: application/xml\nContent-Length: 2214\nHost: shipments-papi.example.com\nX-Correlation-Id: 7c1e0b4a\nBody: 1087 bytes of JSON' },
+      { title: 'The request in shipments.xml', text: '<http:request method="POST" config-ref="Bayline_API"\n    path="/v2/shipments">\n  <http:headers>#[attributes.headers]</http:headers>\n</http:request>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Remove the content-length key from the copied headers map', ok: true, note: 'The request then sends the right length for the JSON and Bayline accepts it. It still copies the Host header, the XML Content-Type and any Transfer-Encoding, so it breaks again when a sender uses chunked requests.', log: [['INFO', 'Deployed a header filter in post-shipments-flow'], ['INFO', 'post-shipments-flow: shipment S-{n} accepted by Bayline']] },
+        { label: 'Raise responseTimeout on the request to 60 seconds', ok: false, note: 'Bayline answers at once with a 400. It is not waiting on a slow answer, it is rejecting a body that does not match its length.', log: [['ERROR', 'post-shipments-flow: HTTP:BAD_REQUEST Unexpected end of JSON input, after 40 ms']] },
+        { label: 'Ask Bayline to turn off the length check on their gateway', ok: false, note: 'It is a protection on their side and not something they change for one client. The request is still wrong.', log: [['WARN', 'Bayline support: the length check cannot be turned off for a single client']] },
+      ],
+      relapse: 10,
+      back: [['INFO', 'Store system: moved to chunked requests with Transfer-Encoding: chunked'], ['ERROR', 'post-shipments-flow: HTTP:BAD_REQUEST Transfer-Encoding and Content-Length are not allowed together, copied from the incoming call']],
+    },
+    permanent: {
+      file: 'src/main/mule/shipments.xml',
+      where: 'Anypoint Studio: the HTTP Request to Bayline in post-shipments-flow, Headers tab',
+      lang: 'xml',
+      before: `<http:request method="POST" config-ref="Bayline_API"
+    path="/v2/shipments">
+  <http:headers>#[attributes.headers]</http:headers>
+</http:request>`,
+      options: [
+        {
+          label: 'Build the headers for this call and copy only the correlation id',
+          ok: true,
+          note: 'The request has the headers it needs: the JSON Content-Type and the correlation id. The HTTP connector adds the right Content-Length for the new body. No header of the incoming call, such as Host, Content-Length or Transfer-Encoding, can be sent by mistake.',
+          after: `<http:request method="POST" config-ref="Bayline_API"
+    path="/v2/shipments">
+  <http:headers><![CDATA[#[{
+    'Content-Type': 'application/json',
+    'X-Correlation-Id': correlationId
+  }]]]></http:headers>
+</http:request>`,
+        },
+        {
+          label: 'Remove content-length and transfer-encoding from the copied headers',
+          ok: false,
+          note: 'The two length headers go, but the Content-Type still says application/xml for a JSON body, and Host and every future header of the sender are still copied. A list of headers to remove is always one header behind.',
+          after: `<http:request method="POST" config-ref="Bayline_API"
+    path="/v2/shipments">
+  <http:headers><![CDATA[#[attributes.headers - 'content-length' - 'transfer-encoding']]]></http:headers>
+</http:request>`,
+        },
+        {
+          label: 'Set requestStreamingMode="ALWAYS" on the request',
+          ok: false,
+          note: 'The request is sent chunked, but the copied Content-Length header is still on it. A request with both Content-Length and Transfer-Encoding is not valid and Bayline rejects it with the same 400.',
+          after: `<http:request method="POST" config-ref="Bayline_API"
+    path="/v2/shipments"
+    requestStreamingMode="ALWAYS">
+  <http:headers>#[attributes.headers]</http:headers>
+</http:request>`,
+        },
+        {
+          label: 'Set Content-Length by hand to the size of the JSON',
+          ok: false,
+          note: 'The number is right only until a field changes length in the mapping. The size is computed by the connector for every request, and a hand written value drifts the first time the body changes.',
+          after: `<http:request method="POST" config-ref="Bayline_API"
+    path="/v2/shipments">
+  <http:headers><![CDATA[#[attributes.headers ++ { 'Content-Length': '1087' }]]]></http:headers>
+</http:request>`,
+        },
+      ],
+    },
+    retest: [
+      ['DEBUG', 'Bayline_API: request headers Content-Type application/json, Content-Length 1087, X-Correlation-Id 7c1e0b4a'],
+      ['INFO', 'post-shipments-flow: shipment S-{n} accepted by Bayline in 240 ms'],
+      ['INFO', 'post-shipments-flow: 0 bad requests in the last hour, XML and chunked senders'],
+    ],
+    cause: 'The request copies every header of the incoming call, including Content-Length of the XML. The body was changed to JSON of a different size, so the header and the body disagree and Bayline refuses the request.',
+    runbook: {
+      quick: 'Remove Content-Length from the copied headers so the connector sets it again. Chunked senders still break it.',
+      permanent: 'Build the headers of each outgoing call on purpose. Pass on only the ones the partner needs, such as the correlation id, and never copy attributes.headers after the body has been changed.',
+      where: ['src/main/mule/shipments.xml: http:headers on the request to Bayline'],
+      prevent: ['Review rule: no http:headers set to #[attributes.headers] on a call that follows a Transform Message', 'Log the request headers of a failed call at DEBUG in the test environment']
+    },
+  },
+
+  {
+    id: 'http-scatter-one-route-fails',
+    title: 'One slow carrier empties the whole shipping quote',
+    severity: 'P1',
+    error: 'MULE:COMPOSITE_ROUTING: Exception(s) were found for route(s): 1: HTTP:TIMEOUT: HTTP GET on resource \'https://api.bayline.example.com/v2/rates\' failed: Timeout exceeded',
+    symptom: 'The checkout shows no shipping options at all whenever one of the three carriers is slow, though the other two answered in 300 ms.',
+    story:
+      'shipments-papi shows Brightmart checkout the rates of three carriers at once with a Scatter-Gather: Bayline Carriers and two others. This afternoon the Bayline rate API takes more than 10 seconds. A Scatter-Gather fails when any route fails, so the good answers of the other two carriers are thrown away and the customer sees an error instead of two prices.',
+    app: 'shipments-papi',
+    flow: {
+      name: 'get-rates-flow',
+      steps: [
+        ['src', 'HTTP Listener', 'GET /api/rates'],
+        ['call', 'Scatter-Gather', '3 routes, one HTTP Request per carrier'],
+        ['pick', 'Transform Message', 'cheapest rate per service level'],
+      ],
+      handler: ['On Error Propagate', 'ANY: 500 to the checkout'],
+      after: [
+        ['src', 'HTTP Listener', 'GET /api/rates'],
+        ['call', 'Scatter-Gather', '3 routes, each in a Try with a 3 s timeout and an empty answer on error'],
+        ['pick', 'Transform Message', 'cheapest rate per service level from the carriers that answered'],
+      ],
+    },
+    failAt: 'call',
+    metrics: [
+      { id: 'noquote', label: 'Checkouts with no shipping options', start: 31, broken: 3, patched: 0, fixed: 0 },
+      { id: 'quoted', label: 'Checkouts with a shipping price', start: 100, broken: 0, patched: 4, fixed: 4 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', "get-rates-flow: MULE:COMPOSITE_ROUTING Exception(s) were found for route(s): 1: HTTP:TIMEOUT HTTP GET on resource 'https://api.bayline.example.com/v2/rates' failed: Timeout exceeded"],
+        ['WARN', 'get-rates-flow: 500 returned to the checkout after 10011 ms'],
+      ],
+      broken: [
+        ['INFO', 'get-rates-flow: route 0 answered in 280 ms, route 2 answered in 340 ms'],
+        ['ERROR', 'get-rates-flow: route 1 HTTP:TIMEOUT after 10000 ms, the answers of routes 0 and 2 are dropped'],
+        ['ERROR', 'get-rates-flow: MULE:COMPOSITE_ROUTING for checkout C-{n}'],
+      ],
+      patched: [['INFO', 'get-rates-flow: checkout C-{n} shows the flat rate of 4.90']],
+      fixed: [['INFO', 'get-rates-flow: checkout C-{n} priced from 2 of 3 carriers in 3004 ms']],
+    },
+    evidence: [
+      { title: 'Anypoint Monitoring: shipments-papi, GET /api/rates', text: 'Requests last hour: 540\nFailed: 148, all MULE:COMPOSITE_ROUTING with route 1\nRoutes 0 and 2: p95 410 ms, 0 errors' },
+      { title: 'Bayline API status page', text: 'Rate service degraded since 14:05\n/v2/rates p50 11.2 s, p95 28.0 s' },
+      { title: 'The routes in rates.xml', text: '<scatter-gather>\n  <route><http:request config-ref="Bayline_API" path="/v2/rates"/></route>\n  <route><http:request config-ref="CarrierB_API" path="/rates"/></route>\n  <route><http:request config-ref="CarrierC_API" path="/rates"/></route>\n</scatter-gather>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Switch the checkout to a flat shipping rate of 4.90 with a property while Bayline is degraded', ok: true, note: 'The checkout works and customers can pay. The flat rate costs Brightmart money on heavy parcels, and the property is forgotten after the next Bayline slow period. The flow is still all or nothing.', log: [['INFO', 'Property rates.flat.enabled set to true'], ['INFO', 'get-rates-flow: checkout C-{n} shows the flat rate of 4.90']] },
+        { label: 'Restart shipments-papi', ok: false, note: 'The slow answer is on the Bayline side. After the restart the first request to Bayline waits 10 seconds again and the whole quote fails.', log: [['INFO', 'Application restarted'], ['ERROR', 'get-rates-flow: MULE:COMPOSITE_ROUTING route 1 HTTP:TIMEOUT']] },
+        { label: 'Scale shipments-papi to 3 workers', ok: false, note: 'More workers send more requests to the slow API. Each quote still fails when route 1 fails.', log: [['INFO', 'Scaling shipments-papi to 3 workers'], ['ERROR', 'get-rates-flow: MULE:COMPOSITE_ROUTING route 1 HTTP:TIMEOUT']] },
+      ],
+      relapse: 10,
+      back: [['INFO', 'Ops: rates.flat.enabled reset to false after the incident review'], ['ERROR', 'get-rates-flow: MULE:COMPOSITE_ROUTING route 1 HTTP:TIMEOUT, the Scatter-Gather still fails with one slow route']],
+    },
+    permanent: {
+      file: 'src/main/mule/rates.xml',
+      where: 'Anypoint Studio: each route of the Scatter-Gather in get-rates-flow, and the Transform Message after it',
+      lang: 'xml',
+      before: `<scatter-gather>
+  <route><http:request config-ref="Bayline_API" path="/v2/rates"/></route>
+  <route><http:request config-ref="CarrierB_API" path="/rates"/></route>
+  <route><http:request config-ref="CarrierC_API" path="/rates"/></route>
+</scatter-gather>`,
+      options: [
+        {
+          label: 'Wrap each route in a Try that continues on error, with a short responseTimeout from a property',
+          ok: true,
+          note: 'A route that fails or is slow returns an empty list after 3 seconds. The Scatter-Gather gets an answer from every route, so the two good prices are kept and the checkout shows them. The Transform Message picks the cheapest from the lists that are not empty.',
+          after: `<!-- config.yaml: rates.responseTimeout: "3000" -->
+<scatter-gather>
+  <route>
+    <try>
+      <http:request config-ref="Bayline_API" path="/v2/rates"
+          responseTimeout="\${rates.responseTimeout}"/>
+      <error-handler>
+        <on-error-continue type="HTTP:TIMEOUT, HTTP:CONNECTIVITY">
+          <set-payload value="#[[]]"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </route>
+  <route>
+    <try>
+      <http:request config-ref="CarrierB_API" path="/rates"
+          responseTimeout="\${rates.responseTimeout}"/>
+      <error-handler>
+        <on-error-continue type="HTTP:TIMEOUT, HTTP:CONNECTIVITY">
+          <set-payload value="#[[]]"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </route>
+  <route>
+    <try>
+      <http:request config-ref="CarrierC_API" path="/rates"
+          responseTimeout="\${rates.responseTimeout}"/>
+      <error-handler>
+        <on-error-continue type="HTTP:TIMEOUT, HTTP:CONNECTIVITY">
+          <set-payload value="#[[]]"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </route>
+</scatter-gather>`,
+        },
+        {
+          label: 'Raise the responseTimeout of the three requests to 45 seconds',
+          ok: false,
+          note: 'The customer now waits up to 45 seconds at checkout for a carrier that is slow, and still gets no price if that carrier finally fails. The cause, one failing route failing the whole gather, is still there.',
+          after: `<scatter-gather>
+  <route><http:request config-ref="Bayline_API" path="/v2/rates" responseTimeout="45000"/></route>
+  <route><http:request config-ref="CarrierB_API" path="/rates" responseTimeout="45000"/></route>
+  <route><http:request config-ref="CarrierC_API" path="/rates" responseTimeout="45000"/></route>
+</scatter-gather>`,
+        },
+        {
+          label: 'Add an On Error Continue to the flow that returns an empty list',
+          ok: false,
+          note: 'When the Scatter-Gather fails, the answers of the two good routes are already lost. The flow-level handler can only return an empty list, so the checkout shows no price in the same cases as before, only with a 200.',
+          after: `<scatter-gather>
+  <route><http:request config-ref="Bayline_API" path="/v2/rates"/></route>
+  <route><http:request config-ref="CarrierB_API" path="/rates"/></route>
+  <route><http:request config-ref="CarrierC_API" path="/rates"/></route>
+</scatter-gather>
+<error-handler>
+  <on-error-continue type="ANY">
+    <set-payload value="#[[]]"/>
+  </on-error-continue>
+</error-handler>`,
+        },
+        {
+          label: 'Wrap the Scatter-Gather in until-successful with 3 retries',
+          ok: false,
+          note: 'Every retry asks the slow carrier again and fails again. The customer waits 40 seconds for the same error, and the two healthy carriers are called four times for each quote.',
+          after: `<until-successful maxRetries="3" millisBetweenRetries="1000">
+  <scatter-gather>
+    <route><http:request config-ref="Bayline_API" path="/v2/rates"/></route>
+    <route><http:request config-ref="CarrierB_API" path="/rates"/></route>
+    <route><http:request config-ref="CarrierC_API" path="/rates"/></route>
+  </scatter-gather>
+</until-successful>`,
+        },
+      ],
+    },
+    retest: [
+      ['WARN', 'get-rates-flow: route 1 HTTP:TIMEOUT after 3000 ms, empty list used'],
+      ['INFO', 'get-rates-flow: checkout C-{n} priced from 2 of 3 carriers in 3004 ms'],
+      ['INFO', 'get-rates-flow: 0 checkouts without a shipping option while Bayline is degraded'],
+    ],
+    cause: 'A Scatter-Gather fails as a whole when any route fails. One slow carrier times out, the error stops the gather, and the good answers of the other two carriers are dropped.',
+    runbook: {
+      quick: 'Show a flat shipping rate in the checkout by property while the carrier is degraded, then switch it off.',
+      permanent: 'Treat each route of a Scatter-Gather as optional when the answers are alternatives. Put a Try with On Error Continue and a short responseTimeout in every route, and choose from the answers that came back.',
+      where: ['src/main/mule/rates.xml: the routes of the Scatter-Gather in get-rates-flow', 'src/main/resources/config.yaml: rates.responseTimeout'],
+      prevent: ['Decide for each Scatter-Gather whether every route is required or only one of them is needed', 'Alert on the share of quotes priced from fewer than all carriers']
+    },
+  },
 ]

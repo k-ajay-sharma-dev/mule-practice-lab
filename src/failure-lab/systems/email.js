@@ -1403,4 +1403,616 @@ import * from dw::core::Strings
       prevent: ['Search every Mule app for pinned mail.*.ssl.protocols properties', 'Ask partners for their TLS change calendar and test the handshake from the worker before each change'],
     },
   },
+
+  {
+    id: 'email-stream-closed-async',
+    title: 'Invoice mails create an order with an empty attachment',
+    severity: 'P2',
+    error: 'MULE:UNKNOWN: java.io.IOException: Stream closed',
+    symptom: 'About one in three supplier invoice mails fails in the Transform step with Stream closed. The mails are marked as read, so nobody sees them again.',
+    story:
+      'Brightmart suppliers mail their invoices as PDF to invoices@brightmart.example.com. The flow reads each mail with the IMAP listener and hands it to an async scope so the next poll is not held up. The Transform step inside the async scope reads the PDF attachment. When the scope starts late, the listener has already finished the mail and closed the folder, and the attachment stream is closed with it. 212 invoices are marked as read and were never saved.',
+    app: 'invoice-mail-intake',
+    flow: {
+      name: 'invoice-mailFlow',
+      steps: [
+        ['src', 'On New Email IMAP', 'INVOICES, every 30 s, marks mail as read'],
+        ['async', 'Async', 'process the mail in the background'],
+        ['parse', 'Transform Message', 'read the PDF attachment'],
+        ['db', 'Database Insert', 'SUPPLIER_INVOICES'],
+      ],
+      handler: ['On Error Continue', 'ANY'],
+      after: [
+        ['src', 'On New Email IMAP', 'INVOICES, every 30 s'],
+        ['parse', 'Transform Message', 'read the PDF attachment into bytes'],
+        ['db', 'Database Insert', 'SUPPLIER_INVOICES'],
+        ['move', 'Email Move to folder', 'INVOICES to Processed'],
+      ],
+    },
+    failAt: 'parse',
+    metrics: [
+      { id: 'lost', label: 'Invoices read but not saved', start: 212, broken: 9, patched: -212, fixed: -212 },
+      { id: 'closed', label: 'Stream closed errors', start: 1, broken: 1, patched: 0, fixed: 0 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'invoice-mailFlow: 30 s poll, 14 new mails, each one handed to the async scope'],
+        ['ERROR', 'invoice-mailFlow/async: MULE:UNKNOWN java.io.IOException: Stream closed in Transform Message'],
+      ],
+      broken: [
+        ['ERROR', 'invoice-mailFlow/async: Stream closed, attachment invoice-{n}.pdf unreadable, mail already marked as read'],
+        ['WARN', 'Accounts payable: supplier asks why invoice INV-{n} is not paid, no row in SUPPLIER_INVOICES'],
+      ],
+      patched: [['INFO', 'invoice-mailFlow: invoice INV-{n} saved from the mails put back as unread']],
+      fixed: [['INFO', 'invoice-mailFlow: invoice INV-{n} saved, attachment read to bytes, mail moved to Processed']],
+    },
+    evidence: [
+      { title: 'Runtime Manager logs', text: 'ERROR invoice-mailFlow/async java.io.IOException: Stream closed\n  at org.mule.runtime.core.api.streaming.bytes.CursorStreamProvider.openCursor\n  at DataWeave transform: payload.attachments.\'invoice.pdf\'\nThe error is on the async thread, the listener thread already ended' },
+      { title: 'Mailbox and table', text: 'INVOICES folder: 212 mails read since Monday, all marked as read\nSELECT COUNT(*) FROM SUPPLIER_INVOICES WHERE received_on >= Monday:  1,874\nMails with an attachment since Monday: 2,086' },
+      { title: 'The flow in invoice-mail.xml', text: `<flow name="invoice-mailFlow">
+  <email:listener-imap config-ref="Invoice_IMAP" folder="INVOICES">
+    <scheduling-strategy>
+      <fixed-frequency frequency="30000"/>
+    </scheduling-strategy>
+  </email:listener-imap>
+  <async>
+    <ee:transform doc:name="read the PDF attachment"/>
+    <db:insert config-ref="Invoice_DB">...</db:insert>
+  </async>
+</flow>` },
+    ],
+    quick: {
+      options: [
+        { label: 'Mark the 212 mails as unread in the INVOICES folder so the listener reads them again', ok: true, note: 'The next polls read the 212 invoices and save most of them. The flow still reads attachments on an async thread, so every new mail has the same chance of losing its stream.', log: [['INFO', 'Mailbox: 212 mails marked as unread'], ['INFO', 'invoice-mailFlow: 212 invoices read again']] },
+        { label: 'Restart the application', ok: false, note: 'The 212 mails are already marked as read and the listener skips them. The restart does not bring one back.', log: [['INFO', 'Application restarted'], ['INFO', 'invoice-mailFlow: 0 new mails']] },
+        { label: 'Raise the size of the worker to 1 vCore', ok: false, note: 'The stream is closed by the folder, not by a lack of memory. A bigger worker closes it the same way.', log: [['INFO', 'Worker size changed, app restarted'], ['ERROR', 'invoice-mailFlow/async: Stream closed, attachment unreadable']] },
+      ],
+      relapse: 9,
+      back: [['INFO', 'invoice-mailFlow: 30 s poll, 22 new mails, each one handed to the async scope'], ['ERROR', 'invoice-mailFlow/async: MULE:UNKNOWN java.io.IOException: Stream closed']],
+    },
+    permanent: {
+      file: 'src/main/mule/invoice-mail.xml',
+      where: 'Anypoint Studio: the async scope in invoice-mailFlow',
+      lang: 'xml',
+      before: `<email:listener-imap config-ref="Invoice_IMAP" folder="INVOICES">
+  <scheduling-strategy>
+    <fixed-frequency frequency="30000"/>
+  </scheduling-strategy>
+</email:listener-imap>
+<async>
+  <ee:transform doc:name="read the PDF attachment"/>
+  <db:insert config-ref="Invoice_DB">...</db:insert>
+</async>`,
+      options: [
+        {
+          label: 'Remove the async scope and read the attachment to bytes in the listener flow before the insert',
+          ok: true,
+          note: 'The listener keeps the folder open until the flow of that mail is done, so the stream is open while the Transform reads it. Reading it into bytes in this step gives the insert a plain value that does not depend on the folder. A failed mail raises an error while it is still unread, and the mail is moved to Processed only after the insert.',
+          after: `<email:listener-imap config-ref="Invoice_IMAP" folder="INVOICES">
+  <scheduling-strategy>
+    <fixed-frequency frequency="30000"/>
+  </scheduling-strategy>
+</email:listener-imap>
+<ee:transform>
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{
+  supplier: attributes.fromAddress,
+  pdf: payload.attachments."invoice.pdf" as Binary
+}]]></ee:set-payload>
+  </ee:message>
+</ee:transform>
+<db:insert config-ref="Invoice_DB">...</db:insert>
+<email:move-to-folder config-ref="Invoice_IMAP" emailId="#[attributes.id]"
+    sourceFolder="INVOICES" targetFolder="Processed"/>`,
+        },
+        {
+          label: 'Add a sleep of 5 seconds at the start of the async scope',
+          ok: false,
+          note: 'The folder closes sooner or later, whatever the delay. A sleep only changes which mails lose their stream and holds a thread for each mail.',
+          after: `<async>
+  <java:invoke-static class="java.lang.Thread" method="sleep(long)">
+    <java:args>#[{ millis: 5000 }]</java:args>
+  </java:invoke-static>
+  <ee:transform doc:name="read the PDF attachment"/>
+  <db:insert config-ref="Invoice_DB">...</db:insert>
+</async>`,
+        },
+        {
+          label: 'Set a repeatable in-memory stream strategy on the listener',
+          ok: false,
+          note: 'The attachment is a stream tied to the folder connection. A buffer strategy does not copy it when the folder is closed, so the read in the async scope still fails.',
+          after: `<email:listener-imap config-ref="Invoice_IMAP" folder="INVOICES">
+  <scheduling-strategy>
+    <fixed-frequency frequency="30000"/>
+  </scheduling-strategy>
+  <repeatable-in-memory-stream initialBufferSize="512" bufferSizeIncrement="256" maxBufferSize="2048" bufferUnit="KB"/>
+</email:listener-imap>
+<async>
+  <ee:transform doc:name="read the PDF attachment"/>
+  <db:insert config-ref="Invoice_DB">...</db:insert>
+</async>`,
+        },
+        {
+          label: 'Wrap the async scope in a Try with On Error Continue',
+          ok: false,
+          note: 'The error is swallowed, so the log gets quieter. The invoice is still lost and the mail is still marked as read.',
+          after: `<async>
+  <try>
+    <ee:transform doc:name="read the PDF attachment"/>
+    <db:insert config-ref="Invoice_DB">...</db:insert>
+    <error-handler>
+      <on-error-continue type="ANY">
+        <logger level="WARN" message="invoice skipped"/>
+      </on-error-continue>
+    </error-handler>
+  </try>
+</async>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'invoice-mailFlow: 30 s poll, 22 new mails'],
+      ['DEBUG', 'invoice-mailFlow: attachment invoice.pdf read to bytes, 184 KB, folder still open'],
+      ['INFO', 'invoice-mailFlow: 22 invoices saved, 22 mails moved to Processed, 0 stream errors'],
+    ],
+    cause: 'The flow reads the attachment inside an async scope. The listener finishes the mail, closes the folder and with it the attachment stream, and the scope reads the stream on another thread afterward. The mail is already marked as read, so a failed invoice is never read again.',
+    runbook: {
+      quick: 'Mark the mails of the last days as unread and let the listener read them again.',
+      permanent: 'Handle the mail in the listener flow with no async scope, read the attachment into bytes in the first transform, and move the mail to Processed after the insert.',
+      where: ['src/main/mule/invoice-mail.xml: invoice-mailFlow, the async scope and the transform', 'The mailbox: a Processed folder the service account can write to'],
+      prevent: ['Never read a mail attachment after the scope that received it has ended', 'Alert when the mails read in a day differ from the rows saved by more than 2 percent'],
+    },
+  },
+
+  {
+    id: 'email-sent-before-commit',
+    title: 'Order confirmations sent for orders that were rolled back',
+    severity: 'P2',
+    error: 'DB:QUERY_EXECUTION: java.sql.SQLTransactionRollbackException: Deadlock found when trying to get lock; try restarting transaction',
+    symptom: 'Customers get an order confirmation for an order that does not exist. Support finds no row in ORDERS for the number in the mail.',
+    story:
+      'Brightmart saves a web order and mails the confirmation in one flow. The Email Send step sits inside the Try scope that holds the database transaction, between the insert of the order and the update of the stock. At peak the stock update hits a deadlock and the whole transaction is rolled back. The email connector cannot be rolled back, so the confirmation for the order has already gone out.',
+    app: 'web-order-intake',
+    flow: {
+      name: 'order-confirmFlow',
+      steps: [
+        ['src', 'Listener', 'POST /orders'],
+        ['tx', 'Try', 'transaction ALWAYS_BEGIN'],
+        ['db', 'Database Insert', 'ORDERS, then STOCK update'],
+        ['send', 'Email Send', 'order confirmation to the customer'],
+      ],
+      handler: ['On Error Propagate', 'DB:QUERY_EXECUTION'],
+      after: [
+        ['src', 'Listener', 'POST /orders'],
+        ['tx', 'Try', 'transaction ALWAYS_BEGIN, db only'],
+        ['db', 'Database Insert', 'ORDERS, then STOCK update'],
+        ['send', 'Email Send', 'after the commit, flag CONFIRMED'],
+      ],
+    },
+    failAt: 'db',
+    metrics: [
+      { id: 'ghost', label: 'Confirmations for missing orders', start: 38, broken: 6, patched: 0, fixed: -38 },
+      { id: 'deadlocks', label: 'Deadlock rollbacks per hour', start: 1, broken: 1, patched: 0, fixed: 0 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'order-confirmFlow: order W-{n} inserted inside transaction, confirmation mail sent'],
+        ['ERROR', 'order-confirmFlow: DB:QUERY_EXECUTION Deadlock found when trying to get lock, transaction rolled back'],
+      ],
+      broken: [
+        ['ERROR', 'order-confirmFlow: DB:QUERY_EXECUTION deadlock on STOCK, order W-{n} rolled back, the confirmation mail is already sent'],
+        ['WARN', 'Support: customer holds a confirmation for order W-{n}, ORDERS has no such row'],
+      ],
+      patched: [['WARN', 'order-confirmFlow: one order at a time, no deadlock, mails still go out before the commit']],
+      fixed: [['INFO', 'order-confirmFlow: order W-{n} committed, then the confirmation mail was sent']],
+    },
+    evidence: [
+      { title: 'Database deadlock log', text: 'LATEST DETECTED DEADLOCK\n(1) TRANSACTION: UPDATE STOCK SET qty = qty - 1 WHERE sku = \'SKU-1042\'\n(2) TRANSACTION: UPDATE STOCK SET qty = qty - 2 WHERE sku = \'SKU-1042\'\nWE ROLL BACK TRANSACTION (1)' },
+      { title: 'Mail log against ORDERS', text: 'Confirmations sent today: 4,120\nRows in ORDERS today: 4,082\nDifference: 38 mails with an order number that was never committed' },
+      { title: 'The flow in order-confirm.xml', text: `<try transactionalAction="ALWAYS_BEGIN">
+  <db:insert config-ref="Orders_DB">...</db:insert>
+  <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+      subject="#['Your order ' ++ vars.orderNo]">...</email:send>
+  <db:update config-ref="Orders_DB">...</db:update>
+</try>` },
+    ],
+    quick: {
+      options: [
+        { label: 'Limit the flow to 1 concurrent execution with the max concurrency of the flow', ok: true, note: 'Orders are handled one at a time, so the deadlock on STOCK stops. The mails still go out before the commit and the checkout gets much slower, so the first slow stock update brings the problem back.', log: [['INFO', 'order-confirmFlow: maxConcurrency set to 1, app restarted'], ['INFO', 'order-confirmFlow: orders handled one at a time, no deadlock']] },
+        { label: 'Send a second mail to the 38 customers that says to ignore the first one', ok: false, note: 'It tells the customers about the mistake, but the next deadlock sends the next wrong confirmation.', log: [['INFO', 'Support: 38 apology mails sent'], ['ERROR', 'order-confirmFlow: DB:QUERY_EXECUTION deadlock, confirmation sent for a rolled back order']] },
+        { label: 'Restart the application', ok: false, note: 'The flow keeps the same order of steps. The next deadlock rolls back the order after the mail is sent.', log: [['INFO', 'Application restarted'], ['ERROR', 'order-confirmFlow: DB:QUERY_EXECUTION deadlock, confirmation sent for a rolled back order']] },
+      ],
+      relapse: 10,
+      back: [['INFO', 'order-confirmFlow: stock updates slow down, 3 orders wait for the same lock'], ['ERROR', 'order-confirmFlow: DB:QUERY_EXECUTION deadlock, confirmation sent for a rolled back order']],
+    },
+    permanent: {
+      file: 'src/main/mule/order-confirm.xml',
+      where: 'Anypoint Studio: the Try scope of order-confirmFlow',
+      lang: 'xml',
+      before: `<try transactionalAction="ALWAYS_BEGIN">
+  <db:insert config-ref="Orders_DB">...</db:insert>
+  <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+      subject="#['Your order ' ++ vars.orderNo]">...</email:send>
+  <db:update config-ref="Orders_DB">...</db:update>
+</try>`,
+      options: [
+        {
+          label: 'Keep only database steps in the transaction, and send the mail after the Try scope has committed',
+          ok: true,
+          note: 'The commit is the point where the order exists. A deadlock rolls back the Try and raises the error before the Email Send is reached, so no confirmation leaves for a lost order. The send sits after the scope with its own error handler, so a mail failure never undoes a committed order.',
+          after: `<try transactionalAction="ALWAYS_BEGIN">
+  <db:insert config-ref="Orders_DB">...</db:insert>
+  <db:update config-ref="Orders_DB">...</db:update>
+</try>
+<!-- the transaction is committed here -->
+<try>
+  <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+      subject="#['Your order ' ++ vars.orderNo]">...</email:send>
+  <db:update config-ref="Orders_DB">
+    <db:sql>UPDATE ORDERS SET confirmed = 'Y' WHERE order_no = :no</db:sql>
+    <db:input-parameters>#[{ no: vars.orderNo }]</db:input-parameters>
+  </db:update>
+  <error-handler>
+    <on-error-continue type="EMAIL:CONNECTIVITY, EMAIL:SEND">
+      <logger level="WARN" message="#['Confirmation for ' ++ vars.orderNo ++ ' not sent, flag stays N']"/>
+    </on-error-continue>
+  </error-handler>
+</try>`,
+        },
+        {
+          label: 'Catch the deadlock with On Error Continue and send the mail anyway',
+          ok: false,
+          note: 'The order is lost with a rollback and the customer still gets the confirmation. It hides the error and keeps the mismatch.',
+          after: `<try transactionalAction="ALWAYS_BEGIN">
+  <db:insert config-ref="Orders_DB">...</db:insert>
+  <db:update config-ref="Orders_DB">...</db:update>
+  <error-handler>
+    <on-error-continue type="DB:QUERY_EXECUTION">
+      <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+          subject="#['Your order ' ++ vars.orderNo]">...</email:send>
+    </on-error-continue>
+  </error-handler>
+</try>`,
+        },
+        {
+          label: 'Use an XA transaction so the mail takes part in the commit',
+          ok: false,
+          note: 'The email connector is not an XA resource and cannot be rolled back. The mail is sent at the Email Send step either way.',
+          after: `<try transactionalAction="ALWAYS_BEGIN" transactionType="XA">
+  <db:insert config-ref="Orders_DB">...</db:insert>
+  <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+      subject="#['Your order ' ++ vars.orderNo]">...</email:send>
+  <db:update config-ref="Orders_DB">...</db:update>
+</try>`,
+        },
+        {
+          label: 'Retry the whole Try scope 3 times with an until-successful scope',
+          ok: false,
+          note: 'A retry may save the order, but each pass sends the confirmation again before the commit. The customer gets one mail per pass and the lost orders still get a mail.',
+          after: `<until-successful maxRetries="3" millisBetweenRetries="1000">
+  <try transactionalAction="ALWAYS_BEGIN">
+    <db:insert config-ref="Orders_DB">...</db:insert>
+    <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+        subject="#['Your order ' ++ vars.orderNo]">...</email:send>
+    <db:update config-ref="Orders_DB">...</db:update>
+  </try>
+</until-successful>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'order-confirmFlow: order W-{n} inserted, stock update waits on a lock'],
+      ['ERROR', 'order-confirmFlow: deadlock on STOCK, transaction rolled back, no mail sent for W-{n}, 409 returned'],
+      ['INFO', 'order-confirmFlow: order W-{n} committed, confirmation sent, ORDERS.confirmed set to Y'],
+    ],
+    cause: 'The Email Send step sits inside the transactional Try scope. A mail cannot be rolled back, so when the stock update deadlocks and the transaction is rolled back, the customer already holds the confirmation for an order that was never saved.',
+    runbook: {
+      quick: 'Run the flow one order at a time to stop the deadlocks while the flow is changed.',
+      permanent: 'Keep only database work in the transaction and put the Email Send after the Try scope, with its own error handler and a confirmed flag on ORDERS.',
+      where: ['src/main/mule/order-confirm.xml: order-confirmFlow, the Try scope and the send after it', 'The ORDERS table: a confirmed column'],
+      prevent: ['Review every flow for an email, HTTP or queue step inside a transactional scope', 'Compare confirmations sent with rows committed each day and alert on a difference'],
+    },
+  },
+
+  {
+    id: 'email-one-bad-recipient',
+    title: 'One unknown address stops the whole promotion mail',
+    severity: 'P3',
+    error: 'EMAIL:SEND: javax.mail.SendFailedException: Invalid Addresses; nested exception is: com.sun.mail.smtp.SMTPAddressFailedException: 550 5.1.1 <j.lee@old-mail.example.com> User unknown',
+    symptom: 'The Friday promotion goes to nobody. The log shows one rejected address and the flow ends in error with no mail sent.',
+    story:
+      'Brightmart mails a weekly offer to its loyalty customers. The flow reads the list of 1,200 subscribers for a store group and sends one mail with all of them in the to-addresses. Last night one address on the list was closed by its provider. The relay answers 550 User unknown for that recipient and rejects the whole message, so none of the other 1,199 customers got the offer.',
+    app: 'offer-mailer',
+    flow: {
+      name: 'offer-mailFlow',
+      steps: [
+        ['src', 'Scheduler', 'cron Friday 07:00'],
+        ['db', 'Database Select', 'subscribers of store group 7'],
+        ['parse', 'Transform Message', 'list of to-addresses'],
+        ['send', 'Email Send', 'one mail, 1200 recipients'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Scheduler', 'cron Friday 07:00'],
+        ['db', 'Database Select', 'subscribers of store group 7'],
+        ['each', 'For Each', 'one mail per subscriber'],
+        ['send', 'Email Send', 'one recipient, bad address logged'],
+      ],
+    },
+    failAt: 'send',
+    metrics: [
+      { id: 'unsent', label: 'Customers without the offer', start: 1200, broken: 1200, patched: -1199, fixed: -1200 },
+      { id: 'rejected', label: 'Rejected addresses', start: 1, broken: 1, patched: 0, fixed: 0 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'offer-mailFlow: 1200 subscribers, one mail to 1200 recipients'],
+        ['ERROR', 'offer-mailFlow: EMAIL:SEND SendFailedException Invalid Addresses, 550 5.1.1 User unknown'],
+      ],
+      broken: [
+        ['ERROR', 'offer-mailFlow: EMAIL:SEND 550 5.1.1 <j.lee@old-mail.example.com> User unknown, mail rejected for all 1200 recipients'],
+        ['WARN', 'Marketing: the Friday offer reached 0 of 1200 customers'],
+      ],
+      patched: [['INFO', 'offer-mailFlow: address removed by hand, offer mailed to 1199 customers']],
+      fixed: [['INFO', 'offer-mailFlow: offer mailed to subscriber S-{n}']],
+    },
+    evidence: [
+      { title: 'Relay response for the one mail', text: 'RCPT TO:<j.lee@old-mail.example.com>\n550 5.1.1 User unknown\nRCPT TO:<(1199 other addresses)> 250 OK\nMessage rejected: the sender is configured to stop on a failed recipient' },
+      { title: 'Flow summary', text: 'offer-mailFlow 07:00: 1 Email Send with 1200 to-addresses\nResult: error, 0 mails delivered\nBounce history: 11 addresses bounced last month' },
+      { title: 'The send in offer-mail.xml', text: `<email:send config-ref="Mail_SMTP" fromAddress="offers@brightmart.example.com"
+    subject="This week at Brightmart">
+  <email:to-addresses>
+    <email:to-address value="#[payload]"/>
+  </email:to-addresses>
+  <email:body contentType="text/html; charset=UTF-8">
+    <email:content>#[vars.offerHtml]</email:content>
+  </email:body>
+</email:send>` },
+    ],
+    quick: {
+      options: [
+        { label: 'Take the rejected address off the list by hand and run the flow again', ok: true, note: 'The other 1199 customers get the offer. The next closed address stops the whole send in the same way, and 11 addresses bounced last month.', log: [['INFO', 'Marketing: j.lee@old-mail.example.com removed from the list'], ['INFO', 'offer-mailFlow: offer mailed to 1199 customers']] },
+        { label: 'Restart the application', ok: false, note: 'The list still holds the address, and the relay rejects the mail again.', log: [['INFO', 'Application restarted'], ['ERROR', 'offer-mailFlow: EMAIL:SEND 550 5.1.1 User unknown']] },
+        { label: 'Raise the SMTP connection timeout to 60 seconds', ok: false, note: 'The relay answers fast with a 550. The timeout is not involved and the answer is the same.', log: [['INFO', 'Connection timeout set to 60000, app restarted'], ['ERROR', 'offer-mailFlow: EMAIL:SEND 550 5.1.1 User unknown']] },
+      ],
+      relapse: 8,
+      back: [['INFO', 'offer-mailFlow: Friday run, 1214 subscribers, one mail to 1214 recipients'], ['ERROR', 'offer-mailFlow: EMAIL:SEND 550 5.1.1 <a.ruiz@gone.example.com> User unknown, mail rejected for all recipients']],
+    },
+    permanent: {
+      file: 'src/main/mule/offer-mail.xml',
+      where: 'Anypoint Studio: the Email Send of offer-mailFlow',
+      lang: 'xml',
+      before: `<ee:transform>
+  <ee:set-payload>%dw 2.0
+output application/java
+---
+payload map (s) -> s.email</ee:set-payload>
+</ee:transform>
+<email:send config-ref="Mail_SMTP" fromAddress="offers@brightmart.example.com"
+    subject="This week at Brightmart">
+  <email:to-addresses>
+    <email:to-address value="#[payload]"/>
+  </email:to-addresses>
+  <email:body contentType="text/html; charset=UTF-8">
+    <email:content>#[vars.offerHtml]</email:content>
+  </email:body>
+</email:send>`,
+      options: [
+        {
+          label: 'Send one mail per subscriber in a For Each, and handle a rejected address for that subscriber only',
+          ok: true,
+          note: 'A bad address now fails one iteration. The error handler logs it, marks the subscriber as bounced in the database so the next list skips it, and the loop goes on. Each customer also sees only their own address, which a shared to-list did not give.',
+          after: `<foreach collection="#[payload]">
+  <try>
+    <email:send config-ref="Mail_SMTP" fromAddress="offers@brightmart.example.com"
+        subject="This week at Brightmart">
+      <email:to-addresses>
+        <email:to-address value="#[payload.email]"/>
+      </email:to-addresses>
+      <email:body contentType="text/html; charset=UTF-8">
+        <email:content>#[vars.offerHtml]</email:content>
+      </email:body>
+    </email:send>
+    <error-handler>
+      <on-error-continue type="EMAIL:SEND, EMAIL:CONNECTIVITY">
+        <logger level="WARN" message="#['Offer not sent to ' ++ payload.email ++ ': ' ++ error.description]"/>
+        <db:update config-ref="Offers_DB">
+          <db:sql>UPDATE SUBSCRIBERS SET bounced = 'Y' WHERE id = :id</db:sql>
+          <db:input-parameters>#[{ id: payload.id }]</db:input-parameters>
+        </db:update>
+      </on-error-continue>
+    </error-handler>
+  </try>
+</foreach>`,
+        },
+        {
+          label: 'Set mail.smtp.sendpartial to true on the connection',
+          ok: false,
+          note: 'The relay then delivers to the valid recipients, but the send still raises SendFailedException. The flow ends in error, and a retry or a rerun mails the 1199 customers twice.',
+          after: `<email:smtp-config name="Mail_SMTP">
+  <email:smtp-connection host="\${smtp.host}" port="587"
+      user="\${smtp.user}" password="\${secure::smtp.password}">
+    <email:properties>
+      <email:property key="mail.smtp.starttls.enable" value="true"/>
+      <email:property key="mail.smtp.sendpartial" value="true"/>
+    </email:properties>
+  </email:smtp-connection>
+</email:smtp-config>`,
+        },
+        {
+          label: 'Wrap the Email Send in a Try with On Error Continue',
+          ok: false,
+          note: 'The log gets quieter, but the relay rejects the one mail with all 1200 recipients, so the flow carries on and nobody gets the offer.',
+          after: `<try>
+  <email:send config-ref="Mail_SMTP" fromAddress="offers@brightmart.example.com"
+      subject="This week at Brightmart">...</email:send>
+  <error-handler>
+    <on-error-continue type="EMAIL:SEND">
+      <logger level="WARN" message="offer not sent"/>
+    </on-error-continue>
+  </error-handler>
+</try>`,
+        },
+        {
+          label: 'Retry the Email Send 5 times in an until-successful scope',
+          ok: false,
+          note: 'A closed address does not come back. Each retry gets the same 550 and the flow ends in error after the last one.',
+          after: `<until-successful maxRetries="5" millisBetweenRetries="3000">
+  <email:send config-ref="Mail_SMTP" fromAddress="offers@brightmart.example.com"
+      subject="This week at Brightmart">...</email:send>
+</until-successful>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'offer-mailFlow: Friday 07:00, 1214 subscribers, one mail per subscriber'],
+      ['WARN', 'offer-mailFlow: offer not sent to a.ruiz@gone.example.com: 550 5.1.1 User unknown, subscriber marked as bounced'],
+      ['INFO', 'offer-mailFlow: 1213 of 1214 offers mailed, 1 bounced address marked'],
+    ],
+    cause: 'The flow puts all 1200 subscribers in one send. When one address is unknown, the relay rejects the recipient and the connector stops the whole message, so the customers with a good address get nothing either.',
+    runbook: {
+      quick: 'Remove the rejected address from the list by hand and run the flow again.',
+      permanent: 'Send one mail per subscriber in a For Each, catch EMAIL:SEND for that mail only, and mark the address as bounced in the database so later runs skip it.',
+      where: ['src/main/mule/offer-mail.xml: offer-mailFlow, the transform and the send', 'The SUBSCRIBERS table: a bounced column and a filter in the select'],
+      prevent: ['Read the bounce mailbox and mark hard bounces on the same day', 'Alert when a send run delivers less than 95 percent of the list'],
+    },
+  },
+
+  {
+    id: 'email-attachment-overwritten',
+    title: 'Two supplier mails with the same file name leave one document',
+    severity: 'P3',
+    error: 'No error: the second mail with the attachment price-list.csv replaces the first file',
+    symptom: 'Buyers ask for price lists that the log shows as saved. The shared folder holds one price-list.csv per day, not one per supplier.',
+    story:
+      'Brightmart suppliers mail price lists to prices@brightmart.example.com and almost all of them name the file price-list.csv. The flow saves each attachment to a shared folder under the name the supplier used, with the File Write default. A supplier mailing at 08:10 is overwritten by the next one at 08:12, and the log says that both files were written. 31 price lists from one morning are gone.',
+    app: 'supplier-price-intake',
+    flow: {
+      name: 'price-mailFlow',
+      steps: [
+        ['src', 'On New Email IMAP', 'PRICES, every 60 s'],
+        ['parse', 'Transform Message', 'attachments to a list'],
+        ['file', 'File Write', 'folder by attachment name'],
+        ['log', 'Logger', 'file written'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'On New Email IMAP', 'PRICES, every 60 s'],
+        ['parse', 'Transform Message', 'attachments to a list'],
+        ['file', 'File Write', 'folder by Message-ID and name, CREATE_NEW'],
+        ['log', 'Logger', 'file written'],
+      ],
+    },
+    failAt: 'file',
+    metrics: [
+      { id: 'overwritten', label: 'Price lists overwritten', start: 31, broken: 4, patched: -31, fixed: -31 },
+      { id: 'collisions', label: 'Files with the same name per day', start: 1, broken: 1, patched: 0, fixed: 0 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'price-mailFlow: 7 mails with price-list.csv in this poll'],
+        ['WARN', 'price-mailFlow: prices/price-list.csv written 7 times in 60 seconds'],
+      ],
+      broken: [
+        ['INFO', 'price-mailFlow: prices/price-list.csv written, 48 KB, supplier S-{n}'],
+        ['WARN', 'Buyers: price list of supplier S-{n} is not in the folder, the log says it was written'],
+      ],
+      patched: [['INFO', 'price-mailFlow: price lists put back from the mailbox, one folder per supplier']],
+      fixed: [['INFO', 'price-mailFlow: prices/{id}/price-list.csv written for supplier S-{n}']],
+    },
+    evidence: [
+      { title: 'The shared folder at 09:00', text: 'prices/price-list.csv    48 KB    08:12\nprices/                  1 file\nMails with an attachment named price-list.csv between 08:00 and 09:00: 31' },
+      { title: 'Log of the flow', text: 'INFO  price-mailFlow: prices/price-list.csv written, 31 KB, 08:10\nINFO  price-mailFlow: prices/price-list.csv written, 48 KB, 08:12\nNo error, the File Write mode is the default OVERWRITE' },
+      { title: 'The write in price-mail.xml', text: `<foreach collection="#[payload.attachments pluck $$]">
+  <file:write config-ref="Prices_File"
+      path="#['prices/' ++ payload]">
+    <file:content>#[vars.mailAttachments[payload]]</file:content>
+  </file:write>
+</foreach>` },
+    ],
+    quick: {
+      options: [
+        { label: 'Read the mails of the morning again from the Processed folder and save each file in a folder with the supplier name by hand', ok: true, note: 'The 31 price lists are back and the buyers can work. The flow still saves each file under the name from the supplier, so the next two mails with the same name overwrite each other.', log: [['INFO', 'Ops: 31 attachments saved by hand to prices/by-supplier/'], ['INFO', 'Buyers: price lists found']] },
+        { label: 'Set the poll to 10 seconds', ok: false, note: 'A faster poll still handles the mails one after another, and two files named price-list.csv in one hour still overwrite each other.', log: [['INFO', 'Poll interval set to 10 s, app restarted'], ['WARN', 'price-mailFlow: prices/price-list.csv written 7 times, 6 overwritten']] },
+        { label: 'Restart the application', ok: false, note: 'The restart does not bring the files back, and the next mails with the same name overwrite again.', log: [['INFO', 'Application restarted'], ['WARN', 'price-mailFlow: prices/price-list.csv written 5 times in 60 seconds']] },
+      ],
+      relapse: 9,
+      back: [['INFO', 'price-mailFlow: 6 mails with price-list.csv in this poll'], ['WARN', 'price-mailFlow: prices/price-list.csv written 6 times, 5 files overwritten']],
+    },
+    permanent: {
+      file: 'src/main/mule/price-mail.xml',
+      where: 'Anypoint Studio: the File Write in price-mailFlow',
+      lang: 'xml',
+      before: `<foreach collection="#[payload.attachments pluck $$]">
+  <file:write config-ref="Prices_File"
+      path="#['prices/' ++ payload]">
+    <file:content>#[vars.mailAttachments[payload]]</file:content>
+  </file:write>
+</foreach>`,
+      options: [
+        {
+          label: 'Write each file to a path built from the Message-ID and the cleaned name, with the write mode CREATE_NEW',
+          ok: true,
+          note: 'No two mails share a path, so one cannot replace another, and the supplier file name stays in the path. CREATE_NEW also fails when a path already exists, so a mail read twice raises an error instead of a silent overwrite. The name is cleaned so a path in an attachment name cannot leave the folder.',
+          after: `<set-variable variableName="mailKey"
+    value="#[(attributes.headers.'Message-ID' default uuid()) replace /[^A-Za-z0-9]/ with '_']"/>
+<foreach collection="#[payload.attachments pluck $$]">
+  <file:write config-ref="Prices_File"
+      path="#['prices/' ++ vars.mailKey ++ '/' ++ (payload replace /[^A-Za-z0-9._-]/ with '_')]"
+      mode="CREATE_NEW" createParentDirectories="true">
+    <file:content>#[vars.mailAttachments[payload]]</file:content>
+  </file:write>
+</foreach>`,
+        },
+        {
+          label: 'Set the File Write mode to APPEND',
+          ok: false,
+          note: 'The files no longer replace each other, but the lists of different suppliers are joined into one file. The result is a corrupt CSV that has several header rows.',
+          after: `<foreach collection="#[payload.attachments pluck $$]">
+  <file:write config-ref="Prices_File"
+      path="#['prices/' ++ payload]" mode="APPEND">
+    <file:content>#[vars.mailAttachments[payload]]</file:content>
+  </file:write>
+</foreach>`,
+        },
+        {
+          label: 'Add a lock around the File Write',
+          ok: false,
+          note: 'A lock makes the writes run one at a time, but each one is still a write to the same path. The second file still replaces the first.',
+          after: `<foreach collection="#[payload.attachments pluck $$]">
+  <file:write config-ref="Prices_File"
+      path="#['prices/' ++ payload]" lock="true">
+    <file:content>#[vars.mailAttachments[payload]]</file:content>
+  </file:write>
+</foreach>`,
+        },
+        {
+          label: 'Add the time in seconds to the file name',
+          ok: false,
+          note: 'Two mails in the same second share a path and still replace each other. It also loses which supplier sent the file.',
+          after: `<foreach collection="#[payload.attachments pluck $$]">
+  <file:write config-ref="Prices_File"
+      path="#['prices/' ++ (now() as String {format: 'HHmmss'}) ++ '-' ++ payload]">
+    <file:content>#[vars.mailAttachments[payload]]</file:content>
+  </file:write>
+</foreach>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'price-mailFlow: 7 mails with price-list.csv in this poll'],
+      ['DEBUG', 'price-mailFlow: write prices/{id}/price-list.csv, mode CREATE_NEW'],
+      ['INFO', 'price-mailFlow: 7 price lists written to 7 different folders, 0 overwritten'],
+    ],
+    cause: 'The flow builds the target path from the attachment name only, and the File Write mode is the default OVERWRITE. Suppliers use the same file name, so each new mail replaced the last file and the log still reported a write.',
+    runbook: {
+      quick: 'Read the lost mails again from the Processed folder and save each attachment by hand under the name of the supplier.',
+      permanent: 'Build the path from the Message-ID and a cleaned file name, set the File Write mode to CREATE_NEW, and create the parent folder for each mail.',
+      where: ['src/main/mule/price-mail.xml: price-mailFlow, the For Each and the File Write', 'The shared folder: a retention rule for the prices subfolders'],
+      prevent: ['Never use a name given by a sender as a path alone', 'Compare the mails with an attachment and the files written each day and alert on a difference'],
+    },
+  },
 ]

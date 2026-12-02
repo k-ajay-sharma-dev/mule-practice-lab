@@ -183,7 +183,7 @@ export default [
       fixed: [['INFO', 'orders-intakeFlow: orders_{n}.csv, rows read, inserted, moved to /archive']],
     },
     evidence: [
-      { title: 'ls -l /upload', text: '-rw-r--r-- 1 pelican  812044 Nov  3 02:00 orders_0200.csv\n-rw-r--r-- 1 pelican  790113 Nov  3 02:30 orders_0230.csv' },
+      { title: 'ls -l /upload', text: '-rw-r--r-- 1 brightmart  812044 Nov  3 02:00 orders_0200.csv\n-rw-r--r-- 1 brightmart  790113 Nov  3 02:30 orders_0230.csv' },
       { title: 'orders_0200.csv, row 318', text: 'order_id,sku,qty,price\nPW-77120,SKU-4471,2,12,50' },
       { title: 'The error handler in orders-intake.xml', text: '<error-handler>\n  <on-error-propagate type="ANY">\n    <logger level="ERROR" message="#[error.description]"/>\n  </on-error-propagate>\n</error-handler>' },
     ],
@@ -412,7 +412,7 @@ export default [
       fixed: [['INFO', 'stock-intakeFlow: stock_20261031.csv, 180000 more rows inserted (bulk, 1000 a call)']],
     },
     evidence: [
-      { title: 'ls -l /upload', text: '-rw-r--r-- 1 pelican 946235188 Oct 31 23:55 stock_20261031.csv\n-rw-r--r-- 1 pelican  21044180 Nov  1 23:55 stock_20261101.csv' },
+      { title: 'ls -l /upload', text: '-rw-r--r-- 1 brightmart 946235188 Oct 31 23:55 stock_20261031.csv\n-rw-r--r-- 1 brightmart  21044180 Nov  1 23:55 stock_20261101.csv' },
       { title: 'Runtime Manager: memory', text: 'Worker size 1 vCore, heap 1.5 GB\nHeap used before each crash: 99%' },
       { title: 'The transform in stock-intake.xml', text: '%dw 2.0\noutput application/java\n---\npayload map { sku: $.sku, store: $.store, qty: $.qty as Number }' },
     ],
@@ -1244,6 +1244,487 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       permanent: 'Add passphrase="${secure::sftp.keyPassphrase}" to the sftp:connection, keep the secret in the encrypted properties file of each environment, and set preferredAuthenticationMethods to publickey. Add reconnect-forever for a source.',
       where: ['src/main/mule/global.xml: identityFile and passphrase of the sftp:connection', 'The secure properties file of each environment: sftp.keyPassphrase'],
       prevent: ['Write the key rotation steps in a checklist: key file, passphrase, test login in the lower environment first', 'Alert on 3 failed logins in a row, not only on a stopped flow'],
+    },
+  },
+
+  {
+    id: 'sftp-kex-not-offered',
+    title: 'Login fails after the vendor hardened the server',
+    severity: 'P1',
+    error: 'SFTP:CONNECTIVITY: Algorithm negotiation fail: kex algorithms, server offers curve25519-sha256, client supports none of them',
+    symptom: 'Every connection fails before the login. The vendor says nothing changed on our account, only the server was hardened.',
+    story:
+      'Over the weekend Brightmart patched their SFTP server and removed the old Diffie-Hellman key exchange algorithms. The server now offers only curve25519-sha256 and a few modern ones. The application was built two years ago with an old SFTP connector version, which does not know those algorithms. The user, the key and the folder are all fine. The two sides cannot agree on how to start a secure session.',
+    app: 'orders-sftp-intake',
+    flow: {
+      name: 'orders-intakeFlow',
+      steps: [
+        ['src', 'SFTP On New or Updated File', '/upload, *.csv, every 30 s'],
+        ['read', 'Transform Message', 'CSV to Java'],
+        ['db', 'Database Bulk insert', 'ORDERS_STG'],
+        ['move', 'SFTP Move', 'to /archive'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+    },
+    failAt: 'src',
+    metrics: [
+      { id: 'waiting', label: 'Files waiting in /upload', start: 4, broken: 2, patched: -2, fixed: -2 },
+      { id: 'failed', label: 'Failed connection attempts', start: 6, broken: 2, patched: 0, fixed: 0 },
+      { id: 'polls', label: 'Polls in the last 5 minutes', start: 0, broken: 0, patched: 10, fixed: 10, max: 10 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', 'Vendor_SFTP: SFTP:CONNECTIVITY Algorithm negotiation fail'],
+        ['ERROR', 'Vendor_SFTP: kex algorithms: server [curve25519-sha256, curve25519-sha256@libssh.org], client [diffie-hellman-group14-sha1, diffie-hellman-group1-sha1]'],
+      ],
+      broken: [['ERROR', 'Vendor_SFTP: SFTP:CONNECTIVITY Algorithm negotiation fail, retry in 30 s']],
+      patched: [['INFO', 'orders-intakeFlow: poll /upload, orders_{n}.csv loaded and moved']],
+      fixed: [['INFO', 'orders-intakeFlow: poll /upload, orders_{n}.csv loaded and moved']],
+      deployed: [['INFO', 'Vendor_SFTP: key exchange curve25519-sha256 agreed, session open']],
+    },
+    evidence: [
+      { title: 'Vendor sshd log', text: 'sshd: Connection from 10.8.0.14 port 51822\nsshd: no matching key exchange method found.\nsshd: Their offer: diffie-hellman-group14-sha1,diffie-hellman-group1-sha1\nsshd: Connection closed by 10.8.0.14 [preauth]' },
+      { title: 'The connector version in pom.xml', text: '<dependency>\n  <groupId>org.mule.connectors</groupId>\n  <artifactId>mule-sftp-connector</artifactId>\n  <version>1.5.0</version>\n  <classifier>mule-plugin</classifier>\n</dependency>' },
+      { title: 'The connection in global.xml', text: '<sftp:config name="Vendor_SFTP">\n  <sftp:connection host="${sftp.host}" port="22"\n      username="${sftp.user}" password="${secure::sftp.password}"\n      workingDir="/upload"/>\n</sftp:config>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Ask Brightmart to turn diffie-hellman-group14-sha1 back on for tonight', ok: true, note: 'The two sides now share an algorithm and the 4 files load. The vendor security team will remove it again at the next review, and the old algorithm is weak, so this only buys time.', log: [['INFO', 'Vendor: KexAlgorithms diffie-hellman-group14-sha1 enabled (temporary)'], ['INFO', 'Vendor_SFTP: session open, 4 files waiting']] },
+        { label: 'Turn the host key check off in the connection', ok: false, note: 'The failure is before the host key is looked at. The key exchange still cannot start, and the flow has lost a security control for nothing.' },
+        { label: 'Restart the application', ok: false, note: 'The same old connector library starts again and offers the same old algorithms.', log: [['INFO', 'Application restarted'], ['ERROR', 'Vendor_SFTP: SFTP:CONNECTIVITY Algorithm negotiation fail']] },
+      ],
+      relapse: 10,
+      back: [['INFO', 'Vendor: weak key exchange algorithms removed again (security review)'], ['ERROR', 'Vendor_SFTP: SFTP:CONNECTIVITY Algorithm negotiation fail']],
+    },
+    permanent: {
+      file: 'pom.xml',
+      where: 'Anypoint Studio: the SFTP connector in the project dependencies (Exchange, version)',
+      lang: 'xml',
+      before: `<dependency>
+  <groupId>org.mule.connectors</groupId>
+  <artifactId>mule-sftp-connector</artifactId>
+  <version>1.5.0</version>
+  <classifier>mule-plugin</classifier>
+</dependency>`,
+      options: [
+        {
+          label: 'Upgrade the SFTP connector to a version that supports the modern key exchange',
+          ok: true,
+          note: 'Newer connector versions carry a newer SSH library that offers curve25519-sha256. The application then agrees with a hardened server, and with the next one too. The upgrade is tested in the lower environment against the vendor test server first.',
+          after: `<dependency>
+  <groupId>org.mule.connectors</groupId>
+  <artifactId>mule-sftp-connector</artifactId>
+  <version>2.0.1</version>
+  <classifier>mule-plugin</classifier>
+</dependency>`,
+        },
+        {
+          label: 'Keep the version and ask the vendor to allow the old algorithms for good',
+          ok: false,
+          note: 'It works until the next security review, and it moves a weak setting onto the vendor for the sake of an old library. The vendor will say no, and the same failure comes back.',
+          after: `<dependency>
+  <groupId>org.mule.connectors</groupId>
+  <artifactId>mule-sftp-connector</artifactId>
+  <version>1.5.0</version>
+  <classifier>mule-plugin</classifier>
+</dependency>
+<!-- vendor agreement: KexAlgorithms diffie-hellman-group14-sha1 stays on -->`,
+        },
+        {
+          label: 'Add a second connection config with a longer timeout',
+          ok: false,
+          note: 'A timeout is not the problem. The negotiation ends at once because there is no common algorithm, and the second config fails the same way.',
+          after: `<sftp:config name="Vendor_SFTP_Slow">
+  <sftp:connection host="\${sftp.host}" port="22"
+      username="\${sftp.user}" password="\${secure::sftp.password}"
+      connectionTimeout="60" connectionTimeoutUnit="SECONDS"
+      workingDir="/upload"/>
+</sftp:config>`,
+        },
+      ],
+    },
+    retest: [
+      ['WARN', 'Vendor: server restarted after the next patch, ciphers reordered'],
+      ['INFO', 'Vendor_SFTP: key exchange curve25519-sha256 agreed, session open'],
+      ['INFO', 'orders-intakeFlow: poll /upload, orders_0510.csv loaded and moved to /archive'],
+    ],
+    cause: 'The vendor removed the old key exchange algorithms, and the application uses a connector version whose SSH library only knows those. No common algorithm exists, so the session is closed before the login. It looks like a network or credential problem, but the user and the key are never even tried.',
+    runbook: {
+      quick: 'Ask the vendor to enable diffie-hellman-group14-sha1 for a short time, and read the vendor sshd log to confirm the missing algorithm.',
+      permanent: 'Upgrade mule-sftp-connector in pom.xml, test it against the vendor test server in the lower environment, and redeploy. Do not ask the vendor to keep weak algorithms.',
+      where: ['pom.xml: the mule-sftp-connector dependency version'],
+      prevent: ['Keep connector versions in the quarterly dependency review', 'Ask the vendor to warn us about security changes to the server before they happen (in the interface agreement)'],
+    },
+  },
+
+  {
+    id: 'sftp-relative-workdir',
+    title: 'Works in test, finds no files in production',
+    severity: 'P2',
+    error: 'SFTP:ILLEGAL_PATH: Path upload does not exist (resolved to /outgoing/upload)',
+    symptom: 'The same build loads files in the test environment, and in production the poll fails with a path that does not exist.',
+    story:
+      'The connection sets workingDir="upload", a relative path. On the vendor test server the user lands in /home/svc-mule, so upload means /home/svc-mule/upload. On the production server the user is locked into the folder /outgoing, so the same word means /outgoing/upload, which does not exist. The files are really in /outgoing/orders. The build is identical, and the difference is in where each server starts the session.',
+    app: 'orders-sftp-intake',
+    flow: {
+      name: 'orders-intakeFlow',
+      steps: [
+        ['src', 'SFTP On New or Updated File', 'upload, *.csv, every 30 s'],
+        ['read', 'Transform Message', 'CSV to Java'],
+        ['db', 'Database Bulk insert', 'ORDERS_STG'],
+        ['move', 'SFTP Move', 'to archive'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+    },
+    failAt: 'src',
+    metrics: [
+      { id: 'waiting', label: 'Files waiting in /outgoing/orders', start: 5, broken: 2, patched: -2, fixed: -2 },
+      { id: 'pollerr', label: 'Polls with a path error', start: 3, broken: 1, patched: 0, fixed: 0 },
+      { id: 'loaded', label: 'Files loaded this hour', start: 0, broken: 0, patched: 2, fixed: 2, max: 12 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', 'orders-intakeFlow: SFTP:ILLEGAL_PATH Path upload does not exist (resolved to /outgoing/upload)'],
+        ['INFO', 'Vendor_SFTP: session open, current directory /outgoing'],
+      ],
+      broken: [['ERROR', 'orders-intakeFlow: SFTP:ILLEGAL_PATH Path upload does not exist, next poll in 30 s']],
+      patched: [['INFO', 'orders-intakeFlow: poll /outgoing/orders, orders_{n}.csv loaded and moved']],
+      fixed: [['INFO', 'orders-intakeFlow: poll /outgoing/orders, orders_{n}.csv loaded and moved']],
+      deployed: [['INFO', 'Vendor_SFTP: working directory set to /outgoing/orders from property sftp.pickupDir']],
+    },
+    evidence: [
+      { title: 'Production server, after login as svc-mule', text: 'sftp> pwd\nRemote working directory: /outgoing\nsftp> ls\narchive  orders\nsftp> cd upload\nCouldn\'t canonicalize: No such file' },
+      { title: 'Test server, after login as svc-mule', text: 'sftp> pwd\nRemote working directory: /home/svc-mule\nsftp> ls\nupload  archive' },
+      { title: 'The connection in global.xml', text: '<sftp:config name="Vendor_SFTP">\n  <sftp:connection host="${sftp.host}" port="22"\n      username="${sftp.user}" password="${secure::sftp.password}"\n      workingDir="upload"/>\n</sftp:config>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Redeploy production with workingDir="orders" in the XML for tonight', ok: true, note: 'The path now resolves to /outgoing/orders on the production server and the 5 files load. It breaks the test environment, where the folder is called upload, and the next promotion from test sends the wrong value again.', log: [['INFO', 'Redeployed with workingDir="orders"'], ['INFO', 'orders-intakeFlow: poll /outgoing/orders, 5 files matched']] },
+        { label: 'Ask the vendor to create an empty upload folder in /outgoing', ok: false, note: 'The error goes away and the flow polls an empty folder. The real files stay in /outgoing/orders and nobody notices because the poll succeeds.', log: [['INFO', 'Vendor: created /outgoing/upload'], ['INFO', 'orders-intakeFlow: poll /outgoing/upload, 0 files matched']] },
+        { label: 'Restart the application', ok: false, note: 'The session starts in /outgoing again and the relative path resolves the same way.', log: [['INFO', 'Application restarted'], ['ERROR', 'orders-intakeFlow: SFTP:ILLEGAL_PATH Path upload does not exist']] },
+      ],
+      relapse: 9,
+      back: [['INFO', 'Test environment promoted to production with the standard build'], ['ERROR', 'orders-intakeFlow: SFTP:ILLEGAL_PATH Path upload does not exist']],
+    },
+    permanent: {
+      file: 'src/main/mule/global.xml',
+      where: 'Anypoint Studio: the Vendor_SFTP connection (workingDir) and the property files of each environment',
+      lang: 'xml',
+      before: `<sftp:config name="Vendor_SFTP">
+  <sftp:connection host="\${sftp.host}" port="22"
+      username="\${sftp.user}" password="\${secure::sftp.password}"
+      workingDir="upload"/>
+</sftp:config>`,
+      options: [
+        {
+          label: 'Use an absolute folder from a property in each environment',
+          ok: true,
+          note: 'sftp.pickupDir is /home/svc-mule/upload in test and /outgoing/orders in production, each set in its own properties file. The XML no longer depends on where a server starts the session, and the build is the same everywhere.',
+          after: `<sftp:config name="Vendor_SFTP">
+  <sftp:connection host="\${sftp.host}" port="22"
+      username="\${sftp.user}" password="\${secure::sftp.password}"
+      workingDir="\${sftp.pickupDir}"/>
+</sftp:config>
+<!-- config-test.yaml:  sftp.pickupDir: /home/svc-mule/upload -->
+<!-- config-prod.yaml:  sftp.pickupDir: /outgoing/orders -->`,
+        },
+        {
+          label: 'Hard code the production path in the XML',
+          ok: false,
+          note: 'It works in production, and it breaks the test environment. Each promotion needs a code change, which is the mistake that caused tonight\'s failure.',
+          after: `<sftp:config name="Vendor_SFTP">
+  <sftp:connection host="\${sftp.host}" port="22"
+      username="\${sftp.user}" password="\${secure::sftp.password}"
+      workingDir="/outgoing/orders"/>
+</sftp:config>`,
+        },
+        {
+          label: 'Set workingDir to / and add the path to every operation',
+          ok: false,
+          note: 'The paths are still written in the XML, in more places now. The production folder is still different from the test folder, and one missed operation reads the wrong place.',
+          after: `<sftp:config name="Vendor_SFTP">
+  <sftp:connection host="\${sftp.host}" port="22"
+      username="\${sftp.user}" password="\${secure::sftp.password}"
+      workingDir="/"/>
+</sftp:config>
+<sftp:listener config-ref="Vendor_SFTP" directory="outgoing/orders"
+    moveToDirectory="outgoing/archive"/>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'Release 1.9.0 promoted from test to production, same build'],
+      ['INFO', 'Vendor_SFTP: working directory /outgoing/orders from sftp.pickupDir'],
+      ['INFO', 'orders-intakeFlow: poll /outgoing/orders, orders_0611.csv loaded and moved to /outgoing/archive'],
+    ],
+    cause: 'A relative workingDir depends on the folder where each server starts the session. The test server starts in a home folder, the production server in a locked folder, so the same word points to two places. The build is the same, and the difference only shows after promotion.',
+    runbook: {
+      quick: 'Open an interactive session as the service user on the failing server, run pwd and ls, and redeploy with the correct folder.',
+      permanent: 'Use an absolute path from an environment property (sftp.pickupDir) in workingDir, and put the archive folder in a property too. Never rely on the start folder of a server.',
+      where: ['src/main/mule/global.xml: workingDir of the sftp:connection', 'config-test.yaml and config-prod.yaml: sftp.pickupDir'],
+      prevent: ['Add a startup check that lists the pickup folder and logs an error when it does not exist', 'Keep a table of the real folder for each server in the interface agreement']
+    },
+  },
+
+  {
+    id: 'sftp-list-order-overwrite',
+    title: 'An older stock file overwrites the newer one',
+    severity: 'P2',
+    error: 'No error: stock_0900.csv is loaded after stock_1500.csv and wins',
+    symptom: 'Stock levels in the store system go back to the morning values every night after a backlog.',
+    story:
+      'Brightmart drops a stock file every 6 hours: stock_0300.csv, stock_0900.csv, stock_1500.csv and stock_2100.csv. After a pause in the flow, 4 files wait in /upload. The flow lists the folder, then loops over the result and loads each file with an upsert, last one wins. The server returns the list in its own order, not by name, so stock_1500.csv is loaded first and stock_0300.csv last. The stock table ends with the oldest numbers, and nothing logs an error.',
+    app: 'stock-sftp-intake',
+    flow: {
+      name: 'stock-intakeFlow',
+      steps: [
+        ['src', 'Scheduler', 'every 10 min'],
+        ['list', 'SFTP List', '/upload, *.csv'],
+        ['loop', 'For Each', 'file in the list order'],
+        ['db', 'Database Bulk insert', 'STOCK_LEVEL upsert'],
+        ['move', 'SFTP Move', 'to /archive'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+    },
+    failAt: 'loop',
+    metrics: [
+      { id: 'files', label: 'Files in the backlog', start: 4, broken: 0, patched: -1, fixed: -1 },
+      { id: 'stale', label: 'Stores showing old stock', start: 212, broken: 0, patched: -60, fixed: -70 },
+      { id: 'order', label: 'Files loaded out of order', start: 3, broken: 1, patched: 0, fixed: 0 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'stock-intakeFlow: 4 files listed: stock_1500.csv, stock_0900.csv, stock_2100.csv, stock_0300.csv'],
+        ['INFO', 'stock-intakeFlow: STOCK_LEVEL upsert done for stock_0300.csv (last loaded)'],
+      ],
+      broken: [['WARN', 'stock-intakeFlow: stock_{n}.csv loaded after a newer file, STOCK_LEVEL moved back in time']],
+      patched: [['INFO', 'stock-intakeFlow: stock_{n}.csv loaded in name order']],
+      fixed: [['INFO', 'stock-intakeFlow: stock_{n}.csv loaded in name order']],
+      deployed: [['INFO', 'stock-intakeFlow: files sorted by name before the loop']],
+    },
+    evidence: [
+      { title: 'The flow log of the last backlog', text: 'listed: stock_1500.csv stock_0900.csv stock_2100.csv stock_0300.csv\nloaded: stock_1500, stock_0900, stock_2100, stock_0300\nfinal value of SKU 44021 in STOCK_LEVEL: 18 (from stock_0300, the real value is 7 from stock_2100)' },
+      { title: 'The flow in stock-intake.xml', text: '<flow name="stock-intakeFlow">\n  <scheduler>...</scheduler>\n  <sftp:list config-ref="Vendor_SFTP" directoryPath="/upload"/>\n  <foreach>\n    <sftp:read config-ref="Vendor_SFTP" path="#[attributes.path]"/>\n    <!-- upsert into STOCK_LEVEL, then sftp:move -->\n  </foreach>\n</flow>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Reload stock_2100.csv by hand so the newest numbers win', ok: true, note: 'The table now holds the 21:00 values and the stores recover. The next backlog loads in the server order again, so the problem comes back.', log: [['INFO', 'Operator copied stock_2100.csv back to /upload'], ['INFO', 'stock-intakeFlow: stock_2100.csv loaded, STOCK_LEVEL current']] },
+        { label: 'Run the For Each in parallel to finish faster', ok: false, note: 'The order is even less defined. Files finish in any order, so the final values are a coin toss.', log: [['WARN', 'stock-intakeFlow: parallel loop, stock_0900.csv finished last']] },
+        { label: 'Restart the application', ok: false, note: 'The list order is decided by the server, and a restart does not change it.', log: [['INFO', 'Application restarted'], ['INFO', 'stock-intakeFlow: 4 files listed in the same order']] },
+      ],
+      relapse: 8,
+      back: [['WARN', 'Flow paused 7 hours for a deployment, 4 stock files waiting'], ['WARN', 'stock-intakeFlow: stock_0300.csv loaded last, STOCK_LEVEL moved back in time']],
+    },
+    permanent: {
+      file: 'src/main/mule/stock-intake.xml',
+      where: 'Anypoint Studio: between the SFTP List and the For Each in stock-intakeFlow',
+      lang: 'xml',
+      before: `<flow name="stock-intakeFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <fixed-frequency frequency="600000"/>
+    </scheduling-strategy>
+  </scheduler>
+  <sftp:list config-ref="Vendor_SFTP" directoryPath="/upload"/>
+  <foreach>
+    <sftp:read config-ref="Vendor_SFTP" path="#[attributes.path]"/>
+    <flow-ref name="upsertStockFlow"/>
+  </foreach>
+</flow>`,
+      options: [
+        {
+          label: 'Sort the list by file name before the loop, and keep the loop in order',
+          ok: true,
+          note: 'The file name holds the hour, so the name order is the time order and the last file loaded is the newest. The For Each is sequential by design, so the order holds from the first file to the last.',
+          after: `<flow name="stock-intakeFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <fixed-frequency frequency="600000"/>
+    </scheduling-strategy>
+  </scheduler>
+  <sftp:list config-ref="Vendor_SFTP" directoryPath="/upload"/>
+  <ee:transform>
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+payload orderBy ($.attributes.name)]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+  <foreach>
+    <sftp:read config-ref="Vendor_SFTP" path="#[attributes.path]"/>
+    <flow-ref name="upsertStockFlow"/>
+  </foreach>
+</flow>`,
+        },
+        {
+          label: 'Sort the list by the modified time of each file',
+          ok: false,
+          note: 'The vendor often uploads a catch-up batch in one go, so several files share the same second, and the clock of the vendor server can be wrong. The order of equal times is again the server order.',
+          after: `<foreach>
+  <!-- the list is first sorted with: payload orderBy ($.attributes.timestamp) -->
+  <sftp:read config-ref="Vendor_SFTP" path="#[attributes.path]"/>
+  <flow-ref name="upsertStockFlow"/>
+</foreach>`,
+        },
+        {
+          label: 'Poll every minute so a backlog never builds up',
+          ok: false,
+          note: 'It makes a backlog less likely, and it does not remove it. After any pause or failure the files wait together again and load in the server order.',
+          after: `<scheduler>
+  <scheduling-strategy>
+    <fixed-frequency frequency="60000"/>
+  </scheduling-strategy>
+</scheduler>`,
+        },
+      ],
+    },
+    retest: [
+      ['WARN', 'Flow paused 7 hours for a deployment, 4 stock files waiting'],
+      ['INFO', 'stock-intakeFlow: 4 files listed, sorted by name: stock_0300, stock_0900, stock_1500, stock_2100'],
+      ['INFO', 'stock-intakeFlow: loaded in order, STOCK_LEVEL holds the values of stock_2100.csv'],
+    ],
+    cause: 'The list operation returns files in the order the server gives, which is not the order of the data. A loop that loads each file with last-one-wins then ends with whatever file came last in the list. No error happens, because every single load is correct.',
+    runbook: {
+      quick: 'Copy the newest file back to the pickup folder so it loads last, and check a few SKUs against the file.',
+      permanent: 'Sort the listed files by file name (it carries the sequence) before the For Each, and keep the loop sequential. Do not sort by modified time when files can arrive together.',
+      where: ['src/main/mule/stock-intake.xml: the step after sftp:list in stock-intakeFlow'],
+      prevent: ['Store the file sequence in STOCK_LEVEL and skip a file older than the last one loaded', 'Alert when a load moves a value back in time']
+    },
+  },
+
+  {
+    id: 'sftp-session-limit-ops',
+    title: 'The server closes the session after 100 commands',
+    severity: 'P2',
+    error: 'SFTP:CONNECTIVITY: Connection is closed, session limit of 100 commands reached',
+    symptom: 'After a long weekend, the flow fails in the middle of the backlog, at about the 33rd file, and does the same again on every run.',
+    story:
+      'After the weekend 400 files wait in /upload. The scheduler lists them and loops over all of them. Each file uses 3 commands on the vendor server: read, move and a delete of the marker. The vendor server closes any session after 100 commands. The loop is at the 33rd file when the session closes, and the rest of the run fails. The next run starts again with the same files at the front, so the backlog does not shrink.',
+    app: 'orders-sftp-intake',
+    flow: {
+      name: 'orders-intakeFlow',
+      steps: [
+        ['src', 'Scheduler', 'every 10 min'],
+        ['list', 'SFTP List', '/upload, *.csv'],
+        ['loop', 'For Each', 'every file in the list'],
+        ['read', 'SFTP Read and Transform', 'CSV to Java'],
+        ['db', 'Database Bulk insert', 'ORDERS_STG'],
+        ['move', 'SFTP Move', 'to /archive'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+    },
+    failAt: 'read',
+    metrics: [
+      { id: 'backlog', label: 'Files waiting in /upload', start: 400, broken: 0, patched: -30, fixed: -30 },
+      { id: 'failed', label: 'Runs that failed in the middle', start: 5, broken: 1, patched: 0, fixed: 0 },
+      { id: 'loaded', label: 'Files loaded in the last run', start: 33, broken: 0, patched: 30, fixed: 30, max: 30 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'orders-intakeFlow: 400 files listed'],
+        ['ERROR', 'orders-intakeFlow: SFTP:CONNECTIVITY Connection is closed at file 34 of 400'],
+      ],
+      broken: [['ERROR', 'orders-intakeFlow: SFTP:CONNECTIVITY Connection is closed at file 34 of 400, run failed']],
+      patched: [['INFO', 'orders-intakeFlow: batch of 30 files loaded, {n} files left for the next run']],
+      fixed: [['INFO', 'orders-intakeFlow: batch of 30 files loaded, {n} files left for the next run']],
+      deployed: [['INFO', 'orders-intakeFlow: runs now take at most 30 files (90 commands)']],
+    },
+    evidence: [
+      { title: 'Vendor sshd log', text: 'sshd: svc-mule session 7731, command count 100 reached\nsshd: MaxSessionCommands=100, closing session\nsshd: Connection closed by 10.8.0.14' },
+      { title: 'The loop in orders-intake.xml', text: '<sftp:list config-ref="Vendor_SFTP" directoryPath="/upload"/>\n<foreach>\n  <sftp:read config-ref="Vendor_SFTP" path="#[attributes.path]"/>\n  <!-- bulk insert -->\n  <sftp:move config-ref="Vendor_SFTP" sourcePath="#[attributes.path]"\n      targetPath="/archive"/>\n</foreach>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Ask Brightmart to raise MaxSessionCommands to 1000 for tonight', ok: true, note: 'One session now carries all 400 files and the backlog clears. The vendor wants the limit back at 100 after the weekend, so the next backlog fails the same way.', log: [['INFO', 'Vendor: MaxSessionCommands set to 1000 (temporary)'], ['INFO', 'orders-intakeFlow: 400 files loaded in one run']] },
+        { label: 'Add reconnect-forever to the connection', ok: false, note: 'A reconnection strategy helps a source that lost its connection. Inside a running For Each the error still ends the run, and the next run starts again at the same first files.', log: [['INFO', 'Redeployed with reconnect-forever'], ['ERROR', 'orders-intakeFlow: SFTP:CONNECTIVITY Connection is closed at file 34 of 400']] },
+        { label: 'Poll every minute instead of every 10', ok: false, note: 'Each run still fails at the 33rd file, there are more of them. The same 33 files are read first each time.', log: [['ERROR', 'orders-intakeFlow: SFTP:CONNECTIVITY Connection is closed at file 34 of 400']] },
+      ],
+      relapse: 10,
+      back: [['INFO', 'Vendor: MaxSessionCommands back to 100 (policy)'], ['ERROR', 'orders-intakeFlow: SFTP:CONNECTIVITY Connection is closed at file 34 of 400']],
+    },
+    permanent: {
+      file: 'src/main/mule/orders-intake.xml',
+      where: 'Anypoint Studio: between the SFTP List and the For Each in orders-intakeFlow',
+      lang: 'xml',
+      before: `<flow name="orders-intakeFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <fixed-frequency frequency="600000"/>
+    </scheduling-strategy>
+  </scheduler>
+  <sftp:list config-ref="Vendor_SFTP" directoryPath="/upload"/>
+  <foreach>
+    <sftp:read config-ref="Vendor_SFTP" path="#[attributes.path]"/>
+    <flow-ref name="loadOrdersFlow"/>
+    <sftp:move config-ref="Vendor_SFTP" sourcePath="#[attributes.path]"
+        targetPath="/archive"/>
+  </foreach>
+</flow>`,
+      options: [
+        {
+          label: 'Take a batch of 30 files per run, so a run stays under the command limit',
+          ok: true,
+          note: '30 files use 90 commands, under the limit of 100. A run ends cleanly and the next run takes the next 30, so a backlog of 400 clears in 14 runs without ever failing, and it keeps working if the vendor keeps the limit.',
+          after: `<flow name="orders-intakeFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <fixed-frequency frequency="600000"/>
+    </scheduling-strategy>
+  </scheduler>
+  <sftp:list config-ref="Vendor_SFTP" directoryPath="/upload"/>
+  <ee:transform>
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+(payload orderBy ($.attributes.name))[0 to 29] default []]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+  <foreach>
+    <sftp:read config-ref="Vendor_SFTP" path="#[attributes.path]"/>
+    <flow-ref name="loadOrdersFlow"/>
+    <sftp:move config-ref="Vendor_SFTP" sourcePath="#[attributes.path]"
+        targetPath="/archive"/>
+  </foreach>
+</flow>`,
+        },
+        {
+          label: 'Ask the vendor to remove the command limit for good',
+          ok: false,
+          note: 'The vendor set the limit for a reason and will not take it away. The flow stays unable to work with a limit that any server can have.',
+          after: `<!-- interface agreement: MaxSessionCommands removed for svc-mule -->
+<sftp:list config-ref="Vendor_SFTP" directoryPath="/upload"/>
+<foreach>
+  <sftp:read config-ref="Vendor_SFTP" path="#[attributes.path]"/>
+</foreach>`,
+        },
+        {
+          label: 'Wrap the loop in Until Successful with 5 retries',
+          ok: false,
+          note: 'Each retry starts the loop from the first file on a new session, and it fails again at the 33rd. Files 1 to 33 are read again and again, and some are loaded twice.',
+          after: `<until-successful maxRetries="5" millisBetweenRetries="10000">
+  <foreach>
+    <sftp:read config-ref="Vendor_SFTP" path="#[attributes.path]"/>
+    <flow-ref name="loadOrdersFlow"/>
+    <sftp:move config-ref="Vendor_SFTP" sourcePath="#[attributes.path]"
+        targetPath="/archive"/>
+  </foreach>
+</until-successful>`,
+        },
+      ],
+    },
+    retest: [
+      ['WARN', 'orders-intakeFlow: 380 files waiting after a vendor catch-up upload'],
+      ['INFO', 'orders-intakeFlow: batch of 30 files loaded, 350 files left for the next run'],
+      ['INFO', 'orders-intakeFlow: next run, batch of 30 files loaded, 320 files left, no session error'],
+    ],
+    cause: 'The vendor closes a session after 100 commands, and the flow handles every listed file in one session at 3 commands each. At the 34th file the session is closed, and because the list order is the same every run, the backlog never gets past the first 33 files.',
+    runbook: {
+      quick: 'Ask the vendor to raise the command limit for one night, then set it back. Read the vendor sshd log to find the limit.',
+      permanent: 'Limit the files taken in each run so the commands stay under the limit (30 files at 3 commands), keep the order by name, and let the schedule clear the backlog over several runs.',
+      where: ['src/main/mule/orders-intake.xml: the step between sftp:list and foreach in orders-intakeFlow'],
+      prevent: ['Write the session limits of every vendor in the interface agreement and in the flow comments', 'Alert when the backlog in the pickup folder is above 100 files']
     },
   },
 ]

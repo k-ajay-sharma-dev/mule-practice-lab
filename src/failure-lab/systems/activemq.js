@@ -1237,4 +1237,461 @@ export default [
       prevent: ['Write the rule next to the listener: consumers must be lower than the pool size', 'Alert when the number of waiting connections of a pool is above 0 for 5 minutes'],
     },
   },
+
+  {
+    id: 'activemq-non-persistent-restart',
+    title: 'Gift card activations lost when the broker restarts',
+    severity: 'P1',
+    error: 'No error: the broker restarted and the non persistent messages in memory were gone',
+    symptom: 'After the 02:00 broker patch, 212 gift cards sold the evening before are still inactive. Nothing failed, and nothing is in a DLQ.',
+    story:
+      'Brightmart sells gift cards in the web shop. giftcard-jms-publisher puts an activation request on the queue GIFTCARD.ACTIVATE, and the card system reads it later. A developer set persistentDelivery to false on the publish to make it faster. The queue held 212 requests when operations restarted the broker for a patch at 02:00. Non persistent messages live only in broker memory, so all 212 were gone after the restart. Customers hold cards that do not work.',
+    app: 'giftcard-jms-publisher',
+    flow: {
+      name: 'giftcard-activateFlow',
+      steps: [
+        ['src', 'HTTP Listener', 'POST /giftcards/activate'],
+        ['map', 'Transform Message', 'sale to activation request'],
+        ['pub', 'JMS Publish', 'GIFTCARD.ACTIVATE, non persistent'],
+      ],
+      handler: ['On Error Propagate', 'ANY: HTTP 500 to the shop'],
+      after: [
+        ['src', 'HTTP Listener', 'POST /giftcards/activate'],
+        ['map', 'Transform Message', 'sale to activation request'],
+        ['pub', 'JMS Publish', 'GIFTCARD.ACTIVATE, persistent, stored on disk'],
+      ],
+    },
+    failAt: 'pub',
+    metrics: [
+      { id: 'lost', label: 'Activation requests lost in a restart', start: 212, broken: 6, patched: -212, fixed: 0 },
+      { id: 'inactive', label: 'Sold cards that are not active', start: 212, broken: 6, patched: -212, fixed: 0 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'ActiveMQ: broker stopped for patching, GIFTCARD.ACTIVATE pending 212'],
+        ['WARN', 'ActiveMQ: broker started, GIFTCARD.ACTIVATE pending 0, 0 messages recovered from the store'],
+      ],
+      broken: [
+        ['INFO', 'giftcard-activateFlow: activation GC-{n} published, deliveryMode NON_PERSISTENT'],
+        ['WARN', 'Card system: card GC-{n} sold but never activated'],
+      ],
+      patched: [['INFO', 'giftcard-reactivate: 212 activation requests rebuilt from the SALES table and published']],
+      fixed: [['INFO', 'giftcard-activateFlow: activation GC-{n} published, deliveryMode PERSISTENT, written to the store']],
+    },
+    evidence: [
+      { title: 'ActiveMQ web console: GIFTCARD.ACTIVATE', text: 'Before the patch: Pending 212  Enqueued 5410  Dequeued 5198\nAfter the patch:  Pending 0    Enqueued 0     Dequeued 0\nStore percent used: 0' },
+      { title: 'The publish in giftcard-activate.xml', text: '<jms:publish config-ref="AMQ_Config" destination="GIFTCARD.ACTIVATE"\n    persistentDelivery="false">\n  <jms:message>\n    <jms:body>#[payload]</jms:body>\n  </jms:message>\n</jms:publish>' },
+      { title: 'Sales against the card system, yesterday 18:00 to 02:00', text: 'Cards sold in the shop: 1,380\nCards active in the card system: 1,168\nSold and not active: 212' },
+    ],
+    quick: {
+      options: [
+        { label: 'Rebuild the 212 activation requests from the SALES table with the reactivation flow and publish them again', ok: true, note: 'The sales table is the record of what was sold, so the 212 cards are activated and customers can use them. The publish is still non persistent, and the next broker restart drops whatever is queued at that moment.', log: [['INFO', 'giftcard-reactivate: 212 activation requests rebuilt from SALES'], ['INFO', 'Card system: 212 cards activated']] },
+        { label: 'Look for the 212 requests in ActiveMQ.DLQ', ok: false, note: 'The messages did not fail and were not expired. They only lived in memory, and the restart cleared it. No DLQ and no data file holds them.', log: [['INFO', 'ActiveMQ.DLQ: 0 messages']] },
+        { label: 'Restart giftcard-jms-publisher', ok: false, note: 'The publisher is healthy. The messages it sent before are gone, and the restart sends nothing back.', log: [['INFO', 'Application restarted']] },
+      ],
+      relapse: 10,
+      back: [['INFO', 'ActiveMQ: broker restarted for a failover test, GIFTCARD.ACTIVATE pending 38'], ['WARN', 'ActiveMQ: broker started, GIFTCARD.ACTIVATE pending 0, 0 messages recovered from the store'], ['WARN', 'Activations are lost again: the messages are still non persistent.']],
+    },
+    permanent: {
+      file: 'src/main/mule/giftcard-activate.xml',
+      where: 'Anypoint Studio: the Persistent delivery setting of the JMS Publish in giftcard-activateFlow',
+      lang: 'xml',
+      before: `<jms:publish config-ref="AMQ_Config" destination="GIFTCARD.ACTIVATE"
+    persistentDelivery="false">
+  <jms:message>
+    <jms:body>#[payload]</jms:body>
+  </jms:message>
+</jms:publish>`,
+      options: [
+        {
+          label: 'Set persistentDelivery to true on the publish',
+          ok: true,
+          note: 'A persistent message is written to the broker store before the send returns, so it survives a restart and is delivered when the broker is back. The publish becomes a few milliseconds slower, which does not matter for a gift card sale. Keep non persistent delivery for data that can be recreated, such as a live status feed.',
+          after: `<jms:publish config-ref="AMQ_Config" destination="GIFTCARD.ACTIVATE"
+    persistentDelivery="true">
+  <jms:message>
+    <jms:body>#[payload]</jms:body>
+  </jms:message>
+</jms:publish>`,
+        },
+        {
+          label: 'Add jms.useAsyncSend=true to the broker URL',
+          ok: false,
+          note: 'An async send does not wait for the broker to confirm. It is faster, but it does not change the delivery mode. A non persistent message is still only in memory, and the flow now cannot see a failed send either.',
+          after: `amq:
+  brokerUrl: "\${amq.brokerUrl}?jms.useAsyncSend=true"`,
+        },
+        {
+          label: 'Raise numberOfConsumers on the card system so the queue is always empty',
+          ok: false,
+          note: 'A shorter queue holds fewer messages, but a restart still drops the ones in memory at that moment, and a card system outage still leaves the queue full of messages that are not stored.',
+          after: `<jms:listener config-ref="AMQ_Config" destination="GIFTCARD.ACTIVATE"
+    numberOfConsumers="16"/>`,
+        },
+        {
+          label: 'Wrap the publish in until-successful with 3 retries',
+          ok: false,
+          note: 'The publish does not fail, so there is nothing to retry. The broker accepts the message and loses it later, on its own.',
+          after: `<until-successful maxRetries="3" millisBetweenRetries="1000">
+  <jms:publish config-ref="AMQ_Config" destination="GIFTCARD.ACTIVATE"
+      persistentDelivery="false"/>
+</until-successful>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'ActiveMQ: broker restarted for a failover test, GIFTCARD.ACTIVATE pending 38'],
+      ['INFO', 'ActiveMQ: broker started, 38 persistent messages recovered from the store'],
+      ['INFO', 'Card system: 38 activation requests read, 0 cards sold and not active'],
+    ],
+    cause: 'The publish sets the delivery mode to non persistent. ActiveMQ keeps such messages in memory only and does not write them to the store, so a broker restart empties the queue without any error. The flow got a success from every send, so nothing in the app showed the loss.',
+    runbook: {
+      quick: 'Rebuild the missing activation requests from the sales table and publish them again.',
+      permanent: 'Set persistentDelivery to true on the JMS Publish. Use non persistent delivery only for messages that can be recreated at no cost.',
+      where: ['src/main/mule/giftcard-activate.xml: persistentDelivery of the jms:publish in giftcard-activateFlow', 'Every other jms:publish in the project: search for persistentDelivery="false"'],
+      prevent: ['Reconcile sold cards against active cards every hour', 'Treat persistentDelivery="false" as a code review question: what happens if this message is gone'],
+    },
+  },
+
+  {
+    id: 'activemq-properties-dropped-selector',
+    title: 'Routed orders wait in a queue that no consumer matches',
+    severity: 'P2',
+    error: 'No error: ORDER.ROUTED has 4,600 pending messages and 0 are selected by the consumers',
+    symptom: 'North and south warehouse apps are idle while orders pile up on ORDER.ROUTED. Every message is there and no consumer takes it.',
+    story:
+      'Brightmart routes web orders to a warehouse. order-routing-forwarder reads ORDER.INTAKE, where the web shop sets a message property region to NORTH or SOUTH. It transforms the order and publishes it to ORDER.ROUTED. The north and south apps listen on ORDER.ROUTED with the selector region = \'NORTH\' and region = \'SOUTH\'. After the forwarder was rebuilt last week, the publish has no properties. The Mule JMS connector does not copy the properties of the message it read, so the selectors match nothing.',
+    app: 'order-routing-forwarder',
+    flow: {
+      name: 'order-routeFlow',
+      steps: [
+        ['src', 'JMS On New Message', 'ORDER.INTAKE, 2 consumers'],
+        ['map', 'Transform Message', 'web order to warehouse order'],
+        ['pub', 'JMS Publish', 'ORDER.ROUTED, no properties'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'JMS On New Message', 'ORDER.INTAKE, 2 consumers'],
+        ['map', 'Transform Message', 'web order to warehouse order'],
+        ['pub', 'JMS Publish', 'ORDER.ROUTED, region property copied'],
+      ],
+    },
+    failAt: 'pub',
+    metrics: [
+      { id: 'stuck', label: 'Orders waiting in ORDER.ROUTED', start: 4600, broken: 120, patched: -4600, fixed: -4600 },
+      { id: 'idle', label: 'Idle warehouse consumers', start: 8, broken: 0, patched: -8, fixed: -8, max: 8 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'order-routeFlow: order NW-{n} forwarded to ORDER.ROUTED'],
+        ['WARN', 'ActiveMQ: ORDER.ROUTED pending 4600, consumers 8, dispatched 0 (selectors match no message)'],
+      ],
+      broken: [
+        ['INFO', 'order-routeFlow: order NW-{n} forwarded to ORDER.ROUTED, properties: none'],
+        ['WARN', 'ActiveMQ: ORDER.ROUTED pending {n}, 0 messages match region = \'NORTH\' or region = \'SOUTH\''],
+      ],
+      patched: [['INFO', 'north-warehouse and south-warehouse: orders read from ORDER.ROUTED after a manual property fix']],
+      fixed: [['INFO', 'order-routeFlow: order NW-{n} forwarded with region NORTH, read by north-warehouse']],
+    },
+    evidence: [
+      { title: 'ActiveMQ web console: message on ORDER.INTAKE', text: 'JMSMessageID  ID:amq-a-41877-1730592001-1:3:1:1:2\nregion  NORTH\nJMSPriority  4\nBody  {"orderId":"NW-48810","region":"NORTH","lines":3}' },
+      { title: 'ActiveMQ web console: message on ORDER.ROUTED', text: 'JMSMessageID  ID:amq-a-41877-1730592001-1:4:1:1:9\nProperties  none\nBody  {"orderId":"NW-48810","warehouse":"N1","lines":3}' },
+      { title: 'The listener in north-warehouse.xml', text: '<jms:listener config-ref="AMQ_Config" destination="ORDER.ROUTED"\n    numberOfConsumers="4">\n  <jms:consumer-type>\n    <jms:queue-consumer/>\n  </jms:consumer-type>\n  <jms:selector>region = \'NORTH\'</jms:selector>\n</jms:listener>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Stop order-routing-forwarder, then move the 4,600 messages to ORDER.INTAKE in the ActiveMQ web console so they are routed again', ok: true, note: 'The messages in ORDER.ROUTED have no property, but their body has the region, so they are not routed again from there. Move them back to ORDER.INTAKE and run the corrected flow once, or set the property from the body with a repair flow. Until the flow is fixed the same loss of the property happens to each new order.', log: [['INFO', 'Runtime Manager: order-routing-forwarder stopped'], ['INFO', 'ActiveMQ console: 4,600 messages moved from ORDER.ROUTED to ORDER.INTAKE']] },
+        { label: 'Add more consumers to the north and south apps', ok: false, note: 'More consumers with the same selector still match nothing. A selector only looks at the headers and properties, and the messages have none.', log: [['INFO', 'north-warehouse: 8 consumers'], ['WARN', 'ActiveMQ: ORDER.ROUTED pending {n}, 0 messages dispatched']] },
+        { label: 'Restart order-routing-forwarder', ok: false, note: 'It restarts with the same publish and keeps sending messages without a property.', log: [['INFO', 'Application restarted'], ['INFO', 'order-routeFlow: order NW-{n} forwarded to ORDER.ROUTED, properties: none']] },
+      ],
+      relapse: 10,
+      back: [['INFO', 'order-routing-forwarder started again with the same publish'], ['WARN', 'ActiveMQ: ORDER.ROUTED pending {n}, 0 messages match the selectors'], ['WARN', 'Orders wait again: the publish still sends no region property.']],
+    },
+    permanent: {
+      file: 'src/main/mule/order-route.xml',
+      where: 'Anypoint Studio: the Message section of the JMS Publish, Properties field, in order-routeFlow',
+      lang: 'xml',
+      before: `<jms:publish config-ref="AMQ_Config" destination="ORDER.ROUTED">
+  <jms:message>
+    <jms:body>#[payload]</jms:body>
+  </jms:message>
+</jms:publish>`,
+      options: [
+        {
+          label: 'Copy the region property from the incoming message to the published one',
+          ok: true,
+          note: 'The incoming user properties are in attributes.properties.userProperties. The connector does not pass them on, so the flow sets region in the Properties of the publish. Now the selectors of the north and south apps match each message. The same place can copy JMSXGroupID or a correlation id.',
+          after: `<jms:publish config-ref="AMQ_Config" destination="ORDER.ROUTED">
+  <jms:message>
+    <jms:body>#[payload]</jms:body>
+    <jms:properties>#[{ region: attributes.properties.userProperties.region }]</jms:properties>
+  </jms:message>
+</jms:publish>`,
+        },
+        {
+          label: 'Remove the selectors from the north and south listeners',
+          ok: false,
+          note: 'Both apps then read every order. A north order can be picked in the south warehouse, and each app sees only the messages that it happens to win. The routing is gone.',
+          after: `<jms:listener config-ref="AMQ_Config" destination="ORDER.ROUTED"
+    numberOfConsumers="4"/>`,
+        },
+        {
+          label: 'Add the region to the body in the Transform Message',
+          ok: false,
+          note: 'The body already has the region, and a selector does not read the body. Only headers and properties are matched, so the messages are still not selected.',
+          after: `%dw 2.0
+output application/json
+---
+payload ++ { region: payload.region }`,
+        },
+        {
+          label: 'Change the selectors to JMSType = \'NORTH\'',
+          ok: false,
+          note: 'The forwarder does not set JMSType either, and the web shop sets region, not JMSType. The messages still do not match, and a second contract between the apps is added.',
+          after: `<jms:selector>JMSType = 'NORTH'</jms:selector>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'order-routeFlow: order NW-{n} forwarded to ORDER.ROUTED, properties: region NORTH'],
+      ['DEBUG', 'ActiveMQ: ORDER.ROUTED message dispatched to north-warehouse consumer 2 (region = \'NORTH\')'],
+      ['INFO', 'ORDER.ROUTED: 0 pending, north-warehouse and south-warehouse reading every order'],
+    ],
+    cause: 'The JMS connector does not copy the properties of the message it reads to the message it publishes. The publish in order-routeFlow set none, so the region the web shop had set was gone. A selector matches only headers and properties, so the warehouse listeners selected no message and the queue grew.',
+    runbook: {
+      quick: 'Stop the forwarder, move the waiting messages back to the intake queue and route them again after the fix.',
+      permanent: 'Copy each property that a later consumer needs from attributes.properties.userProperties into the Properties of the JMS Publish. Test the selector of every consumer against a message from the forwarder.',
+      where: ['src/main/mule/order-route.xml: jms:properties of the jms:publish in order-routeFlow', 'north-warehouse and south-warehouse: the selector of their listeners'],
+      prevent: ['List the properties that a flow must keep next to the queue name', 'Alert when a queue has pending messages and no message is dispatched for 5 minutes'],
+    },
+  },
+
+  {
+    id: 'activemq-ttl-expired-during-outage',
+    title: 'Label requests expire while the printer app is redeployed',
+    severity: 'P2',
+    error: 'No error: message expired, moved to ActiveMQ.DLQ (expired at 02:07:41, timeToLive 60000 ms)',
+    symptom: 'After a 10 minute redeployment of the label printing app, 1,800 shipping labels were never printed. They are all in ActiveMQ.DLQ with an expired time.',
+    story:
+      'Brightmart prints a shipping label for every order packed. label-jms-publisher puts a print request on LABEL.PRINT with a time to live of 60 seconds, so that no one prints an old label. label-print-consumer is redeployed at 02:00 and needs 10 minutes to start. The 1,800 requests published in those minutes passed their 60 seconds in the queue. ActiveMQ moved each of them to ActiveMQ.DLQ and the packers have orders without labels.',
+    app: 'label-jms-publisher',
+    flow: {
+      name: 'label-requestFlow',
+      steps: [
+        ['src', 'JMS On New Message', 'ORDER.PACKED, 2 consumers'],
+        ['map', 'Transform Message', 'packed order to label request'],
+        ['pub', 'JMS Publish', 'LABEL.PRINT, time to live 60 seconds'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'JMS On New Message', 'ORDER.PACKED, 2 consumers'],
+        ['map', 'Transform Message', 'packed order to label request'],
+        ['pub', 'JMS Publish', 'LABEL.PRINT, time to live 4 hours'],
+      ],
+    },
+    failAt: 'pub',
+    metrics: [
+      { id: 'expired', label: 'Label requests expired in ActiveMQ.DLQ', start: 1800, broken: 25, patched: -1800, fixed: 0 },
+      { id: 'nolabel', label: 'Packed orders without a label', start: 1800, broken: 25, patched: -1800, fixed: 0 },
+    ],
+    logs: {
+      start: [
+        ['WARN', 'ActiveMQ: message ID:amq-a-{id} expired in LABEL.PRINT, moved to ActiveMQ.DLQ'],
+        ['INFO', 'label-print-consumer: deployment in progress, 0 consumers on LABEL.PRINT'],
+      ],
+      broken: [
+        ['INFO', 'label-requestFlow: label request LB-{n} published, timeToLive 60 s'],
+        ['WARN', 'ActiveMQ: LB-{n} expired after 60 s in LABEL.PRINT, moved to ActiveMQ.DLQ'],
+      ],
+      patched: [['INFO', 'label-reprint: 1,800 label requests rebuilt from PACKED_ORDERS and printed']],
+      fixed: [['INFO', 'label-requestFlow: label request LB-{n} published, timeToLive 4 h, printed 8 minutes later']],
+    },
+    evidence: [
+      { title: 'ActiveMQ web console: ActiveMQ.DLQ', text: 'Pending 1,800  Enqueued 1,800\nSample: JMSExpiration 2026-11-04 02:07:41, JMSTimestamp 02:06:41\nBody  {"labelId":"LB-77120","orderId":"NW-48810"}' },
+      { title: 'The publish in label-request.xml', text: '<jms:publish config-ref="AMQ_Config" destination="LABEL.PRINT"\n    timeToLive="60" timeToLiveUnit="SECONDS">\n  <jms:message>\n    <jms:body>#[payload]</jms:body>\n  </jms:message>\n</jms:publish>' },
+      { title: 'Runtime Manager: label-print-consumer', text: 'Last deployment: 02:00, started 02:10\nConsumers on LABEL.PRINT between 02:00 and 02:10: 0' },
+    ],
+    quick: {
+      options: [
+        { label: 'Rebuild the 1,800 label requests from PACKED_ORDERS with the reprint flow and publish them again', ok: true, note: 'The table of packed orders is the record, so the packers get their labels. The time to live is still 60 seconds, and the next deployment or a short outage of the printer app expires the requests again.', log: [['INFO', 'label-reprint: 1,800 label requests rebuilt from PACKED_ORDERS'], ['INFO', 'label-print-consumer: 1,800 labels printed']] },
+        { label: 'Move the 1,800 messages from ActiveMQ.DLQ back to LABEL.PRINT', ok: false, note: 'The sender set an expiration time and it has passed. The broker expires the messages again when they are read, and they return to the DLQ.', log: [['INFO', 'ActiveMQ console: 1,800 messages moved to LABEL.PRINT'], ['WARN', 'ActiveMQ: 1,800 messages expired in LABEL.PRINT, moved to ActiveMQ.DLQ']] },
+        { label: 'Restart label-print-consumer', ok: false, note: 'The consumer is up and reads new requests. The expired ones are in the DLQ, and a restart brings back none of them.', log: [['INFO', 'Application restarted']] },
+      ],
+      relapse: 10,
+      back: [['INFO', 'label-print-consumer: redeployed, 10 minutes to start'], ['WARN', 'ActiveMQ: 1,640 label requests expired in LABEL.PRINT, moved to ActiveMQ.DLQ'], ['WARN', 'Labels are missed again: the time to live is shorter than a deployment.']],
+    },
+    permanent: {
+      file: 'src/main/mule/label-request.xml',
+      where: 'Anypoint Studio: the Time to live and Time to live unit of the JMS Publish in label-requestFlow',
+      lang: 'xml',
+      before: `<jms:publish config-ref="AMQ_Config" destination="LABEL.PRINT"
+    timeToLive="60" timeToLiveUnit="SECONDS">
+  <jms:message>
+    <jms:body>#[payload]</jms:body>
+  </jms:message>
+</jms:publish>`,
+      options: [
+        {
+          label: 'Set the time to live to 4 hours',
+          ok: true,
+          note: 'A label request stays valid for a shift. The longest outage so far was 30 minutes, so the printer app can restart many times before one request expires, and a request from yesterday still cannot print. The expiry is kept as a safety limit and ActiveMQ.DLQ still collects what expires.',
+          after: `<jms:publish config-ref="AMQ_Config" destination="LABEL.PRINT"
+    timeToLive="4" timeToLiveUnit="HOURS">
+  <jms:message>
+    <jms:body>#[payload]</jms:body>
+  </jms:message>
+</jms:publish>`,
+        },
+        {
+          label: 'Set the time to live to 0',
+          ok: false,
+          note: 'Zero means the message never expires. After a long outage the printer app prints labels for orders that were shipped or cancelled days ago, and old requests print in front of the new ones.',
+          after: `<jms:publish config-ref="AMQ_Config" destination="LABEL.PRINT"
+    timeToLive="0" timeToLiveUnit="SECONDS">
+  <jms:message>
+    <jms:body>#[payload]</jms:body>
+  </jms:message>
+</jms:publish>`,
+        },
+        {
+          label: 'Raise numberOfConsumers of the label printing listener to 8',
+          ok: false,
+          note: 'More consumers read faster once the app is up. During the 10 minutes of the deployment there are no consumers at all, and the requests still expire.',
+          after: `<jms:listener config-ref="AMQ_Config" destination="LABEL.PRINT"
+    numberOfConsumers="8"/>`,
+        },
+        {
+          label: 'Set deliveryDelay to 5 minutes on the publish',
+          ok: false,
+          note: 'A delivery delay holds a message back before it is visible. It does not change the expiry, and now every label is printed 5 minutes late. The ActiveMQ scheduler must also be enabled on the broker for delay to work.',
+          after: `<jms:publish config-ref="AMQ_Config" destination="LABEL.PRINT"
+    timeToLive="60" timeToLiveUnit="SECONDS"
+    deliveryDelay="5" deliveryDelayUnit="MINUTES"/>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'label-print-consumer: redeployed, 10 minutes to start, 1,700 label requests waiting in LABEL.PRINT'],
+      ['INFO', 'ActiveMQ: 0 messages expired, ActiveMQ.DLQ pending 0'],
+      ['INFO', 'label-print-consumer: 1,700 labels printed in 6 minutes after the start'],
+    ],
+    cause: 'The publish sets a time to live of 60 seconds, shorter than the 10 minutes the consumer needs to start. While nobody reads LABEL.PRINT, the broker expires each request when its time passes and moves it to ActiveMQ.DLQ. The sender sees a success for every publish.',
+    runbook: {
+      quick: 'Rebuild the label requests from the packed orders table and print them again.',
+      permanent: 'Set the time to live of the JMS Publish longer than the longest consumer outage and shorter than the time a request stays useful, here 4 hours.',
+      where: ['src/main/mule/label-request.xml: timeToLive and timeToLiveUnit of the jms:publish in label-requestFlow', 'The label-print-consumer deployment plan: note how long the app is away'],
+      prevent: ['Choose a time to live from the longest outage, not from the usual delay', 'Alert when ActiveMQ.DLQ receives more than 10 expired messages in a minute'],
+    },
+  },
+
+  {
+    id: 'activemq-manual-ack-never-sent',
+    title: 'Messages never acknowledged and delivered again after a restart',
+    severity: 'P2',
+    error: 'No error: Dequeued 0, 1,000 messages in flight, then the consumer stops receiving',
+    symptom: 'Tracking updates stop arriving after about an hour. After a restart the same updates are delivered again and the database shows duplicates.',
+    story:
+      'Bayline Carriers sends parcel tracking updates to the queue TRACK.UPDATES. tracking-jms-consumer saves each one in TRACKING_EVENTS. The listener was copied from an example with ackMode MANUAL, and nobody added a jms:ack to the flow. The broker keeps each message as delivered but not acknowledged. After 1,000 messages the prefetch buffer is full and the consumer gets nothing more. When the app restarts the broker sends all 1,000 again.',
+    app: 'tracking-jms-consumer',
+    flow: {
+      name: 'tracking-updateFlow',
+      steps: [
+        ['src', 'JMS On New Message', 'TRACK.UPDATES, ackMode MANUAL, no jms:ack'],
+        ['map', 'Transform Message', 'update to tracking event'],
+        ['db', 'Database Insert', 'TRACKING_EVENTS'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'JMS On New Message', 'TRACK.UPDATES, ackMode AUTO'],
+        ['map', 'Transform Message', 'update to tracking event'],
+        ['db', 'Database Insert', 'TRACKING_EVENTS'],
+      ],
+    },
+    failAt: 'src',
+    metrics: [
+      { id: 'inflight', label: 'Messages delivered and not acknowledged', start: 1000, broken: 10, patched: -1000, fixed: -1000, max: 1000 },
+      { id: 'dupes', label: 'Duplicate tracking events saved', start: 1000, broken: 0, patched: 0, fixed: -1000 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'tracking-updateFlow: update BC-{n} saved'],
+        ['WARN', 'ActiveMQ: TRACK.UPDATES consumer tracking-jms-consumer #1 in flight 1000, prefetch limit reached, dispatching paused'],
+      ],
+      broken: [
+        ['INFO', 'tracking-updateFlow: update BC-{n} saved, no acknowledgement sent'],
+        ['WARN', 'ActiveMQ: TRACK.UPDATES pending {n}, dequeued 0, in flight 1000'],
+      ],
+      patched: [['INFO', 'tracking-updateFlow: 1,000 redelivered updates saved again, duplicates removed by the repair query']],
+      fixed: [['INFO', 'tracking-updateFlow: update BC-{n} saved and acknowledged, dequeued {n}']],
+    },
+    evidence: [
+      { title: 'ActiveMQ web console: TRACK.UPDATES', text: 'Pending 6,200  Consumers 1  Enqueued 7,200  Dequeued 0\nConsumer in flight: 1000  Prefetch: 1000' },
+      { title: 'The listener in tracking-update.xml', text: '<jms:listener config-ref="AMQ_Config" destination="TRACK.UPDATES"\n    ackMode="MANUAL" numberOfConsumers="1"/>\n<ee:transform doc:name="Update to tracking event"/>\n<db:insert config-ref="Tracking_DB">...</db:insert>\n<!-- no jms:ack in this flow -->' },
+      { title: 'TRACKING_EVENTS after the restart', text: 'SELECT tracking_no, status, COUNT(*) FROM TRACKING_EVENTS\nGROUP BY tracking_no, status HAVING COUNT(*) > 1;\n1,000 rows with a count of 2' },
+    ],
+    quick: {
+      options: [
+        { label: 'Restart the application, then remove the duplicate rows with the repair query', ok: true, note: 'The restart gives the 1,000 messages back to the broker and the consumer starts to read again, so the stopped updates move. Nothing is acknowledged still, so the buffer fills again after about an hour and the same restart is needed.', log: [['INFO', 'Application restarted'], ['INFO', 'Repair: 1,000 duplicate TRACKING_EVENTS rows removed']] },
+        { label: 'Raise the prefetch to 5000 on the broker URL', ok: false, note: 'The buffer is larger, so the stop comes later and the restart brings back 5,000 duplicates in place of 1,000.', log: [['INFO', 'AMQ_Config: queuePrefetch 5000']] },
+        { label: 'Purge TRACK.UPDATES in the ActiveMQ web console', ok: false, note: 'The 6,200 waiting updates are gone from the broker and were never saved. The parcel statuses are wrong and the consumer still acknowledges nothing.', log: [['INFO', 'ActiveMQ console: TRACK.UPDATES purged, 6200 messages removed']] },
+      ],
+      relapse: 10,
+      back: [['INFO', 'tracking-updateFlow: 1,000 updates saved since the restart'], ['WARN', 'ActiveMQ: TRACK.UPDATES consumer in flight 1000, prefetch limit reached, dispatching paused'], ['WARN', 'The consumer stops again: the flow still never sends an acknowledgement.']],
+    },
+    permanent: {
+      file: 'src/main/mule/tracking-update.xml',
+      where: 'Anypoint Studio: the Acknowledgement mode of the JMS listener of tracking-updateFlow',
+      lang: 'xml',
+      before: `<jms:listener config-ref="AMQ_Config" destination="TRACK.UPDATES"
+    ackMode="MANUAL" numberOfConsumers="1"/>`,
+      options: [
+        {
+          label: 'Set ackMode to AUTO',
+          ok: true,
+          note: 'With AUTO the connector acknowledges the message when the flow ends without an error. If the insert fails, On Error Propagate returns the message to the queue, so a failed update is delivered again and a good one is removed. MANUAL is for flows that must decide the moment of the acknowledgement, and then every path needs a jms:ack.',
+          after: `<jms:listener config-ref="AMQ_Config" destination="TRACK.UPDATES"
+    ackMode="AUTO" numberOfConsumers="1"/>`,
+        },
+        {
+          label: 'Set ackMode to IMMEDIATE',
+          ok: false,
+          note: 'The message is acknowledged on arrival, so the buffer empties and the stop is gone. But an update that fails to save has already been removed from the queue and is lost.',
+          after: `<jms:listener config-ref="AMQ_Config" destination="TRACK.UPDATES"
+    ackMode="IMMEDIATE" numberOfConsumers="1"/>`,
+        },
+        {
+          label: 'Keep MANUAL and add a jms:ack as the first step of the flow',
+          ok: false,
+          note: 'An acknowledgement at the start works like IMMEDIATE. The message leaves the queue before the insert, and a failed insert loses the update.',
+          after: `<jms:listener config-ref="AMQ_Config" destination="TRACK.UPDATES"
+    ackMode="MANUAL" numberOfConsumers="1"/>
+<jms:ack ackId="#[attributes.ackId]"/>
+<ee:transform doc:name="Update to tracking event"/>
+<db:insert config-ref="Tracking_DB">...</db:insert>`,
+        },
+        {
+          label: 'Schedule a restart of the application every 30 minutes',
+          ok: false,
+          note: 'Each restart returns the unacknowledged messages and the broker delivers them again, so every 30 minutes brings its own duplicates. The cause is untouched.',
+          after: `<scheduler doc:name="restart every 30 minutes">
+  <scheduling-strategy>
+    <fixed-frequency frequency="30" timeUnit="MINUTES"/>
+  </scheduling-strategy>
+</scheduler>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'tracking-updateFlow: ackMode AUTO, 1,000 updates saved and acknowledged'],
+      ['INFO', 'ActiveMQ: TRACK.UPDATES pending 0, in flight 1, dequeued 1,000'],
+      ['INFO', 'tracking-updateFlow: after a restart, 0 messages redelivered, 0 duplicate events'],
+    ],
+    cause: 'With ackMode MANUAL the broker waits for a jms:ack for every message, and the flow has none. The messages stay delivered but not acknowledged. After 1,000 of them the prefetch buffer is full and the broker stops sending. A restart returns the unacknowledged messages, so they are delivered again and saved twice.',
+    runbook: {
+      quick: 'Restart the application and remove the duplicate rows, and know that it will stop again in about an hour.',
+      permanent: 'Set ackMode to AUTO on the JMS listener so the message is acknowledged when the flow succeeds and returned when it fails. Use MANUAL only with a jms:ack on every successful path.',
+      where: ['src/main/mule/tracking-update.xml: ackMode of the jms:listener in tracking-updateFlow', 'Every other jms:listener with ackMode MANUAL: check that a jms:ack follows'],
+      prevent: ['Alert when a queue has a consumer, pending messages and dequeued 0 for 10 minutes', 'Make the insert idempotent on tracking_no and status, because any redelivery can save a message twice'],
+    },
+  },
 ]

@@ -1325,4 +1325,590 @@ payload map {
       prevent: ['Review every query that uses ++ or string joins, in every flow', 'Test lookups with names that hold an apostrophe, a quote and a percent sign'],
     },
   },
+
+  {
+    id: 'salesforce-event-gap-after-restart',
+    title: 'Shipment events published while the app was down never arrive',
+    severity: 'P1',
+    error: 'No error thrown: replay id of the Shipment_Status__e subscription jumped from 4180221 to 4180957',
+    symptom: 'After a deployment, 736 shipment status changes never reached the warehouse. Nothing failed in the logs, and the app is healthy.',
+    story:
+      'shipments-events-sub listens to the Shipment_Status__e platform event of Brightmart and updates the warehouse when Bayline Carriers marks a shipment as picked up or delivered. The listener starts with replayOption ONLY_NEW, so it only sees events published after it connects. A deployment kept the app down for 38 minutes at 02:10, and every event published in that window was never delivered. Salesforce still holds those events for 72 hours.',
+    app: 'shipments-events-sub',
+    flow: {
+      name: 'shipments-eventsFlow',
+      steps: [
+        ['sub', 'Salesforce Subscribe channel listener', '/event/Shipment_Status__e, ONLY_NEW'],
+        ['map', 'Transform Message', 'event to warehouse update'],
+        ['http', 'HTTP Request', 'warehouse API'],
+      ],
+      handler: ['On Error Continue', 'ANY: logs the event'],
+      after: [
+        ['sub', 'Salesforce Replay channel listener', '/event/Shipment_Status__e, resume from the last replay id'],
+        ['idem', 'Idempotent Message Validator', 'by replay id'],
+        ['map', 'Transform Message', 'event to warehouse update'],
+        ['http', 'HTTP Request', 'warehouse API'],
+      ],
+    },
+    failAt: 'sub',
+    metrics: [
+      { id: 'missed', label: 'Shipment events not delivered', start: 736, broken: 14, patched: -120, fixed: -750 },
+      { id: 'stale', label: 'Shipments with a wrong status in the warehouse', start: 512, broken: 10, patched: -90, fixed: -520 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'shipments-eventsFlow: listener connected to /event/Shipment_Status__e, replay ONLY_NEW'],
+        ['WARN', 'shipments-eventsFlow: replay id 4180957 received, last seen before the restart was 4180221'],
+      ],
+      broken: [
+        ['WARN', 'shipments-eventsFlow: events between replay id 4180222 and 4180956 were never received'],
+        ['INFO', 'shipments-eventsFlow: event {id} delivered, replay id {n}'],
+      ],
+      patched: [['INFO', 'shipments-eventsFlow (backfill): shipment SH-{n} status synced from Salesforce']],
+      fixed: [['INFO', 'shipments-eventsFlow: resumed from replay id {n}, event {id} delivered once']],
+    },
+    evidence: [
+      { title: 'Salesforce: published events of Shipment_Status__e today', text: 'Published since 00:00: 5,904\nDelivered to shipments-events-sub: 5,168\nDifference: 736 (all between 02:10 and 02:48)' },
+      { title: 'The listener in shipments-events.xml', text: '<salesforce:subscribe-channel-listener config-ref="Salesforce_Config"\n    streamingChannel="/event/Shipment_Status__e"\n    replayOption="ONLY_NEW"/>' },
+      { title: 'Salesforce: event retention', text: 'Shipment_Status__e events are kept for 72 hours and can be replayed by replay id.' },
+    ],
+    quick: {
+      options: [
+        { label: 'Query the shipments changed since 02:10 and push their status to the warehouse by hand', ok: true, note: 'The warehouse shows the right status again for the 736 shipments. The listener still starts from ONLY_NEW, so the next restart loses events again.', log: [['INFO', 'Support: 736 shipment statuses read from Salesforce and sent to the warehouse'], ['INFO', 'shipments-eventsFlow: warehouse in step with Salesforce at 03:20']] },
+        { label: 'Restart shipments-events-sub', ok: false, note: 'ONLY_NEW starts at the end of the stream again. The missed events stay missed.', log: [['INFO', 'Application restarted'], ['WARN', 'shipments-eventsFlow: listener connected, replay ONLY_NEW, no earlier events delivered']] },
+        { label: 'Ask the Salesforce admin to keep platform events for longer than 72 hours', ok: false, note: 'The retention is fixed by the platform. The events are still there, but the listener never asks for them.' },
+      ],
+      relapse: 8,
+      back: [['WARN', 'shipments-eventsFlow: app restarted at 04:05, events between replay id {n} and {n} were never received']],
+    },
+    permanent: {
+      file: 'src/main/mule/shipments-events.xml',
+      where: 'Anypoint Studio: the listener source of shipments-eventsFlow',
+      lang: 'xml',
+      before: `<salesforce:subscribe-channel-listener config-ref="Salesforce_Config"
+    streamingChannel="/event/Shipment_Status__e"
+    replayOption="ONLY_NEW"/>`,
+      options: [
+        {
+          label: 'Use the replay channel listener so the app resumes from the last replay id, and drop repeats by replay id',
+          ok: true,
+          note: 'The connector keeps the last replay id it handled and asks Salesforce for everything after it when the app starts. Events published while the app was down arrive in order. A repeat after a restart is dropped by the validator.',
+          after: `<salesforce:replay-channel-listener config-ref="Salesforce_Config"
+    streamingChannel="/event/Shipment_Status__e"
+    replayOption="ALL"/>
+<idempotent-message-validator doc:name="Drop repeats by replay id"
+    idExpression="#[attributes.replayId]"/>`,
+        },
+        {
+          label: 'Add a reconnection strategy that retries the listener without end',
+          ok: false,
+          note: 'The listener reconnects faster after a drop, but it still starts at the end of the stream with ONLY_NEW. Events published while it was down are not asked for.',
+          after: `<salesforce:sfdc-config name="Salesforce_Config">
+  <salesforce:basic-connection username="\${sfdc.user}"
+      password="\${secure::sfdc.password}"
+      securityToken="\${secure::sfdc.token}"
+      url="\${sfdc.loginUrl}">
+    <reconnection>
+      <reconnect-forever frequency="5000"/>
+    </reconnection>
+  </salesforce:basic-connection>
+</salesforce:sfdc-config>
+<salesforce:subscribe-channel-listener config-ref="Salesforce_Config"
+    streamingChannel="/event/Shipment_Status__e"
+    replayOption="ONLY_NEW"/>`,
+        },
+        {
+          label: 'Replace the listener with a scheduler that queries the Shipment object every minute',
+          ok: false,
+          note: 'A poll sees the latest state only. It spends an API call every minute, and a status that changed twice between two polls shows only the last change.',
+          after: `<scheduler>
+  <scheduling-strategy>
+    <fixed-frequency frequency="1" timeUnit="MINUTES"/>
+  </scheduling-strategy>
+</scheduler>
+<salesforce:query config-ref="Salesforce_Config">
+  <salesforce:salesforce-query>SELECT Id, Status__c FROM Shipment__c WHERE LastModifiedDate &gt; :since</salesforce:salesforce-query>
+  <salesforce:parameters><![CDATA[#[{ since: vars.lastRun }]]]></salesforce:parameters>
+</salesforce:query>`,
+        },
+        {
+          label: 'Wrap the warehouse call in until-successful',
+          ok: false,
+          note: 'The warehouse call never failed. The events were lost before the flow started, so there is nothing to retry.',
+          after: `<salesforce:subscribe-channel-listener config-ref="Salesforce_Config"
+    streamingChannel="/event/Shipment_Status__e"
+    replayOption="ONLY_NEW"/>
+<until-successful maxRetries="5" millisBetweenRetries="3000">
+  <http:request config-ref="Warehouse_HTTP" method="POST" path="/shipments/status"/>
+</until-successful>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'shipments-eventsFlow: app stopped for 40 minutes, 780 events published in that time'],
+      ['INFO', 'shipments-eventsFlow: listener resumed from replay id {n}'],
+      ['INFO', 'shipments-eventsFlow: 780 events delivered, 0 missed, 3 repeats dropped by replay id'],
+    ],
+    cause: 'The listener started with ONLY_NEW, so it only saw events published after it connected. Every restart or deployment opened a gap that nothing could fill, and no error showed because from the app side nothing failed.',
+    runbook: {
+      quick: 'Query the objects that changed during the gap and push their state to the target by hand.',
+      permanent: 'Use salesforce:replay-channel-listener so the app resumes from the last replay id, and put an idempotent validator on the replay id for repeats.',
+      where: ['src/main/mule/shipments-events.xml: the listener source of shipments-eventsFlow'],
+      prevent: ['Alert when the replay id jumps by more than the events handled in a run', 'Test every deployment of an event listener by publishing events while the app is stopped'],
+    },
+  },
+
+  {
+    id: 'salesforce-date-format-rejected',
+    title: 'A delivery date in the ERP format is rejected on create',
+    severity: 'P2',
+    error: 'SALESFORCE:INVALID_INPUT: INVALID_TYPE_ON_FIELD_IN_RECORD: Delivery_Date__c: value not of required type: 03/12/2026',
+    symptom: 'Every order that has a delivery date fails with a 400 from Salesforce. Orders without a delivery date still go through.',
+    story:
+      'orders-sfdc-create receives orders from the Brightmart web store and creates them as Order__c records in Salesforce. The ERP sends the delivery date as text in the form dd/MM/yyyy. The flow passes the text on, and Salesforce expects a date in the form yyyy-MM-dd. Last week only orders without a date went through. After a change on the web store that made the date a required field, every order fails.',
+    app: 'orders-sfdc-create',
+    flow: {
+      name: 'orders-createFlow',
+      steps: [
+        ['src', 'HTTP Listener', 'POST /orders'],
+        ['map', 'Transform Message', 'order to Order__c'],
+        ['sfdc', 'Salesforce Create', 'Order__c'],
+        ['resp', 'Transform Message', 'order id to the caller'],
+      ],
+      handler: ['On Error Propagate', 'ANY: 400 or 502 to the caller'],
+      after: [
+        ['src', 'HTTP Listener', 'POST /orders'],
+        ['map', 'Transform Message', 'order to Order__c, date typed as Date'],
+        ['sfdc', 'Salesforce Create', 'Order__c'],
+        ['resp', 'Transform Message', 'order id to the caller'],
+      ],
+    },
+    failAt: 'sfdc',
+    metrics: [
+      { id: 'rejected', label: 'Orders rejected today', start: 140, broken: 6, patched: -10, fixed: -150 },
+      { id: 'created', label: 'Orders created in Salesforce today', start: 60, broken: 0, patched: 5, fixed: 12 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'orders-createFlow: order WEB-90411, delivery date 03/12/2026'],
+        ['ERROR', 'orders-createFlow: SALESFORCE:INVALID_INPUT INVALID_TYPE_ON_FIELD_IN_RECORD: Delivery_Date__c: value not of required type: 03/12/2026'],
+      ],
+      broken: [
+        ['ERROR', 'orders-createFlow: Delivery_Date__c: value not of required type for order WEB-{n}'],
+        ['INFO', 'orders-createFlow: order WEB-{n} has no delivery date, created as {id}'],
+      ],
+      patched: [['INFO', 'orders-createFlow (manual): order WEB-{n} created as {id}']],
+      fixed: [['INFO', 'orders-createFlow: order WEB-{n} created as {id}, Delivery_Date__c 2026-12-03']],
+    },
+    evidence: [
+      { title: 'Request body for WEB-90411', text: '{\n  "orderNo": "WEB-90411",\n  "customer": "Bayline Carriers",\n  "deliveryDate": "03/12/2026"\n}' },
+      { title: 'Salesforce field Delivery_Date__c', text: 'Type: Date\nAccepted text format in the API: yyyy-MM-dd' },
+      { title: 'The mapping in orders-create.xml', text: '%dw 2.0\noutput application/java\n---\n[{\n  Name: payload.orderNo,\n  Delivery_Date__c: payload.deliveryDate\n}]' },
+    ],
+    quick: {
+      options: [
+        { label: 'Create the open orders in Salesforce by hand from the web store export', ok: true, note: 'The orders exist in Salesforce and the warehouse can pick them. Every new order with a date still fails, so a person must keep keying them in.', log: [['INFO', 'Support: 11 open orders created by hand'], ['INFO', 'orders-createFlow: no new orders accepted, date format still rejected']] },
+        { label: 'Restart orders-sfdc-create', ok: false, note: 'The text 03/12/2026 is not a date for Salesforce, whatever the state of the app.', log: [['INFO', 'Application restarted'], ['ERROR', 'orders-createFlow: Delivery_Date__c: value not of required type']] },
+        { label: 'Ask the Salesforce admin to change Delivery_Date__c to a text field', ok: false, note: 'The field feeds reports and date filters. As text it loses both, and sorting by date turns into sorting by characters.' },
+      ],
+      relapse: 6,
+      back: [['ERROR', 'orders-createFlow: Delivery_Date__c: value not of required type for order WEB-{n}']],
+    },
+    permanent: {
+      file: 'src/main/mule/orders-create.xml',
+      where: 'Anypoint Studio: the Transform Message before the Salesforce Create of orders-createFlow',
+      lang: 'xml',
+      before: `<ee:transform doc:name="Order to Order__c">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+[{
+  Name: payload.orderNo,
+  Delivery_Date__c: payload.deliveryDate
+}]]]></ee:set-payload>
+  </ee:message>
+</ee:transform>`,
+      options: [
+        {
+          label: 'Parse the text into a Date with the format dd/MM/yyyy in DataWeave',
+          ok: true,
+          note: 'The connector gets a real Date and sends it as yyyy-MM-dd. The format is stated once, so 03/12/2026 is the 3rd of December and never the 12th of March. An order without a date maps to null.',
+          after: `<ee:transform doc:name="Order to Order__c">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+[{
+  Name: payload.orderNo,
+  Delivery_Date__c: payload.deliveryDate as Date {format: "dd/MM/yyyy"}
+}]]]></ee:set-payload>
+  </ee:message>
+</ee:transform>`,
+        },
+        {
+          label: 'Replace the slashes with dashes in the text',
+          ok: false,
+          note: 'It builds 03-12-2026, which is still not yyyy-MM-dd. The value stays text, and Salesforce rejects it the same way.',
+          after: `<ee:transform doc:name="Order to Order__c">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+[{
+  Name: payload.orderNo,
+  Delivery_Date__c: payload.deliveryDate replace "/" with "-"
+}]]]></ee:set-payload>
+  </ee:message>
+</ee:transform>`,
+        },
+        {
+          label: 'Parse the text as MM/dd/yyyy, the common US format',
+          ok: false,
+          note: 'The 3rd of December becomes the 12th of March, and the 25th of December fails to parse at all. Days up to 12 give the wrong date without any error.',
+          after: `<ee:transform doc:name="Order to Order__c">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+[{
+  Name: payload.orderNo,
+  Delivery_Date__c: payload.deliveryDate as Date {format: "MM/dd/yyyy"}
+}]]]></ee:set-payload>
+  </ee:message>
+</ee:transform>`,
+        },
+        {
+          label: 'Leave Delivery_Date__c out of the record when the create fails',
+          ok: false,
+          note: 'The order is created, but without the date that the warehouse uses to plan the delivery. The data is lost and no error shows it.',
+          after: `<try>
+  <salesforce:create config-ref="Salesforce_Config" type="Order__c">
+    <salesforce:records>#[payload]</salesforce:records>
+  </salesforce:create>
+  <error-handler>
+    <on-error-continue type="SALESFORCE:INVALID_INPUT">
+      <salesforce:create config-ref="Salesforce_Config" type="Order__c">
+        <salesforce:records>#[payload map ($ - "Delivery_Date__c")]</salesforce:records>
+      </salesforce:create>
+    </on-error-continue>
+  </error-handler>
+</try>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'orders-createFlow: order WEB-{n}, delivery date 03/12/2026'],
+      ['DEBUG', 'orders-createFlow: Delivery_Date__c typed as Date 2026-12-03'],
+      ['INFO', 'orders-createFlow: order created as {id}, 0 rejected today'],
+    ],
+    cause: 'The flow passed the date as text in the ERP format, and the Salesforce Date field accepts only yyyy-MM-dd. Orders without a date hid the problem until a required date field made every order carry one.',
+    runbook: {
+      quick: 'Create the open orders by hand from the web store export.',
+      permanent: 'Map every date and datetime to a typed value in DataWeave with an explicit format (as Date {format: "dd/MM/yyyy"}) before the Salesforce operation.',
+      where: ['src/main/mule/orders-create.xml: the Transform Message before salesforce:create in orders-createFlow'],
+      prevent: ['Test every mapping with a date whose day is above 12, so a swapped day and month shows up', 'Write the source date format next to the field in the interface contract'],
+    },
+  },
+
+  {
+    id: 'salesforce-record-type-id-hardcoded',
+    title: 'A record type id copied from the sandbox fails in production',
+    severity: 'P2',
+    error: 'SALESFORCE:INVALID_INPUT: INVALID_CROSS_REFERENCE_KEY: invalid cross reference id (RecordTypeId 012Dev000000AbCD)',
+    symptom: 'New partner accounts are created fine in the dev sandbox. The first deployment to production fails on every account.',
+    story:
+      'partners-sfdc-create makes a Salesforce account for every new Bayline Carriers partner of Brightmart, with the record type Carrier_Partner. The developer copied the 18 character id of that record type from the dev sandbox into the DataWeave mapping. Record type ids differ in every org, so production does not know that id. The same mapping would also break after a new sandbox is created.',
+    app: 'partners-sfdc-create',
+    flow: {
+      name: 'partners-createFlow',
+      steps: [
+        ['src', 'Anypoint MQ Subscriber', 'new-partners queue'],
+        ['map', 'Transform Message', 'partner to Account, fixed RecordTypeId'],
+        ['sfdc', 'Salesforce Create', 'Account'],
+      ],
+      handler: ['On Error Propagate', 'ANY: message goes back to the queue'],
+      after: [
+        ['src', 'Anypoint MQ Subscriber', 'new-partners queue'],
+        ['rt', 'Salesforce Query', 'RecordType by DeveloperName, kept after the first read'],
+        ['map', 'Transform Message', 'partner to Account, RecordTypeId from the query'],
+        ['sfdc', 'Salesforce Create', 'Account'],
+      ],
+    },
+    failAt: 'sfdc',
+    metrics: [
+      { id: 'queue', label: 'Partners waiting in new-partners', start: 38, broken: 4, patched: -6, fixed: -42 },
+      { id: 'created', label: 'Partner accounts created today', start: 0, broken: 0, patched: 3, fixed: 6 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'partners-createFlow: partner BC-2210 read from new-partners'],
+        ['ERROR', 'partners-createFlow: SALESFORCE:INVALID_INPUT INVALID_CROSS_REFERENCE_KEY: invalid cross reference id (RecordTypeId 012Dev000000AbCD)'],
+      ],
+      broken: [
+        ['ERROR', 'partners-createFlow: INVALID_CROSS_REFERENCE_KEY for partner BC-{n}, message returned to the queue'],
+      ],
+      patched: [['INFO', 'partners-createFlow: partner BC-{n} created as {id}, record type from the hotfix']],
+      fixed: [['INFO', 'partners-createFlow: partner BC-{n} created as {id}, record type Carrier_Partner looked up as 012Prod000000XyZ']],
+    },
+    evidence: [
+      { title: 'Record type Carrier_Partner of Account in each org', text: 'Dev sandbox:  012Dev000000AbCD\nUAT sandbox:  012Uat000000MnOP\nProduction:   012Prod000000XyZ' },
+      { title: 'The mapping in partners-create.xml', text: '%dw 2.0\noutput application/java\n---\n[{\n  Name: payload.partnerName,\n  RecordTypeId: "012Dev000000AbCD"\n}]' },
+      { title: 'Salesforce response', text: '[{"message":"invalid cross reference id","errorCode":"INVALID_CROSS_REFERENCE_KEY","fields":["RecordTypeId"]}]' },
+    ],
+    quick: {
+      options: [
+        { label: 'Hotfix the production build with the production record type id', ok: true, note: 'The accounts are created and the queue drains. The next deployment from the repository brings back the dev id, and every new sandbox needs another edit.', log: [['INFO', 'Hotfix 1.0.1 deployed with RecordTypeId 012Prod000000XyZ'], ['INFO', 'partners-createFlow: new-partners queue draining']] },
+        { label: 'Restart partners-sfdc-create', ok: false, note: 'The id in the mapping does not exist in production. A restart reads the same id.', log: [['INFO', 'Application restarted'], ['ERROR', 'partners-createFlow: INVALID_CROSS_REFERENCE_KEY for partner BC-{n}']] },
+        { label: 'Ask the Salesforce admin to give the production record type the dev id', ok: false, note: 'Salesforce makes record type ids. No admin can set one.' },
+      ],
+      relapse: 7,
+      back: [['INFO', 'partners-createFlow: release 1.1.0 deployed from the repository'], ['ERROR', 'partners-createFlow: INVALID_CROSS_REFERENCE_KEY for partner BC-{n}']],
+    },
+    permanent: {
+      file: 'src/main/mule/partners-create.xml',
+      where: 'Anypoint Studio: the Transform Message of partners-createFlow, and a query before it',
+      lang: 'xml',
+      before: `<ee:transform doc:name="Partner to Account">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+[{
+  Name: payload.partnerName,
+  RecordTypeId: "012Dev000000AbCD"
+}]]]></ee:set-payload>
+  </ee:message>
+</ee:transform>`,
+      options: [
+        {
+          label: 'Query the record type by DeveloperName and use the id the org returns',
+          ok: true,
+          note: 'The developer name Carrier_Partner is the same in every org, and the id comes from the org the app runs against. The same build works in dev, UAT, production and in any new sandbox. The id is read once and kept.',
+          after: `<salesforce:query config-ref="Salesforce_Config" target="recordTypeId"
+    targetValue="#[payload[0].Id]">
+  <salesforce:salesforce-query>SELECT Id FROM RecordType WHERE SobjectType = 'Account' AND DeveloperName = 'Carrier_Partner'</salesforce:salesforce-query>
+</salesforce:query>
+<ee:transform doc:name="Partner to Account">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+[{
+  Name: payload.partnerName,
+  RecordTypeId: vars.recordTypeId
+}]]]></ee:set-payload>
+  </ee:message>
+</ee:transform>`,
+        },
+        {
+          label: 'Move the id to a property and set a different value in each environment',
+          ok: false,
+          note: 'The app works in production after someone sets the property. The id is still copied by hand, and it breaks again at the next sandbox refresh or in a new sandbox.',
+          after: `<ee:transform doc:name="Partner to Account">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+[{
+  Name: payload.partnerName,
+  RecordTypeId: p("sfdc.carrierRecordTypeId")
+}]]]></ee:set-payload>
+  </ee:message>
+</ee:transform>`,
+        },
+        {
+          label: 'Create the account without a record type',
+          ok: false,
+          note: 'The create works, but the account gets the default record type. The page layouts, picklists and approval rules of Carrier_Partner are missing.',
+          after: `<ee:transform doc:name="Partner to Account">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+[{
+  Name: payload.partnerName
+}]]]></ee:set-payload>
+  </ee:message>
+</ee:transform>`,
+        },
+        {
+          label: 'Retry the create three times',
+          ok: false,
+          note: 'The id is wrong on every attempt. Three more calls are refused for each partner, and the message still goes back to the queue.',
+          after: `<until-successful maxRetries="3" millisBetweenRetries="2000">
+  <salesforce:create config-ref="Salesforce_Config" type="Account">
+    <salesforce:records>#[payload]</salesforce:records>
+  </salesforce:create>
+</until-successful>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'partners-createFlow: partner BC-{n} read from new-partners'],
+      ['DEBUG', 'partners-createFlow: RecordType Carrier_Partner resolved to 012Prod000000XyZ and kept'],
+      ['INFO', 'partners-createFlow: 38 partner accounts created, 0 INVALID_CROSS_REFERENCE_KEY'],
+    ],
+    cause: 'The record type id was copied from the dev sandbox into the mapping. Ids are made per org, so production, UAT and every new sandbox have different ones for the same record type.',
+    runbook: {
+      quick: 'Hotfix the deployed build with the record type id of the target org.',
+      permanent: 'Never copy ids between orgs. Query RecordType by SobjectType and DeveloperName with salesforce:query, keep the id, and use it in the mapping.',
+      where: ['src/main/mule/partners-create.xml: the query and the Transform Message of partners-createFlow'],
+      prevent: ['Search every mapping for 15 and 18 character Salesforce ids before a release', 'Run the release candidate in UAT, which has different ids from dev'],
+    },
+  },
+
+  {
+    id: 'salesforce-nested-null-children',
+    title: 'Accounts without contacts break the mapping of a nested query',
+    severity: 'P2',
+    error: 'MULE:EXPRESSION: You called the function \'map\' with these arguments: 1: Null (null) 2: Function',
+    symptom: 'The nightly account export stops at the first account that has no contacts. The accounts after it are never exported.',
+    story:
+      'accounts-export reads Brightmart accounts and their contacts with one Salesforce query, SELECT Id, Name, (SELECT Id, Email FROM Contacts) FROM Account, and writes a file for Bayline Carriers. For an account with contacts, Salesforce returns the contact list inside a records field. For an account with none, it returns null in place of an empty list. The mapping calls map on that field, and map on null fails the whole run.',
+    app: 'accounts-export',
+    flow: {
+      name: 'accounts-exportFlow',
+      steps: [
+        ['src', 'Scheduler', 'every night 03:00'],
+        ['sfdc', 'Salesforce Query', 'Account with a Contacts sub query'],
+        ['map', 'Transform Message', 'accounts and contacts to CSV rows'],
+        ['file', 'SFTP Write', 'accounts-2026-12-02.csv'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Scheduler', 'every night 03:00'],
+        ['sfdc', 'Salesforce Query', 'Account with a Contacts sub query'],
+        ['map', 'Transform Message', 'null contacts treated as an empty list'],
+        ['file', 'SFTP Write', 'accounts-2026-12-02.csv'],
+      ],
+    },
+    failAt: 'map',
+    metrics: [
+      { id: 'exported', label: 'Accounts in last night file', start: 0, broken: 0, patched: 40000, fixed: 52000, max: 52000 },
+      { id: 'failedruns', label: 'Failed export runs this week', start: 4, broken: 0.1, patched: -2, fixed: -4 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'accounts-exportFlow: 52000 accounts read, 31200 hold a Contacts list'],
+        ['ERROR', 'accounts-exportFlow: MULE:EXPRESSION You called the function \'map\' with these arguments: 1: Null (null) 2: Function'],
+      ],
+      broken: [
+        ['ERROR', 'accounts-exportFlow: account 001{id} has Contacts null, export stopped'],
+      ],
+      patched: [['INFO', 'accounts-exportFlow (filtered run): 40000 accounts with contacts exported']],
+      fixed: [['INFO', 'accounts-exportFlow: 52000 accounts exported, 20800 without contacts']],
+    },
+    evidence: [
+      { title: 'Query result for an account with contacts', text: '{\n  "Id": "001A",\n  "Name": "Bayline Carriers",\n  "Contacts": {\n    "totalSize": 2,\n    "done": true,\n    "records": [{"Id": "003A", "Email": "ops@baylinecarriers.example.com"}]\n  }\n}' },
+      { title: 'Query result for an account without contacts', text: '{\n  "Id": "001B",\n  "Name": "Brightmart Depot 14",\n  "Contacts": null\n}' },
+      { title: 'The mapping in accounts-export.xml', text: '%dw 2.0\noutput application/csv\n---\npayload flatMap (a) -> a.Contacts.records map (c) -> {\n  account: a.Name,\n  email: c.Email\n}' },
+    ],
+    quick: {
+      options: [
+        { label: 'Run the export once with a query that only returns accounts that have contacts', ok: true, note: 'The file is complete for those accounts and the partner has its data. The 20,800 accounts without contacts are missing, and the nightly flow still fails at the first of them.', log: [['INFO', 'accounts-exportFlow (filtered run): 40000 accounts with contacts exported'], ['INFO', 'accounts-2026-12-02.csv written to the partner folder']] },
+        { label: 'Restart accounts-export and run it again', ok: false, note: 'The account without contacts is still in the data. The run stops at the same account.', log: [['INFO', 'Application restarted'], ['ERROR', 'accounts-exportFlow: MULE:EXPRESSION map called on Null']] },
+        { label: 'Ask the Salesforce admin to add a contact to every account', ok: false, note: 'It invents data to hide a gap in the mapping. A new account without contacts breaks the run again tomorrow.' },
+      ],
+      relapse: 6,
+      back: [['ERROR', 'accounts-exportFlow: account 001{id} has Contacts null, export stopped']],
+    },
+    permanent: {
+      file: 'src/main/mule/accounts-export.xml',
+      where: 'Anypoint Studio: the Transform Message of accounts-exportFlow',
+      lang: 'xml',
+      before: `<ee:transform doc:name="Accounts and contacts to CSV rows">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/csv
+---
+payload flatMap (a) -> a.Contacts.records map (c) -> {
+  account: a.Name,
+  email: c.Email
+}]]]></ee:set-payload>
+  </ee:message>
+</ee:transform>`,
+      options: [
+        {
+          label: 'Default the Contacts list to an empty list and keep one row for an account without contacts',
+          ok: true,
+          note: 'A null Contacts becomes an empty list, so map has something to run over. An account without contacts still gets one row with an empty email, so no account is lost from the file.',
+          after: `<ee:transform doc:name="Accounts and contacts to CSV rows">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/csv
+---
+payload flatMap (a) -> do {
+  var contacts = (a.Contacts.records default [])
+  ---
+  if (isEmpty(contacts))
+    [{ account: a.Name, email: "" }]
+  else
+    contacts map (c) -> { account: a.Name, email: c.Email }
+}]]]></ee:set-payload>
+  </ee:message>
+</ee:transform>`,
+        },
+        {
+          label: 'Filter out the accounts where Contacts is null before the mapping',
+          ok: false,
+          note: 'The run completes, but 20,800 accounts are missing from the file and nothing says so. The partner counts the rows and finds fewer accounts than yesterday.',
+          after: `<ee:transform doc:name="Accounts and contacts to CSV rows">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/csv
+---
+payload filter ($.Contacts != null) flatMap (a) -> a.Contacts.records map (c) -> {
+  account: a.Name,
+  email: c.Email
+}]]]></ee:set-payload>
+  </ee:message>
+</ee:transform>`,
+        },
+        {
+          label: 'Query FROM Contact instead and read the account name from the parent',
+          ok: false,
+          note: 'The query returns only contacts, so an account without contacts has no row. The shape of the file changes, and the account list is shorter again.',
+          after: `<salesforce:query config-ref="Salesforce_Config">
+  <salesforce:salesforce-query>SELECT Id, Email, Account.Name FROM Contact</salesforce:salesforce-query>
+</salesforce:query>`,
+        },
+        {
+          label: 'Wrap the transform in a Try scope that continues on an error',
+          ok: false,
+          note: 'One error drops the whole payload in one go, not one account. The file is empty or half written and the run still reports success.',
+          after: `<try>
+  <ee:transform doc:name="Accounts and contacts to CSV rows">
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/csv
+---
+payload flatMap (a) -> a.Contacts.records map (c) -> {
+  account: a.Name,
+  email: c.Email
+}]]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+  <error-handler>
+    <on-error-continue type="MULE:EXPRESSION">
+      <set-payload value="#[[]]"/>
+    </on-error-continue>
+  </error-handler>
+</try>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'accounts-exportFlow: 52000 accounts read, 20800 with Contacts null'],
+      ['DEBUG', 'accounts-exportFlow: Contacts null treated as an empty list'],
+      ['INFO', 'accounts-exportFlow: 52000 accounts written to accounts-2026-12-02.csv, 0 mapping errors'],
+    ],
+    cause: 'For an account without child records, Salesforce returns null in the sub query field, not an empty list. The mapping called map on it, and one such account stopped the run. It passed testing because the test accounts all had contacts.',
+    runbook: {
+      quick: 'Run a filtered export for the accounts that have contacts so the partner gets most of the data.',
+      permanent: 'Read a sub query list with (a.Contacts.records default []) and decide what an empty list means in the output, in place of dropping the account.',
+      where: ['src/main/mule/accounts-export.xml: the Transform Message of accounts-exportFlow'],
+      prevent: ['Test every nested query mapping with a parent that has no children', 'Compare the number of accounts in the file with the count in the query'],
+    },
+  },
 ]

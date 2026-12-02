@@ -1475,4 +1475,601 @@ VALUES (:store_id, :sku, :qty, :sold_at)</db:sql>
       prevent: ['Rule: no Database Insert inside a For Each for more than a few hundred rows', 'Alert when a load runs for more than 70% of its time window']
     },
   },
+
+  {
+    id: 'sqlserver-merge-race-duplicate',
+    title: 'Two parallel MERGE statements insert the same customer',
+    severity: 'P2',
+    error: 'DB:QUERY_EXECUTION: Violation of PRIMARY KEY constraint \'PK_CUSTOMER_PROFILE\'. Cannot insert duplicate key in object \'dbo.CUSTOMER_PROFILE\'. (Msg 2627)',
+    symptom: 'About 30 customer updates a day fail with Msg 2627 although the flow uses MERGE, which is meant to insert or update.',
+    story:
+      'customer-profile-sync receives profile events for Brightmart customers from the loyalty system and writes each one to CUSTOMER_PROFILE with a MERGE. The flow runs with maxConcurrency 8. When a new customer sends a create event and a change event within a few milliseconds, two MERGE statements both find no row, and both try to insert. The second one fails on the primary key.',
+    app: 'customer-profile-sync',
+    flow: {
+      name: 'profile-syncFlow',
+      steps: [
+        ['src', 'Anypoint MQ Subscriber', 'profile-events, 8 in parallel'],
+        ['map', 'Transform Message', 'event to profile row'],
+        ['db', 'Database Update', 'MERGE into CUSTOMER_PROFILE'],
+      ],
+      handler: ['On Error Continue', 'DB:QUERY_EXECUTION: log, message is lost'],
+    },
+    failAt: 'db',
+    metrics: [
+      { id: 'dup', label: 'Profile events failed on the key', start: 2, broken: 3, patched: -1, fixed: -4 },
+      { id: 'lost', label: 'Profile changes lost', start: 4, broken: 3, patched: 0, fixed: -5 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', 'profile-syncFlow: DB:QUERY_EXECUTION Violation of PRIMARY KEY constraint PK_CUSTOMER_PROFILE (Msg 2627), customer C-77120'],
+        ['WARN', 'profile-syncFlow: event dropped by On Error Continue, 31 today'],
+      ],
+      broken: [
+        ['INFO', 'profile-syncFlow: MERGE CUSTOMER_PROFILE customer C-{n}, 1 row affected'],
+        ['ERROR', 'profile-syncFlow: DB:QUERY_EXECUTION Violation of PRIMARY KEY constraint PK_CUSTOMER_PROFILE (Msg 2627), customer C-{n}'],
+        ['WARN', 'profile-syncFlow: event dropped by On Error Continue'],
+      ],
+      patched: [['INFO', 'profile-syncFlow: concurrency 1, customer C-{n} merged (queue depth growing)']],
+      fixed: [['INFO', 'profile-syncFlow: concurrency 8, customer C-{n} merged under HOLDLOCK']],
+    },
+    evidence: [
+      { title: 'Two events for one customer, 4 ms apart', text: 'time          thread        customer   event\n02:14:09.311  [MQ.worker-3] C-77120    CREATE  ->  MERGE: no row found, INSERT\n02:14:09.315  [MQ.worker-6] C-77120    CHANGE  ->  MERGE: no row found, INSERT\n02:14:09.318  [MQ.worker-6] Msg 2627 duplicate key\n\nBoth statements read before either one had written.' },
+      { title: 'Failures by hour', text: 'hour   MERGE calls   Msg 2627\n02:00  4,100         9\n03:00  3,800         8\n13:00  310           0\n\nIt only happens when events for the same customer arrive close together under a high load.' },
+      { title: 'The flow in customer-profile-sync.xml', text: `<flow name="profile-syncFlow" maxConcurrency="8">
+  <anypoint-mq:subscriber config-ref="Profile_MQ" destination="profile-events"/>
+  <ee:transform doc:name="Event to profile row"/>
+  <db:update config-ref="Customer_DB">
+    <db:sql>MERGE dbo.CUSTOMER_PROFILE AS t
+USING (SELECT :customerId AS customer_id, :email AS email, :tier AS tier) AS s
+ON t.customer_id = s.customer_id
+WHEN MATCHED THEN UPDATE SET email = s.email, tier = s.tier
+WHEN NOT MATCHED THEN INSERT (customer_id, email, tier) VALUES (s.customer_id, s.email, s.tier);</db:sql>
+    <db:input-parameters>#[{ customerId: payload.customerId, email: payload.email, tier: payload.tier }]</db:input-parameters>
+  </db:update>
+  <error-handler>
+    <on-error-continue type="DB:QUERY_EXECUTION">
+      <logger level="ERROR" message="#[error.description]"/>
+    </on-error-continue>
+  </error-handler>
+</flow>` },
+    ],
+    quick: {
+      options: [
+        { label: 'Set maxConcurrency to 1 on profile-syncFlow', ok: true, note: 'One event at a time cannot race with itself, so the duplicate key stops. The queue now drains slowly, and the next time two flows or two replicas write the same customer, the race is back.', log: [['INFO', 'Runtime Manager: profile-syncFlow maxConcurrency = 1'], ['INFO', 'profile-syncFlow: customer C-77121 merged']] },
+        { label: 'Raise the pool maxPoolSize from 10 to 40', ok: false, note: 'More connections let more MERGE statements run at once, so there are more races, not fewer.', log: [['INFO', 'Customer_DB pool: maxPoolSize 40'], ['ERROR', 'profile-syncFlow: DB:QUERY_EXECUTION Violation of PRIMARY KEY constraint PK_CUSTOMER_PROFILE']] },
+        { label: 'Restart customer-profile-sync', ok: false, note: 'The restart changes nothing in the statement. The next burst of events for a new customer fails the same way.', log: [['INFO', 'Application restarted'], ['ERROR', 'profile-syncFlow: DB:QUERY_EXECUTION Violation of PRIMARY KEY constraint PK_CUSTOMER_PROFILE']] },
+      ],
+      relapse: 9,
+      back: [['INFO', 'Second replica of customer-profile-sync added for the sale'], ['ERROR', 'profile-syncFlow: DB:QUERY_EXECUTION Violation of PRIMARY KEY constraint PK_CUSTOMER_PROFILE (Msg 2627)']],
+    },
+    permanent: {
+      file: 'src/main/mule/customer-profile-sync.xml',
+      where: 'Anypoint Studio: the Database Update of profile-syncFlow',
+      lang: 'xml',
+      before: `<flow name="profile-syncFlow" maxConcurrency="8">
+  <anypoint-mq:subscriber config-ref="Profile_MQ" destination="profile-events"/>
+  <ee:transform doc:name="Event to profile row"/>
+  <db:update config-ref="Customer_DB">
+    <db:sql>MERGE dbo.CUSTOMER_PROFILE AS t
+USING (SELECT :customerId AS customer_id, :email AS email, :tier AS tier) AS s
+ON t.customer_id = s.customer_id
+WHEN MATCHED THEN UPDATE SET email = s.email, tier = s.tier
+WHEN NOT MATCHED THEN INSERT (customer_id, email, tier) VALUES (s.customer_id, s.email, s.tier);</db:sql>
+    <db:input-parameters>#[{ customerId: payload.customerId, email: payload.email, tier: payload.tier }]</db:input-parameters>
+  </db:update>
+</flow>`,
+      options: [
+        {
+          label: 'Add WITH (HOLDLOCK) to the MERGE target so the key range stays locked',
+          ok: true,
+          note: 'HOLDLOCK makes the MERGE take a range lock on the key it looked for, so a second MERGE for the same customer waits and then finds the row. It holds for each statement only, so 8 parallel threads keep working on different customers. It works across replicas too, because the lock is in the database.',
+          after: `<flow name="profile-syncFlow" maxConcurrency="8">
+  <anypoint-mq:subscriber config-ref="Profile_MQ" destination="profile-events"/>
+  <ee:transform doc:name="Event to profile row"/>
+  <db:update config-ref="Customer_DB">
+    <db:sql>MERGE dbo.CUSTOMER_PROFILE WITH (HOLDLOCK) AS t
+USING (SELECT :customerId AS customer_id, :email AS email, :tier AS tier) AS s
+ON t.customer_id = s.customer_id
+WHEN MATCHED THEN UPDATE SET email = s.email, tier = s.tier
+WHEN NOT MATCHED THEN INSERT (customer_id, email, tier) VALUES (s.customer_id, s.email, s.tier);</db:sql>
+    <db:input-parameters>#[{ customerId: payload.customerId, email: payload.email, tier: payload.tier }]</db:input-parameters>
+  </db:update>
+</flow>`,
+        },
+        {
+          label: 'Catch Msg 2627 in On Error Continue and ignore it',
+          ok: false,
+          note: 'The failed event carries a change, such as a new email or tier, and it is thrown away. The profile keeps the older values, and nobody sees it.',
+          after: `<flow name="profile-syncFlow" maxConcurrency="8">
+  <anypoint-mq:subscriber config-ref="Profile_MQ" destination="profile-events"/>
+  <ee:transform doc:name="Event to profile row"/>
+  <db:update config-ref="Customer_DB"/>
+  <error-handler>
+    <on-error-continue type="DB:QUERY_EXECUTION">
+      <logger level="DEBUG" message="duplicate key ignored"/>
+    </on-error-continue>
+  </error-handler>
+</flow>`,
+        },
+        {
+          label: 'Run SELECT first in a Choice router, then INSERT or UPDATE',
+          ok: false,
+          note: 'The SELECT and the INSERT are two calls, so two threads can still both see no row and both insert. It moves the race into the flow and adds a round trip.',
+          after: `<flow name="profile-syncFlow" maxConcurrency="8">
+  <anypoint-mq:subscriber config-ref="Profile_MQ" destination="profile-events"/>
+  <db:select config-ref="Customer_DB"/>
+  <choice>
+    <when expression="#[isEmpty(payload)]">
+      <db:insert config-ref="Customer_DB"/>
+    </when>
+    <otherwise>
+      <db:update config-ref="Customer_DB"/>
+    </otherwise>
+  </choice>
+</flow>`,
+        },
+        {
+          label: 'Wrap the MERGE in a Try scope with transactionalAction ALWAYS_BEGIN',
+          ok: false,
+          note: 'A single statement is already atomic. Under read committed the transaction takes no range lock, so both threads still read, find nothing and insert.',
+          after: `<flow name="profile-syncFlow" maxConcurrency="8">
+  <anypoint-mq:subscriber config-ref="Profile_MQ" destination="profile-events"/>
+  <try transactionalAction="ALWAYS_BEGIN" transactionType="LOCAL">
+    <db:update config-ref="Customer_DB"/>
+  </try>
+</flow>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'profile-syncFlow: CREATE and CHANGE for customer C-77120 arrive 4 ms apart on two threads'],
+      ['DEBUG', 'profile-syncFlow: the second MERGE waited on the HOLDLOCK range, then took the WHEN MATCHED branch'],
+      ['INFO', 'profile-syncFlow: 4,100 events in an hour, 0 duplicate key errors, 0 events lost'],
+    ],
+    cause: 'MERGE is not safe against itself. Two statements for the same new customer both look for the row, both find none, and both run the insert branch, so the second one fails on the primary key. On Error Continue then drops the event, which loses the change.',
+    runbook: {
+      quick: 'Set maxConcurrency to 1 so events are written one at a time, and replay the dropped events from the log.',
+      permanent: 'Add WITH (HOLDLOCK) to the MERGE target, so the key range is locked during the statement, and stop dropping events in On Error Continue: send failures to a DLQ.',
+      where: ['src/main/mule/customer-profile-sync.xml: the MERGE in profile-syncFlow', 'SQL Server: the error log for Msg 2627 and the primary key of CUSTOMER_PROFILE', 'Anypoint MQ: a DLQ for profile-events'],
+      prevent: ['Rule: every MERGE that runs in parallel uses HOLDLOCK or a UPDLOCK, HOLDLOCK hint', 'Alert on any event dropped by On Error Continue']
+    },
+  },
+
+  {
+    id: 'sqlserver-varchar-nvarchar-scan',
+    title: 'A String parameter turns an index seek into a scan',
+    severity: 'P2',
+    error: 'DB:QUERY_EXECUTION: Query timeout expired (GET /orders/by-reference), plan shows CONVERT_IMPLICIT',
+    symptom: 'The order lookup by reference takes 14 seconds in production and 40 ms in test, and the index on the column exists in both.',
+    story:
+      'order-lookup-api finds a Brightmart order by its customer reference, a varchar(20) column with an index. The Database Select passes the reference as a Mule String, and the SQL Server driver sends a String as nvarchar. SQL Server then converts every value of the varchar column to nvarchar to compare them, so the index on the column cannot be used. In test the table has 8,000 rows and nobody sees it. In production it has 22 million.',
+    app: 'order-lookup-api',
+    flow: {
+      name: 'get-order-by-referenceFlow',
+      steps: [
+        ['src', 'HTTP Listener', 'GET /orders/by-reference'],
+        ['db', 'Database Select', 'WHERE customer_ref = :ref (String)'],
+        ['map', 'Transform Message', 'rows to JSON'],
+      ],
+      handler: ['On Error Propagate', 'ANY: HTTP 500'],
+    },
+    failAt: 'db',
+    metrics: [
+      { id: 'slow', label: 'Lookups over 10 s', start: 6, broken: 4, patched: -2, fixed: -8 },
+      { id: 'reads', label: 'Logical reads per lookup (thousands)', start: 600, broken: 40, patched: -60, fixed: -120, max: 900 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', 'get-order-by-referenceFlow: DB:QUERY_EXECUTION Query timeout expired, GET /orders/by-reference?ref=BM-5530281'],
+        ['WARN', 'Order_DB: 9 slow selects on ORDER_HEADER in the last minute'],
+      ],
+      broken: [
+        ['INFO', 'get-order-by-referenceFlow: select by customer_ref took {n} ms, 22,104,300 rows scanned'],
+        ['ERROR', 'get-order-by-referenceFlow: DB:QUERY_EXECUTION Query timeout expired'],
+        ['WARN', 'Order_DB: Index Scan on IX_ORDER_HEADER_ref, CONVERT_IMPLICIT(nvarchar(4000), customer_ref)'],
+      ],
+      patched: [['INFO', 'get-order-by-referenceFlow: select by customer_ref took {n} ms (rows limited to the last 30 days)']],
+      fixed: [['INFO', 'get-order-by-referenceFlow: select by customer_ref took 3 ms, Index Seek']],
+    },
+    evidence: [
+      { title: 'Actual execution plan, test and production', text: 'test (8,000 rows)         Index Scan          cost 0.01   40 ms\nproduction (22 M rows)    Index Scan          cost 118    14,200 ms\n\nWarning on the plan: Type conversion in expression (CONVERT_IMPLICIT(nvarchar(20), [customer_ref], 0)) may affect "SeekPlan".\n\nIn both places the plan is a scan. Only the row count differs.' },
+      { title: 'The column and the parameter', text: 'column   ORDER_HEADER.customer_ref   varchar(20)   index IX_ORDER_HEADER_ref\nparameter  @P0                       nvarchar(4000)\n\nnvarchar ranks higher than varchar, so SQL Server converts the column, not the parameter.' },
+      { title: 'The flow in order-lookup-api.xml', text: `<flow name="get-order-by-referenceFlow">
+  <http:listener config-ref="Api_Listener" path="/orders/by-reference"/>
+  <db:select config-ref="Order_DB">
+    <db:sql>SELECT order_id, status, total FROM ORDER_HEADER WHERE customer_ref = :ref</db:sql>
+    <db:input-parameters>#[{ ref: attributes.queryParams.ref }]</db:input-parameters>
+  </db:select>
+  <ee:transform doc:name="Rows to JSON"/>
+</flow>` },
+    ],
+    quick: {
+      options: [
+        { label: 'Limit the select to orders of the last 30 days with an extra condition', ok: true, note: 'The scan now reads the recent rows only, so the call returns in 1.5 seconds. Older orders cannot be found, and the scan grows with every month of orders again.', log: [['INFO', 'get-order-by-referenceFlow: select by customer_ref and created_at, 1,480 ms']] },
+        { label: 'Raise the query timeout from 10 s to 60 s', ok: false, note: 'The scan still reads 22 million rows. Callers wait a minute, and the connections stay busy longer.', log: [['INFO', 'Order_DB queryTimeout 60 s'], ['WARN', 'get-order-by-referenceFlow: select by customer_ref took 14,200 ms']] },
+        { label: 'Add a second index on customer_ref', ok: false, note: 'The new index has the same varchar column, so the implicit conversion makes it unusable too. It only adds work to every insert.', log: [['INFO', 'DBA: created IX_ORDER_HEADER_ref2 on customer_ref'], ['WARN', 'Order_DB: Index Scan on IX_ORDER_HEADER_ref2, CONVERT_IMPLICIT']] },
+      ],
+      relapse: 10,
+      back: [['INFO', 'Support asks for a lookup of a 2023 order by reference'], ['ERROR', 'get-order-by-referenceFlow: DB:QUERY_EXECUTION Query timeout expired']],
+    },
+    permanent: {
+      file: 'src/main/mule/order-lookup-api.xml',
+      where: 'Anypoint Studio: the select and its parameter in get-order-by-referenceFlow',
+      lang: 'xml',
+      before: `<flow name="get-order-by-referenceFlow">
+  <http:listener config-ref="Api_Listener" path="/orders/by-reference"/>
+  <db:select config-ref="Order_DB">
+    <db:sql>SELECT order_id, status, total FROM ORDER_HEADER WHERE customer_ref = :ref</db:sql>
+    <db:input-parameters>#[{ ref: attributes.queryParams.ref }]</db:input-parameters>
+  </db:select>
+  <ee:transform doc:name="Rows to JSON"/>
+</flow>`,
+      options: [
+        {
+          label: 'Declare the parameter as VARCHAR with a type in input-parameters',
+          ok: true,
+          note: 'With the type set to VARCHAR the driver sends a varchar parameter, the comparison needs no conversion, and SQL Server does an Index Seek on the 22 million rows. The same applies to every select on a varchar column, so also set the type in the other flows. Check the plan for CONVERT_IMPLICIT after the change.',
+          after: `<flow name="get-order-by-referenceFlow">
+  <http:listener config-ref="Api_Listener" path="/orders/by-reference"/>
+  <db:select config-ref="Order_DB">
+    <db:sql>SELECT order_id, status, total FROM ORDER_HEADER WHERE customer_ref = :ref</db:sql>
+    <db:input-parameters>#[{ ref: attributes.queryParams.ref }]</db:input-parameters>
+    <db:parameter-types>
+      <db:parameter-type key="ref" type="VARCHAR"/>
+    </db:parameter-types>
+  </db:select>
+  <ee:transform doc:name="Rows to JSON"/>
+</flow>`,
+        },
+        {
+          label: 'Wrap the column in UPPER() in the where clause',
+          ok: false,
+          note: 'A function on the column makes the condition non searchable, so the scan stays. It also changes the match to ignore case.',
+          after: `<db:select config-ref="Order_DB">
+  <db:sql>SELECT order_id, status, total FROM ORDER_HEADER WHERE UPPER(customer_ref) = UPPER(:ref)</db:sql>
+  <db:input-parameters>#[{ ref: attributes.queryParams.ref }]</db:input-parameters>
+</db:select>`,
+        },
+        {
+          label: 'Change the column to nvarchar(20) in production only',
+          ok: false,
+          note: 'It rewrites a 22 million row table and takes a long lock, and test and production now differ. Other readers, such as the reports, still send varchar and now get the conversion the other way.',
+          after: `-- db/migrations: V61
+ALTER TABLE dbo.ORDER_HEADER ALTER COLUMN customer_ref nvarchar(20) NOT NULL;`,
+        },
+        {
+          label: 'Add OPTION (RECOMPILE) to the select',
+          ok: false,
+          note: 'A new plan is built on each call, but it is still a scan, because the conversion is the problem, not an old plan. Each call also pays the compile cost.',
+          after: `<db:select config-ref="Order_DB">
+  <db:sql>SELECT order_id, status, total FROM ORDER_HEADER WHERE customer_ref = :ref OPTION (RECOMPILE)</db:sql>
+  <db:input-parameters>#[{ ref: attributes.queryParams.ref }]</db:input-parameters>
+</db:select>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'get-order-by-referenceFlow: GET /orders/by-reference?ref=BM-5530281, parameter sent as varchar(20)'],
+      ['DEBUG', 'Order_DB: plan Index Seek on IX_ORDER_HEADER_ref, no CONVERT_IMPLICIT, 4 logical reads'],
+      ['INFO', 'get-order-by-referenceFlow: 200 in 3 ms on 22,104,300 rows'],
+    ],
+    cause: 'The driver sends a Mule String as nvarchar, and the column is varchar. SQL Server converts every row of the column to compare, so the index cannot be used and each lookup scans the table. Test has 8,000 rows, so the scan was fast there.',
+    runbook: {
+      quick: 'Add a date condition so the scan reads fewer rows, and warn support that old orders cannot be found until the fix.',
+      permanent: 'Set the parameter type to VARCHAR in db:parameter-types for every select on a varchar column, and look for CONVERT_IMPLICIT warnings in the plans.',
+      where: ['src/main/mule/order-lookup-api.xml: db:input-parameters of the select', 'SQL Server: the actual plan and the warnings on the select', 'sys.dm_exec_query_stats for the statements with the most logical reads'],
+      prevent: ['Test with a copy of the production row count, not 8,000 rows', 'Query Store alert on plans that contain CONVERT_IMPLICIT']
+    },
+  },
+
+  {
+    id: 'sqlserver-bulk-one-bad-row',
+    title: 'One bad row rolls back a whole bulk insert of 5,000',
+    severity: 'P2',
+    error: 'DB:QUERY_EXECUTION: String or binary data would be truncated in table \'RETURN_LINE\', column \'reason_text\'. (Msg 8152)',
+    symptom: 'Each night 2 or 3 chunks of 5,000 return lines are missing. The logs show Msg 8152, and the same lines fail again on the retry.',
+    story:
+      'returns-load reads the return lines that Bayline Carriers sends for Brightmart in a CSV file and stores them in RETURN_LINE with a Database Bulk insert in chunks of 5,000. The column reason_text is varchar(100). Now and then a carrier sends a reason of 140 characters. SQL Server fails the whole bulk statement on that row, the chunk rolls back, and the flow stops after 3 retries. 4,999 good lines wait behind one bad one.',
+    app: 'returns-load',
+    flow: {
+      name: 'returns-loadFlow',
+      steps: [
+        ['src', 'File On New or Updated File', '/in/returns_*.csv'],
+        ['map', 'Transform Message', 'CSV streamed to Java'],
+        ['db', 'Database Bulk insert', '5,000 rows per call, until-successful x3'],
+        ['mv', 'File Move', '/archive'],
+      ],
+      handler: ['On Error Propagate', 'ANY: the file stays in /in'],
+    },
+    failAt: 'db',
+    metrics: [
+      { id: 'lines', label: 'Return lines loaded (thousands)', start: 40, broken: 4, patched: 8, fixed: 22, max: 180 },
+      { id: 'stuck', label: 'Good lines held back by bad ones', start: 5, broken: 5, patched: -2, fixed: -10 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', 'returns-loadFlow: DB:QUERY_EXECUTION String or binary data would be truncated (Msg 8152), chunk 14 of 36'],
+        ['WARN', 'returns-loadFlow: chunk 14 failed after 3 attempts, file returns_20261201.csv not archived'],
+      ],
+      broken: [
+        ['INFO', 'returns-loadFlow: chunk {n} of 36 stored, 5000 rows'],
+        ['ERROR', 'returns-loadFlow: DB:QUERY_EXECUTION String or binary data would be truncated (Msg 8152), chunk {n}'],
+        ['WARN', 'returns-loadFlow: chunk {n} rolled back, 5000 rows not stored'],
+      ],
+      patched: [['INFO', 'returns-loadFlow: chunk {n} stored with reason_text cut to 100 characters']],
+      fixed: [['INFO', 'returns-loadFlow: chunk {n} stored, 1 bad line sent to the returns-errors queue']],
+    },
+    evidence: [
+      { title: 'The failed chunk and the data', text: 'chunk 14   rows 65,001 to 70,000   Msg 8152   rolled back\nline 67,338 carrier BAYLINE   reason_text length 141 (column allows 100)\n\nThe other 4,999 lines are valid. The statement is one unit, so none was stored.' },
+      { title: 'Nights in the last week', text: 'night   chunks   failed   lines missing\nMon     36       2        10,000\nTue     34       0        0\nWed     38       3        15,000\nThu     35       1        5,000\n\nThe same bad lines come back each night, because the file is retried from the start.' },
+      { title: 'The flow in returns-load.xml', text: `<flow name="returns-loadFlow">
+  <file:listener config-ref="Share_File" directory="/in" autoDelete="false"/>
+  <ee:transform doc:name="CSV to Java"/>
+  <foreach batchSize="5000">
+    <until-successful maxRetries="3" millisBetweenRetries="2000">
+      <db:bulk-insert config-ref="Returns_DB">
+        <db:sql>INSERT INTO RETURN_LINE (order_id, sku, qty, reason_text)
+VALUES (:order_id, :sku, :qty, :reason_text)</db:sql>
+        <db:bulk-input-parameters>#[payload]</db:bulk-input-parameters>
+      </db:bulk-insert>
+    </until-successful>
+  </foreach>
+</flow>` },
+    ],
+    quick: {
+      options: [
+        { label: 'Cut reason_text to 100 characters in the Transform Message', ok: true, note: 'No row is too long any more, so no chunk fails. The end of the carrier reason is lost, and any other bad value, such as a letter in a number, still fails the chunk.', log: [['INFO', 'returns-loadFlow: reason_text limited to 100 characters, chunk 14 stored']] },
+        { label: 'Raise maxRetries of until-successful from 3 to 10', ok: false, note: 'The same data fails the same way every time. The retries only keep the file busy longer.', log: [['INFO', 'until-successful maxRetries 10'], ['ERROR', 'returns-loadFlow: DB:QUERY_EXECUTION String or binary data would be truncated (Msg 8152)']] },
+        { label: 'Make the chunk smaller with batchSize 500', ok: false, note: 'A bad line now holds back 499 lines in place of 4,999, but it still stops the chunk and the flow.', log: [['INFO', 'foreach batchSize 500'], ['ERROR', 'returns-loadFlow: chunk 140 failed, 499 lines held back']] },
+      ],
+      relapse: 9,
+      back: [['INFO', 'returns-loadFlow: a carrier file with a quantity of "n/a"'], ['ERROR', 'returns-loadFlow: DB:QUERY_EXECUTION Error converting data type varchar to int, chunk 22 rolled back']],
+    },
+    permanent: {
+      file: 'src/main/mule/returns-load.xml',
+      where: 'Anypoint Studio: the For Each and the error handler of returns-loadFlow',
+      lang: 'xml',
+      before: `<flow name="returns-loadFlow">
+  <file:listener config-ref="Share_File" directory="/in" autoDelete="false"/>
+  <ee:transform doc:name="CSV to Java"/>
+  <foreach batchSize="5000">
+    <until-successful maxRetries="3" millisBetweenRetries="2000">
+      <db:bulk-insert config-ref="Returns_DB">
+        <db:sql>INSERT INTO RETURN_LINE (order_id, sku, qty, reason_text)
+VALUES (:order_id, :sku, :qty, :reason_text)</db:sql>
+        <db:bulk-input-parameters>#[payload]</db:bulk-input-parameters>
+      </db:bulk-insert>
+    </until-successful>
+  </foreach>
+</flow>`,
+      options: [
+        {
+          label: 'On a chunk failure, insert its rows one by one and send each bad row to a DLQ',
+          ok: true,
+          note: 'The fast bulk path stays for the 99.9% of chunks that are fine. A failed chunk is replayed row by row inside its own error handler, so the 4,999 good lines are stored and the single bad line goes to the returns-errors queue with the error text. The file is archived, and the carrier gets the list of bad lines to correct.',
+          after: `<flow name="returns-loadFlow">
+  <file:listener config-ref="Share_File" directory="/in" autoDelete="false"/>
+  <ee:transform doc:name="CSV to Java"/>
+  <foreach batchSize="5000">
+    <try>
+      <db:bulk-insert config-ref="Returns_DB">
+        <db:sql>INSERT INTO RETURN_LINE (order_id, sku, qty, reason_text)
+VALUES (:order_id, :sku, :qty, :reason_text)</db:sql>
+        <db:bulk-input-parameters>#[payload]</db:bulk-input-parameters>
+      </db:bulk-insert>
+      <error-handler>
+        <on-error-continue type="DB:QUERY_EXECUTION">
+          <foreach>
+            <try>
+              <db:insert config-ref="Returns_DB">
+                <db:sql>INSERT INTO RETURN_LINE (order_id, sku, qty, reason_text)
+VALUES (:order_id, :sku, :qty, :reason_text)</db:sql>
+                <db:input-parameters>#[payload]</db:input-parameters>
+              </db:insert>
+              <error-handler>
+                <on-error-continue type="DB:QUERY_EXECUTION">
+                  <anypoint-mq:publish config-ref="Returns_MQ" destination="returns-errors"/>
+                </on-error-continue>
+              </error-handler>
+            </try>
+          </foreach>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </foreach>
+</flow>`,
+        },
+        {
+          label: 'Switch the column to varchar(max) so nothing is too long',
+          ok: false,
+          note: 'It hides this one value. Other bad data, such as a bad number or date, still fails the chunk, and a varchar(max) column is stored and indexed differently, which a report may not expect.',
+          after: `-- db/migrations: V62
+ALTER TABLE dbo.RETURN_LINE ALTER COLUMN reason_text varchar(max) NULL;`,
+        },
+        {
+          label: 'Set the Database connection to ignore errors in the bulk insert',
+          ok: false,
+          note: 'There is no such setting for a bulk statement: the driver returns one error for the whole batch. A flow that is told to ignore it would store nothing and log nothing.',
+          after: `<db:bulk-insert config-ref="Returns_DB">
+  <!-- no connector option stores the valid rows of a failed batch -->
+  <db:sql>INSERT INTO RETURN_LINE (order_id, sku, qty, reason_text)
+VALUES (:order_id, :sku, :qty, :reason_text)</db:sql>
+</db:bulk-insert>`,
+        },
+        {
+          label: 'Wrap the foreach in one Try scope that rolls back the whole file on any error',
+          ok: false,
+          note: 'One bad line now rolls back the 180,000 lines of the file, and the same line fails the file every night.',
+          after: `<try transactionalAction="ALWAYS_BEGIN" transactionType="LOCAL">
+  <foreach batchSize="5000">
+    <db:bulk-insert config-ref="Returns_DB"/>
+  </foreach>
+</try>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'returns-loadFlow: chunk 14 failed with Msg 8152, replaying 5000 rows one by one'],
+      ['DEBUG', 'returns-loadFlow: 4999 rows stored, line 67338 sent to returns-errors'],
+      ['INFO', 'returns-loadFlow: file returns_20261201.csv archived, 1 bad line for Bayline Carriers'],
+    ],
+    cause: 'A bulk insert is one statement, so a single value that is too long fails all 5,000 rows of the chunk. Retrying cannot help because the data is the same, and the flow has no path that separates the bad line from the good ones.',
+    runbook: {
+      quick: 'Cut the long value in the transform so the chunks pass, and keep the original in the file for the carrier.',
+      permanent: 'Keep the bulk insert, and in its error handler replay the failed chunk row by row. Send each bad row to a DLQ with the error text, and archive the file.',
+      where: ['src/main/mule/returns-load.xml: the For Each and its error handler', 'Anypoint MQ: the returns-errors queue and its alert', 'SQL Server: column sizes of RETURN_LINE against the carrier specification'],
+      prevent: ['Validate length and type in the Transform Message before the insert', 'Alert when more than 0.1% of lines in a file go to the DLQ']
+    },
+  },
+
+  {
+    id: 'sqlserver-datetime-watermark-gap',
+    title: 'The poller watermark skips rows written in the same instant',
+    severity: 'P2',
+    error: 'No error: the flow succeeds and some changed rows are never picked up',
+    symptom: 'Finance finds 40 to 60 price changes a day in PRICE_CHANGE that never reached the stores. The poller shows no error.',
+    story:
+      'price-change-poller reads rows from PRICE_CHANGE where changed_at is greater than the last watermark, sends them to the stores, and stores the largest changed_at as the new watermark. The column is DATETIME, which rounds to steps of 3.33 ms, and a loader inserts rows in the same millisecond. A row written after the poll read, with the same value as the watermark, is never greater than the watermark, so it is skipped for good.',
+    app: 'price-change-poller',
+    flow: {
+      name: 'price-pollFlow',
+      steps: [
+        ['src', 'Scheduler', 'every 10 s'],
+        ['wm', 'Object Store Retrieve', 'watermark price.last'],
+        ['db', 'Database Select', 'WHERE changed_at > :wm'],
+        ['pub', 'Anypoint MQ Publish', 'price-changes'],
+        ['set', 'Object Store Store', 'watermark = max(changed_at)'],
+      ],
+      handler: ['On Error Propagate', 'ANY: watermark unchanged'],
+    },
+    failAt: 'db',
+    metrics: [
+      { id: 'missed', label: 'Price changes never sent', start: 40, broken: 4, patched: -3, fixed: -10 },
+      { id: 'stores', label: 'Stores with a wrong price', start: 12, broken: 2, patched: -2, fixed: -6 },
+    ],
+    logs: {
+      start: [
+        ['WARN', 'price-pollFlow: 0 rows after watermark 2026-12-01T02:14:09.310, 47 changes since midnight not seen'],
+        ['WARN', 'Reconciliation: 53 PRICE_CHANGE rows are older than the watermark and not sent'],
+      ],
+      broken: [
+        ['INFO', 'price-pollFlow: {n} rows after the watermark sent to price-changes'],
+        ['WARN', 'price-pollFlow: row inserted with changed_at equal to the watermark, skipped'],
+        ['INFO', 'price-pollFlow: new watermark stored'],
+      ],
+      patched: [['INFO', 'price-pollFlow: watermark set back 5 s, {n} rows sent, 12 of them already sent before']],
+      fixed: [['INFO', 'price-pollFlow: {n} rows with change_seq above the watermark sent, none skipped']],
+    },
+    evidence: [
+      { title: 'The skipped rows in PRICE_CHANGE', text: 'change_id  changed_at                 sent\n88120      2026-12-01 02:14:09.310   yes\n88121      2026-12-01 02:14:09.310   NO   (same DATETIME value as 88120, inserted 2 ms later)\n88122      2026-12-01 02:14:09.313   yes\n\nThe poller read at 02:14:09.311 and stored 09.310 as the watermark. Row 88121 is not greater than it.' },
+      { title: 'The column', text: 'changed_at   datetime   (accuracy 3.33 ms: .310, .313, .317)\n\nTwo rows 1 ms apart can have the same value. Under load the loader writes 300 rows a second.' },
+      { title: 'The flow in price-change-poller.xml', text: `<flow name="price-pollFlow">
+  <scheduler>
+    <scheduling-strategy><fixed-frequency frequency="10" timeUnit="SECONDS"/></scheduling-strategy>
+  </scheduler>
+  <os:retrieve key="price.last" objectStore="Poller_Store">
+    <os:default-value>#[|2026-01-01T00:00:00|]</os:default-value>
+  </os:retrieve>
+  <db:select config-ref="Price_DB">
+    <db:sql>SELECT change_id, sku, new_price, changed_at FROM PRICE_CHANGE
+WHERE changed_at > :wm ORDER BY changed_at</db:sql>
+    <db:input-parameters>#[{ wm: payload }]</db:input-parameters>
+  </db:select>
+  <anypoint-mq:publish config-ref="Price_MQ" destination="price-changes"/>
+  <os:store key="price.last" objectStore="Poller_Store">
+    <os:value>#[max(payload.changed_at)]</os:value>
+  </os:store>
+</flow>` },
+    ],
+    quick: {
+      options: [
+        { label: 'Read from watermark minus 5 seconds and let the stores ignore repeats', ok: true, note: 'Rows written after the poll fall inside the 5 second overlap and are sent on the next run. Some rows are sent twice, so the stores must ignore a repeat. A row delayed by more than 5 seconds is still lost.', log: [['INFO', 'price-pollFlow: where changed_at > watermark minus 5 s'], ['INFO', 'price-pollFlow: 12 rows sent again, 3 new']] },
+        { label: 'Poll every 60 seconds instead of every 10', ok: false, note: 'Fewer polls mean fewer chances for the loader to write at the same instant as a read, but the gap is still there and prices reach the stores later.', log: [['INFO', 'Scheduler frequency 60 s'], ['WARN', 'price-pollFlow: row inserted with changed_at equal to the watermark, skipped']] },
+        { label: 'Truncate the stored watermark to whole seconds', ok: false, note: 'The condition now compares to a smaller value, so the rows of that second repeat, but the rows written after the next poll within that second are skipped the same way.', log: [['INFO', 'Watermark rounded to seconds'], ['WARN', 'price-pollFlow: row skipped at the second boundary']] },
+      ],
+      relapse: 10,
+      back: [['INFO', 'Loader delayed 8 s by a lock on PRICE_CHANGE, then wrote 120 rows'], ['WARN', 'price-pollFlow: 120 rows older than the watermark minus 5 s, not sent']],
+    },
+    permanent: {
+      file: 'src/main/mule/price-change-poller.xml',
+      where: 'Anypoint Studio: the select and the Object Store Store of price-pollFlow',
+      lang: 'xml',
+      before: `<flow name="price-pollFlow">
+  <scheduler>
+    <scheduling-strategy><fixed-frequency frequency="10" timeUnit="SECONDS"/></scheduling-strategy>
+  </scheduler>
+  <os:retrieve key="price.last" objectStore="Poller_Store"/>
+  <db:select config-ref="Price_DB">
+    <db:sql>SELECT change_id, sku, new_price, changed_at FROM PRICE_CHANGE
+WHERE changed_at > :wm ORDER BY changed_at</db:sql>
+    <db:input-parameters>#[{ wm: payload }]</db:input-parameters>
+  </db:select>
+  <anypoint-mq:publish config-ref="Price_MQ" destination="price-changes"/>
+  <os:store key="price.last" objectStore="Poller_Store">
+    <os:value>#[max(payload.changed_at)]</os:value>
+  </os:store>
+</flow>`,
+      options: [
+        {
+          label: 'Use an ever growing change_id (IDENTITY) as the watermark, not a time',
+          ok: true,
+          note: 'The id is unique and grows with each insert, so two rows never share a value and a later row is always greater than the watermark. The column has a primary key index, so the select is a seek. The one case to watch is a long open transaction: an id taken early can commit after a later one, so read only below the lowest open id or keep a small overlap.',
+          after: `<flow name="price-pollFlow">
+  <scheduler>
+    <scheduling-strategy><fixed-frequency frequency="10" timeUnit="SECONDS"/></scheduling-strategy>
+  </scheduler>
+  <os:retrieve key="price.lastId" objectStore="Poller_Store">
+    <os:default-value>#[0]</os:default-value>
+  </os:retrieve>
+  <db:select config-ref="Price_DB">
+    <db:sql>SELECT change_id, sku, new_price, changed_at FROM PRICE_CHANGE
+WHERE change_id > :lastId ORDER BY change_id</db:sql>
+    <db:input-parameters>#[{ lastId: payload }]</db:input-parameters>
+  </db:select>
+  <anypoint-mq:publish config-ref="Price_MQ" destination="price-changes"/>
+  <os:store key="price.lastId" objectStore="Poller_Store">
+    <os:value>#[max(payload.change_id)]</os:value>
+  </os:store>
+</flow>`,
+        },
+        {
+          label: 'Change the condition to changed_at >= :wm',
+          ok: false,
+          note: 'Rows with the same value as the watermark are read again, but a row written after the poll with that value is still found only once the next poll runs, and every poll now returns the last rows again. The stores see repeats on every run.',
+          after: `<db:select config-ref="Price_DB">
+  <db:sql>SELECT change_id, sku, new_price, changed_at FROM PRICE_CHANGE
+WHERE changed_at >= :wm ORDER BY changed_at</db:sql>
+  <db:input-parameters>#[{ wm: payload }]</db:input-parameters>
+</db:select>`,
+        },
+        {
+          label: 'Store the time of the poll (now()) as the watermark',
+          ok: false,
+          note: 'The clock of the Mule worker is not the clock of the database, and a row still in a transaction at the poll time is committed after it with an older changed_at. It is skipped.',
+          after: `<os:store key="price.last" objectStore="Poller_Store">
+  <os:value>#[now()]</os:value>
+</os:store>`,
+        },
+        {
+          label: 'Set maxConcurrency to 1 on the loader to avoid same time writes',
+          ok: false,
+          note: 'The loader is another application and one thread can still write two rows within 3.33 ms. The values still match.',
+          after: `<!-- price-loader.xml -->
+<flow name="price-loadFlow" maxConcurrency="1"/>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'price-pollFlow: watermark change_id 88120, rows 88121 and 88122 written in the same millisecond'],
+      ['DEBUG', 'price-pollFlow: select change_id > 88120 returned 88121 and 88122'],
+      ['INFO', 'price-pollFlow: 3,100 price changes in an hour, 0 skipped, reconciliation difference 0'],
+    ],
+    cause: 'The watermark is a DATETIME with 3.33 ms steps, and the condition is a strict greater than. A row written with the same value as the watermark, after the poll read, is never greater than it, so it is never selected and nobody sees an error.',
+    runbook: {
+      quick: 'Read from the watermark minus a few seconds, and make the stores ignore a price change they already have.',
+      permanent: 'Use a growing key such as an IDENTITY change_id as the watermark. If a time is needed, use datetime2(7) with a tie breaker, and read only rows that are older than the oldest open transaction.',
+      where: ['src/main/mule/price-change-poller.xml: the select and the stored watermark', 'SQL Server: the type of changed_at and the key of PRICE_CHANGE', 'A daily reconciliation count of PRICE_CHANGE against the messages sent'],
+      prevent: ['Rule: never use a time column with a strict greater than as a watermark', 'Alert on any difference between rows written and rows sent in a day']
+    },
+  },
 ]

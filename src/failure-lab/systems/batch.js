@@ -1320,4 +1320,586 @@ output application/java deferred=true
       prevent: ['Never rely on record order inside a Batch Job', 'Compare table prices with the file after each run and alert on a difference'],
     },
   },
+
+  {
+    id: 'batch-parallel-bulk-deadlock',
+    title: 'Parallel bulk updates lock the same rows in different orders',
+    severity: 'P2',
+    error: 'com.microsoft.sqlserver.jdbc.SQLServerException: Transaction (Process ID 71) was deadlocked on lock resources with another process and has been chosen as the deadlock victim. Rerun the transaction.',
+    symptom: 'The stock job ends with thousands of failed records, always in groups of 200. The failures change from night to night.',
+    story:
+      'stockadjust-batch-load applies the nightly stock adjustments of Brightmart. Each group of 200 records goes to the database as one bulk update by SKU. The job runs with 16 threads and the groups are filled in the order records arrive, so two groups often hold the same SKUs in a different order. Thread A locks SKU 10 then SKU 20, thread B locks SKU 20 then SKU 10, and SQL Server picks one as the victim. Tonight 9 groups were chosen as victims.',
+    app: 'stockadjust-batch-load',
+    flow: {
+      name: 'stockadjust-batchFlow',
+      steps: [
+        ['src', 'SFTP On New or Updated File', '/upload/adjust_*.csv'],
+        ['load', 'Batch Job', 'maxConcurrency 16, maxFailedRecords 5000'],
+        ['step', 'Batch Step', 'map the adjustment'],
+        ['agg', 'Batch Aggregator', 'size 200, Database Bulk update by SKU, records in arrival order'],
+      ],
+      handler: null,
+      after: [
+        ['src', 'SFTP On New or Updated File', '/upload/adjust_*.csv'],
+        ['load', 'Batch Job', 'maxConcurrency 4, maxFailedRecords 5000'],
+        ['step', 'Batch Step', 'map the adjustment'],
+        ['agg', 'Batch Aggregator', 'size 200, sort by SKU, then Database Bulk update'],
+      ],
+    },
+    failAt: 'agg',
+    metrics: [
+      { id: 'deadlocks', label: 'Deadlock victims tonight', start: 9, broken: 0.5, patched: 0, fixed: -9 },
+      { id: 'failed', label: 'Adjustments not applied', start: 1800, broken: 0, patched: -1800, fixed: -1800 },
+      { id: 'applied', label: 'Adjustments applied (thousands)', start: 118.2, broken: 0, patched: 1.8, fixed: 1.8, max: 120 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', 'stockadjust-batch: aggregator of step map-adjustment failed: SQLServerException: Transaction (Process ID 71) was deadlocked on lock resources with another process and has been chosen as the deadlock victim.'],
+        ['WARN', 'stockadjust-batch: 200 records of the group marked failed'],
+      ],
+      broken: [
+        ['INFO', 'stockadjust-batch: instance {id} done, 118200 successful, 1800 failed'],
+        ['WARN', 'Stores: stock of 1800 SKUs was not adjusted overnight'],
+      ],
+      patched: [['INFO', 'Support: failed group {n} applied by hand with one thread']],
+      fixed: [['INFO', 'stockadjust-batch: group {n} sorted by SKU and updated, no lock wait']],
+    },
+    evidence: [
+      { title: 'Database team: deadlock graph', text: 'Process 71: holds a key lock on STOCK, sku SKU-10442, waits for sku SKU-20871\nProcess 83: holds a key lock on STOCK, sku SKU-20871, waits for sku SKU-10442\nVictim: process 71. Each process runs one bulk update of 200 rows.' },
+      { title: 'The aggregator in stockadjust-batch.xml', text: '<batch:aggregator size="200">\n  <db:bulk-update config-ref="Stock_DB">\n    <db:sql>UPDATE STOCK SET qty = qty + :delta WHERE sku = :sku</db:sql>\n  </db:bulk-update>\n</batch:aggregator>\n<!-- the group is sent in the order the records came in -->' },
+    ],
+    quick: {
+      options: [
+        { label: 'Take the failed records from the instance, and load them again by hand with one thread', ok: true, note: 'One thread cannot deadlock with itself, so the 1,800 adjustments are applied before the stores open. The next night 16 threads lock in different orders again.', log: [['INFO', 'Manual: 1800 failed adjustments reloaded with maxConcurrency 1'], ['INFO', 'stockadjust-batch: rerun instance done, 1800 successful']] },
+        { label: 'Raise the lock timeout of the database to 60 seconds', ok: false, note: 'A deadlock is a cycle, not a long wait. Nobody gives way, so SQL Server still picks a victim as soon as it sees the cycle.' },
+        { label: 'Restart the application', ok: false, note: 'The file was already read and the failed groups stay failed. The next run has the same thread count and the same unordered groups.', log: [['INFO', 'Restart of stockadjust-batch-load'], ['ERROR', 'SQLServerException: Transaction (Process ID 71) was deadlocked on lock resources']] },
+      ],
+      relapse: 10,
+      back: [['INFO', 'stockadjust-batch: instance created, 121400 records'], ['ERROR', 'SQLServerException: Transaction (Process ID 64) was deadlocked on lock resources with another process and has been chosen as the deadlock victim.']],
+    },
+    permanent: {
+      file: 'src/main/mule/stockadjust-batch.xml',
+      where: 'Anypoint Studio: the Batch Job General tab (Max Concurrency) and the input parameters of the bulk update in the aggregator',
+      lang: 'xml',
+      before: `<batch:job jobName="stockadjust-batch" maxConcurrency="16" maxFailedRecords="5000">
+  <batch:process-records>
+    <batch:step name="map-adjustment">
+      <ee:transform doc:name="to STOCK row"/>
+      <batch:aggregator size="200">
+        <db:bulk-update config-ref="Stock_DB">
+          <db:sql>UPDATE STOCK SET qty = qty + :delta WHERE sku = :sku</db:sql>
+          <db:input-parameters>#[payload]</db:input-parameters>
+        </db:bulk-update>
+      </batch:aggregator>
+    </batch:step>
+  </batch:process-records>
+</batch:job>`,
+      options: [
+        {
+          label: 'Sort each group by SKU before the bulk update and lower the threads to 4',
+          ok: true,
+          note: 'When every thread takes its row locks in the same order, a thread may wait for another but they cannot wait for each other in a cycle. Sorting removes the deadlock. Fewer threads also lower the waits for the same rows. The sort runs on 200 records only, so it costs nothing.',
+          after: `<batch:job jobName="stockadjust-batch"
+    maxConcurrency="\${batch.stock.threads}" maxFailedRecords="5000">
+  <batch:process-records>
+    <batch:step name="map-adjustment">
+      <ee:transform doc:name="to STOCK row"/>
+      <batch:aggregator size="200">
+        <db:bulk-update config-ref="Stock_DB">
+          <db:sql>UPDATE STOCK SET qty = qty + :delta WHERE sku = :sku</db:sql>
+          <db:input-parameters>#[payload orderBy $.sku]</db:input-parameters>
+        </db:bulk-update>
+      </batch:aggregator>
+    </batch:step>
+  </batch:process-records>
+</batch:job>
+<!-- config-prod.yaml: batch.stock.threads: "4" -->`,
+        },
+        {
+          label: 'Wrap the bulk update in until-successful with 5 retries',
+          ok: false,
+          note: 'A retry often passes, so fewer groups fail. But the cause stays, every deadlock costs a rollback and a second run of 200 rows, and the database team sees more of them as the file grows.',
+          after: `<batch:job jobName="stockadjust-batch" maxConcurrency="16" maxFailedRecords="5000">
+  <batch:process-records>
+    <batch:step name="map-adjustment">
+      <ee:transform doc:name="to STOCK row"/>
+      <batch:aggregator size="200">
+        <until-successful maxRetries="5" millisBetweenRetries="1000">
+          <db:bulk-update config-ref="Stock_DB">
+            <db:sql>UPDATE STOCK SET qty = qty + :delta WHERE sku = :sku</db:sql>
+            <db:input-parameters>#[payload]</db:input-parameters>
+          </db:bulk-update>
+        </until-successful>
+      </batch:aggregator>
+    </batch:step>
+  </batch:process-records>
+</batch:job>`,
+        },
+        {
+          label: 'Set maxConcurrency to 1',
+          ok: false,
+          note: 'No deadlock is possible with one thread, but 120,000 adjustments in one line run 8 times longer, and the job misses the opening of the stores. The unordered group is still there for the day someone raises the threads.',
+          after: `<batch:job jobName="stockadjust-batch" maxConcurrency="1" maxFailedRecords="5000">
+  <batch:process-records>
+    <batch:step name="map-adjustment">
+      <ee:transform doc:name="to STOCK row"/>
+      <batch:aggregator size="200">
+        <db:bulk-update config-ref="Stock_DB">
+          <db:sql>UPDATE STOCK SET qty = qty + :delta WHERE sku = :sku</db:sql>
+          <db:input-parameters>#[payload]</db:input-parameters>
+        </db:bulk-update>
+      </batch:aggregator>
+    </batch:step>
+  </batch:process-records>
+</batch:job>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'stockadjust-batch: instance created, 121400 records, 4 threads'],
+      ['DEBUG', 'stockadjust-batch: group sorted by sku, bulk update of 200 rows in 85 ms'],
+      ['INFO', 'stockadjust-batch: instance done, 121400 successful, 0 failed, 0 deadlock victims'],
+    ],
+    cause: 'Each thread ran one bulk update that locks 200 rows, and the rows were in the order the records arrived. Two threads that need the same SKUs in different orders wait for each other in a cycle. The database breaks the cycle by rolling one of them back, which marked its 200 records as failed.',
+    runbook: {
+      quick: 'Load the failed records again by hand with one thread.',
+      permanent: 'Sort every group by the key before the bulk call so all threads lock rows in the same order, and keep maxConcurrency at what the table can take, as a property.',
+      where: ['src/main/mule/stockadjust-batch.xml: orderBy in the bulk update and maxConcurrency of the job', 'src/main/resources/config-prod.yaml: batch.stock.threads'],
+      prevent: ['Ask the database team for a deadlock count each morning', 'Test with 16 threads and a file that repeats the same SKUs'],
+    },
+  },
+
+  {
+    id: 'batch-two-replicas-two-runs',
+    title: 'Both replicas of the app start the nightly job',
+    severity: 'P2',
+    error: 'No error: every replenishment order is sent to the supplier twice',
+    symptom: 'Suppliers receive each replenishment order twice at 03:00. Runtime Manager shows two batch instances for one night.',
+    story:
+      'replenish-batch-load runs a Scheduler at 03:00, reads the open replenishment needs of Brightmart and starts a Batch Job that creates one supplier order per need. For peak season the app was scaled to 2 replicas. A Scheduler runs on every replica, so both fire at 03:00:00 and both start a job on the same needs. 640 needs became 1,280 supplier orders.',
+    app: 'replenish-batch-load',
+    flow: {
+      name: 'replenish-batchFlow',
+      steps: [
+        ['src', 'Scheduler', 'every night at 03:00, on 2 replicas'],
+        ['load', 'Batch Job', 'open replenishment needs'],
+        ['step', 'Batch Step', 'create the supplier order'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Scheduler', 'every night at 03:00, on 2 replicas'],
+        ['claim', 'Object Store Store', 'key = run date, failIfPresent, the loser stops'],
+        ['load', 'Batch Job', 'open replenishment needs, started once'],
+        ['step', 'Batch Step', 'create the supplier order'],
+      ],
+    },
+    failAt: 'src',
+    metrics: [
+      { id: 'dupes', label: 'Supplier orders sent twice', start: 640, broken: 20, patched: -640, fixed: 0 },
+      { id: 'instances', label: 'Batch instances for tonight', start: 2, broken: 0, patched: -1, fixed: -1 },
+      { id: 'calls', label: 'Supplier complaints', start: 11, broken: 0.5, patched: -11, fixed: -11 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'replenish-batch replica-0: instance 3c1d created, 640 records'],
+        ['INFO', 'replenish-batch replica-1: instance e902 created, 640 records'],
+      ],
+      broken: [
+        ['INFO', 'replenish-batch 3c1d: supplier order {n} created'],
+        ['INFO', 'replenish-batch e902: supplier order {n} created'],
+      ],
+      patched: [['INFO', 'Buyers: duplicate supplier order {n} cancelled in the supplier portal']],
+      fixed: [['INFO', 'replenish-batch: run 2026-11-16 claimed by replica-0, supplier order {n} created']],
+    },
+    evidence: [
+      { title: 'Runtime Manager: the app', text: 'replenish-batch-load: 2 replicas\nreplica-0: Scheduler fired 03:00:00.012\nreplica-1: Scheduler fired 03:00:00.034\nBoth started the flow. They share no state in memory.' },
+      { title: 'The flow in replenish-batch.xml', text: '<flow name="replenish-batchFlow">\n  <scheduler>\n    <scheduling-strategy><cron expression="0 0 3 * * ?"/></scheduling-strategy>\n  </scheduler>\n  <db:select config-ref="Replen_DB">...</db:select>\n  <batch:job jobName="replenish-batch">...</batch:job>\n</flow>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Cancel the second set of supplier orders in the supplier portal and set the app to 1 replica until the fix is out', ok: true, note: 'The suppliers get one order each and one Scheduler fires. When someone scales to 2 replicas for load, it happens again.', log: [['INFO', 'Buyers: 640 duplicate supplier orders cancelled'], ['INFO', 'Runtime Manager: replenish-batch-load set to 1 replica']] },
+        { label: 'Set a different start time for each replica', ok: false, note: 'Both still run the job once, only at two times, and each one reads the same open needs. The orders are still created twice.' },
+        { label: 'Delete the second batch instance in Runtime Manager', ok: false, note: 'By then both instances have already queued and sent most of their orders. Deleting one stops the rest of it, and the duplicates already sent stay.' },
+      ],
+      relapse: 10,
+      back: [['INFO', 'Runtime Manager: replenish-batch-load scaled to 2 replicas for the season'], ['INFO', 'replenish-batch: second instance created at 03:00:00']],
+    },
+    permanent: {
+      file: 'src/main/mule/replenish-batch.xml',
+      where: 'Anypoint Studio: the flow after the Scheduler, with a persistent Object Store in global elements',
+      lang: 'xml',
+      before: `<flow name="replenish-batchFlow">
+  <scheduler>
+    <scheduling-strategy><cron expression="0 0 3 * * ?"/></scheduling-strategy>
+  </scheduler>
+  <db:select config-ref="Replen_DB">
+    <db:sql>SELECT sku, supplier, qty FROM REPLEN_NEED WHERE status = 'OPEN'</db:sql>
+  </db:select>
+  <batch:job jobName="replenish-batch">
+    <batch:process-records>
+      <batch:step name="create-order">
+        <http:request config-ref="Supplier_API" method="POST" path="/orders"/>
+      </batch:step>
+    </batch:process-records>
+  </batch:job>
+</flow>`,
+      options: [
+        {
+          label: 'Claim the run with one atomic store of a key for the date, and stop on the replica that loses',
+          ok: true,
+          note: 'The persistent Object Store is shared by the replicas. A store with failIfPresent is one atomic step, so exactly one replica writes the key and the other gets a key exists error and ends its run. It works for any number of replicas and for a restart in the same night. The entry expires after 2 days.',
+          after: `<os:object-store name="runClaims" persistent="true"
+    entryTtl="2" entryTtlUnit="DAYS"/>
+<flow name="replenish-batchFlow">
+  <scheduler>
+    <scheduling-strategy><cron expression="0 0 3 * * ?"/></scheduling-strategy>
+  </scheduler>
+  <try>
+    <os:store key="#['replenish-' ++ now() as String {format: 'yyyy-MM-dd'}]"
+        failIfPresent="true" objectStore="runClaims">
+      <os:value>#[server.host]</os:value>
+    </os:store>
+    <error-handler>
+      <on-error-continue type="OS:KEY_ALREADY_EXISTS">
+        <logger level="INFO" message="run already claimed by another replica, stopping"/>
+        <set-variable variableName="claimed" value="#[false]"/>
+      </on-error-continue>
+    </error-handler>
+  </try>
+  <choice>
+    <when expression="#[vars.claimed default true]">
+      <db:select config-ref="Replen_DB">
+        <db:sql>SELECT sku, supplier, qty FROM REPLEN_NEED WHERE status = 'OPEN'</db:sql>
+      </db:select>
+      <batch:job jobName="replenish-batch">...</batch:job>
+    </when>
+  </choice>
+</flow>`,
+        },
+        {
+          label: 'Check the database for a run of today first, and insert one if there is none',
+          ok: false,
+          note: 'Both replicas read at 03:00:00 and both find no run, so both insert one and both go on. A check and an insert in two steps is not atomic. It needs one statement that can fail, such as a unique key.',
+          after: `<flow name="replenish-batchFlow">
+  <scheduler>
+    <scheduling-strategy><cron expression="0 0 3 * * ?"/></scheduling-strategy>
+  </scheduler>
+  <db:select config-ref="Replen_DB" target="runs">
+    <db:sql>SELECT COUNT(*) AS n FROM REPLEN_RUN WHERE run_date = CURRENT_DATE</db:sql>
+  </db:select>
+  <choice>
+    <when expression="#[vars.runs[0].n == 0]">
+      <db:insert config-ref="Replen_DB">
+        <db:sql>INSERT INTO REPLEN_RUN (run_date) VALUES (CURRENT_DATE)</db:sql>
+      </db:insert>
+      <batch:job jobName="replenish-batch">...</batch:job>
+    </when>
+  </choice>
+</flow>`,
+        },
+        {
+          label: 'Set disallowConcurrentExecution="true" on the Scheduler',
+          ok: false,
+          note: 'The setting stops a second run on the same replica while one is running. The replicas do not know each other, so each one still fires its own Scheduler.',
+          after: `<flow name="replenish-batchFlow">
+  <scheduler disallowConcurrentExecution="true">
+    <scheduling-strategy><cron expression="0 0 3 * * ?"/></scheduling-strategy>
+  </scheduler>
+  <db:select config-ref="Replen_DB">...</db:select>
+  <batch:job jobName="replenish-batch">...</batch:job>
+</flow>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'replenish-batch replica-0: run 2026-11-17 claimed'],
+      ['INFO', 'replenish-batch replica-1: run already claimed by another replica, stopping'],
+      ['INFO', 'replenish-batch: instance done, 652 supplier orders, 0 duplicates, 2 replicas running'],
+    ],
+    cause: 'A Scheduler runs on every replica of the app, and the replicas share nothing in memory. With 2 replicas the cron fired twice and each replica started its own Batch Job on the same open needs, so every supplier order was created twice.',
+    runbook: {
+      quick: 'Cancel the duplicate orders and run on 1 replica until the flow is fixed.',
+      permanent: 'Claim the run before the job with one atomic write to a shared persistent Object Store, keyed by the run date, and let the replica that fails the write stop.',
+      where: ['src/main/mule/replenish-batch.xml: the os:store with failIfPresent after the Scheduler, and the persistent object store'],
+      prevent: ['Review every Scheduler flow when an app is scaled to more than 1 replica', 'Make the supplier order call idempotent with the need id as key'],
+    },
+  },
+
+  {
+    id: 'batch-input-cursor-too-old',
+    title: 'The input phase keeps one database cursor open for hours',
+    severity: 'P2',
+    error: 'java.sql.SQLException: ORA-01555: snapshot too old: rollback segment number 31 with name "_SYSSMU31$" too small',
+    symptom: 'The history load dies about 2 hours after it starts, before any step has finished. Some nights it works.',
+    story:
+      'history-batch-load copies the daily sales history of Bayline Carriers deliveries to Brightmart into a reporting table. The Batch Job input phase is one Database Select of 12 million rows, streamed. The input phase writes each row to the batch queue before the job starts to process, and that takes about 2.5 hours. The source database is updated all night, and its undo is kept for 15 minutes. The cursor needs the data as it was at the start, so late in the read Oracle can no longer build it.',
+    app: 'history-batch-load',
+    flow: {
+      name: 'history-batchFlow',
+      steps: [
+        ['src', 'Scheduler', 'every night at 22:00'],
+        ['load', 'Batch Job', 'input: one Database Select of 12 million rows, streaming'],
+        ['step', 'Batch Step', 'map and insert into SALES_HISTORY'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Scheduler', 'every night at 22:00'],
+        ['load', 'Batch Job', 'one job per key range of 250,000 ids, each input phase 4 minutes'],
+        ['step', 'Batch Step', 'map and insert into SALES_HISTORY'],
+      ],
+    },
+    failAt: 'load',
+    metrics: [
+      { id: 'read', label: 'Rows queued (millions)', start: 8.4, broken: 0, patched: 1.2, fixed: 1.2, max: 12 },
+      { id: 'cursor', label: 'Cursor open (minutes)', start: 130, broken: 0, patched: -90, fixed: -126 },
+      { id: 'loaded', label: 'Rows in SALES_HISTORY (millions)', start: 0, broken: 0, patched: 1, fixed: 1.2, max: 12 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'history-batch: input phase started, streaming 12000000 rows'],
+        ['ERROR', 'history-batch: input phase failed after 8400000 rows: java.sql.SQLException: ORA-01555: snapshot too old'],
+      ],
+      broken: [
+        ['WARN', 'history-batch: instance {id} stopped, 0 steps run'],
+        ['WARN', 'Reporting: yesterday sales are missing in the dashboard'],
+      ],
+      patched: [['INFO', 'history-batch: day loaded after the update window, block {n} done']],
+      fixed: [['INFO', 'history-batch: range {n} read in 4 minutes, block of 100 done']],
+    },
+    evidence: [
+      { title: 'Database team', text: 'UNDO_RETENTION = 900 seconds\nThe cursor of history-batch-load was opened at 22:00:04 and was still being read at 00:14.\nThe source table gets about 400 changes a second between 22:00 and 04:00.' },
+      { title: 'The input of history-batch.xml', text: '<batch:job jobName="history-batch">\n  <batch:input>\n    <db:select config-ref="Source_DB" fetchSize="1000">\n      <db:sql>SELECT id, sku, store, qty, sold_at FROM SALES WHERE sold_at >= TRUNC(SYSDATE) - 1</db:sql>\n    </db:select>\n  </batch:input>\n  ...\n</batch:job>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Run the load again at 04:30, after the source database stops its overnight updates', ok: true, note: 'With almost no changes, the undo of the cursor is enough and the day loads by 07:00. Anything that changes the source overnight makes it fail again.', log: [['INFO', 'Scheduler: history-batch start moved to 04:30 for tonight'], ['INFO', 'history-batch: input phase done, 12000000 rows in 2.4 hours']] },
+        { label: 'Run the load again now', ok: false, note: 'The source is at its busiest. The cursor runs out of undo at about the same point.', log: [['ERROR', 'java.sql.SQLException: ORA-01555: snapshot too old']] },
+        { label: 'Raise maxConcurrency of the job to 16 so the queue is filled faster', ok: false, note: 'The input phase is one reader of one cursor. More threads work on the steps after it, and do not speed the reading.' },
+      ],
+      relapse: 10,
+      back: [['INFO', 'history-batch: 12600000 rows tonight, the source batch ran late until 05:10'], ['ERROR', 'java.sql.SQLException: ORA-01555: snapshot too old']],
+    },
+    permanent: {
+      file: 'src/main/mule/history-batch.xml',
+      where: 'Anypoint Studio: a foreach over key ranges before the Batch Job, and the Database Select of the input phase',
+      lang: 'xml',
+      before: `<flow name="history-batchFlow">
+  <scheduler>
+    <scheduling-strategy><cron expression="0 0 22 * * ?"/></scheduling-strategy>
+  </scheduler>
+  <batch:job jobName="history-batch">
+    <batch:input>
+      <db:select config-ref="Source_DB" fetchSize="1000">
+        <db:sql>SELECT id, sku, store, qty, sold_at FROM SALES
+                WHERE sold_at >= TRUNC(SYSDATE) - 1</db:sql>
+      </db:select>
+    </batch:input>
+    <batch:process-records>
+      <batch:step name="load-history">...</batch:step>
+    </batch:process-records>
+  </batch:job>
+</flow>`,
+      options: [
+        {
+          label: 'Read the source in key ranges of 250,000 ids, one short query and one batch job per range',
+          ok: true,
+          note: 'Each query opens a cursor that lives for about 4 minutes, well inside the 15 minutes of undo. Ranges by id mean no query depends on a snapshot from hours ago, and a failed range can be run again alone. The ranges come from a small query for the lowest and highest id.',
+          after: `<flow name="history-batchFlow">
+  <scheduler>
+    <scheduling-strategy><cron expression="0 0 22 * * ?"/></scheduling-strategy>
+  </scheduler>
+  <db:select config-ref="Source_DB" target="bounds">
+    <db:sql>SELECT MIN(id) AS lo, MAX(id) AS hi FROM SALES
+            WHERE sold_at >= TRUNC(SYSDATE) - 1</db:sql>
+  </db:select>
+  <foreach collection="#[(vars.bounds[0].lo to vars.bounds[0].hi) filter (($ - vars.bounds[0].lo) mod \${batch.history.range} == 0)]">
+    <set-variable variableName="from" value="#[payload]"/>
+    <batch:job jobName="history-batch">
+      <batch:input>
+        <db:select config-ref="Source_DB" fetchSize="1000">
+          <db:sql>SELECT id, sku, store, qty, sold_at FROM SALES
+                  WHERE id &gt;= :from AND id &lt; :from + :range ORDER BY id</db:sql>
+          <db:input-parameters>#[{ from: vars.from, range: p('batch.history.range') as Number }]</db:input-parameters>
+        </db:select>
+      </batch:input>
+      <batch:process-records>
+        <batch:step name="load-history">...</batch:step>
+      </batch:process-records>
+    </batch:job>
+  </foreach>
+</flow>
+<!-- config-prod.yaml: batch.history.range: "250000" -->`,
+        },
+        {
+          label: 'Raise fetchSize to 50000',
+          ok: false,
+          note: 'Fewer round trips make the read a little faster, but the queue write is the slow part and the cursor still stays open for hours. It also holds 50,000 rows per fetch in the heap.',
+          after: `<batch:job jobName="history-batch">
+  <batch:input>
+    <db:select config-ref="Source_DB" fetchSize="50000">
+      <db:sql>SELECT id, sku, store, qty, sold_at FROM SALES
+              WHERE sold_at >= TRUNC(SYSDATE) - 1</db:sql>
+    </db:select>
+  </batch:input>
+  <batch:process-records>
+    <batch:step name="load-history">...</batch:step>
+  </batch:process-records>
+</batch:job>`,
+        },
+        {
+          label: 'Set streaming="false" so the select reads everything at once',
+          ok: false,
+          note: 'The cursor closes sooner, but 12 million rows are now in the heap as one list and the worker runs out of memory before the Batch Job begins.',
+          after: `<batch:job jobName="history-batch">
+  <batch:input>
+    <db:select config-ref="Source_DB" streaming="false">
+      <db:sql>SELECT id, sku, store, qty, sold_at FROM SALES
+              WHERE sold_at >= TRUNC(SYSDATE) - 1</db:sql>
+    </db:select>
+  </batch:input>
+  <batch:process-records>
+    <batch:step name="load-history">...</batch:step>
+  </batch:process-records>
+</batch:job>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'history-batchFlow: ids 41000000 to 53000000, 48 ranges of 250000'],
+      ['DEBUG', 'history-batch: range 17 input phase done in 4 minutes, cursor closed'],
+      ['INFO', 'history-batchFlow: 48 ranges done, 12000000 successful, 0 failed, longest cursor 5 minutes'],
+    ],
+    cause: 'The input phase read all 12 million rows through one cursor, and writing them to the batch queue took 2.5 hours. A cursor sees the data as it was when the query started, and the source kept changing. After the 15 minutes of undo were used up Oracle could no longer build that old view and raised ORA-01555.',
+    runbook: {
+      quick: 'Run the load after the overnight updates of the source have ended.',
+      permanent: 'Read a big source in key ranges, one short query per range, so no cursor stays open longer than the undo of the source. Take the range size from a property.',
+      where: ['src/main/mule/history-batch.xml: the bounds query, the foreach and the range in the input select', 'src/main/resources/config-prod.yaml: batch.history.range'],
+      prevent: ['Alert when an input phase takes longer than 10 minutes', 'Ask for the undo retention of every source database you read in a Batch Job'],
+    },
+  },
+
+  {
+    id: 'batch-no-retry-on-503',
+    title: 'A short partner outage fails 3,100 records for good',
+    severity: 'P3',
+    error: 'HTTP POST on resource \'https://api.bayline.example.com/v2/events\' failed: service unavailable (503).',
+    symptom: 'The tracking job ends with 3,100 failed records. Each one failed in the same 4 minute window and nothing was retried.',
+    story:
+      'tracking-batch-load sends the tracking events of Brightmart orders to Bayline Carriers, one HTTP call per record in a Batch Step. At 01:12 the carrier API was redeployed and answered 503 for 4 minutes. The step has no retry, so every record that ran in that window was marked failed, 3,100 in all. When the API came back the job went on, and the failed records stayed failed.',
+    app: 'tracking-batch-load',
+    flow: {
+      name: 'tracking-batchFlow',
+      steps: [
+        ['src', 'SFTP On New or Updated File', '/upload/events_*.csv'],
+        ['load', 'Batch Job', 'maxFailedRecords 10000'],
+        ['step', 'Batch Step', 'HTTP Request POST /v2/events, one per record, no retry'],
+      ],
+      handler: null,
+      after: [
+        ['src', 'SFTP On New or Updated File', '/upload/events_*.csv'],
+        ['load', 'Batch Job', 'maxFailedRecords 10000'],
+        ['step', 'Batch Step', 'Until Successful, 5 tries 60 s apart, with an idempotency key'],
+      ],
+    },
+    failAt: 'step',
+    metrics: [
+      { id: 'failed', label: 'Events not delivered', start: 3100, broken: 0, patched: -3100, fixed: -3100 },
+      { id: 'delivered', label: 'Events delivered (thousands)', start: 96.9, broken: 0, patched: 3.1, fixed: 3.1, max: 100 },
+      { id: 'late', label: 'Customers without tracking', start: 410, broken: 0, patched: -410, fixed: -410 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', 'tracking-batch: record {n} failed in step send-event: HTTP POST on resource https://api.bayline.example.com/v2/events failed: service unavailable (503).'],
+        ['INFO', 'tracking-batch: 3100 records marked failed between 01:12 and 01:16'],
+      ],
+      broken: [
+        ['INFO', 'tracking-batch: instance {id} done, 96900 successful, 3100 failed'],
+        ['WARN', 'Customer service: 410 orders show no tracking events'],
+      ],
+      patched: [['INFO', 'Support: failed event {n} sent again with the replay script']],
+      fixed: [['INFO', 'tracking-batch: event {n} delivered after 2 tries']],
+    },
+    evidence: [
+      { title: 'Bayline Carriers status page', text: '01:12 to 01:16: API deployment, HTTP 503 with Retry-After: 60 on every call.\nAll calls after 01:16 returned 200.' },
+      { title: 'The step in tracking-batch.xml', text: '<batch:step name="send-event">\n  <http:request config-ref="Bayline_API" method="POST" path="/v2/events"/>\n</batch:step>\n<!-- the config has a reconnection strategy, 503 is a response, not a connection error -->' },
+    ],
+    quick: {
+      options: [
+        { label: 'Replay the 3,100 failed events from the instance results with a script, one by one, after the carrier confirms the API is up', ok: true, note: 'The 410 orders get their tracking within the hour. The next carrier deployment fails records in the same way.', log: [['INFO', 'Support: 3100 failed events exported from the batch instance'], ['INFO', 'Replay script: 3100 events sent, 3100 accepted']] },
+        { label: 'Rerun the whole file', ok: false, note: 'The 96,900 events that were delivered are sent a second time, and customers get duplicate tracking messages.', log: [['WARN', 'Bayline API: 96900 duplicate events received']] },
+        { label: 'Wait for the next night file to include them', ok: false, note: 'The next file holds the next day. The failed events are not in it, so they are never sent.' },
+      ],
+      relapse: 10,
+      back: [['WARN', 'Bayline Carriers: API deployment 01:10 to 01:14'], ['ERROR', 'HTTP POST on resource https://api.bayline.example.com/v2/events failed: service unavailable (503).']],
+    },
+    permanent: {
+      file: 'src/main/mule/tracking-batch.xml',
+      where: 'Anypoint Studio: the send-event Batch Step, around the HTTP Request',
+      lang: 'xml',
+      before: `<batch:job jobName="tracking-batch" maxFailedRecords="10000">
+  <batch:process-records>
+    <batch:step name="send-event">
+      <http:request config-ref="Bayline_API" method="POST" path="/v2/events"/>
+    </batch:step>
+  </batch:process-records>
+</batch:job>`,
+      options: [
+        {
+          label: 'Retry the call in Until Successful, 5 tries 60 seconds apart, and send an idempotency key',
+          ok: true,
+          note: 'A 503 is a short, temporary answer, so trying again after a minute is right. 5 tries of 60 seconds cover the 4 minute outage. The key (the event id) lets the carrier ignore a call it has already stored, so a retry after a lost answer does not make a duplicate. A record that still fails after 5 tries is marked failed as before.',
+          after: `<batch:job jobName="tracking-batch" maxFailedRecords="10000">
+  <batch:process-records>
+    <batch:step name="send-event">
+      <until-successful maxRetries="\${bayline.retry.max}"
+          millisBetweenRetries="\${bayline.retry.wait}">
+        <http:request config-ref="Bayline_API" method="POST" path="/v2/events">
+          <http:headers>#[{ 'Idempotency-Key': payload.eventId }]</http:headers>
+        </http:request>
+      </until-successful>
+    </batch:step>
+  </batch:process-records>
+</batch:job>
+<!-- config-prod.yaml: bayline.retry.max: "5", bayline.retry.wait: "60000" -->`,
+        },
+        {
+          label: 'Set maxFailedRecords to -1 so the job never stops',
+          ok: false,
+          note: 'The job was not stopped here. The 3,100 records failed one by one, and with -1 they still fail, with nobody told that a limit would ever be reached.',
+          after: `<batch:job jobName="tracking-batch" maxFailedRecords="-1">
+  <batch:process-records>
+    <batch:step name="send-event">
+      <http:request config-ref="Bayline_API" method="POST" path="/v2/events"/>
+    </batch:step>
+  </batch:process-records>
+</batch:job>`,
+        },
+        {
+          label: 'Add a reconnection strategy of 5 tries to the HTTP config',
+          ok: false,
+          note: 'A reconnection strategy applies when the connection cannot be made. The carrier answered with a 503, which is a response, so the strategy is never used and the record still fails.',
+          after: `<http:request-config name="Bayline_API">
+  <http:request-connection host="api.bayline.example.com" protocol="HTTPS">
+    <reconnection>
+      <reconnect count="5" frequency="60000"/>
+    </reconnection>
+  </http:request-connection>
+</http:request-config>
+<batch:job jobName="tracking-batch" maxFailedRecords="10000">...</batch:job>`,
+        },
+      ],
+    },
+    retest: [
+      ['WARN', 'tracking-batch: record 51210 got 503 from the carrier API, try 1 of 5'],
+      ['INFO', 'tracking-batch: record 51210 delivered on try 3, Idempotency-Key evt-51210'],
+      ['INFO', 'tracking-batch: instance done, 100000 successful, 0 failed, 3100 events needed a retry'],
+    ],
+    cause: 'The Batch Step called the carrier once per record and had no retry. A 503 is a normal answer of an API that is being deployed, and the record that got it was marked failed at once. A reconnection strategy does not help here because the connection itself worked.',
+    runbook: {
+      quick: 'Replay the failed events from the batch instance results once the API is up.',
+      permanent: 'Wrap the call in Until Successful with a wait that covers a normal outage of the partner, as properties, and send an idempotency key so a retried event is not stored twice.',
+      where: ['src/main/mule/tracking-batch.xml: until-successful and the Idempotency-Key header in send-event', 'src/main/resources/config-prod.yaml: bayline.retry.*'],
+      prevent: ['Ask the carrier for the dates of their deployments and avoid the file time', 'Alert when the failed records of an instance pass 100']
+    },
+  },
 ]

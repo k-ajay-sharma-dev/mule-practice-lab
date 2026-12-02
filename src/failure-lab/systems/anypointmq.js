@@ -1102,4 +1102,495 @@ output application/json
       prevent: ['Alert on a queue that received no message for an hour while its exchange did', 'Add the binding to the checklist for every new queue'],
     },
   },
+
+  {
+    id: 'anypointmq-wrong-environment-client',
+    title: 'Production publishes orders to the Sandbox queue',
+    severity: 'P1',
+    error: 'No error: 380 orders published to orders-queue in environment Sandbox',
+    symptom: 'The warehouse received no orders since the 09:00 release. The production orders-queue is empty and the publisher logs no error.',
+    story:
+      'Brightmart released orders-api to production at 09:00. The app publishes every order to orders-queue and the warehouse consumer reads it. By noon 380 orders are saved and none reached the warehouse. The Anypoint MQ client id and secret are written in the XML, copied from the Sandbox client app. Sandbox has a queue with the same name, so every publish worked, in the wrong environment.',
+    app: 'orders-api',
+    flow: {
+      name: 'orders-createFlow',
+      steps: [
+        ['src', 'HTTP Listener', 'POST /orders'],
+        ['map', 'Transform Message', 'order to warehouse JSON'],
+        ['pub', 'Anypoint MQ Publish', 'orders-queue, client app of Sandbox'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'HTTP Listener', 'POST /orders'],
+        ['map', 'Transform Message', 'order to warehouse JSON'],
+        ['pub', 'Anypoint MQ Publish', 'orders-queue, client app from config-prod.yaml'],
+      ],
+    },
+    failAt: 'pub',
+    metrics: [
+      { id: 'missing', label: 'Orders saved and not in the production queue', start: 380, broken: 12, patched: -40, fixed: -40 },
+      { id: 'sandbox', label: 'Messages in orders-queue of Sandbox', start: 380, broken: 12, patched: -40, fixed: -380 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'orders-createFlow: order NW-{n} published to orders-queue, message {id}'],
+        ['DEBUG', 'orders-mq-consumer: no message received in the last 60 s'],
+      ],
+      broken: [
+        ['INFO', 'orders-createFlow: order NW-{n} published to orders-queue, message {id}'],
+        ['DEBUG', 'orders-mq-consumer: no message received in the last 60 s'],
+      ],
+      patched: [['INFO', 'orders-replay: order NW-{n} published again to the production orders-queue']],
+      fixed: [['INFO', 'orders-createFlow: order NW-{n} published to orders-queue of Production, message {id}']],
+    },
+    evidence: [
+      { title: 'Anypoint MQ: orders-queue in Production', text: 'Messages in queue: 0\nMessages received last 4 hours: 0\nMessages sent last 4 hours: 0' },
+      { title: 'Anypoint MQ: orders-queue in Sandbox', text: 'Messages in queue: 380\nMessages received last 4 hours: 380\nClient app: orders-api-sandbox' },
+      { title: 'The connection in global.xml', text: '<anypoint-mq:config name="Anypoint_MQ">\n  <anypoint-mq:default-connection\n      url="https://mq-eu-central-1.example.com/api/v1"\n      clientId="sandbox-client-id-example"\n      clientSecret="sandbox-client-secret-example"/>\n</anypoint-mq:config>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Read the 380 orders from the Sandbox queue copy and the order table, then publish them to the production queue by hand', ok: true, note: 'The warehouse gets the orders. Check the warehouse for any that did arrive first. The app keeps the Sandbox client app, so new orders still go to the wrong place.', log: [['INFO', 'orders-replay: 380 order ids read from the database'], ['INFO', 'orders-replay: publishing to the production orders-queue']] },
+        { label: 'Restart orders-api', ok: false, note: 'The restart reads the same XML with the same Sandbox client id, so the messages still go to the Sandbox queue.' },
+        { label: 'Create a second queue named orders-queue-2 in Production', ok: false, note: 'The publisher never reaches Production. A new queue there stays empty, and the name does not choose the environment.' },
+      ],
+      relapse: 8,
+      back: [['INFO', 'orders-createFlow: order NW-{n} published to orders-queue, message {id}'], ['DEBUG', 'orders-mq-consumer: no message received in the last 60 s'], ['WARN', 'Orders go to Sandbox again: the client app in the XML is still the Sandbox one.']],
+    },
+    permanent: {
+      file: 'src/main/mule/global.xml',
+      where: 'Anypoint Studio: the Anypoint MQ global element, with one properties file for each environment',
+      lang: 'xml',
+      before: `<anypoint-mq:config name="Anypoint_MQ">
+  <anypoint-mq:default-connection
+      url="https://mq-eu-central-1.example.com/api/v1"
+      clientId="sandbox-client-id-example"
+      clientSecret="sandbox-client-secret-example"/>
+</anypoint-mq:config>`,
+      options: [
+        {
+          label: 'Read the client id, secret and region from the properties file of the environment',
+          ok: true,
+          note: 'Each environment has its own client app, because a client app belongs to one environment. config-prod.yaml holds the production client id, and the secret is encrypted with the secure properties module. The same XML runs everywhere and the mule.env property picks the file.',
+          after: `<configuration-properties file="config-\${mule.env}.yaml"/>
+<secure-properties:config name="Secure_Props"
+    file="secure-\${mule.env}.yaml" key="\${mule.key}">
+  <secure-properties:encrypt algorithm="AES" mode="CBC"/>
+</secure-properties:config>
+<anypoint-mq:config name="Anypoint_MQ">
+  <anypoint-mq:default-connection
+      url="\${mq.url}"
+      clientId="\${mq.clientId}"
+      clientSecret="\${secure::mq.clientSecret}"/>
+</anypoint-mq:config>`,
+        },
+        {
+          label: 'Replace the Sandbox client id and secret with the production ones in the XML',
+          ok: false,
+          note: 'Production works, but the secret is now in the source and in every copy of the repository. The next deployment to Sandbox or QA publishes to Production, and a test order reaches the real warehouse.',
+          after: `<anypoint-mq:config name="Anypoint_MQ">
+  <anypoint-mq:default-connection
+      url="https://mq-eu-central-1.example.com/api/v1"
+      clientId="prod-client-id-example"
+      clientSecret="prod-client-secret-example"/>
+</anypoint-mq:config>`,
+        },
+        {
+          label: 'Rename the queue to orders-queue-prod in the publish',
+          ok: false,
+          note: 'The client app still belongs to Sandbox, so the publish goes to a queue of that name in Sandbox, or fails with a not found error. The environment comes from the client app, not from the queue name.',
+          after: `<anypoint-mq:publish config-ref="Anypoint_MQ"
+    destination="orders-queue-prod"/>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'orders-createFlow: client app orders-api-prod, environment Production'],
+      ['INFO', 'orders-createFlow: order NW-{n} published to orders-queue of Production, message {id}'],
+      ['INFO', 'orders-mq-consumer: order NW-{n} posted to the warehouse, warehouse returned 201'],
+    ],
+    cause: 'A client app in Anypoint MQ belongs to one environment. The XML held the client id and secret of the Sandbox app, so the production app published to the Sandbox queue of the same name. The publish worked, so no error showed anywhere.',
+    runbook: {
+      quick: 'Take the order ids from the database, check which ones the warehouse has, and publish the missing orders to the production queue.',
+      permanent: 'Never write the client id or secret in the XML. Read them from a properties file per environment, encrypt the secret, and log the client app name when the app starts.',
+      where: ['src/main/mule/global.xml: anypoint-mq:default-connection', 'src/main/resources/config-prod.yaml and secure-prod.yaml'],
+      prevent: ['Alert when a production queue received nothing for an hour in business hours', 'Check the client app name in the smoke test after each release'],
+    },
+  },
+
+  {
+    id: 'anypointmq-binary-label-corrupted',
+    title: 'Shipping labels reach the printer damaged',
+    severity: 'P2',
+    error: 'HTTP:BAD_REQUEST: HTTP POST on resource /print failed: bad request (400), label is not a valid PDF',
+    symptom: 'Labels printed from the queue are blank or rejected. The same PDF opens fine at the carrier.',
+    story:
+      'Bayline Carriers sends a PDF label for each shipment. bayline-labels-publisher puts the PDF into a JSON message with the shipment number and publishes it to labels-queue. labels-mq-consumer reads it and posts the PDF to the print service of the Brightmart warehouse. Since the release 90 labels a day fail. The print service says the file does not start with the PDF header.',
+    app: 'bayline-labels-publisher',
+    flow: {
+      name: 'bayline-labelsFlow',
+      steps: [
+        ['src', 'HTTP Listener', 'POST /labels from Bayline Carriers'],
+        ['map', 'Transform Message', 'PDF bytes read as a String in the JSON'],
+        ['pub', 'Anypoint MQ Publish', 'labels-queue'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'HTTP Listener', 'POST /labels from Bayline Carriers'],
+        ['map', 'Transform Message', 'PDF bytes written as Base64 in the JSON'],
+        ['pub', 'Anypoint MQ Publish', 'labels-queue'],
+      ],
+    },
+    failAt: 'map',
+    metrics: [
+      { id: 'bad', label: 'Labels rejected by the print service per hour', start: 90, broken: 6, patched: -12, fixed: -12 },
+      { id: 'held', label: 'Shipments waiting for a label', start: 160, broken: 6, patched: -20, fixed: -20 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'bayline-labelsFlow: shipment BC-{n} label 48213 bytes published'],
+        ['ERROR', 'labels-consumeFlow: HTTP:BAD_REQUEST POST /print returned 400, label is not a valid PDF, shipment BC-{n}'],
+      ],
+      broken: [
+        ['INFO', 'bayline-labelsFlow: shipment BC-{n} label 48213 bytes published'],
+        ['ERROR', 'labels-consumeFlow: HTTP:BAD_REQUEST POST /print returned 400, label is not a valid PDF, shipment BC-{n}'],
+      ],
+      patched: [['INFO', 'labels-replay: label of shipment BC-{n} fetched from the carrier and printed']],
+      fixed: [['INFO', 'labels-consumeFlow: label of shipment BC-{n} decoded, 48213 bytes, print service returned 200']],
+    },
+    evidence: [
+      { title: 'The transform in bayline-labels.xml', text: '%dw 2.0\noutput application/json\n---\n{\n  shipment: payload.shipmentNumber,\n  label: payload.file as String\n}' },
+      { title: 'First bytes of the label, carrier against queue', text: 'Carrier:  25 50 44 46 2D 31 2E 37 0A 25 E2 E3 CF D3\nQueue:    25 50 44 46 2D 31 2E 37 0A 25 EF BF BD EF BF BD\nEF BF BD is the replacement character' },
+    ],
+    quick: {
+      options: [
+        { label: 'Fetch the 160 labels again from the Bayline Carriers API by shipment number and print them', ok: true, note: 'The labels print and the shipments move on. The publisher still mangles the next label that has bytes above 127, which is most of them.', log: [['INFO', 'labels-replay: 160 shipment numbers read from the held list'], ['INFO', 'labels-replay: labels fetched from the carrier API and printed']] },
+        { label: 'Restart labels-mq-consumer', ok: false, note: 'The labels were damaged before they reached the queue. Reading them again does not repair the bytes.' },
+        { label: 'Redeliver the failed messages from labels-dlq', ok: false, note: 'The messages in the dead letter queue hold the same damaged body. They fail again at the print service.' },
+      ],
+      relapse: 8,
+      back: [['INFO', 'bayline-labelsFlow: shipment BC-{n} label 51877 bytes published'], ['ERROR', 'labels-consumeFlow: HTTP:BAD_REQUEST POST /print returned 400, label is not a valid PDF'], ['WARN', 'New labels are damaged: the transform still turns the PDF into text.']],
+    },
+    permanent: {
+      file: 'src/main/mule/bayline-labels.xml',
+      where: 'Anypoint Studio: the Transform Message of bayline-labelsFlow, and the decode step in labels-consumeFlow',
+      lang: 'dataweave',
+      before: `%dw 2.0
+output application/json
+---
+{
+  shipment: payload.shipmentNumber,
+  label: payload.file as String
+}`,
+      options: [
+        {
+          label: 'Write the PDF bytes as Base64 and decode them in the consumer',
+          ok: true,
+          note: 'Base64 turns any bytes into plain characters that survive JSON and the queue. The consumer decodes the text back to the exact bytes before it posts to the print service. The message is a third larger, so keep the label well under the 10 MB limit.',
+          after: `%dw 2.0
+output application/json
+import toBase64 from dw::core::Binaries
+---
+{
+  shipment: payload.shipmentNumber,
+  label: toBase64(payload.file as Binary),
+  contentType: "application/pdf"
+}
+
+// labels-consumeFlow, before the print request:
+// import fromBase64 from dw::core::Binaries
+// output application/pdf --- fromBase64(payload.label)`,
+        },
+        {
+          label: 'Add encoding="UTF-8" to the output directive',
+          ok: false,
+          note: 'The bytes of a PDF are not UTF-8 text. They are replaced when the file is read as a String, before the output directive runs, so the damage is already done.',
+          after: `%dw 2.0
+output application/json encoding="UTF-8"
+---
+{
+  shipment: payload.shipmentNumber,
+  label: payload.file as String
+}`,
+        },
+        {
+          label: 'Read the label as ISO-8859-1 in the consumer',
+          ok: false,
+          note: 'The consumer cannot get back bytes that were already replaced with the replacement character. A different charset on the reading side shows the same damaged data.',
+          after: `%dw 2.0
+output application/pdf
+---
+payload.label as Binary {encoding: "ISO-8859-1"}`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'bayline-labelsFlow: shipment BC-{n} label 48213 bytes, Base64 64284 characters, published'],
+      ['INFO', 'labels-consumeFlow: label decoded, 48213 bytes, header %PDF-1.7'],
+      ['INFO', 'labels-consumeFlow: label of shipment BC-{n} printed, print service returned 200'],
+    ],
+    cause: 'A PDF is binary. The transform read the bytes as a String, and every byte that is not valid text was replaced by the replacement character. The damaged text went into the JSON and the queue, and no later step could restore the original bytes.',
+    runbook: {
+      quick: 'Fetch the labels again from the carrier by shipment number and print them.',
+      permanent: 'Never turn binary into a String. Encode it as Base64 in the message, or store the file and send a key. Decode it in the consumer to Binary before the next call.',
+      where: ['src/main/mule/bayline-labels.xml: the label field in the transform', 'The decode step before the print request in labels-consumeFlow'],
+      prevent: ['Add the byte count to the message and check it after the decode', 'Test with a real file that has bytes above 127, not with a text sample'],
+    },
+  },
+
+  {
+    id: 'anypointmq-skipped-branch-no-ack',
+    title: 'Skipped test orders return every 2 minutes and fill the dead letter queue',
+    severity: 'P3',
+    error: 'No error: message {id} released after lock TTL 120000 ms, deliveryCount 5, moved to orders-dlq',
+    symptom: 'orders-dlq grows by 900 messages a day, all test orders. Real failures hide in the noise and support stopped looking.',
+    story:
+      'orders-mq-consumer reads orders-queue in MANUAL mode. A Choice router ends the flow for orders with the flag test set to true, after a log line, because those orders must not go to the warehouse. That branch never calls the ack. Each test order waits out its 2 minute lock, comes back, is skipped again, and after 5 deliveries goes to orders-dlq.',
+    app: 'orders-mq-consumer',
+    flow: {
+      name: 'orders-consumeFlow',
+      steps: [
+        ['src', 'Anypoint MQ Subscriber', 'orders-queue, MANUAL'],
+        ['route', 'Choice', 'test orders: log and end, no ack'],
+        ['wms', 'HTTP Request', 'POST /v1/orders'],
+        ['ack', 'Anypoint MQ Ack', 'after 201'],
+      ],
+      handler: ['On Error Propagate', 'Anypoint MQ Nack'],
+      after: [
+        ['src', 'Anypoint MQ Subscriber', 'orders-queue, MANUAL'],
+        ['route', 'Choice', 'test orders: log, then ack'],
+        ['wms', 'HTTP Request', 'POST /v1/orders'],
+        ['ack', 'Anypoint MQ Ack', 'after 201'],
+      ],
+    },
+    failAt: 'route',
+    metrics: [
+      { id: 'dlq', label: 'Test orders in orders-dlq', start: 900, broken: 30, patched: -200, fixed: -900 },
+      { id: 'flight', label: 'Messages in flight in orders-queue', start: 140, broken: 6, patched: -20, fixed: -20, retest: 0 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'orders-consumeFlow: order TEST-{n} skipped, test flag set'],
+        ['WARN', 'Anypoint MQ: lock on message {id} expired, message released, deliveryCount 3'],
+      ],
+      broken: [
+        ['INFO', 'orders-consumeFlow: order TEST-{n} skipped, test flag set'],
+        ['WARN', 'Anypoint MQ: lock on message {id} expired, message released, deliveryCount 4'],
+        ['INFO', 'Anypoint MQ: message {id} moved to orders-dlq after 5 deliveries'],
+      ],
+      patched: [['INFO', 'MQ console: 200 test messages deleted from orders-dlq']],
+      fixed: [['INFO', 'orders-consumeFlow: order TEST-{n} skipped, test flag set, message acknowledged']],
+    },
+    evidence: [
+      { title: 'Anypoint MQ: queues', text: 'orders-queue   in queue 12    in flight 140\norders-dlq     in queue 5,310 (900 added today)' },
+      { title: 'The Choice in orders-consume.xml', text: '<choice>\n  <when expression="#[payload.test == true]">\n    <logger level="INFO"\n        message="#[\'order \' ++ payload.orderId ++ \' skipped, test flag set\']"/>\n  </when>\n  <otherwise>\n    <http:request config-ref="WMS_API" method="POST" path="/v1/orders"/>\n    <anypoint-mq:ack config-ref="Anypoint_MQ"\n        ackToken="#[attributes.ackToken]"/>\n  </otherwise>\n</choice>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Delete the test orders from orders-dlq in the MQ console after checking none is a real order', ok: true, note: 'The dead letter queue is quiet again and the real failures are visible. Test orders keep coming and the branch still never acknowledges them.', log: [['INFO', 'MQ console: 900 test messages deleted from orders-dlq']] },
+        { label: 'Raise maxDeliveries of orders-queue to 50', ok: false, note: 'The test orders return 50 times before they move on, and they take consumer time on every return. The queue still never lets them go.' },
+        { label: 'Restart orders-mq-consumer', ok: false, note: 'The locks of the messages in flight are released and they come back at once. The skipped messages are still not acknowledged.' },
+      ],
+      relapse: 8,
+      back: [['INFO', 'orders-consumeFlow: order TEST-{n} skipped, test flag set'], ['WARN', 'Anypoint MQ: lock on message {id} expired, message released'], ['WARN', 'Test orders return again: the skip branch has no ack.']],
+    },
+    permanent: {
+      file: 'src/main/mule/orders-consume.xml',
+      where: 'Anypoint Studio: the Choice router of orders-consumeFlow, the branch for test orders',
+      lang: 'xml',
+      before: `<choice>
+  <when expression="#[payload.test == true]">
+    <logger level="INFO"
+        message="#['order ' ++ payload.orderId ++ ' skipped, test flag set']"/>
+  </when>
+  <otherwise>
+    <http:request config-ref="WMS_API" method="POST" path="/v1/orders"/>
+    <anypoint-mq:ack config-ref="Anypoint_MQ"
+        ackToken="#[attributes.ackToken]"/>
+  </otherwise>
+</choice>`,
+      options: [
+        {
+          label: 'Acknowledge the message in the skip branch too',
+          ok: true,
+          note: 'A skipped message is a handled message. In MANUAL mode every path must end in an ack or a nack. Now the test orders leave the queue on their first delivery, and only real failures reach the dead letter queue.',
+          after: `<choice>
+  <when expression="#[payload.test == true]">
+    <logger level="INFO"
+        message="#['order ' ++ payload.orderId ++ ' skipped, test flag set']"/>
+    <anypoint-mq:ack config-ref="Anypoint_MQ"
+        ackToken="#[attributes.ackToken]"/>
+  </when>
+  <otherwise>
+    <http:request config-ref="WMS_API" method="POST" path="/v1/orders"/>
+    <anypoint-mq:ack config-ref="Anypoint_MQ"
+        ackToken="#[attributes.ackToken]"/>
+  </otherwise>
+</choice>`,
+        },
+        {
+          label: 'Raise the default lock TTL of orders-queue to 30 minutes',
+          ok: false,
+          note: 'A skipped message stays locked for 30 minutes before it returns, so the dead letter queue fills slower. The messages still never get acknowledged, and a real failed order now waits 30 minutes for its retry.',
+          after: `{
+  "queueId": "orders-queue",
+  "fifo": false,
+  "encrypted": true,
+  "defaultTtl": 604800000,
+  "defaultLockTtl": 1800000,
+  "deadLetterQueueId": "orders-dlq",
+  "maxDeliveries": 5
+}`,
+        },
+        {
+          label: 'Make the skip branch raise an error and nack the message',
+          ok: false,
+          note: 'A nack puts the message straight back, so the test order is read again at once, 5 times, and then it goes to the dead letter queue. It is worse than before and each test order now writes error logs.',
+          after: `<when expression="#[payload.test == true]">
+  <raise-error type="APP:TEST_ORDER" description="test order"/>
+</when>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'orders-consumeFlow: order TEST-{n} skipped, test flag set'],
+      ['INFO', 'orders-consumeFlow: message {id} acknowledged, deliveryCount 1'],
+      ['INFO', 'Anypoint MQ: orders-queue in flight 0, orders-dlq 0 new messages in 24 hours'],
+    ],
+    cause: 'In MANUAL mode a message stays locked until the flow calls ack or nack. The skip branch of the Choice ended with a log line and no ack. Each test order waited for its lock to expire, came back, and after 5 deliveries went to the dead letter queue.',
+    runbook: {
+      quick: 'Delete the test orders from the dead letter queue after checking that none is a real order.',
+      permanent: 'In MANUAL mode make sure every path ends in an ack or a nack, including skip, filter and early return branches. Prefer one ack at the end of the flow in a finally style step.',
+      where: ['src/main/mule/orders-consume.xml: every branch of the Choice router'],
+      prevent: ['Alert on messages in flight that stay above a normal level for 10 minutes', 'Alert on the dead letter queue growth rate, not only its depth'],
+    },
+  },
+
+  {
+    id: 'anypointmq-concurrency-left-at-one',
+    title: 'The stock queue backlog grows during the sale',
+    severity: 'P2',
+    error: 'No error: oldest message in stock-queue is 3 h 10 min old',
+    symptom: 'Stock levels on the web shop are hours behind. stock-queue holds 118,000 messages and the number grows during the sale.',
+    story:
+      'Brightmart publishes about 20 stock changes a second during the sale. stock-mq-consumer posts each change to the stock API, which answers in 330 ms. The consumer handles about 3 messages a second. During a debug session the flow was set to maxConcurrency 1 to read the logs in order, and the setting went to production with the release.',
+    app: 'stock-mq-consumer',
+    flow: {
+      name: 'stock-consumeFlow',
+      steps: [
+        ['src', 'Anypoint MQ Subscriber', 'stock-queue, MANUAL'],
+        ['map', 'Transform Message', 'change to stock JSON'],
+        ['stk', 'HTTP Request', 'PUT /stock/{sku}, 330 ms, flow maxConcurrency 1'],
+        ['ack', 'Anypoint MQ Ack', 'after 200'],
+      ],
+      handler: ['On Error Propagate', 'Anypoint MQ Nack'],
+      after: [
+        ['src', 'Anypoint MQ Subscriber', 'stock-queue, MANUAL, prefetch 32'],
+        ['map', 'Transform Message', 'change to stock JSON'],
+        ['stk', 'HTTP Request', 'PUT /stock/{sku}, 16 at a time'],
+        ['ack', 'Anypoint MQ Ack', 'after 200'],
+      ],
+    },
+    failAt: 'stk',
+    metrics: [
+      { id: 'backlog', label: 'Messages in stock-queue', start: 118000, broken: 900, patched: -15000, fixed: -15000 },
+      { id: 'age', label: 'Age of the oldest message (minutes)', start: 190, broken: 3, patched: -30, fixed: -30 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'stock-consumeFlow: sku S-{n} updated in 331 ms, 3 messages per second'],
+        ['WARN', 'Alert: stock-queue oldest message age 190 minutes'],
+      ],
+      broken: [
+        ['INFO', 'stock-consumeFlow: sku S-{n} updated in 329 ms, 3 messages per second'],
+        ['WARN', 'Alert: stock-queue received 1,180 and delivered 190 in the last minute'],
+      ],
+      patched: [['INFO', 'stock-consumeFlow: sku S-{n} updated, 4 replicas running, 11 messages per second']],
+      fixed: [['INFO', 'stock-consumeFlow: sku S-{n} updated, 16 at a time, 46 messages per second']],
+    },
+    evidence: [
+      { title: 'Anypoint MQ: stock-queue, last hour', text: 'Messages received: 71,400 (20 per second)\nMessages delivered: 10,800 (3 per second)\nMessages in queue: 118,000' },
+      { title: 'The flow in stock-consume.xml', text: '<flow name="stock-consumeFlow" maxConcurrency="1">\n  <anypoint-mq:subscriber config-ref="Anypoint_MQ"\n      destination="stock-queue" acknowledgementMode="MANUAL"/>\n  <ee:transform doc:name="Change to stock"/>\n  <http:request config-ref="Stock_API" method="PUT" path="#[\'/stock/\' ++ payload.sku]"/>\n  <anypoint-mq:ack config-ref="Anypoint_MQ" ackToken="#[attributes.ackToken]"/>\n</flow>' },
+      { title: 'Stock API limits', text: 'Allowed concurrent calls from one client: 40\nAverage response time: 330 ms' },
+    ],
+    quick: {
+      options: [
+        { label: 'Scale stock-mq-consumer to 6 replicas for the sale and watch the stock API', ok: true, note: 'Each replica still handles 3 a second, so the backlog drains at 18 a second at best, and it only barely beats the 20 a second arrival. The flow stays one thread per replica and the cost is 6 workers. After the sale the backlog is gone, and the next sale hits the same limit.', log: [['INFO', 'Runtime Manager: stock-mq-consumer scaled to 6 replicas'], ['INFO', 'stock-consumeFlow: 6 replicas running, 18 messages per second']] },
+        { label: 'Purge stock-queue', ok: false, note: 'Purging deletes 118,000 stock changes. The shop then shows wrong stock for products that changed and may sell items that are gone.' },
+        { label: 'Raise the prefetch of the subscriber to 500', ok: false, note: 'A larger buffer does not make the flow faster. The messages wait in the memory of the app while their locks run, and many return as duplicates.' },
+      ],
+      relapse: 8,
+      back: [['INFO', 'Replicas scaled back to 1 after the sale'], ['WARN', 'Alert: stock-queue oldest message age 75 minutes'], ['WARN', 'The backlog builds again: the flow still handles one message at a time.']],
+    },
+    permanent: {
+      file: 'src/main/mule/stock-consume.xml',
+      where: 'Anypoint Studio: the flow properties and the subscriber of stock-consumeFlow',
+      lang: 'xml',
+      before: `<flow name="stock-consumeFlow" maxConcurrency="1">
+  <anypoint-mq:subscriber config-ref="Anypoint_MQ"
+      destination="stock-queue" acknowledgementMode="MANUAL"/>
+  <ee:transform doc:name="Change to stock"/>
+  <http:request config-ref="Stock_API" method="PUT" path="#['/stock/' ++ payload.sku]"/>
+  <anypoint-mq:ack config-ref="Anypoint_MQ" ackToken="#[attributes.ackToken]"/>
+</flow>`,
+      options: [
+        {
+          label: 'Set maxConcurrency from a property and keep the prefetch close to it',
+          ok: true,
+          note: 'The flow now works on 16 messages at once, about 48 a second on one replica, under the limit of 40 concurrent calls of the stock API. The prefetch of 32 keeps only a few messages waiting, so their locks do not run out. Dev keeps 1 in its own properties file when order matters in the logs.',
+          after: `<flow name="stock-consumeFlow" maxConcurrency="\${mq.maxConcurrency}">
+  <anypoint-mq:subscriber config-ref="Anypoint_MQ"
+      destination="stock-queue" acknowledgementMode="MANUAL">
+    <anypoint-mq:subscriber-type>
+      <anypoint-mq:prefetch maxLocalMessages="\${mq.prefetch}"/>
+    </anypoint-mq:subscriber-type>
+  </anypoint-mq:subscriber>
+  <ee:transform doc:name="Change to stock"/>
+  <http:request config-ref="Stock_API" method="PUT" path="#['/stock/' ++ payload.sku]"/>
+  <anypoint-mq:ack config-ref="Anypoint_MQ" ackToken="#[attributes.ackToken]"/>
+</flow>`,
+        },
+        {
+          label: 'Put the HTTP request in an async scope',
+          ok: false,
+          note: 'The async scope returns at once, so the ack runs before the stock API answered. The queue empties fast and a failed update is lost, because the message is already acknowledged.',
+          after: `<flow name="stock-consumeFlow" maxConcurrency="1">
+  <anypoint-mq:subscriber config-ref="Anypoint_MQ"
+      destination="stock-queue" acknowledgementMode="MANUAL"/>
+  <async>
+    <http:request config-ref="Stock_API" method="PUT" path="#['/stock/' ++ payload.sku]"/>
+  </async>
+  <anypoint-mq:ack config-ref="Anypoint_MQ" ackToken="#[attributes.ackToken]"/>
+</flow>`,
+        },
+        {
+          label: 'Remove maxConcurrency and set prefetch maxLocalMessages to 1000',
+          ok: false,
+          note: 'The flow can work in parallel again, but 1000 messages are fetched and locked at once. The lock of the last ones runs out before they are reached, they return as duplicates, and 1000 parallel calls go over the 40 concurrent calls of the stock API.',
+          after: `<flow name="stock-consumeFlow">
+  <anypoint-mq:subscriber config-ref="Anypoint_MQ"
+      destination="stock-queue" acknowledgementMode="MANUAL">
+    <anypoint-mq:subscriber-type>
+      <anypoint-mq:prefetch maxLocalMessages="1000"/>
+    </anypoint-mq:subscriber-type>
+  </anypoint-mq:subscriber>
+  <ee:transform doc:name="Change to stock"/>
+  <http:request config-ref="Stock_API" method="PUT" path="#['/stock/' ++ payload.sku]"/>
+</flow>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'stock-consumeFlow: maxConcurrency 16, prefetch 32'],
+      ['INFO', 'stock-consumeFlow: 46 messages per second, stock API calls in flight 16 of 40'],
+      ['INFO', 'Anypoint MQ: stock-queue 118,000 messages down to 0, oldest message age 2 seconds'],
+    ],
+    cause: 'maxConcurrency 1 lets the flow work on one message at a time. With a 330 ms call that is 3 messages a second, while the sale sends 20 a second. The setting was made for debugging in dev and shipped to production, and no property file separated the two environments.',
+    runbook: {
+      quick: 'Add replicas for the sale and watch the stock API, then remove them when the backlog is gone.',
+      permanent: 'Set maxConcurrency from a property per environment. Compute it from the arrival rate times the call time, stay under the limit of the downstream API, and keep the prefetch near the concurrency.',
+      where: ['src/main/mule/stock-consume.xml: maxConcurrency of the flow and prefetch of the subscriber', 'src/main/resources/config-prod.yaml: mq.maxConcurrency and mq.prefetch'],
+      prevent: ['Alert on the oldest message age and on arrival rate above delivery rate', 'Load test with the sale rate before each release, in an environment that uses the production properties']
+    },
+  },
 ]

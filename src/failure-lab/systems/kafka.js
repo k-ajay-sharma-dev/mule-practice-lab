@@ -161,6 +161,97 @@ const BLOCK_BEFORE = `<flow name="order-intakeFlow">
      (max.block.ms 60000, request.timeout.ms 30000, delivery.timeout.ms 120000)
      HTTP clients of the API time out after 30 seconds -->`
 
+const HOT_BEFORE = `<flow name="stock-publishFlow">
+  <db:listener config-ref="Stock_DB" table="STOCK_MOVES"
+      watermarkColumn="id" idColumn="id">
+    <scheduler>
+      <scheduling-strategy>
+        <fixed-frequency frequency="1000"/>
+      </scheduling-strategy>
+    </scheduler>
+  </db:listener>
+  <ee:transform doc:name="Stock move to event"/>
+  <kafka:publish config-ref="Stock_Producer" topic="stock.v1"
+      key="#[payload.storeId]"/>
+</flow>
+<!-- stock.v1: 12 partitions. Stores: 140. The online fulfilment centre
+     (storeId ONLINE-DC) is one of them and sends about 70% of all moves -->`
+
+const TOMB_BEFORE = `<flow name="price-consumerFlow">
+  <kafka:message-listener config-ref="Price_Consumer" ackMode="MANUAL"
+      outputMimeType="application/json"/>
+  <set-variable variableName="commitKey"
+      value="#[attributes.consumerCommitKey]"/>
+  <ee:transform doc:name="Price event to row">
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{ sku: attributes.key, price: payload.price, currency: payload.currency }]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+  <db:update config-ref="Pricing_DB">
+    <db:sql>MERGE INTO PRICE_LIST t
+USING (SELECT :sku AS sku, :price AS price, :currency AS currency FROM dual) s
+ON (t.sku = s.sku)
+WHEN MATCHED THEN UPDATE SET t.price = s.price, t.currency = s.currency
+WHEN NOT MATCHED THEN INSERT (sku, price, currency)
+  VALUES (s.sku, s.price, s.currency)</db:sql>
+  </db:update>
+  <kafka:commit config-ref="Price_Consumer"
+      commitKey="#[vars.commitKey]"/>
+  <error-handler>
+    <on-error-propagate type="ANY">
+      <logger level="ERROR" message="#[error.description]"/>
+    </on-error-propagate>
+  </error-handler>
+</flow>
+<!-- prices.v1 is a compacted topic: key is the SKU, value is the price
+     JSON. A null value (a tombstone) means the SKU is removed. -->`
+
+const COMMITTED_BEFORE = `<kafka:consumer-config name="Manifest_Consumer">
+  <kafka:consumer-plaintext-connection groupId="\${kafka.groupId}"
+      autoOffsetReset="EARLIEST">
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="\${kafka.bootstrap}"/>
+    </kafka:bootstrap-servers>
+    <kafka:topic-patterns>
+      <kafka:topic-pattern value="manifests.v2"/>
+    </kafka:topic-patterns>
+  </kafka:consumer-plaintext-connection>
+</kafka:consumer-config>
+
+<flow name="manifest-consumerFlow">
+  <kafka:message-listener config-ref="Manifest_Consumer" ackMode="MANUAL"
+      outputMimeType="application/json"/>
+  <set-variable variableName="commitKey"
+      value="#[attributes.consumerCommitKey]"/>
+  <ee:transform doc:name="Manifest to shipment rows"/>
+  <db:insert config-ref="WMS_DB">...</db:insert>
+  <kafka:commit config-ref="Manifest_Consumer"
+      commitKey="#[vars.commitKey]"/>
+</flow>
+<!-- The Bayline manifest service writes manifests.v2 inside Kafka
+     transactions (transactional.id manifest-writer-1) and aborts a
+     transaction when its own database write fails. This consumer sets
+     nothing for isolation.level, so it uses the default read_uncommitted. -->`
+
+const BOOT_BEFORE = `<kafka:consumer-config name="Price_Consumer">
+  <kafka:consumer-plaintext-connection groupId="\${kafka.groupId}"
+      autoOffsetReset="EARLIEST">
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="\${kafka.bootstrap}"/>
+    </kafka:bootstrap-servers>
+    <kafka:topic-patterns>
+      <kafka:topic-pattern value="prices.v1"/>
+    </kafka:topic-patterns>
+  </kafka:consumer-plaintext-connection>
+</kafka:consumer-config>
+<!-- config-prod.yaml:
+     kafka.bootstrap: "kafka-1.example.com:9092"
+     The cluster has three brokers: kafka-1, kafka-2 and kafka-3.
+     config-dev.yaml lists a single broker too: the dev cluster has one. -->`
+
 export default [
   {
     id: 'kafka-rebalance-loop',
@@ -1671,6 +1762,686 @@ VALUES (:orderId, :payload, SYSDATE)</db:sql>
       permanent: 'Fail fast on the publish, and catch the Kafka errors in the flow: write the order to an outbox table and answer 202. A scheduled flow publishes the outbox rows with the order id as key and marks them sent. Use an idempotent producer and idempotent consumers.',
       where: ['src/main/mule/global.xml: max.block.ms, requestTimeout and deliveryTimeout on the Orders_Producer connection', 'src/main/mule/order-api.xml: the error handler of order-intakeFlow and the outbox flow that publishes the rows'],
       prevent: ['Load test the API with the brokers unreachable and check the health check still answers', 'Alert when ORDER_OUTBOX has rows older than 5 minutes'],
+    },
+  },
+  {
+    id: 'kafka-hot-key-skew',
+    title: 'One busy store key overloads a single partition',
+    severity: 'P2',
+    error: 'No error: stock.v1 partition 7 has a lag of 240,000 while the other 11 partitions have none',
+    symptom: 'Stock levels for the online fulfilment centre are hours late. Eleven consumers are idle and one is far behind, and adding consumers changes nothing.',
+    story:
+      'Brightmart publishes every stock move to stock.v1 (12 partitions) with the store id as the key. 140 stores send a few moves each, but the online fulfilment centre ONLINE-DC sends about 70% of all of them. Every ONLINE-DC move hashes to partition 7. During the evening peak that partition receives 900 moves a second, and its consumer can write 300. The lag on partition 7 is 240,000 and the stock shown on the website for fast sellers is 3 hours old.',
+    app: 'stock-kafka-publisher',
+    flow: {
+      name: 'stock-publishFlow',
+      steps: [
+        ['src', 'Database On Table Row', 'STOCK_MOVES, new rows'],
+        ['map', 'Transform Message', 'stock move to event'],
+        ['pub', 'Kafka Publish', 'stock.v1, key storeId: ONLINE-DC is 70% of the events'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Database On Table Row', 'STOCK_MOVES, new rows'],
+        ['map', 'Transform Message', 'stock move to event'],
+        ['pub', 'Kafka Publish', 'stock.v1, key storeId and sku: spread over all partitions'],
+      ],
+    },
+    failAt: 'pub',
+    metrics: [
+      { id: 'lag', label: 'Lag on stock.v1 partition 7', start: 240000, broken: 15000, patched: -20000, fixed: -30000 },
+      { id: 'extra', label: 'Events above an even share on the busiest partition (percent)', start: 63, broken: 0, patched: 0, fixed: -20, max: 100 },
+      { id: 'late', label: 'Website stock older than 1 hour (SKUs)', start: 1900, broken: 120, patched: -250, fixed: -300 },
+    ],
+    logs: {
+      start: [
+        ['WARN', 'stock-consumerFlow: stock.v1-7 is 3 h 12 min behind, stock.v1-0..6 and 8..11 are current'],
+        ['INFO', 'stock-publishFlow: move SKU-{n} for ONLINE-DC published to stock.v1-7'],
+      ],
+      broken: [
+        ['INFO', 'stock-publishFlow: move SKU-{n} for ONLINE-DC published to stock.v1-7'],
+        ['INFO', 'stock-publishFlow: move SKU-{n} for STORE-0{n} published to stock.v1-3'],
+        ['WARN', 'stock-consumerFlow: stock.v1-7 lag {n} records, consumer-7 busy, consumers 0 to 6 and 8 to 11 idle'],
+      ],
+      patched: [['INFO', 'stock-publishFlow: ONLINE-DC feed limited to 280 moves a second, stock.v1-7 lag falling']],
+      fixed: [['INFO', 'stock-publishFlow: move SKU-{n} for ONLINE-DC published to stock.v1-{n} (key ONLINE-DC:SKU-{n})']],
+    },
+    evidence: [
+      { title: 'kafka-consumer-groups --describe --group stock-consumer', text: 'TOPIC     PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG\nstock.v1  6          9120044         9120051         7\nstock.v1  7          4380100         4620100         240000\nstock.v1  8          9087712         9087720         8\n\n12 partitions, 12 consumers, 11 of them at 0 to 10 lag.' },
+      { title: 'Records written to stock.v1 in the last hour, by partition', text: 'partition 7   3,240,000  (ONLINE-DC)\nthe other 11    avg 120,000 each\nONLINE-DC share of all moves: 71%' },
+      { title: 'The flow in stock-publisher.xml', text: HOT_BEFORE },
+    ],
+    quick: {
+      options: [
+        { label: 'Limit the ONLINE-DC feed to 280 moves a second until partition 7 has caught up', ok: true, note: 'The consumer of partition 7 can write 300 a second, so the lag drains slowly. Stock for the online centre is still late, and at the next evening peak the 900 a second come back.', log: [['INFO', 'stock-publishFlow: ONLINE-DC limited to 280 moves a second'], ['INFO', 'stock-consumerFlow: stock.v1-7 lag falling']] },
+        { label: 'Scale stock-kafka-consumer from 12 to 24 replicas', ok: false, note: 'A partition is read by one consumer of the group. The 12 extra replicas have no partition to read and stay idle. Partition 7 is still read by one replica.', log: [['INFO', 'Scaling stock-kafka-consumer to 24 replicas'], ['INFO', '[groupId=stock-consumer] Assignment: 12 members, 12 partitions, 12 members idle']] },
+        { label: 'Restart the consumer of partition 7', ok: false, note: 'The partition is assigned to the same or another replica, and it has the same 240,000 records and the same 300 a second to write them.', log: [['INFO', 'Application restarted'], ['WARN', 'stock-consumerFlow: stock.v1-7 is 3 h 14 min behind']] },
+        { label: 'Reset the group offsets of partition 7 to the end', ok: false, note: 'The lag becomes 0 because 240,000 moves are skipped. The stock on the website is then wrong for every SKU in them.' },
+      ],
+      relapse: 8,
+      back: [['INFO', '18:05 Evening peak: ONLINE-DC sends 900 moves a second'], ['WARN', 'stock-consumerFlow: stock.v1-7 lag {n} records and growing'], ['WARN', 'The lag is back: all ONLINE-DC moves still hash to one partition.']],
+    },
+    permanent: {
+      file: 'src/main/mule/stock-publisher.xml',
+      where: 'Anypoint Studio: the Kafka Publish of stock-publishFlow',
+      lang: 'xml',
+      before: HOT_BEFORE,
+      options: [
+        {
+          label: 'Use storeId and sku together as the key',
+          ok: true,
+          note: 'Stock only has to be in order for one SKU in one store. A key of storeId and sku keeps those moves on one partition, in order, and spreads the 70% from ONLINE-DC over all 12 partitions because it has thousands of SKUs. Throughput is now limited by the number of partitions, not by one store.',
+          after: `<flow name="stock-publishFlow">
+  <db:listener config-ref="Stock_DB" table="STOCK_MOVES"
+      watermarkColumn="id" idColumn="id">
+    <scheduler>
+      <scheduling-strategy>
+        <fixed-frequency frequency="1000"/>
+      </scheduling-strategy>
+    </scheduler>
+  </db:listener>
+  <ee:transform doc:name="Stock move to event"/>
+  <kafka:publish config-ref="Stock_Producer" topic="stock.v1"
+      key="#[payload.storeId ++ ':' ++ payload.sku]"/>
+</flow>
+<!-- The consumer MERGE already ignores a move older than the stored one -->`,
+        },
+        {
+          label: 'Increase stock.v1 from 12 to 48 partitions',
+          ok: false,
+          note: 'The key ONLINE-DC still hashes to exactly one partition, so one consumer still gets 70% of the traffic. More partitions also change which partition a key maps to, so the order of old and new moves of one key is broken at the moment of the change.',
+          after: `<flow name="stock-publishFlow">
+  <db:listener config-ref="Stock_DB" table="STOCK_MOVES"
+      watermarkColumn="id" idColumn="id">
+    <scheduler>
+      <scheduling-strategy>
+        <fixed-frequency frequency="1000"/>
+      </scheduling-strategy>
+    </scheduler>
+  </db:listener>
+  <ee:transform doc:name="Stock move to event"/>
+  <kafka:publish config-ref="Stock_Producer" topic="stock.v1"
+      key="#[payload.storeId]"/>
+</flow>
+<!-- kafka-topics --alter --topic stock.v1 --partitions 48 -->`,
+        },
+        {
+          label: 'Publish with no key so the producer spreads the events',
+          ok: false,
+          note: 'The load is even, but the moves of one SKU in one store are now on different partitions and are applied in any order. An older quantity can overwrite a newer one, which is the problem a key exists to prevent.',
+          after: `<flow name="stock-publishFlow">
+  <db:listener config-ref="Stock_DB" table="STOCK_MOVES"
+      watermarkColumn="id" idColumn="id">
+    <scheduler>
+      <scheduling-strategy>
+        <fixed-frequency frequency="1000"/>
+      </scheduling-strategy>
+    </scheduler>
+  </db:listener>
+  <ee:transform doc:name="Stock move to event"/>
+  <kafka:publish config-ref="Stock_Producer" topic="stock.v1"/>
+</flow>`,
+        },
+        {
+          label: 'Set the consumer parallelConsumersAmount to 4 on the listener',
+          ok: false,
+          note: 'Those four consumers join the same group, so they share the 12 partitions like any other member. Partition 7 still goes to one of them, and the other partitions are not the problem.',
+          after: `<flow name="stock-publishFlow">
+  <db:listener config-ref="Stock_DB" table="STOCK_MOVES"
+      watermarkColumn="id" idColumn="id">
+    <scheduler>
+      <scheduling-strategy>
+        <fixed-frequency frequency="1000"/>
+      </scheduling-strategy>
+    </scheduler>
+  </db:listener>
+  <ee:transform doc:name="Stock move to event"/>
+  <kafka:publish config-ref="Stock_Producer" topic="stock.v1"
+      key="#[payload.storeId]"/>
+</flow>
+<!-- stock-consumer.xml:
+<kafka:message-listener config-ref="Stock_Consumer" ackMode="MANUAL"
+    parallelConsumersAmount="4"/> -->`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', '18:05 Evening peak: ONLINE-DC sends 900 moves a second'],
+      ['INFO', 'stock-publishFlow: ONLINE-DC moves spread over stock.v1-0..11, about 75 a second on each partition'],
+      ['INFO', 'stock-consumerFlow: every partition within 2 s of the end, no lag above 40'],
+    ],
+    cause: 'Kafka picks the partition from a hash of the key, so every record with the same key lands on the same partition, and a partition is read by one consumer of the group. The key was the store id, and one store sent 70% of the moves. One partition carried most of the traffic and its single consumer could not write fast enough, while the other 11 consumers had almost nothing to do. More consumers or more partitions cannot move one key to a second partition.',
+    runbook: {
+      quick: 'Limit the hot producer to what one consumer can write, and let the partition drain. Do not move offsets to the end: that skips records.',
+      permanent: 'Choose a key that is as fine as the order you need. Order is needed per SKU in one store, so the key is storeId and sku. Check the spread after a change: the records per partition should be near even.',
+      where: ['src/main/mule/stock-publisher.xml: the key attribute of kafka:publish', 'The consumer MERGE: it still ignores a move older than the stored one, for the first events after the change'],
+      prevent: ['Alert when one partition holds more than twice the average lag or traffic of the others', 'Design rule: every topic documents its key, the order it keeps, and how many distinct values the key has'],
+    },
+  },
+
+  {
+    id: 'kafka-compacted-tombstone',
+    title: 'A removal marker on a compacted topic stops the price feed',
+    severity: 'P2',
+    error: 'java.sql.SQLIntegrityConstraintViolationException: ORA-01400: cannot insert NULL into ("PRICING"."PRICE_LIST"."PRICE")',
+    symptom: 'The price feed stops on one partition. The same Oracle error repeats and no price behind it is updated.',
+    story:
+      'Brightmart keeps prices on prices.v1, a compacted topic: the key is the SKU and the value is the latest price. When a SKU is discontinued, the catalog system writes a record with that key and a null value, called a tombstone. price-kafka-consumer reads the topic, maps payload.price and merges it into PRICE_LIST. A tombstone has no payload, so the price is null and the merge fails. The offset is not committed, the record is read again, and 1,800 price changes behind it on partition 2 wait.',
+    app: 'price-kafka-consumer',
+    flow: {
+      name: 'price-consumerFlow',
+      steps: [
+        ['src', 'Kafka Message listener', 'prices.v1, ackMode MANUAL'],
+        ['map', 'Transform Message', 'price event to row'],
+        ['db', 'Database Update', 'MERGE into PRICE_LIST'],
+        ['commit', 'Kafka Commit', 'after the merge'],
+      ],
+      handler: ['On Error Propagate', 'ANY: logs and fails'],
+      after: [
+        ['src', 'Kafka Message listener', 'prices.v1, ackMode MANUAL'],
+        ['route', 'Choice', 'payload is null: a removal'],
+        ['db', 'Database Update', 'MERGE into PRICE_LIST, or DELETE for a removal'],
+        ['commit', 'Kafka Commit', 'after the change'],
+      ],
+    },
+    failAt: 'db',
+    metrics: [
+      { id: 'lag', label: 'Lag on prices.v1 partition 2', start: 1800, broken: 120, patched: -250, fixed: -300 },
+      { id: 'errors', label: 'Errors in the log (thousands)', start: 3, broken: 0.4, patched: 0, fixed: 0 },
+      { id: 'removed', label: 'Discontinued SKUs removed from PRICE_LIST', start: 0, broken: 0, patched: 0, fixed: 0, retest: 3 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', 'price-consumerFlow: DB:QUERY_EXECUTION ORA-01400: cannot insert NULL into ("PRICING"."PRICE_LIST"."PRICE"), record prices.v1-2@512400 key SKU-77120 value null'],
+      ],
+      broken: [
+        ['ERROR', 'price-consumerFlow: DB:QUERY_EXECUTION ORA-01400, record prices.v1-2@512400 key SKU-77120 value null'],
+        ['DEBUG', '[groupId=price-consumer] Seeking to offset 512400 for partition prices.v1-2'],
+        ['INFO', 'price-consumerFlow: record prices.v1-4@{n} merged and committed'],
+      ],
+      patched: [['INFO', 'price-consumerFlow: record prices.v1-2@{n} merged and committed']],
+      fixed: [['INFO', 'price-consumerFlow: record prices.v1-2@{n} merged and committed']],
+    },
+    evidence: [
+      { title: 'kafka-console-consumer --topic prices.v1 --partition 2 --offset 512400 --max-messages 1 --property print.key=true', text: 'SKU-77120\tnull' },
+      { title: 'kafka-configs --describe --topic prices.v1', text: 'cleanup.policy=compact\ndelete.retention.ms=86400000\nmin.cleanable.dirty.ratio=0.5' },
+      { title: 'The flow in price-consumer.xml', text: TOMB_BEFORE },
+    ],
+    quick: {
+      options: [
+        { label: 'Stop the app, delete SKU-77120 from PRICE_LIST by hand, move partition 2 past offset 512400 with --reset-offsets --shift-by 1, then start', ok: true, note: 'The tombstone is skipped, the SKU is removed the way the record asked, and the partition drains. The next discontinued SKU writes a new tombstone and blocks its partition the same way.', log: [['INFO', 'Pricing DB: SKU-77120 removed from PRICE_LIST'], ['INFO', 'kafka-consumer-groups: price-consumer, prices.v1:2 offset 512400 to 512401']] },
+        { label: 'Restart price-kafka-consumer', ok: false, note: 'The committed offset of partition 2 is still 512400. The consumer reads the tombstone again and fails the same way.', log: [['INFO', 'Application restarted'], ['ERROR', 'price-consumerFlow: DB:QUERY_EXECUTION ORA-01400, record prices.v1-2@512400 key SKU-77120 value null']] },
+        { label: 'Make the PRICE column in PRICE_LIST accept null', ok: false, note: 'The merge then writes a null price. The SKU stays in the price list with no price instead of being removed, and the website shows it with an empty price.' },
+        { label: 'Delete the tombstone from the topic', ok: false, note: 'Kafka does not delete a single record on request. The broker removes tombstones itself after delete.retention.ms, and a consumer that reads the topic after that never learns the SKU was removed.' },
+      ],
+      relapse: 8,
+      back: [['ERROR', 'price-consumerFlow: DB:QUERY_EXECUTION ORA-01400, record prices.v1-5@498120 key SKU-80411 value null'], ['WARN', 'Partition 5 is blocked: the flow still does not know that a null value means a removal.']],
+    },
+    permanent: {
+      file: 'src/main/mule/price-consumer.xml',
+      where: 'Anypoint Studio: price-consumerFlow, a Choice before the database step',
+      lang: 'xml',
+      before: TOMB_BEFORE,
+      options: [
+        {
+          label: 'Route a null payload to a DELETE of the SKU in the key, then commit',
+          ok: true,
+          note: 'On a compacted topic a null value is a delete marker, not bad data. The key is still on the record, so the flow deletes that SKU from PRICE_LIST and commits. Every other record keeps the merge. A tombstone is handled as normal data, and a real error still propagates.',
+          after: `<flow name="price-consumerFlow">
+  <kafka:message-listener config-ref="Price_Consumer" ackMode="MANUAL"
+      outputMimeType="application/json"/>
+  <set-variable variableName="commitKey"
+      value="#[attributes.consumerCommitKey]"/>
+  <set-variable variableName="sku" value="#[attributes.key]"/>
+  <choice>
+    <when expression="#[isEmpty(payload)]">
+      <db:delete config-ref="Pricing_DB">
+        <db:sql>DELETE FROM PRICE_LIST WHERE sku = :sku</db:sql>
+        <db:input-parameters>#[{ sku: vars.sku }]</db:input-parameters>
+      </db:delete>
+    </when>
+    <otherwise>
+      <ee:transform doc:name="Price event to row"/>
+      <db:update config-ref="Pricing_DB">
+        <db:sql>MERGE INTO PRICE_LIST t ...</db:sql>
+      </db:update>
+    </otherwise>
+  </choice>
+  <kafka:commit config-ref="Price_Consumer"
+      commitKey="#[vars.commitKey]"/>
+  <error-handler>
+    <on-error-propagate type="ANY">
+      <logger level="ERROR" message="#[error.description]"/>
+    </on-error-propagate>
+  </error-handler>
+</flow>`,
+        },
+        {
+          label: 'Default the price to 0 with payload.price default 0',
+          ok: false,
+          note: 'The merge now passes, but the discontinued SKU is written with price 0. The website can sell it for free. A removal must remove the row, not change the price to a number.',
+          after: `<flow name="price-consumerFlow">
+  <kafka:message-listener config-ref="Price_Consumer" ackMode="MANUAL"
+      outputMimeType="application/json"/>
+  <set-variable variableName="commitKey"
+      value="#[attributes.consumerCommitKey]"/>
+  <ee:transform doc:name="Price event to row">
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{ sku: attributes.key, price: payload.price default 0, currency: payload.currency default "EUR" }]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+  <db:update config-ref="Pricing_DB">
+    <db:sql>MERGE INTO PRICE_LIST t ...</db:sql>
+  </db:update>
+  <kafka:commit config-ref="Price_Consumer"
+      commitKey="#[vars.commitKey]"/>
+</flow>`,
+        },
+        {
+          label: 'Send a record with a null value to a dead letter topic and commit',
+          ok: false,
+          note: 'The partition moves on, but the removal is never applied. The SKU stays in PRICE_LIST with its last price, and someone has to read the dead letter topic by hand to find the removals. A tombstone is valid data and has a meaning.',
+          after: `<flow name="price-consumerFlow">
+  <kafka:message-listener config-ref="Price_Consumer" ackMode="MANUAL"
+      outputMimeType="application/json"/>
+  <set-variable variableName="commitKey"
+      value="#[attributes.consumerCommitKey]"/>
+  <ee:transform doc:name="Price event to row"/>
+  <db:update config-ref="Pricing_DB">
+    <db:sql>MERGE INTO PRICE_LIST t ...</db:sql>
+  </db:update>
+  <kafka:commit config-ref="Price_Consumer"
+      commitKey="#[vars.commitKey]"/>
+  <error-handler>
+    <on-error-continue type="DB:QUERY_EXECUTION">
+      <kafka:publish config-ref="Price_Producer" topic="prices.v1.dlt"
+          key="#[attributes.key]"/>
+      <kafka:commit config-ref="Price_Consumer"
+          commitKey="#[vars.commitKey]"/>
+    </on-error-continue>
+  </error-handler>
+</flow>`,
+        },
+        {
+          label: 'Change the topic cleanup policy from compact to delete',
+          ok: false,
+          note: 'With delete, records are removed by age and no key is kept as the latest. The consumer would lose the last price of a SKU that did not change for a week, and a tombstone stays an empty value that the flow cannot read.',
+          after: `<flow name="price-consumerFlow">
+  <kafka:message-listener config-ref="Price_Consumer" ackMode="MANUAL"
+      outputMimeType="application/json"/>
+  <set-variable variableName="commitKey"
+      value="#[attributes.consumerCommitKey]"/>
+  <ee:transform doc:name="Price event to row"/>
+  <db:update config-ref="Pricing_DB">
+    <db:sql>MERGE INTO PRICE_LIST t ...</db:sql>
+  </db:update>
+  <kafka:commit config-ref="Price_Consumer"
+      commitKey="#[vars.commitKey]"/>
+</flow>
+<!-- kafka-configs --alter --topic prices.v1 --add-config cleanup.policy=delete,retention.ms=604800000 -->`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'price-consumerFlow: catalog discontinues 3 SKUs, 3 tombstones on prices.v1-2'],
+      ['INFO', 'price-consumerFlow: record prices.v1-2@512410 value null, SKU-80411 deleted from PRICE_LIST, offset committed'],
+      ['INFO', 'price-consumerFlow: record prices.v1-2@512411 merged and committed, lag 0'],
+    ],
+    cause: 'On a compacted topic a record with a key and a null value is a tombstone: it means the key is deleted. The flow assumed every record had a JSON body, so the mapping gave a null price and the merge hit the NOT NULL column. With ackMode MANUAL an error leaves the offset uncommitted, so the same tombstone was read again, and Kafka keeps order inside a partition, so the 1,800 records behind it waited.',
+    runbook: {
+      quick: 'Remove the SKU by hand, stop the consumer, move that partition past the tombstone (--reset-offsets --shift-by 1), and start it.',
+      permanent: 'Treat a null value as a delete of the key: a Choice on the payload, a DELETE by attributes.key, then the commit. Keep the merge for the other records and keep real errors propagating.',
+      where: ['src/main/mule/price-consumer.xml: the Choice and the DELETE in price-consumerFlow'],
+      prevent: ['Document on every compacted topic that a null value is a delete and how the consumer handles it', 'A test in the project with a record that has a key and a null value'],
+    },
+  },
+
+  {
+    id: 'kafka-read-uncommitted-aborted',
+    title: 'Records from aborted transactions are processed',
+    severity: 'P2',
+    error: 'No error: 214 shipments exist in the warehouse system that the manifest service never completed',
+    symptom: 'The warehouse has shipments with no real manifest behind them. Bayline Carriers says those manifests were rolled back.',
+    story:
+      'Bayline Carriers writes each manifest to manifests.v2 inside a Kafka transaction together with its own database update. When its database write fails, it aborts the transaction and writes the manifest again in a new one. manifest-kafka-consumer reads the topic with the default isolation level, read_uncommitted, so it also receives the records of the aborted transactions. During a database slow down at Bayline 214 manifests were aborted and written again, and the warehouse now has 214 shipments that exist twice with different ids, or never existed.',
+    app: 'manifest-kafka-consumer',
+    flow: {
+      name: 'manifest-consumerFlow',
+      steps: [
+        ['src', 'Kafka Message listener', 'manifests.v2, default isolation read_uncommitted'],
+        ['map', 'Transform Message', 'manifest to shipment rows'],
+        ['db', 'Database Insert', 'WMS SHIPMENT'],
+        ['commit', 'Kafka Commit', 'after the insert'],
+      ],
+      handler: null,
+      after: [
+        ['src', 'Kafka Message listener', 'manifests.v2, isolation.level read_committed'],
+        ['map', 'Transform Message', 'manifest to shipment rows'],
+        ['db', 'Database Insert', 'WMS SHIPMENT'],
+        ['commit', 'Kafka Commit', 'after the insert'],
+      ],
+    },
+    failAt: 'src',
+    metrics: [
+      { id: 'ghost', label: 'Shipments from aborted transactions', start: 214, broken: 12, patched: -40, fixed: -300 },
+      { id: 'aborted', label: 'Aborted transactions read by the consumer', start: 214, broken: 12, patched: 0, fixed: -300 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'manifest-consumerFlow: manifests.v2-1@{n} MF-{n} inserted as shipment SH-{n}'],
+        ['WARN', 'WMS: shipment SH-{n} has no matching manifest in the manifest service'],
+      ],
+      broken: [
+        ['INFO', 'manifest-consumerFlow: manifests.v2-1@{n} MF-{n} inserted as shipment SH-{n}'],
+        ['WARN', 'WMS: shipment SH-{n} has no matching manifest in the manifest service'],
+        ['INFO', 'manifest-consumerFlow: manifests.v2-1@{n} MF-{n} inserted as shipment SH-{n} (same manifest, written again after an abort)'],
+      ],
+      patched: [['INFO', 'wms-cleanup: shipment SH-{n} cancelled, no manifest in the manifest service']],
+      fixed: [['INFO', 'manifest-consumerFlow: manifests.v2-1@{n} MF-{n} inserted as shipment SH-{n}, transaction committed']],
+    },
+    evidence: [
+      { title: 'kafka-console-consumer --topic manifests.v2 --partition 1 --isolation-level read_committed (count)', text: 'Records read: 5,812\n\nThe same range with --isolation-level read_uncommitted: 6,026\nDifference: 214 records of aborted transactions' },
+      { title: 'Bayline manifest service log', text: '01:12:40 database timeout, aborting transaction manifest-writer-1 (MF-90412)\n01:12:41 MF-90412 written again in a new transaction, committed' },
+      { title: 'The consumer and the flow in manifest-consumer.xml', text: COMMITTED_BEFORE },
+    ],
+    quick: {
+      options: [
+        { label: 'Ask Bayline for the list of aborted manifests and cancel those shipments through the warehouse API', ok: true, note: 'The warehouse is clean again. The consumer still reads the aborted records, so the next database timeout at Bayline creates new ones.', log: [['INFO', 'Bayline: list of 214 aborted manifest ids received'], ['INFO', 'wms-cleanup: 214 shipments cancelled']] },
+        { label: 'Restart manifest-kafka-consumer', ok: false, note: 'The restart changes nothing about which records the consumer receives. It reads the aborted records again if it is moved back, and receives new ones as they come.', log: [['INFO', 'Application restarted'], ['WARN', 'WMS: shipment SH-{n} has no matching manifest in the manifest service']] },
+        { label: 'Reset the group offsets to the start of the topic and replay it', ok: false, note: 'The replay reads the aborted records again with the same isolation level. The warehouse gets more copies, not fewer.' },
+      ],
+      relapse: 9,
+      back: [['WARN', 'Bayline: database timeout, transaction manifest-writer-1 aborted (MF-91077)'], ['WARN', 'WMS: shipment SH-{n} has no matching manifest'], ['WARN', 'Ghost shipments are back: the consumer still reads records of aborted transactions.']],
+    },
+    permanent: {
+      file: 'src/main/mule/global.xml',
+      where: 'Anypoint Studio: the Manifest_Consumer connection, the consumer properties',
+      lang: 'xml',
+      before: COMMITTED_BEFORE,
+      options: [
+        {
+          label: 'Set the consumer property isolation.level to read_committed',
+          ok: true,
+          note: 'With read_committed the consumer only receives records of transactions that were committed. Records of an aborted transaction are never delivered, and the consumer waits at an open transaction until it is committed or aborted. The consumer sees the topic as the manifest service meant it, so no filter in the flow is needed.',
+          after: `<kafka:consumer-config name="Manifest_Consumer">
+  <kafka:consumer-plaintext-connection groupId="\${kafka.groupId}"
+      autoOffsetReset="EARLIEST">
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="\${kafka.bootstrap}"/>
+    </kafka:bootstrap-servers>
+    <kafka:topic-patterns>
+      <kafka:topic-pattern value="manifests.v2"/>
+    </kafka:topic-patterns>
+    <kafka:consumer-properties>
+      <kafka:consumer-property key="isolation.level" value="read_committed"/>
+    </kafka:consumer-properties>
+  </kafka:consumer-plaintext-connection>
+</kafka:consumer-config>
+
+<flow name="manifest-consumerFlow">
+  <kafka:message-listener config-ref="Manifest_Consumer" ackMode="MANUAL"
+      outputMimeType="application/json"/>
+  <set-variable variableName="commitKey"
+      value="#[attributes.consumerCommitKey]"/>
+  <ee:transform doc:name="Manifest to shipment rows"/>
+  <db:insert config-ref="WMS_DB">...</db:insert>
+  <kafka:commit config-ref="Manifest_Consumer"
+      commitKey="#[vars.commitKey]"/>
+</flow>`,
+        },
+        {
+          label: 'Add an idempotent check on the manifest id before the insert',
+          ok: false,
+          note: 'It blocks a manifest id that was already inserted, which helps with the same manifest written twice. But the first copy that was aborted is the one inserted, and the real one is then skipped as a duplicate. The consumer cannot tell which copy was committed.',
+          after: `<kafka:consumer-config name="Manifest_Consumer">
+  <kafka:consumer-plaintext-connection groupId="\${kafka.groupId}"
+      autoOffsetReset="EARLIEST">
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="\${kafka.bootstrap}"/>
+    </kafka:bootstrap-servers>
+    <kafka:topic-patterns>
+      <kafka:topic-pattern value="manifests.v2"/>
+    </kafka:topic-patterns>
+  </kafka:consumer-plaintext-connection>
+</kafka:consumer-config>
+
+<flow name="manifest-consumerFlow">
+  <kafka:message-listener config-ref="Manifest_Consumer" ackMode="MANUAL"
+      outputMimeType="application/json"/>
+  <set-variable variableName="commitKey"
+      value="#[attributes.consumerCommitKey]"/>
+  <idempotent-message-validator idExpression="#[payload.manifestId]"
+      objectStore="seen-manifests"/>
+  <ee:transform doc:name="Manifest to shipment rows"/>
+  <db:insert config-ref="WMS_DB">...</db:insert>
+  <kafka:commit config-ref="Manifest_Consumer"
+      commitKey="#[vars.commitKey]"/>
+</flow>`,
+        },
+        {
+          label: 'Set transactional.id on the consumer to match the manifest service',
+          ok: false,
+          note: 'transactional.id is a producer setting. A consumer has no use for it and it does not change which records are delivered. Isolation is set with isolation.level on the consumer.',
+          after: `<kafka:consumer-config name="Manifest_Consumer">
+  <kafka:consumer-plaintext-connection groupId="\${kafka.groupId}"
+      autoOffsetReset="EARLIEST">
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="\${kafka.bootstrap}"/>
+    </kafka:bootstrap-servers>
+    <kafka:topic-patterns>
+      <kafka:topic-pattern value="manifests.v2"/>
+    </kafka:topic-patterns>
+    <kafka:consumer-properties>
+      <kafka:consumer-property key="transactional.id" value="manifest-writer-1"/>
+    </kafka:consumer-properties>
+  </kafka:consumer-plaintext-connection>
+</kafka:consumer-config>
+
+<flow name="manifest-consumerFlow">
+  <kafka:message-listener config-ref="Manifest_Consumer" ackMode="MANUAL"
+      outputMimeType="application/json"/>
+  <set-variable variableName="commitKey"
+      value="#[attributes.consumerCommitKey]"/>
+  <ee:transform doc:name="Manifest to shipment rows"/>
+  <db:insert config-ref="WMS_DB">...</db:insert>
+  <kafka:commit config-ref="Manifest_Consumer"
+      commitKey="#[vars.commitKey]"/>
+</flow>`,
+        },
+        {
+          label: 'Use ackMode AUTO so the consumer commits sooner',
+          ok: false,
+          note: 'The ack mode decides when the consumer offset is committed. It has no effect on whether a record from an aborted transaction is delivered to the flow.',
+          after: `<kafka:consumer-config name="Manifest_Consumer">
+  <kafka:consumer-plaintext-connection groupId="\${kafka.groupId}"
+      autoOffsetReset="EARLIEST">
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="\${kafka.bootstrap}"/>
+    </kafka:bootstrap-servers>
+    <kafka:topic-patterns>
+      <kafka:topic-pattern value="manifests.v2"/>
+    </kafka:topic-patterns>
+  </kafka:consumer-plaintext-connection>
+</kafka:consumer-config>
+
+<flow name="manifest-consumerFlow">
+  <kafka:message-listener config-ref="Manifest_Consumer" ackMode="AUTO"
+      outputMimeType="application/json"/>
+  <ee:transform doc:name="Manifest to shipment rows"/>
+  <db:insert config-ref="WMS_DB">...</db:insert>
+</flow>`,
+        },
+      ],
+    },
+    retest: [
+      ['WARN', 'Bayline: database timeout, transaction manifest-writer-1 aborted (MF-92001)'],
+      ['INFO', 'manifest-consumerFlow: MF-92001 aborted copy not delivered, the committed copy inserted as shipment SH-{n}'],
+      ['INFO', 'wms-reconcile: shipments and committed manifests match, 0 ghost shipments'],
+    ],
+    cause: 'A transactional producer writes the records to the topic before it decides to commit or abort. The consumer default is isolation.level read_uncommitted, so it receives every record, including those of transactions that were later aborted. The aborted copies were inserted as shipments. Only read_committed hides them.',
+    runbook: {
+      quick: 'Get the list of aborted manifests from the producer team and cancel those shipments. Do not replay the topic with the same settings.',
+      permanent: 'When the producer uses transactions, the consumer sets isolation.level to read_committed in the consumer properties of the connection. Expect the consumer to wait for an open transaction, so watch for long transactions.',
+      where: ['src/main/mule/global.xml: consumer-properties of the Manifest_Consumer connection'],
+      prevent: ['Ask of every topic: does the producer use transactions? If yes, the consumer is read_committed', 'Reconcile shipments in the warehouse against committed manifests every day'],
+    },
+  },
+
+  {
+    id: 'kafka-single-bootstrap-broker',
+    title: 'A restart fails while the one listed broker is being patched',
+    severity: 'P1',
+    error: '[Consumer clientId=price-kafka-consumer-0, groupId=price-consumer] Bootstrap broker kafka-1.example.com:9092 (id: -1 rack: null) disconnected',
+    symptom: 'During a broker patch window a redeploy of the price consumer fails, and the app stays failed. The cluster itself is healthy: two of the three brokers are up.',
+    story:
+      'Brightmart runs a Kafka cluster with three brokers. The prod config of price-kafka-consumer lists one bootstrap server, kafka-1.example.com:9092, copied from dev where the cluster has one broker. At 02:00 the platform team patches kafka-1 for 25 minutes. A deploy of price-kafka-consumer at 02:10 and a worker restart at 02:15 cannot fetch metadata from the one address they know. Both stay failed until 02:30 and no price is updated.',
+    app: 'price-kafka-consumer',
+    flow: {
+      name: 'price-consumerFlow',
+      steps: [
+        ['src', 'Kafka Message listener', 'prices.v1, bootstrap kafka-1 only'],
+        ['map', 'Transform Message', 'price event to row'],
+        ['db', 'Database Update', 'PRICE_LIST'],
+      ],
+      handler: null,
+      after: [
+        ['src', 'Kafka Message listener', 'prices.v1, bootstrap kafka-1, kafka-2, kafka-3'],
+        ['map', 'Transform Message', 'price event to row'],
+        ['db', 'Database Update', 'PRICE_LIST'],
+      ],
+    },
+    failAt: 'src',
+    metrics: [
+      { id: 'down', label: 'Minutes without price updates', start: 20, broken: 1, patched: -20, fixed: -30 },
+      { id: 'failed', label: 'Apps failed to start', start: 1, broken: 0, patched: -1, fixed: -1 },
+    ],
+    logs: {
+      start: [
+        ['WARN', '[Consumer clientId=price-kafka-consumer-0] Connection to node -1 (kafka-1.example.com/10.20.4.11:9092) could not be established. Broker may not be available.'],
+        ['ERROR', 'price-consumerFlow: KAFKA:CONNECTIVITY Failed to connect to the cluster, bootstrap broker kafka-1.example.com:9092 disconnected'],
+      ],
+      broken: [
+        ['WARN', '[Consumer clientId=price-kafka-consumer-0] Bootstrap broker kafka-1.example.com:9092 (id: -1 rack: null) disconnected'],
+        ['ERROR', 'Application price-kafka-consumer failed to start: message source price-consumerFlow cannot connect'],
+        ['INFO', 'kafka-2 and kafka-3: healthy, ISR complete for prices.v1'],
+      ],
+      patched: [['INFO', '[Consumer clientId=price-kafka-consumer-0] Cluster ID: kc-2, discovered nodes kafka-1, kafka-2, kafka-3']],
+      fixed: [['INFO', '[Consumer clientId=price-kafka-consumer-0] Cluster ID: kc-2, bootstrap used kafka-2.example.com:9092']],
+    },
+    evidence: [
+      { title: 'Runtime Manager: price-kafka-consumer, last 30 minutes', text: '02:10  Deployment started\n02:11  Application failed to start\n02:15  Worker restart, failed to start\n02:30  kafka-1 back, application started on retry' },
+      { title: 'Kafka cluster status', text: 'kafka-1  PATCHING (02:00 to 02:25)\nkafka-2  UP\nkafka-3  UP\nprices.v1  all partitions have a leader on kafka-2 or kafka-3' },
+      { title: 'The consumer and the config', text: BOOT_BEFORE },
+    ],
+    quick: {
+      options: [
+        { label: 'Change kafka.bootstrap in the prod properties to kafka-2.example.com:9092 and redeploy', ok: true, note: 'The consumer starts through kafka-2, learns the whole cluster from it, and prices flow again. It is still one address: when kafka-2 is patched, the next restart fails the same way.', log: [['INFO', 'kafka.bootstrap set to kafka-2.example.com:9092'], ['INFO', 'Application started']] },
+        { label: 'Restart price-kafka-consumer', ok: false, note: 'The restart connects to the same one address and the broker behind it is still being patched.', log: [['INFO', 'Application restarted'], ['ERROR', 'price-consumerFlow: KAFKA:CONNECTIVITY bootstrap broker kafka-1.example.com:9092 disconnected']] },
+        { label: 'Scale price-kafka-consumer to 2 workers', ok: false, note: 'A new worker has the same one bootstrap address and fails to connect the same way. The healthy worker, if any, was already connected through metadata.', log: [['INFO', 'Scaling price-kafka-consumer to 2 workers'], ['ERROR', 'price-consumerFlow: KAFKA:CONNECTIVITY bootstrap broker kafka-1.example.com:9092 disconnected']] },
+      ],
+      relapse: 9,
+      back: [['INFO', '02:00 Next patch window: kafka-2 restarts'], ['ERROR', 'price-consumerFlow: KAFKA:CONNECTIVITY bootstrap broker kafka-2.example.com:9092 disconnected'], ['WARN', 'The failure is back: the config still names one broker and a restart in its window cannot start.']],
+    },
+    permanent: {
+      file: 'src/main/mule/global.xml and config-prod.yaml',
+      where: 'Anypoint Studio: the bootstrap servers of Price_Consumer, and the property file of each environment',
+      lang: 'xml',
+      before: BOOT_BEFORE,
+      options: [
+        {
+          label: 'List all three brokers as bootstrap servers, with the list in a property per environment',
+          ok: true,
+          note: 'The client only needs one address that answers. It tries the list in turn, gets the full broker list from the first one that responds, and uses that from then on. With three listed, a restart works with any one broker down. The property keeps dev at one and prod at three without a change to the XML.',
+          after: `<kafka:consumer-config name="Price_Consumer">
+  <kafka:consumer-plaintext-connection groupId="\${kafka.groupId}"
+      autoOffsetReset="EARLIEST">
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="\${kafka.bootstrap.1}"/>
+      <kafka:bootstrap-server value="\${kafka.bootstrap.2}"/>
+      <kafka:bootstrap-server value="\${kafka.bootstrap.3}"/>
+    </kafka:bootstrap-servers>
+    <kafka:topic-patterns>
+      <kafka:topic-pattern value="prices.v1"/>
+    </kafka:topic-patterns>
+  </kafka:consumer-plaintext-connection>
+</kafka:consumer-config>
+<!-- config-prod.yaml:
+     kafka.bootstrap.1: "kafka-1.example.com:9092"
+     kafka.bootstrap.2: "kafka-2.example.com:9092"
+     kafka.bootstrap.3: "kafka-3.example.com:9092"
+     config-dev.yaml: all three point to kafka-dev.example.com:9092 -->`,
+        },
+        {
+          label: 'Lower the reconnect backoff so the client retries kafka-1 faster',
+          ok: false,
+          note: 'The client still knows only kafka-1 and the broker is down for 25 minutes. Faster retries to a down broker do not make it come back sooner.',
+          after: `<kafka:consumer-config name="Price_Consumer">
+  <kafka:consumer-plaintext-connection groupId="\${kafka.groupId}"
+      autoOffsetReset="EARLIEST">
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="\${kafka.bootstrap}"/>
+    </kafka:bootstrap-servers>
+    <kafka:topic-patterns>
+      <kafka:topic-pattern value="prices.v1"/>
+    </kafka:topic-patterns>
+    <kafka:consumer-properties>
+      <kafka:consumer-property key="reconnect.backoff.ms" value="50"/>
+      <kafka:consumer-property key="reconnect.backoff.max.ms" value="500"/>
+    </kafka:consumer-properties>
+  </kafka:consumer-plaintext-connection>
+</kafka:consumer-config>`,
+        },
+        {
+          label: 'Add a reconnect-forever strategy so the app starts and keeps trying',
+          ok: false,
+          note: 'The app deploys and waits for kafka-1 instead of failing, which is better than a failed status. But no price is read for the 25 minutes while two healthy brokers are available, and the single point of failure is still in the config.',
+          after: `<kafka:consumer-config name="Price_Consumer">
+  <kafka:consumer-plaintext-connection groupId="\${kafka.groupId}"
+      autoOffsetReset="EARLIEST">
+    <reconnection failsDeployment="false">
+      <reconnect-forever frequency="5000"/>
+    </reconnection>
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="\${kafka.bootstrap}"/>
+    </kafka:bootstrap-servers>
+    <kafka:topic-patterns>
+      <kafka:topic-pattern value="prices.v1"/>
+    </kafka:topic-patterns>
+  </kafka:consumer-plaintext-connection>
+</kafka:consumer-config>`,
+        },
+        {
+          label: 'Move the single address to kafka-3 so it matches the busiest broker',
+          ok: false,
+          note: 'It is the same design with another name. Every broker is patched in its turn, and the restart that falls in the patch window of kafka-3 fails in the same way.',
+          after: `<kafka:consumer-config name="Price_Consumer">
+  <kafka:consumer-plaintext-connection groupId="\${kafka.groupId}"
+      autoOffsetReset="EARLIEST">
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="kafka-3.example.com:9092"/>
+    </kafka:bootstrap-servers>
+    <kafka:topic-patterns>
+      <kafka:topic-pattern value="prices.v1"/>
+    </kafka:topic-patterns>
+  </kafka:consumer-plaintext-connection>
+</kafka:consumer-config>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', '02:00 Platform patching: kafka-1 is stopped for 25 minutes'],
+      ['INFO', 'Deploy of price-kafka-consumer 1.3.1: kafka-1 did not answer, bootstrap used kafka-2.example.com:9092, all 3 brokers discovered'],
+      ['INFO', 'price-consumerFlow: started in 6 s, record prices.v1-2@{n} merged and committed'],
+    ],
+    cause: 'The bootstrap list is only used to find the cluster. It must have more than one address so that a restart works when one broker is down. The prod property was copied from dev where the cluster has one broker. The running app survived a broker outage because it already knew all three brokers from metadata, but an app that starts in the window only knows kafka-1.',
+    runbook: {
+      quick: 'Point the bootstrap property at a broker that is up and redeploy. This works only until that broker is patched.',
+      permanent: 'List at least two, preferably all, brokers as bootstrap servers in prod, and keep the list in a property for each environment, not in the XML. Test a restart with one broker stopped.',
+      where: ['src/main/mule/global.xml: the bootstrap-servers of every Kafka consumer and producer config', 'config-prod.yaml and the other property files: one entry per broker'],
+      prevent: ['Review rule: a prod bootstrap list with one entry is a finding', 'Include a restart of one app in every broker patch test'],
     },
   },
 ]

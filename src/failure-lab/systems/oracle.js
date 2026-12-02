@@ -1831,4 +1831,691 @@ USING (SELECT :id AS EVENT_ID FROM DUAL) s
       prevent: ['A review rule: every step after a message source must be safe to run twice', 'Alert when the dead letter queue has more than 10 messages, and read the error before replaying'],
     },
   },
+
+  {
+    id: 'oracle-ora-04068-package-state',
+    title: 'Every deploy of the package fails one call per pooled connection',
+    severity: 'P2',
+    error: 'DB:QUERY_EXECUTION: ORA-04068: existing state of packages has been discarded (ORA-04061, ORA-06508: PL/SQL: could not find program unit being called)',
+    symptom: 'After the database team deploys a new version of the loyalty package, about ten loyalty point requests fail with ORA-04068. Then everything works again without anyone doing anything.',
+    story:
+      'loyalty-points-api adds points for Brightmart purchases by calling the stored procedure LOYALTY_PKG.ADD_POINTS. The package keeps its rule table in a package variable. At 14:00 the database team deployed a new package body. Each of the 10 connections in the pool still held the old package state, so each connection fails its next call once with ORA-04068 and works after that. 10 requests failed and the shop did not give the points.',
+    app: 'loyalty-points-api',
+    flow: {
+      name: 'add-pointsFlow',
+      steps: [
+        ['src', 'HTTP Listener', 'POST /points'],
+        ['map', 'Transform Message', 'purchase to procedure arguments'],
+        ['call', 'Database Stored procedure', 'LOYALTY_PKG.ADD_POINTS'],
+        ['out', 'Transform Message', 'JSON response'],
+      ],
+      handler: ['On Error Propagate', 'ANY: HTTP 500'],
+      after: [
+        ['src', 'HTTP Listener', 'POST /points'],
+        ['map', 'Transform Message', 'purchase to procedure arguments'],
+        ['call', 'Until Successful + Stored procedure', 'LOYALTY_PKG.ADD_POINTS, 2 retries'],
+        ['out', 'Transform Message', 'JSON response'],
+      ],
+    },
+    failAt: 'call',
+    metrics: [
+      { id: 'failed', label: 'Point requests failed since 14:00', start: 10, broken: 1, patched: 0, fixed: 0 },
+      { id: 'lost', label: 'Purchases without points', start: 10, broken: 1, patched: -2, fixed: -3 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', 'add-pointsFlow: DB:QUERY_EXECUTION ORA-04068: existing state of packages has been discarded'],
+        ['ERROR', 'Caused by: ORA-04061: existing state of package body "LOYALTY.LOYALTY_PKG" has been invalidated'],
+      ],
+      broken: [
+        ['ERROR', 'add-pointsFlow: DB:QUERY_EXECUTION ORA-04068, purchase P-{n}, HTTP 500'],
+        ['INFO', 'add-pointsFlow: purchase P-{n} 120 points added'],
+      ],
+      patched: [['INFO', 'add-pointsFlow: purchase P-{n} 120 points added, new connection']],
+      fixed: [['INFO', 'add-pointsFlow: purchase P-{n} ORA-04068 on the first call, retried, 120 points added']],
+    },
+    evidence: [
+      {
+        title: 'Deploy log of the database team',
+        text: `14:00:03  CREATE OR REPLACE PACKAGE BODY LOYALTY.LOYALTY_PKG  ok
+14:00:03  package has package-level variables (g_rules, g_loaded_at)
+14:00:03  sessions that hold the old state get ORA-04068 on their next call`,
+      },
+      {
+        title: 'Requests of add-pointsFlow per connection, 14:00 to 14:03',
+        text: `connection  first call after 14:00      second call
+c1          ORA-04068                   ok
+c2          ORA-04068                   ok
+...
+c10         ORA-04068                   ok
+10 failed, 0 failures after the first call on each connection`,
+      },
+      {
+        title: 'The call in loyalty-points.xml',
+        text: `<db:stored-procedure config-ref="Oracle_DB">
+  <db:sql>{ call LOYALTY_PKG.ADD_POINTS(:customerId, :amount) }</db:sql>
+  <db:input-parameters>#[{ customerId: vars.customerId, amount: vars.amount }]</db:input-parameters>
+</db:stored-procedure>`,
+      },
+    ],
+    quick: {
+      options: [
+        {
+          label: 'Restart loyalty-points-api and send the 10 failed purchases again',
+          ok: true,
+          note: 'The restart opens new connections, and a new session loads the new package state on its first call. The 10 purchases get their points. The next package deploy discards the state of the pool again and the same 10 calls fail.',
+          log: [['INFO', 'Application restarted, Oracle_DB pool: new connections'], ['INFO', 'add-pointsFlow: 10 purchases replayed, points added']],
+        },
+        {
+          label: 'Ask the database team to recompile the package again',
+          ok: false,
+          note: 'The package is valid. A new compile discards the state of every open session once more, so the pool gets 10 more failures.',
+          log: [['INFO', 'DBA: package LOYALTY_PKG recompiled'], ['ERROR', 'add-pointsFlow: DB:QUERY_EXECUTION ORA-04068: existing state of packages has been discarded']],
+        },
+        {
+          label: 'Raise maxWait of the pool from 10 to 60 seconds',
+          ok: false,
+          note: 'The error does not come from waiting for a connection. The call reaches the database and is refused at once, so a longer wait changes nothing.',
+        },
+      ],
+      relapse: 8,
+      back: [
+        ['INFO', 'Database team: new version of LOYALTY_PKG deployed'],
+        ['ERROR', 'add-pointsFlow: DB:QUERY_EXECUTION ORA-04068: existing state of packages has been discarded'],
+      ],
+    },
+    permanent: {
+      file: 'src/main/mule/loyalty-points.xml',
+      where: 'Anypoint Studio: the Database Stored procedure of add-pointsFlow',
+      lang: 'xml',
+      before: `<db:stored-procedure config-ref="Oracle_DB">
+  <db:sql>{ call LOYALTY_PKG.ADD_POINTS(:customerId, :amount) }</db:sql>
+  <db:input-parameters>#[{ customerId: vars.customerId, amount: vars.amount }]</db:input-parameters>
+</db:stored-procedure>`,
+      options: [
+        {
+          label: 'Wrap the call in Until Successful with 2 retries',
+          ok: true,
+          note: 'ORA-04068 is raised before the procedure body runs, and the session has the new state when the error is returned. A second call on the same connection works, and nothing was changed by the first one, so the retry cannot add points twice. The client never sees the deploy.',
+          after: `<until-successful maxRetries="2" millisBetweenRetries="200">
+  <db:stored-procedure config-ref="Oracle_DB">
+    <db:sql>{ call LOYALTY_PKG.ADD_POINTS(:customerId, :amount) }</db:sql>
+    <db:input-parameters>#[{ customerId: vars.customerId, amount: vars.amount }]</db:input-parameters>
+  </db:stored-procedure>
+</until-successful>`,
+        },
+        {
+          label: 'Set testConnectionOnCheckout to true on the pool',
+          ok: false,
+          note: 'The test query (a plain SELECT from DUAL) works on a connection with stale package state. Only a call into the package finds the problem, so the first call on every connection still fails.',
+          after: `<db:config name="Oracle_DB">
+  <db:oracle-connection host="\${oracle.host}" port="\${oracle.port}"
+      serviceName="\${oracle.service}"
+      user="\${oracle.user}" password="\${secure::oracle.password}">
+    <db:pooling-profile maxPoolSize="10" minPoolSize="2"
+        testConnectionOnCheckout="true"/>
+  </db:oracle-connection>
+</db:config>`,
+        },
+        {
+          label: 'Catch the error with On Error Continue and answer HTTP 200',
+          ok: false,
+          note: 'The client sees a success, but the points were never added. The customers lose them and nobody knows, which is worse than a visible error.',
+          after: `<try>
+  <db:stored-procedure config-ref="Oracle_DB">
+    <db:sql>{ call LOYALTY_PKG.ADD_POINTS(:customerId, :amount) }</db:sql>
+    <db:input-parameters>#[{ customerId: vars.customerId, amount: vars.amount }]</db:input-parameters>
+  </db:stored-procedure>
+  <error-handler>
+    <on-error-continue type="DB:QUERY_EXECUTION"/>
+  </error-handler>
+</try>`,
+        },
+        {
+          label: 'Set maxIdleTime to 60 seconds so connections are replaced often',
+          ok: false,
+          note: 'Connections under steady traffic are never idle for 60 seconds, so the old ones stay in the pool through a deploy. Where idle ones are replaced, the failures only move to another time.',
+          after: `<db:config name="Oracle_DB">
+  <db:oracle-connection host="\${oracle.host}" port="\${oracle.port}"
+      serviceName="\${oracle.service}"
+      user="\${oracle.user}" password="\${secure::oracle.password}">
+    <db:pooling-profile maxPoolSize="10" minPoolSize="2" maxIdleTime="60"/>
+  </db:oracle-connection>
+</db:config>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'Database team: new version of LOYALTY_PKG deployed at 14:00'],
+      ['WARN', 'add-pointsFlow: ORA-04068 on connection c4, retry 1 of 2'],
+      ['INFO', 'add-pointsFlow: retry ok, 10 connections refreshed, 0 failed requests, 0 purchases without points'],
+    ],
+    cause: 'The package keeps state in package variables. A deploy of the package body invalidates that state in every open session, and each session gets ORA-04068 on its next call into the package, once. The pool holds 10 long lived sessions, so every deploy fails 10 calls, and the flow returns the error to the client in place of calling again.',
+    runbook: {
+      quick: 'Restart the app to get new sessions and send the failed purchases again.',
+      permanent: 'Retry the call a small number of times (Until Successful) because the first call fails before it changes anything. Where the package can be changed, remove package state or mark the package SERIALLY_REUSABLE so a deploy does not invalidate sessions.',
+      where: ['src/main/mule/loyalty-points.xml: the db:stored-procedure and the scope around it', 'The deploy notes of the database team: the package has package variables'],
+      prevent: ['Tell the app team before a package with state is deployed', 'Alert on ORA-04068 in the logs and compare it with the deploy time'],
+    },
+  },
+
+  {
+    id: 'oracle-ora-00054-for-update-nowait',
+    title: 'Two replicas claim the same rows with FOR UPDATE NOWAIT',
+    severity: 'P2',
+    error: 'DB:QUERY_EXECUTION: ORA-00054: resource busy and acquire with NOWAIT specified or timeout expired',
+    symptom: 'Shipping labels are printed late. About 4 polls in 10 fail with ORA-00054, and the label queue grows through the afternoon.',
+    story:
+      'label-queue-worker prints shipping labels for Brightmart orders. Every 10 seconds on each of its 3 replicas, it claims up to 50 rows from LABEL_JOB with SELECT ... FOR UPDATE NOWAIT, prints them and marks them PRINTED. When a second replica polls while the first one holds the locks, the whole poll fails with ORA-00054 and prints nothing. With 3 replicas, 4 polls in 10 print nothing, and the queue now has 3,200 labels waiting.',
+    app: 'label-queue-worker',
+    flow: {
+      name: 'label-pollFlow',
+      steps: [
+        ['src', 'Scheduler', 'every 10 seconds, 3 replicas'],
+        ['tx', 'Try', 'transactionalAction ALWAYS_BEGIN'],
+        ['claim', 'Database Select', 'LABEL_JOB NEW, FOR UPDATE NOWAIT, 50 rows'],
+        ['print', 'HTTP Request', 'label printing service'],
+        ['mark', 'Database Update', 'status PRINTED'],
+      ],
+      handler: ['On Error Propagate', 'ANY: the poll fails and tries again in 10 seconds'],
+      after: [
+        ['src', 'Scheduler', 'every 10 seconds, 3 replicas'],
+        ['tx', 'Try', 'transactionalAction ALWAYS_BEGIN'],
+        ['claim', 'Database Select', 'FOR UPDATE SKIP LOCKED, each replica gets other rows'],
+        ['print', 'HTTP Request', 'label printing service'],
+        ['mark', 'Database Update', 'status PRINTED'],
+      ],
+    },
+    failAt: 'claim',
+    metrics: [
+      { id: 'queue', label: 'Labels waiting', start: 3200, broken: 60, patched: -100, fixed: -250 },
+      { id: 'busy', label: 'ORA-00054 errors in the last minute', start: 11, broken: 0.5, patched: -2, fixed: -3 },
+    ],
+    logs: {
+      start: [
+        ['ERROR', 'label-pollFlow: DB:QUERY_EXECUTION ORA-00054: resource busy and acquire with NOWAIT specified or timeout expired'],
+        ['WARN', 'label-pollFlow: replica-1 poll failed, 0 labels printed'],
+      ],
+      broken: [
+        ['ERROR', 'label-pollFlow: replica-{n} DB:QUERY_EXECUTION ORA-00054: resource busy and acquire with NOWAIT specified or timeout expired'],
+        ['INFO', 'label-pollFlow: replica-0 printed 50 labels'],
+      ],
+      patched: [['INFO', 'label-pollFlow: printed 50 labels, single replica']],
+      fixed: [['INFO', 'label-pollFlow: replica-{n} claimed 50 other labels, printed']],
+    },
+    evidence: [
+      {
+        title: 'SELECT sid, blocking_session, event, seconds_in_wait FROM v$session WHERE module = \'label-queue-worker\'',
+        text: ` SID BLOCKING_SESSION EVENT                          SECONDS_IN_WAIT
+---- ---------------- ------------------------------ ---------------
+ 402                  SQL*Net message from client                  1
+ 417                  SQL*Net message from client                  0
+ 433                  SQL*Net message from client                  2
+ (no waits: NOWAIT fails at once and does not queue)`,
+      },
+      {
+        title: 'The claim in label-poll.xml',
+        text: `<db:select config-ref="Oracle_DB">
+  <db:sql>SELECT JOB_ID, ORDER_ID, LABEL_TYPE FROM LABEL_JOB
+           WHERE STATUS = 'NEW' AND ROWNUM <= 50
+           FOR UPDATE NOWAIT</db:sql>
+</db:select>`,
+      },
+      {
+        title: 'Polls in the last 10 minutes, per replica',
+        text: `replica-0  60 polls  22 failed with ORA-00054
+replica-1  60 polls  25 failed with ORA-00054
+replica-2  60 polls  24 failed with ORA-00054`,
+      },
+    ],
+    quick: {
+      options: [
+        {
+          label: 'Scale label-queue-worker to 1 replica until the queue is empty',
+          ok: true,
+          note: 'With one replica nobody else holds the rows, the polls succeed and the 3,200 labels are printed in about 20 minutes. With 1 replica the worker is the limit at the next peak, and with 3 replicas the errors return.',
+          log: [['INFO', 'Scaling label-queue-worker to 1 replica'], ['INFO', 'label-pollFlow: printed 50 labels']],
+        },
+        {
+          label: 'Restart label-queue-worker',
+          ok: false,
+          note: 'All 3 replicas start polling at the same time again and collide on the same rows. The restart changes nothing about how rows are claimed.',
+          log: [['INFO', 'Application restarted'], ['ERROR', 'label-pollFlow: DB:QUERY_EXECUTION ORA-00054: resource busy and acquire with NOWAIT specified or timeout expired']],
+        },
+        {
+          label: 'Ask the DBA to kill the sessions that hold the locks',
+          ok: false,
+          note: 'The sessions are other replicas that are printing at that moment. Killing them rolls back their claim, so the same rows are claimed again and labels may print twice.',
+          log: [['WARN', 'DBA: sessions 402 and 417 killed'], ['ERROR', 'label-pollFlow: DB:QUERY_EXECUTION ORA-00054']],
+        },
+      ],
+      relapse: 8,
+      back: [
+        ['INFO', 'Autoscaling: label-queue-worker to 3 replicas at the afternoon peak'],
+        ['ERROR', 'label-pollFlow: replica-2 DB:QUERY_EXECUTION ORA-00054: resource busy and acquire with NOWAIT specified or timeout expired'],
+      ],
+    },
+    permanent: {
+      file: 'src/main/mule/label-poll.xml',
+      where: 'Anypoint Studio: the Database Select that claims the labels in label-pollFlow',
+      lang: 'xml',
+      before: `<db:select config-ref="Oracle_DB">
+  <db:sql>SELECT JOB_ID, ORDER_ID, LABEL_TYPE FROM LABEL_JOB
+           WHERE STATUS = 'NEW' AND ROWNUM <= 50
+           FOR UPDATE NOWAIT</db:sql>
+</db:select>`,
+      options: [
+        {
+          label: 'Use FOR UPDATE SKIP LOCKED and take the first 50 rows with FETCH FIRST',
+          ok: true,
+          note: 'SKIP LOCKED leaves the rows another replica holds and returns the next free ones, so each replica gets its own set and none of them fails. FETCH FIRST is applied after the rows are locked and skipped, so the replica still gets up to 50 labels. ROWNUM is applied before the lock and would count rows that are skipped.',
+          after: `<db:select config-ref="Oracle_DB">
+  <db:sql>SELECT JOB_ID, ORDER_ID, LABEL_TYPE FROM LABEL_JOB
+           WHERE STATUS = 'NEW'
+           ORDER BY JOB_ID
+           FETCH FIRST 50 ROWS ONLY
+           FOR UPDATE SKIP LOCKED</db:sql>
+</db:select>`,
+        },
+        {
+          label: 'Use FOR UPDATE WAIT 30 so a replica waits for the locks',
+          ok: false,
+          note: 'The replicas queue behind each other, so the 3 replicas work one at a time, a poll holds its connection for up to 30 seconds and the queue does not drain faster than with 1 replica.',
+          after: `<db:select config-ref="Oracle_DB">
+  <db:sql>SELECT JOB_ID, ORDER_ID, LABEL_TYPE FROM LABEL_JOB
+           WHERE STATUS = 'NEW' AND ROWNUM <= 50
+           FOR UPDATE WAIT 30</db:sql>
+</db:select>`,
+        },
+        {
+          label: 'Catch ORA-00054 with On Error Continue and end the poll quietly',
+          ok: false,
+          note: 'The failed polls stop appearing as errors, but they still print nothing. The queue grows in the same way, and the error that told you about the problem is gone.',
+          after: `<try transactionalAction="ALWAYS_BEGIN">
+  <db:select config-ref="Oracle_DB">
+    <db:sql>SELECT JOB_ID, ORDER_ID, LABEL_TYPE FROM LABEL_JOB
+             WHERE STATUS = 'NEW' AND ROWNUM <= 50
+             FOR UPDATE NOWAIT</db:sql>
+  </db:select>
+  <error-handler>
+    <on-error-continue type="DB:QUERY_EXECUTION">
+      <set-payload value="#[[]]"/>
+    </on-error-continue>
+  </error-handler>
+</try>`,
+        },
+        {
+          label: 'Change the scheduler to a fixed rate of 60 seconds',
+          ok: false,
+          note: 'The polls collide less often, but each replica can still hit rows another one holds, and the labels now wait up to a minute for the next poll.',
+          after: `<scheduler>
+  <scheduling-strategy>
+    <fixed-frequency frequency="60" timeUnit="SECONDS"/>
+  </scheduling-strategy>
+</scheduler>
+<db:select config-ref="Oracle_DB">
+  <db:sql>SELECT JOB_ID, ORDER_ID, LABEL_TYPE FROM LABEL_JOB
+           WHERE STATUS = 'NEW' AND ROWNUM <= 50
+           FOR UPDATE NOWAIT</db:sql>
+</db:select>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'label-pollFlow: 3 replicas poll at 10:00:00, the same 50 NEW labels are free'],
+      ['DEBUG', 'label-pollFlow: replica-1 skipped 50 locked rows and claimed JOB_ID 90051 to 90100'],
+      ['INFO', 'label-pollFlow: 3 replicas, 150 labels per 10 seconds, 0 ORA-00054, queue empty'],
+    ],
+    cause: 'The claim query asks for the lock with NOWAIT. When the second replica polls while the first holds its 50 rows, Oracle does not wait and does not skip them. It raises ORA-00054 for the whole statement, the Try rolls back, and that poll prints nothing. With 3 replicas on the same 10 second schedule, most polls collide.',
+    runbook: {
+      quick: 'Run one replica until the queue is empty, and check that no label was printed twice.',
+      permanent: 'Claim rows with FOR UPDATE SKIP LOCKED and FETCH FIRST n ROWS ONLY, so every replica takes rows nobody else holds. Keep the claim and the status update in one transaction.',
+      where: ['src/main/mule/label-poll.xml: the db:select that claims the rows', 'v$session and v$lock for the sessions that hold LABEL_JOB rows'],
+      prevent: ['Test every polling flow with 3 replicas, not with one', 'Alert on the age of the oldest NEW row, not only on errors'],
+    },
+  },
+
+  {
+    id: 'oracle-literal-sql-hard-parse',
+    title: 'Every lookup builds its SQL with the value inside, so Oracle parses each one',
+    severity: 'P2',
+    error: 'DB:QUERY_EXECUTION: ORA-04031: unable to allocate 4096 bytes of shared memory ("shared pool","unknown object","sga heap(1,0)","SQLA")',
+    symptom: 'The price lookup gets slower through the day and the database CPU rises. Twice a week it fails with ORA-04031 until the database is restarted.',
+    story:
+      'price-lookup-api answers Brightmart store requests for the current price of an item. The flow builds its query in DataWeave and puts the SKU in the text of the statement. Each of the 400,000 SKUs makes a different statement, so Oracle parses every request from scratch and keeps each statement in the shared pool. At 16:00 the pool holds 310,000 statements, the database CPU is at 88% and some requests fail with ORA-04031.',
+    app: 'price-lookup-api',
+    flow: {
+      name: 'get-priceFlow',
+      steps: [
+        ['src', 'HTTP Listener', 'GET /prices/{sku}'],
+        ['build', 'Transform Message', 'SQL text with the SKU inside'],
+        ['query', 'Database Select', 'dynamic SQL from vars.sql'],
+        ['out', 'Transform Message', 'JSON response'],
+      ],
+      handler: ['On Error Propagate', 'ANY: HTTP 500'],
+      after: [
+        ['src', 'HTTP Listener', 'GET /prices/{sku}'],
+        ['build', 'Transform Message', 'SKU only as a parameter'],
+        ['query', 'Database Select', 'fixed SQL with :sku, one cursor reused'],
+        ['out', 'Transform Message', 'JSON response'],
+      ],
+    },
+    failAt: 'query',
+    metrics: [
+      { id: 'cpu', label: 'Database CPU (%)', start: 88, broken: 0.5, patched: -25, fixed: -60, max: 100 },
+      { id: 'slow', label: 'Requests over 1 second in the last minute', start: 220, broken: 6, patched: -80, fixed: -200 },
+    ],
+    logs: {
+      start: [
+        ['WARN', 'get-priceFlow: GET /prices/SKU-48812 took 1,420 ms, parse 1,310 ms'],
+        ['ERROR', 'get-priceFlow: DB:QUERY_EXECUTION ORA-04031: unable to allocate 4096 bytes of shared memory'],
+      ],
+      broken: [
+        ['WARN', 'get-priceFlow: GET /prices/SKU-{n} took 1,380 ms'],
+        ['ERROR', 'get-priceFlow: DB:QUERY_EXECUTION ORA-04031: unable to allocate 4096 bytes of shared memory, request {id}'],
+      ],
+      patched: [['INFO', 'get-priceFlow: GET /prices/SKU-{n} 200 in 90 ms, shared pool flushed']],
+      fixed: [['INFO', 'get-priceFlow: GET /prices/SKU-{n} 200 in 8 ms']],
+    },
+    evidence: [
+      {
+        title: 'SELECT COUNT(*), COUNT(DISTINCT force_matching_signature) FROM v$sql WHERE parsing_schema_name = \'PRICE_SVC\'',
+        text: `  COUNT(*)  COUNT(DISTINCT FORCE_MATCHING_SIGNATURE)
+---------  ---------------------------------------
+   310482                                         1
+(310,482 statements, all the same text except the SKU)`,
+      },
+      {
+        title: 'AWR, 15:00 to 16:00, load profile and top events',
+        text: `Hard parses (SQL):   2,140 per second
+Parses (SQL):        2,160 per second
+Event                         Waits  % DB time
+parse time elapsed                     41.7
+library cache: mutex X       58,213     12.4
+DB CPU                                  34.2`,
+      },
+      {
+        title: 'The query in get-price.xml',
+        text: `<ee:set-variable variableName="sql"><![CDATA[%dw 2.0
+output text/plain
+---
+"SELECT SKU, PRICE, VALID_FROM FROM PRICE_CURRENT WHERE SKU = '" ++ attributes.uriParams.sku ++ "'"]]></ee:set-variable>
+<db:select config-ref="Oracle_DB">
+  <db:sql>#[vars.sql]</db:sql>
+</db:select>`,
+      },
+    ],
+    quick: {
+      options: [
+        {
+          label: 'Ask the DBA to flush the shared pool',
+          ok: true,
+          note: 'The 310,000 statements are removed, memory is free again and the CPU drops for some hours. The flow writes a new statement per SKU, so the pool fills up again, and the CPU and ORA-04031 come back the next day.',
+          log: [['INFO', 'DBA: ALTER SYSTEM FLUSH SHARED_POOL done'], ['INFO', 'get-priceFlow: GET /prices/SKU-48812 200 in 90 ms']],
+        },
+        {
+          label: 'Restart price-lookup-api',
+          ok: false,
+          note: 'The statements are in the memory of the database, not in the app. The restart frees nothing there, and the requests that follow are parsed again.',
+          log: [['INFO', 'Application restarted'], ['WARN', 'get-priceFlow: GET /prices/SKU-48812 took 1,401 ms']],
+        },
+        {
+          label: 'Scale price-lookup-api to 4 replicas',
+          ok: false,
+          note: 'More replicas send more new statements to the same database. The parsing is the limit, so the CPU and the response times get worse.',
+          log: [['INFO', 'Scaling price-lookup-api to 4 replicas'], ['WARN', 'get-priceFlow: GET /prices/SKU-48812 took 2,950 ms']],
+        },
+      ],
+      relapse: 10,
+      back: [
+        ['WARN', 'Shared pool at 94% again, 280,000 statements'],
+        ['ERROR', 'get-priceFlow: DB:QUERY_EXECUTION ORA-04031: unable to allocate 4096 bytes of shared memory'],
+      ],
+    },
+    permanent: {
+      file: 'src/main/mule/get-price.xml',
+      where: 'Anypoint Studio: the Transform Message and the Database Select of get-priceFlow',
+      lang: 'xml',
+      before: `<ee:set-variable variableName="sql"><![CDATA[%dw 2.0
+output text/plain
+---
+"SELECT SKU, PRICE, VALID_FROM FROM PRICE_CURRENT WHERE SKU = '" ++ attributes.uriParams.sku ++ "'"]]></ee:set-variable>
+<db:select config-ref="Oracle_DB">
+  <db:sql>#[vars.sql]</db:sql>
+</db:select>`,
+      options: [
+        {
+          label: 'Write the SQL once with :sku and pass the SKU as an input parameter',
+          ok: true,
+          note: 'The statement text is the same for every SKU, so Oracle parses it once and reuses the plan and the cursor for all 400,000 values. The pool holds one statement in place of 310,000, the CPU for parsing is gone, and a value with a quote in it can no longer change the SQL.',
+          after: `<db:select config-ref="Oracle_DB">
+  <db:sql><![CDATA[SELECT SKU, PRICE, VALID_FROM
+  FROM PRICE_CURRENT
+ WHERE SKU = :sku]]></db:sql>
+  <db:input-parameters>#[{ sku: attributes.uriParams.sku }]</db:input-parameters>
+</db:select>`,
+        },
+        {
+          label: 'Escape single quotes in the SKU before it goes into the text',
+          ok: false,
+          note: 'It blocks an injection through a quote, but the text of the statement still changes with every SKU. Oracle still parses each request and the shared pool still fills up.',
+          after: `<ee:set-variable variableName="sql"><![CDATA[%dw 2.0
+output text/plain
+---
+"SELECT SKU, PRICE, VALID_FROM FROM PRICE_CURRENT WHERE SKU = '" ++ (attributes.uriParams.sku replace "'" with "''") ++ "'"]]></ee:set-variable>
+<db:select config-ref="Oracle_DB">
+  <db:sql>#[vars.sql]</db:sql>
+</db:select>`,
+        },
+        {
+          label: 'Ask the DBA to set cursor_sharing to FORCE',
+          ok: false,
+          note: 'Oracle then replaces the literals by binds on the server and the parse count drops. The flow still builds its SQL from text, the SQL injection risk stays, and the setting changes the plans of every other app on the database.',
+          after: `<!-- DBA: ALTER SYSTEM SET cursor_sharing = FORCE SCOPE = BOTH -->
+<ee:set-variable variableName="sql"><![CDATA[%dw 2.0
+output text/plain
+---
+"SELECT SKU, PRICE, VALID_FROM FROM PRICE_CURRENT WHERE SKU = '" ++ attributes.uriParams.sku ++ "'"]]></ee:set-variable>
+<db:select config-ref="Oracle_DB">
+  <db:sql>#[vars.sql]</db:sql>
+</db:select>`,
+        },
+        {
+          label: 'Put a Cache scope with a 10 minute TTL around the lookup',
+          ok: false,
+          note: 'Only repeated SKUs are answered from the cache. Each new SKU still makes a new statement, and the prices a customer sees can be 10 minutes old.',
+          after: `<ee:cache cachingStrategy-ref="Price_Cache">
+  <ee:set-variable variableName="sql"><![CDATA[%dw 2.0
+output text/plain
+---
+"SELECT SKU, PRICE, VALID_FROM FROM PRICE_CURRENT WHERE SKU = '" ++ attributes.uriParams.sku ++ "'"]]></ee:set-variable>
+  <db:select config-ref="Oracle_DB">
+    <db:sql>#[vars.sql]</db:sql>
+  </db:select>
+</ee:cache>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'get-priceFlow: 4,000 requests with 3,900 different SKUs'],
+      ['DEBUG', 'get-priceFlow: sql_id 7q2d9k4s1xv0m executed 4,000 times, 1 hard parse'],
+      ['INFO', 'get-priceFlow: p95 8 ms, database CPU 21%, shared pool 31% in use, 0 ORA-04031'],
+    ],
+    cause: 'DataWeave puts the SKU into the text of the SQL, so every SKU is a new statement for Oracle. Each one needs a hard parse, which takes CPU and the library cache mutex, and its cursor stays in the shared pool. With 400,000 SKUs the pool fills up, parsing slows every request, and when no memory is left Oracle raises ORA-04031.',
+    runbook: {
+      quick: 'Ask the DBA to flush the shared pool and watch the CPU, knowing that the pool fills again.',
+      permanent: 'Use bind parameters (:sku with db:input-parameters) for every value, and keep the SQL text fixed. Never build SQL text from request values.',
+      where: ['src/main/mule/get-price.xml: the variable that builds the SQL and the db:sql of the select', 'v$sql grouped by force_matching_signature, to find statements that differ only in a literal'],
+      prevent: ['A review rule: no value in the text of db:sql, only in db:input-parameters', 'Alert on hard parses per second and shared pool use in the database monitoring'],
+    },
+  },
+
+  {
+    id: 'oracle-small-fetch-size-export',
+    title: 'A 9 million row export takes 5 hours because each round trip returns 10 rows',
+    severity: 'P2',
+    error: 'No error: the export finishes at 07:40 in place of 04:00, after the 06:00 cut-off',
+    symptom: 'The nightly order history export used to finish in 40 minutes. Since it moved to the cloud, it takes more than 5 hours, the CPU of the worker and the database are low, and the file arrives after the cut-off.',
+    story:
+      'order-history-export copies 9 million rows of ORDER_LINE_HISTORY from Oracle into a file for the Brightmart finance team, every night from 02:00. The app moved from the data center to the cloud last month, and the database is now 22 ms away on a private link. The Database Select has no fetchSize, so the driver reads 10 rows per round trip. That is 900,000 round trips, and the finance team gets its file at 07:40.',
+    app: 'order-history-export',
+    flow: {
+      name: 'history-exportFlow',
+      steps: [
+        ['src', 'Scheduler', 'daily at 02:00'],
+        ['read', 'Database Select', 'ORDER_LINE_HISTORY, 9 million rows, no fetchSize'],
+        ['map', 'Transform Message', 'rows to CSV, streamed'],
+        ['file', 'SFTP Write', 'order-history.csv'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Scheduler', 'daily at 02:00'],
+        ['read', 'Database Select', 'fetchSize 5000, streamed'],
+        ['map', 'Transform Message', 'rows to CSV, streamed'],
+        ['file', 'SFTP Write', 'order-history.csv'],
+      ],
+    },
+    failAt: 'read',
+    metrics: [
+      { id: 'late', label: 'Minutes after the 06:00 cut-off', start: 95, broken: 1, patched: -10, fixed: -30 },
+      { id: 'rows', label: 'Rows read (thousands)', start: 1900, broken: 12, patched: 300, fixed: 1400, max: 9000 },
+    ],
+    logs: {
+      start: [
+        ['WARN', 'history-exportFlow: 2,400,000 rows read in 83 minutes, 9,000,000 expected'],
+        ['WARN', 'history-exportFlow: 06:00 cut-off passed, export still running'],
+      ],
+      broken: [
+        ['INFO', 'history-exportFlow: {n},000 rows read, 480 rows per second'],
+        ['WARN', 'Finance: order-history.csv not yet received'],
+      ],
+      patched: [['INFO', 'history-exportFlow: {n},000 rows read, 480 rows per second, started at 22:00']],
+      fixed: [['INFO', 'history-exportFlow: {n},000 rows read, 21,000 rows per second']],
+    },
+    evidence: [
+      {
+        title: 'Session statistics of the export, after 60 minutes',
+        text: `STATISTIC                             VALUE
+SQL*Net roundtrips to/from client   321,640
+rows processed                    3,216,400
+bytes sent via SQL*Net to client  1.1 GB
+CPU used by this session              41 s
+(10 rows per round trip, about 11 ms of 22 ms spent on the link each way)`,
+      },
+      {
+        title: 'Latency between the worker and the database',
+        text: `data center (before)   0.4 ms round trip
+cloud private link     22 ms round trip
+900,000 round trips x 22 ms = 5 hours 30 minutes`,
+      },
+      {
+        title: 'The select in history-export.xml',
+        text: `<db:select config-ref="Oracle_DB">
+  <db:sql>SELECT ORDER_ID, LINE_NO, SKU, QTY, AMOUNT, CREATED_AT
+            FROM ORDER_LINE_HISTORY
+           WHERE CREATED_AT >= :from</db:sql>
+  <db:input-parameters>#[{ from: vars.from }]</db:input-parameters>
+</db:select>`,
+      },
+    ],
+    quick: {
+      options: [
+        {
+          label: 'Move the scheduler to 22:00 so the export is ready before the 06:00 cut-off',
+          ok: true,
+          note: 'The run takes the same 5 hours, but it starts at 22:00 and ends at 03:30, so the file is there at 06:00. The table grows 8% a month, and in a few months the export is late again. The data of the evening orders also misses the file.',
+          log: [['INFO', 'Scheduler: history-exportFlow daily at 22:00'], ['INFO', 'history-exportFlow: finished at 03:31']],
+        },
+        {
+          label: 'Restart order-history-export',
+          ok: false,
+          note: 'The export starts again from row 1 and needs the same 5 hours. The restart does not change the number of round trips.',
+          log: [['INFO', 'Application restarted'], ['INFO', 'history-exportFlow: 0 rows read']],
+        },
+        {
+          label: 'Scale the worker from 0.2 to 1 vCore',
+          ok: false,
+          note: 'The worker waits for the network, not for its CPU. A bigger worker reads the same 10 rows per round trip, at the same speed.',
+          log: [['INFO', 'Worker size 1 vCore'], ['INFO', 'history-exportFlow: 480 rows per second']],
+        },
+      ],
+      relapse: 12,
+      back: [
+        ['INFO', 'ORDER_LINE_HISTORY: 9,700,000 rows after the month end load'],
+        ['WARN', 'history-exportFlow: export finished at 06:50, after the cut-off'],
+      ],
+    },
+    permanent: {
+      file: 'src/main/mule/history-export.xml',
+      where: 'Anypoint Studio: the Database Select of history-exportFlow',
+      lang: 'xml',
+      before: `<db:select config-ref="Oracle_DB">
+  <db:sql>SELECT ORDER_ID, LINE_NO, SKU, QTY, AMOUNT, CREATED_AT
+            FROM ORDER_LINE_HISTORY
+           WHERE CREATED_AT >= :from</db:sql>
+  <db:input-parameters>#[{ from: vars.from }]</db:input-parameters>
+</db:select>`,
+      options: [
+        {
+          label: 'Set fetchSize to 5000 on the select and keep the result streamed',
+          ok: true,
+          note: 'fetchSize is the number of rows the driver reads in each round trip. 5,000 rows of about 120 bytes are 600 KB, so the 900,000 trips become 1,800 and the link time falls from 5 hours to 40 seconds. The result is still streamed row by row, so the memory use stays small.',
+          after: `<db:select config-ref="Oracle_DB" fetchSize="\${db.fetchSize}">
+  <db:sql>SELECT ORDER_ID, LINE_NO, SKU, QTY, AMOUNT, CREATED_AT
+            FROM ORDER_LINE_HISTORY
+           WHERE CREATED_AT >= :from</db:sql>
+  <db:input-parameters>#[{ from: vars.from }]</db:input-parameters>
+</db:select>
+<!-- config.yaml: db.fetchSize: 5000 -->`,
+        },
+        {
+          label: 'Raise inMemoryObjects of the streaming strategy to 100000',
+          ok: false,
+          note: 'That sets how many rows Mule keeps in memory, not how many the driver reads per round trip. The reads stay at 10 rows each, and the heap is now at risk.',
+          after: `<db:select config-ref="Oracle_DB">
+  <repeatable-in-memory-iterable initialBufferSize="50000" bufferSizeIncrement="50000" maxBufferSize="100000"/>
+  <db:sql>SELECT ORDER_ID, LINE_NO, SKU, QTY, AMOUNT, CREATED_AT
+            FROM ORDER_LINE_HISTORY
+           WHERE CREATED_AT >= :from</db:sql>
+  <db:input-parameters>#[{ from: vars.from }]</db:input-parameters>
+</db:select>`,
+        },
+        {
+          label: 'Set maxRows to 1000000 and run the export 9 times',
+          ok: false,
+          note: 'Each run reads a million rows in 10 row trips, so the total time is the same. Without an order and an offset the runs also return the same first rows again.',
+          after: `<db:select config-ref="Oracle_DB" maxRows="1000000">
+  <db:sql>SELECT ORDER_ID, LINE_NO, SKU, QTY, AMOUNT, CREATED_AT
+            FROM ORDER_LINE_HISTORY
+           WHERE CREATED_AT >= :from</db:sql>
+  <db:input-parameters>#[{ from: vars.from }]</db:input-parameters>
+</db:select>`,
+        },
+        {
+          label: 'Raise maxPoolSize from 5 to 20',
+          ok: false,
+          note: 'The export uses one connection from the pool. 15 more idle connections do not make that one read faster.',
+          after: `<db:config name="Oracle_DB">
+  <db:oracle-connection host="\${oracle.host}" port="\${oracle.port}"
+      serviceName="\${oracle.service}"
+      user="\${oracle.user}" password="\${secure::oracle.password}">
+    <db:pooling-profile maxPoolSize="20" minPoolSize="2"/>
+  </db:oracle-connection>
+</db:config>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'history-exportFlow: 9,000,000 rows, fetchSize 5000, 1,800 round trips'],
+      ['DEBUG', 'history-exportFlow: 5,000 rows per fetch, heap use 410 MB, steady'],
+      ['INFO', 'history-exportFlow: export done in 7 minutes, file at finance at 02:08'],
+    ],
+    cause: 'The driver reads 10 rows per round trip unless fetchSize says more. That cost nothing at 0.4 ms in the data center. In the cloud each round trip takes 22 ms, and 9 million rows need 900,000 of them, which is more than 5 hours of waiting on the link while the CPU of the worker and the database are idle.',
+    runbook: {
+      quick: 'Start the export earlier so it ends before the cut-off, and tell the finance team the file time.',
+      permanent: 'Set fetchSize (from a property, in thousands for large exports) on every select that reads many rows, and keep the result streamed. Check session statistics for SQL*Net roundtrips.',
+      where: ['src/main/mule/history-export.xml: fetchSize of the db:select', 'config.yaml: db.fetchSize per environment'],
+      prevent: ['Test every large export from the same network as production', 'Alert on the end time of the nightly export against its cut-off'],
+    },
+  },
 ]

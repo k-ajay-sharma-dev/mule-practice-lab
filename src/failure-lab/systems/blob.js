@@ -1526,4 +1526,578 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
       prevent: ['Add a check of the Content-Type of the stored blob to the test of every upload flow', 'Keep the extension to type lookup in one shared flow so every app sends the same types'],
     },
   },
+
+  {
+    id: 'blob-server-busy',
+    title: 'A burst of 40,000 small uploads gets 503 Server Busy',
+    severity: 'P2',
+    error: 'HTTP:SERVICE_UNAVAILABLE: HTTP PUT on resource /labels/shelf_0021874.json failed: service unavailable (503), ServerBusy: The server is busy',
+    symptom: 'After a price change about a third of the new shelf labels never reach the labels container. The stores print old prices for those items.',
+    story:
+      'Brightmart changes the prices of a whole department overnight. label-blob-publish writes one small JSON label per item to the labels container, 40,000 of them, from a Parallel For Each with 100 threads. The names are shelf_0000001 to shelf_0040000, so they land in one narrow range of the storage index. Around 14,000 requests come back as 503 ServerBusy, the flow has no retry on the upload and the labels are dropped.',
+    app: 'label-blob-publish',
+    flow: {
+      name: 'label-publishFlow',
+      steps: [
+        ['src', 'Scheduler', 'every night at 02:00, items with a new price'],
+        ['db', 'Database Select', 'LABEL_CHANGE, 40,000 rows'],
+        ['pfe', 'Parallel For Each', 'maxConcurrency 100'],
+        ['put', 'HTTP Request', 'Put Blob, one label, no retry'],
+      ],
+      handler: ['On Error Continue', 'ANY: logged, label skipped'],
+      after: [
+        ['src', 'Scheduler', 'every night at 02:00, items with a new price'],
+        ['db', 'Database Select', 'LABEL_CHANGE, 40,000 rows'],
+        ['pfe', 'Parallel For Each', 'maxConcurrency 10'],
+        ['put', 'HTTP Request', 'Put Blob in Until Successful, 5 tries, 8 s apart'],
+      ],
+    },
+    failAt: 'put',
+    metrics: [
+      { id: 'written', label: 'Labels written (thousands)', start: 26, broken: 0, patched: 1.5, fixed: 3, max: 40 },
+      { id: 'refused', label: 'Uploads refused with 503', start: 14000, broken: 800, patched: -400, fixed: -800 },
+      { id: 'stale', label: 'Stores printing old prices', start: 31, broken: 1, patched: -2, fixed: -3 },
+    ],
+    logs: {
+      start: [
+        ['WARN', 'label-publishFlow: HTTP:SERVICE_UNAVAILABLE 503 ServerBusy on PUT /labels/shelf_0021874.json, label skipped'],
+        ['INFO', 'label-publishFlow: 26,011 labels written, 13,989 skipped'],
+      ],
+      broken: [
+        ['INFO', 'label-publishFlow: PUT /labels/shelf_00{n}.json, 201 Created'],
+        ['WARN', 'label-publishFlow: HTTP:SERVICE_UNAVAILABLE 503 ServerBusy on PUT /labels/shelf_00{n}.json, label skipped'],
+        ['WARN', 'label-publishFlow: 100 threads in flight, 380 uploads refused in the last 10 seconds'],
+      ],
+      patched: [['INFO', 'label-publishFlow (manual, 15 threads): shelf_00{n}.json, 201 Created']],
+      fixed: [['INFO', 'label-publishFlow: shelf_00{n}.json, 201 Created, 10 threads in flight']],
+    },
+    evidence: [
+      { title: 'Storage account: metrics for the labels container', text: 'Throttling errors (ServerBusy) 02:04 to 02:11   13,989\nSuccessful requests per second at the peak   1,140\nThe 503 answers carry a Retry-After header of 5 to 12 seconds' },
+      { title: 'Blob names in the labels container', text: 'shelf_0021870.json\nshelf_0021871.json\nshelf_0021872.json\nOne sorted run of names, so most writes hit the same range of the index' },
+      { title: 'The loop in label-publish.xml', text: '<parallel-foreach maxConcurrency="100">\n  <http:request config-ref="Blob_API" method="PUT" path="#[\'/labels/\' ++ payload.name]"/>\n</parallel-foreach>\n<!-- no retry, the error handler logs and moves on -->' },
+    ],
+    quick: {
+      options: [
+        { label: 'Run the flow again by hand for the skipped labels only, with 15 threads', ok: true, note: 'At 15 threads the storage account keeps up, so the missing labels are written and the stores print the right prices. The nightly flow still starts 100 threads with no retry, and the next big price change drops labels again.', log: [['INFO', 'label-publishFlow: manual run, 13,989 skipped labels, maxConcurrency 15'], ['INFO', 'label-publishFlow: 13,989 labels written, 0 refused']] },
+        { label: 'Run the nightly flow again now with the same settings', ok: false, note: 'It starts 100 threads against the same narrow range of names. The same share of uploads is refused and the labels that did work are written a second time.', log: [['WARN', 'label-publishFlow: 100 threads in flight, 410 uploads refused in the last 10 seconds']] },
+        { label: 'Raise maxConcurrency to 200 so the batch ends sooner', ok: false, note: 'More threads mean more requests for the same busy range. The refusals grow and the batch ends later, not sooner.', log: [['WARN', 'label-publishFlow: 200 threads in flight, 1,100 uploads refused in the last 10 seconds']] },
+      ],
+      relapse: 8,
+      back: [['INFO', 'label-publishFlow: price change for the garden department, 38,000 items, 100 threads'], ['WARN', 'label-publishFlow: HTTP:SERVICE_UNAVAILABLE 503 ServerBusy, 12,000 labels skipped again']],
+    },
+    permanent: {
+      file: 'src/main/mule/label-publish.xml',
+      where: 'Anypoint Studio: the Parallel For Each and the Put Blob request of label-publishFlow',
+      lang: 'xml',
+      before: `<parallel-foreach maxConcurrency="100">
+  <http:request config-ref="Blob_API" method="PUT"
+      path="#['/labels/' ++ payload.name]">
+    <http:headers>#[{ 'x-ms-blob-type': 'BlockBlob' }]</http:headers>
+    <http:body>#[payload.json]</http:body>
+  </http:request>
+</parallel-foreach>`,
+      options: [
+        {
+          label: 'Lower maxConcurrency to 10 and retry each upload on its own with a pause',
+          ok: true,
+          note: 'A 503 ServerBusy means the account asks the caller to slow down and try again. Ten threads stay under what the range accepts, and Until Successful retries one label at a time with a pause that is longer than the Retry-After of 5 to 12 seconds. A label that still fails after 5 tries reaches the error handler, so it is counted and not silently lost.',
+          after: `<parallel-foreach maxConcurrency="10">
+  <until-successful maxRetries="5" millisBetweenRetries="8000">
+    <http:request config-ref="Blob_API" method="PUT"
+        path="#['/labels/' ++ payload.name]">
+      <http:headers>#[{ 'x-ms-blob-type': 'BlockBlob' }]</http:headers>
+      <http:body>#[payload.json]</http:body>
+    </http:request>
+  </until-successful>
+</parallel-foreach>`,
+        },
+        {
+          label: 'Add Until Successful with 20 tries and 100 ms between them, and keep 100 threads',
+          ok: false,
+          note: 'Each refused thread tries again 100 ms later, so the 100 threads keep hitting a busy range and the retries add load. It becomes a retry storm that makes the throttling last longer. The pause must be longer than the Retry-After and the threads fewer.',
+          after: `<parallel-foreach maxConcurrency="100">
+  <until-successful maxRetries="20" millisBetweenRetries="100">
+    <http:request config-ref="Blob_API" method="PUT"
+        path="#['/labels/' ++ payload.name]">
+      <http:headers>#[{ 'x-ms-blob-type': 'BlockBlob' }]</http:headers>
+      <http:body>#[payload.json]</http:body>
+    </http:request>
+  </until-successful>
+</parallel-foreach>`,
+        },
+        {
+          label: 'Set a longer responseTimeout on the Put Blob request',
+          ok: false,
+          note: 'The 503 is an answer, not a timeout. The server replies at once that it is busy, so a longer wait changes nothing and the labels are still dropped.',
+          after: `<parallel-foreach maxConcurrency="100">
+  <http:request config-ref="Blob_API" method="PUT"
+      path="#['/labels/' ++ payload.name]" responseTimeout="120000">
+    <http:headers>#[{ 'x-ms-blob-type': 'BlockBlob' }]</http:headers>
+    <http:body>#[payload.json]</http:body>
+  </http:request>
+</parallel-foreach>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'label-publishFlow: price change for the garden department, 38,000 items, 10 threads'],
+      ['WARN', 'label-publishFlow: HTTP:SERVICE_UNAVAILABLE 503 ServerBusy on shelf_0021874.json, try 1 of 5, waiting 8 s'],
+      ['INFO', 'label-publishFlow: shelf_0021874.json, 201 Created on try 2'],
+      ['INFO', 'label-publishFlow: 38,000 labels written, 0 skipped, 211 uploads needed a second try'],
+    ],
+    cause: 'The flow sends 100 uploads at the same time for names that sort next to each other, so the storage account answers 503 ServerBusy and asks the caller to slow down. The upload has no retry and the error handler only logs, so each refused label is dropped and the flow reports a normal end.',
+    runbook: {
+      quick: 'Write the skipped labels with a manual run at a low thread count, and check the store printers.',
+      permanent: 'Cap the concurrency of the Parallel For Each, retry each upload with a pause longer than the Retry-After, and make a label that fails all its tries visible in the error handler. A name prefix that varies, such as a hash of the item number, spreads the writes over the index.',
+      where: ['src/main/mule/label-publish.xml: maxConcurrency of the parallel-foreach and the until-successful around the Put Blob', 'config-prod.yaml: label.maxConcurrency, so it can be tuned without a code change'],
+      prevent: ['Load test every bulk upload with the biggest batch the business can send', 'Alert on any 503 from storage and on a count of written blobs below the count of rows read'],
+    },
+  },
+
+  {
+    id: 'blob-name-special-chars',
+    title: 'Blob names with a # or a space cannot be found',
+    severity: 'P3',
+    error: 'HTTP:NOT_FOUND: HTTP GET on resource /returns-in/RMA failed: not found (404), BlobNotFound: The specified blob does not exist',
+    symptom: 'Most return labels are processed. A few every day fail with 404 for a blob that is plainly in the container, and the error shows a name that is cut short.',
+    story:
+      'Bayline Carriers uploads a PDF label for every return to the returns-in container. return-blob-intake lists the blobs and reads each one with a Get Blob request, building the path from the name. Most names look like RMA_44718.pdf. A new Bayline depot names its files like RMA #44719 (box 2).pdf. The path is joined as plain text, so the # starts a fragment, the HTTP client drops everything after it and asks for a blob called RMA.',
+    app: 'return-blob-intake',
+    flow: {
+      name: 'return-intakeFlow',
+      steps: [
+        ['src', 'Scheduler + List blobs', 'returns-in, every 5 min'],
+        ['get', 'HTTP Request', 'Get Blob, path built from the name by joining text'],
+        ['post', 'HTTP Request', 'POST /returns on the returns portal'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Scheduler + List blobs', 'returns-in, every 5 min'],
+        ['get', 'HTTP Request', 'Get Blob, every segment of the name URL encoded'],
+        ['post', 'HTTP Request', 'POST /returns on the returns portal'],
+      ],
+    },
+    failAt: 'get',
+    metrics: [
+      { id: 'waiting', label: 'Return labels waiting in returns-in', start: 37, broken: 1, patched: -4, fixed: -6 },
+      { id: 'notfound', label: 'Get Blob calls answered 404', start: 37, broken: 1, patched: 0, fixed: 0 },
+      { id: 'posted', label: 'Returns posted to the portal today', start: 640, broken: 0, patched: 3, fixed: 5 },
+    ],
+    logs: {
+      start: [['ERROR', 'return-intakeFlow: HTTP:NOT_FOUND 404 BlobNotFound on GET /returns-in/RMA, listed name "RMA #44719 (box 2).pdf"']],
+      broken: [
+        ['INFO', 'return-intakeFlow: listed returns-in/RMA #447{n} (box 2).pdf, 61 KB'],
+        ['ERROR', 'return-intakeFlow: HTTP:NOT_FOUND 404 BlobNotFound on GET /returns-in/RMA'],
+        ['INFO', 'return-intakeFlow: RMA #447{n} (box 2).pdf left in returns-in (error propagated)'],
+      ],
+      patched: [['INFO', 'return-intakeFlow: RMA_447{n}.pdf (renamed by hand), 200 OK, posted to the portal']],
+      fixed: [['INFO', 'return-intakeFlow: GET /returns-in/RMA%20%23447{n}%20(box%202).pdf, 200 OK, posted to the portal']],
+    },
+    evidence: [
+      { title: 'Storage browser: returns-in', text: 'RMA_44718.pdf             58 KB   (works)\nRMA #44719 (box 2).pdf    61 KB   (404)\nRMA #44720 (box 1).pdf    60 KB   (404)\nRMA_44721.pdf             57 KB   (works)' },
+      { title: 'The failing request in the log', text: 'listed name:   RMA #44719 (box 2).pdf\nrequest path: /returns-in/RMA\nThe client treats #44719 (box 2).pdf as a fragment and never sends it.' },
+      { title: 'The path in return-intake.xml', text: '<http:request config-ref="Blob_API" method="GET"\n    path="#[\'/returns-in/\' ++ vars.blobName]"/>' },
+    ],
+    quick: {
+      options: [
+        { label: 'Rename the affected blobs in Storage Explorer to names with only letters, digits and underscores', ok: true, note: 'The flow finds the renamed blobs and the returns are posted. The Bayline depot keeps uploading names with # and spaces, so the next day brings the same 404s.', log: [['INFO', 'Storage Explorer: 37 blobs renamed to RMA_<number>_<box>.pdf'], ['INFO', 'return-intakeFlow: 37 returns posted']] },
+        { label: 'Run the flow again', ok: false, note: 'The list returns the same names and the path is built the same way. Each of them is cut at the # and answered with 404 again.', log: [['ERROR', 'return-intakeFlow: HTTP:NOT_FOUND 404 BlobNotFound on GET /returns-in/RMA']] },
+        { label: 'Give the storage account a new key in case the container is out of sync', ok: false, note: 'Nothing is out of sync. The blob exists and the key is valid for the other labels. The request names a blob that does not exist, so a new key cannot help.' },
+      ],
+      relapse: 6,
+      back: [['INFO', 'return-intakeFlow: listed returns-in/RMA #44790 (box 1).pdf'], ['ERROR', 'return-intakeFlow: HTTP:NOT_FOUND 404 BlobNotFound on GET /returns-in/RMA']],
+    },
+    permanent: {
+      file: 'src/main/mule/return-intake.xml',
+      where: 'Anypoint Studio: the path of the Get Blob request in return-intakeFlow',
+      lang: 'xml',
+      before: `<http:request config-ref="Blob_API" method="GET"
+    path="#['/returns-in/' ++ vars.blobName]"/>`,
+      options: [
+        {
+          label: 'URL encode each segment of the blob name with encodeURIComponent, and keep the slashes between segments',
+          ok: true,
+          note: 'encodeURIComponent turns a space into %20, # into %23 and ? into %3F, so the whole name reaches Azure as part of the path. Azure decodes it back to the real blob name. The name is cut at each / first, because a slash in a blob name is a virtual folder and must stay a slash.',
+          after: `<set-variable variableName="blobPath"
+    value="#[%dw 2.0
+import encodeURIComponent from dw::core::URL
+output text/plain
+---
+(vars.blobName splitBy '/') map encodeURIComponent($) joinBy '/']"/>
+<http:request config-ref="Blob_API" method="GET"
+    path="#['/returns-in/' ++ vars.blobPath]"/>`,
+        },
+        {
+          label: 'Use encodeURI on the whole name',
+          ok: false,
+          note: 'encodeURI is made for a full URL, so it leaves the characters that have a meaning in a URL alone: # ? & and others. The space is encoded, but the # is still there and still starts a fragment.',
+          after: `<set-variable variableName="blobPath"
+    value="#[%dw 2.0
+import encodeURI from dw::core::URL
+output text/plain
+---
+encodeURI(vars.blobName)]"/>
+<http:request config-ref="Blob_API" method="GET"
+    path="#['/returns-in/' ++ vars.blobPath]"/>`,
+        },
+        {
+          label: 'Replace # and spaces with an underscore in the name before the request',
+          ok: false,
+          note: 'The blob is stored as RMA #44719 (box 2).pdf. A request for RMA__44719_(box_2).pdf names a blob that does not exist, so the answer is still 404, and two different names can map to the same one.',
+          after: `<set-variable variableName="blobPath"
+    value="#[vars.blobName replace /[ #]/ with '_']"/>
+<http:request config-ref="Blob_API" method="GET"
+    path="#['/returns-in/' ++ vars.blobPath]"/>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'return-intakeFlow: listed returns-in/RMA #44790 (box 1).pdf, 59 KB'],
+      ['DEBUG', 'return-intakeFlow: path /returns-in/RMA%20%2344790%20(box%201).pdf'],
+      ['INFO', 'return-intakeFlow: GET 200 OK, 59 KB, posted to the returns portal'],
+    ],
+    cause: 'The flow builds the request path by joining the blob name as plain text. A # starts a fragment and a ? starts a query string, so the client sends only the part before them. Azure looks for a blob with that short name and answers 404 for a blob that exists. Names with only letters, digits and underscores worked, which hid the problem until a depot used other characters.',
+    runbook: {
+      quick: 'Rename the affected blobs to safe names so the intake can read them, and ask the depot to change its naming.',
+      permanent: 'Encode the name before it goes into a path or a query: take each part between slashes, apply encodeURIComponent to each segment and join them again. Do the same for the x-ms-copy-source header and for any name used in a URL.',
+      where: ['src/main/mule/return-intake.xml: the set-variable blobPath and the path of the Get Blob request'],
+      prevent: ['Add test names with a space, a #, a ?, a + and an accented letter to the test data of every blob flow', 'Never build a URL by joining text that comes from a partner'],
+    },
+  },
+
+  {
+    id: 'blob-archived-tier',
+    title: 'Last year\'s price files are in the Archive tier and cannot be read',
+    severity: 'P2',
+    error: 'HTTP:CONFLICT: HTTP GET on resource /price-archive/prices_20251115.csv failed: conflict (409), BlobArchived: This operation is not permitted on an archived blob',
+    symptom: 'The audit report for any date older than 90 days fails with 409. Recent dates work, and the files are all there in the container.',
+    story:
+      'To save money, Brightmart set a rule on the price-archive container that moves blobs older than 90 days to the Archive tier. Internal audit asks the audit-blob-reader API for the price file of a past date, and the flow downloads it with Get Blob. The Archive tier keeps the data offline. A read is refused until the blob is rehydrated to Hot or Cool, which takes hours, and the flow has no idea that a blob can be in that state.',
+    app: 'audit-blob-reader',
+    flow: {
+      name: 'audit-readFlow',
+      steps: [
+        ['src', 'HTTP Listener', 'GET /audit/prices/{date}, from internal audit'],
+        ['get', 'HTTP Request', 'Get Blob price-archive/prices_{date}.csv'],
+        ['map', 'Transform Message', 'CSV to the audit JSON'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'HTTP Listener', 'GET /audit/prices/{date}, from internal audit'],
+        ['props', 'HTTP Request', 'Get Blob Properties, reads x-ms-access-tier'],
+        ['tier', 'HTTP Request', 'Set Blob Tier to Hot when archived, 202'],
+        ['get', 'HTTP Request', 'Get Blob only when the tier is Hot or Cool'],
+        ['map', 'Transform Message', 'CSV to the audit JSON'],
+      ],
+    },
+    failAt: 'get',
+    metrics: [
+      { id: 'failed', label: 'Audit requests that failed with 409', start: 9, broken: 1, patched: 0, fixed: 0 },
+      { id: 'rehydrating', label: 'Blobs rehydrating to Hot', start: 0, broken: 0, patched: 2, fixed: 3 },
+      { id: 'answered', label: 'Audit requests answered with data', start: 14, broken: 0, patched: 1, fixed: 2 },
+    ],
+    logs: {
+      start: [['ERROR', 'audit-readFlow: HTTP:CONFLICT 409 BlobArchived on GET /price-archive/prices_20251115.csv, This operation is not permitted on an archived blob']],
+      broken: [
+        ['INFO', 'audit-readFlow: audit request for prices_2025{n}.csv'],
+        ['ERROR', 'audit-readFlow: HTTP:CONFLICT 409 BlobArchived, This operation is not permitted on an archived blob'],
+        ['WARN', 'audit-readFlow: audit answered with a 500, the date is older than 90 days'],
+      ],
+      patched: [['INFO', 'az storage blob set-tier: prices_2025{n}.csv Archive to Hot, rehydrate priority High, 202 Accepted']],
+      fixed: [['INFO', 'audit-readFlow: prices_2025{n}.csv is in the Archive tier, rehydration to Hot requested, audit answered 202 with Retry-After']],
+    },
+    evidence: [
+      { title: 'Get Blob Properties of price-archive/prices_20251115.csv', text: 'x-ms-access-tier       Archive\nx-ms-archive-status    (not set)\nContent-Length         3,411,009,822\nLast-Modified          2025-11-15' },
+      { title: 'Lifecycle management rule of the container', text: 'move-to-archive: blobs not modified for 90 days go to the Archive tier\nOlder than 90 days: 1,420 blobs, all offline' },
+      { title: 'The read in audit-read.xml', text: '<http:request config-ref="Blob_API" method="GET"\n    path="#[\'/price-archive/prices_\' ++ attributes.uriParams.date ++ \'.csv\']"/>\n<!-- no check of the access tier before the read -->' },
+    ],
+    quick: {
+      options: [
+        { label: 'Rehydrate the files audit needs now with Set Blob Tier to Hot and priority High, and ask audit to retry in a few hours', ok: true, note: 'High priority usually finishes in under an hour for blobs under 10 GB. The files are readable and the audit report can run. The flow still calls Get Blob on an archived blob, so the next old date fails the same way.', log: [['INFO', 'az storage blob set-tier: 6 blobs Archive to Hot, rehydrate priority High'], ['INFO', 'Storage: x-ms-archive-status rehydrate-pending-to-hot']] },
+        { label: 'Retry the download until it works', ok: false, note: 'Nothing starts the rehydration, so the blob stays in Archive for ever and every retry gets the same 409.', log: [['ERROR', 'audit-readFlow: HTTP:CONFLICT 409 BlobArchived, try 5 of 5']] },
+        { label: 'Restart the application', ok: false, note: 'The blobs are offline in the storage account. A restart does not change their tier.', log: [['INFO', 'Application restarted'], ['ERROR', 'audit-readFlow: HTTP:CONFLICT 409 BlobArchived']] },
+      ],
+      relapse: 10,
+      back: [['INFO', 'audit-readFlow: audit request for prices_20250920.csv'], ['ERROR', 'audit-readFlow: HTTP:CONFLICT 409 BlobArchived, the next old date fails again']],
+    },
+    permanent: {
+      file: 'src/main/mule/audit-read.xml',
+      where: 'Anypoint Studio: the start of audit-readFlow, before the Get Blob request',
+      lang: 'xml',
+      before: `<flow name="audit-readFlow">
+  <http:listener config-ref="Audit_Listener" path="/audit/prices/{date}"/>
+  <set-variable variableName="blobPath"
+      value="#['/price-archive/prices_' ++ attributes.uriParams.date ++ '.csv']"/>
+  <http:request config-ref="Blob_API" method="GET" path="#[vars.blobPath]"/>
+  <ee:transform>
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+</flow>`,
+      options: [
+        {
+          label: 'Read the access tier first, request rehydration for an archived blob and answer 202 with a Retry-After',
+          ok: true,
+          note: 'Get Blob Properties costs almost nothing and returns x-ms-access-tier. For an archived blob the flow starts the rehydration with Set Blob Tier and tells audit to come back, so no thread waits for hours. When the tier is Hot or Cool the read goes on as before.',
+          after: `<flow name="audit-readFlow">
+  <http:listener config-ref="Audit_Listener" path="/audit/prices/{date}"/>
+  <set-variable variableName="blobPath"
+      value="#['/price-archive/prices_' ++ attributes.uriParams.date ++ '.csv']"/>
+  <http:request config-ref="Blob_API" method="HEAD" path="#[vars.blobPath]"/>
+  <choice>
+    <when expression="#[attributes.headers.'x-ms-access-tier' == 'Archive']">
+      <http:request config-ref="Blob_API" method="PUT" path="#[vars.blobPath]">
+        <http:query-params>#[{ comp: 'tier' }]</http:query-params>
+        <http:headers>#[{ 'x-ms-access-tier': 'Hot',
+            'x-ms-rehydrate-priority': 'Standard' }]</http:headers>
+      </http:request>
+      <ee:transform>
+        <ee:message>
+          <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ status: 'rehydrating', retryAfterHours: 15 }]]></ee:set-payload>
+        </ee:message>
+        <ee:variables>
+          <ee:set-variable variableName="httpStatus">202</ee:set-variable>
+        </ee:variables>
+      </ee:transform>
+    </when>
+    <otherwise>
+      <http:request config-ref="Blob_API" method="GET" path="#[vars.blobPath]"/>
+      <ee:transform>
+        <ee:message>
+          <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+        </ee:message>
+      </ee:transform>
+    </otherwise>
+  </choice>
+</flow>`,
+        },
+        {
+          label: 'Wrap the Get Blob in Until Successful for 24 hours',
+          ok: false,
+          note: 'A blob in Archive is never read, however long the flow waits, because nothing asks for the rehydration. The caller of the API times out, and each waiting request holds a thread for 24 hours.',
+          after: `<flow name="audit-readFlow">
+  <http:listener config-ref="Audit_Listener" path="/audit/prices/{date}"/>
+  <set-variable variableName="blobPath"
+      value="#['/price-archive/prices_' ++ attributes.uriParams.date ++ '.csv']"/>
+  <until-successful maxRetries="1440" millisBetweenRetries="60000">
+    <http:request config-ref="Blob_API" method="GET" path="#[vars.blobPath]"/>
+  </until-successful>
+  <ee:transform>
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+</flow>`,
+        },
+        {
+          label: 'Call Set Blob Tier and read the blob in the same flow',
+          ok: false,
+          note: 'Set Blob Tier answers 202 at once, but the rehydration runs in the background for up to 15 hours at Standard priority. The Get Blob that follows still finds the blob archived and fails with the same 409.',
+          after: `<flow name="audit-readFlow">
+  <http:listener config-ref="Audit_Listener" path="/audit/prices/{date}"/>
+  <set-variable variableName="blobPath"
+      value="#['/price-archive/prices_' ++ attributes.uriParams.date ++ '.csv']"/>
+  <http:request config-ref="Blob_API" method="PUT" path="#[vars.blobPath]">
+    <http:query-params>#[{ comp: 'tier' }]</http:query-params>
+    <http:headers>#[{ 'x-ms-access-tier': 'Hot' }]</http:headers>
+  </http:request>
+  <http:request config-ref="Blob_API" method="GET" path="#[vars.blobPath]"/>
+  <ee:transform>
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+</flow>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'audit-readFlow: audit request for prices_20250920.csv, access tier Archive'],
+      ['INFO', 'audit-readFlow: Set Blob Tier to Hot, 202 Accepted, x-ms-archive-status rehydrate-pending-to-hot'],
+      ['INFO', 'audit-readFlow: audit answered 202, retry after 15 hours. The next request reads the Hot blob and answers 200'],
+    ],
+    cause: 'A lifecycle rule moved old blobs to the Archive tier, where the data is offline. Get Blob on an archived blob is refused with 409 BlobArchived until the blob is rehydrated to Hot or Cool, which takes hours. The flow never looked at the access tier and never asked for a rehydration, so every old date fails.',
+    runbook: {
+      quick: 'Rehydrate the blobs audit needs with Set Blob Tier at High priority, and run the audit report when they are online.',
+      permanent: 'Read the access tier with Get Blob Properties before the read. For an archived blob, request the rehydration, answer the caller with 202 and a Retry-After, and let a later request read the Hot blob. Never hold a thread for the hours it takes.',
+      where: ['src/main/mule/audit-read.xml: the HEAD request, the choice on x-ms-access-tier and the Set Blob Tier request of audit-readFlow'],
+      prevent: ['Tell every team that reads a container which tiers its lifecycle rules use and how long a rehydration takes', 'Alert on any 409 BlobArchived from a flow'],
+    },
+  },
+
+  {
+    id: 'blob-lost-update',
+    title: 'Two writers update the same JSON blob and one change is lost',
+    severity: 'P2',
+    error: 'No error: both writes returned 201 Created, and the cut-off time of one depot was overwritten with its old value',
+    symptom: 'A depot manager changed the cut-off time of a depot at 22:00. By the next morning the old time was back, and nothing in either log shows an error.',
+    story:
+      'Bayline Carriers keeps the daily cut-off time of each depot in one JSON blob, config/depot-cutoffs.json. depot-blob-config has two flows that edit it: one for the depot managers\' web form and one that syncs the times from the Bayline planning system at 22:00. Each flow reads the whole blob, changes its part and writes the whole blob back. Yesterday both ran in the same 3 seconds. The sync read the blob first and wrote it last, so it wrote back the old value of the manager\'s depot.',
+    app: 'depot-blob-config',
+    flow: {
+      name: 'cutoff-updateFlow',
+      steps: [
+        ['src', 'HTTP Listener', 'PUT /depots/{id}/cutoff, from the manager\'s form'],
+        ['get', 'HTTP Request', 'Get Blob config/depot-cutoffs.json'],
+        ['edit', 'Transform Message', 'change one depot in the JSON'],
+        ['put', 'HTTP Request', 'Put Blob, the whole JSON, no condition'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'HTTP Listener', 'PUT /depots/{id}/cutoff, from the manager\'s form'],
+        ['get', 'HTTP Request', 'Get Blob, keeps the ETag'],
+        ['edit', 'Transform Message', 'change one depot in the JSON'],
+        ['put', 'HTTP Request', 'Put Blob with If-Match, whole read and write retried on 412'],
+      ],
+    },
+    failAt: 'put',
+    metrics: [
+      { id: 'wrong', label: 'Depots with a cut-off time that was overwritten', start: 3, broken: 0.25, patched: -0.5, fixed: -0.75 },
+      { id: 'conflicts', label: 'Writes refused as out of date (412)', start: 0, broken: 0, patched: 0, fixed: 0, retest: 1 },
+      { id: 'tickets', label: 'Depot tickets: cut-off time reset', start: 5, broken: 0.25, patched: -0.5, fixed: -1 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'cutoff-updateFlow: depot D-114 cut-off set to 19:30, 201 Created'],
+        ['INFO', 'plan-syncFlow: 62 depots written to config/depot-cutoffs.json, 201 Created, D-114 back to 18:00'],
+      ],
+      broken: [
+        ['INFO', 'cutoff-updateFlow: read config/depot-cutoffs.json, ETag 0x8DC41A{n}'],
+        ['INFO', 'plan-syncFlow: read config/depot-cutoffs.json, the same ETag'],
+        ['WARN', 'plan-syncFlow: wrote the whole blob after cutoff-updateFlow, the change of D-114 is gone'],
+      ],
+      patched: [['INFO', 'depot-blob-config: D-114 corrected by hand to 19:30, 201 Created']],
+      fixed: [['INFO', 'cutoff-updateFlow: depot D-{n}, Put Blob with If-Match, 201 Created']],
+    },
+    evidence: [
+      { title: 'Storage account: activity of config/depot-cutoffs.json', text: '22:00:01 GET  ETag 0x8DC41A0   cutoff-updateFlow\n22:00:02 GET  ETag 0x8DC41A0   plan-syncFlow\n22:00:03 PUT  201  new ETag 0x8DC41A1   cutoff-updateFlow, D-114 = 19:30\n22:00:04 PUT  201  new ETag 0x8DC41A2   plan-syncFlow, D-114 = 18:00' },
+      { title: 'The write in cutoff-update.xml and in plan-sync.xml', text: '<http:request config-ref="Blob_API" method="PUT" path="/config/depot-cutoffs.json">\n  <http:headers>#[{ \'x-ms-blob-type\': \'BlockBlob\' }]</http:headers>\n</http:request>\n<!-- no If-Match, the last write wins -->' },
+      { title: 'Version history of the blob', text: 'v41  22:00:04  plan-syncFlow    62 depots, D-114 18:00\nv40  22:00:03  cutoff-updateFlow   62 depots, D-114 19:30' },
+    ],
+    quick: {
+      options: [
+        { label: 'Restore version 40 of the blob for D-114 and ask the depot managers to check their times', ok: true, note: 'D-114 shows 19:30 again. Both flows still write without a condition, so the next time they overlap the later write wins again and a change is lost.', log: [['INFO', 'Blob version 40 compared with 41: D-114 corrected to 19:30'], ['INFO', 'depot-blob-config: 3 depots corrected by hand']] },
+        { label: 'Move the sync from 22:00 to 22:05', ok: false, note: 'The two flows are at a different minute, but a manager can save a change at any time. The chance of an overlap is smaller and still real, and nobody sees it when it happens.', log: [['INFO', 'plan-syncFlow: schedule 22:05']] },
+        { label: 'Restart the application', ok: false, note: 'It changes nothing. The flows still read and write the whole blob with no check, so the next overlap loses a change in the same way.', log: [['INFO', 'Application restarted']] },
+      ],
+      relapse: 9,
+      back: [['INFO', 'plan-syncFlow: 62 depots written, 201 Created, 2 seconds after cutoff-updateFlow'], ['WARN', 'depot-blob-config: the change of D-087 is lost, two writers again']],
+    },
+    permanent: {
+      file: 'src/main/mule/cutoff-update.xml',
+      where: 'Anypoint Studio: the Get Blob, the transform and the Put Blob of cutoff-updateFlow (and the same steps in plan-syncFlow)',
+      lang: 'xml',
+      before: `<http:request config-ref="Blob_API" method="GET"
+    path="/config/depot-cutoffs.json"/>
+<ee:transform>
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload update { case d at .depots[?($.id == vars.depotId)] -> d update { case .cutoff -> vars.newCutoff } }]]></ee:set-payload>
+  </ee:message>
+</ee:transform>
+<http:request config-ref="Blob_API" method="PUT"
+    path="/config/depot-cutoffs.json">
+  <http:headers>#[{ 'x-ms-blob-type': 'BlockBlob' }]</http:headers>
+</http:request>`,
+      options: [
+        {
+          label: 'Keep the ETag from the read, write with If-Match, and repeat the read and the edit when Azure answers 412',
+          ok: true,
+          note: 'If-Match tells Azure to write only when the blob still has the ETag that was read. If the other flow wrote in between, Azure answers 412 ConditionNotMet and writes nothing. Until Successful then runs the whole read, edit and write again on the new content, so both changes end up in the blob. This is optimistic concurrency, and it works across workers and across the two apps.',
+          after: `<until-successful maxRetries="5" millisBetweenRetries="500">
+  <http:request config-ref="Blob_API" method="GET"
+      path="/config/depot-cutoffs.json"/>
+  <set-variable variableName="etag" value="#[attributes.headers.etag]"/>
+  <ee:transform>
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload update { case d at .depots[?($.id == vars.depotId)] -> d update { case .cutoff -> vars.newCutoff } }]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+  <http:request config-ref="Blob_API" method="PUT"
+      path="/config/depot-cutoffs.json">
+    <http:headers>#[{ 'x-ms-blob-type': 'BlockBlob',
+        'If-Match': vars.etag }]</http:headers>
+  </http:request>
+</until-successful>`,
+        },
+        {
+          label: 'Write with If-None-Match: *',
+          ok: false,
+          note: 'If-None-Match with * means write only when the blob does not exist yet. The blob always exists, so every write is refused with 412 and no cut-off time can ever be changed.',
+          after: `<http:request config-ref="Blob_API" method="GET"
+    path="/config/depot-cutoffs.json"/>
+<ee:transform>
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload update { case d at .depots[?($.id == vars.depotId)] -> d update { case .cutoff -> vars.newCutoff } }]]></ee:set-payload>
+  </ee:message>
+</ee:transform>
+<http:request config-ref="Blob_API" method="PUT"
+    path="/config/depot-cutoffs.json">
+  <http:headers>#[{ 'x-ms-blob-type': 'BlockBlob',
+      'If-None-Match': '*' }]</http:headers>
+</http:request>`,
+        },
+        {
+          label: 'Guard the read, the edit and the write with a lock in an object store',
+          ok: false,
+          note: 'The lock is kept by the app that owns the store. The sync runs in another app and a second worker has its own store, so none of them see the lock. A lock that is never released after a crash would also block every update.',
+          after: `<os:store key="depot-cutoffs-lock" objectStore="Lock_Store"
+    failIfPresent="true">
+  <os:value>#[now()]</os:value>
+</os:store>
+<http:request config-ref="Blob_API" method="GET"
+    path="/config/depot-cutoffs.json"/>
+<ee:transform>
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload update { case d at .depots[?($.id == vars.depotId)] -> d update { case .cutoff -> vars.newCutoff } }]]></ee:set-payload>
+  </ee:message>
+</ee:transform>
+<http:request config-ref="Blob_API" method="PUT"
+    path="/config/depot-cutoffs.json">
+  <http:headers>#[{ 'x-ms-blob-type': 'BlockBlob' }]</http:headers>
+</http:request>
+<os:remove key="depot-cutoffs-lock" objectStore="Lock_Store"/>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'cutoff-updateFlow: read config/depot-cutoffs.json, ETag 0x8DC41A0, D-114 set to 19:30'],
+      ['WARN', 'cutoff-updateFlow: Put Blob with If-Match 0x8DC41A0, 412 ConditionNotMet, plan-syncFlow wrote first'],
+      ['INFO', 'cutoff-updateFlow: read again, ETag 0x8DC41A2, D-114 set to 19:30, Put Blob with If-Match, 201 Created'],
+    ],
+    cause: 'Both flows read the whole blob, change one part and write the whole blob back with no condition. Azure accepts every write, so the one that lands last replaces the other, and the change of the first writer is lost. Both writes return 201, so no log shows an error.',
+    runbook: {
+      quick: 'Compare the blob versions, put the lost values back by hand and ask the depot managers to check their times.',
+      permanent: 'Use optimistic concurrency: keep the ETag from the read, send it in If-Match on the write, and on a 412 read the blob again, repeat the edit and write once more. Use it in every flow that edits the blob. For data that changes often, keep one blob per depot.',
+      where: ['src/main/mule/cutoff-update.xml and plan-sync.xml: the until-successful around the get, the edit and the put', 'The storage account: blob versioning on, so a lost change can be found'],
+      prevent: ['Never write a shared blob without a condition when two flows can edit it', 'Alert on a 412 count that keeps rising, which means the writers overlap too often for one blob']
+    },
+  },
 ]

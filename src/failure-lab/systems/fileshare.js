@@ -149,6 +149,84 @@ payload map (r) -> {
   <db:bulk-insert config-ref="Sales_DB">...</db:bulk-insert>
 </flow>`
 
+const STATUS_LISTENER = `<file:config name="Carrier_Share">
+  <file:connection workingDir="\${share.carrierRoot}"/>
+</file:config>
+
+<!-- the app runs on 2 workers, both run this listener -->
+<flow name="carrier-statusFlow">
+  <file:listener config-ref="Carrier_Share" directory="in"
+      moveToDirectory="archive">
+    <scheduling-strategy>
+      <fixed-frequency frequency="30000"/>
+    </scheduling-strategy>
+    <file:matcher filenamePattern="status_*.csv"/>
+  </file:listener>
+  <ee:transform doc:name="CSV to Java"/>
+  <db:bulk-insert config-ref="Tracking_DB">...</db:bulk-insert>
+</flow>`
+
+const LABEL_EXPORT = `<file:config name="Label_Share">
+  <file:connection workingDir="/mnt/labels"/>
+</file:config>
+
+<flow name="label-exportFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <cron expression="0 0 5 * * ?"/>
+    </scheduling-strategy>
+  </scheduler>
+  <db:select config-ref="Orders_DB">...</db:select>
+  <parallel-foreach maxConcurrency="64">
+    <file:write config-ref="Label_Share"
+        path="#['labels/' ++ payload.storeId ++ '/' ++ payload.shipmentId ++ '.zpl']">
+      <file:content>#[payload.labelText]</file:content>
+    </file:write>
+  </parallel-foreach>
+</flow>`
+
+const PRICE_LOCK = `<file:config name="Publish_Share">
+  <file:connection workingDir="/mnt/publish"/>
+</file:config>
+
+<flow name="price-publishFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <cron expression="0 0/20 * * * ?"/>
+    </scheduling-strategy>
+  </scheduler>
+  <file:list config-ref="Publish_Share" directory="locks"/>
+  <choice>
+    <when expression="#[sizeOf(payload filter ($.attributes.fileName == 'prices.lock')) > 0]">
+      <logger level="WARN" message="prices.lock exists, run skipped"/>
+    </when>
+    <otherwise>
+      <file:write config-ref="Publish_Share" path="locks/prices.lock">
+        <file:content>#[now()]</file:content>
+      </file:write>
+      <flow-ref name="price-buildAndWriteFlow"/>
+      <file:delete config-ref="Publish_Share" path="locks/prices.lock"/>
+    </otherwise>
+  </choice>
+</flow>`
+
+const ORDER_RELOAD = `<file:config name="Orders_Share">
+  <file:connection workingDir="\${share.ordersRoot}"/>
+</file:config>
+
+<flow name="order-intakeFlow">
+  <file:listener config-ref="Orders_Share" directory="in"
+      watermarkMode="MODIFIED_TIMESTAMP">
+    <scheduling-strategy>
+      <fixed-frequency frequency="10000"/>
+    </scheduling-strategy>
+    <file:matcher filenamePattern="order_*.xml"/>
+  </file:listener>
+  <ee:transform doc:name="XML to Java"/>
+  <db:bulk-insert config-ref="Orders_DB">INSERT INTO ORDER_LINES ...</db:bulk-insert>
+  <db:insert config-ref="Orders_DB">INSERT INTO ORDERS ...</db:insert>
+</flow>`
+
 export default [
   {
     id: 'fileshare-file-in-use',
@@ -1333,6 +1411,566 @@ payload divideBy 2000]]></ee:set-payload>
       permanent: 'Stream the file and work in batches. Set streaming=true on the csv mime type, wrap the transform and the insert in a foreach with batchSize, and keep each batch small enough for the smallest worker.',
       where: ['src/main/mule/sales-history-load.xml: outputMimeType of the file:listener, and the foreach around the transform and the bulk insert'],
       prevent: ['Test each file flow with a file ten times the size of production', 'Alert when the heap passes 80 percent for 5 minutes'],
+    },
+  },
+
+  {
+    id: 'fileshare-two-workers-poll',
+    title: 'Both workers poll the same folder and load each file twice',
+    severity: 'P2',
+    error: 'java.nio.file.NoSuchFileException: in/status_20261110_0900.csv',
+    symptom: 'Every carrier status file is loaded twice. Parcels show each tracking event two times, and one worker logs a missing file on the move.',
+    story:
+      'Bayline Carriers writes status_YYYYMMDD_HHMM.csv to the carrier file share every 30 minutes. carrier-status-intake polls the in folder every 30 seconds, loads the events into TRACKING_EVENTS and moves the file to archive. Last week the app was scaled from 1 to 2 workers for availability. Since then customers see every delivery update twice on the Brightmart order page, and 1,840 duplicate events are in the table.',
+    app: 'carrier-status-intake',
+    flow: {
+      name: 'carrier-statusFlow',
+      steps: [
+        ['src', 'File On New or Updated File', 'in/status_*.csv, every 30 s, on both workers'],
+        ['read', 'Transform Message', 'CSV to Java'],
+        ['db', 'Database Bulk insert', 'TRACKING_EVENTS'],
+        ['move', 'Post action: move', 'to archive'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'File On New or Updated File', 'in/status_*.csv, every 30 s, primary node only'],
+        ['read', 'Transform Message', 'CSV to Java'],
+        ['db', 'Database Bulk insert', 'TRACKING_EVENTS'],
+        ['move', 'Post action: move', 'to archive'],
+      ],
+    },
+    failAt: 'move',
+    metrics: [
+      { id: 'moveErrors', label: 'Move errors (file not found)', start: 22, broken: 2, patched: 0, fixed: 0 },
+      { id: 'dupes', label: 'Duplicate tracking events', start: 1840, broken: 310, patched: -520, fixed: 0 },
+      { id: 'clean', label: 'Status files loaded once', start: 0, broken: 0, patched: 0.5, fixed: 1 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'carrier-statusFlow: worker 0 picked in/status_20261110_0900.csv, 312 rows, bulk insert into TRACKING_EVENTS done'],
+        ['INFO', 'carrier-statusFlow: worker 1 picked in/status_20261110_0900.csv, 312 rows, bulk insert into TRACKING_EVENTS done'],
+        ['ERROR', 'carrier-statusFlow: worker 1 post action failed, could not move in/status_20261110_0900.csv: java.nio.file.NoSuchFileException'],
+      ],
+      broken: [
+        ['INFO', 'carrier-statusFlow: worker 0 picked in/status_{n}.csv, 298 rows, bulk insert done'],
+        ['INFO', 'carrier-statusFlow: worker 1 picked in/status_{n}.csv, 298 rows, bulk insert done'],
+        ['ERROR', 'carrier-statusFlow: worker 1 post action move failed: NoSuchFileException'],
+      ],
+      patched: [['INFO', 'carrier-statusFlow: worker 0 loaded in/status_{n}.csv once and moved it to archive']],
+      fixed: [
+        ['DEBUG', 'carrier-statusFlow: worker 1 is not the primary node, listener idle'],
+        ['INFO', 'carrier-statusFlow: worker 0 loaded in/status_{n}.csv once and moved it to archive'],
+      ],
+    },
+    evidence: [
+      { title: 'Runtime Manager, carrier-status-intake', text: 'Workers: 2 (0.2 vCore each)\nWorker 0   Running   primary\nWorker 1   Running\n(the app was scaled from 1 to 2 workers on 3 Nov)' },
+      { title: 'SELECT file_name, event_id, COUNT(*) FROM TRACKING_EVENTS GROUP BY file_name, event_id HAVING COUNT(*) > 1', text: 'FILE_NAME                  EVENT_ID     COUNT(*)\n-------------------------  -----------  --------\nstatus_20261110_0900.csv   BC-7731204          2\nstatus_20261110_0900.csv   BC-7731205          2\n...                        ...                 ...\n1840 rows' },
+      { title: 'The listener in carrier-status.xml', text: STATUS_LISTENER },
+    ],
+    quick: {
+      options: [
+        { label: 'Scale carrier-status-intake back to 1 worker and delete the second copy of each event from TRACKING_EVENTS', ok: true, note: 'One worker polls, so each file is read once and the move works. The next time someone scales the app to 2 workers for availability, both polls start again.', log: [['INFO', 'Runtime Manager: carrier-status-intake scaled from 2 workers to 1'], ['INFO', 'DELETE FROM TRACKING_EVENTS second copies: 1840 rows']] },
+        { label: 'Delete only the duplicate rows from TRACKING_EVENTS', ok: false, note: 'The table is clean for a moment. Both workers still poll, so the next status file is loaded twice again.', log: [['INFO', 'DELETE FROM TRACKING_EVENTS second copies: 1840 rows'], ['INFO', 'carrier-statusFlow: worker 1 picked in/status_20261110_0930.csv, 305 rows, bulk insert done']] },
+        { label: 'Restart both workers', ok: false, note: 'Both workers come back with the same listener. The next file is picked by both of them and loaded twice.', log: [['INFO', 'Application restarted'], ['ERROR', 'carrier-statusFlow: worker 1 post action move failed: NoSuchFileException']] },
+      ],
+      relapse: 9,
+      back: [['INFO', 'Runtime Manager: carrier-status-intake scaled to 2 workers, HA policy'], ['ERROR', 'carrier-statusFlow: worker 1 post action move failed: NoSuchFileException']],
+    },
+    permanent: {
+      file: 'src/main/mule/carrier-status.xml',
+      where: 'Anypoint Studio: the File listener of carrier-statusFlow, the primaryNodeOnly setting',
+      lang: 'xml',
+      before: STATUS_LISTENER,
+      options: [
+        {
+          label: 'Set primaryNodeOnly="true" on the File listener',
+          ok: true,
+          note: 'The listener is polled by one worker only, the primary node. The second worker stays ready, and takes over as primary if the first one stops. Scaling the app up or down no longer changes how many times a file is read.',
+          after: `<flow name="carrier-statusFlow">
+  <file:listener config-ref="Carrier_Share" directory="in"
+      moveToDirectory="archive" primaryNodeOnly="true">
+    <scheduling-strategy>
+      <fixed-frequency frequency="30000"/>
+    </scheduling-strategy>
+    <file:matcher filenamePattern="status_*.csv"/>
+  </file:listener>
+  <ee:transform doc:name="CSV to Java"/>
+  <db:bulk-insert config-ref="Tracking_DB">...</db:bulk-insert>
+</flow>`,
+        },
+        {
+          label: 'Add an Idempotent Message Validator on the file name after the listener',
+          ok: false,
+          note: 'The default store of the validator is kept on each worker. Worker 0 does not see what worker 1 has seen, so both pass the same file name. The move error stays too.',
+          after: `<flow name="carrier-statusFlow">
+  <file:listener config-ref="Carrier_Share" directory="in"
+      moveToDirectory="archive">
+    <scheduling-strategy>
+      <fixed-frequency frequency="30000"/>
+    </scheduling-strategy>
+    <file:matcher filenamePattern="status_*.csv"/>
+  </file:listener>
+  <idempotent-message-validator idExpression="#[attributes.fileName]"/>
+  <ee:transform doc:name="CSV to Java"/>
+  <db:bulk-insert config-ref="Tracking_DB">...</db:bulk-insert>
+</flow>`,
+        },
+        {
+          label: 'Poll every 45 seconds on worker 1 and every 30 seconds on worker 0',
+          ok: false,
+          note: 'The two polls still overlap, because a file written at the wrong second is seen by both within one cycle. A different frequency only moves the collisions, and a property per worker is hard to keep right.',
+          after: `<file:listener config-ref="Carrier_Share" directory="in"
+    moveToDirectory="archive">
+  <scheduling-strategy>
+    <fixed-frequency frequency="\${poll.frequencyMs}"/>
+  </scheduling-strategy>
+  <file:matcher filenamePattern="status_*.csv"/>
+</file:listener>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'Bayline Carriers: status_20261110_1000.csv written to in, 330 rows'],
+      ['DEBUG', 'carrier-statusFlow: worker 1 is not the primary node, listener idle'],
+      ['INFO', 'carrier-statusFlow: worker 0 picked in/status_20261110_1000.csv, 330 rows, bulk insert done'],
+      ['INFO', 'carrier-statusFlow: in/status_20261110_1000.csv moved to archive, 0 duplicate events'],
+    ],
+    cause: 'The File listener polls on every worker unless it is told to run on one. With 2 workers both of them list the in folder, both find the same file, and both load it before one of them moves it. The loser of the race fails on the move with a missing file, and the table has every event twice.',
+    runbook: {
+      quick: 'Run the app on one worker and remove the second copy of each event, until the listener is limited to the primary node.',
+      permanent: 'Set primaryNodeOnly="true" on every polling source (File, SFTP, Database listeners) that must run once, so extra workers add availability and not duplicates.',
+      where: ['src/main/mule/carrier-status.xml: the file:listener of carrier-statusFlow'],
+      prevent: ['Check every polling source when the worker count goes above 1', 'Add a unique key on EVENT_ID so a second load fails loudly'],
+    },
+  },
+
+  {
+    id: 'fileshare-iops-throttle',
+    title: 'Writing 38,000 label files at once is throttled by the share',
+    severity: 'P2',
+    error: 'org.mule.runtime.api.exception.MuleRuntimeException: Error writing file: java.io.IOException: The semaphore timeout period has expired',
+    symptom: 'The morning label export writes about 70 percent of its files and then every write times out. Stores print labels late or from yesterday.',
+    story:
+      'Every morning at 05:00 label-export reads the shipments of the day from ORDERS_DB and writes one small zpl file per shipment to the label file share, 38,000 files for 120 stores. It writes 64 files at a time with a parallel For Each. Stores pick up their folder at 06:00. Since the Black Friday volume started the export fails around the 27,000th file, and the share shows its transaction limit being hit.',
+    app: 'label-export',
+    flow: {
+      name: 'label-exportFlow',
+      steps: [
+        ['src', 'Scheduler', 'daily at 05:00'],
+        ['db', 'Database Select', 'shipments of the day, 38,000 rows'],
+        ['par', 'Parallel For Each', '64 at a time'],
+        ['write', 'File Write', 'labels/store/shipment.zpl, one file each'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Scheduler', 'daily at 05:00'],
+        ['db', 'Database Select', 'shipments of the day, 38,000 rows'],
+        ['group', 'Transform Message', 'one zpl text per store, 120 groups'],
+        ['each', 'For Each', 'one store at a time'],
+        ['write', 'File Write', 'labels/store/labels_yyyyMMdd.zpl, one file per store'],
+      ],
+    },
+    failAt: 'write',
+    metrics: [
+      { id: 'failed', label: 'Label writes failed', start: 11000, broken: 900, patched: -1400, fixed: -2000 },
+      { id: 'opsRate', label: 'Share operations per second', start: 2300, broken: 100, patched: -300, fixed: -400 },
+      { id: 'delivered', label: 'Stores with today labels (of 120)', start: 79, broken: 0, patched: 5, fixed: 12 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'label-exportFlow: 38000 shipments read, writing 64 at a time'],
+        ['ERROR', 'label-exportFlow: file write failed for labels/S0412/SH884213.zpl: java.io.IOException: The semaphore timeout period has expired'],
+      ],
+      broken: [
+        ['ERROR', 'label-exportFlow: file write failed for labels/S{n}/SH{n}.zpl: The semaphore timeout period has expired'],
+        ['WARN', 'Store S{n}: label folder for 2026-11-27 is empty at 06:00'],
+      ],
+      patched: [['INFO', 'label-exportFlow: labels for store S{n} written']],
+      fixed: [['INFO', 'label-exportFlow: store S{n} written, 1 file, 316 labels, share at 41 operations per second']],
+    },
+    evidence: [
+      { title: 'Azure Monitor, file share metrics, 05:00 to 05:20', text: 'Transactions per second   2,300   (share limit 1,000)\nSuccess E2E latency       from 8 ms to 31,000 ms\nResponse type             ClientThrottlingError  11,204' },
+      { title: 'Files in labels after the run', text: 'labels/S0001 ... S0089   complete\nlabels/S0090 ... S0120   empty or partial\n26,914 of 38,000 files written' },
+      { title: 'The flow in label-export.xml', text: LABEL_EXPORT },
+    ],
+    quick: {
+      options: [
+        { label: 'Run the export again by hand at 07:00 for the 31 stores with empty folders', ok: true, note: 'Outside the busy hour the share has room, and the missing stores get their labels. The next peak day the 05:00 run is throttled in the same way.', log: [['INFO', 'Scheduler: label-exportFlow started by hand for stores S0090 to S0120'], ['INFO', 'label-exportFlow: 11086 labels written for 31 stores']] },
+        { label: 'Restart label-export', ok: false, note: 'The restart does not run the export again, and the stores still have empty folders. When it runs, it makes 64 writes at a time as before.', log: [['INFO', 'Application restarted'], ['WARN', 'Store S0090: label folder for 2026-11-27 is empty']] },
+        { label: 'Retry the failed files with Until Successful, 5 times', ok: false, note: 'Every retry is another operation on a share that is already over its limit. The retries add load, more writes time out, and the export takes hours.', log: [['ERROR', 'label-exportFlow: file write failed after 5 retries for labels/S0412/SH884213.zpl'], ['WARN', 'Azure Monitor: ClientThrottlingError 18,300']] },
+      ],
+      relapse: 9,
+      back: [['INFO', 'label-exportFlow: 38400 shipments read, writing 64 at a time'], ['ERROR', 'label-exportFlow: file write failed: The semaphore timeout period has expired']],
+    },
+    permanent: {
+      file: 'src/main/mule/label-export.xml',
+      where: 'Anypoint Studio: label-exportFlow, the Parallel For Each and File Write',
+      lang: 'xml',
+      before: LABEL_EXPORT,
+      options: [
+        {
+          label: 'Group the shipments by store and write one file per store, one store at a time',
+          ok: true,
+          note: 'The share gets 120 writes in place of 38,000, and each write is a bigger file. The load is far below the limit and the export stays steady when volume doubles. Stores read a single labels file for the day.',
+          after: `<flow name="label-exportFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <cron expression="0 0 5 * * ?"/>
+    </scheduling-strategy>
+  </scheduler>
+  <db:select config-ref="Orders_DB">...</db:select>
+  <ee:transform doc:name="One zpl text per store">
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+payload groupBy $.storeId pluck (rows, storeId) -> {
+  storeId: storeId,
+  zpl: rows map $.labelText joinBy "\\n"
+}]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+  <foreach>
+    <file:write config-ref="Label_Share"
+        path="#['labels/' ++ payload.storeId ++ '/labels_' ++ (now() as String {format: 'yyyyMMdd'}) ++ '.zpl']">
+      <file:content>#[payload.zpl]</file:content>
+    </file:write>
+  </foreach>
+</flow>`,
+        },
+        {
+          label: 'Lower maxConcurrency from 64 to 16',
+          ok: false,
+          note: 'Fewer writes at a time slow the export, and the number of operations is the same. Each small file still costs a create, a write and a close, 38,000 times, so the export runs into the limit later in the hour.',
+          after: `<parallel-foreach maxConcurrency="16">
+  <file:write config-ref="Label_Share"
+      path="#['labels/' ++ payload.storeId ++ '/' ++ payload.shipmentId ++ '.zpl']">
+    <file:content>#[payload.labelText]</file:content>
+  </file:write>
+</parallel-foreach>`,
+        },
+        {
+          label: 'Wrap the File Write in Until Successful with 10 retries and 5 seconds between them',
+          ok: false,
+          note: 'A retry against a throttled share is one more operation on the same share. The export gets slower and the stores still wait. The cause is the number of files, and a retry does not change it.',
+          after: `<parallel-foreach maxConcurrency="64">
+  <until-successful maxRetries="10" millisBetweenRetries="5000">
+    <file:write config-ref="Label_Share"
+        path="#['labels/' ++ payload.storeId ++ '/' ++ payload.shipmentId ++ '.zpl']">
+      <file:content>#[payload.labelText]</file:content>
+    </file:write>
+  </until-successful>
+</parallel-foreach>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'label-exportFlow: 41200 shipments read, 120 stores'],
+      ['INFO', 'label-exportFlow: store S0001 written, 1 file, 342 labels, share at 38 operations per second'],
+      ['INFO', 'label-exportFlow: store S0120 written, 1 file, 301 labels, share at 41 operations per second'],
+      ['INFO', 'label-exportFlow: 120 files written, 0 failed, done in 9 s'],
+    ],
+    cause: 'The flow writes one small file per shipment, 38,000 files, with 64 at a time. Each file is several operations on the share (create, write, close, set attributes). That is far more than the 1,000 operations per second a share allows, so the share answers with throttling errors and the writes time out. A retry or a higher timeout only adds more operations.',
+    runbook: {
+      quick: 'Run the export again outside the peak minutes for the stores that are empty. Do not retry from inside the flow.',
+      permanent: 'Cut the number of operations: group the records and write one file per store, in a sequential For Each. Keep the writes well under the share limit and leave room for growth.',
+      where: ['src/main/mule/label-export.xml: the Transform Message, the For Each and the file:write of label-exportFlow'],
+      prevent: ['Alert on ClientThrottlingError above 0 on the share', 'Load test a month end day (2 times the volume) before it happens'],
+    },
+  },
+
+  {
+    id: 'fileshare-stale-lock',
+    title: 'A lock file left by a crashed run stops every later run',
+    severity: 'P2',
+    error: 'APP:LOCKED: prices.lock exists since 2026-11-06T04:31:07Z, run skipped',
+    symptom: 'Price files stop being published. The app is up and the scheduler fires every 20 minutes, but every run logs a warning and ends. Stores show prices from Friday.',
+    story:
+      'price-publish builds the store price files every 20 minutes. To stop two runs from writing at the same time it writes locks/prices.lock to the publish file share at the start and deletes it at the end. On Friday at 04:31 the worker ran out of memory in the middle of a run and restarted, so the delete never happened. Every run since then finds the lock and skips. Nobody saw it until Monday, when stores asked why the weekend prices were not on the tills.',
+    app: 'price-publish',
+    flow: {
+      name: 'price-publishFlow',
+      steps: [
+        ['src', 'Scheduler', 'every 20 minutes'],
+        ['list', 'File List', 'locks'],
+        ['check', 'Choice', 'prices.lock present, skip the run'],
+        ['write', 'File Write', 'locks/prices.lock, then build and write the files'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Scheduler', 'every 20 minutes'],
+        ['lock', 'Object Store Contains', 'prices-publish, entries expire after 3 hours'],
+        ['check', 'Choice', 'lock held, skip the run'],
+        ['write', 'Object Store Store', 'prices-publish, then build and write the files'],
+        ['free', 'Object Store Remove', 'on success and on error'],
+      ],
+    },
+    failAt: 'check',
+    metrics: [
+      { id: 'skipped', label: 'Runs skipped by the lock', start: 310, broken: 1, patched: 0, fixed: 0 },
+      { id: 'age', label: 'Hours since prices were published', start: 68, broken: 2, patched: -30, fixed: -68 },
+      { id: 'published', label: 'Price files published', start: 0, broken: 0, patched: 0.5, fixed: 1 },
+    ],
+    logs: {
+      start: [
+        ['WARN', 'price-publishFlow: locks/prices.lock exists since 2026-11-06T04:31:07Z, run skipped'],
+        ['ERROR', 'APP:LOCKED: prices.lock exists since 2026-11-06T04:31:07Z, run skipped'],
+      ],
+      broken: [['WARN', 'price-publishFlow: locks/prices.lock exists, run {n} skipped, last publish 68 hours ago']],
+      patched: [['INFO', 'price-publishFlow: prices for 118 stores published, lock removed']],
+      fixed: [
+        ['INFO', 'price-publishFlow: lock prices-publish set, building 118 store files'],
+        ['INFO', 'price-publishFlow: prices for 118 stores published, lock removed'],
+      ],
+    },
+    evidence: [
+      { title: 'ls -l locks', text: '-rw-r--r--  1 mule  mule  27  Nov  6 04:31  prices.lock\n(today is Monday 9 Nov, the lock is 3 days old)' },
+      { title: 'Mule runtime log, Friday 04:31', text: 'java.lang.OutOfMemoryError: Java heap space\nApplication price-publish stopped by the runtime, restarting' },
+      { title: 'The flow in price-publish.xml', text: PRICE_LOCK },
+    ],
+    quick: {
+      options: [
+        { label: 'Check that no run is active, delete locks/prices.lock and start a run by hand', ok: true, note: 'The next run finds no lock and publishes at once. A crash in the middle of a run leaves a new lock behind and everything stops again.', log: [['INFO', 'PS> Remove-Item locks\\prices.lock'], ['INFO', 'price-publishFlow: lock set, building 118 store files'], ['INFO', 'price-publishFlow: prices for 118 stores published']] },
+        { label: 'Restart price-publish', ok: false, note: 'The lock is a file on the share. The restart does not touch it, so the first run after the restart sees it and skips.', log: [['INFO', 'Application restarted'], ['WARN', 'price-publishFlow: locks/prices.lock exists, run skipped']] },
+        { label: 'Change the scheduler to every 5 minutes so it recovers faster', ok: false, note: 'The runs only skip more often. The lock is still there and no price file is built.', log: [['INFO', 'Scheduler: price-publishFlow now every 5 minutes'], ['WARN', 'price-publishFlow: locks/prices.lock exists, run skipped']] },
+      ],
+      relapse: 9,
+      back: [['ERROR', 'Mule runtime: java.lang.OutOfMemoryError in price-publishFlow, restarting'], ['WARN', 'price-publishFlow: locks/prices.lock exists, run skipped']],
+    },
+    permanent: {
+      file: 'src/main/mule/price-publish.xml',
+      where: 'Anypoint Studio: price-publishFlow, replace the lock file steps with an Object Store lock',
+      lang: 'xml',
+      before: PRICE_LOCK,
+      options: [
+        {
+          label: 'Hold the lock in an Object Store entry with a time to live, and remove it on success and on error',
+          ok: true,
+          note: 'A normal run takes 25 minutes and the entry lives 3 hours. A crash cannot clear the entry, but it expires on its own and the next run goes ahead. No one has to find a file on the share.',
+          after: `<os:object-store name="Publish_Locks" persistent="true"
+    entryTtl="\${lock.ttlMinutes}" entryTtlUnit="MINUTES"/>
+
+<flow name="price-publishFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <cron expression="0 0/20 * * * ?"/>
+    </scheduling-strategy>
+  </scheduler>
+  <os:contains key="prices-publish" objectStore="Publish_Locks" target="locked"/>
+  <choice>
+    <when expression="#[vars.locked]">
+      <logger level="WARN" message="prices-publish lock held, run skipped"/>
+    </when>
+    <otherwise>
+      <os:store key="prices-publish" objectStore="Publish_Locks">
+        <os:value>#[now()]</os:value>
+      </os:store>
+      <flow-ref name="price-buildAndWriteFlow"/>
+      <os:remove key="prices-publish" objectStore="Publish_Locks"/>
+    </otherwise>
+  </choice>
+  <error-handler>
+    <on-error-propagate>
+      <os:remove key="prices-publish" objectStore="Publish_Locks"/>
+    </on-error-propagate>
+  </error-handler>
+</flow>`,
+        },
+        {
+          label: 'Delete locks/prices.lock in a flow that runs when the app starts',
+          ok: false,
+          note: 'Every start removes the lock, also when another worker is in the middle of a run during a rolling deploy. Two runs then write the same files. A crash without a restart of the app still leaves the lock.',
+          after: `<flow name="price-lock-cleanupFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <fixed-frequency frequency="86400000" startDelay="0"/>
+    </scheduling-strategy>
+  </scheduler>
+  <file:delete config-ref="Publish_Share" path="locks/prices.lock"/>
+</flow>
+
+<flow name="price-publishFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <cron expression="0 0/20 * * * ?"/>
+    </scheduling-strategy>
+  </scheduler>
+  <file:list config-ref="Publish_Share" directory="locks"/>
+  <!-- same lock file steps as before -->
+</flow>`,
+        },
+        {
+          label: 'Ignore a lock file that is older than 60 minutes',
+          ok: false,
+          note: 'The lock file is written once and its time never changes. Month end runs take 95 minutes, so a live run is judged stale and a second run starts on top of it. The rule also trusts the clock of the share.',
+          after: `<file:list config-ref="Publish_Share" directory="locks"/>
+<choice>
+  <when expression="#[sizeOf(payload filter ($.attributes.fileName == 'prices.lock'
+      and (now() - $.attributes.lastModifiedTime) < |PT60M|)) > 0]">
+    <logger level="WARN" message="prices.lock is fresh, run skipped"/>
+  </when>
+  <otherwise>
+    <file:write config-ref="Publish_Share" path="locks/prices.lock">
+      <file:content>#[now()]</file:content>
+    </file:write>
+    <flow-ref name="price-buildAndWriteFlow"/>
+    <file:delete config-ref="Publish_Share" path="locks/prices.lock"/>
+  </otherwise>
+</choice>`,
+        },
+      ],
+    },
+    retest: [
+      ['ERROR', 'Mule runtime: java.lang.OutOfMemoryError in price-publishFlow, restarting'],
+      ['INFO', 'price-publishFlow: lock prices-publish still held, run skipped'],
+      ['INFO', 'Object Store: entry prices-publish expired after 180 minutes'],
+      ['INFO', 'price-publishFlow: lock set, prices for 118 stores published, lock removed'],
+    ],
+    cause: 'The lock is a file that the flow writes at the start and deletes at the end. A crash between the two leaves the file on the share with nobody to remove it. Every later run sees the file, takes the safe road and skips, and only a warning is logged. The lock has no time limit, so one crash stops publishing until a person finds it.',
+    runbook: {
+      quick: 'Make sure no run is active, delete the lock and start a run by hand. Then check how long prices were stale.',
+      permanent: 'Keep the lock in an Object Store with an entry TTL longer than the longest normal run, release it on success and on error, and alert when the lock blocks more than 2 runs in a row.',
+      where: ['src/main/mule/price-publish.xml: the lock steps and the error handler of price-publishFlow', 'src/main/resources: the lock.ttlMinutes property'],
+      prevent: ['Alert when no price file was published for 1 hour', 'Never keep a lock as a file without a time limit'],
+    },
+  },
+
+  {
+    id: 'fileshare-snapshot-restore-reload',
+    title: 'A restore from a share snapshot loads 4,312 old orders again',
+    severity: 'P1',
+    error: 'java.sql.SQLIntegrityConstraintViolationException: ORA-00001: unique constraint (BRIGHT.UX_ORDERS_ORDER_NO) violated',
+    symptom: 'After the share was restored, thousands of old order files fail with a unique key error, and the order lines of those orders are in the database twice.',
+    story:
+      'A person at Brightmart removed the order folder on the file share by mistake. IT restored it from a share snapshot at 14:05 by copying the files back, and every copied file got a modified time of 14:05. order-share-intake uses a watermark on the modified time, so it saw 4,312 new files and loaded all of them again. ORDERS has a unique key on ORDER_NO, so the header insert fails. ORDER_LINES has no such key, and the lines were inserted before the header, so each order now has its lines twice.',
+    app: 'order-share-intake',
+    flow: {
+      name: 'order-intakeFlow',
+      steps: [
+        ['src', 'File On New or Updated File', 'in/order_*.xml, every 10 s, watermark on modified time'],
+        ['read', 'Transform Message', 'XML to Java'],
+        ['lines', 'Database Bulk insert', 'ORDER_LINES, no unique key'],
+        ['hdr', 'Database Insert', 'ORDERS, unique key on ORDER_NO'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'File On New or Updated File', 'in/order_*.xml, every 10 s, watermark on modified time'],
+        ['read', 'Transform Message', 'XML to Java'],
+        ['idem', 'Idempotent Message Validator', 'orderNo, persistent store, 30 days'],
+        ['lines', 'Database Bulk insert', 'ORDER_LINES'],
+        ['hdr', 'Database Insert', 'ORDERS'],
+      ],
+    },
+    failAt: 'hdr',
+    metrics: [
+      { id: 'dupLines', label: 'Order lines loaded twice', start: 9800, broken: 1400, patched: -2600, fixed: 0 },
+      { id: 'errors', label: 'Orders failed on the unique key', start: 640, broken: 90, patched: -150, fixed: 0 },
+      { id: 'clean', label: 'Order files loaded once', start: 0, broken: 0, patched: 0.5, fixed: 1 },
+    ],
+    logs: {
+      start: [
+        ['INFO', 'order-intakeFlow: 4312 files newer than the watermark, loading order_*.xml'],
+        ['ERROR', 'order-intakeFlow: order_88213045.xml failed: ORA-00001: unique constraint (BRIGHT.UX_ORDERS_ORDER_NO) violated'],
+      ],
+      broken: [
+        ['INFO', 'order-intakeFlow: order_{n}.xml, 3 lines inserted into ORDER_LINES'],
+        ['ERROR', 'order-intakeFlow: order_{n}.xml failed: ORA-00001: unique constraint (BRIGHT.UX_ORDERS_ORDER_NO) violated'],
+      ],
+      patched: [['INFO', 'order-intakeFlow: order_{n}.xml loaded once, 3 lines']],
+      fixed: [
+        ['INFO', 'order-intakeFlow: order_{n}.xml already loaded, skipped by the idempotent validator'],
+      ],
+    },
+    evidence: [
+      { title: 'Get-ChildItem in | Sort LastWriteTime | Select -First 3', text: 'Name                  LastWriteTime\norder_88208811.xml    2026-11-06 14:05:12\norder_88208812.xml    2026-11-06 14:05:12\norder_88208813.xml    2026-11-06 14:05:12\n(the orders were created from 1 Sep to 5 Nov, the restore copied them at 14:05)' },
+      { title: 'SELECT order_no, COUNT(*) FROM ORDER_LINES GROUP BY order_no, line_no HAVING COUNT(*) > 1', text: 'ORDER_NO    LINE_NO   COUNT(*)\n----------  --------  --------\n88208811           1         2\n88208811           2         2\n...                ...       ...\n9800 rows' },
+      { title: 'The flow in order-intake.xml', text: ORDER_RELOAD },
+    ],
+    quick: {
+      options: [
+        { label: 'Stop the flow, delete the second copy of the order lines loaded after 14:05, then start the flow', ok: true, note: 'The listener has already moved its watermark past 14:05, so the restored files are not read again and the lines are right. The next restore or copy that touches the files repeats the problem.', log: [['INFO', 'Runtime Manager: flow order-intakeFlow stopped'], ['INFO', 'DELETE FROM ORDER_LINES second copies loaded after 14:05: 9800 rows'], ['INFO', 'Runtime Manager: flow order-intakeFlow started']] },
+        { label: 'Delete the files in the in folder so nothing is read again', ok: false, note: 'The orders that are real and new during the restore are deleted as well, and the doubled lines stay in the database.', log: [['WARN', 'Warehouse system: orders 88213101 to 88213140 are missing from the pick queue']] },
+        { label: 'Restart order-share-intake', ok: false, note: 'The watermark is kept in a persistent store, and the files that are not yet loaded are loaded again in the same way. The unique key error stays.', log: [['INFO', 'Application restarted'], ['ERROR', 'order-intakeFlow: order_88213046.xml failed: ORA-00001: unique constraint violated']] },
+      ],
+      relapse: 9,
+      back: [['INFO', 'Share: snapshot restore of in from 2026-11-06 completed, 112 files copied'], ['ERROR', 'order-intakeFlow: order_88213046.xml failed: ORA-00001: unique constraint (BRIGHT.UX_ORDERS_ORDER_NO) violated']],
+    },
+    permanent: {
+      file: 'src/main/mule/order-intake.xml',
+      where: 'Anypoint Studio: order-intakeFlow, add an Idempotent Message Validator after the Transform Message',
+      lang: 'xml',
+      before: ORDER_RELOAD,
+      options: [
+        {
+          label: 'Add an Idempotent Message Validator on the order number with a persistent Object Store and a 30 day TTL',
+          ok: true,
+          note: 'The order number is the business key, so a file that is copied again carries a number the flow has seen and is skipped before any insert. File times do not matter any more. A restore, a copy or a touched file can no longer load an order twice.',
+          after: `<os:object-store name="Order_Ids" persistent="true"
+    entryTtl="30" entryTtlUnit="DAYS"/>
+
+<flow name="order-intakeFlow">
+  <file:listener config-ref="Orders_Share" directory="in"
+      watermarkMode="MODIFIED_TIMESTAMP">
+    <scheduling-strategy>
+      <fixed-frequency frequency="10000"/>
+    </scheduling-strategy>
+    <file:matcher filenamePattern="order_*.xml"/>
+  </file:listener>
+  <ee:transform doc:name="XML to Java"/>
+  <idempotent-message-validator idExpression="#[payload.orderNo]"
+      objectStore="Order_Ids"/>
+  <db:bulk-insert config-ref="Orders_DB">INSERT INTO ORDER_LINES ...</db:bulk-insert>
+  <db:insert config-ref="Orders_DB">INSERT INTO ORDERS ...</db:insert>
+  <error-handler>
+    <on-error-continue type="VALIDATION:DUPLICATE_MESSAGE">
+      <logger level="INFO" message="order already loaded, skipped"/>
+    </on-error-continue>
+  </error-handler>
+</flow>`,
+        },
+        {
+          label: 'Change watermarkMode to CREATED_TIMESTAMP',
+          ok: false,
+          note: 'A copy back from a snapshot sets a new creation time as well, so the 4,312 files are new again. It also stops the flow from seeing an order file that is updated in place.',
+          after: `<file:listener config-ref="Orders_Share" directory="in"
+    watermarkMode="CREATED_TIMESTAMP">
+  <scheduling-strategy>
+    <fixed-frequency frequency="10000"/>
+  </scheduling-strategy>
+  <file:matcher filenamePattern="order_*.xml"/>
+</file:listener>`,
+        },
+        {
+          label: 'Put both inserts in one transaction',
+          ok: false,
+          note: 'The failed header insert now rolls back the lines, so the lines are not doubled. The 4,312 files still all fail and page the team, and the flow cannot tell a copied file from an order that was changed on purpose.',
+          after: `<file:listener config-ref="Orders_Share" directory="in"
+    watermarkMode="MODIFIED_TIMESTAMP">
+  <scheduling-strategy>
+    <fixed-frequency frequency="10000"/>
+  </scheduling-strategy>
+  <file:matcher filenamePattern="order_*.xml"/>
+</file:listener>
+<ee:transform doc:name="XML to Java"/>
+<try transactionalAction="ALWAYS_BEGIN">
+  <db:bulk-insert config-ref="Orders_DB">INSERT INTO ORDER_LINES ...</db:bulk-insert>
+  <db:insert config-ref="Orders_DB">INSERT INTO ORDERS ...</db:insert>
+</try>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'Share: snapshot restore of in from 2026-11-12 completed, 640 files copied'],
+      ['INFO', 'order-intakeFlow: 640 files newer than the watermark'],
+      ['INFO', 'order-intakeFlow: order_88101207.xml already loaded, skipped by the idempotent validator'],
+      ['INFO', 'order-intakeFlow: 640 files read, 0 loaded, 640 skipped, ORDER_LINES unchanged'],
+    ],
+    cause: 'The watermark is the modified time of the file, and a copy from a snapshot sets a new modified time on every file. All 4,312 old orders looked new. The flow had no check on the order number, so the lines went into a table with no unique key before the header insert failed on its unique key. The data was only half protected.',
+    runbook: {
+      quick: 'Stop the flow, delete the second copy of the lines loaded after the restore, and start the flow again.',
+      permanent: 'Add an Idempotent Message Validator on the business key (the order number) with a persistent Object Store and a TTL longer than the longest copy of files you expect.',
+      where: ['src/main/mule/order-intake.xml: the validator and the os:object-store before the inserts of order-intakeFlow'],
+      prevent: ['Put a unique key on ORDER_LINES (ORDER_NO, LINE_NO)', 'Tell the share owners to move files back with preserved times, or to announce a restore first'],
     },
   },
 ]

@@ -1138,4 +1138,501 @@ resource euLabel 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules@202
       prevent: ['Alert on a resubmit count above 3', 'Never resubmit automatically a failure that is caused by the data of the message']
     },
   },
+
+  {
+    id: 'servicebus-listener-stays-down',
+    title: 'The listener stops after a network drop and never comes back',
+    severity: 'P1',
+    error: 'com.azure.core.amqp.exception.AmqpException: The link \'G4:88213:orders-sb\' is force detached. Code: publisher(link88213). Details: AmqpMessagePublisher.IdleTimerExpired: Idle timeout: 00:10:00.',
+    symptom: 'The app shows as running and the logs are quiet, but no order is read. The queue grows all night.',
+    story:
+      'Brightmart sends orders to the queue orders. orders-sb-consumer reads them with a Message Listener. At 02:10 a firewall dropped idle connections to the namespace and the AMQP link was detached. The connector logged one error and never opened a new link, because the connection has no reconnection strategy. The worker stayed green in Runtime Manager while 4,200 orders waited until the morning.',
+    app: 'orders-sb-consumer',
+    flow: {
+      name: 'orders-sbFlow',
+      steps: [
+        ['src', 'Azure Service Bus Message Listener', 'queue orders, no reconnection strategy'],
+        ['map', 'Transform Message', 'order to ERP'],
+        ['erp', 'HTTP Request', 'POST /erp/orders'],
+      ],
+      handler: ['On Error Propagate', 'ANY: abandon'],
+    },
+    failAt: 'src',
+    metrics: [
+      { id: 'backlog', label: 'Orders waiting in the queue', start: 4200, broken: 60, patched: -900, fixed: -900 },
+      { id: 'age', label: 'Minutes since the last order was read', start: 380, broken: 1, patched: -80, fixed: -80 },
+    ],
+    logs: {
+      start: [['ERROR', 'orders-sbFlow: AmqpException link force detached, IdleTimerExpired, no new link opened']],
+      broken: [
+        ['ERROR', 'orders-sbFlow: AmqpException link force detached, IdleTimerExpired'],
+        ['WARN', 'orders-sbFlow: listener has received 0 messages for 30 minutes, queue orders has {n} active messages'],
+      ],
+      patched: [['INFO', 'orders-sbFlow: listener started, order PW-{n} created and completed']],
+      fixed: [['INFO', 'orders-sbFlow: order PW-{n} created and completed']],
+    },
+    evidence: [
+      { title: 'Azure portal: queue orders, metrics', text: 'Active messages: 4,213 (growing since 02:10)\nIncoming messages: 61 per minute\nOutgoing messages: 0 per minute since 02:10' },
+      { title: 'The connection in orders-sb.xml', text: '<azure-service-bus-messaging:connection\n    connectionString="${sb.connectionString}"/>\n<!-- no reconnection element -->' },
+      { title: 'Runtime Manager', text: 'Application status: Running\nWorker CPU: 1%\nLast log line: 02:10:07' },
+    ],
+    quick: {
+      options: [
+        { label: 'Restart orders-sb-consumer so the listener opens a new link', ok: true, note: 'The listener reads again and the backlog drains. The next dropped link detaches it in the same way.', log: [['INFO', 'Runtime Manager: orders-sb-consumer restarted'], ['INFO', 'orders-sbFlow: listener started, reading orders']] },
+        { label: 'Purge the queue orders to clear the backlog', ok: false, note: 'The 4,200 orders are deleted and never reach the ERP. The listener is still detached.' },
+        { label: 'Scale the worker to 2 vCores', ok: false, note: 'The worker is at 1 percent CPU. More power does not open a new link.' },
+      ],
+      relapse: 10,
+      back: [['ERROR', 'orders-sbFlow: AmqpException link force detached, IdleTimerExpired'], ['WARN', 'The listener is detached again and nothing is read.']],
+    },
+    permanent: {
+      file: 'src/main/mule/orders-sb.xml',
+      where: 'Anypoint Studio: the Service Bus connection of orders-sb-consumer',
+      lang: 'xml',
+      before: `<azure-service-bus-messaging:config name="Service_Bus">
+  <azure-service-bus-messaging:connection
+      connectionString="\${sb.connectionString}"/>
+</azure-service-bus-messaging:config>`,
+      options: [
+        {
+          label: 'Add a reconnection strategy that reconnects for ever every 5 seconds',
+          ok: true,
+          note: 'When the link is detached the connector now tries again every 5 seconds until it works, and the listener starts reading again by itself. The retry never gives up, so a long outage is covered too.',
+          after: `<azure-service-bus-messaging:config name="Service_Bus">
+  <azure-service-bus-messaging:connection
+      connectionString="\${sb.connectionString}">
+    <reconnection>
+      <reconnect-forever frequency="5000"/>
+    </reconnection>
+  </azure-service-bus-messaging:connection>
+</azure-service-bus-messaging:config>`,
+        },
+        {
+          label: 'Reconnect 3 times, 5 seconds apart',
+          ok: false,
+          note: 'A short blip is covered, but a firewall or namespace problem that lasts a minute uses up the 3 tries and the listener stays down again.',
+          after: `<azure-service-bus-messaging:config name="Service_Bus">
+  <azure-service-bus-messaging:connection
+      connectionString="\${sb.connectionString}">
+    <reconnection>
+      <reconnect count="3" frequency="5000"/>
+    </reconnection>
+  </azure-service-bus-messaging:connection>
+</azure-service-bus-messaging:config>`,
+        },
+        {
+          label: 'Add a reconnection strategy to the ERP HTTP request configuration',
+          ok: false,
+          note: 'The ERP call was never the problem. The detached link belongs to the Service Bus connection, which still has no strategy.',
+          after: `<http:request-config name="ERP_Request">
+  <http:request-connection host="erp.example.com" port="443" protocol="HTTPS">
+    <reconnection>
+      <reconnect-forever frequency="5000"/>
+    </reconnection>
+  </http:request-connection>
+</http:request-config>`,
+        },
+      ],
+    },
+    retest: [
+      ['ERROR', 'orders-sbFlow: AmqpException link force detached, IdleTimerExpired'],
+      ['INFO', 'orders-sbFlow: reconnecting to namespace, try 2, next try in 5 s'],
+      ['INFO', 'orders-sbFlow: listener reconnected, order PW-{n} created and completed'],
+    ],
+    cause: 'A firewall dropped the idle AMQP link. The connection had no reconnection strategy, so the connector logged the error once and never opened a new link. The app stayed Running with a listener that read nothing.',
+    runbook: {
+      quick: 'Restart the app so the listener opens a new link, and watch the backlog drain.',
+      permanent: 'Give every Service Bus connection a reconnection strategy that never gives up (reconnect-forever with a short frequency), and alert on a queue that has active messages and no outgoing messages.',
+      where: ['src/main/mule/orders-sb.xml: the reconnection element of the Service Bus connection'],
+      prevent: ['Alert when the outgoing message rate is 0 for 10 minutes while active messages are above 0', 'Test a dropped link in a lower environment before a go live']
+    },
+  },
+
+  {
+    id: 'servicebus-batch-send-too-big',
+    title: 'The nightly price batch is refused as too big',
+    severity: 'P2',
+    error: 'MessageSizeExceededException: The size of the batch (3,640,100 bytes) exceeds the maximum message size allowed on the link (262144 bytes).',
+    symptom: 'The nightly price update sends nothing. Tests with 150 prices worked, and the real run of 3,000 prices fails.',
+    story:
+      'Brightmart changes prices every night. prices-sb-publisher reads 3,000 price changes of about 1.2 KB each and sends them to the queue prices in one batch call. In the test environment there were 150 rows, so the batch was 180 KB. In production the batch is 3.6 MB and the send is refused as a whole, so no store gets the new prices before it opens.',
+    app: 'prices-sb-publisher',
+    flow: {
+      name: 'prices-publishFlow',
+      steps: [
+        ['src', 'Scheduler', 'every night at 01:00'],
+        ['read', 'Database Select', '3,000 price changes'],
+        ['send', 'Azure Service Bus Send', 'queue prices, all rows as one batch'],
+      ],
+      handler: ['On Error Propagate', 'ANY'],
+      after: [
+        ['src', 'Scheduler', 'every night at 01:00'],
+        ['read', 'Database Select', '3,000 price changes'],
+        ['send', 'For Each', 'batchSize 100, one send per batch'],
+      ],
+    },
+    failAt: 'send',
+    metrics: [
+      { id: 'unsent', label: 'Price changes not sent', start: 3000, broken: 0, patched: -3000, fixed: -3000 },
+      { id: 'stores', label: 'Stores opening with old prices', start: 212, broken: 0, patched: -212, fixed: -212 },
+    ],
+    logs: {
+      start: [['ERROR', 'prices-publishFlow: MessageSizeExceededException, batch of 3000 messages, 3640100 bytes, limit 262144']],
+      broken: [
+        ['INFO', 'prices-publishFlow: 3000 price changes read, sending one batch'],
+        ['ERROR', 'prices-publishFlow: MessageSizeExceededException, batch of 3000 messages, limit 262144'],
+      ],
+      patched: [['INFO', 'prices-manual: price file loaded in the store system by hand']],
+      fixed: [['INFO', 'prices-publishFlow: batch {n} of 30 sent, 100 price changes']],
+    },
+    evidence: [
+      { title: 'Test run (150 rows) and production run (3,000 rows)', text: 'test: 150 messages, 180 KB, sent\nprod: 3,000 messages, 3.6 MB, refused' },
+      { title: 'Azure portal: namespace', text: 'Pricing tier: Standard\nMax message and batch size: 256 KB' },
+    ],
+    quick: {
+      options: [
+        { label: 'Send the price file to the store system by hand before the stores open', ok: true, note: 'The stores open with the right prices. Tomorrow night the batch is too big again.', log: [['INFO', 'Brightmart: price file for 3,000 items loaded by hand'], ['INFO', 'Stores: 212 stores updated']] },
+        { label: 'Run the flow again', ok: false, note: 'The batch has the same 3.6 MB size on every run, so it is refused again.' },
+        { label: 'Raise maxSizeInMegabytes on the queue prices', ok: false, note: 'That is the total size of the queue. The limit on one batch stays 256 KB.' },
+      ],
+      relapse: 10,
+      back: [['ERROR', 'prices-publishFlow: MessageSizeExceededException, batch of 3000 messages, limit 262144'], ['WARN', 'The price batch is refused again.']],
+    },
+    permanent: {
+      file: 'src/main/mule/prices-publish.xml',
+      where: 'Anypoint Studio: the flow prices-publishFlow, around the send',
+      lang: 'xml',
+      before: `<flow name="prices-publishFlow">
+  <scheduler>
+    <scheduling-strategy><cron expression="0 0 1 * * ?"/></scheduling-strategy>
+  </scheduler>
+  <db:select config-ref="Prices_DB">
+    <db:sql>SELECT sku, price, valid_from FROM PRICE_CHANGES WHERE sent = 0</db:sql>
+  </db:select>
+  <azure-service-bus-messaging:send-message-batch config-ref="Service_Bus"
+      destinationName="prices">
+    <azure-service-bus-messaging:body>#[payload]</azure-service-bus-messaging:body>
+  </azure-service-bus-messaging:send-message-batch>
+</flow>`,
+      options: [
+        {
+          label: 'Send the rows in groups of 100 with a For Each batch size',
+          ok: true,
+          note: 'Each group of 100 rows is about 120 KB, well under the 256 KB limit, and the group size does not depend on how many rows the night has. If a group fails, the error names it and the other groups are not refused with it.',
+          after: `<flow name="prices-publishFlow">
+  <scheduler>
+    <scheduling-strategy><cron expression="0 0 1 * * ?"/></scheduling-strategy>
+  </scheduler>
+  <db:select config-ref="Prices_DB">
+    <db:sql>SELECT sku, price, valid_from FROM PRICE_CHANGES WHERE sent = 0</db:sql>
+  </db:select>
+  <foreach batchSize="100">
+    <azure-service-bus-messaging:send-message-batch config-ref="Service_Bus"
+        destinationName="prices">
+      <azure-service-bus-messaging:body>#[payload]</azure-service-bus-messaging:body>
+    </azure-service-bus-messaging:send-message-batch>
+  </foreach>
+</flow>`,
+        },
+        {
+          label: 'Send the rows in groups of 1000',
+          ok: false,
+          note: 'A group of 1000 rows is about 1.2 MB. It is still over 256 KB and is refused in the same way.',
+          after: `<flow name="prices-publishFlow">
+  <scheduler>
+    <scheduling-strategy><cron expression="0 0 1 * * ?"/></scheduling-strategy>
+  </scheduler>
+  <db:select config-ref="Prices_DB">
+    <db:sql>SELECT sku, price, valid_from FROM PRICE_CHANGES WHERE sent = 0</db:sql>
+  </db:select>
+  <foreach batchSize="1000">
+    <azure-service-bus-messaging:send-message-batch config-ref="Service_Bus"
+        destinationName="prices">
+      <azure-service-bus-messaging:body>#[payload]</azure-service-bus-messaging:body>
+    </azure-service-bus-messaging:send-message-batch>
+  </foreach>
+</flow>`,
+        },
+        {
+          label: 'Retry the whole batch send with until-successful',
+          ok: false,
+          note: 'The batch has the same size on every try. It fails 5 times in a row and the prices are still not sent.',
+          after: `<flow name="prices-publishFlow">
+  <scheduler>
+    <scheduling-strategy><cron expression="0 0 1 * * ?"/></scheduling-strategy>
+  </scheduler>
+  <db:select config-ref="Prices_DB">
+    <db:sql>SELECT sku, price, valid_from FROM PRICE_CHANGES WHERE sent = 0</db:sql>
+  </db:select>
+  <until-successful maxRetries="5" millisBetweenRetries="5000">
+    <azure-service-bus-messaging:send-message-batch config-ref="Service_Bus"
+        destinationName="prices">
+      <azure-service-bus-messaging:body>#[payload]</azure-service-bus-messaging:body>
+    </azure-service-bus-messaging:send-message-batch>
+  </until-successful>
+</flow>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'prices-publishFlow: 3000 price changes read, 30 groups of 100'],
+      ['INFO', 'prices-publishFlow: group 17 of 30 sent, 122 KB'],
+      ['INFO', 'prices-publishFlow: 30 groups sent, 3000 price changes in the queue prices'],
+    ],
+    cause: 'A send of many messages in one call is limited to the maximum message size of the tier, 256 KB on Standard. The test run had 150 rows and fit. The production run was 3.6 MB, so the whole batch was refused.',
+    runbook: {
+      quick: 'Load the data into the target by another route for tonight.',
+      permanent: 'Never send an open ended list in one call. Cut it into groups with a For Each batch size chosen from the average message size, so each group stays well under the batch limit.',
+      where: ['src/main/mule/prices-publish.xml: the foreach batchSize around the send'],
+      prevent: ['Test with the row count of production, not 150 rows', 'Alert on the size of a batch above 200 KB']
+    },
+  },
+
+  {
+    id: 'servicebus-deferred-forgotten',
+    title: 'Deferred payments are never picked up again',
+    severity: 'P2',
+    error: 'No error: 310 messages sit in the queue as Deferred and the listener never receives them',
+    symptom: 'The queue shows 0 active messages and the app is quiet, yet 310 payments are not in the ledger.',
+    story:
+      'Brightmart sends a payment confirmation to the queue payments. Sometimes it arrives before its order is in the ledger system. payments-sb-consumer defers such a message so the next ones can go on. A deferred message is not delivered again by a listener. It can only be received by its sequence number, and the app never stored that number. After a busy weekend 310 payments are deferred and nobody knows which.',
+    app: 'payments-sb-consumer',
+    flow: {
+      name: 'payments-sbFlow',
+      steps: [
+        ['src', 'Azure Service Bus Message Listener', 'queue payments, MANUAL'],
+        ['check', 'Database Select', 'order exists in LEDGER_ORDERS'],
+        ['defer', 'Azure Service Bus Defer', 'order not found yet'],
+        ['post', 'Database Insert', 'LEDGER_ENTRIES'],
+      ],
+      handler: ['On Error Propagate', 'ANY: abandon'],
+      after: [
+        ['src', 'Azure Service Bus Message Listener', 'queue payments, MANUAL'],
+        ['check', 'Database Select', 'order exists in LEDGER_ORDERS'],
+        ['defer', 'Azure Service Bus Defer', 'order not found yet'],
+        ['keep', 'Database Insert', 'DEFERRED_PAYMENTS: sequence number and order id'],
+        ['pick', 'payments-deferredFlow', 'every 2 minutes, receives each deferred message by sequence number'],
+      ],
+    },
+    failAt: 'defer',
+    metrics: [
+      { id: 'deferred', label: 'Payments deferred and forgotten', start: 310, broken: 8, patched: -40, fixed: -40 },
+      { id: 'unmatched', label: 'Bank lines without a ledger entry', start: 310, broken: 8, patched: -40, fixed: -40 },
+    ],
+    logs: {
+      start: [['WARN', 'payments-sbFlow: order {n} not in the ledger yet, payment PY-{n} deferred, sequence number {n}']],
+      broken: [
+        ['WARN', 'payments-sbFlow: order PW-{n} not in the ledger yet, payment PY-{n} deferred'],
+        ['INFO', 'payments-sbFlow: payment PY-{n} deferred, sequence number not stored'],
+      ],
+      patched: [['INFO', 'service-bus-explorer: deferred message {n} received and sent again to payments']],
+      fixed: [['INFO', 'payments-deferredFlow: payment PY-{n} received by sequence number and posted']],
+    },
+    evidence: [
+      { title: 'Azure portal: queue payments', text: 'Active messages: 0\nDeferred messages: 310\nDead-lettered messages: 0' },
+      { title: 'Bank reconciliation', text: 'Bank lines today: 5,980\nLedger entries today: 5,670\nUnmatched: 310' },
+    ],
+    quick: {
+      options: [
+        { label: 'Receive the 310 deferred messages by sequence number with Service Bus Explorer and send them to payments again', ok: true, note: 'The payments are posted and the ledger matches the bank. The next deferred message is forgotten in the same way.', log: [['INFO', 'Service Bus Explorer: 310 deferred messages received by sequence number'], ['INFO', 'Service Bus Explorer: 310 messages sent to payments']] },
+        { label: 'Restart payments-sb-consumer', ok: false, note: 'A listener never receives deferred messages, so the 310 stay deferred after any restart.' },
+        { label: 'Look in the dead letter queue of payments', ok: false, note: 'Deferred messages are not dead lettered. They stay in the queue with the state Deferred until they are received by sequence number.' },
+      ],
+      relapse: 10,
+      back: [['WARN', 'payments-sbFlow: payment PY-{n} deferred, sequence number not stored'], ['WARN', 'Deferred payments are piling up again.']],
+    },
+    permanent: {
+      file: 'src/main/mule/payments-sb.xml',
+      where: 'Anypoint Studio: the branch of payments-sbFlow that defers a message, and a new flow that receives deferred messages',
+      lang: 'xml',
+      before: `<choice>
+  <when expression="#[isEmpty(vars.order)]">
+    <azure-service-bus-messaging:defer-message config-ref="Service_Bus"
+        lockToken="#[attributes.lockToken]"/>
+  </when>
+  <otherwise>
+    <db:insert config-ref="Ledger_DB">...</db:insert>
+    <azure-service-bus-messaging:complete-message config-ref="Service_Bus"
+        lockToken="#[attributes.lockToken]"/>
+  </otherwise>
+</choice>`,
+      options: [
+        {
+          label: 'Store the sequence number when deferring and add a flow that receives the deferred messages',
+          ok: true,
+          note: 'The sequence number is the only key to a deferred message. Saving it with the order id lets payments-deferredFlow come back every 2 minutes, receive each message by its number, post it when the order is there, and delete the row. Rows older than a day open a ticket.',
+          after: `<choice>
+  <when expression="#[isEmpty(vars.order)]">
+    <db:insert config-ref="Ops_DB">
+      <db:sql>INSERT INTO DEFERRED_PAYMENTS (sequence_number, order_id, deferred_at)
+              VALUES (:seq, :orderId, SYSDATETIME())</db:sql>
+      <db:input-parameters>#[{ seq: attributes.sequenceNumber, orderId: payload.orderId }]</db:input-parameters>
+    </db:insert>
+    <azure-service-bus-messaging:defer-message config-ref="Service_Bus"
+        lockToken="#[attributes.lockToken]"/>
+  </when>
+  <otherwise>
+    <db:insert config-ref="Ledger_DB">...</db:insert>
+    <azure-service-bus-messaging:complete-message config-ref="Service_Bus"
+        lockToken="#[attributes.lockToken]"/>
+  </otherwise>
+</choice>
+
+<flow name="payments-deferredFlow">
+  <scheduler>
+    <scheduling-strategy><fixed-frequency frequency="2" timeUnit="MINUTES"/></scheduling-strategy>
+  </scheduler>
+  <db:select config-ref="Ops_DB">
+    <db:sql>SELECT sequence_number FROM DEFERRED_PAYMENTS ORDER BY deferred_at</db:sql>
+  </db:select>
+  <foreach>
+    <azure-service-bus-messaging:receive-deferred-message config-ref="Service_Bus"
+        destinationName="payments" sequenceNumber="#[payload.sequence_number]"/>
+    <flow-ref name="post-payment-when-order-exists"/>
+  </foreach>
+</flow>`,
+        },
+        {
+          label: 'Abandon the message when the order is missing',
+          ok: false,
+          note: 'The message comes back at once, fails the same check, and burns its 10 deliveries in seconds. Then it is dead lettered although the order would have arrived a minute later.',
+          after: `<choice>
+  <when expression="#[isEmpty(vars.order)]">
+    <azure-service-bus-messaging:abandon-message config-ref="Service_Bus"
+        lockToken="#[attributes.lockToken]"/>
+  </when>
+  <otherwise>
+    <db:insert config-ref="Ledger_DB">...</db:insert>
+    <azure-service-bus-messaging:complete-message config-ref="Service_Bus"
+        lockToken="#[attributes.lockToken]"/>
+  </otherwise>
+</choice>`,
+        },
+        {
+          label: 'Complete the message and log a warning when the order is missing',
+          ok: false,
+          note: 'The message is deleted with the payment inside it. The ledger never gets the payment and only a log line remains.',
+          after: `<choice>
+  <when expression="#[isEmpty(vars.order)]">
+    <logger level="WARN" message="#['Order missing for ' ++ payload.orderId]"/>
+    <azure-service-bus-messaging:complete-message config-ref="Service_Bus"
+        lockToken="#[attributes.lockToken]"/>
+  </when>
+  <otherwise>
+    <db:insert config-ref="Ledger_DB">...</db:insert>
+    <azure-service-bus-messaging:complete-message config-ref="Service_Bus"
+        lockToken="#[attributes.lockToken]"/>
+  </otherwise>
+</choice>`,
+        },
+      ],
+    },
+    retest: [
+      ['WARN', 'payments-sbFlow: order PW-{n} not in the ledger yet, payment PY-{n} deferred, sequence number {n} stored'],
+      ['INFO', 'payments-deferredFlow: 1 deferred payment found, order PW-{n} now in the ledger'],
+      ['INFO', 'payments-deferredFlow: payment PY-{n} received by sequence number, posted and completed'],
+    ],
+    cause: 'Defer takes a message out of normal delivery and keeps it in the queue. Only a receive by its sequence number brings it back. The flow deferred messages and did not save the number or start any flow that receives them, so they stayed deferred for ever.',
+    runbook: {
+      quick: 'Receive the deferred messages by sequence number with a tool and send them to the queue again.',
+      permanent: 'When deferring, save the sequence number with the business key, and run a flow that receives deferred messages by that number and removes the row when done. Alert on deferred messages older than a day.',
+      where: ['src/main/mule/payments-sb.xml: the insert before defer-message', 'A flow payments-deferredFlow with receive-deferred-message'],
+      prevent: ['Alert on the deferred message count of every queue', 'Prefer a scheduled resend with a retry limit when the wait is short']
+    },
+  },
+
+  {
+    id: 'servicebus-prefetch-lock-expiry',
+    title: 'Fast messages are dead lettered before they are processed',
+    severity: 'P2',
+    error: 'DeadLetterReason: MaxDeliveryCountExceeded (messages were processed in 2 seconds each, but waited in the prefetch buffer)',
+    symptom: 'Orders that process in 2 seconds still land in the dead letter queue with a delivery count of 10. In the test environment the same app is fine.',
+    story:
+      'Brightmart sends 6,000 orders to the queue orders in the morning. orders-sb-consumer has prefetchCount 1000 and 4 concurrent calls, and each order takes 2 seconds. The queue lock is 30 seconds and starts when a message is handed to the buffer, not when the flow takes it. The buffer needs about 250 seconds to drain, so most locks expire in the buffer, the orders are delivered again and again, and 900 reach delivery count 10. In the test environment only 20 orders arrive at a time, so it never showed.',
+    app: 'orders-sb-consumer',
+    flow: {
+      name: 'orders-sbFlow',
+      steps: [
+        ['src', 'Azure Service Bus Message Listener', 'queue orders, prefetchCount 1000, 4 concurrent calls'],
+        ['map', 'Transform Message', 'order to ERP'],
+        ['erp', 'HTTP Request', 'POST /erp/orders, about 2 s'],
+      ],
+      handler: ['On Error Propagate', 'ANY: abandon'],
+    },
+    failAt: 'src',
+    metrics: [
+      { id: 'dlq', label: 'Orders dead lettered after 10 deliveries', start: 900, broken: 30, patched: -150, fixed: -150 },
+      { id: 'expired', label: 'Lock expired events per minute', start: 340, broken: 20, patched: -60, fixed: -60 },
+    ],
+    logs: {
+      start: [['WARN', 'orders-sbFlow: order PW-{n} received with deliveryCount 9, lock was lost before the flow started']],
+      broken: [
+        ['INFO', 'orders-sbFlow: prefetch buffer holds 1000 messages, 4 in work'],
+        ['WARN', 'orders-sbFlow: order PW-{n} lock expired in the buffer, deliveryCount {n}'],
+        ['WARN', 'Service Bus: order PW-{n} moved to orders/$DeadLetterQueue, MaxDeliveryCountExceeded'],
+      ],
+      patched: [['INFO', 'Service Bus Explorer: 900 dead letters resubmitted to orders']],
+      fixed: [['INFO', 'orders-sbFlow: order PW-{n} created and completed, deliveryCount 1']],
+    },
+    evidence: [
+      { title: 'The listener in orders-sb.xml', text: '<azure-service-bus-messaging:message-listener config-ref="Service_Bus"\n    ackMode="MANUAL" destinationName="orders"\n    prefetchCount="1000" maxConcurrentCalls="4"/>' },
+      { title: 'One dead letter', text: 'DeadLetterReason: MaxDeliveryCountExceeded\nDeliveryCount: 10\nOrder body: valid, creates in the ERP in 2 s when tried by hand' },
+      { title: 'Test environment', text: 'Orders per burst: 20\nPrefetch buffer drains in 10 s, inside the 30 s lock' },
+    ],
+    quick: {
+      options: [
+        { label: 'Resubmit the 900 dead letters to orders during a quiet hour', ok: true, note: 'With only 900 messages the buffer drains inside the lock, so they are created. The next big morning burst dead letters the orders again.', log: [['INFO', 'Service Bus Explorer: 900 dead letters resubmitted to orders'], ['INFO', 'orders-sbFlow: 900 orders created and completed']] },
+        { label: 'Fix the product data in the ERP', ok: false, note: 'The orders are valid and create in 2 seconds. The ERP is not the cause.' },
+        { label: 'Restart orders-sb-consumer', ok: false, note: 'The buffer fills again with 1000 messages and their locks run out in the same way.' },
+      ],
+      relapse: 8,
+      back: [['WARN', 'orders-sbFlow: order PW-{n} lock expired in the buffer'], ['WARN', 'The morning burst dead letters fast orders again.']],
+    },
+    permanent: {
+      file: 'src/main/mule/orders-sb.xml',
+      where: 'Anypoint Studio: the Message Listener of orders-sbFlow',
+      lang: 'xml',
+      before: `<azure-service-bus-messaging:message-listener config-ref="Service_Bus"
+    ackMode="MANUAL" destinationName="orders"
+    prefetchCount="1000" maxConcurrentCalls="4"/>`,
+      options: [
+        {
+          label: 'Set prefetchCount to 8, about twice the concurrent calls',
+          ok: true,
+          note: 'The buffer now holds 8 messages that wait 4 seconds at most, far inside the 30 second lock. The 4 concurrent calls stay busy and every message starts while its lock is valid. A rule of thumb is a buffer that drains in a fraction of the lock.',
+          after: `<azure-service-bus-messaging:message-listener config-ref="Service_Bus"
+    ackMode="MANUAL" destinationName="orders"
+    prefetchCount="8" maxConcurrentCalls="4"/>`,
+        },
+        {
+          label: 'Raise prefetchCount to 5000 so the buffer is always full',
+          ok: false,
+          note: 'A bigger buffer waits even longer for the 4 calls. More locks expire and more orders are dead lettered.',
+          after: `<azure-service-bus-messaging:message-listener config-ref="Service_Bus"
+    ackMode="MANUAL" destinationName="orders"
+    prefetchCount="5000" maxConcurrentCalls="4"/>`,
+        },
+        {
+          label: 'Raise maxConcurrentCalls to 64 and keep prefetchCount 1000',
+          ok: false,
+          note: 'The buffer drains faster, but 64 parallel calls overload the ERP and cause time outs, and a burst of 6,000 can still outrun the 30 second lock.',
+          after: `<azure-service-bus-messaging:message-listener config-ref="Service_Bus"
+    ackMode="MANUAL" destinationName="orders"
+    prefetchCount="1000" maxConcurrentCalls="64"/>`,
+        },
+      ],
+    },
+    retest: [
+      ['INFO', 'orders-sbFlow: burst of 6000 orders, prefetch buffer holds 8, 4 in work'],
+      ['DEBUG', 'orders-sbFlow: oldest message in the buffer waited 3 s, lock valid for 27 s'],
+      ['INFO', 'orders-sbFlow: 6000 orders created and completed, 0 above deliveryCount 1'],
+    ],
+    cause: 'With prefetch, the broker locks messages as soon as they enter the receiver buffer. The buffer held 1000 messages for 4 calls of 2 seconds, so most waited longer than the 30 second lock. Their locks expired before the flow started, delivery counts rose, and the messages were dead lettered unprocessed.',
+    runbook: {
+      quick: 'Resubmit the dead letters in a quiet hour when the buffer drains inside the lock.',
+      permanent: 'Size prefetchCount to a small multiple of the concurrent calls so the buffer drains in a fraction of the lock duration. Test with the volume of production, not with 20 messages.',
+      where: ['src/main/mule/orders-sb.xml: prefetchCount and maxConcurrentCalls of the Message Listener'],
+      prevent: ['Alert on a delivery count above 1 for messages that processed fast', 'Load test a burst of real size before a go live']
+    },
+  },
 ]
