@@ -16,7 +16,8 @@ export function sentences(text) {
     else if ((c === ')' || c === ']') && depth > 0) depth--
     else if (depth === 0 && /[.!?]/.test(c) && /\s/.test(text[i + 1] ?? '') ) {
       const piece = text.slice(start, i + 1).trim()
-      if (ABBREV.test(piece)) continue
+      // "1." on its own is the number of a step, not a sentence
+      if (ABBREV.test(piece) || /^\d{1,2}\.$/.test(piece)) continue
       out.push(piece)
       start = i + 1
     }
@@ -76,7 +77,7 @@ const item = (text) => {
 const NUMBERED = /^\d+(?: (?:and|to) \d+)?\. /
 // a paragraph that opens with a short label, "Database: the DBA made ..." or "Test plan: ...", is a section of that name
 const LABEL = /^([A-Z][A-Za-z0-9 ]{0,30}?): (?=\S)/
-const GREETING = /^(?:hello|hi|good (?:morning|afternoon|evening)|dear|thanks|thank you|team)\b/i
+const GREETING = /^(?:hello|hi|good (?:morning|afternoon|evening)|dear|thanks|thank you|team|welcome)\b/i
 const noStop = (t) => t.replace(/[.:]$/, '')
 
 // one paragraph of prose: a heading and one bullet per sentence once it says three or more things
@@ -104,8 +105,22 @@ function prose(p, edge) {
   return first.length <= 110 && !listOf(first) ? [{ type: 'section', title: noStop(first), items: rest.map(item) }] : [{ type: 'section', title: null, items: said.map(item) }]
 }
 
+// A mail saved as one line, with its steps written inline ("... this week. 1. Pelican ... 2. Northwind ..."), gets a
+// paragraph per step and its sign off ("Lena Dorsey, integration lead") on a line of its own, as it was written.
+function unfold(text) {
+  if (/\n/.test(text) || !/[.!?:] 1\. \S/.test(text) || !/[.!?] 2\. \S/.test(text)) return text
+  // the steps go 1, 2, 3 in order, so a number in the text ("version 2. ") is not taken for one
+  let out = text
+  for (let n = 1; ; n++) {
+    const next = out.replace(new RegExp(`([.!?:]) ${n}\\. (?=\\S)`), `$1\n\n${n}. `)
+    if (next === out) break
+    out = next
+  }
+  return out.replace(/([.!?]) ([A-Z][a-z]+ [A-Z][a-z]+, [a-z][a-z ]+)$/, '$1\n\n$2')
+}
+
 export function formatMail(body) {
-  const paras = String(body ?? '')
+  const paras = unfold(String(body ?? '').trim())
     .split(/\n\s*\n/)
     .map((p) => p.trim())
     .filter(Boolean)
