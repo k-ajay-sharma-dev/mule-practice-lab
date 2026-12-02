@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import './skins/jira.css'
 import { dayText } from '../../lab/platform.js'
 import * as jr from '../../lab/jira.js'
+import { developmentOf } from '../../lab/github.js'
 
 const TYPE_COLOR = { Bug: '#e2483d', Story: '#63ba3c', Task: '#4bade8', 'Sub-task': '#4bade8' }
 function TypeIcon({ type }) {
@@ -172,7 +173,7 @@ export default function Jira({ state, update, ticket }) {
           {view === 'board' ? <Board issues={shown} open={setOpenKey} /> : <Backlog issues={shown} open={setOpenKey} />}
         </section>
       </div>
-      {open && <Issue issue={open} subtasks={open.mine ? children : []} y={open.mine ? y : null} now={now} update={update} close={() => setOpenKey(null)} />}
+      {open && <Issue issue={open} subtasks={open.mine ? children : []} dev={open.mine ? developmentOf(state, open.key) : null} y={open.mine ? y : null} now={now} update={update} close={() => setOpenKey(null)} />}
     </main>
   )
 }
@@ -250,7 +251,7 @@ function Backlog({ issues, open }) {
 // the moves Jira offers from each status of the lab ticket
 const MOVES = { 'To Do': ['In Progress'], 'In Progress': ['In Review'], 'In Review': ['Done'], Done: [] }
 
-function Issue({ issue, subtasks: children, y, now, update, close }) {
+function Issue({ issue, subtasks: children, dev, y, now, update, close }) {
   const [menu, setMenu] = useState(false)
   const [error, setError] = useState('')
   const [tab, setTab] = useState('comments')
@@ -443,6 +444,27 @@ function Issue({ issue, subtasks: children, y, now, update, close }) {
                 )}
               </dl>
             </details>
+            {dev && (
+              <details className="jr-details jr-dev" open>
+                <summary>Development</summary>
+                {dev.branches.length + dev.prs.length === 0 ? (
+                  <p className="jr-dim">Name a GitHub branch after {issue.key}, such as {issue.key}-short-name, and it shows here.</p>
+                ) : (
+                  <ul>
+                    {dev.branches.map((b) => (
+                      <li key={`b:${b.repo}:${b.name}`}>
+                        <span aria-hidden="true">⑂</span> <code>{b.name}</code> <span className="jr-dim">in {b.repo}</span>
+                      </li>
+                    ))}
+                    {dev.prs.map((p) => (
+                      <li key={`p:${p.repo}:${p.id}`}>
+                        <span aria-hidden="true">⇄</span> {p.repo} #{p.id} <Lozenge status={p.status === 'merged' ? 'Done' : p.status === 'open' ? 'In Review' : 'To Do'} /> <span className="jr-dim">{p.status === 'merged' ? 'merged' : p.status}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </details>
+            )}
             {issue.mine && (
               <p className="jr-dim jr-dates">
                 Created {dayText(issue.created)}

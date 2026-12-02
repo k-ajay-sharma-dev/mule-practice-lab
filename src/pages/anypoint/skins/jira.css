@@ -158,6 +158,11 @@
 .jr-details dd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; overflow-wrap: anywhere; }
 .jr-link { color: var(--jr-blue); }
 .jr-dates { margin-top: 12px; line-height: 1.6; }
+.jr-dev { margin-top: 12px; }
+.jr-dev ul { margin: 0; padding: 10px 12px; list-style: none; }
+.jr-dev li { margin: 4px 0; overflow-wrap: anywhere; }
+.jr-dev p { margin: 0; padding: 10px 12px; }
+.jr-dev code { padding: 0 4px; border-radius: 3px; background: #f1f2f4; font-size: 12px; }
 
 @container (max-width: 760px) {
   .jr-shell { grid-template-columns: minmax(0, 1fr); }

@@ -155,7 +155,55 @@
 .gha-skin .gr-d-add { background: #dafbe1; }
 .gha-skin .gr-d-del { background: #ffebe9; }
 
+/* ---------- GitHub in the console (GitHub.jsx) ---------- */
+.ghc-app { padding: 12px; }
+.gha-skin.ghc-frame { margin-top: 0; background: #fff; }
+.gha-skin .ghc-page { display: grid; gap: 14px; padding: 20px 24px 28px; min-width: 0; }
+.gha-skin .ghc-org { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; background: #24292f; color: #fff; font-size: 12px; font-weight: 700; }
+.gha-skin .ghc-crumb { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+.gha-skin .ghc-crumb:hover { text-decoration: underline; }
+.gha-skin .ghc-find { width: min(100%, 360px); }
+.gha-skin .ghc-repos { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--border); }
+.gha-skin .ghc-repos li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 16px 0; border-bottom: 1px solid var(--border); }
+.gha-skin .ghc-repos p { flex-basis: 100%; margin: 0; }
+.gha-skin .ghc-repo-link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 18px; font-weight: 600; cursor: pointer; }
+.gha-skin .ghc-repo-link:hover { text-decoration: underline; }
+.gha-skin .ghc-lang { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #00a0df; vertical-align: -1px; }
+.gha-skin .ghc-push { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; border: 1px solid #d4a72c66; border-radius: 6px; background: #fff8c5; }
+.gha-skin .ghc-new-branch { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.gha-skin .ghc-new-branch .gh-input { width: 220px; height: 28px; }
+.gha-skin .ghc-error { margin: 0; padding: 8px 12px; border: 1px solid #ff818266; border-radius: 6px; background: #ffebe9; color: #82071e; }
+.gha-skin .ghc-files { width: 100%; border-collapse: collapse; }
+.gha-skin .ghc-files td { padding: 8px 14px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.gha-skin .ghc-files tr:first-child td { border-top: 0; }
+.gha-skin .ghc-readme { padding: 8px 24px 16px; overflow-wrap: anywhere; }
+.gha-skin .ghc-readme h2 { margin: 10px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border); font-size: 22px; }
+.gha-skin .ghc-readme h3 { margin: 16px 0 6px; font-size: 17px; }
+.gha-skin .ghc-readme p { margin: 0 0 6px; }
+.gha-skin .ghc-readme .ghc-li { padding-left: 12px; }
+.gha-skin .ghc-ref { padding: 2px 6px; border-radius: 6px; background: #ddf4ff; color: #0969da; }
+.gha-skin .ghc-newpr { display: grid; gap: 12px; }
+.gha-skin .ghc-newpr .gh-field { display: grid; gap: 6px; font-weight: 600; }
+.gha-skin .ghc-newpr .gh-input { width: 100%; box-sizing: border-box; font-weight: 400; }
+.gha-skin .ghc-row { padding: 0; }
+.gha-skin .gr-merge .ghc-row { padding: 0 14px 14px; }
+.gha-skin .ghc-pre { white-space: pre-wrap; }
+.gha-skin .ghc-checks { margin: 0; padding: 12px 14px; list-style: none; }
+.gha-skin .ghc-checks li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0; }
+.gha-skin .ghc-mark { display: inline-grid; flex: none; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700; }
+.gha-skin .ghc-ok { background: #1a7f37; }
+.gha-skin .ghc-bad { background: #cf222e; }
+.gha-skin .ghc-run { background: #bf8700; }
+.gha-skin .ghc-wait { background: #8c959f; }
+.gha-skin .ghc-jobs { margin: 0; padding: 12px 14px; list-style: none; }
+.gha-skin .ghc-jobs li { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.gha-skin .ghc-note { margin: 0; padding: 10px 14px; border-top: 1px solid var(--border); }
+.gha-skin .ghc-settings { display: grid; gap: 14px; }
+.gha-skin .ghc-h3 { font-size: 16px; margin-bottom: 8px; }
+.gha-skin .ghc-rules { margin: 0; padding-left: 4px; list-style: none; line-height: 1.8; }
+
 @media (max-width: 760px) {
+  .gha-skin .ghc-page { padding: 14px; }
   .gha-skin .gr-browser { grid-template-columns: minmax(0, 1fr); }
   .gha-skin .gr-tree { border-right: 0; border-bottom: 1px solid var(--border); }
   .gha-skin .gh-body.gr-no-side.with-guide { grid-template-columns: minmax(0, 1fr); }

@@ -11,14 +11,14 @@ const ANYPOINT = 'Anypoint Platform'
 const CICD = 'CI/CD'
 const SYSTEMS = [
   ['Anypoint', [[ANYPOINT, ANYPOINT, 'Design Center, API Manager, Runtime Manager and more']]],
-  ['Deployments', [[CICD, 'GitHub', 'Code, commits, pull requests and the CI/CD workflow']]],
+  ['Deployments', [[CICD, 'CI/CD pipeline', 'orders-papi in GitHub Actions: edit, commit and release']]],
   ['Messaging', [['Kafka', 'Kafka', 'Topics, consumer groups, lag and schemas'], ['ActiveMQ', 'ActiveMQ', 'Classic and Artemis brokers, queues and DLQs'], ['MQ', 'Anypoint MQ', 'Queues, exchanges and client apps'], ['Azure Service Bus', 'Azure Service Bus', 'Queues, topics, sessions and dead letters'], ['Mail server', 'Mail server', 'SMTP and IMAP mailboxes']]],
   ['Files and data', [['SFTP and FTP', 'SFTP and FTP', 'Users, folders and file transfers'], ['Azure Blob Storage', 'Azure Blob Storage', 'Containers, blobs and SAS tokens'], ['Azure Files', 'Azure Files', 'File shares and directories'], ['Databases', 'SQL Server and Oracle', 'Queries, logins, grants, locks and plans'], ['Snowflake', 'Snowflake', 'Warehouses, stages, COPY and MERGE']]],
   ['Business systems', [['Salesforce', 'Salesforce', 'Setup, objects, API limits, Bulk and events'], ['SAP', 'SAP', 'IDocs, BAPIs and RFC destinations'], ['Workday', 'Workday', 'Workers, reports and integration users'], ['ServiceNow', 'ServiceNow', 'Incidents, Table API and ACLs'], ['Dynamics and SharePoint', 'Dynamics and SharePoint', 'Dataverse, SharePoint and Entra apps'], ['Shopify', 'Shopify', 'Orders, apps, webhooks and API limits']]],
   ['Healthcare', [['Epic (FHIR)', 'Epic (FHIR)', 'FHIR R4 resources and backend apps'], ['HL7 interfaces', 'HL7 interfaces', 'MLLP interfaces, messages and ACKs']]],
   ['Cloud and security', [['AWS', 'AWS', 'S3, SQS, SNS, IAM and CloudTrail'], ['Azure Key Vault', 'Azure Key Vault', 'Secrets, versions and access policies'], ['Data center', 'Data center', 'Your Windows servers and PowerShell']]],
   ['Logs', [['Splunk', 'Splunk', 'Search forwarded logs and alerts']]],
-  ['Work tracking', [['Jira', 'Jira', 'The team board, tickets, sub-tasks and comments']]],
+  ['Work tracking', [['Jira', 'Jira', 'The team board, tickets, sub-tasks and comments'], ['GitHub', 'GitHub', 'Repositories, branches, pull requests and Actions']]],
   ['Tools', [['API client', 'API client', 'Send requests to the apps'], ['Inbox', 'Inbox', 'Mail that alerts and people send']]],
 ]
 const ALL = SYSTEMS.flatMap(([, list]) => list)
