@@ -188,6 +188,7 @@
 .gha-skin .ghc-row { padding: 0; }
 .gha-skin .gr-merge .ghc-row { padding: 0 14px 14px; }
 .gha-skin .ghc-pre { white-space: pre-wrap; }
+.gha-skin .ghc-warn { flex-basis: 100%; margin: 0; padding: 8px 12px; border: 1px solid #d4a72c66; border-radius: 6px; background: #fff8c5; }
 .gha-skin .ghc-checks { margin: 0; padding: 12px 14px; list-style: none; }
 .gha-skin .ghc-checks li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0; }
 .gha-skin .ghc-mark { display: inline-grid; flex: none; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700; }

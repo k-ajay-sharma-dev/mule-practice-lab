@@ -2,8 +2,9 @@
 // The repositories hold what a real one holds around the code: the README, the POM with the deploy settings, the
 // property files, the release workflow, the secrets and the branch rule. The flows themselves are not written out.
 // The history comes from the console: every configuration Runtime Manager applied is a commit and a workflow run.
+// Merging a pull request deploys the app to Sandbox again, as the deploy-sandbox job of the release workflow does.
 // Your own branches and pull requests live in state.github, so they are saved with the lab.
-import { DAY, MINUTE } from './platform.js'
+import { appNamed, DAY, deployApp, MINUTE } from './platform.js'
 
 export const ORG = 'brightmart-foods'
 export const REVIEWER = 'Daniel Ortiz'
@@ -199,6 +200,22 @@ export function commitsOf(state, repo) {
   return [...list, ...mine].sort((a, b) => b.t - a.t)
 }
 
+// The run a merge started: build, then deploy-sandbox, whose result is the one Runtime Manager gives the configuration
+function mergeRun(state, repo, p) {
+  const d = p.deploy ?? {}
+  const app = d.app && state.apps.find((a) => a.env === 'Sandbox' && a.name === d.app)
+  const h = app?.history?.find((x) => x.config === d.config)
+  const job = d.error ? 'failed' : h?.result === 'Failed' ? 'failed' : h?.result === 'Applied' ? 'passed' : app?.status === 'Failed' && app.config === d.config ? 'failed' : 'running'
+  const note = d.error
+    ? `deploy-sandbox: ${d.error}`
+    : job === 'failed'
+      ? `${d.app} configuration ${d.config} did not start in Sandbox. Open its logs in Runtime Manager.`
+      : job === 'passed'
+        ? `${d.app} configuration ${d.config} runs in Sandbox. Production waits for a reviewer.`
+        : `${d.app} configuration ${d.config} is starting in Sandbox.`
+  return { id: shaOf(`${repo.name}:merge:${p.id}`), title: `Merge pull request #${p.id} from ${ORG}/${p.branch}`, event: 'push', env: 'Sandbox', t: p.merged + 2 * MINUTE, status: job, jobs: [['build', 'passed'], ['deploy-sandbox', job]], note }
+}
+
 // a run of the Release workflow for each deploy, with its result
 export function runsOf(state, repo) {
   const deploys = repo.apps.flatMap((a) =>
@@ -218,9 +235,11 @@ export function runsOf(state, repo) {
   )
   const checks = (own(state, repo.name).prs ?? []).flatMap((p) => [
     { id: shaOf(`${repo.name}:pr:${p.id}`), title: p.title, event: 'pull_request', env: null, t: p.t + MINUTE, status: 'passed', jobs: [['build', 'passed']], note: `Build and MUnit on ${p.branch}.` },
-    ...(p.status === 'merged' ? [{ id: shaOf(`${repo.name}:merge:${p.id}`), title: `Merge pull request #${p.id} from ${ORG}/${p.branch}`, event: 'push', env: 'Sandbox', t: p.merged + 2 * MINUTE, status: 'waiting', jobs: [['build', 'passed'], ['deploy-sandbox', 'waiting']], note: 'In this lab Runtime Manager applies the deploy: redeploy the app there to finish the release.' }] : []),
+    ...(p.status === 'merged' ? [mergeRun(state, repo, p)] : []),
   ])
-  return [...deploys, ...checks].sort((a, b) => b.t - a.t)
+  // the configuration a merge deployed has its own run, so it is not listed twice
+  const byMerge = new Set((own(state, repo.name).prs ?? []).map((p) => p.deploy?.config && shaOf(`${repo.name}:Sandbox:${p.deploy.config}`)).filter(Boolean))
+  return [...deploys.filter((d) => !byMerge.has(d.id)), ...checks].sort((a, b) => b.t - a.t)
 }
 
 // ---------- your branches and pull requests ----------
@@ -249,11 +268,33 @@ export function approve(s, repo, id) {
   return editRepo(s, repo, (r) => ({ ...r, prs: r.prs.map((p) => (p.id === id && !p.reviews.length ? { ...p, reviews: [{ by: REVIEWER, state: 'approved', t: s.clock + 5 * MINUTE }] } : p)) }))
 }
 export const mergeError = (pr) => (pr.reviews.some((x) => x.state === 'approved') ? null : 'Merging is blocked: the main branch needs 1 approving review.')
+// The deploy-sandbox job of the Release workflow: mvn deploy -DmuleDeploy sends the app again with the settings it has
+// in Sandbox, the way Apply Changes does in Runtime Manager. The app gets a new configuration number and restarts.
+// It gives back the new state and what the job did: the configuration it deployed, or why it could not deploy.
+export function deploySandbox(s, repo) {
+  const app = s.apps.find((a) => a.env === 'Sandbox' && (a.pkg && a.pkg !== 'api' ? a.pkg : a.name) === repo)
+  if (!app) return { state: s, deploy: { error: `No application of ${repo} runs in Sandbox, so the job had nothing to deploy.` } }
+  const form = {
+    name: app.name, pkg: app.pkg, jar: app.jar, editing: true,
+    channel: app.channel, version: app.version, java: app.java, replicas: app.replicas, vCores: app.vCores, model: app.model, cluster: app.cluster, objectStore: app.objectStore, publicEndpoint: app.publicEndpoint !== false,
+    props: { ...app.props }, secrets: { ...app.secrets },
+    ...(app.project && { project: app.project }), ...(app.raml && { raml: app.raml }), ...(app.autodiscovery && { autodiscovery: app.autodiscovery }), ...(app.xml && { xml: app.xml }),
+    ...(app.targetType ? { target: app.target, targetType: app.targetType } : { target: app.target }), ...(app.rtf && { rtf: app.rtf }),
+  }
+  // deployApp works on the environment on screen, so the job switches to Sandbox and back
+  const result = deployApp({ ...s, env: 'Sandbox' }, form)
+  if (result.errors.length) return { state: s, deploy: { app: app.name, error: result.errors.join(' ') } }
+  const next = { ...result.state, env: s.env }
+  return { state: next, deploy: { app: app.name, config: appNamed({ ...next, env: 'Sandbox' }, app.name)?.config } }
+}
+
+// merging adds the merge commit to main, deletes the branch and runs the release: build, then the Sandbox deploy
 export function merge(s, repo, id) {
-  return editRepo(s, repo, (r) => {
+  const { state, deploy } = deploySandbox(s, repo)
+  return editRepo(state, repo, (r) => {
     const pr = r.prs.find((p) => p.id === id)
     const commit = { sha: shaOf(`${repo}:merge:${id}:${s.clock}`), message: `Merge pull request #${id} from ${ORG}/${pr.branch}`, author: 'You', t: s.clock, pr: id }
-    return { ...r, commits: [...(r.commits ?? []), commit], branches: r.branches.filter((b) => b.name !== pr.branch), prs: r.prs.map((p) => (p.id === id ? { ...p, status: 'merged', merged: s.clock } : p)) }
+    return { ...r, commits: [...(r.commits ?? []), commit], branches: r.branches.filter((b) => b.name !== pr.branch), prs: r.prs.map((p) => (p.id === id ? { ...p, status: 'merged', merged: s.clock, deploy } : p)) }
   })
 }
 export const closePr = (s, repo, id) => editRepo(s, repo, (r) => ({ ...r, prs: r.prs.map((p) => (p.id === id ? { ...p, status: 'closed', closed: s.clock } : p)) }))

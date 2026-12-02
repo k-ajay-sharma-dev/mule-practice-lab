@@ -352,6 +352,8 @@ function Pull({ state, update, repo, pr, back }) {
   const [error, setError] = useState('')
   const approved = pr.reviews.some((x) => x.state === 'approved')
   const label = { open: 'Open', merged: 'Merged', closed: 'Closed' }[pr.status]
+  const sbx = repo.apps.find((a) => a.env === 'Sandbox')
+  const run = pr.status === 'merged' ? gh.runsOf(state, repo).find((r) => r.title.startsWith(`Merge pull request #${pr.id} `)) : null
   return (
     <div className="gr-pr">
       <button className="gh-back" onClick={back}>
@@ -398,6 +400,11 @@ function Pull({ state, update, repo, pr, back }) {
           <div className="gr-row ghc-row">
             {confirm ? (
               <>
+                <p className="ghc-warn small">
+                  {sbx
+                    ? `Merging runs the release: ${sbx.name} is deployed to Sandbox again as a new configuration and restarts. Lab steps that count from its last deploy, such as test calls or watched runs, need doing again afterwards.`
+                    : `No application of ${repo.name} runs in Sandbox, so the release has nothing to deploy.`}
+                </p>
                 <button type="button" className="gh-btn gh-btn-green" onClick={() => update((s) => gh.merge(s, repo.name, pr.id))}>
                   Confirm merge
                 </button>
@@ -424,9 +431,21 @@ function Pull({ state, update, repo, pr, back }) {
             </button>
           </div>
         ) : (
-          <p>
-            <b>{pr.status === 'merged' ? `Merged into main on ${dayText(pr.merged)}. The branch was deleted.` : 'Closed without a merge.'}</b>
-          </p>
+          <>
+            <p>
+              <b>{pr.status === 'merged' ? `Merged into main on ${dayText(pr.merged)}. The branch was deleted.` : 'Closed without a merge.'}</b>
+            </p>
+            {run && (
+              <ul className="ghc-checks">
+                {run.jobs.map(([name, status]) => (
+                  <li key={name}>
+                    <Mark status={status} /> Release / {name}
+                  </li>
+                ))}
+                <li className="gh-dim small">{run.note}</li>
+              </ul>
+            )}
+          </>
         )}
         {error && (
           <p className="ghc-error" role="alert">
