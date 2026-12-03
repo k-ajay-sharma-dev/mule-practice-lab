@@ -7,7 +7,7 @@
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { SYSTEMS as LISTED } from '../src/failure-lab/systems/index.js'
-import { start, step, tryQuick, tryPermanent, tryDiagnose, trySecondCause, trySecondFix, SEVERITY } from '../src/failure-lab/engine.js'
+import { start, step, tryQuick, tryPermanent, tryDiagnose, checkEdit, tryEdit, trySecondCause, trySecondFix, SEVERITY } from '../src/failure-lab/engine.js'
 import { diagnosis } from '../src/failure-lab/diagnose.js'
 
 const one = process.argv[2]
@@ -84,6 +84,41 @@ for (const sys of SYSTEMS) {
         if (BANNED.test(x)) problems.push(`${where}: second wording "${x.match(BANNED)[0]}" in "${x.slice(0, 70)}"`)
         if (SPECIFIC.test(x)) problems.push(`${where}: second too specific "${x.match(SPECIFIC)[0]}" in "${x.slice(0, 70)}"`)
       }
+    }
+    // a guided failure: plain words, places to look, and the fix typed into the file
+    if (f.guide) {
+      const gd = f.guide
+      for (const k of ['happened', 'why', 'goal']) if (typeof gd.plain?.[k] !== 'string' || !gd.plain[k].trim()) problems.push(`${where}: guide.plain.${k} is missing`)
+      if (!Array.isArray(gd.terms) || gd.terms.length < 3 || gd.terms.some((t) => t.length !== 2 || !t[0] || !t[1])) problems.push(`${where}: guide.terms needs 3 or more [word, meaning]`)
+      if (!Array.isArray(gd.tools) || gd.tools.length < 5 || gd.tools.filter((t) => t.relevant).length < 2 || gd.tools.filter((t) => !t.relevant).length < 2) problems.push(`${where}: guide.tools needs 5 or more places, 2 or more that matter and 2 or more that do not`)
+      for (const t of gd.tools ?? []) if (!t.id || !t.title || !t.text || !t.says) problems.push(`${where}: a guide tool needs id, title, text and says`)
+      const ed = gd.edit
+      const slots = [...(ed?.template ?? '').matchAll(/\[\[(\w+)\|([^\]]*)\]\]/g)]
+      const ids2 = slots.map((m) => m[1])
+      if (!slots.length || Object.keys(ed?.fields ?? {}).sort().join() !== [...ids2].sort().join()) problems.push(`${where}: guide.edit fields must match the boxes of the template`)
+      const start0 = Object.fromEntries(slots.map((m) => [m[1], m[2]]))
+      if (!checkEdit(f, start0).some((r) => !r.ok)) problems.push(`${where}: the file as it starts must not pass`)
+      if (!Array.isArray(ed?.hints) || ed.hints.length < 2 || !Array.isArray(ed?.wrongLog) || !ed.wrongLog.length) problems.push(`${where}: guide.edit needs hints and wrongLog`)
+      for (const x of [...Object.values(gd.plain ?? {}), ...(gd.terms ?? []).flat(), ...(gd.tools ?? []).flatMap((t) => [t.title, t.text, t.says]), ...(ed?.hints ?? []), ...Object.values(ed?.fields ?? {}).map((fl) => fl.note), ...(ed?.wrongLog ?? []).map((l) => l[1])]) {
+        if (typeof x !== 'string') continue
+        if (BANNED.test(x)) problems.push(`${where}: guide wording "${x.match(BANNED)[0]}" in "${x.slice(0, 70)}"`)
+        if (SPECIFIC.test(x)) problems.push(`${where}: guide too specific "${x.match(SPECIFIC)[0]}" in "${x.slice(0, 70)}"`)
+      }
+      // the wrong file must not fix it, and the right one must: the answer is the same as the right option of the old panel
+      const okOpt = f.permanent.options.find((o) => o.ok)
+      const typed = Object.fromEntries(Object.entries(start0).map(([k, v]) => [k, v]))
+      let g1 = tryEdit(f, start(f), typed)
+      if (g1.mode === 'fixed') problems.push(`${where}: an unchanged file fixed it`)
+      if (!okOpt) problems.push(`${where}: no right permanent option`)
+      // a field that passes on its own start value stays; the rest are found by trying every field to pass
+      const pass = {}
+      for (const [id, fl] of Object.entries(ed?.fields ?? {})) {
+        const guess = [start0[id], ...(ed.pass?.[id] ? [ed.pass[id]] : [])].find((v) => fl.accept(String(v).trim()))
+        if (guess === undefined) problems.push(`${where}: no right value is given for the box ${id} (guide.edit.pass)`)
+        else pass[id] = guess
+      }
+      g1 = tryEdit(f, start(f), pass)
+      if (g1.mode !== 'fixed') problems.push(`${where}: the right values did not fix it`)
     }
     // the root cause question: four different causes, one right, and the right one opens the fixes
     const dx = diagnosis(sys, f)

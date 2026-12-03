@@ -106,6 +106,16 @@ export function tryPermanent(f, sim, i) {
   return emit({ ...s, mode: 'fixed', fixedAt: s.tick, relapseAt: null }, [...DEPLOY, ...(f.logs.deployed ?? [])])
 }
 
+// A guided failure has its fix typed into the real file (guide.edit): fields to fill in. checkEdit says which field is right.
+export const checkEdit = (f, values) => Object.entries(f.guide.edit.fields).map(([id, fld]) => ({ id, ok: Boolean(fld.accept(String(values[id] ?? '').trim())), note: fld.note }))
+export function tryEdit(f, sim, values) {
+  if (sim.mode === 'fixed') return sim
+  const bad = checkEdit(f, values).some((r) => !r.ok)
+  const s = { ...sim, edits: (sim.edits ?? 0) + 1 }
+  if (bad) return emit({ ...s, wrong: (s.wrong ?? 0) + 1 }, f.guide.edit.wrongLog ?? [])
+  return emit({ ...s, mode: 'fixed', fixedAt: s.tick, relapseAt: null }, [...DEPLOY, ...(f.logs.deployed ?? [])])
+}
+
 // the failures solved, kept in fl.solved (store/failures.js). The write goes through writeLocal, so the sidebar count
 // and the points update at once and cloud sync carries it. Returns true the first time a failure is solved.
 export function solvedIds() {
