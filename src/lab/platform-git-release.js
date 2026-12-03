@@ -35,6 +35,7 @@ export function releaseAll(end, start) {
 // after the fix, and a new deployment starts that proof again: they end with a question about the same release instead.
 // check-platform fails for a lab that is in none of the three, so a new lab has to be sorted.
 export const NO_RELEASE = new Set([
+  'p-api-client-credentials',
   'p-promote', 'p-led-trace', 'p-led-down', 'p-led-contract', 'p-led-promote', 'p-job-disabled', 'p-job-overlap',
   'p-job-timezone', 'p-api-429', 'p-api-attack', 'p-fail-mock-url-prod', 'p-ver-semver-bump',
   'p-hyb-cluster-scheduler', 'p-hyb-version-mismatch', 'p-sec-ip-allowlist', 'p-net-vpn-dns',

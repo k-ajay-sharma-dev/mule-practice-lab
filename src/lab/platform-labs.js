@@ -503,6 +503,73 @@ const wrongCreds = {
   answers: { 2: 1 },
 }
 
+// the client application of the lab and the call times that tell which of its calls came first
+const DESK = 'Pricing Desk'
+const deskContract = (s) => apiById(s, '19400555')?.contracts.find((c) => c.client === DESK && c.status === 'approved')
+const deskClient = (s) => s.clients.find((c) => c.name === DESK)
+const shipmentCalls = (s, status) => (s.lastCalls ?? []).filter((c) => c.app === 'shipments-eapi' && c.status === status)
+
+const clientCredentials = {
+  id: 'p-api-client-credentials',
+  group: 'API operations',
+  title: 'Client ID Enforcement: where the client ID and secret come from',
+  minutes: 12,
+  scenario: 'shipments-eapi has Client ID Enforcement. The store team builds a Pricing Desk app that must call GET /shipments, and writes: "Please send us the client ID and the client secret of the API." Nobody on the team knows where to get them, and the Pricing Desk has no contract yet.',
+  start: () => until(shipments({ traffic: false }), at(1, 9)),
+  steps: [
+    { title: 'Call it without credentials', how: 'API client, shipments-eapi, GET /shipments, no client application. You get 401: Client ID Enforcement lets only a client application with a contract through.', done: (s) => shipmentCalls(s, 401).length > 0 },
+    ask(
+      'Whose credentials are they',
+      'Where do the client ID and the client secret of a caller come from?',
+      [
+        'The API has one pair, and API Manager shows it. Every caller uses it',
+        'Each consumer is a client application with its own pair. It is made when that consumer asks for access to the API, and the contract ties the pair to the API instance',
+        'The Mule application of the API makes them in its property file',
+        'Access Management makes one pair for the whole organization',
+      ],
+      1,
+      'The pair identifies the caller, not the API. Each client application gets its own, so a contract can be approved, limited by a tier and revoked for one caller without touching the others.',
+    ),
+    ask(
+      'The other pair',
+      'API Manager, API Administration, Environment information also shows a Client ID and a Client Secret. Do they go to the Pricing Desk?',
+      [
+        'Yes, it is the same pair, shown in another place',
+        'No. That pair belongs to the environment. The Mule application of the API sets it as anypoint.platform.client_id and anypoint.platform.client_secret to register with API Manager. A caller never gets it',
+        'Yes, but only the client ID',
+        'No. It is for the API client tool of the console',
+      ],
+      1,
+      'There are two pairs with similar names. The environment pair lets the app join API Manager through Autodiscovery. The client application pair lets a consumer call the API. Mixing them up gives 401 on one side or a leaked platform secret on the other.',
+    ),
+    { title: 'Request access for the Pricing Desk', how: 'Exchange, Shipments Experience API, Request access. Create a new application named Pricing Desk, API instance Sandbox shipments-sbx, tier Gold, which approves at once. Request access. The client ID and the client secret of the new application show on screen: copy them.', done: (s) => Boolean(deskContract(s)) && Boolean(deskClient(s)) },
+    { title: 'Call with the pair', how: 'API client, shipments-eapi, GET /shipments, client application Pricing Desk. The form fills the client ID and the client secret. Send: 200.', done: (s) => Boolean(deskContract(s)) && shipmentCalls(s, 200).some((c) => c.t > deskContract(s).t) },
+    { title: 'Try a wrong secret', how: 'Change one character of the client secret and send again. You get 401: the gateway checks both values against the contract, the ID alone is not enough.', done: (s) => shipmentCalls(s, 200).length > 0 && shipmentCalls(s, 401).some((c) => c.t > Math.min(...shipmentCalls(s, 200).map((x) => x.t))) },
+    ask(
+      'Where the Pricing Desk keeps the secret',
+      'The Pricing Desk team will put the client ID and the client secret in their own Mule application. Where?',
+      [
+        'In the flow, as plain text, so the code is the only place to look',
+        'In the property file in Git, next to the other settings',
+        'The ID as a property and the secret as a protected (secure) property, with a different pair for each environment',
+        'In an email to the whole team, so nobody loses it',
+      ],
+      2,
+      'A secret in Git or in the flow is copied with every clone and stays in the history. A protected property keeps it out of the code and the logs. Each environment has its own contract, so each has its own pair.',
+    ),
+  ],
+  why: 'The client ID and secret belong to a client application and come from its contract in Exchange. The pair of Environment information is another pair, for the Mule application itself.',
+  docs: 'https://docs.mulesoft.com/api-manager/latest/policy-mule3-client-id-based-policies',
+  solve(s) {
+    let n = call(s, 'shipments-eapi', null).state
+    n = requestAccess(createClient(n, DESK), '19400555', DESK, 'Gold')
+    const desk = deskClient(n)
+    n = call(n, 'shipments-eapi', desk).state
+    return call(n, 'shipments-eapi', { ...desk, clientSecret: `${desk.clientSecret}x` }).state
+  },
+  answers: { 1: 1, 2: 1, 6: 2 },
+}
+
 const quota = {
   id: 'p-api-429',
   group: 'API operations',
@@ -655,7 +722,7 @@ const badDeploy = {
   answers: { 3: 1 },
 }
 
-const ALL_LABS = [fullLifeCycle, promote, ...LED_LABS, nightly, disabled, overlap, batch, sftp, silent, dlq, memory, zone, badDeploy, unregistered, wrongCreds, quota, errors500, slow, attack, ...FAILURE_LABS]
+const ALL_LABS = [fullLifeCycle, promote, ...LED_LABS, nightly, disabled, overlap, batch, sftp, silent, dlq, memory, zone, badDeploy, unregistered, wrongCreds, clientCredentials, quota, errors500, slow, attack, ...FAILURE_LABS]
 // every lab that deploys an app by hand ends with the release through Git and the pipeline
 export const PLATFORM_LABS = ALL_LABS.map(withRelease)
 
