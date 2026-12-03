@@ -15,8 +15,8 @@ export const BACKENDS = {
 
 const CUSTOMER = { id: 'C-7', name: 'Maple Deli', email: 'orders@mapledeli.example' }
 const json = (value) => JSON.stringify(value)
-const answer = (status, ms, flow, value) => ({ status, ms, flow, body: json(value) })
-const notFound = (flow, ms = 10) => ({ status: 404, ms, flow, error: 'APIKIT:NOT_FOUND', body: json({ message: 'Resource not found' }) })
+export const answer = (status, ms, flow, value) => ({ status, ms, flow, body: json(value) })
+export const notFound = (flow, ms = 10) => ({ status: 404, ms, flow, error: 'APIKIT:NOT_FOUND', body: json({ message: 'Resource not found' }) })
 
 function backendError(id, host, flow, file) {
   const at = { flow, file, at: 1 }
@@ -26,7 +26,7 @@ function backendError(id, host, flow, file) {
 }
 
 // A System API: one backend, one property with its host
-function system({ backend, hostKey, host, file, sample, routes }) {
+export function system({ backend, hostKey, host, file, sample, routes }) {
   return {
     layer: 'System',
     sample,
@@ -55,7 +55,7 @@ function relay(r, ms, flow, file, name) {
   const error = { flow, file, at: 2, name, dsl: `<http:request method="${r.method}" doc:name="${name}" config-ref="${name.replace(/\W+/g, '_')}_Config" path="${r.path}">`, type: r.error, message: `HTTP ${r.method} on resource '${r.url}${r.path}' failed: ${r.text}.` }
   return { status, ms, flow, error: r.error, log: status === 404 ? undefined : [muleError(error)], body: json({ message: status === 404 ? 'Order not found' : { 504: 'A system did not answer in time', 503: 'A system is not available' }[status] ?? 'Internal server error' }) }
 }
-const number = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback)
+export const number = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback)
 
 function experience({ file, path, sample, shape }) {
   return {
