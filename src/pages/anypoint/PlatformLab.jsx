@@ -9,6 +9,7 @@ import { setHideHow, useHideHow } from '../lab/lab-prefs.js'
 import { labPointsFor, recordDrill } from '../../store/lab-points.js'
 import { noteSolve } from '../../store/solves.js'
 import { isState, read, useSaved } from './console-save.js'
+import { LAB_CHECKPOINT_KEY, onRemoteChange, writeLocal } from '../../store/local.js'
 import { review, withTicket } from '../../lab/jira.js'
 
 const LAB_KEY = 'pl.lab.console' // the lab in progress, one at a time, because a state is large
@@ -57,6 +58,30 @@ export function PlatformLab({ lab: base, solved, onSolved, drill, onNewDrill, on
   }, [finished, solved, onSolved])
   // a lab that comes as a Jira ticket: its steps are the sub-tasks, and the reviewer comments once they are all done
   const done = lab.steps.map((step, i) => stepDone(step, i, state, answers))
+  // The lab in progress goes to the account each time a step is finished, and not after every click. Another device that
+  // opens the lab, or has it open, gets the same place. A state too large for one cloud document stays on this device.
+  const doneCount = done.filter(Boolean).length
+  const checkpoint = useRef({ count: null, run })
+  checkpoint.current.run = run
+  useEffect(() => {
+    if (drill) return
+    const before = checkpoint.current.count
+    checkpoint.current.count = doneCount
+    if (before === null || doneCount <= before) return
+    const text = JSON.stringify(checkpoint.current.run)
+    if (text.length < 900000) writeLocal(LAB_CHECKPOINT_KEY, text)
+  }, [doneCount, drill])
+  // a newer copy of this lab came from another device
+  useEffect(() => {
+    if (drill) return undefined
+    return onRemoteChange((key) => {
+      if (key !== LAB_CHECKPOINT_KEY) return
+      const saved = read(LAB_CHECKPOINT_KEY)
+      if (saved?.id !== lab.id || !isState(saved.state)) return
+      setRun({ id: lab.id, state: saved.state, answers: saved.answers ?? {}, ticketed: true })
+      setRound((n) => n + 1)
+    })
+  }, [drill, lab.id])
   const workDone = Boolean(state.jira?.started) && lab.steps.every((step, i) => step.ticket || done[i])
   const ticket = { issue: lab.jira, steps: lab.steps, done }
   useEffect(() => {

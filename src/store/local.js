@@ -30,7 +30,10 @@ export const BACKUP_KEYS = [
 
 // Keys saved to the account. Theme and page size stay per device. So do the runner settings on a copy served from
 // this laptop: it talks to the local runner, and the hosted runner only accepts calls from the published site.
-export const SYNCED_KEYS = servedLocally ? BACKUP_KEYS : [...BACKUP_KEYS, 'pl.runnerUrl', 'pl.runnerKey']
+// The Platform Lab in progress (one lab, a large state) is saved to the account too, but not in backup files: it is written
+// to the account each time a step of the lab is finished, and not after every click.
+export const LAB_CHECKPOINT_KEY = 'pl.lab.console'
+export const SYNCED_KEYS = servedLocally ? [...BACKUP_KEYS, LAB_CHECKPOINT_KEY] : [...BACKUP_KEYS, LAB_CHECKPOINT_KEY, 'pl.runnerUrl', 'pl.runnerKey']
 
 const META_KEY = 'pl.sync.meta'
 const listeners = new Set()
