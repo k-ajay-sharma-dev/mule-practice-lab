@@ -7,7 +7,8 @@
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { SYSTEMS as LISTED } from '../src/failure-lab/systems/index.js'
-import { start, step, tryQuick, tryPermanent, SEVERITY } from '../src/failure-lab/engine.js'
+import { start, step, tryQuick, tryPermanent, tryDiagnose, SEVERITY } from '../src/failure-lab/engine.js'
+import { diagnosis } from '../src/failure-lab/diagnose.js'
 
 const one = process.argv[2]
 const SYSTEMS = one ? [{ id: path.basename(one, '.js'), failures: (await import(pathToFileURL(path.resolve(one)).href)).default }] : LISTED
@@ -69,8 +70,16 @@ for (const sys of SYSTEMS) {
       if (typeof t === 'string' && SPECIFIC.test(t)) problems.push(`${where}: too specific "${t.match(SPECIFIC)[0]}" in "${t.slice(0, 70)}"`)
     }
 
+    // the root cause question: four different causes, one right, and the right one opens the fixes
+    const dx = diagnosis(sys, f)
+    if (new Set(dx.options).size !== dx.options.length || dx.options.length < 4 || !dx.options[dx.right]) problems.push(`${where}: the root cause question needs four different causes`)
     // play it as the page does
     let s = start(f)
+    if (s.diagnosed) problems.push(`${where}: diagnosed at the start`)
+    s = tryDiagnose(s, false)
+    if (s.diagnosed || s.wrong !== 1) problems.push(`${where}: a wrong cause must not open the fixes`)
+    s = tryDiagnose(s, true)
+    if (!s.diagnosed) problems.push(`${where}: the right cause did not open the fixes`)
     for (let i = 0; i < 3; i++) s = step(f, s)
     if (s.mode !== 'broken') problems.push(`${where}: not broken at the start`)
     f.quick.options.forEach((o, i) => {

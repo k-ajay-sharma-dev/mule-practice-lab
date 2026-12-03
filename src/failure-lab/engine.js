@@ -35,7 +35,7 @@ function emit(sim, lines) {
 
 export function start(f) {
   const values = Object.fromEntries(f.metrics.map((m) => [m.id, m.start]))
-  const sim = { mode: 'broken', tick: 0, n: 0, values, history: { 0: values }, log: [], quickTries: [], fixTries: [], relapseAt: null, fixedAt: null, retested: false, done: false, quickOk: false }
+  const sim = { mode: 'broken', tick: 0, n: 0, values, history: { 0: values }, log: [], quickTries: [], fixTries: [], relapseAt: null, fixedAt: null, retested: false, done: false, quickOk: false, diagnosed: false, wrong: 0 }
   return emit(sim, f.logs.start ?? [])
 }
 
@@ -70,9 +70,12 @@ export function tryQuick(f, sim, i) {
   if (sim.quickTries.includes(i) || sim.mode === 'fixed') return sim
   let s = { ...sim, quickTries: [...sim.quickTries, i] }
   s = emit(s, o.log ?? [])
-  if (!o.ok) return s
+  if (!o.ok) return { ...s, wrong: (s.wrong ?? 0) + 1 }
   return { ...s, quickOk: true, mode: 'patched', relapseAt: f.quick.relapse ? s.tick + f.quick.relapse : null }
 }
+
+// the root cause question: a wrong answer counts as a wrong try, the right one opens the fixes
+export const tryDiagnose = (sim, ok) => (sim.diagnosed ? sim : ok ? { ...sim, diagnosed: true } : { ...sim, wrong: (sim.wrong ?? 0) + 1 })
 
 export const DEPLOY = [
   ['INFO', 'Deploying the new version of the application...'],
@@ -84,7 +87,7 @@ export function tryPermanent(f, sim, i) {
   const o = f.permanent.options[i]
   if (sim.mode === 'fixed' || sim.fixTries.includes(i)) return sim
   const s = { ...sim, fixTries: [...sim.fixTries, i] }
-  if (!o.ok) return s
+  if (!o.ok) return { ...s, wrong: (s.wrong ?? 0) + 1 }
   return emit({ ...s, mode: 'fixed', fixedAt: s.tick, relapseAt: null }, [...DEPLOY, ...(f.logs.deployed ?? [])])
 }
 

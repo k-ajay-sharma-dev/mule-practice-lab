@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { SYSTEMS, systemOf, failureOf } from '../failure-lab/systems/index.js'
-import { SEVERITY, clockText, markSolved, solvedIds, start, step, tryPermanent, tryQuick } from '../failure-lab/engine.js'
+import { SEVERITY, clockText, markSolved, solvedIds, start, step, tryDiagnose, tryPermanent, tryQuick } from '../failure-lab/engine.js'
+import { diagnosis } from '../failure-lab/diagnose.js'
 import { lineDiff } from '../lab/git.js'
 import { noteSolve } from '../store/solves.js'
 import './failure-lab.css'
@@ -60,7 +61,7 @@ function Systems({ solved, open }) {
   return (
     <>
       <p className="muted fl-intro">
-        Pick a system, then a failure. Each one runs live: the Mule console, the counters and the evidence show what is wrong. Get it working with a <b>quick fix</b>, then make the <b>permanent fix</b> in the flow or the configuration, deploy it, and watch the same trouble come back and be handled. {total} failures in {SYSTEMS.length} systems.
+        Pick a system, then a failure. Each one runs live: the Mule console, the counters and the evidence show what is wrong, and you name the root cause before any fix opens. A wrong try costs a minute of the night. Get it working with a <b>quick fix</b>, then make the <b>permanent fix</b> in the flow or the configuration, deploy it, and watch the same trouble come back and be handled. {total} failures in {SYSTEMS.length} systems.
       </p>
       {groups.map((g) => (
         <section key={g} className="fl-group">
@@ -132,6 +133,8 @@ function Incident({ sys, f, home, back, onSolved, next }) {
   const [pick, setPick] = useState(null) // the permanent change being looked at
   const [answer, setAnswer] = useState(false)
   const reported = useRef(false)
+  const dx = useMemo(() => diagnosis(sys, f), [sys, f])
+  const [dxPicked, setDxPicked] = useState([])
 
   // the clock
   useEffect(() => {
@@ -151,20 +154,36 @@ function Incident({ sys, f, home, back, onSolved, next }) {
   const restart = () => {
     setSim(start(f))
     setPick(null)
+    setDxPicked([])
     setPanel('quick')
     setRunning(true)
     reported.current = false
   }
+  // a wrong try costs a minute of the night: the failure keeps running while you were wrong
+  const penalty = () =>
+    setSim((s) => {
+      let x = s
+      for (let k = 0; k < 4 && x.mode !== 'fixed'; k++) x = step(f, x)
+      return x
+    })
+  const diagnose = (i) => {
+    if (sim.diagnosed || dxPicked.includes(i)) return
+    setDxPicked((p) => [...p, i])
+    setSim((s) => tryDiagnose(s, i === dx.right))
+    if (i !== dx.right) penalty()
+  }
   const quick = (i) => {
     setSim((s) => tryQuick(f, s, i))
     if (f.quick.options[i].ok) setPanel('permanent')
+    else penalty()
   }
   const deploy = () => {
     setSim((s) => tryPermanent(f, s, pick))
     if (f.permanent.options[pick].ok) setTab('flow')
+    else penalty()
   }
 
-  const stage = sim.done ? 4 : sim.mode === 'fixed' ? 3 : sim.quickOk ? 2 : sim.quickTries.length ? 1 : 0
+  const stage = sim.done ? 4 : sim.mode === 'fixed' ? 3 : sim.quickOk ? 2 : sim.diagnosed ? 1 : 0
   const fixedOption = f.permanent.options.find((o) => o.ok)
   const fileNow = sim.mode === 'fixed' ? fixedOption.after : f.permanent.before
 
@@ -202,7 +221,7 @@ function Incident({ sys, f, home, back, onSolved, next }) {
         </div>
         <StatusBadge sim={sim} />
       </header>
-      <p className="fl-story">{f.story}</p>
+      <p className="fl-story">{sim.diagnosed || sim.done ? f.story : f.symptom}</p>
 
       <ol className="fl-stages" aria-label="Where you are">
         {['Investigate', 'Quick fix', 'Permanent fix', 'Retest'].map((name, i) => (
@@ -269,16 +288,19 @@ function Incident({ sys, f, home, back, onSolved, next }) {
 
       {sim.done ? (
         <div className="fl-solved-banner" role="status">
-          <b>Solved.</b> The same trouble came back after your change and the app handled it.
+          <b>Solved.</b> The same trouble came back after your change and the app handled it. {sim.wrong ? `${sim.wrong} wrong ${sim.wrong === 1 ? 'try' : 'tries'}, each cost a minute of the night.` : 'No wrong tries: a clean solve.'}
           <button type="button" className="fl-btn fl-primary" onClick={next}>
             Next failure →
           </button>
         </div>
       ) : (
         <section className="fl-card fl-actions">
+          {!sim.diagnosed && <DiagnosePanel dx={dx} picked={dxPicked} diagnose={diagnose} />}
           {sim.mode === 'patched' && <p className="fl-hint">Running again on the quick fix. {f.quick.relapse ? 'Watch the console: a quick fix does not remove the cause.' : 'Now make sure it cannot happen again.'}</p>}
           {sim.quickOk && sim.mode === 'broken' && <p className="fl-hint">It is back. The quick fix only bought time: the change belongs in the app.</p>}
           {sim.mode === 'fixed' && <p className="fl-hint">Deployed. Watch the console: the same trouble comes back and the app now handles it.</p>}
+          {sim.diagnosed && (
+          <>
           <div className="fl-tabs" role="tablist">
             <button type="button" role="tab" aria-selected={panel === 'quick'} onClick={() => setPanel('quick')}>
               Quick fix: get it working now
@@ -289,6 +311,8 @@ function Incident({ sys, f, home, back, onSolved, next }) {
           </div>
           {panel === 'quick' && <QuickPanel f={f} sim={sim} quick={quick} />}
           {panel === 'permanent' && <PermanentPanel f={f} sim={sim} pick={pick} setPick={setPick} deploy={deploy} />}
+          </>
+          )}
         </section>
       )}
 
@@ -308,6 +332,28 @@ function Incident({ sys, f, home, back, onSolved, next }) {
         )}
       </section>
     </>
+  )
+}
+
+function DiagnosePanel({ dx, picked, diagnose }) {
+  return (
+    <div className="fl-options">
+      <p>
+        <b>Investigate first.</b> {dx.question}
+      </p>
+      {dx.options.map((text, i) => {
+        const tried = picked.includes(i)
+        return (
+          <div key={i} className={`fl-option ${tried ? 'wrong' : ''}`}>
+            <button type="button" disabled={tried} onClick={() => diagnose(i)}>
+              {tried ? '✗ ' : ''}
+              {text}
+            </button>
+            {tried && <p>Not this one. The evidence does not point here. Read the console and the counters again.</p>}
+          </div>
+        )
+      })}
+    </div>
   )
 }
 
