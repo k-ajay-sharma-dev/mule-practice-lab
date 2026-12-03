@@ -88,67 +88,6 @@ export default [
       { title: 'Runtime Manager: memory', text: 'Worker size 1 vCore, heap 1.5 GB\nHeap used before each crash: 99%\nRestarts in the last 30 minutes: 5' },
       { title: 'The transform in price-sync.xml', text: '%dw 2.0\noutput application/java\n---\npayload map { sku: $.sku, price: $.price as Number, currency: $.currency }' },
     ],
-    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
-    guide: {
-      plain: {
-        happened: 'The app that loads price files into the pricing API keeps crashing.',
-        why: 'Today the file is 3 GB. Normally it is 15 MB. The app tries to hold the whole file in memory, and it does not fit.',
-        goal: 'Find where the app loads the whole file, then change the file so it handles one small page at a time.',
-      },
-      terms: [
-        ['Heap', 'The memory the app can use. Here it is 1.5 GB.'],
-        ['OutOfMemoryError', 'The app asked for more memory than it has, so it stopped.'],
-        ['Streaming', 'Reading a file piece by piece instead of all at once.'],
-        ['Deferred', 'A DataWeave setting: the rows are made when the next step asks for them, not all up front.'],
-        ['Worker restart', 'The platform starts the app again after a crash. It then picks the same file again.'],
-      ],
-      // Open the places an engineer would look. Each one costs a little time of the night.
-      tools: [
-        { id: 'store', title: 'Storage browser: the price-files container', relevant: true, text: 'prices_full_20261102.csv   3.1 GB   Block blob   23:41\nprices_delta_20261101.csv  14.8 MB  Block blob   23:38 (day before)', says: 'The file is 200 times larger than a normal one. The size is what changed.' },
-        { id: 'memory', title: 'Runtime Manager: memory of the worker', relevant: true, text: 'Worker size 1 vCore, heap 1.5 GB\nHeap used before each crash: 99%\nRestarts in the last 30 minutes: 5', says: 'The memory fills up completely before every crash. This is a memory problem, not a network problem.' },
-        { id: 'xml', title: 'The flow file price-sync.xml', relevant: true, text: 'azure-storage:download-blob  outputMimeType="application/csv"\nee:transform                 output application/java\nforeach                      batchSize="500"', says: 'Nothing here asks for streaming. The file is read whole and the transform builds every row as an object before For Each starts.' },
-        { id: 'api', title: 'Pricing API dashboard', relevant: false, text: 'Requests per second: 0 (since 23:41)\nErrors: 0\nAverage response time: 120 ms', says: 'The pricing API is healthy and gets no requests at all. The app crashes before it sends anything.' },
-        { id: 'sas', title: 'Blob access: the SAS token', relevant: false, text: 'Token valid until 2027-01-15\nPermissions: read, list', says: 'The token is valid, and the app can read the file. This is not an access problem.' },
-        { id: 'net', title: 'Network and DNS of the worker', relevant: false, text: 'Download speed: 82 MB/s\nDNS lookups: ok\nTimeouts: 0', says: 'The network is fine. The download itself is fast.' },
-      ],
-      edit: {
-        hints: [
-          'Two things are loaded whole: the file when it is read, and the list the transform builds from it.',
-          'Both have a streaming setting. One is on the mime type of the download, the other is on the output line of the transform.',
-          'Mime type: application/csv; streaming=true. Output line: output application/java deferred=true.',
-        ],
-        // [[id|start value]] is a field you can type in
-        template: `<azure-storage:download-blob config-ref="Blob_Storage"
-    outputMimeType="[[mime|application/csv]]">
-  <azure-storage:blob container="price-files" fileName="#[vars.blobName]"/>
-</azure-storage:download-blob>
-<ee:transform>
-  <ee:message>
-    <ee:set-payload><![CDATA[%dw 2.0
-output application/java [[defer|]]
----
-payload map { sku: $.sku, price: $.price as Number, currency: $.currency }]]></ee:set-payload>
-  </ee:message>
-</ee:transform>
-<foreach batchSize="[[batch|500]]">
-  <http:request config-ref="Pricing_API" method="POST" path="/prices">
-    <http:body>#[output application/json --- payload]</http:body>
-  </http:request>
-</foreach>`,
-        // the values that fix it, for the check script
-        pass: { mime: 'application/csv; streaming=true', defer: 'deferred=true' },
-        fields: {
-          mime: { accept: (v) => /^application\/csv\s*;\s*streaming\s*=\s*true$/i.test(v), note: 'The download still reads the whole CSV at once.' },
-          defer: { accept: (v) => /^deferred\s*=\s*true$/i.test(v), note: 'The transform still builds all 28 million rows in one list.' },
-          batch: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 1000, note: 'The pricing API takes at most 1,000 prices in one request. Keep the page size in that range.' },
-        },
-        wrongLog: [
-          ['INFO', 'Deploying the new version of the application...'],
-          ['INFO', 'price-syncFlow: new blob price-files/new/prices_full_20261102.csv, 3.1 GB'],
-          ['ERROR', 'java.lang.OutOfMemoryError: Java heap space at the transform, the change did not stop the full load'],
-        ],
-      },
-    },
     quick: {
       options: [
         { label: 'Copy the full file to the price-hold container and delete it from new/, so the delta files flow again', ok: true, note: 'The crashes stop and the deltas are posted. The full file is still not loaded, and the next full file from Brightmart crashes the app again.', log: [['INFO', 'az storage blob copy: price-files/new/prices_full_20261102.csv to price-hold'], ['INFO', 'Application started, heap 30%']] },

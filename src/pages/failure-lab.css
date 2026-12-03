@@ -148,25 +148,3 @@
   .fl-steps li { width: calc(50% - 9px); }
   .fl-clock { margin-left: 0; }
 }
-
-/* a guided failure */
-.fl-plain { padding: 12px 16px; margin-bottom: 12px; }
-.fl-plain dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0 0 8px; font-size: 0.92rem; line-height: 1.5; }
-.fl-plain dt { font-weight: 700; color: var(--muted); }
-.fl-plain dd { margin: 0; }
-.fl-plain details { font-size: 0.86rem; }
-.fl-plain summary { cursor: pointer; color: var(--accent); }
-.fl-plain ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.6; }
-.fl-tools { display: grid; gap: 6px; }
-.fl-tool button { width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 0.88rem; text-align: left; cursor: pointer; }
-.fl-tool button:hover { border-color: var(--accent); }
-.fl-tool.open button { border-color: var(--accent); }
-.fl-tool pre { margin: 6px 0 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--code-bg); font-size: 0.78rem; white-space: pre-wrap; }
-.fl-tool p { margin: 6px 4px 0; font-size: 0.86rem; line-height: 1.5; }
-.fl-edit { margin: 10px 12px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--code-bg); font-size: 0.78rem; line-height: 1.7; white-space: pre-wrap; overflow-x: auto; }
-.fl-slot { font: inherit; padding: 0 4px; border: 1px dashed var(--accent); border-radius: 4px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); min-width: 3em; }
-.fl-slot.ok { border-color: var(--success); }
-.fl-slot.bad { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
-.fl-edit-notes, .fl-edit-hints { margin: 8px 12px 0; padding-left: 28px; font-size: 0.86rem; line-height: 1.5; }
-.fl-edit-notes { color: var(--danger); }
-.fl-edit-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 12px 4px; }

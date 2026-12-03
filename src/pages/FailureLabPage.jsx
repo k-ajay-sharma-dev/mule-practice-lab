@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { SYSTEMS, systemOf, failureOf } from '../failure-lab/systems/index.js'
-import { SEVERITY, checkEdit, clockText, markSolved, solvedIds, start, step, tryDiagnose, tryEdit, tryPermanent, tryQuick, trySecondCause, trySecondFix } from '../failure-lab/engine.js'
+import { SEVERITY, clockText, markSolved, solvedIds, start, step, tryDiagnose, tryPermanent, tryQuick, trySecondCause, trySecondFix } from '../failure-lab/engine.js'
 import { diagnosis } from '../failure-lab/diagnose.js'
 import { lineDiff } from '../lab/git.js'
 import { noteSolve } from '../store/solves.js'
@@ -135,13 +135,6 @@ function Incident({ sys, f, home, back, onSolved, next }) {
   const reported = useRef(false)
   const dx = useMemo(() => diagnosis(sys, f), [sys, f])
   const [dxPicked, setDxPicked] = useState([])
-  // a guided failure: the places opened, the file as typed, what the last deploy said, and the hints used
-  const g = f.guide
-  const [opened, setOpened] = useState([])
-  const [values, setValues] = useState(() => (g ? initialValues(g.edit.template) : {}))
-  const [editNotes, setEditNotes] = useState(null)
-  const [hints, setHints] = useState(0)
-  const looked = !g || g.tools.filter((t) => t.relevant).every((t) => opened.includes(t.id))
 
   // the clock
   useEffect(() => {
@@ -162,10 +155,6 @@ function Incident({ sys, f, home, back, onSolved, next }) {
     setSim(start(f))
     setPick(null)
     setDxPicked([])
-    setOpened([])
-    setValues(g ? initialValues(g.edit.template) : {})
-    setEditNotes(null)
-    setHints(0)
     setPanel('quick')
     setRunning(true)
     reported.current = false
@@ -187,23 +176,6 @@ function Incident({ sys, f, home, back, onSolved, next }) {
     setSim((s) => tryQuick(f, s, i))
     if (f.quick.options[i].ok) setPanel('permanent')
     else penalty()
-  }
-  // opening a place takes a little time of the night
-  const openTool = (id) => {
-    if (opened.includes(id)) return
-    setOpened((o) => [...o, id])
-    setSim((s) => step(f, s))
-  }
-  const useHint = () => {
-    if (hints >= g.edit.hints.length) return
-    setHints((h) => h + 1)
-    penalty()
-  }
-  const deployEdit = () => {
-    setEditNotes(checkEdit(f, values))
-    setSim((s) => tryEdit(f, s, values))
-    if (checkEdit(f, values).some((r) => !r.ok)) penalty()
-    else setTab('flow')
   }
   const deploy = () => {
     setSim((s) => tryPermanent(f, s, pick))
@@ -259,7 +231,7 @@ function Incident({ sys, f, home, back, onSolved, next }) {
         </div>
         <StatusBadge sim={sim} />
       </header>
-      {g ? <GuidePlain g={g} /> : <p className="fl-story">{sim.diagnosed || sim.done ? f.story : f.symptom}</p>}
+      <p className="fl-story">{sim.diagnosed || sim.done ? f.story : f.symptom}</p>
 
       <ol className="fl-stages" aria-label="Where you are">
         {stages.map((name, i) => (
@@ -292,11 +264,9 @@ function Incident({ sys, f, home, back, onSolved, next }) {
             <button type="button" role="tab" aria-selected={tab === 'flow'} onClick={() => setTab('flow')}>
               Flow
             </button>
-            {!g && (
-              <button type="button" role="tab" aria-selected={tab === 'evidence'} onClick={() => setTab('evidence')}>
-                Evidence ({f.evidence.length})
-              </button>
-            )}
+            <button type="button" role="tab" aria-selected={tab === 'evidence'} onClick={() => setTab('evidence')}>
+              Evidence ({f.evidence.length})
+            </button>
             <button type="button" role="tab" aria-selected={tab === 'file'} onClick={() => setTab('file')}>
               {f.permanent.file.split('/').pop()}
             </button>
@@ -336,8 +306,7 @@ function Incident({ sys, f, home, back, onSolved, next }) {
       ) : (
         <section className="fl-card fl-actions">
           {inSecond && <SecondPanel f={f} sim={sim} cause={secondCause} fix={secondFix} />}
-          {g && !sim.diagnosed && !inSecond && <GuideInvestigate g={g} opened={opened} open={openTool} looked={looked} />}
-          {!sim.diagnosed && looked && <DiagnosePanel dx={dx} picked={dxPicked} diagnose={diagnose} />}
+          {!sim.diagnosed && <DiagnosePanel dx={dx} picked={dxPicked} diagnose={diagnose} />}
           {!inSecond && sim.mode === 'patched' && <p className="fl-hint">Running again on the quick fix. {f.quick.relapse ? 'Watch the console: a quick fix does not remove the cause.' : 'Now make sure it cannot happen again.'}</p>}
           {!inSecond && sim.quickOk && sim.mode === 'broken' && <p className="fl-hint">It is back. The quick fix only bought time: the change belongs in the app.</p>}
           {!inSecond && sim.mode === 'fixed' && <p className="fl-hint">Deployed. Watch the console: the same trouble comes back and the app now handles it.</p>}
@@ -352,8 +321,7 @@ function Incident({ sys, f, home, back, onSolved, next }) {
             </button>
           </div>
           {panel === 'quick' && <QuickPanel f={f} sim={sim} quick={quick} />}
-          {panel === 'permanent' && !g && <PermanentPanel f={f} sim={sim} pick={pick} setPick={setPick} deploy={deploy} />}
-          {panel === 'permanent' && g && <CodeEditPanel f={f} sim={sim} values={values} setValues={setValues} notes={editNotes} hints={hints} useHint={useHint} deploy={deployEdit} />}
+          {panel === 'permanent' && <PermanentPanel f={f} sim={sim} pick={pick} setPick={setPick} deploy={deploy} />}
           </>
           )}
         </section>
@@ -375,133 +343,6 @@ function Incident({ sys, f, home, back, onSolved, next }) {
         )}
       </section>
     </>
-  )
-}
-
-// ---------- a guided failure ----------
-
-const SLOT = /\[\[(\w+)\|([^\]]*)\]\]/g
-const initialValues = (template) => Object.fromEntries([...template.matchAll(SLOT)].map((m) => [m[1], m[2]]))
-
-// three plain lines before anything else: what broke, why, and what you are going to do
-function GuidePlain({ g }) {
-  return (
-    <section className="fl-card fl-plain">
-      <dl>
-        <dt>What happened</dt>
-        <dd>{g.plain.happened}</dd>
-        <dt>Why</dt>
-        <dd>{g.plain.why}</dd>
-        <dt>Your job</dt>
-        <dd>{g.plain.goal}</dd>
-      </dl>
-      <details>
-        <summary>Words used here</summary>
-        <ul>
-          {g.terms.map(([w, text]) => (
-            <li key={w}>
-              <b>{w}:</b> {text}
-            </li>
-          ))}
-        </ul>
-      </details>
-    </section>
-  )
-}
-
-// where an engineer looks first. Each place you open shows what is there and what it tells you.
-function GuideInvestigate({ g, opened, open, looked }) {
-  return (
-    <div className="fl-options">
-      <p>
-        <b>Step 1: look around.</b> Open the places that could show the cause. Each one takes a little time of the night.
-      </p>
-      <div className="fl-tools">
-        {g.tools.map((t) => {
-          const isOpen = opened.includes(t.id)
-          return (
-            <div key={t.id} className={`fl-tool ${isOpen ? 'open' : ''}`}>
-              <button type="button" onClick={() => open(t.id)} aria-expanded={isOpen}>
-                {isOpen ? '▾' : '▸'} {t.title}
-              </button>
-              {isOpen && (
-                <>
-                  <pre>{t.text}</pre>
-                  <p>
-                    <b>What it tells you:</b> {t.says}
-                  </p>
-                </>
-              )}
-            </div>
-          )
-        })}
-      </div>
-      {!looked && <p className="muted">You have not looked everywhere that matters yet. The question opens when you have.</p>}
-      {looked && <p className="fl-hint">Now you have the facts. Step 2: name the cause.</p>}
-    </div>
-  )
-}
-
-// the fix typed into the real file: change the values inside the code, then commit and deploy
-function CodeEditPanel({ f, sim, values, setValues, notes, hints, useHint, deploy }) {
-  const e = f.guide.edit
-  if (sim.mode === 'fixed') return <p className="muted">Deployed. Watch the console: the same trouble comes back and the app now handles it.</p>
-  const parts = e.template.split(SLOT)
-  // split with two capture groups gives: text, id, start value, text, id, start value, text ...
-  const nodes = []
-  for (let i = 0; i < parts.length; i += 3) {
-    nodes.push(<span key={`t${i}`}>{parts[i]}</span>)
-    if (i + 1 < parts.length) {
-      const id = parts[i + 1]
-      const note = notes?.find((n) => n.id === id)
-      const v = values[id] ?? ''
-      nodes.push(
-        <input
-          key={`i${i}`}
-          className={`fl-slot ${note ? (note.ok ? 'ok' : 'bad') : ''}`}
-          value={v}
-          size={Math.max(4, v.length + 1)}
-          placeholder="…"
-          spellCheck={false}
-          aria-label={`Value ${id}`}
-          onChange={(ev) => setValues({ ...values, [id]: ev.target.value })}
-        />,
-      )
-    }
-  }
-  return (
-    <div className="fl-perm">
-      <p className="fl-where">
-        <span className="muted">Step 3: change the file.</span> The boxes in the code are the parts you can change. Type the right values, then commit and deploy.
-        <br />
-        <span className="muted">File:</span> <code>{f.permanent.file}</code>
-      </p>
-      <pre className="fl-edit">{nodes}</pre>
-      {notes?.some((n) => !n.ok) && (
-        <ul className="fl-edit-notes">
-          {notes
-            .filter((n) => !n.ok)
-            .map((n) => (
-              <li key={n.id}>{n.note}</li>
-            ))}
-        </ul>
-      )}
-      <div className="fl-edit-actions">
-        <button type="button" className="fl-btn fl-primary" onClick={deploy}>
-          Commit and deploy this change
-        </button>
-        <button type="button" className="fl-btn" disabled={hints >= e.hints.length} onClick={useHint}>
-          Hint ({hints} of {e.hints.length}, each costs time)
-        </button>
-      </div>
-      {hints > 0 && (
-        <ol className="fl-edit-hints">
-          {e.hints.slice(0, hints).map((h) => (
-            <li key={h}>{h}</li>
-          ))}
-        </ol>
-      )}
-    </div>
   )
 }
 
