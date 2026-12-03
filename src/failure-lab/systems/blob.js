@@ -12,6 +12,31 @@ const STORE = `<azure-storage:config name="Blob_Storage">
 export default [
   {
     id: 'blob-download-oom',
+    second: {
+      title: 'The pricing API answers 429 to the fast stream',
+      symptom: 'The full file now streams, but about 9 minutes into the run the pricing API starts refusing pages. The run stops, and the next schedule starts again from row 1.',
+      error: 'HTTP:TOO_MANY_REQUESTS: HTTP POST on resource /prices failed: too many requests (429)',
+      log: [
+        ['INFO', 'price-syncFlow: streaming, page {n} of 500 prices posted, 19 requests a second, heap 39%'],
+        ['WARN', 'Pricing_API: 429 Too Many Requests, limit 10 requests a second per client, Retry-After: 30'],
+        ['ERROR', 'price-syncFlow: HTTP:TOO_MANY_REQUESTS POST /prices, run stopped at page 9,400 of 56,000'],
+      ],
+      causes: [
+        { label: 'The heap fills again because the lazy iterator keeps every page in memory.', ok: false },
+        { label: 'The pricing API has a rate limit per client, and the streaming run now posts pages faster than it allows.', ok: true },
+        { label: 'The Pricing_API connection pool is too small, so requests wait and time out.', ok: false },
+        { label: 'The SAS token for the blob expired during the long run.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/price-sync.xml: the HTTP Request inside the foreach and the Pricing_API configuration',
+      fix: [
+        { label: 'Raise batchSize to 5000 and the heap to 3 GB', ok: false, note: 'The pricing API accepts at most 1,000 prices in one body, so pages of 5000 are refused with 413. The heap has nothing to do with a rate limit.', log: [['ERROR', 'price-syncFlow: HTTP POST /prices 413 Payload Too Large, 5000 prices']] },
+        { label: 'Restart the application each time it stops', ok: false, note: 'Every restart starts the file again from row 1 and hits the same limit after 9 minutes. The file never finishes.', log: [['INFO', 'Application restarted'], ['ERROR', 'price-syncFlow: HTTP:TOO_MANY_REQUESTS POST /prices, run stopped at page 9,300']] },
+        { label: 'Wrap the post in Until Successful with 3 retries and a 1 second pause', ok: false, note: 'Retry-After says 30 seconds. Three tries in 3 seconds all get 429 again, and the run stops anyway while the extra calls keep the client over its limit.', log: [['WARN', 'price-syncFlow: retry 3 of 3 got 429, giving up']] },
+        { label: 'Pace the For Each to 8 requests a second and, on a 429, wait the Retry-After seconds before the same page is sent again', ok: true, note: 'Staying under 10 requests a second keeps the client inside the limit, and a short wait on a 429 absorbs a burst without losing the page. The run takes about 2 hours, but it finishes.' },
+      ],
+      deployed: [['INFO', 'price-syncFlow: pacing 8 requests a second, 429 answers wait Retry-After']],
+      lesson: 'The streaming fix made the flow fast enough to meet the limit of the API behind it. After any change that speeds a flow up, check the rate limits of every system it calls.',
+    },
     title: 'A 3 GB price blob runs the worker out of memory',
     severity: 'P1',
     error: 'java.lang.OutOfMemoryError: Java heap space',
@@ -179,6 +204,31 @@ payload map { sku: $.sku, price: $.price as Number, currency: $.currency }]]></e
 
   {
     id: 'blob-stream-buffer',
+    second: {
+      title: 'The finance import reads half written archives',
+      symptom: 'Large archives now reach the finance share, but the finance import at the top of the hour sometimes reads a file that is still growing and rejects it as a corrupt zip.',
+      error: 'No error in the flow. The finance import fails: End of central directory record not found, inv_archive_1103_02.zip',
+      log: [
+        ['INFO', 'invoice-intakeFlow: inv_archive_1103_02.zip, 648 MB, checksum ok, File Write started 02:58:40'],
+        ['WARN', 'Finance import: inv_archive_1103_02.zip is 211 MB and its size is changing, read at 03:00:00'],
+        ['ERROR', 'Finance import: inv_archive_1103_02.zip, zip end of central directory not found'],
+        ['INFO', 'invoice-intakeFlow: File Write done 03:02:15, 648 MB'],
+      ],
+      causes: [
+        { label: 'The checksum failed, so the archive was damaged on its way from Azure.', ok: false },
+        { label: 'The repeatable file store loses its temp file when the heap is under pressure.', ok: false },
+        { label: 'The File Write puts the archive under its final name from the first byte, so a reader on the share sees a partial file.', ok: true },
+        { label: 'The finance share ran out of space, so the file stops at 211 MB.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/invoice-intake.xml: the File Write and the step after it',
+      fix: [
+        { label: 'Write to a name ending in .part, then use File Rename to give the final name when the write is done', ok: true, note: 'A rename on the same share is one step, so the finance import sees either nothing or a whole archive. It skips *.part files by its pattern.' },
+        { label: 'Move the finance import from 03:00 to 03:30', ok: false, note: 'Archives keep growing and arrive at any time. A 1 GB archive written at 03:25 is half written at 03:30 as well.' },
+        { label: 'Set the File Write mode to APPEND', ok: false, note: 'APPEND adds to an existing file. A rerun then glues a second copy to the end of the first and the zip is damaged for good.' },
+        { label: 'Lower the schedule to every 30 seconds', ok: false, note: 'It starts more reads of the same blob and does nothing about the time the write takes. The share still shows a partial file during the write.' },
+      ],
+      lesson: 'Before, big archives failed early, so nobody saw how long a big write takes. A reader can look at a file while it is still being written, so write under a temporary name and rename it at the end.',
+    },
     title: 'The in-memory stream buffer is too small',
     severity: 'P2',
     error: 'MULE:STREAM_MAXIMUM_SIZE_EXCEEDED: Tried to buffer a stream with a size larger than 64 MB',
@@ -300,6 +350,30 @@ payload map { sku: $.sku, price: $.price as Number, currency: $.currency }]]></e
 
   {
     id: 'blob-single-put',
+    second: {
+      title: 'The export holds some orders twice and misses others',
+      symptom: 'The block upload commits, but the analytics team counts more rows in the file than in ORDER_HISTORY. Some order ids are there twice and some are not there at all.',
+      error: 'No error: Put Block List returned 201, but the file does not match the table',
+      log: [
+        ['INFO', 'history-exportFlow: Put Block List, 105 blocks committed, no block retried, 10,412,880 rows written'],
+        ['WARN', 'history-exportFlow: ORDER_HISTORY has 10,412,611 rows at 01:09, 269 fewer than written'],
+        ['WARN', 'history-exportFlow: 357 order ids written twice, 88 not written, the scan ran 8 min 40 s while STATUS updates ran'],
+      ],
+      causes: [
+        { label: 'The select reads 10 million rows with no ORDER BY and no upper limit for 9 minutes while orders are updated, so rows move under the scan and some are read twice or missed.', ok: true },
+        { label: 'A block was retried and its rows were added a second time.', ok: false },
+        { label: 'The block ids are not the same length, so Put Block List drops some blocks.', ok: false },
+        { label: 'The CSV header is written in every block, so header lines count as rows.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/history-export.xml: the db:select at the start of history-exportFlow',
+      fix: [
+        { label: 'Add WITH (NOLOCK) to the SELECT', ok: false, note: 'NOLOCK allows dirty reads and does not stop rows moving under the scan. It makes the duplicates and gaps worse, not better.' },
+        { label: 'Remove the duplicates in the analytics job with DISTINCT', ok: false, note: 'The 88 missing orders are still missing, and the export keeps hiding a wrong copy of the table behind a clean looking count.' },
+        { label: 'Read MAX(ORDER_ID) first, then select WHERE ORDER_ID <= that value ORDER BY ORDER_ID', ok: true, note: 'The scan walks a fixed range in key order, so rows added during the run are outside it and an updated row does not change its place. Each night exports a clear cut.' },
+        { label: 'Raise fetchSize to 50000 so the scan finishes sooner', ok: false, note: 'The scan still takes minutes and still has no fixed range. A bigger fetch only moves memory use up.' },
+      ],
+      lesson: 'The single PUT failed before it ever finished, so nobody compared the file with the table. A multi-minute scan of a live table needs a fixed range, so reconcile the row count after each export.',
+    },
     title: 'A 2 GB export sent as one PUT times out',
     severity: 'P2',
     error: 'HTTP:TIMEOUT: HTTP PUT on resource /lake/orders/order_history.csv failed: Timeout exceeded (300000 ms)',
@@ -483,6 +557,30 @@ payload]]></ee:set-payload>
 
   {
     id: 'blob-row-by-row-load',
+    second: {
+      title: 'One bad row stops a whole batch of 5,000',
+      symptom: 'The load is fast now, but at 02:10 it stops at 4.2 million rows and stays stopped. The reports need all 9 million rows.',
+      error: 'DB:QUERY_EXECUTION: Conversion failed when converting date and time from character string',
+      log: [
+        ['INFO', 'shipment-loadFlow: bulk insert batch 843, 5000 rows, 138 ms'],
+        ['ERROR', 'shipment-loadFlow: DB:QUERY_EXECUTION Conversion failed, batch 844, row 4,219,873, eventTime "2026-11-31T24:10:00"'],
+        ['ERROR', 'shipment-loadFlow: batch 844 rolled back, 5000 rows not loaded, run stopped'],
+      ],
+      causes: [
+        { label: 'The SQL Server log is full, so the bulk insert is refused.', ok: false },
+        { label: 'The connection pool dropped the connection during a long batch.', ok: false },
+        { label: 'The pool is too small for the batch size.', ok: false },
+        { label: 'One row has an impossible eventTime, and a bulk insert fails the whole batch of 5,000 and stops the flow, where before only that one row failed.', ok: true },
+      ],
+      fixWhere: 'src/main/mule/shipment-load.xml: the db:bulk-insert inside the foreach',
+      fix: [
+        { label: 'Set batchSize back to 1', ok: false, note: 'It isolates the bad row, and brings back the 2,800 rows a second. The load ends after 06:00 again.' },
+        { label: 'Wrap the bulk insert in a Try scope, and on error insert that batch row by row, send the rows that still fail to a rejects blob and go on', ok: true, note: 'Good batches stay fast. Only the failing batch pays the row by row price, the bad row is kept for the data owner, and the other 8,999,999 rows load.' },
+        { label: 'Use On Error Continue for the whole flow so the run always ends OK', ok: false, note: 'Batch 844 is skipped with its 4,999 good rows, and nobody sees it. The reports are wrong with no error.' },
+        { label: 'Raise the db queryTimeout to 600 seconds', ok: false, note: 'The batch fails in 138 ms on a data error, not on time. A longer timeout changes nothing.' },
+      ],
+      lesson: 'Row by row, a bad row cost one row. In a batch it costs the whole batch, so the speed fix changed the failure unit. Plan what happens to the bad row before you batch.',
+    },
     title: 'A 9 million row CSV loaded one row at a time',
     severity: 'P2',
     error: 'No error: the load runs, but at this pace it ends at 08:40, long after the 06:00 reports',
@@ -608,6 +706,30 @@ payload]]></ee:set-payload>
 
   {
     id: 'blob-sas-expired',
+    second: {
+      title: 'The access token is not renewed after the first 60 minutes',
+      symptom: 'The OAuth change worked on the first night. On the second night the export fails with 403 again, and a restart of the app makes it work for one more night.',
+      error: 'HTTP:FORBIDDEN: 403 AuthenticationFailed, Lifetime validation of the token failed',
+      log: [
+        ['INFO', 'sales-exportFlow: PUT /exports/sales_20261103.csv, 201 Created (token fetched 00:30:01)'],
+        ['ERROR', 'sales-exportFlow: HTTP:FORBIDDEN 403 AuthenticationFailed, Lifetime validation of the token failed, token expired 01:30:01 the day before'],
+        ['DEBUG', 'Blob_API: no refresh, the status was 403 and the refresh rule waits for 401'],
+      ],
+      causes: [
+        { label: 'The client secret of the service principal has expired.', ok: false },
+        { label: 'The connector keeps the cached access token and refreshes it only on a 401, but storage answers an expired token with 403.', ok: true },
+        { label: 'The role assignment on the exports container was removed.', ok: false },
+        { label: 'The clock of the worker is wrong, so a fresh token looks expired.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/global.xml: the oauth client-credentials-grant-type of Blob_API',
+      fix: [
+        { label: 'Set refreshTokenWhen on the grant type so the token is renewed on a 401 or a 403', ok: true, note: 'The connector drops the cached token on a 403, fetches a new one with the same client credentials and sends the PUT again. No restart and no calendar entry needed.' },
+        { label: 'Restart the application every night before the export', ok: false, note: 'It hides the fault with a scheduled restart. A run at any other hour after the token expires fails in the same way.' },
+        { label: 'Ask Entra ID for a token that is valid for 24 hours', ok: false, note: 'It only moves the expiry. After 24 hours the cached token is dead and the connector still does not refresh it.' },
+        { label: 'Retry the PUT with Until Successful, 3 tries', ok: false, note: 'Each try sends the same expired token from the cache, so all 3 get 403.' },
+      ],
+      lesson: 'The retest passed because the app had started a moment before with a new token. A token problem shows only after its lifetime, so test with the clock moved on or wait past the expiry.',
+    },
     title: 'The SAS token in the properties expired',
     severity: 'P1',
     error: 'HTTP:FORBIDDEN: 403 AuthenticationFailed, Signature not valid in the specified time frame',
@@ -744,6 +866,31 @@ payload]]></ee:set-payload>
 
   {
     id: 'blob-list-first-page',
+    second: {
+      title: 'A rerun after a failed page stops on duplicate keys',
+      symptom: 'The listing now reads every page. When a run fails on page 2 and is started again, it fails on the first scan and the index stays half loaded.',
+      error: 'DB:QUERY_EXECUTION: ORA-00001: unique constraint (POD.POD_INDEX_PK) violated',
+      log: [
+        ['INFO', 'pod-indexFlow: page 1, 5000 scans indexed, NextMarker set'],
+        ['ERROR', 'pod-indexFlow: page 2 failed at scan 5,812, DB:CONNECTIVITY Connection reset'],
+        ['INFO', 'pod-indexFlow: rerun 01:20, page 1'],
+        ['ERROR', 'pod-indexFlow: DB:QUERY_EXECUTION ORA-00001 unique constraint (POD.POD_INDEX_PK) violated, scan pod_20261105_000001.jpg'],
+      ],
+      causes: [
+        { label: 'The NextMarker loop starts again from page 1 and indexes page 1 twice in the same run.', ok: false },
+        { label: 'Oracle ran out of space for POD_INDEX.', ok: false },
+        { label: 'The insert has no way to deal with a scan that is already indexed, so a rerun after a partial run hits the rows of the first try.', ok: true },
+        { label: 'The primary key of POD_INDEX is wrong and rejects new scans.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/pod-index.xml: the db:insert for each scan',
+      fix: [
+        { label: 'Truncate POD_INDEX at the start of every run', ok: false, note: 'Customer service sees an empty index while the run builds it, and the scans of all earlier days are gone too.' },
+        { label: 'Catch ORA-00001 with On Error Continue around the whole loop', ok: false, note: 'The first duplicate ends the loop and skips the rest of the page. It also hides every other unique violation, including real clashes.' },
+        { label: 'Delete the rows of the day by hand before each rerun', ok: false, note: 'It needs a person at 01:20 every time, and a rerun that nobody cleans up fails again.' },
+        { label: 'Use MERGE INTO POD_INDEX keyed on the blob name, so a scan that is already there is updated and not inserted again', ok: true, note: 'A rerun can start at any page and end with the same table. Each scan is in the index once, whatever the number of tries.' },
+      ],
+      lesson: 'Reading one page could not fail halfway. Several pages can, so the load must be safe to run again. Ask of any multi-step load: what if it stops in the middle and starts over?',
+    },
     title: 'The listing returns only the first 5,000 blobs',
     severity: 'P2',
     error: 'No error: the flow indexed 5,000 scans and stopped',
@@ -906,6 +1053,31 @@ payload]]></ee:set-payload>
 
   {
     id: 'blob-lease-stuck',
+    second: {
+      title: 'The second worker mails an error every minute',
+      symptom: 'Snapshots are fresh again, but integration-support gets an error mail every minute and the real failures drown in them.',
+      error: 'HTTP:BAD_REQUEST: HTTP PUT on resource /snapshots/stock/current.json?comp=lease failed: bad request (400), MissingRequiredHeader: x-ms-lease-id',
+      log: [
+        ['INFO', 'stock-publishFlow: worker 1 lease acquired, id {id}'],
+        ['WARN', 'stock-publishFlow: worker 2 acquire got 409 LeaseAlreadyPresent, going to the error handler'],
+        ['ERROR', 'stock-publishFlow: worker 2 release with an empty lease id, 400 MissingRequiredHeader x-ms-lease-id'],
+        ['INFO', 'stock-publishFlow: mail sent to integration-support'],
+      ],
+      causes: [
+        { label: 'Two workers run the scheduler together, and the one that loses the race treats the 409 as a failure and then releases a lease it never held.', ok: true },
+        { label: 'The 60 second lease is too short for the write.', ok: false },
+        { label: 'The write damaged the blob, so it needs a new name.', ok: false },
+        { label: 'The SAS token does not allow lease actions.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/stock-publish.xml: the acquire step, the error handler and the release step',
+      fix: [
+        { label: 'Run the app on one worker again', ok: false, note: 'It removes the race, and the failover with it. A restart then leaves the shops without snapshots until the worker is back.' },
+        { label: 'Wrap the acquire in a Try scope, answer a 409 LeaseAlreadyPresent with On Error Continue that logs INFO and skips the run, and release only when vars.leaseId is set', ok: true, note: 'The loser of the race is an expected case and ends quietly. The error handler is left for real failures, and it no longer sends a release with an empty id.' },
+        { label: 'Remove the release step and let the 60 second lease end by itself', ok: false, note: 'The next run at 60 seconds finds the blob still leased for a moment and snapshots are late by up to a minute every cycle.' },
+        { label: 'Add a mail rule that ignores the 409 mails', ok: false, note: 'The 400 from the release remains a real error in the log and a rule on a mailbox hides a real 409 problem later.' },
+      ],
+      lesson: 'With one worker nobody lost the race. A second worker makes a normal outcome look like a failure, so decide in the flow which errors are expected and let only real failures reach the alert.',
+    },
     title: 'A lease taken for the update is never released',
     severity: 'P2',
     error: 'HTTP:CONFLICT: HTTP PUT on resource /snapshots/stock/current.json?comp=lease failed: conflict (409), LeaseAlreadyPresent',
@@ -1092,6 +1264,30 @@ payload]]></ee:set-payload>
 
   {
     id: 'blob-event-duplicates',
+    second: {
+      title: 'A manifest that failed to load is never loaded again',
+      symptom: 'After the duplicate check, a manifest whose first load failed never reaches MANIFEST_LINE. Event Grid sends it again, and the flow answers 200 and does nothing.',
+      error: 'No error: the retry of event {id} was answered 200 as a duplicate, and the manifest has 0 lines in MANIFEST_LINE',
+      log: [
+        ['INFO', 'manifest-eventFlow: event {id} accepted, manifest man_20261105_07.csv'],
+        ['ERROR', 'manifest-eventFlow: DB:CONNECTIVITY while loading man_20261105_07.csv, 0 lines loaded'],
+        ['INFO', 'manifest-eventFlow: event {id} already seen, answered 200'],
+      ],
+      causes: [
+        { label: 'Event Grid stopped its retries because the endpoint answered too fast.', ok: false },
+        { label: 'The object store lost the entry after its TTL, so the retry was handled as new.', ok: false },
+        { label: 'The manifest file in the container is empty.', ok: false },
+        { label: 'The validator stores the event id before the load, so a failed load leaves the id marked as handled and the retry is dropped as a duplicate.', ok: true },
+      ],
+      fixWhere: 'src/main/mule/manifest-loader.xml: the idempotent validator and the end of manifest-eventFlow',
+      fix: [
+        { label: 'Raise the Event Grid maximum delivery attempts to 30', ok: false, note: 'Every extra attempt is answered 200 as a duplicate. More retries cannot load a manifest that the flow refuses to look at.' },
+        { label: 'Remove the validator and look for the file name in MANIFEST_LINE at the start', ok: false, note: 'Two deliveries that arrive together both find nothing and both load. The duplicate load is back.' },
+        { label: 'Check the id with os:contains first, load the manifest, and store the id with os:store only after the load succeeds', ok: true, note: 'A failed load leaves no id, so Event Grid retries it and it loads. A repeat after a good load finds the id and gets 200.' },
+        { label: 'Set the entryTtl of the object store to 1 minute', ok: false, note: 'The failed ids vanish after a minute, but so does the protection. A slow load of 40 seconds gets its second delivery after the entry is gone and loads twice again.' },
+      ],
+      lesson: 'The duplicate check fixed one problem and opened a silent one: it marks work as done before it is done. Record an id only after the work succeeds, and test the failure path as well as the repeat.',
+    },
     title: 'The same blob created event arrives twice and the manifest is loaded twice',
     severity: 'P2',
     error: 'No error: Event Grid delivered the same BlobCreated event twice and both were loaded',
@@ -1275,6 +1471,31 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
 
   {
     id: 'blob-copy-then-delete',
+    second: {
+      title: 'A rerun starts a second copy while the first is still pending',
+      symptom: 'Catalogs are no longer deleted early. When the poll gives up on a very large catalog, the next run fails and the file stays in the intake container.',
+      error: 'HTTP:CONFLICT: HTTP PUT on resource /archive/catalogs/cat_north.xml failed: conflict (409), PendingCopyOperation: There is currently a pending copy operation',
+      log: [
+        ['INFO', 'catalog-archiveFlow: Copy Blob 202, x-ms-copy-id {id}, cat_north.xml 18 GB'],
+        ['WARN', 'catalog-archiveFlow: poll limit reached, 60 of 60, status pending, 11.4 GB of 18 GB, source kept'],
+        ['INFO', 'catalog-archiveFlow: next run, Copy Blob cat_north.xml'],
+        ['ERROR', 'catalog-archiveFlow: HTTP:CONFLICT 409 PendingCopyOperation'],
+      ],
+      causes: [
+        { label: 'The source was deleted after all, and the copy lost its source again.', ok: false },
+        { label: 'The next run starts a new Copy Blob on the same target while the first copy still runs, and a target can have only one pending copy.', ok: true },
+        { label: 'The copy failed with a size mismatch.', ok: false },
+        { label: 'The poll interval is too short, so Azure refuses the status calls.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/catalog-archive.xml: the start of catalog-archiveFlow, before the Copy Blob call',
+      fix: [
+        { label: 'Raise the poll limit to 10,000', ok: false, note: 'The flow thread waits for hours on one catalog, other catalogs queue behind it, and a worker restart still loses the wait.' },
+        { label: 'Abort the pending copy at the start of every run and copy again', ok: false, note: 'It throws away 11.4 GB of work each night, so a catalog that needs more than one night never finishes.' },
+        { label: 'Delete the target blob before each Copy Blob', ok: false, note: 'Deleting the target of a pending copy aborts that copy too. It has the same loss as an abort.' },
+        { label: 'Read the target properties first. When x-ms-copy-status is pending, poll the same x-ms-copy-id, and send a new Copy Blob only when there is none', ok: true, note: 'A rerun joins the copy that is already running. The source is deleted only after the status is success and the size matches.' },
+      ],
+      lesson: 'Waiting for the copy fixed the early delete. Now a run can end while the copy goes on, so the next run must find the old copy before it starts a new one. Make every start safe when work is already in progress.',
+    },
     title: 'The archive move deletes the source before the copy finishes',
     severity: 'P1',
     error: 'No error: Copy Blob returned 202 Accepted, the source was deleted, and the archive copy ended with x-ms-copy-status failed',
@@ -1410,6 +1631,30 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
 
   {
     id: 'blob-content-type',
+    second: {
+      title: 'The portal cannot fetch the receipt for its preview',
+      symptom: 'The PDF opens in the tab now. The new receipt preview on the portal page shows an empty box, and the browser console says the request was blocked.',
+      error: 'No error in Mule. The browser blocks the fetch: No Access-Control-Allow-Origin header is present',
+      log: [
+        ['INFO', 'receipt-publishFlow: rec_{n}.pdf stored, Content-Type application/pdf, Content-Disposition inline'],
+        ['WARN', 'Browser: fetch of rec_1004.pdf from https://portal.brightmart.example blocked by CORS policy'],
+        ['DEBUG', 'Storage account: GET receipts/rec_1004.pdf 200, no CORS rule matched the origin'],
+      ],
+      causes: [
+        { label: 'The blob has the wrong Content-Type again.', ok: false },
+        { label: 'The Put Blob call must send an Access-Control-Allow-Origin header with the file.', ok: false },
+        { label: 'The Blob service of the storage account has no CORS rule for the portal origin, so the browser drops the answer of a fetch from another origin.', ok: true },
+        { label: 'The SAS is missing the read permission.', ok: false },
+      ],
+      fixWhere: 'The storage account: Resource sharing (CORS), Blob service tab',
+      fix: [
+        { label: 'Add an Access-Control-Allow-Origin header to the answer of the portal page', ok: false, note: 'The browser asks the storage host, not the portal. The header has to be on the blob answer.' },
+        { label: 'Add a CORS rule to the Blob service: allowed origin https://portal.brightmart.example, method GET, max age 3600', ok: true, note: 'Storage then adds the header to the GET answer for that origin only, and the preview can read the PDF. Other origins stay blocked.' },
+        { label: 'Send x-ms-blob-cache-control on every Put Blob', ok: false, note: 'Cache control decides how long a copy is kept. It does not change who may read the answer from another origin.' },
+        { label: 'Make the receipts container public', ok: false, note: 'Public read does not add a CORS header, so the browser still blocks the fetch. It also opens every customer receipt to anyone with a link.' },
+      ],
+      lesson: 'The download problem hid the next one: a file shown in the tab is a navigation, but a fetch from page code is a cross-origin request. When a file starts to be used from page code, look at CORS.',
+    },
     title: 'Uploaded receipts are stored as octet-stream and the browser saves them',
     severity: 'P3',
     error: 'No error: the blob is stored with Content-Type application/octet-stream, so the browser saves the PDF instead of showing it',
@@ -1529,6 +1774,31 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
 
   {
     id: 'blob-server-busy',
+    second: {
+      title: 'The throttled upload misses the 06:00 label print',
+      symptom: 'No label is lost now, but with 10 uploads at a time the 40,000 labels take about an hour. The price change is loaded at 05:30 and the stores print at 06:00.',
+      error: 'No error: all 40,000 labels arrive, the last one at 06:31',
+      log: [
+        ['INFO', 'label-publishFlow: price change 05:30:02, 40,000 labels, maxConcurrency 10'],
+        ['WARN', 'label-publishFlow: 16,500 labels uploaded at 05:55, 23,500 waiting, 11 uploads a second'],
+        ['INFO', 'Storage account: 0 ServerBusy answers in the last hour, 7% of the request limit used'],
+        ['ERROR', 'Stores: print at 06:00, 23,500 labels still carry the old price'],
+      ],
+      causes: [
+        { label: 'The storage account is still throttling, so each upload is retried several times.', ok: false },
+        { label: 'The 503 came from label names that sort next to each other and land on one partition, so the flow was cut to 10 uploads at a time and is now too slow.', ok: true },
+        { label: 'The pricing job that makes the labels started late.', ok: false },
+        { label: 'The network link to the storage account is full.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/label-publish.xml: the blob name and maxConcurrency of the upload',
+      fix: [
+        { label: 'Put a 3 character hash of the label id in front of the blob name, then raise maxConcurrency to 50', ok: true, note: 'Names that start differently spread over many partitions, so a higher rate does not pile up on one range. The same 40,000 labels take about 12 minutes.' },
+        { label: 'Raise maxConcurrency back to 100 with the names as they are', ok: false, note: 'The names still sort together, so the 503 ServerBusy answers come back, as in the first incident.' },
+        { label: 'Add a second storage account for half of the labels', ok: false, note: 'Each account has the same hot range of sorted names, and now there are two accounts to secure and to read from.' },
+        { label: 'Load the price change at 05:00 in place of 05:30', ok: false, note: 'It buys 30 minutes tonight. The label count grows and the hour of work grows with it.' },
+      ],
+      lesson: 'Slowing the flow stopped the errors, but only by trading time for safety. When a limit forces you to go slower, ask what in the design causes the limit, here the sorted names.',
+    },
     title: 'A burst of 40,000 small uploads gets 503 Server Busy',
     severity: 'P2',
     error: 'HTTP:SERVICE_UNAVAILABLE: HTTP PUT on resource /labels/shelf_0021874.json failed: service unavailable (503), ServerBusy: The server is busy',
@@ -1656,6 +1926,30 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
 
   {
     id: 'blob-name-special-chars',
+    second: {
+      title: 'Names with a colon cannot be written to the returns share',
+      symptom: 'The 404 errors are gone. Now a few returns a day fail when the flow writes them to the returns file share, and the blobs stay in the container.',
+      error: 'FILE:ILLEGAL_PATH: Could not write returns/RMA 4412: Leeds.pdf, the path contains an illegal character',
+      log: [
+        ['INFO', 'return-intakeFlow: GET RMA%204412%3A%20Leeds.pdf, 200 OK, 84 KB'],
+        ['ERROR', 'return-intakeFlow: FILE:ILLEGAL_PATH write returns/RMA 4412: Leeds.pdf, illegal character ":"'],
+        ['INFO', 'return-intakeFlow: RMA 4412: Leeds.pdf left in returns-in'],
+      ],
+      causes: [
+        { label: 'The flow uses the blob name as the file name, and the file share does not allow characters such as a colon in a name.', ok: true },
+        { label: 'The encoding is wrong again, so the GET returns a damaged file.', ok: false },
+        { label: 'The share is full.', ok: false },
+        { label: 'The File Write config points to a folder that does not exist.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/return-intake.xml: the path of the File Write in return-intakeFlow',
+      fix: [
+        { label: 'Rename the blobs in returns-in by hand', ok: false, note: 'It needs a person every day, and the next depot that uses a colon brings the failure back.' },
+        { label: 'Encode the file name for the share with encodeURIComponent too', ok: false, note: 'The share then holds names full of %3A and %20, and the finance tools cannot match them to the RMA number.' },
+        { label: 'Build the share file name in DataWeave by replacing characters such as colon, star, question mark and quotes with an underscore, and keep the original blob name in the audit row', ok: true, note: 'The write is always legal, the name is still readable, and the audit row maps the share file back to the blob.' },
+        { label: 'Write the returns to a blob container in place of the share', ok: false, note: 'Finance reads the share, so the files would never reach them. It also moves the problem and changes the contract.' },
+      ],
+      lesson: 'Encoding fixed the way to read the name. The same name then meets a second system with different rules. Each system the name passes through can have its own list of illegal characters.',
+    },
     title: 'Blob names with a # or a space cannot be found',
     severity: 'P3',
     error: 'HTTP:NOT_FOUND: HTTP GET on resource /returns-in/RMA failed: not found (404), BlobNotFound: The specified blob does not exist',
@@ -1767,6 +2061,30 @@ encodeURI(vars.blobName)]"/>
 
   {
     id: 'blob-archived-tier',
+    second: {
+      title: 'A rehydrated blob is moved back to Archive overnight',
+      symptom: 'The audit report works on the day a blob is rehydrated. The next morning the same date fails with 409 again, and the rehydration starts over.',
+      error: 'HTTP:CONFLICT: HTTP GET on resource /price-archive/prices_20251115.csv failed: conflict (409), BlobArchived',
+      log: [
+        ['INFO', 'audit-readFlow: prices_20251115.csv rehydrated to Hot, read ok at 16:10'],
+        ['WARN', 'Storage lifecycle: rule archive-after-90-days moved price-archive/prices_20251115.csv to Archive at 02:00'],
+        ['ERROR', 'audit-readFlow: HTTP:CONFLICT 409 BlobArchived prices_20251115.csv, next morning'],
+      ],
+      causes: [
+        { label: 'The flow no longer asks for rehydration and reads a stale tier.', ok: false },
+        { label: 'The worker reads cached properties of the blob.', ok: false },
+        { label: 'The Hot tier of a rehydrated blob expires by itself after 24 hours.', ok: false },
+        { label: 'The lifecycle rule counts days from the last modified date, which is far over 90 days, so it moves the rehydrated blob back to Archive the next night.', ok: true },
+      ],
+      fixWhere: 'The storage account: Lifecycle management, the rule archive-after-90-days, tierToArchive action',
+      fix: [
+        { label: 'Rehydrate to Cool in place of Hot', ok: false, note: 'The rule looks at the modified date, not the tier. A Cool blob that is older than 90 days goes back to Archive in the same way.' },
+        { label: 'Delete the lifecycle rule', ok: false, note: 'Every old file stays in Hot and the storage bill rises each month for data nobody reads.' },
+        { label: 'Rehydrate every blob the report needs again each morning', ok: false, note: 'Rehydration takes hours and costs per read, so the report is late every day and the bill grows.' },
+        { label: 'Add daysAfterLastTierChangeGreaterThan 7 to the tierToArchive action of the rule', ok: true, note: 'A blob that was rehydrated a day ago stays out of Archive for 7 days, so a week of audit work can read it. Old blobs that nobody touches still go to Archive.' },
+      ],
+      lesson: 'The flow now handled the Archive tier, and that exposed the rule that sends blobs back. A fix on the reading side can be undone by a policy on the storage side, so check what the platform does after your change.',
+    },
     title: 'Last year\'s price files are in the Archive tier and cannot be read',
     severity: 'P2',
     error: 'HTTP:CONFLICT: HTTP GET on resource /price-archive/prices_20251115.csv failed: conflict (409), BlobArchived: This operation is not permitted on an archived blob',
@@ -1943,6 +2261,31 @@ payload]]></ee:set-payload>
 
   {
     id: 'blob-lost-update',
+    second: {
+      title: 'Retries on 412 pile up when many depots save at 22:00',
+      symptom: 'No change is lost now, but at 22:00 when 40 depot managers save together, saves get slow and some fail. The storage account shows thousands of 412 answers.',
+      error: 'MULE:RETRY_EXHAUSTED: cutoff-updateFlow gave up on depot D31 after 3 tries, 412 ConditionNotMet',
+      log: [
+        ['INFO', 'cutoff-updateFlow: 22:00:03 depot D17 saved on try 2'],
+        ['WARN', 'cutoff-updateFlow: depot D31, 412 ConditionNotMet, try 3 of 3, no pause between tries'],
+        ['ERROR', 'cutoff-updateFlow: MULE:RETRY_EXHAUSTED depot D31 not saved after 3 tries'],
+        ['INFO', 'Storage account: 2,140 answers of 412 between 22:00 and 22:02'],
+      ],
+      causes: [
+        { label: 'The flow keeps an old ETag in a cache and uses it again on each try.', ok: false },
+        { label: 'The storage account throttles the app with 503 answers.', ok: false },
+        { label: 'Forty writers save the same blob at the same moment, and their retries run at once with no pause, so they collide again until the tries run out.', ok: true },
+        { label: 'If-Match is not supported on Put Blob.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/depot-config.xml: the retry around the read, edit and write of cutoff-updateFlow',
+      fix: [
+        { label: 'Retry a 412 with a random pause of 50 to 500 ms between tries, up to 10 tries, and tell the manager about a conflict only after that', ok: true, note: 'The pause differs for each writer, so they stop colliding in step and one after another gets through. Ten tries cover a crowd of forty.' },
+        { label: 'Raise maxRetries to 100 with no pause', ok: false, note: 'The writers still collide in step, and 100 tries each multiply the 412 answers and the load on the account.' },
+        { label: 'Take an infinite lease on the blob for each update', ok: false, note: 'It brings back the stuck lease of an earlier incident. One crashed save locks every depot.' },
+        { label: 'Drop the If-Match header again', ok: false, note: 'The 412 answers stop and the lost updates return, with no error anywhere.' },
+      ],
+      lesson: 'If-Match made a lost update visible as a 412, and the retry made it safe for two writers. With forty, a retry in step collides again. Add a random pause to any retry that many callers run at the same time.',
+    },
     title: 'Two writers update the same JSON blob and one change is lost',
     severity: 'P2',
     error: 'No error: both writes returned 201 Created, and the cut-off time of one depot was overwritten with its old value',

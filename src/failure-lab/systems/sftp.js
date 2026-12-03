@@ -145,6 +145,31 @@ export default [
       where: ['src/main/mule/orders-intake.xml: the sftp:listener of orders-intakeFlow', 'The interface agreement with the vendor: the upload and rename convention'],
       prevent: ['Compare the row count with a control total (trailer row or a .ctl file) before the move to /archive', 'Alert when a nightly file is much smaller than the average of the last 7 days'],
     },
+    second: {
+      title: 'The full reload doubles the orders already loaded',
+      symptom: 'The complete file now loads, but Finance sees 7,860 orders for a night with 5,000. The 2,860 rows from the half file are still in the table.',
+      error: 'No error: ORDERS_STG holds 7,860 rows for a file of 5,000',
+      log: [
+        ['INFO', 'orders-intakeFlow: orders_20261103.csv size stable at 40.2 MB, picked once'],
+        ['INFO', 'orders-intakeFlow: 5000 rows read, bulk insert into ORDERS_STG done, 5000 rows inserted'],
+        ['WARN', 'Reconciliation: ORDERS_STG batch_date 2026-11-03 has 7860 rows, the file control total is 5000'],
+      ],
+      causes: [
+        { label: 'The size check lets the listener pick the file twice, so every row is inserted twice.', ok: false },
+        { label: 'The vendor uploaded the same file two times.', ok: false },
+        { label: 'The bulk insert is a plain INSERT with no key on order_id, so the 2,860 rows from the half file stay and the full file adds 5,000 more.', ok: true },
+        { label: 'The Transform Message reads the CSV header as data and adds extra rows.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/orders-intake.xml: the insert of orders-intakeFlow, and a unique index on ORDERS_STG(order_id)',
+      fix: [
+        { label: 'Delete every row of ORDERS_STG at the start of each run', ok: false, note: 'It removes the duplicates, and also every row of other batches that were not yet moved on. A failed run then loses data.', log: [['WARN', 'orders-intakeFlow: ORDERS_STG emptied, 9,140 rows of other batches removed']] },
+        { label: 'Add an Idempotent Message Validator on the file name', ok: false, note: 'The name orders_20261103.csv was already seen by the half load, so the validator rejects the complete reload and the 2,140 missing orders stay missing.', log: [['ERROR', 'orders-intakeFlow: VALIDATION:DUPLICATE_MESSAGE orders_20261103.csv already processed']] },
+        { label: 'Raise timeBetweenSizeCheck to 30 seconds', ok: false, note: 'Waiting longer changes when the file is read. It does nothing for rows that are already in the table.', log: [['INFO', 'orders-intakeFlow: size check 30 s, 5000 rows inserted, ORDERS_STG still 7860']] },
+        { label: 'Load with a MERGE on order_id and add a unique index on order_id', ok: true, note: 'A row that exists is updated and a new row is inserted, so the same file can be loaded twice with the same result. The unique index makes the database refuse a plain duplicate from any other flow.', log: [['INFO', 'orders-intakeFlow: MERGE on order_id, 2860 rows updated, 2140 rows inserted']] },
+      ],
+      deployed: [['INFO', 'orders-intakeFlow: MERGE on order_id live, unique index UX_ORDERS_STG_ORDER_ID created']],
+      lesson: 'The size check made the complete file load, and the complete file met the rows the half file had left behind. When a fix lets a file be loaded again, check that the load gives the same result when it runs twice on the same rows.',
+    },
   },
 
   {
@@ -259,6 +284,32 @@ export default [
       where: ['src/main/mule/orders-intake.xml: the error-handler of orders-intakeFlow', 'A send-file-rejected-alert flow (mail or ServiceNow incident) in a common error library'],
       prevent: ['Validate the file structure first (row count, types) and reject the whole file before any insert', 'Alert when a file stays in /upload longer than two poll cycles'],
     },
+    second: {
+      title: 'A parked file leaves part of its rows in the table',
+      symptom: 'The bad file is parked in /error and the alert is sent. After the vendor sends the corrected file, 300 orders appear twice in ORDERS_STG.',
+      error: 'No error: corrected orders_0400.csv loaded, 300 orders exist twice',
+      log: [
+        ['INFO', 'orders-intakeFlow: orders_0400.csv, rows inserted in blocks of 100, block 1 to 3 committed'],
+        ['ERROR', 'orders-intakeFlow: DB:QUERY_EXECUTION ORA-01400 cannot insert NULL into ORDERS_STG.SKU, block 4 of 8'],
+        ['INFO', 'orders-intakeFlow: orders_0400.csv moved to /error, alert sent to integration-support'],
+        ['WARN', 'orders-intakeFlow: ORDERS_STG holds 300 rows of orders_0400.csv from the failed file'],
+      ],
+      causes: [
+        { label: 'On Error Continue ends the event without a rollback, so blocks 1 to 3 stay committed while the file is parked as failed.', ok: true },
+        { label: 'The error handler moves the file twice, so its rows are loaded twice.', ok: false },
+        { label: 'The listener reads the file again from /error on the next poll.', ok: false },
+        { label: 'The alert flow inserts the rejected rows into ORDERS_STG.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/orders-intake.xml: the For Each and the insert of orders-intakeFlow, inside a Try scope',
+      fix: [
+        { label: 'Delete the rows of a parked file by hand each time an alert arrives', ok: false, note: 'It depends on a person reading the alert in time, and a missed alert means a double load when the corrected file arrives.' },
+        { label: 'Change the handler back to On Error Propagate for database errors', ok: false, note: 'The file is picked again on every poll, and without a transaction the committed blocks stay, so each poll adds the same 300 rows again.', log: [['ERROR', 'orders-intakeFlow: block 4 failed again, ORDERS_STG now holds 600 rows of orders_0400.csv']] },
+        { label: 'Put the For Each and the insert in a Try scope with transactionalAction="ALWAYS_BEGIN"', ok: true, note: 'The blocks run in one database transaction. When block 4 fails, the error rolls back blocks 1 to 3, and then On Error Continue parks the file with no rows left behind.', log: [['INFO', 'orders-intakeFlow: transaction rolled back, 0 rows of orders_0400.csv in ORDERS_STG']] },
+        { label: 'Make the insert blocks smaller, 10 rows each', ok: false, note: 'A smaller block still commits before the next one fails. Only fewer rows are left behind.', log: [['WARN', 'orders-intakeFlow: block 32 failed, 310 rows of orders_0400.csv committed']] },
+      ],
+      deployed: [['INFO', 'orders-intakeFlow: load runs in one transaction, a failed file leaves no rows']],
+      lesson: 'Parking the bad file ended the event cleanly, and a clean end commits what was already written. When you catch an error to continue, ask what was already saved and make the work all or nothing.',
+    },
   },
 
   {
@@ -366,6 +417,32 @@ export default [
       permanent: 'Add <reconnection><reconnect-forever frequency="30000"/></reconnection> to the SFTP connection. Sources need reconnect-forever; an operation in a request flow gets a count instead.',
       where: ['src/main/mule/global.xml: sftp:connection of Vendor_SFTP', 'Or in Studio: the connector configuration, Advanced tab, Reconnection'],
       prevent: ['Alert when no file is processed in the expected window (a heartbeat, not only an error alert)', 'Put the reconnection strategy in the project template so every connector has one'],
+    },
+    second: {
+      title: 'A long outage goes unnoticed',
+      symptom: 'The vendor SFTP server was down for 6 hours. The application showed Running the whole time and nobody was told until the morning.',
+      error: 'No error: reconnecting every 30 seconds for 6 hours, no alert raised',
+      log: [
+        ['WARN', 'Vendor_SFTP: connection refused, reconnecting in 30000 ms, attempt 412'],
+        ['WARN', 'Vendor_SFTP: connection refused, reconnecting in 30000 ms, attempt 413'],
+        ['INFO', 'Runtime Manager: orders-sftp-intake status Running, 0 files processed in 6 hours'],
+        ['INFO', 'Anypoint Monitoring: no alert rule matched for orders-sftp-intake'],
+      ],
+      causes: [
+        { label: 'The reconnect frequency of 30 seconds is too slow to find the server again.', ok: false },
+        { label: 'The listener stopped again and needs a restart.', ok: false },
+        { label: 'The vendor changed the host key of the server.', ok: false },
+        { label: 'Reconnect forever retries quietly, and no alert watches the retries or the missing files, so a long outage looks like a quiet night.', ok: true },
+      ],
+      fixWhere: 'Anypoint Monitoring: the alert rules of orders-sftp-intake, and a counter of processed files',
+      fix: [
+        { label: 'Lower the reconnect frequency to 5000 ms', ok: false, note: 'It retries more often against a server that is down. It tells nobody anything.' },
+        { label: 'Add an alert for no files processed in 2 hours and an alert when reconnect attempts pass 10', ok: true, note: 'The second alert fires early in an outage and the first one catches a quiet failure that logs nothing. Both go to the support channel, so a long outage is found in minutes.', log: [['WARN', 'Anypoint Monitoring: alert sent, orders-sftp-intake reconnect attempts above 10']] },
+        { label: 'Change reconnect-forever to reconnect with count 20', ok: false, note: 'After 10 minutes the listener stops for good, which is the first problem again.', log: [['ERROR', 'Message source of flow orders-intakeFlow stopped: reconnection attempts used up']] },
+        { label: 'Turn on the Runtime Manager setting that restarts the app when it is not responding', ok: false, note: 'The app is responding. It is Running and retrying, so the platform sees nothing to restart.' },
+      ],
+      deployed: [['INFO', 'Anypoint Monitoring: alert rules active for orders-sftp-intake']],
+      lesson: 'Reconnect forever fixed the stopped listener and also hid the outage, because a retry is not an error. For every source that retries without end, add an alert on the retries and on the missing work.',
     },
   },
 
@@ -518,6 +595,31 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       where: ['src/main/mule/stock-intake.xml: outputMimeType of the listener, the transform header, the foreach and the insert'],
       prevent: ['Test with a file 10 times the normal size before go-live', 'Alert on heap above 85% and on repeated restarts in Anypoint Monitoring'],
     },
+    second: {
+      title: 'The streamed load is cut after 5 minutes',
+      symptom: 'Memory is fine now, but the month-end load stops at about half the file and the same file starts again from row 1.',
+      error: 'SFTP:CONNECTIVITY: Connection is closed (vendor MaxSessionTime 300 s)',
+      log: [
+        ['INFO', 'stock-intakeFlow: streaming, 3104000 rows inserted, session open 5 min 02 s, heap 41%'],
+        ['ERROR', 'Vendor_SFTP: SFTP:CONNECTIVITY Connection is closed, vendor MaxSessionTime 300 s'],
+        ['ERROR', 'stock-intakeFlow: stream closed at row 3104000 of 6100000'],
+      ],
+      causes: [
+        { label: 'The heap is used up again by the streamed load.', ok: false },
+        { label: 'The file read keeps one session open for the whole 9 minute load, and the vendor ends any session after 300 seconds.', ok: true },
+        { label: 'The bulk insert block of 1,000 rows is too large for the database.', ok: false },
+        { label: 'The database connection pool timed out.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/stock-intake.xml: a File Write to the worker disk before the For Each, and the read of the local copy',
+      fix: [
+        { label: 'Copy the file to the worker disk first, close the SFTP session, then loop over the local copy', ok: true, note: 'The SFTP read takes about 40 seconds, well under the 300 second limit. The 9 minute load then reads a local file and never depends on the vendor session. Memory stays flat because the copy is a stream to disk.', log: [['INFO', 'stock-intakeFlow: stock_20261130.csv copied to /tmp in 41 s, SFTP session closed']] },
+        { label: 'Raise the For Each batchSize to 5000 to finish before 300 seconds', ok: false, note: 'The load still needs several minutes, and bigger blocks use more heap. A busier night is slower again.', log: [['WARN', 'stock-intakeFlow: batchSize 5000, session closed at row 3600000, heap 63%']] },
+        { label: 'Set connectionTimeout to 600 on the connection', ok: false, note: 'That is the time to open a connection. The vendor session limit is a separate rule on their server.', log: [['ERROR', 'Vendor_SFTP: SFTP:CONNECTIVITY Connection is closed, vendor MaxSessionTime 300 s']] },
+        { label: 'Add reconnect-forever to the connection', ok: false, note: 'The session opens again, but the read starts from row 1 of the file, so the rows already loaded are inserted a second time.', log: [['WARN', 'stock-intakeFlow: reconnected, reading stock_20261130.csv from row 1']] },
+      ],
+      deployed: [['INFO', 'stock-intakeFlow: local copy read, 6.1 million rows in 9 minutes, no SFTP session open during the load']],
+      lesson: 'Streaming kept the memory flat and also kept the vendor session open for the whole load. When you stream from a remote source, check how long the load takes against the idle and total session limits of that server.',
+    },
   },
 
   {
@@ -658,6 +760,31 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       where: ['src/main/mule/invoice-intake.xml: the source of invoice-intakeFlow', 'An object store named processed-files (persistent) for the idempotent check'],
       prevent: ['Every file flow moves or deletes the file it read', 'A unique key on the target table on the business key (invoice number)'],
     },
+    second: {
+      title: 'A new file is skipped as a duplicate',
+      symptom: 'Tuesday invoices never load. The flow reports the file as already processed, and the stores still wait for them.',
+      error: 'VALIDATION:DUPLICATE_MESSAGE: The message with id inv_daily.csv-84210 has already been processed',
+      log: [
+        ['INFO', 'invoice-intakeFlow (primary): inv_daily.csv found, 84210 bytes, modified 2026-11-10 02:00'],
+        ['ERROR', 'invoice-intakeFlow: VALIDATION:DUPLICATE_MESSAGE id inv_daily.csv-84210 stored 2026-11-09 02:00'],
+        ['WARN', 'invoice-intakeFlow: inv_daily.csv not loaded, 61 invoices of 2026-11-10 missing from INVOICES'],
+      ],
+      causes: [
+        { label: 'The object store is not persistent, so a restart loses the keys.', ok: false },
+        { label: 'The second replica reads the file again and loses the race.', ok: false },
+        { label: 'The key is file name plus size, so a new file with the same name and size looks like yesterday\'s file.', ok: true },
+        { label: 'The entry TTL of the object store is too short and keeps expiring.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/invoice-intake.xml: the idExpression of the idempotent-message-validator',
+      fix: [
+        { label: 'Empty the processed-files object store every night', ok: false, note: 'The next failover can then load a file that was already processed, which is the first problem again.' },
+        { label: 'Remove the idempotent validator', ok: false, note: 'New files load, and every duplicate from a failover or a restart loads again.' },
+        { label: 'Use the file name alone as the key', ok: false, note: 'It is a weaker key. Every file with a repeated name is skipped, whatever its size.', log: [['ERROR', 'invoice-intakeFlow: VALIDATION:DUPLICATE_MESSAGE id inv_daily.csv']] },
+        { label: 'Build the key from the file name, the size and the modified timestamp', ok: true, note: 'Yesterday\'s and today\'s inv_daily.csv have different modified times, so both load. A file that arrives twice has the same time, so a real duplicate is still refused.', log: [['INFO', 'invoice-intakeFlow: id inv_daily.csv-84210-20261110T020000 accepted']] },
+      ],
+      deployed: [['INFO', 'invoice-intakeFlow: idempotent key now holds name, size and modified time']],
+      lesson: 'The idempotent check stopped the double loads, and its key was too weak to tell two different files apart. When you add a duplicate check, test it with two different files that look alike.',
+    },
   },
 
   {
@@ -782,6 +909,31 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       where: ['src/main/mule/global.xml: pooling-profile in the sftp:connection', 'src/main/mule/orders-intake.xml: maxConcurrency on parallel-foreach'],
       prevent: ['Record the session limit of every vendor server in the interface agreement', 'Put pool sizes in properties (sftp.maxSessions) so each environment matches its server'],
     },
+    second: {
+      title: 'The next run waits for the pool and fails',
+      symptom: 'On busy nights the sessions are never refused now, but runs fail with a timeout waiting for a connection and files wait longer.',
+      error: 'SFTP:CONNECTIVITY: Timeout waiting for idle object after 60000 ms',
+      log: [
+        ['INFO', 'orders-intakeFlow: run 02:01 started while run 02:00 still has 18 files to move'],
+        ['WARN', 'Vendor_SFTP: pool exhausted (2 of 2 active), waiting for a free session'],
+        ['ERROR', 'orders-intakeFlow: SFTP:CONNECTIVITY Timeout waiting for idle object after 60000 ms'],
+      ],
+      causes: [
+        { label: 'The pool is too small for the vendor and needs maxActive 10.', ok: false },
+        { label: 'The password of the vendor user expired.', ok: false },
+        { label: 'maxConcurrency 2 is ignored by the Parallel For Each, so it uses more sessions.', ok: false },
+        { label: 'The scheduler starts a new run every 60 seconds while the last run still holds both sessions, so runs queue on the same pool until maxWait ends.', ok: true },
+      ],
+      fixWhere: 'src/main/mule/orders-intake.xml: the Scheduler of orders-intakeFlow',
+      fix: [
+        { label: 'Raise maxWait of the pooling profile to 600000', ok: false, note: 'Runs wait longer and more of them pile up behind each other. Memory and the backlog grow.' },
+        { label: 'Set disallowConcurrentExecution="true" on the Scheduler', ok: true, note: 'A new run starts only after the last one ends, so two runs never compete for the 2 sessions. A long night makes the next run late, and no run fails.', log: [['INFO', 'orders-intakeFlow: run 02:01 skipped, run 02:00 still active']] },
+        { label: 'Raise maxActive to 4 in the pooling profile', ok: false, note: 'The vendor allows 2 sessions. The extra ones are refused again.', log: [['ERROR', 'Vendor_SFTP: SFTP:CONNECTIVITY Server refused session: maximum sessions (2)']] },
+        { label: 'Shorten the Scheduler to every 10 seconds', ok: false, note: 'More runs start and each waits for the same 2 sessions. The queue gets longer.' },
+      ],
+      deployed: [['INFO', 'orders-intakeFlow: disallowConcurrentExecution on, one run at a time']],
+      lesson: 'The pool kept the flow inside the vendor limit, and a slow run now made the next one wait on the same 2 sessions. Whenever a limit is shared, check what happens when two runs overlap.',
+    },
   },
 
   {
@@ -895,6 +1047,32 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       permanent: 'Keep host key checking on. Put the keys of every vendor node (and the old key during the move) in a known_hosts file loaded through a property, and add reconnect-forever for a source. Confirm every fingerprint with the vendor by another channel before you trust it.',
       where: ['src/main/mule/global.xml: knownHostsFile of the sftp:connection', 'The known_hosts file and the sftp.knownHosts property of each environment'],
       prevent: ['Ask the vendor to announce host key changes before a rebuild, and write the fingerprints in the interface agreement', 'Alert when no poll succeeds for 10 minutes, not only on errors'],
+    },
+    second: {
+      title: 'The retries get the Mule address blocked',
+      symptom: 'The key mismatch is still there for one node, and now the vendor does not answer at all. Even a connection with the right key is refused.',
+      error: 'SFTP:CONNECTIVITY: Connection refused (address blocked by the vendor firewall)',
+      log: [
+        ['ERROR', 'Vendor_SFTP: HostKey has been changed (node-c), reconnecting in 30000 ms, attempt 9'],
+        ['ERROR', 'Vendor_SFTP: HostKey has been changed (node-c), reconnecting in 30000 ms, attempt 10'],
+        ['WARN', 'Vendor firewall: 10.8.0.14 blocked for 24 h, 10 failed handshakes in 5 minutes'],
+        ['ERROR', 'Vendor_SFTP: SFTP:CONNECTIVITY Connection refused'],
+      ],
+      causes: [
+        { label: 'The known_hosts file is no longer loaded from the property after the redeploy.', ok: false },
+        { label: 'Reconnect forever retries a refused key every 30 seconds, and the vendor firewall blocks the Mule address after 10 failed handshakes in 10 minutes.', ok: true },
+        { label: 'The vendor rotated the password of the Mule user.', ok: false },
+        { label: 'The pool of the connection is used up.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/global.xml: the reconnect-forever frequency of the Vendor_SFTP connection',
+      fix: [
+        { label: 'Change reconnect-forever to reconnect with count 5', ok: false, note: 'The listener stops after 5 tries, and a normal outage then needs a restart.', log: [['ERROR', 'Message source of flow orders-intakeFlow stopped: reconnection attempts used up']] },
+        { label: 'Turn host key checking off so the retries succeed', ok: false, note: 'It removes the control that the first fix kept. Any server on that address then receives the credentials.' },
+        { label: 'Set the reconnect-forever frequency to 300000, 5 minutes', ok: true, note: 'A refused key now makes 2 attempts in 10 minutes, under the vendor rule of 10. A real outage is still retried without end, only with a 5 minute wait.', log: [['WARN', 'Vendor_SFTP: reconnecting in 300000 ms, attempt 1']] },
+        { label: 'Ask the vendor to allow the Mule address through the firewall rule', ok: false, note: 'The vendor keeps the rule for every client. The same retry rate would trip the rule again on the next key problem.' },
+      ],
+      deployed: [['INFO', 'Vendor_SFTP: reconnect-forever every 300000 ms, address unblocked by the vendor']],
+      lesson: 'Reconnect forever is right for an outage and wrong for a refusal that never fixes itself, because it keeps knocking. Set the retry rate with the vendor limits for failed logins and handshakes in mind.',
     },
   },
 
@@ -1013,6 +1191,31 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       where: ['src/main/mule/manifest-export.xml: the sftp:write and a new sftp:rename after it', 'The interface agreement with Bayline Carriers: the file name rules'],
       prevent: ['Put a control total (row count) in a trailer line, so a truncated file is rejected, not loaded', 'Alert when Bayline rejects a manifest, not only when Mule fails'],
     },
+    second: {
+      title: 'A second run books the shipments twice',
+      symptom: 'The manifest is never half read now. After a manual rerun at 02:25, Bayline booked the same 3,480 shipments a second time.',
+      error: 'No error: Bayline accepted manifest_20261104.csv twice, 3,480 shipments booked 2 times',
+      log: [
+        ['INFO', 'manifest-exportFlow: run 1 (02:00) manifest_20261104.csv renamed, accepted by Bayline'],
+        ['INFO', 'manifest-exportFlow: run 2 (02:25, manual start in Runtime Manager) manifest_20261104.csv renamed, accepted by Bayline'],
+        ['WARN', 'Bayline response: 3480 shipments from manifest_20261104.csv booked a second time'],
+      ],
+      causes: [
+        { label: 'Bayline reads the .tmp file as well as the final file.', ok: false },
+        { label: 'The rename leaves a copy of the .tmp file behind that they read later.', ok: false },
+        { label: 'Nothing in the flow remembers that the manifest of this date was already sent, and the safe rename lets every run publish a new final file.', ok: true },
+        { label: 'Bayline reads the folder twice a minute.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/manifest-export.xml: an Idempotent Message Validator before the SFTP Write',
+      fix: [
+        { label: 'Set overwrite="false" on the rename', ok: false, note: 'Bayline deletes the accepted file, so the name is free again and the second rename succeeds. The duplicate still goes out.' },
+        { label: 'Add an Idempotent Message Validator on the manifest date with a persistent object store', ok: true, note: 'The first run stores the key manifest-20261104. A second run on the same date is refused before the write, so the file is sent once. A planned resend needs a deliberate key change.', log: [['ERROR', 'manifest-exportFlow: VALIDATION:DUPLICATE_MESSAGE manifest-20261104 already sent at 02:00']] },
+        { label: 'Add disallowConcurrentExecution to the Scheduler', ok: false, note: 'It stops two scheduled runs from overlapping. A manual start in Runtime Manager is not the scheduler, and a rerun after the first has finished is not an overlap either.' },
+        { label: 'Ask Bayline to ignore a manifest whose date they have already seen', ok: false, note: 'It moves the fix to the partner, who has no such rule. We would still send duplicates to anyone else.' },
+      ],
+      deployed: [['INFO', 'manifest-exportFlow: manifest date key stored in object store sent-manifests']],
+      lesson: 'The rename made a good file appear in one step, and it also made every rerun a new delivery. After you make a send safe, make it safe to run twice.',
+    },
   },
 
   {
@@ -1128,6 +1331,31 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       permanent: 'Do not depend on a time from another system to know a file is complete. Use timeBetweenSizeCheck (two size reads on the server), or a .done trigger file, and keep the matcher on the file name only.',
       where: ['src/main/mule/orders-intake.xml: the sftp:listener and its sftp:matcher'],
       prevent: ['Alert when files wait in /upload for more than 15 minutes while polls run without errors', 'Write the time sync expectation (NTP) in the interface agreement'],
+    },
+    second: {
+      title: 'The cutoff job skips rows dated in the future',
+      symptom: 'Files load again. The 02:00 cutoff job counts none of tonight\'s orders, and Finance sees an empty day.',
+      error: 'No error: cutoff job skipped 212 rows with LOADED_AT in the future',
+      log: [
+        ['INFO', 'orders-intakeFlow: orders_0420.csv loaded and moved to /archive, LOADED_AT 2026-11-03 03:41:07'],
+        ['INFO', 'orders-intakeFlow: worker time is 2026-11-03 01:42:10'],
+        ['WARN', 'cutoff-job: 212 rows of ORDERS_STG have LOADED_AT in the future, skipped'],
+      ],
+      causes: [
+        { label: 'The size check delays the load by 15 seconds, so the rows miss the cutoff.', ok: false },
+        { label: 'The cutoff job reads the wrong table.', ok: false },
+        { label: 'The bulk insert truncates the time of the rows.', ok: false },
+        { label: 'The transform writes the vendor file time into LOADED_AT, and the vendor clock is 2 hours ahead, so the cutoff job sees future rows.', ok: true },
+      ],
+      fixWhere: 'src/main/mule/orders-intake.xml: the Transform Message of orders-intakeFlow, the LOADED_AT column',
+      fix: [
+        { label: 'Subtract 2 hours from attributes.timestamp in the transform', ok: false, note: 'It is a guess about today\'s drift. When the vendor fixes the clock, every row is 2 hours in the past.' },
+        { label: 'Move the cutoff job 2 hours later', ok: false, note: 'It hides the drift for tonight. The cutoff then runs against a time that no system agrees on.' },
+        { label: 'Set LOADED_AT from now() in the flow and keep attributes.timestamp in a column VENDOR_FILE_TIME', ok: true, note: 'The load time comes from the Mule worker clock, which the cutoff job also uses. The vendor time is kept for support and no business rule depends on it.', log: [['INFO', 'orders-intakeFlow: LOADED_AT 2026-11-03 01:42:10, VENDOR_FILE_TIME 2026-11-03 03:41:07']] },
+        { label: 'Make the cutoff job ignore rows with a future LOADED_AT', ok: false, note: 'The rows are still not counted, and tonight\'s orders are still missing from the day.' },
+      ],
+      deployed: [['INFO', 'orders-intakeFlow: LOADED_AT now from the worker clock, VENDOR_FILE_TIME kept as an extra column']],
+      lesson: 'Dropping the file age check removed the clock from the pickup, and the clock was still in the data that the flow stored. Look for every place that copies a time from another system.',
     },
   },
 
@@ -1245,6 +1473,31 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       where: ['src/main/mule/global.xml: identityFile and passphrase of the sftp:connection', 'The secure properties file of each environment: sftp.keyPassphrase'],
       prevent: ['Write the key rotation steps in a checklist: key file, passphrase, test login in the lower environment first', 'Alert on 3 failed logins in a row, not only on a stopped flow'],
     },
+    second: {
+      title: 'The key to decrypt the passphrase sits in plain view',
+      symptom: 'The login works. A security scan reports that the application settings in Runtime Manager show the key that opens the encrypted properties, next to the file it opens.',
+      error: 'No error: mule.key readable in the Properties tab of orders-sftp-intake',
+      log: [
+        ['INFO', 'Vendor_SFTP: identity file brightmart_rsa decrypted, publickey accepted'],
+        ['WARN', 'Security scan: property mule.key is visible as plain text in Runtime Manager, Properties tab'],
+        ['WARN', 'Security scan: config-prod.yaml and its decryption key are readable by the same 14 users'],
+      ],
+      causes: [
+        { label: 'The encrypted properties file and its mule.key are stored together as plain settings, so anyone who can open the application settings can decrypt the key passphrase.', ok: true },
+        { label: 'The passphrase is written in plain text in global.xml.', ok: false },
+        { label: 'The private key file is no longer encrypted after the rotation.', ok: false },
+        { label: 'The vendor stores the passphrase in its own log.', ok: false },
+      ],
+      fixWhere: 'Runtime Manager: the Properties tab of orders-sftp-intake, and the deployment pipeline that sets mule.key',
+      fix: [
+        { label: 'Encrypt mule.key with the same secure properties file', ok: false, note: 'The value that decrypts the file would need itself to be decrypted. The application cannot start.', log: [['ERROR', 'Application failed to start: mule.key cannot be read']] },
+        { label: 'Rename the property from mule.key to something less obvious', ok: false, note: 'The value is still readable in plain text. The name does not protect it.' },
+        { label: 'Put the passphrase in plain text in a hidden file in the project', ok: false, note: 'It is in the repository with the key it opens. That was the situation the first fix removed.' },
+        { label: 'Mark mule.key as a secure application property and set it from the pipeline secret store', ok: true, note: 'A secure property is masked in Runtime Manager and cannot be read back. The key reaches the application at deployment, and the repository and the settings page no longer hold it.', log: [['INFO', 'Runtime Manager: mule.key stored as a secure property, value hidden']] },
+      ],
+      deployed: [['INFO', 'Runtime Manager: mule.key hidden, application restarted, publickey accepted']],
+      lesson: 'Moving the passphrase to an encrypted file only moves the secret to the key of that file. Ask where the last key lives and who can read it.',
+    },
   },
 
   {
@@ -1355,6 +1608,31 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       where: ['pom.xml: the mule-sftp-connector dependency version'],
       prevent: ['Keep connector versions in the quarterly dependency review', 'Ask the vendor to warn us about security changes to the server before they happen (in the interface agreement)'],
     },
+    second: {
+      title: 'The upgraded connection trusts any server',
+      symptom: 'The login works again. A security test that put a lab server with a different key on the same address was accepted by Mule.',
+      error: 'No error: Vendor_SFTP connected to a lab server with an unknown host key',
+      log: [
+        ['INFO', 'Vendor_SFTP: key exchange curve25519-sha256 agreed, session open'],
+        ['WARN', 'Vendor_SFTP: no knownHostsFile set, host key ssh-ed25519 SHA256:Zk3uR7 not verified'],
+        ['WARN', 'Security test: lab server with a different host key accepted on sftp.brightmart.example'],
+      ],
+      causes: [
+        { label: 'The new connector version turned host key checking off.', ok: false },
+        { label: 'The ssh-ed25519 key type is too weak to be verified.', ok: false },
+        { label: 'The connection has no knownHostsFile, so it accepts whatever host key the server shows. The failed key exchange hid this because it stopped before the host key.', ok: true },
+        { label: 'The vendor sends a wrong key on purpose.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/global.xml: the knownHostsFile of the Vendor_SFTP connection and the known_hosts file',
+      fix: [
+        { label: 'Compare the fingerprint in a Logger after the login', ok: false, note: 'The credentials were already sent to the lab server by then. A Logger checks too late.' },
+        { label: 'Set knownHostsFile from the property sftp.knownHosts with the ssh-ed25519 line of each vendor node', ok: true, note: 'The connector now refuses a server whose key is not in the list, before it sends any credentials. The fingerprints are confirmed with the vendor by another channel.', log: [['INFO', 'Vendor_SFTP: host key SHA256:Zk3uR7 found in known_hosts, session open']] },
+        { label: 'Ask the vendor to limit the Mule user to the Mule IP address', ok: false, note: 'That decides who may connect to their server. It does not decide which server Mule trusts.' },
+        { label: 'Set preferredAuthenticationMethods to PUBLIC_KEY', ok: false, note: 'The login method is not the issue. A lab server still receives the login attempt from Mule.' },
+      ],
+      deployed: [['INFO', 'Vendor_SFTP: host key checking on, 2 vendor keys loaded from sftp.knownHosts']],
+      lesson: 'The old failure stopped before the host key was ever looked at, so the missing check stayed invisible. After a connection works again, test that it still refuses what it should refuse.',
+    },
   },
 
   {
@@ -1463,6 +1741,32 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       permanent: 'Use an absolute path from an environment property (sftp.pickupDir) in workingDir, and put the archive folder in a property too. Never rely on the start folder of a server.',
       where: ['src/main/mule/global.xml: workingDir of the sftp:connection', 'config-test.yaml and config-prod.yaml: sftp.pickupDir'],
       prevent: ['Add a startup check that lists the pickup folder and logs an error when it does not exist', 'Keep a table of the real folder for each server in the interface agreement']
+    },
+    second: {
+      title: 'The first poll of the right folder loads old files',
+      symptom: 'The path is right now, and 3,114 files load in one hour. Most of them are from 2024 and 2025.',
+      error: 'No error: 3,114 files matched on the first poll of /outgoing/orders',
+      log: [
+        ['INFO', 'orders-intakeFlow: poll /outgoing/orders, 3114 files matched'],
+        ['WARN', 'orders-intakeFlow: orders_20240211.csv loaded, modified 2024-02-11'],
+        ['WARN', 'ORDERS_STG: 212400 rows with order_date before 2026-08-01'],
+        ['INFO', 'Vendor: no backfill was requested or sent'],
+      ],
+      causes: [
+        { label: 'The folder /outgoing/orders has never been emptied, and the listener picks every file that matches the pattern, including files from 2024 and 2025.', ok: true },
+        { label: 'The vendor sent a backfill on purpose.', ok: false },
+        { label: 'The path now resolves to two folders at once.', ok: false },
+        { label: 'The scheduler started many polls at the same time.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/orders-intake.xml: the sftp:matcher of the listener, and the property sftp.firstFileDate',
+      fix: [
+        { label: 'Raise the poll to every 5 minutes to spread the load', ok: false, note: 'The same 3,114 files still load, only more slowly.' },
+        { label: 'Delete the old files from /outgoing/orders by hand', ok: false, note: 'There is no copy and no record of who removed them. Any old file placed there later is loaded again.' },
+        { label: 'Load with a MERGE only', ok: false, note: 'It stops the duplicates, and the 3,000 old files are still read and loaded into the staging table.' },
+        { label: 'Add updatedSince to the sftp:matcher from the property sftp.firstFileDate, set to the go-live date', ok: true, note: 'The listener skips every file older than the go-live date, now and in the future, and the date is a property so each environment sets its own.', log: [['INFO', 'orders-intakeFlow: poll /outgoing/orders, 1 file matched, 3113 older than 2026-11-03 skipped']] },
+      ],
+      deployed: [['INFO', 'orders-intakeFlow: matcher updatedSince 2026-11-03T00:00:00 from sftp.firstFileDate']],
+      lesson: 'The old path pointed at an empty folder, so nobody knew what the right folder held. When a flow reads a folder for the first time, list it first and decide what it must ignore.',
     },
   },
 
@@ -1590,6 +1894,31 @@ payload orderBy ($.attributes.name)]]></ee:set-payload>
       permanent: 'Sort the listed files by file name (it carries the sequence) before the For Each, and keep the loop sequential. Do not sort by modified time when files can arrive together.',
       where: ['src/main/mule/stock-intake.xml: the step after sftp:list in stock-intakeFlow'],
       prevent: ['Store the file sequence in STOCK_LEVEL and skip a file older than the last one loaded', 'Alert when a load moves a value back in time']
+    },
+    second: {
+      title: 'A backlog over midnight loads in the wrong order',
+      symptom: 'Sorted loads work during the day. After a backlog that crossed midnight, the stores show the 21:00 stock from yesterday in place of the 03:00 stock of today.',
+      error: 'No error: stock_2100.csv (yesterday) loaded after stock_0300.csv (today)',
+      log: [
+        ['INFO', 'stock-intakeFlow: 3 files listed, sorted by name: stock_0300.csv, stock_1500.csv, stock_2100.csv'],
+        ['INFO', 'stock-intakeFlow: stock_0300.csv modified 2026-11-04 03:00 loaded first'],
+        ['WARN', 'stock-intakeFlow: stock_2100.csv modified 2026-11-03 21:00 loaded last, STOCK_LEVEL moved back in time'],
+      ],
+      causes: [
+        { label: 'The sort is not applied and the list is in server order again.', ok: false },
+        { label: 'The file name holds only the hour, so over midnight the name order is not the time order.', ok: true },
+        { label: 'The For Each runs in parallel now.', ok: false },
+        { label: 'The clock of the vendor server is wrong.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/stock-intake.xml: the orderBy of the Transform Message between sftp:list and foreach',
+      fix: [
+        { label: 'Sort by name in descending order', ok: false, note: 'The order over midnight is wrong the other way round, and the daytime order is wrong too.' },
+        { label: 'Load only the last file in the list and move the others to /archive', ok: false, note: 'Each file holds the SKUs that changed in the last 6 hours. Skipping the older ones loses those changes.' },
+        { label: 'Sort by the modified date first, then by the file name', ok: true, note: 'The date puts yesterday\'s files before today\'s, and the name orders the files of one day. Files that arrive in one batch with the same time still load in name order.', log: [['INFO', 'stock-intakeFlow: sorted by date and name: 2026-11-03 stock_1500, 2026-11-03 stock_2100, 2026-11-04 stock_0300']] },
+        { label: 'Poll every minute so the backlog is small', ok: false, note: 'It makes a backlog over midnight less likely. It does not remove it, and a pause of a night still crosses midnight.' },
+      ],
+      deployed: [['INFO', 'stock-intakeFlow: files sorted by modified date, then name, before the loop']],
+      lesson: 'Sorting by name worked because the hour is part of the name, and a day boundary has no hour. Ask what the sort key is made of before you trust it across a longer period.',
     },
   },
 
@@ -1725,6 +2054,31 @@ output application/java
       permanent: 'Limit the files taken in each run so the commands stay under the limit (30 files at 3 commands), keep the order by name, and let the schedule clear the backlog over several runs.',
       where: ['src/main/mule/orders-intake.xml: the step between sftp:list and foreach in orders-intakeFlow'],
       prevent: ['Write the session limits of every vendor in the interface agreement and in the flow comments', 'Alert when the backlog in the pickup folder is above 100 files']
+    },
+    second: {
+      title: 'The cap of 30 files a run cannot keep up',
+      symptom: 'No run fails now. The backlog still grows by 70 files an hour, and the oldest order file waits almost 5 hours.',
+      error: 'No error: the backlog grows, oldest file waiting 4 h 50 min (limit 60 min)',
+      log: [
+        ['INFO', 'orders-intakeFlow: batch of 30 files loaded, 640 files left for the next run'],
+        ['INFO', 'Vendor: 250 files arrived in the last hour, the flow loaded 180 files (30 files every 10 minutes)'],
+        ['WARN', 'orders-intakeFlow: oldest file waiting 4 h 50 min, limit 60 min'],
+      ],
+      causes: [
+        { label: 'The command limit of 100 is reached again.', ok: false },
+        { label: 'The sort by name puts the slowest files first.', ok: false },
+        { label: 'The cap of 30 files every 10 minutes lets the flow load only 180 files an hour, and the vendor sends 250.', ok: true },
+        { label: 'Files are loaded twice, so each file uses the cap twice.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/orders-intake.xml: the fixed-frequency of the Scheduler and its disallowConcurrentExecution',
+      fix: [
+        { label: 'Run the Scheduler every 2 minutes with disallowConcurrentExecution="true", keeping 30 files a run', ok: true, note: 'A run still uses 90 commands, so no session closes. 30 files every 2 minutes is 900 files an hour, which clears the backlog and the night peak. A run never overlaps the last one.', log: [['INFO', 'orders-intakeFlow: batch of 30 files loaded every 2 minutes, 520 files left']] },
+        { label: 'Raise the batch to 60 files', ok: false, note: 'That is 180 commands in one session, over the limit of 100. The first problem returns.', log: [['ERROR', 'orders-intakeFlow: SFTP:CONNECTIVITY Connection is closed at file 34']] },
+        { label: 'Run the For Each in parallel', ok: false, note: 'More sessions open at once and the vendor allows only 2. The commands of each session still count toward the limit.' },
+        { label: 'Add a second flow that lists the same folder', ok: false, note: 'Both flows list the same files and load them twice, with no end to the backlog.' },
+      ],
+      deployed: [['INFO', 'orders-intakeFlow: runs every 2 minutes, one at a time']],
+      lesson: 'The cap kept every run under the command limit, and it also put a ceiling on how many files an hour the flow can load. Check the rate against the arrival rate whenever a fix limits the work of one run.',
     },
   },
 ]

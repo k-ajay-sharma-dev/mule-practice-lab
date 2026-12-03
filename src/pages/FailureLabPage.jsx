@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { SYSTEMS, systemOf, failureOf } from '../failure-lab/systems/index.js'
-import { SEVERITY, clockText, markSolved, solvedIds, start, step, tryDiagnose, tryPermanent, tryQuick } from '../failure-lab/engine.js'
+import { SEVERITY, clockText, markSolved, solvedIds, start, step, tryDiagnose, tryPermanent, tryQuick, trySecondCause, trySecondFix } from '../failure-lab/engine.js'
 import { diagnosis } from '../failure-lab/diagnose.js'
 import { lineDiff } from '../lab/git.js'
 import { noteSolve } from '../store/solves.js'
@@ -61,7 +61,7 @@ function Systems({ solved, open }) {
   return (
     <>
       <p className="muted fl-intro">
-        Pick a system, then a failure. Each one runs live: the Mule console, the counters and the evidence show what is wrong, and you name the root cause before any fix opens. A wrong try costs a minute of the night. Get it working with a <b>quick fix</b>, then make the <b>permanent fix</b> in the flow or the configuration, deploy it, and watch the same trouble come back and be handled. {total} failures in {SYSTEMS.length} systems.
+        Pick a system, then a failure. Each one runs live: the Mule console, the counters and the evidence show what is wrong, and you name the root cause before any fix opens. A wrong try costs a minute of the night. Get it working with a <b>quick fix</b>, then make the <b>permanent fix</b> in the flow or the configuration, deploy it, and watch the same trouble come back and be handled. Then a second problem shows up behind the first fix. {total} failures in {SYSTEMS.length} systems.
       </p>
       {groups.map((g) => (
         <section key={g} className="fl-group">
@@ -183,7 +183,17 @@ function Incident({ sys, f, home, back, onSolved, next }) {
     else penalty()
   }
 
-  const stage = sim.done ? 4 : sim.mode === 'fixed' ? 3 : sim.quickOk ? 2 : sim.diagnosed ? 1 : 0
+  const stages = f.second ? ['Investigate', 'Quick fix', 'Permanent fix', 'Retest', 'Second problem'] : ['Investigate', 'Quick fix', 'Permanent fix', 'Retest']
+  const inSecond = sim.second === 'cause' || sim.second === 'fix'
+  const stage = sim.done ? stages.length : inSecond ? 4 : sim.mode === 'fixed' ? 3 : sim.quickOk ? 2 : sim.diagnosed ? 1 : 0
+  const secondCause = (i) => {
+    setSim((s) => trySecondCause(f, s, i))
+    if (!f.second.causes[i].ok) penalty()
+  }
+  const secondFix = (i) => {
+    setSim((s) => trySecondFix(f, s, i))
+    if (!f.second.fix[i].ok) penalty()
+  }
   const fixedOption = f.permanent.options.find((o) => o.ok)
   const fileNow = sim.mode === 'fixed' ? fixedOption.after : f.permanent.before
 
@@ -224,7 +234,7 @@ function Incident({ sys, f, home, back, onSolved, next }) {
       <p className="fl-story">{sim.diagnosed || sim.done ? f.story : f.symptom}</p>
 
       <ol className="fl-stages" aria-label="Where you are">
-        {['Investigate', 'Quick fix', 'Permanent fix', 'Retest'].map((name, i) => (
+        {stages.map((name, i) => (
           <li key={name} className={stage > i ? 'done' : stage === i ? 'now' : ''}>
             <span>{stage > i ? '✓' : i + 1}</span> {name}
           </li>
@@ -288,18 +298,19 @@ function Incident({ sys, f, home, back, onSolved, next }) {
 
       {sim.done ? (
         <div className="fl-solved-banner" role="status">
-          <b>Solved.</b> The same trouble came back after your change and the app handled it. {sim.wrong ? `${sim.wrong} wrong ${sim.wrong === 1 ? 'try' : 'tries'}, each cost a minute of the night.` : 'No wrong tries: a clean solve.'}
+          <b>Solved.</b> The same trouble came back after your change and the app handled it. {f.second && <>{f.second.lesson} </>}{sim.wrong ? `${sim.wrong} wrong ${sim.wrong === 1 ? 'try' : 'tries'}, each cost a minute of the night.` : 'No wrong tries: a clean solve.'}
           <button type="button" className="fl-btn fl-primary" onClick={next}>
             Next failure →
           </button>
         </div>
       ) : (
         <section className="fl-card fl-actions">
+          {inSecond && <SecondPanel f={f} sim={sim} cause={secondCause} fix={secondFix} />}
           {!sim.diagnosed && <DiagnosePanel dx={dx} picked={dxPicked} diagnose={diagnose} />}
-          {sim.mode === 'patched' && <p className="fl-hint">Running again on the quick fix. {f.quick.relapse ? 'Watch the console: a quick fix does not remove the cause.' : 'Now make sure it cannot happen again.'}</p>}
-          {sim.quickOk && sim.mode === 'broken' && <p className="fl-hint">It is back. The quick fix only bought time: the change belongs in the app.</p>}
-          {sim.mode === 'fixed' && <p className="fl-hint">Deployed. Watch the console: the same trouble comes back and the app now handles it.</p>}
-          {sim.diagnosed && (
+          {!inSecond && sim.mode === 'patched' && <p className="fl-hint">Running again on the quick fix. {f.quick.relapse ? 'Watch the console: a quick fix does not remove the cause.' : 'Now make sure it cannot happen again.'}</p>}
+          {!inSecond && sim.quickOk && sim.mode === 'broken' && <p className="fl-hint">It is back. The quick fix only bought time: the change belongs in the app.</p>}
+          {!inSecond && sim.mode === 'fixed' && <p className="fl-hint">Deployed. Watch the console: the same trouble comes back and the app now handles it.</p>}
+          {sim.diagnosed && !inSecond && (
           <>
           <div className="fl-tabs" role="tablist">
             <button type="button" role="tab" aria-selected={panel === 'quick'} onClick={() => setPanel('quick')}>
@@ -357,9 +368,59 @@ function DiagnosePanel({ dx, picked, diagnose }) {
   )
 }
 
+// the second problem: it shows up behind the first fix. Name it, then change the flow or the configuration for it.
+function SecondPanel({ f, sim, cause, fix }) {
+  const s = f.second
+  return (
+    <div className="fl-options">
+      <p>
+        <b>{s.title}.</b> {s.symptom} <code>{s.error}</code>
+      </p>
+      {sim.second === 'cause' && (
+        <>
+          <p>
+            <b>The first fix held, and now this.</b> What is the second problem?
+          </p>
+          {s.causes.map((o, i) => {
+            const tried = sim.secondTries.includes(`c${i}`)
+            return (
+              <div key={i} className={`fl-option ${tried ? 'wrong' : ''}`}>
+                <button type="button" disabled={tried} onClick={() => cause(i)}>
+                  {tried ? '✗ ' : ''}
+                  {o.label}
+                </button>
+                {tried && <p>Not this one. Read the new lines of the console again.</p>}
+              </div>
+            )
+          })}
+        </>
+      )}
+      {sim.second === 'fix' && (
+        <>
+          <p>
+            <b>Now the change for it.</b> {s.fixWhere}
+          </p>
+          {s.fix.map((o, i) => {
+            const tried = sim.secondTries.includes(`f${i}`)
+            return (
+              <div key={i} className={`fl-option ${tried ? 'wrong' : ''}`}>
+                <button type="button" disabled={tried} onClick={() => fix(i)}>
+                  {tried ? '✗ ' : ''}
+                  {o.label}
+                </button>
+                {tried && <p>{o.note}</p>}
+              </div>
+            )
+          })}
+        </>
+      )}
+    </div>
+  )
+}
+
 function StatusBadge({ sim }) {
   const [text, cls] =
-    sim.mode === 'fixed' ? [sim.done ? 'Fixed and retested' : 'Fixed, waiting for the retest', 'ok'] : sim.mode === 'patched' ? ['Running on a quick fix', 'warn'] : ['Failing', 'bad']
+    sim.second === 'cause' || sim.second === 'fix' ? ['A second problem', 'bad'] : sim.mode === 'fixed' ? [sim.done ? 'Fixed and retested' : 'Fixed, waiting for the retest', 'ok'] : sim.mode === 'patched' ? ['Running on a quick fix', 'warn'] : ['Failing', 'bad']
   return <span className={`fl-status fl-${cls}`}>{text}</span>
 }
 
@@ -537,6 +598,13 @@ function Runbook({ f }) {
       <h4>Permanent fix</h4>
       <p>{f.runbook.permanent}</p>
       <p className="muted">{ok.note}</p>
+      {f.second && (
+        <>
+          <h4>The second problem</h4>
+          <p>{f.second.title}. {f.second.lesson}</p>
+          <p className="muted">{f.second.fix.find((o) => o.ok).note}</p>
+        </>
+      )}
       <h4>Where to change it</h4>
       <ul>
         {f.runbook.where.map((w) => (

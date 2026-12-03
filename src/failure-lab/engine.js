@@ -35,7 +35,7 @@ function emit(sim, lines) {
 
 export function start(f) {
   const values = Object.fromEntries(f.metrics.map((m) => [m.id, m.start]))
-  const sim = { mode: 'broken', tick: 0, n: 0, values, history: { 0: values }, log: [], quickTries: [], fixTries: [], relapseAt: null, fixedAt: null, retested: false, done: false, quickOk: false, diagnosed: false, wrong: 0 }
+  const sim = { mode: 'broken', tick: 0, n: 0, values, history: { 0: values }, log: [], quickTries: [], fixTries: [], relapseAt: null, fixedAt: null, retested: false, done: false, quickOk: false, diagnosed: false, wrong: 0, second: null, secondTries: [] }
   return emit(sim, f.logs.start ?? [])
 }
 
@@ -59,7 +59,8 @@ export function step(f, sim) {
   // (a counter can move once at that moment by its retest amount, such as a file parked in /error)
   if (s.mode === 'fixed' && !s.retested && s.tick >= s.fixedAt + 3) {
     const moved = Object.fromEntries(f.metrics.map((m) => [m.id, Math.max(0, s.values[m.id] + (m.retest ?? 0))]))
-    s = emit({ ...s, values: moved, retested: true, done: true }, f.retest)
+    // a failure with a second problem is not over yet: the next layer shows up as soon as the first one is handled
+    s = emit({ ...s, values: moved, retested: true, done: !f.second, second: f.second ? 'cause' : null }, [...f.retest, ...(f.second?.log ?? [])])
   }
   return { ...s, history: { ...s.history, [s.tick]: s.values } }
 }
@@ -76,6 +77,20 @@ export function tryQuick(f, sim, i) {
 
 // the root cause question: a wrong answer counts as a wrong try, the right one opens the fixes
 export const tryDiagnose = (sim, ok) => (sim.diagnosed ? sim : ok ? { ...sim, diagnosed: true } : { ...sim, wrong: (sim.wrong ?? 0) + 1 })
+
+// the second problem: first name it, then change the flow or the configuration for it. A wrong answer is a wrong try.
+export function trySecondCause(f, sim, i) {
+  if (sim.second !== 'cause' || sim.secondTries.includes(`c${i}`)) return sim
+  const s = { ...sim, secondTries: [...sim.secondTries, `c${i}`] }
+  return f.second.causes[i].ok ? { ...s, second: 'fix' } : { ...s, wrong: (s.wrong ?? 0) + 1 }
+}
+export function trySecondFix(f, sim, i) {
+  if (sim.second !== 'fix' || sim.secondTries.includes(`f${i}`)) return sim
+  const o = f.second.fix[i]
+  const s = { ...sim, secondTries: [...sim.secondTries, `f${i}`] }
+  if (!o.ok) return emit({ ...s, wrong: (s.wrong ?? 0) + 1 }, o.log ?? [])
+  return emit({ ...s, second: 'done', done: true }, [...DEPLOY, ...(f.second.deployed ?? [['INFO', 'The second change is live. The new trouble is gone.']])])
+}
 
 export const DEPLOY = [
   ['INFO', 'Deploying the new version of the application...'],

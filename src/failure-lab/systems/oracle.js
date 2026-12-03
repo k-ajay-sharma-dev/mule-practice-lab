@@ -14,6 +14,31 @@ const CONN = `<db:config name="Oracle_DB">
 export default [
   {
     id: 'oracle-deadlock-access-order',
+    second: {
+      title: 'Orders queue on the hot SKU rows while a slow call holds the lock',
+      symptom: 'The deadlocks are gone, but the 6,400 order batch now needs 58 minutes and picking still starts late. Most of the time is spent waiting.',
+      error: 'No error: the batch runs 58 minutes against a 45 minute window, 4 workers mostly idle',
+      log: [
+        ['WARN', 'reserve-stockFlow: batch running 58 min, window is 45 min, 0 ORA-00060'],
+        ['DEBUG', 'order NW-{n} holds the lock on DAL SKU-1001 for 310 ms, 300 ms of it inside the call to picking-api'],
+        ['DEBUG', 'order NW-{n} bulk update of 7 lines took 4 ms, pool 3 of 10 connections busy'],
+      ],
+      causes: [
+        { label: 'Deadlocks are back on another table, and Oracle rolls the orders back one by one.', ok: false },
+        { label: 'Every order holds its row locks until the Try commits, and the Try also contains a 300 ms HTTP call, so orders with the same fast SKU wait for each other.', ok: true },
+        { label: 'The connection pool is too small and the 4 workers wait for a connection.', ok: false },
+        { label: 'The bulk update sends too many rows per call and the statement itself is slow.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/reserve-stock.xml: the Try inside the Parallel For Each, where the HTTP Request to picking-api sits',
+      fix: [
+        { label: 'Raise maxConcurrency of the Parallel For Each from 4 to 16', ok: false, note: 'More workers join the same queue on SKU-1001. Each one waits for the lock holder, so the batch is not faster and the pool fills up.' },
+        { label: 'Set a lock wait of 5 seconds with FOR UPDATE WAIT 5 before the update', ok: false, note: 'The orders already wait for the lock, they do not fail to get it. A wait limit only turns slow orders into ORA-30006 errors.' },
+        { label: 'Move the picking-api call out of the Try, so the transaction commits right after the bulk update', ok: true, note: 'The locks are held for about 4 ms and not 310 ms. The call to picking-api runs after the commit, for the orders that were reserved, and the 4 workers keep busy.', log: [['INFO', 'reserve-stockFlow: Try commits after the bulk update, picking-api called after the commit']] },
+        { label: 'Run the batch with reservation.workers set to 1', ok: false, note: 'One worker never waits for a lock, but it also does 4 times less work. The batch becomes longer than 58 minutes.' },
+      ],
+      deployed: [['INFO', 'reserve-stockFlow: locks held 4 ms per order, batch of 6,400 done in 16 min']],
+      lesson: 'Sorting the rows removed the cycle, so the orders now wait for each other in a line and the length of the transaction decides the speed. Look at how long a lock is held and what else runs inside the Try.',
+    },
     title: 'Two workers lock the same rows in opposite order',
     severity: 'P2',
     error: 'DB:QUERY_EXECUTION: ORA-00060: deadlock detected while waiting for resource',
@@ -232,6 +257,31 @@ log file sync                  61,402      88.3    1.44 ms       3.6  Commit`,
 
   {
     id: 'oracle-implicit-conversion',
+    second: {
+      title: 'Orders are not found because the number lost its leading zeros',
+      symptom: 'The lookups take 2 ms again, but about 30% of the shipment events find no order and go back to the queue. Orders stay in PACKED.',
+      error: 'No error: the lookup returns 0 rows for refs that exist in ORDERS',
+      log: [
+        ['WARN', 'shipment-eventFlow: no order found for ref 40018834, nack, delivery 3'],
+        ['DEBUG', 'shipment-eventFlow: bind ORDER_REF = 40018834 (8 chars), index used, 0 rows'],
+        ['INFO', 'shipment-eventFlow: ORDERS holds ORDER_REF 0040018834 (10 chars, padded with zeros)'],
+      ],
+      causes: [
+        { label: 'The unique index is invalid, so the lookup cannot find rows that exist.', ok: false },
+        { label: 'Bayline sends refs that Brightmart does not know, and the orders do not exist.', ok: false },
+        { label: 'The number from the event became a string without its leading zeros, and ORDER_REF is stored as 10 characters padded with zeros.', ok: true },
+        { label: 'The parameter type VARCHAR cuts the value, so only part of the ref is compared.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/shipment-event.xml: the db:input-parameters of the lookup, where orderRef is cast to String',
+      fix: [
+        { label: 'Cast the number to a String with a format of ten zeros, so 40018834 becomes 0040018834', ok: true, note: 'The key is built the same way the order system stores it, so the bind equals the column value and the unique index finds the row. The type stays VARCHAR, so the index is still used.', log: [['INFO', 'shipment-eventFlow: ref bound as 0040018834, 1 row found']] },
+        { label: 'Compare with LIKE and a leading percent sign on ORDER_REF', ok: false, note: 'A pattern that starts with a wildcard cannot use the index, so the full scan of 40 million rows is back.' },
+        { label: 'Change ORDER_REF to a NUMBER column', ok: false, note: 'It rewrites 40 million rows and breaks every other app that reads the padded text. The padding is part of the key.' },
+        { label: 'Acknowledge the events that find no order, so the queue stays small', ok: false, note: 'The shipment status of those orders is lost and nobody sees it. A missing order is an error to fix, not to hide.' },
+      ],
+      deployed: [['INFO', 'shipment-eventFlow: all refs padded to 10 characters, lookups 2 ms, 0 orders not found']],
+      lesson: 'The first fix made the lookup fast, and only then did the empty results show. A value that goes through a number loses its leading zeros, so check the stored format of a key and test with a key that starts with zeros.',
+    },
     title: 'Number bind on a text column turns a key lookup into a full scan',
     severity: 'P2',
     error: 'No error: each order lookup takes 4 seconds in place of 2 milliseconds',
@@ -394,6 +444,31 @@ Peeked binds:  :1  VARCHAR2(32)  '40018834'`,
 
   {
     id: 'oracle-no-query-timeout',
+    second: {
+      title: 'The partner retries every cancelled query at once',
+      symptom: 'Store requests work, but every few minutes the pool shows 10 of 10 busy for 15 seconds and some store requests wait. The same partner requests keep coming.',
+      error: 'HTTP 504 from get-price-historyFlow, then the same request again within a second',
+      log: [
+        ['WARN', 'get-price-historyFlow: query for category TOOLS cancelled after 15 s (ORA-01013), HTTP 504, client reports-svc'],
+        ['DEBUG', 'API gateway: reports-svc sent the same GET /prices/history 6 times in 40 seconds, no delay between tries'],
+        ['WARN', 'Pool: 10 of 10 connections busy, 4 store requests waited 6 s'],
+      ],
+      causes: [
+        { label: 'queryTimeout is not applied, so the queries still run for minutes on the database.', ok: false },
+        { label: 'The partner client retries each 504 at once, so the same heavy query runs again and again and fills the pool for 15 seconds each time.', ok: true },
+        { label: 'maxRows is too high, and the queries return too much data to the caller.', ok: false },
+        { label: 'The date range check lets requests of more than 92 days pass.', ok: false },
+      ],
+      fixWhere: 'API Manager: the policies of the price history API, per client ID',
+      fix: [
+        { label: 'Raise queryTimeout from 15 to 60 seconds', ok: false, note: 'Each partner try now holds a connection for 60 seconds, so the pool is busy four times longer. The retries stay.' },
+        { label: 'Answer HTTP 500 in place of 504 for a cancelled query', ok: false, note: 'The client retries on a 500 as well. The status code does not slow the retries down.' },
+        { label: 'Raise maxPoolSize from 10 to 40', ok: false, note: 'The retries fill 40 connections in the same way, and the database runs 40 heavy scans at once.' },
+        { label: 'Add a Rate limiting policy for reports-svc of 5 requests a minute, and answer HTTP 429 with a Retry-After header', ok: true, note: 'The partner gets 429 for the extra tries before they reach Mule, so at most 5 heavy queries start each minute. Store clients keep their own limit and are not affected.', log: [['INFO', 'API Manager: rate limit 5 per minute applied to client reports-svc']] },
+      ],
+      deployed: [['INFO', 'API gateway: reports-svc 429 on 41 requests, pool 2 of 10 busy, store requests 150 ms']],
+      lesson: 'The timeout made the failure quick, and a quick failure invites a quick retry. After you cap the work of one request, look at who repeats it and cap that too.',
+    },
     title: 'Runaway queries hold every connection in the pool',
     severity: 'P1',
     error: 'DB:CONNECTIVITY: Could not obtain connection from data source (pool of 10 exhausted, timed out after 30 s)',
@@ -550,6 +625,31 @@ GET /prices/history?category=TOOLS&from=2021-11-01&to=2026-11-01    partner repo
 
   {
     id: 'oracle-ora-12519-pool-sizing',
+    second: {
+      title: 'The pool grows one connection at a time when the sale starts',
+      symptom: 'No more ORA-12519, but at 08:00 the first minute of the sale is slow. Orders take 4 to 6 seconds, then everything is fast again.',
+      error: 'No error: POST /orders takes 4,820 ms in the first minute, 120 ms afterwards',
+      log: [
+        ['WARN', 'Pool: replica-3 grew from 3 to 4 connections, new connection took 940 ms, 41 requests waiting'],
+        ['WARN', 'post-orderFlow: POST /orders took 4,820 ms at 08:00:12, pool 3 of 12 open'],
+        ['INFO', 'v$resource_limit: processes 214 of 400, order-capture-api 40 sessions, 0 ORA-12519'],
+      ],
+      causes: [
+        { label: 'The database is out of processes again and refuses new sessions.', ok: false },
+        { label: 'maxPoolSize of 12 is too low, so the requests wait for a free connection all day.', ok: false },
+        { label: 'The pool shrank to 2 connections while idle and opens only one new connection at a time, each taking about 1 second, when the burst arrives.', ok: true },
+        { label: 'The listener maxConcurrency is set too low, so requests are rejected by Mule.', ok: false },
+      ],
+      fixWhere: 'src/main/resources/config.yaml and the Oracle_DB pooling profile in global.xml: db.pool.min and acquireIncrement',
+      fix: [
+        { label: 'Raise maxPoolSize to 40 so the burst has room', ok: false, note: 'The pool has room already, 3 of 12 are open. The wait is for connections to be opened, and 40 per replica breaks the 80 session budget.' },
+        { label: 'Set db.pool.min to 6 and acquireIncrement to 3, inside the same session budget', ok: true, note: '6 connections per replica stay open, which is 36 sessions in all and under the budget of 80. A burst opens 3 at a time, so the pool is ready in a few hundred milliseconds. maxIdleTime still gives back any connection above 6.', log: [['INFO', 'Oracle_DB pool: minPoolSize 6, acquireIncrement 3']] },
+        { label: 'Raise maxWait from 10 to 60 seconds', ok: false, note: 'The requests wait longer for a connection, and the first minute of the sale is as slow as before.' },
+        { label: 'Remove maxIdleTime, so no connection is ever closed', ok: false, note: 'It would keep the connections, but the pool then holds up to 12 per replica all night and the sessions that were given back to the budget are taken again.' },
+      ],
+      deployed: [['INFO', 'post-orderFlow: first minute of the sale 130 ms, pool 6 of 12 open at 07:59, 38 sessions']],
+      lesson: 'Shrinking the pool to fit the budget made it start small, and the cost of growing shows only at a sudden burst. Size the minimum for the first minute of the peak, not for the quiet night.',
+    },
     title: 'Scale out runs the database out of processes',
     severity: 'P1',
     error: 'DB:CONNECTIVITY: ORA-12519, TNS:no appropriate service handler found',
@@ -708,6 +808,31 @@ order-capture-1     INACTIVE        46
 
   {
     id: 'oracle-firewall-idle-drop',
+    second: {
+      title: 'The hourly connect fails in a login storm at minute 5',
+      symptom: 'The connection resets are gone, but about once a day the run at minute 5 fails to connect at all and the invoices wait for the next hour.',
+      error: 'DB:CONNECTIVITY: ORA-17002: IO Error: The Network Adapter could not establish the connection',
+      log: [
+        ['WARN', 'invoice-hourlyFlow: 01:05 connect to oracle-scan took 11,800 ms, reconnect 1 of 3'],
+        ['DEBUG', 'listener.log: 01:05:00 to 01:05:12, 212 connect requests, listener queue of 128 full'],
+        ['ERROR', 'invoice-hourlyFlow: DB:CONNECTIVITY ORA-17002: IO Error: The Network Adapter could not establish the connection'],
+      ],
+      causes: [
+        { label: 'The firewall still drops idle connections, and the pool hands out a dead one.', ok: false },
+        { label: 'The database password expired, so the login is refused.', ok: false },
+        { label: 'testConnectionOnCheckout runs a slow validation query that times out.', ok: false },
+        { label: 'The pool is empty between runs, so each run opens a new connection at minute 5, the same moment many other jobs log in, and the listener queue is full.', ok: true },
+      ],
+      fixWhere: 'src/main/mule/invoice-hourly.xml: the Scheduler of invoice-hourlyFlow',
+      fix: [
+        { label: 'Set minPoolSize back to 5 so connections are always ready', ok: false, note: 'Idle connections are dropped by the firewall again after 30 minutes, and the first fix is undone.' },
+        { label: 'Change the reconnection to reconnect-forever with a frequency of 10000', ok: false, note: 'The run waits and tries again while the listener queue stays full at the top of the hour, and the run can be late by many minutes.' },
+        { label: 'Move the Scheduler to a cron expression for minute 17, away from the top of the hour', ok: true, note: 'At minute 17 the listener has no queue, so the new connection opens in 1 second and the run starts on time. The idle limit and the connection test from the first fix stay.', log: [['INFO', 'Scheduler: invoice-hourlyFlow cron 0 17 * * * ?']] },
+        { label: 'Raise maxIdleTime from 600 to 3000 seconds', ok: false, note: 'It keeps connections for 50 minutes, longer than the 30 minute firewall timeout, so the dropped connections return.' },
+      ],
+      deployed: [['INFO', 'invoice-hourlyFlow: 01:17 run, connect took 410 ms, 212 invoices sent']],
+      lesson: 'Closing idle connections means every run logs in again, and logins are not free at the busiest minute. When a flow opens a connection per run, look at what else starts at the same time.',
+    },
     title: 'Firewall drops idle connections, first run each hour fails',
     severity: 'P2',
     error: 'DB:CONNECTIVITY: ORA-17002: IO Error: Connection reset (java.net.SocketException: Connection reset)',
@@ -875,6 +1000,31 @@ TNS-12537: TNS:connection closed (old sessions from 10.20.4.17, last call 3,602 
 
   {
     id: 'oracle-open-cursors',
+    second: {
+      title: 'The export finishes, but each address lookup scans the whole table',
+      symptom: 'The ORA-01000 error is gone and the file is sent, but the export now needs 1 hour 50 minutes and it is ready after the 03:00 cut-off.',
+      error: 'No error: customers.csv is written at 02:50, 2.4 seconds per customer lookup',
+      log: [
+        ['WARN', 'customer-exportFlow: customer 1,200 of 2,600 after 52 min, 2.4 s per lookup'],
+        ['DEBUG', 'customer-exportFlow: lookup plan TABLE ACCESS FULL CUSTOMER_ADDRESS, 30,100,000 rows'],
+        ['INFO', 'v$open_cursor: export session holds 4 cursors, database CPU 31%'],
+      ],
+      causes: [
+        { label: 'CUSTOMER_ADDRESS has no useful index for the lookup, and each of the 2,600 lookups reads all 30 million rows.', ok: true },
+        { label: 'The cursors leak again and the export slows down as they pile up.', ok: false },
+        { label: 'The SFTP Write is slow, so the file is late at the end.', ok: false },
+        { label: 'The database CPU is busy with other jobs and each statement waits for CPU.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/customer-export.xml: the customer select and the lookup inside the For Each',
+      fix: [
+        { label: 'Put a Cache scope with a 1 hour TTL around the lookup', ok: false, note: 'Each customer is looked up once, so the cache never answers a second request. Every lookup is still a full scan.' },
+        { label: 'Run the lookups in a Parallel For Each with maxConcurrency 8', ok: false, note: 'Eight full scans at the same time. The database reads the table 8 times as fast, and the CPU and the disk are taken for other apps.' },
+        { label: 'Add an INDEX hint with the name of the address table index to the lookup', ok: false, note: 'There is no index on customer_id and type to name, and a hint cannot create one. The plan stays a full scan.' },
+        { label: 'Replace the lookup with one LEFT JOIN to CUSTOMER_ADDRESS in the customer select, and remove the lookup from the For Each', ok: true, note: 'The database reads the address table once with a hash join, in about 40 seconds, in place of 2,600 times. The loop only reads the flag from the row, so there is no query per customer and no cursor per customer.', log: [['INFO', 'customer-exportFlow: one select with LEFT JOIN, 2,600 customers in 41 s']] },
+      ],
+      deployed: [['INFO', 'customer-exportFlow: customers.csv written at 01:04, 2,600 rows']],
+      lesson: 'The old failure stopped the loop at customer 300, so nobody had seen the speed of a full run. After you fix a loop that never finished, run it to the end and look at the time per row.',
+    },
     title: 'Lookup in a loop leaves a cursor open per row',
     severity: 'P1',
     error: 'DB:QUERY_EXECUTION: ORA-01000: maximum open cursors exceeded',
@@ -1063,6 +1213,31 @@ payload as Array]]></ee:set-variable>
 
   {
     id: 'oracle-clob-heap',
+    second: {
+      title: 'The disk buffer fills the worker disk',
+      symptom: 'The heap is flat now, but the sync stops at row 190,000 with a disk error, and the products after it never reach the catalog.',
+      error: 'java.io.IOException: No space left on device (repeatable-file-store-iterable)',
+      log: [
+        ['WARN', 'Runtime: heap 31%, worker disk 7.6 GB of 8 GB used by the stream buffer'],
+        ['ERROR', 'content-syncFlow: java.io.IOException: No space left on device, batch {n}'],
+        ['DEBUG', 'content-syncFlow: batches are read once, 190,000 rows sent, buffer holds all rows read so far'],
+      ],
+      causes: [
+        { label: 'The heap is full again and the JVM runs out of memory.', ok: false },
+        { label: 'The catalog platform refuses the batches, and the retries pile up on the disk.', ok: false },
+        { label: 'The file store keeps every row that was read so the stream can be read again, but each batch is read only once, so the buffer grows to the size of the table.', ok: true },
+        { label: 'fetchSize of 200 is too high and the driver writes the extra rows to the disk.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/content-sync.xml: the streaming strategy of the Database Select',
+      fix: [
+        { label: 'Scale the worker to 1 vCore for the bigger disk', ok: false, note: 'The table keeps growing, and a 12 GB disk fills at 290,000 rows. It also pays for a disk to hold data that is never read twice.' },
+        { label: 'Lower inMemoryObjects from 200 to 20', ok: false, note: 'It changes how many rows stay in memory, not how many are written to the disk. The file still grows to the size of the table.' },
+        { label: 'Delete the temp files with a Scheduler every hour', ok: false, note: 'The stream is still reading from those files, so deleting them breaks the sync with a closed stream error.' },
+        { label: 'Use a non repeatable iterable on the select, because the For Each reads each row once', ok: true, note: 'Rows are passed to the batch and forgotten, so there is no buffer on the disk or in memory. The For Each reads the stream once, so this is safe here, where it was not before the batches.', log: [['INFO', 'content-syncFlow: non-repeatable-iterable, worker disk use 0.2 GB']] },
+      ],
+      deployed: [['INFO', 'content-syncFlow: 240,000 products sent, disk 0.2 GB, heap 30%']],
+      lesson: 'A buffer that fixes memory can move the same pile to the disk, and a bigger table only shows it later. When the flow reads each row once, ask why anything is kept.',
+    },
     title: 'Large text column is read into memory for all rows at once',
     severity: 'P2',
     error: 'java.lang.OutOfMemoryError: Java heap space (DB:CONNECTIVITY, worker restarted)',
@@ -1257,6 +1432,31 @@ payload map (p) -> { id: p.PRODUCT_ID, title: p.TITLE, html: p.DESCRIPTION_HTML 
 
   {
     id: 'oracle-row-by-row-insert',
+    second: {
+      title: 'The reports read a view that refreshes later than the load',
+      symptom: 'The load now ends at 04:24, but the store reports built at 04:30 still show yesterday. Their totals are 14% below the new rows in SALES_DAILY.',
+      error: 'No error: the reports show 1,812,000 rows while SALES_DAILY holds 2,100,000',
+      log: [
+        ['INFO', 'sales-loadFlow: 2,100,000 rows inserted in 3 min 40 s, run finished at 04:24'],
+        ['WARN', 'Reports: store 14 report built at 04:30 from SALES_DAILY_MV, 1,812,000 rows, SALES_DAILY has 2,100,000'],
+        ['DEBUG', 'SALES_DAILY_MV: last refresh yesterday 05:00, next refresh today 05:00'],
+      ],
+      causes: [
+        { label: 'Some batches failed and were skipped, so rows are missing in SALES_DAILY.', ok: false },
+        { label: 'The reports start before the file is loaded, and the scheduler is too late.', ok: false },
+        { label: 'The batches are not committed yet when the reports read them.', ok: false },
+        { label: 'The reports read the materialized view SALES_DAILY_MV, which refreshes at 05:00 on its own schedule, after the reports are built.', ok: true },
+      ],
+      fixWhere: 'src/main/mule/sales-load.xml: after the For Each of sales-loadFlow',
+      fix: [
+        { label: 'Move the scheduler of the load to 03:30', ok: false, note: 'The file arrives at 04:15, so there is nothing to load at 03:30. The view still refreshes at 05:00.' },
+        { label: 'Restart the report job at 05:10', ok: false, note: 'The reports then show the right numbers, but they are ready at 05:10, after the stores open, and the cause stays.' },
+        { label: 'Raise batchSize to 20,000 so the load finishes sooner', ok: false, note: 'The load already ends at 04:24. The view still refreshes only at 05:00, so the reports are old.' },
+        { label: 'Call the stored procedure DBMS_MVIEW.REFRESH for SALES_DAILY_MV in a Database Stored procedure after the For Each', ok: true, note: 'The view is refreshed as soon as the rows are in, in about 90 seconds, so the reports built at 04:30 read the new data. The flow owns the order of load and refresh.', log: [['INFO', 'sales-loadFlow: SALES_DAILY_MV refreshed at 04:26']] },
+      ],
+      deployed: [['INFO', 'sales-loadFlow: load done 04:24, view refreshed 04:26, reports built at 04:30 match SALES_DAILY']],
+      lesson: 'The load was the slowest step, so nobody asked what else waits for the data. After a step gets fast, check the schedule of every job that reads its result.',
+    },
     title: 'A million rows are inserted one call at a time',
     severity: 'P2',
     error: 'No error: the load needs 105 minutes and the stores open in 90',
@@ -1436,6 +1636,31 @@ log file sync                640,112      212.4   0.33 ms        5.6`,
 
   {
     id: 'oracle-timezone-day-boundary',
+    second: {
+      title: 'Stores in other time zones are cut at the Chicago midnight',
+      symptom: 'The Chicago stores match the register reports now, but 38 stores in Denver and Phoenix are about 4% low, and their late sales show in the next file.',
+      error: 'No error: totals for stores 301 to 338 are 4% below the register report',
+      log: [
+        ['INFO', 'sales-extractFlow: store day 2026-11-04, range 2026-11-04T00:00 to 2026-11-05T00:00 (America/Chicago), 212 stores'],
+        ['WARN', 'Finance: stores 301 to 338 total 4% below the register report, last hour of the day is in the next file'],
+        ['DEBUG', 'STORE.TIME_ZONE: America/Chicago 174 stores, America/Denver 31 stores, America/Phoenix 7 stores'],
+      ],
+      causes: [
+        { label: 'One store.timezone property is used for all 212 stores, but 38 stores have a different clock, so their day is cut at the wrong hour.', ok: true },
+        { label: 'The daylight saving change makes some days 25 hours, and the range is too short.', ok: false },
+        { label: 'The half open range loses the sales at exactly midnight.', ok: false },
+        { label: 'The TIMESTAMP parameter type rounds the value to the minute.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/sales-extract.xml: the Database Select, with the zone read from the STORE table',
+      fix: [
+        { label: 'Set store.timezone to America/Denver for all stores', ok: false, note: 'Now the Chicago stores are wrong by one hour. A single zone cannot match three clocks.' },
+        { label: 'Shift the range of the Denver stores by minus one hour in the flow', ok: false, note: 'A fixed hour is wrong for Phoenix, which has no daylight saving, and wrong again on the days the clocks change.' },
+        { label: 'Convert SALE_TS to UTC in the extract and let finance sort the days', ok: false, note: 'Finance reports by store day, so the flow would only pass the problem on to them with a new format.' },
+        { label: 'Join STORE and build the range per store in the SQL with AT TIME ZONE from STORE.TIME_ZONE, using a half open range', ok: true, note: 'Each store day starts and ends at its own midnight, with daylight saving taken from the zone name. A new store with a new zone needs no change in the flow.', log: [['INFO', 'sales-extractFlow: range built per store from STORE.TIME_ZONE']] },
+      ],
+      deployed: [['INFO', 'sales-extractFlow: 212 stores, each in its own store day, totals match the register reports']],
+      lesson: 'The first fix assumed one zone, and the Chicago stores hid the others. Ask how many zones the data has, and keep the zone with the store row, not in a property.',
+    },
     title: 'The daily extract cuts the day at midnight UTC, not store time',
     severity: 'P2',
     error: 'No error: daily sales totals are 22% below the finance figures',
@@ -1651,6 +1876,31 @@ output application/java
 
   {
     id: 'oracle-ora-00001-redelivery',
+    second: {
+      title: 'The redelivered payment is posted to the ledger twice',
+      symptom: 'The dead letter queue is empty, but finance finds some payments twice in the ledger. They match the events that timed out the first time.',
+      error: 'No error: the ledger holds two entries of 49.90 for order O-55120',
+      log: [
+        ['INFO', 'payment-eventFlow: event E-90611 first call to the ledger timed out after 10,000 ms, nack'],
+        ['WARN', 'payment-eventFlow: event E-90611 delivery 2, MERGE found the row, ledger answered 201 for a new entry'],
+        ['ERROR', 'Ledger: two entries for order O-55120, event E-90611, 49.90 posted twice'],
+      ],
+      causes: [
+        { label: 'The MERGE changes the row again on a second delivery and posts a second time.', ok: false },
+        { label: 'The ledger finished the first call after the timeout, and the second call has no key, so the ledger books it as a new payment.', ok: true },
+        { label: 'Anypoint MQ delivers the event twice before the first ack.', ok: false },
+        { label: 'The MERGE matches on the wrong key, so two events look like one.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/payment-event.xml: the HTTP Request to the ledger service',
+      fix: [
+        { label: 'Send the event ID in an Idempotency-Key header of the ledger request', ok: true, note: 'The ledger stores the key with the entry. When the same key comes in again, it answers with the first entry and books nothing new, so a repeat after a timeout is safe.', log: [['INFO', 'payment-eventFlow: ledger request with Idempotency-Key E-90611']] },
+        { label: 'Lower the responseTimeout of the ledger request to 3 seconds', ok: false, note: 'More calls time out, and each timed out call may still be booked. The number of double entries grows.' },
+        { label: 'Acknowledge the message before the ledger call', ok: false, note: 'A payment whose ledger call fails is then lost, because the message is gone and the row says NEW forever.' },
+        { label: 'Read the ledger with a GET first and post only when the entry is missing', ok: false, note: 'Two deliveries can run on two replicas at once. Both reads find nothing and both post, so the double entry stays possible.' },
+      ],
+      deployed: [['INFO', 'payment-eventFlow: event E-90702 delivery 2, ledger returned the first entry, 1 entry for the order']],
+      lesson: 'Making the database step safe to repeat lets the message reach the next step, and the next step now sees repeats. Every step after a message source must be safe to run twice, not only the first one.',
+    },
     title: 'A redelivered message hits the unique key it wrote itself',
     severity: 'P1',
     error: 'DB:QUERY_EXECUTION: ORA-00001: unique constraint (PAY.PAYMENT_EVENT_PK) violated',
@@ -1834,6 +2084,31 @@ USING (SELECT :id AS EVENT_ID FROM DUAL) s
 
   {
     id: 'oracle-ora-04068-package-state',
+    second: {
+      title: 'The retry adds points twice after a timeout',
+      symptom: 'The deploy no longer fails any request, but some customers have double points for one purchase. It happens on the slow days.',
+      error: 'No error: customer C-20771 has 240 points for purchase P-8841, expected 120',
+      log: [
+        ['WARN', 'add-pointsFlow: purchase P-8841 attempt 1 query timeout after 30 s (ORA-01013)'],
+        ['INFO', 'add-pointsFlow: purchase P-8841 attempt 2, 120 points added'],
+        ['ERROR', 'Loyalty: customer C-20771 has 240 points for purchase P-8841, expected 120'],
+      ],
+      causes: [
+        { label: 'Until Successful retries every error, and after a timeout the first call had already booked the points, so the second call adds them again.', ok: true },
+        { label: 'The package state is stale again and the procedure runs twice per call.', ok: false },
+        { label: 'The pool gives out a connection from before the deploy and the procedure runs on it twice.', ok: false },
+        { label: 'The rule table in the package holds the points twice for some purchases.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/loyalty-points.xml: the Until Successful around the stored procedure',
+      fix: [
+        { label: 'Raise maxRetries of the Until Successful from 2 to 5', ok: false, note: 'More retries means more chances to add points again after a timeout. It does not tell the two kinds of error apart.' },
+        { label: 'Raise millisBetweenRetries from 200 to 5000', ok: false, note: 'The wait is not the problem. The first call is already booked when it times out, and the second call adds the points anyway.' },
+        { label: 'Replace Until Successful with a Try whose On Error Continue has a when expression on error.description containing ORA-04068, calling the procedure once more, and let other errors propagate', ok: true, note: 'ORA-04068 is raised before the procedure body runs, so one more call is safe. A timeout or any other error is not retried by the flow, so no points are added twice and the client sees the error.', log: [['INFO', 'add-pointsFlow: retry only on ORA-04068']] },
+        { label: 'Set queryTimeout to 120 seconds so timeouts do not happen', ok: false, note: 'Slow calls then hold their connection for 2 minutes, and a client that gives up still sees a failure while the points are booked.' },
+      ],
+      deployed: [['INFO', 'add-pointsFlow: ORA-04068 retried once, timeout on P-8902 returned as HTTP 504, no points added twice']],
+      lesson: 'A retry that fixed one error also covers every other error. Retry only the error you know is safe, and ask what the call changed before the failure.',
+    },
     title: 'Every deploy of the package fails one call per pooled connection',
     severity: 'P2',
     error: 'DB:QUERY_EXECUTION: ORA-04068: existing state of packages has been discarded (ORA-04061, ORA-06508: PL/SQL: could not find program unit being called)',
@@ -2001,6 +2276,31 @@ c10         ORA-04068                   ok
 
   {
     id: 'oracle-ora-00054-for-update-nowait',
+    second: {
+      title: 'One label the printer rejects fails every poll',
+      symptom: 'The ORA-00054 errors are gone, but at 15:20 printing stops. The queue grows again, and no label is printed for hours.',
+      error: 'HTTP:BAD_REQUEST: 422 from the label printing service for JOB_ID 90077',
+      log: [
+        ['ERROR', 'label-pollFlow: print service 422 for JOB_ID 90077, label type HAZ-UN3481 not supported, poll rolled back'],
+        ['WARN', 'label-pollFlow: replica-0, replica-1 and replica-2 each claimed JOB_ID 90077 in turn, 0 labels printed in the last 5 polls'],
+        ['INFO', 'label-pollFlow: 0 ORA-00054 errors, 2,900 labels waiting'],
+      ],
+      causes: [
+        { label: 'The NOWAIT errors are back and the replicas collide on the same rows again.', ok: false },
+        { label: 'The print service is too slow and the polls time out.', ok: false },
+        { label: 'One job with a label type the printer does not support is claimed first by every poll, the call fails and the whole poll rolls back, so nothing prints.', ok: true },
+        { label: 'SKIP LOCKED skips too many rows, so the polls return no labels.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/label-poll.xml: the print step and the claim query of label-pollFlow',
+      fix: [
+        { label: 'Raise FETCH FIRST from 50 to 500 rows', ok: false, note: 'The bad job is still in the batch, so the print call still fails and the whole poll is rolled back.' },
+        { label: 'Print each label in its own Try with On Error Continue that marks the job ERROR after 3 attempts, and select only jobs with ATTEMPTS under 3', ok: true, note: 'A rejected label fails alone and is put aside after 3 tries, so the other 49 labels print in the same poll. The claim query no longer returns the bad job, and the ERROR status can be alerted on.', log: [['INFO', 'label-pollFlow: JOB_ID 90077 marked ERROR after 3 attempts, 49 labels printed']] },
+        { label: 'Change ORDER BY JOB_ID to ORDER BY JOB_ID DESC', ok: false, note: 'The newest labels print, but the bad job and the old labels stay at the other end and are never printed. It hides the problem.' },
+        { label: 'Scale label-queue-worker to 6 replicas', ok: false, note: 'Each replica claims the bad job in turn and fails too. More replicas make the same failure more often.' },
+      ],
+      deployed: [['INFO', 'label-pollFlow: 3 replicas, 150 labels per 10 seconds, 1 job in status ERROR, queue empty']],
+      lesson: 'Without lock errors, every poll now reaches the print call, and one bad row can stop the whole batch. Handle a failure per row and keep a bad row from blocking the rows behind it.',
+    },
     title: 'Two replicas claim the same rows with FOR UPDATE NOWAIT',
     severity: 'P2',
     error: 'DB:QUERY_EXECUTION: ORA-00054: resource busy and acquire with NOWAIT specified or timeout expired',
@@ -2177,6 +2477,31 @@ replica-2  60 polls  24 failed with ORA-00054`,
 
   {
     id: 'oracle-literal-sql-hard-parse',
+    second: {
+      title: 'Each request still prepares the statement again',
+      symptom: 'The shared pool is healthy and the ORA-04031 errors are gone, but at the sale peak the price lookup climbs from 8 ms to 140 ms.',
+      error: 'No error: p95 is 140 ms at 400 requests per second, 41% of the database time is parsing',
+      log: [
+        ['WARN', 'get-priceFlow: GET /prices/SKU-{n} took 138 ms at 400 requests per second'],
+        ['DEBUG', 'get-priceFlow: sql_id 7q2d9k4s1xv0m 1 hard parse, 3,900 soft parses per second'],
+        ['INFO', 'Pool: 4 of 10 connections busy, 0 waiting, shared pool 31% in use, 0 ORA-04031'],
+      ],
+      causes: [
+        { label: 'Hard parses are back because a literal is still in the text of the statement.', ok: false },
+        { label: 'The shared pool is too small and statements are aged out.', ok: false },
+        { label: 'The connection pool is too small and requests wait for a connection.', ok: false },
+        { label: 'The driver prepares the statement again on every call, so each request does a soft parse that waits on the library cache mutex.', ok: true },
+      ],
+      fixWhere: 'src/main/mule/global.xml: the connection properties of the Oracle_DB connection',
+      fix: [
+        { label: 'Raise maxPoolSize from 10 to 40', ok: false, note: 'Only 4 of 10 connections are busy, so the pool is not the limit. More sessions parse more and wait on the same mutex.' },
+        { label: 'Ask the DBA to set cursor_sharing to FORCE', ok: false, note: 'There are no literals left in the SQL, so the setting changes nothing here, and it changes the plans of other apps.' },
+        { label: 'Set the connection property oracle.jdbc.implicitStatementCacheSize to 100', ok: true, note: 'Each pooled connection keeps its prepared statements, so a repeat of the same text skips the parse. The soft parses fall to almost none and the mutex wait is gone.', log: [['INFO', 'Oracle_DB: implicitStatementCacheSize 100 on 10 connections']] },
+        { label: 'Put a Cache scope with a 10 minute TTL around the lookup', ok: false, note: 'It answers only repeated SKUs, and a price can be 10 minutes old. The others still prepare the statement on each call.' },
+      ],
+      deployed: [['INFO', 'get-priceFlow: p95 9 ms at 400 requests per second, soft parses 12 per second']],
+      lesson: 'Bind variables removed the hard parse, and only then was the cost of the soft parse visible. Look at parses per second in AWR after a fix and not only at the shared pool.',
+    },
     title: 'Every lookup builds its SQL with the value inside, so Oracle parses each one',
     severity: 'P2',
     error: 'DB:QUERY_EXECUTION: ORA-04031: unable to allocate 4096 bytes of shared memory ("shared pool","unknown object","sga heap(1,0)","SQLA")',
@@ -2352,6 +2677,31 @@ output text/plain
 
   {
     id: 'oracle-small-fetch-size-export',
+    second: {
+      title: 'The query stays open longer than the undo retention',
+      symptom: 'The reads are fast, but the export now fails around row 4.6 million with an Oracle error, and the file is never sent.',
+      error: 'DB:QUERY_EXECUTION: ORA-01555: snapshot too old: rollback segment number 12 with name "_SYSSMU12$" too small',
+      log: [
+        ['WARN', 'history-exportFlow: SFTP write 0.4 MB/s, 2,400,000 rows written in 21 min'],
+        ['ERROR', 'history-exportFlow: DB:QUERY_EXECUTION ORA-01555: snapshot too old, 4,600,000 rows read'],
+        ['DEBUG', 'v$undostat: undo retention 900 s, the export query has been open for 2,840 s'],
+      ],
+      causes: [
+        { label: 'fetchSize of 5000 is too large and Oracle cannot hold that many rows in the snapshot.', ok: false },
+        { label: 'The SFTP write is slow, so the stream pulls rows slowly and one query stays open for 47 minutes, longer than the 15 minute undo retention.', ok: true },
+        { label: 'The worker heap is too small for 5,000 rows per fetch.', ok: false },
+        { label: 'The network link to the database dropped and the cursor was closed.', ok: false },
+      ],
+      fixWhere: 'src/main/mule/history-export.xml: the Database Select and the loop around it in history-exportFlow',
+      fix: [
+        { label: 'Wrap the select in Until Successful with 3 retries', ok: false, note: 'Each retry starts at row 1 and writes the same rows again, so the file has repeated lines, and the query still takes longer than the undo retention.' },
+        { label: 'Lower fetchSize back to 100', ok: false, note: 'It makes the read slower again, and the query stays open even longer, so ORA-01555 comes sooner.' },
+        { label: 'Read in pages of 500,000 rows with a WHERE on the last ORDER_ID and ORDER BY ORDER_ID, and append each page to the file', ok: true, note: 'Each query lives for about 4 minutes, well under the undo retention, and the next page starts where the last one ended. The file is still one stream to the SFTP server.', log: [['INFO', 'history-exportFlow: page 1 of 18 read, last ORDER_ID 41200119']] },
+        { label: 'Ask the DBA to raise UNDO_RETENTION to 3 hours', ok: false, note: 'It needs a large undo tablespace for the whole database, and the export would still hold a snapshot for hours. The slow write stays.' },
+      ],
+      deployed: [['INFO', 'history-exportFlow: 18 pages of 500,000 rows, each query open 4 min, 0 ORA-01555']],
+      lesson: 'The fast read made the export long enough to expose the slow SFTP write behind it. A query that stays open for the whole run needs a snapshot for that long, so read in short pages.',
+    },
     title: 'A 9 million row export takes 5 hours because each round trip returns 10 rows',
     severity: 'P2',
     error: 'No error: the export finishes at 07:40 in place of 04:00, after the 06:00 cut-off',

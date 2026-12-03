@@ -7,7 +7,7 @@
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { SYSTEMS as LISTED } from '../src/failure-lab/systems/index.js'
-import { start, step, tryQuick, tryPermanent, tryDiagnose, SEVERITY } from '../src/failure-lab/engine.js'
+import { start, step, tryQuick, tryPermanent, tryDiagnose, trySecondCause, trySecondFix, SEVERITY } from '../src/failure-lab/engine.js'
 import { diagnosis } from '../src/failure-lab/diagnose.js'
 
 const one = process.argv[2]
@@ -70,6 +70,21 @@ for (const sys of SYSTEMS) {
       if (typeof t === 'string' && SPECIFIC.test(t)) problems.push(`${where}: too specific "${t.match(SPECIFIC)[0]}" in "${t.slice(0, 70)}"`)
     }
 
+    // the second problem behind the first fix: named, then changed
+    const two = f.second
+    if (!two) problems.push(`${where}: no second problem`)
+    else {
+      for (const k of ['title', 'symptom', 'error', 'fixWhere', 'lesson']) if (typeof two[k] !== 'string' || !two[k].trim()) problems.push(`${where}: second.${k} is missing`)
+      if (!Array.isArray(two.log) || !two.log.length || two.log.some((l) => !Array.isArray(l) || !LEVELS.includes(l[0]) || typeof l[1] !== 'string' || /\{(?!n\}|id\})\w*\}/.test(l[1]))) problems.push(`${where}: second.log needs lines like ['WARN', 'text']`)
+      if (!Array.isArray(two.causes) || two.causes.length !== 4 || two.causes.filter((o) => o.ok).length !== 1 || two.causes.some((o) => !o.label)) problems.push(`${where}: second.causes needs four options and exactly one right`)
+      if (!Array.isArray(two.fix) || two.fix.length !== 4 || two.fix.filter((o) => o.ok).length !== 1 || two.fix.some((o) => !o.label || !o.note)) problems.push(`${where}: second.fix needs four options with notes and exactly one right`)
+      const secondText = [two.title, two.symptom, two.error, two.fixWhere, two.lesson, ...(two.causes ?? []).map((o) => o.label), ...(two.fix ?? []).flatMap((o) => [o.label, o.note]), ...(two.log ?? []).map((l) => l[1]), ...(two.deployed ?? []).map((l) => l[1])]
+      for (const x of secondText) {
+        if (typeof x !== 'string') continue
+        if (BANNED.test(x)) problems.push(`${where}: second wording "${x.match(BANNED)[0]}" in "${x.slice(0, 70)}"`)
+        if (SPECIFIC.test(x)) problems.push(`${where}: second too specific "${x.match(SPECIFIC)[0]}" in "${x.slice(0, 70)}"`)
+      }
+    }
     // the root cause question: four different causes, one right, and the right one opens the fixes
     const dx = diagnosis(sys, f)
     if (new Set(dx.options).size !== dx.options.length || dx.options.length < 4 || !dx.options[dx.right]) problems.push(`${where}: the root cause question needs four different causes`)
@@ -101,7 +116,23 @@ for (const sys of SYSTEMS) {
     s = tryPermanent(f, s, perm.options.findIndex((o) => o.ok))
     if (s.mode !== 'fixed') problems.push(`${where}: the right change did not fix it`)
     for (let i = 0; i < 5; i++) s = step(f, s)
-    if (!s.done) problems.push(`${where}: the retest did not run`)
+    if (!s.retested) problems.push(`${where}: the retest did not run`)
+    if (two?.causes && two?.fix) {
+      if (s.done || s.second !== 'cause') problems.push(`${where}: the second problem did not open after the retest`)
+      two.causes.forEach((o, i) => {
+        if (!o.ok) s = trySecondCause(f, s, i)
+      })
+      if (s.second !== 'cause') problems.push(`${where}: a wrong second cause opened the fix`)
+      s = trySecondCause(f, s, two.causes.findIndex((o) => o.ok))
+      if (s.second !== 'fix') problems.push(`${where}: the right second cause did not open the fix`)
+      two.fix.forEach((o, i) => {
+        if (!o.ok) s = trySecondFix(f, s, i)
+      })
+      if (s.done) problems.push(`${where}: a wrong second change finished it`)
+      s = trySecondFix(f, s, two.fix.findIndex((o) => o.ok))
+      if (!s.done) problems.push(`${where}: the right second change did not finish it`)
+    }
+    if (!s.done) problems.push(`${where}: not finished`)
     for (const v of Object.values(s.values)) if (!Number.isFinite(v)) problems.push(`${where}: a counter is not a number`)
   }
 }
