@@ -11,11 +11,12 @@
 .st-vbtn[data-on='true'] { border-color: var(--st-accent); background: var(--st-select); color: var(--st-select-text); }
 
 .st-pp, .st-pv, .st-con { display: grid; height: 100%; min-height: 0; }
-.st-pp { grid-template-columns: 96px minmax(0, 1fr) 260px; }
+.st-pp { grid-template-columns: 110px minmax(0, 1fr) 260px; }
+.st-pp-noio { grid-template-columns: 110px minmax(0, 1fr); }
 .st-pp-pages { display: flex; flex-direction: column; border-right: 1px solid var(--st-border); padding-top: 4px; overflow: auto; }
 .st-pp-pages button { text-align: left; border: 0; border-left: 2px solid transparent; background: transparent; padding: 3px 10px; cursor: pointer; font-size: 12px; color: var(--st-text); }
 .st-pp-pages button[data-on='true'] { color: #2f7fd1; border-left-color: #2f7fd1; }
-.st-pp-body { overflow: auto; padding: 8px 10px; min-width: 0; }
+.st-pp-body { overflow: auto; padding: 8px 10px; min-width: 0; container-type: inline-size; }
 .st-pp-status { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .st-pp-name { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 6px; align-items: center; background: var(--st-bar); border: 1px solid var(--st-border); padding: 5px 8px; margin-bottom: 8px; }
 .st-pp-name label { text-align: right; }
@@ -78,3 +79,16 @@
 .st-lvl-WARN { color: var(--st-warn); }
 .st-lvl-ERROR { color: var(--st-error); }
 .st-lvl-DEBUG { color: var(--st-muted); }
+
+/* the form comes first: the metadata panel is shown on request, and a narrow form puts the label over the field */
+.st-pp-iotoggle { margin-top: auto; border: 0; border-top: 1px solid var(--st-border); background: transparent; padding: 5px 10px; text-align: left; font-size: 11px; color: var(--st-muted); cursor: pointer; }
+.st-pp-iotoggle:hover { color: #2f7fd1; }
+.st-pp-ico { flex: none; width: 22px; height: 20px; padding: 0; border: 1px solid var(--st-border); background: var(--st-bar); color: #3a9d4f; font-weight: 700; border-radius: 2px; cursor: pointer; }
+.st-pp-ico:hover:not(:disabled) { border-color: #2f7fd1; }
+.st-pp-ico:disabled { opacity: 0.4; cursor: default; color: var(--st-muted); }
+.st-pp-box .st-pp-row > label { white-space: normal; }
+@container (max-width: 460px) {
+  .st-pp-row, .st-pp-name { grid-template-columns: minmax(0, 1fr); }
+  .st-pp-row label, .st-pp-name label { text-align: left; }
+  .st-pp-help { grid-column: 1; }
+}

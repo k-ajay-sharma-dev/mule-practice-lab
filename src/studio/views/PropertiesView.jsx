@@ -4,6 +4,7 @@ import { findItem, updateConfig } from '../../flow/model.js'
 import { useStudio } from '../store.js'
 import { ComponentIcon } from '../icons/StudioIcons.jsx'
 import { isRequired } from './ProblemsView.jsx'
+import { globalsOf } from '../editor/xml-tools.js'
 
 const HEAVY = ['connectors', 'database', 'files', 'messaging', 'enterprise', 'modules']
 const isEmpty = (v) => v === undefined || v === null || String(v).trim() === ''
@@ -105,6 +106,42 @@ function Field({ field, value, onChange }) {
   )
 }
 
+// The Connector configuration of a connector component: the global elements of the file, with + (create one) and edit, both in the Global Elements tab
+function ConnectorConfig({ type }) {
+  const { state, setView } = useStudio()
+  const names = globalsOf(state.project.files[state.active] ?? '')
+    .map((g) => g.key)
+    .filter(Boolean)
+  const word = String(type).split(/[-_]/)[0].toLowerCase()
+  const [pick, setPick] = useState(() => names.find((n) => n.toLowerCase().includes(word)) ?? '')
+  const toGlobals = () => setView(state.active, 'global')
+  return (
+    <>
+      <div className="st-pp-group">Basic Settings</div>
+      <div className="st-pp-box st-pp-conn">
+        <div className="st-pp-row">
+          <label htmlFor="st-f-conn">Connector configuration:</label>
+          <div className="st-pp-ctl">
+            <span className="st-pp-sel">
+              <select id="st-f-conn" value={pick} onChange={(e) => setPick(e.target.value)}>
+                <option value="">{names.length ? 'Select a configuration' : 'No configuration yet'}</option>
+                {names.map((n) => (
+                  <option key={n} value={n}>{n}</option>
+                ))}
+              </select>
+              <span className="st-chev" aria-hidden="true">
+                <svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.500l3 3 3-3" fill="none" stroke="#fff" strokeWidth="1.600" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              </span>
+            </span>
+            <button type="button" className="st-pp-ico" title="Add a global configuration (Global Elements)" aria-label="Add configuration" onClick={toGlobals}>+</button>
+            <button type="button" className="st-pp-ico" title="Edit the configuration (Global Elements)" aria-label="Edit configuration" onClick={toGlobals} disabled={!pick}>✎</button>
+          </div>
+        </div>
+      </div>
+    </>
+  )
+}
+
 function ErrorMapping() {
   const [rows, setRows] = useState([])
   const set = (i, k, val) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: val } : r)))
@@ -167,6 +204,7 @@ function IoPanel() {
 
 function Editor({ item, def, isFlow, onPatch }) {
   const [tab, setTab] = useState('General')
+  const [io, setIo] = useState(() => window.innerWidth >= 1400)
   const [doc, setDoc] = useState('')
   const cfg = isFlow ? item : item.config ?? {}
   const fields = def?.fields ?? []
@@ -183,11 +221,14 @@ function Editor({ item, def, isFlow, onPatch }) {
   const renderFields = (list) =>
     list.map((f) => <Field key={f.key} field={f} value={cfg[f.key]} onChange={(val) => onPatch({ [f.key]: val })} />)
   return (
-    <div className="st-pp">
+    <div className={`st-pp${io ? '' : ' st-pp-noio'}`}>
       <div className="st-pp-pages" role="tablist" aria-orientation="vertical">
         {pages.map((t) => (
           <button key={t} role="tab" aria-selected={t === current} data-on={t === current} onClick={() => setTab(t)}>{t}</button>
         ))}
+        <button type="button" className="st-pp-iotoggle" aria-pressed={io} title="Show or hide the Input and Output metadata" onClick={() => setIo(!io)}>
+          {io ? 'Hide metadata' : 'Show metadata'}
+        </button>
       </div>
       <div className="st-pp-body">
         {current === 'General' && (
@@ -206,6 +247,7 @@ function Editor({ item, def, isFlow, onPatch }) {
                 <input value="started" disabled readOnly />
               </div>
             )}
+            {!isFlow && (HEAVY.includes(def?.group) || /^http/.test(item.type)) && <ConnectorConfig type={item.type} />}
             {!isFlow && general.length > 0 && (
               <>
                 <div className="st-pp-group">{group}</div>
@@ -228,7 +270,7 @@ function Editor({ item, def, isFlow, onPatch }) {
           </>
         )}
       </div>
-      <IoPanel />
+      {io && <IoPanel />}
     </div>
   )
 }
