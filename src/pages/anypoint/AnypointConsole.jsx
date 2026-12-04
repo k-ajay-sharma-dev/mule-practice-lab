@@ -269,7 +269,10 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
     if (!menu) setFind('')
   }, [menu])
   const [full, setFull] = useState(false)
-  const [showGuide, setShowGuide] = useState(true)
+  const [showGuide, setShowGuide] = useState(() => place.product !== 'Anypoint Studio')
+  useEffect(() => {
+    setShowGuide(place.product !== 'Anypoint Studio')
+  }, [place.product])
   const [envs, setEnvs] = useState(false)
   // per product, the side of the system on screen: Sandbox, or Production when the lab has one
   const [sides, setSides] = useState({})
