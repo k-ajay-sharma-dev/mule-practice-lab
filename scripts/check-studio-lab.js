@@ -137,8 +137,24 @@ if (labTasks < 3) problems.push(`only ${labTasks} labs have a Studio task`)
     const st = l.start()
     const p = st.studio.find((x) => x.name === cfg.app)
     const task = st.studioTasks?.[cfg.app]
-    const step = l.steps.find((x) => x.title === (cfg.title ?? 'Find the cause in Studio and fix the flow'))
+    const build = !cfg.checks
+    const step = l.steps.find((x) => x.title === (cfg.title ?? (build ? 'Build the flow in Studio' : 'Find the cause in Studio and fix the flow')))
     if (!p || !task || !step) { problems.push(`${id}: the project, the task or the step is missing`); continue }
+    if (build) {
+      // a build task (a setup lab): an empty project, the model answer lists the components
+      const designOf = (files) => (path) => {
+        try { return { design: fromXml(files[path]).design } } catch { return { design: null } }
+      }
+      let reqs = []
+      try { reqs = requirementsOf(cfg.xml) } catch (e) { problems.push(`${id}: the model answer does not read in Studio: ${e.message}`); continue }
+      if (reqs.length < 4) problems.push(`${id}: the build task has only ${reqs.length} components`)
+      const model = { 'src/main/mule/x.xml': wrapMule(cfg.xml) }
+      if (!checkLabTask(reqs, projectCounts(model, designOf(model))).every((r) => r.pass)) problems.push(`${id}: the model answer does not tick its own task`)
+      if (checkLabTask(reqs, projectCounts(p.files, designOf(p.files))).some((r) => r.pass)) problems.push(`${id}: the empty project already ticks a line`)
+      if (step.done(st) || !step.done(markStudioTask(st, cfg.app))) problems.push(`${id}: the Studio step is not done exactly when the task is done`)
+      if (STYLE.test(`${cfg.how} ${step.title}`)) problems.push(`${id}: wording in the Studio step`)
+      continue
+    }
     if (step.done(st)) problems.push(`${id}: the Studio step is done at the start`)
     if (!step.done(markStudioTask(st, cfg.app))) problems.push(`${id}: the Studio step is not done when the task is done`)
     if (STYLE.test(`${cfg.how} ${cfg.brief} ${step.title}`)) problems.push(`${id}: wording in the Studio step or its brief`)

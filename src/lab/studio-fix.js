@@ -23,28 +23,38 @@ import { FIX as filesDb } from './studio-fix/files-db.js'
 import { FIX as messaging } from './studio-fix/messaging.js'
 import { FIX as systems } from './studio-fix/systems.js'
 import { FIX as cloud } from './studio-fix/cloud.js'
+import { FIX as setupFiles } from './studio-fix/setup-files.js'
+import { FIX as setupMessaging } from './studio-fix/setup-messaging.js'
+import { FIX as setupSystems } from './studio-fix/setup-systems.js'
+import { FIX as led } from './studio-fix/led.js'
 
-export const STUDIO_FIX = { ...jobsApi, ...failures, ...filesDb, ...messaging, ...systems, ...cloud }
+export const STUDIO_FIX = { ...jobsApi, ...failures, ...filesDb, ...messaging, ...systems, ...cloud, ...setupFiles, ...setupMessaging, ...setupSystems, ...led }
 
 const POM = (name) => `<project>\n  <modelVersion>4.0.0</modelVersion>\n  <groupId>com.brightmart</groupId>\n  <artifactId>${name}</artifactId>\n  <version>1.0.0</version>\n  <packaging>mule-application</packaging>\n</project>\n`
 
-const projectOf = ({ app, xml }) => ({
-  name: app,
-  assetId: app,
+const EMPTY = '<?xml version="1.0" encoding="UTF-8"?>\n<mule xmlns="http://www.mulesoft.org/schema/mule/core"\n      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation">\n\n</mule>\n'
+
+// An entry with `checks` is a fix task (the project holds the fault). An entry without `checks` is a build task (a setup lab):
+// the project is empty and `xml` is the model answer, the flow the team writes. Studio lists its components and ticks each one.
+export const isBuild = (cfg) => !cfg.checks
+
+const projectOf = (cfg) => ({
+  name: cfg.app,
+  assetId: cfg.app,
   version: '1.0.0',
   raml: '',
   autodiscovery: null,
   jar: null,
   files: {
-    [`src/main/mule/${app}.xml`]: wrapMule(xml),
+    [`src/main/mule/${cfg.app}.xml`]: isBuild(cfg) ? EMPTY : wrapMule(cfg.xml),
     'src/main/resources/config.yaml': 'http:\n  port: "8081"\n',
-    'pom.xml': POM(app),
+    'pom.xml': POM(cfg.app),
     'mule-artifact.json': '{\n  "minMuleVersion": "4.6.0"\n}\n',
   },
 })
 
 const stepOf = (cfg) => ({
-  title: cfg.title ?? 'Find the cause in Studio and fix the flow',
+  title: cfg.title ?? (isBuild(cfg) ? 'Build the flow in Studio' : 'Find the cause in Studio and fix the flow'),
   how: cfg.how,
   done: (s) => Boolean(s.studio?.find((p) => p.name === cfg.app)?.taskDone),
 })
@@ -60,7 +70,7 @@ export function infuseStudioFix(lab) {
     start() {
       const s = lab.start()
       s.studio = [...(s.studio ?? []).filter((p) => p.name !== cfg.app), projectOf(cfg)]
-      s.studioTasks = { ...s.studioTasks, [cfg.app]: { brief: cfg.brief, checks: cfg.checks, fixed: cfg.fixed } }
+      s.studioTasks = { ...s.studioTasks, [cfg.app]: isBuild(cfg) ? { brief: cfg.brief, xml: cfg.xml } : { brief: cfg.brief, checks: cfg.checks, fixed: cfg.fixed } }
       return s
     },
     solve: (start) => markStudioTask(lab.solve(start), cfg.app),
