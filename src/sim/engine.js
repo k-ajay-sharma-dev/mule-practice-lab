@@ -213,7 +213,7 @@ class Run {
         if (tx) this.txDepth--
         throw e
       }
-      const handled = this.handle(flow.errorHandlers ?? [], e, flow, depth + 1, flow.kind !== 'sub-flow')
+      const handled = this.handle(flow.errorHandlers ?? [], e, flow, depth + 1, flow.kind === 'flow')
       run.end = this.t
       if (tx) this.endTx(tx, !handled.continued, flow, depth)
       if (handled.continued) {
@@ -376,7 +376,7 @@ class Run {
     if (!resource.startsWith('/')) resource = `/${resource}`
     const config = String(node.config?.config ?? '').trim()
     const routes = this.design.flows
-      .filter((f) => f.kind !== 'sub-flow' && !f.source)
+      .filter((f) => f.kind === 'flow' && !f.source)
       .map((f) => ({ f, m: String(f.name).match(/^(get|post|put|patch|delete|head|options):(\\[^:]*)(?::([^:]+))?:([^:]+)$/i) }))
       .filter(({ m }) => m && (!config || m[4] === config))
       .map(({ f, m }) => ({ f, method: m[1].toLowerCase(), path: m[2].replace(/\\/g, '/') }))
@@ -794,7 +794,7 @@ function listensOn(source, msg) {
 
 // Finds the flow a trigger starts. Returns { flow, event } or { response } when an HTTP call reaches no flow.
 function start(run, trigger) {
-  const flows = run.design.flows.filter((f) => f.kind !== 'sub-flow' && f.source)
+  const flows = run.design.flows.filter((f) => f.kind === 'flow' && f.source)
   if (trigger.http) {
     const { method = 'GET', path } = trigger.http
     let wrongMethod = null

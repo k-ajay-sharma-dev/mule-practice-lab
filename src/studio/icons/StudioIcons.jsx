@@ -56,6 +56,12 @@ const GLYPHS = {
       {P('M12 7.500v5.500M12 16v.01', { strokeWidth: 2.200 })}
     </>
   ),
+  errorHandler: () => (
+    <>
+      {P('M8.500 5.500H6v13h2.500M15.500 5.500H18v13h-2.500', { strokeWidth: 1.700 })}
+      {P('M12 8v5M12 15.800v.01', { strokeWidth: 2.200 })}
+    </>
+  ),
   arrowRight: () => P('M5 12h13m-5-5 5 5-5 5'),
   arrowsBoth: () => P('M5 8h13m-4-4 4 4-4 4M19 16H6m4-4-4 4 4 4'),
   down: () => P('M12 4v12m-5-5 5 5 5-5M5 20h14'),
@@ -159,6 +165,7 @@ const GLYPHS = {
 // ---------- Which circle a component type gets ----------
 const COLORS = {
   indigo: '#5b61f0',
+  crimson: '#c62828',
   green: '#1fb05c',
   grey: '#8a8a8a',
   dbblue: '#1d6b8e',
@@ -188,7 +195,7 @@ function spec(type) {
     'remove-variable': ['green', 'docDown'],
     'flow-ref': ['indigo', 'ref'],
     'apikit-router': ['indigo', 'branch'],
-    'raise-error': ['indigo', 'raise'],
+    'raise-error': ['crimson', 'raise'],
     validation: ['green', 'check'],
     idempotent: ['green', 'copy'],
     'parse-template': ['green', 'doc'],
@@ -204,8 +211,9 @@ function spec(type) {
     cache: ['indigo', 'cylinder'],
     'batch-job': ['indigo', 'batch'],
     'batch-aggregator': ['indigo', 'batch'],
-    'on-error-propagate': ['indigo', 'up'],
-    'on-error-continue': ['indigo', 'arrowRight'],
+    'error-handler': ['crimson', 'errorHandler'],
+    'on-error-propagate': ['crimson', 'up'],
+    'on-error-continue': ['crimson', 'arrowRight'],
     'json-validate': ['green', 'check'],
     'xml-validate': ['green', 'check'],
     'xml-xpath': ['slate', 'code'],

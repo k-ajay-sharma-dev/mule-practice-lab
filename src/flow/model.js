@@ -1,7 +1,7 @@
 import { COMPONENTS, defaultsFor } from './catalog.js'
 
 // A design is { flows: [Flow] }.
-//   Flow  = { id, kind: 'flow' | 'sub-flow', name, source: Node | null, steps: [Node], errorHandlers: [Node] }
+//   Flow  = { id, kind: 'flow' | 'sub-flow' | 'error-handler', name, source: Node | null, steps: [Node], errorHandlers: [Node] }
 //   Node  = { id, type, config, steps?, routes?, otherwise?, errorHandlers?, onComplete? }
 //   Route = { id, config, steps }
 // Lists of steps are addressed by a container key "<ownerId>:<slot>", e.g. "f1:steps", "n4:otherwise".
@@ -29,10 +29,10 @@ export function createRoute(routerType) {
   return { id: newId('r'), config: defaultsFor(COMPONENTS[routerType].routeFields), steps: [] }
 }
 
-export function createFlow(kind = 'flow', name = kind === 'flow' ? 'main-flow' : 'sub-flow') {
-  return kind === 'flow'
-    ? { id: newId('f'), kind, name, source: null, steps: [], errorHandlers: [] }
-    : { id: newId('f'), kind, name, steps: [] }
+export function createFlow(kind = 'flow', name = kind === 'flow' ? 'main-flow' : kind === 'error-handler' ? 'Error_Handler' : 'sub-flow') {
+  if (kind === 'flow') return { id: newId('f'), kind, name, source: null, steps: [], errorHandlers: [] }
+  if (kind === 'error-handler') return { id: newId('f'), kind, name, steps: [], errorHandlers: [] }
+  return { id: newId('f'), kind, name, steps: [] }
 }
 
 export const emptyDesign = () => ({ flows: [createFlow('flow')] })
@@ -233,7 +233,7 @@ export function removeRoute(design, routeId) {
 export function addFlow(design, kind) {
   const taken = new Set(design.flows.map((f) => f.name))
   let n = 1
-  const base = kind === 'flow' ? 'flow' : 'sub-flow'
+  const base = kind === 'flow' ? 'flow' : kind === 'error-handler' ? 'Error_Handler' : 'sub-flow'
   while (taken.has(`${base}-${n}`)) n++
   return { ...design, flows: [...design.flows, createFlow(kind, `${base}-${n}`)] }
 }

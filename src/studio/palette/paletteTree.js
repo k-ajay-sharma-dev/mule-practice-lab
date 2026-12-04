@@ -50,6 +50,7 @@ const item = (type) => ({ type, label: COMPONENTS[type].label, kind: COMPONENTS[
 
 export function buildTree() {
   const core = Object.fromEntries(CORE_ORDER.map((c) => [c, []]))
+  core['Error handling'].push({ type: 'error-handler', label: 'Error Handler', kind: 'error-handler' })
   const modules = {}
   for (const [type, def] of Object.entries(COMPONENTS)) {
     const cat = coreCategory(type, def)

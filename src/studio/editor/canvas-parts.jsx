@@ -319,7 +319,9 @@ function Tri({ open, onClick, label }) {
 
 export function FlowBox({ flow }) {
   const c = useContext(CanvasCtx)
-  const [errOpen, setErrOpen] = useState(!!flow.errorHandlers?.length)
+  const isFlow = flow.kind === 'flow'
+  const isErrorHandler = flow.kind === 'error-handler'
+  const [errOpen, setErrOpen] = useState(isErrorHandler || !!flow.errorHandlers?.length)
   // a drop anywhere on the flow that no spot or component took goes to the end of the flow
   const [over, setOver] = useState(false)
   const [open, setOpen] = useState(true)
@@ -327,7 +329,6 @@ export function FlowBox({ flow }) {
   useEffect(() => {
     if (fold.n > 0 && (!fold.only || fold.only === flow.id)) setOpen(fold.mode === 'expand')
   }, [fold.n, fold.mode]) // eslint-disable-line react-hooks/exhaustive-deps
-  const isFlow = flow.kind === 'flow'
   const handlers = flow.errorHandlers ?? []
   const hasResponse = isFlow && !!flow.source && /listener/.test(flow.source.type)
   return (
@@ -356,33 +357,35 @@ export function FlowBox({ flow }) {
       <header className="st-cv-flow-head">
         <Tri open={open} onClick={() => setOpen(!open)} label={open ? 'Collapse flow' : 'Expand flow'} />
         <FlowName flow={flow} />
-        {!isFlow && <span className="st-cv-tag">Sub Flow</span>}
-        {!open && <span className="st-cv-tag">{(flow.steps?.length ?? 0)} components</span>}
+        {isErrorHandler ? <span className="st-cv-tag">Error Handler</span> : !isFlow && <span className="st-cv-tag">Sub Flow</span>}
+        {!open && <span className="st-cv-tag">{isErrorHandler ? `${handlers.length} handlers` : `${flow.steps?.length ?? 0} components`}</span>}
       </header>
       {open && (
         <>
-          <div className={`st-cv-flow-body${isFlow ? '' : ' st-sub'}`}>
-            {isFlow && (
-              <div className="st-cv-source">
-                {flow.source ? <Node node={flow.source} flow={flow} /> : <SourceDrop flow={flow} />}
-              </div>
-            )}
-            {isFlow && <div className="st-cv-divider" />}
-            <div className="st-cv-process">
-              <Steps ownerKey={`${flow.id}:steps`} list={flow.steps} flow={flow} />
-            </div>
-            {hasResponse && (
-              <>
-                <div className="st-cv-response">
-                  <span className="st-cv-resp-icon">
-                    <ComponentIcon type="response" size={56} />
-                  </span>
+          {!isErrorHandler && (
+            <div className={`st-cv-flow-body${isFlow ? '' : ' st-sub'}`}>
+              {isFlow && (
+                <div className="st-cv-source">
+                  {flow.source ? <Node node={flow.source} flow={flow} /> : <SourceDrop flow={flow} />}
                 </div>
-                <div className="st-cv-return" />
-              </>
-            )}
-          </div>
-          {isFlow && (
+              )}
+              {isFlow && <div className="st-cv-divider" />}
+              <div className="st-cv-process">
+                <Steps ownerKey={`${flow.id}:steps`} list={flow.steps} flow={flow} />
+              </div>
+              {hasResponse && (
+                <>
+                  <div className="st-cv-response">
+                    <span className="st-cv-resp-icon">
+                      <ComponentIcon type="response" size={56} />
+                    </span>
+                  </div>
+                  <div className="st-cv-return" />
+                </>
+              )}
+            </div>
+          )}
+          {(isFlow || isErrorHandler) && (
             <div className="st-cv-errors">
               <div className="st-cv-errors-head">
                 <Tri open={errOpen} onClick={() => setErrOpen(!errOpen)} label="Toggle error handling" />

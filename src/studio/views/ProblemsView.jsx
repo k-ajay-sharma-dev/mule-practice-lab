@@ -52,9 +52,10 @@ export function useProblems() {
       for (const f of design.flows) (seen.has(f.name) ? dupes : seen).add(f.name)
       walk(design, (item, ctx) => {
         if (ctx.isFlow) {
-          const where = `${item.kind === 'sub-flow' ? 'Sub Flow' : 'Flow'}: ${item.name}`
+          const kindLabel = item.kind === 'error-handler' ? 'Error Handler' : item.kind === 'sub-flow' ? 'Sub Flow' : 'Flow'
+          const where = `${kindLabel}: ${item.name}`
           const base = { resource, dir, path, location: where, flowId: item.id, id: item.id }
-          if (empty(item.name)) out.push({ ...base, location: item.kind === 'sub-flow' ? 'Sub Flow' : 'Flow', type: 'error', text: `The name of the ${item.kind === 'sub-flow' ? 'sub flow' : 'flow'} is empty` })
+          if (empty(item.name)) out.push({ ...base, location: kindLabel, type: 'error', text: `The name of the ${kindLabel.toLowerCase()} is empty` })
           else if (dupes.has(item.name)) out.push({ ...base, type: 'error', text: `Duplicate flow name "${item.name}"` })
           // an APIkit flow (get:\orders:api-config) is called by the router, so it needs no source
           if (item.kind === 'flow' && !item.source && !/^(get|post|put|patch|delete|head|options):\\.*:[^:]+$/i.test(item.name))

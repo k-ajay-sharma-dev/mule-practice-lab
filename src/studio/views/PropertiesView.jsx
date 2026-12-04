@@ -445,7 +445,7 @@ function Editor({ item, def, isFlow, onPatch }) {
               <label htmlFor="st-f-display">Display Name:</label>
               <input id="st-f-display" value={nameValue} onChange={(e) => onPatch({ [nameKey]: e.target.value })} />
             </div>
-            {isFlow && (
+            {isFlow && item.kind !== 'error-handler' && (
               <div className="st-pp-name">
                 <label>Initial State:</label>
                 <input value="started" disabled readOnly />

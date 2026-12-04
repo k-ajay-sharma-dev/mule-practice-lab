@@ -330,10 +330,10 @@ const count = (nodes) =>
     0,
   )
 
-export const looksLikeMuleXml = (text) => /<(mule|flow|sub-flow)[\s>]/.test(text)
+export const looksLikeMuleXml = (text) => /<(mule|flow|sub-flow|error-handler)[\s>]/.test(text)
 
 // Returns { design, flows, components, skipped: [{ name, count }] }. Throws an Error with a readable message.
-export function fromXml(text) {
+export function fromXml(text, { includeErrorHandlers = false } = {}) {
   const parsed = parseXml(text.replace(/^﻿/, ''))
   const none = 'No flows found. Paste the XML that contains your <flow> elements.'
   if (!parsed.length) throw new Error(none)
@@ -347,14 +347,21 @@ export function fromXml(text) {
   const ctx = { skipped: new Map(), databases: databasesIn(top), globals }
 
   const flows = top
-    .filter((e) => e.name === 'flow' || e.name === 'sub-flow')
-    .map((e, i) => fillFlow(createFlow(e.name, e.attrs.name || `${e.name}-${i + 1}`), e.children, e, ctx))
+    .filter((e) => e.name === 'flow' || e.name === 'sub-flow' || (includeErrorHandlers && e.name === 'error-handler'))
+    .map((e, i) => {
+      if (e.name === 'error-handler') {
+        const eh = createFlow('error-handler', e.attrs.name || `Error_Handler-${i + 1}`)
+        eh.errorHandlers = errorHandlers({ children: [e] }, ctx)
+        return eh
+      }
+      return fillFlow(createFlow(e.name, e.attrs.name || `${e.name}-${i + 1}`), e.children, e, ctx)
+    })
 
   // a piece copied from inside a flow has no flow around it
   const piece = !flows.length && !wrapped
   if (piece) flows.push(fillFlow(createFlow('flow'), parsed, { children: parsed }, ctx))
   if (!flows.length) throw new Error(none)
-  for (const e of top) if (e.name === 'error-handler') skip(ctx, 'shared error-handler')
+  if (!includeErrorHandlers) for (const e of top) if (e.name === 'error-handler') skip(ctx, 'shared error-handler')
 
   const components = flows.reduce((sum, f) => sum + count([...(f.source ? [f.source] : []), ...f.steps, ...(f.errorHandlers ?? [])]), 0)
   if (piece && !components) throw new Error(none)

@@ -549,6 +549,7 @@ function elementXml(n, d) {
 }
 
 function flowXml(f) {
+  if (f.kind === 'error-handler') return el(1, 'error-handler', { name: f.name }, list(f.errorHandlers ?? [], 2))
   if (f.kind === 'sub-flow') return el(1, 'sub-flow', { name: f.name }, list(f.steps, 2))
   const children = [...(f.source ? [nodeXml(f.source, 2)] : []), ...list(f.steps, 2), ...errorHandler(f.errorHandlers, 2)]
   return el(1, 'flow', { name: f.name }, children)

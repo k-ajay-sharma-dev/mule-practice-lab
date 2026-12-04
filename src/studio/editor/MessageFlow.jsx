@@ -189,7 +189,21 @@ export default function MessageFlow({ path }) {
       // a drop on the flow itself, away from every spot: a source goes to the source place, an error handler to the error
       // handling, anything else to the end of the flow
       dropOnFlow: (e, flow) => {
-        const kind = COMPONENTS[e.dataTransfer.getData(PALETTE_DRAG)]?.kind
+        const type = e.dataTransfer.getData(PALETTE_DRAG)
+        if (type === 'error-handler') {
+          const next = addFlow(dRef.current, 'error-handler')
+          commit(next)
+          select(null, next.flows.at(-1).id)
+          return
+        }
+        const movedId = e.dataTransfer.getData(MOVE_DRAG)
+        const movedType = movedId ? findItem(dRef.current, movedId)?.item?.type : null
+        const kind = COMPONENTS[movedType ?? type]?.kind
+        if (flow.kind === 'error-handler') {
+          if (kind === 'handler') return drop(e, `${flow.id}:errorHandlers`, flow.errorHandlers?.length ?? 0)
+          log('WARN', 'Only On Error Continue or On Error Propagate can go in an Error Handler.')
+          return undefined
+        }
         if (kind === 'source') return drop(e, `${flow.id}:source`, 0)
         if (kind === 'handler') return drop(e, `${flow.id}:errorHandlers`, flow.errorHandlers?.length ?? 0)
         return drop(e, `${flow.id}:steps`, flow.steps.length)
@@ -298,13 +312,28 @@ export default function MessageFlow({ path }) {
           <button title="Add Sub Flow" onClick={() => commit(addFlow(design, 'sub-flow'))}>
             <UiIcon name="add" size={12} /> Sub Flow
           </button>
+          <button title="Add Error Handler" onClick={() => commit(addFlow(design, 'error-handler'))}>
+            <UiIcon name="add" size={12} /> Error Handler
+          </button>
           <span className="st-cv-sep" />
           <button title="Zoom out" aria-label="Zoom out" onClick={() => step(-0.1)}>-</button>
           <span className="st-cv-zoom">{Math.round(zoom * 100)}%</span>
           <button title="Zoom in" aria-label="Zoom in" onClick={() => step(0.1)}>+</button>
           <button title="Fit" onClick={fit}>Fit</button>
         </div>
-        <div className="st-cv-scroll">
+        <div
+          className="st-cv-scroll"
+          onDragOver={(e) => {
+            if (e.dataTransfer.types.includes(PALETTE_DRAG)) e.preventDefault()
+          }}
+          onDrop={(e) => {
+            if (e.dataTransfer.getData(PALETTE_DRAG) !== 'error-handler') return
+            e.preventDefault()
+            const next = addFlow(dRef.current, 'error-handler')
+            commit(next)
+            select(null, next.flows.at(-1).id)
+          }}
+        >
           <div className="st-cv-sheet" ref={sheet} style={{ zoom }}>
             {design.flows.length === 0 && <p className="st-cv-empty">To get started, drag an operation or scope from the Mule Palette</p>}
             {design.flows.map((f) => (
@@ -332,6 +361,7 @@ export default function MessageFlow({ path }) {
             <li className="st-rule" />
             <li onClick={() => (commit(addFlow(design, 'flow')), setMenu(null))}>Add Flow</li>
             <li onClick={() => (commit(addFlow(design, 'sub-flow')), setMenu(null))}>Add Sub Flow</li>
+            <li onClick={() => (commit(addFlow(design, 'error-handler')), setMenu(null))}>Add Error Handler</li>
             <li className={menu.flow ? '' : 'st-off'} onClick={() => (setRenameId(menu.flow.id), setMenu(null))}>Rename Flow</li>
             <li
               className={menu.flow ? '' : 'st-off'}

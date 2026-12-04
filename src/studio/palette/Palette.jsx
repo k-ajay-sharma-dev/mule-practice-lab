@@ -1,6 +1,6 @@
 // The Mule Palette view: a search box and two panes. The left pane lists the modules, the right pane lists the items of the chosen module.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { createNode, insertNode } from '../../flow/model.js'
+import { addFlow, createNode, insertNode } from '../../flow/model.js'
 import { ComponentIcon, UiIcon } from '../icons/StudioIcons.jsx'
 import { PALETTE_DRAG, useStudio } from '../store.js'
 import { buildTree } from './paletteTree.js'
@@ -43,7 +43,17 @@ export default function Palette({ wide = false }) {
   const addToFlow = (item) => {
     const path = state.active
     const design = path ? designOf(path).design : null
-    if (!design || !design.flows.length) {
+    if (!design) {
+      say('Open a Mule configuration file first')
+      return
+    }
+    if (item.kind === 'error-handler') {
+      const next = addFlow(design, 'error-handler')
+      setDesign(path, next)
+      select(null, next.flows.at(-1).id)
+      return
+    }
+    if (!design.flows.length) {
       say('Open a Mule configuration file first')
       return
     }
@@ -58,7 +68,7 @@ export default function Palette({ wide = false }) {
       }
       next = insertNode(design, `${flow.id}:source`, 0, node)
     } else if (item.kind === 'handler') {
-      if (flow.kind !== 'flow') return
+      if (flow.kind === 'sub-flow') return
       next = insertNode(design, `${flow.id}:errorHandlers`, (flow.errorHandlers ?? []).length, node)
     } else {
       next = insertNode(design, `${flow.id}:steps`, flow.steps.length, node)
