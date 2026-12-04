@@ -51,20 +51,32 @@ export function projectCounts(files, designOf) {
 // A fix task (a troubleshooting lab): the project holds a flow with a fault, and the checks say what the Mule files must
 // look like once it is fixed. A check is { label, has?, not? }: regular expressions tested on the text of all Mule files of
 // the project, with the comments taken out and the white space made one space. `has` must match, `not` must not.
-export function fixText(files) {
+// A check with `in` reads the other files of the project (config.yaml, log4j2.xml, pom.xml) whose path contains it.
+export function fixText(files, scope) {
+  const wanted = scope
+    ? ([path]) => path.includes(scope) && !path.startsWith('model-answer/')
+    : ([path]) => /^src\/main\/mule\/.+\.xml$/.test(path) && !path.endsWith('/model-answer.xml')
   return Object.entries(files)
-    .filter(([path]) => /^src\/main\/mule\/.+\.xml$/.test(path) && !path.endsWith('/model-answer.xml'))
+    .filter(wanted)
     .map(([, text]) => text)
     .join('\n')
     .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/^\s*#.*$/gm, '')
     .replace(/\s+/g, ' ')
 }
 export function checkFix(checks, files) {
-  const text = fixText(files)
-  return checks.map((c) => ({
-    label: c.label,
-    pass: (!c.has || new RegExp(c.has, 'i').test(text)) && (!c.not || !new RegExp(c.not, 'i').test(text)),
-  }))
+  const cache = new Map()
+  const textOf = (scope) => {
+    if (!cache.has(scope)) cache.set(scope, fixText(files, scope))
+    return cache.get(scope)
+  }
+  return checks.map((c) => {
+    const text = textOf(c.in)
+    return {
+      label: c.label,
+      pass: (!c.has || new RegExp(c.has, 'i').test(text)) && (!c.not || !new RegExp(c.not, 'i').test(text)),
+    }
+  })
 }
 
 // -> [{ label, pass, have }]

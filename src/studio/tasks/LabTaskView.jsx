@@ -36,8 +36,11 @@ export default function LabTaskView() {
   const MODEL = 'src/main/mule/model-answer.xml'
   const showModel = () => {
     if (!window.confirm('Show the model answer? It opens as a new file. The task counts only what is in your own files.')) return
-    setFile(MODEL, wrapMule(fix ? task.fixed : task.xml))
-    openFile(MODEL)
+    // the files of the model answer open outside src/, so the checks never count them
+    for (const [path, text] of Object.entries(task.fixedFiles ?? {})) setFile(`model-answer/${path.split('/').pop()}`, text)
+    const body = fix ? task.fixed : task.xml
+    if (body) setFile(MODEL, wrapMule(body))
+    openFile(body ? MODEL : `model-answer/${Object.keys(task.fixedFiles ?? {})[0]?.split('/').pop()}`)
     setShown(true)
   }
   const done = all || host?.taskDone

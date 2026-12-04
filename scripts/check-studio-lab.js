@@ -163,10 +163,11 @@ if (labTasks < 3) problems.push(`only ${labTasks} labs have a Studio task`)
       const broken = checkFix(cfg.checks, p.files)
       if (broken.every((r) => r.pass)) problems.push(`${id}: the fault already passes every check`)
       if (broken.every((r) => !r.pass)) problems.push(`${id}: the fault fails every check, so the learner has nothing to keep`)
-      const fixedFiles = { [`src/main/mule/${cfg.app}.xml`]: wrapMule(cfg.fixed) }
+      const fixedFiles = { ...p.files, [`src/main/mule/${cfg.app}.xml`]: wrapMule(cfg.fixed ?? ''), ...cfg.fixedFiles }
       const fixed = checkFix(cfg.checks, fixedFiles)
       if (!fixed.every((r) => r.pass)) problems.push(`${id}: the fixed flow fails: ${fixed.filter((r) => !r.pass).map((r) => r.label).join(' | ')}`)
       for (const [name, xml] of [['the flow with the fault', cfg.xml], ['the fixed flow', cfg.fixed]]) {
+        if (!xml) continue
         try {
           fromXml(wrapMule(xml))
         } catch (e) {
