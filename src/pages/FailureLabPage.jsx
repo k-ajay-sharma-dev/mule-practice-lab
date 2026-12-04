@@ -60,8 +60,16 @@ function Systems({ solved, open }) {
   const total = SYSTEMS.reduce((n, s) => n + s.failures.length, 0)
   return (
     <>
-      <p className="muted fl-intro">
-        Pick a system, then a failure. Each one runs live: the Mule console, the counters and the evidence show what is wrong, and you name the root cause before any fix opens. A wrong try costs a minute of the night. Get it working with a <b>quick fix</b>, then make the <b>permanent fix</b> in the flow or the configuration, deploy it, and watch the same trouble come back and be handled. Then a second problem shows up behind the first fix. {total} failures in {SYSTEMS.length} systems.
+      <p className="muted fl-intro">Pick a system, then a failure. Each one runs live like a night on call. A wrong try costs a minute of the night.</p>
+      <ol className="fl-how" aria-label="How a failure goes">
+        <li>Read the console and the counters</li>
+        <li>Name the root cause</li>
+        <li>Quick fix: get it working now</li>
+        <li>Permanent fix: change the app</li>
+        <li>Handle the second problem</li>
+      </ol>
+      <p className="fl-count">
+        {total} failures in {SYSTEMS.length} systems
       </p>
       {groups.map((g) => (
         <section key={g} className="fl-group">
@@ -241,91 +249,90 @@ function Incident({ sys, f, home, back, onSolved, next }) {
         ))}
       </ol>
 
-      <div className="fl-controls">
-        <button type="button" className="fl-btn" onClick={() => setRunning(!running)} aria-pressed={!running}>
-          {running ? '❚❚ Pause' : '▶ Run'}
-        </button>
-        <span className="fl-speed" role="group" aria-label="Speed">
-          {SPEEDS.map(([k]) => (
-            <button key={k} type="button" className={speed === k ? 'on' : ''} onClick={() => setSpeed(k)}>
-              {k}x
-            </button>
-          ))}
-        </span>
-        <button type="button" className="fl-btn" onClick={restart}>
-          ↺ Restart
-        </button>
-        <span className="fl-clock mono">{clockText(sim.tick)}</span>
-      </div>
-
-      <div className="fl-work">
+      <div className="fl-layout">
+        <div className="fl-main">
+      {sim.done ? (
+            <div className="fl-solved-banner" role="status">
+              <b>Solved.</b> The same trouble came back after your change and the app handled it. {f.second && <>{f.second.lesson} </>}{sim.wrong ? `${sim.wrong} wrong ${sim.wrong === 1 ? 'try' : 'tries'}, each cost a minute of the night.` : 'No wrong tries: a clean solve.'}
+              <button type="button" className="fl-btn fl-primary" onClick={next}>
+                Next failure →
+              </button>
+            </div>
+          ) : (
+            <section className="fl-card fl-actions">
+              {inSecond && <SecondPanel f={f} sim={sim} cause={secondCause} fix={secondFix} />}
+              {!sim.diagnosed && <DiagnosePanel dx={dx} picked={dxPicked} diagnose={diagnose} />}
+              {!inSecond && sim.mode === 'patched' && <p className="fl-hint">Running again on the quick fix. {f.quick.relapse ? 'Watch the console: a quick fix does not remove the cause.' : 'Now make sure it cannot happen again.'}</p>}
+              {!inSecond && sim.quickOk && sim.mode === 'broken' && <p className="fl-hint">It is back. The quick fix only bought time: the change belongs in the app.</p>}
+              {!inSecond && sim.mode === 'fixed' && <p className="fl-hint">Deployed. Watch the console: the same trouble comes back and the app now handles it.</p>}
+              {sim.diagnosed && !inSecond && (
+              <>
+              <div className="fl-tabs" role="tablist">
+                <button type="button" role="tab" aria-selected={panel === 'quick'} onClick={() => setPanel('quick')}>
+                  Quick fix: get it working now
+                </button>
+                <button type="button" role="tab" aria-selected={panel === 'permanent'} onClick={() => setPanel('permanent')}>
+                  Permanent fix: change the app
+                </button>
+              </div>
+              {panel === 'quick' && <QuickPanel f={f} sim={sim} quick={quick} />}
+              {panel === 'permanent' && <PermanentPanel f={f} sim={sim} pick={pick} setPick={setPick} deploy={deploy} />}
+              </>
+              )}
+            </section>
+          )}
         <section className="fl-card fl-left">
-          <div className="fl-tabs" role="tablist">
-            <button type="button" role="tab" aria-selected={tab === 'flow'} onClick={() => setTab('flow')}>
-              Flow
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'evidence'} onClick={() => setTab('evidence')}>
-              Evidence ({f.evidence.length})
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'file'} onClick={() => setTab('file')}>
-              {f.permanent.file.split('/').pop()}
-            </button>
-          </div>
-          {tab === 'flow' && <FlowView f={f} sim={sim} />}
-          {tab === 'evidence' && (
-            <div className="fl-evidence">
-              {f.evidence.map((e) => (
-                <details key={e.title} open>
-                  <summary>{e.title}</summary>
-                  <pre>{e.text}</pre>
-                </details>
-              ))}
+            <div className="fl-tabs" role="tablist">
+              <button type="button" role="tab" aria-selected={tab === 'flow'} onClick={() => setTab('flow')}>
+                Flow
+              </button>
+              <button type="button" role="tab" aria-selected={tab === 'evidence'} onClick={() => setTab('evidence')}>
+                Evidence ({f.evidence.length})
+              </button>
+              <button type="button" role="tab" aria-selected={tab === 'file'} onClick={() => setTab('file')}>
+                {f.permanent.file.split('/').pop()}
+              </button>
             </div>
-          )}
-          {tab === 'file' && (
-            <div className="fl-file">
-              <p className="fl-path mono">{f.permanent.file}</p>
-              <pre>{fileNow}</pre>
-            </div>
-          )}
-        </section>
-
-        <section className="fl-right">
+            {tab === 'flow' && <FlowView f={f} sim={sim} />}
+            {tab === 'evidence' && (
+              <div className="fl-evidence">
+                {f.evidence.map((e) => (
+                  <details key={e.title} open>
+                    <summary>{e.title}</summary>
+                    <pre>{e.text}</pre>
+                  </details>
+                ))}
+              </div>
+            )}
+            {tab === 'file' && (
+              <div className="fl-file">
+                <p className="fl-path mono">{f.permanent.file}</p>
+                <pre>{fileNow}</pre>
+              </div>
+            )}
+          </section>
+        </div>
+        <aside className="fl-live" aria-label="The running app">
+        <div className="fl-live-bar">
+          <button type="button" className="fl-btn" onClick={() => setRunning(!running)} aria-pressed={!running}>
+            {running ? '❚❚ Pause' : '▶ Run'}
+          </button>
+          <span className="fl-speed" role="group" aria-label="Speed">
+            {SPEEDS.map(([k]) => (
+              <button key={k} type="button" className={speed === k ? 'on' : ''} onClick={() => setSpeed(k)}>
+                {k}x
+              </button>
+            ))}
+          </span>
+          <button type="button" className="fl-btn" onClick={restart}>
+            ↺ Restart
+          </button>
+          <span className="fl-clock mono">{clockText(sim.tick)}</span>
+        </div>
           <Counters f={f} sim={sim} />
           <Console sim={sim} />
-        </section>
+        </aside>
       </div>
-
-      {sim.done ? (
-        <div className="fl-solved-banner" role="status">
-          <b>Solved.</b> The same trouble came back after your change and the app handled it. {f.second && <>{f.second.lesson} </>}{sim.wrong ? `${sim.wrong} wrong ${sim.wrong === 1 ? 'try' : 'tries'}, each cost a minute of the night.` : 'No wrong tries: a clean solve.'}
-          <button type="button" className="fl-btn fl-primary" onClick={next}>
-            Next failure →
-          </button>
-        </div>
-      ) : (
-        <section className="fl-card fl-actions">
-          {inSecond && <SecondPanel f={f} sim={sim} cause={secondCause} fix={secondFix} />}
-          {!sim.diagnosed && <DiagnosePanel dx={dx} picked={dxPicked} diagnose={diagnose} />}
-          {!inSecond && sim.mode === 'patched' && <p className="fl-hint">Running again on the quick fix. {f.quick.relapse ? 'Watch the console: a quick fix does not remove the cause.' : 'Now make sure it cannot happen again.'}</p>}
-          {!inSecond && sim.quickOk && sim.mode === 'broken' && <p className="fl-hint">It is back. The quick fix only bought time: the change belongs in the app.</p>}
-          {!inSecond && sim.mode === 'fixed' && <p className="fl-hint">Deployed. Watch the console: the same trouble comes back and the app now handles it.</p>}
-          {sim.diagnosed && !inSecond && (
-          <>
-          <div className="fl-tabs" role="tablist">
-            <button type="button" role="tab" aria-selected={panel === 'quick'} onClick={() => setPanel('quick')}>
-              Quick fix: get it working now
-            </button>
-            <button type="button" role="tab" aria-selected={panel === 'permanent'} onClick={() => setPanel('permanent')}>
-              Permanent fix: change the app
-            </button>
-          </div>
-          {panel === 'quick' && <QuickPanel f={f} sim={sim} quick={quick} />}
-          {panel === 'permanent' && <PermanentPanel f={f} sim={sim} pick={pick} setPick={setPick} deploy={deploy} />}
-          </>
-          )}
-        </section>
-      )}
 
       <section className="fl-card fl-runbook">
         <div className="fl-runbook-head">
