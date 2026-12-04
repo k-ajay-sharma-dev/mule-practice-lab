@@ -1,6 +1,7 @@
 // Shared icon set of the Studio replica. Original inline SVG drawings in a Studio like style.
 // Exports: ComponentIcon, MuleBirdIcon, FileIcon, UiIcon.
 import './icons.css'
+import { useId } from 'react'
 import { useIconPack } from './iconpack.js'
 
 // ---------- Component glyphs (drawn in a 24 x 24 box, white strokes) ----------
@@ -115,9 +116,43 @@ const GLYPHS = {
   transform: () => P('M4 8h9m-3-3 3 3-3 3M20 16h-9m3-3-3 3 3 3'),
   store: () => P('M6 9h12v10H6zM4 5h16v4H4zM10 13h4'),
   mark: ({ text }) => (
-    <text x="12" y="16.500" textAnchor="middle" fontSize="12" fontWeight="700" fontFamily="Segoe UI, Arial, sans-serif" fill="#fff" stroke="none">
+    <text x="12" y={text.length > 2 ? 15 : 16.5} textAnchor="middle" fontSize={text.length > 2 ? 8.5 : 12} fontWeight="700" fontStyle={text === 'SAP' ? 'italic' : 'normal'} fontFamily="Segoe UI, Arial, sans-serif" fill="#fff" stroke="none">
       {text}
     </text>
+  ),
+  // the cloud of Salesforce, filled
+  sfCloud: () => (
+    <>
+      <path d="M7.200 17.500a3.700 3.700 0 0 1-.5-7.300 4.700 4.700 0 0 1 8.300-.9 3.600 3.600 0 0 1 2.800 1.300 3.500 3.500 0 0 1-.9 6.900z" fill="#fff" stroke="none" />
+      <text x="12" y="15.200" textAnchor="middle" fontSize="3.600" fontWeight="700" fontStyle="italic" fontFamily="Segoe UI, Arial, sans-serif" fill="#1798c1" stroke="none">salesforce</text>
+    </>
+  ),
+  // Kafka: one node linked to three
+  kafka: () => (
+    <>
+      {P('M8.500 12h3.500M12 12l4-5M12 12h4.500M12 12l4 5', { strokeWidth: 1.300 })}
+      <circle cx="7" cy="12" r="2.200" fill="#fff" stroke="none" />
+      <circle cx="17" cy="6.500" r="1.900" fill="#fff" stroke="none" />
+      <circle cx="18" cy="12" r="1.900" fill="#fff" stroke="none" />
+      <circle cx="17" cy="17.500" r="1.900" fill="#fff" stroke="none" />
+    </>
+  ),
+  // a storage bucket (Amazon S3)
+  bucket: () => (
+    <>
+      <ellipse cx="12" cy="7.500" rx="6" ry="2" fill="#fff" stroke="none" />
+      <path d="M6 8.500l1.200 9.500c.2 1 2.300 1.800 4.800 1.800s4.600-.8 4.800-1.800L18 8.500c-.5 1.100-3 1.900-6 1.900s-5.500-.8-6-1.900z" fill="#fff" stroke="none" />
+    </>
+  ),
+  // Azure: the angular A
+  azure: () => <path d="M10.500 5h3.200l5 14h-3.500l-1.200-3.400H9.800L8.200 19H4.500zM11.200 12.900h3.200l-1.600-4.700z" fill="#fff" stroke="none" />,
+  // a queue of messages
+  queue: () => (
+    <>
+      <rect x="4.500" y="9" width="4" height="6" rx="1" fill="#fff" stroke="none" />
+      <rect x="10" y="9" width="4" height="6" rx="1" fill="#fff" stroke="none" />
+      {P('M15.500 12h4m-1.500-1.800 1.800 1.800-1.800 1.800', { strokeWidth: 1.500 })}
+    </>
   ),
 }
 
@@ -131,8 +166,13 @@ const COLORS = {
   slate: '#5f7a8f',
   msg: '#2f86d6',
   cloud: '#4aaee6',
-  sap: '#0c6cb5',
+  sap: '#0a6ed1',
   wd: '#f0832a',
+  sf: '#00a1e0',
+  kafka: '#2b2b2b',
+  aws: '#e8912d',
+  azure: '#0078d4',
+  mq: '#2c9f8f',
 }
 
 function spec(type) {
@@ -177,10 +217,15 @@ function spec(type) {
   if (type.startsWith('sockets-') || type.startsWith('socket-')) return ['indigo', 'arrowsBoth']
   if (type.startsWith('db-')) return ['dbblue', 'cylinder']
   if (type.startsWith('email-')) return ['slate', 'envelope']
-  if (type.startsWith('sf-')) return ['cloud', 'cloud']
-  if (type.startsWith('sap-')) return ['sap', 'mark', { text: 'S' }]
+  if (type.startsWith('sf-')) return ['sf', 'sfCloud']
+  if (type.startsWith('sap-')) return ['sap', 'mark', { text: 'SAP' }]
   if (type.startsWith('wd-')) return ['wd', 'mark', { text: 'W' }]
-  if (/^(file|ftp|sftp|s3|azure)-/.test(type) || type.startsWith('azure')) {
+  if (type.startsWith('kafka-')) return /-(ack|commit)$/.test(type) ? ['kafka', 'check'] : ['kafka', 'kafka']
+  if (type.startsWith('s3-')) return ['aws', 'bucket']
+  if (type.startsWith('sqs-')) return ['aws', 'queue']
+  if (type.startsWith('azure-')) return ['azure', 'azure']
+  if (/^(anypoint-mq|mq)-/.test(type)) return /-ack$/.test(type) ? ['mq', 'check'] : /-nack$/.test(type) ? ['mq', 'cross'] : ['mq', 'queue']
+  if (/^(file|ftp|sftp)-/.test(type)) {
     const op = type.split('-').slice(1).join('-')
     return ['yellowgreen', 'folder', { op }]
   }
@@ -220,6 +265,7 @@ function initials(type) {
 
 export function ComponentIcon({ type, size = 32 }) {
   const pack = useIconPack()
+  const gid = `g${useId().replace(/\W/g, '')}`
   if (pack[type]) return <img className="st-icon" src={pack[type]} width={size} height={size} alt={String(type)} style={{ objectFit: 'contain' }} />
   const found = spec(type)
   const [colorKey, glyphKey, extra] = found || ['grey', 'mark', { text: initials(type) }]
@@ -228,7 +274,16 @@ export function ComponentIcon({ type, size = 32 }) {
   const badge = extra && extra.op ? opGlyph(extra.op) : null
   return (
     <svg className="st-icon" width={size} height={size} viewBox="0 0 24 24" role="img" aria-label={String(type)}>
-      <circle cx="12" cy="12" r="11.500" fill={color} stroke={shade(color, -35)} strokeWidth="0.6" />
+      <defs>
+        <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={shade(color, 38)} />
+          <stop offset="0.55" stopColor={color} />
+          <stop offset="1" stopColor={shade(color, -28)} />
+        </linearGradient>
+      </defs>
+      <circle cx="12" cy="12.400" r="11.200" fill="rgba(0,0,0,0.18)" />
+      <circle cx="12" cy="12" r="11.500" fill={`url(#${gid})`} stroke={shade(color, -45)} strokeWidth="0.6" />
+      <ellipse cx="12" cy="6" rx="8" ry="4.200" fill="#fff" opacity="0.14" />
       <g transform={badge ? 'translate(-2 -2) scale(0.9)' : undefined}>
         <Glyph {...(extra || {})} />
       </g>
