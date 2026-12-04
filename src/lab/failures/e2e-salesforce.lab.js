@@ -57,7 +57,6 @@ const STUDIO = `<!-- global elements: values come from properties, secrets from 
   <salesforce:basic-connection url="\${salesforce.url}/services/Soap/u/61.0" username="\${salesforce.username}"
       password="\${salesforce.password}" securityToken="\${salesforce.securityToken}" />
 </salesforce:sfdc-config>
-<api-gateway:autodiscovery apiId="\${api.id}" flowRef="${MAIN}" />
 
 <flow name="${FLOW}">
   <scheduler><scheduling-strategy><fixed-frequency frequency="5" timeUnit="MINUTES" /></scheduling-strategy></scheduler>
@@ -80,7 +79,17 @@ payload map {
   </ee:transform>
   <salesforce:upsert doc:name="Upsert accounts" config-ref="Salesforce_Config"
       objectType="Account" externalIdFieldName="Brightmart_Customer_Id__c" />
-  <!-- then per result: UPDATE the row to SYNCED with the Account Id, or to FAILED with the error -->
+  <foreach doc:name="Each result" collection="#[payload.items]">
+    <choice>
+      <when expression="#[payload.successful]">
+        <db:update doc:name="Row SYNCED" config-ref="Database_Config"><db:sql>UPDATE ${TABLE} SET sync_status = 'SYNCED', sf_id = :sfId, sync_error = NULL WHERE customer_id = :id</db:sql></db:update>
+      </when>
+      <otherwise>
+        <db:update doc:name="Row FAILED" config-ref="Database_Config"><db:sql>UPDATE ${TABLE} SET sync_status = 'FAILED', sync_error = :error WHERE customer_id = :id</db:sql></db:update>
+      </otherwise>
+    </choice>
+  </foreach>
+  <logger level="INFO" message="Loyalty sync run done" />
 </flow>`
 
 const sfOrg = (s, name = 'Sandbox') => orgOf(s, name)
@@ -140,6 +149,7 @@ function start() {
   let s = newPlatform({
     clock: at(1, 9),
     studioPkgs: { [ASSET]: NAME },
+    studioTasks: { [ASSET]: { xml: STUDIO } },
     salesforce: newSalesforce({ orgs: { Production: prod, Sandbox: newOrg('Sandbox') } }),
     databases: { created: at(1, 8), servers: { [DB]: server(DB, 'sql.brightmart.lab'), [DB_PRD]: server(DB_PRD, 'sql-prd.brightmart.lab') } },
     mail: [
@@ -182,10 +192,9 @@ const lab = {
     { title: 'Try it in the mocking service', how: 'In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, choose GET /members/{customerId}, Try it, Send. The service desk can try the contract before the app exists.', done: (s) => Boolean(s.seen.mock) && s.projects.some((p) => /loyalty/i.test(p.name)) },
     { title: 'Publish it to Exchange', how: `Publish, Publish to Exchange. Asset ID ${ASSET}, version 1.0.0, API version v1, LifeCycle State Stable.`, done: (s) => Boolean(asset(s)) },
     {
-      title: 'Build the flow in Studio',
-      how: `Open Anypoint Studio from the menu and choose File, Import, Anypoint Platform, API specification from Exchange, ${ASSET}. The project holds the flows your team wrote on this spec. The important part is below: the two connector configs with \${property} placeholders, the select of PENDING rows, the DataWeave from columns to Account fields, and salesforce:upsert with externalIdFieldName.`,
-      code: STUDIO,
-      done: (s) => Boolean(project(s)),
+      title: 'Import the specification into Studio and build the flow',
+      how: `Open Anypoint Studio from the menu and choose File, Import, Anypoint Platform, API specification from Exchange, ${ASSET}. APIkit makes the flows that answer with the examples of the spec. The Task tab under the editor lists the components the integration needs: the two connector configs with \${property} placeholders, the select of PENDING rows, the DataWeave from columns to Account fields, salesforce:upsert with externalIdFieldName, and the update of each row. Build the flow on the canvas or in Configuration XML. When every line is ticked the step is done. Show the model answer opens the XML of the team.`,
+      done: (s) => Boolean(project(s)) && Boolean(project(s)?.taskDone),
     },
     ask(
       'Upsert, not create',
@@ -266,7 +275,7 @@ const lab = {
     s = mark(s, 'mock')
     s = publish(s, 'p1', { assetId: ASSET, name: 'Loyalty Sync API', version: '1.0.0', apiVersion: 'v1', lifecycle: 'stable' }).state
     s = importSpec(s, ASSET)
-    s = packageJar(setStudio(s, ASSET, { autodiscovery: { apiId: '${api.id}', flowRef: MAIN } }), ASSET)
+    s = packageJar(setStudio(s, ASSET, { autodiscovery: { apiId: '${api.id}', flowRef: MAIN }, taskDone: true }), ASSET)
     s = createUser(s, 'Sandbox', { username: SBX_USER, name: 'Loyalty Account Sync', profile: PROFILE, password: SF_PASSWORD }).state
     s = createPermset(s, 'Sandbox', { label: 'Loyalty Account Sync', name: PERMSET }).state
     s = setApiEnabled(s, 'Sandbox', 'permset', PERMSET, true)

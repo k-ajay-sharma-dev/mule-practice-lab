@@ -55,12 +55,20 @@ export const e2e = {
     { title: 'Try it in the mocking service', how: `In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, choose ${tryIt}, Try it, Send. The mock answers from the examples of the spec, so the callers can build against it before any code exists.`, done: (s) => specOk(s, name, routes) && Boolean(s.seen.mock) },
     { title: 'Publish it to Exchange', how: `Publish at the top right. Asset version 1.0.0, API version v1, LifeCycle State Stable, and keep the Asset ID ${assetId}. Studio and API Manager find the API by that ID.`, done: (s) => s.assets.some((a) => a.assetId === assetId) },
   ],
-  studio: ({ name, assetId, how, code }) => ({
-    title: 'Build it in Studio',
-    how: `Anypoint Studio (Lab tools), File, Import, Anypoint Platform, API specification from Exchange, ${name}. APIkit makes one flow per method of the spec. In the lab the project then holds the flows the team wrote on the spec; the part that matters is below. ${how}`,
-    code,
-    done: (s) => s.studio.some((p) => p.assetId === assetId && p.pkg),
-  }),
+  // task: the lab holds the XML of the team in state.studioTasks[assetId] and the learner builds the flow in Studio
+  studio: ({ name, assetId, how, code, task = false }) =>
+    task
+      ? {
+          title: 'Import the specification into Studio and build the flow',
+          how: `Anypoint Studio (Lab tools), File, Import, Anypoint Platform, API specification from Exchange, ${name}. APIkit makes one flow per method of the spec, and each answers with the example of the spec. The integration needs a flow that moves the data: the Task tab under the editor lists the components it needs. Build the flow on the canvas or in Configuration XML. When every line is ticked, the step is done. Show the model answer opens the XML of the team if you are stuck. ${how}`,
+          done: (s) => s.studio.some((p) => p.assetId === assetId && p.pkg && p.taskDone),
+        }
+      : {
+          title: 'Build it in Studio',
+          how: `Anypoint Studio (Lab tools), File, Import, Anypoint Platform, API specification from Exchange, ${name}. APIkit makes one flow per method of the spec. In the lab the project then holds the flows the team wrote on the spec; the part that matters is below. ${how}`,
+          code,
+          done: (s) => s.studio.some((p) => p.assetId === assetId && p.pkg),
+        },
   manage: ({ name, assetId, label }) => ({
     title: 'Create the API instance with Client ID Enforcement',
     how: `API Manager, API Administration, Add API, Add new API. Mule Gateway, Connect to existing application (basic endpoint), Mule 4, Next. Select ${name} from Exchange, Next. Instance label ${label}, Next, Next, Save & Deploy. Open the instance, Policies, + Add policy, Client ID Enforcement, keep the defaults and apply it: from now on only a client application with a contract gets through. Last, API Administration, Environment information: copy the Client ID and Client Secret of Sandbox for the deployment.`,
@@ -88,7 +96,7 @@ export const e2e = {
     const n = addApi(s, { assetId, label, upstream: '', consumer: '' })
     return mark(applyPolicy(n, n.lastApi, 'client-id'), `env:${s.env}`)
   },
-  exportSolve: (s, assetId) => packageJar(setStudio(s, assetId, { autodiscovery: { apiId: '${api.id}', flowRef: `${assetId}-main` } }), assetId),
+  exportSolve: (s, assetId) => packageJar(setStudio(s, assetId, { autodiscovery: { apiId: '${api.id}', flowRef: `${assetId}-main` }, taskDone: true }), assetId),
   // deploys the jar exported from Studio, linked to the instance of the asset in the current environment
   deployStudio(s, { name, assetId, props = {}, secrets = {} }) {
     const jar = jarsOf(s).find((j) => j.project === assetId)

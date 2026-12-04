@@ -45,7 +45,7 @@ mediaType: application/json
           example: |
             { "message": "No order PO-0000 was received by mail" }
 `
-const FLOW_CODE = `<email:imap-config name="Email_IMAP">
+const TASK_XML = `<email:imap-config name="Email_IMAP">
   <email:imaps-connection host="\${imap.host}" port="\${imap.port}" user="\${imap.user}" password="\${secure::imap.password}" />
 </email:imap-config>
 <email:smtp-config name="Email_SMTP">
@@ -59,11 +59,14 @@ const FLOW_CODE = `<email:imap-config name="Email_IMAP">
     <scheduling-strategy><fixed-frequency frequency="1" timeUnit="MINUTES" /></scheduling-strategy>
     <email:imap-matcher seen="EXCLUDE" />   <!-- only unread mail; the move below takes it out of INBOX -->
   </email:listener-imap>
-  <try>
+  <logger level="INFO" message="#['Mail from ' ++ attributes.fromAddresses[0]]" doc:name="Mail received" />
+  <try doc:name="One order mail">
     <validation:is-true expression="#[p('orders.senders') splitBy ',' contains lower(attributes.fromAddresses[0])]"
-                        message="Not a known customer" />
+                        message="Not a known customer" doc:name="Known customer" />
+    <!-- a Message-ID that was handled before gets no second confirmation, it is only moved -->
+    <idempotent-message-validator idExpression="#[attributes.headers.'Message-ID']" objectStore="handled-mails" doc:name="Idempotent Message Validator" />
     <ee:transform doc:name="CSV attachment to order">
-      <ee:set-payload><![CDATA[%dw 2.0
+      <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/java
 var csv = (payload.attachments pluck $ filter ($.^mimeType startsWith "text/csv"))[0]
 var lines = read(csv, "application/csv", { header: true })
@@ -72,14 +75,15 @@ var lines = read(csv, "application/csv", { header: true })
   po: lines[0].po,
   lines: lines map { item: $.item, qty: $.qty as Number, price: vars.catalog[$.item].price },
   total: sum(lines map ($.qty as Number) * vars.catalog[$.item].price)
-}]]></ee:set-payload>
+}]]></ee:set-payload></ee:message>
     </ee:transform>
     <email:send config-ref="Email_SMTP" fromAddress="\${smtp.user}" toAddresses="#[[attributes.fromAddresses[0]]]"
-                subject="#['Brightmart order confirmation ' ++ payload.po]" />
-    <email:move-to-folder config-ref="Email_IMAP" emailId="#[attributes.number]" sourceFolder="INBOX" targetFolder="Processed" />
+                subject="#['Brightmart order confirmation ' ++ payload.po]" doc:name="Send confirmation" />
+    <email:move-to-folder config-ref="Email_IMAP" emailId="#[attributes.number]" sourceFolder="INBOX" targetFolder="Processed" doc:name="Move to Processed" />
     <error-handler>
       <on-error-continue type="VALIDATION:INVALID_BOOLEAN, MULE:EXPRESSION, APP:ORDER_REJECTED">
-        <email:move-to-folder config-ref="Email_IMAP" emailId="#[attributes.number]" sourceFolder="INBOX" targetFolder="Error" />
+        <logger level="WARN" message="#['Mail parked: ' ++ error.description]" doc:name="Mail parked" />
+        <email:move-to-folder config-ref="Email_IMAP" emailId="#[attributes.number]" sourceFolder="INBOX" targetFolder="Error" doc:name="Move to Error" />
       </on-error-continue>
     </error-handler>
   </try>
@@ -153,7 +157,8 @@ const lab = {
   scenario: `Cafe and office customers of Brightmart mail their purchase orders as a CSV attachment. The app ${APP}, built on the System API ${PROJECT}, reads the intake mailbox over IMAPS every minute, parses the CSV of a known customer in DataWeave, sends the confirmation over SMTP with STARTTLS and moves the mail to Processed. A mail it cannot take goes to Error. You take it from the request mail to Production: the RAML, Studio, the mailbox, API Manager, the deploy, one order traced to its confirmation, a parked mail fixed and moved back, an alert and Production.`,
   start() {
     const clock = at(1, 9)
-    const s = newPlatform({ clock: at(1, 8), mailServer: mailServer(clock), studioPkgs: { [ASSET]: INTAKE }, mail: [MAIL] })
+    const s = newPlatform({ clock: at(1, 8), mailServer: mailServer(clock), studioPkgs: { [ASSET]: INTAKE },
+      studioTasks: { [ASSET]: { xml: TASK_XML } }, mail: [MAIL] })
     return until(s, clock)
   },
   steps: [
@@ -163,10 +168,9 @@ const lab = {
     { title: 'Try it in the mocking service', how: 'In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, open GET of /orders/{po}, Try it, Send.', done: (s) => Boolean(s.seen.mock) && Boolean(project(s)) },
     { title: 'Publish to Exchange', how: 'Publish, Asset version 1.0.0, API version v1, LifeCycle State Stable, Publish to Exchange.', done: (s) => Boolean(asset(s)) },
     {
-      title: 'Import the spec into Studio',
-      how: `Anypoint Studio from the menu, File, Import, Anypoint Platform, API specification from Exchange, ${PROJECT}. APIkit makes the flows of the API; the team adds ${FLOW}. Its important part is below: both Email configs from properties, the IMAP listener on unread mail, the sender check, the DataWeave that reads the CSV, the send, and the moves to Processed and Error.`,
-      code: FLOW_CODE,
-      done: (s) => Boolean(studio(s)),
+      title: 'Import the specification into Studio and build the flow',
+      how: `Anypoint Studio from the menu, File, Import, Anypoint Platform, API specification from Exchange, ${PROJECT}. APIkit makes the flows that answer with the spec examples. The Task tab under the editor lists the components the integration needs: the IMAP listener on unread mail, the sender check, the DataWeave that reads the CSV, the send, and the moves to Processed and Error: build ${FLOW} on the canvas or in Configuration XML. When every line is ticked the step is done. Show the model answer opens the team's XML.`,
+      done: (s) => Boolean(studio(s)) && Boolean(s.studio.find((p) => p.assetId === ASSET)?.taskDone),
     },
     ask(
       'Reading each mail once',
@@ -281,7 +285,7 @@ const lab = {
     s = addApi(s, { assetId: ASSET, label: 'po-mail-sbx', upstream: '', consumer: '' })
     const sbxApi = s.lastApi
     s = applyPolicy(mark(s, 'env:Sandbox'), sbxApi, 'client-id')
-    s = packageJar(setStudio(s, ASSET, { autodiscovery: { apiId: '${api.id}', flowRef: `${ASSET}-main` } }), ASSET)
+    s = packageJar(setStudio(s, ASSET, { taskDone: true, autodiscovery: { apiId: '${api.id}', flowRef: `${ASSET}-main` } }), ASSET)
     const jar = jarsOf(s).find((j) => j.project === ASSET)
     const form = (env, apiId, mb, senders) => {
       const c = creds(s, env)

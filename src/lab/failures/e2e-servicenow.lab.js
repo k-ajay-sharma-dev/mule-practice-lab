@@ -129,6 +129,7 @@ const FLOW_CODE = `<!-- Global elements: every value is a property, the secrets 
 <flow name="${SN_CONSUMER}">
   <anypoint-mq:subscriber config-ref="Anypoint_MQ_Config" destination="\${mq.retryQueue}" acknowledgementMode="AUTO"/>
   <flow-ref name="raise-incident"/>
+  <logger level="INFO" message="Retried alert handled"/>
 </flow>
 <flow name="${SN_REPLAY}"><!-- disabled scheduler: run it by hand to move \${mq.dlq} back to \${mq.retryQueue} --></flow>`
 
@@ -197,7 +198,7 @@ const lab = {
     const now = at(1, 9)
     const sn = newServicenow(now)
     sn.rateRules.push({ sys_id: 'c0ffee5a7e11ab9c0d000000000e2e01', resource: 'Table API', active: true, ...ROLE_RULE })
-    const s = newPlatform({ clock: now, servicenow: sn, studioPkgs: { [ASSET]: SN_PKG }, clients: [CALLER] })
+    const s = newPlatform({ clock: now, servicenow: sn, studioPkgs: { [ASSET]: SN_PKG }, studioTasks: { [ASSET]: { xml: FLOW_CODE } }, clients: [CALLER] })
     s.seen = {}
     s.mail = [
       {
@@ -226,10 +227,9 @@ const lab = {
     { title: 'Try it in the mocking service', how: 'In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, choose POST /incidents, Try it, Send. The monitor team can build against the example before the app exists.', done: (s) => designed(s) && Boolean(s.seen.mock) },
     { title: 'Publish to Exchange', how: `Publish at the top right. Asset id ${ASSET}, asset version 1.0.0, API version v1, LifeCycle State Stable.`, done: (s) => s.assets.some((a) => a.assetId === ASSET) },
     {
-      title: 'Build the flows in Studio',
-      how: `Open Anypoint Studio from the menu and choose File, Import, Anypoint Platform, API specification from Exchange, ${ASSET}. The project carries the flows of the team: POST /incidents with Find open incident, then Add work note or Create incident, an error handler that queues the alert, and the Subscriber of the retry queue. Read the important part below.`,
-      code: FLOW_CODE,
-      done: (s) => Boolean(project(s)),
+      title: 'Import the specification into Studio and build the flow',
+      how: `Open Anypoint Studio from the menu and choose File, Import, Anypoint Platform, API specification from Exchange, ${ASSET}. APIkit makes the flows that answer with the examples of the spec. The Task tab under the editor lists the components the integration needs: POST /incidents with Find open incident, then Add work note or Create incident, an error handler that queues the alert, and the Subscriber of the retry queue. Build the flow on the canvas or in Configuration XML. When every line is ticked the step is done. Show the model answer opens the XML of the team.`,
+      done: (s) => Boolean(project(s)) && Boolean(project(s)?.taskDone),
     },
     ask(
       'Find before you create',
@@ -345,7 +345,7 @@ const lab = {
     s = mark(s, 'mock')
     s = publish(s, s.projects.at(-1).id, { assetId: ASSET, name: 'Store Incident API', version: '1.0.0', apiVersion: 'v1', lifecycle: 'stable' }).state
     s = importSpec(s, ASSET)
-    s = packageJar(setStudio(s, ASSET, { autodiscovery: { apiId: '${api.id}', flowRef: `${ASSET}-main` } }), ASSET)
+    s = packageJar(setStudio(s, ASSET, { autodiscovery: { apiId: '${api.id}', flowRef: `${ASSET}-main` }, taskDone: true }), ASSET)
     s = createUser(s, { user_name: SVC, first_name: 'Store', last_name: 'Incidents', web_service_access_only: true }).state
     s = setRole(s, SVC, REST_ROLE, true).state
     s = setRole(s, SVC, WRITE_ROLE, true).state

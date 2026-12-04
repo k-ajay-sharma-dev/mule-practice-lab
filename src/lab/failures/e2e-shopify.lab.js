@@ -53,7 +53,6 @@ const STUDIO = `<http:request-config name="Shopify_Admin_API">
 <anypoint-mq:config name="MQ_Config">
   <anypoint-mq:connection url="\${mq.url}" clientId="\${mq.clientId}" clientSecret="\${mq.clientSecret}" />
 </anypoint-mq:config>
-<api-gateway:autodiscovery apiId="\${api.id}" flowRef="${MAIN}" />
 
 <!-- in: orders/create webhooks. Check the HMAC on the raw body, answer fast, do the work behind a queue -->
 <flow name="shopify-order-webhook-flow">
@@ -128,6 +127,7 @@ const lab = {
     return newPlatform({
       clock: at(1, 9),
       studioPkgs: { [ASSET]: NAME },
+      studioTasks: { [ASSET]: { xml: STUDIO } },
       clients: [WAREHOUSE_CLIENT],
       apps: [newApp(OMS, { props: { 'oms.queue': QUEUE }, store: { items: ['H-1250', 'H-1300', 'H-2100'], orders: [] } })],
       shopify: newShopifyStore(at(1, 9), { nextOrder: 3101 }),
@@ -160,10 +160,9 @@ const lab = {
     { title: 'Try it in the mocking service', how: 'In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, choose PUT /stock/{sku}, Try it, Send. The warehouse team builds against the example.', done: (s) => Boolean(s.seen.mock) && s.projects.some((p) => /stock/i.test(p.name)) },
     { title: 'Publish it to Exchange', how: `Publish, Publish to Exchange. Asset ID ${ASSET}, version 1.0.0, API version v1, LifeCycle State Stable.`, done: (s) => Boolean(asset(s)) },
     {
-      title: 'Build the flows in Studio',
-      how: `Open Anypoint Studio from the menu and choose File, Import, Anypoint Platform, API specification from Exchange, ${ASSET}. The project holds the flows your team wrote on this spec. The important part is below: the Shopify and MQ configs with \${property} placeholders, the webhook flow with the HMAC check, the DataWeave to the order of the order system and anypoint-mq:publish, and the stock flow with inventorySetQuantities.`,
-      code: STUDIO,
-      done: (s) => Boolean(project(s)),
+      title: 'Import the specification into Studio and build the flow',
+      how: `Open Anypoint Studio from the menu and choose File, Import, Anypoint Platform, API specification from Exchange, ${ASSET}. APIkit makes the flows that answer with the examples of the spec. The Task tab under the editor lists the components the integration needs: the Shopify and MQ configs with \${property} placeholders, the webhook flow with the HMAC check, the DataWeave to the order of the order system and anypoint-mq:publish, and the stock flow with inventorySetQuantities. Build the flow on the canvas or in Configuration XML. When every line is ticked the step is done. Show the model answer opens the XML of the team.`,
+      done: (s) => Boolean(project(s)) && Boolean(project(s)?.taskDone),
     },
     ask(
       'Answer fast',
@@ -253,7 +252,7 @@ const lab = {
     s = mark(s, 'mock')
     s = publish(s, 'p1', { assetId: ASSET, name: 'Store Stock API', version: '1.0.0', apiVersion: 'v1', lifecycle: 'stable' }).state
     s = importSpec(s, ASSET)
-    s = packageJar(setStudio(s, ASSET, { autodiscovery: { apiId: '${api.id}', flowRef: MAIN } }), ASSET)
+    s = packageJar(setStudio(s, ASSET, { autodiscovery: { apiId: '${api.id}', flowRef: MAIN }, taskDone: true }), ASSET)
     s = createApp(s, { name: SHOP_APP, developer: OPS }).state
     const id = shopApp(s).id
     s = saveScopes(s, id, SCOPES).state

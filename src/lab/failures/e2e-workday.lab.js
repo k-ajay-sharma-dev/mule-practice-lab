@@ -240,6 +240,7 @@ const lab = {
       workday: newWorkday(at(1, 8)),
       databases: { created: 0, servers: { [WD_DB]: accessServer() } },
       studioPkgs: { [ASSET]: WD_PKG },
+      studioTasks: { [ASSET]: { xml: FLOW_CODE } },
       clients: [CALLER],
       mail: [MAIL],
     })
@@ -256,10 +257,9 @@ const lab = {
     { title: 'Try it in the mocking service', how: 'In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, choose GET /sync/status, Try it, Send. The HR operations team sees the answer before any code exists.', done: (s) => designed(s) && Boolean(s.seen.mock) },
     { title: 'Publish to Exchange', how: `Publish at the top right. Asset id ${ASSET}, asset version 1.0.0, API version v1, LifeCycle State Stable.`, done: (s) => s.assets.some((a) => a.assetId === ASSET) },
     {
-      title: 'Build the flow in Studio',
-      how: `Open Anypoint Studio from the menu and choose File, Import, Anypoint Platform, API specification from Exchange, ${ASSET}. The project carries the flows of the team: the scheduler, the RaaS request, the DataWeave mapping and the upsert. Read the important part below: every connection value is a property, the secrets are secure properties.`,
-      code: FLOW_CODE,
-      done: (s) => Boolean(project(s)),
+      title: 'Import the specification into Studio and build the flow',
+      how: `Open Anypoint Studio from the menu and choose File, Import, Anypoint Platform, API specification from Exchange, ${ASSET}. APIkit makes the flows that answer with the examples of the spec. The Task tab under the editor lists the components the integration needs: the scheduler, the RaaS request, the DataWeave mapping and the upsert. Every connection value is a property, the secrets are secure properties. Build the flow on the canvas or in Configuration XML. When every line is ticked the step is done. Show the model answer opens the XML of the team.`,
+      done: (s) => Boolean(project(s)) && Boolean(s.studio.find((p) => p.assetId === ASSET)?.taskDone),
     },
     ask(
       'Upsert, not insert',
@@ -384,7 +384,7 @@ const lab = {
     s = mark(s, 'mock')
     s = publish(s, s.projects.at(-1).id, { assetId: ASSET, name: 'Badge Sync API', version: '1.0.0', apiVersion: 'v1', lifecycle: 'stable' }).state
     s = importSpec(s, ASSET)
-    s = packageJar(setStudio(s, ASSET, { autodiscovery: { apiId: '${api.id}', flowRef: `${ASSET}-main` } }), ASSET)
+    s = packageJar(setStudio(s, ASSET, { taskDone: true, autodiscovery: { apiId: '${api.id}', flowRef: `${ASSET}-main` } }), ASSET)
     s = createIsu(s, { user: ISU, password: ISU_PASSWORD, requireNew: false, noUi: true }).state
     s = setPasswordRules(s, { exempt: [...s.workday.rules.exempt, ISU] }).state
     s = createGroup(s, { name: GROUP, members: [ISU] }).state

@@ -64,7 +64,6 @@ const STUDIO = `<!-- OAuth 2.0 client credentials against Entra ID; the token is
     <http:default-header key="OData-Version" value="4.0" />
   </http:default-headers>
 </http:request-config>
-<api-gateway:autodiscovery apiId="\${api.id}" flowRef="${MAIN}" />
 
 <flow name="put:\\customers\\(customerNo):application\\json:customer-sync-api-config">
   <ee:transform doc:name="Customer to contact">
@@ -83,8 +82,28 @@ output application/json
       path="/api/data/v9.2/contacts(brightmart_customerno='#[attributes.uriParams.customerNo]')" />
   <error-handler>
     <!-- 400 and 412 from Dataverse: answer 400 and keep the record in the reject store -->
-    <on-error-continue type="HTTP:BAD_REQUEST, HTTP:PRECONDITION_FAILED"> ... </on-error-continue>
+    <on-error-continue type="HTTP:BAD_REQUEST, HTTP:PRECONDITION_FAILED">
+      <logger level="WARN" message="#['Dataverse refused ' ++ attributes.uriParams.customerNo ++ ': ' ++ (error.description default '')]"/>
+      <set-variable variableName="httpStatus" value="400"/>
+      <ee:transform doc:name="Rejected record">
+        <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ message: "Dataverse refused the record", kept: "GET /rejects" }]]></ee:set-payload></ee:message>
+      </ee:transform>
+    </on-error-continue>
   </error-handler>
+</flow>
+
+<!-- GET /rejects: the records Dataverse refused and that wait for a fix -->
+<flow name="get:\\rejects:customer-sync-api-config">
+  <ee:transform doc:name="Rejects">
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+[]]]></ee:set-payload></ee:message>
+  </ee:transform>
+  <logger level="INFO" message="Rejects listed"/>
 </flow>`
 
 const m = (s) => s.msgraph
@@ -137,6 +156,7 @@ const lab = {
     return newPlatform({
       clock: at(1, 9),
       studioPkgs: { [ASSET]: NAME },
+      studioTasks: { [ASSET]: { xml: STUDIO } },
       clients: [STORE],
       msgraph: graph(at(1, 8)),
       mail: [
@@ -168,10 +188,9 @@ const lab = {
     { title: 'Try it in the mocking service', how: 'In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, choose GET /rejects, Try it, Send.', done: (s) => Boolean(s.seen.mock) && s.projects.some((p) => /customer/i.test(p.name)) },
     { title: 'Publish it to Exchange', how: `Publish, Publish to Exchange. Asset ID ${ASSET}, version 1.0.0, API version v1, LifeCycle State Stable.`, done: (s) => Boolean(asset(s)) },
     {
-      title: 'Build the flow in Studio',
-      how: `Open Anypoint Studio from the menu and choose File, Import, Anypoint Platform, API specification from Exchange, ${ASSET}. The project holds the flows your team wrote on this spec. The important part is below: the HTTP request config with the client credentials grant and \${property} placeholders, the DataWeave to contact columns, and the PATCH on the alternate key with its error handler.`,
-      code: STUDIO,
-      done: (s) => Boolean(project(s)),
+      title: 'Import the specification into Studio and build the flow',
+      how: `Open Anypoint Studio from the menu and choose File, Import, Anypoint Platform, API specification from Exchange, ${ASSET}. APIkit makes the flows that answer with the spec examples. The Task tab under the editor lists the components the integration needs: the HTTP request config with the client credentials grant, the DataWeave to contact columns, and the PATCH on the alternate key with its error handler. Build the flow on the canvas or in Configuration XML; when every line is ticked the step is done. Show the model answer opens the team's XML.`,
+      done: (s) => Boolean(project(s)) && Boolean(s.studio.find((p) => p.assetId === ASSET)?.taskDone),
     },
     ask(
       'Why PATCH on an alternate key',
@@ -267,7 +286,7 @@ const lab = {
     s = mark(s, 'mock')
     s = publish(s, 'p1', { assetId: ASSET, name: 'Customer Sync API', version: '1.0.0', apiVersion: 'v1', lifecycle: 'stable' }).state
     s = importSpec(s, ASSET)
-    s = packageJar(setStudio(s, ASSET, { autodiscovery: { apiId: '${api.id}', flowRef: MAIN } }), ASSET)
+    s = packageJar(setStudio(s, ASSET, { taskDone: true, autodiscovery: { apiId: '${api.id}', flowRef: MAIN } }), ASSET)
     s = registerApp(s, REG).state
     const id = reg(s).appId
     const secret = addSecret(s, id, { desc: 'mule-sandbox', days: 180 })

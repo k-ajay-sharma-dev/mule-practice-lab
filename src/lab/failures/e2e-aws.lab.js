@@ -187,6 +187,7 @@ const lab = {
         ],
       }),
       studioPkgs: { [ASSET]: AWS_PKG },
+      studioTasks: { [ASSET]: { xml: FLOW_CODE } },
       clients: [CALLER],
     })
     // Production, made by the platform team: its IAM user with the same rights on the Production resources
@@ -231,10 +232,9 @@ const lab = {
     { title: 'Try it in the mocking service', how: 'In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, choose POST /pods, Try it, Send. Swiftline can build against the 202 before the app exists.', done: (s) => designed(s) && Boolean(s.seen.mock) },
     { title: 'Publish to Exchange', how: `Publish at the top right. Asset id ${ASSET}, asset version 1.0.0, API version v1, LifeCycle State Stable.`, done: (s) => s.assets.some((a) => a.assetId === ASSET) },
     {
-      title: 'Build the flows in Studio',
-      how: `Open Anypoint Studio from the menu and choose File, Import, Anypoint Platform, API specification from Exchange, ${ASSET}. The project carries the flows of the team: POST /pods with Put Object and Send message, and the listener with Get Object and the Database update. Read the important part below.`,
-      code: FLOW_CODE,
-      done: (s) => Boolean(project(s)),
+      title: 'Import the specification into Studio and build the flow',
+      how: `Open Anypoint Studio from the menu and choose File, Import, Anypoint Platform, API specification from Exchange, ${ASSET}. APIkit makes the flows that answer with the spec examples. The Task tab under the editor lists the components the integration needs: POST /pods with Put Object and Send message, and the listener with Get Object and the Database update. Build the flow on the canvas or in Configuration XML; when every line is ticked the step is done. Show the model answer opens the team's XML.`,
+      done: (s) => Boolean(project(s)) && Boolean(s.studio.find((p) => p.assetId === ASSET)?.taskDone),
     },
     ask(
       'Why S3 and SQS',
@@ -352,7 +352,7 @@ const lab = {
     s = mark(s, 'mock')
     s = publish(s, s.projects.at(-1).id, { assetId: ASSET, name: 'Proof of Delivery API', version: '1.0.0', apiVersion: 'v1', lifecycle: 'stable' }).state
     s = importSpec(s, ASSET)
-    s = packageJar(setStudio(s, ASSET, { autodiscovery: { apiId: '${api.id}', flowRef: `${ASSET}-main` } }), ASSET)
+    s = packageJar(setStudio(s, ASSET, { taskDone: true, autodiscovery: { apiId: '${api.id}', flowRef: `${ASSET}-main` } }), ASSET)
     s = createQueue(s, { name: DLQ, visibility: 30, retention: 1209600, wait: 20, delay: 0 }).state
     s = createQueue(s, { name: QUEUE, visibility: 60, retention: 345600, wait: 20, delay: 0, dlq: DLQ, maxReceives: 3 }).state
     s = createUser(s, USER).state

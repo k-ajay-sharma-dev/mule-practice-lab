@@ -64,14 +64,15 @@ types:
               { "message": "No return request R-77012" }
 `
 
-const CODE = `<!-- global element: the client app of this API, one per environment -->
-<anypoint-mq:config name="Anypoint_MQ_Config">
-  <anypoint-mq:connection url="\${mq.url}" clientId="\${mq.clientId}" clientSecret="\${mq.clientSecret}"/>
+const FLOW_XML = `<anypoint-mq:config name="Anypoint_MQ_Config">
+  <anypoint-mq:connection url="\${mq.url}" clientId="\${secure::mq.clientId}" clientSecret="\${secure::mq.clientSecret}"/>
 </anypoint-mq:config>
 
-<!-- post:\\returns: map the request of the portal, queue it, answer 202 -->
-<ee:transform doc:name="Return to message">
-  <ee:message><ee:set-payload><![CDATA[%dw 2.0
+<flow name="post-returns">
+  <logger level="INFO" message="#['Return request ' ++ (payload.returnId default 'unknown') ++ ' for store ' ++ (payload.storeId default 'unknown')]"/>
+  <set-variable variableName="returnId" value="#[payload.returnId]"/>
+  <ee:transform doc:name="Return to message">
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
 ---
 {
@@ -84,18 +85,24 @@ output application/json
   reasonCode:   upper(payload.reason replace " " with "_"),
   channel:      "PORTAL"
 }]]></ee:set-payload></ee:message>
-</ee:transform>
-<anypoint-mq:publish config-ref="Anypoint_MQ_Config" destination="\${mq.queue}" doc:name="Queue return request">
-  <anypoint-mq:properties>#[{ correlationId: correlationId, storeId: payload.storeId }]</anypoint-mq:properties>
-</anypoint-mq:publish>
-<set-variable variableName="httpStatus" value="202"/>
-
-<!-- in returns-process-papi: the Subscriber acknowledges when the flow ends well, and nacks on an error -->
-<anypoint-mq:subscriber config-ref="Anypoint_MQ_Config" destination="\${mq.queue}" acknowledgementMode="AUTO"/>
-<db:insert config-ref="Returns_Database_Config" doc:name="Insert return">
-  <db:sql>INSERT INTO dbo.return_requests (return_id, order_id, store_id, sku, qty, refund_amount, reason_code, status)
-          VALUES (:returnId, :orderId, :storeId, :sku, :qty, :refundAmount, :reasonCode, 'RECEIVED')</db:sql>
-</db:insert>`
+  </ee:transform>
+  <anypoint-mq:publish config-ref="Anypoint_MQ_Config" destination="\${mq.queue}" doc:name="Queue return request">
+    <anypoint-mq:properties>#[{ correlationId: correlationId, storeId: payload.storeId }]</anypoint-mq:properties>
+  </anypoint-mq:publish>
+  <set-variable variableName="httpStatus" value="202"/>
+  <ee:transform doc:name="Queued answer">
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ returnId: vars.returnId, status: "QUEUED" }]]></ee:set-payload></ee:message>
+  </ee:transform>
+  <error-handler>
+    <on-error-propagate type="ANYPOINT-MQ:CONNECTIVITY, ANYPOINT-MQ:RETRY_EXHAUSTED">
+      <logger level="ERROR" message="#['Anypoint MQ is not reachable: ' ++ (error.description default '')]"/>
+      <set-variable variableName="httpStatus" value="503"/>
+    </on-error-propagate>
+  </error-handler>
+</flow>`
 
 const queue = (s, name) => s.queues.find((q) => q.name === name)
 const queuesOk = (s) => {
@@ -140,6 +147,7 @@ const lab = {
       clock,
       jars: [PAPI_PKG],
       studioPkgs: { [ASSET]: EAPI_PKG },
+      studioTasks: { [ASSET]: { xml: FLOW_XML } },
       databases: { created: clock, servers: { [DB]: sqlServer(DB, HOST, DATABASE, DB_USER, DB_PW.sbx), [DB_PRD]: sqlServer(DB_PRD, 'sql-prd.brightmart.lab', DATABASE, DB_USER, DB_PW.prd) } },
       mail: [
         {
@@ -156,7 +164,7 @@ const lab = {
   steps: [
     e2e.read('the trigger, the fields, the queue and the number of tries, the client apps, the database login and who gets the alerts'),
     ...e2e.design({ name: NAME, assetId: ASSET, raml: RAML, routes: [['POST', '/returns'], ['GET', '/returns/R-77012']], tryIt: 'POST /returns', why: 'POST answers 202 Accepted: the request is taken now and booked later.' }),
-    e2e.studio({ name: NAME, assetId: ASSET, code: CODE, how: 'The MQ config holds the client app as placeholders, the DataWeave maps the request, and the publish sends it with the correlation ID as a property.' }),
+    e2e.studio({ name: NAME, assetId: ASSET, task: true, how: 'The MQ config holds the client app as placeholders, the DataWeave maps the request, and the publish sends it with the correlation ID as a property.' }),
     ask(
       'Why a queue between the two APIs',
       `Why does the ${NAME} queue the request instead of calling the Process API over HTTP?`,

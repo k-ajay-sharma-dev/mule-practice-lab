@@ -1,6 +1,7 @@
 // Studio inside the Platform Lab: a project imported from Exchange gets the APIkit scaffold, its flows read in the Studio
 // reader, and what the learner does in Studio (API Autodiscovery in the main file, then Commit and push) moves the steps of
 // the guide: "Import the specification into Studio" and "Add API Autodiscovery and commit it".
+import { readdirSync } from 'node:fs'
 import { fromXml } from '../src/flow/import.js'
 import { commitStudio } from '../src/lab/github.js'
 import { importSpec, newPlatform, saveStudioFiles, setStudio } from '../src/lab/platform.js'
@@ -71,15 +72,15 @@ if (kit.steps.export('', '').done(t)) problems.push('a wrong flow name finishes 
 
 // the Studio task of the labs: the scaffold alone does not tick it, the model answer in the project does, and the lab
 // accepts a project that carries the finished task (the solve of the guide marks it)
-for (const lab of ['e2e-sftp', 'e2e-ftp', 'e2e-azure-blob']) {
-  const mod = await import(`../src/lab/failures/${lab}.lab.js`)
+let labTasks = 0
+for (const file of readdirSync(new URL('../src/lab/failures/', import.meta.url)).filter((f) => /^e2e-.*\.lab\.js$/.test(f))) {
+  const lab = file.replace('.lab.js', '')
+  const mod = await import(`../src/lab/failures/${file}`)
   const l = mod.LABS[0]
   const st = l.start()
   const entry = Object.entries(st.studioTasks ?? {})[0]
-  if (!entry) {
-    problems.push(`${lab}: the lab has no Studio task`)
-    continue
-  }
+  if (!entry) continue
+  labTasks++
   const [assetId, task] = entry
   let reqs
   try {
@@ -95,9 +96,13 @@ for (const lab of ['e2e-sftp', 'e2e-ftp', 'e2e-azure-blob']) {
   const scaffold = { 'src/main/mule/x.xml': scaffoldXml({ name: assetId, version: '1.0.0', raml: `#%RAML 1.0\ntitle: t\n/x:\n  get:\n    responses:\n      200:\n        body:\n          example: |\n            {"a":1}\n` }) }
   const bare = projectCounts(scaffold, (p) => designOf(scaffold[p]))
   if (checkLabTask(reqs, bare).every((r) => r.pass)) problems.push(`${lab}: the scaffold alone already ticks the task`)
-  const task2 = l.steps.find((x) => x.title === 'Import the specification into Studio and build the flow')
-  if (!task2) problems.push(`${lab}: no step for the Studio task`)
+  const task2 = l.steps.find((x) => /Task tab/.test(x.how ?? '') && !x.code)
+  if (!task2) problems.push(`${lab}: no step tells the learner about the Task tab, or the step still shows the code`)
+  else if (task2.done(st)) problems.push(`${lab}: the Studio step is done at the start`)
+  const exportStep = l.steps.find((x) => /Autodiscovery/.test(x.title ?? ''))
+  if (exportStep?.code) problems.push(`${lab}: the autodiscovery step still shows the finished code`)
 }
+if (labTasks < 3) problems.push(`only ${labTasks} labs have a Studio task`)
 
 if (problems.length) {
   console.error(problems.join('\n'))

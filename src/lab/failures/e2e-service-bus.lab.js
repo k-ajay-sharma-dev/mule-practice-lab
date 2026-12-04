@@ -68,14 +68,15 @@ types:
               { "message": "No pickup PU-61001" }
 `
 
-const CODE = `<!-- global element: a connection string with only the Send claim, on the topic only -->
-<azure-service-bus:config name="Send_Config">
-  <azure-service-bus:connection-string-connection connectionString="\${sb.sendConnectionString}"/>
+const FLOW_XML = `<azure-service-bus:config name="Send_Config">
+  <azure-service-bus:connection-string-connection connectionString="\${secure::sb.sendConnectionString}"/>
 </azure-service-bus:config>
 
-<!-- post:\\pickups: map the ready order, send it with the pickupId as MessageId -->
-<ee:transform doc:name="Order to pickup">
-  <ee:message><ee:set-payload><![CDATA[%dw 2.0
+<flow name="post-pickups">
+  <logger level="INFO" message="#['Pickup ' ++ (payload.pickupId default 'unknown') ++ ' ready at store ' ++ (payload.storeId default 'unknown')]"/>
+  <set-variable variableName="pickupId" value="#[payload.pickupId]"/>
+  <ee:transform doc:name="Order to pickup">
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
 ---
 {
@@ -86,17 +87,27 @@ output application/json
   phone:     payload.customer.phone,
   status:    "READY"
 }]]></ee:set-payload></ee:message>
-</ee:transform>
-<azure-service-bus:send config-ref="Send_Config" destinationName="\${sb.topic}" doc:name="Send pickup">
-  <azure-service-bus:message messageId="#[payload.pickupId]" correlationId="#[correlationId]"
-      label="PickupReady" contentType="application/json">
-    <azure-service-bus:properties>#[{ storeId: payload.storeId }]</azure-service-bus:properties>
-  </azure-service-bus:message>
-</azure-service-bus:send>
-
-<!-- in store-pickup-sync: PeekLock on the subscription, complete after the write, abandon on a database error -->
-<azure-service-bus:message-listener config-ref="Listen_Config" destinationName="\${sb.topic}"
-    subscriptionName="\${sb.subscription}" receiveMode="PEEK_LOCK"/>`
+  </ee:transform>
+  <azure-service-bus:send config-ref="Send_Config" destinationName="\${sb.topic}" doc:name="Send pickup">
+    <azure-service-bus:message messageId="#[vars.pickupId]" correlationId="#[correlationId]"
+        label="PickupReady" contentType="application/json">
+      <azure-service-bus:properties>#[{ storeId: payload.storeId }]</azure-service-bus:properties>
+    </azure-service-bus:message>
+  </azure-service-bus:send>
+  <set-variable variableName="httpStatus" value="202"/>
+  <ee:transform doc:name="Accepted answer">
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ pickupId: vars.pickupId, status: "ACCEPTED" }]]></ee:set-payload></ee:message>
+  </ee:transform>
+  <error-handler>
+    <on-error-propagate type="ANY">
+      <logger level="ERROR" message="#['Service Bus send failed: ' ++ (error.description default '')]"/>
+      <set-variable variableName="httpStatus" value="503"/>
+    </on-error-propagate>
+  </error-handler>
+</flow>`
 
 const oracle = (name, host, password) => {
   const srv = newOracle(name, { host })
@@ -143,6 +154,7 @@ const lab = {
       clock,
       jars: [SYNC_PKG],
       studioPkgs: { [ASSET]: API_PKG },
+      studioTasks: { [ASSET]: { xml: FLOW_XML } },
       serviceBus: { created: clock, namespaces: { [NS]: newNamespace(NS, clock), [NS_PRD]: newNamespace(NS_PRD, clock) } },
       databases: { created: clock, servers: { [DB]: oracle(DB, HOST, DB_PW.sbx), [DB_PRD]: oracle(DB_PRD, HOST_PRD, DB_PW.prd) } },
       mail: [
@@ -164,7 +176,7 @@ const lab = {
   steps: [
     e2e.read('the trigger, the resend window, the topic and subscription settings, the two policies, the fields, the Oracle login and who gets the alerts'),
     ...e2e.design({ name: NAME, assetId: ASSET, raml: RAML, routes: [['POST', '/pickups'], ['GET', '/pickups/PU-61001']], tryIt: 'POST /pickups', why: 'POST answers 202: the pickup is sent now and shows at the desk a moment later.' }),
-    e2e.studio({ name: NAME, assetId: ASSET, code: CODE, how: 'The send uses a connection string from a protected property, the DataWeave sums the quantities, and the pickupId becomes the MessageId so duplicate detection has a key.' }),
+    e2e.studio({ name: NAME, assetId: ASSET, task: true, how: 'The send uses a connection string from a protected property, the DataWeave sums the quantities, and the pickupId becomes the MessageId so duplicate detection has a key.' }),
     ask(
       'Topic or queue',
       'Only the store system reads the pickups today. Why a topic with a subscription and not a queue?',

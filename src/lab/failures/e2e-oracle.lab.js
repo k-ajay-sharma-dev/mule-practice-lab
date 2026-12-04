@@ -56,31 +56,35 @@ types:
             example: |
               { "watermark": { "updatedAt": "2026-11-03 06:00:00", "productId": 0 } }
 `
-const STUDIO_CODE = `<!-- Global elements. Oracle by the service name of the pluggable database, the catalog on SQL Server. -->
+const TASK_XML = `<!-- Global elements. Oracle by the service name of the pluggable database, the catalog on SQL Server. -->
 <db:config name="Oracle_Config">
   <db:generic-connection url="\${db.url}" driverClassName="oracle.jdbc.OracleDriver"
-                         user="\${db.user}" password="\${db.password}"/>
+                         user="\${db.user}" password="\${secure::db.password}"/>
 </db:config>
 <db:config name="Catalog_DB">
   <db:mssql-connection host="\${catalog.db.host}" port="\${catalog.db.port}" databaseName="\${catalog.db.database}"
-                       user="\${catalog.db.user}" password="\${catalog.db.password}"/>
+                       user="\${catalog.db.user}" password="\${secure::catalog.db.password}"/>
 </db:config>
+<os:object-store name="Sync_Store" persistent="true" />
 
-<!-- product-sync-flow: every 5 minutes, the watermark from a persistent object store -->
-<scheduler><scheduling-strategy><fixed-frequency frequency="5" timeUnit="MINUTES"/></scheduling-strategy></scheduler>
-<os:retrieve key="productWatermark" objectStore="Sync_Store" target="wm">
-  <os:default-value>#[{ at: "1900-01-01 00:00:00", id: 0 }]</os:default-value>
-</os:retrieve>
-
-<!-- one page after the watermark; a loop repeats it until a page is not full -->
-<db:select config-ref="Oracle_Config" fetchSize="\${sync.pageSize}">
-  <db:sql>SELECT PRODUCT_ID, SKU, NAME, PRICE, STATUS, UPDATED_AT FROM BRIGHTMART.PRODUCTS
-          WHERE UPDATED_AT > :wmAt OR (UPDATED_AT = :wmAt AND PRODUCT_ID > :wmId)
-          ORDER BY UPDATED_AT, PRODUCT_ID FETCH FIRST \${sync.pageSize} ROWS ONLY</db:sql>
-  <db:input-parameters>#[{ wmAt: vars.wm.at, wmId: vars.wm.id }]</db:input-parameters>
-</db:select>
-
-%dw 2.0
+<flow name="product-sync-flow">
+  <scheduler>
+    <scheduling-strategy><fixed-frequency frequency="5" timeUnit="MINUTES"/></scheduling-strategy>
+  </scheduler>
+  <logger level="INFO" message="Product sync run started" doc:name="Run started" />
+  <!-- the watermark from a persistent object store -->
+  <os:retrieve key="productWatermark" objectStore="Sync_Store" target="wm" doc:name="Retrieve watermark">
+    <os:default-value>#[{ at: "1900-01-01 00:00:00", id: 0 }]</os:default-value>
+  </os:retrieve>
+  <!-- one page after the watermark; the run repeats it until a page is not full -->
+  <db:select config-ref="Oracle_Config" fetchSize="\${sync.pageSize}" doc:name="Products after the watermark">
+    <db:sql>SELECT PRODUCT_ID, SKU, NAME, PRICE, STATUS, UPDATED_AT FROM BRIGHTMART.PRODUCTS
+            WHERE UPDATED_AT &gt; :wmAt OR (UPDATED_AT = :wmAt AND PRODUCT_ID &gt; :wmId)
+            ORDER BY UPDATED_AT, PRODUCT_ID FETCH FIRST \${sync.pageSize} ROWS ONLY</db:sql>
+    <db:input-parameters>#[{ wmAt: vars.wm.at, wmId: vars.wm.id }]</db:input-parameters>
+  </db:select>
+  <ee:transform doc:name="Oracle product to catalog row">
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/java
 ---
 payload map {
@@ -89,10 +93,37 @@ payload map {
   price: $.PRICE,                                    // PRICE      -> price (NOT NULL in the catalog)
   status: { ACTIVE: "live", DISCONTINUED: "hidden" }[$.STATUS] default "hidden",
   updatedAt: $.UPDATED_AT                            // UPDATED_AT -> source_updated_at
-}
-
-<!-- per product: db:update by sku, db:insert when no row changed; a refused product goes to
-     dbo.catalog_sync_errors. After the page: os:store of the UPDATED_AT and PRODUCT_ID of its last row. -->`
+}]]></ee:set-payload></ee:message>
+  </ee:transform>
+  <foreach doc:name="For each product">
+    <try doc:name="One product">
+      <db:update config-ref="Catalog_DB" doc:name="Update catalog by sku">
+        <db:sql>UPDATE dbo.web_catalog SET name = :name, price = :price, status = :status, source_updated_at = :updatedAt, synced_at = SYSDATETIME() WHERE sku = :sku</db:sql>
+        <db:input-parameters>#[payload]</db:input-parameters>
+      </db:update>
+      <choice doc:name="Row updated?">
+        <when expression="#[payload.affectedRows == 0]">
+          <db:insert config-ref="Catalog_DB" doc:name="Insert into catalog">
+            <db:sql>INSERT INTO dbo.web_catalog (sku, name, price, status, source_updated_at) VALUES (:sku, :name, :price, :status, :updatedAt)</db:sql>
+          </db:insert>
+        </when>
+      </choice>
+      <error-handler>
+        <!-- a refused product goes to the error table with the reason, and the rest go on -->
+        <on-error-continue type="DB:QUERY_EXECUTION, DB:BAD_SQL_SYNTAX">
+          <db:insert config-ref="Catalog_DB" doc:name="Keep in catalog_sync_errors">
+            <db:sql>INSERT INTO dbo.catalog_sync_errors (sku, error, source_updated_at) VALUES (:sku, :error, :updatedAt)</db:sql>
+          </db:insert>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </foreach>
+  <!-- after the page: the UPDATED_AT and PRODUCT_ID of its last row become the new watermark -->
+  <os:store key="productWatermark" objectStore="Sync_Store" doc:name="Store watermark">
+    <os:value>#[{ at: payload[-1].updatedAt, id: payload[-1].productId }]</os:value>
+  </os:store>
+  <logger level="INFO" message="Product sync run finished" doc:name="Run finished" />
+</flow>`
 
 const products = (rows) =>
   rows.map(([id, sku, name, price, status, t]) => `INSERT INTO ${PRODUCTS} (PRODUCT_ID, SKU, NAME, PRICE, STATUS, UPDATED_AT) VALUES (${id}, '${sku}', '${name}', ${price}, '${status}', TIMESTAMP '2026-11-03 ${t}:00');`).join('\n')
@@ -168,6 +199,7 @@ const lab = {
     let s = newPlatform({
       clock: at(1, 9),
       studioPkgs: { [ASSET]: PKG },
+      studioTasks: { [ASSET]: { xml: TASK_XML } },
       databases: {
         created: at(1, 8),
         servers: {
@@ -208,10 +240,9 @@ const lab = {
       done: (s) => Boolean(s.seen.mock) && s.assets.some((x) => x.assetId === ASSET),
     },
     {
-      title: 'Import the specification into Studio',
-      how: 'Anypoint Studio from the menu, File, Import, Anypoint Platform, API specification from Exchange, choose Product Sync API. Next to the APIkit flows the team adds product-sync-flow: a Scheduler, the watermark from an object store, a keyset Select on Oracle, the mapping and the upsert into the catalog.',
-      code: STUDIO_CODE,
-      done: (s) => project(s)?.pkg === PKG,
+      title: 'Import the specification into Studio and build the flow',
+      how: `Anypoint Studio from the menu, File, Import, Anypoint Platform, API specification from Exchange, Product Sync API. APIkit makes the flows that answer with the spec examples. The Task tab under the editor lists the components the integration needs: a Scheduler, the watermark from an object store, a keyset Select on Oracle, the mapping and the upsert into the catalog: build product-sync-flow on the canvas or in Configuration XML. When every line is ticked the step is done. Show the model answer opens the team's XML.`,
+      done: (s) => project(s)?.pkg === PKG && Boolean(project(s)?.taskDone),
     },
     {
       title: 'Add API Autodiscovery and commit it',
@@ -340,7 +371,7 @@ const lab = {
     s = mark(saveProject(s, s.projects.at(-1).id, RAML), 'mock')
     s = publish(s, s.projects.at(-1).id, { assetId: ASSET, name: 'Product Sync API', version: '1.0.0', apiVersion: 'v1', lifecycle: 'stable' }).state
     s = importSpec(s, ASSET)
-    s = packageJar(setStudio(s, ASSET, { autodiscovery: { apiId: '${api.id}', flowRef: `${ASSET}-main` } }), ASSET)
+    s = packageJar(setStudio(s, ASSET, { taskDone: true, autodiscovery: { apiId: '${api.id}', flowRef: `${ASSET}-main` } }), ASSET)
     s = runSql(s, ORA, `CREATE USER ${USER} IDENTIFIED BY "${PASSWORD}" PROFILE APP_USERS;\nGRANT CREATE SESSION TO ${USER};\nGRANT SELECT ON ${PRODUCTS} TO ${USER};`).state
     s = addApi(s, { assetId: ASSET, label: 'product-sync-sbx', upstream: '', consumer: '' })
     const id = s.lastApi

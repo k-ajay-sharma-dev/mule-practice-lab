@@ -44,7 +44,7 @@ mediaType: application/json
           example: |
             { "message": "No message with control ID 10049999" }
 `
-const FLOW_CODE = `<mllp:mllp-listener-config name="MLLP_TLS_Listener_config">
+const TASK_XML = `<mllp:mllp-listener-config name="MLLP_TLS_Listener_config">
   <mllp:mllp-listener-connection host="0.0.0.0" port="\${mllp.port}">
     <tls:context>
       <tls:key-store path="\${mllp.tls.keystore}" keyPassword="\${secure::mllp.tls.keystorePassword}"
@@ -52,32 +52,54 @@ const FLOW_CODE = `<mllp:mllp-listener-config name="MLLP_TLS_Listener_config">
     </tls:context>
   </mllp:mllp-listener-connection>
 </mllp:mllp-listener-config>
+<mllp:mllp-sender-config name="MLLP_LIS_config">
+  <mllp:mllp-sender-connection host="\${lis.host}" port="\${lis.port}" />
+</mllp:mllp-sender-config>
+<os:object-store name="delivered-ids" persistent="true" entryTtl="7" entryTtlUnit="DAYS" />
 
 <flow name="adt-intake-flow">
   <mllp:mllp-listener config-ref="MLLP_TLS_Listener_config" />
   <hl7:read config-ref="HL7_EDI_Config" />
-  <tracing:with-correlation-id correlationId="#[payload.MSH.'MSH-10']">
+  <set-variable variableName="controlId" value="#[payload.MSH.'MSH-10']" doc:name="Control ID MSH-10" />
+  <logger level="INFO" message="#['ADT ' ++ vars.controlId ++ ' received']" doc:name="Message received" />
+  <try doc:name="Deliver to the LIS">
     <hl7:validate config-ref="HL7_EDI_Config" />
     <!-- idempotent on MSH-10: a control ID that reached the LIS is acknowledged again, not sent again -->
-    <idempotent-message-validator idExpression="#[payload.MSH.'MSH-10']" objectStore="delivered-ids" />
+    <idempotent-message-validator idExpression="#[payload.MSH.'MSH-10']" objectStore="delivered-ids" doc:name="Idempotent Message Validator" />
     <ee:transform doc:name="Epic ADT to LIS ADT">
-      <ee:set-payload><![CDATA[%dw 2.0
+      <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/hl7
 ---
 payload update {
   case .MSH.'MSH-03'.'HD-01' -> "MULESOFT"   // the sending application the LIS expects
   case .MSH.'MSH-05'.'HD-01' -> "LIS"
   // PID-3 keeps the Bayview MRN (assigning authority BVH, type MR); the other ids stay in Epic
-}]]></ee:set-payload>
+}]]></ee:set-payload></ee:message>
     </ee:transform>
-    <mllp:send config-ref="MLLP_LIS_config" />   <!-- \${lis.host}:\${lis.port}, waits for the ACK of the LIS -->
-  </tracing:with-correlation-id>
-  <error-handler>
-    <!-- AE or AR from the LIS, or a validation error: park the message, answer Epic with the same code -->
-    <on-error-continue type="HL7:VALIDATION, MLLP:CONNECTIVITY, APP:LIS_REJECTED">
-      <flow-ref name="park-in-error-store" />
-    </on-error-continue>
-  </error-handler>
+    <mllp:send config-ref="MLLP_LIS_config" />   <!-- waits for the ACK of the LIS -->
+    <logger level="INFO" message="#['ADT ' ++ vars.controlId ++ ' sent to the LIS']" doc:name="Sent to the LIS" />
+    <error-handler>
+      <!-- a repeated control ID: acknowledge again, do not send again -->
+      <on-error-continue type="VALIDATION:DUPLICATE_MESSAGE">
+        <logger level="INFO" message="#['Duplicate ' ++ vars.controlId ++ ', acknowledged again']" doc:name="Duplicate" />
+      </on-error-continue>
+      <!-- AE or AR from the LIS, or a validation error: park the message, answer Epic with the same code -->
+      <on-error-continue type="HL7:VALIDATION, MLLP:CONNECTIVITY, APP:LIS_REJECTED">
+        <os:store key="#[vars.controlId]" objectStore="error-store" doc:name="Park in the error store" />
+        <logger level="WARN" message="#['ADT ' ++ vars.controlId ++ ' parked']" doc:name="Parked" />
+      </on-error-continue>
+    </error-handler>
+  </try>
+</flow>
+
+<flow name="status-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/status" />
+  <ee:transform doc:name="Counts of the feed">
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ listener: "0.0.0.0:" ++ p('mllp.port'), received: 0, delivered: 0, duplicates: 0, parked: 0 }]]></ee:set-payload></ee:message>
+  </ee:transform>
 </flow>`
 
 const MAIL = {
@@ -144,6 +166,7 @@ const lab = {
       clock,
       hl7: newHl7(clock, { interfaces: [newInterface({ id: PRD_IFACE, name: 'ADT to LIS, Production', events: EVENTS, port: PRD_PORT, tls: true, status: 'Stopped' })], lis }),
       studioPkgs: { [ASSET]: FEED },
+      studioTasks: { [ASSET]: { xml: TASK_XML } },
       mail: [MAIL],
     })
     return until(s, at(1, 9))
@@ -155,10 +178,9 @@ const lab = {
     { title: 'Try it in the mocking service', how: 'In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, open GET of /status, Try it, Send.', done: (s) => Boolean(s.seen.mock) && Boolean(project(s)) },
     { title: 'Publish to Exchange', how: 'Publish, Asset version 1.0.0, API version v1, LifeCycle State Stable, Publish to Exchange.', done: (s) => Boolean(asset(s)) },
     {
-      title: 'Import the spec into Studio',
-      how: `Anypoint Studio from the menu, File, Import, Anypoint Platform, API specification from Exchange, ${PROJECT}. APIkit makes the ops flows; the team adds ${FLOW}. Its important part is below: the TLS listener with the key store from properties, MSH-10 as the correlation ID, Validate, the duplicate check, the mapping for the LIS, the send and the error handler.`,
-      code: FLOW_CODE,
-      done: (s) => Boolean(studio(s)),
+      title: 'Import the specification into Studio and build the flow',
+      how: `Anypoint Studio from the menu, File, Import, Anypoint Platform, API specification from Exchange, ${PROJECT}. APIkit makes the flows that answer with the spec examples. The Task tab under the editor lists the components the integration needs: the TLS listener, MSH-10 as the correlation ID, Validate, the duplicate check, the mapping for the LIS, the send and the error handler: build ${FLOW} on the canvas or in Configuration XML. When every line is ticked the step is done. Show the model answer opens the team's XML.`,
+      done: (s) => Boolean(studio(s)) && Boolean(s.studio.find((p) => p.assetId === ASSET)?.taskDone),
     },
     ask(
       'When to ACK',
@@ -264,7 +286,7 @@ const lab = {
     s = addApi(s, { assetId: ASSET, label: 'adt-feed-sbx', upstream: '', consumer: '' })
     const sbxApi = s.lastApi
     s = applyPolicy(mark(s, 'env:Sandbox'), sbxApi, 'client-id')
-    s = packageJar(setStudio(s, ASSET, { autodiscovery: { apiId: '${api.id}', flowRef: `${ASSET}-main` } }), ASSET)
+    s = packageJar(setStudio(s, ASSET, { taskDone: true, autodiscovery: { apiId: '${api.id}', flowRef: `${ASSET}-main` } }), ASSET)
     const jar = jarsOf(s).find((j) => j.project === ASSET)
     const form = (env, apiId, port, store) => {
       const c = creds(s, env)

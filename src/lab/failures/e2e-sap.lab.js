@@ -77,7 +77,6 @@ const STUDIO = `<!-- client side: Send IDoc and BAPIs. Server side: the Document
       gatewayHost="\${sap.gatewayHost}" gatewayService="\${sap.gatewayService}"
       programID="\${sap.programId}" connectionCount="\${sap.connectionCount}" />
 </sap:sap-config>
-<api-gateway:autodiscovery apiId="\${api.id}" flowRef="${MAIN}" />
 
 <flow name="post:\\orders:application\\json:sap-orders-api-config">
   <ee:transform doc:name="Order to ORDERS05">
@@ -96,12 +95,16 @@ ORDERS05: { IDOC @(BEGIN: "1"): {
 } }]]></ee:set-payload></ee:message>
   </ee:transform>
   <sap:send doc:name="Send ORDERS05" config-ref="SAP_Config" key="ORDERS05" type="IDOC" />
-  <!-- then 202 with the TID: SAP took the LUW. Posting happens in SAP. -->
+  <logger level="INFO" message="#['ORDERS05 sent for ' ++ payload.orderId]" />
+  <!-- 202: SAP took the LUW. Posting happens in SAP. -->
+  <set-payload value="#[output application/json --- { orderId: vars.orderId, status: 'ACCEPTED' }]" doc:name="Answer 202" />
 </flow>
 
 <flow name="sap-status-listener-flow">
   <sap:document-listener config-ref="SAP_Listener_Config" />
   <!-- ALEAUD01: per E1STATE, STAPA1 is the orderId, STATUS 53 posted, 51 not posted -->
+  <set-variable variableName="orderId" value="#[payload.ALEAUD01.IDOC.E1STATE.STAPA1]" doc:name="Order ID" />
+  <logger level="INFO" message="#['Audit for ' ++ vars.orderId]" />
 </flow>`
 
 const y = (s) => s.sap ?? {}
@@ -157,6 +160,7 @@ const lab = {
     return newPlatform({
       clock: at(1, 9),
       studioPkgs: { [ASSET]: NAME },
+      studioTasks: { [ASSET]: { xml: STUDIO } },
       clients: [SHOP],
       sap: sapSystem(at(1, 9)),
       mail: [
@@ -188,10 +192,9 @@ const lab = {
     { title: 'Try it in the mocking service', how: 'In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, choose GET /orders/{orderId}, Try it, Send. The web shop team can build against the example now.', done: (s) => Boolean(s.seen.mock) && s.projects.some((p) => /sap/i.test(p.name)) },
     { title: 'Publish it to Exchange', how: `Publish, Publish to Exchange. Asset ID ${ASSET}, version 1.0.0, API version v1, LifeCycle State Stable.`, done: (s) => Boolean(asset(s)) },
     {
-      title: 'Build the flows in Studio',
-      how: `Open Anypoint Studio from the menu and choose File, Import, Anypoint Platform, API specification from Exchange, ${ASSET}. The project holds the flows your team wrote on this spec. The important part is below: the client and listener configs with \${property} placeholders, the DataWeave from the JSON order to ORDERS05, sap:send, and the Document listener for the audits.`,
-      code: STUDIO,
-      done: (s) => Boolean(project(s)),
+      title: 'Import the specification into Studio and build the flow',
+      how: `Open Anypoint Studio from the menu and choose File, Import, Anypoint Platform, API specification from Exchange, ${ASSET}. APIkit makes the flows that answer with the examples of the spec. The Task tab under the editor lists the components the integration needs: the client and listener configs with \${property} placeholders, the DataWeave from the JSON order to ORDERS05, sap:send, and the Document listener for the audits. Build the flow on the canvas or in Configuration XML. When every line is ticked the step is done. Show the model answer opens the XML of the team.`,
+      done: (s) => Boolean(project(s)) && Boolean(project(s)?.taskDone),
     },
     ask(
       'IDoc or BAPI',
@@ -283,7 +286,7 @@ const lab = {
     s = mark(s, 'mock')
     s = publish(s, 'p1', { assetId: ASSET, name: 'SAP Orders API', version: '1.0.0', apiVersion: 'v1', lifecycle: 'stable' }).state
     s = importSpec(s, ASSET)
-    s = packageJar(setStudio(s, ASSET, { autodiscovery: { apiId: '${api.id}', flowRef: MAIN } }), ASSET)
+    s = packageJar(setStudio(s, ASSET, { autodiscovery: { apiId: '${api.id}', flowRef: MAIN }, taskDone: true }), ASSET)
     s = createUser(s, { name: USER, type: 'System', password: PASSWORD }).state
     s = createDestination(s, { name: DEST, programId: PROGRAM, gwhost: SAP_HOST, gwserv: GW_SERVICE, text: 'Mule web shop orders' }).state
     s = createPort(s, { name: PORT, dest: DEST }).state

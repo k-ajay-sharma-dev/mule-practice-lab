@@ -75,9 +75,8 @@ types:
               { "message": "No event was published for O-50017" }
 `
 
-const CODE = `<!-- global elements: every value that changes per environment is a property -->
-<kafka:producer-config name="Kafka_Producer_Config">
-  <kafka:producer-sasl-scram-connection username="\${kafka.username}" password="\${kafka.password}"
+const FLOW_XML = `<kafka:producer-config name="Kafka_Producer_Config">
+  <kafka:producer-sasl-scram-connection username="\${kafka.username}" password="\${secure::kafka.password}"
       encryptionType="SHA_512" acks="ALL">
     <kafka:bootstrap-servers>
       <kafka:bootstrap-server value="\${kafka.bootstrapServers}"/>
@@ -85,10 +84,11 @@ const CODE = `<!-- global elements: every value that changes per environment is 
   </kafka:producer-sasl-scram-connection>
 </kafka:producer-config>
 
-<!-- post:\\order-events: the order becomes an event, keyed by orderId -->
-<set-variable variableName="orderId" value="#[payload.orderId]"/>
-<ee:transform doc:name="Order to event">
-  <ee:message><ee:set-payload><![CDATA[%dw 2.0
+<flow name="post-order-events">
+  <logger level="INFO" message="#['Order ' ++ (payload.orderId default 'unknown') ++ ' received']"/>
+  <set-variable variableName="orderId" value="#[payload.orderId]"/>
+  <ee:transform doc:name="Order to event">
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
 ---
 {
@@ -100,19 +100,25 @@ output application/json
   status:     "CREATED",
   occurredAt: now()
 }]]></ee:set-payload></ee:message>
-</ee:transform>
-<kafka:publish config-ref="Kafka_Producer_Config" topic="\${kafka.topic}" key="#[vars.orderId]"
-    doc:name="Publish order event">
-  <kafka:headers>#[{ correlationId: correlationId }]</kafka:headers>
-</kafka:publish>
-
-<!-- in wms-order-consumer: the listener commits by hand once the row is written -->
-<kafka:message-listener config-ref="Kafka_Consumer_Config" ackMode="MANUAL"/>
-<db:insert config-ref="Wms_Database_Config" doc:name="Insert order">
-  <db:sql>INSERT INTO dbo.wms_orders (order_id, customer_id, region, warehouse, line_count, total, status)
-          VALUES (:orderId, :customerId, :region, :warehouse, :lineCount, :total, 'RECEIVED')</db:sql>
-</db:insert>
-<kafka:commit config-ref="Kafka_Consumer_Config" commitKey="#[attributes.consumerCommitKey]"/>`
+  </ee:transform>
+  <kafka:publish config-ref="Kafka_Producer_Config" topic="\${kafka.topic}" key="#[vars.orderId]"
+      doc:name="Publish order event">
+    <kafka:headers>#[{ correlationId: correlationId }]</kafka:headers>
+  </kafka:publish>
+  <set-variable variableName="httpStatus" value="202"/>
+  <ee:transform doc:name="Accepted answer">
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ orderId: vars.orderId, status: "ACCEPTED" }]]></ee:set-payload></ee:message>
+  </ee:transform>
+  <error-handler>
+    <on-error-propagate type="KAFKA:CONNECTIVITY, KAFKA:TIMEOUT">
+      <logger level="ERROR" message="#['Kafka publish failed: ' ++ (error.description default '')]"/>
+      <set-variable variableName="httpStatus" value="503"/>
+    </on-error-propagate>
+  </error-handler>
+</flow>`
 
 const cluster = (s, name = CLUSTER) => s.kafka?.clusters?.[name]
 const topicOf = (s, name, c = CLUSTER) => cluster(s, c)?.topics?.[name]
@@ -175,6 +181,7 @@ const lab = {
       clock,
       jars: [CONSUMER_PKG],
       studioPkgs: { [ASSET]: API_PKG },
+      studioTasks: { [ASSET]: { xml: FLOW_XML } },
       kafka: newKafka({ clusters: { [CLUSTER]: newCluster(CLUSTER, 3, { authorizer: true, scram: { admin: 'admin-lab-26', [API_USER]: PW.api, [WMS_USER]: PW.wms } }), [CLUSTER_PRD]: prd } }),
       databases: { created: clock, servers: { [DB]: sqlServer(DB, SBX_HOST, DATABASE, DB_USER, PW.db), [DB_PRD]: sqlServer(DB_PRD, PRD_HOST, DATABASE, DB_USER, PW.dbPrd) } },
       mail: [
@@ -197,7 +204,7 @@ const lab = {
   steps: [
     e2e.read('the trigger and volumes, the fields, the topic settings, the users, the routing, the dead letter topic and who gets the alerts'),
     ...e2e.design({ name: NAME, assetId: ASSET, raml: RAML, routes: [['POST', '/order-events'], ['GET', '/order-events/O-50017']], tryIt: 'POST /order-events', why: 'POST answers 202, not 201: the API accepts the event, and the warehouse stores it later.' }),
-    e2e.studio({ name: NAME, assetId: ASSET, code: CODE, how: 'The connector config holds only ${} placeholders, the DataWeave maps the order to the event, and the publish uses orderId as the key.' }),
+    e2e.studio({ name: NAME, assetId: ASSET, task: true, how: 'The connector config holds only ${} placeholders, the DataWeave maps the order to the event, and the publish uses orderId as the key.' }),
     ask(
       'Key and partitions',
       'Why is the event keyed by orderId, and why does the topic need at least 6 partitions?',

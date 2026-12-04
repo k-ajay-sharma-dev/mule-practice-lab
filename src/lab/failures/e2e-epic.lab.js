@@ -56,22 +56,35 @@ types:
           example: |
             { "upserted": ["203711"], "notFound": [] }
 `
-const FLOW_CODE = `<!-- global elements: every value that changes per environment is a property -->
+const TASK_XML = `<!-- global elements: every value that changes per environment is a property -->
 <http:request-config name="Epic_FHIR_Config" responseTimeout="30000" />
 <db:config name="Care_Database_Config">
   <db:mssql-connection host="\${db.host}" port="\${db.port}" databaseName="\${db.database}"
                        user="\${db.user}" password="\${secure::db.password}" />
 </db:config>
 
-<!-- roster-sync-flow: scheduler, token (JWT signed with \${epic.jwt.keyAlias}), enrollments, then per MRN: -->
-<http:request config-ref="Epic_FHIR_Config" method="GET" url="\${epic.fhirBase}/Patient">
-  <http:headers>#[{ Authorization: "Bearer " ++ vars.accessToken, Accept: "application/fhir+json" }]</http:headers>
-  <http:query-params>#[{ identifier: "MRN|" ++ vars.mrn }]</http:query-params>
-</http:request>
-<!-- Observation?patient=..&category=vital-signs&_count=\${sync.pageSize}, then follow link next until there is none -->
-
-<ee:transform doc:name="FHIR to care row">
-  <ee:set-payload><![CDATA[%dw 2.0
+<flow name="roster-sync-flow">
+  <scheduler>
+    <scheduling-strategy><fixed-frequency frequency="15" timeUnit="MINUTES" /></scheduling-strategy>
+  </scheduler>
+  <logger level="INFO" message="#['Roster sync started, correlation ' ++ correlationId]" doc:name="Sync started" />
+  <!-- the token: a JWT signed with \${epic.jwt.keyAlias}, exchanged at \${epic.tokenUrl} -->
+  <http:request config-ref="Epic_FHIR_Config" method="POST" url="\${epic.tokenUrl}" target="accessToken" doc:name="Get SMART backend token" />
+  <db:select config-ref="Care_Database_Config" doc:name="Enrolled MRNs">
+    <db:sql>SELECT mrn FROM dbo.care_enrollments WHERE status IN ('ENROLLED', 'SYNCED')</db:sql>
+  </db:select>
+  <foreach doc:name="For each MRN">
+    <set-variable variableName="mrn" value="#[payload.mrn]" doc:name="MRN" />
+    <try doc:name="One patient">
+      <http:request config-ref="Epic_FHIR_Config" method="GET" url="\${epic.fhirBase}/Patient" target="patient" doc:name="Search Patient by MRN">
+        <http:headers>#[{ Authorization: "Bearer " ++ vars.accessToken, Accept: "application/fhir+json" }]</http:headers>
+        <http:query-params>#[{ identifier: "MRN|" ++ vars.mrn }]</http:query-params>
+      </http:request>
+      <validation:is-true expression="#[vars.patient.total > 0]" message="MRN not found in Epic" doc:name="Patient exists" />
+      <!-- Observation?patient=..&amp;category=vital-signs&amp;_count=\${sync.pageSize}, then follow link next until there is none -->
+      <http:request config-ref="Epic_FHIR_Config" method="GET" url="\${epic.fhirBase}/Observation" target="vitals" doc:name="Read vital signs" />
+      <ee:transform doc:name="FHIR to care row">
+        <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/java
 var pt = vars.patient
 var hr = (vars.vitals filter ($.code.coding[0].code == "8867-4") orderBy $.effectiveDateTime)[-1]
@@ -86,13 +99,36 @@ var hr = (vars.vitals filter ($.code.coding[0].code == "8867-4") orderBy $.effec
   vital_signs: sizeOf(vars.vitals),
   last_heart_rate: hr.valueQuantity.value,
   synced_at: now()
-}]]></ee:set-payload>
-</ee:transform>
-<!-- upsert by the natural key: UPDATE ... WHERE mrn = :mrn, and INSERT when no row was updated -->
-<db:update config-ref="Care_Database_Config">
-  <db:sql>UPDATE dbo.care_patients SET family_name = :family_name, ... WHERE mrn = :mrn</db:sql>
-  <db:input-parameters>#[payload]</db:input-parameters>
-</db:update>`
+}]]></ee:set-payload></ee:message>
+      </ee:transform>
+      <!-- upsert by the natural key: UPDATE where mrn matches, INSERT when no row was updated -->
+      <db:update config-ref="Care_Database_Config" doc:name="Update care_patients">
+        <db:sql>UPDATE dbo.care_patients SET family_name = :family_name, given_name = :given_name, birth_date = :birth_date, sex = :sex, vital_signs = :vital_signs, last_heart_rate = :last_heart_rate, synced_at = :synced_at WHERE mrn = :mrn</db:sql>
+        <db:input-parameters>#[payload]</db:input-parameters>
+      </db:update>
+      <choice doc:name="Row updated?">
+        <when expression="#[payload.affectedRows == 0]">
+          <db:insert config-ref="Care_Database_Config" doc:name="Insert care_patients">
+            <db:sql>INSERT INTO dbo.care_patients (mrn, epic_id, family_name, given_name, birth_date, sex, vital_signs, last_heart_rate, synced_at) VALUES (:mrn, :epic_id, :family_name, :given_name, :birth_date, :sex, :vital_signs, :last_heart_rate, :synced_at)</db:sql>
+          </db:insert>
+        </when>
+      </choice>
+      <db:update config-ref="Care_Database_Config" doc:name="Mark SYNCED">
+        <db:sql>UPDATE dbo.care_enrollments SET status = 'SYNCED', note = NULL WHERE mrn = :mrn</db:sql>
+      </db:update>
+      <error-handler>
+        <!-- an unknown MRN must not stop the others and must not get lost: mark it -->
+        <on-error-continue type="VALIDATION:INVALID_BOOLEAN, HTTP:NOT_FOUND">
+          <logger level="WARN" message="#['MRN ' ++ vars.mrn ++ ' not found in Epic']" doc:name="Warn unknown MRN" />
+          <db:update config-ref="Care_Database_Config" doc:name="Mark NOT_FOUND">
+            <db:sql>UPDATE dbo.care_enrollments SET status = 'NOT_FOUND', note = 'Unknown MRN in Epic' WHERE mrn = :mrn</db:sql>
+          </db:update>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </foreach>
+  <logger level="INFO" message="Roster sync finished" doc:name="Sync finished" />
+</flow>`
 
 const MAIL = {
   t: at(1, 8, 30),
@@ -198,6 +234,7 @@ const lab = {
         },
       },
       studioPkgs: { [ASSET]: ROSTER },
+      studioTasks: { [ASSET]: { xml: TASK_XML } },
       mail: [MAIL],
     })
     return until(s, at(1, 9))
@@ -209,10 +246,9 @@ const lab = {
     { title: 'Try it in the mocking service', how: 'In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, open GET of /patients/{mrn}, Try it, Send. The nurses can build against the example before any flow exists.', done: (s) => Boolean(s.seen.mock) && Boolean(project(s)) },
     { title: 'Publish to Exchange', how: 'Publish, Asset version 1.0.0, API version v1, LifeCycle State Stable, Publish to Exchange.', done: (s) => Boolean(asset(s)) },
     {
-      title: 'Import the spec into Studio',
-      how: `Anypoint Studio from the menu, File, Import, Anypoint Platform, API specification from Exchange, ${PROJECT}. APIkit makes the flows from the RAML and the team adds ${FLOW}. The important part of it is below: the configs read every host and password from properties, the request searches Patient by MRN, and the DataWeave maps FHIR to the columns of dbo.care_patients.`,
-      code: FLOW_CODE,
-      done: (s) => Boolean(studio(s)),
+      title: 'Import the specification into Studio and build the flow',
+      how: `Anypoint Studio from the menu, File, Import, Anypoint Platform, API specification from Exchange, ${PROJECT}. APIkit makes the flows that answer with the spec examples. The Task tab under the editor lists the components the integration needs: the configs from properties, the token, the Patient search by MRN, the DataWeave mapping to dbo.care_patients, the upsert and the NOT_FOUND mark: build ${FLOW} on the canvas or in Configuration XML. When every line is ticked the step is done. Show the model answer opens the team's XML.`,
+      done: (s) => Boolean(s.studio.find((p) => p.assetId === ASSET && p.pkg === ROSTER)) && Boolean(s.studio.find((p) => p.assetId === ASSET)?.taskDone),
     },
     ask(
       'Insert or upsert',
@@ -335,7 +371,7 @@ const lab = {
     const sbxApi = s.lastApi
     s = mark(s, 'env:Sandbox')
     s = applyPolicy(s, sbxApi, 'client-id')
-    s = packageJar(setStudio(s, ASSET, { autodiscovery: { apiId: '${api.id}', flowRef: `${ASSET}-main` } }), ASSET)
+    s = packageJar(setStudio(s, ASSET, { taskDone: true, autodiscovery: { apiId: '${api.id}', flowRef: `${ASSET}-main` } }), ASSET)
     const jar = jarsOf(s).find((j) => j.project === ASSET)
     const form = (env, apiId, epic, db) => {
       const c = creds(s, env)

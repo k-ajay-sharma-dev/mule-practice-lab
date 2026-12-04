@@ -243,6 +243,7 @@ const lab = {
       snowflake: account(),
       databases: databases(),
       studioPkgs: { [ASSET]: SF_PKG },
+      studioTasks: { [ASSET]: { xml: FLOW_CODE } },
       clients: [CALLER],
       mail: [MAIL],
     })
@@ -253,10 +254,9 @@ const lab = {
     { title: 'Try it in the mocking service', how: `In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, choose GET /loads/{date} with ${DATE}, Try it, Send.`, done: (s) => designed(s) && Boolean(s.seen.mock) },
     { title: 'Publish to Exchange', how: `Publish at the top right. Asset id ${ASSET}, asset version 1.0.0, API version v1, LifeCycle State Stable.`, done: (s) => s.assets.some((a) => a.assetId === ASSET) },
     {
-      title: 'Build the flow in Studio',
-      how: `Open Anypoint Studio from the menu and choose File, Import, Anypoint Platform, API specification from Exchange, ${ASSET}. The project carries the flows of the team: the cron scheduler, the Database select, the DataWeave mapping to CSV and the Snowflake script. Read the important part below.`,
-      code: FLOW_CODE,
-      done: (s) => Boolean(project(s)),
+      title: 'Import the specification into Studio and build the flow',
+      how: `Open Anypoint Studio from the menu and choose File, Import, Anypoint Platform, API specification from Exchange, ${ASSET}. APIkit makes the flows that answer with the examples of the spec. The Task tab under the editor lists the components the integration needs: the cron scheduler, the Database select, the DataWeave mapping to CSV and the Snowflake script. Build the flow on the canvas or in Configuration XML. When every line is ticked the step is done. Show the model answer opens the XML of the team.`,
+      done: (s) => Boolean(project(s)) && Boolean(s.studio.find((p) => p.assetId === ASSET)?.taskDone),
     },
     ask(
       'A staging table and MERGE',
@@ -377,7 +377,7 @@ const lab = {
     s = mark(s, 'mock')
     s = publish(s, s.projects.at(-1).id, { assetId: ASSET, name: 'Sales Load API', version: '1.0.0', apiVersion: 'v1', lifecycle: 'stable' }).state
     s = importSpec(s, ASSET)
-    s = packageJar(setStudio(s, ASSET, { autodiscovery: { apiId: '${api.id}', flowRef: `${ASSET}-main` } }), ASSET)
+    s = packageJar(setStudio(s, ASSET, { taskDone: true, autodiscovery: { apiId: '${api.id}', flowRef: `${ASSET}-main` } }), ASSET)
     s = runSql(s, SRC, `CREATE LOGIN ${DB_USER} WITH PASSWORD = '${DB_PASSWORD}'; CREATE USER ${DB_USER} FOR LOGIN ${DB_USER}; GRANT SELECT ON dbo.orders TO ${DB_USER}`).state
     sql(`CREATE ROLE ${ROLE}; GRANT USAGE ON WAREHOUSE ${WH} TO ROLE ${ROLE}; GRANT USAGE ON DATABASE ${DB} TO ROLE ${ROLE}; GRANT USAGE ON SCHEMA ${DB}.${SC} TO ROLE ${ROLE};
       GRANT READ, WRITE ON STAGE ${STAGE} TO ROLE ${ROLE}; GRANT USAGE ON FILE FORMAT ${FORMAT} TO ROLE ${ROLE};
