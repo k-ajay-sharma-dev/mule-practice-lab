@@ -141,12 +141,8 @@ const CALLS = {
   fulfilment: { cfg: 'Fulfilment_PAPI_Config', what: 'Order Fulfilment Process API' },
 }
 const subOf = (k, layer) => `call-${k}-${SUF[layer]}`
-const reqCfg = (k, layer) => `<http:request-config name="${CALLS[k].cfg}" basePath="/api" responseTimeout="${layer === 'Process' ? '§{http.responseTimeout}' : '§{http.timeout}'}">
-  <http:request-connection protocol="HTTPS" host="§{${k}.host}" port="§{${k}.port}" maxConnections="§{http.maxConnections}">
-    ${recon.replace(/\n/g, '\n    ')}
-  </http:request-connection>
-</http:request-config>`
-const requestOf = (k, layer, method) => `<http:request config-ref="${CALLS[k].cfg}" method="${method}" path="#[vars.sapiPath]">
+const TIMEOUT = { Process: 'http.responseTimeout', Experience: 'http.timeout' }
+const requestOf = (k, layer, method) => `<http:request method="${method}" url="§{${k}.url}#[vars.sapiPath]" responseTimeout="§{${TIMEOUT[layer]}}">
   <http:headers>#[{ 'client_id': p('${SUF[layer]}.client_id'), 'client_secret': p('secure::${SUF[layer]}.client_secret'), 'X-Correlation-ID': correlationId }]</http:headers>
   <http:response-validator>
     <http:success-status-code-validator values="200..299,400,404"/>
@@ -426,7 +422,7 @@ function procSubs(calls) {
   return calls.map((k) => callHelper(k, 'Process'))
 }
 function procGlobal(calls) {
-  return mule(join([baseGlobal, listener, ...calls.map((k) => reqCfg(k, 'Process')), corrSub], 0).replace(/\n(?=<)/g, '\n\n'))
+  return mule(join([baseGlobal, listener, corrSub], 0).replace(/\n(?=<)/g, '\n\n'))
 }
 
 const PROC = {
@@ -677,7 +673,7 @@ function procProject(d) {
     ], errorSub(d.asset, false)),
     'src/main/mule/common.xml': mule(join([logSubs(d.asset), ...procSubs(x.calls)], 0).replace(/\n(?=<sub-flow)/g, '\n\n')),
     'src/main/resources/config.yaml': yaml({
-      http: { port: '"8081"', responseTimeout: '"10000"', maxConnections: '"20"' },
+      http: { port: '"8081"', responseTimeout: '"10000"' },
       retry: { count: '"3"', interval: '"1000"' },
     }),
   }
@@ -687,7 +683,7 @@ function procProject(d) {
 
   const F = 'Project files'
   const c = []
-  c.push(chk(F, 'Create src/main/mule/global.xml with the listener, the configuration properties and one HTTP request configuration for each System API', { in: 'global.xml', has: '<http:request-config' }))
+  c.push(chk(F, 'Create src/main/mule/global.xml with the listener and the configuration properties', { in: 'global.xml', has: '<configuration-properties' }))
   c.push(chk(F, 'Create src/main/mule/error-handling.xml with the error handler named global-error-handler', { in: 'error-handling.xml', has: '<error-handler[^>]*name="global-error-handler"' }))
   c.push(chk(F, `Create src/main/mule/common.xml with the logging, the error response and one call sub-flow for each System API (${x.calls.map((k) => subOf(k, 'Process')).join(', ')})`, { in: 'common.xml', has: all(...x.calls.map((k) => `<sub-flow name="${subOf(k, 'Process')}"`)) }))
   for (const f of Object.keys(x.xml)) {
@@ -698,9 +694,7 @@ function procProject(d) {
   const G = 'Global configuration'
   c.push(chk(G, 'Load config.yaml with a configuration-properties element and set global-error-handler as the default error handler', { in: 'global.xml', has: all('<configuration-properties[^>]*config\\.yaml', '<configuration[^>]*defaultErrorHandler-ref="global-error-handler"') }))
   c.push(chk(G, 'Read the listener port from the property http.port', { in: 'global.xml', has: `<http:listener-config.*?${ph('http.port')}` }))
-  for (const k of x.calls) c.push(chk(G, `Add an HTTP request configuration for the ${CALLS[k].what} whose host and port are the properties ${k}.host and ${k}.port`, { in: 'global.xml', has: `<http:request-config(?:(?!</http:request-config>).)*?${ph(`${k}.host`)}(?:(?!</http:request-config>).)*?${ph(`${k}.port`)}` }))
-  c.push(chk(G, 'Set the response timeout and the maximum connections of the request configurations from the properties http.responseTimeout and http.maxConnections', { in: 'global.xml', has: all(ph('http.responseTimeout'), ph('http.maxConnections')) }))
-  c.push(chk(G, 'Add a reconnection with the count and the frequency from the properties retry.count and retry.interval', { in: 'global.xml', has: all('<reconnection', '<reconnect ', ph('retry.count'), ph('retry.interval')) }))
+  for (const k of x.calls) c.push(chk('Sub-flows', `${subOf(k, 'Process')} calls the ${CALLS[k].what} with http:request at the url from the property ${k}.url, with responseTimeout from http.responseTimeout`, { flow: subOf(k, 'Process'), has: laf('<http:request ', `url="${ph(`${k}.url`)}`, `responseTimeout="${ph('http.responseTimeout')}"`) }))
 
   for (const o of x.ops) c.push(chk(`Flow ${o.name}-impl`, `The flow APIkit generated for ${o.m.toUpperCase()} ${o.path} calls ${o.name}-impl with flow-ref`, { flow: akName(d.asset, o.m, o.path), has: `<flow-ref name="${o.name}-impl"` }))
   x.flowChecks(c)
@@ -717,11 +711,11 @@ function procProject(d) {
   c.push(chk(Fl, 'Every error, even an unknown one (ANY), answers 500 with the body from build-error-response and the correlationId', { in: 'error-handling.xml', has: all(hnd('ANY', 500), '<flow-ref name="build-error-response"') }))
 
   const Pr = 'Properties'
-  c.push(chk(Pr, 'config.yaml sets the response timeout in milliseconds (http.responseTimeout) and the pool size of the requests (http.maxConnections)', { in: 'config.yaml', has: all('responseTimeout: "?\\d+', 'maxConnections: "?\\d+') }))
+  c.push(chk(Pr, 'config.yaml sets the response timeout in milliseconds (http.responseTimeout). The System API addresses are deployment properties and stay out of config.yaml', { in: 'config.yaml', has: 'responseTimeout: "?[0-9]+', not: '[.]url|url:' }))
   c.push(chk(Pr, 'config.yaml sets the retry count and the retry interval (retry.count and retry.interval)', { in: 'config.yaml', has: all('retry:.*?count: "?\\d+', 'retry:.*?interval: "?\\d+') }))
 
   const callers = x.calls.map((k) => CALLS[k].what).join(', ')
-  const brief = `The ${d.title} ${x.what}. It calls ${callers}. You start from the APIkit scaffold. Build the project as a team would: global.xml (listener, configuration properties, one request configuration for each System API), error-handling.xml (one global error handler), common.xml (logging, one call sub-flow for each System API with a retry for reads), and ${Object.keys(x.xml).join(' and ')} with an implementation flow for each operation and ${x.why}. APIkit flows call them with flow-ref. Handle these failures: a System API is down (502), a timeout (504), a 404 passed through, ${x.partial}, and ${x.extra}.`
+  const brief = `The ${d.title} ${x.what}. It calls ${callers}. You start from the APIkit scaffold. Build the project as a team would: global.xml (listener, configuration properties), error-handling.xml (one global error handler), common.xml (logging, one call sub-flow for each System API that calls the url from the property <system>.url, for example customer.url, with a retry for reads), and ${Object.keys(x.xml).join(' and ')} with an implementation flow for each operation and ${x.why}. APIkit flows call them with flow-ref. Handle these failures: a System API is down (502), a timeout (504), a 404 passed through, ${x.partial}, and ${x.extra}.`
   return { brief, checks: c, fixedFiles: files }
 }
 
@@ -770,7 +764,7 @@ function expProject(d) {
   const ops = d.ops
   const files = {
     [`src/main/mule/${d.asset}.xml`]: mainFile(d.asset, ops),
-    'src/main/mule/global.xml': mule(join([baseGlobal, listener, ...d.calls.map((k) => reqCfg(k, 'Experience')), corrSub], 0).replace(/\n(?=<)/g, '\n\n')),
+    'src/main/mule/global.xml': mule(join([baseGlobal, listener, corrSub], 0).replace(/\n(?=<)/g, '\n\n')),
     'src/main/mule/error-handling.xml': errorFile([
       handler('APP:WRONG_AUDIENCE', 401, 'The token is not for this API'),
       handler('APP:INSUFFICIENT_SCOPE', 403, 'insufficient_scope'),
@@ -792,7 +786,7 @@ ${ind(raise("#[not ((attributes.headers.scope default '') contains vars.required
       ], 0).replace(/\n(?=<sub-flow)/g, '\n\n'),
     ),
     'src/main/resources/config.yaml': yaml({
-      http: { port: '"8081"', maxConnections: '"50"' },
+      http: { port: '"8081"' },
       retry: { count: '"2"', interval: '"500"' },
       alert: { tag: 'EAPI-DOWNSTREAM-FAILURE' },
     }),
@@ -803,7 +797,7 @@ ${ind(raise("#[not ((attributes.headers.scope default '') contains vars.required
 
   const F = 'Project files'
   const c = []
-  c.push(chk(F, 'Create src/main/mule/global.xml with the listener, the configuration properties and one HTTP request configuration for each Process API', { in: 'global.xml', has: '<http:request-config' }))
+  c.push(chk(F, 'Create src/main/mule/global.xml with the listener and the configuration properties', { in: 'global.xml', has: '<configuration-properties' }))
   c.push(chk(F, 'Create src/main/mule/error-handling.xml with the error handler named global-error-handler', { in: 'error-handling.xml', has: '<error-handler[^>]*name="global-error-handler"' }))
   c.push(chk(F, 'Create src/main/mule/common.xml with the logging, the error response, check-audience, require-scope and one call sub-flow for each Process API', { in: 'common.xml', has: all('<sub-flow name="check-audience"', '<sub-flow name="require-scope"', ...d.calls.map((k) => `<sub-flow name="${subOf(k, 'Experience')}"`)) }))
   for (const [f, list] of Object.entries(byFile)) c.push(chk(F, `Create src/main/mule/${f} with ${list.map((o) => `${o.name}-impl`).join(' and ')}`, { in: f, has: all(...list.map((o) => `<flow name="${o.name}-impl"`)) }))
@@ -811,8 +805,7 @@ ${ind(raise("#[not ((attributes.headers.scope default '') contains vars.required
   const G = 'Global configuration'
   c.push(chk(G, 'Load config.yaml with a configuration-properties element and set global-error-handler as the default error handler', { in: 'global.xml', has: all('<configuration-properties[^>]*config\\.yaml', '<configuration[^>]*defaultErrorHandler-ref="global-error-handler"') }))
   c.push(chk(G, 'Read the listener port from the property http.port', { in: 'global.xml', has: `<http:listener-config.*?${ph('http.port')}` }))
-  for (const k of d.calls) c.push(chk(G, `Add an HTTP request configuration for the ${CALLS[k].what} whose host and port are the properties ${k}.host and ${k}.port`, { in: 'global.xml', has: `<http:request-config(?:(?!</http:request-config>).)*?${ph(`${k}.host`)}(?:(?!</http:request-config>).)*?${ph(`${k}.port`)}` }))
-  c.push(chk(G, 'Set the response timeout of the request configurations from the property http.timeout and add a reconnection with retry.count and retry.interval', { in: 'global.xml', has: all(ph('http.timeout'), '<reconnection', ph('retry.count'), ph('retry.interval')) }))
+  for (const k of d.calls) c.push(chk('Sub-flows', `${subOf(k, 'Experience')} calls the ${CALLS[k].what} with http:request at the url from the property ${k}.url, with responseTimeout from http.timeout`, { flow: subOf(k, 'Experience'), has: laf('<http:request ', `url="${ph(`${k}.url`)}`, `responseTimeout="${ph('http.timeout')}"`) }))
 
   for (const o of ops) {
     const g = `Flow ${o.name}-impl`
@@ -842,7 +835,7 @@ ${ind(raise("#[not ((attributes.headers.scope default '') contains vars.required
   c.push(chk(Pr, 'config.yaml sets the tag of the alert log (alert.tag)', { in: 'config.yaml', has: 'alert:.*?tag: \\S+' }))
 
   const reads = ops.filter((o) => o.scope === 'read').map((o) => `${o.m.toUpperCase()} ${o.path}`).join(', ')
-  const brief = `The ${d.title} is made for ${d.consumer} and calls Process APIs only (${d.calls.map((k) => CALLS[k].what).join(', ')}). You start from the APIkit scaffold. Build the project as a team would: global.xml (listener, configuration properties, one HTTP request configuration for each Process API), error-handling.xml (one global error handler), common.xml (logging, check-audience against jwt.audience, require-scope, one call sub-flow for each Process API), and ${Object.keys(byFile).join(', ')} with an implementation flow for each operation. Reads need scope.read and ${w.m.toUpperCase()} ${w.path} needs scope.write. Handle these failures: missing scope (403), wrong audience (401), a Process API failing (friendly 502 and an error log for the alert).`
+  const brief = `The ${d.title} is made for ${d.consumer} and calls Process APIs only (${d.calls.map((k) => CALLS[k].what).join(', ')}). You start from the APIkit scaffold. Build the project as a team would: global.xml (listener, configuration properties), error-handling.xml (one global error handler), common.xml (logging, check-audience against jwt.audience, require-scope, one call sub-flow for each Process API that calls the url from the property <process>.url, for example customer360.url), and ${Object.keys(byFile).join(', ')} with an implementation flow for each operation. Reads need scope.read and ${w.m.toUpperCase()} ${w.path} needs scope.write. Handle these failures: missing scope (403), wrong audience (401), a Process API failing (friendly 502 and an error log for the alert).`
   return { brief, checks: c, fixedFiles: files }
 }
 

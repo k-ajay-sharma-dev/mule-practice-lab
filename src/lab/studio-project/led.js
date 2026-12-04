@@ -348,16 +348,9 @@ const INVENTORY = (() => {
 
 const PROCESS = (() => {
   const name = 'order-fulfilment-process-api'
-  const sapiReq = (cfg, method, path, body) => `<http:request config-ref="${cfg}" method="${method}" path="${path}">${body ? `\n      <http:body>${body}</http:body>` : ''}
+  const sapiReq = (key, method, path, body) => `<http:request method="${method}" url="@{${key}.url}${path}" responseTimeout="@{sapi.responseTimeout}">${body ? `\n      <http:body>${body}</http:body>` : ''}
       <http:headers>#[{ 'client_id': p('sapi.client_id'), 'client_secret': p('secure::sapi.client_secret'), 'x-correlation-id': correlationId }]</http:headers>
     </http:request>`
-  const reqConfig = (n, prop) => `<http:request-config name="${n}" basePath="/api" responseTimeout="@{sapi.responseTimeout}">
-    <http:request-connection protocol="HTTP" host="@{${prop}.host}" port="@{${prop}.port}">
-      <reconnection>
-        <reconnect frequency="@{sapi.reconnect.frequency}" count="@{sapi.reconnect.count}"/>
-      </reconnection>
-    </http:request-connection>
-  </http:request-config>`
   const files = {
     [`src/main/mule/${name}.xml`]: mainFile({
       name,
@@ -370,12 +363,6 @@ const PROCESS = (() => {
     'src/main/mule/global.xml': mule(['http', 'secure-properties', 'anypoint-mq'], `
   ${propsConfig}
   ${listener}
-
-  ${reqConfig('Customers_Config', 'customers')}
-
-  ${reqConfig('Orders_Config', 'orders')}
-
-  ${reqConfig('Inventory_Config', 'inventory')}
 
   <anypoint-mq:config name="Anypoint_MQ_Config">
     <anypoint-mq:connection url="@{mq.url}" clientId="@{mq.clientId}" clientSecret="@{secure::mq.clientSecret}"/>
@@ -465,19 +452,19 @@ const PROCESS = (() => {
   </sub-flow>
 
   <sub-flow name="call-orders-sapi">
-    ${sapiReq('Orders_Config', 'GET', "#['/orders/' ++ vars.orderId]")}
+    ${sapiReq('orders', 'GET', '/orders/#[vars.orderId]')}
   </sub-flow>
 
   <sub-flow name="call-customers-sapi">
-    ${sapiReq('Customers_Config', 'GET', "#['/customers/' ++ vars.customerId]")}
+    ${sapiReq('customers', 'GET', '/customers/#[vars.customerId]')}
   </sub-flow>
 
   <sub-flow name="call-inventory-sapi">
-    ${sapiReq('Inventory_Config', 'GET', "#['/inventory/' ++ vars.sku]")}
+    ${sapiReq('inventory', 'GET', '/inventory/#[vars.sku]')}
   </sub-flow>
 
   <sub-flow name="create-order-in-sapi">
-    ${sapiReq('Orders_Config', 'POST', '/orders', '#[output application/json --- vars.order]')}
+    ${sapiReq('orders', 'POST', '/orders', '#[output application/json --- vars.order]')}
   </sub-flow>
 `),
     'src/main/mule/error-handling.xml': errorFile([
@@ -493,21 +480,9 @@ const PROCESS = (() => {
     ]),
     'src/main/resources/config.yaml': `http:
   port: "8081"
-customers:
-  host: "localhost"
-  port: "8082"
-orders:
-  host: "localhost"
-  port: "8083"
-inventory:
-  host: "localhost"
-  port: "8084"
 sapi:
   client_id: "order-fulfilment-papi"
   responseTimeout: "5000"
-  reconnect:
-    frequency: "2000"
-    count: "3"
 mq:
   url: "https://mq-eu-central-1.anypoint.mulesoft.com/api/v1"
   clientId: "local-client"
@@ -518,10 +493,10 @@ events:
 `,
     'src/main/resources/secure.yaml': SECURE_YAML(`sapi:\n  client_secret: "![c2VjcmV0LXBsYWNlaG9sZGVy]"\nmq:\n  clientSecret: "![c2VjcmV0LXBsYWNlaG9sZGVy]"`),
   }
-  const sapi = (flow, what) =>
-    chk('Sub-flows', `Sub-flow ${flow} calls the ${what} System API with http:request and sends the headers client_id from sapi.client_id and client_secret from secure::sapi.client_secret`, {
+  const sapi = (flow, what, key) =>
+    chk('Sub-flows', `Sub-flow ${flow} calls the ${what} System API with http:request, the url from the property ${key}.url and responseTimeout from sapi.responseTimeout, and sends the headers client_id from sapi.client_id and client_secret from secure::sapi.client_secret`, {
       flow,
-      has: all(String.raw`<http:request\s`, String.raw`client_id.*?p\(\s*['"]sapi\.client_id['"]\s*\)`, String.raw`client_secret.*?p\(\s*['"]secure::sapi\.client_secret['"]\s*\)`),
+      has: all(String.raw`<http:request\s`, String.raw`url="\$\{${key}\.url\}`, String.raw`responseTimeout="\$\{sapi\.responseTimeout\}"`, String.raw`client_id.*?p\(\s*['"]sapi\.client_id['"]\s*\)`, String.raw`client_secret.*?p\(\s*['"]secure::sapi\.client_secret['"]\s*\)`),
     })
   const F = 'Failure scenarios'
   return {
@@ -533,9 +508,6 @@ events:
       chk('Project files', 'Create sapi-clients.xml with the sub-flows call-orders-sapi, call-customers-sapi, call-inventory-sapi, create-order-in-sapi and log-request', { in: 'sapi-clients.xml', has: allf(...['call-orders-sapi', 'call-customers-sapi', 'call-inventory-sapi', 'create-order-in-sapi', 'log-request'].map((n) => String.raw`<sub-flow\s+name="${n}"`)) }),
 
       chk('Global configuration', 'global.xml loads config.yaml with configuration-properties, reads secure.yaml with secure-properties:config and sets defaultErrorHandler-ref to global-error-handler', { in: 'global.xml', has: allf(String.raw`<configuration-properties\s[^>]*config\.yaml`, String.raw`<secure-properties:config`, String.raw`defaultErrorHandler-ref="global-error-handler"`) }),
-      chk('Global configuration', 'global.xml has one http:request-config for each System API, with the host and port from customers.host and customers.port, orders.host and orders.port, inventory.host and inventory.port', { in: 'global.xml', has: allf(...['customers', 'orders', 'inventory'].flatMap((k) => [String.raw`\$\{${k}\.host\}`, String.raw`\$\{${k}\.port\}`])) }),
-      chk('Global configuration', 'The request configs set responseTimeout from sapi.responseTimeout', { in: 'global.xml', has: String.raw`<http:request-config[^>]*responseTimeout="\$\{sapi\.responseTimeout\}"` }),
-      chk('Global configuration', 'The request connections reconnect with a frequency and count from sapi.reconnect.frequency and sapi.reconnect.count', { in: 'global.xml', has: String.raw`<reconnect\s[^>]*\$\{sapi\.reconnect\.(?:frequency|count)\}` }),
       chk('Global configuration', 'global.xml has the Anypoint MQ config with the url from mq.url and the secret from secure::mq.clientSecret', { in: 'global.xml', has: allf(String.raw`<anypoint-mq:config`, String.raw`\$\{mq\.url\}`, String.raw`\$\{secure::mq\.clientSecret\}`) }),
 
       chk('Flow get-order-status-flow', 'get-order-status-flow reads the order first with flow-ref call-orders-sapi and keeps it in the variable order', { flow: 'get-order-status-flow', has: String.raw`flow-ref\s+name="call-orders-sapi".*?variableName="order"` }),
@@ -544,9 +516,9 @@ events:
       chk('Flow create-order-flow', 'create-order-flow checks the customer with call-customers-sapi, loops over the items with foreach to check the stock, then calls create-order-in-sapi', { flow: 'create-order-flow', has: String.raw`call-customers-sapi.*?<foreach.*?call-inventory-sapi.*?create-order-in-sapi` }),
       chk('Flow create-order-flow', 'create-order-flow ends with flow-ref publish-order-event and answers 201 (httpStatus)', { flow: 'create-order-flow', has: String.raw`publish-order-event.*?httpStatus.*?201` }),
 
-      sapi('call-orders-sapi', 'Orders'),
-      sapi('call-customers-sapi', 'Customers'),
-      sapi('call-inventory-sapi', 'Inventory'),
+      sapi('call-orders-sapi', 'Orders', 'orders'),
+      sapi('call-customers-sapi', 'Customers', 'customers'),
+      sapi('call-inventory-sapi', 'Inventory', 'inventory'),
       chk('Sub-flows', 'Sub-flow publish-order-event publishes to the queue from events.queue with anypoint-mq:publish', { flow: 'publish-order-event', has: String.raw`<anypoint-mq:publish[^>]*\$\{events\.queue\}` }),
       chk('Sub-flows', 'Sub-flow log-request logs the correlationId', { flow: 'log-request', has: LOGS_ID }),
 
@@ -560,8 +532,7 @@ events:
       chk(F, 'Queue down: publish-order-event retries with until-successful (maxRetries from events.maxRetries) and on MULE:RETRY_EXHAUSTED logs an ERROR and continues', { flow: 'publish-order-event', has: all(String.raw`<until-successful[^>]*\$\{events\.maxRetries\}`, String.raw`on-error-continue[^>]*MULE:RETRY_EXHAUSTED`, String.raw`level="ERROR"`) }),
       chk(F, 'Bad body: APP:BAD_REQUEST raised by create-order-flow answers 400', { flow: 'create-order-flow', has: String.raw`raise-error[^>]*APP:BAD_REQUEST` }),
 
-      chk('Properties', 'config.yaml sets the host and the port of customers, orders and inventory', { in: 'config.yaml', has: allf(String.raw`customers:\s*host:`, String.raw`orders:\s*host:`, String.raw`inventory:\s*host:`) }),
-      chk('Properties', 'config.yaml sets sapi.responseTimeout and sapi.reconnect (frequency, count)', { in: 'config.yaml', has: allf(String.raw`responseTimeout:`, String.raw`reconnect:`, String.raw`frequency:`) }),
+      chk('Properties', 'config.yaml sets sapi.responseTimeout. The System API addresses customers.url, orders.url and inventory.url are deployment properties and stay out of config.yaml', { in: 'config.yaml', has: String.raw`responseTimeout:`, not: String.raw`(?:customers|orders|inventory)\s*:\s*(?:url|host|port)` }),
       chk('Properties', 'config.yaml sets events.queue, events.maxRetries and events.retryWait', { in: 'config.yaml', has: allf(String.raw`queue:`, String.raw`maxRetries:`, String.raw`retryWait:`) }),
     ],
     fixedFiles: files,
@@ -572,7 +543,7 @@ events:
 
 const EXPERIENCE = (() => {
   const name = 'partner-orders-experience-api'
-  const call = (method, path, body) => `<http:request config-ref="Process_Config" method="${method}" path="${path}">${body ? `\n      <http:body>${body}</http:body>` : ''}
+  const call = (method, path, body) => `<http:request method="${method}" url="@{papi.url}${path}" responseTimeout="@{process.responseTimeout}">${body ? `\n      <http:body>${body}</http:body>` : ''}
       <http:headers>#[{ 'client_id': p('papi.client_id'), 'client_secret': p('secure::papi.client_secret'), 'x-correlation-id': correlationId }]</http:headers>
     </http:request>`
   const files = {
@@ -587,14 +558,6 @@ const EXPERIENCE = (() => {
     'src/main/mule/global.xml': mule(['http', 'secure-properties'], `
   ${propsConfig}
   ${listener}
-
-  <http:request-config name="Process_Config" basePath="/api" responseTimeout="@{process.responseTimeout}">
-    <http:request-connection protocol="HTTP" host="@{process.host}" port="@{process.port}">
-      <reconnection>
-        <reconnect frequency="@{process.reconnect.frequency}" count="@{process.reconnect.count}"/>
-      </reconnection>
-    </http:request-connection>
-  </http:request-config>
 `),
     'src/main/mule/partner-orders.xml': mule(['ee', 'http'], `
   <flow name="get-partner-order-flow">
@@ -602,7 +565,7 @@ const EXPERIENCE = (() => {
     <set-variable variableName="requiredScope" value="#[p('scope.read')]"/>
     <flow-ref name="check-partner-access"/>
     <set-variable variableName="orderId" value="#[attributes.uriParams.orderId]"/>
-    ${call('GET', "#['/orders/' ++ vars.orderId ++ '/status']")}
+    ${call('GET', '/orders/#[vars.orderId]/status')}
     <flow-ref name="shape-partner-order"/>
   </flow>
 
@@ -656,12 +619,7 @@ const EXPERIENCE = (() => {
     'src/main/resources/config.yaml': `http:
   port: "8081"
 process:
-  host: "localhost"
-  port: "8082"
   responseTimeout: "8000"
-  reconnect:
-    frequency: "2000"
-    count: "3"
 papi:
   client_id: "partner-orders-eapi"
 partners:
@@ -682,11 +640,8 @@ scope:
       chk('Project files', 'Create error-handling.xml with the error-handler global-error-handler', { in: 'error-handling.xml', has: String.raw`<error-handler\s+name="global-error-handler"` }),
 
       chk('Global configuration', 'global.xml loads config.yaml with configuration-properties, reads secure.yaml with secure-properties:config and sets defaultErrorHandler-ref to global-error-handler', { in: 'global.xml', has: allf(String.raw`<configuration-properties\s[^>]*config\.yaml`, String.raw`<secure-properties:config`, String.raw`defaultErrorHandler-ref="global-error-handler"`) }),
-      chk('Global configuration', 'global.xml has an http:request-config for the Process API with host and port from process.host and process.port and responseTimeout from process.responseTimeout', { in: 'global.xml', has: allf(String.raw`<http:request-config[^>]*responseTimeout="\$\{process\.responseTimeout\}"`, String.raw`\$\{process\.host\}`, String.raw`\$\{process\.port\}`) }),
-      chk('Global configuration', 'The request connection reconnects with a frequency and count from process.reconnect.frequency and process.reconnect.count', { in: 'global.xml', has: String.raw`<reconnect\s[^>]*\$\{process\.reconnect\.(?:frequency|count)\}` }),
-
       chk('Flow get-partner-order-flow', 'get-partner-order-flow sets the variable requiredScope from the property scope.read and calls check-partner-access before it calls the Process API', { flow: 'get-partner-order-flow', has: String.raw`requiredScope.*?scope\.read.*?flow-ref\s+name="check-partner-access".*?<http:request` }),
-      chk('Flow get-partner-order-flow', 'get-partner-order-flow calls the Process API with http:request and sends the headers client_id from papi.client_id and client_secret from secure::papi.client_secret', { flow: 'get-partner-order-flow', has: all(String.raw`<http:request\s`, String.raw`client_id.*?p\(\s*['"]papi\.client_id['"]\s*\)`, String.raw`client_secret.*?p\(\s*['"]secure::papi\.client_secret['"]\s*\)`) }),
+      chk('Flow get-partner-order-flow', 'get-partner-order-flow calls the Process API with http:request, the url from the property papi.url and responseTimeout from process.responseTimeout, and sends the headers client_id from papi.client_id and client_secret from secure::papi.client_secret', { flow: 'get-partner-order-flow', has: all(String.raw`<http:request\s`, String.raw`url="\$\{papi\.url\}`, String.raw`responseTimeout="\$\{process\.responseTimeout\}"`, String.raw`client_id.*?p\(\s*['"]papi\.client_id['"]\s*\)`, String.raw`client_secret.*?p\(\s*['"]secure::papi\.client_secret['"]\s*\)`) }),
       chk('Flow get-partner-order-flow', 'get-partner-order-flow ends with flow-ref shape-partner-order', { flow: 'get-partner-order-flow', has: String.raw`<http:request.*?flow-ref\s+name="shape-partner-order"` }),
       chk('Flow create-partner-order-flow', 'create-partner-order-flow needs the scope from scope.write, validates customerId and items, then posts to the Process API', { flow: 'create-partner-order-flow', has: String.raw`scope\.write.*?check-partner-access.*?raise-error[^>]*APP:BAD_REQUEST.*?<http:request[^>]*POST` }),
 
@@ -705,7 +660,7 @@ scope:
       chk(F, 'Bad body: APP:BAD_REQUEST answers 400', { has: eh('APP:BAD_REQUEST', '400') }),
       chk(F, 'Every failure is logged by log-failure with the correlationId, and build-error-response returns code, message and correlationId', { in: 'error-handling.xml', has: String.raw`<sub-flow\s+name="log-failure"(?:(?!</sub-flow>).)*?correlationId.*?<sub-flow\s+name="build-error-response"(?:(?!</sub-flow>).)*?correlationId` }),
 
-      chk('Properties', 'config.yaml sets process.host, process.port, process.responseTimeout and process.reconnect (frequency, count)', { in: 'config.yaml', has: allf(String.raw`process:\s*host:`, String.raw`responseTimeout:`, String.raw`reconnect:`) }),
+      chk('Properties', 'config.yaml sets process.responseTimeout, and holds no address of the Process API: papi.url is a deployment property, set in Runtime Manager', { in: 'config.yaml', has: String.raw`responseTimeout:`, not: String.raw`papi\s*:\s*url` }),
       chk('Properties', 'config.yaml sets papi.client_id and the list partners.allowed', { in: 'config.yaml', has: allf(String.raw`client_id:`, String.raw`allowed:`) }),
       chk('Properties', 'config.yaml sets the scopes scope.read and scope.write', { in: 'config.yaml', has: allf(String.raw`scope:`, String.raw`read:`, String.raw`write:`) }),
     ],
