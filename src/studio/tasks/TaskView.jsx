@@ -21,7 +21,7 @@ export default function TaskView() {
 }
 
 function TaskBody({ problem }) {
-  const { state, designOf, setFile, openFile, startTask, closeTask } = useStudio()
+  const { state, designOf, setFile, openFile, startTask, closeTask, setBottom } = useStudio()
   const entry = useEntry(problem.id)
   const checks = useMemo(() => designChecks(problem), [problem])
   const [live, setLive] = useState({ design: { flows: [] }, results: [] })
@@ -124,6 +124,7 @@ function TaskBody({ problem }) {
           <span key={t} className="tk-tag">{t}</span>
         ))}
         <span className="tk-spacer" />
+        <button className="tk-link" onClick={() => setBottom('properties')}>Hide task</button>
         <button className="tk-link" onClick={closeTask}>Close task</button>
       </div>
       <div className="tk-cols">

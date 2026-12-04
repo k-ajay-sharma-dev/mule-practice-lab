@@ -69,10 +69,10 @@ export default function BottomViews() {
         }]
       : []),
     ...(debug || state.session ? [{ id: 'debugger', label: 'Mule Debugger', icon: <UiIcon name="debug" size={16} /> }] : []),
-    ...(host?.task ? [{ id: 'labtask', label: 'Task', icon: <TaskIcon size={16} /> }] : []),
+    ...(host?.task ? [{ id: 'labtask', label: 'Anypoint Task', icon: <TaskIcon size={16} /> }] : []),
     ...(state.failure ? [{ id: 'failure', label: 'Failure', icon: <TaskIcon size={16} /> }] : []),
     ...(state.munit ? [{ id: 'munit', label: 'MUnit', icon: <UiIcon name="run" size={16} /> }] : []),
-    ...(state.task ? [{ id: 'task', label: 'Task', icon: <TaskIcon size={16} /> }] : []),
+    ...(state.task ? [{ id: 'task', label: 'Anypoint Task', icon: <TaskIcon size={16} /> }] : []),
   ]
   const current = tabs.some((t) => t.id === state.bottom) ? state.bottom : 'properties'
   // errors that arrived while the Problems view was not in front are flagged on its tab until it is opened

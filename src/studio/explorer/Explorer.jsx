@@ -1,6 +1,7 @@
 // Package Explorer view of Studio: the project tree, with the context menu of Studio.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useStudio } from '../store.js'
+import { useHost } from '../host.js'
 import { FileIcon, UiIcon } from '../icons/StudioIcons.jsx'
 import { nameProblem } from '../chrome/actions.js'
 import { MINIMAL_MULE, PROJECT_KEY, allKeys, ancestorKeys, baseName, buildTree, dirName, filterTree, flatten } from './tree.js'
@@ -10,7 +11,8 @@ const startExpanded = () =>
   new Set([PROJECT_KEY, 'd:src/main/mule', 'd:src/main/resources', 'd:src/test/munit', 'd:src/test/resources'])
 
 export default function Explorer() {
-  const { state, openFile, setFile, deleteFile, renameFile, log } = useStudio()
+  const { state, openFile, setFile, deleteFile, renameFile, log, setBottom } = useStudio()
+  const host = useHost()
   const [expanded, setExpanded] = useState(startExpanded)
   const [sel, setSel] = useState(null)
   const [extra, setExtra] = useState([])
@@ -331,6 +333,12 @@ export default function Explorer() {
           <UiIcon name="refresh" size={14} />
         </button>
       </div>
+      {(state.task || host?.task) && (
+        <button type="button" className="st-ex-task" onClick={() => setBottom(state.task ? 'task' : 'labtask')}>
+          <span className="st-ex-task-icon"><UiIcon name="check" size={14} /></span>
+          <span>Anypoint Task</span>
+        </button>
+      )}
       {filter !== null && (
         <div className="st-ex-filter">
           <input

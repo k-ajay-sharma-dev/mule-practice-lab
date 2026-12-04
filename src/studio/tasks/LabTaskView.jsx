@@ -8,7 +8,7 @@ import './task.css'
 // are the requirements; each is ticked when the project has it. When all are ticked the host (the lab) is told.
 export default function LabTaskView() {
   const host = useHost()
-  const { state, designOf, setFile, openFile } = useStudio()
+  const { state, designOf, setFile, openFile, setBottom } = useStudio()
   const [shown, setShown] = useState(false)
   const task = host?.task
   const requirements = useMemo(() => {
@@ -52,6 +52,7 @@ export default function LabTaskView() {
         <b className="tk-title">{task.build ? 'Build the project' : fix ? 'Find the cause and fix the flow' : 'Build the integration flow'}</b>
         <span className="tk-tag">{state.project.name}</span>
         <span className="tk-spacer" />
+        <button className="tk-link" onClick={() => setBottom('properties')}>Hide task</button>
         <button className="tk-link" onClick={showModel} disabled={shown}>{shown ? 'Model answer is open' : 'Show the model answer'}</button>
       </div>
       <div className="tk-cols">
