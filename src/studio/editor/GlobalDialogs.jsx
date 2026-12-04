@@ -89,7 +89,7 @@ export function ChooseTypeDialog({ onClose, onChoose }) {
 }
 
 // `flows`: the names of the flows of the file; a field with choice 'flows' is picked from them, not typed
-export function FormDialog({ type, initial, names, flows = [], onOk, onClose }) {
+export function FormDialog({ type, initial, names, flows = [], submitError = '', onOk, onClose }) {
   const [values, setValues] = useState(() => ({ ...defaultsOf(type), ...(initial ?? {}) }))
   const [touched, setTouched] = useState({})
   const [tested, setTested] = useState(null) // null | { ok, text }
@@ -179,12 +179,12 @@ export function FormDialog({ type, initial, names, flows = [], onOk, onClose }) 
           {tested && <span className={tested.ok ? 'st-xml-testok' : 'st-xml-testbad'}>{tested.text}</span>}
         </div>
       )}
-      <div className="st-xml-error-line">{error}</div>
+      <div className="st-xml-error-line">{error || submitError}</div>
     </Modal>
   )
 }
 
-export function RawDialog({ xml, onOk, onClose }) {
+export function RawDialog({ xml, submitError = '', onOk, onClose }) {
   const [text, setText] = useState(xml)
   let error = ''
   try {
@@ -196,7 +196,7 @@ export function RawDialog({ xml, onOk, onClose }) {
     <Modal title="Global Element Properties" onClose={onClose} onOk={() => !error && onOk(text.trim())} okDisabled={!!error} width={560}>
       <div className="st-xml-hint">Studio has no form for this element here. Edit its XML.</div>
       <textarea className="st-xml-input st-xml-raw" value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} rows={10} />
-      <div className="st-xml-error-line">{error}</div>
+      <div className="st-xml-error-line">{error || submitError}</div>
     </Modal>
   )
 }

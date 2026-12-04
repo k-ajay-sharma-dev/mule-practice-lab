@@ -137,16 +137,22 @@ const indentLines = (xml, pad) => xml.split('\n').map((l) => (l ? pad + l : l)).
 // Put a new global element before the first flow (or before </mule>). prefixes are the namespaces it needs.
 export function insertGlobal(text, xml, prefixes = []) {
   const withNs = ensureNamespaces(text, ['doc', ...prefixes])
-  const { items, mule } = scanTop(withNs)
-  if (mule.closeStart < 0) throw new Error('The file has no <mule> root element.')
+  let base = withNs
+  let { items, mule } = scanTop(base)
+  if (mule.openStart < 0) throw new Error('The file has no <mule> root element.')
+  if (mule.closeStart < 0) {
+    if (!/\/\s*>$/.test(base.slice(mule.openStart, mule.openEnd))) throw new Error('The file has no <mule> root element.')
+    base = base.slice(0, mule.openEnd - 2).replace(/[ \t]+$/, '') + '>\n</mule>' + base.slice(mule.openEnd)
+    ;({ items, mule } = scanTop(base))
+  }
   const firstFlow = items.find((it) => isFlow(it.name))
-  const pad = firstFlow ? indentOf(withNs, firstFlow.start) : '    '
+  const pad = firstFlow ? indentOf(base, firstFlow.start) : '    '
   const at = firstFlow ? firstFlow.start : mule.closeStart
-  const insertAt = onlySpaceBefore(withNs, at) ? lineStart(withNs, at) : at
+  const insertAt = onlySpaceBefore(base, at) ? lineStart(base, at) : at
   const block = indentLines(xml, pad) + '\n'
-  const lead = onlySpaceBefore(withNs, at) ? '' : '\n'
+  const lead = onlySpaceBefore(base, at) ? '' : '\n'
   const gap = firstFlow ? '\n' : ''
-  return withNs.slice(0, insertAt) + lead + block + gap + withNs.slice(insertAt)
+  return base.slice(0, insertAt) + lead + block + gap + base.slice(insertAt)
 }
 
 // Replace the global element number index (in the order of globalsOf) with new XML.

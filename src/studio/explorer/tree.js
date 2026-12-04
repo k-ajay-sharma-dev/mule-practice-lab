@@ -128,4 +128,4 @@ export function ancestorKeys(path) {
 
 export const dirName = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')
 export const baseName = (p) => p.slice(p.lastIndexOf('/') + 1)
-export const MINIMAL_MULE = '<?xml version="1.0" encoding="UTF-8"?>\n<mule xmlns="http://www.mulesoft.org/schema/mule/core"/>\n'
+export const MINIMAL_MULE = '<?xml version="1.0" encoding="UTF-8"?>\n<mule xmlns="http://www.mulesoft.org/schema/mule/core">\n</mule>\n'

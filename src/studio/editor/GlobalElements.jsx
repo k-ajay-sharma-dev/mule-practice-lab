@@ -47,6 +47,7 @@ export default function GlobalElements({ path }) {
       done()
     } catch (e) {
       log('ERROR', e.message)
+      setDialog((cur) => (cur ? { ...cur, error: e.message } : cur))
     }
   }
   const submitRaw = (d, xml) => {
@@ -55,6 +56,7 @@ export default function GlobalElements({ path }) {
       done()
     } catch (e) {
       log('ERROR', e.message)
+      setDialog((cur) => (cur ? { ...cur, error: e.message } : cur))
     }
   }
   const confirmDelete = (d) => {
@@ -127,9 +129,9 @@ export default function GlobalElements({ path }) {
 
       {dialog?.kind === 'choose' && <ChooseTypeDialog onClose={done} onChoose={create} />}
       {dialog?.kind === 'form' && (
-        <FormDialog type={dialog.type} initial={dialog.initial} names={namesExcept(dialog.index)} flows={flowNames} onClose={done} onOk={(v) => submitForm(dialog, v)} />
+        <FormDialog type={dialog.type} initial={dialog.initial} names={namesExcept(dialog.index)} flows={flowNames} submitError={dialog.error} onClose={done} onOk={(v) => submitForm(dialog, v)} />
       )}
-      {dialog?.kind === 'raw' && <RawDialog xml={dialog.xml} onClose={done} onOk={(xml) => submitRaw(dialog, xml)} />}
+      {dialog?.kind === 'raw' && <RawDialog xml={dialog.xml} submitError={dialog.error} onClose={done} onOk={(xml) => submitRaw(dialog, xml)} />}
       {dialog?.kind === 'delete' && (
         <ConfirmDialog
           title="Delete Global Element"

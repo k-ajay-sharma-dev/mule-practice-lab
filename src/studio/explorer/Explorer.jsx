@@ -1,5 +1,5 @@
 // Package Explorer view of Studio: the project tree, with the context menu of Studio.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useStudio } from '../store.js'
 import { FileIcon, UiIcon } from '../icons/StudioIcons.jsx'
 import { nameProblem } from '../chrome/actions.js'
@@ -47,9 +47,11 @@ export default function Explorer() {
     const close = () => setMenu(null)
     window.addEventListener('mousedown', close)
     window.addEventListener('blur', close)
+    window.addEventListener('scroll', close, true)
     return () => {
       window.removeEventListener('mousedown', close)
       window.removeEventListener('blur', close)
+      window.removeEventListener('scroll', close, true)
     }
   }, [menu])
 
@@ -268,8 +270,7 @@ export default function Explorer() {
   const showMenu = (e, n) => {
     e.preventDefault()
     setSel(n.key)
-    const r = treeRef.current.getBoundingClientRect()
-    setMenu({ node: n, x: Math.max(0, Math.min(e.clientX - r.left, r.width - 190)), y: Math.max(0, Math.min(e.clientY - r.top, r.height - 300)) })
+    setMenu({ node: n, x: e.clientX, y: e.clientY })
   }
 
   const act = (fn) => () => {
@@ -446,6 +447,7 @@ export default function Explorer() {
         })}
         {menu && (
           <Menu
+            key={`${menu.node.key}-${menu.x}-${menu.y}`}
             menu={menu}
             act={act}
             canPaste={!!clip}
@@ -535,6 +537,33 @@ function Menu({ menu, act, ops, canPaste, canEdit }) {
   const mule = canNew && /^src\/(main\/mule|test\/munit)(\/|$)/.test(base)
   const editable = canEdit(n)
   const [sub, setSub] = useState(false)
+  const [pos, setPos] = useState({ x: menu.x, y: menu.y })
+  const [flipSub, setFlipSub] = useState(false)
+  const menuRef = useRef(null)
+  const subRef = useRef(null)
+
+  useLayoutEffect(() => {
+    const el = menuRef.current
+    if (!el) return
+    const r = el.getBoundingClientRect()
+    const pad = 4
+    setPos({
+      x: Math.max(pad, Math.min(menu.x, window.innerWidth - r.width - pad)),
+      y: Math.max(pad, Math.min(menu.y, window.innerHeight - r.height - pad)),
+    })
+  }, [menu])
+
+  useLayoutEffect(() => {
+    if (!sub) {
+      setFlipSub(false)
+      return
+    }
+    if (!subRef.current || !menuRef.current) return
+    const sr = subRef.current.getBoundingClientRect()
+    const mr = menuRef.current.getBoundingClientRect()
+    if (sr.right > window.innerWidth - 4 && mr.left - sr.width >= 4) setFlipSub(true)
+  }, [sub])
+
   const item = (label, key, on, fn) => (
     <li className={'st-ex-mi' + (on ? '' : ' off')} onClick={on ? act(fn) : undefined}>
       <span>{label}</span>
@@ -542,12 +571,20 @@ function Menu({ menu, act, ops, canPaste, canEdit }) {
     </li>
   )
   return (
-    <ul className="st-ex-menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()} role="menu">
-      <li className={'st-ex-mi' + (canNew ? '' : ' off')} onMouseEnter={() => setSub(true)} onMouseLeave={() => setSub(false)}>
+    <ul ref={menuRef} className="st-ex-menu" style={{ left: pos.x, top: pos.y }} onMouseDown={(e) => e.stopPropagation()} role="menu">
+      <li
+        className={'st-ex-mi' + (canNew ? '' : ' off')}
+        onMouseEnter={() => canNew && setSub(true)}
+        onMouseLeave={() => setSub(false)}
+        onClick={(e) => {
+          e.stopPropagation()
+          if (canNew) setSub(true)
+        }}
+      >
         <span>New</span>
         <span className="st-ex-arrow">&#9656;</span>
         {canNew && sub && (
-          <ul className="st-ex-menu st-ex-sub" role="menu">
+          <ul ref={subRef} className={'st-ex-menu st-ex-sub' + (flipSub ? ' flip-left' : '')} role="menu">
             {mule && <li className="st-ex-mi" onClick={act(() => ops.askNew(base, true, false))}>Mule Configuration File</li>}
             <li className="st-ex-mi" onClick={act(() => ops.askNew(base, false, true))}>Folder</li>
             <li className="st-ex-mi" onClick={act(() => ops.askNew(base, false, false))}>File</li>

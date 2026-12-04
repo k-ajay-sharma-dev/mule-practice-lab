@@ -13,8 +13,9 @@
 .st-ex-chev { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 18px; flex: none; color: var(--st-muted); }
 .st-ex-icon { display: inline-flex; width: 16px; margin: 0 4px 0 1px; flex: none; }
 .st-ex-label { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 3ch; }
-.st-ex-menu { position: absolute; z-index: 20; min-width: 180px; margin: 0; padding: 3px 0; list-style: none; background: var(--st-panel); border: 1px solid var(--st-border); box-shadow: 2px 3px 8px rgba(0, 0, 0, 0.25); }
-.st-ex-sub { left: 100%; top: -4px; min-width: 190px; }
+.st-ex-menu { position: fixed; z-index: 1000; min-width: 180px; margin: 0; padding: 3px 0; list-style: none; background: var(--st-panel); border: 1px solid var(--st-border); box-shadow: 2px 3px 8px rgba(0, 0, 0, 0.25); }
+.st-ex-sub { position: absolute; left: 100%; top: -4px; min-width: 190px; }
+.st-ex-sub.flip-left { left: auto; right: 100%; }
 .st-ex-mi { position: relative; display: flex; justify-content: space-between; gap: 18px; padding: 3px 14px; cursor: default; white-space: nowrap; }
 .st-ex-mi:hover { background: var(--st-select); color: var(--st-select-text); }
 .st-ex-mi.off { color: var(--st-muted); pointer-events: none; }

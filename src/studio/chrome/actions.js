@@ -116,7 +116,7 @@ export function useActions() {
       window.alert(`${file} already exists.`)
       return
     }
-    s.setFile(file, '<?xml version="1.0" encoding="UTF-8"?>\n<mule/>\n')
+    s.setFile(file, '<?xml version="1.0" encoding="UTF-8"?>\n<mule xmlns="http://www.mulesoft.org/schema/mule/core">\n</mule>\n')
     s.openFile(file)
   }
   const pathTaken = (path) => path in state.project.files || Object.keys(state.project.files).some((f) => f.startsWith(path + '/'))
