@@ -37,8 +37,8 @@ function Screen({ embedded }) {
   const host = useHost()
   return (
     <div className={`st-root st-${state.theme}${embedded ? ' st-embedded' : ''}`} data-perspective={state.perspective}>
-      {!host && !embedded && <FailureFromUrl />}
-      <TitleBar embedded={embedded} />
+      {!host && <FailureFromUrl />}
+      <TitleBar />
       <MenuBar />
       <Toolbar />
       <div className="st-body" data-explorer={state.explorer} data-palette={state.palette}>
