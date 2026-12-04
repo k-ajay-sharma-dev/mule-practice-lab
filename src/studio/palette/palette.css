@@ -28,3 +28,10 @@
 .st-pal-mi:hover { background: var(--st-select); color: var(--st-select-text); }
 .st-pal-mod { color: #b08a3e; }
 .st-pal-title, .st-ex-title { border-top: 2px solid #4aa3df; }
+
+/* docked in the bottom views: the names run in columns */
+.st-pal-wide .st-pal-mods { flex: 0 0 auto; min-width: 180px; max-width: 28%; }
+.st-pal-wide .st-pal-items { column-width: 210px; column-gap: 6px; padding: 2px 6px 6px; }
+.st-pal-wide .st-pal-items > div { display: contents; }
+.st-pal-wide .st-pal-head { break-after: avoid; break-inside: avoid; font-weight: 600; }
+.st-pal-wide .st-pal-item { break-inside: avoid; }

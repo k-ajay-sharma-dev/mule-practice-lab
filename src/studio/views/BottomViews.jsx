@@ -8,6 +8,7 @@ import ProblemsView, { useProblems } from './ProblemsView.jsx'
 import ConsoleView from './ConsoleView.jsx'
 import ClientView from './ClientView.jsx'
 import DebuggerView from './DebuggerView.jsx'
+import Palette from '../palette/Palette.jsx'
 import MunitView from './MunitView.jsx'
 import FailureView from '../tasks/FailureView.jsx'
 import LabTaskView from '../tasks/LabTaskView.jsx'
@@ -25,6 +26,14 @@ export default function BottomViews() {
   const errors = problems.filter((p) => p.type === 'error').length
   const sel = useSelectedItem()
   const debug = state.perspective === 'debug'
+  const palHere = state.palBottom && state.palette
+  // the Mule Debug perspective brings the debugger forward; docking the palette here brings the palette forward
+  useEffect(() => {
+    if (debug) setBottom('debugger')
+  }, [debug, setBottom])
+  useEffect(() => {
+    if (palHere) setBottom('palette')
+  }, [palHere, setBottom])
   // a task that starts becomes the visible bottom view
   const taskId = state.task?.problem?.id
   useEffect(() => {
@@ -47,6 +56,7 @@ export default function BottomViews() {
     },
     { id: 'problems', label: problems.length ? `Problems (${problems.length} ${problems.length === 1 ? 'item' : 'items'})` : 'Problems', icon: <UiIcon name="problems" size={16} /> },
     { id: 'console', label: 'Console', icon: <UiIcon name="console" size={16} /> },
+    ...(palHere ? [{ id: 'palette', label: 'Mule Palette', icon: <UiIcon name="palette" size={16} /> }] : []),
     ...(state.running
       ? [{
           id: 'client',
@@ -122,6 +132,7 @@ export default function BottomViews() {
         {current === 'console' && <ConsoleView />}
         {current === 'client' && <ClientView />}
         {current === 'debugger' && <DebuggerView />}
+        {current === 'palette' && <Palette wide />}
         {current === 'munit' && <MunitView />}
         {current === 'failure' && <FailureView />}
         {current === 'labtask' && <LabTaskView />}

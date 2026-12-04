@@ -68,6 +68,13 @@ function Screen({ embedded }) {
     }
   })
   const [max, setMax] = useState(false)
+  useEffect(() => {
+    try {
+      localStorage.setItem('studio-pal-bottom', state.palBottom ? '1' : '0')
+    } catch {
+      /* the place of the palette is not kept */
+    }
+  }, [state.palBottom])
   // Window > Reset Perspective
   useEffect(() => {
     const reset = () => setSize({})
@@ -129,7 +136,7 @@ function Screen({ embedded }) {
       <TitleBar />
       <MenuBar />
       <Toolbar />
-      <div className="st-body" data-explorer={state.explorer} data-palette={state.palette}>
+      <div className="st-body" data-explorer={state.explorer} data-palette={state.palette && !state.palBottom}>
         {state.explorer && (
           <aside className="st-explorer" aria-label="Package Explorer">
             <Explorer />
@@ -145,7 +152,7 @@ function Screen({ embedded }) {
             <BottomViews />
           </div>
         </section>
-        {state.palette && (
+        {state.palette && !state.palBottom && (
           <aside className="st-palette" aria-label="Mule Palette">
             {edge('pal', 'x', 170, 560, -1, 'Mule Palette width')}
             <Palette />

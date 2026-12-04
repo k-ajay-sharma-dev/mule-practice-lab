@@ -46,6 +46,14 @@ const initial = () => {
     failure: null, // a Failure Lab failure open in Studio: { sys, id, path }
     munit: null, // the last MUnit run: { suites, at }
     lastResponse: null, // the last request sent from the Test Client: { trigger, result, at }
+    // the Mule Palette is a view of the bottom row (the way many developers keep it); the learner can move it back to the right
+    palBottom: (() => {
+      try {
+        return localStorage.getItem('studio-pal-bottom') !== '0'
+      } catch {
+        return true
+      }
+    })(),
     openResource: false, // the Open Resource dialog
     find: false, // the Find/Replace bar of the XML editor
     past: [], // Undo: [{ path, text }] the texts before each edit

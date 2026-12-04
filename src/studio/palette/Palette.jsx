@@ -6,7 +6,7 @@ import { PALETTE_DRAG, useStudio } from '../store.js'
 import { buildTree } from './paletteTree.js'
 import './palette.css'
 
-export default function Palette() {
+export default function Palette({ wide = false }) {
   const studio = useStudio()
   const { state, designOf, setDesign, select, log } = studio
   const tree = useMemo(buildTree, [])
@@ -141,7 +141,7 @@ export default function Palette() {
   ]
 
   return (
-    <div className="st-pal">
+    <div className={`st-pal${wide ? ' st-pal-wide' : ''}`}>
       <div className="st-pal-title">
         <span className="st-pal-tabicon">
           <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
@@ -149,6 +149,9 @@ export default function Palette() {
           </svg>
         </span>
         <span className="st-pal-name">Mule Palette</span>
+        <button className="st-pal-x" title={wide ? 'Dock the palette at the right' : 'Dock the palette at the bottom'} aria-label="Dock the palette" onClick={() => studio.toggle('palBottom')}>
+          {wide ? '◧' : '⬓'}
+        </button>
         <button className="st-pal-x" title="Close" onClick={() => studio.toggle('palette')}>
           <UiIcon name="close" size={10} />
         </button>

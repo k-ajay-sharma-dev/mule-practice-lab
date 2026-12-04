@@ -278,6 +278,7 @@ function buildMenus(a, ui) {
           sub: [
             view('Package Explorer', 'explorer', state.explorer),
             view('Mule Palette', 'palette', state.palette),
+            { label: 'Mule Palette at the bottom', check: state.palBottom, onClick: () => a.toggle('palBottom') },
             bottomView('Mule Properties', 'properties'),
             bottomView('Problems', 'problems'),
             bottomView('Console', 'console'),

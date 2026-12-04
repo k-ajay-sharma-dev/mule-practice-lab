@@ -475,6 +475,7 @@ const UI = {
     </>
   ),
   stop: () => <rect x="3" y="3" width="10" height="10" rx="1" fill="#d9453d" stroke="#a82e28" strokeWidth="0.9" />,
+  palette: () => <path d="M3 4h10M3 8h10M3 12h10" {...L} />,
   undo: () => <path d="M5.500 4L2.500 7l3 3M3 7h6.500a3.500 3.500 0 0 1 0 7H7" {...L} />,
   redo: () => <path d="M10.500 4l3 3-3 3M13 7H6.500a3.500 3.500 0 0 0 0 7H9" {...L} />,
   search: () => (
