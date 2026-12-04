@@ -216,7 +216,7 @@ function stepsOf(d) {
   const out = e2e.design({ name: d.name, assetId: d.asset, raml: d.raml, routes: d.routes, tryIt: `${d.items[0].m} ${d.items[0].p}`, why: WHY[d.layer] }).map((x) => ({ ...x, title: t(x.title) }))
   out.push({
     title: t('Import it into Studio, add Autodiscovery and Commit and push'),
-    how: `Anypoint Studio (Lab tools), Import a published API, ${d.name}. APIkit makes one flow per method. Global Elements, Create API Autodiscovery: API ID \${api.id}, Flow Name ${d.asset}-main. Then Commit and push: the project goes to the repository ${d.app} and the pipeline builds the jar. Every address, user and secret in the code is a property, so the same jar runs in each environment. The part of the project that matters is below.`,
+    how: `Anypoint Studio (Lab tools), File, Import, Anypoint Platform, API specification from Exchange, ${d.name}. APIkit makes one flow per method. Global Elements, Create API Autodiscovery: API ID \${api.id}, Flow Name ${d.asset}-main. Then Commit and push: the project goes to the repository ${d.app} and the pipeline builds the jar. Every address, user and secret in the code is a property, so the same jar runs in each environment. The part of the project that matters is below.`,
     code: XML[d.layer](d),
     done: (s) => committed(s, d),
   })

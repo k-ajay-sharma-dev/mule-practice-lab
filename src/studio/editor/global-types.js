@@ -141,6 +141,26 @@ export const GLOBAL_TYPES = [
     ],
   }),
   simple({
+    id: 'api-gateway:autodiscovery',
+    label: 'API Autodiscovery',
+    element: 'api-gateway:autodiscovery',
+    fields: [
+      { key: 'apiId', label: 'API ID', required: true, def: '${api.id}' },
+      { key: 'flowRef', label: 'Flow Name', required: true },
+    ],
+  }),
+  simple({
+    id: 'apikit:config',
+    label: 'APIkit Router config',
+    element: 'apikit:config',
+    fields: [
+      nameField('api-config'),
+      { key: 'api', label: 'API', required: true },
+      { key: 'outboundHeadersMapName', label: 'Outbound headers map name', def: 'outboundHeaders' },
+      { key: 'httpStatusVarName', label: 'HTTP status variable name', def: 'httpStatus' },
+    ],
+  }),
+  simple({
     id: 'global-property',
     label: 'Global Property',
     element: 'global-property',

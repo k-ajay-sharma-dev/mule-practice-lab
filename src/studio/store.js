@@ -12,7 +12,7 @@
 //
 // Drag and drop between the palette and the canvas: dataTransfer type PALETTE_DRAG carries the component type (a key of
 // COMPONENTS in src/flow/catalog.js). The canvas drops it with insertNode (src/flow/model.js).
-import { createContext, createElement, useCallback, useContext, useMemo, useReducer, useRef } from 'react'
+import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useReducer, useRef } from 'react'
 import { fromXml } from '../flow/import.js'
 import { toXml } from '../flow/xml.js'
 import { sampleProject } from './sample.js'
@@ -129,11 +129,21 @@ function reducer(s, a) {
 
 const Ctx = createContext(null)
 
-export function StudioProvider({ children }) {
+// `start` opens a given project instead of the sample: { project, open }. `host` is the Platform Lab (see host.js).
+export function StudioProvider({ children, start = null, host = null }) {
   const [state, dispatch] = useReducer(reducer, undefined, () => {
     const s = initial()
+    if (start) {
+      const open = start.open ?? Object.keys(start.project.files).find(isMuleFile) ?? null
+      return { ...s, project: start.project, openTabs: open ? [open] : [], active: open, saved: { ...start.project.files } }
+    }
     return { ...s, saved: { ...s.project.files } }
   })
+  // the host hears of every change of the files
+  const onFiles = host?.onFiles
+  useEffect(() => {
+    onFiles?.(state.project.files)
+  }, [state.project.files, onFiles])
   const cache = useRef(new Map()) // path -> { text, result }
   const stateRef = useRef(state)
   stateRef.current = state

@@ -210,7 +210,7 @@ const lab = {
     { title: 'Publish to Exchange', how: 'Publish, Asset version 1.0.0, API version v1, LifeCycle State Stable, Publish to Exchange.', done: (s) => Boolean(asset(s)) },
     {
       title: 'Import the spec into Studio',
-      how: `Anypoint Studio from the menu, Import a published API, ${PROJECT}. APIkit makes the flows from the RAML and the team adds ${FLOW}. The important part of it is below: the configs read every host and password from properties, the request searches Patient by MRN, and the DataWeave maps FHIR to the columns of dbo.care_patients.`,
+      how: `Anypoint Studio from the menu, File, Import, Anypoint Platform, API specification from Exchange, ${PROJECT}. APIkit makes the flows from the RAML and the team adds ${FLOW}. The important part of it is below: the configs read every host and password from properties, the request searches Patient by MRN, and the DataWeave maps FHIR to the columns of dbo.care_patients.`,
       code: FLOW_CODE,
       done: (s) => Boolean(studio(s)),
     },
@@ -248,7 +248,7 @@ const lab = {
     },
     {
       title: 'Add API Autodiscovery and commit it',
-      how: `Anypoint Studio, ${ASSET}, Create API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. OK, then Commit and push. The pipeline builds the jar.`,
+      how: `Anypoint Studio, ${ASSET}, Create API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. OK, then Project, Team, Commit and Push. The pipeline builds the jar.`,
       done: (s) => Boolean(studio(s)?.autodiscovery?.apiId) && /-main$/.test(studio(s)?.autodiscovery?.flowRef ?? '') && Boolean(studio(s)?.jar),
     },
     {

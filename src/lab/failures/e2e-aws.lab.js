@@ -232,7 +232,7 @@ const lab = {
     { title: 'Publish to Exchange', how: `Publish at the top right. Asset id ${ASSET}, asset version 1.0.0, API version v1, LifeCycle State Stable.`, done: (s) => s.assets.some((a) => a.assetId === ASSET) },
     {
       title: 'Build the flows in Studio',
-      how: `Open Anypoint Studio from the menu and choose Import a published API, ${ASSET}. The project carries the flows of the team: POST /pods with Put Object and Send message, and the listener with Get Object and the Database update. Read the important part below.`,
+      how: `Open Anypoint Studio from the menu and choose File, Import, Anypoint Platform, API specification from Exchange, ${ASSET}. The project carries the flows of the team: POST /pods with Put Object and Send message, and the listener with Get Object and the Database update. Read the important part below.`,
       code: FLOW_CODE,
       done: (s) => Boolean(project(s)),
     },
@@ -250,7 +250,7 @@ const lab = {
     ),
     {
       title: 'Add API Autodiscovery and commit it',
-      how: `In Studio open Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. Then choose Commit and push. The pipeline builds the jar.`,
+      how: `In Studio open Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. Then choose Project, Team, Commit and Push. The pipeline builds the jar.`,
       done: (s) => Boolean(project(s)?.autodiscovery?.apiId && project(s).autodiscovery.flowRef === `${ASSET}-main` && project(s).jar),
     },
     {

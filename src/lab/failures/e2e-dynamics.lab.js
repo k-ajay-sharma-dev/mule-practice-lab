@@ -169,7 +169,7 @@ const lab = {
     { title: 'Publish it to Exchange', how: `Publish, Publish to Exchange. Asset ID ${ASSET}, version 1.0.0, API version v1, LifeCycle State Stable.`, done: (s) => Boolean(asset(s)) },
     {
       title: 'Build the flow in Studio',
-      how: `Open Anypoint Studio from the menu and choose Import a published API, ${ASSET}. The project holds the flows your team wrote on this spec. The important part is below: the HTTP request config with the client credentials grant and \${property} placeholders, the DataWeave to contact columns, and the PATCH on the alternate key with its error handler.`,
+      how: `Open Anypoint Studio from the menu and choose File, Import, Anypoint Platform, API specification from Exchange, ${ASSET}. The project holds the flows your team wrote on this spec. The important part is below: the HTTP request config with the client credentials grant and \${property} placeholders, the DataWeave to contact columns, and the PATCH on the alternate key with its error handler.`,
       code: STUDIO,
       done: (s) => Boolean(project(s)),
     },

@@ -2223,7 +2223,7 @@ const part8 = {
     ),
     {
       title: 'Import the three APIs into Studio and commit them',
-      how: 'Studio from the console menu, Import a published API, pick each of the three. Create API Autodiscovery: API ID ${api.id}, Flow Name <api name>-main, OK. Then Commit and push. The pipeline builds the jar.',
+      how: 'Studio from the console menu, File, Import, Anypoint Platform, API specification from Exchange, pick each of the three. Create API Autodiscovery: API ID ${api.id}, Flow Name <api name>-main, OK. Then Project, Team, Commit and Push. The pipeline builds the jar.',
       done: (s) => LEARNER.every((n) => p8.studioOk(s, n)),
     },
     {

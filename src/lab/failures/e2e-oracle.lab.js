@@ -209,13 +209,13 @@ const lab = {
     },
     {
       title: 'Import the specification into Studio',
-      how: 'Anypoint Studio from the menu, Import a published API, choose Product Sync API. Next to the APIkit flows the team adds product-sync-flow: a Scheduler, the watermark from an object store, a keyset Select on Oracle, the mapping and the upsert into the catalog.',
+      how: 'Anypoint Studio from the menu, File, Import, Anypoint Platform, API specification from Exchange, choose Product Sync API. Next to the APIkit flows the team adds product-sync-flow: a Scheduler, the watermark from an object store, a keyset Select on Oracle, the mapping and the upsert into the catalog.',
       code: STUDIO_CODE,
       done: (s) => project(s)?.pkg === PKG,
     },
     {
       title: 'Add API Autodiscovery and commit it',
-      how: `In Studio, Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. Then Commit and push. The pipeline builds the jar.`,
+      how: `In Studio, Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. Then Project, Team, Commit and Push. The pipeline builds the jar.`,
       done: (s) => Boolean(project(s)?.jar) && project(s).autodiscovery?.apiId === '${api.id}' && /-main$/.test(project(s).autodiscovery.flowRef ?? ''),
     },
     ask(

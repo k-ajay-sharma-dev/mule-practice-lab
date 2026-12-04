@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { failureOf, systemOf } from '../failure-lab/systems/index.js'
 import { StudioProvider, useStudio } from './store.js'
+import { HostCtx, useHost } from './host.js'
 import TitleBar from './chrome/TitleBar.jsx'
 import MenuBar from './chrome/MenuBar.jsx'
 import Toolbar from './chrome/Toolbar.jsx'
@@ -11,14 +12,13 @@ import EditorArea from './editor/EditorArea.jsx'
 import Palette from './palette/Palette.jsx'
 import BottomViews from './views/BottomViews.jsx'
 import IconDialog from './chrome/IconDialog.jsx'
+import ImportApiDialog from './chrome/ImportApiDialog.jsx'
 import TaskBrowser from './tasks/TaskBrowser.jsx'
 import './studio.css'
 
-// The Anypoint Studio screen: title bar, menu bar, toolbar, Package Explorer on the left, the editor in the middle with
-// the Mule Properties, Problems and Console views under it, the Mule Palette on the right, and the status bar.
-function Screen() {
-  const { state, startFailure } = useStudio()
-  // #/studio?sys=sftp&f=<id> opens a failure of the Failure Lab as a file to fix
+// #/studio?sys=sftp&f=<id> opens a failure of the Failure Lab as a file to fix (standalone Studio only)
+function FailureFromUrl() {
+  const { startFailure } = useStudio()
   const [params] = useSearchParams()
   const wanted = `${params.get('sys')}/${params.get('f')}`
   useEffect(() => {
@@ -27,8 +27,17 @@ function Screen() {
     if (failure?.guide) startFailure(sys, failure)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wanted])
+  return null
+}
+
+// The Anypoint Studio screen: title bar, menu bar, toolbar, Package Explorer on the left, the editor in the middle with
+// the Mule Properties, Problems and Console views under it, the Mule Palette on the right, and the status bar.
+function Screen({ embedded }) {
+  const { state } = useStudio()
+  const host = useHost()
   return (
-    <div className={`st-root st-${state.theme}`} data-perspective={state.perspective}>
+    <div className={`st-root st-${state.theme}${embedded ? ' st-embedded' : ''}`} data-perspective={state.perspective}>
+      {!host && <FailureFromUrl />}
       <TitleBar />
       <MenuBar />
       <Toolbar />
@@ -54,15 +63,19 @@ function Screen() {
       </div>
       <StatusBar />
       <IconDialog />
-      <TaskBrowser />
+      <ImportApiDialog />
+      {!host && <TaskBrowser />}
     </div>
   )
 }
 
-export default function StudioPage() {
+// Standalone: the full screen at /studio. Inside the Platform Lab: `host` and `start` come from the console (EmbeddedStudio).
+export default function StudioPage({ host = null, start = null, embedded = false }) {
   return (
-    <StudioProvider>
-      <Screen />
-    </StudioProvider>
+    <HostCtx.Provider value={host}>
+      <StudioProvider start={start} host={host}>
+        <Screen embedded={embedded} />
+      </StudioProvider>
+    </HostCtx.Provider>
   )
 }

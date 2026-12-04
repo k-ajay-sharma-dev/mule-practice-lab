@@ -1,0 +1,69 @@
+import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { assetGroups, importSpec, saveStudioFiles, setStudio } from '../../lab/platform.js'
+import * as gh from '../../lab/github.js'
+import StudioPage from '../../studio/StudioPage.jsx'
+import { autodiscoveryOf, studioFiles } from '../../studio/scaffold.js'
+
+// Anypoint Studio inside the Platform Lab. A Studio project is the project of the lab (state.studio): File > Import makes
+// it from an API published in Exchange, the files the learner edits are kept in it, API Autodiscovery in the main file
+// becomes the autodiscovery of the project, and Team > Commit and Push builds the jar through the release pipeline.
+export default function StudioInConsole({ state, update, place, go }) {
+  const project = state.studio.find((p) => p.name === place.project) ?? state.studio.at(-1)
+  const name = project?.name
+  const live = useRef({ update, name })
+  live.current = { update, name }
+  const latest = useRef(null)
+  const timer = useRef(null)
+
+  // the lab's project takes the files and the autodiscovery that Studio holds now
+  const mirror = useCallback((s, files) => {
+    const p = s.studio.find((x) => x.name === live.current.name)
+    if (!p) return s
+    let n = s
+    if (JSON.stringify(p.files ?? null) !== JSON.stringify(files)) n = saveStudioFiles(n, p.name, files)
+    const found = autodiscoveryOf(files, p.name)
+    if (JSON.stringify(found) !== JSON.stringify(p.autodiscovery ?? null)) n = setStudio(n, p.name, { autodiscovery: found })
+    return n
+  }, [])
+
+  const onFiles = useCallback(
+    (files) => {
+      latest.current = files
+      clearTimeout(timer.current)
+      timer.current = setTimeout(() => live.current.update((s) => mirror(s, files)), 400)
+    },
+    [mirror],
+  )
+  useEffect(() => () => clearTimeout(timer.current), [])
+
+  const assets = useMemo(() => assetGroups(state).map((g) => ({ assetId: g[0].assetId, name: g[0].name, version: g[0].version })), [state])
+  const host = useMemo(
+    () => ({
+      assets,
+      hasProject: Boolean(name),
+      jar: project?.jar ?? null,
+      onFiles,
+      importApi: (assetId) => {
+        update((s) => importSpec(s, assetId))
+        go({ project: assetId })
+      },
+      commit: () => {
+        clearTimeout(timer.current)
+        update((s) => gh.commitStudio(latest.current ? mirror(s, latest.current) : s, name))
+      },
+    }),
+    [assets, name, project?.jar, onFiles, mirror, update, go],
+  )
+  const start = useMemo(
+    () => (project ? { project: { name: project.name, files: studioFiles(project) }, open: `src/main/mule/${project.name}.xml` } : { project: { name: 'workspace', files: {} }, open: null }),
+    // the project is read once, when Studio opens it: later changes of the lab state must not reset what the learner is editing
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [name],
+  )
+
+  return (
+    <main className="pc-main pc-studio">
+      <StudioPage key={name ?? 'none'} host={host} start={start} embedded />
+    </main>
+  )
+}

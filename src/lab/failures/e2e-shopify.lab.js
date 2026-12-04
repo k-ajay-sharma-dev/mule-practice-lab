@@ -161,7 +161,7 @@ const lab = {
     { title: 'Publish it to Exchange', how: `Publish, Publish to Exchange. Asset ID ${ASSET}, version 1.0.0, API version v1, LifeCycle State Stable.`, done: (s) => Boolean(asset(s)) },
     {
       title: 'Build the flows in Studio',
-      how: `Open Anypoint Studio from the menu and choose Import a published API, ${ASSET}. The project holds the flows your team wrote on this spec. The important part is below: the Shopify and MQ configs with \${property} placeholders, the webhook flow with the HMAC check, the DataWeave to the order of the order system and anypoint-mq:publish, and the stock flow with inventorySetQuantities.`,
+      how: `Open Anypoint Studio from the menu and choose File, Import, Anypoint Platform, API specification from Exchange, ${ASSET}. The project holds the flows your team wrote on this spec. The important part is below: the Shopify and MQ configs with \${property} placeholders, the webhook flow with the HMAC check, the DataWeave to the order of the order system and anypoint-mq:publish, and the stock flow with inventorySetQuantities.`,
       code: STUDIO,
       done: (s) => Boolean(project(s)),
     },

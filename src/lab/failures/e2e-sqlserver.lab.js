@@ -190,13 +190,13 @@ const lab = {
     },
     {
       title: 'Import the specification into Studio',
-      how: 'Anypoint Studio from the menu, Import a published API, choose Customers System API. APIkit makes a flow per method. The team fills them: the Database global element with properties, the Insert with named parameters and the mapping of the request fields to the columns.',
+      how: 'Anypoint Studio from the menu, File, Import, Anypoint Platform, API specification from Exchange, choose Customers System API. APIkit makes a flow per method. The team fills them: the Database global element with properties, the Insert with named parameters and the mapping of the request fields to the columns.',
       code: STUDIO_CODE,
       done: (s) => project(s)?.pkg === PKG,
     },
     {
       title: 'Add API Autodiscovery and commit it',
-      how: `In Studio, Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. Then Commit and push. The pipeline builds the deployable jar.`,
+      how: `In Studio, Global Elements, Create, API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. Then Project, Team, Commit and Push. The pipeline builds the deployable jar.`,
       done: (s) => Boolean(project(s)?.jar) && project(s).autodiscovery?.apiId === '${api.id}' && /-main$/.test(project(s).autodiscovery.flowRef ?? ''),
     },
     {

@@ -40,8 +40,7 @@ function buildMenus(a) {
     {
       label: 'File',
       items: [
-        { label: 'Open Build Task...', shortcut: 'Ctrl+Shift+T', onClick: () => window.dispatchEvent(new Event('st-open-tasks')) },
-        SEP,
+        ...(a.host ? [] : [{ label: 'Open Build Task...', shortcut: 'Ctrl+Shift+T', onClick: () => window.dispatchEvent(new Event('st-open-tasks')) }, SEP]),
         { label: 'New', sub: [{ label: 'Mule Project', disabled: true }, { label: 'Mule Configuration File', onClick: a.newConfig }, { label: 'Mule Domain Project', disabled: true }, { label: 'Other...', shortcut: 'Ctrl+N', disabled: true }] },
         { label: 'Open File...', disabled: true },
         { label: 'Open Projects from File System...', disabled: true },
@@ -57,7 +56,9 @@ function buildMenus(a) {
         { label: 'Rename...', shortcut: 'F2', disabled: true },
         { label: 'Refresh', shortcut: 'F5', disabled: true },
         SEP,
-        { label: 'Import...', disabled: true },
+        a.host
+          ? { label: 'Import...', sub: [{ label: 'Anypoint Platform > API specification from Exchange...', onClick: () => window.dispatchEvent(new Event('st-import-api')) }] }
+          : { label: 'Import...', disabled: true },
         { label: 'Export...', disabled: true },
         SEP,
         { label: 'Properties', shortcut: 'Alt+Enter', disabled: true },
@@ -117,6 +118,12 @@ function buildMenus(a) {
         { label: 'Open Project', disabled: true },
         { label: 'Close Project', disabled: true },
         SEP,
+        ...(a.host
+          ? [
+              { label: 'Team', sub: [{ label: 'Commit and Push...', disabled: !state.project.files || !a.host.hasProject, onClick: () => { a.saveAll(); a.host.commit(); a.log('INFO', 'Committed and pushed. The release pipeline builds the jar.') } }] },
+              SEP,
+            ]
+          : []),
         { label: 'Build All', shortcut: 'Ctrl+B', disabled: true },
         { label: 'Build Project', disabled: true },
         { label: 'Clean...', disabled: true },

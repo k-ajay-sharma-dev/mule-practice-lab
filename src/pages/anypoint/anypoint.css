@@ -3490,3 +3490,6 @@ tr.ms-gr-bad td { color: #b10e1c; }
   .mb-back { display: inline-block; }
   .mb-steps > li { grid-template-columns: 3.2em minmax(0, 1fr); }
 }
+
+/* Anypoint Studio inside the console */
+.pc-main.pc-studio { padding: 0; overflow: hidden; }

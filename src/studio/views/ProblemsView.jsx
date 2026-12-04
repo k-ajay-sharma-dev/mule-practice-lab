@@ -36,7 +36,8 @@ export function useProblems() {
           const where = `${item.kind === 'sub-flow' ? 'Sub Flow' : 'Flow'}: ${item.name}`
           const base = { resource, dir, path, location: where, flowId: item.id, id: item.id }
           if (dupes.has(item.name)) out.push({ ...base, type: 'error', text: `Duplicate flow name "${item.name}"` })
-          if (item.kind === 'flow' && !item.source)
+          // an APIkit flow (get:\orders:api-config) is called by the router, so it needs no source
+          if (item.kind === 'flow' && !item.source && !/^(get|post|put|patch|delete|head|options):\\.*:[^:]+$/i.test(item.name))
             out.push({ ...base, type: 'warning', text: 'Flow has no source and can only be called by a Flow Reference' })
           return
         }

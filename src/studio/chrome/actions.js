@@ -2,10 +2,12 @@
 import { isMuleFile, useStudio } from '../store.js'
 import { projectDesign, scenarioOf } from '../run.js'
 import { runSuites } from '../munit.js'
+import { useHost } from '../host.js'
 import { useProblems } from '../views/ProblemsView.jsx'
 
 export function useActions() {
   const s = useStudio()
+  const host = useHost()
   const { state } = s
   const name = state.project.name
   const problems = useProblems()
@@ -111,5 +113,5 @@ export function useActions() {
   }
   const closeAll = () => [...state.openTabs].forEach((p) => s.closeTab(p))
   const hasDirty = Object.values(state.dirty).some(Boolean)
-  return { ...s, run, debug, munit, stop, saveAll, saveActive, newConfig, closeAll, hasDirty, toggleSelectedBreakpoint, hasBreakpoints }
+  return { ...s, host, run, debug, munit, stop, saveAll, saveActive, newConfig, closeAll, hasDirty, toggleSelectedBreakpoint, hasBreakpoints }
 }

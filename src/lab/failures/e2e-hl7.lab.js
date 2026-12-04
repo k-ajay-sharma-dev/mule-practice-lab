@@ -156,7 +156,7 @@ const lab = {
     { title: 'Publish to Exchange', how: 'Publish, Asset version 1.0.0, API version v1, LifeCycle State Stable, Publish to Exchange.', done: (s) => Boolean(asset(s)) },
     {
       title: 'Import the spec into Studio',
-      how: `Anypoint Studio from the menu, Import a published API, ${PROJECT}. APIkit makes the ops flows; the team adds ${FLOW}. Its important part is below: the TLS listener with the key store from properties, MSH-10 as the correlation ID, Validate, the duplicate check, the mapping for the LIS, the send and the error handler.`,
+      how: `Anypoint Studio from the menu, File, Import, Anypoint Platform, API specification from Exchange, ${PROJECT}. APIkit makes the ops flows; the team adds ${FLOW}. Its important part is below: the TLS listener with the key store from properties, MSH-10 as the correlation ID, Validate, the duplicate check, the mapping for the LIS, the send and the error handler.`,
       code: FLOW_CODE,
       done: (s) => Boolean(studio(s)),
     },
@@ -185,7 +185,7 @@ const lab = {
     { title: 'Apply Client ID Enforcement', how: 'API instance, Policies, Add policy, Client ID Enforcement. The status of the feed is patient data too, so only known clients read it.', done: (s) => Boolean(api(s)?.policies.some((p) => p.type === 'client-id')) },
     {
       title: 'Add API Autodiscovery and commit it',
-      how: `Anypoint Studio, ${ASSET}, Create API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. OK, then Commit and push. The pipeline builds the jar.`,
+      how: `Anypoint Studio, ${ASSET}, Create API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. OK, then Project, Team, Commit and Push. The pipeline builds the jar.`,
       done: (s) => Boolean(studio(s)?.autodiscovery?.apiId) && /-main$/.test(studio(s)?.autodiscovery?.flowRef ?? '') && Boolean(studio(s)?.jar),
     },
     {

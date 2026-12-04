@@ -164,7 +164,7 @@ const lab = {
     { title: 'Publish to Exchange', how: 'Publish, Asset version 1.0.0, API version v1, LifeCycle State Stable, Publish to Exchange.', done: (s) => Boolean(asset(s)) },
     {
       title: 'Import the spec into Studio',
-      how: `Anypoint Studio from the menu, Import a published API, ${PROJECT}. APIkit makes the flows of the API; the team adds ${FLOW}. Its important part is below: both Email configs from properties, the IMAP listener on unread mail, the sender check, the DataWeave that reads the CSV, the send, and the moves to Processed and Error.`,
+      how: `Anypoint Studio from the menu, File, Import, Anypoint Platform, API specification from Exchange, ${PROJECT}. APIkit makes the flows of the API; the team adds ${FLOW}. Its important part is below: both Email configs from properties, the IMAP listener on unread mail, the sender check, the DataWeave that reads the CSV, the send, and the moves to Processed and Error.`,
       code: FLOW_CODE,
       done: (s) => Boolean(studio(s)),
     },
@@ -198,7 +198,7 @@ const lab = {
     { title: 'Apply Client ID Enforcement', how: 'API instance, Policies, Add policy, Client ID Enforcement. Only the order desk portal and other known clients read the orders.', done: (s) => Boolean(api(s)?.policies.some((p) => p.type === 'client-id')) },
     {
       title: 'Add API Autodiscovery and commit it',
-      how: `Anypoint Studio, ${ASSET}, Create API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. OK, then Commit and push. The pipeline builds the jar.`,
+      how: `Anypoint Studio, ${ASSET}, Create API Autodiscovery. API ID \${api.id}, Flow Name ${ASSET}-main. OK, then Project, Team, Commit and Push. The pipeline builds the jar.`,
       done: (s) => Boolean(studio(s)?.autodiscovery?.apiId) && /-main$/.test(studio(s)?.autodiscovery?.flowRef ?? '') && Boolean(studio(s)?.jar),
     },
     {
