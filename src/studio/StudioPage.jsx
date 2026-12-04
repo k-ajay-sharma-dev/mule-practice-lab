@@ -68,6 +68,12 @@ function Screen({ embedded }) {
     }
   })
   const [max, setMax] = useState(false)
+  // Window > Reset Perspective
+  useEffect(() => {
+    const reset = () => setSize({})
+    window.addEventListener('st-reset-sizes', reset)
+    return () => window.removeEventListener('st-reset-sizes', reset)
+  }, [])
   const keep = (next) => {
     setSize(next)
     try {

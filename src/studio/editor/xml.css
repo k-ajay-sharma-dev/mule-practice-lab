@@ -304,6 +304,11 @@
   align-items: center;
   gap: 8px;
 }
+.st-xml-req { color: #d9453d; }
+.st-xml-fielderr { grid-column: 2; color: var(--st-error); font-size: 11px; font-style: normal; }
+.st-xml-test { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.st-xml-testok { color: #2e9e4f; }
+.st-xml-testbad { color: var(--st-error); }
 .st-xml-error-line {
   min-height: 16px;
   color: var(--st-error);

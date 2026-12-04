@@ -66,3 +66,36 @@
 .st-or-path { color: var(--st-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-or li.st-on .st-or-path { color: inherit; opacity: 0.8; }
 .st-or-foot { padding: 3px 10px; border-top: 1px solid var(--st-border); color: var(--st-muted); }
+
+/* Menus and dialogs */
+.st-menu-top u { text-decoration: underline; }
+.st-dialog-wide { width: 640px; max-width: 94vw; }
+.st-dialog-foot { gap: 8px; }
+.st-btn:disabled { opacity: 0.5; }
+.st-btn-primary { border-color: var(--st-accent); }
+.st-form-label { font-size: 12px; }
+.st-form-input { padding: 3px 6px; font: inherit; background: var(--st-panel); color: var(--st-text); border: 1px solid var(--st-border); outline: none; }
+.st-form-input:focus { border-color: #2f7fd1; }
+.st-form-error { min-height: 16px; color: #d32f2f; font-size: 11px; }
+.st-keys { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 20px; max-height: 60vh; overflow: auto; }
+.st-keys-group { font-weight: 600; margin-bottom: 3px; color: var(--st-accent-strong); }
+.st-keys-row { display: flex; gap: 8px; padding: 1px 0; font-size: 12px; }
+.st-keys-row kbd { flex: 0 0 auto; min-width: 96px; font-family: Consolas, monospace; font-size: 11px; color: var(--st-muted); }
+.st-rc { display: flex; gap: 10px; min-height: 260px; }
+.st-rc-tree { width: 150px; border: 1px solid var(--st-border); padding: 4px 6px; display: grid; align-content: start; gap: 2px; background: var(--st-bg); }
+.st-rc-leaf { margin-left: 14px; background: var(--st-select); color: var(--st-select-text); padding: 0 4px; }
+.st-rc-main { flex: 1; min-width: 0; display: grid; align-content: start; gap: 6px; }
+.st-rc-row { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 6px; }
+.st-rc-head { margin-top: 4px; font-weight: 600; }
+.st-rc-props { border: 1px solid var(--st-border); max-height: 130px; overflow: auto; background: var(--st-bg); font-size: 12px; }
+.st-rc-prow { display: grid; grid-template-columns: 40% 1fr; padding: 1px 6px; }
+.st-rc-phead { background: var(--st-bar); font-weight: 600; position: sticky; top: 0; }
+.st-rc-none { padding: 6px; color: var(--st-muted); }
+
+/* Status bar: run state, memory gauge, cursor */
+.st-sb-btn { border: 0; background: transparent; font: inherit; color: inherit; cursor: pointer; border-left: 1px solid var(--st-border); }
+.st-sb-btn:hover { background: var(--st-select); color: var(--st-select-text); }
+.st-sb-mem { cursor: pointer; border-left: 1px solid var(--st-border); }
+.st-sb-gauge { position: relative; width: 88px; height: 12px; border: 1px solid var(--st-border); background: var(--st-panel); overflow: hidden; }
+.st-sb-gauge-fill { position: absolute; left: 0; top: 0; bottom: 0; background: #8ab4e8; }
+.st-sb-gauge-text { position: relative; display: block; text-align: center; font-size: 10px; line-height: 10px; color: var(--st-text); }

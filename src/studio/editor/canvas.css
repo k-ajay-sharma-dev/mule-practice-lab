@@ -122,3 +122,13 @@
 /* the flow box of Studio has a blue line on top */
 .st-cv-flow { border-top: 2px solid #4aa3df; }
 .st-cv-flow.st-sel { border-top-color: var(--st-accent); }
+
+/* subtitle under a component name, box titles with a fold triangle, the Default route and the error type */
+.st-cv-sub { display: block; max-width: 84px; margin: 0 auto; font-size: 10px; line-height: 12px; color: var(--st-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-cv-box-title { display: flex; align-items: center; gap: 5px; font-weight: 600; border-bottom: 1px solid var(--st-border); margin-bottom: 2px; }
+.st-cv-box-sub { font-weight: 400; font-size: 10px; color: var(--st-muted); border: 1px solid var(--st-border); border-radius: 8px; padding: 0 6px; }
+.st-cv-box.st-kind-handler > .st-cv-box-title { color: var(--st-warn); }
+.st-cv-route-title { font-style: italic; }
+.st-cv-route.st-default { border-top-style: dashed; }
+.st-cv-box.st-kind-router { border-left: 3px solid var(--st-accent); }
+.st-cv-box.st-kind-scope { border-left: 3px solid #4aa3df; }

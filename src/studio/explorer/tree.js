@@ -34,22 +34,42 @@ function childrenOf(base, paths, extra, readOnly) {
   return out.sort(byName)
 }
 
+const SERVER_JARS = [
+  'mule-core-4.6.0.jar', 'mule-module-service-4.6.0.jar', 'mule-module-extensions-support-4.6.0.jar', 'mule-module-launcher-4.6.0.jar',
+  'mule-module-deployment-4.6.0.jar', 'mule-module-artifact-4.6.0.jar', 'mule-api-1.6.0.jar', 'mule-sdk-api-0.9.0.jar',
+  'mule-runtime-impl-bom-4.6.0.jar', 'mule-module-logging-4.6.0.jar', 'mule-tests-unit-4.6.0.jar', 'mule-service-scheduler-1.6.0.jar',
+]
+const JRE_MODULES = ['java.base', 'java.logging', 'java.management', 'java.naming', 'java.sql', 'java.xml', 'jdk.httpserver']
+
+// the library nodes: the Mule runtime, the JRE and the dependencies read from pom.xml
+function libraries(pom) {
+  const jar = (key, label) => ({ key, label, kind: 'library-item', jar: true, readOnly: true })
+  const deps = []
+  for (const m of pom.matchAll(/<dependency>([\s\S]*?)<\/dependency>/g)) {
+    const art = /<artifactId>([^<]+)<\/artifactId>/.exec(m[1])?.[1]
+    const ver = /<version>([^<]+)<\/version>/.exec(m[1])?.[1]
+    if (art) deps.push(jar('lib:dep:' + art, art + (ver ? '-' + ver.trim() : '') + '.jar'))
+  }
+  return {
+    key: 'lib',
+    label: 'Mule Libraries',
+    kind: 'library',
+    readOnly: true,
+    children: [
+      { key: 'lib:server', label: 'Mule Server 4.6.0 EE', kind: 'library-item', readOnly: true, children: SERVER_JARS.map((j) => jar('lib:server:' + j, j)) },
+      { key: 'lib:jre', label: 'JRE System Library [JavaSE-17]', kind: 'library-item', readOnly: true, children: JRE_MODULES.map((j) => jar('lib:jre:' + j, j)) },
+      ...(deps.length ? [{ key: 'lib:deps', label: 'Maven Dependencies', kind: 'library-item', readOnly: true, children: deps }] : []),
+    ],
+  }
+}
+
 export function buildTree(projectName, files, extraFolders) {
   const paths = Object.keys(files)
   const children = []
   for (const r of ROOTS) {
     children.push({ key: 'd:' + r, path: r, label: r, kind: 'folder', root: true, children: childrenOf(r, paths, extraFolders) })
   }
-  children.push({
-    key: 'lib',
-    label: 'Mule Libraries',
-    kind: 'library',
-    readOnly: true,
-    children: [
-      { key: 'lib:server', label: 'Mule Server 4.6.0 EE', kind: 'library-item', readOnly: true },
-      { key: 'lib:jre', label: 'JRE System Library [JavaSE-17]', kind: 'library-item', readOnly: true },
-    ],
-  })
+  children.push(libraries(files['pom.xml'] ?? ''))
   const inRoots = (p) => ROOTS.some((r) => p.startsWith(r + '/'))
   const rest = paths.filter((p) => !inRoots(p) && !TAIL.includes(p) && !p.startsWith('target/'))
   const restExtra = extraFolders.filter((f) => !ROOTS.some((r) => f === r || f.startsWith(r + '/')) && f !== 'target' && !f.startsWith('target/'))
@@ -71,6 +91,31 @@ export function flatten(root, expanded) {
   }
   walk(root, 0, null)
   return rows
+}
+
+// every key that has children, to show all of them while a filter is on
+export function allKeys(root) {
+  const keys = new Set()
+  const walk = (n) => {
+    if (!n.children) return
+    keys.add(n.key)
+    n.children.forEach(walk)
+  }
+  walk(root)
+  return keys
+}
+
+// the tree with only the nodes whose name has the text, and the folders above them
+export function filterTree(node, text) {
+  const q = text.toLowerCase()
+  const walk = (n) => {
+    const hit = n.label.toLowerCase().includes(q)
+    if (!n.children) return hit ? n : null
+    const kids = n.children.map(walk).filter(Boolean)
+    if (kids.length || hit) return { ...n, children: kids }
+    return null
+  }
+  return walk(node) ?? { ...node, children: [] }
 }
 
 // the keys of every folder above a file path

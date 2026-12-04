@@ -4,7 +4,9 @@ import { findItem, updateConfig } from '../../flow/model.js'
 import { useStudio } from '../store.js'
 import { ComponentIcon } from '../icons/StudioIcons.jsx'
 import { isRequired } from './ProblemsView.jsx'
-import { globalsOf } from '../editor/xml-tools.js'
+import { globalsOf, insertGlobal, replaceGlobal } from '../editor/xml-tools.js'
+import { FormDialog } from '../editor/GlobalDialogs.jsx'
+import { GLOBAL_TYPES, prefixOf, typeOfElement } from '../editor/global-types.js'
 import TransformEditor from './TransformEditor.jsx'
 
 const HEAVY = ['connectors', 'database', 'files', 'messaging', 'enterprise', 'modules']
@@ -58,12 +60,27 @@ function Expr({ value }) {
   )
 }
 
+const isExprText = (v) => /^#\[[\s\S]*\]$/.test(String(v ?? '').trim())
+const unwrap = (v) => String(v ?? '').trim().replace(/^#\[\s*([\s\S]*?)\s*\]$/, '$1')
+
 function Field({ field, value, onChange }) {
   const v = value ?? ''
-  const [fx, setFx] = useState(field.type === 'expression' || String(v).startsWith('#['))
+  const [fxOn, setFxOn] = useState(field.type === 'expression' && isExprText(v))
+  const canFx = field.type === 'expression' || field.type === 'text'
+  const fx = canFx && (fxOn || isExprText(v))
+  const toggleFx = () => {
+    if (fx) {
+      setFxOn(false)
+      if (isExprText(v)) onChange(unwrap(v))
+    } else {
+      setFxOn(true)
+      onChange(`#[${String(v)}]`)
+    }
+  }
   const id = `st-f-${field.key}`
+  const required = isRequired(field)
+  const bad = required && isEmpty(v)
   let input
-  let isExpr = false
   if (field.type === 'select')
     input = (
       <span className="st-pp-sel">
@@ -78,44 +95,152 @@ function Field({ field, value, onChange }) {
       </span>
     )
   else if (field.type === 'textarea')
-    input = <textarea id={id} rows={3} value={v} onChange={(e) => onChange(e.target.value)} />
+    input = <textarea id={id} rows={field.key === 'sql' ? 6 : 3} value={v} onChange={(e) => onChange(e.target.value)} aria-invalid={bad || undefined} />
   else if (field.type === 'number')
-    input = <input id={id} type="number" value={v} onChange={(e) => onChange(e.target.value === '' ? '' : Number(e.target.value))} />
-  else {
-    isExpr = field.type === 'expression' || field.type === 'text'
+    input = <input id={id} type="number" value={v} onChange={(e) => onChange(e.target.value === '' ? '' : Number(e.target.value))} aria-invalid={bad || undefined} />
+  else
     input = (
       <span className="st-tbox">
-        {isExpr && fx && <span className="st-tbox-view" aria-hidden="true"><Expr value={v} /></span>}
-        <input id={id} type="text" className={isExpr && fx ? 'st-ex-in' : ''} value={v} onChange={(e) => onChange(e.target.value)} />
+        {fx && <span className="st-tbox-view" aria-hidden="true"><Expr value={v} /></span>}
+        <input id={id} type="text" className={fx ? 'st-ex-in' : ''} value={v} onChange={(e) => onChange(e.target.value)} aria-invalid={bad || undefined} />
       </span>
     )
-  }
   return (
     <div className="st-pp-row">
-      <label htmlFor={id}>{field.label}:</label>
+      <label htmlFor={id}>
+        {field.label}
+        {required && <b className="st-pp-req" title="Required"> *</b>}:
+      </label>
       <div className="st-pp-ctl">
-        {isExpr && (
-          <button type="button" className="st-fxbtn" data-on={fx} title="Use an expression" onClick={() => setFx(!fx)}>
+        {canFx && (
+          <button type="button" className="st-fxbtn" data-on={fx} aria-pressed={fx} title={fx ? 'Switch to a literal value' : 'Use an expression #[ ]'} onClick={toggleFx}>
             fx
           </button>
         )}
         {input}
-        {isExpr && fx && <DwButton />}
+        {canFx && fx && <DwButton />}
       </div>
+      {bad && <div className="st-pp-err">{field.label} is required.</div>}
       {field.help && <div className="st-pp-help">{field.help}</div>}
     </div>
   )
 }
 
-// The Connector configuration of a connector component: the global elements of the file, with + (create one) and edit, both in the Global Elements tab
-function ConnectorConfig({ type }) {
-  const { state, setView } = useStudio()
-  const names = globalsOf(state.project.files[state.active] ?? '')
-    .map((g) => g.key)
-    .filter(Boolean)
+// A table with a toolbar (add, delete) of name/value rows
+function KvTable({ rows, onChange, nameLabel = 'Name', valueLabel = 'Value', title }) {
+  const [sel, setSel] = useState(-1)
+  const set = (i, k, val) => onChange(rows.map((r, j) => (j === i ? { ...r, [k]: val } : r)))
+  return (
+    <div className="st-pp-kv">
+      {title && <div className="st-pp-kvtitle">{title}</div>}
+      <div className="st-pp-kvbar">
+        <button type="button" className="st-pp-ico" title="Add" aria-label={`Add ${nameLabel}`} onClick={() => { onChange([...rows, { name: '', value: '' }]); setSel(rows.length) }}>+</button>
+        <button type="button" className="st-pp-ico st-pp-del" title="Delete" aria-label={`Delete ${nameLabel}`} disabled={sel < 0 || sel >= rows.length} onClick={() => { onChange(rows.filter((_, j) => j !== sel)); setSel(-1) }}>x</button>
+      </div>
+      <table className="st-pv-table">
+        <thead><tr><th>{nameLabel}</th><th>{valueLabel}</th></tr></thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i} className={i === sel ? 'is-sel' : ''} onFocus={() => setSel(i)} onClick={() => setSel(i)}>
+              <td><input value={r.name} aria-label={`${nameLabel} ${i + 1}`} onChange={(e) => set(i, 'name', e.target.value)} /></td>
+              <td><input value={r.value} aria-label={`${valueLabel} ${i + 1}`} onChange={(e) => set(i, 'value', e.target.value)} /></td>
+            </tr>
+          ))}
+          {!rows.length && <tr><td colSpan={2} className="st-pp-kvempty">No rows. Click + to add one.</td></tr>}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+// the table rows kept in one config key as JSON text of [{name, value}]
+const readRows = (v) => {
+  if (Array.isArray(v)) return v
+  try {
+    const r = JSON.parse(v || '[]')
+    return Array.isArray(r) ? r : []
+  } catch {
+    return []
+  }
+}
+
+// #[{ id: vars.orderId, qty: 2 }]  <->  rows; null when the text is not that simple shape
+function paramsToRows(v) {
+  const t = unwrap(v)
+  if (!t) return []
+  const m = /^\{([\s\S]*)\}$/.exec(t)
+  if (!m) return null
+  const parts = []
+  let depth = 0
+  let cur = ''
+  for (const ch of m[1]) {
+    if ('([{'.includes(ch)) depth++
+    if (')]}'.includes(ch)) depth--
+    if (ch === ',' && depth === 0) {
+      parts.push(cur)
+      cur = ''
+    } else cur += ch
+  }
+  if (cur.trim()) parts.push(cur)
+  const rows = parts.map((p) => /^\s*"?([\w.]+)"?\s*:\s*([\s\S]*?)\s*$/.exec(p))
+  return rows.every(Boolean) ? rows.map((r) => ({ name: r[1], value: r[2] })) : null
+}
+const rowsToParams = (rows) => (rows.length ? `#[{ ${rows.map((r) => `${r.name.trim()}: ${r.value}`).join(', ')} }]` : '')
+
+function ParamsTable({ field, value, onChange }) {
+  const [rows, setRows] = useState(() => paramsToRows(value))
+  if (rows === null) return <Field field={field} value={value} onChange={onChange} />
+  const change = (r) => {
+    setRows(r)
+    onChange(rowsToParams(r.filter((x) => x.name.trim())))
+  }
+  return <KvTable title="Input Parameters" nameLabel="Name" valueLabel="Value" rows={rows} onChange={change} />
+}
+
+// The global type that configures a component, from the type of the component
+function globalTypeFor(itemType) {
+  const t = String(itemType)
+  const pre = t.split('-')[0]
+  const id = {
+    http: t === 'http-listener' ? 'http:listener-config' : 'http:request-config',
+    db: 'db:config',
+    sftp: 'sftp:config',
+    file: 'file:config',
+    jms: 'jms:config',
+    vm: 'vm:config',
+    salesforce: 'salesforce:sfdc-config',
+    kafka: /publish|producer/.test(t) ? 'kafka:producer-config' : 'kafka:consumer-config',
+    email: /send|smtp/.test(t) ? 'email:smtp-config' : 'email:imap-config',
+  }[pre]
+  if (pre === 'anypoint' || /^anypoint/.test(t)) return GLOBAL_TYPES.find((g) => g.id === 'anypoint-mq:config') ?? null
+  return GLOBAL_TYPES.find((g) => g.id === id) ?? null
+}
+
+// The Connector configuration of a connector component: the global elements of the file of its type, + opens the Create
+// dialog of that type and the pencil opens the form of the chosen one, both right here
+function ConnectorConfig({ type, cfg, onPatch }) {
+  const { state, setFile, log } = useStudio()
+  const text = state.project.files[state.active] ?? ''
+  const gtype = globalTypeFor(type)
+  const rows = globalsOf(text)
   const word = String(type).split(/[-_]/)[0].toLowerCase()
-  const [pick, setPick] = useState(() => names.find((n) => n.toLowerCase().includes(word)) ?? '')
-  const toGlobals = () => setView(state.active, 'global')
+  const mine = rows.filter((g) => g.key && (gtype ? typeOfElement(g.el)?.id === gtype.id || g.el?.name === gtype.element : (g.el?.name ?? '').toLowerCase().includes(word)))
+  const pick = cfg.configRef && rows.some((g) => g.key === cfg.configRef) ? cfg.configRef : (mine[0]?.key ?? '')
+  const [dialog, setDialog] = useState(null)
+  const prefixes = gtype ? [prefixOf(gtype.element)].filter(Boolean) : []
+  const idx = rows.findIndex((g) => g.key === pick)
+  const submit = (d, values) => {
+    try {
+      const xml = gtype.build(values)
+      if (d.edit) setFile(state.active, replaceGlobal(text, idx, xml, prefixes))
+      else setFile(state.active, insertGlobal(text, xml, prefixes))
+      log('INFO', `${d.edit ? 'Updated' : 'Created'} global element ${gtype.element} "${values.name}" in ${state.active}.`)
+      onPatch({ configRef: values.name })
+      setDialog(null)
+    } catch (e) {
+      log('ERROR', e.message)
+    }
+  }
   return (
     <>
       <div className="st-pp-group">Basic Settings</div>
@@ -124,21 +249,31 @@ function ConnectorConfig({ type }) {
           <label htmlFor="st-f-conn">Connector configuration:</label>
           <div className="st-pp-ctl">
             <span className="st-pp-sel">
-              <select id="st-f-conn" value={pick} onChange={(e) => setPick(e.target.value)}>
-                <option value="">{names.length ? 'Select a configuration' : 'No configuration yet'}</option>
-                {names.map((n) => (
-                  <option key={n} value={n}>{n}</option>
+              <select id="st-f-conn" value={pick} onChange={(e) => onPatch({ configRef: e.target.value })}>
+                <option value="">{mine.length ? 'Select a configuration' : 'No configuration yet'}</option>
+                {mine.map((g) => (
+                  <option key={g.key} value={g.key}>{g.key}</option>
                 ))}
               </select>
               <span className="st-chev" aria-hidden="true">
                 <svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.500l3 3 3-3" fill="none" stroke="#fff" strokeWidth="1.600" strokeLinecap="round" strokeLinejoin="round" /></svg>
               </span>
             </span>
-            <button type="button" className="st-pp-ico" title="Add a global configuration (Global Elements)" aria-label="Add configuration" onClick={toGlobals}>+</button>
-            <button type="button" className="st-pp-ico" title="Edit the configuration (Global Elements)" aria-label="Edit configuration" onClick={toGlobals} disabled={!pick}>✎</button>
+            <button type="button" className="st-pp-ico" title="Create a global configuration" aria-label="Add configuration" disabled={!gtype} onClick={() => setDialog({ edit: false })}>+</button>
+            <button type="button" className="st-pp-ico" title="Edit the configuration" aria-label="Edit configuration" disabled={!pick || !gtype || !typeOfElement(rows[idx]?.el)} onClick={() => setDialog({ edit: true })}>✎</button>
           </div>
+          {!pick && <div className="st-pp-help">The flow uses a connector configuration. Click + to create one in this file.</div>}
         </div>
       </div>
+      {dialog && gtype && (
+        <FormDialog
+          type={gtype}
+          initial={dialog.edit ? gtype.read(rows[idx].el) : null}
+          names={rows.filter((_, i) => !(dialog.edit && i === idx)).map((g) => g.key)}
+          onClose={() => setDialog(null)}
+          onOk={(v) => submit(dialog, v)}
+        />
+      )}
     </>
   )
 }
@@ -203,6 +338,67 @@ function IoPanel() {
   )
 }
 
+const LISTENER_PAGES = ['MIME Type', 'Redelivery', 'Responses', 'Advanced']
+const F = (key, label, type = 'text', extra = {}) => ({ key, label, type, required: false, ...extra })
+const TRUE_FALSE = ['true', 'false']
+const MIME = ['(auto)', 'application/json', 'application/xml', 'application/csv', 'text/plain', 'application/java']
+
+// The extra pages of the HTTP Listener, as in Studio: MIME Type, Redelivery, Responses (Body, Headers, Status code, Reason phrase, Error response), Advanced
+function ListenerPage({ page, cfg, onPatch }) {
+  const fld = (f) => <Field key={f.key} field={f} value={cfg[f.key] ?? f.default} onChange={(val) => onPatch({ [f.key]: val })} />
+  if (page === 'MIME Type')
+    return (
+      <>
+        <div className="st-pp-group">MIME Type</div>
+        <div className="st-pp-box">
+          {fld(F('mimeType', 'Output MIME type', 'select', { options: MIME, default: '(auto)' }))}
+          {fld(F('encoding', 'Encoding', 'text'))}
+        </div>
+      </>
+    )
+  if (page === 'Redelivery')
+    return (
+      <>
+        <div className="st-pp-group">Redelivery</div>
+        <div className="st-pp-box">
+          {fld(F('redeliveryMax', 'Max redelivery count', 'number'))}
+          {fld(F('redeliveryUseSecureHash', 'Use secure hash', 'select', { options: TRUE_FALSE, default: 'true' }))}
+          {fld(F('redeliveryIdExpression', 'Id expression', 'expression'))}
+        </div>
+      </>
+    )
+  if (page === 'Advanced')
+    return (
+      <>
+        <div className="st-pp-group">Advanced</div>
+        <div className="st-pp-box">
+          {fld(F('parseRequest', 'Parse request', 'select', { options: TRUE_FALSE, default: 'true' }))}
+          {fld(F('readTimeout', 'Read timeout (ms)', 'number'))}
+        </div>
+      </>
+    )
+  const headers = readRows(cfg.responseHeaders)
+  const eheaders = readRows(cfg.errorResponseHeaders)
+  return (
+    <>
+      <div className="st-pp-group">Response</div>
+      <div className="st-pp-box">
+        {fld(F('responseBody', 'Body', 'expression', { default: '#[payload]' }))}
+        <KvTable title="Headers" rows={headers} onChange={(r) => onPatch({ responseHeaders: JSON.stringify(r) })} />
+        {fld(F('responseStatusCode', 'Status code', 'expression'))}
+        {fld(F('responseReasonPhrase', 'Reason phrase', 'expression'))}
+      </div>
+      <div className="st-pp-group">Error Response</div>
+      <div className="st-pp-box">
+        {fld(F('errorResponseBody', 'Body', 'expression', { default: '#[payload]' }))}
+        <KvTable title="Headers" rows={eheaders} onChange={(r) => onPatch({ errorResponseHeaders: JSON.stringify(r) })} />
+        {fld(F('errorResponseStatusCode', 'Status code', 'expression', { default: '500' }))}
+        {fld(F('errorResponseReasonPhrase', 'Reason phrase', 'expression'))}
+      </div>
+    </>
+  )
+}
+
 function Editor({ item, def, isFlow, onPatch }) {
   const [tab, setTab] = useState('General')
   const [io, setIo] = useState(() => window.innerWidth >= 1400)
@@ -213,14 +409,21 @@ function Editor({ item, def, isFlow, onPatch }) {
   const general = split ? fields.filter((f, i) => (f.advanced === undefined ? i < 8 : !f.advanced)) : fields
   const advanced = split ? fields.filter((f) => !general.includes(f)) : []
   const canFail = !isFlow && def?.kind === 'processor' && HEAVY.includes(def.group)
-  const pages = ['General', ...(advanced.length ? ['Advanced'] : []), ...(canFail ? ['Error Mapping'] : []), 'Metadata', 'Notes', 'Help']
+  const isListener = !isFlow && item.type === 'http-listener'
+  const pages = ['General', ...(isListener ? LISTENER_PAGES : advanced.length ? ['Advanced'] : []), ...(canFail ? ['Error Mapping'] : []), 'Metadata', 'Notes', 'Help']
   const current = pages.includes(tab) ? tab : 'General'
   const nameKey = isFlow ? 'name' : 'displayName'
   const nameValue = isFlow ? item.name : (cfg.displayName ?? def?.label ?? '')
   const group = item.type === 'logger' ? 'Generic' : 'General'
   const missing = fields.find((f) => isRequired(f) && isEmpty(cfg[f.key]))
   const renderFields = (list) =>
-    list.map((f) => <Field key={f.key} field={f} value={cfg[f.key]} onChange={(val) => onPatch({ [f.key]: val })} />)
+    list.map((f) =>
+      f.key === 'inputParameters' ? (
+        <ParamsTable key={f.key} field={f} value={cfg[f.key]} onChange={(val) => onPatch({ [f.key]: val })} />
+      ) : (
+        <Field key={f.key} field={f} value={cfg[f.key]} onChange={(val) => onPatch({ [f.key]: val })} />
+      ),
+    )
   return (
     <div className={`st-pp${io ? '' : ' st-pp-noio'}`}>
       <div className="st-pp-pages" role="tablist" aria-orientation="vertical">
@@ -248,7 +451,7 @@ function Editor({ item, def, isFlow, onPatch }) {
                 <input value="started" disabled readOnly />
               </div>
             )}
-            {!isFlow && (HEAVY.includes(def?.group) || /^http/.test(item.type)) && <ConnectorConfig type={item.type} />}
+            {!isFlow && (HEAVY.includes(def?.group) || /^http/.test(item.type)) && <ConnectorConfig type={item.type} cfg={cfg} onPatch={onPatch} />}
             {!isFlow && general.length > 0 && (
               <>
                 <div className="st-pp-group">{group}</div>
@@ -257,7 +460,8 @@ function Editor({ item, def, isFlow, onPatch }) {
             )}
           </>
         )}
-        {current === 'Advanced' && <div className="st-pp-box">{renderFields(advanced)}</div>}
+        {isListener && LISTENER_PAGES.includes(current) && <ListenerPage page={current} cfg={cfg} onPatch={onPatch} />}
+        {!isListener && current === 'Advanced' && <div className="st-pp-box">{renderFields(advanced)}</div>}
         {current === 'Error Mapping' && <ErrorMapping />}
         {current === 'Metadata' && <div className="st-pp-text">Metadata is not resolved in this replica</div>}
         {current === 'Notes' && (

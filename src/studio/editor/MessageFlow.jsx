@@ -16,31 +16,10 @@ import {
 import { PALETTE_DRAG, useStudio } from '../store.js'
 import { ComponentIcon, UiIcon } from '../icons/StudioIcons.jsx'
 import { CanvasCtx, FlowBox, MOVE_DRAG } from './canvas-parts.jsx'
+import { copy as clipCopy, hasClip, paste as clipPaste } from '../clipboard.js'
 import './canvas.css'
 
 const NONE = {}
-let clip = null // the copied component, shared by every canvas
-
-function fresh(node) {
-  node.id = newId()
-  for (const slot of ['steps', 'otherwise', 'errorHandlers', 'onComplete']) node[slot]?.forEach(fresh)
-  node.routes?.forEach((r) => {
-    r.id = newId('r')
-    r.steps.forEach(fresh)
-  })
-  return node
-}
-
-// where a component sits: the container key and its index
-function placeOf(design, id) {
-  const f = findItem(design, id)
-  if (!f || f.ctx.isFlow || f.ctx.isRoute) return null
-  const owner = f.ctx.ancestors.at(-1) ?? f.ctx.flow
-  const key = `${owner.id}:${f.ctx.slot}`
-  const list = getContainer(design, key)
-  return Array.isArray(list) ? { key, index: list.findIndex((n) => n.id === id) } : null
-}
-
 // The quick add list: the components that can go to this place, filtered while typing. Enter takes the first one.
 function QuickAdd({ at, onPick, onClose }) {
   const [q, setQ] = useState('')
@@ -92,7 +71,8 @@ export default function MessageFlow({ path }) {
   const { design, error } = designOf(path)
   const [zoom, setZoom] = useState(1)
   const [menu, setMenu] = useState(null)
-  const [fold, setFold] = useState({ n: 0, mode: 'expand' })
+  const [fold, setFold] = useState({ n: 0, mode: 'expand', only: null })
+  const [renameId, setRenameId] = useState(null)
   const ref = useRef(null)
   const sheet = useRef(null)
 
@@ -186,6 +166,16 @@ export default function MessageFlow({ path }) {
       selectedFlow: state.selectedFlow,
       fold,
       select,
+      renameId,
+      clearRename: () => setRenameId(null),
+      // double click on a Flow Reference: select the flow it points to and scroll to it
+      goFlow: (name) => {
+        const f = dRef.current.flows.find((x) => x.name === name)
+        if (!f) return log('WARN', `There is no flow named '${name ?? ''}' in this file.`)
+        select(null, f.id)
+        ref.current?.querySelector(`[data-flow-id="${f.id}"]`)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+        return undefined
+      },
       menu: (e, node, flow) => {
         e.preventDefault()
         e.stopPropagation()
@@ -206,7 +196,7 @@ export default function MessageFlow({ path }) {
       },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state.selected, state.selectedFlow, fold, select, log, path, breakpoints, stopId, marks],
+    [state.selected, state.selectedFlow, fold, renameId, select, log, path, breakpoints, stopId, marks],
   )
 
   const del = (id) => {
@@ -214,37 +204,15 @@ export default function MessageFlow({ path }) {
     commit(removeNode(dRef.current, id))
     select(null, state.selectedFlow)
   }
-  const copy = (id) => {
-    const item = findItem(dRef.current, id)?.item
-    if (item && COMPONENTS[item.type]) clip = structuredClone(item)
-  }
+  const copy = (id) => clipCopy(dRef.current, id)
   const paste = (at) => {
-    if (!clip) return
-    const d = dRef.current
-    const kind = COMPONENTS[clip.type]?.kind
-    const node = fresh(structuredClone(clip))
-    const flow = d.flows.find((f) => f.id === (at?.flowId ?? state.selectedFlow)) ?? d.flows[0]
-    let key
-    let index
-    const p = at?.nodeId ? placeOf(d, at.nodeId) : null
-    if (p && acceptsKind(p.key, kind)) {
-      key = p.key
-      index = p.index + 1
-    } else if (kind === 'source' && flow.source === null) {
-      key = `${flow.id}:source`
-      index = 0
-    } else if (kind === 'handler' && flow.errorHandlers) {
-      key = `${flow.id}:errorHandlers`
-      index = flow.errorHandlers.length
-    } else if (kind !== 'source' && kind !== 'handler') {
-      key = `${flow.id}:steps`
-      index = flow.steps.length
-    } else {
-      log('WARN', 'There is no place to paste this component.')
+    const r = clipPaste(dRef.current, { nodeId: at?.nodeId, flowId: at?.flowId ?? state.selectedFlow })
+    if (!r.design) {
+      if (r.error && hasClip()) log('WARN', r.error)
       return
     }
-    commit(insertNode(d, key, index, node))
-    select(node.id, flow.id)
+    commit(r.design)
+    select(r.newId, r.flowId)
   }
 
   const onKeyDown = (e) => {
@@ -264,6 +232,37 @@ export default function MessageFlow({ path }) {
       copy(state.selected)
       del(state.selected)
     } else if (mod && e.key.toLowerCase() === 'v') paste({ nodeId: state.selected })
+    else if (e.key === 'Enter' && state.selected) {
+      e.preventDefault()
+      st.setBottom?.('properties')
+    } else if (e.key.startsWith('Arrow') && !mod) {
+      const els = [...(ref.current?.querySelectorAll('[data-nid]') ?? [])].filter((el) => el.offsetParent)
+      if (!els.length) return
+      const cur = els.findIndex((el) => el.dataset.nid === state.selected)
+      let next = null
+      if (cur < 0) next = els[0]
+      else if (e.key === 'ArrowRight') next = els[cur + 1]
+      else if (e.key === 'ArrowLeft') next = els[cur - 1]
+      else {
+        const r0 = els[cur].getBoundingClientRect()
+        const cx = r0.left + r0.width / 2
+        const cy = r0.top + r0.height / 2
+        const dir = e.key === 'ArrowDown' ? 1 : -1
+        let best = Infinity
+        els.forEach((el, i) => {
+          if (i === cur || el.contains(els[cur]) || els[cur].contains(el)) return
+          const r = el.getBoundingClientRect()
+          const dy = (r.top + r.height / 2 - cy) * dir
+          if (dy < 8) return
+          const score = dy + Math.abs(r.left + r.width / 2 - cx) * 2
+          if (score < best) (best = score), (next = el)
+        })
+      }
+      if (!next) return
+      e.preventDefault()
+      select(next.dataset.nid, next.closest('[data-flow-id]')?.dataset.flowId)
+      next.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    }
   }
 
   const fit = () => {
@@ -331,8 +330,35 @@ export default function MessageFlow({ path }) {
             </li>
             <li className={menu.node ? '' : 'st-off'} onClick={() => (menu.node && del(menu.node.id), setMenu(null))}>Delete</li>
             <li className="st-rule" />
-            <li onClick={() => (setFold((f) => ({ n: f.n + 1, mode: 'collapse' })), setMenu(null))}>Collapse All</li>
-            <li onClick={() => (setFold((f) => ({ n: f.n + 1, mode: 'expand' })), setMenu(null))}>Expand All</li>
+            <li onClick={() => (commit(addFlow(design, 'flow')), setMenu(null))}>Add Flow</li>
+            <li onClick={() => (commit(addFlow(design, 'sub-flow')), setMenu(null))}>Add Sub Flow</li>
+            <li className={menu.flow ? '' : 'st-off'} onClick={() => (setRenameId(menu.flow.id), setMenu(null))}>Rename Flow</li>
+            <li
+              className={menu.flow ? '' : 'st-off'}
+              onClick={() => {
+                const id = menu.flow.id
+                commit({ ...dRef.current, flows: dRef.current.flows.filter((f) => f.id !== id) })
+                select(null, null)
+                setMenu(null)
+              }}
+            >
+              Delete Flow
+            </li>
+            <li className="st-rule" />
+            <li
+              className={menu.flow ? '' : 'st-off'}
+              onClick={() => (setFold((f) => ({ n: f.n + 1, mode: 'collapse', only: menu.flow.id })), setMenu(null))}
+            >
+              Collapse Flow
+            </li>
+            <li
+              className={menu.flow ? '' : 'st-off'}
+              onClick={() => (setFold((f) => ({ n: f.n + 1, mode: 'expand', only: menu.flow.id })), setMenu(null))}
+            >
+              Expand Flow
+            </li>
+            <li onClick={() => (setFold((f) => ({ n: f.n + 1, mode: 'collapse', only: null })), setMenu(null))}>Collapse All</li>
+            <li onClick={() => (setFold((f) => ({ n: f.n + 1, mode: 'expand', only: null })), setMenu(null))}>Expand All</li>
           </ul>
         )}
       </div>

@@ -7,6 +7,19 @@ export const CanvasCtx = createContext(null)
 export const MOVE_DRAG = 'application/x-studio-move'
 
 const labelOf = (node) => COMPONENTS[node.type]?.label ?? node.type
+const SUB_TYPES = new Set(['set-payload', 'logger', 'flow-ref', 'http-listener', 'http-request', 'set-variable'])
+// a short line under the name of a component: the value, message, target or path
+function subtitleOf(node) {
+  if (!SUB_TYPES.has(node.type)) return ''
+  let t = ''
+  try {
+    t = String(COMPONENTS[node.type]?.summary?.(node.config ?? {}) ?? '')
+  } catch {
+    return ''
+  }
+  t = t.replace(/\s+/g, ' ').replace(/^#\[|\]$/g, '').trim()
+  return t.length > 22 ? `${t.slice(0, 21)}...` : t
+}
 const hasDrag = (e) => e.dataTransfer.types.length > 0
 
 // A small spot between two circles: an arrow, and a "+" when something is dragged over it or the mouse is on it.
@@ -114,9 +127,16 @@ function Tile({ node, flow }) {
   const mark = c.marks?.[node.id]
   const ref = useRef(null)
   useStopScroll(ref, current)
+  const sub = subtitleOf(node)
   return (
     <div
       ref={ref}
+      data-nid={node.id}
+      onDoubleClick={(e) => {
+        if (node.type !== 'flow-ref') return
+        e.stopPropagation()
+        c.goFlow(node.config?.name)
+      }}
       className={`st-cv-tile${selected ? ' st-sel' : ''}${current ? ' st-stop' : ''}${mark ? ` st-ran-${mark}` : ''}`}
       draggable
       onDragStart={(e) => {
@@ -128,7 +148,7 @@ function Tile({ node, flow }) {
         c.select(node.id, flow.id)
       }}
       onContextMenu={(e) => c.menu(e, node, flow)}
-      title={labelOf(node)}
+      title={sub ? `${labelOf(node)}: ${COMPONENTS[node.type].summary(node.config ?? {})}` : labelOf(node)}
     >
       <span className="st-cv-icon">
         <ComponentIcon type={node.type} size={56} />
@@ -138,17 +158,19 @@ function Tile({ node, flow }) {
       </span>
       {current && <span className="st-cv-arrow" />}
       <span className="st-cv-name">{labelOf(node)}</span>
+      {sub && <span className="st-cv-sub">{sub}</span>}
     </div>
   )
 }
 
 const routeTitle = (node, route, i) => {
-  if (node.type === 'choice') return `when ${String(route.config?.expression ?? '').replace(/^#\[|\]$/g, '')}`
+  if (node.type === 'choice') return `When: ${String(route.config?.expression ?? '').replace(/^#\[|\]$/g, '')}`
   return `Route ${i + 1}`
 }
 
-function Box({ node, flow, title, children }) {
+function Box({ node, flow, title, sub, children }) {
   const c = useContext(CanvasCtx)
+  const [shut, setShut] = useState(false)
   const selected = c.selected === node.id
   const current = c.stopId === node.id
   const mark = c.marks?.[node.id]
@@ -157,6 +179,7 @@ function Box({ node, flow, title, children }) {
   return (
     <div
       ref={ref}
+      data-nid={node.id}
       className={`st-cv-box st-kind-${COMPONENTS[node.type]?.kind}${selected ? ' st-sel' : ''}${current ? ' st-stop' : ''}${mark ? ` st-ran-${mark}` : ''}`}
       onClick={(e) => {
         e.stopPropagation()
@@ -171,11 +194,13 @@ function Box({ node, flow, title, children }) {
       }}
     >
       <div className="st-cv-box-title">
+        <Tri open={!shut} onClick={() => setShut(!shut)} label={shut ? 'Expand' : 'Collapse'} />
         {c.breakpoints?.[node.id] && <span className="st-cv-bp st-inline" title="Breakpoint" />}
-        {title}
+        <span>{title}</span>
+        {sub && <span className="st-cv-box-sub">{sub}</span>}
       </div>
       {current && <span className="st-cv-arrow" />}
-      {children}
+      {!shut && children}
     </div>
   )
 }
@@ -197,12 +222,12 @@ export function Node({ node, flow }) {
                 c.select(r.id, flow.id)
               }}
             >
-              <div className="st-cv-route-title">{routeTitle(node, r, i)}</div>
+              <div className="st-cv-route-title" title={routeTitle(node, r, i)}>{routeTitle(node, r, i)}</div>
               <Steps ownerKey={`${r.id}:steps`} list={r.steps} flow={flow} />
             </div>
           ))}
           {node.otherwise && (
-            <div className="st-cv-route">
+            <div className="st-cv-route st-default">
               <div className="st-cv-route-title">Default</div>
               <Steps ownerKey={`${node.id}:otherwise`} list={node.otherwise} flow={flow} />
             </div>
@@ -213,7 +238,7 @@ export function Node({ node, flow }) {
   }
   if (def.kind === 'scope' || def.kind === 'handler') {
     return (
-      <Box node={node} flow={flow} title={def.label}>
+      <Box node={node} flow={flow} title={def.label} sub={def.kind === 'handler' ? node.config?.type || 'ANY' : ''}>
         <Steps ownerKey={`${node.id}:steps`} list={node.steps} flow={flow} />
         {node.onComplete && (
           <div className="st-cv-route">
@@ -236,6 +261,12 @@ export function Node({ node, flow }) {
 function FlowName({ flow }) {
   const c = useContext(CanvasCtx)
   const [edit, setEdit] = useState(null)
+  useEffect(() => {
+    if (c.renameId === flow.id) {
+      setEdit(flow.name)
+      c.clearRename()
+    }
+  }, [c.renameId]) // eslint-disable-line react-hooks/exhaustive-deps
   const done = (save) => {
     const v = (edit ?? '').trim()
     setEdit(null)
@@ -288,19 +319,20 @@ function Tri({ open, onClick, label }) {
 
 export function FlowBox({ flow }) {
   const c = useContext(CanvasCtx)
-  const [errOpen, setErrOpen] = useState(false)
+  const [errOpen, setErrOpen] = useState(!!flow.errorHandlers?.length)
   // a drop anywhere on the flow that no spot or component took goes to the end of the flow
   const [over, setOver] = useState(false)
   const [open, setOpen] = useState(true)
   const fold = c.fold
   useEffect(() => {
-    if (fold.n > 0) setOpen(fold.mode === 'expand')
-  }, [fold.n, fold.mode])
+    if (fold.n > 0 && (!fold.only || fold.only === flow.id)) setOpen(fold.mode === 'expand')
+  }, [fold.n, fold.mode]) // eslint-disable-line react-hooks/exhaustive-deps
   const isFlow = flow.kind === 'flow'
   const handlers = flow.errorHandlers ?? []
   const hasResponse = isFlow && !!flow.source && /listener/.test(flow.source.type)
   return (
     <section
+      data-flow-id={flow.id}
       className={`st-cv-flow${c.selectedFlow === flow.id && !c.selected ? ' st-sel' : ''}${over ? ' st-flow-over' : ''}`}
       onDragOver={(e) => {
         if (!hasDrag(e)) return
@@ -325,6 +357,7 @@ export function FlowBox({ flow }) {
         <Tri open={open} onClick={() => setOpen(!open)} label={open ? 'Collapse flow' : 'Expand flow'} />
         <FlowName flow={flow} />
         {!isFlow && <span className="st-cv-tag">Sub Flow</span>}
+        {!open && <span className="st-cv-tag">{(flow.steps?.length ?? 0)} components</span>}
       </header>
       {open && (
         <>
@@ -354,6 +387,7 @@ export function FlowBox({ flow }) {
               <div className="st-cv-errors-head">
                 <Tri open={errOpen} onClick={() => setErrOpen(!errOpen)} label="Toggle error handling" />
                 <span onClick={() => setErrOpen(!errOpen)}>Error handling</span>
+                {handlers.length > 0 && <span className="st-cv-tag">{handlers.length}</span>}
               </div>
               {errOpen && (
                 <Steps

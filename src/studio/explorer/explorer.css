@@ -21,3 +21,24 @@
 .st-ex-key, .st-ex-arrow { color: var(--st-muted); }
 .st-ex-sep { height: 1px; margin: 3px 0; background: var(--st-border); }
 .st-ex-note { margin-left: 5px; color: #b08a3e; white-space: nowrap; flex: 0 10000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.st-ex-row.drop { background: var(--st-select); outline: 1px dashed var(--st-accent); outline-offset: -1px; }
+.st-ex-row.cut { opacity: 0.75; }
+.st-ex-filter { display: flex; align-items: center; gap: 2px; padding: 2px 4px; border-bottom: 1px solid var(--st-border); flex: none; }
+.st-ex-filter input { flex: 1; min-width: 0; height: 18px; padding: 0 4px; border: 1px solid var(--st-border); background: var(--st-panel); color: var(--st-text); font: inherit; }
+.st-ex-filter input:focus { outline: none; border-color: var(--st-accent); }
+.st-ex-empty { padding: 6px 10px; color: var(--st-muted); }
+.st-ex-edit { position: relative; flex: 1; min-width: 0; }
+.st-ex-edit input { width: 100%; height: 17px; padding: 0 3px; border: 1px solid var(--st-accent); background: #fff; color: #000; font: inherit; box-sizing: border-box; }
+.st-ex-edit input.bad, .st-ex-dialog input.bad { border-color: #d9453d; }
+.st-ex-tip { position: absolute; left: 0; top: 19px; z-index: 30; padding: 2px 6px; background: #fffbe0; color: #222; border: 1px solid #b08a3e; white-space: normal; width: 210px; box-shadow: 1px 2px 5px rgba(0, 0, 0, 0.25); }
+.st-ex-modal { position: absolute; inset: 0; z-index: 40; display: flex; align-items: flex-start; justify-content: center; padding-top: 40px; background: rgba(0, 0, 0, 0.18); }
+.st-ex-dialog { width: min(300px, calc(100% - 16px)); padding: 8px 10px 10px; background: var(--st-panel); color: var(--st-text); border: 1px solid var(--st-border); box-shadow: 2px 4px 14px rgba(0, 0, 0, 0.35); }
+.st-ex-dtitle { margin: -8px -10px 8px; padding: 4px 10px; font-weight: 600; background: var(--st-bar); border-bottom: 1px solid var(--st-border); }
+.st-ex-dlabel { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
+.st-ex-dialog input { height: 20px; padding: 0 4px; border: 1px solid var(--st-border); background: var(--st-panel); color: var(--st-text); font: inherit; }
+.st-ex-dialog input:focus { outline: none; border-color: var(--st-accent); }
+.st-ex-dtext { margin: 4px 0 10px; white-space: pre-wrap; word-break: break-word; }
+.st-ex-derr { min-height: 16px; color: #d9453d; }
+.st-ex-dbtns { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
+.st-ex-dbtn { min-width: 64px; padding: 2px 10px; border: 1px solid var(--st-border); background: var(--st-bar); color: var(--st-text); font: inherit; border-radius: 2px; cursor: pointer; }
+.st-ex-dbtn:hover, .st-ex-dbtn:focus-visible { border-color: var(--st-accent); outline: none; }

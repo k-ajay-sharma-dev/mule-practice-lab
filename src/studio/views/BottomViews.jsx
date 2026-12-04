@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useStudio } from '../store.js'
 import TaskView from '../tasks/TaskView.jsx'
 import { TaskIcon } from '../tasks/task-parts.jsx'
@@ -22,6 +22,7 @@ export default function BottomViews() {
     if (labTask) setBottom('labtask')
   }, [labTask, setBottom])
   const problems = useProblems()
+  const errors = problems.filter((p) => p.type === 'error').length
   const sel = useSelectedItem()
   const debug = state.perspective === 'debug'
   // a task that starts becomes the visible bottom view
@@ -44,7 +45,7 @@ export default function BottomViews() {
       label: propTitle,
       icon: sel && !sel.isFlow ? <ComponentIcon type={sel.item.type} size={16} /> : <UiIcon name="properties" size={16} />,
     },
-    { id: 'problems', label: problems.length ? `Problems (${problems.length})` : 'Problems', icon: <UiIcon name="problems" size={16} /> },
+    { id: 'problems', label: problems.length ? `Problems (${problems.length} ${problems.length === 1 ? 'item' : 'items'})` : 'Problems', icon: <UiIcon name="problems" size={16} /> },
     { id: 'console', label: 'Console', icon: <UiIcon name="console" size={16} /> },
     ...(state.running
       ? [{
@@ -64,17 +65,58 @@ export default function BottomViews() {
     ...(state.task ? [{ id: 'task', label: 'Task', icon: <TaskIcon size={16} /> }] : []),
   ]
   const current = tabs.some((t) => t.id === state.bottom) ? state.bottom : 'properties'
+  // errors that arrived while the Problems view was not in front are flagged on its tab until it is opened
+  const [fresh, setFresh] = useState(false)
+  const lastErrors = useRef(errors)
+  useEffect(() => {
+    if (errors > lastErrors.current && current !== 'problems') setFresh(true)
+    lastErrors.current = errors
+  }, [errors, current])
+  useEffect(() => {
+    if (current === 'problems') setFresh(false)
+  }, [current])
+  // minimize keeps only the tab strip, maximize gives the whole centre to the views. The row sizes belong to the
+  // centre column, so they are set on it directly and removed again to restore the dragged height.
+  const [mode, setMode] = useState('normal')
+  const root = useRef(null)
+  useEffect(() => {
+    const centre = root.current?.closest('.st-center')
+    if (!centre) return undefined
+    if (mode === 'min') centre.style.gridTemplateRows = 'minmax(0, 1fr) 26px'
+    else if (mode === 'max') centre.style.gridTemplateRows = '0px minmax(0, 1fr)'
+    else centre.style.gridTemplateRows = ''
+    return () => {
+      centre.style.gridTemplateRows = ''
+    }
+  }, [mode])
+  const pick = (id) => {
+    setBottom(id)
+    if (mode === 'min') setMode('normal')
+  }
   return (
-    <div className="st-views">
+    <div className="st-views" ref={root} data-mode={mode}>
       <div className="st-views-tabs" role="tablist">
         {tabs.map((t) => (
-          <button key={t.id} role="tab" aria-selected={t.id === current} data-on={t.id === current} onClick={() => setBottom(t.id)}>
+          <button key={t.id} role="tab" aria-selected={t.id === current} data-on={t.id === current} onClick={() => pick(t.id)}>
             {t.icon}
             <span>{t.label}</span>
+            {t.id === 'problems' && errors > 0 && (
+              <i className={`st-views-badge${fresh ? ' is-new' : ''}`} title={`${errors} error${errors === 1 ? '' : 's'}${fresh ? ', new since you last looked' : ''}`}>
+                {errors}
+              </i>
+            )}
           </button>
         ))}
+        <span className="st-views-ctl">
+          <button className="st-vbtn" title={mode === 'min' ? 'Restore' : 'Minimize'} aria-label="Minimize the views" onClick={() => setMode(mode === 'min' ? 'normal' : 'min')}>
+            {mode === 'min' ? '△' : '–'}
+          </button>
+          <button className="st-vbtn" title={mode === 'max' ? 'Restore' : 'Maximize'} aria-label="Maximize the views" onClick={() => setMode(mode === 'max' ? 'normal' : 'max')}>
+            {mode === 'max' ? '❐' : '□'}
+          </button>
+        </span>
       </div>
-      <div className="st-views-body">
+      <div className="st-views-body" hidden={mode === 'min'}>
         {current === 'properties' && <PropertiesView />}
         {current === 'problems' && <ProblemsView />}
         {current === 'console' && <ConsoleView />}

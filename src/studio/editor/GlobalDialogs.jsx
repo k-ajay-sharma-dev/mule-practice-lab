@@ -91,10 +91,13 @@ export function ChooseTypeDialog({ onClose, onChoose }) {
 // `flows`: the names of the flows of the file; a field with choice 'flows' is picked from them, not typed
 export function FormDialog({ type, initial, names, flows = [], onOk, onClose }) {
   const [values, setValues] = useState(() => ({ ...defaultsOf(type), ...(initial ?? {}) }))
+  const [touched, setTouched] = useState({})
+  const [tested, setTested] = useState(null) // null | { ok, text }
   const firstRef = useRef(null)
   useEffect(() => firstRef.current?.focus(), [])
   const set = (key, value) =>
     setValues((prev) => {
+      setTested(null)
       const next = { ...prev, [key]: value }
       return type.onChange ? type.onChange(prev, next) : next
     })
@@ -122,7 +125,7 @@ export function FormDialog({ type, initial, names, flows = [], onOk, onClose }) 
           <label key={f.key} className="st-xml-row">
             <span>
               {f.label}
-              {f.required ? ' *' : ''}
+              {f.required ? <b className="st-xml-req" title="Required"> *</b> : ''}
             </span>
             {f.choice === 'flows' && flows.length > 0 ? (
               <select
@@ -152,13 +155,30 @@ export function FormDialog({ type, initial, names, flows = [], onOk, onClose }) 
                 type={f.secret ? 'password' : 'text'}
                 value={values[f.key] ?? ''}
                 onChange={(e) => set(f.key, e.target.value)}
+                onBlur={() => setTouched((t) => ({ ...t, [f.key]: true }))}
                 spellCheck={false}
+                aria-invalid={f.required && touched[f.key] && !String(values[f.key] ?? '').trim() ? 'true' : undefined}
               />
             )}
+            {f.required && touched[f.key] && !String(values[f.key] ?? '').trim() && <em className="st-xml-fielderr">{f.label} is required.</em>}
           </label>
         ))}
         <button type="submit" hidden />
       </form>
+      {type.test && (
+        <div className="st-xml-test">
+          <button
+            type="button"
+            className="st-xml-btn"
+            onClick={() =>
+              setTested(type.test(values) ? { ok: true, text: 'Test connection successful.' } : { ok: false, text: 'Test connection failed: the host (or URL) is empty.' })
+            }
+          >
+            Test Connection...
+          </button>
+          {tested && <span className={tested.ok ? 'st-xml-testok' : 'st-xml-testbad'}>{tested.text}</span>}
+        </div>
+      )}
       <div className="st-xml-error-line">{error}</div>
     </Modal>
   )

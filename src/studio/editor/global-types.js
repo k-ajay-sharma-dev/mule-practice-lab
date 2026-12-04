@@ -9,19 +9,23 @@ const readAttrs = (el, keys) => Object.fromEntries(keys.map((k) => [k, el.attrs[
 
 const nameField = (def = '') => ({ key: 'name', label: 'Name', required: true, def })
 const PROTOCOLS = ['HTTP', 'HTTPS']
+// prefixes that xml-tools does not declare on <mule>: the element carries its own xmlns
+const inlineNs = (xml, prefix) => xml.replace(new RegExp(`^<${prefix}:[\\w-]+`), (m) => `${m} xmlns:${prefix}="http://www.mulesoft.org/schema/mule/${prefix}"`)
 
 // a config with one connection child: <p:x-config name ...><p:x-connection .../></p:x-config>
-function connectionType({ id, label, path, element, connection, cfg = [], con = [], fields }) {
+function connectionType({ id, label, path, element, connection, cfg = [], con = [], fields, ns = '', test }) {
   return {
     id,
     label,
     path,
     element,
     fields,
+    test,
     build: (v) => {
       const inner = con.map((k) => attr(k, v[k])).join('')
       const outer = cfg.map((k) => attr(k, v[k])).join('')
-      return `<${element}${attr('name', v.name)}${outer}${docName(v, label)}>\n    <${connection}${inner} />\n</${element}>`
+      const xml = `<${element}${attr('name', v.name)}${outer}${docName(v, label)}>\n    <${connection}${inner} />\n</${element}>`
+      return ns ? inlineNs(xml, ns) : xml
     },
     read: (el) => {
       const c = childOf(el, connection)
@@ -34,9 +38,14 @@ const DB_KINDS = {
   MySQL: { tag: 'db:my-sql-connection', db: 'database', port: '3306' },
   Oracle: { tag: 'db:oracle-connection', db: 'instance', port: '1521' },
   'SQL Server': { tag: 'db:mssql-connection', db: 'databaseName', port: '1433' },
+  PostgreSQL: { tag: 'db:generic-connection', port: '5432', jdbc: 'postgresql', driver: 'org.postgresql.Driver' },
   'Generic Connection': { tag: 'db:generic-connection' },
 }
-const dbKindOf = (el) => Object.entries(DB_KINDS).find(([, k]) => el.children.some((c) => c.name === k.tag))
+const dbKindOf = (el) => {
+  const c = el.children.find((x) => x.name === 'db:generic-connection')
+  if (c && /^jdbc:postgresql:/.test(c.attrs.url ?? '')) return ['PostgreSQL', DB_KINDS.PostgreSQL]
+  return Object.entries(DB_KINDS).find(([n, k]) => n !== 'PostgreSQL' && el.children.some((x) => x.name === k.tag))
+}
 
 const database = {
   id: 'db:config',
@@ -46,10 +55,10 @@ const database = {
   fields: [
     nameField('Database_Config'),
     { key: 'kind', label: 'Connection', options: Object.keys(DB_KINDS), def: 'MySQL' },
-    { key: 'host', label: 'Host', def: 'localhost', hide: (v) => v.kind === 'Generic Connection' },
+    { key: 'host', label: 'Host', required: true, def: 'localhost', hide: (v) => v.kind === 'Generic Connection' },
     { key: 'port', label: 'Port', def: '3306', hide: (v) => v.kind === 'Generic Connection' },
-    { key: 'dbName', label: 'Database / Instance', hide: (v) => v.kind === 'Generic Connection' },
-    { key: 'url', label: 'URL', def: 'jdbc:sqlserver://localhost:1433;databaseName=brightmart', hide: (v) => v.kind !== 'Generic Connection' },
+    { key: 'dbName', label: 'Database / Instance', def: 'brightmart', hide: (v) => v.kind === 'Generic Connection' },
+    { key: 'url', label: 'URL', required: true, def: 'jdbc:sqlserver://localhost:1433;databaseName=brightmart', hide: (v) => v.kind !== 'Generic Connection' },
     { key: 'driverClassName', label: 'Driver class name', def: 'com.microsoft.sqlserver.jdbc.SQLServerDriver', hide: (v) => v.kind !== 'Generic Connection' },
     { key: 'user', label: 'User' },
     { key: 'password', label: 'Password', secret: true },
@@ -57,25 +66,32 @@ const database = {
   // when the connection kind changes, move the port from the old default to the new one
   onChange: (prev, next) =>
     prev.kind !== next.kind && (prev.port === (DB_KINDS[prev.kind]?.port ?? '') || prev.port === '') ? { ...next, port: DB_KINDS[next.kind]?.port ?? '' } : next,
+  test: (v) => (v.kind === 'Generic Connection' ? String(v.url ?? '').trim() : String(v.host ?? '').trim()),
   build: (v) => {
     const k = DB_KINDS[v.kind] ?? DB_KINDS.MySQL
     const inner =
-      v.kind === 'Generic Connection'
+      v.kind === 'PostgreSQL'
+        ? `${attr('url', `jdbc:postgresql://${v.host}:${v.port}/${v.dbName}`)}${attr('driverClassName', k.driver)}${attr('user', v.user)}${attr('password', v.password)}`
+        : v.kind === 'Generic Connection'
         ? `${attr('url', v.url)}${attr('driverClassName', v.driverClassName)}${attr('user', v.user)}${attr('password', v.password)}`
         : `${attr('host', v.host)}${attr('port', v.port)}${attr('user', v.user)}${attr('password', v.password)}${attr(k.db, v.dbName)}`
     return `<db:config${attr('name', v.name)}${docName(v, 'Database Config')}>\n    <${k.tag}${inner} />\n</db:config>`
   },
   read: (el) => {
     const [kind, k] = dbKindOf(el) ?? ['MySQL', DB_KINDS.MySQL]
-    const a = (childOf(el, k.tag) ?? { attrs: {} }).attrs
+    const a = { ...(childOf(el, k.tag) ?? { attrs: {} }).attrs }
+    if (kind === 'PostgreSQL') {
+      const m = /^jdbc:postgresql:\/\/([^:/]*):?(\d*)\/(.*)$/.exec(a.url ?? '')
+      if (m) Object.assign(a, { host: m[1], port: m[2], [k.db ?? 'dbName']: m[3] })
+    }
     return {
       name: el.attrs.name ?? '',
       _docName: el.attrs['doc:name'],
       kind,
       host: a.host ?? '',
       port: a.port ?? '',
-      dbName: a[k.db] ?? '',
-      url: a.url ?? '',
+      dbName: kind === 'PostgreSQL' ? (a.dbName ?? '') : (a[k.db] ?? ''),
+      url: kind === 'PostgreSQL' ? '' : (a.url ?? ''),
       driverClassName: a.driverClassName ?? '',
       user: a.user ?? '',
       password: a.password ?? '',
@@ -203,6 +219,7 @@ export const GLOBAL_TYPES = [
     path: ['Connector Configuration', 'HTTP'],
     element: 'http:request-config',
     connection: 'http:request-connection',
+    test: (v) => String(v.host ?? '').trim(),
     cfg: ['basePath'],
     con: ['host', 'port', 'protocol'],
     fields: [
@@ -229,6 +246,7 @@ export const GLOBAL_TYPES = [
     path: ['Connector Configuration', 'SFTP'],
     element: 'sftp:config',
     connection: 'sftp:connection',
+    test: (v) => String(v.host ?? '').trim(),
     con: ['host', 'port', 'username', 'password', 'workingDir'],
     fields: [
       nameField('SFTP_Config'),
@@ -242,11 +260,90 @@ export const GLOBAL_TYPES = [
   vm,
   jms,
   connectionType({
+    id: 'salesforce:sfdc-config',
+    label: 'Salesforce Config',
+    path: ['Connector Configuration', 'Salesforce'],
+    element: 'salesforce:sfdc-config',
+    connection: 'salesforce:basic-connection',
+    ns: 'salesforce',
+    con: ['username', 'password', 'securityToken'],
+    test: (v) => String(v.username ?? '').trim(),
+    fields: [
+      nameField('Salesforce_Config'),
+      { key: 'username', label: 'Username', required: true },
+      { key: 'password', label: 'Password', secret: true },
+      { key: 'securityToken', label: 'Security token', secret: true },
+    ],
+  }),
+  connectionType({
+    id: 'anypoint-mq:config',
+    label: 'Anypoint MQ Config',
+    path: ['Connector Configuration', 'Anypoint MQ'],
+    element: 'anypoint-mq:config',
+    connection: 'anypoint-mq:connection',
+    ns: 'anypoint-mq',
+    con: ['url', 'clientId', 'clientSecret'],
+    test: (v) => String(v.url ?? '').trim(),
+    fields: [
+      nameField('Anypoint_MQ_Config'),
+      { key: 'url', label: 'Broker URL', required: true, def: 'https://mq-us-east-1.anypoint.mulesoft.com/api/v1' },
+      { key: 'clientId', label: 'Client app ID' },
+      { key: 'clientSecret', label: 'Client secret', secret: true },
+    ],
+  }),
+  connectionType({
+    id: 'kafka:consumer-config',
+    label: 'Kafka Consumer config',
+    path: ['Connector Configuration', 'Apache Kafka'],
+    element: 'kafka:consumer-config',
+    connection: 'kafka:consumer-plaintext-connection',
+    ns: 'kafka',
+    con: ['bootstrapServers'],
+    test: (v) => String(v.bootstrapServers ?? '').trim(),
+    fields: [nameField('Apache_Kafka_Consumer_configuration'), { key: 'bootstrapServers', label: 'Bootstrap servers', required: true, def: 'localhost:9092' }],
+  }),
+  connectionType({
+    id: 'kafka:producer-config',
+    label: 'Kafka Producer config',
+    path: ['Connector Configuration', 'Apache Kafka'],
+    element: 'kafka:producer-config',
+    connection: 'kafka:producer-plaintext-connection',
+    ns: 'kafka',
+    con: ['bootstrapServers'],
+    test: (v) => String(v.bootstrapServers ?? '').trim(),
+    fields: [nameField('Apache_Kafka_Producer_configuration'), { key: 'bootstrapServers', label: 'Bootstrap servers', required: true, def: 'localhost:9092' }],
+  }),
+  {
+    id: 'tls:context',
+    label: 'TLS Context',
+    path: ['Global Configurations'],
+    element: 'tls:context',
+    fields: [
+      nameField('TLS_Context'),
+      { key: 'trustPath', label: 'Trust store path', def: 'truststore.jks' },
+      { key: 'trustPassword', label: 'Trust store password', secret: true },
+      { key: 'keyPath', label: 'Key store path' },
+      { key: 'keyPassword', label: 'Key password', secret: true },
+      { key: 'storePassword', label: 'Key store password', secret: true },
+    ],
+    build: (v) => {
+      const trust = v.trustPath ? `\n    <tls:trust-store${attr('path', v.trustPath)}${attr('password', v.trustPassword)} />` : ''
+      const key = v.keyPath ? `\n    <tls:key-store${attr('path', v.keyPath)}${attr('keyPassword', v.keyPassword)}${attr('password', v.storePassword)} />` : ''
+      return inlineNs(`<tls:context${attr('name', v.name)}${docName(v, 'TLS Context')}>${trust}${key}\n</tls:context>`, 'tls')
+    },
+    read: (el) => {
+      const t = childOf(el, 'tls:trust-store')?.attrs ?? {}
+      const k = childOf(el, 'tls:key-store')?.attrs ?? {}
+      return { name: el.attrs.name ?? '', _docName: el.attrs['doc:name'], trustPath: t.path ?? '', trustPassword: t.password ?? '', keyPath: k.path ?? '', keyPassword: k.keyPassword ?? '', storePassword: k.password ?? '' }
+    },
+  },
+  connectionType({
     id: 'email:smtp-config',
     label: 'SMTP',
     path: ['Connector Configuration', 'Email'],
     element: 'email:smtp-config',
     connection: 'email:smtp-connection',
+    test: (v) => String(v.host ?? '').trim(),
     con: ['host', 'port', 'user', 'password'],
     fields: [
       nameField('Email_SMTP'),
@@ -262,6 +359,7 @@ export const GLOBAL_TYPES = [
     path: ['Connector Configuration', 'Email'],
     element: 'email:imap-config',
     connection: 'email:imap-connection',
+    test: (v) => String(v.host ?? '').trim(),
     con: ['host', 'port', 'user', 'password'],
     fields: [
       nameField('Email_IMAP'),

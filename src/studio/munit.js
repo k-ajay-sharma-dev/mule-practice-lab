@@ -172,8 +172,12 @@ export function runTestCase(test, design, scenario) {
   }
 }
 
-// every suite of the project: [{ path, error, tests: [{ name, description, ignore, pass, lines }] }]
-export function runSuites(files, designOf) {
+// the ids of the components a test run went through
+const hitsOf = (r) => [...new Set((r.result?.trace ?? []).filter((e) => e.id && (e.kind === 'step' || e.kind === 'route' || e.kind === 'error')).map((e) => e.id))]
+
+// every suite of the project: [{ path, error, tests: [{ name, description, ignore, pass, lines, hits, ms }] }]
+// `only` (optional) is a list of "path:testName" ids: the other tests are left out.
+export function runSuites(files, designOf, only) {
   const design = projectDesign(files, designOf)
   const scenario = scenarioOf(files)
   return Object.keys(files)
@@ -186,10 +190,72 @@ export function runSuites(files, designOf) {
       } catch (e) {
         return { path, error: e.message, tests: [] }
       }
+      if (only) tests = tests.filter((t) => only.includes(`${path}:${t.name}`))
       return {
         path,
         error: null,
-        tests: tests.map((t) => (t.ignore ? { name: t.name, description: t.description, ignore: true, pass: null, lines: [] } : { name: t.name, description: t.description, ignore: false, ...runTestCase(t, design, scenario) })),
+        tests: tests.map((t) => {
+          if (t.ignore) return { name: t.name, description: t.description, ignore: true, pass: null, lines: [], hits: [] }
+          const r = runTestCase(t, design, scenario)
+          const trace = r.result?.trace ?? []
+          return { name: t.name, description: t.description, ignore: false, pass: r.pass, lines: r.lines, hits: hitsOf(r), ms: trace.length ? Math.max(...trace.map((e) => e.t ?? 0)) : 0 }
+        }),
       }
     })
+}
+
+// ---------- coverage: components hit by the tests / components of the flow ----------
+function componentIds(node, out) {
+  if (Array.isArray(node)) node.forEach((n) => componentIds(n, out))
+  else if (node && typeof node === 'object') {
+    if (typeof node.id !== 'undefined' && typeof node.type === 'string' && !/^on-error/.test(node.type)) out.add(String(node.id))
+    for (const k of ['steps', 'routes', 'otherwise', 'onComplete']) if (node[k]) componentIds(node[k], out)
+  }
+}
+
+// [{ flow, hit, total, percent }] for every flow of the project, from the tests of a run
+export function coverageOf(files, designOf, suites) {
+  const design = projectDesign(files, designOf)
+  const hit = new Set(suites.flatMap((s) => s.tests.flatMap((t) => t.hits ?? [])))
+  return design.flows.map((flow) => {
+    const ids = new Set()
+    componentIds(flow.steps ?? flow.processors ?? [], ids)
+    const total = ids.size
+    const n = [...ids].filter((id) => hit.has(id)).length
+    return { flow: flow.name, hit: n, total, percent: total ? Math.round((n / total) * 100) : 0 }
+  })
+}
+
+// ---------- a basic test for a flow ----------
+const slug = (s) => String(s).replace(/[^\w-]+/g, '-')
+export function testTemplate(flowName, body = true) {
+  return `  <munit:test name="${slug(flowName)}-runs" description="The flow ${flowName} ends without an error">
+    <munit:execution>${body ? `
+      <munit:set-event>
+        <munit:payload value="#[{}]"/>
+      </munit:set-event>` : ''}
+      <flow-ref name="${flowName}"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::notNullValue()]"/>
+    </munit:validation>
+  </munit:test>
+`
+}
+const SUITE_HEAD = `<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools">
+`
+
+// { path, text } of the suite with a basic test of the flow: the suite file of the flow is created, or the test is added to it
+export function addTestFor(files, flowName) {
+  const path = `${MUNIT_DIR}${slug(flowName)}-test-suite.xml`
+  const test = testTemplate(flowName)
+  const old = files[path]
+  if (old === undefined) return { path, text: `${SUITE_HEAD}\n  <munit:config name="${slug(flowName)}-test-suite.xml"/>\n\n${test}\n</mule>\n` }
+  let name = `${slug(flowName)}-runs`
+  let n = 2
+  while (old.includes(`name="${name}"`)) name = `${slug(flowName)}-runs-${n++}`
+  return { path, text: old.replace(/<\/mule>\s*$/, `${test.replace(`${slug(flowName)}-runs`, name)}\n</mule>\n`) }
 }

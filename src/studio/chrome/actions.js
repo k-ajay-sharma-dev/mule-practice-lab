@@ -5,6 +5,14 @@ import { runSuites } from '../munit.js'
 import { useHost } from '../host.js'
 import { useProblems } from '../views/ProblemsView.jsx'
 
+// The reason a file or folder name is not allowed, or null.
+export function nameProblem(name) {
+  if (!name || !name.trim()) return 'The name must not be empty.'
+  if (/[\\/:*?"<>|]/.test(name)) return 'The name must not contain any of \\ / : * ? " < > |'
+  if (name === '.' || name === '..' || /[. ]$/.test(name)) return 'The name must not end with a dot or a space, nor be . or ..'
+  return null
+}
+
 export function useActions() {
   const s = useStudio()
   const host = useHost()
@@ -111,7 +119,68 @@ export function useActions() {
     s.setFile(file, '<?xml version="1.0" encoding="UTF-8"?>\n<mule/>\n')
     s.openFile(file)
   }
+  const pathTaken = (path) => path in state.project.files || Object.keys(state.project.files).some((f) => f.startsWith(path + '/'))
+  const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')
+
+  // Rename (F2): the active file, or the given path, gets a new name in the same folder
+  const rename = (path = state.active, input) => {
+    if (!path || !(path in state.project.files)) return false
+    const base = path.split('/').pop()
+    const name = (input ?? window.prompt(`Rename ${path}:`, base))?.trim()
+    if (!name || name === base) return false
+    const bad = nameProblem(name)
+    const to = (dirOf(path) ? dirOf(path) + '/' : '') + name
+    if (bad || pathTaken(to)) {
+      window.alert(bad ?? `A file or folder with the name "${name}" already exists.`)
+      return false
+    }
+    s.renameFile(path, to)
+    s.log('INFO', `Renamed ${path} to ${to}`)
+    return true
+  }
+
+  // Refresh (F5): Studio reads the files of the workspace again, here only the log tells it
+  const refresh = () => s.log('INFO', `Refreshing ${name}: the workspace is up to date`)
+
+  // Save As: the active file is written under a new path of the project and that one is opened
+  const saveAs = (path = state.active, input) => {
+    if (!path || !(path in state.project.files)) return false
+    const to = (input ?? window.prompt('Save As. Path of the new file in the project:', path))?.trim().replace(/^\/+/, '')
+    if (!to || to === path) return false
+    const bad = nameProblem(to.split('/').pop())
+    if (bad || pathTaken(to)) {
+      window.alert(bad ?? `${to} already exists.`)
+      return false
+    }
+    s.setFile(to, state.project.files[path])
+    s.save([to])
+    s.openFile(to)
+    s.log('INFO', `Saved ${path} as ${to}`)
+    return true
+  }
+
+  // Revert: the file goes back to the text of the last save
+  const revert = (path = state.active) => {
+    if (!path || !state.dirty[path] || state.saved[path] === undefined) return false
+    if (!window.confirm(`Discard the changes of ${path.split('/').pop()} since the last save?`)) return false
+    s.setFile(path, state.saved[path])
+    return true
+  }
+  const canRevert = !!state.active && !!state.dirty[state.active]
+
+  // Duplicate: a copy of the file beside it, named "Copy of ..."
+  const duplicate = (path = state.active) => {
+    if (!path || !(path in state.project.files)) return false
+    const dir = dirOf(path) ? dirOf(path) + '/' : ''
+    let to = dir + 'Copy of ' + path.split('/').pop()
+    for (let i = 2; pathTaken(to); i++) to = `${dir}Copy (${i}) of ${path.split('/').pop()}`
+    s.setFile(to, state.project.files[path])
+    s.openFile(to)
+    s.log('INFO', `Created ${to}`)
+    return true
+  }
+
   const closeAll = () => [...state.openTabs].forEach((p) => s.closeTab(p))
   const hasDirty = Object.values(state.dirty).some(Boolean)
-  return { ...s, host, run, debug, munit, stop, saveAll, saveActive, newConfig, closeAll, hasDirty, toggleSelectedBreakpoint, hasBreakpoints }
+  return { ...s, host, run, debug, munit, stop, saveAll, saveActive, newConfig, closeAll, rename, refresh, saveAs, revert, canRevert, duplicate, hasDirty, toggleSelectedBreakpoint, hasBreakpoints }
 }

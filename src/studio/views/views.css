@@ -4,6 +4,12 @@
 .st-views-tabs button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-views-tabs button[data-on='true'] { background: var(--st-panel); color: var(--st-text); border-top-color: #2f7fd1; margin-bottom: -1px; }
 .st-views-body { min-height: 0; overflow: hidden; }
+.st-views-tabs .st-views-ctl { margin-left: auto; display: flex; align-items: center; gap: 2px; padding: 0 4px; }
+.st-views-tabs .st-views-ctl button { border: 1px solid transparent; border-top: 1px solid transparent; padding: 0 6px; max-width: none; color: var(--st-text); }
+.st-views-badge { font-style: normal; font-size: 10px; line-height: 14px; min-width: 14px; padding: 0 4px; border-radius: 7px; text-align: center; background: var(--st-muted); color: #fff; }
+.st-views-badge.is-new { background: var(--st-error); animation: st-badge-pulse 1.2s ease-in-out 3; }
+@keyframes st-badge-pulse { 50% { transform: scale(1.3); } }
+.st-views[data-mode='min'] { grid-template-rows: auto 0; }
 
 .st-vbtn { border: 1px solid transparent; background: transparent; padding: 1px 6px; border-radius: 2px; cursor: pointer; display: inline-flex; align-items: center; font-size: 12px; }
 .st-vbtn:hover:not(:disabled) { border-color: var(--st-border); background: var(--st-bar); }
@@ -47,6 +53,16 @@
 .st-pp-text { color: var(--st-muted); }
 .st-pp-doclabel { display: block; margin: 8px 0 3px; }
 .st-pp-add { margin-top: 6px; border-color: var(--st-border); }
+.st-pp-req { color: #d9453d; }
+.st-pp-err { grid-column: 2; color: #d9453d; font-size: 11px; }
+.st-pp-row input[aria-invalid='true'], .st-pp-row textarea[aria-invalid='true'] { border-color: #d9453d; }
+.st-pp-kv { margin: 6px 0; }
+.st-pp-kvtitle { font-weight: 700; margin-bottom: 3px; }
+.st-pp-kvbar { display: flex; gap: 3px; margin-bottom: 3px; }
+.st-pp-del { color: #d9453d; }
+.st-pp-kv .st-pv-table tr.is-sel td { background: var(--st-select, #dbe8f7); }
+.st-pp-kvempty { color: var(--st-muted); padding: 4px; }
+@media (max-width: 700px) { .st-pp-err { grid-column: 1; } }
 .st-pp-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; height: 100%; color: var(--st-muted); opacity: 0.8; }
 
 .st-io { border-left: 1px solid var(--st-border); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
@@ -62,7 +78,13 @@
 .st-io-refresh:hover { text-decoration: underline; }
 
 .st-pv { grid-template-rows: auto minmax(0, 1fr); }
-.st-pv-head { padding: 3px 8px; background: var(--st-bar); border-bottom: 1px solid var(--st-border); }
+.st-pv-head { display: flex; align-items: center; gap: 8px; padding: 2px 8px; background: var(--st-bar); border-bottom: 1px solid var(--st-border); }
+.st-pv-tools { margin-left: auto; display: flex; align-items: center; gap: 3px; }
+.st-pv-filter { width: 150px; background: var(--st-panel); color: var(--st-text); border: 1px solid var(--st-border); padding: 1px 4px; font-size: 12px; }
+.st-pv-table th { cursor: pointer; user-select: none; }
+.st-pv-group td { background: var(--st-bar); font-weight: 600; cursor: pointer; }
+.st-pv-arrow { display: inline-block; width: 10px; font-size: 10px; }
+.st-pv-indent { padding-left: 15px; }
 .st-pv-scroll { overflow: auto; }
 .st-pv-table { width: 100%; border-collapse: collapse; }
 .st-pv-table th { position: sticky; top: 0; text-align: left; font-weight: 600; background: var(--st-bar); border: 1px solid var(--st-border); padding: 2px 6px; }
@@ -79,6 +101,11 @@
 .st-lvl-WARN { color: var(--st-warn); }
 .st-lvl-ERROR { color: var(--st-error); }
 .st-lvl-DEBUG { color: var(--st-muted); }
+.st-lvl-INFO .st-con-level-tag { color: #2f7fd1; }
+.st-lvl-WARN .st-con-level-tag, .st-lvl-ERROR .st-con-level-tag { font-weight: 700; }
+.st-con-time { color: var(--st-muted); }
+.st-con-line { white-space: pre-wrap; }
+.st-con-level { background: var(--st-panel); color: var(--st-text); border: 1px solid var(--st-border); font-size: 12px; padding: 1px 2px; }
 
 /* the form comes first: the metadata panel is shown on request, and a narrow form puts the label over the field */
 .st-pp-iotoggle { margin-top: auto; border: 0; border-top: 1px solid var(--st-border); background: transparent; padding: 5px 10px; text-align: left; font-size: 11px; color: var(--st-muted); cursor: pointer; }
