@@ -10,12 +10,12 @@ const labelOf = (node) => COMPONENTS[node.type]?.label ?? node.type
 const hasDrag = (e) => e.dataTransfer.types.length > 0
 
 // A small spot between two circles: an arrow, and a "+" when something is dragged over it or the mouse is on it.
-export function Spot({ ownerKey, index, last = false, first = false }) {
+export function Spot({ ownerKey, index, last = false, first = false, mid = false }) {
   const c = useContext(CanvasCtx)
   const [over, setOver] = useState(false)
   return (
     <span
-      className={`st-cv-spot${over ? ' st-over' : ''}${last ? ' st-last' : ''}${first ? ' st-first' : ''}`}
+      className={`st-cv-spot${over ? ' st-over' : ''}${last ? ' st-last' : ''}${first ? ' st-first' : ''}${mid ? ' st-mid' : ''}`}
       onDragOver={(e) => {
         if (!hasDrag(e)) return
         e.preventDefault()
@@ -36,6 +36,9 @@ export function Spot({ ownerKey, index, last = false, first = false }) {
   )
 }
 
+// a scope or router is drawn as a box, and its arrows meet it at the middle of its height
+const isBox = (n) => !!n && !['processor', 'source'].includes(COMPONENTS[n.type]?.kind)
+
 // A row of steps with a drop spot before, between and after them.
 export function Steps({ ownerKey, list, flow, empty = 'Drop components here' }) {
   const items = list ?? []
@@ -48,12 +51,12 @@ export function Steps({ ownerKey, list, flow, empty = 'Drop components here' }) 
         </>
       )}
       {items.map((n, i) => (
-        <span key={n.id} className="st-cv-cell">
-          <Spot ownerKey={ownerKey} index={i} first={i === 0} />
+        <span key={n.id} className={`st-cv-cell${isBox(n) || isBox(items[i - 1]) ? ' st-mid' : ''}`}>
+          <Spot ownerKey={ownerKey} index={i} first={i === 0} mid={isBox(n) || isBox(items[i - 1])} />
           <Node node={n} flow={flow} />
         </span>
       ))}
-      {items.length > 0 && <Spot ownerKey={ownerKey} index={items.length} last />}
+      {items.length > 0 && <Spot ownerKey={ownerKey} index={items.length} last mid={isBox(items[items.length - 1])} />}
     </div>
   )
 }

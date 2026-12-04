@@ -43,7 +43,11 @@
 .st-cv-line { position: absolute; left: 0; right: 0; top: 28px; height: 1px; background: var(--st-text); }
 .st-cv-spot.st-first .st-cv-line { display: none; }
 .st-cv-line::after { content: ''; position: absolute; right: 0; top: -3px; border: 3.500px solid transparent; border-left: 6px solid var(--st-text); border-right: 0; }
-.st-cv-spot.st-last .st-cv-line::after { display: none; }
+.st-cv-spot.st-last .st-cv-line { display: none; }
+.st-cv-cell.st-mid { align-items: stretch; }
+.st-cv-cell.st-mid > .st-cv-tile { align-self: flex-start; }
+.st-cv-spot.st-mid { height: auto; min-height: 56px; }
+.st-cv-spot.st-mid .st-cv-line { top: 50%; }
 .st-cv-plus { position: relative; display: none; width: 16px; height: 16px; line-height: 14px; text-align: center; font-weight: 700; color: #fff; background: var(--st-accent); border-radius: 50%; }
 .st-cv-spot:hover .st-cv-plus, .st-cv-spot.st-over .st-cv-plus { display: block; }
 .st-cv-spot.st-over { background: var(--st-select); border-radius: 4px; }

@@ -62,7 +62,13 @@
   .st-body[data-palette='false'] { grid-template-columns: 210px minmax(0, 1fr); }
 }
 
+/* a narrow window keeps the three columns, only thinner, as Studio does */
 @media (max-width: 900px) {
+  .st-body { grid-template-columns: 170px minmax(0, 1fr) 190px; }
+  .st-body[data-explorer='false'] { grid-template-columns: minmax(0, 1fr) 190px; }
+  .st-body[data-palette='false'] { grid-template-columns: 170px minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
   .st-body, .st-body[data-explorer='false'], .st-body[data-palette='false'] { grid-template-columns: minmax(0, 1fr); overflow: auto; }
   .st-explorer, .st-palette { max-height: 220px; border: 0; border-bottom: 1px solid var(--st-border); }
 }
