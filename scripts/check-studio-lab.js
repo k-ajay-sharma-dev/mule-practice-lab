@@ -104,6 +104,33 @@ for (const file of readdirSync(new URL('../src/lab/failures/', import.meta.url))
 }
 if (labTasks < 3) problems.push(`only ${labTasks} labs have a Studio task`)
 
+// the labs of the group Anypoint Studio: an empty project, the model answer of a flow problem as the task
+{
+  const { STUDIO_LABS } = await import('../src/lab/studio-task-labs.js')
+  const { markStudioTask } = await import('../src/lab/platform.js')
+  if (STUDIO_LABS.length < 6) problems.push(`only ${STUDIO_LABS.length} Studio labs`)
+  for (const l of STUDIO_LABS) {
+    const st = l.start()
+    const [name, task] = Object.entries(st.studioTasks)[0]
+    const designOf = (files) => (path) => {
+      try {
+        return { design: fromXml(files[path]).design }
+      } catch {
+        return { design: null } // a file without a flow, as Studio reads it
+      }
+    }
+    const reqs = requirementsOf(task.xml)
+    if (!reqs.length) problems.push(`${l.id}: the task has no components`)
+    const p = st.studio.find((x) => x.name === name)
+    if (!p || p.taskDone || p.jar) problems.push(`${l.id}: the project is missing or already done at the start`)
+    if (checkLabTask(reqs, projectCounts(p.files, designOf(p.files))).some((r) => r.pass)) problems.push(`${l.id}: the empty project already ticks a line`)
+    const model = { 'src/main/mule/x.xml': wrapMule(task.xml) }
+    if (!checkLabTask(reqs, projectCounts(model, designOf(model))).every((r) => r.pass)) problems.push(`${l.id}: the model answer does not tick its own task`)
+    if (l.steps[0].done(st) || l.steps[1].done(st)) problems.push(`${l.id}: a step is done at the start`)
+    if (l.steps[1].done(markStudioTask(st, name))) problems.push(`${l.id}: the commit step is done before the commit`)
+  }
+}
+
 if (problems.length) {
   console.error(problems.join('\n'))
   process.exit(1)

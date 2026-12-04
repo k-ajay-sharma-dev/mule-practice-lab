@@ -8,6 +8,7 @@ import {
 import { app, ask, asset, call, called, change, CLIENTS, creds, OPS, policy, propsValue, recent, sawLogs, until, withProp, withSecret } from './platform-kit.js'
 import { LED_LABS } from './platform-led-labs.js'
 import { FAILURE_LABS } from './platform-failure-labs.js'
+import { STUDIO_LABS } from './studio-task-labs.js'
 import { withRelease } from './platform-git-release.js'
 
 export { openConsole } from './platform-project.js'
@@ -16,7 +17,7 @@ const CH2 = 'https://docs.mulesoft.com/cloudhub-2/'
 const MON = 'https://docs.mulesoft.com/monitoring/'
 const APIM = 'https://docs.mulesoft.com/api-manager/latest/'
 
-export const GROUPS = ['Brightmart go-live', 'Full life cycle', 'End to end by system', 'API-led project', 'Failed jobs', 'API operations', 'More production failures', 'API-led failures', 'Versioning without breaking consumers', 'Your own servers', 'Files, SFTP and batch', 'Databases and queues', 'ActiveMQ', 'Kafka', 'Azure Service Bus', 'Email', 'Networking', 'Security', 'Mule XML', 'Chained incidents', 'Salesforce and SAP', 'B2B and EDI', 'Runtime Fabric and gateways', 'Scaling and release', 'Governance and access', 'Observability', 'Epic and healthcare', 'HR, ITSM and CRM', 'Data and cloud']
+export const GROUPS = ['Brightmart go-live', 'Full life cycle', 'End to end by system', 'Anypoint Studio', 'API-led project', 'Failed jobs', 'API operations', 'More production failures', 'API-led failures', 'Versioning without breaking consumers', 'Your own servers', 'Files, SFTP and batch', 'Databases and queues', 'ActiveMQ', 'Kafka', 'Azure Service Bus', 'Email', 'Networking', 'Security', 'Mule XML', 'Chained incidents', 'Salesforce and SAP', 'B2B and EDI', 'Runtime Fabric and gateways', 'Scaling and release', 'Governance and access', 'Observability', 'Epic and healthcare', 'HR, ITSM and CRM', 'Data and cloud']
 
 // ---------- helpers ----------
 
@@ -722,7 +723,7 @@ const badDeploy = {
   answers: { 3: 1 },
 }
 
-const ALL_LABS = [fullLifeCycle, promote, ...LED_LABS, nightly, disabled, overlap, batch, sftp, silent, dlq, memory, zone, badDeploy, unregistered, wrongCreds, clientCredentials, quota, errors500, slow, attack, ...FAILURE_LABS]
+const ALL_LABS = [fullLifeCycle, promote, ...LED_LABS, nightly, disabled, overlap, batch, sftp, silent, dlq, memory, zone, badDeploy, unregistered, wrongCreds, clientCredentials, quota, errors500, slow, attack, ...FAILURE_LABS, ...STUDIO_LABS]
 // every lab that deploys an app by hand ends with the release through Git and the pipeline
 export const PLATFORM_LABS = ALL_LABS.map(withRelease)
 

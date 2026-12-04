@@ -4,6 +4,7 @@
 // deploys an app ends the same way. The pull request model is github.js, the page is the GitHub of the console.
 import { approve, createBranch, merge, openPullRequest, reposOf } from './github.js'
 import { finishDeploys } from './platform.js'
+import { STUDIO_LAB_IDS } from './studio-task-labs.js'
 
 // a pull request merged into main whose release run deployed the app without an error
 const releasedIn = (state) => Object.values(state.github?.repos ?? {}).some((r) => (r.prs ?? []).some((p) => p.status === 'merged' && p.deploy?.app && !p.deploy.error))
@@ -35,6 +36,7 @@ export function releaseAll(end, start) {
 // after the fix, and a new deployment starts that proof again: they end with a question about the same release instead.
 // check-platform fails for a lab that is in none of the three, so a new lab has to be sorted.
 export const NO_RELEASE = new Set([
+  ...STUDIO_LAB_IDS,
   'p-api-client-credentials',
   'p-promote', 'p-led-trace', 'p-led-down', 'p-led-contract', 'p-led-promote', 'p-job-disabled', 'p-job-overlap',
   'p-job-timezone', 'p-api-429', 'p-api-attack', 'p-fail-mock-url-prod', 'p-ver-semver-bump',

@@ -50,8 +50,16 @@ export default function LabTaskView() {
       <div className="tk-cols">
         <div className="tk-brief">
           <div className="tk-md">
-            <p>The APIkit scaffold only answers with the examples of the specification. The integration needs a flow that moves the data. Build it in this project: add the components on the right to a flow of <code>{state.project.name}.xml</code>, with the connector configurations they need, and set each one from the request in the Inbox.</p>
-            <p>Use the canvas (drag from the Mule Palette) or Configuration XML. Each line ticks when the project has that component.</p>
+            {task.brief ? (
+              <div style={{ whiteSpace: 'pre-wrap' }}>
+                {task.brief.split(/`([^`]+)`/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}
+              </div>
+            ) : (
+              <>
+                <p>The APIkit scaffold only answers with the examples of the specification. The integration needs a flow that moves the data. Build it in this project: add the components on the right to a flow of <code>{state.project.name}.xml</code>, with the connector configurations they need, and set each one from the request in the Inbox.</p>
+                <p>Use the canvas (drag from the Mule Palette) or Configuration XML. Each line ticks when the project has that component.</p>
+              </>
+            )}
           </div>
         </div>
         <div className="tk-side">
