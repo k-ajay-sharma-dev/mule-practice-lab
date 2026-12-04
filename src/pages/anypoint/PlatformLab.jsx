@@ -15,6 +15,13 @@ import { review, withTicket } from '../../lab/jira.js'
 const LAB_KEY = 'pl.lab.console' // the lab in progress, one at a time, because a state is large
 export const platformLabById = new Map(PLATFORM_LABS.map((l) => [l.id, l]))
 
+// A saved run is out of date when the lab has since got a Studio project or a Studio task that the save does not hold
+export function studioMissing(lab, saved) {
+  const fresh = lab.start()
+  const projects = (saved.studio ?? []).map((p) => p.name)
+  return (fresh.studio ?? []).some((p) => !projects.includes(p.name)) || Object.keys(fresh.studioTasks ?? {}).some((k) => !(saved.studioTasks ?? {})[k])
+}
+
 // On call drill scoring: 100 to start, less for each hint, each wrong answer and each minute past the lab's time
 const HINT_COST = [5, 10] // the next step's title, then its how text
 const WRONG_COST = 5
@@ -38,9 +45,8 @@ export function PlatformLab({ lab: base, solved, onSolved, drill, onNewDrill, on
   const [run, setRun] = useState(() => {
     const saved = read(LAB_KEY)
     if (drill || saved?.id !== lab.id || !isState(saved.state)) return { id: lab.id, state: lab.start(), answers: {}, ticketed: true }
-    // a run saved before the lab got its Studio project has no project to open, and its answers are one step off: start again
-    const fresh = lab.start()
-    if ((fresh.studio ?? []).some((p) => !(saved.state.studio ?? []).some((q) => q.name === p.name))) return { id: lab.id, state: fresh, answers: {}, ticketed: true }
+    // a run saved before the lab got its Studio project or task has nothing to open, and its answers are one step off: start again
+    if (studioMissing(lab, saved.state)) return { id: lab.id, state: lab.start(), answers: {}, ticketed: true }
     // a save from before the tickets has its answers one step earlier, as the step that picks up the ticket came first
     const answers = saved.ticketed ? (saved.answers ?? {}) : Object.fromEntries(Object.entries(saved.answers ?? {}).map(([i, v]) => [Number(i) + 1, v]))
     return { id: lab.id, state: saved.state, answers, ticketed: true }
@@ -80,7 +86,7 @@ export function PlatformLab({ lab: base, solved, onSolved, drill, onNewDrill, on
     return onRemoteChange((key) => {
       if (key !== LAB_CHECKPOINT_KEY) return
       const saved = read(LAB_CHECKPOINT_KEY)
-      if (saved?.id !== lab.id || !isState(saved.state)) return
+      if (saved?.id !== lab.id || !isState(saved.state) || studioMissing(lab, saved.state)) return
       setRun({ id: lab.id, state: saved.state, answers: saved.answers ?? {}, ticketed: true })
       setRound((n) => n + 1)
     })
