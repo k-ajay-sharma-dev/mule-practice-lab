@@ -7,6 +7,7 @@ import Explorer from './explorer/Explorer.jsx'
 import EditorArea from './editor/EditorArea.jsx'
 import Palette from './palette/Palette.jsx'
 import BottomViews from './views/BottomViews.jsx'
+import IconDialog from './chrome/IconDialog.jsx'
 import './studio.css'
 
 // The Anypoint Studio screen: title bar, menu bar, toolbar, Package Explorer on the left, the editor in the middle with
@@ -39,6 +40,7 @@ function Screen() {
         )}
       </div>
       <StatusBar />
+      <IconDialog />
     </div>
   )
 }

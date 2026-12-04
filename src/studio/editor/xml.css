@@ -1,0 +1,315 @@
+/* Global Elements tab and Configuration XML tab of the Studio screen. Colours come from the --st-* variables. */
+
+.st-xml-editor,
+.st-xml-globals {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--st-panel);
+  color: var(--st-text);
+  font: 12px var(--st-font);
+}
+
+/* ---- code editor ---- */
+.st-xml-code {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.st-xml-gutter {
+  flex: none;
+  overflow: hidden;
+  background: var(--st-bar);
+  border-right: 1px solid var(--st-border);
+  color: var(--st-muted);
+  font: 12.5px/18px var(--st-mono);
+  text-align: right;
+  user-select: none;
+  padding-top: 4px;
+  min-width: 44px;
+}
+.st-xml-gutter-in > div {
+  padding: 0 8px 0 10px;
+  height: 18px;
+}
+.st-xml-gutter-in > .is-current {
+  color: var(--st-text);
+  font-weight: 600;
+}
+.st-xml-surface {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+.st-xml-pre,
+.st-xml-area {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 4px 8px;
+  border: 0;
+  font: 12.5px/18px var(--st-mono);
+  letter-spacing: 0;
+  tab-size: 2;
+  white-space: pre;
+  box-sizing: border-box;
+}
+.st-xml-pre {
+  overflow: visible;
+  pointer-events: none;
+  color: var(--st-text);
+  width: max-content;
+  min-width: 100%;
+  right: auto;
+  bottom: auto;
+}
+.st-xml-area {
+  background: transparent;
+  color: transparent;
+  caret-color: var(--st-text);
+  resize: none;
+  outline: none;
+  overflow: auto;
+}
+.st-xml-area::selection {
+  background: var(--st-select);
+  color: transparent;
+}
+.st-x-tag { color: #1a5fb4; }
+.st-x-attr { color: #8a4b08; }
+.st-x-value { color: #2a7a2a; }
+.st-x-punct { color: var(--st-muted); }
+.st-x-comment { color: #7a7f87; font-style: italic; }
+.st-x-cdata { color: #7b3fa0; }
+.st-x-pi { color: #7b3fa0; }
+.st-dark .st-x-tag { color: #6cb6ff; }
+.st-dark .st-x-attr { color: #e0a860; }
+.st-dark .st-x-value { color: #8fd18f; }
+.st-dark .st-x-cdata,
+.st-dark .st-x-pi { color: #c79be6; }
+
+.st-xml-problem {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-top: 1px solid var(--st-border);
+  background: var(--st-panel);
+  color: var(--st-error);
+}
+.st-xml-status {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  padding: 2px 10px;
+  border-top: 1px solid var(--st-border);
+  background: var(--st-bar);
+  color: var(--st-muted);
+  font-size: 11px;
+}
+
+/* ---- global elements ---- */
+.st-xml-globals-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 10px;
+  padding: 10px;
+}
+.st-xml-table {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--st-border);
+  background: var(--st-panel);
+  outline: none;
+}
+.st-xml-table:focus-visible {
+  border-color: var(--st-accent);
+}
+.st-xml-thead,
+.st-xml-tr {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.1fr) minmax(140px, 1fr) minmax(160px, 1.4fr);
+}
+.st-xml-thead {
+  flex: none;
+  background: var(--st-bar);
+  border-bottom: 1px solid var(--st-border);
+  font-weight: 600;
+}
+.st-xml-thead > div {
+  padding: 4px 8px;
+  border-right: 1px solid var(--st-border);
+}
+.st-xml-tbody {
+  flex: 1;
+  overflow: auto;
+}
+.st-xml-tr {
+  cursor: default;
+}
+.st-xml-tr.is-selected {
+  background: var(--st-select);
+  color: var(--st-select-text);
+}
+.st-xml-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  min-height: 22px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.st-xml-empty {
+  padding: 14px 10px;
+  color: var(--st-muted);
+}
+.st-xml-buttons {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 84px;
+}
+
+/* ---- buttons, inputs, dialogs ---- */
+.st-xml-btn {
+  font: 12px var(--st-font);
+  padding: 3px 12px;
+  border: 1px solid var(--st-border);
+  border-radius: 3px;
+  background: var(--st-bar);
+  color: var(--st-text);
+  cursor: pointer;
+}
+.st-xml-btn:hover:not(:disabled) {
+  border-color: var(--st-accent);
+}
+.st-xml-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.st-xml-btn-primary {
+  background: var(--st-accent-strong);
+  border-color: var(--st-accent-strong);
+  color: #fff;
+}
+.st-xml-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.3);
+}
+.st-xml-dialog {
+  max-width: 94vw;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--st-bg);
+  color: var(--st-text);
+  border: 1px solid var(--st-border);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  font: 12px var(--st-font);
+}
+.st-xml-dialog-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  background: var(--st-bar);
+  border-bottom: 1px solid var(--st-border);
+  font-weight: 600;
+}
+.st-xml-x {
+  border: 0;
+  background: none;
+  color: var(--st-muted);
+  cursor: pointer;
+  display: flex;
+}
+.st-xml-dialog-body {
+  padding: 12px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.st-xml-dialog-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--st-border);
+}
+.st-xml-hint {
+  color: var(--st-muted);
+}
+.st-xml-input {
+  font: 12px var(--st-font);
+  padding: 3px 6px;
+  border: 1px solid var(--st-border);
+  background: var(--st-panel);
+  color: var(--st-text);
+  border-radius: 2px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.st-xml-input:focus {
+  outline: 1px solid var(--st-accent);
+  border-color: var(--st-accent);
+}
+.st-xml-raw {
+  font-family: var(--st-mono);
+  width: 100%;
+  resize: vertical;
+  white-space: pre;
+}
+.st-xml-tree {
+  height: 260px;
+  overflow: auto;
+  border: 1px solid var(--st-border);
+  background: var(--st-panel);
+}
+.st-xml-node {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  cursor: default;
+  white-space: nowrap;
+}
+.st-xml-node.is-selected {
+  background: var(--st-select);
+  color: var(--st-select-text);
+}
+.st-xml-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.st-xml-row {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  align-items: center;
+  gap: 8px;
+}
+.st-xml-error-line {
+  min-height: 16px;
+  color: var(--st-error);
+}
+.st-xml-confirm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}

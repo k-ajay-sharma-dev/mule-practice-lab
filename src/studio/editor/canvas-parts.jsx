@@ -1,0 +1,316 @@
+// The pieces of the Message Flow canvas: drop spots, component circles, scopes, routers, flow boxes.
+import { createContext, useContext, useEffect, useState } from 'react'
+import { COMPONENTS } from '../../flow/catalog.js'
+import { ComponentIcon } from '../icons/StudioIcons.jsx'
+
+export const CanvasCtx = createContext(null)
+export const MOVE_DRAG = 'application/x-studio-move'
+
+const labelOf = (node) => COMPONENTS[node.type]?.label ?? node.type
+const hasDrag = (e) => e.dataTransfer.types.length > 0
+
+// A small spot between two circles: an arrow, and a "+" when something is dragged over it or the mouse is on it.
+export function Spot({ ownerKey, index, last = false, first = false }) {
+  const c = useContext(CanvasCtx)
+  const [over, setOver] = useState(false)
+  return (
+    <span
+      className={`st-cv-spot${over ? ' st-over' : ''}${last ? ' st-last' : ''}${first ? ' st-first' : ''}`}
+      onDragOver={(e) => {
+        if (!hasDrag(e)) return
+        e.preventDefault()
+        e.stopPropagation()
+        setOver(true)
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        setOver(false)
+        c.drop(e, ownerKey, index)
+      }}
+    >
+      <span className="st-cv-line" />
+      <span className="st-cv-plus">+</span>
+    </span>
+  )
+}
+
+// A row of steps with a drop spot before, between and after them.
+export function Steps({ ownerKey, list, flow, empty = 'Drop components here' }) {
+  const items = list ?? []
+  return (
+    <div className="st-cv-steps">
+      {items.length === 0 && (
+        <>
+          <Spot ownerKey={ownerKey} index={0} first last />
+          <span className="st-cv-hint">{empty}</span>
+        </>
+      )}
+      {items.map((n, i) => (
+        <span key={n.id} className="st-cv-cell">
+          <Spot ownerKey={ownerKey} index={i} first={i === 0} />
+          <Node node={n} flow={flow} />
+        </span>
+      ))}
+      {items.length > 0 && <Spot ownerKey={ownerKey} index={items.length} last />}
+    </div>
+  )
+}
+
+function Tile({ node, flow }) {
+  const c = useContext(CanvasCtx)
+  const selected = c.selected === node.id
+  return (
+    <div
+      className={`st-cv-tile${selected ? ' st-sel' : ''}`}
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData(MOVE_DRAG, node.id)
+        e.dataTransfer.effectAllowed = 'move'
+      }}
+      onClick={(e) => {
+        e.stopPropagation()
+        c.select(node.id, flow.id)
+      }}
+      onContextMenu={(e) => c.menu(e, node, flow)}
+      title={labelOf(node)}
+    >
+      <span className="st-cv-icon">
+        <ComponentIcon type={node.type} size={56} />
+      </span>
+      <span className="st-cv-name">{labelOf(node)}</span>
+    </div>
+  )
+}
+
+const routeTitle = (node, route, i) => {
+  if (node.type === 'choice') return `when ${String(route.config?.expression ?? '').replace(/^#\[|\]$/g, '')}`
+  return `Route ${i + 1}`
+}
+
+function Box({ node, flow, title, children }) {
+  const c = useContext(CanvasCtx)
+  const selected = c.selected === node.id
+  return (
+    <div
+      className={`st-cv-box st-kind-${COMPONENTS[node.type]?.kind}${selected ? ' st-sel' : ''}`}
+      onClick={(e) => {
+        e.stopPropagation()
+        c.select(node.id, flow.id)
+      }}
+      onContextMenu={(e) => c.menu(e, node, flow)}
+      draggable
+      onDragStart={(e) => {
+        e.stopPropagation()
+        e.dataTransfer.setData(MOVE_DRAG, node.id)
+        e.dataTransfer.effectAllowed = 'move'
+      }}
+    >
+      <div className="st-cv-box-title">{title}</div>
+      {children}
+    </div>
+  )
+}
+
+export function Node({ node, flow }) {
+  const c = useContext(CanvasCtx)
+  const def = COMPONENTS[node.type]
+  if (!def) return null
+  if (def.kind === 'router') {
+    return (
+      <Box node={node} flow={flow} title={def.label}>
+        <div className="st-cv-routes">
+          {node.routes?.map((r, i) => (
+            <div
+              key={r.id}
+              className={`st-cv-route${c.selected === r.id ? ' st-sel' : ''}`}
+              onClick={(e) => {
+                e.stopPropagation()
+                c.select(r.id, flow.id)
+              }}
+            >
+              <div className="st-cv-route-title">{routeTitle(node, r, i)}</div>
+              <Steps ownerKey={`${r.id}:steps`} list={r.steps} flow={flow} />
+            </div>
+          ))}
+          {node.otherwise && (
+            <div className="st-cv-route">
+              <div className="st-cv-route-title">Default</div>
+              <Steps ownerKey={`${node.id}:otherwise`} list={node.otherwise} flow={flow} />
+            </div>
+          )}
+        </div>
+      </Box>
+    )
+  }
+  if (def.kind === 'scope' || def.kind === 'handler') {
+    return (
+      <Box node={node} flow={flow} title={def.label}>
+        <Steps ownerKey={`${node.id}:steps`} list={node.steps} flow={flow} />
+        {node.onComplete && (
+          <div className="st-cv-route">
+            <div className="st-cv-route-title">On Complete</div>
+            <Steps ownerKey={`${node.id}:onComplete`} list={node.onComplete} flow={flow} />
+          </div>
+        )}
+        {node.errorHandlers && node.errorHandlers.length > 0 && (
+          <div className="st-cv-route">
+            <div className="st-cv-route-title">Error handling</div>
+            <Steps ownerKey={`${node.id}:errorHandlers`} list={node.errorHandlers} flow={flow} />
+          </div>
+        )}
+      </Box>
+    )
+  }
+  return <Tile node={node} flow={flow} />
+}
+
+function FlowName({ flow }) {
+  const c = useContext(CanvasCtx)
+  const [edit, setEdit] = useState(null)
+  const done = (save) => {
+    const v = (edit ?? '').trim()
+    setEdit(null)
+    if (save && v && v !== flow.name) c.rename(flow, v)
+  }
+  if (edit !== null) {
+    return (
+      <input
+        className="st-cv-rename"
+        autoFocus
+        value={edit}
+        onChange={(e) => setEdit(e.target.value)}
+        onBlur={() => done(true)}
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          e.stopPropagation()
+          if (e.key === 'Enter') done(true)
+          if (e.key === 'Escape') done(false)
+        }}
+      />
+    )
+  }
+  return (
+    <span
+      className="st-cv-flow-name"
+      onDoubleClick={(e) => {
+        e.stopPropagation()
+        setEdit(flow.name)
+      }}
+      title="Double click to rename"
+    >
+      {flow.name}
+    </span>
+  )
+}
+
+function Tri({ open, onClick, label }) {
+  return (
+    <button
+      className={`st-cv-tri${open ? ' st-open' : ''}`}
+      aria-label={label}
+      aria-expanded={open}
+      onClick={(e) => {
+        e.stopPropagation()
+        onClick()
+      }}
+    />
+  )
+}
+
+export function FlowBox({ flow }) {
+  const c = useContext(CanvasCtx)
+  const [errOpen, setErrOpen] = useState(false)
+  const [open, setOpen] = useState(true)
+  const fold = c.fold
+  useEffect(() => {
+    if (fold.n > 0) setOpen(fold.mode === 'expand')
+  }, [fold.n, fold.mode])
+  const isFlow = flow.kind === 'flow'
+  const handlers = flow.errorHandlers ?? []
+  const hasResponse = isFlow && !!flow.source && /listener/.test(flow.source.type)
+  return (
+    <section
+      className={`st-cv-flow${c.selectedFlow === flow.id && !c.selected ? ' st-sel' : ''}`}
+      onClick={(e) => {
+        e.stopPropagation()
+        c.select(null, flow.id)
+      }}
+      onContextMenu={(e) => c.menu(e, null, flow)}
+    >
+      <header className="st-cv-flow-head">
+        <Tri open={open} onClick={() => setOpen(!open)} label={open ? 'Collapse flow' : 'Expand flow'} />
+        <FlowName flow={flow} />
+        {!isFlow && <span className="st-cv-tag">Sub Flow</span>}
+      </header>
+      {open && (
+        <>
+          <div className={`st-cv-flow-body${isFlow ? '' : ' st-sub'}`}>
+            {isFlow && (
+              <div className="st-cv-source">
+                {flow.source ? <Node node={flow.source} flow={flow} /> : <SourceDrop flow={flow} />}
+              </div>
+            )}
+            {isFlow && <div className="st-cv-divider" />}
+            <div className="st-cv-process">
+              <Steps ownerKey={`${flow.id}:steps`} list={flow.steps} flow={flow} />
+            </div>
+            {hasResponse && (
+              <>
+                <div className="st-cv-response">
+                  <span className="st-cv-resp-icon">
+                    <ComponentIcon type="response" size={56} />
+                  </span>
+                </div>
+                <div className="st-cv-return" />
+              </>
+            )}
+          </div>
+          {isFlow && (
+            <div className="st-cv-errors">
+              <div className="st-cv-errors-head">
+                <Tri open={errOpen} onClick={() => setErrOpen(!errOpen)} label="Toggle error handling" />
+                <span onClick={() => setErrOpen(!errOpen)}>Error handling</span>
+              </div>
+              {errOpen && (
+                <Steps
+                  ownerKey={`${flow.id}:errorHandlers`}
+                  list={handlers}
+                  flow={flow}
+                  empty="Drop On Error Continue or On Error Propagate here"
+                />
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
+
+function SourceDrop({ flow }) {
+  const c = useContext(CanvasCtx)
+  const [over, setOver] = useState(false)
+  return (
+    <div
+      title="Drag a connector here"
+      className={`st-cv-source-drop${over ? ' st-over' : ''}`}
+      onDragOver={(e) => {
+        if (!hasDrag(e)) return
+        e.preventDefault()
+        e.stopPropagation()
+        setOver(true)
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        setOver(false)
+        c.drop(e, `${flow.id}:source`, 0)
+      }}
+    >
+      <span className="st-cv-ph" />
+    </div>
+  )
+}

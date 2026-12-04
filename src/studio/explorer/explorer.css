@@ -1,0 +1,22 @@
+.st-ex { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--st-panel); color: var(--st-text); }
+.st-ex-title { display: flex; align-items: center; gap: 2px; height: 24px; padding: 0 4px; background: var(--st-bar); border-bottom: 1px solid var(--st-border); flex: none; }
+.st-ex-title-icon { display: inline-flex; margin-right: 4px; }
+.st-ex-title-text { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-ex-btn { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 1px solid transparent; background: none; border-radius: 2px; cursor: pointer; }
+.st-ex-btn:hover { border-color: var(--st-border); background: var(--st-panel); }
+.st-ex-btn.on { border-color: var(--st-accent); background: var(--st-select); }
+.st-ex-tree { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 2px 0; outline: none; user-select: none; }
+.st-ex-tree:focus-visible { box-shadow: inset 0 0 0 1px var(--st-accent); }
+.st-ex-row { display: flex; align-items: center; height: 20px; padding-right: 6px; white-space: nowrap; cursor: default; }
+.st-ex-row:hover { background: color-mix(in srgb, var(--st-select) 45%, transparent); }
+.st-ex-row.sel { background: var(--st-select); color: var(--st-select-text); }
+.st-ex-chev { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 18px; flex: none; color: var(--st-muted); }
+.st-ex-icon { display: inline-flex; width: 16px; margin: 0 4px 0 1px; flex: none; }
+.st-ex-label { overflow: hidden; text-overflow: ellipsis; }
+.st-ex-menu { position: absolute; z-index: 20; min-width: 180px; margin: 0; padding: 3px 0; list-style: none; background: var(--st-panel); border: 1px solid var(--st-border); box-shadow: 2px 3px 8px rgba(0, 0, 0, 0.25); }
+.st-ex-sub { left: 100%; top: -4px; min-width: 190px; }
+.st-ex-mi { position: relative; display: flex; justify-content: space-between; gap: 18px; padding: 3px 14px; cursor: default; white-space: nowrap; }
+.st-ex-mi:hover { background: var(--st-select); color: var(--st-select-text); }
+.st-ex-mi.off { color: var(--st-muted); pointer-events: none; }
+.st-ex-key, .st-ex-arrow { color: var(--st-muted); }
+.st-ex-sep { height: 1px; margin: 3px 0; background: var(--st-border); }

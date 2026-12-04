@@ -120,7 +120,8 @@ export function StudioProvider({ children }) {
     if (hit && hit.text === text) return hit.result
     let result
     try {
-      result = { design: fromXml(text).design, error: null }
+      // a Mule file with no flows yet (a new file, an empty test suite) is a valid file with an empty design
+      result = /<mule[\s>/]/.test(text) && !/<(flow|sub-flow)[\s>]/.test(text) ? { design: { flows: [] }, error: null } : { design: fromXml(text).design, error: null }
     } catch (e) {
       result = { design: null, error: e.message }
     }

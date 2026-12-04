@@ -1,4 +1,23 @@
-// placeholder: replaced by the region agent
+import { useStudio } from '../store.js'
+import { UiIcon } from '../icons/StudioIcons.jsx'
+import './chrome.css'
+
+// The window title bar as the operating system draws it.
 export default function TitleBar() {
-  return <div className="st-placeholder">TitleBar</div>
+  const { state } = useStudio()
+  const name = state.project.name
+  const text = state.active ? `${name}/${state.active} - Anypoint Studio` : 'Anypoint Studio'
+  return (
+    <div className="st-titlebar">
+      <span className="st-titlebar-icon">
+        <UiIcon name="mule" size={16} />
+      </span>
+      <span className="st-titlebar-text">{text}</span>
+      <span className="st-winbtns">
+        <span className="st-winbtn" title="Minimize">_</span>
+        <span className="st-winbtn" title="Maximize">&#9633;</span>
+        <button type="button" className="st-winbtn st-winbtn-close" title="Close Studio and go back" aria-label="Close Studio" onClick={() => { window.location.hash = '#/' }}>&#10005;</button>
+      </span>
+    </div>
+  )
 }

@@ -1,0 +1,230 @@
+// The Message Flow canvas of Studio: flows as boxes, circles for components, drag and drop, context menu, zoom.
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { COMPONENTS } from '../../flow/catalog.js'
+import {
+  acceptsKind,
+  addFlow,
+  createNode,
+  findItem,
+  getContainer,
+  insertNode,
+  moveNode,
+  newId,
+  removeNode,
+  updateConfig,
+} from '../../flow/model.js'
+import { PALETTE_DRAG, useStudio } from '../store.js'
+import { UiIcon } from '../icons/StudioIcons.jsx'
+import { CanvasCtx, FlowBox, MOVE_DRAG } from './canvas-parts.jsx'
+import './canvas.css'
+
+let clip = null // the copied component, shared by every canvas
+
+function fresh(node) {
+  node.id = newId()
+  for (const slot of ['steps', 'otherwise', 'errorHandlers', 'onComplete']) node[slot]?.forEach(fresh)
+  node.routes?.forEach((r) => {
+    r.id = newId('r')
+    r.steps.forEach(fresh)
+  })
+  return node
+}
+
+// where a component sits: the container key and its index
+function placeOf(design, id) {
+  const f = findItem(design, id)
+  if (!f || f.ctx.isFlow || f.ctx.isRoute) return null
+  const owner = f.ctx.ancestors.at(-1) ?? f.ctx.flow
+  const key = `${owner.id}:${f.ctx.slot}`
+  const list = getContainer(design, key)
+  return Array.isArray(list) ? { key, index: list.findIndex((n) => n.id === id) } : null
+}
+
+export default function MessageFlow({ path }) {
+  const st = useStudio()
+  const { state, designOf, setDesign, select, log } = st
+  const { design, error } = designOf(path)
+  const [zoom, setZoom] = useState(1)
+  const [menu, setMenu] = useState(null)
+  const [fold, setFold] = useState({ n: 0, mode: 'expand' })
+  const ref = useRef(null)
+  const sheet = useRef(null)
+
+  const pname = state.project?.name ?? 'project'
+  const dRef = useRef(design)
+  dRef.current = design
+  const commit = (next) => next && next !== dRef.current && setDesign(path, next)
+
+  useEffect(() => {
+    if (!menu) return undefined
+    const close = () => setMenu(null)
+    window.addEventListener('click', close)
+    window.addEventListener('blur', close)
+    return () => {
+      window.removeEventListener('click', close)
+      window.removeEventListener('blur', close)
+    }
+  }, [menu])
+
+  const ctx = useMemo(
+    () => ({
+      selected: state.selected,
+      selectedFlow: state.selectedFlow,
+      fold,
+      select,
+      menu: (e, node, flow) => {
+        e.preventDefault()
+        e.stopPropagation()
+        if (node) select(node.id, flow.id)
+        else select(null, flow.id)
+        setMenu({ x: e.clientX, y: e.clientY, node, flow })
+      },
+      rename: (flow, name) => commit(updateConfig(dRef.current, flow.id, { name })),
+      drop: (e, key, index) => {
+        const d = dRef.current
+        const movedId = e.dataTransfer.getData(MOVE_DRAG)
+        const type = e.dataTransfer.getData(PALETTE_DRAG)
+        if (movedId) {
+          const item = findItem(d, movedId)?.item
+          const kind = item && COMPONENTS[item.type]?.kind
+          if (!kind || !acceptsKind(key, kind)) return log('WARN', `${COMPONENTS[item?.type]?.label ?? 'This component'} cannot go there.`)
+          if (key.endsWith(':source')) return log('WARN', 'A source cannot be moved. Drag a new connector instead.')
+          commit(moveNode(d, movedId, key, index))
+          return undefined
+        }
+        const def = COMPONENTS[type]
+        if (!def) return undefined
+        if (!acceptsKind(key, def.kind)) {
+          log('WARN', `${def.label} cannot be dropped there.`)
+          return undefined
+        }
+        const node = createNode(type)
+        commit(insertNode(d, key, index, node))
+        select(node.id, key.split(':')[0])
+        return undefined
+      },
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.selected, state.selectedFlow, fold, select, log, path],
+  )
+
+  const del = (id) => {
+    if (!id) return
+    commit(removeNode(dRef.current, id))
+    select(null, state.selectedFlow)
+  }
+  const copy = (id) => {
+    const item = findItem(dRef.current, id)?.item
+    if (item && COMPONENTS[item.type]) clip = structuredClone(item)
+  }
+  const paste = (at) => {
+    if (!clip) return
+    const d = dRef.current
+    const kind = COMPONENTS[clip.type]?.kind
+    const node = fresh(structuredClone(clip))
+    const flow = d.flows.find((f) => f.id === (at?.flowId ?? state.selectedFlow)) ?? d.flows[0]
+    let key
+    let index
+    const p = at?.nodeId ? placeOf(d, at.nodeId) : null
+    if (p && acceptsKind(p.key, kind)) {
+      key = p.key
+      index = p.index + 1
+    } else if (kind === 'source' && flow.source === null) {
+      key = `${flow.id}:source`
+      index = 0
+    } else if (kind === 'handler' && flow.errorHandlers) {
+      key = `${flow.id}:errorHandlers`
+      index = flow.errorHandlers.length
+    } else if (kind !== 'source' && kind !== 'handler') {
+      key = `${flow.id}:steps`
+      index = flow.steps.length
+    } else {
+      log('WARN', 'There is no place to paste this component.')
+      return
+    }
+    commit(insertNode(d, key, index, node))
+    select(node.id, flow.id)
+  }
+
+  const onKeyDown = (e) => {
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return
+    const mod = e.ctrlKey || e.metaKey
+    if ((e.key === 'Delete' || e.key === 'Backspace') && state.selected) {
+      e.preventDefault()
+      del(state.selected)
+    } else if (mod && e.key.toLowerCase() === 's') {
+      e.preventDefault()
+      st.save([path])
+    } else if (mod && e.key.toLowerCase() === 'c' && state.selected) copy(state.selected)
+    else if (mod && e.key.toLowerCase() === 'x' && state.selected) {
+      copy(state.selected)
+      del(state.selected)
+    } else if (mod && e.key.toLowerCase() === 'v') paste({ nodeId: state.selected })
+  }
+
+  const fit = () => {
+    const box = ref.current
+    const el = sheet.current
+    if (!box || !el) return
+    const natural = el.scrollWidth / zoom
+    setZoom(Math.max(0.4, Math.min(1, (box.clientWidth - 24) / natural)))
+  }
+  const step = (d) => setZoom((z) => Math.min(2, Math.max(0.4, Math.round((z + d) * 10) / 10)))
+
+  if (error || !design) {
+    return <div className="st-placeholder">This file cannot be shown on the canvas: {error ?? 'no design'}. Open the Configuration XML tab to fix it.</div>
+  }
+
+  return (
+    <CanvasCtx.Provider value={ctx}>
+      <div
+        className="st-cv"
+        ref={ref}
+        tabIndex={0}
+        onKeyDown={onKeyDown}
+        onClick={() => select(null, null)}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          setMenu({ x: e.clientX, y: e.clientY, node: null, flow: null })
+        }}
+      >
+        <div className="st-cv-toolbar" onClick={(e) => e.stopPropagation()}>
+          <button title="Add Flow" onClick={() => commit(addFlow(design, 'flow'))}>
+            <UiIcon name="add" size={12} /> Flow
+          </button>
+          <button title="Add Sub Flow" onClick={() => commit(addFlow(design, 'sub-flow'))}>
+            <UiIcon name="add" size={12} /> Sub Flow
+          </button>
+          <span className="st-cv-sep" />
+          <button title="Zoom out" aria-label="Zoom out" onClick={() => step(-0.1)}>-</button>
+          <span className="st-cv-zoom">{Math.round(zoom * 100)}%</span>
+          <button title="Zoom in" aria-label="Zoom in" onClick={() => step(0.1)}>+</button>
+          <button title="Fit" onClick={fit}>Fit</button>
+        </div>
+        <div className="st-cv-scroll">
+          <div className="st-cv-sheet" ref={sheet} style={{ zoom }}>
+            {design.flows.length === 0 && <p className="st-cv-empty">To get started, drag an operation or scope from the Mule Palette</p>}
+            {design.flows.map((f) => (
+              <FlowBox key={f.id} flow={f} />
+            ))}
+          </div>
+        </div>
+        {menu && (
+          <ul className="st-cv-menu" style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
+            <li onClick={() => (log('INFO', `Run project ${pname}`), setMenu(null))}>Run project {pname}</li>
+            <li onClick={() => (log('INFO', `Debug project ${pname}`), setMenu(null))}>Debug project {pname}</li>
+            <li className="st-rule" />
+            <li className="st-off">Undo</li>
+            <li className="st-off">Redo</li>
+            <li className="st-rule" />
+            <li onClick={() => (st.setView(path, 'xml'), setMenu(null))}>Go To XML...</li>
+            <li className={menu.node ? '' : 'st-off'} onClick={() => (menu.node && del(menu.node.id), setMenu(null))}>Delete</li>
+            <li className="st-rule" />
+            <li onClick={() => (setFold((f) => ({ n: f.n + 1, mode: 'collapse' })), setMenu(null))}>Collapse All</li>
+            <li onClick={() => (setFold((f) => ({ n: f.n + 1, mode: 'expand' })), setMenu(null))}>Expand All</li>
+          </ul>
+        )}
+      </div>
+    </CanvasCtx.Provider>
+  )
+}

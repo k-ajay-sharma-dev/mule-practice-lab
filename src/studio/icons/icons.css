@@ -1,0 +1,34 @@
+.st-icon {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+}
+.st-icon-ui {
+  color: var(--st-text, #333);
+}
+.st-iconsheet {
+  padding: 16px;
+  font: 12px 'Segoe UI', Arial, sans-serif;
+  color: var(--st-text, #222);
+  background: var(--st-bg, #fff);
+}
+.st-iconsheet h3 {
+  margin: 14px 0 8px;
+  font-size: 13px;
+}
+.st-iconsheet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 6px 12px;
+}
+.st-iconsheet-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.st-iconsheet-cell span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

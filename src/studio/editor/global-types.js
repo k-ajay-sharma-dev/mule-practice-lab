@@ -1,0 +1,276 @@
+// The global element types of the "Choose Global Type" dialog: the fields of each, the Mule 4 XML it writes, and how to
+// read the values back from an existing element (for Edit). Pure data and functions.
+
+const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
+const attr = (n, v) => (v === undefined || v === null || v === '' ? '' : ` ${n}="${esc(v)}"`)
+const docName = (v, label) => attr('doc:name', v._docName || label)
+const childOf = (el, name) => el.children.find((c) => c.name === name)
+const readAttrs = (el, keys) => Object.fromEntries(keys.map((k) => [k, el.attrs[k] ?? '']))
+
+const nameField = (def = '') => ({ key: 'name', label: 'Name', required: true, def })
+const PROTOCOLS = ['HTTP', 'HTTPS']
+
+// a config with one connection child: <p:x-config name ...><p:x-connection .../></p:x-config>
+function connectionType({ id, label, path, element, connection, cfg = [], con = [], fields }) {
+  return {
+    id,
+    label,
+    path,
+    element,
+    fields,
+    build: (v) => {
+      const inner = con.map((k) => attr(k, v[k])).join('')
+      const outer = cfg.map((k) => attr(k, v[k])).join('')
+      return `<${element}${attr('name', v.name)}${outer}${docName(v, label)}>\n    <${connection}${inner} />\n</${element}>`
+    },
+    read: (el) => {
+      const c = childOf(el, connection)
+      return { name: el.attrs.name ?? '', _docName: el.attrs['doc:name'], ...readAttrs(el, cfg), ...readAttrs(c ?? { attrs: {} }, con) }
+    },
+  }
+}
+
+const DB_KINDS = {
+  MySQL: { tag: 'db:my-sql-connection', db: 'database', port: '3306' },
+  Oracle: { tag: 'db:oracle-connection', db: 'instance', port: '1521' },
+  'SQL Server': { tag: 'db:mssql-connection', db: 'databaseName', port: '1433' },
+  'Generic Connection': { tag: 'db:generic-connection' },
+}
+const dbKindOf = (el) => Object.entries(DB_KINDS).find(([, k]) => el.children.some((c) => c.name === k.tag))
+
+const database = {
+  id: 'db:config',
+  label: 'Database Config',
+  path: ['Connector Configuration', 'Database'],
+  element: 'db:config',
+  fields: [
+    nameField('Database_Config'),
+    { key: 'kind', label: 'Connection', options: Object.keys(DB_KINDS), def: 'MySQL' },
+    { key: 'host', label: 'Host', def: 'localhost', hide: (v) => v.kind === 'Generic Connection' },
+    { key: 'port', label: 'Port', def: '3306', hide: (v) => v.kind === 'Generic Connection' },
+    { key: 'dbName', label: 'Database / Instance', hide: (v) => v.kind === 'Generic Connection' },
+    { key: 'url', label: 'URL', def: 'jdbc:sqlserver://localhost:1433;databaseName=brightmart', hide: (v) => v.kind !== 'Generic Connection' },
+    { key: 'driverClassName', label: 'Driver class name', def: 'com.microsoft.sqlserver.jdbc.SQLServerDriver', hide: (v) => v.kind !== 'Generic Connection' },
+    { key: 'user', label: 'User' },
+    { key: 'password', label: 'Password', secret: true },
+  ],
+  // when the connection kind changes, move the port from the old default to the new one
+  onChange: (prev, next) =>
+    prev.kind !== next.kind && (prev.port === (DB_KINDS[prev.kind]?.port ?? '') || prev.port === '') ? { ...next, port: DB_KINDS[next.kind]?.port ?? '' } : next,
+  build: (v) => {
+    const k = DB_KINDS[v.kind] ?? DB_KINDS.MySQL
+    const inner =
+      v.kind === 'Generic Connection'
+        ? `${attr('url', v.url)}${attr('driverClassName', v.driverClassName)}${attr('user', v.user)}${attr('password', v.password)}`
+        : `${attr('host', v.host)}${attr('port', v.port)}${attr('user', v.user)}${attr('password', v.password)}${attr(k.db, v.dbName)}`
+    return `<db:config${attr('name', v.name)}${docName(v, 'Database Config')}>\n    <${k.tag}${inner} />\n</db:config>`
+  },
+  read: (el) => {
+    const [kind, k] = dbKindOf(el) ?? ['MySQL', DB_KINDS.MySQL]
+    const a = (childOf(el, k.tag) ?? { attrs: {} }).attrs
+    return {
+      name: el.attrs.name ?? '',
+      _docName: el.attrs['doc:name'],
+      kind,
+      host: a.host ?? '',
+      port: a.port ?? '',
+      dbName: a[k.db] ?? '',
+      url: a.url ?? '',
+      driverClassName: a.driverClassName ?? '',
+      user: a.user ?? '',
+      password: a.password ?? '',
+    }
+  },
+}
+
+const vm = {
+  id: 'vm:config',
+  label: 'VM Config',
+  path: ['Connector Configuration', 'VM'],
+  element: 'vm:config',
+  fields: [nameField('VM_Config'), { key: 'queue', label: 'Queue name', required: true, def: 'orders' }],
+  build: (v) =>
+    `<vm:config${attr('name', v.name)}${docName(v, 'VM Config')}>\n    <vm:queues>\n        <vm:queue${attr('queueName', v.queue)} />\n    </vm:queues>\n</vm:config>`,
+  read: (el) => ({
+    name: el.attrs.name ?? '',
+    _docName: el.attrs['doc:name'],
+    queue: childOf(childOf(el, 'vm:queues') ?? { children: [] }, 'vm:queue')?.attrs.queueName ?? '',
+  }),
+}
+
+const jms = {
+  id: 'jms:config',
+  label: 'JMS Config',
+  path: ['Connector Configuration', 'JMS'],
+  element: 'jms:config',
+  fields: [nameField('JMS_Config'), { key: 'brokerUrl', label: 'Broker URL', required: true, def: 'tcp://localhost:61616' }],
+  build: (v) =>
+    `<jms:config${attr('name', v.name)}${docName(v, 'JMS Config')}>\n    <jms:active-mq-connection>\n        <jms:factory-configuration${attr('brokerUrl', v.brokerUrl)} />\n    </jms:active-mq-connection>\n</jms:config>`,
+  read: (el) => ({
+    name: el.attrs.name ?? '',
+    _docName: el.attrs['doc:name'],
+    brokerUrl: childOf(childOf(el, 'jms:active-mq-connection') ?? { children: [] }, 'jms:factory-configuration')?.attrs.brokerUrl ?? '',
+  }),
+}
+
+const simple = ({ id, label, path = ['Global Configurations'], element, fields, tag = label }) => ({
+  id,
+  label,
+  path,
+  element,
+  fields,
+  build: (v) => `<${element}${fields.map((f) => attr(f.key, v[f.key])).join('')}${docName(v, tag)} />`,
+  read: (el) => ({ ...readAttrs(el, fields.map((f) => f.key)), _docName: el.attrs['doc:name'] }),
+})
+
+export const GLOBAL_TYPES = [
+  simple({
+    id: 'configuration-properties',
+    label: 'Configuration properties',
+    element: 'configuration-properties',
+    fields: [{ key: 'file', label: 'File', required: true, def: 'config.yaml' }],
+  }),
+  simple({
+    id: 'secure-properties:config',
+    label: 'Secure Properties Config',
+    element: 'secure-properties:config',
+    fields: [
+      nameField('Secure_Properties_Config'),
+      { key: 'file', label: 'File', required: true, def: 'secure-config.yaml' },
+      { key: 'key', label: 'Key', required: true },
+    ],
+  }),
+  simple({
+    id: 'global-property',
+    label: 'Global Property',
+    element: 'global-property',
+    fields: [nameField(), { key: 'value', label: 'Value' }],
+  }),
+  {
+    id: 'error-handler',
+    label: 'Global Error Handler',
+    path: ['Global Configurations'],
+    element: 'error-handler',
+    fields: [nameField('globalErrorHandler')],
+    build: (v) => `<error-handler${attr('name', v.name)}${docName(v, 'Global Error Handler')}>\n    <on-error-propagate type="ANY" />\n</error-handler>`,
+    read: (el) => ({ name: el.attrs.name ?? '', _docName: el.attrs['doc:name'] }),
+  },
+  simple({
+    id: 'configuration',
+    label: 'Configuration',
+    element: 'configuration',
+    fields: [{ key: 'defaultErrorHandler-ref', label: 'Default error handler', required: true, def: 'globalErrorHandler' }],
+  }),
+  connectionType({
+    id: 'http:listener-config',
+    label: 'HTTP Listener config',
+    path: ['Connector Configuration', 'HTTP'],
+    element: 'http:listener-config',
+    connection: 'http:listener-connection',
+    cfg: ['basePath'],
+    con: ['host', 'port', 'protocol'],
+    fields: [
+      nameField('HTTP_Listener_config'),
+      { key: 'host', label: 'Host', required: true, def: '0.0.0.0' },
+      { key: 'port', label: 'Port', required: true, def: '8081' },
+      { key: 'protocol', label: 'Protocol', options: PROTOCOLS, def: 'HTTP' },
+      { key: 'basePath', label: 'Base path' },
+    ],
+  }),
+  connectionType({
+    id: 'http:request-config',
+    label: 'HTTP Request configuration',
+    path: ['Connector Configuration', 'HTTP'],
+    element: 'http:request-config',
+    connection: 'http:request-connection',
+    cfg: ['basePath'],
+    con: ['host', 'port', 'protocol'],
+    fields: [
+      nameField('HTTP_Request_configuration'),
+      { key: 'host', label: 'Host', required: true, def: 'localhost' },
+      { key: 'port', label: 'Port', def: '80' },
+      { key: 'protocol', label: 'Protocol', options: PROTOCOLS, def: 'HTTP' },
+      { key: 'basePath', label: 'Base path' },
+    ],
+  }),
+  database,
+  connectionType({
+    id: 'file:config',
+    label: 'File Config',
+    path: ['Connector Configuration', 'File'],
+    element: 'file:config',
+    connection: 'file:connection',
+    con: ['workingDir'],
+    fields: [nameField('File_Config'), { key: 'workingDir', label: 'Working directory', def: '${app.home}/data' }],
+  }),
+  connectionType({
+    id: 'sftp:config',
+    label: 'SFTP Config',
+    path: ['Connector Configuration', 'SFTP'],
+    element: 'sftp:config',
+    connection: 'sftp:connection',
+    con: ['host', 'port', 'username', 'password', 'workingDir'],
+    fields: [
+      nameField('SFTP_Config'),
+      { key: 'host', label: 'Host', required: true, def: 'localhost' },
+      { key: 'port', label: 'Port', def: '22' },
+      { key: 'username', label: 'Username' },
+      { key: 'password', label: 'Password', secret: true },
+      { key: 'workingDir', label: 'Working directory', def: '/inbound' },
+    ],
+  }),
+  vm,
+  jms,
+  connectionType({
+    id: 'email:smtp-config',
+    label: 'SMTP',
+    path: ['Connector Configuration', 'Email'],
+    element: 'email:smtp-config',
+    connection: 'email:smtp-connection',
+    con: ['host', 'port', 'user', 'password'],
+    fields: [
+      nameField('Email_SMTP'),
+      { key: 'host', label: 'Host', required: true, def: 'smtp.brightmart.test' },
+      { key: 'port', label: 'Port', required: true, def: '587' },
+      { key: 'user', label: 'User' },
+      { key: 'password', label: 'Password', secret: true },
+    ],
+  }),
+  connectionType({
+    id: 'email:imap-config',
+    label: 'IMAP',
+    path: ['Connector Configuration', 'Email'],
+    element: 'email:imap-config',
+    connection: 'email:imap-connection',
+    con: ['host', 'port', 'user', 'password'],
+    fields: [
+      nameField('Email_IMAP'),
+      { key: 'host', label: 'Host', required: true, def: 'imap.brightmart.test' },
+      { key: 'port', label: 'Port', required: true, def: '993' },
+      { key: 'user', label: 'User' },
+      { key: 'password', label: 'Password', secret: true },
+    ],
+  }),
+]
+
+export const typeOfElement = (el) => GLOBAL_TYPES.find((t) => t.element === el?.name) ?? null
+export const prefixOf = (element) => (element.includes(':') ? element.split(':')[0] : null)
+export const defaultsOf = (type) => Object.fromEntries(type.fields.map((f) => [f.key, f.def ?? (f.options ? f.options[0] : '')]))
+
+// The groups for the tree: [{ label, children: [type | { label, children }] }]
+export function typeTree(types = GLOBAL_TYPES) {
+  const root = []
+  for (const t of types) {
+    let level = root
+    for (const part of t.path) {
+      let g = level.find((n) => n.label === part && n.children)
+      if (!g) {
+        g = { label: part, children: [] }
+        level.push(g)
+      }
+      level = g.children
+    }
+    level.push(t)
+  }
+  return root
+}

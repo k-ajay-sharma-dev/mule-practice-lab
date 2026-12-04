@@ -324,6 +324,7 @@ function Sidebar({ collapsed, onToggle, onClose }) {
         </div>
         <div className="side-group">
           <div className="side-group-title">Tools</div>
+          {item('/studio', 'playground', 'Anypoint Studio')}
           {item('/playground', 'playground', 'Playground')}
           {item('/cheatsheets', 'cheatsheets', 'Cheat Sheets')}
         </div>
