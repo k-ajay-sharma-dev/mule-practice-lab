@@ -36,9 +36,9 @@ function FailureFromUrl() {
 // The Anypoint Studio screen: title bar, menu bar, toolbar, Package Explorer on the left, the editor in the middle with
 // the Mule Properties, Problems and Console views under it, the Mule Palette on the right, and the status bar.
 function Screen({ embedded }) {
-  const { state, undo, redo, toggle, setView } = useStudio()
+  const { state, undo, redo, toggle, setView, setBottom } = useStudio()
   const host = useHost()
-  const taskKey = host?.task?.id ?? state.task?.problem?.id ?? null
+  const taskKey = host?.task ? 'host-task' : state.task?.problem?.id ?? null
   const hasTask = Boolean(taskKey)
   const [taskDock, setTaskDock] = useState(Boolean(taskKey))
   // Ctrl+Z and Ctrl+Y (Ctrl+Shift+Z) anywhere in this Studio but in a text field, which keeps its own undo
@@ -76,6 +76,9 @@ function Screen({ embedded }) {
   useEffect(() => {
     if (taskKey) setTaskDock(true)
   }, [taskKey])
+  useEffect(() => {
+    if (hasTask && taskDock) setBottom('properties')
+  }, [hasTask, taskDock, setBottom])
   useEffect(() => {
     const open = () => setTaskDock(true)
     window.addEventListener('st-open-task-dock', open)
