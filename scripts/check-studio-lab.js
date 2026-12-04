@@ -104,6 +104,25 @@ for (const file of readdirSync(new URL('../src/lab/failures/', import.meta.url))
 }
 if (labTasks < 3) problems.push(`only ${labTasks} labs have a Studio task`)
 
+// the API-led build lab: ten APIs, each with a Studio task folded into its "Import it into Studio" step
+{
+  const { LABS } = await import('../src/lab/failures/led-build.lab.js')
+  const l = LABS[0]
+  const st = l.start()
+  const tasks = Object.entries(st.studioTasks ?? {})
+  if (tasks.length !== 10) problems.push(`led-build: ${tasks.length} Studio tasks, expected 10`)
+  const designOf = (files) => (path) => ({ design: fromXml(files[path]).design })
+  for (const [assetId, task] of tasks) {
+    const reqs = requirementsOf(task.xml)
+    const model = { 'src/main/mule/x.xml': wrapMule(task.xml) }
+    if (!checkLabTask(reqs, projectCounts(model, designOf(model))).every((r) => r.pass)) problems.push(`led-build ${assetId}: the model answer does not tick its own task`)
+    const scaffold = { 'src/main/mule/x.xml': scaffoldXml({ name: assetId, version: '1.0.0', raml: `#%RAML 1.0\ntitle: t\n/x:\n  get:\n    responses:\n      200:\n        body:\n          example: |\n            {"a":1}\n` }) }
+    if (checkLabTask(reqs, projectCounts(scaffold, designOf(scaffold))).every((r) => r.pass)) problems.push(`led-build ${assetId}: the scaffold alone ticks the task`)
+  }
+  const studioSteps = l.steps.filter((x) => /Import it into Studio/.test(x.title))
+  if (studioSteps.length !== 10 || studioSteps.some((x) => x.code || !/Task tab/.test(x.how))) problems.push('led-build: the ten Studio steps must mention the Task tab and show no code')
+}
+
 // the labs of the group Anypoint Studio: an empty project, the model answer of a flow problem as the task
 {
   const { STUDIO_LABS } = await import('../src/lab/studio-task-labs.js')

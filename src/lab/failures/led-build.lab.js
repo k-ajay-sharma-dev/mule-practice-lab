@@ -158,7 +158,7 @@ const text = (v) => String(v ?? '').trim()
 const projectOk = (s, d) => s.projects.some((p) => p.name.trim().toLowerCase() === d.name.toLowerCase())
 const committed = (s, d) => {
   const p = s.studio.find((x) => x.assetId === d.asset && x.pkg === d.app)
-  return Boolean(p?.jar) && p.autodiscovery?.apiId === '${api.id}' && p.autodiscovery.flowRef === `${d.asset}-main` && (s.github?.repos?.[d.app]?.commits ?? []).some((c) => /^Commit the project/.test(c.message))
+  return Boolean(p?.jar) && Boolean(p.taskDone) && p.autodiscovery?.apiId === '${api.id}' && p.autodiscovery.flowRef === `${d.asset}-main` && (s.github?.repos?.[d.app]?.commits ?? []).some((c) => /^Commit the project/.test(c.message))
 }
 const hasContract = (s, d, client, env = SBX) => (s.apis.find((a) => a.assetId === d.asset && a.env === env)?.contracts ?? []).some((c) => c.client === client.name && c.status === 'approved')
 const expectedProps = (s, d) => ({ ...d.props, 'api.id': apiOf(s, d)?.id, 'anypoint.platform.client_id': s.creds[SBX].id })
@@ -188,14 +188,88 @@ const clients = (d) => (d.calls ?? []).map((to) => D[to])
 
 // ---------- the text of the steps ----------
 
-const XML = {
+// The Studio task of an API: the flow its team writes, as Mule XML. Studio lists its components and ticks each one when the
+// project has it. APIkit makes the listener, the router and a flow for each method, so the task is the part that does the work.
+const flowName = (d) => `${d.items[0].m.toLowerCase()}:${d.items[0].p.replace(/\//g, '\\').replace(/\{(\w+)\}/g, '($1)')}:${d.asset}-config`
+const cfgName = (c) => `${c.short.replace(/\W+/g, '_')}_Config`
+const urlKey = (d, c) => Object.keys(d.urls).find((k) => d.urls[k] === c.key)
+const ERR = (status, message) => `<error-handler>
+    <on-error-continue>
+      <logger level="ERROR" message="#[error.description]"/>
+      <set-variable variableName="httpStatus" value="${status}"/>
+      <ee:transform>
+        <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ message: "${message}" }]]></ee:set-payload></ee:message>
+      </ee:transform>
+    </on-error-continue>
+  </error-handler>`
+const requestConfigs = (d) => clients(d).map((c) => `<http:request-config name="${cfgName(c)}">\n  <http:request-connection url="\${${urlKey(d, c)}}"/>\n</http:request-config>`).join('\n')
+const requestsOf = (d, indent, prefix) => clients(d).map((c) => `${indent}<http:request config-ref="${cfgName(c)}" method="GET" path="/${c.items[0].p.split('/')[1]}">\n${indent}  <http:headers>#[{ 'client_id': p('${prefix}.client_id'), 'client_secret': p('secure::${prefix}.client_secret') }]</http:headers>\n${indent}</http:request>`).join('\n')
+const TASK = {
   System: (d) => {
-    const conn = { 'SQL Server': '<db:mssql-connection host="${db.host}" user="${db.user}" password="${secure::db.password}" />', Oracle: '<db:oracle-connection host="${db.host}" user="${db.user}" password="${secure::db.password}" />', PostgreSQL: '<db:generic-connection url="jdbc:postgresql://${db.host}:5432/stock" user="${db.user}" password="${secure::db.password}" />' }[d.backend.split(' (')[0]]
-    if (!conn) return `<sftp:config name="Catalog_SFTP">\n  <sftp:connection host="\${sftp.host}" username="\${sftp.user}" password="\${secure::sftp.password}" />\n</sftp:config>\n<flow name="get:\\products\\(sku):${d.asset}-config">\n  <sftp:read config-ref="Catalog_SFTP" path="/catalog/products.csv" />\n  <ee:transform><!-- pick the row of the sku --></ee:transform>\n</flow>`
-    return `<db:config name="Database_Config">\n  ${conn}\n</db:config>\n<flow name="${d.items[0].m.toLowerCase()}:${d.items[0].p.replace(/\//g, '\\').replace(/\{(\w+)\}/g, '($1)')}:${d.asset}-config">\n  <db:select config-ref="Database_Config"><db:sql>SELECT * FROM ${d.key} WHERE id = :id</db:sql></db:select>\n</flow>`
+    const conn = {
+      'SQL Server': '<db:mssql-connection host="${db.host}" user="${db.user}" password="${secure::db.password}"/>',
+      Oracle: '<db:oracle-connection host="${db.host}" user="${db.user}" password="${secure::db.password}"/>',
+      PostgreSQL: '<db:generic-connection url="jdbc:postgresql://${db.host}:5432/stock" user="${db.user}" password="${secure::db.password}"/>',
+    }[d.backend.split(' (')[0]]
+    const cfg = conn
+      ? `<db:config name="Database_Config">\n  ${conn}\n</db:config>`
+      : '<sftp:config name="Catalog_SFTP">\n  <sftp:connection host="${sftp.host}" username="${sftp.user}" password="${secure::sftp.password}"/>\n</sftp:config>'
+    const read = conn
+      ? `<db:select config-ref="Database_Config"><db:sql>SELECT * FROM ${d.key} WHERE id = :id</db:sql><db:input-parameters>#[{ id: attributes.uriParams.id }]</db:input-parameters></db:select>`
+      : '<sftp:read config-ref="Catalog_SFTP" path="/catalog/products.csv"/>'
+    return `${cfg}
+
+<flow name="${flowName(d)}">
+  <logger level="INFO" message="Reading from ${d.backend}"/>
+  ${read}
+  <ee:transform doc:name="The row as the contract">
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload></ee:message>
+  </ee:transform>
+  ${ERR(503, 'The backend does not answer')}
+</flow>`
   },
-  Process: (d) => `${clients(d).map((c) => `<http:request-config name="${c.short.replace(/\W+/g, '_')}_Config">\n  <http:request-connection url="\${${Object.keys(d.urls).find((k) => d.urls[k] === c.key)}}" />\n</http:request-config>`).join('\n')}\n<flow name="${d.asset}-flow">\n  <!-- one http:request for each system, with the headers client_id and client_secret of this application -->\n  <http:request config-ref="${clients(d)[0].short.replace(/\W+/g, '_')}_Config" method="GET" path="...">\n    <http:headers>#[{ 'client_id': p('sapi.client_id'), 'client_secret': p('secure::sapi.client_secret') }]</http:headers>\n  </http:request>\n</flow>`,
-  Experience: (d) => `${clients(d).map((c) => `<http:request-config name="${c.short.replace(/\W+/g, '_')}_Config">\n  <http:request-connection url="\${${Object.keys(d.urls).find((k) => d.urls[k] === c.key)}}" />\n</http:request-config>`).join('\n')}\n<flow name="${d.asset}-flow">\n  <!-- the audience and the scope of the resource are checked here, from jwt.audience, scope.read and scope.write -->\n  <http:request config-ref="${clients(d)[0].short.replace(/\W+/g, '_')}_Config" method="GET" path="...">\n    <http:headers>#[{ 'client_id': p('papi.client_id'), 'client_secret': p('secure::papi.client_secret') }]</http:headers>\n  </http:request>\n</flow>`,
+  Process: (d) => `${requestConfigs(d)}
+
+<flow name="${d.asset}-flow">
+  <logger level="INFO" message="Start of the process"/>
+  <set-variable variableName="correlationId" value="#[correlationId]"/>
+${requestsOf(d, '  ', 'sapi')}
+  <ee:transform doc:name="Join the answers">
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ result: payload }]]></ee:set-payload></ee:message>
+  </ee:transform>
+  ${ERR(502, 'A System API did not answer')}
+</flow>`,
+  Experience: (d) => `${requestConfigs(d)}
+
+<flow name="${d.asset}-flow">
+  <logger level="INFO" message="Request at the edge"/>
+  <set-variable variableName="scopes" value="#[attributes.headers.scope default '']"/>
+  <choice>
+    <when expression="#[vars.scopes contains p('scope.read')]">
+${requestsOf(d, '      ', 'papi')}
+      <ee:transform doc:name="The answer for the consumer">
+        <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload></ee:message>
+      </ee:transform>
+    </when>
+    <otherwise>
+      <set-variable variableName="httpStatus" value="403"/>
+      <set-payload value="insufficient_scope"/>
+    </otherwise>
+  </choice>
+  ${ERR(502, 'A Process API did not answer')}
+</flow>`,
 }
 
 function propText(d) {
@@ -216,8 +290,7 @@ function stepsOf(d) {
   const out = e2e.design({ name: d.name, assetId: d.asset, raml: d.raml, routes: d.routes, tryIt: `${d.items[0].m} ${d.items[0].p}`, why: WHY[d.layer] }).map((x) => ({ ...x, title: t(x.title) }))
   out.push({
     title: t('Import it into Studio, add Autodiscovery and Commit and push'),
-    how: `Anypoint Studio (Lab tools), File, Import, Anypoint Platform, API specification from Exchange, ${d.name}. APIkit makes one flow per method. Global Elements, Create API Autodiscovery: API ID \${api.id}, Flow Name ${d.asset}-main. Then Commit and push: the project goes to the repository ${d.app} and the pipeline builds the jar. Every address, user and secret in the code is a property, so the same jar runs in each environment. The part of the project that matters is below.`,
-    code: XML[d.layer](d),
+    how: `Anypoint Studio (Lab tools), File, Import, Anypoint Platform, API specification from Exchange, ${d.name}. APIkit makes one flow per method. Open the Task tab: it lists the components of the flow of this API. Build it with the connector configurations they need, and set each one from the contract and the rules in the Inbox. Every address, user and secret in the code is a property, so the same jar runs in each environment. Then Global Elements, Create API Autodiscovery: API ID \${api.id}, Flow Name ${d.asset}-main. Then Commit and push: the project goes to the repository ${d.app} and the pipeline builds the jar.`,
     done: (s) => committed(s, d),
   })
   out.push({ ...e2e.manage({ name: d.name, assetId: d.asset, label: d.label }), title: t(d.layer === 'Experience' ? 'Create the API instance' : 'Create the API instance with Client ID Enforcement') })
@@ -382,7 +455,7 @@ const lab = {
   minutes: 240,
   scenario: 'Brightmart starts its API-led project from nothing. You build all ten APIs yourself, in the standard way and always in the same order: design the spec, mock it, publish it, build it in Studio, manage it, give each caller its contract and deploy it with its properties. You build the System APIs first, then the Process APIs, then the Experience APIs. The Experience layer uses OAuth 2.0 tokens for the mobile app and the partner portal, and the layers inside use client ID contracts. At the end you call each Experience API through all the layers and open Visualizer. The Inbox has the landscape and the rules.',
   start() {
-    const s = newPlatform({ clock: at(1, 8), mail: [MAIL], clients: Object.values(CLIENT).map((c) => structuredClone(c)), studioPkgs: Object.fromEntries(DEFS.map((d) => [d.asset, d.app])) })
+    const s = newPlatform({ clock: at(1, 8), mail: [MAIL], clients: Object.values(CLIENT).map((c) => structuredClone(c)), studioPkgs: Object.fromEntries(DEFS.map((d) => [d.asset, d.app])), studioTasks: Object.fromEntries(DEFS.map((d) => [d.asset, { xml: TASK[d.layer](d) }])) })
     return until(s, at(1, 9))
   },
   steps,
@@ -392,7 +465,7 @@ const lab = {
     let s = mark(s0, 'inbox')
     for (const d of DEFS) {
       s = e2e.designSolve(s, { name: d.name, assetId: d.asset, raml: d.raml })
-      s = commitStudio(setStudio(s, d.asset, { autodiscovery: { apiId: '${api.id}', flowRef: `${d.asset}-main` } }), d.asset)
+      s = commitStudio(setStudio(s, d.asset, { autodiscovery: { apiId: '${api.id}', flowRef: `${d.asset}-main` }, taskDone: true }), d.asset)
       s = e2e.manageSolve(s, d.asset, d.label)
       const id = apiOf(s, d).id
       if (d.layer === 'Experience') s = applyPolicy(s, id, 'oidc', { scopes: `${d.scopes.read} ${d.scopes.write}`, criteria: 'Contains any scope', skipClient: 'No' })
