@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Markdown from '../../components/Markdown.jsx'
-import { ladderFor, recordHint, revealReference } from '../../components/PracticeAids.jsx'
+import { ladderFor, recordHint } from '../../components/PracticeAids.jsx'
 import { loadProblem, problemsFor } from '../../data/problems.js'
 import { designChecks, missingHint, runChecks } from '../../flow/checks.js'
-import { toXml } from '../../flow/xml.js'
 import { updateEntry, useEntry } from '../../store/progress.js'
 import { projectDesign } from '../run.js'
 import { useStudio } from '../store.js'
@@ -13,21 +12,20 @@ import './task.css'
 const MODEL_PATH = 'src/main/mule/model-answer.xml'
 const HINT_NAMES = ['Hint 1: the requirement', 'Hint 2: what is missing', 'Hint 3: from the model answer']
 
-export default function TaskView({ onHide = null }) {
+export default function TaskView() {
   const { state } = useStudio()
   const problem = state.task?.problem
   if (!problem) return <div className="tk-root tk-empty">No task is open.</div>
-  return <TaskBody key={problem.id} problem={problem} onHide={onHide} />
+  return <TaskBody key={problem.id} problem={problem} />
 }
 
-function TaskBody({ problem, onHide = null }) {
-  const { state, designOf, setFile, openFile, startTask, closeTask, setBottom } = useStudio()
+function TaskBody({ problem }) {
+  const { state, designOf, startTask } = useStudio()
   const entry = useEntry(problem.id)
   const checks = useMemo(() => designChecks(problem), [problem])
   const [live, setLive] = useState({ design: { flows: [] }, results: [] })
   const [checked, setChecked] = useState(false)
   const [hintLevel, setHintLevel] = useState(0)
-  const [showAnswer, setShowAnswer] = useState(false)
   const [next, setNext] = useState({ busy: false, error: '' })
   const startedAt = useRef(Date.now())
   const solvedAt = useRef(null)
@@ -83,15 +81,6 @@ function TaskBody({ problem, onHide = null }) {
     recordHint(problem.id, entry, firstFail, level)
   }
 
-  function showModel() {
-    if (!problem.referenceFlow) return
-    if (!window.confirm('Show the model answer? It opens as a new file. Seeing it is recorded on this task.')) return
-    setFile(MODEL_PATH, toXml(problem.referenceFlow))
-    openFile(MODEL_PATH)
-    revealReference(problem.id, entry)
-    setShowAnswer(true)
-  }
-
   async function nextTask() {
     const list = problemsFor('flows')
     const at = list.findIndex((p) => p.id === problem.id)
@@ -124,8 +113,6 @@ function TaskBody({ problem, onHide = null }) {
           <span key={t} className="tk-tag">{t}</span>
         ))}
         <span className="tk-spacer" />
-        <button className="tk-link" onClick={onHide ?? (() => setBottom('properties'))}>Hide task</button>
-        <button className="tk-link" onClick={closeTask}>Close task</button>
       </div>
       <div className="tk-cols">
         <div className="tk-brief">
@@ -133,14 +120,6 @@ function TaskBody({ problem, onHide = null }) {
             <Markdown>{problem.description}</Markdown>
           </div>
           <SystemsBrief design={problem.referenceFlow} />
-          {showAnswer && (
-            <details className="tk-answer" open>
-              <summary>Model answer</summary>
-              <div className="tk-md">
-                <Markdown>{problem.solution ?? ''}</Markdown>
-              </div>
-            </details>
-          )}
         </div>
         <div className="tk-side">
           {allPass && (
@@ -162,7 +141,6 @@ function TaskBody({ problem, onHide = null }) {
                 <button className="tk-btn" onClick={moreHint} disabled={firstFail < 0 || hintLevel >= 3}>
                   {hintLevel ? `Hints (${hintLevel} of 3)` : 'Hints'}
                 </button>
-                {problem.referenceFlow && <button className="tk-btn" onClick={showModel}>Show the model answer</button>}
               </div>
               {hintBody && (
                 <div className="tk-hintbox">

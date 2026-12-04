@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStudio } from '../store.js'
-import TaskView from '../tasks/TaskView.jsx'
 import { TaskIcon } from '../tasks/task-parts.jsx'
 import { ComponentIcon, UiIcon } from '../icons/StudioIcons.jsx'
 import PropertiesView, { useSelectedItem } from './PropertiesView.jsx'
@@ -11,13 +10,13 @@ import DebuggerView from './DebuggerView.jsx'
 import Palette from '../palette/Palette.jsx'
 import MunitView from './MunitView.jsx'
 import FailureView from '../tasks/FailureView.jsx'
-import LabTaskView from '../tasks/LabTaskView.jsx'
 import { useHost } from '../host.js'
 import './views.css'
 
 export default function BottomViews() {
   const { state, setBottom } = useStudio()
   const host = useHost()
+  const taskInDock = Boolean(host?.task || state.task)
   const problems = useProblems()
   const errors = problems.filter((p) => p.type === 'error').length
   const sel = useSelectedItem()
@@ -60,10 +59,10 @@ export default function BottomViews() {
         }]
       : []),
     ...(debug || state.session ? [{ id: 'debugger', label: 'Mule Debugger', icon: <UiIcon name="debug" size={16} /> }] : []),
-    ...(host?.task ? [{ id: 'labtask', label: 'Anypoint Task', icon: <TaskIcon size={16} /> }] : []),
+    ...(!taskInDock && host?.task ? [{ id: 'labtask', label: 'Anypoint Task', icon: <TaskIcon size={16} /> }] : []),
     ...(state.failure ? [{ id: 'failure', label: 'Failure', icon: <TaskIcon size={16} /> }] : []),
     ...(state.munit ? [{ id: 'munit', label: 'MUnit', icon: <UiIcon name="run" size={16} /> }] : []),
-    ...(state.task ? [{ id: 'task', label: 'Anypoint Task', icon: <TaskIcon size={16} /> }] : []),
+    ...(!taskInDock && state.task ? [{ id: 'task', label: 'Anypoint Task', icon: <TaskIcon size={16} /> }] : []),
   ]
   const current = tabs.some((t) => t.id === state.bottom) ? state.bottom : 'properties'
   // errors that arrived while the Problems view was not in front are flagged on its tab until it is opened
@@ -126,8 +125,6 @@ export default function BottomViews() {
         {current === 'palette' && <Palette wide />}
         {current === 'munit' && <MunitView />}
         {current === 'failure' && <FailureView />}
-        {current === 'labtask' && <LabTaskView />}
-        {current === 'task' && <TaskView />}
       </div>
     </div>
   )

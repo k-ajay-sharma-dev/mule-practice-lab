@@ -172,10 +172,9 @@ function Screen({ embedded }) {
           <aside className="st-task-dock" aria-label="Anypoint Task">
             <div className="st-task-dock-title">
               <span>Anypoint Task</span>
-              <button type="button" title="Hide Anypoint Task" aria-label="Hide Anypoint Task" onClick={() => setTaskDock(false)}>×</button>
             </div>
             <div className="st-task-dock-body">
-              {host?.task ? <LabTaskView onHide={() => setTaskDock(false)} /> : <TaskView onHide={() => setTaskDock(false)} />}
+              {host?.task ? <LabTaskView /> : <TaskView />}
             </div>
           </aside>
         ) : state.palette && !state.palBottom && (

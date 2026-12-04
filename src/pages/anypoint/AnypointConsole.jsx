@@ -339,7 +339,7 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
           Next job
         </Btn>
         <span className="pc-grow" />
-        {guide && <Btn onClick={() => setShowGuide(!showGuide)}>{showGuide ? 'Hide steps' : 'Show steps'}</Btn>}
+        {guide && <Btn onClick={() => setShowGuide(!showGuide)}>{showGuide ? (place.product === 'Anypoint Studio' ? 'Hide task' : 'Hide steps') : (place.product === 'Anypoint Studio' ? 'Show task' : 'Show steps')}</Btn>}
         <Btn onClick={() => setFull(!full)}>{full ? 'Exit full screen' : 'Full screen'}</Btn>
       </div>
       {!bare && (

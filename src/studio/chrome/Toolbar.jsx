@@ -1,5 +1,6 @@
 import { UiIcon } from '../icons/StudioIcons.jsx'
 import { useActions } from './actions.js'
+import { useHost } from '../host.js'
 import './chrome.css'
 
 function Btn({ icon, tip, onClick, disabled, pressed }) {
@@ -20,6 +21,8 @@ function Btn({ icon, tip, onClick, disabled, pressed }) {
 export default function Toolbar() {
   const a = useActions()
   const { state } = a
+  const host = useHost()
+  const hasTask = Boolean(host?.task || state.task)
   const act = state.active
   return (
     <div className="st-toolbar" role="toolbar" aria-label="Main toolbar">
@@ -53,6 +56,12 @@ export default function Toolbar() {
         <UiIcon name="list" size={16} />
         <span>Tasks</span>
       </button>
+      {hasTask && (
+        <button type="button" className="st-tb-btn" title="Show Anypoint Task" aria-label="Show Anypoint Task" onClick={() => window.dispatchEvent(new Event('st-open-task-dock'))} style={{ width: 'auto', padding: '0 6px', gap: 4, display: 'inline-flex', alignItems: 'center' }}>
+          <UiIcon name="check" size={16} />
+          <span>Anypoint Task</span>
+        </button>
+      )}
       <span className="st-tb-spacer" />
       <div className="st-persp" role="group" aria-label="Perspective">
         <button
