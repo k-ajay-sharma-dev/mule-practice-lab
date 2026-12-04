@@ -62,14 +62,14 @@ export default function LabTaskView() {
             ) : (
               <>
                 <p>The APIkit scaffold only answers with the examples of the specification. The integration needs a flow that moves the data. Build it in this project: add the components on the right to a flow of <code>{state.project.name}.xml</code>, with the connector configurations they need, and set each one from the request in the Inbox.</p>
-                <p>Use the canvas (drag from the Mule Palette) or Configuration XML. Each line ticks when the project has that component.</p>
+                <p>Use the canvas (drag from the Mule Palette) or Configuration XML. Each line names the component and the setting that tells it apart (the variable, the path, the table, the format). It ticks when the project has that component with that setting.</p>
               </>
             )}
           </div>
         </div>
         <div className="tk-side">
           {done && <div className="tk-solved" role="status"><span>{fix ? 'The flow is fixed. The task is done.' : 'The flow is built. The task is done.'}</span></div>}
-          <div className="tk-bar"><b className="tk-count">{done ? results.length : passed} of {results.length} {fix ? 'conditions met' : 'components in place'}</b></div>
+          <div className="tk-bar"><b className="tk-count">{done ? results.length : passed} of {results.length} {fix ? 'conditions met' : 'parts of the flow in place'}</b></div>
           <ul className="tk-reqs">
             {results.map((r) => (
               <li key={r.label} data-pass={done || r.pass} style={{ listStyle: 'none', color: done || r.pass ? '#2e7d32' : 'inherit' }}>

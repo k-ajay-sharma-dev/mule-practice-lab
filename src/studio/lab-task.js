@@ -25,26 +25,63 @@ const counts = (design) => {
   return out
 }
 
-// the components the model answer has: [{ type, count, label }] in the order of the flow
-export function requirementsOf(xml) {
-  const design = fromXml(wrapMule(xml)).design
-  const order = []
-  walk(design, (item, ctx) => {
-    if (!ctx.isFlow && item.type && COMPONENTS[item.type] && !order.includes(item.type)) order.push(item.type)
-  })
-  const have = counts(design)
-  return order.map((type) => ({ type, count: have[type], label: COMPONENTS[type].label }))
+// What identifies a component in the integration: the setting a reader of the flow would name. A Set Variable is its
+// variable, a listener its path, a Database Select the table it reads, a Transform Message the format it writes.
+const IDENT = ['variableName', 'path', 'directoryPath', 'directory', 'destination', 'queueName', 'queueUrl', 'topic', 'container', 'containerName', 'bucket', 'table', 'jobName', 'subject', 'folder', 'objectType', 'key']
+const norm = (s) => String(s).trim().toLowerCase().replace(/\s+/g, ' ').replace(/^\/+/, '')
+const tableOf = (sql) => /\b(?:from|into|update|join)\s+([\w.]+)/i.exec(String(sql ?? ''))?.[1]?.toLowerCase() ?? null
+
+// -> { value, text, sql? } or null: the identifying setting of a component, as the check compares it and as the task shows it
+export function keyOf(type, cfg = {}) {
+  if (type === 'transform') {
+    const mime = /output\s+([\w/+.-]+)/.exec(String(cfg.script ?? ''))?.[1]
+    return mime ? { value: mime.toLowerCase(), text: `to ${mime}` } : null
+  }
+  if (type === 'http-request' && cfg.path) return { value: `${norm(cfg.method ?? 'GET')} ${norm(cfg.path)}`, text: `${cfg.method ?? 'GET'} ${cfg.path}` }
+  for (const k of ['sql', 'soql', 'query']) {
+    if (cfg[k] === undefined) continue
+    const table = tableOf(cfg[k])
+    return table ? { value: table, text: `on ${table}`, sql: true } : null
+  }
+  for (const k of IDENT) {
+    const v = cfg[k]
+    if (v !== undefined && v !== null && String(v).trim() !== '' && String(v).length <= 60 && !/\n/.test(String(v))) {
+      return { value: norm(v), text: k === 'variableName' ? `"${String(v).trim()}"` : `on ${String(v).trim()}` }
+    }
+  }
+  return null
 }
 
-// the components of every Mule file of the project, counted
+// the components the model answer has, one line for each setting that tells them apart: [{ type, count, label, key }] in
+// the order of the flow
+export function requirementsOf(xml) {
+  const design = fromXml(wrapMule(xml)).design
+  const out = []
+  walk(design, (item, ctx) => {
+    if (ctx.isFlow || !item.type || !COMPONENTS[item.type]) return
+    const key = keyOf(item.type, item.config)
+    const label = key ? `${COMPONENTS[item.type].label} ${key.text}` : COMPONENTS[item.type].label
+    const same = out.find((r) => r.type === item.type && r.label === label)
+    if (same) same.count += 1
+    else out.push({ type: item.type, count: 1, label, key })
+  })
+  return out
+}
+
+// the components of every Mule file of the project, counted; the components themselves are in .items (not listed in the counts)
 export function projectCounts(files, designOf) {
   const out = {}
+  const items = []
   for (const path of Object.keys(files)) {
     if (!/^src\/main\/mule\/.+\.xml$/.test(path) || path.endsWith('/model-answer.xml')) continue
     const { design } = designOf(path)
     if (!design) continue
     for (const [type, n] of Object.entries(counts(design))) out[type] = (out[type] ?? 0) + n
+    walk(design, (item, ctx) => {
+      if (!ctx.isFlow && item.type && COMPONENTS[item.type]) items.push({ type: item.type, config: item.config ?? {} })
+    })
   }
+  Object.defineProperty(out, 'items', { value: items, enumerable: false })
   return out
 }
 
@@ -79,11 +116,29 @@ export function checkFix(checks, files) {
   })
 }
 
-// -> [{ label, pass, have }]
+// -> [{ label, pass, have }]: a requirement is met by components of its type that have its identifying setting; each
+// component of the project meets one requirement
 export function checkLabTask(requirements, have) {
-  return requirements.map((r) => ({
-    label: r.count > 1 ? `${r.count} × ${r.label}` : r.label,
-    pass: (have[r.type] ?? 0) >= r.count,
-    have: have[r.type] ?? 0,
-  }))
+  const items = have.items
+  const used = new Set()
+  const meets = (r, it) => {
+    if (it.type !== r.type) return false
+    if (!r.key) return true
+    const k = keyOf(r.type, it.config)
+    if (k && k.value === r.key.value) return true
+    // a query may read the table among others
+    return Boolean(r.key.sql) && new RegExp(`\\b${r.key.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(String(it.config.sql ?? it.config.soql ?? it.config.query ?? ''))
+  }
+  return requirements.map((r) => {
+    let n = 0
+    if (items) {
+      items.forEach((it, i) => {
+        if (n < r.count && !used.has(i) && meets(r, it)) {
+          used.add(i)
+          n += 1
+        }
+      })
+    } else n = have[r.type] ?? 0
+    return { label: r.count > 1 ? `${r.count} × ${r.label}` : r.label, pass: n >= r.count, have: n }
+  })
 }
