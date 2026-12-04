@@ -123,6 +123,24 @@ if (labTasks < 3) problems.push(`only ${labTasks} labs have a Studio task`)
   if (studioSteps.length !== 10 || studioSteps.some((x) => x.code || !/Task tab/.test(x.how))) problems.push('led-build: the ten Studio steps must mention the Task tab and show no code')
 }
 
+// the labs that got a Studio step (studio-infuse.js): the step is in, the task reads, the model answer ticks it
+{
+  const { STUDIO_INFUSE } = await import('../src/lab/studio-infuse.js')
+  const { PLATFORM_LABS } = await import('../src/lab/platform-labs.js')
+  const designOf = (files) => (path) => ({ design: fromXml(files[path]).design })
+  for (const [id, cfg] of Object.entries(STUDIO_INFUSE)) {
+    const l = PLATFORM_LABS.find((x) => x.id === id)
+    if (!l) { problems.push(`${id}: no such lab`); continue }
+    const st = l.start()
+    const step = l.steps.find((x) => /Import the specification into Studio and build the flow/.test(x.title))
+    if (!step || step.done(st) || !/Task tab/.test(step.how)) problems.push(`${id}: the Studio step is missing, done at the start, or without the Task tab`)
+    const reqs = requirementsOf(st.studioTasks[cfg.assetId].xml)
+    const model = { 'src/main/mule/x.xml': wrapMule(st.studioTasks[cfg.assetId].xml) }
+    if (!checkLabTask(reqs, projectCounts(model, designOf(model))).every((r) => r.pass)) problems.push(`${id}: the model answer does not tick its own task`)
+    if (st.studioPkgs[cfg.assetId] !== cfg.pkg) problems.push(`${id}: the Studio package is not set at the start`)
+  }
+}
+
 // the labs of the group Anypoint Studio: an empty project, the model answer of a flow problem as the task
 {
   const { STUDIO_LABS } = await import('../src/lab/studio-task-labs.js')
