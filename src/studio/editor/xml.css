@@ -135,7 +135,7 @@
 .st-xml-thead,
 .st-xml-tr {
   display: grid;
-  grid-template-columns: minmax(150px, 1.1fr) minmax(140px, 1fr) minmax(160px, 1.4fr);
+  grid-template-columns: minmax(230px, 1.6fr) minmax(140px, 1fr) minmax(120px, 1fr);
 }
 .st-xml-thead {
   flex: none;
@@ -313,3 +313,9 @@
   align-items: center;
   gap: 10px;
 }
+
+/* as the Studio of MuleSoft draws it: a banner over the table, a blue Create, the muted note after a type */
+.st-xml-banner { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 14px; font-weight: 700; color: #3b5f86; background: linear-gradient(#f4f9fd, #dcebf7); border-bottom: 1px solid var(--st-border); flex: none; }
+.st-xml-note { color: var(--st-muted); margin-left: 4px; }
+.st-xml-btn-create:not(:disabled) { background: #3fb0e3; border-color: #3fb0e3; color: #fff; font-weight: 600; }
+.st-xml-btn-create:hover:not(:disabled) { background: #2da0d6; }

@@ -26,3 +26,5 @@
 .st-pal-menu { position: fixed; z-index: 1000; min-width: 160px; padding: 2px 0; background: var(--st-panel); border: 1px solid var(--st-border); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); }
 .st-pal-mi { padding: 3px 12px 3px 6px; cursor: default; white-space: nowrap; }
 .st-pal-mi:hover { background: var(--st-select); color: var(--st-select-text); }
+.st-pal-mod { color: #b08a3e; }
+.st-pal-title, .st-ex-title { border-top: 2px solid #4aa3df; }

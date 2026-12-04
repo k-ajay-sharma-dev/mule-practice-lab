@@ -67,7 +67,7 @@ export default function Palette() {
     select(node.id, flow.id)
   }
 
-  const leaf = (item) => (
+  const leaf = (item, suffix = false) => (
     <div
       key={item.type}
       className={`st-pal-item${picked === item.type ? ' st-pal-sel' : ''}`}
@@ -86,7 +86,10 @@ export default function Palette() {
       }}
     >
       <ComponentIcon type={item.type} size={16} />
-      <span className="st-pal-label" title={item.label}>{item.label}</span>
+      <span className="st-pal-label" title={item.label}>
+        {item.label}
+        {suffix && <span className="st-pal-mod"> ({modOf[item.type] ?? 'Core'})</span>}
+      </span>
     </div>
   )
 
@@ -99,11 +102,12 @@ export default function Palette() {
   const coreItems = tree.core.flatMap((c) => c.items)
   const all = [...coreItems, ...tree.modules.flatMap((m) => m.items)]
   const byType = Object.fromEntries(all.map((i) => [i.type, i]))
+  const modOf = Object.fromEntries(tree.modules.flatMap((m) => m.items.map((i) => [i.type, m.name])))
   const favList = favs.map((t) => byType[t]).filter(Boolean)
 
   // sections of the right pane: [{ key, title, items }]
   const sectionsOf = (name, withTitle) => {
-    if (name === 'Favorites') return [{ key: 'fav', title: withTitle ? 'Favorites' : null, items: favList }]
+    if (name === 'Favorites') return [{ key: 'fav', title: withTitle ? 'Favorites' : null, items: favList, suffix: true }]
     if (name === 'Core') return tree.core.map((c) => ({ key: `core/${c.name}`, title: c.name, items: c.items }))
     const m = tree.modules.find((x) => x.name === name)
     if (!m) return []
@@ -124,7 +128,7 @@ export default function Palette() {
         .map((s) => ({ ...s, items: s.items.filter(match) }))
         .filter((s) => s.items.length)
       if (!parts.length) continue
-      sections.push({ key: `m/${name}`, title: name, items: parts.flatMap((s) => s.items) })
+      sections.push({ key: `m/${name}`, title: null, items: parts.flatMap((s) => s.items), suffix: true })
     }
   } else {
     sections = sectionsOf(module, false)
@@ -208,7 +212,7 @@ export default function Palette() {
           {sections.map((s) => (
             <div key={s.key}>
               {s.title && heading(s.key, s.title)}
-              {s.items.map(leaf)}
+              {s.items.map((i) => leaf(i, Boolean(s.suffix)))}
             </div>
           ))}
           {!q && module === 'Favorites' && !favList.length && <div className="st-pal-hint">Right click a component and choose Add to Favorites</div>}

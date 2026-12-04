@@ -240,6 +240,8 @@ export default function Explorer() {
                 )}
               </span>
               <span className="st-ex-label">{(dirty ? '*' : '') + n.label}</span>
+              {n.key === 'd:src/main/mule' && <span className="st-ex-note">(Flows)</span>}
+              {n.path === 'pom.xml' && <span className="st-ex-note">[Mule Server 4.6.0 EE]</span>}
             </div>
           )
         })}

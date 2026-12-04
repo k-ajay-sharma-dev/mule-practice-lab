@@ -118,3 +118,7 @@
 .st-cv-quick li.st-on { background: var(--st-select); color: var(--st-select-text); }
 .st-cv-quick li.st-none { color: var(--st-muted); cursor: default; }
 .st-cv-source-drop { cursor: pointer; }
+
+/* the flow box of Studio has a blue line on top */
+.st-cv-flow { border-top: 2px solid #4aa3df; }
+.st-cv-flow.st-sel { border-top-color: var(--st-accent); }

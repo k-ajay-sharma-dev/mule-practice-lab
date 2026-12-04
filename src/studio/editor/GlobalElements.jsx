@@ -74,6 +74,10 @@ export default function GlobalElements({ path }) {
 
   return (
     <div className="st-xml-globals">
+      <div className="st-xml-banner">
+        <UiIcon name="mule" size={18} />
+        <span>Global Configuration Elements</span>
+      </div>
       <div className="st-xml-globals-main">
         <div className="st-xml-table" tabIndex={0} onKeyDown={onKey} role="grid" aria-label="Global elements">
           <div className="st-xml-thead" role="row">
@@ -98,6 +102,7 @@ export default function GlobalElements({ path }) {
                   <div className="st-xml-cell">
                     <UiIcon name="settings" size={14} />
                     <span>{type ? type.label : r.name}</span>
+                    <span className="st-xml-note">(Configuration)</span>
                   </div>
                   <div className="st-xml-cell">{r.key}</div>
                   <div className="st-xml-cell">{r.description}</div>
@@ -108,7 +113,7 @@ export default function GlobalElements({ path }) {
           </div>
         </div>
         <div className="st-xml-buttons">
-          <button type="button" className="st-xml-btn" onClick={() => setDialog({ kind: 'choose' })}>
+          <button type="button" className="st-xml-btn st-xml-btn-create" onClick={() => setDialog({ kind: 'choose' })}>
             Create
           </button>
           <button type="button" className="st-xml-btn" onClick={edit} disabled={!selected}>

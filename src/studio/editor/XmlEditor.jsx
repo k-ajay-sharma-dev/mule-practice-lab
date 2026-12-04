@@ -8,7 +8,7 @@ import { caretPosition, tokenizeXml } from './xml-tools.js'
 import './xml.css'
 
 export default function XmlEditor({ path }) {
-  const { state, setFile, save } = useStudio()
+  const { state, setFile, save, undo, redo } = useStudio()
   const text = state.project.files[path] ?? ''
   const areaRef = useRef(null)
   const preRef = useRef(null)
@@ -54,7 +54,12 @@ export default function XmlEditor({ path }) {
   const onKeyDown = (e) => {
     const a = e.currentTarget
     const { selectionStart: s, selectionEnd: en, value } = a
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    if ((e.ctrlKey || e.metaKey) && ['z', 'y'].includes(e.key.toLowerCase())) {
+      // the text is the project's: Undo and Redo go through the history of the project, with the canvas edits
+      e.preventDefault()
+      if (e.key.toLowerCase() === 'y' || e.shiftKey) redo()
+      else undo()
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
       e.preventDefault()
       save([path])
     } else if (e.key === 'Tab') {
