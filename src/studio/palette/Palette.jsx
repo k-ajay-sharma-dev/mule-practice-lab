@@ -86,7 +86,7 @@ export default function Palette() {
       }}
     >
       <ComponentIcon type={item.type} size={16} />
-      <span className="st-pal-label">{item.label}</span>
+      <span className="st-pal-label" title={item.label}>{item.label}</span>
     </div>
   )
 
@@ -200,7 +200,7 @@ export default function Palette() {
               }}
             >
               {icon}
-              <span className="st-pal-label">{name}</span>
+              <span className="st-pal-label" title={name}>{name}</span>
             </div>
           ))}
         </div>

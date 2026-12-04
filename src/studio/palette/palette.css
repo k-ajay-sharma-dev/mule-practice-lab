@@ -12,13 +12,13 @@
 .st-pal-gearmenu { position: absolute; right: 6px; top: 26px; z-index: 50; min-width: 130px; padding: 2px 0; background: var(--st-panel); border: 1px solid var(--st-border); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); }
 .st-pal-tick { display: inline-block; width: 14px; }
 .st-pal-panes { flex: 1; display: flex; min-height: 0; border-top: 1px solid var(--st-border); }
-.st-pal-mods { flex: 0 0 40%; min-width: 0; overflow: auto; border-right: 1px solid var(--st-border); }
+.st-pal-mods { flex: 0 0 auto; min-width: 34%; max-width: 50%; overflow: auto; border-right: 1px solid var(--st-border); }
 .st-pal-items { flex: 1; min-width: 0; overflow: auto; padding-bottom: 4px; }
 .st-pal-mrow, .st-pal-item { display: flex; align-items: center; gap: 5px; height: 20px; padding: 0 6px; white-space: nowrap; cursor: default; }
 .st-pal-mrow:hover, .st-pal-item:hover { background: color-mix(in srgb, var(--st-select) 40%, transparent); }
 .st-pal-msel, .st-pal-msel:hover, .st-pal-sel, .st-pal-sel:hover { background: color-mix(in srgb, var(--st-border) 70%, transparent); color: var(--st-text); }
 .st-pal-head { padding: 4px 6px 2px; color: var(--st-text); }
-.st-pal-label { overflow: hidden; text-overflow: ellipsis; }
+.st-pal-label { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .st-pal-muted { color: var(--st-muted); }
 .st-pal-item { cursor: grab; padding-left: 14px; }
 .st-pal-hint { padding: 4px 8px; color: var(--st-muted); font-style: italic; white-space: normal; }
