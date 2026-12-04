@@ -122,6 +122,79 @@ DB CPU                                      611.0                24.7
 log file sync                  61,402      88.3    1.44 ms       3.6  Commit`,
       },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'Every night a few dozen stock reservations fail with a database error called a deadlock. Run again one by one, the same orders work.',
+        why: 'Four orders run at the same time. Two of them lock the same two stock rows, but each one locks them in a different order. Each waits for the row the other holds, and neither can move.',
+        goal: 'Find the two orders that block each other, then change the flow so that every order locks its rows in the same order.',
+      },
+      terms: [
+        ['Deadlock', 'Two transactions each hold a lock the other one needs. Both wait, so the database stops one of them.'],
+        ['ORA-00060', 'The Oracle error code for a deadlock. Oracle rolls back one statement and raises it.'],
+        ['Row lock', 'While an order updates a stock row, no other order can change that row until the first one commits.'],
+        ['Lock order', 'The order in which a transaction touches the rows. If all transactions use the same order, they cannot wait for each other in a circle.'],
+        ['Bulk update', 'One database call that runs the same statement for a whole list of rows.'],
+      ],
+      tools: [
+        { id: 'trace', title: 'Oracle trace file ORCLP_ora_48211.trc', relevant: true, text: 'Deadlock graph:\n  Session 212 holds the row AAAeKkAAMAAAAJbAAF, waits for AAAeKkAAMAAAAJbAAB\n  Session 187 holds the row AAAeKkAAMAAAAJbAAB, waits for AAAeKkAAMAAAAJbAAF\nTable: STOCK_RESERVATION', says: 'Two sessions wait for each other in a circle, on two rows of the same table. This is a real deadlock and not only a slow query.' },
+        { id: 'staging', title: 'The two orders in RESERVATION_STG', relevant: true, text: 'NW-88117  line 1  DAL  SKU-1001\nNW-88117  line 2  DAL  SKU-2040\nNW-88119  line 1  DAL  SKU-2040\nNW-88119  line 2  DAL  SKU-1001', says: 'The two orders have the same two SKUs, but in the opposite order. Each one updates the rows in the order its lines arrived.' },
+        { id: 'xml', title: 'The flow file reserve-stock.xml', relevant: true, text: 'parallel-foreach  maxConcurrency="${reservation.workers}"\ntry               transactionalAction="ALWAYS_BEGIN"\nforeach           collection="#[payload.lines]"\ndb:update         one row per line, no sorting', says: 'Nothing sorts the lines. Each order locks the rows in the order of its lines, and 4 orders run at the same time.' },
+        { id: 'awr', title: 'AWR report: top wait events', relevant: false, text: 'enq: TX row lock contention   812 waits   944 s\nDB CPU                          611 s\nlog file sync                   61,402 waits   88 s', says: 'This shows that row locks cost time, but it does not show which orders block each other. The trace file is more exact.' },
+        { id: 'pool', title: 'Database connection pool', relevant: false, text: 'maxPoolSize 10, in use at peak: 4\nWaiting for a connection: 0 times\nmaxWait 30 SECONDS', says: 'The pool is large enough. The orders wait for each other\'s row locks and not for a connection.' },
+        { id: 'net', title: 'Network to the database', relevant: false, text: 'Round trip to ORCLP: 2 ms\nPacket loss: 0%\nTimeouts: 0', says: 'The network is fine. The error comes from the database and not from the connection.' },
+      ],
+      edit: {
+        hints: [
+          'Sort the lines of each order by warehouse and sku before the update. Every order then locks the rows in the same order.',
+          'The Bulk update takes the whole list at once, so the For Each around the update goes away, and the parameters move into a bulk-input-parameters block.',
+          'The sort goes in the DataWeave: payload.lines orderBy ((l) -> l.warehouse ++ "|" ++ l.sku) map { qty: $.qty, warehouse: $.warehouse, sku: $.sku',
+        ],
+        // [[id|start value]] is a field you can type in
+        template: `<parallel-foreach collection="#[payload]" maxConcurrency="\${reservation.workers}">
+  <try transactionalAction="ALWAYS_BEGIN">
+    [[fe|<foreach collection="#[payload.lines]">]]
+      <db:[[op|update]] config-ref="Oracle_DB" transactionalAction="ALWAYS_JOIN">
+        <db:sql><![CDATA[UPDATE STOCK_RESERVATION
+   SET reserved_qty = reserved_qty + :qty
+ WHERE warehouse = :warehouse AND sku = :sku]]></db:sql>
+        [[p1|<db:input-parameters><![CDATA[#[{]]
+          [[c|qty: payload.qty, warehouse: payload.warehouse, sku: payload.sku]] }]]]></db:[[pt|input-parameters]]>
+      </db:[[cl|update]]>
+    [[fe2|</foreach>]]
+    <error-handler>
+      <on-error-continue type="DB:QUERY_EXECUTION">
+        <flow-ref name="mark-order-error"/>
+      </on-error-continue>
+    </error-handler>
+  </try>
+</parallel-foreach>`,
+        // the values that fix it, for the check script
+        pass: {
+          fe: '<!-- every order locks rows in the same order: warehouse, then sku -->',
+          op: 'bulk-update',
+          p1: '<db:bulk-input-parameters><![CDATA[#[',
+          c: 'payload.lines orderBy ((l) -> l.warehouse ++ "|" ++ l.sku) map { qty: $.qty, warehouse: $.warehouse, sku: $.sku',
+          pt: 'bulk-input-parameters',
+          cl: 'bulk-update',
+          fe2: ' ',
+        },
+        fields: {
+          fe: { accept: (v) => v === '' || /^<!--.*-->$/.test(v), note: 'The For Each still updates one row at a time, so the order of the rows is still the order of arrival. Take it out and send the whole list in one bulk update.' },
+          op: { accept: (v) => /^bulk-update$/.test(v), note: 'A plain update takes one row. The sorted list goes in one call, so the operation is db:bulk-update.' },
+          p1: { accept: (v) => /^<db:bulk-input-parameters>\s*<!\[CDATA\[#\[$/.test(v), note: 'A bulk update reads its rows from db:bulk-input-parameters, with a DataWeave expression that returns the list.' },
+          c: { accept: (v) => /^payload\.lines\s+orderBy\s*\(\s*\(?\s*\w+\s*\)?\s*->\s*\w+\.warehouse\s*\+\+\s*"\|"\s*\+\+\s*\w+\.sku\s*\)\s*map\s*\{\s*qty\s*:\s*\$\.qty\s*,\s*warehouse\s*:\s*\$\.warehouse\s*,\s*sku\s*:\s*\$\.sku$/.test(v), note: 'The lines must be sorted by warehouse and then sku, and each line must still send qty, warehouse and sku. Without the same sort in every order, the locks can still cross.' },
+          pt: { accept: (v) => v === 'bulk-input-parameters', note: 'The closing tag must match the opening tag: db:bulk-input-parameters.' },
+          cl: { accept: (v) => v === 'bulk-update', note: 'The closing tag must match the opening tag: db:bulk-update.' },
+          fe2: { accept: (v) => v === '', note: 'The For Each is gone, so its closing tag must go too.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'reserve-stockFlow: 6,400 orders, 4 workers'],
+          ['ERROR', 'reserve-stockFlow: DB:QUERY_EXECUTION ORA-00060: deadlock detected while waiting for resource, the rows are still locked in arrival order'],
+        ],
+      },
+    },
     quick: {
       options: [
         {
@@ -180,13 +253,12 @@ log file sync                  61,402      88.3    1.44 ms       3.6  Commit`,
   <try transactionalAction="ALWAYS_BEGIN">
     <!-- every order locks rows in the same order: warehouse, then sku -->
     <db:bulk-update config-ref="Oracle_DB" transactionalAction="ALWAYS_JOIN">
-      <db:bulk-input-parameters><![CDATA[#[
-        payload.lines orderBy ((l) -> l.warehouse ++ "|" ++ l.sku)
-          map { qty: $.qty, warehouse: $.warehouse, sku: $.sku }
-      ]]]></db:bulk-input-parameters>
       <db:sql><![CDATA[UPDATE STOCK_RESERVATION
    SET reserved_qty = reserved_qty + :qty
  WHERE warehouse = :warehouse AND sku = :sku]]></db:sql>
+      <db:bulk-input-parameters><![CDATA[#[
+        payload.lines orderBy ((l) -> l.warehouse ++ "|" ++ l.sku)
+          map { qty: $.qty, warehouse: $.warehouse, sku: $.sku }]]]></db:bulk-input-parameters>
     </db:bulk-update>
     <error-handler>
       <on-error-continue type="DB:QUERY_EXECUTION">
@@ -354,6 +426,64 @@ Peeked binds:  :1  VARCHAR2(32)  '40018834'`,
 3m8x1d2kq7w9a       3,914       3.92 s     91.4  shipment-db-sync`,
       },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'Looking up an order by its reference now takes 4 seconds in place of 2 milliseconds, and the queue of shipment events keeps growing.',
+        why: 'Bayline now sends the reference as a number, but the column in the database holds text. To compare the two, the database turns every stored reference into a number first, so it cannot use its index and reads all 40 million rows.',
+        goal: 'Find out why the index is not used, then change the lookup file so the reference is sent as text and the column type is declared.',
+      },
+      terms: [
+        ['Index', 'A sorted list the database keeps so it can find one row fast, like the index at the back of a book.'],
+        ['Full table scan', 'The database reads every row of a table to find the one it wants. On a big table this is very slow.'],
+        ['Bind value', 'The value the app sends for a placeholder such as :ref in the SQL.'],
+        ['VARCHAR2', 'The Oracle column type for text. Here the order reference is stored as text.'],
+        ['Execution plan', 'The steps the database chooses to run a query. It shows if an index is used.'],
+      ],
+      tools: [
+        { id: 'plan', title: 'Execution plan of the slow query', relevant: true, text: 'Operation: TABLE ACCESS FULL on ORDERS, cost 41822\nFilter: TO_NUMBER("ORDER_REF") = :1\nBind :1 was sent as NUMBER, value 40018834', says: 'The database reads the whole table and wraps the column in TO_NUMBER. The value arrives as a number, not as text.' },
+        { id: 'before', title: 'The plan of the same query yesterday', relevant: true, text: 'Operation: INDEX UNIQUE SCAN on ORDERS_REF_UK, cost 3\nAccess: "ORDER_REF" = :1\nBind :1 was sent as VARCHAR2, value 40018834', says: 'Yesterday the same query used the index, because the value was text. The only thing that changed is the type of the value.' },
+        { id: 'xml', title: 'The flow file shipment-event.xml', relevant: true, text: 'db:select  WHERE ORDER_REF = :ref\ndb:input-parameters  ref: payload.orderRef\nNo db:parameter-types block', says: 'The reference goes into the query as it arrives, with no cast to text and no declared type.' },
+        { id: 'index', title: 'Status of the index ORDERS_REF_UK', relevant: false, text: 'INDEX_NAME     STATUS  UNIQUENESS\nORDERS_REF_UK  VALID   UNIQUE\nLast analyzed: 2026-11-02', says: 'The index exists and is valid. The database does not use it, but it is not broken.' },
+        { id: 'awr', title: 'AWR report: top SQL by CPU', relevant: false, text: 'SQL_ID 3m8x1d2kq7w9a  executions 3,914\nCPU per execution 3.92 s, 91.4% of all CPU\nModule: shipment-db-sync', says: 'It shows that this one statement eats the CPU, but not why. You need the plan to see the reason.' },
+        { id: 'mq', title: 'Anypoint MQ: bayline-shipment-events', relevant: false, text: 'Messages waiting or in flight: 9,000\nConsumers: 1\nDead letter queue: 0', says: 'The queue is long because every lookup is slow. It is a result of the problem, not the cause.' },
+      ],
+      edit: {
+        hints: [
+          'The lookup sends the reference with the type it arrives in. Two places in the file carry the fix: the value itself and a declaration of its type.',
+          'Cast the value in the input parameters to a string, and declare the parameter type as VARCHAR above it. Add a short comment that says why.',
+          'Cast: as String. Types: a db:parameter-types block with db:parameter-type key="ref" type="VARCHAR". Comment: any text between the comment marks.',
+        ],
+        template: `<db:select config-ref="Oracle_DB">
+  <db:sql><![CDATA[SELECT ORDER_ID, STATUS FROM ORDERS
+ WHERE ORDER_REF = :ref]]></db:sql>
+  [[pt1|]]
+    [[pt2|]]
+  [[pt3|]]
+  [[cm|]]
+  <db:input-parameters><![CDATA[#[{ ref: payload.orderRef [[cast|]] }]]]></db:input-parameters>
+</db:select>`,
+        pass: {
+          pt1: '<db:parameter-types>',
+          pt2: '<db:parameter-type key="ref" type="VARCHAR"/>',
+          pt3: '</db:parameter-types>',
+          cm: '<!-- ORDER_REF is VARCHAR2: always bind it as text -->',
+          cast: 'as String',
+        },
+        fields: {
+          pt1: { accept: (v) => /^<db:parameter-types\s*>$/i.test(v), note: 'The parameter types block is not opened, so the driver still picks a type from the value.' },
+          pt2: { accept: (v) => /^<db:parameter-type(?=[^>]*\bkey\s*=\s*["']ref["'])(?=[^>]*\btype\s*=\s*["']VARCHAR["'])[^>]*\/>$/i.test(v), note: 'The type of ref must be declared as VARCHAR, the type of the column.' },
+          pt3: { accept: (v) => /^<\/db:parameter-types\s*>$/i.test(v), note: 'The parameter types block is not closed.' },
+          cm: { accept: (v) => /^<!--.+-->$/.test(v), note: 'Leave a short comment that says why the value is bound as text.' },
+          cast: { accept: (v) => /^as\s+String$/i.test(v), note: 'The value is still sent as a number. Cast it to a string.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'shipment-eventFlow: ORDERS lookup for ref 40031177 took 4,102 ms'],
+          ['DEBUG', 'shipment-eventFlow: bind ORDER_REF as NUMBER, plan TABLE ACCESS FULL ORDERS'],
+        ],
+      },
+    },
     quick: {
       options: [
         {
@@ -527,6 +657,62 @@ GET /prices/history?category=TOOLS&from=2021-11-01&to=2026-11-01    partner repo
       },
       { title: 'The connection in global.xml', text: CONN },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'The price API stops answering. Every request fails after 30 seconds, and 10 queries have been running on the database for over 20 minutes.',
+        why: 'A partner asks for five years of history for whole categories. The select has no time limit, so each of these queries runs for half an hour and keeps one connection. The pool has only 10 connections, so ten such requests use all of them and every other request waits and fails.',
+        goal: 'Find out what holds the connections, then change the file so a request can ask for a limited date range and a query can never run longer than 15 seconds.',
+      },
+      terms: [
+        ['Connection pool', 'A fixed set of open database connections that the requests share. When all are busy, the next request has to wait.'],
+        ['queryTimeout', 'The number of seconds after which the driver cancels a statement on the database and frees the connection.'],
+        ['maxRows', 'The most rows the select will read. Extra rows are not fetched.'],
+        ['Full table scan', 'The database reads a very large part of a table to answer one query. On 900 million rows this takes many minutes.'],
+        ['Validation', 'A check at the start of the flow that stops a bad request before it reaches the database.'],
+      ],
+      tools: [
+        { id: 'sessions', title: 'Database sessions of price-history-api', relevant: true, text: 'SID 311 ACTIVE, last_call_et 1490 s, same sql_id 9fz0w1b8c4r2t\nSID 318 ACTIVE, last_call_et 1402 s\n8 more ACTIVE sessions, 1,100 to 1,380 s', says: 'Ten sessions run the same statement for over 20 minutes. They are what holds all 10 pool connections.' },
+        { id: 'gateway', title: 'API gateway log, partner requests', relevant: true, text: 'GET /prices/history?category=GARDEN&from=2021-11-01&to=2026-11-01   partner reports-svc\nGET /prices/history?category=TOOLS&from=2021-11-01&to=2026-11-01    partner reports-svc', says: 'One partner asks for five years of a whole category. Nothing in the flow limits the size of the request.' },
+        { id: 'xml', title: 'The flow file price-history.xml', relevant: true, text: 'validation:is-not-null  from and to only\ndb:select  config-ref Oracle_DB\nNo queryTimeout, no maxRows, no limit on the date range', says: 'The flow only checks that the dates are there. The select has no time limit and no row limit.' },
+        { id: 'pool', title: 'The pool settings in global.xml', relevant: false, text: 'maxPoolSize 10, minPoolSize 2\nmaxWait 30 SECONDS', says: 'The pool size explains why ten queries fill it, but a bigger pool only fills later. It is not the cause.' },
+        { id: 'index', title: 'Indexes on PRICE_HISTORY', relevant: false, text: 'PRICE_HISTORY_PK  VALID\nPRICE_HISTORY_CAT_IX  VALID  (category, valid_from)', says: 'The indexes exist and are valid. A query for five years of a category still has to read hundreds of millions of rows.' },
+        { id: 'cpu', title: 'Database CPU and disk', relevant: false, text: 'CPU 38%\nWait event: direct path read\nOther apps: normal response times', says: 'The load is a result of the ten long queries. It does not show what lets them start.' },
+      ],
+      edit: {
+        hints: [
+          'Two things are missing. The flow lets any date range through, and the select has no limits. Both parts of the file need a change.',
+          'Add a validation that the range is at most 92 days, with a message. On the select, add queryTimeout from a property, the unit SECONDS, and maxRows 5000.',
+          'Validation: validation:is-true with an expression that compares the days between to and from with 92, and a message. Select: queryTimeout="${db.queryTimeoutSeconds}" queryTimeoutUnit="SECONDS" maxRows="5000".',
+        ],
+        template: `<validation:is-not-null value="#[attributes.queryParams.from]"/>
+<validation:is-not-null value="#[attributes.queryParams.to]"/>
+[[v1|]]
+[[v2|]]
+<db:select [[sel|config-ref="Oracle_DB">]]
+  <db:sql><![CDATA[SELECT sku, store_id, price, valid_from
+  FROM PRICE_HISTORY
+ WHERE (sku = :sku OR category = :category)
+   AND valid_from BETWEEN :fromDate AND :toDate]]></db:sql>
+  <db:input-parameters>#[{ ... }]</db:input-parameters>
+</db:select>`,
+        pass: {
+          v1: '<validation:is-true expression="#[(attributes.queryParams.to as Date - attributes.queryParams.from as Date).days &lt;= 92]"',
+          v2: 'message="Date range is limited to 92 days, use the nightly extract for more"/>',
+          sel: 'config-ref="Oracle_DB" queryTimeout="${db.queryTimeoutSeconds}" queryTimeoutUnit="SECONDS" maxRows="5000">',
+        },
+        fields: {
+          v1: { accept: (v) => /^<validation:is-true\s+expression\s*=\s*"[^"]*\.days\s*(&lt;|<)=?\s*\d+[^"]*"$/i.test(v) && /(&lt;|<)=?\s*(92|93|90|31|30|62|60)\b/.test(v), note: 'The date range is not limited. Use validation:is-true with an expression that checks the days between to and from against a maximum such as 92.' },
+          v2: { accept: (v) => /^message\s*=\s*"[^"]{5,}"\s*\/>$/.test(v), note: 'The validation needs a message that tells the caller what to do, and it must close the tag with />.' },
+          sel: { accept: (v) => /config-ref\s*=\s*"Oracle_DB"/.test(v) && /queryTimeout\s*=\s*"(\$\{[\w.]+\}|\d+)"/.test(v) && /queryTimeoutUnit\s*=\s*"SECONDS"/i.test(v) && /maxRows\s*=\s*"\d{1,4}"/.test(v) && />$/.test(v), note: 'The select still has no limit. It needs queryTimeout (from a property), queryTimeoutUnit and maxRows, and it must keep the config-ref and end with >.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'get-price-historyFlow: GET /prices/history category TOOLS 5 years, query running for 1,214 s'],
+          ['ERROR', 'get-price-historyFlow: DB:CONNECTIVITY Could not obtain connection from data source'],
+        ],
+      },
+    },
     quick: {
       options: [
         {
@@ -571,7 +757,9 @@ GET /prices/history?category=TOOLS&from=2021-11-01&to=2026-11-01    partner repo
           label: 'Limit the date range, set queryTimeout and maxRows on the select',
           ok: true,
           note: 'queryTimeout makes the driver cancel the statement on the database after 15 seconds and frees the connection, so one bad request can only hold a connection for 15 seconds. The range check and maxRows stop the requests that can never be fast. The caller gets a 504 with a clear message and large reports go to the nightly extract.',
-          after: `<validation:is-true
+          after: `<validation:is-not-null value="#[attributes.queryParams.from]"/>
+<validation:is-not-null value="#[attributes.queryParams.to]"/>
+<validation:is-true
     expression="#[(attributes.queryParams.to as Date - attributes.queryParams.from as Date).days &lt;= 92]"
     message="Date range is limited to 92 days, use the nightly extract for more"/>
 <db:select config-ref="Oracle_DB"
@@ -707,6 +895,70 @@ order-capture-1     INACTIVE        46
     acquireIncrement="5" maxWait="30" maxWaitUnit="SECONDS"/>`,
       },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'During the sale, new copies of the order app cannot connect to the database, and another app on the same database fails too.',
+        why: 'The app was scaled from 2 to 6 copies. Each copy keeps between 20 and 50 connections open, so together they can take up to 300 of the 400 processes the database allows for all apps.',
+        goal: 'Find which limit was hit, then size the pool of each copy from a fixed budget of sessions.',
+      },
+      terms: [
+        ['Replica', 'One running copy of the app. Scaling out adds replicas.'],
+        ['Connection pool', 'A set of database connections the app keeps open and reuses.'],
+        ['Session', 'One connection as the database sees it. The database can hold only a fixed number of them.'],
+        ['ORA-12519', 'The database listener refuses a new connection because it has no free process to give.'],
+        ['Idle connection', 'A connection that is open but not in use at that moment.'],
+      ],
+      tools: [
+        { id: 'limit', title: 'Database: resource limits', relevant: true, text: 'processes   in use 399   limit 400\nsessions    in use 412   limit 624', says: 'The database has run out of processes. 399 of 400 are used, so the next connection is refused.' },
+        { id: 'sessions', title: 'Database: sessions of the app user, by machine', relevant: true, text: 'order-capture-0   inactive 44   active 3\norder-capture-1   inactive 46\n6 replicas, 262 sessions, 19 active', says: 'Most of the sessions are open and idle. Only 19 of 262 are doing work.' },
+        { id: 'pool', title: 'The pool in global.xml', relevant: true, text: 'db:pooling-profile\n  maxPoolSize="50" minPoolSize="20"\n  acquireIncrement="5" maxWait="30"', says: 'Each replica keeps at least 20 connections and may open 50. With 6 replicas that is 120 to 300 sessions.' },
+        { id: 'runtime', title: 'Runtime Manager: the 6 replicas', relevant: false, text: 'Status: running, 6 of 6\nCPU 34%, heap 52%\nRestarts in the last hour: 0', says: 'The app itself is healthy. Nothing is wrong inside the workers.' },
+        { id: 'net', title: 'Network check from a replica to the database', relevant: false, text: 'tnsping oracle-scan: OK (3 ms)\nPacket loss: 0%', says: 'The network works. The refusal comes from the database, not from the path to it.' },
+        { id: 'dbload', title: 'Database CPU and disk', relevant: false, text: 'CPU 27%\nDisk wait 2 ms\nNo slow SQL in the last hour', says: 'The database is not slow. It is full of connections, not busy with work.' },
+      ],
+      edit: {
+        hints: [
+          'The pool is far too big for the number of copies. Several settings of the pool, and one line for the flow, carry the fix.',
+          'Take the budget of 80 sessions for the app and divide it by 6 copies. Keep few connections open when idle, give idle ones back after a while, fail fast on a busy pool, and let the flow accept only as many requests as the pool has connections.',
+          'Max 12 and min 2 (from the properties), acquireIncrement 1, maxIdleTime="300", maxWait 10, a short comment, and a flow with maxConcurrency set to the max property.',
+        ],
+        template: `[[c|]]
+<db:config name="Oracle_DB">
+  <db:oracle-connection host="\${oracle.host}" port="\${oracle.port}"
+      serviceName="\${oracle.service}"
+      user="\${oracle.user}" password="\${secure::oracle.password}">
+    <db:pooling-profile maxPoolSize="[[max|50]]" minPoolSize="[[min|20]]"
+        acquireIncrement="[[inc|5]]" [[idle|]] maxWait="[[wait|30]]" maxWaitUnit="SECONDS"/>
+  </db:oracle-connection>
+</db:config>
+
+[[flow|]]`,
+        pass: {
+          c: '<!-- config.yaml: db.pool.max: 12, db.pool.min: 2 (budget 80 sessions / 6 replicas) -->',
+          max: '${db.pool.max}',
+          min: '${db.pool.min}',
+          inc: '1',
+          idle: 'maxIdleTime="300"',
+          wait: '10',
+          flow: '<flow name="post-orderFlow" maxConcurrency="${db.pool.max}"> <http:listener config-ref="Api_Listener" path="/orders" allowedMethods="POST"/> ... </flow>',
+        },
+        fields: {
+          c: { accept: (v) => /^<!--.+-->$/.test(v), note: 'Leave a short comment that says where the pool sizes come from and what the budget is.' },
+          max: { accept: (v) => /^\$\{db\.pool\.max\}$/.test(v) || (/^\d+$/.test(v) && Number(v) >= 4 && Number(v) <= 13), note: 'The pool can still open more connections than the budget allows. 6 replicas times the maximum must stay within 80 sessions.' },
+          min: { accept: (v) => /^\$\{db\.pool\.min\}$/.test(v) || (/^\d+$/.test(v) && Number(v) <= 6), note: 'Too many connections stay open when nobody uses them. Keep only a few open.' },
+          inc: { accept: (v) => /^[1-3]$/.test(v), note: 'The pool grows by too many connections at once. Grow it by 1 to 3.' },
+          idle: { accept: (v) => { const m = /^maxIdleTime\s*=\s*["']?(\d+)["']?$/i.exec(v); return !!m && Number(m[1]) >= 30 && Number(m[1]) <= 900 }, note: 'Idle connections are never given back. Set maxIdleTime to a few minutes, in seconds.' },
+          wait: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 5 && Number(v) <= 20, note: 'A request waits 30 seconds for a connection. Fail faster, between 5 and 20 seconds.' },
+          flow: { accept: (v) => { const m = /<flow\b[^>]*\bmaxConcurrency\s*=\s*["'](\$\{db\.pool\.max\}|\d+)["']/i.exec(v); return !!m && /<\/flow>\s*$/.test(v) && (m[1].startsWith('$') || Number(m[1]) <= 13) }, note: 'The flow accepts more requests at once than the pool has connections. Set maxConcurrency to the maximum of the pool.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'replica-4 Oracle_DB: DB:CONNECTIVITY ORA-12519, TNS:no appropriate service handler found'],
+          ['WARN', 'v$resource_limit: processes 398 of 400, the pools still ask for more sessions than the database has'],
+        ],
+      },
+    },
     quick: {
       options: [
         {
@@ -884,6 +1136,65 @@ TNS-12537: TNS:connection closed (old sessions from 10.20.4.17, last call 3,602 
     testConnectionOnCheckout="false"/>`,
       },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'The hourly invoice sync fails on its first query of every run with a connection reset.',
+        why: 'A firewall in front of the database silently drops a connection that was idle for 30 minutes. The app keeps its connections open for the whole hour between two runs, so the first query goes to a dead connection.',
+        goal: 'Find the idle limit of the firewall, then set the pool to close idle connections early, test a connection before use, and reconnect.',
+      },
+      terms: [
+        ['Firewall', 'A network guard between the app and the database. It can remove connections it thinks nobody uses.'],
+        ['Idle timeout', 'How long a connection may stay unused before the firewall removes it. Here it is 30 minutes.'],
+        ['Silent drop', 'The firewall removes the connection and tells neither side, so both still think it is open.'],
+        ['Connection reset', 'The error the app gets when it uses a connection that no longer exists.'],
+        ['Pool', 'The set of database connections the app keeps ready.'],
+      ],
+      tools: [
+        { id: 'fw', title: 'Firewall policy for the database port (network team)', relevant: true, text: 'rule 4120  app subnet to oracle-scan:1521  allow\nTCP idle timeout: 1800 s\nOn expiry: session removed, no reset sent', says: 'The firewall removes a connection after 30 minutes without traffic, and nobody is told.' },
+        { id: 'listener', title: 'Database listener.log', relevant: true, text: '01:05:02  connect from the app, service FINP_APP\nTNS-12537: connection closed\nold session from 10.20.4.17, last call 3,602 s ago', says: 'The database sees sessions that were last used over an hour ago, longer than the firewall allows.' },
+        { id: 'pool', title: 'The pool in global.xml', relevant: true, text: 'db:pooling-profile\n  maxPoolSize="5" minPoolSize="5"\n  testConnectionOnCheckout="false"', says: 'Five connections always stay open and none is tested before it is used.' },
+        { id: 'alert', title: 'Database alert log and space', relevant: false, text: 'No errors in the last 24 hours\nTablespaces: 61% used', says: 'The database is healthy. It never saw a problem, because the firewall removed the session in between.' },
+        { id: 'finance', title: 'The finance platform that receives the invoices', relevant: false, text: 'POST /invoices: 200 in 180 ms\nErrors in the last 24 hours: 0', says: 'The finance side works. The run fails before it sends anything.' },
+        { id: 'runtime', title: 'Runtime Manager: the app', relevant: false, text: 'CPU 3%, heap 30%\nRestarts in the last day: 0\nFlow runs every hour at minute 5', says: 'The app is fine. It only works once an hour.' },
+      ],
+      edit: {
+        hints: [
+          'The pool keeps connections far longer than the firewall allows. Four settings of the pool and one block for reconnecting carry the fix.',
+          'Let the pool empty between runs, close idle connections well before 30 minutes, test a connection before use, and add a reconnection block with a few tries.',
+          'minPoolSize 0, maxIdleTime="600", testConnectionOnCheckout true, and a reconnection with reconnect count 3 and frequency 5000. Add a short comment too.',
+        ],
+        template: `<db:config name="Oracle_DB">
+  <db:oracle-connection host="\${oracle.host}" port="\${oracle.port}"
+      serviceName="\${oracle.service}"
+      user="\${oracle.user}" password="\${secure::oracle.password}">
+    [[recon|]]
+    [[cm|]]
+    <db:pooling-profile maxPoolSize="5" minPoolSize="[[min|5]]"
+        [[idle|]] testConnectionOnCheckout="[[test|false]]"/>
+  </db:oracle-connection>
+</db:config>`,
+        pass: {
+          recon: '<reconnection> <reconnect count="3" frequency="5000"/> </reconnection>',
+          cm: '<!-- idle limit below the 1800 s firewall timeout -->',
+          min: '0',
+          idle: 'maxIdleTime="600"',
+          test: 'true',
+        },
+        fields: {
+          recon: { accept: (v) => /^<reconnection>\s*<reconnect(?=[^>]*\bcount\s*=\s*["']?[1-9]\d*["']?)(?=[^>]*\bfrequency\s*=\s*["']?\d+["']?)[^>]*\/>\s*<\/reconnection>$/i.test(v), note: 'There is no reconnection block with a number of tries and a pause, so a short network problem is not covered.' },
+          cm: { accept: (v) => /^<!--.+-->$/.test(v), note: 'Leave a short comment that says why the idle limit is chosen.' },
+          min: { accept: (v) => /^0$/.test(v), note: 'The pool keeps connections open between the runs. Let it empty, so nothing sits idle for an hour.' },
+          idle: { accept: (v) => { const m = /^maxIdleTime\s*=\s*["']?(\d+)["']?$/i.exec(v); return !!m && Number(m[1]) > 0 && Number(m[1]) < 1800 }, note: 'Idle connections are not closed before the firewall drops them. Set maxIdleTime below 1800 seconds.' },
+          test: { accept: (v) => /^true$/i.test(v), note: 'A dead connection is still handed out without a test.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'invoice-hourlyFlow: DB:CONNECTIVITY ORA-17002: IO Error: Connection reset'],
+          ['WARN', 'invoice-hourlyFlow: run of 01:05 skipped, invoices wait for the next hour'],
+        ],
+      },
+    },
     quick: {
       options: [
         {
@@ -1091,6 +1402,61 @@ VALUE
 </foreach>`,
       },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'The nightly customer export stops after about 300 customers, and no file is sent.',
+        why: 'For each customer the flow runs one query for the address, and every query leaves a cursor open. The database allows 300 open cursors for one session, so the next query is refused.',
+        goal: 'Find why the cursors stay open, then change the lookup so each result is read to the end and its cursor is closed inside the loop.',
+      },
+      terms: [
+        ['Cursor', 'The handle the database keeps open while a query result is being read.'],
+        ['ORA-01000', 'The database refuses a new cursor because the session already has the maximum.'],
+        ['Stream', 'A result that is read row by row when asked for. Its cursor stays open until it is read to the end.'],
+        ['open_cursors', 'The database setting for how many cursors one session may keep open. Here it is 300.'],
+        ['For Each', 'A loop in the flow. Here it runs once for each customer.'],
+      ],
+      tools: [
+        { id: 'cursors', title: 'Database: open cursors of the export session', relevant: true, text: 'Session 207: 300 open cursors\nopen_cursors limit: 300', says: 'The session sits exactly at the limit. One cursor is open for every lookup done so far.' },
+        { id: 'xml', title: 'The flow file customer-export.xml', relevant: true, text: 'foreach over the customers\n  db:select CUSTOMER_ADDRESS, target="addr"\n  set-variable hasBill = not isEmpty(vars.addr)', says: 'Each round runs a select and only checks isEmpty on it, so the result is never read to the end.' },
+        { id: 'log', title: 'Application log of the last run', relevant: true, text: 'customer-exportFlow: 2100 active customers\nDB:QUERY_EXECUTION ORA-01000, customer 300\ncustomers.csv not written', says: 'It fails at the same customer every night. This is a limit, not a random error.' },
+        { id: 'sftp', title: 'The SFTP server that receives the file', relevant: false, text: 'Login ok\nFolder /customers: writable, 118 GB free\nNo file received tonight', says: 'The server is fine. No file arrived because the export stopped before it wrote one.' },
+        { id: 'runtime', title: 'Runtime Manager: memory and CPU', relevant: false, text: 'Heap 38%, CPU 12%\nRestarts in the last day: 0', says: 'The app has plenty of memory. This is not a memory problem.' },
+        { id: 'pool', title: 'The connection pool Oracle_DB', relevant: false, text: 'Pool: 1 of 10 connections busy\nWaiting requests: 0', says: 'The app uses a single connection. The limit is on cursors in that one session, not on the number of connections.' },
+      ],
+      edit: {
+        hints: [
+          'A select keeps its cursor open until its result is read to the end. The select must stop sending its result to a variable by itself, and something must read the whole result.',
+          'Remove the target from the select, then add a transform that turns the payload into a list and stores it in the variable addr. Add a short comment above it.',
+          'Select without target. Transform with an ee:set-variable named addr and the script output application/java --- payload as Array.',
+        ],
+        template: `<foreach collection="#[payload]">
+  [[tgt|<db:select config-ref="Oracle_DB" target="addr">]]
+    <db:sql>SELECT line1, city, zip FROM CUSTOMER_ADDRESS
+            WHERE customer_id = :id AND type = 'BILL'</db:sql>
+    <db:input-parameters>#[{ id: payload.customerId }]</db:input-parameters>
+  </db:select>
+  [[cm|]]
+  [[tr|]]
+  <set-variable variableName="hasBill" value="#[not isEmpty(vars.addr)]"/>
+</foreach>`,
+        pass: {
+          tgt: '<db:select config-ref="Oracle_DB">',
+          cm: '<!-- read the stream to the end: the cursor is closed here -->',
+          tr: '<ee:transform> <ee:variables> <ee:set-variable variableName="addr"><![CDATA[%dw 2.0 output application/java --- payload as Array]]></ee:set-variable> </ee:variables> </ee:transform>',
+        },
+        fields: {
+          tgt: { accept: (v) => /^<db:select\s+config-ref\s*=\s*["']Oracle_DB["']\s*>$/i.test(v), note: 'The select still sends its result to the variable addr, so nobody reads the stream to the end.' },
+          cm: { accept: (v) => /^<!--.+-->$/.test(v), note: 'Leave a short comment that says why the result is read here.' },
+          tr: { accept: (v) => /<ee:transform>/i.test(v) && /variableName\s*=\s*["']addr["']/.test(v) && /output\s+application\/java/.test(v) && /payload\s+as\s+Array/.test(v) && /<\/ee:transform>\s*$/i.test(v), note: 'Nothing reads the result to the end. Add a transform that stores payload as Array in the variable addr, in the Java format.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'customer-exportFlow: 2100 active customers'],
+          ['ERROR', 'customer-exportFlow: DB:QUERY_EXECUTION ORA-01000: maximum open cursors exceeded, customer 300'],
+        ],
+      },
+    },
     quick: {
       options: [
         {
@@ -1301,6 +1667,68 @@ payload as Array]]></ee:set-variable>
    180000       41212`,
       },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'The nightly product sync runs for about 20 minutes, then the worker restarts. No product is sent after row 14,000.',
+        why: 'The select keeps every row it reads in memory with no limit. Each row has a text column of about 40 KB, and the worker has only 512 MB of memory, so it fills up and the app stops.',
+        goal: 'Find where the rows pile up, then change the select to keep only a few rows in memory and the rest on disk, and send the rows in small groups.',
+      },
+      terms: [
+        ['Heap', 'The memory the app can use. This worker has 512 MB.'],
+        ['CLOB', 'A database column that holds a long text. Here it is the HTML description of a product.'],
+        ['Buffer', 'The place where rows wait after they were read. Here the buffer is in memory and has no limit.'],
+        ['fetchSize', 'How many rows the driver brings from the database in one round trip.'],
+        ['Batch', 'A group of rows handled together. Here a group of 200 products makes one call.'],
+      ],
+      tools: [
+        { id: 'memory', title: 'Runtime Manager: memory of the worker', relevant: true, text: 'Worker 0.2 vCore, heap 512 MB\n01:31 heap 41%   01:38 heap 86%\n01:47 heap 99%, then the worker restarts', says: 'The memory grows steadily during the read and ends full. This is a memory problem.' },
+        { id: 'xml', title: 'The flow file content-sync.xml', relevant: true, text: 'db:select PRODUCT_CONTENT\n  repeatable-in-memory-iterable, maxBufferSize="-1"\nno foreach, one HTTP call per product list', says: 'The buffer in memory has no limit, and nothing cuts the rows into groups.' },
+        { id: 'clob', title: 'Database: size of the text column', relevant: true, text: 'rows in PRODUCT_CONTENT: 180,000\naverage length of DESCRIPTION_HTML: 41,212 characters', says: 'Each row is about 40 KB, so 180,000 rows are far more than 512 MB.' },
+        { id: 'catalog', title: 'The catalog platform that receives the products', relevant: false, text: 'PUT /products: 200, average 90 ms\nErrors in the last day: 0', says: 'The catalog works well. The app stops before it can send much to it.' },
+        { id: 'dbload', title: 'Database CPU and query time', relevant: false, text: 'CPU 14%\nFirst rows of the select returned in 0.3 s', says: 'The database is fast and idle. It is not the slow part.' },
+        { id: 'disk', title: 'Runtime Manager: disk of the worker', relevant: false, text: 'Disk 0.4 GB of 8 GB used\nNo disk errors', says: 'The disk is almost empty. Nothing uses it yet, which is a hint that it can take rows.' },
+      ],
+      edit: {
+        hints: [
+          'Two things pile up: how the select buffers rows, and how many rows go to the HTTP call at once. The select needs a read size and a different buffer, and the send needs a loop with groups.',
+          'Set a fetchSize on the select, change the buffer to the file store with a small number of objects in memory, and wrap the transform and the HTTP request in a foreach with a batch size.',
+          'fetchSize="200", repeatable-file-store-iterable with inMemoryObjects="200", and a foreach with batchSize="200" that starts before the transform and ends after the request.',
+        ],
+        template: `<db:select config-ref="Oracle_DB"[[fs|]]>
+  <repeatable-[[kind|in-memory]]-iterable [[attrs|initialBufferSize="1000" bufferSizeIncrement="1000" maxBufferSize="-1"]]/>
+  <db:sql>SELECT PRODUCT_ID, TITLE, DESCRIPTION_HTML FROM PRODUCT_CONTENT</db:sql>
+</db:select>
+[[fe|]]
+<ee:transform>
+  <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload map (p) -> { id: p.PRODUCT_ID, title: p.TITLE, html: p.DESCRIPTION_HTML }]]></ee:set-payload></ee:message>
+</ee:transform>
+<http:request config-ref="Catalog_API" method="PUT" path="/products"/>
+[[fe2|]]`,
+        pass: {
+          fs: ' fetchSize="200"',
+          kind: 'file-store',
+          attrs: 'inMemoryObjects="200"',
+          fe: '<foreach batchSize="200">',
+          fe2: '</foreach>',
+        },
+        fields: {
+          fs: { accept: (v) => { const m = /^fetchSize\s*=\s*["']?(\d+)["']?$/i.exec(v); return !!m && Number(m[1]) >= 50 && Number(m[1]) <= 1000 }, note: 'The select has no fetchSize, so the driver reads rows in tiny round trips. Set a fetchSize between 50 and 1000.' },
+          kind: { accept: (v) => /^file-store$/i.test(v), note: 'The rows are still buffered in memory. Use the file store, which keeps the rest on disk.' },
+          attrs: { accept: (v) => { const m = /^inMemoryObjects\s*=\s*["']?(\d+)["']?$/i.exec(v); return !!m && Number(m[1]) >= 1 && Number(m[1]) <= 500 }, note: 'The buffer settings still allow a huge number of rows in memory. Keep only a few hundred rows in memory with inMemoryObjects.' },
+          fe: { accept: (v) => { const m = /^<foreach\s+batchSize\s*=\s*["']?(\d+)["']?\s*>$/i.exec(v); return !!m && Number(m[1]) >= 10 && Number(m[1]) <= 1000 }, note: 'Nothing sends the rows in groups. Open a foreach with a batchSize before the transform.' },
+          fe2: { accept: (v) => /^<\/foreach\s*>$/i.test(v), note: 'The foreach is not closed after the HTTP request.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'Runtime: heap at 97%, full GC took 5,900 ms'],
+          ['ERROR', 'content-syncFlow: java.lang.OutOfMemoryError: Java heap space, the change did not stop the rows piling up'],
+        ],
+      },
+    },
     quick: {
       options: [
         {
@@ -1523,6 +1951,61 @@ log file sync                640,112      212.4   0.33 ms        5.6`,
 </foreach>`,
       },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'The daily sales load is still running when the store reports are due at 06:00, so the reports show yesterday.',
+        why: 'The flow sends one insert for every row, and each call waits 5 ms for the answer from the database in another data center. With 1.2 million rows that is about 100 minutes of waiting.',
+        goal: 'Find where the time goes, then change the loop to take rows in groups of 5,000 and send each group with one bulk insert.',
+      },
+      terms: [
+        ['Round trip', 'One call from the app to the database and the answer back. Each one costs a few milliseconds.'],
+        ['Bulk insert', 'One call that inserts many rows together, so the app pays one round trip for the whole group.'],
+        ['batchSize', 'A setting of For Each. It hands the loop a group of rows in place of one row.'],
+        ['AWR report', 'A report that shows what the database spent its time on.'],
+      ],
+      tools: [
+        { id: 'awr', title: 'AWR report: top SQL by executions', relevant: true, text: 'INSERT INTO SALES_DAILY ... VALUES (:1 ... :5)\nExecutions: 640,112\nTime per execution: 5.1 ms\nModule: sales-history-load', says: 'The same insert ran 640,112 times, one row each, at 5 ms per call.' },
+        { id: 'waits', title: 'Database: top wait events of the session', relevant: true, text: 'SQL*Net message from client: 81.2% of the time\nDB CPU: 10.1%\nlog file sync: 5.6%', says: 'The database spends most of its time waiting for the next row from the app. The wait is in the network, not in the database.' },
+        { id: 'xml', title: 'The loop in sales-load.xml', relevant: true, text: 'foreach over the rows of the file\n  db:insert INTO SALES_DAILY\n  db:input-parameters, one row each', says: 'Each row is one insert call inside the loop. No call carries more than one row.' },
+        { id: 'file', title: 'The sales file in the landing folder', relevant: false, text: 'sales.csv: 1,200,000 rows\nArrived 04:15, complete', says: 'The file arrives on time and is complete. The delay starts after the load begins.' },
+        { id: 'dbload', title: 'Database CPU and space', relevant: false, text: 'CPU 10%\nNo lock waits\nTablespace 58% used', says: 'The database is idle and has room. More power would not help.' },
+        { id: 'runtime', title: 'Runtime Manager: the app', relevant: false, text: 'CPU 9%, heap 41%\nRestarts: 0', says: 'The app is also idle. It waits for each answer.' },
+      ],
+      edit: {
+        hints: [
+          'Two things send rows one at a time: the loop and the insert. The loop must hand out groups, and the insert must take a whole group.',
+          'Give the loop a batchSize, change the insert into a bulk insert (open and close tag), and send the group as a list with db:bulk-input-parameters.',
+          'batchSize="5000", db:bulk-insert in both tags, and the parameters: payload map (r) -> { storeId: r.store_id, ... } with saleDate as Date, and qty and amount as Number.',
+        ],
+        template: `<foreach collection="#[payload]"[[bs|]]>
+  <[[op|db:insert]] config-ref="Oracle_DB">
+    <db:sql>INSERT INTO SALES_DAILY (STORE_ID, SKU, SALE_DATE, QTY, AMOUNT)
+            VALUES (:storeId, :sku, :saleDate, :qty, :amount)</db:sql>
+    [[par|<db:input-parameters>#[{ storeId: payload.store_id, sku: payload.sku, saleDate: payload.sale_date, qty: payload.qty, amount: payload.amount }]]][[parend|</db:input-parameters>]]
+  </[[op2|db:insert]]>
+</foreach>`,
+        pass: {
+          bs: ' batchSize="5000"',
+          op: 'db:bulk-insert',
+          par: '<db:bulk-input-parameters><![CDATA[#[payload map (r) -> { storeId: r.store_id, sku: r.sku, saleDate: r.sale_date as Date, qty: r.qty as Number, amount: r.amount as Number }',
+          parend: ']]></db:bulk-input-parameters>',
+          op2: 'db:bulk-insert',
+        },
+        fields: {
+          bs: { accept: (v) => { const m = /^batchSize\s*=\s*["']?(\d+)["']?$/i.exec(v); return !!m && Number(m[1]) >= 100 && Number(m[1]) <= 20000 }, note: 'The loop still hands out one row at a time. Set a batchSize of a few thousand.' },
+          op: { accept: (v) => /^db:bulk-insert$/i.test(v), note: 'The opening tag is still a single insert. Use db:bulk-insert.' },
+          par: { accept: (v) => /^<db:bulk-input-parameters>\s*<!\[CDATA\[\s*#\[\s*payload\s+map\s*\(\s*\w+\s*\)\s*->\s*\{[\s\S]*storeId[\s\S]*sku[\s\S]*saleDate[\s\S]*qty[\s\S]*amount[\s\S]*\}$/.test(v), note: 'The parameters are still for one row. A bulk insert takes a list: map the whole group to a list of rows, with storeId, sku, saleDate, qty and amount.' },
+          parend: { accept: (v) => /^\]\]>\s*<\/db:bulk-input-parameters>$/.test(v), note: 'The bulk parameters block is not closed in the right way.' },
+          op2: { accept: (v) => /^db:bulk-insert$/i.test(v), note: 'The closing tag must match the opening one: db:bulk-insert.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'sales-loadFlow: sales.csv, 1,200,000 rows, load started 04:20'],
+          ['WARN', 'sales-loadFlow: still 195 rows per second, the load will not end before 06:00'],
+        ],
+      },
+    },
     quick: {
       options: [
         {
@@ -1729,6 +2212,71 @@ AMOUNT       NUMBER(12,2)
 (SALE_TS has no time zone: it is the store clock)`,
       },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'The daily sales file is about a fifth lower than the finance report, and the missing amounts show up in the next file.',
+        why: 'The flow takes yesterday from the clock of the worker, which runs in UTC. The stores are in Chicago, so the day is cut at 18:00 store time, and the evening sales land in the next file.',
+        goal: 'Find how the day is built, then build it in the store time zone, with a range that includes the start and leaves out the end.',
+      },
+      terms: [
+        ['UTC', 'The world reference time. A worker in the cloud often runs on it, not on the time of the stores.'],
+        ['Time zone', 'The clock rules of a place, such as Chicago. They include the change to summer time.'],
+        ['DATE column', 'An Oracle column with a date and a time but no time zone. Here it holds the store clock.'],
+        ['Half open range', 'A range that includes the start and leaves out the end, written >= and <, so a sale at midnight is counted once.'],
+        ['BETWEEN', 'An SQL test that includes both ends of the range.'],
+      ],
+      tools: [
+        { id: 'range', title: 'The range in the logs against the register report', relevant: true, text: 'Extract range: 2026-11-02T00:00Z to 2026-11-03T00:00Z\nExtract: 41,208 rows\nRegister report for the Chicago day: 52,844 rows\nSale at 20:41 Chicago was sent in the file of Nov 3', says: 'The extract uses midnight UTC. A sale of the Chicago evening ends up in the next day file.' },
+        { id: 'dw', title: 'The day in sales-extract.xml', relevant: true, text: 'from: yesterday as a date, as DateTime\nto: today as a date, as DateTime\nbuilt from now() on the worker', says: 'The day comes from now() on the worker, so it follows UTC, not the store.' },
+        { id: 'columns', title: 'Database: columns of the SALES table', relevant: true, text: 'SALE_TS    DATE    no time zone, the store clock\nAMOUNT     NUMBER(12,2)', says: 'The column holds the local store time, so the range must be in that time too.' },
+        { id: 'finance', title: 'The finance platform that receives the file', relevant: false, text: 'POST /sales: 200, 41,208 rows accepted\nErrors: 0', says: 'Finance accepts the file. It only has fewer rows than expected.' },
+        { id: 'dbtime', title: 'Database: time of the select', relevant: false, text: 'Select of one day: 1.1 s\nIndex on SALE_TS used', says: 'The query is fast and uses its index. The rows are right for the range it was given.' },
+        { id: 'schedule', title: 'The scheduler of the flow', relevant: false, text: 'Daily at 00:30 UTC\nLast 4 runs: on time', says: 'The run starts on time. The time of the run is not the problem, the range is.' },
+      ],
+      edit: {
+        hints: [
+          'The range is built from the worker clock. It must use the store time zone, and the SQL must not count a sale at the boundary twice.',
+          'Add a variable with today in the store time zone, build from and to as LocalDateTime from it, use >= and < in place of BETWEEN, and declare both parameters as TIMESTAMP.',
+          'var storeToday = (now() >> p("store.timezone")) as Date. From: storeToday minus one day (|P1D|) as LocalDateTime. To: storeToday as LocalDateTime. SQL: >= :fromTs AND SALE_TS &lt; :toTs. Types: fromTs and toTs as TIMESTAMP.',
+        ],
+        template: `<ee:transform>
+  <ee:variables>
+    <ee:set-variable variableName="range"><![CDATA[%dw 2.0
+output application/java
+[[var|]]
+---
+[[from|{ from: ((now() - |P1D|) as Date) as DateTime,]]
+  [[to|to: (now() as Date) as DateTime }]]]]></ee:set-variable>
+  </ee:variables>
+</ee:transform>
+<db:select config-ref="Oracle_DB">
+  <db:sql>SELECT SALE_ID, STORE_ID, SALE_TS, AMOUNT FROM SALES
+           WHERE SALE_TS [[where|BETWEEN :fromTs AND :toTs]]</db:sql>
+  [[pt|]]
+  <db:input-parameters>#[{ fromTs: vars.range.from, toTs: vars.range.to }]</db:input-parameters>
+</db:select>`,
+        pass: {
+          var: 'var storeToday = (now() >> p("store.timezone")) as Date',
+          from: '{ from: (storeToday - |P1D|) as LocalDateTime,',
+          to: 'to: storeToday as LocalDateTime }',
+          where: '>= :fromTs AND SALE_TS &lt; :toTs',
+          pt: '<db:parameter-types> <db:parameter-type key="fromTs" type="TIMESTAMP"/> <db:parameter-type key="toTs" type="TIMESTAMP"/> </db:parameter-types>',
+        },
+        fields: {
+          var: { accept: (v) => /^var\s+storeToday\s*=\s*\(?\s*now\(\)\s*>>\s*(p\(\s*["']store\.timezone["']\s*\)|["'][A-Za-z_]+\/[A-Za-z_]+["'])\s*\)?\s*as\s+Date$/.test(v), note: 'The day is still not taken in the store time zone. Define storeToday from now() moved to the store zone.' },
+          from: { accept: (v) => /^\{\s*from:\s*\(\s*storeToday\s*-\s*\|P1D\|\s*\)\s*as\s+LocalDateTime\s*,$/.test(v), note: 'The start of the range still comes from the worker clock. Build it from storeToday, one day back, as LocalDateTime.' },
+          to: { accept: (v) => /^to:\s*storeToday\s+as\s+LocalDateTime\s*\}$/.test(v), note: 'The end of the range still comes from the worker clock. Build it from storeToday as LocalDateTime.' },
+          where: { accept: (v) => /^>=\s*:fromTs\s+AND\s+SALE_TS\s*(&lt;|<)\s*:toTs$/i.test(v), note: 'BETWEEN includes both ends, so a sale at midnight can be in two files. Use >= for the start and < for the end.' },
+          pt: { accept: (v) => /^<db:parameter-types>/i.test(v) && /<\/db:parameter-types>$/i.test(v) && (v.match(/TIMESTAMP/gi) || []).length === 2 && /fromTs/.test(v) && /toTs/.test(v), note: 'The parameters are not declared as TIMESTAMP, so the driver may bind them as another type. Declare fromTs and toTs.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'sales-extractFlow: range 2026-11-04T00:00:00Z to 2026-11-05T00:00:00Z, still midnight UTC'],
+          ['WARN', 'Finance: extract of 2026-11-04 is 22% below the register report'],
+        ],
+      },
+    },
     quick: {
       options: [
         {
@@ -1966,6 +2514,62 @@ delivery 5  10:09:41  insert ORA-00001                          dead letter queu
 10:06  p99 2.8 s`,
       },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'About one payment event in a hundred ends in the dead letter queue, and the ledger never gets the payment.',
+        why: 'When the call to the ledger times out, the row is already saved and the message comes back. The second try inserts the same event again, the database refuses the duplicate key, and the flow stops before it reaches the ledger.',
+        goal: 'Find why the second delivery fails, then change the write so a repeat of the same event does nothing and the flow goes on to the ledger.',
+      },
+      terms: [
+        ['Dead letter queue', 'A queue where a message is put aside after too many failed deliveries.'],
+        ['Redelivery', 'The queue sends the same message again because the first try was not confirmed.'],
+        ['Primary key', 'The column that must be different in every row. Here it is EVENT_ID.'],
+        ['ORA-00001', 'The database refuses a row because a row with the same key already exists.'],
+        ['MERGE', 'An SQL statement that adds a row only when no matching row exists yet.'],
+      ],
+      tools: [
+        { id: 'history', title: 'Delivery history of one event in Anypoint MQ', relevant: true, text: 'E-90114  delivery 1: insert ok, ledger timeout, nack\nE-90114  delivery 2: insert ORA-00001, nack\nE-90114  delivery 5: moved to the dead letter queue', says: 'The first delivery saved the row. Every later delivery fails at the insert and never reaches the ledger.' },
+        { id: 'xml', title: 'The insert in payment-event.xml', relevant: true, text: 'db:insert INTO PAYMENT_EVENT\n  VALUES (:id, :orderId, :amount, NEW)\nno check for an existing row', says: 'The statement always tries to add the row. It does not allow for a row that is already there.' },
+        { id: 'row', title: 'Database: the row of the event', relevant: true, text: 'EVENT_ID  E-90114\nSTATUS    NEW\nCreated   10:02:11\n1 row found', says: 'The row exists since the first delivery. The second insert has the same key.' },
+        { id: 'ledger', title: 'Ledger service: p99 latency', relevant: false, text: '10:00  p99 3.1 s\n10:02  p99 12.4 s\n10:06  p99 2.8 s', says: 'The ledger was slow for a few minutes and that starts the timeout. It was fine again by 10:06, so it does not explain the failures that follow.' },
+        { id: 'queue', title: 'Anypoint MQ: settings of the queue', relevant: false, text: 'Ack mode: MANUAL\nMax deliveries: 5\nDead letter queue: 140 messages', says: 'The queue does what it was set to do: it sends the message again, then sets it aside.' },
+        { id: 'dbhealth', title: 'Database health', relevant: false, text: 'CPU 18%\nTablespace 52% used\nNo lock waits', says: 'The database is healthy. It refuses the row only because the key exists.' },
+      ],
+      edit: {
+        hints: [
+          'The insert fails when the row is already there. Make the write safe to repeat: use a statement that adds the row only when it is missing, and change the operation that runs it.',
+          'A MERGE on EVENT_ID with WHEN NOT MATCHED THEN INSERT does this. It runs with the Database Update operation, not with Insert.',
+          'Operation db:update in both tags. SQL: MERGE INTO PAYMENT_EVENT t USING (SELECT :id AS EVENT_ID FROM DUAL) s ON (t.EVENT_ID = s.EVENT_ID) WHEN NOT MATCHED THEN INSERT, then the same columns and values as before, inside a CDATA block.',
+        ],
+        template: `<[[op|db:insert]] config-ref="Oracle_DB">
+  [[m1|<db:sql>INSERT]] INTO PAYMENT_EVENT [[m2|]]
+          (EVENT_ID, ORDER_ID, AMOUNT, STATUS)
+          VALUES (:id, :orderId, :amount, 'NEW')[[m3|</db:sql>]]
+  <db:input-parameters>#[{ id: payload.eventId, orderId: payload.orderId,
+    amount: payload.amount }]</db:input-parameters>
+</[[op2|db:insert]]>`,
+        pass: {
+          op: 'db:update',
+          m1: '<db:sql><![CDATA[MERGE',
+          m2: 't USING (SELECT :id AS EVENT_ID FROM DUAL) s ON (t.EVENT_ID = s.EVENT_ID) WHEN NOT MATCHED THEN INSERT',
+          m3: ']]></db:sql>',
+          op2: 'db:update',
+        },
+        fields: {
+          op: { accept: (v) => /^db:update$/i.test(v), note: 'A MERGE is not an insert. The operation must be db:update.' },
+          m1: { accept: (v) => /^<db:sql>\s*<!\[CDATA\[\s*MERGE$/i.test(v), note: 'The statement still starts with INSERT. Start it with MERGE, inside a CDATA block.' },
+          m2: { accept: (v) => /^(\w+)\s+USING\s*\(\s*SELECT\s+:id\s+AS\s+EVENT_ID\s+FROM\s+DUAL\s*\)\s*(\w+)\s+ON\s*\(\s*\1\.EVENT_ID\s*=\s*\2\.EVENT_ID\s*\)\s+WHEN\s+NOT\s+MATCHED\s+THEN\s+INSERT$/i.test(v), note: 'The statement does not check for the key first. Match on EVENT_ID, and insert only WHEN NOT MATCHED.' },
+          m3: { accept: (v) => /^\]\]>\s*<\/db:sql>$/.test(v), note: 'The CDATA block of the SQL is not closed before the db:sql tag.' },
+          op2: { accept: (v) => /^db:update$/i.test(v), note: 'The closing tag must match the opening one: db:update.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'Ledger service slow again, event E-90611 times out, nack'],
+          ['ERROR', 'payment-eventFlow: DB:QUERY_EXECUTION ORA-00001: unique constraint (PAY.PAYMENT_EVENT_PK) violated, event E-90611, delivery 2'],
+        ],
+      },
+    },
     quick: {
       options: [
         {
@@ -2173,6 +2777,55 @@ c10         ORA-04068                   ok
 </db:stored-procedure>`,
       },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'After the database team deploys a new package, about ten loyalty point requests fail, and then everything works again without anyone doing anything.',
+        why: 'The package keeps data in memory for each connection. A deploy throws that data away, so the first call on each of the 10 pooled connections fails once, and the next call on the same connection works.',
+        goal: 'Find why exactly ten calls fail, then wrap the call so it is tried again once the connection has the new package.',
+      },
+      terms: [
+        ['Package', 'A group of stored procedures that lives in the Oracle database.'],
+        ['Package state', 'Values a package keeps in memory for each connection. A deploy discards them.'],
+        ['ORA-04068', 'The error a connection gets on its first call after its package state was discarded.'],
+        ['Until Successful', 'A Mule scope that runs its content again when it fails, up to a number of tries.'],
+        ['Pool', 'The set of connections the app keeps open and reuses. Here it has 10.'],
+      ],
+      tools: [
+        { id: 'deploy', title: 'Deploy log of the database team', relevant: true, text: '14:00:03  new body of LOYALTY.LOYALTY_PKG installed\n14:00:03  the package has package level variables\n14:00:03  sessions with the old state fail on their next call', says: 'The deploy changed a package that holds state. Open sessions must fail once to pick up the new one.' },
+        { id: 'perconn', title: 'Calls of add-pointsFlow per connection after 14:00', relevant: true, text: 'c1   first call ORA-04068   second call ok\nc2   first call ORA-04068   second call ok\nc10  first call ORA-04068   second call ok', says: 'Every connection fails exactly once and then works. That is why there are 10 failures for a pool of 10.' },
+        { id: 'xml', title: 'The call in loyalty-points.xml', relevant: true, text: 'db:stored-procedure\n  call LOYALTY_PKG.ADD_POINTS(:customerId, :amount)\nno scope that tries again', says: 'The call is made once. When it fails, the error goes straight back to the client.' },
+        { id: 'pool', title: 'The pool settings of Oracle_DB', relevant: false, text: 'maxPoolSize 10, minPoolSize 2\nWaiting requests: 0\nTimeouts waiting for a connection: 0', says: 'The pool is fine. The calls reach the database and are refused there.' },
+        { id: 'dbload', title: 'Database sessions and CPU', relevant: false, text: 'CPU 15%\n10 sessions of loyalty-points-api, all connected', says: 'The database is healthy and all sessions are there. They only hold old package state.' },
+        { id: 'runtime', title: 'Runtime Manager: the app', relevant: false, text: 'CPU 8%, heap 44%\nRestarts: 0', says: 'The app is healthy. The failures do not come from the worker.' },
+      ],
+      edit: {
+        hints: [
+          'The error comes once per connection, before the procedure changes anything, and the next call works. Put the call inside a scope that tries again.',
+          'Use Until Successful around the stored procedure. A small number of tries is enough, because each connection fails only once.',
+          'Open: <until-successful maxRetries="2" millisBetweenRetries="200">. Close: </until-successful>.',
+        ],
+        template: `[[open|]]
+  <db:stored-procedure config-ref="Oracle_DB">
+    <db:sql>{ call LOYALTY_PKG.ADD_POINTS(:customerId, :amount) }</db:sql>
+    <db:input-parameters>#[{ customerId: vars.customerId, amount: vars.amount }]</db:input-parameters>
+  </db:stored-procedure>
+[[close|]]`,
+        pass: {
+          open: '<until-successful maxRetries="2" millisBetweenRetries="200">',
+          close: '</until-successful>',
+        },
+        fields: {
+          open: { accept: (v) => { const r = /\bmaxRetries\s*=\s*["']?(\d+)["']?/i.exec(v); const w = /\bmillisBetweenRetries\s*=\s*["']?(\d+)["']?/i.exec(v); return /^<until-successful\b[^>]*>$/i.test(v) && !!r && !!w && Number(r[1]) >= 1 && Number(r[1]) <= 5 && Number(w[1]) >= 50 && Number(w[1]) <= 5000 }, note: 'The call is not wrapped in a scope that tries again, with a few tries and a short pause.' },
+          close: { accept: (v) => /^<\/until-successful\s*>$/i.test(v), note: 'The Until Successful scope is not closed after the call.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'add-pointsFlow: DB:QUERY_EXECUTION ORA-04068: existing state of packages has been discarded'],
+          ['WARN', 'add-pointsFlow: purchase P-8790 HTTP 500, no points added'],
+        ],
+      },
+    },
     quick: {
       options: [
         {
@@ -2368,6 +3021,57 @@ replica-1  60 polls  25 failed with ORA-00054
 replica-2  60 polls  24 failed with ORA-00054`,
       },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'Shipping labels are printed late. About 4 polls in 10 fail, and the queue of labels grows through the afternoon.',
+        why: 'Three copies of the app poll every 10 seconds, and each one asks to lock the same 50 rows right away. If another copy already holds them, the database refuses the whole poll with ORA-00054, and that poll prints nothing.',
+        goal: 'Find how the rows are claimed, then change the query so each copy takes rows that no other copy holds.',
+      },
+      terms: [
+        ['Row lock', 'A lock the database puts on a row while one session works on it. Others must wait or go away.'],
+        ['NOWAIT', 'Asks for the lock and fails at once if the row is already locked by another session.'],
+        ['SKIP LOCKED', 'Asks for the lock and leaves out the rows that another session has locked, so it takes the next free ones.'],
+        ['Replica', 'One running copy of the app. Here there are 3.'],
+        ['ORA-00054', 'The error for a row that was locked when the query used NOWAIT.'],
+      ],
+      tools: [
+        { id: 'polls', title: 'Polls of the last 10 minutes, per replica', relevant: true, text: 'replica-0: 60 polls, 22 failed\nreplica-1: 60 polls, 25 failed\nreplica-2: 60 polls, 24 failed', says: 'All three replicas fail about 4 polls in 10. The errors come from the replicas meeting each other.' },
+        { id: 'xml', title: 'The claim query in label-poll.xml', relevant: true, text: 'SELECT ... FROM LABEL_JOB\nWHERE STATUS = NEW AND ROWNUM <= 50\nFOR UPDATE NOWAIT', says: 'Every replica asks for the same first 50 rows and wants the lock with NOWAIT, so the second one is refused at once.' },
+        { id: 'sessions', title: 'Database: sessions of the app', relevant: true, text: 'SID 402  waiting on: message from client\nSID 417  waiting on: message from client\nSID 433  waiting on: message from client\nNo session waits for a lock', says: 'Nobody waits in a queue. NOWAIT refuses at once, so the failure is immediate and nothing is blocked for long.' },
+        { id: 'printer', title: 'The label printing service', relevant: false, text: 'POST /labels: 200 in 220 ms\nErrors in the last hour: 0', says: 'The printing service works well for the labels that reach it.' },
+        { id: 'runtime', title: 'Runtime Manager: the 3 replicas', relevant: false, text: 'Status: running, 3 of 3\nCPU 22%, heap 40%\nRestarts: 0', says: 'The replicas are healthy. They only collide on rows.' },
+        { id: 'table', title: 'Database: the table LABEL_JOB', relevant: false, text: 'Rows with status NEW: 3,200\nIndex on STATUS: present\nTablespace 49% used', says: 'The table has plenty of work and a good index. The queue is only long because polls fail.' },
+      ],
+      edit: {
+        hints: [
+          'The query takes its locks with NOWAIT and chooses its rows with ROWNUM. Both are wrong for several copies. Change the lock mode and the way the 50 rows are chosen.',
+          'Use SKIP LOCKED for the lock. Choose the rows with ORDER BY and FETCH FIRST, because ROWNUM is counted before the locked rows are skipped.',
+          'Replace the ROWNUM condition with ORDER BY JOB_ID, add FETCH FIRST 50 ROWS ONLY, and end with FOR UPDATE SKIP LOCKED.',
+        ],
+        template: `<db:select config-ref="Oracle_DB">
+  <db:sql>SELECT JOB_ID, ORDER_ID, LABEL_TYPE FROM LABEL_JOB
+           WHERE STATUS = 'NEW' [[rn|AND ROWNUM <= 50]]
+           [[ff|]]
+           FOR UPDATE [[lock|NOWAIT]]</db:sql>
+</db:select>`,
+        pass: {
+          rn: 'ORDER BY JOB_ID',
+          ff: 'FETCH FIRST 50 ROWS ONLY',
+          lock: 'SKIP LOCKED',
+        },
+        fields: {
+          rn: { accept: (v) => /^ORDER\s+BY\s+JOB_ID(\s+ASC)?$/i.test(v), note: 'ROWNUM is counted before the locked rows are skipped. Replace it with an ORDER BY on JOB_ID and limit the rows with FETCH FIRST.' },
+          ff: { accept: (v) => { const m = /^FETCH\s+FIRST\s+(\d+)\s+ROWS?\s+ONLY$/i.exec(v); return !!m && Number(m[1]) >= 1 && Number(m[1]) <= 200 }, note: 'Nothing limits the claim to a small group of rows now. Add FETCH FIRST with the number of rows.' },
+          lock: { accept: (v) => /^SKIP\s+LOCKED$/i.test(v), note: 'NOWAIT still refuses the poll when another replica holds a row. Skip the locked rows in place.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'label-pollFlow: replica-2 DB:QUERY_EXECUTION ORA-00054: resource busy and acquire with NOWAIT specified or timeout expired'],
+          ['WARN', 'label-pollFlow: replica-1 poll failed, 0 labels printed'],
+        ],
+      },
+    },
     quick: {
       options: [
         {
@@ -2570,6 +3274,55 @@ output text/plain
 </db:select>`,
       },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'The price lookup gets slower during the day and the database CPU rises. Twice a week it fails with ORA-04031 until the database restarts.',
+        why: 'The flow writes the SKU into the text of the SQL, so every SKU is a different statement. The database prepares each one from scratch and keeps 310,000 of them in memory until the memory is full.',
+        goal: 'Find why the statements are all different, then write the SQL once with a placeholder and send the SKU as a parameter.',
+      },
+      terms: [
+        ['Hard parse', 'The database reads and plans a new SQL statement from scratch. It costs CPU and memory.'],
+        ['Shared pool', 'The database memory that keeps the statements it has already prepared.'],
+        ['Bind variable', 'A placeholder such as :sku in the SQL. The value goes in separately, so the text stays the same.'],
+        ['ORA-04031', 'The database has no more shared memory to give.'],
+        ['SQL injection', 'An attack that puts SQL into a value. A bind variable keeps the value out of the SQL text.'],
+      ],
+      tools: [
+        { id: 'vsql', title: 'Database: statements of the app schema', relevant: true, text: 'Statements in the shared pool: 310,482\nDistinct statement shapes: 1\nAll the same text except the SKU', says: 'There are 310,000 statements but only one shape. They differ only by the SKU written into the text.' },
+        { id: 'awr', title: 'AWR report: parses', relevant: true, text: 'Hard parses: 2,140 per second\nParse time: 41.7% of the database time\nLibrary cache mutex: 12.4%', says: 'The database spends most of its time parsing, not reading prices.' },
+        { id: 'xml', title: 'The query in get-price.xml', relevant: true, text: 'set-variable sql: text built in DataWeave\n  ... WHERE SKU = quote ++ attributes.uriParams.sku ++ quote\ndb:sql: #[vars.sql]', says: 'The SKU is joined into the SQL text. Each new SKU makes a new statement.' },
+        { id: 'pool', title: 'The connection pool Oracle_DB', relevant: false, text: 'Pool: 3 of 10 connections busy\nWaiting requests: 0', says: 'The pool has free connections. Requests do not wait for one.' },
+        { id: 'prices', title: 'Database: the table PRICE_CURRENT', relevant: false, text: 'Rows: 400,000\nUnique index on SKU, statistics current', says: 'The table and its index are fine. A lookup by SKU is fast once the statement is ready.' },
+        { id: 'net', title: 'Network from the worker to the database', relevant: false, text: 'Round trip 0.6 ms\nPacket loss 0%', says: 'The network is fast. The time goes into parsing.' },
+      ],
+      edit: {
+        hints: [
+          'The SQL text changes with every SKU because the value is inside it. The text must stay the same and the value must go in as a parameter.',
+          'Write the SQL once with :sku, in a CDATA block, and send the SKU in db:input-parameters. The variable that builds the SQL text is no longer needed.',
+          'SQL: SELECT SKU, PRICE, VALID_FROM FROM PRICE_CURRENT WHERE SKU = :sku. Parameters: { sku: attributes.uriParams.sku }. The select must have its own db:sql with a CDATA block and a db:input-parameters.',
+        ],
+        template: `[[h|<ee:set-variable variableName="sql"><![CDATA[%dw 2.0 output text/plain --- "SELECT]] SKU, PRICE, VALID_FROM FROM PRICE_CURRENT WHERE SKU = [[tail|'" ++ attributes.uriParams.sku ++ "'"]]]]>[[mid|</ee:set-variable> <db:select config-ref="Oracle_DB"> <db:sql>#[vars.sql]]][[end|</db:sql>]]
+</db:select>`,
+        pass: {
+          h: '<db:select config-ref="Oracle_DB"> <db:sql><![CDATA[SELECT',
+          tail: ':sku',
+          mid: '</db:sql> <db:input-parameters>#[{ sku: attributes.uriParams.sku }',
+          end: '</db:input-parameters>',
+        },
+        fields: {
+          h: { accept: (v) => /^<db:select\s+config-ref\s*=\s*["']Oracle_DB["']\s*>\s*<db:sql>\s*<!\[CDATA\[\s*SELECT$/i.test(v), note: 'The SQL text is still built in a DataWeave variable. Start the select with its own db:sql and a CDATA block.' },
+          tail: { accept: (v) => /^:sku$/.test(v), note: 'The SKU is still joined into the text. Write the placeholder :sku in its place.' },
+          mid: { accept: (v) => /^<\/db:sql>\s*<db:input-parameters>\s*#\[\s*\{\s*sku\s*:\s*attributes\.uriParams\.sku\s*\}$/.test(v), note: 'The SKU is not sent as a parameter. Close the db:sql and send sku in db:input-parameters.' },
+          end: { accept: (v) => /^<\/db:input-parameters>$/.test(v), note: 'The db:input-parameters block must be closed here.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'get-priceFlow: GET /prices/SKU-48812 took 1,401 ms, the statement is still new for each SKU'],
+          ['ERROR', 'get-priceFlow: DB:QUERY_EXECUTION ORA-04031: unable to allocate 4096 bytes of shared memory'],
+        ],
+      },
+    },
     quick: {
       options: [
         {
@@ -2768,6 +3521,55 @@ cloud private link     22 ms round trip
 </db:select>`,
       },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'The nightly order history export takes more than 5 hours and misses the 06:00 cut-off, while the CPU of the worker and the database stay low.',
+        why: 'The driver reads only 10 rows in each round trip unless it is told more. In the cloud each round trip takes 22 ms, and 9 million rows need 900,000 trips, so the app mostly waits on the network.',
+        goal: 'Find where the time goes, then set a fetchSize on the select so each trip brings thousands of rows.',
+      },
+      terms: [
+        ['Round trip', 'One call from the app to the database and the answer back. On the private link each one takes 22 ms.'],
+        ['fetchSize', 'How many rows the driver brings from the database in one round trip.'],
+        ['Streamed result', 'Rows that are read and passed on one by one, so the app never holds the whole table in memory.'],
+        ['Cut-off', 'The time by which the finance team needs the file. Here it is 06:00.'],
+      ],
+      tools: [
+        { id: 'stats', title: 'Database: statistics of the export session after 60 minutes', relevant: true, text: 'network round trips: 321,640\nrows processed: 3,216,400\nCPU used by the session: 41 s', says: 'About 10 rows come in each trip, and the session used almost no CPU. It spends its time waiting.' },
+        { id: 'latency', title: 'Latency between the worker and the database', relevant: true, text: 'Data center before the move: 0.4 ms\nCloud private link now: 22 ms\n900,000 trips of 22 ms is more than 5 hours', says: 'The move to the cloud made each trip about 50 times slower. With 900,000 trips the waiting adds up to hours.' },
+        { id: 'xml', title: 'The select in history-export.xml', relevant: true, text: 'db:select ORDER_LINE_HISTORY\n  WHERE CREATED_AT >= :from\nno fetchSize', says: 'The select does not say how many rows to read at a time, so the driver uses its small default.' },
+        { id: 'sftp', title: 'The SFTP server that receives the file', relevant: false, text: 'Login ok\nFree space 210 GB\nNo upload errors', says: 'The server is fine. The file is late because the read takes so long.' },
+        { id: 'dbload', title: 'Database CPU and sessions', relevant: false, text: 'CPU 6%\nThe export session is idle most of the time', says: 'The database is idle. It waits for the app to ask for the next rows.' },
+        { id: 'runtime', title: 'Runtime Manager: the worker', relevant: false, text: 'Worker 0.2 vCore\nCPU 4%, heap 22%', says: 'The worker is idle too. A bigger worker would wait as long for each answer.' },
+      ],
+      edit: {
+        hints: [
+          'The driver brings very few rows per trip. The select has a setting for how many rows to read each time.',
+          'Add fetchSize to the select, and leave a comment that says where its value is set.',
+          'fetchSize="${db.fetchSize}" on the select, with db.fetchSize set to 5000 in config.yaml, and a comment that says so.',
+        ],
+        template: `<db:select config-ref="Oracle_DB"[[fs|]]>
+  <db:sql>SELECT ORDER_ID, LINE_NO, SKU, QTY, AMOUNT, CREATED_AT
+            FROM ORDER_LINE_HISTORY
+           WHERE CREATED_AT >= :from</db:sql>
+  <db:input-parameters>#[{ from: vars.from }]</db:input-parameters>
+</db:select>
+[[cm|]]`,
+        pass: {
+          fs: ' fetchSize="${db.fetchSize}"',
+          cm: '<!-- config.yaml: db.fetchSize: 5000 -->',
+        },
+        fields: {
+          fs: { accept: (v) => { const m = /^fetchSize\s*=\s*["']?(\$\{db\.fetchSize\}|\d+)["']?$/i.exec(v); return !!m && (m[1].startsWith('$') || (Number(m[1]) >= 500 && Number(m[1]) <= 20000)) }, note: 'The select has no fetchSize, so the driver still reads about 10 rows per trip. Set a fetchSize in the thousands.' },
+          cm: { accept: (v) => /^<!--.+-->$/.test(v), note: 'Leave a short comment that says where the value of fetchSize is set.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'history-exportFlow: 2,400,000 rows read in 83 minutes, 480 rows per second'],
+          ['WARN', 'history-exportFlow: 06:00 cut-off passed, export still running'],
+        ],
+      },
+    },
     quick: {
       options: [
         {

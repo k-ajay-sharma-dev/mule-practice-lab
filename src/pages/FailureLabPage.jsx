@@ -387,7 +387,7 @@ function Incident({ sys, f, home, back, onSolved, next }) {
 
 // ---------- a guided failure ----------
 
-const SLOT = /\[\[(\w+)\|([^\]]*)\]\]/g
+const SLOT = /\[\[(\w+)\|(.*?)\]\]/g
 const initialValues = (template) => Object.fromEntries([...template.matchAll(SLOT)].map((m) => [m[1], m[2]]))
 
 // three plain lines before anything else: what broke, why, and what you are going to do

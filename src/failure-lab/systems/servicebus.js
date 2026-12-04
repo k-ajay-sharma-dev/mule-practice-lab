@@ -56,6 +56,64 @@ export default [
       { title: 'ERP: orders created for PW-55190', text: '01:14:02 created SO-771002 (870 lines)\n01:14:33 created SO-771019 (870 lines)' },
       { title: 'infra/servicebus.bicep', text: QUEUE(BASE_PROPS) },
     ],
+    guide: {
+      plain: {
+        happened: 'Large orders are created twice in the ERP, and the log is full of lock lost errors.',
+        why: 'When the app reads an order, Service Bus hides it from other readers for 30 seconds. A large order takes 70 seconds, so the hiding ends while the work is still running and the order is handed out again.',
+        goal: 'Find which setting gives each order only 30 seconds, then change the queue so the lock lasts longer than the slowest order.',
+      },
+      terms: [
+        ['Lock', 'While one app works on a message, Service Bus hides it from the other readers for a set time. That hiding is the lock.'],
+        ['Lock duration', 'How long the lock lasts. It is a setting of the queue and here it is 30 seconds.'],
+        ['Delivery count', 'How many times Service Bus has handed out the same message. A count of 2 means the order came back.'],
+        ['Auto lock renewal', 'A listener setting that keeps extending the lock while the app is still working. Here it is switched off.'],
+        ['Complete', 'The step that tells Service Bus the work is done so the message can be deleted. It fails when the lock is already gone.'],
+      ],
+      tools: [
+        { id: 'queue', title: 'Azure portal: queue orders, overview', relevant: true, text: 'Queue orders\nLock duration           30 seconds\nMax delivery count      10\nMessage time to live    7 days\nActive messages         52', says: 'The queue hides a message for only 30 seconds. An order that works longer than that loses its lock.' },
+        { id: 'listener', title: 'The Message Listener in orders-sb.xml', relevant: true, text: 'ackMode                   MANUAL\nautoLockRenewal           false\nmaxAutoLockRenewDuration  PT5M (not used while renewal is off)', says: 'Nothing extends the lock while an order is in work, so the lock of the queue is the only protection.' },
+        { id: 'erp', title: 'ERP: sales orders made from PW-55190', relevant: true, text: 'SO-771002   created 01:14:02   870 lines\nSO-771019   created 01:14:33   870 lines\nSource order id on both: PW-55190', says: 'The same order was created twice, 31 seconds apart. It was handed out again while the first run was still working.' },
+        { id: 'worker', title: 'Runtime Manager: worker of orders-sb-consumer', relevant: false, text: 'Worker size 1 vCore\nCPU 18%   Memory 52%\nRestarts today 0', says: 'The worker has room to spare. This is not a size problem.' },
+        { id: 'access', title: 'Service Bus: shared access policy of the app', relevant: false, text: 'Policy orders-app   Rights: Listen, Send\nKey changed 2026-09-02\nAuthorization failures today 0', says: 'The app can read and send. This is not an access problem.' },
+        { id: 'net', title: 'Network: link to the namespace', relevant: false, text: 'Link state attached\nDisconnects in the last 24 hours 0\nLatency 14 ms', says: 'The connection never dropped. The errors come from the lock, not from the network.' },
+      ],
+      edit: {
+        hints: [
+          'Compare two times: how long a large order takes, and how long Service Bus hides a message from other readers.',
+          'The listener has auto lock renewal off, so the queue has to hold the lock for the whole order. Look at lockDuration in the Bicep file.',
+          'Set lockDuration to PT5M. It is the longest lock a queue allows and it is well above 70 seconds.',
+        ],
+        template: `resource ordersQueue 'Microsoft.ServiceBus/namespaces/queues@2022-10-01-preview' = {
+  parent: sbNamespace
+  name: 'orders'
+  properties: {
+    lockDuration: '[[lock|PT30S]]'
+    maxDeliveryCount: [[max|10]]
+    defaultMessageTimeToLive: 'P7D'
+    deadLetteringOnMessageExpiration: true
+    requiresDuplicateDetection: false
+  }
+}`,
+        pass: { lock: 'PT5M' },
+        fields: {
+          lock: {
+            accept: (v) => {
+              const m = /^PT(?:(\d+)M)?(?:(\d+)S)?$/i.exec(v.replace(/^['"]|['"]$/g, ''))
+              if (!m || (!m[1] && !m[2])) return false
+              const s = Number(m[1] || 0) * 60 + Number(m[2] || 0)
+              return s >= 90 && s <= 300
+            },
+            note: 'The lock is still shorter than the slowest order, or it is not a valid time. A queue allows at most 5 minutes.',
+          },
+          max: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 3 && Number(v) <= 100, note: 'Keep maxDeliveryCount between 3 and 100. A very low number sends good orders to the dead letter queue after one hiccup.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'orders-sbFlow: order PW-55207, 870 lines, ERP create started'],
+          ['ERROR', 'orders-sbFlow: MessageLockLostException on complete, order PW-55207, the lock still ends before the work does'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Cancel the 31 duplicate sales orders in the ERP and hold the large orders for manual entry tonight', ok: true, note: 'The duplicates are reversed and no new ones are made tonight. The next large order is delivered twice again.', log: [['INFO', 'ERP: 31 duplicate sales orders cancelled'], ['INFO', 'Brightmart: orders over 500 lines held for manual entry']] },
@@ -184,6 +242,59 @@ export default [
       { title: 'Azure portal: queue orders', text: 'Active messages: 0\nDead-lettered messages: 1,900\nOldest dead letter: Fri 01:12' },
       { title: 'One dead letter', text: 'DeadLetterReason: MaxDeliveryCountExceeded\nDeadLetterErrorDescription: Message could not be consumed after 10 delivery attempts.\nbody: {"orderId":"PW-61022","lines":[{"sku":"GX-4410"}]}' },
     ],
+    guide: {
+      plain: {
+        happened: 'Customers ask where their orders are. 1,900 orders have been waiting in a side queue for three days.',
+        why: 'When an order fails 10 times, Service Bus moves it to a dead letter queue. That is a safe parking place, but nothing in this project reads it and nobody is told.',
+        goal: 'Find where the orders are, then add a flow to the file that reads the dead letter queue, parks each order and opens a ticket.',
+      },
+      terms: [
+        ['Dead letter queue', 'A side queue of every queue. Service Bus moves a message there when it cannot be delivered or keeps failing.'],
+        ['Delivery attempt', 'One try to process a message. After 10 failed tries the message is moved to the dead letter queue.'],
+        ['Parked table', 'A database table where a failed order is saved so a person can fix it and send it again.'],
+        ['Ticket', 'A task in the support system. It makes sure a person sees the problem.'],
+        ['Resubmit', 'Sending a dead letter back to the main queue to try again, after the cause is fixed.'],
+      ],
+      tools: [
+        { id: 'queue', title: 'Azure portal: queue orders, overview', relevant: true, text: 'Queue orders\nActive messages        0\nDead-letter messages   1,900\nOldest dead letter     Fri 01:12', says: 'Nothing waits in the main queue. All 1,900 orders are in the dead letter queue, and the oldest is three days old.' },
+        { id: 'peek', title: 'Service Bus Explorer: peek one dead letter', relevant: true, text: 'Message PW-61022   state DeadLettered\nDeadLetterReason   MaxDeliveryCountExceeded\nDeliveryCount      10\nBody {"orderId":"PW-61022","lines":[{"sku":"GX-4410"}]}', says: 'Service Bus moved the order after 10 failed tries. The product code GX-4410 is the clue to why it failed.' },
+        { id: 'files', title: 'Project files of orders-sb-consumer', relevant: true, text: 'src/main/mule/orders-sb.xml      reads queue orders\nsrc/main/mule/global.xml         configs\n(no flow reads orders/$DeadLetterQueue)', says: 'The app reads the main queue only. No flow looks at the dead letter queue, so nobody sees these orders.' },
+        { id: 'worker', title: 'Runtime Manager: orders-sb-consumer', relevant: false, text: 'Status Running\nWorker CPU 3%\nRestarts today 0', says: 'The app is healthy and does what it was built to do. Nothing in it is broken.' },
+        { id: 'access', title: 'Service Bus: shared access policy of the app', relevant: false, text: 'Policy orders-app   Rights: Listen, Send\nAuthorization failures today 0', says: 'The app can read the queue. This is not an access problem.' },
+        { id: 'net', title: 'Network: link to the namespace', relevant: false, text: 'Link state attached\nDisconnects in the last 24 hours 0\nLatency 12 ms', says: 'The connection is fine. The messages are safe, they are only in a place nobody looks at.' },
+      ],
+      edit: {
+        hints: [
+          'The orders are not lost. They sit in the dead letter queue, which is a queue of its own, and no flow reads it.',
+          'The new flow needs three things: a listener on the dead letter queue, an insert into PARKED_ORDERS, and a call to open-support-ticket.',
+          'The first two boxes hold the old comment, replace them. The listener reads orders/$DeadLetterQueue with ackMode AUTO. Then type the insert, its parameters and the ticket call, each on one line.',
+        ],
+        template: `[[open|<!-- orders-sb-consumer has no flow for the dead letter queue.]]
+[[src|Dead letters stay in orders/$DeadLetterQueue until someone looks. -->]]
+[[ins|]]
+[[par|]]
+[[tick|]]`,
+        pass: {
+          open: '<flow name="orders-dlqFlow">',
+          src: '<azure-service-bus-messaging:message-listener config-ref="Service_Bus" ackMode="AUTO" destinationName="orders/$DeadLetterQueue"/>',
+          ins: '<db:insert config-ref="Ops_DB"> <db:sql>INSERT INTO PARKED_ORDERS (order_id, reason, body) VALUES (:id, :reason, :body)</db:sql>',
+          par: '<db:input-parameters>#[{ id: payload.orderId, reason: attributes.deadLetterReason, body: write(payload, \'application/json\') }]</db:input-parameters> </db:insert>',
+          tick: '<flow-ref name="open-support-ticket"/> </flow>',
+        },
+        fields: {
+          open: { accept: (v) => /^<flow\s+name=["'][\w-]+["']\s*>$/.test(v), note: 'The new flow has no start yet. It needs a flow tag with a name.' },
+          src: { accept: (v) => /^<azure-service-bus-messaging:message-listener\b(?=[^>]*\bconfig-ref=["']Service_Bus["'])(?=[^>]*\backMode=["']AUTO["'])(?=[^>]*\bdestinationName=["']orders\/\$DeadLetterQueue["'])[^>]*\/>$/i.test(v), note: 'The flow does not read the dead letter queue yet. The listener needs destinationName orders/$DeadLetterQueue and ackMode AUTO.' },
+          ins: { accept: (v) => /^<db:insert\s+config-ref=["']Ops_DB["']\s*>\s*<db:sql>\s*INSERT\s+INTO\s+PARKED_ORDERS\s*\(\s*order_id\s*,\s*reason\s*,\s*body\s*\)\s*VALUES\s*\(\s*:id\s*,\s*:reason\s*,\s*:body\s*\)\s*<\/db:sql>$/i.test(v), note: 'Nothing is parked yet. The flow must insert the order into PARKED_ORDERS with its id, reason and body.' },
+          par: { accept: (v) => /^<db:input-parameters>\s*#\[\{(?=[^}]*\bid\s*:\s*payload\.orderId)(?=[^}]*\breason\s*:\s*attributes\.deadLetterReason)(?=[^}]*\bbody\s*:\s*write\()[^}]*\}\]\s*<\/db:input-parameters>\s*<\/db:insert>$/.test(v), note: 'The insert needs the id, the dead letter reason and the body as parameters, and it must be closed.' },
+          tick: { accept: (v) => /^<flow-ref\s+name=["']open-support-ticket["']\s*\/>\s*<\/flow>$/.test(v), note: 'The flow does not open a ticket yet, so nobody is told. Call open-support-ticket and close the flow.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'orders-sbFlow: HTTP:BAD_REQUEST unknown product code GX-4410, message abandoned, deliveryCount 10'],
+          ['WARN', 'Service Bus: 1,900 dead letters still in orders/$DeadLetterQueue, nothing parked and no ticket opened'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Load the new product codes in the ERP, then resubmit the dead letters with Service Bus Explorer', ok: true, note: 'The cause in the ERP is fixed first, so the 1,900 orders go through on the resubmit. The next time messages are dead lettered, nobody is told again.', log: [['INFO', 'ERP: 214 new product codes loaded'], ['INFO', 'Service Bus Explorer: 1,900 dead letters resubmitted to orders']] },
@@ -321,6 +432,60 @@ export default [
       { title: 'The listener in payments-sb.xml', text: '<azure-service-bus-messaging:message-listener config-ref="Service_Bus"\n    ackMode="IMMEDIATE" destinationName="payments"/>' },
       { title: 'Bank reconciliation', text: 'Bank lines today: 6,210\nLedger entries today: 6,170\nUnmatched: 40' },
     ],
+    guide: {
+      plain: {
+        happened: 'About 40 payments go missing every time the worker restarts. The bank shows them and the ledger does not.',
+        why: 'The listener deletes each message from the queue the moment it receives it. If the app crashes while it works on the payment, there is no copy left to try again.',
+        goal: 'Find the setting that deletes the message too early, then change the file so a message is deleted only after the payment is saved.',
+      },
+      terms: [
+        ['Receive and delete', 'The queue deletes the message as soon as the app gets it. If the app fails afterwards, the message is gone.'],
+        ['Peek lock', 'The queue hides the message but keeps it until the app says the work is done. A crash brings the message back.'],
+        ['ackMode', 'The listener setting that chooses how a message is acknowledged. IMMEDIATE deletes at once, MANUAL waits for the flow.'],
+        ['Complete', 'Tells the queue the work is done, so the message can be deleted.'],
+        ['Abandon', 'Tells the queue the work failed, so the message comes back for another try.'],
+      ],
+      tools: [
+        { id: 'xml', title: 'The listener in payments-sb.xml', relevant: true, text: 'message-listener   destinationName payments\n                   ackMode IMMEDIATE\n(no complete-message and no abandon-message in the flow)', says: 'IMMEDIATE means receive and delete. The message leaves the queue before the flow has done anything with it.' },
+        { id: 'bank', title: 'Bank reconciliation of today', relevant: true, text: 'Bank lines        6,210\nLedger entries    6,170\nUnmatched         40', says: 'Exactly 40 payments are missing, the same number that were in work when the worker restarted.' },
+        { id: 'log', title: 'Runtime Manager: log of payments-sb-consumer', relevant: true, text: 'ERROR java.lang.OutOfMemoryError: Java heap space\nWARN  Worker restarted, 40 messages in work were not finished\nINFO  Queue payments: 0 active, 0 dead-lettered', says: 'The worker crashed with 40 payments in work. The queue does not hold them, so they are gone and not waiting.' },
+        { id: 'ttl', title: 'Queue payments: expiry settings', relevant: false, text: 'Message time to live   14 days\nMessages expired today   0', says: 'Nothing expired. The payments did not time out in the queue.' },
+        { id: 'access', title: 'Service Bus: shared access policy of the app', relevant: false, text: 'Policy payments-app   Rights: Listen, Send\nAuthorization failures today 0', says: 'The app can read and send. This is not an access problem.' },
+        { id: 'net', title: 'Network: link to the namespace', relevant: false, text: 'Link state attached\nDisconnects in the last 24 hours 0\nLatency 13 ms', says: 'The connection is stable. The payments were lost inside the app, not on the way.' },
+      ],
+      edit: {
+        hints: [
+          'The payments were deleted from the queue before they were saved. Look at how the listener acknowledges a message.',
+          'MANUAL keeps the message in the queue until the flow completes it. So: change the mode, complete after the insert, and abandon when an error happens.',
+          'Set ackMode to MANUAL. Add a complete-message line with the lock token after the insert. In the error handler replace the logger with abandon-message. Its box ends before the last ]"/> which is already in the file.',
+        ],
+        template: `<azure-service-bus-messaging:message-listener config-ref="Service_Bus"
+    ackMode="[[ack|IMMEDIATE]]" destinationName="payments"/>
+<ee:transform doc:name="Payment to ledger"/>
+<db:insert config-ref="Ledger_DB">...</db:insert>
+[[done|]]
+<error-handler>
+  <on-error-propagate type="ANY">
+    [[ab|<logger level="ERROR" message="#[error.description]]]"/>
+  </on-error-propagate>
+</error-handler>`,
+        pass: {
+          ack: 'MANUAL',
+          done: '<azure-service-bus-messaging:complete-message config-ref="Service_Bus" lockToken="#[attributes.lockToken]"/>',
+          ab: '<azure-service-bus-messaging:abandon-message config-ref="Service_Bus" lockToken="#[attributes.lockToken',
+        },
+        fields: {
+          ack: { accept: (v) => /^manual$/i.test(v), note: 'With this ackMode the message is still deleted when it is received. Only MANUAL keeps it until the flow completes it.' },
+          done: { accept: (v) => /^<azure-service-bus-messaging:complete-message\s+config-ref=["']Service_Bus["']\s+lockToken=["']#\[attributes\.lockToken\]["']\s*\/>$/.test(v), note: 'The flow never completes the message after the insert, so the lock would end and the payment would come back.' },
+          ab: { accept: (v) => /^<azure-service-bus-messaging:abandon-message\s+config-ref=["']Service_Bus["']\s+lockToken="#\[attributes\.lockToken$/.test(v), note: 'On an error the flow only logs. It must abandon the message so it comes back for another try.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'java.lang.OutOfMemoryError: Java heap space'],
+          ['WARN', 'Worker restarted, 40 messages in work were not finished and are not in the queue payments'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Rebuild the 40 missing payments from the bank file and post them', ok: true, note: 'The ledger matches the bank again. The next restart or database error loses payments again.', log: [['INFO', 'bank-reconcile: 40 unmatched bank lines found'], ['INFO', 'bank-reconcile: posting the missing ledger entries']] },
@@ -469,6 +634,56 @@ export default [
       { title: 'Queue shipments: two messages for PW-70188', text: 'MessageId: PW-70188  Enqueued 01:22:04.110\nMessageId: PW-70188  Enqueued 01:22:09.870' },
       { title: 'infra/servicebus.bicep (shipments)', text: 'requiresDuplicateDetection: false' },
     ],
+    guide: {
+      plain: {
+        happened: 'Some parcels are booked twice with the carrier. 46 orders got two shipment requests.',
+        why: 'A send to Service Bus timed out on the app side, but the message had already arrived. The app tried again, so the queue got a second copy with the same id.',
+        goal: 'Find where the second copy comes from, then change the queue so it drops a message whose id it has already seen.',
+      },
+      terms: [
+        ['Message id', 'A label on each message. Here it is the order id, so two copies of one order have the same id.'],
+        ['Duplicate detection', 'A queue setting. Service Bus drops a new message when its id was already seen a short while ago.'],
+        ['Time window', 'How long Service Bus remembers the ids it has seen. A copy that arrives after the window is accepted.'],
+        ['Timeout', 'The app gave up waiting for an answer, although the other side may have done the work.'],
+        ['Retry', 'Trying the same action again after it failed or timed out.'],
+      ],
+      tools: [
+        { id: 'queue', title: 'Queue shipments: messages for PW-70188', relevant: true, text: 'Message 1   id PW-70188   enqueued 01:22:04\nMessage 2   id PW-70188   enqueued 01:22:09\nBody of both: the same booking request', says: 'The queue holds two messages with the same id, five seconds apart. The send ran twice.' },
+        { id: 'log', title: 'Log of shipments-sb-publisher', relevant: true, text: 'WARN send timed out for order PW-70188, retrying\nINFO send for order PW-70188 succeeded on retry\n46 timeouts between 01:15 and 02:00', says: 'The first send timed out on the client, although Service Bus had already stored it. The retry sent it again.' },
+        { id: 'props', title: 'Queue shipments: properties', relevant: true, text: 'Duplicate detection     Disabled\nLock duration           1 minute\nMax delivery count      10', says: 'Duplicate detection is off, so a second message with the same id is kept.' },
+        { id: 'carrier', title: 'Carrier portal: booking service', relevant: false, text: 'Service status up\nBookings today 2,310\nRejected bookings 0', says: 'The carrier books what it receives. It booked twice because it received two requests.' },
+        { id: 'worker', title: 'Runtime Manager: shipments-sb-publisher', relevant: false, text: 'Worker size 0.2 vCore\nCPU 22%   Memory 48%\nRestarts today 0', says: 'The worker is healthy. This is not a size problem.' },
+        { id: 'access', title: 'Service Bus: shared access policy of the app', relevant: false, text: 'Policy shipments-app   Rights: Send\nAuthorization failures today 0', says: 'The app is allowed to send. This is not an access problem.' },
+      ],
+      edit: {
+        hints: [
+          'The two messages have the same id. Service Bus has a feature that can recognise that and drop the second one.',
+          'It is a setting of the queue in the Bicep file. It also needs a time window: how long Service Bus remembers the ids.',
+          'Set requiresDuplicateDetection to true and add the line duplicateDetectionHistoryTimeWindow: \'PT10M\' below it.',
+        ],
+        template: `resource shipmentsQueue 'Microsoft.ServiceBus/namespaces/queues@2022-10-01-preview' = {
+  parent: sbNamespace
+  name: 'shipments'
+  properties: {
+    lockDuration: 'PT1M'
+    maxDeliveryCount: [[max|10]]
+    requiresDuplicateDetection: [[dup|false]]
+    [[win|]]
+  }
+}`,
+        pass: { dup: 'true', win: 'duplicateDetectionHistoryTimeWindow: \'PT10M\'' },
+        fields: {
+          dup: { accept: (v) => /^true$/i.test(v), note: 'Duplicate detection is still off, so a retried send is kept as a second message.' },
+          win: { accept: (v) => /^duplicateDetectionHistoryTimeWindow\s*:\s*(['"])(PT(?:[2-9]|[1-5]\d|60)M|PT(?:[1-9]|1\d|2[0-4])H|P[1-7]D)\1$/i.test(v), note: 'The window is missing or wrong. It must be a time in the form PT10M and longer than the time a retry can take.' },
+          max: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 3 && Number(v) <= 100, note: 'Keep maxDeliveryCount between 3 and 100. It is not the cause here, so it should stay as it is.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'shipments-publishFlow: send timed out for order PW-70231, retrying'],
+          ['INFO', 'shipments-consumer: booking for PW-70231 received twice, two parcels booked, the queue still keeps both copies'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Cancel the duplicate parcels with the carrier before pickup', ok: true, note: 'Cancelled before pickup costs nothing. The next slow night makes new duplicates.', log: [['INFO', 'Carrier portal: 46 duplicate parcels cancelled']] },
@@ -614,6 +829,66 @@ export default [
       { title: 'Azure portal: subscription eu-warehouse, rules', text: '$Default   SqlFilter 1=1\neu-only    SqlFilter region = \'EU\'' },
       { title: 'infra/servicebus.bicep (eu-warehouse)', text: 'resource euWarehouse ... name: \'eu-warehouse\'\n// no rules declared' },
     ],
+    guide: {
+      plain: {
+        happened: 'The EU warehouse picks orders that belong to other regions. 600 orders were picked in the wrong place.',
+        why: 'The subscription has a filter for region EU, but it also still has the default rule that lets every message in. Rules work together, so the default rule wins.',
+        goal: 'Find the extra rule, then change the file so the only rule of the subscription is the EU filter.',
+      },
+      terms: [
+        ['Topic and subscription', 'A topic is a mailbox that many readers share. Each subscription is one reader with its own copy of the messages.'],
+        ['Filter rule', 'A test on a subscription. Only the messages that pass the test reach the reader.'],
+        ['$Default rule', 'The rule every new subscription gets. Its filter is 1=1, so it lets every message in.'],
+        ['SQL filter', 'A rule written like a database condition, for example region = \'EU\'.'],
+        ['OR', 'With several rules a message gets in when any one rule matches. One rule that matches everything cancels the others.'],
+      ],
+      tools: [
+        { id: 'rules', title: 'Azure portal: subscription eu-warehouse, rules', relevant: true, text: 'Rules of eu-warehouse\n$Default   SQL filter   1=1\neu-only    SQL filter   region = \'EU\'\nA message gets in when any rule matches', says: 'There are two rules. The $Default rule 1=1 matches every message, so the EU rule changes nothing.' },
+        { id: 'peek', title: 'Service Bus Explorer: peek of eu-warehouse', relevant: true, text: 'NW-90112   region US\nNW-90115   region APAC\nNW-90118   region EU', says: 'Orders of other regions are inside the EU subscription, so the filter does not hold them back.' },
+        { id: 'bicep', title: 'infra/servicebus.bicep: the eu-warehouse subscription', relevant: true, text: 'resource euWarehouse ... name: \'eu-warehouse\'\nproperties: lockDuration, maxDeliveryCount\n(no rules resource is declared)', says: 'The template declares no rules. $Default comes from Service Bus itself, and the EU rule was added by hand in the portal.' },
+        { id: 'wms', title: 'EU warehouse system: pick list endpoint', relevant: false, text: 'POST /eu-wms/picks\nStatus 200 OK\nAverage answer 160 ms', says: 'The warehouse system accepts every pick list it gets. It does not look at the region, so it is not the cause.' },
+        { id: 'worker', title: 'Runtime Manager: eu-warehouse-sb-consumer', relevant: false, text: 'Status Running\nCPU 11%   Memory 40%\nRestarts today 0', says: 'The app is healthy and reads what its subscription gives it.' },
+        { id: 'access', title: 'Service Bus: shared access policy of the app', relevant: false, text: 'Policy eu-warehouse-app   Rights: Listen\nAuthorization failures today 0', says: 'The app can read its subscription. This is not an access problem.' },
+      ],
+      edit: {
+        hints: [
+          'Count the rules of the subscription in the portal. A message gets in when any one rule matches it.',
+          'The $Default rule is not in the template, so every deploy keeps it. Declare a rule with the name $Default yourself and give it the EU filter, so it replaces the catch all.',
+          "Name the rule '$Default' and write sqlExpression: 'region = \\'EU\\'' with a backslash before each quote inside the expression.",
+        ],
+        template: `resource euWarehouse 'Microsoft.ServiceBus/namespaces/topics/subscriptions@2022-10-01-preview' = {
+  parent: ordersTopic
+  name: 'eu-warehouse'
+  properties: {
+    lockDuration: 'PT1M'
+    maxDeliveryCount: [[max|10]]
+  }
+}
+
+[[head|]]
+  [[nm|]]
+  [[prop|]]
+  [[expr|]]`,
+        pass: {
+          head: `resource euOnly 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules@2022-10-01-preview' = { parent: euWarehouse`,
+          nm: `name: '$Default'`,
+          prop: `properties: { filterType: 'SqlFilter'`,
+          expr: `sqlFilter: { sqlExpression: 'region = \\'EU\\'' } } }`,
+        },
+        fields: {
+          head: { accept: (v) => /^resource\s+\w+\s+'Microsoft\.ServiceBus\/namespaces\/topics\/subscriptions\/rules@[\w.-]+'\s*=\s*\{\s*parent\s*:\s*euWarehouse$/.test(v), note: 'There is no rule resource yet. Declare a rules resource with the parent euWarehouse.' },
+          nm: { accept: (v) => /^name\s*:\s*['"]\$Default['"]$/.test(v), note: 'The rule must be named $Default. Under another name it sits next to the catch all rule and does nothing.' },
+          prop: { accept: (v) => /^properties\s*:\s*\{\s*filterType\s*:\s*'SqlFilter'$/i.test(v), note: 'The rule needs a SqlFilter inside its properties.' },
+          expr: { accept: (v) => /^sqlFilter\s*:\s*\{\s*sqlExpression\s*:\s*'region\s*=\s*\\'EU\\''\s*\}\s*\}\s*\}$/.test(v), note: 'The expression must be region = \'EU\', with a backslash before each inner quote, and the three braces must close the filter, the properties and the resource.' },
+          max: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 3 && Number(v) <= 100, note: 'Keep maxDeliveryCount between 3 and 100. It is not the cause here, so it should stay as it is.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'Pipeline: infra/servicebus.bicep deployed, subscription eu-warehouse updated'],
+          ['INFO', 'eu-warehouseFlow: order NW-90140 region APAC, pick list sent to EU WMS, the $Default rule still passes every region'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Delete the $Default rule of eu-warehouse in the portal and stop the wrong pick lists', ok: true, note: 'Only eu-only is left, so only EU orders reach the subscription. The next pipeline deploy creates the subscription again with its $Default rule.', log: [['INFO', 'Azure portal: rule $Default deleted from eu-warehouse'], ['INFO', 'EU WMS: 120 pick lists for other regions cancelled']] },
@@ -789,6 +1064,54 @@ resource euLabel 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules@202
       { title: 'CRM audit trail of C-20417', text: '02:10:02.380 seq 1 applied\n02:10:02.790 seq 3 applied (blocked = true)\n02:10:03.410 seq 2 applied (blocked = false restored from old record)' },
       { title: 'infra/servicebus.bicep', text: 'resource updatesQueue ... name: \'customer-updates\'\n  requiresSession: false' },
     ],
+    guide: {
+      plain: {
+        happened: 'Customer records show an old address or status. 140 customers are wrong and 12 blocked customers show as active.',
+        why: 'The updates of one customer were sent in the right order, but up to 16 messages are handled at the same time. A slow earlier update can finish last and overwrite the newer one.',
+        goal: 'Find why the order is lost, then change the queue so all updates of one customer go to one worker, one after the other.',
+      },
+      terms: [
+        ['Session', 'A group of messages that share a session id. One receiver holds a session at a time and gets its messages in order.'],
+        ['Session id', 'The label that puts messages into a group. Here it would be the customer id.'],
+        ['Concurrent calls', 'How many messages one worker handles at the same time. Here it is 8 per worker.'],
+        ['Competing readers', 'Several readers on one queue, each taking different messages at the same time. The order of finishing is not guaranteed.'],
+        ['Audit trail', 'The list of changes a system recorded, with the time of each. It shows the order in which updates were really applied.'],
+      ],
+      tools: [
+        { id: 'sent', title: 'Queue customer-updates: messages of C-20417', relevant: true, text: 'Customer C-20417, order of sending\n1   address change   02:10:01.220\n2   phone change     02:10:01.640\n3   blocked flag     02:10:02.015', says: 'The three updates were sent in the right order, so the sender is not the problem.' },
+        { id: 'crm', title: 'CRM: audit trail of C-20417', relevant: true, text: '02:10:02.380   address applied (1)\n02:10:02.790   blocked = true applied (3)\n02:10:03.410   phone applied (2), blocked = false restored from the old record', says: 'Update 2 finished after update 3 and wrote the old blocked flag back. The workers took them together.' },
+        { id: 'workers', title: 'Runtime Manager: crm-sb-consumer', relevant: true, text: 'Workers 2\nConcurrent calls per worker 8\nMessages in work at one time: up to 16', says: 'Up to 16 messages are in work at once, so two updates of one customer can run side by side.' },
+        { id: 'api', title: 'CRM API: PUT /crm/customers/{id}', relevant: false, text: 'Status 200 OK\nErrors today 0\nAverage answer 140 ms, slowest 410 ms', says: 'The CRM accepts every update. It applies what it receives, in the order it receives it.' },
+        { id: 'access', title: 'Service Bus: shared access policy of the app', relevant: false, text: 'Policy crm-app   Rights: Listen\nAuthorization failures today 0', says: 'The app can read the queue. This is not an access problem.' },
+        { id: 'net', title: 'Network: link to the namespace', relevant: false, text: 'Link state attached\nDisconnects in the last 24 hours 0\nLatency 15 ms', says: 'The connection is stable. Messages arrive complete, only their handling overlaps.' },
+      ],
+      edit: {
+        hints: [
+          'The messages were sent in order but finished in another order. Several workers and calls take messages at the same time.',
+          'To keep the order for one customer, Service Bus needs a way to give all messages of one customer to one receiver at a time. That is a session.',
+          'Set requiresSession to true on the queue. The publisher then sends the customer id as the session id.',
+        ],
+        template: `resource updatesQueue 'Microsoft.ServiceBus/namespaces/queues@2022-10-01-preview' = {
+  parent: sbNamespace
+  name: 'customer-updates'
+  properties: {
+    lockDuration: 'PT1M'
+    maxDeliveryCount: [[max|10]]
+    requiresSession: [[ses|false]]
+  }
+}`,
+        pass: { ses: 'true' },
+        fields: {
+          ses: { accept: (v) => /^true$/i.test(v), note: 'The queue is still not session enabled, so competing readers take the updates of one customer in parallel.' },
+          max: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 3 && Number(v) <= 100, note: 'Keep maxDeliveryCount between 3 and 100. It is not the cause here, so it should stay as it is.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'customer-updatesFlow: customer C-20533 update seq 2 received on worker 1, seq 3 received on worker 2'],
+          ['WARN', 'customer-updatesFlow: customer C-20533 update seq 2 finished after update seq 3, CRM kept seq 2'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Rebuild the 140 customers in the CRM from the customer master', ok: true, note: 'The CRM matches the master again and the 12 blocked customers are blocked. The next two updates taken together can swap again.', log: [['INFO', 'crm-resync: 140 customers rebuilt from the customer master'], ['INFO', 'CRM: 12 customers set to blocked']] },
@@ -941,6 +1264,60 @@ resource euLabel 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules@202
       { title: 'Azure portal: namespace', text: 'Pricing tier: Standard\nMax message size: 256 KB' },
       { title: 'Sizes of orders sent last week', text: 'under 10 KB: 41,200\n10 KB to 256 KB: 380\nover 256 KB: 64 (all refused)' },
     ],
+    guide: {
+      plain: {
+        happened: 'Wholesale orders are never sent. 64 orders have not reached the warehouse since Monday.',
+        why: 'Service Bus on the Standard tier refuses any message over 256 KB. A wholesale order of 2,000 lines is about 300 KB, and trying again does not make it smaller.',
+        goal: 'Find the limit, then change the flow file so the big order goes to storage and the queue only carries a small message that points to it.',
+      },
+      terms: [
+        ['Message size limit', 'The largest message a queue accepts. On the Standard tier it is 256 KB.'],
+        ['Standard tier', 'The price level of the namespace. It sets the size limits.'],
+        ['Claim check', 'A pattern: store the large data somewhere else and send only a small note that says where it is.'],
+        ['Message body', 'The content of a message. Here it is the whole order as JSON.'],
+        ['Blob storage', 'Azure storage for files of any size. It has no 256 KB limit.'],
+      ],
+      tools: [
+        { id: 'log', title: 'Log of fulfilment-sb-publisher', relevant: true, text: 'INFO  order PW-71102, 2,000 lines, 312450 bytes, send started\nERROR MessageSizeExceededException: size 312450 exceeds the limit 262144\nERROR the same error on all 5 retries', says: 'The message is 312450 bytes and the limit is 262144. The size is the problem, not the content.' },
+        { id: 'ns', title: 'Azure portal: namespace overview', relevant: true, text: 'Namespace brightmart-sb\nPricing tier    Standard\nMax message size 256 KB', says: 'A Standard namespace refuses every message over 256 KB.' },
+        { id: 'sizes', title: 'Order sizes of last week', relevant: true, text: 'Under 10 KB             41,200 orders\n10 KB to 256 KB            380 orders\nOver 256 KB                 64 orders, all refused', says: 'Only the 64 largest orders fail. Smaller orders go through, so the size alone decides.' },
+        { id: 'queue', title: 'Queue fulfilment: properties', relevant: false, text: 'Max queue size 5 GB\nSize used 12 MB\nActive messages 0', says: 'The queue is almost empty. Its total size is not the limit that was hit.' },
+        { id: 'worker', title: 'Runtime Manager: fulfilment-sb-publisher', relevant: false, text: 'Worker size 0.2 vCore\nCPU 19%   Memory 51%\nRestarts today 0', says: 'The worker is healthy. This is not a size problem of the worker.' },
+        { id: 'access', title: 'Service Bus: shared access policy of the app', relevant: false, text: 'Policy fulfilment-app   Rights: Send\nAuthorization failures today 0', says: 'The app is allowed to send. This is not an access problem.' },
+      ],
+      edit: {
+        hints: [
+          'The queue is not full. One single message is too big. Look at what the flow puts in the body of the message.',
+          'Keep the order out of the message. Save it first, then send a small message that says where it is saved.',
+          'Add a set-variable for claimPath, an http:request PUT to Claims_Storage, and make the body hold only orderId and claim.',
+        ],
+        template: `<flow name="fulfilment-publishFlow">
+  <db:listener config-ref="Orders_DB" table="CONFIRMED_ORDERS"/>
+  <ee:transform doc:name="Order to JSON"/>
+  [[var|]]
+  [[put|]]
+  <azure-service-bus-messaging:send-message config-ref="Service_Bus"
+      destinationName="fulfilment">
+    <azure-service-bus-messaging:body>#[[[body|payload]]]</azure-service-bus-messaging:body>
+  </azure-service-bus-messaging:send-message>
+</flow>`,
+        pass: {
+          var: `<set-variable variableName="claimPath" value="#['claims/' ++ payload.orderId ++ '.json']"/>`,
+          put: '<http:request method="PUT" config-ref="Claims_Storage" path="#[vars.claimPath]"/>',
+          body: 'output application/json --- { orderId: vars.orderId, claim: vars.claimPath }',
+        },
+        fields: {
+          var: { accept: (v) => /^<set-variable\s+(?=[^>]*variableName=["']claimPath["'])(?=[^>]*value="#\['claims\/'\s*\+\+\s*payload\.orderId\s*\+\+\s*'\.json'\]")[^>]*\/>$/.test(v), note: 'The flow does not build a path for the stored order yet. Set claimPath to claims/ plus the order id plus .json.' },
+          put: { accept: (v) => /^<http:request\s+(?=[^>]*\bmethod=["']PUT["'])(?=[^>]*\bconfig-ref=["']Claims_Storage["'])(?=[^>]*\bpath=["']#\[vars\.claimPath\]["'])[^>]*\/>$/i.test(v), note: 'The order is never saved to storage. Add a PUT request to Claims_Storage with the claim path.' },
+          body: { accept: (v) => /^output\s+application\/json\s*---\s*\{(?=[^}]*\borderId\s*:\s*vars\.orderId)(?=[^}]*\bclaim\s*:\s*vars\.claimPath)(?![^}]*payload)[^{}]*\}$/.test(v), note: 'The body must be small: only the order id and the claim path. It must not hold the order itself.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'fulfilment-publishFlow: order PW-71180, 2,000 lines, 312450 bytes, send started'],
+          ['ERROR', 'fulfilment-publishFlow: MessageSizeExceededException, order PW-71180, the body still holds the whole order'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Send the 64 wholesale orders to the warehouse as a file and key them in by hand tonight', ok: true, note: 'The 64 orders reach the warehouse. The next wholesale order over 256 KB fails on the send again.', log: [['INFO', 'Brightmart: 64 wholesale orders sent to the warehouse as a file'], ['INFO', 'warehouse-manual: orders being keyed in']] },
@@ -1084,6 +1461,56 @@ resource euLabel 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules@202
       { title: 'Azure portal: queue returns', text: 'Active messages: 0\nDead-lettered messages: 0\nMessage time to live: 1 hour\nDead lettering on message expiration: Disabled' },
       { title: 'infra/servicebus.bicep (returns)', text: 'defaultMessageTimeToLive: \'PT1H\'\ndeadLetteringOnMessageExpiration: false' },
     ],
+    guide: {
+      plain: {
+        happened: '830 return requests never arrived. The queue is empty and so is the dead letter queue.',
+        why: 'The queue keeps a message for only 1 hour and then deletes it. The consumer was stopped for 5 hours, and the option to keep expired messages was off, so nothing was kept.',
+        goal: 'Find the two settings that deleted the messages, then change the file so messages live for days and any that still expire go to the dead letter queue.',
+      },
+      terms: [
+        ['Time to live', 'How long a message may wait in the queue before it expires. Here it is 1 hour.'],
+        ['Expire', 'A message runs out of time to live. Service Bus then deletes it or moves it, depending on a setting.'],
+        ['Dead lettering on expiration', 'A queue setting. When it is on, an expired message goes to the dead letter queue instead of being deleted.'],
+        ['Dead letter queue', 'A side queue that keeps messages that could not be delivered, so a person can read and resend them.'],
+        ['Duration format', 'A way to write a time: PT1H is 1 hour and P14D is 14 days.'],
+      ],
+      tools: [
+        { id: 'queue', title: 'Azure portal: queue returns, overview', relevant: true, text: 'Queue returns\nMessage time to live                  1 hour\nDead lettering on message expiration  Disabled\nActive messages 0   Dead-letter messages 0', says: 'Messages live for 1 hour and are deleted without a trace when they expire. The dead letter queue is empty because that option is off.' },
+        { id: 'deploy', title: 'Runtime Manager: deploy history of returns-sb-consumer', relevant: true, text: 'Yesterday 21:35   deploy started, app stopped\nYesterday 21:41   deploy failed, app stays stopped\nToday 02:35       app started again by hand', says: 'The consumer was stopped for about 5 hours, which is far longer than the 1 hour life of the messages.' },
+        { id: 'bicep', title: 'infra/servicebus.bicep: the returns queue', relevant: true, text: 'defaultMessageTimeToLive              PT1H\ndeadLetteringOnMessageExpiration      false', says: 'The template confirms both settings, so a redeploy of the queue keeps them.' },
+        { id: 'refund', title: 'Refund API: /payments/refunds', relevant: false, text: 'Status up\nRequests last night 0\nErrors 0', says: 'The refund API is healthy and got no requests. The returns never reached it.' },
+        { id: 'access', title: 'Service Bus: shared access policy of the app', relevant: false, text: 'Policy returns-app   Rights: Listen, Send\nAuthorization failures today 0', says: 'The app can read and send. This is not an access problem.' },
+        { id: 'net', title: 'Network: link to the namespace', relevant: false, text: 'Link state attached\nDisconnects in the last 24 hours 0\nLatency 12 ms', says: 'The connection is stable. The messages did not get lost on the way.' },
+      ],
+      edit: {
+        hints: [
+          'Two settings of the queue decide how long a message lives and what happens when its time runs out.',
+          'The time to live must be longer than the longest stop you accept: days, not hours. And a message that still expires should be kept, not deleted.',
+          'Set defaultMessageTimeToLive to P14D and deadLetteringOnMessageExpiration to true.',
+        ],
+        template: `resource returnsQueue 'Microsoft.ServiceBus/namespaces/queues@2022-10-01-preview' = {
+  parent: sbNamespace
+  name: 'returns'
+  properties: {
+    lockDuration: 'PT1M'
+    maxDeliveryCount: [[max|10]]
+    defaultMessageTimeToLive: '[[ttl|PT1H]]'
+    deadLetteringOnMessageExpiration: [[dl|false]]
+  }
+}`,
+        pass: { ttl: 'P14D', dl: 'true' },
+        fields: {
+          ttl: { accept: (v) => /^P(?:[2-9]|[12]\d|30)D$/i.test(v.replace(/^['"]|['"]$/g, '')), note: 'The time to live is too short for a long stop, or it is not a valid time. Use days, for example P14D.' },
+          dl: { accept: (v) => /^true$/i.test(v), note: 'Expired messages are still deleted with no trace. They should be moved to the dead letter queue.' },
+          max: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 3 && Number(v) <= 100, note: 'Keep maxDeliveryCount between 3 and 100. It is not the cause here, so it should stay as it is.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'returns-sb-consumer stopped for 5 hours during a deploy, 830 messages waiting'],
+          ['WARN', 'Service Bus: message RT-81245 older than the time to live removed from returns, nothing kept in the dead letter queue'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Read the return requests of last night from the shop table and send them to the queue again', ok: true, note: 'The 830 returns are sent again and the refunds start. The next long stop expires the new messages in the same way.', log: [['INFO', 'returns-replay: 830 return requests found in the shop table'], ['INFO', 'returns-replay: 830 messages sent to returns']] },
@@ -1239,6 +1666,72 @@ resource euLabel 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules@202
       { title: 'Dead letter message of order PW-61022', text: 'DeadLetterReason: MaxDeliveryCountExceeded\napplicationProperties.resubmitCount: (not set)\nenqueued 6 days ago, resubmitted 41 times' },
       { title: 'ERP error log, last 24 hours', text: 'HTTP 400 unknown product code GX-4410: 34,100 lines\nHTTP 400 any other reason: 120 lines' },
     ],
+    guide: {
+      plain: {
+        happened: 'The same 38 orders fail again and again. The ERP error log grows by thousands of lines every day.',
+        why: 'A bad order fails 10 times and goes to the dead letter queue. The flow sends it back to the main queue and it fails 10 times again. Nothing counts the rounds or stops them.',
+        goal: 'Find why the loop never ends, then change the flow file so an order is sent back at most 3 times and is then parked with a ticket.',
+      },
+      terms: [
+        ['Dead letter queue', 'A side queue where Service Bus puts a message that keeps failing.'],
+        ['Resubmit', 'Sending a dead letter back to the main queue to try again.'],
+        ['Application property', 'An extra named value attached to a message, such as a counter. It travels with the message.'],
+        ['Parked', 'Saved in a table for a person to fix. It is neither lost nor tried again.'],
+        ['Loop', 'The same steps repeated with no end, because nothing decides to stop.'],
+      ],
+      tools: [
+        { id: 'dead', title: 'Service Bus Explorer: dead letter of order PW-61022', relevant: true, text: 'DeadLetterReason    MaxDeliveryCountExceeded\nresubmitCount       (not set)\nFirst enqueued      6 days ago\nSent back by orders-dlqFlow   41 times', says: 'This order was sent back 41 times, and nothing on the message counts the rounds.' },
+        { id: 'erp', title: 'ERP error log, last 24 hours', relevant: true, text: 'HTTP 400 unknown product code GX-4410    34,100 lines\nHTTP 400 any other reason                   120 lines', says: 'Almost every error comes from one product code that does not exist. The order itself is bad, so every try fails.' },
+        { id: 'flow', title: 'orders-dlq.xml: the flow orders-dlqFlow', relevant: true, text: 'message-listener   orders/$DeadLetterQueue\nsend-message       queue orders (always)\ncomplete-message\n(no choice, no counter, no park step)', says: 'The flow sends every dead letter back and never decides to stop.' },
+        { id: 'queue', title: 'Queue orders: properties', relevant: false, text: 'Max delivery count 10\nLock duration 1 minute\nActive messages 22', says: 'The queue behaves as set: 10 tries and then the dead letter queue. That is normal.' },
+        { id: 'worker', title: 'Runtime Manager: orders-sb-consumer', relevant: false, text: 'Status Running\nCPU 9%   Memory 44%\nRestarts today 0', says: 'The worker is healthy. This is not a size problem.' },
+        { id: 'access', title: 'Service Bus: shared access policy of the app', relevant: false, text: 'Policy orders-app   Rights: Listen, Send\nAuthorization failures today 0', says: 'The app can read and send. This is not an access problem.' },
+      ],
+      edit: {
+        hints: [
+          'Look at the dead letter message: nothing on it says how often it was sent back. Without a counter the flow cannot stop.',
+          'Read a counter from the message and send the order back only while it is below 3, adding 1 each time. At 3, insert the order into PARKED_ORDERS and open a ticket.',
+          'Fill the boxes from top to bottom: tries, the choice with its when, the properties line, then the three boxes of the park branch. In XML the less than sign is written &lt;.',
+        ],
+        template: `<flow name="orders-dlqFlow">
+  <azure-service-bus-messaging:message-listener config-ref="Service_Bus"
+      ackMode="MANUAL" destinationName="orders/$DeadLetterQueue"/>
+  [[tries|]]
+  [[when|]]
+  <azure-service-bus-messaging:send-message config-ref="Service_Bus"
+      destinationName="orders">
+    <azure-service-bus-messaging:body>#[payload]</azure-service-bus-messaging:body>
+    [[props|]]
+  </azure-service-bus-messaging:send-message>
+  [[park1|]]
+  [[park2|]]
+  [[park3|]]
+  <azure-service-bus-messaging:complete-message config-ref="Service_Bus"
+      lockToken="#[attributes.lockToken]"/>
+</flow>`,
+        pass: {
+          tries: '<set-variable variableName="tries" value="#[(attributes.applicationProperties.resubmitCount default 0) as Number]"/>',
+          when: '<choice> <when expression="#[vars.tries &lt; 3]">',
+          props: '<azure-service-bus-messaging:properties>#[{ resubmitCount: vars.tries + 1 }]</azure-service-bus-messaging:properties>',
+          park1: '</when> <otherwise> <db:insert config-ref="Ops_DB"> <db:sql>INSERT INTO PARKED_ORDERS (order_id, reason, body) VALUES (:id, :reason, :body)</db:sql>',
+          park2: '<db:input-parameters>#[{ id: payload.orderId, reason: attributes.deadLetterReason, body: write(payload, \'application/json\') }]</db:input-parameters> </db:insert>',
+          park3: '<flow-ref name="open-support-ticket"/> </otherwise> </choice>',
+        },
+        fields: {
+          tries: { accept: (v) => /^<set-variable\s+(?=[^>]*variableName=["']tries["'])(?=[^>]*value="#\[\(?attributes\.applicationProperties\.resubmitCount\s+default\s+0\)?\s+as\s+Number\]")[^>]*\/>$/.test(v), note: 'The flow does not read the counter from the message yet. Read resubmitCount, with 0 as the default, into the variable tries.' },
+          when: { accept: (v) => /^<choice>\s*<when\s+expression="#\[vars\.tries\s*(?:&lt;\s*[2-5]|&lt;=\s*[1-4])\]">$/.test(v), note: 'The choice must send the order back only below the limit. Use vars.tries &lt; 3, with &lt; for the less than sign.' },
+          props: { accept: (v) => /^<azure-service-bus-messaging:properties>\s*#\[\{\s*resubmitCount\s*:\s*vars\.tries\s*\+\s*1\s*\}\]\s*<\/azure-service-bus-messaging:properties>$/.test(v), note: 'The resent message must carry the counter plus 1, or the count never grows and the loop stays.' },
+          park1: { accept: (v) => /^<\/when>\s*<otherwise>\s*<db:insert\s+config-ref=["']Ops_DB["']\s*>\s*<db:sql>\s*INSERT\s+INTO\s+PARKED_ORDERS\s*\(\s*order_id\s*,\s*reason\s*,\s*body\s*\)\s*VALUES\s*\(\s*:id\s*,\s*:reason\s*,\s*:body\s*\)\s*<\/db:sql>$/i.test(v), note: 'At the limit the order must be inserted into PARKED_ORDERS in an otherwise branch, in place of being sent back.' },
+          park2: { accept: (v) => /^<db:input-parameters>\s*#\[\{(?=[^}]*\bid\s*:\s*payload\.orderId)(?=[^}]*\breason\s*:\s*attributes\.deadLetterReason)(?=[^}]*\bbody\s*:\s*write\()[^}]*\}\]\s*<\/db:input-parameters>\s*<\/db:insert>$/.test(v), note: 'The insert needs the id, the dead letter reason and the body as parameters, and it must be closed.' },
+          park3: { accept: (v) => /^<flow-ref\s+name=["']open-support-ticket["']\s*\/>\s*<\/otherwise>\s*<\/choice>$/.test(v), note: 'A parked order must open a ticket, or nobody learns about it. Call open-support-ticket and close the choice.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'orders-sbFlow: HTTP:BAD_REQUEST unknown product code GX-4410, order PW-61022 moved to the dead letter queue again'],
+          ['WARN', 'orders-dlqFlow: order PW-61022 sent back to orders, resubmit 43, nothing stops the loop yet'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Stop orders-dlqFlow and move the 38 orders to the parked table by hand', ok: true, note: 'The loop stops and the ERP log goes quiet. Nothing resubmits dead letters while the flow is stopped, so the next bad order stays in the dead letter queue unseen, and a restart brings the loop back.', log: [['INFO', 'orders-dlqFlow stopped'], ['INFO', 'ops: 38 orders moved to PARKED_ORDERS']] },
@@ -1409,6 +1902,56 @@ resource euLabel 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules@202
       { title: 'The connection in orders-sb.xml', text: '<azure-service-bus-messaging:connection\n    connectionString="${sb.connectionString}"/>\n<!-- no reconnection element -->' },
       { title: 'Runtime Manager', text: 'Application status: Running\nWorker CPU: 1%\nLast log line: 02:10:07' },
     ],
+    guide: {
+      plain: {
+        happened: 'The app says it is running, but it reads no orders. 4,200 orders waited in the queue all night.',
+        why: 'A firewall closed the idle connection to Service Bus at 02:10. The app logged one error and never opened a new connection, because the connection has no instruction to reconnect.',
+        goal: 'Find the missing setting, then change the connection in the file so it reconnects by itself for as long as it takes.',
+      },
+      terms: [
+        ['AMQP link', 'The open connection between the app and Service Bus that carries the messages.'],
+        ['Idle timeout', 'A connection that carries nothing for a while is closed. Here the firewall closed it after 10 minutes.'],
+        ['Firewall', 'A network guard between the app and Service Bus. It can cut connections that look unused.'],
+        ['Reconnection strategy', 'A setting that tells a connector to try again after the connection drops.'],
+        ['Reconnect forever', 'A strategy that never gives up and tries again at a fixed interval.'],
+      ],
+      tools: [
+        { id: 'queue', title: 'Azure portal: queue orders, metrics', relevant: true, text: 'Active messages    4,213 and growing since 02:10\nIncoming           61 per minute\nOutgoing           0 per minute since 02:10', says: 'Orders keep arriving but nothing leaves the queue since 02:10. Nobody is reading.' },
+        { id: 'rm', title: 'Runtime Manager: orders-sb-consumer', relevant: true, text: 'Status Running\nWorker CPU 1%\nLast log line 02:10:07 AmqpException link force detached\nRestarts today 0', says: 'The app looks green but has written nothing since 02:10. It is running and doing nothing.' },
+        { id: 'xml', title: 'orders-sb.xml: the Service Bus connection', relevant: true, text: 'connection   connectionString ${sb.connectionString}\n(no reconnection element)', says: 'The connection has no reconnection strategy, so it never opens a new link after a drop.' },
+        { id: 'erp', title: 'ERP: POST /erp/orders', relevant: false, text: 'Status up\nRequests since 02:10 0\nErrors 0', says: 'The ERP is healthy and gets no requests. The app calls it only after it reads an order.' },
+        { id: 'access', title: 'Service Bus: shared access policy of the app', relevant: false, text: 'Policy orders-app   Rights: Listen, Send\nAuthorization failures today 0', says: 'The key is valid and the rights are right. This is not an access problem.' },
+        { id: 'dlq', title: 'Queue orders: dead letter queue', relevant: false, text: 'Dead-letter messages 0\nActive messages 4,213', says: 'No order failed. They are waiting, not rejected.' },
+      ],
+      edit: {
+        hints: [
+          'The app stays Running while the link is gone. Compare the connection in the file with what a connection needs after a drop.',
+          'The Service Bus connection can hold a reconnection element. A strategy that never gives up also covers long outages.',
+          'Close the connection tag with > in place of />, add reconnect-forever with frequency 5000 inside a reconnection element, then close the connection.',
+        ],
+        template: `<azure-service-bus-messaging:config name="Service_Bus">
+  <azure-service-bus-messaging:connection
+      connectionString="\${sb.connectionString}"[[end|/>]]
+  [[strat|]]
+  [[close|]]
+</azure-service-bus-messaging:config>`,
+        pass: {
+          end: '>',
+          strat: '<reconnection> <reconnect-forever frequency="5000"/> </reconnection>',
+          close: '</azure-service-bus-messaging:connection>',
+        },
+        fields: {
+          end: { accept: (v) => /^>$/.test(v), note: 'The connection tag is still closed at once, so there is no room for a reconnection strategy inside it.' },
+          strat: { accept: (v) => { const m = /^<reconnection>\s*<reconnect-forever\s+frequency="(\d+)"\s*\/>\s*<\/reconnection>$/.exec(v); return Boolean(m) && Number(m[1]) >= 1000 && Number(m[1]) <= 60000 }, note: 'The connection needs a reconnect-forever strategy with a frequency between 1,000 and 60,000 milliseconds. A strategy with a count gives up.' },
+          close: { accept: (v) => /^<\/azure-service-bus-messaging:connection>$/.test(v), note: 'The connection tag is not closed after the reconnection element.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'orders-sbFlow: AmqpException link force detached, IdleTimerExpired'],
+          ['WARN', 'orders-sbFlow: listener has received 0 messages for 30 minutes, no new link opened'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Restart orders-sb-consumer so the listener opens a new link', ok: true, note: 'The listener reads again and the backlog drains. The next dropped link detaches it in the same way.', log: [['INFO', 'Runtime Manager: orders-sb-consumer restarted'], ['INFO', 'orders-sbFlow: listener started, reading orders']] },
@@ -1548,6 +2091,60 @@ resource euLabel 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules@202
       { title: 'Test run (150 rows) and production run (3,000 rows)', text: 'test: 150 messages, 180 KB, sent\nprod: 3,000 messages, 3.6 MB, refused' },
       { title: 'Azure portal: namespace', text: 'Pricing tier: Standard\nMax message and batch size: 256 KB' },
     ],
+    guide: {
+      plain: {
+        happened: 'The nightly price update sends nothing. 212 stores open with old prices.',
+        why: 'The flow sends all 3,000 price changes in one batch of about 3.6 MB. Service Bus on the Standard tier accepts at most 256 KB for one batch, and it refuses the whole batch at once.',
+        goal: 'Find the size limit, then change the flow file so the prices go out in small groups that each fit under it.',
+      },
+      terms: [
+        ['Batch', 'Many messages sent together in one call to Service Bus.'],
+        ['Batch size limit', 'The largest total size of one call. On the Standard tier it is 256 KB.'],
+        ['For Each batch size', 'A For Each setting that hands the rows on in groups of a chosen size, one group at a time.'],
+        ['Standard tier', 'The price level of the namespace. It sets the size limits.'],
+        ['Group', 'A small part of the rows sent in one call. A group of 100 rows is about 120 KB here.'],
+      ],
+      tools: [
+        { id: 'runs', title: 'Runs of the nightly flow: test and production', relevant: true, text: 'Test environment   150 price changes     about 180 KB   sent\nProduction         3,000 price changes   about 3.6 MB   refused', says: 'The test batch was under the limit and the production batch is far over it. The number of rows is what changed.' },
+        { id: 'log', title: 'Log of prices-sb-publisher', relevant: true, text: 'INFO  3000 price changes read, sending one batch\nERROR MessageSizeExceededException: batch of 3,640,100 bytes exceeds 262144 bytes\n(no message of the batch was stored)', says: 'The whole batch is refused as one piece. Not a single price went out.' },
+        { id: 'ns', title: 'Azure portal: namespace overview', relevant: true, text: 'Namespace brightmart-sb\nPricing tier Standard\nMax message and batch size 256 KB', says: 'A Standard namespace refuses any call larger than 256 KB.' },
+        { id: 'db', title: 'Database: PRICE_CHANGES', relevant: false, text: 'Rows with sent = 0   3,000\nQuery time 220 ms', says: 'The query returns the right 3,000 rows and is fast. The data is fine.' },
+        { id: 'store', title: 'Store system: price import', relevant: false, text: 'Status up\nImports waiting 0\nErrors 0', says: 'The store system is healthy and waits for prices. It received none.' },
+        { id: 'access', title: 'Service Bus: shared access policy of the app', relevant: false, text: 'Policy prices-app   Rights: Send\nAuthorization failures today 0', says: 'The app is allowed to send. This is not an access problem.' },
+      ],
+      edit: {
+        hints: [
+          'Compare the size of the test run with the size of the production run. The limit is about the bytes of one call, not about the number of rows.',
+          '3,000 rows are 3.6 MB, so one row is about 1.2 KB. Pick a group size whose total stays well under 256 KB.',
+          'Put the send inside a foreach with batchSize 100. That is about 120 KB per group.',
+        ],
+        template: `<flow name="prices-publishFlow">
+  <scheduler>
+    <scheduling-strategy><cron expression="0 0 1 * * ?"/></scheduling-strategy>
+  </scheduler>
+  <db:select config-ref="Prices_DB">
+    <db:sql>SELECT sku, price, valid_from FROM PRICE_CHANGES WHERE sent = 0</db:sql>
+  </db:select>
+  [[open|]]
+  <azure-service-bus-messaging:send-message-batch config-ref="Service_Bus"
+      destinationName="[[dest|prices]]">
+    <azure-service-bus-messaging:body>#[payload]</azure-service-bus-messaging:body>
+  </azure-service-bus-messaging:send-message-batch>
+  [[close|]]
+</flow>`,
+        pass: { open: '<foreach batchSize="100">', close: '</foreach>' },
+        fields: {
+          open: { accept: (v) => { const m = /^<foreach\s+batchSize=["'](\d+)["']\s*>$/.exec(v); return Boolean(m) && Number(m[1]) >= 1 && Number(m[1]) <= 200 }, note: 'The send is not cut into groups, or the groups are still too big. Use a foreach batchSize of at most 200 rows, about 240 KB.' },
+          close: { accept: (v) => /^<\/foreach>$/.test(v), note: 'The foreach is not closed after the send.' },
+          dest: { accept: (v) => /^prices$/.test(v), note: 'The queue name must stay prices. It is not the cause here.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'prices-publishFlow: 3000 price changes read, groups of 1000'],
+          ['ERROR', 'prices-publishFlow: MessageSizeExceededException, group of 1000 messages, about 1.2 MB, limit 262144'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Send the price file to the store system by hand before the stores open', ok: true, note: 'The stores open with the right prices. Tomorrow night the batch is too big again.', log: [['INFO', 'Brightmart: price file for 3,000 items loaded by hand'], ['INFO', 'Stores: 212 stores updated']] },
@@ -1717,6 +2314,74 @@ resource euLabel 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules@202
       { title: 'Azure portal: queue payments', text: 'Active messages: 0\nDeferred messages: 310\nDead-lettered messages: 0' },
       { title: 'Bank reconciliation', text: 'Bank lines today: 5,980\nLedger entries today: 5,670\nUnmatched: 310' },
     ],
+    guide: {
+      plain: {
+        happened: 'The queue shows 0 active messages, yet 310 payments are not in the ledger.',
+        why: 'When a payment arrives before its order, the app defers it. A deferred message is not delivered again by a listener. It can only be asked for by its sequence number, and the app never saved that number.',
+        goal: 'Find where the 310 payments are, then change the file so the number is saved when a message is deferred and a second flow asks for each deferred message later.',
+      },
+      terms: [
+        ['Defer', 'Put a message aside in the queue so the next ones can go on. A deferred message is not handed out again by itself.'],
+        ['Sequence number', 'A number Service Bus gives to each message. It is the only key to get a deferred message back.'],
+        ['Active and deferred', 'Active messages are ready for a listener. Deferred messages stay in the queue but are hidden from listeners.'],
+        ['Scheduler', 'A flow trigger that starts the flow again and again at a fixed time interval.'],
+        ['Receive deferred', 'The operation that fetches one deferred message by its sequence number.'],
+      ],
+      tools: [
+        { id: 'queue', title: 'Azure portal: queue payments, message counts', relevant: true, text: 'Queue payments\nActive messages        0\nDeferred messages     310\nDead-letter messages    0', says: 'The listener sees an empty queue, but 310 messages are deferred. They are still there, waiting for someone to ask for them.' },
+        { id: 'bank', title: 'Reconciliation report of today', relevant: true, text: 'Payments in the bank file    5,980\nPayments in the ledger       5,670\nDifference                     310', says: 'The difference of 310 equals the number of deferred messages.' },
+        { id: 'xml', title: 'payments-sb.xml: the branch that defers', relevant: true, text: 'when isEmpty(vars.order)\n  defer-message  lockToken\n(no insert, no variable and no other flow keeps the sequence number)', says: 'The sequence number is the only key to a deferred message, and the app never saves it.' },
+        { id: 'ledger', title: 'Database: LEDGER_ORDERS', relevant: false, text: 'Rows added today 6,300\nAverage insert 38 ms\nErrors 0', says: 'The ledger database is healthy. The payments never reached it, they are waiting in the queue.' },
+        { id: 'worker', title: 'Runtime Manager: payments-sb-consumer', relevant: false, text: 'Status Running\nCPU 16%   Memory 47%\nRestarts today 0', says: 'The app is healthy and reads every active message. This is not a size problem.' },
+        { id: 'access', title: 'Service Bus: shared access policy of the app', relevant: false, text: 'Policy payments-app   Rights: Listen, Send\nAuthorization failures today 0', says: 'The app can read and send. This is not an access problem.' },
+      ],
+      edit: {
+        hints: [
+          'A deferred message does not show for a listener, so the app has to ask for it by its sequence number. Check what the app does with that number now.',
+          'Two changes: save the sequence number in a table when you defer, and add a flow that reads the table and receives each message by its number.',
+          'The first two boxes save the number before the defer. The other four build payments-deferredFlow, which runs every 2 minutes.',
+        ],
+        template: `<choice>
+  <when expression="#[isEmpty(vars.order)]">
+    [[ins|]]
+    [[par|]]
+    <azure-service-bus-messaging:defer-message config-ref="Service_Bus"
+        lockToken="#[attributes.lockToken]"/>
+  </when>
+  <otherwise>
+    <db:insert config-ref="Ledger_DB">...</db:insert>
+    <azure-service-bus-messaging:complete-message config-ref="Service_Bus"
+        lockToken="#[attributes.lockToken]"/>
+  </otherwise>
+</choice>
+
+[[f1|]]
+[[f2|]]
+[[f3|]]
+[[f4|]]`,
+        pass: {
+          ins: '<db:insert config-ref="Ops_DB"> <db:sql>INSERT INTO DEFERRED_PAYMENTS (sequence_number, order_id, deferred_at) VALUES (:seq, :orderId, SYSDATETIME())</db:sql>',
+          par: '<db:input-parameters>#[{ seq: attributes.sequenceNumber, orderId: payload.orderId }]</db:input-parameters> </db:insert>',
+          f1: '<flow name="payments-deferredFlow"> <scheduler> <scheduling-strategy><fixed-frequency frequency="2" timeUnit="MINUTES"/></scheduling-strategy> </scheduler>',
+          f2: '<db:select config-ref="Ops_DB"> <db:sql>SELECT sequence_number FROM DEFERRED_PAYMENTS ORDER BY deferred_at</db:sql> </db:select>',
+          f3: '<foreach> <azure-service-bus-messaging:receive-deferred-message config-ref="Service_Bus" destinationName="payments" sequenceNumber="#[payload.sequence_number]"/>',
+          f4: '<flow-ref name="post-payment-when-order-exists"/> </foreach> </flow>',
+        },
+        fields: {
+          ins: { accept: (v) => /^<db:insert\s+config-ref=["']Ops_DB["']\s*>\s*<db:sql>\s*INSERT\s+INTO\s+DEFERRED_PAYMENTS\s*\(\s*sequence_number\s*,\s*order_id\s*,\s*deferred_at\s*\)\s*VALUES\s*\(\s*:seq\s*,\s*:orderId\s*,\s*SYSDATETIME\(\)\s*\)\s*<\/db:sql>$/i.test(v), note: 'The sequence number is not saved yet. Insert it with the order id into DEFERRED_PAYMENTS before the defer.' },
+          par: { accept: (v) => /^<db:input-parameters>\s*#\[\{(?=[^}]*\bseq\s*:\s*attributes\.sequenceNumber)(?=[^}]*\borderId\s*:\s*payload\.orderId)[^}]*\}\]\s*<\/db:input-parameters>\s*<\/db:insert>$/.test(v), note: 'The insert must take the sequence number from attributes.sequenceNumber and the order id from the payload, and it must be closed.' },
+          f1: { accept: (v) => { const m = /^<flow\s+name=["']payments-deferredFlow["']\s*>\s*<scheduler>\s*<scheduling-strategy>\s*<fixed-frequency\s+frequency="(\d+)"\s+timeUnit="MINUTES"\s*\/>\s*<\/scheduling-strategy>\s*<\/scheduler>$/.exec(v); return Boolean(m) && Number(m[1]) >= 1 && Number(m[1]) <= 10 }, note: 'The second flow does not exist yet. It needs a scheduler that runs every few minutes, in MINUTES.' },
+          f2: { accept: (v) => /^<db:select\s+config-ref=["']Ops_DB["']\s*>\s*<db:sql>\s*SELECT\s+sequence_number\s+FROM\s+DEFERRED_PAYMENTS(?:\s+ORDER\s+BY\s+deferred_at)?\s*<\/db:sql>\s*<\/db:select>$/i.test(v), note: 'The flow must read the saved sequence numbers from DEFERRED_PAYMENTS.' },
+          f3: { accept: (v) => /^<foreach>\s*<azure-service-bus-messaging:receive-deferred-message\b(?=[^>]*\bconfig-ref=["']Service_Bus["'])(?=[^>]*\bdestinationName=["']payments["'])(?=[^>]*\bsequenceNumber="#\[payload\.sequence_number\]")[^>]*\/>$/.test(v), note: 'For each saved row the flow must receive the deferred message of the queue payments by its sequence number.' },
+          f4: { accept: (v) => /^<flow-ref\s+name=["']post-payment-when-order-exists["']\s*\/>\s*<\/foreach>\s*<\/flow>$/.test(v), note: 'After the receive the flow must post the payment, and the foreach and the flow must be closed.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'payments-sbFlow: order PW-70522 not in the ledger yet, payment PY-90114 deferred, sequence number not stored'],
+          ['WARN', 'Service Bus: 312 deferred messages in payments, no flow receives them'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Receive the 310 deferred messages by sequence number with Service Bus Explorer and send them to payments again', ok: true, note: 'The payments are posted and the ledger matches the bank. The next deferred message is forgotten in the same way.', log: [['INFO', 'Service Bus Explorer: 310 deferred messages received by sequence number'], ['INFO', 'Service Bus Explorer: 310 messages sent to payments']] },
@@ -1890,6 +2555,48 @@ resource euLabel 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules@202
       { title: 'One dead letter', text: 'DeadLetterReason: MaxDeliveryCountExceeded\nDeliveryCount: 10\nOrder body: valid, creates in the ERP in 2 s when tried by hand' },
       { title: 'Test environment', text: 'Orders per burst: 20\nPrefetch buffer drains in 10 s, inside the 30 s lock' },
     ],
+    guide: {
+      plain: {
+        happened: 'Orders that take only 2 seconds still end up in the dead letter queue after 10 deliveries. 900 orders are there.',
+        why: 'The listener grabs up to 1000 messages in advance, and Service Bus starts the 30 second lock of each one at once. With 4 calls of 2 seconds each, most messages wait longer than 30 seconds in the buffer, so their lock ends before the flow reaches them.',
+        goal: 'Find the setting that makes the buffer too big, then change the listener so each message starts while its lock is still valid.',
+      },
+      terms: [
+        ['Prefetch', 'The listener fetches messages ahead of time into a buffer, so they are ready when a call is free.'],
+        ['Buffer', 'The waiting room in the app for the prefetched messages. Their locks already run while they wait.'],
+        ['Lock', 'Service Bus hides a message for a set time while one app works on it. Here it is 30 seconds.'],
+        ['Concurrent calls', 'How many messages the app works on at the same time. Here it is 4.'],
+        ['Delivery count', 'How many times a message was handed out. At 10 it is moved to the dead letter queue.'],
+      ],
+      tools: [
+        { id: 'xml', title: 'The listener in orders-sb.xml', relevant: true, text: 'message-listener   destinationName orders\n  ackMode MANUAL\n  prefetchCount 1000\n  maxConcurrentCalls 4', says: 'The buffer takes up to 1000 messages while only 4 are worked on at a time.' },
+        { id: 'dead', title: 'Service Bus Explorer: one dead letter', relevant: true, text: 'DeadLetterReason MaxDeliveryCountExceeded\nDeliveryCount 10\nBody valid, creates in the ERP in 2 s when tried by hand', says: 'The order itself is fine. It was handed out 10 times and was never worked on while its lock was valid.' },
+        { id: 'envs', title: 'Test environment and production compared', relevant: true, text: 'Test         20 orders per burst     buffer drains in 10 s, inside the 30 s lock\nProduction   6,000 orders each morning   buffer drains in about 250 s', says: 'A small burst drains inside the lock and a big one does not. That is why only production shows the problem.' },
+        { id: 'erp', title: 'ERP: POST /erp/orders', relevant: false, text: 'Status up\nAverage create 2.0 s\nErrors 0', says: 'The ERP is healthy and answers in 2 seconds. It is not the cause.' },
+        { id: 'worker', title: 'Runtime Manager: orders-sb-consumer', relevant: false, text: 'Status Running\nCPU 14%   Memory 46%\nRestarts today 0', says: 'The worker is healthy. This is not a size problem.' },
+        { id: 'access', title: 'Service Bus: shared access policy of the app', relevant: false, text: 'Policy orders-app   Rights: Listen, Send\nAuthorization failures today 0', says: 'The app can read and send. This is not an access problem.' },
+      ],
+      edit: {
+        hints: [
+          'Work out how long the last message in a buffer of 1000 waits when 4 calls take 2 seconds each. Compare that time to the 30 second lock.',
+          'The buffer should drain in a small part of the lock. Keep the prefetch count to a small multiple of the number of concurrent calls.',
+          'Set prefetchCount to 8, twice the number of concurrent calls. Leave maxConcurrentCalls at 4.',
+        ],
+        template: `<azure-service-bus-messaging:message-listener config-ref="Service_Bus"
+    ackMode="MANUAL" destinationName="orders"
+    prefetchCount="[[pre|1000]]" maxConcurrentCalls="[[calls|4]]"/>`,
+        pass: { pre: '8' },
+        fields: {
+          pre: { accept: (v) => /^\d+$/.test(v) && Number(v) <= 16, note: 'The buffer is still too big. At 2 seconds per order and 4 calls, more than about 16 waiting messages take too much of the 30 second lock.' },
+          calls: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 16, note: 'Keep maxConcurrentCalls between 1 and 16. More calls would overload the ERP.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'orders-sbFlow: prefetch buffer holds 1000 messages, 4 in work'],
+          ['WARN', 'orders-sbFlow: order PW-61877 lock expired in the buffer, deliveryCount 6'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Resubmit the 900 dead letters to orders during a quiet hour', ok: true, note: 'With only 900 messages the buffer drains inside the lock, so they are created. The next big morning burst dead letters the orders again.', log: [['INFO', 'Service Bus Explorer: 900 dead letters resubmitted to orders'], ['INFO', 'orders-sbFlow: 900 orders created and completed']] },

@@ -69,6 +69,56 @@ export default [
       { title: 'SELECT COUNT(*) FROM ORDERS_STG WHERE batch_date = \'2026-11-03\'', text: 'COUNT(*)\n--------\n    2860' },
       { title: 'The listener in orders-intake.xml', text: '<sftp:listener config-ref="Vendor_SFTP" directory="/upload"\n    moveToDirectory="/archive">\n  <scheduling-strategy><fixed-frequency frequency="30000"/></scheduling-strategy>\n  <sftp:matcher filenamePattern="*.csv"/>\n</sftp:listener>' },
     ],
+    guide: {
+      plain: {
+        happened: 'About 2,140 of 5,000 orders never arrived, and the flow shows no error.',
+        why: 'The vendor was still uploading the file when the app picked it up. The app read the part that was there, loaded it and moved the file away, so the rest of the upload had nowhere to go.',
+        goal: 'Find why the app reads a file before it is complete, then change the listener so it waits until the file stops growing.',
+      },
+      terms: [
+        ['Poll', 'The app looks in the folder on a timer. Here it looks every 30 seconds.'],
+        ['Partial file', 'A file that is still being uploaded, so only the first part of it exists.'],
+        ['Size check', 'The listener reads the size of the file twice, a few seconds apart, and waits if it grew.'],
+        ['Archive', 'The folder where the app moves a file after it has loaded it.'],
+        ['Staging table', 'A holding table in the database where loaded rows wait for the next step.'],
+      ],
+      tools: [
+        { id: 'vendor', title: 'Vendor SFTP server: the upload log', relevant: true, text: '01:58:02 upload of orders_20261103.csv started by 10.40.2.7\n01:58:30 23.1 MB received so far\n01:58:31 file moved out of /upload by 10.8.0.14\n01:58:32 upload failed: the file no longer exists', says: 'The file was moved away at 01:58:31, while the vendor was still writing it. The address 10.8.0.14 is the Mule worker.' },
+        { id: 'stg', title: 'Database: ORDERS_STG for 2026-11-03', relevant: true, text: 'Rows loaded for batch_date 2026-11-03: 2860\nRows Finance expects for that night: 5000\nMissing: 2140', says: 'The table holds only part of the night. The load itself worked, it was fed a half file.' },
+        { id: 'xml', title: 'The listener in orders-intake.xml', relevant: true, text: 'sftp:listener  directory="/upload"  moveToDirectory="/archive"\nscheduling     every 30000 ms\nsftp:matcher   filenamePattern="*.csv"\n(no size check, no file age check)', says: 'The listener takes any .csv it can see. Nothing makes it wait for a file that is still growing.' },
+        { id: 'rm', title: 'Runtime Manager: orders-sftp-intake', relevant: false, text: 'Status: Running\nRestarts in the last 24 hours: 0\nErrors in the last 24 hours: 0', says: 'The app is healthy and logs no error. This is why nobody saw the problem.' },
+        { id: 'net', title: 'Connection test from the worker', relevant: false, text: 'Connect to sftp.brightmart.example:22: ok, 38 ms\nLogin as svc-mule: ok\nList /upload: ok', says: 'The connection and the account work. This is not an access problem.' },
+        { id: 'db', title: 'Database server health', relevant: false, text: 'ORDERS_STG: no locks, no failed inserts\nBulk insert of 2860 rows: 4 s, committed', says: 'The database took every row it was given. The rows were missing before they reached it.' },
+      ],
+      edit: {
+        hints: [
+          'The listener does not know whether the upload is finished. It needs two checks before it reads a file.',
+          'One check goes on the listener tag, the other on the matcher. Keep moveToDirectory, you still need the copy in /archive.',
+          'Listener: timeBetweenSizeCheck="10" timeBetweenSizeCheckUnit="SECONDS". Matcher: notUpdatedInTheLast="60" timeUnit="SECONDS".',
+        ],
+        template: `<sftp:listener config-ref="Vendor_SFTP" directory="/upload"
+    [[attrs|moveToDirectory="/archive">]]
+  <scheduling-strategy>
+    <fixed-frequency frequency="[[freq|30000]]"/>
+  </scheduling-strategy>
+  [[matcher|<sftp:matcher filenamePattern="*.csv"/>]]
+</sftp:listener>`,
+        pass: {
+          attrs: 'moveToDirectory="/archive" timeBetweenSizeCheck="10" timeBetweenSizeCheckUnit="SECONDS">',
+          matcher: '<!-- the vendor writes orders.csv.tmp and renames it when done --> <sftp:matcher filenamePattern="*.csv" notUpdatedInTheLast="60" timeUnit="SECONDS"/>',
+        },
+        fields: {
+          attrs: { accept: (v) => { const n = v.match(/timeBetweenSizeCheck\s*=\s*["'](\d+)["']/i); const u = v.match(/timeBetweenSizeCheckUnit\s*=\s*["'](\w+)["']/i); if (!n || !u || !/moveToDirectory\s*=\s*["']\/archive["']/i.test(v) || !/>$/.test(v)) return false; const s = Number(n[1]) * ({ SECONDS: 1, MINUTES: 60 }[u[1].toUpperCase()] ?? 0); return s >= 5 && s <= 300 }, note: 'The listener still reads a file while it grows. Add a size check of at least 5 seconds with its unit, and keep moveToDirectory.' },
+          freq: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 5000 && Number(v) <= 3600000, note: 'The poll time must stay between 5 seconds and 1 hour.' },
+          matcher: { accept: (v) => { const n = v.match(/notUpdatedInTheLast\s*=\s*["'](\d+)["']/i); const u = v.match(/timeUnit\s*=\s*["'](\w+)["']/i); if (!n || !u || !/^(<!--.*-->\s*)?<sftp:matcher\b/i.test(v) || !/filenamePattern\s*=\s*["']\*\.csv["']/i.test(v) || !/\/>$/.test(v)) return false; return Number(n[1]) * ({ SECONDS: 1, MINUTES: 60 }[u[1].toUpperCase()] ?? 0) >= 30 }, note: 'The matcher still lets in a file that changed a moment ago. Add the file age check, 30 seconds or more, with its unit.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'orders-intakeFlow: new file /upload/orders_20261104.csv, size 12.4 MB'],
+          ['ERROR', 'orders-intakeFlow: orders_20261104.csv read while the upload was still running, 2,140 orders short again'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Ask Brightmart to upload the full file again, then copy it from /archive back to /upload once it is complete', ok: true, note: 'The complete file is loaded again. The insert must skip the 2,860 rows already in the table (MERGE on order_id), or you clean the batch first.', log: [['INFO', 'Vendor: orders_20261103.csv uploaded again, 40.2 MB, complete'], ['INFO', 'orders-intakeFlow: new file /upload/orders_20261103.csv, size 40.2 MB']] },
@@ -212,6 +262,60 @@ export default [
       { title: 'orders_0200.csv, row 318', text: 'order_id,sku,qty,price\nPW-77120,SKU-4471,2,12,50' },
       { title: 'The error handler in orders-intake.xml', text: '<error-handler>\n  <on-error-propagate type="ANY">\n    <logger level="ERROR" message="#[error.description]"/>\n  </on-error-propagate>\n</error-handler>' },
     ],
+    guide: {
+      plain: {
+        happened: 'The app fails on the same file every 30 seconds, and the files that arrived after it are not loaded.',
+        why: 'One price in the file is written as 12,50 with a comma, so the app cannot read it as a number. The error is passed on, so the file stays in the folder and the next poll picks it again.',
+        goal: 'Find where the app has no place for a bad file, then change the error handler so it parks that file and goes on.',
+      },
+      terms: [
+        ['Poll', 'The app looks in the folder on a timer. Here it looks every 30 seconds.'],
+        ['Poison file', 'A file the app can never read. It blocks every file behind it.'],
+        ['On Error Propagate', 'The error is passed on and the event fails. The file stays where it is.'],
+        ['On Error Continue', 'The error is handled here and the event ends as done, so the flow goes on.'],
+        ['Error type', 'The name of the kind of error, such as MULE:EXPRESSION for a bad value or SFTP:CONNECTIVITY for a lost connection.'],
+      ],
+      tools: [
+        { id: 'log', title: 'Runtime Manager: log of orders-sftp-intake', relevant: true, text: '02:00:30 ERROR orders_0200.csv: cannot read "12,50" as a number, row 318\n02:01:00 ERROR orders_0200.csv: same error, row 318\n02:01:30 ERROR orders_0200.csv: same error, row 318\n(and so on, every 30 seconds)', says: 'It is the same file and the same row on every poll. The data is the problem, and it will never fix itself.' },
+        { id: 'folder', title: 'SFTP folders: /upload, /archive and /error', relevant: true, text: '/upload   orders_0200.csv  812,044 bytes  02:00\n          orders_0230.csv  790,113 bytes  02:30\n/archive  nothing new since 02:00\n/error    (no files)', says: 'The bad file never leaves /upload, and the next file waits behind it.' },
+        { id: 'handler', title: 'The error handler in orders-intake.xml', relevant: true, text: 'on-error-propagate type="ANY"\n  logger level="ERROR" message="#[error.description]"\n(nothing moves the file, nothing alerts anyone)', says: 'Every error is passed on, so the file is never moved. The flow has no place to put a bad file.' },
+        { id: 'db', title: 'Database: ORDERS_STG', relevant: false, text: 'Last insert: 01:30\nNo locks, no failed statements\nFree space: 71%', says: 'The database is fine. It is quiet because no file gets past the transform.' },
+        { id: 'vendor', title: 'Vendor SFTP server', relevant: false, text: 'Login as svc-mule: ok\nRead of orders_0200.csv: ok, 812,044 bytes', says: 'The server delivers the file without trouble. The content is wrong, not the transfer.' },
+        { id: 'worker', title: 'Runtime Manager: memory and CPU', relevant: false, text: 'Heap used: 38%\nCPU: 6%\nRestarts: 0', says: 'The worker has plenty of room. This is not a resource problem.' },
+      ],
+      edit: {
+        hints: [
+          'Two kinds of error need two different handlers: a bad file is parked and the flow goes on, a lost connection must still fail so it is retried.',
+          'Make the first handler On Error Continue for the data error types, put a move to /error and the alert flow inside it, then keep a propagate handler for the connection error.',
+          'Types: MULE:EXPRESSION, DB:QUERY_EXECUTION. Move sourcePath="#[attributes.path]" to targetPath="/error". Alert flow: send-file-rejected-alert. Second handler type: SFTP:CONNECTIVITY.',
+        ],
+        template: `<error-handler>
+  [[open|<on-error-propagate type="ANY">]]
+    [[park|]]
+    [[alert|]]
+  [[rest|]]
+    <logger level="ERROR" message="#[error.description]"/>
+  </on-error-propagate>
+</error-handler>`,
+        pass: {
+          open: '<on-error-continue type="MULE:EXPRESSION, DB:QUERY_EXECUTION">',
+          park: '<sftp:move config-ref="Vendor_SFTP" sourcePath="#[attributes.path]" targetPath="/error" overwrite="true"/>',
+          alert: '<flow-ref name="send-file-rejected-alert"/>',
+          rest: '</on-error-continue> <on-error-propagate type="SFTP:CONNECTIVITY">',
+        },
+        fields: {
+          open: { accept: (v) => { const m = v.match(/^<on-error-continue\s+type\s*=\s*["']([^"']+)["']\s*>$/i); if (!m) return false; const t = m[1].split(',').map((x) => x.trim().toUpperCase()); return t.includes('MULE:EXPRESSION') && !t.includes('ANY') && !t.some((x) => x.includes('CONNECTIVITY')) }, note: 'The first handler must be On Error Continue and must name the data error MULE:EXPRESSION. It must not catch ANY, or a lost connection is swallowed too.' },
+          park: { accept: (v) => /^<sftp:move\b/i.test(v) && /config-ref\s*=\s*["']Vendor_SFTP["']/.test(v) && /sourcePath\s*=\s*["']#\[attributes\.path\]["']/.test(v) && /targetPath\s*=\s*["']\/error["']/.test(v) && /\/>$/.test(v), note: 'The bad file is still not moved. Add an SFTP move of #[attributes.path] to /error with the Vendor_SFTP config.' },
+          alert: { accept: (v) => /^<flow-ref\s+name\s*=\s*["']send-file-rejected-alert["']\s*\/>$/.test(v), note: 'Nobody is told about the parked file. Call the flow send-file-rejected-alert.' },
+          rest: { accept: (v) => /^<\/on-error-continue>\s*<on-error-propagate\s+type\s*=\s*["'](SFTP:CONNECTIVITY|ANY)["']\s*>$/i.test(v), note: 'Close the On Error Continue handler, then open a propagate handler for SFTP:CONNECTIVITY so a real outage is still retried.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'orders-intakeFlow: MULE:EXPRESSION Unable to parse "8,99" as Number, orders_0300.csv row 41'],
+          ['INFO', 'orders-intakeFlow: orders_0300.csv is still in /upload, the next poll reads it again'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Move orders_0200.csv from /upload to /error by hand and tell the vendor', ok: true, note: 'The next poll no longer sees the bad file, so the files behind it are loaded. Send the file back to Brightmart to correct row 318.', log: [['INFO', 'sftp> rename /upload/orders_0200.csv /error/orders_0200.csv']] },
@@ -350,6 +454,56 @@ export default [
       { title: 'Runtime Manager: orders-sftp-intake', text: 'Status: Running\nLast log line: 01:40:12 Message source of flow orders-intakeFlow stopped' },
       { title: 'The connection in global.xml', text: CONN },
     ],
+    guide: {
+      plain: {
+        happened: 'Since the vendor restarted their SFTP server at 01:40, the app has stopped polling. Four files wait in /upload.',
+        why: 'The connection dropped for a moment and nothing told Mule to try again. The listener stopped, and the app still shows Running, so no alert went out.',
+        goal: 'Find the missing setting on the SFTP connection, then add a retry rule so the listener starts again by itself.',
+      },
+      terms: [
+        ['Listener', 'The first step of the flow. It watches the folder and starts the flow when a file arrives.'],
+        ['Connection reset', 'The other side closed the connection without warning, for example during a restart.'],
+        ['Reconnection strategy', 'A rule on the connection that says how often to try again when it is lost.'],
+        ['Reconnect forever', 'Keep trying at a fixed pace until the server is back. It suits a listener, which has no caller waiting.'],
+      ],
+      tools: [
+        { id: 'rm', title: 'Runtime Manager: orders-sftp-intake', relevant: true, text: 'Status: Running\nLast log line: 01:40:12\nFlows polling: 0 of 1', says: 'The app looks healthy while its listener is stopped. Running does not mean polling.' },
+        { id: 'log', title: 'The application log around 01:40', relevant: true, text: '01:40:11 ERROR Vendor_SFTP: connection reset by peer\n01:40:12 ERROR orders-intakeFlow: message source stopped, no reconnection strategy\n01:40:12 to now: no other line', says: 'The listener failed once and was never started again. The log goes quiet after that.' },
+        { id: 'xml', title: 'The connection in global.xml', relevant: true, text: 'sftp:connection host=... port="22"\n    username=... password=...\n    workingDir="/upload"\n(no reconnection element in the connection)', says: 'The connection has no retry rule at all, so one failed connection ends the listener.' },
+        { id: 'vendor', title: 'Vendor SFTP server', relevant: false, text: 'Server up since 01:44\nPort 22 answers in 41 ms\nLogin as svc-mule: ok', says: 'The server is back and accepts the login. The vendor side is fine.' },
+        { id: 'worker', title: 'Runtime Manager: memory and CPU', relevant: false, text: 'Heap used: 34%\nCPU: 3%\nRestarts: 0', says: 'The worker is healthy. This is not a resource problem.' },
+        { id: 'db', title: 'Database: ORDERS_STG', relevant: false, text: 'Inserts since 01:40: 0\nNo locks, no errors', says: 'The database is idle because nothing reaches it. It is not the cause.' },
+      ],
+      edit: {
+        hints: [
+          'The connection fails once and never tries again. It needs a reconnection strategy inside the connection tag.',
+          'The tag now closes itself with a slash. Open it, put the strategy inside, and close it with its own end tag.',
+          'Open: workingDir="/upload">. Strategy: <reconnection> <reconnect-forever frequency="30000"/> </reconnection>. Close: </sftp:connection>.',
+        ],
+        template: `<sftp:config name="Vendor_SFTP">
+  <sftp:connection host="\${sftp.host}" port="22"
+      username="\${sftp.user}" password="\${secure::sftp.password}"
+      [[open|workingDir="/upload"/>]]
+    [[strategy|]]
+  [[endconn|]]
+</sftp:config>`,
+        pass: {
+          open: 'workingDir="/upload">',
+          strategy: '<reconnection> <reconnect-forever frequency="30000"/> </reconnection>',
+          endconn: '</sftp:connection>',
+        },
+        fields: {
+          open: { accept: (v) => /^workingDir\s*=\s*["']\/upload["']\s*>$/.test(v), note: 'The connection tag still closes itself, so there is no place for the strategy. End it with > in place of />.' },
+          strategy: { accept: (v) => { const m = v.match(/^<reconnection>\s*<reconnect-forever\s+frequency\s*=\s*["'](\d+)["']\s*\/>\s*<\/reconnection>$/i); return Boolean(m) && Number(m[1]) >= 1000 && Number(m[1]) <= 600000 }, note: 'A listener needs reconnect-forever inside a reconnection tag, with a frequency in milliseconds. A fixed count gives up too soon.' },
+          endconn: { accept: (v) => /^<\/sftp:connection>$/.test(v), note: 'The connection tag was opened, so it must be closed with </sftp:connection>.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'Vendor_SFTP: SFTP:CONNECTIVITY Connection reset by peer (vendor reboot)'],
+          ['ERROR', 'Message source of flow orders-intakeFlow stopped: the retry rule does not keep trying, files wait in /upload'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Restart orders-sftp-intake in Runtime Manager', ok: true, note: 'The restart opens a new connection and starts the listener. It works until the next time the server drops the connection.', log: [['INFO', 'Application restarted'], ['INFO', 'Vendor_SFTP: connection established']] },
@@ -493,6 +647,68 @@ export default [
       { title: 'Runtime Manager: memory', text: 'Worker size 1 vCore, heap 1.5 GB\nHeap used before each crash: 99%' },
       { title: 'The transform in stock-intake.xml', text: '%dw 2.0\noutput application/java\n---\npayload map { sku: $.sku, store: $.store, qty: $.qty as Number }' },
     ],
+    guide: {
+      plain: {
+        happened: 'The month-end stock file crashes the app. It restarts, picks the same file and crashes again.',
+        why: 'The file is 900 MB, about 45 times the usual size. The app reads it all into memory and then inserts one row at a time, and the memory of a 1 vCore worker is not enough.',
+        goal: 'Find where the flow holds the whole file in memory, then change the file so it reads a little, inserts it in blocks and lets it go.',
+      },
+      terms: [
+        ['Heap', 'The memory the app may use. On this worker it is 1.5 GB.'],
+        ['OutOfMemoryError', 'The app asked for more memory than it has, so it stopped.'],
+        ['Streaming', 'Reading a file piece by piece, not all at once.'],
+        ['Deferred', 'A DataWeave setting: rows are made when the next step asks for them, not all up front.'],
+        ['Bulk insert', 'One database call that writes many rows together, much faster than one call per row.'],
+      ],
+      tools: [
+        { id: 'sftp', title: 'SFTP folder: /upload', relevant: true, text: 'stock_20261031.csv  946,235,188 bytes  Oct 31 23:55\nstock_20261101.csv   21,044,180 bytes  Nov  1 23:55 (the day before)', says: 'Tonight the file is about 45 times the usual size. The size is what changed.' },
+        { id: 'mem', title: 'Runtime Manager: memory of the worker', relevant: true, text: 'Worker size: 1 vCore, heap 1.5 GB\nHeap used before each crash: 99%\nTime in garbage collection: 94%\nRestarts in the last 20 minutes: 4', says: 'The memory fills up completely before every crash. This is a memory problem.' },
+        { id: 'xml', title: 'The flow file stock-intake.xml', relevant: true, text: 'listener      outputMimeType="application/csv"  (no streaming)\ntransform     output application/java\nforeach       (no batchSize)\ndb:insert     one row per call', says: 'Nothing asks for streaming. The file is read whole, turned into a list of objects, and inserted row by row.' },
+        { id: 'transfer', title: 'Download test of the file from a laptop', relevant: false, text: 'stock_20261031.csv: 902 MB in 2 min 10 s\nChecksum: matches the vendor value', says: 'The file is complete and not damaged. The size is the issue, not the content.' },
+        { id: 'db', title: 'Database: STOCK_STG', relevant: false, text: 'Free space: 64%\nNo locks, no failed statements\nInserts since the first crash: 0', says: 'The database is fine and gets nothing. The app crashes before it can insert.' },
+        { id: 'access', title: 'Access of the service user', relevant: false, text: 'svc-mule: login ok\nPermissions on /upload: read, list, rename', says: 'The account can read the file. This is not an access problem.' },
+      ],
+      edit: {
+        hints: [
+          'Three things are loaded whole: the file when it is read, the list the transform builds, and every row waits for its own insert.',
+          'The file and the transform each have a streaming setting. The loop needs a block size and the insert needs to be a bulk insert.',
+          'Mime type: application/csv; streaming=true. Output line: deferred=true. Loop: batchSize="1000". Insert: db:bulk-insert, opening and closing tag.',
+        ],
+        template: `<sftp:listener config-ref="Vendor_SFTP" directory="/upload"
+    outputMimeType="[[mime|application/csv]]"/>
+<ee:transform>
+  <ee:set-payload>%dw 2.0
+output application/java [[defer|]]
+---
+payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
+  </ee:set-payload>
+</ee:transform>
+[[fe|<foreach>]]
+  [[open|<db:insert config-ref="Staging_DB">]]
+    <db:sql>INSERT INTO STOCK_STG VALUES (:sku, :store, :qty)</db:sql>
+  [[close|</db:insert>]]
+</foreach>`,
+        pass: {
+          mime: 'application/csv; streaming=true',
+          defer: 'deferred=true',
+          fe: '<foreach batchSize="1000">',
+          open: '<db:bulk-insert config-ref="Staging_DB">',
+          close: '</db:bulk-insert>',
+        },
+        fields: {
+          mime: { accept: (v) => /^application\/csv\s*;\s*streaming\s*=\s*true$/i.test(v), note: 'The listener still reads the whole CSV at once.' },
+          defer: { accept: (v) => /^deferred\s*=\s*true$/i.test(v), note: 'The transform still builds every row in one list.' },
+          fe: { accept: (v) => { const m = v.match(/^<foreach\s+batchSize\s*=\s*["'](\d+)["']\s*>$/i); return Boolean(m) && Number(m[1]) >= 100 && Number(m[1]) <= 2000 }, note: 'The loop still sends one row at a time, or the block is too small or too big. Use a batchSize between 100 and 2000.' },
+          open: { accept: (v) => /^<db:bulk-insert\s+config-ref\s*=\s*["']Staging_DB["']\s*>$/i.test(v), note: 'The insert is still one row per call. Use db:bulk-insert with the Staging_DB config.' },
+          close: { accept: (v) => /^<\/db:bulk-insert>$/i.test(v), note: 'The closing tag must match the new bulk insert tag.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'stock-intakeFlow: new file /upload/stock_20261130.csv, size 911.0 MB'],
+          ['ERROR', 'java.lang.OutOfMemoryError: Java heap space, the change did not stop the full load'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Move the big file to /hold so the daily files flow, then load it at a quiet time on a bigger worker', ok: true, note: 'The app stops crashing and the daily files go through. The month-end file is still not loaded, and next month it crashes again.', log: [['INFO', 'sftp> rename /upload/stock_20261031.csv /hold/stock_20261031.csv'], ['INFO', 'Application started, heap 31%']] },
@@ -666,6 +882,64 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       { title: 'Runtime Manager: invoice-sftp-intake', text: 'Replicas: 2 (cluster mode on)\nreplica-0 Running\nreplica-1 Running' },
       { title: 'The flow in invoice-intake.xml', text: '<scheduler>\n  <scheduling-strategy><fixed-frequency frequency="60000"/></scheduling-strategy>\n</scheduler>\n<sftp:list config-ref="Vendor_SFTP" directoryPath="/invoices"/>\n<foreach>\n  <sftp:read path="#[payload.attributes.path]"/>\n  <db:insert .../>\n</foreach>' },
     ],
+    guide: {
+      plain: {
+        happened: 'After the app was scaled to 2 replicas, every invoice file is read twice and the second insert fails on the primary key.',
+        why: 'A scheduler runs on every replica, so both copies list the same folder and read the same files. Nothing marks a file as done, so each file is a new file for both copies.',
+        goal: 'Find why both replicas read the same file, then change the source so one node reads each file once and moves it away.',
+      },
+      terms: [
+        ['Replica', 'One running copy of the app. With 2 replicas, the same flow runs twice at the same time.'],
+        ['Primary node', 'In a cluster, the one copy that is allowed to run a source such as the SFTP listener.'],
+        ['Primary key', 'A database rule: two rows cannot have the same key. It stops the second insert and shows the problem.'],
+        ['Idempotent', 'Safe to run twice. A second run gives the same result as the first.'],
+        ['Object store', 'A small storage that remembers values, such as the names of files already processed.'],
+      ],
+      tools: [
+        { id: 'rm', title: 'Runtime Manager: invoice-sftp-intake', relevant: true, text: 'Replicas: 2 (cluster mode on)\nreplica-0: Running\nreplica-1: Running', says: 'Two copies of the app run the same flow at the same time.' },
+        { id: 'log', title: 'The application log of both replicas', relevant: true, text: 'replica-0  listed 1 file, reading inv_0611.csv\nreplica-1  listed 1 file, reading inv_0611.csv  (same file, same minute)\nreplica-1  ORA-00001 unique constraint (FIN.PK_INVOICE) violated', says: 'Both copies read the same file. The database key refuses the second insert.' },
+        { id: 'xml', title: 'The flow in invoice-intake.xml', relevant: true, text: 'scheduler          every 60000 ms\nsftp:list          /invoices\nforeach            sftp:read, db:insert\n(no move, no delete, no duplicate check)', says: 'The files are listed, never moved, and nothing remembers which ones were done.' },
+        { id: 'vendor', title: 'Vendor SFTP server', relevant: false, text: 'Login as svc-mule: ok\nFiles in /invoices: complete, one new file per minute at peak', says: 'The server and the files are fine. The duplicates are made on the Mule side.' },
+        { id: 'worker', title: 'Runtime Manager: memory and CPU', relevant: false, text: 'replica-0 heap: 41%, CPU 12%\nreplica-1 heap: 40%, CPU 11%', says: 'Both workers have room. This is not a capacity problem.' },
+        { id: 'net', title: 'Network from the replicas to the vendor', relevant: false, text: 'replica-0 to sftp: ok, 36 ms\nreplica-1 to sftp: ok, 38 ms', says: 'Both copies reach the server. This is not a network problem.' },
+      ],
+      edit: {
+        hints: [
+          'You need a source that runs on one node only, moves each file when it is read, and a check that refuses a file seen before.',
+          'Replace the scheduler and the list with the SFTP listener. The loop and the read are no longer needed. Add an idempotent validator before the insert.',
+          'Listener: directory="/invoices" moveToDirectory="/archive" primaryNodeOnly="true". Validator key: attributes.fileName and attributes.size, objectStore="processed-files".',
+        ],
+        template: `<flow name="invoice-intakeFlow">
+  [[open|<scheduler>]]
+    <scheduling-strategy>
+      <fixed-frequency frequency="60000"/>
+    </scheduling-strategy>
+  [[close|</scheduler>]]
+  [[old|<sftp:list config-ref="Vendor_SFTP" directoryPath="/invoices"/> <foreach> <sftp:read config-ref="Vendor_SFTP" path="#[payload.attributes.path]]]"[[tail|/>]]
+    <db:insert config-ref="Finance_DB">...</db:insert>
+  [[end|</foreach>]]
+</flow>`,
+        pass: {
+          open: '<sftp:listener config-ref="Vendor_SFTP" directory="/invoices" moveToDirectory="/archive" primaryNodeOnly="true">',
+          close: '</sftp:listener>',
+          old: `<idempotent-message-validator idExpression="#[attributes.fileName ++ '-' ++ attributes.size`,
+          tail: ' objectStore="processed-files"/>',
+          end: ' ',
+        },
+        fields: {
+          open: { accept: (v) => /^<sftp:listener\b/i.test(v) && /directory\s*=\s*["']\/invoices["']/.test(v) && /moveToDirectory\s*=\s*["']\/archive["']/.test(v) && /primaryNodeOnly\s*=\s*["']true["']/i.test(v) && />$/.test(v) && !/\/>$/.test(v), note: 'The source still runs on every replica or does not move the file. Use the SFTP listener with primaryNodeOnly="true" and moveToDirectory="/archive".' },
+          close: { accept: (v) => /^<\/sftp:listener>$/.test(v), note: 'The closing tag must match the new source tag.' },
+          old: { accept: (v) => /^<idempotent-message-validator\s+idExpression\s*=\s*"#\[/.test(v) && /attributes\.fileName/.test(v) && /attributes\.size/.test(v), note: 'The flow still lists the folder and loops over it, or has no duplicate check. Replace this part with the validator and build its key from the file name and the size.' },
+          tail: { accept: (v) => /^objectStore\s*=\s*["'][\w.-]+["']\s*\/>$/.test(v), note: 'The validator needs a named object store, so a restart or a failover still remembers the files already done.' },
+          end: { accept: (v) => v === '', note: 'The loop is gone, so its closing tag must go too. Clear this box.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'replica-1 invoice-intakeFlow: listed 1 file, reading inv_0611.csv'],
+          ['ERROR', 'replica-1 invoice-intakeFlow: DB:QUERY_EXECUTION ORA-00001 unique constraint (FIN.PK_INVOICE) violated, the file is still read twice'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Scale invoice-sftp-intake back to 1 replica', ok: true, note: 'Only one replica lists the folder, so each file is read once. You lose the extra capacity you scaled for, and the flow still never moves a file, so a restart reads everything again.', log: [['INFO', 'Scaling invoice-sftp-intake to 1 replica']] },
@@ -825,6 +1099,62 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       { title: 'Vendor server log', text: 'MaxSessions 2\n02:00:03 svc-mule: session 3 refused\n02:00:03 svc-mule: session 4 refused' },
       { title: 'The connection in global.xml', text: CONN },
     ],
+    guide: {
+      plain: {
+        happened: 'At busy times a third of the file moves fail because the vendor server refuses a new session.',
+        why: 'The vendor allows 2 sessions for our user. The loop reads 30 files at the same time, and each one opens its own session, so up to 10 are open and the server says no to most of them.',
+        goal: 'Find where the app opens more sessions than the vendor allows, then limit the connection and the loop to 2.',
+      },
+      terms: [
+        ['Session', 'One open connection to the SFTP server. The vendor lets our user hold only 2 at a time.'],
+        ['Pooling profile', 'A rule on the connection that sets how many sessions the app may open and what to do when all are busy.'],
+        ['Parallel For Each', 'A loop that handles many items at the same moment, each in its own thread.'],
+        ['maxConcurrency', 'The most items the Parallel For Each may handle at the same moment.'],
+      ],
+      tools: [
+        { id: 'vendor', title: 'Vendor SFTP server: log', relevant: true, text: 'MaxSessions 2 for user svc-mule\n02:00:03 svc-mule: session 3 refused\n02:00:03 svc-mule: session 4 refused', says: 'The server allows 2 sessions and refuses the rest. The limit is on their side.' },
+        { id: 'mon', title: 'Anypoint Monitoring: open SFTP sessions', relevant: true, text: 'Open sessions at 02:00: 10\nSessions refused at 02:00: 9\nFiles moved at 02:00: 21 of 30', says: 'Mule opens up to 10 sessions at once, five times what the vendor allows.' },
+        { id: 'xml', title: 'The connection and the loop in the flow files', relevant: true, text: 'sftp:connection  workingDir="/upload"  (no pooling profile)\nparallel-foreach collection="#[payload]"  (no maxConcurrency)', says: 'Nothing limits the connection or the loop, so every file gets its own session.' },
+        { id: 'creds', title: 'Account svc-mule at the vendor', relevant: false, text: 'Password valid until 2027-02-01\nAccount: active, not locked', says: 'The login works. A refused session is not a wrong password.' },
+        { id: 'worker', title: 'Runtime Manager: memory and CPU', relevant: false, text: 'Heap used: 47%\nCPU: 22%\nRestarts: 0', says: 'The worker has room. This is not a resource problem on our side.' },
+        { id: 'db', title: 'Database: ORDERS_STG', relevant: false, text: 'No locks\nNo failed statements', says: 'The database is fine. The failures happen before the data gets there.' },
+      ],
+      edit: {
+        hints: [
+          'The vendor limit is 2 sessions. Both the connection and the loop need that same limit.',
+          'Add a pooling profile inside the connection, and put maxConcurrency on the Parallel For Each. The connection tag must be opened first.',
+          'Pool: maxActive="2" and exhaustedAction="WHEN_EXHAUSTED_WAIT". Loop: maxConcurrency="2". Close with </sftp:connection>.',
+        ],
+        template: `<sftp:config name="Vendor_SFTP">
+  <sftp:connection host="\${sftp.host}" port="22"
+      username="\${sftp.user}" password="\${secure::sftp.password}"
+      [[open|workingDir="/upload"/>]]
+    [[pool|]]
+  [[endconn|]]
+</sftp:config>
+
+<parallel-foreach collection="#[payload]"[[mc|>]]
+  <sftp:read config-ref="Vendor_SFTP" path="#[payload.attributes.path]"/>
+</parallel-foreach>`,
+        pass: {
+          open: 'workingDir="/upload">',
+          pool: '<pooling-profile maxActive="2" maxIdle="2" exhaustedAction="WHEN_EXHAUSTED_WAIT" maxWait="60000"/>',
+          endconn: '</sftp:connection>',
+          mc: ' maxConcurrency="2">',
+        },
+        fields: {
+          open: { accept: (v) => /^workingDir\s*=\s*["']\/upload["']\s*>$/.test(v), note: 'The connection tag still closes itself, so there is no place for the pool. End it with > in place of />.' },
+          pool: { accept: (v) => { const m = v.match(/maxActive\s*=\s*["'](\d+)["']/i); return Boolean(m) && Number(m[1]) >= 1 && Number(m[1]) <= 2 && /exhaustedAction\s*=\s*["']WHEN_EXHAUSTED_WAIT["']/i.test(v) && /^<pooling-profile\b/i.test(v) && /\/>$/.test(v) }, note: 'The pool must allow at most 2 sessions and must make the extra files wait (WHEN_EXHAUSTED_WAIT) in place of failing.' },
+          endconn: { accept: (v) => /^<\/sftp:connection>$/.test(v), note: 'The connection tag was opened, so it must be closed with </sftp:connection>.' },
+          mc: { accept: (v) => { const m = v.match(/^maxConcurrency\s*=\s*["'](\d+)["']\s*>$/i); return Boolean(m) && Number(m[1]) >= 1 && Number(m[1]) <= 2 }, note: 'The loop still opens more sessions than the vendor allows. Set maxConcurrency to 2 or less.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'orders-intakeFlow: 42 files listed in /upload'],
+          ['ERROR', 'Vendor_SFTP: SFTP:CONNECTIVITY Server refused session: maximum sessions (2) for user svc-mule'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Ask Brightmart to raise the limit to 10 sessions for tonight', ok: true, note: 'The moves succeed tonight. Their security team will put the limit back, and a vendor limit is theirs to set.', log: [['INFO', 'Vendor: MaxSessions raised to 10 for user svc-mule (temporary)']] },
@@ -976,6 +1306,60 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       { title: 'What the new servers present (ssh-keyscan)', text: 'sftp.brightmart.example ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDm91...new-node-a  (SHA256:Qm8f1xTz0aVd2c)\nsftp.brightmart.example ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCp40...new-node-b  (SHA256:Zk3uR7Lw9pHe5s)\nThe vendor has two nodes behind one address.' },
       { title: 'The connection in global.xml', text: '<sftp:config name="Vendor_SFTP">\n  <sftp:connection host="${sftp.host}" port="22"\n      username="${sftp.user}" password="${secure::sftp.password}"\n      workingDir="/upload"\n      knownHostsFile="classpath:known_hosts"/>\n</sftp:config>' },
     ],
+    guide: {
+      plain: {
+        happened: 'Every connection to the vendor SFTP server is refused, and no file has moved since 03:10.',
+        why: 'The vendor rebuilt their server on two new machines, and each one has its own host key. Our app keeps the key of the old machine in a file, so it no longer trusts the server at that address.',
+        goal: 'Find which keys the app knows and which ones the server shows, then load a known_hosts file that holds all of them from a property.',
+      },
+      terms: [
+        ['Host key', 'A fingerprint that proves which server you talk to. The app checks it before it sends any password.'],
+        ['known_hosts', 'A file that lists the host keys the app trusts.'],
+        ['Fingerprint', 'A short code made from a key, used to compare two keys by eye.'],
+        ['Node', 'One machine behind the vendor address. The vendor now runs two of them.'],
+      ],
+      tools: [
+        { id: 'kh', title: 'The known_hosts file in src/main/resources', relevant: true, text: 'sftp.brightmart.example ssh-rsa AAAAB3NzaC1yc2E...  (1 line, the old server)', says: 'The app knows only the key of the old server. Anything else is refused.' },
+        { id: 'scan', title: 'Key scan of the vendor address', relevant: true, text: 'node-a  ssh-rsa ...new-node-a  SHA256:Qm8f1xTz0aVd2c\nnode-b  ssh-rsa ...new-node-b  SHA256:Zk3uR7Lw9pHe5s\n(neither matches the old key)', says: 'The address now has two servers with new keys. The app must trust both, or the next failover breaks it again.' },
+        { id: 'log', title: 'Runtime Manager: log of orders-sftp-intake', relevant: true, text: '03:10:40 ERROR Vendor_SFTP: HostKey has been changed: sftp.brightmart.example\n03:11:10 ERROR the same error, retry in 30 s\nPolls in the last 5 minutes: 0', says: 'The connection is refused before any login. The error names the host key, not the password.' },
+        { id: 'net', title: 'Connection test from the worker', relevant: false, text: 'Connect to sftp.brightmart.example:22: ok, 41 ms\nDNS: resolves to the same address as yesterday', says: 'The server answers. This is not a network problem.' },
+        { id: 'creds', title: 'Account svc-mule at the vendor', relevant: false, text: 'Account: active, not locked\nPassword: valid', says: 'The login would work. The app never gets as far as sending it.' },
+        { id: 'worker', title: 'Runtime Manager: memory and CPU', relevant: false, text: 'Heap used: 29%\nCPU: 2%\nRestarts: 0', says: 'The worker is healthy. This is not a resource problem.' },
+      ],
+      edit: {
+        hints: [
+          'Keep host key checking on, because it protects the credentials. The change is which keys the app trusts and where the list comes from.',
+          'Load the file from a property so a key change is a file change. Add a comment that says what the file holds, and add a retry rule for the listener.',
+          'File: knownHostsFile="${sftp.knownHosts}">. Retry: <reconnection> <reconnect-forever frequency="30000"/> </reconnection>. Then close the connection tag.',
+        ],
+        template: `[[doc|]]
+<sftp:config name="Vendor_SFTP">
+  <sftp:connection host="\${sftp.host}" port="22"
+      username="\${sftp.user}" password="\${secure::sftp.password}"
+      workingDir="/upload"
+      [[kh|knownHostsFile="classpath:known_hosts"/>]]
+    [[rc|]]
+  [[endconn|]]
+</sftp:config>`,
+        pass: {
+          doc: '<!-- known_hosts now holds three lines: the old key, node-a and node-b -->',
+          kh: 'knownHostsFile="${sftp.knownHosts}">',
+          rc: '<reconnection> <reconnect-forever frequency="30000"/> </reconnection>',
+          endconn: '</sftp:connection>',
+        },
+        fields: {
+          doc: { accept: (v) => /^<!--[\s\S]*\S[\s\S]*-->$/.test(v), note: 'Write a comment that says which keys the known_hosts file holds, so the next engineer knows.' },
+          kh: { accept: (v) => /^knownHostsFile\s*=\s*["']\$\{[\w.]+\}["']\s*>$/.test(v), note: 'The key file is still packaged inside the app. Load it from a property, ${...}, and end the tag with > so the retry rule fits inside.' },
+          rc: { accept: (v) => { const m = v.match(/^<reconnection>\s*<reconnect-forever\s+frequency\s*=\s*["'](\d+)["']\s*\/>\s*<\/reconnection>$/i); return Boolean(m) && Number(m[1]) >= 5000 && Number(m[1]) <= 600000 }, note: 'Add reconnect-forever inside a reconnection tag, with a frequency of at least 5000 ms so a refused key is not retried too fast.' },
+          endconn: { accept: (v) => /^<\/sftp:connection>$/.test(v), note: 'The connection tag was opened, so it must be closed with </sftp:connection>.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'Vendor_SFTP: SFTP:CONNECTIVITY HostKey has been changed: sftp.brightmart.example'],
+          ['ERROR', 'Vendor_SFTP: the key of node-b is not in the known_hosts file the app loads'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Ask Brightmart to install the old host key on the new servers', ok: true, note: 'The key matches the pinned one again, so the connection opens and the 6 waiting files load. It holds until the vendor fails over or rebuilds a node, which brings a key you have never seen.', log: [['INFO', 'Vendor: old host key restored on node-a and node-b'], ['INFO', 'Vendor_SFTP: host key verified, connection established']] },
@@ -1126,6 +1510,53 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       { title: 'Bayline rejection message', text: 'REJECT manifest_20261103.csv\nreason: trailer says 3480 rows, file has 1203' },
       { title: 'The write in manifest-export.xml', text: '<sftp:write config-ref="Bayline_SFTP"\n    path="/manifests/manifest_#[now() as String {format: \'yyyyMMdd\'}].csv"\n    mode="OVERWRITE"/>' },
     ],
+    guide: {
+      plain: {
+        happened: 'Bayline Carriers rejects the shipment manifest as cut short, and Mule says the write worked.',
+        why: 'The file gets its final name from the first byte. The write takes 40 seconds, and Bayline reads any new .csv at once, so on a slow night they read the file while it is still growing.',
+        goal: 'Find why the half file can be read, then change the write so the final name only appears when the file is complete.',
+      },
+      terms: [
+        ['Atomic', 'Done in one step. A file renamed in one step appears whole, never half done.'],
+        ['.tmp name', 'A temporary name the receiver ignores. The file gets its real name only when the write is finished.'],
+        ['Trailer', 'A last line in the file with the row count, so the receiver can check that the file is complete.'],
+        ['OVERWRITE', 'The write mode that replaces a file with the same name. It lets a failed run be repeated.'],
+      ],
+      tools: [
+        { id: 'folder', title: 'Bayline folder /manifests, during the write', relevant: true, text: '-rw-r--r-- 1 bayline 7340032 Nov  3 02:00 manifest_20261103.csv\n(the size grows for 40 seconds, and the name is visible from the first byte)', says: 'The final name exists while the file is still growing. Their job can read it at any moment.' },
+        { id: 'reject', title: 'Message from Bayline', relevant: true, text: 'REJECT manifest_20261103.csv\nReason: trailer says 3480 rows, the file has 1203', says: 'They read 1,203 of 3,480 rows. The file was cut at the moment they read it.' },
+        { id: 'xml', title: 'The write in manifest-export.xml', relevant: true, text: 'sftp:write  path="/manifests/manifest_yyyyMMdd.csv"  mode="OVERWRITE"\n(no temporary name, no rename)', says: 'The file is written straight to its final name. Nothing hides it until it is done.' },
+        { id: 'mule', title: 'Runtime Manager: log of shipment-manifest-export', relevant: false, text: '02:00:41 INFO manifest sent\nErrors in the last 24 hours: 0', says: 'Mule reports success every night. The write itself did work.' },
+        { id: 'csv', title: 'The CSV that Mule builds (checked on the worker)', relevant: false, text: 'Rows produced: 3480\nTrailer: 3480\nSize: 18.2 MB', says: 'The file Mule builds is complete and correct. It is only visible too early.' },
+        { id: 'net', title: 'Connection test from the worker', relevant: false, text: 'Connect to the Bayline SFTP server: ok, 52 ms\nLogin: ok\nWrite speed: about 450 KB/s', says: 'The connection works. The speed is slow, which is why the write takes 40 seconds.' },
+      ],
+      edit: {
+        hints: [
+          'The receiver ignores names that do not end in .csv. Write under a temporary name first.',
+          'Add the temporary ending to the write path, then add a rename step that gives the file its final name when the write is done.',
+          'Write path ends in .csv.tmp. Then: <sftp:rename config-ref="Bayline_SFTP" path="...csv.tmp" to="...csv" overwrite="true"/>',
+        ],
+        template: `<sftp:write config-ref="Bayline_SFTP"
+    path="/manifests/manifest_#[now() as String {format: 'yyyyMMdd'}].csv[[ext|]]"
+    mode="[[mode|OVERWRITE]]"/>
+[[rename|]]
+<logger level="INFO" message="manifest sent"/>`,
+        pass: {
+          ext: '.tmp',
+          rename: `<sftp:rename config-ref="Bayline_SFTP" path="/manifests/manifest_#[now() as String {format: 'yyyyMMdd'}].csv.tmp" to="manifest_#[now() as String {format: 'yyyyMMdd'}].csv" overwrite="true"/>`,
+        },
+        fields: {
+          ext: { accept: (v) => /^\.(tmp|temp|part|partial)$/i.test(v), note: 'The file is still written under its final name. Add a temporary ending such as .tmp after .csv.' },
+          mode: { accept: (v) => /^OVERWRITE$/i.test(v), note: 'Keep OVERWRITE. A leftover temporary file from a failed run must be replaced by the next run.' },
+          rename: { accept: (v) => /^<sftp:rename\b/i.test(v) && /config-ref\s*=\s*["']Bayline_SFTP["']/.test(v) && /path\s*=\s*"[^"]*\.csv\.(tmp|temp|part|partial)"/i.test(v) && /\bto\s*=\s*"[^"]*\.csv"/i.test(v) && /\/>$/.test(v), note: 'Nothing gives the file its final name. Add an sftp:rename from the .tmp path to the final .csv name.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'manifest-exportFlow: writing /manifests/manifest_20261104.csv, 18.9 MB'],
+          ['WARN', 'Bayline response: manifest_20261104.csv rejected, the file was read while still open for write'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Send the manifest again with Bayline paused for 5 minutes, then ask them to resume', ok: true, note: 'With their job paused, the full file is visible when they read it. It works only while they stay paused, and the next night has the same race.', log: [['INFO', 'Bayline: pickup job paused by their operator'], ['INFO', 'manifest-exportFlow: manifest_20261103.csv written again, 3480 rows'], ['INFO', 'Bayline: pickup job resumed, manifest accepted']] },
@@ -1256,6 +1687,55 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       { title: 'On the vendor server: date, and ls -l --time-style=full-iso /upload', text: 'Tue Nov  3 03:41:07 UTC 2026\n-rw-r--r-- 1 svc-mule 21044180 2026-11-03 03:39:12 orders_0140.csv\n(the Mule worker clock reads 01:41, the same file was written at 01:39 real time)' },
       { title: 'The listener in orders-intake.xml', text: '<sftp:listener config-ref="Vendor_SFTP" directory="/upload"\n    moveToDirectory="/archive">\n  <sftp:matcher filenamePattern="*.csv" notUpdatedInTheLast="120"\n      timeUnit="SECONDS"/>\n</sftp:listener>' },
     ],
+    guide: {
+      plain: {
+        happened: 'The app polls every 30 seconds and finds no file, while 6 files wait in the folder.',
+        why: 'The app only reads a file that has not changed for 120 seconds. The vendor server clock is 2 hours ahead, so every file looks like it was changed in the future and never gets old enough.',
+        goal: 'Find which clock the check depends on, then change the listener so it decides a file is complete without using the time.',
+      },
+      terms: [
+        ['Modified time', 'The time the server writes on a file when it changes. It comes from the vendor server clock.'],
+        ['Clock skew', 'Two machines disagree about the time. Here the vendor is 2 hours ahead of the Mule worker.'],
+        ['NTP', 'A service that keeps the clock of a machine correct.'],
+        ['Size check', 'The listener reads the size of the file twice, a few seconds apart. No clock is needed.'],
+      ],
+      tools: [
+        { id: 'vendor', title: 'Vendor server: date and file times', relevant: true, text: 'date: Tue Nov  3 03:41:07 UTC 2026\norders_0140.csv  modified 2026-11-03 03:39:12', says: 'The vendor clock reads 03:41. The file time is written with that clock.' },
+        { id: 'worker', title: 'Mule worker: time and the application log', relevant: true, text: 'worker time: 01:41\nDEBUG orders_0140.csv skipped, modified time is 119 minutes in the future\nINFO poll /upload, 0 files matched', says: 'The worker reads 01:41, so the file looks 119 minutes in the future. It is skipped on every poll.' },
+        { id: 'xml', title: 'The listener in orders-intake.xml', relevant: true, text: 'sftp:matcher filenamePattern="*.csv"\n    notUpdatedInTheLast="120" timeUnit="SECONDS"', says: 'The listener takes a file only when its time is more than 120 seconds old. That uses both clocks.' },
+        { id: 'net', title: 'Connection test from the worker', relevant: false, text: 'Connect to sftp.brightmart.example:22: ok, 39 ms\nList /upload: 6 files', says: 'The server answers and shows the 6 files. This is not a network problem.' },
+        { id: 'creds', title: 'Account svc-mule at the vendor', relevant: false, text: 'Account: active, not locked\nPermissions on /upload: read, list, rename', says: 'The account can read the files. This is not an access problem.' },
+        { id: 'db', title: 'Database: ORDERS_STG', relevant: false, text: 'No locks, no failed statements\nLast insert: 01:12', says: 'The database is fine. It is quiet because no file is picked.' },
+      ],
+      edit: {
+        hints: [
+          'The age check compares the file time with the worker clock. Take the clock out of the decision.',
+          'Ask the listener to compare the file size twice, and remove the age check from the matcher.',
+          'Listener: timeBetweenSizeCheck="15" timeBetweenSizeCheckUnit="SECONDS". Matcher: only filenamePattern="*.csv".',
+        ],
+        template: `<sftp:listener config-ref="Vendor_SFTP" directory="/upload"
+    [[attrs|moveToDirectory="/archive">]]
+  <scheduling-strategy>
+    <fixed-frequency frequency="[[freq|30000]]"/>
+  </scheduling-strategy>
+  [[matcher|<sftp:matcher filenamePattern="*.csv" notUpdatedInTheLast="120" timeUnit="SECONDS"/>]]
+</sftp:listener>`,
+        pass: {
+          attrs: 'moveToDirectory="/archive" timeBetweenSizeCheck="15" timeBetweenSizeCheckUnit="SECONDS">',
+          matcher: '<sftp:matcher filenamePattern="*.csv"/>',
+        },
+        fields: {
+          attrs: { accept: (v) => { const n = v.match(/timeBetweenSizeCheck\s*=\s*["'](\d+)["']/i); const u = v.match(/timeBetweenSizeCheckUnit\s*=\s*["'](\w+)["']/i); if (!n || !u || !/moveToDirectory\s*=\s*["']\/archive["']/i.test(v) || !/>$/.test(v)) return false; const s = Number(n[1]) * ({ SECONDS: 1, MINUTES: 60 }[u[1].toUpperCase()] ?? 0); return s >= 5 && s <= 300 }, note: 'The listener has no size check yet. Add timeBetweenSizeCheck with its unit, 5 seconds or more, and keep moveToDirectory.' },
+          freq: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 5000 && Number(v) <= 3600000, note: 'The poll time must stay between 5 seconds and 1 hour.' },
+          matcher: { accept: (v) => /^<sftp:matcher\b/i.test(v) && /filenamePattern\s*=\s*["']\*\.csv["']/i.test(v) && !/notUpdatedInTheLast/i.test(v) && /\/>$/.test(v), note: 'The matcher still has the file age check, so the vendor clock still decides. Keep only the file name pattern.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['DEBUG', 'orders-intakeFlow: orders_0420.csv skipped, modified time is 119 minutes in the future'],
+          ['INFO', 'orders-intakeFlow: poll /upload, 0 files matched'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Ask Brightmart to correct the clock of their server, and the files load at once', ok: true, note: 'The modified times are real again and the 6 files pass the age check. It lasts until the next time their time sync drifts, because the flow still trusts the vendor clock.', log: [['INFO', 'Vendor: server clock corrected with NTP, now 01:44:20 UTC'], ['INFO', 'orders-intakeFlow: poll /upload, orders_0140.csv matched']] },
@@ -1399,6 +1879,63 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       { title: 'The head of the key file', text: '-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,7F3A19C0D52E88B1' },
       { title: 'The connection in global.xml', text: '<sftp:config name="Vendor_SFTP">\n  <sftp:connection host="${sftp.host}" port="22"\n      username="${sftp.user}"\n      identityFile="${app.home}/keys/brightmart_rsa"\n      workingDir="/upload"/>\n</sftp:config>' },
     ],
+    guide: {
+      plain: {
+        happened: 'After the key rotation, the login fails on every poll, and the vendor says no key was ever offered.',
+        why: 'The new private key is locked with a passphrase, and the connection does not give the passphrase. The app cannot open the key, so it offers nothing, and the vendor has switched passwords off.',
+        goal: 'Find why the key is not offered, then give the passphrase from a secure property and allow only key login.',
+      },
+      terms: [
+        ['Private key', 'A secret file that proves who you are to the server. Whoever holds it can log in.'],
+        ['Passphrase', 'A password that locks the key file. Without it the key cannot be read.'],
+        ['Secure property', 'A value kept in the encrypted properties file, written ${secure::name}. It is not in the XML or the repository.'],
+        ['Public key login', 'The server checks a key in place of a password.'],
+      ],
+      tools: [
+        { id: 'auth', title: 'Vendor server: auth log', relevant: true, text: 'sshd: svc-mule from 10.8.0.14: no public key offered\nsshd: password login is switched off for svc-mule\nsshd: login refused', says: 'The server got no key and has no other way to let us in.' },
+        { id: 'keyfile', title: 'The key file brightmart_rsa', relevant: true, text: '-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,...', says: 'The key is encrypted. It cannot be used without its passphrase.' },
+        { id: 'xml', title: 'The connection in global.xml and the app log', relevant: true, text: 'sftp:connection  username=...  identityFile=".../keys/brightmart_rsa"  (no passphrase)\nWARN identity file brightmart_rsa is encrypted, no passphrase set, key skipped', says: 'The connection names the key file and gives no passphrase. The app says it skipped the key.' },
+        { id: 'account', title: 'Account svc-mule at the vendor', relevant: false, text: 'Account: active, not locked\nauthorized_keys: new public key installed', says: 'The vendor side is ready for the new key. This is not an account problem.' },
+        { id: 'net', title: 'Connection test from the worker', relevant: false, text: 'Connect to sftp.brightmart.example:22: ok, 40 ms', says: 'The server answers. This is not a network problem.' },
+        { id: 'worker', title: 'Runtime Manager: memory and CPU', relevant: false, text: 'Heap used: 33%\nCPU: 4%\nRestarts: 0', says: 'The worker is healthy. This is not a resource problem.' },
+      ],
+      edit: {
+        hints: [
+          'The connection must hand the passphrase to the connector, and the secret must not be written in the XML.',
+          'Add the passphrase from a secure property. Also tell the connector to use only key login. Then the tag must be opened to hold the retry rule.',
+          'passphrase="${secure::sftp.keyPassphrase}". preferredAuthenticationMethods="PUBLIC_KEY". Retry: <reconnection> <reconnect-forever frequency="30000"/> </reconnection>.',
+        ],
+        template: `<sftp:config name="Vendor_SFTP">
+  <sftp:connection host="\${sftp.host}" port="22"
+      username="\${sftp.user}"
+      identityFile="\${app.home}/keys/brightmart_rsa"
+      [[pp|]]
+      [[auth|]]
+      [[open|workingDir="/upload"/>]]
+    [[rc|]]
+  [[endconn|]]
+</sftp:config>`,
+        pass: {
+          pp: 'passphrase="${secure::sftp.keyPassphrase}"',
+          auth: 'preferredAuthenticationMethods="PUBLIC_KEY"',
+          open: 'workingDir="/upload">',
+          rc: '<reconnection> <reconnect-forever frequency="30000"/> </reconnection>',
+          endconn: '</sftp:connection>',
+        },
+        fields: {
+          pp: { accept: (v) => /^passphrase\s*=\s*["']\$\{secure::[\w.]+\}["']$/.test(v), note: 'The passphrase is missing, or it is written in plain text. Read it from a secure property, ${secure::...}.' },
+          auth: { accept: (v) => /^preferredAuthenticationMethods\s*=\s*["']PUBLIC_?KEY["']$/i.test(v), note: 'The connector may still try methods the vendor has switched off. Set preferredAuthenticationMethods to PUBLIC_KEY.' },
+          open: { accept: (v) => /^workingDir\s*=\s*["']\/upload["']\s*>$/.test(v), note: 'The connection tag still closes itself, so the retry rule has no place. End it with > in place of />.' },
+          rc: { accept: (v) => { const m = v.match(/^<reconnection>\s*<reconnect-forever\s+frequency\s*=\s*["'](\d+)["']\s*\/>\s*<\/reconnection>$/i); return Boolean(m) && Number(m[1]) >= 5000 && Number(m[1]) <= 600000 }, note: 'Add reconnect-forever inside a reconnection tag, with a frequency of at least 5000 ms.' },
+          endconn: { accept: (v) => /^<\/sftp:connection>$/.test(v), note: 'The connection tag was opened, so it must be closed with </sftp:connection>.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'Vendor_SFTP: SFTP:CONNECTIVITY Auth fail (publickey)'],
+          ['WARN', 'Vendor_SFTP: identity file brightmart_rsa could not be opened, the passphrase is missing or not accepted'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Ask Brightmart to switch passwords back on for svc-mule for tonight', ok: true, note: 'The old password login works again and the 3 files load. The vendor will switch it off again as agreed, so this buys one night.', log: [['INFO', 'Vendor: PasswordAuthentication enabled for svc-mule (temporary)'], ['INFO', 'Vendor_SFTP: connection established with password']] },
@@ -1540,6 +2077,53 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       { title: 'The connector version in pom.xml', text: '<dependency>\n  <groupId>org.mule.connectors</groupId>\n  <artifactId>mule-sftp-connector</artifactId>\n  <version>1.5.0</version>\n  <classifier>mule-plugin</classifier>\n</dependency>' },
       { title: 'The connection in global.xml', text: '<sftp:config name="Vendor_SFTP">\n  <sftp:connection host="${sftp.host}" port="22"\n      username="${sftp.user}" password="${secure::sftp.password}"\n      workingDir="/upload"/>\n</sftp:config>' },
     ],
+    guide: {
+      plain: {
+        happened: 'Every connection fails before the login, after the vendor hardened their SFTP server.',
+        why: 'The server now accepts only modern ways to start a secure session. The app uses an old connector version that only knows the old ways, so the two sides find no common one and the session closes.',
+        goal: 'Find the version of the connector the app uses, then change it to a version that knows the modern key exchange.',
+      },
+      terms: [
+        ['Key exchange', 'The first step of a secure session. The two sides agree on a secret before any login.'],
+        ['Algorithm', 'A named method for doing one step, such as curve25519-sha256 for the key exchange.'],
+        ['Connector version', 'The version of the SFTP connector library in the project. A newer one carries a newer SSH library.'],
+        ['Hardened', 'Made safer by switching off old and weak settings.'],
+      ],
+      tools: [
+        { id: 'sshd', title: 'Vendor server: sshd log', relevant: true, text: 'Connection from 10.8.0.14 port 51822\nno matching key exchange method found\nclient offered: diffie-hellman-group14-sha1, diffie-hellman-group1-sha1\nconnection closed [preauth]', says: 'The server found nothing in common with what our app offers. It closed the session before any login.' },
+        { id: 'pom', title: 'The connector in pom.xml', relevant: true, text: 'mule-sftp-connector\nversion 1.5.0\nclassifier mule-plugin', says: 'The app uses an old connector version. Its library offers only the old algorithms.' },
+        { id: 'log', title: 'Runtime Manager: log of orders-sftp-intake', relevant: true, text: 'ERROR SFTP:CONNECTIVITY Algorithm negotiation fail\nkex algorithms: server [curve25519-sha256, curve25519-sha256@libssh.org]\n                client [diffie-hellman-group14-sha1, diffie-hellman-group1-sha1]', says: 'The log shows both lists side by side. They do not share one name.' },
+        { id: 'net', title: 'Connection test from the worker', relevant: false, text: 'Connect to sftp.brightmart.example:22: ok, 43 ms\nBanner received: SSH-2.0', says: 'The server answers on the port. This is not a network problem.' },
+        { id: 'creds', title: 'Account svc-mule at the vendor', relevant: false, text: 'Account: active, not locked\nPassword: valid', says: 'The account is fine. The session never reaches the login step.' },
+        { id: 'worker', title: 'Runtime Manager: memory and CPU', relevant: false, text: 'Heap used: 31%\nCPU: 3%\nRestarts: 0', says: 'The worker is healthy. This is not a resource problem.' },
+      ],
+      edit: {
+        hints: [
+          'The settings of the connection are fine. The library that opens the session is too old.',
+          'The version of the SFTP connector sits in pom.xml. Move it to a new major version.',
+          'Version 2.0.1 of mule-sftp-connector. Leave the name and the classifier as they are.',
+        ],
+        template: `<dependency>
+  <groupId>org.mule.connectors</groupId>
+  <artifactId>[[art|mule-sftp-connector]]</artifactId>
+  <version>[[ver|1.5.0]]</version>
+  <classifier>[[cls|mule-plugin]]</classifier>
+</dependency>`,
+        pass: {
+          ver: '2.0.1',
+        },
+        fields: {
+          art: { accept: (v) => v === 'mule-sftp-connector', note: 'The artifact must stay mule-sftp-connector. Only the version changes.' },
+          ver: { accept: (v) => { const m = v.match(/^(\d+)\.(\d+)\.(\d+)$/); return Boolean(m) && Number(m[1]) >= 2 }, note: 'This version of the connector still has the old SSH library. Use a version 2.0.1 or newer.' },
+          cls: { accept: (v) => v === 'mule-plugin', note: 'The classifier must stay mule-plugin.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'Vendor_SFTP: SFTP:CONNECTIVITY Algorithm negotiation fail'],
+          ['ERROR', 'Vendor_SFTP: kex algorithms: server [curve25519-sha256], client [diffie-hellman-group14-sha1, diffie-hellman-group1-sha1]'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Ask Brightmart to turn diffie-hellman-group14-sha1 back on for tonight', ok: true, note: 'The two sides now share an algorithm and the 4 files load. The vendor security team will remove it again at the next review, and the old algorithm is weak, so this only buys time.', log: [['INFO', 'Vendor: KexAlgorithms diffie-hellman-group14-sha1 enabled (temporary)'], ['INFO', 'Vendor_SFTP: session open, 4 files waiting']] },
@@ -1675,6 +2259,54 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       { title: 'Test server, after login as svc-mule', text: 'sftp> pwd\nRemote working directory: /home/svc-mule\nsftp> ls\nupload  archive' },
       { title: 'The connection in global.xml', text: '<sftp:config name="Vendor_SFTP">\n  <sftp:connection host="${sftp.host}" port="22"\n      username="${sftp.user}" password="${secure::sftp.password}"\n      workingDir="upload"/>\n</sftp:config>' },
     ],
+    guide: {
+      plain: {
+        happened: 'The same build loads files in test and fails in production, saying the path upload does not exist.',
+        why: 'The connection uses the relative path upload. It means a different folder on each server, because each server starts the session in a different place. In production the user starts in /outgoing, and the files are in /outgoing/orders.',
+        goal: 'Find where each server starts the session, then use a full path that comes from a property of each environment.',
+      },
+      terms: [
+        ['Relative path', 'A path with no leading slash, such as upload. It starts from wherever the session begins.'],
+        ['Absolute path', 'A path that starts with a slash, such as /outgoing/orders. It means the same on every server.'],
+        ['Working directory', 'The folder the session uses for the paths you give it.'],
+        ['Property', 'A value that comes from a file for each environment, written ${name}, so the XML stays the same.'],
+      ],
+      tools: [
+        { id: 'prod', title: 'Production server, after login as svc-mule', relevant: true, text: 'sftp> pwd\nRemote working directory: /outgoing\nsftp> ls\narchive  orders\nsftp> cd upload\nNo such file', says: 'In production the session starts in /outgoing. The folder upload is not there, the files are in orders.' },
+        { id: 'test', title: 'Test server, after login as svc-mule', relevant: true, text: 'sftp> pwd\nRemote working directory: /home/svc-mule\nsftp> ls\nupload  archive', says: 'In test the session starts in a home folder that holds upload. The same word works there.' },
+        { id: 'xml', title: 'The connection in global.xml', relevant: true, text: 'sftp:connection host=... port="22"\n    workingDir="upload"', says: 'The path is relative, so its meaning depends on the server. The build is the same, the servers are not.' },
+        { id: 'creds', title: 'Login test on both servers', relevant: false, text: 'test: login as svc-mule ok\nproduction: login as svc-mule ok', says: 'The account works on both. This is not an access problem.' },
+        { id: 'net', title: 'Network from the worker', relevant: false, text: 'Connect to production on port 22: ok, 45 ms\nConnect to test on port 22: ok, 12 ms', says: 'Both servers answer. This is not a network problem.' },
+        { id: 'worker', title: 'Runtime Manager: memory and CPU', relevant: false, text: 'Heap used: 36%\nCPU: 3%\nRestarts: 0', says: 'The worker is healthy. This is not a resource problem.' },
+      ],
+      edit: {
+        hints: [
+          'The same word points to two different folders. The path must not depend on where a server starts the session.',
+          'Use a property for the folder, so test and production each set their own full path. Add a comment that shows both values.',
+          'workingDir="${sftp.pickupDir}". Comments: config-test.yaml: sftp.pickupDir: /home/svc-mule/upload and config-prod.yaml: sftp.pickupDir: /outgoing/orders.',
+        ],
+        template: `<sftp:config name="Vendor_SFTP">
+  <sftp:connection host="\${sftp.host}" port="[[port|22]]"
+      username="\${sftp.user}" password="\${secure::sftp.password}"
+      workingDir="[[wd|upload]]"/>
+</sftp:config>
+[[docs|]]`,
+        pass: {
+          wd: '${sftp.pickupDir}',
+          docs: '<!-- config-test.yaml: sftp.pickupDir: /home/svc-mule/upload --> <!-- config-prod.yaml: sftp.pickupDir: /outgoing/orders -->',
+        },
+        fields: {
+          port: { accept: (v) => v === '22', note: 'The SFTP port is 22 on both servers. Leave it.' },
+          wd: { accept: (v) => /^\$\{[\w.]+\}$/.test(v), note: 'A fixed word or a fixed path in the XML still differs between servers. Read the folder from a property, ${...}.' },
+          docs: { accept: (v) => /^<!--[\s\S]*sftp\.pickupDir[\s\S]*-->/.test(v) && v.includes('/outgoing/orders') && /\/home\/[\w-]+\/upload/.test(v), note: 'Add two comments that show the value of sftp.pickupDir in the test file and in the production file: /home/svc-mule/upload and /outgoing/orders.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'Vendor_SFTP: session open, current directory /outgoing'],
+          ['ERROR', 'orders-intakeFlow: SFTP:ILLEGAL_PATH Path upload does not exist (resolved to /outgoing/upload)'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Redeploy production with workingDir="orders" in the XML for tonight', ok: true, note: 'The path now resolves to /outgoing/orders on the production server and the 5 files load. It breaks the test environment, where the folder is called upload, and the next promotion from test sends the wrong value again.', log: [['INFO', 'Redeployed with workingDir="orders"'], ['INFO', 'orders-intakeFlow: poll /outgoing/orders, 5 files matched']] },
@@ -1810,6 +2442,64 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       { title: 'The flow log of the last backlog', text: 'listed: stock_1500.csv stock_0900.csv stock_2100.csv stock_0300.csv\nloaded: stock_1500, stock_0900, stock_2100, stock_0300\nfinal value of SKU 44021 in STOCK_LEVEL: 18 (from stock_0300, the real value is 7 from stock_2100)' },
       { title: 'The flow in stock-intake.xml', text: '<flow name="stock-intakeFlow">\n  <scheduler>...</scheduler>\n  <sftp:list config-ref="Vendor_SFTP" directoryPath="/upload"/>\n  <foreach>\n    <sftp:read config-ref="Vendor_SFTP" path="#[attributes.path]"/>\n    <!-- upsert into STOCK_LEVEL, then sftp:move -->\n  </foreach>\n</flow>' },
     ],
+    guide: {
+      plain: {
+        happened: 'Stock levels in the stores go back to the morning values after a backlog, and nothing logs an error.',
+        why: 'The server lists the 4 waiting files in its own order, not in time order. The loop loads them in that order, and the last file loaded wins, so an older file can overwrite a newer one.',
+        goal: 'Find where the order is left to the server, then sort the files by name before the loop.',
+      },
+      terms: [
+        ['Backlog', 'Files that waited because the flow was paused, so several are there at once.'],
+        ['Upsert', 'A database write that updates a row if it exists and inserts it if it does not. The last write wins.'],
+        ['orderBy', 'A DataWeave function that sorts a list by a value you choose.'],
+        ['Sequential loop', 'A For Each handles one item after the other, in list order.'],
+      ],
+      tools: [
+        { id: 'log', title: 'The flow log of the last backlog', relevant: true, text: 'listed:  1500, 0900, 2100, 0300\nloaded:  1500, 0900, 2100, 0300\nlast file loaded: stock_0300.csv', says: 'The files were loaded in the order the server gave. The oldest file came last.' },
+        { id: 'table', title: 'Database: SKU 44021 in STOCK_LEVEL', relevant: true, text: 'value in STOCK_LEVEL: 18  (from stock_0300.csv)\nvalue in stock_2100.csv: 7', says: 'The table holds the old number. The newest file was loaded earlier and then overwritten.' },
+        { id: 'xml', title: 'The flow in stock-intake.xml', relevant: true, text: 'scheduler         every 10 min\nsftp:list         /upload\nforeach           sftp:read, upsertStockFlow\n(no sort between the list and the loop)', says: 'The loop takes the list as it comes. Nothing puts the files in order.' },
+        { id: 'rm', title: 'Runtime Manager: stock-sftp-intake', relevant: false, text: 'Status: Running\nErrors in the last 24 hours: 0', says: 'The app is healthy. Every single load worked, which is why no error appears.' },
+        { id: 'db', title: 'Database: the upsert statements', relevant: false, text: 'Upserts today: all succeeded\nNo locks, no failed statements', says: 'The database did what it was asked. The order of the files was wrong, not the writes.' },
+        { id: 'net', title: 'Connection test from the worker', relevant: false, text: 'Connect to the vendor SFTP: ok, 37 ms\nList /upload: 4 files', says: 'The server answers and shows all 4 files. This is not a connection problem.' },
+      ],
+      edit: {
+        hints: [
+          'The name of each file holds the hour, so the name order is the time order. Sort the list by name before the loop.',
+          'Add a Transform Message between the list and the loop. It uses orderBy on the file name.',
+          'Expression: payload orderBy ($.attributes.name). Wrap it in the transform, with output application/java.',
+        ],
+        template: `<flow name="stock-intakeFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <fixed-frequency frequency="[[freq|600000]]"/>
+    </scheduling-strategy>
+  </scheduler>
+  <sftp:list config-ref="Vendor_SFTP" directoryPath="/upload"/>
+  [[head|]]
+  [[expr|]][[tail|]]
+  <foreach>
+    <sftp:read config-ref="Vendor_SFTP" path="#[attributes.path]"/>
+    <flow-ref name="upsertStockFlow"/>
+  </foreach>
+</flow>`,
+        pass: {
+          head: '<ee:transform> <ee:message> <ee:set-payload><![CDATA[%dw 2.0 output application/java ---',
+          expr: 'payload orderBy ($.attributes.name)',
+          tail: ']]></ee:set-payload> </ee:message> </ee:transform>',
+        },
+        fields: {
+          freq: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 60000 && Number(v) <= 3600000, note: 'The poll time must stay between 1 minute and 1 hour.' },
+          head: { accept: (v) => /^<ee:transform>\s*<ee:message>\s*<ee:set-payload>\s*<!\[CDATA\[\s*%dw\s+2\.0\s+output\s+application\/(java|json)\s+---$/i.test(v), note: 'The transform wrapper is missing or wrong. Open ee:transform, ee:message and ee:set-payload, start the CDATA, then the DataWeave header.' },
+          expr: { accept: (v) => /^payload\s+orderBy\s*\(\s*\$\.attributes\.name\s*\)$/i.test(v) || /^payload\s+orderBy\s+\$\.attributes\.name$/i.test(v) || /^payload\s+orderBy\s*\(\s*\w+\s*->\s*\w+\.attributes\.name\s*\)$/i.test(v), note: 'The files are not sorted by name. Sort the payload with orderBy on attributes.name, in ascending order.' },
+          tail: { accept: (v) => /^\]\]>\s*<\/ee:set-payload>\s*<\/ee:message>\s*<\/ee:transform>$/i.test(v), note: 'Close the CDATA and then ee:set-payload, ee:message and ee:transform.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'stock-intakeFlow: 4 files listed in server order, stock_0300.csv loaded last'],
+          ['WARN', 'stock-intakeFlow: STOCK_LEVEL moved back in time again'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Reload stock_2100.csv by hand so the newest numbers win', ok: true, note: 'The table now holds the 21:00 values and the stores recover. The next backlog loads in the server order again, so the problem comes back.', log: [['INFO', 'Operator copied stock_2100.csv back to /upload'], ['INFO', 'stock-intakeFlow: stock_2100.csv loaded, STOCK_LEVEL current']] },
@@ -1963,6 +2653,66 @@ payload orderBy ($.attributes.name)]]></ee:set-payload>
       { title: 'Vendor sshd log', text: 'sshd: svc-mule session 7731, command count 100 reached\nsshd: MaxSessionCommands=100, closing session\nsshd: Connection closed by 10.8.0.14' },
       { title: 'The loop in orders-intake.xml', text: '<sftp:list config-ref="Vendor_SFTP" directoryPath="/upload"/>\n<foreach>\n  <sftp:read config-ref="Vendor_SFTP" path="#[attributes.path]"/>\n  <!-- bulk insert -->\n  <sftp:move config-ref="Vendor_SFTP" sourcePath="#[attributes.path]"\n      targetPath="/archive"/>\n</foreach>' },
     ],
+    guide: {
+      plain: {
+        happened: 'After the weekend, the flow fails at about the 33rd file of 400 and does the same on every run.',
+        why: 'Each file uses 3 commands on the vendor server, and the server closes a session after 100 commands. The run takes all files in one session, so it fails at the 34th, and the next run starts again with the same first files.',
+        goal: 'Find the limit of the vendor server, then change the flow so one run takes a batch of files that stays under it.',
+      },
+      terms: [
+        ['Command limit', 'The vendor closes a session after 100 commands. Each read and each move is one command.'],
+        ['Backlog', 'Files that waited, so many are there at once.'],
+        ['Batch', 'A fixed number of files taken in one run. The rest wait for the next run.'],
+        ['Session', 'One open connection to the SFTP server.'],
+      ],
+      tools: [
+        { id: 'sshd', title: 'Vendor server: sshd log', relevant: true, text: 'session 7731 for svc-mule: command count 100 reached\nMaxSessionCommands=100, closing session\nconnection closed by 10.8.0.14', says: 'The server closes a session after 100 commands. The limit is a rule on their side.' },
+        { id: 'log', title: 'Runtime Manager: log of orders-sftp-intake', relevant: true, text: 'INFO 400 files listed\nERROR SFTP:CONNECTIVITY Connection is closed at file 34 of 400\n(the same line on every run)', says: 'Every run stops at the same file. 33 files at 3 commands each is 99 commands.' },
+        { id: 'xml', title: 'The loop in orders-intake.xml', relevant: true, text: 'sftp:list   /upload\nforeach     sftp:read, loadOrdersFlow, sftp:move\n(all listed files in one run, no cap)', says: 'The loop takes every listed file in one session. Nothing limits how many.' },
+        { id: 'db', title: 'Database: ORDERS_STG', relevant: false, text: 'Inserts of the first 33 files: committed\nNo locks, no failed statements', says: 'The database works. The files that get there load correctly.' },
+        { id: 'worker', title: 'Runtime Manager: memory and CPU', relevant: false, text: 'Heap used: 44%\nCPU: 18%\nRestarts: 0', says: 'The worker is healthy. This is not a resource problem.' },
+        { id: 'login', title: 'Login test from the worker', relevant: false, text: 'Connect to the vendor SFTP: ok, 40 ms\nLogin as svc-mule: ok', says: 'The login works and the first files load. This is not an access problem.' },
+      ],
+      edit: {
+        hints: [
+          'A run must stay under 100 commands. At 3 commands a file, that is at most 33 files.',
+          'Add a Transform Message after the list that sorts by name and keeps only the first 30 files. The next run takes the next 30.',
+          'Expression: (payload orderBy ($.attributes.name))[0 to 29] default []',
+        ],
+        template: `<flow name="orders-intakeFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <fixed-frequency frequency="[[freq|600000]]"/>
+    </scheduling-strategy>
+  </scheduler>
+  <sftp:list config-ref="Vendor_SFTP" directoryPath="/upload"/>
+  [[head|]]
+  [[expr|]][[tail|]]
+  <foreach>
+    <sftp:read config-ref="Vendor_SFTP" path="#[attributes.path]"/>
+    <flow-ref name="loadOrdersFlow"/>
+    <sftp:move config-ref="Vendor_SFTP" sourcePath="#[attributes.path]"
+        targetPath="/archive"/>
+  </foreach>
+</flow>`,
+        pass: {
+          head: '<ee:transform> <ee:message> <ee:set-payload><![CDATA[%dw 2.0 output application/java ---',
+          expr: '(payload orderBy ($.attributes.name))[0 to 29] default []',
+          tail: ']]></ee:set-payload> </ee:message> </ee:transform>',
+        },
+        fields: {
+          freq: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 60000 && Number(v) <= 3600000, note: 'The poll time must stay between 1 minute and 1 hour.' },
+          head: { accept: (v) => /^<ee:transform>\s*<ee:message>\s*<ee:set-payload>\s*<!\[CDATA\[\s*%dw\s+2\.0\s+output\s+application\/(java|json)\s+---$/i.test(v), note: 'The transform wrapper is missing or wrong. Open ee:transform, ee:message and ee:set-payload, start the CDATA, then the DataWeave header.' },
+          expr: { accept: (v) => { const m = v.match(/^\(\s*payload\s+orderBy\s*\(\s*\$\.attributes\.name\s*\)\s*\)\s*\[\s*0\s+to\s+(\d+)\s*\](\s+default\s+\[\s*\])?$/i); return Boolean(m) && Number(m[1]) + 1 <= 33 }, note: 'The run still takes too many files, or the files are not in name order. Keep the first 30 or fewer: 3 commands each must stay under 100.' },
+          tail: { accept: (v) => /^\]\]>\s*<\/ee:set-payload>\s*<\/ee:message>\s*<\/ee:transform>$/i.test(v), note: 'Close the CDATA and then ee:set-payload, ee:message and ee:transform.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'orders-intakeFlow: 400 files listed'],
+          ['ERROR', 'orders-intakeFlow: SFTP:CONNECTIVITY Connection is closed at file 34 of 400'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Ask Brightmart to raise MaxSessionCommands to 1000 for tonight', ok: true, note: 'One session now carries all 400 files and the backlog clears. The vendor wants the limit back at 100 after the weekend, so the next backlog fails the same way.', log: [['INFO', 'Vendor: MaxSessionCommands set to 1000 (temporary)'], ['INFO', 'orders-intakeFlow: 400 files loaded in one run']] },

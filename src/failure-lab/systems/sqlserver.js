@@ -216,6 +216,66 @@ export default [
       },
       { title: 'The loop in order-allocate.xml', text: ALLOC_BEFORE },
     ],
+    guide: {
+      plain: {
+        happened: 'At 02:00 some orders fail with a deadlock error and stay NEW. The goods receipts that run at the same time fail too.',
+        why: 'Two flows update the same two tables, but in the opposite order. Each one holds a row that the other one needs next, so they wait for each other and SQL Server cancels one of them.',
+        goal: 'Find which flow takes its locks in a different order, then change the file so both flows touch the tables in the same order.',
+      },
+      terms: [
+        ['Deadlock', 'Two transactions each hold something the other one needs, so neither can go on. SQL Server cancels one of them.'],
+        ['Deadlock victim', 'The transaction that SQL Server cancels to break the deadlock. Its changes are rolled back.'],
+        ['Lock', 'A mark on a row that stops other transactions from changing it until the first one ends.'],
+        ['Msg 1205', 'The number of the SQL Server error that says a transaction was chosen as the deadlock victim.'],
+        ['Until Successful', 'A Mule scope that runs its content again when it fails, up to a number of tries.'],
+      ],
+      tools: [
+        { id: 'graph', title: 'SQL Server: the deadlock graph from system_health', relevant: true, text: 'victim: spid 87 (order-allocateFlow)\nspid 87 holds a lock on ORDER_HEADER (order NW-30412), waits for STOCK_LEVEL (store 118, SKU-4471)\nspid 93 holds a lock on STOCK_LEVEL (store 118, SKU-4471), waits for ORDER_HEADER (order NW-30412)', says: 'Each session holds the row that the other one waits for. This is a cycle, so it is a deadlock and not a slow query.' },
+        { id: 'order', title: 'The two flows side by side', relevant: true, text: 'order-allocateFlow   first ORDER_HEADER, then STOCK_LEVEL\ngoods-receiptFlow    first STOCK_LEVEL, then ORDER_HEADER', says: 'The two flows take the same two locks in opposite order. That is what lets the cycle form.' },
+        { id: 'xml', title: 'The flow file order-allocate.xml', relevant: true, text: 'foreach > try (ALWAYS_BEGIN, LOCAL)\n  comment: 1. the order first\n  db:update ORDER_HEADER set status ALLOCATED\n  comment: 2. then the stock\n  db:update STOCK_LEVEL take qty off', says: 'The allocation flow updates ORDER_HEADER first. The receipts flow does the opposite, so this is the file to change.' },
+        { id: 'worker', title: 'Runtime Manager: the worker', relevant: false, text: 'stock-db-sync: 1 vCore, heap 41%, CPU 9%\nRestarts in the last 24 hours: 0', says: 'The worker has enough memory and CPU. The app is healthy.' },
+        { id: 'sqlres', title: 'SQL Server: resource use at 02:00', relevant: false, text: 'CPU 14%\nDisk latency 3 ms\nMemory: no pressure', says: 'The server is not overloaded. Nothing is slow because of hardware.' },
+        { id: 'pool', title: 'Connection pool of Stock_DB', relevant: false, text: 'Connections busy: 4 of 10\nWaiting for a connection: 0', says: 'The pool has free connections, so this is not a pool problem.' },
+      ],
+      edit: {
+        hints: [
+          'The deadlock graph shows two flows that lock the same two tables in a different order. Look at which table each flow updates first.',
+          'Make order-allocateFlow update STOCK_LEVEL first, like the receipts, and ORDER_HEADER second. Swap the two statements and their parameters. Wrap the work in an Until Successful with 3 tries and a try.',
+          'Boxes: open = until-successful with maxRetries 3 and a try. Then the STOCK_LEVEL statement with qty, storeId and sku, then the ORDER_HEADER statement with orderId. The last box is the error handler that keeps every error except a deadlock, then the closing tags and the choice that raises the saved error.',
+        ],
+        template: `<foreach collection="#[payload]">
+  [[open|]]
+  <try transactionalAction="ALWAYS_BEGIN" transactionType="LOCAL">
+    [[c1|<!-- 1. the order first -->]]
+    <db:update config-ref="Stock_DB">
+      <db:sql>[[sql1|UPDATE ORDER_HEADER SET status = 'ALLOCATED' WHERE order_id = :orderId]]</db:sql>
+      <db:input-parameters>#[[[par1|{ orderId: payload.order_id }]]]</db:input-parameters>
+    [[gap|</db:update> <!-- 2. then the stock -->]]
+    <db:update config-ref="Stock_DB">
+      <db:sql>[[sql2|UPDATE STOCK_LEVEL SET qty_available = qty_available - :qty WHERE store_id = :storeId AND sku = :sku]]</db:sql>
+      <db:input-parameters>#[[[par2|{ qty: payload.qty, storeId: payload.store_id, sku: payload.sku }]]]</db:input-parameters>
+    </db:update>
+  </try>
+  [[close|]]
+</foreach>`,
+        pass: { open: '<until-successful maxRetries="3" millisBetweenRetries="500"> <try>', c1: '<!-- same order as goods-receiptFlow: STOCK_LEVEL, then ORDER_HEADER -->', sql1: 'UPDATE STOCK_LEVEL SET qty_available = qty_available - :qty WHERE store_id = :storeId AND sku = :sku', par1: '{ qty: payload.qty, storeId: payload.store_id, sku: payload.sku }', gap: '</db:update>', sql2: 'UPDATE ORDER_HEADER SET status = \'ALLOCATED\' WHERE order_id = :orderId', par2: '{ orderId: payload.order_id }', close: '<error-handler> <!-- anything but Msg 1205: no retry, keep it for the report --> <on-error-continue type="DB:QUERY_EXECUTION" when="#[not (error.description contains \'deadlock victim\')]"> <set-variable variableName="dbError" value="#[error.description]"/> </on-error-continue> </error-handler> </try> </until-successful> <choice> <when expression="#[vars.dbError != null]"> <raise-error type="APP:ALLOCATION_FAILED" description="#[vars.dbError]"/> </when> </choice>' },
+        fields: {
+          open: { accept: (v) => /<until-successful\b/i.test(v) && /maxRetries\s*=\s*["']?[1-5]["']?/i.test(v) && /<try\b/i.test(v), note: 'Nothing runs the work again after a deadlock. Add an until-successful with a few tries and a try inside it.' },
+          c1: { accept: (v) => /^<!--[\s\S]*-->$/.test(v) && !/order first/i.test(v), note: 'The comment still says the order goes first, and that will not be true any more.' },
+          sql1: { accept: (v) => /^UPDATE\s+STOCK_LEVEL\s+SET\s+qty_available\s*=\s*qty_available\s*-\s*:qty\s+WHERE\s+store_id\s*=\s*:storeId\s+AND\s+sku\s*=\s*:sku\s*;?$/i.test(v), note: 'The first statement still updates ORDER_HEADER. It must update STOCK_LEVEL first, like the receipts do.' },
+          par1: { accept: (v) => /^\{\s*qty\s*:\s*payload\.qty\s*,\s*storeId\s*:\s*payload\.store_id\s*,\s*sku\s*:\s*payload\.sku\s*\}$/.test(v), note: 'The parameters of the first statement must match the STOCK_LEVEL update: qty, storeId and sku.' },
+          gap: { accept: (v) => /^<\/db:update>$/.test(v), note: 'The old comment that says the stock comes second must go. Keep only the closing tag of the first update.' },
+          sql2: { accept: (v) => /^UPDATE\s+ORDER_HEADER\s+SET\s+status\s*=\s*'ALLOCATED'\s+WHERE\s+order_id\s*=\s*:orderId\s*;?$/i.test(v), note: 'The second statement must update ORDER_HEADER, after the stock.' },
+          par2: { accept: (v) => /^\{\s*orderId\s*:\s*payload\.order_id\s*\}$/.test(v), note: 'The parameters of the second statement must match the ORDER_HEADER update: orderId.' },
+          close: { accept: (v) => /<error-handler>/i.test(v) && /<on-error-continue\b/i.test(v) && /deadlock/i.test(v) && /<\/try>/i.test(v) && /<\/until-successful>/i.test(v) && /<choice>/i.test(v), note: 'The end part is incomplete. It needs the error handler that skips every error except a deadlock, the closing tags of the try and the until-successful, and the choice that raises the saved error.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'order-allocateFlow: order NW-30412 Msg 1205 deadlock victim, goods-receiptFlow holds STOCK_LEVEL'],
+          ['ERROR', 'goods-receiptFlow: DB:QUERY_EXECUTION Msg 1205 deadlock victim, the two flows still cross'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Stop the goods-receiptFlow scheduler for an hour, let the orders allocate, then start it again and rerun the failed receipts', ok: true, note: 'With one of the two flows paused there is no second transaction to cross with, so the stuck orders go through. The receipts are only delayed. When both run together again, the deadlocks come back.', log: [['INFO', 'Runtime Manager: goods-receiptFlow stopped'], ['INFO', 'order-allocateFlow: 14 failed orders picked again']] },
@@ -412,6 +472,58 @@ WHERE store_id = :storeId AND sku = :sku</db:sql>
       },
       { title: 'ORDER_LINE indexes today', text: INDEX_BEFORE },
     ],
+    guide: {
+      plain: {
+        happened: 'A status update that used to take 5 ms now takes 25 seconds. The status queue grows and the order API times out.',
+        why: 'The update looks for rows by a column that has no index. To find 3 rows, SQL Server reads all 18 million rows of the table.',
+        goal: 'Find the column the update searches by, then add an index on that column in the migration file.',
+      },
+      terms: [
+        ['Index', 'A sorted list of the values of a column. It lets the database jump to a row without reading the whole table.'],
+        ['Table scan', 'Reading every row of a table to find a few of them. It is fast on a small table and very slow on a large one.'],
+        ['Execution plan', 'The steps SQL Server chose to run a statement. It shows if an index was used.'],
+        ['Migration', 'A script file that changes the database structure in a controlled and repeatable way.'],
+        ['Online build', 'Creating an index while the table stays open for reads and writes, so the app does not stop.'],
+      ],
+      tools: [
+        { id: 'plan', title: 'SQL Server: the actual plan of the UPDATE', relevant: true, text: 'Clustered Index Scan on ORDER_LINE\nWHERE shipment_ref = @P1\nActual rows read: 18,204,113   Actual rows: 3\nMissing index (impact 99.8): ORDER_LINE (shipment_ref)', says: 'The update reads 18 million rows to change 3. SQL Server itself says an index on shipment_ref is missing.' },
+        { id: 'qs', title: 'SQL Server: Query Store history of the UPDATE', relevant: true, text: 'week   executions   avg duration\nwk 41  38,120       6 ms     (table had 2 million rows)\nwk 44  51,904       9,880 ms\nwk 45  88,410       24,900 ms', says: 'The update got slower as the table grew. It is a scan that gets worse with every new row.' },
+        { id: 'mig', title: 'The migration file: indexes on ORDER_LINE', relevant: true, text: 'PK_ORDER_LINE (order_id, line_no)   clustered, unique\nIX_ORDER_LINE_sku (sku)\nNo index on shipment_ref', says: 'The column in the WHERE of the update has no index. This is the file to change.' },
+        { id: 'worker', title: 'Runtime Manager: shipment-status-api', relevant: false, text: 'Workers: 2 running, 0 restarts\nCPU 12%, heap 38%', says: 'The app has plenty of room. It only waits for the database.' },
+        { id: 'mq', title: 'Anypoint MQ: the shipment-status queue', relevant: false, text: 'Messages waiting: 1,800\nIn flight: 4\nDead letter queue: 0', says: 'The events are valid and none is rejected. The queue only grows because each update is slow.' },
+        { id: 'net', title: 'Network between the app and SQL Server', relevant: false, text: 'Round trip: 1 ms\nPacket loss: 0%', says: 'The network is fine, so the 25 seconds are spent inside SQL Server.' },
+      ],
+      edit: {
+        hints: [
+          'The plan reads 18 million rows to return 3. Look at which column the WHERE of the update uses.',
+          'The update filters by shipment_ref. The table has an index on the key and one on sku, but none on this column. Add an index on shipment_ref.',
+          'Boxes: the old header and note become comments for the new version V42. Then CREATE NONCLUSTERED INDEX IX_ORDER_LINE_shipment_ref, then ON dbo.ORDER_LINE (shipment_ref), then WITH (ONLINE = ON, SORT_IN_TEMPDB = ON);',
+        ],
+        template: `[[head|-- db/migrations: indexes on dbo.ORDER_LINE today (18.2 million rows)]]
+CREATE UNIQUE CLUSTERED INDEX PK_ORDER_LINE
+    ON dbo.ORDER_LINE (order_id, line_no);
+CREATE NONCLUSTERED INDEX IX_ORDER_LINE_sku
+    ON dbo.ORDER_LINE (sku);
+
+[[note|-- the statement shipment-status-api runs for every status event -- UPDATE dbo.ORDER_LINE SET line_status = @P0, status_at = SYSUTCDATETIME() -- WHERE shipment_ref = @P1]]
+[[ddl|]]
+    [[col|]]
+    [[opt|]]`,
+        pass: { head: '-- db/migrations: indexes on dbo.ORDER_LINE (18.2 million rows)', note: '-- V42: the status update finds its rows by shipment_ref', ddl: 'CREATE NONCLUSTERED INDEX IX_ORDER_LINE_shipment_ref', col: 'ON dbo.ORDER_LINE (shipment_ref)', opt: 'WITH (ONLINE = ON, SORT_IN_TEMPDB = ON);' },
+        fields: {
+          head: { accept: (v) => /^--/.test(v) && !/\btoday\b/i.test(v), note: 'The header still says "today", but this file now describes the indexes after the change.' },
+          note: { accept: (v) => /^--\s*\S/.test(v) && !/runs for every status event/i.test(v), note: 'Replace the old note with a short comment for the new migration step.' },
+          ddl: { accept: (v) => /^CREATE\s+(NONCLUSTERED\s+)?INDEX\s+\w+$/i.test(v), note: 'There is no CREATE INDEX statement yet. Name the new index.' },
+          col: { accept: (v) => /^ON\s+dbo\.ORDER_LINE\s*\(\s*shipment_ref\s*\)$/i.test(v), note: 'The index must be on dbo.ORDER_LINE and on the column the update searches by: shipment_ref.' },
+          opt: { accept: (v) => /^WITH\s*\([^)]*ONLINE\s*=\s*ON[^)]*\)\s*;?$/i.test(v), note: 'Build the index online, with ONLINE = ON, so the table stays usable while it is created.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'shipment-statusFlow: UPDATE ORDER_LINE took 24,950 ms, 3 rows, Clustered Index Scan'],
+          ['ERROR', 'order-apiFlow: DB:QUERY_EXECUTION The query has timed out, GET /orders/NW-30412'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Stop the shipment-status subscriber and let the events wait in the queue until 22:00, when the shops close', ok: true, note: 'Without the scans the database has its CPU and disk back, so the order API answers again. The events are safe in the queue. Tomorrow the scans start again with the next busy hour.', log: [['INFO', 'Runtime Manager: shipment-statusFlow stopped'], ['INFO', 'SQL Server: CPU 18%, order API p95 40 ms']] },
@@ -559,6 +671,67 @@ ALTER INDEX PK_ORDER_LINE ON dbo.ORDER_LINE REBUILD WITH (ONLINE = ON);`,
       { title: 'BI tool refresh log', text: '02:00:00 GET /reports/stock-levels\n02:02:00 timeout after 120 s, retry 1\n02:04:00 timeout after 120 s, retry 2\n02:06:00 timeout after 120 s, refresh failed' },
       { title: 'The flow in report-export.xml', text: REPORT_BEFORE },
     ],
+    guide: {
+      plain: {
+        happened: 'One call to the report API reads the whole stock table into memory. The caller times out and tries again, and the app runs out of memory.',
+        why: 'The table now has 6 million rows, but the call returns all of them at once. Each retry starts the same big query again, so three copies run together.',
+        goal: 'Find where the flow reads every row, then change the file so each call returns one page of rows and tells the caller where the next page is.',
+      },
+      terms: [
+        ['Paging', 'Returning a big result in small pieces, one page per call, instead of everything at once.'],
+        ['OFFSET and FETCH', 'The SQL Server words that skip a number of rows and then take the next number of rows.'],
+        ['ORDER BY', 'Puts the rows in a fixed order. Paging needs it, or a page can repeat or miss rows.'],
+        ['Fetch size', 'How many rows the driver brings from the database in one trip while it reads a result.'],
+        ['ASYNC_NETWORK_IO', 'A SQL Server wait that means the rows are ready and the database waits for the client to take them.'],
+      ],
+      tools: [
+        { id: 'req', title: 'SQL Server: the running requests while the report runs', relevant: true, text: 'session  command  wait_type         elapsed_ms  row_count\n91       SELECT   ASYNC_NETWORK_IO   402118     4,210,377\n94       SELECT   ASYNC_NETWORK_IO   281204     2,904,551\n97       SELECT   ASYNC_NETWORK_IO   162330     1,640,019', says: 'Three copies of the same select run at once, and the database waits for the app to take the rows. The app is the slow side.' },
+        { id: 'count', title: 'SQL Server: how big is the table', relevant: true, text: 'SELECT COUNT(*) FROM STOCK_LEVEL\n6,104,882', says: 'The table has 6 million rows. The call was built when it had 200,000.' },
+        { id: 'bi', title: 'The refresh log of the BI tool', relevant: true, text: '02:00:00 GET /reports/stock-levels\n02:02:00 timeout after 120 s, retry 1\n02:04:00 timeout after 120 s, retry 2\n02:06:00 timeout after 120 s, refresh failed', says: 'The caller gives up after 2 minutes and sends the call again. Each retry adds one more big query.' },
+        { id: 'xml', title: 'The flow file report-export.xml', relevant: true, text: 'http:listener  /reports/stock-levels\ndb:select      SELECT ... FROM STOCK_LEVEL   (no ORDER BY, no limit)\ntransform      { count: sizeOf(payload), rows: payload }', says: 'The select has no limit and no paging, and the transform keeps all rows in one object.' },
+        { id: 'cpu', title: 'SQL Server: CPU and disk', relevant: false, text: 'CPU 22%\nDisk latency 4 ms\nMemory: no pressure', says: 'The database is not under hardware pressure. It only waits for the client.' },
+        { id: 'apim', title: 'API Manager: policies on report-export-api', relevant: false, text: 'Client ID enforcement: on\nRate limit: 100 calls a minute, not reached', says: 'No policy rejects the calls. The caller times out for another reason.' },
+      ],
+      edit: {
+        hints: [
+          'The select reads every row and the caller waits for all of them. Think about returning a limited number of rows per call.',
+          'Read a page number and a size from the query string (cap the size), order the rows by their key, and use OFFSET and FETCH NEXT. Return a link to the next page.',
+          'Boxes: size is min of the query size and 5000. page is the page number, default 0. The select gets fetchSize and queryTimeout. The SQL ends with ORDER BY store_id, sku OFFSET :skip ROWS FETCH NEXT :size ROWS ONLY. The parameters are skip and size. The transform returns page, rows and next.',
+        ],
+        template: `<flow name="get-stock-reportFlow">
+  <http:listener config-ref="Api_Listener" path="/reports/stock-levels"/>
+  [[size|]]
+  [[page|]]
+  <db:select [[opts|config-ref="Stock_DB"]]>
+    <db:sql>SELECT store_id, sku, qty_on_hand, qty_available, updated_at
+[[from|FROM STOCK_LEVEL]]</db:sql>
+    [[params|]]
+  </db:select>
+  <ee:transform>
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+[[body|{ count: sizeOf(payload), rows: payload }]]]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+</flow>`,
+        pass: { size: '<set-variable variableName="size" value="#[min([(attributes.queryParams.size default \'1000\') as Number, 5000])]"/>', page: '<set-variable variableName="page" value="#[(attributes.queryParams.page default \'0\') as Number]"/>', opts: 'config-ref="Stock_DB" fetchSize="1000" queryTimeout="60" queryTimeoutUnit="SECONDS"', from: 'FROM STOCK_LEVEL ORDER BY store_id, sku OFFSET :skip ROWS FETCH NEXT :size ROWS ONLY', params: '<db:input-parameters>#[{ skip: vars.page * vars.size, size: vars.size }]</db:input-parameters>', body: '{ page: vars.page, rows: payload, next: if (sizeOf(payload) == vars.size) "/reports/stock-levels?page=$(vars.page + 1)&size=$(vars.size)" else null }' },
+        fields: {
+          size: { accept: (v) => /variableName\s*=\s*["']size["']/.test(v) && /queryParams\.size/.test(v) && /min\s*\(/.test(v) && (v.match(/\b\d{3,}\b/g) || []).every((n) => Number(n) <= 5000), note: 'The size variable is missing, or it has no upper limit. A caller could still ask for a million rows.' },
+          page: { accept: (v) => /variableName\s*=\s*["']page["']/.test(v) && /queryParams\.page/.test(v), note: 'The page variable is missing. The flow needs to know which page the caller asks for.' },
+          opts: { accept: (v) => /config-ref\s*=\s*["']Stock_DB["']/.test(v) && /fetchSize\s*=\s*["']\d{3,4}["']/.test(v) && /queryTimeout\s*=\s*["']\d+["']/.test(v), note: 'The select needs a fetchSize, so rows come in batches, and a queryTimeout, so one call cannot run for ever.' },
+          from: { accept: (v) => /^FROM\s+STOCK_LEVEL\s+ORDER\s+BY\s+store_id\s*,\s*sku\s+OFFSET\s+:\w+\s+ROWS\s+FETCH\s+NEXT\s+:\w+\s+ROWS\s+ONLY$/i.test(v), note: 'The SQL still reads every row. It needs ORDER BY on the key and OFFSET with FETCH NEXT, so it returns one page.' },
+          params: { accept: (v) => /<db:input-parameters>/.test(v) && /skip\s*:\s*vars\.page\s*\*\s*vars\.size/.test(v) && /size\s*:\s*vars\.size/.test(v), note: 'The select has no parameters for the page. skip is page times size, and size is the page size.' },
+          body: { accept: (v) => /\bpage\s*:\s*vars\.page/.test(v) && /rows\s*:\s*payload/.test(v) && /\bnext\s*:/.test(v) && /vars\.size/.test(v), note: 'The answer must tell the caller which page it is and where the next page is, and no next link on the last page.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'get-stock-reportFlow: GET /reports/stock-levels still reads all 6,104,882 rows'],
+          ['ERROR', 'java.lang.OutOfMemoryError: GC overhead limit exceeded'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Ask the BI team to pause the hourly refresh, then restart report-export-api', ok: true, note: 'No more giant calls and no retries, so the worker recovers. The dashboard is stale until the API pages, and the first refresh that runs again crashes it.', log: [['INFO', 'BI team: stock dashboard refresh paused'], ['INFO', 'Application restarted, heap 28%']] },
@@ -709,6 +882,59 @@ output application/json
       },
       { title: 'The flow in price-lookup.xml', text: PRICE_BEFORE },
     ],
+    guide: {
+      plain: {
+        happened: 'One price query for a very large customer never ends. Every retry takes another connection until all price lookups hang.',
+        why: 'The select has no time limit. SQL Server runs it for 14 minutes, the web shop gives up after 30 seconds and asks again, and each ask holds one of the 10 connections.',
+        goal: 'Find the select that has no limit, then give it a timeout shorter than the web shop timeout and answer clearly when it fires.',
+      },
+      terms: [
+        ['Query timeout', 'A time limit on one query. When it is reached the driver cancels the query and frees the connection.'],
+        ['Connection pool', 'A fixed set of open database connections that the flows share. When all are busy, other calls wait.'],
+        ['Query plan', 'The steps SQL Server chose for a query. A plan made for a small customer can be very bad for a big one.'],
+        ['HTTP 503', 'The answer that means the service is busy now and the caller may try again later.'],
+        ['On Error Continue', 'A Mule handler that catches an error and lets the flow end normally, with the answer you set.'],
+      ],
+      tools: [
+        { id: 'req', title: 'SQL Server: the running requests of the pricing database', relevant: true, text: 'session  elapsed_ms  logical_reads  query_hash\n62       844120      91,402,113     0x7A11F0C2\n65       612398      66,180,950     0x7A11F0C2\n68       421877      45,002,746     0x7A11F0C2\n... 10 sessions, same query_hash, same customer PW-0001', says: 'The same query runs in all 10 sessions, for many minutes, and for one customer only.' },
+        { id: 'plan', title: 'SQL Server: the cached plan of the query', relevant: true, text: 'Nested Loops\n  Index Seek CUSTOMER_PRICE (estimated rows 180, actual 2,104,330)\n  Clustered Index Seek PRICE_LIST, run 2,104,330 times\nCompiled for @P0 = C-48812 (180 price rows)', says: 'The plan was made for a customer with 180 rows. For Brightmart, with 2 million rows, it is far too slow.' },
+        { id: 'xml', title: 'The flow file price-lookup.xml', relevant: true, text: 'http:listener  /customers/{customerId}/prices\ndb:select      Pricing_DB   (no queryTimeout)\nerror handler  none', says: 'Nothing limits the select, and no handler answers a timeout. This is the file to change.' },
+        { id: 'shop', title: 'The web shop client settings', relevant: true, text: 'Request timeout: 30 s\nRetry: yes, on a timeout', says: 'The shop gives up after 30 seconds. The query timeout in the flow must be shorter than that.' },
+        { id: 'worker', title: 'Runtime Manager: price-lookup-api', relevant: false, text: '1 vCore, heap 44%, CPU 8%\nRestarts: 0', says: 'The worker is healthy. It only waits for the connections.' },
+        { id: 'sqlres', title: 'SQL Server: disk and memory', relevant: false, text: 'Disk latency 2 ms\nMemory: no pressure\ntempdb free: 80%', says: 'The server resources are fine. One bad plan is the problem, not the hardware.' },
+      ],
+      edit: {
+        hints: [
+          'The select can run for ever and the web shop gives up after 30 seconds. The flow needs a limit that is shorter than the shop limit.',
+          'Add queryTimeout and queryTimeoutUnit to the select, with a value below 30 seconds. Catch the timeout error and answer with a 503.',
+          'Boxes: a comment that names the property db.query.timeout. The select gets queryTimeout="${db.query.timeout}" and queryTimeoutUnit="SECONDS". The handler is an On Error Continue for DB:QUERY_EXECUTION when the description contains timed out, with httpStatus 503.',
+        ],
+        template: `<flow name="get-customer-pricesFlow">
+  <http:listener config-ref="Api_Listener" path="/customers/{customerId}/prices"/>
+  [[note|]]
+  <db:select [[sel|config-ref="Pricing_DB"]]>
+    <db:sql>SELECT p.sku, p.list_price, c.discount_pct, c.net_price
+FROM PRICE_LIST p
+JOIN CUSTOMER_PRICE c ON c.sku = p.sku
+WHERE c.customer_id = :customerId AND c.valid_to >= CAST(GETDATE() AS date)</db:sql>
+    <db:input-parameters>#[{ customerId: attributes.uriParams.customerId }]</db:input-parameters>
+  </db:select>
+  <ee:transform doc:name="Rows to JSON"/>
+  [[handler|]]
+</flow>`,
+        pass: { note: '<!-- db.query.timeout: "20" (web shop gives up at 30 s) -->', sel: 'config-ref="Pricing_DB" queryTimeout="${db.query.timeout}" queryTimeoutUnit="SECONDS"', handler: '<error-handler> <on-error-continue type="DB:QUERY_EXECUTION" when="#[error.description contains \'timed out\']"> <set-variable variableName="httpStatus" value="503"/> <set-payload value=\'#[output application/json --- { error: "Prices are slow, retry in 60 s" }]\'/> </on-error-continue> </error-handler>' },
+        fields: {
+          note: { accept: (v) => /^<!--[\s\S]*db\.query\.timeout[\s\S]*-->$/.test(v), note: 'Write a comment that says where the timeout value comes from: the property db.query.timeout.' },
+          sel: { accept: (v) => /config-ref\s*=\s*["']Pricing_DB["']/.test(v) && /queryTimeout\s*=\s*["'](\$\{[\w.]+\}|[1-9]|1\d|2\d)["']/.test(v) && /queryTimeoutUnit\s*=\s*["']SECONDS["']/.test(v), note: 'The select needs a queryTimeout below 30 seconds, with queryTimeoutUnit SECONDS. Without it, it runs until the database ends it.' },
+          handler: { accept: (v) => /<error-handler>/.test(v) && /<on-error-continue\b/.test(v) && /DB:QUERY_EXECUTION/.test(v) && /timed out/.test(v) && /value\s*=\s*["']503["']/.test(v), note: 'The timeout error is still not handled. Catch DB:QUERY_EXECUTION with On Error Continue and answer with the status 503.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'Pricing_DB pool: 10 of 10 connections busy, 32 requests waiting'],
+          ['ERROR', 'get-customer-pricesFlow: GET /customers/PW-0001/prices still running after 90 s, no timeout'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Find the runaway sessions in sys.dm_exec_requests and KILL them', ok: true, note: 'The 10 queries are cancelled, the connections come back to the pool and the other customers get their prices. The bad plan is still cached, and the next time Brightmart logs in the pool fills again.', log: [['INFO', 'DBA: KILL 62, 65, 68, 70, 71, 73, 74, 77, 79, 81'], ['INFO', 'Pricing_DB pool: 1 of 10 connections busy']] },
@@ -863,6 +1089,69 @@ ${PRICE_BEFORE}`,
       },
       { title: 'The pool and the flow', text: POOL_BEFORE },
     ],
+    guide: {
+      plain: {
+        happened: 'After the team raised the flow concurrency to 32, a quarter of the stock events fail with a connection checkout timeout and the backlog grows faster.',
+        why: 'The flow runs 32 threads at once, but the pool only has 5 connections. The threads that wait more than 5 seconds for one fail, and their events come back on top of the backlog.',
+        goal: 'Find the two numbers that do not fit, then change the file so the pool is larger than the number of threads and the wait is longer.',
+      },
+      terms: [
+        ['Connection pool', 'A fixed set of open database connections that the flow threads share.'],
+        ['maxPoolSize', 'The most connections the pool may open at the same time.'],
+        ['maxWait', 'How long a thread waits for a free connection before it fails.'],
+        ['Concurrency', 'How many events the flow works on at the same moment, each on its own thread.'],
+        ['Nack', 'Telling the queue that an event failed, so the queue delivers it again later.'],
+      ],
+      tools: [
+        { id: 'mon', title: 'Anypoint Monitoring: stock-db-sync', relevant: true, text: 'Flow threads busy: 32\nStock_DB pool active: 5 of 5\nMedian DB update time: 3 ms\nMedian wait for a connection: 4.8 s', says: 'Each update is fast, but a thread waits almost 5 seconds for a connection. The pool is the bottleneck.' },
+        { id: 'xml', title: 'The config and flow file', relevant: true, text: 'db:pooling-profile  maxPoolSize 5, minPoolSize 1, maxWait 5 SECONDS\nflow stock-eventFlow  maxConcurrency = mq.concurrency\nconfig-prod.yaml  mq.concurrency: "32"  (raised on Friday)', says: 'There are 32 threads for 5 connections, and a wait limit of 5 seconds. These numbers do not fit together.' },
+        { id: 'sess', title: 'SQL Server: sessions from the app', relevant: true, text: 'Sessions from mule-worker (JDBC): 5\nServer CPU: 12%', says: 'The server has only 5 sessions from the app and plenty of free capacity. It could serve many more.' },
+        { id: 'mq', title: 'Anypoint MQ: the stock-movements queue', relevant: false, text: 'Messages waiting: 42,000 on Friday, now growing\nMessage format: valid, no rejects', says: 'The events are well formed. The queue grows because events fail and come back, not because of bad data.' },
+        { id: 'login', title: 'SQL Server: the login of the app', relevant: false, text: 'Login mule_user: enabled, no lockout\nPassword last changed 40 days ago', says: 'Sign in works. This is not an access problem.' },
+        { id: 'net', title: 'Network between the app and SQL Server', relevant: false, text: 'Round trip: 1 ms\nPacket loss: 0%', says: 'The network is healthy.' },
+      ],
+      edit: {
+        hints: [
+          'The monitor shows 32 busy threads and a pool of 5 connections. Threads wait for a connection that is never free.',
+          'The pool must be larger than the flow concurrency, and the wait must give room for a busy moment. Lower the concurrency and raise the pool.',
+          'Boxes: maxPoolSize from the property db.pool.max with minPoolSize 2. maxWait 30 SECONDS. In the config comments set db.pool.max to 20 and mq.concurrency to 16, and say in a comment that the concurrency must stay below the pool.',
+        ],
+        template: `<db:config name="Stock_DB">
+  <db:mssql-connection host="\${mssql.host}" port="1433"
+      databaseName="\${mssql.database}" user="\${mssql.user}"
+      password="\${secure::mssql.password}">
+    <db:pooling-profile [[pool|maxPoolSize="5" minPoolSize="1"]]
+        [[wait|maxWait="5" maxWaitUnit="SECONDS"]]/>
+  </db:mssql-connection>
+</db:config>
+
+<flow name="stock-eventFlow" maxConcurrency="\${mq.concurrency}">
+  <anypoint-mq:subscriber config-ref="Stock_MQ" destination="stock-movements"/>
+  <db:update config-ref="Stock_DB">
+    <db:sql>UPDATE STOCK_LEVEL SET qty_on_hand = qty_on_hand + :qty
+WHERE store_id = :storeId AND sku = :sku</db:sql>
+    <db:input-parameters>#[{ qty: payload.qty, storeId: payload.storeId, sku: payload.sku }]</db:input-parameters>
+  </db:update>
+</flow>
+
+[[cfg|<!-- config-prod.yaml -->]]
+[[pp|]]
+[[conc|<!-- mq.concurrency: "32"   raised on Friday for the sale backlog -->]]`,
+        pass: { pool: 'maxPoolSize="${db.pool.max}" minPoolSize="2"', wait: 'maxWait="30" maxWaitUnit="SECONDS"', cfg: '<!-- config-prod.yaml: keep mq.concurrency below db.pool.max -->', pp: '<!-- db.pool.max: "20" -->', conc: '<!-- mq.concurrency: "16" -->' },
+        fields: {
+          pool: { accept: (v) => /maxPoolSize\s*=\s*["'](\$\{db\.pool\.max\}|1[7-9]|[23]\d|40)["']/.test(v) && /minPoolSize\s*=\s*["']\d+["']/.test(v), note: 'The pool is still too small for the threads. Use the property db.pool.max, or a number above the concurrency.' },
+          wait: { accept: (v) => /maxWait\s*=\s*["'](1[5-9]|[2-9]\d)["']/.test(v) && /maxWaitUnit\s*=\s*["']SECONDS["']/.test(v), note: 'A wait of 5 seconds is too short for a busy moment. Give a thread at least 15 seconds, with the unit SECONDS.' },
+          cfg: { accept: (v) => /^<!--[\s\S]*config-prod\.yaml[\s\S]*concurrency[\s\S]*pool[\s\S]*-->$/i.test(v), note: 'Write the rule in the comment: the concurrency must stay below the pool size.' },
+          pp: { accept: (v) => /^<!--\s*db\.pool\.max\s*:\s*["']?(1[7-9]|[23]\d|40)["']?\s*-->$/.test(v), note: 'The property db.pool.max is not set, or it is too small. The pool must be larger than the concurrency but the database can serve about 40 connections.' },
+          conc: { accept: (v) => /^<!--\s*mq\.concurrency\s*:\s*["']?([1-9]|1[0-6])["']?\s*-->$/.test(v), note: 'The concurrency is still too high for the pool. Keep it at 16 or below, under the pool size.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'stock-eventFlow: DB:CONNECTIVITY An attempt by a client to checkout a Connection has timed out, event nacked'],
+          ['WARN', 'Stock_DB pool: all connections busy, threads still waiting for a connection'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Set mq.concurrency back to 4 in Runtime Manager and restart', ok: true, note: 'With 4 threads and 5 connections nobody waits, so the checkout timeouts stop. The backlog drains slowly, and the next time someone raises the concurrency the pool runs out again.', log: [['INFO', 'Runtime Manager: mq.concurrency = 4, application restarted'], ['INFO', 'Stock_DB pool: 4 of 5 connections busy, 0 waiting']] },
@@ -1012,6 +1301,59 @@ WHERE store_id = :storeId AND sku = :sku</db:sql>
       { title: 'SQL Server error log on sqlnode-b', text: '02:05:11 The state of the local availability replica in availability group \'ORDERS_AG\' has changed from \'RESOLVING_NORMAL\' to \'PRIMARY_PENDING\' (manual failover)\n02:05:14 The state of the local availability replica in availability group \'ORDERS_AG\' has changed from \'PRIMARY_PENDING\' to \'PRIMARY_NORMAL\'' },
       { title: 'The connection in global.xml', text: AG_BEFORE },
     ],
+    guide: {
+      plain: {
+        happened: 'The database failed over to another server during patching. The app still talks to the old server and every write fails.',
+        why: 'The app connects to a single server by its own name. After the failover that server is the standby, and it does not accept queries. The pooled connections broke at the failover as well.',
+        goal: 'Find which name the app uses, then change the file so it connects through the group name that always points to the active server, and reconnects by itself.',
+      },
+      terms: [
+        ['Availability group', 'Two or more SQL Server nodes that keep the same database. One is the primary, the others are copies on standby.'],
+        ['Listener', 'A name for the whole group. It always points to the node that is the primary now.'],
+        ['Failover', 'The move of the primary role from one node to another, for patching or after a fault.'],
+        ['multiSubnetFailover', 'A driver setting that tries all addresses of the listener at the same time, so it finds the new primary fast.'],
+        ['Reconnection strategy', 'The rule of a Mule connection that says how often and how many times to try again after a connection is lost.'],
+      ],
+      tools: [
+        { id: 'roles', title: 'SQL Server: the roles of the replicas', relevant: true, text: 'sqlnode-a   SECONDARY   CONNECTED\nsqlnode-b   PRIMARY     CONNECTED\nListener: orders-ag-lsnr, port 1433, two subnets', says: 'sqlnode-b is the primary now. The app must follow the primary, not one fixed node.' },
+        { id: 'log', title: 'SQL Server: the error log of sqlnode-b', relevant: true, text: '02:05:11 replica changed to PRIMARY_PENDING (manual failover)\n02:05:14 replica changed to PRIMARY_NORMAL', says: 'The DBA failed over by hand at 02:05, for patching. This is a planned event the app should survive.' },
+        { id: 'xml', title: 'The connection in global.xml and config-prod.yaml', relevant: true, text: 'db:mssql-connection host = mssql.host\nmssql.host: sqlnode-a.db.brightmart.example\npooling-profile: maxPoolSize 10, minPoolSize 2\nreconnection: none', says: 'The host is one node by name, and no reconnection is set. After a failover both are wrong.' },
+        { id: 'worker', title: 'Runtime Manager: order-db-sync', relevant: false, text: '1 vCore, heap 38%, CPU 7%\nRestarts: 0', says: 'The worker is healthy. It only cannot write.' },
+        { id: 'login', title: 'SQL Server: the login of the app', relevant: false, text: 'Login mule_user exists on sqlnode-a and sqlnode-b\nPassword matches on both', says: 'The login works on both nodes. This is not an access problem.' },
+        { id: 'fw', title: 'Firewall rules to the database subnets', relevant: false, text: 'Port 1433 open to sqlnode-a, sqlnode-b and the listener', says: 'The network allows every node. The app is blocked by the role of the node, not by the network.' },
+      ],
+      edit: {
+        hints: [
+          'Msg 976 says the database is not accessible on this node. Look at who is primary now and which name the app uses.',
+          'Connect to the listener name of the group in place of one node name, turn on multiSubnetFailover, and let the connection try again after a loss.',
+          'Boxes: host = orders-ag-lsnr.db.brightmart.example. The pool gets maxIdleTime 300. Add a reconnection with frequency 5000 and count 12. Add the connection properties multiSubnetFailover true and loginTimeout 15.',
+        ],
+        template: `<db:config name="Order_DB">
+  <db:mssql-connection host="\${mssql.host}" port="1433"
+      databaseName="ORDERS" user="\${mssql.user}"
+      password="\${secure::mssql.password}">
+    <db:pooling-profile [[pool|maxPoolSize="10" minPoolSize="2"]]/>
+    [[recon|]]
+    [[props|]]
+  </db:mssql-connection>
+</db:config>
+
+<!-- config-prod.yaml -->
+<!-- mssql.host: "[[host|sqlnode-a.db.brightmart.example]]" -->`,
+        pass: { pool: 'maxPoolSize="10" minPoolSize="2" maxIdleTime="300"', recon: '<reconnection> <reconnect frequency="5000" count="12"/> </reconnection>', props: '<db:connection-properties> <db:connection-property key="multiSubnetFailover" value="true"/> <db:connection-property key="loginTimeout" value="15"/> </db:connection-properties>', host: 'orders-ag-lsnr.db.brightmart.example' },
+        fields: {
+          pool: { accept: (v) => /maxPoolSize\s*=\s*["']\d+["']/.test(v) && /maxIdleTime\s*=\s*["']\d{1,3}["']/.test(v), note: 'The pool keeps broken connections for ever. Add a maxIdleTime so old connections are dropped and opened again.' },
+          recon: { accept: (v) => /<reconnection>/.test(v) && /<reconnect\b/.test(v) && /frequency\s*=\s*["']\d+["']/.test(v) && /count\s*=\s*["']([3-9]|\d{2,})["']/.test(v), note: 'The connection has no reconnection strategy. Add a reconnect with a frequency and at least 3 tries.' },
+          props: { accept: (v) => /<db:connection-properties>/.test(v) && /key\s*=\s*["']multiSubnetFailover["']\s+value\s*=\s*["']true["']/.test(v), note: 'The driver does not look for the new primary. Set multiSubnetFailover to true in the connection properties.' },
+          host: { accept: (v) => /^orders-ag-lsnr(\.db\.brightmart\.example)?$/i.test(v), note: 'The host must be the listener of the group, orders-ag-lsnr, not one node. A node name stops working at the next failover.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'order-syncFlow: order NW-30412 DB:CONNECTIVITY Msg 976 database ORDERS not accessible for queries'],
+          ['WARN', 'Order_DB: still connected to sqlnode-a, the secondary'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Set mssql.host to sqlnode-b in Runtime Manager and restart', ok: true, note: 'The app now talks to the current primary and the orders sync again. When the DBA fails back to sqlnode-a after the patch, the app is on the wrong node again.', log: [['INFO', 'Runtime Manager: mssql.host = sqlnode-b.db.brightmart.example, application restarted'], ['INFO', 'Order_DB: connected to sqlnode-b']] },
@@ -1163,6 +1505,63 @@ WHERE store_id = :storeId AND sku = :sku</db:sql>
       { title: 'DBCC OPENTRAN', text: 'Oldest active transaction:\n    SPID (server process ID): 118\n    Name          : user_transaction\n    Start time    : Dec  2 2026  1:12:07:210AM\n    Last request  : BEGIN TRANSACTION' },
       { title: 'The flow in order-import.xml', text: TRAN_BEFORE },
     ],
+    guide: {
+      plain: {
+        happened: 'After one bad order, new orders wait on the order table and time out. A sleeping session holds an open transaction and nobody runs a query.',
+        why: 'The flow sends BEGIN TRANSACTION and COMMIT TRANSACTION as separate scripts. Each step can take a different connection from the pool, so when an insert fails the COMMIT never runs and the open transaction stays on a pooled connection.',
+        goal: 'Find the scripts that start and end the transaction by hand, then change the file so Mule manages one transaction that is rolled back on an error.',
+      },
+      terms: [
+        ['Transaction', 'A group of changes that must all succeed or all be undone.'],
+        ['Open transaction', 'A transaction that was started and never ended. It keeps its locks on the rows it changed.'],
+        ['Local transaction', 'A Mule transaction on one database connection. Mule starts it, commits it, or rolls it back for you.'],
+        ['ALWAYS_BEGIN', 'The Try scope setting that starts a new transaction every time the scope runs.'],
+        ['Msg 1222', 'The SQL Server error that says a statement waited too long for a lock.'],
+      ],
+      tools: [
+        { id: 'sess', title: 'SQL Server: sessions with an open transaction', relevant: true, text: 'session  status    open_tran  last_batch           blocking\n118      sleeping  1          2026-12-02 01:12:07  14 sessions\n131      sleeping  1          2026-12-02 01:40:51  3 sessions', says: 'Two sessions sleep with an open transaction and block others. They run no query, so the app never ended them.' },
+        { id: 'opentran', title: 'SQL Server: DBCC OPENTRAN', relevant: true, text: 'Oldest active transaction:\n  SPID 118, started Dec 2 2026 1:12:07 AM\n  Last request: BEGIN TRANSACTION', says: 'The last thing that session did was BEGIN TRANSACTION. The matching COMMIT never came.' },
+        { id: 'xml', title: 'The flow file order-import.xml', relevant: true, text: 'db:execute-script   BEGIN TRANSACTION\ndb:insert           ORDER_HEADER\ndb:bulk-insert      ORDER_LINE\ndb:execute-script   COMMIT TRANSACTION', says: 'BEGIN and COMMIT are separate steps around the inserts. If an insert fails, the COMMIT is skipped.' },
+        { id: 'mq', title: 'Anypoint MQ: the order-events queue', relevant: false, text: 'Redelivered messages: 14\nDead letter queue: 0\nMessage format: valid', says: 'The events are valid. They come back because the import keeps failing.' },
+        { id: 'sqlres', title: 'SQL Server: resource use', relevant: false, text: 'CPU 9%\nDisk latency 3 ms\nMemory: no pressure', says: 'The server is not slow. It waits for locks, not for hardware.' },
+        { id: 'worker', title: 'Runtime Manager: order-db-import', relevant: false, text: '1 vCore, heap 40%, CPU 11%\nRestarts: 0', says: 'The worker is healthy.' },
+      ],
+      edit: {
+        hints: [
+          'Session 118 runs nothing and still holds locks. The flow starts a transaction by hand and a failed insert skips the end of it.',
+          'Remove the BEGIN and COMMIT scripts. Put the two inserts in a Try scope that makes a local transaction, and let the error go up so the transaction rolls back.',
+          'Boxes: begin = the Try tag with transactionalAction ALWAYS_BEGIN and transactionType LOCAL. commit = the closing try tag. handler = an error handler with On Error Propagate for DB:QUERY_EXECUTION and a logger.',
+        ],
+        template: `<flow name="order-importFlow">
+  <anypoint-mq:subscriber config-ref="Order_MQ" destination="order-events"/>
+  <ee:transform doc:name="Event to order and lines"/>
+  [[begin|<db:execute-script config-ref="Order_DB"> <db:sql>BEGIN TRANSACTION</db:sql> </db:execute-script>]]
+  <db:insert config-ref="Order_DB">
+    <db:sql>INSERT INTO ORDER_HEADER (order_id, customer_id, status)
+VALUES (:orderId, :customerId, 'NEW')</db:sql>
+    <db:input-parameters>#[{ orderId: payload.orderId, customerId: payload.customerId }]</db:input-parameters>
+  </db:insert>
+  <db:bulk-insert config-ref="Order_DB">
+    <db:sql>INSERT INTO ORDER_LINE (order_id, line_no, sku, qty)
+VALUES (:orderId, :lineNo, :sku, :qty)</db:sql>
+    <db:bulk-input-parameters>#[payload.lines]</db:bulk-input-parameters>
+  </db:bulk-insert>
+  [[commit|<db:execute-script config-ref="Order_DB"> <db:sql>COMMIT TRANSACTION</db:sql> </db:execute-script>]]
+  [[handler|]]
+</flow>`,
+        pass: { begin: '<try transactionalAction="ALWAYS_BEGIN" transactionType="LOCAL">', commit: '</try>', handler: '<error-handler> <on-error-propagate type="DB:QUERY_EXECUTION"> <logger level="ERROR" message="order #[payload.orderId] rolled back: #[error.description]"/> </on-error-propagate> </error-handler>' },
+        fields: {
+          begin: { accept: (v) => /^<try\b(?=[^>]*transactionalAction\s*=\s*["']ALWAYS_BEGIN["'])(?=[^>]*transactionType\s*=\s*["']LOCAL["'])[^>]*>$/i.test(v), note: 'The transaction is still started by hand. Open a Try scope with ALWAYS_BEGIN and a LOCAL transaction in its place.' },
+          commit: { accept: (v) => /^<\/try>$/.test(v), note: 'Mule commits when the Try scope ends. Close the Try here, with no COMMIT script.' },
+          handler: { accept: (v) => /<error-handler>/.test(v) && /<on-error-propagate\b/.test(v) && !/<on-error-continue\b/.test(v), note: 'Without an On Error Propagate the error is lost or swallowed, and the transaction is not rolled back. Propagate the database error.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'order-importFlow: order NW-30912 DB:QUERY_EXECUTION Lock request time out period exceeded (Msg 1222)'],
+          ['WARN', 'Order_DB pool: a connection went back to the pool with an open transaction'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Find the sleeping sessions with an open transaction and KILL them', ok: true, note: 'KILL rolls the open transaction back and frees its locks, so the 14 waiting sessions go through at once. The flow code is unchanged: the next order that fails between BEGIN and COMMIT leaves another open session.', log: [['INFO', 'DBA: KILL 118, KILL 131, 2 open transactions rolled back'], ['INFO', 'Order_DB pool: 3 of 10 connections busy, 0 waiting']] },
@@ -1330,6 +1729,54 @@ ${TRAN_BEFORE}`,
       },
       { title: 'The flow in booking-sync.xml', text: BOOK_BEFORE },
     ],
+    guide: {
+      plain: {
+        happened: 'About 30 bookings fail every night at 02:10 on a unique key and end in the dead letter queue. The bookings are already in the table.',
+        why: 'At 02:10 a commit takes 31 seconds. Mule gives up after 30 seconds and nacks the event, but SQL Server saves the row a moment later. When the event comes back, the insert finds the row and fails.',
+        goal: 'Find why a retry meets its own row, then change the file so writing the same booking twice is safe.',
+      },
+      terms: [
+        ['Unique constraint', 'A database rule that two rows may not have the same value in a column. Here it is the booking reference.'],
+        ['Idempotent', 'A write that gives the same result when it runs twice. The second run changes nothing.'],
+        ['MERGE', 'A SQL statement that looks for a row and inserts it only when it is missing.'],
+        ['Dead letter queue', 'The queue where events go after too many failed deliveries. They wait there for a person.'],
+        ['Redelivery', 'The queue sends an event again after a nack or a timeout.'],
+      ],
+      tools: [
+        { id: 'row', title: 'SQL Server: the row of one failed event', relevant: true, text: 'SELECT booking_ref, carrier, booked_at FROM SHIPMENT_BOOKING WHERE booking_ref = \'BC-77120\'\nBC-77120   BAYLINE   2026-12-02 02:10:31', says: 'The row exists. It was saved at 02:10:31, one second after Mule gave up at 02:10:30.' },
+        { id: 'mq', title: 'Anypoint MQ: the deliveries of one event', relevant: true, text: 'event 8c1f  delivery 1  02:10:00  nack, query timed out after 30 s\nevent 8c1f  delivery 2  02:10:06  nack, Msg 2627 duplicate key BC-77120\nevent 8c1f  delivery 5  02:10:24  moved to the dead letter queue', says: 'The first delivery timed out, and every later one hit the duplicate key. The row came from the first one.' },
+        { id: 'xml', title: 'The flow file booking-sync.xml', relevant: true, text: 'db:insert SHIPMENT_BOOKING  queryTimeout 30 SECONDS\ntable rule: UNIQUE UQ_BOOKING_ref on (booking_ref)', says: 'A plain insert runs every time. It cannot tell that the row is already stored.' },
+        { id: 'storage', title: 'The storage array: snapshot schedule', relevant: true, text: 'Snapshot at 02:10 every night\nLog write latency during the snapshot: up to 31 s', says: 'The snapshot slows the log writes, so a commit can take longer than the 30 second limit.' },
+        { id: 'carrier', title: 'The event from the carrier', relevant: false, text: 'Event 8c1f sent once by Bayline Carriers\nbooking_ref BC-77120, all fields valid', says: 'The carrier sent the event only once. The duplicate comes from the retry, not from the carrier.' },
+        { id: 'worker', title: 'Runtime Manager: booking-sync', relevant: false, text: '1 vCore, heap 36%, CPU 8%\nRestarts: 0', says: 'The worker is healthy.' },
+      ],
+      edit: {
+        hints: [
+          'The row is already in the table when the retry arrives. The insert fails because it does not check first.',
+          'Write the booking with a MERGE on booking_ref that inserts only when the row is missing. A MERGE runs in the Update operation.',
+          'Boxes: op = <db:update. The SQL is a MERGE of dbo.SHIPMENT_BOOKING with HOLDLOCK, matched on booking_ref, WHEN NOT MATCHED THEN INSERT. The last box closes db:update and the flow. Keep queryTimeout at 30.',
+        ],
+        template: `<flow name="booking-syncFlow">
+  <anypoint-mq:subscriber config-ref="Booking_MQ" destination="carrier-bookings"/>
+  <ee:transform doc:name="Event to booking row"/>
+  [[op|<db:insert]] config-ref="Booking_DB" queryTimeout="[[qt|30]]" queryTimeoutUnit="SECONDS">
+    <db:sql>[[sql|INSERT INTO SHIPMENT_BOOKING (booking_ref, carrier, order_id, booked_at) VALUES (:ref, :carrier, :orderId, SYSUTCDATETIME())]]</db:sql>
+    <db:input-parameters>#[{ ref: payload.bookingRef, carrier: payload.carrier, orderId: payload.orderId }]</db:input-parameters>
+  [[tail|</db:insert> </flow> <!-- table: UNIQUE constraint UQ_BOOKING_ref on (booking_ref) -->]]`,
+        pass: { op: '<db:update', sql: 'MERGE dbo.SHIPMENT_BOOKING WITH (HOLDLOCK) AS t USING (SELECT :ref AS booking_ref) AS s ON t.booking_ref = s.booking_ref WHEN NOT MATCHED THEN INSERT (booking_ref, carrier, order_id, booked_at) VALUES (:ref, :carrier, :orderId, SYSUTCDATETIME());', tail: '</db:update> </flow>' },
+        fields: {
+          op: { accept: (v) => /^<db:update$/.test(v), note: 'A MERGE statement runs in the Update operation, not in Insert.' },
+          qt: { accept: (v) => /^([1-9]\d|1[0-2]\d)$/.test(v), note: 'Keep the query timeout between 10 and 129 seconds. A very low value times out normal writes.' },
+          sql: { accept: (v) => /^MERGE\s+(INTO\s+)?dbo\.SHIPMENT_BOOKING\b/i.test(v) && /ON\s+\w+\.booking_ref\s*=\s*\w+\.booking_ref/i.test(v) && /WHEN\s+NOT\s+MATCHED\s+THEN\s+INSERT/i.test(v) && /:ref/.test(v), note: 'The SQL still fails on a second run. Use a MERGE that matches on booking_ref and inserts only WHEN NOT MATCHED.' },
+          tail: { accept: (v) => /^<\/db:update>\s*<\/flow>$/.test(v), note: 'The closing tags must match the operation you chose: close db:update, then the flow.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'booking-syncFlow: booking BC-77120 DB:QUERY_EXECUTION The query has timed out after 30 s, event nacked'],
+          ['ERROR', 'booking-syncFlow: booking BC-77120 redelivered, Msg 2627 duplicate key, row already stored'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Check the 30 events against SHIPMENT_BOOKING and remove the ones whose booking_ref is already stored from the dead letter queue', ok: true, note: 'The rows are already in the table, so removing the events loses nothing, and the carrier sees all bookings. Any event whose reference is missing is sent back to the main queue. The next slow commit at 02:10 does the same again.', log: [['INFO', 'Anypoint MQ: 30 events checked, 30 already stored, removed from the dead letter queue']] },
@@ -1471,6 +1918,61 @@ WHEN NOT MATCHED THEN
       { title: 'sys.dm_tran_locks for session 77', text: 'resource_type  request_mode  request_status  count\nOBJECT         X            GRANT           1     (lock escalation from 310,000 row locks)\n\nThe reload holds an exclusive lock on dbo.STOCK_LEVEL for the whole statement.' },
       { title: 'The database setting and the statements', text: RCSI_BEFORE },
     ],
+    guide: {
+      plain: {
+        happened: 'Every morning at 05:30 the availability API times out for 4 minutes. The store tablets show no stock while it lasts.',
+        why: 'The stock reload changes 310,000 rows in one statement. SQL Server locks the whole table for it, and by default every read waits for that lock.',
+        goal: 'Find what makes the reads wait, then change the migration so readers see the last saved version of a row and do not wait for the writer.',
+      },
+      terms: [
+        ['Lock escalation', 'SQL Server swaps many small row locks for one lock on the whole table when a statement changes a lot of rows.'],
+        ['Read committed', 'The default isolation level. A read waits for rows that another transaction is changing.'],
+        ['Row versioning', 'SQL Server keeps the last saved version of a changed row, so readers can use it and do not wait.'],
+        ['READ_COMMITTED_SNAPSHOT', 'A database setting that turns row versioning on for normal reads.'],
+        ['LCK_M_S', 'The wait type of a read that waits for a shared lock.'],
+      ],
+      tools: [
+        { id: 'req', title: 'SQL Server: the requests during the reload', relevant: true, text: 'session  status     wait_type  blocking_session  command\n77       running    none       0                 UPDATE (stock-reloadFlow)\n90       suspended  LCK_M_S    77                SELECT (availability-api)\n... 34 more sessions waiting on session 77', says: 'Every read waits for the reload session. One writer blocks many readers.' },
+        { id: 'locks', title: 'SQL Server: the locks of the reload session', relevant: true, text: 'resource_type  request_mode  status\nOBJECT         X             GRANT   (escalated from 310,000 row locks)', says: 'The reload holds an exclusive lock on the whole table for the entire statement.' },
+        { id: 'setting', title: 'SQL Server: the setting of the STOCK database', relevant: true, text: 'is_read_committed_snapshot_on: 0\nsnapshot_isolation_state: OFF', says: 'Row versioning is off. Readers have no old version to read, so they must wait.' },
+        { id: 'worker', title: 'Runtime Manager: availability-api', relevant: false, text: '1 vCore, heap 35%, CPU 10%\nRestarts: 0', says: 'The worker is healthy. It only waits for the database.' },
+        { id: 'plan', title: 'SQL Server: the plan of the availability select', relevant: false, text: 'Index Seek on store_id\n3 ms when no reload runs', says: 'The select is fast and well indexed when nobody blocks it.' },
+        { id: 'net', title: 'Network between the app and SQL Server', relevant: false, text: 'Round trip: 1 ms\nPacket loss: 0%', says: 'The network is fine.' },
+      ],
+      edit: {
+        hints: [
+          'Each read waits for a lock held by the reload. Look at how the database lets readers and writers work at the same time.',
+          'Turn on READ_COMMITTED_SNAPSHOT for the STOCK database. Then readers use the last saved row version and do not wait for the writer.',
+          'Boxes: a comment for the new version V57, then ALTER DATABASE STOCK, then SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE;',
+        ],
+        template: `-- db/migrations: how the STOCK database reads today
+-- SELECT name, is_read_committed_snapshot_on, snapshot_isolation_state_desc
+-- FROM sys.databases WHERE name = 'STOCK'
+--   STOCK   0   OFF
+
+-- the select availability-api runs for every store page
+-- SELECT sku, qty_available FROM dbo.STOCK_LEVEL WHERE store_id = @P0
+
+-- the statement stock-reloadFlow runs at 05:30 (one statement, 310,000 rows, about 4 minutes)
+-- UPDATE l SET l.qty_on_hand = c.qty_counted, l.updated_at = SYSUTCDATETIME()
+-- FROM dbo.STOCK_LEVEL l JOIN dbo.STOCK_COUNT_STG c ON c.store_id = l.store_id AND c.sku = l.sku
+
+[[note|]]
+[[db|]]
+[[opt|]]`,
+        pass: { note: '-- V57: readers use row versions, writers do not block them', db: 'ALTER DATABASE STOCK', opt: 'SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE;' },
+        fields: {
+          note: { accept: (v) => /^--\s*\S/.test(v), note: 'Add a short comment line for the new migration step.' },
+          db: { accept: (v) => /^ALTER\s+DATABASE\s+STOCK$/i.test(v), note: 'The setting belongs to the database. Start with ALTER DATABASE STOCK.' },
+          opt: { accept: (v) => /^SET\s+READ_COMMITTED_SNAPSHOT\s+ON\s+WITH\s+ROLLBACK\s+IMMEDIATE\s*;?$/i.test(v), note: 'Readers still wait. Set READ_COMMITTED_SNAPSHOT ON, with WITH ROLLBACK IMMEDIATE so the change does not wait for open connections.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'get-availabilityFlow: GET /stores/118/availability DB:QUERY_EXECUTION The query has timed out after 10 s'],
+          ['WARN', 'Stock_DB pool: 10 of 10 connections busy, readers still wait for the reload'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Pause the stock-reload scheduler and run the reload after 22:00', ok: true, note: 'With no big UPDATE during the morning there is no lock to wait for, so the tablets answer again. The reload only moves: any other big update on the table in the day blocks the readers again.', log: [['INFO', 'Runtime Manager: stock-reloadFlow scheduler stopped'], ['INFO', 'get-availabilityFlow: GET /stores/118/availability 200 in 18 ms']] },
@@ -1612,6 +2114,72 @@ ALTER DATABASE STOCK SET ALLOW_SNAPSHOT_ISOLATION ON;`,
       { title: 'Load history', text: 'month   rows       duration\nJune    400,000    1 h 05 min\nSept    1,300,000  3 h 10 min\nDec     2,400,000  6 h 08 min\n\nThe time grows in step with the rows.' },
       { title: 'The flow in sales-load.xml', text: LOAD_BEFORE },
     ],
+    guide: {
+      plain: {
+        happened: 'The daily sales load of 2.4 million rows takes 6 hours. At 07:00, when the stores open, the morning report is empty or half full.',
+        why: 'The flow inserts one row per call, and each insert is its own transaction with its own round trip. That cost grows with every row, while the database and the app both wait.',
+        goal: 'Find the loop that inserts one row at a time, then change the file so it reads the file as a stream and stores 1000 rows per call in one transaction.',
+      },
+      terms: [
+        ['Round trip', 'One call from the app to the database and back. Each call has a fixed cost, even for one small row.'],
+        ['Bulk insert', 'One Mule operation that sends many rows to the database in a single call.'],
+        ['Batch size', 'The number of rows that For Each takes at a time. Here it is 1000 rows per chunk.'],
+        ['Streaming', 'Reading a file piece by piece instead of all at once, so memory stays small.'],
+        ['WRITELOG wait', 'A SQL Server wait that means the database waits to save its log. One wait for every commit is a sign of too many small transactions.'],
+      ],
+      tools: [
+        { id: 'mon', title: 'Anypoint Monitoring and SQL Server waits during the load', relevant: true, text: 'Database Insert median time: 9 ms (2.4 million calls)\nSQL Server CPU: 4%\nTop wait: WRITELOG (one log save for each insert)\nMule worker CPU: 6%, heap 71%', says: 'Neither side is busy. The load waits for 2.4 million small calls, each with its own commit.' },
+        { id: 'hist', title: 'The history of the load', relevant: true, text: 'month   rows       duration\nJune    400,000    1 h 05 min\nSept    1,300,000  3 h 10 min\nDec     2,400,000  6 h 08 min', says: 'The time grows in step with the number of rows. The method does not scale.' },
+        { id: 'xml', title: 'The flow file sales-load.xml', relevant: true, text: 'file:read       /in/sales_daily.csv\ntransform       output application/java\nforeach         (no batchSize)\n  db:insert     SALES_STG, one row', says: 'A For Each with one Insert inside runs once for every row of the file.' },
+        { id: 'share', title: 'The file share: the input file', relevant: false, text: 'sales_daily.csv   410 MB   written at 01:55\nRead time of the file: 41 s', says: 'The file arrives on time and is read fast. Reading is not the slow part.' },
+        { id: 'sched', title: 'Runtime Manager: the scheduler', relevant: false, text: 'sales-loadFlow: cron 0 0 2 * * ?\nStarted at 02:00:00, one run, no overlap', says: 'The load starts on time and runs once. The schedule works.' },
+        { id: 'disk', title: 'SQL Server: free space', relevant: false, text: 'Data file: 62% free\nLog file: 71% free', says: 'The database has room. Space is not the problem.' },
+      ],
+      edit: {
+        hints: [
+          'Each row costs one round trip of 9 ms and one commit. Count how many rows there are and what that adds up to.',
+          'Read the CSV as a stream, let For Each take 1000 rows at a time, and send each chunk with one bulk insert in one local transaction. The column names must match the CSV headers.',
+          'Boxes: cron from the property sales.load.cron. csv with streaming=true. foreach batchSize 1000. A Try with ALWAYS_BEGIN and LOCAL, then db:bulk-insert. VALUES with :store_id, :sku, :qty, :sold_at. db:bulk-input-parameters with payload, then the closing tags.',
+        ],
+        template: `<flow name="sales-loadFlow">
+  <scheduler>
+    <scheduling-strategy><cron expression="[[cron|0 0 2 * * ?]]"/></scheduling-strategy>
+  </scheduler>
+  <file:read config-ref="Share_File" path="/in/sales_daily.csv"/>
+  <ee:transform>
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+[[csv|input payload application/csv]]
+output application/java
+---
+payload]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+  [[fe|<foreach>]]
+    [[tx|<db:insert config-ref="Sales_DB">]]
+      <db:sql>INSERT INTO SALES_STG (store_id, sku, qty, sold_at)
+[[vals|VALUES (:storeId, :sku, :qty, :soldAt)]]</db:sql>
+      [[pt|<db:input-parameters>]]#[[[pc|{ storeId: payload.store_id, sku: payload.sku, qty: payload.qty as Number, soldAt: payload.sold_at }]]][[end|</db:input-parameters> </db:insert>]]
+  </foreach>
+</flow>`,
+        pass: { cron: '${sales.load.cron}', csv: 'input payload application/csv streaming=true', fe: '<foreach batchSize="1000">', tx: '<try transactionalAction="ALWAYS_BEGIN" transactionType="LOCAL"> <db:bulk-insert config-ref="Sales_DB">', vals: 'VALUES (:store_id, :sku, :qty, :sold_at)', pt: '<db:bulk-input-parameters>', pc: 'payload', end: '</db:bulk-input-parameters> </db:bulk-insert> </try>' },
+        fields: {
+          cron: { accept: (v) => /^\$\{[\w.]+\}$/.test(v), note: 'The start time is fixed in the file. Read it from a property so the team can start the load earlier without a new deploy.' },
+          csv: { accept: (v) => /^input\s+payload\s+application\/csv\s+streaming\s*=\s*true$/i.test(v), note: 'The CSV is still read whole into memory. Add streaming=true to the input line.' },
+          fe: { accept: (v) => { const m = v.match(/^<foreach\s+batchSize\s*=\s*["'](\d+)["']\s*>$/i); return !!m && Number(m[1]) >= 100 && Number(m[1]) <= 5000 }, note: 'For Each still takes one row at a time. Give it a batchSize of about 1000.' },
+          tx: { accept: (v) => /^<try\b(?=[^>]*transactionalAction\s*=\s*["']ALWAYS_BEGIN["'])(?=[^>]*transactionType\s*=\s*["']LOCAL["'])[^>]*>\s*<db:bulk-insert\s+config-ref\s*=\s*["']Sales_DB["']\s*>$/i.test(v), note: 'Each chunk needs one transaction and one bulk insert: a Try with ALWAYS_BEGIN and LOCAL, then db:bulk-insert.' },
+          vals: { accept: (v) => /^VALUES\s*\(\s*:store_id\s*,\s*:sku\s*,\s*:qty\s*,\s*:sold_at\s*\)$/i.test(v), note: 'A bulk insert reads each row by the names of its fields. Use the CSV column names: store_id, sku, qty, sold_at.' },
+          pt: { accept: (v) => /^<db:bulk-input-parameters>$/.test(v), note: 'A bulk insert takes its rows from bulk-input-parameters, not from input-parameters.' },
+          pc: { accept: (v) => /^payload$/.test(v), note: 'The rows of the chunk are the payload. Pass it as it is.' },
+          end: { accept: (v) => /^<\/db:bulk-input-parameters>\s*<\/db:bulk-insert>\s*<\/try>$/.test(v), note: 'The closing tags must match: bulk-input-parameters, bulk-insert, then the try.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'sales-loadFlow: row 412,330 inserted into SALES_STG in 9 ms'],
+          ['WARN', 'sales-loadFlow: the load is at 17% at 03:40, one row per call, 07:00 will be missed'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Start the load at 22:00 instead of 02:00, from the cron property', ok: true, note: 'The 6 hours now end before 07:00, so the report is full when the stores open. The load is still one row at a time: when the file grows past 3 million rows it overruns again.', log: [['INFO', 'Runtime Manager: sales.load.cron = 0 0 22 * * ?, application restarted']] },
@@ -1783,6 +2351,57 @@ WHEN NOT MATCHED THEN INSERT (customer_id, email, tier) VALUES (s.customer_id, s
   </error-handler>
 </flow>` },
     ],
+    guide: {
+      plain: {
+        happened: 'About 30 customer updates a day fail on a duplicate key, even though the flow uses MERGE, which should insert or update.',
+        why: 'When a create event and a change event for the same new customer arrive within a few milliseconds, two MERGE statements both look and find no row. Both then insert, and the second one fails.',
+        goal: 'Find why two statements can both see no row, then change the file so the second statement waits for the first one.',
+      },
+      terms: [
+        ['MERGE', 'A SQL statement that updates a row when it exists and inserts it when it does not.'],
+        ['Race condition', 'A fault that only shows when two things run at almost the same moment, in an unlucky order.'],
+        ['HOLDLOCK', 'A hint that keeps a lock on the searched key range until the statement ends, so nobody can insert there in between.'],
+        ['Primary key', 'The column that identifies a row. SQL Server refuses two rows with the same value.'],
+        ['maxConcurrency', 'How many events the flow works on at the same time.'],
+      ],
+      tools: [
+        { id: 'time', title: 'The log: two events for one customer', relevant: true, text: '02:14:09.311  worker-3  C-77120  CREATE  MERGE: no row found, INSERT\n02:14:09.315  worker-6  C-77120  CHANGE  MERGE: no row found, INSERT\n02:14:09.318  worker-6  Msg 2627 duplicate key', says: 'Both statements read before either one wrote. The second insert then hits the key of the first.' },
+        { id: 'hour', title: 'The failures by hour', relevant: true, text: 'hour   MERGE calls   Msg 2627\n02:00  4,100         9\n03:00  3,800         8\n13:00  310           0', says: 'The error only shows when the load is high. This is the sign of a timing problem.' },
+        { id: 'xml', title: 'The flow file customer-profile-sync.xml', relevant: true, text: 'flow profile-syncFlow  maxConcurrency 8\ndb:update  MERGE dbo.CUSTOMER_PROFILE AS t\n           (no lock hint)', says: 'Eight events run at once and the MERGE has no lock hint. Two of them can search the same key together.' },
+        { id: 'loyalty', title: 'The loyalty system: the events it sends', relevant: false, text: 'Events are valid: one CREATE then one CHANGE per new customer\nSent in order, a few milliseconds apart', says: 'The events are correct. Nothing is wrong with the data.' },
+        { id: 'sqlres', title: 'SQL Server: CPU and disk', relevant: false, text: 'CPU 18% at 02:00\nDisk latency 3 ms', says: 'The server is not under pressure.' },
+        { id: 'worker', title: 'Runtime Manager: customer-profile-sync', relevant: false, text: '1 vCore, heap 42%, CPU 15%\nRestarts: 0', says: 'The worker is healthy.' },
+      ],
+      edit: {
+        hints: [
+          'Two MERGE statements read at nearly the same time and both find no row. Something must keep the second one waiting.',
+          'Add the lock hint HOLDLOCK to the MERGE target. It holds the key range until the first statement has written. Keep the concurrency, because the flow needs it at 02:00.',
+          'Boxes: MERGE dbo.CUSTOMER_PROFILE WITH (HOLDLOCK) AS t. The concurrency box stays at a sensible number such as 8.',
+        ],
+        template: `<flow name="profile-syncFlow" maxConcurrency="[[mc|8]]">
+  <anypoint-mq:subscriber config-ref="Profile_MQ" destination="profile-events"/>
+  <ee:transform doc:name="Event to profile row"/>
+  <db:update config-ref="Customer_DB">
+    <db:sql>[[merge|MERGE dbo.CUSTOMER_PROFILE AS t]]
+USING (SELECT :customerId AS customer_id, :email AS email, :tier AS tier) AS s
+ON t.customer_id = s.customer_id
+WHEN MATCHED THEN UPDATE SET email = s.email, tier = s.tier
+WHEN NOT MATCHED THEN INSERT (customer_id, email, tier) VALUES (s.customer_id, s.email, s.tier);</db:sql>
+    <db:input-parameters>#[{ customerId: payload.customerId, email: payload.email, tier: payload.tier }]</db:input-parameters>
+  </db:update>
+</flow>`,
+        pass: { merge: 'MERGE dbo.CUSTOMER_PROFILE WITH (HOLDLOCK) AS t' },
+        fields: {
+          mc: { accept: (v) => /^([4-9]|1[0-6])$/.test(v), note: 'Keep some concurrency (between 4 and 16). One thread would remove the race but the 02:00 peak of about 4,000 events an hour would not be processed in time.' },
+          merge: { accept: (v) => /^MERGE\s+dbo\.CUSTOMER_PROFILE\s+WITH\s*\(\s*(HOLDLOCK|SERIALIZABLE)\s*\)\s+AS\s+t$/i.test(v), note: 'Two statements can still both see no row. Add WITH (HOLDLOCK) to the MERGE target.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'profile-syncFlow: MERGE CUSTOMER_PROFILE customer C-77131, 1 row affected'],
+          ['ERROR', 'profile-syncFlow: DB:QUERY_EXECUTION Violation of PRIMARY KEY constraint PK_CUSTOMER_PROFILE (Msg 2627), customer C-77131'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Set maxConcurrency to 1 on profile-syncFlow', ok: true, note: 'One event at a time cannot race with itself, so the duplicate key stops. The queue now drains slowly, and the next time two flows or two replicas write the same customer, the race is back.', log: [['INFO', 'Runtime Manager: profile-syncFlow maxConcurrency = 1'], ['INFO', 'profile-syncFlow: customer C-77121 merged']] },
@@ -1958,6 +2577,57 @@ WHEN NOT MATCHED THEN INSERT (customer_id, email, tier) VALUES (s.customer_id, s
   <ee:transform doc:name="Rows to JSON"/>
 </flow>` },
     ],
+    guide: {
+      plain: {
+        happened: 'The order lookup by reference takes 14 seconds in production and 40 ms in test. The column has an index in both places.',
+        why: 'The driver sends the reference as nvarchar, but the column is varchar. SQL Server converts every value of the column to compare them, so it cannot use the index and reads all 22 million rows.',
+        goal: 'Find the type mismatch, then change the file so the parameter is sent as varchar and the index is used.',
+      },
+      terms: [
+        ['varchar and nvarchar', 'Two text types. nvarchar holds Unicode and ranks higher than varchar when SQL Server compares them.'],
+        ['Implicit conversion', 'SQL Server changes the type of a value on its own to compare two types. On a column it stops the index from being used.'],
+        ['Index seek', 'Jumping straight to the matching rows through an index. It is fast on any table size.'],
+        ['Index scan', 'Reading the whole index or table from the start. It gets slower as the table grows.'],
+        ['Parameter type', 'The database type that Mule sends for a query parameter. By default a String is sent as nvarchar.'],
+      ],
+      tools: [
+        { id: 'plan', title: 'SQL Server: the plan in test and in production', relevant: true, text: 'test (8,000 rows)         Index Scan   40 ms\nproduction (22 M rows)    Index Scan   14,200 ms\nWarning: CONVERT_IMPLICIT(nvarchar(20), customer_ref) may affect SeekPlan', says: 'Both plans are scans, with a type conversion warning. Only the row count makes production slow.' },
+        { id: 'types', title: 'SQL Server: the column and the parameter', relevant: true, text: 'ORDER_HEADER.customer_ref   varchar(20)   index IX_ORDER_HEADER_ref\nparameter @P0               nvarchar(4000)', says: 'The column and the parameter have different types, so SQL Server converts the column.' },
+        { id: 'xml', title: 'The flow file order-lookup-api.xml', relevant: true, text: 'db:select  WHERE customer_ref = :ref\ninput-parameters  ref: attributes.queryParams.ref\nparameter-types  none', says: 'The parameter is a String and has no type, so the driver sends it as nvarchar.' },
+        { id: 'stats', title: 'SQL Server: statistics of ORDER_HEADER', relevant: false, text: 'Statistics updated last night\nIndex IX_ORDER_HEADER_ref: not fragmented', says: 'The index and its statistics are healthy. The index is fine, but the query does not use it.' },
+        { id: 'mem', title: 'SQL Server: memory', relevant: false, text: 'Buffer cache hit ratio: 99%\nMemory: no pressure', says: 'The server has enough memory. The scan reads data from cache, but it still reads too much.' },
+        { id: 'net', title: 'Network between the app and SQL Server', relevant: false, text: 'Round trip: 1 ms\nPacket loss: 0%', says: 'The network is fine.' },
+      ],
+      edit: {
+        hints: [
+          'The plan warns about CONVERT_IMPLICIT on the column. The two sides of the comparison have different types.',
+          'Tell the Database connector that the parameter ref is a VARCHAR. Add a parameter-types block to the select.',
+          'Boxes: <db:parameter-types>, then <db:parameter-type key="ref" type="VARCHAR"/>, then </db:parameter-types>.',
+        ],
+        template: `<flow name="get-order-by-referenceFlow">
+  <http:listener config-ref="Api_Listener" path="/orders/by-reference"/>
+  <db:select config-ref="Order_DB">
+    <db:sql>SELECT order_id, status, total FROM ORDER_HEADER WHERE customer_ref = :ref</db:sql>
+    <db:input-parameters>#[{ ref: attributes.queryParams.ref }]</db:input-parameters>
+    [[po|]]
+      [[pt|]]
+    [[pc|]]
+  </db:select>
+  <ee:transform doc:name="Rows to JSON"/>
+</flow>`,
+        pass: { po: '<db:parameter-types>', pt: '<db:parameter-type key="ref" type="VARCHAR"/>', pc: '</db:parameter-types>' },
+        fields: {
+          po: { accept: (v) => /^<db:parameter-types>$/.test(v), note: 'The parameter types need their own block. Open it with <db:parameter-types>.' },
+          pt: { accept: (v) => /^<db:parameter-type\s+(?=[^>]*key\s*=\s*["']ref["'])(?=[^>]*type\s*=\s*["']VARCHAR["'])[^>]*\/>$/i.test(v), note: 'The parameter ref must be declared as VARCHAR, the same type as the column. NVARCHAR or no type still scans.' },
+          pc: { accept: (v) => /^<\/db:parameter-types>$/.test(v), note: 'Close the block with </db:parameter-types>.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'get-order-by-referenceFlow: select by customer_ref took 14,180 ms, 22,104,300 rows scanned'],
+          ['WARN', 'Order_DB: Index Scan on IX_ORDER_HEADER_ref, CONVERT_IMPLICIT(nvarchar(20), customer_ref)'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Limit the select to orders of the last 30 days with an extra condition', ok: true, note: 'The scan now reads the recent rows only, so the call returns in 1.5 seconds. Older orders cannot be found, and the scan grows with every month of orders again.', log: [['INFO', 'get-order-by-referenceFlow: select by customer_ref and created_at, 1,480 ms']] },
@@ -2116,6 +2786,62 @@ VALUES (:order_id, :sku, :qty, :reason_text)</db:sql>
   </foreach>
 </flow>` },
     ],
+    guide: {
+      plain: {
+        happened: 'Each night 2 or 3 chunks of 5,000 return lines are missing. The log shows a truncation error, and the same lines fail again on the retry.',
+        why: 'One line has a reason text of 141 characters, but the column holds 100. SQL Server fails the whole bulk statement for that one row, so the other 4,999 good lines are rolled back with it. Trying again changes nothing.',
+        goal: 'Find why the retry never helps, then change the file so a failed chunk is stored row by row and each bad row goes to an error queue.',
+      },
+      terms: [
+        ['Bulk insert', 'One statement that stores many rows. It is one unit: if one row fails, none is stored.'],
+        ['Msg 8152', 'The SQL Server error that says a value is too long for its column.'],
+        ['Rollback', 'Undoing all the changes of a transaction because one step failed.'],
+        ['Error queue', 'A queue where the bad rows are sent, so a person can look at them later without stopping the load.'],
+        ['On Error Continue', 'A Mule handler that catches an error and lets the flow go on with the next step.'],
+      ],
+      tools: [
+        { id: 'chunk', title: 'The failed chunk and its data', relevant: true, text: 'chunk 14   rows 65,001 to 70,000   Msg 8152   rolled back\nline 67,338  carrier BAYLINE  reason_text length 141 (column allows 100)\nThe other 4,999 lines are valid.', says: 'One bad line makes the whole chunk fail. The good lines never get stored.' },
+        { id: 'nights', title: 'The failed chunks of the last nights', relevant: true, text: 'night  chunks  failed  lines missing\nMon    36      2       10,000\nWed    38      3       15,000\nThu    35      1       5,000', says: 'The same bad lines come back every night, because the whole file is tried again from the start.' },
+        { id: 'xml', title: 'The flow file returns-load.xml', relevant: true, text: 'foreach batchSize 5000\n  until-successful 3 tries\n    db:bulk-insert RETURN_LINE', says: 'The retry runs the same chunk again and fails the same way. No handler sorts out the bad row.' },
+        { id: 'csv', title: 'The input file on the file share', relevant: false, text: 'returns_20261201.csv   36 chunks of 5,000 rows\nFormat: valid CSV, all columns present', says: 'The file is well formed. Only one value is too long.' },
+        { id: 'sqlres', title: 'SQL Server: disk and log space', relevant: false, text: 'Data file: 58% free\nLog file: 74% free', says: 'The database has room. This is not a space problem.' },
+        { id: 'worker', title: 'Runtime Manager: returns-load', relevant: false, text: '1 vCore, heap 47%, CPU 20%\nRestarts: 0', says: 'The worker is healthy.' },
+      ],
+      edit: {
+        hints: [
+          'The bulk insert is one unit, so one bad row fails 5,000. Retrying the same chunk gives the same error.',
+          'Replace the retry with a Try. When the chunk fails, insert its rows one by one, and send a row that still fails to an error queue.',
+          'Boxes: a plain <try> replaces the until-successful. Then an error handler with On Error Continue and a For Each over the chunk with a single insert, in a Try. The inner handler publishes the bad row to the returns-errors queue. The last box closes everything.',
+        ],
+        template: `<flow name="returns-loadFlow">
+  <file:listener config-ref="Share_File" directory="/in" autoDelete="false"/>
+  <ee:transform doc:name="CSV to Java"/>
+  <foreach batchSize="5000">
+    [[top|<until-successful maxRetries="3" millisBetweenRetries="2000">]]
+      <db:bulk-insert config-ref="Returns_DB">
+        <db:sql>INSERT INTO RETURN_LINE (order_id, sku, qty, reason_text)
+VALUES (:order_id, :sku, :qty, :reason_text)</db:sql>
+        <db:bulk-input-parameters>#[payload]</db:bulk-input-parameters>
+      </db:bulk-insert>
+      [[h1|]]
+      [[h2|]]
+      [[h3|</until-successful>]]
+  </foreach>
+</flow>`,
+        pass: { top: '<try>', h1: '<error-handler> <on-error-continue type="DB:QUERY_EXECUTION"> <foreach> <try> <db:insert config-ref="Returns_DB"> <db:sql>INSERT INTO RETURN_LINE (order_id, sku, qty, reason_text) VALUES (:order_id, :sku, :qty, :reason_text)</db:sql> <db:input-parameters>#[payload]</db:input-parameters> </db:insert> <error-handler> <on-error-continue type="DB:QUERY_EXECUTION">', h2: '<anypoint-mq:publish config-ref="Returns_MQ" destination="returns-errors"/>', h3: '</on-error-continue> </error-handler> </try> </foreach> </on-error-continue> </error-handler> </try>' },
+        fields: {
+          top: { accept: (v) => /^<try>$/.test(v), note: 'The retry still runs the same chunk again. Use a Try, so an error can be handled.' },
+          h1: { accept: (v) => (v.match(/<on-error-continue\b/g) || []).length === 2 && /<foreach>/.test(v) && /<db:insert\b/.test(v) && /INSERT\s+INTO\s+RETURN_LINE/i.test(v) && /<error-handler>/.test(v), note: 'When the chunk fails, the rows must be stored one by one. You need On Error Continue, a For Each, a single insert, and an inner handler for a row that fails.' },
+          h2: { accept: (v) => /<anypoint-mq:publish\b/.test(v) && /destination\s*=\s*["']returns-errors["']/.test(v), note: 'A bad row must be sent to the returns-errors queue, so it is kept and the load goes on.' },
+          h3: { accept: (v) => (v.match(/<\/on-error-continue>/g) || []).length === 2 && (v.match(/<\/error-handler>/g) || []).length === 2 && (v.match(/<\/try>/g) || []).length === 2 && /<\/foreach>/.test(v), note: 'The closing tags do not match what you opened. Close both handlers, the inner Try, the For Each and the outer Try.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'returns-loadFlow: DB:QUERY_EXECUTION String or binary data would be truncated (Msg 8152), chunk 14'],
+          ['WARN', 'returns-loadFlow: chunk 14 rolled back, 5000 rows not stored, no row sent to the error queue'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Cut reason_text to 100 characters in the Transform Message', ok: true, note: 'No row is too long any more, so no chunk fails. The end of the carrier reason is lost, and any other bad value, such as a letter in a number, still fails the chunk.', log: [['INFO', 'returns-loadFlow: reason_text limited to 100 characters, chunk 14 stored']] },
@@ -2306,6 +3032,65 @@ WHERE changed_at > :wm ORDER BY changed_at</db:sql>
   </os:store>
 </flow>` },
     ],
+    guide: {
+      plain: {
+        happened: 'Finance finds 40 to 60 price changes a day that never reached the stores. The poller shows no error.',
+        why: 'The poller remembers the biggest changed_at it has seen and reads rows with a larger time. A row saved in the same instant as that time is not larger, so it is skipped for ever.',
+        goal: 'Find why a row can be skipped, then change the file so the poller remembers an ever growing row number instead of a time.',
+      },
+      terms: [
+        ['Watermark', 'The value the poller stores to remember how far it has read. The next run starts after it.'],
+        ['DATETIME', 'A SQL Server date and time type that rounds to steps of about 3 ms, so two rows can have the same value.'],
+        ['IDENTITY', 'A column that SQL Server fills with a number that grows by one for each new row.'],
+        ['Object Store', 'A small key and value storage of Mule. It keeps the watermark between runs.'],
+        ['Poller', 'A flow that asks the database every few seconds for rows that are new.'],
+      ],
+      tools: [
+        { id: 'rows', title: 'SQL Server: the skipped rows of PRICE_CHANGE', relevant: true, text: 'change_id  changed_at                sent\n88120      2026-12-01 02:14:09.310   yes\n88121      2026-12-01 02:14:09.310   NO   (same value as 88120)\n88122      2026-12-01 02:14:09.313   yes', says: 'Row 88121 has the same time as the watermark. It is not greater than it, so it was never sent.' },
+        { id: 'col', title: 'SQL Server: the column changed_at', relevant: true, text: 'changed_at   datetime   (accuracy 3.33 ms: .310, .313, .317)\nThe loader writes about 300 rows a second under load', says: 'Several rows can get the same time value. A time is not a safe place to resume from.' },
+        { id: 'xml', title: 'The flow file price-change-poller.xml', relevant: true, text: 'os:retrieve  key price.last\ndb:select    WHERE changed_at > :wm ORDER BY changed_at\nos:store     key price.last = max(changed_at)', says: 'The watermark is the largest time. The next read uses a strict greater than.' },
+        { id: 'mq', title: 'Anypoint MQ: the price-changes queue', relevant: false, text: 'Consumers: 12 stores connected\nMessages waiting: 0\nDead letter queue: 0', says: 'Everything that is sent is received. The lost rows are never sent at all.' },
+        { id: 'sqlres', title: 'SQL Server: CPU and disk', relevant: false, text: 'CPU 16%\nDisk latency 3 ms', says: 'The database is healthy.' },
+        { id: 'worker', title: 'Runtime Manager: price-change-poller', relevant: false, text: '1 vCore, heap 33%, CPU 6%\nRestarts: 0\nScheduler: every 10 seconds, no missed run', says: 'The poller runs on time and does not crash.' },
+      ],
+      edit: {
+        hints: [
+          'The row 88121 has the same time as the stored watermark. Think about what a strict greater than does with an equal value.',
+          'Use change_id, a number that grows by one for every new row, as the watermark. Store it under a new key, and start at 0.',
+          'Boxes: the key price.lastId in retrieve and store, with a default value of 0. WHERE change_id > :lastId ORDER BY change_id. The parameter is named lastId. The stored value is max of change_id. Leave the 10 second frequency as it is.',
+        ],
+        template: `<flow name="price-pollFlow">
+  <scheduler>
+    <scheduling-strategy><fixed-frequency frequency="[[fr|10]]" timeUnit="SECONDS"/></scheduling-strategy>
+  </scheduler>
+  <os:retrieve key="[[rk|price.last]]" objectStore="Poller_Store"[[rd|/>]]
+  <db:select config-ref="Price_DB">
+    <db:sql>SELECT change_id, sku, new_price, changed_at FROM PRICE_CHANGE
+[[where|WHERE changed_at > :wm ORDER BY changed_at]]</db:sql>
+    <db:input-parameters>#[{ [[wm|wm]]: payload }]</db:input-parameters>
+  </db:select>
+  <anypoint-mq:publish config-ref="Price_MQ" destination="price-changes"/>
+  <os:store key="[[sk|price.last]]" objectStore="Poller_Store">
+    <os:value>#[max(payload.[[mx|changed_at]])]</os:value>
+  </os:store>
+</flow>`,
+        pass: { rk: 'price.lastId', rd: '> <os:default-value>#[0]</os:default-value> </os:retrieve>', where: 'WHERE change_id > :lastId ORDER BY change_id', wm: 'lastId', sk: 'price.lastId', mx: 'change_id' },
+        fields: {
+          fr: { accept: (v) => /^([5-9]|[1-5]\d|60)$/.test(v), note: 'Keep the poll between 5 and 60 seconds. A very short pause would load the database for no gain.' },
+          rk: { accept: (v) => /^price\.lastId$/.test(v), note: 'Read the watermark under a new key, price.lastId. The old key holds a time, which is not a valid row number.' },
+          rd: { accept: (v) => /^>\s*<os:default-value>\s*#\[\s*0\s*\]\s*<\/os:default-value>\s*<\/os:retrieve>$/.test(v), note: 'The first run has no stored value. Give the retrieve a default value of 0.' },
+          where: { accept: (v) => /^WHERE\s+change_id\s*>\s*:lastId\s+ORDER\s+BY\s+change_id$/i.test(v), note: 'The select still compares a time. Compare change_id with :lastId and order by change_id.' },
+          wm: { accept: (v) => /^lastId$/.test(v), note: 'The parameter name must match the one in the SQL: lastId.' },
+          sk: { accept: (v) => /^price\.lastId$/.test(v), note: 'Store the watermark under the same key you read it from: price.lastId.' },
+          mx: { accept: (v) => /^change_id$/.test(v), note: 'Store the largest change_id, not the largest time.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'price-pollFlow: row inserted with changed_at equal to the watermark, skipped'],
+          ['WARN', 'Reconciliation: 49 PRICE_CHANGE rows are older than the watermark and not sent'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Read from watermark minus 5 seconds and let the stores ignore repeats', ok: true, note: 'Rows written after the poll fall inside the 5 second overlap and are sent on the next run. Some rows are sent twice, so the stores must ignore a repeat. A row delayed by more than 5 seconds is still lost.', log: [['INFO', 'price-pollFlow: where changed_at > watermark minus 5 s'], ['INFO', 'price-pollFlow: 12 rows sent again, 3 new']] },

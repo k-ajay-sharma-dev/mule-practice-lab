@@ -123,6 +123,76 @@ export default [
       { title: 'Web shop orders against ORDERS, 02:00 to 02:15', text: 'Web shop: 412 orders\nSELECT COUNT(*) FROM ORDERS WHERE created_at >= \'2026-11-03 02:00\': 375\nMissing: 37' },
       { title: 'The listener and handler in orders-consumer.xml', text: '<jms:listener config-ref="AMQ_Config" destination="ORDERS.NEW"\n    ackMode="IMMEDIATE" numberOfConsumers="4"/>\n...\n<on-error-continue type="ANY">\n  <logger level="ERROR" message="#[error.description]"/>\n</on-error-continue>' },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'Web orders are missing from the ORDERS table. The shop shows 412 orders and the table has 375.',
+        why: 'The listener tells ActiveMQ "got it" the moment a message arrives, before the insert runs. When the database fails over, the insert fails, the error is only logged, and the broker has already thrown the message away.',
+        goal: 'Change the file so the message is removed from the queue only after the insert worked, and goes back to the queue when it fails.',
+      },
+      terms: [
+        ['Acknowledge', 'The consumer tells the broker "I handled this message", and the broker deletes it.'],
+        ['ackMode IMMEDIATE', 'A listener setting that acknowledges the message as soon as it is read, before the flow does any work.'],
+        ['Transaction', 'A group of steps that all succeed together or are all undone. Here an undone read puts the message back on the queue.'],
+        ['On Error Propagate', 'An error handler that passes the error on, so the transaction rolls back. On Error Continue hides the error and the flow ends as a success.'],
+        ['Redelivery', 'The broker sends the same message again after a rollback.'],
+      ],
+      tools: [
+        { id: 'console', title: 'ActiveMQ web console: Queues', relevant: true, text: 'Name           Pending  Consumers  Enqueued  Dequeued\nORDERS.NEW           0          4      5120      5120\nActiveMQ.DLQ         0          0         0         0', says: 'Every order that came in was taken off the queue, and the dead letter queue is empty. The broker believes all of them were handled.' },
+        { id: 'shop', title: 'Order count: web shop against the ORDERS table', relevant: true, text: 'Web shop, 02:00 to 02:15: 412 orders\nORDERS table, same period: 375 rows\nMissing: 37', says: 'The orders left the queue but never reached the table. They were lost inside the app.' },
+        { id: 'xml', title: 'The flow file orders-consumer.xml', relevant: true, text: 'jms:listener  destination="ORDERS.NEW" ackMode="IMMEDIATE" numberOfConsumers="4"\ndb:insert     Orders_DB\non-error-continue type="ANY"  (logs the error)', says: 'IMMEDIATE acknowledges before the insert, and On Error Continue turns a failed insert into a normal end. Together they delete the message and hide the failure.' },
+        { id: 'db', title: 'SQL Server cluster status', relevant: false, text: 'Primary node: SQL-B, online\nLast failover: 02:14, 3 failovers since 02:00\nConnections: 31 of 200', says: 'The database is healthy now. The failovers are the trigger, but the fault is in how the app reacts to them.' },
+        { id: 'rm', title: 'Runtime Manager: orders-jms-consumer', relevant: false, text: 'Status: running, 1 replica\nCPU 14%, memory 41%\nRestarts today: 0', says: 'The app is up and not short of resources. It runs fine and still loses orders.' },
+        { id: 'store', title: 'ActiveMQ broker store and memory', relevant: false, text: 'Store used: 4%\nMemory used: 11%\nTemp store: 0%', says: 'The broker has plenty of room. It did not drop anything because it was full.' },
+      ],
+      edit: {
+        hints: [
+          'Three things need to change together: how the listener acknowledges, what the error handler does with an error, and how the insert can be repeated without a duplicate.',
+          'The listener starts a transaction with transactionalAction ALWAYS_BEGIN and gets a redelivery-policy. The handler becomes On Error Propagate. The insert stays outside the JMS transaction and the publish joins it.',
+          'Listener: transactionalAction="ALWAYS_BEGIN" with a redelivery-policy of 10 inside it. Insert: NOT_SUPPORTED, written as a MERGE ending in a semicolon. Publish: JOIN_IF_POSSIBLE. Handler: propagate, level WARN, with ", rolled back for redelivery" after the description.',
+        ],
+        // [[id|start value]] is a field you can type in
+        template: `<flow name="orders-consumerFlow">
+  <jms:listener config-ref="AMQ_Config" destination="ORDERS.NEW"
+      [[lst|ackMode="IMMEDIATE" numberOfConsumers="4"/>]]
+  <ee:transform doc:name="JSON to order row"/>
+  <db:insert [[dbtx|config-ref="Orders_DB"]]>
+    <db:sql>[[sql|INSERT INTO ORDERS (order_id, customer_id, total) VALUES (:orderId, :customerId, :total)]]</db:sql>
+  </db:insert>
+  <jms:publish [[pub|config-ref="AMQ_Config" destination="ORDER.ACCEPTED"]]/>
+  <error-handler>
+    <on-error-[[eh1|continue]] type="ANY">
+      <logger level="[[lv|ERROR]]" message="#[error.description][[msg|]]"/>
+    </on-error-[[eh2|continue]]>
+  </error-handler>
+</flow>`,
+        pass: {
+          lst: 'transactionalAction="ALWAYS_BEGIN" numberOfConsumers="4"> <redelivery-policy maxRedeliveryCount="10"/> </jms:listener>',
+          dbtx: 'config-ref="Orders_DB" transactionalAction="NOT_SUPPORTED"',
+          sql: 'MERGE INTO ORDERS t USING (SELECT :orderId AS order_id) s ON t.order_id = s.order_id WHEN NOT MATCHED THEN INSERT (order_id, customer_id, total) VALUES (:orderId, :customerId, :total);',
+          pub: 'config-ref="AMQ_Config" destination="ORDER.ACCEPTED" transactionalAction="JOIN_IF_POSSIBLE"',
+          eh1: 'propagate',
+          lv: 'WARN',
+          msg: ', rolled back for redelivery',
+          eh2: 'propagate',
+        },
+        fields: {
+          lst: { accept: (v) => /^transactionalAction\s*=\s*["']ALWAYS_BEGIN["']\s+numberOfConsumers\s*=\s*["']4["']\s*>\s*<redelivery-policy\s+maxRedeliveryCount\s*=\s*["'][1-9]\d*["']\s*\/>\s*<\/jms:listener>$/i.test(v), note: 'The listener still removes the message from the queue before the insert has worked, or it has no redelivery limit.' },
+          dbtx: { accept: (v) => /^config-ref\s*=\s*["']Orders_DB["']\s+transactionalAction\s*=\s*["']NOT_SUPPORTED["']$/i.test(v), note: 'A database insert cannot join a JMS transaction. It has to run outside it.' },
+          sql: { accept: (v) => /^MERGE\s+INTO\s+ORDERS\s+(\w+)\s+USING\s+\(\s*SELECT\s+:orderId\s+AS\s+order_id\s*\)\s+(\w+)\s+ON\s+\1\.order_id\s*=\s*\2\.order_id\s+WHEN\s+NOT\s+MATCHED\s+THEN\s+INSERT\s*\(\s*order_id\s*,\s*customer_id\s*,\s*total\s*\)\s*VALUES\s*\(\s*:orderId\s*,\s*:customerId\s*,\s*:total\s*\)\s*;$/i.test(v), note: 'A rolled back order comes again. A plain INSERT would then fail or duplicate it, so the insert has to check the order id first.' },
+          pub: { accept: (v) => /^config-ref\s*=\s*["']AMQ_Config["']\s+destination\s*=\s*["']ORDER\.ACCEPTED["']\s+transactionalAction\s*=\s*["']JOIN_IF_POSSIBLE["']$/i.test(v), note: 'The publish to ORDER.ACCEPTED does not join the transaction, so a rollback would leave the accepted event behind.' },
+          eh1: { accept: (v) => /^propagate$/i.test(v), note: 'On Error Continue ends the flow as a success, so the transaction commits and the failed order is still removed from the queue.' },
+          lv: { accept: (v) => /^(WARN|INFO)$/i.test(v), note: 'A rollback that will be tried again is a warning. An ERROR line here would raise an alert for every retry.' },
+          msg: { accept: (v) => /^,?\s*rolled back for redelivery$/i.test(v), note: 'The log line should say that the message was rolled back and will come again.' },
+          eh2: { accept: (v) => /^propagate$/i.test(v), note: 'The closing tag has to match the opening tag.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'orders-consumerFlow: DB:CONNECTIVITY Connection is closed, order NW-48911 not saved'],
+          ['WARN', 'orders-consumerFlow: On Error Continue, NW-48911 acknowledged and gone from ORDERS.NEW'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Stop orders-consumerFlow in Runtime Manager until the database is stable, and ask the web shop to resend the 37 missing orders', ok: true, note: 'A stopped listener reads nothing, so nothing more is acknowledged and dropped. New orders wait safely in ORDERS.NEW. When the flow starts again with the same settings, the next database blip loses orders again.', log: [['INFO', 'Runtime Manager: flow orders-consumerFlow stopped'], ['INFO', 'Web shop: 37 orders resent to ORDERS.NEW']] },
@@ -277,6 +347,73 @@ export default [
       { title: 'amq.brokerUrl in config/prod.yaml', text: 'amq:\n  brokerUrl: "tcp://amq-a.example.internal:61616?jms.redeliveryPolicy.maximumRedeliveries=-1"' },
       { title: 'The listener and handler in shipment-consumer.xml', text: '<jms:listener config-ref="AMQ_Config" destination="SHIPMENT.EVENTS"\n    transactionalAction="ALWAYS_BEGIN" numberOfConsumers="1"/>\n...\n<on-error-propagate type="ANY">\n  <logger level="ERROR" message="#[error.description]"/>\n</on-error-propagate>' },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'One shipment scan message is cut off in the middle. The app fails on it, puts it back, and gets it again every second. The 380 messages behind it never move.',
+        why: 'The app has one consumer, so it reads one message at a time. The broker is told to redeliver without any limit, so a message that can never be read comes back forever and blocks the line.',
+        goal: 'Change the file so a message that keeps failing is tried 5 times and then moved to its own parking queue, while real outages still roll back and are tried again.',
+      },
+      terms: [
+        ['Redelivery', 'The broker sends the same message again after the app rolled it back.'],
+        ['Poison message', 'A message that can never be processed, so it fails every time it is tried.'],
+        ['DLQ', 'Dead letter queue: a side queue where messages are parked so that a person can look at them.'],
+        ['REDELIVERY_EXHAUSTED', 'The Mule error raised when a message has been delivered the allowed number of times and still fails.'],
+        ['Rollback', 'The read is undone and the message goes back to the queue.'],
+      ],
+      tools: [
+        { id: 'console', title: 'ActiveMQ web console: first message of SHIPMENT.EVENTS', relevant: true, text: 'JMSRedelivered     true\nJMSXDeliveryCount  214\nBody  <shipment><trackingNo>BC7712044</trackingNo><status>OUT_FOR_DEL', says: 'The same message has been delivered 214 times, and its body stops in the middle of a word. It is a cut off message, and it sits at the head of the queue.' },
+        { id: 'url', title: 'The broker URL in config/prod.yaml', relevant: true, text: 'amq:\n  brokerUrl: "tcp://amq-a.example.internal:61616?jms.redeliveryPolicy.maximumRedeliveries=-1"', says: 'The value -1 means redeliver without end. This is why the broker never gives up on the message.' },
+        { id: 'xml', title: 'The flow file shipment-consumer.xml', relevant: true, text: 'jms:listener  destination="SHIPMENT.EVENTS" transactionalAction="ALWAYS_BEGIN" numberOfConsumers="1"\non-error-propagate type="ANY"  (logs the error)', says: 'Every error rolls back, there is no redelivery limit in the flow, and there is no place where a bad message can be parked.' },
+        { id: 'db', title: 'Tracking_DB health', relevant: false, text: 'Status: online\nActive connections: 2 of 100\nSlowest query in the last hour: 38 ms', says: 'The database is fine. The failure happens before the database step is reached.' },
+        { id: 'rm', title: 'Runtime Manager: shipment-jms-consumer', relevant: false, text: 'Status: running, 1 replica\nCPU 9%, memory 38%\nRestarts today: 0', says: 'The app is healthy and not short of resources. It is busy with one message.' },
+        { id: 'store', title: 'ActiveMQ broker store and memory', relevant: false, text: 'Store used: 3%\nMemory used: 9%\nProducers connected: 2', says: 'The broker has room, and the carrier keeps sending events. Nothing is wrong with the broker itself.' },
+      ],
+      edit: {
+        hints: [
+          'Two things are missing: a limit on the number of deliveries, and a handler that parks the message when the limit is reached. The handler for every other error must stay.',
+          'Add a redelivery-policy inside the listener. Then add an On Error Continue for MULE:REDELIVERY_EXHAUSTED, placed before the On Error Propagate, that publishes the message and the reason to DLQ.SHIPMENT.EVENTS and sends an alert.',
+          'Listener: add <redelivery-policy maxRedeliveryCount="5" useSecureHash="true"/> and close the listener tag. Handler: type MULE:REDELIVERY_EXHAUSTED, publish to DLQ.SHIPMENT.EVENTS with the body #[payload] and the property failReason: error.description, then flow-ref send-dlq-alert.',
+        ],
+        // [[id|start value]] is a field you can type in
+        template: `<flow name="shipment-eventsFlow">
+  <jms:listener config-ref="AMQ_Config" destination="SHIPMENT.EVENTS"
+      transactionalAction="ALWAYS_BEGIN" [[lst|numberOfConsumers="1"/>]]
+  <ee:transform doc:name="XML to Java"/>
+  <db:update config-ref="Tracking_DB" transactionalAction="NOT_SUPPORTED">
+    <db:sql>UPDATE SHIPMENTS SET status = :status WHERE tracking_no = :trackingNo</db:sql>
+  </db:update>
+  <error-handler>
+    [[c1|]]
+      [[c2|]]
+        [[c3|]]
+      [[c4|]]
+    <on-error-propagate type="ANY">
+      <logger level="ERROR" message="#[error.description]"/>
+    </on-error-propagate>
+  </error-handler>
+</flow>`,
+        pass: {
+          lst: 'numberOfConsumers="1"> <redelivery-policy maxRedeliveryCount="5" useSecureHash="true"/> </jms:listener>',
+          c1: '<on-error-continue type="MULE:REDELIVERY_EXHAUSTED">',
+          c2: '<jms:publish config-ref="AMQ_Config" destination="DLQ.SHIPMENT.EVENTS">',
+          c3: '<jms:message> <jms:body>#[payload]</jms:body> <jms:properties>#[{ failReason: error.description }]</jms:properties> </jms:message> </jms:publish>',
+          c4: '<flow-ref name="send-dlq-alert"/> </on-error-continue>',
+        },
+        fields: {
+          lst: { accept: (v) => /^numberOfConsumers\s*=\s*["']1["']\s*>\s*<redelivery-policy\s+maxRedeliveryCount\s*=\s*["'](?:[2-9]|1\d|20)["'](?:\s+useSecureHash\s*=\s*["']true["'])?\s*\/>\s*<\/jms:listener>$/i.test(v), note: 'The listener still has no limit on redeliveries here, or the limit is so high that a bad message keeps blocking the queue.' },
+          c1: { accept: (v) => /^<on-error-continue\s+type\s*=\s*["']MULE:REDELIVERY_EXHAUSTED["']\s*>$/i.test(v), note: 'The handler must react to the error that Mule raises when the delivery limit is reached, and it must be On Error Continue so the message leaves the queue.' },
+          c2: { accept: (v) => /^<jms:publish\s+config-ref\s*=\s*["']AMQ_Config["']\s+destination\s*=\s*["']DLQ\.SHIPMENT\.EVENTS["']\s*>$/i.test(v), note: 'The bad message has to be published to its own queue, DLQ.SHIPMENT.EVENTS, through the same connection.' },
+          c3: { accept: (v) => /^<jms:message>\s*<jms:body>\s*#\[\s*payload\s*\]\s*<\/jms:body>\s*<jms:properties>\s*#\[\s*\{\s*failReason\s*:\s*error\.description\s*\}\s*\]\s*<\/jms:properties>\s*<\/jms:message>\s*<\/jms:publish>$/i.test(v), note: 'The parked message needs its original body and the reason it failed, so a person can read why it is there.' },
+          c4: { accept: (v) => /^<flow-ref\s+name\s*=\s*["']send-dlq-alert["']\s*\/>\s*<\/on-error-continue>$/i.test(v), note: 'Support must be told when a message is parked, and the handler must be closed.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'shipment-eventsFlow: MULE:EXPRESSION Unexpected end of input, expected </shipment>, JMSXDeliveryCount 215'],
+          ['WARN', 'shipment-eventsFlow: transaction rolled back, message returned to SHIPMENT.EVENTS, 380 events still wait'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Move the bad message to DLQ.SHIPMENT.EVENTS in the ActiveMQ web console and ask Bayline to resend that scan', ok: true, note: 'The head of the queue is free, so the 380 events behind it flow. The next cut off message loops the same way, because the flow still has no limit and no place to park it.', log: [['INFO', 'ActiveMQ console: message ID:amq-a-41877-1730592001-1:1:1:1:9 moved to DLQ.SHIPMENT.EVENTS']] },
@@ -427,6 +564,63 @@ export default [
       { title: 'The listener in price-sync.xml', text: '<jms:listener config-ref="AMQ_Config" destination="PRICE.CHANGES">\n  <jms:consumer-type>\n    <jms:topic-consumer/>\n  </jms:consumer-type>\n</jms:listener>' },
       { title: 'Runtime Manager: price-jms-sync', text: 'Replicas: 1\nLast deployment: 02:00, started 02:21' },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'Price changes published during the nightly deployment never reach the web store. 312 store prices are out of date this morning.',
+        why: 'A topic hands a message only to the subscribers that are connected at that moment. While the app restarts there is no subscriber, so the broker throws every price change of that window away.',
+        goal: 'Change the file so the broker remembers the app by name and keeps its messages while the app is away.',
+      },
+      terms: [
+        ['Topic', 'A broker address where each message goes to every subscriber that is listening right now. A queue, by comparison, keeps messages until one consumer takes them.'],
+        ['Subscriber', 'An app that listens to a topic.'],
+        ['Durable subscription', 'A subscription the broker remembers by name, so it keeps the messages while the subscriber is away.'],
+        ['clientId', 'A name for the connection. The broker needs it to know which durable subscriber is coming back.'],
+        ['subscriptionName', 'The name of one durable subscription. The broker identifies it by clientId plus this name.'],
+      ],
+      tools: [
+        { id: 'console', title: 'ActiveMQ web console: Topics', relevant: true, text: 'Name           Consumers  Enqueued  Dequeued\nPRICE.CHANGES          0      1840      1528\n\nDurable Topic Subscribers: none', says: 'No consumer is connected now, and the list of durable subscribers is empty. The broker has nobody to keep messages for.' },
+        { id: 'xml', title: 'The listener in price-sync.xml', relevant: true, text: 'jms:listener  destination="PRICE.CHANGES"\n  jms:consumer-type\n    jms:topic-consumer   (no durable, no subscriptionName)\njms:active-mq-connection  (no clientId)', says: 'This is a plain topic subscriber with no name. The broker cannot recognise it when it comes back.' },
+        { id: 'rm', title: 'Runtime Manager: price-jms-sync', relevant: true, text: 'Replicas: 1\nLast deployment: 02:00, started 02:21', says: 'The app is away from 02:00 to 02:21 on every deployment. That is the window in which price changes are lost.' },
+        { id: 'api', title: 'Web store price API', relevant: false, text: 'Status: 200 OK\nAverage response time: 140 ms\nErrors in the last hour: 0', says: 'The store accepts every price it receives. The missing prices never arrive at all.' },
+        { id: 'feed', title: 'Pricing system: change table', relevant: false, text: 'Price changes published today: 1840\nPublish errors: 0\nLast publish: 06:48', says: 'The pricing system publishes normally. The source is fine.' },
+        { id: 'store', title: 'ActiveMQ broker store and memory', relevant: false, text: 'Store used: 5%\nMemory used: 13%\nDLQ messages for PRICE.CHANGES: 0', says: 'The broker is healthy, and nothing was parked in a dead letter queue. The messages were never kept.' },
+      ],
+      edit: {
+        hints: [
+          'The broker has to recognise the app when it comes back. That needs a name for the connection and a name for the subscription, and the subscription has to be marked durable.',
+          'Add clientId to the jms:active-mq-connection. Change the topic consumer so it is durable and has a subscriptionName. The destination stays as it is.',
+          'Connection: clientId="price-jms-sync". Consumer: <jms:topic-consumer durable="true" subscriptionName="price-sync"/>.',
+        ],
+        // [[id|start value]] is a field you can type in
+        template: `<jms:config name="AMQ_Config">
+  <jms:active-mq-connection username="\${amq.user}"
+      [[cid|password="\${secure::amq.password}"]]>
+    <jms:factory-configuration brokerUrl="\${amq.brokerUrl}"/>
+  </jms:active-mq-connection>
+</jms:config>
+
+<jms:listener config-ref="AMQ_Config" destination="[[dest|PRICE.CHANGES]]">
+  <jms:consumer-type>
+    [[tc|<jms:topic-consumer/>]]
+  </jms:consumer-type>
+</jms:listener>`,
+        pass: {
+          cid: 'password="${secure::amq.password}" clientId="price-jms-sync"',
+          tc: '<jms:topic-consumer durable="true" subscriptionName="price-sync"/>',
+        },
+        fields: {
+          cid: { accept: (v) => /^password\s*=\s*["']\$\{secure::amq\.password\}["']\s+clientId\s*=\s*["'][\w.-]+["']$/i.test(v), note: 'The connection has no clientId yet. Without it the broker cannot tie a durable subscription to this app.' },
+          dest: { accept: (v) => /^PRICE\.CHANGES$/.test(v), note: 'The listener must keep reading the topic PRICE.CHANGES. Do not change the destination.' },
+          tc: { accept: (v) => /^<jms:topic-consumer\s+(?:durable\s*=\s*["']true["']\s+subscriptionName\s*=\s*["'][\w.-]+["']|subscriptionName\s*=\s*["'][\w.-]+["']\s+durable\s*=\s*["']true["'])\s*\/>$/i.test(v), note: 'The topic consumer is still a plain subscriber. It needs durable="true" and a subscriptionName.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'ActiveMQ: PRICE.CHANGES message 1841 published, 0 subscribers, discarded'],
+          ['WARN', 'Price changes are still missed during the deployment: no durable subscriber is registered.'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Ask the pricing team to republish today\'s price changes from their change table', ok: true, note: 'The 312 changes are sent again and the store prices are right. The next deployment opens the same window, and changes published in it are lost again.', log: [['INFO', 'Pricing: 312 price changes of 2026-11-03 republished to PRICE.CHANGES']] },
@@ -562,6 +756,60 @@ export default [
       { title: 'ActiveMQ web console: ORDER.STATUS', text: 'Pending 0  Consumers 16  Enqueued 18440  Dequeued 18440\nMessage groups: none' },
       { title: 'The listener in status-sync.xml', text: '<jms:listener config-ref="AMQ_Config" destination="ORDER.STATUS"\n    numberOfConsumers="8"/>' },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'Customers see Picked for orders that already shipped. 46 orders show the wrong status tonight, and no error is logged.',
+        why: 'The queue gives each message to whichever consumer is free. Two events of one order arrive a few milliseconds apart, two consumers take them at the same time, and the older event is saved last.',
+        goal: 'Change the file so the broker keeps all events of one order on one consumer, and the 16 consumers still work on different orders in parallel.',
+      },
+      terms: [
+        ['Consumer', 'A thread of the app that takes messages from the queue. This app has 8 on each of 2 replicas.'],
+        ['Message group', 'A set of messages that the broker always gives to the same consumer, one after the other.'],
+        ['JMSXGroupID', 'A message property. All messages with the same value belong to one group.'],
+        ['Exclusive consumer', 'A setting that sends every message of the queue to one consumer only. The order is kept, but the other consumers wait.'],
+      ],
+      tools: [
+        { id: 'history', title: 'ORDER_STATUS_HISTORY for NW-48810', relevant: true, text: 'event     sent_at        saved_at       consumer\nPICKED    02:00:01.401   02:00:01.455   replica-0 #3\nSHIPPED   02:00:01.403   02:00:01.412   replica-1 #6', says: 'SHIPPED was sent 2 ms after PICKED, but a different consumer saved it 43 ms earlier. Two consumers handled one order at the same time.' },
+        { id: 'console', title: 'ActiveMQ web console: ORDER.STATUS', relevant: true, text: 'Pending 0  Consumers 16  Enqueued 18440  Dequeued 18440\nMessage groups: none', says: 'There are 16 consumers and no message groups. Nothing tells the broker which messages belong together.' },
+        { id: 'xml', title: 'The JMS Publish in order-status.xml', relevant: true, text: 'jms:publish destination="ORDER.STATUS"\n  jms:message\n    jms:body  #[payload]\n    (no jms:properties)', says: 'The publisher sets no group property, so every event is free to go to any consumer.' },
+        { id: 'db', title: 'PORTAL_ORDERS database health', relevant: false, text: 'Active connections: 14 of 50\nSlowest update: 38 ms\nErrors in the last hour: 0', says: 'The database is healthy and every update succeeds. It saves what it is given, in the order it is given.' },
+        { id: 'dlq', title: 'ActiveMQ.DLQ', relevant: false, text: 'Messages for ORDER.STATUS: 0', says: 'No message failed or was parked. Every event was delivered and saved, only in the wrong order.' },
+        { id: 'rm', title: 'Runtime Manager: order-status-sync', relevant: false, text: 'Replicas: 2\nCPU: 41%\nMemory: 58%\nRestarts today: 0', says: 'The app is healthy and has plenty of room. Its size is not the problem.' },
+      ],
+      edit: {
+        hints: [
+          'The broker needs a hint that two events belong together. That hint is set by the publisher, on each message it sends.',
+          'Add a jms:properties line to the jms:message of the JMS Publish. It sets the property JMSXGroupID. The listener stays as it is.',
+          'Add this line: <jms:properties>#[{ JMSXGroupID: payload.orderId }]</jms:properties>',
+        ],
+        // [[id|start value]] is a field you can type in
+        template: `<!-- order-status-publisher: src/main/mule/order-status.xml -->
+<jms:publish config-ref="AMQ_Config" destination="ORDER.STATUS">
+  <jms:message>
+    <jms:body>#[payload]</jms:body>
+    [[props|]]
+  </jms:message>
+</jms:publish>
+
+<!-- order-status-sync: src/main/mule/status-sync.xml -->
+<jms:listener config-ref="AMQ_Config" destination="ORDER.STATUS"
+    [[nc|numberOfConsumers="8"]]/>`,
+        pass: {
+          props: '<jms:properties>#[{ JMSXGroupID: payload.orderId }]</jms:properties>',
+          nc: 'numberOfConsumers="8"',
+        },
+        fields: {
+          props: { accept: (v) => /^<jms:properties>\s*#\[\s*\{\s*JMSXGroupID\s*:\s*payload\.orderId\s*\}\s*\]\s*<\/jms:properties>$/.test(v), note: 'The publisher still sets no group. It needs a jms:properties with JMSXGroupID set to payload.orderId.' },
+          nc: { accept: (v) => /^numberOfConsumers\s*=\s*["']8["']$/.test(v), note: 'Keep the 8 consumers. Fewer consumers would slow the morning peak, and the group makes that unnecessary.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'replica-1 consumer 7: order NW-{n} PICKED saved after SHIPPED, portal shows Picked'],
+          ['WARN', 'ActiveMQ: ORDER.STATUS message groups: none, events of one order are still spread over 16 consumers.'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'For tonight, scale to 1 replica and set the property orders.status.consumers to 1, then rerun the status repair query', ok: true, note: 'One consumer takes the events in the order the broker holds them, and the repair query fixes the 46 orders. It is slow: the queue grows, and the morning peak needs the 16 consumers back.', log: [['INFO', 'Runtime Manager: order-status-sync scaled to 1 replica, orders.status.consumers=1'], ['INFO', 'Repair: 46 orders set to their latest status from ORDER_STATUS_HISTORY']] },
@@ -697,6 +945,52 @@ export default [
       { title: 'amq.brokerUrl in config/prod.yaml', text: 'amq:\n  brokerUrl: "tcp://amq-a.example.internal:61616"' },
       { title: 'The connection in global.xml', text: AMQ_CONN.replace('brokerUrl="${amq.brokerUrl}"/>', 'brokerUrl="${amq.brokerUrl}"/>\n    <reconnection><reconnect-forever frequency="10000"/></reconnection>') },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'The main ActiveMQ broker failed and the standby took over. The picking app keeps knocking on the dead broker and reads no pick requests.',
+        why: 'The app knows the address of one broker only. The standby accepts clients only after it has taken over, so the app has no way to find it, and 640 pick requests wait on the standby.',
+        goal: 'Change the broker URL so the app knows both brokers and follows whichever one is live.',
+      },
+      terms: [
+        ['Primary and standby', 'Two brokers sharing one store. One is live, and the other waits and takes over when the first fails.'],
+        ['Failover transport', 'An ActiveMQ client feature: a URL that lists several brokers, and the client moves to the one that answers.'],
+        ['Broker URL', 'The address the app uses to connect to ActiveMQ.'],
+        ['Connection refused', 'The machine answered, but nothing is listening on that port, so it said no.'],
+        ['randomize', 'A failover option. With false the client tries the brokers in the order of the list.'],
+      ],
+      tools: [
+        { id: 'status', title: 'Broker status page', relevant: true, text: 'amq-a  DOWN (disk failure 02:00:12)\namq-b  LIVE since 02:00:58\n       PICK.REQUESTS pending 640, consumers 0', says: 'The live broker is amq-b, it holds 640 waiting pick requests, and nobody is reading them.' },
+        { id: 'yaml', title: 'amq.brokerUrl in config/prod.yaml', relevant: true, text: 'amq:\n  user: "svc-picking"\n  brokerUrl: "tcp://amq-a.example.internal:61616"', says: 'The URL names amq-a only. The app can never reach amq-b with this value.' },
+        { id: 'global', title: 'The connection in global.xml', relevant: true, text: 'jms:active-mq-connection\n  jms:factory-configuration brokerUrl="${amq.brokerUrl}"\n  reconnection: reconnect-forever frequency="10000"', says: 'The app retries every 10 seconds, but it retries the same dead address. More retries cannot help.' },
+        { id: 'wh', title: 'Warehouse pick API', relevant: false, text: 'Status: 200 OK\nRequests since 02:00: 0\nErrors: 0', says: 'The warehouse is healthy and receives nothing. The problem is before it, at the queue.' },
+        { id: 'net', title: 'Network and firewall of the worker', relevant: false, text: 'DNS lookup amq-a and amq-b: ok\nFirewall: port 61616 allowed to both brokers\nPing amq-b: 2 ms', says: 'The network allows both brokers. It is not a firewall or DNS problem.' },
+        { id: 'rm', title: 'Runtime Manager: picking-jms-consumer', relevant: false, text: 'Status: running, 1 replica\nCPU 3%, memory 35%\nRestarts today: 0', says: 'The app is running and not short of resources. It has nobody to talk to.' },
+      ],
+      edit: {
+        hints: [
+          'The URL has to list both brokers, and the client library has to know that it should move between them. A plain tcp URL takes one host only.',
+          'Use the failover:( ) form with both tcp addresses inside the brackets, then add options after a question mark.',
+          'failover:(tcp://amq-a.example.internal:61616,tcp://amq-b.example.internal:61616)?randomize=false&initialReconnectDelay=1000&timeout=30000',
+        ],
+        // [[id|start value]] is a field you can type in
+        template: `amq:
+  user: "[[user|svc-picking]]"
+  brokerUrl: "[[url|tcp://amq-a.example.internal:61616]]"`,
+        pass: {
+          url: 'failover:(tcp://amq-a.example.internal:61616,tcp://amq-b.example.internal:61616)?randomize=false&initialReconnectDelay=1000&timeout=30000',
+        },
+        fields: {
+          user: { accept: (v) => /^svc-picking$/.test(v), note: 'The user name is already right. Leave it as it is.' },
+          url: { accept: (v) => /^failover:\(\s*tcp:\/\/amq-(?:a|b)\.example\.internal:61616\s*,\s*tcp:\/\/amq-(?:a|b)\.example\.internal:61616\s*\)(?:\?.*)?$/i.test(v) && /amq-a/i.test(v) && /amq-b/i.test(v), note: 'The URL still names one broker, or it is not wrapped in failover:( ). Both amq-a and amq-b must be inside the brackets.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'AMQ_Config: reconnecting to tcp://amq-a.example.internal:61616, attempt 4'],
+          ['ERROR', 'AMQ_Config: JMS:CONNECTIVITY Connection refused (tcp://amq-a.example.internal:61616), PICK.REQUESTS on amq-b still has 0 consumers'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Set amq.brokerUrl to tcp://amq-b.example.internal:61616 in Runtime Manager and restart the app', ok: true, note: 'The app connects to the live broker and drains the queue. When operations fail back to amq-a after the disk is replaced, amq-b becomes the standby again and the app is stuck once more.', log: [['INFO', 'Runtime Manager: property amq.brokerUrl changed, application restarted'], ['INFO', 'AMQ_Config: connected to tcp://amq-b.example.internal:61616']] },
@@ -830,6 +1124,59 @@ export default [
       { title: 'Queue INVOICE.RENDER', text: 'Pending 888  Consumers 8  Enqueued 1000  In flight 888' },
       { title: 'The listener in invoice-render.xml', text: '<jms:listener config-ref="AMQ_Config" destination="INVOICE.RENDER"\n    numberOfConsumers="4"/>' },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'Invoice PDFs are hours late. One consumer is busy and the other seven do nothing.',
+        why: 'ActiveMQ pushes up to 1,000 messages to a consumer before it waits for more. The first consumer took the whole billing run into its own buffer, so the broker has nothing left to give the others.',
+        goal: 'Change the connection so each consumer holds only one message at a time, and the work spreads over all consumers.',
+      },
+      terms: [
+        ['Prefetch', 'How many messages the broker sends to one consumer in advance, before it has finished the first one.'],
+        ['Consumer', 'One reader of a queue. This app starts 4 on each replica.'],
+        ['Dispatched', 'Sent by the broker to a consumer, but not yet finished.'],
+        ['In flight', 'Messages that a consumer holds and has not acknowledged yet.'],
+        ['Replica', 'One running copy of the app. Two copies run here.'],
+      ],
+      tools: [
+        { id: 'consumers', title: 'ActiveMQ web console: INVOICE.RENDER consumers', relevant: true, text: 'Consumer       Prefetch  Dispatched  Dequeued\nreplica-0 #1       1000        1000       112\nreplica-0 #2       1000           0         0\nreplica-1 #1..#4   1000           0         0', says: 'One consumer holds all 1,000 messages. Every other consumer has been given none.' },
+        { id: 'queue', title: 'ActiveMQ web console: queue INVOICE.RENDER', relevant: true, text: 'Pending 888  Consumers 8  Enqueued 1000  In flight 888', says: 'Eight consumers are connected, and all 888 waiting messages are marked as in flight on one of them.' },
+        { id: 'xml', title: 'The listener in invoice-render.xml', relevant: true, text: 'jms:listener  destination="INVOICE.RENDER" numberOfConsumers="4"\njms:factory-configuration brokerUrl="${amq.brokerUrl}"   (no prefetch option)', says: 'Nothing limits the prefetch, so the default of 1,000 applies to every consumer.' },
+        { id: 'pdf', title: 'PDF service dashboard', relevant: false, text: 'Average render time: 2.0 s\nErrors: 0\nRequests per minute: 30', says: 'The service is healthy and answers in about 2 seconds. It is not slow, and it receives few requests.' },
+        { id: 'rm', title: 'Runtime Manager: both replicas', relevant: false, text: 'replica-0: running, CPU 11%\nreplica-1: running, CPU 2%\nMemory: 38% and 31%', says: 'Both replicas are running and have room. A bigger worker would not make a difference.' },
+        { id: 'db', title: 'Database: INVOICES table', relevant: false, text: 'Updates in the last hour: 112\nSlowest update: 40 ms\nLocks: none', says: 'The database keeps up. It is not what holds the invoices back.' },
+      ],
+      edit: {
+        hints: [
+          'The setting is not on the listener. It is an option of the broker URL that the connection uses.',
+          'ActiveMQ reads options after a question mark on the broker URL. The option for queues is in the jms.prefetchPolicy group.',
+          'Add ?jms.prefetchPolicy.queuePrefetch=1 right after the brokerUrl property, inside the quotes.',
+        ],
+        // [[id|start value]] is a field you can type in
+        template: `<jms:config name="AMQ_Config">
+  <jms:active-mq-connection username="\${amq.user}"
+      password="\${secure::amq.password}">
+    <jms:factory-configuration
+        brokerUrl="\${amq.brokerUrl}[[pre|]]"/>
+  </jms:active-mq-connection>
+</jms:config>
+
+<jms:listener config-ref="AMQ_Config" destination="[[dest|INVOICE.RENDER]]"
+    numberOfConsumers="4"/>`,
+        pass: {
+          pre: '?jms.prefetchPolicy.queuePrefetch=1',
+        },
+        fields: {
+          pre: { accept: (v) => /^\?jms\.prefetchPolicy\.queuePrefetch\s*=\s*1$/i.test(v), note: 'The broker URL still lets each consumer take a large buffer. The queue prefetch has to be 1.' },
+          dest: { accept: (v) => /^INVOICE\.RENDER$/.test(v), note: 'The listener must keep reading INVOICE.RENDER. Leave the destination as it is.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'ActiveMQ: INVOICE.RENDER consumer replica-0 #1 dispatched 1000, replica-1 #1 to #4 dispatched 0'],
+          ['WARN', 'One consumer still hoards the queue: the prefetch is still 1000.'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Restart replica-0 so its prefetched messages go back to the queue', ok: true, note: 'When the consumer closes, the broker takes back the 888 unacknowledged messages and dispatches them round robin to the 8 consumers now connected. The invoice that was rendering may be rendered twice. The next restart where one replica comes up first does the same.', log: [['INFO', 'Runtime Manager: replica-0 restarted'], ['INFO', 'ActiveMQ: 888 messages redispatched to 8 consumers']] },
@@ -965,6 +1312,63 @@ export default [
       { title: 'The publish-consume in quote-gateway.xml', text: '<jms:publish-consume config-ref="AMQ_Config" destination="QUOTE.REQUESTS">\n  <jms:message>\n    <jms:body>#[payload]</jms:body>\n  </jms:message>\n  <jms:consume-configuration maximumWait="5"\n      maximumWaitUnit="SECONDS"/>\n</jms:publish-consume>' },
       { title: 'Checkout API calls to /quote', text: 'status 200: 3,956\nstatus 500: 856 (JMS:TIMEOUT)\nSlowest successful call: 4.9 s' },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'At the evening peak, one checkout in five shows "Shipping is not available". The carrier did answer, but after checkout had stopped waiting.',
+        why: 'The gateway waits 5 seconds for the carrier reply. In the evening the carrier needs up to 14 seconds. When the wait ends the gateway fails the cart, and the late reply goes to a queue that is already deleted.',
+        goal: 'Change the file so the gateway waits longer than the slowest reply, and the web listener waits longer than the gateway.',
+      },
+      terms: [
+        ['Request reply', 'You send a message and wait for the answer on a private reply queue that exists only for that one request.'],
+        ['Temporary queue', 'A queue the broker creates for one connection and deletes when the wait is over.'],
+        ['maximumWait', 'How long the flow waits for the reply before it raises JMS:TIMEOUT.'],
+        ['responseTimeout', 'How long the HTTP listener keeps the caller waiting before it gives up.'],
+        ['p95', 'The time that 95 out of 100 requests are faster than. It shows how slow the slow ones are.'],
+      ],
+      tools: [
+        { id: 'resp', title: 'Bayline responder log, 19:00 to 20:00', relevant: true, text: 'requests 4,812\nreply time p50 2.4 s, p95 11.8 s, max 14.2 s\nreplies sent to a deleted queue: 856', says: 'The carrier is slow at the peak but it does answer. 856 replies arrived after the gateway had left.' },
+        { id: 'xml', title: 'The publish-consume in quote-gateway.xml', relevant: true, text: 'jms:publish-consume destination="QUOTE.REQUESTS"\n  consume-configuration maximumWait="5" maximumWaitUnit="SECONDS"\nhttp:listener path="/quote"   (default response timeout)', says: 'The wait is 5 seconds, and the slowest reply is 14 seconds. The wait is too short.' },
+        { id: 'api', title: 'Checkout API calls to /quote', relevant: true, text: 'status 200: 3,956\nstatus 500: 856 (JMS:TIMEOUT)\nSlowest successful call: 4.9 s', says: 'The failed calls match the 856 late replies. The calls that worked all finished in under 5 seconds.' },
+        { id: 'queue', title: 'ActiveMQ web console: QUOTE.REQUESTS', relevant: false, text: 'Pending 0  Consumers 6  Enqueued 4812  Dequeued 4812', says: 'Requests are taken at once. The queue is not backed up, so the delay is in the carrier, not in the broker.' },
+        { id: 'rm', title: 'Runtime Manager: quote-jms-gateway', relevant: false, text: 'Status: running, 2 replicas\nCPU 18%, memory 44%\nWorker threads in use: 14 of 120', says: 'The gateway has plenty of capacity. It is not overloaded.' },
+        { id: 'net', title: 'Network between the gateway and the broker', relevant: false, text: 'Latency to the broker: 1 ms\nPacket loss: 0%\nConnection drops: 0', says: 'The network is fast and stable. Nothing is lost on the way.' },
+      ],
+      edit: {
+        hints: [
+          'Two waits are involved. The flow waits for the reply, and the web listener waits for the flow. The listener must wait longer than the flow.',
+          'The wait is set in the consume-configuration, in seconds. The listener timeout is set on the http:listener in milliseconds. The slowest reply seen is 14 seconds.',
+          'Set maximumWait to 30 and add responseTimeout="40000" to the http:listener.',
+        ],
+        // [[id|start value]] is a field you can type in
+        template: `<flow name="quote-requestFlow">
+  <http:listener config-ref="Checkout_HTTP" [[lst|path="/quote"/>]]
+  <ee:transform doc:name="Cart to quote request"/>
+  <jms:publish-consume config-ref="AMQ_Config" destination="QUOTE.REQUESTS">
+    <jms:message>
+      <jms:body>#[payload]</jms:body>
+    </jms:message>
+    <jms:consume-configuration maximumWait="[[wait|5]]"
+        maximumWaitUnit="[[unit|SECONDS]]"/>
+  </jms:publish-consume>
+  <ee:transform doc:name="Reply to shipping options"/>
+</flow>`,
+        pass: {
+          lst: 'path="/quote" responseTimeout="40000"/>',
+          wait: '30',
+        },
+        fields: {
+          lst: { accept: (v) => { const m = v.match(/^(?:path\s*=\s*["']\/quote["']\s+responseTimeout\s*=\s*["'](\d+)["']|responseTimeout\s*=\s*["'](\d+)["']\s+path\s*=\s*["']\/quote["'])\s*\/>$/i); const n = m ? Number(m[1] ?? m[2]) : 0; return n >= 31000 && n <= 120000 }, note: 'The listener does not wait longer than the flow. Checkout would still get an HTTP timeout while the flow is waiting.' },
+          wait: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 15 && Number(v) <= 30, note: 'The wait is still shorter than the slowest reply of the carrier, which is 14 seconds. Do not set it so high that a dead carrier holds the cart for minutes.' },
+          unit: { accept: (v) => /^SECONDS$/i.test(v), note: 'The unit is already right. Keep SECONDS, because the number is a count of seconds.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'quote-requestFlow: JMS:TIMEOUT Failed to receive a response from the destination QUOTE.REQUESTS, cart CT-9041'],
+          ['WARN', 'ActiveMQ: late reply for CT-9041 discarded, temporary queue already deleted'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Set quote.flatRate.enabled=true in Runtime Manager so checkout offers the flat rate until Bayline is fast again', ok: true, note: 'Checkout no longer waits for a quote, so carts complete with the flat rate and the failures stop. Customers pay the flat rate instead of the real quote, and when the flag is turned off the peak times out again.', log: [['INFO', 'Runtime Manager: property quote.flatRate.enabled changed to true'], ['INFO', 'quote-requestFlow: flat rate shipping offered, 0 requests sent']] },
@@ -1133,6 +1537,52 @@ export default [
       { title: 'The listener in loyalty-points.xml', text: '<jms:listener config-ref="AMQ_Config"\n    destination="Consumer.billing.VirtualTopic.ORDER.PLACED"\n    numberOfConsumers="4"/>' },
       { title: 'Reconciliation of the last 7 days', text: 'Orders placed: 6,232\nWith loyalty points: 3,092\nWith an invoice: 3,140\nWith both: 0' },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'Half of the orders have no loyalty points, and the other half have no invoice. Both apps run without errors.',
+        why: 'The loyalty app was built by copying the billing listener, so both apps read from the same queue. A queue gives each message to only one reader, so the orders are shared out between the two apps.',
+        goal: 'Change the file so the loyalty app reads its own queue and gets a copy of every order.',
+      },
+      terms: [
+        ['Queue', 'A broker address that keeps messages until one reader takes each of them. A message goes to one reader only.'],
+        ['Virtual topic', 'An ActiveMQ feature: the app publishes once to a topic, and the broker puts a copy in one queue for each subscribing app.'],
+        ['Consumer queue name', 'The pattern Consumer.<app>.VirtualTopic.<topic>. Each app picks its own <app> part and gets its own queue.'],
+        ['Reconciliation', 'Counting the same thing in two systems and comparing the numbers.'],
+        ['Consumer', 'One reader of a queue. numberOfConsumers says how many readers one app starts.'],
+      ],
+      tools: [
+        { id: 'console', title: 'ActiveMQ web console: Queues', relevant: true, text: 'Name                                             Consumers  Enqueued  Dequeued\nConsumer.billing.VirtualTopic.ORDER.PLACED              8      6232      6232\n\nConsumer.loyalty.VirtualTopic.ORDER.PLACED: no such queue', says: 'There is one consumer queue only, and it has 8 readers: 4 from billing and 4 from loyalty. Loyalty has no queue of its own.' },
+        { id: 'xml', title: 'The listener in loyalty-points.xml', relevant: true, text: 'jms:listener  destination="Consumer.billing.VirtualTopic.ORDER.PLACED"\n              numberOfConsumers="4"', says: 'The loyalty app listens on the queue name of billing. This is the copied line.' },
+        { id: 'recon', title: 'Reconciliation of the last 7 days', relevant: true, text: 'Orders placed: 6,232\nWith loyalty points: 3,092\nWith an invoice: 3,140\nWith both: 0', says: 'The two groups add up to all orders and do not overlap. Every order went to exactly one of the two apps.' },
+        { id: 'api', title: 'Loyalty API dashboard', relevant: false, text: 'Status: 200 OK\nErrors in the last week: 0\nAverage response time: 90 ms', says: 'The loyalty API works. Every order it received got its points.' },
+        { id: 'rm', title: 'Runtime Manager: both apps', relevant: false, text: 'loyalty-jms-consumer: running, CPU 7%\nbilling-jms-consumer: running, CPU 9%\nRestarts this week: 0', says: 'Both apps are healthy and busy. Neither one is failing.' },
+        { id: 'store', title: 'ActiveMQ broker store and memory', relevant: false, text: 'Store used: 6%\nMemory used: 14%\nDLQ messages: 0', says: 'The broker is healthy and has not dropped anything. The messages were all delivered, to one app each.' },
+      ],
+      edit: {
+        hints: [
+          'Each app that wants every order needs its own queue behind the virtual topic. The name of the queue decides which app it belongs to.',
+          'The queue name follows the pattern Consumer.<app>.VirtualTopic.ORDER.PLACED. The <app> part must be the name of this app, not billing.',
+          'destination="Consumer.loyalty.VirtualTopic.ORDER.PLACED"',
+        ],
+        // [[id|start value]] is a field you can type in
+        template: `<jms:listener config-ref="AMQ_Config"
+    destination="[[dest|Consumer.billing.VirtualTopic.ORDER.PLACED]]"
+    numberOfConsumers="[[n|4]]"/>`,
+        pass: {
+          dest: 'Consumer.loyalty.VirtualTopic.ORDER.PLACED',
+        },
+        fields: {
+          dest: { accept: (v) => /^Consumer\.loyalty\.VirtualTopic\.ORDER\.PLACED$/i.test(v), note: 'The loyalty app still shares a queue with another app, or the name does not follow Consumer.<app>.VirtualTopic.ORDER.PLACED with loyalty as the app.' },
+          n: { accept: (v) => /^([1-9]|1[0-6])$/.test(v), note: 'The number of consumers is already fine. Keep it between 1 and 16.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'ActiveMQ: queue Consumer.billing.VirtualTopic.ORDER.PLACED, consumers 8, enqueued 6310, dequeued 6310'],
+          ['WARN', 'Reconcile: order NW-6311 has loyalty points but no invoice'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Run the loyalty recalculation job on the ORDERS table for the last 7 days and ask billing to rerun its invoice batch', ok: true, note: 'Both gaps are filled from the table of record and the reconciliation shows 0 missing. The two apps still share one queue, so tomorrow\'s orders are shared out between them again.', log: [['INFO', 'loyalty-recalc: 3,140 orders given points'], ['INFO', 'billing-batch: 3,092 invoices created']] },
@@ -1272,6 +1722,67 @@ export default [
       { title: 'The publish in catalog-export.xml', text: '<jms:publish config-ref="AMQ_Config" destination="CATALOG.EXPORT">\n  <jms:message>\n    <jms:body>#[payload]</jms:body>\n  </jms:message>\n</jms:publish>' },
       { title: 'Publish time of the orders app, 02:00 to 02:05', text: 'ORDERS.NEW publish: usual 4 ms, now p95 19,800 ms\nCause: producer flow control, broker memory above the limit' },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'The nightly product export hangs and fails. At the same time other apps that publish to the same broker become very slow.',
+        why: 'The export puts the whole 120 MB catalog into one message, and the broker keeps a queued message in its memory. The memory fills up, so the broker makes every publisher wait, not only this one.',
+        goal: 'Change the file so the message is small and only points to the catalog file, which stays on the SFTP server.',
+      },
+      terms: [
+        ['Broker memory limit', 'The amount of memory ActiveMQ may use to hold messages. Here it is 512 MB.'],
+        ['Producer flow control', 'When memory is full, the broker makes every publisher wait until space is free.'],
+        ['Claim check', 'A pattern: keep the big file in one place and send a small message that says where to find it.'],
+        ['Pointer', 'The small message in this pattern. It holds the path, the size and an id of the file.'],
+        ['Payload', 'The content of the message that is being processed in the flow.'],
+      ],
+      tools: [
+        { id: 'broker', title: 'ActiveMQ web console: broker', relevant: true, text: 'Memory percent used: 92\nStore percent used: 31\nProducers blocked by flow control: 6\n\nQueue CATALOG.EXPORT: pending 1, size 120.4 MB', says: 'One message of 120 MB sits in a queue and holds the memory at 92 percent. Six publishers are blocked because of it.' },
+        { id: 'orders', title: 'Publish time of the orders app, 02:00 to 02:05', relevant: true, text: 'ORDERS.NEW publish: usual 4 ms, now p95 19,800 ms\nCause: producer flow control, broker memory above the limit', says: 'The orders app did nothing wrong. It is slow only because the broker memory is full.' },
+        { id: 'xml', title: 'The publish in catalog-export.xml', relevant: true, text: 'sftp:read     path="/catalog/export.json"\njms:publish   destination="CATALOG.EXPORT"\n  jms:body    #[payload]   (the whole file)', says: 'The whole file is the message body. A message that large is the cause.' },
+        { id: 'sftp', title: 'SFTP server: /catalog', relevant: false, text: 'export.json   120.4 MB   02:00\nRead speed: 70 MB/s\nErrors: 0', says: 'The file is complete and the server is fast. The read is not the problem.' },
+        { id: 'disk', title: 'ActiveMQ disk store', relevant: false, text: 'Store percent used: 31\nFree space: 69%\nWrite errors: 0', says: 'The disk has plenty of room. Memory is full, not the disk.' },
+        { id: 'rm', title: 'Runtime Manager: catalog-jms-exporter', relevant: false, text: 'Status: running, 1 replica\nCPU 22%, memory 55%\nRestarts today: 0', says: 'The exporter app itself is healthy. It is waiting on the broker.' },
+      ],
+      edit: {
+        hints: [
+          'Do not send the file through the broker. Keep it on SFTP and send a small message with the facts a reader needs to find it.',
+          'Before the publish, save a variable fileInfo with the path, the size and an exportId made from today date. Then publish that variable as JSON, with the exportId also as a property.',
+          'The body becomes output application/json --- vars.fileInfo. The properties line is #[{ exportId: vars.fileInfo.exportId }].',
+        ],
+        // [[id|start value]] is a field you can type in
+        template: `<flow name="catalog-exportFlow">
+  <scheduler>
+    <scheduling-strategy>
+      <cron expression="0 0 2 * * ?"/>
+    </scheduling-strategy>
+  </scheduler>
+  <sftp:read config-ref="Catalog_SFTP" path="/catalog/export.json"/>
+  [[sv|]]
+  <jms:publish config-ref="AMQ_Config" destination="CATALOG.EXPORT">
+    <jms:message>
+      <jms:body>#[[[bd|payload]]]</jms:body>
+      [[pr|]]
+    </jms:message>
+  </jms:publish>
+</flow>`,
+        pass: {
+          sv: `<set-variable variableName="fileInfo" value="#[{ path: attributes.path, size: attributes.size, exportId: now() as String { format: 'yyyyMMdd' } }]"/>`,
+          bd: 'output application/json --- vars.fileInfo',
+          pr: '<jms:properties>#[{ exportId: vars.fileInfo.exportId }]</jms:properties>',
+        },
+        fields: {
+          sv: { accept: (v) => /^<set-variable\s+variableName\s*=\s*["']fileInfo["']\s+value\s*=\s*["']#\[\s*\{[^"]*\bpath\s*:\s*attributes\.path[^"]*\bsize\s*:\s*attributes\.size[^"]*\bexportId\s*:[^"]*\}\s*\]["']\s*\/>$/i.test(v), note: 'Nothing is saved yet about where the file is. The variable fileInfo needs the path, the size and an exportId.' },
+          bd: { accept: (v) => /^output\s+application\/json\s*---\s*vars\.fileInfo$/i.test(v), note: 'The message body is still the whole file. It must be the small fileInfo variable written as JSON.' },
+          pr: { accept: (v) => /^<jms:properties>\s*#\[\s*\{\s*exportId\s*:\s*vars\.fileInfo\.exportId\s*\}\s*\]\s*<\/jms:properties>$/i.test(v), note: 'The reader needs the exportId as a message property to tell one export from another.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'ActiveMQ: Usage(default:memory) percentage 95%, producer flow control active'],
+          ['ERROR', 'catalog-exportFlow: JMS:PUBLISHING Usage Manager Memory Limit reached, message of 120 MB not accepted'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Purge CATALOG.EXPORT in the ActiveMQ web console and rerun the export tomorrow in the quiet hour of 04:00', ok: true, note: 'The 120 MB message leaves memory, the blocked publishers are released and the broker is healthy. The export that failed is gone, and the next run publishes the same giant message and fills the memory again.', log: [['INFO', 'ActiveMQ console: CATALOG.EXPORT purged, 1 message removed'], ['INFO', 'ActiveMQ: memory 41%, producers released']] },
@@ -1433,6 +1944,55 @@ export default [
       { title: 'The listener in returns-restock.xml', text: '<jms:listener config-ref="AMQ_Config" destination="RETURNS.RESTOCK"\n    transactionalAction="ALWAYS_BEGIN" numberOfConsumers="12"/>' },
       { title: 'Oracle: sessions of the application user', text: 'SELECT COUNT(*) FROM v$session WHERE username = \'SVC_RESTOCK\';\n5\n\nSESSIONS_PER_USER limit of the profile: 20' },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'Return restock messages fail in waves and end in the dead letter queue. 640 are there since morning, and the Oracle database is healthy.',
+        why: 'The app starts 12 consumers, but its database pool has only 5 connections. Seven consumers always wait for a connection, give up after 5 seconds, roll back, and the message comes again until it is parked.',
+        goal: 'Change the file so there are fewer consumers than connections, and every consumer finds a free one.',
+      },
+      terms: [
+        ['Connection pool', 'A fixed set of open database connections that the flows share. Here it has 5.'],
+        ['Consumer', 'One reader of the queue. Each one holds a database connection while its update runs.'],
+        ['maxPoolSize', 'The most connections the pool may open.'],
+        ['Redelivery', 'The broker sends a rolled back message again. After 10 tries it goes to the dead letter queue.'],
+        ['Session limit', 'The most connections one database user may open at the same time. Here it is 20.'],
+      ],
+      tools: [
+        { id: 'pool', title: 'Database pool settings in global.xml', relevant: true, text: 'db:oracle-connection  serviceName="${db.service}"\n  db:pooling-profile maxPoolSize="5" maxWait="5" maxWaitUnit="SECONDS"', says: 'The pool has 5 connections, and a waiting consumer gives up after 5 seconds.' },
+        { id: 'xml', title: 'The listener in returns-restock.xml', relevant: true, text: 'jms:listener  destination="RETURNS.RESTOCK"\n  transactionalAction="ALWAYS_BEGIN" numberOfConsumers="12"\n  redelivery-policy maxRedeliveryCount="10"', says: 'Twelve consumers share 5 connections. The other 7 wait, time out and roll back.' },
+        { id: 'sessions', title: 'Oracle: sessions of the application user', relevant: true, text: 'SELECT COUNT(*) FROM v$session WHERE username = \'SVC_RESTOCK\';\n5\n\nSESSIONS_PER_USER limit of the profile: 20', says: 'The app never uses more than its 5 connections, and the database allows up to 20. The pool is the cap, and raising it is limited too.' },
+        { id: 'host', title: 'Oracle host health', relevant: false, text: 'CPU 21%\nMemory 48%\nActive sessions: 38 in total\nWait events: normal', says: 'The database server is healthy and not overloaded.' },
+        { id: 'broker', title: 'ActiveMQ web console: RETURNS.RESTOCK', relevant: false, text: 'Pending 120  Consumers 12\nDLQ.RETURNS.RESTOCK: 640', says: 'The broker works as designed. It redelivers 10 times and then parks the message. It is not the cause.' },
+        { id: 'rm', title: 'Runtime Manager: restock-jms-consumer', relevant: false, text: 'Status: running, 1 replica\nCPU 30%, memory 52%\nRestarts today: 0', says: 'The app is running with room to spare. The workers are not short of CPU or memory.' },
+      ],
+      edit: {
+        hints: [
+          'Count the readers and the connections. Every reader holds one connection while it works, so the readers must not outnumber the connections.',
+          'The pool is 5 and the database user may open only 20 sessions, so leave the pool alone and change the number of consumers.',
+          'numberOfConsumers="4"',
+        ],
+        // [[id|start value]] is a field you can type in
+        template: `<db:pooling-profile maxPoolSize="[[pool|5]]" maxWait="5" maxWaitUnit="SECONDS"/>
+
+<jms:listener config-ref="AMQ_Config" destination="RETURNS.RESTOCK"
+    transactionalAction="ALWAYS_BEGIN" numberOfConsumers="[[n|12]]">
+  <redelivery-policy maxRedeliveryCount="10"/>
+</jms:listener>`,
+        pass: {
+          n: '4',
+        },
+        fields: {
+          pool: { accept: (v) => /^5$/.test(v), note: 'The database allows only 20 sessions for this user, and a bigger pool does not make the stock row updates faster. Keep the pool at 5.' },
+          n: { accept: (v) => /^[1-4]$/.test(v), note: 'There are still as many consumers as connections or more. The consumers must be fewer than the 5 connections.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'returns-restockFlow: DB:CONNECTIVITY Timeout waiting for idle object (pool maxTotal 5, maxWaitMillis 5000), return RT-5530'],
+          ['WARN', 'ActiveMQ: RT-5530 redelivered 10 times, sent to DLQ.RETURNS.RESTOCK'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Set restock.consumers=1 in Runtime Manager and replay the 640 messages from DLQ.RETURNS.RESTOCK to RETURNS.RESTOCK', ok: true, note: 'One consumer never waits for a connection, so the 640 returns are restocked. A single consumer is slow, and when the property goes back to 12 for the busy hours the timeouts return.', log: [['INFO', 'Runtime Manager: property restock.consumers changed to 1'], ['INFO', 'ActiveMQ console: 640 messages moved from DLQ.RETURNS.RESTOCK to RETURNS.RESTOCK']] },
@@ -1587,6 +2147,55 @@ export default [
       { title: 'The publish in giftcard-activate.xml', text: '<jms:publish config-ref="AMQ_Config" destination="GIFTCARD.ACTIVATE"\n    persistentDelivery="false">\n  <jms:message>\n    <jms:body>#[payload]</jms:body>\n  </jms:message>\n</jms:publish>' },
       { title: 'Sales against the card system, yesterday 18:00 to 02:00', text: 'Cards sold in the shop: 1,380\nCards active in the card system: 1,168\nSold and not active: 212' },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'After the broker patch at 02:00, 212 gift cards sold the evening before are still not active. No error was logged and nothing is in a dead letter queue.',
+        why: 'The activation requests are sent as non persistent messages. The broker keeps those only in memory, so when it restarted the 212 waiting requests were wiped out without any sign.',
+        goal: 'Change the file so each request is written to the broker store when it is sent, and survives a restart.',
+      },
+      terms: [
+        ['Persistent message', 'A message the broker writes to its disk store before it confirms the send. It survives a restart.'],
+        ['Non persistent message', 'A message that lives only in broker memory. It is faster, and it is lost when the broker restarts.'],
+        ['Broker store', 'The place on disk where ActiveMQ keeps persistent messages.'],
+        ['persistentDelivery', 'The setting of the JMS Publish that chooses between the two modes.'],
+        ['DLQ', 'Dead letter queue: where messages go after they fail too often or expire. These messages were never there.'],
+      ],
+      tools: [
+        { id: 'console', title: 'ActiveMQ web console: GIFTCARD.ACTIVATE', relevant: true, text: 'Before the patch: Pending 212  Enqueued 5410  Dequeued 5198\nAfter the patch:  Pending 0    Enqueued 0     Dequeued 0\nStore percent used: 0', says: 'The queue had 212 waiting messages and then 0, and the store holds nothing. The messages were never on disk.' },
+        { id: 'xml', title: 'The publish in giftcard-activate.xml', relevant: true, text: 'jms:publish  destination="GIFTCARD.ACTIVATE"\n             persistentDelivery="false"', says: 'The publish asks the broker for non persistent delivery. This is why the messages could not survive.' },
+        { id: 'sales', title: 'Sales against the card system, yesterday 18:00 to 02:00', relevant: true, text: 'Cards sold in the shop: 1,380\nCards active in the card system: 1,168\nSold and not active: 212', says: 'The missing 212 match the queue that was wiped, so the cards were sold but never activated.' },
+        { id: 'dlq', title: 'ActiveMQ web console: ActiveMQ.DLQ', relevant: false, text: 'Name          Pending  Consumers  Enqueued  Dequeued\nActiveMQ.DLQ        0          0         0         0', says: 'No message failed or expired. Nothing was parked, so there is nothing to recover here.' },
+        { id: 'cards', title: 'Card system health', relevant: false, text: 'Status: 200 OK\nActivations in the last hour: 86\nErrors: 0', says: 'The card system works and activates every request it receives. It never received these 212.' },
+        { id: 'rm', title: 'Runtime Manager: giftcard-jms-publisher', relevant: false, text: 'Status: running, 1 replica\nCPU 8%, memory 36%\nSend errors today: 0', says: 'Every send reported success. The app saw no failure, so nothing in it points to the loss.' },
+      ],
+      edit: {
+        hints: [
+          'One setting of the publish decides if the broker writes the message to disk. Right now it is switched off.',
+          'The attribute is persistentDelivery. It takes true or false.',
+          'persistentDelivery="true"',
+        ],
+        // [[id|start value]] is a field you can type in
+        template: `<jms:publish config-ref="AMQ_Config" destination="[[dest|GIFTCARD.ACTIVATE]]"
+    persistentDelivery="[[pd|false]]">
+  <jms:message>
+    <jms:body>#[payload]</jms:body>
+  </jms:message>
+</jms:publish>`,
+        pass: {
+          pd: 'true',
+        },
+        fields: {
+          pd: { accept: (v) => /^true$/i.test(v), note: 'The message is still non persistent, so the broker keeps it in memory only and a restart wipes it out.' },
+          dest: { accept: (v) => /^GIFTCARD\.ACTIVATE$/.test(v), note: 'The destination is already right. The card system reads GIFTCARD.ACTIVATE.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'giftcard-activateFlow: activation GC-70412 published, deliveryMode NON_PERSISTENT'],
+          ['WARN', 'Card system: card GC-70412 sold but never activated after the next broker restart'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Rebuild the 212 activation requests from the SALES table with the reactivation flow and publish them again', ok: true, note: 'The sales table is the record of what was sold, so the 212 cards are activated and customers can use them. The publish is still non persistent, and the next broker restart drops whatever is queued at that moment.', log: [['INFO', 'giftcard-reactivate: 212 activation requests rebuilt from SALES'], ['INFO', 'Card system: 212 cards activated']] },
@@ -1732,6 +2341,55 @@ export default [
       { title: 'ActiveMQ web console: message on ORDER.ROUTED', text: 'JMSMessageID  ID:amq-a-41877-1730592001-1:4:1:1:9\nProperties  none\nBody  {"orderId":"NW-48810","warehouse":"N1","lines":3}' },
       { title: 'The listener in north-warehouse.xml', text: '<jms:listener config-ref="AMQ_Config" destination="ORDER.ROUTED"\n    numberOfConsumers="4">\n  <jms:consumer-type>\n    <jms:queue-consumer/>\n  </jms:consumer-type>\n  <jms:selector>region = \'NORTH\'</jms:selector>\n</jms:listener>' },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'The north and south warehouse apps do nothing while 4,600 orders wait on ORDER.ROUTED. No consumer takes any of them.',
+        why: 'Each warehouse app listens with a selector on a property called region. The forwarder that fills ORDER.ROUTED does not copy that property, so no message matches any selector.',
+        goal: 'Change the file so the forwarder copies the region property from the message it read to the message it sends.',
+      },
+      terms: [
+        ['Selector', 'A filter on a listener. It takes only the messages whose headers or properties match, for example region = \'NORTH\'.'],
+        ['Message property', 'A named value that travels next to the message body. Selectors can read it, and they cannot read the body.'],
+        ['userProperties', 'Where Mule puts the properties of the message it has read: attributes.properties.userProperties.'],
+        ['Forwarder', 'An app that reads a message from one queue, changes it, and publishes it to another queue.'],
+        ['Pending', 'Messages that are in the queue and have not been taken by any consumer.'],
+      ],
+      tools: [
+        { id: 'intake', title: 'ActiveMQ web console: message on ORDER.INTAKE', relevant: true, text: 'JMSMessageID  ID:amq-a-41877-1730592001-1:3:1:1:2\nregion  NORTH\nBody  {"orderId":"NW-48810","region":"NORTH","lines":3}', says: 'The message that comes in has the property region set to NORTH. The web shop does its part.' },
+        { id: 'routed', title: 'ActiveMQ web console: message on ORDER.ROUTED', relevant: true, text: 'JMSMessageID  ID:amq-a-41877-1730592001-1:4:1:1:9\nProperties  none\nBody  {"orderId":"NW-48810","warehouse":"N1","lines":3}', says: 'The same order, after the forwarder, has no properties at all. The region was lost between the two queues.' },
+        { id: 'sel', title: 'The listener in north-warehouse.xml', relevant: true, text: 'jms:listener  destination="ORDER.ROUTED" numberOfConsumers="4"\n  jms:selector  region = \'NORTH\'', says: 'The warehouse takes only messages with the property region equal to NORTH. A message with no properties never matches.' },
+        { id: 'wh', title: 'Runtime Manager: north-warehouse and south-warehouse', relevant: false, text: 'north-warehouse: running, 4 consumers, CPU 2%\nsouth-warehouse: running, 4 consumers, CPU 2%\nErrors: 0', says: 'Both apps are healthy and connected. They are idle only because no message matches.' },
+        { id: 'store', title: 'ActiveMQ broker store and memory', relevant: false, text: 'Store used: 7%\nMemory used: 16%\nDLQ messages: 0', says: 'The broker has room and has lost nothing. All 4,600 orders are still in the queue.' },
+        { id: 'net', title: 'Network between the warehouse apps and the broker', relevant: false, text: 'Latency: 1 ms\nConnections: 8 open\nDrops today: 0', says: 'The connections are open and stable. This is not a connection problem.' },
+      ],
+      edit: {
+        hints: [
+          'The connector does not pass properties on by itself. The publish has to set the one it needs.',
+          'Add a jms:properties line inside jms:message. Read the value from the message that was read, in attributes.properties.userProperties.',
+          '<jms:properties>#[{ region: attributes.properties.userProperties.region }]</jms:properties>',
+        ],
+        // [[id|start value]] is a field you can type in
+        template: `<jms:publish config-ref="AMQ_Config" destination="[[dest|ORDER.ROUTED]]">
+  <jms:message>
+    <jms:body>#[payload]</jms:body>
+    [[pr|]]
+  </jms:message>
+</jms:publish>`,
+        pass: {
+          pr: '<jms:properties>#[{ region: attributes.properties.userProperties.region }]</jms:properties>',
+        },
+        fields: {
+          pr: { accept: (v) => /^<jms:properties>\s*#\[\s*\{\s*region\s*:\s*attributes\.properties\.userProperties\.region\s*\}\s*\]\s*<\/jms:properties>$/i.test(v), note: 'The published message still carries no region, or the value is not taken from the message that was read.' },
+          dest: { accept: (v) => /^ORDER\.ROUTED$/.test(v), note: 'The destination is already right. The warehouse apps read ORDER.ROUTED.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'order-routeFlow: order NW-48811 forwarded to ORDER.ROUTED, properties: none'],
+          ['WARN', 'ActiveMQ: ORDER.ROUTED pending 4720, 0 messages match region = \'NORTH\' or region = \'SOUTH\''],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Stop order-routing-forwarder, then move the 4,600 messages to ORDER.INTAKE in the ActiveMQ web console so they are routed again', ok: true, note: 'The messages in ORDER.ROUTED have no property, but their body has the region, so they are not routed again from there. Move them back to ORDER.INTAKE and run the corrected flow once, or set the property from the body with a repair flow. Until the flow is fixed the same loss of the property happens to each new order.', log: [['INFO', 'Runtime Manager: order-routing-forwarder stopped'], ['INFO', 'ActiveMQ console: 4,600 messages moved from ORDER.ROUTED to ORDER.INTAKE']] },
@@ -1875,6 +2533,63 @@ payload ++ { region: payload.region }`,
       { title: 'The publish in label-request.xml', text: '<jms:publish config-ref="AMQ_Config" destination="LABEL.PRINT"\n    timeToLive="60" timeToLiveUnit="SECONDS">\n  <jms:message>\n    <jms:body>#[payload]</jms:body>\n  </jms:message>\n</jms:publish>' },
       { title: 'Runtime Manager: label-print-consumer', text: 'Last deployment: 02:00, started 02:10\nConsumers on LABEL.PRINT between 02:00 and 02:10: 0' },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'After a 10 minute redeployment of the label printing app, 1,800 shipping labels were never printed. They all sit in the dead letter queue.',
+        why: 'Each print request is sent with a life of only 60 seconds. While the printing app was starting, nobody read the queue, so every request ran out of time and the broker moved it away.',
+        goal: 'Change the file so a request stays valid for longer than a deployment, but not for days.',
+      },
+      terms: [
+        ['Time to live', 'How long a message may wait before the broker treats it as expired and moves it away.'],
+        ['Expired message', 'A message whose time to live has passed. The broker moves it to the dead letter queue.'],
+        ['DLQ', 'Dead letter queue: ActiveMQ.DLQ, where expired and failed messages are parked.'],
+        ['Redeployment', 'Replacing the running app with a new version. The app is away while it starts.'],
+        ['timeToLiveUnit', 'The unit of the time to live number: seconds, minutes or hours.'],
+      ],
+      tools: [
+        { id: 'dlq', title: 'ActiveMQ web console: ActiveMQ.DLQ', relevant: true, text: 'Pending 1,800  Enqueued 1,800\nSample: JMSTimestamp 02:06:41, JMSExpiration 02:07:41\nBody  {"labelId":"LB-77120","orderId":"NW-48810"}', says: 'The sample message was sent at 02:06:41 and expired exactly one minute later. All 1,800 messages in the dead letter queue expired, none of them failed.' },
+        { id: 'xml', title: 'The publish in label-request.xml', relevant: true, text: 'jms:publish  destination="LABEL.PRINT"\n             timeToLive="60" timeToLiveUnit="SECONDS"', says: 'Every request is allowed to wait 60 seconds only. That is the source of the 1 minute life.' },
+        { id: 'rm', title: 'Runtime Manager: label-print-consumer', relevant: true, text: 'Last deployment: 02:00, started 02:10\nConsumers on LABEL.PRINT between 02:00 and 02:10: 0', says: 'For 10 minutes nobody read the queue. A life of 60 seconds is much shorter than that gap.' },
+        { id: 'printer', title: 'Label printers on the packing line', relevant: false, text: 'Printer P1: online, paper ok\nPrinter P2: online, paper ok\nJobs failed today: 0', says: 'The printers work. They were never sent the 1,800 requests.' },
+        { id: 'packed', title: 'ActiveMQ web console: ORDER.PACKED', relevant: false, text: 'Pending 0  Consumers 2  Enqueued 5600  Dequeued 5600', says: 'The publisher reads packed orders without delay. The first half of the flow is healthy.' },
+        { id: 'store', title: 'ActiveMQ broker store and memory', relevant: false, text: 'Store used: 5%\nMemory used: 12%\nProducers blocked: 0', says: 'The broker has room and does not block anyone. The messages were not lost to a full broker.' },
+      ],
+      edit: {
+        hints: [
+          'The expiry is set on the publish with two attributes that belong together: a number and a unit. Together they must be longer than the time the printing app can be away.',
+          'The longest outage so far was 30 minutes, and a label from yesterday must never print. A few hours fits between those two.',
+          'timeToLive="4" timeToLiveUnit="HOURS"',
+        ],
+        // [[id|start value]] is a field you can type in
+        template: `<jms:publish config-ref="AMQ_Config" destination="[[dest|LABEL.PRINT]]"
+    [[ttl|timeToLive="60" timeToLiveUnit="SECONDS"]]>
+  <jms:message>
+    <jms:body>#[payload]</jms:body>
+  </jms:message>
+</jms:publish>`,
+        pass: {
+          ttl: 'timeToLive="4" timeToLiveUnit="HOURS"',
+        },
+        fields: {
+          ttl: {
+            accept: (v) => {
+              const m = v.match(/^timeToLive\s*=\s*["'](\d+)["']\s+timeToLiveUnit\s*=\s*["'](\w+)["']$/i) || (v.match(/^timeToLiveUnit\s*=\s*["'](\w+)["']\s+timeToLive\s*=\s*["'](\d+)["']$/i) || []).reverse()
+              const per = { SECONDS: 1, MINUTES: 60, HOURS: 3600, DAYS: 86400 }[String(m[2] ?? '').toUpperCase()]
+              const secs = Number(m[1]) * (per ?? NaN)
+              return secs >= 3600 && secs <= 86400
+            },
+            note: 'The life of a request is still shorter than a deployment, or it is so long (or never ends) that an old label could print days later. Aim for a few hours.',
+          },
+          dest: { accept: (v) => /^LABEL\.PRINT$/.test(v), note: 'The destination is already right. The printing app reads LABEL.PRINT.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'label-requestFlow: label request LB-77121 published, timeToLive 60 s'],
+          ['WARN', 'ActiveMQ: LB-77121 expired after 60 s in LABEL.PRINT, moved to ActiveMQ.DLQ'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Rebuild the 1,800 label requests from PACKED_ORDERS with the reprint flow and publish them again', ok: true, note: 'The table of packed orders is the record, so the packers get their labels. The time to live is still 60 seconds, and the next deployment or a short outage of the printer app expires the requests again.', log: [['INFO', 'label-reprint: 1,800 label requests rebuilt from PACKED_ORDERS'], ['INFO', 'label-print-consumer: 1,800 labels printed']] },
@@ -2023,6 +2738,51 @@ payload ++ { region: payload.region }`,
       { title: 'The listener in tracking-update.xml', text: '<jms:listener config-ref="AMQ_Config" destination="TRACK.UPDATES"\n    ackMode="MANUAL" numberOfConsumers="1"/>\n<ee:transform doc:name="Update to tracking event"/>\n<db:insert config-ref="Tracking_DB">...</db:insert>\n<!-- no jms:ack in this flow -->' },
       { title: 'TRACKING_EVENTS after the restart', text: 'SELECT tracking_no, status, COUNT(*) FROM TRACKING_EVENTS\nGROUP BY tracking_no, status HAVING COUNT(*) > 1;\n1,000 rows with a count of 2' },
     ],
+    // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
+    guide: {
+      plain: {
+        happened: 'Tracking updates stop arriving after about an hour. After a restart the same updates come again and the database holds duplicates.',
+        why: 'The listener is set to wait for a manual acknowledgement, and nothing in the flow ever sends one. The broker counts every message as delivered but not finished, and after 1,000 of them it stops sending more.',
+        goal: 'Change the file so the message is acknowledged by itself when the flow succeeds, and returned to the queue when it fails.',
+      },
+      terms: [
+        ['Acknowledgement', 'The consumer tells the broker "this message is done". Then the broker deletes it.'],
+        ['ackMode MANUAL', 'The flow must send the acknowledgement itself with a jms:ack. If it does not, the message is never finished.'],
+        ['ackMode AUTO', 'The connector acknowledges the message when the flow ends without an error.'],
+        ['In flight', 'Messages the broker has sent to a consumer and has not yet seen acknowledged.'],
+        ['Prefetch', 'The number of messages the broker sends to a consumer in advance. Here it is 1000.'],
+      ],
+      tools: [
+        { id: 'console', title: 'ActiveMQ web console: TRACK.UPDATES', relevant: true, text: 'Pending 6,200  Consumers 1  Enqueued 7,200  Dequeued 0\nConsumer in flight: 1000  Prefetch: 1000', says: 'Nothing was ever dequeued. The one consumer holds 1000 messages, which is as many as its prefetch allows, so the broker sends no more.' },
+        { id: 'xml', title: 'The listener in tracking-update.xml', relevant: true, text: 'jms:listener  destination="TRACK.UPDATES"\n  ackMode="MANUAL" numberOfConsumers="1"\n(no jms:ack anywhere in this flow)', says: 'MANUAL needs an acknowledgement in the flow, and there is none.' },
+        { id: 'dupes', title: 'TRACKING_EVENTS after the restart', relevant: true, text: 'SELECT tracking_no, status, COUNT(*) FROM TRACKING_EVENTS\nGROUP BY tracking_no, status HAVING COUNT(*) > 1;\n1,000 rows with a count of 2', says: 'The updates were saved, never acknowledged, and delivered and saved again after the restart.' },
+        { id: 'db', title: 'Tracking_DB health', relevant: false, text: 'Status: online\nInsert time: 25 ms\nConnections used: 1 of 5', says: 'The database answers fast and has room. It is not the reason for the stop.' },
+        { id: 'sender', title: 'Bayline Carriers: update sender', relevant: false, text: 'Updates sent today: 7,200\nSend errors: 0\nLast send: 02:41', says: 'The carrier sends normally. The updates are all in the queue.' },
+        { id: 'rm', title: 'Runtime Manager: tracking-jms-consumer', relevant: false, text: 'Status: running, 1 replica\nCPU 5%, memory 33%\nErrors in the log: 0', says: 'The app is running and shows no error. It waits for messages that the broker no longer sends.' },
+      ],
+      edit: {
+        hints: [
+          'One attribute of the listener decides who acknowledges. The flow was copied from an example that used the manual way and never finished it.',
+          'The automatic way acknowledges when the flow ends with success. On failure the message goes back to the queue.',
+          'ackMode="AUTO"',
+        ],
+        // [[id|start value]] is a field you can type in
+        template: `<jms:listener config-ref="AMQ_Config" destination="TRACK.UPDATES"
+    ackMode="[[ack|MANUAL]]" numberOfConsumers="[[n|1]]"/>`,
+        pass: {
+          ack: 'AUTO',
+        },
+        fields: {
+          ack: { accept: (v) => /^AUTO$/i.test(v), note: 'The listener still waits for an acknowledgement that the flow never sends. IMMEDIATE would also lose any update that fails to save.' },
+          n: { accept: (v) => /^[1-4]$/.test(v), note: 'The number of consumers is fine as it is. Keep it small enough for the database pool of 5 connections.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'tracking-updateFlow: update BC-5120 saved, no acknowledgement sent'],
+          ['WARN', 'ActiveMQ: TRACK.UPDATES pending 6310, dequeued 0, in flight 1000'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Restart the application, then remove the duplicate rows with the repair query', ok: true, note: 'The restart gives the 1,000 messages back to the broker and the consumer starts to read again, so the stopped updates move. Nothing is acknowledged still, so the buffer fills again after about an hour and the same restart is needed.', log: [['INFO', 'Application restarted'], ['INFO', 'Repair: 1,000 duplicate TRACKING_EVENTS rows removed']] },

@@ -76,6 +76,12 @@ const ALERT_MAIL = `<email:send config-ref="Alert_SMTP"
               </email:body>
             </email:send>`
 
+// Checks used by the guided fixes below: every test must pass, none may match, or a property of an email:properties block.
+const all = (...tests) => (v) => tests.every((t) => (t instanceof RegExp ? t.test(v) : t(v)))
+const no = (re) => (v) => !re.test(v)
+const props = (v) => [...v.matchAll(/<email:property\b([^>]*)\/>/g)].map((m) => ({ key: /key\s*=\s*["']([^"']*)["']/.exec(m[1])?.[1], value: /value\s*=\s*["']([^"']*)["']/.exec(m[1])?.[1] }))
+const prop = (key, ok) => (v) => props(v).some((p) => p.key === key && ok(p.value ?? ''))
+
 export default [
   {
     id: 'email-imap-reprocess',
@@ -126,6 +132,65 @@ export default [
       { title: 'SELECT message_id, COUNT(*) FROM CLAIMS GROUP BY message_id HAVING COUNT(*) > 1', text: 'MESSAGE_ID                         COUNT(*)\n<a81f2@mail.example.com>                  3\n<c09e1@mail.example.com>                  2\n... 2140 rows' },
       { title: 'The listener in claims-mail.xml', text: IMAP_LISTENER },
     ],
+    guide: {
+      plain: {
+        happened: 'After a redeploy the claims app created claims again for mails it had already handled.',
+        why: 'The app only knows a mail is done through a note it keeps in its own store, and the new worker started with an empty store. All 4,312 mails in INBOX looked new, and 2,140 duplicate claims were made.',
+        goal: 'Change the listener file so a handled mail leaves INBOX, and the Message-ID is checked before a claim is saved.',
+      },
+      terms: [
+        ['INBOX', 'The main folder of the mailbox, where new mail arrives.'],
+        ['Watermark', 'A note the listener keeps about how far it has read. If the note is lost, it starts again from the oldest mail.'],
+        ['Object store', 'A small storage area of the app where it keeps notes such as the watermark.'],
+        ['Message-ID', 'A unique id that every mail carries in its header. The same mail always has the same id.'],
+        ['Idempotent', 'Doing the same thing twice has the same result as doing it once. Here: one mail gives one claim.'],
+      ],
+      tools: [
+        { id: 'rm', title: 'Runtime Manager: claims-mail-intake', relevant: true, text: 'Version 1.4.2 deployed at 01:12 to a new worker\nObject store v2: key watermark not found\nListener starts from the oldest mail', says: 'The note about how far the listener had read is gone after the redeploy, so it started from the first mail.' },
+        { id: 'claims', title: 'Database: claims with the same message_id', relevant: true, text: 'CLAIMS grouped by message_id, more than one row\n<a81f2@mail.example.com>   3 rows\n<c09e1@mail.example.com>   2 rows\n2140 duplicate rows in all', says: 'The same mail made several claims. The duplicates are the damage, not the cause.' },
+        { id: 'xml', title: 'The listener in claims-mail.xml', relevant: true, text: 'email:listener-imap folder="INBOX"\n  watermarkEnabled="true"  seen="INCLUDE"\nAfter the insert: no move, no check of the Message-ID', says: 'A handled mail stays in INBOX and read mails are included, so only the watermark says what is done.' },
+        { id: 'server', title: 'Mail server status', relevant: false, text: 'IMAP service: up\nLogin of the service account: ok\nMailbox size: 4,312 mails, 2.1 GB, inside the quota', says: 'The server and the login are fine. The app reads the mailbox well, it only reads too much of it.' },
+        { id: 'db', title: 'Claims database health', relevant: false, text: 'Connections in use: 6 of 40\nAverage insert time: 8 ms\nErrors in the last hour: 0', says: 'The database is healthy. It stored every claim the app gave it.' },
+        { id: 'cpu', title: 'Worker CPU and memory', relevant: false, text: 'CPU 22%\nHeap 41%\nRestarts since 01:12: 0', says: 'The worker runs fine. This is not a resource problem.' },
+      ],
+      edit: {
+        hints: [
+          'The mail only counts as done through a note that was lost. Where could the mailbox itself show that a mail is done?',
+          'Two changes: move the handled mail to a Processed folder after the insert, and check the Message-ID before the insert. The watermark is no longer what you trust.',
+          'Watermark false. Keep the id of the mail in a variable emailId, use an idempotent-message-validator on the Message-ID header, keep the transform and the insert, then move the mail to Processed.',
+        ],
+        template: `<email:listener-imap config-ref="Claims_IMAP" folder="INBOX"
+    deleteAfterRetrieve="false" watermarkEnabled="[[wm|true]]">
+  <scheduling-strategy>
+    <fixed-frequency frequency="60000"/>
+  </scheduling-strategy>
+  <email:imap-matcher seen="INCLUDE"/>
+</email:listener-imap>
+[[vars|]]
+[[idem|]]
+[[steps|]]
+[[mv|]]`,
+        pass: {
+          wm: 'false',
+          vars: `<set-variable variableName="emailId" value="#[attributes.id]"/>`,
+          idem: `<idempotent-message-validator idExpression="#[attributes.headers.'Message-ID']" objectStore="processed-claim-mails"/>`,
+          steps: `<ee:transform doc:name="mail to claim"/> <db:insert config-ref="Claims_DB">...</db:insert>`,
+          mv: `<!-- the mail is done: take it out of INBOX --> <email:move-to-folder config-ref="Claims_IMAP" emailId="#[vars.emailId]" sourceFolder="INBOX" targetFolder="Processed"/>`,
+        },
+        fields: {
+          wm: { accept: (v) => /^["']?false["']?$/i.test(v), note: 'The listener still trusts only the watermark, so a lost watermark reads every mail again.' },
+          vars: { accept: all(/<set-variable\b/, /variableName\s*=\s*["']emailId["']/, /attributes\.id/), note: 'The flow does not keep the id of the mail, so it cannot move that mail later.' },
+          idem: { accept: all(/<idempotent-message-validator\b/, /idExpression\s*=[^>]*Message-ID/i, /objectStore\s*=\s*["'][^"']+["']/), note: 'A mail that comes back is not stopped before the insert, or the check does not use the Message-ID header.' },
+          steps: { accept: all(/<ee:transform\b/, /<db:insert\b/), note: 'The mail to claim step and the insert are missing after the check.' },
+          mv: { accept: all(/<email:move-to-folder\b/, /emailId\s*=/, /targetFolder\s*=\s*["']Processed["']/i), note: 'The handled mail is not moved to Processed, so it stays in INBOX.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'claims-mail-intake started on a new worker, the object store is empty'],
+          ['WARN', 'claims-mailFlow: INBOX scan, 4312 mails match, they are read again and make duplicate claims'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Stop the app, move every mail older than today from INBOX to an Archive folder, delete the duplicate claims by Message-ID, start the app', ok: true, note: 'INBOX now holds only new mail, so the listener has little to read again. The design still keeps every handled mail in INBOX, so the next redeploy that loses the watermark reads all of them again.', log: [['INFO', 'Outlook: 4312 mails moved from INBOX to Archive'], ['INFO', 'DELETE FROM CLAIMS duplicates by message_id: 2140 rows'], ['INFO', 'claims-mail-intake started']] },
@@ -272,6 +337,57 @@ export default [
       { title: 'Mail server sign in log for svc-orders-mail', text: '00:00:31 IMAP  basic auth  Failure: protocol not allowed for basic auth\n00:01:01 IMAP  basic auth  Failure: protocol not allowed for basic auth' },
       { title: 'The connections in global.xml', text: O365 },
     ],
+    guide: {
+      plain: {
+        happened: 'The app that reads order mails cannot log in to the mailbox any more, and orders wait unread.',
+        why: 'At midnight the mail team turned off logins with a user and a password. This app logs in with nothing else, so every login is refused.',
+        goal: 'Change the connection file so the app logs in with OAuth 2.0 and its own token, with no password.',
+      },
+      terms: [
+        ['Basic authentication', 'Logging in with a user name and a password. The mail server refuses it now.'],
+        ['OAuth 2.0', 'A way to log in where the app gets a short token from an identity system, not a password.'],
+        ['Client credentials', 'An OAuth type for an app that has no person behind it: the app proves itself with a client id and a secret.'],
+        ['Token', 'A short code the app shows to the mail server to prove it may read the mailbox. It expires and is renewed by itself.'],
+        ['Microsoft Graph', 'The web interface of Microsoft 365 for mail. The Outlook 365 connector reads and sends through it.'],
+      ],
+      tools: [
+        { id: 'change', title: 'Mail team change record', relevant: true, text: '00:00 Basic authentication off for IMAP, POP3 and SMTP AUTH\nScope: all mailboxes of the tenant\nService accounts must use OAuth 2.0', says: 'The server stopped accepting passwords for the whole tenant at midnight. Nothing is wrong with this one mailbox.' },
+        { id: 'signin', title: 'Sign in log of svc-orders-mail', relevant: true, text: '00:00:31  IMAP  basic auth  Failure\n00:01:01  IMAP  basic auth  Failure\nReason: protocol not allowed for basic auth', says: 'The server refuses the method of the login, not the password itself.' },
+        { id: 'xml', title: 'The connections in global.xml', relevant: true, text: 'Orders_IMAP: email:imaps-connection, user and password\nOrders_SMTP: email:smtp-connection, user and password\nNo OAuth setting anywhere', says: 'Both connections send a password. That is the method the server now refuses.' },
+        { id: 'secure', title: 'Secure property mail.password', relevant: false, text: 'mail.password   set, changed 3 weeks ago\nThe app reads the property without an error', says: 'The password is in place and was right before midnight. A new password would not help.' },
+        { id: 'net', title: 'Network check from the worker to the mail host', relevant: false, text: 'IMAP port 993: open\nSMTP port 587: open\nRound trip: 14 ms', says: 'The mail host can be reached. It answers, and the answer to the login is no.' },
+        { id: 'box', title: 'Mailbox orders@brightmart.example.com in the admin console', relevant: false, text: 'Status: active\nOrder mails waiting: 38\nQuota used: 12%', says: 'The mailbox is fine and holds the 38 waiting orders.' },
+      ],
+      edit: {
+        hints: [
+          'The server says the method is not allowed, so the password is not the problem. Which login method does the Email connector know?',
+          'The Email connector knows only a user and a password. The Outlook 365 connector can log in with OAuth 2.0 client credentials: a client id and a secret, and a token that renews by itself.',
+          'Open with outlook365:outlook365-config name="Orders_Mail". Inside: oauth-client-credentials-connection with clientId, clientSecret, tokenUrl and scopes as properties. Close the config, and put the token URL and scope in config-prod.yaml.',
+        ],
+        template: `[[open|<email:imap-config name="Orders_IMAP">]]
+  [[conn|<email:imaps-connection host="\${mail.imap.host}" port="993" user="\${mail.user}" password="\${secure::mail.password}"/>]]
+[[close|</email:imap-config>]]
+
+[[smtp|<email:smtp-config name="Orders_SMTP"> <email:smtp-connection host="\${mail.smtp.host}" port="587" user="\${mail.user}" password="\${secure::mail.password}"> <email:properties> <email:property key="mail.smtp.starttls.enable" value="true"/> </email:properties> </email:smtp-connection> </email:smtp-config>]]`,
+        pass: {
+          open: `<!-- pom.xml: com.mulesoft.connectors:mule4-outlook365-connector, classifier mule-plugin. Orders_Mail replaces Orders_IMAP and Orders_SMTP. --> <outlook365:outlook365-config name="Orders_Mail">`,
+          conn: `<outlook365:oauth-client-credentials-connection> <outlook365:oauth-client-credentials clientId="\${mail.oauth.clientId}" clientSecret="\${secure::mail.oauth.clientSecret}" tokenUrl="\${mail.oauth.tokenUrl}" scopes="\${mail.oauth.scope}"/> </outlook365:oauth-client-credentials-connection>`,
+          close: `</outlook365:outlook365-config>`,
+          smtp: `<!-- config-prod.yaml mail.oauth.tokenUrl: "https://login.microsoftonline.com/TENANT_ID/oauth2/v2.0/token" mail.oauth.scope: "https://graph.microsoft.com/.default" -->`,
+        },
+        fields: {
+          open: { accept: all(/<outlook365:outlook365-config\s+name\s*=\s*["'][^"']+["']\s*>/, no(/email:imap-config/)), note: 'The config still uses the Email connector, which logs in only with a user and a password. Use the Outlook 365 connector.' },
+          conn: { accept: all(/<outlook365:oauth-client-credentials-connection>/, /<outlook365:oauth-client-credentials\b[^>]*\bclientId\s*=/, /clientSecret\s*=/, /tokenUrl\s*=/, /scopes\s*=/, /<\/outlook365:oauth-client-credentials-connection>/, no(/authorization-code/)), note: 'The connection still sends a password, or it uses a login that needs a person. The app needs OAuth client credentials with a client id, secret, token URL and scope.' },
+          close: { accept: (v) => /^<\/outlook365:outlook365-config>$/.test(v), note: 'The new connector config is not closed with its own closing tag.' },
+          smtp: { accept: all(/mail\.oauth\.tokenUrl/, /mail\.oauth\.scope/, /login\.microsoftonline\.com/, no(/email:smtp/)), note: 'The old SMTP config still stands, or the token URL and scope are not kept in properties. The Outlook 365 connector sends mail too.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'Orders_IMAP: EMAIL:CONNECTIVITY A1 NO AUTHENTICATE failed'],
+          ['WARN', 'Orders_IMAP: reconnecting in 30000 ms, 38 order mails still wait'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Ask the mail team for a temporary basic auth exception for svc-orders-mail', ok: true, note: 'The logins work again and the orders flow. The exception has an end date, and the mail team will not extend it.', log: [['INFO', 'Mail team: svc-orders-mail added to the basic auth exception policy until Friday'], ['INFO', 'Orders_IMAP: connected to INBOX']] },
@@ -431,6 +547,71 @@ mail.oauth.scope: "https://graph.microsoft.com/.default" -->`,
       { title: 'Mail team: bulk relay', text: 'relay.mail.example.com, port 587, STARTTLS\nFor application mail, 600 messages a minute per app account\nDKIM signed for brightmart.example.com' },
       { title: 'The send in delivery-mail.xml', text: `<parallel-foreach collection="#[payload]">\n  ${DELIVERY_SEND}\n</parallel-foreach>` },
     ],
+    guide: {
+      plain: {
+        happened: 'The 06:00 run sends 2,400 delivery mails at once, and the mail server refuses almost all of them.',
+        why: 'The mail server allows 30 mails a minute from this address. The flow sends in parallel with no limit, and when the server says try later, the flow only writes it in the log.',
+        goal: 'Change the file so the mails go through the bulk relay, a few at a time, and a refused mail is tried again after a minute.',
+      },
+      terms: [
+        ['Rate limit', 'The most mails a server accepts from one sender in a minute.'],
+        ['451 answer', 'A mail server answer that means: not now, try again later.'],
+        ['Relay', 'A mail server built for application mail. It takes many mails a minute.'],
+        ['maxConcurrency', 'How many items a Parallel For Each handles at the same time.'],
+        ['until-successful', 'A scope that tries its steps again when they fail, after a wait you choose.'],
+      ],
+      tools: [
+        { id: 'policy', title: 'Mail server policy for deliveries@brightmart.example.com', relevant: true, text: 'Sending limit: 30 messages a minute, 10,000 a day\nOver the limit: 451 4.7.0\nThe client should try again later', says: 'The sender is capped at 30 a minute. The flow sent 2,400 in a burst.' },
+        { id: 'relay', title: 'Mail team page: bulk relay', relevant: true, text: 'relay.mail.example.com, port 587, STARTTLS\nApplication mail: 600 messages a minute per app account\nDKIM signed for brightmart.example.com', says: 'A relay exists for this kind of mail, and it takes 600 a minute, far above the need.' },
+        { id: 'xml', title: 'The send in delivery-mail.xml', relevant: true, text: 'parallel-foreach: no maxConcurrency\nemail:send through Mail_SMTP, the normal mail server\nHandler: On Error Continue, writes the error to the log', says: 'All sends start at once on the limited server, and a refused mail is only logged, never tried again.' },
+        { id: 'db', title: 'Database: DELIVERY_PLAN select', relevant: false, text: 'Rows for today: 2,400\nSelect time: 1.2 s\nErrors: 0', says: 'The plan is read fine. The problem comes after the select.' },
+        { id: 'worker', title: 'Runtime Manager: worker health', relevant: false, text: 'CPU 31%\nHeap 52%\nRestarts: 0', says: 'The worker is healthy and not short of resources.' },
+        { id: 'login', title: 'Mail server: login of the sender account', relevant: false, text: 'Login accepted, TLS 1.2\nFirst 30 mails accepted\nThen: 451 4.7.0 Rate limit exceeded', says: 'The login works. The server only refuses the mails after the 30th.' },
+      ],
+      edit: {
+        hints: [
+          'The limit is per minute for this sender. Is there a mail server made for application mail, and how many mails should the flow send at once?',
+          'Use the relay: host and user come from properties for the relay. Set maxConcurrency on the Parallel For Each, and put the send in until-successful that waits a minute.',
+          'Host ${smtp.relay.host}, user and password for the relay, maxConcurrency="4", until-successful maxRetries="3" millisBetweenRetries="60000".',
+        ],
+        template: `[[props|]]
+<email:smtp-config name="Mail_SMTP">
+  <email:smtp-connection host="[[host|\${smtp.host}]]" port="587"
+      [[creds|user="\${smtp.user}" password="\${secure::smtp.password}"]]>
+    <email:properties>
+      <email:property key="mail.smtp.starttls.enable" value="true"/>
+    </email:properties>
+  </email:smtp-connection>
+</email:smtp-config>
+
+<parallel-foreach collection="#[payload]"[[conc|>]]
+  [[retry|]]
+  ${DELIVERY_SEND}
+  [[retryEnd|]]
+</parallel-foreach>`,
+        pass: {
+          props: `<!-- config-prod.yaml smtp.relay.host: "relay.mail.example.com" smtp.relay.user: "svc-delivery-mail" -->`,
+          host: `\${smtp.relay.host}`,
+          creds: `user="\${smtp.relay.user}" password="\${secure::smtp.relay.password}"`,
+          conc: ` maxConcurrency="4">`,
+          retry: `<until-successful maxRetries="3" millisBetweenRetries="60000">`,
+          retryEnd: `</until-successful>`,
+        },
+        fields: {
+          props: { accept: all(/smtp\.relay\.host/, /smtp\.relay\.user/), note: 'The relay host and user are not kept in properties.' },
+          host: { accept: (v) => /^(\$\{\s*smtp\.relay\.host\s*\}|relay\.mail\.example\.com)$/i.test(v), note: 'The app still connects to the normal mail server, which allows 30 mails a minute. Use the relay host.' },
+          creds: { accept: all(/user\s*=\s*["']\$\{smtp\.relay\.user\}["']/, /password\s*=\s*["']\$\{secure::smtp\.relay\.password\}["']/), note: 'The login must be the one of the relay account, from the relay properties.' },
+          conc: { accept: (v) => { const m = /^maxConcurrency\s*=\s*["']?(\d+)["']?\s*>$/.exec(v); return Boolean(m) && Number(m[1]) >= 1 && Number(m[1]) <= 10 }, note: 'The Parallel For Each has no cap, or the cap is too high. Keep it small, so the relay is never flooded.' },
+          retry: { accept: (v) => { const t = /^<until-successful\b([^>]*)>$/.exec(v); const ms = t && /millisBetweenRetries\s*=\s*["'](\d+)["']/.exec(t[1]); const n = t && /maxRetries\s*=\s*["'](\d+)["']/.exec(t[1]); return Boolean(ms) && Boolean(n) && Number(ms[1]) >= 30000 && Number(n[1]) >= 1 }, note: 'A refused mail must wait at least half a minute before the next try. A retry after 1 second hits the same limit.' },
+          retryEnd: { accept: (v) => /^<\/until-successful>$/.test(v), note: 'The until-successful scope is not closed after the send.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'delivery-mailFlow: 06:00, 2400 deliveries for today, sending'],
+          ['ERROR', 'delivery-mailFlow: EMAIL:SEND 451 4.7.0 Rate limit exceeded, the mails are still refused'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Ask the mail team to raise the limit of the sender for today, then rerun only the 2,340 refused deliveries', ok: true, note: 'The missing mails go out and nobody gets a second one. The raise is for today only, and tomorrow at 06:00 the flow sends 2,400 at once again.', log: [['INFO', 'Mail team: deliveries@brightmart.example.com limit 300 a minute until 23:59'], ['INFO', 'delivery-mailFlow: rerun for 2340 refused deliveries started']] },
@@ -603,6 +784,75 @@ smtp.relay.user: "svc-delivery-mail" -->
       { title: 'Report size by night', text: 'Nov 01   2.1 MB\nNov 15  30.4 MB\nNov 29  58.7 MB\nNov 30  61.2 MB' },
       { title: 'The send in sales-report.xml', text: '<email:send config-ref="Mail_SMTP" ...>\n  <email:attachments>#[{ (\'sales_\' ++ vars.month ++ \'.csv\'): payload }]</email:attachments>\n</email:send>' },
     ],
+    guide: {
+      plain: {
+        happened: 'The month-end sales report mail is refused by the mail server.',
+        why: 'The CSV grows every day. At 61 MB it is about 82 MB once it is encoded for mail, and the mail server takes at most 35 MB.',
+        goal: 'Change the file so the report is streamed to blob storage, and the mail carries a link and no file.',
+      },
+      terms: [
+        ['Attachment', 'A file that travels inside the mail.'],
+        ['Base64', 'A way to write a file as text for mail. It makes the file about a third bigger.'],
+        ['Streaming', 'Reading and writing data piece by piece, so the whole file is never held in memory.'],
+        ['deferred', 'A DataWeave setting: rows are made when the next step asks for them, not all at once.'],
+        ['fetchSize', 'How many rows the database sends to the app in one block.'],
+      ],
+      tools: [
+        { id: 'limits', title: 'Mail server limits', relevant: true, text: 'Maximum message size: 35 MB, counted after encoding\nAttachments are base64 encoded\nA file grows by about a third', says: 'The server counts the encoded size. A 61 MB file is about 82 MB, far over 35 MB.' },
+        { id: 'sizes', title: 'Size of the report by night', relevant: true, text: 'Nov 01    2.1 MB\nNov 15   30.4 MB\nNov 29   58.7 MB\nNov 30   61.2 MB', says: 'The file grows every day. Any attached file will cross the limit at some point of the month.' },
+        { id: 'xml', title: 'The send in sales-report.xml', relevant: true, text: 'email:send  Mail_SMTP, to the store managers\n  email:attachments  the CSV payload\nThe whole month is built in memory', says: 'The data goes in the mail as an attachment, and the file is built whole.' },
+        { id: 'db', title: 'Database: SALES_LINES select', relevant: false, text: 'Rows for the month: 612,400\nSelect time: 41 s\nErrors: 0', says: 'The select works. Reading the data is not the problem.' },
+        { id: 'boxes', title: 'Mailboxes of the store managers', relevant: false, text: 'Mailboxes: 40\nFree space: more than 1 GB each\nNo mailbox is full', says: 'The receiving side has room. The refusal comes from the sending server.' },
+        { id: 'login', title: 'Mail server: login of reports@brightmart.example.com', relevant: false, text: 'Login accepted, TLS 1.2\nSmall mails of today: accepted', says: 'The login works and small mails go through. Only the big one is refused.' },
+      ],
+      edit: {
+        hints: [
+          'Every night the file is bigger. Is a mail the right place to carry a file that keeps growing?',
+          'Stream the CSV to blob storage, and mail a link that works for 7 days. The select gets a fetchSize, the CSV gets deferred=true, a flow reference stores the file, and the body becomes HTML with the link.',
+          'fetchSize="5000", output application/csv deferred=true, flow-ref store-report-in-blob with target reportLink, body text/html; charset=UTF-8 with vars.reportLink, and no attachments.',
+        ],
+        template: `[[sel|<db:select config-ref="Sales_DB">]]
+  <db:sql>SELECT * FROM SALES_LINES WHERE sale_month = :month</db:sql>
+  <db:input-parameters>#[{ month: vars.month }]</db:input-parameters>
+</db:select>
+<ee:transform>
+  <ee:set-payload>%dw 2.0
+output application/csv [[defer|]]
+---
+payload</ee:set-payload>
+</ee:transform>
+[[ref|]]
+<email:send config-ref="Mail_SMTP" fromAddress="reports@brightmart.example.com"
+    subject="#['Sales report ' ++ vars.month]">
+  <email:to-addresses>
+    <email:to-address value="store-managers@brightmart.example.com"/>
+  </email:to-addresses>
+  <email:body contentType="[[ct|text/plain]]">
+    [[msg|<email:content>The sales report of the month is attached.</email:content> </email:body> <email:attachments>#[{ ('sales_' ++ vars.month ++ '.csv'): payload }]]][[end|</email:attachments>]]
+</email:send>`,
+        pass: {
+          sel: `<db:select config-ref="Sales_DB" fetchSize="5000">`,
+          defer: 'deferred=true',
+          ref: `<!-- uploads the stream to the reports container, returns a link valid 7 days --> <flow-ref name="store-report-in-blob" target="reportLink"/>`,
+          ct: 'text/html; charset=UTF-8',
+          msg: `<email:content>#['<p>The sales report of ' ++ vars.month ++ ' is ready.</p>' ++ '<p><a href="' ++ vars.reportLink ++ '">Download it</a> (valid 7 days).</p>'`,
+          end: `</email:content> </email:body>`,
+        },
+        fields: {
+          sel: { accept: all(/^<db:select\b/, /config-ref\s*=\s*["']Sales_DB["']/, /fetchSize\s*=\s*["']?[1-9]\d*["']?/, /\/?>$/), note: 'The select has no fetchSize, so it does not hand the rows over in blocks.' },
+          defer: { accept: (v) => /^deferred\s*=\s*true$/i.test(v), note: 'The CSV is still built whole in memory. It needs deferred=true.' },
+          ref: { accept: all(/<flow-ref\b/, /name\s*=\s*["']store-report-in-blob["']/, /target\s*=\s*["']\w+["']/), note: 'Nothing stores the file in blob storage and keeps a link for the mail.' },
+          ct: { accept: (v) => /^text\/html(\s*;\s*charset\s*=\s*"?utf-8"?)?$/i.test(v), note: 'The body is still plain text, so the link cannot be clicked.' },
+          msg: { accept: all(/^<email:content>/, /vars\.reportLink/, /href/, no(/email:attachments/)), note: 'The mail does not carry the link from reportLink, or the CSV is still attached.' },
+          end: { accept: (v) => /^<\/email:content>\s*<\/email:body>$/.test(v), note: 'The content and the body of the mail are not closed where the old attachment ended.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'sales-reportFlow: 612400 sales lines, CSV 61.2 MB'],
+          ['ERROR', 'sales-reportFlow: EMAIL:SEND 552 5.3.4 Message size exceeds fixed maximum message size'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Save tonight\'s CSV on the shared reports site by hand and mail the managers the link', ok: true, note: 'The managers get the report this morning. The next nights of the month the file is still over the limit, and the flow fails again.', log: [['INFO', 'sales_2026-11.csv uploaded to the reports site'], ['INFO', 'Mail to store-managers@brightmart.example.com: the link to the report']] },
@@ -759,6 +1009,71 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
       { title: 'Batch job result (Runtime Manager)', text: 'price-feed-batch  instance 7f3a\nTotal 52000  Successful 33600  Failed 18400' },
       { title: 'The batch step in price-feed.xml', text: `<batch:step name="upsert-price">\n  <try>\n    <db:update config-ref="Pricing_DB">...</db:update>\n    <error-handler>\n      <on-error-propagate type="ANY">\n        <email:send config-ref="Alert_SMTP" .../>\n      </on-error-propagate>\n    </error-handler>\n  </try>\n</batch:step>` },
     ],
+    guide: {
+      plain: {
+        happened: 'One bad price file made the app send 18,400 alert mails to support, and a real outage alert was lost in them.',
+        why: 'The alert mail is sent from the error handler of the record step, so every failed record sends its own mail. The mail server then blocked the sender.',
+        goal: 'Change the file so failed records are collected, and one summary mail is sent when the job ends.',
+      },
+      terms: [
+        ['Batch job', 'A Mule job that handles a big list of records, one record at a time, in steps.'],
+        ['ONLY_FAILURES', 'A batch step setting: the step receives only the records that failed in an earlier step.'],
+        ['Aggregator', 'A batch block that gathers records and handles them in groups, here 500 at a time.'],
+        ['On Complete', 'A phase that runs once, when the whole batch job is done.'],
+        ['Error handler', 'The part of a scope that decides what happens when a step fails.'],
+      ],
+      tools: [
+        { id: 'box', title: 'Support mailbox', relevant: true, text: 'Unread: 6,200 and rising\nPrice row failed: SKU-40112\nPrice row failed: SKU-40113\nSame sender, one mail per SKU', says: 'Every mail is about one single row. The flood is one mail per failed record.' },
+        { id: 'job', title: 'Runtime Manager: batch job price-feed-batch', relevant: true, text: 'Instance 7f3a\nTotal 52000   Successful 33600   Failed 18400', says: '18,400 failed records and 18,400 mails: one for one.' },
+        { id: 'xml', title: 'The batch step in price-feed.xml', relevant: true, text: 'batch:step upsert-price\n  try  db:update\n    on-error-propagate ANY  email:send to integration-support', says: 'The mail is sent inside the step that runs for each record.' },
+        { id: 'db', title: 'Pricing database', relevant: false, text: '33,600 rows upserted tonight\nDeadlocks: 0\nTimeouts: 0', says: 'The database works. The failed rows fail on their data, not on the database.' },
+        { id: 'worker', title: 'Runtime Manager: worker health', relevant: false, text: 'CPU 38%\nHeap 55%\nRestarts: 0', says: 'The worker is healthy. This is not a resource problem.' },
+        { id: 'sched', title: 'Scheduler of price-feedFlow', relevant: false, text: 'Cron 02:00 fired once\nOne job instance started', says: 'The job started once. It is not running twice.' },
+      ],
+      edit: {
+        hints: [
+          'The mail is sent for each record. Where in a batch job can you do something once, after all records?',
+          'Let the record fail without a mail. A second step with ONLY_FAILURES gets the failed records and writes them 500 at a time to one file. On Complete sends one mail with that file.',
+          'Remove try and the error handler. Add the step collect-failures with acceptPolicy="ONLY_FAILURES" and a batch:aggregator size="500" with a file write. Move the mail into batch:on-complete and change its subject and content to the counts.',
+        ],
+        template: `<batch:job jobName="price-feed-batch" maxFailedRecords="-1">
+  <batch:process-records>
+    <batch:step name="upsert-price">
+      [[steps|<try> <db:update config-ref="Pricing_DB">...</db:update> <error-handler> <on-error-propagate type="ANY">]]
+        <email:send config-ref="Alert_SMTP"
+            fromAddress="alerts@brightmart.example.com"
+            subject="#['[[subj|Price row failed: ' ++ payload.sku]]]">
+          <email:to-addresses>
+            <email:to-address value="integration-support@brightmart.example.com"/>
+          </email:to-addresses>
+          <email:body contentType="text/plain">
+            <email:content>#[[[cont|error.description]]]</email:content>
+          </email:body>
+          [[att|]]
+        </email:send>
+      [[close|</on-error-propagate> </error-handler> </try> </batch:step> </batch:process-records>]]
+</batch:job>`,
+        pass: {
+          steps: `<db:update config-ref="Pricing_DB">...</db:update> </batch:step> <batch:step name="collect-failures" acceptPolicy="ONLY_FAILURES"> <batch:aggregator size="500"> <file:write path="#['/data/failed/price_' ++ vars.runDate ++ '.csv']" mode="APPEND"> <file:content>#[output application/csv header=false --- payload]</file:content> </file:write> </batch:aggregator> </batch:step> </batch:process-records> <batch:on-complete>`,
+          subj: `Price feed: ' ++ payload.failedRecords ++ ' of ' ++ payload.totalRecords ++ ' rows failed'`,
+          cont: `'Loaded: ' ++ payload.successfulRecords ++ '. Failed: ' ++ payload.failedRecords ++ '. The failed rows are attached.'`,
+          att: `<email:attachments>#[{ 'failed_prices.csv': vars.failedFile }]</email:attachments>`,
+          close: `</batch:on-complete>`,
+        },
+        fields: {
+          steps: { accept: all(/<db:update\b/, /<batch:step\b[^>]*acceptPolicy\s*=\s*["']ONLY_FAILURES["']/, /<batch:aggregator\b[^>]*size\s*=\s*["'][1-9]\d*["']/, /<batch:on-complete>/, no(/<try\b/), no(/on-error-propagate/)), note: 'Records still send a mail from the error handler, or there is no step for failures only with an aggregator, or On Complete is not opened.' },
+          subj: { accept: all(/failedRecords|totalRecords/, no(/payload\.sku/)), note: 'The subject is still about one SKU. A summary mail names the counts of the job.' },
+          cont: { accept: all(/successfulRecords|failedRecords/, no(/error\.description/)), note: 'The content is still the error of one record. A summary gives loaded and failed counts.' },
+          att: { accept: all(/<email:attachments>/, /vars\.failedFile/), note: 'The failed rows are not attached to the summary mail.' },
+          close: { accept: (v) => /^<\/batch:on-complete>$/.test(v), note: 'The On Complete phase is not closed after the mail.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'upsert-price: currency is empty for a record, alert mail sent'],
+          ['WARN', 'Support mailbox: unread mails still rise, one mail for each failed record'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Stop the price-feed-sync schedule, move the price alerts out of the support mailbox with a rule, and reload once the vendor fixes the file', ok: true, note: 'The flood stops and support can see real alerts again. The flow still mails once per failed record, so the next bad file floods the mailbox again.', log: [['INFO', 'Runtime Manager: price-feedFlow schedule stopped'], ['INFO', 'Support mailbox: rule created, subject starts with Price row failed, move to Price feed']] },
@@ -977,6 +1292,56 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
       user="\${mail.user}" password="\${secure::mail.password}"/>
 </email:imap-config>` },
     ],
+    guide: {
+      plain: {
+        happened: 'Around 11:00 the returns listener stopped reading mail. It shows started and logs no error.',
+        why: 'A firewall drops a connection that stays idle for 15 minutes and tells nobody. The app writes into the dead connection and waits for an answer, and no timeout is set, so it waits for ever.',
+        goal: 'Change the connection so a dead connection ends with an error after 30 seconds, and the app opens a new one by itself.',
+      },
+      terms: [
+        ['Firewall', 'A network device between the worker and the mail server that allows or drops connections.'],
+        ['Idle timeout', 'The time after which the firewall removes a connection that sends no data. Here 900 seconds.'],
+        ['Socket read', 'The app waiting for data on a network connection.'],
+        ['Read timeout', 'The longest time the app waits for an answer before it gives up with an error.'],
+        ['Reconnection', 'A rule that tells Mule to open a new connection after an error.'],
+      ],
+      tools: [
+        { id: 'dump', title: 'Thread dump of returns-mail-intake', relevant: true, text: '"returns-mailFlow.01" WAITING\n  at java.net.SocketInputStream.socketRead0\n  at com.sun.mail.imap.IMAPFolder.getMessageCount\nSocket read timeout: none', says: 'The poll thread sits in a network read with no time limit. It is stuck, not failed.' },
+        { id: 'fw', title: 'Firewall: session table rule', relevant: true, text: 'Idle TCP sessions are removed after 900 s\nNo reset is sent to either side\nThe next packet is dropped without an answer', says: 'The firewall removes the idle connection in silence, so the app never learns that it is dead.' },
+        { id: 'xml', title: 'The connection in global.xml', relevant: true, text: 'email:imaps-connection Returns_IMAP\nNo mail.imaps.timeout property\nNo reconnection strategy', says: 'Nothing limits a read and nothing opens a new connection after a failure.' },
+        { id: 'server', title: 'Mail server status', relevant: false, text: 'IMAP service: up\nA manual login of returns@ works\nMails waiting in INBOX: 6', says: 'The server works. Six return mails wait to be read.' },
+        { id: 'worker', title: 'Runtime Manager: worker health', relevant: false, text: 'CPU 3%\nHeap 38%\nRestarts: 0', says: 'The worker is calm. A hung thread uses no CPU.' },
+        { id: 'db', title: 'Returns database', relevant: false, text: 'RETURNS: last insert at 07:58\nConnections in use: 2 of 40\nErrors: 0', says: 'The database is fine. It gets no new returns.' },
+      ],
+      edit: {
+        hints: [
+          'The thread waits and nothing ends the wait. Which setting puts a time limit on a read?',
+          'Two things: the timeout properties on the connection (the read one is the key) and a reconnection strategy that never gives up. The connection tag must stop being self-closing.',
+          'End the tag with >, add reconnect-forever frequency="10000", an email:properties block with mail.imaps.connectiontimeout 15000, mail.imaps.timeout 30000 and mail.imaps.writetimeout 30000, then close email:imaps-connection.',
+        ],
+        template: `<email:imap-config name="Returns_IMAP">
+  <email:imaps-connection host="\${mail.imap.host}" port="993"
+      user="\${mail.user}" password="\${secure::mail.password}"[[open|/>]]
+  [[props|]]
+  [[end|]]
+</email:imap-config>`,
+        pass: {
+          open: `> <reconnection> <reconnect-forever frequency="10000"/> </reconnection>`,
+          props: `<email:properties> <email:property key="mail.imaps.connectiontimeout" value="15000"/> <email:property key="mail.imaps.timeout" value="30000"/> <email:property key="mail.imaps.writetimeout" value="30000"/> </email:properties>`,
+          end: `</email:imaps-connection>`,
+        },
+        fields: {
+          open: { accept: all(/^>/, /<reconnection>/, /<reconnect-forever\b/, /<\/reconnection>/), note: 'The connection has no reconnection strategy, or its tag is still self-closing. Without a reconnection the app does not open a new connection.' },
+          props: { accept: all(/<email:properties>/, prop('mail.imaps.timeout', (x) => Number(x) >= 1000 && Number(x) <= 300000), /<\/email:properties>/), note: 'There is no read timeout. A connect timeout alone does not help, because the hang is in a read on a connection that is already open.' },
+          end: { accept: (v) => /^<\/email:imaps-connection>$/.test(v), note: 'The connection element is not closed.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'returns-mailFlow: poll started and not finished, thread waiting in the socket read'],
+          ['WARN', 'Returns_IMAP: no read timeout is reached, 6 return mails still wait'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Restart the application and read the waiting mails', ok: true, note: 'The restart opens a fresh connection and the waiting returns are booked. Nothing changed in the flow, so the next quiet night the firewall drops the connection again and the poll hangs again.', log: [['INFO', 'Application restarted'], ['INFO', 'Returns_IMAP: connected to INBOX'], ['INFO', 'returns-mailFlow: INBOX poll, 24 mails read, return R-{n} booked']] },
@@ -1141,6 +1506,71 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
   <email:attachments>#[{ ('Rechnung_' ++ payload.lastName ++ '.pdf'): vars.invoicePdf }]</email:attachments>
 </email:send>` },
     ],
+    guide: {
+      plain: {
+        happened: 'German customers get order mails with question marks in place of accents and the euro sign, and the invoice file has a broken name.',
+        why: 'The mail does not say which character set it uses, so it goes out as plain US-ASCII. Every accent and the euro sign is lost, and the file name is written raw.',
+        goal: 'Change the file so the body is declared as UTF-8 and the subject and the file name are encoded.',
+      },
+      terms: [
+        ['Charset', 'The table of characters a text uses. The receiver needs to know which one.'],
+        ['US-ASCII', 'A very old character set with no accents and no euro sign.'],
+        ['UTF-8', 'A modern character set that holds the letters of every language and the euro sign.'],
+        ['MIME encoding', 'A way to write special characters in the header of a mail so that every mail app reads them.'],
+        ['Header', 'The lines at the top of a mail that describe it, such as the content type.'],
+      ],
+      tools: [
+        { id: 'headers', title: 'Raw headers of a received mail', relevant: true, text: 'Content-Type: text/plain\nContent-Transfer-Encoding: 7bit\nattachment name="Rechnung_M=FCller.pdf"\nBody as shown: Gr??e aus Hamburg, Summe ?29,90', says: 'The mail names no charset, and the file name is a raw string. The text was already damaged when it left.' },
+        { id: 'xml', title: 'The send in order-confirm.xml', relevant: true, text: 'email:body contentType="text/plain"\n  no charset, no encoding\nemail:attachments  Rechnung_ + lastName + .pdf', says: 'The body has no charset, and the attachment name is built from the surname with no encoding.' },
+        { id: 'smtp', title: 'Mail_SMTP properties', relevant: true, text: 'mail.smtp.starttls.enable = true\nNo mail.mime.* property', says: 'Nothing on the connection asks for encoded subjects and file names.' },
+        { id: 'queue', title: 'VM queue order-confirmed', relevant: false, text: 'Depth: 0\nDead letters: 0\nMessages today: 420', says: 'The orders arrive and are handled. The queue is fine.' },
+        { id: 'relay', title: 'Mail server delivery log', relevant: false, text: 'Accepted today: 420\nRefused: 0\nDeferred: 0', says: 'The server accepted every mail. Nothing is refused or lost on its side.' },
+        { id: 'db', title: 'ORDERS table', relevant: false, text: 'Name stored: Jörg Müller\nCity stored: Hamburg\nEncoding of the column: UTF-8', says: 'The data is stored right. The text breaks only when the mail is sent.' },
+      ],
+      edit: {
+        hints: [
+          'The data is right in the database and wrong in the mail. What does the receiving mail app need to know about the text?',
+          'Declare UTF-8 on the body (contentType and encoding), and ask the connection to encode the charset, the file name and the parameters with three mail.mime properties.',
+          'Three properties: mail.mime.charset = UTF-8, mail.mime.encodefilename = true, mail.mime.encodeparameters = true. Body: text/plain; charset=UTF-8 and encoding="UTF-8".',
+        ],
+        template: `<email:smtp-config name="Mail_SMTP">
+  <email:smtp-connection host="\${smtp.host}" port="587"
+      user="\${smtp.user}" password="\${secure::smtp.password}">
+    <email:properties>
+      <email:property key="mail.smtp.starttls.enable" value="true"/>
+      [[p1|]]
+      [[p2|]]
+      [[p3|]]
+    </email:properties>
+  </email:smtp-connection>
+</email:smtp-config>
+
+<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+    subject="#['Ihre Bestellung ' ++ payload.orderId]">
+  [[body|<email:body contentType="text/plain">]]
+    <email:content>#[vars.mailText]</email:content>
+  </email:body>
+  <email:attachments>#[{ ('Rechnung_' ++ payload.lastName ++ '.pdf'): vars.invoicePdf }]</email:attachments>
+</email:send>`,
+        pass: {
+          p1: `<email:property key="mail.mime.charset" value="UTF-8"/>`,
+          p2: `<email:property key="mail.mime.encodefilename" value="true"/>`,
+          p3: `<email:property key="mail.mime.encodeparameters" value="true"/>`,
+          body: `<email:body contentType="text/plain; charset=UTF-8" encoding="UTF-8">`,
+        },
+        fields: {
+          p1: { accept: prop('mail.mime.charset', (x) => /^utf-8$/i.test(x)), note: 'The charset of the subject and the header is not set to UTF-8.' },
+          p2: { accept: prop('mail.mime.encodefilename', (x) => /^true$/i.test(x)), note: 'The file name is still written raw, so mail apps show it garbled.' },
+          p3: { accept: prop('mail.mime.encodeparameters', (x) => /^true$/i.test(x)), note: 'The parameters of the attachment header are not encoded.' },
+          body: { accept: all(/^<email:body\b/, /contentType\s*=\s*["']text\/plain\s*;\s*charset\s*=\s*UTF-8["']/i, /encoding\s*=\s*["']UTF-8["']/i), note: 'The body does not say UTF-8 in both places. ISO-8859-1 has no euro sign and loses other letters too.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'order-confirmFlow: confirmation mailed for an order, text sent as US-ASCII'],
+          ['WARN', 'Help desk: the customer still sees "Gr??e" or a file named Rechnung_M=FCller.pdf'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Resend the mails of today as a PDF from the shop back office', ok: true, note: 'The customers get a readable confirmation. The flow is unchanged, so every new order is garbled again.', log: [['INFO', 'Back office: 420 confirmations resent as PDF'], ['INFO', 'Help desk: calls about the mail are down']] },
@@ -1327,6 +1757,66 @@ import * from dw::core::Strings
   </email:body>
 </email:send>` },
     ],
+    guide: {
+      plain: {
+        happened: 'In 40 minutes the support mailbox and a partner mailbox sent 3,100 mails to each other, and the mail server blocked the sender.',
+        why: 'The flow answers every mail it reads. An out of office reply is a mail too, so it got a case and an answer, and the partner robot answered that answer again.',
+        goal: 'Change the file so automatic mail is skipped, and our own answers are marked as automatic.',
+      },
+      terms: [
+        ['Auto responder', 'A system that answers mail by itself, such as an out of office message.'],
+        ['Auto-Submitted header', 'A line in the mail header that says a machine wrote the mail. The value no means a person wrote it.'],
+        ['Precedence header', 'A header that marks bulk, junk or automatic mail, for example auto_reply.'],
+        ['Loop', 'Two systems that answer each other for ever.'],
+        ['Return path', 'The address a mail bounces to. Automatic mail often has an empty one.'],
+      ],
+      tools: [
+        { id: 'headers', title: 'Headers of the mail from the Bayline auto responder', relevant: true, text: 'From: dispatch@bayline.example.com\nSubject: Automatic reply: Your request C-90412\nAuto-Submitted: auto-replied\nPrecedence: auto_reply', says: 'The partner mail says in its header that a machine wrote it. The flow ignores that header.' },
+        { id: 'cases', title: 'Cases by sender in the last hour', relevant: true, text: 'dispatch@bayline.example.com   1512 cases\nother senders                    41 cases', says: 'One sender made almost all the cases. That is the loop.' },
+        { id: 'xml', title: 'The flow in support-reply.xml', relevant: true, text: 'email:listener-imap  support INBOX\ndb:insert  one case per mail\nemail:send  answer to the sender, no Auto-Submitted header\nNo check of the mail before the insert', says: 'Every mail gets a case and an answer, and the answer is not marked as automatic.' },
+        { id: 'tls', title: 'Mail server: checks for bayline.example.com', relevant: false, text: 'DNS: ok\nTLS handshake: ok, TLS 1.3\nSender block: 421 after 3,100 mails', says: 'The connection is fine. The block is the effect of the loop, not its cause.' },
+        { id: 'db', title: 'Support database', relevant: false, text: 'CASES insert time: 6 ms\nErrors: 0\nRows made by the loop: 1,512', says: 'The database did its job for every mail it got.' },
+        { id: 'worker', title: 'Runtime Manager: worker health', relevant: false, text: 'CPU 18%\nHeap 44%\nRestarts: 0', says: 'The worker is healthy. This is not a resource problem.' },
+      ],
+      edit: {
+        hints: [
+          'The partner mail tells you what it is. Which header says that a machine wrote the mail, and what must your own answer say?',
+          'Before the insert, decide if the mail is automatic. If it is, log it and stop. If not, insert and answer. Mark your answer with the header Auto-Submitted: auto-replied.',
+          'A variable isAutomatic from Auto-Submitted, Precedence, X-Auto-Response-Suppress, the return path and our own address. A choice with when vars.isAutomatic (logger) and otherwise (insert and send). The send gets email:headers.',
+        ],
+        template: `[[isauto|]]
+[[branch|]]
+<db:insert config-ref="Support_DB">...</db:insert>
+<email:send config-ref="Mail_SMTP" fromAddress="support@brightmart.example.com"
+    subject="#['Your request ' ++ vars.caseId]">
+  <email:to-addresses>
+    <email:to-address value="#[attributes.fromAddress]"/>
+  </email:to-addresses>
+  <email:body contentType="text/plain">
+    <email:content>#['We opened case ' ++ vars.caseId ++ '.']</email:content>
+  </email:body>
+  [[hdr|]]
+</email:send>
+[[end|]]`,
+        pass: {
+          isauto: `<set-variable variableName="isAutomatic" value="#[(attributes.headers.'Auto-Submitted' default 'no') != 'no' or (attributes.headers.'Precedence' default '') matches /(?i)(bulk|junk|auto_reply)/ or (attributes.headers.'X-Auto-Response-Suppress' default '') != '' or (attributes.returnPath default '') == '' or lower(attributes.fromAddress) == 'support@brightmart.example.com']"/>`,
+          branch: `<choice> <when expression="#[vars.isAutomatic]"> <logger level="INFO" message="#['Automatic mail from ' ++ attributes.fromAddress ++ ', no case, no answer']"/> </when> <otherwise>`,
+          hdr: `<email:headers>#[{ 'Auto-Submitted': 'auto-replied', 'X-Auto-Response-Suppress': 'All' }]</email:headers>`,
+          end: `</otherwise> </choice>`,
+        },
+        fields: {
+          isauto: { accept: all(/<set-variable\b/, /variableName\s*=\s*["']isAutomatic["']/, /Auto-Submitted/, /Precedence/), note: 'The flow does not decide if a mail is automatic. Read at least Auto-Submitted and Precedence.' },
+          branch: { accept: all(/<choice>/, /<when\b[^>]*vars\.isAutomatic/, /<otherwise>/), note: 'Automatic mail still goes to the insert and the answer. Add a choice that stops it.' },
+          hdr: { accept: all(/<email:headers>/, /Auto-Submitted/, /auto-replied/), note: 'Our answer is not marked as automatic, so the other side may answer it and start a loop.' },
+          end: { accept: (v) => /^<\/otherwise>\s*<\/choice>$/.test(v), note: 'The choice is not closed after the send.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'support-replyFlow: case opened for "Automatic reply: Your request", answer sent'],
+          ['ERROR', 'support-replyFlow: second automatic reply in 2 minutes, loop started again'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Stop the flow, block dispatch@bayline.example.com in the mail rules and close the duplicate cases', ok: true, note: 'The loop ends and the mail server unblocks the sender. Any other automatic responder, from any other partner, starts the same loop again.', log: [['INFO', 'Runtime Manager: support-replyFlow stopped'], ['INFO', 'Mail rules: dispatch@bayline.example.com blocked'], ['INFO', 'UPDATE CASES SET status = DUPLICATE: 1512 rows']] },
@@ -1515,6 +2005,63 @@ import * from dw::core::Strings
   </email:smtp-connection>
 </email:smtp-config>` },
     ],
+    guide: {
+      plain: {
+        happened: 'Every remittance mail to Bayline fails at connect, before the login, and 640 advices wait.',
+        why: 'Years ago the app was told to use only TLS 1.0 for an old relay. At 22:00 Bayline switched their relay to TLS 1.2 and 1.3 only, so the handshake ends at once.',
+        goal: 'Change the connection so the app can use TLS 1.2 and 1.3, and keeps STARTTLS required.',
+      },
+      terms: [
+        ['TLS', 'The protocol that makes a connection private. It has versions: 1.0 and 1.1 are old, 1.2 and 1.3 are current.'],
+        ['Handshake', 'The first talk when two sides open a TLS connection. They agree on a version.'],
+        ['STARTTLS', 'A step that turns a plain mail connection into a TLS connection.'],
+        ['Trust store', 'A file with the certificates the app trusts, so it can check who it talks to.'],
+        ['protocol_version alert', 'An answer that means: I do not speak the version you offered.'],
+      ],
+      tools: [
+        { id: 'change', title: 'Bayline mail team change', relevant: true, text: '22:00 smtp.bayline.example.com accepts TLS 1.2 and 1.3 only\nTLS 1.0 and 1.1 are refused\nAnswer: protocol_version alert', says: 'The partner removed the old versions at 22:00. This is when our mails started to fail.' },
+        { id: 'test', title: 'Handshake test from the worker', relevant: true, text: 'openssl s_client -tls1\n  alert protocol version\nopenssl s_client -tls1_2\n  Protocol: TLSv1.2, Verify return code: 0 (ok)', says: 'The old version is refused and TLS 1.2 works from the same worker.' },
+        { id: 'xml', title: 'The connection in global.xml', relevant: true, text: 'Bayline_SMTP\n  mail.smtp.starttls.enable = true\n  mail.smtp.ssl.protocols = TLSv1', says: 'The app is told to offer only TLS 1.0, so it never offers a version the relay accepts.' },
+        { id: 'pw', title: 'Secure property bayline.smtp.password', relevant: false, text: 'Set, changed 2 weeks ago\nNo login is tried yet in the failed runs', says: 'The password is not the problem. The error comes before the login.' },
+        { id: 'dns', title: 'DNS and port check for smtp.bayline.example.com', relevant: false, text: 'Name resolves\nPort 587 open\nRound trip: 22 ms', says: 'The relay can be reached. Only the version of TLS is refused.' },
+        { id: 'db', title: 'Remittance database', relevant: false, text: 'Rows not yet mailed: 640\nSelect time: 0.4 s\nErrors: 0', says: 'The advices are read fine. They wait because the send fails.' },
+      ],
+      edit: {
+        hints: [
+          'The alert comes before the login. Which setting in the file decides the TLS version the app offers?',
+          'Remove the forced TLSv1 property. Add a tls:context that enables TLS 1.2 and 1.3 with a trust store, and point the connection to it. Keep STARTTLS required.',
+          'tls:context name="Bayline_TLS" enabledProtocols="TLSv1.2,TLSv1.3" with a tls:trust-store, tlsContext="Bayline_TLS" on the connection, and the property mail.smtp.starttls.required = true in place of ssl.protocols.',
+        ],
+        template: `[[ctx|]]
+[[trust|]]
+<email:smtp-config name="Bayline_SMTP">
+  <email:smtp-connection host="\${bayline.smtp.host}" port="587"
+      [[creds|user="\${bayline.smtp.user}" password="\${secure::bayline.smtp.password}">]]
+    <email:properties>
+      <email:property key="mail.smtp.starttls.enable" value="true"/>
+      [[proto|<email:property key="mail.smtp.ssl.protocols" value="TLSv1"/>]]
+    </email:properties>
+  </email:smtp-connection>
+</email:smtp-config>`,
+        pass: {
+          ctx: `<tls:context name="Bayline_TLS" enabledProtocols="TLSv1.2,TLSv1.3">`,
+          trust: `<tls:trust-store path="\${tls.truststore.path}" password="\${secure::tls.truststore.password}" type="jks"/> </tls:context>`,
+          creds: `user="\${bayline.smtp.user}" password="\${secure::bayline.smtp.password}" tlsContext="Bayline_TLS">`,
+          proto: `<email:property key="mail.smtp.starttls.required" value="true"/>`,
+        },
+        fields: {
+          ctx: { accept: all(/<tls:context\b/, /name\s*=\s*["']Bayline_TLS["']/, (v) => { const m = /enabledProtocols\s*=\s*["']([^"']*)["']/.exec(v); return Boolean(m) && /TLSv1\.2/.test(m[1]) && /TLSv1\.3/.test(m[1]) && !/TLSv1(?![.\d])|TLSv1\.[01]\b/.test(m[1]) }), note: 'The context does not enable both TLS 1.2 and TLS 1.3, or it still allows the old versions.' },
+          trust: { accept: all(/<tls:trust-store\b/, /<\/tls:context>/), note: 'The context has no trust store, so the app cannot check the certificate of the relay.' },
+          creds: { accept: all(/user\s*=/, /password\s*=/, /tlsContext\s*=\s*["']Bayline_TLS["']/, />$/), note: 'The connection does not use the new TLS context.' },
+          proto: { accept: all(prop('mail.smtp.starttls.required', (x) => /^true$/i.test(x)), no(/ssl\.protocols/)), note: 'The property that forces TLSv1 is still there, or STARTTLS is not required.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'Bayline_SMTP: EMAIL:CONNECTIVITY javax.net.ssl.SSLHandshakeException: Received fatal alert: protocol_version'],
+          ['WARN', 'remittance-mailFlow: 640 remittance advices still wait'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Ask the Bayline mail team to allow TLS 1.0 again for our address until the app is changed', ok: true, note: 'The handshake works and the 640 advices go out. It is a weaker protocol on their side, they will remove it again, and the flow fails again the day they do.', log: [['INFO', 'Bayline mail team: TLS 1.0 allowed for our address until Friday'], ['INFO', 'remittance-mailFlow: 640 advices mailed']] },
@@ -1690,6 +2237,56 @@ import * from dw::core::Strings
   </async>
 </flow>` },
     ],
+    guide: {
+      plain: {
+        happened: 'About one in three invoice mails fails with Stream closed, and those mails are already marked as read.',
+        why: 'The flow reads the PDF inside an async scope. The listener can finish the mail and close the folder first, and then the attachment is read from a stream that is closed.',
+        goal: 'Change the file so the PDF is read in the listener flow, and the mail is moved only after the insert.',
+      },
+      terms: [
+        ['Async scope', 'A part of a flow that runs later on another thread, while the main flow goes on.'],
+        ['Stream', 'Data read piece by piece from a connection. When the connection closes, the stream is closed too.'],
+        ['Attachment', 'A file that travels inside a mail, here the PDF of the invoice.'],
+        ['Marked as read', 'The listener flags the mail as seen. It is not read again, even if the invoice was lost.'],
+        ['Processed folder', 'A folder where finished mails are moved, so INBOX shows only what is left to do.'],
+      ],
+      tools: [
+        { id: 'logs', title: 'Runtime Manager logs', relevant: true, text: 'ERROR invoice-mailFlow/async java.io.IOException: Stream closed\n  at CursorStreamProvider.openCursor\n  in the transform that reads the attachment\nThread: the async thread, the listener thread is done', says: 'The error is on the async thread, after the listener has finished. The stream was closed with the folder.' },
+        { id: 'counts', title: 'Mailbox and table counts since Monday', relevant: true, text: 'Mails with an attachment: 2,086\nRows in SUPPLIER_INVOICES: 1,874\nMails marked as read in INVOICES: 212 more than rows', says: '212 mails were read and never saved. That is the lost part, and nothing brings them back by itself.' },
+        { id: 'xml', title: 'The flow in invoice-mail.xml', relevant: true, text: 'email:listener-imap  INVOICES, every 30 s\nasync\n  ee:transform  read the PDF attachment\n  db:insert  SUPPLIER_INVOICES', says: 'The transform that reads the stream runs inside the async scope.' },
+        { id: 'heap', title: 'Runtime Manager: worker memory', relevant: false, text: 'Heap 47%\nNo OutOfMemoryError\nRestarts: 0', says: 'There is no memory problem. The stream is closed on purpose by the folder.' },
+        { id: 'db', title: 'Invoice database', relevant: false, text: 'SUPPLIER_INVOICES: 1,874 rows since Monday\nInsert time: 5 ms\nErrors: 0', says: 'The database saves every invoice it receives. The lost ones never reach it.' },
+        { id: 'server', title: 'Mail server status', relevant: false, text: 'IMAP session: ok\nFolder INVOICES: open\nA poll of 14 mails ends in 2 s', says: 'The mail server is fine and fast.' },
+      ],
+      edit: {
+        hints: [
+          'The stream belongs to the folder, and the folder closes when the listener is done with the mail. Where must the attachment be read?',
+          'Take the async scope away. Read the PDF to bytes in the transform right after the listener, then insert, then move the mail to Processed.',
+          'Transform: output application/java, supplier from attributes.fromAddress and pdf: payload.attachments."invoice.pdf" as Binary. After the insert: email:move-to-folder from INVOICES to Processed with emailId attributes.id.',
+        ],
+        template: `<email:listener-imap config-ref="Invoice_IMAP" folder="INVOICES">
+  <scheduling-strategy>
+    <fixed-frequency frequency="30000"/>
+  </scheduling-strategy>
+</email:listener-imap>
+[[body|<async> <ee:transform doc:name="read the PDF attachment"/>]]
+<db:insert config-ref="Invoice_DB">...</db:insert>
+[[mv|</async>]]`,
+        pass: {
+          body: `<ee:transform> <ee:message> <ee:set-payload><![CDATA[%dw 2.0 output application/java --- { supplier: attributes.fromAddress, pdf: payload.attachments."invoice.pdf" as Binary }]]></ee:set-payload> </ee:message> </ee:transform>`,
+          mv: `<email:move-to-folder config-ref="Invoice_IMAP" emailId="#[attributes.id]" sourceFolder="INVOICES" targetFolder="Processed"/>`,
+        },
+        fields: {
+          body: { accept: all(no(/<async/), /<ee:transform\b/, /as\s+Binary/, /<\/ee:transform>/), note: 'The async scope is still there, or the PDF is not read into bytes in this step.' },
+          mv: { accept: all(/<email:move-to-folder\b/, /sourceFolder\s*=\s*["']INVOICES["']/, /targetFolder\s*=\s*["']Processed["']/, no(/<\/async>/)), note: 'The mail is not moved to Processed after the insert, or the async scope is not removed.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'invoice-mailFlow/async: MULE:UNKNOWN java.io.IOException: Stream closed'],
+          ['WARN', 'invoice-mailFlow: the invoice is unreadable and the mail is already marked as read'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Mark the 212 mails as unread in the INVOICES folder so the listener reads them again', ok: true, note: 'The next polls read the 212 invoices and save most of them. The flow still reads attachments on an async thread, so every new mail has the same chance of losing its stream.', log: [['INFO', 'Mailbox: 212 mails marked as unread'], ['INFO', 'invoice-mailFlow: 212 invoices read again']] },
@@ -1874,6 +2471,61 @@ output application/java
   <db:update config-ref="Orders_DB">...</db:update>
 </try>` },
     ],
+    guide: {
+      plain: {
+        happened: 'Customers get an order confirmation for an order that is not in the database.',
+        why: 'The mail is sent inside the database transaction. A deadlock rolls the order back, but a mail cannot be taken back, so it has already gone.',
+        goal: 'Change the file so only database work is in the transaction, and the mail is sent after the commit with its own error handler and a confirmed flag.',
+      },
+      terms: [
+        ['Transaction', 'A group of database steps that all succeed or all are undone.'],
+        ['Rollback', 'Undoing every step of a transaction after an error.'],
+        ['Deadlock', 'Two transactions wait for each other, so the database ends one of them.'],
+        ['Commit', 'The moment a transaction is saved for good. Before it, the order does not exist.'],
+        ['Try scope', 'A part of a flow that can hold a transaction and an error handler.'],
+      ],
+      tools: [
+        { id: 'deadlock', title: 'Database deadlock log', relevant: true, text: 'LATEST DETECTED DEADLOCK\n(1) UPDATE STOCK SET qty = qty-1 WHERE sku = SKU-1042\n(2) UPDATE STOCK SET qty = qty-2 WHERE sku = SKU-1042\nWE ROLL BACK TRANSACTION (1)', says: 'Two orders for the same SKU wait for each other. The database rolls one back, and its order is gone.' },
+        { id: 'diff', title: 'Mail log compared with ORDERS', relevant: true, text: 'Confirmations sent today: 4,120\nRows in ORDERS today: 4,082\nMails without a committed order: 38', says: 'Exactly the rolled back orders got a mail. The mail went out before the commit.' },
+        { id: 'xml', title: 'The flow in order-confirm.xml', relevant: true, text: 'try transactionalAction=ALWAYS_BEGIN\n  db:insert  ORDERS\n  email:send  confirmation\n  db:update  STOCK', says: 'The mail step sits between two database steps, inside the transaction.' },
+        { id: 'relay', title: 'Mail relay log', relevant: false, text: 'Accepted today: 4,120\nRefused: 0\nDeferred: 0', says: 'The relay took every mail. Nothing is wrong with sending.' },
+        { id: 'web', title: 'Web traffic to POST /orders', relevant: false, text: 'Requests today: 4,120\nSlowest 5%: 380 ms\nStatus 5xx: 38', says: 'The traffic is normal. The 38 errors are the rolled back orders.' },
+        { id: 'worker', title: 'Runtime Manager: worker health', relevant: false, text: 'CPU 55% at the peak\nHeap 60%\nRestarts: 0', says: 'The worker is healthy, even at the peak.' },
+      ],
+      edit: {
+        hints: [
+          'A rollback undoes the database but not the mail. In which order must the steps happen so that the mail only follows a saved order?',
+          'Keep the insert and the stock update in the first Try. Close it, and send the mail in a second Try after it. Then set a flag and handle a mail error in that second Try.',
+          'First Try: insert and update. Then </try>, a second <try>, the send, a db:update that sets ORDERS.confirmed = Y, an error-handler with on-error-continue for EMAIL errors, and </try>.',
+        ],
+        template: `<try transactionalAction="ALWAYS_BEGIN">
+  <db:insert config-ref="Orders_DB">...</db:insert>
+  [[upd|]]
+  [[commit|]]
+  <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+      subject="#['Your order ' ++ vars.orderNo]">...</email:send>
+  [[flag|<db:update config-ref="Orders_DB">...</db:update>]]
+  [[eh|]]
+</try>`,
+        pass: {
+          upd: `<db:update config-ref="Orders_DB">...</db:update>`,
+          commit: `</try> <!-- the transaction is committed here --> <try>`,
+          flag: `<db:update config-ref="Orders_DB"> <db:sql>UPDATE ORDERS SET confirmed = 'Y' WHERE order_no = :no</db:sql> <db:input-parameters>#[{ no: vars.orderNo }]</db:input-parameters> </db:update>`,
+          eh: `<error-handler> <on-error-continue type="EMAIL:CONNECTIVITY, EMAIL:SEND"> <logger level="WARN" message="#['Confirmation for ' ++ vars.orderNo ++ ' not sent, flag stays N']"/> </on-error-continue> </error-handler>`,
+        },
+        fields: {
+          upd: { accept: all(/<db:update\b/, /<\/db:update>/), note: 'The stock update is not in the first transaction before the mail.' },
+          commit: { accept: (v) => /^<\/try>\s*(<!--[\s\S]*?-->\s*)?<try\s*>$/.test(v), note: 'The transaction must be closed before the mail, and the mail needs its own Try without a transaction.' },
+          flag: { accept: all(/<db:update\b/, /UPDATE\s+ORDERS\s+SET\s+confirmed\s*=\s*['"]Y['"]/i, /<\/db:update>/), note: 'Nothing sets the confirmed flag after the mail, so nobody can tell which orders were confirmed.' },
+          eh: { accept: all(/<error-handler>/, /<on-error-continue\b[^>]*type\s*=\s*["'][^"']*EMAIL:/, /<\/error-handler>/, no(/type\s*=\s*["']ANY["']/)), note: 'A mail error is not handled on its own, so a failed mail can undo or hide the order.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'order-confirmFlow: DB:QUERY_EXECUTION deadlock on STOCK, the confirmation mail is already sent'],
+          ['WARN', 'Support: a customer holds a confirmation for an order that is not in ORDERS'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Limit the flow to 1 concurrent execution with the max concurrency of the flow', ok: true, note: 'Orders are handled one at a time, so the deadlock on STOCK stops. The mails still go out before the commit and the checkout gets much slower, so the first slow stock update brings the problem back.', log: [['INFO', 'order-confirmFlow: maxConcurrency set to 1, app restarted'], ['INFO', 'order-confirmFlow: orders handled one at a time, no deadlock']] },
@@ -2053,6 +2705,64 @@ output application/java
   </email:body>
 </email:send>` },
     ],
+    guide: {
+      plain: {
+        happened: 'The Friday offer reached nobody, because one address on the list was closed.',
+        why: 'All 1,200 subscribers are in the to-list of one mail. When one recipient is unknown, the relay rejects the whole message.',
+        goal: 'Change the file so each subscriber gets their own mail, and a bad address fails only its own mail.',
+      },
+      terms: [
+        ['Recipient', 'An address that a mail is sent to.'],
+        ['550 5.1.1', 'A mail server answer that says this address does not exist.'],
+        ['Bounce', 'A mail that comes back because it could not be delivered.'],
+        ['For Each', 'A scope that repeats its steps once for every item of a list.'],
+        ['On Error Continue', 'An error handler that deals with the error and lets the flow go on.'],
+      ],
+      tools: [
+        { id: 'relay', title: 'Relay response for the one mail', relevant: true, text: 'RCPT TO:<j.lee@old-mail.example.com>  550 5.1.1 User unknown\n1,199 other recipients: 250 OK\nMessage rejected: stop on a failed recipient', says: 'One bad address makes the relay reject the whole mail for all 1,200 recipients.' },
+        { id: 'summary', title: 'Flow summary of offer-mailFlow', relevant: true, text: 'One Email Send with 1,200 to-addresses\nResult: error, 0 mails delivered\nBounces last month: 11 addresses', says: 'Everything is in one send. Closed addresses are normal and will come again.' },
+        { id: 'xml', title: 'The send in offer-mail.xml', relevant: true, text: 'ee:transform  payload map s.email\nemail:send  to-address value payload\nNo loop, no error handler', says: 'One send takes the whole list, and nothing catches an error for a single address.' },
+        { id: 'list', title: 'Subscriber list query', relevant: false, text: 'Rows for store group 7: 1,200\nEmpty addresses: 0\nQuery time: 0.3 s', says: 'The list is read fine and every row has an address.' },
+        { id: 'smtp', title: 'Relay availability', relevant: false, text: 'Relay up, login accepted\nTLS 1.2\nAnswer time: 90 ms', says: 'The relay works and answers fast. It only refuses this message.' },
+        { id: 'html', title: 'The offer HTML', relevant: false, text: 'offerHtml: 38 KB\nRenders in 3 mail apps\nNo broken links', says: 'The content is fine and not too big.' },
+      ],
+      edit: {
+        hints: [
+          'One message for 1,200 people fails as a whole. What would make a bad address fail only for itself?',
+          'Send one mail per subscriber inside a For Each. Wrap the send in a Try with an error handler for EMAIL errors, and mark the subscriber as bounced.',
+          'foreach collection="#[payload]" and try; the to-address becomes payload.email. The handler is on-error-continue for EMAIL:SEND and EMAIL:CONNECTIVITY, it logs and updates SUBSCRIBERS SET bounced = Y. Close try and foreach.',
+        ],
+        template: `[[loop|<ee:transform> <ee:set-payload>%dw 2.0 output application/java --- payload map (s) -> s.email</ee:set-payload> </ee:transform>]]
+<email:send config-ref="Mail_SMTP" fromAddress="offers@brightmart.example.com"
+    subject="This week at Brightmart">
+  <email:to-addresses>
+    <email:to-address value="#[payload[[em|]]]"/>
+  </email:to-addresses>
+  <email:body contentType="text/html; charset=UTF-8">
+    <email:content>#[vars.offerHtml]</email:content>
+  </email:body>
+</email:send>
+[[eh|]]
+[[end|]]`,
+        pass: {
+          loop: `<foreach collection="#[payload]"> <try>`,
+          em: '.email',
+          eh: `<error-handler> <on-error-continue type="EMAIL:SEND, EMAIL:CONNECTIVITY"> <logger level="WARN" message="#['Offer not sent to ' ++ payload.email ++ ': ' ++ error.description]"/> <db:update config-ref="Offers_DB"> <db:sql>UPDATE SUBSCRIBERS SET bounced = 'Y' WHERE id = :id</db:sql> <db:input-parameters>#[{ id: payload.id }]</db:input-parameters> </db:update> </on-error-continue> </error-handler>`,
+          end: `</try> </foreach>`,
+        },
+        fields: {
+          loop: { accept: all(/<foreach\b[^>]*collection\s*=\s*["']#\[payload\]["']/, /<try\s*>/, no(/<ee:transform/)), note: 'The list is still sent as one message. Use a For Each with a Try, and no list of addresses.' },
+          em: { accept: (v) => /^\.\s*email$/.test(v), note: 'Inside the loop the address is the email of the current subscriber, not the whole payload.' },
+          eh: { accept: all(/<error-handler>/, /<on-error-continue\b[^>]*type\s*=\s*["'][^"']*EMAIL:/, /bounced/i, /<\/error-handler>/, no(/type\s*=\s*["']ANY["']/)), note: 'A failed mail is not handled for its own subscriber, or the subscriber is not marked as bounced.' },
+          end: { accept: (v) => /^<\/try>\s*<\/foreach>$/.test(v), note: 'The Try and the For Each are not closed after the handler.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'offer-mailFlow: EMAIL:SEND 550 5.1.1 User unknown, mail rejected for all 1200 recipients'],
+          ['WARN', 'Marketing: the offer reached 0 of 1200 customers'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Take the rejected address off the list by hand and run the flow again', ok: true, note: 'The other 1199 customers get the offer. The next closed address stops the whole send in the same way, and 11 addresses bounced last month.', log: [['INFO', 'Marketing: j.lee@old-mail.example.com removed from the list'], ['INFO', 'offer-mailFlow: offer mailed to 1199 customers']] },
@@ -2240,6 +2950,57 @@ payload map (s) -> s.email</ee:set-payload>
   </file:write>
 </foreach>` },
     ],
+    guide: {
+      plain: {
+        happened: 'Buyers cannot find price lists that the log says were saved. The shared folder has one file price-list.csv, not one per supplier.',
+        why: 'Most suppliers name the file price-list.csv. The flow writes it under that name with the default mode, which replaces a file that is already there.',
+        goal: 'Change the file so each mail gets its own folder, and a write never replaces another file.',
+      },
+      terms: [
+        ['Overwrite', 'Writing a file over an existing file of the same name. The old content is gone.'],
+        ['Message-ID', 'A unique id that every mail carries in its header. Two mails never share one.'],
+        ['CREATE_NEW', 'A write mode that fails if the path already exists, instead of replacing the file.'],
+        ['Path', 'The full name of a file with its folders, such as prices/folder/price-list.csv.'],
+        ['Attachment', 'A file that travels inside a mail. The sender chooses its name.'],
+      ],
+      tools: [
+        { id: 'folder', title: 'The shared folder at 09:00', relevant: true, text: 'prices/price-list.csv    48 KB    08:12\nprices/   1 file in all\nMails with price-list.csv between 08:00 and 09:00: 31', says: '31 mails with the same file name left a single file, the last one.' },
+        { id: 'log', title: 'Log of the flow', relevant: true, text: 'prices/price-list.csv written, 31 KB, 08:10\nprices/price-list.csv written, 48 KB, 08:12\nNo error, write mode: default OVERWRITE', says: 'Both writes reported success. The second one replaced the first.' },
+        { id: 'xml', title: 'The write in price-mail.xml', relevant: true, text: 'foreach  over the attachments\n  file:write  path = prices/ + attachment name\n  no mode, no folder for the mail', says: 'The path is built from the name the sender chose, so two mails with the same name share a path.' },
+        { id: 'space', title: 'File share space', relevant: false, text: 'Free space: 640 GB\nWrite errors today: 0', says: 'The share has room. Files are not lost for lack of space.' },
+        { id: 'mailbox', title: 'Mailbox PRICES', relevant: false, text: 'Mails read between 08:00 and 09:00: 31\nAll moved to Processed\nNo read errors', says: 'The mails were read once each. The loss happens when the files are written.' },
+        { id: 'perm', title: 'Share permissions of the service account', relevant: false, text: 'Read, write, create folders: allowed', says: 'The account may write and create folders. Access is not the problem.' },
+      ],
+      edit: {
+        hints: [
+          'The file name comes from the sender, so it can repeat. What do two different mails never share?',
+          'Build a key from the Message-ID and use it as a folder in the path. Set the write mode so an existing file is never replaced, and let the write create the folder.',
+          'Variable mailKey from the Message-ID. Path: prices/ + vars.mailKey + / + the cleaned name. Then mode="CREATE_NEW" createParentDirectories="true".',
+        ],
+        template: `[[key|]]
+<foreach collection="#[payload.attachments pluck $$]">
+  <file:write config-ref="Prices_File"
+      path="#['prices/' ++ [[pth|payload]]]"[[mode|>]]
+    <file:content>#[vars.mailAttachments[payload]]</file:content>
+  </file:write>
+</foreach>`,
+        pass: {
+          key: `<set-variable variableName="mailKey" value="#[(attributes.headers.'Message-ID' default uuid()) replace /[^A-Za-z0-9]/ with '_']"/>`,
+          pth: `vars.mailKey ++ '/' ++ (payload replace /[^A-Za-z0-9._-]/ with '_')`,
+          mode: ` mode="CREATE_NEW" createParentDirectories="true">`,
+        },
+        fields: {
+          key: { accept: all(/<set-variable\b/, /variableName\s*=\s*["']mailKey["']/, /Message-ID/), note: 'There is no key that is different for every mail. The Message-ID is.' },
+          pth: { accept: all(/vars\.mailKey/, /payload/), note: 'The path still has no part that is different for every mail, so two mails can share it.' },
+          mode: { accept: all(/mode\s*=\s*["']CREATE_NEW["']/, /createParentDirectories\s*=\s*["']true["']/, /^[^>]*>$/), note: 'The write can still replace a file, or it cannot create the new folder. CREATE_NEW refuses an existing path, and the parent folders must be created.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'price-mailFlow: prices/price-list.csv written 7 times in 60 seconds'],
+          ['WARN', 'Buyers: price lists are still missing, the log says they were written'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Read the mails of the morning again from the Processed folder and save each file in a folder with the supplier name by hand', ok: true, note: 'The 31 price lists are back and the buyers can work. The flow still saves each file under the name from the supplier, so the next two mails with the same name overwrite each other.', log: [['INFO', 'Ops: 31 attachments saved by hand to prices/by-supplier/'], ['INFO', 'Buyers: price lists found']] },

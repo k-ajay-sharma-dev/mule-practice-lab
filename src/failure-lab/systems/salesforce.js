@@ -59,6 +59,65 @@ export default [
       { title: 'The loop in accounts-sync.xml', text: '<foreach collection="#[payload]">\n  <salesforce:upsert config-ref="Salesforce_Config"\n      objectType="Account" externalIdFieldName="ERP_Account_Id__c">\n    <salesforce:records>#[[payload]]</salesforce:records>\n  </salesforce:upsert>\n</foreach>' },
       { title: 'The connection in global.xml', text: BASIC },
     ],
+    guide: {
+      plain: {
+        happened: 'The account sync used up the daily Salesforce API limit, and every call fails now, also the calls of the web store.',
+        why: 'The flow sends one call for each account. A new price list changed 60,000 accounts, so it needed 60,000 calls. The limit of 100,000 calls a day is shared by every integration of the org.',
+        goal: 'Find where the calls come from, then change the file so the accounts go to Salesforce as one bulk job.',
+      },
+      terms: [
+        ['API request limit', 'The number of calls an org may make in 24 hours. All integrations of the org share it.'],
+        ['Upsert', 'Create the record if it is new, update it if it exists. The external id tells which one it is.'],
+        ['External id', 'A field that holds the id of the record in the other system. Here it is ERP_Account_Id__c.'],
+        ['Bulk API v2', 'A Salesforce interface that takes a whole CSV file as one job and works through it in the background.'],
+        ['For Each', 'A Mule loop. Here it runs the Salesforce operation once for every account.'],
+      ],
+      tools: [
+        { id: 'usage', title: 'Salesforce Setup: Company Information', relevant: true, text: 'API Requests, Last 24 Hours: 100,412 (max 100,000)\nTop client: accounts-sfdc-sync, 81,300 requests\nNext client: webstore-orders-api, 9,100 requests', says: 'One client used most of the calls. It is our sync, not the web store.' },
+        { id: 'xml', title: 'The flow file accounts-sync.xml', relevant: true, text: 'foreach collection="#[payload]"\n  salesforce:upsert, 1 record in each call\n  objectType="Account", externalIdFieldName="ERP_Account_Id__c"', says: 'The upsert sits inside the loop, so every account is one call. 60,000 accounts are 60,000 calls.' },
+        { id: 'log', title: 'Application log: accounts-sfdc-sync', relevant: true, text: 'accounts-syncFlow: 60000 changed accounts found in ERP\nSalesforce_Config: API usage 98000 of 100000 in the last 24 hours\nSALESFORCE:LIMIT_EXCEEDED REQUEST_LIMIT_EXCEEDED', says: 'The size of the change is 60,000 accounts, and the usage warning came before the failure.' },
+        { id: 'rm', title: 'Runtime Manager: accounts-sfdc-sync', relevant: false, text: 'Status: Running\nHeap 38%, CPU 15%\nRestarts tonight: 0', says: 'The app is healthy. It is not short of memory or CPU.' },
+        { id: 'conn', title: 'The connection in global.xml', relevant: false, text: 'salesforce:basic-connection\n  username, password and securityToken from secure properties\nLogin errors tonight: 0', says: 'The login works. The error is about the number of calls, not about access.' },
+        { id: 'perm', title: 'Salesforce: permissions of the integration user', relevant: false, text: 'Permission set: Mule Accounts Integration\nAccount: Create, Edit\nAPI Enabled: yes', says: 'The user may write accounts. The error says limit, not access denied.' },
+      ],
+      edit: {
+        hints: [
+          'Count the calls. One call for each account times 60,000 accounts is the whole daily limit. Ask what would send all accounts in a few calls.',
+          'Take out the loop, the single record upsert and its records line. Send a CSV of all accounts to a Bulk API v2 job. The CSV is built by a Transform Message before the job.',
+          'First box: a transform with output application/csv. Then the operation create-job-bulk-api-v2, the attribute operation="upsert", and the end of the tag as lineEnding="LF" columnDelimiter="COMMA"/>. The last box is a logger.',
+        ],
+        template: `[[fe|<foreach collection="#[payload]">]]
+  <salesforce:[[op|upsert]] config-ref="Salesforce_Config"
+      objectType="Account" [[opn|]]
+      [[end|externalIdFieldName="ERP_Account_Id__c">]]
+    [[rec|<salesforce:records>#[ [payload] ]</salesforce:records>]]
+  [[cl|</salesforce:upsert>]]
+[[fc|</foreach>]]`,
+        pass: {
+          fe: `<ee:transform doc:name="Accounts to CSV"> <ee:message> <ee:set-payload><![CDATA[%dw 2.0 output application/csv --- payload map { ERP_Account_Id__c: $.accountNo, Name: $.name, Price_List__c: $.priceList }]]></ee:set-payload> </ee:message> </ee:transform>`,
+          op: 'create-job-bulk-api-v2',
+          opn: 'operation="upsert"',
+          end: 'externalIdFieldName="ERP_Account_Id__c" lineEnding="LF" columnDelimiter="COMMA"/>',
+          rec: ' ',
+          cl: ' ',
+          fc: `<logger level="INFO" message="#['bulk job ' ++ payload.id ++ ' created']"/>`,
+        },
+        fields: {
+          fe: { accept: (v) => /<ee:transform/.test(v) && /application\/csv/.test(v) && /payload\s+map/.test(v) && !/<foreach/.test(v), note: 'The loop is still there. Replace it with a Transform Message that turns the whole list into one CSV (output application/csv).' },
+          op: { accept: (v) => /^create-job-bulk-api-v2$/.test(v), note: 'This operation sends one record a call. Use the Bulk API v2 job operation: create-job-bulk-api-v2.' },
+          opn: { accept: (v) => /operation\s*=\s*["']upsert["']/.test(v), note: 'A bulk job needs to know what to do with the rows. Add operation="upsert".' },
+          end: { accept: (v) => /externalIdFieldName\s*=\s*["']ERP_Account_Id__c["']/.test(v) && /lineEnding\s*=\s*["']LF["']/.test(v) && /columnDelimiter\s*=\s*["']COMMA["']/.test(v) && /\/>$/.test(v), note: 'Keep the external id, add lineEnding="LF" and columnDelimiter="COMMA", and close the tag with />.' },
+          rec: { accept: (v) => v === '', note: 'The records line belongs to the single record upsert. A bulk job reads the CSV, so this line has to go.' },
+          cl: { accept: (v) => v === '', note: 'The closing tag of the upsert has no opening tag any more. Remove it.' },
+          fc: { accept: (v) => /^<logger\b/.test(v) && /bulk job/.test(v) && !/<\/foreach>/.test(v), note: 'The loop is gone, so its closing tag must go too. Put a logger there that writes the bulk job id.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'accounts-syncFlow: 72000 changed accounts found in ERP (new price list)'],
+          ['ERROR', 'accounts-syncFlow: REQUEST_LIMIT_EXCEEDED on account PW-{n}, the flow still sends one call per account'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Ask Salesforce support for a temporary API limit increase for the next 48 hours', ok: true, note: 'The calls go through again and the web store recovers. The flow still spends one call per account, and the increase ends in two days.', log: [['INFO', 'Salesforce support: temporary limit 200000 requests per 24 hours, ends in 48 hours'], ['INFO', 'accounts-syncFlow: calls accepted again']] },
@@ -75,7 +134,7 @@ export default [
       before: `<foreach collection="#[payload]">
   <salesforce:upsert config-ref="Salesforce_Config"
       objectType="Account" externalIdFieldName="ERP_Account_Id__c">
-    <salesforce:records>#[[payload]]</salesforce:records>
+    <salesforce:records>#[ [payload] ]</salesforce:records>
   </salesforce:upsert>
 </foreach>`,
       options: [
@@ -238,6 +297,73 @@ payload map {
       { title: 'Salesforce: failed rows by parent', text: 'UNABLE_TO_LOCK_ROW  4,800 rows\n  Bayline Carriers   3,010\n  Brightmart  1,190\n  other              600' },
       { title: 'The chunking in contacts-load.xml', text: '%dw 2.0\noutput application/java\nimport divideBy from dw::core::Arrays\n---\n(payload orderBy $.contactId) divideBy 200' },
     ],
+    guide: {
+      plain: {
+        happened: 'The nightly load of contacts into Salesforce fails for about 1 contact in 6.',
+        why: 'Saving a contact locks its parent account for a moment. Eight threads load chunks at the same time, and a big account such as Bayline Carriers has contacts in many chunks, so the threads wait for each other until Salesforce gives up.',
+        goal: 'Find why many threads lock the same account, then change the file so one thread owns one account.',
+      },
+      terms: [
+        ['Row lock', 'Salesforce keeps a record closed to other writers while one save is running on it.'],
+        ['Parent account', 'The account a contact belongs to. Saving a contact locks this account.'],
+        ['Parallel For Each', 'A Mule loop that runs several chunks at the same time on separate threads.'],
+        ['Chunk', 'One piece of the list. Here a chunk holds 200 contacts, which is one Salesforce call.'],
+        ['groupBy', 'A DataWeave function that puts the records with the same value into one group.'],
+      ],
+      tools: [
+        { id: 'failed', title: 'Salesforce: failed rows by parent account', relevant: true, text: 'Error code: UNABLE_TO_LOCK_ROW, 4,800 rows\nParent Bayline Carriers   3,010 rows\nParent Brightmart         1,190 rows\nAll other parents           600 rows', says: 'Most failures sit under two parents. The problem follows the account, not the single contact.' },
+        { id: 'file', title: 'The contact load file: rows per account', relevant: true, text: 'Account                 Contacts\nBayline Carriers           3,014\nBrightmart                 1,220\nBrightmart Depot             640\nAll other accounts    under 40 each', says: 'A few accounts own thousands of contacts. Those contacts land in many chunks.' },
+        { id: 'xml', title: 'The flow file contacts-load.xml', relevant: true, text: 'ee:transform   orderBy $.contactId, divideBy 200\nparallel-foreach   maxConcurrency="8"\nsalesforce:create   type="Contact", 200 a call', says: 'The list is cut by contact id, not by account. The contacts of one account are spread over many chunks, and 8 threads take those chunks together.' },
+        { id: 'rm', title: 'Runtime Manager: contacts-sfdc-load', relevant: false, text: 'Status: Running\nHeap 41%, CPU 22%\nRestarts tonight: 0', says: 'The app is healthy. It is not short of memory or CPU.' },
+        { id: 'limits', title: 'Salesforce Setup: API usage', relevant: false, text: 'API requests last 24 hours: 21,400 of 100,000\nDaily limit reached: no', says: 'The org is far from its limits. This is not a limit problem.' },
+        { id: 'perm', title: 'Salesforce: permissions of the integration user', relevant: false, text: 'Permission set: Mule Contacts Integration\nContact: Create, Edit\nAccount: Read\nLogin errors: 0', says: 'The user may create contacts. The errors say lock, not access denied.' },
+      ],
+      edit: {
+        hints: [
+          'Look at which parent the failed rows share. Then ask who decides which thread gets which contacts.',
+          'The list must be grouped by AccountId, and each thread must take one whole group. Inside a group the chunks of 200 run one after the other, so each thread needs a second loop.',
+          'Expression: valuesOf(payload groupBy $.AccountId) orderBy -(sizeOf($)). Added lines: a comment, then <foreach collection="#[payload]" batchSize="200"> and its closing tag </foreach>.',
+        ],
+        template: `<ee:transform doc:name="[[nm|Chunks of 200]]">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+[[imp|import divideBy from dw::core::Arrays]]
+---
+[[ex|(payload orderBy $.contactId) divideBy 200]]]]></ee:set-payload>
+  </ee:message>
+</ee:transform>
+<parallel-foreach collection="#[payload]" maxConcurrency="8">
+  [[cmt|]]
+  [[fe|]]
+  <salesforce:create config-ref="Salesforce_Config" type="Contact">
+    <salesforce:records>#[payload]</salesforce:records>
+  </salesforce:create>
+  [[fe2|]]
+</parallel-foreach>`,
+        pass: {
+          nm: 'Group by parent account',
+          imp: ' ',
+          ex: 'valuesOf(payload groupBy $.AccountId) orderBy -(sizeOf($))',
+          cmt: '<!-- one account per thread, its chunks run one after the other -->',
+          fe: '<foreach collection="#[payload]" batchSize="200">',
+          fe2: '</foreach>',
+        },
+        fields: {
+          nm: { accept: (v) => v !== '' && !/^Chunks of 200$/i.test(v), note: 'The step still has its old name. It no longer cuts chunks, so name it for what it does now.' },
+          imp: { accept: (v) => !/divideBy/.test(v), note: 'The import of divideBy is still there. The list is no longer cut with it, so the line has to go.' },
+          ex: { accept: (v) => /groupBy\s+\$\.AccountId/.test(v) && /(valuesOf|pluck)/.test(v) && !/divideBy/.test(v), note: 'The list must be grouped by AccountId so the contacts of one account stay together. Sorting alone still spreads them over many chunks.' },
+          cmt: { accept: (v) => /^<!--[\s\S]*-->$/.test(v), note: 'Add a comment that says one thread handles one account.' },
+          fe: { accept: (v) => /^<foreach\b/.test(v) && /collection\s*=\s*["']#\[payload\]["']/.test(v) && Number((v.match(/batchSize\s*=\s*["'](\d+)["']/) || [])[1]) >= 1 && Number((v.match(/batchSize\s*=\s*["'](\d+)["']/) || [])[1]) <= 200, note: 'Each thread needs an inner For Each over its account, with at most 200 contacts in one call.' },
+          fe2: { accept: (v) => /^<\/foreach>$/.test(v), note: 'The inner For Each is not closed.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'contacts-loadFlow: 31500 contacts read, 150 chunks of 200, 8 threads'],
+          ['ERROR', 'contacts-loadFlow: chunk 37, UNABLE_TO_LOCK_ROW on parent Account of Bayline Carriers, its contacts are still spread over many chunks'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Reload only the failed contacts with the parallel loop set to 1 thread', ok: true, note: 'One chunk at a time never fights for a lock, so the 4,800 failed contacts load. It is slow, and tomorrow night the load runs with 8 threads again.', log: [['INFO', 'contacts-loadFlow: reload of 4800 failed contacts started, maxConcurrency 1']] },
@@ -444,6 +570,58 @@ import divideBy from dw::core::Arrays
       { title: 'Salesforce debug log: AccountTrigger', text: 'AccountTrigger before insert: credit check callout 31,840 ms\nDML insert Account: success' },
       { title: 'The create in customers-sync.xml', text: '<until-successful maxRetries="3" millisBetweenRetries="2000">\n  <salesforce:create config-ref="Salesforce_Config" type="Account">\n    <salesforce:records>#[[payload]]</salesforce:records>\n  </salesforce:create>\n</until-successful>' },
     ],
+    guide: {
+      plain: {
+        happened: 'Sales finds two or three copies of the same new customer account in Salesforce.',
+        why: 'A slow trigger makes a save take about 32 seconds, but Mule waits only 30 seconds. Mule calls it a timeout and sends the create again, although Salesforce had saved the first one. A create always makes a new record.',
+        goal: 'Find why a retry makes a copy, then change the flow so sending the same customer twice cannot make a second account.',
+      },
+      terms: [
+        ['Timeout', 'Mule stopped waiting for an answer. The other side may still finish the work.'],
+        ['Idempotent', 'An action that gives the same result when it runs twice, such as an update by key.'],
+        ['Upsert', 'Update the record if the key exists, create it if it does not.'],
+        ['External ID', 'A field that holds the key of the other system, here the ERP customer number, so Salesforce can find the record by it.'],
+        ['Apex trigger', 'Code in Salesforce that runs when a record is saved. A slow one makes every save slow.'],
+      ],
+      tools: [
+        { id: 'accounts', title: 'Salesforce: account list, Name = Bayline Carriers Depot 4', relevant: true, text: '3 records found\nCreated 02:14:07, 02:14:38, 02:15:12\nCreated by: svc-mule (all three)\nCases and contacts on them: 0', says: 'Three accounts for one customer, about 30 seconds apart, all made by the integration user. The flow made the copies, not a person.' },
+        { id: 'debug', title: 'Salesforce debug log of one account save', relevant: true, text: 'AccountTrigger (before insert) started\n  credit check callout: 31,840 ms\nAccountTrigger finished\nDML insert Account: success', says: 'The save works, but it takes about 32 seconds, longer than the 30 second wait of the connector.' },
+        { id: 'xml', title: 'The flow file customers-sync.xml', relevant: true, text: 'until-successful   maxRetries="3", millisBetweenRetries="2000"\nsalesforce:create   type="Account"\nreadTimeout of Salesforce_Config: 30 seconds', says: 'A timeout starts a retry, and the retry is a plain create with no key to match on.' },
+        { id: 'mq', title: 'Anypoint MQ: customer-created queue', relevant: false, text: 'Messages in the queue: 0\nMessages in flight: 0\nDead letter queue: 0\nMessages published twice: 0', says: 'Each customer is published once. The copies are not made upstream.' },
+        { id: 'erp', title: 'ERP: customer table', relevant: false, text: 'New customers today: 212\nDuplicate customer numbers: 0\nCUSTOMER_NO is unique', says: 'The ERP has one row for each customer. The copies appear on the way to Salesforce.' },
+        { id: 'login', title: 'Salesforce Setup: the integration user', relevant: false, text: 'User svc-mule\nStatus: Active\nLast login: today 02:13\nLogin errors: 0', says: 'The login works. This is not an access problem.' },
+      ],
+      edit: {
+        hints: [
+          'The retry cannot tell that the first create worked. Ask which operation gives the same result when it is sent twice.',
+          'Replace create by an operation that matches on the ERP customer number, and name that field on the operation.',
+          'Operation upsert, with objectType="Account" and externalIdFieldName="ERP_Customer_Id__c". The closing tag must say upsert too, and a comment above can name the field.',
+        ],
+        template: `[[note|]]
+<until-successful maxRetries="3" millisBetweenRetries="2000">
+  <salesforce:[[op|create]] config-ref="Salesforce_Config" [[attrs|type="Account"]]>
+    <salesforce:records>#[[payload]]</salesforce:records>
+  </salesforce:[[cl|create]]>
+</until-successful>`,
+        pass: {
+          note: '<!-- ERP_Customer_Id__c: External ID, Unique, set by the transform -->',
+          op: 'upsert',
+          attrs: 'objectType="Account" externalIdFieldName="ERP_Customer_Id__c"',
+          cl: 'upsert',
+        },
+        fields: {
+          note: { accept: (v) => /^<!--[\s\S]*ERP_Customer_Id__c[\s\S]*-->$/.test(v), note: 'Add a comment that names the External ID field the upsert relies on.' },
+          op: { accept: (v) => /^upsert$/i.test(v), note: 'A create always makes a new record, so a retry still makes a copy.' },
+          attrs: { accept: (v) => /\bobjectType\s*=\s*["']Account["']/.test(v) && /\bexternalIdFieldName\s*=\s*["']ERP_Customer_Id__c["']/.test(v) && !/(^|\s)type\s*=/.test(v), note: 'The operation needs objectType and an externalIdFieldName that names ERP_Customer_Id__c, so Salesforce can find the account on a retry.' },
+          cl: { accept: (v) => /^upsert$/i.test(v), note: 'The closing tag must match the opening tag.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'customers-syncFlow: SALESFORCE:CONNECTIVITY Read timed out after 30000 ms, retry 1'],
+          ['ERROR', 'customers-syncFlow: a second Account was created for the same customer, the operation still creates'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Merge the duplicates in Salesforce and hold the queue until the admin makes the trigger faster', ok: true, note: 'Sales gets one account per customer again and no new copies are made while the queue is held. The flow still creates a new record on every retry, so the next slow save makes copies again.', log: [['INFO', 'Salesforce: 37 duplicate accounts merged'], ['INFO', 'customers-syncFlow: subscriber paused, 0 messages in flight']] },
@@ -627,6 +805,67 @@ import divideBy from dw::core::Arrays
       { title: 'Salesforce Recycle Bin, Accounts', text: '1,240 accounts deleted in the last 15 days\n1,118 of them by Merge Accounts' },
       { title: 'The query in accounts-extract.xml', text: '<salesforce:query config-ref="Salesforce_Config">\n  <salesforce:salesforce-query>SELECT Id, Name, ERP_Account_Id__c, SystemModstamp\n    FROM Account WHERE SystemModstamp > :lastRun</salesforce:salesforce-query>\n</salesforce:query>' },
     ],
+    guide: {
+      plain: {
+        happened: 'The warehouse shows 1,240 customers as active, but their accounts no longer exist in Salesforce.',
+        why: 'Sales deleted or merged these accounts. Salesforce moves a deleted record to the Recycle Bin, and a normal query never returns it, so the hourly extract never told the warehouse.',
+        goal: 'Find why deleted accounts never arrive, then change the query so they are read and marked inactive in the warehouse.',
+      },
+      terms: [
+        ['Recycle Bin', 'Where Salesforce keeps deleted records for 15 days. A normal query does not see them.'],
+        ['Merge', 'Sales combines two accounts into one. The losing account is deleted.'],
+        ['Query all', 'A Salesforce operation that also returns deleted records.'],
+        ['Watermark', 'The time of the last good run. The next run reads the changes after it.'],
+        ['IsDeleted', 'A Salesforce field that is true when the record is in the Recycle Bin.'],
+      ],
+      tools: [
+        { id: 'dw', title: 'Warehouse: active customers against Salesforce', relevant: true, text: 'Active customers in DW.CUSTOMER: 48,912\nAccounts in Salesforce: 47,672\nDifference: 1,240', says: 'The warehouse holds exactly 1,240 more active customers than Salesforce has accounts.' },
+        { id: 'bin', title: 'Salesforce Recycle Bin: Accounts', relevant: true, text: 'Deleted in the last 15 days: 1,240\nBy Merge Accounts: 1,118\nBy a user delete: 122', says: 'The missing accounts are the deleted ones, and most of them come from merges.' },
+        { id: 'xml', title: 'The query in accounts-extract.xml', relevant: true, text: 'salesforce:query (live records only)\nWHERE SystemModstamp > :lastRun\nSELECT list: Id, Name, ERP_Account_Id__c, SystemModstamp\nIsDeleted: not selected', says: 'The extract uses the normal query, which never returns deleted records. The mapping also has nothing to tell it that an account is gone.' },
+        { id: 'rm', title: 'Runtime Manager: accounts-sfdc-extract', relevant: false, text: 'Status: Running\nSchedule: every hour\nLast runs: 214 accounts changed, 0 errors', says: 'The app runs every hour without errors. It does not see the deleted rows.' },
+        { id: 'upsert', title: 'Database: upserts into DW.CUSTOMER', relevant: false, text: 'Upserts last hour: 214\nFailed: 0\nLocks waiting: 0', says: 'The warehouse accepts every row it gets. The deleted accounts are never sent.' },
+        { id: 'access', title: 'Salesforce Setup: the integration user', relevant: false, text: 'Profile: API only\nAccount: read on all fields\nLogin errors: 0', says: 'The user can read accounts. This is not an access problem.' },
+      ],
+      edit: {
+        hints: [
+          'The normal query only returns live records. Which operation also reads the Recycle Bin?',
+          'Use the operation that reads deleted records too, select IsDeleted, and add a mapping that turns IsDeleted into an inactive flag for the warehouse.',
+          'Operation query-all (open and closing tag), add IsDeleted to the SELECT, then a transform with is_active: if ($.IsDeleted as Boolean) "N" else "Y".',
+        ],
+        template: `<salesforce:[[op|query]] config-ref="Salesforce_Config">
+  <salesforce:salesforce-query>SELECT Id, Name, ERP_Account_Id__c, [[sel|]] SystemModstamp
+    FROM Account WHERE SystemModstamp > :lastRun</salesforce:salesforce-query>
+  <salesforce:parameters><![CDATA[#[{ lastRun: vars.lastRun }]]]></salesforce:parameters>
+</salesforce:[[cl|query]]>
+[[tr|]]
+[[mp|]]
+[[ia|]]
+[[cz|]]`,
+        pass: {
+          op: 'query-all',
+          cl: 'query-all',
+          sel: 'IsDeleted,',
+          tr: '<ee:transform doc:name="Account to DW.CUSTOMER"> <ee:message> <ee:set-payload><![CDATA[%dw 2.0 output application/java ---',
+          mp: 'payload map { sfdc_id: $.Id, name: $.Name, erp_account_id: $.ERP_Account_Id__c,',
+          ia: 'is_active: if ($.IsDeleted as Boolean) "N" else "Y"',
+          cz: '}]]></ee:set-payload> </ee:message> </ee:transform>',
+        },
+        fields: {
+          op: { accept: (v) => /^query-all$/i.test(v), note: 'The normal query never returns deleted records. Use the operation that also reads the Recycle Bin.' },
+          cl: { accept: (v) => /^query-all$/i.test(v), note: 'The closing tag must match the opening tag.' },
+          sel: { accept: (v) => /IsDeleted/.test(v), note: 'The query must select IsDeleted, or the mapping cannot tell which accounts were deleted.' },
+          tr: { accept: (v) => /<ee:transform/.test(v) && /CDATA/.test(v), note: 'A transform step is needed after the query to turn the accounts into warehouse rows.' },
+          mp: { accept: (v) => /payload\s+map\s*\{/.test(v), note: 'The mapping must go over every account in the payload.' },
+          ia: { accept: (v) => /is_active\s*:/.test(v) && /IsDeleted/.test(v) && /["']N["']/.test(v) && /["']Y["']/.test(v), note: 'A deleted account must become is_active N and a live one Y.' },
+          cz: { accept: (v) => /^\}\s*\]\]>\s*<\/ee:set-payload>\s*<\/ee:message>\s*<\/ee:transform>$/.test(v), note: 'The mapping and the XML tags of the transform are not closed.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'accounts-extractFlow: 214 accounts changed since 01:00, upserted into DW.CUSTOMER'],
+          ['WARN', 'Finance: 1240 customers in DW.CUSTOMER still have no matching Account in Salesforce'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Export the deleted account ids from the Recycle Bin and mark them inactive in the warehouse', ok: true, note: 'The 1,240 ghosts are cleaned and finance reports are right again. Every merge from now on makes a new ghost, because the hourly extract still cannot see deletes.', log: [['INFO', 'Recycle Bin export: 1240 Account ids'], ['INFO', 'DW: UPDATE DW.CUSTOMER SET is_active = \'N\' for the exported ids started']] },
@@ -799,6 +1038,67 @@ payload map {
       { title: 'Salesforce Setup: Connected App "Mule Cases Sync"', text: 'Permitted Users: Admin approved users are pre-authorized\nPermission set: Mule Cases Integration (assigned: d.moreau)\nCertificate: mule-jwt.crt, valid until 2027-08-01' },
       { title: 'The connection in global.xml', text: '<salesforce:jwt-connection\n    consumerKey="${sfdc.consumerKey}"\n    principal="d.moreau@example-bayline.com" ... />' },
     ],
+    guide: {
+      plain: {
+        happened: 'Every call to Salesforce fails since Monday morning, and 310 support cases are waiting in the ticket tool.',
+        why: 'The app logs in as one named person, and that person left the company. The access review turned his user off, so Salesforce refuses every login of the app.',
+        goal: 'Find whose user the app logs in as, then change the connection so it uses an integration user, with the values read from properties.',
+      },
+      terms: [
+        ['JWT bearer flow', 'A login where the app proves who it is with a signed token and a certificate, with no password.'],
+        ['Principal', 'The Salesforce user the app logs in as.'],
+        ['Connected app', 'The Salesforce setting that lets an outside app log in and says which users may.'],
+        ['Integration user', 'A Salesforce user made for an app. It belongs to no person, so nobody can leave it behind.'],
+        ['invalid_grant', 'The answer of Salesforce when it refuses a login. Here the user is inactive.'],
+      ],
+      tools: [
+        { id: 'login', title: 'Salesforce Setup: Login History of d.moreau', relevant: true, text: '06:00:14  OAuth JWT Bearer  Failed: user is inactive\n06:00:44  OAuth JWT Bearer  Failed: user is inactive\nSince 06:00: every try fails the same way', says: 'The app asks for a token as d.moreau, and Salesforce refuses because that user is inactive.' },
+        { id: 'connapp', title: 'Salesforce Setup: connected app Mule Cases Sync', relevant: true, text: 'Permitted Users: Admin approved users are pre-authorized\nPermission set Mule Cases Integration, assigned to: d.moreau\nCertificate: mule-jwt.crt', says: 'Only the user who holds the permission set is approved. The approval hangs on one person.' },
+        { id: 'xml', title: 'The connection in global.xml', relevant: true, text: 'salesforce:jwt-connection\n  consumerKey = a property\n  principal = d.moreau@example-bayline.com (typed in the file)\n  keyStore, alias and endpoints typed in the file', says: 'The principal is a named person, typed into the XML. The other values are typed there too.' },
+        { id: 'cert', title: 'Keystore and certificate', relevant: false, text: 'mule-jwt.crt valid until 2027-08-01\nAlias mule-jwt found in jwt/mule-jwt.jks\nSignature check: ok', says: 'The certificate is valid and in place. The signing is fine.' },
+        { id: 'net', title: 'Network to login.salesforce.com', relevant: false, text: 'DNS: ok\nTLS handshake: ok\nResponse time: 180 ms', says: 'The app reaches Salesforce. Only the login is refused.' },
+        { id: 'rm', title: 'Runtime Manager: cases-sfdc-sync', relevant: false, text: 'Status: Running\nHeap 38%, CPU 9%\nCases waiting in the ticket tool: 310', says: 'The app is healthy. It waits for a token it cannot get.' },
+      ],
+      edit: {
+        hints: [
+          'Two problems: the principal is a person, and several values are typed into the XML. Both belong in the properties of each environment.',
+          'Write the property file as a comment above, with the integration user as principal. Then replace each typed value in the connection by a placeholder.',
+          'Placeholders: ${sfdc.jwt.keyStore}, ${sfdc.jwt.alias}, ${sfdc.jwt.principal}, ${sfdc.tokenEndpoint}, ${sfdc.audienceUrl}. The principal in the comment is "svc-mule-cases@example-bayline.com".',
+        ],
+        template: `[[cfg|]]
+<salesforce:sfdc-config name="Salesforce_Config">
+  <salesforce:jwt-connection
+      consumerKey="\${sfdc.consumerKey}"
+      keyStore="[[ks|jwt/mule-jwt.jks]]"
+      storePassword="\${secure::sfdc.storePassword}"
+      certificateAlias="[[al|mule-jwt]]"
+      principal="[[pr|d.moreau@example-bayline.com]]"
+      tokenEndpoint="[[te|https://login.salesforce.com/services/oauth2/token]]"
+      audienceUrl="[[au|https://login.salesforce.com]]"/>
+</salesforce:sfdc-config>`,
+        pass: {
+          cfg: '<!-- config/prod.yaml sfdc: jwt: principal: "svc-mule-cases@example-bayline.com" keyStore: "jwt/mule-jwt.jks" alias: "mule-jwt" tokenEndpoint: "https://login.salesforce.com/services/oauth2/token" audienceUrl: "https://login.salesforce.com" -->',
+          ks: '${sfdc.jwt.keyStore}',
+          al: '${sfdc.jwt.alias}',
+          pr: '${sfdc.jwt.principal}',
+          te: '${sfdc.tokenEndpoint}',
+          au: '${sfdc.audienceUrl}',
+        },
+        fields: {
+          cfg: { accept: (v) => /^<!--[\s\S]*principal[\s\S]*svc-mule-cases[\s\S]*-->$/.test(v), note: 'Show the property file in a comment, with the integration user svc-mule-cases as the principal.' },
+          ks: { accept: (v) => /^\$\{sfdc\.jwt\.keyStore\}$/.test(v), note: 'The keystore path is still typed into the XML. Read it from the property sfdc.jwt.keyStore.' },
+          al: { accept: (v) => /^\$\{sfdc\.jwt\.alias\}$/.test(v), note: 'The certificate alias is still typed into the XML. Read it from the property sfdc.jwt.alias.' },
+          pr: { accept: (v) => /^\$\{sfdc\.jwt\.principal\}$/.test(v), note: 'The principal is still a named person in the XML. Read it from the property sfdc.jwt.principal.' },
+          te: { accept: (v) => /^\$\{sfdc\.tokenEndpoint\}$/.test(v), note: 'The token endpoint is still typed into the XML, so sandbox and production share it. Read it from sfdc.tokenEndpoint.' },
+          au: { accept: (v) => /^\$\{sfdc\.audienceUrl\}$/.test(v), note: 'The audience is still typed into the XML. Read it from the property sfdc.audienceUrl.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'Salesforce_Config: token request refused: invalid_grant: user is not admin approved to access this app'],
+          ['ERROR', 'cases-syncFlow: 500 returned to the ticket tool, the connection still uses a person as principal'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Ask the Salesforce admin to reactivate the user for 48 hours while the change is made', ok: true, note: 'Token requests work again and the ticket tool resends the waiting cases. Security allows it for two days only, and a person\'s user is no place for an integration.', log: [['INFO', 'Salesforce: user d.moreau reactivated until Wednesday 18:00'], ['INFO', 'Salesforce_Config: JWT token issued']] },
@@ -1004,6 +1304,60 @@ sfdc:
       { title: 'Salesforce API response for batch 12', text: '[{"success":false,"errors":[{"statusCode":"DUPLICATE_EXTERNAL_ID","message":"Duplicate external id specified: A-10442","fields":["ERP_Account_Id__c"]}]}]' },
       { title: 'The transform in accounts-upsert.xml', text: '%dw 2.0\noutput application/java\n---\npayload map {\n  ERP_Account_Id__c: $.accountNo,\n  Credit_Limit__c: $.creditLimit,\n  Payment_Terms__c: $.paymentTerms\n}' },
     ],
+    guide: {
+      plain: {
+        happened: 'The account upsert fails for whole batches of 200 accounts, and 6,200 accounts were not updated.',
+        why: 'The ERP writes one row for every edit, so an account edited three times has three rows. When two rows of the same account land in one batch, Salesforce cannot tell which one should win and refuses the whole batch.',
+        goal: 'Find the account number that is in the batch twice, then change the transform so each account appears once, with its latest change.',
+      },
+      terms: [
+        ['External ID', 'A field that holds the key of the other system. Salesforce matches records on it during an upsert.'],
+        ['Upsert', 'Update the record if the key exists, create it if it does not.'],
+        ['Batch', 'A group of rows sent in one call. Here 200 rows.'],
+        ['distinctBy', 'A DataWeave function that keeps the first row for each different value of a key.'],
+        ['orderBy', 'A DataWeave function that sorts a list. A minus sign in front of the key sorts it from high to low.'],
+      ],
+      tools: [
+        { id: 'erp', title: 'ERP: change rows of account A-10442', relevant: true, text: 'Account   Time      Change\nA-10442   08:02:11  credit_limit 5000\nA-10442   08:02:40  credit_limit 7500\nA-10442   08:03:05  payment_terms NET45\nRows for this account today: 3', says: 'One account has three change rows. Each edit made its own row.' },
+        { id: 'resp', title: 'Salesforce API response for batch 12', relevant: true, text: 'success: false on every row of the batch\nstatusCode: DUPLICATE_EXTERNAL_ID\nmessage: Duplicate external id specified: A-10442\nfield: ERP_Account_Id__c', says: 'Salesforce refuses the whole batch and names the account number that is in it twice.' },
+        { id: 'xml', title: 'The transform in accounts-upsert.xml', relevant: true, text: 'payload map { ERP_Account_Id__c, Credit_Limit__c, Payment_Terms__c }\nNo orderBy and no distinctBy\nforeach batchSize 200 follows the transform', says: 'One output row for each change row. Nothing removes a repeated account number before the batches are cut.' },
+        { id: 'rm', title: 'Runtime Manager: accounts-sfdc-upsert', relevant: false, text: 'Status: Running\nHeap 44%, CPU 18%\nLast run: 35 batches sent, 31 refused', says: 'The app is healthy and does what the XML tells it to do.' },
+        { id: 'limits', title: 'Salesforce Setup: API usage', relevant: false, text: 'API requests last 24 hours: 9,300 of 100,000\nLong running requests: 0', says: 'The org is far from its limits.' },
+        { id: 'field', title: 'Salesforce: field ERP_Account_Id__c', relevant: false, text: 'Type: Text(20)\nExternal ID: yes\nUnique: yes', says: 'The field is set up the right way for an upsert. Leave it as it is.' },
+      ],
+      edit: {
+        hints: [
+          'The same account number is in one batch twice. Think about what happens to the list before it is cut into batches.',
+          'Sort the rows so the newest change of each account comes first, then keep one row for each account number.',
+          'Use (payload orderBy -($.changedAt as DateTime)) distinctBy $.accountNo, then the map that follows.',
+        ],
+        template: `<ee:transform doc:name="[[nm|Change rows to Accounts]]">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+[[ex|payload]] map {
+  ERP_Account_Id__c: $.accountNo,
+  Credit_Limit__c: $.creditLimit,
+  Payment_Terms__c: $.paymentTerms
+}]]></ee:set-payload>
+  </ee:message>
+</ee:transform>`,
+        pass: {
+          nm: 'Latest change per account',
+          ex: '(payload orderBy -($.changedAt as DateTime)) distinctBy $.accountNo',
+        },
+        fields: {
+          nm: { accept: (v) => v !== '' && !/^Change rows to Accounts$/i.test(v), note: 'The step still has its old name. Name it for what it does now.' },
+          ex: { accept: (v) => /distinctBy\s+\$\.accountNo/.test(v) && /orderBy\s+-\s*\(?\s*\$\.changedAt/.test(v), note: 'The list must be sorted so the newest change comes first, and then reduced to one row for each account number.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'accounts-upsertFlow: 6910 change rows read, 35 batches of 200'],
+          ['ERROR', 'accounts-upsertFlow: batch 12 failed: DUPLICATE_EXTERNAL_ID: Duplicate external id specified: A-10442'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Run the batches again with a batch size of 1 for the failed accounts', ok: true, note: 'One account per call cannot hold the same id twice, so the 6,200 accounts load. The calls are slow and the order of the rows decides which edit wins. Tomorrow the flow runs with 200 again.', log: [['INFO', 'accounts-upsertFlow (manual run): 6200 accounts, batchSize 1']] },
@@ -1200,6 +1554,66 @@ output application/java
       { title: 'Payload after salesforce:create (debug)', text: '{ "items": [\n  { "id": "00Q5e00000A1", "successful": true, "errors": [] },\n  { "id": null, "successful": false, "errors": [{ "statusCode": "REQUIRED_FIELD_MISSING", "message": "Required fields are missing: [LastName]" }] },\n  ... ] }' },
       { title: 'The end of leads-load.xml', text: '<salesforce:create config-ref="Salesforce_Config" type="Lead">\n  <salesforce:records>#[payload]</salesforce:records>\n</salesforce:create>\n<logger level="INFO" message="#[sizeOf(vars.leads) ++ \' leads created\']"/>' },
     ],
+    guide: {
+      plain: {
+        happened: 'The log says 500 leads were created in every run, but marketing counts only about 410.',
+        why: 'The create call does not fail when single rows are refused. It returns one result for each row, and the flow never reads that list, so about 90 sign-ups a day are lost without an error.',
+        goal: 'Find the result list the flow ignores, then change the file so refused rows are read, counted in the log and sent to a rejects queue.',
+      },
+      terms: [
+        ['SaveResult', 'The list Salesforce returns after a create: one entry for each row, with successful true or false and the errors.'],
+        ['Lead', 'A Salesforce record for a possible customer. Here a web store sign-up.'],
+        ['Rejects queue', 'A queue where rows that could not be saved are parked with their error, so a person can fix them.'],
+        ['zip', 'A DataWeave function that pairs the items of two lists by their position.'],
+        ['Silent failure', 'The call ends as a success, but part of the work failed.'],
+      ],
+      tools: [
+        { id: 'report', title: 'Salesforce: Lead report for today', relevant: true, text: 'Leads created today: 410\nWeb store sign-ups today: 500\nSign-ups with no Lead at all: 90', says: 'About 90 sign-ups a day never become leads.' },
+        { id: 'debug', title: 'Payload after the create (debug view)', relevant: true, text: 'items: 500 entries\n  successful true: 410\n  successful false: 90\n    REQUIRED_FIELD_MISSING (LastName): 62\n    INVALID_EMAIL_ADDRESS: 28', says: 'The refusals are in the result list. The call itself ended as a success.' },
+        { id: 'xml', title: 'The end of leads-load.xml', relevant: true, text: 'salesforce:create   type="Lead", records = payload\nlogger INFO   sizeOf(vars.leads) leads created\nNo step reads payload.items', says: 'The log counts the rows that were sent, not the rows that were saved. Nothing reads the result.' },
+        { id: 'mq', title: 'Anypoint MQ: signup-batches', relevant: false, text: 'Messages in the queue: 0\nMessages in flight: 0\nDead letter queue: 0', says: 'Every batch is taken from the queue. Nothing is stuck there.' },
+        { id: 'rm', title: 'Runtime Manager: leads-sfdc-load', relevant: false, text: 'Status: Running\nErrors in the last 3 weeks: 0\nHeap 36%', says: 'The app reports no errors. That does not prove that every row was saved.' },
+        { id: 'api', title: 'Salesforce Setup: API usage', relevant: false, text: 'API requests last 24 hours: 6,100 of 100,000\nLimit reached: no', says: 'No limit is reached.' },
+      ],
+      edit: {
+        hints: [
+          'The create returns a list with one result for each row sent. Ask who reads that list.',
+          'Pair the rows you sent with payload.items and keep the pairs where successful is false. Log the count and send those rows to signup-rejects.',
+          'Records: vars.leads. Filter: (vars.leads zip payload.items) filter (not $[1].successful). Logger level WARN with sizeOf(vars.refused), then a foreach over vars.refused that publishes to signup-rejects.',
+        ],
+        template: `<salesforce:create config-ref="Salesforce_Config" type="Lead">
+  <salesforce:records>#[[[rec|payload]]]</salesforce:records>
+</salesforce:create>
+[[t1|]]
+[[t2|]]
+[[t3|]]
+<logger level="[[lv|INFO]]" message="#[[[msg|sizeOf(vars.leads) ++ ' leads created']]]"/>
+[[tail|]]`,
+        pass: {
+          rec: 'vars.leads',
+          t1: '<ee:transform doc:name="Refused rows with their error"> <ee:message> <ee:set-variable variableName="refused"><![CDATA[%dw 2.0 output application/json ---',
+          t2: '(vars.leads zip payload.items) filter (not $[1].successful) map {',
+          t3: 'lead: $[0], statusCode: $[1].errors[0].statusCode, message: $[1].errors[0].message }]]></ee:set-variable> </ee:message> </ee:transform>',
+          lv: 'WARN',
+          msg: "sizeOf(vars.refused) ++ ' of ' ++ sizeOf(vars.leads) ++ ' rows refused'",
+          tail: '<foreach collection="#[vars.refused]"> <anypoint-mq:publish config-ref="Anypoint_MQ_Config" destination="signup-rejects"/> </foreach>',
+        },
+        fields: {
+          rec: { accept: (v) => /^vars\.leads$/.test(v), note: 'After the create, payload is the result list. The rows that were sent are kept in vars.leads, so use them.' },
+          t1: { accept: (v) => /<ee:transform/.test(v) && /CDATA/.test(v), note: 'A transform step is needed after the create to find the refused rows.' },
+          t2: { accept: (v) => /zip/.test(v) && /payload\.items/.test(v) && /successful/.test(v), note: 'Pair the rows with payload.items and keep the ones where successful is false.' },
+          t3: { accept: (v) => /statusCode/.test(v) && /message/.test(v) && /<\/ee:transform>/.test(v), note: 'Each refused row needs its status code and message, and the transform must be closed.' },
+          lv: { accept: (v) => /^(WARN|ERROR)$/i.test(v), note: 'Refused rows are a problem, so the log line is a warning, not information.' },
+          msg: { accept: (v) => /sizeOf\(\s*vars\.refused\s*\)/.test(v), note: 'The log must count the refused rows, not only the rows that were sent.' },
+          tail: { accept: (v) => /foreach/.test(v) && /vars\.refused/.test(v) && /anypoint-mq:publish/.test(v) && /signup-rejects/.test(v), note: 'The refused rows must be published one by one to signup-rejects.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'leads-loadFlow: 500 leads created'],
+          ['DEBUG', 'leads-loadFlow: SaveResult items, 87 successful false, still not read'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Compare the sign-ups with the leads and reload the missing ones after fixing their data by hand', ok: true, note: 'The 1,890 lost sign-ups are found and loaded, so marketing has its leads. The flow still ignores the result list, so the next bad row is lost the same way.', log: [['INFO', 'Reconcile: 1890 sign-ups with no Lead found, data corrected by support'], ['INFO', 'leads-loadFlow (manual reload): 1890 leads created']] },
@@ -1386,6 +1800,74 @@ output application/json
       { title: 'SELECT COUNT() FROM Order_Line__c', text: 'Year ago:   310,000\nLast week: 1,980,000\nToday:     2,100,000' },
       { title: 'The mapping in orders-extract.xml', text: '%dw 2.0\noutput application/java\n---\npayload map {\n  line_id: $.Id,\n  order_no: $.Order__r.Name,\n  qty: $.Quantity__c\n}' },
     ],
+    guide: {
+      plain: {
+        happened: 'The weekly order-history extract now crashes in the middle, and the report table is only partly filled.',
+        why: 'The transform turns the whole query result into one list in memory. With 300,000 rows that fitted. With 2.1 million rows it does not, so the app runs out of memory and restarts.',
+        goal: 'Find where the whole result is held in memory, then change the file so the rows are read as a stream and written 1000 at a time.',
+      },
+      terms: [
+        ['Heap', 'The memory the app can use. Here it is 512 MB.'],
+        ['OutOfMemoryError', 'The app needed more memory than it has, so it stopped.'],
+        ['Streaming', 'Reading rows piece by piece instead of all at once.'],
+        ['Batch', 'A small group of rows that one pass of a loop handles. Here 1000 rows.'],
+        ['Repeatable file store', 'A setting that keeps the rows already read on disk, so memory holds only a small part.'],
+      ],
+      tools: [
+        { id: 'mem', title: 'Runtime Manager: memory of orders-sfdc-extract', relevant: true, text: 'Worker 0.1 vCore, heap 512 MB\nHeap at 02:00: 31%\nHeap at 02:09: 88%\nHeap full at 02:11, worker restarted\nRestarts this week: 4', says: 'The memory rises during the run until it is full. This is a memory problem.' },
+        { id: 'count', title: 'Salesforce: record count of Order_Line__c', relevant: true, text: 'A year ago: 310,000\nLast week:  1,980,000\nToday:      2,100,000', says: 'The table grew about seven times. The app was built for the old size.' },
+        { id: 'xml', title: 'The flow file orders-extract.xml', relevant: true, text: 'salesforce:query   SELECT Id, Order__r.Name, Quantity__c\nee:transform   payload map over the whole result\ndb:bulk-insert   runs after the transform\nNo foreach and no iterable setting', says: 'The transform maps the whole result in one go, and only then does the insert start.' },
+        { id: 'db', title: 'Database: RPT.ORDER_LINE', relevant: false, text: 'Rows now: 640,000\nFree space: 62%\nLocks waiting: 0', says: 'The database is fine. It holds what was written before the crash.' },
+        { id: 'sfq', title: 'Salesforce: query log of the extract', relevant: false, text: 'Query started 02:00\nPages sent: steady\nErrors: 0', says: 'Salesforce answers without errors and sends the rows page by page.' },
+        { id: 'net', title: 'Network of the worker', relevant: false, text: 'Latency to Salesforce: 90 ms\nLatency to the database: 4 ms\nTimeouts: 0', says: 'The network is fine.' },
+      ],
+      edit: {
+        hints: [
+          'Memory grows with the number of rows because everything is held at once. Which steps hold the whole result?',
+          'Keep the rows on disk as the query reads them, then put the transform and the insert inside a For Each that takes one batch at a time.',
+          'Inside the query: repeatable-file-store-iterable inMemoryObjects="2000". Around the transform and the insert: <foreach batchSize="1000"> and </foreach>.',
+        ],
+        template: `<salesforce:query config-ref="Salesforce_Config">
+  <salesforce:salesforce-query>SELECT Id, Order__r.Name, Quantity__c
+    FROM Order_Line__c</salesforce:salesforce-query>
+  [[it|]]
+</salesforce:query>
+[[fe|]]
+<ee:transform doc:name="[[nm|Whole result to rows]]">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+payload map {
+  line_id: $.Id,
+  order_no: $.Order__r.Name,
+  qty: $.Quantity__c
+}]]></ee:set-payload>
+  </ee:message>
+</ee:transform>
+<db:bulk-insert config-ref="Database_Config">
+  <db:sql>INSERT INTO RPT.ORDER_LINE (line_id, order_no, qty) VALUES (:line_id, :order_no, :qty)</db:sql>
+</db:bulk-insert>
+[[fe2|]]`,
+        pass: {
+          it: '<repeatable-file-store-iterable inMemoryObjects="2000"/>',
+          fe: '<foreach batchSize="1000">',
+          nm: 'One batch to rows',
+          fe2: '</foreach>',
+        },
+        fields: {
+          it: { accept: (v) => /^<repeatable-file-store-iterable\b[^>]*\/>$/.test(v), note: 'The query still keeps all its rows in memory. A file store iterable keeps the rows on disk and holds only a small part in memory.' },
+          fe: { accept: (v) => /^<foreach\b/.test(v) && Number((v.match(/batchSize\s*=\s*["'](\d+)["']/) || [])[1]) >= 1 && Number((v.match(/batchSize\s*=\s*["'](\d+)["']/) || [])[1]) <= 5000, note: 'The transform and the insert must run inside a For Each with a batch size, so one small batch is in memory at a time.' },
+          nm: { accept: (v) => v !== '' && !/whole/i.test(v), note: 'The step still says it maps the whole result. Name it for what it does now.' },
+          fe2: { accept: (v) => /^<\/foreach>$/.test(v), note: 'The For Each is not closed after the insert.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'orders-extractFlow: query started, 2140000 rows expected'],
+          ['ERROR', 'orders-extractFlow: java.lang.OutOfMemoryError: Java heap space, the whole result is still held in memory'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Run the extract by hand for one month of data at a time, 6 runs', ok: true, note: 'Each run reads about 300,000 rows, which fits in the heap, so the table is filled. It is manual work, and the Sunday run still reads everything and fails again.', log: [['INFO', 'orders-extractFlow (manual): month 1 of 6, 350000 rows inserted'], ['INFO', 'RPT.ORDER_LINE: 2100000 rows after 6 runs']] },
@@ -1613,6 +2095,53 @@ payload map {
       { title: 'Salesforce response', text: '[{"message":"unexpected token: \'s\'","errorCode":"MALFORMED_QUERY"}]' },
       { title: 'The query in orders-lookup.xml', text: '<salesforce:query config-ref="Salesforce_Config">\n  <salesforce:salesforce-query>#["SELECT Id FROM Account WHERE Name = \'" ++ payload.customerName ++ "\'"]</salesforce:salesforce-query>\n</salesforce:query>' },
     ],
+    guide: {
+      plain: {
+        happened: 'Shipment orders fail at the account lookup, but only for customers whose name has an apostrophe.',
+        why: 'The query text is built by gluing the name into the SOQL. An apostrophe in the name ends the quoted value early, so Salesforce reads a broken query. A crafted name could even change what the query does.',
+        goal: 'Find how the name enters the query, then change the file so the name travels as a parameter and never as part of the query text.',
+      },
+      terms: [
+        ['SOQL', 'The query language of Salesforce. It looks like SQL.'],
+        ['Named parameter', 'A placeholder such as :customerName in the query. The value is passed on its own and is never read as query text.'],
+        ['SOQL injection', 'Changing a query by putting query text into a value, for example into a name.'],
+        ['MALFORMED_QUERY', 'The Salesforce error for a query it cannot read.'],
+        ['CDATA', 'A block in XML where characters such as < and quotes are taken as plain text.'],
+      ],
+      tools: [
+        { id: 'query', title: 'Query text sent to Salesforce for SH-77120', relevant: true, text: "customerName: Bayline's Cold Chain\nquery: SELECT Id FROM Account WHERE Name = 'Bayline's Cold Chain'\nSalesforce reads the value as: 'Bayline'", says: 'The apostrophe in the name closes the quoted value, and the rest of the name is left over as query text.' },
+        { id: 'resp', title: 'Response of Salesforce', relevant: true, text: "HTTP 400\nerrorCode: MALFORMED_QUERY\nmessage: unexpected token: 's'", says: 'Salesforce stops at the letter s that follows the apostrophe. It cannot read the query.' },
+        { id: 'xml', title: 'The query in orders-lookup.xml', relevant: true, text: "salesforce-query: \"SELECT Id FROM Account WHERE Name = '\" ++ payload.customerName ++ \"'\"\nsalesforce:parameters: none", says: 'The name is glued into the text of the query. There is no parameter.' },
+        { id: 'rm', title: 'Runtime Manager: orders-sfdc-lookup', relevant: false, text: 'Status: Running\nOrders accepted today: 296\nOrders rejected today: 4', says: 'Almost all orders pass. Only some names fail.' },
+        { id: 'account', title: "Salesforce: the account Bayline's Cold Chain", relevant: false, text: "Name: Bayline's Cold Chain\nStatus: Active\nRecord exists: yes", says: 'The account exists with that exact name. The data is right.' },
+        { id: 'api', title: 'Salesforce login and API usage', relevant: false, text: 'Login: ok\nAPI requests last 24 hours: 4,200 of 100,000', says: 'Login and limits are fine.' },
+      ],
+      edit: {
+        hints: [
+          'The name is part of the text of the query. What would let Salesforce read the name as data and never as query text?',
+          'Write the query with a named placeholder, and add a salesforce:parameters element that passes the name.',
+          'Query: SELECT Id FROM Account WHERE Name = :customerName. Parameters, inside CDATA: #[{ customerName: payload.customerName }].',
+        ],
+        template: `<salesforce:query config-ref="Salesforce_Config">
+  <salesforce:salesforce-query>[[q|#["SELECT Id FROM Account WHERE Name = '" ++ payload.customerName ++ "'"]][[par|]]][[r|</salesforce:salesforce-query>]]
+</salesforce:query>`,
+        pass: {
+          q: 'SELECT Id FROM Account WHERE Name = :customerName',
+          par: '</salesforce:salesforce-query> <salesforce:parameters><![CDATA[#[{ customerName: payload.customerName }]]',
+          r: '></salesforce:parameters>',
+        },
+        fields: {
+          q: { accept: (v) => /^SELECT\s+Id\s+FROM\s+Account\s+WHERE\s+Name\s*=\s*:customerName$/i.test(v), note: 'The query text must be fixed, with the placeholder :customerName in place of the glued name.' },
+          par: { accept: (v) => /^<\/salesforce:salesforce-query>/.test(v) && /<salesforce:parameters>/.test(v) && /customerName\s*:\s*payload\.customerName/.test(v), note: 'After the query text, close it and add salesforce:parameters that passes customerName from payload.customerName.' },
+          r: { accept: (v) => /^>\s*<\/salesforce:parameters>$/.test(v), note: 'The salesforce:parameters element is not closed.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', "orders-lookupFlow: shipment order SH-77121 for customer \"Bayline's Cold Chain\""],
+          ['ERROR', "orders-lookupFlow: SALESFORCE:INVALID_INPUT: MALFORMED_QUERY: unexpected token: 's', the name is still part of the query text"],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Create the failed orders in Salesforce by hand and ask the partners to resend the shipments', ok: true, note: 'The orders go through once the name is matched by a person, so the partners are served today. The query is still built from text, so the next name with an apostrophe fails the same way.', log: [['INFO', 'Support: 4 shipment orders attached by hand'], ['INFO', 'orders-lookupFlow: resend accepted, order SH-{n}']] },
@@ -1777,6 +2306,54 @@ payload map {
       { title: 'The listener in shipments-events.xml', text: '<salesforce:subscribe-channel-listener config-ref="Salesforce_Config"\n    streamingChannel="/event/Shipment_Status__e"\n    replayOption="ONLY_NEW"/>' },
       { title: 'Salesforce: event retention', text: 'Shipment_Status__e events are kept for 72 hours and can be replayed by replay id.' },
     ],
+    guide: {
+      plain: {
+        happened: 'After a deployment, 736 shipment status changes never reached the warehouse, and nothing failed in the logs.',
+        why: 'The listener starts with ONLY_NEW, so it only sees events published after it connects. The events published while the app was down are never asked for, although Salesforce keeps them for 72 hours.',
+        goal: 'Find why the app skips the events of the gap, then change the listener so it resumes from the last replay id and drops repeats.',
+      },
+      terms: [
+        ['Platform event', 'A message that Salesforce publishes to listeners, for example a shipment status change.'],
+        ['Replay id', 'A number on every event. A listener can ask for everything after a given number.'],
+        ['ONLY_NEW', 'Start at the end of the stream: only events published after the listener connects.'],
+        ['Retention', 'How long Salesforce keeps events so a listener can ask for them again. Here 72 hours.'],
+        ['Idempotent validator', 'A Mule component that drops a message whose id it has already seen.'],
+      ],
+      tools: [
+        { id: 'published', title: 'Salesforce: events of Shipment_Status__e today', relevant: true, text: 'Published since 00:00: 5,904\nDelivered to shipments-events-sub: 5,168\nMissing: 736\nTime of the missing events: 02:10 to 02:48', says: 'All the missing events fall into the 38 minutes in which the app was down.' },
+        { id: 'log', title: 'Application log of shipments-events-sub', relevant: true, text: 'listener connected, replay ONLY_NEW\nlast replay id before the restart: 4180221\nfirst replay id after the restart: 4180957\nreplay ids in between: never received', says: 'The replay id jumped by 736. The app never asked for the events in between.' },
+        { id: 'xml', title: 'The listener in shipments-events.xml', relevant: true, text: 'salesforce:subscribe-channel-listener\n  streamingChannel = /event/Shipment_Status__e\n  replayOption = ONLY_NEW\nNo idempotent validator after it', says: 'ONLY_NEW means no replay. The app starts at the end of the stream every time.' },
+        { id: 'rm', title: 'Runtime Manager: shipments-events-sub', relevant: false, text: 'Status: Running\nLast deployment: 02:10, down for 38 minutes\nErrors since 02:48: 0\nHeap 33%', says: 'The app is healthy now. Being healthy does not bring back the missed events.' },
+        { id: 'wh', title: 'Warehouse API', relevant: false, text: 'Requests today: 5,168\nErrors: 0\nAverage response time: 140 ms', says: 'The warehouse accepts everything it gets. It never received the missed events.' },
+        { id: 'net', title: 'Streaming connection to Salesforce', relevant: false, text: 'Login: ok\nConnection up since 02:48\nDisconnects since 02:48: 0', says: 'The connection is stable. The gap came from the start option, not from the network.' },
+      ],
+      edit: {
+        hints: [
+          'The listener starts at the end of the stream. Is there a listener that can start from a place it remembers?',
+          'Salesforce keeps the events for 72 hours and every event has a replay id. Use the replay channel listener with the option that reads all kept events, and drop repeats.',
+          'Operation replay-channel-listener, replayOption ALL, then an idempotent-message-validator with idExpression #[attributes.replayId].',
+        ],
+        template: `<salesforce:[[op|subscribe-channel-listener]] config-ref="Salesforce_Config"
+    streamingChannel="/event/Shipment_Status__e"
+    replayOption="[[rep|ONLY_NEW]]"/>
+[[val|]]`,
+        pass: {
+          op: 'replay-channel-listener',
+          rep: 'ALL',
+          val: '<idempotent-message-validator doc:name="Drop repeats by replay id" idExpression="#[attributes.replayId]"/>',
+        },
+        fields: {
+          op: { accept: (v) => /^replay-channel-listener$/i.test(v), note: 'This listener cannot ask for events from before it connected. Use the replay channel listener.' },
+          rep: { accept: (v) => /^ALL$/i.test(v), note: 'ONLY_NEW starts at the end of the stream, so the events of the gap are never read.' },
+          val: { accept: (v) => /^<idempotent-message-validator\b/.test(v) && /idExpression\s*=\s*["']#\[attributes\.replayId\]["']/.test(v), note: 'After a restart some events come twice. A validator on attributes.replayId drops the repeats.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'shipments-eventsFlow: listener connected to /event/Shipment_Status__e'],
+          ['WARN', 'shipments-eventsFlow: events between replay id 4180222 and 4180956 were still never received'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Query the shipments changed since 02:10 and push their status to the warehouse by hand', ok: true, note: 'The warehouse shows the right status again for the 736 shipments. The listener still starts from ONLY_NEW, so the next restart loses events again.', log: [['INFO', 'Support: 736 shipment statuses read from Salesforce and sent to the warehouse'], ['INFO', 'shipments-eventsFlow: warehouse in step with Salesforce at 03:20']] },
@@ -1955,6 +2532,58 @@ payload map {
       { title: 'Salesforce field Delivery_Date__c', text: 'Type: Date\nAccepted text format in the API: yyyy-MM-dd' },
       { title: 'The mapping in orders-create.xml', text: '%dw 2.0\noutput application/java\n---\n[{\n  Name: payload.orderNo,\n  Delivery_Date__c: payload.deliveryDate\n}]' },
     ],
+    guide: {
+      plain: {
+        happened: 'Every order with a delivery date is rejected by Salesforce. Orders without a date still go through.',
+        why: 'The ERP sends the date as text such as 03/12/2026, and the flow passes the text on. A Salesforce date field accepts only a real date, written yyyy-MM-dd.',
+        goal: 'Find which field Salesforce refuses, then change the mapping so the text is read as a date with its real format.',
+      },
+      terms: [
+        ['Date type', 'A value that is a calendar date and not text. Salesforce takes it as yyyy-MM-dd.'],
+        ['Format pattern', 'Letters that tell where the day, the month and the year sit in a text, such as dd/MM/yyyy.'],
+        ['dd/MM/yyyy', 'Day first, then month, then year. So 03/12/2026 is the 3rd of December.'],
+        ['Coercion', 'Turning a value of one type into another type, here text into a date.'],
+        ['INVALID_TYPE_ON_FIELD_IN_RECORD', 'The Salesforce error for a value that does not fit the type of its field.'],
+      ],
+      tools: [
+        { id: 'req', title: 'Request body for WEB-90411 from the web store', relevant: true, text: 'orderNo: WEB-90411\ncustomer: Bayline Carriers\ndeliveryDate: "03/12/2026" (a text, day first)', says: 'The date arrives as text, with the day first.' },
+        { id: 'field', title: 'Salesforce Setup: field Delivery_Date__c', relevant: true, text: 'Type: Date\nRequired in the web store since last week: yes\nText accepted by the API: yyyy-MM-dd', says: 'Salesforce wants a real date. The ERP text 03/12/2026 does not fit.' },
+        { id: 'xml', title: 'The mapping in orders-create.xml', relevant: true, text: 'Name: payload.orderNo\nDelivery_Date__c: payload.deliveryDate\nNo type and no format on the date', says: 'The text is copied as it is. Nothing turns it into a date.' },
+        { id: 'rm', title: 'Runtime Manager: orders-sfdc-create', relevant: false, text: 'Status: Running\nOrders rejected today: 140\nOrders created today: 60\nHeap 29%', says: 'The app is up. The rejected orders all carry a date.' },
+        { id: 'perm', title: 'Salesforce: login and permissions', relevant: false, text: 'Login: ok\nObject Order__c: Create allowed\nField Delivery_Date__c: Edit allowed', says: 'Access is fine. The refusal is about the type of the value.' },
+        { id: 'net', title: 'Network and API limits', relevant: false, text: 'Connection: ok, 110 ms\nAPI requests last 24 hours: 7,800 of 100,000', says: 'Nothing here points at the network or at limits.' },
+      ],
+      edit: {
+        hints: [
+          'Salesforce rejects the type of the value, not the value. What type does the field have?',
+          'Turn the text into a Date in DataWeave and state the format of the text, so the day and the month cannot be mixed up.',
+          'Write: as Date {format: "dd/MM/yyyy"} after payload.deliveryDate. Keep the output as application/java.',
+        ],
+        template: `<ee:transform doc:name="Order to Order__c">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output [[out|application/java]]
+---
+[{
+  Name: payload.orderNo,
+  Delivery_Date__c: payload.deliveryDate [[fmt|]]
+}]]]></ee:set-payload>
+  </ee:message>
+</ee:transform>`,
+        pass: {
+          fmt: 'as Date {format: "dd/MM/yyyy"}',
+        },
+        fields: {
+          out: { accept: (v) => /^application\/java$/i.test(v), note: 'The Salesforce connector takes Java objects here. Keep the output as application/java.' },
+          fmt: { accept: (v) => /^as\s+Date\s*\{\s*format\s*:\s*["']dd\/MM\/yyyy["']\s*\}$/.test(v), note: 'The date must be read as a Date with the format dd/MM/yyyy. Another format gives the wrong day or month, or fails.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'orders-createFlow: order WEB-90412, delivery date 03/12/2026'],
+          ['ERROR', 'orders-createFlow: SALESFORCE:INVALID_INPUT INVALID_TYPE_ON_FIELD_IN_RECORD: Delivery_Date__c: value not of required type, the date is still not typed correctly'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Create the open orders in Salesforce by hand from the web store export', ok: true, note: 'The orders exist in Salesforce and the warehouse can pick them. Every new order with a date still fails, so a person must keep keying them in.', log: [['INFO', 'Support: 11 open orders created by hand'], ['INFO', 'orders-createFlow: no new orders accepted, date format still rejected']] },
@@ -2151,6 +2780,63 @@ output application/java
       { title: 'The mapping in partners-create.xml', text: '%dw 2.0\noutput application/java\n---\n[{\n  Name: payload.partnerName,\n  RecordTypeId: "012Dev000000AbCD"\n}]' },
       { title: 'Salesforce response', text: '[{"message":"invalid cross reference id","errorCode":"INVALID_CROSS_REFERENCE_KEY","fields":["RecordTypeId"]}]' },
     ],
+    guide: {
+      plain: {
+        happened: 'New partner accounts are created in the dev sandbox, but every one fails in production.',
+        why: 'The record type id was copied from the dev sandbox into the mapping. Every Salesforce org makes its own ids, so production does not know that one.',
+        goal: 'Find the value that differs between the orgs, then change the file so the id is looked up in the org the app runs against.',
+      },
+      terms: [
+        ['Record type', 'A Salesforce setting that gives an account its own layout, picklist values and rules.'],
+        ['Record type id', 'The 18 character id of a record type. It is different in every org.'],
+        ['DeveloperName', 'The fixed API name of a record type, such as Carrier_Partner. It is the same in every org.'],
+        ['Sandbox', 'A copy of Salesforce used for development and tests.'],
+        ['INVALID_CROSS_REFERENCE_KEY', 'The Salesforce error for an id that points to nothing in this org.'],
+      ],
+      tools: [
+        { id: 'ids', title: 'Record type Carrier_Partner of Account, in each org', relevant: true, text: 'Dev sandbox   012Dev000000AbCD\nUAT sandbox   012Uat000000MnOP\nProduction    012Prod000000XyZ', says: 'The same record type has a different id in every org.' },
+        { id: 'xml', title: 'The mapping in partners-create.xml', relevant: true, text: 'Name: payload.partnerName\nRecordTypeId: "012Dev000000AbCD" (typed in the file)', says: 'The file holds the id of the dev sandbox.' },
+        { id: 'resp', title: 'Response of Salesforce in production', relevant: true, text: 'errorCode: INVALID_CROSS_REFERENCE_KEY\nmessage: invalid cross reference id\nfields: RecordTypeId', says: 'Salesforce points at RecordTypeId and says the id means nothing in this org.' },
+        { id: 'mq', title: 'Anypoint MQ: new-partners queue', relevant: false, text: 'Messages waiting: 38\nMessages in flight: 0\nDead letter queue: 0', says: 'The messages are fine. They return to the queue because the create fails.' },
+        { id: 'login', title: 'Salesforce login in production', relevant: false, text: 'Login: ok\nIntegration user: Active\nObject Account: Create allowed', says: 'Login and permissions are fine.' },
+        { id: 'rm', title: 'Runtime Manager: partners-sfdc-create', relevant: false, text: 'Status: Running\nHeap 31%, CPU 12%\nErrors: INVALID_CROSS_REFERENCE_KEY only', says: 'The app is healthy. One kind of error repeats.' },
+      ],
+      edit: {
+        hints: [
+          'Compare the id in the file with the ids of the orgs. Which one does production use?',
+          'Never copy an id. Ask the org for it: query the record type by its DeveloperName, keep the id in a variable, and use the variable in the mapping.',
+          'A salesforce:query with target="recordTypeId" on RecordType where DeveloperName = \'Carrier_Partner\', then RecordTypeId: vars.recordTypeId.',
+        ],
+        template: `[[q1|]]
+[[q2|]]
+<ee:transform doc:name="Partner to Account">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+[{
+  Name: payload.partnerName,
+  RecordTypeId: [[rt|"012Dev000000AbCD"]]
+}]]]></ee:set-payload>
+  </ee:message>
+</ee:transform>`,
+        pass: {
+          q1: '<salesforce:query config-ref="Salesforce_Config" target="recordTypeId" targetValue="#[payload[0].Id]">',
+          q2: "<salesforce:salesforce-query>SELECT Id FROM RecordType WHERE SobjectType = 'Account' AND DeveloperName = 'Carrier_Partner'</salesforce:salesforce-query> </salesforce:query>",
+          rt: 'vars.recordTypeId',
+        },
+        fields: {
+          q1: { accept: (v) => /^<salesforce:query\b/.test(v) && /target\s*=\s*["']recordTypeId["']/.test(v), note: 'Open a salesforce:query that keeps the id it finds in a variable named recordTypeId (target).' },
+          q2: { accept: (v) => /FROM\s+RecordType/i.test(v) && /DeveloperName\s*=\s*["']Carrier_Partner["']/.test(v) && /<\/salesforce:query>/.test(v), note: 'Query RecordType by DeveloperName Carrier_Partner, and close the query element.' },
+          rt: { accept: (v) => /^vars\.recordTypeId$/.test(v), note: 'The mapping still holds a typed id. Use the variable the query filled.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'partners-createFlow: partner BC-2211 read from new-partners'],
+          ['ERROR', 'partners-createFlow: INVALID_CROSS_REFERENCE_KEY (RecordTypeId), the id is still not the one of this org'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Hotfix the production build with the production record type id', ok: true, note: 'The accounts are created and the queue drains. The next deployment from the repository brings back the dev id, and every new sandbox needs another edit.', log: [['INFO', 'Hotfix 1.0.1 deployed with RecordTypeId 012Prod000000XyZ'], ['INFO', 'partners-createFlow: new-partners queue draining']] },
@@ -2344,6 +3030,66 @@ output application/java
       { title: 'Query result for an account without contacts', text: '{\n  "Id": "001B",\n  "Name": "Brightmart Depot 14",\n  "Contacts": null\n}' },
       { title: 'The mapping in accounts-export.xml', text: '%dw 2.0\noutput application/csv\n---\npayload flatMap (a) -> a.Contacts.records map (c) -> {\n  account: a.Name,\n  email: c.Email\n}' },
     ],
+    guide: {
+      plain: {
+        happened: 'The nightly account export stops at the first account that has no contacts, so the accounts after it are missing from the file.',
+        why: 'For an account with contacts, Salesforce returns a list. For an account with none, it returns null and not an empty list. The mapping calls map on that null, and map cannot run on null.',
+        goal: 'Find which field is null, then change the mapping so a missing list counts as an empty list and the account still gets a row.',
+      },
+      terms: [
+        ['Sub query', 'A query inside a query, such as (SELECT Id, Email FROM Contacts), that returns the child records of each account.'],
+        ['Null', 'No value at all. It is not an empty list, it is nothing.'],
+        ['default', 'A DataWeave keyword that gives a value to use when the left side is null.'],
+        ['flatMap', 'A DataWeave function that maps each item to a list and joins the lists into one.'],
+        ['Empty list', 'A list with zero items. map works on it and gives an empty result.'],
+      ],
+      tools: [
+        { id: 'with', title: 'Query result: an account with contacts', relevant: true, text: 'Name: Bayline Carriers\nContacts.totalSize: 2\nContacts.done: true\nContacts.records: a list of contacts', says: 'With contacts, the field holds an object that has a records list.' },
+        { id: 'without', title: 'Query result: an account without contacts', relevant: true, text: 'Name: Brightmart Depot 14\nContacts: null', says: 'Without contacts there is no list at all, only null.' },
+        { id: 'xml', title: 'The mapping in accounts-export.xml', relevant: true, text: 'output application/csv\npayload flatMap (a) -> a.Contacts.records map ...\nNo default and no check for an empty list', says: 'The mapping calls map on a.Contacts.records. For a null Contacts that is map on null.' },
+        { id: 'sftp', title: 'SFTP server: the partner folder', relevant: false, text: 'Last file: accounts-2026-12-01.csv\nFree space: 71%\nWrite errors: 0', says: 'The folder works. The new file is never written because the run stops before it.' },
+        { id: 'rm', title: 'Runtime Manager: accounts-export', relevant: false, text: 'Status: Running\nLast run 03:00: 52,000 accounts read, then MULE:EXPRESSION\nHeap 40%', says: 'The app is healthy until the mapping error.' },
+        { id: 'api', title: 'Salesforce: API usage and query time', relevant: false, text: 'API requests last 24 hours: 5,200 of 100,000\nQuery time: 41 seconds', says: 'The query is fine and inside the limits.' },
+      ],
+      edit: {
+        hints: [
+          'Look at the two query results. What does Contacts hold when the account has no contacts?',
+          'Give the list a default of an empty list, and decide what an account without contacts should write: one row with an empty email.',
+          'Use do { var contacts = (a.Contacts.records default []) --- if (isEmpty(contacts)) [{ account: a.Name, email: "" }] else contacts map (c) -> { ... } }.',
+        ],
+        template: `<ee:transform doc:name="Accounts and contacts to CSV rows">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+output application/csv
+---
+payload flatMap (a) -> [[vr|]]
+[[emp|]]
+[[lst|a.Contacts.records map (c) -> {]]
+  account: a.Name,
+  email: c.Email
+[[cz|]]
+}]]]></ee:set-payload>
+  </ee:message>
+</ee:transform>`,
+        pass: {
+          vr: 'do { var contacts = (a.Contacts.records default []) ---',
+          emp: 'if (isEmpty(contacts)) [{ account: a.Name, email: "" }] else',
+          lst: 'contacts map (c) -> {',
+          cz: '}',
+        },
+        fields: {
+          vr: { accept: (v) => /^do\s*\{/.test(v) && /\bvar\b/.test(v) && /default\s*\[\s*\]/.test(v), note: 'The list is still read as it is. Give it a default of an empty list, so a null Contacts can be mapped.' },
+          emp: { accept: (v) => /isEmpty/.test(v) && /else/.test(v) && /account\s*:\s*a\.Name/.test(v), note: 'An account without contacts needs its own row, or it disappears from the file.' },
+          lst: { accept: (v) => /^\w+\s+map\s*\(\s*c\s*\)\s*->\s*\{$/.test(v) && !/Contacts\.records/.test(v), note: 'The map must run over the list with the default, not over a.Contacts.records, which can be null.' },
+          cz: { accept: (v) => /^\}$/.test(v), note: 'The block that starts with do is not closed.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'accounts-exportFlow: 52000 accounts read, 20800 with Contacts null'],
+          ['ERROR', "accounts-exportFlow: MULE:EXPRESSION You called the function 'map' with these arguments: 1: Null (null), the list is still not defaulted"],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Run the export once with a query that only returns accounts that have contacts', ok: true, note: 'The file is complete for those accounts and the partner has its data. The 20,800 accounts without contacts are missing, and the nightly flow still fails at the first of them.', log: [['INFO', 'accounts-exportFlow (filtered run): 40000 accounts with contacts exported'], ['INFO', 'accounts-2026-12-02.csv written to the partner folder']] },

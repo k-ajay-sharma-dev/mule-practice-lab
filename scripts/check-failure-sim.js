@@ -86,6 +86,7 @@ for (const sys of SYSTEMS) {
       }
     }
     // a guided failure: plain words, places to look, and the fix typed into the file
+    if (!f.guide) problems.push(`${where}: no guide`)
     if (f.guide) {
       const gd = f.guide
       for (const k of ['happened', 'why', 'goal']) if (typeof gd.plain?.[k] !== 'string' || !gd.plain[k].trim()) problems.push(`${where}: guide.plain.${k} is missing`)
@@ -93,7 +94,7 @@ for (const sys of SYSTEMS) {
       if (!Array.isArray(gd.tools) || gd.tools.length < 5 || gd.tools.filter((t) => t.relevant).length < 2 || gd.tools.filter((t) => !t.relevant).length < 2) problems.push(`${where}: guide.tools needs 5 or more places, 2 or more that matter and 2 or more that do not`)
       for (const t of gd.tools ?? []) if (!t.id || !t.title || !t.text || !t.says) problems.push(`${where}: a guide tool needs id, title, text and says`)
       const ed = gd.edit
-      const slots = [...(ed?.template ?? '').matchAll(/\[\[(\w+)\|([^\]]*)\]\]/g)]
+      const slots = [...(ed?.template ?? '').matchAll(/\[\[(\w+)\|(.*?)\]\]/g)]
       const ids2 = slots.map((m) => m[1])
       if (!slots.length || Object.keys(ed?.fields ?? {}).sort().join() !== [...ids2].sort().join()) problems.push(`${where}: guide.edit fields must match the boxes of the template`)
       const start0 = Object.fromEntries(slots.map((m) => [m[1], m[2]]))
@@ -121,7 +122,7 @@ for (const sys of SYSTEMS) {
       if (g1.mode !== 'fixed') problems.push(`${where}: the right values did not fix it`)
       // the boxes make the real file: the start values give the file as it is, the right values give the file of the right option
       const norm = (t) => String(t).replace(/\s+/g, ' ').trim()
-      const render = (vals) => (ed?.template ?? '').replace(/\[\[(\w+)\|[^\]]*\]\]/g, (_, id) => vals[id] ?? '')
+      const render = (vals) => (ed?.template ?? '').replace(/\[\[(\w+)\|.*?\]\]/g, (_, id) => vals[id] ?? '')
       if (okOpt && norm(render(start0)) !== norm(perm.before)) problems.push(`${where}: the template with its start values is not permanent.before`)
       if (okOpt && norm(render(pass)) !== norm(okOpt.after)) problems.push(`${where}: the template with the right values is not the file of the right option`)
       if (slots.length < 2 || slots.length > 8) problems.push(`${where}: the template needs 2 to 8 boxes`)

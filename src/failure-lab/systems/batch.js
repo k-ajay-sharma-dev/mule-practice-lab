@@ -48,6 +48,63 @@ export default [
       { title: 'The arithmetic', text: 'Record size:            about 1.5 MB\nblockSize:              100 records\nBlocks in work at once: 16 (default threads on this worker)\nIn memory:              16 x 100 x 1.5 MB = 2.4 GB\nHeap on 1 vCore:        1.5 GB' },
       { title: 'The job in product-batch.xml', text: '<batch:job jobName="product-batch" blockSize="100">\n  <batch:process-records>\n    <batch:step name="map-and-send">...</batch:step>\n  </batch:process-records>\n</batch:job>' },
     ],
+    guide: {
+      plain: {
+        happened: 'The app that loads products keeps crashing a few minutes after it starts.',
+        why: 'Each product record is now about 1.5 MB, because it carries a full description and an image. The job works on many records at the same time, and together they need more memory than the worker has.',
+        goal: 'Find how many records are in memory at once, then change the job file so far fewer are held.',
+      },
+      terms: [
+        ['Batch Job', 'A Mule feature that loads a big file record by record, in groups called blocks.'],
+        ['Block size', 'How many records are in one block. Every block that is being worked on sits in memory.'],
+        ['Max concurrency', 'How many blocks the job works on at the same time.'],
+        ['Aggregator', 'A part of a batch step that collects records into a group and sends the group in one call.'],
+        ['Heap', 'The memory the app can use. Here it is 1.5 GB.'],
+      ],
+      tools: [
+        { id: 'memory', title: 'Runtime Manager: memory of the worker', relevant: true, text: 'Worker size 1 vCore, heap 1.5 GB\nHeap used before each crash: 96%\nWorker restarts: 3\nGC overhead: 92% of the time', says: 'The memory is full before every crash. This is a memory problem, not a network problem.' },
+        { id: 'instance', title: 'Runtime Manager: the batch instance', relevant: true, text: 'Batch job: product-batch\nRecords in the file: 48210\nRecord size: about 1.5 MB\nBlocks in memory at once: 16 blocks of 100 records', says: 'Sixteen blocks of 100 records of 1.5 MB are held together. That is about 2.4 GB for a 1.5 GB heap.' },
+        { id: 'xml', title: 'The flow file product-batch.xml', relevant: true, text: 'batch:job jobName="product-batch" blockSize="100"\n  maxConcurrency: not set\nbatch:aggregator size="100"', says: 'The block size is 100 and the number of threads is left at the default. Nothing here is sized for big records.' },
+        { id: 'sftp', title: 'SFTP server: the /upload folder', relevant: false, text: 'Login: ok\nFile: products_20261103.json, read without errors\nConnection errors: 0', says: 'The file is there and it is read well. The partner side is healthy.' },
+        { id: 'api', title: 'Product API dashboard', relevant: false, text: 'Calls since the last crash: 0\nErrors: 0\nAverage response time: 140 ms', says: 'The Product API is healthy and gets no calls. The worker dies before it sends anything.' },
+        { id: 'access', title: 'Access of the app', relevant: false, text: 'SFTP user: active, key valid\nProduct API client: active, 0 refused calls', says: 'Access is fine. Nobody is blocked.' },
+      ],
+      edit: {
+        hints: [
+          'Three numbers decide how much memory the job uses: the block size, the number of threads and the size of the group in the aggregator.',
+          'Lower the block size and the aggregator size to 10, limit the threads to 4, and put the block size and the threads in properties so they can change without a new build.',
+          'Block size: ${batch.product.blockSize}. Threads: maxConcurrency="${batch.product.threads}". Aggregator size: 10. Last line: <!-- config-prod.yaml: batch.product.blockSize: "10", batch.product.threads: "4" -->',
+        ],
+        template: `<batch:job jobName="product-batch" blockSize="[[block|100]]"[[conc|]]>
+  <batch:process-records>
+    <batch:step name="map-and-send">
+      <ee:transform doc:name="to product API"/>
+      <batch:aggregator size="[[agg|100]]">
+        <http:request config-ref="Product_API" method="POST" path="/products/bulk"/>
+      </batch:aggregator>
+    </batch:step>
+  </batch:process-records>
+</batch:job>
+[[yaml|]]`,
+        pass: {
+          block: '${batch.product.blockSize}',
+          conc: ' maxConcurrency="${batch.product.threads}"',
+          agg: '10',
+          yaml: '<!-- config-prod.yaml: batch.product.blockSize: "10", batch.product.threads: "4" -->',
+        },
+        fields: {
+          block: { accept: (v) => /^\$\{[\w.]+\}$/.test(v) || (/^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 20), note: 'The block is still too big: many blocks of this many 1.5 MB records sit in memory together.' },
+          conc: { accept: (v) => /^(maxConcurrency\s*=\s*)?["']?(\$\{[\w.]+\}|[1-4])["']?$/i.test(v), note: 'The threads are not limited yet, so the default number of blocks is still in memory at once.' },
+          agg: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 10, note: 'The group in the aggregator is still too big for records of this size.' },
+          yaml: { accept: (v) => /^<!--.*blockSize\s*:\s*["']?\d+.*threads\s*:\s*["']?[1-4]\b.*-->$/i.test(v), note: 'The comment that names the two properties and their values is missing.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'product-batchFlow: batch job instance {id} created, 48210 records'],
+          ['ERROR', 'java.lang.OutOfMemoryError: Java heap space, too many records are still in memory at once'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Move the file to /hold, ask Brightmart to send it in files of 5,000 products, and load them one by one', ok: true, note: 'Smaller files go through on the same worker. Each full file next month crashes it again.', log: [['INFO', 'sftp> rename /upload/products_20261103.json /hold/'], ['INFO', 'Brightmart: 10 files of 5000 products sent']] },
@@ -228,6 +285,71 @@ export default [
       { title: 'prices.csv, record 612', text: 'sku,store,price,valid_from\nSKU-20931,S041,N/A,2026-11-04' },
       { title: 'The job in price-batch.xml', text: '<batch:job jobName="price-batch">\n  <batch:process-records>\n    <batch:step name="validate-and-map">...</batch:step>\n  </batch:process-records>\n</batch:job>' },
     ],
+    guide: {
+      plain: {
+        happened: 'The nightly price job stops after a few hundred records. About 39,000 prices are not loaded.',
+        why: 'One row has the price "N/A", which is not a number. The job allows no failed record at all, so the first bad row stops everything and the stores open with yesterday\'s prices.',
+        goal: 'Change the job file so a few bad rows are set aside and every other price still loads.',
+      },
+      terms: [
+        ['Batch Job', 'A Mule feature that loads a big file record by record.'],
+        ['maxFailedRecords', 'How many records may fail before the job stops. The default is 0.'],
+        ['ONLY_FAILURES', 'An acceptPolicy for a batch step. The step receives only the records that failed.'],
+        ['On Complete', 'The part of a batch job that runs once at the end and gets the totals.'],
+        ['Reject table', 'A table where failed rows are kept with their reason, so someone can correct them.'],
+      ],
+      tools: [
+        { id: 'file', title: 'The price file prices.csv', relevant: true, text: 'sku,store,price,valid_from\n...\nSKU-20931,S041,N/A,2026-11-04\n...', says: 'The price in row 612 is text, not a number. One row is bad.' },
+        { id: 'instance', title: 'Runtime Manager: the batch instance', relevant: true, text: 'Batch job: price-batch\nStatus: stopped\nRecords processed: 612 of 40000\nFailed: 1\nStop reason: max failed records (0) reached', says: 'The job stopped at the first failed record, and 39,388 records were never started.' },
+        { id: 'xml', title: 'The flow file price-batch.xml', relevant: true, text: 'batch:job jobName="price-batch"\n  maxFailedRecords: not set, so the default 0 applies\nbatch:step name="validate-and-map"', says: 'The job has no limit for failures, so none is allowed. There is also no step that keeps the failed rows.' },
+        { id: 'db', title: 'Price database', relevant: false, text: 'Connection: ok\nLast bulk upsert: ok\nErrors: 0\nLocks waiting: 0', says: 'The database is healthy. It is not the reason for the stop.' },
+        { id: 'schedule', title: 'The scheduler of the app', relevant: false, text: 'Schedule: every night at 01:00, ran on time\nFile /upload/prices.csv: found, 40000 rows', says: 'The job started on time and found the file. The trigger is fine.' },
+        { id: 'memory', title: 'Runtime Manager: memory and CPU', relevant: false, text: 'Heap used: 38%\nWorker restarts: 0\nCPU: 12%', says: 'The worker is healthy. It did not run out of memory.' },
+      ],
+      edit: {
+        hints: [
+          'The job stops because it allows 0 failed records. It needs a limit above 0, and a place to keep the rows that fail.',
+          'Add the limit to the job as a property, a step that takes failures only and inserts them into PRICE_REJECTS, an On Complete part that calls the summary flow, and a comment for config-prod.yaml. Write each added part on one line in its box.',
+          'Limit: maxFailedRecords="${batch.price.maxFailed}". Step: acceptPolicy="ONLY_FAILURES" with an insert into PRICE_REJECTS. On Complete: flow-ref send-batch-summary. Comment: <!-- config-prod.yaml: batch.price.maxFailed: "500" -->',
+        ],
+        template: `<batch:job jobName="price-batch"[[maxfail|]]>
+  <batch:process-records>
+    <batch:step name="validate-and-map">
+      <ee:transform doc:name="price as Number"/>
+      <batch:aggregator size="500">
+        <db:bulk-update config-ref="Price_DB">...</db:bulk-update>
+      </batch:aggregator>
+    </batch:step>
+    [[rej|]]
+  </batch:process-records>
+  [[done|]]
+</batch:job>
+[[yaml|]]`,
+        pass: {
+          maxfail: ' maxFailedRecords="${batch.price.maxFailed}"',
+          rej: '<batch:step name="collect-rejects" acceptPolicy="ONLY_FAILURES"> <db:insert config-ref="Price_DB"> <db:sql>INSERT INTO PRICE_REJECTS (sku, store, raw_price, loaded_at) VALUES (:sku, :store, :price, CURRENT_TIMESTAMP)</db:sql> <db:input-parameters>#[payload]</db:input-parameters> </db:insert> </batch:step>',
+          done: '<batch:on-complete> <flow-ref name="send-batch-summary"/> </batch:on-complete>',
+          yaml: '<!-- config-prod.yaml: batch.price.maxFailed: "500" -->',
+        },
+        fields: {
+          maxfail: {
+            accept: (v) => {
+              const m = v.match(/^maxFailedRecords\s*=\s*["']?(\$\{[\w.]+\}|-?\d+)["']?$/i)
+              return !!m && (m[1][0] === '$' || (Number(m[1]) >= 1 && Number(m[1]) <= 5000))
+            },
+            note: 'There is still no useful limit: 0 stops at the first bad row, and -1 would never stop, even for a broken file.',
+          },
+          rej: { accept: (v) => /acceptPolicy\s*=\s*["']ONLY_FAILURES["']/i.test(v) && /PRICE_REJECTS/i.test(v), note: 'There is no step for failures only that stores the failed rows in PRICE_REJECTS, so bad rows would leave no trace.' },
+          done: { accept: (v) => /batch:on-complete/i.test(v) && /flow-ref/i.test(v), note: 'The job does not call the summary flow at the end, so nobody hears about the rejected rows.' },
+          yaml: { accept: (v) => /maxFailed\s*:\s*["']?\d+/i.test(v), note: 'The comment with the value of the property is missing.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'price-batch: record 612 failed in step validate-and-map: Cannot coerce String (N/A) to Number'],
+          ['ERROR', 'price-batch: instance {id} stopped, the limit or the handling of failed records is still wrong'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Remove record 612 from a copy of the file, put it back in /upload and run the job by hand', ok: true, note: 'The other 39,999 prices are loaded before the stores open. The next bad record stops the next night in the same way.', log: [['INFO', 'Manual: prices.csv without record 612 placed in /upload'], ['INFO', 'price-batch: rerun instance created, 39999 records']] },
@@ -419,6 +541,73 @@ export default [
       { title: 'Database team', text: 'stock-batch-load: 2,003,118 INSERT statements tonight, one row each, average 3 ms including the network round trip.' },
       { title: 'The step in stock-batch.xml', text: '<batch:step name="load-stock">\n  <db:insert config-ref="Stock_DB">\n    <db:sql>INSERT INTO STOCK (sku, store, qty) VALUES (:sku, :store, :qty)</db:sql>\n    <db:input-parameters>#[payload]</db:input-parameters>\n  </db:insert>\n</batch:step>' },
     ],
+    guide: {
+      plain: {
+        happened: 'The nightly stock job now ends at 09:40, after the stores open. The stores show wrong stock in the morning.',
+        why: 'The job calls the database once for every record. With 2 million rows that is 2 million calls, and each call costs a network round trip of about 3 ms.',
+        goal: 'Change the job file so the records are grouped and each database call carries many rows.',
+      },
+      terms: [
+        ['Batch Job', 'A Mule feature that loads a big file record by record.'],
+        ['Batch Aggregator', 'A part of a batch step that collects a fixed number of records and hands them over as one list.'],
+        ['Bulk insert', 'A database operation that sends many rows in one call.'],
+        ['blockSize', 'How many records are read into a block for the threads. It is not the size of a database call.'],
+        ['Round trip', 'The time a call needs to go to the database and come back.'],
+      ],
+      tools: [
+        { id: 'dbteam', title: 'Database team report', relevant: true, text: 'stock-batch-load: 2,003,118 INSERT statements tonight\nOne row each, 3 ms average with the network round trip\nTotal wait: about 100 minutes per million rows', says: 'The database makes one statement per row. The cost is the number of calls, not the size of each one.' },
+        { id: 'instance', title: 'Runtime Manager: the batch instance', relevant: true, text: 'Batch job: stock-batch\nStatus: running since 01:00\nRecords processed: 4000 a minute\nFailed: 0\nPool: 5 of 5 connections busy', says: 'The job works with no errors, but at 4,000 records a minute it needs more than 8 hours.' },
+        { id: 'xml', title: 'The step in stock-batch.xml', relevant: true, text: 'batch:step name="load-stock"\n  db:insert, input-parameters: #[payload]\nNo batch:aggregator in the step', says: 'The insert runs once for each record because nothing groups the records first.' },
+        { id: 'sftp', title: 'SFTP: the stock file', relevant: false, text: 'File: /upload/stock_20261203.csv\nRows: 2,003,118\nRead time: 4 minutes', says: 'The file is read in 4 minutes. Reading is not the slow part.' },
+        { id: 'memory', title: 'Runtime Manager: memory and CPU', relevant: false, text: 'Heap used: 31%\nWorker restarts: 0\nCPU: 9%', says: 'The worker is idle most of the time. It waits for the database.' },
+        { id: 'schedule', title: 'The scheduler of the app', relevant: false, text: 'Trigger: new file in /upload\nStarted at 01:00 on time', says: 'The job started on time. The trigger is fine.' },
+      ],
+      edit: {
+        hints: [
+          'Each record makes its own insert. The records must be collected in groups and sent in one call per group.',
+          'Add blockSize to the job. Put a batch:aggregator with a fixed size around the database call. Use db:bulk-insert in place of db:insert, and remove the input-parameters line, because the aggregator hands over the list. Write each added part on one line in its box.',
+          'Job: blockSize="500". Open: <batch:aggregator size="500"> <db:bulk-insert config-ref="Stock_DB">. Close: </db:bulk-insert> </batch:aggregator>. The SQL box keeps only the db:sql part.',
+        ],
+        template: `<batch:job jobName="stock-batch"[[bs|]]>
+  <batch:process-records>
+    <batch:step name="load-stock">
+      [[ins|<db:insert config-ref="Stock_DB">]]
+        [[sql|<db:sql>INSERT INTO STOCK (sku, store, qty) VALUES (:sku, :store, :qty)</db:sql> <db:input-parameters>#[payload]</db:input-parameters>]]
+      [[close|</db:insert>]]
+    </batch:step>
+  </batch:process-records>
+</batch:job>`,
+        pass: {
+          bs: ' blockSize="500"',
+          ins: '<batch:aggregator size="500"> <db:bulk-insert config-ref="Stock_DB">',
+          sql: '<db:sql>INSERT INTO STOCK (sku, store, qty) VALUES (:sku, :store, :qty)</db:sql>',
+          close: '</db:bulk-insert> </batch:aggregator>',
+        },
+        fields: {
+          bs: {
+            accept: (v) => {
+              const m = v.match(/^blockSize\s*=\s*["']?(\d+)["']?$/i)
+              return !!m && Number(m[1]) >= 100 && Number(m[1]) <= 1000
+            },
+            note: 'The block size is missing or out of range. A few hundred records is right. A bigger block does not change the number of database calls.',
+          },
+          ins: {
+            accept: (v) => {
+              const m = v.match(/<batch:aggregator[^>]*\ssize\s*=\s*["']?(\d+)["']?/i)
+              return !!m && Number(m[1]) >= 100 && Number(m[1]) <= 1000 && /<db:bulk-insert/i.test(v) && !/streaming/i.test(v)
+            },
+            note: 'The insert needs a Batch Aggregator with a fixed size of a few hundred, and a db:bulk-insert inside it. A streaming aggregator would send everything in one huge call.',
+          },
+          sql: { accept: (v) => /<db:sql>[\s\S]*INSERT INTO STOCK[\s\S]*<\/db:sql>/i.test(v) && !/input-parameters/i.test(v), note: 'Keep the SQL and remove the input-parameters part. The bulk insert gets the list from the aggregator, so that part would be wrong.' },
+          close: { accept: (v) => /<\/db:bulk-insert>/i.test(v) && /<\/batch:aggregator>/i.test(v), note: 'The bulk insert and the aggregator must both be closed, in that order.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['DEBUG', 'stock-batch: record {n} inserted, 3 ms round trip'],
+          ['INFO', 'stock-batch: still 4000 records a minute, the database is still called once for each record'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Tell the stores to use yesterday\'s stock until the job ends, and start tomorrow\'s job 2 hours earlier', ok: true, note: 'The morning is covered and the job ends before 08:00 tomorrow. As volume grows it is late again.', log: [['INFO', 'Store support: use yesterday\'s stock until 10:00'], ['INFO', 'Scheduler: stock-batch start moved to 23:00']] },
@@ -598,6 +787,79 @@ export default [
       { title: 'SELECT invoice_no, line_no, COUNT(*) FROM INVOICE_LINE GROUP BY invoice_no, line_no HAVING COUNT(*) > 1', text: 'INVOICE_NO  LINE_NO  COUNT(*)\nINV-883120  1        2\nINV-883120  2        2\n... 41,000 rows' },
       { title: 'The flow in invoice-batch.xml', text: '<scheduler>...every 5 minutes...</scheduler>\n<sftp:list config-ref="Vendor_SFTP" directoryPath="/upload"/>\n<foreach>\n  <sftp:read path="#[payload.attributes.path]"/>\n  <batch:job jobName="invoice-batch">...</batch:job>\n</foreach>' },
     ],
+    guide: {
+      plain: {
+        happened: 'After a redeploy in the night, the invoice totals in finance are double.',
+        why: 'The app was redeployed while a job was running. The new version found the same file in /upload and started a second job on it, while the first job still had records waiting. Both jobs inserted every line.',
+        goal: 'Find out why the same file started two jobs, then change the flow file so a file is picked only once and a line that runs twice does not add a second row.',
+      },
+      terms: [
+        ['Batch Job', 'A Mule feature that loads a big file record by record, in groups called blocks.'],
+        ['Job instance', 'One run of a Batch Job. Two instances on the same file means the file is loaded twice.'],
+        ['Redeploy', 'Stopping the old version of the app and starting a new one. Work in the old one is interrupted.'],
+        ['MERGE', 'A SQL command that updates a row if it exists and inserts it if it does not. Running it twice gives one row.'],
+        ['Idempotent', 'Safe to run twice. The second run changes nothing.'],
+      ],
+      tools: [
+        { id: 'instances', title: 'Runtime Manager: the batch instances', relevant: true, text: 'Batch job: invoice-batch\nInstance 6f1e: inv_20261103.csv, 82000 records, running\nInstance a07c: inv_20261103.csv, 82000 records, running\nBoth created within 3 minutes', says: 'Two instances work on the same file name. The second one was created by the redeploy.' },
+        { id: 'sql', title: 'The database: duplicate lines', relevant: true, text: 'SELECT invoice_no, line_no, COUNT(*) ... HAVING COUNT(*) > 1\n41000 rows with 2 copies\nEach pair has a different load_id: 6f1e and a07c', says: 'Every duplicate is one line loaded by each of the two instances. The table has no rule that stops a second copy.' },
+        { id: 'xml', title: 'The flow file invoice-batch.xml', relevant: true, text: 'scheduler every 5 minutes\nsftp:list of /upload\nThe file stays in /upload until On Complete moves it to /archive\ndb:insert in the batch step', says: 'The file stays in /upload for the whole job. Any poll in that time, including the first poll of a new version, finds it again. A plain insert adds a row every time.' },
+        { id: 'sftp', title: 'SFTP server: the /upload folder', relevant: false, text: 'Login: ok\nFile: inv_20261103.csv, read without errors\nConnection errors: 0', says: 'The file is there and it is read well. The partner side is healthy.' },
+        { id: 'api', title: 'Network and firewall', relevant: false, text: 'Database port: reachable\nSFTP port: reachable\nDropped connections: 0', says: 'The network is fine. Nothing was blocked.' },
+        { id: 'access', title: 'Access of the app', relevant: false, text: 'SFTP user: active, key valid\nDatabase user Finance_DB: active, insert and update allowed', says: 'Access is fine. Nobody is blocked.' },
+      ],
+      edit: {
+        hints: [
+          'Two things are wrong. The file stays in /upload while the job runs, and the insert adds a row each time a record runs.',
+          'Use an SFTP listener that moves the file to /processing when it picks it, name the job instance after the file, replace the insert with a MERGE, and make On Complete move the file from /processing.',
+          'Listener: <sftp:listener config-ref="Vendor_SFTP" directory="/upload" moveToDirectory="/processing" primaryNodeOnly="true">. Set a variable fileName from attributes.fileName. Job: jobInstanceId="#[attributes.fileName]". Step: db:update with MERGE INTO INVOICE_LINE on invoice_no and line_no. Move: sourcePath="#[\'/processing/\' ++ vars.fileName]". Remove the foreach and the sftp:read.',
+        ],
+        template: `<flow name="invoice-batchFlow">
+  [[lst|<scheduler>]]
+    <scheduling-strategy><fixed-frequency frequency="300000"/></scheduling-strategy>
+  [[lstEnd|</scheduler>]]
+  [[var|<sftp:list config-ref="Vendor_SFTP" directoryPath="/upload"/>]]
+  [[loop|<foreach> <sftp:read config-ref="Vendor_SFTP" path="#[payload.attributes.path]"/>]]
+  <batch:job jobName="invoice-batch"[[inst|]]>
+    <batch:process-records>
+      <batch:step name="load-lines">
+        [[sql|<db:insert config-ref="Finance_DB">...</db:insert>]]
+      </batch:step>
+    </batch:process-records>
+    <batch:on-complete>
+      <sftp:move config-ref="Vendor_SFTP" [[src|sourcePath="#[vars.path]"]] targetPath="/archive"/>
+    </batch:on-complete>
+  </batch:job>
+  [[loopEnd|</foreach>]]
+</flow>`,
+        pass: {
+          lst: '<sftp:listener config-ref="Vendor_SFTP" directory="/upload" moveToDirectory="/processing" primaryNodeOnly="true">',
+          lstEnd: '</sftp:listener>',
+          var: '<set-variable variableName="fileName" value="#[attributes.fileName]"/>',
+          loop: ' ',
+          inst: ' jobInstanceId="#[attributes.fileName]"',
+          sql: '<db:update config-ref="Finance_DB"> <db:sql>MERGE INTO INVOICE_LINE t USING (SELECT :invoiceNo invoice_no, :lineNo line_no FROM dual) s ON (t.invoice_no = s.invoice_no AND t.line_no = s.line_no) WHEN MATCHED THEN UPDATE SET t.amount = :amount WHEN NOT MATCHED THEN INSERT (invoice_no, line_no, amount) VALUES (:invoiceNo, :lineNo, :amount)</db:sql> </db:update>',
+          src: 'sourcePath="#[\'/processing/\' ++ vars.fileName]"',
+          loopEnd: ' ',
+        },
+        fields: {
+          lst: { accept: (v) => /^<sftp:listener\b/.test(v) && /directory\s*=\s*"\/upload"/.test(v) && /moveToDirectory\s*=\s*"\/processing"/.test(v) && /\/?>$/.test(v), note: 'The first part is not a listener that moves the file to /processing when it picks it. A list on a timer finds the same file again.' },
+          lstEnd: { accept: (v) => v === '</sftp:listener>', note: 'The listener opened above must be closed with its own end tag.' },
+          var: { accept: (v) => /^<set-variable\b/.test(v) && /variableName\s*=\s*"fileName"/.test(v) && /attributes\.fileName/.test(v) && /\/>$/.test(v), note: 'Keep the file name in a variable called fileName, from attributes.fileName, so On Complete can find the moved file.' },
+          loop: { accept: (v) => v === '', note: 'The listener gives one file at a time, so the foreach and the sftp:read are not needed. Empty this box.' },
+          inst: { accept: (v) => /^jobInstanceId\s*=\s*"#\[[^\]]*fileName[^\]]*\]"$/.test(v), note: 'Name the job instance after the file: jobInstanceId="#[attributes.fileName]". A second start of the same file then shows in the log.' },
+          sql: { accept: (v) => /^<db:update\b/i.test(v) && /<db:sql>\s*MERGE INTO INVOICE_LINE\b/i.test(v) && /\bON\s*\(.*invoice_no.*line_no.*\)/i.test(v) && /WHEN MATCHED/i.test(v) && /WHEN NOT MATCHED/i.test(v) && /<\/db:sql>\s*<\/db:update>$/i.test(v), note: 'A plain insert adds a row each time a record runs. Use a db:update with a MERGE on invoice_no and line_no.' },
+          src: { accept: (v) => /^sourcePath\s*=\s*"#\[\s*'\/processing\/'\s*\+\+\s*vars\.fileName\s*\]"$/.test(v), note: 'The file now waits in /processing, so On Complete must move it from there: sourcePath="#[\'/processing/\' ++ vars.fileName]".' },
+          loopEnd: { accept: (v) => v === '', note: 'The foreach is gone, so its end tag must go too. Empty this box.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'invoice-batch: instance {id} created for inv_20261104.csv, 82000 records'],
+          ['WARN', 'Worker restarted during the job. invoice-batch: instance created again for the same file'],
+          ['ERROR', 'Duplicate lines found in INVOICE_LINE after the load'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Stop the second instance in Runtime Manager, delete its rows by load id, and let the first one finish', ok: true, note: 'The table is right again tonight. The next redeploy or restart during a job does the same.', log: [['INFO', 'Runtime Manager: batch instance a07c stopped'], ['INFO', 'DELETE FROM INVOICE_LINE WHERE load_id = \'a07c\'']] },
@@ -798,6 +1060,68 @@ export default [
       { title: 'Runtime Manager: last batch instance', text: 'Total records: 41200\nSuccessful: 40888\nFailed: 312' },
       { title: 'The job in customer-batch.xml', text: '<set-variable variableName="rejected" value="#[0]"/>\n<batch:job jobName="customer-batch">\n  <batch:process-records>\n    <batch:step name="load">\n      ... on error: <set-variable variableName="rejected" value="#[vars.rejected + 1]"/>\n    </batch:step>\n  </batch:process-records>\n  <batch:on-complete>\n    <flow-ref name="mail-summary"/>  <!-- uses vars.rejected -->\n  </batch:on-complete>\n</batch:job>' },
     ],
+    guide: {
+      plain: {
+        happened: 'The nightly mail to the customer team says 0 rejected records, but 312 records failed and customers are missing.',
+        why: 'The count is a variable set inside a batch step. A variable set in a step belongs to that one record. It never goes back to the flow, so On Complete still reads the 0 set before the job.',
+        goal: 'Change the job file so the mail gets its counts from the job result, and so each rejected record is kept by a step for failures.',
+      },
+      terms: [
+        ['Record variable', 'A variable set in a batch step. It lives with that one record and is lost when the record is done.'],
+        ['Job result', 'The totals the runtime gives On Complete as payload: totalRecords, successfulRecords and failedRecords.'],
+        ['ONLY_FAILURES', 'A value of acceptPolicy. The step gets only the records that failed in an earlier step.'],
+        ['On Complete', 'The part of a batch job that runs once at the end, after all records are done.'],
+      ],
+      tools: [
+        { id: 'instance', title: 'Runtime Manager: last batch instance', relevant: true, text: 'Total records: 41200\nSuccessful: 40888\nFailed: 312', says: 'The runtime counted 312 failed records. The number exists, but the mail does not use it.' },
+        { id: 'xml', title: 'The job in customer-batch.xml', relevant: true, text: 'set-variable rejected = 0 before the batch:job\nin the step, on error: rejected = vars.rejected + 1\nbatch:on-complete: flow-ref mail-summary (uses vars.rejected)', says: 'The variable is raised inside a step and read in On Complete. The step change stays with the record, so On Complete reads 0.' },
+        { id: 'maillog', title: 'Log of the summary mail', relevant: true, text: 'customer-batchFlow: summary mailed: 0 rejected\nvars.rejected in On Complete is 0', says: 'On Complete really sees 0. The mail text is right for the value it has, the value is wrong.' },
+        { id: 'crm', title: 'CRM API dashboard', relevant: false, text: 'Requests last night: 41200\nErrors 4xx and 5xx: 312\nAverage response time: 180 ms', says: 'The CRM answered with 312 errors. That is why the records failed, not why the mail says 0.' },
+        { id: 'sftp', title: 'SFTP server: the upload folder', relevant: false, text: 'File customers_20261110.csv: arrived and read\nRead errors: 0', says: 'The file arrived and was read in full. The transfer is fine.' },
+        { id: 'smtp', title: 'Mail server: delivery report', relevant: false, text: 'Summary mail to the customer team: delivered\nBounces: 0', says: 'The mail was delivered. It reached the team with the wrong number in it.' },
+      ],
+      edit: {
+        hints: [
+          'The count is raised inside a step and read in On Complete. Think about where a variable set in a step lives.',
+          'Remove the variable and its try with the error handler, add a step with acceptPolicy ONLY_FAILURES that stores each rejected record, and read the counts from the payload in On Complete.',
+          'Remove: the first set-variable, the try, and the error handler with its closing try. Add: a step keep-rejects with acceptPolicy ONLY_FAILURES and a db:insert into CUSTOMER_REJECTS. In On Complete add a set-variable summary with payload.totalRecords, payload.successfulRecords and payload.failedRecords.',
+        ],
+        template: `[[setvar|<set-variable variableName="rejected" value="#[0]"/>]]
+<batch:job jobName="customer-batch" maxFailedRecords="1000">
+  <batch:process-records>
+    <batch:step name="load">
+      [[try|<try>]]
+        <http:request config-ref="CRM_API" method="POST" path="/customers"/>
+        [[handler|<error-handler> <on-error-propagate> <set-variable variableName="rejected" value="#[vars.rejected + 1]"/> </on-error-propagate> </error-handler> </try>]]
+    </batch:step>
+    [[keep|]]
+  </batch:process-records>
+  <batch:on-complete>
+    [[summary|]]
+    <flow-ref name="mail-summary"/>
+  </batch:on-complete>
+</batch:job>`,
+        pass: {
+          setvar: ' ',
+          try: ' ',
+          handler: ' ',
+          keep: `<batch:step name="keep-rejects" acceptPolicy="ONLY_FAILURES"> <db:insert config-ref="Ops_DB"> <db:sql>INSERT INTO CUSTOMER_REJECTS (customer_id, payload, run_id) VALUES (:id, :body, :run)</db:sql> <db:input-parameters>#[{ id: payload.id, body: write(payload, 'application/json'), run: correlationId }]</db:input-parameters> </db:insert> </batch:step>`,
+          summary: '<set-variable variableName="summary" value="#[{ total: payload.totalRecords, ok: payload.successfulRecords, rejected: payload.failedRecords }]"/>',
+        },
+        fields: {
+          setvar: { accept: (v) => v === '', note: 'The variable set before the job is still there. A variable cannot carry a count out of the steps, so remove it.' },
+          try: { accept: (v) => v === '', note: 'The try only exists to add 1 to the variable in its handler. Remove it so the request runs in the step itself.' },
+          handler: { accept: (v) => v === '', note: 'The error handler still raises the variable in a step. That change stays with the record and never reaches On Complete. Remove it and the closing try.' },
+          keep: { accept: (v) => /<batch:step/i.test(v) && /acceptPolicy\s*=\s*["']ONLY_FAILURES["']/.test(v) && /<db:insert/i.test(v), note: 'No step takes the failed records, so they are lost. Add a step with acceptPolicy ONLY_FAILURES that stores each one.' },
+          summary: { accept: (v) => /<set-variable/i.test(v) && /payload\.failedRecords/.test(v) && /payload\.totalRecords/.test(v), note: 'On Complete does not read the job result yet. Take the counts from payload.totalRecords, payload.successfulRecords and payload.failedRecords.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'customer-batch: instance {id} done, 41200 processed, 312 failed'],
+          ['INFO', 'customer-batchFlow: summary mailed: 0 rejected'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Take the failed count and records from the batch instance in Runtime Manager and the log, and send them to the customer team by hand', ok: true, note: 'The team gets last night\'s 312 records. Tomorrow\'s mail says 0 again.', log: [['INFO', 'Support: 312 failed records exported from the log and mailed']] },
@@ -1009,6 +1333,61 @@ export default [
       { title: 'members_20261110.csv', text: 'member_id,email,status\nM-200031,a.ruiz@example.com,active\nM-200032,k.osei@example.com,active\n(last month: status was ACTIVE)' },
       { title: 'The step in loyalty-batch.xml', text: '<batch:step name="send-welcome"\n    acceptExpression="#[payload.status == \'ACTIVE\']">\n  <http:request config-ref="Offer_API" method="POST" path="/welcome"/>\n</batch:step>' },
     ],
+    guide: {
+      plain: {
+        happened: 'The loyalty job ends green, but no new member gets a welcome offer.',
+        why: 'The step only takes a member when the status is exactly ACTIVE. The partner now writes it in lower case, so the step skips all 18,400 members. A skipped record is not a failed record, so nothing shows an error.',
+        goal: 'Change the job file so the comparison does not depend on upper or lower case, and so an alert is raised when a step takes nothing.',
+      },
+      terms: [
+        ['Accept expression', 'A test on a batch step. The step works only on the records for which the test is true.'],
+        ['Skipped record', 'A record that the step did not take. It is not counted as failed.'],
+        ['On Complete', 'The part of a batch job that runs once at the end and gets the totals of the job.'],
+        ['Job result', 'The totals the runtime gives On Complete: total, successful and failed records.'],
+      ],
+      tools: [
+        { id: 'file', title: 'The member file members_20261110.csv', relevant: true, text: 'member_id,email,status\nM-200031,a.ruiz@example.com,active\nM-200032,k.osei@example.com,active\nLast month the status column held ACTIVE.', says: 'The status is written in lower case now. Last month it was in upper case.' },
+        { id: 'instance', title: 'Runtime Manager: the batch instance', relevant: true, text: 'Records in the file: 18400\nSuccessful: 18400\nFailed: 0\nStep send-welcome: accepted 0 records', says: 'No record failed, but the step took none of them. The records were skipped.' },
+        { id: 'xml', title: 'The step in loyalty-batch.xml', relevant: true, text: 'batch:step name="send-welcome"\n  acceptExpression: payload.status == "ACTIVE"\nbatch:on-complete: flow-ref mail-summary', says: 'The test compares the text exactly, so "active" never matches. On Complete does not check that the step did any work.' },
+        { id: 'api', title: 'Offer API dashboard', relevant: false, text: 'Welcome calls today: 0\nErrors: 0\nAverage response time: 95 ms', says: 'The Offer API is healthy. It receives no calls at all.' },
+        { id: 'sftp', title: 'SFTP server: the member folder', relevant: false, text: 'File members_20261110.csv: arrived and read\nRead errors: 0', says: 'The file arrived and was read in full. The transfer is fine.' },
+        { id: 'worker', title: 'Runtime Manager: worker health', relevant: false, text: 'Heap used: 35%\nWorker restarts: 0\nErrors in the log: 0', says: 'The worker is healthy and shows no error.' },
+      ],
+      edit: {
+        hints: [
+          'The step takes a record only when its accept expression is true. Look at how the status is compared.',
+          'Make the comparison safe for case and spaces, put the failure limit in a property, and add a check in On Complete that raises an alert when nothing was accepted.',
+          "Limit: ${batch.loyalty.maxFailed}. Expression: upper(trim(payload.status default '')). Alert: a choice that tests payload.successfulRecords == 0 and payload.totalRecords > 0, and calls flow-ref alert-marketing-no-records-accepted.",
+        ],
+        template: `<batch:job jobName="loyalty-batch" maxFailedRecords="[[maxfail|100]]">
+  <batch:process-records>
+    <batch:step name="send-welcome"
+        acceptExpression="#[[[expr|payload.status]] == 'ACTIVE']">
+      <http:request config-ref="Offer_API" method="POST" path="/welcome"/>
+    </batch:step>
+  </batch:process-records>
+  <batch:on-complete>
+    [[alert|]]
+    <flow-ref name="mail-summary"/>
+  </batch:on-complete>
+</batch:job>`,
+        pass: {
+          maxfail: '${batch.loyalty.maxFailed}',
+          expr: "upper(trim(payload.status default ''))",
+          alert: '<choice> <when expression="#[payload.successfulRecords == 0 and payload.totalRecords > 0]"> <flow-ref name="alert-marketing-no-records-accepted"/> </when> </choice>',
+        },
+        fields: {
+          maxfail: { accept: (v) => /^\$\{[\w.]+\}$/.test(v), note: 'The failure limit is still a fixed number in the file. Put it in a property so it can change without a new build.' },
+          expr: { accept: (v) => /^upper\(\s*(trim\(\s*payload\.status(\s+default\s+(''|""))?\s*\)|payload\.status(\s+default\s+(''|""))?)\s*\)$/i.test(v), note: 'The comparison still depends on the case of the status. Make it upper case before it is compared with ACTIVE.' },
+          alert: { accept: (v) => /<choice/i.test(v) && /successfulRecords/.test(v) && /flow-ref/i.test(v), note: 'On Complete does not raise an alert when the step took no record, so a silent skip would go unseen again.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'loyalty-batch: instance {id} created, 18400 records'],
+          ['INFO', 'loyalty-batch: step send-welcome accepted 0 records, no alert was raised'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Build the welcome list from the file with a filter on lower case status and send it by hand from the offer tool', ok: true, note: 'The 18,400 members get their offer today. Next month the partner may change the case again and the step skips everything again.', log: [['INFO', 'Marketing: welcome list of 18400 members loaded into the offer tool']] },
@@ -1188,6 +1567,67 @@ export default [
       { title: 'The database error', text: 'java.sql.BatchUpdateException: ORA-12899: value too large for column "ORDERS"."SHIP_NOTE" (actual: 310, maximum: 255)\nThe bulk call is one unit: a bad row fails the 500 rows sent with it.' },
       { title: 'The step in order-batch.xml', text: '<batch:step name="map-order">\n  <ee:transform doc:name="to ORDERS row"/>\n  <batch:aggregator size="500">\n    <db:bulk-insert config-ref="Order_DB">...</db:bulk-insert>\n  </batch:aggregator>\n</batch:step>' },
     ],
+    guide: {
+      plain: {
+        happened: 'Each night a few thousand orders are missing from the order table, always in groups of 500.',
+        why: 'The job sends 500 orders to the database in one bulk call. One order has a ship note that is too long for the column, so the database refuses all 500, and 499 good orders are lost with it.',
+        goal: 'Change the job file so each order is checked before the group is built, and a bad order fails alone.',
+      },
+      terms: [
+        ['Bulk insert', 'One database call that writes many rows. If one row is bad, the whole call fails.'],
+        ['Aggregator', 'A part of a batch step that collects records into a group and sends the group in one call.'],
+        ['Validation', 'A check on one record. A record that fails the check is marked failed on its own.'],
+        ['ONLY_FAILURES', 'An acceptPolicy for a batch step. The step receives only the records that failed.'],
+      ],
+      tools: [
+        { id: 'instance', title: 'Runtime Manager: the batch instance', relevant: true, text: 'Batch job: order-batch\nSuccessful: 96500\nFailed: 3500\nFailed in 7 groups of 500 records', says: 'The failures come in whole groups of exactly 500, the size of the aggregator. A group fails together.' },
+        { id: 'oracle', title: 'Oracle: the error of the bulk insert', relevant: true, text: 'ORA-12899: value too large for column "ORDERS"."SHIP_NOTE" (actual: 310, maximum: 255)\nStatement: one batch of 500 rows, undone as one unit', says: 'One note of 310 characters does not fit a column of 255, and the database refuses all 500 rows with it.' },
+        { id: 'xml', title: 'The step in order-batch.xml', relevant: true, text: 'batch:step name="map-order"\n  ee:transform to ORDERS row\n  batch:aggregator size="500" with db:bulk-insert\n  no check of the values before the aggregator', says: 'Nothing checks a record before it goes into the group. A bad value reaches the database inside a bulk call.' },
+        { id: 'pool', title: 'Connection pool of Order_DB', relevant: false, text: 'Connections: 4 of 20 in use\nTimeouts: 0\nAverage call time: 85 ms', says: 'The connection is healthy. This is a data problem, not a connection problem.' },
+        { id: 'server', title: 'Oracle server: load', relevant: false, text: 'CPU: 22%\nLocks waiting: 0\nTablespace free: 60%', says: 'The database server is not overloaded. It has room.' },
+        { id: 'sftp', title: 'SFTP folder: the orders file', relevant: false, text: 'File orders_*.csv: read in full\nRead errors: 0', says: 'The file arrives and is read without problem.' },
+      ],
+      edit: {
+        hints: [
+          'One long note breaks the whole group of 500. Check each record before the aggregator, so a bad one fails alone.',
+          'After the transform add checks for the note length and the order number, then add a step that keeps only the failed records. Put the failure limit in a property. Write each added part on one line in its box.',
+          "Limit: ${batch.order.maxFailed}. Checks: validation:is-true on sizeOf(payload.shipNote default '') <= 255 and validation:is-not-null on payload.orderNo. Step: keep-rejects with acceptPolicy ONLY_FAILURES that inserts into ORDER_REJECTS. Comment: <!-- config-prod.yaml: batch.order.maxFailed: \"5000\" -->",
+        ],
+        template: `<batch:job jobName="order-batch" maxFailedRecords="[[maxfail|5000]]">
+  <batch:process-records>
+    <batch:step name="map-order">
+      <ee:transform doc:name="to ORDERS row"/>
+      [[check|]]
+      <batch:aggregator size="500">
+        <db:bulk-insert config-ref="Order_DB">
+          <db:sql>INSERT INTO ORDERS (order_no, sku, qty, ship_note)
+                  VALUES (:orderNo, :sku, :qty, :shipNote)</db:sql>
+        </db:bulk-insert>
+      </batch:aggregator>
+    </batch:step>
+    [[rej|]]
+  </batch:process-records>
+</batch:job>
+[[yaml|]]`,
+        pass: {
+          maxfail: '${batch.order.maxFailed}',
+          check: "<validation:is-true expression=\"#[sizeOf(payload.shipNote default '') <= 255]\" message=\"ship_note longer than 255\"/> <validation:is-not-null value=\"#[payload.orderNo]\" message=\"order_no is empty\"/>",
+          rej: '<batch:step name="keep-rejects" acceptPolicy="ONLY_FAILURES"> <db:insert config-ref="Ops_DB"> <db:sql>INSERT INTO ORDER_REJECTS (order_no, reason, loaded_at) VALUES (:orderNo, :reason, CURRENT_TIMESTAMP)</db:sql> <db:input-parameters>#[{ orderNo: payload.orderNo, reason: error.description }]</db:input-parameters> </db:insert> </batch:step>',
+          yaml: '<!-- config-prod.yaml: batch.order.maxFailed: "5000" -->',
+        },
+        fields: {
+          maxfail: { accept: (v) => /^\$\{[\w.]+\}$/.test(v), note: 'The failure limit is still a fixed number in the file. Put it in a property so it can change without a new build.' },
+          check: { accept: (v) => /<validation:/i.test(v) && /shipNote/.test(v) && /255/.test(v), note: 'No check of the ship note comes before the aggregator, so a long note still reaches the bulk insert.' },
+          rej: { accept: (v) => /acceptPolicy\s*=\s*["']ONLY_FAILURES["']/i.test(v) && /ORDER_REJECTS/i.test(v), note: 'There is no step for failures only that stores the bad orders in ORDER_REJECTS, so a rejected order would leave no trace.' },
+          yaml: { accept: (v) => /maxFailed\s*:\s*["']?\d+/i.test(v), note: 'The comment with the value of the property is missing.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['ERROR', 'order-batch: aggregator of step map-order failed: ORA-12899: value too large for column "ORDERS"."SHIP_NOTE" (actual: 310, maximum: 255)'],
+          ['WARN', 'order-batch: 500 records of the group marked failed, the bad order was not stopped before the group'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Find the long notes in the file, cut them to 255, and load the failed groups by hand', ok: true, note: 'The 3,493 good orders are loaded and shipping can see them. Any long note in a later file fails a group again.', log: [['INFO', 'Support: 7 ship notes cut to 255 characters'], ['INFO', 'order-batch: 3500 orders loaded from the corrected rows']] },
@@ -1388,6 +1828,80 @@ export default [
       { title: 'The flow in shipment-batch.xml', text: '<sftp:listener config-ref="Carrier_SFTP" directory="/upload"/>\n<ee:transform>\n  <ee:message><ee:set-payload><![CDATA[%dw 2.0\noutput application/java\n---\npayload map (r) -> { id: r.id, status: r.status }]]></ee:set-payload></ee:message>\n</ee:transform>\n<batch:job jobName="shipment-batch">...</batch:job>' },
       { title: 'The numbers', text: 'File:               612 MB CSV, 4,000,000 rows\nAs Java objects:    about 3 GB\nHeap on the worker: 1.5 GB\nThe job fails in the transform, before the first step.' },
     ],
+    guide: {
+      plain: {
+        happened: 'The shipment job crashes a minute after it starts, before any batch step has run.',
+        why: 'A Transform Message turns the whole 4 million row file into one big list before the Batch Job starts. As Java objects the list needs about 3 GB, and the worker has a 1.5 GB heap.',
+        goal: 'Change the flow file so the job reads the file as a stream and each record is mapped inside the step, one at a time.',
+      },
+      terms: [
+        ['Batch Job', 'A Mule feature that loads a big file record by record.'],
+        ['Stream', 'Data that is read piece by piece, so the whole file is never in memory at once.'],
+        ['Transform Message', 'The step that changes the shape of the data. Over the whole payload, it builds the whole result in memory.'],
+        ['Repeatable file store stream', 'A stream that keeps the bytes it has read on disk, so the job can read them again without filling the heap.'],
+        ['Heap', 'The memory the app can use. Here it is 1.5 GB.'],
+      ],
+      tools: [
+        { id: 'memory', title: 'Runtime Manager: memory of the worker', relevant: true, text: 'Worker size 1 vCore, heap 1.5 GB\nHeap used before each crash: 98%\nWorker restarts: 4\nGC overhead: 95% of the time while the transform runs', says: 'The memory fills during the transform, before any batch step starts.' },
+        { id: 'log', title: 'Runtime Manager: the log of the flow', relevant: true, text: 'INFO  file shipments_20261112.csv read, 612 MB\nWARN  GC overhead: 95%, transform in progress\nERROR OutOfMemoryError: Java heap space\nBatch instances created: 0', says: 'The crash is in the transform. The Batch Job is never created.' },
+        { id: 'xml', title: 'The flow file shipment-batch.xml', relevant: true, text: 'sftp:listener directory="/upload"\nee:transform: payload map over all rows, output application/java\nbatch:job jobName="shipment-batch" blockSize="200"', says: 'The transform maps the whole payload into one list before the Batch Job is called. The job never gets a stream.' },
+        { id: 'sftp', title: 'Carrier SFTP server', relevant: false, text: 'Login: ok\nFile shipments_20261112.csv: 612 MB, read without errors', says: 'The file arrives and is read without errors. The carrier side is healthy.' },
+        { id: 'db', title: 'Database Ship_DB', relevant: false, text: 'Connections: 0 of 20 in use\nErrors: 0\nCPU: 15%', says: 'Nothing reaches the database, because the job never starts. The database is healthy.' },
+        { id: 'net', title: 'Network of the worker', relevant: false, text: 'Download speed: ok\nTimeouts: 0\nDNS lookups: ok', says: 'The network is fine. The file is read without delay.' },
+      ],
+      edit: {
+        hints: [
+          'The transform turns the whole file into one list before the job starts. The list does not fit in the heap.',
+          'Give the job the stream and move the mapping into the step, so it runs for one record at a time. Open the job above the old transform, change the mapping, and remove the old job lines below it.',
+          'Listener: add a repeatable-file-store-stream. Job: blockSize and maxConcurrency as properties. Mapping: { id: payload.id, status: payload.status }. The old job lines below the transform must be empty.',
+        ],
+        template: `<flow name="shipment-batchFlow">
+  <sftp:listener config-ref="Carrier_SFTP" directory="/upload"[[stream|/>]]
+  [[jobnew|]]
+  <ee:transform doc:name="[[tname|all rows to objects]]">
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+[[body|payload map (r) -> { id: r.id, status: r.status }]]]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+  [[jobold|<batch:job jobName="shipment-batch" blockSize="200"> <batch:process-records> <batch:step name="load-shipment">]]
+        <db:insert config-ref="Ship_DB">...</db:insert>
+      </batch:step>
+    </batch:process-records>
+  </batch:job>
+</flow>`,
+        pass: {
+          stream: '> <repeatable-file-store-stream inMemorySize="512" bufferUnit="KB"/> </sftp:listener>',
+          jobnew: '<batch:job jobName="shipment-batch" blockSize="${batch.shipment.blockSize}" maxConcurrency="${batch.shipment.threads}"> <batch:process-records> <batch:step name="load-shipment">',
+          tname: 'one record to row',
+          body: '{ id: payload.id, status: payload.status }',
+          jobold: ' ',
+        },
+        fields: {
+          stream: { accept: (v) => /^>/.test(v) && /repeatable-file-store-stream/i.test(v) && /<\/sftp:listener>/i.test(v), note: 'The listener still hands over the whole file. Give it a repeatable file store stream.' },
+          jobnew: {
+            accept: (v) => {
+              if (!/^<batch:job\b/i.test(v) || !/<batch:process-records>/i.test(v) || !/<batch:step\s+name\s*=\s*["']load-shipment["']/i.test(v)) return false
+              const bs = v.match(/blockSize\s*=\s*["'](\$\{[\w.]+\}|\d+)["']/i)
+              const mc = v.match(/maxConcurrency\s*=\s*["'](\$\{[\w.]+\}|\d+)["']/i)
+              if (!bs || !mc) return false
+              return (bs[1][0] === '$' || Number(bs[1]) <= 100) && (mc[1][0] === '$' || Number(mc[1]) <= 8)
+            },
+            note: 'The job must start before the mapping, with its step, so the mapping can sit inside the step. Give it a small block size and a limit for the threads.',
+          },
+          tname: { accept: (v) => v.length > 0 && !/all rows/i.test(v), note: 'The transform still carries the name of the old mapping of all rows. It now maps one record.' },
+          body: { accept: (v) => /^\{\s*id\s*:\s*payload\.id\s*,\s*status\s*:\s*payload\.status\s*\}$/.test(v), note: 'The mapping still works on the whole list. Inside the step, payload is one record.' },
+          jobold: { accept: (v) => v === '', note: 'The old job lines are still below the transform. The job must open once, above the mapping.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'shipment-batchFlow: file shipments_20261112.csv read, 612 MB'],
+          ['ERROR', 'java.lang.OutOfMemoryError: Java heap space, the transform still builds the whole list before the job'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Cut the file into 8 parts of 500,000 rows with the carrier tool and load them one by one', ok: true, note: 'Each part fits in memory and the day is loaded. The next full file from the carrier crashes the worker again.', log: [['INFO', 'Carrier file cut into 8 parts of 500000 rows'], ['INFO', 'shipment-batch: part 1 of 8 loaded']] },
@@ -1578,6 +2092,65 @@ payload map (r) -> { id: r.id, status: r.status }]]></ee:set-payload>
       { title: 'pricechanges_20261114.csv', text: 'sku,price,valid_from\nSKU-44120,9.99,2026-11-14T09:00:00\nSKU-44120,8.49,2026-11-14T17:00:00\n(the table ended with 9.99)' },
       { title: 'The step in pricechange-batch.xml', text: '<batch:step name="update-price">\n  <db:update config-ref="Price_DB">\n    <db:sql>UPDATE PRICE SET price = :price WHERE sku = :sku</db:sql>\n  </db:update>\n</batch:step>' },
     ],
+    guide: {
+      plain: {
+        happened: 'After the nightly price job, the shelf price of some SKUs is the morning price, not the evening one.',
+        why: 'A SKU that changed twice has two rows in the file. The job runs many records at the same time, so the morning row can be written after the evening row and replace it.',
+        goal: 'Change the flow file so only the latest row of each SKU reaches the job, and an older row can never replace a newer price.',
+      },
+      terms: [
+        ['Parallel', 'Several records are worked on at the same time, on different threads. Their order is not kept.'],
+        ['maxConcurrency', 'How many blocks the Batch Job works on at the same time.'],
+        ['groupBy', 'A DataWeave function that puts rows with the same key together.'],
+        ['Guard in the SQL', 'A condition in the WHERE clause that stops an update when the row in the table is already newer.'],
+      ],
+      tools: [
+        { id: 'file', title: 'The file pricechanges_20261114.csv', relevant: true, text: 'sku,price,valid_from\nSKU-44120,9.99,2026-11-14T09:00:00\nSKU-44120,8.49,2026-11-14T17:00:00', says: 'The same SKU has two rows. The evening row is the right one.' },
+        { id: 'table', title: 'The PRICE table after the job', relevant: true, text: 'sku         price\nSKU-44120   9.99\nExpected for SKU-44120: 8.49, the 17:00 price', says: 'The table holds the morning price. The evening row was written first and was then overwritten.' },
+        { id: 'log', title: 'Runtime Manager: the log of the job', relevant: true, text: 'DEBUG SKU-44120 valid_from 17:00 written before SKU-44120 valid_from 09:00\nINFO  instance done, 61000 successful, 0 failed', says: 'Every record succeeded. The wrong result comes from the order of the writes.' },
+        { id: 'xml', title: 'The flow file pricechange-batch.xml', relevant: true, text: 'batch:job maxConcurrency="8"\ndb:update: UPDATE PRICE SET price = :price WHERE sku = :sku\nno step that keeps one row per SKU', says: 'Eight threads write rows with an update that has no guard. Whoever writes last wins.' },
+        { id: 'db', title: 'Database server: load', relevant: false, text: 'CPU: 18%\nLocks waiting: 0\nAverage update time: 4 ms', says: 'The database is healthy. Every update ran fast.' },
+        { id: 'worker', title: 'Runtime Manager: memory and restarts', relevant: false, text: 'Heap used: 42%\nWorker restarts: 0', says: 'The worker is healthy. No restart changed the order.' },
+      ],
+      edit: {
+        hints: [
+          'The job does not keep the order of the records. Make sure only one row per SKU reaches the job, and guard the update.',
+          'Read the file as a repeatable stream, add a transform that keeps the latest row per SKU, put the thread count in a property, and add valid_from to the update with a guard.',
+          'Guard: SET price = :price, valid_from = :validFrom WHERE sku = :sku AND valid_from &lt; :validFrom. Threads: ${batch.price.threads}. Transform: groupBy $.sku, then the last row by valid_from.',
+        ],
+        template: `<flow name="pricechange-batchFlow">
+  <sftp:listener config-ref="Brightmart_SFTP" directory="/upload"[[stream|/>]]
+  [[latest|]]
+  <batch:job jobName="pricechange-batch" maxConcurrency="[[conc|8]]">
+    <batch:process-records>
+      <batch:step name="update-price">
+        <db:update config-ref="Price_DB">
+          <db:sql>[[sql|UPDATE PRICE SET price = :price WHERE sku = :sku]]</db:sql>
+          <db:input-parameters>#[payload]</db:input-parameters>
+        </db:update>
+      </batch:step>
+    </batch:process-records>
+  </batch:job>
+</flow>`,
+        pass: {
+          stream: '> <repeatable-file-store-stream inMemorySize="512" bufferUnit="KB"/> </sftp:listener>',
+          latest: '<ee:transform doc:name="latest row per SKU"> <ee:message> <ee:set-payload><![CDATA[%dw 2.0 output application/java deferred=true --- (payload groupBy $.sku) pluck (rows) -> (rows orderBy $.valid_from)[-1]]]></ee:set-payload> </ee:message> </ee:transform>',
+          conc: '${batch.price.threads}',
+          sql: 'UPDATE PRICE SET price = :price, valid_from = :validFrom WHERE sku = :sku AND valid_from &lt; :validFrom',
+        },
+        fields: {
+          stream: { accept: (v) => /^>/.test(v) && /repeatable-file-store-stream/i.test(v) && /<\/sftp:listener>/i.test(v), note: 'The listener still hands over the file without a repeatable stream, which the grouping of rows needs.' },
+          latest: { accept: (v) => /<ee:transform/i.test(v) && /groupBy/.test(v) && /(orderBy|maxBy)/.test(v) && /valid_from/.test(v), note: 'Nothing reduces the file to one row per SKU, so two rows of the same SKU still run in parallel.' },
+          conc: { accept: (v) => /^\$\{[\w.]+\}$/.test(v), note: 'The thread count is still a fixed number in the file. Put it in a property so it can change without a new build.' },
+          sql: { accept: (v) => /SET\s+price\s*=\s*:price\s*,\s*valid_from\s*=\s*:validFrom/i.test(v) && /WHERE\s+sku\s*=\s*:sku/i.test(v) && /valid_from\s*(<|&lt;)(?!=|&lt;)\s*:validFrom/i.test(v), note: 'The update has no guard on valid_from yet, so an older row can still replace a newer price.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'pricechange-batch: instance {id} created, 61000 records'],
+          ['DEBUG', 'pricechange-batch: SKU-44120 valid_from 17:00 written before SKU-44120 valid_from 09:00, the older row still wins'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Query the file for SKUs with two rows, and apply the latest price by hand with a script', ok: true, note: 'The 2,100 shelf prices are right again before opening. Any day with two changes for a SKU can reverse it again.', log: [['INFO', 'Pricing: 2100 SKUs updated to the latest valid_from by script']] },
@@ -1773,6 +2346,64 @@ output application/java deferred=true
       { title: 'Database team: deadlock graph', text: 'Process 71: holds a key lock on STOCK, sku SKU-10442, waits for sku SKU-20871\nProcess 83: holds a key lock on STOCK, sku SKU-20871, waits for sku SKU-10442\nVictim: process 71. Each process runs one bulk update of 200 rows.' },
       { title: 'The aggregator in stockadjust-batch.xml', text: '<batch:aggregator size="200">\n  <db:bulk-update config-ref="Stock_DB">\n    <db:sql>UPDATE STOCK SET qty = qty + :delta WHERE sku = :sku</db:sql>\n  </db:bulk-update>\n</batch:aggregator>\n<!-- the group is sent in the order the records came in -->' },
     ],
+    guide: {
+      plain: {
+        happened: 'The stock job ends with thousands of failed records, always in groups of 200. The failures change from night to night.',
+        why: 'Each group of 200 updates locks 200 rows in the order the records arrived. Two groups that need the same SKUs in opposite order wait for each other forever, and SQL Server cancels one of them.',
+        goal: 'Change the job file so every group locks its rows in the same order, and so fewer groups run at the same time.',
+      },
+      terms: [
+        ['Deadlock', 'Two transactions each hold a lock the other one needs, so neither can go on. The database cancels one.'],
+        ['Deadlock victim', 'The transaction the database cancels to break a deadlock. Its 200 records are marked failed.'],
+        ['Row lock', 'A hold on a row while it is changed. Others who need the same row must wait.'],
+        ['maxConcurrency', 'How many blocks the Batch Job works on at the same time.'],
+      ],
+      tools: [
+        { id: 'graph', title: 'SQL Server: the deadlock report', relevant: true, text: 'Process 71: holds a lock on STOCK sku SKU-10442, waits for SKU-20871\nProcess 83: holds a lock on STOCK sku SKU-20871, waits for SKU-10442\nVictim: process 71', says: 'Two bulk updates wait for each other in a circle. They lock the same SKUs in opposite order.' },
+        { id: 'instance', title: 'Runtime Manager: the batch instance', relevant: true, text: 'Batch job: stockadjust-batch\nSuccessful: 118200\nFailed: 1800, in 9 groups of 200\nmaxConcurrency: 16', says: 'Whole groups of 200 fail, and 16 groups run at the same time. Many chances to meet.' },
+        { id: 'xml', title: 'The aggregator in stockadjust-batch.xml', relevant: true, text: 'batch:aggregator size="200"\n  db:bulk-update ... WHERE sku = :sku\n  input parameters: payload, in the order the records came in', says: 'Nothing sorts the group, so every group locks its SKUs in a different order.' },
+        { id: 'server', title: 'SQL Server: CPU and memory', relevant: false, text: 'CPU: 35%\nMemory pressure: none\nBlocking longer than 60 seconds: 0', says: 'The server has room. Load is not the cause.' },
+        { id: 'pool', title: 'Connection pool of Stock_DB', relevant: false, text: 'Connections: 16 of 30 in use\nTimeouts: 0', says: 'The pool is large enough. No call waits for a connection.' },
+        { id: 'sftp', title: 'SFTP folder: the adjustment file', relevant: false, text: 'File adjust_*.csv: read in full\nRead errors: 0', says: 'The file is read without a problem.' },
+      ],
+      edit: {
+        hints: [
+          'The deadlock needs two groups that lock the same rows in opposite order. Make the order the same for every group, and reduce how many groups run together.',
+          'Sort the parameters of the bulk update by SKU, put the thread count in a property and lower it to 4, and add the comment for config-prod.yaml.',
+          'Threads: ${batch.stock.threads}. Sort: #[payload orderBy $.sku]. Comment: <!-- config-prod.yaml: batch.stock.threads: "4" -->',
+        ],
+        template: `<batch:job jobName="stockadjust-batch" maxConcurrency="[[conc|16]]" maxFailedRecords="[[maxfail|5000]]">
+  <batch:process-records>
+    <batch:step name="map-adjustment">
+      <ee:transform doc:name="to STOCK row"/>
+      <batch:aggregator size="200">
+        <db:bulk-update config-ref="Stock_DB">
+          <db:sql>UPDATE STOCK SET qty = qty + :delta WHERE sku = :sku</db:sql>
+          <db:input-parameters>#[payload[[sort|]]]</db:input-parameters>
+        </db:bulk-update>
+      </batch:aggregator>
+    </batch:step>
+  </batch:process-records>
+</batch:job>
+[[yaml|]]`,
+        pass: {
+          conc: '${batch.stock.threads}',
+          sort: ' orderBy $.sku',
+          yaml: '<!-- config-prod.yaml: batch.stock.threads: "4" -->',
+        },
+        fields: {
+          conc: { accept: (v) => /^\$\{[\w.]+\}$/.test(v) || (/^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 8), note: 'Sixteen groups still run at the same time. Lower the threads and put the number in a property.' },
+          maxfail: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 20000, note: 'A limit of 0 stops the job at the first failed group, and -1 hides every failure. Keep a limit in between.' },
+          sort: { accept: (v) => /^orderBy\s+\$\.sku$/.test(v), note: 'The group is still sent in the order the records came in, so two groups can lock the same SKUs in opposite order.' },
+          yaml: { accept: (v) => /^<!--.*threads\s*:\s*["']?[1-8]\b.*-->$/i.test(v), note: 'The comment with the value of the thread property is missing.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'stockadjust-batch: instance {id} created, 121400 records'],
+          ['ERROR', 'SQLServerException: Transaction (Process ID 71) was deadlocked on lock resources, groups still lock rows in different orders'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Take the failed records from the instance, and load them again by hand with one thread', ok: true, note: 'One thread cannot deadlock with itself, so the 1,800 adjustments are applied before the stores open. The next night 16 threads lock in different orders again.', log: [['INFO', 'Manual: 1800 failed adjustments reloaded with maxConcurrency 1'], ['INFO', 'stockadjust-batch: rerun instance done, 1800 successful']] },
@@ -1965,6 +2596,74 @@ output application/java deferred=true
       { title: 'Runtime Manager: the app', text: 'replenish-batch-load: 2 replicas\nreplica-0: Scheduler fired 03:00:00.012\nreplica-1: Scheduler fired 03:00:00.034\nBoth started the flow. They share no state in memory.' },
       { title: 'The flow in replenish-batch.xml', text: '<flow name="replenish-batchFlow">\n  <scheduler>\n    <scheduling-strategy><cron expression="0 0 3 * * ?"/></scheduling-strategy>\n  </scheduler>\n  <db:select config-ref="Replen_DB">...</db:select>\n  <batch:job jobName="replenish-batch">...</batch:job>\n</flow>' },
     ],
+    guide: {
+      plain: {
+        happened: 'Every supplier gets each replenishment order twice at 03:00. Runtime Manager shows two batch instances for one night.',
+        why: 'The app runs on 2 replicas. A Scheduler runs on every replica, and the replicas share nothing in memory. So both fire at 03:00:00 and each one starts a job on the same open needs.',
+        goal: 'Change the flow file so the replicas claim the night with one atomic write to a shared store, and the replica that loses stops.',
+      },
+      terms: [
+        ['Replica', 'One running copy of the app. With 2 replicas, every Scheduler in the app exists twice.'],
+        ['Persistent Object Store', 'A key and value store that is shared by the replicas and kept when a replica restarts.'],
+        ['failIfPresent', 'A setting of the Store operation. If the key already exists, the store fails with OS:KEY_ALREADY_EXISTS instead of writing.'],
+        ['Atomic', 'Done in one step that cannot be cut in two. Of two replicas that write the same key at once, only one wins.'],
+        ['TTL', 'How long an entry stays in the store before it is removed. Here 2 days.'],
+      ],
+      tools: [
+        { id: 'rm', title: 'Runtime Manager: the app', relevant: true, text: 'replenish-batch-load: 2 replicas\nreplica-0: Scheduler fired 03:00:00.012\nreplica-1: Scheduler fired 03:00:00.034', says: 'Both replicas fired the Scheduler within 22 ms and started the flow. They do not know about each other.' },
+        { id: 'xml', title: 'The flow in replenish-batch.xml', relevant: true, text: 'scheduler: cron 0 0 3 * * ?\ndb:select REPLEN_NEED, status = OPEN\nbatch:job replenish-batch\nNo check before the select or the job.', says: 'Nothing decides which replica owns the night, so each one runs the whole job.' },
+        { id: 'portal', title: 'Supplier portal: orders of tonight', relevant: true, text: 'Orders created 03:00 to 03:25: 1280\nDistinct needs: 640\nEvery need has 2 orders, 11 ms apart.', says: 'The job ran twice on the same 640 needs. The two orders of a need come from the two replicas.' },
+        { id: 'api', title: 'Supplier API: health', relevant: false, text: 'Status: up\nErrors in the night: 0\nAverage response: 210 ms', says: 'The supplier API worked. It only got every order twice.' },
+        { id: 'db', title: 'Replen_DB: connections', relevant: false, text: 'Connections: 6 of 20 in use\nSlow queries: 0', says: 'The database is fine. Both selects returned the same 640 rows as they should.' },
+        { id: 'cron', title: 'Scheduler: time zone and cron', relevant: false, text: 'cron: 0 0 3 * * ?\nTime zone: Europe/Amsterdam, same on both replicas', says: 'The time is right on both replicas. The problem is that two replicas fire it, not when.' },
+      ],
+      edit: {
+        hints: [
+          'Both replicas need a shared place to claim the night. Add a persistent store, write one key for the date with failIfPresent, and let the loser skip the job.',
+          'Five boxes: the object store, the try with the os:store, the error handler for OS:KEY_ALREADY_EXISTS that sets claimed to false, a choice that opens on claimed, and the closing tags.',
+          'Store: <os:object-store name="runClaims" persistent="true" entryTtl="2" entryTtlUnit="DAYS"/>. Handler: on-error-continue type="OS:KEY_ALREADY_EXISTS" with set-variable claimed #[false]. Choice: <when expression="#[vars.claimed default true]">.',
+        ],
+        template: `[[store|]]
+<flow name="replenish-batchFlow">
+  <scheduler>
+    <scheduling-strategy><cron expression="0 0 3 * * ?"/></scheduling-strategy>
+  </scheduler>
+  [[claim|]]
+  [[handler|]]
+  [[open|]]
+  <db:select config-ref="Replen_DB">
+    <db:sql>SELECT sku, supplier, qty FROM REPLEN_NEED WHERE status = 'OPEN'</db:sql>
+  </db:select>
+  <batch:job jobName="replenish-batch">
+    <batch:process-records>
+      <batch:step name="create-order">
+        <http:request config-ref="Supplier_API" method="POST" path="/orders"/>
+      </batch:step>
+    </batch:process-records>
+  </batch:job>
+  [[close|]]
+</flow>`,
+        pass: {
+          store: `<os:object-store name="runClaims" persistent="true" entryTtl="2" entryTtlUnit="DAYS"/>`,
+          claim: `<try> <os:store key="#['replenish-' ++ now() as String {format: 'yyyy-MM-dd'}]" failIfPresent="true" objectStore="runClaims"> <os:value>#[server.host]</os:value> </os:store>`,
+          handler: `<error-handler> <on-error-continue type="OS:KEY_ALREADY_EXISTS"> <logger level="INFO" message="run already claimed by another replica, stopping"/> <set-variable variableName="claimed" value="#[false]"/> </on-error-continue> </error-handler> </try>`,
+          open: `<choice> <when expression="#[vars.claimed default true]">`,
+          close: `</when> </choice>`,
+        },
+        fields: {
+          store: { accept: (v) => /^<os:object-store\b/.test(v) && /name="runClaims"/.test(v) && /persistent="true"/.test(v) && /(\/>|<\/os:object-store>)$/.test(v), note: 'The claim must live in a persistent Object Store with the name runClaims, so both replicas see it and it survives a restart.' },
+          claim: { accept: (v) => /^<try>\s*<os:store\b/.test(v) && /failIfPresent="true"/.test(v) && /objectStore="runClaims"/.test(v) && /key="#\[.*now\(\)/.test(v) && /<\/os:store>$/.test(v), note: 'Open a try and store one key for the date in runClaims with failIfPresent="true". Without it the second replica overwrites the key and goes on.' },
+          handler: { accept: (v) => /<error-handler>/.test(v) && /<on-error-continue\s+type="OS:KEY_ALREADY_EXISTS"/.test(v) && /<set-variable\s+variableName="claimed"\s+value="#\[false\]"/.test(v) && /<\/error-handler>\s*<\/try>$/.test(v), note: 'The replica that loses gets OS:KEY_ALREADY_EXISTS. Catch it with on-error-continue, set the variable claimed to false, and close the try.' },
+          open: { accept: (v) => /^<choice>\s*<when expression="#\[vars\.claimed default true\]">$/.test(v), note: 'Open a choice with a when that is true only if the variable claimed was not set to false.' },
+          close: { accept: (v) => /^<\/when>\s*<\/choice>$/.test(v), note: 'Close the when and the choice after the Batch Job, so the loser never reaches the select and the job.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'replenish-batch replica-0: instance 3c1d created, 640 records'],
+          ['INFO', 'replenish-batch replica-1: instance e902 created, 640 records, the claim does not stop the second replica'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Cancel the second set of supplier orders in the supplier portal and set the app to 1 replica until the fix is out', ok: true, note: 'The suppliers get one order each and one Scheduler fires. When someone scales to 2 replicas for load, it happens again.', log: [['INFO', 'Buyers: 640 duplicate supplier orders cancelled'], ['INFO', 'Runtime Manager: replenish-batch-load set to 1 replica']] },
@@ -2021,7 +2720,13 @@ output application/java deferred=true
       <db:select config-ref="Replen_DB">
         <db:sql>SELECT sku, supplier, qty FROM REPLEN_NEED WHERE status = 'OPEN'</db:sql>
       </db:select>
-      <batch:job jobName="replenish-batch">...</batch:job>
+      <batch:job jobName="replenish-batch">
+        <batch:process-records>
+          <batch:step name="create-order">
+            <http:request config-ref="Supplier_API" method="POST" path="/orders"/>
+          </batch:step>
+        </batch:process-records>
+      </batch:job>
     </when>
   </choice>
 </flow>`,
@@ -2165,6 +2870,77 @@ output application/java deferred=true
       { title: 'Database team', text: 'UNDO_RETENTION = 900 seconds\nThe cursor of history-batch-load was opened at 22:00:04 and was still being read at 00:14.\nThe source table gets about 400 changes a second between 22:00 and 04:00.' },
       { title: 'The input of history-batch.xml', text: '<batch:job jobName="history-batch">\n  <batch:input>\n    <db:select config-ref="Source_DB" fetchSize="1000">\n      <db:sql>SELECT id, sku, store, qty, sold_at FROM SALES WHERE sold_at >= TRUNC(SYSDATE) - 1</db:sql>\n    </db:select>\n  </batch:input>\n  ...\n</batch:job>' },
     ],
+    guide: {
+      plain: {
+        happened: 'The history load dies about two hours after it starts, before any step has finished.',
+        why: 'The job reads 12 million rows through one database cursor, and filling the batch queue takes hours. The source database keeps its old data views for 15 minutes only, so late in the read it can no longer build the view and raises an error.',
+        goal: 'Change the flow file so the source is read in short ranges of ids, and each cursor lives for a few minutes.',
+      },
+      terms: [
+        ['Cursor', 'A pointer into the result of a query. The database must keep the old view of the data for as long as it is open.'],
+        ['Undo retention', 'How long Oracle keeps old versions of changed rows. Here it is 900 seconds, which is 15 minutes.'],
+        ['ORA-01555', 'The Oracle error "snapshot too old": the old view of the data is gone.'],
+        ['Input phase', 'The first phase of a Batch Job. It reads the source and writes every record to the batch queue.'],
+        ['Key range', 'A slice of the table by id, for example 250,000 ids at a time.'],
+      ],
+      tools: [
+        { id: 'oracle', title: 'Oracle: undo and load of the source', relevant: true, text: 'UNDO_RETENTION: 900 seconds\nChanges on SALES, 22:00 to 04:00: about 400 a second\nCursor of history-batch-load: open since 22:00:04', says: 'The cursor needs a view that is hours old, and Oracle keeps only 15 minutes of it while the table keeps changing.' },
+        { id: 'instance', title: 'Runtime Manager: the batch instance', relevant: true, text: 'Batch job: history-batch\nPhase: input\nRows queued before the error: 8400000 of 12000000\nSteps run: 0', says: 'The input phase ran for more than two hours and the job never reached its steps.' },
+        { id: 'xml', title: 'The input in history-batch.xml', relevant: true, text: 'batch:input\n  db:select fetchSize="1000"\n  one query for all rows of the day\n  no range, no limit on how long it stays open', says: 'One query reads everything, so one cursor stays open for hours.' },
+        { id: 'net', title: 'Network between the worker and the source', relevant: false, text: 'Round trip: 3 ms\nPacket loss: 0\nDisconnects: 0', says: 'The network is steady. The error is an Oracle error, not a lost connection.' },
+        { id: 'target', title: 'Target table SALES_HISTORY', relevant: false, text: 'Inserts so far: 0\nSpace free: 70%\nLocks: none', says: 'The target is idle and has room. It only waits for rows.' },
+        { id: 'memory', title: 'Runtime Manager: memory', relevant: false, text: 'Heap used: 45%\nWorker restarts: 0', says: 'The worker has memory. This is not an out of memory crash.' },
+      ],
+      edit: {
+        hints: [
+          'The query must be short. Find the lowest and highest id first, then read the table in ranges of ids.',
+          'Add a query for the bounds, a foreach over the ranges that sets the start of each range, a WHERE on the range in the input select, the input parameters, the end of the foreach and the property comment. Write each added part on one line in its box.',
+          'WHERE id &gt;= :from AND id &lt; :from + :range ORDER BY id. The range size is the property batch.history.range, with the value 250000 in the comment for config-prod.yaml.',
+        ],
+        template: `<flow name="history-batchFlow">
+  <scheduler>
+    <scheduling-strategy><cron expression="0 0 22 * * ?"/></scheduling-strategy>
+  </scheduler>
+  [[bounds|]]
+  [[each|]]
+  <batch:job jobName="history-batch">
+    <batch:input>
+      <db:select config-ref="Source_DB" fetchSize="1000">
+        <db:sql>SELECT id, sku, store, qty, sold_at FROM SALES
+                [[where|WHERE sold_at >= TRUNC(SYSDATE) - 1]]</db:sql>
+        [[params|]]
+      </db:select>
+    </batch:input>
+    <batch:process-records>
+      <batch:step name="load-history">...</batch:step>
+    </batch:process-records>
+  </batch:job>
+  [[endeach|]]
+</flow>
+[[yaml|]]`,
+        pass: {
+          bounds: '<db:select config-ref="Source_DB" target="bounds"> <db:sql>SELECT MIN(id) AS lo, MAX(id) AS hi FROM SALES WHERE sold_at >= TRUNC(SYSDATE) - 1</db:sql> </db:select>',
+          each: '<foreach collection="#[(vars.bounds[0].lo to vars.bounds[0].hi) filter (($ - vars.bounds[0].lo) mod ${batch.history.range} == 0)]"> <set-variable variableName="from" value="#[payload]"/>',
+          where: 'WHERE id &gt;= :from AND id &lt; :from + :range ORDER BY id',
+          params: "<db:input-parameters>#[{ from: vars.from, range: p('batch.history.range') as Number }]</db:input-parameters>",
+          endeach: '</foreach>',
+          yaml: '<!-- config-prod.yaml: batch.history.range: "250000" -->',
+        },
+        fields: {
+          bounds: { accept: (v) => /MIN\(\s*id\s*\)/i.test(v) && /MAX\(\s*id\s*\)/i.test(v) && /target\s*=\s*["']bounds["']/i.test(v), note: 'There is no query for the lowest and highest id, so the flow cannot cut the table into ranges.' },
+          each: { accept: (v) => /<foreach/i.test(v) && /bounds/.test(v) && /<set-variable[^>]*from/i.test(v), note: 'There is no foreach over the ranges that sets the start of each one, so one job still reads the whole table.' },
+          where: { accept: (v) => /WHERE\s+id\s*(>=|&gt;=)\s*:from\s+AND\s+id\s*(<|&lt;)\s*:from\s*\+\s*:range/i.test(v), note: 'The select still reads the whole day. It must read only one range of ids.' },
+          params: { accept: (v) => /<db:input-parameters>/i.test(v) && /from/.test(v) && /range/.test(v), note: 'The select has no input parameters for the start and the size of the range.' },
+          endeach: { accept: (v) => /^<\/foreach>$/i.test(v), note: 'The foreach is not closed after the job.' },
+          yaml: { accept: (v) => /range\s*:\s*["']?\d+/i.test(v), note: 'The comment with the range size is missing.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['INFO', 'history-batch: input phase started, streaming 12000000 rows'],
+          ['ERROR', 'history-batch: input phase failed after 8400000 rows: java.sql.SQLException: ORA-01555: snapshot too old'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Run the load again at 04:30, after the source database stops its overnight updates', ok: true, note: 'With almost no changes, the undo of the cursor is enough and the day loads by 07:00. Anything that changes the source overnight makes it fail again.', log: [['INFO', 'Scheduler: history-batch start moved to 04:30 for tonight'], ['INFO', 'history-batch: input phase done, 12000000 rows in 2.4 hours']] },
@@ -2363,6 +3139,71 @@ output application/java deferred=true
       { title: 'Bayline Carriers status page', text: '01:12 to 01:16: API deployment, HTTP 503 with Retry-After: 60 on every call.\nAll calls after 01:16 returned 200.' },
       { title: 'The step in tracking-batch.xml', text: '<batch:step name="send-event">\n  <http:request config-ref="Bayline_API" method="POST" path="/v2/events"/>\n</batch:step>\n<!-- the config has a reconnection strategy, 503 is a response, not a connection error -->' },
     ],
+    guide: {
+      plain: {
+        happened: 'The tracking job ends with 3,100 failed records. All of them failed within the same 4 minutes.',
+        why: 'The carrier API was redeployed and answered 503 (service unavailable) for 4 minutes. The step calls the API once per record and never tries again, so every record that met a 503 was marked failed for good.',
+        goal: 'Change the job file so a call that gets a 503 is tried again after a pause, without sending the same event twice.',
+      },
+      terms: [
+        ['503', 'An HTTP answer that means the service is not available right now. It is usually temporary.'],
+        ['Until Successful', 'A Mule scope that repeats the calls inside it until they work or the tries run out.'],
+        ['Retry-After', 'A header in the answer that tells the caller how many seconds to wait before it tries again.'],
+        ['Idempotency key', 'An id sent with a call. If the same id arrives twice, the receiver stores the event only once.'],
+        ['Reconnection strategy', 'A setting that retries when no connection can be made. It does not run when the server answers with an error.'],
+      ],
+      tools: [
+        { id: 'status', title: 'Bayline Carriers: status page', relevant: true, text: '01:12 to 01:16: API deployment\nAnswer to every call: 503, Retry-After: 60\nAfter 01:16: 200', says: 'The outage was short, and the API asked clients to try again after 60 seconds.' },
+        { id: 'instance', title: 'Runtime Manager: the batch instance', relevant: true, text: 'Batch job: tracking-batch\nSuccessful: 96900\nFailed: 3100, all between 01:12 and 01:16\nFailure reason: 503 service unavailable', says: 'Every failed record sits in the 4 minute window. After it, the same calls worked, so the data is fine.' },
+        { id: 'xml', title: 'The step in tracking-batch.xml', relevant: true, text: 'batch:step name="send-event"\n  http:request POST /v2/events\n  no until-successful, no retry\nHTTP config: reconnection strategy only', says: 'A 503 comes back as an answer, so the reconnection strategy never runs. Nothing tries the call again.' },
+        { id: 'worker', title: 'Runtime Manager: memory and CPU', relevant: false, text: 'Heap used: 40%\nWorker restarts: 0\nCPU: 20%', says: 'The worker is healthy. It did not crash.' },
+        { id: 'sftp', title: 'SFTP folder: the events file', relevant: false, text: 'File events_*.csv: read in full\nRead errors: 0', says: 'The file is read without a problem.' },
+        { id: 'access', title: 'Access to the carrier API', relevant: false, text: 'Client id: active\nCalls refused for access (401 or 403): 0', says: 'Access is fine. The answer was 503, not a refusal.' },
+      ],
+      edit: {
+        hints: [
+          'A 503 is a temporary answer. The call should be repeated after a pause, long enough to cover the outage.',
+          'Wrap the call in Until Successful, with the tries and the pause as properties. Send an idempotency key so a repeated event is not stored twice. Write each added part on one line in its box.',
+          'Open: <until-successful maxRetries="${bayline.retry.max}" millisBetweenRetries="${bayline.retry.wait}">. After the path: > then the header Idempotency-Key with payload.eventId, </http:request> and </until-successful>. Comment: <!-- config-prod.yaml: bayline.retry.max: "5", bayline.retry.wait: "60000" -->',
+        ],
+        template: `<batch:job jobName="tracking-batch" maxFailedRecords="[[maxfail|10000]]">
+  <batch:process-records>
+    <batch:step name="send-event">
+      [[retry|]]
+      <http:request config-ref="Bayline_API" method="POST" path="/v2/events"[[hdr|/>]]
+    </batch:step>
+  </batch:process-records>
+</batch:job>
+[[yaml|]]`,
+        pass: {
+          retry: '<until-successful maxRetries="${bayline.retry.max}" millisBetweenRetries="${bayline.retry.wait}">',
+          hdr: "> <http:headers>#[{ 'Idempotency-Key': payload.eventId }]</http:headers> </http:request> </until-successful>",
+          yaml: '<!-- config-prod.yaml: bayline.retry.max: "5", bayline.retry.wait: "60000" -->',
+        },
+        fields: {
+          maxfail: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 100 && Number(v) <= 100000, note: 'The limit of failed records must stay high. 0 stops the job at the first failed event, and -1 never stops it.' },
+          retry: {
+            accept: (v) => {
+              if (!/^<until-successful\b/i.test(v)) return false
+              const r = v.match(/maxRetries\s*=\s*["']([^"']+)["']/i)
+              const w = v.match(/millisBetweenRetries\s*=\s*["']([^"']+)["']/i)
+              if (!r || !w) return false
+              const prop = (x) => /^\$\{[\w.]+\}$/.test(x)
+              if (prop(r[1]) || prop(w[1])) return (prop(r[1]) || /^\d+$/.test(r[1])) && (prop(w[1]) || /^\d+$/.test(w[1]))
+              return /^\d+$/.test(r[1]) && /^\d+$/.test(w[1]) && Number(r[1]) >= 3 && Number(w[1]) >= 30000 && Number(r[1]) * Number(w[1]) >= 240000
+            },
+            note: 'The call is not repeated long enough. The outage lasted 4 minutes, so the tries and the pauses must cover it.',
+          },
+          hdr: { accept: (v) => /^>/.test(v) && /Idempotency-Key/i.test(v) && /<\/http:request>/i.test(v) && /<\/until-successful>/i.test(v), note: 'The call is not closed inside Until Successful with an idempotency key, so a repeated event could be stored twice.' },
+          yaml: { accept: (v) => /retry\.max\s*:\s*["']?\d+/i.test(v) && /retry\.wait\s*:\s*["']?\d+/i.test(v), note: 'The comment with the values of the two properties is missing.' },
+        },
+        wrongLog: [
+          ['INFO', 'Deploying the new version of the application...'],
+          ['WARN', 'tracking-batch: record {n} got 503 from the carrier API'],
+          ['ERROR', 'tracking-batch: record {n} failed in step send-event: service unavailable (503), the call is still not retried long enough'],
+        ],
+      },
+    },
     quick: {
       options: [
         { label: 'Replay the 3,100 failed events from the instance results with a script, one by one, after the carrier confirms the API is up', ok: true, note: 'The 410 orders get their tracking within the hour. The next carrier deployment fails records in the same way.', log: [['INFO', 'Support: 3100 failed events exported from the batch instance'], ['INFO', 'Replay script: 3100 events sent, 3100 accepted']] },
