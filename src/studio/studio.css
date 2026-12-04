@@ -51,7 +51,7 @@
 .st-explorer, .st-palette { min-width: 0; min-height: 0; overflow: hidden; background: var(--st-panel); }
 .st-explorer { border-right: 1px solid var(--st-border); }
 .st-palette { border-left: 1px solid var(--st-border); }
-.st-center { display: grid; grid-template-rows: minmax(0, 1fr) 230px; min-width: 0; min-height: 0; }
+.st-center { display: grid; grid-template-rows: minmax(0, 1fr) clamp(220px, 34vh, 360px); min-width: 0; min-height: 0; }
 .st-editor { min-height: 0; min-width: 0; overflow: hidden; }
 .st-bottom { min-height: 0; min-width: 0; overflow: hidden; border-top: 1px solid var(--st-border); }
 .st-placeholder { padding: 8px; color: var(--st-muted); }

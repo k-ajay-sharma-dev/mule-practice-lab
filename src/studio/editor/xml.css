@@ -44,8 +44,8 @@
   min-width: 0;
   overflow: hidden;
 }
-.st-xml-pre,
-.st-xml-area {
+.st-xml-surface .st-xml-pre,
+.st-xml-surface .st-xml-area {
   position: absolute;
   inset: 0;
   margin: 0;
@@ -57,7 +57,7 @@
   white-space: pre;
   box-sizing: border-box;
 }
-.st-xml-pre {
+.st-xml-surface .st-xml-pre {
   overflow: visible;
   pointer-events: none;
   color: var(--st-text);
@@ -66,7 +66,7 @@
   right: auto;
   bottom: auto;
 }
-.st-xml-area {
+.st-xml-surface .st-xml-area {
   background: transparent;
   color: transparent;
   caret-color: var(--st-text);
@@ -74,7 +74,7 @@
   outline: none;
   overflow: auto;
 }
-.st-xml-area::selection {
+.st-xml-surface .st-xml-area::selection {
   background: var(--st-select);
   color: transparent;
 }

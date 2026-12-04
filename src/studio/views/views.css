@@ -38,8 +38,8 @@
 .st-fxbtn { border: 1px solid var(--st-border); background: var(--st-bar); font-style: italic; font-family: serif; padding: 0 6px; height: 20px; border-radius: 2px; cursor: pointer; color: var(--st-text); }
 .st-fxbtn[data-on='true'] { border-color: #2f7fd1; }
 .st-dwbtn { border: 0; background: transparent; padding: 0; display: inline-flex; cursor: pointer; }
-.st-sel { position: relative; display: flex; flex: 1; min-width: 0; }
-.st-sel select { flex: 1; min-width: 0; appearance: none; -webkit-appearance: none; background: var(--st-panel); color: var(--st-text); border: 1px solid var(--st-border); padding: 2px 24px 2px 4px; }
+.st-pp-sel { position: relative; display: flex; flex: 1; min-width: 0; }
+.st-pp-sel select { flex: 1; min-width: 0; appearance: none; -webkit-appearance: none; background: var(--st-panel); color: var(--st-text); border: 1px solid var(--st-border); padding: 2px 24px 2px 4px; }
 .st-chev { position: absolute; right: 0; top: 0; bottom: 0; width: 20px; background: #2f7fd1; display: flex; align-items: center; justify-content: center; pointer-events: none; }
 .st-pp-help { grid-column: 2; color: var(--st-muted); font-size: 11px; }
 .st-pp-notes { width: 100%; min-height: 90px; box-sizing: border-box; display: block; }

@@ -64,7 +64,7 @@ function Field({ field, value, onChange }) {
   let isExpr = false
   if (field.type === 'select')
     input = (
-      <span className="st-sel">
+      <span className="st-pp-sel">
         <select id={id} value={v} onChange={(e) => onChange(e.target.value)}>
           {field.options.map((o) => (
             <option key={o} value={o}>{o}</option>
