@@ -66,7 +66,7 @@ PROJECT['p-studio-fl-151'] = {
   fixedFiles: files('fl-151', {
     global: `${PROPS}
   <anypoint-mq:config name="Anypoint_MQ_Config">
-    <anypoint-mq:default-connection url="@{mq.url}" clientId="@{secure::mq.clientId}" clientSecret="@{secure::mq.clientSecret}"/>
+    <anypoint-mq:connection url="@{mq.url}" clientId="@{secure::mq.clientId}" clientSecret="@{secure::mq.clientSecret}"/>
   </anypoint-mq:config>
   <db:config name="PostgreSQL_Config">
     <db:generic-connection url="jdbc:postgresql://@{pg.host}:@{pg.port}/@{pg.database}" driverClassName="org.postgresql.Driver" user="@{secure::pg.user}" password="@{secure::pg.password}"/>
@@ -137,20 +137,20 @@ db:
 // 163 Expense receipts to Azure Blob Storage
 PROJECT['p-studio-fl-163'] = {
   brief:
-    'Fenwick Consulting staff send expense receipts to POST /receipts as JSON with employeeId, fileName and content. Each receipt is stored as a PDF in the Azure Blob Storage container expense-receipts under a name that never repeats: receipts/employee/uuid-fileName. Answer 201 with the blob name. Build it as a project: a global file with the HTTP listener, the blob connection and properties, the flow file, and a common file with sub-flows and the global error handler. Handle failures: blob storage unreachable (503), an incomplete receipt (400), a receipt over the size limit (413), and any other error (500 through the global handler).',
+    'Fenwick Consulting staff send expense receipts to POST /receipts as JSON with employeeId, fileName and content. Each receipt is stored as a PDF in the Azure Blob Storage container expense-receipts under a name that never repeats: receipts/employee/uuid-fileName. Answer 201 with the blob name. Build it as a project: a global file with the HTTP listener, the request configuration for the blob storage REST API and properties, the flow file, and a common file with sub-flows and the global error handler. Handle failures: blob storage unreachable (503), an incomplete receipt (400), a receipt over the size limit (413), and any other error (500 through the global handler).',
   checks: [
-    ...base('fl-163', 'HTTP listener, Azure Storage connection'),
-    chk(GC, 'Add an http:listener-config and an azure-storage:config to global.xml', { in: 'global.xml', has: all('<http:listener-config', '<azure-storage:config') }),
+    ...base('fl-163', 'HTTP listener, Azure Blob Storage request configuration'),
+    chk(GC, 'Add an http:listener-config and an http:request-config for the blob storage account (HTTPS, host from azure.account) to global.xml', { in: 'global.xml', has: all('<http:listener-config', '<http:request-config[^>]*>.*?<http:request-connection[^>]*blob\\.core\\.windows\\.net') }),
     chk('Flow store-expense-receipt', 'Flow store-expense-receipt listens on POST /receipts', { flow: 'store-expense-receipt', has: '<http:listener[^>]*path="/receipts"' }),
     chk('Flow store-expense-receipt', 'The listener sends vars.httpStatus as the response status code', { flow: 'store-expense-receipt', has: '<http:response[^>]*vars\\.httpStatus' }),
     chk('Flow store-expense-receipt', 'Call validate-receipt, then build-blob-name, then upload-receipt, then reply-created', { flow: 'store-expense-receipt', has: 'flow-ref name="validate-receipt".*?flow-ref name="build-blob-name".*?flow-ref name="upload-receipt".*?flow-ref name="reply-created"' }),
     chk(GS, 'Sub-flow validate-receipt raises the error type APP:TOO_LARGE with raise-error when the content is over the size limit', { flow: 'validate-receipt', has: '<raise-error[^>]*APP:TOO_LARGE' }),
     chk(GS, 'Sub-flow validate-receipt checks employeeId, fileName and content with validation components', { flow: 'validate-receipt', has: '<validation:is-not-blank-string' }),
     chk(GS, 'Sub-flow build-blob-name sets variable blobName with uuid() so two uploads never share a name', { flow: 'build-blob-name', has: 'variableName="blobName".*?uuid\\(\\)' }),
-    chk(GS, 'Sub-flow upload-receipt uploads the content with azure-storage:upload-blob and contentType application/pdf', { flow: 'upload-receipt', has: '<azure-storage:upload-blob[^>]*application/pdf' }),
+    chk(GS, 'Sub-flow upload-receipt uploads the content with an http:request PUT (Put Blob) with x-ms-blob-type BlockBlob and Content-Type application/pdf', { flow: 'upload-receipt', has: '<http:request[^>]*method="PUT".*?x-ms-blob-type.*?BlockBlob.*?application/pdf' }),
     chk(GS, 'Sub-flow upload-receipt retries the upload with until-successful before it gives up', { flow: 'upload-receipt', has: '<until-successful' }),
     chk(GS, 'Sub-flow reply-created sets httpStatus 201 and a JSON body with blobName', { flow: 'reply-created', has: 'variableName="httpStatus"[^>]*201.*?blobName' }),
-    chk(GF, 'Storage unreachable: on-error-propagate for AZURE-STORAGE:CONNECTIVITY and MULE:RETRY_EXHAUSTED answers 503 with "Receipt not stored, please try again"', { in: 'common.xml', has: '<on-error-propagate[^>]*AZURE-STORAGE:CONNECTIVITY[^>]*MULE:RETRY_EXHAUSTED.*?503.*?Receipt not stored, please try again' }),
+    chk(GF, 'Storage unreachable: on-error-propagate for HTTP:CONNECTIVITY and MULE:RETRY_EXHAUSTED answers 503 with "Receipt not stored, please try again"', { in: 'common.xml', has: '<on-error-propagate[^>]*HTTP:CONNECTIVITY[^>]*MULE:RETRY_EXHAUSTED.*?503.*?Receipt not stored, please try again' }),
     chk(GF, 'Incomplete receipt: on-error-propagate for VALIDATION:BLANK_STRING answers 400', { in: 'common.xml', has: '<on-error-propagate[^>]*VALIDATION:BLANK_STRING.*?400' }),
     chk(GF, 'Receipt too large: on-error-propagate for APP:TOO_LARGE answers 413', { in: 'common.xml', has: '<on-error-propagate[^>]*APP:TOO_LARGE.*?413' }),
     chk(GF, 'Any other error: the last on-error-propagate of the global handler answers 500', { in: 'common.xml', has: '<on-error-propagate>(?:(?!</on-error-propagate>).)*500' }),
@@ -163,12 +163,13 @@ PROJECT['p-studio-fl-163'] = {
   <http:listener-config name="HTTP_Listener_config">
     <http:listener-connection host="0.0.0.0" port="@{http.port}"/>
   </http:listener-config>
-  <azure-storage:config name="Azure_Storage_Config">
-    <azure-storage:connection accountName="@{azure.account}" accountKey="@{secure::azure.key}"/>
-    <reconnection>
-      <reconnect count="@{azure.retries}" frequency="@{azure.retryMs}"/>
-    </reconnection>
-  </azure-storage:config>`,
+  <http:request-config name="Blob_Config">
+    <http:request-connection protocol="HTTPS" host="@{azure.account}.blob.core.windows.net" port="443">
+      <reconnection>
+        <reconnect count="@{azure.retries}" frequency="@{azure.retryMs}"/>
+      </reconnection>
+    </http:request-connection>
+  </http:request-config>`,
     main: `<flow name="store-expense-receipt">
     <http:listener config-ref="HTTP_Listener_config" path="/receipts" allowedMethods="POST">
       <http:response statusCode="#[vars.httpStatus default 200]"/>
@@ -202,9 +203,9 @@ PROJECT['p-studio-fl-163'] = {
   </sub-flow>
   <sub-flow name="upload-receipt">
     <until-successful maxRetries="@{azure.retries}" millisBetweenRetries="@{azure.retryMs}">
-      <azure-storage:upload-blob config-ref="Azure_Storage_Config" contentType="application/pdf">
-        <azure-storage:storblob container="@{azure.container}" fileName="#[vars.blobName]" fileStream="#[payload]"/>
-      </azure-storage:upload-blob>
+      <http:request method="PUT" config-ref="Blob_Config" path="#['/' ++ p('azure.container') ++ '/' ++ vars.blobName ++ '?' ++ p('secure::azure.sas')]">
+        <http:headers>#[{ 'x-ms-blob-type': 'BlockBlob', 'Content-Type': 'application/pdf' }]</http:headers>
+      </http:request>
     </until-successful>
   </sub-flow>
   <sub-flow name="reply-created">
@@ -213,7 +214,7 @@ PROJECT['p-studio-fl-163'] = {
   </sub-flow>
   ${logSub()}
   <error-handler name="global-error-handler">
-    <on-error-propagate type="AZURE-STORAGE:CONNECTIVITY, MULE:RETRY_EXHAUSTED">
+    <on-error-propagate type="HTTP:CONNECTIVITY, MULE:RETRY_EXHAUSTED">
       <logger level="ERROR" message="#['Blob storage not reachable: ' ++ error.description]"/>
       <set-variable variableName="httpStatus" value="503"/>
       <set-payload value="#[output application/json --- { message: 'Receipt not stored, please try again' }]"/>
@@ -1173,7 +1174,7 @@ PROJECT['p-studio-fl-016'] = {
     <http:request-connection protocol="HTTPS" host="@{graph.host}" port="443"/>
   </http:request-config>
   <anypoint-mq:config name="Anypoint_MQ_Config">
-    <anypoint-mq:default-connection url="@{mq.url}" clientId="@{secure::mq.clientId}" clientSecret="@{secure::mq.clientSecret}"/>
+    <anypoint-mq:connection url="@{mq.url}" clientId="@{secure::mq.clientId}" clientSecret="@{secure::mq.clientSecret}"/>
   </anypoint-mq:config>
   <email:smtp-config name="Email_SMTP">
     <email:smtp-connection host="@{smtp.host}" port="@{smtp.port}" user="@{secure::smtp.user}" password="@{secure::smtp.password}"/>
@@ -1336,8 +1337,8 @@ PROJECT['p-studio-fl-079'] = {
   brief:
     'The accounts payable mailbox ap-invoices@company.example (IMAPS) gets about 900 emails a day. Only emails with invoice in the subject are in scope. Save every PDF attachment (the name ends in .pdf in any letter case) to Azure Blob Storage container supplier-invoices as mailbox/Message-ID/name, ignoring other files. Move the email to Processed only after all PDFs are stored. If an upload fails, the email goes to Failed and the flow ends without error. An email with no PDF goes to NeedsReview. Build a project with a global file, a flow file with the mailbox flow and an audit flow, and a common file with sub-flows and the global error handler. Keep folders, the subject pattern and the container in config.yaml.',
   checks: [
-    ...base('fl-079', 'IMAP and Azure Storage configurations'),
-    chk(GC, 'Add an email:imap-config and an azure-storage:config to global.xml', { in: 'global.xml', has: all('<email:imap-config', '<azure-storage:config') }),
+    ...base('fl-079', 'IMAP and Azure Blob Storage request configurations'),
+    chk(GC, 'Add an email:imap-config and an http:request-config for the blob storage account (HTTPS, host from azure.account) to global.xml', { in: 'global.xml', has: all('<email:imap-config', '<http:request-config[^>]*>.*?<http:request-connection[^>]*blob\\.core\\.windows\\.net') }),
     chk('Flow supplier-invoice-mailbox', 'Flow supplier-invoice-mailbox starts with an email:listener-imap with an imap-matcher on the subject', { flow: 'supplier-invoice-mailbox', has: '<email:listener-imap.*?<email:imap-matcher[^>]*subjectRegex' }),
     chk('Flow supplier-invoice-mailbox', 'Keep the email id in a variable named emailId and call build-blob-prefix', { flow: 'supplier-invoice-mailbox', has: 'variableName="emailId".*?flow-ref name="build-blob-prefix"' }),
     chk('Flow supplier-invoice-mailbox', 'Call extract-pdfs, then use a choice on isEmpty(vars.pdfs)', { flow: 'supplier-invoice-mailbox', has: 'flow-ref name="extract-pdfs".*?<choice>.*?isEmpty\\(vars\\.pdfs\\)' }),
@@ -1345,10 +1346,10 @@ PROJECT['p-studio-fl-079'] = {
     chk('Flow failed-mail-audit', 'Flow failed-mail-audit runs on a scheduler, lists the Failed folder with email:list-imap and logs a WARN', { flow: 'failed-mail-audit', has: '<scheduler.*?<email:list-imap.*?level="WARN"' }),
     chk(GS, 'Sub-flow build-blob-prefix sets variable blobPrefix from the Message-ID with unsafe characters replaced', { flow: 'build-blob-prefix', has: 'variableName="blobPrefix".*?replace' }),
     chk(GS, 'Sub-flow extract-pdfs sets variable pdfs with a Transform Message that keeps names ending in .pdf in any letter case', { flow: 'extract-pdfs', has: 'variableName="pdfs".*?lower\\(.*?endsWith' }),
-    chk(GS, 'Sub-flow store-attachments uploads each PDF in a foreach with azure-storage:upload-blob', { flow: 'store-attachments', has: '<foreach.*?<azure-storage:upload-blob[^>]*application/pdf' }),
+    chk(GS, 'Sub-flow store-attachments uploads each PDF in a foreach with an http:request PUT (Put Blob) with x-ms-blob-type BlockBlob and Content-Type application/pdf', { flow: 'store-attachments', has: '<foreach.*?<http:request[^>]*method="PUT".*?x-ms-blob-type.*?BlockBlob.*?application/pdf' }),
     chk(GS, 'Sub-flows move-processed, move-failed and move-needs-review use email:move-to-folder; move-failed targets the Failed folder', { flow: 'move-failed', has: '<email:move-to-folder[^>]*targetFolder="[^"]*failedFolder' }),
     chk(GS, 'Sub-flow move-needs-review moves the email with email:move-to-folder', { flow: 'move-needs-review', has: '<email:move-to-folder' }),
-    chk(GF, 'Upload fails: on-error-continue for AZURE-STORAGE:CONNECTIVITY logs an ERROR and calls move-failed so the flow ends without error', { flow: 'supplier-invoice-mailbox', has: '<on-error-continue[^>]*AZURE-STORAGE:CONNECTIVITY.*?level="ERROR".*?flow-ref name="move-failed"' }),
+    chk(GF, 'Upload fails: on-error-continue for HTTP:CONNECTIVITY logs an ERROR and calls move-failed so the flow ends without error', { flow: 'supplier-invoice-mailbox', has: '<on-error-continue[^>]*HTTP:CONNECTIVITY.*?level="ERROR".*?flow-ref name="move-failed"' }),
     chk(GF, 'Email without a PDF: the choice sends it to move-needs-review and logs a WARN', { flow: 'supplier-invoice-mailbox', has: 'isEmpty\\(vars\\.pdfs\\).*?level="WARN".*?flow-ref name="move-needs-review"' }),
     chk(GF, 'Any other error on one email: a second on-error-continue without a type calls move-failed', { flow: 'supplier-invoice-mailbox', has: '<on-error-continue>(?:(?!</on-error-continue>).)*flow-ref name="move-failed"' }),
     chk(GF, 'Mailbox unreachable: the global handler has an on-error-propagate for EMAIL:CONNECTIVITY that logs an ERROR', { in: 'common.xml', has: '<on-error-propagate[^>]*EMAIL:CONNECTIVITY.*?level="ERROR"' }),
@@ -1361,12 +1362,13 @@ PROJECT['p-studio-fl-079'] = {
   <email:imap-config name="Email_IMAP">
     <email:imaps-connection host="@{imap.host}" port="@{imap.port}" user="@{secure::imap.user}" password="@{secure::imap.password}"/>
   </email:imap-config>
-  <azure-storage:config name="Azure_Storage_Config">
-    <azure-storage:connection accountName="@{azure.account}" accountKey="@{secure::azure.key}"/>
-    <reconnection>
-      <reconnect count="@{azure.retries}" frequency="@{azure.retryMs}"/>
-    </reconnection>
-  </azure-storage:config>`,
+  <http:request-config name="Blob_Config">
+    <http:request-connection protocol="HTTPS" host="@{azure.account}.blob.core.windows.net" port="443">
+      <reconnection>
+        <reconnect count="@{azure.retries}" frequency="@{azure.retryMs}"/>
+      </reconnection>
+    </http:request-connection>
+  </http:request-config>`,
     main: `<flow name="supplier-invoice-mailbox">
     <email:listener-imap config-ref="Email_IMAP" folder="INBOX">
       <email:imap-matcher subjectRegex="@{mail.subjectRegex}"/>
@@ -1387,7 +1389,7 @@ PROJECT['p-studio-fl-079'] = {
       </otherwise>
     </choice>
     <error-handler>
-      <on-error-continue type="AZURE-STORAGE:CONNECTIVITY">
+      <on-error-continue type="HTTP:CONNECTIVITY">
         <logger level="ERROR" message="#['Upload failed for email ' ++ vars.emailId ++ ': ' ++ error.description]"/>
         <flow-ref name="move-failed"/>
       </on-error-continue>
@@ -1422,9 +1424,10 @@ output application/java
   </sub-flow>
   <sub-flow name="store-attachments">
     <foreach collection="#[vars.pdfs]">
-      <azure-storage:upload-blob config-ref="Azure_Storage_Config" contentType="application/pdf">
-        <azure-storage:storblob container="@{azure.container}" fileName="#['@{azure.blobRoot}/' ++ vars.blobPrefix ++ '/' ++ payload.name]" fileStream="#[payload.content]"/>
-      </azure-storage:upload-blob>
+      <http:request method="PUT" config-ref="Blob_Config" path="#['/' ++ p('azure.container') ++ '/' ++ p('azure.blobRoot') ++ '/' ++ vars.blobPrefix ++ '/' ++ payload.name ++ '?' ++ p('secure::azure.sas')]">
+        <http:body>#[payload.content]</http:body>
+        <http:headers>#[{ 'x-ms-blob-type': 'BlockBlob', 'Content-Type': 'application/pdf' }]</http:headers>
+      </http:request>
     </foreach>
   </sub-flow>
   <sub-flow name="move-processed">
@@ -1602,14 +1605,14 @@ PROJECT['p-studio-fl-170'] = {
   brief:
     'Brightmart\'s product data hub gets a notification on the JMS queue PDH.SUPPLIERITEM.WORK that names a SupplierItem JSON blob (up to 200,000 lines) in the Azure container pdh-inbound. Download it and load the items into the Oracle table stg_supplier_item with a batch job, a batch aggregator and a bulk insert for each group. If a group fails, its transaction rolls back and the group is inserted one row at a time, and each bad row is written to pdh_rejects with the database reason. On complete, log how many were loaded. A failed download must fail the flow so the broker delivers the work again. Build a project with a global file, a flow file with the load flow and a reject report flow, and a common file with sub-flows and the global error handler. Keep sizes and names in config.yaml.',
   checks: [
-    ...base('fl-170', 'JMS, Azure Storage and Oracle configurations'),
-    chk(GC, 'Add a jms:config, an azure-storage:config and a db:config with a db:oracle-connection to global.xml', { in: 'global.xml', has: all('<jms:config', '<azure-storage:config', '<db:oracle-connection') }),
+    ...base('fl-170', 'JMS, Azure Blob Storage request and Oracle configurations'),
+    chk(GC, 'Add a jms:config, an http:request-config for the blob storage account (HTTPS, host from azure.account) and a db:config with a db:oracle-connection to global.xml', { in: 'global.xml', has: all('<jms:config', '<http:request-config[^>]*>.*?<http:request-connection[^>]*blob\\.core\\.windows\\.net', '<db:oracle-connection') }),
     chk('Flow pdh-load-supplier-items', 'Flow pdh-load-supplier-items starts with a jms:listener and keeps messageId in a variable before it downloads', { flow: 'pdh-load-supplier-items', has: '<jms:listener.*?variableName="messageId".*?flow-ref name="download-document"' }),
     chk('Flow pdh-load-supplier-items', 'Call map-items, then run a batch:job with maxFailedRecords of -1', { flow: 'pdh-load-supplier-items', has: 'flow-ref name="map-items".*?<batch:job[^>]*maxFailedRecords="-1"' }),
     chk('Flow pdh-load-supplier-items', 'Inside a batch:aggregator use a try with transactionalAction ALWAYS_BEGIN that calls bulk-insert-group', { flow: 'pdh-load-supplier-items', has: '<batch:aggregator[^>]*size.*?<try[^>]*transactionalAction="ALWAYS_BEGIN".*?flow-ref name="bulk-insert-group"' }),
     chk('Flow pdh-load-supplier-items', 'In batch:on-complete call log-load-result', { flow: 'pdh-load-supplier-items', has: '<batch:on-complete.*?flow-ref name="log-load-result"' }),
     chk('Flow pdh-reject-report', 'Flow pdh-reject-report runs on a scheduler, counts rows of pdh_rejects with a db:select and logs a WARN', { flow: 'pdh-reject-report', has: '<scheduler.*?<db:select.*?pdh_rejects.*?level="WARN"' }),
-    chk(GS, 'Sub-flow download-document downloads the blob named in the notification from container pdh-inbound with azure-storage:download-blob', { flow: 'download-document', has: '<azure-storage:download-blob.*?<azure-storage:blob[^>]*payload\\.blobName' }),
+    chk(GS, 'Sub-flow download-document downloads the blob named in the notification from container pdh-inbound with an http:request GET (Get Blob) on the container and payload.blobName', { flow: 'download-document', has: '<http:request[^>]*method="GET"[^>]*payload\\.blobName' }),
     chk(GS, 'Sub-flow map-items maps every item to a record with message_id, supplier_item_id, gtin, supplier_id and cost_price', { flow: 'map-items', has: 'message_id.*?supplier_item_id.*?gtin.*?supplier_id.*?cost_price' }),
     chk(GS, 'Sub-flow bulk-insert-group loads the group into stg_supplier_item with db:bulk-insert', { flow: 'bulk-insert-group', has: '<db:bulk-insert.*?stg_supplier_item' }),
     chk(GS, 'Sub-flow insert-one-by-one loops with a foreach, inserts each record with db:insert and calls write-reject for a failed row', { flow: 'insert-one-by-one', has: '<foreach.*?<db:insert.*?stg_supplier_item.*?flow-ref name="write-reject"' }),
@@ -1617,7 +1620,7 @@ PROJECT['p-studio-fl-170'] = {
     chk(GS, 'Sub-flow log-load-result logs an INFO line with the word loaded and the total, successful and failed counts', { flow: 'log-load-result', has: 'level="INFO".*?loaded.*?totalRecords.*?successfulRecords.*?failedRecords' }),
     chk(GF, 'Group with a bad row: on-error-continue for DB:QUERY_EXECUTION around the bulk insert logs a WARN and calls insert-one-by-one', { flow: 'pdh-load-supplier-items', has: '<on-error-continue[^>]*DB:QUERY_EXECUTION.*?level="WARN".*?flow-ref name="insert-one-by-one"' }),
     chk(GF, 'Single bad row (no GTIN): in insert-one-by-one an on-error-continue for DB:QUERY_EXECUTION writes the reject', { flow: 'insert-one-by-one', has: '<on-error-continue[^>]*DB:QUERY_EXECUTION.*?flow-ref name="write-reject"' }),
-    chk(GF, 'Blob storage down: leave AZURE-STORAGE:CONNECTIVITY unhandled in the main flow so the broker delivers the work again', { flow: 'pdh-load-supplier-items', has: '<azure-storage|flow-ref name="download-document"', not: '<on-error-continue[^>]*AZURE-STORAGE' }),
+    chk(GF, 'Blob storage down: leave HTTP:CONNECTIVITY unhandled in the main flow so the broker delivers the work again', { flow: 'pdh-load-supplier-items', has: 'flow-ref name="download-document"', not: '<on-error-continue[^>]*HTTP:' }),
     chk(GF, 'Oracle down while writing a reject: the global handler has an on-error-propagate for DB:CONNECTIVITY that logs an ERROR', { in: 'common.xml', has: '<on-error-propagate[^>]*DB:CONNECTIVITY.*?level="ERROR"' }),
     chk(GP, 'In config.yaml set the queue to PDH.SUPPLIERITEM.WORK and the container to pdh-inbound', { in: 'config.yaml', has: all('queue:\\s*"?PDH\\.SUPPLIERITEM\\.WORK', 'container:\\s*"?pdh-inbound') }),
     chk(GP, 'In config.yaml set the batch blockSize to 500 and aggregatorSize to 500', { in: 'config.yaml', has: all('blockSize:\\s*"?500', 'aggregatorSize:\\s*"?500') }),
@@ -1629,9 +1632,9 @@ PROJECT['p-studio-fl-170'] = {
       <jms:factory-configuration brokerUrl="@{jms.brokerUrl}"/>
     </jms:active-mq-connection>
   </jms:config>
-  <azure-storage:config name="Azure_Storage_Config">
-    <azure-storage:connection accountName="@{azure.account}" accountKey="@{secure::azure.key}"/>
-  </azure-storage:config>
+  <http:request-config name="Blob_Config">
+    <http:request-connection protocol="HTTPS" host="@{azure.account}.blob.core.windows.net" port="443"/>
+  </http:request-config>
   <db:config name="Oracle_Config">
     <db:oracle-connection host="@{oracle.host}" port="1521" user="@{secure::oracle.user}" password="@{secure::oracle.password}" serviceName="@{oracle.service}"/>
     <reconnection>
@@ -1679,9 +1682,7 @@ PROJECT['p-studio-fl-170'] = {
     <logger level="WARN" message="#[payload[0].REJECTS ++ ' rejected supplier item rows wait for a person']"/>
   </flow>`,
     common: `<sub-flow name="download-document">
-    <azure-storage:download-blob config-ref="Azure_Storage_Config">
-      <azure-storage:blob container="@{azure.container}" fileName="#[payload.blobName]"/>
-    </azure-storage:download-blob>
+    <http:request method="GET" config-ref="Blob_Config" path="#['/' ++ p('azure.container') ++ '/' ++ payload.blobName ++ '?' ++ p('secure::azure.sas')]"/>
   </sub-flow>
   <sub-flow name="map-items">
     <set-payload value="#[payload.items map ((i) -&gt; { message_id: vars.messageId, supplier_item_id: i.supplierItemId, gtin: i.gtin, supplier_id: i.supplierId, cost_price: i.costPrice })]"/>

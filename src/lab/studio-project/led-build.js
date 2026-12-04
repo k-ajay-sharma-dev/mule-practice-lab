@@ -141,8 +141,8 @@ const CALLS = {
   fulfilment: { cfg: 'Fulfilment_PAPI_Config', what: 'Order Fulfilment Process API' },
 }
 const subOf = (k, layer) => `call-${k}-${SUF[layer]}`
-const reqCfg = (k, layer) => `<http:request-config name="${CALLS[k].cfg}" responseTimeout="${layer === 'Process' ? '§{http.responseTimeout}' : '§{http.timeout}'}">
-  <http:request-connection url="§{${k}.url}" maxConnections="§{http.maxConnections}">
+const reqCfg = (k, layer) => `<http:request-config name="${CALLS[k].cfg}" basePath="/api" responseTimeout="${layer === 'Process' ? '§{http.responseTimeout}' : '§{http.timeout}'}">
+  <http:request-connection protocol="HTTPS" host="§{${k}.host}" port="§{${k}.port}" maxConnections="§{http.maxConnections}">
     ${recon.replace(/\n/g, '\n    ')}
   </http:request-connection>
 </http:request-config>`
@@ -698,7 +698,7 @@ function procProject(d) {
   const G = 'Global configuration'
   c.push(chk(G, 'Load config.yaml with a configuration-properties element and set global-error-handler as the default error handler', { in: 'global.xml', has: all('<configuration-properties[^>]*config\\.yaml', '<configuration[^>]*defaultErrorHandler-ref="global-error-handler"') }))
   c.push(chk(G, 'Read the listener port from the property http.port', { in: 'global.xml', has: `<http:listener-config.*?${ph('http.port')}` }))
-  for (const k of x.calls) c.push(chk(G, `Add an HTTP request configuration for the ${CALLS[k].what} whose address is the property ${k}.url`, { in: 'global.xml', has: `<http:request-config.*?${ph(`${k}.url`)}` }))
+  for (const k of x.calls) c.push(chk(G, `Add an HTTP request configuration for the ${CALLS[k].what} whose host and port are the properties ${k}.host and ${k}.port`, { in: 'global.xml', has: `<http:request-config(?:(?!</http:request-config>).)*?${ph(`${k}.host`)}(?:(?!</http:request-config>).)*?${ph(`${k}.port`)}` }))
   c.push(chk(G, 'Set the response timeout and the maximum connections of the request configurations from the properties http.responseTimeout and http.maxConnections', { in: 'global.xml', has: all(ph('http.responseTimeout'), ph('http.maxConnections')) }))
   c.push(chk(G, 'Add a reconnection with the count and the frequency from the properties retry.count and retry.interval', { in: 'global.xml', has: all('<reconnection', '<reconnect ', ph('retry.count'), ph('retry.interval')) }))
 
@@ -811,7 +811,7 @@ ${ind(raise("#[not ((attributes.headers.scope default '') contains vars.required
   const G = 'Global configuration'
   c.push(chk(G, 'Load config.yaml with a configuration-properties element and set global-error-handler as the default error handler', { in: 'global.xml', has: all('<configuration-properties[^>]*config\\.yaml', '<configuration[^>]*defaultErrorHandler-ref="global-error-handler"') }))
   c.push(chk(G, 'Read the listener port from the property http.port', { in: 'global.xml', has: `<http:listener-config.*?${ph('http.port')}` }))
-  for (const k of d.calls) c.push(chk(G, `Add an HTTP request configuration for the ${CALLS[k].what} whose address is the property ${k}.url`, { in: 'global.xml', has: `<http:request-config.*?${ph(`${k}.url`)}` }))
+  for (const k of d.calls) c.push(chk(G, `Add an HTTP request configuration for the ${CALLS[k].what} whose host and port are the properties ${k}.host and ${k}.port`, { in: 'global.xml', has: `<http:request-config(?:(?!</http:request-config>).)*?${ph(`${k}.host`)}(?:(?!</http:request-config>).)*?${ph(`${k}.port`)}` }))
   c.push(chk(G, 'Set the response timeout of the request configurations from the property http.timeout and add a reconnection with retry.count and retry.interval', { in: 'global.xml', has: all(ph('http.timeout'), '<reconnection', ph('retry.count'), ph('retry.interval')) }))
 
   for (const o of ops) {

@@ -101,7 +101,7 @@ const kafka = {
   <configuration defaultErrorHandler-ref="global-error-handler"/>
 
   <kafka:producer-config name="Kafka_Producer_Config">
-    <kafka:producer-sasl-scram-connection username="§{kafka.username}" password="§{secure::kafka.password}" encryptionType="SHA_512" acks="ALL">
+    <kafka:producer-sasl-scram-connection username="§{kafka.username}" password="§{secure::kafka.password}" encryptionType="SHA512" acks="ALL">
       <reconnection><reconnect frequency="§{retry.delayMs}" count="§{retry.maxAttempts}"/></reconnection>
       <kafka:bootstrap-servers>
         <kafka:bootstrap-server value="§{kafka.bootstrapServers}"/>
@@ -392,9 +392,9 @@ const serviceBus = {
     'The order service calls POST /pickups when an order is packed. Check that the order holds items and that the phone number is valid, ignore a pickup that was already sent, map the order to a pickup message, and send it to the Azure Service Bus topic with the pickup id as message id, the correlation id and the label PickupReady, then answer 202. GET /pickups/{pickupId} answers the status kept for it. Files: global.xml, pickups.xml, common.xml, error-handling.xml, config.yaml and secure-config.yaml. The APIkit flows call your flows with flow-ref. Handle Service Bus down (503), an empty order (422), a bad phone number (422), a repeated pickup (200 DUPLICATE) and an unknown pickup (404).',
   checks: [
     ...shared('pickups'),
-    chk('Global configuration', 'The Service Bus send config uses the connection string §{secure::sb.sendConnectionString}'.replace('§', '$'), {
+    chk('Global configuration', 'The Service Bus send config uses a SAS connection (azure-service-bus-messaging:sas-connection) with §{sb.namespace}, §{sb.keyName} and the key §{secure::sb.sendKey}'.replaceAll('§', '$'), {
       in: 'global.xml',
-      has: `<azure-service-bus:config.*?<azure-service-bus:connection-string-connection[^>]*${S('sb.sendConnectionString')}`,
+      has: `<azure-service-bus-messaging:config.*?<azure-service-bus-messaging:sas-connection(?=[^>]*${P('sb.namespace')})(?=[^>]*${P('sb.keyName')})(?=[^>]*${S('sb.sendKey')})`,
     }),
     chk('Global configuration', 'A persistent object store handled-pickups feeds the idempotent validator and a second one keeps the status of each pickup', { in: 'global.xml', has: '<os:object-store[^>]*persistent="true".*?<os:object-store[^>]*persistent="true"' }),
     chk('Flow post-pickups', 'Flow post-pickups keeps the pickup id in a variable named pickupId', { flow: 'post-pickups', in: 'pickups.xml', has: '<set-variable\\s+variableName="pickupId"' }),
@@ -409,31 +409,31 @@ const serviceBus = {
     chk('Sub-flows', 'Sub-flow map-order-to-pickup is a DataWeave transform with itemCount (sum of the quantities), phone and status READY', { flow: 'map-order-to-pickup', has: '<ee:transform.*?itemCount.*?sum\\(.*?phone.*?READY' }),
     chk('Sub-flows', 'Sub-flow send-pickup sends to §{sb.topic} with messageId, correlationId and label PickupReady inside until-successful'.replace('§', '$'), {
       flow: 'send-pickup',
-      has: `<until-successful.*?<azure-service-bus:send[^>]*destinationName="${P('sb.topic')}".*?<azure-service-bus:message(?=[^>]*messageId=)(?=[^>]*correlationId=)(?=[^>]*PickupReady)`,
+      has: `<until-successful.*?<azure-service-bus-messaging:send(?=[^>]*destinationName="${P('sb.topic')}")(?=[^>]*messageId=)(?=[^>]*correlationId=)(?=[^>]*PickupReady)`,
     }),
     chk('Failure scenarios', 'Failure, Service Bus down: MULE:CONNECTIVITY and MULE:RETRY_EXHAUSTED become 503', { in: 'error-handling.xml', has: `${onErr('propagate', 'MULE:RETRY_EXHAUSTED')}.*?${st(503)}|${onErr('propagate', 'MULE:CONNECTIVITY')}.*?${st(503)}` }),
     chk('Failure scenarios', 'Failure, empty order: APP:EMPTY_PICKUP becomes 422', { in: 'error-handling.xml', has: `${onErr('propagate', 'APP:EMPTY_PICKUP')}[^>]*>.*?${st(422)}` }),
     chk('Failure scenarios', 'Failure, bad phone number: VALIDATION:INVALID_BOOLEAN becomes 422', { in: 'error-handling.xml', has: `${onErr('propagate', 'VALIDATION:INVALID_BOOLEAN')}[^>]*>.*?${st(422)}` }),
-    chk('Failure scenarios', 'Failure, the same pickup twice: post-pickups catches VALIDATION:DUPLICATE_MESSAGE with on-error-continue and answers 200', { flow: 'post-pickups', has: `${onErr('continue', 'VALIDATION:DUPLICATE_MESSAGE')}.*?${st(200)}` }),
+    chk('Failure scenarios', 'Failure, the same pickup twice: post-pickups catches MULE:DUPLICATE_MESSAGE with on-error-continue and answers 200', { flow: 'post-pickups', has: `${onErr('continue', 'MULE:DUPLICATE_MESSAGE')}.*?${st(200)}` }),
     chk('Failure scenarios', 'Failure, unknown pickup: get-pickup answers 404 on OS:KEY_NOT_FOUND', { flow: 'get-pickup', has: `${onErr('propagate', 'OS:KEY_NOT_FOUND')}.*?${st(404)}` }),
-    props('Properties', 'config.yaml holds the sb topic and subscription keys', ['topic:', 'subscription:']),
+    props('Properties', 'config.yaml holds the sb namespace, keyName, topic and subscription keys', ['namespace:', 'keyName:', 'topic:', 'subscription:']),
     props('Properties', 'config.yaml holds the retry maxAttempts and delayMs', ['maxAttempts:', 'delayMs:']),
-    props('Properties', 'secure-config.yaml holds the encrypted sendConnectionString and listenConnectionString', ['sendConnectionString:\\s*"?!\\[', 'listenConnectionString:\\s*"?!\\['], 'secure-config.yaml'),
+    props('Properties', 'secure-config.yaml holds the encrypted sendKey and listenKey', ['sendKey:\\s*"?!\\[', 'listenKey:\\s*"?!\\['], 'secure-config.yaml'),
   ],
   fixedFiles: {
-    'src/main/mule/global.xml': mule(['azure-service-bus', 'os', 'secure-properties'], `  <configuration-properties file="config.yaml"/>
+    'src/main/mule/global.xml': mule(['azure-service-bus-messaging', 'os', 'secure-properties'], `  <configuration-properties file="config.yaml"/>
   ${SECURE}
   <configuration defaultErrorHandler-ref="global-error-handler"/>
 
-  <azure-service-bus:config name="Send_Config">
-    <azure-service-bus:connection-string-connection connectionString="§{secure::sb.sendConnectionString}">
+  <azure-service-bus-messaging:config name="Send_Config">
+    <azure-service-bus-messaging:sas-connection namespace="§{sb.namespace}" sharedAccessKeyName="§{sb.keyName}" sharedAccessKey="§{secure::sb.sendKey}">
       <reconnection><reconnect frequency="§{retry.delayMs}" count="§{retry.maxAttempts}"/></reconnection>
-    </azure-service-bus:connection-string-connection>
-  </azure-service-bus:config>
+    </azure-service-bus-messaging:sas-connection>
+  </azure-service-bus-messaging:config>
 
   <os:object-store name="Handled_Pickups" persistent="true" entryTtl="2" entryTtlUnit="DAYS"/>
   <os:object-store name="Pickup_Status_Store" persistent="true" entryTtl="7" entryTtlUnit="DAYS"/>`),
-    'src/main/mule/pickups.xml': mule(['ee', 'os', 'validation', 'azure-service-bus'], `  <flow name="post-pickups">
+    'src/main/mule/pickups.xml': mule(['ee', 'os', 'validation', 'azure-service-bus-messaging'], `  <flow name="post-pickups">
     <flow-ref name="log-request"/>
     <set-variable variableName="pickupId" value="#[payload.pickupId]"/>
     <try>
@@ -445,7 +445,7 @@ const serviceBus = {
       ${status(202)}
       ${dw('{ pickupId: vars.pickupId, status: "ACCEPTED" }')}
       <error-handler>
-        <on-error-continue type="VALIDATION:DUPLICATE_MESSAGE">
+        <on-error-continue type="MULE:DUPLICATE_MESSAGE">
           <logger level="WARN" message="#['Pickup ' ++ vars.pickupId ++ ' was sent before, nothing is sent again']"/>
           ${status(200)}
           ${dw('{ pickupId: vars.pickupId, status: "DUPLICATE" }')}
@@ -497,11 +497,7 @@ output application/json
 
   <sub-flow name="send-pickup">
     <until-successful maxRetries="§{retry.maxAttempts}" millisBetweenRetries="§{retry.delayMs}">
-      <azure-service-bus:send config-ref="Send_Config" destinationName="§{sb.topic}">
-        <azure-service-bus:message messageId="#[vars.pickupId]" correlationId="#[correlationId]" label="PickupReady" contentType="application/json">
-          <azure-service-bus:properties>#[{ storeId: payload.storeId }]</azure-service-bus:properties>
-        </azure-service-bus:message>
-      </azure-service-bus:send>
+      <azure-service-bus-messaging:send config-ref="Send_Config" destinationName="§{sb.topic}" messageId="#[vars.pickupId]" correlationId="#[correlationId]" label="PickupReady" properties="#[{ storeId: payload.storeId }]"/>
     </until-successful>
   </sub-flow>`),
     'src/main/mule/common.xml': mule(['ee'], `  ${logSub('log-request', 'Request received')}
@@ -531,6 +527,8 @@ output application/json
     'src/main/resources/config.yaml': `http:
   port: "8081"
 sb:
+  namespace: "brightmart-pickups"
+  keyName: "RootManageSharedAccessKey"
   topic: "store-pickups"
   subscription: "store-system"
 retry:
@@ -538,8 +536,8 @@ retry:
   delayMs: "2000"
 `,
     'src/main/resources/secure-config.yaml': `sb:
-  sendConnectionString: "![encrypted value]"
-  listenConnectionString: "![encrypted value]"
+  sendKey: "![encrypted value]"
+  listenKey: "![encrypted value]"
 `,
   },
 }
@@ -1316,7 +1314,7 @@ const mail = {
     chk('Sub-flows', 'Sub-flows move-mail-processed and park-mail-in-error move the mail with email:move-to-folder to Processed and to Error', { in: 'common.xml', has: '<sub-flow\\s+name="move-mail-processed".*?targetFolder="Processed".*?<sub-flow\\s+name="park-mail-in-error".*?targetFolder="Error"' }),
     chk('Failure scenarios', 'Failure, unknown sender: po-mail-flow catches VALIDATION:INVALID_BOOLEAN with on-error-continue and calls park-mail-in-error', { flow: 'po-mail-flow', has: `${onErr('continue', 'VALIDATION:INVALID_BOOLEAN')}.*?${fr('park-mail-in-error')}` }),
     chk('Failure scenarios', 'Failure, no usable CSV or a bad quantity: MULE:EXPRESSION and APP:ORDER_REJECTED also go to park-mail-in-error', { flow: 'po-mail-flow', has: `${onErr('continue', 'MULE:EXPRESSION')}|${onErr('continue', 'APP:ORDER_REJECTED')}` }),
-    chk('Failure scenarios', 'Failure, the same mail twice: VALIDATION:DUPLICATE_MESSAGE is caught with on-error-continue and the mail is only moved to Processed', { flow: 'po-mail-flow', has: `${onErr('continue', 'VALIDATION:DUPLICATE_MESSAGE')}.*?${fr('move-mail-processed')}` }),
+    chk('Failure scenarios', 'Failure, the same mail twice: MULE:DUPLICATE_MESSAGE is caught with on-error-continue and the mail is only moved to Processed', { flow: 'po-mail-flow', has: `${onErr('continue', 'MULE:DUPLICATE_MESSAGE')}.*?${fr('move-mail-processed')}` }),
     chk('Failure scenarios', 'Failure, SMTP down: EMAIL:CONNECTIVITY is logged at ERROR level in the global handler and the mail stays unread in INBOX for the next poll', { in: 'error-handling.xml', has: `${onErr('propagate', 'EMAIL:CONNECTIVITY')}.*?<logger[^>]*level="ERROR"` }),
     chk('Failure scenarios', 'Failure, unknown PO: get-order answers 404 on OS:KEY_NOT_FOUND', { flow: 'get-order', has: `${onErr('propagate', 'OS:KEY_NOT_FOUND')}.*?${st(404)}` }),
     props('Properties', 'config.yaml holds the imap host, port and user, the smtp host, port, user and starttls', ['imap:', 'smtp:', 'starttls:', 'port:']),
@@ -1356,7 +1354,7 @@ const mail = {
       <flow-ref name="send-confirmation"/>
       <flow-ref name="move-mail-processed"/>
       <error-handler>
-        <on-error-continue type="VALIDATION:DUPLICATE_MESSAGE">
+        <on-error-continue type="MULE:DUPLICATE_MESSAGE">
           <logger level="INFO" message="#['Mail ' ++ vars.messageId ++ ' was handled before, it is only moved']"/>
           <flow-ref name="move-mail-processed"/>
         </on-error-continue>
@@ -1417,14 +1415,18 @@ var lines = read(csv, "application/csv", { header: true })
   </sub-flow>
 
   <sub-flow name="send-confirmation">
-    <email:send config-ref="Email_SMTP" fromAddress="§{smtp.user}" toAddresses="#[[vars.sender]]" subject="#['Brightmart order confirmation ' ++ payload.po]"/>
+    <email:send config-ref="Email_SMTP" fromAddress="§{smtp.user}" subject="#['Brightmart order confirmation ' ++ payload.po]">
+      <email:to-addresses>
+        <email:to-address value="#[vars.sender]"/>
+      </email:to-addresses>
+    </email:send>
   </sub-flow>`),
     'src/main/mule/common.xml': mule(['ee', 'email'], `  ${logSub('log-request', 'Request received')}
   <sub-flow name="move-mail-processed">
-    <email:move-to-folder config-ref="Email_IMAP" emailId="#[vars.mailNumber]" sourceFolder="INBOX" targetFolder="Processed"/>
+    <email:move-to-folder config-ref="Email_IMAP" emailId="#[vars.mailNumber]" mailboxFolder="INBOX" targetFolder="Processed"/>
   </sub-flow>
   <sub-flow name="park-mail-in-error">
-    <email:move-to-folder config-ref="Email_IMAP" emailId="#[vars.mailNumber]" sourceFolder="INBOX" targetFolder="Error"/>
+    <email:move-to-folder config-ref="Email_IMAP" emailId="#[vars.mailNumber]" mailboxFolder="INBOX" targetFolder="Error"/>
   </sub-flow>`),
     'src/main/mule/error-handling.xml': mule(['ee'], `  <error-handler name="global-error-handler">
     <on-error-propagate type="EMAIL:CONNECTIVITY">

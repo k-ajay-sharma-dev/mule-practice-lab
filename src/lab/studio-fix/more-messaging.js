@@ -1,4 +1,6 @@
 // Studio fix tasks of more labs. See studio-fix.js for the shape of an entry.
+import { projectsOf } from './messaging.js'
+
 
 // p-kafka-consumer-lag: one consumer in the group, for a topic of six partitions
 const KL_BROKEN = `<kafka:consumer-config name="Kafka_Consumer_Config">
@@ -278,7 +280,7 @@ const TXN_FIXED = `${TXN_HEAD}  <try transactionalAction="ALWAYS_BEGIN" doc:name
 ${pad(TXN_HEADER + TXN_LINES, 4)}  </try>
 ${pad(TXN_RESERVE, 2)}${TXN_TAIL}`
 
-export const FIX = {
+const RAW = {
   'p-kafka-consumer-lag': {
     after: 'What limits the speed',
     app: 'warehouse-pick-consumer',
@@ -389,3 +391,15 @@ export const FIX = {
     ],
   },
 }
+
+const OPTS = {
+  'p-kafka-consumer-lag': { global: ['group and the topic'] },
+  'p-sb-sessions': { global: ['new queue', 'receives sessions', 'old queue'] },
+  'p-sb-dead-letter': { global: ['renews the lock', 'keeps PeekLock', 'ReceiveAndDelete'] },
+  'p-amq-prefetch': { global: ['prefetch', 'hold a backlog'] },
+  'p-amq-store-full': {},
+  'p-xml-error-handler': {},
+  'p-xml-transaction': {},
+}
+
+export const FIX = projectsOf(RAW, OPTS)

@@ -1,4 +1,99 @@
 // Studio fix tasks of the labs of ActiveMQ, Kafka, Email and the scaling and observability labs that have a fault in a flow.
+
+import { wrapMule } from '../../studio/lab-task.js'
+
+// ---- The project around the flow --------------------------------------------------------------------------------------------
+// Every entry below holds the flow with the fault as one piece of XML. asProject() turns it into a small project: the main
+// file keeps the flows, global.xml takes the configurations and the properties, common.xml holds shared sub-flows,
+// error-handling.xml the global error handler and config.yaml the values of the properties.
+const MULE = 'src/main/mule/'
+const COMMON = `${MULE}common.xml`
+const SOURCE = /<(scheduler|[\w-]+:[\w-]*listener)\b[^>]*?(?:\/>|>[\s\S]*?<\/\1>)/
+const TRANSFORM = /<ee:transform\b[\s\S]*?<\/ee:transform>/
+
+const configOf = (name) => {
+  const p = name.split('_')[0].toLowerCase()
+  if (/Listener_Config$/.test(name)) return `<http:listener-config name="${name}">\n  <http:listener-connection host="\${http.host}" port="\${http.port}"/>\n</http:listener-config>`
+  if (/^IMAP/i.test(name)) return `<email:imap-config name="${name}">\n  <email:imaps-connection host="mail.brightmart.lab" port="993" user="orders@brightmart.example" password="\${mail.password}"/>\n</email:imap-config>`
+  if (/_DB(_Config)?$/.test(name)) return `<db:config name="${name}">\n  <db:mssql-connection host="\${${p}.db.host}" port="1433" databaseName="\${${p}.db.name}" user="\${${p}.db.user}" password="\${${p}.db.password}"/>\n</db:config>`
+  return `<http:request-config name="${name}">\n  <http:request-connection protocol="HTTPS" host="\${${p}.host}" port="443"/>\n</http:request-config>`
+}
+
+const valueOf = (parts) => {
+  const a = parts[0]
+  const leaf = parts[parts.length - 1]
+  if (a === 'http') return leaf === 'port' ? '8081' : '0.0.0.0'
+  if (leaf === 'host') return `${a}.brightmart.example`
+  if (leaf === 'user') return `svc-${a}`
+  if (leaf === 'password') return '![c2VjcmV0]'
+  if (leaf === 'name') return a
+  if (leaf === 'bootstrap') return 'kafka1.brightmart.lab:9092,kafka2.brightmart.lab:9092'
+  if (leaf === 'url') return 'tcp://amq.brightmart.lab:61616'
+  return 'change-me'
+}
+
+const yamlOf = (keys) => {
+  const tree = {}
+  for (const k of ['http.host', 'http.port', ...keys]) {
+    const parts = k.split('.')
+    let at = tree
+    parts.slice(0, -1).forEach((x) => { at = at[x] = typeof at[x] === 'object' ? at[x] : {} })
+    at[parts[parts.length - 1]] = valueOf(parts)
+  }
+  const dump = (t, pad) => Object.entries(t).map(([k, v]) => (typeof v === 'object' ? `${pad}${k}:\n${dump(v, `${pad}  `)}` : `${pad}${k}: "${v}"\n`)).join('')
+  return dump(tree, '')
+}
+
+const split = (xml) => {
+  const i = xml.search(/<(?:sub-)?flow\s/)
+  return { head: xml.slice(0, i).trim(), flows: xml.slice(i) }
+}
+
+const LAYOUT = 'The project has a main file, a global file with the properties and the connector configurations, a common file with shared sub-flows, an error handling file and config.yaml in the resources folder.'
+const KEEP = [
+  { label: 'global.xml still loads config.yaml with configuration-properties', in: 'global.xml', has: '<configuration-properties[^>]*config\\.yaml' },
+  { label: 'The main flow still calls the shared sub-flow log-with-correlation-id', has: '<flow-ref name="log-with-correlation-id"' },
+  { label: 'The global error handler is still in error-handling.xml', in: 'error-handling.xml', has: '<error-handler name="Global_Error_Handler"' },
+  { label: 'config.yaml still sets the HTTP port', in: 'config.yaml', has: 'port:' },
+]
+
+// opts: { lift: name of the sub-flow that takes the first Transform Message of the flow, global: [label parts of the checks that read global.xml] }
+export function asProject(cfg, opts = {}) {
+  const parts = [split(cfg.xml), split(cfg.fixed)]
+  const defined = new Set(parts.flatMap((x) => [...x.head.matchAll(/\bname="([^"]+)"/g)].map((m) => m[1])))
+  const used = [...new Set(parts.flatMap((x) => [...(x.head + x.flows).matchAll(/(?:config-ref|objectStore)="([^"]+)"/g)].map((m) => m[1])))]
+  const generated = used.filter((n) => !defined.has(n)).map(configOf)
+  const keys = [...new Set(parts.flatMap((x) => [...(x.head + x.flows + generated.join('')).matchAll(/\$\{([\w.]+)\}/g)].map((m) => m[1])))]
+  const yaml = yamlOf(keys)
+  const make = ({ head, flows }) => {
+    const lifted = opts.lift ? flows.match(TRANSFORM)?.[0] : null
+    const main = (lifted ? flows.replace(TRANSFORM, `<flow-ref name="${opts.lift}"/>`) : flows).replace(SOURCE, (s) => `${s}\n  <flow-ref name="log-with-correlation-id"/>`)
+    return {
+      main,
+      files: {
+        [`${MULE}global.xml`]: wrapMule(`<configuration-properties file="config.yaml"/>\n<configuration defaultErrorHandler-ref="Global_Error_Handler"/>\n\n${[head, ...generated].filter(Boolean).join('\n\n')}\n\n<sub-flow name="log-with-correlation-id">\n  <logger level="INFO" message="#['[' ++ correlationId ++ '] ' ++ flow.name]"/>\n</sub-flow>`),
+        [COMMON]: wrapMule(`<sub-flow name="start-run">\n  <set-variable variableName="runId" value="#[uuid()]"/>\n  <set-variable variableName="startedAt" value="#[now()]"/>\n</sub-flow>\n\n<sub-flow name="audit-run">\n  <logger level="INFO" message="#['Run ' ++ vars.runId ++ ' of ${cfg.app} ended']"/>\n</sub-flow>${lifted ? `\n\n<sub-flow name="${opts.lift}">\n  ${lifted}\n</sub-flow>` : ''}`),
+        [`${MULE}error-handling.xml`]: wrapMule(`<error-handler name="Global_Error_Handler">\n  <on-error-propagate enableNotifications="true" logException="true" type="ANY">\n    <logger level="ERROR" message="#['Unhandled ' ++ error.errorType.identifier ++ ' in ' ++ flow.name]"/>\n  </on-error-propagate>\n</error-handler>`),
+        'src/main/resources/config.yaml': yaml,
+      },
+    }
+  }
+  const [before, after] = parts.map(make)
+  const changed = Object.fromEntries(Object.entries(after.files).filter(([k, v]) => v !== before.files[k]))
+  return {
+    ...cfg,
+    how: cfg.how.replace(/Open the (page )?flow in Configuration XML/, 'Look through the files of the project in Configuration XML'),
+    brief: `${cfg.brief}\n\n${LAYOUT}`,
+    xml: before.main,
+    fixed: after.main,
+    files: before.files,
+    ...(Object.keys(changed).length && { fixedFiles: changed }),
+    checks: [...cfg.checks.map((c) => ((opts.global ?? []).some((g) => c.label.includes(g)) ? { ...c, in: 'global.xml' } : c)), ...KEEP],
+  }
+}
+
+export const projectsOf = (raw, opts) => Object.fromEntries(Object.entries(raw).map(([id, cfg]) => [id, asProject(cfg, opts[id])]))
+
 // See studio-fix.js for the shape of an entry.
 
 // p-jms-transaction: the order is booked, the confirmation fails, and the handler hides the failure
@@ -304,7 +399,7 @@ output application/json
 
 const CART_FIXED = CART_BROKEN.replace('persistent="false"', 'persistent="true"')
 
-export const FIX = {
+const RAW = {
   'p-jms-transaction': {
     after: 'Where the confirmation went',
     app: 'order-ledger-writer',
@@ -440,3 +535,17 @@ export const FIX = {
     ],
   },
 }
+
+const OPTS = {
+  'p-jms-transaction': { lift: 'parse-order' },
+  'p-jms-durable': { lift: 'map-event-to-row', global: ['JMS 2.0'] },
+  'p-amq-failover': { lift: 'map-scan-to-row', global: ['broker URL', 'Both brokers', 'brokers in the order', 'reconnection strategy'] },
+  'p-kafka-rebalance': {},
+  'p-kafka-min-isr': { global: ['producer waits', 'producer does not stop'] },
+  'p-mail-imap-listener': { lift: 'map-mail-to-order' },
+  'p-mail-attachments': { lift: 'take-invoice-file' },
+  'p-obs-tracing': { lift: 'add-up-quotes' },
+  'p-ch2-replica-state': { lift: 'build-cart-answer', global: ['store is persistent', 'not kept in the memory'] },
+}
+
+export const FIX = projectsOf(RAW, OPTS)

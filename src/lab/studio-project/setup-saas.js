@@ -42,7 +42,7 @@ const sfGlobal = mule(
   <os:object-store name="Loyalty_Store" persistent="true" />
 
   <salesforce:sfdc-config name="Salesforce_Config">
-    <salesforce:jwt-connection consumerKey="§{salesforce.consumerKey}" keyStorePath="§{salesforce.keyStore}"
+    <salesforce:jwt-connection consumerKey="§{salesforce.consumerKey}" keyStore="§{salesforce.keyStore}"
         storePassword="§{secure::salesforce.keyStorePassword}" principal="§{salesforce.principal}"
         audienceUrl="§{salesforce.audienceUrl}" tokenEndpoint="§{salesforce.url}/services/oauth2/token">
       <reconnection><reconnect frequency="§{salesforce.retryWaitMs}" count="§{salesforce.retryCount}" /></reconnection>
@@ -214,8 +214,7 @@ const sapGlobal = mule(
   </http:listener-config>
   <sap:sap-config name="SAP_Config">
     <sap:simple-connection-provider-connection applicationServerHost="§{sap.applicationServerHost}" systemNumber="§{sap.systemNumber}"
-        client="§{sap.client}" username="§{sap.username}" password="§{secure::sap.password}"
-        gatewayHost="§{sap.gatewayHost}" gatewayService="§{sap.gatewayService}" programId="§{sap.programId}">
+        client="§{sap.client}" username="§{sap.username}" password="§{secure::sap.password}">
       <reconnection><reconnect frequency="§{sap.retryWaitMs}" count="§{sap.retryCount}" /></reconnection>
     </sap:simple-connection-provider-connection>
   </sap:sap-config>
@@ -237,7 +236,7 @@ const sapOrders = mule(
       </when>
     </choice>
     <flow-ref name="order-to-orders05" />
-    <sap:send-idoc config-ref="SAP_Config" type="ORDERS05" />
+    <sap:send config-ref="SAP_Config" idocName="ORDERS05" />
     <set-payload value="#[output application/json --- { idoc: payload }]" />
   </flow>
 
@@ -255,7 +254,7 @@ const sapOrders = mule(
 const sapInvoices = mule(
   ['ee', 'http', 'sap'],
   `  <flow name="receive-invoice-idoc">
-    <sap:document-listener config-ref="SAP_Config" />
+    <sap:document-listener config-ref="SAP_Config" gatewayHost="§{sap.gatewayHost}" gatewayService="§{sap.gatewayService}" programId="§{sap.programId}" />
     <set-variable variableName="idocNumber" value="#[payload.IDOC.EDI_DC40.DOCNUM]" />
     ${L('INFO', "'IDoc ' ++ vars.idocNumber ++ ' received'")}
     <choice>
@@ -343,13 +342,13 @@ const sap = {
     chk('Project files', 'invoices.xml holds the flow receive-invoice-idoc and the sub-flows map-invoice-idoc and post-invoice-to-shop', { in: 'invoices.xml', has: r`<flow\s+name="receive-invoice-idoc".*<sub-flow\s+name="map-invoice-idoc".*<sub-flow\s+name="post-invoice-to-shop"` }),
     chk('Project files', 'error-handling.xml holds the global error handler Global_Error_Handler', { in: 'error-handling.xml', has: r`<error-handler\s+name="Global_Error_Handler"` }),
     chk('Global configuration', 'An HTTP listener config named HTTP_Listener_config on the port from the property http.port', { in: 'global.xml', has: r`<http:listener-config\s+name="HTTP_Listener_config".*\$\{http\.port\}` }),
-    chk('Global configuration', 'A SAP config with the simple connection: host, system number, client and program ID from properties and the password as a secure property', { in: 'global.xml', has: r`<sap:simple-connection-provider-connection.*\$\{sap\.programId\}.*|<sap:simple-connection-provider-connection.*\$\{secure::sap\.password\}` }),
+    chk('Global configuration', 'A SAP config with the simple connection: application server host, system number and client from properties and the password as a secure property', { in: 'global.xml', has: r`<sap:simple-connection-provider-connection[^>]*\$\{sap\.applicationServerHost\}[^>]*\$\{sap\.systemNumber\}[^>]*\$\{secure::sap\.password\}` }),
     chk('Global configuration', 'A reconnection strategy on the SAP connection', { in: 'global.xml', has: r`<sap:simple-connection-provider-connection.*<reconnection` }),
     chk('Global configuration', 'An HTTP request config for the shop API with the host from the property shop.host', { in: 'global.xml', has: r`<http:request-config.*\$\{shop\.host\}` }),
     chk('Flow send-order-idoc', 'Flow send-order-idoc has an HTTP listener on /orders for POST and logs the order', { flow: 'send-order-idoc', has: r`<http:listener[^>]*/orders.*<logger` }),
-    chk('Flow send-order-idoc', 'It maps the order through the sub-flow order-to-orders05 and sends it with sap:send-idoc of type ORDERS05', { flow: 'send-order-idoc', has: r`<flow-ref\s+name="order-to-orders05".*<sap:send-idoc[^>]*ORDERS05` }),
+    chk('Flow send-order-idoc', 'It maps the order through the sub-flow order-to-orders05 and sends it with the SAP Send IDoc operation (sap:send, idocName ORDERS05)', { flow: 'send-order-idoc', has: r`<flow-ref\s+name="order-to-orders05".*<sap:send[^>]*ORDERS05` }),
     chk('Flow send-order-idoc', 'The answer is JSON with the IDoc number', { flow: 'send-order-idoc', has: r`<set-payload.*application/json.*idoc|<ee:transform.*application/json.*idoc` }),
-    chk('Flow receive-invoice-idoc', 'Flow receive-invoice-idoc starts with a sap:document-listener and keeps the IDoc number in a variable', { flow: 'receive-invoice-idoc', has: r`<sap:document-listener.*<set-variable[^>]*idocNumber` }),
+    chk('Flow receive-invoice-idoc', 'Flow receive-invoice-idoc starts with a sap:document-listener (gateway host, gateway service and program ID from properties) and keeps the IDoc number in a variable', { flow: 'receive-invoice-idoc', has: r`<sap:document-listener[^>]*\$\{sap\.programId\}.*<set-variable[^>]*idocNumber` }),
     chk('Flow receive-invoice-idoc', 'A choice sends INVOIC02 to map-invoice-idoc and post-invoice-to-shop and every other IDoc type to the log', { flow: 'receive-invoice-idoc', has: r`<choice>.*<flow-ref\s+name="map-invoice-idoc".*<flow-ref\s+name="post-invoice-to-shop".*<otherwise>.*<logger` }),
     chk('Sub-flows', 'Sub-flow order-to-orders05 has a DataWeave transform to XML that builds ORDERS05 with the segments E1EDKA1 and E1EDP01 and the partner from the property sap.partner', { flow: 'order-to-orders05', has: r`<ee:transform.*ORDERS05.*sap\.partner.*E1EDKA1.*E1EDP01|<ee:transform.*ORDERS05.*E1EDKA1.*E1EDP01.*sap\.partner` }),
     chk('Sub-flows', 'Sub-flow map-invoice-idoc builds the invoice JSON with idoc, invoiceNo and currency', { flow: 'map-invoice-idoc', has: r`<ee:transform.*invoiceNo.*currency` }),
@@ -589,20 +588,20 @@ const hl7Global = mule(
   <tls:context name="TLS_Config">
     <tls:key-store type="jks" path="§{mllp.tls.keystore}" password="§{secure::mllp.tls.keystorePassword}" />
   </tls:context>
-  <mllp:listener-config name="MLLP_Listener_Config">
-    <mllp:listener-connection host="§{mllp.host}" port="§{mllp.port}" tlsContext="TLS_Config" />
-  </mllp:listener-config>
-  <mllp:sender-config name="LIS_Sender_Config">
-    <mllp:sender-connection host="§{lis.host}" port="§{lis.port}">
+  <mllp:mllp-listener-config name="MLLP_Listener_Config">
+    <mllp:mllp-listener-connection host="§{mllp.host}" port="§{mllp.port}" tlsContext="TLS_Config" />
+  </mllp:mllp-listener-config>
+  <mllp:request-config name="LIS_Sender_Config">
+    <mllp:mllp-requester-connection host="§{lis.host}" port="§{lis.port}">
       <reconnection><reconnect frequency="§{lis.retryWaitMs}" count="§{lis.retryCount}" /></reconnection>
-    </mllp:sender-connection>
-  </mllp:sender-config>
+    </mllp:mllp-requester-connection>
+  </mllp:request-config>
   ${startup('ADT intake')}`,
 )
 const hl7Intake = mule(
   ['ee', 'mllp', 'os'],
   `  <flow name="adt-intake">
-    <mllp:listener config-ref="MLLP_Listener_Config" />
+    <mllp:mllp-listener config-ref="MLLP_Listener_Config" />
     <flow-ref name="read-hl7-header" />
     ${L('INFO', "'ADT ' ++ vars.event ++ ' control ID ' ++ vars.controlId")}
     <os:contains key="#[vars.controlId]" objectStore="Control_Id_Store" target="seen" />
@@ -720,11 +719,11 @@ const hl7 = {
     chk('Project files', 'adt-intake.xml holds the flow adt-intake and the sub-flows read-hl7-header and send-to-lis', { in: 'adt-intake.xml', has: r`<flow\s+name="adt-intake".*<sub-flow\s+name="read-hl7-header".*<sub-flow\s+name="send-to-lis"` }),
     chk('Project files', 'ack.xml holds the sub-flows build-ack and store-rejected', { in: 'ack.xml', has: r`<sub-flow\s+name="build-ack".*<sub-flow\s+name="store-rejected"` }),
     chk('Project files', 'error-handling.xml holds the global error handler Global_Error_Handler', { in: 'error-handling.xml', has: r`<error-handler\s+name="Global_Error_Handler"` }),
-    chk('Global configuration', 'An MLLP listener config MLLP_Listener_Config on host and port from the properties mllp.host and mllp.port, with a tlsContext', { in: 'global.xml', has: r`<mllp:listener-connection[^>]*\$\{mllp\.host\}[^>]*\$\{mllp\.port\}[^>]*tlsContext=` }),
+    chk('Global configuration', 'An MLLP listener config MLLP_Listener_Config on host and port from the properties mllp.host and mllp.port, with a tlsContext', { in: 'global.xml', has: r`<mllp:mllp-listener-connection[^>]*\$\{mllp\.host\}[^>]*\$\{mllp\.port\}[^>]*tlsContext=` }),
     chk('Global configuration', 'A TLS context with a key-store whose password is the secure property mllp.tls.keystorePassword', { in: 'global.xml', has: r`<tls:key-store[^>]*\$\{secure::mllp\.tls\.keystorePassword\}` }),
-    chk('Global configuration', 'An MLLP sender config LIS_Sender_Config for the LIS (properties lis.host and lis.port) with a reconnection strategy', { in: 'global.xml', has: r`<mllp:sender-connection[^>]*\$\{lis\.host\}[^>]*\$\{lis\.port\}.*<reconnection` }),
+    chk('Global configuration', 'An MLLP sender config LIS_Sender_Config for the LIS (properties lis.host and lis.port) with a reconnection strategy', { in: 'global.xml', has: r`<mllp:mllp-requester-connection[^>]*\$\{lis\.host\}[^>]*\$\{lis\.port\}.*<reconnection` }),
     chk('Global configuration', 'Object stores for the processed control IDs (Control_Id_Store) and the rejected messages (Rejected_Store)', { in: 'global.xml', has: r`<os:object-store\s+name="Control_Id_Store".*<os:object-store\s+name="Rejected_Store"` }),
-    chk('Flow adt-intake', 'Flow adt-intake starts with an MLLP listener, reads the header with read-hl7-header and logs the control ID', { flow: 'adt-intake', has: r`<mllp:listener.*<flow-ref\s+name="read-hl7-header".*<logger` }),
+    chk('Flow adt-intake', 'Flow adt-intake starts with an MLLP listener (mllp:mllp-listener), reads the header with read-hl7-header and logs the control ID', { flow: 'adt-intake', has: r`<mllp:mllp-listener.*<flow-ref\s+name="read-hl7-header".*<logger` }),
     chk('Flow adt-intake', 'A choice decides: a message of an event that is not allowed, a message without MRN, and every other message goes to send-to-lis', { flow: 'adt-intake', has: r`<choice>.*<when.*<when.*<otherwise>.*<flow-ref\s+name="send-to-lis"` }),
     chk('Flow adt-intake', 'The accepted events come from a property: the list hl7.allowedEvents is checked with contains', { flow: 'adt-intake', has: r`hl7\.allowedEvents.*contains` }),
     chk('Sub-flows', 'Sub-flow read-hl7-header reads MSH-10 (control ID), the event of MSH-9 and PID-3 (MRN) with DataWeave and keeps the control ID in a variable', { flow: 'read-hl7-header', has: r`<ee:transform.*MSH-10.*MSH-9.*PID-3.*controlId` }),
@@ -1293,7 +1292,7 @@ const awsReceive = mule(
 const awsDelivered = mule(
   ['ee', 'http', 'sqs'],
   `  <flow name="pod-delivered-flow">
-    <sqs:receive-messages config-ref="SQS_Config" queueUrl="§{sqs.queueUrl}" visibilityTimeout="§{sqs.visibilityTimeout}" numberOfMessages="§{sqs.numberOfMessages}" preserveMessageAttributes="true" />
+    <sqs:receivemessages config-ref="SQS_Config" queueUrl="§{sqs.queueUrl}" visibilityTimeout="§{sqs.visibilityTimeout}" numberOfMessages="§{sqs.numberOfMessages}" preserveMessages="true" />
     <set-variable variableName="receiptHandle" value="#[attributes.receiptHandle]" />
     <flow-ref name="read-pod-event" />
     <flow-ref name="mark-order-delivered" />
@@ -1376,7 +1375,7 @@ const aws = {
     chk('Global configuration', 'An HTTP request config Order_System_Config with the host from the property orders.host', { in: 'global.xml', has: r`<http:request-config\s+name="Order_System_Config".*\$\{orders\.host\}` }),
     chk('Flow pod-receive-flow', 'Flow pod-receive-flow has an HTTP listener on /pod for POST and answers 201 by default (the status from the variable httpStatus)', { flow: 'pod-receive-flow', has: r`<http:listener[^>]*/pod.*<http:response[^>]*httpStatus default 201` }),
     chk('Flow pod-receive-flow', 'It keeps the shipment number from the body in a variable, then calls store-pod-in-s3 and publish-pod-event in this order', { flow: 'pod-receive-flow', has: r`<set-variable[^>]*shipment.*<flow-ref\s+name="store-pod-in-s3".*<flow-ref\s+name="publish-pod-event"` }),
-    chk('Flow pod-delivered-flow', 'Flow pod-delivered-flow starts with sqs:receive-messages on the queue from the property sqs.queueUrl and keeps the receipt handle in a variable', { flow: 'pod-delivered-flow', has: r`<sqs:receive-messages[^>]*sqs\.queueUrl.*<set-variable[^>]*receiptHandle` }),
+    chk('Flow pod-delivered-flow', 'Flow pod-delivered-flow starts with the SQS source sqs:receivemessages (preserveMessages true, so only the delete removes a message) on the queue from the property sqs.queueUrl and keeps the receipt handle in a variable', { flow: 'pod-delivered-flow', has: r`<sqs:receivemessages[^>]*sqs\.queueUrl.*<set-variable[^>]*receiptHandle` }),
     chk('Flow pod-delivered-flow', 'It reads the event, marks the order delivered and only then removes the message with sqs:delete-message', { flow: 'pod-delivered-flow', has: r`<flow-ref\s+name="read-pod-event".*<flow-ref\s+name="mark-order-delivered".*<sqs:delete-message` }),
     chk('Sub-flows', 'Sub-flow store-pod-in-s3 writes the document with s3:put-object to the bucket from s3.bucket under a key that starts with pod/', { flow: 'store-pod-in-s3', has: r`<s3:put-object[^>]*s3\.bucket[^>]*pod/|<s3:put-object[^>]*pod/[^>]*s3\.bucket` }),
     chk('Sub-flows', 'Sub-flow publish-pod-event builds the PodReceived event with DataWeave and sends it with sqs:send-message', { flow: 'publish-pod-event', has: r`<ee:transform.*PodReceived.*<sqs:send-message` }),
@@ -1403,7 +1402,7 @@ const aws = {
 // ---------------------------------------------------------------------------------------------------------------------
 // p-graph-setup: customers to Dataverse, contracts to SharePoint
 const grGlobal = mule(
-  ['ee', 'http', 'os', 'secure-properties'],
+  ['ee', 'http', 'os', 'oauth', 'secure-properties'],
   `  ${props}
   ${secure}
   <configuration defaultErrorHandler-ref="Global_Error_Handler" />
@@ -1415,7 +1414,7 @@ const grGlobal = mule(
   <http:request-config name="Dataverse_Config" responseTimeout="§{dataverse.timeoutMs}">
     <http:request-connection host="§{dataverse.host}" protocol="HTTPS" port="443">
       <http:authentication>
-        <oauth-client-credentials-grant tokenUrl="https://login.microsoftonline.com/§{azure.tenantId}/oauth2/v2.0/token"
+        <oauth:client-credentials-grant-type tokenUrl="https://login.microsoftonline.com/§{azure.tenantId}/oauth2/v2.0/token"
             clientId="§{azure.clientId}" clientSecret="§{secure::azure.clientSecret}" scopes="§{dataverse.url}/.default" />
       </http:authentication>
     </http:request-connection>
@@ -1423,7 +1422,7 @@ const grGlobal = mule(
   <http:request-config name="Graph_Config" responseTimeout="§{graph.timeoutMs}">
     <http:request-connection host="graph.microsoft.com" protocol="HTTPS" port="443">
       <http:authentication>
-        <oauth-client-credentials-grant tokenUrl="https://login.microsoftonline.com/§{azure.tenantId}/oauth2/v2.0/token"
+        <oauth:client-credentials-grant-type tokenUrl="https://login.microsoftonline.com/§{azure.tenantId}/oauth2/v2.0/token"
             clientId="§{azure.clientId}" clientSecret="§{secure::azure.clientSecret}" scopes="https://graph.microsoft.com/.default" />
       </http:authentication>
     </http:request-connection>
@@ -1551,8 +1550,8 @@ const graph = {
     chk('Project files', 'contracts.xml holds the flow contract-upload-flow and the sub-flow upload-contract-to-sharepoint', { in: 'contracts.xml', has: r`<flow\s+name="contract-upload-flow".*<sub-flow\s+name="upload-contract-to-sharepoint"` }),
     chk('Project files', 'error-handling.xml holds the global error handler Global_Error_Handler', { in: 'error-handling.xml', has: r`<error-handler\s+name="Global_Error_Handler"` }),
     chk('Global configuration', 'An HTTP listener config Bridge_Listener on the port from the property http.port', { in: 'global.xml', has: r`<http:listener-config\s+name="Bridge_Listener".*\$\{http\.port\}` }),
-    chk('Global configuration', 'Dataverse_Config with the client credentials grant: client id from a property, client secret as the secure property azure.clientSecret and the scope of the Dataverse URL', { in: 'global.xml', has: r`<http:request-config\s+name="Dataverse_Config".*<oauth-client-credentials-grant[^>]*\$\{secure::azure\.clientSecret\}[^>]*\$\{dataverse\.url\}` }),
-    chk('Global configuration', 'Graph_Config with its own client credentials grant with the scope https://graph.microsoft.com/.default', { in: 'global.xml', has: r`<http:request-config\s+name="Graph_Config".*<oauth-client-credentials-grant[^>]*graph\.microsoft\.com/\.default` }),
+    chk('Global configuration', 'Dataverse_Config with the client credentials grant: client id from a property, client secret as the secure property azure.clientSecret and the scope of the Dataverse URL', { in: 'global.xml', has: r`<http:request-config\s+name="Dataverse_Config".*<oauth:client-credentials-grant-type[^>]*\$\{secure::azure\.clientSecret\}[^>]*\$\{dataverse\.url\}` }),
+    chk('Global configuration', 'Graph_Config with its own client credentials grant with the scope https://graph.microsoft.com/.default', { in: 'global.xml', has: r`<http:request-config\s+name="Graph_Config".*<oauth:client-credentials-grant-type[^>]*graph\.microsoft\.com/\.default` }),
     chk('Global configuration', 'A persistent Object Store config for the rejected customers', { in: 'global.xml', has: r`<os:object-store[^>]*persistent="true"` }),
     chk('Flow customer-upsert-flow', 'Flow customer-upsert-flow has an HTTP listener on /customers for POST and keeps the customer in a variable', { flow: 'customer-upsert-flow', has: r`<http:listener[^>]*/customers.*<set-variable[^>]*customer` }),
     chk('Flow customer-upsert-flow', 'It calls validate-customer, map-customer-to-account and upsert-account in this order', { flow: 'customer-upsert-flow', has: r`<flow-ref\s+name="validate-customer".*<flow-ref\s+name="map-customer-to-account".*<flow-ref\s+name="upsert-account"` }),
@@ -1625,7 +1624,7 @@ const shWebhook = mule(
 
   <sub-flow name="verify-signature">
     <set-variable variableName="signature" value="#[attributes.headers['x-shopify-hmac-sha256']]" />
-    <set-variable variableName="expected" value="#[import dw::Crypto --- toBase64(dw::Crypto::HMACBinary(p('secure::shopify.apiSecret') as Binary, payload as Binary, 'HmacSHA256'))]" />
+    <set-variable variableName="expected" value="#[import dw::Crypto --- toBase64(Crypto::HMACBinary(p('secure::shopify.apiSecret') as Binary, payload as Binary, 'HmacSHA256'))]" />
     <choice>
       <when expression="#[vars.signature != vars.expected]">
         <raise-error type="APP:INVALID_SIGNATURE" description="the signature does not match" />

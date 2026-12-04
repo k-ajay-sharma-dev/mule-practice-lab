@@ -1,4 +1,6 @@
 // Studio fix tasks of the labs of Failed jobs and API operations. See studio-fix.js for the shape of an entry.
+// Every entry is a small project: the main file, global.xml, common.xml and config.yaml (built by upgrade in failures.js).
+import { upgrade } from './failures.js'
 
 const OOM_BROKEN = `<file:config name="Catalog_Share_Config">
   <file:connection workingDir="\${share.dir}"/>
@@ -66,7 +68,7 @@ const BATCH_FIXED = BATCH_BROKEN.replace('maxFailedRecords="0"', 'maxFailedRecor
     </batch:process-records>`,
 )
 
-export const FIX = {
+const RAW = {
   'p-job-batch': {
     after: 'Read the stop',
     app: 'invoice-batch',
@@ -95,3 +97,5 @@ export const FIX = {
     ],
   },
 }
+
+export const FIX = Object.fromEntries(Object.entries(RAW).map(([id, e]) => [id, upgrade(e)]))

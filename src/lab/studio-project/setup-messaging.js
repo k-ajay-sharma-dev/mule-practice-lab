@@ -53,17 +53,18 @@ const kafka = {
     chk('Global configuration', 'Add a secure properties config so the ${secure::...} values resolve', { has: '<secure-properties:config' }),
     chk('Global configuration', 'An HTTP listener config for the order API, with the port from ${http.port}', { has: '<http:listener-config.*?<http:listener-connection' }),
     chk('Global configuration', 'A Kafka producer config with acks ALL, so no event is lost when a broker goes down', { has: '<kafka:producer-config.*?acks="ALL"' }),
-    chk('Global configuration', 'A Kafka consumer config in the group ${kafka.groupId}', { has: `<kafka:consumer-config.*?groupId="${ph('kafka.groupId')}"` }),
+    chk('Global configuration', 'A Kafka consumer config in the group ${kafka.groupId} (the group id is a connection attribute)', { has: `<kafka:consumer-config.*?groupId="${ph('kafka.groupId')}"` }),
     chk('Global configuration', 'A SQL Server database config for the warehouse, with the password as ${secure::db.password}', { has: '<db:config.*?<db:mssql-connection' }),
     chk('Global configuration', 'Make global-error-handler the default error handler of the app (configuration element)', { has: '<configuration[^>]*defaultErrorHandler-ref="global-error-handler"' }),
     chk('Flow publish-order-event', 'Flow publish-order-event listens for POST on /orders/events', { flow: 'publish-order-event', has: '<http:listener[^>]*path="/orders/events"' }),
     chk('Flow publish-order-event', 'In publish-order-event set the variable orderId, then log with the sub-flow log-order-event', { flow: 'publish-order-event', has: '<set-variable[^>]*variableName="orderId".*?<flow-ref[^>]*log-order-event' }),
     chk('Flow publish-order-event', 'In publish-order-event map the order with Transform Message to an event with orderId, customerId, status and total', { flow: 'publish-order-event', has: '<ee:transform.*?orderId.*?customerId.*?status.*?total' }),
     chk('Flow publish-order-event', 'In publish-order-event publish to the topic ${kafka.topic} with the key set to the orderId', { flow: 'publish-order-event', has: '<kafka:publish(?=[^>]*kafka\\.topic)(?=[^>]*key=)' }),
-    chk('Flow store-order-event', 'Flow store-order-event is a Kafka message listener on ${kafka.topic} with manual acknowledgement (ackMode MANUAL)', { flow: 'store-order-event', has: '<kafka:message-listener(?=[^>]*kafka\\.topic)(?=[^>]*ackMode="MANUAL")' }),
+    chk('Global configuration', 'The consumer config subscribes to the topic ${kafka.topic} (topic pattern inside the connection), and a second consumer config subscribes to the dead letter topic ${kafka.dlt}', { in: 'global.xml', has: `<kafka:topic-pattern[^>]*${ph('kafka.topic')}.*?<kafka:topic-pattern[^>]*${ph('kafka.dlt')}` }),
+    chk('Flow store-order-event', 'Flow store-order-event is a Kafka message listener with manual acknowledgement (ackMode MANUAL), and keeps the ackKey of the message in a variable', { flow: 'store-order-event', has: '<kafka:message-listener(?=[^>]*ackMode="MANUAL").*?<set-variable[^>]*variableName="ackKey"' }),
     chk('Flow store-order-event', 'In store-order-event write the order to the warehouse idempotently by orderId (MERGE, or an insert guarded by NOT EXISTS)', { flow: 'store-order-event', has: '<db:(?:update|insert).*?(?:merge|not exists)' }),
     chk('Flow store-order-event', 'In store-order-event commit the offset (Kafka Commit) after the database write', { flow: 'store-order-event', has: '<db:(?:update|insert).*?<kafka:commit' }),
-    chk('Flow audit-dead-letters', 'Flow audit-dead-letters listens to the dead letter topic ${kafka.dlt} and logs each event at WARN or ERROR', { flow: 'audit-dead-letters', has: `<kafka:message-listener[^>]*${ph('kafka.dlt')}.*?<logger[^>]*level="(?:WARN|ERROR)"` }),
+    chk('Flow audit-dead-letters', 'Flow audit-dead-letters listens with the consumer config of the dead letter topic ${kafka.dlt} and logs each event at WARN or ERROR', { flow: 'audit-dead-letters', has: '<kafka:message-listener[^>]*config-ref="Kafka_Dlt_Consumer_Config".*?<logger[^>]*level="(?:WARN|ERROR)"' }),
     chk('Sub-flows', 'Sub-flow log-order-event logs the order with the correlationId', { flow: 'log-order-event', has: '<logger[^>]*correlationId' }),
     chk('Sub-flows', 'Sub-flow map-event-to-row maps the event to the warehouse row with Transform Message', { flow: 'map-event-to-row', has: '<ee:transform' }),
     chk('Sub-flows', 'Sub-flow park-in-dead-letter-topic publishes the raw event to ${kafka.dlt}', { flow: 'park-in-dead-letter-topic', has: '<kafka:publish[^>]*kafka\\.dlt' }),
@@ -87,14 +88,22 @@ ${SECURE}
 ${LISTENER}
 
   <kafka:producer-config name="Kafka_Producer_Config">
-    <kafka:producer-sasl-scram-connection username="@{kafka.username}" password="@{secure::kafka.password}" bootstrapServers="@{kafka.bootstrapServers}" scramType="SHA_256" acks="ALL">
+    <kafka:producer-sasl-scram-connection username="@{kafka.username}" password="@{secure::kafka.password}" bootstrapServers="@{kafka.bootstrapServers}" encryptionType="SHA256" acks="ALL">
       ${RECONNECT}
     </kafka:producer-sasl-scram-connection>
   </kafka:producer-config>
 
   <kafka:consumer-config name="Kafka_Consumer_Config">
-    <kafka:consumer-sasl-scram-connection username="@{kafka.username}" password="@{secure::kafka.password}" bootstrapServers="@{kafka.bootstrapServers}" groupId="@{kafka.groupId}" scramType="SHA_256">
+    <kafka:consumer-sasl-scram-connection username="@{kafka.username}" password="@{secure::kafka.password}" bootstrapServers="@{kafka.bootstrapServers}" groupId="@{kafka.groupId}" encryptionType="SHA256">
       ${RECONNECT}
+      <kafka:topic-patterns><kafka:topic-pattern value="@{kafka.topic}" /></kafka:topic-patterns>
+    </kafka:consumer-sasl-scram-connection>
+  </kafka:consumer-config>
+
+  <kafka:consumer-config name="Kafka_Dlt_Consumer_Config">
+    <kafka:consumer-sasl-scram-connection username="@{kafka.username}" password="@{secure::kafka.password}" bootstrapServers="@{kafka.bootstrapServers}" groupId="@{kafka.groupId}-audit" encryptionType="SHA256">
+      ${RECONNECT}
+      <kafka:topic-patterns><kafka:topic-pattern value="@{kafka.dlt}" /></kafka:topic-patterns>
     </kafka:consumer-sasl-scram-connection>
   </kafka:consumer-config>
 
@@ -128,7 +137,8 @@ output application/json
   </flow>
 
   <flow name="store-order-event">
-    <kafka:message-listener config-ref="Kafka_Consumer_Config" topic="@{kafka.topic}" ackMode="MANUAL" />
+    <kafka:message-listener config-ref="Kafka_Consumer_Config" ackMode="MANUAL" />
+    <set-variable variableName="ackKey" value="#[attributes.ackKey]" />
     <set-variable variableName="rawEvent" value="#[payload]" />
     <try>
       <set-variable variableName="orderId" value="#[payload.orderId]" />
@@ -142,7 +152,7 @@ output application/json
           <db:input-parameters>#[payload]</db:input-parameters>
         </db:update>
       </until-successful>
-      <kafka:commit config-ref="Kafka_Consumer_Config" />
+      <kafka:commit config-ref="Kafka_Consumer_Config" commitKey="#[vars.ackKey]" />
       <error-handler>
         <on-error-continue type="MULE:RETRY_EXHAUSTED, EXPRESSION">
           <logger level="ERROR" message="#['[' ++ correlationId ++ '] event parked: ' ++ (error.description default '')]" />
@@ -153,7 +163,7 @@ output application/json
   </flow>
 
   <flow name="audit-dead-letters">
-    <kafka:message-listener config-ref="Kafka_Consumer_Config" topic="@{kafka.dlt}" />
+    <kafka:message-listener config-ref="Kafka_Dlt_Consumer_Config" />
     <logger level="WARN" message="#['[' ++ correlationId ++ '] dead letter ' ++ write(payload, 'application/json')]" />
     <db:insert config-ref="Warehouse_DB_Config">
       <db:sql>INSERT INTO dbo.dead_letter_audit (topic, body, received_at) VALUES ('@{kafka.dlt}', :body, SYSDATETIME())</db:sql>
@@ -178,7 +188,7 @@ output application/java
   <sub-flow name="park-in-dead-letter-topic">
     <set-payload value="#[vars.rawEvent]" />
     <kafka:publish config-ref="Kafka_Producer_Config" topic="@{kafka.dlt}" key="#[vars.orderId default correlationId]" />
-    <kafka:commit config-ref="Kafka_Consumer_Config" />
+    <kafka:commit config-ref="Kafka_Consumer_Config" commitKey="#[vars.ackKey]" />
   </sub-flow>
 `),
     'src/main/mule/error-handling.xml': mule(['ee'], `
@@ -589,11 +599,11 @@ const mail = {
     chk('Flow order-confirmation-flow', 'In order-confirmation-flow set the variable orderId from the URI parameter and call the sub-flow send-confirmation-mail', { flow: 'order-confirmation-flow', has: '<set-variable[^>]*variableName="orderId".*?<flow-ref[^>]*send-confirmation-mail' }),
     chk('Flow order-confirmation-flow', 'order-confirmation-flow answers 202 with a JSON body that holds the status and the order', { flow: 'order-confirmation-flow', has: '202.*?<ee:transform|<ee:transform.*?202|<http:response[^>]*202' }),
     chk('Flow retry-confirmation-flow', 'Flow retry-confirmation-flow is a VM listener on the retry queue and sends the mail again with send-confirmation-mail inside until-successful', { flow: 'retry-confirmation-flow', has: '<vm:listener.*?<until-successful.*?<flow-ref[^>]*send-confirmation-mail' }),
-    chk('Flow customer-mail-flow', 'Flow customer-mail-flow reads unread mail with an IMAP listener on INBOX every minute (fixed-frequency from ${mail.pollMs}) and moves read mail to ${mail.processedFolder}', { flow: 'customer-mail-flow', has: '<email:listener-imap(?=[^>]*INBOX)(?=[^>]*moveToFolder).*?<fixed-frequency' }),
+    chk('Flow customer-mail-flow', 'Flow customer-mail-flow reads unread mail with an IMAP listener on INBOX every minute (fixed-frequency from ${mail.pollMs}) and moves a mail that is a return request to ${mail.processedFolder} with Email Move To Folder', { flow: 'customer-mail-flow', has: `<email:listener-imap[^>]*INBOX.*?<fixed-frequency.*?<email:move-to-folder[^>]*${ph('mail.processedFolder')}` }),
     chk('Flow customer-mail-flow', 'In customer-mail-flow a choice looks for the Order line: with it the mail is logged as a return request, without it APP:UNREADABLE is raised', { flow: 'customer-mail-flow', has: '<choice>.*?Order:.*?<raise-error[^>]*APP:UNREADABLE' }),
     chk('Sub-flows', 'Sub-flow send-confirmation-mail sends the mail with the Email Send operation from ${smtp.user}, to the customer email', { flow: 'send-confirmation-mail', has: '<email:send.*?<email:to-addresses' }),
     chk('Sub-flows', 'Sub-flow log-mail logs the mail with the correlationId', { flow: 'log-mail', has: '<logger[^>]*correlationId' }),
-    chk('Sub-flows', 'Sub-flow move-mail-to-error moves the mail to the folder ${mail.errorFolder} with Email Move Mail', { flow: 'move-mail-to-error', has: '<email:move-mail[^>]*mail\\.errorFolder' }),
+    chk('Sub-flows', 'Sub-flow move-mail-to-error moves the mail to the folder ${mail.errorFolder} with Email Move To Folder', { flow: 'move-mail-to-error', has: '<email:move-to-folder[^>]*mail\\.errorFolder' }),
     chk(FAILURE, 'Failure, mail server down: the global error handler catches EMAIL:CONNECTIVITY and EMAIL:SEND, logs it and answers 202', { has: '<on-error-continue[^>]*EMAIL:CONNECTIVITY.*?EMAIL:SEND|<on-error-continue[^>]*EMAIL:SEND.*?EMAIL:CONNECTIVITY' }),
     chk(FAILURE, 'Failure, mail server down: the same handler queues the confirmation for a later retry with VM Publish', { has: '<on-error-continue[^>]*EMAIL:.*?<vm:publish' }),
     chk(FAILURE, 'Failure, mail still fails: retry-confirmation-flow retries until-successful (maxRetries from ${retry.maxAttempts}) and gives up with a log entry at ERROR', { flow: 'retry-confirmation-flow', has: '<until-successful[^>]*maxRetries.*?<on-error-continue.*?<logger[^>]*level="ERROR"' }),
@@ -666,7 +676,7 @@ output application/json
 `),
     'src/main/mule/customer-mail.xml': mule(['email', 'ee'], `
   <flow name="customer-mail-flow">
-    <email:listener-imap config-ref="Mailer_IMAP" folder="INBOX" moveToFolder="@{mail.processedFolder}">
+    <email:listener-imap config-ref="Mailer_IMAP" folder="INBOX">
       <scheduling-strategy><fixed-frequency frequency="@{mail.pollMs}" /></scheduling-strategy>
     </email:listener-imap>
     <set-variable variableName="mailId" value="#[attributes.id]" />
@@ -674,6 +684,7 @@ output application/json
     <choice>
       <when expression="#[payload contains 'Order:']">
         <logger level="INFO" message="#['[' ++ correlationId ++ '] return request from ' ++ (attributes.fromAddresses[0] default '')]" />
+        <email:move-to-folder config-ref="Mailer_IMAP" emailId="#[vars.mailId]" sourceFolder="INBOX" targetFolder="@{mail.processedFolder}" createTargetFolder="true" />
       </when>
       <otherwise>
         <raise-error type="APP:UNREADABLE" description="No Order line in the mail" />
@@ -703,7 +714,7 @@ output application/json
   </sub-flow>
 
   <sub-flow name="move-mail-to-error">
-    <email:move-mail config-ref="Mailer_IMAP" emailId="#[vars.mailId]" sourceFolder="@{mail.processedFolder}" targetFolder="@{mail.errorFolder}" />
+    <email:move-to-folder config-ref="Mailer_IMAP" emailId="#[vars.mailId]" sourceFolder="INBOX" targetFolder="@{mail.errorFolder}" createTargetFolder="true" />
   </sub-flow>
 `),
     'src/main/mule/error-handling.xml': mule(['vm', 'ee'], `
@@ -756,7 +767,7 @@ reconnect:
 // ---------------------------------------------------------------- Service Bus
 const serviceBus = {
   brief:
-    'When an order is ready at the store, the order API sends a pickup notice and the customer must get exactly one SMS. The order API posts to /pickups. A body without pickupId is rejected with 400. A valid notice is logged with the correlation id and sent to the queue from the properties with the Service Bus MessageId set from the pickupId, so a resend inside the hour is dropped by duplicate detection. The sender uses the connection string with the Send key, the receiver the one with the Listen key. The receiver takes the notice in peek lock and checks the pickup in the store database first: when it is marked already, it only completes the message. Otherwise it calls the SMS gateway, with a timeout and a few retries, marks the pickup and completes the message. On an error it abandons the message and logs it, so Service Bus delivers again and after 5 deliveries moves it to the dead letter queue, where a review flow records it. When Service Bus is unreachable at send time the API answers 503.',
+    'When an order is ready at the store, the order API sends a pickup notice and the customer must get exactly one SMS. The order API posts to /pickups. A body without pickupId is rejected with 400. A valid notice is logged with the correlation id and sent to the queue from the properties with the Service Bus MessageId set from the pickupId, so a resend inside the hour is dropped by duplicate detection. The sender connects with the shared access policy that has the Send right, the receiver with the one that has the Listen right. The receiver takes the notice with manual acknowledgement, so the message stays locked and checks the pickup in the store database first: when it is marked already, it only completes the message. Otherwise it calls the SMS gateway, with a timeout and a few retries, marks the pickup and completes the message. On an error it abandons the message and logs it, so Service Bus delivers again and after 5 deliveries moves it to the dead letter sub-queue of the same queue, where a review flow records it. When Service Bus is unreachable at send time the API answers 503.',
   checks: [
     chk('Project files', 'src/main/mule/global.xml holds the shared configuration: the properties file, HTTP listener, both Service Bus connections, the SMS gateway and the store database', { in: 'global.xml', has: '<configuration-properties' }),
     chk('Project files', 'src/main/mule/pickup-sender.xml holds the flow that takes the pickup notices', { in: 'pickup-sender.xml', has: '<flow\\s' }),
@@ -764,48 +775,48 @@ const serviceBus = {
     chk('Project files', 'src/main/mule/common.xml holds the sub-flows the flows share', { in: 'common.xml', has: '<sub-flow\\s' }),
     chk('Project files', 'src/main/mule/error-handling.xml holds the global error handler named global-error-handler', { in: 'error-handling.xml', has: '<error-handler\\s+name="global-error-handler"' }),
     chk('Global configuration', 'Load config.yaml with a configuration properties element and add a secure properties config for the connection strings', { has: '<configuration-properties[^>]*config\\.yaml.*?<secure-properties:config|<secure-properties:config.*?<configuration-properties[^>]*config\\.yaml' }),
-    chk('Global configuration', 'A Service Bus config for sending with the connection string ${secure::sb.sendConnectionString}', { has: '<servicebus:config.*?<servicebus:connection[^>]*sb\\.sendConnectionString' }),
-    chk('Global configuration', 'A Service Bus config for listening with the connection string ${secure::sb.listenConnectionString}', { has: '<servicebus:config.*?<servicebus:connection[^>]*sb\\.listenConnectionString' }),
+    chk('Global configuration', 'A Service Bus config for sending with a SAS connection on the namespace ${sb.namespace} and the Send key ${secure::sb.sendKey}', { has: '<azure-service-bus-messaging:config.*?<azure-service-bus-messaging:sas-connection(?=[^>]*sb\\.namespace)(?=[^>]*sb\\.sendKey)' }),
+    chk('Global configuration', 'A Service Bus config for listening with a SAS connection on the namespace ${sb.namespace} and the Listen key ${secure::sb.listenKey}', { has: '<azure-service-bus-messaging:config.*?<azure-service-bus-messaging:sas-connection(?=[^>]*sb\\.namespace)(?=[^>]*sb\\.listenKey)' }),
     chk('Global configuration', 'An HTTP request config for the SMS gateway on ${sms.host} over HTTPS', { has: '<http:request-config.*?<http:request-connection[^>]*sms\\.host' }),
     chk('Global configuration', 'A SQL Server database config for the store system and an HTTP listener config', { has: '<db:config.*?<db:mssql-connection.*?<http:listener-config|<http:listener-config.*?<db:config.*?<db:mssql-connection' }),
     chk('Global configuration', 'Make global-error-handler the default error handler of the app (configuration element)', { has: '<configuration[^>]*defaultErrorHandler-ref="global-error-handler"' }),
     chk('Flow send-pickup-notice', 'Flow send-pickup-notice listens for POST on /pickups', { flow: 'send-pickup-notice', has: '<http:listener[^>]*path="/pickups"' }),
     chk('Flow send-pickup-notice', 'In send-pickup-notice set the variable pickupId and log with the sub-flow log-pickup', { flow: 'send-pickup-notice', has: '<set-variable[^>]*variableName="pickupId".*?<flow-ref[^>]*log-pickup' }),
-    chk('Flow send-pickup-notice', 'In send-pickup-notice send to the queue ${sb.queue} with the messageId set from the pickupId variable', { flow: 'send-pickup-notice', has: '<servicebus:send-message(?=[^>]*sb\\.queue)(?=[^>]*messageId=)' }),
-    chk('Flow notify-customer', 'Flow notify-customer receives from ${sb.queue} in peek lock (receiveMode PEEK_LOCK) and keeps the lockToken in a variable', { flow: 'notify-customer', has: '<servicebus:receive-message(?=[^>]*sb\\.queue)(?=[^>]*PEEK_LOCK).*?<set-variable[^>]*variableName="lockToken"' }),
+    chk('Flow send-pickup-notice', 'In send-pickup-notice send to the queue ${sb.queue} with the messageId set from the pickupId variable', { flow: 'send-pickup-notice', has: '<azure-service-bus-messaging:send(?=[^>]*sb\\.queue)(?=[^>]*messageId=)' }),
+    chk('Flow notify-customer', 'Flow notify-customer is a Service Bus message listener on ${sb.queue} with manual acknowledgement (ackMode MANUAL, the message stays locked) and keeps the lockToken in a variable', { flow: 'notify-customer', has: '<azure-service-bus-messaging:message-listener(?=[^>]*sb\\.queue)(?=[^>]*ackMode="MANUAL").*?<set-variable[^>]*variableName="lockToken"' }),
     chk('Flow notify-customer', 'In notify-customer read the pickup in the store database first and use a choice: only when it is not marked, call the SMS sub-flow and mark it', { flow: 'notify-customer', has: '<db:select.*?<choice>.*?<flow-ref[^>]*call-sms-gateway.*?<db:update' }),
-    chk('Flow notify-customer', 'In notify-customer complete the message (Service Bus Complete) with the lockToken', { flow: 'notify-customer', has: '<servicebus:complete[^>]*lockToken' }),
-    chk('Flow review-dead-notices', 'Flow review-dead-notices receives from the dead letter queue ${sb.dlq}, logs at ERROR and records the notice in a table', { flow: 'review-dead-notices', has: '<servicebus:receive-message[^>]*sb\\.dlq.*?<logger[^>]*level="ERROR".*?<db:(?:insert|update)' }),
+    chk('Flow notify-customer', 'In notify-customer complete the message (Service Bus Complete) with the lockToken', { flow: 'notify-customer', has: '<azure-service-bus-messaging:complete-message[^>]*lockToken' }),
+    chk('Flow review-dead-notices', 'Flow review-dead-notices listens to the dead letter queue of ${sb.dlq} (consumeFromDeadLetterQueue true), logs at ERROR and records the notice in a table', { flow: 'review-dead-notices', has: '<azure-service-bus-messaging:message-listener(?=[^>]*sb\\.dlq)(?=[^>]*consumeFromDeadLetterQueue="true").*?<logger[^>]*level="ERROR".*?<db:(?:insert|update)' }),
     chk('Sub-flows', 'Sub-flow log-pickup logs the notice with the correlationId', { flow: 'log-pickup', has: '<logger[^>]*correlationId' }),
     chk('Sub-flows', 'Sub-flow call-sms-gateway calls the SMS gateway with POST on ${sms.path}, using a response timeout from ${sms.timeoutMs}', { flow: 'call-sms-gateway', has: '<http:request(?=[^>]*method="POST")(?=[^>]*sms\\.path)(?=[^>]*responseTimeout)' }),
     chk(FAILURE, 'Failure, bad notice: send-pickup-notice raises APP:BAD_PICKUP when pickupId is missing and the global error handler answers 400', { has: '<raise-error[^>]*APP:BAD_PICKUP.*?<on-error-(?:continue|propagate)[^>]*APP:BAD_PICKUP.*?400|<on-error-(?:continue|propagate)[^>]*APP:BAD_PICKUP.*?400.*?<raise-error[^>]*APP:BAD_PICKUP' }),
-    chk(FAILURE, 'Failure, Service Bus unreachable at send time: the global error handler answers 503 for SERVICEBUS:CONNECTIVITY', { has: '<on-error-(?:continue|propagate)[^>]*SERVICEBUS:CONNECTIVITY.*?503' }),
+    chk(FAILURE, 'Failure, Service Bus unreachable at send time: the global error handler answers 503 for AZURE-SERVICE-BUS-MESSAGING:CONNECTIVITY', { has: '<on-error-(?:continue|propagate)[^>]*AZURE-SERVICE-BUS-MESSAGING:CONNECTIVITY.*?503' }),
     chk(FAILURE, 'Failure, SMS gateway slow or down: call-sms-gateway retries with until-successful (maxRetries from ${retry.maxAttempts})', { flow: 'call-sms-gateway', has: '<until-successful[^>]*maxRetries' }),
-    chk(FAILURE, 'Failure, SMS still fails: notify-customer handles the error with on-error-continue, logs it and abandons the message (Service Bus Abandon with the lockToken)', { flow: 'notify-customer', has: '<on-error-continue.*?<logger.*?<servicebus:abandon[^>]*lockToken' }),
-    chk(FAILURE, 'Failure, notice delivered twice: when the pickup is marked already, notify-customer skips the SMS and only completes the message', { flow: 'notify-customer', has: '<choice>.*?<when[^>]*notified.*?</choice>.*?<servicebus:complete' }),
+    chk(FAILURE, 'Failure, SMS still fails: notify-customer handles the error with on-error-continue, logs it and abandons the message (Service Bus Abandon with the lockToken)', { flow: 'notify-customer', has: '<on-error-continue.*?<logger.*?<azure-service-bus-messaging:abandon-message[^>]*lockToken' }),
+    chk(FAILURE, 'Failure, notice delivered twice: when the pickup is marked already, notify-customer skips the SMS and only completes the message', { flow: 'notify-customer', has: '<choice>.*?<when[^>]*notified.*?</choice>.*?<azure-service-bus-messaging:complete-message' }),
     chk('Properties', 'config.yaml has an sb section with queue, dlq and maxDeliveryCount', { in: 'config.yaml', has: '^(?=.*sb:)(?=.*queue:)(?=.*dlq:)(?=.*maxDeliveryCount:)' }),
     chk('Properties', 'config.yaml has an sms section with host, path and timeoutMs and a retry section with maxAttempts and delayMs', { in: 'config.yaml', has: '^(?=.*sms:)(?=.*host:)(?=.*path:)(?=.*timeoutMs:)(?=.*retry:)(?=.*maxAttempts:)(?=.*delayMs:)' }),
     chk('Properties', 'config.yaml has a db section with host, port, database and user', { in: 'config.yaml', has: '^(?=.*db:)(?=.*host:)(?=.*port:)(?=.*database:)(?=.*user:)' }),
   ],
   fixedFiles: {
-    'src/main/mule/global.xml': mule(['http', 'servicebus', 'db', 'secure-properties'], `
+    'src/main/mule/global.xml': mule(['http', 'azure-service-bus-messaging', 'db', 'secure-properties'], `
   <configuration-properties file="config.yaml" />
 ${SECURE}
   <configuration defaultErrorHandler-ref="global-error-handler" />
 
 ${LISTENER}
 
-  <servicebus:config name="Service_Bus_Send_Config">
-    <servicebus:connection connectionString="@{secure::sb.sendConnectionString}">
+  <azure-service-bus-messaging:config name="Service_Bus_Send_Config">
+    <azure-service-bus-messaging:sas-connection namespace="@{sb.namespace}" sharedAccessKeyName="@{sb.sendKeyName}" sharedAccessKey="@{secure::sb.sendKey}">
       ${RECONNECT}
-    </servicebus:connection>
-  </servicebus:config>
+    </azure-service-bus-messaging:sas-connection>
+  </azure-service-bus-messaging:config>
 
-  <servicebus:config name="Service_Bus_Listen_Config">
-    <servicebus:connection connectionString="@{secure::sb.listenConnectionString}">
+  <azure-service-bus-messaging:config name="Service_Bus_Listen_Config">
+    <azure-service-bus-messaging:sas-connection namespace="@{sb.namespace}" sharedAccessKeyName="@{sb.listenKeyName}" sharedAccessKey="@{secure::sb.listenKey}">
       ${RECONNECT}
-    </servicebus:connection>
-  </servicebus:config>
+    </azure-service-bus-messaging:sas-connection>
+  </azure-service-bus-messaging:config>
 
   <http:request-config name="SMS_Gateway_Config">
     <http:request-connection host="@{sms.host}" port="443" protocol="HTTPS" />
@@ -813,7 +824,7 @@ ${LISTENER}
 
 ${DB('Store_DB_Config')}
 `),
-    'src/main/mule/pickup-sender.xml': mule(['http', 'servicebus', 'ee'], `
+    'src/main/mule/pickup-sender.xml': mule(['http', 'azure-service-bus-messaging', 'ee'], `
   <flow name="send-pickup-notice">
     <http:listener config-ref="HTTP_Listener_config" path="/pickups" allowedMethods="POST">
       ${respond(202)}
@@ -825,13 +836,13 @@ ${DB('Store_DB_Config')}
     </choice>
     <set-variable variableName="pickupId" value="#[payload.pickupId]" />
     <flow-ref name="log-pickup" />
-    <servicebus:send-message config-ref="Service_Bus_Send_Config" queueName="@{sb.queue}" messageId="#[vars.pickupId]" />
+    <azure-service-bus-messaging:send config-ref="Service_Bus_Send_Config" destinationName="@{sb.queue}" messageId="#[vars.pickupId]" />
     <set-payload value="#[output application/json --- { status: 'accepted', pickupId: vars.pickupId }]" />
   </flow>
 `),
-    'src/main/mule/pickup-listener.xml': mule(['servicebus', 'db', 'ee'], `
+    'src/main/mule/pickup-listener.xml': mule(['azure-service-bus-messaging', 'db', 'ee'], `
   <flow name="notify-customer">
-    <servicebus:receive-message config-ref="Service_Bus_Listen_Config" queueName="@{sb.queue}" receiveMode="PEEK_LOCK" />
+    <azure-service-bus-messaging:message-listener config-ref="Service_Bus_Listen_Config" destinationName="@{sb.queue}" ackMode="MANUAL" numberOfConsumers="1" />
     <set-variable variableName="lockToken" value="#[attributes.lockToken]" />
     <set-variable variableName="pickupId" value="#[payload.pickupId]" />
     <flow-ref name="log-pickup" />
@@ -852,24 +863,24 @@ ${DB('Store_DB_Config')}
           <logger level="INFO" message="#['[' ++ correlationId ++ '] pickup ' ++ vars.pickupId ++ ' notified already, only completing']" />
         </otherwise>
       </choice>
-      <servicebus:complete config-ref="Service_Bus_Listen_Config" lockToken="#[vars.lockToken]" />
+      <azure-service-bus-messaging:complete-message config-ref="Service_Bus_Listen_Config" lockToken="#[vars.lockToken]" />
       <error-handler>
         <on-error-continue type="ANY">
           <logger level="ERROR" message="#['[' ++ correlationId ++ '] notice abandoned: ' ++ (error.description default '')]" />
-          <servicebus:abandon config-ref="Service_Bus_Listen_Config" lockToken="#[vars.lockToken]" />
+          <azure-service-bus-messaging:abandon-message config-ref="Service_Bus_Listen_Config" lockToken="#[vars.lockToken]" />
         </on-error-continue>
       </error-handler>
     </try>
   </flow>
 
   <flow name="review-dead-notices">
-    <servicebus:receive-message config-ref="Service_Bus_Listen_Config" queueName="@{sb.dlq}" receiveMode="PEEK_LOCK" />
+    <azure-service-bus-messaging:message-listener config-ref="Service_Bus_Listen_Config" destinationName="@{sb.dlq}" consumeFromDeadLetterQueue="true" ackMode="MANUAL" />
     <logger level="ERROR" message="#['[' ++ correlationId ++ '] pickup notice moved to the dead letter queue after @{sb.maxDeliveryCount} deliveries']" />
     <db:insert config-ref="Store_DB_Config">
       <db:sql>INSERT INTO dbo.pickup_rejects (body, rejected_at) VALUES (:body, SYSDATETIME())</db:sql>
       <db:input-parameters>#[{ body: write(payload, 'application/json') }]</db:input-parameters>
     </db:insert>
-    <servicebus:complete config-ref="Service_Bus_Listen_Config" lockToken="#[attributes.lockToken]" />
+    <azure-service-bus-messaging:complete-message config-ref="Service_Bus_Listen_Config" lockToken="#[attributes.lockToken]" />
   </flow>
 `),
     'src/main/mule/common.xml': mule(['http'], `
@@ -889,7 +900,7 @@ ${DB('Store_DB_Config')}
       <set-variable variableName="httpStatus" value="400" />
       <flow-ref name="build-error-response" />
     </on-error-continue>
-    <on-error-continue type="SERVICEBUS:CONNECTIVITY">
+    <on-error-continue type="AZURE-SERVICE-BUS-MESSAGING:CONNECTIVITY">
       <logger level="ERROR" message="#['[' ++ correlationId ++ '] Service Bus is not reachable: ' ++ (error.description default '')]" />
       <set-variable variableName="httpStatus" value="503" />
       <flow-ref name="build-error-response" />
@@ -904,8 +915,11 @@ ${ERR_RESPONSE}
     'src/main/resources/config.yaml': `http:
   port: "8081"
 sb:
+  namespace: "brightmart-pickups"
+  sendKeyName: "send-policy"
+  listenKeyName: "listen-policy"
   queue: "pickup-notices"
-  dlq: "pickup-notices/$DeadLetterQueue"
+  dlq: "pickup-notices"
   maxDeliveryCount: "5"
 sms:
   host: "sms-gateway.corp.local"

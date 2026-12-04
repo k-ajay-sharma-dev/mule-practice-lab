@@ -351,8 +351,8 @@ const PROCESS = (() => {
   const sapiReq = (cfg, method, path, body) => `<http:request config-ref="${cfg}" method="${method}" path="${path}">${body ? `\n      <http:body>${body}</http:body>` : ''}
       <http:headers>#[{ 'client_id': p('sapi.client_id'), 'client_secret': p('secure::sapi.client_secret'), 'x-correlation-id': correlationId }]</http:headers>
     </http:request>`
-  const reqConfig = (n, prop) => `<http:request-config name="${n}" responseTimeout="@{sapi.responseTimeout}">
-    <http:request-connection url="@{${prop}.url}">
+  const reqConfig = (n, prop) => `<http:request-config name="${n}" basePath="/api" responseTimeout="@{sapi.responseTimeout}">
+    <http:request-connection protocol="HTTP" host="@{${prop}.host}" port="@{${prop}.port}">
       <reconnection>
         <reconnect frequency="@{sapi.reconnect.frequency}" count="@{sapi.reconnect.count}"/>
       </reconnection>
@@ -494,11 +494,14 @@ const PROCESS = (() => {
     'src/main/resources/config.yaml': `http:
   port: "8081"
 customers:
-  url: "http://localhost:8082/api"
+  host: "localhost"
+  port: "8082"
 orders:
-  url: "http://localhost:8083/api"
+  host: "localhost"
+  port: "8083"
 inventory:
-  url: "http://localhost:8084/api"
+  host: "localhost"
+  port: "8084"
 sapi:
   client_id: "order-fulfilment-papi"
   responseTimeout: "5000"
@@ -530,7 +533,7 @@ events:
       chk('Project files', 'Create sapi-clients.xml with the sub-flows call-orders-sapi, call-customers-sapi, call-inventory-sapi, create-order-in-sapi and log-request', { in: 'sapi-clients.xml', has: allf(...['call-orders-sapi', 'call-customers-sapi', 'call-inventory-sapi', 'create-order-in-sapi', 'log-request'].map((n) => String.raw`<sub-flow\s+name="${n}"`)) }),
 
       chk('Global configuration', 'global.xml loads config.yaml with configuration-properties, reads secure.yaml with secure-properties:config and sets defaultErrorHandler-ref to global-error-handler', { in: 'global.xml', has: allf(String.raw`<configuration-properties\s[^>]*config\.yaml`, String.raw`<secure-properties:config`, String.raw`defaultErrorHandler-ref="global-error-handler"`) }),
-      chk('Global configuration', 'global.xml has one http:request-config for each System API, with the base URLs from customers.url, orders.url and inventory.url', { in: 'global.xml', has: allf(String.raw`\$\{customers\.url\}`, String.raw`\$\{orders\.url\}`, String.raw`\$\{inventory\.url\}`) }),
+      chk('Global configuration', 'global.xml has one http:request-config for each System API, with the host and port from customers.host and customers.port, orders.host and orders.port, inventory.host and inventory.port', { in: 'global.xml', has: allf(...['customers', 'orders', 'inventory'].flatMap((k) => [String.raw`\$\{${k}\.host\}`, String.raw`\$\{${k}\.port\}`])) }),
       chk('Global configuration', 'The request configs set responseTimeout from sapi.responseTimeout', { in: 'global.xml', has: String.raw`<http:request-config[^>]*responseTimeout="\$\{sapi\.responseTimeout\}"` }),
       chk('Global configuration', 'The request connections reconnect with a frequency and count from sapi.reconnect.frequency and sapi.reconnect.count', { in: 'global.xml', has: String.raw`<reconnect\s[^>]*\$\{sapi\.reconnect\.(?:frequency|count)\}` }),
       chk('Global configuration', 'global.xml has the Anypoint MQ config with the url from mq.url and the secret from secure::mq.clientSecret', { in: 'global.xml', has: allf(String.raw`<anypoint-mq:config`, String.raw`\$\{mq\.url\}`, String.raw`\$\{secure::mq\.clientSecret\}`) }),
@@ -557,7 +560,7 @@ events:
       chk(F, 'Queue down: publish-order-event retries with until-successful (maxRetries from events.maxRetries) and on MULE:RETRY_EXHAUSTED logs an ERROR and continues', { flow: 'publish-order-event', has: all(String.raw`<until-successful[^>]*\$\{events\.maxRetries\}`, String.raw`on-error-continue[^>]*MULE:RETRY_EXHAUSTED`, String.raw`level="ERROR"`) }),
       chk(F, 'Bad body: APP:BAD_REQUEST raised by create-order-flow answers 400', { flow: 'create-order-flow', has: String.raw`raise-error[^>]*APP:BAD_REQUEST` }),
 
-      chk('Properties', 'config.yaml sets the base URLs customers.url, orders.url and inventory.url', { in: 'config.yaml', has: allf(String.raw`customers:\s*url:`, String.raw`orders:\s*url:`, String.raw`inventory:\s*url:`) }),
+      chk('Properties', 'config.yaml sets the host and the port of customers, orders and inventory', { in: 'config.yaml', has: allf(String.raw`customers:\s*host:`, String.raw`orders:\s*host:`, String.raw`inventory:\s*host:`) }),
       chk('Properties', 'config.yaml sets sapi.responseTimeout and sapi.reconnect (frequency, count)', { in: 'config.yaml', has: allf(String.raw`responseTimeout:`, String.raw`reconnect:`, String.raw`frequency:`) }),
       chk('Properties', 'config.yaml sets events.queue, events.maxRetries and events.retryWait', { in: 'config.yaml', has: allf(String.raw`queue:`, String.raw`maxRetries:`, String.raw`retryWait:`) }),
     ],
@@ -585,8 +588,8 @@ const EXPERIENCE = (() => {
   ${propsConfig}
   ${listener}
 
-  <http:request-config name="Process_Config" responseTimeout="@{process.responseTimeout}">
-    <http:request-connection url="@{process.url}">
+  <http:request-config name="Process_Config" basePath="/api" responseTimeout="@{process.responseTimeout}">
+    <http:request-connection protocol="HTTP" host="@{process.host}" port="@{process.port}">
       <reconnection>
         <reconnect frequency="@{process.reconnect.frequency}" count="@{process.reconnect.count}"/>
       </reconnection>
@@ -653,7 +656,8 @@ const EXPERIENCE = (() => {
     'src/main/resources/config.yaml': `http:
   port: "8081"
 process:
-  url: "http://localhost:8082/api"
+  host: "localhost"
+  port: "8082"
   responseTimeout: "8000"
   reconnect:
     frequency: "2000"
@@ -678,7 +682,7 @@ scope:
       chk('Project files', 'Create error-handling.xml with the error-handler global-error-handler', { in: 'error-handling.xml', has: String.raw`<error-handler\s+name="global-error-handler"` }),
 
       chk('Global configuration', 'global.xml loads config.yaml with configuration-properties, reads secure.yaml with secure-properties:config and sets defaultErrorHandler-ref to global-error-handler', { in: 'global.xml', has: allf(String.raw`<configuration-properties\s[^>]*config\.yaml`, String.raw`<secure-properties:config`, String.raw`defaultErrorHandler-ref="global-error-handler"`) }),
-      chk('Global configuration', 'global.xml has an http:request-config for the Process API with the URL from process.url and responseTimeout from process.responseTimeout', { in: 'global.xml', has: allf(String.raw`<http:request-config[^>]*responseTimeout="\$\{process\.responseTimeout\}"`, String.raw`\$\{process\.url\}`) }),
+      chk('Global configuration', 'global.xml has an http:request-config for the Process API with host and port from process.host and process.port and responseTimeout from process.responseTimeout', { in: 'global.xml', has: allf(String.raw`<http:request-config[^>]*responseTimeout="\$\{process\.responseTimeout\}"`, String.raw`\$\{process\.host\}`, String.raw`\$\{process\.port\}`) }),
       chk('Global configuration', 'The request connection reconnects with a frequency and count from process.reconnect.frequency and process.reconnect.count', { in: 'global.xml', has: String.raw`<reconnect\s[^>]*\$\{process\.reconnect\.(?:frequency|count)\}` }),
 
       chk('Flow get-partner-order-flow', 'get-partner-order-flow sets the variable requiredScope from the property scope.read and calls check-partner-access before it calls the Process API', { flow: 'get-partner-order-flow', has: String.raw`requiredScope.*?scope\.read.*?flow-ref\s+name="check-partner-access".*?<http:request` }),
@@ -701,7 +705,7 @@ scope:
       chk(F, 'Bad body: APP:BAD_REQUEST answers 400', { has: eh('APP:BAD_REQUEST', '400') }),
       chk(F, 'Every failure is logged by log-failure with the correlationId, and build-error-response returns code, message and correlationId', { in: 'error-handling.xml', has: String.raw`<sub-flow\s+name="log-failure"(?:(?!</sub-flow>).)*?correlationId.*?<sub-flow\s+name="build-error-response"(?:(?!</sub-flow>).)*?correlationId` }),
 
-      chk('Properties', 'config.yaml sets process.url, process.responseTimeout and process.reconnect (frequency, count)', { in: 'config.yaml', has: allf(String.raw`process:\s*url:`, String.raw`responseTimeout:`, String.raw`reconnect:`) }),
+      chk('Properties', 'config.yaml sets process.host, process.port, process.responseTimeout and process.reconnect (frequency, count)', { in: 'config.yaml', has: allf(String.raw`process:\s*host:`, String.raw`responseTimeout:`, String.raw`reconnect:`) }),
       chk('Properties', 'config.yaml sets papi.client_id and the list partners.allowed', { in: 'config.yaml', has: allf(String.raw`client_id:`, String.raw`allowed:`) }),
       chk('Properties', 'config.yaml sets the scopes scope.read and scope.write', { in: 'config.yaml', has: allf(String.raw`scope:`, String.raw`read:`, String.raw`write:`) }),
     ],

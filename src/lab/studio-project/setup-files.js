@@ -53,7 +53,7 @@ const sftpMain = T`
   <set-variable variableName="outcome" value="archived" />
   <flow-ref name="log-outcome-sub-flow" />
   <error-handler>
-    <on-error-continue type="EXPRESSION, CSV:PARSE, APP:EMPTY_FILE">
+    <on-error-continue type="EXPRESSION, APP:EMPTY_FILE">
       <set-variable variableName="outcome" value="#['moved to error: ' ++ error.description]" />
       <flow-ref name="reject-file-sub-flow" />
     </on-error-continue>
@@ -94,7 +94,7 @@ payload map (line) -> {
 const sftpCommon = T`
 <sub-flow name="reject-file-sub-flow">
   <sftp:move config-ref="Brightline_SFTP" sourcePath="@{sftp.moveToDirectory}/#[vars.fileName]"
-      targetDirectory="@{sftp.errorDir}" overwrite="true" />
+      targetPath="@{sftp.errorDir}" overwrite="true" />
   <logger level="WARN" message="#['[$(correlationId)] Bad file $(vars.fileName): $(vars.outcome)']" />
 </sub-flow>
 
@@ -173,7 +173,7 @@ const SFTP = {
     chk('Flow stock-listener-flow', 'Only csv files are read: a matcher with filenamePattern "*.csv"', { flow: 'stock-listener-flow', has: R`<sftp:matcher[^>]*filenamePattern="\*\.csv"` }),
     chk('Sub-flows', 'parse-stock-sub-flow turns the CSV into stock rows with available as a Number (DataWeave transform)', { flow: 'parse-stock-sub-flow', has: R`<ee:transform.*available\s*:\s*[^,}]*as\s+Number` }),
     chk('Sub-flows', 'publish-stock-sub-flow sends the rows with an HTTP request inside until-successful, retries from stock.retry.count', { flow: 'publish-stock-sub-flow', has: R`<until-successful[^>]*maxRetries="${pr('stock.retry.count')}".*<http:request` }),
-    chk('Sub-flows', 'reject-file-sub-flow moves the file to the error folder (sftp:move with targetDirectory sftp.errorDir)', { flow: 'reject-file-sub-flow', has: R`<sftp:move[^>]*targetDirectory="${pr('sftp.errorDir')}"` }),
+    chk('Sub-flows', 'reject-file-sub-flow moves the file to the error folder (sftp:move with targetPath sftp.errorDir)', { flow: 'reject-file-sub-flow', has: R`<sftp:move[^>]*targetPath="${pr('sftp.errorDir')}"` }),
     chk('Sub-flows', 'log-outcome-sub-flow writes a logger line with the correlationId and the file name', { flow: 'log-outcome-sub-flow', has: R`<logger[^>]*correlationId.*fileName|<logger[^>]*fileName.*correlationId` }),
     chk('Sub-flows', 'connectivity-check-flow runs on a scheduler and lists the in folder with sftp:list', { flow: 'connectivity-check-flow', has: R`<scheduler.*<sftp:list` }),
     chk('Failure scenarios', 'Failure, bad file: stock-listener-flow has an on-error-continue for EXPRESSION that calls reject-file-sub-flow', { flow: 'stock-listener-flow', has: R`<on-error-continue[^>]*type="[^"]*EXPRESSION[^"]*"(?:(?!</on-error-continue>).)*<flow-ref\s+name="reject-file-sub-flow"` }),
@@ -233,9 +233,10 @@ const ftpMain = T`
 
 <sub-flow name="extract-receipts-sub-flow">
   <compression:extract>
-    <compression:compressor>
+    <compression:compressed>#[payload]</compression:compressed>
+    <compression:extractor>
       <compression:zip-extractor />
-    </compression:compressor>
+    </compression:extractor>
   </compression:extract>
 </sub-flow>
 
@@ -265,7 +266,7 @@ output application/json
 const ftpCommon = T`
 <sub-flow name="move-to-error-sub-flow">
   <ftp:move config-ref="POS_FTP" sourcePath="@{ftp.doneDir}/#[vars.zipName]"
-      targetDirectory="@{ftp.errorDir}" overwrite="true" />
+      targetPath="@{ftp.errorDir}" overwrite="true" />
 </sub-flow>
 
 <sub-flow name="alert-sub-flow">
@@ -332,7 +333,7 @@ const FTP = {
     chk('Flow missing-stores-flow', 'It compares the number of zips with pos.expectedStores in a choice and logs a WARN when stores are missing', { flow: 'missing-stores-flow', has: R`<choice.*pos\.expectedStores.*level="WARN"` }),
     chk('Sub-flows', 'extract-receipts-sub-flow extracts the zip with compression:extract and a zip-extractor', { flow: 'extract-receipts-sub-flow', has: R`<compression:extract.*<compression:zip-extractor` }),
     chk('Sub-flows', 'count-receipts-sub-flow counts the receipts in a DataWeave transform and logs the count with the correlationId', { flow: 'count-receipts-sub-flow', has: R`<ee:transform.*sizeOf.*<logger[^>]*correlationId` }),
-    chk('Sub-flows', 'move-to-error-sub-flow moves the zip to ftp.errorDir with ftp:move', { flow: 'move-to-error-sub-flow', has: R`<ftp:move[^>]*targetDirectory="${pr('ftp.errorDir')}"` }),
+    chk('Sub-flows', 'move-to-error-sub-flow moves the zip to ftp.errorDir with ftp:move', { flow: 'move-to-error-sub-flow', has: R`<ftp:move[^>]*targetPath="${pr('ftp.errorDir')}"` }),
     chk('Sub-flows', 'check-zip-name-sub-flow tests the name store-NNN-yyyyMMdd.zip in a choice and raises APP:BAD_ZIP_NAME', { flow: 'check-zip-name-sub-flow', has: R`<choice.*matches.*<raise-error[^>]*type="APP:BAD_ZIP_NAME"` }),
     chk('Failure scenarios', 'Failure, broken zip: pos-export-flow handles COMPRESSION:INVALID_ARCHIVE with on-error-continue, logs a WARN with the file name and calls move-to-error-sub-flow', { flow: 'pos-export-flow', has: R`<on-error-continue[^>]*type="[^"]*COMPRESSION:INVALID_ARCHIVE[^"]*"(?:(?!</on-error-continue>).)*level="WARN"(?:(?!</on-error-continue>).)*zipName(?:(?!</on-error-continue>).)*<flow-ref\s+name="move-to-error-sub-flow"` }),
     chk('Failure scenarios', 'Failure, wrong file name: the same handler also covers the custom error APP:BAD_ZIP_NAME', { flow: 'pos-export-flow', has: R`<on-error-continue[^>]*type="[^"]*APP:BAD_ZIP_NAME` }),
@@ -363,9 +364,9 @@ const LISTENER = T`
 
 // ---------------------------------------------------------------- Azure Blob: customer export
 const blobGlobal = PROPS + LISTENER + T`
-<abs:config name="Customer_Blob_Config">
-  <abs:sas-connection accountName="@{blob.account}" sasToken="#[vars.sas]" />
-</abs:config>
+<http:request-config name="Customer_Blob_Config" responseTimeout="@{blob.timeout}">
+  <http:request-connection protocol="HTTPS" host="@{blob.account}.blob.core.windows.net" port="443" />
+</http:request-config>
 
 <db:config name="CRM_DB_Config">
   <db:my-sql-connection host="@{crm.host}" port="@{crm.port}" user="@{crm.user}" password="@{secure::crm.password}" database="@{crm.database}">
@@ -441,18 +442,28 @@ const blobCommon = T`
 
 <sub-flow name="upload-good-sub-flow">
   <set-variable variableName="blobName" value="#[p('blob.prefix') ++ '/customers-' ++ (now() as String {format: 'yyyy-MM-dd'}) ++ '.csv']" />
-  <abs:upload-blob config-ref="Customer_Blob_Config" containerName="@{blob.container}" blobName="#[vars.blobName]">
-    <abs:blob-content>#[write(payload.good, "application/csv")]</abs:blob-content>
-  </abs:upload-blob>
+  <try>
+    <http:request config-ref="Customer_Blob_Config" method="PUT" path="#['/@{blob.container}/' ++ vars.blobName ++ '?' ++ vars.sas]">
+      <http:headers>#[{ "x-ms-blob-type": "BlockBlob", "x-ms-version": "2022-11-02", "Content-Type": "text/csv" }]</http:headers>
+      <http:body>#[write(payload.good, "application/csv")]</http:body>
+    </http:request>
+    <error-handler>
+      <on-error-propagate type="HTTP:CONNECTIVITY, HTTP:TIMEOUT, HTTP:FORBIDDEN, HTTP:SERVICE_UNAVAILABLE">
+        <logger level="ERROR" message="#['[$(correlationId)] Blob upload failed, nothing half written is read by the data team: $(error.description)']" />
+        <raise-error type="APP:BLOB_UPLOAD_FAILED" description="The upload to Blob Storage failed" />
+      </on-error-propagate>
+    </error-handler>
+  </try>
 </sub-flow>
 
 <sub-flow name="upload-rejects-sub-flow">
   <choice>
     <when expression="#[sizeOf(vars.rejected) > 0]">
-      <abs:upload-blob config-ref="Customer_Blob_Config" containerName="@{blob.container}"
-          blobName="#[p('blob.prefix') ++ '/rejects/customers-' ++ (now() as String {format: 'yyyy-MM-dd'}) ++ '-rejects.csv']">
-        <abs:blob-content>#[write(vars.rejected, "application/csv")]</abs:blob-content>
-      </abs:upload-blob>
+      <http:request config-ref="Customer_Blob_Config" method="PUT"
+          path="#['/@{blob.container}/' ++ p('blob.prefix') ++ '/rejects/customers-' ++ (now() as String {format: 'yyyy-MM-dd'}) ++ '-rejects.csv?' ++ vars.sas]">
+        <http:headers>#[{ "x-ms-blob-type": "BlockBlob", "x-ms-version": "2022-11-02", "Content-Type": "text/csv" }]</http:headers>
+        <http:body>#[write(vars.rejected, "application/csv")]</http:body>
+      </http:request>
     </when>
   </choice>
 </sub-flow>
@@ -474,9 +485,6 @@ const blobCommon = T`
   <on-error-propagate type="DB:CONNECTIVITY">
     <logger level="ERROR" message="#['[$(correlationId)] CRM database is down: $(error.description)']" />
   </on-error-propagate>
-  <on-error-propagate type="ABS:CONNECTIVITY, ABS:RETRY_EXHAUSTED">
-    <logger level="ERROR" message="#['[$(correlationId)] Blob upload failed, nothing half written is read by the data team: $(error.description)']" />
-  </on-error-propagate>
   <on-error-propagate type="ANY">
     <logger level="ERROR" message="#['[$(correlationId)] Export failed $(error.errorType): $(error.description)']" />
   </on-error-propagate>
@@ -486,6 +494,7 @@ const blobYaml = `http:
   port: "8081"
 blob:
   account: "brightmartdata"
+  timeout: "20000"
   container: "crm-exports"
   prefix: "daily"
 crm:
@@ -515,17 +524,17 @@ const BLOB = {
   brief:
     'The CRM team wants the customers that changed each day in Azure Blob Storage, so the data team can load them. The export runs every night at 02:00 UTC and can also be started by hand with POST /exports/run. Select the changed customers from the CRM database, split them into good rows and rejected rows (an email that is not valid is rejected), and upload one CSV blob of good rows under daily/ named with the date. Rejected rows with the reason go to a rejects blob under daily/rejects/. The SAS token comes from the Key Vault on every run and never from a property. Nothing is uploaded when no customer changed. If the vault refuses, the vault or the database is down, or the upload fails, the run fails loudly with a log line, so the error count rises. Split the work over a global file, a main file, a common file with the global error handler and config.yaml.',
   fixedFiles: {
-    'src/main/mule/global.xml': mule(['http', 'abs', 'db', 'secure-properties'], blobGlobal),
+    'src/main/mule/global.xml': mule(['http', 'db', 'secure-properties'], blobGlobal),
     'src/main/mule/customer-blob-export.xml': mule(['http', 'db', 'ee'], blobMain),
-    'src/main/mule/common.xml': mule(['http', 'abs'], blobCommon),
+    'src/main/mule/common.xml': mule(['http'], blobCommon),
     'src/main/resources/config.yaml': blobYaml,
   },
   checks: [
-    chk('Project files', 'global.xml holds configuration-properties for config.yaml and the three connector configs: Azure Blob (abs:config), CRM database (db:config) and the Key Vault (http:request-config)', { in: 'global.xml', has: R`<configuration-properties[^>]*config\.yaml(?=.*<abs:config)(?=.*<db:config)(?=.*<http:request-config)` }),
+    chk('Project files', 'global.xml holds configuration-properties for config.yaml and the three connector configs: Azure Blob (an http:request-config named Customer_Blob_Config), CRM database (db:config) and the Key Vault (http:request-config named Vault_Config)', { in: 'global.xml', has: R`<configuration-properties[^>]*config\.yaml(?=.*<http:request-config[^>]*name="Customer_Blob_Config")(?=.*<db:config)(?=.*<http:request-config[^>]*name="Vault_Config")` }),
     chk('Project files', 'customer-blob-export.xml holds the flows customer-export-flow and customer-export-rerun-flow', { in: 'customer-blob-export.xml', has: R`(?=.*<flow\s+name="customer-export-flow")(?=.*<flow\s+name="customer-export-rerun-flow")` }),
     chk('Project files', 'common.xml holds the shared sub-flows and the global error handler Global_Error_Handler', { in: 'common.xml', has: R`(?=.*<sub-flow\s)(?=.*<error-handler\s+name="Global_Error_Handler")` }),
     chk('Project files', 'config.yaml has blob (account, container, prefix), crm (host, user, queryTimeout), kv (name, timeout, retry) and export (cron) blocks', { in: 'config.yaml', has: keys('blob', 'account', 'container', 'prefix', 'crm', 'host', 'user', 'queryTimeout', 'kv', 'timeout', 'retry', 'export', 'cron') }),
-    chk('Global configuration', 'The Blob config connects with sas-connection: accountName from blob.account and the token from the variable sas, never from a property', { in: 'global.xml', has: at('abs:sas-connection', { accountName: pr('blob.account'), sasToken: R`#\[vars\.sas\]` }) }),
+    chk('Global configuration', 'The Blob config connects over HTTPS to the host blob.account plus .blob.core.windows.net with a responseTimeout from blob.timeout; the SAS is never a property', { in: 'global.xml', has: R`<http:request-config(?=[^>]*name="Customer_Blob_Config")[^>]*responseTimeout="${pr('blob.timeout')}".*?<http:request-connection[^>]*protocol="HTTPS"[^>]*host="${pr('blob.account')}\.blob\.core\.windows\.net"` }),
     chk('Global configuration', 'The CRM database connection uses crm.host, crm.user and the secure password secure::crm.password', { in: 'global.xml', has: at('db:my-sql-connection', { host: pr('crm.host'), user: pr('crm.user'), password: pr('secure::crm.password') }) }),
     chk('Global configuration', 'The CRM connection has a pooling profile (maxPoolSize from crm.pool.max) and a reconnection strategy', { in: 'global.xml', has: R`(?=.*<db:pooling-profile[^>]*maxPoolSize="${pr('crm.pool.max')}")(?=.*<reconnect\s)` }),
     chk('Global configuration', 'The Key Vault request config uses the host from kv.name (.vault.azure.net) over HTTPS with a responseTimeout from kv.timeout', { in: 'global.xml', has: R`<http:request-config[^>]*responseTimeout="${pr('kv.timeout')}".*<http:request-connection[^>]*protocol="HTTPS"[^>]*host="${pr('kv.name')}\.vault\.azure\.net"` }),
@@ -536,14 +545,14 @@ const BLOB = {
     chk('Sub-flows', 'get-sas-sub-flow reads the secret by name (kv.secret.name, no version) from the vault and keeps the value in the variable sas', { flow: 'get-sas-sub-flow', has: R`<http:request[^>]*path="/secrets/${pr('kv.secret.name')}".*variableName="sas"`, not: R`/secrets/[^"/]+/[0-9a-f]{8,}` }),
     chk('Sub-flows', 'select-changed-customers-sub-flow runs a db:select on customers with the time limit crm.queryTimeout', { flow: 'select-changed-customers-sub-flow', has: R`<db:select[^>]*queryTimeout="${pr('crm.queryTimeout')}".*FROM customers` }),
     chk('Sub-flows', 'split-rows-sub-flow splits good and rejected rows in a DataWeave transform, rejected rows get a reason, and keeps them in the variable rejected', { flow: 'split-rows-sub-flow', has: R`<ee:transform.*good.*rejected.*reason.*variableName="rejected"` }),
-    chk('Sub-flows', 'upload-good-sub-flow uploads one CSV with abs:upload-blob into the container blob.container, the blob name built from blob.prefix and the date', { flow: 'upload-good-sub-flow', has: R`<abs:upload-blob[^>]*containerName="${pr('blob.container')}".*blob\.prefix.*(?:now\(\)|yyyy)` }),
-    chk('Sub-flows', 'upload-rejects-sub-flow uploads the rejected rows to a blob under rejects/ only when there are some (choice)', { flow: 'upload-rejects-sub-flow', has: R`<choice.*<abs:upload-blob.*rejects/` }),
+    chk('Sub-flows', 'upload-good-sub-flow uploads one CSV with a PUT request into the container blob.container, the blob name built from blob.prefix and the date, the SAS taken from the variable sas and the header x-ms-blob-type BlockBlob', { flow: 'upload-good-sub-flow', has: R`(?=.*<http:request[^>]*method="PUT"[^>]*${pr('blob.container')})(?=.*blob\.prefix.*(?:now\(\)|yyyy))(?=.*vars\.sas)(?=.*x-ms-blob-type.*BlockBlob)` }),
+    chk('Sub-flows', 'upload-rejects-sub-flow uploads the rejected rows to a blob under rejects/ with a PUT request, only when there are some (choice)', { flow: 'upload-rejects-sub-flow', has: R`<choice.*<http:request[^>]*method="PUT".*rejects/` }),
     chk('Sub-flows', 'log-outcome-sub-flow logs the correlationId, the blob name and the number of rejected rows', { flow: 'log-outcome-sub-flow', has: R`<logger.*correlationId.*blobName.*rejected` }),
     chk('Failure scenarios', 'Failure, vault refuses: Global_Error_Handler has an on-error-propagate for HTTP:FORBIDDEN and HTTP:UNAUTHORIZED that logs at ERROR, no fallback value', { in: 'common.xml', has: R`<on-error-propagate[^>]*type="[^"]*HTTP:FORBIDDEN[^"]*"(?:(?!</on-error-propagate>).)*level="ERROR"` }),
     chk('Failure scenarios', 'Failure, vault down or slow: get-sas-sub-flow retries with until-successful (maxRetries from kv.retry.count) and the handler logs MULE:RETRY_EXHAUSTED or HTTP:TIMEOUT', { in: 'common.xml', has: R`(?=.*<until-successful[^>]*maxRetries="${pr('kv.retry.count')}")(?=.*<on-error-propagate[^>]*type="[^"]*(?:MULE:RETRY_EXHAUSTED|HTTP:TIMEOUT))` }),
     chk('Failure scenarios', 'Failure, CRM database down: the handler has an on-error-propagate for DB:CONNECTIVITY that logs at ERROR', { in: 'common.xml', has: R`<on-error-propagate[^>]*type="[^"]*DB:CONNECTIVITY[^"]*"(?:(?!</on-error-propagate>).)*level="ERROR"` }),
     chk('Failure scenarios', 'Failure, no customer changed: select-changed-customers-sub-flow raises APP:NO_CHANGES and the handler continues with an INFO log and uploads nothing', { has: R`<raise-error[^>]*type="APP:NO_CHANGES"(?=.*<on-error-continue[^>]*type="[^"]*APP:NO_CHANGES)` }),
-    chk('Failure scenarios', 'Failure, upload fails: the handler has an on-error-propagate for the Blob connector error ABS:CONNECTIVITY that logs the error', { in: 'common.xml', has: R`<on-error-propagate[^>]*type="[^"]*ABS:CONNECTIVITY[^"]*"(?:(?!</on-error-propagate>).)*<logger` }),
+    chk('Failure scenarios', 'Failure, upload fails: the upload sits in a try whose on-error-propagate handles HTTP:CONNECTIVITY, logs at ERROR that the blob upload failed and raises APP:BLOB_UPLOAD_FAILED', { in: 'common.xml', has: R`<on-error-propagate[^>]*type="[^"]*HTTP:CONNECTIVITY[^"]*"(?:(?!</on-error-propagate>).)*level="ERROR"(?:(?!</on-error-propagate>).)*Blob upload failed(?:(?!</on-error-propagate>).)*<raise-error[^>]*APP:BLOB_UPLOAD_FAILED` }),
     chk('Properties', 'config.yaml sets the nightly cron export.cron to 0 0 2 * * ? and the container and prefix daily', { in: 'config.yaml', has: R`(?=.*cron:\s*"0 0 2 \* \* \?")(?=.*prefix:\s*"?daily"?)` }),
     chk('Properties', 'config.yaml holds no SAS: there is no key named sas, sasToken or token', { in: 'config.yaml', has: 'kv:', not: R`\b(?:sas|sasToken|token)\s*:` }),
   ],

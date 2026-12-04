@@ -31,6 +31,7 @@ import { FIX as setupFiles } from './studio-fix/setup-files.js'
 import { FIX as setupMessaging } from './studio-fix/setup-messaging.js'
 import { FIX as setupSystems } from './studio-fix/setup-systems.js'
 import { FIX as led } from './studio-fix/led.js'
+import { FIX as ledMore } from './studio-fix/led-more.js'
 import { FIX as moreJobs } from './studio-fix/more-jobs.js'
 import { FIX as moreMessaging } from './studio-fix/more-messaging.js'
 import { FIX as moreSystems } from './studio-fix/more-systems.js'
@@ -38,7 +39,7 @@ import { FIX as configOps } from './studio-fix/config-ops.js'
 import { FIX as configSecurity } from './studio-fix/config-security.js'
 import { FIX as configConnectors } from './studio-fix/config-connectors.js'
 
-export const STUDIO_FIX = { ...jobsApi, ...failures, ...filesDb, ...messaging, ...systems, ...cloud, ...setupFiles, ...setupMessaging, ...setupSystems, ...led, ...moreJobs, ...moreMessaging, ...moreSystems, ...configOps, ...configSecurity, ...configConnectors }
+export const STUDIO_FIX = { ...jobsApi, ...failures, ...filesDb, ...messaging, ...systems, ...cloud, ...setupFiles, ...setupMessaging, ...setupSystems, ...led, ...ledMore, ...moreJobs, ...moreMessaging, ...moreSystems, ...configOps, ...configSecurity, ...configConnectors }
 
 const POM = (name) => `<project>\n  <modelVersion>4.0.0</modelVersion>\n  <groupId>com.brightmart</groupId>\n  <artifactId>${name}</artifactId>\n  <version>1.0.0</version>\n  <packaging>mule-application</packaging>\n</project>\n`
 

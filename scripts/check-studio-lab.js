@@ -158,7 +158,14 @@ if (labTasks < 3) problems.push(`only ${labTasks} labs have a Studio task`)
     if (step.done(st)) problems.push(`${id}: the Studio step is done at the start`)
     if (!step.done(markStudioTask(st, cfg.app))) problems.push(`${id}: the Studio step is not done when the task is done`)
     if (STYLE.test(`${cfg.how} ${cfg.brief} ${step.title}`)) problems.push(`${id}: wording in the Studio step or its brief`)
-    if (!cfg.checks || cfg.checks.length < 2) problems.push(`${id}: fewer than two checks`)
+    if (!cfg.checks || cfg.checks.length < 6) problems.push(`${id}: fewer than six checks`)
+    // a fix task is a project too: the fault sits in one file of several, and the other files are healthy
+    if (cfg.checks && !cfg.build) {
+      const muleFiles = Object.entries(p.files).filter(([f]) => /^src\/main\/mule\/.+\.xml$/.test(f) && /<(?:sub-)?flow\s/.test(p.files[f]))
+      const nFlows = muleFiles.reduce((n, [, t]) => n + (t.match(/<(?:sub-)?flow\s/g) ?? []).length, 0)
+      if (muleFiles.length < 3) problems.push(`${id}: the project with the fault has ${muleFiles.length} Mule files with a flow, at least 3`)
+      if (nFlows < 4) problems.push(`${id}: the project with the fault has ${nFlows} flows and sub-flows, at least 4`)
+    }
     try {
       const broken = checkFix(cfg.checks, p.files)
       if (broken.every((r) => r.pass)) problems.push(`${id}: the fault already passes every check`)

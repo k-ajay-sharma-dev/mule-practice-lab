@@ -1,4 +1,6 @@
 // Studio fix tasks of the labs of the API-led project. See studio-fix.js for the shape of an entry.
+// Every entry is a small project: the main file, global.xml, common.xml and config.yaml (built by upgrade in failures.js).
+import { upgrade } from './failures.js'
 
 const SLOW_BROKEN = `<flow name="get-order-status-flow">
   <http:listener config-ref="Papi_Listener_Config" path="/orders/{orderId}/status"/>
@@ -62,7 +64,7 @@ const QUEUE_FIXED = QUEUE_BROKEN.replace(
   <logger level="INFO" message="#['Event for order $(payload.orderId)']"/>`,
 )
 
-export const FIX = {
+const RAW = {
   'p-led-slow': {
     after: 'Read the two timeouts',
     app: 'order-fulfilment-papi',
@@ -92,3 +94,5 @@ export const FIX = {
     ],
   },
 }
+
+export const FIX = Object.fromEntries(Object.entries(RAW).map(([id, e]) => [id, upgrade(e)]))

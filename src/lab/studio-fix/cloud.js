@@ -3,6 +3,8 @@
 // p-snowflake-warehouse, p-snowflake-load-history, p-aws-sts-role, p-shopify-webhooks-removed, p-wd-isu-password, p-snow-acl,
 // p-graph-secret-expired.
 
+import { wrapMule } from '../../studio/lab-task.js'
+
 const how = (app, text) => `Open Anypoint Studio from the console menu, under Lab tools. The project ${app} is open and its Task tab holds the brief. ${text} The lines of the list tick when the project meets them.`
 
 // ---- Snowflake -------------------------------------------------------------------------------------------------------------
@@ -64,7 +66,7 @@ const S3_BROKEN = `<flow name="archive-invoices-flow">
   </foreach>
 </flow>`
 
-const SQS_STORE = '<os:object-store name="Refund_Store" persistent="true" entryTtl="7" entryTtlUnit="DAYS"/>\n\n'
+const SQS_STORE = '' // the object store Refund_Store is a global element of global.xml
 const sqsFlow = (visibility, validator, handler) => `${SQS_STORE}<flow name="refund-listener-flow">
   <sqs:message-listener config-ref="SQS_Config" queueUrl="https://sqs.eu-west-1.amazonaws.com/123456789012/brightmart-returns"
       numberOfConsumers="4" visibilityTimeout="${visibility}" waitTimeSeconds="20"/>${validator}
@@ -528,7 +530,7 @@ const UPLOAD_FIXED = `<flow name="scan-archive-flow">
   </foreach>
 </flow>`
 
-export const FIX = {
+const RAW = {
   'p-snowflake-copy': {
     after: 'Which ON_ERROR',
     app: 'pos-sales-dw-copy',
@@ -717,7 +719,7 @@ export const FIX = {
     fixed: PAGING_FIXED,
     checks: [
       { label: 'The request moves through the result with sysparm_offset', has: 'sysparm_offset' },
-      { label: 'The flow repeats the read for the next page', has: '<(foreach|flow-ref)' },
+      { label: 'The flow repeats the read for the next page', has: '<flow-ref name="read-incident-page-flow"|<foreach' },
       { label: 'The query does not sort by a field that changes while it pages', not: 'ORDERBY(DESC)?sys_updated_on' },
       { label: 'The page size of 50 is kept', has: "sysparm_limit:\\s*'50'" },
     ],
@@ -785,3 +787,188 @@ export const FIX = {
     ],
   },
 }
+
+// ---- The project around the flow ---------------------------------------------------------------------------------------------
+// Each task is a small project: the main file (the flows of the entry), global.xml (properties, listener, connector configs and
+// a logging sub-flow), common.xml (shared sub-flows), error-handling.xml and config.yaml. The fault is in the place the story
+// names; a fault that sits in a step of the flow may have been moved into a sub-flow of common.xml, so the learner has to follow
+// the flow-ref.
+
+const MULE = 'src/main/mule/'
+const COMMON = `${MULE}common.xml`
+const yml = (section, o) => `${section}:\n${Object.entries(o).map(([k, v]) => `  ${k}: "${v}"`).join('\n')}\n`
+const ydb = (key, url, driver) => yml(key, { url, driver, user: 'svc_mule', password: 'change-me' })
+const req = (name, key) => `<http:request-config name="${name}">\n  <http:request-connection protocol="HTTPS" host="\${${key}.host}" port="443"/>\n</http:request-config>`
+const dbc = (name, key) => `<db:config name="${name}">\n  <db:generic-connection url="\${${key}.url}" driverClassName="\${${key}.driver}" user="\${${key}.user}" password="\${${key}.password}"/>\n</db:config>`
+const awsc = (tag, name) => `<${tag}:config name="${name}">\n  <${tag}:basic-connection accessKey="\${aws.accessKey}" secretKey="\${aws.secretKey}" region="eu-west-1"/>\n</${tag}:config>`
+const store = (name) => `<os:object-store name="${name}" persistent="true"/>`
+const AWS_YAML = yml('aws', { accessKey: 'change-me', secretKey: 'change-me' })
+const REFS = '\n  <flow-ref name="log-with-correlation-id"/>\n  <flow-ref name="start-run"/>'
+const SF_URL = 'jdbc:snowflake://brightmart.eu-west-1.snowflakecomputing.com/?db=BRIGHTMART_DW'
+const SF_DRIVER = 'net.snowflake.client.jdbc.SnowflakeDriver'
+const MS_DRIVER = 'com.microsoft.sqlserver.jdbc.SQLServerDriver'
+const WD_HOST = 'wd2-impl-services1.workday.com'
+const SNOW = { globals: req('ServiceNow_Config', 'servicenow'), yaml: yml('servicenow', { host: 'brightmart.service-now.com' }) }
+
+// the main file calls the shared sub-flows right after the source of its first flow
+const main = (xml) => xml.replace(
+  /(<flow\s[^>]*>)(\s*(?:<scheduler>[\s\S]*?<\/scheduler>|<(?:http:listener|sqs:message-listener)\b[^>]*?(?:\/>|>[\s\S]*?<\/http:listener>)))?/,
+  (m, open, source = '') => open + source + REFS,
+)
+
+// a step of the flow that moves into a sub-flow of common.xml
+const lift = (name, re) => ({
+  map: (xml) => xml.replace(re, `<flow-ref name="${name}"/>`),
+  sub: (xml) => `<sub-flow name="${name}">\n  ${xml.match(re)[0]}\n</sub-flow>`,
+})
+
+function project(app, { globals = '', common = '', yaml = '' }) {
+  return {
+    [`${MULE}global.xml`]: wrapMule(`<configuration-properties file="config.yaml"/>
+<configuration defaultErrorHandler-ref="Global_Error_Handler"/>
+
+<http:listener-config name="HTTP_Listener_config">
+  <http:listener-connection host="\${http.host}" port="\${http.port}"/>
+</http:listener-config>
+
+${globals}
+
+<sub-flow name="log-with-correlation-id">
+  <logger level="INFO" message="#['[' ++ correlationId ++ '] ' ++ flow.name]"/>
+</sub-flow>`),
+    [COMMON]: wrapMule(`<sub-flow name="start-run">
+  <set-variable variableName="runId" value="#[uuid()]"/>
+  <set-variable variableName="startedAt" value="#[now()]"/>
+</sub-flow>
+
+<sub-flow name="audit-run">
+  <logger level="INFO" message="#['Run ' ++ vars.runId ++ ' of ${app} ended']"/>
+</sub-flow>${common ? `\n\n${common}` : ''}`),
+    [`${MULE}error-handling.xml`]: wrapMule(`<error-handler name="Global_Error_Handler">
+  <on-error-propagate enableNotifications="true" logException="true" type="ANY">
+    <logger level="ERROR" message="#['Unhandled ' ++ error.errorType.identifier ++ ' in ' ++ flow.name]"/>
+  </on-error-propagate>
+</error-handler>`),
+    'src/main/resources/config.yaml': `http:\n  host: "0.0.0.0"\n  port: "8081"\n${yaml}`,
+  }
+}
+
+const LAYOUT = 'The project has a main file, a global file with the properties and the connector configurations, a common file with shared sub-flows, an error handling file and config.yaml in the resources folder.'
+const KEEP = [
+  { label: 'global.xml still loads config.yaml with configuration-properties', in: 'global.xml', has: '<configuration-properties[^>]*config\\.yaml' },
+  { label: 'The main flow still calls the shared sub-flow log-with-correlation-id', has: '<flow-ref name="log-with-correlation-id"' },
+  { label: 'config.yaml still sets the HTTP port', in: 'config.yaml', has: 'port:' },
+]
+const cron2 = { label: 'The schedule still starts the run at 02:00', has: 'cron expression="0 0 2 \\* \\* \\?"' }
+
+const PROJ = {
+  'p-snowflake-copy': {
+    globals: dbc('Snowflake_Config', 'snowflake'),
+    yaml: ydb('snowflake', SF_URL, SF_DRIVER),
+    lift: lift('copy-pos-stage', /<db:execute-script[\s\S]*?<\/db:execute-script>/),
+    checks: [cron2, { label: 'A failed COPY is still logged and fails the run', has: '<on-error-propagate[^>]*> <logger level="ERROR"' }],
+  },
+  'p-snowflake-merge': {
+    globals: `${dbc('Snowflake_Config', 'snowflake')}\n\n${req('CRM_Config', 'crm')}`,
+    yaml: ydb('snowflake', SF_URL, SF_DRIVER) + yml('crm', { host: 'crm.brightmart.example' }),
+    lift: lift('merge-customers', /<db:execute-script config-ref="Snowflake_Config">\s*<db:sql>MERGE[\s\S]*?<\/db:execute-script>/),
+    checks: [{ label: 'The staging table is still emptied before each load', has: 'TRUNCATE TABLE[^<]*CUSTOMER_CHANGES' }],
+  },
+  'p-aws-s3-denied': {
+    globals: `${awsc('s3', 'S3_Config')}\n\n${req('Invoice_API_Config', 'invoices')}`,
+    yaml: AWS_YAML + yml('invoices', { host: 'invoices.brightmart.example' }),
+    lift: lift('archive-invoice-pdf', /<s3:put-object[^>]*\/>/),
+    checks: [{ label: 'The flow still reads the closed invoices and their PDF before it archives them', has: 'path="/invoices/closed".*/pdf' }],
+  },
+  'p-aws-sqs-visibility': {
+    globals: `${awsc('sqs', 'SQS_Config')}\n\n${req('Payments_Config', 'payments')}\n\n<os:object-store name="Refund_Store" persistent="true" entryTtl="7" entryTtlUnit="DAYS"/>`,
+    yaml: AWS_YAML + yml('payments', { host: 'payments.brightmart.example' }),
+    checks: [
+      { label: 'The listener still has 4 consumers', has: 'numberOfConsumers="4"' },
+      { label: 'The refund call keeps its long timeout', has: 'responseTimeout="120000"' },
+      { label: 'A failed refund is not swallowed by an error handler for every error', not: 'on-error-continue[^>]*type="ANY"' },
+    ],
+  },
+  'p-aws-sns-filter': {
+    globals: awsc('sns', 'SNS_Config'),
+    yaml: AWS_YAML,
+    lift: lift('publish-price-change', /<sns:publish[\s\S]*?"\/>/),
+    checks: [
+      { label: 'The price change still goes to the topic brightmart-price-changes', has: 'topicArn="[^"]*brightmart-price-changes"' },
+      { label: 'The flow still takes the price change on /price-changes', has: 'path="/price-changes"' },
+    ],
+  },
+  'p-shopify-hmac': {
+    globals: req('ERP_Config', 'erp'),
+    yaml: yml('shopify', { webhookSecret: 'change-me' }) + yml('erp', { host: 'erp.brightmart.example' }),
+    lift: lift('compute-expected-signature', /<ee:transform>[\s\S]*?<\/ee:transform>/),
+    checks: [
+      { label: 'The signing secret still comes from the property shopify.webhookSecret', has: "p\\('shopify\\.webhookSecret'\\)" },
+      { label: 'A right signature still goes to the ERP', has: '<http:request[^>]*path="/orders"' },
+      { label: 'config.yaml still holds the webhook secret', in: 'config.yaml', has: 'webhookSecret' },
+    ],
+  },
+  'p-shopify-cost': {
+    globals: `${req('Shopify_Config', 'shopify')}\n\n${dbc('Warehouse_DB', 'warehouse')}`,
+    yaml: yml('shopify', { host: 'brightmart.myshopify.com' }) + ydb('warehouse', 'jdbc:sqlserver://wh.brightmart.example;databaseName=orders', MS_DRIVER),
+    checks: [cron2],
+  },
+  'p-shopify-oversell': {
+    globals: dbc('Stock_DB', 'stock'),
+    yaml: ydb('stock', 'jdbc:sqlserver://stock.brightmart.example;databaseName=stock', MS_DRIVER),
+    checks: [{ label: 'The webhook is still received on /webhooks/inventory', has: 'path="/webhooks/inventory"' }],
+  },
+  'p-wd-raas-paging': {
+    globals: `${req('Workday_Config', 'workday')}\n\n${dbc('Directory_DB', 'directory')}`,
+    yaml: yml('workday', { host: WD_HOST }) + ydb('directory', 'jdbc:sqlserver://dir.brightmart.example;databaseName=directory', MS_DRIVER),
+    checks: [cron2, { label: 'The report is still asked for as JSON', has: "format:\\s*'json'" }],
+  },
+  'p-wd-effective-date': {
+    globals: `${req('Workday_Config', 'workday')}\n\n${req('Access_API', 'access')}\n\n${store('Access_Store')}`,
+    yaml: yml('workday', { host: WD_HOST }) + yml('access', { host: 'access.brightmart.example' }),
+    checks: [{ label: 'The watermark is still stored after a good run', has: '<os:store key="watermark"' }],
+  },
+  'p-wd-soap-fault': {
+    globals: `<wsc:config name="Workday_HR_Config">\n  <wsc:connection wsdlLocation="\${workday.wsdl}" service="Human_Resources" port="Human_ResourcesPort" address="\${workday.hrAddress}"/>\n</wsc:config>\n\n${store('Job_Queue')}`,
+    yaml: yml('workday', { wsdl: `https://${WD_HOST}/ccx/service/brightmart/Human_Resources/v41.0?wsdl`, hrAddress: `https://${WD_HOST}/ccx/service/brightmart/Human_Resources/v41.0` }),
+  },
+  'p-snow-dedupe': SNOW,
+  'p-snow-paging': {
+    globals: `${SNOW.globals}\n\n${dbc('Warehouse_DB', 'warehouse')}`,
+    yaml: SNOW.yaml + ydb('warehouse', 'jdbc:sqlserver://wh.brightmart.example;databaseName=itsm', MS_DRIVER),
+  },
+  'p-snow-rate-limit': {
+    globals: `${SNOW.globals}\n\n${dbc('Portal_DB', 'portal')}\n\n${store('Portal_Store')}`,
+    yaml: SNOW.yaml + ydb('portal', 'jdbc:sqlserver://portal.brightmart.example;databaseName=portal', MS_DRIVER),
+  },
+  'p-graph-throttle': {
+    globals: `${req('Graph_Config', 'graph')}\n\n${dbc('Catalog_DB', 'catalog')}`,
+    yaml: yml('graph', { host: 'graph.microsoft.com', driveId: 'b!brightmart-catalog' }) + ydb('catalog', 'jdbc:sqlserver://cat.brightmart.example;databaseName=catalog', MS_DRIVER),
+  },
+  'p-graph-dataverse-upsert': {
+    globals: req('Dataverse_Config', 'dataverse'),
+    yaml: yml('dataverse', { host: 'brightmart.crm4.dynamics.com' }),
+  },
+  'p-graph-upload-session': {
+    globals: `${req('Graph_Config', 'graph')}\n\n<file:config name="Scans_Config">\n  <file:connection workingDir="\${scans.dir}"/>\n</file:config>`,
+    yaml: yml('graph', { host: 'graph.microsoft.com', driveId: 'b!brightmart-scans' }) + yml('sp', { folder: 'Delivery notes' }) + yml('scans', { dir: 'D:/scans/pending' }),
+  },
+}
+
+function asProject(cfg, p) {
+  const l = p.lift
+  const build = (xml) => project(cfg.app, { globals: p.globals, yaml: p.yaml, common: l ? l.sub(xml) : '' })
+  const out = {
+    ...cfg,
+    how: cfg.how.replace(/Open the (page )?flow in Configuration XML/, 'Look through the files of the project in Configuration XML'),
+    brief: `${cfg.brief}\n\n${LAYOUT}`,
+    xml: main(l ? l.map(cfg.xml) : cfg.xml),
+    fixed: main(l ? l.map(cfg.fixed) : cfg.fixed),
+    files: build(cfg.xml),
+    checks: [...cfg.checks, ...(p.checks ?? []), ...KEEP],
+  }
+  if (l) out.fixedFiles = { [COMMON]: build(cfg.fixed)[COMMON] }
+  return out
+}
+
+export const FIX = Object.fromEntries(Object.entries(RAW).map(([id, cfg]) => [id, asProject(cfg, PROJ[id])]))

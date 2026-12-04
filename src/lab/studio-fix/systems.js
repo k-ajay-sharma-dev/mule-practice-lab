@@ -3,6 +3,8 @@
 // p-sf-jwt-bearer (audience, certificate, pre-authorized user), p-epic-jwt (key, kid and registration at Epic),
 // p-epic-scope (scope in the app registration and the property).
 
+import { chk } from '../studio-project/kit.js'
+
 const LIMITS_BROKEN = `<flow name="nightly-customer-sync">
   <scheduler><scheduling-strategy><cron expression="0 0 1 * * ?" timeZone="UTC"/></scheduling-strategy></scheduler>
   <file:read config-ref="Customer_Master_Config" path="customers/customers.csv" outputMimeType="application/csv"/>
@@ -563,14 +565,113 @@ output application/java
   </ee:transform>
 </flow>`
 
-export const FIX = {
+// The project around each flow: a global file with the connector configurations, a common file with sub-flows, a file with the
+// global error handler and config.yaml. The fault of each lab stays in the place of its story; the rest is healthy.
+const NS = ['xmlns="http://www.mulesoft.org/schema/mule/core"', ...['doc:documentation', 'ee:ee/core', 'http:http', 'db:db', 'salesforce:salesforce', 'sap:sap', 'email:email', 'os:os', 'mllp:mllp', 'file:file'].map((s) => `xmlns:${s.split(':')[0]}="http://www.mulesoft.org/schema/mule/${s.split(':')[1]}"`)].join('\n      ')
+const MULE = (body) => `<?xml version="1.0" encoding="UTF-8"?>\n<mule ${NS}>\n\n${body}\n\n</mule>\n`
+
+const httpCfg = (name, key, host) => ({
+  x: `<http:request-config name="${name}">\n    <http:request-connection protocol="HTTPS" host="\${${key}.host}" port="443"/>\n  </http:request-config>`,
+  y: `${key}:\n  host: ${host}`,
+})
+const dbCfg = (name, key, base) => ({
+  x: `<db:config name="${name}">\n    <db:my-sql-connection host="\${${key}.host}" port="3306" user="\${${key}.user}" password="\${${key}.password}" database="${base}"/>\n  </db:config>`,
+  y: `${key}:\n  host: ${base}-db.brightmart.example\n  user: mule\n  password: set-in-runtime-manager`,
+})
+const CFG = {
+  SF: { x: '<salesforce:sfdc-config name="Salesforce_Config">\n    <salesforce:basic-connection username="${salesforce.user}" password="${salesforce.password}" securityToken="${salesforce.token}" url="${salesforce.url}"/>\n  </salesforce:sfdc-config>', y: 'salesforce:\n  url: https://login.salesforce.com/services/Soap/u/61.0\n  user: mule-integration@brightmart.example\n  password: set-in-runtime-manager\n  token: set-in-runtime-manager' },
+  SFREST: httpCfg('Salesforce_REST', 'sfrest', 'brightmart.my.salesforce.com'),
+  CUSTFILE: { x: '<file:config name="Customer_Master_Config">\n    <file:connection workingDir="${customer.dir}"/>\n  </file:config>', y: 'customer:\n  dir: /data/master' },
+  CUSTHTTP: httpCfg('Customer_Master_Config', 'customer', 'customers.brightmart.example'),
+  LOYDB: dbCfg('Loyalty_DB_Config', 'loyalty', 'loyalty'),
+  MAIL: { x: '<email:smtp-config name="Mail_Config">\n    <email:smtp-connection host="${mail.host}" port="587" user="${mail.user}" password="${mail.password}"/>\n  </email:smtp-config>', y: 'mail:\n  host: smtp.brightmart.example\n  user: mule-alerts\n  password: set-in-runtime-manager' },
+  LISTENER: { x: '<http:listener-config name="HTTP_Listener_config">\n    <http:listener-connection host="0.0.0.0" port="${http.port}"/>\n  </http:listener-config>', y: '' },
+  SAP: { x: '<sap:config name="SAP_Config">\n    <sap:simple-connection-provider applicationServerHost="${sap.host}" systemNumber="00" client="${sap.client}" username="${sap.user}" password="${sap.password}"/>\n  </sap:config>', y: 'sap:\n  host: sap-prd.brightmart.example\n  client: "100"\n  user: MULE_RFC\n  password: set-in-runtime-manager' },
+  STAFF: httpCfg('Staff_Directory_Config', 'staff', 'staff.brightmart.example'),
+  WMS: httpCfg('WMS_Config', 'wms', 'wms.brightmart.example'),
+  WEBSHOP: httpCfg('Webshop_Config', 'webshop', 'shop.brightmart.example'),
+  HUBDB: dbCfg('Hub_DB_Config', 'hub', 'hub'),
+  ERPDB: dbCfg('ERP_DB_Config', 'erp', 'erp'),
+  EPIC: httpCfg('Epic_FHIR', 'epic', 'fhir.bayview.example'),
+  CAREDB: dbCfg('Care_DB_Config', 'care', 'care'),
+  LISDB: dbCfg('LIS_DB_Config', 'lis', 'lis'),
+  MLLPL: { x: '<mllp:listener-config name="MLLP_Listener_Config">\n    <mllp:listener-connection host="0.0.0.0" port="${mllp.port}"/>\n  </mllp:listener-config>', y: 'mllp:\n  port: "2575"' },
+  MLLPS: { x: '<mllp:sender-config name="LIS_MLLP_Config">\n    <mllp:sender-connection host="${lis.host}" port="${lis.port}"/>\n  </mllp:sender-config>', y: 'lis:\n  host: lis.bayview.example\n  port: "6661"' },
+}
+const COMMON = `<sub-flow name="log-with-correlation-id">
+  <logger level="INFO" category="brightmart.audit" message="#[correlationId ++ ' ' ++ flow.name]"/>
+</sub-flow>
+
+<sub-flow name="audit-run">
+  <set-variable variableName="startedAt" value="#[now()]"/>
+  <logger level="DEBUG" category="brightmart.audit" message="#['Run of ' ++ flow.name ++ ' started']"/>
+</sub-flow>`
+const ERRORS = `<error-handler name="global-error-handler">
+  <on-error-propagate enableNotifications="true" logException="true">
+    <flow-ref name="report-error"/>
+  </on-error-propagate>
+</error-handler>
+
+<sub-flow name="report-error">
+  <logger level="ERROR" category="brightmart.mule" message="#[correlationId ++ ' ' ++ error.errorType.identifier ++ ': ' ++ error.description]"/>
+</sub-flow>`
+const wire = (xml) => xml.replace(/(<flow [^>]*>\n[^\n]*\n)/, '$1  <flow-ref name="log-with-correlation-id"/>\n')
+
+// the files of the project around the flow; `store` is an object store that the fix adds to the global file
+function project(uses, broken, fixed, store) {
+  const list = uses.map((u) => CFG[u])
+  const global = (extra) => MULE(['<configuration-properties file="config.yaml"/>', '<configuration defaultErrorHandler-ref="global-error-handler"/>', ...list.map((c) => c.x), ...(extra ? [extra] : [])].map((s) => `  ${s}`).join('\n\n'))
+  const yaml = ['http:\n  port: "8081"', ...list.map((c) => c.y).filter(Boolean)].join('\n') + '\n'
+  return {
+    xml: wire(broken),
+    files: {
+      'src/main/mule/global.xml': global(),
+      'src/main/mule/common.xml': MULE(COMMON),
+      'src/main/mule/error-handling.xml': MULE(ERRORS),
+      'src/main/resources/config.yaml': yaml,
+    },
+    fixed: wire(fixed),
+    ...(store && { fixedFiles: { 'src/main/mule/global.xml': global(store) } }),
+  }
+}
+
+// the lines of the list that every project of this file has: the healthy files around the flow
+const STRUCT = [
+  chk('Project', 'The main flow still calls the common sub-flow that logs the correlation id', { has: '<flow-ref name="log-with-correlation-id"' }),
+  chk('Project', 'The common file still holds its sub-flows', { in: 'common.xml', flow: 'log-with-correlation-id' }),
+  chk('Project', 'The global file still reads the properties of config.yaml', { in: 'global.xml', has: '<configuration-properties file="config.yaml"' }),
+  chk('Project', 'The global error handler is still the default of the project', { in: 'global.xml', has: 'defaultErrorHandler-ref="global-error-handler"' }),
+  chk('Project', 'The global error handler still reports an error', { in: 'error-handling.xml', flow: 'report-error' }),
+  chk('Project', 'config.yaml still sets the HTTP port', { in: 'config.yaml', has: 'port: "8081"' }),
+]
+const LAYOUT = '\n\nThe project has a main file, a global file with the connector configurations, a common file with sub-flows, a file with the global error handler and config.yaml.'
+const STORE = (name) => `<os:object-store name="${name}" persistent="true" entryTtl="3" entryTtlUnit="DAYS"/>`
+// lines that belong to the story of one lab
+const EXTRA = {
+  'p-sf-cdc': [
+    chk('Failure scenario', 'A copy of a change is skipped and is not raised as an error', { has: '<on-error-continue type="MULE:DUPLICATE_MESSAGE"' }),
+    chk('Project', 'The ids of the changes are kept in a persistent object store of the global file', { in: 'global.xml', has: '<os:object-store name="Change_Event_Store"[^>]*persistent="true"' }),
+  ],
+  'p-sf-platform-events': [
+    chk('Failure scenario', 'A copy of an event is skipped and is not raised as an error', { has: '<on-error-continue type="MULE:DUPLICATE_MESSAGE"' }),
+    chk('Project', 'The order ids are kept in a persistent object store of the global file', { in: 'global.xml', has: '<os:object-store name="Pick_Order_Store"[^>]*persistent="true"' }),
+  ],
+}
+const finish = (raw) => {
+  for (const [id, e] of Object.entries(raw)) {
+    e.brief += LAYOUT
+    e.checks = [...e.checks, ...(EXTRA[id] ?? []), ...STRUCT]
+  }
+  return raw
+}
+
+const RAW = {
   'p-sf-api-limits': {
     after: 'Why Bulk API 2.0 for the night',
     app: 'sf-customer-nightly-sync',
     how: 'Open Anypoint Studio from the console menu, under Lab tools. The project sf-customer-nightly-sync is open, and the Task tab says what the 01:00 run does to the API allowance. Open the flow in Configuration XML, look at how it sends the customers to Salesforce, and change it so that the run costs a few requests, not one for each customer. The lines of the list tick when the project meets them.',
     brief: 'sf-customer-nightly-sync reads the customer master at 01:00 and upserts each customer into Account. With 40,000 customers the run spends 40,000 of the 100,000 API requests of the org a day, and the sales tools run out of calls at lunch time.\n\nChange the flow so that the nightly volume goes to Salesforce as one Bulk API 2.0 upsert job on `Brightmart_Customer_Id__c`, with no Salesforce call for each single customer. Before the run reads the file, the flow must read the `/limits` resource of the org and stop when fewer than 20,000 requests are left.',
-    xml: LIMITS_BROKEN,
-    fixed: LIMITS_FIXED,
+    ...project(['SF', 'SFREST', 'CUSTFILE'], LIMITS_BROKEN, LIMITS_FIXED),
     checks: [
       { label: 'The customers go to Salesforce in a Bulk API 2.0 job', has: '<salesforce:[a-z-]*job[a-z0-9-]*' },
       { label: 'No Salesforce call is made for each single customer', not: '<foreach(?:(?!</foreach>).)*<salesforce:(upsert|create|update)[ />]' },
@@ -584,8 +685,7 @@ export const FIX = {
     app: 'sf-account-master-sync',
     how: 'Open Anypoint Studio from the console menu, under Lab tools. The project sf-account-master-sync is open, and the Task tab describes the duplicate Accounts. Open the flow in Configuration XML and read how it decides between an update and a create. Rewrite that part so that the key of the customer master is the key in Salesforce. The lines of the list tick when the project meets them.',
     brief: 'sf-account-master-sync sends the changed customers to Account every 10 minutes. A customer whose name changed gets a second Account, because the flow looks the Account up by name. The two new Larkspur stores never arrive: their rows have no BillingCountry, and the validation rule of the org refuses that. They carry the country only in `countryCode`.\n\nChange the flow so that it matches an Account on the customer id `Brightmart_Customer_Id__c` in one call, without a query by name, and so that every Account gets its billing country from `countryCode`.',
-    xml: EXTID_BROKEN,
-    fixed: EXTID_FIXED,
+    ...project(['SF', 'CUSTHTTP'], EXTID_BROKEN, EXTID_FIXED),
     checks: [
       { label: 'The Accounts are upserted on Brightmart_Customer_Id__c', has: '<salesforce:upsert[^>]*externalIdFieldName="Brightmart_Customer_Id__c"' },
       { label: 'No query by name and no separate update or create is left', not: '<salesforce:(query|create|update)[ >/]' },
@@ -599,8 +699,7 @@ export const FIX = {
     app: 'sf-loyalty-cdc-listener',
     how: 'Open Anypoint Studio from the console menu, under Lab tools. The project sf-loyalty-cdc-listener is open, and the Task tab tells how the subscription fails after the outage. Open the flow in Configuration XML, read how the listener starts and what happens when the same change arrives twice. Change both. The lines of the list tick when the project meets them.',
     brief: 'sf-loyalty-cdc-listener keeps the loyalty tier of each Account in the loyalty store. After four days without the app, the replay ID it saved is older than the 72 hours the event bus keeps, so every subscription fails with 400::The replayId you provided was invalid.\n\nChange the flow so that it does not start from a stored replay ID, and so that a change event that comes twice, for example after a replay, is processed once. The id of a change is the record id together with its `commitTimestamp`. The resync of the gap from the data is a property and is not part of this task.',
-    xml: CDC_BROKEN,
-    fixed: CDC_FIXED,
+    ...project(['SF', 'LOYDB', 'MAIL'], CDC_BROKEN, CDC_FIXED, STORE('Change_Event_Store')),
     checks: [
       { label: 'The listener does not subscribe from a stored replay ID', not: 'replayOption="FROM_REPLAY_ID"' },
       { label: 'The listener starts at the new events or at every retained event', has: 'replayOption="(ONLY_NEW|ALL)"' },
@@ -614,13 +713,12 @@ export const FIX = {
     app: 'brightmart-webshop-orders-sap',
     how: 'Open Anypoint Studio from the console menu, under Lab tools. The project brightmart-webshop-orders-sap is open, and the Task tab says why every call looks green. Open the flow in Configuration XML. It sends the IDoc and answers 202, and nothing ever asks SAP what happened to it. Add the flow that gives Mule the feedback. The lines of the list tick when the project meets them.',
     brief: 'brightmart-webshop-orders-sap sends each web order to SAP as an ORDERS05 IDoc and answers 202 as soon as the call is accepted. A posting that fails later in SAP, status 51, never reaches the app, so no one sees it.\n\nAdd a flow that receives the ALEAUD audit IDocs that SAP sends back. For each status in an audit that is not 53, the flow must write an ERROR log line or send a mail to sales operations. Keep the flow that sends the orders.',
-    xml: IDOC_BROKEN,
-    fixed: IDOC_FIXED,
+    ...project(['LISTENER', 'SAP', 'MAIL'], IDOC_BROKEN, IDOC_FIXED),
     checks: [
       { label: 'A flow starts with a listener for IDocs from SAP', has: '<sap:[a-z-]*listener' },
       { label: 'The listener flow reads the ALEAUD audit', has: 'ALEAUD' },
       { label: 'A status other than 53 is told apart', has: '\\b53\\b' },
-      { label: 'A status that is not 53 gives an ERROR log line or a mail', has: '(<email:send|level="ERROR")' },
+      chk('Failure scenario', 'A status that is not 53 gives an ERROR log line or a mail', { flow: 'idoc-status-flow', has: '(<email:send|level="ERROR")' }),
       { label: 'The orders are still sent to SAP', has: '<sap:send' },
     ],
   },
@@ -630,8 +728,7 @@ export const FIX = {
     app: 'brightmart-b2b-salesorder-bapi',
     how: 'Open Anypoint Studio from the console menu, under Lab tools. The project brightmart-b2b-salesorder-bapi is open, and the Task tab describes the order numbers that do not exist. Open the flow in Configuration XML and look at where the two BAPI calls run. Put them where they share one SAP session, and read what the first one returned before you commit. The lines of the list tick when the project meets them.',
     brief: 'brightmart-b2b-salesorder-bapi calls BAPI_SALESORDER_CREATEFROMDAT2 and then BAPI_TRANSACTION_COMMIT, and answers 201 with the order number. VA03 does not know the number, because the commit runs in another SAP session than the create. The flow also never reads the RETURN table, so a locked material still gives 201.\n\nChange the flow so that the create and the commit run in one transaction on one connection. Read the RETURN table before the commit: a row of TYPE E or A rolls back with BAPI_TRANSACTION_ROLLBACK and the flow answers 422 with the message. Only a clean RETURN is committed and answered with 201.',
-    xml: BAPI_BROKEN,
-    fixed: BAPI_FIXED,
+    ...project(['LISTENER', 'SAP'], BAPI_BROKEN, BAPI_FIXED),
     checks: [
       { label: 'The create and the commit run inside one transaction scope', has: '(<try[^>]*transactionalAction[^>]*>|<sap:[a-z-]*(transaction|scope)[^>]*>).*BAPI_SALESORDER_CREATEFROMDAT2.*BAPI_TRANSACTION_COMMIT' },
       { label: 'A RETURN row of TYPE E is looked for before the commit', has: 'TYPE[^\\]]{0,80}[\'"]E[\'"]' },
@@ -646,8 +743,7 @@ export const FIX = {
     app: 'sf-contact-bulk-load',
     how: 'Open Anypoint Studio from the console menu, under Lab tools. The project sf-contact-bulk-load is open, and the Task tab says why the rows fail. Open the flow in Configuration XML and look at the order in which the contacts reach the job. Change it so that the contacts of one store stay together, and add the way to load only the rows that failed. The lines of the list tick when the project meets them.',
     brief: 'sf-contact-bulk-load loads the contacts of the Larkspur stores with a Bulk API 2.0 upsert job every 20 minutes. Most rows fail with UNABLE_TO_LOCK_ROW, because contacts of one Account sit in many parallel batches and each save locks the Account.\n\nChange the flow so that the contacts reach the job grouped by `accountId`. Add a flow that reads the failed results of the last job and loads those rows again with the same job steps. Keep the upsert on `Brightmart_Contact_Id__c`, so that a retry never makes a second Contact.',
-    xml: LOCK_BROKEN,
-    fixed: LOCK_FIXED,
+    ...project(['SF', 'STAFF'], LOCK_BROKEN, LOCK_FIXED),
     checks: [
       { label: 'The contacts are sorted by their account before the job', has: '(orderBy|groupBy)\\b[^<]{0,80}accountId' },
       { label: 'The failed rows of a job are read to load them again', has: 'failed' },
@@ -660,8 +756,7 @@ export const FIX = {
     app: 'sf-pe-wms-dispatch',
     how: 'Open Anypoint Studio from the console menu, under Lab tools. The project sf-pe-wms-dispatch is open, and the Task tab lists what went wrong at the warehouse. Open the flow in Configuration XML, read where the listener starts and what it trusts about each event. Change it so that a replay is safe. The lines of the list tick when the project meets them.',
     brief: 'sf-pe-wms-dispatch sends a pick request to the warehouse for each Order_Placed__e event. The listener starts at the new events only, so the orders of the hour it was stopped never arrived. The flow also trusts every event: an event of a payment that was declined, for an Order that does not exist, still gets a pick.\n\nChange the flow so that it reads the events that the bus still holds. When an event comes more than once, the pick request goes out once for the order id. Before the pick request, look the Order up in Salesforce by `Brightmart_Order_Id__c` and send no pick when it is not there.',
-    xml: PE_BROKEN,
-    fixed: PE_FIXED,
+    ...project(['SF', 'WMS'], PE_BROKEN, PE_FIXED, STORE('Pick_Order_Store')),
     checks: [
       { label: 'The listener does not start at the new events only', not: 'replayOption="ONLY_NEW"' },
       { label: 'An order id is processed once', has: '<idempotent-message-validator' },
@@ -675,8 +770,7 @@ export const FIX = {
     app: 'sf-hub-account-sync',
     how: 'Open Anypoint Studio from the console menu, under Lab tools. The project sf-hub-account-sync is open, and the Task tab shows the two symptoms. Open the flow in Configuration XML and read how the query is sent and how the changed accounts are chosen. Fix both. The lines of the list tick when the project meets them.',
     brief: 'sf-hub-account-sync copies the Accounts of Salesforce to the hub every 15 minutes. The hub has 2,000 customers and Salesforce has 4,500, because the flow maps only the first response of the query. The query of changed accounts also fails with QUERY_TIMEOUT: Account is large and the filter is not on an indexed field.\n\nChange the flow so that every batch of the result is read. Filter the changed accounts on the field that moves with every change and is indexed, `SystemModstamp`. Keep the write to the hub.',
-    xml: PAGING_BROKEN,
-    fixed: PAGING_FIXED,
+    ...project(['SF', 'SFREST', 'HUBDB'], PAGING_BROKEN, PAGING_FIXED),
     checks: [
       { label: 'Every batch of the result is read', has: '(<salesforce:query|nextRecordsUrl)' },
       { label: 'The changed accounts are filtered on SystemModstamp', has: 'SystemModstamp' },
@@ -690,8 +784,7 @@ export const FIX = {
     app: 'sf-webshop-order-sync',
     how: 'Open Anypoint Studio from the console menu, under Lab tools. The project sf-webshop-order-sync is open, and the Task tab explains the half saved orders. Open the flow in Configuration XML and count the calls for one order. Rebuild the save so that an order is saved whole or not at all, and within the size limit of the request. The lines of the list tick when the project meets them.',
     brief: 'sf-webshop-order-sync saves each new order as an Account, a Contact and an Order with three separate calls. Each call commits on its own, so when the Contact fails the Account stays and the order is half saved. The calls also cost about four API requests for each order.\n\nChange the flow so that the three records of an order go in one `/composite` request with `allOrNone` true. The Contact and the Order take the Id of the Account from a reference to the Account subrequest. A composite request holds at most 25 subrequests, so with three for each order, send at most 8 orders in one request.',
-    xml: COMPOSITE_BROKEN,
-    fixed: COMPOSITE_FIXED,
+    ...project(['SF', 'SFREST', 'WEBSHOP'], COMPOSITE_BROKEN, COMPOSITE_FIXED),
     checks: [
       { label: 'The records of an order go in a composite request', has: '/composite' },
       { label: 'The request is all or nothing', has: 'allOrNone\\W{1,6}true' },
@@ -706,8 +799,7 @@ export const FIX = {
     app: 'sf-credit-limit-sync',
     how: 'Open Anypoint Studio from the console menu, under Lab tools. The project sf-credit-limit-sync is open, and the Task tab says what the log claims. Open the flow in Configuration XML and read what comes after the Update operation. The permission itself is fixed in Salesforce, so here make the flow say when a save fails. The lines of the list tick when the project meets them.',
     brief: 'sf-credit-limit-sync sends the credit limits of the ERP to Account.Credit_Limit__c and logs that it sent them. The integration user has no field access to the field, so every record is refused, and the flow logs success because the Update operation returns a result for each record and raises no error.\n\nChange the flow so that it reads the result of each record after the update. When a record was not saved, the flow raises the error `APP:SAVE_FAILED` with the status code of each record that failed. The success line is logged only when all records were saved.',
-    xml: FIELDSEC_BROKEN,
-    fixed: FIELDSEC_FIXED,
+    ...project(['SF', 'ERPDB'], FIELDSEC_BROKEN, FIELDSEC_FIXED),
     checks: [
       { label: 'The flow reads the result of each saved record', has: 'successful' },
       { label: 'A failed save raises APP:SAVE_FAILED', has: '<raise-error[^>]*APP:SAVE_FAILED' },
@@ -721,11 +813,10 @@ export const FIX = {
     app: 'bayview-vitals-sync',
     how: 'Open Anypoint Studio from the console menu, under Lab tools. The project bayview-vitals-sync is open, and the Task tab says what the nurses see. Open the flow in Configuration XML and read what it does with the response of the search. Make it read every page, and make it survive the rate limit of Bayview. The lines of the list tick when the project meets them.',
     brief: 'bayview-vitals-sync copies the vital signs of three patients from Epic every 15 minutes. Each run is green, yet the nurses see only 10 readings for a patient, because a FHIR search answers one page at a time and the flow stores the first page only. More calls will meet the rate limit of Bayview, which answers 429.\n\nChange the flow so that it follows the link whose relation is `next` of each Bundle until there is none, storing the entries of every page. A request that gets 429 is tried again a limited number of times before the run fails.',
-    xml: VITALS_BROKEN,
-    fixed: VITALS_FIXED,
+    ...project(['EPIC', 'CAREDB'], VITALS_BROKEN, VITALS_FIXED),
     checks: [
       { label: 'The flow finds the link next of a page', has: 'link.{0,80}[\'"]next[\'"]' },
-      { label: 'A page with a next link starts another read', has: '(<flow-ref|\\btotal\\b)' },
+      { label: 'A page with a next link starts another read', has: '<sub-flow name="read-vitals-page"(?:(?!</sub-flow>).)*<flow-ref name="read-vitals-page"' },
       { label: 'A request that is refused is tried again a limited number of times', has: '(<until-successful[^>]*maxRetries|TOO_MANY_REQUESTS)' },
       { label: 'The entries are still stored', has: '<db:' },
     ],
@@ -736,8 +827,7 @@ export const FIX = {
     app: 'bvh-adt-to-lis',
     how: 'Open Anypoint Studio from the console menu, under Lab tools. The project bvh-adt-to-lis is open, and the Task tab describes the ADT that the LIS refused. Open the flow in Configuration XML and read how the mapping gets the MRN out of PID-3. The lines of the list tick when the project meets them.',
     brief: 'bvh-adt-to-lis forwards each ADT message of Epic to the Bayview LIS. Since the upgrade of Epic Bridges the repetitions of PID-3 come in another order, and the LIS answers AE with 204 Unknown key identifier to the merge A40 for the same reason.\n\nChange the mapping so that the MRN of the patient, and the prior MRN of the merge in MRG-1, are chosen from the repetitions by identifier type `MR` (component 5) and assigning authority `BVH` (component 4), and not by their position.',
-    xml: NACK_BROKEN,
-    fixed: NACK_FIXED,
+    ...project(['MLLPL', 'MLLPS'], NACK_BROKEN, NACK_FIXED),
     checks: [
       { label: 'The identifier is chosen by its type code MR', has: '[\'"]MR[\'"]' },
       { label: 'The identifier is chosen by the assigning authority BVH', has: '[\'"]BVH[\'"]' },
@@ -751,8 +841,7 @@ export const FIX = {
     app: 'bvh-adt-encounter-sync',
     how: 'Open Anypoint Studio from the console menu, under Lab tools. The project bvh-adt-encounter-sync is open, and the Task tab explains the retries of Epic. Open the flow in Configuration XML and see what happens when the same message arrives twice. Make the flow recognise a copy and answer it the right way. The lines of the list tick when the project meets them.',
     brief: 'bvh-adt-encounter-sync writes each admission to the LIS and ACKs Epic after that. While the LIS is slow, Epic does not get its ACK in 30 seconds, reconnects and sends the same message again, with the same control ID in MSH-10. The flow writes it a second time.\n\nChange the flow so that a message whose MSH-10 was seen before is dropped. The ids must survive a restart and be shared by the replicas of the app, so keep them in a persistent object store. The copy is answered with an ACK AA, because the message was processed. Every other message still goes to the LIS.',
-    xml: DUP_BROKEN,
-    fixed: DUP_FIXED,
+    ...project(['MLLPL', 'LISDB'], DUP_BROKEN, DUP_FIXED),
     checks: [
       { label: 'A message is recognised by the control ID in MSH-10', has: '<idempotent-message-validator[^>]*MSH[^>]{0,12}10' },
       { label: 'The ids are kept in a persistent object store', has: 'persistent="true"' },
@@ -766,8 +855,7 @@ export const FIX = {
     app: 'bvh-adt-lis-feed',
     how: 'Open Anypoint Studio from the console menu, under Lab tools. The project bvh-adt-lis-feed is open, and the Task tab tells what happened to the discharges. Open the flow in Configuration XML and find the part that lets a later message pass an earlier one. The lines of the list tick when the project meets them.',
     brief: 'bvh-adt-lis-feed takes ADT from Epic and updates the LIS. After a stop Epic sends its backlog in seconds, and the flow works on up to 4 messages at once and ACKs before the LIS has them. An A08 that was sent before an A03 can reach the LIS after it and open the visit again.\n\nChange the flow so that each message is sent to the LIS before Epic gets its ACK, and so that the messages of the backlog are applied in the order they arrived. Keep the ACK AA at the end.',
-    xml: SEQ_BROKEN,
-    fixed: SEQ_FIXED,
+    ...project(['MLLPL', 'MLLPS'], SEQ_BROKEN, SEQ_FIXED),
     checks: [
       { label: 'The message is not handed to a detached scope before the ACK', not: '<async' },
       { label: 'Each message is still sent to the LIS', has: '<mllp:send' },
@@ -775,3 +863,5 @@ export const FIX = {
     ],
   },
 }
+
+export const FIX = finish(RAW)

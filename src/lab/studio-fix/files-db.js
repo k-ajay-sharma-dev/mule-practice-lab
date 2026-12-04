@@ -1,5 +1,8 @@
 // Studio fix tasks of the labs of Files, SFTP and batch, and of Databases and queues. See studio-fix.js for the shape of an entry.
+// Every entry is a small project: the main file (the flow with the fault), global.xml, common.xml and config.yaml (see the end of this file).
 // Skipped: p-files-azure-share (firewall and SAS token), p-files-sftp-rights (host key and folder rights on the server).
+import { wrapMule } from '../../studio/lab-task.js'
+import { chk } from '../studio-project/kit.js'
 
 // ---- p-files-sftp-double-pickup
 const PICKUP_BROKEN = `<sftp:config name="Stock_SFTP">
@@ -551,7 +554,7 @@ const PLAN_FIXED = PLAN_BROKEN.replace(
   'WHERE shipped_at &gt;= :day AND shipped_at &lt; :nextDay',
 )
 
-export const FIX = {
+const RAW = {
   'p-files-sftp-double-pickup': {
     after: 'Scheduler and listener',
     app: 'stock-receipts-poll',
@@ -776,3 +779,125 @@ export const FIX = {
     ],
   },
 }
+
+// ---- the project around each flow: global.xml (properties, connector configs, a sub-flow), common.xml (shared sub-flows), config.yaml
+const GLOBAL_PATH = 'src/main/mule/global.xml'
+const SECURE = `<secure-properties:config name="Secure_Props" file="secure-\${env}.yaml" key="\${mule.key}">
+  <secure-properties:encrypt algorithm="Blowfish"/>
+</secure-properties:config>`
+const LISTENER = `<http:listener-config name="HTTP_Listener">
+  <http:listener-connection host="0.0.0.0" port="\${http.port}"/>
+</http:listener-config>`
+const db = (name, conn) => `<db:config name="${name}">\n  ${conn}\n</db:config>`
+const dbMs = (name) => db(name, '<db:mssql-connection host="${db.host}" port="1433" user="${db.user}" password="${secure::db.password}" databaseName="${db.name}"/>')
+const dbOra = (name) => db(name, '<db:oracle-connection host="${db.host}" port="1521" user="${db.user}" password="${secure::db.password}" instance="${db.instance}"/>')
+const httpReq = (name, p) => `<http:request-config name="${name}">\n  <http:request-connection protocol="HTTPS" host="\${${p}.host}" port="443"/>\n</http:request-config>`
+const fileCfg = (name, p) => `<file:config name="${name}">\n  <file:connection workingDir="\${${p}.dir}"/>\n</file:config>`
+
+const GLOBAL = (cfg) => wrapMule(`<configuration-properties file="config.yaml"/>
+
+${SECURE}
+
+${LISTENER}
+
+${cfg.join('\n\n')}
+
+<sub-flow name="trace-start">
+  <set-variable variableName="startedAt" value="#[now()]"/>
+  <logger level="DEBUG" message="#['Started with correlation ID ' ++ correlationId]"/>
+</sub-flow>`)
+
+const COMMON = wrapMule(`<sub-flow name="log-with-correlation-id">
+  <logger level="INFO" category="com.brightmart.audit" message="#['corr=' ++ correlationId ++ ' flow=' ++ flow.name]"/>
+</sub-flow>
+
+<sub-flow name="new-run-id">
+  <set-variable variableName="runId" value="#[uuid()]"/>
+</sub-flow>`)
+
+const yml = (o) => Object.entries(o).map(([k, v]) => `${k}:\n` + Object.entries(v).map(([a, b]) => `  ${a}: "${b}"`).join('\n')).join('\n') + '\n'
+const sftpY = (user) => ({ sftp: { host: 'sftp.brightmart.lab', user } })
+const dbY = (name, user) => ({ db: { host: 'sql01.brightmart.lab', user, name } })
+const mqY = { mq: { url: 'https://mq-eu.anypoint.mulesoft.com/api/v1', clientId: 'brightmart-consumer' } }
+const hostY = (k) => ({ [k]: { host: `${k}.brightmart.lab` } })
+const dirY = (k, d) => ({ [k]: { dir: d } })
+
+// the config elements (connectors, object stores) of a flow text go to global.xml, the rest is the main file; the flow of the main file calls the shared sub-flows
+const CFG_RE = /<(\w[\w-]*:(?:config|object-store))\b[^>]*?(?:\/>|>[\s\S]*?<\/\1>)\s*/g
+const parts = (xml) => ({ cfg: (xml.match(CFG_RE) ?? []).map((s) => s.trim()), flows: xml.replace(CFG_RE, '').trim() })
+
+function wire(x) {
+  const m = /<flow\b[^>]*>\s*/.exec(x)
+  const start = m.index + m[0].length
+  const open = /^<([\w:-]+)[^>]*?(\/?)>/.exec(x.slice(start))
+  let end = start + open[0].length
+  if (!open[2]) {
+    const re = new RegExp(`<(/?)${open[1]}\\b[^>]*?(/?)>`, 'g')
+    re.lastIndex = end
+    for (let depth = 1, t; depth && (t = re.exec(x));) {
+      if (t[2]) continue
+      depth += t[1] ? -1 : 1
+      end = re.lastIndex
+    }
+  }
+  const policy = /^\s*<redelivery-policy[^>]*\/>/.exec(x.slice(end))
+  if (policy) end += policy[0].length
+  const refs = ['trace-start', 'log-with-correlation-id', 'new-run-id'].map((r) => `\n  <flow-ref name="${r}"/>`).join('')
+  return x.slice(0, end) + refs + x.slice(end)
+}
+
+const LAYOUT = 'The project has the main file, a global file with the connector configurations and the properties, a common file with shared sub-flows, and config.yaml.'
+const MORE = 'The project has more than one file, so open the others in the Package Explorer too.'
+
+function upgrade(e, x) {
+  const b = parts(e.xml)
+  const f = parts(e.fixed)
+  const files = {
+    [GLOBAL_PATH]: GLOBAL([...b.cfg, ...x.cfg]),
+    'src/main/mule/common.xml': COMMON,
+    'src/main/resources/config.yaml': yml({ http: { port: '8081' }, ...x.yaml }),
+  }
+  const fixedGlobal = GLOBAL([...f.cfg, ...x.cfg])
+  const scope = Object.entries(x.scope ?? {})
+  const checks = [
+    ...e.checks.map((c) => {
+      const hit = scope.find(([k]) => c.label.includes(k))
+      return { group: 'The fix', ...c, ...(hit ? { in: hit[1] } : {}) }
+    }),
+    chk('Healthy parts', 'The properties file is still read', { in: 'global.xml', has: '<configuration-properties file="config.yaml"' }),
+    chk('Healthy parts', 'The connector configuration is in the global file', { in: 'global.xml', has: x.cfgRef }),
+    chk('Healthy parts', 'The flow still logs with the correlation ID', { flow: x.flow, has: '<flow-ref name="log-with-correlation-id"' }),
+    chk('Healthy parts', 'The connection properties are in config.yaml', { in: 'config.yaml', has: x.yamlKey }),
+  ]
+  return {
+    ...e,
+    how: `${e.how} ${MORE}`,
+    brief: `${e.brief}\n\n${LAYOUT}`,
+    xml: wire(b.flows),
+    files,
+    fixed: wire(f.flows),
+    ...(fixedGlobal !== files[GLOBAL_PATH] ? { fixedFiles: { [GLOBAL_PATH]: fixedGlobal } } : {}),
+    checks,
+  }
+}
+
+const SFTP_CFG = (n) => `<sftp:config name="${n}"`
+const EXTRA = {
+  'p-files-sftp-double-pickup': { flow: 'stock-receipts-flow', cfg: [dbMs('Stock_DB')], yaml: { ...sftpY('svc-stock'), ...dbY('Stock', 'svc_stock') }, cfgRef: SFTP_CFG('Stock_SFTP'), yamlKey: 'sftp: host:', scope: { 'store survives': 'global.xml' } },
+  'p-files-sftp-partial-file': { flow: 'partner-stock-flow', cfg: [dbMs('Stock_DB')], yaml: { ...sftpY('svc-partner'), ...dbY('Stock', 'svc_stock') }, cfgRef: SFTP_CFG('Stock_SFTP'), yamlKey: 'sftp: host:' },
+  'p-files-sftp-archive': { flow: 'stock-archive-flow', cfg: [httpReq('Stock_Service', 'stock')], yaml: { ...sftpY('svc-stock'), ...hostY('stock') }, cfgRef: SFTP_CFG('Stock_SFTP'), yamlKey: 'sftp: host:' },
+  'p-files-large-oom': { flow: 'pos-sales-flow', cfg: [fileCfg('Out_Files', 'out')], yaml: { ...sftpY('svc-pos'), ...dirY('out', '/data/out') }, cfgRef: SFTP_CFG('Pos_SFTP'), yamlKey: 'sftp: host:' },
+  'p-files-batch-failed-records': { flow: 'loyalty-members-flow', cfg: [httpReq('Crm_API', 'crm')], yaml: { ...sftpY('svc-loyalty'), ...hostY('crm') }, cfgRef: SFTP_CFG('Loyalty_SFTP'), yamlKey: 'sftp: host:' },
+  'p-files-ftp-mode': { flow: 'sales-import-flow', cfg: [dbMs('Sales_DB')], yaml: { ftp: { host: 'ftp.brightmart.lab', user: 'legacy_pos' }, ...dbY('Sales', 'svc_sales') }, cfgRef: '<ftp:config name="Pos_FTP"', yamlKey: 'ftp: host:', scope: { 'data connection': 'global.xml', 'byte for byte': 'global.xml' } },
+  'p-batch-monitor-step': { flow: 'product-sync-flow', cfg: [fileCfg('Supplier_Files', 'suppliers'), dbMs('Shop_DB')], yaml: { ...dirY('suppliers', '/data/suppliers'), ...dbY('Shop', 'svc_catalog') }, cfgRef: '<db:config name="Shop_DB"', yamlKey: 'db: host:' },
+  'p-db-sql-deadlock': { flow: 'payment-flow', cfg: [dbMs('Orders_DB'), httpReq('Payment_Provider', 'payments')], yaml: { ...dbY('Orders', 'svc_orders'), ...hostY('payments') }, cfgRef: '<db:config name="Orders_DB"', yamlKey: 'db: host:' },
+  'p-db-oracle-paging': { flow: 'customer-export-flow', cfg: [dbOra('Oracle_DB'), fileCfg('Share_Files', 'share')], yaml: { db: { host: 'ora01.brightmart.lab', user: 'svc_export', instance: 'BRIGHT' }, ...dirY('share', '/mnt/share') }, cfgRef: '<db:config name="Oracle_DB"', yamlKey: 'db: host:' },
+  'p-db-bulk-insert': { flow: 'price-import-flow', cfg: [fileCfg('Price_Files', 'prices'), dbMs('Pricing_DB')], yaml: { ...dirY('prices', '/data/prices'), ...dbY('Pricing', 'svc_pricing') }, cfgRef: '<db:config name="Pricing_DB"', yamlKey: 'db: host:' },
+  'p-mq-fifo-order': { flow: 'order-status-flow', cfg: [dbMs('Orders_DB')], yaml: { ...mqY, ...dbY('Orders', 'svc_orders') }, cfgRef: '<anypoint-mq:config name="MQ_Config"', yamlKey: 'mq: url:' },
+  'p-mq-dlq-redrive': { flow: 'invoice-sync-flow', cfg: [httpReq('Billing_API', 'billing')], yaml: { ...mqY, ...hostY('billing') }, cfgRef: '<anypoint-mq:config name="MQ_Config"', yamlKey: 'mq: url:', scope: { 'Object Store': 'global.xml' } },
+  'p-mq-poison': { flow: 'shipment-label-flow', cfg: [httpReq('Carrier_API', 'carrier')], yaml: { ...mqY, ...hostY('carrier') }, cfgRef: '<anypoint-mq:config name="MQ_Config"', yamlKey: 'mq: url:' },
+  'p-db-console-blocking': { flow: 'refund-flow', cfg: [dbMs('Orders_DB'), httpReq('Payment_Provider', 'payments')], yaml: { ...dbY('Orders', 'svc_orders'), ...hostY('payments') }, cfgRef: '<db:config name="Orders_DB"', yamlKey: 'db: host:' },
+  'p-db-console-plan': { flow: 'settlement-flow', cfg: [dbMs('Orders_DB'), fileCfg('Finance_Files', 'finance')], yaml: { ...dbY('Orders', 'svc_orders'), ...dirY('finance', '/mnt/finance') }, cfgRef: '<db:config name="Orders_DB"', yamlKey: 'db: host:' },
+}
+
+export const FIX = Object.fromEntries(Object.entries(RAW).map(([id, e]) => [id, upgrade(e, EXTRA[id])]))

@@ -237,7 +237,7 @@ PROJECT['p-e2e-sap'] = {
   <sap:simple-connection-provider-connection applicationServerHost="@{sap.applicationServerHost}" systemNumber="@{sap.systemNumber}" client="@{sap.client}" username="@{sap.username}" password="@{secure::sap.password}"/>
 </sap:sap-config>
 <sap:sap-config name="SAP_Listener_Config">
-  <sap:simple-connection-provider-connection applicationServerHost="@{sap.applicationServerHost}" systemNumber="@{sap.systemNumber}" client="@{sap.client}" username="@{sap.username}" password="@{secure::sap.password}" gatewayHost="@{sap.gatewayHost}" gatewayService="@{sap.gatewayService}" programID="@{sap.programId}" connectionCount="@{sap.connectionCount}"/>
+  <sap:simple-connection-provider-connection applicationServerHost="@{sap.applicationServerHost}" systemNumber="@{sap.systemNumber}" client="@{sap.client}" username="@{sap.username}" password="@{secure::sap.password}"/>
 </sap:sap-config>
 <os:object-store name="Order_Status_Store" persistent="true" entryTtl="@{orders.statusTtlDays}" entryTtlUnit="DAYS"/>`),
     [M + 'sap-orders.xml']: X(`<flow name="post-order">
@@ -262,7 +262,7 @@ output application/json
 </flow>
 
 <flow name="sap-status-listener-flow">
-  <sap:document-listener config-ref="SAP_Listener_Config"/>
+  <sap:document-listener config-ref="SAP_Listener_Config" gatewayHost="@{sap.gatewayHost}" gatewayService="@{sap.gatewayService}" programID="@{sap.programId}" connectionCount="@{sap.connectionCount}"/>
   <set-variable variableName="orderId" value="#[payload.ALEAUD01.IDOC.E1STATE.STAPA1]"/>
   <set-variable variableName="state" value="#[payload.ALEAUD01.IDOC.E1STATE.STATUS]"/>
   <choice>
@@ -303,7 +303,7 @@ ORDERS05: { IDOC @(BEGIN: "1"): {
 
 <sub-flow name="send-idoc">
   <until-successful maxRetries="@{retry.attempts}" millisBetweenRetries="@{retry.delayMs}">
-    <sap:send config-ref="SAP_Config" key="ORDERS05" type="IDOC"/>
+    <sap:send config-ref="SAP_Config" idocName="ORDERS05"/>
   </until-successful>
 </sub-flow>
 
@@ -336,16 +336,16 @@ retry:
   checks: [
     ...base('sap-orders.xml'),
     chk(G, 'Add the client config SAP_Config (sap:simple-connection-provider-connection) with sap.applicationServerHost, sap.systemNumber, sap.client, sap.username and secure::sap.password', { in: 'global.xml', has: `<sap:sap-config\\s+name="SAP_Config".*?${A('sap:simple-connection-provider-connection', 'sap\\.applicationServerHost', 'sap\\.systemNumber', 'sap\\.client', 'sap\\.username', '(?:secure::)?sap\\.password')}` }),
-    chk(G, 'Add the listener config SAP_Listener_Config with the registration settings sap.gatewayHost, sap.gatewayService, sap.programId and sap.connectionCount', { in: 'global.xml', has: `<sap:sap-config\\s+name="SAP_Listener_Config".*?${A('sap:simple-connection-provider-connection', 'sap\\.gatewayHost', 'sap\\.gatewayService', 'programID="[^"]*sap\\.programId', 'sap\\.connectionCount')}` }),
+    chk(G, 'Add the listener config SAP_Listener_Config (sap:simple-connection-provider-connection) with sap.applicationServerHost, sap.systemNumber, sap.client, sap.username and secure::sap.password', { in: 'global.xml', has: `<sap:sap-config\\s+name="SAP_Listener_Config".*?${A('sap:simple-connection-provider-connection', 'sap\\.applicationServerHost', 'sap\\.systemNumber', 'sap\\.client', 'sap\\.username', '(?:secure::)?sap\\.password')}` }),
     chk(G, 'Add a persistent object store Order_Status_Store (os:object-store) for the status of the orders', { in: 'global.xml', has: '<os:object-store\\s(?=[^>]*name="Order_Status_Store")(?=[^>]*persistent="true")' }),
     chk('Flow post-order', 'Flow post-order (POST /orders): flow-ref validate-order, order-to-orders05, send-idoc and log-order-step in this order', { flow: 'post-order', has: seq('validate-order', 'order-to-orders05', 'send-idoc', 'log-order-step') }),
     chk('Flow post-order', 'Flow post-order: answer with the variable httpStatus 202 and a payload with the orderId and status ACCEPTED', { flow: 'post-order', has: 'variableName="httpStatus"\\s+value="202".*?<set-payload.*?ACCEPTED' }),
     chk('Flow get-order-status', 'Flow get-order-status (GET /orders/{orderId}): os:retrieve of the order id from Order_Status_Store', { flow: 'get-order-status', has: '<os:retrieve\\s(?=[^>]*objectStore="Order_Status_Store")' }),
-    chk('Flow sap-status-listener-flow', 'Flow sap-status-listener-flow: a sap:document-listener on SAP_Listener_Config that reads the order id from E1STATE.STAPA1 and the status from E1STATE.STATUS', { flow: 'sap-status-listener-flow', has: '<sap:document-listener\\s(?=[^>]*SAP_Listener_Config).*?E1STATE\\.STAPA1.*?E1STATE\\.STATUS' }),
+    chk('Flow sap-status-listener-flow', 'Flow sap-status-listener-flow: a sap:document-listener on SAP_Listener_Config with the registration settings sap.gatewayHost, sap.gatewayService, sap.programId and sap.connectionCount, that reads the order id from E1STATE.STAPA1 and the status from E1STATE.STATUS', { flow: 'sap-status-listener-flow', has: '<sap:document-listener\\s(?=[^>]*SAP_Listener_Config)(?=[^>]*sap\\.gatewayHost)(?=[^>]*sap\\.gatewayService)(?=[^>]*programID="[^"]*sap\\.programId)(?=[^>]*sap\\.connectionCount).*?E1STATE\\.STAPA1.*?E1STATE\\.STATUS' }),
     chk('Flow sap-status-listener-flow', 'Flow sap-status-listener-flow: a choice on STATUS 53 (POSTED), otherwise log a WARN and keep NOT_POSTED; then flow-ref store-order-status', { flow: 'sap-status-listener-flow', has: `<choice>.*?'53'.*?POSTED.*?<logger\\s+level="WARN".*?NOT_POSTED.*?${fr('store-order-status')}` }),
     chk(S, 'Sub-flow validate-order in common.xml: raise-error APP:BAD_REQUEST when the order has no items, no customer or more items than orders.maxItems', { in: 'common.xml', flow: 'validate-order', has: 'isEmpty\\(payload\\.items\\).*?orders\\.maxItems.*?<raise-error\\s+type="APP:BAD_REQUEST"' }),
     chk(S, 'Sub-flow order-to-orders05 in common.xml: a Transform Message to application/xml with the root ORDERS05 and the segments E1EDK14, E1EDKA1, E1EDK02 and E1EDP01 for each item', { in: 'common.xml', flow: 'order-to-orders05', has: 'output application/xml.*?ORDERS05.*?E1EDK14.*?E1EDKA1.*?E1EDK02.*?E1EDP01' }),
-    chk(S, 'Sub-flow send-idoc in common.xml: sap:send with key ORDERS05 and type IDOC', { in: 'common.xml', flow: 'send-idoc', has: A('sap:send', 'key="ORDERS05"', 'type="IDOC"') }),
+    chk(S, 'Sub-flow send-idoc in common.xml: sap:send (Send IDoc) with idocName ORDERS05', { in: 'common.xml', flow: 'send-idoc', has: A('sap:send', 'idocName="ORDERS05"') }),
     chk(S, 'Sub-flow store-order-status in common.xml: os:store of the order status under the order id in Order_Status_Store', { in: 'common.xml', flow: 'store-order-status', has: '<os:store\\s(?=[^>]*Order_Status_Store)' }),
     chk(S, 'Sub-flow log-order-step in common.xml: logs the order id and the correlation id', { in: 'common.xml', flow: 'log-order-step', has: '<logger.*?orderId.*?correlationId' }),
     chk(FAIL, 'Failure, SAP not reachable or retries used up (SAP:CONNECTIVITY, MULE:RETRY_EXHAUSTED): log it and answer 503', { in: 'error-handling.xml', has: errHas('SAP:CONNECTIVITY', 503) }),
@@ -1167,13 +1167,13 @@ PROJECT['p-e2e-hl7'] = {
     </tls:context>
   </mllp:mllp-listener-connection>
 </mllp:mllp-listener-config>
-<mllp:mllp-sender-config name="MLLP_LIS_config">
-  <mllp:mllp-sender-connection host="@{lis.host}" port="@{lis.port}">
+<mllp:request-config name="MLLP_LIS_config">
+  <mllp:mllp-requester-connection host="@{lis.host}" port="@{lis.port}">
     <reconnection>
       <reconnect count="@{lis.retries}" frequency="@{lis.retryDelayMs}"/>
     </reconnection>
-  </mllp:mllp-sender-connection>
-</mllp:mllp-sender-config>
+  </mllp:mllp-requester-connection>
+</mllp:request-config>
 <hl7:config name="HL7_EDI_Config">
   <hl7:schemas>
     <hl7:schema value="@{hl7.schema}"/>
@@ -1218,7 +1218,11 @@ output application/json
 </sub-flow>
 
 <sub-flow name="validate-adt">
-  <hl7:validate config-ref="HL7_EDI_Config"/>
+  <choice>
+    <when expression="#[payload.MSH.'MSH-09'.'MSG-01' != 'ADT']">
+      <raise-error type="APP:INVALID_MESSAGE" description="Only ADT messages are accepted"/>
+    </when>
+  </choice>
 </sub-flow>
 
 <sub-flow name="adt-to-lis">
@@ -1251,8 +1255,8 @@ payload update {
   <logger level="INFO" message="#['ADT ' ++ vars.controlId ++ ' sent to the LIS, correlation ' ++ correlationId]"/>
 </sub-flow>`),
     [M + 'error-handling.xml']: errorFile([
-      { t: 'VALIDATION:DUPLICATE_MESSAGE', mode: 'continue', log: false, extra: `    <logger level="INFO" message="#['Duplicate ' ++ vars.controlId ++ ', acknowledged again, correlation ' ++ correlationId]"/>\n` },
-      { t: 'HL7:VALIDATION, MLLP:CONNECTIVITY, MLLP:TIMEOUT, APP:LIS_REJECTED', mode: 'continue', extra: '    <flow-ref name="park-message"/>\n' },
+      { t: 'MULE:DUPLICATE_MESSAGE', mode: 'continue', log: false, extra: `    <logger level="INFO" message="#['Duplicate ' ++ vars.controlId ++ ', acknowledged again, correlation ' ++ correlationId]"/>\n` },
+      { t: 'HL7:PARSE, HL7:SCHEMA, APP:INVALID_MESSAGE, MLLP:CONNECTIVITY, MLLP:SENDING_ERROR, MLLP:RETRY_EXHAUSTED, APP:LIS_REJECTED', mode: 'continue', extra: '    <flow-ref name="park-message"/>\n' },
       { t: 'OS:KEY_NOT_FOUND, APP:NOT_FOUND', code: 404, msg: 'Unknown control ID', mode: 'continue' },
     ]),
     [RES]: `mllp:
@@ -1270,7 +1274,7 @@ hl7:
   checks: [
     ...base('hl7.xml'),
     chk(G, 'Add the MLLP listener config MLLP_TLS_Listener_config on mllp.port with a TLS key store (mllp.tls.keystore and secure::mllp.tls.keystorePassword)', { in: 'global.xml', has: `<mllp:mllp-listener-config\\s+name="MLLP_TLS_Listener_config".*?${A('mllp:mllp-listener-connection', 'mllp\\.port')}.*?<tls:key-store\\s(?=[^>]*mllp\\.tls\\.keystore)(?=[^>]*(?:secure::)?mllp\\.tls\\.keystorePassword)` }),
-    chk(G, 'Add the MLLP sender config MLLP_LIS_config on lis.host and lis.port with a reconnection (reconnect count ${lis.retries}, frequency ${lis.retryDelayMs})', { in: 'global.xml', has: `<mllp:mllp-sender-config\\s+name="MLLP_LIS_config".*?${A('mllp:mllp-sender-connection', 'lis\\.host', 'lis\\.port')}.*?<reconnect\\s(?=[^>]*\\$\\{lis\\.retries\\})(?=[^>]*\\$\\{lis\\.retryDelayMs\\})` }),
+    chk(G, 'Add the MLLP request config MLLP_LIS_config (mllp:request-config) on lis.host and lis.port with a reconnection (reconnect count ${lis.retries}, frequency ${lis.retryDelayMs})', { in: 'global.xml', has: `<mllp:request-config\\s+name="MLLP_LIS_config".*?${A('mllp:mllp-requester-connection', 'lis\\.host', 'lis\\.port')}.*?<reconnect\\s(?=[^>]*\\$\\{lis\\.retries\\})(?=[^>]*\\$\\{lis\\.retryDelayMs\\})` }),
     chk(G, 'Add the HL7 config HL7_EDI_Config with the schema from hl7.schema', { in: 'global.xml', has: '<hl7:config\\s+name="HL7_EDI_Config".*?<hl7:schema\\s(?=[^>]*hl7\\.schema)' }),
     chk(G, 'Add two persistent object stores, delivered-ids (entries kept adt.dedupeDays days) and error-store', { in: 'global.xml', has: '<os:object-store\\s(?=[^>]*name="delivered-ids")(?=[^>]*persistent="true")(?=[^>]*adt\\.dedupeDays).*?<os:object-store\\s(?=[^>]*name="error-store")' }),
     chk('Flow adt-intake-flow', 'Flow adt-intake-flow: an MLLP listener on MLLP_TLS_Listener_config, then flow-ref parse-adt, validate-adt, an idempotent-message-validator on delivered-ids, then adt-to-lis, send-to-lis and log-adt-step', { flow: 'adt-intake-flow', has: `<mllp:mllp-listener\\s(?=[^>]*MLLP_TLS_Listener_config).*?${seq('parse-adt', 'validate-adt')}.*?<idempotent-message-validator\\s(?=[^>]*delivered-ids).*?${seq('adt-to-lis', 'send-to-lis', 'log-adt-step')}` }),
@@ -1278,14 +1282,14 @@ hl7:
     chk('Flow get-status', 'Flow get-status (GET /status): a Transform Message that answers the listener (mllp.port) and the LIS (lis.host and lis.port)', { flow: 'get-status', has: '<ee:transform.*?mllp\\.port.*?lis\\.host.*?lis\\.port' }),
     chk('Flow get-message', 'Flow get-message (GET /messages/{controlId}): os:contains of the control ID in delivered-ids and in error-store, and raise-error APP:NOT_FOUND when it is in neither', { flow: 'get-message', has: '<os:contains\\s(?=[^>]*delivered-ids).*?<os:contains\\s(?=[^>]*error-store).*?<raise-error\\s+type="APP:NOT_FOUND"' }),
     chk(S, 'Sub-flow parse-adt in common.xml: hl7:read, keep MSH-10 in the variable controlId and log the control ID with the correlation id', { in: 'common.xml', flow: 'parse-adt', has: '<hl7:read.*?variableName="controlId".*?MSH-10.*?<logger.*?correlationId' }),
-    chk(S, 'Sub-flow validate-adt in common.xml: hl7:validate', { in: 'common.xml', flow: 'validate-adt', has: '<hl7:validate' }),
+    chk(S, 'Sub-flow validate-adt in common.xml: raise-error APP:INVALID_MESSAGE when the message type in MSH-09 is not ADT (the schema check is done by hl7:read)', { in: 'common.xml', flow: 'validate-adt', has: 'MSH-09.*?<raise-error\\s+type="APP:INVALID_MESSAGE"' }),
     chk(S, 'Sub-flow adt-to-lis in common.xml: a Transform Message to application/hl7 that sets MSH-03 to MULESOFT and MSH-05 to LIS', { in: 'common.xml', flow: 'adt-to-lis', has: 'application/hl7.*?MSH-03.*?MULESOFT.*?MSH-05.*?LIS' }),
     chk(S, 'Sub-flow send-to-lis in common.xml: mllp:send on MLLP_LIS_config and raise-error APP:LIS_REJECTED when MSA-01 of the ACK is not AA', { in: 'common.xml', flow: 'send-to-lis', has: '<mllp:send\\s(?=[^>]*MLLP_LIS_config).*?MSA-01.*?<raise-error\\s+type="APP:LIS_REJECTED"' }),
     chk(S, 'Sub-flow park-message in common.xml: os:store the message under its control ID in error-store and log a WARN with the correlation id', { in: 'common.xml', flow: 'park-message', has: '<os:store\\s(?=[^>]*error-store).*?<logger\\s+level="WARN".*?correlationId' }),
-    chk(FAIL, 'Failure, a control ID seen before (VALIDATION:DUPLICATE_MESSAGE): an on-error-continue that logs it and does not send again', { in: 'error-handling.xml', has: '<on-error-continue\\s+type="[^"]*VALIDATION:DUPLICATE_MESSAGE[^"]*">(?:(?!</on-error).)*?<logger.*?Duplicate' }),
-    chk(FAIL, 'Failure, the LIS cannot be reached (MLLP:CONNECTIVITY, MLLP:TIMEOUT): log it and park the message with flow-ref park-message', { in: 'error-handling.xml', has: '<on-error-continue\\s+type="[^"]*MLLP:CONNECTIVITY[^"]*">(?:(?!</on-error).)*?<flow-ref\\s+name="log-error"(?:(?!</on-error).)*?<flow-ref\\s+name="park-message"' }),
+    chk(FAIL, 'Failure, a control ID seen before (MULE:DUPLICATE_MESSAGE): an on-error-continue that logs it and does not send again', { in: 'error-handling.xml', has: '<on-error-continue\\s+type="[^"]*MULE:DUPLICATE_MESSAGE[^"]*">(?:(?!</on-error).)*?<logger.*?Duplicate' }),
+    chk(FAIL, 'Failure, the LIS cannot be reached (MLLP:CONNECTIVITY, MLLP:SENDING_ERROR, MLLP:RETRY_EXHAUSTED): log it and park the message with flow-ref park-message', { in: 'error-handling.xml', has: '<on-error-continue\\s+type="[^"]*MLLP:CONNECTIVITY[^"]*">(?:(?!</on-error).)*?<flow-ref\\s+name="log-error"(?:(?!</on-error).)*?<flow-ref\\s+name="park-message"' }),
     chk(FAIL, 'Failure, the LIS answers AE or AR (APP:LIS_REJECTED): log it and park the message', { in: 'error-handling.xml', has: '<on-error-continue\\s+type="[^"]*APP:LIS_REJECTED[^"]*">(?:(?!</on-error).)*?<flow-ref\\s+name="park-message"' }),
-    chk(FAIL, 'Failure, a message that is not valid HL7 (HL7:VALIDATION): log it and park the message', { in: 'error-handling.xml', has: '<on-error-continue\\s+type="[^"]*HL7:VALIDATION[^"]*">(?:(?!</on-error).)*?<flow-ref\\s+name="park-message"' }),
+    chk(FAIL, 'Failure, a message that is not valid HL7 (HL7:PARSE, HL7:SCHEMA, APP:INVALID_MESSAGE): log it and park the message', { in: 'error-handling.xml', has: '<on-error-continue\\s+type="[^"]*HL7:PARSE[^"]*">(?:(?!</on-error).)*?<flow-ref\\s+name="park-message"' }),
     chk(FAIL, 'Failure, an unknown control ID (OS:KEY_NOT_FOUND, APP:NOT_FOUND): log it and answer 404', { in: 'error-handling.xml', has: errHas('APP:NOT_FOUND', 404) }),
     chk(FAIL, 'Failure, a short break of the LIS link: the reconnection of MLLP_LIS_config retries ${lis.retries} times before the message is parked', { in: 'global.xml', has: '<reconnect\\s[^>]*\\$\\{lis\\.retries\\}' }),
     chk(PR, 'config.yaml: mllp port and lis port, retries 3 and retryDelayMs 2000', { in: 'config.yaml', has: 'mllp:\\s*port:.*?lis:\\s*port:.*?retries:\\s*"?3"?\\s*retryDelayMs:\\s*"?2000' }),
@@ -1394,7 +1398,7 @@ output application/json
 </sub-flow>`),
     [M + 'error-handling.xml']: errorFile([
       { t: 'S3:CONNECTIVITY, SQS:CONNECTIVITY, DB:CONNECTIVITY, MULE:RETRY_EXHAUSTED', code: 503, msg: 'AWS or the order database is not available' },
-      { t: 'S3:ACCESS_DENIED', code: 403, msg: 'The integration is not allowed to use the bucket' },
+      { t: 'S3:FORBIDDEN', code: 403, msg: 'The integration is not allowed to use the bucket' },
       { t: 'S3:NO_SUCH_KEY, APP:NOT_FOUND', code: 404, msg: 'No POD for this shipment', mode: 'continue' },
       { t: 'APP:BAD_REQUEST', code: 400, msg: 'A POD needs shipment, order and deliveredAt', mode: 'continue' },
     ]),
@@ -1426,7 +1430,7 @@ retry:
     chk(S, 'Sub-flow queue-pod-event in common.xml: sqs:send-message to sqs.queueUrl', { in: 'common.xml', flow: 'queue-pod-event', has: '<sqs:send-message\\s(?=[^>]*sqs\\.queueUrl)' }),
     chk(S, 'Sub-flow mark-order-delivered in common.xml: db:update of dbo.orders to DELIVERED with the pod_key, and raise-error APP:ORDER_NOT_FOUND when payload.affectedRows is not 1', { in: 'common.xml', flow: 'mark-order-delivered', has: '<db:update.*?orders.*?DELIVERED.*?pod_key.*?affectedRows.*?<raise-error\\s+type="APP:ORDER_NOT_FOUND"' }),
     chk(FAIL, 'Failure, AWS or the order database down (S3:CONNECTIVITY, SQS:CONNECTIVITY, DB:CONNECTIVITY): log it and answer 503', { in: 'error-handling.xml', has: errHas('S3:CONNECTIVITY', 503) }),
-    chk(FAIL, 'Failure, access denied on the bucket (S3:ACCESS_DENIED): log it and answer 403', { in: 'error-handling.xml', has: errHas('S3:ACCESS_DENIED', 403) }),
+    chk(FAIL, 'Failure, access denied on the bucket (S3:FORBIDDEN): log it and answer 403', { in: 'error-handling.xml', has: errHas('S3:FORBIDDEN', 403) }),
     chk(FAIL, 'Failure, no POD for the shipment (S3:NO_SUCH_KEY, APP:NOT_FOUND): log it and answer 404', { in: 'error-handling.xml', has: errHas('S3:NO_SUCH_KEY', 404) }),
     chk(FAIL, 'Failure, a POD without shipment or order (APP:BAD_REQUEST): log it and answer 400', { in: 'error-handling.xml', has: errHas('APP:BAD_REQUEST', 400) }),
     chk(FAIL, 'Failure, transient S3 error: store-pod retries with until-successful, maxRetries ${retry.attempts} and millisBetweenRetries ${retry.delayMs}', { in: 'common.xml', flow: 'store-pod', has: '<until-successful\\s(?=[^>]*\\$\\{retry\\.attempts\\})(?=[^>]*\\$\\{retry\\.delayMs\\})' }),
@@ -1552,7 +1556,7 @@ payload map {
 </sub-flow>`),
     [M + 'error-handling.xml']: errorFile([
       { t: 'DB:CONNECTIVITY, SNOWFLAKE:CONNECTIVITY, MULE:RETRY_EXHAUSTED', code: 503, msg: 'The order database or Snowflake is not available' },
-      { t: 'SNOWFLAKE:TIMEOUT, DB:TIMEOUT', code: 504, msg: 'The load did not finish in time' },
+      { t: 'SNOWFLAKE:QUERY_EXECUTION, DB:QUERY_EXECUTION', code: 504, msg: 'The load did not finish or a statement failed' },
       { t: 'APP:NOT_FOUND', code: 404, msg: 'No load for this date', mode: 'continue' },
       { t: 'APP:BAD_REQUEST', code: 400, msg: 'The date must look like 2024-05-31', mode: 'continue' },
     ]),
@@ -1586,7 +1590,7 @@ retry:
     chk(S, 'Sub-flow record-load in common.xml: db:insert into dbo.load_log with the date, the rows and the status', { in: 'common.xml', flow: 'record-load', has: '<db:insert.*?load_log.*?business_date.*?rows_loaded.*?status' }),
     chk(S, 'Sub-flow validate-load-date in common.xml: raise-error APP:BAD_REQUEST when payload.date does not look like yyyy-MM-dd', { in: 'common.xml', flow: 'validate-load-date', has: 'payload\\.date.*?matches.*?<raise-error\\s+type="APP:BAD_REQUEST"' }),
     chk(FAIL, 'Failure, the order database or Snowflake down (DB:CONNECTIVITY, SNOWFLAKE:CONNECTIVITY, MULE:RETRY_EXHAUSTED): log it and answer 503', { in: 'error-handling.xml', has: errHas('DB:CONNECTIVITY', 503) }),
-    chk(FAIL, 'Failure, the load is too slow (SNOWFLAKE:TIMEOUT, DB:TIMEOUT): log it and answer 504', { in: 'error-handling.xml', has: errHas('SNOWFLAKE:TIMEOUT', 504) }),
+    chk(FAIL, 'Failure, a load statement fails or runs past its timeout (SNOWFLAKE:QUERY_EXECUTION, DB:QUERY_EXECUTION): log it and answer 504', { in: 'error-handling.xml', has: errHas('SNOWFLAKE:QUERY_EXECUTION', 504) }),
     chk(FAIL, 'Failure, no load recorded for the date (APP:NOT_FOUND): log it and answer 404', { in: 'error-handling.xml', has: errHas('APP:NOT_FOUND', 404) }),
     chk(FAIL, 'Failure, a date that is not valid (APP:BAD_REQUEST): log it and answer 400', { in: 'error-handling.xml', has: errHas('APP:BAD_REQUEST', 400) }),
     chk(FAIL, 'Failure, transient Snowflake error: load-to-snowflake runs in until-successful with maxRetries ${retry.attempts} and millisBetweenRetries ${retry.delayMs}', { in: 'common.xml', flow: 'load-to-snowflake', has: '<until-successful\\s(?=[^>]*\\$\\{retry\\.attempts\\})(?=[^>]*\\$\\{retry\\.delayMs\\})' }),

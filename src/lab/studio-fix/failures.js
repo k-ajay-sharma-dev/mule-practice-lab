@@ -1,4 +1,7 @@
 // Studio fix tasks of a group of troubleshooting labs. See studio-fix.js for the shape of an entry.
+// Every entry is a small project: the main file (the flow with the fault), global.xml, common.xml and config.yaml (see the end of this file).
+import { wrapMule } from '../../studio/lab-task.js'
+import { chk } from '../studio-project/kit.js'
 
 // p-fail-duplicate-orders
 const DUP_BROKEN = `<os:object-store name="Watermark_Store" persistent="false"/>
@@ -363,7 +366,7 @@ const CACHE_FIXED = `<ee:object-store-caching-strategy name="Customer_Cache" key
   <ee:invalidate-key cachingStrategy-ref="Customer_Cache" key="#['customer:' ++ vars.customerId]"/>
 </flow>`
 
-export const FIX = {
+const RAW = {
   'p-fail-duplicate-orders': {
     after: 'Find the cause',
     app: 'order-sync-poll',
@@ -519,3 +522,136 @@ export const FIX = {
     ],
   },
 }
+
+// ---- the project around each flow: global.xml (properties, connector configs, a sub-flow), common.xml (shared sub-flows), config.yaml
+// The config elements (connectors, object stores, caching strategies) of the flow text go to global.xml, the rest is the main file.
+// The labs of jobs-api.js and led.js use `upgrade` too.
+export const GLOBAL_PATH = 'src/main/mule/global.xml'
+const SECURE = `<secure-properties:config name="Secure_Props" file="secure-\${env}.yaml" key="\${mule.key}">
+  <secure-properties:encrypt algorithm="Blowfish"/>
+</secure-properties:config>`
+const first = (name) => name.split('_')[0].toLowerCase()
+const dbMs = (n) => `<db:config name="${n}">\n  <db:mssql-connection host="\${db.host}" port="1433" user="\${db.user}" password="\${secure::db.password}" databaseName="\${db.name}"/>\n</db:config>`
+const mqCfg = (n) => `<anypoint-mq:config name="${n}">\n  <anypoint-mq:connection url="\${mq.url}" clientId="\${mq.client_id}" clientSecret="\${secure::mq.client_secret}"/>\n</anypoint-mq:config>`
+const listenerCfg = (n) => `<http:listener-config name="${n}">\n  <http:listener-connection host="0.0.0.0" port="\${http.port}"/>\n</http:listener-config>`
+const fileCfg = (n) => `<file:config name="${n}">\n  <file:connection workingDir="\${${first(n)}.dir}"/>\n</file:config>`
+const httpCfg = (n) => `<http:request-config name="${n}">\n  <http:request-connection protocol="HTTPS" host="\${${first(n)}.host}" port="443"/>\n</http:request-config>`
+
+const GLOBAL = (cfg) => wrapMule(`<global-property name="env" value="dev"/>
+<configuration-properties file="config.yaml"/>
+
+${SECURE}
+
+${cfg.join('\n\n')}
+
+<sub-flow name="trace-start">
+  <set-variable variableName="startedAt" value="#[now()]"/>
+  <logger level="DEBUG" message="#['Started with correlation ID ' ++ correlationId]"/>
+</sub-flow>`)
+
+const COMMON = wrapMule(`<sub-flow name="log-with-correlation-id">
+  <logger level="INFO" category="com.brightmart.audit" message="#['corr=' ++ correlationId ++ ' flow=' ++ flow.name]"/>
+</sub-flow>
+
+<sub-flow name="new-run-id">
+  <set-variable variableName="runId" value="#[uuid()]"/>
+</sub-flow>`)
+
+// the connector configs that the flows use and the text does not define
+function autoCfg(text, defined) {
+  const refs = [...new Set([...text.matchAll(/config-ref="([\w-]+)"/g)].map((m) => m[1]))]
+  return refs.filter((r) => !defined.includes(r)).map((r) =>
+    /_DB_/.test(r) ? dbMs(r) : /^MQ_/.test(r) ? mqCfg(r) : /Listener/.test(r) ? listenerCfg(r) : /(Share|Files)_Config$/.test(r) ? fileCfg(r) : httpCfg(r))
+}
+
+const VALUE = (k, sub) => ({ host: `${k}.brightmart.lab`, dir: `/mnt/${k}`, user: `svc_${k}`, name: k, instance: 'BRIGHT', initial: '0', url: 'https://mq-eu.anypoint.mulesoft.com/api/v1', client_id: 'brightmart-consumer', client_secret: 'secret-from-runtime-manager', port: '8081' })[sub] ?? 'value'
+function yamlOf(text) {
+  const keys = [...new Set([...[...text.matchAll(/\$\{([\w.]+)\}/g)].map((m) => m[1]), ...[...text.matchAll(/\bp\('([\w.]+)'\)/g)].map((m) => m[1])])].filter((k) => k !== 'mule.key' && k !== 'env')
+  const out = {}
+  for (const k of keys) {
+    const [a, b] = k.split('.')
+    out[a] = { ...out[a], [b]: VALUE(a, b) }
+  }
+  return out
+}
+const yml = (o) => Object.entries(o).map(([k, v]) => `${k}:\n` + Object.entries(v).map(([a, b]) => `  ${a}: "${b}"`).join('\n')).join('\n') + '\n'
+
+const CFG_RE = /<([\w-]+:(?:[\w-]*config|object-store(?:-caching-strategy)?))\b[^>]*?(?:\/>|>[\s\S]*?<\/\1>)\s*/g
+const parts = (xml) => ({ cfg: (xml.match(CFG_RE) ?? []).map((s) => s.trim()), flows: xml.replace(CFG_RE, '').trim() })
+
+// the first flow of the file calls the shared sub-flows after its first element
+function wire(x) {
+  const m = /<flow\b[^>]*>\s*/.exec(x)
+  const start = m.index + m[0].length
+  const open = /^<([\w:-]+)[^>]*?(\/?)>/.exec(x.slice(start))
+  let end = start + open[0].length
+  if (!open[2]) {
+    const re = new RegExp(`<(/?)${open[1]}\\b[^>]*?(/?)>`, 'g')
+    re.lastIndex = end
+    for (let depth = 1, t; depth && (t = re.exec(x));) {
+      if (t[2]) continue
+      depth += t[1] ? -1 : 1
+      end = re.lastIndex
+    }
+  }
+  const refs = ['trace-start', 'log-with-correlation-id', 'new-run-id'].map((r) => `\n  <flow-ref name="${r}"/>`).join('')
+  return x.slice(0, end) + refs + x.slice(end)
+}
+
+const LAYOUT = 'The project has the main file, a global file with the connector configurations and the properties, a common file with shared sub-flows, and config.yaml.'
+const MORE = 'The project has more than one file, so open the others in the Package Explorer too.'
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+// x.scope: { part of a check label: 'global.xml' } the checks that read a file of their own; x.fixCfg: config elements that only the fix adds
+export function upgrade(e, x = {}) {
+  const b = parts(e.xml)
+  const f = parts(e.fixed)
+  const defined = [...(e.xml + e.fixed).matchAll(/<[\w-]+:[\w-]+\s+name="([^"]+)"/g)].map((m) => m[1])
+  const extra = autoCfg(e.xml + e.fixed, defined)
+  const flow = /<flow\s+name="([^"]+)"/.exec(b.flows)[1]
+  const globalOf = (own, more = []) => GLOBAL([...own, ...extra, ...more])
+  const yaml = { http: { port: '8081' }, ...yamlOf(globalOf(b.cfg, x.fixCfg) + e.xml + e.fixed) }
+  const files = {
+    [GLOBAL_PATH]: globalOf(b.cfg),
+    'src/main/mule/common.xml': COMMON,
+    'src/main/resources/config.yaml': yml(yaml),
+  }
+  const fixedGlobal = globalOf(f.cfg, x.fixCfg)
+  const scope = Object.entries(x.scope ?? {})
+  const ref = esc(/^<[\w:-]+\s+name="[^"]+"/.exec([...b.cfg, ...extra][0])[0])
+  const yamlHead = Object.entries(yaml)[0]
+  const checks = [
+    ...e.checks.map((c) => {
+      const hit = scope.find(([k]) => c.label.includes(k))
+      return { group: 'The fix', ...c, ...(hit ? { in: hit[1] } : {}) }
+    }),
+    chk('Healthy parts', 'The properties file is still read', { in: 'global.xml', has: '<configuration-properties file="config.yaml"' }),
+    chk('Healthy parts', 'The connector configuration is in the global file', { in: 'global.xml', has: ref }),
+    chk('Healthy parts', 'The flow still logs with the correlation ID', { flow, has: '<flow-ref name="log-with-correlation-id"' }),
+    chk('Healthy parts', 'The connection properties are in config.yaml', { in: 'config.yaml', has: `${yamlHead[0]}: ${Object.keys(yamlHead[1])[0]}:` }),
+  ]
+  return {
+    ...e,
+    how: `${e.how} ${MORE}`,
+    brief: `${e.brief}\n\n${LAYOUT}`,
+    xml: wire(b.flows),
+    files,
+    fixed: wire(f.flows),
+    ...(fixedGlobal !== files[GLOBAL_PATH] ? { fixedFiles: { [GLOBAL_PATH]: fixedGlobal } } : {}),
+    checks,
+  }
+}
+
+const G = 'global.xml'
+const SCOPE = {
+  'p-fail-duplicate-orders': { scope: { 'The watermark is kept': G } },
+  'p-fail-db-pool': { scope: { 'The pool holds': G } },
+  'p-fail-mq-ack-timeout': { fixCfg: ['<os:object-store name="Captured_Payments_Store" persistent="true"/>'] },
+  'p-chain-file-to-queue': { scope: { 'The broker URL': G } },
+  'p-chain-db-to-api': { scope: { 'Waiting for a connection': G } },
+  'p-chain-mail-to-kafka': { scope: { 'The producer waits': G } },
+  'p-fail-led-lost-correlation': { scope: { 'The request config': G, 'The new response timeout': G } },
+  'p-fail-led-stale-cache': { scope: { 'An entry lives': G, 'The cache key': G } },
+}
+
+export const FIX = Object.fromEntries(Object.entries(RAW).map(([id, e]) => [id, upgrade(e, SCOPE[id])]))
