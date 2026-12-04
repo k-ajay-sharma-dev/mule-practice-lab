@@ -93,6 +93,7 @@ function Cell({ ownerKey, index, mid, children }) {
 
 // A row of steps with a drop spot before, between and after them.
 export function Steps({ ownerKey, list, flow, empty = 'Drop components here' }) {
+  const c = useContext(CanvasCtx)
   const items = list ?? []
   return (
     <div className="st-cv-steps">
