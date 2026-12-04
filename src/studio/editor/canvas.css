@@ -52,6 +52,23 @@
 .st-cv-spot:hover .st-cv-plus, .st-cv-spot.st-over .st-cv-plus { display: block; }
 .st-cv-spot.st-over { background: var(--st-select); border-radius: 4px; }
 
+/* a drag is on: the places where a component can go are drawn large and marked, and the place under the mouse is lit */
+.st-dragging .st-cv-spot { width: 52px; background: color-mix(in srgb, var(--st-accent) 10%, transparent); outline: 1px dashed var(--st-accent); outline-offset: -2px; border-radius: 4px; }
+.st-dragging .st-cv-spot.st-first, .st-dragging .st-cv-spot.st-last { width: 52px; }
+.st-dragging .st-cv-spot.st-first .st-cv-line, .st-dragging .st-cv-spot.st-last .st-cv-line { display: none; }
+.st-dragging .st-cv-spot .st-cv-plus { display: block; opacity: 0.55; }
+.st-dragging .st-cv-spot.st-over { background: var(--st-select); outline-style: solid; }
+.st-dragging .st-cv-spot.st-over .st-cv-plus { opacity: 1; }
+.st-dragging .st-cv-source-drop { width: 96px; height: 76px; }
+.st-dragging .st-cv-ph { width: 64px; height: 64px; border-color: var(--st-accent); }
+.st-dragging .st-cv-steps { min-height: 84px; }
+.st-cv-flow.st-flow-over { outline: 2px dashed var(--st-accent); outline-offset: -2px; }
+/* the half of a component the drop is on: the bar shows where it will go */
+.st-cv-cell { position: relative; }
+.st-cv-cell.st-drop-before::before, .st-cv-cell.st-drop-after::after { content: ''; position: absolute; top: 2px; bottom: 2px; width: 4px; background: var(--st-accent); border-radius: 2px; }
+.st-cv-cell.st-drop-before::before { left: 0; }
+.st-cv-cell.st-drop-after::after { right: 0; }
+
 .st-cv-tile { width: 88px; padding: 0 2px 2px; text-align: center; cursor: pointer; flex: none; border: 1px solid transparent; }
 .st-cv-icon { display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 56px; }
 .st-cv-tile.st-sel { border-color: var(--st-accent); }

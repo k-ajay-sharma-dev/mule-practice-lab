@@ -88,7 +88,8 @@ export function ChooseTypeDialog({ onClose, onChoose }) {
   )
 }
 
-export function FormDialog({ type, initial, names, onOk, onClose }) {
+// `flows`: the names of the flows of the file; a field with choice 'flows' is picked from them, not typed
+export function FormDialog({ type, initial, names, flows = [], onOk, onClose }) {
   const [values, setValues] = useState(() => ({ ...defaultsOf(type), ...(initial ?? {}) }))
   const firstRef = useRef(null)
   useEffect(() => firstRef.current?.focus(), [])
@@ -123,7 +124,22 @@ export function FormDialog({ type, initial, names, onOk, onClose }) {
               {f.label}
               {f.required ? ' *' : ''}
             </span>
-            {f.options ? (
+            {f.choice === 'flows' && flows.length > 0 ? (
+              <select
+                ref={i === 0 ? firstRef : null}
+                className="st-xml-input"
+                value={values[f.key] ?? ''}
+                onChange={(e) => set(f.key, e.target.value)}
+                aria-label={f.label}
+              >
+                <option value="">Select a flow</option>
+                {[...new Set([...flows, ...(values[f.key] && !flows.includes(values[f.key]) ? [values[f.key]] : [])])].map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            ) : f.options ? (
               <select className="st-xml-input" value={values[f.key]} onChange={(e) => set(f.key, e.target.value)}>
                 {f.options.map((o) => (
                   <option key={o}>{o}</option>

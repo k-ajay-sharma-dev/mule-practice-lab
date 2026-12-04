@@ -146,7 +146,7 @@ export const GLOBAL_TYPES = [
     element: 'api-gateway:autodiscovery',
     fields: [
       { key: 'apiId', label: 'API ID', required: true, def: '${api.id}' },
-      { key: 'flowRef', label: 'Flow Name', required: true },
+      { key: 'flowRef', label: 'Flow Name', required: true, choice: 'flows' },
     ],
   }),
   simple({

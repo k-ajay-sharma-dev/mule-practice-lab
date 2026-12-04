@@ -81,6 +81,47 @@ export default function MessageFlow({ path }) {
     return out
   }, [state.lastResponse, state.running])
 
+  // a component dropped on a place of the canvas: from the palette (a new one) or from the canvas (a move)
+  const drop = (e, key, index) => {
+    const d = dRef.current
+    const movedId = e.dataTransfer.getData(MOVE_DRAG)
+    const type = e.dataTransfer.getData(PALETTE_DRAG)
+    if (movedId) {
+      const item = findItem(d, movedId)?.item
+      const kind = item && COMPONENTS[item.type]?.kind
+      if (!kind || !acceptsKind(key, kind)) return log('WARN', `${COMPONENTS[item?.type]?.label ?? 'This component'} cannot go there.`)
+      if (key.endsWith(':source')) return log('WARN', 'A source cannot be moved. Drag a new connector instead.')
+      commit(moveNode(d, movedId, key, index))
+      return undefined
+    }
+    const def = COMPONENTS[type]
+    if (!def) return undefined
+    if (!acceptsKind(key, def.kind)) {
+      log('WARN', `${def.label} cannot be dropped there.`)
+      return undefined
+    }
+    const node = createNode(type)
+    commit(insertNode(d, key, index, node))
+    select(node.id, key.split(':')[0])
+    return undefined
+  }
+
+  // while something is dragged the drop places are drawn large, so they are easy to hit
+  const [dragging, setDragging] = useState(false)
+  useEffect(() => {
+    // after the browser has taken the drag image: a change of the page inside dragstart can cancel the drag
+    const on = () => setTimeout(() => setDragging(true), 0)
+    const off = () => setDragging(false)
+    window.addEventListener('dragstart', on, true)
+    window.addEventListener('dragend', off, true)
+    window.addEventListener('drop', off, true)
+    return () => {
+      window.removeEventListener('dragstart', on, true)
+      window.removeEventListener('dragend', off, true)
+      window.removeEventListener('drop', off, true)
+    }
+  }, [])
+
   const ctx = useMemo(
     () => ({
       breakpoints,
@@ -98,28 +139,14 @@ export default function MessageFlow({ path }) {
         setMenu({ x: e.clientX, y: e.clientY, node, flow })
       },
       rename: (flow, name) => commit(updateConfig(dRef.current, flow.id, { name })),
-      drop: (e, key, index) => {
-        const d = dRef.current
-        const movedId = e.dataTransfer.getData(MOVE_DRAG)
-        const type = e.dataTransfer.getData(PALETTE_DRAG)
-        if (movedId) {
-          const item = findItem(d, movedId)?.item
-          const kind = item && COMPONENTS[item.type]?.kind
-          if (!kind || !acceptsKind(key, kind)) return log('WARN', `${COMPONENTS[item?.type]?.label ?? 'This component'} cannot go there.`)
-          if (key.endsWith(':source')) return log('WARN', 'A source cannot be moved. Drag a new connector instead.')
-          commit(moveNode(d, movedId, key, index))
-          return undefined
-        }
-        const def = COMPONENTS[type]
-        if (!def) return undefined
-        if (!acceptsKind(key, def.kind)) {
-          log('WARN', `${def.label} cannot be dropped there.`)
-          return undefined
-        }
-        const node = createNode(type)
-        commit(insertNode(d, key, index, node))
-        select(node.id, key.split(':')[0])
-        return undefined
+      drop: (e, key, index) => drop(e, key, index),
+      // a drop on the flow itself, away from every spot: a source goes to the source place, an error handler to the error
+      // handling, anything else to the end of the flow
+      dropOnFlow: (e, flow) => {
+        const kind = COMPONENTS[e.dataTransfer.getData(PALETTE_DRAG)]?.kind
+        if (kind === 'source') return drop(e, `${flow.id}:source`, 0)
+        if (kind === 'handler') return drop(e, `${flow.id}:errorHandlers`, flow.errorHandlers?.length ?? 0)
+        return drop(e, `${flow.id}:steps`, flow.steps.length)
       },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -199,7 +226,7 @@ export default function MessageFlow({ path }) {
   return (
     <CanvasCtx.Provider value={ctx}>
       <div
-        className="st-cv"
+        className={`st-cv${dragging ? ' st-dragging' : ''}`}
         ref={ref}
         tabIndex={0}
         onKeyDown={onKeyDown}

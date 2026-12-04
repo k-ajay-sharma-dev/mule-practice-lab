@@ -9,8 +9,10 @@ import { deleteGlobal, globalsOf, insertGlobal, replaceGlobal, sliceOf } from '.
 import './xml.css'
 
 export default function GlobalElements({ path }) {
-  const { state, setFile, log } = useStudio()
+  const { state, setFile, log, designOf } = useStudio()
   const text = state.project.files[path] ?? ''
+  // the flows of this file (not the sub flows): the Flow Name of API Autodiscovery is picked from them
+  const flowNames = useMemo(() => (designOf(path).design?.flows ?? []).filter((f) => f.kind === 'flow').map((f) => f.name), [designOf, path, text])
   const rows = useMemo(() => globalsOf(text), [text])
   const [sel, setSel] = useState(-1)
   const [dialog, setDialog] = useState(null) // { kind: 'choose' | 'form' | 'raw' | 'delete', ... }
@@ -120,7 +122,7 @@ export default function GlobalElements({ path }) {
 
       {dialog?.kind === 'choose' && <ChooseTypeDialog onClose={done} onChoose={create} />}
       {dialog?.kind === 'form' && (
-        <FormDialog type={dialog.type} initial={dialog.initial} names={namesExcept(dialog.index)} onClose={done} onOk={(v) => submitForm(dialog, v)} />
+        <FormDialog type={dialog.type} initial={dialog.initial} names={namesExcept(dialog.index)} flows={flowNames} onClose={done} onOk={(v) => submitForm(dialog, v)} />
       )}
       {dialog?.kind === 'raw' && <RawDialog xml={dialog.xml} onClose={done} onOk={(xml) => submitRaw(dialog, xml)} />}
       {dialog?.kind === 'delete' && (

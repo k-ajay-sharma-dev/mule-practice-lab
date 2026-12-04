@@ -39,6 +39,40 @@ export function Spot({ ownerKey, index, last = false, first = false, mid = false
 // a scope or router is drawn as a box, and its arrows meet it at the middle of its height
 const isBox = (n) => !!n && !['processor', 'source'].includes(COMPONENTS[n.type]?.kind)
 
+// A component and the spot before it. A drop anywhere on the cell goes before the component (left half) or after it (right
+// half), so the learner does not have to hit the small spot between two components.
+function Cell({ ownerKey, index, mid, children }) {
+  const c = useContext(CanvasCtx)
+  const [side, setSide] = useState(null)
+  const half = (e) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    return e.clientX > r.left + r.width / 2 ? 'after' : 'before'
+  }
+  return (
+    <span
+      className={`st-cv-cell${mid ? ' st-mid' : ''}${side ? ` st-drop-${side}` : ''}`}
+      onDragOver={(e) => {
+        if (!hasDrag(e)) return
+        e.preventDefault()
+        e.stopPropagation()
+        setSide(half(e))
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setSide(null)
+      }}
+      onDrop={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        const s = half(e)
+        setSide(null)
+        c.drop(e, ownerKey, s === 'after' ? index + 1 : index)
+      }}
+    >
+      {children}
+    </span>
+  )
+}
+
 // A row of steps with a drop spot before, between and after them.
 export function Steps({ ownerKey, list, flow, empty = 'Drop components here' }) {
   const items = list ?? []
@@ -51,10 +85,10 @@ export function Steps({ ownerKey, list, flow, empty = 'Drop components here' }) 
         </>
       )}
       {items.map((n, i) => (
-        <span key={n.id} className={`st-cv-cell${isBox(n) || isBox(items[i - 1]) ? ' st-mid' : ''}`}>
+        <Cell key={n.id} ownerKey={ownerKey} index={i} mid={isBox(n) || isBox(items[i - 1])}>
           <Spot ownerKey={ownerKey} index={i} first={i === 0} mid={isBox(n) || isBox(items[i - 1])} />
           <Node node={n} flow={flow} />
-        </span>
+        </Cell>
       ))}
       {items.length > 0 && <Spot ownerKey={ownerKey} index={items.length} last mid={isBox(items[items.length - 1])} />}
     </div>
@@ -250,6 +284,8 @@ function Tri({ open, onClick, label }) {
 export function FlowBox({ flow }) {
   const c = useContext(CanvasCtx)
   const [errOpen, setErrOpen] = useState(false)
+  // a drop anywhere on the flow that no spot or component took goes to the end of the flow
+  const [over, setOver] = useState(false)
   const [open, setOpen] = useState(true)
   const fold = c.fold
   useEffect(() => {
@@ -260,7 +296,20 @@ export function FlowBox({ flow }) {
   const hasResponse = isFlow && !!flow.source && /listener/.test(flow.source.type)
   return (
     <section
-      className={`st-cv-flow${c.selectedFlow === flow.id && !c.selected ? ' st-sel' : ''}`}
+      className={`st-cv-flow${c.selectedFlow === flow.id && !c.selected ? ' st-sel' : ''}${over ? ' st-flow-over' : ''}`}
+      onDragOver={(e) => {
+        if (!hasDrag(e)) return
+        e.preventDefault()
+        setOver(true)
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setOver(false)
+      }}
+      onDrop={(e) => {
+        e.preventDefault()
+        setOver(false)
+        c.dropOnFlow(e, flow)
+      }}
       onClick={(e) => {
         e.stopPropagation()
         c.select(null, flow.id)
