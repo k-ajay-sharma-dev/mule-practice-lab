@@ -5,6 +5,7 @@ import { useStudio } from '../store.js'
 import { ComponentIcon } from '../icons/StudioIcons.jsx'
 import { isRequired } from './ProblemsView.jsx'
 import { globalsOf } from '../editor/xml-tools.js'
+import TransformEditor from './TransformEditor.jsx'
 
 const HEAVY = ['connectors', 'database', 'files', 'messaging', 'enterprise', 'modules']
 const isEmpty = (v) => v === undefined || v === null || String(v).trim() === ''
@@ -293,5 +294,6 @@ export default function PropertiesView() {
     )
   const { design, item, isFlow, def } = sel
   const patch = (p) => setDesign(state.active, updateConfig(design, item.id, p))
+  if (!isFlow && item.type === 'transform') return <TransformEditor key={item.id} item={item} onPatch={patch} />
   return <Editor key={item.id} item={item} def={def} isFlow={isFlow} onPatch={patch} />
 }

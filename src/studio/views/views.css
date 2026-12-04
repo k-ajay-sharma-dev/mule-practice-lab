@@ -92,3 +92,46 @@
   .st-pp-row label, .st-pp-name label { text-align: left; }
   .st-pp-help { grid-column: 1; }
 }
+
+/* Transform Message: Input, the DataWeave code with its Output toolbar, and the Preview */
+.st-tm { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); height: 100%; min-height: 0; font-size: 12px; }
+.st-tm-side { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--st-border); background: var(--st-panel); }
+.st-tm-sidetabs { display: flex; background: var(--st-bar); border-bottom: 1px solid var(--st-border); }
+.st-tm-sidetabs button { border: 0; border-top: 2px solid transparent; background: transparent; padding: 3px 12px; font-size: 12px; cursor: pointer; color: var(--st-muted); }
+.st-tm-sidetabs button[data-on='true'] { background: var(--st-panel); color: var(--st-text); border-top-color: #4aa3df; }
+.st-tm-tree { flex: 1; overflow: auto; padding: 4px 0; }
+.st-tm-row { padding: 1px 8px; white-space: nowrap; cursor: default; user-select: none; }
+.st-tm-row:hover { background: color-mix(in srgb, var(--st-select) 40%, transparent); }
+.st-tm-row i { color: var(--st-muted); }
+.st-tm-top { padding-top: 3px; padding-bottom: 3px; }
+.st-tm-tri { display: inline-block; width: 10px; color: var(--st-muted); }
+.st-tm-ctx { flex: 1; display: flex; flex-direction: column; gap: 4px; padding: 6px; min-height: 0; }
+.st-tm .st-tm-ctx textarea { flex: 1; min-height: 60px; resize: none; font: 12px var(--st-mono); background: var(--st-panel); color: var(--st-text); border: 1px solid var(--st-border); padding: 4px; }
+.st-tm-bad { color: #d9453d; white-space: pre-wrap; }
+.st-tm-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.st-tm-bar { display: flex; align-items: center; gap: 6px; padding: 3px 6px; background: var(--st-bar); border-bottom: 1px solid var(--st-border); flex: none; flex-wrap: wrap; }
+.st-tm-bar select, .st-tm-bar input { height: 20px; font-size: 12px; background: var(--st-panel); color: var(--st-text); border: 1px solid var(--st-border); }
+.st-tm-bar input { padding: 0 4px; width: 120px; }
+.st-tm-lbl { color: var(--st-muted); }
+.st-tm-grow { flex: 1; }
+.st-tm-prev { border: 1px solid var(--st-border); background: var(--st-panel); color: var(--st-text); padding: 1px 10px; border-radius: 2px; cursor: pointer; font-size: 12px; }
+.st-tm-prev[data-on='true'] { border-color: #4aa3df; color: #2f7fd1; }
+.st-tm-split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.st-tm-split[data-preview='true'] { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+.st-tm-code { display: flex; min-width: 0; min-height: 0; overflow: hidden; background: var(--st-panel); }
+.st-tm-gutter { flex: none; min-width: 34px; overflow: hidden; background: var(--st-bar); border-right: 1px solid var(--st-border); color: var(--st-muted); font: 12px/18px var(--st-mono); text-align: right; padding-top: 4px; user-select: none; }
+.st-tm-gutter > div > div { padding: 0 6px 0 8px; height: 18px; }
+.st-tm-surface { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+.st-tm .st-tm-pre, .st-tm .st-tm-area { position: absolute; inset: 0; margin: 0; padding: 4px 8px; border: 0; font: 12px/18px var(--st-mono); tab-size: 2; white-space: pre; box-sizing: border-box; letter-spacing: 0; }
+.st-tm .st-tm-pre { pointer-events: none; color: var(--st-text); overflow: visible; }
+.st-tm .st-tm-area { background: transparent; color: transparent; caret-color: var(--st-text); resize: none; outline: 0; overflow: auto; }
+.st-dw-keyword { color: #7a3e9d; font-weight: 600; }
+.st-dw-builtin { color: #1f6f9f; }
+.st-dw-string { color: #2a8a3a; }
+.st-dw-number { color: #c0501f; }
+.st-dw-variable { color: #b3770d; }
+.st-dw-comment { color: var(--st-muted); font-style: italic; }
+.st-tm-out { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--st-border); background: var(--st-panel); }
+.st-tm-outhead { padding: 3px 8px; background: var(--st-bar); border-bottom: 1px solid var(--st-border); font-weight: 600; }
+.st-tm-outhead i { font-weight: 400; color: var(--st-muted); margin-left: 6px; }
+.st-tm-out pre { flex: 1; margin: 0; padding: 4px 8px; overflow: auto; font: 12px/18px var(--st-mono); color: var(--st-text); white-space: pre-wrap; }

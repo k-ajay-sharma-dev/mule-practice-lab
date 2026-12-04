@@ -266,7 +266,13 @@ export function StudioProvider({ children, start = null, host = null }) {
       select: (id, flowId) => dispatch({ type: 'select', id, flowId }),
       selectFlow: (id) => dispatch({ type: 'selectFlow', id }),
       setFile: (path, text) => dispatch({ type: 'file', path, text, at: Date.now() }),
-      setDesign: (path, design) => dispatch({ type: 'file', path, text: toXml(design), at: Date.now() }),
+      // The design that wrote the text is kept for that text, so the components keep their ids (the selection stays on the
+      // component being edited). A text typed in the XML editor is read again, and its components get new ids.
+      setDesign: (path, design) => {
+        const text = toXml(design)
+        cache.current.set(path, { text, result: { design, error: null } })
+        dispatch({ type: 'file', path, text, at: Date.now() })
+      },
       undo: () => dispatch({ type: 'undo' }),
       redo: () => dispatch({ type: 'redo' }),
       deleteFile: (path) => dispatch({ type: 'delete', path }),
