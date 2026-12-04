@@ -10,6 +10,7 @@ import StatusBar from './chrome/StatusBar.jsx'
 import Explorer from './explorer/Explorer.jsx'
 import EditorArea from './editor/EditorArea.jsx'
 import Palette from './palette/Palette.jsx'
+import OpenResource from './chrome/OpenResource.jsx'
 import BottomViews from './views/BottomViews.jsx'
 import IconDialog from './chrome/IconDialog.jsx'
 import ImportApiDialog from './chrome/ImportApiDialog.jsx'
@@ -33,11 +34,24 @@ function FailureFromUrl() {
 // The Anypoint Studio screen: title bar, menu bar, toolbar, Package Explorer on the left, the editor in the middle with
 // the Mule Properties, Problems and Console views under it, the Mule Palette on the right, and the status bar.
 function Screen({ embedded }) {
-  const { state, undo, redo } = useStudio()
+  const { state, undo, redo, toggle, setView } = useStudio()
   const host = useHost()
   // Ctrl+Z and Ctrl+Y (Ctrl+Shift+Z) anywhere in this Studio but in a text field, which keeps its own undo
   const onKeyDown = (e) => {
-    if (!(e.ctrlKey || e.metaKey) || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return
+    const mod = e.ctrlKey || e.metaKey
+    // Open Resource and Find work from a text field too
+    if (mod && e.shiftKey && e.key.toLowerCase() === 'r') {
+      e.preventDefault()
+      toggle('openResource')
+      return
+    }
+    if (mod && !e.shiftKey && e.key.toLowerCase() === 'f' && state.active && /\.xml$/.test(state.active)) {
+      e.preventDefault()
+      setView(state.active, 'xml')
+      if (!state.find) toggle('find')
+      return
+    }
+    if (!mod || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return
     const k = e.key.toLowerCase()
     if (k === 'z' && !e.shiftKey) undo()
     else if (k === 'y' || (k === 'z' && e.shiftKey)) redo()
@@ -134,6 +148,7 @@ function Screen({ embedded }) {
       </div>
       <StatusBar />
       <IconDialog />
+      {state.openResource && <OpenResource />}
       <ImportApiDialog />
       {!host && <TaskBrowser />}
     </div>

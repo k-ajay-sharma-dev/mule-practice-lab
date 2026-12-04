@@ -319,3 +319,14 @@
 .st-xml-note { color: var(--st-muted); margin-left: 4px; }
 .st-xml-btn-create:not(:disabled) { background: #3fb0e3; border-color: #3fb0e3; color: #fff; font-weight: 600; }
 .st-xml-btn-create:hover:not(:disabled) { background: #2da0d6; }
+
+/* Find/Replace bar of the XML editor */
+.st-xml-find { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 4px 8px; background: var(--st-bar); border-bottom: 1px solid var(--st-border); flex: none; }
+.st-xml-find input[type='text'], .st-xml-find input:not([type]) { height: 20px; width: 150px; padding: 0 4px; font-size: 12px; background: var(--st-panel); color: var(--st-text); border: 1px solid var(--st-border); }
+.st-xml-find input:focus { outline: 1px solid #2f7fd1; }
+.st-xml-find button { height: 20px; padding: 0 8px; font-size: 12px; background: var(--st-panel); color: var(--st-text); border: 1px solid var(--st-border); border-radius: 2px; cursor: pointer; }
+.st-xml-find button:hover:not(:disabled) { border-color: #2f7fd1; }
+.st-xml-find button:disabled { opacity: 0.45; cursor: default; }
+.st-xml-find-case { display: inline-flex; align-items: center; gap: 3px; color: var(--st-muted); }
+.st-xml-find-count { color: var(--st-muted); }
+.st-xml-find-x { margin-left: auto; width: 20px; padding: 0 !important; }

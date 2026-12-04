@@ -46,6 +46,8 @@ const initial = () => {
     failure: null, // a Failure Lab failure open in Studio: { sys, id, path }
     munit: null, // the last MUnit run: { suites, at }
     lastResponse: null, // the last request sent from the Test Client: { trigger, result, at }
+    openResource: false, // the Open Resource dialog
+    find: false, // the Find/Replace bar of the XML editor
     past: [], // Undo: [{ path, text }] the texts before each edit
     future: [], // Redo
     dirty: {}, // path -> true when changed since the last save

@@ -1,6 +1,6 @@
 // The "Configuration XML" tab: the text of a Mule file in a code editor with line numbers and XML colours.
 // A transparent textarea sits over a coloured pre. Both use the same font and padding, and the pre follows the scroll.
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { parseXml } from '../../flow/xml-parse.js'
 import { useStudio } from '../store.js'
 import { UiIcon } from '../icons/StudioIcons.jsx'
@@ -8,13 +8,20 @@ import { caretPosition, tokenizeXml } from './xml-tools.js'
 import './xml.css'
 
 export default function XmlEditor({ path }) {
-  const { state, setFile, save, undo, redo } = useStudio()
+  const { state, setFile, save, undo, redo, toggle } = useStudio()
   const text = state.project.files[path] ?? ''
   const areaRef = useRef(null)
   const preRef = useRef(null)
   const gutterRef = useRef(null)
   const pending = useRef(null) // the caret to set after the next render
   const [caret, setCaret] = useState({ line: 1, col: 1 })
+  const [needle, setNeedle] = useState('')
+  const [swap, setSwap] = useState('')
+  const [exact, setExact] = useState(false)
+  const findRef = useRef(null)
+  useEffect(() => {
+    if (state.find) findRef.current?.focus()
+  }, [state.find])
 
   const tokens = useMemo(() => tokenizeXml(text), [text])
   const lines = useMemo(() => text.split('\n').length, [text])
@@ -51,6 +58,53 @@ export default function XmlEditor({ path }) {
     setFile(path, value)
   }
 
+  // Find/Replace: the places of the text to find, as { at }
+  const hits = useMemo(() => {
+    if (!needle) return []
+    const hay = exact ? text : text.toLowerCase()
+    const n = exact ? needle : needle.toLowerCase()
+    const out = []
+    for (let i = hay.indexOf(n); i >= 0; i = hay.indexOf(n, i + n.length)) out.push(i)
+    return out
+  }, [text, needle, exact])
+  const select = (from, to) => {
+    const a = areaRef.current
+    if (!a) return
+    a.focus()
+    a.setSelectionRange(from, to)
+    // the line of the hit is brought into view
+    const line = text.slice(0, from).split('\n').length - 1
+    a.scrollTop = Math.max(0, line * 18 - a.clientHeight / 2)
+    follow()
+    where()
+  }
+  const next = (back = false) => {
+    if (!hits.length) return
+    const a = areaRef.current
+    const here = a ? (back ? a.selectionStart - 1 : a.selectionEnd) : 0
+    const at = back ? ([...hits].reverse().find((h) => h <= here - needle.length + 1 && h < here) ?? hits.at(-1)) : (hits.find((h) => h >= here) ?? hits[0])
+    select(at, at + needle.length)
+  }
+  const replaceOne = () => {
+    const a = areaRef.current
+    if (!a || !needle) return
+    const sel = text.slice(a.selectionStart, a.selectionEnd)
+    if ((exact ? sel : sel.toLowerCase()) === (exact ? needle : needle.toLowerCase()) && sel) {
+      const s = a.selectionStart
+      change(text.slice(0, s) + swap + text.slice(a.selectionEnd), s + swap.length)
+    } else next()
+  }
+  const replaceAll = () => {
+    if (!hits.length) return
+    let out = ''
+    let last = 0
+    for (const h of hits) {
+      out += text.slice(last, h) + swap
+      last = h + needle.length
+    }
+    change(out + text.slice(last), 0)
+  }
+
   const onKeyDown = (e) => {
     const a = e.currentTarget
     const { selectionStart: s, selectionEnd: en, value } = a
@@ -79,6 +133,31 @@ export default function XmlEditor({ path }) {
 
   return (
     <div className="st-xml-editor">
+      {state.find && (
+        <div className="st-xml-find" role="search">
+          <input
+            ref={findRef}
+            aria-label="Find"
+            placeholder="Find"
+            value={needle}
+            onChange={(e) => setNeedle(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                next(e.shiftKey)
+              } else if (e.key === 'Escape') toggle('find')
+            }}
+          />
+          <input aria-label="Replace with" placeholder="Replace with" value={swap} onChange={(e) => setSwap(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && toggle('find')} />
+          <button type="button" onClick={() => next(true)} disabled={!hits.length} title="Previous (Shift+Enter)">Previous</button>
+          <button type="button" onClick={() => next()} disabled={!hits.length} title="Next (Enter)">Next</button>
+          <button type="button" onClick={replaceOne} disabled={!needle}>Replace</button>
+          <button type="button" onClick={replaceAll} disabled={!hits.length}>Replace All</button>
+          <label className="st-xml-find-case"><input type="checkbox" checked={exact} onChange={(e) => setExact(e.target.checked)} /> Case sensitive</label>
+          <span className="st-xml-find-count">{needle ? (hits.length ? `${hits.length} found` : 'Not found') : ''}</span>
+          <button type="button" className="st-xml-find-x" aria-label="Close find" onClick={() => toggle('find')}>x</button>
+        </div>
+      )}
       <div className="st-xml-code">
         <div className="st-xml-gutter" aria-hidden="true">
           <div ref={gutterRef} className="st-xml-gutter-in">
