@@ -15,6 +15,8 @@ import BottomViews from './views/BottomViews.jsx'
 import IconDialog from './chrome/IconDialog.jsx'
 import ImportApiDialog from './chrome/ImportApiDialog.jsx'
 import TaskBrowser from './tasks/TaskBrowser.jsx'
+import TaskView from './tasks/TaskView.jsx'
+import LabTaskView from './tasks/LabTaskView.jsx'
 import './studio.css'
 
 // #/studio?sys=sftp&f=<id> opens a failure of the Failure Lab as a file to fix (standalone Studio only)
@@ -36,6 +38,9 @@ function FailureFromUrl() {
 function Screen({ embedded }) {
   const { state, undo, redo, toggle, setView } = useStudio()
   const host = useHost()
+  const taskKey = host?.task?.id ?? state.task?.problem?.id ?? null
+  const hasTask = Boolean(taskKey)
+  const [taskDock, setTaskDock] = useState(Boolean(taskKey))
   // Ctrl+Z and Ctrl+Y (Ctrl+Shift+Z) anywhere in this Studio but in a text field, which keeps its own undo
   const onKeyDown = (e) => {
     const mod = e.ctrlKey || e.metaKey
@@ -68,6 +73,14 @@ function Screen({ embedded }) {
     }
   })
   const [max, setMax] = useState(false)
+  useEffect(() => {
+    if (taskKey) setTaskDock(true)
+  }, [taskKey])
+  useEffect(() => {
+    const open = () => setTaskDock(true)
+    window.addEventListener('st-open-task-dock', open)
+    return () => window.removeEventListener('st-open-task-dock', open)
+  }, [])
   useEffect(() => {
     try {
       localStorage.setItem('studio-pal-bottom', state.palBottom ? '1' : '0')
@@ -136,7 +149,7 @@ function Screen({ embedded }) {
       <TitleBar />
       <MenuBar />
       <Toolbar />
-      <div className="st-body" data-explorer={state.explorer} data-palette={state.palette && !state.palBottom}>
+      <div className="st-body" data-explorer={state.explorer} data-palette={state.palette && !state.palBottom && !(hasTask && taskDock)} data-task={hasTask && taskDock}>
         {state.explorer && (
           <aside className="st-explorer" aria-label="Package Explorer">
             <Explorer />
@@ -152,7 +165,17 @@ function Screen({ embedded }) {
             <BottomViews />
           </div>
         </section>
-        {state.palette && !state.palBottom && (
+        {hasTask && taskDock ? (
+          <aside className="st-task-dock" aria-label="Anypoint Task">
+            <div className="st-task-dock-title">
+              <span>Anypoint Task</span>
+              <button type="button" title="Hide Anypoint Task" aria-label="Hide Anypoint Task" onClick={() => setTaskDock(false)}>×</button>
+            </div>
+            <div className="st-task-dock-body">
+              {host?.task ? <LabTaskView onHide={() => setTaskDock(false)} /> : <TaskView onHide={() => setTaskDock(false)} />}
+            </div>
+          </aside>
+        ) : state.palette && !state.palBottom && (
           <aside className="st-palette" aria-label="Mule Palette">
             {edge('pal', 'x', 170, 560, -1, 'Mule Palette width')}
             <Palette />

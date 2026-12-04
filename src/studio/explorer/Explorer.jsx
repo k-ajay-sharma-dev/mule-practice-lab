@@ -11,7 +11,7 @@ const startExpanded = () =>
   new Set([PROJECT_KEY, 'd:src/main/mule', 'd:src/main/resources', 'd:src/test/munit', 'd:src/test/resources'])
 
 export default function Explorer() {
-  const { state, openFile, setFile, deleteFile, renameFile, log, setBottom } = useStudio()
+  const { state, openFile, setFile, deleteFile, renameFile, log } = useStudio()
   const host = useHost()
   const [expanded, setExpanded] = useState(startExpanded)
   const [sel, setSel] = useState(null)
@@ -334,7 +334,7 @@ export default function Explorer() {
         </button>
       </div>
       {(state.task || host?.task) && (
-        <button type="button" className="st-ex-task" onClick={() => setBottom(state.task ? 'task' : 'labtask')}>
+        <button type="button" className="st-ex-task" onClick={() => window.dispatchEvent(new Event('st-open-task-dock'))}>
           <span className="st-ex-task-icon"><UiIcon name="check" size={14} /></span>
           <span>Anypoint Task</span>
         </button>

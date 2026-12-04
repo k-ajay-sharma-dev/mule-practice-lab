@@ -13,14 +13,14 @@ import './task.css'
 const MODEL_PATH = 'src/main/mule/model-answer.xml'
 const HINT_NAMES = ['Hint 1: the requirement', 'Hint 2: what is missing', 'Hint 3: from the model answer']
 
-export default function TaskView() {
+export default function TaskView({ onHide = null }) {
   const { state } = useStudio()
   const problem = state.task?.problem
   if (!problem) return <div className="tk-root tk-empty">No task is open.</div>
-  return <TaskBody key={problem.id} problem={problem} />
+  return <TaskBody key={problem.id} problem={problem} onHide={onHide} />
 }
 
-function TaskBody({ problem }) {
+function TaskBody({ problem, onHide = null }) {
   const { state, designOf, setFile, openFile, startTask, closeTask, setBottom } = useStudio()
   const entry = useEntry(problem.id)
   const checks = useMemo(() => designChecks(problem), [problem])
@@ -124,7 +124,7 @@ function TaskBody({ problem }) {
           <span key={t} className="tk-tag">{t}</span>
         ))}
         <span className="tk-spacer" />
-        <button className="tk-link" onClick={() => setBottom('properties')}>Hide task</button>
+        <button className="tk-link" onClick={onHide ?? (() => setBottom('properties'))}>Hide task</button>
         <button className="tk-link" onClick={closeTask}>Close task</button>
       </div>
       <div className="tk-cols">

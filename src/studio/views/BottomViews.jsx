@@ -18,10 +18,6 @@ import './views.css'
 export default function BottomViews() {
   const { state, setBottom } = useStudio()
   const host = useHost()
-  const labTask = Boolean(host?.task)
-  useEffect(() => {
-    if (labTask) setBottom('labtask')
-  }, [labTask, setBottom])
   const problems = useProblems()
   const errors = problems.filter((p) => p.type === 'error').length
   const sel = useSelectedItem()
@@ -34,11 +30,6 @@ export default function BottomViews() {
   useEffect(() => {
     if (palHere) setBottom('palette')
   }, [palHere, setBottom])
-  // a task that starts becomes the visible bottom view
-  const taskId = state.task?.problem?.id
-  useEffect(() => {
-    if (taskId) setBottom('task')
-  }, [taskId, setBottom])
   const failureId = state.failure?.id
   useEffect(() => {
     if (failureId) setBottom('failure')
