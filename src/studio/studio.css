@@ -46,31 +46,46 @@
 
 /* inside the Platform Lab console: a panel of the page, not the whole screen */
 .st-root.st-embedded { position: relative; inset: auto; z-index: auto; height: clamp(560px, 78vh, 900px); border: 1px solid var(--st-border); }
-.st-body { display: grid; grid-template-columns: 250px minmax(0, 1fr) 260px; min-height: 0; border-top: 1px solid var(--st-border); }
-.st-body[data-explorer='false'] { grid-template-columns: minmax(0, 1fr) 260px; }
-.st-body[data-palette='false'] { grid-template-columns: 250px minmax(0, 1fr); }
+.st-body { display: grid; grid-template-columns: var(--st-exp-w, 250px) minmax(0, 1fr) var(--st-pal-w, 260px); min-height: 0; border-top: 1px solid var(--st-border); }
+.st-body[data-explorer='false'] { grid-template-columns: minmax(0, 1fr) var(--st-pal-w, 260px); }
+.st-body[data-palette='false'] { grid-template-columns: var(--st-exp-w, 250px) minmax(0, 1fr); }
 .st-body[data-explorer='false'][data-palette='false'] { grid-template-columns: minmax(0, 1fr); }
+.st-explorer, .st-palette, .st-bottom { position: relative; }
 .st-explorer, .st-palette { min-width: 0; min-height: 0; overflow: hidden; background: var(--st-panel); }
 .st-explorer { border-right: 1px solid var(--st-border); }
 .st-palette { border-left: 1px solid var(--st-border); }
-.st-center { display: grid; grid-template-rows: minmax(0, 1fr) clamp(220px, 34vh, 360px); min-width: 0; min-height: 0; }
+.st-center { display: grid; grid-template-rows: minmax(0, 1fr) var(--st-bot-h, clamp(220px, 34vh, 360px)); min-width: 0; min-height: 0; }
 .st-editor { min-height: 0; min-width: 0; overflow: hidden; }
 .st-bottom { min-height: 0; min-width: 0; overflow: hidden; border-top: 1px solid var(--st-border); }
 .st-placeholder { padding: 8px; color: var(--st-muted); }
 
 @media (max-width: 1200px) {
-  .st-body { grid-template-columns: 210px minmax(0, 1fr) 220px; }
-  .st-body[data-explorer='false'] { grid-template-columns: minmax(0, 1fr) 220px; }
-  .st-body[data-palette='false'] { grid-template-columns: 210px minmax(0, 1fr); }
+  .st-body { grid-template-columns: var(--st-exp-w, 210px) minmax(0, 1fr) var(--st-pal-w, 220px); }
+  .st-body[data-explorer='false'] { grid-template-columns: minmax(0, 1fr) var(--st-pal-w, 220px); }
+  .st-body[data-palette='false'] { grid-template-columns: var(--st-exp-w, 210px) minmax(0, 1fr); }
 }
 
 /* a narrow window keeps the three columns, only thinner, as Studio does */
 @media (max-width: 900px) {
-  .st-body { grid-template-columns: 170px minmax(0, 1fr) 190px; }
-  .st-body[data-explorer='false'] { grid-template-columns: minmax(0, 1fr) 190px; }
-  .st-body[data-palette='false'] { grid-template-columns: 170px minmax(0, 1fr); }
+  .st-body { grid-template-columns: var(--st-exp-w, 170px) minmax(0, 1fr) var(--st-pal-w, 190px); }
+  .st-body[data-explorer='false'] { grid-template-columns: minmax(0, 1fr) var(--st-pal-w, 190px); }
+  .st-body[data-palette='false'] { grid-template-columns: var(--st-exp-w, 170px) minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
   .st-body, .st-body[data-explorer='false'], .st-body[data-palette='false'] { grid-template-columns: minmax(0, 1fr); overflow: auto; }
   .st-explorer, .st-palette { max-height: 220px; border: 0; border-bottom: 1px solid var(--st-border); }
 }
+
+/* the edges between the views and the editor: drag to resize */
+.st-split { position: absolute; z-index: 6; background: transparent; transition: background 0.12s; }
+.st-split:hover, .st-split:active { background: var(--st-accent); opacity: 0.55; }
+.st-split-x { top: 0; bottom: 0; width: 5px; cursor: col-resize; }
+.st-split-y { left: 0; right: 0; top: -2px; height: 5px; cursor: row-resize; }
+.st-explorer .st-split-x { right: -2px; }
+.st-palette .st-split-x { left: -2px; }
+@media (max-width: 640px) { .st-split { display: none; } }
+
+/* double-click a file tab: only the editor */
+.st-max .st-body, .st-max .st-body[data-explorer], .st-max .st-body[data-palette] { grid-template-columns: minmax(0, 1fr); }
+.st-max .st-explorer, .st-max .st-palette, .st-max .st-bottom { display: none; }
+.st-max .st-center { grid-template-rows: minmax(0, 1fr); }

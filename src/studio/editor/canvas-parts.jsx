@@ -29,6 +29,11 @@ export function Spot({ ownerKey, index, last = false, first = false, mid = false
         setOver(false)
         c.drop(e, ownerKey, index)
       }}
+      onClick={(e) => {
+        e.stopPropagation()
+        c.quickAdd(e, ownerKey, index)
+      }}
+      title="Click to add a component here"
     >
       <span className="st-cv-line" />
       <span className="st-cv-plus">+</span>
@@ -371,7 +376,11 @@ function SourceDrop({ flow }) {
   const [over, setOver] = useState(false)
   return (
     <div
-      title="Drag a connector here"
+      title="Drag a connector here, or click to pick one"
+      onClick={(e) => {
+        e.stopPropagation()
+        c.quickAdd(e, `${flow.id}:source`, 0)
+      }}
       className={`st-cv-source-drop${over ? ' st-over' : ''}`}
       onDragOver={(e) => {
         if (!hasDrag(e)) return

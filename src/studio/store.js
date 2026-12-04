@@ -46,6 +46,8 @@ const initial = () => {
     failure: null, // a Failure Lab failure open in Studio: { sys, id, path }
     munit: null, // the last MUnit run: { suites, at }
     lastResponse: null, // the last request sent from the Test Client: { trigger, result, at }
+    past: [], // Undo: [{ path, text }] the texts before each edit
+    future: [], // Redo
     dirty: {}, // path -> true when changed since the last save
     saved: {}, // path -> the text at the last save
   }
@@ -72,21 +74,49 @@ function reducer(s, a) {
     case 'selectFlow':
       return { ...s, selectedFlow: a.id }
     case 'file': {
+      const before = s.project.files[a.path]
+      if (before === a.text) return s
       const files = { ...s.project.files, [a.path]: a.text }
-      return { ...s, project: { ...s.project, files }, dirty: { ...s.dirty, [a.path]: a.text !== s.saved[a.path] } }
+      // Undo: the text before this edit is kept; edits of one file less than a second apart (typing) are one step
+      const last = s.past.at(-1)
+      const merge = last && last.path === a.path && a.at - last.at < 800 && s.future.length === 0
+      const past = merge ? [...s.past.slice(0, -1), { ...last, at: a.at }] : [...s.past, { path: a.path, text: before, at: a.at }].slice(-100)
+      return { ...s, project: { ...s.project, files }, past, future: [], dirty: { ...s.dirty, [a.path]: a.text !== s.saved[a.path] } }
+    }
+    case 'undo':
+    case 'redo': {
+      const undo = a.type === 'undo'
+      const from = undo ? s.past : s.future
+      const step = from.at(-1)
+      if (!step || s.project.files[step.path] === undefined) return s
+      const now = s.project.files[step.path]
+      const files = { ...s.project.files, [step.path]: step.text }
+      const swap = { path: step.path, text: now, at: 0 }
+      return {
+        ...s,
+        project: { ...s.project, files },
+        past: undo ? from.slice(0, -1) : [...s.past, swap],
+        future: undo ? [...s.future, swap] : from.slice(0, -1),
+        openTabs: s.openTabs.includes(step.path) ? s.openTabs : [...s.openTabs, step.path],
+        active: step.path,
+        selected: null,
+        dirty: { ...s.dirty, [step.path]: step.text !== s.saved[step.path] },
+      }
     }
     case 'delete': {
       const files = { ...s.project.files }
       delete files[a.path]
       const openTabs = s.openTabs.filter((p) => p !== a.path)
-      return { ...s, project: { ...s.project, files }, openTabs, active: s.active === a.path ? (openTabs.at(-1) ?? null) : s.active }
+      const keep = (h) => h.path !== a.path
+      return { ...s, project: { ...s.project, files }, past: s.past.filter(keep), future: s.future.filter(keep), openTabs, active: s.active === a.path ? (openTabs.at(-1) ?? null) : s.active }
     }
     case 'rename': {
       const files = { ...s.project.files }
       files[a.to] = files[a.from]
       delete files[a.from]
       const swap = (p) => (p === a.from ? a.to : p)
-      return { ...s, project: { ...s.project, files }, openTabs: s.openTabs.map(swap), active: swap(s.active) }
+      const keep = (h) => h.path !== a.from
+      return { ...s, project: { ...s.project, files }, past: s.past.filter(keep), future: s.future.filter(keep), openTabs: s.openTabs.map(swap), active: swap(s.active) }
     }
     case 'save':
       return { ...s, saved: { ...s.saved, ...Object.fromEntries(a.paths.map((p) => [p, s.project.files[p]])) }, dirty: {} }
@@ -235,8 +265,10 @@ export function StudioProvider({ children, start = null, host = null }) {
       setView: (path, view) => dispatch({ type: 'view', path, view }),
       select: (id, flowId) => dispatch({ type: 'select', id, flowId }),
       selectFlow: (id) => dispatch({ type: 'selectFlow', id }),
-      setFile: (path, text) => dispatch({ type: 'file', path, text }),
-      setDesign: (path, design) => dispatch({ type: 'file', path, text: toXml(design) }),
+      setFile: (path, text) => dispatch({ type: 'file', path, text, at: Date.now() }),
+      setDesign: (path, design) => dispatch({ type: 'file', path, text: toXml(design), at: Date.now() }),
+      undo: () => dispatch({ type: 'undo' }),
+      redo: () => dispatch({ type: 'redo' }),
       deleteFile: (path) => dispatch({ type: 'delete', path }),
       renameFile: (from, to) => dispatch({ type: 'rename', from, to }),
       save: (paths) => dispatch({ type: 'save', paths }),

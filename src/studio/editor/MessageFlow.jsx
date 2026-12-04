@@ -14,7 +14,7 @@ import {
   updateConfig,
 } from '../../flow/model.js'
 import { PALETTE_DRAG, useStudio } from '../store.js'
-import { UiIcon } from '../icons/StudioIcons.jsx'
+import { ComponentIcon, UiIcon } from '../icons/StudioIcons.jsx'
 import { CanvasCtx, FlowBox, MOVE_DRAG } from './canvas-parts.jsx'
 import './canvas.css'
 
@@ -39,6 +39,51 @@ function placeOf(design, id) {
   const key = `${owner.id}:${f.ctx.slot}`
   const list = getContainer(design, key)
   return Array.isArray(list) ? { key, index: list.findIndex((n) => n.id === id) } : null
+}
+
+// The quick add list: the components that can go to this place, filtered while typing. Enter takes the first one.
+function QuickAdd({ at, onPick, onClose }) {
+  const [q, setQ] = useState('')
+  const [sel, setSel] = useState(0)
+  const list = useMemo(() => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+    return Object.entries(COMPONENTS)
+      .filter(([, def]) => acceptsKind(at.key, def.kind))
+      .filter(([type, def]) => words.every((w) => `${def.label} ${type}`.toLowerCase().includes(w)))
+      .slice(0, 60)
+  }, [q, at.key])
+  const left = Math.max(8, Math.min(at.x, window.innerWidth - 268))
+  const top = Math.max(8, Math.min(at.y + 8, window.innerHeight - 330))
+  return (
+    <div className="st-cv-quick-back" onClick={(e) => (e.stopPropagation(), onClose())} onContextMenu={(e) => (e.preventDefault(), onClose())}>
+      <div className="st-cv-quick" style={{ left, top }} role="dialog" aria-label="Add a component" onClick={(e) => e.stopPropagation()}>
+        <input
+          autoFocus
+          placeholder="Type to find a component..."
+          value={q}
+          onChange={(e) => (setQ(e.target.value), setSel(0))}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') onClose()
+            else if (e.key === 'ArrowDown') setSel((i) => Math.min(list.length - 1, i + 1))
+            else if (e.key === 'ArrowUp') setSel((i) => Math.max(0, i - 1))
+            else if (e.key === 'Enter' && list[sel]) onPick(list[sel][0])
+            else return
+            e.preventDefault()
+            e.stopPropagation()
+          }}
+        />
+        <ul>
+          {list.map(([type, def], i) => (
+            <li key={type} className={i === sel ? 'st-on' : ''} onMouseEnter={() => setSel(i)} onClick={() => onPick(type)}>
+              <ComponentIcon type={type} size={18} />
+              <span>{def.label}</span>
+            </li>
+          ))}
+          {!list.length && <li className="st-none">No component matches.</li>}
+        </ul>
+      </div>
+    </div>
+  )
 }
 
 export default function MessageFlow({ path }) {
@@ -106,6 +151,16 @@ export default function MessageFlow({ path }) {
     return undefined
   }
 
+  // click on the "+" of a place: a list to search, and the component goes there (no dragging)
+  const [quick, setQuick] = useState(null)
+  const addHere = (type) => {
+    const d = dRef.current
+    const node = createNode(type)
+    commit(insertNode(d, quick.key, quick.index, node))
+    select(node.id, quick.key.split(':')[0])
+    setQuick(null)
+  }
+
   // while something is dragged the drop places are drawn large, so they are easy to hit
   const [dragging, setDragging] = useState(false)
   useEffect(() => {
@@ -140,6 +195,7 @@ export default function MessageFlow({ path }) {
       },
       rename: (flow, name) => commit(updateConfig(dRef.current, flow.id, { name })),
       drop: (e, key, index) => drop(e, key, index),
+      quickAdd: (e, key, index) => setQuick({ x: e.clientX, y: e.clientY, key, index }),
       // a drop on the flow itself, away from every spot: a source goes to the source place, an error handler to the error
       // handling, anything else to the end of the flow
       dropOnFlow: (e, flow) => {
@@ -257,13 +313,14 @@ export default function MessageFlow({ path }) {
             ))}
           </div>
         </div>
+        {quick && <QuickAdd at={quick} onPick={addHere} onClose={() => setQuick(null)} />}
         {menu && (
           <ul className="st-cv-menu" style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
             <li onClick={() => (log('INFO', `Run project ${pname}`), setMenu(null))}>Run project {pname}</li>
             <li onClick={() => (log('INFO', `Debug project ${pname}`), setMenu(null))}>Debug project {pname}</li>
             <li className="st-rule" />
-            <li className="st-off">Undo</li>
-            <li className="st-off">Redo</li>
+            <li className={st.state.past.length ? '' : 'st-off'} onClick={() => (st.undo(), setMenu(null))}>Undo</li>
+            <li className={st.state.future.length ? '' : 'st-off'} onClick={() => (st.redo(), setMenu(null))}>Redo</li>
             <li className="st-rule" />
             <li onClick={() => (st.setView(path, 'xml'), setMenu(null))}>Go To XML...</li>
             <li

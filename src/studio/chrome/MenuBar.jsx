@@ -71,8 +71,8 @@ function buildMenus(a) {
     {
       label: 'Edit',
       items: [
-        { label: 'Undo', shortcut: 'Ctrl+Z', disabled: true },
-        { label: 'Redo', shortcut: 'Ctrl+Y', disabled: true },
+        { label: 'Undo', shortcut: 'Ctrl+Z', disabled: !state.past.length, onClick: a.undo },
+        { label: 'Redo', shortcut: 'Ctrl+Y', disabled: !state.future.length, onClick: a.redo },
         SEP,
         { label: 'Cut', shortcut: 'Ctrl+X', disabled: true },
         { label: 'Copy', shortcut: 'Ctrl+C', disabled: true },

@@ -107,3 +107,14 @@
 .st-cv-ok::before { content: '¹3'; }
 .st-cv-bad { background: #d32f2f; }
 .st-cv-bad::before { content: ' D7'; font-size: 11px; }
+
+/* click on a "+" or on the empty source: a list to search */
+.st-cv-quick-back { position: fixed; inset: 0; z-index: 60; }
+.st-cv-quick { position: fixed; width: 260px; max-height: 320px; display: flex; flex-direction: column; background: var(--st-panel); border: 1px solid var(--st-accent); border-radius: 4px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3); }
+.st-cv-quick input { margin: 6px; padding: 4px 6px; font-size: 12px; border: 1px solid var(--st-border); background: var(--st-bar); color: var(--st-text); border-radius: 3px; outline: none; }
+.st-cv-quick input:focus { border-color: var(--st-accent); }
+.st-cv-quick ul { list-style: none; margin: 0; padding: 0 0 4px; overflow: auto; }
+.st-cv-quick li { display: flex; align-items: center; gap: 8px; padding: 3px 10px; font-size: 12px; cursor: pointer; color: var(--st-text); }
+.st-cv-quick li.st-on { background: var(--st-select); color: var(--st-select-text); }
+.st-cv-quick li.st-none { color: var(--st-muted); cursor: default; }
+.st-cv-source-drop { cursor: pointer; }

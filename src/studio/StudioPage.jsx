@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { failureOf, systemOf } from '../failure-lab/systems/index.js'
 import { StudioProvider, useStudio } from './store.js'
@@ -33,10 +33,78 @@ function FailureFromUrl() {
 // The Anypoint Studio screen: title bar, menu bar, toolbar, Package Explorer on the left, the editor in the middle with
 // the Mule Properties, Problems and Console views under it, the Mule Palette on the right, and the status bar.
 function Screen({ embedded }) {
-  const { state } = useStudio()
+  const { state, undo, redo } = useStudio()
   const host = useHost()
+  // Ctrl+Z and Ctrl+Y (Ctrl+Shift+Z) anywhere in this Studio but in a text field, which keeps its own undo
+  const onKeyDown = (e) => {
+    if (!(e.ctrlKey || e.metaKey) || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return
+    const k = e.key.toLowerCase()
+    if (k === 'z' && !e.shiftKey) undo()
+    else if (k === 'y' || (k === 'z' && e.shiftKey)) redo()
+    else return
+    e.preventDefault()
+  }
+  // The size of the side views and of the bottom views is the learner's: drag the edge between them and the editor.
+  // Double-click a file tab to give the whole window to the editor, and again to bring the views back.
+  const [size, setSize] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('studio-sizes')) ?? {}
+    } catch {
+      return {}
+    }
+  })
+  const [max, setMax] = useState(false)
+  const keep = (next) => {
+    setSize(next)
+    try {
+      localStorage.setItem('studio-sizes', JSON.stringify(next))
+    } catch {
+      /* the sizes are not kept */
+    }
+  }
+  const drag = (key, axis, lo, hi, sign) => (e) => {
+    e.preventDefault()
+    const box = e.currentTarget.parentElement.getBoundingClientRect()
+    const from = axis === 'x' ? box.width : box.height
+    const start = axis === 'x' ? e.clientX : e.clientY
+    const move = (m) => setSize((s) => ({ ...s, [key]: Math.round(Math.max(lo, Math.min(hi, from + sign * ((axis === 'x' ? m.clientX : m.clientY) - start)))) }))
+    const up = () => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+      setSize((s) => {
+        keep(s)
+        return s
+      })
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+  }
+  const vars = {}
+  if (size.exp) vars['--st-exp-w'] = `${size.exp}px`
+  if (size.pal) vars['--st-pal-w'] = `${size.pal}px`
+  if (size.bot) vars['--st-bot-h'] = `${size.bot}px`
+  const edge = (key, axis, lo, hi, sign, label) => (
+    <div
+      className={`st-split st-split-${axis}`}
+      role="separator"
+      aria-label={label}
+      title={`${label}. Drag to resize, double-click to reset.`}
+      onMouseDown={drag(key, axis, lo, hi, sign)}
+      onDoubleClick={(e) => {
+        e.stopPropagation()
+        const { [key]: _gone, ...rest } = size
+        keep(rest)
+      }}
+    />
+  )
   return (
-    <div className={`st-root st-${state.theme}${embedded ? ' st-embedded' : ''}`} data-perspective={state.perspective}>
+    <div
+      className={`st-root st-${state.theme}${embedded ? ' st-embedded' : ''}${max ? ' st-max' : ''}`}
+      data-perspective={state.perspective}
+      style={vars}
+      onKeyDown={onKeyDown}
+      onDoubleClick={(e) => e.target.closest?.('.st-ed-tab') && setMax((m) => !m)}
+    >
       {!host && <FailureFromUrl />}
       <TitleBar />
       <MenuBar />
@@ -45,6 +113,7 @@ function Screen({ embedded }) {
         {state.explorer && (
           <aside className="st-explorer" aria-label="Package Explorer">
             <Explorer />
+            {edge('exp', 'x', 140, 520, 1, 'Package Explorer width')}
           </aside>
         )}
         <section className="st-center">
@@ -52,11 +121,13 @@ function Screen({ embedded }) {
             <EditorArea />
           </div>
           <div className="st-bottom">
+            {edge('bot', 'y', 110, 640, -1, 'Bottom views height')}
             <BottomViews />
           </div>
         </section>
         {state.palette && (
           <aside className="st-palette" aria-label="Mule Palette">
+            {edge('pal', 'x', 170, 560, -1, 'Mule Palette width')}
             <Palette />
           </aside>
         )}
