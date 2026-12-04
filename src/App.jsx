@@ -26,6 +26,7 @@ const ProjectsPage = lazy(() => import('./pages/ProjectsPage.jsx'))
 const CalmPage = lazy(() => import('./pages/CalmPage.jsx'))
 const StoriesPage = lazy(() => import('./pages/StoriesPage.jsx'))
 const FailureLabPage = lazy(() => import('./pages/FailureLabPage.jsx'))
+const StudioPage = lazy(() => import('./studio/StudioPage.jsx'))
 
 // A crash on one page shouldn't follow you to the next, so the boundary resets on navigation.
 function PageBoundary({ children }) {
@@ -64,6 +65,7 @@ export default function App() {
               <Route path="/cheatsheets/:slug" element={<CheatSheetsPage />} />
               <Route path="/platform-lab" element={<PlatformLabPage />} />
               <Route path="/failure-lab" element={<FailureLabPage />} />
+              <Route path="/studio" element={<StudioPage />} />
               <Route path="/projects" element={<ProjectsPage />} />
               <Route path="/projects/:projectId" element={<ProjectsPage />} />
               <Route path="/stories" element={<StoriesPage />} />

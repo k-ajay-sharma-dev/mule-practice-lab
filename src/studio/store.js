@@ -1,0 +1,168 @@
+// The state of the Studio screen, shared by every region (explorer, canvas, palette, properties, console, menus).
+// One project is open. Its files are text: the Mule XML of a file is the source of truth, and the design of the canvas is
+// read from it (src/flow/import.js fromXml) and written back to it (src/flow/xml.js toXml) when the canvas changes.
+//
+//   const s = useStudio()
+//   s.state.project.files            { 'src/main/mule/orders.xml': '<mule>...' , ... }
+//   s.designOf(path)                 { design, error }  the parsed design of an XML file (cached by text)
+//   s.setDesign(path, design)        the canvas changed: writes the XML of the file
+//   s.setFile(path, text)            a text editor changed a file
+//   s.openFile(path) / closeTab(path) / setView(path, 'flow' | 'global' | 'xml') / select(nodeId)
+//   s.log(level, text)               a line for the Console view
+//
+// Drag and drop between the palette and the canvas: dataTransfer type PALETTE_DRAG carries the component type (a key of
+// COMPONENTS in src/flow/catalog.js). The canvas drops it with insertNode (src/flow/model.js).
+import { createContext, createElement, useCallback, useContext, useMemo, useReducer, useRef } from 'react'
+import { fromXml } from '../flow/import.js'
+import { toXml } from '../flow/xml.js'
+import { sampleProject } from './sample.js'
+
+export const PALETTE_DRAG = 'application/x-mule-component'
+export const FILE_ROOTS = ['src/main/mule', 'src/main/resources', 'src/test/munit', 'src/test/resources']
+
+const initial = () => {
+  const project = sampleProject()
+  const first = Object.keys(project.files).find((p) => p.startsWith('src/main/mule/') && p.endsWith('.xml'))
+  return {
+    project,
+    openTabs: first ? [first] : [],
+    active: first ?? null,
+    views: {}, // path -> 'flow' | 'global' | 'xml'
+    selected: null, // the id of the selected component on the canvas
+    selectedFlow: null, // the id of the selected flow
+    perspective: 'design', // 'design' | 'debug'
+    bottom: 'properties', // 'properties' | 'problems' | 'console'
+    theme: 'light', // 'light' | 'dark'
+    palette: true,
+    explorer: true,
+    consoleLines: [{ id: 1, level: 'INFO', text: 'Anypoint Studio 7.19 is ready.' }],
+    running: false,
+    dirty: {}, // path -> true when changed since the last save
+    saved: {}, // path -> the text at the last save
+  }
+}
+
+let lineId = 100
+function reducer(s, a) {
+  switch (a.type) {
+    case 'open': {
+      const openTabs = s.openTabs.includes(a.path) ? s.openTabs : [...s.openTabs, a.path]
+      return { ...s, openTabs, active: a.path, selected: null }
+    }
+    case 'close': {
+      const openTabs = s.openTabs.filter((p) => p !== a.path)
+      const active = s.active === a.path ? (openTabs.at(-1) ?? null) : s.active
+      return { ...s, openTabs, active, selected: s.active === a.path ? null : s.selected }
+    }
+    case 'activate':
+      return { ...s, active: a.path, selected: null }
+    case 'view':
+      return { ...s, views: { ...s.views, [a.path]: a.view } }
+    case 'select':
+      return { ...s, selected: a.id, selectedFlow: a.flowId ?? s.selectedFlow }
+    case 'selectFlow':
+      return { ...s, selectedFlow: a.id }
+    case 'file': {
+      const files = { ...s.project.files, [a.path]: a.text }
+      return { ...s, project: { ...s.project, files }, dirty: { ...s.dirty, [a.path]: a.text !== s.saved[a.path] } }
+    }
+    case 'delete': {
+      const files = { ...s.project.files }
+      delete files[a.path]
+      const openTabs = s.openTabs.filter((p) => p !== a.path)
+      return { ...s, project: { ...s.project, files }, openTabs, active: s.active === a.path ? (openTabs.at(-1) ?? null) : s.active }
+    }
+    case 'rename': {
+      const files = { ...s.project.files }
+      files[a.to] = files[a.from]
+      delete files[a.from]
+      const swap = (p) => (p === a.from ? a.to : p)
+      return { ...s, project: { ...s.project, files }, openTabs: s.openTabs.map(swap), active: swap(s.active) }
+    }
+    case 'save':
+      return { ...s, saved: { ...s.saved, ...Object.fromEntries(a.paths.map((p) => [p, s.project.files[p]])) }, dirty: {} }
+    case 'perspective':
+      return { ...s, perspective: a.value }
+    case 'bottom':
+      return { ...s, bottom: a.value }
+    case 'theme':
+      return { ...s, theme: a.value }
+    case 'toggle':
+      return { ...s, [a.key]: !s[a.key] }
+    case 'running':
+      return { ...s, running: a.value }
+    case 'log':
+      return { ...s, consoleLines: [...s.consoleLines, { id: ++lineId, level: a.level, text: a.text }].slice(-500) }
+    case 'clearConsole':
+      return { ...s, consoleLines: [] }
+    case 'project':
+      return { ...initial(), project: a.project, openTabs: [], active: null }
+    default:
+      return s
+  }
+}
+
+const Ctx = createContext(null)
+
+export function StudioProvider({ children }) {
+  const [state, dispatch] = useReducer(reducer, undefined, () => {
+    const s = initial()
+    return { ...s, saved: { ...s.project.files } }
+  })
+  const cache = useRef(new Map()) // path -> { text, result }
+  const stateRef = useRef(state)
+  stateRef.current = state
+
+  const designOf = useCallback((path) => {
+    const text = stateRef.current.project.files[path]
+    if (typeof text !== 'string') return { design: null, error: 'No such file' }
+    const hit = cache.current.get(path)
+    if (hit && hit.text === text) return hit.result
+    let result
+    try {
+      result = { design: fromXml(text).design, error: null }
+    } catch (e) {
+      result = { design: null, error: e.message }
+    }
+    cache.current.set(path, { text, result })
+    return result
+  }, [])
+
+  const api = useMemo(
+    () => ({
+      openFile: (path) => dispatch({ type: 'open', path }),
+      closeTab: (path) => dispatch({ type: 'close', path }),
+      activate: (path) => dispatch({ type: 'activate', path }),
+      setView: (path, view) => dispatch({ type: 'view', path, view }),
+      select: (id, flowId) => dispatch({ type: 'select', id, flowId }),
+      selectFlow: (id) => dispatch({ type: 'selectFlow', id }),
+      setFile: (path, text) => dispatch({ type: 'file', path, text }),
+      setDesign: (path, design) => dispatch({ type: 'file', path, text: toXml(design) }),
+      deleteFile: (path) => dispatch({ type: 'delete', path }),
+      renameFile: (from, to) => dispatch({ type: 'rename', from, to }),
+      save: (paths) => dispatch({ type: 'save', paths }),
+      setPerspective: (value) => dispatch({ type: 'perspective', value }),
+      setBottom: (value) => dispatch({ type: 'bottom', value }),
+      setTheme: (value) => dispatch({ type: 'theme', value }),
+      toggle: (key) => dispatch({ type: 'toggle', key }),
+      setRunning: (value) => dispatch({ type: 'running', value }),
+      log: (level, text) => dispatch({ type: 'log', level, text }),
+      clearConsole: () => dispatch({ type: 'clearConsole' }),
+      loadProject: (project) => dispatch({ type: 'project', project }),
+      designOf,
+    }),
+    [designOf],
+  )
+  const value = useMemo(() => ({ state, ...api }), [state, api])
+  return createElement(Ctx.Provider, { value }, children)
+}
+
+export function useStudio() {
+  const v = useContext(Ctx)
+  if (!v) throw new Error('useStudio needs a StudioProvider')
+  return v
+}
+
+// the view of the active file: XML files of src/main/mule open on the canvas, the others as text
+export const isMuleFile = (path) => /^src\/(main\/mule|test\/munit)\/.+\.xml$/.test(path)
+export const viewOf = (state, path) => state.views[path] ?? (isMuleFile(path) ? 'flow' : 'xml')

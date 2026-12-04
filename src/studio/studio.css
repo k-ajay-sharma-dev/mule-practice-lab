@@ -1,0 +1,61 @@
+/* Anypoint Studio screen: the frame. Each region has its own css file named after it; they only use the variables below. */
+.st-root {
+  --st-bg: #f0f0f0;            /* window background (the grey of Eclipse) */
+  --st-panel: #ffffff;         /* editors, trees and lists */
+  --st-bar: #e8eaef;           /* view title bars, toolbars */
+  --st-border: #c4c7ce;
+  --st-text: #1d1d1f;
+  --st-muted: #5f6368;
+  --st-accent: #00a1df;        /* Mule blue */
+  --st-accent-strong: #0073b1;
+  --st-select: #cfe6f7;        /* selected row */
+  --st-select-text: #0b2a40;
+  --st-error: #c62828;
+  --st-warn: #b26a00;
+  --st-ok: #2e7d32;
+  --st-canvas: #fafafa;
+  --st-flow: #eaf0f6;          /* the grey-blue box of a flow */
+  --st-font: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --st-mono: 'JetBrains Mono', Consolas, monospace;
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  height: calc(100vh - 8px);
+  min-height: 560px;
+  background: var(--st-bg);
+  color: var(--st-text);
+  font: 12px/1.35 var(--st-font);
+  border: 1px solid var(--st-border);
+}
+.st-root.st-dark {
+  --st-bg: #2b2d30;
+  --st-panel: #1e1f22;
+  --st-bar: #313338;
+  --st-border: #43454a;
+  --st-text: #dfe1e5;
+  --st-muted: #9da0a8;
+  --st-accent: #3fb6e8;
+  --st-accent-strong: #3592c4;
+  --st-select: #2f4a63;
+  --st-select-text: #ffffff;
+  --st-canvas: #25262a;
+  --st-flow: #2f3440;
+}
+.st-root *, .st-root *::before, .st-root *::after { box-sizing: border-box; }
+.st-root button, .st-root input, .st-root select, .st-root textarea { font: inherit; color: inherit; }
+
+.st-body { display: grid; grid-template-columns: 250px minmax(0, 1fr) 260px; min-height: 0; border-top: 1px solid var(--st-border); }
+.st-body[data-explorer='false'] { grid-template-columns: minmax(0, 1fr) 260px; }
+.st-body[data-palette='false'] { grid-template-columns: 250px minmax(0, 1fr); }
+.st-body[data-explorer='false'][data-palette='false'] { grid-template-columns: minmax(0, 1fr); }
+.st-explorer, .st-palette { min-width: 0; min-height: 0; overflow: hidden; background: var(--st-panel); }
+.st-explorer { border-right: 1px solid var(--st-border); }
+.st-palette { border-left: 1px solid var(--st-border); }
+.st-center { display: grid; grid-template-rows: minmax(0, 1fr) 230px; min-width: 0; min-height: 0; }
+.st-editor { min-height: 0; min-width: 0; overflow: hidden; }
+.st-bottom { min-height: 0; min-width: 0; overflow: hidden; border-top: 1px solid var(--st-border); }
+.st-placeholder { padding: 8px; color: var(--st-muted); }
+
+@media (max-width: 900px) {
+  .st-body, .st-body[data-explorer='false'], .st-body[data-palette='false'] { grid-template-columns: minmax(0, 1fr); overflow: auto; }
+  .st-explorer, .st-palette { max-height: 220px; border: 0; border-bottom: 1px solid var(--st-border); }
+}
