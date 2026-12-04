@@ -38,6 +38,9 @@ export function PlatformLab({ lab: base, solved, onSolved, drill, onNewDrill, on
   const [run, setRun] = useState(() => {
     const saved = read(LAB_KEY)
     if (drill || saved?.id !== lab.id || !isState(saved.state)) return { id: lab.id, state: lab.start(), answers: {}, ticketed: true }
+    // a run saved before the lab got its Studio project has no project to open, and its answers are one step off: start again
+    const fresh = lab.start()
+    if ((fresh.studio ?? []).some((p) => !(saved.state.studio ?? []).some((q) => q.name === p.name))) return { id: lab.id, state: fresh, answers: {}, ticketed: true }
     // a save from before the tickets has its answers one step earlier, as the step that picks up the ticket came first
     const answers = saved.ticketed ? (saved.answers ?? {}) : Object.fromEntries(Object.entries(saved.answers ?? {}).map(([i, v]) => [Number(i) + 1, v]))
     return { id: lab.id, state: saved.state, answers, ticketed: true }
