@@ -35,8 +35,7 @@ function Mark({ status }) {
   return <span className="st-tk-mark" title="Not solved" aria-label="Not solved">&#9675;</span>
 }
 
-// `curated`: ids of the tasks the workspace picks out; they show first, under the chip "Curated"
-export default function TaskBrowser({ curated = null }) {
+export default function TaskBrowser() {
   const [open, setOpen] = useState(false)
   useEffect(() => {
     const show = () => setOpen(true)
@@ -44,15 +43,15 @@ export default function TaskBrowser({ curated = null }) {
     return () => window.removeEventListener('st-open-tasks', show)
   }, [])
   if (!open) return null
-  return <Dialog onClose={() => setOpen(false)} curated={curated} />
+  return <Dialog onClose={() => setOpen(false)} />
 }
 
-function Dialog({ onClose, curated }) {
+function Dialog({ onClose }) {
   const { startTask } = useStudio()
   const progress = useProgress()
   const all = useMemo(() => problemsFor('flows'), [])
   const [query, setQuery] = useState('')
-  const [topic, setTopic] = useState(curated ? 'Curated' : null)
+  const [topic, setTopic] = useState(null)
   const [level, setLevel] = useState('')
   const [unsolved, setUnsolved] = useState(false)
   const [sel, setSel] = useState(null)
@@ -86,24 +85,19 @@ function Dialog({ onClose, curated }) {
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .slice(0, MORE_TOPICS)
       .map(([t]) => ({ label: t, tags: [t] }))
-    const first = curated ? [{ label: 'Curated', ids: curated }] : []
-    return [...first, ...focus, ...rest]
-  }, [all, curated])
+    return [...focus, ...rest]
+  }, [all])
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase()
     const chip = topics.find((t) => t.label === topic)
-    const list = all.filter((p) => {
+    return all.filter((p) => {
       if (level && p.level !== level) return false
       if (unsolved && statusOf(progress[p.id]) === 'solved') return false
-      if (chip?.ids) {
-        if (!chip.ids.includes(p.id)) return false
-      } else if (chip && !(p.tags || []).some((t) => chip.tags.includes(t))) return false
+      if (chip && !(p.tags || []).some((t) => chip.tags.includes(t))) return false
       if (q && !`${p.id} ${p.title} ${(p.tags || []).join(' ')}`.toLowerCase().includes(q)) return false
       return true
     })
-    // the curated list keeps its own order: easy first
-    return chip?.ids ? list.sort((a, b) => chip.ids.indexOf(a.id) - chip.ids.indexOf(b.id)) : list
   }, [all, topics, topic, level, unsolved, query, progress])
 
   const selId = rows.some((p) => p.id === sel) ? sel : rows[0]?.id ?? null
