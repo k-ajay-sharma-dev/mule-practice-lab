@@ -99,7 +99,17 @@ export function Steps({ ownerKey, list, flow, empty = 'Drop components here' }) 
       {items.length === 0 && (
         <>
           <Spot ownerKey={ownerKey} index={0} first last />
-          <span className="st-cv-hint">{empty}</span>
+          <button
+            type="button"
+            className="st-cv-hint st-cv-hint-action"
+            onClick={(e) => {
+              e.stopPropagation()
+              c.quickAdd(e, ownerKey, 0)
+            }}
+            title="Click to choose a component"
+          >
+            {empty} <span aria-hidden="true">+</span>
+          </button>
         </>
       )}
       {items.map((n, i) => (

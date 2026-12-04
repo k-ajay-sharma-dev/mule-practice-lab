@@ -37,6 +37,8 @@
 .st-cv-steps { display: flex; align-items: flex-start; flex-wrap: nowrap; min-height: 76px; }
 .st-cv-cell { display: inline-flex; align-items: flex-start; }
 .st-cv-hint { align-self: center; font-size: 11px; color: var(--st-muted); white-space: nowrap; padding-right: 8px; }
+.st-cv-hint-action { border: 0; background: transparent; font: inherit; text-align: left; cursor: pointer; }
+.st-cv-hint-action:hover { color: var(--st-accent); text-decoration: underline; }
 .st-cv-spot { position: relative; width: 28px; height: 56px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
 .st-cv-spot.st-first { width: 14px; }
 .st-cv-spot.st-last { width: 24px; }
