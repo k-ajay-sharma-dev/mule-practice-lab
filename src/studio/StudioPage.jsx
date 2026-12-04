@@ -32,7 +32,7 @@ function FailureFromUrl() {
 
 // The Anypoint Studio screen: title bar, menu bar, toolbar, Package Explorer on the left, the editor in the middle with
 // the Mule Properties, Problems and Console views under it, the Mule Palette on the right, and the status bar.
-function Screen({ embedded }) {
+function Screen({ embedded, curated }) {
   const { state } = useStudio()
   const host = useHost()
   return (
@@ -64,17 +64,17 @@ function Screen({ embedded }) {
       <StatusBar />
       <IconDialog />
       <ImportApiDialog />
-      {!host && <TaskBrowser />}
+      {!host && <TaskBrowser curated={curated} />}
     </div>
   )
 }
 
 // Standalone: the full screen at /studio. Inside the Platform Lab: `host` and `start` come from the console (EmbeddedStudio).
-export default function StudioPage({ host = null, start = null, embedded = false }) {
+export default function StudioPage({ host = null, start = null, embedded = false, curated = null }) {
   return (
     <HostCtx.Provider value={host}>
       <StudioProvider start={start} host={host}>
-        <Screen embedded={embedded} />
+        <Screen embedded={embedded} curated={curated} />
       </StudioProvider>
     </HostCtx.Provider>
   )
