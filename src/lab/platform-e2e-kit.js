@@ -146,11 +146,19 @@ export function e2eKit(cfg) {
     }),
     mock: () => ({ title: 'Try it in the mocking service', how: `In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, choose ${cfg.mock}, Try it, Send. The callers of the API can build against the example before any flow exists.`, done: (s) => specOk(s) && Boolean(s.seen.mock) }),
     publish: () => ({ title: 'Publish to Exchange', how: `Publish at the top right. Asset version 1.0.0, API version v1, LifeCycle State Stable. The asset id is ${assetId}.`, done: check.published }),
-    studio: () => ({
-      title: 'Import the specification into Studio',
-      how: `Anypoint Studio from the console menu, File, Import, Anypoint Platform, API specification from Exchange, ${title}. APIkit makes one flow per method. Lab made: the project also holds the flows the team wrote on this spec, so the jar the pipeline builds runs the whole integration.`,
-      done: check.imported,
-    }),
+    // With cfg.task the lab holds the XML of the team (state.studioTasks): the step is a Studio task, the learner builds the flow.
+    studio: () =>
+      cfg.task
+        ? {
+            title: 'Import the specification into Studio and build the flow',
+            how: `Anypoint Studio from the console menu, File, Import, Anypoint Platform, API specification from Exchange, ${title}. APIkit makes one flow per method and each answers with the example of the spec. The integration needs a flow that moves the data: the Task tab under the editor lists the components it needs. Build the flow on the canvas (drag from the Mule Palette) or in Configuration XML and set each component from the request in the Inbox. When every line of the task is ticked, the step is done. Show the model answer opens the XML of the team if you are stuck.`,
+            done: (s) => check.imported(s) && Boolean(studio(s)?.taskDone),
+          }
+        : {
+            title: 'Import the specification into Studio',
+            how: `Anypoint Studio from the console menu, File, Import, Anypoint Platform, API specification from Exchange, ${title}. APIkit makes one flow per method. Lab made: the project also holds the flows the team wrote on this spec, so the jar the pipeline builds runs the whole integration.`,
+            done: check.imported,
+          },
     export: (code, more = '') => ({
       title: 'Add API Autodiscovery and commit it',
       how: `In the project, Global Elements, Create API Autodiscovery. API ID \${api.id}, Flow Name ${assetId}-main. Then Project, Team, Commit and Push. ${more}The code below is the part of the project that moves the data.`,
@@ -184,7 +192,7 @@ export function e2eKit(cfg) {
       s = mark(saveProject(s, s.projects.at(-1).id, cfg.raml), 'mock')
       return mark(publish(s, s.projects.at(-1).id, { assetId, name: title, version: '1.0.0', apiVersion: 'v1', lifecycle: 'stable' }).state, `asset:${assetId}`)
     },
-    studio: (s) => packageJar(setStudio(importSpec(s, assetId), assetId, { autodiscovery: { apiId: '${api.id}', flowRef: `${assetId}-main` } }), assetId),
+    studio: (s) => packageJar(setStudio(importSpec(s, assetId), assetId, { autodiscovery: { apiId: '${api.id}', flowRef: `${assetId}-main` }, taskDone: true }), assetId),
     api(s) {
       s = addApi(s, { assetId, label, upstream: '', consumer: '' })
       const id = s.lastApi

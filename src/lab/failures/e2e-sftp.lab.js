@@ -137,7 +137,7 @@ payload map (line) -> {
   </error-handler>
 </flow>`
 
-const kit = e2eKit({ title: TITLE, assetId: ASSET, raml: RAML, calls: [['GET', '/stock-files'], ['GET', `/stock-files/${GOOD}`], ['POST', `/stock-files/${BAD}/replay`]], mock: 'GET /stock-files', pkg: PKG, name: NAME, client: CLIENT, label: 'supplier-stock-sbx' })
+const kit = e2eKit({ task: true, title: TITLE, assetId: ASSET, raml: RAML, calls: [['GET', '/stock-files'], ['GET', `/stock-files/${GOOD}`], ['POST', `/stock-files/${BAD}/replay`]], mock: 'GET /stock-files', pkg: PKG, name: NAME, client: CLIENT, label: 'supplier-stock-sbx' })
 const { check } = kit
 
 const srvOf = (s, host) => s.systems?.servers?.[host]
@@ -211,7 +211,7 @@ function start() {
       users: [{ name: 'dbo', login: 'BRIGHTMART\\dba', schema: 'dbo', roles: ['db_owner'] }, { name: DB_USER, login: DB_USER, schema: 'dbo', roles: [], grants: { [TABLE]: ['SELECT', 'INSERT', 'UPDATE'] } }],
     })
   const s = newPlatform({
-    clock: at(1, 8), mail: [MAIL], clients: [structuredClone(CLIENT)], studioPkgs: { [ASSET]: PKG },
+    clock: at(1, 8), mail: [MAIL], clients: [structuredClone(CLIENT)], studioPkgs: { [ASSET]: PKG }, studioTasks: { [ASSET]: { xml: FLOW_XML } },
     systems: systemsOf({ servers: [sbx, prd], local }),
     databases: { created: at(1, 8), servers: { [DB_SBX]: db(DB_SBX), [DB_PRD]: db(DB_PRD) } },
   })
@@ -248,7 +248,7 @@ const lab = {
       1,
       'An upsert on the business key makes the load idempotent: the same file twice, or a replay, gives the same table. A plain INSERT fails on the primary key with error 2627, or makes duplicates where there is no key. Deleting and reloading leaves the table empty for the planners while it runs. A list of names does not help when Glenmore sends a changed file with the same name.',
     ),
-    kit.steps.export(FLOW_XML, 'The listener, the mapping and the upsert are written already. '),
+    kit.steps.export(undefined, 'The flow you built in the previous step moves the data. '),
     {
       title: 'Create the SFTP user with a key',
       how: `SFTP and FTP from the console menu, host ${SBX}, Server tab, Add user. User name ${USER}, Home folder ${HOME}, Password empty. Save. Then ${USER}, Edit, Make a new key pair, Save. The private key file lands on the local site of the client.`,

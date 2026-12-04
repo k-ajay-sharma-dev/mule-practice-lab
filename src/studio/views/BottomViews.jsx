@@ -10,10 +10,17 @@ import ClientView from './ClientView.jsx'
 import DebuggerView from './DebuggerView.jsx'
 import MunitView from './MunitView.jsx'
 import FailureView from '../tasks/FailureView.jsx'
+import LabTaskView from '../tasks/LabTaskView.jsx'
+import { useHost } from '../host.js'
 import './views.css'
 
 export default function BottomViews() {
   const { state, setBottom } = useStudio()
+  const host = useHost()
+  const labTask = Boolean(host?.task)
+  useEffect(() => {
+    if (labTask) setBottom('labtask')
+  }, [labTask, setBottom])
   const problems = useProblems()
   const sel = useSelectedItem()
   const debug = state.perspective === 'debug'
@@ -51,6 +58,7 @@ export default function BottomViews() {
         }]
       : []),
     ...(debug || state.session ? [{ id: 'debugger', label: 'Mule Debugger', icon: <UiIcon name="debug" size={16} /> }] : []),
+    ...(host?.task ? [{ id: 'labtask', label: 'Task', icon: <TaskIcon size={16} /> }] : []),
     ...(state.failure ? [{ id: 'failure', label: 'Failure', icon: <TaskIcon size={16} /> }] : []),
     ...(state.munit ? [{ id: 'munit', label: 'MUnit', icon: <UiIcon name="run" size={16} /> }] : []),
     ...(state.task ? [{ id: 'task', label: 'Task', icon: <TaskIcon size={16} /> }] : []),
@@ -74,6 +82,7 @@ export default function BottomViews() {
         {current === 'debugger' && <DebuggerView />}
         {current === 'munit' && <MunitView />}
         {current === 'failure' && <FailureView />}
+        {current === 'labtask' && <LabTaskView />}
         {current === 'task' && <TaskView />}
       </div>
     </div>

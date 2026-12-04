@@ -114,7 +114,7 @@ output application/csv header=false
   </error-handler>
 </flow>`
 
-const kit = e2eKit({ title: TITLE, assetId: ASSET, raml: RAML, calls: [['POST', '/invoices'], ['GET', '/invoices/INV-26-1001']], mock: 'POST /invoices', pkg: PKG, name: NAME, client: CLIENT, label: 'invoice-docs-sbx' })
+const kit = e2eKit({ task: true, title: TITLE, assetId: ASSET, raml: RAML, calls: [['POST', '/invoices'], ['GET', '/invoices/INV-26-1001']], mock: 'POST /invoices', pkg: PKG, name: NAME, client: CLIENT, label: 'invoice-docs-sbx' })
 const { check } = kit
 
 const acc = (s, a = SBX) => s.systems?.storage?.[a]
@@ -168,7 +168,7 @@ function start() {
   const sbx = newStorage(SBX, { containers: { 'finance-exports': newContainer({}, { created: at(0, 9) }) } })
   const prd = newStorage(PRD, { containers: { [CONTAINER]: newContainer({}, { created: at(0, 10) }) } })
   let s = newPlatform({
-    clock: at(1, 8), mail: [MAIL], clients: [structuredClone(CLIENT)], studioPkgs: { [ASSET]: PKG },
+    clock: at(1, 8), mail: [MAIL], clients: [structuredClone(CLIENT)], studioPkgs: { [ASSET]: PKG }, studioTasks: { [ASSET]: { xml: FLOW_XML } },
     systems: systemsOf({ storage: [sbx, prd] }),
   })
   s = createSas(s, PRD, { services: 'b', box: CONTAINER, perms: 'cw', expires: s.clock + 30 * DAY, key: 'key1', name: 'invoice-api-prd' }).state
@@ -201,7 +201,7 @@ const lab = {
       1,
       'The account key opens every container and share of the account, and only a key rotation stops it. A SAS limits the resource, the permissions and the time. Two tokens also tell the Activity log who did what, and each side can be rotated alone.',
     ),
-    kit.steps.export(FLOW_XML, 'The Put Blob, the manifest line and the retry are written already. '),
+    kit.steps.export(undefined, 'The flow you built in the previous step moves the data. '),
     {
       title: 'Create the private container',
       how: `Azure Blob Storage from the console menu, ${SBX}, Containers, + Container. Name ${CONTAINER}, Anonymous access level Private. Create.`,

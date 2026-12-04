@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
-import { assetGroups, importSpec, saveStudioFiles, setStudio } from '../../lab/platform.js'
+import { assetGroups, importSpec, markStudioTask, saveStudioFiles, setStudio } from '../../lab/platform.js'
 import * as gh from '../../lab/github.js'
 import StudioPage from '../../studio/StudioPage.jsx'
 import { autodiscoveryOf, studioFiles } from '../../studio/scaffold.js'
@@ -42,6 +42,10 @@ export default function StudioInConsole({ state, update, place, go }) {
       assets,
       hasProject: Boolean(name),
       jar: project?.jar ?? null,
+      // the Studio task of the lab for this project: { xml } (the model answer), and whether it is done
+      task: (project && state.studioTasks?.[project.assetId]) ?? null,
+      taskDone: Boolean(project?.taskDone),
+      finishTask: () => update((s) => markStudioTask(s, name)),
       onFiles,
       importApi: (assetId) => {
         update((s) => importSpec(s, assetId))
@@ -52,7 +56,7 @@ export default function StudioInConsole({ state, update, place, go }) {
         update((s) => gh.commitStudio(latest.current ? mirror(s, latest.current) : s, name))
       },
     }),
-    [assets, name, project?.jar, onFiles, mirror, update, go],
+    [assets, name, project?.jar, project?.assetId, project?.taskDone, state.studioTasks, onFiles, mirror, update, go],
   )
   const start = useMemo(
     () => (project ? { project: { name: project.name, files: studioFiles(project) }, open: `src/main/mule/${project.name}.xml` } : { project: { name: 'workspace', files: {} }, open: null }),

@@ -1144,6 +1144,8 @@ export function importSpec(state, assetId) {
 export const setStudio = (state, name, patch) => edit(state, (s) => void Object.assign(s.studio.find((p) => p.name === name), { jar: null, ...patch }))
 // the files of the Studio project as the learner left them (they do not undo a commit: the jar stays until the next one)
 export const saveStudioFiles = (state, name, files) => edit(state, (s) => void (s.studio.find((p) => p.name === name).files = files))
+// the Studio task of the lab (state.studioTasks) is done: the project has the components of the model answer
+export const markStudioTask = (state, name) => edit(state, (s) => void (s.studio.find((p) => p.name === name).taskDone = true))
 export const packageJar = (state, name) => edit(state, (s) => void (s.studio.find((p) => p.name === name).jar = `${name}-${s.studio.find((p) => p.name === name).version}-mule-application.jar`))
 export const studioFlows = (project) => [
   `${project.name}-main`,

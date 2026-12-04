@@ -6,6 +6,7 @@ import { commitStudio } from '../src/lab/github.js'
 import { importSpec, newPlatform, saveStudioFiles, setStudio } from '../src/lab/platform.js'
 import { e2eKit } from '../src/lab/platform-e2e-kit.js'
 import { autodiscoveryOf, scaffoldXml, studioFiles } from '../src/studio/scaffold.js'
+import { checkLabTask, projectCounts, requirementsOf, wrapMule } from '../src/studio/lab-task.js'
 
 const problems = []
 const ASSET = 'supplier-stock-api'
@@ -67,6 +68,36 @@ if (!kit.steps.export('', '').done(s)) problems.push('Commit and push after API 
 let t = importSpec(base, ASSET)
 t = commitStudio(setStudio(t, ASSET, { autodiscovery: { apiId: '${api.id}', flowRef: 'wrong-flow' } }), ASSET)
 if (kit.steps.export('', '').done(t)) problems.push('a wrong flow name finishes the export step')
+
+// the Studio task of the labs: the scaffold alone does not tick it, the model answer in the project does, and the lab
+// accepts a project that carries the finished task (the solve of the guide marks it)
+for (const lab of ['e2e-sftp', 'e2e-ftp', 'e2e-azure-blob']) {
+  const mod = await import(`../src/lab/failures/${lab}.lab.js`)
+  const l = mod.LABS[0]
+  const st = l.start()
+  const entry = Object.entries(st.studioTasks ?? {})[0]
+  if (!entry) {
+    problems.push(`${lab}: the lab has no Studio task`)
+    continue
+  }
+  const [assetId, task] = entry
+  let reqs
+  try {
+    reqs = requirementsOf(task.xml)
+  } catch (e) {
+    problems.push(`${lab}: the model answer does not read in Studio: ${e.message}`)
+    continue
+  }
+  const designOf = (text) => ({ design: fromXml(text).design })
+  const model = { 'src/main/mule/x.xml': wrapMule(task.xml) }
+  const have = projectCounts(model, (p) => designOf(model[p]))
+  if (!checkLabTask(reqs, have).every((r) => r.pass)) problems.push(`${lab}: the model answer does not tick its own task`)
+  const scaffold = { 'src/main/mule/x.xml': scaffoldXml({ name: assetId, version: '1.0.0', raml: `#%RAML 1.0\ntitle: t\n/x:\n  get:\n    responses:\n      200:\n        body:\n          example: |\n            {"a":1}\n` }) }
+  const bare = projectCounts(scaffold, (p) => designOf(scaffold[p]))
+  if (checkLabTask(reqs, bare).every((r) => r.pass)) problems.push(`${lab}: the scaffold alone already ticks the task`)
+  const task2 = l.steps.find((x) => x.title === 'Import the specification into Studio and build the flow')
+  if (!task2) problems.push(`${lab}: no step for the Studio task`)
+}
 
 if (problems.length) {
   console.error(problems.join('\n'))

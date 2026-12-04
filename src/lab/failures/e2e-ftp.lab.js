@@ -129,7 +129,7 @@ prices map (p) -> {
   </error-handler>
 </flow>`
 
-const kit = e2eKit({ title: TITLE, assetId: ASSET, raml: RAML, calls: [['GET', '/price-files'], ['GET', `/price-files/${GOOD}`], ['POST', `/price-files/${BAD}/replay`]], mock: 'GET /price-files', pkg: PKG, name: NAME, client: CLIENT, label: 'partner-prices-sbx' })
+const kit = e2eKit({ task: true, title: TITLE, assetId: ASSET, raml: RAML, calls: [['GET', '/price-files'], ['GET', `/price-files/${GOOD}`], ['POST', `/price-files/${BAD}/replay`]], mock: 'GET /price-files', pkg: PKG, name: NAME, client: CLIENT, label: 'partner-prices-sbx' })
 const { check } = kit
 
 const srvOf = (s, host) => s.systems?.servers?.[host]
@@ -203,7 +203,7 @@ function start() {
       users: [{ name: 'BRIGHTMART_DBA', login: 'BRIGHTMART_DBA', schema: 'BRIGHTMART', roles: ['DBA'] }, { name: DB_USER, login: DB_USER, schema: 'BRIGHTMART', roles: ['BRIGHTMART_RW'] }],
     })
   const s = newPlatform({
-    clock: at(1, 8), mail: [MAIL], clients: [structuredClone(CLIENT)], studioPkgs: { [ASSET]: PKG },
+    clock: at(1, 8), mail: [MAIL], clients: [structuredClone(CLIENT)], studioPkgs: { [ASSET]: PKG }, studioTasks: { [ASSET]: { xml: FLOW_XML } },
     systems: systemsOf({ servers: [sbx, prd], local }),
     databases: { created: at(1, 8), servers: { [DB_SBX]: db(DB_SBX), [DB_PRD]: db(DB_PRD) } },
   })
@@ -237,7 +237,7 @@ const lab = {
       1,
       'FTP has a control connection on port 21 and a data connection for each listing and transfer. Passive lets the app open both, through the passive ports the server firewall allows. BINARY copies every byte and is the default of the connector; ASCII is only for plain text between systems with different line endings. Neither fixes the clear text password of FTP: plan FTPS or SFTP with the partner.',
     ),
-    kit.steps.export(FLOW_XML, 'The listener, the extract, the mapping and the guarded update are written already. '),
+    kit.steps.export(undefined, 'The flow you built in the previous step moves the data. '),
     {
       title: 'Create the FTP user',
       how: `SFTP and FTP from the console menu, host ${SBX}, Server tab, Add user. User name ${USER}, Home folder ${HOME}, and a password. Save.`,

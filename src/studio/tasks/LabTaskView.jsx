@@ -1,0 +1,71 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useStudio } from '../store.js'
+import { useHost } from '../host.js'
+import { checkLabTask, projectCounts, requirementsOf, wrapMule } from '../lab-task.js'
+import './task.css'
+
+// The Studio task of a Platform Lab: build the flow of the integration in the project. The components of the team's XML
+// are the requirements; each is ticked when the project has it. When all are ticked the host (the lab) is told.
+export default function LabTaskView() {
+  const host = useHost()
+  const { state, designOf, setFile, openFile } = useStudio()
+  const [shown, setShown] = useState(false)
+  const task = host?.task
+  const requirements = useMemo(() => {
+    try {
+      return task ? requirementsOf(task.xml) : []
+    } catch {
+      return []
+    }
+  }, [task])
+  const files = state.project.files
+  const [have, setHave] = useState({})
+  useEffect(() => {
+    const timer = setTimeout(() => setHave(projectCounts(files, designOf)), 300)
+    return () => clearTimeout(timer)
+  }, [files, designOf])
+  const results = checkLabTask(requirements, have)
+  const passed = results.filter((r) => r.pass).length
+  const all = results.length > 0 && passed === results.length
+  useEffect(() => {
+    if (all && !host?.taskDone) host?.finishTask?.()
+  }, [all, host])
+  if (!task) return <div className="tk-root tk-empty">This lab has no task in Studio.</div>
+  const MODEL = 'src/main/mule/model-answer.xml'
+  const showModel = () => {
+    if (!window.confirm('Show the model answer? It opens as a new file. The task counts only what is in your own files.')) return
+    setFile(MODEL, wrapMule(task.xml))
+    openFile(MODEL)
+    setShown(true)
+  }
+  const done = all || host?.taskDone
+  return (
+    <div className="tk-root">
+      <div className="tk-head">
+        <b className="tk-title">Build the integration flow</b>
+        <span className="tk-tag">{state.project.name}</span>
+        <span className="tk-spacer" />
+        <button className="tk-link" onClick={showModel} disabled={shown}>{shown ? 'Model answer is open' : 'Show the model answer'}</button>
+      </div>
+      <div className="tk-cols">
+        <div className="tk-brief">
+          <div className="tk-md">
+            <p>The APIkit scaffold only answers with the examples of the specification. The integration needs a flow that moves the data. Build it in this project: add the components on the right to a flow of <code>{state.project.name}.xml</code>, with the connector configurations they need, and set each one from the request in the Inbox.</p>
+            <p>Use the canvas (drag from the Mule Palette) or Configuration XML. Each line ticks when the project has that component.</p>
+          </div>
+        </div>
+        <div className="tk-side">
+          {done && <div className="tk-solved" role="status"><span>The flow is built. The task is done.</span></div>}
+          <div className="tk-bar"><b className="tk-count">{done ? results.length : passed} of {results.length} components in place</b></div>
+          <ul className="tk-reqs">
+            {results.map((r) => (
+              <li key={r.label} data-pass={done || r.pass} style={{ listStyle: 'none', color: done || r.pass ? '#2e7d32' : 'inherit' }}>
+                {done || r.pass ? '✔' : '○'} {r.label}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </div>
+  )
+}
