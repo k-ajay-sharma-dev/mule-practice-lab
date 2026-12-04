@@ -123,6 +123,46 @@ if (labTasks < 3) problems.push(`only ${labTasks} labs have a Studio task`)
   if (studioSteps.length !== 10 || studioSteps.some((x) => x.code || !/Task tab/.test(x.how))) problems.push('led-build: the ten Studio steps must mention the Task tab and show no code')
 }
 
+// the troubleshooting labs that got a fix task (studio-fix.js): the project holds the fault, the checks fail on it and pass on
+// the fixed flow, and the Studio step is in the lab and not done at the start
+{
+  const { STUDIO_FIX } = await import('../src/lab/studio-fix.js')
+  const { PLATFORM_LABS } = await import('../src/lab/platform-labs.js')
+  const { checkFix } = await import('../src/studio/lab-task.js')
+  const { markStudioTask } = await import('../src/lab/platform.js')
+  const STYLE = /\b(simply|just|easy|easily|easier|simpler)\b|[–—]| - /i
+  for (const [id, cfg] of Object.entries(STUDIO_FIX)) {
+    const l = PLATFORM_LABS.find((x) => x.id === id)
+    if (!l) { problems.push(`${id}: no such lab`); continue }
+    const st = l.start()
+    const p = st.studio.find((x) => x.name === cfg.app)
+    const task = st.studioTasks?.[cfg.app]
+    const step = l.steps.find((x) => x.title === (cfg.title ?? 'Find the cause in Studio and fix the flow'))
+    if (!p || !task || !step) { problems.push(`${id}: the project, the task or the step is missing`); continue }
+    if (step.done(st)) problems.push(`${id}: the Studio step is done at the start`)
+    if (!step.done(markStudioTask(st, cfg.app))) problems.push(`${id}: the Studio step is not done when the task is done`)
+    if (STYLE.test(`${cfg.how} ${cfg.brief} ${step.title}`)) problems.push(`${id}: wording in the Studio step or its brief`)
+    if (!cfg.checks || cfg.checks.length < 2) problems.push(`${id}: fewer than two checks`)
+    try {
+      const broken = checkFix(cfg.checks, p.files)
+      if (broken.every((r) => r.pass)) problems.push(`${id}: the fault already passes every check`)
+      if (broken.every((r) => !r.pass)) problems.push(`${id}: the fault fails every check, so the learner has nothing to keep`)
+      const fixedFiles = { [`src/main/mule/${cfg.app}.xml`]: wrapMule(cfg.fixed) }
+      const fixed = checkFix(cfg.checks, fixedFiles)
+      if (!fixed.every((r) => r.pass)) problems.push(`${id}: the fixed flow fails: ${fixed.filter((r) => !r.pass).map((r) => r.label).join(' | ')}`)
+      for (const [name, xml] of [['the flow with the fault', cfg.xml], ['the fixed flow', cfg.fixed]]) {
+        try {
+          fromXml(wrapMule(xml))
+        } catch (e) {
+          problems.push(`${id}: Studio cannot read ${name}: ${e.message}`)
+        }
+      }
+    } catch (e) {
+      problems.push(`${id}: a check is not a valid pattern: ${e.message}`)
+    }
+  }
+}
+
 // the labs that got a Studio step (studio-infuse.js): the step is in, the task reads, the model answer ticks it
 {
   const { STUDIO_INFUSE } = await import('../src/lab/studio-infuse.js')

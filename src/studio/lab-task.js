@@ -48,6 +48,25 @@ export function projectCounts(files, designOf) {
   return out
 }
 
+// A fix task (a troubleshooting lab): the project holds a flow with a fault, and the checks say what the Mule files must
+// look like once it is fixed. A check is { label, has?, not? }: regular expressions tested on the text of all Mule files of
+// the project, with the comments taken out and the white space made one space. `has` must match, `not` must not.
+export function fixText(files) {
+  return Object.entries(files)
+    .filter(([path]) => /^src\/main\/mule\/.+\.xml$/.test(path) && !path.endsWith('/model-answer.xml'))
+    .map(([, text]) => text)
+    .join('\n')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/\s+/g, ' ')
+}
+export function checkFix(checks, files) {
+  const text = fixText(files)
+  return checks.map((c) => ({
+    label: c.label,
+    pass: (!c.has || new RegExp(c.has, 'i').test(text)) && (!c.not || !new RegExp(c.not, 'i').test(text)),
+  }))
+}
+
 // -> [{ label, pass, have }]
 export function checkLabTask(requirements, have) {
   return requirements.map((r) => ({

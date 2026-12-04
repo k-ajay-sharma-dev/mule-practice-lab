@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useStudio } from '../store.js'
 import { useHost } from '../host.js'
-import { checkLabTask, projectCounts, requirementsOf, wrapMule } from '../lab-task.js'
+import { checkFix, checkLabTask, projectCounts, requirementsOf, wrapMule } from '../lab-task.js'
 import './task.css'
 
 // The Studio task of a Platform Lab: build the flow of the integration in the project. The components of the team's XML
@@ -19,12 +19,14 @@ export default function LabTaskView() {
     }
   }, [task])
   const files = state.project.files
+  const fix = Boolean(task?.checks)
   const [have, setHave] = useState({})
+  const [snap, setSnap] = useState(files)
   useEffect(() => {
-    const timer = setTimeout(() => setHave(projectCounts(files, designOf)), 300)
+    const timer = setTimeout(() => (fix ? setSnap(files) : setHave(projectCounts(files, designOf))), 300)
     return () => clearTimeout(timer)
-  }, [files, designOf])
-  const results = checkLabTask(requirements, have)
+  }, [files, designOf, fix])
+  const results = fix ? checkFix(task.checks, snap) : checkLabTask(requirements, have)
   const passed = results.filter((r) => r.pass).length
   const all = results.length > 0 && passed === results.length
   useEffect(() => {
@@ -34,7 +36,7 @@ export default function LabTaskView() {
   const MODEL = 'src/main/mule/model-answer.xml'
   const showModel = () => {
     if (!window.confirm('Show the model answer? It opens as a new file. The task counts only what is in your own files.')) return
-    setFile(MODEL, wrapMule(task.xml))
+    setFile(MODEL, wrapMule(fix ? task.fixed : task.xml))
     openFile(MODEL)
     setShown(true)
   }
@@ -42,7 +44,7 @@ export default function LabTaskView() {
   return (
     <div className="tk-root">
       <div className="tk-head">
-        <b className="tk-title">Build the integration flow</b>
+        <b className="tk-title">{fix ? 'Find the cause and fix the flow' : 'Build the integration flow'}</b>
         <span className="tk-tag">{state.project.name}</span>
         <span className="tk-spacer" />
         <button className="tk-link" onClick={showModel} disabled={shown}>{shown ? 'Model answer is open' : 'Show the model answer'}</button>
@@ -63,8 +65,8 @@ export default function LabTaskView() {
           </div>
         </div>
         <div className="tk-side">
-          {done && <div className="tk-solved" role="status"><span>The flow is built. The task is done.</span></div>}
-          <div className="tk-bar"><b className="tk-count">{done ? results.length : passed} of {results.length} components in place</b></div>
+          {done && <div className="tk-solved" role="status"><span>{fix ? 'The flow is fixed. The task is done.' : 'The flow is built. The task is done.'}</span></div>}
+          <div className="tk-bar"><b className="tk-count">{done ? results.length : passed} of {results.length} {fix ? 'conditions met' : 'components in place'}</b></div>
           <ul className="tk-reqs">
             {results.map((r) => (
               <li key={r.label} data-pass={done || r.pass} style={{ listStyle: 'none', color: done || r.pass ? '#2e7d32' : 'inherit' }}>

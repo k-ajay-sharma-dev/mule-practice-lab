@@ -1,0 +1,442 @@
+// Studio fix tasks of the labs of ActiveMQ, Kafka, Email and the scaling and observability labs that have a fault in a flow.
+// See studio-fix.js for the shape of an entry.
+
+// p-jms-transaction: the order is booked, the confirmation fails, and the handler hides the failure
+const TX_BROKEN = `<jms:config name="JMS_Config">
+  <jms:active-mq-connection username="\${jms.user}" password="\${jms.password}">
+    <jms:factory-configuration brokerUrl="\${jms.url}"/>
+  </jms:active-mq-connection>
+</jms:config>
+
+<flow name="order-ledger-flow">
+  <jms:listener config-ref="JMS_Config" destination="ORDERS.IN" ackMode="AUTO"/>
+  <ee:transform doc:name="Order JSON to object">
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+payload]]></ee:set-payload></ee:message>
+  </ee:transform>
+  <set-variable variableName="order" value="#[payload]"/>
+  <db:insert config-ref="Orders_DB_Config">
+    <db:sql>INSERT INTO orders (order_id, total) VALUES (:id, :total)</db:sql>
+    <db:input-parameters>#[{ id: payload.orderId, total: payload.total }]</db:input-parameters>
+  </db:insert>
+  <jms:publish config-ref="JMS_Config" destination="ORDERS.REPLY">
+    <jms:message><jms:body>#[output application/json --- { orderId: vars.order.orderId, status: "BOOKED" }]</jms:body></jms:message>
+  </jms:publish>
+  <error-handler>
+    <on-error-continue type="JMS:PUBLISHING">
+      <logger level="ERROR" message="Confirmation not sent for order #[vars.order.orderId]"/>
+    </on-error-continue>
+  </error-handler>
+</flow>`
+
+const TX_FIXED = TX_BROKEN.replace('destination="ORDERS.IN" ackMode="AUTO"/>', 'destination="ORDERS.IN" ackMode="AUTO" transactionalAction="ALWAYS_BEGIN"/>')
+  .replace('<jms:publish config-ref="JMS_Config" destination="ORDERS.REPLY">', '<jms:publish config-ref="JMS_Config" destination="ORDERS.REPLY" transactionalAction="ALWAYS_JOIN">')
+  .replace('<on-error-continue type="JMS:PUBLISHING">', '<on-error-propagate type="JMS:PUBLISHING">')
+  .replace('</on-error-continue>', '</on-error-propagate>')
+
+// p-jms-durable: a plain topic subscription that does not exist while the app is down
+const DUR_BROKEN = `<jms:config name="JMS_Artemis_Config">
+  <jms:generic-connection connectionFactory="artemisConnectionFactory" username="\${jms.user}" password="\${jms.password}" specification="JMS_1_1"/>
+</jms:config>
+
+<flow name="stock-sync-flow">
+  <jms:listener config-ref="JMS_Artemis_Config" destination="STOCK.EVENTS">
+    <jms:consumer-type>
+      <jms:topic-consumer/>
+    </jms:consumer-type>
+  </jms:listener>
+  <ee:transform doc:name="Event to row">
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{ sku: payload.sku, delta: payload.delta }]]></ee:set-payload></ee:message>
+  </ee:transform>
+  <db:update config-ref="Warehouse_DB_Config">
+    <db:sql>UPDATE stock SET qty = qty + :delta WHERE sku = :sku</db:sql>
+    <db:input-parameters>#[payload]</db:input-parameters>
+  </db:update>
+  <logger level="INFO" message="Applied stock change for #[payload.sku]"/>
+</flow>`
+
+const DUR_FIXED = DUR_BROKEN.replace('specification="JMS_1_1"', 'specification="JMS_2_0"').replace('<jms:topic-consumer/>', '<jms:topic-consumer durable="true" shared="true" subscriptionName="stock-sync"/>')
+
+// p-amq-failover: one broker address and no reconnection
+const FO_BROKEN = `<jms:config name="JMS_Config">
+  <jms:active-mq-connection username="\${jms.user}" password="\${jms.password}">
+    <jms:factory-configuration brokerUrl="tcp://amq.brightmart.lab:61616"/>
+  </jms:active-mq-connection>
+</jms:config>
+
+<flow name="parcel-tracking-flow">
+  <jms:listener config-ref="JMS_Config" destination="PARCEL.EVENTS" ackMode="AUTO"/>
+  <ee:transform doc:name="Scan to row">
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{ parcelId: payload.parcelId, depot: payload.depot, scannedAt: payload.scannedAt }]]></ee:set-payload></ee:message>
+  </ee:transform>
+  <db:insert config-ref="Tracking_DB_Config">
+    <db:sql>INSERT INTO parcel_scans (parcel_id, depot, scanned_at) VALUES (:parcelId, :depot, :scannedAt)</db:sql>
+    <db:input-parameters>#[payload]</db:input-parameters>
+  </db:insert>
+</flow>`
+
+const FO_FIXED = FO_BROKEN.replace(
+  `<jms:active-mq-connection username="\${jms.user}" password="\${jms.password}">
+    <jms:factory-configuration brokerUrl="tcp://amq.brightmart.lab:61616"/>
+  </jms:active-mq-connection>`,
+  `<jms:active-mq-connection username="\${jms.user}" password="\${jms.password}">
+    <reconnection><reconnect-forever frequency="5000"/></reconnection>
+    <jms:factory-configuration brokerUrl="failover:(tcp://amq1.brightmart.lab:61616,tcp://amq2.brightmart.lab:61616)?randomize=false"/>
+  </jms:active-mq-connection>`,
+)
+
+// p-kafka-rebalance: a batch listener that commits at the end, and an invoice that is posted without a look
+const KR_BROKEN = `<kafka:consumer-config name="Kafka_Consumer_Config">
+  <kafka:consumer-plaintext-connection bootstrapServers="\${kafka.bootstrap}" groupId="erp-invoicing">
+    <kafka:topic-subscription-patterns>
+      <kafka:topic-subscription-pattern topic="store-orders.v1"/>
+    </kafka:topic-subscription-patterns>
+  </kafka:consumer-plaintext-connection>
+</kafka:consumer-config>
+
+<flow name="erp-invoice-flow">
+  <kafka:batch-message-listener config-ref="Kafka_Consumer_Config" ackMode="AUTO"/>
+  <foreach>
+    <set-variable variableName="orderId" value="#[payload.value.orderId]"/>
+    <http:request config-ref="ERP_Request_Config" method="POST" path="/invoices">
+      <http:body>#[output application/json --- { orderId: vars.orderId, lines: payload.value.lines }]</http:body>
+    </http:request>
+    <logger level="INFO" message="Invoiced order #[vars.orderId]"/>
+  </foreach>
+</flow>`
+
+const KR_FIXED = `<kafka:consumer-config name="Kafka_Consumer_Config">
+  <kafka:consumer-plaintext-connection bootstrapServers="\${kafka.bootstrap}" groupId="erp-invoicing">
+    <kafka:topic-subscription-patterns>
+      <kafka:topic-subscription-pattern topic="store-orders.v1"/>
+    </kafka:topic-subscription-patterns>
+  </kafka:consumer-plaintext-connection>
+</kafka:consumer-config>
+
+<flow name="erp-invoice-flow">
+  <kafka:message-listener config-ref="Kafka_Consumer_Config" ackMode="MANUAL"/>
+  <set-variable variableName="orderId" value="#[payload.orderId]"/>
+  <http:request config-ref="ERP_Request_Config" method="GET" path="/invoices" target="existing">
+    <http:query-params>#[{ orderId: vars.orderId }]</http:query-params>
+  </http:request>
+  <choice>
+    <when expression="#[isEmpty(vars.existing)]">
+      <http:request config-ref="ERP_Request_Config" method="POST" path="/invoices">
+        <http:body>#[output application/json --- { orderId: vars.orderId, lines: payload.lines }]</http:body>
+      </http:request>
+      <logger level="INFO" message="Invoiced order #[vars.orderId]"/>
+    </when>
+    <otherwise>
+      <logger level="INFO" message="Order #[vars.orderId] has an invoice, skipped"/>
+    </otherwise>
+  </choice>
+  <kafka:commit config-ref="Kafka_Consumer_Config"/>
+</flow>`
+
+// p-kafka-min-isr: a producer that waits for nobody
+const ISR_BROKEN = `<kafka:producer-config name="Kafka_Producer_Config">
+  <kafka:producer-plaintext-connection bootstrapServers="\${kafka.bootstrap}"/>
+</kafka:producer-config>
+
+<flow name="stock-publish-flow">
+  <scheduler><scheduling-strategy><fixed-frequency frequency="60000"/></scheduling-strategy></scheduler>
+  <db:select config-ref="Stock_DB_Config">
+    <db:sql>SELECT sku, qty FROM stock_changes WHERE sent = 0</db:sql>
+  </db:select>
+  <foreach>
+    <kafka:publish config-ref="Kafka_Producer_Config" topic="stock.v1" key="#[payload.sku]">
+      <kafka:message><kafka:body>#[output application/json --- payload]</kafka:body></kafka:message>
+    </kafka:publish>
+    <db:update config-ref="Stock_DB_Config">
+      <db:sql>UPDATE stock_changes SET sent = 1 WHERE sku = :sku</db:sql>
+      <db:input-parameters>#[{ sku: payload.sku }]</db:input-parameters>
+    </db:update>
+  </foreach>
+</flow>`
+
+const ISR_FIXED = ISR_BROKEN.replace(
+  '<kafka:producer-plaintext-connection bootstrapServers="${kafka.bootstrap}"/>',
+  '<kafka:producer-plaintext-connection bootstrapServers="${kafka.bootstrap}" acks="ALL"/>',
+)
+
+// p-mail-imap-listener: the mail is deleted when it is read, and nothing handles a failure
+const IMAP_BROKEN = `<email:imap-config name="IMAP_Config">
+  <email:imaps-connection host="mail.brightmart.lab" port="993" user="orders@brightmart.example" password="\${mail.password}"/>
+</email:imap-config>
+
+<flow name="order-mail-flow">
+  <email:listener config-ref="IMAP_Config" folder="INBOX" deleteAfterRetrieve="true">
+    <scheduling-strategy><fixed-frequency frequency="60000"/></scheduling-strategy>
+  </email:listener>
+  <ee:transform doc:name="Mail text to order">
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  po: (payload.body.text match /PO: (\\S+)/)[1],
+  qty: (payload.body.text match /Qty: (\\d+)/)[1] as Number
+}]]></ee:set-payload></ee:message>
+  </ee:transform>
+  <http:request config-ref="Orders_Request_Config" method="POST" path="/orders"/>
+  <error-handler>
+    <on-error-continue type="ANY">
+      <logger level="ERROR" message="Order mail failed: #[error.description]"/>
+    </on-error-continue>
+  </error-handler>
+</flow>`
+
+const IMAP_FIXED = `<email:imap-config name="IMAP_Config">
+  <email:imaps-connection host="mail.brightmart.lab" port="993" user="orders@brightmart.example" password="\${mail.password}"/>
+</email:imap-config>
+
+<flow name="order-mail-flow">
+  <email:listener config-ref="IMAP_Config" folder="INBOX" deleteAfterRetrieve="false">
+    <scheduling-strategy><fixed-frequency frequency="60000"/></scheduling-strategy>
+  </email:listener>
+  <set-variable variableName="mailId" value="#[attributes.id]"/>
+  <idempotent-message-validator idExpression="#[attributes.headers.'Message-ID']"/>
+  <ee:transform doc:name="Mail text to order">
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  po: (payload.body.text match /PO: (\\S+)/)[1],
+  qty: (payload.body.text match /Qty: (\\d+)/)[1] as Number
+}]]></ee:set-payload></ee:message>
+  </ee:transform>
+  <http:request config-ref="Orders_Request_Config" method="POST" path="/orders"/>
+  <email:move-mail-to-folder config-ref="IMAP_Config" emailId="#[vars.mailId]" mailboxFolder="INBOX" targetFolder="Processed"/>
+  <error-handler>
+    <on-error-continue type="ANY">
+      <logger level="ERROR" message="Order mail failed: #[error.description]"/>
+      <email:move-mail-to-folder config-ref="IMAP_Config" emailId="#[vars.mailId]" mailboxFolder="INBOX" targetFolder="Error"/>
+    </on-error-continue>
+  </error-handler>
+</flow>`
+
+// p-mail-attachments: the PDF is read as text
+const ATT_BROKEN = `<email:smtp-config name="SMTP_Config">
+  <email:smtps-connection host="mail.brightmart.lab" port="465" user="invoices@brightmart.example" password="\${mail.password}"/>
+</email:smtp-config>
+
+<flow name="invoice-forward-flow">
+  <email:listener config-ref="IMAP_Config" folder="INBOX">
+    <scheduling-strategy><fixed-frequency frequency="60000"/></scheduling-strategy>
+  </email:listener>
+  <ee:transform doc:name="Take the invoice file">
+    <ee:variables>
+      <ee:set-variable variableName="invoiceFile"><![CDATA[%dw 2.0
+output text/plain
+---
+(payload.attachments pluck $)[0]]]></ee:set-variable>
+    </ee:variables>
+  </ee:transform>
+  <email:send config-ref="SMTP_Config" fromAddress="invoices@brightmart.example" subject="Supplier invoice">
+    <email:to-addresses>
+      <email:to-address value="ap-team@brightmart.example"/>
+    </email:to-addresses>
+    <email:body contentType="text/plain"><email:content>Invoice attached.</email:content></email:body>
+    <email:attachments>#[{ 'invoice.pdf': vars.invoiceFile }]</email:attachments>
+  </email:send>
+</flow>`
+
+const ATT_FIXED = ATT_BROKEN.replace('output text/plain', 'output application/octet-stream')
+
+// p-obs-tracing: one carrier call for each item, one after the other
+const TRACE_BROKEN = `<flow name="shipping-quote-flow">
+  <http:listener config-ref="HTTPS_Listener_Config" path="/quotes" allowedMethods="POST"/>
+  <set-variable variableName="quotes" value="#[[]]"/>
+  <foreach collection="#[payload.items]">
+    <http:request config-ref="Seaway_Freight_Config" method="GET" path="/quote" target="itemQuote">
+      <http:query-params>#[{ sku: payload }]</http:query-params>
+    </http:request>
+    <set-variable variableName="quotes" value="#[vars.quotes ++ [vars.itemQuote]]"/>
+  </foreach>
+  <ee:transform doc:name="Add up the quotes">
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ shipping: sum(vars.quotes map ($.price as Number)) }]]></ee:set-payload></ee:message>
+  </ee:transform>
+</flow>`
+
+const TRACE_FIXED = `<flow name="shipping-quote-flow">
+  <http:listener config-ref="HTTPS_Listener_Config" path="/quotes" allowedMethods="POST"/>
+  <http:request config-ref="Seaway_Freight_Config" method="POST" path="/quote/batch" target="basketQuote">
+    <http:body>#[output application/json --- { skus: payload.items }]</http:body>
+  </http:request>
+  <ee:transform doc:name="Add up the quotes">
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ shipping: sum(vars.basketQuote.quotes map ($.price as Number)) }]]></ee:set-payload></ee:message>
+  </ee:transform>
+</flow>`
+
+// p-ch2-replica-state: carts in the memory of one replica
+const CART_BROKEN = `<os:config name="ObjectStore_Config"/>
+<os:object-store name="Cart_Store" config-ref="ObjectStore_Config" persistent="false" entryTtl="120" entryTtlUnit="MINUTES"/>
+
+<flow name="cart-add-flow">
+  <http:listener config-ref="HTTPS_Listener_Config" path="/carts/{cartId}/items" allowedMethods="POST"/>
+  <set-variable variableName="item" value="#[payload]"/>
+  <os:retrieve key="#[attributes.uriParams.cartId]" objectStore="Cart_Store" target="cart">
+    <os:default-value>#[{ items: [] }]</os:default-value>
+  </os:retrieve>
+  <os:store key="#[attributes.uriParams.cartId]" objectStore="Cart_Store">
+    <os:value>#[{ items: vars.cart.items ++ [vars.item] }]</os:value>
+  </os:store>
+  <ee:transform doc:name="Cart answer">
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ items: sizeOf(vars.cart.items) + 1 }]]></ee:set-payload></ee:message>
+  </ee:transform>
+</flow>`
+
+const CART_FIXED = CART_BROKEN.replace('persistent="false"', 'persistent="true"')
+
+export const FIX = {
+  'p-jms-transaction': {
+    after: 'Where the confirmation went',
+    app: 'order-ledger-writer',
+    how: 'Open Anypoint Studio from the console menu, under Lab tools. The project order-ledger-writer is open, and the Task tab tells what happens to an order when the confirmation cannot be sent. Open the flow in Configuration XML and read what the JMS listener does with the message and what the error handler does with the failed publish. Change the flow so that the order message is not given up when the publish fails.',
+    brief: 'order-ledger-writer takes each order from `ORDERS.IN`, inserts a row in the orders database and publishes a confirmation to `ORDERS.REPLY`. At peak minutes the publish fails. The order message is gone from the broker and the customer never gets the confirmation.\n\nChange the flow so that the take of the message and the publish of the confirmation succeed or fail together: a failed publish must put the message back on `ORDERS.IN` so it comes again. Keep the database insert, the confirmation and the log line.',
+    xml: TX_BROKEN,
+    fixed: TX_FIXED,
+    checks: [
+      { label: 'The listener takes the message inside a transaction', has: '<jms:listener[^>]*transactionalAction="ALWAYS_BEGIN"' },
+      { label: 'The publish of the confirmation joins that transaction', has: '<jms:publish[^>]*transactionalAction="(ALWAYS_JOIN|JOIN_IF_POSSIBLE)"' },
+      { label: 'No error handler ends the flow with success after a failed publish', not: '<on-error-continue' },
+      { label: 'The flow still publishes the confirmation to ORDERS.REPLY', has: '<jms:publish[^>]*ORDERS\\.REPLY' },
+    ],
+  },
+
+  'p-jms-durable': {
+    after: 'Where the 20 minutes went',
+    app: 'warehouse-stock-sync',
+    how: 'Open Anypoint Studio from the console menu, under Lab tools. The project warehouse-stock-sync is open, and the Task tab says what the warehouse needs from the subscription. Open the flow in Configuration XML and read how the listener subscribes to STOCK.EVENTS and which JMS version the connection uses. Change the listener so that it keeps its subscription while the app is down and so that replicas can share it.',
+    brief: 'warehouse-stock-sync subscribes to the topic `STOCK.EVENTS` on the Artemis broker and applies each stock change to the warehouse. After a 20 minute deploy the changes of those 20 minutes never arrived, and a second replica would apply every change again.\n\nChange the flow so that the broker keeps the events while the app is stopped, and so that two replicas of the app share one subscription and each event is handled by one of them. The subscription needs a name that stays the same across deploys. Keep the update of the stock table.',
+    xml: DUR_BROKEN,
+    fixed: DUR_FIXED,
+    checks: [
+      { label: 'The subscription is durable', has: '<jms:topic-consumer[^>]*durable="true"' },
+      { label: 'The subscription has a fixed name', has: '<jms:topic-consumer[^>]*subscriptionName="[^"]+"' },
+      { label: 'The subscription is shared by the replicas', has: '<jms:topic-consumer[^>]*shared="true"' },
+      { label: 'The connection uses JMS 2.0', has: 'specification="JMS_2_0"' },
+      { label: 'The flow still updates the stock table', has: '<db:update' },
+    ],
+  },
+
+  'p-amq-failover': {
+    after: 'Why it never came back',
+    app: 'parcel-tracking-sync',
+    how: 'Open Anypoint Studio from the console menu, under Lab tools. The project parcel-tracking-sync is open. Open the flow in Configuration XML and read the connection of the JMS config: which broker it names and what it does when the connection drops. The Task tab lists what the connection must do after a patch night.',
+    brief: 'parcel-tracking-sync reads `PARCEL.EVENTS` and writes each scan to the tracking table. amq1 and amq2 are a shared store pair: only the one that holds the store lock accepts connections, and it changes with every restart. After amq1 was patched the listener stopped and never started again.\n\nChange the connection so that the app finds the working broker by itself, tries amq1 first and then amq2, and connects again on its own when the connection is lost. The brokers are `amq1.brightmart.lab` and `amq2.brightmart.lab` on port 61616.',
+    xml: FO_BROKEN,
+    fixed: FO_FIXED,
+    checks: [
+      { label: 'The broker URL uses the failover transport', has: 'brokerUrl="failover:\\(' },
+      { label: 'Both brokers are in the URL', has: 'amq1\\.brightmart\\.lab.*amq2\\.brightmart\\.lab' },
+      { label: 'The client tries the brokers in the order given', has: 'randomize=false' },
+      { label: 'The connection has a reconnection strategy', has: '<reconnect(-forever|ion)?[ >/]' },
+      { label: 'The flow still writes each scan to the tracking table', has: '<db:insert' },
+    ],
+  },
+
+  'p-kafka-rebalance': {
+    after: 'Commit when the records arrive',
+    app: 'erp-invoice-consumer',
+    how: 'Open Anypoint Studio from the console menu, under Lab tools. The project erp-invoice-consumer is open. Open the flow in Configuration XML and read which listener it uses, when the offsets are committed, and what the flow does before it posts an invoice. The Task tab lists what a release must not do any more.',
+    brief: 'erp-invoice-consumer reads the orders of `store-orders.v1` and posts one invoice for each to the ERP. A release in the middle of a batch repeats the part of the batch that was not committed, and customers get the same invoice twice.\n\nChange the flow so that each record is one run of the flow, the offset is committed by the flow after the ERP has accepted the invoice and not before, and an order that already has an invoice is skipped. Keep the post of the invoice to the ERP.',
+    xml: KR_BROKEN,
+    fixed: KR_FIXED,
+    checks: [
+      { label: 'The flow reads one record at a time', not: '<kafka:batch-message-listener' },
+      { label: 'The offset is committed by the flow itself', has: 'ackMode="MANUAL"' },
+      { label: 'The flow calls the commit operation', has: '<kafka:commit' },
+      { label: 'An order that already has an invoice is skipped', has: '<(choice|idempotent-message-validator|os:contains|os:retrieve)' },
+      { label: 'The flow still posts the invoice to the ERP', has: '<http:request[^>]*method="POST"[^>]*invoices' },
+    ],
+  },
+
+  'p-kafka-min-isr': {
+    after: 'The silent loss',
+    app: 'stock-updates-publisher',
+    how: 'Open Anypoint Studio from the console menu, under Lab tools. The project stock-updates-publisher is open. Open the flow in Configuration XML and read the Kafka producer connection: what it says about how long the publish waits for the brokers. The Task tab says what a failed publish must do.',
+    brief: 'stock-updates-publisher publishes each stock change to `stock.v1` and then marks the row as sent. While two brokers were down, publishes went nowhere and the flow logged every update as sent, because the connection waits for no answer from the brokers.\n\nChange the producer so that the publish only succeeds when the brokers confirm the write from all in sync replicas, and a failed publish raises an error in the flow. Keep the publish to `stock.v1` and the update of the rows.',
+    xml: ISR_BROKEN,
+    fixed: ISR_FIXED,
+    checks: [
+      { label: 'The producer waits for all in sync replicas', has: 'acks="ALL"' },
+      { label: 'The producer does not stop at the answer of one broker or at none', not: 'acks="(NONE|LEADER_ONLY)"' },
+      { label: 'The flow still publishes to stock.v1', has: '<kafka:publish[^>]*stock\\.v1' },
+    ],
+  },
+
+  'p-mail-imap-listener': {
+    after: 'Why the Bistro order is gone',
+    app: 'order-mail-intake',
+    how: 'Open Anypoint Studio from the console menu, under Lab tools. The project order-mail-intake is open. Open the flow in Configuration XML and read what the listener does with each mail when it reads it, what the flow does with the mail after the order is created, and what the error handler does with a mail that fails. The Task tab lists what must happen to every mail.',
+    brief: 'order-mail-intake reads the mailbox `orders@brightmart.example` over IMAP every minute and creates an order for each mail. The mail is deleted as soon as it is read, so a mail that fails to parse, such as the one with `Qty: 12 cases`, is lost with no copy on the server.\n\nChange the flow so that a mail is not removed when it is read. After the order is created the mail is moved to the folder `Processed`. A mail that fails is moved to the folder `Error`. A mail with a Message-ID that was handled already must not create a second order.',
+    xml: IMAP_BROKEN,
+    fixed: IMAP_FIXED,
+    checks: [
+      { label: 'The listener does not delete the mail when it reads it', not: 'deleteAfterRetrieve="true"' },
+      { label: 'A mail whose order was created is marked or moved', has: '<email:(mark-as-read|move-mail-to-folder)' },
+      { label: 'A mail that fails is moved to the folder Error', has: '<error-handler>.*<email:move-mail-to-folder[^>]*Error' },
+      { label: 'A mail is handled once for each Message-ID', has: '<(idempotent-message-validator|os:contains|os:retrieve)' },
+      { label: 'The flow still posts the order', has: '<http:request[^>]*orders' },
+    ],
+  },
+
+  'p-mail-attachments': {
+    after: 'Why the PDF is damaged',
+    app: 'invoice-mail-intake',
+    how: 'Open Anypoint Studio from the console menu, under Lab tools. The project invoice-mail-intake is open. Open the flow in Configuration XML and follow the invoice file from the mail that arrives to the mail that is sent: look at what the DataWeave transform does with the bytes of the attachment. The Task tab lists what the forwarded file must be.',
+    brief: 'invoice-mail-intake takes the PDF of a supplier mail and forwards it to accounts payable. The copy that arrives is `text/plain`, almost twice the size of the original, and no reader can open it.\n\nChange the flow so that the attachment travels as binary content from the listener to `email:send`, with no step that decodes it as text. Keep the forward to accounts payable with the file `invoice.pdf` attached.',
+    xml: ATT_BROKEN,
+    fixed: ATT_FIXED,
+    checks: [
+      { label: 'No step reads the attachment as text', not: 'output\\s+text/plain|mimeType="text/plain"' },
+      { label: 'The file is kept as binary', has: 'application/(octet-stream|pdf)' },
+      { label: 'The mail to accounts payable still carries the file as an attachment', has: '<email:send[^>]*>.*<email:attachments>[^<]*invoice\\.pdf' },
+    ],
+  },
+
+  'p-obs-tracing': {
+    after: 'Open a slow trace',
+    app: 'basket-checkout-papi',
+    how: 'Open Anypoint Studio from the console menu, under Lab tools. The project basket-checkout-papi is open. Open the flow in Configuration XML and look at how the quote for a basket is made: how many calls go to the carrier and whether they wait for each other. The Task tab says what the flow must do for a basket of ten items.',
+    brief: 'basket-checkout-papi asks the carrier Seaway Freight for a shipping quote. A basket of ten items takes about 2.5 seconds, because the trace shows one carrier call after the other, one for each item.\n\nChange the flow so that a basket is quoted with one call to the carrier, or with calls that run at the same time, and not one after the other. The flow must still return the shipping total of the basket.',
+    xml: TRACE_BROKEN,
+    fixed: TRACE_FIXED,
+    checks: [
+      { label: 'The items are not quoted one after the other in a loop', not: '<foreach' },
+      { label: 'The flow still asks the carrier for the quote', has: '<http:request[^>]*Seaway' },
+      { label: 'The flow still returns the shipping total', has: 'shipping:' },
+    ],
+  },
+
+  'p-ch2-replica-state': {
+    after: 'Why carts vanish',
+    app: 'brightmart-cart-eapi',
+    how: 'Open Anypoint Studio from the console menu, under Lab tools. The project brightmart-cart-eapi is open. Open the flow in Configuration XML and find where the cart is kept and what that store does when a replica restarts or when another replica answers. The Task tab lists what the store must do with three replicas.',
+    brief: 'brightmart-cart-eapi keeps each cart in an Object Store. With three replicas a shopper often reaches a replica that never saw the cart, and a replica that restarts takes its carts with it.\n\nChange the flow so that the carts live outside the memory of one replica and every replica reads the same cart, also after a restart. Keep the store, the retrieve and the store of the cart.',
+    xml: CART_BROKEN,
+    fixed: CART_FIXED,
+    checks: [
+      { label: 'The store is persistent', has: '<os:object-store[^>]*persistent="true"' },
+      { label: 'The store is not kept in the memory of a replica', not: 'persistent="false"' },
+      { label: 'The flow still stores the cart', has: '<os:store' },
+    ],
+  },
+}

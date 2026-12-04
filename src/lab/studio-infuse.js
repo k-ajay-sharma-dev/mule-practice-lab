@@ -118,15 +118,21 @@ const stepOf = ({ name, assetId }) => ({
   },
 })
 
+// the steps of a lab with one more after the step titled `after`; the questions keep their answers, as every index from the
+// new step on moves one place
+export function insertStep(lab, after, step) {
+  const at = lab.steps.findIndex((x) => x.title === after)
+  if (at < 0) throw new Error(`${lab.id}: no step titled "${after}" to put the Studio step after`)
+  const pos = at + 1
+  const steps = [...lab.steps.slice(0, pos), step, ...lab.steps.slice(pos)]
+  const answers = lab.answers && Object.fromEntries(Object.entries(lab.answers).map(([i, v]) => [Number(i) >= pos ? Number(i) + 1 : Number(i), v]))
+  return { steps, answers }
+}
+
 export function infuseStudio(lab) {
   const cfg = STUDIO_INFUSE[lab.id]
   if (!cfg) return lab
-  const at = lab.steps.findIndex((x) => x.title === cfg.after)
-  if (at < 0) throw new Error(`${lab.id}: no step titled "${cfg.after}" to put the Studio step after`)
-  const pos = at + 1
-  const steps = [...lab.steps.slice(0, pos), stepOf(cfg), ...lab.steps.slice(pos)]
-  // the questions keep their answers: every index from the new step on moves one place
-  const answers = lab.answers && Object.fromEntries(Object.entries(lab.answers).map(([i, v]) => [Number(i) >= pos ? Number(i) + 1 : Number(i), v]))
+  const { steps, answers } = insertStep(lab, cfg.after, stepOf(cfg))
   return {
     ...lab,
     steps,
