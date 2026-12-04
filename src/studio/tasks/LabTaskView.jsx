@@ -37,17 +37,19 @@ export default function LabTaskView() {
   const showModel = () => {
     if (!window.confirm('Show the model answer? It opens as a new file. The task counts only what is in your own files.')) return
     // the files of the model answer open outside src/, so the checks never count them
-    for (const [path, text] of Object.entries(task.fixedFiles ?? {})) setFile(`model-answer/${path.split('/').pop()}`, text)
+    const modelPath = (p) => `model-answer/${p.replace(/^src\/main\//, '')}`
+    for (const [path, text] of Object.entries(task.fixedFiles ?? {})) setFile(modelPath(path), text)
     const body = fix ? task.fixed : task.xml
     if (body) setFile(MODEL, wrapMule(body))
-    openFile(body ? MODEL : `model-answer/${Object.keys(task.fixedFiles ?? {})[0]?.split('/').pop()}`)
+    const first = Object.keys(task.fixedFiles ?? {}).find((p) => p.endsWith('.xml')) ?? Object.keys(task.fixedFiles ?? {})[0]
+    openFile(body ? MODEL : modelPath(first))
     setShown(true)
   }
   const done = all || host?.taskDone
   return (
     <div className="tk-root">
       <div className="tk-head">
-        <b className="tk-title">{fix ? 'Find the cause and fix the flow' : 'Build the integration flow'}</b>
+        <b className="tk-title">{task.build ? 'Build the project' : fix ? 'Find the cause and fix the flow' : 'Build the integration flow'}</b>
         <span className="tk-tag">{state.project.name}</span>
         <span className="tk-spacer" />
         <button className="tk-link" onClick={showModel} disabled={shown}>{shown ? 'Model answer is open' : 'Show the model answer'}</button>
@@ -68,11 +70,12 @@ export default function LabTaskView() {
           </div>
         </div>
         <div className="tk-side">
-          {done && <div className="tk-solved" role="status"><span>{fix ? 'The flow is fixed. The task is done.' : 'The flow is built. The task is done.'}</span></div>}
-          <div className="tk-bar"><b className="tk-count">{done ? results.length : passed} of {results.length} {fix ? 'conditions met' : 'parts of the flow in place'}</b></div>
+          {done && <div className="tk-solved" role="status"><span>{task.build ? 'The project is built. The task is done.' : fix ? 'The flow is fixed. The task is done.' : 'The flow is built. The task is done.'}</span></div>}
+          <div className="tk-bar"><b className="tk-count">{done ? results.length : passed} of {results.length} {task.build ? 'parts of the project in place' : fix ? 'conditions met' : 'parts of the flow in place'}</b></div>
           <ul className="tk-reqs">
-            {results.map((r) => (
-              <li key={r.label} data-pass={done || r.pass} style={{ listStyle: 'none', color: done || r.pass ? '#2e7d32' : 'inherit' }}>
+            {results.map((r, i) => (
+              <li key={r.label + i} data-pass={done || r.pass} style={{ listStyle: 'none', color: done || r.pass ? '#2e7d32' : 'inherit' }}>
+                {r.group && r.group !== results[i - 1]?.group && <div style={{ fontWeight: 700, color: 'var(--tk-ink, #333)', margin: '10px 0 3px' }}>{r.group}</div>}
                 {done || r.pass ? '✔' : '○'} {r.label}
               </li>
             ))}

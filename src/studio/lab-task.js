@@ -101,6 +101,12 @@ export function fixText(files, scope) {
     .replace(/^\s*#.*$/gm, '')
     .replace(/\s+/g, ' ')
 }
+// A regular expression for "inside the flow or sub-flow named `name`, this pattern": the text between its opening tag and
+// its closing tag. For checks of a project task that name a flow: { has: flowHas('get-customer', '<db:select') }.
+const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+export const flowHas = (name, pattern) => `<(?:sub-)?flow\\s+name="${esc(name)}"(?:(?!</(?:sub-)?flow>).)*?(?:${pattern})`
+// the flow exists at all
+export const hasFlow = (name) => `<(?:sub-)?flow\\s+name="${esc(name)}"`
 export function checkFix(checks, files) {
   const cache = new Map()
   const textOf = (scope) => {
@@ -111,6 +117,7 @@ export function checkFix(checks, files) {
     const text = textOf(c.in)
     return {
       label: c.label,
+      group: c.group,
       pass: (!c.has || new RegExp(c.has, 'i').test(text)) && (!c.not || !new RegExp(c.not, 'i').test(text)),
     }
   })

@@ -191,6 +191,7 @@ if (labTasks < 3) problems.push(`only ${labTasks} labs have a Studio task`)
     const st = l.start()
     const step = l.steps.find((x) => /Import the specification into Studio and build the flow/.test(x.title))
     if (!step || step.done(st) || !/Task tab/.test(step.how)) problems.push(`${id}: the Studio step is missing, done at the start, or without the Task tab`)
+    if (st.studioTasks[cfg.assetId].checks) continue // a project task: checked below
     const reqs = requirementsOf(st.studioTasks[cfg.assetId].xml)
     const model = { 'src/main/mule/x.xml': wrapMule(st.studioTasks[cfg.assetId].xml) }
     if (!checkLabTask(reqs, projectCounts(model, designOf(model))).every((r) => r.pass)) problems.push(`${id}: the model answer does not tick its own task`)
@@ -223,6 +224,59 @@ if (labTasks < 3) problems.push(`only ${labTasks} labs have a Studio task`)
     if (l.steps[0].done(st) || l.steps[1].done(st)) problems.push(`${l.id}: a step is done at the start`)
     if (l.steps[1].done(markStudioTask(st, name))) problems.push(`${l.id}: the commit step is done before the commit`)
   }
+}
+
+// the project tasks (studio-project.js): a build task is a project of several files, several flows and failure scenarios.
+// The checks fail on the starting project and pass on the model answer, and the model answer is a real project.
+{
+  const { PROJECTS } = await import('../src/lab/studio-project.js')
+  const { PLATFORM_LABS } = await import('../src/lab/platform-labs.js')
+  const { checkFix } = await import('../src/studio/lab-task.js')
+  const STYLE = /\b(simply|just|easy|easily|easier|simpler)\b|[–—]| - /i
+  let n = 0
+  for (const lab of PLATFORM_LABS) {
+    const st = lab.start()
+    for (const [key, task] of Object.entries(st.studioTasks ?? {})) {
+      if (!task.build) continue
+      n++
+      const id = `${lab.id}/${key}`
+      const where = (m) => problems.push(`${id}: ${m}`)
+      const files = task.fixedFiles ?? {}
+      const mule = Object.keys(files).filter((p) => /^src\/main\/mule\/.+\.xml$/.test(p))
+      if (mule.length < 3) where(`${mule.length} Mule files in the model answer, at least 3`)
+      let flows = 0
+      for (const p of mule) {
+        try {
+          if (/<(?:sub-)?flow\s/.test(files[p])) fromXml(files[p])
+          else if (!/<mule[\s>]/.test(files[p]) || !/<\/mule>/.test(files[p])) throw new Error('not a Mule file')
+          flows += (files[p].match(/<(?:sub-)?flow\s/g) ?? []).length
+        } catch (e) {
+          where(`Studio cannot read ${p}: ${e.message}`)
+        }
+      }
+      if (flows < 4) where(`${flows} flows and sub-flows, at least 4`)
+      const groups = [...new Set(task.checks.map((c) => c.group))]
+      if (task.checks.some((c) => !c.group)) where('a check has no group')
+      if (!groups.some((g) => /failure/i.test(g ?? ''))) where('no group of failure scenarios')
+      else if (task.checks.filter((c) => /failure/i.test(c.group ?? '')).length < 3) where('fewer than 3 failure scenario checks')
+      if (!files['src/main/resources/config.yaml'] || !task.checks.some((c) => /config\.yaml/.test(c.in ?? ''))) where('no config.yaml in the model answer or no check on it')
+      if (task.checks.length < 12) where(`${task.checks.length} checks, at least 12`)
+      if (!task.brief || task.brief.length < 120) where('the brief is missing or too short')
+      if (STYLE.test(`${task.brief} ${task.checks.map((c) => c.label).join(' ')}`)) where('wording in the brief or the checks')
+      // the starting project: the project of the lab, or the APIkit scaffold of an import
+      const p = st.studio?.find((x) => x.name === key)
+      const start = p?.files ?? { 'src/main/mule/scaffold.xml': scaffoldXml({ name: key, version: '1.0.0', raml: `#%RAML 1.0\ntitle: t\n/x:\n  get:\n    responses:\n      200:\n        body:\n          example: |\n            {"a":1}\n` }), 'src/main/resources/config.yaml': 'http:\n  port: "8081"\n' }
+      try {
+        const before = checkFix(task.checks, start)
+        if (before.some((r) => r.pass)) where(`the starting project already passes: ${before.filter((r) => r.pass).map((r) => r.label).join(' | ')}`)
+        const after = checkFix(task.checks, { ...start, ...files })
+        if (!after.every((r) => r.pass)) where(`the model answer fails: ${after.filter((r) => !r.pass).map((r) => r.label).join(' | ')}`)
+      } catch (e) {
+        where(`a check is not a valid pattern: ${e.message}`)
+      }
+    }
+  }
+  console.log(`${n} project tasks checked`)
 }
 
 if (problems.length) {

@@ -19,7 +19,7 @@ export const platformLabById = new Map(PLATFORM_LABS.map((l) => [l.id, l]))
 export function studioMissing(lab, saved) {
   const fresh = lab.start()
   const projects = (saved.studio ?? []).map((p) => p.name)
-  return (fresh.studio ?? []).some((p) => !projects.includes(p.name)) || Object.keys(fresh.studioTasks ?? {}).some((k) => !(saved.studioTasks ?? {})[k])
+  return (fresh.studio ?? []).some((p) => !projects.includes(p.name)) || Object.entries(fresh.studioTasks ?? {}).some(([k, t]) => !(saved.studioTasks ?? {})[k] || Boolean(t.build) !== Boolean(saved.studioTasks[k].build))
 }
 
 // On call drill scoring: 100 to start, less for each hint, each wrong answer and each minute past the lab's time

@@ -81,7 +81,7 @@ export function infuseStudioFix(lab) {
     start() {
       const s = lab.start()
       s.studio = [...(s.studio ?? []).filter((p) => p.name !== cfg.app), projectOf(cfg)]
-      s.studioTasks = { ...s.studioTasks, [cfg.app]: isBuild(cfg) ? { brief: cfg.brief, xml: cfg.xml } : { brief: cfg.brief, checks: cfg.checks, fixed: cfg.fixed ?? '', fixedFiles: cfg.fixedFiles } }
+      s.studioTasks = { ...s.studioTasks, [cfg.app]: isBuild(cfg) ? { brief: cfg.brief, xml: cfg.xml } : { brief: cfg.brief, checks: cfg.checks, fixed: cfg.fixed ?? '', fixedFiles: cfg.fixedFiles, ...(cfg.build && { build: true }) } }
       return s
     },
     solve: (start) => markStudioTask(lab.solve(start), cfg.app),
