@@ -16,6 +16,7 @@ import { createContext, createElement, useCallback, useContext, useMemo, useRedu
 import { fromXml } from '../flow/import.js'
 import { toXml } from '../flow/xml.js'
 import { sampleProject } from './sample.js'
+import { failureFile, failurePath } from './failure.js'
 import { consoleLine, execute, logsUpTo, nextBreak, nextStop, projectDesign, scenarioOf, taskProject, taskScenario } from './run.js'
 
 export const PALETTE_DRAG = 'application/x-mule-component'
@@ -42,6 +43,8 @@ const initial = () => {
     breakpoints: {}, // component id -> true
     session: null, // a debugger session paused at a breakpoint: { result, index, trigger, flow, logged }
     task: null, // the build task that is open: { problem } (a flow problem of the site, see run.js taskProject)
+    failure: null, // a Failure Lab failure open in Studio: { sys, id, path }
+    munit: null, // the last MUnit run: { suites, at }
     lastResponse: null, // the last request sent from the Test Client: { trigger, result, at }
     dirty: {}, // path -> true when changed since the last save
     saved: {}, // path -> the text at the last save
@@ -109,13 +112,15 @@ function reducer(s, a) {
       return { ...s, session: a.session }
     case 'response':
       return { ...s, lastResponse: a.response }
+    case 'munit':
+      return { ...s, munit: a.value }
     case 'log':
       return { ...s, consoleLines: [...s.consoleLines, { id: ++lineId, level: a.level, text: a.text }].slice(-500) }
     case 'clearConsole':
       return { ...s, consoleLines: [] }
     case 'project': {
       const base = initial()
-      return { ...base, project: a.project, saved: { ...a.project.files }, openTabs: a.open ? [a.open] : [], active: a.open ?? null, task: a.task ?? null, theme: s.theme, perspective: 'design' }
+      return { ...base, project: a.project, saved: { ...a.project.files }, openTabs: a.open ? [a.open] : [], active: a.open ?? null, task: a.task ?? null, failure: a.failure ?? null, theme: s.theme, perspective: 'design' }
     }
     default:
       return s
@@ -227,6 +232,7 @@ export function StudioProvider({ children }) {
       save: (paths) => dispatch({ type: 'save', paths }),
       setPerspective: (value) => dispatch({ type: 'perspective', value }),
       setBottom: (value) => dispatch({ type: 'bottom', value }),
+      setMunit: (value) => dispatch({ type: 'munit', value }),
       setTheme: (value) => dispatch({ type: 'theme', value }),
       toggle: (key) => dispatch({ type: 'toggle', key }),
       setRunning: (value, mode) => dispatch({ type: 'running', value, mode }),
@@ -239,6 +245,21 @@ export function StudioProvider({ children }) {
       startTask: (problem) => {
         const p = taskProject(problem)
         dispatch({ type: 'project', project: p.project, open: p.open, task: { problem } })
+      },
+      // a failure of the Failure Lab: its broken XML is the file to fix
+      startFailure: (sys, failure) => {
+        const path = failurePath(failure, sys)
+        const name = `${sys.id}-${failure.id}`
+        const project = {
+          name,
+          files: {
+            [path]: failureFile(failure),
+            'src/main/resources/config.yaml': '',
+            'pom.xml': `<project>\n  <modelVersion>4.0.0</modelVersion>\n  <groupId>com.brightmart</groupId>\n  <artifactId>${name}</artifactId>\n  <version>1.0.0-SNAPSHOT</version>\n  <packaging>mule-application</packaging>\n</project>\n`,
+            'mule-artifact.json': '{\n  "minMuleVersion": "4.6.0"\n}\n',
+          },
+        }
+        dispatch({ type: 'project', project, open: path, failure: { sys: sys.id, id: failure.id, path } })
       },
       closeTask: () => dispatch({ type: 'project', project: sampleProject() , open: 'src/main/mule/orders.xml' }),
       designOf,

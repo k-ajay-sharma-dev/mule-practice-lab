@@ -1,6 +1,7 @@
 // Actions shared by the menu bar, the toolbar and the keyboard: run, debug, stop, breakpoints, save, new file.
 import { isMuleFile, useStudio } from '../store.js'
 import { projectDesign, scenarioOf } from '../run.js'
+import { runSuites } from '../munit.js'
 import { useProblems } from '../views/ProblemsView.jsx'
 
 export function useActions() {
@@ -76,6 +77,17 @@ export function useActions() {
     s.log('INFO', 'Application stopped')
   }
 
+  // Run As > MUnit Test: every suite of src/test/munit runs against the flows of the project
+  const munit = () => {
+    saveAll()
+    const suites = runSuites(state.project.files, s.designOf)
+    const tests = suites.flatMap((x) => x.tests)
+    const failed = tests.filter((t) => t.pass === false).length
+    s.setMunit({ suites, at: Date.now() })
+    s.setBottom('munit')
+    s.log('INFO', `MUnit: ${tests.length - failed - tests.filter((t) => t.ignore).length} of ${tests.length} tests passed${failed ? `, ${failed} failed` : ''}`)
+  }
+
   const toggleSelectedBreakpoint = () => {
     if (state.selected) s.toggleBreakpoint(state.selected)
   }
@@ -99,5 +111,5 @@ export function useActions() {
   }
   const closeAll = () => [...state.openTabs].forEach((p) => s.closeTab(p))
   const hasDirty = Object.values(state.dirty).some(Boolean)
-  return { ...s, run, debug, stop, saveAll, saveActive, newConfig, closeAll, hasDirty, toggleSelectedBreakpoint, hasBreakpoints }
+  return { ...s, run, debug, munit, stop, saveAll, saveActive, newConfig, closeAll, hasDirty, toggleSelectedBreakpoint, hasBreakpoints }
 }

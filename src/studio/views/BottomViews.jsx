@@ -8,6 +8,8 @@ import ProblemsView, { useProblems } from './ProblemsView.jsx'
 import ConsoleView from './ConsoleView.jsx'
 import ClientView from './ClientView.jsx'
 import DebuggerView from './DebuggerView.jsx'
+import MunitView from './MunitView.jsx'
+import FailureView from '../tasks/FailureView.jsx'
 import './views.css'
 
 export default function BottomViews() {
@@ -20,6 +22,10 @@ export default function BottomViews() {
   useEffect(() => {
     if (taskId) setBottom('task')
   }, [taskId, setBottom])
+  const failureId = state.failure?.id
+  useEffect(() => {
+    if (failureId) setBottom('failure')
+  }, [failureId, setBottom])
   const propTitle = sel && !sel.isFlow
     ? sel.item.config?.displayName || sel.def?.label || 'Mule Properties'
     : sel
@@ -45,6 +51,8 @@ export default function BottomViews() {
         }]
       : []),
     ...(debug || state.session ? [{ id: 'debugger', label: 'Mule Debugger', icon: <UiIcon name="debug" size={16} /> }] : []),
+    ...(state.failure ? [{ id: 'failure', label: 'Failure', icon: <TaskIcon size={16} /> }] : []),
+    ...(state.munit ? [{ id: 'munit', label: 'MUnit', icon: <UiIcon name="run" size={16} /> }] : []),
     ...(state.task ? [{ id: 'task', label: 'Task', icon: <TaskIcon size={16} /> }] : []),
   ]
   const current = tabs.some((t) => t.id === state.bottom) ? state.bottom : 'properties'
@@ -64,6 +72,8 @@ export default function BottomViews() {
         {current === 'console' && <ConsoleView />}
         {current === 'client' && <ClientView />}
         {current === 'debugger' && <DebuggerView />}
+        {current === 'munit' && <MunitView />}
+        {current === 'failure' && <FailureView />}
         {current === 'task' && <TaskView />}
       </div>
     </div>

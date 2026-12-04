@@ -500,6 +500,9 @@ function CodeEditPanel({ f, sim, values, setValues, notes, hints, useHint, deplo
         <button type="button" className="fl-btn" disabled={hints >= e.hints.length} onClick={useHint}>
           Hint ({hints} of {e.hints.length}, each costs time)
         </button>
+        <a className="fl-btn" href={`#/studio?sys=${SYSTEMS.find((s) => s.failures.includes(f))?.id}&f=${f.id}`}>
+          Fix it in Anypoint Studio
+        </a>
       </div>
       {hints > 0 && (
         <ol className="fl-edit-hints">

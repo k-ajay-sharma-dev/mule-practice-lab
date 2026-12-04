@@ -132,7 +132,7 @@ function buildMenus(a) {
         { label: 'Debug', shortcut: 'F11', disabled: state.running, onClick: a.debug },
         {
           label: 'Run As',
-          sub: [{ label: '1 Mule Application', onClick: a.run, disabled: state.running }, { label: 'Run Configurations...', disabled: true }],
+          sub: [{ label: '1 Mule Application', onClick: a.run, disabled: state.running }, { label: '2 MUnit Test', onClick: a.munit }, { label: 'Run Configurations...', disabled: true }],
         },
         {
           label: 'Debug As',

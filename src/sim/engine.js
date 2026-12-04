@@ -15,6 +15,8 @@ import { BEHAVIOURS, sourceEvent } from './behaviours.js'
 import { DwError, MuleError, SimUnsupported, SqlError } from './errors.js'
 import { allows, matchPath, queryOf, reasonPhrase } from './http.js'
 import { brief, copy, isObject } from './values.js'
+import { nodeXml } from '../flow/xml.js'
+import { parseXml } from '../flow/xml-parse.js'
 
 const START = Date.parse('2026-11-13T10:00:00Z')
 const MAX_STEPS = 4000
@@ -65,6 +67,9 @@ class Run {
     this.cache = {}
     this.roundRobin = {}
     this.httpCalls = {} // calls per endpoint, so an endpoint can answer differently on each call
+    this.mocks = test.mocks ?? [] // MUnit mock-when: { tag, attrs, payload?, attributes?, error? }
+    this.munit = !!test.munit
+    this.calls = [] // every processor that ran in an MUnit test: { tag, attrs }
   }
 
   // ---------- recording ----------
@@ -135,6 +140,22 @@ class Run {
 
   flowByName(name) {
     return this.design.flows.find((f) => f.name === name)
+  }
+
+  // The XML element a component is written as: { name: 'db:select', attrs }. A test mocks and verifies by it.
+  elementOf(node) {
+    this.elements ??= new Map()
+    let el = this.elements.get(node)
+    if (!el) {
+      try {
+        el = parseXml(nodeXml(node, 0))[0]
+      } catch {
+        el = null
+      }
+      el = el ?? { name: node.type, attrs: {} }
+      this.elements.set(node, el)
+    }
+    return el
   }
 
   // Runs one flow from its source event, handling errors with the flow's handlers.
@@ -267,6 +288,19 @@ class Run {
     const done = (out, text, extra = {}) => {
       this.record({ ...base, kind: 'step', text, ms: this.t - before, ...this.snapshot(out), ...extra })
       return out
+    }
+    // MUnit: a processor a test mocks answers with what the test says instead of running; every call is counted
+    if (this.munit && COMPONENTS[node.type]?.kind === 'processor') {
+      const el = this.elementOf(node)
+      this.calls.push({ tag: el.name, attrs: el.attrs })
+      const mock = this.mocks.find((m) => m.tag === el.name && Object.entries(m.attrs).every(([k, v]) => el.attrs[k] === v))
+      if (mock) {
+        if (mock.error) throw new MuleError(mock.error.type, mock.error.description || `${mock.error.type} raised by the mock of ${el.name}`)
+        const out = { ...event, vars: { ...event.vars } }
+        if (mock.hasPayload) out.payload = copy(this.value(mock.payload, event, flow))
+        if (mock.hasAttributes) out.attributes = copy(this.value(mock.attributes, event, flow))
+        return done(out, `${base.label} is mocked by the test and answers without running`, { note: 'mocked' })
+      }
     }
     switch (node.type) {
       case 'flow-ref':
@@ -864,11 +898,35 @@ export function simulate(design, scenario = {}, test = {}) {
   const responses = []
   let lastError = null
   let lastPayload
+  let lastEvent = null
   let limit = null
   let missing = null
   try {
     for (const trigger of triggers) {
       run.tick(trigger.afterMs ?? 0)
+      // MUnit: the flow named in the test runs directly, without its source
+      if (trigger.flowRef) {
+        const target = run.flowByName(trigger.flowRef.name)
+        if (!target) {
+          missing = `There is no flow or sub-flow named "${trigger.flowRef.name}".`
+          break
+        }
+        const ev = { payload: copy(trigger.flowRef.payload ?? null), mime: trigger.flowRef.mime ?? 'application/json', attributes: copy(trigger.flowRef.attributes ?? {}), vars: copy(trigger.flowRef.vars ?? {}), correlationId: 'munit-test' }
+        let r
+        if (target.kind === 'sub-flow') {
+          try {
+            r = { event: run.list(target.steps, ev, target, 1) }
+          } catch (e) {
+            if (!(e instanceof MuleError)) throw e
+            r = { event: e.event ?? ev, error: e }
+          }
+        } else r = run.runFlow(target, ev)
+        lastError = r.error ? errorBrief(r.error) : null
+        lastPayload = r.event.payload
+        lastEvent = r.event
+        run.drain()
+        continue
+      }
       const s = start(run, trigger)
       if (s.response) {
         responses.push(s.response)
@@ -884,6 +942,7 @@ export function simulate(design, scenario = {}, test = {}) {
       if (response) responses.push(response)
       lastError = r.error ? errorBrief(r.error) : null
       lastPayload = r.event.payload
+      lastEvent = r.event
       run.drain()
     }
   } catch (e) {
@@ -900,6 +959,8 @@ export function simulate(design, scenario = {}, test = {}) {
     responses,
     error: lastError,
     payload: copy(lastPayload),
+    event: lastEvent ? { payload: copy(lastEvent.payload), mime: lastEvent.mime, attributes: copy(lastEvent.attributes), vars: copy(lastEvent.vars) } : null,
+    calls: run.calls,
     logs: run.logs,
     trace: run.trace,
     effects: run.effects,

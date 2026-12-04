@@ -87,6 +87,71 @@ const SCENARIO = `{
 }
 `
 
+const MUNIT = `<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools">
+
+  <munit:config name="orders-test-suite.xml"/>
+
+  <munit:test name="get-orders-reads-the-region-from-the-database" description="The two EU orders of the scenario come back">
+    <munit:execution>
+      <munit:set-event>
+        <munit:attributes value="#[{ queryParams: { region: 'EU' } }]"/>
+      </munit:set-event>
+      <flow-ref name="get-orders-flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[payload.count]" is="#[MunitTools::equalTo(2)]"/>
+      <munit-tools:assert-that expression="#[payload.region]" is="#[MunitTools::equalTo('EU')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="get-orders-with-the-database-mocked" description="The database is mocked, so the scenario is not used">
+    <munit:behavior>
+      <munit-tools:mock-when processor="db:select">
+        <munit-tools:then-return>
+          <munit-tools:payload value="#[[{ id: 7, region: 'EU', total: 15 }]]"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <flow-ref name="get-orders-flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[payload.count]" is="#[MunitTools::equalTo(1)]"/>
+      <munit-tools:verify-call processor="db:select" times="1"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="get-orders-when-the-database-is-down" description="A connectivity error reaches the caller" expectedErrorType="DB:CONNECTIVITY">
+    <munit:behavior>
+      <munit-tools:mock-when processor="db:select">
+        <munit-tools:then-return>
+          <munit-tools:error typeId="DB:CONNECTIVITY"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <flow-ref name="get-orders-flow"/>
+    </munit:execution>
+  </munit:test>
+
+  <munit:test name="post-order-accepts-an-order" description="Any order is accepted">
+    <munit:execution>
+      <munit:set-event>
+        <munit:payload value="#[{ total: 2400 }]"/>
+      </munit:set-event>
+      <flow-ref name="post-order-flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.status]" expected="#['accepted']"/>
+    </munit:validation>
+  </munit:test>
+
+</mule>
+`
+
 export function sampleProject() {
   return {
     name: 'brightmart-orders-papi',
@@ -95,7 +160,7 @@ export function sampleProject() {
       'src/main/resources/config.yaml': CONFIG,
       'src/main/resources/log4j2.xml': '<?xml version="1.0" encoding="UTF-8"?>\n<Configuration>\n  <Appenders>\n    <Console name="Console"/>\n  </Appenders>\n</Configuration>\n',
       'src/test/resources/scenario.json': SCENARIO,
-      'src/test/munit/orders-test-suite.xml': '<?xml version="1.0" encoding="UTF-8"?>\n<mule xmlns="http://www.mulesoft.org/schema/mule/core">\n</mule>\n',
+      'src/test/munit/orders-test-suite.xml': MUNIT,
       'pom.xml': POM,
       'mule-artifact.json': ARTIFACT,
     },
