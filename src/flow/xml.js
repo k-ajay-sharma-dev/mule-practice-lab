@@ -92,6 +92,53 @@ const postAction = (c) => ({
   timeBetweenSizeCheckUnit: c.timeBetweenSizeCheck ? 'MILLISECONDS' : undefined,
 })
 
+// The doc:name that marks a Validate component set to JSON schema (see the validation case)
+export const VALIDATION_DOC_NAME = 'Validation'
+
+// The topic and the consumer group of a Kafka listener live on a global Kafka Consumer config.
+// Each topic and group pair gets its own config, named after them.
+const slug = (s) => String(s).replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
+function kafkaConfigName(c) {
+  const part = [c.topic, c.groupId].filter(Boolean).map(slug).filter(Boolean)
+  return part.length ? `Kafka_Consumer_${part.join('_')}` : 'Kafka_Consumer_config'
+}
+
+// Every node of a design, with the nodes inside scopes, routes and error handlers
+function allNodes(design) {
+  const out = []
+  const walk = (n) => {
+    out.push(n)
+    for (const key of ['steps', 'otherwise', 'errorHandlers', 'onComplete']) (n[key] ?? []).forEach(walk)
+    for (const r of n.routes ?? []) r.steps.forEach(walk)
+  }
+  for (const f of design.flows) {
+    if (f.source) walk(f.source)
+    f.steps.forEach(walk)
+    ;(f.errorHandlers ?? []).forEach(walk)
+  }
+  return out
+}
+
+// Global configs that carry settings of a component: Kafka consumers (topic, group) and APIkit (API spec)
+function settingsGlobals(design) {
+  const made = new Map()
+  for (const n of allNodes(design)) {
+    const c = n.config ?? {}
+    if ((n.type === 'kafka-listener' || n.type === 'kafka-batch-listener') && (c.topic || c.groupId)) {
+      made.set(
+        kafkaConfigName(c),
+        el(1, 'kafka:consumer-config', { name: kafkaConfigName(c), groupId: c.groupId }, [
+          el(2, 'kafka:consumer-plaintext-connection', { bootstrapServers: '${kafka.bootstrapServers}' }),
+          ...(c.topic ? [el(2, 'kafka:topic-patterns', {}, [el(3, 'kafka:topic-pattern', { value: c.topic })])] : []),
+        ]),
+      )
+    } else if (n.type === 'apikit-router' && c.config && c.api) {
+      made.set(`apikit:${c.config}`, el(1, 'apikit:config', { name: c.config, api: c.api }))
+    }
+  }
+  return [...made.values()]
+}
+
 const txAttrs = (c) =>
   c.transactionalAction === 'ALWAYS_BEGIN' ? { transactionalAction: 'ALWAYS_BEGIN', transactionType: c.transactionType } : {}
 
@@ -199,9 +246,9 @@ function elementXml(n, d) {
       }, [el(d + 1, 'ftp:matcher', { filenamePattern: c.matcher })])
     case 'kafka-listener':
       // topic and group id live on the consumer configuration, not on the listener
-      return el(d, 'kafka:message-listener', { 'config-ref': 'Kafka_Consumer_config', ackMode: c.ackMode, parallelConsumersAmount: c.parallelConsumersAmount === 1 ? undefined : c.parallelConsumersAmount })
+      return el(d, 'kafka:message-listener', { 'config-ref': kafkaConfigName(c), ackMode: c.ackMode, parallelConsumersAmount: c.parallelConsumersAmount === 1 ? undefined : c.parallelConsumersAmount })
     case 'kafka-batch-listener':
-      return el(d, 'kafka:batch-message-listener', { 'config-ref': 'Kafka_Consumer_config', ackMode: c.ackMode, parallelConsumersAmount: c.parallelConsumersAmount === 1 ? undefined : c.parallelConsumersAmount })
+      return el(d, 'kafka:batch-message-listener', { 'config-ref': kafkaConfigName(c), ackMode: c.ackMode, parallelConsumersAmount: c.parallelConsumersAmount === 1 ? undefined : c.parallelConsumersAmount })
     case 'sqs-receive':
       return el(d, 'sqs:receivemessages', { 'config-ref': 'Amazon_SQS_Configuration', queueUrl: c.queueUrl, numberOfMessages: c.numberOfMessages, preserveMessages: c.preserveMessages === 'true' ? 'true' : undefined })
 
@@ -222,11 +269,13 @@ function elementXml(n, d) {
     case 'flow-ref':
       return el(d, 'flow-ref', { name: c.name, target: c.target })
     case 'apikit-router':
-      return el(d, 'apikit:router', { config: c.config })
+      return el(d, 'apikit:router', { 'config-ref': c.config })
     case 'raise-error':
       return el(d, 'raise-error', { type: c.type, description: c.description })
     case 'validation': {
-      if (c.check === 'json-schema') return el(d, 'json:validate-schema', { schema: c.expression })
+      // The JSON module writes the same element. doc:name tells the two components apart, and the message
+      // (which json:validate-schema has no attribute for) is kept in doc:description.
+      if (c.check === 'json-schema') return el(d, 'json:validate-schema', { schema: c.expression, 'doc:name': VALIDATION_DOC_NAME, 'doc:description': c.message })
       // 'is-not-empty' is the old palette name, kept so designs saved before the rename still export
       const op = c.check === 'is-not-empty' ? 'is-not-blank-string' : c.check
       const attrName = { 'is-true': 'expression', 'matches-regex': 'regex', 'is-email': 'email', 'is-not-empty-collection': 'values' }[op] ?? 'value'
@@ -241,7 +290,7 @@ function elementXml(n, d) {
     case 'os-remove':
       return el(d, 'os:remove', { key: c.key, objectStore: c.objectStore })
     case 'os-retrieve':
-      return el(d, 'os:retrieve', { key: c.key, objectStore: c.objectStore })
+      return el(d, 'os:retrieve', { key: c.key, objectStore: c.objectStore }, c.defaultValue ? [el(d + 1, 'os:default-value', {}, [`${pad(d + 2)}${esc(c.defaultValue)}`])] : null)
 
     // Routers
     case 'choice':
@@ -384,9 +433,8 @@ function elementXml(n, d) {
     case 'file-write':
       return el(d, 'file:write', { 'config-ref': 'File_Config', path: c.path, mode: c.mode })
     case 'file-move':
-      return c.renameTo
-        ? el(d, 'file:rename', { 'config-ref': 'File_Config', path: c.sourcePath, to: c.renameTo })
-        : el(d, 'file:move', { 'config-ref': 'File_Config', sourcePath: c.sourcePath, targetPath: c.targetPath })
+      // file:move has its own renameTo attribute, so a move with a new name stays a move
+      return el(d, 'file:move', { 'config-ref': 'File_Config', sourcePath: c.sourcePath, targetPath: c.targetPath, renameTo: c.renameTo })
     case 's3-put':
       return el(d, 's3:put-object', { 'config-ref': 'Amazon_S3_Configuration', bucketName: c.bucket, key: c.key })
     case 'mq-publish':
@@ -423,7 +471,8 @@ function elementXml(n, d) {
       return el(d, 'vm:publish', { 'config-ref': 'VM_Config', queueName: c.queueName })
     case 'email-send':
       return el(d, 'email:send', { 'config-ref': 'Email_SMTP', subject: c.subject }, [
-        el(d + 1, 'email:to-addresses', {}, String(c.toAddresses ?? '').split(',').map((a) => el(d + 2, 'email:to-address', { value: a.trim() }))),
+        // an expression is one value: its own commas do not separate addresses
+        el(d + 1, 'email:to-addresses', {}, (String(c.toAddresses ?? '').trim().startsWith('#[') ? [String(c.toAddresses).trim()] : String(c.toAddresses ?? '').split(',')).map((a) => el(d + 2, 'email:to-address', { value: a.trim() }))),
         `${pad(d + 1)}<email:body contentType="${esc(c.contentType ?? 'text/plain')}">\n${pad(d + 2)}<email:content>${esc(c.content ?? '#[payload]')}</email:content>\n${pad(d + 1)}</email:body>`,
         ...(c.attachments ? [`${pad(d + 1)}<email:attachments>${esc(c.attachments)}</email:attachments>`] : []),
       ])
@@ -512,13 +561,14 @@ function namespaces(body) {
   const prefixes = [...new Set([...markup.matchAll(/<([a-z][a-z0-9-]*):/g)].map((m) => m[1]))].sort()
   return [
     'xmlns="http://www.mulesoft.org/schema/mule/core"',
+    ...(/\sdoc:[a-z]+="/.test(markup) ? ['xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"'] : []),
     ...prefixes.map((p) => `xmlns:${p}="http://www.mulesoft.org/schema/mule/${p === 'ee' ? 'ee/core' : p}"`),
   ]
 }
 
 export function toXml(design) {
   const flows = design.flows.map(flowXml).join('\n\n')
-  const globals = dbGlobals(flows)
+  const globals = [...dbGlobals(flows), ...settingsGlobals(design)]
   const body = globals.length ? `${globals.join('\n\n')}\n\n${flows}` : flows
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!-- Generated from the Flow Designer. Simplified: most global connector configs,

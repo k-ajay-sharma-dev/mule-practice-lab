@@ -1,0 +1,50 @@
+.tk-root { height: 100%; display: flex; flex-direction: column; min-height: 0; font: 12px/1.45 var(--st-font); color: var(--st-text); background: var(--st-panel); }
+.tk-empty { padding: 10px; color: var(--st-muted); }
+.tk-head { display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-bottom: 1px solid var(--st-border); background: var(--st-bar); flex: none; }
+.tk-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
+.tk-level, .tk-tag { font-size: 10.5px; padding: 0 6px; border: 1px solid var(--st-border); border-radius: 8px; color: var(--st-muted); background: var(--st-panel); text-transform: capitalize; }
+.tk-spacer { flex: 1; }
+.tk-link { background: none; border: 0; padding: 0; color: var(--st-accent-strong); cursor: pointer; font: inherit; text-decoration: underline; }
+.tk-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; }
+.tk-brief, .tk-side { overflow: auto; padding: 6px 10px; min-width: 0; }
+.tk-brief { border-right: 1px solid var(--st-border); }
+.tk-md .md { font-size: 12px; line-height: 1.45; color: var(--st-text); }
+.tk-md .md > :first-child { margin-top: 0; }
+.tk-md .md p, .tk-md .md ul, .tk-md .md ol { margin: 0 0 6px; }
+.tk-md .md ul, .tk-md .md ol { padding-left: 18px; }
+.tk-md .md h1, .tk-md .md h2, .tk-md .md h3, .tk-md .md h4 { font-size: 12px; margin: 8px 0 3px; color: var(--st-text); }
+.tk-md .md code { font-family: var(--st-mono); font-size: 11px; background: var(--st-bar); padding: 0 3px; border-radius: 3px; }
+.tk-md .md pre { font-family: var(--st-mono); font-size: 11px; background: var(--st-canvas); border: 1px solid var(--st-border); border-radius: 3px; padding: 4px 6px; overflow: auto; margin: 0 0 6px; }
+.tk-md .md pre code { background: none; padding: 0; }
+.tk-md .md table { border-collapse: collapse; font-size: 11px; margin-bottom: 6px; }
+.tk-md .md th, .tk-md .md td { border: 1px solid var(--st-border); padding: 1px 5px; }
+.tk-md .md a { color: var(--st-accent-strong); }
+.tk-md .copyable { position: relative; }
+.tk-md .copyable button { position: absolute; top: 2px; right: 2px; font-size: 10px; }
+.tk-group-title { font-size: 11px; font-weight: 600; color: var(--st-muted); text-transform: uppercase; letter-spacing: 0.03em; margin: 6px 0 3px; }
+.tk-systems dl { margin: 0; }
+.tk-sys-row { display: flex; gap: 6px; align-items: baseline; margin-bottom: 2px; }
+.tk-sys-row dt { color: var(--st-muted); min-width: 70px; }
+.tk-sys-row dd { margin: 0; display: flex; flex-wrap: wrap; gap: 3px; }
+.tk-sys-row code { font-family: var(--st-mono); font-size: 11px; background: var(--st-bar); padding: 0 4px; border-radius: 3px; }
+.tk-answer { margin-top: 6px; border-top: 1px solid var(--st-border); padding-top: 4px; }
+.tk-answer summary { cursor: pointer; font-weight: 600; }
+.tk-bar { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-bottom: 4px; }
+.tk-count { font-size: 12px; }
+.tk-btn { font: inherit; padding: 1px 9px; border: 1px solid var(--st-border); border-radius: 3px; background: var(--st-panel); color: var(--st-text); cursor: pointer; }
+.tk-btn:hover:not(:disabled) { background: var(--st-select); }
+.tk-btn:disabled { opacity: 0.5; cursor: default; }
+.tk-primary { background: var(--st-accent-strong); border-color: var(--st-accent-strong); color: #fff; }
+.tk-primary:hover:not(:disabled) { background: var(--st-accent); }
+.tk-solved { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 8px; margin-bottom: 6px; border-radius: 3px; background: #2e7d32; color: #fff; font-weight: 600; }
+.tk-solved .tk-primary { background: #fff; color: #2e7d32; border-color: #fff; }
+.tk-time { font-weight: 400; opacity: 0.9; }
+.tk-err { font-weight: 400; }
+.tk-hintbox { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; margin-bottom: 4px; border-left: 3px solid #2f7fd1; background: var(--st-flow); }
+.tk-note { color: var(--st-muted); margin: 4px 0; }
+.tk-list { list-style: none; margin: 0; padding: 0; }
+.tk-list li { display: flex; gap: 6px; align-items: flex-start; padding: 2px 0; }
+.tk-mark { flex: none; margin-top: 2px; }
+.tk-line { display: flex; flex-direction: column; min-width: 0; }
+.tk-list li[data-state='fail'] .tk-label { color: #d32f2f; }
+.tk-hint { color: var(--st-muted); font-size: 11px; }

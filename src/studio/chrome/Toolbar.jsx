@@ -49,6 +49,10 @@ export default function Toolbar() {
       )}
       <span className="st-tb-sep" />
       <Btn icon="search" tip="Search" disabled />
+      <button type="button" className="st-tb-btn" title="Open Build Task" aria-label="Open Build Task" onClick={() => window.dispatchEvent(new Event('st-open-tasks'))} style={{ width: 'auto', padding: '0 6px', gap: 4, display: 'inline-flex', alignItems: 'center' }}>
+        <UiIcon name="list" size={16} />
+        <span>Tasks</span>
+      </button>
       <span className="st-tb-spacer" />
       <div className="st-persp" role="group" aria-label="Perspective">
         <button

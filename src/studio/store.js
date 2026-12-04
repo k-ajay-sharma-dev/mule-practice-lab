@@ -16,7 +16,7 @@ import { createContext, createElement, useCallback, useContext, useMemo, useRedu
 import { fromXml } from '../flow/import.js'
 import { toXml } from '../flow/xml.js'
 import { sampleProject } from './sample.js'
-import { consoleLine, execute, logsUpTo, nextBreak, nextStop, projectDesign, scenarioOf } from './run.js'
+import { consoleLine, execute, logsUpTo, nextBreak, nextStop, projectDesign, scenarioOf, taskProject, taskScenario } from './run.js'
 
 export const PALETTE_DRAG = 'application/x-mule-component'
 export const FILE_ROOTS = ['src/main/mule', 'src/main/resources', 'src/test/munit', 'src/test/resources']
@@ -41,6 +41,7 @@ const initial = () => {
     runMode: null, // 'run' | 'debug' | null: how the application was started
     breakpoints: {}, // component id -> true
     session: null, // a debugger session paused at a breakpoint: { result, index, trigger, flow, logged }
+    task: null, // the build task that is open: { problem } (a flow problem of the site, see run.js taskProject)
     lastResponse: null, // the last request sent from the Test Client: { trigger, result, at }
     dirty: {}, // path -> true when changed since the last save
     saved: {}, // path -> the text at the last save
@@ -112,8 +113,10 @@ function reducer(s, a) {
       return { ...s, consoleLines: [...s.consoleLines, { id: ++lineId, level: a.level, text: a.text }].slice(-500) }
     case 'clearConsole':
       return { ...s, consoleLines: [] }
-    case 'project':
-      return { ...initial(), project: a.project, openTabs: [], active: null }
+    case 'project': {
+      const base = initial()
+      return { ...base, project: a.project, saved: { ...a.project.files }, openTabs: a.open ? [a.open] : [], active: a.open ?? null, task: a.task ?? null, theme: s.theme, perspective: 'design' }
+    }
     default:
       return s
   }
@@ -166,7 +169,7 @@ export function StudioProvider({ children }) {
     const s = stateRef.current
     if (!s.running) return { error: 'The application is not running. Use Run > Run As > Mule Application.' }
     const design = projectDesign(s.project.files, designOf)
-    const result = execute(design, scenarioOf(s.project.files), trigger)
+    const result = execute(design, s.task ? taskScenario(s.task.problem, s.project.files) : scenarioOf(s.project.files), trigger)
     logged.current = 0
     if (s.runMode === 'debug') {
       const at = nextBreak(result, s.breakpoints, 0)
@@ -232,6 +235,12 @@ export function StudioProvider({ children }) {
       log: (level, text) => dispatch({ type: 'log', level, text }),
       clearConsole: () => dispatch({ type: 'clearConsole' }),
       loadProject: (project) => dispatch({ type: 'project', project }),
+      // open a build task: a new project with an empty Mule file, and the problem's simulated systems behind Run
+      startTask: (problem) => {
+        const p = taskProject(problem)
+        dispatch({ type: 'project', project: p.project, open: p.open, task: { problem } })
+      },
+      closeTask: () => dispatch({ type: 'project', project: sampleProject() , open: 'src/main/mule/orders.xml' }),
       designOf,
     }),
     [designOf, send, debugResume, debugStep, debugStop],

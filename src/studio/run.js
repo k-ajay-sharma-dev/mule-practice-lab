@@ -135,3 +135,34 @@ export function logsUpTo(result, index) {
   const limit = index < 0 ? Infinity : result.trace[index]?.t ?? Infinity
   return result.logs.filter((l) => l.t <= limit)
 }
+
+// ---------- build tasks ----------
+// A task is a flow problem of the Flow Design section (src/content/flows): a description, checks on the design, and a
+// simulation with test cases. Studio opens it as an empty project; the checks run on what you build.
+const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+const EMPTY_MULE = '<?xml version="1.0" encoding="UTF-8"?>\n<mule xmlns="http://www.mulesoft.org/schema/mule/core">\n</mule>\n'
+
+export function taskProject(problem) {
+  const name = slug(problem.title).slice(0, 40) || problem.id
+  const props = problem.simulation?.properties ?? {}
+  const yaml = Object.entries(props).map(([k, v]) => `${k}: "${v}"`).join('\n')
+  const open = `src/main/mule/${name}.xml`
+  return {
+    open,
+    project: {
+      name,
+      files: {
+        [open]: EMPTY_MULE,
+        'src/main/resources/config.yaml': yaml ? `${yaml}\n` : '',
+        'pom.xml': `<project>\n  <modelVersion>4.0.0</modelVersion>\n  <groupId>com.brightmart</groupId>\n  <artifactId>${name}</artifactId>\n  <version>1.0.0-SNAPSHOT</version>\n  <packaging>mule-application</packaging>\n</project>\n`,
+        'mule-artifact.json': '{\n  "minMuleVersion": "4.6.0"\n}\n',
+      },
+    },
+  }
+}
+
+// the outside world of a task: what the problem says, with the yaml properties of the project under it
+export function taskScenario(problem, files) {
+  const sim = problem.simulation ?? {}
+  return { ...sim, tests: undefined, properties: { ...yamlProperties(files[CONFIG_FILE]), ...(sim.properties ?? {}) } }
+}

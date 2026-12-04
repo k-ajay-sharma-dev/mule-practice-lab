@@ -6,7 +6,8 @@ import './chrome.css'
 export default function TitleBar() {
   const { state } = useStudio()
   const name = state.project.name
-  const text = state.active ? `${name}/${state.active} - Anypoint Studio` : 'Anypoint Studio'
+  const task = state.task?.problem?.title ? ` [Task: ${state.task.problem.title}]` : ''
+  const text = state.active ? `${name}/${state.active}${task} - Anypoint Studio` : `${task ? `${task.trim()} - ` : ''}Anypoint Studio`
   return (
     <div className="st-titlebar">
       <span className="st-titlebar-icon">

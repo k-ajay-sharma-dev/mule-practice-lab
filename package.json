@@ -16,7 +16,8 @@
     "check-failure-sim": "node scripts/check-failure-sim.js",
     "check-review-labs": "node scripts/check-review-labs.js",
     "check-lab-questions": "node scripts/check-lab-questions.js",
-    "check-jira": "node scripts/check-jira.js"
+    "check-jira": "node scripts/check-jira.js",
+    "check-flow-xml": "node scripts/check-flow-xml.js"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

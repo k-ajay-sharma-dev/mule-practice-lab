@@ -1,4 +1,7 @@
+import { useEffect } from 'react'
 import { useStudio } from '../store.js'
+import TaskView from '../tasks/TaskView.jsx'
+import { TaskIcon } from '../tasks/task-parts.jsx'
 import { ComponentIcon, UiIcon } from '../icons/StudioIcons.jsx'
 import PropertiesView, { useSelectedItem } from './PropertiesView.jsx'
 import ProblemsView, { useProblems } from './ProblemsView.jsx'
@@ -12,6 +15,11 @@ export default function BottomViews() {
   const problems = useProblems()
   const sel = useSelectedItem()
   const debug = state.perspective === 'debug'
+  // a task that starts becomes the visible bottom view
+  const taskId = state.task?.problem?.id
+  useEffect(() => {
+    if (taskId) setBottom('task')
+  }, [taskId, setBottom])
   const propTitle = sel && !sel.isFlow
     ? sel.item.config?.displayName || sel.def?.label || 'Mule Properties'
     : sel
@@ -37,6 +45,7 @@ export default function BottomViews() {
         }]
       : []),
     ...(debug || state.session ? [{ id: 'debugger', label: 'Mule Debugger', icon: <UiIcon name="debug" size={16} /> }] : []),
+    ...(state.task ? [{ id: 'task', label: 'Task', icon: <TaskIcon size={16} /> }] : []),
   ]
   const current = tabs.some((t) => t.id === state.bottom) ? state.bottom : 'properties'
   return (
@@ -55,6 +64,7 @@ export default function BottomViews() {
         {current === 'console' && <ConsoleView />}
         {current === 'client' && <ClientView />}
         {current === 'debugger' && <DebuggerView />}
+        {current === 'task' && <TaskView />}
       </div>
     </div>
   )

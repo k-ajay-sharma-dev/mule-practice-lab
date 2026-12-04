@@ -1,6 +1,6 @@
 import { COMPONENTS } from './catalog.js'
 import { createFlow, createNode, createRoute } from './model.js'
-import { nodeXml } from './xml.js'
+import { nodeXml, VALIDATION_DOC_NAME } from './xml.js'
 import { parseXml } from './xml-parse.js'
 
 // Turns Mule configuration XML, such as a Studio Configuration XML tab, into a design.
@@ -226,9 +226,33 @@ function errorHandlers(element, ctx) {
 
 const stepsIn = (elements, ctx) => elements.filter((e) => e.name !== 'error-handler').flatMap((e) => nodesFrom(e, ctx))
 
+// Kafka listeners keep topic and group on a global consumer config, APIkit keeps the API spec on its config
+function settingsFromGlobals(node, element, ctx) {
+  const ref = element.attrs['config-ref']
+  if (node.type === 'kafka-listener' || node.type === 'kafka-batch-listener') {
+    const global = ctx.globals.get(`kafka:${ref}`)
+    if (global) {
+      node.config.groupId = global.attrs.groupId ?? ''
+      const pattern = descendants(global, 'kafka:topic-pattern')[0]
+      node.config.topic = pattern?.attrs.value ?? ''
+    }
+  } else if (node.type === 'apikit-router') {
+    const global = ctx.globals.get(`apikit:${ref}`)
+    if (global) node.config.api = global.attrs.api ?? ''
+  }
+}
+
+// The Validate component set to JSON schema is written as the JSON module's element, marked by doc:name
+function validationFrom(element) {
+  const node = createNode('validation')
+  node.config = { ...node.config, check: 'json-schema', expression: element.attrs.schema ?? '', message: element.attrs['doc:description'] ?? '' }
+  return node
+}
+
 function nodesFrom(element, ctx) {
   if (element.name === 'ee:transform') return transforms(element, ctx)
   if (element.name === 'scheduler') return [scheduler(element)]
+  if (element.name === 'json:validate-schema' && element.attrs['doc:name'] === VALIDATION_DOC_NAME) return [validationFrom(element)]
 
   const entry = table().get(element.name)
   if (!entry) {
@@ -237,6 +261,7 @@ function nodesFrom(element, ctx) {
   }
   const node = configure(element, entry, ctx)
   const { kind } = COMPONENTS[entry.type]
+  settingsFromGlobals(node, element, ctx)
 
   if (entry.type === 'choice') {
     node.routes = element.children
@@ -314,7 +339,12 @@ export function fromXml(text) {
   if (!parsed.length) throw new Error(none)
   const wrapped = parsed.length === 1 && parsed[0].name === 'mule'
   const top = wrapped ? parsed[0].children : parsed
-  const ctx = { skipped: new Map(), databases: databasesIn(top) }
+  const globals = new Map()
+  for (const e of top) {
+    if (e.name === 'kafka:consumer-config') globals.set(`kafka:${e.attrs.name}`, e)
+    if (e.name === 'apikit:config') globals.set(`apikit:${e.attrs.name}`, e)
+  }
+  const ctx = { skipped: new Map(), databases: databasesIn(top), globals }
 
   const flows = top
     .filter((e) => e.name === 'flow' || e.name === 'sub-flow')

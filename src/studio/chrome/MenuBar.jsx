@@ -40,6 +40,8 @@ function buildMenus(a) {
     {
       label: 'File',
       items: [
+        { label: 'Open Build Task...', shortcut: 'Ctrl+Shift+T', onClick: () => window.dispatchEvent(new Event('st-open-tasks')) },
+        SEP,
         { label: 'New', sub: [{ label: 'Mule Project', disabled: true }, { label: 'Mule Configuration File', onClick: a.newConfig }, { label: 'Mule Domain Project', disabled: true }, { label: 'Other...', shortcut: 'Ctrl+N', disabled: true }] },
         { label: 'Open File...', disabled: true },
         { label: 'Open Projects from File System...', disabled: true },
@@ -348,6 +350,11 @@ export default function MenuBar() {
         if (inField) return
         e.preventDefault()
         a.toggleSelectedBreakpoint()
+        return
+      }
+      if (mod && e.shiftKey && e.key.toLowerCase() === 't') {
+        e.preventDefault()
+        window.dispatchEvent(new Event('st-open-tasks'))
         return
       }
       if (!mod) return
