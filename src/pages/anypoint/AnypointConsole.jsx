@@ -17,6 +17,7 @@ const ApiClient = page(() => import('./Tools.jsx'), 'ApiClient')
 const Backends = page(() => import('./Tools.jsx'), 'Backends')
 const Inbox = page(() => import('./Tools.jsx'), 'Inbox')
 const Studio = page(() => import('./StudioInConsole.jsx'))
+const StudioTasks = page(() => import('./StudioWorkspace.jsx'))
 const AnypointMQ = page(() => import('./AnypointMQ.jsx'))
 const DataCenter = page(() => import('./Servers.jsx'), 'DataCenter')
 const KafkaUI = page(() => import('./KafkaUI.jsx'))
@@ -84,6 +85,7 @@ const PRODUCTS = {
   Monitoring,
   Visualizer,
   'Anypoint Studio': Studio,
+  'Studio workspace': StudioTasks,
   'API client': ApiClient,
   Backends,
   Inbox,
@@ -134,7 +136,7 @@ const MENU = [
   ['Business systems', [['Salesforce', 'Salesforce Setup, objects, API usage, Bulk jobs and events.'], ['SAP', 'SAP GUI: IDocs, BAPIs and RFC destinations.'], ['Workday', 'Workers, business processes, reports and integration users.'], ['ServiceNow', 'Incidents, the Table API, users and ACLs.'], ['Dynamics and SharePoint', 'Dataverse tables, SharePoint sites and Entra app registrations.'], ['Shopify', 'Store admin, webhooks, apps and API limits.']]],
   ['Healthcare', [['Epic (FHIR)', 'Bayview Health Epic: FHIR R4 resources and backend apps.'], ['HL7 interfaces', 'HL7 v2 over MLLP: connections, messages, ACKs.']]],
   ['Cloud and security', [['AWS', 'S3, SQS, SNS and IAM.'], ['Azure Key Vault', 'Secrets, versions and access policies.'], ['Access Management', 'Business groups, users, roles and connected apps.'], ['Secure properties tool', 'Encrypt and decrypt property values with a key.']]],
-  ['Lab tools', [['Jira', 'The team board: tickets, sub-tasks, comments and the sprint.'], ['GitHub', 'The repositories of the apps: branches, pull requests, Actions and secrets.'], ['API client', 'Send requests.'], ['Inbox', 'Mail that alerts send.'], ['Anypoint Studio', 'The steps that link an app to an API.'], ['Flow editor', 'The Mule configuration XML of an app.'], ['Backends', 'Stop or slow a system.'], ['Data center', 'Your Windows servers: files, PowerShell and the link to Anypoint.'], ['Capacity planner', 'Pick vCores and replicas for a load and a budget.']]],
+  ['Lab tools', [['Jira', 'The team board: tickets, sub-tasks, comments and the sprint.'], ['GitHub', 'The repositories of the apps: branches, pull requests, Actions and secrets.'], ['API client', 'Send requests.'], ['Inbox', 'Mail that alerts send.'], ['Anypoint Studio', 'The steps that link an app to an API.'], ['Studio workspace', 'A Studio of its own: open a build task, build the flow, run and debug it.'], ['Flow editor', 'The Mule configuration XML of an app.'], ['Backends', 'Stop or slow a system.'], ['Data center', 'Your Windows servers: files, PowerShell and the link to Anypoint.'], ['Capacity planner', 'Pick vCores and replicas for a load and a budget.']]],
   ['Practice drills', [['Policy test bench', 'Policy order, quotas and the headers a request gets.'], ['Deployment drill', 'Properties, replicas, logs and rollback.'], ['Exchange versioning', 'Versions, lifecycle and reserved numbers.']]],
 ]
 // What the product menu shows for a search: each group with the products whose name, group or text has every word
@@ -218,7 +220,7 @@ const COLOR = {
   Shopify: '#5e8e3e',
   Jira: '#0c66e4',
   GitHub: '#24292f',
-  'Exchange versioning': '#0176d3', 'Design Center': '#0b5cab', Exchange: '#0176d3', 'API Manager': '#0b827c', 'Runtime Manager': '#2e5bba', MQ: '#7f56d9', Monitoring: '#1b6fd0', Visualizer: '#0f6e84', Backends: '#8a4b08', 'Data center': '#00539b', 'Anypoint Studio': '#525f7f', 'API client': '#b86e00', Inbox: '#525f7f' }
+  'Exchange versioning': '#0176d3', 'Design Center': '#0b5cab', Exchange: '#0176d3', 'API Manager': '#0b827c', 'Runtime Manager': '#2e5bba', MQ: '#7f56d9', Monitoring: '#1b6fd0', Visualizer: '#0f6e84', Backends: '#8a4b08', 'Data center': '#00539b', 'Anypoint Studio': '#525f7f', 'Studio workspace': '#3d4f6b', 'API client': '#b86e00', Inbox: '#525f7f' }
 export const Badge = ({ name }) => (
   <span className="pc-badge" style={{ background: COLOR[name] ?? '#0176d3' }} aria-hidden="true">
     {name.split(' ').map((w) => w[0].toUpperCase()).join('').slice(0, 2)}

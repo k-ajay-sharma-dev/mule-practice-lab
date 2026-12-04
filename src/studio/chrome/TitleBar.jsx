@@ -4,7 +4,7 @@ import { UiIcon } from '../icons/StudioIcons.jsx'
 import './chrome.css'
 
 // The window title bar as the operating system draws it.
-export default function TitleBar() {
+export default function TitleBar({ embedded = false }) {
   const { state } = useStudio()
   const host = useHost()
   const name = state.project.name
@@ -16,7 +16,7 @@ export default function TitleBar() {
         <UiIcon name="mule" size={16} />
       </span>
       <span className="st-titlebar-text">{text}</span>
-      {!host && (
+      {!host && !embedded && (
         <span className="st-winbtns">
           <span className="st-winbtn" title="Minimize">_</span>
           <span className="st-winbtn" title="Maximize">&#9633;</span>
