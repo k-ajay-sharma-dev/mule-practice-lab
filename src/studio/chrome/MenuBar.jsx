@@ -139,8 +139,12 @@ function buildMenus(a) {
         SEP,
         { label: 'Stop', shortcut: 'Ctrl+F2', disabled: !state.running, onClick: a.stop },
         SEP,
-        { label: 'Toggle Breakpoint', shortcut: 'Ctrl+Shift+B', disabled: true },
-        { label: 'Remove All Breakpoints', disabled: true },
+        { label: 'Resume', shortcut: 'F8', disabled: !state.session, onClick: a.debugResume },
+        { label: 'Step Over', shortcut: 'F6', disabled: !state.session, onClick: a.debugStep },
+        { label: 'Terminate', shortcut: 'Ctrl+F2', disabled: !state.running, onClick: a.stop },
+        SEP,
+        { label: 'Toggle Breakpoint', shortcut: 'Ctrl+Shift+B', disabled: !state.selected, onClick: a.toggleSelectedBreakpoint },
+        { label: 'Remove All Breakpoints', disabled: !a.hasBreakpoints, onClick: a.clearBreakpoints },
         SEP,
         { label: 'Run Configurations...', disabled: true },
         { label: 'Debug Configurations...', disabled: true },
@@ -320,6 +324,32 @@ export default function MenuBar() {
   useEffect(() => {
     const onKey = (e) => {
       const mod = e.ctrlKey || e.metaKey
+      const t = e.target
+      const inField = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)
+      // run and debug keys; the F keys also work inside a text field
+      if (/^F\d+$/.test(e.key)) {
+        if (e.key === 'F8' && !mod) {
+          e.preventDefault()
+          a.debugResume()
+        } else if (e.key === 'F6' && !mod) {
+          e.preventDefault()
+          a.debugStep()
+        } else if (e.key === 'F2' && mod) {
+          e.preventDefault()
+          a.stop()
+        } else if (e.key === 'F11') {
+          e.preventDefault()
+          if (mod) a.run()
+          else a.debug()
+        }
+        return
+      }
+      if (mod && e.shiftKey && e.key.toLowerCase() === 'b') {
+        if (inField) return
+        e.preventDefault()
+        a.toggleSelectedBreakpoint()
+        return
+      }
       if (!mod) return
       const k = e.key.toLowerCase()
       if (k === 's') {

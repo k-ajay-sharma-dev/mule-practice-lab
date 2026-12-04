@@ -3,6 +3,8 @@ import { ComponentIcon, UiIcon } from '../icons/StudioIcons.jsx'
 import PropertiesView, { useSelectedItem } from './PropertiesView.jsx'
 import ProblemsView, { useProblems } from './ProblemsView.jsx'
 import ConsoleView from './ConsoleView.jsx'
+import ClientView from './ClientView.jsx'
+import DebuggerView from './DebuggerView.jsx'
 import './views.css'
 
 export default function BottomViews() {
@@ -23,7 +25,18 @@ export default function BottomViews() {
     },
     { id: 'problems', label: problems.length ? `Problems (${problems.length})` : 'Problems', icon: <UiIcon name="problems" size={16} /> },
     { id: 'console', label: 'Console', icon: <UiIcon name="console" size={16} /> },
-    ...(debug ? [{ id: 'debugger', label: 'Mule Debugger', icon: <UiIcon name="debug" size={16} /> }] : []),
+    ...(state.running
+      ? [{
+          id: 'client',
+          label: 'Test Client',
+          icon: (
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M2 8h10m-4-4 4 4-4 4" fill="none" stroke="#2f7fd1" strokeWidth="1.600" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          ),
+        }]
+      : []),
+    ...(debug || state.session ? [{ id: 'debugger', label: 'Mule Debugger', icon: <UiIcon name="debug" size={16} /> }] : []),
   ]
   const current = tabs.some((t) => t.id === state.bottom) ? state.bottom : 'properties'
   return (
@@ -40,7 +53,8 @@ export default function BottomViews() {
         {current === 'properties' && <PropertiesView />}
         {current === 'problems' && <ProblemsView />}
         {current === 'console' && <ConsoleView />}
-        {current === 'debugger' && <div className="st-pv-empty">Run the application in debug mode to stop at a breakpoint</div>}
+        {current === 'client' && <ClientView />}
+        {current === 'debugger' && <DebuggerView />}
       </div>
     </div>
   )

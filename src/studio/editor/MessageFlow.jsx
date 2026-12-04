@@ -18,6 +18,7 @@ import { UiIcon } from '../icons/StudioIcons.jsx'
 import { CanvasCtx, FlowBox, MOVE_DRAG } from './canvas-parts.jsx'
 import './canvas.css'
 
+const NONE = {}
 let clip = null // the copied component, shared by every canvas
 
 function fresh(node) {
@@ -66,8 +67,25 @@ export default function MessageFlow({ path }) {
     }
   }, [menu])
 
+  const breakpoints = state.breakpoints ?? NONE
+  const stopId = state.session?.result?.trace?.[state.session.index]?.id ?? null
+  const marks = useMemo(() => {
+    const out = {}
+    const trace = state.lastResponse?.result?.trace
+    if (state.running || !Array.isArray(trace)) return out
+    for (const t of trace) {
+      if (!t?.id) continue
+      if (t.kind === 'error') out[t.id] = 'error'
+      else if (t.kind === 'step' && out[t.id] !== 'error') out[t.id] = 'ok'
+    }
+    return out
+  }, [state.lastResponse, state.running])
+
   const ctx = useMemo(
     () => ({
+      breakpoints,
+      stopId,
+      marks,
       selected: state.selected,
       selectedFlow: state.selectedFlow,
       fold,
@@ -105,7 +123,7 @@ export default function MessageFlow({ path }) {
       },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state.selected, state.selectedFlow, fold, select, log, path],
+    [state.selected, state.selectedFlow, fold, select, log, path, breakpoints, stopId, marks],
   )
 
   const del = (id) => {
@@ -152,6 +170,9 @@ export default function MessageFlow({ path }) {
     if ((e.key === 'Delete' || e.key === 'Backspace') && state.selected) {
       e.preventDefault()
       del(state.selected)
+    } else if ((e.key === 'F9' || (mod && e.shiftKey && e.key.toLowerCase() === 'b')) && state.selected) {
+      e.preventDefault()
+      st.toggleBreakpoint?.(state.selected)
     } else if (mod && e.key.toLowerCase() === 's') {
       e.preventDefault()
       st.save([path])
@@ -218,6 +239,12 @@ export default function MessageFlow({ path }) {
             <li className="st-off">Redo</li>
             <li className="st-rule" />
             <li onClick={() => (st.setView(path, 'xml'), setMenu(null))}>Go To XML...</li>
+            <li
+              className={menu.node ? '' : 'st-off'}
+              onClick={() => (menu.node && st.toggleBreakpoint?.(menu.node.id), setMenu(null))}
+            >
+              {menu.node && breakpoints[menu.node.id] ? 'Remove Breakpoint' : 'Add Breakpoint'}
+            </li>
             <li className={menu.node ? '' : 'st-off'} onClick={() => (menu.node && del(menu.node.id), setMenu(null))}>Delete</li>
             <li className="st-rule" />
             <li onClick={() => (setFold((f) => ({ n: f.n + 1, mode: 'collapse' })), setMenu(null))}>Collapse All</li>

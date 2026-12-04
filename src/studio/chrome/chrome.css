@@ -50,3 +50,4 @@
 .st-sb-grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 21px; }
 .st-sb-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--st-muted); }
 .st-sb-dot.is-on { background: var(--st-ok); }
+.st-sb-paused { color: #d32f2f; font-weight: 600; }

@@ -22,8 +22,9 @@ export default function StatusBar() {
       <span className="st-sb-cell">Mule Server 4.6.0 EE</span>
       <span className="st-sb-cell">
         <span className={`st-sb-dot${state.running ? ' is-on' : ''}`} />
-        {state.running ? 'Running' : 'Stopped'}
+        {state.running ? (state.runMode === 'debug' ? 'Running (debug)' : 'Running') : 'Stopped'}
       </span>
+      {state.session && <span className="st-sb-cell st-sb-paused">Paused at a breakpoint</span>}
       <span className="st-sb-cell">128M of 512M</span>
       <span className="st-sb-cell">Anypoint Studio 7.19</span>
     </div>

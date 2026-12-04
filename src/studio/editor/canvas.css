@@ -68,3 +68,19 @@
 .st-cv-menu li:hover { background: var(--st-select); color: var(--st-select-text); }
 .st-cv-menu li.st-off { color: var(--st-muted); opacity: 0.55; pointer-events: none; }
 .st-cv-menu li.st-rule { height: 1px; padding: 0; margin: 3px 0; background: var(--st-border); pointer-events: none; }
+
+/* breakpoints, the current debugger stop and the marks of the last run */
+.st-cv-icon { position: relative; }
+.st-cv-bp { position: absolute; left: 2px; top: 2px; width: 11px; height: 11px; border-radius: 50%; background: #d32f2f; border: 1px solid #fff; box-shadow: 0 0 0 1px #9a1f1f; pointer-events: none; }
+.st-cv-bp.st-inline { position: static; display: inline-block; vertical-align: middle; margin-right: 5px; }
+.st-cv-tile.st-stop, .st-cv-box.st-stop { position: relative; outline: 2px solid #2e7d32; outline-offset: 0; border-radius: 6px; background: rgba(46, 125, 50, 0.08); }
+.st-cv-arrow { position: absolute; left: -9px; top: 22px; width: 0; height: 0; border: 6px solid transparent; border-left: 8px solid #2e7d32; border-right: 0; pointer-events: none; }
+.st-cv-tile.st-ran-ok .st-cv-name { box-shadow: 0 2px 0 rgba(46, 125, 50, 0.45); }
+.st-cv-tile.st-ran-error .st-cv-name { box-shadow: 0 2px 0 rgba(211, 47, 47, 0.6); }
+.st-cv-box.st-ran-ok { border-bottom: 2px solid rgba(46, 125, 50, 0.45); }
+.st-cv-box.st-ran-error { border-bottom: 2px solid rgba(211, 47, 47, 0.6); }
+.st-cv-ok, .st-cv-bad { position: absolute; right: 2px; bottom: 2px; width: 12px; height: 12px; border-radius: 50%; color: #fff; font-size: 9px; line-height: 12px; text-align: center; font-weight: 700; pointer-events: none; }
+.st-cv-ok { background: #2e7d32; }
+.st-cv-ok::before { content: '¹3'; }
+.st-cv-bad { background: #d32f2f; }
+.st-cv-bad::before { content: ' D7'; font-size: 11px; }

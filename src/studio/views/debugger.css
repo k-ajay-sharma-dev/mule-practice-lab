@@ -1,0 +1,27 @@
+.st-dbg { display: flex; flex-direction: column; height: 100%; min-height: 0; font-size: 12px; color: var(--st-text); }
+.st-dbg-bar { display: flex; align-items: center; gap: 2px; padding: 2px 6px; background: var(--st-bar); border-bottom: 1px solid var(--st-border); }
+.st-dbg-where { margin-left: 10px; color: var(--st-muted); }
+.st-dbg-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr 220px; }
+.st-dbg-pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--st-border); background: var(--st-panel); }
+.st-dbg-pane:last-child { border-right: 0; }
+.st-dbg-title { display: flex; justify-content: space-between; align-items: center; padding: 2px 8px; background: var(--st-bar); border-bottom: 1px solid var(--st-border); font-weight: 600; }
+.st-dbg-scroll { flex: 1; min-height: 0; overflow: auto; }
+.st-dbg-row { display: flex; align-items: baseline; gap: 6px; padding: 1px 4px; white-space: nowrap; }
+.st-dbg-row:hover { background: var(--st-select); }
+.st-dbg-tri { width: 12px; cursor: pointer; color: var(--st-muted); text-align: center; flex: none; }
+.st-dbg-key { font-weight: 600; }
+.st-dbg-type { color: var(--st-muted); }
+.st-dbg-val { font-family: var(--st-mono); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.st-dbg-eval { display: flex; gap: 6px; padding: 6px 8px; }
+.st-dbg-input { flex: 1; min-width: 0; font: 12px var(--st-mono); padding: 2px 4px; border: 1px solid var(--st-border); background: var(--st-panel); color: var(--st-text); }
+.st-dbg-btn { font: 12px var(--st-font); padding: 2px 10px; border: 1px solid var(--st-border); border-radius: 3px; background: var(--st-bar); color: var(--st-text); cursor: pointer; }
+.st-dbg-btn:disabled { opacity: 0.4; cursor: default; }
+.st-dbg-out { margin: 0; padding: 4px 8px; font: 12px var(--st-mono); white-space: pre-wrap; word-break: break-word; }
+.st-dbg-err { color: #d32f2f; }
+.st-dbg-link { font-weight: 400; color: #2f7fd1; cursor: pointer; text-decoration: none; }
+.st-dbg-link:hover { text-decoration: underline; }
+.st-dbg-bp { display: flex; align-items: center; gap: 6px; padding: 1px 8px; }
+.st-dbg-bpname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-dbg-dot { width: 9px; height: 9px; border-radius: 50%; background: #d32f2f; flex: none; }
+.st-dbg-bps-idle { padding: 4px 0; border-top: 1px solid var(--st-border); }
+.st-dbg-bps-idle .st-dbg-link { display: inline-block; padding: 2px 8px; }

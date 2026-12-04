@@ -1,5 +1,5 @@
 // The pieces of the Message Flow canvas: drop spots, component circles, scopes, routers, flow boxes.
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { COMPONENTS } from '../../flow/catalog.js'
 import { ComponentIcon } from '../icons/StudioIcons.jsx'
 
@@ -58,12 +58,24 @@ export function Steps({ ownerKey, list, flow, empty = 'Drop components here' }) 
   )
 }
 
+// Scroll the component of the current debugger stop into view.
+function useStopScroll(ref, current) {
+  useEffect(() => {
+    if (current) ref.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [ref, current])
+}
+
 function Tile({ node, flow }) {
   const c = useContext(CanvasCtx)
   const selected = c.selected === node.id
+  const current = c.stopId === node.id
+  const mark = c.marks?.[node.id]
+  const ref = useRef(null)
+  useStopScroll(ref, current)
   return (
     <div
-      className={`st-cv-tile${selected ? ' st-sel' : ''}`}
+      ref={ref}
+      className={`st-cv-tile${selected ? ' st-sel' : ''}${current ? ' st-stop' : ''}${mark ? ` st-ran-${mark}` : ''}`}
       draggable
       onDragStart={(e) => {
         e.dataTransfer.setData(MOVE_DRAG, node.id)
@@ -78,7 +90,11 @@ function Tile({ node, flow }) {
     >
       <span className="st-cv-icon">
         <ComponentIcon type={node.type} size={56} />
+        {c.breakpoints?.[node.id] && <span className="st-cv-bp" title="Breakpoint" />}
+        {mark === 'ok' && <span className="st-cv-ok" title="Ran" />}
+        {mark === 'error' && <span className="st-cv-bad" title="Failed" />}
       </span>
+      {current && <span className="st-cv-arrow" />}
       <span className="st-cv-name">{labelOf(node)}</span>
     </div>
   )
@@ -92,9 +108,14 @@ const routeTitle = (node, route, i) => {
 function Box({ node, flow, title, children }) {
   const c = useContext(CanvasCtx)
   const selected = c.selected === node.id
+  const current = c.stopId === node.id
+  const mark = c.marks?.[node.id]
+  const ref = useRef(null)
+  useStopScroll(ref, current)
   return (
     <div
-      className={`st-cv-box st-kind-${COMPONENTS[node.type]?.kind}${selected ? ' st-sel' : ''}`}
+      ref={ref}
+      className={`st-cv-box st-kind-${COMPONENTS[node.type]?.kind}${selected ? ' st-sel' : ''}${current ? ' st-stop' : ''}${mark ? ` st-ran-${mark}` : ''}`}
       onClick={(e) => {
         e.stopPropagation()
         c.select(node.id, flow.id)
@@ -107,7 +128,11 @@ function Box({ node, flow, title, children }) {
         e.dataTransfer.effectAllowed = 'move'
       }}
     >
-      <div className="st-cv-box-title">{title}</div>
+      <div className="st-cv-box-title">
+        {c.breakpoints?.[node.id] && <span className="st-cv-bp st-inline" title="Breakpoint" />}
+        {title}
+      </div>
+      {current && <span className="st-cv-arrow" />}
       {children}
     </div>
   )

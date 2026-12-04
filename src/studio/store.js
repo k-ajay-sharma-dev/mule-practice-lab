@@ -16,6 +16,7 @@ import { createContext, createElement, useCallback, useContext, useMemo, useRedu
 import { fromXml } from '../flow/import.js'
 import { toXml } from '../flow/xml.js'
 import { sampleProject } from './sample.js'
+import { consoleLine, execute, logsUpTo, nextBreak, nextStop, projectDesign, scenarioOf } from './run.js'
 
 export const PALETTE_DRAG = 'application/x-mule-component'
 export const FILE_ROOTS = ['src/main/mule', 'src/main/resources', 'src/test/munit', 'src/test/resources']
@@ -37,6 +38,10 @@ const initial = () => {
     explorer: true,
     consoleLines: [{ id: 1, level: 'INFO', text: 'Anypoint Studio 7.19 is ready.' }],
     running: false,
+    runMode: null, // 'run' | 'debug' | null: how the application was started
+    breakpoints: {}, // component id -> true
+    session: null, // a debugger session paused at a breakpoint: { result, index, trigger, flow, logged }
+    lastResponse: null, // the last request sent from the Test Client: { trigger, result, at }
     dirty: {}, // path -> true when changed since the last save
     saved: {}, // path -> the text at the last save
   }
@@ -90,7 +95,19 @@ function reducer(s, a) {
     case 'toggle':
       return { ...s, [a.key]: !s[a.key] }
     case 'running':
-      return { ...s, running: a.value }
+      return { ...s, running: a.value, runMode: a.value ? (a.mode ?? s.runMode ?? 'run') : null, session: a.value ? s.session : null }
+    case 'breakpoint': {
+      const breakpoints = { ...s.breakpoints }
+      if (breakpoints[a.id]) delete breakpoints[a.id]
+      else breakpoints[a.id] = true
+      return { ...s, breakpoints }
+    }
+    case 'clearBreakpoints':
+      return { ...s, breakpoints: {} }
+    case 'session':
+      return { ...s, session: a.session }
+    case 'response':
+      return { ...s, lastResponse: a.response }
     case 'log':
       return { ...s, consoleLines: [...s.consoleLines, { id: ++lineId, level: a.level, text: a.text }].slice(-500) }
     case 'clearConsole':
@@ -129,8 +146,71 @@ export function StudioProvider({ children }) {
     return result
   }, [])
 
+  // ---- run and debug (see run.js) ----
+  const logged = useRef(0)
+  const flushLogs = useCallback((result, upTo) => {
+    const lines = logsUpTo(result, upTo)
+    for (let i = logged.current; i < lines.length; i++) dispatch({ type: 'log', level: lines[i].level, text: consoleLine(lines[i], i) })
+    logged.current = Math.max(logged.current, lines.length)
+  }, [])
+  const finish = useCallback((result, trigger) => {
+    flushLogs(result, -1)
+    const r = result.response
+    if (result.limit) dispatch({ type: 'log', level: 'WARN', text: result.limit })
+    else if (result.error && !r) dispatch({ type: 'log', level: 'ERROR', text: `The flow ended with ${result.error.type}: ${result.error.description}` })
+    dispatch({ type: 'response', response: { trigger, result, at: Date.now() } })
+    dispatch({ type: 'session', session: null })
+  }, [flushLogs])
+  // send one request, message, file or tick to the running application
+  const send = useCallback((trigger) => {
+    const s = stateRef.current
+    if (!s.running) return { error: 'The application is not running. Use Run > Run As > Mule Application.' }
+    const design = projectDesign(s.project.files, designOf)
+    const result = execute(design, scenarioOf(s.project.files), trigger)
+    logged.current = 0
+    if (s.runMode === 'debug') {
+      const at = nextBreak(result, s.breakpoints, 0)
+      if (at >= 0) {
+        flushLogs(result, at - 1)
+        dispatch({ type: 'log', level: 'INFO', text: `Debugger stopped at a breakpoint in flow ${result.trace[at].flow}` })
+        dispatch({ type: 'perspective', value: 'debug' })
+        dispatch({ type: 'bottom', value: 'debugger' })
+        dispatch({ type: 'select', id: result.trace[at].id, flowId: null })
+        dispatch({ type: 'session', session: { result, index: at, trigger } })
+        return { paused: true }
+      }
+    }
+    finish(result, trigger)
+    return { result }
+  }, [designOf, finish, flushLogs])
+  const moveTo = useCallback((to) => {
+    const sess = stateRef.current.session
+    if (!sess) return
+    if (to < 0) return finish(sess.result, sess.trigger)
+    flushLogs(sess.result, to - 1)
+    dispatch({ type: 'select', id: sess.result.trace[to].id, flowId: null })
+    dispatch({ type: 'session', session: { ...sess, index: to } })
+  }, [finish, flushLogs])
+  const debugResume = useCallback(() => {
+    const sess = stateRef.current.session
+    if (sess) moveTo(nextBreak(sess.result, stateRef.current.breakpoints, sess.index + 1))
+  }, [moveTo])
+  const debugStep = useCallback(() => {
+    const sess = stateRef.current.session
+    if (sess) moveTo(nextStop(sess.result, sess.index))
+  }, [moveTo])
+  const debugStop = useCallback(() => {
+    if (!stateRef.current.session) return
+    dispatch({ type: 'log', level: 'INFO', text: 'Debug session terminated. The request was abandoned.' })
+    dispatch({ type: 'session', session: null })
+  }, [])
+
   const api = useMemo(
     () => ({
+      send,
+      debugResume,
+      debugStep,
+      debugStop,
       openFile: (path) => dispatch({ type: 'open', path }),
       closeTab: (path) => dispatch({ type: 'close', path }),
       activate: (path) => dispatch({ type: 'activate', path }),
@@ -146,13 +226,15 @@ export function StudioProvider({ children }) {
       setBottom: (value) => dispatch({ type: 'bottom', value }),
       setTheme: (value) => dispatch({ type: 'theme', value }),
       toggle: (key) => dispatch({ type: 'toggle', key }),
-      setRunning: (value) => dispatch({ type: 'running', value }),
+      setRunning: (value, mode) => dispatch({ type: 'running', value, mode }),
+      toggleBreakpoint: (id) => dispatch({ type: 'breakpoint', id }),
+      clearBreakpoints: () => dispatch({ type: 'clearBreakpoints' }),
       log: (level, text) => dispatch({ type: 'log', level, text }),
       clearConsole: () => dispatch({ type: 'clearConsole' }),
       loadProject: (project) => dispatch({ type: 'project', project }),
       designOf,
     }),
-    [designOf],
+    [designOf, send, debugResume, debugStep, debugStop],
   )
   const value = useMemo(() => ({ state, ...api }), [state, api])
   return createElement(Ctx.Provider, { value }, children)
