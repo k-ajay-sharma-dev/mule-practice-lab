@@ -1,8 +1,9 @@
 // The Transform Message editor of Studio, as the real one is laid out: the Input tree on the left, the DataWeave code
 // (line numbers, colours) in the middle with its Output toolbar, and a Preview of what the script gives on a sample payload.
 // The script is the component's `script`; the sample payload only lives here, as the "Context" of the real editor does.
-import { useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { evalScript, render } from '../../sim/dw/index.js'
+import { mappingsOf } from './transform-map.js'
 import { tokenize } from '../../editor/highlight.js'
 import { useStudio } from '../store.js'
 
@@ -109,15 +110,46 @@ export default function TransformEditor({ item, onPatch }) {
   }, [sample])
   const rows = useMemo(() => (parsed.value ? rowsOf(parsed.value, 'payload', 1, open) : []), [parsed, open])
   const result = useMemo(() => {
-    if (!preview) return null
     if (parsed.error) return { error: `The sample payload is not JSON: ${parsed.error}` }
     try {
       const r = evalScript(script, { payload: parsed.value, attributes: {}, vars: {}, properties: {}, flowName: 'flow' })
-      return { text: render(r.value, r.mime), mime: r.mime }
+      return { text: render(r.value, r.mime), mime: r.mime, value: r.value }
     } catch (e) {
       return { error: String(e.message ?? e) }
     }
-  }, [preview, script, parsed])
+  }, [script, parsed])
+
+  // The Output tree (what the script gives) and the lines from the Input fields to the Output fields they feed
+  const [map, setMap] = useState(() => window.innerWidth >= 1300)
+  const outRows = useMemo(() => (result?.value && typeof result.value === 'object' ? rowsOf(result.value, 'out', 1, open) : []), [result, open])
+  const links = useMemo(() => mappingsOf(script), [script])
+  const mapRef = useRef(null)
+  const els = useRef({})
+  const [wires, setWires] = useState({ h: 0, lines: [] })
+  useLayoutEffect(() => {
+    const box = mapRef.current
+    if (!map || side !== 'Input' || !box) return
+    // a field that is not drawn (folded, or not there) is reached by its nearest parent that is
+    const find = (prefix, path) => {
+      let p = path
+      while (p) {
+        const el = els.current[`${prefix}:${p}`]
+        if (el) return el
+        const cut = Math.max(p.lastIndexOf('.'), p.lastIndexOf('['))
+        if (cut < 0) return null
+        p = p.slice(0, cut)
+      }
+      return null
+    }
+    const mid = (el) => el.offsetTop + el.offsetHeight / 2
+    const lines = []
+    for (const l of links) {
+      const a = find('in', l.from)
+      const b = find('out', `out.${l.to}`)
+      if (a && b) lines.push({ key: `${l.from}>${l.to}`, y1: mid(a), y2: mid(b) })
+    }
+    setWires({ h: box.scrollHeight, lines })
+  }, [map, side, links, rows, outRows, open, result])
 
   const change = (value, at) => {
     caret.current = at
@@ -142,7 +174,7 @@ export default function TransformEditor({ item, onPatch }) {
   const target = cfg.target ?? 'payload'
 
   return (
-    <div className="st-tm">
+    <div className="st-tm" data-map={map}>
       <div className="st-tm-side">
         <div className="st-tm-sidetabs" role="tablist">
           {['Input', 'Context'].map((t) => (
@@ -151,25 +183,59 @@ export default function TransformEditor({ item, onPatch }) {
         </div>
         {side === 'Input' ? (
           <div className="st-tm-tree" role="tree">
-            <div className="st-tm-row st-tm-top" onDoubleClick={() => insert('payload')} title="Double-click to use it in the script">
-              <b>Payload</b> <i>: {parsed.value ? typeOf(parsed.value) : 'Any'}</i>
-            </div>
-            {rows.map((r) => (
-              <div
-                key={r.path}
-                role="treeitem"
-                className="st-tm-row"
-                style={{ paddingLeft: 8 + r.depth * 14 }}
-                onClick={() => r.branch && setOpen({ ...open, [r.path]: open[r.path] === false })}
-                onDoubleClick={() => insert(r.path)}
-                title={`Double-click to use ${r.path} in the script`}
-              >
-                <span className="st-tm-tri">{r.branch ? (open[r.path] === false ? '▸' : '▾') : ''}</span>
-                {r.label} <i>: {r.type}</i>
+            <div className="st-tm-map" ref={mapRef}>
+              <div className="st-tm-col">
+                <div ref={(el) => (els.current['in:payload'] = el)} className="st-tm-row st-tm-top" onDoubleClick={() => insert('payload')} title="Double-click to use it in the script">
+                  <b>Payload</b> <i>: {parsed.value ? typeOf(parsed.value) : 'Any'}</i>
+                </div>
+                {rows.map((r) => (
+                  <div
+                    key={r.path}
+                    ref={(el) => (els.current[`in:${r.path}`] = el)}
+                    role="treeitem"
+                    className="st-tm-row"
+                    style={{ paddingLeft: 8 + r.depth * 14 }}
+                    onClick={() => r.branch && setOpen({ ...open, [r.path]: open[r.path] === false })}
+                    onDoubleClick={() => insert(r.path)}
+                    title={`Double-click to use ${r.path} in the script`}
+                  >
+                    <span className="st-tm-tri">{r.branch ? (open[r.path] === false ? '▸' : '▾') : ''}</span>
+                    {r.label} <i>: {r.type}</i>
+                  </div>
+                ))}
+                <div className="st-tm-row st-tm-top">Variables</div>
+                <div className="st-tm-row st-tm-top">Attributes <i>: Object</i></div>
               </div>
-            ))}
-            <div className="st-tm-row st-tm-top">Variables</div>
-            <div className="st-tm-row st-tm-top">Attributes <i>: Object</i></div>
+              {map && (
+                <>
+                  <svg className="st-tm-wires" width="56" height={wires.h} aria-label="Mapping lines" role="img">
+                    {wires.lines.map((l) => (
+                      <g key={l.key}>
+                        <path d={`M0 ${l.y1} C28 ${l.y1} 28 ${l.y2} 56 ${l.y2}`} fill="none" stroke="#4aa3df" strokeWidth="1.2" opacity="0.8" />
+                        <circle cx="2" cy={l.y1} r="3" fill="#2f9ad8" />
+                        <circle cx="54" cy={l.y2} r="3" fill="#2f9ad8" />
+                      </g>
+                    ))}
+                  </svg>
+                  <div className="st-tm-col" aria-label="Output">
+                    <div ref={(el) => (els.current['out:out'] = el)} className="st-tm-row st-tm-top"><b>Output</b> <i>: {result?.value ? typeOf(result.value) : 'Any'}</i></div>
+                    {outRows.map((r) => (
+                      <div
+                        key={r.path}
+                        ref={(el) => (els.current[`out:${r.path}`] = el)}
+                        role="treeitem"
+                        className="st-tm-row"
+                        style={{ paddingLeft: 8 + r.depth * 14 }}
+                        onClick={() => r.branch && setOpen({ ...open, [r.path]: open[r.path] === false })}
+                      >
+                        <span className="st-tm-tri">{r.branch ? (open[r.path] === false ? '▸' : '▾') : ''}</span>
+                        {r.label} <i>: {r.type}</i>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         ) : (
           <div className="st-tm-ctx">
@@ -196,6 +262,9 @@ export default function TransformEditor({ item, onPatch }) {
             ))}
           </select>
           <span className="st-tm-grow" />
+          <button type="button" className="st-tm-prev" data-on={map} aria-pressed={map} title="Show the Output tree and the lines from the Input to it" onClick={() => { setSide('Input'); setMap(!map) }}>
+            Mapping
+          </button>
           <button type="button" className="st-tm-prev" data-on={preview} aria-pressed={preview} onClick={() => setPreview(!preview)}>
             Preview
           </button>

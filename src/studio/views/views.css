@@ -135,3 +135,9 @@
 .st-tm-outhead { padding: 3px 8px; background: var(--st-bar); border-bottom: 1px solid var(--st-border); font-weight: 600; }
 .st-tm-outhead i { font-weight: 400; color: var(--st-muted); margin-left: 6px; }
 .st-tm-out pre { flex: 1; margin: 0; padding: 4px 8px; overflow: auto; font: 12px/18px var(--st-mono); color: var(--st-text); white-space: pre-wrap; }
+
+.st-tm[data-map='true'] { grid-template-columns: minmax(300px, 46%) minmax(0, 1fr); }
+.st-tm-map { position: relative; display: flex; min-width: 0; }
+.st-tm-map > .st-tm-col { flex: 1; min-width: 0; }
+.st-tm-wires { flex: none; display: block; }
+.st-tm-top b { font-weight: 600; }
