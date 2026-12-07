@@ -286,14 +286,19 @@ export function StudioProvider({ children, start = null, host = null }) {
       setFile: (path, text) => dispatch({ type: 'file', path, text, at: Date.now() }),
       // The design that wrote the text is kept for that text, so the components keep their ids (the selection stays on the
       // component being edited). A text typed in the XML editor is read again, and its components get new ids.
-      setDesign: (path, design) => {
+      setDesign: (path, design, base) => {
         // the file keeps its global elements (configs, the global error handler): the canvas knows flows only
-        const before = stateRef.current.project.files[path]
+        const before = base ?? stateRef.current.project.files[path]
         const text = keepGlobals(toXml(design, { comment: false }), before)
         const old = cache.current.get(path)?.result?.design
         const { sharedHandlers: _onCanvas, ...rest } = design
         const kept = { ...rest, ...(old?.defaultHandler && { defaultHandler: old.defaultHandler }) }
         cache.current.set(path, { text, result: { design: kept, error: null } })
+        dispatch({ type: 'file', path, text, at: Date.now() })
+      },
+      // a change to the global elements only: the design stays as it is, so the selected component stays selected
+      setGlobals: (path, text, design) => {
+        cache.current.set(path, { text, result: { design, error: null } })
         dispatch({ type: 'file', path, text, at: Date.now() })
       },
       undo: () => dispatch({ type: 'undo' }),

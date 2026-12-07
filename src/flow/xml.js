@@ -166,8 +166,18 @@ function named(xml, n) {
   return head.slice(0, -close.length) + ' doc:name="' + esc(name) + '"' + close + xml.slice(head.length)
 }
 
+// the Connector configuration chosen in the Properties view replaces the usual name
+const referring = (xml, n) => (n.config?.configRef ? xml.replace(/ config-ref="[^"]*"/, () => ' config-ref="' + esc(n.config.configRef) + '"') : xml)
+
+// the element and the connector configuration a component points to when none is chosen, or null
+export function configOf(n) {
+  const head = elementXml(n, 0).split('\n')[0]
+  const found = / config-ref="([^"]*)"/.exec(head)
+  return found ? { element: /<([\w:.-]+)/.exec(head)[1], ref: found[1] } : null
+}
+
 export function nodeXml(n, d) {
-  const xml = named(elementXml(n, d), n)
+  const xml = referring(named(elementXml(n, d), n), n)
   const strategy = n.config?.streamingStrategy
   const field = COMPONENTS[n.type]?.fields?.find((f) => f.key === 'streamingStrategy')
   if (!field || !strategy || strategy === field.default) return xml

@@ -371,6 +371,50 @@ export const GLOBAL_TYPES = [
   }),
 ]
 
+// the connectors that had no form: the element, its connection child and the settings of the connection
+const more = (id, label, module, connection, keys, name) => {
+  const prefix = id.split(':')[0]
+  return connectionType({
+    id,
+    label,
+    path: ['Connector Configuration', module],
+    element: id,
+    connection: `${prefix}:${connection}`,
+    ns: prefix,
+    con: keys.map((k) => k[0]),
+    test: (v) => String(v[keys[0][0]] ?? '').trim(),
+    fields: [nameField(name), ...keys.map(([key, text, def = '', secret], i) => ({ key, label: text, def, secret, required: i === 0 }))],
+  })
+}
+const login = (host, port) => [['host', 'Host', host], ['port', 'Port', port], ['username', 'Username'], ['password', 'Password', '', true]]
+
+GLOBAL_TYPES.push(
+  more('ftp:config', 'FTP Config', 'FTP', 'connection', login('localhost', '21'), 'FTP_Config'),
+  more('email:pop3-config', 'POP3', 'Email', 'pop3-connection', login('pop3.brightmart.test', '995'), 'Email_POP3'),
+  more('s3:config', 'Amazon S3 Configuration', 'Amazon S3', 'connection', [['accessKey', 'Access key'], ['secretKey', 'Secret key', '', true], ['region', 'Region', 'us-east-1']], 'Amazon_S3_Configuration'),
+  more('sqs:config', 'Amazon SQS Configuration', 'Amazon SQS', 'basic-connection', [['accessKey', 'Access key'], ['secretKey', 'Secret key', '', true], ['region', 'Region', 'us-east-1']], 'Amazon_SQS_Configuration'),
+  simple({ id: 'xml-module:config', label: 'XML Config', path: ['Connector Configuration', 'XML'], element: 'xml-module:config', fields: [nameField('XML_Config')] }),
+  more('azure-storage:config','Azure Blob Storage Config', 'Azure Blob Storage', 'shared-key-connection', [['accountName', 'Account name'], ['accountKey', 'Account key', '', true]], 'Azure_Blob_Storage_Config'),
+  more('sap:sap-config', 'SAP Config', 'SAP', 'simple-connection-provider-connection', [['applicationServerHost', 'Application server host'], ['username', 'Username'], ['password', 'Password', '', true], ['client', 'Client', '100']], 'SAP_Config'),
+  more('workday:config', 'Workday Config', 'Workday', 'basic-authentication-connection', [['hostName', 'Host name'], ['tenantName', 'Tenant'], ['username', 'Username'], ['password', 'Password', '', true]], 'Workday_Config'),
+  more('wsc:config', 'Web Service Consumer Config', 'Web Service Consumer', 'connection', [['wsdlLocation', 'WSDL location'], ['service', 'Service'], ['port', 'Port']], 'Web_Service_Consumer_Config'),
+)
+
+// the global type that configures an element of a flow, such as db:select or email:send
+export function typeForElement(element) {
+  const [prefix, op = ''] = String(element).split(':')
+  const id = {
+    http: op === 'listener' ? 'http:listener-config' : 'http:request-config',
+    db: 'db:config',
+    salesforce: 'salesforce:sfdc-config',
+    kafka: /publish|producer/.test(op) ? 'kafka:producer-config' : 'kafka:consumer-config',
+    email: /send/.test(op) ? 'email:smtp-config' : /pop3/.test(op) ? 'email:pop3-config' : 'email:imap-config',
+    sap: 'sap:sap-config',
+    apikit: 'apikit:config',
+  }[prefix] ?? `${prefix}:config`
+  return GLOBAL_TYPES.find((g) => g.id === id) ?? null
+}
+
 export const typeOfElement = (el) => GLOBAL_TYPES.find((t) => t.element === el?.name) ?? null
 export const prefixOf = (element) => (element.includes(':') ? element.split(':')[0] : null)
 export const defaultsOf = (type) => Object.fromEntries(type.fields.map((f) => [f.key, f.def ?? (f.options ? f.options[0] : '')]))

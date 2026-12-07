@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { COMPONENTS } from '../../flow/catalog.js'
 import { findItem, updateConfig } from '../../flow/model.js'
+import { configOf } from '../../flow/xml.js'
 import { useStudio } from '../store.js'
 import { ComponentIcon } from '../icons/StudioIcons.jsx'
 import { isRequired } from './ProblemsView.jsx'
 import { globalsOf, insertGlobal, replaceGlobal } from '../editor/xml-tools.js'
 import { FormDialog } from '../editor/GlobalDialogs.jsx'
-import { GLOBAL_TYPES, prefixOf, typeOfElement } from '../editor/global-types.js'
+import { prefixOf, typeForElement } from '../editor/global-types.js'
 import TransformEditor from './TransformEditor.jsx'
 
 const HEAVY = ['connectors', 'database', 'files', 'messaging', 'enterprise', 'modules']
@@ -203,45 +204,33 @@ function ParamsTable({ field, value, onChange }) {
   return <KvTable title="Input Parameters" nameLabel="Name" valueLabel="Value" rows={rows} onChange={change} />
 }
 
-// The global type that configures a component, from the type of the component
-function globalTypeFor(itemType) {
-  const t = String(itemType)
-  const pre = t.split('-')[0]
-  const id = {
-    http: t === 'http-listener' ? 'http:listener-config' : 'http:request-config',
-    db: 'db:config',
-    sftp: 'sftp:config',
-    file: 'file:config',
-    jms: 'jms:config',
-    vm: 'vm:config',
-    salesforce: 'salesforce:sfdc-config',
-    kafka: /publish|producer/.test(t) ? 'kafka:producer-config' : 'kafka:consumer-config',
-    email: /send|smtp/.test(t) ? 'email:smtp-config' : 'email:imap-config',
-  }[pre]
-  if (pre === 'anypoint' || /^anypoint/.test(t)) return GLOBAL_TYPES.find((g) => g.id === 'anypoint-mq:config') ?? null
-  return GLOBAL_TYPES.find((g) => g.id === id) ?? null
-}
-
 // The Connector configuration of a connector component: the global elements of the file of its type, + opens the Create
 // dialog of that type and the pencil opens the form of the chosen one, both right here
-function ConnectorConfig({ type, cfg, onPatch }) {
-  const { state, setFile, log } = useStudio()
+function ConnectorConfig({ item, onPatch }) {
+  const { state, designOf, setGlobals, log } = useStudio()
+  const cfg = item.config ?? {}
   const text = state.project.files[state.active] ?? ''
-  const gtype = globalTypeFor(type)
+  const { element, ref } = configOf(item)
+  const gtype = typeForElement(element)
   const rows = globalsOf(text)
-  const word = String(type).split(/[-_]/)[0].toLowerCase()
-  const mine = rows.filter((g) => g.key && (gtype ? typeOfElement(g.el)?.id === gtype.id || g.el?.name === gtype.element : (g.el?.name ?? '').toLowerCase().includes(word)))
-  const pick = cfg.configRef && rows.some((g) => g.key === cfg.configRef) ? cfg.configRef : (mine[0]?.key ?? '')
+  // the configuration can be in any Mule file of the project, such as global.xml
+  const everywhere = Object.entries(state.project.files)
+    .filter(([path]) => /^src\/main\/mule\/.+\.xml$/.test(path))
+    .flatMap(([, content]) => globalsOf(content))
+  const mine = [...new Set(everywhere.filter((g) => g.key && gtype && g.el?.name === gtype.element).map((g) => g.key))]
+  const wanted = cfg.configRef || ref
+  const pick = mine.includes(wanted) ? wanted : ''
   const [dialog, setDialog] = useState(null)
   const prefixes = gtype ? [prefixOf(gtype.element)].filter(Boolean) : []
   const idx = rows.findIndex((g) => g.key === pick)
   const submit = (d, values) => {
     try {
       const xml = gtype.build(values)
-      if (d.edit) setFile(state.active, replaceGlobal(text, idx, xml, prefixes))
-      else setFile(state.active, insertGlobal(text, xml, prefixes))
+      const written = d.edit ? replaceGlobal(text, idx, xml, prefixes) : insertGlobal(text, xml, prefixes)
+      setGlobals(state.active, written, designOf(state.active).design)
       log('INFO', `${d.edit ? 'Updated' : 'Created'} global element ${gtype.element} "${values.name}" in ${state.active}.`)
-      onPatch({ configRef: values.name })
+      // the XML already has the usual name; another one is written on the component
+      if (values.name !== wanted) onPatch({ configRef: values.name }, written)
       setDialog(null)
     } catch (e) {
       log('ERROR', e.message)
@@ -257,8 +246,8 @@ function ConnectorConfig({ type, cfg, onPatch }) {
             <span className="st-pp-sel">
               <select id="st-f-conn" value={pick} onChange={(e) => onPatch({ configRef: e.target.value })}>
                 <option value="">{mine.length ? 'Select a configuration' : 'No configuration yet'}</option>
-                {mine.map((g) => (
-                  <option key={g.key} value={g.key}>{g.key}</option>
+                {mine.map((key) => (
+                  <option key={key} value={key}>{key}</option>
                 ))}
               </select>
               <span className="st-chev" aria-hidden="true">
@@ -266,15 +255,15 @@ function ConnectorConfig({ type, cfg, onPatch }) {
               </span>
             </span>
             <button type="button" className="st-pp-ico" title="Create a global configuration" aria-label="Add configuration" disabled={!gtype} onClick={() => setDialog({ edit: false })}>+</button>
-            <button type="button" className="st-pp-ico" title="Edit the configuration" aria-label="Edit configuration" disabled={!pick || !gtype || !typeOfElement(rows[idx]?.el)} onClick={() => setDialog({ edit: true })}>✎</button>
+            <button type="button" className="st-pp-ico" title="Edit the configuration" aria-label="Edit configuration" disabled={idx < 0 || !gtype} onClick={() => setDialog({ edit: true })}>✎</button>
           </div>
-          {!pick && <div className="st-pp-help">The flow uses a connector configuration. Click + to create one in this file.</div>}
+          {!pick && <div className="st-pp-help">The global element "{wanted}" does not exist yet. Click + to create it.</div>}
         </div>
       </div>
       {dialog && gtype && (
         <FormDialog
           type={gtype}
-          initial={dialog.edit ? gtype.read(rows[idx].el) : null}
+          initial={dialog.edit ? gtype.read(rows[idx].el) : mine.includes(wanted) ? null : { name: wanted }}
           names={rows.filter((_, i) => !(dialog.edit && i === idx)).map((g) => g.key)}
           onClose={() => setDialog(null)}
           onOk={(v) => submit(dialog, v)}
@@ -459,7 +448,7 @@ function Editor({ item, def, isFlow, onPatch }) {
                 <input value="started" disabled readOnly />
               </div>
             )}
-            {!isFlow && (HEAVY.includes(def?.group) || /^http/.test(item.type)) && <ConnectorConfig type={item.type} cfg={cfg} onPatch={onPatch} />}
+            {!isFlow && def?.kind !== 'route' && configOf(item) && <ConnectorConfig item={item} onPatch={onPatch} />}
             {!isFlow && general.length > 0 && (
               <>
                 <div className="st-pp-group">{group}</div>
@@ -505,7 +494,7 @@ export default function PropertiesView() {
       </div>
     )
   const { design, item, isFlow, def } = sel
-  const patch = (p) => setDesign(state.active, updateConfig(design, item.id, p))
+  const patch = (p, base) => setDesign(state.active, updateConfig(design, item.id, p), base)
   if (!isFlow && item.type === 'transform') return <TransformEditor key={item.id} item={item} onPatch={patch} />
   return <Editor key={item.id} item={item} def={def} isFlow={isFlow} onPatch={patch} />
 }

@@ -1,6 +1,6 @@
 import { COMPONENTS } from './catalog.js'
 import { createFlow, createNode, createRoute } from './model.js'
-import { nodeXml, VALIDATION_DOC_NAME } from './xml.js'
+import { configOf, nodeXml, VALIDATION_DOC_NAME } from './xml.js'
 import { parseXml } from './xml-parse.js'
 
 // Turns Mule configuration XML, such as a Studio Configuration XML tab, into a design.
@@ -255,6 +255,11 @@ function nodesFrom(element, ctx) {
   const name = element.attrs['doc:name']
   if (name && name !== VALIDATION_DOC_NAME) {
     for (const n of nodes) if (name !== COMPONENTS[n.type].label) n.config.displayName = name
+  }
+  // a configuration with a name of its own stays referred to by that name
+  const ref = element.attrs['config-ref']
+  if (ref && element.name !== 'apikit:router') {
+    for (const n of nodes) if (configOf(n) && configOf(n).ref !== ref) n.config.configRef = ref
   }
   return nodes
 }
