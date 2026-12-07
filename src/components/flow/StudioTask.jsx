@@ -38,7 +38,7 @@ export default function StudioTask({ problem, checks, shown, passed, graded, sol
                 {checks.map((c, i) => {
                   const r = shown?.[i]
                   return (
-                    <li key={i} style={{ listStyle: 'none', color: r?.pass ? '#2e7d32' : r && graded ? '#c62828' : 'inherit' }}>
+                    <li key={i} style={{ listStyle: 'none', color: r?.pass ? 'var(--st-ok, var(--green, #2e7d32))' : r && graded ? 'var(--st-error, #c62828)' : 'inherit' }}>
                       {r?.pass ? '✔' : r && graded ? '✗' : '○'} {c.label}
                       {hintFor && graded && r && !r.pass && <div className="muted small">{hintFor(i)}</div>}
                     </li>

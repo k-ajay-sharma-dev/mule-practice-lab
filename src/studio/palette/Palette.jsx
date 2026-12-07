@@ -113,6 +113,8 @@ export default function Palette({ wide = false }) {
       onDragStart={(e) => {
         e.dataTransfer.setData(PALETTE_DRAG, item.type)
         e.dataTransfer.effectAllowed = 'copy'
+        const icon = e.currentTarget.querySelector('.st-icon')
+        if (icon) e.dataTransfer.setDragImage(icon, 8, 8)
       }}
     >
       <ComponentIcon type={item.type} size={16} />

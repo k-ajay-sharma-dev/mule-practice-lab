@@ -6,7 +6,7 @@ export function TaskIcon({ size = 16 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
       <rect x="2" y="2" width="12" height="12" rx="2" fill="none" stroke="#2f7fd1" strokeWidth="1.300" />
-      <path d="m4.800 8 2 2 4-4.200" fill="none" stroke="#2e7d32" strokeWidth="1.600" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="m4.800 8 2 2 4-4.200" fill="none" stroke="var(--st-ok, #2e7d32)" strokeWidth="1.600" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }

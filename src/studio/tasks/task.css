@@ -46,5 +46,5 @@
 .tk-list li { display: flex; gap: 6px; align-items: flex-start; padding: 2px 0; }
 .tk-mark { flex: none; margin-top: 2px; }
 .tk-line { display: flex; flex-direction: column; min-width: 0; }
-.tk-list li[data-state='fail'] .tk-label { color: #d32f2f; }
+.tk-list li[data-state='fail'] .tk-label { color: var(--st-error); }
 .tk-hint { color: var(--st-muted); font-size: 11px; }

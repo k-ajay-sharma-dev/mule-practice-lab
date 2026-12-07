@@ -12,7 +12,7 @@
 .st-tk-row { display: flex; align-items: center; gap: 8px; padding: 3px 8px; border-bottom: 1px solid var(--st-bar); cursor: default; user-select: none; }
 .st-tk-row.is-sel { background: var(--st-select); color: var(--st-select-text); }
 .st-tk-mark { width: 14px; text-align: center; color: var(--st-muted); flex: none; }
-.st-tk-mark.is-solved { color: #2e7d32; font-weight: 700; }
+.st-tk-mark.is-solved { color: var(--st-ok); font-weight: 700; }
 .st-tk-mark.is-started { color: #2f7fd1; }
 .st-tk-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .st-tk-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

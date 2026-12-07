@@ -60,8 +60,8 @@ export default function LabTaskView() {
           <div className="tk-bar"><b className="tk-count">{done ? results.length : passed} of {results.length} {task.build ? 'parts of the project in place' : fix ? 'conditions met' : 'parts of the flow in place'}</b></div>
           <ul className="tk-reqs">
             {results.map((r, i) => (
-              <li key={r.label + i} data-pass={done || r.pass} style={{ listStyle: 'none', color: done || r.pass ? '#2e7d32' : 'inherit' }}>
-                {r.group && r.group !== results[i - 1]?.group && <div style={{ fontWeight: 700, color: 'var(--tk-ink, #333)', margin: '10px 0 3px' }}>{r.group}</div>}
+              <li key={r.label + i} data-pass={done || r.pass} style={{ listStyle: 'none', color: done || r.pass ? 'var(--st-ok)' : 'inherit' }}>
+                {r.group && r.group !== results[i - 1]?.group && <div style={{ fontWeight: 700, color: 'var(--st-text)', margin: '10px 0 3px' }}>{r.group}</div>}
                 {done || r.pass ? '✔' : '○'} {r.label}
               </li>
             ))}
