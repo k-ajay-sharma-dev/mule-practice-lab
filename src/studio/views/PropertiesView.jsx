@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { COMPONENTS } from '../../flow/catalog.js'
-import { findItem, updateConfig } from '../../flow/model.js'
+import { createNode, findItem, insertNode, updateConfig } from '../../flow/model.js'
 import { configOf } from '../../flow/xml.js'
 import { useStudio } from '../store.js'
 import { ComponentIcon } from '../icons/StudioIcons.jsx'
@@ -273,6 +273,63 @@ function ConnectorConfig({ item, onPatch }) {
   )
 }
 
+// The error handling of a flow (or the content of a global error handler): use a shared handler by reference, or add
+// On Error scopes of its own. A flow has one or the other.
+function ErrorHandling({ flow, onPatch }) {
+  const { state, designOf, setDesign, select } = useStudio()
+  const shared = flow.kind === 'flow'
+  const names = Object.entries(state.project.files)
+    .filter(([path]) => /^src\/main\/mule\/.+\.xml$/.test(path))
+    .flatMap(([, text]) => [...text.matchAll(/<error-handler\b[^>]*?\sname="([^"]+)"/g)].map((m) => m[1]))
+  const own = flow.errorHandlers ?? []
+  const ref = flow.handlerRef ?? ''
+  const add = (type) => {
+    const node = createNode(type)
+    const design = designOf(state.active).design
+    setDesign(state.active, insertNode(design, `${flow.id}:errorHandlers`, own.length, node))
+    select(node.id, flow.id)
+  }
+  return (
+    <>
+      <div className="st-pp-group">Error handling</div>
+      <div className="st-pp-box">
+        {shared && (
+          <div className="st-pp-row">
+            <label htmlFor="st-f-ehref">Error handler reference:</label>
+            <div className="st-pp-ctl">
+              <span className="st-pp-sel">
+                <select id="st-f-ehref" value={ref} disabled={own.length > 0} onChange={(e) => onPatch({ handlerRef: e.target.value })}>
+                  <option value="">(none)</option>
+                  {[...new Set([...names, ...(ref ? [ref] : [])])].map((n) => (
+                    <option key={n} value={n}>{n}</option>
+                  ))}
+                </select>
+                <span className="st-chev" aria-hidden="true">
+                  <svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.500l3 3 3-3" fill="none" stroke="#fff" strokeWidth="1.600" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                </span>
+              </span>
+            </div>
+            <div className="st-pp-help">
+              {own.length > 0
+                ? 'This flow has its own On Error scopes. Delete them to use a shared error handler instead.'
+                : names.length
+                  ? 'With (none), the flow uses the default error handler of the application.'
+                  : 'There is no global error handler in the project yet.'}
+            </div>
+          </div>
+        )}
+        <div className="st-pp-row">
+          <label>Add a handler:</label>
+          <div className="st-pp-ctl">
+            <button type="button" className="st-vbtn st-pp-add" disabled={Boolean(ref)} onClick={() => add('on-error-continue')}>+ On Error Continue</button>
+            <button type="button" className="st-vbtn st-pp-add" disabled={Boolean(ref)} onClick={() => add('on-error-propagate')}>+ On Error Propagate</button>
+          </div>
+        </div>
+      </div>
+    </>
+  )
+}
+
 function ErrorMapping() {
   const [rows, setRows] = useState([])
   const set = (i, k, val) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: val } : r)))
@@ -448,6 +505,7 @@ function Editor({ item, def, isFlow, onPatch }) {
                 <input value="started" disabled readOnly />
               </div>
             )}
+            {isFlow && item.kind !== 'sub-flow' && <ErrorHandling flow={item} onPatch={onPatch} />}
             {!isFlow && def?.kind !== 'route' && configOf(item) && <ConnectorConfig item={item} onPatch={onPatch} />}
             {!isFlow && general.length > 0 && (
               <>

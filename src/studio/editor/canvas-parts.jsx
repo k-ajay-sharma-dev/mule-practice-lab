@@ -349,6 +349,10 @@ export function FlowBox({ flow }) {
     if (fold.n > 0 && (!fold.only || fold.only === flow.id)) setOpen(fold.mode === 'expand')
   }, [fold.n, fold.mode]) // eslint-disable-line react-hooks/exhaustive-deps
   const handlers = flow.errorHandlers ?? []
+  // a handler added from the Properties view is shown at once
+  useEffect(() => {
+    if (handlers.length) setErrOpen(true)
+  }, [handlers.length])
   const hasResponse = isFlow && !!flow.source && /listener/.test(flow.source.type)
   return (
     <section
@@ -410,6 +414,7 @@ export function FlowBox({ flow }) {
                 <Tri open={errOpen} onClick={() => setErrOpen(!errOpen)} label="Toggle error handling" />
                 <span onClick={() => setErrOpen(!errOpen)}>Error handling</span>
                 {handlers.length > 0 && <span className="st-cv-tag">{handlers.length}</span>}
+                {!handlers.length && flow.handlerRef && <span className="st-cv-tag">uses {flow.handlerRef}</span>}
               </div>
               {errOpen && (
                 <Steps
