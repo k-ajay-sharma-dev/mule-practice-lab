@@ -1663,6 +1663,12 @@ export const revokeSessions = (state, orgName, username) =>
     const u = userOf(org, username)
     if (u) u.revokedAt = now
   })
+// Users, Edit, the Active checkbox
+export const setUserActive = (state, orgName, username, active) =>
+  withOrg(state, orgName, (o) => {
+    const u = userOf(o, username)
+    if (u) u.active = Boolean(active)
+  })
 export const setUserFrozen = (state, orgName, username, frozen) =>
   withOrg(state, orgName, (org) => {
     const u = userOf(org, username)

@@ -386,6 +386,7 @@ function Users({ org, orgName, now, act, plain }) {
                 Reset Password
               </Btn>
               <Btn onClick={() => plain((s) => sf.resetSecurityToken(s, orgName, u.username))}>Reset Security Token</Btn>
+              <Btn onClick={() => plain((s) => sf.setUserActive(s, orgName, u.username, !u.active))}>{u.active ? 'Deactivate' : 'Activate'}</Btn>
               {locked && <Btn onClick={() => plain((s) => sf.unlockUser(s, orgName, u.username))}>Unlock</Btn>}
               <Btn onClick={() => plain((s) => sf.setUserFrozen(s, orgName, u.username, !u.frozen))}>{u.frozen ? 'Unfreeze' : 'Freeze'}</Btn>
               <Btn onClick={() => plain((s) => sf.revokeSessions(s, orgName, u.username))}>Revoke Sessions</Btn>
