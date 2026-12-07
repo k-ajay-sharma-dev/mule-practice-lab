@@ -20,6 +20,12 @@ export function useSelectedItem() {
   const found = target ? findItem(design, target) : null
   if (!found) return null
   const isFlow = !!found.ctx.isFlow
+  // a branch of a router (a batch step, a When) has its own fields
+  if (found.ctx.isRoute) {
+    const router = COMPONENTS[found.ctx.parent.type]
+    const label = found.ctx.parent.type === 'batch-job' ? 'Batch Step' : router.routeLabel
+    return { design, item: found.item, isFlow, icon: found.ctx.parent.type, def: { label, kind: 'route', fields: router.routeFields } }
+  }
   return { design, item: found.item, isFlow, def: isFlow ? null : COMPONENTS[found.item.type] }
 }
 
@@ -441,10 +447,12 @@ function Editor({ item, def, isFlow, onPatch }) {
               <StatusIcon ok={!missing} />
               <span>{missing ? `The field ${missing.label} of ${def.label} is required` : 'There are no errors.'}</span>
             </div>
-            <div className="st-pp-name">
-              <label htmlFor="st-f-display">Display Name:</label>
-              <input id="st-f-display" value={nameValue} onChange={(e) => onPatch({ [nameKey]: e.target.value })} />
-            </div>
+            {def?.kind !== 'route' && (
+              <div className="st-pp-name">
+                <label htmlFor="st-f-display">Display Name:</label>
+                <input id="st-f-display" value={nameValue} onChange={(e) => onPatch({ [nameKey]: e.target.value })} />
+              </div>
+            )}
             {isFlow && item.kind !== 'error-handler' && (
               <div className="st-pp-name">
                 <label>Initial State:</label>

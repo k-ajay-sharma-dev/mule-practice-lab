@@ -175,6 +175,7 @@ function Tile({ node, flow }) {
 }
 
 const routeTitle = (node, route, i) => {
+  if (node.type === 'batch-job') return `Batch Step: ${route.config?.name || i + 1}`
   if (node.type === 'choice') return `When: ${String(route.config?.expression ?? '').replace(/^#\[|\]$/g, '')}`
   return `Route ${i + 1}`
 }
@@ -223,6 +224,7 @@ export function Node({ node, flow }) {
   if (def.kind === 'router') {
     return (
       <Box node={node} flow={flow} title={def.label}>
+        {node.type === 'batch-job' && <div className="st-cv-route-title">Process Records</div>}
         <div className="st-cv-routes">
           {node.routes?.map((r, i) => (
             <div
@@ -244,6 +246,12 @@ export function Node({ node, flow }) {
             </div>
           )}
         </div>
+        {node.onComplete && (
+          <div className="st-cv-route">
+            <div className="st-cv-route-title">On Complete</div>
+            <Steps ownerKey={`${node.id}:onComplete`} list={node.onComplete} flow={flow} />
+          </div>
+        )}
       </Box>
     )
   }

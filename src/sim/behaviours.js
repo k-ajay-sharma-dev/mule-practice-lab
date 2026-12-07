@@ -222,6 +222,34 @@ export const BEHAVIOURS = {
     return { event, text: `vars.${name} = ${brief(value)}` }
   },
 
+  'remove-variable'({ c, event, run }) {
+    const name = String(c.variableName || '').trim()
+    delete event.vars[name]
+    run.tick(1)
+    return { event, text: `vars.${name} is removed` }
+  },
+
+  'dynamic-evaluate'({ c, event, run, flow }) {
+    const script = String(run.value(c.expression, event, flow) ?? '')
+    const value = run.value(script.startsWith('#[') ? script : `#[${script}]`, event, flow)
+    run.tick(2)
+    return { event: { ...event, payload: value, mime: valueMime(value, script) }, text: `Dynamic Evaluate: payload is now ${brief(value)}` }
+  },
+
+  'custom-business-event'({ c, event, run }) {
+    run.tick(1)
+    return { event, text: `Business event ${c.eventName} recorded` }
+  },
+
+  'os-contains'({ c, event, run, flow }) {
+    const key = String(run.value(c.key, event, flow))
+    const found = key in (run.stores[c.objectStore || '_default'] ?? {})
+    run.tick(2)
+    const target = String(c.target ?? '').trim()
+    if (target) return { event: { ...event, vars: { ...event.vars, [target]: found } }, text: `Object Store: vars.${target} is ${found}` }
+    return { event: { ...event, payload: found, mime: 'application/java' }, text: `Object Store: ${key} is ${found ? 'there' : 'not there'}` }
+  },
+
   transform({ c, event, run, flow }) {
     const { value, mime, options } = run.script(c.script ?? '', event, flow)
     run.tick(2)
@@ -404,6 +432,16 @@ export const BEHAVIOURS = {
   ...Object.fromEntries(['db-select', 'db-insert', 'db-update', 'db-delete', 'db-stored-procedure'].map((type) => [type, dbOp])),
   'db-bulk-insert': dbBulk,
   'db-bulk-update': dbBulk,
+  'db-bulk-delete': dbBulk,
+  // scripts and DDL are not run against the tables of the simulator: the step passes
+  'db-execute-script': dbSkipped,
+  'db-execute-ddl': dbSkipped,
+  // the first row of the result, or null when there is none
+  'db-query-single'(args) {
+    const out = dbOp({ ...args, c: { ...args.c, target: '' } })
+    const row = Array.isArray(out.event.payload) ? (out.event.payload[0] ?? null) : out.event.payload
+    return dbResult(args.event, args.c, row, out.text)
+  },
 
   'email-send'({ c, event, run, flow }) {
     const fault = systemFault(run, 'email', 'send')
@@ -502,6 +540,11 @@ function dbOp({ node, c, event, run, flow }) {
   if (out.kind === 'procedure') return dbResult(event, c, copy(out.result ?? {}), 'Stored procedure ran')
   const payload = { affectedRows: out.affectedRows, generatedKeys: out.generatedKeys ?? {} }
   return dbResult(event, c, payload, `${COMPONENTS[node.type].label}: ${out.affectedRows} row(s) in ${tableNamesIn(sql).join(', ')}`)
+}
+
+function dbSkipped({ node, event, run }) {
+  run.tick(8)
+  return { event, text: `${COMPONENTS[node.type].label}: the simulator does not run this statement` }
 }
 
 function dbBulk({ node, c, event, run, flow }) {

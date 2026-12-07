@@ -1,9 +1,12 @@
 // The Message Flow canvas of Studio: flows as boxes, circles for components, drag and drop, context menu, zoom.
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { BLOCKS } from '../palette/paletteTree.js'
 import { COMPONENTS } from '../../flow/catalog.js'
 import {
   acceptsKind,
+  addBatchStep,
   addFlow,
+  batchJobFor,
   createNode,
   findItem,
   getContainer,
@@ -11,6 +14,7 @@ import {
   moveNode,
   newId,
   removeNode,
+  removeRoute,
   updateConfig,
 } from '../../flow/model.js'
 import { PALETTE_DRAG, useStudio } from '../store.js'
@@ -125,6 +129,15 @@ export default function MessageFlow({ path }) {
       commit(moveNode(d, movedId, key, index))
       return undefined
     }
+    if (BLOCKS.includes(type)) return addBlock(type)
+    if (type === 'batch-step') {
+      const job = batchJobFor(d, key, index)
+      if (!job) return log('WARN', 'A Batch Step goes inside a Batch Job. Add a Batch Job first.')
+      const added = addBatchStep(d, job.id)
+      commit(added.design)
+      select(added.id, findItem(added.design, added.id).ctx.flow.id)
+      return undefined
+    }
     const def = COMPONENTS[type]
     if (!def) return undefined
     if (!acceptsKind(key, def.kind)) {
@@ -163,6 +176,13 @@ export default function MessageFlow({ path }) {
     }
   }, [])
 
+  // a Flow, Sub Flow or Error Handler dragged from the palette is a new block at the end of the file
+  const addBlock = (type) => {
+    const next = addFlow(dRef.current, type)
+    commit(next)
+    select(null, next.flows.at(-1).id)
+  }
+
   const ctx = useMemo(
     () => ({
       breakpoints,
@@ -196,12 +216,7 @@ export default function MessageFlow({ path }) {
       // handling, anything else to the end of the flow
       dropOnFlow: (e, flow) => {
         const type = e.dataTransfer.getData(PALETTE_DRAG)
-        if (type === 'error-handler') {
-          const next = addFlow(dRef.current, 'error-handler')
-          commit(next)
-          select(null, next.flows.at(-1).id)
-          return
-        }
+        if (BLOCKS.includes(type)) return addBlock(type)
         const movedId = e.dataTransfer.getData(MOVE_DRAG)
         const movedType = movedId ? findItem(dRef.current, movedId)?.item?.type : null
         const kind = COMPONENTS[movedType ?? type]?.kind
@@ -221,8 +236,16 @@ export default function MessageFlow({ path }) {
 
   const del = (id) => {
     if (!id) return
-    commit(removeNode(dRef.current, id))
-    select(null, state.selectedFlow)
+    // a branch of a router (a batch step, a When) goes too, though the last one stays
+    commit(findItem(dRef.current, id)?.ctx.isRoute ? removeRoute(dRef.current, id) : removeNode(dRef.current, id))
+    // nothing stays chosen, so a second Delete does not take the flow with it
+    select(null, null)
+  }
+  // a Flow, Sub Flow or Error Handler goes with everything in it (Undo brings it back)
+  const delFlow = (id) => {
+    if (!id) return
+    commit({ ...dRef.current, flows: dRef.current.flows.filter((f) => f.id !== id) })
+    select(null, null)
   }
   const copy = (id) => clipCopy(dRef.current, id)
   const paste = (at) => {
@@ -241,6 +264,9 @@ export default function MessageFlow({ path }) {
     if ((e.key === 'Delete' || e.key === 'Backspace') && state.selected) {
       e.preventDefault()
       del(state.selected)
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedFlow) {
+      e.preventDefault()
+      delFlow(state.selectedFlow)
     } else if ((e.key === 'F9' || (mod && e.shiftKey && e.key.toLowerCase() === 'b')) && state.selected) {
       e.preventDefault()
       st.toggleBreakpoint?.(state.selected)
@@ -285,6 +311,16 @@ export default function MessageFlow({ path }) {
     }
   }
 
+  // the menu stays inside the window: near the bottom or the right edge it opens upwards or leftwards
+  const onScreen = (el) => {
+    if (!el) return
+    const { width, height } = el.getBoundingClientRect()
+    el.style.left = `${Math.max(4, Math.min(menu.x, window.innerWidth - width - 4))}px`
+    el.style.top = `${Math.max(4, Math.min(menu.y, window.innerHeight - height - 4))}px`
+    el.style.maxHeight = `${window.innerHeight - 8}px`
+    el.style.overflowY = 'auto'
+  }
+
   const fit = () => {
     const box = ref.current
     const el = sheet.current
@@ -312,16 +348,6 @@ export default function MessageFlow({ path }) {
         }}
       >
         <div className="st-cv-toolbar" onClick={(e) => e.stopPropagation()}>
-          <button title="Add Flow" onClick={() => commit(addFlow(design, 'flow'))}>
-            <UiIcon name="add" size={12} /> Flow
-          </button>
-          <button title="Add Sub Flow" onClick={() => commit(addFlow(design, 'sub-flow'))}>
-            <UiIcon name="add" size={12} /> Sub Flow
-          </button>
-          <button title="Add Error Handler" onClick={() => commit(addFlow(design, 'error-handler'))}>
-            <UiIcon name="add" size={12} /> Error Handler
-          </button>
-          <span className="st-cv-sep" />
           <button title="Zoom out" aria-label="Zoom out" onClick={() => step(-0.1)}>-</button>
           <span className="st-cv-zoom">{Math.round(zoom * 100)}%</span>
           <button title="Zoom in" aria-label="Zoom in" onClick={() => step(0.1)}>+</button>
@@ -333,11 +359,18 @@ export default function MessageFlow({ path }) {
             if (e.dataTransfer.types.includes(PALETTE_DRAG)) e.preventDefault()
           }}
           onDrop={(e) => {
-            if (e.dataTransfer.getData(PALETTE_DRAG) !== 'error-handler') return
+            const type = e.dataTransfer.getData(PALETTE_DRAG)
+            const empty = !dRef.current.flows.length && COMPONENTS[type]
+            if (!BLOCKS.includes(type) && !empty) return
             e.preventDefault()
-            const next = addFlow(dRef.current, 'error-handler')
-            commit(next)
-            select(null, next.flows.at(-1).id)
+            if (!empty) return addBlock(type)
+            // dropped on an empty canvas: a new flow holds the component, as in Studio
+            const base = addFlow(dRef.current, 'flow')
+            const flow = base.flows.at(-1)
+            const node = createNode(type)
+            const key = COMPONENTS[type].kind === 'source' ? `${flow.id}:source` : COMPONENTS[type].kind === 'handler' ? `${flow.id}:errorHandlers` : `${flow.id}:steps`
+            commit(insertNode(base, key, 0, node))
+            select(node.id, flow.id)
           }}
         >
           <div className="st-cv-sheet" ref={sheet} style={{ zoom }}>
@@ -349,7 +382,7 @@ export default function MessageFlow({ path }) {
         </div>
         {quick && <QuickAdd at={quick} onPick={addHere} onClose={() => setQuick(null)} />}
         {menu && (
-          <ul className="st-cv-menu" style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
+          <ul className="st-cv-menu" ref={onScreen} key={`${menu.x}:${menu.y}`} style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
             <li onClick={() => (log('INFO', `Run project ${pname}`), setMenu(null))}>Run project {pname}</li>
             <li onClick={() => (log('INFO', `Debug project ${pname}`), setMenu(null))}>Debug project {pname}</li>
             <li className="st-rule" />
@@ -363,23 +396,13 @@ export default function MessageFlow({ path }) {
             >
               {menu.node && breakpoints[menu.node.id] ? 'Remove Breakpoint' : 'Add Breakpoint'}
             </li>
-            <li className={menu.node ? '' : 'st-off'} onClick={() => (menu.node && del(menu.node.id), setMenu(null))}>Delete</li>
+            <li className={menu.node || menu.flow ? '' : 'st-off'} onClick={() => (menu.node ? del(menu.node.id) : delFlow(menu.flow?.id), setMenu(null))}>Delete</li>
             <li className="st-rule" />
             <li onClick={() => (commit(addFlow(design, 'flow')), setMenu(null))}>Add Flow</li>
             <li onClick={() => (commit(addFlow(design, 'sub-flow')), setMenu(null))}>Add Sub Flow</li>
             <li onClick={() => (commit(addFlow(design, 'error-handler')), setMenu(null))}>Add Error Handler</li>
             <li className={menu.flow ? '' : 'st-off'} onClick={() => (setRenameId(menu.flow.id), setMenu(null))}>Rename Flow</li>
-            <li
-              className={menu.flow ? '' : 'st-off'}
-              onClick={() => {
-                const id = menu.flow.id
-                commit({ ...dRef.current, flows: dRef.current.flows.filter((f) => f.id !== id) })
-                select(null, null)
-                setMenu(null)
-              }}
-            >
-              Delete Flow
-            </li>
+            <li className={menu.flow ? '' : 'st-off'} onClick={() => (delFlow(menu.flow?.id), setMenu(null))}>Delete Flow</li>
             <li className="st-rule" />
             <li
               className={menu.flow ? '' : 'st-off'}

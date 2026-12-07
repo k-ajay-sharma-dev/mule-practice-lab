@@ -1,6 +1,6 @@
 // The Mule Palette view: a search box and two panes. The left pane lists the modules, the right pane lists the items of the chosen module.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { addFlow, createNode, insertNode } from '../../flow/model.js'
+import { addBatchStep, addFlow, batchJobFor, createNode, insertNode } from '../../flow/model.js'
 import { ComponentIcon, UiIcon } from '../icons/StudioIcons.jsx'
 import { PALETTE_DRAG, useStudio } from '../store.js'
 import { buildTree } from './paletteTree.js'
@@ -53,17 +53,28 @@ export default function Palette({ wide = false }) {
       say('Open a Mule configuration file first')
       return
     }
-    if (item.kind === 'error-handler') {
-      const next = addFlow(design, 'error-handler')
+    if (item.kind === 'block') {
+      const next = addFlow(design, item.type)
       setDesign(path, next)
       select(null, next.flows.at(-1).id)
       return
     }
-    if (!design.flows.length) {
-      say('Open a Mule configuration file first')
+    if (item.kind === 'step') {
+      const flow = design.flows.find((f) => f.id === state.selectedFlow) ?? design.flows[0]
+      const job = flow && batchJobFor(design, state.selected ? `${state.selected}:steps` : `${flow.id}:steps`)
+      if (!job) {
+        say('Add a Batch Job first')
+        return
+      }
+      const added = addBatchStep(design, job.id)
+      setDesign(path, added.design)
+      select(added.id, flow.id)
       return
     }
-    const flow = design.flows.find((f) => f.id === state.selectedFlow) ?? design.flows[0]
+    // a component added to a file with no flow gets a flow around it
+    const holds = design.flows.filter((f) => f.kind !== 'error-handler')
+    const base = holds.length ? design : addFlow(design, 'flow')
+    const flow = base.flows.find((f) => f.id === state.selectedFlow && f.kind !== 'error-handler') ?? (holds[0] || base.flows.at(-1))
     const node = createNode(item.type)
     let next
     if (item.kind === 'source') {
@@ -72,12 +83,12 @@ export default function Palette({ wide = false }) {
         say('This flow cannot take another source')
         return
       }
-      next = insertNode(design, `${flow.id}:source`, 0, node)
+      next = insertNode(base, `${flow.id}:source`, 0, node)
     } else if (item.kind === 'handler') {
       if (flow.kind === 'sub-flow') return
-      next = insertNode(design, `${flow.id}:errorHandlers`, (flow.errorHandlers ?? []).length, node)
+      next = insertNode(base, `${flow.id}:errorHandlers`, (flow.errorHandlers ?? []).length, node)
     } else {
-      next = insertNode(design, `${flow.id}:steps`, flow.steps.length, node)
+      next = insertNode(base, `${flow.id}:steps`, flow.steps.length, node)
     }
     setDesign(path, next)
     select(node.id, flow.id)

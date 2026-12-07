@@ -222,6 +222,37 @@ export function addRoute(design, routerId) {
   return next
 }
 
+// A new step at the end of a Batch Job, with a name no other step of the job has.
+export function addBatchStep(design, jobId) {
+  const next = addRoute(design, jobId)
+  const routes = findItem(next, jobId)?.item.routes
+  if (!routes) return { design, id: null }
+  const taken = new Set(routes.slice(0, -1).map((r) => r.config.name))
+  let n = routes.length
+  while (taken.has(`step-${n}`)) n++
+  routes.at(-1).config.name = `step-${n}`
+  return { design: next, id: routes.at(-1).id }
+}
+
+// The Batch Job a drop on this place belongs to: the one around it, else the one beside it, else the last one in the flow.
+export function batchJobFor(design, key, index = 0) {
+  const [ownerId] = key.split(':')
+  const found = findItem(design, ownerId)
+  if (found && !found.ctx.isFlow) {
+    const around = [found.item, ...[...found.ctx.ancestors].reverse()].find((n) => n.type === 'batch-job')
+    if (around) return around
+  }
+  const list = getContainer(design, key) ?? []
+  const beside = [list[index], list[index - 1]].find((n) => n?.type === 'batch-job')
+  if (beside) return beside
+  const flowId = found?.ctx.flow.id ?? ownerId
+  let last = null
+  walk(design, (item, ctx) => {
+    if (item.type === 'batch-job' && ctx.flow?.id === flowId) last = item
+  })
+  return last
+}
+
 export function removeRoute(design, routeId) {
   const next = clone(design)
   walk(next, (item) => {

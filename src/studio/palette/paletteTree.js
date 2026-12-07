@@ -41,16 +41,22 @@ function coreCategory(type, def) {
   if (type === 'batch-job' || type === 'batch-aggregator') return 'Batch'
   if (def.group === 'scopes') return 'Scopes'
   if (type === 'scheduler') return 'Endpoints'
-  if (type === 'transform') return 'Transformers'
+  if (['transform', 'set-payload', 'set-variable', 'remove-variable'].includes(type)) return 'Transformers'
   if (def.group === 'core') return 'Components'
   return null
 }
+
+// Flow, Sub Flow and Error Handler are blocks of the canvas: they are dragged from the palette, as in Anypoint Studio
+export const BLOCKS = ['flow', 'sub-flow', 'error-handler']
 
 const item = (type) => ({ type, label: COMPONENTS[type].label, kind: COMPONENTS[type].kind })
 
 export function buildTree() {
   const core = Object.fromEntries(CORE_ORDER.map((c) => [c, []]))
-  core['Error handling'].push({ type: 'error-handler', label: 'Error Handler', kind: 'error-handler' })
+  core['Error handling'].push({ type: 'error-handler', label: 'Error Handler', kind: 'block' })
+  // a Batch Step is a part of a Batch Job: dropped on one, it adds a step to it
+  core.Batch.push({ type: 'batch-step', label: 'Batch Step', kind: 'step' })
+  core.Scopes.push({ type: 'flow', label: 'Flow', kind: 'block' }, { type: 'sub-flow', label: 'Sub Flow', kind: 'block' })
   const modules = {}
   for (const [type, def] of Object.entries(COMPONENTS)) {
     const cat = coreCategory(type, def)

@@ -266,6 +266,14 @@ function elementXml(n, d) {
       return el(d, 'set-payload', { value: c.value })
     case 'set-variable':
       return el(d, 'set-variable', { variableName: c.variableName, value: c.value })
+    case 'remove-variable':
+      return el(d, 'remove-variable', { variableName: c.variableName })
+    case 'dynamic-evaluate':
+      return el(d, 'ee:dynamic-evaluate', { expression: c.expression })
+    case 'custom-business-event':
+      return el(d, 'tracking:custom-event', { 'event-name': c.eventName })
+    case 'os-contains':
+      return el(d, 'os:contains', { key: c.key, objectStore: c.objectStore, target: c.target || undefined })
     case 'flow-ref':
       return el(d, 'flow-ref', { name: c.name, target: c.target })
     case 'apikit-router':
@@ -345,6 +353,10 @@ function elementXml(n, d) {
           ? [el(d + 1, 'http:response-validator', {}, [el(d + 2, 'http:success-status-code-validator', { values: c.successStatusCodes })])]
           : undefined,
       )
+    case 'db-query-single':
+    case 'db-bulk-delete':
+    case 'db-execute-script':
+    case 'db-execute-ddl':
     case 'db-select':
     case 'db-insert':
     case 'db-bulk-insert':
@@ -467,6 +479,9 @@ function elementXml(n, d) {
         { 'config-ref': 'JMS_Config', destination: c.destination },
         c.maximumWait && c.maximumWait !== 10000 ? [el(d + 1, 'jms:consume-configuration', { maximumWait: c.maximumWait, maximumWaitUnit: 'MILLISECONDS' })] : null,
       )
+    case 'vm-consume':
+    case 'vm-publish-consume':
+      return el(d, `vm:${n.type.replace('vm-', '')}`, { 'config-ref': 'VM_Config', queueName: c.queueName, timeout: c.timeout })
     case 'vm-publish':
       return el(d, 'vm:publish', { 'config-ref': 'VM_Config', queueName: c.queueName })
     case 'email-send':
