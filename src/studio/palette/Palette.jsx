@@ -8,7 +8,13 @@ import './palette.css'
 
 export default function Palette({ wide = false }) {
   const studio = useStudio()
-  const { state, designOf, setDesign, select, log } = studio
+  const { state, designOf, setDesign, select: choose, log, setBottom } = studio
+  // as in Studio: choosing (or adding) a component or a flow brings the Mule Properties view forward, whatever view was
+  // in front; a paused debugger stays where it is
+  const select = (id, flowId) => {
+    choose(id, flowId)
+    if ((id || flowId) && !state.session) setBottom('properties')
+  }
   const tree = useMemo(buildTree, [])
   const [query, setQuery] = useState('')
   const [module, setModule] = useState('Core')

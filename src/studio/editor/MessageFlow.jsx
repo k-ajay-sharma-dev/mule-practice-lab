@@ -67,7 +67,13 @@ function QuickAdd({ at, onPick, onClose }) {
 
 export default function MessageFlow({ path }) {
   const st = useStudio()
-  const { state, designOf, setDesign, select, log } = st
+  const { state, designOf, setDesign, select: choose, log, setBottom } = st
+  // as in Studio: choosing (or adding) a component or a flow brings the Mule Properties view forward, whatever view was
+  // in front; a paused debugger stays where it is
+  const select = (id, flowId) => {
+    choose(id, flowId)
+    if ((id || flowId) && !state.session) setBottom('properties')
+  }
   const { design, error } = designOf(path)
   const [zoom, setZoom] = useState(1)
   const [menu, setMenu] = useState(null)
