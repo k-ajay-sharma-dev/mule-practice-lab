@@ -1125,11 +1125,15 @@ export const deleteSubscription = (state, id) =>
     return true
   })
 // Settings, Notifications, Webhooks, Send test notification (for the webhooks made in Settings)
+// The order id Shopify puts in its test notifications. It is above Number.MAX_SAFE_INTEGER, so it is kept as text and
+// written into the JSON as a bare number: as a JS number it would come out as 820982911946154500.
+const TEST_ORDER_ID = '820982911946154508'
 export const sendTestNotification = (state, id) =>
   edit(state, (s, y, now) => {
     const w = y.webhooks.find((x) => x.id === id)
     if (!w) return false
-    const body = shopifyJson(w.topic.startsWith('orders/') ? { ...orderPayload(y, archivedOrder({ ...y, archived: { count: 1, from: now, to: now } }, 0)), id: 820982911946154508, name: '#9999', test: true } : levelPayload({ itemId: 47002000, locationId: WAREHOUSE, available: 1, updatedAt: now }))
+    const body = shopifyJson(w.topic.startsWith('orders/') ? { ...orderPayload(y, archivedOrder({ ...y, archived: { count: 1, from: now, to: now } }, 0)), id: TEST_ORDER_ID, name: '#9999', test: true } : levelPayload({ itemId: 47002000, locationId: WAREHOUSE, available: 1, updatedAt: now }))
+      .replace(`"id":"${TEST_ORDER_ID}"`, `"id":${TEST_ORDER_ID}`)
     y.deliveries.push({ id: uuid(`test:${w.id}:${next(y)}`), sub: w.id, app: w.app, topic: w.topic, address: w.address, body, hmac: hmacBase64(secretOfSub(y, w), body), at: now, due: now, attempts: 0, status: 'pending', results: [] })
     trimDeliveries(y)
     return true
