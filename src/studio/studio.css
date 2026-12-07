@@ -68,6 +68,11 @@
 .st-task-dock-body { min-width: 0; min-height: 0; flex: 1; overflow: auto; }
 .st-task-dock .tk-brief { display: none; }
 .st-task-dock .tk-cols { grid-template-columns: minmax(0, 1fr); }
+/* a flow design problem: the requirements first, the scenario under them, in one scroll */
+.st-task-dock .tk-flow { height: auto; }
+.st-task-dock .tk-flow .tk-cols { display: flex; flex-direction: column; overflow: visible; }
+.st-task-dock .tk-flow .tk-side { order: 1; overflow: visible; }
+.st-task-dock .tk-flow .tk-brief { display: block; order: 2; overflow: visible; border: 0; border-top: 1px solid var(--st-border); }
 .st-center { display: grid; grid-template-rows: minmax(0, 1fr) var(--st-bot-h, clamp(220px, 34vh, 360px)); min-width: 0; min-height: 0; }
 .st-editor { min-height: 0; min-width: 0; overflow: hidden; }
 .st-bottom { min-height: 0; min-width: 0; overflow: hidden; border-top: 1px solid var(--st-border); }

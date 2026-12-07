@@ -5,7 +5,7 @@ import '../../studio/tasks/task.css'
 // scenario on the left, the requirements on the right. They tick as on the Checks tab of the page.
 export default function StudioTask({ problem, checks, shown, passed, graded, solved, hintFor, onCheck, canCheck, children }) {
   return (
-    <div className="tk-root">
+    <div className="tk-root tk-flow">
       <div className="tk-head">
         <b className="tk-title">{problem.title}</b>
         <span className="tk-tag">{problem.id.toUpperCase()}</span>

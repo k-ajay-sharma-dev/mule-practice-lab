@@ -148,7 +148,8 @@ export default function FlowWorkspace({ problem, guided = true, clock }) {
     requirement.toggle()
   }
   function openMine() {
-    requirement.start()
+    // the task is on the right inside Studio, so the page's own panel starts closed
+    requirement.hide()
     setFull('mine')
   }
   useEffect(() => {

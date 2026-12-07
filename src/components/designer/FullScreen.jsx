@@ -21,6 +21,7 @@ export function useRequirement() {
   return {
     open,
     start: () => setOpen(isWide() && readOpen()), // on entering full screen
+    hide: () => setOpen(false), // closed for now, which is not a choice to keep either
     show: () => setOpen(true), // for a check result, which is not a choice to keep
     toggle() {
       setOpen(!open)

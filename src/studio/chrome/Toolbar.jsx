@@ -1,6 +1,7 @@
+import { useContext } from 'react'
 import { UiIcon } from '../icons/StudioIcons.jsx'
 import { useActions } from './actions.js'
-import { useHost } from '../host.js'
+import { TaskPanelCtx, useHost } from '../host.js'
 import { windowTitle } from './TitleBar.jsx'
 import './chrome.css'
 
@@ -23,7 +24,8 @@ export default function Toolbar() {
   const a = useActions()
   const { state } = a
   const host = useHost()
-  const hasTask = Boolean(host?.task || state.task)
+  const panel = useContext(TaskPanelCtx)
+  const hasTask = Boolean(panel || host?.task || state.task)
   const act = state.active
   return (
     <div className="st-toolbar" role="toolbar" aria-label="Main toolbar">

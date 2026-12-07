@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { failureOf, systemOf } from '../failure-lab/systems/index.js'
 import { StudioProvider, useStudio } from './store.js'
@@ -38,9 +38,15 @@ function FailureFromUrl() {
 function Screen({ embedded }) {
   const { state, undo, redo, toggle, setView, setBottom } = useStudio()
   const host = useHost()
-  const taskKey = host?.task ? 'host-task' : state.task?.problem?.id ?? null
+  // the task a page shows inside the Studio it embeds (a flow design problem in full screen)
+  const panel = useContext(TaskPanelCtx)
+  const taskKey = panel ? 'panel' : host?.task ? 'host-task' : state.task?.problem?.id ?? null
   const hasTask = Boolean(taskKey)
   const [taskDock, setTaskDock] = useState(Boolean(taskKey))
+  // a Check made outside Studio opens the task again to show the result
+  useEffect(() => {
+    if (panel?.focus) setTaskDock(true)
+  }, [panel?.focus])
   // Ctrl+Z and Ctrl+Y (Ctrl+Shift+Z) anywhere in this Studio but in a text field, which keeps its own undo
   const onKeyDown = (e) => {
     const mod = e.ctrlKey || e.metaKey
@@ -168,16 +174,17 @@ function Screen({ embedded }) {
           </div>
           <div className="st-bottom">
             {edge('bot', 'y', 110, 640, -1, 'Bottom views height')}
-            <BottomViews />
+            <BottomViews paletteDocked={hasTask && taskDock && state.palette} />
           </div>
         </section>
         {hasTask && taskDock ? (
           <aside className="st-task-dock" aria-label="Anypoint Task">
             <div className="st-task-dock-title">
               <span>Anypoint Task</span>
+              <button type="button" title="Close the task (the Anypoint Task button opens it again)" aria-label="Close the task" onClick={() => setTaskDock(false)}>×</button>
             </div>
             <div className="st-task-dock-body">
-              {host?.task ? <LabTaskView /> : <TaskView />}
+              {panel ? panel.node : host?.task ? <LabTaskView /> : <TaskView />}
             </div>
           </aside>
         ) : state.palette && !state.palBottom && (

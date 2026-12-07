@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useStudio } from '../store.js'
 import { TaskIcon } from '../tasks/task-parts.jsx'
 import { ComponentIcon, UiIcon } from '../icons/StudioIcons.jsx'
@@ -10,22 +10,16 @@ import DebuggerView from './DebuggerView.jsx'
 import Palette from '../palette/Palette.jsx'
 import MunitView from './MunitView.jsx'
 import FailureView from '../tasks/FailureView.jsx'
-import { TaskPanelCtx, useHost } from '../host.js'
+import { useHost } from '../host.js'
 import './views.css'
 
-export default function BottomViews() {
+export default function BottomViews({ paletteDocked = false }) {
   const { state, setBottom } = useStudio()
   const host = useHost()
   const taskInDock = Boolean(host?.task || state.task)
   const problems = useProblems()
   const errors = problems.filter((p) => p.type === 'error').length
   const sel = useSelectedItem()
-  // the page around Studio can give it the task to show, for when its own panel with the requirement is hidden
-  const panel = useContext(TaskPanelCtx)
-  const hasPanel = Boolean(panel)
-  useEffect(() => {
-    if (hasPanel) setBottom('brief')
-  }, [hasPanel, panel?.focus, setBottom])
   const debug = state.perspective === 'debug'
   const palHere = state.palBottom && state.palette
   // the Mule Debug perspective brings the debugger forward; docking the palette here brings the palette forward
@@ -52,7 +46,7 @@ export default function BottomViews() {
     },
     { id: 'problems', label: problems.length ? `Problems (${problems.length} ${problems.length === 1 ? 'item' : 'items'})` : 'Problems', icon: <UiIcon name="problems" size={16} /> },
     { id: 'console', label: 'Console', icon: <UiIcon name="console" size={16} /> },
-    ...(palHere ? [{ id: 'palette', label: 'Mule Palette', icon: <UiIcon name="palette" size={16} /> }] : []),
+    ...(palHere || paletteDocked ? [{ id: 'palette', label: 'Mule Palette', icon: <UiIcon name="palette" size={16} /> }] : []),
     ...(state.running
       ? [{
           id: 'client',
@@ -66,7 +60,6 @@ export default function BottomViews() {
       : []),
     ...(debug || state.session ? [{ id: 'debugger', label: 'Mule Debugger', icon: <UiIcon name="debug" size={16} /> }] : []),
     ...(!taskInDock && host?.task ? [{ id: 'labtask', label: 'Anypoint Task', icon: <TaskIcon size={16} /> }] : []),
-    ...(panel ? [{ id: 'brief', label: 'Anypoint Task', icon: <TaskIcon size={16} /> }] : []),
     ...(state.failure ? [{ id: 'failure', label: 'Failure', icon: <TaskIcon size={16} /> }] : []),
     ...(state.munit ? [{ id: 'munit', label: 'MUnit', icon: <UiIcon name="run" size={16} /> }] : []),
     ...(!taskInDock && state.task ? [{ id: 'task', label: 'Anypoint Task', icon: <TaskIcon size={16} /> }] : []),
@@ -132,7 +125,6 @@ export default function BottomViews() {
         {current === 'palette' && <Palette wide />}
         {current === 'munit' && <MunitView />}
         {current === 'failure' && <FailureView />}
-        {current === 'brief' && panel?.node}
       </div>
     </div>
   )
