@@ -93,7 +93,7 @@ export default function Toolbar() {
     a.select(null)
   }
   // Inside a page of the site the line is shared with the menu, so only the buttons that do something are kept.
-  const full = !host
+  const full = !host || Boolean(host.window?.big)
   const persp = (value, icon, tip) => (
     <button
       type="button"
@@ -187,13 +187,18 @@ export default function Toolbar() {
           <span>Anypoint Task</span>
         </button>
       )}
-      {host ? (
+      {host && !host.window?.big ? (
         <span className="st-tb-title" title={windowTitle(state)}>{windowTitle(state)}</span>
       ) : (
         <span className="st-tb-spacer" />
       )}
+      {host?.window && !host.window.big && (
+        <button type="button" className="st-persp-btn" title="Maximize the Studio window" onClick={() => host.window.resize(true)}>
+          &#9633; Maximize
+        </button>
+      )}
       {host?.labBars && (
-        <button type="button" className="st-persp-btn" title="Show or hide the lab clock and the platform header" onClick={() => window.dispatchEvent(new Event('pc-toggle-bars'))}>
+        <button type="button" className="st-persp-btn" title="Show or hide the lab clock and the platform header" onClick={() => { host.window?.resize(false); window.dispatchEvent(new Event('pc-toggle-bars')) }}>
           &#9776; Lab bar
         </button>
       )}

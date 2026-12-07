@@ -149,7 +149,7 @@ function Screen({ embedded }) {
   )
   return (
     <div
-      className={`st-root st-${state.theme}${embedded ? ' st-embedded' : ''}${host ? ' st-notitle' : ''}${max ? ' st-max' : ''}`}
+      className={`st-root st-${state.theme}${embedded ? ' st-embedded' : ''}${host && !host.window?.big ? ' st-notitle' : ''}${max ? ' st-max' : ''}`}
       data-perspective={state.perspective}
       style={vars}
       onKeyDown={onKeyDown}
@@ -159,7 +159,7 @@ function Screen({ embedded }) {
       {!host && <FailureFromUrl />}
       <TitleBar />
       {/* inside a page of the site the menu and the toolbar share one line, so the editor gets the height */}
-      <div className={host ? 'st-topline' : 'st-toprows'}>
+      <div className={host && !host.window?.big ? 'st-topline' : 'st-toprows'}>
         <MenuBar />
         <Toolbar />
       </div>

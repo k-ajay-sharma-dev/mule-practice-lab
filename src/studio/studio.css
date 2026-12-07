@@ -117,3 +117,14 @@
 .st-max .st-body, .st-max .st-body[data-explorer], .st-max .st-body[data-palette] { grid-template-columns: minmax(0, 1fr); }
 .st-max .st-explorer, .st-max .st-palette, .st-max .st-task-dock, .st-max .st-bottom { display: none; }
 .st-max .st-center { grid-template-rows: minmax(0, 1fr); }
+
+/* restored inside the Platform Lab there is little width: a thinner explorer, no Outline pane, tighter view tabs */
+.st-root.st-embedded { container-type: inline-size; }
+@container (max-width: 1200px) {
+  .st-embedded .st-body { grid-template-columns: var(--st-exp-w, 200px) minmax(0, 1fr) var(--st-pal-w, 260px); }
+  .st-embedded .st-body[data-explorer='false'] { grid-template-columns: minmax(0, 1fr) var(--st-pal-w, 260px); }
+  .st-embedded .st-body[data-palette='false'] { grid-template-columns: var(--st-exp-w, 200px) minmax(0, 1fr); }
+  .st-embedded .st-body[data-explorer='false'][data-palette='false'] { grid-template-columns: minmax(0, 1fr); }
+  .st-embedded .st-out { display: none; }
+  .st-embedded .st-views-tabs button { padding: 3px 7px; }
+}

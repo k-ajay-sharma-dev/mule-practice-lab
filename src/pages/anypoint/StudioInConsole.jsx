@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { assetGroups, importSpec, markStudioTask, saveStudioFiles, setStudio } from '../../lab/platform.js'
 import * as gh from '../../lab/github.js'
 import StudioPage from '../../studio/StudioPage.jsx'
@@ -37,10 +37,17 @@ export default function StudioInConsole({ state, update, place, go }) {
   useEffect(() => () => clearTimeout(timer.current), [])
 
   const projectAssetId = project?.assetId
+  // Studio is a window of its own: it opens maximized, and Restore Down puts it inside the console
+  const [big, setBig] = useState(() => sessionStorage.getItem('studio-lab-window') !== 'restored')
+  const resize = useCallback((value) => {
+    sessionStorage.setItem('studio-lab-window', value ? 'maximized' : 'restored')
+    setBig(value)
+  }, [])
   const assets = useMemo(() => assetGroups(state).map((g) => ({ assetId: g[0].assetId, name: g[0].name, version: g[0].version })), [state])
   const host = useMemo(
     () => ({
       labBars: true, // the toolbar gets a button for the lab clock and the platform header
+      window: { big, resize },
       assets,
       hasProject: Boolean(name),
       jar: project?.jar ?? null,
@@ -58,7 +65,7 @@ export default function StudioInConsole({ state, update, place, go }) {
         update((s) => gh.commitStudio(latest.current ? mirror(s, latest.current) : s, name))
       },
     }),
-    [assets, name, project?.jar, projectAssetId, project?.taskDone, state.studioTasks, onFiles, mirror, update, go],
+    [assets, name, project?.jar, projectAssetId, project?.taskDone, state.studioTasks, onFiles, mirror, update, go, big, resize],
   )
   const start = useMemo(
     () => (project ? { project: { name: project.name, files: studioFiles(project) }, open: `src/main/mule/${project.name}.xml` } : { project: { name: 'workspace', files: {} }, open: null }),
@@ -69,7 +76,7 @@ export default function StudioInConsole({ state, update, place, go }) {
 
   return (
     <main className="pc-main pc-studio">
-      <StudioPage key={name ?? 'none'} host={host} start={start} embedded />
+      <StudioPage key={name ?? 'none'} host={host} start={start} embedded={!big} />
     </main>
   )
 }
