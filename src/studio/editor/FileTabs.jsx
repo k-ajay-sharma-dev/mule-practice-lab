@@ -2,6 +2,7 @@
 import { useEffect, useRef } from 'react'
 import * as Icons from '../icons/StudioIcons.jsx'
 import { isMuleFile } from '../store.js'
+import ViewButton from '../views/ViewButtons.jsx'
 
 const { FileIcon, UiIcon, MuleBirdIcon } = Icons
 
@@ -45,7 +46,7 @@ export default function FileTabs({ tabs, active, dirty, onActivate, onClose }) {
             }}
           >
             <TabIcon path={path} />
-            <span className="st-ed-tab-name">{(dirty[path] ? '*' : '') + baseName(path)}</span>
+            <span className="st-ed-tab-name">{(dirty[path] ? '*' : '') + (isMuleFile(path) ? baseName(path).replace(/\.xml$/, '') : baseName(path))}</span>
             <button
               type="button"
               className="st-ed-tab-close"
@@ -62,6 +63,9 @@ export default function FileTabs({ tabs, active, dirty, onActivate, onClose }) {
           </div>
         )
       })}
+      <span className="st-ed-ctl st-ed-max">
+        <ViewButton shape="max" title="Maximize or restore the editor" aria-label="Maximize the editor" />
+      </span>
     </div>
   )
 }

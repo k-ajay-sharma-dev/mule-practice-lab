@@ -6,6 +6,9 @@ import { PALETTE_DRAG, useStudio } from '../store.js'
 import { buildTree } from './paletteTree.js'
 import './palette.css'
 
+// the favourites a new Studio starts with
+const FAVORITES = ['logger', 'http-listener', 'http-request', 'transform', 'set-payload', 'flow-ref', 'choice']
+
 export default function Palette({ wide = false }) {
   const studio = useStudio()
   const { state, designOf, setDesign, select: choose, log, setBottom } = studio
@@ -17,9 +20,9 @@ export default function Palette({ wide = false }) {
   }
   const tree = useMemo(buildTree, [])
   const [query, setQuery] = useState('')
-  const [module, setModule] = useState('Core')
+  const [module, setModule] = useState('Favorites')
   const [gearOpen, setGearOpen] = useState(false)
-  const [favs, setFavs] = useState([])
+  const [favs, setFavs] = useState(FAVORITES)
   const [menu, setMenu] = useState(null)
   const [toast, setToast] = useState('')
   const [picked, setPicked] = useState(null)
@@ -169,20 +172,20 @@ export default function Palette({ wide = false }) {
 
   return (
     <div className={`st-pal${wide ? ' st-pal-wide' : ''}`}>
-      <div className="st-pal-title">
+      {!wide && <div className="st-pal-title">
         <span className="st-pal-tabicon">
           <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
             <path d="M3 4h10M3 8h10M3 12h10" stroke="#6d879c" strokeWidth="1.4" strokeLinecap="round" />
           </svg>
         </span>
         <span className="st-pal-name">Mule Palette</span>
-        <button className="st-pal-x" title={wide ? 'Dock the palette at the right' : 'Dock the palette at the bottom'} aria-label="Dock the palette" onClick={() => studio.toggle('palBottom')}>
-          {wide ? '◧' : '⬓'}
+        <button className="st-pal-x" title="Dock the palette at the bottom" aria-label="Dock the palette" onClick={() => studio.toggle('palBottom')}>
+          ⬓
         </button>
         <button className="st-pal-x" title="Close" onClick={() => studio.toggle('palette')}>
           <UiIcon name="close" size={10} />
         </button>
-      </div>
+      </div>}
       <div className="st-pal-searchrow">
         <input className="st-pal-input" value={query} placeholder="Search in palette" onChange={(e) => setQuery(e.target.value)} />
         <button className="st-pal-clear" onClick={() => setQuery('')}>
@@ -238,7 +241,7 @@ export default function Palette({ wide = false }) {
             </div>
           ))}
         </div>
-        <div className="st-pal-items">
+        <div className={`st-pal-items${q || module === 'Favorites' ? ' st-pal-list' : ''}`}>
           {sections.map((s) => (
             <div key={s.key}>
               {s.title && heading(s.key, s.title)}

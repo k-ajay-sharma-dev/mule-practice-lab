@@ -10,11 +10,20 @@ import DebuggerView from './DebuggerView.jsx'
 import Palette from '../palette/Palette.jsx'
 import MunitView from './MunitView.jsx'
 import FailureView from '../tasks/FailureView.jsx'
+import ViewButton from './ViewButtons.jsx'
 import { useHost } from '../host.js'
 import './views.css'
 
+const ProgressIcon = (
+  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+    <rect x="1.500" y="8.500" width="13" height="5" fill="none" stroke="#8a949c" />
+    <rect x="3" y="10" width="6" height="2" fill="#2e9e4f" />
+    <path d="M4 3h6M8 1l2.500 2L8 5" fill="none" stroke="#2e9e4f" strokeWidth="1.300" />
+  </svg>
+)
+
 export default function BottomViews({ paletteDocked = false }) {
-  const { state, setBottom } = useStudio()
+  const { state, setBottom, toggle } = useStudio()
   const host = useHost()
   const taskInDock = Boolean(host?.task || state.task)
   const problems = useProblems()
@@ -38,7 +47,9 @@ export default function BottomViews({ paletteDocked = false }) {
     : sel
       ? sel.item.name || 'Flow'
       : 'Mule Properties'
+  const [closed, setClosed] = useState([])
   const tabs = [
+    ...(palHere || paletteDocked ? [{ id: 'palette', label: 'Mule Palette', icon: <UiIcon name="palette" size={16} /> }] : []),
     {
       id: 'properties',
       label: propTitle,
@@ -46,7 +57,8 @@ export default function BottomViews({ paletteDocked = false }) {
     },
     { id: 'console', label: 'Console', icon: <UiIcon name="console" size={16} /> },
     { id: 'problems', label: problems.length ? `Problems (${problems.length} ${problems.length === 1 ? 'item' : 'items'})` : 'Problems', icon: <UiIcon name="problems" size={16} /> },
-    ...(palHere || paletteDocked ? [{ id: 'palette', label: 'Mule Palette', icon: <UiIcon name="palette" size={16} /> }] : []),
+    { id: 'progress', label: 'Progress', icon: ProgressIcon },
+    { id: 'debugger', label: 'Mule Debugger', icon: <UiIcon name="debug" size={16} /> },
     ...(state.running
       ? [{
           id: 'client',
@@ -58,13 +70,33 @@ export default function BottomViews({ paletteDocked = false }) {
           ),
         }]
       : []),
-    ...(debug || state.session ? [{ id: 'debugger', label: 'Mule Debugger', icon: <UiIcon name="debug" size={16} /> }] : []),
     ...(!taskInDock && host?.task ? [{ id: 'labtask', label: 'Anypoint Task', icon: <TaskIcon size={16} /> }] : []),
     ...(state.failure ? [{ id: 'failure', label: 'Failure', icon: <TaskIcon size={16} /> }] : []),
     ...(state.munit ? [{ id: 'munit', label: 'MUnit', icon: <UiIcon name="run" size={16} /> }] : []),
     ...(!taskInDock && state.task ? [{ id: 'task', label: 'Anypoint Task', icon: <TaskIcon size={16} /> }] : []),
-  ]
-  const current = tabs.some((t) => t.id === state.bottom) ? state.bottom : 'properties'
+  ].filter((t) => !closed.includes(t.id))
+  const current = tabs.some((t) => t.id === state.bottom) ? state.bottom : tabs.some((t) => t.id === 'properties') ? 'properties' : tabs[0]?.id
+  // the x of a view closes it; anything that brings the view forward again (a menu, a selection, a run) reopens it
+  useEffect(() => {
+    setClosed((c) => (c.includes(state.bottom) ? c.filter((id) => id !== state.bottom) : c))
+  }, [state.bottom])
+  useEffect(() => {
+    const reset = () => setClosed([])
+    window.addEventListener('st-reset-sizes', reset)
+    return () => window.removeEventListener('st-reset-sizes', reset)
+  }, [])
+  const close = (id) => {
+    if (id === 'palette') {
+      toggle('palette')
+      setBottom('properties')
+      return
+    }
+    const at = tabs.findIndex((t) => t.id === id)
+    const next = tabs[at + 1] ?? tabs[at - 1]
+    if (!next) return
+    setBottom(next.id)
+    setClosed((c) => [...c, id])
+  }
   // errors that arrived while the Problems view was not in front are flagged on its tab until it is opened
   const [fresh, setFresh] = useState(false)
   const lastErrors = useRef(errors)
@@ -105,15 +137,28 @@ export default function BottomViews({ paletteDocked = false }) {
                 {errors}
               </i>
             )}
+            {t.id === current && (
+              <em
+                className="st-views-x"
+                title="Close"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  close(t.id)
+                }}
+              >
+                <UiIcon name="close" size={9} />
+              </em>
+            )}
           </button>
         ))}
         <span className="st-views-ctl">
-          <button className="st-vbtn" title={mode === 'min' ? 'Restore' : 'Minimize'} aria-label="Minimize the views" onClick={() => setMode(mode === 'min' ? 'normal' : 'min')}>
-            {mode === 'min' ? '△' : '–'}
-          </button>
-          <button className="st-vbtn" title={mode === 'max' ? 'Restore' : 'Maximize'} aria-label="Maximize the views" onClick={() => setMode(mode === 'max' ? 'normal' : 'max')}>
-            {mode === 'max' ? '❐' : '□'}
-          </button>
+          {current === 'palette' && (
+            <button type="button" className="st-winbtn" title="Dock the palette at the right" aria-label="Dock the palette" onClick={() => toggle('palBottom')}>
+              ◧
+            </button>
+          )}
+          <ViewButton shape={mode === 'min' ? 'restore' : 'min'} title={mode === 'min' ? 'Restore' : 'Minimize'} aria-label="Minimize the views" onClick={() => setMode(mode === 'min' ? 'normal' : 'min')} />
+          <ViewButton shape={mode === 'max' ? 'restore' : 'max'} title={mode === 'max' ? 'Restore' : 'Maximize'} aria-label="Maximize the views" onClick={() => setMode(mode === 'max' ? 'normal' : 'max')} />
         </span>
       </div>
       <div className="st-views-body" hidden={mode === 'min'}>
@@ -122,6 +167,7 @@ export default function BottomViews({ paletteDocked = false }) {
         {current === 'console' && <ConsoleView />}
         {current === 'client' && <ClientView />}
         {current === 'debugger' && <DebuggerView />}
+        {current === 'progress' && <div className="st-pv-empty">No operations to display at this time.</div>}
         {current === 'palette' && <Palette wide />}
         {current === 'munit' && <MunitView />}
         {current === 'failure' && <FailureView />}

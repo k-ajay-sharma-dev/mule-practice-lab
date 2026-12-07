@@ -1,7 +1,11 @@
 .st-ex { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--st-panel); color: var(--st-text); }
 .st-ex-title { display: flex; align-items: center; gap: 2px; height: 24px; padding: 0 4px; background: var(--st-bar); border-bottom: 1px solid var(--st-border); flex: none; }
-.st-ex-title-icon { display: inline-flex; margin-right: 4px; }
-.st-ex-title-text { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-ex-title-icon { display: inline-flex; flex: none; }
+.st-ex-title-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-ex-tab { display: flex; align-items: center; gap: 4px; align-self: stretch; min-width: 0; margin-left: -4px; padding: 0 6px; border-top: 2px solid #2f7fd1; background: var(--st-panel); }
+.st-ex-x { display: inline-flex; flex: none; padding: 2px; border: 0; border-radius: 2px; background: transparent; cursor: pointer; }
+.st-ex-x:hover { background: var(--st-select); }
+.st-ex-space { flex: 1; }
 .st-ex-task { display: flex; align-items: center; gap: 7px; width: 100%; padding: 5px 8px; border: 0; border-bottom: 1px solid var(--st-border); background: var(--st-select); color: var(--st-select-text); cursor: pointer; text-align: left; font-weight: 600; }
 .st-ex-task:hover { background: color-mix(in srgb, var(--st-select) 78%, var(--st-accent)); }
 .st-ex-task-icon { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: var(--st-ok); color: #fff; }
@@ -46,3 +50,23 @@
 .st-ex-dbtns { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
 .st-ex-dbtn { min-width: 64px; padding: 2px 10px; border: 1px solid var(--st-border); background: var(--st-bar); color: var(--st-text); font: inherit; border-radius: 2px; cursor: pointer; }
 .st-ex-dbtn:hover, .st-ex-dbtn:focus-visible { border-color: var(--st-accent); outline: none; }
+
+/* the left column: Package Explorer over Outline, APIkit Consoles and MUnit */
+.st-left { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.st-left-top { flex: 1; min-height: 0; }
+.st-out { position: relative; display: flex; flex-direction: column; flex: none; height: var(--st-out-h, 130px); max-height: 70%; min-height: 0; border-top: 1px solid var(--st-border); }
+.st-out > .st-split-y { top: -3px; }
+.st-left[data-mode='min'] .st-out { height: auto; }
+.st-left[data-mode='bottom'] .st-left-top { display: none; }
+.st-left[data-mode='bottom'] .st-out { flex: 1; max-height: none; }
+.st-out-tabs { display: flex; flex: none; min-width: 0; height: 24px; background: var(--st-bar); border-bottom: 1px solid var(--st-border); }
+.st-out-tabs > button { min-width: 0; padding: 0 6px; border: 0; border-top: 2px solid transparent; background: transparent; color: var(--st-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.st-out-tabs > button[aria-selected='true'] { flex-shrink: 0; background: var(--st-panel); color: var(--st-text); border-top-color: #2f7fd1; }
+.st-out-ctl { display: flex; align-items: center; margin-left: auto; padding: 0 2px; }
+.st-out-body { flex: 1; min-height: 0; overflow: auto; background: var(--st-panel); }
+.st-out-none { padding: 12px 8px; text-align: center; color: var(--st-muted); }
+.st-out-row { display: flex; align-items: center; gap: 5px; width: 100%; padding: 1px 8px; border: 0; background: transparent; text-align: left; white-space: nowrap; cursor: default; }
+.st-out-row:hover { background: color-mix(in srgb, var(--st-select) 45%, transparent); }
+.st-out-row.sel { background: var(--st-select); color: var(--st-select-text); }
+.st-out-child { padding-left: 22px; }
+@media (max-width: 640px) { .st-out { display: none; } }

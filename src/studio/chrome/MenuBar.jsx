@@ -401,6 +401,8 @@ export default function MenuBar() {
   const ref = useRef(null)
   const fieldRef = useRef(null)
   const viaKey = useRef(false)
+  // Windows underlines the letters of the menu names only while the keyboard is used (Alt)
+  const [keys, setKeys] = useState(false)
   const menus = buildMenus(a, { field: fieldRef.current, dialog: setDlg })
 
   const open = (i, byKey) => {
@@ -472,6 +474,7 @@ export default function MenuBar() {
     const onKey = (e) => {
       const mod = e.ctrlKey || e.metaKey
       const t = e.target
+      if (e.key === 'Alt') setKeys(true)
       const inField = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)
       if (e.altKey && !mod && !e.shiftKey) {
         const i = menus.findIndex((m) => MNEMONICS[m.label].toLowerCase() === e.key.toLowerCase())
@@ -545,8 +548,16 @@ export default function MenuBar() {
         }
       }
     }
+    const onUp = (e) => e.key === 'Alt' && setKeys(false)
+    const onBlur = () => setKeys(false)
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keyup', onUp)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keyup', onUp)
+      window.removeEventListener('blur', onBlur)
+    }
   })
 
   // Ctrl+B runs Project > Build All
@@ -570,7 +581,7 @@ export default function MenuBar() {
   }
 
   return (
-    <div className="st-menubar" role="menubar" ref={ref} onKeyDown={onKeyDown}>
+    <div className={`st-menubar${keys ? ' show-keys' : ''}`} role="menubar" ref={ref} onKeyDown={onKeyDown}>
       {menus.map((m, i) => {
         const mn = MNEMONICS[m.label]
         const at = m.label.indexOf(mn)

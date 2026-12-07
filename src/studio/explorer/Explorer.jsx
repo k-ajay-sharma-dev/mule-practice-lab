@@ -9,8 +9,8 @@ import './explorer.css'
 const startExpanded = () =>
   new Set([PROJECT_KEY, 'd:src/main/mule', 'd:src/main/resources', 'd:src/test/munit', 'd:src/test/resources'])
 
-export default function Explorer() {
-  const { state, openFile, setFile, deleteFile, renameFile, log } = useStudio()
+export default function Explorer({ controls = null }) {
+  const { state, openFile, setFile, deleteFile, renameFile, log, toggle: toggleView } = useStudio()
   const [expanded, setExpanded] = useState(startExpanded)
   const [sel, setSel] = useState(null)
   const [extra, setExtra] = useState([])
@@ -312,8 +312,14 @@ export default function Explorer() {
   return (
     <div className="st-ex">
       <div className="st-ex-title">
-        <span className="st-ex-title-icon"><UiIcon name="folder" size={14} /></span>
-        <span className="st-ex-title-text">Package Explorer</span>
+        <span className="st-ex-tab">
+          <span className="st-ex-title-icon"><UiIcon name="folder" size={14} /></span>
+          <span className="st-ex-title-text">Package Explorer</span>
+          <button type="button" className="st-ex-x" title="Close (Window, Show View opens it again)" aria-label="Close Package Explorer" onClick={() => toggleView('explorer')}>
+            <UiIcon name="close" size={9} />
+          </button>
+        </span>
+        <span className="st-ex-space" />
         <button type="button" className="st-ex-btn" title="Collapse All" aria-label="Collapse All" onClick={() => setExpanded(new Set([PROJECT_KEY]))}>
           <UiIcon name="chevronDown" size={14} />
         </button>
@@ -330,6 +336,7 @@ export default function Explorer() {
         <button type="button" className="st-ex-btn" title="Refresh (F5)" aria-label="Refresh" onClick={refresh}>
           <UiIcon name="refresh" size={14} />
         </button>
+        {controls}
       </div>
       {filter !== null && (
         <div className="st-ex-filter">

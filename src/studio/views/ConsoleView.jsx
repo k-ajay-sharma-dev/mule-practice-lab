@@ -52,6 +52,8 @@ export default function ConsoleView() {
     setRunning(false)
     log('INFO', 'Application stopped')
   }
+  // nothing was run yet: there is no console, as Eclipse says it
+  const none = lines.length === 0 && !state.running && !startedAt
   const lineText = (l) => `${l.level.padEnd(5)} ${times ? `${l.at} ` : ''}${l.shown}`
   const copy = async () => {
     const text = (visible.length ? visible : stamped).map(lineText).join('\n')
@@ -94,13 +96,13 @@ export default function ConsoleView() {
           <option value="DEBUG">Debug</option>
         </select>
         <input className="st-pv-filter" placeholder="Filter" aria-label="Filter the console" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <span className="st-con-sub">
+        {!none && <span className="st-con-sub">
           {state.running ? `${app} [Mule Applications] <running>` : `${app} [Mule Applications] <terminated>`}
           {startedAt ? ` (${stamp(startedAt).slice(0, 19)})` : ''}
-        </span>
+        </span>}
       </div>
       <div className="st-con-lines" ref={box}>
-        {lines.length === 0 && <div className="st-pv-empty">Console is clear.</div>}
+        {none && <div className="st-pv-empty">No consoles to display at this time.</div>}
         {lines.length > 0 && visible.length === 0 && <div className="st-pv-empty">No line matches the filter.</div>}
         {visible.map((l) => (
           <div key={l.id} className={`st-con-line st-lvl-${l.level}`}>

@@ -152,8 +152,8 @@ export default function ProblemsView() {
   const clickSort = (col) => setSort((s) => (s?.col === col ? (s.dir === 1 ? { col, dir: -1 } : null) : { col, dir: 1 }))
   const filtered = shown.length !== problems.length
   return (
-    <div className="st-pv">
-      <div className="st-pv-head">
+    <div className="st-pv" data-empty={problems.length === 0}>
+      {problems.length > 0 && <div className="st-pv-head">
         <span className="st-pv-count">
           {plural(errors, 'error', 'errors')}, {plural(warnings, 'warning', 'warnings')}, 0 others
         </span>
@@ -169,13 +169,13 @@ export default function ProblemsView() {
           </button>
           <input className="st-pv-filter" placeholder="Filter" aria-label="Filter problems" value={query} onChange={(e) => setQuery(e.target.value)} />
         </span>
-      </div>
+      </div>}
       <div className="st-pv-scroll">
         <table className="st-pv-table">
           <thead>
             <tr>
               {COLS.map(([col, label], i) => (
-                <th key={col} style={i === 0 ? { width: '40%' } : col === 'type' ? { width: 90 } : undefined} onClick={() => clickSort(col)} title="Click to sort">
+                <th key={col} style={i === 0 ? { width: '55%' } : col === 'type' ? { width: 90 } : undefined} onClick={() => clickSort(col)} title="Click to sort">
                   {label}
                   {sort?.col === col && <span className="st-pv-sort">{sort.dir === 1 ? ' ▲' : ' ▼'}</span>}
                 </th>
@@ -188,9 +188,7 @@ export default function ProblemsView() {
             ))}
           </tbody>
         </table>
-        {shown.length === 0 && (
-          <div className="st-pv-empty">{filtered ? 'No problems match the filter.' : 'No problems to show.'}</div>
-        )}
+        {shown.length === 0 && filtered && <div className="st-pv-empty">No problems match the filter.</div>}
       </div>
     </div>
   )

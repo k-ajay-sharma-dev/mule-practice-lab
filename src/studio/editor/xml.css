@@ -85,9 +85,10 @@
 .st-x-comment { color: #7a7f87; font-style: italic; }
 .st-x-cdata { color: #7b3fa0; }
 .st-x-pi { color: #7b3fa0; }
-.st-dark .st-x-tag { color: #6cb6ff; }
-.st-dark .st-x-attr { color: #e0a860; }
-.st-dark .st-x-value { color: #8fd18f; }
+.st-dark .st-x-tag { color: #1e9fd6; font-weight: 700; }
+.st-dark .st-x-attr { color: #9fcf2a; }
+.st-dark .st-x-value { color: #17c3a2; font-style: italic; }
+.st-dark .st-x-punct { color: #7fa08a; }
 .st-dark .st-x-cdata,
 .st-dark .st-x-pi { color: #c79be6; }
 

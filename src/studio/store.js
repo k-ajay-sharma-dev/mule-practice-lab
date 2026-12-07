@@ -48,7 +48,7 @@ const initial = () => {
     theme: startTheme(), // 'light' | 'dark'
     palette: true,
     explorer: true,
-    consoleLines: [{ id: 1, level: 'INFO', text: 'Anypoint Studio 7.19 is ready.' }],
+    consoleLines: [],
     running: false,
     runMode: null, // 'run' | 'debug' | null: how the application was started
     breakpoints: {}, // component id -> true

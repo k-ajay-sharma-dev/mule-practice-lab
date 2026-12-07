@@ -7,7 +7,7 @@ import TitleBar from './chrome/TitleBar.jsx'
 import MenuBar from './chrome/MenuBar.jsx'
 import Toolbar from './chrome/Toolbar.jsx'
 import StatusBar from './chrome/StatusBar.jsx'
-import Explorer from './explorer/Explorer.jsx'
+import LeftColumn from './explorer/LeftColumn.jsx'
 import EditorArea from './editor/EditorArea.jsx'
 import Palette from './palette/Palette.jsx'
 import OpenResource from './chrome/OpenResource.jsx'
@@ -132,6 +132,7 @@ function Screen({ embedded }) {
   if (size.exp) vars['--st-exp-w'] = `${size.exp}px`
   if (size.pal) vars['--st-pal-w'] = `${size.pal}px`
   if (size.bot) vars['--st-bot-h'] = `${size.bot}px`
+  if (size.out) vars['--st-out-h'] = `${size.out}px`
   const edge = (key, axis, lo, hi, sign, label) => (
     <div
       className={`st-split st-split-${axis}`}
@@ -153,6 +154,7 @@ function Screen({ embedded }) {
       style={vars}
       onKeyDown={onKeyDown}
       onDoubleClick={(e) => e.target.closest?.('.st-ed-tab') && setMax((m) => !m)}
+      onClick={(e) => e.target.closest?.('.st-ed-max') && setMax((m) => !m)}
     >
       {!host && <FailureFromUrl />}
       <TitleBar />
@@ -164,7 +166,7 @@ function Screen({ embedded }) {
       <div className="st-body" data-explorer={state.explorer} data-palette={state.palette && !state.palBottom && !(hasTask && taskDock)} data-task={hasTask && taskDock}>
         {state.explorer && (
           <aside className="st-explorer" aria-label="Package Explorer">
-            <Explorer />
+            <LeftColumn edge={edge('out', 'y', 60, 500, -1, 'Outline height')} />
             {edge('exp', 'x', 140, 520, 1, 'Package Explorer width')}
           </aside>
         )}

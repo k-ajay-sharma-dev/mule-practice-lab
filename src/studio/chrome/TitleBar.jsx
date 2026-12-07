@@ -10,6 +10,12 @@ export function windowTitle(state) {
   return text
 }
 
+const glyph = (d) => (
+  <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+    <path d={d} fill="none" stroke="currentColor" />
+  </svg>
+)
+
 // The window title bar as the operating system draws it. Inside a page of the site the toolbar shows the title instead,
 // so the editor gets the line.
 export default function TitleBar() {
@@ -22,11 +28,11 @@ export default function TitleBar() {
       <span className="st-titlebar-icon">
         <UiIcon name="mule" size={16} />
       </span>
-      <span className="st-titlebar-text">{text}</span>
+      <span className="st-titlebar-text">workspace - {text}</span>
       <span className="st-winbtns">
-          <span className="st-winbtn" title="Minimize">_</span>
-          <span className="st-winbtn" title="Maximize">&#9633;</span>
-          <button type="button" className="st-winbtn st-winbtn-close" title="Close Studio and go back" aria-label="Close Studio" onClick={() => { window.location.hash = '#/' }}>&#10005;</button>
+        <span className="st-winbtn" title="Minimize">{glyph('M0 5.5h10')}</span>
+        <span className="st-winbtn" title="Restore Down">{glyph('M.5 2.5h7v7h-7zM2.5 2.5v-2h7v7h-2')}</span>
+        <button type="button" className="st-winbtn st-winbtn-close" title="Close Studio and go back" aria-label="Close Studio" onClick={() => { window.location.hash = '#/' }}>{glyph('M.5.5l9 9M9.5.5l-9 9')}</button>
       </span>
     </div>
   )

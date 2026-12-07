@@ -20,7 +20,12 @@ function Dialog({ title, onClose, children, foot, wide }) {
   return (
     <div className="st-dialog-back" onMouseDown={onClose}>
       <div className={`st-dialog${wide ? ' st-dialog-wide' : ''}`} role="dialog" aria-label={title} onMouseDown={(e) => e.stopPropagation()}>
-        <div className="st-dialog-title">{title}</div>
+        <div className="st-dialog-title">
+          <span>{title}</span>
+          <button type="button" className="st-dialog-x" aria-label="Close the dialog" title="Close" onClick={onClose}>
+            &#10005;
+          </button>
+        </div>
         <div className="st-dialog-body">{children}</div>
         <div className="st-dialog-foot">{foot}</div>
       </div>

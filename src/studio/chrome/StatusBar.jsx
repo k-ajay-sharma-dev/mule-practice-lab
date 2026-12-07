@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useActions } from './actions.js'
-import { STUDIO_VERSION, MULE_VERSION } from './Dialogs.jsx'
 import './chrome.css'
 
-const MAX = 512
 const AREA = '.st-xml-area, .st-ed-area'
 
 // The Line and Column of the text editor that is open: read from the textarea itself.
@@ -34,65 +32,29 @@ function useCursor(active) {
   return at
 }
 
-// The heap indicator of Eclipse: used of total memory. It moves a little, more when the application runs. Click: garbage collector.
-function useMemory(running) {
-  const [used, setUsed] = useState(128)
-  useEffect(() => {
-    const target = running ? 230 : 128
-    const t = setInterval(() => setUsed((u) => Math.round(Math.max(96, Math.min(MAX - 40, u + (target - u) * 0.15 + (Math.random() - 0.5) * 10)))), 1500)
-    return () => clearInterval(t)
-  }, [running])
-  return [used, () => setUsed(88)]
-}
-
+// As sparse as the real one: it is empty until there is something to say (cursor of a text editor, a running
+// application, a breakpoint), which Studio writes at the right end.
 export default function StatusBar() {
   const a = useActions()
   const { state } = a
-  const act = state.active
-  const file = act ? act.split('/').pop() : null
-  const sel = state.selected ? 'Component selected' : null
-  const cursor = useCursor(`${act}|${state.views[act] ?? ''}`)
-  const [used, gc] = useMemory(state.running)
-  const runLabel = state.running ? (state.runMode === 'debug' ? 'Running (debug)' : 'Running') : 'Stopped'
+  const cursor = useCursor(`${state.active}|${state.views[state.active] ?? ''}`)
+  const runLabel = state.runMode === 'debug' ? 'Running (debug)' : 'Running'
   return (
     <div className="st-statusbar">
-      <span className="st-sb-cell st-sb-grow" title={act ? `${state.project.name}/${act}` : undefined}>
-        {file ? (
-          <>
-            {state.project.name}/{act}
-            {state.dirty[act] ? ' | modified' : ''}
-            {sel ? ` | ${sel}` : ''}
-          </>
-        ) : (
-          state.project.name
-        )}
-      </span>
+      <span className="st-sb-grow" />
       {cursor && (
         <span className="st-sb-cell" title="Cursor position">
-          Line {cursor.line}, Column {cursor.col}
+          {cursor.line} : {cursor.col}
         </span>
       )}
-      <span className="st-sb-cell">Mule Server {MULE_VERSION} EE</span>
-      <button
-        type="button"
-        className="st-sb-cell st-sb-btn"
-        title={state.running ? 'Click to stop the application' : 'Click to run the application'}
-        aria-label={`${runLabel}. ${state.running ? 'Stop' : 'Run'} the application`}
-        onClick={() => (state.running ? a.stop() : a.run())}
-      >
-        <span className={`st-sb-dot${state.running ? ' is-on' : ''}`} />
-        {runLabel}
-      </button>
       {state.session && <span className="st-sb-cell st-sb-paused">Paused at a breakpoint</span>}
-      <span className="st-sb-cell st-sb-mem" title="Heap memory. Click to run the garbage collector." onClick={gc} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && gc()}>
-        <span className="st-sb-gauge" role="progressbar" aria-valuemin={0} aria-valuemax={MAX} aria-valuenow={used} aria-label="Memory">
-          <span className="st-sb-gauge-fill" style={{ width: `${(used / MAX) * 100}%` }} />
-          <span className="st-sb-gauge-text">
-            {used}M of {MAX}M
-          </span>
-        </span>
-      </span>
-      <span className="st-sb-cell">Anypoint Studio {STUDIO_VERSION.replace(/\.0$/, '')}</span>
+      {state.running && (
+        <button type="button" className="st-sb-cell st-sb-btn" title="Click to stop the application" aria-label={`${runLabel}. Stop the application`} onClick={a.stop}>
+          <span className="st-sb-dot is-on" />
+          {runLabel} {state.project.name}
+        </button>
+      )}
+      <span className="st-tb-grip" aria-hidden="true" />
     </div>
   )
 }
