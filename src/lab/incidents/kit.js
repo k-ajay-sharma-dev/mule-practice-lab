@@ -1,7 +1,7 @@
 // The building blocks of what is done outside the code in a production incident, in the console where it is really done:
 // Runtime Manager (stop, start, replicas, worker size, properties), the SFTP or FTP client, Azure, Anypoint MQ, ActiveMQ,
 // Service Bus, Kafka and the database. The contract is in ./index.js.
-import { deployApp, finishDeploys, startApp, stopApp } from '../platform.js'
+import { deployApp, finishDeploys, restartApp, stopApp } from '../platform.js'
 import { fileRec, moveFile, newContainer, newServerSys, newShare, newStorage, removeFile, setTier, systemsOf } from '../platform-systems.js'
 import { ackMessage, moveBack } from '../platform-mq.js'
 import { defaultJms, moveMessage, purgeQueue, sendTo } from '../platform-jms.js'
@@ -22,10 +22,10 @@ const RM = 'Runtime Manager'
 // the lab remembers that the app was stopped (incident.js, settle), so a start after it is a restart
 export const restart = () => ({
   where: RM,
-  how: (f) => `Runtime Manager, Applications, ${f.app}: Stop, then Start.`,
+  how: (f) => `Runtime Manager, Applications, ${f.app}: Restart.`,
   done: (s, f) => Boolean(app(s, f)?.store?.stopped) && running(s, f),
   stops: true,
-  solve: (s, f) => finishDeploys(startApp(stopApp(s, f.app), f.app)),
+  solve: (s, f) => finishDeploys(restartApp(s, f.app)),
 })
 export const stop = () => ({
   where: RM,

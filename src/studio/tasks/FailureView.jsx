@@ -32,7 +32,7 @@ export default function FailureView() {
         <b className="tk-title">{f.title}</b>
         <span className="tk-tag">{sys.name}</span>
         <span className="tk-spacer" />
-        <a className="tk-link" href={`#/failure-lab?sys=${sys.id}&f=${f.id}`}>Open in the Failure Lab</a>
+        <a className="tk-link" href={`#/failure-lab?sys=${sys.id}&f=${f.id}`}>Open the incident lab</a>
         <button className="tk-link" onClick={closeTask}>Close</button>
       </div>
       <div className="tk-cols">

@@ -754,6 +754,15 @@ export const stopApp = (state, name) =>
     delete app.serving
   })
 export const startApp = (state, name) => edit(state, (s) => void (appNamed(s, name).status = 'Starting'))
+// Restart in Runtime Manager: the replicas stop and start again with the same configuration. A production incident
+// remembers the stop (lab/incident.js), as it does for Stop and then Start.
+export const restartApp = (state, name) =>
+  edit(state, (s) => {
+    const app = appNamed(s, name)
+    app.status = 'Starting'
+    delete app.serving
+    if (app.incident) app.store = { ...app.store, stopped: true }
+  })
 export const deleteApp = (state, name) =>
   edit(state, (s) => {
     const app = appNamed(s, name)
@@ -851,6 +860,7 @@ export const runNow = (state, name, flow) =>
     if (app.status !== 'Running') return
     const x = app.schedules.find((y) => y.flow === flow)
     runOnNodes(s, app, x, true)
+    x.byHand = s.clock
     if (x.type === 'fixed') x.at = s.clock + everyMs(x) // running it resets the timer
     s.clock += 1000
     checkAlerts(s)

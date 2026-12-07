@@ -8,7 +8,7 @@ import { line } from './platform-log.js'
 import { ask, OPS } from './platform-kit.js'
 import { commitStudio } from './github.js'
 import { registerBuild } from './studio-build.js'
-import { FIX, OVERRIDES, QUICK } from './incidents/index.js'
+import { FIX, OVERRIDES, QUICK, SECOND } from './incidents/index.js'
 import { checkIncident, fixedText, incidentPath, incidentText } from './incident-file.js'
 import { SEVERITY, start, step, tryQuick, trySecondCause, trySecondFix } from '../failure-lab/engine.js'
 import { diagnosis } from '../failure-lab/diagnose.js'
@@ -17,7 +17,7 @@ export const incidentLabId = (failureId) => `fx-${failureId}`
 export const failureIdOf = (labId) => (labId?.startsWith('fx-') ? labId.slice(3) : null)
 
 // the three jars a project can build: as it was found, with a change that does not fix it, and fixed
-export const packages = (f) => ({ broken: `fx-${f.id}`, wrong: `fx-${f.id}-wrong`, fixed: `fx-${f.id}-fixed` })
+export const packages = (f) => ({ broken: `fx-${f.id}`, wrong: `fx-${f.id}-wrong`, fixed: `fx-${f.id}-fixed`, second: `fx-${f.id}-second` })
 
 const MAX_LOGS = 120
 const level = (lvl) => (lvl === 'DEBUG' ? 'INFO' : lvl)
@@ -56,12 +56,16 @@ function packagesOf(f) {
       },
     },
   })
-  return { [ids.broken]: of('broken'), [ids.wrong]: of('wrong'), [ids.fixed]: of('fixed') }
+  return { [ids.broken]: of('broken'), [ids.wrong]: of('wrong'), [ids.fixed]: of('fixed'), [ids.second]: of('fixed') }
 }
 
 export function registerIncident(f) {
   registerPackages(packagesOf(f))
-  registerBuild(f.id, (files) => (checkIncident(f, files[incidentPath(f)]).ok ? packages(f).fixed : packages(f).wrong))
+  registerBuild(f.id, (files) => {
+    const ids = packages(f)
+    if (!checkIncident(f, files[incidentPath(f)]).ok) return QUICK[f.id]?.keeps?.(files) ? ids.broken : ids.wrong
+    return SECOND[f.id]?.built?.(files) ? ids.second : ids.fixed
+  })
 }
 
 // ---------- what the on-call person does in Runtime Manager ----------
@@ -88,6 +92,9 @@ export const incidentSecond = (state, f, i) =>
 
 // After every change of the lab state: the action for tonight done in its own console moves the application on
 export function settle(state, f) {
+  const later = SECOND[f.id]
+  const now = simOf(state, f)
+  if (later && now?.retested && now.second !== 'done' && later.done(state, f)) return incidentSecond(state, f, f.second.fix.findIndex((o) => o.ok))
   const action = QUICK[f.id]
   const a = incidentApp(state, f)
   const sim = a?.store?.sim
@@ -140,6 +147,7 @@ function startState(sys, f) {
   })
   QUICK[f.id]?.seed?.(s, f)
   FIX[f.id]?.seed?.(s, f)
+  SECOND[f.id]?.seed?.(s, f)
   s = advance(s, 5 * MINUTE)
   const mail = (t, source, subject, body) => ({ t, to: OPS, source, subject, body })
   s.mail = [
@@ -163,7 +171,9 @@ function generated(sys, f, index) {
   const studio = (s) => s.studio.find((p) => p.name === f.app)
   const app = (s) => incidentApp(s, f)
   const sim = (s) => simOf(s, f)
-  const deployed = (s) => app(s)?.pkg === ids.fixed && app(s).status === 'Running'
+  const deployed = (s) => [ids.fixed, ids.second].includes(app(s)?.pkg) && app(s).status === 'Running'
+  const later = SECOND[f.id]
+  const secondRight = f.second?.fix.findIndex((o) => o.ok)
   const quick = QUICK[f.id]
   const fix = FIX[f.id]
   const right = f.quick.options.findIndex((o) => o.ok)
@@ -182,14 +192,19 @@ function generated(sys, f, index) {
       ? [{ title: `Fix the cause in ${fix.where}`, how: fix.how(f), done: (s) => fix.done(s, f) && sim(s)?.mode === 'fixed' }]
       : [
           { title: 'Fix the project in Studio', how: `Open Anypoint Studio and the file ${incidentPath(f)}. The Anypoint Task view says what the fixed code must do and checks it.`, done: (s) => checkIncident(f, studio(s)?.files?.[incidentPath(f)]).ok },
-          { title: 'Commit and push', how: 'In Studio, Project, Team, Commit and Push. The pipeline builds a new jar with the next version number.', done: (s) => studio(s)?.pkg === ids.fixed && Boolean(studio(s).jar) },
+          { title: 'Commit and push', how: 'In Studio, Project, Team, Commit and Push. The pipeline builds a new jar with the next version number.', done: (s) => [ids.fixed, ids.second].includes(studio(s)?.pkg) && Boolean(studio(s).jar) },
           { title: 'Redeploy the application', how: `Runtime Manager, ${f.app}, Settings. Choose the new jar under Application File and Apply Changes.`, done: deployed },
         ]),
     { title: 'Prove that it recovered', how: 'Move the lab clock 5 minutes. The same trouble comes back once: read in the logs how the application handles it now.', done: (s) => (fix ? fix.done(s, f) : deployed(s)) && Boolean(sim(s)?.retested) },
     ...(f.second
       ? [
           ask('A new problem shows', `The logs after the fix show something new: ${f.second.symptom} What is the cause?`, f.second.causes.map((c) => c.label), f.second.causes.findIndex((c) => c.ok), f.second.lesson),
-          { title: 'Fix the new problem', how: `Runtime Manager, ${f.app}, Dashboard, Incident. Choose the change that goes in at: ${f.second.fixWhere}.`, done: (s) => sim(s)?.second === 'done' },
+          ...(later
+            ? [
+                ask('Choose the change', `Which change solves it? It goes in at: ${f.second.fixWhere}.`, f.second.fix.map((o) => o.label), secondRight, f.second.fix[secondRight].note),
+                { title: `Do it in ${later.where}`, how: later.how(f), done: (s) => sim(s)?.second === 'done' },
+              ]
+            : [{ title: 'Fix the new problem', how: `Runtime Manager, ${f.app}, Dashboard, Incident. Choose the change that goes in at: ${f.second.fixWhere}.`, done: (s) => sim(s)?.second === 'done' }]),
         ]
       : []),
   ]
@@ -221,21 +236,20 @@ function generated(sys, f, index) {
     docs: 'https://docs.mulesoft.com/mule-runtime/latest/',
     // the path a learner takes, for the check script
     solve(first) {
+      const finish = (s) => (!f.second ? s : later ? settle(later.solve(s, f), f) : incidentSecond(s, f, secondRight))
       let s = mark(mark(first, 'inbox'), `logs:${f.app}`)
       s = quick ? settle(quick.solve(quick.stops ? settle(stopApp(s, f.app), f) : s, f), f) : incidentQuick(s, f, right)
       s = advance(s, ((f.quick.relapse ?? 0) + 2) * MINUTE)
       if (fix) {
         s = settle(fix.solve(s, f), f)
         if (app(s).status === 'Stopped') s = finishDeploys(startApp(s, f.app))
-        s = advance(s, 5 * MINUTE)
-        return f.second ? incidentSecond(s, f, f.second.fix.findIndex((o) => o.ok)) : s
+        return finish(advance(s, 5 * MINUTE))
       }
       s = saveStudioFiles(s, f.app, { ...studio(s).files, [incidentPath(f)]: fixedText(f) })
       s = commitStudio(markStudioTask(s, f.app), f.app)
       const jar = jarsOf(s).find((j) => j.project === f.app)
       s = finishDeploys(deployApp(s, { replicas: 1, vCores: 0.1, ...jar, name: f.app, editing: true }).state)
-      s = advance(s, 5 * MINUTE)
-      return f.second ? incidentSecond(s, f, f.second.fix.findIndex((o) => o.ok)) : s
+      return finish(advance(s, 5 * MINUTE))
     },
   }
 }

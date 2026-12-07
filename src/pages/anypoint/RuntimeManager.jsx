@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, lazy, Suspense } from 'react'
 import {
   addRmAlert, appNamed, clearStore, deleteStoreKey, hybridTargets, cpuOf, cronError, dayText, deleteApp, rollbackApp, deployApp, endpointOf, eventsOf, heapOf, HOUR, internalOf, jarsOf, LOG_LEVELS, mark, removeRmAlert, REPLICA_SIZES, replicaName, RM_CONDITIONS,
-  RM_SEVERITIES, runNow, RUNTIME_VERSIONS, scheduleText, searchLogs, setRmAlert, setSchedule, stamp, startApp, stopApp, TIME_ZONES, UNIT_NAMES,
+  RM_SEVERITIES, runNow, RUNTIME_VERSIONS, scheduleText, searchLogs, setRmAlert, setSchedule, restartApp, stamp, startApp, stopApp, TIME_ZONES, UNIT_NAMES,
 } from '../../lab/platform.js'
 import { packageOf } from '../../lab/platform-packages.js'
 import { gb, replicaIds, sizeOf } from '../../lab/platform-capacity.js'
@@ -83,6 +83,7 @@ function AppPage({ app, tab, state, update, go }) {
         <h2>{app.name}</h2>
         <span className="pc-grow" />
         {app.status === 'Stopped' ? <Btn onClick={() => update((s) => startApp(s, app.name))}>Start</Btn> : <Btn disabled={app.status === 'Starting'} onClick={() => update((s) => stopApp(s, app.name))}>Stop</Btn>}
+        {app.status === 'Running' && <Btn onClick={() => update((s) => restartApp(s, app.name))}>Restart</Btn>}
       </div>
       {tab === 'Dashboard' && <Overview app={app} state={state} update={update} go={go} />}
       {tab === 'Logs' && <Logs app={app} state={state} update={update} />}

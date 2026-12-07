@@ -1,5 +1,5 @@
 import { failureOf, SYSTEMS } from '../../failure-lab/systems/index.js'
-import { QUICK } from '../../lab/incidents/index.js'
+import { QUICK, SECOND } from '../../lab/incidents/index.js'
 import { incidentQuick, incidentSecond, registerIncident } from '../../lab/incident.js'
 import { Btn, Note } from './parts.jsx'
 
@@ -44,7 +44,15 @@ export default function IncidentPanel({ app, update }) {
           ))}
         </>
       )}
-      {sim.retested && f.second && (
+      {sim.retested && f.second && SECOND[f.id] && (
+        <>
+          <Note>
+            <b>{f.second.title}.</b> {f.second.error}
+          </Note>
+          <p className={sim.second === 'done' ? 'pc-good' : 'pc-dim'}>{sim.second === 'done' ? f.second.fix.find((o) => o.ok).note : `This one is changed in ${SECOND[f.id].where}.`}</p>
+        </>
+      )}
+      {sim.retested && f.second && !SECOND[f.id] && (
         <>
           <Note>
             <b>{f.second.title}.</b> {f.second.error}
