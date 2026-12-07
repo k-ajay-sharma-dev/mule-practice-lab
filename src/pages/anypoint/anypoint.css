@@ -1,4 +1,4 @@
-/* The practice console. It is always light, like the platform it trains for, so it has its own colours. */
+/* The practice console. It has its own light colours; the dark theme is made from them (scripts/dark-skin-plugin.js). */
 .pc-skin {
   --pc-blue: #0176d3;
   --pc-ink: #32325d;
