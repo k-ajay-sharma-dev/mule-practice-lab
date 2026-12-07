@@ -2,7 +2,7 @@
 export default async ({ failsOn, passes, one, handlerFor, flowOf, remove, step, scope }) => {
   // FL-126
   // Read the slot first, then insert: two requests can both see it free.
-  await failsOn('fl-126', 'No SELECT checks the slot first', (d) => {
+  await failsOn('fl-126', "There is a Database Insert and no Database Select", (d) => {
     d.flows[0].steps.unshift(step('db-select', { database: 'PostgreSQL', sql: 'SELECT room_id FROM room_bookings WHERE room_id = :roomId AND slot_start = :slotStart', target: 'existing' }))
   })
   // One handler for every error: a database outage tells people the room is taken.
@@ -12,19 +12,19 @@ export default async ({ failsOn, passes, one, handlerFor, flowOf, remove, step, 
     h.config.when = ''
   })
   // A taken slot answers 400.
-  await failsOn('fl-126', 'answers 409', (d) => {
+  await failsOn('fl-126', "An error handler for DB:QUERY_EXECUTION sets httpStatus to 409", (d) => {
     one(d, 'set-variable', (n) => n.config.value === '409').config.value = '400'
   })
   // The new booking answers 200.
-  await failsOn('fl-126', 'answers 201', (d) => {
+  await failsOn('fl-126', "After the Database Insert, on the main path, a Set Variable sets httpStatus to 201", (d) => {
     remove(d.flows[0].steps, 'set-variable')
   })
   // The listener takes any method.
-  await failsOn('fl-126', 'is a POST', (d) => {
+  await failsOn('fl-126', "An HTTP Listener has Path /rooms/{roomId}/bookings and Allowed methods POST", (d) => {
     d.flows[0].source.config.allowedMethods = ''
   })
   // No handler for the outage.
-  await failsOn('fl-126', 'answers 503', (d) => {
+  await failsOn('fl-126', "An error handler for DB:CONNECTIVITY sets httpStatus to 503", (d) => {
     d.flows[0].errorHandlers.splice(1, 1)
   })
   // On Error Continue for the conflict, with no When condition.
@@ -52,17 +52,17 @@ export default async ({ failsOn, passes, one, handlerFor, flowOf, remove, step, 
     for (const h of one(d, 'try').errorHandlers) h.type = 'on-error-propagate'
   })
   // Marked SENT before the text is sent.
-  await failsOn('fl-127', 'only after its text was accepted', (d) => {
+  await failsOn('fl-127', "A Database Update whose SQL sets 'SENT' comes after the HTTP Request, not in an error handler", (d) => {
     const steps = one(d, 'try').steps
     const mark = steps.splice(steps.findIndex((n) => n.type === 'db-update'), 1)[0]
     steps.unshift(mark)
   })
   // Every appointment tomorrow is read, reminded or not: owners get a second text each hour.
-  await failsOn('fl-127', 'still need a reminder', (d) => {
+  await failsOn('fl-127', "The Database Select SQL reads appointments filtered on reminder_status = pending", (d) => {
     one(d, 'db-select').config.sql = 'SELECT appointment_id, pet_name, owner_phone, starts_at FROM appointments WHERE appointment_date = :tomorrow'
   })
   // A refused number is only logged, so it is tried every hour.
-  await failsOn('fl-127', 'marked BAD_NUMBER', (d) => {
+  await failsOn('fl-127', "An On Error Continue for HTTP:BAD_REQUEST has a Database Update that sets BAD_NUMBER", (d) => {
     remove(handlerFor(d, 'BAD_REQUEST').steps, 'db-update')
   })
   // A fixed frequency of one hour.
@@ -76,11 +76,11 @@ export default async ({ failsOn, passes, one, handlerFor, flowOf, remove, step, 
 
   // FL-128
   // The change flow removes another key, so the old list stays.
-  await failsOn('fl-128', 'removes the same key', (d) => {
+  await failsOn('fl-128', "An Object Store: Remove uses the same Key as the Retrieve", (d) => {
     one(d, 'os-remove').config.key = 'branch-list'
   })
   // No Choice: every request calls the branch master.
-  await failsOn('fl-128', 'only when nothing is cached', (d) => {
+  await failsOn('fl-128', "The HTTP Request runs only on a miss: inside a Choice, or in an On Error Continue for OS:KEY_NOT_FOUND", (d) => {
     const choice = one(d, 'choice')
     d.flows[0].steps.splice(d.flows[0].steps.indexOf(choice), 1, ...choice.routes[0].steps)
   })
@@ -90,11 +90,11 @@ export default async ({ failsOn, passes, one, handlerFor, flowOf, remove, step, 
     flowB.steps.splice(0, 1, ...one(d, 'try').steps)
   })
   // The list is stored under another key than the one read.
-  await failsOn('fl-128', 'under the key the lookup reads', (d) => {
+  await failsOn('fl-128', "After the HTTP Request, an Object Store: Store uses the same Key as the Retrieve", (d) => {
     one(d, 'os-store').config.key = 'branch_list'
   })
   // The listener answers every method.
-  await failsOn('fl-128', 'is a GET', (d) => {
+  await failsOn('fl-128', "An HTTP Listener has Path /branches and Allowed methods GET", (d) => {
     d.flows[0].source.config.allowedMethods = ''
   })
   // The key written as a DataWeave string, and a handler for any error.
@@ -109,7 +109,7 @@ export default async ({ failsOn, passes, one, handlerFor, flowOf, remove, step, 
     one(d, 'choice').routes[0].config.expression = '#[payload.schemaVersion == 1]'
   })
   // Unknown versions raise an error, so they are delivered again and again.
-  await failsOn('fl-129', 'parking queue', (d) => {
+  await failsOn('fl-129', "Inside the Choice, an Anypoint MQ Publish has Queue points-earned-parked", (d) => {
     one(d, 'choice').otherwise = [step('raise-error', { type: 'APP:UNKNOWN_VERSION', description: 'Unknown schemaVersion' })]
   })
   // One handler for every database error: an outage acknowledges the event and it is lost.
@@ -123,7 +123,7 @@ export default async ({ failsOn, passes, one, handlerFor, flowOf, remove, step, 
     handlerFor(d, 'QUERY_EXECUTION').type = 'on-error-propagate'
   })
   // The parked event is also saved.
-  await failsOn('fl-129', 'only on the routes for known versions', (d) => {
+  await failsOn('fl-129', "A Database Insert into points_ledger is in the Choice routes, not in the default branch", (d) => {
     one(d, 'choice').otherwise.push(step('flow-ref', { name: 'save-points' }))
   })
   // The insert written in each route, with no sub-flow.
@@ -139,24 +139,24 @@ export default async ({ failsOn, passes, one, handlerFor, flowOf, remove, step, 
 
   // FL-130
   // Until Successful around the POST: a slow bank gets the payment twice.
-  await failsOn('fl-130', 'never sends a payment twice', (d) => {
+  await failsOn('fl-130', "An HTTP Request POSTs to /bank/payments and is not inside Until Successful", (d) => {
     const steps = d.flows[0].steps
     const post = one(d, 'http-request', (n) => n.config.method === 'POST')
     steps.splice(steps.indexOf(post), 1, scope('until-successful', { maxRetries: 2, millisBetweenRetries: 2000 }, [post]))
   })
   // A timeout marks the payment FAILED, which invites the ERP to send it again.
-  await failsOn('fl-130', 'marked UNKNOWN', (d) => {
+  await failsOn('fl-130', "The handler for HTTP:TIMEOUT has a Database Update to UNKNOWN and sets httpStatus to 202", (d) => {
     const h = handlerFor(d, 'TIMEOUT')
     h.steps.find((n) => n.type === 'db-update').config.sql ="UPDATE payments SET status = 'FAILED' WHERE payment_id = :paymentId"
   })
   // A timeout answers 500.
-  await failsOn('fl-130', 'the ERP gets 202', (d) => {
+  await failsOn('fl-130', "The handler for HTTP:TIMEOUT has a Database Update to UNKNOWN and sets httpStatus to 202", (d) => {
     const h = handlerFor(d, 'TIMEOUT')
     h.type = 'on-error-propagate'
     remove(h.steps, 'set-variable')
   })
   // The job sends every UNKNOWN payment again without asking the bank.
-  await failsOn('fl-130', 'asks the bank about a payment before', (d) => {
+  await failsOn('fl-130', "An HTTP Request GET /bank/payments/{id} comes before the HTTP Request POST that resends", (d) => {
     const attempt = one(d, 'try')
     attempt.steps = one(d, 'choice').otherwise
   })

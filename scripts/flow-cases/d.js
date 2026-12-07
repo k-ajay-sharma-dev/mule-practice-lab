@@ -267,10 +267,10 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
   await failsOn('fl-098', 'fixed hours', (d) => {
     one(d, 'set-payload').config.value = '#[output application/json --- { store: "Main Street", opens: "09:00", closes: "17:00" }]'
   })
-  await failsOn('fl-098', 'The response is JSON', (d) => {
+  await failsOn('fl-098', "The Set Payload value or Transform Message script says output application/json", (d) => {
     one(d, 'set-payload').config.value = '{ "store": "Main Street", "opens": "09:00", "closes": "18:00" }'
   })
-  await failsOn('fl-098', 'logged before the response', (d) => {
+  await failsOn('fl-098', "A Logger comes before the Set Payload or Transform Message that builds the response", (d) => {
     move(d.flows[0].steps, 'logger', -1)
   })
   await passes('fl-098', (d) => {
@@ -283,10 +283,10 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
   await failsOn('fl-099', 'order-sync', (d) => {
     one(d, 'set-variable').config.value = 'orders'
   })
-  await failsOn('fl-099', 'status ALIVE', (d) => {
+  await failsOn('fl-099', "That Transform Message or Set Payload uses vars.serviceName, the text ALIVE and now()", (d) => {
     one(d, 'transform').config.script = '%dw 2.0\noutput application/json\n---\n{ service: vars.serviceName, status: "UP", time: now() }'
   })
-  await failsOn('fl-099', 'what gets logged', (d) => {
+  await failsOn('fl-099', "A Logger has Level INFO and its Message includes payload, so the built message is logged", (d) => {
     one(d, 'logger').config.message = 'Heartbeat'
   })
   await passes('fl-099', (d) => {
@@ -294,16 +294,16 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
   })
 
   // FL-100
-  await failsOn('fl-100', 'stored before the warehouse call', (d) => {
+  await failsOn('fl-100', "The Set Variable for orderId comes before the HTTP Request, which replaces the payload", (d) => {
     move(d.flows[0].steps, 'set-variable', 1)
   })
-  await failsOn('fl-100', 'POST /warehouse/reservations', (d) => {
+  await failsOn('fl-100', "An HTTP Request has Method POST and Path /warehouse/reservations", (d) => {
     one(d, 'http-request').config.method = 'GET'
   })
-  await failsOn('fl-100', 'adds the reservationId', (d) => {
+  await failsOn('fl-100', "The Transform Message script uses vars.orderId and reservationId", (d) => {
     one(d, 'transform').config.script = '%dw 2.0\noutput application/json\n---\n{ orderId: vars.orderId, status: "RESERVED" }'
   })
-  await failsOn('fl-100', 'log line contains the order ID', (d) => {
+  await failsOn('fl-100', "A Logger Message includes vars.orderId", (d) => {
     one(d, 'logger').config.message = 'Stock reserved'
   })
   await passes('fl-100', (d) => {
@@ -311,21 +311,21 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
   })
 
   // FL-101
-  await failsOn('fl-101', '2 kg test comes first', (d) => {
+  await failsOn('fl-101', "The LETTER route is above the PARCEL route (or the PARCEL Condition uses > so light shipments cannot match)", (d) => {
     one(d, 'choice').routes.reverse()
   })
-  await failsOn('fl-101', 'selects the PARCEL service', (d) => {
+  await failsOn('fl-101', "A Choice route whose Condition tests weightKg holds a Set Variable with Name service and Value PARCEL", (d) => {
     one(d, 'set-variable', (n) => n.config.value === 'PARCEL').config.value = 'BOX'
   })
-  await failsOn('fl-101', 'built once, after the Choice', (d) => {
+  await failsOn('fl-101', "One Transform Message comes after the Choice, not inside it", (d) => {
     const transform = remove(d.flows[0].steps, 'transform')
     one(d, 'choice').otherwise.push(transform)
   })
-  await failsOn('fl-101', 'shipmentId and the service', (d) => {
+  await failsOn('fl-101', "The Transform Message script uses vars.service", (d) => {
     one(d, 'transform').config.script = '%dw 2.0\noutput application/json\n---\n{ shipmentId: payload.shipmentId }'
   })
   // FREIGHT gets its own condition route and the default route is left empty, against the statement.
-  await failsOn('fl-101', 'default route selects the FREIGHT', (d) => {
+  await failsOn('fl-101', "The Choice default (otherwise) branch holds a Set Variable with Name service and Value FREIGHT", (d) => {
     const choice = one(d, 'choice')
     choice.routes.push({ ...choice.routes[1], id: 'freight-route', config: { expression: '#[payload.weightKg > 30]' }, steps: choice.otherwise })
     choice.otherwise = []
@@ -338,17 +338,17 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
   })
 
   // FL-102
-  await failsOn('fl-102', 'fullName from the first and last name', (d) => {
+  await failsOn('fl-102', "The Transform Message script builds fullName from firstName and lastName", (d) => {
     one(d, 'transform').config.script = '%dw 2.0\noutput application/json\n---\n{ employeeId: payload.employeeId, fullName: payload.name, department: payload.dept, startDate: payload.startDate }'
   })
-  await failsOn('fl-102', 'renames dept', (d) => {
+  await failsOn('fl-102', "The Transform Message script outputs department from dept", (d) => {
     one(d, 'transform').config.script =
       '%dw 2.0\noutput application/json\n---\n{ employeeId: payload.employeeId, fullName: payload.firstName ++ " " ++ payload.lastName, department: "FIN", startDate: payload.startDate }'
   })
-  await failsOn('fl-102', 'full name is logged after', (d) => {
+  await failsOn('fl-102', "A Logger with fullName in its Message comes after the Transform Message", (d) => {
     d.flows[0].steps[2].config.message = '#["New hire reshaped: " ++ payload.firstName]'
   })
-  await failsOn('fl-102', 'employee ID is logged when the request arrives', (d) => {
+  await failsOn('fl-102', "A Logger with employeeId in its Message comes before the Transform Message", (d) => {
     d.flows[0].steps[0].config.message = 'New hire received'
   })
   await passes('fl-102', (d) => {
@@ -357,10 +357,10 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
   })
 
   // FL-103
-  await failsOn('fl-103', 'target variable manager', (d) => {
+  await failsOn('fl-103', "A Flow Reference has Flow name get-manager and Target variable manager", (d) => {
     one(d, 'flow-ref').config.target = ''
   })
-  await failsOn('fl-103', 'lives in the sub-flow', (d) => {
+  await failsOn('fl-103', "The HTTP Request is in the sub-flow, not in the flow with the HTTP Listener", (d) => {
     const call = remove(flowOf(d, 'get-manager').steps, 'http-request')
     d.flows[0].steps.splice(1, 0, call)
   })
@@ -372,13 +372,13 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
   })
 
   // FL-104
-  await failsOn('fl-104', 'GET /exchange-rates/eur', (d) => {
+  await failsOn('fl-104', "An HTTP Listener has Path /exchange-rates/eur and Allowed methods GET", (d) => {
     d.flows[0].source.config.path = '/rates'
   })
-  await failsOn('fl-104', 'usdRate from the provider rate', (d) => {
+  await failsOn('fl-104', "The Transform Message script outputs currency, usdRate (from payload.rate) and asOf", (d) => {
     one(d, 'transform').config.script = '%dw 2.0\noutput application/json\n---\n{ currency: payload.base, usdRate: payload.quote, asOf: payload.asOf }'
   })
-  await failsOn('fl-104', 'logged before the provider is called', (d) => {
+  await failsOn('fl-104', "A Logger comes before the HTTP Request", (d) => {
     move(d.flows[0].steps, 'logger', -1)
   })
   await passes('fl-104', (d) => {
@@ -386,16 +386,16 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
   })
 
   // FL-105
-  await failsOn('fl-105', 'built once, after the For Each', (d) => {
+  await failsOn('fl-105', "A Transform Message comes after the For Each, not inside it", (d) => {
     one(d, 'foreach').steps.push(remove(d.flows[0].steps, 'transform'))
   })
-  await failsOn('fl-105', 'SKU of each line', (d) => {
+  await failsOn('fl-105', "Inside the For Each, a Logger Message includes the line's sku", (d) => {
     one(d, 'logger').config.message = 'Reserving stock'
   })
-  await failsOn('fl-105', 'status RESERVED', (d) => {
+  await failsOn('fl-105', "The Transform Message script outputs orderId, the text RESERVED and the line count (sizeOf or counter)", (d) => {
     one(d, 'transform').config.script = '%dw 2.0\noutput application/json\n---\n{ orderId: payload.orderId, status: "DONE", lineCount: sizeOf(payload.lines) }'
   })
-  await failsOn('fl-105', 'POST /inventory/reservations', (d) => {
+  await failsOn('fl-105', "Inside the For Each, an HTTP Request has Method POST and Path /inventory/reservations", (d) => {
     one(d, 'http-request').config.path = '/inventory'
   })
   await passes('fl-105', (d) => {
@@ -403,16 +403,16 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
   })
 
   // FL-106
-  await failsOn('fl-106', 'No catch-all', (d) => {
+  await failsOn('fl-106', "There is an On Error Continue, and none of them has an empty or ANY Error type", (d) => {
     handlerFor(d, 'HTTP:').config.type = 'ANY'
   })
-  await failsOn('fl-106', 'logs a warning', (d) => {
+  await failsOn('fl-106', "Inside the On Error Continue, a Logger has Level WARN", (d) => {
     handlerFor(d, 'HTTP:').steps[0].config.level = 'INFO'
   })
-  await failsOn('fl-106', 'source standard', (d) => {
+  await failsOn('fl-106', "Inside the On Error Continue, a Set Payload or Transform Message builds the fallback answer containing standard", (d) => {
     one(d, 'set-payload').config.value = '#[output application/json --- { days: 5 }]'
   })
-  await failsOn('fl-106', 'carrier number', (d) => {
+  await failsOn('fl-106', "After the HTTP Request, on the main path, a Transform Message or Set Payload builds the answer with estimatedDays", (d) => {
     one(d, 'transform').config.script = '%dw 2.0\noutput application/json\n---\n{ days: 2, source: "carrier" }'
   })
   await passes('fl-106', (d) => {
@@ -423,16 +423,16 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
   })
 
   // FL-108
-  await failsOn('fl-108', 'at 06:00', (d) => {
+  await failsOn('fl-108', "A Scheduler has Scheduling strategy cron and a Cron expression for 06:00 (starts 0 0 6)", (d) => {
     d.flows[0].source.config.expression = '0 0 18 * * ?'
   })
-  await failsOn('fl-108', 'original file stays', (d) => {
+  await failsOn('fl-108', "The original stays: File Read only, with no File Move, Rename or Delete and no File Write into /data/hr/in/", (d) => {
     d.flows[0].steps.splice(2, 0, step('file-delete', { path: '/data/hr/in/employees.csv' }))
   })
-  await failsOn('fl-108', 'replaces the old copy', (d) => {
+  await failsOn('fl-108', "A File Write has Path /data/hr/backup/employees.csv and Write mode OVERWRITE", (d) => {
     one(d, 'file-write').config.mode = 'CREATE_NEW'
   })
-  await failsOn('fl-108', 'File Write writes /data/hr/backup/employees.csv', (d) => {
+  await failsOn('fl-108', "A File Write has Path /data/hr/backup/employees.csv and Write mode OVERWRITE", (d) => {
     one(d, 'file-write').config.path = '/data/hr/in/employees.csv'
   })
   await passes('fl-108', (d) => {
@@ -440,16 +440,16 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
   })
 
   // FL-109
-  await failsOn('fl-109', 'not joined text', (d) => {
+  await failsOn('fl-109', "The Database Select SQL uses the parameter :category, with no ++ or $( joining text into it", (d) => {
     one(d, 'db-select').config.sql = "#['SELECT sku, product_name, unit_price FROM products WHERE category = :category OR category = \"' ++ vars.category ++ '\" ORDER BY product_name']"
   })
-  await failsOn('fl-109', 'sorted by name', (d) => {
+  await failsOn('fl-109', "The Database Select SQL sorts with ORDER BY", (d) => {
     one(d, 'db-select').config.sql = 'SELECT sku, product_name, unit_price\nFROM products\nWHERE category = :category'
   })
-  await failsOn('fl-109', 'not the column names', (d) => {
+  await failsOn('fl-109', "The Transform Message script outputs sku, name and price, not product_name or unit_price", (d) => {
     one(d, 'transform').config.script = '%dw 2.0\noutput application/json\n---\npayload map {\n  sku: $.sku,\n  product_name: $.product_name,\n  unit_price: $.unit_price\n}'
   })
-  await failsOn('fl-109', 'saved before the Select', (d) => {
+  await failsOn('fl-109', "The Set Variable for category comes before the Database Select", (d) => {
     move(d.flows[0].steps, 'set-variable', 1)
   })
   // Renaming in the SQL with aliases is also fine.
@@ -459,16 +459,16 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
   })
 
   // FL-110
-  await failsOn('fl-110', 'orderId and items is built', (d) => {
+  await failsOn('fl-110', "A Transform Message or Set Payload that includes items comes before the Anypoint MQ Publish", (d) => {
     one(d, 'transform').config.script = '%dw 2.0\noutput application/json\n---\npayload'
   })
-  await failsOn('fl-110', 'reply is set after the publish', (d) => {
+  await failsOn('fl-110', "After the Anypoint MQ Publish, on the main path, a Set Payload or Transform Message returns RECEIVED", (d) => {
     move(d.flows[0].steps, 'set-payload', 2)
   })
-  await failsOn('fl-110', 'before the payload is replaced', (d) => {
+  await failsOn('fl-110', "A Set Variable (Name orderId, Value payload.orderId) comes before every Transform Message and Set Payload", (d) => {
     move(d.flows[0].steps, 'set-variable', 1)
   })
-  await failsOn('fl-110', 'warehouse-orders queue', (d) => {
+  await failsOn('fl-110', "The Anypoint MQ Publish has Queue warehouse-orders", (d) => {
     one(d, 'mq-publish').config.destination = 'orders'
   })
   await passes('fl-110', (d) => {
@@ -476,16 +476,16 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
   })
 
   // FL-111
-  await failsOn('fl-111', 'insert stays outside the Try', (d) => {
+  await failsOn('fl-111', "The Database Insert is not inside the Try, so a failed insert still fails the request", (d) => {
     one(d, 'try').steps.unshift(remove(d.flows[0].steps, 'db-insert'))
   })
-  await failsOn('fl-111', 'logs a warning', (d) => {
+  await failsOn('fl-111', "Inside the On Error Continue, a Logger has Level WARN", (d) => {
     one(d, 'logger').config.level = 'INFO'
   })
-  await failsOn('fl-111', 'reply is set after the Try', (d) => {
+  await failsOn('fl-111', "After the Try, on the main path, a Set Payload or Transform Message returns CONFIRMED", (d) => {
     one(d, 'try').steps.push(remove(d.flows[0].steps, 'set-payload'))
   })
-  await failsOn('fl-111', 'Try has its own On Error Continue', (d) => {
+  await failsOn('fl-111', "The Try has an On Error Continue in its error handling", (d) => {
     const t = one(d, 'try')
     d.flows[0].errorHandlers = t.errorHandlers
     t.errorHandlers = []
@@ -501,16 +501,16 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
   })
 
   // FL-113
-  await failsOn('fl-113', 'insert stays outside the Async', (d) => {
+  await failsOn('fl-113', "The Database Insert is not inside the Async scope", (d) => {
     one(d, 'async').steps.unshift(remove(d.flows[0].steps, 'db-insert'))
   })
-  await failsOn('fl-113', 'reply is not built inside the Async', (d) => {
+  await failsOn('fl-113', "There is an Async scope, and the RECEIVED reply is not built inside it", (d) => {
     one(d, 'async').steps.push(remove(d.flows[0].steps, 'set-payload'))
   })
-  await failsOn('fl-113', 'email to the customer', (d) => {
+  await failsOn('fl-113', "Inside the Async scope, an Email Send has the customer's email in To", (d) => {
     one(d, 'email-send').config.toAddresses = 'returns@example.com'
   })
-  await failsOn('fl-113', 'whole request is saved', (d) => {
+  await failsOn('fl-113', "A Set Variable (Name returnRequest, Value #[payload]) comes before the Database Insert", (d) => {
     one(d, 'set-variable').config.value = '#[payload.returnId]'
   })
   // The reply may be set before the Async scope, because the email reads the variable.

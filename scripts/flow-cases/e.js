@@ -8,11 +8,11 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
 
   // FL-114
   // The old design: the email is sent inside the API flow.
-  await failsOn('fl-114', 'not in the API flow', (d) => {
+  await failsOn('fl-114', "The Email Send is after the VM Listener, not in the flow with the HTTP Listener", (d) => {
     flowOf(d, 'signup').steps.splice(2, 0, step('email-send', { toAddresses: '#[payload.email]', subject: 'Welcome' }))
   })
   // The listener reads a different queue name, so nothing is ever picked up.
-  await failsOn('fl-114', 'reads the same queue', (d) => {
+  await failsOn('fl-114', "A VM Listener has the same Queue name as the VM Publish", (d) => {
     flowOf(d, 'welcome').source.config.queueName = 'welcome-email'
   })
   // Publish before the insert: an email can go out for a customer that was never saved.
@@ -57,31 +57,31 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
 
   // FL-115
   // The call sits before the Cache scope, so it runs on every request.
-  await failsOn('fl-115', 'inside the Cache scope', (d) => {
+  await failsOn('fl-115', "Inside a Cache scope, an HTTP Request has Method GET and Path /reference/v1/currencies", (d) => {
     const cache = one(d, 'cache')
     const call = remove(cache.steps, 'http-request')
     d.flows[0].steps.unshift(call)
   })
   // The default caching strategy, with no expiry chosen.
-  await failsOn('fl-115', 'own caching strategy', (d) => {
+  await failsOn('fl-115', "The Cache has a Caching strategy filled in, with a name that does not contain default", (d) => {
     one(d, 'cache').config.cachingStrategy = 'default'
   })
   // A blank caching strategy.
-  await failsOn('fl-115', 'own caching strategy', (d) => {
+  await failsOn('fl-115', "The Cache has a Caching strategy filled in, with a name that does not contain default", (d) => {
     one(d, 'cache').config.cachingStrategy = ''
   })
   // The reshaping happens after the scope, so the 300 KB response is cached.
-  await failsOn('fl-115', 'small result is what gets cached', (d) => {
+  await failsOn('fl-115', "Inside the Cache, a Transform Message builds the short list (with the code field)", (d) => {
     const cache = one(d, 'cache')
     d.flows[0].steps.push(remove(cache.steps, 'transform'))
   })
   // The cache-miss log is outside the scope, so it runs on every request and proves nothing.
-  await failsOn('fl-115', 'records each cache miss', (d) => {
+  await failsOn('fl-115', "Inside the Cache, a Logger Message contains the word miss", (d) => {
     const cache = one(d, 'cache')
     d.flows[0].steps.unshift(remove(cache.steps, 'logger'))
   })
   // A POST endpoint.
-  await failsOn('fl-115', 'accepts GET', (d) => {
+  await failsOn('fl-115', "An HTTP Listener has Allowed methods GET", (d) => {
     d.flows[0].source.config.allowedMethods = 'POST'
   })
   // The log line reads differently, and a request log sits before the scope too.
@@ -97,30 +97,30 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
 
   // FL-116
   // The first version: a sequential For Each.
-  await failsOn('fl-116', 'not a sequential For Each', (d) => {
+  await failsOn('fl-116', "The HTTP Request is inside a Parallel For Each, with no HTTP Request in a For Each", (d) => {
     one(d, 'parallel-foreach').type = 'foreach'
   })
   // No limit worth the name: 50 at once breaks the gateway.
-  await failsOn('fl-116', 'between 6 and 8', (d) => {
+  await failsOn('fl-116', "The Parallel For Each has Max concurrency 6 to 8", (d) => {
     one(d, 'parallel-foreach').config.maxConcurrency = 50
   })
   // The palette default of 4 misses the 90 second window.
-  await failsOn('fl-116', 'between 6 and 8', (d) => {
+  await failsOn('fl-116', "The Parallel For Each has Max concurrency 6 to 8", (d) => {
     one(d, 'parallel-foreach').config.maxConcurrency = 4
   })
   // No timeout on the store call.
-  await failsOn('fl-116', 'response timeout', (d) => {
+  await failsOn('fl-116', "Inside the Parallel For Each, the HTTP Request has a Response timeout of 5000 ms or less", (d) => {
     one(d, 'http-request').config.responseTimeout = 0
   })
   // No Try inside the loop: one failure fails the run with MULE:COMPOSITE_ROUTING.
-  await failsOn('fl-116', 'caught inside the loop', (d) => {
+  await failsOn('fl-116', "Inside the Parallel For Each, the HTTP Request is in a Try with an On Error Continue", (d) => {
     const loop = one(d, 'parallel-foreach')
     const tryScope = loop.steps.find((n) => n.type === 'try')
     loop.steps.splice(loop.steps.indexOf(tryScope), 1, ...tryScope.steps)
     d.flows[0].errorHandlers = [handler('on-error-continue', { type: 'MULE:COMPOSITE_ROUTING' }, [step('logger', { message: 'Some stores failed' })])]
   })
   // Each row is marked one by one inside the loop.
-  await failsOn('fl-116', 'after the loop', (d) => {
+  await failsOn('fl-116', "A Database Bulk Update comes after the Parallel For Each, not inside it", (d) => {
     const steps = d.flows[0].steps
     d.flows[0].steps = steps.filter((n) => !['db-bulk-update', 'transform'].includes(n.type))
     one(d, 'try').steps.push(step('db-bulk-update', { sql: "UPDATE slot_updates SET status = 'SENT' WHERE update_id = :updateId" }))
@@ -137,7 +137,7 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
 
   // FL-117
   // The current flow: one long Until Successful and nothing else.
-  await failsOn('fl-117', 'Quick retries stay short', (d) => {
+  await failsOn('fl-117', "Until Successful has Max retries 1 to 3 and Millis between retries 1000 to 5000", (d) => {
     Object.assign(one(d, 'until-successful').config, { maxRetries: 20, millisBetweenRetries: 60000 })
   })
   // The handler catches the HTTP error by name, which never reaches it: Until Successful raises RETRY_EXHAUSTED.
@@ -145,28 +145,28 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
     handlerFor(d, 'RETRY_EXHAUSTED').config.type = 'HTTP:SERVICE_UNAVAILABLE'
   })
   // The slow retry goes back to the main queue, so there is no delay at all.
-  await failsOn('fl-117', 'delayed queue for a slow retry', (d) => {
+  await failsOn('fl-117', "Inside that handler, an Anypoint MQ Publish has a Queue name containing delayed", (d) => {
     one(d, 'mq-publish', (n) => n.config.destination.includes('delayed')).config.destination = 'label-requests'
   })
   // Nobody reads the delayed queue.
-  await failsOn('fl-117', 'reads the delayed queue', (d) => {
+  await failsOn('fl-117', "A second Anypoint MQ Subscriber has the same Queue as that delayed publish", (d) => {
     d.flows.splice(1, 1)
   })
   // No limit on slow retries: the DLQ is never used.
-  await failsOn('fl-117', 'sends the request to the DLQ', (d) => {
+  await failsOn('fl-117', "A Choice route Condition tests attempt, and an Anypoint MQ Publish in the Choice has a Queue name containing dlq", (d) => {
     const choice = one(d, 'choice')
     const handlerNode = handlerFor(d, 'RETRY_EXHAUSTED')
     handlerNode.steps = choice.routes[0].steps
   })
   // The delayed subscriber copies the steps instead of sharing them.
-  await failsOn('fl-117', 'one sub-flow', (d) => {
+  await failsOn('fl-117', "Both subscribers use two Flow References to one shared sub-flow", (d) => {
     const shared = d.flows.find((f) => f.kind === 'sub-flow')
     d.flows[0].steps = structuredClone(shared.steps)
     d.flows[1].steps = structuredClone(shared.steps)
     d.flows = d.flows.filter((f) => f !== shared)
   })
   // The listener reads the wrong queue.
-  await failsOn('fl-117', 'reads the label-requests queue', (d) => {
+  await failsOn('fl-117', "An Anypoint MQ Subscriber has Queue label-requests", (d) => {
     d.flows[0].source.config.destination = 'labels'
   })
   // Retries 2 seconds apart, 3 times, and the route reads the attempt straight from the payload.
@@ -185,27 +185,27 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
 
   // FL-118
   // The old design: no 404 handling inside the routes.
-  await failsOn('fl-118', 'does not fall through to the backup', (d) => {
+  await failsOn('fl-118', "Each First Successful route has an On Error Continue for HTTP:NOT_FOUND (wrap each call in a Try)", (d) => {
     for (const t of all(d, 'try')) t.errorHandlers = []
   })
   // A catch-all inside the routes: the backup is never used.
-  await failsOn('fl-118', 'outages still move on', (d) => {
+  await failsOn('fl-118', "No On Error Continue inside First Successful catches ANY, TIMEOUT, CONNECTIVITY or SERVICE_UNAVAILABLE", (d) => {
     for (const h of all(d, 'on-error-continue')) h.config.type = 'ANY'
   })
   // The backup is tried first.
-  await failsOn('fl-118', 'the primary provider first', (d) => {
+  await failsOn('fl-118', "First Successful has two routes: an HTTP Request whose Path contains primary, then one whose Path contains backup", (d) => {
     one(d, 'first-successful').routes.reverse()
   })
   // The primary waits 10 seconds, using up the budget.
-  await failsOn('fl-118', 'within 2 seconds', (d) => {
+  await failsOn('fl-118', "The primary HTTP Request has a Response timeout of 2000 ms or less", (d) => {
     one(d, 'http-request', (n) => n.config.path.includes('primary')).config.responseTimeout = 10000
   })
   // Both failing returns 500.
-  await failsOn('fl-118', 'returns 503', (d) => {
+  await failsOn('fl-118', "An error handler with an empty or ANY Error type sets status 503 (Set Variable)", (d) => {
     handlerFor(d, 'ANY').steps.find((n) => n.type === 'set-variable').config.value = '500'
   })
   // An unknown address returns 200 with found: false.
-  await failsOn('fl-118', 'returns 404', (d) => {
+  await failsOn('fl-118', "A Choice after First Successful holds a Set Variable with Value 404", (d) => {
     one(d, 'choice').routes[0].steps.shift()
   })
   // Scatter-Gather in place of First Successful.
@@ -225,34 +225,34 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
 
   // FL-119
   // The first version: the clock as the watermark.
-  await failsOn('fl-119', 'not the clock', (d) => {
+  await failsOn('fl-119', "The stored watermark is the highest updated_at (max, or the last item [-1] when sorted), never now()", (d) => {
     one(d, 'os-store').config.value = '#[now() as String]'
     remove(one(d, 'choice').routes[0].steps, 'set-variable')
   })
   // A plain insert fails on a repeat.
-  await failsOn('fl-119', 'upsert', (d) => {
+  await failsOn('fl-119', "The Database Insert or Bulk Insert SQL uses ON CONFLICT ... DO UPDATE", (d) => {
     one(d, 'db-bulk-insert').config.sql = 'INSERT INTO tickets (id, subject, status, priority, updated_at) VALUES (:id, :subject, :status, :priority, :updatedAt)'
   })
   // The watermark is stored before the write.
-  await failsOn('fl-119', 'only after the database write', (d) => {
+  await failsOn('fl-119', "An Object Store: Store comes after the database write, on the main path", (d) => {
     const steps = one(d, 'choice').routes[0].steps
     move(steps, 'os-store', 1)
   })
   // The watermark is moved in the error handler too.
-  await failsOn('fl-119', 'never moved from an error handler', (d) => {
+  await failsOn('fl-119', "The Object Store: Store is not in any error handler", (d) => {
     handlerFor(d, 'ANY').steps.push(step('os-store', { key: 'helpdesk-tickets-watermark', value: '#[vars.newWatermark default vars.since]', objectStore: 'ticketSyncStore' }))
   })
   // No Choice: an empty run stores max([]), which is null.
-  await failsOn('fl-119', 'no tickets come back', (d) => {
+  await failsOn('fl-119', "A Choice tests sizeOf or isEmpty, with the Object Store: Store in a condition route and not in the default branch", (d) => {
     const choice = one(d, 'choice')
     d.flows[0].steps.splice(d.flows[0].steps.indexOf(choice), 1, ...choice.routes[0].steps)
   })
   // The watermark is stored in the otherwise branch as well.
-  await failsOn('fl-119', 'no tickets come back', (d) => {
+  await failsOn('fl-119', "A Choice tests sizeOf or isEmpty, with the Object Store: Store in a condition route and not in the default branch", (d) => {
     one(d, 'choice').otherwise.push(step('os-store', { key: 'helpdesk-tickets-watermark', value: '#[vars.since]', objectStore: 'ticketSyncStore' }))
   })
   // The watermark is read after the call.
-  await failsOn('fl-119', 'read from the Object Store before', (d) => {
+  await failsOn('fl-119', "An Object Store: Retrieve comes before the HTTP Request", (d) => {
     const steps = d.flows[0].steps
     const call = remove(steps, 'http-request')
     steps.unshift(call)
@@ -281,43 +281,43 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
 
   // FL-120
   // The developer's version: no Try inside the Async scope, no limit.
-  await failsOn('fl-120', 'caught inside the Async scope', (d) => {
+  await failsOn('fl-120', "Inside the Async scope, an On Error Continue holds a VM Publish", (d) => {
     const asyncScope = one(d, 'async')
     const tryScope = asyncScope.steps.find((n) => n.type === 'try')
     asyncScope.steps.splice(asyncScope.steps.indexOf(tryScope), 1, ...tryScope.steps)
     asyncScope.config.maxConcurrency = 0
   })
-  await failsOn('fl-120', 'max concurrency of 30 to 64', (d) => {
+  await failsOn('fl-120', "The Async scope has Max concurrency 30 to 64", (d) => {
     one(d, 'async').config.maxConcurrency = 0
   })
   // A tiny limit: the cap is hit in normal running.
-  await failsOn('fl-120', 'max concurrency of 30 to 64', (d) => {
+  await failsOn('fl-120', "The Async scope has Max concurrency 30 to 64", (d) => {
     one(d, 'async').config.maxConcurrency = 4
   })
   // The fraud call is on the main path, so the caller waits.
-  await failsOn('fl-120', 'inside an Async scope', (d) => {
+  await failsOn('fl-120', "Inside an Async scope, an HTTP Request has a Path containing fraud", (d) => {
     const steps = flowOf(d, 'authorise').steps
     const asyncScope = steps.find((n) => n.type === 'async')
     steps.splice(steps.indexOf(asyncScope), 1, ...asyncScope.steps)
   })
   // The signal is sent before the payment is authorised.
-  await failsOn('fl-120', 'after the payment is authorised', (d) => {
+  await failsOn('fl-120', "The HTTP Request that authorises the payment (Path containing authori) comes before the Async scope", (d) => {
     move(flowOf(d, 'authorise').steps, 'async', 0)
   })
   // No timeout on the fraud call.
-  await failsOn('fl-120', 'times out within 3 seconds', (d) => {
+  await failsOn('fl-120', "The fraud HTTP Request in the Async scope has a Response timeout of 3000 ms or less", (d) => {
     one(d, 'http-request', (n) => n.config.path.includes('fraud')).config.responseTimeout = 30000
   })
   // The retry flow listens on another queue.
-  await failsOn('fl-120', 'reads the same VM queue', (d) => {
+  await failsOn('fl-120', "A VM Listener has the same Queue name as the VM Publish", (d) => {
     flowOf(d, 'retry').source.config.queueName = 'fraud-retry'
   })
   // Failed retries are only logged.
-  await failsOn('fl-120', 'parked in a database table', (d) => {
+  await failsOn('fl-120', "An On Error Continue for MULE:RETRY_EXHAUSTED holds a Database Insert", (d) => {
     remove(handlerFor(d, 'RETRY_EXHAUSTED').steps, 'db-insert')
   })
   // Retries 1 second apart do not ride out a blip.
-  await failsOn('fl-120', 'at least 5 seconds apart', (d) => {
+  await failsOn('fl-120', "The fraud call is repeated inside Until Successful with Millis between retries 5000 or more", (d) => {
     one(d, 'until-successful').config.millisBetweenRetries = 1000
   })
   // A larger cap and HTTP errors named one by one.

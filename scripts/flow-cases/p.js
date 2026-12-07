@@ -103,12 +103,12 @@ export default async ({ failsOn, passes, one, all, step }) => {
     d.flows[0].errorHandlers = d.flows[0].errorHandlers.filter((h) => h.type === 'on-error-continue')
   })
   // The result is written under its final name: the monitor can read half of it.
-  await failsOn('fl-276', '.tmp name and renamed', (d) => {
+  await failsOn('fl-276', "A File Write uses a .tmp path, and a File Rename is used", (d) => {
     one(d, 'file-write', (x) => x.config.path.includes('.tmp')).config.path = '#["/mnt/planning/inbound/alloc-results/" ++ vars.fileName ++ ".result"]'
     d.flows[0].steps = top(d).filter((n) => n.type !== 'file-rename')
   })
   // The plan is archived before its result exists.
-  await failsOn('fl-276', 'archived after the result', (d) => {
+  await failsOn('fl-276', "After the File Rename, a File Move / Rename sends the plan file to archive", (d) => {
     moveBefore(top(d), 'file-move', 'set-payload')
   })
   // A longer size check.
@@ -140,7 +140,7 @@ export default async ({ failsOn, passes, one, all, step }) => {
 
   // FL-278
   // No ONLY_FAILURES step: refused lines are lost.
-  await failsOn('fl-278', 'An ONLY_FAILURES step', (d) => {
+  await failsOn('fl-278', "In a batch step with Accept policy ONLY_FAILURES, a Database Insert writes asn_reject", (d) => {
     const b = one(d, 'batch-job')
     b.routes = b.routes.slice(0, 1)
   })
@@ -180,7 +180,7 @@ export default async ({ failsOn, passes, one, all, step }) => {
     one(d, 'db-select').config.sql = 'SELECT region_code FROM dbo.region ORDER BY region_code'
   })
   // The control file before the region files.
-  await failsOn('fl-280', 'after every region file', (d) => {
+  await failsOn('fl-280', "After the renames, outside the For Each, an FTP Write creates the .ctl control file", (d) => {
     const s = top(d)
     const at = s.findIndex((n) => n.type === 'foreach')
     s.splice(at, 0, ...s.splice(at + 1, 2))
@@ -210,7 +210,7 @@ export default async ({ failsOn, passes, one, all, step }) => {
 
   // FL-282
   // The procedure runs before the answer: the console waits 40 minutes.
-  await failsOn('fl-282', 'inside an Async scope', (d) => {
+  await failsOn('fl-282', "Inside the Async scope, a Database Stored Procedure calls usp_generate_outbound", (d) => {
     const s = top(d)
     const a = s.find((n) => n.type === 'async')
     unwrap(s, a, a.steps)
@@ -285,7 +285,7 @@ export default async ({ failsOn, passes, one, all, step }) => {
     one(d, 'choice').routes[0].config.expression = '#[vars.recipient != null]'
   })
   // The bounce is filed before the update.
-  await failsOn('fl-286', 'updated before its bounce is filed', (d) => {
+  await failsOn('fl-286', "On the same path, the Database Update comes before the Email Move to Folder (Processed)", (d) => {
     const r = one(d, 'choice').routes[0]
     moveBefore(r.steps, 'email-move', 'db-update')
   })
@@ -311,7 +311,7 @@ export default async ({ failsOn, passes, one, all, step }) => {
 
   // FL-288
   // Groups of 5,000: messages over the partner's limit.
-  await failsOn('fl-288', 'at most 1,000', (d) => {
+  await failsOn('fl-288', "In a Batch Aggregator of Size 1000 or less, Azure Blob Storage Upload Blob writes one blob per group", (d) => {
     one(d, 'batch-aggregator').config.size = 5000
   })
   // Always COMPLETED.
@@ -329,7 +329,7 @@ export default async ({ failsOn, passes, one, all, step }) => {
 
   // FL-289
   // The hand-off before the body is on disk.
-  await failsOn('fl-289', 'before the hand-off', (d) => {
+  await failsOn('fl-289', "A File Write under /data/landing comes before the VM Publish", (d) => {
     const s = top(d)
     const publish = s.splice(s.findIndex((n) => n.type === 'vm-publish'), 1)[0]
     s.splice(s.findIndex((n) => n.type === 'file-write'), 0, publish)

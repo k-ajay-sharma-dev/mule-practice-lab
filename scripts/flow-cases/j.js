@@ -2,7 +2,7 @@
 export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler }) => {
   // FL-141
   // The email joined into the SQL text: a value with quotes changes the query.
-  await failsOn('fl-141', 'no text joined into the SQL', (d) => {
+  await failsOn('fl-141', "A Database Select from customers uses :email and has no ++ in the SQL", (d) => {
     const select = one(d, 'db-select')
     select.config.sql = '#["SELECT customer_id, name, email, tier FROM customers WHERE email = \'" ++ lower(attributes.queryParams.email) ++ "\'"]'
     select.config.inputParameters = ''
@@ -31,7 +31,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
 
   // FL-142
   // The holidays written into the script: every new year means editing the flow.
-  await failsOn('fl-142', 'with readUrl', (d) => {
+  await failsOn('fl-142', "readUrl(\"classpath://holidays.json\") is used in a Transform Message, Set Payload or Set Variable", (d) => {
     one(d, 'transform').config.script =
       '%dw 2.0\noutput application/json\nvar holidays = { "2026-12-25": "Christmas Day", "2026-12-26": "Boxing Day", "2027-01-01": "New Year\'s Day" }\nvar day = attributes.queryParams.date\n---\n{ date: day, deliveryDay: holidays[day] == null, holiday: holidays[day] }'
   })
@@ -95,7 +95,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
 
   // FL-144
   // One fixed partner path: every order goes to Fellside.
-  await failsOn('fl-144', 'not from a path written in the flow', (d) => {
+  await failsOn('fl-144', "The HTTP Request Path is an expression #[...] from the row, with no partner path typed in", (d) => {
     one(d, 'http-request').config.path = '/fellside/v1/orders'
   })
   // Inactive routes are used.
@@ -159,7 +159,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
 
   // FL-146
   // Read the count, then write: the race the problem is about.
-  await failsOn('fl-146', 'No Select of the count comes before that Update', (d) => {
+  await failsOn('fl-146', "Every Database Select comes after the Database Update", (d) => {
     d.flows[0].steps.splice(1, 0, step('db-select', { database: 'PostgreSQL', sql: 'SELECT seats_left FROM events WHERE event_id = :eventId', inputParameters: '#[{ eventId: attributes.uriParams.eventId }]', target: 'current' }))
   })
   // No guard in the Update: a request for more seats than are left drives the count below zero.
@@ -197,7 +197,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
     one(d, 'try').config.transactionalAction = 'INDIFFERENT'
   })
   // No lookup: a repeat is caught by the primary key with On Error Continue, which also commits a half load.
-  await failsOn('fl-147', 'looked up in received_files before any line is written', (d) => {
+  await failsOn('fl-147', "A Database Select from received_files using :checksum comes before the Database Bulk Insert", (d) => {
     const choice = one(d, 'choice')
     const attempt = choice.otherwise.find((n) => n.type === 'try')
     attempt.errorHandlers = [handler('on-error-continue', { type: 'DB:QUERY_EXECUTION' }, [step('logger', { level: 'WARN', message: '#["File " ++ vars.fileName ++ " was loaded before"]' })])]
@@ -254,7 +254,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
     ins.config.sql = ins.config.sql.replace(' WHERE EXCLUDED.changed_at > pending_prices.changed_at', '')
   })
   // A delete by SKU alone: a change that landed during the push is lost.
-  await failsOn('fl-149', 'only if it has not changed since it was read', (d) => {
+  await failsOn('fl-149', "After the HTTP Request, inside a For Each, a Database Delete on pending_prices also checks version", (d) => {
     const del = one(d, 'db-delete')
     del.config.sql = 'DELETE FROM pending_prices WHERE sku = :sku'
     del.config.inputParameters = '#[{ sku: vars.row.sku }]'
@@ -269,7 +269,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
     push.steps.splice(push.steps.indexOf(loop), 1, scope('try', {}, [loop], { errorHandlers: caught }))
   })
   // Every change sent at once from the queue flow.
-  await failsOn('fl-149', 'never calls the marketplace itself', (d) => {
+  await failsOn('fl-149', "There is an HTTP Request, but not in the subscriber flow", (d) => {
     flowOf(d, 'collect-price-changes').steps.push(step('http-request', { method: 'PUT', path: '#["/marketplace/v2/listings/" ++ payload.sku ++ "/price"]' }))
   })
   // A cron Scheduler every minute, and the rows read in SKU order.
@@ -285,7 +285,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
     job.config.value = job.config.value.replace('callbackPath: vars.client[0].callback_path', 'callbackPath: payload.callbackUrl default vars.client[0].callback_path')
   })
   // The VM queue names do not match: the export never runs.
-  await failsOn('fl-150', 'handed over on a VM queue', (d) => {
+  await failsOn('fl-150', "A VM Publish and a VM Listener (second flow) use the same Queue name", (d) => {
     one(d, 'vm-publish').config.queueName = 'export-job'
   })
   // One try only.

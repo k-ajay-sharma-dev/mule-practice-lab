@@ -1,16 +1,16 @@
 // Wrong and other correct designs for the pilot problems. See scripts/check-strict.js for the helpers.
 export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, step, scope, handler, subFlow, createNode }) => {
   // FL-107
-  await failsOn('fl-107', 'never On Error Continue', (d) => {
+  await failsOn('fl-107', "On Error Propagate handles HTTP:CONNECTIVITY and HTTP:TIMEOUT, and no On Error Continue catches them or ANY", (d) => {
     handlerFor(d, 'HTTP:CONNECTIVITY').type = 'on-error-continue'
   })
-  await failsOn('fl-107', 'never On Error Continue', (d) => {
+  await failsOn('fl-107', "On Error Propagate handles HTTP:CONNECTIVITY and HTTP:TIMEOUT, and no On Error Continue catches them or ANY", (d) => {
     handlerFor(d, 'HTTP:CONNECTIVITY').config.type = 'HTTP:CONNECTIVITY'
   })
-  await failsOn('fl-107', 'logs the error', (d) => {
+  await failsOn('fl-107', "Inside that same On Error Propagate, a Logger has Level ERROR or WARN", (d) => {
     remove(handlerFor(d, 'HTTP:').steps, 'logger')
   })
-  await failsOn('fl-107', 'sets vars.httpStatus to 503', (d) => {
+  await failsOn('fl-107', "Inside the On Error Propagate for HTTP:CONNECTIVITY, a Set Variable has Name httpStatus and Value 503", (d) => {
     const h = handlerFor(d, 'HTTP:')
     const status = remove(h.steps, 'set-variable')
     d.flows[0].errorHandlers.push(handler('on-error-propagate', { type: 'APP:OTHER' }, [status]))
@@ -31,15 +31,15 @@ export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, s
   })
 
   // FL-112
-  await failsOn('fl-112', 'Both checks run before', (d) => {
+  await failsOn('fl-112', "Both Validate steps come before the Database Insert", (d) => {
     const steps = d.flows[0].steps
     const insert = remove(steps, 'db-insert')
     steps.splice(1, 0, insert)
   })
-  await failsOn('fl-112', 'uses the Validate message', (d) => {
+  await failsOn('fl-112', "Inside that handler, a Set Payload or Transform Message uses error.description (the Validate message)", (d) => {
     one(d, 'set-payload', (n) => n.config.value.includes('BAD_REQUEST')).config.value = '#[{ code: "BAD_REQUEST" }]'
   })
-  await failsOn('fl-112', 'email format', (d) => {
+  await failsOn('fl-112', "A Validate (is-email) checks the email, with an Error message containing the word valid", (d) => {
     one(d, 'validation', (n) => n.config.check === 'is-email').config.expression = '#[payload.name]'
   })
   await passes('fl-112', (d) => {

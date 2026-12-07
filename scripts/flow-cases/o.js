@@ -13,11 +13,11 @@ export default async ({ failsOn, passes, one, all, step }) => {
     one(d, 'batch-job').config.maxFailedRecords = 0
   })
   // No On Complete: nobody knows the counts.
-  await failsOn('fl-247', 'On Complete logs', (d) => {
+  await failsOn('fl-247', "In On Complete, a Logger message uses successfulRecords and failedRecords", (d) => {
     one(d, 'batch-job').onComplete = []
   })
   // No size check: a file still uploading is read.
-  await failsOn('fl-247', 'size is stable', (d) => {
+  await failsOn('fl-247', "The flow starts with SFTP On New or Updated File on /loyalty/in, with Size check wait above 0", (d) => {
     d.flows[0].source.config.timeBetweenSizeCheck = 0
   })
   // A limit of 1,000 and blocks of 200.
@@ -31,7 +31,7 @@ export default async ({ failsOn, passes, one, all, step }) => {
     one(d, 'batch-job').routes[1].config.acceptPolicy = 'ALL'
   })
   // The reject step keeps the default policy, so it never sees a failed record.
-  await failsOn('fl-248', 'ONLY_FAILURES writes', (d) => {
+  await failsOn('fl-248', "In a batch step with Accept policy ONLY_FAILURES, a Database Insert writes supplier_item_rejects", (d) => {
     one(d, 'batch-job').routes[1].config.acceptPolicy = 'NO_FAILURES'
   })
   // Max failed records 0: the job stops and the reject step never runs.
@@ -53,7 +53,7 @@ export default async ({ failsOn, passes, one, all, step }) => {
     one(d, 'batch-job').config.maxFailedRecords = 0
   })
   // The job row started after the Batch Job: the records have no job ID.
-  await failsOn('fl-249', 'started before the Batch Job', (d) => {
+  await failsOn('fl-249', "A Database Stored Procedure calls usp_job_start before the Batch Job", (d) => {
     const s = top(d)
     s.push(...s.splice(0, 2))
   })
@@ -69,7 +69,7 @@ export default async ({ failsOn, passes, one, all, step }) => {
     one(d, 'db-update').config.sql = 'UPDATE dbo.job_lock SET locked = 1, locked_at = :lockedAt WHERE job_name = :jobName'
   })
   // The lock is released right after the Batch Job step, while the job still runs.
-  await failsOn('fl-250', 'On Complete releases', (d) => {
+  await failsOn('fl-250', "In On Complete, a Database Update releases the lock (job_lock SET locked = 0)", (d) => {
     const b = one(d, 'batch-job')
     const release = b.onComplete.find((n) => n.type === 'db-update')
     b.onComplete = b.onComplete.filter((n) => n !== release)
@@ -96,7 +96,7 @@ export default async ({ failsOn, passes, one, all, step }) => {
     u.config.sql = 'INSERT INTO dbo.store_stock (store, sku, on_hand, snapshot_date) VALUES (:store, :sku, :on_hand, :snapshot_date)'
   })
   // Groups of 10.
-  await failsOn('fl-251', 'at least 100', (d) => {
+  await failsOn('fl-251', "The Batch Aggregator has Size 100 or more", (d) => {
     one(d, 'batch-aggregator').config.size = 10
   })
   // Groups and blocks of 1,000.
@@ -115,7 +115,7 @@ export default async ({ failsOn, passes, one, all, step }) => {
     one(d, 'try').config.transactionalAction = 'INDIFFERENT'
   })
   // The checkpoint is never read.
-  await failsOn('fl-252', 'read before the Batch Job', (d) => {
+  await failsOn('fl-252', "A Database Select on load_checkpoint comes before the Batch Job", (d) => {
     d.flows[0].steps = top(d).filter((n) => n.type !== 'db-select')
     one(d, 'set-variable', (x) => x.config.variableName === 'done').config.value = '#[0]'
   })
@@ -126,7 +126,7 @@ export default async ({ failsOn, passes, one, all, step }) => {
 
   // FL-253
   // The ACK published right after the Batch Job step: it cannot know the counts.
-  await failsOn('fl-253', 'On Complete publishes', (d) => {
+  await failsOn('fl-253', "In On Complete, a JMS Publish sends the ACK to receiving.ack", (d) => {
     const b = one(d, 'batch-job')
     top(d).push(...b.onComplete.splice(0))
   })
@@ -183,7 +183,7 @@ export default async ({ failsOn, passes, one, all, step }) => {
 
   // FL-256
   // No limit: a broken file runs for three hours.
-  await failsOn('fl-256', 'Max failed records is a limit', (d) => {
+  await failsOn('fl-256', "The Batch Job has Max failed records of 1 or more, so a broken file stops early", (d) => {
     one(d, 'batch-job').config.maxFailedRecords = -1
   })
   // A limit of 0: one bad row stops a good file.
@@ -195,7 +195,7 @@ export default async ({ failsOn, passes, one, all, step }) => {
     one(d, 'choice').routes[0].config.expression = '#[payload.successfulRecords == 0]'
   })
   // A broken file stays in the input folder.
-  await failsOn('fl-256', 'On Complete moves the file', (d) => {
+  await failsOn('fl-256', "In On Complete, use two SFTP Moves: one to /prices/done and one to /prices/error", (d) => {
     const r = one(d, 'choice').routes[0]
     r.steps = r.steps.filter((n) => n.type !== 'sftp-move')
   })
@@ -257,16 +257,16 @@ export default async ({ failsOn, passes, one, all, step }) => {
 
   // FL-259
   // The old sort before the job.
-  await failsOn('fl-259', 'Nothing in the flow sorts', (d) => {
+  await failsOn('fl-259', "Use a Batch Job, with no orderBy, groupBy, distinctBy or sizeOf(payload) over the whole file", (d) => {
     const s = top(d)
     s.splice(s.findIndex((n) => n.type === 'batch-job'), 0, step('transform', { script: '%dw 2.0\noutput application/java\n---\npayload orderBy $.store' }))
   })
   // The old row count in the log.
-  await failsOn('fl-259', 'Nothing in the flow sorts', (d) => {
+  await failsOn('fl-259', "Use a Batch Job, with no orderBy, groupBy, distinctBy or sizeOf(payload) over the whole file", (d) => {
     one(d, 'logger').config.message = '#["rows=" ++ (sizeOf(payload) as String)]'
   })
   // No size check.
-  await failsOn('fl-259', 'size is stable', (d) => {
+  await failsOn('fl-259', "The flow starts with SFTP On New or Updated File on /tills/in, with Size check wait above 0", (d) => {
     d.flows[0].source.config.timeBetweenSizeCheck = 0
   })
   // No size log and groups of 500.
@@ -281,7 +281,7 @@ export default async ({ failsOn, passes, one, all, step }) => {
     one(d, 'choice').routes[0].config.expression = '#[attributes.size > 2000000000]'
   })
   // The oversized file is parked but nobody is told.
-  await failsOn('fl-260', 'emailed to the feed team', (d) => {
+  await failsOn('fl-260', "On that route, an Email Send tells the feed team", (d) => {
     const r = one(d, 'choice').routes[0]
     r.steps = r.steps.filter((n) => n.type !== 'email-send')
   })
@@ -296,7 +296,7 @@ export default async ({ failsOn, passes, one, all, step }) => {
     d.flows[0].steps = top(d).filter((n) => n.type !== 'set-payload')
   })
   // The notice before the upload.
-  await failsOn('fl-261', 'after the upload', (d) => {
+  await failsOn('fl-261', "After the upload, a JMS Publish sends to sales.export.ready", (d) => {
     const s = top(d)
     moveBefore(s, 'jms-publish', 'azure-upload-blob')
     moveBefore(s, 'set-payload', 'jms-publish')
@@ -308,23 +308,23 @@ export default async ({ failsOn, passes, one, all, step }) => {
 
   // FL-262
   // The control file before the parts.
-  await failsOn('fl-262', 'after every part is renamed', (d) => {
+  await failsOn('fl-262', "After the renames, outside the For Each, an FTP Write creates the .ctl control file", (d) => {
     const s = top(d)
     const at = s.findIndex((n) => n.type === 'foreach')
     s.splice(at, 0, ...s.splice(at + 1, 2))
   })
   // No fetch size: the whole table is read into one list.
-  await failsOn('fl-262', 'fetch size', (d) => {
+  await failsOn('fl-262', "A Database Select on sales_history has a Fetch size, so rows stream", (d) => {
     delete one(d, 'db-select').config.fetchSize
   })
   // Parts written under the final name: the platform can load half a part.
-  await failsOn('fl-262', '.tmp and renamed', (d) => {
+  await failsOn('fl-262', "Inside the For Each: an FTP Write with .tmp in the path, and an FTP Rename", (d) => {
     const f = one(d, 'foreach')
     one(d, 'ftp-write').config.path = '#["/inbound/history/" ++ vars.fileName]'
     f.steps = f.steps.filter((n) => n.type !== 'ftp-rename')
   })
   // One row per pass: millions of files.
-  await failsOn('fl-262', 'batches of at least 100,000', (d) => {
+  await failsOn('fl-262', "A For Each with Batch size 100000 or more makes one part per batch", (d) => {
     one(d, 'foreach').config.batchSize = 1
   })
   // Parts of 500,000.
@@ -349,7 +349,7 @@ export default async ({ failsOn, passes, one, all, step }) => {
 
   // FL-264
   // Read and written through the worker.
-  await failsOn('fl-264', 'no step reads or rewrites its content', (d) => {
+  await failsOn('fl-264', "SFTP Copy puts the file in /archive/weekly; no SFTP Read, Transform Message or SFTP Write of the .dat file", (d) => {
     const s = top(d)
     s.splice(s.findIndex((n) => n.type === 'sftp-copy'), 1, step('sftp-read', { path: '#[attributes.path]' }), step('sftp-write', { path: '#["/archive/weekly/" ++ vars.fileName]', mode: 'OVERWRITE' }))
   })
@@ -358,7 +358,7 @@ export default async ({ failsOn, passes, one, all, step }) => {
     one(d, 'sftp-copy').config.overwrite = 'false'
   })
   // The marker before the file is in place.
-  await failsOn('fl-264', 'marker is written after the move', (d) => {
+  await failsOn('fl-264', "After the move, an SFTP Write creates a .ok marker", (d) => {
     const s = top(d)
     moveBefore(s, 'set-payload', 'sftp-move')
     moveBefore(s, 'sftp-write', 'sftp-move')
@@ -374,7 +374,7 @@ export default async ({ failsOn, passes, one, all, step }) => {
     Object.assign(one(d, 'batch-aggregator').config, { streaming: 'false', size: 2 })
   })
   // JSON instead of CSV.
-  await failsOn('fl-265', 'into CSV', (d) => {
+  await failsOn('fl-265', "In the Batch Aggregator, a Transform Message outputs application/csv", (d) => {
     all(d, 'transform')[1].config.script = '%dw 2.0\noutput application/json\n---\npayload'
   })
   // Blocks of 200.
@@ -393,7 +393,7 @@ export default async ({ failsOn, passes, one, all, step }) => {
     unwrap(top(d), c, c.otherwise)
   })
   // Parts read as CSV, so the bytes are not hashed as written.
-  await failsOn('fl-266', 'read as text', (d) => {
+  await failsOn('fl-266', "Inside a For Each: FTP Read with Output MIME type text/plain, and a Set Variable using Crypto::MD5", (d) => {
     one(d, 'ftp-read').config.outputMimeType = 'application/csv'
   })
   // Any control file name.
@@ -422,7 +422,7 @@ export default async ({ failsOn, passes, one, all, step }) => {
 
   // FL-268
   // The old groupBy in a Transform.
-  await failsOn('fl-268', 'groups the lines', (d) => {
+  await failsOn('fl-268', "Use a Batch Job, and no groupBy in any Transform Message, Set Variable or Set Payload", (d) => {
     const s = top(d)
     s.splice(s.findIndex((n) => n.type === 'batch-job'), 0, step('transform', { target: 'variable', variableName: 'byStore', script: '%dw 2.0\noutput application/java\n---\npayload groupBy $.store' }))
   })
@@ -452,13 +452,13 @@ export default async ({ failsOn, passes, one, all, step }) => {
     d.flows[0].errorHandlers = []
   })
   // The control file before the parts.
-  await failsOn('fl-269', 'after every part is renamed', (d) => {
+  await failsOn('fl-269', "After the renames, outside the For Each, an FTP Write creates the .ctl control file", (d) => {
     const s = top(d)
     const at = s.findIndex((n) => n.type === 'foreach')
     s.splice(at, 0, ...s.splice(at + 1, 3))
   })
   // No checksum.
-  await failsOn('fl-269', 'MD5 is worked out', (d) => {
+  await failsOn('fl-269', "Inside the For Each, a Set Variable works out each part's Crypto::MD5", (d) => {
     one(d, 'set-variable', (x) => x.config.variableName === 'md5').config.value = '#[""]'
   })
   // Parts of 250,000.

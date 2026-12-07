@@ -2,12 +2,12 @@
 export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler }) => {
   // FL-175
   // Archived before the upload: a failed upload loses the file from the in folder.
-  await failsOn('fl-175', 'only after the SFTP write', (d) => {
+  await failsOn('fl-175', "After the SFTP Write, a File Move has a Target directory containing archive", (d) => {
     const s = d.flows[0].steps
     ;[s[2], s[3]] = [s[3], s[2]]
   })
   // No size check: a half copied file is sent.
-  await failsOn('fl-175', 'size stops changing', (d) => {
+  await failsOn('fl-175', "That File listener has a Size check wait above 0", (d) => {
     d.flows[0].source.config.timeBetweenSizeCheck = 0
   })
   // The archive name carries a timestamp.
@@ -36,12 +36,12 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
     d.flows[0].errorHandlers = []
   })
   // The marker deleted before the data file is moved.
-  await failsOn('fl-177', 'marker is deleted after the data file is moved', (d) => {
+  await failsOn('fl-177', "A File Delete (marker) comes after that File Move", (d) => {
     const s = d.flows[0].steps
     ;[s[4], s[5]] = [s[5], s[4]]
   })
   // Listening for the data file instead of the marker.
-  await failsOn('fl-177', 'watches for .ready marker files', (d) => {
+  await failsOn('fl-177', "A File On New or Updated File has Directory /mnt/opsshare/exports and File name pattern with .ready", (d) => {
     d.flows[0].source.config.matcher = '*.json'
   })
   // The handler also names FILE:ACCESS_DENIED.
@@ -57,7 +57,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
     o.unshift(store)
   })
   // Written under the final name, no rename: the platform can take half a file.
-  await failsOn('fl-178', '.tmp name', (d) => {
+  await failsOn('fl-178', "A File Write with a .tmp Path comes before a File Rename", (d) => {
     const o = one(d, 'choice').otherwise
     one(d, 'file-write').config.path = '#["/mnt/plan-share/outbound/items/" ++ vars.fileName]'
     o.splice(o.findIndex((n) => n.type === 'file-rename'), 1)
@@ -96,7 +96,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
     s.splice(s.findIndex((n) => n.type === 'http-request'), 1)
   })
   // The range written before the file is created.
-  await failsOn('fl-180', 'created with a PUT before', (d) => {
+  await failsOn('fl-180', "An HTTP Request PUT that creates the file comes before the HTTP Request PUT with comp=range", (d) => {
     const [create, range] = all(d, 'http-request')
     ;[create.config.path, range.config.path] = [range.config.path, create.config.path]
   })
@@ -111,7 +111,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
     one(d, 'choice').routes[0].config.expression = '#[sizeOf(payload) >= 1]'
   })
   // The control file left behind in the in folder.
-  await failsOn('fl-181', 'A short file and its control file go to the error folder', (d) => {
+  await failsOn('fl-181', "The Choice default branch has two File Moves to the error folder (data file and control file)", (d) => {
     const c = one(d, 'choice')
     c.otherwise = c.otherwise.filter((n) => !(n.type === 'file-move' && n.config.sourcePath.includes('ctlPath')))
   })
@@ -128,7 +128,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
     s.splice(s.indexOf(c), 1, ...c.otherwise)
   })
   // No transaction: the plan rows stay when the log insert fails.
-  await failsOn('fl-182', 'one transaction', (d) => {
+  await failsOn('fl-182', "A Try with ALWAYS_BEGIN holds the Bulk Insert into repl_plan_staging and the Insert into plan_file_log", (d) => {
     one(d, 'try').config.transactionalAction = 'INDIFFERENT'
   })
   // No handler: a failed file stays in the in folder.
@@ -147,7 +147,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
     loop.steps = [scope('try', {}, loop.steps, { errorHandlers: [handler('on-error-continue', { type: 'ANY' }, [step('logger', { level: 'ERROR', message: 'failed' })])] })]
   })
   // The watermark stored once after the loop.
-  await failsOn('fl-183', 'one file at a time', (d) => {
+  await failsOn('fl-183', "The Object Store: Store is inside the For Each", (d) => {
     const loop = one(d, 'foreach')
     const store = loop.steps.pop()
     d.flows[0].steps.push(store)
@@ -186,7 +186,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
     inner.routes.splice(0, 1)
   })
   // Written under the final name: the platform can load half a file.
-  await failsOn('fl-185', '.tmp name, then renamed', (d) => {
+  await failsOn('fl-185', "An SFTP Write with a .tmp Path comes before an SFTP Rename", (d) => {
     const inner = all(d, 'choice')[1]
     one(d, 'sftp-write').config.path = '#["/inbound/sales/STORE_SALES_" ++ vars.businessDate ++ ".csv"]'
     inner.otherwise = inner.otherwise.filter((n) => n.type !== 'sftp-rename')
@@ -205,7 +205,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
     h.steps = h.steps.filter((n) => n.type !== 'file-rename')
   })
   // No sweeper.
-  await failsOn('fl-186', 'second scheduled flow', (d) => {
+  await failsOn('fl-186', "The design has two flows, the second one sweeping up stale claims", (d) => {
     d.flows = d.flows.filter((f) => f.name !== 'claim-sweeper')
   })
   // A one minute limit: a live claim is taken away.
@@ -220,7 +220,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
 
   // FL-187
   // Every store, closed ones too.
-  await failsOn('fl-187', 'Open and planned stores', (d) => {
+  await failsOn('fl-187', "A Database Select on stores filters for OPEN and PLANNED", (d) => {
     one(d, 'db-select').config.sql = 'SELECT store_id, store_name, region, open_date, status FROM stores ORDER BY store_id'
   })
   // The wrong folder.
@@ -246,7 +246,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
     d.flows[0].errorHandlers = []
   })
   // Archived before the post.
-  await failsOn('fl-188', 'after the post', (d) => {
+  await failsOn('fl-188', "After the HTTP Request, an SFTP Move has Target directory /archive/orders", (d) => {
     const s = d.flows[0].steps
     const move = s.pop()
     s.splice(1, 0, move)
@@ -262,7 +262,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
     one(d, 'choice').routes[0].config.expression = '#[attributes.size < 0]'
   })
   // The empty file is only logged and stays in /audit/in.
-  await failsOn('fl-189', 'An empty file is moved to /audit/empty', (d) => {
+  await failsOn('fl-189', "Inside the Choice, an SFTP Move has Target directory /audit/empty", (d) => {
     const r = one(d, 'choice').routes[0]
     r.steps = r.steps.filter((n) => n.type !== 'sftp-move')
   })
@@ -273,11 +273,11 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
 
   // FL-190
   // No transaction: a failed insert leaves the week empty.
-  await failsOn('fl-190', 'one transaction', (d) => {
+  await failsOn('fl-190', "A Try with ALWAYS_BEGIN holds a Database Delete and a Bulk Insert, both on forecast_staging", (d) => {
     one(d, 'try').config.transactionalAction = 'INDIFFERENT'
   })
   // Insert first, then delete: the new rows are deleted too.
-  await failsOn('fl-190', 'The delete comes before the insert', (d) => {
+  await failsOn('fl-190', "The Database Delete comes before the Database Bulk Insert", (d) => {
     one(d, 'try').steps.reverse()
   })
   // No handler: a failed file is read again on every poll.
@@ -322,7 +322,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
 
   // FL-193
   // The control file written first: the platform starts on a missing data file.
-  await failsOn('fl-193', 'before the control file', (d) => {
+  await failsOn('fl-193', "An SFTP Write of the .csv file comes before the SFTP Write of the .ctl file", (d) => {
     const [data, ctl] = all(d, 'sftp-write')
     ;[data.config.path, ctl.config.path] = [ctl.config.path, data.config.path]
   })
@@ -340,11 +340,11 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
 
   // FL-194
   // The whole file in memory.
-  await failsOn('fl-194', 'does not keep the whole file in memory', (d) => {
+  await failsOn('fl-194', "That listener has Streaming strategy file-store or non-repeatable", (d) => {
     d.flows[0].source.config.streamingStrategy = 'repeatable-in-memory-stream'
   })
   // No report from On Complete.
-  await failsOn('fl-194', 'On Complete logs', (d) => {
+  await failsOn('fl-194', "A Logger is in the Batch Job On Complete phase", (d) => {
     one(d, 'batch-job').onComplete = []
   })
   // A non repeatable stream, read once by the job.
@@ -383,7 +383,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
     one(d, 'choice').routes[0].config.expression = '#[true]'
   })
   // No ACK for a rejected file.
-  await failsOn('fl-196', 'An ACK file is written to /bureau/ack for both outcomes', (d) => {
+  await failsOn('fl-196', "An SFTP Write to a path under /bureau/ack/ sits in a Choice route, and another in its default branch", (d) => {
     const c = one(d, 'choice')
     c.otherwise = c.otherwise.filter((n) => n.type !== 'sftp-write')
   })
@@ -396,7 +396,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
 
   // FL-197
   // The response written before the commit.
-  await failsOn('fl-197', 'after the commit', (d) => {
+  await failsOn('fl-197', "After the Try, an SFTP Write puts the response under /inbound/po_response/", (d) => {
     const s = d.flows[0].steps
     const t = s.findIndex((n) => n.type === 'try')
     const [resp, write] = s.splice(t + 1, 2)
@@ -408,7 +408,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
     t.config.script = t.config.script.replace('else if ((r.qty as Number default 0) <= 0) "QTY_NOT_POSITIVE" ', '')
   })
   // No transaction around the staging and the file record.
-  await failsOn('fl-197', 'one transaction', (d) => {
+  await failsOn('fl-197', "Inside a Try with Transactional action ALWAYS_BEGIN: a Database Bulk Insert into po_staging and a Database Insert into po_files", (d) => {
     one(d, 'try').config.transactionalAction = 'INDIFFERENT'
   })
   // Suppliers read in order.
@@ -418,11 +418,11 @@ export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler 
 
   // FL-198
   // The ACK update ignores the status.
-  await failsOn('fl-198', "Only orders still SENT", (d) => {
+  await failsOn('fl-198', "The ACKED update only touches rows with status = 'SENT' in its SQL", (d) => {
     one(d, 'db-update').config.sql = "UPDATE orders SET status = 'ACKED' WHERE order_id = :orderId"
   })
   // Written under the final name: the 3PL can take half a file.
-  await failsOn('fl-198', '.tmp name and renamed', (d) => {
+  await failsOn('fl-198', "An SFTP Write uses a .tmp path, and an SFTP Rename follows it", (d) => {
     const r = flowOf(d, 'send').steps[1].routes[0]
     one(d, 'sftp-write').config.path = '#["/to3pl/orders/ORD_" ++ vars.stamp ++ ".csv"]'
     r.steps = r.steps.filter((n) => n.type !== 'sftp-rename')

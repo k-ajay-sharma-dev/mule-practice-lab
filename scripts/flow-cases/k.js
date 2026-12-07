@@ -2,7 +2,7 @@
 export default async ({ failsOn, passes, one, flowOf, step }) => {
   // FL-151
   // AUTO acknowledgement: the broker removes the reading whatever happens.
-  await failsOn('fl-151', 'MANUAL acknowledgement', (d) => {
+  await failsOn('fl-151', "An Anypoint MQ Subscriber has Queue meter-readings and Acknowledgement MANUAL", (d) => {
     d.flows[0].source.config.acknowledgementMode = 'AUTO'
   })
   // The handler only logs: a failed reading is left unacknowledged instead of going back at once.
@@ -11,7 +11,7 @@ export default async ({ failsOn, passes, one, flowOf, step }) => {
     h.steps = h.steps.filter((n) => n.type !== 'mq-nack')
   })
   // Ack before the insert.
-  await failsOn('fl-151', 'acknowledged after the insert', (d) => {
+  await failsOn('fl-151', "An Anypoint MQ Ack after the Database Insert has an Ack token from vars", (d) => {
     const steps = d.flows[0].steps
     const ack = steps.pop()
     steps.splice(1, 0, ack)
@@ -44,7 +44,7 @@ export default async ({ failsOn, passes, one, flowOf, step }) => {
     one(d, 'set-payload').config.value = '#[payload]'
   })
   // The whole batch published once instead of each sale.
-  await failsOn('fl-153', 'inside the loop', (d) => {
+  await failsOn('fl-153', "Inside the For Each, an Anypoint MQ Publish has Queue sale-lines", (d) => {
     const loop = one(d, 'foreach')
     const pub = loop.steps.pop()
     d.flows[0].steps.push(pub)
@@ -65,7 +65,7 @@ export default async ({ failsOn, passes, one, flowOf, step }) => {
     one(d, 'on-error-continue').config.type = 'ANY'
   })
   // The schema check left out: an invalid notification is recorded.
-  await failsOn('fl-154', 'JSON schema', (d) => {
+  await failsOn('fl-154', "A Validate with Validation json-schema comes before the Database Select", (d) => {
     d.flows[0].steps = d.flows[0].steps.filter((n) => n.type !== 'validation')
   })
   // The hand-off before the RECEIVED ACK.
@@ -116,11 +116,11 @@ export default async ({ failsOn, passes, one, flowOf, step }) => {
 
   // FL-157
   // Not durable: events published overnight are lost.
-  await failsOn('fl-157', 'durable and has a fixed name', (d) => {
+  await failsOn('fl-157', "That listener has Durable topic subscription true and a Subscription name", (d) => {
     d.flows[0].source.config.durable = 'false'
   })
   // Four consumers on the topic.
-  await failsOn('fl-157', 'One consumer', (d) => {
+  await failsOn('fl-157', "That listener has Number of consumers 1", (d) => {
     d.flows[0].source.config.numberOfConsumers = 4
   })
   // Every event stored.
@@ -156,7 +156,7 @@ export default async ({ failsOn, passes, one, flowOf, step }) => {
     d.flows[0].source.config.transactionalAction = 'NONE'
   })
   // A catch-all On Error Continue commits a claim whose policy lookup failed.
-  await failsOn('fl-159', 'No catch-all', (d) => {
+  await failsOn('fl-159', "No On Error Continue has an empty or ANY Error type", (d) => {
     one(d, 'on-error-continue').config.type = 'ANY'
   })
   // The handler also catches HTTP:BAD_REQUEST, which can never succeed either.
@@ -175,7 +175,7 @@ export default async ({ failsOn, passes, one, flowOf, step }) => {
     inner.routes[0].steps = [step('logger', { level: 'INFO', message: 'unknown' })]
   })
   // Published before the row is saved.
-  await failsOn('fl-160', 'saved as SUBMITTED before', (d) => {
+  await failsOn('fl-160', "A Database Insert with SUBMITTED comes before the publish to customs-requests", (d) => {
     const s = flowOf(d, 'submit').steps
     const ins = s.splice(1, 1)[0]
     s.splice(3, 0, ins)
@@ -233,7 +233,7 @@ export default async ({ failsOn, passes, one, flowOf, step }) => {
 
   // FL-163
   // Named after the file name only: the second receipt replaces the first.
-  await failsOn('fl-163', 'new for every upload', (d) => {
+  await failsOn('fl-163', "The Blob name uses uuid(), directly or through a Set Variable", (d) => {
     one(d, 'set-variable', (n) => n.config.variableName === 'blobName').config.value = '#["receipts/" ++ payload.employeeId ++ "/" ++ payload.fileName]'
   })
   // No handler: the app gets 500.
@@ -295,7 +295,7 @@ export default async ({ failsOn, passes, one, flowOf, step }) => {
 
   // FL-167
   // A fixed content type.
-  await failsOn('fl-167', 'worked out from the file extension', (d) => {
+  await failsOn('fl-167', "Azure Upload Blob has Container case-attachments and a Content type from a variable (vars.)", (d) => {
     one(d, 'azure-upload-blob').config.contentType = 'application/octet-stream'
   })
   // Case sensitive lookup: REPORT.PDF is refused.
@@ -329,11 +329,11 @@ export default async ({ failsOn, passes, one, flowOf, step }) => {
 
   // FL-169
   // The whole form uploaded.
-  await failsOn('fl-169', 'photo part\'s content', (d) => {
+  await failsOn('fl-169', "Azure Upload Blob has Container claim-photos and Content from parts.photo.content", (d) => {
     one(d, 'azure-upload-blob').config.fileStream = '#[payload]'
   })
   // The request's content type used.
-  await failsOn('fl-169', 'part\'s own headers', (d) => {
+  await failsOn('fl-169', "The Azure Upload Blob Content type reads the part's Content-Type header", (d) => {
     one(d, 'azure-upload-blob').config.contentType = 'multipart/form-data'
   })
   // The content type read from the variable.
@@ -348,7 +348,7 @@ export default async ({ failsOn, passes, one, flowOf, step }) => {
     outer.errorHandlers[0].steps = [step('logger', { level: 'WARN', message: 'group failed' })]
   })
   // No transaction around the bulk insert: the good rows before the bad one stay, and the fallback inserts them again.
-  await failsOn('fl-170', 'own transaction', (d) => {
+  await failsOn('fl-170', "That Bulk Insert is inside a Try with Transactional action ALWAYS_BEGIN", (d) => {
     one(d, 'try', (t) => t.config.transactionalAction === 'ALWAYS_BEGIN').config.transactionalAction = 'INDIFFERENT'
   })
   // A smaller aggregator.
@@ -379,7 +379,7 @@ export default async ({ failsOn, passes, one, flowOf, step }) => {
 
   // FL-172
   // A refused file stays in claims-inbound and is sent for ever.
-  await failsOn('fl-172', 'then leaves claims-inbound', (d) => {
+  await failsOn('fl-172', "The On Error Continue for HTTP:BAD_REQUEST uploads to claims-errors and then deletes the original blob", (d) => {
     const h = one(d, 'on-error-continue', (x) => x.config.type.includes('BAD_REQUEST'))
     h.steps = h.steps.filter((n) => n.type !== 'azure-delete-blob')
   })
@@ -396,7 +396,7 @@ export default async ({ failsOn, passes, one, flowOf, step }) => {
 
   // FL-173
   // Announced before the upload: recipients look for a blob that is not there.
-  await failsOn('fl-173', 'only after the upload', (d) => {
+  await failsOn('fl-173', "After the upload, a JMS Publish sends to PDH.OUTBOUND.NOTIFY", (d) => {
     const t = one(d, 'try')
     const [p1, up, p2, pub] = t.steps.splice(0, 4)
     t.steps.unshift(p2, pub, p1, up)
@@ -427,7 +427,7 @@ export default async ({ failsOn, passes, one, flowOf, step }) => {
     worker.steps.splice(worker.steps.indexOf(ins), 1)
   })
   // The work done while Event Grid waits.
-  await failsOn('fl-174', 'handed to a VM queue', (d) => {
+  await failsOn('fl-174', "A VM Publish and a VM Listener use the same Queue name", (d) => {
     one(d, 'vm-publish').config.queueName = 'blob-events'
   })
   // A repeat spotted with affectedRows > 0.

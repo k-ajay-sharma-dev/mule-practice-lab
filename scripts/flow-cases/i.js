@@ -2,7 +2,7 @@
 export default async ({ failsOn, passes, one, remove, step }) => {
   // FL-136
   // A fixed frequency: the report runs every 24 hours from whenever the app started, not at 06:00.
-  await failsOn('fl-136', 'with a cron expression', (d) => {
+  await failsOn('fl-136', "A Scheduler has Scheduling strategy cron and a Cron expression filled in", (d) => {
     d.flows[0].source.config = { strategy: 'fixed-frequency', frequency: 24, timeUnit: 'HOURS', expression: '' }
   })
   // <= instead of <: a row exactly at its reorder level is reported.
@@ -15,11 +15,11 @@ export default async ({ failsOn, passes, one, remove, step }) => {
     d.flows[0].steps.splice(d.flows[0].steps.indexOf(choice), 1, ...choice.otherwise)
   })
   // The rows are written as JSON.
-  await failsOn('fl-136', 'turns the rows into CSV', (d) => {
+  await failsOn('fl-136', "A Transform Message with output application/csv comes before the File Write", (d) => {
     one(d, 'transform').config.script = '%dw 2.0\noutput application/json\n---\npayload'
   })
   // One fixed file name, overwritten each day.
-  await failsOn('fl-136', 'with the date in its name', (d) => {
+  await failsOn('fl-136', "The File Write Path contains /reports/ and low-stock- plus the date", (d) => {
     one(d, 'file-write').config.path = '/reports/today.csv'
   })
   // The Choice written the other way round: a route for "there are rows", and the log in the otherwise branch.
@@ -56,7 +56,7 @@ export default async ({ failsOn, passes, one, remove, step }) => {
     one(d, 'db-update').config.sql = 'UPDATE supplier_prices SET price = :price, changed_on = :changedOn WHERE sku = :sku'
   })
   // The counts start inside the loop, so each item starts from 0 again.
-  await failsOn('fl-137', 'The counts start before the loop', (d) => {
+  await failsOn('fl-137', "A Set Variable named inserted is before the For Each, and a Set Payload using vars.unchanged is after it", (d) => {
     const counts = d.flows[0].steps.filter((n) => n.type === 'set-variable' && ['inserted', 'updated', 'unchanged'].includes(n.config.variableName))
     d.flows[0].steps = d.flows[0].steps.filter((n) => !counts.includes(n))
     one(d, 'foreach').steps.unshift(...counts)
@@ -82,7 +82,7 @@ export default async ({ failsOn, passes, one, remove, step }) => {
 
   // FL-138
   // The flag is read once into a property-like variable at the top of the admin flow only: the quote never reads it.
-  await failsOn('fl-138', 'read from the Object Store on each request', (d) => {
+  await failsOn('fl-138', "An Object Store: Retrieve comes before the Choice", (d) => {
     remove(d.flows[0].steps, 'os-retrieve')
     one(d, 'set-variable', (n) => n.config.variableName === 'provider').config.value = '#[p("tax.provider") default "legacy"]'
   })
@@ -95,7 +95,7 @@ export default async ({ failsOn, passes, one, remove, step }) => {
     remove(d.flows[0].steps, 'set-payload')
   })
   // The admin endpoint stores under another key.
-  await failsOn('fl-138', 'under the same key the quote reads', (d) => {
+  await failsOn('fl-138', "An HTTP Listener (PUT /admin/flags/tax-provider) and an Object Store: Store using the same Key as the Retrieve", (d) => {
     one(d, 'os-store').config.key = 'taxProvider'
   })
   // Any value is stored: a typo sends every quote down the legacy route by luck, and the admin gets 200.
@@ -134,7 +134,7 @@ export default async ({ failsOn, passes, one, remove, step }) => {
     one(d, 'try', (n) => n.config.transactionalAction === 'ALWAYS_BEGIN').config.transactionalAction = 'INDIFFERENT'
   })
   // The count is read before the scan is saved: the last scan sees one too few and nothing is published.
-  await failsOn('fl-139', 'counted after the scan is saved', (d) => {
+  await failsOn('fl-139', "A Database Insert into delivered_parcels comes before a Database Select that COUNTs delivered_parcels", (d) => {
     const steps = d.flows[0].steps
     const count = remove(steps, 'db-select')
     steps.splice(1, 0, count)
@@ -157,7 +157,7 @@ export default async ({ failsOn, passes, one, remove, step }) => {
     one(d, 'choice').routes[0].config.expression = '#[false]'
   })
   // The sweep deletes the rows.
-  await failsOn('fl-140', 'never deleted', (d) => {
+  await failsOn('fl-140', "After the For Each, a Database Update sets active = 0 using last_seen; there is no Database Delete", (d) => {
     const sweep = one(d, 'db-update')
     sweep.type = 'db-delete'
     sweep.config = { database: 'PostgreSQL', sql: 'DELETE FROM stores WHERE last_seen <> :stamp', inputParameters: '#[{ stamp: vars.stamp }]', target: 'closed' }
@@ -167,14 +167,14 @@ export default async ({ failsOn, passes, one, remove, step }) => {
     one(d, 'db-insert').config.sql = one(d, 'db-insert').config.sql.replace(', active = 1, last_seen', ', last_seen')
   })
   // The sweep in the error handler as a clean-up: the failure it reacts to is the one that should stop it.
-  await failsOn('fl-140', 'after the loop', (d) => {
+  await failsOn('fl-140', "After the For Each, a Database Update sets active = 0 using last_seen; there is no Database Delete", (d) => {
     const sweep = one(d, 'db-update')
     const otherwise = one(d, 'choice').otherwise
     otherwise.splice(otherwise.indexOf(sweep), 1)
     d.flows[0].errorHandlers[0].steps.push(sweep)
   })
   // The sweep before the loop: the right end state on a good night, but it closes every store first.
-  await failsOn('fl-140', 'after the loop', (d) => {
+  await failsOn('fl-140', "After the For Each, a Database Update sets active = 0 using last_seen; there is no Database Delete", (d) => {
     const otherwise = one(d, 'choice').otherwise
     const sweep = remove(otherwise, 'db-update')
     otherwise.unshift(sweep)

@@ -7,16 +7,16 @@ export default async ({ failsOn, passes, one, all, flowOf, step }) => {
 
   // FL-199
   // Written under the final name, no rename: the platform can load half a file.
-  await failsOn('fl-199', '.tmp name', (d) => {
+  await failsOn('fl-199', "An FTP Write puts the file under /inbound/items/ with .tmp in the name", (d) => {
     one(d, 'ftp-write').config.path = '#["/inbound/items/" ++ vars.fileName]'
     d.flows[0].steps = d.flows[0].steps.filter((n) => n.type !== 'ftp-rename')
   })
   // Drafts go out too.
-  await failsOn('fl-199', 'leaving out drafts', (d) => {
+  await failsOn('fl-199', "A Database Select reads items, with DRAFT in its SQL to leave drafts out", (d) => {
     one(d, 'db-select').config.sql = 'SELECT item_id, description, dept, unit_cost, status FROM dbo.items ORDER BY item_id'
   })
   // The rename before the write.
-  await failsOn('fl-199', 'renamed to its final name after the write', (d) => swap(d.flows[0].steps, 3, 4))
+  await failsOn('fl-199', "After the FTP Write, an FTP Rename gives the file its final name", (d) => swap(d.flows[0].steps, 3, 4))
   // An hour earlier, and no logger.
   await passes('fl-199', (d) => {
     d.flows[0].source.config.expression = '0 30 22 * * ?'
@@ -29,11 +29,11 @@ export default async ({ failsOn, passes, one, all, flowOf, step }) => {
     d.flows[0].errorHandlers = []
   })
   // No size check: a file still uploading is read.
-  await failsOn('fl-200', 'size is stable', (d) => {
+  await failsOn('fl-200', "The flow starts with FTP On New or Updated File on /stockcount/in, with Size check wait above 0", (d) => {
     d.flows[0].source.config.timeBetweenSizeCheck = 0
   })
   // Archived before the insert.
-  await failsOn('fl-200', 'archive after the load', (d) => swap(d.flows[0].steps, 3, 4))
+  await failsOn('fl-200', "After the insert, on the main path, an FTP Move sends the file to /stockcount/archive", (d) => swap(d.flows[0].steps, 3, 4))
   // On Error Propagate also parks the file.
   await passes('fl-200', (d) => {
     d.flows[0].errorHandlers[0].type = 'on-error-propagate'
@@ -43,7 +43,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step }) => {
   // Deleted before the local copy is written.
   await failsOn('fl-201', 'Run: The landing disk is full', (d) => swap(one(d, 'foreach').steps, 3, 4))
   // Every file is listed, the readme too.
-  await failsOn('fl-201', 'are listed', (d) => {
+  await failsOn('fl-201', "FTP List reads Directory /returns/out with a File name pattern for .csv", (d) => {
     one(d, 'ftp-list').config.matcher = '*'
   })
   // Every 10 minutes.
@@ -57,7 +57,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step }) => {
     one(d, 'choice').routes[0].config.expression = '#[sizeOf(vars.parsed.details) > 0]'
   })
   // A bad file is only logged and stays.
-  await failsOn('fl-202', 'goes to /wms/receipts/error', (d) => {
+  await failsOn('fl-202', "In the Choice default branch, an FTP Move sends the file to /wms/receipts/error", (d) => {
     const c = one(d, 'choice')
     c.otherwise = c.otherwise.filter((n) => n.type !== 'ftp-move')
   })
@@ -72,11 +72,11 @@ export default async ({ failsOn, passes, one, all, flowOf, step }) => {
     one(d, 'on-error-continue').config.type = 'ANY'
   })
   // Listening for the data file instead of the marker.
-  await failsOn('fl-203', '.ok marker files', (d) => {
+  await failsOn('fl-203', "The flow starts with FTP On New or Updated File on /plan/out with a pattern for .ok markers", (d) => {
     d.flows[0].source.config.matcher = 'FCST_*.csv'
   })
   // The marker archived before the data file.
-  await failsOn('fl-203', 'marker is archived after the data file', (d) => swap(d.flows[0].steps, 6, 7))
+  await failsOn('fl-203', "On the main path, the FTP Move of vars.dataPath comes before the FTP Move of vars.okPath (use those variable names)", (d) => swap(d.flows[0].steps, 6, 7))
   // Moves that do not overwrite.
   await passes('fl-203', (d) => {
     for (const m of all(d, 'ftp-move')) m.config.overwrite = 'false'
@@ -89,7 +89,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step }) => {
     s.splice(4, 0, s.pop())
   })
   // No upper bound.
-  await failsOn('fl-204', 'upper bound fixed before the query', (d) => {
+  await failsOn('fl-204', "A Database Select on inventory_changes uses the parameters :since and :until", (d) => {
     const sel = all(d, 'db-select')[1]
     sel.config.sql = 'SELECT change_id, store, sku, on_hand, changed_at_utc FROM dbo.inventory_changes WHERE changed_at_utc > :since ORDER BY change_id'
     sel.config.inputParameters = '#[{ since: vars.since }]'
@@ -105,7 +105,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step }) => {
     one(d, 'on-error-continue').config.type = 'ANY'
   })
   // One retry is not enough for the window.
-  await failsOn('fl-205', 'retried at least 3 times', (d) => {
+  await failsOn('fl-205', "The FTP Write sits in an Until Successful with Max retries 3 or more and Millis between retries 60000 or more", (d) => {
     one(d, 'until-successful').config.maxRetries = 1
   })
   // No handler: nothing is parked and nothing is logged.
@@ -119,7 +119,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step }) => {
 
   // FL-206
   // No transaction: staging keeps rows when the reject insert fails.
-  await failsOn('fl-206', 'one transaction', (d) => {
+  await failsOn('fl-206', "Inside a Try with Transactional action ALWAYS_BEGIN: Database Bulk Inserts into alloc_staging and alloc_rejects", (d) => {
     one(d, 'try').config.transactionalAction = 'INDIFFERENT'
   })
   // The reject file written every time.
@@ -143,7 +143,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step }) => {
     one(d, 'set-variable', (x) => x.config.variableName === 'fileKey').config.value = '#[attributes.fileName]'
   })
   // No transaction around the key and the rows.
-  await failsOn('fl-207', 'one transaction', (d) => {
+  await failsOn('fl-207', "Inside a Try with Transactional action ALWAYS_BEGIN: a Database Insert into processed_files and a Database Bulk Insert into transfer_staging", (d) => {
     one(d, 'try').config.transactionalAction = 'INDIFFERENT'
   })
   // No duplicate route: the key insert fails and the file is left behind.
@@ -182,7 +182,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step }) => {
 
   // FL-209
   // The control file before the data files.
-  await failsOn('fl-209', 'after every data file is renamed', (d) => {
+  await failsOn('fl-209', "After the renames, outside the For Each, an FTP Write creates the .ctl control file", (d) => {
     const s = d.flows[0].steps
     const at = s.findIndex((n) => n.type === 'foreach')
     const moved = s.splice(at + 1, 2)
@@ -209,11 +209,11 @@ export default async ({ failsOn, passes, one, all, flowOf, step }) => {
     flowOf(d, 'ack-in').steps.find((n) => n.type === 'choice').routes[0].config.expression = '#[(not isEmpty(vars.sent)) and vars.ack.status == "LOADED"]'
   })
   // No transaction: the log and the sales can disagree.
-  await failsOn('fl-210', 'committed together', (d) => {
+  await failsOn('fl-210', "After the FTP Rename, a Try with Transactional action ALWAYS_BEGIN holds a Database Insert into file_send_log and a Database Bulk Update of sent_file", (d) => {
     one(d, 'try').config.transactionalAction = 'INDIFFERENT'
   })
   // No overdue check.
-  await failsOn('fl-210', 'A second schedule', (d) => {
+  await failsOn('fl-210', "Use three flows; a Database Select on file_send_log finds SENT files older than the parameter :cutoff", (d) => {
     d.flows = d.flows.filter((f) => f.name !== 'ack-overdue')
   })
   // The overdue check every 15 minutes.
@@ -259,7 +259,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step }) => {
     s.splice(s.indexOf(all(d, 'choice')[1]), 1)
   })
   // No size check.
-  await failsOn('fl-213', 'size is stable', (d) => {
+  await failsOn('fl-213', "The flow starts with File On New or Updated File on /mnt/scm-share/receipts/in, with Size check wait above 0", (d) => {
     d.flows[0].source.config.timeBetweenSizeCheck = 0
   })
   // The empty check written another way.
@@ -275,7 +275,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step }) => {
     u.config.sql = 'INSERT INTO dbo.supplier_item (supplier_id, sku, unit_cost, lead_days, updated_file) VALUES (:supplier_id, :sku, :unit_cost, :lead_days, :file_name)'
   })
   // No transaction: the first row stays changed when the second fails.
-  await failsOn('fl-214', 'one transaction', (d) => {
+  await failsOn('fl-214', "The Database Bulk Update sits inside a Try with Transactional action ALWAYS_BEGIN", (d) => {
     one(d, 'try').config.transactionalAction = 'INDIFFERENT'
   })
   // No ERROR log in the handler.
@@ -310,7 +310,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step }) => {
     one(d, 'try').errorHandlers = []
   })
   // A minute between retries holds a consumer far too long.
-  await failsOn('fl-216', 'a few seconds apart', (d) => {
+  await failsOn('fl-216', "The Database Stored Procedure sits in an Until Successful with Max retries 2 or more and 1000 to 30000 ms between retries", (d) => {
     one(d, 'until-successful').config.millisBetweenRetries = 60000
   })
   // Five retries.
@@ -320,11 +320,11 @@ export default async ({ failsOn, passes, one, all, flowOf, step }) => {
 
   // FL-217
   // On Complete does nothing: the job stays STARTED.
-  await failsOn('fl-217', 'On Complete writes', (d) => {
+  await failsOn('fl-217', "In On Complete, a Database Update writes the loaded and failed counts to job_log", (d) => {
     one(d, 'batch-job').onComplete = []
   })
   // Groups of 10.
-  await failsOn('fl-217', 'at least 100 records', (d) => {
+  await failsOn('fl-217', "In a Batch Aggregator of Size 100 or more, a Database Bulk Insert loads sales_history_staging", (d) => {
     one(d, 'batch-aggregator').config.size = 10
   })
   // Always COMPLETED: failed groups go unseen.
@@ -344,7 +344,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step }) => {
     one(d, 'try', (x) => x.config.transactionalAction === 'ALWAYS_BEGIN').config.transactionalAction = 'INDIFFERENT'
   })
   // No fallback: the handler only logs.
-  await failsOn('fl-218', 'one by one', (d) => {
+  await failsOn('fl-218', "Inside a For Each, a Database Insert retries sales_staging row by row", (d) => {
     const h = one(d, 'on-error-continue', (x) => x.config.type === 'DB:QUERY_EXECUTION')
     h.steps = h.steps.filter((n) => n.type === 'logger')
   })
@@ -355,11 +355,11 @@ export default async ({ failsOn, passes, one, all, flowOf, step }) => {
 
   // FL-219
   // No transaction: allocations stay when the outbox insert fails.
-  await failsOn('fl-219', 'one transaction', (d) => {
+  await failsOn('fl-219', "Inside a Try with Transactional action ALWAYS_BEGIN: Database Bulk Inserts into store_allocation and into the outbox table", (d) => {
     one(d, 'try').config.transactionalAction = 'INDIFFERENT'
   })
   // The file flow publishes too.
-  await failsOn('fl-219', 'does not publish to the broker itself', (d) => {
+  await failsOn('fl-219', "A flow starts with FTP On New or Updated File on /plan/alloc, and that flow has no JMS Publish", (d) => {
     flowOf(d, 'allocations-in').steps.push(step('jms-publish', { destination: 'wms.allocations' }))
   })
   // Marked SENT before the publish: a broker outage loses the event.
@@ -375,12 +375,12 @@ export default async ({ failsOn, passes, one, all, flowOf, step }) => {
     one(d, 'ftp-write', (x) => x.config.mode === 'APPEND').config.mode = 'OVERWRITE'
   })
   // No ORDER BY: pages can overlap or skip rows.
-  await failsOn('fl-220', 'stable ORDER BY', (d) => {
+  await failsOn('fl-220', "Inside a For Each, a Database Select pages with ORDER BY store, sku, OFFSET and FETCH NEXT", (d) => {
     const sel = one(d, 'foreach').steps[0]
     sel.config.sql = sel.config.sql.replace('ORDER BY store, sku', 'ORDER BY (SELECT NULL)')
   })
   // No header line.
-  await failsOn('fl-220', 'header is written once', (d) => {
+  await failsOn('fl-220', "Before the For Each, an FTP Write with Write mode OVERWRITE writes the header", (d) => {
     const o = one(d, 'choice').otherwise
     o.splice(0, 2)
   })
@@ -391,7 +391,7 @@ export default async ({ failsOn, passes, one, all, flowOf, step }) => {
 
   // FL-221
   // No transaction: staging and rejects stay when the MERGE fails.
-  await failsOn('fl-221', 'one transaction', (d) => {
+  await failsOn('fl-221', "Inside a Try with Transactional action ALWAYS_BEGIN: Database Bulk Inserts into repl_staging and repl_rejects, and the procedure usp_merge_replenishment", (d) => {
     one(d, 'try').config.transactionalAction = 'INDIFFERENT'
   })
   // The email holds up the flow.
