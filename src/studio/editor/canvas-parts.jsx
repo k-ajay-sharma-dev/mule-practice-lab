@@ -71,6 +71,10 @@ function Cell({ ownerKey, index, mid, vertical, children }) {
   return (
     <span
       className={`st-cv-cell${mid ? ' st-mid' : ''}${side ? ` st-drop-${side}` : ''}`}
+      // one insertion line at a time: a spot or a component inside this one takes the drop over
+      onDragOverCapture={(e) => {
+        if (e.target.closest?.('.st-cv-spot, .st-cv-cell') !== e.currentTarget) setSide(null)
+      }}
       onDragOver={(e) => {
         if (!hasDrag(e)) return
         e.preventDefault()
