@@ -27,19 +27,23 @@
   color: var(--st-text);
   font: 12px/1.35 var(--st-font);
   }
+/* the colours of the Eclipse dark theme as Anypoint Studio shows it */
 .st-root.st-dark {
-  --st-bg: #2b2d30;
-  --st-panel: #1e1f22;
-  --st-bar: #313338;
-  --st-border: #43454a;
-  --st-text: #dfe1e5;
-  --st-muted: #9da0a8;
-  --st-accent: #3fb6e8;
+  --st-bg: #212121;
+  --st-panel: #2f2f2f;
+  --st-bar: #222222;
+  --st-border: #4a4a4a;
+  --st-text: #dddddd;
+  --st-muted: #9a9a9a;
+  --st-accent: #1e9bea;
   --st-accent-strong: #3592c4;
-  --st-select: #2f4a63;
+  --st-select: #25435a;
   --st-select-text: #ffffff;
-  --st-canvas: #25262a;
-  --st-flow: #2f3440;
+  --st-canvas: #2f2f2f;
+  --st-flow: #222222;
+  --st-error: #f2706b;
+  --st-warn: #e0a64a;
+  --st-ok: #6cc070;
 }
 .st-root *, .st-root *::before, .st-root *::after { box-sizing: border-box; }
 .st-root button, .st-root input, .st-root select, .st-root textarea { font: inherit; color: inherit; }

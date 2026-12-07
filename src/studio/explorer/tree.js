@@ -41,26 +41,21 @@ const SERVER_JARS = [
 ]
 const JRE_MODULES = ['java.base', 'java.logging', 'java.management', 'java.naming', 'java.sql', 'java.xml', 'jdk.httpserver']
 
-// the library nodes: the Mule runtime, the JRE and the dependencies read from pom.xml
+// the library nodes, side by side under the project as in Studio: one per dependency of pom.xml, the JRE and the runtime
 function libraries(pom) {
   const jar = (key, label) => ({ key, label, kind: 'library-item', jar: true, readOnly: true })
+  const lib = (key, label, jars) => ({ key, label, kind: 'library-item', readOnly: true, children: jars.map((j) => jar(key + ':' + j, j)) })
   const deps = []
   for (const m of pom.matchAll(/<dependency>([\s\S]*?)<\/dependency>/g)) {
     const art = /<artifactId>([^<]+)<\/artifactId>/.exec(m[1])?.[1]
-    const ver = /<version>([^<]+)<\/version>/.exec(m[1])?.[1]
-    if (art) deps.push(jar('lib:dep:' + art, art + (ver ? '-' + ver.trim() : '') + '.jar'))
+    const ver = /<version>([^<]+)<\/version>/.exec(m[1])?.[1]?.trim()
+    if (!art) continue
+    // mule-http-connector shows as HTTP, mule-db-connector as DB
+    const short = art.replace(/^mule4?-|-(connector|module)$/g, '')
+    const name = short.length <= 4 ? short.toUpperCase() : short.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')
+    deps.push(lib('lib:dep:' + art, name + (ver ? ` [v${ver}]` : ''), [art + (ver ? '-' + ver : '') + '.jar']))
   }
-  return {
-    key: 'lib',
-    label: 'Mule Libraries',
-    kind: 'library',
-    readOnly: true,
-    children: [
-      { key: 'lib:server', label: 'Mule Server 4.6.0 EE', kind: 'library-item', readOnly: true, children: SERVER_JARS.map((j) => jar('lib:server:' + j, j)) },
-      { key: 'lib:jre', label: 'JRE System Library [JavaSE-17]', kind: 'library-item', readOnly: true, children: JRE_MODULES.map((j) => jar('lib:jre:' + j, j)) },
-      ...(deps.length ? [{ key: 'lib:deps', label: 'Maven Dependencies', kind: 'library-item', readOnly: true, children: deps }] : []),
-    ],
-  }
+  return [...deps, lib('lib:jre', 'JRE System Library [JDK 17 (Embedded)]', JRE_MODULES), lib('lib:server', 'Mule Server 4.6.0 EE', SERVER_JARS)]
 }
 
 export function buildTree(projectName, files, extraFolders) {
@@ -69,7 +64,7 @@ export function buildTree(projectName, files, extraFolders) {
   for (const r of ROOTS) {
     children.push({ key: 'd:' + r, path: r, label: r, kind: 'folder', root: true, children: childrenOf(r, paths, extraFolders) })
   }
-  children.push(libraries(files['pom.xml'] ?? ''))
+  children.push(...libraries(files['pom.xml'] ?? ''))
   const inRoots = (p) => ROOTS.some((r) => p.startsWith(r + '/'))
   const rest = paths.filter((p) => !inRoots(p) && !TAIL.includes(p) && !p.startsWith('target/'))
   const restExtra = extraFolders.filter((f) => !ROOTS.some((r) => f === r || f.startsWith(r + '/')) && f !== 'target' && !f.startsWith('target/'))

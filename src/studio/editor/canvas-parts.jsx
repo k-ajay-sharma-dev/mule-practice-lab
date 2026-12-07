@@ -168,8 +168,59 @@ function Tile({ node, flow }) {
         {mark === 'error' && <span className="st-cv-bad" title="Failed" />}
       </span>
       {current && <span className="st-cv-arrow" />}
-      <span className="st-cv-name">{labelOf(node)}</span>
+      <Caption node={node} />
       {sub && <span className="st-cv-sub">{sub}</span>}
+    </div>
+  )
+}
+
+// under a component Studio writes its type in grey and, when it has one of its own, the display name below it
+function Caption({ node }) {
+  const type = COMPONENTS[node.type]?.label ?? node.type
+  const name = node.config?.displayName
+  if (!name || name === type) return <span className="st-cv-name">{type}</span>
+  return (
+    <>
+      <span className="st-cv-type">{type}</span>
+      <span className="st-cv-name">{name}</span>
+    </>
+  )
+}
+
+// Choice, Scatter-Gather and the other routers: the router's own icon on the left, its routes stacked on the right
+function Router({ node, flow, children }) {
+  const c = useContext(CanvasCtx)
+  const selected = c.selected === node.id
+  const current = c.stopId === node.id
+  const mark = c.marks?.[node.id]
+  const ref = useRef(null)
+  useStopScroll(ref, current)
+  return (
+    <div
+      ref={ref}
+      data-nid={node.id}
+      className={`st-cv-router${selected ? ' st-sel' : ''}${current ? ' st-stop' : ''}${mark ? ` st-ran-${mark}` : ''}`}
+      onClick={(e) => {
+        e.stopPropagation()
+        c.select(node.id, flow.id)
+      }}
+      onContextMenu={(e) => c.menu(e, node, flow)}
+      draggable
+      onDragStart={(e) => {
+        e.stopPropagation()
+        e.dataTransfer.setData(MOVE_DRAG, node.id)
+        e.dataTransfer.effectAllowed = 'move'
+      }}
+    >
+      {current && <span className="st-cv-arrow" />}
+      <div className="st-cv-router-head" title={labelOf(node)}>
+        <span className="st-cv-icon">
+          <ComponentIcon type={node.type} size={56} />
+          {c.breakpoints?.[node.id] && <span className="st-cv-bp" title="Breakpoint" />}
+        </span>
+        <Caption node={node} />
+      </div>
+      {children}
     </div>
   )
 }
@@ -222,8 +273,10 @@ export function Node({ node, flow }) {
   const def = COMPONENTS[node.type]
   if (!def) return null
   if (def.kind === 'router') {
+    // a Batch Job keeps its titled box, with its steps and On Complete inside
+    const Frame = node.type === 'batch-job' ? Box : Router
     return (
-      <Box node={node} flow={flow} title={labelOf(node)}>
+      <Frame node={node} flow={flow} title={labelOf(node)}>
         {node.type === 'batch-job' && <div className="st-cv-route-title">Process Records</div>}
         <div className="st-cv-routes">
           {node.routes?.map((r, i) => (
@@ -252,7 +305,7 @@ export function Node({ node, flow }) {
             <Steps ownerKey={`${node.id}:onComplete`} list={node.onComplete} flow={flow} />
           </div>
         )}
-      </Box>
+      </Frame>
     )
   }
   if (def.kind === 'scope' || def.kind === 'handler') {

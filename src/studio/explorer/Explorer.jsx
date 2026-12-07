@@ -441,7 +441,6 @@ export default function Explorer() {
               )}
               {!editing && n.key === 'd:src/main/mule' && <span className="st-ex-note">(Flows)</span>}
               {!editing && n.path === 'pom.xml' && <span className="st-ex-note">[Mule Server 4.6.0 EE]</span>}
-              {!editing && n.key === 'lib:server' && <span className="st-ex-note">[runtime]</span>}
             </div>
           )
         })}

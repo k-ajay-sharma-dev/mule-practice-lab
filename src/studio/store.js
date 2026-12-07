@@ -23,6 +23,16 @@ import { consoleLine, execute, logsUpTo, nextBreak, nextStop, projectDesign, sce
 export const PALETTE_DRAG = 'application/x-mule-component'
 export const FILE_ROOTS = ['src/main/mule', 'src/main/resources', 'src/test/munit', 'src/test/resources']
 
+// the Studio theme: the one last chosen in the Window menu, else the theme of the site
+const THEME_KEY = 'studio-theme'
+const startTheme = () => {
+  try {
+    return localStorage.getItem(THEME_KEY) ?? (localStorage.getItem('pl.theme') === 'light' ? 'light' : 'dark')
+  } catch {
+    return 'dark'
+  }
+}
+
 const initial = () => {
   const project = sampleProject()
   const first = Object.keys(project.files).find((p) => p.startsWith('src/main/mule/') && p.endsWith('.xml'))
@@ -35,7 +45,7 @@ const initial = () => {
     selectedFlow: null, // the id of the selected flow
     perspective: 'design', // 'design' | 'debug'
     bottom: 'properties', // 'properties' | 'problems' | 'console'
-    theme: 'light', // 'light' | 'dark'
+    theme: startTheme(), // 'light' | 'dark'
     palette: true,
     explorer: true,
     consoleLines: [{ id: 1, level: 'INFO', text: 'Anypoint Studio 7.19 is ready.' }],
@@ -309,7 +319,14 @@ export function StudioProvider({ children, start = null, host = null }) {
       setPerspective: (value) => dispatch({ type: 'perspective', value }),
       setBottom: (value) => dispatch({ type: 'bottom', value }),
       setMunit: (value) => dispatch({ type: 'munit', value }),
-      setTheme: (value) => dispatch({ type: 'theme', value }),
+      setTheme: (value) => {
+        try {
+          localStorage.setItem(THEME_KEY, value)
+        } catch {
+          // storage unavailable: the theme still applies for this visit
+        }
+        dispatch({ type: 'theme', value })
+      },
       toggle: (key) => dispatch({ type: 'toggle', key }),
       setRunning: (value, mode) => dispatch({ type: 'running', value, mode }),
       toggleBreakpoint: (id) => dispatch({ type: 'breakpoint', id }),

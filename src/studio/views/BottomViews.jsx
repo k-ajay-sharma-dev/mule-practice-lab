@@ -44,8 +44,8 @@ export default function BottomViews({ paletteDocked = false }) {
       label: propTitle,
       icon: sel && !sel.isFlow ? <ComponentIcon type={sel.icon ?? sel.item.type} size={16} /> : <UiIcon name="properties" size={16} />,
     },
-    { id: 'problems', label: problems.length ? `Problems (${problems.length} ${problems.length === 1 ? 'item' : 'items'})` : 'Problems', icon: <UiIcon name="problems" size={16} /> },
     { id: 'console', label: 'Console', icon: <UiIcon name="console" size={16} /> },
+    { id: 'problems', label: problems.length ? `Problems (${problems.length} ${problems.length === 1 ? 'item' : 'items'})` : 'Problems', icon: <UiIcon name="problems" size={16} /> },
     ...(palHere || paletteDocked ? [{ id: 'palette', label: 'Mule Palette', icon: <UiIcon name="palette" size={16} /> }] : []),
     ...(state.running
       ? [{

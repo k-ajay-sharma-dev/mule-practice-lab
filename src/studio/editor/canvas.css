@@ -134,3 +134,17 @@
 .st-cv-route.st-default { border-top-style: dashed; }
 .st-cv-box.st-kind-router { border-left: 3px solid var(--st-accent); }
 .st-cv-box.st-kind-scope { border-left: 3px solid #4aa3df; }
+
+/* the grey type name above the display name */
+.st-cv-type { display: block; margin-top: 1px; font-size: 12px; line-height: 14px; color: var(--st-muted); }
+/* routers: icon, a yellow bar, then the routes with a yellow line on top of each */
+.st-cv-router { display: flex; align-items: stretch; flex: none; border: 1px solid var(--st-border); cursor: pointer; }
+.st-cv-router.st-sel { border-color: var(--st-accent); }
+.st-cv-router-head { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 92px; padding: 4px; text-align: center; }
+.st-cv-router > .st-cv-routes { padding: 4px 4px 4px 14px; border-left: 1px solid #f2c230; min-width: 130px; }
+.st-cv-router > .st-cv-routes > .st-cv-route { border: 1px solid var(--st-border); border-top: 2px solid #f2c230; padding: 2px 6px; }
+.st-cv-router > .st-cv-routes > .st-cv-route.st-sel { border-color: var(--st-accent); border-top-color: #f2c230; }
+.st-cv-router .st-cv-route-title { font-style: normal; font-size: 12px; color: var(--st-text); max-width: 190px; }
+.st-cv-router.st-stop { outline: 2px solid #2e7d32; position: relative; }
+.st-cv-router.st-ran-ok { border-bottom: 2px solid rgba(46, 125, 50, 0.45); }
+.st-cv-router.st-ran-error { border-bottom: 2px solid rgba(211, 47, 47, 0.6); }
