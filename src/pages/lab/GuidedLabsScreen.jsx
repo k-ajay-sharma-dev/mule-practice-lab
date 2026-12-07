@@ -17,7 +17,11 @@ import { beginHideHowOverride, endHideHowOverride, readMysteryGroups, writeMyste
 import { nextOnPath, PATH_IDS } from './start-path.js'
 import { defaultMysteryGroups, maskLab, pickMystery, recordMystery } from './mystery.js'
 import PostIncident from './Writeup.jsx'
+import { FAILURE_SYSTEMS } from '../../store/lab-groups.js'
+import { readSolvedFailures } from '../../store/failures.js'
 
+// the failure data is large, so it is downloaded when an incident is opened
+const IncidentLab = lazy(() => import('./IncidentLab.jsx'))
 const PlatformLab = lazy(() => import('../anypoint/PlatformLab.jsx').then((m) => ({ default: m.PlatformLab })))
 
 const PROGRESS_KEY = 'pl.lab.guided'
@@ -30,6 +34,14 @@ const SECTIONS = [
   ['Policies and quotas', GUIDED_LABS.filter((l) => l.kind !== 'runtime')],
   ['Deployments', GUIDED_LABS.filter((l) => l.kind === 'runtime')],
 ]
+
+// the production failures, one group per system: each opens as an incident in the console (lab/incident.js)
+const INCIDENT_SECTIONS = FAILURE_SYSTEMS.filter((s) => s.failures.length).map((s) => [
+  `Production failures: ${s.name}`,
+  s.failures.map((f) => ({ id: `fx-${f.id}`, failureId: f.id, system: s.id, title: f.title, scenario: f.symptom ?? '' })),
+])
+const INCIDENTS = INCIDENT_SECTIONS.flatMap(([, labs]) => labs)
+const BROWSE = [...INCIDENT_SECTIONS, ...SECTIONS]
 
 // the console groups an on call drill picks from: things that break in production
 const DRILL_GROUPS = ['Failed jobs', 'More production failures', 'API-led failures', 'Versioning without breaking consumers', 'Your own servers', 'Files, SFTP and batch', 'Databases and queues', 'Kafka', 'Security']
@@ -169,14 +181,20 @@ export default function GuidedLabsScreen() {
   const [params, setParams] = useSearchParams()
   const inUrl = params.get('lab')
   const showInUrl = (value) => (value ?? null) !== inUrl && setParams(value ? { lab: value } : {})
-  const lab = ALL.find((l) => l.id === labId)
+  const lab = ALL.find((l) => l.id === labId) ?? INCIDENTS.find((l) => l.id === labId)
   const solvedCount = ALL.filter((l) => progress.solved[l.id]).length
+  // incidents are solved where the failures always were (fl.solved)
+  const [failures, setFailures] = useState(() => new Set(readSolvedFailures()))
+  const isSolved = (l) => (l.failureId ? failures.has(l.failureId) : Boolean(progress.solved[l.id]))
+  const onIncidentSolved = useCallback(() => setFailures(new Set(readSolvedFailures())), [])
 
   useEffect(() => saveProgress(progress), [progress])
   // a sync can bring labs solved on another device
   const { lastSync } = useSyncStatus()
   useEffect(() => {
-    if (lastSync) setProgress((p) => ({ ...p, solved: readSolvedLabs() }))
+    if (!lastSync) return
+    setProgress((p) => ({ ...p, solved: readSolvedLabs() }))
+    setFailures(new Set(readSolvedFailures()))
   }, [lastSync])
 
   // takes a value or an updater, because a running deployment advances its state on a timer
@@ -266,7 +284,7 @@ export default function GuidedLabsScreen() {
     }
     setDrill(null)
     setMystery(null)
-    setLabId(inUrl && ALL.some((l) => l.id === inUrl) ? inUrl : null)
+    setLabId(inUrl && [...ALL, ...INCIDENTS].some((l) => l.id === inUrl) ? inUrl : null)
   }, [inUrl]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!labId) setDrills(readDrills())
@@ -274,7 +292,13 @@ export default function GuidedLabsScreen() {
   const drilling = drill?.labId === labId ? drill : null
 
   // the home page shows one group at a time; it stays picked while a lab is open
-  const [group, setGroup] = useState(() => SECTIONS.find(([, labs]) => labs.some((l) => !progress.solved[l.id]))?.[0] ?? SECTIONS[0][0])
+  // ?incidents (the menu) or ?incidents=sftp (an old Failure Lab link) opens the production failures
+  const wanted = params.get('incidents')
+  const incidentGroup = wanted === null ? null : (INCIDENT_SECTIONS.find(([, labs]) => labs[0].system === wanted) ?? INCIDENT_SECTIONS.find(([, labs]) => labs.some((l) => !isSolved(l))) ?? INCIDENT_SECTIONS[0])?.[0]
+  const [group, setGroup] = useState(() => incidentGroup ?? SECTIONS.find(([, labs]) => labs.some((l) => !progress.solved[l.id]))?.[0] ?? SECTIONS[0][0])
+  useEffect(() => {
+    if (incidentGroup) setGroup(incidentGroup)
+  }, [wanted]) // eslint-disable-line react-hooks/exhaustive-deps
   const [find, setFind] = useState('')
   const [hideSolved, setHideSolved] = useState(false)
   const pickGroup = (name) => {
@@ -288,14 +312,14 @@ export default function GuidedLabsScreen() {
 
   if (!lab) {
     const q = find.trim().toLowerCase()
-    const doneIn = (labs) => labs.filter((l) => progress.solved[l.id]).length
-    const keep = (l) => (!hideSolved || !progress.solved[l.id]) && (!q || `${l.title} ${l.scenario}`.toLowerCase().includes(q))
+    const doneIn = (labs) => labs.filter(isSolved).length
+    const keep = (l) => (!hideSolved || !isSolved(l)) && (!q || `${l.title} ${l.scenario}`.toLowerCase().includes(q))
     // a search looks through every group; otherwise only the chosen group shows
-    const shown = (q ? SECTIONS : SECTIONS.filter(([name]) => name === group)).map(([name, labs]) => [name, labs.filter(keep), labs]).filter(([, labs]) => !q || labs.length)
+    const shown = (q ? BROWSE : BROWSE.filter(([name]) => name === group)).map(([name, labs]) => [name, labs.filter(keep), labs]).filter(([, labs]) => !q || labs.length)
     return (
       <div className="lab-sections">
         <p className="muted small">
-          {solvedCount} of {ALL.length} solved. The first {GROUPS.length} groups run in the Anypoint console and the CI/CD labs run on a GitHub Actions page, with steps that tick off as you work.
+          {solvedCount} of {ALL.length} solved. The first {GROUPS.length} groups run in the Anypoint console and the CI/CD labs run on a GitHub Actions page, with steps that tick off as you work. Production failures are incidents: {INCIDENTS.filter(isSolved).length} of {INCIDENTS.length} solved.
         </p>
         <div className="lab-home-top">
           <DrillPanel drills={drills} onStart={startDrill} onOpen={openLab} />
@@ -303,7 +327,7 @@ export default function GuidedLabsScreen() {
         </div>
         <div className="lab-browse">
           <nav className="lab-browse-nav" aria-label="Lab groups">
-            {SECTIONS.map(([name, labs]) => (
+            {BROWSE.map(([name, labs]) => (
               <button type="button" key={name} aria-current={!q && name === group ? 'true' : undefined} className={!q && name === group ? 'on' : ''} onClick={() => pickGroup(name)}>
                 <span>{name}</span>
                 <small className={doneIn(labs) === labs.length ? 'done' : ''}>
@@ -315,7 +339,7 @@ export default function GuidedLabsScreen() {
           <div className="lab-browse-main">
             <div className="lab-browse-bar">
               <select className="lab-browse-pick" aria-label="Lab group" value={group} onChange={(e) => pickGroup(e.target.value)}>
-                {SECTIONS.map(([name, labs]) => (
+                {BROWSE.map(([name, labs]) => (
                   <option key={name} value={name}>
                     {name} ({doneIn(labs)}/{labs.length})
                   </option>
@@ -342,8 +366,8 @@ export default function GuidedLabsScreen() {
                       <b>{l.title}</b>
                       <span className="muted small">{l.scenario}</span>
                       <span className="lab-card-foot small">
-                        <span className="muted">{l.steps ? `${l.steps.length} steps, about ${l.minutes} min` : l.kind === 'runtime' ? 'Runtime Manager' : 'API Manager'}</span>
-                        {progress.solved[l.id] && <span className="lab-badge lab-approved">solved</span>}
+                        <span className="muted">{l.failureId ? 'Incident, about 20 min' : l.steps ? `${l.steps.length} steps, about ${l.minutes} min` : l.kind === 'runtime' ? 'Runtime Manager' : 'API Manager'}</span>
+                        {isSolved(l) && <span className="lab-badge lab-approved">solved</span>}
                       </span>
                     </button>
                   ))}
@@ -356,7 +380,8 @@ export default function GuidedLabsScreen() {
     )
   }
 
-  const position = ALL.indexOf(lab)
+  const list = lab.failureId ? INCIDENTS : ALL
+  const position = list.indexOf(lab)
   return (
     <div className="lab-open">
       <div className="lab-row-head">
@@ -386,10 +411,10 @@ export default function GuidedLabsScreen() {
                 Next on the route
               </button>
             )}
-            <button type="button" className="btn btn-sm btn-ghost" disabled={position === 0} onClick={() => openLab(ALL[position - 1].id)}>
+            <button type="button" className="btn btn-sm btn-ghost" disabled={position === 0} onClick={() => openLab(list[position - 1].id)}>
               Previous lab
             </button>
-            <button type="button" className="btn btn-sm btn-ghost" disabled={position === ALL.length - 1} onClick={() => openLab(ALL[position + 1].id)}>
+            <button type="button" className="btn btn-sm btn-ghost" disabled={position === list.length - 1} onClick={() => openLab(list[position + 1].id)}>
               Next lab
             </button>
           </>
@@ -408,7 +433,11 @@ export default function GuidedLabsScreen() {
           )}
         </div>
       )}
-      {pipelineIds.has(labId) ? (
+      {lab.failureId ? (
+        <Suspense fallback={<p className="muted">Loading the incident…</p>}>
+          <IncidentLab key={labId} failureId={lab.failureId} solved={isSolved(lab)} onSolved={onIncidentSolved} onBack={() => openLab(null)} />
+        </Suspense>
+      ) : pipelineIds.has(labId) ? (
         <PipelineScreen key={labId} guided={lab} solved={Boolean(progress.solved[labId])} onSolved={markSolved} />
       ) : platformIds.has(labId) ? (
         <Suspense fallback={<p className="muted">Loading the console…</p>}>

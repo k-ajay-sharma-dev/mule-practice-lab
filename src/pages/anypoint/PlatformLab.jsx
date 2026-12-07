@@ -58,9 +58,11 @@ export function PlatformLab({ lab: base, solved, onSolved, drill, onNewDrill, on
   useSaved(LAB_KEY, run)
   const { state, answers } = run
   const update = useCallback((fn) => setRun((r) => {
-    const next = fn(r.state)
+    let next = fn(r.state)
+    // a lab can react to what was done in a console (lab.settle)
+    if (next !== r.state && base.settle) next = base.settle(next)
     return next === r.state ? r : { ...r, state: next }
-  }), [])
+  }), [base])
   const finished = labDone(lab, state, answers)
   useEffect(() => {
     if (finished && !solved) onSolved()

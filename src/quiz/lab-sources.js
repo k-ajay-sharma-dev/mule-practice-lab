@@ -6,7 +6,7 @@
 // only know site problems.
 
 export const LAB_AREAS = [
-  { value: 'failure-lab', label: 'Failure Lab', group: 'Labs' },
+  { value: 'failure-lab', label: 'Production failures', group: 'Labs' },
   { value: 'platform-lab', label: 'Platform Lab', group: 'Labs' },
 ]
 const AREA_OF_PREFIX = { fl: 'failure-lab', pl: 'platform-lab' }

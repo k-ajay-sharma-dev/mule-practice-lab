@@ -4,6 +4,7 @@
 // The history comes from the console: every configuration Runtime Manager applied is a commit and a workflow run.
 // Merging a pull request deploys the app to Sandbox again, as the deploy-sandbox job of the release workflow does.
 // Your own branches and pull requests live in state.github, so they are saved with the lab.
+import { builtPackage } from './studio-build.js'
 import { appNamed, DAY, deployApp, MINUTE, packageJar } from './platform.js'
 
 export const ORG = 'brightmart-foods'
@@ -267,8 +268,15 @@ export function createBranch(s, repo, name, message = '') {
 }
 // Commit and push in Studio: the project goes to the repository of the app and the release pipeline builds the jar
 export function commitStudio(s, name) {
-  const p = s.studio.find((x) => x.name === name)
-  const repo = p.pkg && p.pkg !== 'api' ? p.pkg : p.name
+  let p = s.studio.find((x) => x.name === name)
+  // a project whose jar depends on its code (lab/studio-build.js) gets the next version and the package its files build
+  const built = builtPackage(p)
+  if (built) {
+    const builds = (p.builds ?? 0) + 1
+    p = { ...p, pkg: built, builds, version: `1.0.${builds}` }
+    s = { ...s, studio: s.studio.map((x) => (x.name === name ? p : x)) }
+  }
+  const repo = built || !p.pkg || p.pkg === 'api' ? p.name : p.pkg
   const next = packageJar(s, name)
   const jar = next.studio.find((x) => x.name === name).jar
   return editRepo(next, repo, (r) => ({ ...r, created: true, commits: [...(r.commits ?? []), { sha: shaOf(`${repo}:studio:${jar}:${s.clock}`), message: `Commit the project ${name}`, author: 'You', t: s.clock }] }))

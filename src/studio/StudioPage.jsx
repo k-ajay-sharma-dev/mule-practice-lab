@@ -17,6 +17,7 @@ import ImportApiDialog from './chrome/ImportApiDialog.jsx'
 import TaskBrowser from './tasks/TaskBrowser.jsx'
 import TaskView from './tasks/TaskView.jsx'
 import LabTaskView from './tasks/LabTaskView.jsx'
+import IncidentTaskView from './IncidentTaskView.jsx'
 import './studio.css'
 
 // #/studio?sys=sftp&f=<id> opens a failure of the Failure Lab as a file to fix (standalone Studio only)
@@ -186,7 +187,7 @@ function Screen({ embedded }) {
               <button type="button" title="Close the task (the Anypoint Task button opens it again)" aria-label="Close the task" onClick={() => setTaskDock(false)}>×</button>
             </div>
             <div className="st-task-dock-body">
-              {panel ? panel.node : host?.task ? <LabTaskView /> : <TaskView />}
+              {panel ? panel.node : host?.task?.incident ? <IncidentTaskView /> : host?.task ? <LabTaskView /> : <TaskView />}
             </div>
           </aside>
         ) : state.palette && !state.palBottom && (

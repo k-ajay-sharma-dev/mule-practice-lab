@@ -68,7 +68,7 @@ export default function StudioInConsole({ state, update, place, go }) {
     [assets, name, project?.jar, projectAssetId, project?.taskDone, state.studioTasks, onFiles, mirror, update, go, big, resize],
   )
   const start = useMemo(
-    () => (project ? { project: { name: project.name, files: studioFiles(project) }, open: `src/main/mule/${project.name}.xml` } : { project: { name: 'workspace', files: {} }, open: null }),
+    () => (project ? { project: { name: project.name, files: studioFiles(project) }, open: project.open ?? `src/main/mule/${project.name}.xml` } : { project: { name: 'workspace', files: {} }, open: null }),
     // the project is read once, when Studio opens it: later changes of the lab state must not reset what the learner is editing
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [name],

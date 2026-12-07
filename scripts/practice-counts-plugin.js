@@ -31,7 +31,7 @@ function count(root) {
       ['Policies and quotas', GUIDED_LABS.filter((l) => l.kind !== 'runtime')],
       ['Deployments', GUIDED_LABS.filter((l) => l.kind === 'runtime')],
     ].map(([name, list]) => ({ name, labs: pick(list) }))
-    const failure = SYSTEMS.map((s) => ({ id: s.id, name: s.name, group: s.group, failures: pick(s.failures) }))
+    const failure = SYSTEMS.map((s) => ({ id: s.id, name: s.name, group: s.group, failures: s.failures.map((f) => ({ id: f.id, title: f.title, symptom: f.symptom })) }))
     console.log(JSON.stringify({ counts: { platformLabs: labs, failureLabs: failures }, groups: { platform, failure } }))
   `
   const out = execFileSync(process.execPath, ['--input-type=module', '-e', code], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024 })

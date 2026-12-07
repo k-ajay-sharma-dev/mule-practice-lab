@@ -71,7 +71,7 @@ export default function LabReview({ area }) {
       <>
         <h2 className="section-heading">Labs</h2>
         <div className="empty-row muted problem-table">
-          Solve a lab in the <a href="#/platform-lab">Platform Lab</a> or a failure in the <a href="#/failure-lab">Failure Lab</a> and it comes back here the next day.
+          Solve a lab in the <a href="#/platform-lab">Platform Lab</a> or a <a href="#/platform-lab?incidents">production failure</a> and it comes back here the next day.
         </div>
       </>
     )

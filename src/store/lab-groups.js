@@ -13,7 +13,8 @@ export const PLATFORM_GROUPS = groups.platform
 export const FAILURE_SYSTEMS = groups.failure
 
 export const platformLabLink = (id) => `/platform-lab?lab=${encodeURIComponent(id)}`
-export const failureLink = (systemId, id) => `/failure-lab?sys=${encodeURIComponent(systemId)}&f=${encodeURIComponent(id)}`
+// a failure is an incident of the Platform Lab (lab/incident.js)
+export const failureLink = (systemId, id) => `/platform-lab?lab=${encodeURIComponent(`fx-${id}`)}`
 
 // [{ name, labs, total, solved, next }]: progress per Platform Lab group; labs and next are [{ id, title }], next
 // holds the labs not solved yet. `solved` is the pl.lab.solved object ({ labId: time }).

@@ -315,8 +315,8 @@ export default function ProgressDashboardPage() {
             })}
             {[
               ['/platform-lab', 'Platform Lab', labs.platform.solved, labs.platform.total, labsNow],
-              // the Failure Lab keeps no solve times, so it shows no count for the period
-              ['/failure-lab', 'Failure Lab', labs.failure.solved, labs.failure.total, null],
+              // failures keep no solve times, so they show no count for the period
+              ['/platform-lab?incidents', 'Production failures', labs.failure.solved, labs.failure.total, null],
             ].map(([path, label, done, total, now]) => (
               <Link key={path} to={path} className="pd-row">
                 <span className="pd-row-name">{label}</span>
@@ -786,7 +786,7 @@ function LabsProgress({ solvedLabs, labInPeriod, periodLabel }) {
           <span className="muted small">overall</span>
         </div>
         <div className="pd-rows">
-          {systems.map((s) => row(s.id, s.next[0] ? failureLink(s.id, s.next[0].id) : '/failure-lab', s.name, s.solved, s.total, null))}
+          {systems.map((s) => row(s.id, s.next[0] ? failureLink(s.id, s.next[0].id) : `/platform-lab?incidents=${s.id}`, s.name, s.solved, s.total, null))}
         </div>
       </div>
     </section>

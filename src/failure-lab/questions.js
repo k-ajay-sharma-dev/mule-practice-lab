@@ -25,7 +25,7 @@ const failureId = (sys, f) => `fl:${sys.id}/${f.id}`
 const scenarioOf = (f) => `${f.story}\n\n**Error:** ${f.error}`
 
 // One exam "problem" per failure: the permanent fix and the first move tonight, each with its options.
-export function failureExamProblems(systems, linkOf = () => '/failure-lab') {
+export function failureExamProblems(systems, linkOf = () => '/platform-lab?incidents') {
   return systems.flatMap((sys) =>
     sys.failures.map((f) => ({
       id: failureId(sys, f),
@@ -44,7 +44,7 @@ export function failureExamProblems(systems, linkOf = () => '/failure-lab') {
 const list = (items) => (items?.length ? items.map((x) => `- ${x}`).join('\n') : '')
 
 // Open questions for the Mock Interview: answer out loud, then compare with the runbook.
-export function failureTalkQuestions(systems, linkOf = () => '/failure-lab') {
+export function failureTalkQuestions(systems, linkOf = () => '/platform-lab?incidents') {
   return systems.flatMap((sys) =>
     sys.failures.flatMap((f) => {
       const rb = f.runbook ?? {}

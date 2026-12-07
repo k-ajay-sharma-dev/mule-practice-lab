@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, lazy, Suspense } from 'react'
 import {
   addRmAlert, appNamed, clearStore, deleteStoreKey, hybridTargets, cpuOf, cronError, dayText, deleteApp, rollbackApp, deployApp, endpointOf, eventsOf, heapOf, HOUR, internalOf, jarsOf, LOG_LEVELS, mark, removeRmAlert, REPLICA_SIZES, replicaName, RM_CONDITIONS,
   RM_SEVERITIES, runNow, RUNTIME_VERSIONS, scheduleText, searchLogs, setRmAlert, setSchedule, stamp, startApp, stopApp, TIME_ZONES, UNIT_NAMES,
@@ -13,6 +13,8 @@ import { bucketsOf, COLORS } from './charts.js'
 import './skins/runtime-manager.css'
 
 const MASK = '••••••'
+
+const IncidentPanel = lazy(() => import('./IncidentPanel.jsx'))
 
 export default function RuntimeManager({ state, update, place, go, openEnv }) {
   const { page = 'Applications', app: name, tab } = place
@@ -277,6 +279,11 @@ function Overview({ app, state, update, go }) {
           </>
         )}
       </dl>
+      {app.incident && (
+        <Suspense fallback={<p className="pc-dim">Loading the incident.</p>}>
+          <IncidentPanel app={app} update={update} />
+        </Suspense>
+      )}
       {app.targetType && <NodeTable state={state} app={app} />}
       {!app.targetType && <ReplicaTable app={app} state={state} update={update} />}
       {app.status === 'Starting' && !app.targetType && (

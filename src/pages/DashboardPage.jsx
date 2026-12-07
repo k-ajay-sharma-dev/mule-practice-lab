@@ -285,7 +285,7 @@ export default function DashboardPage() {
       <section className="lp-lab-row" aria-label="Labs on the roadmap">
         {[
           ['platform', '/platform-lab', 'Guided labs in the Anypoint console and the CI/CD pipeline.', labProgress.platform],
-          ['failure', '/failure-lab', 'Production failures by system. Find the cause, fix it and retest.', labProgress.failure],
+          ['failure', '/platform-lab?incidents', 'Production incidents by system. Find the cause, fix it in the console or in Studio, and redeploy.', labProgress.failure],
         ].map(([kind, to, about, p]) => (
           <Link key={kind} to={to} className="lp-lab-card">
             <span className="lp-lab-head">

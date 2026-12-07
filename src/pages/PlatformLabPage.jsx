@@ -32,7 +32,7 @@ const VIEWS = [
 export default function PlatformLabPage() {
   // a lab in the address (Back, Forward or a link) opens the Guided Labs
   const [params] = useSearchParams()
-  const inUrl = params.get('lab')
+  const inUrl = params.get('lab') ?? (params.has('incidents') ? 'incidents' : null)
   const [view, setView] = useState(inUrl ? 'guided' : 'path')
   useEffect(() => {
     if (inUrl) setView('guided')
