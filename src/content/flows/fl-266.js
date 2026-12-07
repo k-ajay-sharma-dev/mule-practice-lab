@@ -21,11 +21,11 @@ export default {
   tags: ['myproject', 'large-files', 'checksum', 'md5', 'control-file', 'split-files', 'ftp', 'sql-server', 'planning'],
   estMinutes: 45,
   flowChecks: [
-    { label: 'The flow starts when a control file appears in /plan/out/alloc', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/plan/out/alloc', matcher: '.ctl' } } },
-    { label: 'The set is looked up in dbo.file_set_log before any part is read', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'file_set_log' }, then: 'ftp-read' } },
-    { label: 'Each part is read as text inside a For Each and its MD5 worked out', rule: { type: 'all', rules: [{ type: 'inside', component: 'ftp-read', within: 'foreach', where: { outputMimeType: 'text/plain' } }, { type: 'inside', component: 'set-variable', within: 'foreach', where: { value: 'Crypto::MD5' } }] } },
-    { label: 'A released set is recorded in dbo.file_set_log', rule: { type: 'inside', component: 'db-insert', within: 'choice', where: { sql: { all: ['file_set_log', 'RELEASED'] } } } },
-    { label: 'A bad set goes to /plan/error and is emailed', rule: { type: 'all', rules: [{ type: 'inside', component: 'ftp-move', within: 'choice', where: { targetPath: '/plan/error' } }, { type: 'inside', component: 'email-send', within: 'choice' }] } },
+    { label: 'The flow starts with FTP On New or Updated File on /plan/out/alloc with a pattern for .ctl', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/plan/out/alloc', matcher: '.ctl' } } },
+    { label: 'A Database Select on file_set_log comes before any FTP Read', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'file_set_log' }, then: 'ftp-read' } },
+    { label: 'Inside a For Each: FTP Read with Output MIME type text/plain, and a Set Variable using Crypto::MD5', rule: { type: 'all', rules: [{ type: 'inside', component: 'ftp-read', within: 'foreach', where: { outputMimeType: 'text/plain' } }, { type: 'inside', component: 'set-variable', within: 'foreach', where: { value: 'Crypto::MD5' } }] } },
+    { label: 'Inside a Choice, a Database Insert records RELEASED in file_set_log', rule: { type: 'inside', component: 'db-insert', within: 'choice', where: { sql: { all: ['file_set_log', 'RELEASED'] } } } },
+    { label: 'Inside a Choice: an FTP Move to /plan/error and an Email Send for a bad set', rule: { type: 'all', rules: [{ type: 'inside', component: 'ftp-move', within: 'choice', where: { targetPath: '/plan/error' } }, { type: 'inside', component: 'email-send', within: 'choice' }] } },
   ],
   simulation: {
     systems: { files, db: { tables } },

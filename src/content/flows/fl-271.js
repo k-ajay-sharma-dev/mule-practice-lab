@@ -12,9 +12,9 @@ export default {
   tags: ['myproject', 'queues', 'jms', 'failure-queue', 'restart', 'oracle', 'error-handling'],
   estMinutes: 20,
   flowChecks: [
-    { label: 'Notices arrive on the JMS queue pdh.items.notify', rule: { type: 'source', component: 'jms-listener', where: { destination: 'pdh.items.notify' } } },
-    { label: 'The original notice is kept in a variable before it is changed', rule: { type: 'before', first: 'set-variable', firstWhere: { value: 'payload' }, then: 'transform' } },
-    { label: 'A failed notice is published to pdh.items.failure from an On Error Continue', rule: { type: 'inside', component: 'jms-publish', within: 'on-error-continue', where: { destination: 'pdh.items.failure' } } },
+    { label: 'The flow starts with JMS On New Message on pdh.items.notify', rule: { type: 'source', component: 'jms-listener', where: { destination: 'pdh.items.notify' } } },
+    { label: 'A Set Variable keeps the original payload before the Transform Message', rule: { type: 'before', first: 'set-variable', firstWhere: { value: 'payload' }, then: 'transform' } },
+    { label: 'In an On Error Continue, a JMS Publish sends the failed notice to pdh.items.failure', rule: { type: 'inside', component: 'jms-publish', within: 'on-error-continue', where: { destination: 'pdh.items.failure' } } },
   ],
   simulation: {
     systems: { db: { tables } },

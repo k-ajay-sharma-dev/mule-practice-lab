@@ -33,10 +33,10 @@ export default {
   tags: ['myproject', 'batch', 'sql-server', 'max-failed-records', 'on-complete', 'job-log', 'email', 'sftp'],
   estMinutes: 45,
   flowChecks: [
-    { label: 'Max failed records is a limit above zero, so a broken file stops the job early', rule: { type: 'exists', component: 'batch-job', where: { maxFailedRecords: { gte: 1 } } } },
-    { label: 'On Complete writes the status and counts to the job row', rule: { type: 'inside', component: 'db-update', within: 'batch-job', inSlot: 'onComplete', where: { sql: 'job_log' } } },
+    { label: 'The Batch Job has Max failed records of 1 or more, so a broken file stops early', rule: { type: 'exists', component: 'batch-job', where: { maxFailedRecords: { gte: 1 } } } },
+    { label: 'In On Complete, a Database Update writes the status and counts to job_log', rule: { type: 'inside', component: 'db-update', within: 'batch-job', inSlot: 'onComplete', where: { sql: 'job_log' } } },
     {
-      label: 'On Complete moves the file to /prices/done or /prices/error',
+      label: 'In On Complete, use two SFTP Moves: one to /prices/done and one to /prices/error',
       rule: {
         type: 'all',
         rules: [
@@ -45,7 +45,7 @@ export default {
         ],
       },
     },
-    { label: 'A broken file is emailed to pricing support from On Complete', rule: { type: 'inside', component: 'email-send', within: 'batch-job', inSlot: 'onComplete' } },
+    { label: 'In On Complete, an Email Send tells pricing support about a broken file', rule: { type: 'inside', component: 'email-send', within: 'batch-job', inSlot: 'onComplete' } },
   ],
   simulation: {
     systems: { files: { [file]: clean }, db: { tables, procedures } },

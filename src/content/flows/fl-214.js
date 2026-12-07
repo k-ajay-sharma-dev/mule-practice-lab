@@ -27,10 +27,10 @@ export default {
   tags: ['myproject', 'sql-server', 'merge', 'upsert', 'bulk', 'transaction', 'ftp'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'Cost files are picked up from /costs/in once their size is stable', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/costs/in', timeBetweenSizeCheck: { gte: 1 } } } },
-    { label: 'Each row is applied to dbo.supplier_item with a MERGE in one bulk operation', rule: { type: 'exists', component: 'db-bulk-update', where: { sql: { all: ['MERGE', 'supplier_item', 'WHEN MATCHED', 'WHEN NOT MATCHED'] } } } },
-    { label: 'The whole file is applied in one transaction', rule: { type: 'inside', component: 'db-bulk-update', within: 'try', withinWhere: { transactionalAction: 'ALWAYS_BEGIN' } } },
-    { label: 'The file is archived to /costs/archive, or moved to /costs/error when it fails', rule: { type: 'all', rules: [{ type: 'before', first: 'try', then: 'ftp-move', thenWhere: { targetPath: '/costs/archive' } }, { type: 'inside', component: 'ftp-move', within: ['on-error-propagate', 'on-error-continue'], where: { targetPath: '/costs/error' } }] } },
+    { label: 'The flow starts with FTP On New or Updated File on /costs/in, with Size check wait above 0', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/costs/in', timeBetweenSizeCheck: { gte: 1 } } } },
+    { label: 'A Database Bulk Update runs a MERGE on supplier_item with WHEN MATCHED and WHEN NOT MATCHED', rule: { type: 'exists', component: 'db-bulk-update', where: { sql: { all: ['MERGE', 'supplier_item', 'WHEN MATCHED', 'WHEN NOT MATCHED'] } } } },
+    { label: 'The Database Bulk Update sits inside a Try with Transactional action ALWAYS_BEGIN', rule: { type: 'inside', component: 'db-bulk-update', within: 'try', withinWhere: { transactionalAction: 'ALWAYS_BEGIN' } } },
+    { label: 'After the Try an FTP Move goes to /costs/archive; in an error handler an FTP Move goes to /costs/error', rule: { type: 'all', rules: [{ type: 'before', first: 'try', then: 'ftp-move', thenWhere: { targetPath: '/costs/archive' } }, { type: 'inside', component: 'ftp-move', within: ['on-error-propagate', 'on-error-continue'], where: { targetPath: '/costs/error' } }] } },
   ],
   simulation: {
     systems: { files: { [file]: csv }, db: { tables } },

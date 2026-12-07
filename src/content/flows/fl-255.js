@@ -22,7 +22,7 @@ export default {
   estMinutes: 45,
   flowChecks: [
     {
-      label: 'The database and the blob store are checked before any message is replayed',
+      label: 'Before the Batch Job, check the systems: a Database Select with SELECT 1 and Azure Blob Storage List Blobs',
       rule: {
         type: 'all',
         rules: [
@@ -31,9 +31,9 @@ export default {
         ],
       },
     },
-    { label: 'Only FAILED messages of the requested type are read', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['message_failures', "status = 'FAILED'", 'message_type'] } } } },
-    { label: 'A NO_FAILURES step republishes each message to items.inbound', rule: { type: 'inside', component: 'jms-publish', within: 'batch-job', routeWhere: { acceptPolicy: 'NO_FAILURES' }, where: { destination: 'items.inbound' } } },
-    { label: 'An ONLY_FAILURES step marks a message REPLAY_FAILED', rule: { type: 'inside', component: 'db-update', within: 'batch-job', routeWhere: { acceptPolicy: 'ONLY_FAILURES' }, where: { sql: 'REPLAY_FAILED' } } },
+    { label: 'A Database Select on message_failures filters status = \'FAILED\' and message_type', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['message_failures', "status = 'FAILED'", 'message_type'] } } } },
+    { label: 'In a batch step with Accept policy NO_FAILURES, a JMS Publish sends to items.inbound', rule: { type: 'inside', component: 'jms-publish', within: 'batch-job', routeWhere: { acceptPolicy: 'NO_FAILURES' }, where: { destination: 'items.inbound' } } },
+    { label: 'In a batch step with Accept policy ONLY_FAILURES, a Database Update marks REPLAY_FAILED', rule: { type: 'inside', component: 'db-update', within: 'batch-job', routeWhere: { acceptPolicy: 'ONLY_FAILURES' }, where: { sql: 'REPLAY_FAILED' } } },
   ],
   simulation: {
     systems: { db: { tables } },

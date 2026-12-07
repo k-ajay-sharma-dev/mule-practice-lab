@@ -17,10 +17,10 @@ export default {
   tags: ['myproject', 'sql-server', 'staging', 'reject-table', 'bulk-insert', 'azure-file-share'],
   estMinutes: 20,
   flowChecks: [
-    { label: 'Receipt files are picked up from the mounted share once their size is stable', rule: { type: 'source', component: 'file-listener', where: { directory: '/mnt/scm-share/receipts/in', timeBetweenSizeCheck: { gte: 1 } } } },
-    { label: 'Good lines are bulk inserted into dbo.receipt_staging when there are any', rule: { type: 'inside', component: 'db-bulk-insert', within: 'choice', where: { sql: 'receipt_staging' } } },
-    { label: 'Bad lines are bulk inserted into dbo.receipt_rejects when there are any', rule: { type: 'inside', component: 'db-bulk-insert', within: 'choice', where: { sql: 'receipt_rejects' } } },
-    { label: 'The file is moved to /mnt/scm-share/receipts/done at the end', rule: { type: 'exists', component: 'file-move', where: { targetPath: '/mnt/scm-share/receipts/done' } } },
+    { label: 'The flow starts with File On New or Updated File on /mnt/scm-share/receipts/in, with Size check wait above 0', rule: { type: 'source', component: 'file-listener', where: { directory: '/mnt/scm-share/receipts/in', timeBetweenSizeCheck: { gte: 1 } } } },
+    { label: 'Inside a Choice, a Database Bulk Insert loads the good lines into receipt_staging', rule: { type: 'inside', component: 'db-bulk-insert', within: 'choice', where: { sql: 'receipt_staging' } } },
+    { label: 'Inside a Choice, a Database Bulk Insert loads the bad lines into receipt_rejects', rule: { type: 'inside', component: 'db-bulk-insert', within: 'choice', where: { sql: 'receipt_rejects' } } },
+    { label: 'A File Move / Rename sends the file to /mnt/scm-share/receipts/done', rule: { type: 'exists', component: 'file-move', where: { targetPath: '/mnt/scm-share/receipts/done' } } },
   ],
   simulation: {
     systems: { files: { [file]: mixed }, db: { tables } },

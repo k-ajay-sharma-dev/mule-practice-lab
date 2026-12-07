@@ -14,16 +14,16 @@ export default {
   estMinutes: 55,
   flowChecks: [
     {
-      label: 'ORDER.RELEASE is read in an XA transaction',
+      label: 'The flow starts with JMS On New Message on ORDER.RELEASE, Transactional action ALWAYS_BEGIN, Transaction type XA',
       rule: { type: 'source', component: 'jms-listener', where: { destination: 'ORDER.RELEASE', transactionalAction: 'ALWAYS_BEGIN', transactionType: 'XA' } },
     },
-    { label: 'The order is checked in wms_orders before it is inserted', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'wms_orders' }, then: 'db-insert', thenWhere: { sql: 'wms_orders' } } },
-    { label: 'The order is published to WMS.ORDERS after the insert', rule: { type: 'before', first: 'db-insert', then: 'jms-publish', thenWhere: { destination: 'WMS.ORDERS' } } },
+    { label: 'A Database Select on wms_orders comes before the Database Insert into wms_orders', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'wms_orders' }, then: 'db-insert', thenWhere: { sql: 'wms_orders' } } },
+    { label: 'After the Database Insert, a JMS Publish sends to WMS.ORDERS', rule: { type: 'before', first: 'db-insert', then: 'jms-publish', thenWhere: { destination: 'WMS.ORDERS' } } },
     {
-      label: 'After five deliveries the message is parked on ORDER.RELEASE.DLQ',
+      label: 'On a Choice route checking JMSXDeliveryCount, a JMS Publish parks the message on ORDER.RELEASE.DLQ',
       rule: { type: 'inside', component: 'jms-publish', within: 'choice', where: { destination: 'ORDER.RELEASE.DLQ' }, routeWhere: { expression: 'JMSXDeliveryCount' } },
     },
-    { label: 'No Try starts a transaction of its own inside the flow', rule: { type: 'all', rules: [{ type: 'exists', component: 'db-insert' }, { type: 'absent', component: 'try', where: { transactionalAction: 'ALWAYS_BEGIN' } }] } },
+    { label: 'Keep the Database Insert in the XA transaction: no Try with Transactional action ALWAYS_BEGIN', rule: { type: 'all', rules: [{ type: 'exists', component: 'db-insert' }, { type: 'absent', component: 'try', where: { transactionalAction: 'ALWAYS_BEGIN' } }] } },
   ],
   simulation: {
     systems: { db: { tables: tables() } },

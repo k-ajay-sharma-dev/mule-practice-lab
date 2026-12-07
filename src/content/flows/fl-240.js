@@ -12,11 +12,11 @@ export default {
   tags: ['myproject', 'email', 'smtp', 'retry', 'backoff', 'outbox', 'oracle', 'scheduler'],
   estMinutes: 35,
   flowChecks: [
-    { label: 'A Scheduler polls the outbox', rule: { type: 'source', component: 'scheduler' } },
-    { label: 'Only PENDING emails whose next try time has come are read', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['email_outbox', 'PENDING', 'next_try_at <='] } } } },
-    { label: 'Each email is sent in its own Try and marked SENT after the send', rule: { type: 'all', rules: [{ type: 'inside', component: 'email-send', within: 'try' }, { type: 'before', first: 'email-send', then: 'db-update', thenWhere: { sql: 'SENT' } }] } },
-    { label: 'A failed send counts the attempt and sets a later next try time', rule: { type: 'inside', component: 'db-update', within: 'on-error-continue', where: { sql: { all: ['attempts = attempts + 1', 'next_try_at = :'] } } } },
-    { label: 'After the fifth failed try the email is marked FAILED', rule: { type: 'inside', component: 'db-update', within: 'on-error-continue', where: { sql: 'FAILED' } } },
+    { label: 'The flow starts with a Scheduler', rule: { type: 'source', component: 'scheduler' } },
+    { label: 'A Database Select on email_outbox reads PENDING rows where next_try_at <= now', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['email_outbox', 'PENDING', 'next_try_at <='] } } } },
+    { label: 'The Email Send sits inside a Try, and a Database Update marks SENT after it', rule: { type: 'all', rules: [{ type: 'inside', component: 'email-send', within: 'try' }, { type: 'before', first: 'email-send', then: 'db-update', thenWhere: { sql: 'SENT' } }] } },
+    { label: 'An On Error Continue updates attempts = attempts + 1 and next_try_at = a parameter', rule: { type: 'inside', component: 'db-update', within: 'on-error-continue', where: { sql: { all: ['attempts = attempts + 1', 'next_try_at = :'] } } } },
+    { label: 'In the On Error Continue, a Database Update marks the email FAILED after the fifth try', rule: { type: 'inside', component: 'db-update', within: 'on-error-continue', where: { sql: 'FAILED' } } },
   ],
   simulation: {
     systems: { db: { tables: tables() } },

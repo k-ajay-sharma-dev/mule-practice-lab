@@ -24,11 +24,11 @@ export default {
   tags: ['myproject', 'batch', 'claim-check', 'azure-blob', 'oracle', 'jms', 'outbound', 'job-log', 'bulk-update'],
   estMinutes: 60,
   flowChecks: [
-    { label: 'A job row is started before the items are read', rule: { type: 'before', first: 'db-stored-procedure', firstWhere: { sql: 'JOB_START' }, then: 'db-select', thenWhere: { sql: 'outbound_item' } } },
-    { label: 'Each group is uploaded as one blob from a Batch Aggregator of at most 1,000', rule: { type: 'inside', component: 'azure-upload-blob', within: 'batch-aggregator', withinWhere: { size: { lte: 1000 } } } },
-    { label: 'Each group is announced on pdh.outbound.notify from the aggregator', rule: { type: 'inside', component: 'jms-publish', within: 'batch-aggregator', where: { destination: 'pdh.outbound.notify' } } },
-    { label: 'Items are marked SENT after their notice is published', rule: { type: 'before', first: 'jms-publish', then: 'db-bulk-update', thenWhere: { sql: 'SENT' } } },
-    { label: 'On Complete closes the job row', rule: { type: 'inside', component: 'db-update', within: 'batch-job', inSlot: 'onComplete', where: { sql: 'job_log' } } },
+    { label: 'A Database Stored Procedure calls JOB_START before the select on outbound_item', rule: { type: 'before', first: 'db-stored-procedure', firstWhere: { sql: 'JOB_START' }, then: 'db-select', thenWhere: { sql: 'outbound_item' } } },
+    { label: 'In a Batch Aggregator of Size 1000 or less, Azure Blob Storage Upload Blob writes one blob per group', rule: { type: 'inside', component: 'azure-upload-blob', within: 'batch-aggregator', withinWhere: { size: { lte: 1000 } } } },
+    { label: 'In the Batch Aggregator, a JMS Publish announces each group on pdh.outbound.notify', rule: { type: 'inside', component: 'jms-publish', within: 'batch-aggregator', where: { destination: 'pdh.outbound.notify' } } },
+    { label: 'After the JMS Publish, a Database Bulk Update marks the items SENT', rule: { type: 'before', first: 'jms-publish', then: 'db-bulk-update', thenWhere: { sql: 'SENT' } } },
+    { label: 'In On Complete, a Database Update closes job_log', rule: { type: 'inside', component: 'db-update', within: 'batch-job', inSlot: 'onComplete', where: { sql: 'job_log' } } },
   ],
   simulation: {
     systems: { db: { tables: tablesWith(items), procedures }, calls: { 'azure-upload-blob': ok } },

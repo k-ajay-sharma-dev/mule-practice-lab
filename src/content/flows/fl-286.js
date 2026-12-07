@@ -17,10 +17,10 @@ export default {
   tags: ['myproject', 'email', 'imap', 'bounce', 'regex', 'sql-server', 'mailbox-folders'],
   estMinutes: 35,
   flowChecks: [
-    { label: 'Mail is read from the bounce mailbox with the IMAP listener', rule: { type: 'source', component: 'email-listener' } },
-    { label: 'A hard bounce marks the contact BOUNCED in store_contact', rule: { type: 'exists', component: 'db-update', where: { sql: { all: ['store_contact', 'BOUNCED'] } } } },
-    { label: 'The contact is updated before its bounce is filed', rule: { type: 'before', first: 'db-update', then: 'email-move', thenWhere: { targetFolder: 'Processed' }, samePath: true } },
-    { label: 'Bounces go to Processed and other mail to Review', rule: { type: 'all', rules: [{ type: 'exists', component: 'email-move', where: { targetFolder: 'Processed' } }, { type: 'exists', component: 'email-move', where: { targetFolder: 'Review' } }] } },
+    { label: 'The flow starts with Email On New Email (IMAP)', rule: { type: 'source', component: 'email-listener' } },
+    { label: 'A Database Update marks the contact BOUNCED in store_contact', rule: { type: 'exists', component: 'db-update', where: { sql: { all: ['store_contact', 'BOUNCED'] } } } },
+    { label: 'On the same path, the Database Update comes before the Email Move to Folder (Processed)', rule: { type: 'before', first: 'db-update', then: 'email-move', thenWhere: { targetFolder: 'Processed' }, samePath: true } },
+    { label: 'Email Move to Folder is used twice: bounces to Processed, other mail to Review', rule: { type: 'all', rules: [{ type: 'exists', component: 'email-move', where: { targetFolder: 'Processed' } }, { type: 'exists', component: 'email-move', where: { targetFolder: 'Review' } }] } },
   ],
   simulation: {
     systems: { db: { tables } },

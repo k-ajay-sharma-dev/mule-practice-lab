@@ -30,9 +30,9 @@ export default {
   tags: ['myproject', 'sql-server', 'job-log', 'stored-procedure', 'scheduler', 'outbound'],
   estMinutes: 20,
   flowChecks: [
-    { label: 'The job row is started through dbo.usp_job_start before the outbound procedure runs', rule: { type: 'before', first: 'db-stored-procedure', firstWhere: { sql: 'usp_job_start' }, then: 'db-stored-procedure', thenWhere: { sql: 'usp_generate_item_outbound' } } },
-    { label: 'The job row is marked COMPLETED, by its own job_id, after the procedure', rule: { type: 'before', first: 'db-stored-procedure', firstWhere: { sql: 'usp_generate_item_outbound' }, then: 'db-update', thenWhere: { sql: { all: ['COMPLETED', 'job_id'] } }, outside: true } },
-    { label: 'A failure marks the job row FAILED', rule: { type: 'inside', component: 'db-update', within: ['on-error-propagate', 'on-error-continue'], where: { sql: 'FAILED' } } },
+    { label: 'A Database Stored Procedure calls usp_job_start before another calls usp_generate_item_outbound', rule: { type: 'before', first: 'db-stored-procedure', firstWhere: { sql: 'usp_job_start' }, then: 'db-stored-procedure', thenWhere: { sql: 'usp_generate_item_outbound' } } },
+    { label: 'After usp_generate_item_outbound, on the main path, a Database Update sets COMPLETED and filters by job_id', rule: { type: 'before', first: 'db-stored-procedure', firstWhere: { sql: 'usp_generate_item_outbound' }, then: 'db-update', thenWhere: { sql: { all: ['COMPLETED', 'job_id'] } }, outside: true } },
+    { label: 'In an error handler, a Database Update sets the job row to FAILED', rule: { type: 'inside', component: 'db-update', within: ['on-error-propagate', 'on-error-continue'], where: { sql: 'FAILED' } } },
   ],
   simulation: {
     systems: { db: { tables, procedures } },

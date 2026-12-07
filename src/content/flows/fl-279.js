@@ -14,9 +14,9 @@ export default {
   tags: ['myproject', 'ftp', 'archive', 'audit', 'sql-server', 'planning'],
   estMinutes: 20,
   flowChecks: [
-    { label: 'Promotion files are picked up from /outbound/promo', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/outbound/promo' } } },
-    { label: 'The rows are staged before the file is touched', rule: { type: 'before', first: 'db-bulk-insert', firstWhere: { sql: 'promo_staging' }, then: 'ftp-rename' } },
-    { label: 'The file is renamed before it is moved to the archive', rule: { type: 'before', first: 'ftp-rename', then: 'ftp-move', thenWhere: { targetPath: 'archive' } } },
+    { label: 'The flow starts with FTP On New or Updated File on /outbound/promo', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/outbound/promo' } } },
+    { label: 'A Database Bulk Insert into promo_staging comes before the FTP Rename', rule: { type: 'before', first: 'db-bulk-insert', firstWhere: { sql: 'promo_staging' }, then: 'ftp-rename' } },
+    { label: 'After the FTP Rename, an FTP Move sends the file to the archive folder', rule: { type: 'before', first: 'ftp-rename', then: 'ftp-move', thenWhere: { targetPath: 'archive' } } },
   ],
   simulation: {
     systems: { db: { tables }, files: { [file]: week46 } },

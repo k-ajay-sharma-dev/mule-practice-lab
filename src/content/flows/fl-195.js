@@ -14,12 +14,12 @@ export default {
   tags: ['myproject', 'sftp', 'ordering', 'sequence', 'plans', 'wms', 'planning'],
   estMinutes: 45,
   flowChecks: [
-    { label: 'The allocation folder is listed on a schedule', rule: { type: 'all', rules: [{ type: 'source', component: 'scheduler' }, { type: 'exists', component: 'sftp-list', where: { directoryPath: dir } }] } },
-    { label: 'The last sequence applied is read from alloc_sequence', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'alloc_sequence' }, then: 'foreach' } },
-    { label: 'Files are sorted by their sequence number before the loop', rule: { type: 'exists', component: 'transform', where: { script: { all: ['orderBy', 'seq'] } } } },
-    { label: 'Only the next number in line is applied', rule: { type: 'routes', component: 'choice', routeWhere: { expression: '+ 1' } } },
-    { label: 'After the WMS accepts a file, the sequence moves on and the file is archived', rule: { type: 'all', rules: [{ type: 'before', first: 'http-request', then: 'db-update', thenWhere: { sql: 'alloc_sequence' } }, { type: 'before', first: 'db-update', then: 'sftp-move', thenWhere: { targetPath: 'archive' } }] } },
-    { label: 'A file already applied is moved to replayed', rule: { type: 'inside', component: 'sftp-move', within: 'choice', where: { targetPath: 'replayed' } } },
+    { label: 'Start with a Scheduler, and use SFTP List with Directory /outbound/alloc', rule: { type: 'all', rules: [{ type: 'source', component: 'scheduler' }, { type: 'exists', component: 'sftp-list', where: { directoryPath: dir } }] } },
+    { label: 'Before the For Each, a Database Select reads the last number from alloc_sequence', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'alloc_sequence' }, then: 'foreach' } },
+    { label: 'A Transform Message script uses orderBy on a field named seq, so files are sorted by number', rule: { type: 'exists', component: 'transform', where: { script: { all: ['orderBy', 'seq'] } } } },
+    { label: 'A Choice has a route whose condition contains "+ 1", so only the next number is applied', rule: { type: 'routes', component: 'choice', routeWhere: { expression: '+ 1' } } },
+    { label: 'In one flow: HTTP Request, then Database Update on alloc_sequence, then SFTP Move to the archive folder', rule: { type: 'all', rules: [{ type: 'before', first: 'http-request', then: 'db-update', thenWhere: { sql: 'alloc_sequence' } }, { type: 'before', first: 'db-update', then: 'sftp-move', thenWhere: { targetPath: 'archive' } }] } },
+    { label: 'Inside the Choice, an SFTP Move sends an already applied file to the replayed folder', rule: { type: 'inside', component: 'sftp-move', within: 'choice', where: { targetPath: 'replayed' } } },
   ],
   simulation: {
     systems: { files: { [alloc(41)]: csv(41), [alloc(42)]: csv(42) }, http: wms, db: { tables: seqTable(40) } },

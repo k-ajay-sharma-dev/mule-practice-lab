@@ -20,10 +20,10 @@ export default {
   tags: ['myproject', 'ftp', 'watermark', 'delta', 'time-zones', 'sql-server', 'outbound', 'planning'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'The last watermark is read from dbo.extract_watermark', rule: { type: 'exists', component: 'db-select', where: { sql: 'extract_watermark' } } },
-    { label: 'Changes are selected between the watermark and an upper bound fixed before the query', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['inventory_changes', ':since', ':until'] } } } },
-    { label: 'The delta file is written to /inbound/inventory', rule: { type: 'exists', component: 'ftp-write', where: { path: '/inbound/inventory/' } } },
-    { label: 'The watermark moves only after the file is written', rule: { type: 'before', first: 'ftp-write', then: 'db-update', thenWhere: { sql: 'extract_watermark' } } },
+    { label: 'A Database Select reads extract_watermark', rule: { type: 'exists', component: 'db-select', where: { sql: 'extract_watermark' } } },
+    { label: 'A Database Select on inventory_changes uses the parameters :since and :until', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['inventory_changes', ':since', ':until'] } } } },
+    { label: 'An FTP Write puts the delta file under /inbound/inventory/', rule: { type: 'exists', component: 'ftp-write', where: { path: '/inbound/inventory/' } } },
+    { label: 'After the FTP Write, a Database Update moves extract_watermark', rule: { type: 'before', first: 'ftp-write', then: 'db-update', thenWhere: { sql: 'extract_watermark' } } },
   ],
   simulation: {
     systems: { db: { tables } },

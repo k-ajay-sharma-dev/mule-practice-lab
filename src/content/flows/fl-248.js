@@ -17,9 +17,9 @@ export default {
   tags: ['myproject', 'batch', 'oracle', 'accept-policy', 'only-failures', 'reject-table', 'staging'],
   estMinutes: 25,
   flowChecks: [
-    { label: 'A NO_FAILURES step inserts each item into stg_supplier_item', rule: { type: 'inside', component: 'db-insert', within: 'batch-job', routeWhere: { acceptPolicy: 'NO_FAILURES' }, where: { sql: 'stg_supplier_item' } } },
-    { label: 'A step with accept policy ONLY_FAILURES writes supplier_item_rejects', rule: { type: 'inside', component: 'db-insert', within: 'batch-job', routeWhere: { acceptPolicy: 'ONLY_FAILURES' }, where: { sql: 'supplier_item_rejects' } } },
-    { label: 'The file is moved to /mnt/supplier-share/done after the job is started', rule: { type: 'before', first: 'batch-job', then: 'file-move', thenWhere: { targetPath: '/mnt/supplier-share/done' }, outside: true } },
+    { label: 'In a batch step with Accept policy NO_FAILURES, a Database Insert writes stg_supplier_item', rule: { type: 'inside', component: 'db-insert', within: 'batch-job', routeWhere: { acceptPolicy: 'NO_FAILURES' }, where: { sql: 'stg_supplier_item' } } },
+    { label: 'In a batch step with Accept policy ONLY_FAILURES, a Database Insert writes supplier_item_rejects', rule: { type: 'inside', component: 'db-insert', within: 'batch-job', routeWhere: { acceptPolicy: 'ONLY_FAILURES' }, where: { sql: 'supplier_item_rejects' } } },
+    { label: 'After the Batch Job, on the main path, a File Move / Rename sends the file to /mnt/supplier-share/done', rule: { type: 'before', first: 'batch-job', then: 'file-move', thenWhere: { targetPath: '/mnt/supplier-share/done' }, outside: true } },
   ],
   simulation: {
     systems: { files: { [file]: clean }, db: { tables } },

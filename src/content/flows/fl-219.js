@@ -18,7 +18,7 @@ export default {
   estMinutes: 45,
   flowChecks: [
     {
-      label: 'The allocations and their outbox rows are written in one transaction',
+      label: 'Inside a Try with Transactional action ALWAYS_BEGIN: Database Bulk Inserts into store_allocation and into the outbox table',
       rule: {
         type: 'all',
         rules: [
@@ -28,11 +28,11 @@ export default {
       },
     },
     {
-      label: 'Files are picked up from /plan/alloc, and that flow does not publish to the broker itself',
+      label: 'A flow starts with FTP On New or Updated File on /plan/alloc, and that flow has no JMS Publish',
       rule: { type: 'all', rules: [{ type: 'source', component: 'ftp-listener', where: { directory: '/plan/alloc' } }, { type: 'absent', component: 'jms-publish', inFlowWith: { component: 'ftp-listener' } }] },
     },
-    { label: 'A scheduled relay reads NEW outbox rows in key order', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['outbox', 'NEW', 'ORDER BY outbox_id'] } } } },
-    { label: 'Each row is published to wms.allocations, then marked SENT', rule: { type: 'all', rules: [{ type: 'inside', component: 'jms-publish', within: 'foreach', where: { destination: 'wms.allocations' } }, { type: 'before', first: 'jms-publish', then: 'db-update', thenWhere: { sql: 'SENT' } }] } },
+    { label: 'A Database Select reads NEW outbox rows with ORDER BY outbox_id', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['outbox', 'NEW', 'ORDER BY outbox_id'] } } } },
+    { label: 'Inside a For Each, a JMS Publish sends to wms.allocations, then a Database Update marks the row SENT', rule: { type: 'all', rules: [{ type: 'inside', component: 'jms-publish', within: 'foreach', where: { destination: 'wms.allocations' } }, { type: 'before', first: 'jms-publish', then: 'db-update', thenWhere: { sql: 'SENT' } }] } },
   ],
   simulation: {
     systems: { files: { [file]: csv }, db: { tables } },

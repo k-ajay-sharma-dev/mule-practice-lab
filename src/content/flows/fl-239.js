@@ -14,12 +14,12 @@ export default {
   tags: ['myproject', 'email', 'imap', 'mailbox', 'oracle', 'attachments', 'scheduler'],
   estMinutes: 35,
   flowChecks: [
-    { label: 'A Scheduler lists the INBOX folder', rule: { type: 'all', rules: [{ type: 'source', component: 'scheduler' }, { type: 'exists', component: 'email-list-imap', where: { mailboxFolder: 'INBOX' } }] } },
-    { label: 'Each email is handled in its own Try inside a For Each', rule: { type: 'inside', component: 'try', within: 'foreach' } },
-    { label: 'The CSV lines are bulk inserted into supplier_asn_lines', rule: { type: 'exists', component: 'db-bulk-insert', where: { sql: 'supplier_asn_lines' } } },
-    { label: 'A loaded email is moved to Processed after the insert', rule: { type: 'before', first: 'db-bulk-insert', then: 'email-move', thenWhere: { targetFolder: 'Processed' }, outside: true } },
-    { label: 'An email that can never load is moved to Error', rule: { type: 'inside', component: 'email-move', within: 'on-error-continue', where: { targetFolder: 'Error' } } },
-    { label: 'A lost database connection is not treated as a bad email', rule: { type: 'handler', component: ['on-error-continue', 'on-error-propagate'], errorType: 'DB:CONNECTIVITY' } },
+    { label: 'The flow starts with a Scheduler, and Email List (IMAP) reads the INBOX folder', rule: { type: 'all', rules: [{ type: 'source', component: 'scheduler' }, { type: 'exists', component: 'email-list-imap', where: { mailboxFolder: 'INBOX' } }] } },
+    { label: 'A Try sits inside a For Each, so each email is handled on its own', rule: { type: 'inside', component: 'try', within: 'foreach' } },
+    { label: 'A Database Bulk Insert loads supplier_asn_lines', rule: { type: 'exists', component: 'db-bulk-insert', where: { sql: 'supplier_asn_lines' } } },
+    { label: 'After the insert, on the main path, Email Move to Folder moves the email to Processed', rule: { type: 'before', first: 'db-bulk-insert', then: 'email-move', thenWhere: { targetFolder: 'Processed' }, outside: true } },
+    { label: 'In an On Error Continue, Email Move to Folder moves a bad email to Error', rule: { type: 'inside', component: 'email-move', within: 'on-error-continue', where: { targetFolder: 'Error' } } },
+    { label: 'An error handler for DB:CONNECTIVITY treats a lost database apart from a bad email', rule: { type: 'handler', component: ['on-error-continue', 'on-error-propagate'], errorType: 'DB:CONNECTIVITY' } },
   ],
   simulation: {
     systems: { db: { tables: tables() }, calls: { 'email-list-imap': { payload: inbox } } },

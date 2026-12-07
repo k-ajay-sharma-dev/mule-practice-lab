@@ -41,12 +41,12 @@ export default {
   tags: ['myproject', 'large-files', 'split-files', 'control-file', 'merge', 'staging', 'job-log', 'sql-server', 'sftp'],
   estMinutes: 50,
   flowChecks: [
-    { label: 'The flow starts when a control file appears in /plan/out/po', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/plan/out/po', matcher: '.ctl' } } },
-    { label: 'Each part is bulk inserted into dbo.po_plan_staging inside a For Each', rule: { type: 'inside', component: 'db-bulk-insert', within: 'foreach', where: { sql: 'po_plan_staging' } } },
-    { label: 'The staged rows of the job are counted before the MERGE', rule: { type: 'before', first: 'db-select', firstWhere: { sql: { all: ['COUNT', 'po_plan_staging', 'job_id'] } }, then: 'db-stored-procedure', thenWhere: { sql: 'usp_merge_po_plan' } } },
-    { label: 'The MERGE procedure runs only on a route of a Choice', rule: { type: 'inside', component: 'db-stored-procedure', within: 'choice', where: { sql: 'usp_merge_po_plan' } } },
-    { label: 'A set whose total does not match has its staging rows deleted', rule: { type: 'inside', component: 'db-delete', within: 'choice', where: { sql: { all: ['po_plan_staging', 'job_id'] } } } },
-    { label: 'A failure marks the job FAILED', rule: { type: 'inside', component: 'db-update', within: 'on-error-propagate', where: { sql: 'FAILED' } } },
+    { label: 'The flow starts with SFTP On New or Updated File on /plan/out/po with a pattern for .ctl', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/plan/out/po', matcher: '.ctl' } } },
+    { label: 'Inside a For Each, a Database Bulk Insert loads po_plan_staging', rule: { type: 'inside', component: 'db-bulk-insert', within: 'foreach', where: { sql: 'po_plan_staging' } } },
+    { label: 'A Database Select with COUNT on po_plan_staging by job_id comes before usp_merge_po_plan', rule: { type: 'before', first: 'db-select', firstWhere: { sql: { all: ['COUNT', 'po_plan_staging', 'job_id'] } }, then: 'db-stored-procedure', thenWhere: { sql: 'usp_merge_po_plan' } } },
+    { label: 'The call to usp_merge_po_plan sits inside a Choice', rule: { type: 'inside', component: 'db-stored-procedure', within: 'choice', where: { sql: 'usp_merge_po_plan' } } },
+    { label: 'Inside a Choice, a Database Delete removes this job_id from po_plan_staging when totals do not match', rule: { type: 'inside', component: 'db-delete', within: 'choice', where: { sql: { all: ['po_plan_staging', 'job_id'] } } } },
+    { label: 'In an On Error Propagate, a Database Update marks the job FAILED', rule: { type: 'inside', component: 'db-update', within: 'on-error-propagate', where: { sql: 'FAILED' } } },
   ],
   simulation: {
     systems: { files, db: { tables, procedures } },

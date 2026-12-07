@@ -24,9 +24,9 @@ export default {
   tags: ['myproject', 'ftp', 'master-data', 'control-file', 'job-log', 'async', 'email', 'planning'],
   estMinutes: 55,
   flowChecks: [
-    { label: 'The run starts by creating a job log row through dbo.usp_job_start', rule: { type: 'exists', component: 'db-stored-procedure', where: { sql: 'usp_job_start' } } },
+    { label: 'A Database Stored Procedure calls usp_job_start to create the job log row', rule: { type: 'exists', component: 'db-stored-procedure', where: { sql: 'usp_job_start' } } },
     {
-      label: 'Items, locations and suppliers are each read from SQL Server',
+      label: 'Database Selects read dbo.items, dbo.locations and dbo.suppliers',
       rule: {
         type: 'all',
         rules: [
@@ -36,11 +36,11 @@ export default {
         ],
       },
     },
-    { label: 'Each data file is written as .tmp and renamed, inside a For Each', rule: { type: 'all', rules: [{ type: 'inside', component: 'ftp-write', within: 'foreach', where: { path: '.tmp' } }, { type: 'inside', component: 'ftp-rename', within: 'foreach' }] } },
-    { label: 'The control file is written after every data file is renamed', rule: { type: 'before', first: 'ftp-rename', then: 'ftp-write', thenWhere: { path: '.ctl' }, outside: true } },
-    { label: 'The job is marked COMPLETED after the control file', rule: { type: 'before', first: 'ftp-write', firstWhere: { path: '.ctl' }, then: 'db-update', thenWhere: { sql: 'COMPLETED' }, outside: true } },
-    { label: 'The report email is sent from an Async scope', rule: { type: 'inside', component: 'email-send', within: 'async' } },
-    { label: 'A failed run marks the job FAILED and emails support', rule: { type: 'all', rules: [{ type: 'inside', component: 'db-update', within: 'on-error-propagate', where: { sql: 'FAILED' } }, { type: 'inside', component: 'email-send', within: 'on-error-propagate' }] } },
+    { label: 'Inside a For Each: an FTP Write with .tmp in the path, and an FTP Rename', rule: { type: 'all', rules: [{ type: 'inside', component: 'ftp-write', within: 'foreach', where: { path: '.tmp' } }, { type: 'inside', component: 'ftp-rename', within: 'foreach' }] } },
+    { label: 'After the renames, outside the For Each, an FTP Write creates the .ctl control file', rule: { type: 'before', first: 'ftp-rename', then: 'ftp-write', thenWhere: { path: '.ctl' }, outside: true } },
+    { label: 'After the .ctl write, on the main path, a Database Update sets COMPLETED', rule: { type: 'before', first: 'ftp-write', firstWhere: { path: '.ctl' }, then: 'db-update', thenWhere: { sql: 'COMPLETED' }, outside: true } },
+    { label: 'The report Email Send sits inside an Async scope', rule: { type: 'inside', component: 'email-send', within: 'async' } },
+    { label: 'In an On Error Propagate: a Database Update setting FAILED and an Email Send', rule: { type: 'all', rules: [{ type: 'inside', component: 'db-update', within: 'on-error-propagate', where: { sql: 'FAILED' } }, { type: 'inside', component: 'email-send', within: 'on-error-propagate' }] } },
   ],
   simulation: {
     systems: { db: { tables, procedures } },

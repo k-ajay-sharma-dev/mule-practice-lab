@@ -22,12 +22,12 @@ export default {
   tags: ['myproject', 'email', 'imap', 'smtp', 'oracle', 'idempotency', 'security', 'attachments'],
   estMinutes: 45,
   flowChecks: [
-    { label: 'New emails in INBOX start the flow', rule: { type: 'source', component: 'email-listener', where: { folder: 'INBOX' } } },
-    { label: 'The sender\'s domain is looked up in suppliers before anything is loaded', rule: { type: 'before', first: 'db-select', firstWhere: { sql: { all: ['suppliers', 'email_domain'] } }, then: 'db-bulk-insert' } },
-    { label: 'An unknown sender is moved to Quarantine and gets no reply', rule: { type: 'inside', component: 'email-move', within: 'choice', where: { targetFolder: 'Quarantine' } } },
-    { label: 'The Message-ID is checked in mail_log', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['mail_log', 'message_id'] } } } },
+    { label: 'The flow starts with Email On New Email (IMAP) on Folder INBOX', rule: { type: 'source', component: 'email-listener', where: { folder: 'INBOX' } } },
+    { label: 'A Database Select on suppliers by email_domain comes before the Database Bulk Insert', rule: { type: 'before', first: 'db-select', firstWhere: { sql: { all: ['suppliers', 'email_domain'] } }, then: 'db-bulk-insert' } },
+    { label: 'Inside a Choice, Email Move to Folder moves an unknown sender to Quarantine', rule: { type: 'inside', component: 'email-move', within: 'choice', where: { targetFolder: 'Quarantine' } } },
+    { label: 'A Database Select checks mail_log by message_id', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['mail_log', 'message_id'] } } } },
     {
-      label: 'The lines and the mail_log row are written in one transaction',
+      label: 'Inside a Try with Transactional action ALWAYS_BEGIN: a Database Bulk Insert into invoice_lines and a Database Insert into mail_log',
       rule: {
         type: 'all',
         rules: [
@@ -37,7 +37,7 @@ export default {
       },
     },
     {
-      label: 'A failed file goes to Error and the supplier\'s registered contact is told, not the From address',
+      label: 'In an On Error Continue: move the mail to Error, and Email Send to an address from contact_email (not the From address)',
       rule: {
         type: 'all',
         rules: [

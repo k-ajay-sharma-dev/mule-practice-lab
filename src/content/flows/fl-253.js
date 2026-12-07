@@ -16,10 +16,10 @@ export default {
   tags: ['myproject', 'batch', 'claim-check', 'azure-blob', 'jms', 'oracle', 'ack', 'on-complete'],
   estMinutes: 35,
   flowChecks: [
-    { label: 'Notices arrive on the JMS queue receiving.notify', rule: { type: 'source', component: 'jms-listener', where: { destination: 'receiving.notify' } } },
-    { label: 'The blob the notice names is downloaded before the Batch Job', rule: { type: 'before', first: 'azure-download-blob', firstWhere: { fileName: 'blobName' }, then: 'batch-job' } },
-    { label: 'A Batch Aggregator bulk inserts the lines into stg_receiving_line', rule: { type: 'inside', component: 'db-bulk-insert', within: 'batch-aggregator', where: { sql: 'stg_receiving_line' } } },
-    { label: 'On Complete publishes the ACK to receiving.ack', rule: { type: 'inside', component: 'jms-publish', within: 'batch-job', inSlot: 'onComplete', where: { destination: 'receiving.ack' } } },
+    { label: 'The flow starts with JMS On New Message on receiving.notify', rule: { type: 'source', component: 'jms-listener', where: { destination: 'receiving.notify' } } },
+    { label: 'Before the Batch Job, Azure Blob Storage Download Blob takes its Blob name from the notice (blobName)', rule: { type: 'before', first: 'azure-download-blob', firstWhere: { fileName: 'blobName' }, then: 'batch-job' } },
+    { label: 'In a Batch Aggregator, a Database Bulk Insert loads stg_receiving_line', rule: { type: 'inside', component: 'db-bulk-insert', within: 'batch-aggregator', where: { sql: 'stg_receiving_line' } } },
+    { label: 'In On Complete, a JMS Publish sends the ACK to receiving.ack', rule: { type: 'inside', component: 'jms-publish', within: 'batch-job', inSlot: 'onComplete', where: { destination: 'receiving.ack' } } },
   ],
   simulation: {
     systems: { db: { tables }, calls: { 'azure-download-blob': { payload: lines } } },

@@ -18,9 +18,9 @@ export default {
   tags: ['myproject', 'oracle', 'code-map', 'cross-reference', 'reject-table', 'jms', 'bulk-insert'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'Receipts are read from RECEIPT.WORK', rule: { type: 'source', component: 'jms-listener', where: { destination: 'RECEIPT.WORK' } } },
+    { label: 'The flow starts with JMS On New Message on RECEIPT.WORK', rule: { type: 'source', component: 'jms-listener', where: { destination: 'RECEIPT.WORK' } } },
     {
-      label: 'The UOM code map is read from code_map once, before any line is written, and not inside a loop',
+      label: 'A Database Select reads the UOM rows of code_map before the bulk insert, and no Database Select is inside a loop',
       rule: {
         type: 'all',
         rules: [
@@ -29,8 +29,8 @@ export default {
         ],
       },
     },
-    { label: 'Lines with a known code are bulk inserted into stg_receipt_lines', rule: { type: 'exists', component: 'db-bulk-insert', where: { sql: 'stg_receipt_lines' } } },
-    { label: 'Lines with an unknown code are bulk inserted into receipt_rejects', rule: { type: 'exists', component: 'db-bulk-insert', where: { sql: 'receipt_rejects' } } },
+    { label: 'A Database Bulk Insert loads known lines into stg_receipt_lines', rule: { type: 'exists', component: 'db-bulk-insert', where: { sql: 'stg_receipt_lines' } } },
+    { label: 'A Database Bulk Insert loads unknown lines into receipt_rejects', rule: { type: 'exists', component: 'db-bulk-insert', where: { sql: 'receipt_rejects' } } },
   ],
   simulation: {
     systems: { db: { tables: tables() } },

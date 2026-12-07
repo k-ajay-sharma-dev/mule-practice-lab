@@ -12,11 +12,11 @@ export default {
   tags: ['myproject', 'sql-server', 'read-replica', 'paging', 'large-files', 'ftp', 'outbound', 'planning'],
   estMinutes: 40,
   flowChecks: [
-    { label: 'Rows are counted first to work out the pages', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['COUNT', 'store_on_hand'] } } } },
-    { label: 'Each page is read in a For Each with a stable ORDER BY and OFFSET ... FETCH', rule: { type: 'inside', component: 'db-select', within: 'foreach', where: { sql: { all: ['ORDER BY store, sku', 'OFFSET', 'FETCH NEXT'] } } } },
-    { label: 'Each page is appended to the .tmp file', rule: { type: 'inside', component: 'ftp-write', within: 'foreach', where: { mode: 'APPEND', path: '.tmp' } } },
-    { label: 'The header is written once, before the pages', rule: { type: 'before', first: 'ftp-write', firstWhere: { mode: 'OVERWRITE' }, then: 'foreach' } },
-    { label: 'The file is renamed after the last page', rule: { type: 'before', first: 'foreach', then: 'ftp-rename' } },
+    { label: 'A Database Select uses COUNT on store_on_hand to work out the pages', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['COUNT', 'store_on_hand'] } } } },
+    { label: 'Inside a For Each, a Database Select pages with ORDER BY store, sku, OFFSET and FETCH NEXT', rule: { type: 'inside', component: 'db-select', within: 'foreach', where: { sql: { all: ['ORDER BY store, sku', 'OFFSET', 'FETCH NEXT'] } } } },
+    { label: 'Inside the For Each, an FTP Write with Write mode APPEND adds each page to the .tmp file', rule: { type: 'inside', component: 'ftp-write', within: 'foreach', where: { mode: 'APPEND', path: '.tmp' } } },
+    { label: 'Before the For Each, an FTP Write with Write mode OVERWRITE writes the header', rule: { type: 'before', first: 'ftp-write', firstWhere: { mode: 'OVERWRITE' }, then: 'foreach' } },
+    { label: 'After the For Each, an FTP Rename renames the file', rule: { type: 'before', first: 'foreach', then: 'ftp-rename' } },
   ],
   simulation: {
     properties: { 'extract.pageSize': '2' },

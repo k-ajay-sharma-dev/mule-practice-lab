@@ -15,9 +15,9 @@ export default {
   tags: ['myproject', 'oracle', 'transaction', 'rollback', 'http', 'stock'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'Transfers are accepted on POST /transfers', rule: { type: 'source', component: 'http-listener', where: { path: '/transfers', allowedMethods: 'POST' } } },
+    { label: 'The flow starts with an HTTP Listener on /transfers, allowed method POST', rule: { type: 'source', component: 'http-listener', where: { path: '/transfers', allowedMethods: 'POST' } } },
     {
-      label: 'The debit, the credit and the transfer row are in one transaction',
+      label: 'Inside a Try with Transactional action ALWAYS_BEGIN: Database Updates with "qty - :qty" and "qty + :qty", and a Database Insert into stock_transfers',
       rule: {
         type: 'all',
         rules: [
@@ -27,8 +27,8 @@ export default {
         ],
       },
     },
-    { label: 'The debit only takes stock that is there', rule: { type: 'exists', component: 'db-update', where: { sql: { all: ['qty - :qty', 'qty >= :qty'] } } } },
-    { label: 'Too little stock raises an error inside the transaction', rule: { type: 'inside', component: 'raise-error', within: 'try' } },
+    { label: 'The debit Database Update only takes stock that is there: "qty - :qty" with the condition qty >= :qty', rule: { type: 'exists', component: 'db-update', where: { sql: { all: ['qty - :qty', 'qty >= :qty'] } } } },
+    { label: 'A Raise Error inside the Try handles too little stock', rule: { type: 'inside', component: 'raise-error', within: 'try' } },
   ],
   simulation: {
     systems: { db: { tables: tables() } },

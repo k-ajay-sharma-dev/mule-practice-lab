@@ -14,11 +14,11 @@ export default {
   tags: ['myproject', 'large-files', 'split-files', 'append', 'streaming', 'sftp', 'control-file', 'planning'],
   estMinutes: 50,
   flowChecks: [
-    { label: 'The rows are read in store order with a fetch size', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['sales_line', 'ORDER BY store'] }, fetchSize: { gte: 1 } } } },
-    { label: 'A For Each takes the rows in batches of at least 10,000', rule: { type: 'exists', component: 'foreach', where: { batchSize: { gte: 10000 } } } },
-    { label: 'A store\'s later lines are appended to its file', rule: { type: 'exists', component: 'sftp-write', where: { mode: 'APPEND' } } },
-    { label: 'Each store file is renamed from .tmp after every batch is written', rule: { type: 'before', first: 'sftp-write', firstWhere: { mode: 'APPEND' }, then: 'sftp-rename', outside: true } },
-    { label: 'The control file is written after the renames', rule: { type: 'before', first: 'sftp-rename', then: 'sftp-write', thenWhere: { path: '.ctl' }, outside: true } },
+    { label: 'A Database Select on sales_line uses ORDER BY store and has a Fetch size', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['sales_line', 'ORDER BY store'] }, fetchSize: { gte: 1 } } } },
+    { label: 'A For Each with Batch size 10000 or more takes the rows in batches', rule: { type: 'exists', component: 'foreach', where: { batchSize: { gte: 10000 } } } },
+    { label: 'An SFTP Write with Write mode APPEND adds a store\'s later lines to its file', rule: { type: 'exists', component: 'sftp-write', where: { mode: 'APPEND' } } },
+    { label: 'After the appends, on the main path, an SFTP Rename drops the .tmp name', rule: { type: 'before', first: 'sftp-write', firstWhere: { mode: 'APPEND' }, then: 'sftp-rename', outside: true } },
+    { label: 'After the renames, on the main path, an SFTP Write creates the .ctl control file', rule: { type: 'before', first: 'sftp-rename', then: 'sftp-write', thenWhere: { path: '.ctl' }, outside: true } },
   ],
   simulation: {
     systems: { db: { tables } },

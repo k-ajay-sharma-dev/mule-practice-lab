@@ -13,10 +13,10 @@ export default {
   tags: ['myproject', 'oracle', 'jms', 'idempotency', 'duplicate-check', 'ack', 'claim-check'],
   estMinutes: 20,
   flowChecks: [
-    { label: 'Notifications are read from the JMS queue ITEM.NOTIFY', rule: { type: 'source', component: 'jms-listener', where: { destination: 'ITEM.NOTIFY' } } },
-    { label: 'The message ID is looked up in inbound_messages before it is recorded', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'inbound_messages' }, then: 'db-insert', thenWhere: { sql: 'inbound_messages' } } },
-    { label: 'The RECEIVED ACK goes to ITEM.ACK after the row is written', rule: { type: 'before', first: 'db-insert', then: 'jms-publish', thenWhere: { destination: 'ITEM.ACK' } } },
-    { label: 'A repeat is logged as a WARN inside the Choice', rule: { type: 'inside', component: 'logger', within: 'choice', where: { level: 'WARN' } } },
+    { label: 'The flow starts with JMS On New Message on ITEM.NOTIFY', rule: { type: 'source', component: 'jms-listener', where: { destination: 'ITEM.NOTIFY' } } },
+    { label: 'A Database Select on inbound_messages comes before the Database Insert into inbound_messages', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'inbound_messages' }, then: 'db-insert', thenWhere: { sql: 'inbound_messages' } } },
+    { label: 'After the Database Insert, a JMS Publish sends the RECEIVED ACK to ITEM.ACK', rule: { type: 'before', first: 'db-insert', then: 'jms-publish', thenWhere: { destination: 'ITEM.ACK' } } },
+    { label: 'Inside a Choice, a Logger with Level WARN records a repeat', rule: { type: 'inside', component: 'logger', within: 'choice', where: { level: 'WARN' } } },
   ],
   simulation: {
     systems: { db: { tables: tables() } },

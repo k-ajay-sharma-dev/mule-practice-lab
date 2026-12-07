@@ -39,11 +39,11 @@ export default {
   tags: ['myproject', 'oracle', 'claim-check', 'azure-blob', 'sequence', 'staging', 'stored-procedure', 'transaction', 'jms'],
   estMinutes: 45,
   flowChecks: [
-    { label: 'Notifications are read from STORE.SALES.NOTIFY', rule: { type: 'source', component: 'jms-listener', where: { destination: 'STORE.SALES.NOTIFY' } } },
-    { label: 'The sales are downloaded from the blob the notification names', rule: { type: 'exists', component: 'azure-download-blob', where: { fileName: 'blobName' } } },
-    { label: 'A batch number is taken from LOAD_BATCH_SEQ before staging', rule: { type: 'before', first: 'db-select', firstWhere: { sql: { all: ['LOAD_BATCH_SEQ', 'NEXTVAL'] } }, then: 'db-bulk-insert' } },
+    { label: 'The flow starts with JMS On New Message on STORE.SALES.NOTIFY', rule: { type: 'source', component: 'jms-listener', where: { destination: 'STORE.SALES.NOTIFY' } } },
+    { label: 'Azure Blob Storage Download Blob takes its Blob name from the notice (blobName)', rule: { type: 'exists', component: 'azure-download-blob', where: { fileName: 'blobName' } } },
+    { label: 'A Database Select takes LOAD_BATCH_SEQ.NEXTVAL before the Database Bulk Insert', rule: { type: 'before', first: 'db-select', firstWhere: { sql: { all: ['LOAD_BATCH_SEQ', 'NEXTVAL'] } }, then: 'db-bulk-insert' } },
     {
-      label: 'Staging and the apply procedure run in one transaction, staging first',
+      label: 'Inside a Try with Transactional action ALWAYS_BEGIN: a Database Bulk Insert into stg_store_sales, then the procedure SALES_LOAD.APPLY_BATCH',
       rule: {
         type: 'all',
         rules: [
@@ -53,7 +53,7 @@ export default {
         ],
       },
     },
-    { label: 'The final ACK goes to STORE.SALES.ACK after the transaction', rule: { type: 'before', first: 'try', then: 'jms-publish', thenWhere: { destination: 'STORE.SALES.ACK' }, outside: true } },
+    { label: 'After the Try, on the main path, a JMS Publish sends the final ACK to STORE.SALES.ACK', rule: { type: 'before', first: 'try', then: 'jms-publish', thenWhere: { destination: 'STORE.SALES.ACK' }, outside: true } },
   ],
   simulation: {
     systems: { db: db(), calls: { 'azure-download-blob': { payload: blob } } },

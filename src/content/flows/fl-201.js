@@ -16,10 +16,10 @@ export default {
   tags: ['myproject', 'ftp', 'ftp-list', 'scheduler', 'foreach', 'landing-folder', 'supplier'],
   estMinutes: 20,
   flowChecks: [
-    { label: 'A Scheduler starts the collection at a fixed frequency', rule: { type: 'source', component: 'scheduler', where: { strategy: 'fixed-frequency' } } },
-    { label: 'The return CSV files in /returns/out are listed', rule: { type: 'exists', component: 'ftp-list', where: { directoryPath: '/returns/out', matcher: '.csv' } } },
-    { label: 'Each file is written to /data/returns/landing inside a For Each', rule: { type: 'inside', component: 'file-write', within: 'foreach', where: { path: '/data/returns/landing/' } } },
-    { label: 'A file is deleted from the FTP server only after its local copy is written', rule: { type: 'before', first: 'file-write', then: 'ftp-delete' } },
+    { label: 'The flow starts with a Scheduler using the fixed-frequency strategy', rule: { type: 'source', component: 'scheduler', where: { strategy: 'fixed-frequency' } } },
+    { label: 'FTP List reads Directory /returns/out with a File name pattern for .csv', rule: { type: 'exists', component: 'ftp-list', where: { directoryPath: '/returns/out', matcher: '.csv' } } },
+    { label: 'Inside a For Each, a File Write puts each file under /data/returns/landing/', rule: { type: 'inside', component: 'file-write', within: 'foreach', where: { path: '/data/returns/landing/' } } },
+    { label: 'An FTP Delete comes after the File Write, never before it', rule: { type: 'before', first: 'file-write', then: 'ftp-delete' } },
   ],
   simulation: {
     systems: { files },

@@ -23,10 +23,10 @@ export default {
   tags: ['myproject', 'batch', 'sql-server', 'run-lock', 'scheduler', 'overlap'],
   estMinutes: 35,
   flowChecks: [
-    { label: 'The lock is taken with an update that only works when the lock is free', rule: { type: 'exists', component: 'db-update', where: { sql: { all: ['job_lock', 'SET locked = 1', 'AND locked = 0'] } } } },
-    { label: 'The Batch Job runs only on the route where the lock update changed a row', rule: { type: 'inside', component: 'batch-job', within: 'choice', routeWhere: { expression: 'affectedRows' } } },
-    { label: 'On Complete releases the lock', rule: { type: 'inside', component: 'db-update', within: 'batch-job', inSlot: 'onComplete', where: { sql: { all: ['job_lock', 'SET locked = 0'] } } } },
-    { label: 'The error handler releases the lock too', rule: { type: 'inside', component: 'db-update', within: 'on-error-propagate', where: { sql: { all: ['job_lock', 'SET locked = 0'] } } } },
+    { label: 'A Database Update takes the lock only if free: job_lock SET locked = 1 ... AND locked = 0', rule: { type: 'exists', component: 'db-update', where: { sql: { all: ['job_lock', 'SET locked = 1', 'AND locked = 0'] } } } },
+    { label: 'The Batch Job sits on a Choice route whose condition checks affectedRows', rule: { type: 'inside', component: 'batch-job', within: 'choice', routeWhere: { expression: 'affectedRows' } } },
+    { label: 'In On Complete, a Database Update releases the lock (job_lock SET locked = 0)', rule: { type: 'inside', component: 'db-update', within: 'batch-job', inSlot: 'onComplete', where: { sql: { all: ['job_lock', 'SET locked = 0'] } } } },
+    { label: 'In an On Error Propagate, a Database Update releases the lock (job_lock SET locked = 0)', rule: { type: 'inside', component: 'db-update', within: 'on-error-propagate', where: { sql: { all: ['job_lock', 'SET locked = 0'] } } } },
   ],
   simulation: {
     systems: { db: { tables } },

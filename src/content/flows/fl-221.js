@@ -38,10 +38,10 @@ export default {
   tags: ['myproject', 'sql-server', 'job-log', 'staging', 'reject-table', 'merge', 'async', 'ftp'],
   estMinutes: 60,
   flowChecks: [
-    { label: 'Plan files are picked up from /plan/out/repl once their size is stable', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/plan/out/repl', timeBetweenSizeCheck: { gte: 1 } } } },
-    { label: 'A job log row is started before anything is staged', rule: { type: 'before', first: 'db-stored-procedure', firstWhere: { sql: 'usp_job_start' }, then: 'try' } },
+    { label: 'The flow starts with FTP On New or Updated File on /plan/out/repl, with Size check wait above 0', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/plan/out/repl', timeBetweenSizeCheck: { gte: 1 } } } },
+    { label: 'A Database Stored Procedure calls usp_job_start before the Try', rule: { type: 'before', first: 'db-stored-procedure', firstWhere: { sql: 'usp_job_start' }, then: 'try' } },
     {
-      label: 'Staging, rejects and the MERGE procedure run in one transaction',
+      label: 'Inside a Try with Transactional action ALWAYS_BEGIN: Database Bulk Inserts into repl_staging and repl_rejects, and the procedure usp_merge_replenishment',
       rule: {
         type: 'all',
         rules: [
@@ -51,9 +51,9 @@ export default {
         ],
       },
     },
-    { label: 'The job is marked COMPLETED with the counts after the commit', rule: { type: 'before', first: 'try', then: 'db-update', thenWhere: { sql: 'COMPLETED' }, outside: true } },
-    { label: 'The report email is sent from an Async scope', rule: { type: 'inside', component: 'email-send', within: 'async' } },
-    { label: 'A failure marks the job FAILED and moves the file to /plan/out/repl/error', rule: { type: 'all', rules: [{ type: 'inside', component: 'db-update', within: 'on-error-propagate', where: { sql: 'FAILED' } }, { type: 'inside', component: 'ftp-move', within: 'on-error-propagate', where: { targetPath: '/plan/out/repl/error' } }] } },
+    { label: 'After the Try, on the main path, a Database Update marks the job COMPLETED', rule: { type: 'before', first: 'try', then: 'db-update', thenWhere: { sql: 'COMPLETED' }, outside: true } },
+    { label: 'The report Email Send sits inside an Async scope', rule: { type: 'inside', component: 'email-send', within: 'async' } },
+    { label: 'In an On Error Propagate: a Database Update setting FAILED and an FTP Move to /plan/out/repl/error', rule: { type: 'all', rules: [{ type: 'inside', component: 'db-update', within: 'on-error-propagate', where: { sql: 'FAILED' } }, { type: 'inside', component: 'ftp-move', within: 'on-error-propagate', where: { targetPath: '/plan/out/repl/error' } }] } },
   ],
   simulation: {
     systems: { files: { [file]: csv }, db: { tables, procedures } },

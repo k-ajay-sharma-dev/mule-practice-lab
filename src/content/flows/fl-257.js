@@ -38,12 +38,12 @@ export default {
   tags: ['myproject', 'batch', 'oracle', 'claim-check', 'azure-blob', 'jms', 'merge', 'job-log', 'reject-table', 'async'],
   estMinutes: 70,
   flowChecks: [
-    { label: 'Notices arrive on the JMS queue supplier.items.notify', rule: { type: 'source', component: 'jms-listener', where: { destination: 'supplier.items.notify' } } },
-    { label: 'The message ID is looked up in msg_log before the blob is downloaded', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'msg_log' }, then: 'azure-download-blob' } },
-    { label: 'A Batch Aggregator MERGEs the items into stg_supplier_item', rule: { type: 'inside', component: ['db-bulk-update', 'db-bulk-insert'], within: 'batch-aggregator', where: { sql: { all: ['MERGE INTO stg_supplier_item', 'WHEN MATCHED', 'WHEN NOT MATCHED'] } } } },
-    { label: 'An ONLY_FAILURES step writes supplier_item_rejects', rule: { type: 'inside', component: 'db-insert', within: 'batch-job', routeWhere: { acceptPolicy: 'ONLY_FAILURES' }, where: { sql: 'supplier_item_rejects' } } },
-    { label: 'On Complete closes the job row and publishes the final ACK', rule: { type: 'all', rules: [{ type: 'inside', component: 'db-update', within: 'batch-job', inSlot: 'onComplete', where: { sql: 'job_log' } }, { type: 'inside', component: 'jms-publish', within: 'batch-job', inSlot: 'onComplete', where: { destination: 'supplier.items.ack' } }] } },
-    { label: 'The report email is sent from an Async scope', rule: { type: 'inside', component: 'email-send', within: 'async' } },
+    { label: 'The flow starts with JMS On New Message on supplier.items.notify', rule: { type: 'source', component: 'jms-listener', where: { destination: 'supplier.items.notify' } } },
+    { label: 'A Database Select on msg_log comes before the blob download', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'msg_log' }, then: 'azure-download-blob' } },
+    { label: 'In a Batch Aggregator, a Database Bulk Update or Bulk Insert runs MERGE INTO stg_supplier_item with WHEN MATCHED and WHEN NOT MATCHED', rule: { type: 'inside', component: ['db-bulk-update', 'db-bulk-insert'], within: 'batch-aggregator', where: { sql: { all: ['MERGE INTO stg_supplier_item', 'WHEN MATCHED', 'WHEN NOT MATCHED'] } } } },
+    { label: 'In a batch step with Accept policy ONLY_FAILURES, a Database Insert writes supplier_item_rejects', rule: { type: 'inside', component: 'db-insert', within: 'batch-job', routeWhere: { acceptPolicy: 'ONLY_FAILURES' }, where: { sql: 'supplier_item_rejects' } } },
+    { label: 'In On Complete, a Database Update closes job_log and a JMS Publish sends to supplier.items.ack', rule: { type: 'all', rules: [{ type: 'inside', component: 'db-update', within: 'batch-job', inSlot: 'onComplete', where: { sql: 'job_log' } }, { type: 'inside', component: 'jms-publish', within: 'batch-job', inSlot: 'onComplete', where: { destination: 'supplier.items.ack' } }] } },
+    { label: 'The report Email Send sits inside an Async scope', rule: { type: 'inside', component: 'email-send', within: 'async' } },
   ],
   simulation: {
     systems: { db: { tables, procedures }, calls: { 'azure-download-blob': { payload: items } } },

@@ -12,14 +12,14 @@ export default {
   tags: ['myproject', 'ftp', 'relay', 'binary-mode', 'temp-file', 'plans', 'wms'],
   estMinutes: 40,
   flowChecks: [
-    { label: 'Wave files are picked up from /plan/out/waves once their size is stable', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/plan/out/waves', timeBetweenSizeCheck: { gte: 1 } } } },
+    { label: 'The flow starts with FTP On New or Updated File on /plan/out/waves, with Size check wait above 0', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/plan/out/waves', timeBetweenSizeCheck: { gte: 1 } } } },
     {
-      label: 'The WMS copy is written to /wms/in/waves under a .part name, unchanged (no Transform)',
+      label: 'An FTP Write puts the copy under /wms/in/waves/ with .part in the name, and there is no Transform Message',
       rule: { type: 'all', rules: [{ type: 'exists', component: 'ftp-write', where: { path: { all: ['/wms/in/waves/', '.part'] } } }, { type: 'absent', component: 'transform' }] },
     },
-    { label: 'The .part file is renamed once the write is done', rule: { type: 'before', first: 'ftp-write', then: 'ftp-rename' } },
-    { label: 'The source file is archived only after the rename', rule: { type: 'before', first: 'ftp-rename', then: 'ftp-move', thenWhere: { targetPath: '/plan/out/waves/archive' } } },
-    { label: 'An empty file goes to /plan/out/waves/empty and is not relayed', rule: { type: 'inside', component: 'ftp-move', within: 'choice', routeWhere: { expression: 'size' }, where: { targetPath: '/plan/out/waves/empty' } } },
+    { label: 'After the FTP Write, an FTP Rename drops the .part name', rule: { type: 'before', first: 'ftp-write', then: 'ftp-rename' } },
+    { label: 'After the FTP Rename, an FTP Move sends the source file to /plan/out/waves/archive', rule: { type: 'before', first: 'ftp-rename', then: 'ftp-move', thenWhere: { targetPath: '/plan/out/waves/archive' } } },
+    { label: 'On a Choice route whose condition checks size, an FTP Move sends an empty file to /plan/out/waves/empty', rule: { type: 'inside', component: 'ftp-move', within: 'choice', routeWhere: { expression: 'size' }, where: { targetPath: '/plan/out/waves/empty' } } },
   ],
   simulation: {
     systems: { files: { [file]: wave } },

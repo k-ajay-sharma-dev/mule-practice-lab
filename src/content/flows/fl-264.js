@@ -13,7 +13,7 @@ export default {
   estMinutes: 25,
   flowChecks: [
     {
-      label: 'The file is copied to /archive/weekly on the server, and no step reads or rewrites its content',
+      label: 'SFTP Copy puts the file in /archive/weekly; no SFTP Read, Transform Message or SFTP Write of the .dat file',
       rule: {
         type: 'all',
         rules: [
@@ -24,8 +24,8 @@ export default {
         ],
       },
     },
-    { label: 'The file is moved to /planning/pickup after the archive copy', rule: { type: 'before', first: 'sftp-copy', then: 'sftp-move', thenWhere: { targetPath: '/planning/pickup' } } },
-    { label: 'A .ok marker is written after the move', rule: { type: 'before', first: 'sftp-move', then: 'sftp-write', thenWhere: { path: '.ok' } } },
+    { label: 'After the copy, an SFTP Move sends the file to /planning/pickup', rule: { type: 'before', first: 'sftp-copy', then: 'sftp-move', thenWhere: { targetPath: '/planning/pickup' } } },
+    { label: 'After the move, an SFTP Write creates a .ok marker', rule: { type: 'before', first: 'sftp-move', then: 'sftp-write', thenWhere: { path: '.ok' } } },
   ],
   simulation: {
     systems: { files: { [file]: data } },

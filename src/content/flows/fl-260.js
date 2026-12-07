@@ -13,10 +13,10 @@ export default {
   tags: ['myproject', 'large-files', 'file-size', 'choice', 'batch', 'email', 'properties'],
   estMinutes: 20,
   flowChecks: [
-    { label: 'A Choice compares attributes.size with a limit', rule: { type: 'routes', component: 'choice', routeWhere: { expression: 'attributes.size' } } },
-    { label: 'An oversized file is moved to /feeds/oversize', rule: { type: 'inside', component: 'file-move', within: 'choice', routeWhere: { expression: 'attributes.size' }, where: { targetPath: '/feeds/oversize' } } },
-    { label: 'An oversized file is emailed to the feed team', rule: { type: 'inside', component: 'email-send', within: 'choice', routeWhere: { expression: 'attributes.size' } } },
-    { label: 'A normal file is loaded by a Batch Job on the default route', rule: { type: 'inside', component: 'batch-job', within: 'choice', inSlot: 'otherwise' } },
+    { label: 'A Choice has a route whose condition checks attributes.size', rule: { type: 'routes', component: 'choice', routeWhere: { expression: 'attributes.size' } } },
+    { label: 'On that attributes.size route, a File Move / Rename sends the big file to /feeds/oversize', rule: { type: 'inside', component: 'file-move', within: 'choice', routeWhere: { expression: 'attributes.size' }, where: { targetPath: '/feeds/oversize' } } },
+    { label: 'On that route, an Email Send tells the feed team', rule: { type: 'inside', component: 'email-send', within: 'choice', routeWhere: { expression: 'attributes.size' } } },
+    { label: 'The Batch Job sits in the Choice default branch, for normal files', rule: { type: 'inside', component: 'batch-job', within: 'choice', inSlot: 'otherwise' } },
   ],
   simulation: {
     properties: { 'feed.maxBytes': '2000000000' },

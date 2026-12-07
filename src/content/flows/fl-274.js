@@ -22,11 +22,11 @@ export default {
   tags: ['myproject', 'azure-blob', 'claim-check', 'queues', 'jms', 'oracle', 'ack', 'retry', 'message-log'],
   estMinutes: 60,
   flowChecks: [
-    { label: 'Notices arrive on the JMS queue pdh.supplieritem.notify', rule: { type: 'source', component: 'jms-listener', where: { destination: 'pdh.supplieritem.notify' } } },
-    { label: 'The message ID is looked up in message_log before the blob is checked', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'message_log' }, then: 'azure-list-blobs' } },
-    { label: 'The blob\'s existence is checked before it is downloaded', rule: { type: 'before', first: 'azure-list-blobs', then: 'azure-download-blob' } },
-    { label: 'A notice whose blob is missing goes to pdh.supplieritem.wait from a Choice', rule: { type: 'inside', component: 'jms-publish', within: 'choice', where: { destination: 'pdh.supplieritem.wait' } } },
-    { label: 'A failed load marks the message FAILED in an On Error Continue', rule: { type: 'inside', component: 'db-update', within: 'on-error-continue', where: { sql: { all: ['message_log', 'FAILED'] } } } },
+    { label: 'The flow starts with JMS On New Message on pdh.supplieritem.notify', rule: { type: 'source', component: 'jms-listener', where: { destination: 'pdh.supplieritem.notify' } } },
+    { label: 'A Database Select on message_log comes before Azure Blob Storage List Blobs', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'message_log' }, then: 'azure-list-blobs' } },
+    { label: 'Azure Blob Storage List Blobs checks the blob exists before Download Blob', rule: { type: 'before', first: 'azure-list-blobs', then: 'azure-download-blob' } },
+    { label: 'Inside a Choice, a JMS Publish sends a notice with a missing blob to pdh.supplieritem.wait', rule: { type: 'inside', component: 'jms-publish', within: 'choice', where: { destination: 'pdh.supplieritem.wait' } } },
+    { label: 'In an On Error Continue, a Database Update marks message_log FAILED', rule: { type: 'inside', component: 'db-update', within: 'on-error-continue', where: { sql: { all: ['message_log', 'FAILED'] } } } },
   ],
   simulation: {
     systems: { db: { tables: tablesWith() }, calls: found },

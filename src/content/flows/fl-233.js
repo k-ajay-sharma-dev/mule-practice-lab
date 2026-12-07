@@ -21,9 +21,9 @@ export default {
   tags: ['myproject', 'oracle', 'jms', 'claim-check', 'duplicate-check', 'code-map', 'reject-table', 'merge', 'job-log', 'ack', 'async'],
   estMinutes: 60,
   flowChecks: [
-    { label: 'Notifications are read from INV.NOTIFY and the work from INV.WORK', rule: { type: 'all', rules: [{ type: 'source', component: 'jms-listener', where: { destination: 'INV.NOTIFY' } }, { type: 'source', component: 'jms-listener', where: { destination: 'INV.WORK' } }] } },
+    { label: 'Two flows start with JMS On New Message: one on INV.NOTIFY and one on INV.WORK', rule: { type: 'all', rules: [{ type: 'source', component: 'jms-listener', where: { destination: 'INV.NOTIFY' } }, { type: 'source', component: 'jms-listener', where: { destination: 'INV.WORK' } }] } },
     {
-      label: 'The intake records the message as RECEIVED, ACKs it, then hands it to INV.WORK',
+      label: 'A Database Insert writes RECEIVED to inbound_messages, then JMS Publish to INV.ACK and to INV.WORK',
       rule: {
         type: 'all',
         rules: [
@@ -32,10 +32,10 @@ export default {
         ],
       },
     },
-    { label: 'The sender document ID is checked against messages already processed', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['inbound_messages', 'sender_doc_id'] } } } },
-    { label: 'Locations are translated through the LOCATION code map, read once', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['code_map', 'LOCATION'] } } } },
+    { label: 'A Database Select checks inbound_messages by sender_doc_id', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['inbound_messages', 'sender_doc_id'] } } } },
+    { label: 'A Database Select reads the LOCATION rows of code_map', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['code_map', 'LOCATION'] } } } },
     {
-      label: 'Rejects and the staging MERGE are written in one transaction',
+      label: 'Inside a Try with Transactional action ALWAYS_BEGIN: a Database Bulk Insert into inv_rejects, and a bulk MERGE INTO stg_inventory_txn on sender_doc_id and line_no',
       rule: {
         type: 'all',
         rules: [
@@ -44,9 +44,9 @@ export default {
         ],
       },
     },
-    { label: 'The job log is STARTED before the download and COMPLETED before the final ACK', rule: { type: 'all', rules: [{ type: 'before', first: 'db-insert', firstWhere: { sql: { all: ['job_log', 'STARTED'] } }, then: 'azure-download-blob' }, { type: 'before', first: 'db-update', firstWhere: { sql: { all: ['job_log', 'COMPLETED'] } }, then: 'jms-publish', thenWhere: { destination: 'INV.ACK' }, outside: true }] } },
-    { label: 'The summary email is sent in an Async scope', rule: { type: 'inside', component: 'email-send', within: 'async' } },
-    { label: 'A failed load marks the job FAILED and parks the notification on INV.FAILED', rule: { type: 'all', rules: [{ type: 'inside', component: 'jms-publish', within: 'on-error-continue', where: { destination: 'INV.FAILED' } }, { type: 'inside', component: 'db-update', within: 'on-error-continue', where: { sql: { all: ['job_log', 'FAILED'] } } }] } },
+    { label: 'A Database Insert logs STARTED in job_log before the blob download; a Database Update sets COMPLETED before the JMS Publish to INV.ACK', rule: { type: 'all', rules: [{ type: 'before', first: 'db-insert', firstWhere: { sql: { all: ['job_log', 'STARTED'] } }, then: 'azure-download-blob' }, { type: 'before', first: 'db-update', firstWhere: { sql: { all: ['job_log', 'COMPLETED'] } }, then: 'jms-publish', thenWhere: { destination: 'INV.ACK' }, outside: true }] } },
+    { label: 'The summary Email Send sits inside an Async scope', rule: { type: 'inside', component: 'email-send', within: 'async' } },
+    { label: 'In an On Error Continue: a JMS Publish to INV.FAILED and a Database Update setting job_log to FAILED', rule: { type: 'all', rules: [{ type: 'inside', component: 'jms-publish', within: 'on-error-continue', where: { destination: 'INV.FAILED' } }, { type: 'inside', component: 'db-update', within: 'on-error-continue', where: { sql: { all: ['job_log', 'FAILED'] } } }] } },
   ],
   simulation: {
     systems: { db: { tables: tables() }, calls: blob() },

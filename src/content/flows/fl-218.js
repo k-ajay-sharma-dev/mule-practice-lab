@@ -17,10 +17,10 @@ export default {
   tags: ['myproject', 'sql-server', 'bulk-insert', 'fallback', 'batch-aggregator', 'reject-table', 'azure-file-share'],
   estMinutes: 45,
   flowChecks: [
-    { label: 'Each group is bulk inserted inside a Try that begins a transaction', rule: { type: 'inside', component: 'db-bulk-insert', within: 'try', withinWhere: { transactionalAction: 'ALWAYS_BEGIN' }, where: { sql: 'sales_staging' } } },
-    { label: 'The bulk insert sits in a Batch Aggregator', rule: { type: 'inside', component: 'db-bulk-insert', within: 'batch-aggregator' } },
-    { label: 'When the group fails, its rows are inserted one by one in a For Each', rule: { type: 'inside', component: 'db-insert', within: 'foreach', where: { sql: 'sales_staging' } } },
-    { label: 'A row that still fails goes to dbo.sales_rejects with the error', rule: { type: 'inside', component: 'db-insert', within: 'on-error-continue', where: { sql: { all: ['sales_rejects', 'error_text'] } } } },
+    { label: 'A Database Bulk Insert into sales_staging sits inside a Try with Transactional action ALWAYS_BEGIN', rule: { type: 'inside', component: 'db-bulk-insert', within: 'try', withinWhere: { transactionalAction: 'ALWAYS_BEGIN' }, where: { sql: 'sales_staging' } } },
+    { label: 'The Database Bulk Insert sits in a Batch Aggregator', rule: { type: 'inside', component: 'db-bulk-insert', within: 'batch-aggregator' } },
+    { label: 'Inside a For Each, a Database Insert retries sales_staging row by row', rule: { type: 'inside', component: 'db-insert', within: 'foreach', where: { sql: 'sales_staging' } } },
+    { label: 'An On Error Continue holds a Database Insert into sales_rejects that includes error_text', rule: { type: 'inside', component: 'db-insert', within: 'on-error-continue', where: { sql: { all: ['sales_rejects', 'error_text'] } } } },
   ],
   simulation: {
     systems: { files: { [file]: clean }, db: { tables } },

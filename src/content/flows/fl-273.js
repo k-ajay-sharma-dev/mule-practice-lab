@@ -21,10 +21,10 @@ export default {
   tags: ['myproject', 'azure-blob', 'polling', 'etag', 'idempotency', 'sql-server', 'staging'],
   estMinutes: 35,
   flowChecks: [
-    { label: 'The blobs in supplier-prices are listed on a schedule', rule: { type: 'exists', component: 'azure-list-blobs', where: { containerName: 'supplier-prices' } } },
-    { label: 'Each blob is looked up in processed_blob by its eTag too', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['processed_blob', 'etag'] } } } },
-    { label: 'The lookup comes before the download', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'processed_blob' }, then: 'azure-download-blob' } },
-    { label: 'The blob is logged in processed_blob after its rows are staged', rule: { type: 'before', first: 'db-bulk-insert', firstWhere: { sql: 'price_staging' }, then: 'db-insert', thenWhere: { sql: 'processed_blob' } } },
+    { label: 'Azure Blob Storage List Blobs lists the supplier-prices container', rule: { type: 'exists', component: 'azure-list-blobs', where: { containerName: 'supplier-prices' } } },
+    { label: 'A Database Select looks up processed_blob using the etag', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['processed_blob', 'etag'] } } } },
+    { label: 'The processed_blob lookup comes before the blob download', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'processed_blob' }, then: 'azure-download-blob' } },
+    { label: 'After the bulk insert into price_staging, a Database Insert logs the blob in processed_blob', rule: { type: 'before', first: 'db-bulk-insert', firstWhere: { sql: 'price_staging' }, then: 'db-insert', thenWhere: { sql: 'processed_blob' } } },
   ],
   simulation: {
     systems: { db: { tables: tablesWith() }, calls: calls([{ payload: rowsA }, { payload: rowsB }]) },

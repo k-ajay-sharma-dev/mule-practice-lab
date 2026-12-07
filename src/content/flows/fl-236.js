@@ -17,10 +17,10 @@ export default {
   tags: ['myproject', 'email', 'smtp', 'alerts', 'privacy', 'oracle', 'jms'],
   estMinutes: 20,
   flowChecks: [
-    { label: 'Web orders are read from WEB.ORDERS and inserted into web_orders', rule: { type: 'all', rules: [{ type: 'source', component: 'jms-listener', where: { destination: 'WEB.ORDERS' } }, { type: 'exists', component: 'db-insert', where: { sql: 'web_orders' } }] } },
-    { label: 'A failed order is kept on WEB.ORDERS.FAILED', rule: { type: 'inside', component: 'jms-publish', within: 'on-error-continue', where: { destination: 'WEB.ORDERS.FAILED' } } },
-    { label: 'The error handler emails integration support', rule: { type: 'inside', component: 'email-send', within: 'on-error-continue', where: { toAddresses: 'integration-support@brightmart.example' } } },
-    { label: 'The alert body names the order and the correlation ID, and no customer field', rule: { type: 'exists', component: 'email-send', where: { content: { all: ['orderId', 'correlationId'], not: 'customer' } } } },
+    { label: 'The flow starts with JMS On New Message on WEB.ORDERS, and a Database Insert writes web_orders', rule: { type: 'all', rules: [{ type: 'source', component: 'jms-listener', where: { destination: 'WEB.ORDERS' } }, { type: 'exists', component: 'db-insert', where: { sql: 'web_orders' } }] } },
+    { label: 'In an On Error Continue, a JMS Publish keeps the order on WEB.ORDERS.FAILED', rule: { type: 'inside', component: 'jms-publish', within: 'on-error-continue', where: { destination: 'WEB.ORDERS.FAILED' } } },
+    { label: 'In the On Error Continue, an Email Send goes to integration-support@brightmart.example', rule: { type: 'inside', component: 'email-send', within: 'on-error-continue', where: { toAddresses: 'integration-support@brightmart.example' } } },
+    { label: 'The email body uses orderId and correlationId, and nothing containing "customer"', rule: { type: 'exists', component: 'email-send', where: { content: { all: ['orderId', 'correlationId'], not: 'customer' } } } },
   ],
   simulation: {
     systems: { db: { tables: tables() } },

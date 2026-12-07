@@ -21,10 +21,10 @@ export default {
   tags: ['myproject', 'email', 'smtp', 'reject-table', 'job-log', 'oracle', 'jms', 'reports'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'Completed jobs are read from JOB.COMPLETED', rule: { type: 'source', component: 'jms-listener', where: { destination: 'JOB.COMPLETED' } } },
-    { label: 'The job row and the reject counts by reason come from Oracle', rule: { type: 'all', rules: [{ type: 'exists', component: 'db-select', where: { sql: 'job_log' } }, { type: 'exists', component: 'db-select', where: { sql: { all: ['job_rejects', 'GROUP BY reason'] } } }] } },
+    { label: 'The flow starts with JMS On New Message on JOB.COMPLETED', rule: { type: 'source', component: 'jms-listener', where: { destination: 'JOB.COMPLETED' } } },
+    { label: 'Database Selects read job_log, and job_rejects with GROUP BY reason', rule: { type: 'all', rules: [{ type: 'exists', component: 'db-select', where: { sql: 'job_log' } }, { type: 'exists', component: 'db-select', where: { sql: { all: ['job_rejects', 'GROUP BY reason'] } } }] } },
     {
-      label: 'The email links to the rejects screen and attaches nothing',
+      label: 'The email body links to reports.brightmart.example/rejects?jobId= and has no Attachments',
       rule: {
         type: 'all',
         rules: [
@@ -33,7 +33,7 @@ export default {
         ],
       },
     },
-    { label: 'A job with no rejects sends no email', rule: { type: 'inside', component: 'email-send', within: 'choice' } },
+    { label: 'The Email Send sits inside a Choice, so a job with no rejects sends nothing', rule: { type: 'inside', component: 'email-send', within: 'choice' } },
   ],
   simulation: {
     systems: { db: { tables: tables() } },

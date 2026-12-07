@@ -19,7 +19,7 @@ export default {
   estMinutes: 45,
   flowChecks: [
     {
-      label: 'Nothing in the flow groups the lines with DataWeave',
+      label: 'Use a Batch Job, and no groupBy in any Transform Message, Set Variable or Set Payload',
       rule: {
         type: 'all',
         rules: [
@@ -30,11 +30,11 @@ export default {
         ],
       },
     },
-    { label: 'The file\'s old staging rows are deleted before the Batch Job', rule: { type: 'before', first: 'db-delete', firstWhere: { sql: { all: ['sales_line_staging', 'file_name'] } }, then: 'batch-job' } },
-    { label: 'A Batch Aggregator bulk inserts the lines into dbo.sales_line_staging', rule: { type: 'inside', component: 'db-bulk-insert', within: 'batch-aggregator', where: { sql: 'sales_line_staging' } } },
-    { label: 'On Complete builds the totals with a GROUP BY in SQL Server', rule: { type: 'inside', component: ['db-insert', 'db-update'], within: 'batch-job', inSlot: 'onComplete', where: { sql: { all: ['store_day_totals', 'GROUP BY'] } } } },
-    { label: 'On Complete replaces the file\'s totals, not adds to them', rule: { type: 'inside', component: 'db-delete', within: 'batch-job', inSlot: 'onComplete', where: { sql: 'store_day_totals' } } },
-    { label: 'On Complete writes the totals file to the planning platform', rule: { type: 'inside', component: 'ftp-write', within: 'batch-job', inSlot: 'onComplete', where: { path: '/inbound/store-totals' } } },
+    { label: 'Before the Batch Job, a Database Delete removes sales_line_staging rows by file_name', rule: { type: 'before', first: 'db-delete', firstWhere: { sql: { all: ['sales_line_staging', 'file_name'] } }, then: 'batch-job' } },
+    { label: 'In a Batch Aggregator, a Database Bulk Insert loads sales_line_staging', rule: { type: 'inside', component: 'db-bulk-insert', within: 'batch-aggregator', where: { sql: 'sales_line_staging' } } },
+    { label: 'In On Complete, a Database Insert or Update fills store_day_totals using GROUP BY', rule: { type: 'inside', component: ['db-insert', 'db-update'], within: 'batch-job', inSlot: 'onComplete', where: { sql: { all: ['store_day_totals', 'GROUP BY'] } } } },
+    { label: 'In On Complete, a Database Delete clears the file\'s old store_day_totals', rule: { type: 'inside', component: 'db-delete', within: 'batch-job', inSlot: 'onComplete', where: { sql: 'store_day_totals' } } },
+    { label: 'In On Complete, an FTP Write puts the totals file under /inbound/store-totals', rule: { type: 'inside', component: 'ftp-write', within: 'batch-job', inSlot: 'onComplete', where: { path: '/inbound/store-totals' } } },
   ],
   simulation: {
     systems: { files: { [file]: csv }, db: { tables } },

@@ -17,13 +17,13 @@ export default {
   tags: ['myproject', 'oracle', 'merge', 'upsert', 'jms', 'staging', 'bulk'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'Item documents are read from SUPPLIER.ITEM.WORK', rule: { type: 'source', component: 'jms-listener', where: { destination: 'SUPPLIER.ITEM.WORK' } } },
+    { label: 'The flow starts with JMS On New Message on SUPPLIER.ITEM.WORK', rule: { type: 'source', component: 'jms-listener', where: { destination: 'SUPPLIER.ITEM.WORK' } } },
     {
-      label: 'Items are written with a MERGE on supplier and item, in one bulk call',
+      label: 'A Database Bulk Update or Bulk Insert runs MERGE INTO stg_supplier_item on supplier_id and item_id, with WHEN MATCHED and WHEN NOT MATCHED',
       rule: { type: 'exists', component: ['db-bulk-update', 'db-bulk-insert'], where: { sql: { all: ['MERGE INTO stg_supplier_item', 'supplier_id', 'item_id', 'WHEN MATCHED', 'WHEN NOT MATCHED'] } } },
     },
     {
-      label: 'No plain INSERT into stg_supplier_item is left beside the MERGE',
+      label: 'The MERGE is the only write: no separate INSERT INTO stg_supplier_item component',
       rule: {
         type: 'all',
         rules: [

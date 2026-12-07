@@ -15,9 +15,9 @@ export default {
   tags: ['myproject', 'email', 'smtp', 'outbox', 'transaction', 'oracle', 'http', 'scheduler'],
   estMinutes: 35,
   flowChecks: [
-    { label: 'Orders are taken on POST /click-collect-orders', rule: { type: 'source', component: 'http-listener', where: { path: '/click-collect-orders', allowedMethods: 'POST' } } },
+    { label: 'The flow starts with an HTTP Listener on /click-collect-orders, allowed method POST', rule: { type: 'source', component: 'http-listener', where: { path: '/click-collect-orders', allowedMethods: 'POST' } } },
     {
-      label: 'The order and its outbox row are written in one transaction',
+      label: 'Inside a Try with Transactional action ALWAYS_BEGIN: Database Inserts into cc_orders and into email_outbox (with PENDING)',
       rule: {
         type: 'all',
         rules: [
@@ -26,9 +26,9 @@ export default {
         ],
       },
     },
-    { label: 'The order API never sends mail itself', rule: { type: 'all', rules: [{ type: 'exists', component: 'email-send' }, { type: 'absent', component: 'email-send', inFlowWith: { component: 'http-listener' } }] } },
-    { label: 'A failed send is caught inside the loop, so the next email still goes', rule: { type: 'handler', component: 'on-error-continue', within: 'foreach' } },
-    { label: 'A scheduled relay reads PENDING rows, sends them and marks them SENT', rule: { type: 'all', rules: [{ type: 'source', component: 'scheduler' }, { type: 'exists', component: 'db-select', where: { sql: { all: ['email_outbox', 'PENDING'] } } }, { type: 'before', first: 'email-send', then: 'db-update', thenWhere: { sql: 'SENT' } }] } },
+    { label: 'Use an Email Send, but not in the flow with the HTTP Listener', rule: { type: 'all', rules: [{ type: 'exists', component: 'email-send' }, { type: 'absent', component: 'email-send', inFlowWith: { component: 'http-listener' } }] } },
+    { label: 'An On Error Continue inside the For Each catches a failed send', rule: { type: 'handler', component: 'on-error-continue', within: 'foreach' } },
+    { label: 'A Scheduler flow selects PENDING rows from email_outbox, sends them and marks them SENT', rule: { type: 'all', rules: [{ type: 'source', component: 'scheduler' }, { type: 'exists', component: 'db-select', where: { sql: { all: ['email_outbox', 'PENDING'] } } }, { type: 'before', first: 'email-send', then: 'db-update', thenWhere: { sql: 'SENT' } }] } },
   ],
   simulation: {
     systems: { db: { tables: tables() } },

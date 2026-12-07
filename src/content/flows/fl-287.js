@@ -20,11 +20,11 @@ export default {
   tags: ['myproject', 'batch', 'accept-expression', 'oracle', 'staging', 'reject-table', 'claim-check', 'gs1'],
   estMinutes: 45,
   flowChecks: [
-    { label: 'Requests arrive on the JMS queue pdh.masterdata.process', rule: { type: 'source', component: 'jms-listener', where: { destination: 'pdh.masterdata.process' } } },
-    { label: 'Items are bulk inserted into stg_item from a step that accepts only ITEM records', rule: { type: 'inside', component: 'db-bulk-insert', within: 'batch-job', routeWhere: { acceptExpression: 'ITEM' }, where: { sql: 'stg_item' } } },
-    { label: 'Barcodes are bulk inserted into stg_barcode from a step that accepts only BARCODE records', rule: { type: 'inside', component: 'db-bulk-insert', within: 'batch-job', routeWhere: { acceptExpression: 'BARCODE' }, where: { sql: 'stg_barcode' } } },
-    { label: 'An ONLY_FAILURES step writes stg_reject', rule: { type: 'inside', component: 'db-insert', within: 'batch-job', routeWhere: { acceptPolicy: 'ONLY_FAILURES' }, where: { sql: 'stg_reject' } } },
-    { label: 'On Complete publishes the ACK to pdh.masterdata.ack', rule: { type: 'inside', component: 'jms-publish', within: 'batch-job', inSlot: 'onComplete', where: { destination: 'pdh.masterdata.ack' } } },
+    { label: 'The flow starts with JMS On New Message on pdh.masterdata.process', rule: { type: 'source', component: 'jms-listener', where: { destination: 'pdh.masterdata.process' } } },
+    { label: 'In a batch step whose Accept expression mentions ITEM, a Database Bulk Insert loads stg_item', rule: { type: 'inside', component: 'db-bulk-insert', within: 'batch-job', routeWhere: { acceptExpression: 'ITEM' }, where: { sql: 'stg_item' } } },
+    { label: 'In a batch step whose Accept expression mentions BARCODE, a Database Bulk Insert loads stg_barcode', rule: { type: 'inside', component: 'db-bulk-insert', within: 'batch-job', routeWhere: { acceptExpression: 'BARCODE' }, where: { sql: 'stg_barcode' } } },
+    { label: 'In a batch step with Accept policy ONLY_FAILURES, a Database Insert writes stg_reject', rule: { type: 'inside', component: 'db-insert', within: 'batch-job', routeWhere: { acceptPolicy: 'ONLY_FAILURES' }, where: { sql: 'stg_reject' } } },
+    { label: 'In On Complete, a JMS Publish sends the ACK to pdh.masterdata.ack', rule: { type: 'inside', component: 'jms-publish', within: 'batch-job', inSlot: 'onComplete', where: { destination: 'pdh.masterdata.ack' } } },
   ],
   simulation: {
     systems: { db: { tables }, calls: { 'azure-download-blob': { payload: mixed } } },

@@ -16,10 +16,10 @@ export default {
   tags: ['myproject', 'batch', 'sql-server', 'max-failed-records', 'on-complete', 'sftp'],
   estMinutes: 25,
   flowChecks: [
-    { label: 'Member files are picked up from /loyalty/in once their size is stable', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/loyalty/in', timeBetweenSizeCheck: { gte: 1 } } } },
-    { label: 'Each member is inserted into dbo.loyalty_members from a batch step', rule: { type: 'inside', component: 'db-insert', within: 'batch-job', where: { sql: 'loyalty_members' } } },
-    { label: 'On Complete logs the successful and failed counts', rule: { type: 'inside', component: 'logger', within: 'batch-job', inSlot: 'onComplete', where: { message: { all: ['successfulRecords', 'failedRecords'] } } } },
-    { label: 'The file is moved to /loyalty/done after the job is started', rule: { type: 'before', first: 'batch-job', then: 'sftp-move', thenWhere: { targetPath: '/loyalty/done' }, outside: true } },
+    { label: 'The flow starts with SFTP On New or Updated File on /loyalty/in, with Size check wait above 0', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/loyalty/in', timeBetweenSizeCheck: { gte: 1 } } } },
+    { label: 'Inside the Batch Job, a Database Insert writes loyalty_members', rule: { type: 'inside', component: 'db-insert', within: 'batch-job', where: { sql: 'loyalty_members' } } },
+    { label: 'In On Complete, a Logger message uses successfulRecords and failedRecords', rule: { type: 'inside', component: 'logger', within: 'batch-job', inSlot: 'onComplete', where: { message: { all: ['successfulRecords', 'failedRecords'] } } } },
+    { label: 'After the Batch Job, on the main path, an SFTP Move sends the file to /loyalty/done', rule: { type: 'before', first: 'batch-job', then: 'sftp-move', thenWhere: { targetPath: '/loyalty/done' }, outside: true } },
   ],
   simulation: {
     systems: { files: { [file]: clean }, db: { tables } },

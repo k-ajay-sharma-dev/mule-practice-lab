@@ -23,9 +23,9 @@ export default {
   tags: ['myproject', 'sql-server', 'transaction', 'header-lines', 'reject-table', 'plans', 'sftp'],
   estMinutes: 35,
   flowChecks: [
-    { label: 'Each order is handled on its own in a For Each', rule: { type: 'inside', component: 'db-insert', within: 'foreach', where: { sql: 'po_header' } } },
+    { label: 'Inside a For Each, a Database Insert writes po_header, one order at a time', rule: { type: 'inside', component: 'db-insert', within: 'foreach', where: { sql: 'po_header' } } },
     {
-      label: 'The header and its lines are written in one transaction',
+      label: 'Inside a Try with Transactional action ALWAYS_BEGIN: a Database Insert into po_header and a Database Bulk Insert into po_line',
       rule: {
         type: 'all',
         rules: [
@@ -34,8 +34,8 @@ export default {
         ],
       },
     },
-    { label: 'A failed order is written to dbo.po_reject and the loop goes on', rule: { type: 'inside', component: 'db-insert', within: 'on-error-continue', where: { sql: 'po_reject' } } },
-    { label: 'The plan file is archived after the loop', rule: { type: 'before', first: 'foreach', then: 'sftp-move', thenWhere: { targetPath: '/plan/po/archive' } } },
+    { label: 'An On Error Continue holds a Database Insert into po_reject, so the loop goes on', rule: { type: 'inside', component: 'db-insert', within: 'on-error-continue', where: { sql: 'po_reject' } } },
+    { label: 'After the For Each, an SFTP Move sends the plan file to /plan/po/archive', rule: { type: 'before', first: 'foreach', then: 'sftp-move', thenWhere: { targetPath: '/plan/po/archive' } } },
   ],
   simulation: {
     systems: { files: { [file]: JSON.stringify(plan) }, db: { tables } },

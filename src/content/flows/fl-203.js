@@ -17,10 +17,10 @@ export default {
   tags: ['myproject', 'ftp', 'control-file', 'plans', 'transaction', 'sql-server', 'planning'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'The listener watches /plan/out for .ok marker files', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/plan/out', matcher: '.ok' } } },
-    { label: 'The data file named after the marker is read with FTP Read', rule: { type: 'exists', component: 'ftp-read', where: { path: 'vars.' } } },
+    { label: 'The flow starts with FTP On New or Updated File on /plan/out with a pattern for .ok markers', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/plan/out', matcher: '.ok' } } },
+    { label: 'FTP Read reads the data file, with its path taken from a variable (vars.)', rule: { type: 'exists', component: 'ftp-read', where: { path: 'vars.' } } },
     {
-      label: 'The week\'s old rows are replaced in one transaction',
+      label: 'Inside a Try with Transactional action ALWAYS_BEGIN: a Database Delete and a Database Bulk Insert on the forecast table',
       rule: {
         type: 'all',
         rules: [
@@ -29,8 +29,8 @@ export default {
         ],
       },
     },
-    { label: 'The marker is archived after the data file', rule: { type: 'before', first: 'ftp-move', firstWhere: { sourcePath: 'dataPath' }, then: 'ftp-move', thenWhere: { sourcePath: 'okPath' }, outside: true } },
-    { label: 'Only a missing data file sends the marker to /plan/out/error', rule: { type: 'inside', component: 'ftp-move', within: 'on-error-continue', withinWhere: { type: { is: 'FTP:ILLEGAL_PATH' } }, where: { targetPath: '/plan/out/error' } } },
+    { label: 'On the main path, the FTP Move of vars.dataPath comes before the FTP Move of vars.okPath (use those variable names)', rule: { type: 'before', first: 'ftp-move', firstWhere: { sourcePath: 'dataPath' }, then: 'ftp-move', thenWhere: { sourcePath: 'okPath' }, outside: true } },
+    { label: 'An On Error Continue with Error type exactly FTP:ILLEGAL_PATH holds an FTP Move to /plan/out/error', rule: { type: 'inside', component: 'ftp-move', within: 'on-error-continue', withinWhere: { type: { is: 'FTP:ILLEGAL_PATH' } }, where: { targetPath: '/plan/out/error' } } },
   ],
   simulation: {
     systems: { files: { [data]: csv, [ok]: '3' }, db: { tables } },

@@ -24,10 +24,10 @@ export default {
   tags: ['myproject', 'sql-server', 'batch', 'batch-aggregator', 'bulk-insert', 'job-log', 'large-files'],
   estMinutes: 35,
   flowChecks: [
-    { label: 'A job log row is started before the Batch Job', rule: { type: 'before', first: 'db-stored-procedure', firstWhere: { sql: 'usp_job_start' }, then: 'batch-job' } },
-    { label: 'A Batch Aggregator of at least 100 records bulk inserts into dbo.sales_history_staging', rule: { type: 'inside', component: 'db-bulk-insert', within: 'batch-aggregator', withinWhere: { size: { gte: 100 } }, where: { sql: 'sales_history_staging' } } },
-    { label: 'On Complete writes the loaded and failed counts to the job log row', rule: { type: 'inside', component: 'db-update', within: 'batch-job', inSlot: 'onComplete', where: { sql: { all: ['job_log', 'loaded', 'failed'] } } } },
-    { label: 'The file is moved to /history/done once the job has its records', rule: { type: 'before', first: 'batch-job', then: 'sftp-move', thenWhere: { targetPath: '/history/done' }, outside: true } },
+    { label: 'A Database Stored Procedure calls usp_job_start before the Batch Job', rule: { type: 'before', first: 'db-stored-procedure', firstWhere: { sql: 'usp_job_start' }, then: 'batch-job' } },
+    { label: 'In a Batch Aggregator of Size 100 or more, a Database Bulk Insert loads sales_history_staging', rule: { type: 'inside', component: 'db-bulk-insert', within: 'batch-aggregator', withinWhere: { size: { gte: 100 } }, where: { sql: 'sales_history_staging' } } },
+    { label: 'In On Complete, a Database Update writes the loaded and failed counts to job_log', rule: { type: 'inside', component: 'db-update', within: 'batch-job', inSlot: 'onComplete', where: { sql: { all: ['job_log', 'loaded', 'failed'] } } } },
+    { label: 'After the Batch Job, on the main path, an SFTP Move sends the file to /history/done', rule: { type: 'before', first: 'batch-job', then: 'sftp-move', thenWhere: { targetPath: '/history/done' }, outside: true } },
   ],
   simulation: {
     systems: { files: { [file]: csv }, db: { tables, procedures } },

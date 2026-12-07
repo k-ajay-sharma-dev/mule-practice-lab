@@ -14,11 +14,11 @@ export default {
   tags: ['myproject', 'ftp', 'fixed-width', 'trailer', 'record-count', 'sql-server', 'legacy'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'Receipt files are picked up from /wms/receipts once their size is stable', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/wms/receipts', matcher: '.txt', timeBetweenSizeCheck: { gte: 1 } } } },
-    { label: 'A Choice compares the trailer count with the detail lines', rule: { type: 'routes', component: 'choice', routeWhere: { expression: 'trailer' } } },
-    { label: 'Only a file whose count matches is bulk inserted into dbo.receipt_staging', rule: { type: 'inside', component: 'db-bulk-insert', within: 'choice', routeWhere: { expression: 'trailer' }, where: { sql: 'receipt_staging' } } },
-    { label: 'A loaded file is moved to /wms/receipts/archive', rule: { type: 'inside', component: 'ftp-move', within: 'choice', routeWhere: { expression: 'trailer' }, where: { targetPath: '/wms/receipts/archive' } } },
-    { label: 'A file that fails the count goes to /wms/receipts/error', rule: { type: 'inside', component: 'ftp-move', within: 'choice', inSlot: 'otherwise', where: { targetPath: '/wms/receipts/error' } } },
+    { label: 'The flow starts with FTP On New or Updated File on /wms/receipts, pattern for .txt, with Size check wait above 0', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/wms/receipts', matcher: '.txt', timeBetweenSizeCheck: { gte: 1 } } } },
+    { label: 'A Choice has a route whose condition uses a value named "trailer" (the trailer count) against the detail lines', rule: { type: 'routes', component: 'choice', routeWhere: { expression: 'trailer' } } },
+    { label: 'On that "trailer" route, a Database Bulk Insert loads receipt_staging', rule: { type: 'inside', component: 'db-bulk-insert', within: 'choice', routeWhere: { expression: 'trailer' }, where: { sql: 'receipt_staging' } } },
+    { label: 'On the same route, an FTP Move sends the file to /wms/receipts/archive', rule: { type: 'inside', component: 'ftp-move', within: 'choice', routeWhere: { expression: 'trailer' }, where: { targetPath: '/wms/receipts/archive' } } },
+    { label: 'In the Choice default branch, an FTP Move sends the file to /wms/receipts/error', rule: { type: 'inside', component: 'ftp-move', within: 'choice', inSlot: 'otherwise', where: { targetPath: '/wms/receipts/error' } } },
   ],
   simulation: {
     systems: { files: { [file]: good }, db: { tables } },

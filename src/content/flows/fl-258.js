@@ -31,12 +31,12 @@ export default {
   tags: ['myproject', 'batch', 'sql-server', 'run-lock', 'merge', 'job-log', 'reject-table', 'sftp', 'scheduler'],
   estMinutes: 70,
   flowChecks: [
-    { label: 'The lock is taken with an update that only works when the lock is free', rule: { type: 'exists', component: 'db-update', where: { sql: { all: ['job_lock', 'SET locked = 1', 'AND locked = 0'] } } } },
-    { label: 'The Batch Job runs only on the route where the lock was taken', rule: { type: 'inside', component: 'batch-job', within: 'choice', routeWhere: { expression: 'affectedRows' } } },
-    { label: 'A Batch Aggregator MERGEs the rates into dbo.tariff_rate', rule: { type: 'inside', component: ['db-bulk-update', 'db-bulk-insert'], within: 'batch-aggregator', where: { sql: { all: ['MERGE INTO dbo.tariff_rate', 'WHEN MATCHED', 'WHEN NOT MATCHED'] } } } },
-    { label: 'An ONLY_FAILURES step writes dbo.tariff_rejects', rule: { type: 'inside', component: 'db-insert', within: 'batch-job', routeWhere: { acceptPolicy: 'ONLY_FAILURES' }, where: { sql: 'tariff_rejects' } } },
+    { label: 'A Database Update takes the lock only if free: job_lock SET locked = 1 ... AND locked = 0', rule: { type: 'exists', component: 'db-update', where: { sql: { all: ['job_lock', 'SET locked = 1', 'AND locked = 0'] } } } },
+    { label: 'The Batch Job sits on a Choice route whose condition checks affectedRows', rule: { type: 'inside', component: 'batch-job', within: 'choice', routeWhere: { expression: 'affectedRows' } } },
+    { label: 'In a Batch Aggregator, a Database Bulk Update or Bulk Insert runs MERGE INTO dbo.tariff_rate with WHEN MATCHED and WHEN NOT MATCHED', rule: { type: 'inside', component: ['db-bulk-update', 'db-bulk-insert'], within: 'batch-aggregator', where: { sql: { all: ['MERGE INTO dbo.tariff_rate', 'WHEN MATCHED', 'WHEN NOT MATCHED'] } } } },
+    { label: 'In a batch step with Accept policy ONLY_FAILURES, a Database Insert writes tariff_rejects', rule: { type: 'inside', component: 'db-insert', within: 'batch-job', routeWhere: { acceptPolicy: 'ONLY_FAILURES' }, where: { sql: 'tariff_rejects' } } },
     {
-      label: 'On Complete closes the job row, archives the file and releases the lock',
+      label: 'In On Complete: update job_log, SFTP Move to /tariffs/done, and release job_lock (SET locked = 0)',
       rule: {
         type: 'all',
         rules: [
@@ -46,7 +46,7 @@ export default {
         ],
       },
     },
-    { label: 'The error handler releases the lock', rule: { type: 'inside', component: 'db-update', within: 'on-error-propagate', where: { sql: { all: ['job_lock', 'SET locked = 0'] } } } },
+    { label: 'In an On Error Propagate, a Database Update releases the lock (job_lock SET locked = 0)', rule: { type: 'inside', component: 'db-update', within: 'on-error-propagate', where: { sql: { all: ['job_lock', 'SET locked = 0'] } } } },
   ],
   simulation: {
     systems: { files: { [file]: clean }, db: { tables, procedures } },

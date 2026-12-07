@@ -15,10 +15,10 @@ export default {
   tags: ['myproject', 'large-files', 'http', '202-accepted', 'vm-queue', 'landing-folder', 'sql-server'],
   estMinutes: 35,
   flowChecks: [
-    { label: 'Carriers post to /api/pod-uploads', rule: { type: 'source', component: 'http-listener', where: { path: '/api/pod-uploads' } } },
-    { label: 'The body is written to the landing folder before the hand-off', rule: { type: 'before', first: 'file-write', firstWhere: { path: '/data/landing' }, then: 'vm-publish' } },
-    { label: 'A second flow takes the hand-off from the same VM queue', rule: { type: 'linked', from: { component: 'vm-publish', key: 'queueName' }, to: { component: 'vm-listener', key: 'queueName' } } },
-    { label: 'The loading flow reads the landed file and bulk inserts it into pod_staging', rule: { type: 'before', first: 'file-read', then: 'db-bulk-insert', thenWhere: { sql: 'pod_staging' } } },
+    { label: 'A flow starts with an HTTP Listener on /api/pod-uploads', rule: { type: 'source', component: 'http-listener', where: { path: '/api/pod-uploads' } } },
+    { label: 'A File Write under /data/landing comes before the VM Publish', rule: { type: 'before', first: 'file-write', firstWhere: { path: '/data/landing' }, then: 'vm-publish' } },
+    { label: 'A second flow has a VM Listener with the same Queue name as the VM Publish', rule: { type: 'linked', from: { component: 'vm-publish', key: 'queueName' }, to: { component: 'vm-listener', key: 'queueName' } } },
+    { label: 'In the loading flow, a File Read comes before a Database Bulk Insert into pod_staging', rule: { type: 'before', first: 'file-read', then: 'db-bulk-insert', thenWhere: { sql: 'pod_staging' } } },
   ],
   simulation: {
     systems: { db: { tables } },

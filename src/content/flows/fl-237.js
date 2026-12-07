@@ -17,11 +17,11 @@ export default {
   tags: ['myproject', 'email', 'smtp', 'html', 'attachment', 'reject-table', 'oracle', 'scheduler'],
   estMinutes: 25,
   flowChecks: [
-    { label: 'A Scheduler runs every Monday at 07:00', rule: { type: 'source', component: 'scheduler', where: { expression: { all: ['0 0 7', 'MON'] } } } },
-    { label: 'The rejects are counted by reason in Oracle', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['item_rejects', 'COUNT', 'GROUP BY reason'] } } } },
-    { label: 'The week\'s rows are read for the attachment', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['item_rejects', 'sku', 'rejected_on >='] } } } },
-    { label: 'The email is HTML, to the data team, with the rows attached', rule: { type: 'exists', component: 'email-send', where: { contentType: 'text/html', toAddresses: 'item-data@brightmart.example', attachments: { set: true } } } },
-    { label: 'No email is sent when the week had no rejects', rule: { type: 'inside', component: 'email-send', within: 'choice', inSlot: 'otherwise' } },
+    { label: 'The flow starts with a Scheduler whose cron expression contains "0 0 7" and MON', rule: { type: 'source', component: 'scheduler', where: { expression: { all: ['0 0 7', 'MON'] } } } },
+    { label: 'A Database Select uses COUNT on item_rejects with GROUP BY reason', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['item_rejects', 'COUNT', 'GROUP BY reason'] } } } },
+    { label: 'A second Database Select reads sku rows from item_rejects where rejected_on >= the start date', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['item_rejects', 'sku', 'rejected_on >='] } } } },
+    { label: 'An Email Send with Body type text/html goes to item-data@brightmart.example with Attachments', rule: { type: 'exists', component: 'email-send', where: { contentType: 'text/html', toAddresses: 'item-data@brightmart.example', attachments: { set: true } } } },
+    { label: 'The Email Send sits in the Choice default branch, so a week with no rejects sends nothing', rule: { type: 'inside', component: 'email-send', within: 'choice', inSlot: 'otherwise' } },
   ],
   simulation: {
     systems: { db: { tables: tables(rows) } },

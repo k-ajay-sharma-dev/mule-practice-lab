@@ -17,10 +17,10 @@ export default {
   tags: ['myproject', 'ftp', 'master-data', 'scheduler', 'temp-file', 'outbound', 'planning'],
   estMinutes: 20,
   flowChecks: [
-    { label: 'The export runs on a nightly cron schedule', rule: { type: 'source', component: 'scheduler', where: { strategy: 'cron', expression: { set: true } } } },
-    { label: 'Items are read from dbo.items, leaving out drafts', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['items', 'DRAFT'] } } } },
-    { label: 'The file is written to /inbound/items under a .tmp name', rule: { type: 'exists', component: 'ftp-write', where: { path: { all: ['/inbound/items/', '.tmp'] } } } },
-    { label: 'The file is renamed to its final name after the write', rule: { type: 'before', first: 'ftp-write', then: 'ftp-rename' } },
+    { label: 'The flow starts with a Scheduler using the cron strategy and a cron expression', rule: { type: 'source', component: 'scheduler', where: { strategy: 'cron', expression: { set: true } } } },
+    { label: 'A Database Select reads items, with DRAFT in its SQL to leave drafts out', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['items', 'DRAFT'] } } } },
+    { label: 'An FTP Write puts the file under /inbound/items/ with .tmp in the name', rule: { type: 'exists', component: 'ftp-write', where: { path: { all: ['/inbound/items/', '.tmp'] } } } },
+    { label: 'After the FTP Write, an FTP Rename gives the file its final name', rule: { type: 'before', first: 'ftp-write', then: 'ftp-rename' } },
   ],
   simulation: {
     systems: { db: { tables: { items: { key: 'item_id', rows: items } } } },

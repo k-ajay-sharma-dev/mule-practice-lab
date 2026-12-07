@@ -21,14 +21,14 @@ export default {
   tags: ['myproject', 'oracle', 'azure-blob', 'scatter-gather', 'code-map', 'staging', 'claim-check', 'jms', 'ack'],
   estMinutes: 60,
   flowChecks: [
-    { label: 'Process requests arrive on the JMS queue pdh.invtxn.process', rule: { type: 'source', component: 'jms-listener', where: { destination: 'pdh.invtxn.process' } } },
-    { label: 'The unit of measure code map is read before the Scatter-Gather', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'uom_code_map' }, then: 'scatter-gather' } },
+    { label: 'The flow starts with JMS On New Message on pdh.invtxn.process', rule: { type: 'source', component: 'jms-listener', where: { destination: 'pdh.invtxn.process' } } },
+    { label: 'A Database Select on uom_code_map comes before the Scatter-Gather', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'uom_code_map' }, then: 'scatter-gather' } },
     {
-      label: 'A Scatter-Gather uploads the transformed document and stages the lines',
+      label: 'Inside a Scatter-Gather: Upload Blob to container pdh-archive, and a Database Bulk Insert into stg_inv_txn',
       rule: { type: 'all', rules: [{ type: 'inside', component: 'azure-upload-blob', within: 'scatter-gather', where: { container: 'pdh-archive' } }, { type: 'inside', component: 'db-bulk-insert', within: 'scatter-gather', where: { sql: 'stg_inv_txn' } }] },
     },
-    { label: 'The source blob is deleted after the Scatter-Gather', rule: { type: 'before', first: 'scatter-gather', then: 'azure-delete-blob', outside: true } },
-    { label: 'A failure removes the message\'s staged lines in the handler', rule: { type: 'inside', component: 'db-delete', within: 'on-error-continue', where: { sql: 'stg_inv_txn' } } },
+    { label: 'After the Scatter-Gather, on the main path, Azure Blob Storage Delete Blob removes the source', rule: { type: 'before', first: 'scatter-gather', then: 'azure-delete-blob', outside: true } },
+    { label: 'In an On Error Continue, a Database Delete removes the staged lines from stg_inv_txn', rule: { type: 'inside', component: 'db-delete', within: 'on-error-continue', where: { sql: 'stg_inv_txn' } } },
   ],
   simulation: {
     systems: { db: { tables }, calls: { 'azure-download-blob': { payload: lines } } },

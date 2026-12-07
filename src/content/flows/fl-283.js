@@ -29,11 +29,11 @@ export default {
   tags: ['myproject', 'oracle', 'stored-procedure', 'out-parameters', 'until-successful', 'staging', 'batch-log', 'jms'],
   estMinutes: 45,
   flowChecks: [
-    { label: 'Apply requests arrive on the JMS queue pdh.apply.request', rule: { type: 'source', component: 'jms-listener', where: { destination: 'pdh.apply.request' } } },
-    { label: 'APPLY_STAGED_ITEMS is called inside an Until Successful', rule: { type: 'inside', component: 'db-stored-procedure', within: 'until-successful', where: { sql: 'APPLY_STAGED_ITEMS' } } },
-    { label: 'A busy answer raises an error inside the Until Successful, so it is tried again', rule: { type: 'inside', component: 'raise-error', within: 'until-successful' } },
-    { label: 'A partial apply writes its message to apply_reject', rule: { type: 'exists', component: 'db-insert', where: { sql: 'apply_reject' } } },
-    { label: 'A failed apply closes the batch row as FAILED from an On Error Continue', rule: { type: 'inside', component: 'db-update', within: 'on-error-continue', where: { sql: { all: ['batch_log', 'FAILED'] } } } },
+    { label: 'The flow starts with JMS On New Message on pdh.apply.request', rule: { type: 'source', component: 'jms-listener', where: { destination: 'pdh.apply.request' } } },
+    { label: 'The call to APPLY_STAGED_ITEMS sits inside an Until Successful', rule: { type: 'inside', component: 'db-stored-procedure', within: 'until-successful', where: { sql: 'APPLY_STAGED_ITEMS' } } },
+    { label: 'Inside the Until Successful, a Raise Error turns a busy answer into a retry', rule: { type: 'inside', component: 'raise-error', within: 'until-successful' } },
+    { label: 'A Database Insert writes a partial apply\'s message to apply_reject', rule: { type: 'exists', component: 'db-insert', where: { sql: 'apply_reject' } } },
+    { label: 'In an On Error Continue, a Database Update marks batch_log FAILED', rule: { type: 'inside', component: 'db-update', within: 'on-error-continue', where: { sql: { all: ['batch_log', 'FAILED'] } } } },
   ],
   simulation: {
     systems: { db: { tables: tablesWith('ok'), procedures } },

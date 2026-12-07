@@ -26,9 +26,9 @@ export default {
   tags: ['myproject', 'batch', 'sql-server', 'job-log', 'on-complete', 'status'],
   estMinutes: 25,
   flowChecks: [
-    { label: 'A job log row is started before the Batch Job', rule: { type: 'before', first: 'db-stored-procedure', firstWhere: { sql: 'usp_job_start' }, then: 'batch-job' } },
-    { label: 'Each event is inserted into dbo.pod_events from a batch step', rule: { type: 'inside', component: 'db-insert', within: 'batch-job', where: { sql: 'pod_events' } } },
-    { label: 'On Complete writes the status and both counts to the job row', rule: { type: 'inside', component: 'db-update', within: 'batch-job', inSlot: 'onComplete', where: { sql: { all: ['job_log', 'status', 'loaded', 'failed'] } } } },
+    { label: 'A Database Stored Procedure calls usp_job_start before the Batch Job', rule: { type: 'before', first: 'db-stored-procedure', firstWhere: { sql: 'usp_job_start' }, then: 'batch-job' } },
+    { label: 'Inside the Batch Job, a Database Insert writes pod_events', rule: { type: 'inside', component: 'db-insert', within: 'batch-job', where: { sql: 'pod_events' } } },
+    { label: 'In On Complete, a Database Update writes status, loaded and failed to job_log', rule: { type: 'inside', component: 'db-update', within: 'batch-job', inSlot: 'onComplete', where: { sql: { all: ['job_log', 'status', 'loaded', 'failed'] } } } },
   ],
   simulation: {
     systems: { files: { [file]: clean }, db: { tables, procedures } },

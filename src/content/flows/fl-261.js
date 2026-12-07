@@ -12,10 +12,10 @@ export default {
   tags: ['myproject', 'large-files', 'claim-check', 'azure-blob', 'jms', 'queues'],
   estMinutes: 20,
   flowChecks: [
-    { label: 'The file is uploaded to the claims container', rule: { type: 'exists', component: 'azure-upload-blob', where: { container: 'claims' } } },
-    { label: 'The notice is published after the upload', rule: { type: 'before', first: 'azure-upload-blob', then: 'jms-publish', thenWhere: { destination: 'sales.export.ready' } } },
-    { label: 'The message body is a small notice with the blob name, built before the publish', rule: { type: 'before', first: 'set-payload', firstWhere: { value: 'blobName' }, then: 'jms-publish' } },
-    { label: 'The file is moved to /exports/sent after the notice', rule: { type: 'before', first: 'jms-publish', then: 'file-move', thenWhere: { targetPath: '/exports/sent' } } },
+    { label: 'Azure Blob Storage Upload Blob puts the file in the claims container', rule: { type: 'exists', component: 'azure-upload-blob', where: { container: 'claims' } } },
+    { label: 'After the upload, a JMS Publish sends to sales.export.ready', rule: { type: 'before', first: 'azure-upload-blob', then: 'jms-publish', thenWhere: { destination: 'sales.export.ready' } } },
+    { label: 'Before the JMS Publish, a Set Payload builds a small notice with a blobName field', rule: { type: 'before', first: 'set-payload', firstWhere: { value: 'blobName' }, then: 'jms-publish' } },
+    { label: 'After the JMS Publish, a File Move / Rename sends the file to /exports/sent', rule: { type: 'before', first: 'jms-publish', then: 'file-move', thenWhere: { targetPath: '/exports/sent' } } },
   ],
   simulation: {
     systems: { files: { [file]: csv } },

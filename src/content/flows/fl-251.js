@@ -25,10 +25,10 @@ export default {
   estMinutes: 30,
   flowChecks: [
     {
-      label: 'A Batch Aggregator writes each group with a MERGE on store and SKU',
+      label: 'In a Batch Aggregator, a Database Bulk Update or Bulk Insert runs MERGE INTO dbo.store_stock with WHEN MATCHED and WHEN NOT MATCHED',
       rule: { type: 'inside', component: ['db-bulk-update', 'db-bulk-insert'], within: 'batch-aggregator', where: { sql: { all: ['MERGE INTO dbo.store_stock', 'WHEN MATCHED', 'WHEN NOT MATCHED'] } } },
     },
-    { label: 'The aggregator groups at least 100 records', rule: { type: 'exists', component: 'batch-aggregator', where: { size: { gte: 100 } } } },
+    { label: 'The Batch Aggregator has Size 100 or more', rule: { type: 'exists', component: 'batch-aggregator', where: { size: { gte: 100 } } } },
   ],
   simulation: {
     systems: { files: { [file]: csv }, db: { tables } },

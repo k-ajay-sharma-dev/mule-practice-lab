@@ -19,10 +19,10 @@ export default {
   tags: ['myproject', 'ftp', 'plans', 'reject-table', 'staging', 'transaction', 'sql-server', 'planning'],
   estMinutes: 45,
   flowChecks: [
-    { label: 'Allocation files are picked up from /plan/out/alloc once their size is stable', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/plan/out/alloc', timeBetweenSizeCheck: { gte: 1 } } } },
-    { label: 'Open stores are read once per file', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['stores', 'open'] } } } },
+    { label: 'The flow starts with FTP On New or Updated File on /plan/out/alloc, with Size check wait above 0', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/plan/out/alloc', timeBetweenSizeCheck: { gte: 1 } } } },
+    { label: 'A Database Select reads stores, with "open" in its SQL', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['stores', 'open'] } } } },
     {
-      label: 'Good lines and reject rows are written in one transaction',
+      label: 'Inside a Try with Transactional action ALWAYS_BEGIN: Database Bulk Inserts into alloc_staging and alloc_rejects',
       rule: {
         type: 'all',
         rules: [
@@ -31,9 +31,9 @@ export default {
         ],
       },
     },
-    { label: 'The reject file is written to /plan/in/rejects only when there are rejects', rule: { type: 'inside', component: 'ftp-write', within: 'choice', where: { path: '/plan/in/rejects/' } } },
-    { label: 'The file is archived after the commit', rule: { type: 'before', first: 'try', then: 'ftp-move', thenWhere: { targetPath: '/plan/out/alloc/archive' }, outside: true } },
-    { label: 'A file that fails goes to /plan/out/alloc/error', rule: { type: 'inside', component: 'ftp-move', within: ['on-error-propagate', 'on-error-continue'], where: { targetPath: '/plan/out/alloc/error' } } },
+    { label: 'An FTP Write to /plan/in/rejects/ sits inside a Choice, so it only runs when there are rejects', rule: { type: 'inside', component: 'ftp-write', within: 'choice', where: { path: '/plan/in/rejects/' } } },
+    { label: 'After the Try, on the main path, an FTP Move sends the file to /plan/out/alloc/archive', rule: { type: 'before', first: 'try', then: 'ftp-move', thenWhere: { targetPath: '/plan/out/alloc/archive' }, outside: true } },
+    { label: 'In an error handler, an FTP Move sends a failed file to /plan/out/alloc/error', rule: { type: 'inside', component: 'ftp-move', within: ['on-error-propagate', 'on-error-continue'], where: { targetPath: '/plan/out/alloc/error' } } },
   ],
   simulation: {
     systems: { files: { [file]: mixed }, db: { tables } },

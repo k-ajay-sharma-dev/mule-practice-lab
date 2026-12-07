@@ -13,10 +13,10 @@ export default {
   tags: ['myproject', 'ftp', 'ftp-listener', 'sql-server', 'bulk-insert', 'archive', 'error-folder'],
   estMinutes: 20,
   flowChecks: [
-    { label: 'Count files are picked up from /stockcount/in once their size is stable', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/stockcount/in', timeBetweenSizeCheck: { gte: 1 } } } },
-    { label: 'The rows are bulk inserted into dbo.stock_count_staging', rule: { type: 'exists', component: 'db-bulk-insert', where: { sql: 'stock_count_staging', database: 'SQL Server' } } },
-    { label: 'The file is moved to /stockcount/archive after the load', rule: { type: 'before', first: 'db-bulk-insert', then: 'ftp-move', thenWhere: { targetPath: '/stockcount/archive' }, outside: true } },
-    { label: 'A file that fails is moved to /stockcount/error', rule: { type: 'inside', component: 'ftp-move', within: ['on-error-continue', 'on-error-propagate'], where: { targetPath: '/stockcount/error' } } },
+    { label: 'The flow starts with FTP On New or Updated File on /stockcount/in, with Size check wait above 0', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/stockcount/in', timeBetweenSizeCheck: { gte: 1 } } } },
+    { label: 'A Database Bulk Insert (Database: SQL Server) loads stock_count_staging', rule: { type: 'exists', component: 'db-bulk-insert', where: { sql: 'stock_count_staging', database: 'SQL Server' } } },
+    { label: 'After the insert, on the main path, an FTP Move sends the file to /stockcount/archive', rule: { type: 'before', first: 'db-bulk-insert', then: 'ftp-move', thenWhere: { targetPath: '/stockcount/archive' }, outside: true } },
+    { label: 'In an error handler, an FTP Move sends a failed file to /stockcount/error', rule: { type: 'inside', component: 'ftp-move', within: ['on-error-continue', 'on-error-propagate'], where: { targetPath: '/stockcount/error' } } },
   ],
   simulation: {
     systems: { files: { [file]: good }, db: { tables } },

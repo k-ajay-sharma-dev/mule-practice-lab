@@ -16,9 +16,9 @@ export default {
   tags: ['myproject', 'large-files', 'batch', 'batch-aggregator', 'streaming', 'azure-blob', 'claim-check', 'csv'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'The blob named in the notice is downloaded before the Batch Job', rule: { type: 'before', first: 'azure-download-blob', then: 'batch-job' } },
-    { label: 'A streaming Batch Aggregator writes the output file', rule: { type: 'inside', component: 'file-write', within: 'batch-aggregator', withinWhere: { streaming: 'true' }, where: { path: '/erp/in/CUSTOMS_' } } },
-    { label: 'The aggregator turns the records into CSV before the write', rule: { type: 'inside', component: 'transform', within: 'batch-aggregator', where: { script: 'application/csv' } } },
+    { label: 'Azure Blob Storage Download Blob comes before the Batch Job', rule: { type: 'before', first: 'azure-download-blob', then: 'batch-job' } },
+    { label: 'A Batch Aggregator with Streaming true holds a File Write to a path starting /erp/in/CUSTOMS_', rule: { type: 'inside', component: 'file-write', within: 'batch-aggregator', withinWhere: { streaming: 'true' }, where: { path: '/erp/in/CUSTOMS_' } } },
+    { label: 'In the Batch Aggregator, a Transform Message outputs application/csv', rule: { type: 'inside', component: 'transform', within: 'batch-aggregator', where: { script: 'application/csv' } } },
   ],
   simulation: {
     systems: { calls: { 'azure-download-blob': { payload: lines } } },

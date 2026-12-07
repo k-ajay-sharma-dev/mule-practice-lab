@@ -20,7 +20,7 @@ export default {
   estMinutes: 40,
   flowChecks: [
     {
-      label: 'A Scheduler runs every minute',
+      label: 'The flow starts with a Scheduler that runs every minute',
       rule: {
         type: 'any',
         rules: [
@@ -31,10 +31,10 @@ export default {
         ],
       },
     },
-    { label: 'PENDING notices are read in ID order', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['store_notices', 'PENDING', 'ORDER BY id'] } } } },
-    { label: 'Each notice is marked SENT straight after its send', rule: { type: 'all', rules: [{ type: 'inside', component: 'email-send', within: 'foreach' }, { type: 'before', first: 'email-send', then: 'db-update', thenWhere: { sql: 'SENT' } }] } },
+    { label: 'A Database Select reads PENDING store_notices with ORDER BY id', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['store_notices', 'PENDING', 'ORDER BY id'] } } } },
+    { label: 'The Email Send is inside a For Each, and a Database Update marks SENT after it', rule: { type: 'all', rules: [{ type: 'inside', component: 'email-send', within: 'foreach' }, { type: 'before', first: 'email-send', then: 'db-update', thenWhere: { sql: 'SENT' } }] } },
     {
-      label: 'A refused send ends the run, so the rest wait for the next minute',
+      label: 'No Try inside the For Each, and the flow has an error handler, so a refused send ends the run',
       rule: { type: 'all', rules: [{ type: 'absent', component: 'try', within: 'foreach' }, { type: 'handler', component: ['on-error-continue', 'on-error-propagate'] }] },
     },
   ],

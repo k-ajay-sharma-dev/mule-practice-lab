@@ -19,11 +19,11 @@ export default {
   tags: ['myproject', 'large-files', 'control-file', 'split-files', 'ftp', 'validation', 'planning'],
   estMinutes: 40,
   flowChecks: [
-    { label: 'The flow starts when a control file appears in /plan/out/fcst', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/plan/out/fcst', matcher: '.ctl' } } },
-    { label: 'Each part named in the control file is read inside a For Each', rule: { type: 'inside', component: 'ftp-read', within: 'foreach' } },
-    { label: 'A missing part is caught and recorded, not left to fail the flow', rule: { type: 'handler', component: 'on-error-continue', errorType: 'FTP:ILLEGAL_PATH', within: 'foreach' } },
-    { label: 'Parts are moved to /plan/ready only on a route of a Choice', rule: { type: 'inside', component: 'ftp-move', within: 'choice', where: { targetPath: '/plan/ready' } } },
-    { label: 'A bad set is reported by email', rule: { type: 'inside', component: 'email-send', within: 'choice' } },
+    { label: 'The flow starts with FTP On New or Updated File on /plan/out/fcst with a pattern for .ctl', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/plan/out/fcst', matcher: '.ctl' } } },
+    { label: 'Inside a For Each, an FTP Read reads each part named in the control file', rule: { type: 'inside', component: 'ftp-read', within: 'foreach' } },
+    { label: 'Inside the For Each, an On Error Continue for FTP:ILLEGAL_PATH records a missing part', rule: { type: 'handler', component: 'on-error-continue', errorType: 'FTP:ILLEGAL_PATH', within: 'foreach' } },
+    { label: 'Inside a Choice, an FTP Move sends parts to /plan/ready', rule: { type: 'inside', component: 'ftp-move', within: 'choice', where: { targetPath: '/plan/ready' } } },
+    { label: 'Inside a Choice, an Email Send reports a bad set', rule: { type: 'inside', component: 'email-send', within: 'choice' } },
   ],
   simulation: {
     systems: { files },

@@ -14,11 +14,11 @@ export default {
   tags: ['myproject', 'oracle', 'job-log', 'scheduler', 'housekeeping', 'staging'],
   estMinutes: 20,
   flowChecks: [
-    { label: 'A Scheduler starts the purge every night at 01:30', rule: { type: 'source', component: 'scheduler', where: { expression: '0 30 1' } } },
-    { label: 'The job is logged as STARTED before anything is deleted', rule: { type: 'before', first: 'db-insert', firstWhere: { sql: { all: ['job_log', 'STARTED'] } }, then: 'db-delete' } },
-    { label: 'Only rows older than the cut off are deleted', rule: { type: 'exists', component: 'db-delete', where: { sql: { all: ['stg_supplier_items', 'loaded_at <'] } } } },
-    { label: 'The job row ends COMPLETED with the number of rows deleted', rule: { type: 'before', first: 'db-delete', then: 'db-update', thenWhere: { sql: { all: ['COMPLETED', 'row_count'] } }, outside: true } },
-    { label: 'A failed purge marks the job FAILED in the error handler', rule: { type: 'inside', component: 'db-update', within: ['on-error-continue', 'on-error-propagate'], where: { sql: 'FAILED' } } },
+    { label: 'The flow starts with a Scheduler whose cron expression starts "0 30 1" (01:30)', rule: { type: 'source', component: 'scheduler', where: { expression: '0 30 1' } } },
+    { label: 'A Database Insert writes STARTED to job_log before the Database Delete', rule: { type: 'before', first: 'db-insert', firstWhere: { sql: { all: ['job_log', 'STARTED'] } }, then: 'db-delete' } },
+    { label: 'A Database Delete on stg_supplier_items filters with loaded_at <', rule: { type: 'exists', component: 'db-delete', where: { sql: { all: ['stg_supplier_items', 'loaded_at <'] } } } },
+    { label: 'After the delete, on the main path, a Database Update sets COMPLETED and row_count', rule: { type: 'before', first: 'db-delete', then: 'db-update', thenWhere: { sql: { all: ['COMPLETED', 'row_count'] } }, outside: true } },
+    { label: 'In an error handler, a Database Update sets the job to FAILED', rule: { type: 'inside', component: 'db-update', within: ['on-error-continue', 'on-error-propagate'], where: { sql: 'FAILED' } } },
   ],
   simulation: {
     systems: { db: { tables: tables() } },

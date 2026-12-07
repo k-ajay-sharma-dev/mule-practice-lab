@@ -19,9 +19,9 @@ export default {
   tags: ['myproject', 'ftp', 'acknowledgement', 'reconciliation', 'send-log', 'outbound', 'sql-server', 'planning'],
   estMinutes: 60,
   flowChecks: [
-    { label: 'Unsent sales are read and written under a .tmp name, then renamed', rule: { type: 'all', rules: [{ type: 'exists', component: 'db-select', where: { sql: { all: ['daily_sales', 'sent_file IS NULL'] } } }, { type: 'before', first: 'ftp-write', firstWhere: { path: '.tmp' }, then: 'ftp-rename' }] } },
+    { label: 'A Database Select reads daily_sales where sent_file IS NULL; an FTP Write to a .tmp path is followed by an FTP Rename', rule: { type: 'all', rules: [{ type: 'exists', component: 'db-select', where: { sql: { all: ['daily_sales', 'sent_file IS NULL'] } } }, { type: 'before', first: 'ftp-write', firstWhere: { path: '.tmp' }, then: 'ftp-rename' }] } },
     {
-      label: 'The send log row and the sales marked sent are committed together, after the rename',
+      label: 'After the FTP Rename, a Try with Transactional action ALWAYS_BEGIN holds a Database Insert into file_send_log and a Database Bulk Update of sent_file',
       rule: {
         type: 'all',
         rules: [
@@ -31,10 +31,10 @@ export default {
         ],
       },
     },
-    { label: 'ACK files are picked up from /outbound/ack', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/outbound/ack' } } },
-    { label: 'An ACK marks the file ACKED only when its row count matches the send log', rule: { type: 'inside', component: 'db-update', within: 'choice', routeWhere: { expression: 'row_count' }, where: { sql: 'ACKED' } } },
-    { label: 'A count that does not match marks the file MISMATCH and emails support', rule: { type: 'all', rules: [{ type: 'inside', component: 'db-update', within: 'choice', where: { sql: 'MISMATCH' } }, { type: 'inside', component: 'email-send', within: 'choice', routeWhere: { expression: 'vars.sent' } }] } },
-    { label: 'A second schedule finds files still SENT after two hours and emails support', rule: { type: 'all', rules: [{ type: 'flows', kind: 'flow', min: 3 }, { type: 'exists', component: 'db-select', where: { sql: { all: ['file_send_log', 'SENT', ':cutoff'] } } }] } },
+    { label: 'A flow starts with FTP On New or Updated File on /outbound/ack', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/outbound/ack' } } },
+    { label: 'On a Choice route whose condition checks row_count, a Database Update sets ACKED', rule: { type: 'inside', component: 'db-update', within: 'choice', routeWhere: { expression: 'row_count' }, where: { sql: 'ACKED' } } },
+    { label: 'Inside a Choice: a Database Update setting MISMATCH, and an Email Send on a route whose condition uses vars.sent (the send log row)', rule: { type: 'all', rules: [{ type: 'inside', component: 'db-update', within: 'choice', where: { sql: 'MISMATCH' } }, { type: 'inside', component: 'email-send', within: 'choice', routeWhere: { expression: 'vars.sent' } }] } },
+    { label: 'Use three flows; a Database Select on file_send_log finds SENT files older than the parameter :cutoff', rule: { type: 'all', rules: [{ type: 'flows', kind: 'flow', min: 3 }, { type: 'exists', component: 'db-select', where: { sql: { all: ['file_send_log', 'SENT', ':cutoff'] } } }] } },
   ],
   simulation: {
     systems: { files: { [ackPath]: ack('LOADED', 3) }, db: { tables } },

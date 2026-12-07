@@ -20,10 +20,10 @@ export default {
   tags: ['myproject', 'ftp', 'idempotency', 'cluster', 'primary-node', 'duplicates', 'sql-server'],
   estMinutes: 40,
   flowChecks: [
-    { label: 'Transfer files are picked up from /transfers/in once their size is stable', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/transfers/in', timeBetweenSizeCheck: { gte: 1 } } } },
-    { label: 'The file key is looked up in dbo.processed_files', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['processed_files', ':fileKey'] } } } },
+    { label: 'The flow starts with FTP On New or Updated File on /transfers/in, with Size check wait above 0', rule: { type: 'source', component: 'ftp-listener', where: { directory: '/transfers/in', timeBetweenSizeCheck: { gte: 1 } } } },
+    { label: 'A Database Select looks up processed_files using a parameter named :fileKey', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['processed_files', ':fileKey'] } } } },
     {
-      label: 'The processed file row and the staging rows are written in one transaction',
+      label: 'Inside a Try with Transactional action ALWAYS_BEGIN: a Database Insert into processed_files and a Database Bulk Insert into transfer_staging',
       rule: {
         type: 'all',
         rules: [
@@ -32,8 +32,8 @@ export default {
         ],
       },
     },
-    { label: 'A file seen before is moved to /transfers/duplicates, not loaded', rule: { type: 'inside', component: 'ftp-move', within: 'choice', where: { targetPath: '/transfers/duplicates' } } },
-    { label: 'A loaded file is moved to /transfers/archive', rule: { type: 'before', first: 'try', then: 'ftp-move', thenWhere: { targetPath: '/transfers/archive' } } },
+    { label: 'Inside a Choice, an FTP Move sends an already seen file to /transfers/duplicates', rule: { type: 'inside', component: 'ftp-move', within: 'choice', where: { targetPath: '/transfers/duplicates' } } },
+    { label: 'After the Try, an FTP Move sends the loaded file to /transfers/archive', rule: { type: 'before', first: 'try', then: 'ftp-move', thenWhere: { targetPath: '/transfers/archive' } } },
   ],
   simulation: {
     systems: { files: { [file]: csv }, db: { tables } },

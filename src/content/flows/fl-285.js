@@ -17,9 +17,9 @@ export default {
   tags: ['myproject', 'email', 'oracle', 'configuration', 'job-log', 'jms'],
   estMinutes: 20,
   flowChecks: [
-    { label: 'Job events arrive on the JMS queue job.events', rule: { type: 'source', component: 'jms-listener', where: { destination: 'job.events' } } },
-    { label: 'The recipients are read from job_recipient before the email', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'job_recipient' }, then: 'email-send' } },
-    { label: 'The To list comes from the data, not a written address', rule: { type: 'exists', component: 'email-send', where: { toAddresses: { not: '@' } } } },
+    { label: 'The flow starts with JMS On New Message on job.events', rule: { type: 'source', component: 'jms-listener', where: { destination: 'job.events' } } },
+    { label: 'A Database Select on job_recipient comes before the Email Send', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'job_recipient' }, then: 'email-send' } },
+    { label: 'The Email Send To field is an expression from the data, with no "@" address typed in', rule: { type: 'exists', component: 'email-send', where: { toAddresses: { not: '@' } } } },
   ],
   simulation: {
     systems: { db: { tables } },

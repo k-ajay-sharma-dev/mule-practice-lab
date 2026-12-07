@@ -35,7 +35,7 @@ export default {
   estMinutes: 50,
   flowChecks: [
     {
-      label: 'Each group is bulk inserted inside a Try that begins a transaction, within a Batch Aggregator',
+      label: 'A Batch Aggregator bulk inserts into invoice_line_staging inside a Try with Transactional action ALWAYS_BEGIN',
       rule: {
         type: 'all',
         rules: [
@@ -44,10 +44,10 @@ export default {
         ],
       },
     },
-    { label: 'When a group fails, its rows are inserted one by one in a For Each', rule: { type: 'inside', component: 'db-insert', within: 'foreach', where: { sql: 'invoice_line_staging' } } },
-    { label: 'A row that still fails goes to dbo.invoice_rejects with the job ID and the error', rule: { type: 'inside', component: 'db-insert', within: 'on-error-continue', where: { sql: { all: ['invoice_rejects', 'job_id', 'error_text'] } } } },
-    { label: 'On Complete counts this job\'s rejects by job ID', rule: { type: 'inside', component: 'db-select', within: 'batch-job', inSlot: 'onComplete', where: { sql: { all: ['invoice_rejects', 'job_id'] } } } },
-    { label: 'On Complete writes the status and counts to the job row', rule: { type: 'inside', component: 'db-update', within: 'batch-job', inSlot: 'onComplete', where: { sql: { all: ['job_log', 'status', 'loaded', 'rejected'] } } } },
+    { label: 'Inside a For Each, a Database Insert retries invoice_line_staging row by row', rule: { type: 'inside', component: 'db-insert', within: 'foreach', where: { sql: 'invoice_line_staging' } } },
+    { label: 'An On Error Continue inserts into invoice_rejects with job_id and error_text', rule: { type: 'inside', component: 'db-insert', within: 'on-error-continue', where: { sql: { all: ['invoice_rejects', 'job_id', 'error_text'] } } } },
+    { label: 'In On Complete, a Database Select reads invoice_rejects by job_id', rule: { type: 'inside', component: 'db-select', within: 'batch-job', inSlot: 'onComplete', where: { sql: { all: ['invoice_rejects', 'job_id'] } } } },
+    { label: 'In On Complete, a Database Update writes status, loaded and rejected to job_log', rule: { type: 'inside', component: 'db-update', within: 'batch-job', inSlot: 'onComplete', where: { sql: { all: ['job_log', 'status', 'loaded', 'rejected'] } } } },
   ],
   simulation: {
     systems: { files: { [file]: clean }, db: { tables, procedures } },

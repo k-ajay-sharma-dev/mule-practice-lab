@@ -15,10 +15,10 @@ export default {
   tags: ['myproject', 'ftp', 'maintenance-window', 'reconnection', 'until-successful', 'job-log', 'supplier'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'Orders still READY are read from dbo.supplier_orders', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['supplier_orders', 'READY'] } } } },
-    { label: 'The FTP write is retried at least 3 times, a minute or more apart', rule: { type: 'inside', component: 'ftp-write', within: 'until-successful', withinWhere: { maxRetries: { gte: 3 }, millisBetweenRetries: { gte: 60000 } } } },
-    { label: 'Orders are marked SENT and a SENT job log row is written after the upload', rule: { type: 'all', rules: [{ type: 'before', first: 'ftp-write', then: 'db-bulk-update', thenWhere: { sql: 'SENT' } }, { type: 'before', first: 'ftp-write', then: 'db-insert', thenWhere: { sql: 'job_log' } }] } },
-    { label: 'When the retries run out, the file is parked in /data/outbox/pending', rule: { type: 'inside', component: 'file-write', within: 'on-error-continue', withinWhere: { type: 'RETRY_EXHAUSTED' }, where: { path: '/data/outbox/pending/' } } },
+    { label: 'A Database Select reads supplier_orders with READY in its SQL', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['supplier_orders', 'READY'] } } } },
+    { label: 'The FTP Write sits in an Until Successful with Max retries 3 or more and Millis between retries 60000 or more', rule: { type: 'inside', component: 'ftp-write', within: 'until-successful', withinWhere: { maxRetries: { gte: 3 }, millisBetweenRetries: { gte: 60000 } } } },
+    { label: 'After the FTP Write: a Database Bulk Update sets SENT, and a Database Insert writes job_log', rule: { type: 'all', rules: [{ type: 'before', first: 'ftp-write', then: 'db-bulk-update', thenWhere: { sql: 'SENT' } }, { type: 'before', first: 'ftp-write', then: 'db-insert', thenWhere: { sql: 'job_log' } }] } },
+    { label: 'An On Error Continue for RETRY_EXHAUSTED holds a File Write to /data/outbox/pending/', rule: { type: 'inside', component: 'file-write', within: 'on-error-continue', withinWhere: { type: 'RETRY_EXHAUSTED' }, where: { path: '/data/outbox/pending/' } } },
   ],
   simulation: {
     systems: { db: { tables } },

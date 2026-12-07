@@ -14,12 +14,12 @@ export default {
   tags: ['myproject', 'sftp', 'ack-file', 'temp-file', 'reconciliation', 'alerting', 'pharma'],
   estMinutes: 60,
   flowChecks: [
-    { label: 'Three flows: send, receive ACKs, check for overdue orders', rule: { type: 'flows', kind: 'flow', min: 3 } },
-    { label: 'Orders are written under a .tmp name and renamed when complete', rule: { type: 'before', first: 'sftp-write', firstWhere: { path: '.tmp' }, then: 'sftp-rename' } },
-    { label: 'Orders are marked SENT only after the rename', rule: { type: 'before', first: 'sftp-rename', then: ['db-update', 'db-bulk-update'], thenWhere: { sql: 'SENT' } } },
-    { label: 'ACK files from /from3pl/acks mark the matching orders ACKED', rule: { type: 'all', rules: [{ type: 'source', component: 'sftp-listener', where: { directory: '/from3pl/acks' } }, { type: 'exists', component: ['db-update', 'db-bulk-update'], where: { sql: 'ACKED' } }] } },
-    { label: 'Only orders still SENT are moved to ACKED', rule: { type: 'exists', component: ['db-update', 'db-bulk-update'], where: { sql: { all: ['ACKED', "status = 'SENT'"] } } } },
-    { label: 'Orders SENT more than two hours ago trigger an email to the DC team', rule: { type: 'all', rules: [{ type: 'exists', component: 'db-select', where: { sql: { all: ['SENT', 'sent_at'] } } }, { type: 'inside', component: 'email-send', within: 'choice' }] } },
+    { label: 'Use three flows: send orders, receive ACKs, check for overdue orders', rule: { type: 'flows', kind: 'flow', min: 3 } },
+    { label: 'An SFTP Write uses a .tmp path, and an SFTP Rename follows it', rule: { type: 'before', first: 'sftp-write', firstWhere: { path: '.tmp' }, then: 'sftp-rename' } },
+    { label: 'After the SFTP Rename, a Database Update or Bulk Update sets SENT', rule: { type: 'before', first: 'sftp-rename', then: ['db-update', 'db-bulk-update'], thenWhere: { sql: 'SENT' } } },
+    { label: 'A flow starts with SFTP On New or Updated File on /from3pl/acks, and a Database Update or Bulk Update sets ACKED', rule: { type: 'all', rules: [{ type: 'source', component: 'sftp-listener', where: { directory: '/from3pl/acks' } }, { type: 'exists', component: ['db-update', 'db-bulk-update'], where: { sql: 'ACKED' } }] } },
+    { label: 'The ACKED update only touches rows with status = \'SENT\' in its SQL', rule: { type: 'exists', component: ['db-update', 'db-bulk-update'], where: { sql: { all: ['ACKED', "status = 'SENT'"] } } } },
+    { label: 'A Database Select uses SENT and sent_at to find overdue orders, and an Email Send sits inside a Choice', rule: { type: 'all', rules: [{ type: 'exists', component: 'db-select', where: { sql: { all: ['SENT', 'sent_at'] } } }, { type: 'inside', component: 'email-send', within: 'choice' }] } },
   ],
   simulation: {
     systems: { db: { tables: tables([...ready, ...sent]) }, files: { [ackPath]: 'order_id,result\nOPP-4995,RECEIVED\nOPP-4970,RECEIVED' } },

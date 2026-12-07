@@ -17,11 +17,11 @@ export default {
   tags: ['myproject', 'azure-file-share', 'file', 'result-file', 'sql-server', 'reject', 'error-handling', 'planning'],
   estMinutes: 45,
   flowChecks: [
-    { label: 'Plan files are picked up from the alloc folder on the mounted share', rule: { type: 'source', component: 'file-listener', where: { directory: 'alloc' } } },
-    { label: 'The good lines are bulk inserted into alloc_staging', rule: { type: 'exists', component: 'db-bulk-insert', where: { sql: 'alloc_staging' } } },
-    { label: 'The result file is written under a .tmp name and renamed', rule: { type: 'all', rules: [{ type: 'exists', component: 'file-write', where: { path: '.tmp' } }, { type: 'exists', component: 'file-rename' }] } },
-    { label: 'The plan file is archived after the result is in place', rule: { type: 'before', first: 'file-rename', then: 'file-move', thenWhere: { targetPath: 'archive' } } },
-    { label: 'A refused plan is moved to the error folder from an On Error Continue', rule: { type: 'inside', component: 'file-move', within: 'on-error-continue', where: { targetPath: 'error' } } },
+    { label: 'The flow starts with File On New or Updated File on the alloc folder', rule: { type: 'source', component: 'file-listener', where: { directory: 'alloc' } } },
+    { label: 'A Database Bulk Insert loads good lines into alloc_staging', rule: { type: 'exists', component: 'db-bulk-insert', where: { sql: 'alloc_staging' } } },
+    { label: 'A File Write uses a .tmp path, and a File Rename is used', rule: { type: 'all', rules: [{ type: 'exists', component: 'file-write', where: { path: '.tmp' } }, { type: 'exists', component: 'file-rename' }] } },
+    { label: 'After the File Rename, a File Move / Rename sends the plan file to archive', rule: { type: 'before', first: 'file-rename', then: 'file-move', thenWhere: { targetPath: 'archive' } } },
+    { label: 'In an On Error Continue, a File Move / Rename sends a refused plan to the error folder', rule: { type: 'inside', component: 'file-move', within: 'on-error-continue', where: { targetPath: 'error' } } },
   ],
   simulation: {
     systems: { db: { tables }, files: filesWith(clean) },

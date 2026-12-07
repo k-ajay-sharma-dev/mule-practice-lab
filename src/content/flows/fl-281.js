@@ -18,12 +18,12 @@ export default {
   tags: ['myproject', 'sql-server', 'paging', 'keyset', 'api', 'planning', 'performance'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'GET /api/items is the entry point', rule: { type: 'source', component: 'http-listener', where: { path: '/items' } } },
+    { label: 'The flow starts with an HTTP Listener whose path contains /items', rule: { type: 'source', component: 'http-listener', where: { path: '/items' } } },
     {
-      label: 'The select reads dbo.item in item_id order and does not skip rows with OFFSET',
+      label: 'A Database Select reads dbo.item with ORDER BY item_id, and no select uses OFFSET',
       rule: { type: 'all', rules: [{ type: 'exists', component: 'db-select', where: { sql: { all: ['dbo.item', 'ORDER BY item_id'] } } }, { type: 'absent', component: 'db-select', where: { sql: 'OFFSET' } }] },
     },
-    { label: 'A limit out of range answers 400', rule: { type: 'handler', component: 'on-error-propagate', errorType: 'APP:BAD_LIMIT' } },
+    { label: 'An On Error Propagate for APP:BAD_LIMIT handles a limit out of range (answer 400)', rule: { type: 'handler', component: 'on-error-propagate', errorType: 'APP:BAD_LIMIT' } },
   ],
   simulation: {
     systems: { db: { tables } },

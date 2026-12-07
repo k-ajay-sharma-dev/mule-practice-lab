@@ -19,11 +19,11 @@ export default {
   tags: ['myproject', 'sftp', 'batch', 'ack-file', 'oracle', 'reject-table', 'on-complete'],
   estMinutes: 45,
   flowChecks: [
-    { label: 'Ship notice files are picked up from /outbound/asn on the supplier\'s server', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/outbound/asn' } } },
-    { label: 'A Batch Aggregator bulk inserts the good lines into asn_line', rule: { type: 'inside', component: 'db-bulk-insert', within: 'batch-aggregator', where: { sql: 'asn_line' } } },
-    { label: 'An ONLY_FAILURES step writes asn_reject', rule: { type: 'inside', component: 'db-insert', within: 'batch-job', routeWhere: { acceptPolicy: 'ONLY_FAILURES' }, where: { sql: 'asn_reject' } } },
-    { label: 'On Complete reads the rejects back from asn_reject', rule: { type: 'inside', component: 'db-select', within: 'batch-job', inSlot: 'onComplete', where: { sql: 'asn_reject' } } },
-    { label: 'On Complete writes the ACK file to /inbound/asn-ack', rule: { type: 'inside', component: 'sftp-write', within: 'batch-job', inSlot: 'onComplete', where: { path: 'asn-ack' } } },
+    { label: 'The flow starts with SFTP On New or Updated File on /outbound/asn', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/outbound/asn' } } },
+    { label: 'In a Batch Aggregator, a Database Bulk Insert loads asn_line', rule: { type: 'inside', component: 'db-bulk-insert', within: 'batch-aggregator', where: { sql: 'asn_line' } } },
+    { label: 'In a batch step with Accept policy ONLY_FAILURES, a Database Insert writes asn_reject', rule: { type: 'inside', component: 'db-insert', within: 'batch-job', routeWhere: { acceptPolicy: 'ONLY_FAILURES' }, where: { sql: 'asn_reject' } } },
+    { label: 'In On Complete, a Database Select reads asn_reject', rule: { type: 'inside', component: 'db-select', within: 'batch-job', inSlot: 'onComplete', where: { sql: 'asn_reject' } } },
+    { label: 'In On Complete, an SFTP Write puts the ACK file in the asn-ack folder', rule: { type: 'inside', component: 'sftp-write', within: 'batch-job', inSlot: 'onComplete', where: { path: 'asn-ack' } } },
   ],
   simulation: {
     systems: { db: { tables }, files: { [file]: clean } },

@@ -24,12 +24,12 @@ export default {
   tags: ['myproject', 'sql-server', 'job-log', 'async', 'api', 'stored-procedure', 'concurrency', '202-accepted'],
   estMinutes: 60,
   flowChecks: [
-    { label: 'POST /api/outbound/{messageType} starts a run', rule: { type: 'source', component: 'http-listener', where: { path: '/api/outbound/{messageType}' } } },
-    { label: 'The job row is claimed before the run starts', rule: { type: 'before', first: 'db-stored-procedure', firstWhere: { sql: 'usp_job_claim' }, then: 'async' } },
-    { label: 'The messages are generated inside an Async scope', rule: { type: 'inside', component: 'db-stored-procedure', within: 'async', where: { sql: 'usp_generate_outbound' } } },
-    { label: 'A failed run marks the job FAILED from an On Error Continue', rule: { type: 'inside', component: 'db-update', within: 'on-error-continue', where: { sql: { all: ['job_log', 'FAILED'] } } } },
-    { label: 'A second run of the same type answers 409', rule: { type: 'handler', component: 'on-error-propagate', errorType: 'APP:ALREADY_RUNNING' } },
-    { label: 'GET /api/outbound/jobs/{jobId} reports a job', rule: { type: 'source', component: 'http-listener', where: { path: 'jobs/{jobId}' } } },
+    { label: 'A flow starts with an HTTP Listener on /api/outbound/{messageType}', rule: { type: 'source', component: 'http-listener', where: { path: '/api/outbound/{messageType}' } } },
+    { label: 'A Database Stored Procedure calls usp_job_claim before the Async scope', rule: { type: 'before', first: 'db-stored-procedure', firstWhere: { sql: 'usp_job_claim' }, then: 'async' } },
+    { label: 'Inside the Async scope, a Database Stored Procedure calls usp_generate_outbound', rule: { type: 'inside', component: 'db-stored-procedure', within: 'async', where: { sql: 'usp_generate_outbound' } } },
+    { label: 'In an On Error Continue, a Database Update marks job_log FAILED', rule: { type: 'inside', component: 'db-update', within: 'on-error-continue', where: { sql: { all: ['job_log', 'FAILED'] } } } },
+    { label: 'An On Error Propagate for APP:ALREADY_RUNNING handles a second run (answer 409)', rule: { type: 'handler', component: 'on-error-propagate', errorType: 'APP:ALREADY_RUNNING' } },
+    { label: 'A second HTTP Listener has a path with jobs/{jobId} to report a job', rule: { type: 'source', component: 'http-listener', where: { path: 'jobs/{jobId}' } } },
   ],
   simulation: {
     systems: { db: { tables: jobsWith([done]), procedures } },

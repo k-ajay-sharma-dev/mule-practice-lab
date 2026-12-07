@@ -19,9 +19,9 @@ export default {
   tags: ['myproject', 'sftp', 'planning', 'monitoring', 'create-new', 'sql-server', 'email', 'async'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'The outbound folder is listed before tonight\'s file is written', rule: { type: 'before', first: 'sftp-list', firstWhere: { directoryPath: dir }, then: 'sftp-write' } },
-    { label: 'Tonight\'s file is written with CREATE_NEW', rule: { type: 'exists', component: 'sftp-write', where: { path: dir, mode: 'CREATE_NEW' } } },
-    { label: 'An alert email is sent from an Async scope', rule: { type: 'inside', component: 'email-send', within: 'async' } },
+    { label: 'An SFTP List of /inbound/sales comes before the SFTP Write', rule: { type: 'before', first: 'sftp-list', firstWhere: { directoryPath: dir }, then: 'sftp-write' } },
+    { label: 'An SFTP Write under /inbound/sales uses Write mode CREATE_NEW', rule: { type: 'exists', component: 'sftp-write', where: { path: dir, mode: 'CREATE_NEW' } } },
+    { label: 'The alert Email Send sits inside an Async scope', rule: { type: 'inside', component: 'email-send', within: 'async' } },
   ],
   simulation: {
     systems: { db: { tables } },

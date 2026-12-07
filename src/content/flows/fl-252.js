@@ -28,10 +28,10 @@ export default {
   tags: ['myproject', 'batch', 'sql-server', 'checkpoint', 'restart', 'transaction', 'accept-expression'],
   estMinutes: 40,
   flowChecks: [
-    { label: 'The checkpoint for the file is read before the Batch Job', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'load_checkpoint' }, then: 'batch-job' } },
-    { label: 'The batch step has an accept expression, so lines already loaded are skipped', rule: { type: 'routes', component: 'batch-job', routeWhere: { acceptExpression: { set: true } } } },
+    { label: 'A Database Select on load_checkpoint comes before the Batch Job', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'load_checkpoint' }, then: 'batch-job' } },
+    { label: 'A batch step has an Accept expression, so lines already loaded are skipped', rule: { type: 'routes', component: 'batch-job', routeWhere: { acceptExpression: { set: true } } } },
     {
-      label: 'Each group is staged and the checkpoint moved in one transaction',
+      label: 'A Batch Aggregator holds a Try with Transactional action ALWAYS_BEGIN with a bulk insert into sales_hist_staging and an update of load_checkpoint',
       rule: {
         type: 'all',
         rules: [
@@ -41,7 +41,7 @@ export default {
         ],
       },
     },
-    { label: 'The file is moved to /sales/hist/done after the job is started', rule: { type: 'before', first: 'batch-job', then: 'file-move', thenWhere: { targetPath: '/sales/hist/done' }, outside: true } },
+    { label: 'After the Batch Job, on the main path, a File Move / Rename sends the file to /sales/hist/done', rule: { type: 'before', first: 'batch-job', then: 'file-move', thenWhere: { targetPath: '/sales/hist/done' }, outside: true } },
   ],
   simulation: {
     systems: { files: { [file]: csv }, db: { tables } },

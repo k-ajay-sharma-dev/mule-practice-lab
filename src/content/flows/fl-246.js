@@ -14,17 +14,17 @@ export default {
   tags: ['myproject', 'email', 'smtp', 'alerts', 'throttling', 'oracle', 'jms', 'transaction', 'skip-locked'],
   estMinutes: 55,
   flowChecks: [
-    { label: 'Alerts are read from OPS.ALERTS', rule: { type: 'source', component: 'jms-listener', where: { destination: 'OPS.ALERTS' } } },
+    { label: 'The flow starts with JMS On New Message on OPS.ALERTS', rule: { type: 'source', component: 'jms-listener', where: { destination: 'OPS.ALERTS' } } },
     {
-      label: 'The alert key\'s row is read and locked inside a transaction',
+      label: 'Inside a Try with Transactional action ALWAYS_BEGIN, a Database Select reads alert_state FOR UPDATE',
       rule: { type: 'inside', component: 'db-select', within: 'try', withinWhere: { transactionalAction: 'ALWAYS_BEGIN' }, where: { sql: { all: ['alert_state', 'FOR UPDATE'] } } },
     },
     {
-      label: 'A held back alert only adds to suppressed_count',
+      label: 'Inside that Try, a Database Update does suppressed_count = suppressed_count + 1',
       rule: { type: 'inside', component: 'db-update', within: 'try', withinWhere: { transactionalAction: 'ALWAYS_BEGIN' }, where: { sql: 'suppressed_count = suppressed_count + 1' } },
     },
-    { label: 'A sent alert resets the count and the last sent time', rule: { type: 'exists', component: 'db-update', where: { sql: { all: ['last_sent_at = :', 'suppressed_count = 0'] } } } },
-    { label: 'The email goes out after the transaction, in an Async scope', rule: { type: 'all', rules: [{ type: 'inside', component: 'email-send', within: 'async' }, { type: 'before', first: 'try', then: 'async' }] } },
+    { label: 'A Database Update sets last_sent_at = a parameter and suppressed_count = 0', rule: { type: 'exists', component: 'db-update', where: { sql: { all: ['last_sent_at = :', 'suppressed_count = 0'] } } } },
+    { label: 'After the Try, an Async scope holds the Email Send', rule: { type: 'all', rules: [{ type: 'inside', component: 'email-send', within: 'async' }, { type: 'before', first: 'try', then: 'async' }] } },
   ],
   simulation: {
     systems: { db: { tables: tables() } },

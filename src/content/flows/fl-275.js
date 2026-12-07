@@ -16,9 +16,9 @@ export default {
   tags: ['myproject', 'azure-file-share', 'file', 'snapshot', 'sql-server', 'transaction', 'planning'],
   estMinutes: 25,
   flowChecks: [
-    { label: 'The snapshots in the grades folder are listed', rule: { type: 'exists', component: 'file-list', where: { directoryPath: 'grades' } } },
-    { label: 'The old grades are deleted and the new ones inserted inside one transaction', rule: { type: 'all', rules: [{ type: 'inside', component: 'db-delete', within: 'try', withinWhere: { transactionalAction: 'ALWAYS_BEGIN' }, where: { sql: 'store_grade' } }, { type: 'inside', component: 'db-bulk-insert', within: 'try', withinWhere: { transactionalAction: 'ALWAYS_BEGIN' }, where: { sql: 'store_grade' } }] } },
-    { label: 'The snapshots are archived after the load', rule: { type: 'before', first: 'db-bulk-insert', then: 'file-move' } },
+    { label: 'A File List lists the grades folder', rule: { type: 'exists', component: 'file-list', where: { directoryPath: 'grades' } } },
+    { label: 'Inside a Try with Transactional action ALWAYS_BEGIN: a Database Delete and a Database Bulk Insert on store_grade', rule: { type: 'all', rules: [{ type: 'inside', component: 'db-delete', within: 'try', withinWhere: { transactionalAction: 'ALWAYS_BEGIN' }, where: { sql: 'store_grade' } }, { type: 'inside', component: 'db-bulk-insert', within: 'try', withinWhere: { transactionalAction: 'ALWAYS_BEGIN' }, where: { sql: 'store_grade' } }] } },
+    { label: 'After the bulk insert, a File Move / Rename archives the snapshots', rule: { type: 'before', first: 'db-bulk-insert', then: 'file-move' } },
   ],
   simulation: {
     systems: { db: { tables }, files: snapshots },

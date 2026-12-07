@@ -13,10 +13,10 @@ export default {
   tags: ['myproject', 'email', 'smtp', 'async', 'job-report', 'oracle', 'scheduler'],
   estMinutes: 20,
   flowChecks: [
-    { label: 'A Scheduler starts the export at 02:00', rule: { type: 'source', component: 'scheduler', where: { expression: '0 0 2' } } },
-    { label: 'The export procedure runs before the run is recorded', rule: { type: 'before', first: 'db-stored-procedure', firstWhere: { sql: 'EXPORT_PKG.BUILD_STORE_FILE' }, then: 'db-insert', thenWhere: { sql: 'job_runs' } } },
-    { label: 'The report email to the planning team is sent in an Async scope', rule: { type: 'inside', component: 'email-send', within: 'async', where: { toAddresses: 'planning-team@brightmart.example' } } },
-    { label: 'The report goes out after the run is recorded', rule: { type: 'before', first: 'db-insert', then: 'async' } },
+    { label: 'The flow starts with a Scheduler whose cron expression starts "0 0 2" (02:00)', rule: { type: 'source', component: 'scheduler', where: { expression: '0 0 2' } } },
+    { label: 'The procedure EXPORT_PKG.BUILD_STORE_FILE runs before the Database Insert into job_runs', rule: { type: 'before', first: 'db-stored-procedure', firstWhere: { sql: 'EXPORT_PKG.BUILD_STORE_FILE' }, then: 'db-insert', thenWhere: { sql: 'job_runs' } } },
+    { label: 'Inside an Async scope, an Email Send goes to planning-team@brightmart.example', rule: { type: 'inside', component: 'email-send', within: 'async', where: { toAddresses: 'planning-team@brightmart.example' } } },
+    { label: 'The Async scope comes after the Database Insert', rule: { type: 'before', first: 'db-insert', then: 'async' } },
   ],
   simulation: {
     systems: { db: db() },

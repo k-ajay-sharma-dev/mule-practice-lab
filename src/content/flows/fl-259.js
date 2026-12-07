@@ -14,9 +14,9 @@ export default {
   tags: ['myproject', 'large-files', 'streaming', 'batch', 'sftp', 'sql-server', 'memory'],
   estMinutes: 25,
   flowChecks: [
-    { label: 'Till files are picked up from /tills/in once their size is stable', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/tills/in', timeBetweenSizeCheck: { gte: 1 } } } },
+    { label: 'The flow starts with SFTP On New or Updated File on /tills/in, with Size check wait above 0', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/tills/in', timeBetweenSizeCheck: { gte: 1 } } } },
     {
-      label: 'Nothing in the flow sorts, groups or counts the whole file',
+      label: 'Use a Batch Job, with no orderBy, groupBy, distinctBy or sizeOf(payload) over the whole file',
       rule: {
         type: 'all',
         rules: [
@@ -27,8 +27,8 @@ export default {
         ],
       },
     },
-    { label: 'A Batch Aggregator bulk inserts into dbo.till_txn_staging', rule: { type: 'inside', component: 'db-bulk-insert', within: 'batch-aggregator', where: { sql: 'till_txn_staging' } } },
-    { label: 'The file is moved to /tills/done after the job is started', rule: { type: 'before', first: 'batch-job', then: 'sftp-move', thenWhere: { targetPath: '/tills/done' }, outside: true } },
+    { label: 'In a Batch Aggregator, a Database Bulk Insert loads till_txn_staging', rule: { type: 'inside', component: 'db-bulk-insert', within: 'batch-aggregator', where: { sql: 'till_txn_staging' } } },
+    { label: 'After the Batch Job, on the main path, an SFTP Move sends the file to /tills/done', rule: { type: 'before', first: 'batch-job', then: 'sftp-move', thenWhere: { targetPath: '/tills/done' }, outside: true } },
   ],
   simulation: {
     systems: { files: { [file]: csv }, db: { tables } },

@@ -17,10 +17,10 @@ export default {
   tags: ['myproject', 'sql-server', 'rowversion', 'delta', 'watermark', 'ftp', 'master-data'],
   estMinutes: 20,
   flowChecks: [
-    { label: 'The last rowversion sent is read from dbo.sync_state', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['sync_state', 'last_rv'] } } } },
-    { label: 'Stores changed since then are selected by rv', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['dbo.stores', 'rv >', ':lastRv'] } } } },
-    { label: 'The changes are written to /inbound/locations only when there are some', rule: { type: 'inside', component: 'ftp-write', within: 'choice', where: { path: '/inbound/locations/' } } },
-    { label: 'The new rowversion is stored after the file is written', rule: { type: 'before', first: 'ftp-write', then: 'db-update', thenWhere: { sql: 'sync_state' } } },
+    { label: 'A Database Select reads last_rv from sync_state', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['sync_state', 'last_rv'] } } } },
+    { label: 'A Database Select reads dbo.stores where rv > :lastRv (use that parameter name)', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['dbo.stores', 'rv >', ':lastRv'] } } } },
+    { label: 'Inside a Choice, an FTP Write puts the changes under /inbound/locations/', rule: { type: 'inside', component: 'ftp-write', within: 'choice', where: { path: '/inbound/locations/' } } },
+    { label: 'After the FTP Write, a Database Update stores the new value in sync_state', rule: { type: 'before', first: 'ftp-write', then: 'db-update', thenWhere: { sql: 'sync_state' } } },
   ],
   simulation: {
     systems: { db: { tables } },

@@ -13,17 +13,17 @@ export default {
   tags: ['myproject', 'oracle', 'skip-locked', 'work-table', 'outbox', 'transaction', 'scheduler', 'cluster'],
   estMinutes: 45,
   flowChecks: [
-    { label: 'A Scheduler polls the work table', rule: { type: 'source', component: 'scheduler' } },
+    { label: 'The flow starts with a Scheduler', rule: { type: 'source', component: 'scheduler' } },
     {
-      label: 'READY rows are read with FOR UPDATE SKIP LOCKED inside a transaction',
+      label: 'Inside a Try with Transactional action ALWAYS_BEGIN, a Database Select reads READY rows of price_outbox FOR UPDATE SKIP LOCKED',
       rule: { type: 'inside', component: 'db-select', within: 'try', withinWhere: { transactionalAction: 'ALWAYS_BEGIN' }, where: { sql: { all: ['price_outbox', 'READY', 'FOR UPDATE SKIP LOCKED'] } } },
     },
     {
-      label: 'The rows are marked SENDING in the same transaction',
+      label: 'Inside that Try, a Database Update or Bulk Update marks the rows SENDING',
       rule: { type: 'inside', component: ['db-bulk-update', 'db-update'], within: 'try', withinWhere: { transactionalAction: 'ALWAYS_BEGIN' }, where: { sql: 'SENDING' } },
     },
     {
-      label: 'The store calls are made after the claim commits, never inside the transaction',
+      label: 'Use an HTTP Request for the store calls, outside the transaction Try',
       rule: {
         type: 'all',
         rules: [
@@ -32,7 +32,7 @@ export default {
         ],
       },
     },
-    { label: 'A failed call puts the row back to READY and counts the attempt', rule: { type: 'inside', component: 'db-update', within: 'on-error-continue', where: { sql: { all: ['READY', 'attempts + 1'] } } } },
+    { label: 'An On Error Continue holds a Database Update setting READY and attempts + 1', rule: { type: 'inside', component: 'db-update', within: 'on-error-continue', where: { sql: { all: ['READY', 'attempts + 1'] } } } },
   ],
   simulation: {
     systems: { db: { tables: tables(normal) }, http: storeApi(false) },

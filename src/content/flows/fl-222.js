@@ -32,11 +32,11 @@ export default {
   tags: ['myproject', 'sql-server', 'restart', 'job-log', 'health-check', 'merge', 'email'],
   estMinutes: 50,
   flowChecks: [
-    { label: 'A health check query runs before any job is looked at', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'SELECT 1' }, then: 'db-select', thenWhere: { sql: 'job_log' } } },
-    { label: 'Only FAILED jobs with fewer than 3 attempts are picked', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['job_log', 'FAILED', 'attempts < 3'] } } } },
-    { label: 'Each job is retried on its own in a For Each with a Try', rule: { type: 'inside', component: 'db-stored-procedure', within: 'try', where: { sql: 'usp_merge_replenishment' } } },
-    { label: 'A retry that fails adds one to attempts and the loop goes on', rule: { type: 'inside', component: 'db-update', within: 'on-error-continue', where: { sql: 'attempts = attempts + 1' } } },
-    { label: 'The third failure marks the job ABANDONED and emails support', rule: { type: 'all', rules: [{ type: 'inside', component: 'db-update', within: 'choice', where: { sql: 'ABANDONED' } }, { type: 'inside', component: 'email-send', within: 'choice' }] } },
+    { label: 'A Database Select running SELECT 1 (health check) comes before the Database Select on job_log', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'SELECT 1' }, then: 'db-select', thenWhere: { sql: 'job_log' } } },
+    { label: 'A Database Select on job_log picks FAILED rows with attempts < 3', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['job_log', 'FAILED', 'attempts < 3'] } } } },
+    { label: 'The call to usp_merge_replenishment sits inside a Try', rule: { type: 'inside', component: 'db-stored-procedure', within: 'try', where: { sql: 'usp_merge_replenishment' } } },
+    { label: 'An On Error Continue holds a Database Update with attempts = attempts + 1', rule: { type: 'inside', component: 'db-update', within: 'on-error-continue', where: { sql: 'attempts = attempts + 1' } } },
+    { label: 'Inside a Choice: a Database Update setting ABANDONED, and an Email Send', rule: { type: 'all', rules: [{ type: 'inside', component: 'db-update', within: 'choice', where: { sql: 'ABANDONED' } }, { type: 'inside', component: 'email-send', within: 'choice' }] } },
   ],
   simulation: {
     systems: { db: { tables: base, procedures } },

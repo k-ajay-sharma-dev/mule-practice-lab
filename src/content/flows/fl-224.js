@@ -12,10 +12,10 @@ export default {
   tags: ['myproject', 'oracle', 'sequence', 'http', 'database', 'keys'],
   estMinutes: 20,
   flowChecks: [
-    { label: 'Returns are accepted on POST /store-returns', rule: { type: 'source', component: 'http-listener', where: { path: '/store-returns', allowedMethods: 'POST' } } },
-    { label: 'The return ID comes from RETURN_SEQ.NEXTVAL', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['RETURN_SEQ', 'NEXTVAL'] } } } },
-    { label: 'The ID is taken before the return is inserted', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'NEXTVAL' }, then: 'db-insert', thenWhere: { sql: 'store_returns' } } },
-    { label: 'A quantity that is not above zero gets 400', rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '400' } } },
+    { label: 'The flow starts with an HTTP Listener on path /store-returns, allowed method POST', rule: { type: 'source', component: 'http-listener', where: { path: '/store-returns', allowedMethods: 'POST' } } },
+    { label: 'A Database Select takes the ID from RETURN_SEQ.NEXTVAL', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['RETURN_SEQ', 'NEXTVAL'] } } } },
+    { label: 'The NEXTVAL select comes before the Database Insert into store_returns', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'NEXTVAL' }, then: 'db-insert', thenWhere: { sql: 'store_returns' } } },
+    { label: 'Inside a Choice, a Set Variable named httpStatus is set to 400 for a quantity not above zero', rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '400' } } },
   ],
   simulation: {
     systems: { db: db() },

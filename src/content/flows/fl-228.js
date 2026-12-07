@@ -19,9 +19,9 @@ export default {
   tags: ['myproject', 'oracle', 'stored-procedure', 'ref-cursor', 'http', 'out-parameters'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'The API answers GET /stores/{storeId}/open-orders', rule: { type: 'source', component: 'http-listener', where: { path: '/stores/{storeId}/open-orders', allowedMethods: 'GET' } } },
+    { label: 'The flow starts with an HTTP Listener on /stores/{storeId}/open-orders, allowed method GET', rule: { type: 'source', component: 'http-listener', where: { path: '/stores/{storeId}/open-orders', allowedMethods: 'GET' } } },
     {
-      label: 'The orders come from ORDERS_PKG.GET_OPEN_ORDERS, with the store ID as a bound parameter',
+      label: 'A Database Stored Procedure calls ORDERS_PKG.GET_OPEN_ORDERS with the bound parameter :p_store_id (no ++ and no Database Select)',
       rule: {
         type: 'all',
         rules: [
@@ -30,7 +30,7 @@ export default {
         ],
       },
     },
-    { label: 'A NO_SUCH_STORE status gets 404', rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '404' } } },
+    { label: 'Inside a Choice, a Set Variable named httpStatus is set to 404 for NO_SUCH_STORE', rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '404' } } },
   ],
   simulation: {
     systems: { db: { tables: {}, procedures } },

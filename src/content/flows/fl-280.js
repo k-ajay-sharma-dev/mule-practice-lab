@@ -20,9 +20,9 @@ export default {
   tags: ['myproject', 'ftp', 'csv', 'empty-file', 'control-file', 'sql-server', 'planning'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'The active regions are read before the loop', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'region' }, then: 'foreach' } },
-    { label: 'Each region\'s file is written as .tmp and renamed inside the For Each', rule: { type: 'all', rules: [{ type: 'inside', component: 'ftp-write', within: 'foreach', where: { path: '.tmp' } }, { type: 'inside', component: 'ftp-rename', within: 'foreach' }] } },
-    { label: 'The control file is written after every region file', rule: { type: 'before', first: 'ftp-rename', then: 'ftp-write', thenWhere: { path: '.ctl' }, outside: true } },
+    { label: 'A Database Select on the region table comes before the For Each', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'region' }, then: 'foreach' } },
+    { label: 'Inside the For Each: an FTP Write with .tmp in the path, and an FTP Rename', rule: { type: 'all', rules: [{ type: 'inside', component: 'ftp-write', within: 'foreach', where: { path: '.tmp' } }, { type: 'inside', component: 'ftp-rename', within: 'foreach' }] } },
+    { label: 'After the renames, outside the For Each, an FTP Write creates the .ctl control file', rule: { type: 'before', first: 'ftp-rename', then: 'ftp-write', thenWhere: { path: '.ctl' }, outside: true } },
   ],
   simulation: {
     systems: { db: { tables } },

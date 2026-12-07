@@ -15,10 +15,10 @@ export default {
   tags: ['myproject', 'queues', 'jms', 'ordering', 'versioning', 'oracle', 'idempotency'],
   estMinutes: 40,
   flowChecks: [
-    { label: 'Price events arrive on the JMS queue item.price.events', rule: { type: 'source', component: 'jms-listener', where: { destination: 'item.price.events' } } },
-    { label: 'The update of item_price looks at the version', rule: { type: 'exists', component: 'db-update', where: { sql: { all: ['item_price', 'version'] } } } },
-    { label: 'A late or repeated event is recorded in price_skipped', rule: { type: 'exists', component: 'db-insert', where: { sql: 'price_skipped' } } },
-    { label: 'Applied prices are published to store.price.changes', rule: { type: 'exists', component: 'jms-publish', where: { destination: 'store.price.changes' } } },
+    { label: 'The flow starts with JMS On New Message on item.price.events', rule: { type: 'source', component: 'jms-listener', where: { destination: 'item.price.events' } } },
+    { label: 'The Database Update on item_price checks the version in its SQL', rule: { type: 'exists', component: 'db-update', where: { sql: { all: ['item_price', 'version'] } } } },
+    { label: 'A Database Insert records late or repeated events in price_skipped', rule: { type: 'exists', component: 'db-insert', where: { sql: 'price_skipped' } } },
+    { label: 'A JMS Publish sends applied prices to store.price.changes', rule: { type: 'exists', component: 'jms-publish', where: { destination: 'store.price.changes' } } },
   ],
   simulation: {
     systems: { db: { tables: tablesWith([priceAt(3, 54.0)]) } },

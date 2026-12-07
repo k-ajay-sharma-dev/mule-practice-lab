@@ -15,12 +15,12 @@ export default {
   tags: ['myproject', 'sftp', 'trailer', 'record-count', 'ack-file', 'validation', 'banking'],
   estMinutes: 40,
   flowChecks: [
-    { label: 'Bureau files are picked up from /bureau/in', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/bureau/in' } } },
-    { label: 'The detail lines are counted against the trailer before any load', rule: { type: 'all', rules: [{ type: 'exists', component: 'transform', where: { script: { all: ['TRL', 'DTL'] } } }, { type: 'before', first: 'transform', then: 'choice' }] } },
-    { label: 'A whole file is loaded into dd_instructions', rule: { type: 'inside', component: 'db-bulk-insert', within: 'choice', where: { sql: 'dd_instructions' } } },
-    { label: 'An ACK file is written to /bureau/ack for both outcomes', rule: { type: 'all', rules: [{ type: 'inside', component: 'sftp-write', within: 'choice', where: { path: '/bureau/ack/' } }, { type: 'inside', component: 'sftp-write', within: 'choice', inSlot: 'otherwise', where: { path: '/bureau/ack/' } }] } },
-    { label: 'A rejected file is moved to /bureau/error and nothing is loaded', rule: { type: 'inside', component: 'sftp-move', within: 'choice', inSlot: 'otherwise', where: { targetPath: '/bureau/error' } } },
-    { label: 'An accepted file is moved to /bureau/done after the load', rule: { type: 'before', first: 'db-bulk-insert', then: 'sftp-move', thenWhere: { targetPath: '/bureau/done' } } },
+    { label: 'The flow starts with SFTP On New or Updated File on Directory /bureau/in', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/bureau/in' } } },
+    { label: 'Before the Choice, a Transform Message script reads the TRL and DTL lines to check the count', rule: { type: 'all', rules: [{ type: 'exists', component: 'transform', where: { script: { all: ['TRL', 'DTL'] } } }, { type: 'before', first: 'transform', then: 'choice' }] } },
+    { label: 'Inside the Choice, a Database Bulk Insert loads dd_instructions', rule: { type: 'inside', component: 'db-bulk-insert', within: 'choice', where: { sql: 'dd_instructions' } } },
+    { label: 'An SFTP Write to a path under /bureau/ack/ sits in a Choice route, and another in its default branch', rule: { type: 'all', rules: [{ type: 'inside', component: 'sftp-write', within: 'choice', where: { path: '/bureau/ack/' } }, { type: 'inside', component: 'sftp-write', within: 'choice', inSlot: 'otherwise', where: { path: '/bureau/ack/' } }] } },
+    { label: 'In the Choice default branch, an SFTP Move sends the rejected file to /bureau/error', rule: { type: 'inside', component: 'sftp-move', within: 'choice', inSlot: 'otherwise', where: { targetPath: '/bureau/error' } } },
+    { label: 'After the Database Bulk Insert, an SFTP Move sends the file to /bureau/done', rule: { type: 'before', first: 'db-bulk-insert', then: 'sftp-move', thenWhere: { targetPath: '/bureau/done' } } },
   ],
   simulation: {
     systems: { files: { [file]: good }, db: { tables } },

@@ -25,9 +25,9 @@ export default {
   tags: ['myproject', 'sql-server', 'deadlock', 'retry', 'until-successful', 'jms', 'reject-table'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'Adjustments are received from the stock.adjustments queue', rule: { type: 'source', component: 'jms-listener', where: { destination: 'stock.adjustments' } } },
-    { label: 'The procedure call is retried by Until Successful, a few seconds apart', rule: { type: 'inside', component: 'db-stored-procedure', within: 'until-successful', withinWhere: { maxRetries: { gte: 2 }, millisBetweenRetries: { gte: 1000, lte: 30000 } } } },
-    { label: 'Only an error that is not a deadlock writes a reject row and stops retrying', rule: { type: 'inside', component: 'db-insert', within: 'on-error-continue', withinWhere: { when: 'deadlock' }, where: { sql: 'stock_adjustment_rejects' } } },
+    { label: 'The flow starts with JMS On New Message on stock.adjustments', rule: { type: 'source', component: 'jms-listener', where: { destination: 'stock.adjustments' } } },
+    { label: 'The Database Stored Procedure sits in an Until Successful with Max retries 2 or more and 1000 to 30000 ms between retries', rule: { type: 'inside', component: 'db-stored-procedure', within: 'until-successful', withinWhere: { maxRetries: { gte: 2 }, millisBetweenRetries: { gte: 1000, lte: 30000 } } } },
+    { label: 'An On Error Continue whose When mentions "deadlock" holds a Database Insert into stock_adjustment_rejects', rule: { type: 'inside', component: 'db-insert', within: 'on-error-continue', withinWhere: { when: 'deadlock' }, where: { sql: 'stock_adjustment_rejects' } } },
   ],
   simulation: {
     systems: { db: { tables, procedures } },

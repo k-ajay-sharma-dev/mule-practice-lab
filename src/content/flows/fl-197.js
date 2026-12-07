@@ -19,10 +19,10 @@ export default {
   tags: ['myproject', 'sftp', 'plans', 'validation', 'transaction', 'response-file', 'erp', 'planning'],
   estMinutes: 55,
   flowChecks: [
-    { label: 'PO plan files are picked up from /outbound/po once their size is stable', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/outbound/po', timeBetweenSizeCheck: { gte: 1 } } } },
-    { label: 'Active suppliers are read to check each line', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['suppliers', 'active'] } } } },
+    { label: 'The flow starts with SFTP On New or Updated File on /outbound/po, with Size check wait above 0', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/outbound/po', timeBetweenSizeCheck: { gte: 1 } } } },
+    { label: 'A Database Select reads suppliers, with "active" in its SQL', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['suppliers', 'active'] } } } },
     {
-      label: 'Good lines and the file record are written in one transaction',
+      label: 'Inside a Try with Transactional action ALWAYS_BEGIN: a Database Bulk Insert into po_staging and a Database Insert into po_files',
       rule: {
         type: 'all',
         rules: [
@@ -31,9 +31,9 @@ export default {
         ],
       },
     },
-    { label: 'An empty list of good lines is not bulk inserted', rule: { type: 'inside', component: 'db-bulk-insert', within: 'choice' } },
-    { label: 'The response file goes to /inbound/po_response after the commit', rule: { type: 'before', first: 'try', then: 'sftp-write', thenWhere: { path: '/inbound/po_response/' } } },
-    { label: 'The plan file is archived after the response is written', rule: { type: 'before', first: 'sftp-write', then: 'sftp-move', thenWhere: { targetPath: '/outbound/po/archive' } } },
+    { label: 'The Database Bulk Insert sits inside a Choice, so an empty list is not inserted', rule: { type: 'inside', component: 'db-bulk-insert', within: 'choice' } },
+    { label: 'After the Try, an SFTP Write puts the response under /inbound/po_response/', rule: { type: 'before', first: 'try', then: 'sftp-write', thenWhere: { path: '/inbound/po_response/' } } },
+    { label: 'After the SFTP Write, an SFTP Move sends the plan file to /outbound/po/archive', rule: { type: 'before', first: 'sftp-write', then: 'sftp-move', thenWhere: { targetPath: '/outbound/po/archive' } } },
   ],
   simulation: {
     systems: { files: { [file]: mixed }, db: { tables } },

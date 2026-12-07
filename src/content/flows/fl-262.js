@@ -20,10 +20,10 @@ export default {
   tags: ['myproject', 'large-files', 'split-files', 'control-file', 'ftp', 'streaming', 'planning'],
   estMinutes: 35,
   flowChecks: [
-    { label: 'The history is read with a fetch size, so rows stream from SQL Server', rule: { type: 'exists', component: 'db-select', where: { sql: 'sales_history', fetchSize: { gte: 1 } } } },
-    { label: 'A For Each takes the rows in batches of at least 100,000, one part file each', rule: { type: 'exists', component: 'foreach', where: { batchSize: { gte: 100000 } } } },
-    { label: 'Each part is written as .tmp and renamed, inside the For Each', rule: { type: 'all', rules: [{ type: 'inside', component: 'ftp-write', within: 'foreach', where: { path: '.tmp' } }, { type: 'inside', component: 'ftp-rename', within: 'foreach' }] } },
-    { label: 'The control file is written after every part is renamed', rule: { type: 'before', first: 'ftp-rename', then: 'ftp-write', thenWhere: { path: '.ctl' }, outside: true } },
+    { label: 'A Database Select on sales_history has a Fetch size, so rows stream', rule: { type: 'exists', component: 'db-select', where: { sql: 'sales_history', fetchSize: { gte: 1 } } } },
+    { label: 'A For Each with Batch size 100000 or more makes one part per batch', rule: { type: 'exists', component: 'foreach', where: { batchSize: { gte: 100000 } } } },
+    { label: 'Inside the For Each: an FTP Write with .tmp in the path, and an FTP Rename', rule: { type: 'all', rules: [{ type: 'inside', component: 'ftp-write', within: 'foreach', where: { path: '.tmp' } }, { type: 'inside', component: 'ftp-rename', within: 'foreach' }] } },
+    { label: 'After the renames, outside the For Each, an FTP Write creates the .ctl control file', rule: { type: 'before', first: 'ftp-rename', then: 'ftp-write', thenWhere: { path: '.ctl' }, outside: true } },
   ],
   simulation: {
     systems: { db: { tables } },
