@@ -58,13 +58,15 @@ export function Spot({ ownerKey, index, last = false, first = false, mid = false
 const isBox = (n) => !!n && !['processor', 'source'].includes(COMPONENTS[n.type]?.kind)
 
 // A component and the spot before it. A drop anywhere on the cell goes before the component (left half) or after it (right
-// half), so the learner does not have to hit the small spot between two components.
-function Cell({ ownerKey, index, mid, children }) {
+// half), so the learner does not have to hit the small spot between two components. In a stacked list (error handlers)
+// the halves are the upper and the lower one.
+function Cell({ ownerKey, index, mid, vertical, children }) {
   const c = useContext(CanvasCtx)
   const [side, setSide] = useState(null)
   const half = (e) => {
     const r = e.currentTarget.getBoundingClientRect()
-    return e.clientX > r.left + r.width / 2 ? 'after' : 'before'
+    const after = vertical ? e.clientY > r.top + r.height / 2 : e.clientX > r.left + r.width / 2
+    return after ? 'after' : 'before'
   }
   return (
     <span
@@ -91,12 +93,12 @@ function Cell({ ownerKey, index, mid, children }) {
   )
 }
 
-// A row of steps with a drop spot before, between and after them.
-export function Steps({ ownerKey, list, flow, empty = 'Drop components here' }) {
+// A row of steps with a drop spot before, between and after them. Error handlers are stacked, as in Studio.
+export function Steps({ ownerKey, list, flow, empty = 'Process', vertical = false }) {
   const c = useContext(CanvasCtx)
   const items = list ?? []
   return (
-    <div className="st-cv-steps">
+    <div className={`st-cv-steps${vertical ? ' st-vertical' : ''}`}>
       {items.length === 0 && (
         <>
           <Spot ownerKey={ownerKey} index={0} first last />
@@ -107,19 +109,19 @@ export function Steps({ ownerKey, list, flow, empty = 'Drop components here' }) 
               e.stopPropagation()
               c.quickAdd(e, ownerKey, 0)
             }}
-            title="Click to choose a component"
+            title="Drag a component here, or click to choose one"
           >
-            {empty} <span aria-hidden="true">+</span>
+            {empty} <span className="st-cv-hint-plus" aria-hidden="true">+</span>
           </button>
         </>
       )}
       {items.map((n, i) => (
-        <Cell key={n.id} ownerKey={ownerKey} index={i} mid={isBox(n) || isBox(items[i - 1])}>
-          <Spot ownerKey={ownerKey} index={i} first={i === 0} mid={isBox(n) || isBox(items[i - 1])} />
+        <Cell key={n.id} ownerKey={ownerKey} index={i} vertical={vertical} mid={!vertical && (isBox(n) || isBox(items[i - 1]))}>
+          <Spot ownerKey={ownerKey} index={i} first={i === 0} mid={!vertical && (isBox(n) || isBox(items[i - 1]))} />
           <Node node={n} flow={flow} />
         </Cell>
       ))}
-      {items.length > 0 && <Spot ownerKey={ownerKey} index={items.length} last mid={isBox(items[items.length - 1])} />}
+      {items.length > 0 && <Spot ownerKey={ownerKey} index={items.length} last mid={!vertical && isBox(items[items.length - 1])} />}
     </div>
   )
 }
@@ -226,7 +228,7 @@ function Router({ node, flow, children }) {
 }
 
 const routeTitle = (node, route, i) => {
-  if (node.type === 'batch-job') return `Batch Step: ${route.config?.name || i + 1}`
+  if (node.type === 'batch-job') return route.config?.name || `Batch Step ${i + 1}`
   if (node.type === 'choice') return `When: ${String(route.config?.expression ?? '').replace(/^#\[|\]$/g, '')}`
   return `Route ${i + 1}`
 }
@@ -259,8 +261,10 @@ function Box({ node, flow, title, sub, children }) {
       <div className="st-cv-box-title">
         <Tri open={!shut} onClick={() => setShut(!shut)} label={shut ? 'Expand' : 'Collapse'} />
         {c.breakpoints?.[node.id] && <span className="st-cv-bp st-inline" title="Breakpoint" />}
-        <span>{title}</span>
-        {sub && <span className="st-cv-box-sub">{sub}</span>}
+        <span>
+          {title}
+          {sub && <span className="st-cv-box-sub">{sub}</span>}
+        </span>
       </div>
       {current && <span className="st-cv-arrow" />}
       {!shut && children}
@@ -273,11 +277,10 @@ export function Node({ node, flow }) {
   const def = COMPONENTS[node.type]
   if (!def) return null
   if (def.kind === 'router') {
-    // a Batch Job keeps its titled box, with its steps and On Complete inside
-    const Frame = node.type === 'batch-job' ? Box : Router
-    return (
-      <Frame node={node} flow={flow} title={labelOf(node)}>
-        {node.type === 'batch-job' && <div className="st-cv-route-title">Process Records</div>}
+    // a Batch Job keeps its titled box: its steps side by side under Process Records, then On Complete
+    const batch = node.type === 'batch-job'
+    const Frame = batch ? Box : Router
+    const routes = (
         <div className="st-cv-routes">
           {node.routes?.map((r, i) => (
             <div
@@ -289,7 +292,7 @@ export function Node({ node, flow }) {
               }}
             >
               <div className="st-cv-route-title" title={routeTitle(node, r, i)}>{routeTitle(node, r, i)}</div>
-              <Steps ownerKey={`${r.id}:steps`} list={r.steps} flow={flow} />
+              <Steps ownerKey={`${r.id}:steps`} list={r.steps} flow={flow} empty={batch ? 'Processors' : 'Process'} />
             </div>
           ))}
           {node.otherwise && (
@@ -299,18 +302,32 @@ export function Node({ node, flow }) {
             </div>
           )}
         </div>
-        {node.onComplete && (
-          <div className="st-cv-route">
-            <div className="st-cv-route-title">On Complete</div>
-            <Steps ownerKey={`${node.id}:onComplete`} list={node.onComplete} flow={flow} />
+    )
+    return (
+      <Frame node={node} flow={flow} title={labelOf(node)}>
+        {batch ? (
+          <div className="st-cv-batch">
+            <div className="st-cv-phase">
+              <div className="st-cv-phase-title">Process Records</div>
+              {routes}
+            </div>
+            {node.onComplete && (
+              <div className="st-cv-phase st-complete">
+                <div className="st-cv-phase-title">On Complete</div>
+                <Steps ownerKey={`${node.id}:onComplete`} list={node.onComplete} flow={flow} />
+              </div>
+            )}
           </div>
+        ) : (
+          routes
         )}
       </Frame>
     )
   }
   if (def.kind === 'scope' || def.kind === 'handler') {
+    const type = def.kind === 'handler' ? node.config?.type : ''
     return (
-      <Box node={node} flow={flow} title={labelOf(node)} sub={def.kind === 'handler' ? node.config?.type || 'ANY' : ''}>
+      <Box node={node} flow={flow} title={labelOf(node)} sub={type && type !== 'ANY' ? `type: ${type}` : ''}>
         <Steps ownerKey={`${node.id}:steps`} list={node.steps} flow={flow} />
         {node.onComplete && (
           <div className="st-cv-route">
@@ -318,16 +335,31 @@ export function Node({ node, flow }) {
             <Steps ownerKey={`${node.id}:onComplete`} list={node.onComplete} flow={flow} />
           </div>
         )}
-        {node.errorHandlers && node.errorHandlers.length > 0 && (
-          <div className="st-cv-route">
-            <div className="st-cv-route-title">Error handling</div>
-            <Steps ownerKey={`${node.id}:errorHandlers`} list={node.errorHandlers} flow={flow} />
-          </div>
-        )}
+        {node.errorHandlers && <ScopeErrors node={node} flow={flow} />}
       </Box>
     )
   }
   return <Tile node={node} flow={flow} />
+}
+
+const NO_HANDLER = 'Drop On Error Continue or On Error Propagate here'
+
+// the Error handling part of a Try scope: closed while it is empty
+function ScopeErrors({ node, flow }) {
+  const count = node.errorHandlers.length
+  const [open, setOpen] = useState(count > 0)
+  useEffect(() => {
+    if (count) setOpen(true)
+  }, [count])
+  return (
+    <div className="st-cv-errors" onClick={(e) => e.stopPropagation()}>
+      <div className="st-cv-errors-head">
+        <Tri open={open} onClick={() => setOpen(!open)} label="Toggle error handling" />
+        <span onClick={() => setOpen(!open)}>Error handling</span>
+      </div>
+      {open && <Steps ownerKey={`${node.id}:errorHandlers`} list={node.errorHandlers} flow={flow} empty={NO_HANDLER} vertical />}
+    </div>
+  )
 }
 
 function FlowName({ flow }) {
@@ -393,7 +425,7 @@ export function FlowBox({ flow }) {
   const c = useContext(CanvasCtx)
   const isFlow = flow.kind === 'flow'
   const isErrorHandler = flow.kind === 'error-handler'
-  const [errOpen, setErrOpen] = useState(isErrorHandler || !!flow.errorHandlers?.length)
+  const [errOpen, setErrOpen] = useState(!!flow.errorHandlers?.length)
   // a drop anywhere on the flow that no spot or component took goes to the end of the flow
   const [over, setOver] = useState(false)
   const [open, setOpen] = useState(true)
@@ -430,10 +462,9 @@ export function FlowBox({ flow }) {
       }}
       onContextMenu={(e) => c.menu(e, null, flow)}
     >
-      <header className="st-cv-flow-head">
+      <header className="st-cv-flow-head" title={isErrorHandler ? 'Error Handler' : isFlow ? 'Flow' : 'Sub Flow'}>
         <Tri open={open} onClick={() => setOpen(!open)} label={open ? 'Collapse flow' : 'Expand flow'} />
         <FlowName flow={flow} />
-        {isErrorHandler ? <span className="st-cv-tag">Error Handler</span> : !isFlow && <span className="st-cv-tag">Sub Flow</span>}
         {!open && <span className="st-cv-tag">{isErrorHandler ? `${handlers.length} handlers` : `${flow.steps?.length ?? 0} components`}</span>}
       </header>
       {open && (
@@ -461,7 +492,8 @@ export function FlowBox({ flow }) {
               )}
             </div>
           )}
-          {(isFlow || isErrorHandler) && (
+          {isErrorHandler && <Steps ownerKey={`${flow.id}:errorHandlers`} list={handlers} flow={flow} empty={NO_HANDLER} vertical />}
+          {isFlow && (
             <div className="st-cv-errors">
               <div className="st-cv-errors-head">
                 <Tri open={errOpen} onClick={() => setErrOpen(!errOpen)} label="Toggle error handling" />
@@ -470,12 +502,7 @@ export function FlowBox({ flow }) {
                 {!handlers.length && flow.handlerRef && <span className="st-cv-tag">uses {flow.handlerRef}</span>}
               </div>
               {errOpen && (
-                <Steps
-                  ownerKey={`${flow.id}:errorHandlers`}
-                  list={handlers}
-                  flow={flow}
-                  empty="Drop On Error Continue or On Error Propagate here"
-                />
+                <Steps ownerKey={`${flow.id}:errorHandlers`} list={handlers} flow={flow} empty={NO_HANDLER} vertical />
               )}
             </div>
           )}
@@ -510,7 +537,7 @@ function SourceDrop({ flow }) {
         c.drop(e, `${flow.id}:source`, 0)
       }}
     >
-      <span className="st-cv-ph" />
+      <span className="st-cv-ph">Source</span>
     </div>
   )
 }

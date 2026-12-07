@@ -112,271 +112,307 @@ const GLYPHS = {
   ),
 }
 
-// ---------- Mule Core glyphs: flat white line art, as on the Studio canvas and palette ----------
-// `small` is the palette size, where a reduced version of the detailed glyphs is drawn.
-const C = (d, extra) => P(d, { strokeWidth: 1.6, ...extra })
-const dot = (cx, cy, r = 1.7) => <circle cx={cx} cy={cy} r={r} fill="#fff" stroke="none" />
+// ---------- Mule Core glyphs: flat white art, as Studio draws it on the canvas and in the palette ----------
+// Drawn in the 24 x 24 box of the circle. `small` is the palette size, where Studio draws a simpler picture of some.
+const C = (d, extra) => P(d, { strokeWidth: 1.2, strokeLinecap: 'butt', strokeLinejoin: 'miter', ...extra })
+const PALE = { opacity: 0.55 }
+const dot = (cx, cy, r = 1.4) => <circle key={`${cx} ${cy}`} cx={cx} cy={cy} r={r} fill="#fff" stroke="none" />
+const solid = (d, extra) => <path d={d} fill="#fff" stroke="none" {...extra} />
 const word = (text, y, fontSize) => (
   <text x="12" y={y} textAnchor="middle" fontSize={fontSize} fontWeight="600" fontFamily="Segoe UI, Arial, sans-serif" fill="#fff" stroke="none">
     {text}
   </text>
 )
-const frame = <rect x="5.500" y="6" width="13" height="12" rx="0.8" {...S} strokeWidth="1.600" />
-const dwMark = C('M4.500 9l4.500 7 5.500-8H11l-2 3-1.500-2zM12.500 14.500l2 1.500 5-7h-3z', { strokeWidth: 1.3 })
-const clockHands = C('M12 8.500v4h3.500', { strokeWidth: 1.8 })
-const dottedRing = <circle cx="12" cy="12" r="7.500" {...S} strokeWidth="1.500" strokeDasharray="0.1 3.1" />
-const tray = C('M5 12.500V19h14v-6.500')
-const outFrame = C('M12 6H6v12h12v-5')
-const outArrow = C('M11 12.500h6.500V5M15 7.500L17.500 5 20 7.500')
-const varBlock = (mark) => (
+// drawings for which no picture of Studio was found keep their earlier, slightly smaller form
+const kept = (children) => <g transform="translate(1.2 1.2) scale(0.9)">{children}</g>
+
+// the three batch components share a frame with dotted sides
+const batchFrame = (
   <>
-    {mark}
-    {word('var', 18.500, 8.500)}
+    {C('M7.5 6.6h10v2.2M17.5 15.2v2.2h-10')}
+    {[
+      [6, 8.9],
+      [6, 11.4],
+      [6, 13.9],
+      [16.9, 10.2],
+      [16.9, 12.8],
+    ].map(([x, y]) => (
+      <rect key={`${x} ${y}`} x={x} y={y} width="1.2" height="1.2" fill="#fff" />
+    ))}
+  </>
+)
+const dottedRing = <circle cx="12" cy="12" r="6.4" fill="none" stroke="#fff" strokeWidth="1.1" strokeLinecap="round" strokeDasharray="0.1 2.5" />
+const ringArc = C('M12 5.6a6.4 6.4 0 0 1 6.4 6.4', { strokeWidth: 1.1 })
+// the picture of a module that has none of its own: a ring open on the right, with a plug in the middle
+const plug = (
+  <>
+    {C('M15.4 8.4A5 5 0 1 0 15.4 15.6', { strokeWidth: 1.4 })}
+    {C('M5 12h2', { strokeWidth: 1.5 })}
+    {C('M12 12h6', { strokeWidth: 1.6 })}
+    {dot(12, 12, 2)}
+  </>
+)
+const letterV = solid('M6.8 8.2h2.9l2.3 5 2.3-5h2.9L13.2 16.8h-2.4z')
+const openSquare = (d) => C(d, PALE)
+const outUp = (
+  <>
+    {openSquare('M12.5 7H7v10h10v-2.5')}
+    {C('M11 12.5h5V8')}
+    {solid('M16 5.2l2.8 3.4h-5.6z')}
   </>
 )
 
 const CORE_GLYPHS = {
   batchAggregator: () => (
     <>
-      {frame}
-      {C('M12 8.500v6m-2.500-2.500 2.500 2.500 2.500-2.500')}
+      {batchFrame}
+      {C('M12 8.8v4.4')}
+      {solid('M9.4 12.4h5.2L12 15.4z')}
     </>
   ),
   batchJob: () => (
     <>
-      {frame}
-      {C('M9 9.500v5M12 9.500v5M15 9.500v5')}
+      {batchFrame}
+      {C('M10.2 9v6M13.6 9v6', { strokeWidth: 1.4 })}
     </>
   ),
   batchStep: () => (
     <>
-      {frame}
-      {C('M9 13v1.500M12 11.200v3.300M15 9.500v5')}
+      {batchFrame}
+      {C('M10.2 9v6', { strokeWidth: 1.4 })}
+      {C('M13.6 9v6', { strokeWidth: 1.4, ...PALE })}
     </>
   ),
   businessEvent: () => (
     <>
       {dottedRing}
-      {clockHands}
+      {ringArc}
+      {C('M11 8.4v5h3.4')}
+      {solid('M14 11.5l2.6 1.9-2.6 1.9z')}
     </>
   ),
   scheduler: () => (
     <>
       {dottedRing}
-      {C('M12 4.500a7.500 7.500 0 0 1 7.500 7.500')}
-      {clockHands}
+      {ringArc}
+      {C('M11.4 8.6v4.6h3.6', { strokeWidth: 1.4 })}
     </>
   ),
-  transform: () => dwMark,
-  dynamicEvaluate: () => (
-    <>
-      {dwMark}
-      {C('M8 19h8')}
-    </>
-  ),
+  transform: () => transformGlyph,
   flowRef: ({ small }) => (
     <>
-      {C('M3.500 12H9m-2.500-2.500L9 12l-2.500 2.500')}
-      <rect x="11.500" y="5.500" width="8" height="13" {...S} strokeWidth="1.400" />
-      {small ? null : (
+      {solid(small ? 'M4.8 11h3V8.8L11.8 12l-4 3.2V13h-3z' : 'M4.8 11.2h2.6V9.4L10.4 12l-3 2.6v-1.8H4.8z')}
+      {small ? (
+        C('M13.4 6.8h4.8v10.4h-4.8z', { strokeWidth: 1.3, opacity: 0.85 })
+      ) : (
         <>
-          {C('M13.500 12H17M17 8.500h-2v7h2', { strokeWidth: 0.9 })}
-          {dot(13.500, 12, 1)}
-          {dot(17, 8.500, 1)}
-          {dot(17, 12, 1)}
-          {dot(17, 15.500, 1)}
+          {C('M11.8 6.6h7.4v10.8h-7.4z', { strokeWidth: 0.5, ...PALE })}
+          {C('M13.6 12h3.8M17.4 8.8h-2v6.4h2', { strokeWidth: 0.6 })}
+          {dot(13.6, 12, 0.9)}
+          {dot(17.4, 8.8, 0.9)}
+          {dot(17.4, 12, 0.9)}
+          {dot(17.4, 15.2, 0.9)}
         </>
       )}
     </>
   ),
-  logger: ({ small }) =>
+  logger: () => C('M7 8h10M7 12h7M7 16h10', { strokeWidth: 1.8 }),
+  parseTemplate: () => plug,
+  setPayload: ({ small }) =>
     small ? (
-      C('M7 8h10M7 12h7M7 16h10', { strokeWidth: 2 })
+      <>
+        {solid('M10.7 5.5h2.6v5.2h2.4L12 14.9l-3.7-4.2h2.4z')}
+        {C('M6.5 17.3h3.6M11.4 17.3h6.1', { strokeWidth: 1.4 })}
+      </>
     ) : (
       <>
-        {C('M5.500 6h6M13.500 6h5M5.500 8.500h3M10.500 8.500h8M5.500 17h8M15.500 17h3M5.500 19.500h4M11.500 19.500h7', { strokeLinecap: 'butt' })}
-        {word('LOG', 15, 6.500)}
+        {C('M10 8.4H6.8v9.4h10.4V8.4H14')}
+        {C('M12 4.8v4.4')}
+        {solid('M9.8 8.4h4.4L12 11z')}
+        {C('M8.6 12.6h2.2m.9 0h3.7M8.6 14.4h4.2m.9 0h1.7M8.6 16.2h1.6m.9 0h4.3', { strokeWidth: 0.9 })}
       </>
     ),
-  parseTemplate: () => (
-    <>
-      {C('M16.500 7.200a6.800 6.800 0 1 0 0 9.600', { strokeWidth: 2.4 })}
-      {C('M12 12h8', { strokeWidth: 2 })}
-      {dot(12, 12, 2.400)}
-    </>
-  ),
-  setPayload: () => (
-    <>
-      {C('M9 8H6v11h12V8h-3')}
-      {C('M12 4v6m-2.200-2.200L12 10l2.200-2.200', { strokeWidth: 1.8 })}
-      {C('M9 13h6M9 16h2M13 16h2', { strokeWidth: 1.3 })}
-    </>
-  ),
-  setVariable: () => varBlock(C('M12 4.500v6m-2.500-2.500 2.500 2.500 2.500-2.500', { strokeWidth: 2 })),
-  removeVariable: () => varBlock(C('M9.500 5l5 5M14.500 5l-5 5', { strokeWidth: 2 })),
+  setVariable: ({ small }) =>
+    small ? (
+      letterV
+    ) : (
+      <>
+        {C('M12 5v4.4', { strokeWidth: 1.4 })}
+        {solid('M9.4 8.6h5.2L12 11.6z')}
+        {word('var', 18, 7.6)}
+      </>
+    ),
+  // the palette of Studio shows the same V as for Set Variable; the large drawing is our own
+  removeVariable: ({ small }) =>
+    small ? (
+      letterV
+    ) : (
+      <>
+        {C('M9.8 5.4l4.4 4.4M14.2 5.4L9.8 9.8', { strokeWidth: 1.4 })}
+        {word('var', 18, 7.6)}
+      </>
+    ),
   errorHandler: () => (
     <>
-      {C('M9.500 6H6v3M14.500 6H18v3M9.500 18H6v-3M14.500 18H18v-3')}
-      {C('M12 8.500V13M12 15.800v.01', { strokeWidth: 2.2 })}
+      {openSquare('M7 8.4V6.6h10v1.8M7 15.6v1.8h10v-1.8')}
+      {solid('M10.9 8.4h2.2l-.3 5.2h-1.6zM10.9 14.6h2.2v1.6h-2.2z')}
     </>
   ),
   onErrorContinue: () => (
     <>
-      {C('M15 8.500V6H6v12h9v-2.500')}
-      {C('M10.500 12h9M17 9.500l2.500 2.500-2.500 2.500')}
+      {openSquare('M14.5 9V7H7v10h7.5v-2')}
+      {C('M11 12h5')}
+      {solid('M15.2 9.2L18.8 12l-3.6 2.8z')}
     </>
   ),
-  onErrorPropagate: () => (
-    <>
-      {outFrame}
-      {outArrow}
-    </>
-  ),
-  raiseError: () => (
-    <>
-      {outFrame}
-      {outArrow}
-      {dot(9.500, 15, 1.500)}
-    </>
-  ),
+  onErrorPropagate: () => outUp,
+  raiseError: () => outUp,
   choice: () => (
     <>
-      {C('M7 12h9M16 6.500c-4 0-5 2.500-5 5.500s1 5.500 5 5.500', { strokeWidth: 1.4 })}
-      {dot(6.500, 12, 2)}
-      {dot(17, 6.500)}
-      {dot(17, 12)}
-      {dot(17, 17.500)}
+      {C('M7.4 12l3.4-4.6h6M7.4 12l3.4 4.6h6', { strokeWidth: 0.9 })}
+      {C('M9.6 12h5', { strokeWidth: 0.9, strokeDasharray: '1.6 1' })}
+      {dot(7, 12, 1.7)}
+      {dot(17, 7.4)}
+      {dot(15.8, 12)}
+      {dot(17, 16.6)}
     </>
   ),
   scatterGather: () => (
     <>
-      {C('M6 12h12M6 12l6-6 6 6-6 6z', { strokeWidth: 1.4 })}
-      {dot(5.500, 12, 2)}
-      {dot(18.500, 12, 2)}
-      {dot(12, 6)}
-      {dot(12, 18)}
+      {C('M7.6 6v12', { strokeWidth: 0.9, strokeDasharray: '1.2 1.2' })}
+      {C('M7.6 12h9M10 7.4l7 4.6-7 4.6', { strokeWidth: 0.9 })}
+      {dot(7.6, 6, 1.3)}
+      {dot(7.6, 12, 1.9)}
+      {dot(7.6, 18, 1.3)}
+      {dot(17.2, 12, 1.9)}
     </>
   ),
   firstSuccessful: () => (
     <>
-      {C('M5 12h8M8 12l3-5.500h2M8 12l3 5.500h2', { strokeWidth: 1.4 })}
-      {C('M14.500 6.500l1.800 1.800 3.200-3.600', { strokeWidth: 1.8 })}
-      {dot(15, 12)}
-      {dot(15, 17.500)}
+      {C('M7 12l3-4.8h5M7 12l3 4.8h6', { strokeWidth: 1 })}
+      {C('M9.4 12h5', { strokeWidth: 1, strokeDasharray: '2 1', ...PALE })}
+      {C('M16 5.8l2.6 2.6m0-2.6L16 8.4M15.2 10.7l2.6 2.6m0-2.6l-2.6 2.6', { strokeWidth: 0.8, ...PALE })}
+      {dot(7, 12, 1.8)}
+      {dot(17, 16.8, 1.6)}
     </>
   ),
   roundRobin: () => (
     <>
-      {C('M5.500 10a7 7 0 0 1 12-2.500M18 4v4h-4M18.500 14a7 7 0 0 1-12 2.500M6 20v-4h4')}
-      {dot(12, 12, 2.400)}
+      {C('M7.6 12.4a3.4 3.4 0 1 0 1-2.6', { strokeWidth: 1 })}
+      {solid('M5.4 13.4l2.1-3 2.2 3z')}
+      {C('M11.6 6h4M15 12.4h4M11.6 18h4', { strokeWidth: 1.3 })}
+      {dot(11.8, 6, 1.5)}
+      {dot(15.4, 12.4, 1.5)}
+      {dot(11.8, 18, 1.5)}
     </>
   ),
   async: () => (
     <>
-      {C('M4.500 8h14M15.500 5l3 3-3 3')}
-      {C('M4.500 16h10', { strokeDasharray: '2 2.500' })}
-      {C('M15.500 13l3 3-3 3')}
+      <path d="M4.8 16.6h1.4m1.6 0H16M11.4 16.6V8H16" fill="none" stroke="#fff" strokeWidth="1.3" />
+      {solid('M15.4 5.4L18.8 8l-3.4 2.6zM15.4 14l3.4 2.6-3.4 2.6z')}
     </>
   ),
   cache: () => (
     <>
-      <ellipse cx="12" cy="7" rx="6" ry="2.200" {...S} strokeWidth="1.500" />
-      {C('M6 7v10c0 1.200 2.700 2.200 6 2.200s6-1 6-2.200V7')}
-      {C('M13 10.500L10 14h4l-3 3.500', { strokeWidth: 1.4 })}
+      {C('M6.4 6.4h11.2v11.2H6.4z')}
+      {C('M8.6 9.4h6.8M8.6 14.6h6.8')}
+      {C('M8.6 12h6.8', PALE)}
     </>
   ),
   forEach: () => (
     <>
-      {C('M17.500 9a6.500 6.500 0 1 0 1 3M18.500 5v4.500H14')}
-      {C('M9 10h6M9 12.500h6M9 15h4', { strokeWidth: 1.2 })}
+      {C('M12 6.6h5.4v10.8H6.6v-2.6')}
+      {C('M6.6 6v1.4M6.6 9v1.4M8.4 6.6h1.4', { strokeWidth: 1.3 })}
+      {C('M6.6 14.8V12h4')}
+      {solid('M10 9.4l3.4 2.6-3.4 2.6z')}
     </>
   ),
-  parallelForEach: () => (
-    <>
-      {C('M6 5.500v13')}
-      {C('M9 7h9M15.800 4.800L18 7l-2.200 2.200M9 12h9M15.800 9.800L18 12l-2.200 2.200M9 17h9M15.800 14.800L18 17l-2.200 2.200')}
-    </>
-  ),
+  // no picture of Studio found for this one
+  parallelForEach: () =>
+    kept(
+      <>
+        {C('M6 5.500v13', { strokeWidth: 1.6 })}
+        {C('M9 7h9M15.800 4.800L18 7l-2.200 2.200M9 12h9M15.800 9.800L18 12l-2.200 2.200M9 17h9M15.800 14.800L18 17l-2.200 2.200', { strokeWidth: 1.6 })}
+      </>,
+    ),
   try: () => (
     <>
-      {C('M12 4.500l6.500 2.300v4.700c0 3.700-2.800 6.500-6.500 8-3.700-1.500-6.500-4.300-6.500-8V6.800z')}
-      {C('M9 12l2.200 2.200 4-4.200')}
+      <path d="M9.4 6.6h8v10.8h-8" fill="none" stroke="#fff" strokeWidth="1.3" strokeDasharray="1.3 1.5" />
+      {C('M5 12h6')}
+      {solid('M10.4 9.4l3.4 2.6-3.4 2.6z')}
     </>
   ),
   untilSuccessful: () => (
     <>
-      {C('M6.500 9a6.500 6.500 0 1 1-1 3M5.500 5v4.500H10')}
-      {C('M9.200 12.500l2 2 3.800-4.200', { strokeWidth: 1.8 })}
+      {C('M10.4 6.6h7v10.8h-10v-3')}
+      {C('M7 6v1.6M7 9.4V11M8.2 6.6h1.2', { strokeWidth: 1.3 })}
+      {solid('M5 15.4l2.4-3 2.4 3z')}
+      {C('M9.6 11.8l2 2 3.4-4')}
     </>
   ),
   flow: () => (
     <>
-      {C('M7 12h9M13 9l3 3-3 3M19.500 7.500v9')}
-      {dot(5.500, 12, 2.200)}
+      {C('M7 12h4.6M16.6 7.4h-5v9.2h5', { strokeWidth: 1.4 })}
+      {dot(6.8, 12, 1.8)}
+      {dot(16.8, 7.4, 1.8)}
+      {dot(16.8, 16.6, 1.8)}
     </>
   ),
   subFlow: () => (
     <>
-      <rect x="5" y="5.500" width="14" height="13" rx="1" {...S} strokeWidth="1.400" strokeDasharray="3 2" />
-      {C('M8 12h8M13.500 9.500L16 12l-2.500 2.500')}
+      {C('M14.4 9.4V6.6H7v10.8h7.4v-2.8', { strokeWidth: 1.3, ...PALE })}
+      {C('M10.8 9.8h7v4.4h-7z', { strokeWidth: 1.6 })}
     </>
   ),
-  apikitRouter: () => C('M4 12h15M11 12l3-5.500h5M11 12l3 5.500h5M16.800 4.300L19 6.500l-2.200 2.200M16.800 9.800L19 12l-2.200 2.200M16.800 15.300l2.200 2.200-2.200 2.200', { strokeWidth: 1.4 }),
-  validate: () => (
-    <>
-      {frame}
-      {C('M8.500 12l2.500 2.500 4.500-5', { strokeWidth: 1.9 })}
-    </>
-  ),
-  idempotent: () => (
-    <>
-      {C('M9 8V5h10v11h-3')}
-      <rect x="5" y="8" width="11" height="11" {...S} strokeWidth="1.500" />
-      {C('M7.500 13.500l2 2 4-4.200')}
-    </>
-  ),
-  osStore: () => (
-    <>
-      {tray}
-      {C('M12 4.500v10M9 11.500l3 3 3-3', { strokeWidth: 1.8 })}
-    </>
-  ),
-  osRetrieve: () => (
-    <>
-      {tray}
-      {C('M12 15V5M9 8l3-3 3 3', { strokeWidth: 1.8 })}
-    </>
-  ),
-  osRemove: () => (
-    <>
-      {tray}
-      {C('M9 6l6 7M15 6l-6 7', { strokeWidth: 1.8 })}
-    </>
-  ),
-  osContains: () => (
-    <>
-      {tray}
-      <circle cx="11.200" cy="9.200" r="3.600" {...S} strokeWidth="1.600" />
-      {C('M13.800 11.800l2.700 2.700', { strokeWidth: 1.8 })}
-    </>
-  ),
+  apikitRouter: () => plug,
+  idempotent: () => solid('M5.6 6.8h12.8L13.4 13v5h-2.8v-5zM9.4 8.6 12 11.8l2.6-3.2z', { fillRule: 'evenodd' }),
+  osStore: () =>
+    kept(
+      <>
+        {tray}
+        {C('M12 4.500v10M9 11.500l3 3 3-3', { strokeWidth: 1.8 })}
+      </>,
+    ),
+  osRetrieve: () =>
+    kept(
+      <>
+        {tray}
+        {C('M12 15V5M9 8l3-3 3 3', { strokeWidth: 1.8 })}
+      </>,
+    ),
+  osRemove: () =>
+    kept(
+      <>
+        {tray}
+        {C('M9 6l6 7M15 6l-6 7', { strokeWidth: 1.8 })}
+      </>,
+    ),
+  osContains: () =>
+    kept(
+      <>
+        {tray}
+        <circle cx="11.200" cy="9.200" r="3.600" {...S} strokeWidth="1.600" />
+        {C('M13.800 11.800l2.700 2.700', { strokeWidth: 1.8 })}
+      </>,
+    ),
 }
+const tray = P('M5 12.500V19h14v-6.500', { strokeWidth: 1.6 })
 
 // Core component types: [colour, glyph]. They are drawn as flat circles.
 const CORE_COLORS = {
-  component: '#5c65f7',
-  batch: '#1a82e6',
+  component: '#5c66f8',
+  scope: '#188ce8',
   error: '#bd1b38',
-  router: '#f0bd27',
-  transformer: '#17b365',
+  router: '#f0bd24',
+  transformer: '#17b865',
 }
 
 const CORE = {
-  'batch-aggregator': ['batch', 'batchAggregator'],
-  'batch-job': ['batch', 'batchJob'],
-  'batch-step': ['batch', 'batchStep'],
+  'batch-aggregator': ['scope', 'batchAggregator'],
+  'batch-job': ['scope', 'batchJob'],
+  'batch-step': ['scope', 'batchStep'],
   'custom-business-event': ['component', 'businessEvent'],
-  'dynamic-evaluate': ['component', 'dynamicEvaluate'],
+  'dynamic-evaluate': ['component', 'transform'],
   'flow-ref': ['component', 'flowRef'],
   idempotent: ['component', 'idempotent'],
   logger: ['component', 'logger'],
@@ -386,7 +422,6 @@ const CORE = {
   'os-contains': ['component', 'osContains'],
   'parse-template': ['component', 'parseTemplate'],
   'raise-error': ['error', 'raiseError'],
-  validation: ['transformer', 'validate'],
   'apikit-router': ['component', 'apikitRouter'],
   scheduler: ['component', 'scheduler'],
   'error-handler': ['error', 'errorHandler'],
@@ -396,14 +431,14 @@ const CORE = {
   'first-successful': ['router', 'firstSuccessful'],
   'round-robin': ['router', 'roundRobin'],
   'scatter-gather': ['router', 'scatterGather'],
-  async: ['component', 'async'],
-  cache: ['component', 'cache'],
-  flow: ['component', 'flow'],
-  foreach: ['component', 'forEach'],
-  'parallel-foreach': ['component', 'parallelForEach'],
-  'sub-flow': ['component', 'subFlow'],
-  try: ['component', 'try'],
-  'until-successful': ['component', 'untilSuccessful'],
+  async: ['scope', 'async'],
+  cache: ['scope', 'cache'],
+  flow: ['scope', 'flow'],
+  foreach: ['scope', 'forEach'],
+  'parallel-foreach': ['scope', 'parallelForEach'],
+  'sub-flow': ['scope', 'subFlow'],
+  try: ['scope', 'try'],
+  'until-successful': ['scope', 'untilSuccessful'],
   'remove-variable': ['transformer', 'removeVariable'],
   'set-payload': ['transformer', 'setPayload'],
   'set-variable': ['transformer', 'setVariable'],
@@ -545,6 +580,22 @@ const databaseGlyph = (
 )
 const transformGlyph = <path d="M11.6 10.7 10.5 10.9 8.6 7.8 6.5 10.7 10.4 15.9 15.5 7.8 17.6 10.7 13.9 15.9 13 14.9" {...WHITE_LINE} strokeWidth="1" strokeLinecap="butt" strokeLinejoin="miter" />
 
+// a module without a picture of its own, such as Validation, is drawn as a blue plug with no circle behind it
+function ModuleIcon({ type, size }) {
+  return (
+    <svg className="st-icon" width={size} height={size} viewBox="0 0 24 24" role="img" aria-label={type}>
+      <g fill="none" stroke="#1f9fda" strokeWidth="2.6">
+        <path d="M18.6 6A9 9 0 1 0 18.6 18" />
+        <path d="M0.8 12h3.6" strokeWidth="3.2" />
+      </g>
+      <g fill="none" stroke="#12759d">
+        <circle cx="11.6" cy="12" r="2.7" strokeWidth="2.4" />
+        <path d="M14 12h9" strokeWidth="2.6" />
+      </g>
+    </svg>
+  )
+}
+
 const studioGlyph = (type, size) => {
   if (type === 'http-request') return requestGlyph
   if (type === 'transform') return transformGlyph
@@ -558,6 +609,7 @@ export function ComponentIcon({ type, size = 32 }) {
   const gid = `g${useId().replace(/\W/g, '')}`
   if (pack[type]) return <img className="st-icon" src={pack[type]} width={size} height={size} alt={String(type)} style={{ objectFit: 'contain' }} />
   if (type === 'http-listener') return <HttpListenerIcon size={size} />
+  if (type === 'validation') return <ModuleIcon type="validation" size={size} />
   const studio = studioGlyph(String(type), size)
   if (studio) {
     return (
@@ -571,11 +623,16 @@ export function ComponentIcon({ type, size = 32 }) {
     const [tone, name] = CORE[type]
     const Core = CORE_GLYPHS[name]
     return (
-      <svg className="st-icon" width={size} height={size} viewBox="0 0 24 24" role="img" aria-label={String(type)}>
+      <svg className="st-icon" width={size} height={size} viewBox="0 0 24 24" role="img" aria-label={String(type)} style={{ overflow: 'visible' }}>
         <circle cx="12" cy="12" r="12" fill={CORE_COLORS[tone]} />
-        <g transform="translate(1.200 1.200) scale(0.9)">
-          <Core small={size <= 20} />
-        </g>
+        <Core small={size <= 20} />
+        {/* on the canvas a source carries a small white badge on its lower edge */}
+        {type === 'scheduler' && size >= 40 && (
+          <>
+            <circle cx="12" cy="23.6" r="3" fill="#fff" />
+            <path d="M10.3 23.6h3.2m-1.2-1.2 1.2 1.2-1.2 1.2" fill="none" stroke="#7a7a7a" strokeWidth="0.5" strokeLinecap="round" strokeLinejoin="round" />
+          </>
+        )}
       </svg>
     )
   }
