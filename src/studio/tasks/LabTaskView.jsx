@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useStudio } from '../store.js'
 import { useHost } from '../host.js'
 import { checkFix, checkLabTask, projectCounts, requirementsOf } from '../lab-task.js'
+import { helpFor } from './task-help.js'
 import './task.css'
 
 // The Studio task of a Platform Lab: build the flow of the integration in the project. The components of the team's XML
@@ -33,6 +34,7 @@ export default function LabTaskView() {
   }, [all, host])
   if (!task) return <div className="tk-root tk-empty">This lab has no task in Studio.</div>
   const done = all || host?.taskDone
+  const next = results.findIndex((r) => !r.pass)
   return (
     <div className="tk-root">
       <div className="tk-head">
@@ -58,16 +60,42 @@ export default function LabTaskView() {
         <div className="tk-side">
           {done && <div className="tk-solved" role="status"><span>{task.build ? 'The project is built. The task is done.' : fix ? 'The flow is fixed. The task is done.' : 'The flow is built. The task is done.'}</span></div>}
           <div className="tk-bar"><b className="tk-count">{done ? results.length : passed} of {results.length} {task.build ? 'parts of the project in place' : fix ? 'conditions met' : 'parts of the flow in place'}</b></div>
+          {task.build && !done && <p className="tk-how-note">Work from top to bottom. Open <b>How to do it</b> under a line to see the file, the flow and the components to drag in.</p>}
           <ul className="tk-reqs">
             {results.map((r, i) => (
               <li key={r.label + i} data-pass={done || r.pass} style={{ listStyle: 'none', color: done || r.pass ? 'var(--st-ok)' : 'inherit' }}>
                 {r.group && r.group !== results[i - 1]?.group && <div style={{ fontWeight: 700, color: 'var(--st-text)', margin: '10px 0 3px' }}>{r.group}</div>}
                 {done || r.pass ? '✔' : '○'} {r.label}
+                {task.build && !done && !r.pass && <How check={task.checks[i]} files={task.fixedFiles} next={i === next} />}
               </li>
             ))}
           </ul>
         </div>
       </div>
+    </div>
+  )
+}
+
+// where the line is done and with what; the XML of that part stays closed until asked for
+function How({ check, files, next }) {
+  const [open, setOpen] = useState(false)
+  const parts = open ? helpFor(check, files) : []
+  return (
+    <div className="tk-how">
+      <button type="button" className="tk-how-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? '▾' : '▸'} How to do it{next ? ' (next step)' : ''}
+      </button>
+      {open && !parts.length && <div className="tk-how-part">Read the line above: it names the file or setting to change.</div>}
+      {parts.map((p, i) => (
+        <div className="tk-how-part" key={i}>
+          <div>Open <code>{p.file}</code>{p.flow && <> and find (or create) the flow <code>{p.flow}</code></>}.</div>
+          {p.components.length > 0 && <div>Use from the Mule Palette: {p.components.join(', ')}.</div>}
+          <details>
+            <summary>Show the XML for this part</summary>
+            <pre>{p.xml}</pre>
+          </details>
+        </div>
+      ))}
     </div>
   )
 }

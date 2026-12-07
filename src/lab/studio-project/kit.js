@@ -11,6 +11,7 @@ export function chk(group, label, { in: scope, flow, has, not } = {}) {
   const out = { group, label }
   if (scope) out.in = scope
   if (flow) {
+    out.flow = flow
     out.has = has ? flowHas(flow, has) : hasFlow(flow)
     if (not) out.not = flowHas(flow, not)
   } else {

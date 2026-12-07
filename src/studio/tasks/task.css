@@ -48,3 +48,11 @@
 .tk-line { display: flex; flex-direction: column; min-width: 0; }
 .tk-list li[data-state='fail'] .tk-label { color: var(--st-error); }
 .tk-hint { color: var(--st-muted); font-size: 11px; }
+
+/* "How to do it" under a requirement */
+.tk-how-note { margin: 4px 0 8px; color: var(--st-muted); }
+.tk-how { margin: 2px 0 6px 16px; color: var(--st-text); }
+.tk-how-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--st-accent); cursor: pointer; }
+.tk-how summary { color: var(--st-accent); cursor: pointer; }
+.tk-how-part { margin: 3px 0 0; padding-left: 8px; border-left: 2px solid var(--st-border); }
+.tk-how pre { margin: 4px 0 0; padding: 6px; max-height: 260px; overflow: auto; background: var(--st-bg); border: 1px solid var(--st-border); font-size: 11px; white-space: pre; user-select: text; }
