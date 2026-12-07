@@ -5,7 +5,7 @@
 // src/main/resources/config.yaml. A request sent from the Test Client runs the whole flow at once; the Mule Debugger then
 // walks back over what the run did, stopping at the breakpoints, the way a debugger shows it.
 import { evalValue } from '../sim/dw/index.js'
-import { simulate } from '../sim/engine.js'
+import { mergeScenario, simulate } from '../sim/engine.js'
 
 export const SCENARIO_FILE = 'src/test/resources/scenario.json'
 export const CONFIG_FILE = 'src/main/resources/config.yaml'
@@ -13,12 +13,31 @@ export const CONFIG_FILE = 'src/main/resources/config.yaml'
 // every flow of every Mule file of src/main/mule, as one design
 export function projectDesign(files, designOf) {
   const flows = []
+  const shared = {}
+  let defaultHandler = ''
   for (const path of Object.keys(files).sort()) {
-    if (!/^src\/main\/mule\/.+\.xml$/.test(path)) continue
+    if (!/^src\/main\/mule\/.+\.xml$/.test(path) || path.endsWith('/model-answer.xml')) continue
+    // read from the text: a global file with no flow has no design, and this is where the setting usually sits
+    const declared = /<configuration\b[^>]*\sdefaultErrorHandler-ref="([^"]+)"/.exec(files[path].replace(/<!--[\s\S]*?-->/g, ''))?.[1]
+    if (declared) defaultHandler = declared
     const { design } = designOf(path)
-    if (design) flows.push(...design.flows)
+    if (!design) continue
+    // Studio reads a global error handler as a block of the canvas (kind error-handler): it is a handler, not a flow, and
+    // what the canvas holds wins over what the file was first read with
+    flows.push(...design.flows.filter((f) => f.kind !== 'error-handler'))
+    Object.assign(shared, design.sharedHandlers)
+    for (const f of design.flows) if (f.kind === 'error-handler') shared[f.name] = f.errorHandlers ?? []
+    defaultHandler = design.defaultHandler || defaultHandler
   }
-  return { flows }
+  // a flow without a handler of its own uses the one it names (error-handler ref) or the default of the application, which
+  // may be declared in another file
+  return {
+    flows: flows.map((f) => {
+      if (f.kind === 'sub-flow' || f.errorHandlers?.length) return f
+      const handlers = shared[f.handlerRef || defaultHandler]
+      return handlers?.length ? { ...f, errorHandlers: handlers } : f
+    }),
+  }
 }
 
 // the properties of a yaml file as dotted keys: { 'http.port': '8081', 'orders.region': 'EU' } (two space indents)
@@ -39,14 +58,19 @@ export function yamlProperties(text = '') {
   return out
 }
 
-export function scenarioOf(files) {
+// The outside world of a run: the scenario of the lab task (`base`, its backend), then src/test/resources/scenario.json of the
+// project on top of it, then `patch` (the failure case chosen in the Test Client). The properties of config.yaml come under
+// the properties of the scenario.
+export function scenarioOf(files, base = null, patch = null) {
   let scenario = {}
   try {
     scenario = JSON.parse(files[SCENARIO_FILE] ?? '{}')
   } catch {
     scenario = {}
   }
-  return { ...scenario, properties: { ...yamlProperties(files[CONFIG_FILE]), ...(scenario.properties ?? {}) } }
+  let merged = base ? mergeScenario(base, scenario) : scenario
+  if (patch) merged = mergeScenario(merged, patch)
+  return { ...merged, properties: { ...(base?.properties ?? {}), ...yamlProperties(files[CONFIG_FILE]), ...(merged.properties ?? {}) } }
 }
 
 // what a person can send to the running application: one entry for each source of a flow

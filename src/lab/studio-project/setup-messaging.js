@@ -60,7 +60,7 @@ const kafka = {
     chk('Flow publish-order-event', 'In publish-order-event set the variable orderId, then log with the sub-flow log-order-event', { flow: 'publish-order-event', has: '<set-variable[^>]*variableName="orderId".*?<flow-ref[^>]*log-order-event' }),
     chk('Flow publish-order-event', 'In publish-order-event map the order with Transform Message to an event with orderId, customerId, status and total', { flow: 'publish-order-event', has: '<ee:transform.*?orderId.*?customerId.*?status.*?total' }),
     chk('Flow publish-order-event', 'In publish-order-event publish to the topic ${kafka.topic} with the key set to the orderId', { flow: 'publish-order-event', has: '<kafka:publish(?=[^>]*kafka\\.topic)(?=[^>]*key=)' }),
-    chk('Global configuration', 'The consumer config subscribes to the topic ${kafka.topic} (topic pattern inside the connection), and a second consumer config subscribes to the dead letter topic ${kafka.dlt}', { in: 'global.xml', has: `<kafka:topic-pattern[^>]*${ph('kafka.topic')}.*?<kafka:topic-pattern[^>]*${ph('kafka.dlt')}` }),
+    chk('Global configuration', 'The consumer config subscribes to the topic ${kafka.topic} (topic pattern inside the connection), and a second consumer config subscribes to the dead letter topic ${kafka.dlt}', { has: `<kafka:topic-pattern[^>]*${ph('kafka.topic')}.*?<kafka:topic-pattern[^>]*${ph('kafka.dlt')}` }),
     chk('Flow store-order-event', 'Flow store-order-event is a Kafka message listener with manual acknowledgement (ackMode MANUAL), and keeps the ackKey of the message in a variable', { flow: 'store-order-event', has: '<kafka:message-listener(?=[^>]*ackMode="MANUAL").*?<set-variable[^>]*variableName="ackKey"' }),
     chk('Flow store-order-event', 'In store-order-event write the order to the warehouse idempotently by orderId (MERGE, or an insert guarded by NOT EXISTS)', { flow: 'store-order-event', has: '<db:(?:update|insert).*?(?:merge|not exists)' }),
     chk('Flow store-order-event', 'In store-order-event commit the offset (Kafka Commit) after the database write', { flow: 'store-order-event', has: '<db:(?:update|insert).*?<kafka:commit' }),
@@ -93,6 +93,9 @@ ${LISTENER}
     </kafka:producer-sasl-scram-connection>
   </kafka:producer-config>
 
+${DB('Warehouse_DB_Config')}
+`),
+    'src/main/mule/order-events.xml': mule(['http', 'kafka', 'db', 'ee'], `
   <kafka:consumer-config name="Kafka_Consumer_Config">
     <kafka:consumer-sasl-scram-connection username="@{kafka.username}" password="@{secure::kafka.password}" bootstrapServers="@{kafka.bootstrapServers}" groupId="@{kafka.groupId}" encryptionType="SHA256">
       ${RECONNECT}
@@ -107,9 +110,6 @@ ${LISTENER}
     </kafka:consumer-sasl-scram-connection>
   </kafka:consumer-config>
 
-${DB('Warehouse_DB_Config')}
-`),
-    'src/main/mule/order-events.xml': mule(['http', 'kafka', 'db', 'ee'], `
   <flow name="publish-order-event">
     <http:listener config-ref="HTTP_Listener_config" path="/orders/events" allowedMethods="POST">
       ${respond(202)}
@@ -134,6 +134,7 @@ output application/json
     </ee:transform>
     <kafka:publish config-ref="Kafka_Producer_Config" topic="@{kafka.topic}" key="#[vars.orderId]" />
     <set-payload value="#[output application/json --- { status: 'accepted', orderId: vars.orderId }]" />
+    <set-variable variableName="httpStatus" value="202" />
   </flow>
 
   <flow name="store-order-event">
@@ -466,6 +467,7 @@ ${DB('Ledger_DB_Config')}
     <flow-ref name="map-refund-message" />
     <jms:publish config-ref="ActiveMQ_Config" destination="@{jms.queue}" persistentDelivery="true" />
     <set-payload value="#[output application/json --- { status: 'accepted' }]" />
+    <set-variable variableName="httpStatus" value="202" />
   </flow>
 
   <flow name="get-ledger-entry">
@@ -838,6 +840,7 @@ ${DB('Store_DB_Config')}
     <flow-ref name="log-pickup" />
     <azure-service-bus-messaging:send config-ref="Service_Bus_Send_Config" destinationName="@{sb.queue}" messageId="#[vars.pickupId]" />
     <set-payload value="#[output application/json --- { status: 'accepted', pickupId: vars.pickupId }]" />
+    <set-variable variableName="httpStatus" value="202" />
   </flow>
 `),
     'src/main/mule/pickup-listener.xml': mule(['azure-service-bus-messaging', 'db', 'ee'], `
@@ -934,6 +937,189 @@ reconnect:
 `,
   },
 }
+
+// ---------------------------------------------------------------- Run and Debug: the backend, failure cases, requests and runs
+const post = (path, body) => ({ http: { method: 'POST', path, query: {}, headers: {}, body } })
+const get = (path) => ({ http: { method: 'GET', path, query: {}, headers: {}, body: null } })
+const msg = (kind, destination, payload, extra = {}) => ({ message: { kind, destination, payload, ...extra } })
+
+Object.assign(kafka, {
+  scenario: {
+    systems: {
+      db: {
+        tables: {
+          warehouse_orders: { key: 'order_id', columns: ['order_id', 'status', 'total'], rows: [{ order_id: 'SO-1001', status: 'NEW', total: 120 }] },
+          dead_letter_audit: { columns: ['topic', 'body', 'received_at'], rows: [] },
+        },
+      },
+    },
+    properties: { 'secure::kafka.password': 'changeme', 'secure::db.password': 'changeme', 'mule.key': 'demo-key' },
+  },
+  cases: [
+    { label: 'The Kafka brokers are down', patch: { systems: { queues: { 'orders.events': { fault: true } } } } },
+    { label: 'The warehouse database is down', patch: { systems: { db: { failWhen: [{ match: 'MERGE', fault: 'CONNECTIVITY' }] } } } },
+    { label: 'The order is already stored', patch: { systems: { db: { tables: { warehouse_orders: { rows: [{ order_id: 'SO-3001', status: 'NEW', total: 40 }] } } } } } },
+  ],
+  requests: [
+    { label: 'A valid order', http: { method: 'POST', path: '/orders/events', body: { orderId: 'SO-2001', customerId: 'C-17', status: 'NEW', total: 89.5 } } },
+    { label: 'An order without customerId', http: { method: 'POST', path: '/orders/events', body: { orderId: 'SO-2002', total: 12 } } },
+    { label: 'An event on the orders topic', trigger: msg('kafka', '${kafka.topic}', { orderId: 'SO-3001', customerId: 'C-21', status: 'NEW', total: 40 }) },
+    { label: 'A poison event (total is not a number)', trigger: msg('kafka', '${kafka.topic}', { orderId: 'SO-3002', customerId: 'C-21', status: 'NEW', total: 'abc' }) },
+  ],
+  runs: [
+    { label: 'A valid order is published', trigger: post('/orders/events', { orderId: 'SO-2001', customerId: 'C-17', status: 'NEW', total: 89.5 }), expect: { status: 202, bodyHas: 'accepted', logHas: 'order SO-2001' } },
+    { label: 'An order without customerId answers 400', trigger: post('/orders/events', { orderId: 'SO-2002', total: 12 }), expect: { status: 400, bodyHas: 'customerId', handled: 'APP:BAD_ORDER' } },
+    { label: 'Brokers down answer 503', case: 'The Kafka brokers are down', trigger: post('/orders/events', { orderId: 'SO-2003', customerId: 'C-17', status: 'NEW', total: 10 }), expect: { status: 503, handled: 'KAFKA:CONNECTIVITY' } },
+    { label: 'The consumer stores an event', trigger: msg('kafka', '${kafka.topic}', { orderId: 'SO-3001', customerId: 'C-21', status: 'NEW', total: 40 }), expect: { logHas: 'order SO-3001' } },
+    { label: 'A database that is down parks the event', case: 'The warehouse database is down', trigger: msg('kafka', '${kafka.topic}', { orderId: 'SO-3003', customerId: 'C-21', status: 'NEW', total: 15 }), expect: { logHas: 'event parked' } },
+    { label: 'A poison event is parked', trigger: msg('kafka', '${kafka.topic}', { orderId: 'SO-3002', customerId: 'C-21', status: 'NEW', total: 'abc' }), expect: { logHas: 'event parked' } },
+    { label: 'The same order again is stored once', case: 'The order is already stored', trigger: msg('kafka', '${kafka.topic}', { orderId: 'SO-3001', customerId: 'C-21', status: 'NEW', total: 40 }), expect: { logHas: 'order SO-3001' } },
+    { label: 'The audit flow logs a dead letter', trigger: msg('kafka', '${kafka.dlt}', { orderId: 'SO-3002', total: 'abc' }), expect: { logHas: 'dead letter' } },
+  ],
+})
+
+Object.assign(mq, {
+  scenario: {
+    systems: {
+      db: {
+        tables: {
+          refunds: { key: 'return_id', columns: ['return_id', 'amount', 'booked_at'], rows: [{ return_id: 'R-5001', amount: 42, booked_at: '2026-11-10T09:00:00Z' }] },
+          refund_rejects: { columns: ['message_id', 'body', 'rejected_at'], rows: [] },
+        },
+      },
+    },
+    properties: { 'secure::mq.clientId': 'client', 'secure::mq.clientSecret': 'secret', 'secure::db.password': 'changeme', 'mule.key': 'demo-key' },
+  },
+  cases: [
+    { label: 'Anypoint MQ is unreachable', patch: { systems: { queues: { 'returns-refund': { fault: true } } } } },
+    { label: 'The refunds database is busy', patch: { systems: { db: { failWhen: [{ match: 'INSERT INTO dbo.refunds', fault: 'CONNECTIVITY' }] } } } },
+    { label: 'No refund is booked yet', patch: { systems: { db: { tables: { refunds: { rows: [] } } } } } },
+  ],
+  requests: [
+    { label: 'A valid return', http: { method: 'POST', path: '/returns', body: { returnId: 'R-6001', amount: 30 } } },
+    { label: 'A return without amount', http: { method: 'POST', path: '/returns', body: { returnId: 'R-6002' } } },
+    { label: 'The refund of R-5001', http: { method: 'GET', path: '/returns/R-5001/refund' } },
+    { label: 'A message on the queue', trigger: msg('mq', '${mq.queue}', { returnId: 'R-6003', amount: 18 }) },
+  ],
+  runs: [
+    { label: 'A valid return is published', trigger: post('/returns', { returnId: 'R-6001', amount: 30 }), expect: { status: 202, bodyHas: 'accepted', logHas: 'return R-6001' } },
+    { label: 'A return without amount answers 400', trigger: post('/returns', { returnId: 'R-6002' }), expect: { status: 400, handled: 'APP:BAD_RETURN' } },
+    { label: 'The refund of a return is read', trigger: get('/returns/R-5001/refund'), expect: { status: 200, bodyHas: '42' } },
+    { label: 'No refund answers 404', case: 'No refund is booked yet', trigger: get('/returns/R-5001/refund'), expect: { status: 404, handled: 'APP:NOT_FOUND' } },
+    { label: 'Anypoint MQ down answers 503', case: 'Anypoint MQ is unreachable', trigger: post('/returns', { returnId: 'R-6004', amount: 20 }), expect: { status: 503, handled: 'ANYPOINT-MQ:CONNECTIVITY' } },
+    { label: 'The subscriber books a refund', trigger: msg('mq', '${mq.queue}', { returnId: 'R-6003', amount: 18 }), expect: { logHas: 'return R-6003' } },
+    { label: 'A busy database leaves the message unacknowledged', case: 'The refunds database is busy', trigger: msg('mq', '${mq.queue}', { returnId: 'R-6005', amount: 18 }), expect: { logHas: 'refund not booked' } },
+    { label: 'The watcher records a dead letter', trigger: msg('mq', '${mq.dlq}', { returnId: 'R-6006', amount: 55 }, { deliveryCount: 3 }), expect: { logHas: 'dead letter queue' } },
+  ],
+})
+
+Object.assign(activemq, {
+  scenario: {
+    systems: {
+      db: {
+        tables: {
+          ledger_refunds: { key: 'refund_id', columns: ['refund_id', 'amount'], rows: [{ refund_id: 'RF-3001', amount: 25 }] },
+          refund_rejects: { columns: ['body', 'rejected_at'], rows: [] },
+        },
+      },
+    },
+    properties: { 'secure::jms.password': 'changeme', 'secure::db.password': 'changeme', 'mule.key': 'demo-key' },
+  },
+  cases: [
+    { label: 'The broker is down', patch: { systems: { queues: { 'ledger.refunds': { fault: true } } } } },
+    { label: 'The ledger database is down', patch: { systems: { db: { failWhen: [{ match: 'INSERT INTO dbo.ledger_refunds', fault: 'CONNECTIVITY' }] } } } },
+    { label: 'No ledger entry yet', patch: { systems: { db: { tables: { ledger_refunds: { rows: [] } } } } } },
+  ],
+  requests: [
+    { label: 'A valid refund', http: { method: 'POST', path: '/refunds', body: { refundId: 'RF-4001', amount: 60 } } },
+    { label: 'A refund without amount', http: { method: 'POST', path: '/refunds', body: { refundId: 'RF-4002' } } },
+    { label: 'The ledger entry RF-3001', http: { method: 'GET', path: '/refunds/RF-3001' } },
+    { label: 'A message on the queue', trigger: msg('jms', '${jms.queue}', { refundId: 'RF-4003', amount: 15 }) },
+  ],
+  runs: [
+    { label: 'A valid refund is sent', trigger: post('/refunds', { refundId: 'RF-4001', amount: 60 }), expect: { status: 202, bodyHas: 'accepted', logHas: 'refund RF-4001' } },
+    { label: 'A refund without amount answers 400', trigger: post('/refunds', { refundId: 'RF-4002' }), expect: { status: 400, handled: 'APP:BAD_REFUND' } },
+    { label: 'A ledger entry is read', trigger: get('/refunds/RF-3001'), expect: { status: 200, bodyHas: '25' } },
+    { label: 'No ledger entry answers 404', case: 'No ledger entry yet', trigger: get('/refunds/RF-3001'), expect: { status: 404, handled: 'APP:NOT_FOUND' } },
+    { label: 'A broker that is down answers 503', case: 'The broker is down', trigger: post('/refunds', { refundId: 'RF-4004', amount: 5 }), expect: { status: 503, handled: 'JMS:CONNECTIVITY' } },
+    { label: 'The listener books a refund', trigger: msg('jms', '${jms.queue}', { refundId: 'RF-4003', amount: 15 }), expect: { logHas: 'refund booked' } },
+    { label: 'A refund booked already is only logged', trigger: msg('jms', '${jms.queue}', { refundId: 'RF-3001', amount: 25 }), expect: { logHas: 'booked already' } },
+    { label: 'A ledger that fails leaves the message for redelivery', case: 'The ledger database is down', trigger: msg('jms', '${jms.queue}', { refundId: 'RF-4005', amount: 9 }, { deliveryCount: 2 }), expect: { logHas: 'broker redelivers' } },
+    { label: 'The review flow records a dead letter', trigger: msg('jms', '${jms.dlq}', { refundId: 'RF-4006', amount: 9 }, { deliveryCount: 4 }), expect: { logHas: 'dead letter queue' } },
+  ],
+})
+
+const RETURN_MAIL = { source: 'email-listener', payload: 'Hello,\nOrder: W-1001\nThe lamp arrived broken.', attributes: { id: 'M-1', subject: 'Return of my lamp', fromAddresses: ['mia@example.com'] } }
+const OTHER_MAIL = { source: 'email-listener', payload: 'Hello, is the shop open on Sunday?', attributes: { id: 'M-2', subject: 'Question', fromAddresses: ['leo@example.com'] } }
+Object.assign(mail, {
+  scenario: {
+    systems: { email: {} },
+    properties: { 'secure::smtp.password': 'changeme', 'secure::imap.password': 'changeme', 'mule.key': 'demo-key' },
+  },
+  cases: [
+    { label: 'The mail server is down', patch: { systems: { email: { fault: true } } } },
+    { label: 'The retry queue is down too', patch: { systems: { email: { fault: true }, queues: { 'confirmation-retry': { fault: true } } } } },
+    { label: 'The mailbox refuses to move a mail', patch: { systems: { calls: { 'email-move': { fault: { type: 'EMAIL:CONNECTIVITY', description: 'The mailbox connection was lost.' } } } } } },
+  ],
+  requests: [
+    { label: 'A confirmation', http: { method: 'POST', path: '/orders/W-1001/confirmation', body: { email: 'mia@example.com', name: 'Mia' } } },
+    { label: 'A confirmation without email', http: { method: 'POST', path: '/orders/W-1002/confirmation', body: { name: 'Leo' } } },
+    { label: 'A return mail', trigger: RETURN_MAIL },
+    { label: 'A mail without an Order line', trigger: OTHER_MAIL },
+  ],
+  runs: [
+    { label: 'A confirmation mail is sent', trigger: post('/orders/W-1001/confirmation', { email: 'mia@example.com', name: 'Mia' }), expect: { status: 202, bodyHas: 'sent' } },
+    { label: 'A body without email answers 400', trigger: post('/orders/W-1002/confirmation', { name: 'Leo' }), expect: { status: 400, handled: 'APP:BAD_REQUEST' } },
+    { label: 'A mail server that is down still answers 202 and queues the mail', case: 'The mail server is down', trigger: post('/orders/W-1003/confirmation', { email: 'mia@example.com', name: 'Mia' }), expect: { status: 202, bodyHas: 'queued', handled: 'EMAIL:' } },
+    { label: 'The retry flow gives up with a log entry', case: 'The mail server is down', trigger: msg('vm', '${mail.retryQueue}', { orderId: 'W-1003', email: 'mia@example.com', name: 'Mia' }), expect: { logHas: 'gave up' } },
+    { label: 'A mail with an Order line is a return request', trigger: RETURN_MAIL, expect: { logHas: 'return request' } },
+    { label: 'A mail without an Order line is kept for a person', trigger: OTHER_MAIL, expect: { logHas: 'kept for a person', handled: 'APP:UNREADABLE' } },
+    { label: 'A retry queue that is down fails the request', case: 'The retry queue is down too', trigger: post('/orders/W-1004/confirmation', { email: 'mia@example.com', name: 'Mia' }), expect: { status: 500 } },
+    { label: 'A mail that cannot be moved is logged and stays in INBOX', case: 'The mailbox refuses to move a mail', trigger: RETURN_MAIL, expect: { logHas: 'mail M-1 failed' } },
+  ],
+})
+
+// The simulator has no Service Bus component: send, complete and abandon are passed over, and the listeners cannot start
+// a flow. The listener flows are run directly (flowRef) with the notice and its lockToken, so the store database and the
+// SMS gateway behave as they would after a delivery.
+const notice = (pickupId, name = 'notify-customer') => ({ flowRef: { name, payload: { pickupId, phone: '+49 151 5550101' }, attributes: { lockToken: 'lock-1' } } })
+Object.assign(serviceBus, {
+  scenario: {
+    systems: {
+      db: {
+        tables: {
+          pickups: { key: 'pickup_id', columns: ['pickup_id', 'notified'], rows: [{ pickup_id: 'PK-2001', notified: 0 }, { pickup_id: 'PK-2002', notified: 1 }] },
+          pickup_rejects: { columns: ['body', 'rejected_at'], rows: [] },
+        },
+      },
+      http: [{ method: 'POST', path: '/sms', respond: { status: 200, body: { sent: true } } }],
+    },
+    properties: { 'secure::sb.sendKey': 'send-key', 'secure::sb.listenKey': 'listen-key', 'secure::db.password': 'changeme', 'mule.key': 'demo-key' },
+  },
+  cases: [
+    { label: 'The SMS gateway answers 503', patch: { systems: { http: [{ method: 'POST', path: '/sms', respond: { status: 503, body: { message: 'unavailable' } } }] } } },
+    { label: 'The SMS gateway is slow', patch: { systems: { http: [{ method: 'POST', path: '/sms', latencyMs: 15000, respond: { status: 200, body: { sent: true } } }] } } },
+    { label: 'The SMS gateway fails twice, then answers', patch: { systems: { http: [{ method: 'POST', path: '/sms', responses: [{ status: 503 }, { status: 503 }, { status: 200, body: { sent: true } }] }] } } },
+    { label: 'The store database is down', patch: { systems: { db: { fault: 'CONNECTIVITY' } } } },
+  ],
+  requests: [
+    { label: 'A pickup notice', http: { method: 'POST', path: '/pickups', body: { pickupId: 'PK-2001', phone: '+49 151 5550101' } } },
+    { label: 'A notice without pickupId', http: { method: 'POST', path: '/pickups', body: { phone: '+49 151 5550101' } } },
+    { label: 'Deliver the notice PK-2001 to notify-customer', trigger: notice('PK-2001') },
+    { label: 'Deliver PK-2002, which is notified already', trigger: notice('PK-2002') },
+    { label: 'Deliver a dead letter to review-dead-notices', trigger: notice('PK-2001', 'review-dead-notices') },
+  ],
+  runs: [
+    { label: 'A valid notice is accepted', trigger: post('/pickups', { pickupId: 'PK-2001', phone: '+49 151 5550101' }), expect: { status: 202, bodyHas: 'accepted', logHas: 'pickup notice PK-2001' } },
+    { label: 'A notice without pickupId answers 400', trigger: post('/pickups', { phone: '+49 151 5550101' }), expect: { status: 400, handled: 'APP:BAD_PICKUP' } },
+    { label: 'A notice marked already is only completed', trigger: notice('PK-2002'), expect: { logHas: 'notified already' } },
+    { label: 'A gateway that answers 503 abandons the notice', case: 'The SMS gateway answers 503', trigger: notice('PK-2001'), expect: { logHas: 'notice abandoned' } },
+    { label: 'A slow gateway abandons the notice', case: 'The SMS gateway is slow', trigger: notice('PK-2001'), expect: { logHas: 'notice abandoned' } },
+    { label: 'The third try reaches the gateway', case: 'The SMS gateway fails twice, then answers', trigger: notice('PK-2001'), expect: { logHas: '^(?![\\s\\S]*abandoned)[\\s\\S]*pickup notice PK-2001' } },
+    { label: 'A database that is down abandons the notice', case: 'The store database is down', trigger: notice('PK-2001'), expect: { logHas: 'notice abandoned' } },
+    { label: 'The review flow records a dead letter', trigger: notice('PK-2001', 'review-dead-notices'), expect: { logHas: 'dead letter queue' } },
+  ],
+})
 
 // a settings sub-flow in each global.xml (Studio reads a file only when it holds a flow)
 for (const t of [kafka, mq, activemq, mail, serviceBus]) {

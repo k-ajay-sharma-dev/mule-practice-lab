@@ -15,6 +15,7 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useReducer, useRef } from 'react'
 import { fromXml } from '../flow/import.js'
 import { toXml } from '../flow/xml.js'
+import { keepGlobals } from '../flow/preserve.js'
 import { sampleProject } from './sample.js'
 import { failureFile, failurePath } from './failure.js'
 import { consoleLine, execute, logsUpTo, nextBreak, nextStop, projectDesign, scenarioOf, taskProject, taskScenario } from './run.js'
@@ -46,6 +47,7 @@ const initial = () => {
     failure: null, // a Failure Lab failure open in Studio: { sys, id, path }
     munit: null, // the last MUnit run: { suites, at }
     lastResponse: null, // the last request sent from the Test Client: { trigger, result, at }
+    scenarioCase: '', // the failure case of the lab task chosen in the Test Client (its label), '' for the normal backend
     // the Mule Palette is a view of the bottom row (the way many developers keep it); the learner can move it back to the right
     palBottom: (() => {
       try {
@@ -152,6 +154,8 @@ function reducer(s, a) {
       return { ...s, session: a.session }
     case 'response':
       return { ...s, lastResponse: a.response }
+    case 'scenarioCase':
+      return { ...s, scenarioCase: a.value }
     case 'munit':
       return { ...s, munit: a.value }
     case 'log':
@@ -226,7 +230,8 @@ export function StudioProvider({ children, start = null, host = null }) {
     const s = stateRef.current
     if (!s.running) return { error: 'The application is not running. Use Run > Run As > Mule Application.' }
     const design = projectDesign(s.project.files, designOf)
-    const result = execute(design, s.task ? taskScenario(s.task.problem, s.project.files) : scenarioOf(s.project.files), trigger)
+    const chosen = host?.task?.cases?.find((c) => c.label === s.scenarioCase)
+    const result = execute(design, s.task ? taskScenario(s.task.problem, s.project.files) : scenarioOf(s.project.files, host?.task?.scenario, chosen?.patch), trigger)
     logged.current = 0
     if (s.runMode === 'debug') {
       const at = nextBreak(result, s.breakpoints, 0)
@@ -242,7 +247,7 @@ export function StudioProvider({ children, start = null, host = null }) {
     }
     finish(result, trigger)
     return { result }
-  }, [designOf, finish, flushLogs])
+  }, [designOf, finish, flushLogs, host])
   const moveTo = useCallback((to) => {
     const sess = stateRef.current.session
     if (!sess) return
@@ -275,14 +280,20 @@ export function StudioProvider({ children, start = null, host = null }) {
       closeTab: (path) => dispatch({ type: 'close', path }),
       activate: (path) => dispatch({ type: 'activate', path }),
       setView: (path, view) => dispatch({ type: 'view', path, view }),
+      setScenarioCase: (value) => dispatch({ type: 'scenarioCase', value }),
       select: (id, flowId) => dispatch({ type: 'select', id, flowId }),
       selectFlow: (id) => dispatch({ type: 'selectFlow', id }),
       setFile: (path, text) => dispatch({ type: 'file', path, text, at: Date.now() }),
       // The design that wrote the text is kept for that text, so the components keep their ids (the selection stays on the
       // component being edited). A text typed in the XML editor is read again, and its components get new ids.
       setDesign: (path, design) => {
-        const text = toXml(design)
-        cache.current.set(path, { text, result: { design, error: null } })
+        // the file keeps its global elements (configs, the global error handler): the canvas knows flows only
+        const before = stateRef.current.project.files[path]
+        const text = keepGlobals(toXml(design), before)
+        const old = cache.current.get(path)?.result?.design
+        const { sharedHandlers: _onCanvas, ...rest } = design
+        const kept = { ...rest, ...(old?.defaultHandler && { defaultHandler: old.defaultHandler }) }
+        cache.current.set(path, { text, result: { design: kept, error: null } })
         dispatch({ type: 'file', path, text, at: Date.now() })
       },
       undo: () => dispatch({ type: 'undo' }),

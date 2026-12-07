@@ -53,7 +53,7 @@ payload map (row) -> { sku: row.sku, warehouse: row.warehouse, received: row.rec
     <db:update config-ref="Stock_DB"><db:sql>UPDATE stock SET on_hand = on_hand + :received WHERE sku = :sku</db:sql><db:input-parameters>#[{ received: payload.received, sku: payload.sku }]</db:input-parameters></db:update>
   </foreach>
   <error-handler>
-    <on-error-continue type="VALIDATION:DUPLICATED_MESSAGE">
+    <on-error-continue type="MULE:DUPLICATE_MESSAGE">
       <logger level="INFO" message="#['Skipped ' ++ vars.receiptFile ++ ', already booked']"/>
     </on-error-continue>
   </error-handler>
@@ -97,8 +97,8 @@ const ARCHIVE_BROKEN = `<sftp:config name="Stock_SFTP">
   <sftp:list config-ref="Stock_SFTP" directoryPath="/in">
     <sftp:matcher filenamePattern="*.csv"/>
   </sftp:list>
-  <foreach>
-    <set-variable variableName="filePath" value="#[attributes.path]"/>
+  <foreach collection="#[payload map $.attributes.path]">
+    <set-variable variableName="filePath" value="#[payload]"/>
     <sftp:read config-ref="Stock_SFTP" path="#[vars.filePath]" doc:name="Read stock rows"/>
     <ee:transform doc:name="Rows to stock levels">
       <ee:message><ee:set-payload><![CDATA[%dw 2.0
@@ -113,13 +113,17 @@ payload map (row) -> { sku: row.sku, warehouse: row.warehouse, available: row.av
 </flow>`
 
 const ARCHIVE_FIXED = ARCHIVE_BROKEN.replace(
+  '    <sftp:read config-ref',
+  '    <try>\n    <sftp:read config-ref',
+).replace(
   'targetPath="/archive" doc:name="Archive file"/>',
-  `targetPath="/archive" renameTo="#[(attributes.fileName splitBy '.')[0] ++ '_' ++ (now() as Number) ++ '.csv']" createParentDirectories="true" doc:name="Archive file"/>
+  `targetPath="/archive" renameTo="#[((vars.filePath splitBy '/')[-1] splitBy '.')[0] ++ '_' ++ (now() as Number) ++ '.csv']" createParentDirectories="true" doc:name="Archive file"/>
     <error-handler>
       <on-error-continue type="MULE:EXPRESSION">
         <sftp:move config-ref="Stock_SFTP" sourcePath="#[vars.filePath]" targetPath="/error" createParentDirectories="true" doc:name="Move bad file aside"/>
       </on-error-continue>
-    </error-handler>`,
+    </error-handler>
+    </try>`,
 )
 
 // ---- p-files-large-oom
@@ -136,7 +140,7 @@ const OOM_BROKEN = `<sftp:config name="Pos_SFTP">
     <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
 ---
-payload groupBy $.store mapObject (rows, store) -> (store): rows map (sale) -> { till: sale.till, sku: sale.sku, qty: sale.qty as Number, amount: sale.amount as Number }]]></ee:set-payload></ee:message>
+payload groupBy $.store mapObject (rows, store) -> { (store): rows map (sale) -> { till: sale.till, sku: sale.sku, qty: sale.qty as Number, amount: sale.amount as Number } }]]></ee:set-payload></ee:message>
   </ee:transform>
   <file:write config-ref="Out_Files" path="/out/sales.json"/>
   <sftp:move config-ref="Pos_SFTP" sourcePath="/in/pos-sales.csv" targetPath="/archive"/>
@@ -149,7 +153,7 @@ const OOM_FIXED = OOM_BROKEN.replace(
   `%dw 2.0
 output application/json
 ---
-payload groupBy $.store mapObject (rows, store) -> (store): rows map (sale) -> { till: sale.till, sku: sale.sku, qty: sale.qty as Number, amount: sale.amount as Number }`,
+payload groupBy $.store mapObject (rows, store) -> { (store): rows map (sale) -> { till: sale.till, sku: sale.sku, qty: sale.qty as Number, amount: sale.amount as Number } }`,
   `%dw 2.0
 input payload application/csv streaming=true
 output application/json deferred=true
@@ -162,19 +166,6 @@ const BATCH_FAILED_BROKEN = `<sftp:config name="Loyalty_SFTP">
   <sftp:connection host="\${sftp.host}" username="\${sftp.user}" password="\${secure::sftp.password}"/>
 </sftp:config>
 
-<batch:job jobName="loyalty-members-job" maxFailedRecords="-1" blockSize="100">
-  <batch:process-records>
-    <batch:step name="upsert-crm">
-      <batch:aggregator size="200">
-        <http:request method="POST" config-ref="Crm_API" path="/members/bulk"/>
-      </batch:aggregator>
-    </batch:step>
-  </batch:process-records>
-  <batch:on-complete>
-    <logger level="INFO" message="Member load finished"/>
-  </batch:on-complete>
-</batch:job>
-
 <flow name="loyalty-members-flow">
   <scheduler><scheduling-strategy><cron expression="0 30 1 * * ?" timeZone="UTC"/></scheduling-strategy></scheduler>
   <sftp:read config-ref="Loyalty_SFTP" path="/in/loyalty-members.csv" outputMimeType="application/csv"/>
@@ -184,31 +175,42 @@ output application/java
 ---
 payload map (row) -> { memberId: row.memberId, name: row.name, email: row.email, store: row.store, joined: row.joined as Date }]]></ee:set-payload></ee:message>
   </ee:transform>
-  <batch:execute name="loyalty-members-job"/>
+  <batch:job jobName="loyalty-members-job" maxFailedRecords="-1" blockSize="100">
+    <batch:process-records>
+      <batch:step name="upsert-crm">
+        <batch:aggregator size="200">
+          <http:request method="POST" config-ref="Crm_API" path="/members/bulk"/>
+        </batch:aggregator>
+      </batch:step>
+    </batch:process-records>
+    <batch:on-complete>
+      <logger level="INFO" message="Member load finished"/>
+    </batch:on-complete>
+  </batch:job>
 </flow>`
 
 const BATCH_FAILED_FIXED = BATCH_FAILED_BROKEN.replace(
-  `    </batch:step>
-  </batch:process-records>
-  <batch:on-complete>
-    <logger level="INFO" message="Member load finished"/>
-  </batch:on-complete>`,
-  `    </batch:step>
-    <batch:step name="collect-failures" acceptPolicy="ONLY_FAILURES">
-      <batch:aggregator size="500">
-        <ee:transform doc:name="Failed members to CSV">
-          <ee:message><ee:set-payload><![CDATA[%dw 2.0
+  `      </batch:step>
+    </batch:process-records>
+    <batch:on-complete>
+      <logger level="INFO" message="Member load finished"/>
+    </batch:on-complete>`,
+  `      </batch:step>
+      <batch:step name="collect-failures" acceptPolicy="ONLY_FAILURES">
+        <batch:aggregator size="500">
+          <ee:transform doc:name="Failed members to CSV">
+            <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/csv
 ---
 payload map (m) -> { memberId: m.memberId, name: m.name, error: error.description default "" }]]></ee:set-payload></ee:message>
-        </ee:transform>
-        <sftp:write config-ref="Loyalty_SFTP" path="/error/loyalty-members-failed.csv" mode="APPEND"/>
-      </batch:aggregator>
-    </batch:step>
-  </batch:process-records>
-  <batch:on-complete>
-    <logger level="INFO" message="#['Loaded ' ++ payload.successfulRecords ++ ', failed ' ++ payload.failedRecords]"/>
-  </batch:on-complete>`,
+          </ee:transform>
+          <sftp:write config-ref="Loyalty_SFTP" path="/error/loyalty-members-failed.csv" mode="APPEND"/>
+        </batch:aggregator>
+      </batch:step>
+    </batch:process-records>
+    <batch:on-complete>
+      <logger level="INFO" message="#['Loaded ' ++ payload.successfulRecords ++ ', failed ' ++ payload.failedRecords]"/>
+    </batch:on-complete>`,
 )
 
 // ---- p-files-ftp-mode
@@ -221,16 +223,15 @@ const FTP_BROKEN = `<ftp:config name="Pos_FTP">
   <ftp:list config-ref="Pos_FTP" directoryPath="/export" doc:name="List sales files">
     <ftp:matcher filenamePattern="*.txt"/>
   </ftp:list>
-  <foreach>
-    <ftp:read config-ref="Pos_FTP" path="#[attributes.path]" doc:name="Read sales totals"/>
+  <foreach collection="#[payload map $.attributes.path]">
+    <ftp:read config-ref="Pos_FTP" path="#[payload]" doc:name="Read sales totals"/>
     <ee:transform doc:name="Totals to rows">
       <ee:message><ee:set-payload><![CDATA[%dw 2.0
-input payload application/csv separator="|"
 output application/java
 ---
-payload map (r) -> { store: r.STORE, day: r.DATE, total: r.TOTAL as Number }]]></ee:set-payload></ee:message>
+read(payload, "application/csv", {separator: "|"}) map (r) -> { store: r.STORE, day: r.DATE, total: r.TOTAL as Number }]]></ee:set-payload></ee:message>
     </ee:transform>
-    <db:insert config-ref="Sales_DB"><db:sql>INSERT INTO daily_sales (store, day, total) VALUES (:store, :day, :total)</db:sql><db:input-parameters>#[payload]</db:input-parameters></db:insert>
+    <db:bulk-insert config-ref="Sales_DB"><db:sql>INSERT INTO daily_sales (store, day, total) VALUES (:store, :day, :total)</db:sql></db:bulk-insert>
   </foreach>
   <ftp:read config-ref="Pos_FTP" path="/export/receipts.zip" doc:name="Read receipt scans"/>
   <compression:extract doc:name="Extract receipt scans"/>
@@ -243,86 +244,106 @@ const FTP_FIXED = FTP_BROKEN.replace('passive="false" transferMode="ASCII"', 'pa
 const MONITOR_BROKEN = `<flow name="product-sync-flow">
   <scheduler><scheduling-strategy><cron expression="0 0 2 * * ?" timeZone="UTC"/></scheduling-strategy></scheduler>
   <file:read config-ref="Supplier_Files" path="products/nightly.csv" outputMimeType="application/csv"/>
-  <ee:transform doc:name="Rows to products">
-    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+  <batch:job jobName="product-sync-job" maxFailedRecords="-1" blockSize="100">
+    <batch:process-records>
+      <batch:step name="map-and-load-price">
+        <ee:transform doc:name="Row to product">
+          <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/java
 ---
-payload map (row) -> { sku: row.sku, supplier: row.supplier, price: row.price as Number }]]></ee:set-payload></ee:message>
-  </ee:transform>
-  <batch:execute name="product-sync-job"/>
-</flow>
-
-<batch:job jobName="product-sync-job" maxFailedRecords="-1" blockSize="100">
-  <batch:process-records>
-    <batch:step name="map-and-load-price">
-      <batch:aggregator size="200">
-        <db:bulk-insert config-ref="Shop_DB"><db:sql>INSERT INTO dbo.product_price (sku, supplier, price) VALUES (:sku, :supplier, :price)</db:sql></db:bulk-insert>
-      </batch:aggregator>
-    </batch:step>
-  </batch:process-records>
-  <batch:on-complete>
-    <logger level="INFO" message="#['Synced ' ++ payload.successfulRecords]"/>
-  </batch:on-complete>
-</batch:job>`
+{ sku: payload.sku, supplier: payload.supplier, price: payload.price as Number }]]></ee:set-payload></ee:message>
+        </ee:transform>
+        <batch:aggregator size="200">
+          <db:bulk-insert config-ref="Shop_DB"><db:sql>INSERT INTO dbo.product_price (sku, supplier, price) VALUES (:sku, :supplier, :price)</db:sql></db:bulk-insert>
+        </batch:aggregator>
+      </batch:step>
+    </batch:process-records>
+    <batch:on-complete>
+      <logger level="INFO" message="#['Synced ' ++ payload.successfulRecords]"/>
+    </batch:on-complete>
+  </batch:job>
+</flow>`
 
 const MONITOR_FIXED = MONITOR_BROKEN.replace(
-  'price: row.price as Number }',
-  'price: (row.price replace "," with ".") as Number }',
+  'price: payload.price as Number }',
+  'price: (payload.price replace "," with ".") as Number }',
 ).replace(
-  `    </batch:step>
-  </batch:process-records>`,
-  `    </batch:step>
-    <batch:step name="report-failures" acceptPolicy="ONLY_FAILURES">
-      <db:insert config-ref="Shop_DB"><db:sql>INSERT INTO dbo.product_sync_rejects (sku, reason) VALUES (:sku, :reason)</db:sql><db:input-parameters>#[{ sku: payload.sku, reason: error.description }]</db:input-parameters></db:insert>
-    </batch:step>
-  </batch:process-records>`,
+  `      </batch:step>
+    </batch:process-records>`,
+  `      </batch:step>
+      <batch:step name="report-failures" acceptPolicy="ONLY_FAILURES">
+        <db:insert config-ref="Shop_DB"><db:sql>INSERT INTO dbo.product_sync_rejects (sku, reason) VALUES (:sku, :reason)</db:sql><db:input-parameters>#[{ sku: payload.sku, reason: error.description }]</db:input-parameters></db:insert>
+      </batch:step>
+    </batch:process-records>`,
 )
 
 // ---- p-db-sql-deadlock
 const DEADLOCK_BROKEN = `<flow name="payment-flow">
   <http:listener config-ref="HTTP_Listener" path="/payments/{orderId}"/>
+  <set-variable variableName="orderId" value="#[attributes.uriParams.orderId]"/>
   <try transactionalAction="ALWAYS_BEGIN">
-    <db:update config-ref="Orders_DB"><db:sql>UPDATE dbo.orders SET status = 'PAID' WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: attributes.uriParams.orderId }]</db:input-parameters></db:update>
+    <db:update config-ref="Orders_DB"><db:sql>UPDATE dbo.orders SET status = 'PAID' WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: vars.orderId }]</db:input-parameters></db:update>
     <http:request method="POST" config-ref="Payment_Provider" path="/capture" doc:name="Capture payment"/>
-    <db:update config-ref="Orders_DB"><db:sql>UPDATE dbo.stock SET on_hand = on_hand - 1 WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: attributes.uriParams.orderId }]</db:input-parameters></db:update>
+    <db:update config-ref="Orders_DB"><db:sql>UPDATE dbo.stock SET on_hand = on_hand - 1 WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: vars.orderId }]</db:input-parameters></db:update>
   </try>
 </flow>
 
 <flow name="reservation-flow">
   <http:listener config-ref="HTTP_Listener" path="/reservations/{orderId}"/>
+  <set-variable variableName="orderId" value="#[attributes.uriParams.orderId]"/>
   <try transactionalAction="ALWAYS_BEGIN">
-    <db:update config-ref="Orders_DB"><db:sql>UPDATE dbo.stock SET reserved = reserved + 1 WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: attributes.uriParams.orderId }]</db:input-parameters></db:update>
-    <db:update config-ref="Orders_DB"><db:sql>UPDATE dbo.orders SET reserved = 1 WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: attributes.uriParams.orderId }]</db:input-parameters></db:update>
+    <db:update config-ref="Orders_DB"><db:sql>UPDATE dbo.stock SET reserved = reserved + 1 WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: vars.orderId }]</db:input-parameters></db:update>
+    <db:update config-ref="Orders_DB"><db:sql>UPDATE dbo.orders SET reserved = 1 WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: vars.orderId }]</db:input-parameters></db:update>
   </try>
 </flow>`
 
 const DEADLOCK_FIXED = `<flow name="payment-flow">
   <http:listener config-ref="HTTP_Listener" path="/payments/{orderId}"/>
+  <set-variable variableName="orderId" value="#[attributes.uriParams.orderId]"/>
   <http:request method="POST" config-ref="Payment_Provider" path="/capture" doc:name="Capture payment"/>
   <until-successful maxRetries="3" millisBetweenRetries="200">
+    <try>
     <try transactionalAction="ALWAYS_BEGIN">
-      <db:update config-ref="Orders_DB"><db:sql>UPDATE dbo.orders SET status = 'PAID' WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: attributes.uriParams.orderId }]</db:input-parameters></db:update>
-      <db:update config-ref="Orders_DB"><db:sql>UPDATE dbo.stock SET on_hand = on_hand - 1 WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: attributes.uriParams.orderId }]</db:input-parameters></db:update>
+      <db:update config-ref="Orders_DB"><db:sql>UPDATE dbo.orders SET status = 'PAID' WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: vars.orderId }]</db:input-parameters></db:update>
+      <db:update config-ref="Orders_DB"><db:sql>UPDATE dbo.stock SET on_hand = on_hand - 1 WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: vars.orderId }]</db:input-parameters></db:update>
+    </try>
       <error-handler>
         <on-error-propagate when="#[error.description contains '1205']"/>
-        <on-error-continue/>
+        <on-error-continue>
+          <set-variable variableName="dbError" value="#[error.description]"/>
+        </on-error-continue>
       </error-handler>
     </try>
   </until-successful>
+  <choice>
+    <when expression="#[vars.dbError != null]">
+      <raise-error type="APP:DATABASE_FAILED" description="#[vars.dbError]"/>
+    </when>
+  </choice>
 </flow>
 
 <flow name="reservation-flow">
   <http:listener config-ref="HTTP_Listener" path="/reservations/{orderId}"/>
+  <set-variable variableName="orderId" value="#[attributes.uriParams.orderId]"/>
   <until-successful maxRetries="3" millisBetweenRetries="200">
+    <try>
     <try transactionalAction="ALWAYS_BEGIN">
-      <db:update config-ref="Orders_DB"><db:sql>UPDATE dbo.orders SET reserved = 1 WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: attributes.uriParams.orderId }]</db:input-parameters></db:update>
-      <db:update config-ref="Orders_DB"><db:sql>UPDATE dbo.stock SET reserved = reserved + 1 WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: attributes.uriParams.orderId }]</db:input-parameters></db:update>
+      <db:update config-ref="Orders_DB"><db:sql>UPDATE dbo.orders SET reserved = 1 WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: vars.orderId }]</db:input-parameters></db:update>
+      <db:update config-ref="Orders_DB"><db:sql>UPDATE dbo.stock SET reserved = reserved + 1 WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: vars.orderId }]</db:input-parameters></db:update>
+    </try>
       <error-handler>
         <on-error-propagate when="#[error.description contains '1205']"/>
-        <on-error-continue/>
+        <on-error-continue>
+          <set-variable variableName="dbError" value="#[error.description]"/>
+        </on-error-continue>
       </error-handler>
     </try>
   </until-successful>
+  <choice>
+    <when expression="#[vars.dbError != null]">
+      <raise-error type="APP:DATABASE_FAILED" description="#[vars.dbError]"/>
+    </when>
+  </choice>
 </flow>`
 
 // ---- p-db-oracle-paging
@@ -503,39 +524,41 @@ const POISON_FIXED = POISON_BROKEN.replace(
 // ---- p-db-console-blocking
 const BLOCKING_BROKEN = `<flow name="refund-flow">
   <http:listener config-ref="HTTP_Listener" path="/refunds/{orderId}"/>
+  <set-variable variableName="orderId" value="#[attributes.uriParams.orderId]"/>
   <try transactionalAction="ALWAYS_BEGIN">
-    <db:update config-ref="Orders_DB"><db:sql>UPDATE dbo.orders SET status = 'REFUND_PENDING' WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: attributes.uriParams.orderId }]</db:input-parameters></db:update>
-    <db:update config-ref="Orders_DB"><db:sql>UPDATE dbo.stock SET on_hand = on_hand + 1 WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: attributes.uriParams.orderId }]</db:input-parameters></db:update>
+    <db:update config-ref="Orders_DB"><db:sql>UPDATE dbo.orders SET status = 'REFUND_PENDING' WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: vars.orderId }]</db:input-parameters></db:update>
+    <db:update config-ref="Orders_DB"><db:sql>UPDATE dbo.stock SET on_hand = on_hand + 1 WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: vars.orderId }]</db:input-parameters></db:update>
     <http:request method="POST" config-ref="Payment_Provider" path="/refunds" doc:name="Refund at the provider"/>
   </try>
   <ee:transform doc:name="Answer">
     <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
 ---
-{ order: attributes.uriParams.orderId, status: "accepted" }]]></ee:set-payload></ee:message>
+{ order: vars.orderId, status: "accepted" }]]></ee:set-payload></ee:message>
   </ee:transform>
 </flow>`
 
 const BLOCKING_FIXED = `<flow name="refund-flow">
   <http:listener config-ref="HTTP_Listener" path="/refunds/{orderId}"/>
+  <set-variable variableName="orderId" value="#[attributes.uriParams.orderId]"/>
   <try transactionalAction="ALWAYS_BEGIN">
-    <db:update config-ref="Orders_DB" queryTimeout="5" queryTimeoutUnit="SECONDS"><db:sql>UPDATE dbo.orders SET status = 'REFUND_PENDING' WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: attributes.uriParams.orderId }]</db:input-parameters></db:update>
-    <db:update config-ref="Orders_DB" queryTimeout="5" queryTimeoutUnit="SECONDS"><db:sql>UPDATE dbo.stock SET on_hand = on_hand + 1 WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: attributes.uriParams.orderId }]</db:input-parameters></db:update>
+    <db:update config-ref="Orders_DB" queryTimeout="5" queryTimeoutUnit="SECONDS"><db:sql>UPDATE dbo.orders SET status = 'REFUND_PENDING' WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: vars.orderId }]</db:input-parameters></db:update>
+    <db:update config-ref="Orders_DB" queryTimeout="5" queryTimeoutUnit="SECONDS"><db:sql>UPDATE dbo.stock SET on_hand = on_hand + 1 WHERE order_id = :orderId</db:sql><db:input-parameters>#[{ orderId: vars.orderId }]</db:input-parameters></db:update>
   </try>
   <http:request method="POST" config-ref="Payment_Provider" path="/refunds" doc:name="Refund at the provider"/>
   <ee:transform doc:name="Answer">
     <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
 ---
-{ order: attributes.uriParams.orderId, status: "accepted" }]]></ee:set-payload></ee:message>
+{ order: vars.orderId, status: "accepted" }]]></ee:set-payload></ee:message>
   </ee:transform>
 </flow>`
 
 // ---- p-db-console-plan
 const PLAN_BROKEN = `<flow name="settlement-flow">
   <scheduler><scheduling-strategy><cron expression="0 0 2 * * ?" timeZone="UTC"/></scheduling-strategy></scheduler>
-  <set-variable variableName="day" value="#[now() - |P1D| as Date {format: 'yyyy-MM-dd'}]"/>
-  <set-variable variableName="nextDay" value="#[now() as Date {format: 'yyyy-MM-dd'}]"/>
+  <set-variable variableName="day" value="#[(now() - |P1D|) as String {format: 'yyyy-MM-dd'}]"/>
+  <set-variable variableName="nextDay" value="#[now() as String {format: 'yyyy-MM-dd'}]"/>
   <db:select config-ref="Orders_DB" fetchSize="500">
     <db:sql>SELECT line_id, order_id, sku, qty, amount FROM dbo.order_lines WHERE CONVERT(varchar(10), shipped_at, 23) = :day</db:sql>
     <db:input-parameters>#[{ day: vars.day, nextDay: vars.nextDay }]</db:input-parameters>
@@ -900,4 +923,210 @@ const EXTRA = {
   'p-db-console-plan': { flow: 'settlement-flow', cfg: [dbMs('Orders_DB'), fileCfg('Finance_Files', 'finance')], yaml: { ...dbY('Orders', 'svc_orders'), ...dirY('finance', '/mnt/finance') }, cfgRef: '<db:config name="Orders_DB"', yamlKey: 'db: host:' },
 }
 
-export const FIX = Object.fromEntries(Object.entries(RAW).map(([id, e]) => [id, upgrade(e, EXTRA[id])]))
+// ---- what Run and Debug runs against: the backend of each lab, the failure cases, requests and the runs of the fixed project
+const secure = (...k) => Object.fromEntries(k.map((x) => [`secure::${x}.password`, 'lab-password']))
+const mqProps = { 'secure::mq.clientSecret': 'lab-secret' }
+const table = (key, rows) => ({ key, rows })
+const nightly = (flow) => ({ schedule: { flow } })
+const file = (path, content) => ({ file: { path, content } })
+const mq = (destination, payload, more) => ({ message: { kind: 'mq', destination, payload, ...more } })
+const get = (path) => ({ http: { method: 'GET', path } })
+const dbDown = { label: 'The database is down', patch: { systems: { db: { fault: 'CONNECTIVITY' } } } }
+const answers = (path, respond, more) => ({ systems: { http: [{ method: 'POST', path, respond, ...more }] } })
+const unavailable = { status: 503, body: { message: 'Unavailable' } }
+const req = (label, trigger) => (trigger.http ? { label, http: trigger.http } : { label, trigger })
+const run = (label, trigger, expect, c) => ({ label, ...(c && { case: c }), trigger, expect })
+
+const RECEIPT = file('/in/receipts-0412.csv', 'sku,warehouse,received\nBM-1001,AMS,40\nBM-1002,AMS,12\n')
+const RTM = file('/in/stock-rtm.csv', 'sku,warehouse,available\nBM-1001,RTM,25\nBM-1002,RTM,8\nBM-1003,RTM,60\n')
+const RTM_HALF = file('/in/stock-rtm.csv', 'sku,warehouse,available\nBM-1001,RTM,25\n')
+const POS = 'store,till,sku,qty,amount\nAMS01,1,BM-1001,2,19.90\nRTM02,3,BM-1002,1,5.50\n'
+const MEMBERS = 'memberId,name,email,store,joined\nM-1,Anna Visser,anna@example.com,AMS01,2026-03-14\nM-2,Bram Smit,bram@example.com,RTM02,2026-05-02\n'
+const status = (s, sequence) => mq('order-status', { orderId: 'BM-9001', status: s, sequence })
+const INVOICE = mq('invoice-events', { invoice: 'INV-5001', customer: 'C-100', amount: 120.5 })
+const LABEL = mq('shipment-requests', { order: 'BM-7001', address: { street: 'Kade 4', city: 'Rotterdam' }, parcels: 2 })
+const CUT_LABEL = mq('shipment-requests', '{"order":"BM-7002","address":{"street":"Ka', { mime: 'application/json' })
+// given as rows, so that the price with a decimal comma stays one value
+const PRICES = [{ sku: 'BM-1001', supplier: 'Noordhout', price: '12.50' }, { sku: 'BM-2001', supplier: 'Vanderberg', price: '29,17' }]
+
+const SIM = {
+  'p-files-sftp-double-pickup': {
+    scenario: { systems: { db: { tables: { stock: table('sku', [{ sku: 'BM-1001', on_hand: 100 }, { sku: 'BM-1002', on_hand: 30 }]) } } }, properties: secure('sftp', 'db') },
+    cases: [{ label: 'The other replica booked this file already', patch: { systems: { objectStore: { Receipt_Store: { 'receipts-0412.csv': true } } } } }],
+    requests: [req('A goods receipt file arrives', RECEIPT), req('A second receipt file arrives', file('/in/receipts-0413.csv', 'sku,warehouse,received\nBM-1001,AMS,5\n'))],
+    runs: [
+      run('A new file is booked', RECEIPT, { logHas: 'Read receipts-0412\\.csv' }),
+      run('A booked file is skipped', RECEIPT, { logHas: 'Skipped receipts-0412\\.csv', handled: 'DUPLICATE_MESSAGE' }, 'The other replica booked this file already'),
+    ],
+  },
+  'p-files-sftp-partial-file': {
+    scenario: {
+      systems: { db: { tables: { stock_level: table(['sku', 'warehouse'], [{ sku: 'BM-1001', warehouse: 'RTM', available: 10 }, { sku: 'BM-1002', warehouse: 'RTM', available: 5 }, { sku: 'BM-1003', warehouse: 'RTM', available: 0 }]) } } },
+      properties: secure('sftp', 'db'),
+    },
+    cases: [dbDown],
+    requests: [req('The whole Rotterdam file', RTM), req('The file as it is halfway through the upload', RTM_HALF)],
+    runs: [
+      run('The whole file is loaded', RTM, { logHas: 'Loading stock-rtm\\.csv' }),
+      run('A database outage is reported', RTM, { logHas: 'DB:CONNECTIVITY' }, dbDown.label),
+    ],
+  },
+  'p-files-sftp-archive': {
+    scenario: {
+      systems: {
+        files: { '/in/stock-ams.csv': 'sku,warehouse,available\nBM-1001,AMS,25\n', '/archive/stock-ams.csv': 'sku,warehouse,available\nBM-1001,AMS,20\n' },
+        http: [{ method: 'POST', path: '/stock/levels', respond: { status: 200, body: { accepted: true } } }],
+      },
+      properties: secure('sftp'),
+    },
+    cases: [
+      { label: 'The file has a bad number', patch: { systems: { files: { '/in/stock-ams.csv': 'sku,warehouse,available\nBM-1001,AMS,twenty\n' } } } },
+      { label: 'The stock service answers 503', patch: answers('/stock/levels', unavailable) },
+    ],
+    requests: [req('Run the poll', nightly('stock-archive-flow')), req('Send the poll once more', nightly('stock-archive-flow'))],
+    runs: [
+      run('A corrected file is posted and archived', nightly('stock-archive-flow'), { logHas: 'flow=log-with-correlation-id' }),
+      run('A file with a bad number goes to /error', nightly('stock-archive-flow'), { handled: 'MULE:EXPRESSION' }, 'The file has a bad number'),
+      run('A service outage is reported', nightly('stock-archive-flow'), { logHas: 'HTTP:SERVICE_UNAVAILABLE' }, 'The stock service answers 503'),
+    ],
+  },
+  'p-files-large-oom': {
+    scenario: { systems: { files: { '/in/pos-sales.csv': POS } }, properties: secure('sftp') },
+    cases: [{ label: 'The sales file has not arrived', patch: { systems: { files: { '/in/pos-sales.csv': null } } } }],
+    requests: [req('Run the night job', nightly('pos-sales-flow')), req('Run the night job once more', nightly('pos-sales-flow'))],
+    runs: [
+      run('The sales are written', nightly('pos-sales-flow'), { logHas: 'flow=log-with-correlation-id' }),
+      run('A missing file is reported', nightly('pos-sales-flow'), { logHas: 'SFTP:ILLEGAL_PATH' }, 'The sales file has not arrived'),
+    ],
+  },
+  'p-files-batch-failed-records': {
+    scenario: { systems: { files: { '/in/loyalty-members.csv': MEMBERS }, http: [{ method: 'POST', path: '/members/bulk', respond: { status: 200, body: { ok: true } } }] }, properties: secure('sftp') },
+    cases: [{ label: 'The CRM answers 503', patch: answers('/members/bulk', unavailable) }],
+    requests: [req('Run the member load', nightly('loyalty-members-flow')), req('Run the member load once more', nightly('loyalty-members-flow'))],
+    runs: [
+      run('All members load', nightly('loyalty-members-flow'), { logHas: 'Loaded 2, failed 0' }),
+      run('Failed members are counted and kept', nightly('loyalty-members-flow'), { logHas: 'Loaded 0, failed 2' }, 'The CRM answers 503'),
+    ],
+  },
+  'p-files-ftp-mode': {
+    scenario: {
+      systems: { files: { '/export/sales-ams.txt': 'STORE|DATE|TOTAL\nAMS01|2026-11-12|1520.40\n', '/export/receipts.zip': 'PK-receipt-scans' }, db: { tables: { daily_sales: table(['store', 'day'], []) } } },
+      properties: secure('ftp', 'db'),
+    },
+    cases: [{ label: 'The receipt ZIP is missing', patch: { systems: { files: { '/export/receipts.zip': null } } } }],
+    requests: [req('Run the import', nightly('sales-import-flow')), req('Run the import once more', nightly('sales-import-flow'))],
+    runs: [
+      run('The totals and the ZIP are read', nightly('sales-import-flow'), { logHas: 'flow=log-with-correlation-id' }),
+      run('A missing ZIP is reported', nightly('sales-import-flow'), { logHas: 'FTP:ILLEGAL_PATH' }, 'The receipt ZIP is missing'),
+    ],
+  },
+  'p-batch-monitor-step': {
+    scenario: { systems: { files: { 'products/nightly.csv': PRICES }, db: { tables: { product_price: table('sku', []), product_sync_rejects: table('sku', []) } } }, properties: secure('db') },
+    cases: [{ label: 'A price that is not a number', patch: { systems: { files: { 'products/nightly.csv': [PRICES[0], { sku: 'BM-3001', supplier: 'Kuiper', price: 'unknown' }] } } } }],
+    requests: [req('Run the price sync', nightly('product-sync-flow')), req('Run the price sync once more', nightly('product-sync-flow'))],
+    runs: [
+      run('Both suppliers are synced', nightly('product-sync-flow'), { logHas: 'Synced 2' }),
+      run('A bad price fails only its own record', nightly('product-sync-flow'), { logHas: 'Synced 1' }, 'A price that is not a number'),
+    ],
+  },
+  'p-db-sql-deadlock': {
+    scenario: {
+      systems: {
+        db: { tables: { orders: table('order_id', [{ order_id: 'BM-1', status: 'NEW', reserved: 0 }]), stock: table('order_id', [{ order_id: 'BM-1', on_hand: 5, reserved: 0 }]) } },
+        http: [{ method: 'POST', path: '/capture', respond: { status: 200, body: { captured: true } } }],
+      },
+      properties: secure('db'),
+    },
+    cases: [
+      { label: 'SQL Server picks the call as deadlock victim', patch: { systems: { db: { failWhen: [{ match: 'UPDATE dbo.stock', description: 'Transaction was deadlocked on lock resources and has been chosen as the deadlock victim. Error 1205.' }] } } } },
+      { label: 'The stock update breaks a constraint', patch: { systems: { db: { failWhen: [{ match: 'UPDATE dbo.stock', description: 'The UPDATE statement conflicted with a CHECK constraint. Error 547.' }] } } } },
+    ],
+    requests: [req('Pay order BM-1', get('/payments/BM-1')), req('Reserve stock for order BM-1', get('/reservations/BM-1'))],
+    runs: [
+      run('A payment goes through', get('/payments/BM-1'), { status: 200 }),
+      run('A reservation goes through', get('/reservations/BM-1'), { status: 200 }),
+      run('A victim is tried again', get('/payments/BM-1'), { status: 500, logHas: 'attempt 4 of 4' }, 'SQL Server picks the call as deadlock victim'),
+      run('Another error ends the call at once', get('/payments/BM-1'), { status: 500, logHas: 'Error 547', handled: 'DB:QUERY_EXECUTION' }, 'The stock update breaks a constraint'),
+    ],
+  },
+  'p-db-oracle-paging': {
+    scenario: {
+      systems: { db: { tables: { customers: table('customer_id', [{ customer_id: 2, name: 'Bram Smit', email: 'bram@example.com', country: 'NL' }, { customer_id: 1, name: 'Anna Visser', email: 'anna@example.com', country: 'NL' }]) } } },
+      properties: secure('db'),
+    },
+    cases: [dbDown],
+    requests: [req('Run the export', nightly('customer-export-flow')), req('Run the export once more', nightly('customer-export-flow'))],
+    runs: [
+      run('The customers are exported', nightly('customer-export-flow'), { logHas: 'flow=log-with-correlation-id' }),
+      run('A database outage is reported', nightly('customer-export-flow'), { logHas: 'DB:CONNECTIVITY' }, dbDown.label),
+    ],
+  },
+  'p-db-bulk-insert': {
+    scenario: { systems: { files: { 'prices/nightly.csv': 'sku,price\nBM-1001,9.95\nBM-1002,4.50\nBM-1003,12.00\n' }, db: { tables: { prices: table('sku', []) } } }, properties: secure('db') },
+    cases: [{ label: 'One row has a SKU that is there already', patch: { systems: { files: { 'prices/nightly.csv': 'sku,price\nBM-1001,9.95\nBM-1001,9.99\nBM-1003,12.00\n' } } } }],
+    requests: [req('Run the price import', nightly('price-import-flow')), req('Run the price import once more', nightly('price-import-flow'))],
+    runs: [
+      run('The file is loaded', nightly('price-import-flow'), { logHas: 'flow=log-with-correlation-id' }),
+      run('Only the bad row is rejected', nightly('price-import-flow'), { logHas: 'Rejected BM-1001', handled: 'DB:QUERY_EXECUTION' }, 'One row has a SKU that is there already'),
+    ],
+  },
+  'p-mq-fifo-order': {
+    scenario: { systems: { db: { tables: { order_status: table('order_id', [{ order_id: 'BM-9001', status: 'shipped', sequence: 3 }]) } } }, properties: { ...mqProps, ...secure('db') } },
+    cases: [dbDown],
+    requests: [req('The late paid event', status('paid', 2)), req('The shipped event', status('shipped', 3))],
+    runs: [
+      run('A late event is taken', status('paid', 2), { logHas: 'Order BM-9001 is paid' }),
+      run('A database outage fails the message', status('shipped', 3), { logHas: 'DB:CONNECTIVITY' }, dbDown.label),
+    ],
+  },
+  'p-mq-dlq-redrive': {
+    scenario: { systems: { http: [{ method: 'POST', path: '/invoices', respond: { status: 201, body: { created: true } } }] }, properties: mqProps },
+    cases: [
+      { label: 'Billing answers 503', patch: answers('/invoices', unavailable) },
+    ],
+    requests: [req('Invoice INV-5001 arrives', INVOICE), req('Invoice INV-5002 arrives', mq('invoice-events', { invoice: 'INV-5002', customer: 'C-101', amount: 80 }))],
+    runs: [
+      run('A new invoice is created', INVOICE, { logHas: 'Created INV-5001' }),
+      run('A failed call fails the delivery', INVOICE, { logHas: 'HTTP:SERVICE_UNAVAILABLE' }, 'Billing answers 503'),
+    ],
+  },
+  'p-mq-poison': {
+    scenario: { systems: { http: [{ method: 'POST', path: '/labels', respond: { status: 201, body: { order: 'BM-7001', labelId: 'L-1' } } }] }, properties: mqProps },
+    cases: [{ label: 'The carrier is down', patch: { systems: { http: [{ method: 'POST', path: '/labels', respond: { fault: 'CONNECTIVITY' } }] } } }],
+    requests: [req('A good shipment request', LABEL), req('The cut off message', CUT_LABEL)],
+    runs: [
+      run('A label is created', LABEL, { logHas: 'Label created for BM-7001' }),
+      run('The cut off message is logged and acknowledged', CUT_LABEL, { logHas: 'not retried', handled: 'MULE:EXPRESSION' }),
+      run('A carrier outage is not swallowed', LABEL, { handled: 'HTTP:CONNECTIVITY' }, 'The carrier is down'),
+    ],
+  },
+  'p-db-console-blocking': {
+    scenario: {
+      systems: {
+        db: { tables: { orders: table('order_id', [{ order_id: 'BM-1', status: 'PAID' }]), stock: table('order_id', [{ order_id: 'BM-1', on_hand: 4 }]) } },
+        http: [{ method: 'POST', path: '/refunds', respond: { status: 200, body: { refunded: true } } }],
+      },
+      properties: secure('db'),
+    },
+    cases: [{ label: 'The payment provider does not answer', patch: answers('/refunds', { status: 200, body: {} }, { latencyMs: 60000 }) }],
+    requests: [req('Refund order BM-1', get('/refunds/BM-1')), req('Refund an unknown order', get('/refunds/BM-99'))],
+    runs: [
+      run('A refund is accepted', get('/refunds/BM-1'), { status: 200, bodyHas: 'BM-1.*accepted' }),
+      run('A silent provider ends with a timeout', get('/refunds/BM-1'), { status: 500, logHas: 'HTTP:TIMEOUT' }, 'The payment provider does not answer'),
+    ],
+  },
+  'p-db-console-plan': {
+    scenario: {
+      systems: { db: { tables: { order_lines: table('line_id', [{ line_id: 1, order_id: 'BM-1', sku: 'BM-1001', qty: 2, amount: 19.9, shipped_at: '2026-11-12T14:05:00' }, { line_id: 2, order_id: 'BM-2', sku: 'BM-1002', qty: 1, amount: 5.5, shipped_at: '2026-11-10T09:00:00' }]) } } },
+      properties: secure('db'),
+    },
+    cases: [dbDown],
+    requests: [req('Run the settlement', nightly('settlement-flow')), req('Run the settlement once more', nightly('settlement-flow'))],
+    runs: [
+      run('The settlement file is written', nightly('settlement-flow'), { logHas: 'flow=log-with-correlation-id' }),
+      run('A database outage is reported', nightly('settlement-flow'), { logHas: 'DB:CONNECTIVITY' }, dbDown.label),
+    ],
+  },
+}
+
+export const FIX = Object.fromEntries(Object.entries(RAW).map(([id, e]) => [id, { ...upgrade(e, EXTRA[id]), ...SIM[id] }]))

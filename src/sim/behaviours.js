@@ -344,8 +344,12 @@ export const BEHAVIOURS = {
   },
 
   'http-request'({ c, event, run, flow }) {
-    const method = String(c.method || 'GET').toUpperCase()
+    const method = String(run.value(c.method || 'GET', event, flow) || 'GET').toUpperCase()
     let path = String(run.value(c.path || '/', event, flow) ?? '/')
+    // a full URL (the url attribute): the parts written as #[...] inside the text are filled in, and the endpoint of the
+    // scenario is matched on the path, whatever the host is
+    path = path.replace(/#\[([^\]]*(?:\[[^\]]*\][^\]]*)*)\]/g, (all, expr) => String(run.value(`#[${expr}]`, event, flow) ?? ''))
+    path = path.replace(/^(?:https?:\/\/[^/?#]*|\$\{[^}]+\})/i, '') || '/'
     path = path.replace(/\{(\w+)\}/g, (all, name) => {
       const v = lookup(event, name)
       return v === undefined ? all : encodeURIComponent(String(v))
@@ -366,7 +370,8 @@ export const BEHAVIOURS = {
       const r = list ? list[Math.min(n - 1, list.length - 1)] : typeof ep.respond === 'function' ? ep.respond({ ...request, params: matchPath(ep.path, path) }) : (ep.respond ?? { status: 200, body: null })
       answer = { latencyMs: ep.latencyMs ?? 80, ...r }
     }
-    const timeout = Number(c.responseTimeout) > 0 ? Number(c.responseTimeout) : 10000
+    const asked = Number(c.responseTimeout ? run.value(c.responseTimeout, event, flow) : 0)
+    const timeout = asked > 0 ? asked : 10000
     const latency = answer.latencyMs ?? 80
     run.effects.http.push({ method, path, body: request.body, status: answer.fault ? answer.fault : latency > timeout ? 'TIMEOUT' : answer.status, t: run.t })
     if (answer.fault === 'CONNECTIVITY') {

@@ -24,12 +24,12 @@ const errHas = (type, code) => `type="[^"]*${type}[^"]*">(?:(?!</on-error).)*?<f
 const globalFile = (body) =>
   X(`<configuration-properties file="config.yaml"/>
 <secure-properties:config name="Secure_Properties_Config" file="secure.yaml" key="@{mule.key}"/>
-<configuration defaultErrorHandler-ref="global-error-handler"/>
-
 ${body}`)
 
 const errorFile = (cases) =>
-  X(`<error-handler name="global-error-handler">
+  X(`<configuration defaultErrorHandler-ref="global-error-handler"/>
+
+<error-handler name="global-error-handler">
 ${cases
   .map((c) => {
     const mode = c.mode ?? 'propagate'
@@ -60,7 +60,7 @@ const base = (impl) => [
   chk(PF, `Create ${impl} with the flows of the integration`, { in: impl, has: '<flow\\s' }),
   chk(PF, 'Create common.xml with the sub-flows the flows share', { in: 'common.xml', has: '<sub-flow\\s' }),
   chk(PF, 'Create error-handling.xml with the global error handler named global-error-handler', { in: 'error-handling.xml', has: '<error-handler\\s+name="global-error-handler"' }),
-  chk(G, 'Make global-error-handler the default error handler of the application (configuration element, defaultErrorHandler-ref)', { in: 'global.xml', has: '<configuration\\s[^>]*defaultErrorHandler-ref="global-error-handler"' }),
+  chk(G, 'Make global-error-handler the default error handler of the application: in error-handling.xml add the configuration element with defaultErrorHandler-ref', { in: 'error-handling.xml', has: '<configuration\\s[^>]*defaultErrorHandler-ref="global-error-handler"' }),
   chk(G, 'Add a secure-properties config that reads secure.yaml, for the secrets', { in: 'global.xml', has: '<secure-properties:config\\s' }),
   chk(S, 'In error-handling.xml create the sub-flow log-error: it logs at ERROR the error type, error.description and the correlation id', { in: 'error-handling.xml', flow: 'log-error', has: 'level="ERROR".*?error\\.description.*?correlationId' }),
 ]
@@ -119,7 +119,8 @@ output application/json
 
 <sub-flow name="read-pending-members">
   <db:select config-ref="Database_Config">
-    <db:sql>SELECT TOP @{sync.batchSize} customer_id, name, tier, city, country FROM dbo.loyalty_members WHERE sync_status = 'PENDING' ORDER BY customer_id</db:sql>
+    <db:sql>SELECT TOP (:batchSize) customer_id, name, tier, city, country FROM dbo.loyalty_members WHERE sync_status = 'PENDING' ORDER BY customer_id</db:sql>
+    <db:input-parameters>#[{ batchSize: p('sync.batchSize') as Number }]</db:input-parameters>
   </db:select>
   <set-variable variableName="members" value="#[payload]"/>
 </sub-flow>
@@ -208,7 +209,7 @@ db:
     chk('Flow loyalty-sync-flow', 'Flow loyalty-sync-flow: a choice that does nothing more when the batch is empty (isEmpty(payload)) and a call to log-run-summary at the end', { flow: 'loyalty-sync-flow', has: `<choice>.*?isEmpty\\(payload\\).*?${fr('log-run-summary')}` }),
     chk('Flow get-member', 'Flow get-member (the implementation of GET /members/{customerId}): validates the id with flow-ref validate-customer-id, then reads the member from dbo.loyalty_members', { flow: 'get-member', has: `${fr('validate-customer-id')}.*?<db:select.*?loyalty_members.*?customer_id\\s*=\\s*:id` }),
     chk('Flow get-member', 'Flow get-member: raise-error APP:NOT_FOUND when the query returns nothing', { flow: 'get-member', has: 'isEmpty\\(payload\\).*?<raise-error\\s+type="APP:NOT_FOUND"' }),
-    chk(S, 'Sub-flow read-pending-members: db:select of the rows with sync_status PENDING, TOP ${sync.batchSize}, kept in the variable members', { flow: 'read-pending-members', has: `<db:select.*?TOP\\s+\\$\\{sync\\.batchSize\\}.*?loyalty_members.*?PENDING.*?<set-variable\\s+variableName="members"` }),
+    chk(S, 'Sub-flow read-pending-members: db:select of the rows with sync_status PENDING, TOP (:batchSize) with the parameter batchSize taken from sync.batchSize, kept in the variable members', { flow: 'read-pending-members', has: `<db:select.*?TOP\\s*\\(:batchSize\\).*?loyalty_members.*?PENDING.*?batchSize:\\s*p\\('sync\\.batchSize'\\).*?<set-variable\\s+variableName="members"` }),
     chk(S, 'Sub-flow members-to-accounts: a Transform Message that maps each row to an Account (Name, Brightmart_Customer_Id__c, Loyalty_Tier__c, BillingCity)', { flow: 'members-to-accounts', has: '<ee:transform.*?Brightmart_Customer_Id__c.*?Loyalty_Tier__c.*?BillingCity' }),
     chk(S, 'Sub-flow upsert-accounts: salesforce:upsert of the object Account on the external id Brightmart_Customer_Id__c', { flow: 'upsert-accounts', has: A('salesforce:upsert', 'objectType="Account"', 'externalIdFieldName="Brightmart_Customer_Id__c"') }),
     chk(S, 'Sub-flow mark-results: a foreach over payload.items with a choice that calls mark-row-synced or mark-row-failed with flow-ref', { flow: 'mark-results', has: `<foreach.*?<choice>.*?${fr('mark-row-synced')}.*?${fr('mark-row-failed')}` }),
@@ -231,7 +232,7 @@ db:
 // SAP: order to IDoc ORDERS05, status back from ALEAUD
 PROJECT['p-e2e-sap'] = {
   brief:
-    'Brightmart web orders go to SAP as IDoc ORDERS05, and SAP answers later with an audit IDoc ALEAUD01 that says if the order was posted (STATUS 53) or not (51). The imported specification gives POST /orders and GET /orders/{orderId}; the APIkit flows call your flows post-order and get-order-status with flow-ref. Build global.xml, sap-orders.xml, common.xml and error-handling.xml plus config.yaml. post-order checks the order, maps it to ORDERS05, sends it with retries and answers 202. A listener flow takes the audit IDoc and keeps the status of the order in an object store, which get-order-status reads. SAP down gives 503, SAP timeout 504, unknown order 404, an order without items 400. The SAP password is a secure property.',
+    'Brightmart web orders go to SAP as IDoc ORDERS05, and SAP answers later with an audit IDoc ALEAUD01 that says if the order was posted (STATUS 53) or not (51). The imported specification gives POST /orders and GET /orders/{orderId}; the APIkit flows call your flows post-order and get-order-status with flow-ref. Build global.xml, sap-orders.xml, common.xml and error-handling.xml plus config.yaml. post-order checks the order, maps it to ORDERS05, sends it with retries and answers 202. A listener flow takes the audit IDoc and keeps the status of the order in an object store, which get-order-status reads. SAP down or too slow gives 503 once the retries are used up, unknown order 404, an order without items 400. The SAP password is a secure property.',
   fixedFiles: {
     [M + 'global.xml']: globalFile(`<sap:sap-config name="SAP_Config">
   <sap:simple-connection-provider-connection applicationServerHost="@{sap.applicationServerHost}" systemNumber="@{sap.systemNumber}" client="@{sap.client}" username="@{sap.username}" password="@{secure::sap.password}"/>
@@ -308,7 +309,9 @@ ORDERS05: { IDOC @(BEGIN: "1"): {
 </sub-flow>
 
 <sub-flow name="store-order-status">
-  <os:store key="#[vars.orderId]" objectStore="Order_Status_Store">#[vars.orderStatus]</os:store>
+  <os:store key="#[vars.orderId]" objectStore="Order_Status_Store">
+    <os:value>#[vars.orderStatus]</os:value>
+  </os:store>
 </sub-flow>
 
 <sub-flow name="log-order-step">
@@ -316,7 +319,6 @@ ORDERS05: { IDOC @(BEGIN: "1"): {
 </sub-flow>`),
     [M + 'error-handling.xml']: errorFile([
       { t: 'SAP:CONNECTIVITY, MULE:RETRY_EXHAUSTED', code: 503, msg: 'SAP is not available' },
-      { t: 'SAP:TIMEOUT', code: 504, msg: 'SAP did not answer in time' },
       { t: 'OS:KEY_NOT_FOUND, APP:NOT_FOUND', code: 404, msg: 'No status for this order yet', mode: 'continue' },
       { t: 'APP:BAD_REQUEST', code: 400, msg: 'The order is not valid', mode: 'continue' },
     ]),
@@ -348,8 +350,7 @@ retry:
     chk(S, 'Sub-flow send-idoc in common.xml: sap:send (Send IDoc) with idocName ORDERS05', { in: 'common.xml', flow: 'send-idoc', has: A('sap:send', 'idocName="ORDERS05"') }),
     chk(S, 'Sub-flow store-order-status in common.xml: os:store of the order status under the order id in Order_Status_Store', { in: 'common.xml', flow: 'store-order-status', has: '<os:store\\s(?=[^>]*Order_Status_Store)' }),
     chk(S, 'Sub-flow log-order-step in common.xml: logs the order id and the correlation id', { in: 'common.xml', flow: 'log-order-step', has: '<logger.*?orderId.*?correlationId' }),
-    chk(FAIL, 'Failure, SAP not reachable or retries used up (SAP:CONNECTIVITY, MULE:RETRY_EXHAUSTED): log it and answer 503', { in: 'error-handling.xml', has: errHas('SAP:CONNECTIVITY', 503) }),
-    chk(FAIL, 'Failure, SAP too slow (SAP:TIMEOUT): log it and answer 504', { in: 'error-handling.xml', has: errHas('SAP:TIMEOUT', 504) }),
+    chk(FAIL, 'Failure, SAP not reachable or too slow until the retries are used up (SAP:CONNECTIVITY, MULE:RETRY_EXHAUSTED): log it and answer 503', { in: 'error-handling.xml', has: errHas('SAP:CONNECTIVITY', 503) }),
     chk(FAIL, 'Failure, no status for the order yet (OS:KEY_NOT_FOUND, APP:NOT_FOUND): log it and answer 404', { in: 'error-handling.xml', has: errHas('OS:KEY_NOT_FOUND', 404) }),
     chk(FAIL, 'Failure, order without items (APP:BAD_REQUEST from validate-order): log it and answer 400', { in: 'error-handling.xml', has: errHas('APP:BAD_REQUEST', 400) }),
     chk(FAIL, 'Failure, transient SAP error: send-idoc retries with until-successful, maxRetries ${retry.attempts} and millisBetweenRetries ${retry.delayMs}', { in: 'common.xml', flow: 'send-idoc', has: '<until-successful\\s(?=[^>]*\\$\\{retry\\.attempts\\})(?=[^>]*\\$\\{retry\\.delayMs\\})' }),
@@ -387,9 +388,10 @@ PROJECT['p-e2e-workday'] = {
 
 <sub-flow name="run-badge-sync">
   <logger level="INFO" message="#['Badge sync started, correlation ' ++ correlationId]"/>
-  <os:retrieve key="watermark" objectStore="Badge_Store" target="from">
+  <os:retrieve key="watermark" objectStore="Badge_Store">
     <os:default-value>#[p('sync.since')]</os:default-value>
   </os:retrieve>
+  <set-variable variableName="from" value="#[payload]"/>
   <set-variable variableName="to" value="#[now()]"/>
   <flow-ref name="read-workers"/>
   <flow-ref name="workers-to-badge-holders"/>
@@ -467,7 +469,9 @@ payload.Report_Entry map {
 
 <sub-flow name="reject-worker">
   <logger level="WARN" message="#['Worker ' ++ payload.id ++ ' rejected, no email or no site, correlation ' ++ correlationId]"/>
-  <os:store key="#['rejected-' ++ payload.id]" objectStore="Badge_Store">#[payload]</os:store>
+  <os:store key="#['rejected-' ++ payload.id]" objectStore="Badge_Store">
+    <os:value>#[payload]</os:value>
+  </os:store>
 </sub-flow>
 
 <sub-flow name="replay-rejected">
@@ -487,7 +491,9 @@ payload.Report_Entry map {
 </sub-flow>
 
 <sub-flow name="save-watermark">
-  <os:store key="watermark" objectStore="Badge_Store">#[vars.to]</os:store>
+  <os:store key="watermark" objectStore="Badge_Store">
+    <os:value>#[vars.to]</os:value>
+  </os:store>
 </sub-flow>`),
     [M + 'error-handling.xml']: errorFile([
       { t: 'HTTP:CONNECTIVITY, HTTP:SERVICE_UNAVAILABLE', code: 503, msg: 'Workday is not available' },
@@ -600,6 +606,12 @@ PROJECT['p-e2e-servicenow'] = {
   <anypoint-mq:subscriber config-ref="Anypoint_MQ_Config" destination="@{mq.retryQueue}" acknowledgementMode="AUTO"/>
   <flow-ref name="raise-incident"/>
   <logger level="INFO" message="#['Retried alert handled, correlation ' ++ correlationId]"/>
+  <error-handler>
+    <!-- the error goes on, so the message is not acknowledged and the queue moves it to the DLQ after its deliveries -->
+    <on-error-propagate type="ANY">
+      <flow-ref name="log-error"/>
+    </on-error-propagate>
+  </error-handler>
 </flow>
 
 <flow name="replay-dlq-flow">
@@ -684,7 +696,7 @@ admin:
     chk(FAIL, 'Failure, the integration user is refused (HTTP:UNAUTHORIZED, HTTP:FORBIDDEN): log it and answer 401', { in: 'error-handling.xml', has: errHas('HTTP:UNAUTHORIZED', 401) }),
     chk(FAIL, 'Failure, unknown incident (HTTP:NOT_FOUND, APP:NOT_FOUND): log it and answer 404', { in: 'error-handling.xml', has: errHas('HTTP:NOT_FOUND', 404) }),
     chk(FAIL, 'Failure, an alert without store, device or problem (APP:BAD_REQUEST): log it and answer 400', { in: 'error-handling.xml', has: errHas('APP:BAD_REQUEST', 400) }),
-    chk(FAIL, 'Failure, a message that keeps failing: the subscriber has no handler of its own, so the queue moves it to the DLQ, and replay-dlq-flow brings it back from mq.dlq', { flow: 'replay-dlq-flow', has: '<anypoint-mq:consume\\s(?=[^>]*mq\\.dlq)' }),
+    chk(FAIL, 'Failure, a message that keeps failing: incident-retry-subscriber-flow has its own on-error-propagate that logs it, so the message is not acknowledged and the queue moves it to the DLQ', { flow: 'incident-retry-subscriber-flow', has: '<on-error-propagate\\s+type="ANY">.*?<flow-ref\\s+name="log-error"' }),
     chk(PR, 'config.yaml: snow with assignmentGroup and responseTimeout 20000', { in: 'config.yaml', has: 'snow:\\s*assignmentGroup:.*?responseTimeout:\\s*"?20000' }),
     chk(PR, 'config.yaml: mq with retryQueue store-incident-retry and dlq store-incident-dlq', { in: 'config.yaml', has: 'mq:\\s*retryQueue:\\s*"?store-incident-retry"?\\s*dlq:\\s*"?store-incident-dlq' }),
     chk(PR, 'config.yaml: admin port 8082', { in: 'config.yaml', has: 'admin:\\s*port:\\s*"?8082' }),
@@ -759,7 +771,9 @@ output application/json
 
 <sub-flow name="reject-customer">
   <logger level="WARN" message="#['Dataverse refused ' ++ vars.customerNo ++ ': ' ++ (error.description default '') ++ ', correlation ' ++ correlationId]"/>
-  <os:store key="#[vars.customerNo]" objectStore="Reject_Store">#[{ customerNo: vars.customerNo, reason: error.description, customer: vars.customer }]</os:store>
+  <os:store key="#[vars.customerNo]" objectStore="Reject_Store">
+    <os:value>#[{ customerNo: vars.customerNo, reason: error.description, customer: vars.customer }]</os:value>
+  </os:store>
 </sub-flow>
 
 <sub-flow name="log-customer-step">
@@ -811,7 +825,7 @@ output application/json
 // Shopify: order webhook in, stock out
 PROJECT['p-e2e-shopify'] = {
   brief:
-    'Shopify and the Brightmart order system talk in both directions. Inbound: the orders/create webhook arrives on /api/webhooks/orders, its HMAC signature is checked, the order is mapped to the order system format and published to an Anypoint MQ queue, and Shopify gets a fast answer. Outbound: PUT /stock/{sku} sets the stock of a product on the Shopify Admin GraphQL API. The APIkit flow calls your flow put-stock with flow-ref. Build global.xml, shopify.xml, common.xml, error-handling.xml and config.yaml. A wrong signature gives 401, an unknown sku 404, a negative stock or a refusal from Shopify 400, Shopify down 503, timeout 504. Throttling (429) is retried. The access token, API secret and MQ secrets are secure properties.',
+    'Shopify and the Brightmart order system talk in both directions. Inbound: the orders/create webhook arrives on /api/webhooks/orders, its HMAC signature is checked, the order is mapped to the order system format and published to an Anypoint MQ queue, and Shopify gets a fast answer. Outbound: PUT /stock/{sku} sets the stock of a product on the Shopify Admin GraphQL API. The APIkit flow calls your flow put-stock with flow-ref. Build global.xml, shopify.xml, common.xml, error-handling.xml and config.yaml. A wrong signature gives 401, an unknown sku 404, a negative stock or a refusal from Shopify 400, Shopify down or too slow 503 once the retries are used up. Throttling (429) is retried. The access token, API secret and MQ secrets are secure properties.',
   fixedFiles: {
     [M + 'global.xml']: globalFile(`<http:listener-config name="HTTPS_Listener">
   <http:listener-connection host="0.0.0.0" port="@{webhook.port}"/>
@@ -836,7 +850,7 @@ PROJECT['p-e2e-shopify'] = {
 <flow name="put-stock">
   <set-variable variableName="sku" value="#[attributes.uriParams.sku]"/>
   <choice>
-    <when expression="#[isEmpty(payload.available) or payload.available as Number &lt; 0]">
+    <when expression="#[isEmpty(payload.available) or (payload.available as Number) &lt; 0]">
       <raise-error type="APP:BAD_REQUEST" description="The available stock must be a number of 0 or more"/>
     </when>
   </choice>
@@ -847,7 +861,7 @@ PROJECT['p-e2e-shopify'] = {
   <set-payload value="#[output application/json --- { sku: vars.sku, available: vars.available }]"/>
 </flow>`),
     [M + 'common.xml']: X(`<sub-flow name="verify-webhook-hmac">
-  <set-variable variableName="valid" value="#[%dw 2.0 import * from dw::Crypto output application/java --- toBase64(HMACBinary(p('shopify.apiSecret') as Binary, payload.^raw, 'HmacSHA256')) == attributes.headers.'x-shopify-hmac-sha256']"/>
+  <set-variable variableName="valid" value="#[dw::core::Binaries::toBase64(dw::Crypto::HMACBinary(p('secure::shopify.apiSecret') as Binary, payload.^raw, 'HmacSHA256')) == attributes.headers.'x-shopify-hmac-sha256']"/>
   <choice>
     <when expression="#[!vars.valid]">
       <raise-error type="APP:INVALID_SIGNATURE" description="The webhook signature is not valid"/>
@@ -905,7 +919,6 @@ output application/json
     [M + 'error-handling.xml']: errorFile([
       { t: 'APP:INVALID_SIGNATURE', code: 401, msg: 'The webhook signature is not valid' },
       { t: 'HTTP:CONNECTIVITY, HTTP:SERVICE_UNAVAILABLE, MULE:RETRY_EXHAUSTED, ANYPOINT-MQ:CONNECTIVITY', code: 503, msg: 'Shopify or the queue is not available' },
-      { t: 'HTTP:TIMEOUT', code: 504, msg: 'Shopify did not answer in time' },
       { t: 'APP:NOT_FOUND', code: 404, msg: 'Unknown sku', mode: 'continue' },
       { t: 'APP:BAD_REQUEST', code: 400, msg: 'Shopify or the request refused the stock', mode: 'continue' },
     ]),
@@ -935,8 +948,7 @@ oms:
     chk(S, 'Sub-flow find-inventory-item in common.xml: POST to the graphql.json path of the Admin API (shopify.apiVersion) to look up the item by sku, raise-error APP:NOT_FOUND when there is none, keep its id in the variable itemId', { in: 'common.xml', flow: 'find-inventory-item', has: '<http:request\\s(?=[^>]*POST)(?=[^>]*graphql\\.json)(?=[^>]*shopify\\.apiVersion).*?sku.*?<raise-error\\s+type="APP:NOT_FOUND".*?variableName="itemId"' }),
     chk(S, 'Sub-flow set-stock-quantity in common.xml: the inventorySetQuantities mutation with the quantity and the location from shopify.locationId, and raise-error APP:BAD_REQUEST when userErrors is not empty', { in: 'common.xml', flow: 'set-stock-quantity', has: 'inventorySetQuantities.*?shopify\\.locationId.*?userErrors.*?<raise-error\\s+type="APP:BAD_REQUEST"' }),
     chk(FAIL, 'Failure, wrong webhook signature (APP:INVALID_SIGNATURE): log it and answer 401', { in: 'error-handling.xml', has: errHas('APP:INVALID_SIGNATURE', 401) }),
-    chk(FAIL, 'Failure, Shopify or the queue down (HTTP:CONNECTIVITY, HTTP:SERVICE_UNAVAILABLE, MULE:RETRY_EXHAUSTED): log it and answer 503', { in: 'error-handling.xml', has: errHas('HTTP:CONNECTIVITY', 503) }),
-    chk(FAIL, 'Failure, Shopify too slow (HTTP:TIMEOUT): log it and answer 504', { in: 'error-handling.xml', has: errHas('HTTP:TIMEOUT', 504) }),
+    chk(FAIL, 'Failure, Shopify or the queue down, or Shopify too slow until the retries are used up (HTTP:CONNECTIVITY, HTTP:SERVICE_UNAVAILABLE, MULE:RETRY_EXHAUSTED): log it and answer 503', { in: 'error-handling.xml', has: errHas('HTTP:CONNECTIVITY', 503) }),
     chk(FAIL, 'Failure, unknown sku (APP:NOT_FOUND): log it and answer 404', { in: 'error-handling.xml', has: errHas('APP:NOT_FOUND', 404) }),
     chk(FAIL, 'Failure, negative stock or a quantity Shopify refuses (APP:BAD_REQUEST): log it and answer 400', { in: 'error-handling.xml', has: errHas('APP:BAD_REQUEST', 400) }),
     chk(FAIL, 'Failure, throttling by Shopify (429): the calls of set-stock-quantity run in until-successful with maxRetries ${shopify.retries} and millisBetweenRetries ${shopify.retryDelayMs}', { in: 'common.xml', flow: 'set-stock-quantity', has: '<until-successful\\s(?=[^>]*\\$\\{shopify\\.retries\\})(?=[^>]*\\$\\{shopify\\.retryDelayMs\\})' }),
@@ -1028,17 +1040,18 @@ PROJECT['p-e2e-epic'] = {
 </sub-flow>`),
     [M + 'common.xml']: X(`<sub-flow name="get-epic-token">
   <!-- the JWT is signed with the key alias epic.jwt.keyAlias and exchanged at epic.tokenUrl -->
-  <http:request config-ref="Epic_FHIR_Config" method="POST" url="@{epic.tokenUrl}" target="tokenResponse">
+  <http:request config-ref="Epic_FHIR_Config" method="POST" url="@{epic.tokenUrl}">
     <http:body>#[output application/x-www-form-urlencoded --- { grant_type: 'client_credentials', client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer', client_assertion: vars.jwt }]</http:body>
   </http:request>
-  <set-variable variableName="accessToken" value="#[vars.tokenResponse.access_token]"/>
+  <set-variable variableName="accessToken" value="#[payload.access_token]"/>
 </sub-flow>
 
 <sub-flow name="search-patient">
-  <http:request config-ref="Epic_FHIR_Config" method="GET" url="@{epic.fhirBase}/Patient" target="patient">
+  <http:request config-ref="Epic_FHIR_Config" method="GET" url="@{epic.fhirBase}/Patient">
     <http:headers>#[{ Authorization: "Bearer " ++ vars.accessToken, Accept: "application/fhir+json" }]</http:headers>
     <http:query-params>#[{ identifier: "MRN|" ++ vars.mrn }]</http:query-params>
   </http:request>
+  <set-variable variableName="patient" value="#[payload]"/>
   <choice>
     <when expression="#[isEmpty(vars.patient.entry)]">
       <raise-error type="APP:NOT_FOUND" description="MRN not found in Epic"/>
@@ -1047,10 +1060,11 @@ PROJECT['p-e2e-epic'] = {
 </sub-flow>
 
 <sub-flow name="read-vital-signs">
-  <http:request config-ref="Epic_FHIR_Config" method="GET" url="#[vars.nextUrl default (p('epic.fhirBase') ++ '/Observation')]" target="page">
+  <http:request config-ref="Epic_FHIR_Config" method="GET" url="#[vars.nextUrl default (p('epic.fhirBase') ++ '/Observation')]">
     <http:headers>#[{ Authorization: "Bearer " ++ vars.accessToken, Accept: "application/fhir+json" }]</http:headers>
     <http:query-params>#[if (vars.nextUrl == null) { patient: vars.patient.entry[0].resource.id, category: 'vital-signs', _count: p('sync.pageSize') } else {}]</http:query-params>
   </http:request>
+  <set-variable variableName="page" value="#[payload]"/>
   <set-variable variableName="vitals" value="#[vars.vitals ++ ((vars.page.entry default []) map $.resource)]"/>
   <set-variable variableName="nextUrl" value="#[(vars.page.link default [] filter ($.relation == 'next'))[0].url]"/>
   <choice>
@@ -1202,8 +1216,14 @@ output application/json
 
 <flow name="get-message">
   <set-variable variableName="controlId" value="#[attributes.uriParams.controlId]"/>
-  <os:contains key="#[vars.controlId]" objectStore="delivered-ids" target="delivered"/>
-  <os:contains key="#[vars.controlId]" objectStore="error-store" target="parked"/>
+  <os:retrieve key="#[vars.controlId]" objectStore="delivered-ids">
+    <os:default-value>#[false]</os:default-value>
+  </os:retrieve>
+  <set-variable variableName="delivered" value="#[payload != false]"/>
+  <os:retrieve key="#[vars.controlId]" objectStore="error-store">
+    <os:default-value>#[false]</os:default-value>
+  </os:retrieve>
+  <set-variable variableName="parked" value="#[payload != false]"/>
   <choice>
     <when expression="#[!vars.delivered and !vars.parked]">
       <raise-error type="APP:NOT_FOUND" description="Unknown control ID"/>
@@ -1247,7 +1267,9 @@ payload update {
 </sub-flow>
 
 <sub-flow name="park-message">
-  <os:store key="#[vars.controlId]" objectStore="error-store">#[payload]</os:store>
+  <os:store key="#[vars.controlId]" objectStore="error-store">
+    <os:value>#[payload]</os:value>
+  </os:store>
   <logger level="WARN" message="#['ADT ' ++ vars.controlId ++ ' parked, correlation ' ++ correlationId]"/>
 </sub-flow>
 
@@ -1280,7 +1302,7 @@ hl7:
     chk('Flow adt-intake-flow', 'Flow adt-intake-flow: an MLLP listener on MLLP_TLS_Listener_config, then flow-ref parse-adt, validate-adt, an idempotent-message-validator on delivered-ids, then adt-to-lis, send-to-lis and log-adt-step', { flow: 'adt-intake-flow', has: `<mllp:mllp-listener\\s(?=[^>]*MLLP_TLS_Listener_config).*?${seq('parse-adt', 'validate-adt')}.*?<idempotent-message-validator\\s(?=[^>]*delivered-ids).*?${seq('adt-to-lis', 'send-to-lis', 'log-adt-step')}` }),
     chk('Flow adt-intake-flow', 'Flow adt-intake-flow: the idempotent-message-validator uses the control ID (vars.controlId) as its id', { flow: 'adt-intake-flow', has: '<idempotent-message-validator\\s(?=[^>]*controlId)' }),
     chk('Flow get-status', 'Flow get-status (GET /status): a Transform Message that answers the listener (mllp.port) and the LIS (lis.host and lis.port)', { flow: 'get-status', has: '<ee:transform.*?mllp\\.port.*?lis\\.host.*?lis\\.port' }),
-    chk('Flow get-message', 'Flow get-message (GET /messages/{controlId}): os:contains of the control ID in delivered-ids and in error-store, and raise-error APP:NOT_FOUND when it is in neither', { flow: 'get-message', has: '<os:contains\\s(?=[^>]*delivered-ids).*?<os:contains\\s(?=[^>]*error-store).*?<raise-error\\s+type="APP:NOT_FOUND"' }),
+    chk('Flow get-message', 'Flow get-message (GET /messages/{controlId}): os:retrieve of the control ID from delivered-ids and from error-store with the default value false, and raise-error APP:NOT_FOUND when it is in neither', { flow: 'get-message', has: '<os:retrieve\\s(?=[^>]*delivered-ids).*?<os:retrieve\\s(?=[^>]*error-store).*?<raise-error\\s+type="APP:NOT_FOUND"' }),
     chk(S, 'Sub-flow parse-adt in common.xml: hl7:read, keep MSH-10 in the variable controlId and log the control ID with the correlation id', { in: 'common.xml', flow: 'parse-adt', has: '<hl7:read.*?variableName="controlId".*?MSH-10.*?<logger.*?correlationId' }),
     chk(S, 'Sub-flow validate-adt in common.xml: raise-error APP:INVALID_MESSAGE when the message type in MSH-09 is not ADT (the schema check is done by hl7:read)', { in: 'common.xml', flow: 'validate-adt', has: 'MSH-09.*?<raise-error\\s+type="APP:INVALID_MESSAGE"' }),
     chk(S, 'Sub-flow adt-to-lis in common.xml: a Transform Message to application/hl7 that sets MSH-03 to MULESOFT and MSH-05 to LIS', { in: 'common.xml', flow: 'adt-to-lis', has: 'application/hl7.*?MSH-03.*?MULESOFT.*?MSH-05.*?LIS' }),
@@ -1600,3 +1622,443 @@ retry:
     chk(PR, 'config.yaml: retry with attempts 3 and delayMs 5000', { in: 'config.yaml', has: 'retry:\\s*attempts:\\s*"?3"?\\s*delayMs:\\s*"?5000' }),
   ],
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Run and Debug: the backend of each lab (scenario), the failure cases, the requests the Test Client suggests, and the runs the
+// model answer must pass (scripts/check-studio-lab.js). The APIkit scaffold file that Studio makes from the imported
+// specification is part of each model answer, so an HTTP request reaches the flows through the router as it does in Mule.
+const apiMain = (key, routes) =>
+  X(`<http:listener-config name="httpListenerConfig">
+  <http:listener-connection host="0.0.0.0" port="@{http.port}"/>
+</http:listener-config>
+<apikit:config name="${key}-config" api="resource::com.brightmart:${key}:1.0.0:raml:zip:${key}.raml" outboundHeadersMapName="outboundHeaders" httpStatusVarName="httpStatus"/>
+
+<flow name="${key}-main">
+  <http:listener config-ref="httpListenerConfig" path="/api/*"/>
+  <apikit:router config-ref="${key}-config"/>
+</flow>
+
+${routes
+  .map(([method, path, flow]) => `<flow name="${method}:${path.replace(/\//g, '\\').replace(/\{(\w+)\}/g, '($1)')}:${key}-config">\n  <flow-ref name="${flow}"/>\n</flow>`)
+  .join('\n\n')}`)
+
+const call = (method, path, extra = {}) => ({ http: { method, path, query: {}, headers: {}, ...extra } })
+const down = { fault: 'CONNECTIVITY' }
+const withApi = (id, key, routes) => {
+  PROJECT[id].fixedFiles[`${M}${key}.xml`] = apiMain(key, routes)
+}
+
+// Salesforce
+withApi('p-e2e-salesforce', 'loyalty-sync-api', [['get', '/members/{customerId}', 'get-member']])
+Object.assign(PROJECT['p-e2e-salesforce'], {
+  scenario: {
+    systems: {
+      db: {
+        tables: {
+          loyalty_members: {
+            key: 'customer_id',
+            rows: [
+              { customer_id: 1001, name: 'Maria Lopez', tier: 'GOLD', city: 'Madrid', country: 'ES', sync_status: 'PENDING', sf_id: null, sync_error: null },
+              { customer_id: 1002, name: 'Tom Becker', tier: 'SILVER', city: 'Berlin', country: 'DE', sync_status: 'PENDING', sf_id: null, sync_error: null },
+              { customer_id: 1003, name: 'Aiko Tanaka', tier: 'BRONZE', city: 'Osaka', country: 'JP', sync_status: 'SYNCED', sf_id: '001RS0000000003', sync_error: null },
+            ],
+          },
+        },
+      },
+    },
+    properties: {
+      'db.host': 'loyalty-db.brightmart.example',
+      'db.database': 'loyalty',
+      'db.user': 'sync_svc',
+      'secure::db.password': 'changeme',
+      'salesforce.url': 'https://brightmart.my.salesforce.com',
+      'salesforce.username': 'integration@brightmart.example',
+      'secure::salesforce.password': 'changeme',
+      'secure::salesforce.securityToken': 'changeme',
+    },
+  },
+  cases: [
+    { label: 'The database is down', patch: { systems: { db: down } } },
+    { label: 'Salesforce is down', patch: { systems: { calls: { 'sf-upsert': { fault: { type: 'SALESFORCE:CONNECTIVITY', description: 'Salesforce did not answer.' } } } } } },
+    {
+      label: 'Salesforce fails twice, then answers',
+      patch: {
+        systems: {
+          calls: {
+            'sf-upsert': [
+              { fault: { type: 'SALESFORCE:CONNECTIVITY', description: 'Salesforce did not answer.' } },
+              { fault: { type: 'SALESFORCE:CONNECTIVITY', description: 'Salesforce did not answer.' } },
+              { payload: { successful: true, items: [{ id: '001RS0000000001', successful: true }, { id: '001RS0000000002', successful: true }] } },
+            ],
+          },
+        },
+      },
+    },
+    {
+      label: 'Salesforce refuses one member',
+      patch: { systems: { calls: { 'sf-upsert': { payload: { successful: false, items: [{ id: '001RS0000000001', successful: true }, { successful: false, errors: [{ message: 'Required field missing: BillingCountry' }] }] } } } } },
+    },
+    { label: 'No members in the table', patch: { systems: { db: { tables: { loyalty_members: { key: 'customer_id', rows: [] } } } } } },
+  ],
+  requests: [
+    { label: 'Read member 1003', http: { method: 'GET', path: '/api/members/1003' } },
+    { label: 'Read an unknown member', http: { method: 'GET', path: '/api/members/9999' } },
+    { label: 'Read a member id that is not a number', http: { method: 'GET', path: '/api/members/abc' } },
+    { label: 'Run the loyalty sync now', trigger: { schedule: { flow: 'loyalty-sync-flow' } } },
+  ],
+  runs: [
+    { label: 'Read member 1003', trigger: call('GET', '/api/members/1003'), expect: { status: 200, bodyHas: 'Aiko Tanaka.*001RS0000000003' } },
+    { label: 'The sync run handles the two pending members', trigger: { schedule: { flow: 'loyalty-sync-flow' } }, expect: { logHas: 'Loyalty sync run done, 2 members' } },
+    { label: 'Unknown member answers 404', trigger: call('GET', '/api/members/9999'), expect: { status: 404, bodyHas: 'Member not found' } },
+    { label: 'A member id that is not a number answers 400', trigger: call('GET', '/api/members/abc'), expect: { status: 400, bodyHas: 'must be a number' } },
+    { label: 'Database down answers 503', case: 'The database is down', trigger: call('GET', '/api/members/1003'), expect: { status: 503, bodyHas: 'database is not available', handled: 'DB:CONNECTIVITY' } },
+    { label: 'Salesforce down, the run stops and the members stay pending', case: 'Salesforce is down', trigger: { schedule: { flow: 'loyalty-sync-flow' } }, expect: { logHas: 'Failure RETRY_EXHAUSTED', handled: 'RETRY_EXHAUSTED' } },
+    { label: 'Salesforce answers on the third try', case: 'Salesforce fails twice, then answers', trigger: { schedule: { flow: 'loyalty-sync-flow' } }, expect: { logHas: 'attempt 2 of 4.*attempt 3 of 4|Loyalty sync run done, 2 members' } },
+    { label: 'One refused member is marked failed and the run goes on', case: 'Salesforce refuses one member', trigger: { schedule: { flow: 'loyalty-sync-flow' } }, expect: { logHas: 'Member 1002 refused by Salesforce[\\s\\S]*Loyalty sync run done' } },
+    { label: 'An empty table is logged and the run ends', case: 'No members in the table', trigger: { schedule: { flow: 'loyalty-sync-flow' } }, expect: { logHas: 'No pending members' } },
+  ],
+})
+
+// helpers for the backends below
+const ep = (method, path, body, status = 200, more = {}) => ({ method, path, respond: { status, body }, ...more })
+const answers = (...endpoints) => ({ systems: { http: endpoints } })
+const calls = (c) => ({ systems: { calls: c } })
+const fail = (type, description) => ({ fault: { type, description } })
+const dbDown = { systems: { db: down } }
+const get = (label, path) => ({ label, http: { method: 'GET', path } })
+const run = (label, trigger, expect, failure) => ({ label, ...(failure && { case: failure }), trigger, expect })
+const tick = (flow) => ({ schedule: { flow } })
+
+// SAP
+withApi('p-e2e-sap', 'sap-order-api', [['post', '/orders', 'post-order'], ['get', '/orders/{orderId}', 'get-order-status']])
+const sapOrder = { orderId: 'WEB-1001', customer: 'C-2001', items: [{ material: 'MAT-BOTTLE', qty: 2 }] }
+const sapDownCall = fail('SAP:CONNECTIVITY', 'The SAP application server did not answer.')
+const postOrder = call('POST', '/api/orders', { body: sapOrder })
+const audit = (status) => ({ source: 'sap-document-listener', payload: { ALEAUD01: { IDOC: { E1STATE: { STAPA1: 'WEB-1001', STATUS: status } } } } })
+Object.assign(PROJECT['p-e2e-sap'], {
+  scenario: {
+    systems: { objectStore: { Order_Status_Store: { 'WEB-0999': 'POSTED' } } },
+    properties: {
+      'sap.applicationServerHost': 'sap.brightmart.example',
+      'sap.username': 'MULE_RFC',
+      'secure::sap.password': 'changeme',
+      'sap.gatewayHost': 'sap.brightmart.example',
+      'sap.programId': 'MULE_ALEAUD',
+    },
+  },
+  cases: [
+    { label: 'SAP is down', patch: calls({ 'sap-send-idoc': sapDownCall }) },
+    { label: 'SAP is slow on every try', patch: calls({ 'sap-send-idoc': fail('SAP:TIMEOUT', 'SAP did not answer in time.') }) },
+    { label: 'SAP fails twice, then answers', patch: calls({ 'sap-send-idoc': [sapDownCall, sapDownCall, {}] }) },
+  ],
+  requests: [
+    { label: 'Send order WEB-1001', http: { method: 'POST', path: '/api/orders', body: sapOrder } },
+    get('Status of a posted order', '/api/orders/WEB-0999'),
+    { label: 'Send an order without items', http: { method: 'POST', path: '/api/orders', body: { ...sapOrder, items: [] } } },
+    { label: 'SAP reports WEB-1001 as not posted (51)', trigger: audit('51') },
+  ],
+  runs: [
+    run('An order is accepted', postOrder, { status: 202, bodyHas: 'WEB-1001.*ACCEPTED', logHas: 'ORDERS05 sent for WEB-1001' }),
+    run('The status of a posted order', call('GET', '/api/orders/WEB-0999'), { status: 200, bodyHas: 'POSTED' }),
+    run('An order without a status answers 404', call('GET', '/api/orders/WEB-5555'), { status: 404, handled: 'OS:KEY_NOT_FOUND' }),
+    run('An order without items answers 400', call('POST', '/api/orders', { body: { ...sapOrder, items: [] } }), { status: 400, bodyHas: 'not valid' }),
+    run('The audit IDoc 51 is logged', audit('51'), { logHas: 'Order WEB-1001 not posted by SAP, status 51' }),
+    run('SAP down answers 503', postOrder, { status: 503, bodyHas: 'SAP is not available', handled: 'RETRY_EXHAUSTED' }, 'SAP is down'),
+    run('A slow SAP ends in 503 after the retries', postOrder, { status: 503, logHas: 'attempt 4 of 4. SAP:TIMEOUT' }, 'SAP is slow on every try'),
+    run('The third try succeeds', postOrder, { status: 202, logHas: 'attempt 2 of 4' }, 'SAP fails twice, then answers'),
+  ],
+})
+
+// Workday
+withApi('p-e2e-workday', 'badge-sync-api', [['get', '/sync/status', 'get-sync-status'], ['post', '/sync/replay', 'post-sync-replay']])
+const REPORT = '/ccx/service/customreport2/{tenant}/{owner}/{report}'
+const worker = (id, name, email, location) => ({ Employee_ID: id, Worker: name, Email: email, Location: location, Job_Profile: 'Store Associate', Hire_Date: '2026-03-01' })
+const workers = (...list) => ep('GET', REPORT, { Report_Entry: list })
+const badgeRun = tick('badge-sync-flow')
+Object.assign(PROJECT['p-e2e-workday'], {
+  scenario: {
+    systems: {
+      db: { tables: { badge_holders: { key: 'employee_id', rows: [{ employee_id: 'E100', full_name: 'Maria Lopez', email: 'maria.lopez@brightmart.example', site_code: 'S101', job_title: 'Cashier', badge_status: 'ACTIVE', valid_from: '2025-01-06' }] } } },
+      http: [workers(worker('E100', 'Maria Lopez', 'Maria.Lopez@brightmart.example', 'Pier 01 store'), worker('E101', 'Tom Becker', 'tom.becker@brightmart.example', 'Dock 01 warehouse'))],
+    },
+    properties: { 'workday.host': 'wd.brightmart.example', 'workday.username': 'badge_isu', 'secure::workday.password': 'changeme', 'db.host': 'badge-db.brightmart.example', 'db.database': 'badges', 'db.user': 'badge_svc', 'secure::db.password': 'changeme' },
+  },
+  cases: [
+    { label: 'Workday is down', patch: answers({ method: 'GET', path: REPORT, respond: { fault: 'CONNECTIVITY' } }) },
+    { label: 'Workday is slow', patch: answers(ep('GET', REPORT, {}, 200, { latencyMs: 45000 })) },
+    { label: 'Workday refuses the credentials', patch: answers(ep('GET', REPORT, { error: 'invalid credentials' }, 401)) },
+    { label: 'A worker has no email', patch: answers(workers(worker('E102', 'Aiko Tanaka', null, 'Pier 02 store'))) },
+    { label: 'The badge database is down', patch: dbDown },
+  ],
+  requests: [
+    { label: 'Run the badge sync now', trigger: badgeRun },
+    { label: 'Replay the rejected workers', http: { method: 'POST', path: '/api/sync/replay' } },
+  ],
+  runs: [
+    run('The sync writes the changed workers', badgeRun, { logHas: 'Badge sync finished' }),
+    run('Nothing to replay answers 404', call('POST', '/api/sync/replay'), { status: 404, bodyHas: 'No rejected workers', handled: 'APP:NOTHING_TO_REPLAY' }),
+    run('Workday down is caught', badgeRun, { handled: 'HTTP:CONNECTIVITY', logHas: 'Failure CONNECTIVITY' }, 'Workday is down'),
+    run('A slow Workday is a timeout', badgeRun, { handled: 'HTTP:TIMEOUT', logHas: 'Failure TIMEOUT' }, 'Workday is slow'),
+    run('Refused credentials are caught', badgeRun, { handled: 'HTTP:UNAUTHORIZED' }, 'Workday refuses the credentials'),
+    run('A worker without email is rejected', badgeRun, { logHas: 'Worker E102 rejected[\\s\\S]*Badge sync finished' }, 'A worker has no email'),
+    run('The database down is caught', badgeRun, { handled: 'DB:CONNECTIVITY' }, 'The badge database is down'),
+  ],
+})
+
+// ServiceNow
+withApi('p-e2e-servicenow', 'incident-api', [['post', '/incidents', 'post-incident'], ['get', '/incidents/{number}', 'get-incident']])
+const TABLE = '/api/now/table/incident'
+const incident = { sys_id: 'a1b2c3', number: 'INC0010001', state: '2' }
+const alert = { store: 'S101', device: 'POS-3', problem: 'offline' }
+const postAlert = call('POST', '/api/incidents', { body: alert })
+const retryMessage = { message: { kind: 'mq', destination: '${mq.retryQueue}', payload: alert } }
+Object.assign(PROJECT['p-e2e-servicenow'], {
+  scenario: {
+    systems: {
+      http: [ep('GET', TABLE, { result: [] }), ep('POST', TABLE, { result: incident }, 201), ep('PATCH', `${TABLE}/{sysId}`, { result: incident })],
+      calls: { 'mq-consume': { payload: alert } },
+    },
+    properties: { 'snow.instance': 'https://brightmart.service-now.com', 'snow.username': 'mule_integration', 'secure::snow.password': 'changeme', 'mq.url': 'https://mq.brightmart.example', 'secure::mq.clientId': 'client', 'secure::mq.clientSecret': 'changeme' },
+  },
+  cases: [
+    { label: 'An open incident already exists', patch: answers(ep('GET', TABLE, { result: [incident] })) },
+    { label: 'ServiceNow answers 429', patch: answers(ep('GET', TABLE, { error: 'too many requests' }, 429)) },
+    { label: 'ServiceNow is down', patch: answers({ method: 'GET', path: TABLE, respond: { fault: 'CONNECTIVITY' } }) },
+    { label: 'ServiceNow refuses the user', patch: answers(ep('GET', TABLE, { error: 'not authorized' }, 401)) },
+  ],
+  requests: [
+    { label: 'Send a store alert', http: { method: 'POST', path: '/api/incidents', body: alert } },
+    get('Read incident INC0010001', '/api/incidents/INC0010001'),
+    { label: 'Send an alert without a device', http: { method: 'POST', path: '/api/incidents', body: { store: 'S101', problem: 'offline' } } },
+    { label: 'A message arrives on the retry queue', trigger: retryMessage },
+  ],
+  runs: [
+    run('A new alert creates an incident', postAlert, { status: 201, bodyHas: 'INC0010001', logHas: 'Alert S101:POS-3:OFFLINE handled' }),
+    run('A repeated alert adds a work note', postAlert, { status: 201, logHas: 'Alert S101:POS-3:OFFLINE handled' }, 'An open incident already exists'),
+    run('The incident is read', call('GET', '/api/incidents/INC0010001'), { status: 200, bodyHas: 'INC0010001' }, 'An open incident already exists'),
+    run('An unknown incident answers 404', call('GET', '/api/incidents/INC9999999'), { status: 404, bodyHas: 'Incident not found' }),
+    run('An alert without a device answers 400', call('POST', '/api/incidents', { body: { store: 'S101', problem: 'offline' } }), { status: 400, handled: 'APP:BAD_REQUEST' }),
+    run('A throttled alert is queued', postAlert, { status: 202, bodyHas: 'kept for a retry', handled: 'HTTP:TOO_MANY_REQUESTS' }, 'ServiceNow answers 429'),
+    run('ServiceNow down on a lookup answers 503', call('GET', '/api/incidents/INC0010001'), { status: 503, bodyHas: 'not available' }, 'ServiceNow is down'),
+    run('A retry that fails goes back to the broker', retryMessage, { handled: 'On Error Propagate', logHas: 'Failure CONNECTIVITY' }, 'ServiceNow is down'),
+    run('A refused user answers 401', postAlert, { status: 401, handled: 'HTTP:UNAUTHORIZED' }, 'ServiceNow refuses the user'),
+  ],
+})
+
+// Dynamics 365
+withApi('p-e2e-dynamics', 'customer-api', [['put', '/customers/{customerNo}', 'put-customer'], ['get', '/rejects', 'get-rejects']])
+const CONTACT = '/api/data/v9.2/{contact}'
+const customer = { firstName: 'Maria', lastName: 'Lopez', email: 'maria.lopez@brightmart.example', phone: '+34 600 000 001' }
+const putCustomer = call('PUT', '/api/customers/C-1001', { body: customer })
+const contact = (status, extra) => answers(ep('PATCH', CONTACT, status === 204 ? null : { error: { message: 'Dataverse error' } }, status, extra))
+Object.assign(PROJECT['p-e2e-dynamics'], {
+  scenario: {
+    systems: { http: [ep('PATCH', CONTACT, null, 204)] },
+    properties: { 'azure.clientId': 'app-client', 'azure.tenantId': 'brightmart-tenant', 'secure::azure.clientSecret': 'changeme' },
+  },
+  cases: [
+    { label: 'Dataverse refuses the record', patch: contact(400) },
+    { label: 'Dataverse answers 503', patch: contact(503) },
+    { label: 'Dataverse is slow', patch: contact(204, { latencyMs: 45000 }) },
+    { label: 'The token is refused', patch: contact(401) },
+  ],
+  requests: [
+    { label: 'Upsert customer C-1001', http: { method: 'PUT', path: '/api/customers/C-1001', body: customer } },
+    { label: 'Upsert a customer without an email', http: { method: 'PUT', path: '/api/customers/C-1002', body: { lastName: 'Becker' } } },
+  ],
+  runs: [
+    run('A customer is upserted', putCustomer, { status: 200, bodyHas: 'C-1001.*SYNCED', logHas: 'Customer C-1001 upserted' }),
+    run('A customer without an email answers 400', call('PUT', '/api/customers/C-1002', { body: { lastName: 'Becker' } }), { status: 400, handled: 'APP:BAD_REQUEST' }),
+    run('A refused record is kept', putCustomer, { status: 400, bodyHas: 'reject store', logHas: 'Dataverse refused C-1001' }, 'Dataverse refuses the record'),
+    run('Dataverse down answers 503', putCustomer, { status: 503, handled: 'HTTP:SERVICE_UNAVAILABLE' }, 'Dataverse answers 503'),
+    run('A slow Dataverse answers 504', putCustomer, { status: 504, handled: 'HTTP:TIMEOUT' }, 'Dataverse is slow'),
+    run('A refused token answers 401', putCustomer, { status: 401, handled: 'HTTP:UNAUTHORIZED' }, 'The token is refused'),
+  ],
+})
+
+// Shopify: the signature below is the HMAC SHA256 of this exact body with the secret of the scenario
+withApi('p-e2e-shopify', 'stock-api', [['put', '/stock/{sku}', 'put-stock']])
+const GRAPHQL = '/admin/api/{version}/graphql.json'
+const shopOrder = { id: 5001, name: '#1042', email: 'maria.lopez@brightmart.example', total_price: '37.80', currency: 'EUR', line_items: [{ sku: 'BM-BOTTLE', quantity: 2, price: '18.90' }] }
+const webhook = (signature) => ({ method: 'POST', path: '/api/webhooks/orders', headers: { 'x-shopify-hmac-sha256': signature }, body: shopOrder })
+const SIGNATURE = 'TNX7GEM4R29dsUrcfjXx2tJisbG5UdOnB+xLdJyrKDw='
+const item = { inventoryItems: { edges: [{ node: { id: 'gid://shopify/InventoryItem/77' } }] }, inventorySetQuantities: { userErrors: [] } }
+const graph = (data) => ep('POST', GRAPHQL, { data })
+const throttled = { status: 429, body: { errors: 'Throttled' } }
+const putStock = call('PUT', '/api/stock/BM-BOTTLE', { body: { available: 25 } })
+Object.assign(PROJECT['p-e2e-shopify'], {
+  scenario: {
+    systems: { http: [graph(item)] },
+    properties: { 'shopify.shop': 'brightmart.myshopify.com', 'secure::shopify.accessToken': 'changeme', 'secure::shopify.apiSecret': 'brightmart-webhook-secret', 'mq.url': 'https://mq.brightmart.example', 'secure::mq.clientId': 'client', 'secure::mq.clientSecret': 'changeme' },
+  },
+  cases: [
+    { label: 'Shopify does not know the sku', patch: answers(graph({ inventoryItems: { edges: [] } })) },
+    { label: 'Shopify refuses the quantity', patch: answers(graph({ ...item, inventorySetQuantities: { userErrors: [{ message: 'Quantity is too high' }] } })) },
+    { label: 'Shopify throttles twice, then answers', patch: answers({ method: 'POST', path: GRAPHQL, responses: [throttled, throttled, { status: 200, body: { data: item } }] }) },
+    { label: 'Shopify is slow', patch: answers(ep('POST', GRAPHQL, {}, 200, { latencyMs: 25000 })) },
+    { label: 'The order queue is down', patch: { systems: { queues: { 'oms-orders': { fault: true } } } } },
+  ],
+  requests: [
+    { label: 'Order webhook with a good signature', http: webhook(SIGNATURE) },
+    { label: 'Order webhook with a wrong signature', http: webhook('not-the-signature') },
+    { label: 'Set the stock of BM-BOTTLE', http: { method: 'PUT', path: '/api/stock/BM-BOTTLE', body: { available: 25 } } },
+    { label: 'Set a negative stock', http: { method: 'PUT', path: '/api/stock/BM-BOTTLE', body: { available: -1 } } },
+  ],
+  runs: [
+    run('A signed webhook is accepted', { http: webhook(SIGNATURE) }, { status: 200, bodyHas: 'accepted' }),
+    run('A wrong signature answers 401', { http: webhook('not-the-signature') }, { status: 401, handled: 'APP:INVALID_SIGNATURE' }),
+    run('The stock is set', putStock, { status: 200, bodyHas: 'BM-BOTTLE.*25' }),
+    run('A negative stock answers 400', call('PUT', '/api/stock/BM-BOTTLE', { body: { available: -1 } }), { status: 400, handled: 'APP:BAD_REQUEST' }),
+    run('An unknown sku answers 404', putStock, { status: 404, bodyHas: 'Unknown sku' }, 'Shopify does not know the sku'),
+    run('A refused quantity answers 400', putStock, { status: 400, handled: 'APP:BAD_REQUEST' }, 'Shopify refuses the quantity'),
+    run('Throttling is retried', putStock, { status: 200, logHas: 'attempt 2 of 6' }, 'Shopify throttles twice, then answers'),
+    run('A slow Shopify ends in 503 after the retries', putStock, { status: 503, handled: 'RETRY_EXHAUSTED' }, 'Shopify is slow'),
+    run('A queue that is down answers 503', { http: webhook(SIGNATURE) }, { status: 503, handled: 'ANYPOINT-MQ:CONNECTIVITY' }, 'The order queue is down'),
+  ],
+})
+
+// Epic
+withApi('p-e2e-epic', 'roster-api', [['get', '/patients/{mrn}', 'get-patient'], ['post', '/sync', 'post-sync']])
+const patient = { entry: [{ resource: { id: 'eP1', name: [{ family: 'Lopez', given: ['Maria'] }], birthDate: '1961-04-12', gender: 'female' } }] }
+const observations = { entry: [{ resource: { code: { coding: [{ code: '8867-4' }] }, effectiveDateTime: '2026-11-12T08:00:00Z', valueQuantity: { value: 72 } } }], link: [] }
+const rosterRun = tick('roster-sync-flow')
+const patientAnswer = (body, status = 200, more) => answers(ep('GET', '/fhir/Patient', body, status, more))
+Object.assign(PROJECT['p-e2e-epic'], {
+  scenario: {
+    systems: {
+      db: {
+        tables: {
+          care_enrollments: { key: 'mrn', rows: [{ mrn: 'MRN1001', status: 'ENROLLED', note: null }] },
+          care_patients: { key: 'mrn', rows: [{ mrn: 'MRN0999', epic_id: 'eP0', family_name: 'Becker', given_name: 'Tom', birth_date: '1955-09-30', sex: 'M', vital_signs: 4, last_heart_rate: 66, synced_at: '2026-11-12T10:00:00Z' }] },
+        },
+      },
+      http: [ep('POST', '/oauth2/token', { access_token: 'token-123' }), ep('GET', '/fhir/Patient', patient), ep('GET', '/fhir/Observation', observations)],
+    },
+    properties: { 'epic.tokenUrl': 'https://epic.brightmart.example/oauth2/token', 'epic.fhirBase': 'https://epic.brightmart.example/fhir', 'db.host': 'care-db.brightmart.example', 'db.database': 'care', 'db.user': 'care_svc', 'secure::db.password': 'changeme' },
+  },
+  cases: [
+    { label: 'Epic does not know the MRN', patch: patientAnswer({ entry: [] }) },
+    { label: 'Epic answers 503 for the patient', patch: patientAnswer({ message: 'unavailable' }, 503) },
+    { label: 'Epic refuses the token', patch: answers(ep('POST', '/oauth2/token', { error: 'invalid_client' }, 401)) },
+    { label: 'Epic is slow to give the token', patch: answers(ep('POST', '/oauth2/token', {}, 200, { latencyMs: 45000 })) },
+    { label: 'The care database is down', patch: dbDown },
+  ],
+  requests: [
+    { label: 'Run the roster sync', http: { method: 'POST', path: '/api/sync' } },
+    get('Read patient MRN0999', '/api/patients/MRN0999'),
+    get('Read an unknown patient', '/api/patients/MRN5555'),
+    get('Read a bad MRN', '/api/patients/x'),
+  ],
+  runs: [
+    run('The sync handles the enrolled patient', call('POST', '/api/sync'), { status: 202, bodyHas: 'DONE', logHas: 'Roster sync finished' }),
+    run('A patient of the roster is read', call('GET', '/api/patients/MRN0999'), { status: 200, bodyHas: 'Becker' }),
+    run('An unknown patient answers 404', call('GET', '/api/patients/MRN5555'), { status: 404, handled: 'APP:NOT_FOUND' }),
+    run('A bad MRN answers 400', call('GET', '/api/patients/x'), { status: 400, handled: 'APP:BAD_REQUEST' }),
+    run('An MRN Epic does not know is marked and the run goes on', rosterRun, { logHas: 'MRN MRN1001 not found in Epic[\\s\\S]*Roster sync finished', handled: 'APP:NOT_FOUND' }, 'Epic does not know the MRN'),
+    run('A failing patient does not stop the run', rosterRun, { logHas: 'Failure SERVICE_UNAVAILABLE[\\s\\S]*Roster sync finished' }, 'Epic answers 503 for the patient'),
+    run('A refused token answers 401', call('POST', '/api/sync'), { status: 401, handled: 'HTTP:UNAUTHORIZED' }, 'Epic refuses the token'),
+    run('A slow Epic answers 504', call('POST', '/api/sync'), { status: 504, handled: 'HTTP:TIMEOUT' }, 'Epic is slow to give the token'),
+    run('The database down answers 503', call('GET', '/api/patients/MRN0999'), { status: 503, handled: 'DB:CONNECTIVITY' }, 'The care database is down'),
+  ],
+})
+
+// HL7: the simulator has no MLLP, so the runs use the two operations of the API
+withApi('p-e2e-hl7', 'adt-api', [['get', '/status', 'get-status'], ['get', '/messages/{controlId}', 'get-message']])
+const parkedStore = (id) => ({ systems: { objectStore: { 'error-store': { [id]: 'MSH|^~\\&|EPIC|BRIGHTMART' } } } })
+const message = (id) => call('GET', `/api/messages/${id}`)
+Object.assign(PROJECT['p-e2e-hl7'], {
+  scenario: {
+    systems: { objectStore: { 'delivered-ids': { MSG00001: true }, 'error-store': { MSG00002: 'MSH|^~\\&|EPIC|BRIGHTMART' } } },
+    properties: { 'mllp.tls.keystore': 'tls/mllp.p12', 'secure::mllp.tls.keystorePassword': 'changeme', 'lis.host': 'lis.brightmart.example' },
+  },
+  cases: [
+    { label: 'The LIS rejected message MSG00003', patch: parkedStore('MSG00003') },
+    { label: 'The LIS was down for message MSG00004', patch: parkedStore('MSG00004') },
+    { label: 'The standby LIS is configured', patch: { properties: { 'lis.host': 'lis-standby.brightmart.example' } } },
+  ],
+  requests: [get('Status of the interface', '/api/status'), get('A delivered message', '/api/messages/MSG00001'), get('A parked message', '/api/messages/MSG00002'), get('An unknown control ID', '/api/messages/MSG09999')],
+  runs: [
+    run('A delivered message is found', message('MSG00001'), { status: 200, bodyHas: 'DELIVERED' }),
+    run('A parked message is found', message('MSG00002'), { status: 200, bodyHas: 'PARKED' }),
+    run('An unknown control ID answers 404', message('MSG09999'), { status: 404, bodyHas: 'Unknown control ID', handled: 'APP:NOT_FOUND' }),
+    run('A rejected message shows as parked', message('MSG00003'), { status: 200, bodyHas: 'PARKED' }, 'The LIS rejected message MSG00003'),
+    run('A message the LIS never got shows as parked', message('MSG00004'), { status: 200, bodyHas: 'PARKED' }, 'The LIS was down for message MSG00004'),
+    run('The status names the standby LIS', call('GET', '/api/status'), { status: 200, bodyHas: 'lis-standby' }, 'The standby LIS is configured'),
+  ],
+})
+
+// AWS
+withApi('p-e2e-aws', 'pod-api', [['post', '/pods', 'post-pod'], ['get', '/pods/{shipment}', 'get-pod']])
+const pod = { shipment: 'SHP-7001', order: 'ORD-5001', deliveredAt: '2026-11-13T09:30:00Z', signedBy: 'M. Lopez' }
+const postPod = call('POST', '/api/pods', { body: pod })
+const s3Down = fail('S3:CONNECTIVITY', 'Amazon S3 did not answer.')
+const podEvent = (order) => ({ message: { kind: 'sqs', destination: '${sqs.queueUrl}', payload: JSON.stringify({ type: 'PodReceived', shipment: 'SHP-7001', order, s3Key: 'pod/2026/11/13/SHP-7001.json' }) } })
+Object.assign(PROJECT['p-e2e-aws'], {
+  scenario: {
+    systems: {
+      db: { tables: { orders: { key: 'order_id', rows: [{ order_id: 'ORD-5001', shipment_id: 'SHP-7001', status: 'SHIPPED', pod_key: null }, { order_id: 'ORD-4999', shipment_id: 'SHP-6999', status: 'DELIVERED', pod_key: 'pod/2026/11/12/SHP-6999.json' }] } } },
+      calls: { 's3-get': { payload: { shipment: 'SHP-6999', order: 'ORD-4999', signedBy: 'T. Becker' } } },
+    },
+    properties: { 'aws.accessKeyId': 'AKIAEXAMPLE', 'secure::aws.secretAccessKey': 'changeme', 'db.host': 'orders-db.brightmart.example', 'db.database': 'orders', 'db.user': 'pod_svc', 'secure::db.password': 'changeme' },
+  },
+  cases: [
+    { label: 'S3 is down', patch: calls({ 's3-put': s3Down }) },
+    { label: 'S3 fails twice, then answers', patch: calls({ 's3-put': [s3Down, s3Down, {}] }) },
+    { label: 'S3 refuses access', patch: calls({ 's3-get': fail('S3:FORBIDDEN', 'Access Denied') }) },
+    { label: 'The order database is down', patch: dbDown },
+  ],
+  requests: [
+    { label: 'Upload a proof of delivery', http: { method: 'POST', path: '/api/pods', body: pod } },
+    get('Read the POD of SHP-6999', '/api/pods/SHP-6999'),
+    get('Read a shipment without a POD', '/api/pods/SHP-0000'),
+    { label: 'The event of ORD-5001 arrives', trigger: podEvent('ORD-5001') },
+  ],
+  runs: [
+    run('A POD is accepted', postPod, { status: 202, bodyHas: 'pod/2026/11/13/SHP-7001.json' }),
+    run('The POD is read back', call('GET', '/api/pods/SHP-6999'), { status: 200, bodyHas: 'T. Becker' }),
+    run('A shipment without a POD answers 404', call('GET', '/api/pods/SHP-0000'), { status: 404, handled: 'APP:NOT_FOUND' }),
+    run('A POD without an order answers 400', call('POST', '/api/pods', { body: { shipment: 'SHP-7001' } }), { status: 400, handled: 'APP:BAD_REQUEST' }),
+    run('The event marks the order delivered', podEvent('ORD-5001'), { logHas: 'POD of order ORD-5001 stored' }),
+    run('An unknown order is not acknowledged', podEvent('ORD-0000'), { handled: 'APP:ORDER_NOT_FOUND', logHas: 'Failure ORDER_NOT_FOUND' }),
+    run('S3 down answers 503', postPod, { status: 503, handled: 'RETRY_EXHAUSTED' }, 'S3 is down'),
+    run('The third upload succeeds', postPod, { status: 202, logHas: 'attempt 2 of 4' }, 'S3 fails twice, then answers'),
+    run('Access denied answers 403', call('GET', '/api/pods/SHP-6999'), { status: 403, handled: 'S3:FORBIDDEN' }, 'S3 refuses access'),
+    run('The database down answers 503', call('GET', '/api/pods/SHP-6999'), { status: 503, handled: 'DB:CONNECTIVITY' }, 'The order database is down'),
+  ],
+})
+
+// Snowflake: the simulator does not run the Snowflake script, so the failures shown are those of SQL Server
+withApi('p-e2e-snowflake', 'sales-load-api', [['post', '/loads', 'post-load'], ['get', '/loads/{date}', 'get-load']])
+const nightly = tick('daily-sales-flow')
+const postLoad = call('POST', '/api/loads', { body: { date: '2026-11-12' } })
+const sale = (order_id, total) => ({ order_id, customer_id: 'C-1001', status: 'PAID', total, created_at: '2026-11-12T14:05:00Z' })
+const ordersTable = (rows) => ({ key: 'order_id', rows })
+Object.assign(PROJECT['p-e2e-snowflake'], {
+  scenario: {
+    systems: {
+      db: { tables: { orders: ordersTable([sale('ORD-5001', 37.8), sale('ORD-5002', 120)]), load_log: { rows: [{ business_date: '2026-11-11', rows_loaded: 42, status: 'LOADED', loaded_at: '2026-11-12T02:31:00Z' }] } } },
+    },
+    properties: { 'db.host': 'orders-db.brightmart.example', 'db.database': 'orders', 'db.user': 'load_svc', 'secure::db.password': 'changeme', 'snowflake.account': 'brightmart-eu', 'snowflake.user': 'LOADER_SVC', 'secure::snowflake.privateKey': 'changeme' },
+  },
+  cases: [
+    { label: 'The order database is down', patch: dbDown },
+    { label: 'The extract statement fails', patch: { systems: { db: { failWhen: [{ match: 'FROM dbo.orders', fault: 'QUERY_EXECUTION', description: 'The query ran past its timeout.' }] } } } },
+    { label: 'No orders on that day', patch: { systems: { db: { tables: { orders: ordersTable([]) } } } } },
+  ],
+  requests: [
+    { label: 'Run the nightly load', trigger: nightly },
+    { label: 'Load 2026-11-12 again', http: { method: 'POST', path: '/api/loads', body: { date: '2026-11-12' } } },
+    get('The load of 2026-11-11', '/api/loads/2026-11-11'),
+    { label: 'Send a bad date', http: { method: 'POST', path: '/api/loads', body: { date: 'yesterday' } } },
+  ],
+  runs: [
+    run('The nightly load runs', nightly, { logHas: 'Sales load for 2026-11-12 started' }),
+    run('A date is loaded again', postLoad, { status: 202, bodyHas: 'LOADED' }),
+    run('A load is read', call('GET', '/api/loads/2026-11-11'), { status: 200, bodyHas: '42' }),
+    run('A date without a load answers 404', call('GET', '/api/loads/2026-01-01'), { status: 404, handled: 'APP:NOT_FOUND' }),
+    run('A bad date answers 400', call('POST', '/api/loads', { body: { date: 'yesterday' } }), { status: 400, handled: 'APP:BAD_REQUEST' }),
+    run('The database down answers 503', postLoad, { status: 503, handled: 'DB:CONNECTIVITY' }, 'The order database is down'),
+    run('A failed statement answers 504', postLoad, { status: 504, handled: 'DB:QUERY_EXECUTION' }, 'The extract statement fails'),
+    run('An empty day is skipped', postLoad, { status: 202, bodyHas: 'EMPTY', logHas: 'No orders on 2026-11-12, load skipped' }, 'No orders on that day'),
+  ],
+})

@@ -286,6 +286,62 @@ if (labTasks < 3) problems.push(`only ${labTasks} labs have a Studio task`)
   console.log(`${n} project tasks checked`)
 }
 
+// Run and Debug: a task that brings a backend (scenario) must run as its model answer says. Each run sends a request to the
+// project made of the model answer, with a failure case switched on or not, and compares what came back.
+{
+  const { PLATFORM_LABS } = await import('../src/lab/platform-labs.js')
+  const { projectDesign, execute, scenarioOf } = await import('../src/studio/run.js')
+  const { wrapMule } = await import('../src/studio/lab-task.js')
+  let tasks = 0, runs = 0
+  const REQUIRE = process.env.REQUIRE_RUNS === '1'
+  for (const lab of PLATFORM_LABS) {
+    const st = lab.start()
+    for (const [key, task] of Object.entries(st.studioTasks ?? {})) {
+      if (!task.checks) continue
+      const id = `${lab.id}/${key}`
+      const fix = !task.build
+      const p = st.studio?.find((x) => x.name === key)
+      const scaffoldFree = !fix || p
+      if (!task.runs && !task.scenario) { if (REQUIRE) problems.push(`${id}: no scenario and no runs: Run has nothing to run against`); continue }
+      tasks++
+      const where = (m) => problems.push(`${id}: ${m}`)
+      const cases = task.cases ?? []
+      if (!task.scenario) where('runs without a scenario')
+      if (cases.length < (fix ? 1 : 3)) where(`${cases.length} failure cases, at least ${fix ? 1 : 3}`)
+      if ((task.requests ?? []).length < 2) where('fewer than 2 suggested requests')
+      if ((task.runs ?? []).length < (fix ? 2 : 4)) where(`${(task.runs ?? []).length} runs, at least ${fix ? 2 : 4}`)
+      for (const c of cases) if (!(task.runs ?? []).some((r) => r.case === c.label)) where(`no run uses the failure case "${c.label}"`)
+      const files = fix ? { ...p.files, [`src/main/mule/${key}.xml`]: wrapMule(st.studioTasks[key].fixed || ''), ...task.fixedFiles } : { ...task.fixedFiles }
+      const designOf = (path) => {
+        try { return { design: fromXml(files[path]).design } } catch { return { design: null } }
+      }
+      const design = projectDesign(files, designOf)
+      for (const r of task.runs ?? []) {
+        runs++
+        try {
+          const c = r.case ? cases.find((x) => x.label === r.case) : null
+          if (r.case && !c) { where(`run "${r.label}": no failure case "${r.case}"`); continue }
+          const res = execute(design, scenarioOf(files, task.scenario, c?.patch), r.trigger)
+          const e = r.expect ?? {}
+          const response = res.response
+          const logs = (res.logs ?? []).map((l) => l.message).join('\n')
+          const trace = (res.trace ?? []).filter((t) => t.kind === 'handler').map((t) => t.text).join('\n')
+          const bad = []
+          if (e.status !== undefined && response?.status !== e.status) bad.push(`status ${response?.status}, expected ${e.status}${response ? ` (${JSON.stringify(response.body).slice(0, 120)})` : ''}`)
+          if (e.bodyHas && !new RegExp(e.bodyHas, 'i').test(JSON.stringify(response?.body ?? ''))) bad.push(`body does not match ${e.bodyHas}: ${JSON.stringify(response?.body ?? '').slice(0, 120)}`)
+          if (e.logHas && !new RegExp(e.logHas, 'i').test(logs)) bad.push(`logs do not match ${e.logHas}`)
+          if (e.handled && !new RegExp(e.handled, 'i').test(trace)) bad.push(`no error handler matching ${e.handled} ran`)
+          if (!Object.keys(e).length) bad.push('the run expects nothing')
+          if (bad.length) where(`run "${r.label}": ${bad.join('; ')}`)
+        } catch (err) {
+          where(`run "${r.label}" threw: ${err.message}`)
+        }
+      }
+    }
+  }
+  console.log(`${tasks} tasks run, ${runs} runs`)
+}
+
 if (problems.length) {
   console.error(problems.join('\n'))
   process.exit(1)

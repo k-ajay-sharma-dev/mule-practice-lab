@@ -21,6 +21,16 @@ import { PROJECT as flows } from './studio-project/flows.js'
 
 export const PROJECTS = { ...led, ...ledBuild, ...setupFiles, ...setupMessaging, ...setupSaas, ...e2eA, ...e2eB, ...flows }
 
+// What the Test Client of Studio gets from a task, so Run and Debug have a world to run in:
+//   scenario: the backend of the lab, as src/test/resources/scenario.json holds it ({ systems: { db: { tables }, http: [...] },
+//             properties }): database rows, what the HTTP services answer, files, queues,
+//   cases:    [{ label, patch }] failure scenarios the learner switches on in the Test Client; the patch is merged over the
+//             scenario (for example { systems: { db: { fault: 'CONNECTIVITY' } } } or an http endpoint with a fault or a latencyMs),
+//   requests: [{ label, http: { method, path, query?, headers?, body? } } | { label, trigger }] worth sending,
+//   runs:     [{ label, case?, trigger, expect: { status?, bodyHas?, logHas?, handled? } }] what the model answer must do when it
+//             runs: checked by scripts/check-studio-lab.js against the model answer, never shown to the learner.
+export const runnable = (p) => ({ ...(p.scenario && { scenario: p.scenario }), ...(p.cases && { cases: p.cases }), ...(p.requests && { requests: p.requests }), ...(p.runs && { runs: p.runs }) })
+
 export function upgradeStudioTasks(lab) {
   if (!Object.keys(PROJECTS).some((k) => k === lab.id || k.startsWith(`${lab.id}/`))) return lab
   return {
@@ -30,7 +40,7 @@ export function upgradeStudioTasks(lab) {
       const tasks = {}
       for (const [key, task] of Object.entries(s.studioTasks ?? {})) {
         const p = task.checks ? null : (PROJECTS[`${lab.id}/${key}`] ?? PROJECTS[lab.id])
-        tasks[key] = p ? { build: true, brief: p.brief, checks: p.checks, fixed: '', fixedFiles: p.fixedFiles } : task
+        tasks[key] = p ? { build: true, brief: p.brief, checks: p.checks, fixed: '', fixedFiles: p.fixedFiles, ...runnable(p) } : task
       }
       s.studioTasks = tasks
       return s

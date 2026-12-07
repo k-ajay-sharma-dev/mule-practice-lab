@@ -199,13 +199,13 @@ const SYS = [
       {
         file: 'orders-flows.xml',
         ops: [
-          { name: 'get-order', m: 'get', path: '/orders/{orderId}', kind: 'one', param: 'orderId', pattern: '^O-\\d+$', table: 'orders', noun: 'order', fields: ['orderId', 'status', 'customerId', 'sku', 'total'], sql: 'SELECT order_id AS orderId, status, customer_id AS customerId, sku, total FROM orders WHERE order_id = :orderId' },
+          { name: 'get-order', m: 'get', path: '/orders/{orderId}', kind: 'one', param: 'orderId', pattern: '^O-\\d+$', table: 'orders', noun: 'order', fields: ['orderId', 'status', 'customerId', 'sku', 'total'], sql: 'SELECT order_id AS "orderId", status AS "status", customer_id AS "customerId", sku AS "sku", total AS "total" FROM orders WHERE order_id = :orderId' },
           { name: 'create-order', m: 'post', path: '/orders', kind: 'insert', table: 'orders', noun: 'order', var: 'order', required: ['customerId', 'sku', 'quantity'], cols: [['customer_id', 'customerId'], ['sku', 'sku'], ['quantity', 'quantity'], ['reservation_id', 'reservationId']], key: 'ORDER_ID', answer: 'orderId' },
         ],
       },
       {
         file: 'order-history-flows.xml',
-        ops: [{ name: 'get-order-history', m: 'get', path: '/order-history/{customerId}', kind: 'many', param: 'customerId', pattern: '^C-\\d+$', table: 'orders', noun: 'order', fields: ['orderId', 'total', 'status'], sql: 'SELECT order_id AS orderId, total, status FROM orders WHERE customer_id = :customerId ORDER BY created_at DESC' }],
+        ops: [{ name: 'get-order-history', m: 'get', path: '/order-history/{customerId}', kind: 'many', param: 'customerId', pattern: '^C-\\d+$', table: 'orders', noun: 'order', fields: ['orderId', 'total', 'status'], sql: 'SELECT order_id AS "orderId", total AS "total", status AS "status" FROM orders WHERE customer_id = :customerId ORDER BY created_at DESC' }],
       },
     ],
   },
@@ -278,7 +278,7 @@ function selectOp(s, o) {
   const p = o.param
   const read =
     s.kind === 'sftp'
-      ? `<sftp:read config-ref="${s.cfg}" path="§{catalog.file}"/>\n${dw(p ? `payload filter ($.${p} == vars.${p})` : 'payload').replace('output application/json', 'input payload application/csv separator=";"\noutput application/json')}`
+      ? `<sftp:read config-ref="${s.cfg}" path="§{catalog.file}" outputMimeType='application/csv; separator=";"'/>\n${dw(p ? `payload filter ($.${p} == vars.${p})` : 'payload').replace('output application/json', 'input payload application/csv separator=";"\noutput application/json')}`
       : `<db:select config-ref="${s.cfg}" queryTimeout="§{db.queryTimeout}">\n  <db:sql>${o.sql}</db:sql>\n  <db:input-parameters>#[{ ${p}: vars.${p} }]</db:input-parameters>\n</db:select>`
   const shape = o.kind === 'one' ? `{ ${o.fields.map((f) => `${f}: payload[0].${f}`).join(', ')} }` : `payload map (row) -> { ${o.fields.map((f) => `${f}: row.${f}`).join(', ')} }`
   return `<flow name="${o.name}-impl">
@@ -336,7 +336,7 @@ function sysProject(s) {
   const ops = s.files.flatMap((f) => f.ops)
   const sftp = s.kind === 'sftp'
   const down = sftp ? 'SFTP:CONNECTIVITY' : 'DB:CONNECTIVITY'
-  const query = sftp ? 'SFTP:FILE_DOESNT_EXIST' : 'DB:QUERY_EXECUTION'
+  const query = sftp ? 'SFTP:ILLEGAL_PATH' : 'DB:QUERY_EXECUTION'
   const hs = [
     handler('APIKIT:BAD_REQUEST, APP:BAD_REQUEST', 400, 'The request is not valid'),
     handler('APIKIT:NOT_FOUND, APP:NOT_FOUND', 404, 'Nothing was found'),
@@ -413,7 +413,7 @@ function sysProject(s) {
   const tables = sftp ? 'the catalog file' : `the ${[...new Set(ops.map((o) => o.table))].join(' and ')} ${ops.length > 1 && new Set(ops.map((o) => o.table)).size > 1 ? 'tables' : 'table'}`
   const failTxt = sftp ? 'the SFTP server is down (503), no product matches (404), the sku has a wrong format (400), and the catalog file is missing on the server (500)' : `the database is down (503), nothing is found (404), the ${o1.param} has a wrong format (400), and a query fails (500 with the correlationId in the body)${s.conflict ? ', and a reservation asks for more stock than there is (409)' : ''}`
   const brief = `The ${s.title} answers from ${tables} of the ${s.where}. You start from the APIkit scaffold. Build the project as a team would: global.xml (connector, listener, configuration properties), error-handling.xml (one global error handler), common.xml (shared sub-flows that log with the correlationId), and ${s.files.map((f) => f.file).join(' and ')} with one implementation flow for each operation (${names.join(', ')}). The APIkit flows call them with flow-ref. Timeouts, pool sizes and retry counts go to config.yaml, addresses and secrets stay properties. Handle these failures: ${failTxt}.`
-  return { brief, checks: c, fixedFiles: files }
+  return { brief, checks: c, fixedFiles: files, ...SYS_DATA[s.key]() }
 }
 
 // ---------- Process APIs ----------
@@ -716,7 +716,7 @@ function procProject(d) {
 
   const callers = x.calls.map((k) => CALLS[k].what).join(', ')
   const brief = `The ${d.title} ${x.what}. It calls ${callers}. You start from the APIkit scaffold. Build the project as a team would: global.xml (listener, configuration properties), error-handling.xml (one global error handler), common.xml (logging, one call sub-flow for each System API that calls the url from the property <system>.url, for example customer.url, with a retry for reads), and ${Object.keys(x.xml).join(' and ')} with an implementation flow for each operation and ${x.why}. APIkit flows call them with flow-ref. Handle these failures: a System API is down (502), a timeout (504), a 404 passed through, ${x.partial}, and ${x.extra}.`
-  return { brief, checks: c, fixedFiles: files }
+  return { brief, checks: c, fixedFiles: files, ...PROC_DATA[d.key]() }
 }
 
 // ---------- Experience APIs ----------
@@ -836,7 +836,342 @@ ${ind(raise("#[not ((attributes.headers.scope default '') contains vars.required
 
   const reads = ops.filter((o) => o.scope === 'read').map((o) => `${o.m.toUpperCase()} ${o.path}`).join(', ')
   const brief = `The ${d.title} is made for ${d.consumer} and calls Process APIs only (${d.calls.map((k) => CALLS[k].what).join(', ')}). You start from the APIkit scaffold. Build the project as a team would: global.xml (listener, configuration properties), error-handling.xml (one global error handler), common.xml (logging, check-audience against jwt.audience, require-scope, one call sub-flow for each Process API that calls the url from the property <process>.url, for example customer360.url), and ${Object.keys(byFile).join(', ')} with an implementation flow for each operation. Reads need scope.read and ${w.m.toUpperCase()} ${w.path} needs scope.write. Handle these failures: missing scope (403), wrong audience (401), a Process API failing (friendly 502 and an error log for the alert).`
-  return { brief, checks: c, fixedFiles: files }
+  return { brief, checks: c, fixedFiles: files, ...EXP_DATA[d.key]() }
+}
+
+// ---------- what Run and Debug need: the backend of each lab, failure cases, requests and runs ----------
+
+const ep = (method, path, status, body, extra = {}) => ({ method, path, respond: { status, body }, ...extra })
+const call = (method, path, query, headers, body) => ({ http: { method, path, query: query ?? {}, headers: headers ?? {}, body } })
+const rq = (label, method, path, extra = {}) => ({ label, http: { method, path, ...extra } })
+const run = (label, trigger, expect, kase) => ({ label, ...(kase && { case: kase }), trigger, expect })
+const dbDown = { systems: { db: { fault: 'CONNECTIVITY' } } }
+const queryFails = (match) => ({ systems: { db: { failWhen: [{ match, fault: 'QUERY_EXECUTION' }] } } })
+const emptyTable = (table, key) => ({ systems: { db: { tables: { [table]: { key, rows: [] } } } } })
+const down = (method, path) => ({ systems: { http: [ep(method, path, 503, { message: 'Service unavailable' })] } })
+const slow = (method, path, status, body) => ({ systems: { http: [ep(method, path, status, body, { latencyMs: 20000 })] } })
+
+const SYS_PROPS = { 'api.id': '8821001', 'db.host': 'db.brightmart.example', 'db.user': 'svc_brightmart', 'secure::db.password': 'test-password' }
+const SYS_DATA = {
+  customer: () => ({
+    scenario: {
+      systems: { db: { tables: {
+        customers: { key: 'customer_id', rows: [
+          { customer_id: 'C-1001', name: 'Asha Verma', email: 'asha.verma@brightmart.example', tier: 'GOLD' },
+          { customer_id: 'C-1002', name: 'Ravi Nair', email: 'ravi.nair@brightmart.example', tier: 'SILVER' },
+        ] },
+        customer_addresses: { key: 'address_id', rows: [
+          { address_id: 1, customer_id: 'C-1001', address_type: 'HOME', street: '12 Lake Road', city: 'Pune' },
+          { address_id: 2, customer_id: 'C-1001', address_type: 'WORK', street: '4 Tech Park', city: 'Pune' },
+        ] },
+      } } },
+      properties: SYS_PROPS,
+    },
+    cases: [
+      { label: 'The database is down', patch: dbDown },
+      { label: 'The customers query fails', patch: queryFails('FROM customers') },
+      { label: 'The customers table is empty', patch: emptyTable('customers', 'customer_id') },
+    ],
+    requests: [rq('Get customer C-1001', 'GET', '/api/customers/C-1001'), rq('Get the addresses of C-1001', 'GET', '/api/customers/C-1001/addresses'), rq('Unknown customer', 'GET', '/api/customers/C-9999'), rq('Wrong id format', 'GET', '/api/customers/abc')],
+    runs: [
+      run('Get a customer', call('GET', '/api/customers/C-1001'), { status: 200, bodyHas: 'Asha Verma' }),
+      run('Get the addresses of a customer', call('GET', '/api/customers/C-1001/addresses'), { status: 200, bodyHas: 'Lake Road' }),
+      run('Unknown customer answers 404', call('GET', '/api/customers/C-9999'), { status: 404 }),
+      run('Wrong id format answers 400', call('GET', '/api/customers/abc'), { status: 400 }),
+      run('Database down answers 503', call('GET', '/api/customers/C-1001'), { status: 503, bodyHas: 'not available', handled: 'DB:CONNECTIVITY' }, 'The database is down'),
+      run('A failing query answers 500', call('GET', '/api/customers/C-1001'), { status: 500, bodyHas: 'query failed' }, 'The customers query fails'),
+      run('Empty table answers 404', call('GET', '/api/customers/C-1001'), { status: 404 }, 'The customers table is empty'),
+    ],
+  }),
+  order: () => ({
+    scenario: {
+      systems: { db: { vendor: 'oracle', tables: {
+        orders: { key: 'ORDER_ID', rows: [
+          { ORDER_ID: 'O-5001', STATUS: 'SHIPPED', CUSTOMER_ID: 'C-1001', SKU: 'SKU-2001', QUANTITY: 1, TOTAL: 89.5, RESERVATION_ID: 7001, CREATED_AT: '2026-11-01' },
+          { ORDER_ID: 'O-5002', STATUS: 'NEW', CUSTOMER_ID: 'C-1001', SKU: 'SKU-2002', QUANTITY: 2, TOTAL: 40, RESERVATION_ID: 7002, CREATED_AT: '2026-11-08' },
+        ] },
+      } } },
+      properties: SYS_PROPS,
+    },
+    cases: [
+      { label: 'The database is down', patch: dbDown },
+      { label: 'The orders query fails', patch: queryFails('FROM orders') },
+      { label: 'The orders table is empty', patch: emptyTable('orders', 'ORDER_ID') },
+    ],
+    requests: [
+      rq('Get order O-5001', 'GET', '/api/orders/O-5001'),
+      rq('Order history of C-1001', 'GET', '/api/order-history/C-1001'),
+      rq('Create an order', 'POST', '/api/orders', { body: { customerId: 'C-1001', sku: 'SKU-2001', quantity: 1, reservationId: 7003 } }),
+      rq('Create an order without a sku', 'POST', '/api/orders', { body: { customerId: 'C-1001', quantity: 1 } }),
+    ],
+    runs: [
+      run('Get an order', call('GET', '/api/orders/O-5001'), { status: 200, bodyHas: 'SHIPPED' }),
+      run('Order history of a customer', call('GET', '/api/order-history/C-1001'), { status: 200, bodyHas: 'O-5002' }),
+      run('Create an order answers 201', call('POST', '/api/orders', {}, { 'content-type': 'application/json' }, { customerId: 'C-1001', sku: 'SKU-2001', quantity: 1, reservationId: 7003 }), { status: 201, bodyHas: 'orderId' }),
+      run('A missing sku answers 400', call('POST', '/api/orders', {}, { 'content-type': 'application/json' }, { customerId: 'C-1001', quantity: 1 }), { status: 400 }),
+      run('Unknown order answers 404', call('GET', '/api/orders/O-9999'), { status: 404 }),
+      run('Database down answers 503', call('GET', '/api/orders/O-5001'), { status: 503, handled: 'DB:CONNECTIVITY' }, 'The database is down'),
+      run('A failing query answers 500', call('GET', '/api/orders/O-5001'), { status: 500 }, 'The orders query fails'),
+      run('Empty table answers 404', call('GET', '/api/order-history/C-1001'), { status: 404 }, 'The orders table is empty'),
+    ],
+  }),
+  inventory: () => ({
+    scenario: {
+      systems: { db: { tables: {
+        stock: { key: 'sku', rows: [
+          { sku: 'SKU-2001', available: 12, warehouse: 'PUN-1' },
+          { sku: 'SKU-2002', available: 1, warehouse: 'PUN-1' },
+        ] },
+        reservations: { key: 'reservation_id', rows: [{ reservation_id: 7001, sku: 'SKU-2001', quantity: 1, customer_id: 'C-1001' }] },
+      } } },
+      properties: SYS_PROPS,
+    },
+    cases: [
+      { label: 'The database is down', patch: dbDown },
+      { label: 'The stock query fails', patch: queryFails('FROM stock') },
+      { label: 'The stock table is empty', patch: emptyTable('stock', 'sku') },
+    ],
+    requests: [
+      rq('Get the stock of SKU-2001', 'GET', '/api/stock/SKU-2001'),
+      rq('Unknown sku', 'GET', '/api/stock/SKU-9999'),
+      rq('Reserve 2 of SKU-2001', 'POST', '/api/reservations', { body: { sku: 'SKU-2001', quantity: 2, customerId: 'C-1001' } }),
+      rq('Reserve more than there is', 'POST', '/api/reservations', { body: { sku: 'SKU-2002', quantity: 5, customerId: 'C-1001' } }),
+    ],
+    runs: [
+      run('Get the stock of a product', call('GET', '/api/stock/SKU-2001'), { status: 200, bodyHas: 'PUN-1' }),
+      run('Reserve stock answers 201', call('POST', '/api/reservations', {}, { 'content-type': 'application/json' }, { sku: 'SKU-2001', quantity: 2, customerId: 'C-1001' }), { status: 201, bodyHas: 'reservationId' }),
+      run('Not enough stock answers 409', call('POST', '/api/reservations', {}, { 'content-type': 'application/json' }, { sku: 'SKU-2002', quantity: 5, customerId: 'C-1001' }), { status: 409, bodyHas: 'stock' }),
+      run('Wrong sku format answers 400', call('GET', '/api/stock/abc'), { status: 400 }),
+      run('Unknown sku answers 404', call('GET', '/api/stock/SKU-9999'), { status: 404 }),
+      run('Database down answers 503', call('GET', '/api/stock/SKU-2001'), { status: 503, handled: 'DB:CONNECTIVITY' }, 'The database is down'),
+      run('A failing query answers 500', call('GET', '/api/stock/SKU-2001'), { status: 500 }, 'The stock query fails'),
+      run('Empty table answers 404', call('GET', '/api/stock/SKU-2001'), { status: 404 }, 'The stock table is empty'),
+    ],
+  }),
+  catalog: () => ({
+    scenario: {
+      systems: { files: { '/catalog/products.csv': 'sku;name;price;category\nSKU-2001;Trail Backpack 30L;89.50;BAGS\nSKU-2002;Steel Bottle 1L;18.00;OUTDOOR\nSKU-2003;Merino Socks;12.00;CLOTHING\n' } },
+      properties: { 'api.id': '8821004', 'sftp.host': 'sftp.brightmart.example', 'sftp.user': 'svc_catalog', 'secure::sftp.password': 'test-password' },
+    },
+    cases: [
+      { label: 'The catalog file is missing', patch: { systems: { files: { '/catalog/products.csv': null } } } },
+      { label: 'The catalog file has only the header', patch: { systems: { files: { '/catalog/products.csv': 'sku;name;price;category\n' } } } },
+      { label: 'SKU-2001 was removed from the catalog', patch: { systems: { files: { '/catalog/products.csv': 'sku;name;price;category\nSKU-2002;Steel Bottle 1L;18.00;OUTDOOR\n' } } } },
+    ],
+    requests: [rq('List the products', 'GET', '/api/products'), rq('Get SKU-2001', 'GET', '/api/products/SKU-2001'), rq('Unknown sku', 'GET', '/api/products/SKU-9999'), rq('Wrong sku format', 'GET', '/api/products/abc')],
+    runs: [
+      run('List the products', call('GET', '/api/products'), { status: 200, bodyHas: 'Steel Bottle' }),
+      run('Get one product', call('GET', '/api/products/SKU-2001'), { status: 200, bodyHas: 'Trail Backpack' }),
+      run('Unknown sku answers 404', call('GET', '/api/products/SKU-9999'), { status: 404 }),
+      run('Wrong sku format answers 400', call('GET', '/api/products/abc'), { status: 400 }),
+      run('A missing file answers 500', call('GET', '/api/products'), { status: 500, bodyHas: 'missing' }, 'The catalog file is missing'),
+      run('A catalog with no products answers 404', call('GET', '/api/products'), { status: 404 }, 'The catalog file has only the header'),
+      run('A removed product answers 404', call('GET', '/api/products/SKU-2001'), { status: 404, handled: 'APP:NOT_FOUND' }, 'SKU-2001 was removed from the catalog'),
+    ],
+  }),
+  loyalty: () => ({
+    scenario: {
+      systems: { db: { tables: {
+        loyalty_members: { key: 'customer_id', rows: [
+          { customer_id: 'C-1001', points: 1200, level: 'GOLD' },
+          { customer_id: 'C-1002', points: 150, level: 'SILVER' },
+        ] },
+        loyalty_rewards: { key: 'reward', rows: [
+          { reward: 'Free shipping', cost: 100, min_level: 'SILVER' },
+          { reward: 'Gift voucher 500', cost: 1000, min_level: 'GOLD' },
+          { reward: 'Priority support', cost: 2000, min_level: 'GOLD' },
+        ] },
+      } } },
+      properties: { ...SYS_PROPS, 'api.id': '8821005' },
+    },
+    cases: [
+      { label: 'The database is down', patch: dbDown },
+      { label: 'The members query fails', patch: queryFails('FROM loyalty_members') },
+      { label: 'The members table is empty', patch: emptyTable('loyalty_members', 'customer_id') },
+    ],
+    requests: [rq('Points of C-1001', 'GET', '/api/members/C-1001/points'), rq('Rewards of C-1001', 'GET', '/api/members/C-1001/rewards'), rq('Unknown member', 'GET', '/api/members/C-9999/points'), rq('Wrong id format', 'GET', '/api/members/abc/points')],
+    runs: [
+      run('Points of a member', call('GET', '/api/members/C-1001/points'), { status: 200, bodyHas: '1200' }),
+      run('Rewards the member can afford', call('GET', '/api/members/C-1001/rewards'), { status: 200, bodyHas: 'Gift voucher' }),
+      run('Unknown member answers 404', call('GET', '/api/members/C-9999/points'), { status: 404 }),
+      run('Wrong id format answers 400', call('GET', '/api/members/abc/points'), { status: 400 }),
+      run('Database down answers 503', call('GET', '/api/members/C-1001/points'), { status: 503, handled: 'DB:CONNECTIVITY' }, 'The database is down'),
+      run('A failing query answers 500', call('GET', '/api/members/C-1001/points'), { status: 500 }, 'The members query fails'),
+      run('Empty table answers 404', call('GET', '/api/members/C-1001/points'), { status: 404 }, 'The members table is empty'),
+    ],
+  }),
+}
+
+// the properties of the Process and Experience APIs: the addresses of the layer below are deployment properties
+const URLS = { customer: 'customer-sapi', order: 'order-sapi', inventory: 'inventory-sapi', loyalty: 'loyalty-sapi', catalog: 'catalog-sapi', customer360: 'customer-360-papi', availability: 'product-availability-papi', fulfilment: 'order-fulfilment-papi' }
+const lowerProps = (calls, extra = {}) => ({ 'api.id': '8821010', ...Object.fromEntries(calls.map((k) => [`${k}.url`, `https://${URLS[k]}.brightmart.example`])), ...extra })
+const SAPI_ID = { 'sapi.client_id': 'process-client', 'secure::sapi.client_secret': 'test-secret' }
+const PAPI_ID = { 'papi.client_id': 'experience-client', 'secure::papi.client_secret': 'test-secret' }
+
+const CUST = { customerId: 'C-1001', name: 'Asha Verma', email: 'asha.verma@brightmart.example', tier: 'GOLD' }
+const PROD = { sku: 'SKU-2001', name: 'Trail Backpack 30L', price: 89.5, category: 'BAGS' }
+const STOCK = { sku: 'SKU-2001', available: 12, warehouse: 'PUN-1' }
+const JSON_H = { 'content-type': 'application/json' }
+
+const PROC_DATA = {
+  fulfilment: () => {
+    const order = { customerId: 'C-1001', sku: 'SKU-2001', quantity: 2 }
+    return {
+      scenario: {
+        systems: { http: [
+          ep('GET', '/customers/{customerId}', 200, CUST),
+          ep('GET', '/stock/{sku}', 200, STOCK),
+          ep('POST', '/reservations', 201, { reservationId: 7001, sku: 'SKU-2001', quantity: 2 }),
+          ep('POST', '/orders', 201, { orderId: 'O-5003', customerId: 'C-1001' }),
+          ep('GET', '/orders/{orderId}', 200, { orderId: 'O-5001', status: 'SHIPPED', customerId: 'C-1001', sku: 'SKU-2001', total: 89.5 }),
+        ] },
+        properties: lowerProps(['customer', 'order', 'inventory'], SAPI_ID),
+      },
+      cases: [
+        { label: 'The stock is short', patch: { systems: { http: [ep('GET', '/stock/{sku}', 200, { sku: 'SKU-2001', available: 1, warehouse: 'PUN-1' })] } } },
+        { label: 'The Inventory API is down', patch: down('GET', '/stock/{sku}') },
+        { label: 'The Order API is slow', patch: slow('POST', '/orders', 201, { orderId: 'O-5003' }) },
+        { label: 'The customer does not exist', patch: { systems: { http: [ep('GET', '/customers/{customerId}', 404, { message: 'No such customer' })] } } },
+      ],
+      requests: [
+        rq('Fulfil an order', 'POST', '/api/fulfilments', { body: order }),
+        rq('Status of order O-5001', 'GET', '/api/fulfilments/O-5001/status'),
+        rq('Fulfil without a quantity', 'POST', '/api/fulfilments', { body: { customerId: 'C-1001', sku: 'SKU-2001' } }),
+      ],
+      runs: [
+        run('Fulfil an order answers 201', call('POST', '/api/fulfilments', {}, JSON_H, order), { status: 201, bodyHas: 'O-5003', logHas: 'REQUEST POST' }),
+        run('Status of an order', call('GET', '/api/fulfilments/O-5001/status'), { status: 200, bodyHas: 'Asha Verma' }),
+        run('Missing quantity answers 400', call('POST', '/api/fulfilments', {}, JSON_H, { customerId: 'C-1001', sku: 'SKU-2001' }), { status: 400 }),
+        run('Short stock answers 409', call('POST', '/api/fulfilments', {}, JSON_H, order), { status: 409, handled: 'OUT_OF_STOCK' }, 'The stock is short'),
+        run('Inventory API down answers 502 after the retries', call('POST', '/api/fulfilments', {}, JSON_H, order), { status: 502, handled: 'RETRY_EXHAUSTED' }, 'The Inventory API is down'),
+        run('Slow Order API answers 504 and logs the compensation', call('POST', '/api/fulfilments', {}, JSON_H, order), { status: 504, handled: 'HTTP:TIMEOUT', logHas: 'COMPENSATE release reservation' }, 'The Order API is slow'),
+        run('Unknown customer answers 404', call('POST', '/api/fulfilments', {}, JSON_H, order), { status: 404 }, 'The customer does not exist'),
+      ],
+    }
+  },
+  customer360: () => ({
+    scenario: {
+      systems: { http: [
+        ep('GET', '/customers/{customerId}', 200, CUST),
+        ep('GET', '/order-history/{customerId}', 200, [{ orderId: 'O-5002', total: 40, status: 'NEW' }, { orderId: 'O-5001', total: 89.5, status: 'SHIPPED' }]),
+        ep('GET', '/members/{customerId}/points', 200, { customerId: 'C-1001', points: 1200, level: 'GOLD' }),
+      ] },
+      properties: lowerProps(['customer', 'order', 'loyalty'], SAPI_ID),
+    },
+    cases: [
+      { label: 'The Loyalty API is down', patch: down('GET', '/members/{customerId}/points') },
+      { label: 'The customer has no orders', patch: { systems: { http: [ep('GET', '/order-history/{customerId}', 404, { message: 'No orders' })] } } },
+      { label: 'The customer does not exist', patch: { systems: { http: [ep('GET', '/customers/{customerId}', 404, { message: 'No such customer' })] } } },
+      { label: 'The Customer API is slow', patch: slow('GET', '/customers/{customerId}', 200, CUST) },
+    ],
+    requests: [rq('Overview of C-1001', 'GET', '/api/customers/C-1001/overview'), rq('Orders of C-1001', 'GET', '/api/customers/C-1001/orders'), rq('Unknown customer', 'GET', '/api/customers/C-9999/overview')],
+    runs: [
+      run('Overview of a customer', call('GET', '/api/customers/C-1001/overview'), { status: 200, bodyHas: 'GOLD', logHas: 'RESPONSE status=200' }),
+      run('Orders of a customer', call('GET', '/api/customers/C-1001/orders'), { status: 200, bodyHas: 'O-5001' }),
+      run('Loyalty down: the overview still answers with the default', call('GET', '/api/customers/C-1001/overview'), { status: 200, bodyHas: 'UNKNOWN', logHas: 'default used' }, 'The Loyalty API is down'),
+      run('A customer without orders gets an empty list', call('GET', '/api/customers/C-1001/orders'), { status: 200, bodyHas: '"orders":\\[\\]' }, 'The customer has no orders'),
+      run('Unknown customer answers 404', call('GET', '/api/customers/C-1001/overview'), { status: 404 }, 'The customer does not exist'),
+      run('A slow Customer API answers 502 after the retries', call('GET', '/api/customers/C-1001/overview'), { status: 502, handled: 'RETRY_EXHAUSTED' }, 'The Customer API is slow'),
+    ],
+  }),
+  availability: () => ({
+    scenario: {
+      systems: { http: [
+        ep('GET', '/products', 200, [PROD, { sku: 'SKU-2002', name: 'Steel Bottle 1L', price: 18, category: 'OUTDOOR' }]),
+        ep('GET', '/products/{sku}', 200, PROD),
+        ep('GET', '/stock/{sku}', 200, STOCK),
+      ] },
+      properties: lowerProps(['catalog', 'inventory'], SAPI_ID),
+    },
+    cases: [
+      { label: 'The Inventory API is down', patch: down('GET', '/stock/{sku}') },
+      { label: 'The product is not in the catalog', patch: { systems: { http: [ep('GET', '/products/{sku}', 404, { message: 'No such product' })] } } },
+      { label: 'The Catalog API is slow', patch: slow('GET', '/products/{sku}', 200, PROD) },
+    ],
+    requests: [rq('Availability of SKU-2001', 'GET', '/api/products/SKU-2001/availability'), rq('Availability of the catalog', 'GET', '/api/products/availability'), rq('Unknown product', 'GET', '/api/products/SKU-9999/availability')],
+    runs: [
+      run('Availability of one product', call('GET', '/api/products/SKU-2001/availability'), { status: 200, bodyHas: 'PUN-1' }),
+      run('Availability of the whole catalog', call('GET', '/api/products/availability'), { status: 200, bodyHas: 'Steel Bottle' }),
+      run('Inventory down: the product answers with unknown stock', call('GET', '/api/products/SKU-2001/availability'), { status: 200, bodyHas: '"stockKnown":false', logHas: 'default used' }, 'The Inventory API is down'),
+      run('Inventory down: the catalog list still answers', call('GET', '/api/products/availability'), { status: 200, bodyHas: 'stockKnown' }, 'The Inventory API is down'),
+      run('Product not in the catalog answers 404', call('GET', '/api/products/SKU-2001/availability'), { status: 404 }, 'The product is not in the catalog'),
+      run('A slow Catalog API answers 502 after the retries', call('GET', '/api/products/SKU-2001/availability'), { status: 502, handled: 'RETRY_EXHAUSTED' }, 'The Catalog API is slow'),
+    ],
+  }),
+}
+
+const EXP_PROPS = { 'jwt.audience': 'brightmart-experience', 'scope.read': 'orders:read', 'scope.write': 'orders:write', 'http.timeout': '8000', ...PAPI_ID }
+const TOKEN = { sub: 'C-1001', aud: 'brightmart-experience', scope: 'orders:read orders:write' }
+const READ_TOKEN = { ...TOKEN, scope: 'orders:read' }
+const PTOKEN = { ...TOKEN, aud: 'brightmart-partner' }
+const EXP_DATA = {
+  mobile: () => {
+    const order = { sku: 'SKU-2001', quantity: 1 }
+    return {
+      scenario: {
+        systems: { http: [
+          ep('GET', '/customers/{customerId}/overview', 200, { customer: CUST, loyalty: { points: 1200, level: 'GOLD' }, recentOrders: [{ orderId: 'O-5001' }, { orderId: 'O-5002' }] }),
+          ep('GET', '/products/{sku}/availability', 200, { ...PROD, available: 12, warehouse: 'PUN-1', stockKnown: true }),
+          ep('POST', '/fulfilments', 201, { orderId: 'O-5003', reservationId: 7001 }),
+        ] },
+        properties: lowerProps(['customer360', 'availability', 'fulfilment'], EXP_PROPS),
+      },
+      cases: [
+        { label: 'The Customer 360 API is down', patch: down('GET', '/customers/{customerId}/overview') },
+        { label: 'The product is unknown', patch: { systems: { http: [ep('GET', '/products/{sku}/availability', 404, { message: 'No such product' })] } } },
+        { label: 'The fulfilment API is slow', patch: slow('POST', '/fulfilments', 201, { orderId: 'O-5003' }) },
+      ],
+      requests: [
+        { label: 'Home screen', http: { method: 'GET', path: '/api/home', headers: TOKEN } },
+        { label: 'Product page', http: { method: 'GET', path: '/api/products/SKU-2001', headers: TOKEN } },
+        { label: 'Place an order', http: { method: 'POST', path: '/api/orders', headers: TOKEN, body: order } },
+        { label: 'Place an order with a read-only token', http: { method: 'POST', path: '/api/orders', headers: READ_TOKEN, body: order } },
+      ],
+      runs: [
+        run('Home screen', call('GET', '/api/home', {}, TOKEN), { status: 200, bodyHas: 'Asha Verma' }),
+        run('Product page', call('GET', '/api/products/SKU-2001', {}, TOKEN), { status: 200, bodyHas: '"inStock":true' }),
+        run('Place an order answers 201', call('POST', '/api/orders', {}, { ...TOKEN, ...JSON_H }, order), { status: 201, bodyHas: 'O-5003' }),
+        run('A read-only token cannot place an order', call('POST', '/api/orders', {}, { ...READ_TOKEN, ...JSON_H }, order), { status: 403, handled: 'INSUFFICIENT_SCOPE' }),
+        run('A token for another API answers 401', call('GET', '/api/home', {}, { ...TOKEN, aud: 'other-api' }), { status: 401, handled: 'WRONG_AUDIENCE' }),
+        run('Customer 360 down answers a friendly 502 and the alert log', call('GET', '/api/home', {}, TOKEN), { status: 502, bodyHas: 'busy', logHas: 'EAPI-DOWNSTREAM-FAILURE' }, 'The Customer 360 API is down'),
+        run('Unknown product answers 404', call('GET', '/api/products/SKU-2001', {}, TOKEN), { status: 404 }, 'The product is unknown'),
+        run('A slow fulfilment API answers 502', call('POST', '/api/orders', {}, { ...TOKEN, ...JSON_H }, order), { status: 502, handled: 'HTTP:TIMEOUT' }, 'The fulfilment API is slow'),
+      ],
+    }
+  },
+  partner: () => {
+    const order = { customerId: 'C-1001', sku: 'SKU-2001', quantity: 3 }
+    return {
+      scenario: {
+        systems: { http: [
+          ep('GET', '/products/{sku}/availability', 200, { ...PROD, available: 12, warehouse: 'PUN-1', stockKnown: true }),
+          ep('GET', '/fulfilments/{orderId}/status', 200, { orderId: 'O-5001', status: 'SHIPPED', customer: { customerId: 'C-1001', name: 'Asha Verma' }, stock: 12 }),
+          ep('POST', '/fulfilments', 201, { orderId: 'O-5003', reservationId: 7001 }),
+        ] },
+        properties: lowerProps(['availability', 'fulfilment'], { ...EXP_PROPS, 'jwt.audience': 'brightmart-partner' }),
+      },
+      cases: [
+        { label: 'The availability API is down', patch: down('GET', '/products/{sku}/availability') },
+        { label: 'The order is unknown', patch: { systems: { http: [ep('GET', '/fulfilments/{orderId}/status', 404, { message: 'No such order' })] } } },
+        { label: 'The fulfilment API is slow', patch: slow('POST', '/fulfilments', 201, { orderId: 'O-5003' }) },
+      ],
+      requests: [
+        { label: 'Product of the partner', http: { method: 'GET', path: '/api/partner/products/SKU-2001', headers: PTOKEN } },
+        { label: 'Status of an order', http: { method: 'GET', path: '/api/partner/orders/O-5001/status', headers: PTOKEN } },
+        { label: 'Create an order', http: { method: 'POST', path: '/api/partner/orders', headers: PTOKEN, body: order } },
+      ],
+      runs: [
+        run('Product of the partner', call('GET', '/api/partner/products/SKU-2001', {}, PTOKEN), { status: 200, bodyHas: 'Trail Backpack' }),
+        run('Status of an order', call('GET', '/api/partner/orders/O-5001/status', {}, PTOKEN), { status: 200, bodyHas: 'SHIPPED' }),
+        run('Create an order answers 201', call('POST', '/api/partner/orders', {}, { ...PTOKEN, ...JSON_H }, order), { status: 201, bodyHas: '7001' }),
+        run('A read-only token cannot create an order', call('POST', '/api/partner/orders', {}, { ...READ_TOKEN, aud: 'brightmart-partner', ...JSON_H }, order), { status: 403, handled: 'INSUFFICIENT_SCOPE' }),
+        run('A token for another audience answers 401', call('GET', '/api/partner/products/SKU-2001', {}, TOKEN), { status: 401, handled: 'WRONG_AUDIENCE' }),
+        run('Availability down answers a friendly 502 and the alert log', call('GET', '/api/partner/products/SKU-2001', {}, PTOKEN), { status: 502, logHas: 'EAPI-DOWNSTREAM-FAILURE' }, 'The availability API is down'),
+        run('Unknown order answers 404', call('GET', '/api/partner/orders/O-5001/status', {}, PTOKEN), { status: 404 }, 'The order is unknown'),
+        run('A slow fulfilment API answers 502', call('POST', '/api/partner/orders', {}, { ...PTOKEN, ...JSON_H }, order), { status: 502, handled: 'HTTP:TIMEOUT' }, 'The fulfilment API is slow'),
+      ],
+    }
+  },
 }
 
 export const PROJECT = Object.fromEntries([...SYS.map((s) => [s.asset, sysProject(s)]), ...PROC_DEF.map((d) => [d.asset, procProject(d)]), ...EXP.map((d) => [d.asset, expProject(d)])].map(([a, p]) => [`p-led-build/${a}`, p]))

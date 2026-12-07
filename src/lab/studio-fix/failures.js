@@ -8,9 +8,10 @@ const DUP_BROKEN = `<os:object-store name="Watermark_Store" persistent="false"/>
 
 <flow name="order-sync-poll-flow">
   <scheduler><scheduling-strategy><fixed-frequency frequency="5" timeUnit="MINUTES"/></scheduling-strategy></scheduler>
-  <os:retrieve key="watermark" objectStore="Watermark_Store" target="watermark">
+  <os:retrieve key="watermark" objectStore="Watermark_Store">
     <os:default-value>#[p('watermark.initial')]</os:default-value>
   </os:retrieve>
+  <set-variable variableName="watermark" value="#[payload]"/>
   <logger level="INFO" message="#['Reading orders after ' ++ vars.watermark]"/>
   <db:select config-ref="Orders_DB_Config">
     <db:sql>SELECT order_id, customer_id, total FROM orders WHERE order_id > :watermark ORDER BY order_id</db:sql>
@@ -30,9 +31,10 @@ const DUP_FIXED = `<os:object-store name="Watermark_Store" persistent="true"/>
 
 <flow name="order-sync-poll-flow">
   <scheduler><scheduling-strategy><fixed-frequency frequency="5" timeUnit="MINUTES"/></scheduling-strategy></scheduler>
-  <os:retrieve key="watermark" objectStore="Watermark_Store" target="watermark">
+  <os:retrieve key="watermark" objectStore="Watermark_Store">
     <os:default-value>#[p('watermark.initial')]</os:default-value>
   </os:retrieve>
+  <set-variable variableName="watermark" value="#[payload]"/>
   <logger level="INFO" message="#['Reading orders after ' ++ vars.watermark]"/>
   <db:select config-ref="Orders_DB_Config">
     <db:sql>SELECT order_id, customer_id, total FROM orders WHERE order_id > :watermark ORDER BY order_id</db:sql>
@@ -135,9 +137,10 @@ const STOCK_BROKEN = `<jms:config name="Stock_JMS_Config">
 <flow name="stock-update-flow">
   <jms:listener config-ref="Stock_JMS_Config" destination="STOCK.UPDATES" numberOfConsumers="1" ackMode="AUTO"/>
   <set-variable variableName="update" value="#[payload]"/>
-  <os:retrieve key="#[vars.update.sku]" objectStore="Availability_Store" target="stored">
+  <os:retrieve key="#[vars.update.sku]" objectStore="Availability_Store">
     <os:default-value>#[{ fileDate: '1970-01-01' }]</os:default-value>
   </os:retrieve>
+  <set-variable variableName="stored" value="#[payload]"/>
   <os:store key="#[vars.update.sku]" objectStore="Availability_Store">
     <os:value>#[{ available: vars.update.available, fileDate: vars.update.fileDate }]</os:value>
   </os:store>
@@ -153,9 +156,10 @@ const STOCK_FIXED = `<jms:config name="Stock_JMS_Config">
 <flow name="stock-update-flow">
   <jms:listener config-ref="Stock_JMS_Config" destination="STOCK.UPDATES" numberOfConsumers="4" ackMode="AUTO"/>
   <set-variable variableName="update" value="#[payload]"/>
-  <os:retrieve key="#[vars.update.sku]" objectStore="Availability_Store" target="stored">
+  <os:retrieve key="#[vars.update.sku]" objectStore="Availability_Store">
     <os:default-value>#[{ fileDate: '1970-01-01' }]</os:default-value>
   </os:retrieve>
+  <set-variable variableName="stored" value="#[payload]"/>
   <choice>
     <when expression="#[vars.update.fileDate > vars.stored.fileDate]">
       <os:store key="#[vars.update.sku]" objectStore="Availability_Store">
@@ -196,49 +200,49 @@ const PRICES_FIXED = PRICES_BROKEN.replace('maxWait="-1"', 'maxWait="3" maxWaitU
 )
 
 // p-chain-mail-to-kafka
-const ASN_BROKEN = `<imap:config name="ASN_Mailbox_Config">
-  <imap:imaps-connection host="mail.brightmart.lab" port="993" user="asn@brightmart.example"/>
-</imap:config>
+const ASN_BROKEN = `<email:imap-config name="ASN_Mailbox_Config">
+  <email:imaps-connection host="mail.brightmart.lab" port="993" user="asn@brightmart.example"/>
+</email:imap-config>
 
 <kafka:producer-config name="Kafka_Producer_Config">
   <kafka:producer-plaintext-connection bootstrapServers="kafka-1.brightmart.lab:9092" acks="NONE"/>
 </kafka:producer-config>
 
 <flow name="asn-intake-flow">
-  <imap:listener config-ref="ASN_Mailbox_Config" folder="INBOX">
+  <email:listener-imap config-ref="ASN_Mailbox_Config" folder="INBOX">
     <scheduling-strategy><fixed-frequency frequency="1" timeUnit="MINUTES"/></scheduling-strategy>
-  </imap:listener>
+  </email:listener-imap>
   <ee:transform doc:name="Mail to ASN event">
     <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
 ---
-{ asnId: attributes.subject splitBy " " [1], body: payload }]]></ee:set-payload></ee:message>
+{ asnId: (attributes.subject splitBy " ")[1], body: payload }]]></ee:set-payload></ee:message>
   </ee:transform>
   <kafka:publish config-ref="Kafka_Producer_Config" topic="inbound-asn.v1" key="#[payload.asnId]"/>
   <logger level="INFO" message="#['Published ' ++ payload.asnId]"/>
 </flow>`
 
-const ASN_FIXED = `<imap:config name="ASN_Mailbox_Config">
-  <imap:imaps-connection host="mail.brightmart.lab" port="993" user="asn@brightmart.example"/>
-</imap:config>
+const ASN_FIXED = `<email:imap-config name="ASN_Mailbox_Config">
+  <email:imaps-connection host="mail.brightmart.lab" port="993" user="asn@brightmart.example"/>
+</email:imap-config>
 
 <kafka:producer-config name="Kafka_Producer_Config">
   <kafka:producer-plaintext-connection bootstrapServers="kafka-1.brightmart.lab:9092" acks="ALL"/>
 </kafka:producer-config>
 
 <flow name="asn-intake-flow">
-  <imap:listener config-ref="ASN_Mailbox_Config" folder="INBOX">
+  <email:listener-imap config-ref="ASN_Mailbox_Config" folder="INBOX">
     <scheduling-strategy><fixed-frequency frequency="1" timeUnit="MINUTES"/></scheduling-strategy>
-  </imap:listener>
+  </email:listener-imap>
   <set-variable variableName="mailId" value="#[attributes.id]"/>
   <ee:transform doc:name="Mail to ASN event">
     <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
 ---
-{ asnId: attributes.subject splitBy " " [1], body: payload }]]></ee:set-payload></ee:message>
+{ asnId: (attributes.subject splitBy " ")[1], body: payload }]]></ee:set-payload></ee:message>
   </ee:transform>
   <kafka:publish config-ref="Kafka_Producer_Config" topic="inbound-asn.v1" key="#[payload.asnId]"/>
-  <imap:mark-as-read config-ref="ASN_Mailbox_Config" emailId="#[vars.mailId]" folder="INBOX"/>
+  <email:mark-as-read config-ref="ASN_Mailbox_Config" emailId="#[vars.mailId]" folder="INBOX"/>
   <logger level="INFO" message="#['Published ' ++ payload.asnId]"/>
 </flow>`
 
@@ -249,18 +253,20 @@ const CHATTY_BROKEN = `<http:request-config name="Inventory_Config">
 
 <flow name="order-lines-flow">
   <http:listener config-ref="HTTP_Listener_Config" path="/orders/{orderId}/lines"/>
+  <http:request method="GET" config-ref="Orders_Config" path="#['/orders/' ++ attributes.uriParams.orderId]"/>
   <set-variable variableName="lines" value="#[payload.lines]"/>
   <logger level="INFO" message="#['For Each over ' ++ sizeOf(vars.lines) ++ ' order lines']"/>
   <foreach collection="#[vars.lines]">
     <http:request method="GET" config-ref="Inventory_Config" path="/inventory">
       <http:query-params>#[{ sku: payload.sku }]</http:query-params>
     </http:request>
+    <set-variable variableName="stocks" value="#[(vars.stocks default []) ++ payload]"/>
   </foreach>
   <ee:transform doc:name="Lines with stock">
     <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
 ---
-vars.lines map (line) -> line ++ { stock: payload[0].available }]]></ee:set-payload></ee:message>
+vars.lines map (line) -> line ++ { stock: (vars.stocks filter ($.sku == line.sku))[0].available }]]></ee:set-payload></ee:message>
   </ee:transform>
 </flow>`
 
@@ -270,7 +276,9 @@ const CHATTY_FIXED = `<http:request-config name="Inventory_Config">
 
 <flow name="order-lines-flow">
   <http:listener config-ref="HTTP_Listener_Config" path="/orders/{orderId}/lines"/>
+  <http:request method="GET" config-ref="Orders_Config" path="#['/orders/' ++ attributes.uriParams.orderId]"/>
   <set-variable variableName="lines" value="#[payload.lines]"/>
+  <logger level="INFO" message="#['One stock call for ' ++ sizeOf(vars.lines) ++ ' order lines']"/>
   <http:request method="GET" config-ref="Inventory_Config" path="/inventory">
     <http:query-params>#[{ skus: (vars.lines map $.sku) joinBy "," }]</http:query-params>
   </http:request>
@@ -364,6 +372,7 @@ const CACHE_FIXED = `<ee:object-store-caching-strategy name="Customer_Cache" key
   <anypoint-mq:subscriber config-ref="MQ_Config" destination="customer-changes"/>
   <set-variable variableName="customerId" value="#[payload.customerId]"/>
   <ee:invalidate-key cachingStrategy-ref="Customer_Cache" key="#['customer:' ++ vars.customerId]"/>
+  <logger level="INFO" message="#['Removed the cache entry of customer ' ++ vars.customerId]"/>
 </flow>`
 
 const RAW = {
@@ -461,7 +470,7 @@ const RAW = {
     xml: ASN_BROKEN,
     fixed: ASN_FIXED,
     checks: [
-      { label: 'The mail is marked as read or moved after the publish', has: '(<kafka:publish.*<imap:(mark-as-read|mark-as-deleted|move)|moveToFolder=)' },
+      { label: 'The mail is marked as read or moved after the publish', has: '(<kafka:publish.*<(imap|email):(mark-as-read|mark-as-deleted|move)|moveToFolder=)' },
       { label: 'The producer waits for all replicas', has: 'acks="ALL"' },
       { label: 'The flow still publishes with the ASN ID as the key', has: '<kafka:publish[^>]*key="#\\[payload\\.asnId\\]"' },
     ],
@@ -519,6 +528,147 @@ const RAW = {
       { label: 'A change event removes the entry of the customer', has: '<ee:invalidate-key[^>]*cachingStrategy-ref="Customer_Cache"' },
       { label: 'A flow listens on the queue customer-changes', has: '<anypoint-mq:subscriber[^>]*destination="customer-changes"' },
       { label: 'The cache key still holds the customer ID', has: 'keyGenerationExpression="[^"]*customerId' },
+    ],
+  },
+}
+
+// ---- Run and Debug: the backend of each lab, the failure cases, the requests and what the fixed project must answer
+const get = (path, query) => ({ http: { method: 'GET', path, ...(query && { query }) } })
+const msg = (kind, destination, payload) => ({ message: { kind, destination, payload } })
+const poll = { schedule: { flow: 'order-sync-poll-flow' } }
+const api = (method, path, body, more) => ({ method, path, respond: { status: 200, body }, ...more })
+const refused = (method, path) => ({ method, path, respond: { fault: 'CONNECTIVITY' } })
+const run = (label, trigger, expect, c) => ({ label, ...(c && { case: c }), trigger, expect })
+const req = (label, t) => (t.http ? { label, ...t } : { label, trigger: t })
+
+const capture = msg('mq', 'payment-captures', { paymentId: 'PAY-7001', amount: 249.5, currency: 'EUR' })
+const stockWrite = msg('mq', 'stock-updates', { sku: 'SKU-1001', qty: 40 })
+const newer = msg('jms', 'STOCK.UPDATES', { sku: 'SKU-1001', available: 7, fileDate: '2026-11-14' })
+const older = msg('jms', 'STOCK.UPDATES', { sku: 'SKU-1001', available: 30, fileDate: '2026-11-12' })
+const asnMail = { source: 'email-listener', payload: 'ASN 4411: 12 pallets, dock 3', attributes: { id: '101', subject: 'ASN ASN-4411', fromAddresses: ['dispatch@northwind.example'] } }
+const orderLines = Array.from({ length: 40 }, (_, i) => ({ sku: `SKU-${1001 + i}`, quantity: 1 }))
+const partner = get('/partner-orders/ORD-1001')
+const customerCall = get('/orders/ORD-1001/customer', { customerId: 'C-100' })
+const changed = msg('mq', 'customer-changes', { customerId: 'C-100' })
+
+const RUNS = {
+  'p-fail-duplicate-orders': {
+    scenario: {
+      properties: { 'watermark.initial': '1000' },
+      systems: {
+        db: { tables: { orders: { key: 'order_id', rows: [{ order_id: 1001, customer_id: 'C-100', total: 59.9 }, { order_id: 1002, customer_id: 'C-200', total: 120 }, { order_id: 1003, customer_id: 'C-300', total: 15.5 }] } } },
+        objectStore: { Sent_Orders_Store: { 1001: true, 1002: true } },
+        http: [api('POST', '/orders', { accepted: true })],
+      },
+    },
+    cases: [{ label: 'The ERP does not answer', patch: { systems: { http: [refused('POST', '/orders')] } } }],
+    requests: [req('Poll after a redeploy: the watermark is gone, two orders were sent before', poll), req('Poll again', poll)],
+    runs: [
+      run('Orders sent before the redeploy are skipped', poll, { logHas: '1001 was sent before, skipped[\\s\\S]*1002 was sent before, skipped[\\s\\S]*Watermark saved', handled: 'MULE:DUPLICATE_MESSAGE' }),
+      run('The ERP is down: the run fails and the watermark stays', poll, { logHas: 'HTTP:CONNECTIVITY' }, 'The ERP does not answer'),
+    ],
+  },
+  'p-fail-db-pool': {
+    scenario: { systems: { db: { tables: { orders: { key: 'order_id', rows: [{ order_id: 'ORD-1001', customer_id: 'C-100', status: 'SHIPPED', total: 59.9 }, { order_id: 'ORD-1002', customer_id: 'C-100', status: 'NEW', total: 120 }] } } } } },
+    cases: [{ label: 'No connection is free in the pool', patch: { systems: { db: { fault: 'CONNECTIVITY' } } } }],
+    requests: [req('Orders of customer C-100', get('/orders', { customerId: 'C-100' })), req('A customer without orders', get('/orders', { customerId: 'C-999' }))],
+    runs: [
+      run('The orders of the customer', get('/orders', { customerId: 'C-100' }), { status: 200, bodyHas: 'ORD-1001.*ORD-1002' }),
+      run('A full pool fails the call', get('/orders', { customerId: 'C-100' }), { status: 500, logHas: 'DB:CONNECTIVITY' }, 'No connection is free in the pool'),
+    ],
+  },
+  'p-fail-retry-storm': {
+    scenario: { systems: { db: { tables: { stock: { key: 'sku', rows: [{ sku: 'SKU-1001', qty: 12 }] } } } } },
+    cases: [{ label: 'The warehouse database does not answer', patch: { systems: { db: { fault: 'CONNECTIVITY' } } } }],
+    requests: [req('A stock update from the queue', stockWrite), req('An update for a second product', msg('mq', 'stock-updates', { sku: 'SKU-2001', qty: 3 }))],
+    runs: [
+      run('The update is written', stockWrite, { logHas: 'Stock written' }),
+      run('A dead database gets four attempts and no more', stockWrite, { logHas: 'attempt 4 of 4[\\s\\S]*RETRY_EXHAUSTED' }, 'The warehouse database does not answer'),
+    ],
+  },
+  'p-fail-mq-ack-timeout': {
+    scenario: { systems: { http: [api('POST', '/captures', { captureId: 'CAP-1', status: 'CAPTURED' }, { latencyMs: 95000 })] } },
+    cases: [
+      { label: 'The same message is delivered again', patch: { systems: { objectStore: { Captured_Payments_Store: { 'PAY-7001': true } } } } },
+      { label: 'The gateway hangs', patch: { systems: { http: [api('POST', '/captures', {}, { latencyMs: 200000 })] } } },
+    ],
+    requests: [req('A capture that takes 95 seconds', capture), req('A second payment', msg('mq', 'payment-captures', { paymentId: 'PAY-7002', amount: 12, currency: 'EUR' }))],
+    runs: [
+      run('A slow capture still finishes', capture, { logHas: 'PAY-7001 captured at the gateway' }),
+      run('A repeat is not captured twice', capture, { logHas: 'PAY-7001 was captured before, skipped', handled: 'MULE:DUPLICATE_MESSAGE' }, 'The same message is delivered again'),
+      run('A hanging gateway ends before the lock', capture, { logHas: 'HTTP:TIMEOUT' }, 'The gateway hangs'),
+    ],
+  },
+  'p-chain-file-to-queue': {
+    scenario: { systems: { objectStore: { Availability_Store: { 'SKU-1001': { available: 12, fileDate: '2026-11-13' } } } } },
+    cases: [{ label: 'Nothing is stored yet for the product', patch: { systems: { objectStore: { Availability_Store: { 'SKU-1001': { available: 0, fileDate: '1970-01-01' } } } } } }],
+    requests: [req('A newer stock update', newer), req('An older update sent again', older)],
+    runs: [
+      run('A newer file date is applied', newer, { logHas: 'Stock of SKU-1001 is 7' }),
+      run('An older update is skipped', older, { logHas: 'Skipped an older update for SKU-1001' }),
+      run('The first update of a product is applied', older, { logHas: 'Stock of SKU-1001 is 30' }, 'Nothing is stored yet for the product'),
+    ],
+  },
+  'p-chain-db-to-api': {
+    scenario: { systems: { db: { tables: { prices: { key: 'sku', rows: [{ sku: 'SKU-1001', price: 19.99, currency: 'EUR' }] } } } } },
+    cases: [{ label: 'The database gives no connection', patch: { systems: { db: { fault: 'CONNECTIVITY' } } } }],
+    requests: [req('Price of SKU-1001', get('/prices/SKU-1001')), req('A product without a price', get('/prices/SKU-9999'))],
+    runs: [
+      run('The price of a product', get('/prices/SKU-1001'), { status: 200, bodyHas: '19\\.99' }),
+      run('This layer fails when the database does not give a connection', get('/prices/SKU-1001'), { status: 500, logHas: 'DB:CONNECTIVITY' }, 'The database gives no connection'),
+    ],
+  },
+  'p-chain-mail-to-kafka': {
+    scenario: { systems: {} },
+    cases: [{ label: 'The Kafka brokers do not answer', patch: { systems: { queues: { 'inbound-asn.v1': { fault: 'CONNECTIVITY' } } } } }],
+    requests: [req('A ship notice arrives', { source: asnMail.source, payload: asnMail.payload, attributes: asnMail.attributes }), req('A second ship notice', { ...asnMail, attributes: { id: '102', subject: 'ASN ASN-4412' } })],
+    runs: [
+      run('The notice is published, then marked', asnMail, { logHas: 'Published ASN-4411' }),
+      run('A failed publish leaves the mail unread', asnMail, { logHas: 'KAFKA:CONNECTIVITY' }, 'The Kafka brokers do not answer'),
+    ],
+  },
+  'p-fail-led-chatty-calls': {
+    scenario: {
+      systems: {
+        http: [
+          api('GET', '/orders/{orderId}', { orderId: 'ORD-1001', lines: orderLines }),
+          api('GET', '/inventory', orderLines.map((l, i) => ({ sku: l.sku, available: 5 + i })), { latencyMs: 140 }),
+        ],
+      },
+    },
+    cases: [{ label: 'The Inventory API refuses the call: quota used up', patch: { systems: { http: [{ method: 'GET', path: '/inventory', respond: { status: 429, body: { error: 'quota exceeded' } } }] } } }],
+    requests: [req('The lines of an order with 40 lines', get('/orders/ORD-1001/lines')), req('The lines of another order', get('/orders/ORD-1002/lines'))],
+    runs: [
+      run('One stock call for all lines', get('/orders/ORD-1001/lines'), { status: 200, bodyHas: 'SKU-1040","quantity":1,"stock":44', logHas: 'One stock call for 40 order lines' }),
+      run('A used up quota fails the call', get('/orders/ORD-1001/lines'), { status: 500, logHas: '429' }, 'The Inventory API refuses the call: quota used up'),
+    ],
+  },
+  'p-fail-led-lost-correlation': {
+    scenario: { systems: { http: [api('GET', '/orders/{orderId}', { orderId: 'ORD-1001', status: 'SHIPPED' })] } },
+    cases: [{ label: 'The orders System API does not answer', patch: { systems: { http: [refused('GET', '/orders/{orderId}')] } } }],
+    requests: [req('Status with a partner correlation ID', { http: { method: 'GET', path: '/orders/ORD-1001/status', headers: { 'x-correlation-id': 'partner-77a1' } } }), req('Status without an ID', get('/orders/ORD-1001/status'))],
+    runs: [
+      run('The status of an order', { http: { method: 'GET', path: '/orders/ORD-1001/status', headers: { 'x-correlation-id': 'partner-77a1' } } }, { status: 200, bodyHas: 'SHIPPED', logHas: 'corr=partner-77a1' }),
+      run('The System API is down', get('/orders/ORD-1001/status'), { status: 500, logHas: 'HTTP:CONNECTIVITY' }, 'The orders System API does not answer'),
+    ],
+  },
+  'p-fail-led-pii-exposure': {
+    scenario: { systems: { http: [api('GET', '/orders/{orderId}/status', { orderId: 'ORD-1001', status: 'SHIPPED', customer: { id: 'C-100', name: 'Dana Reyes', phone: '+44 20 7946 0000', dateOfBirth: '1988-04-02', loyaltyCard: 'BM-554211', creditLimit: 2500 }, stock: 'AVAILABLE' })] } },
+    cases: [{ label: 'A lower layer adds another field', patch: { systems: { http: [api('GET', '/orders/{orderId}/status', { orderId: 'ORD-1001', status: 'SHIPPED', internalMargin: 0.31, customer: { id: 'C-100', name: 'Dana Reyes', nationalId: 'AB123456C' }, stock: 'AVAILABLE' })] } } }],
+    requests: [req('A partner reads an order', partner), req('A partner reads another order', get('/partner-orders/ORD-1002'))],
+    runs: [
+      run('Only the fields of the contract leave', partner, { status: 200, bodyHas: '^(?!.*(phone|dateOfBirth|loyaltyCard|creditLimit)).*Dana Reyes' }),
+      run('A new field below does not leak', partner, { status: 200, bodyHas: '^(?!.*(internalMargin|nationalId)).*Dana Reyes' }, 'A lower layer adds another field'),
+    ],
+  },
+  'p-fail-led-stale-cache': {
+    scenario: { systems: { http: [api('GET', '/customers/{id}', { customerId: 'C-100', name: 'Dana Reyes', deliveryAddress: '14 Harbour Street' })] } },
+    cases: [{ label: 'The CRM does not answer', patch: { systems: { http: [refused('GET', '/customers/{id}')] } } }],
+    requests: [req('The customer of an order', customerCall), req('A change event for the customer', changed)],
+    runs: [
+      run('The customer is read', customerCall, { status: 200, bodyHas: 'Harbour Street', logHas: 'Customer C-100 read' }),
+      run('A change event removes the cached entry', changed, { logHas: 'Removed the cache entry of customer C-100' }),
+      run('The CRM is down and nothing is cached', customerCall, { status: 500, logHas: 'HTTP:CONNECTIVITY' }, 'The CRM does not answer'),
     ],
   },
 }
@@ -654,4 +804,4 @@ const SCOPE = {
   'p-fail-led-stale-cache': { scope: { 'An entry lives': G, 'The cache key': G } },
 }
 
-export const FIX = Object.fromEntries(Object.entries(RAW).map(([id, e]) => [id, upgrade(e, SCOPE[id])]))
+export const FIX = Object.fromEntries(Object.entries(RAW).map(([id, e]) => [id, upgrade({ ...e, ...RUNS[id] }, SCOPE[id])]))

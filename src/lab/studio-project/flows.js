@@ -611,7 +611,7 @@ payload]]></ee:set-variable>
 output text/plain
 var bySystem = payload groupBy $.SOURCE_SYSTEM
 ---
-"<html><body><p>" ++ sizeOf(payload) ++ " integration exceptions. Full list attached.</p><table border=\"1\"><tr><th>System</th><th>Count</th></tr>"
+"<html><body><p>" ++ sizeOf(payload) ++ " integration exceptions. Full list attached.</p><table border='1'><tr><th>System</th><th>Count</th></tr>"
   ++ ((bySystem pluck ((rows, system) -> "<tr><td>" ++ system ++ "</td><td>" ++ sizeOf(rows) ++ "</td></tr>")) joinBy "")
   ++ "</table></body></html>"]]></ee:set-variable>
       </ee:message>
@@ -736,8 +736,8 @@ PROJECT['p-studio-fl-259'] = {
       </scheduling-strategy>
     </scheduler>
     <db:delete config-ref="SQL_Server_Config">
-      <db:sql><![CDATA[DELETE FROM dbo.till_txn_staging WHERE loaded_at < DATEADD(day, -:keepDays, SYSDATETIME())]]></db:sql>
-      <db:input-parameters><![CDATA[#[{ keepDays: p('cleanup.keepDays') as Number }]]]></db:input-parameters>
+      <db:sql><![CDATA[DELETE FROM dbo.till_txn_staging WHERE loaded_at < :cutoff]]></db:sql>
+      <db:input-parameters><![CDATA[#[{ cutoff: now() - (('P' ++ p('cleanup.keepDays') ++ 'D') as Period) }]]]></db:input-parameters>
     </db:delete>
     <logger level="INFO" message="Old till staging rows deleted"/>
   </flow>`,
@@ -1091,6 +1091,7 @@ output application/java
     </db:bulk-insert>
   </sub-flow>
   <sub-flow name="log-failure">
+    <logger level="WARN" message="#['Customer ' ++ (payload.CUSTOMER_NO default payload.Legacy_Customer_No__c) ++ ' failed, written to migration_errors']"/>
     <db:insert config-ref="Oracle_Config">
       <db:sql><![CDATA[INSERT INTO migration_errors (customer_no, wave_id, error_message, failed_at) VALUES (:customer_no, :wave_id, :error, CURRENT_TIMESTAMP)]]></db:sql>
       <db:input-parameters><![CDATA[#[{ customer_no: payload.CUSTOMER_NO default payload.Legacy_Customer_No__c, wave_id: vars.waveId, error: 'Record failed in the wave' }]]]></db:input-parameters>
@@ -1292,6 +1293,7 @@ var invoice = read(fromBase64(payload.contentBytes), "application/xml")
             <email:content>#['These attachments are not supported: ' ++ (vars.rejected joinBy ', ')]</email:content>
           </email:body>
         </email:send>
+        <logger level="WARN" message="#['Unsupported attachments refused: ' ++ (vars.rejected joinBy ', ')]"/>
       </when>
     </choice>
   </sub-flow>
@@ -1745,3 +1747,368 @@ batch:
   }),
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// The backend of each project, the failure cases of the Test Client, the suggested requests and the runs the model answer
+// must pass. A message listener is matched on the destination as it is written in the flow, so triggers name the property.
+const run = (id, x) => Object.assign(PROJECT[`p-studio-fl-${id}`], x)
+const post = (path, body, query) => ({ http: { method: 'POST', path, ...(query && { query }), body } })
+const get = (path, query) => ({ http: { method: 'GET', path, ...(query && { query }) } })
+const tick = (flow) => ({ schedule: { flow } })
+const req = (label, trigger) => (trigger.http ? { label, ...trigger } : { label, trigger })
+const test = (label, trigger, expect, c) => ({ label, ...(c && { case: c }), trigger, expect })
+const down = { systems: { db: { fault: 'CONNECTIVITY' } } }
+const endpoint = (method, path, answer) => ({ systems: { http: [{ method, path, ...answer }] } })
+const refused = { respond: { fault: 'CONNECTIVITY' } }
+const status = (code, body = {}) => ({ respond: { status: code, body } })
+
+// 151 meter readings
+{
+  const reading = (readingId, kwh) => ({ message: { kind: 'mq', destination: '${mq.readingsQueue}', payload: { readingId, meterId: 'MTR-2201', readAt: '2026-11-13T09:30:00Z', kwh } } })
+  const saved = (id) => ({ reading_id: id, meter_id: 'MTR-2201', read_at: '2026-11-13T09:00:00Z', kwh: 0.4 })
+  run('151', {
+    scenario: {
+      systems: { db: { tables: { meter_readings: { key: 'reading_id', rows: [saved('RD-1000')] } } } },
+      properties: { 'secure::mq.clientId': 'test-client', 'secure::mq.clientSecret': 'test-secret', 'secure::pg.user': 'billing', 'secure::pg.password': 'test-password' },
+    },
+    cases: [
+      { label: 'The database is down', patch: down },
+      { label: 'The reading RD-1001 is already saved', patch: { systems: { db: { tables: { meter_readings: { key: 'reading_id', rows: [saved('RD-1001')] } } } } } },
+      { label: 'The dead letter queue is down', patch: { systems: { queues: { 'meter-readings-dlq': { fault: 'CONNECTIVITY' } } } } },
+    ],
+    requests: [req('A good reading', reading('RD-1001', 0.62)), req('A reading with negative kwh', reading('RD-1002', -3)), req('A reading without an id', reading('', 0.5))],
+    runs: [
+      test('A good reading is saved', reading('RD-1001', 0.62), { logHas: 'Step in log-step' }),
+      test('A negative reading is parked', reading('RD-1002', -3), { logHas: 'Invalid reading parked', handled: 'VALIDATION:INVALID_BOOLEAN' }),
+      test('The reading goes back when the database is down', reading('RD-1001', 0.62), { logHas: 'sent back to the queue', handled: 'DB:CONNECTIVITY' }, 'The database is down'),
+      test('A duplicate is acknowledged', reading('RD-1001', 0.62), { logHas: 'already saved', handled: 'DB:QUERY_EXECUTION' }, 'The reading RD-1001 is already saved'),
+      test('A bad reading cannot be parked', reading('', 0.5), { logHas: 'Invalid reading parked', handled: 'VALIDATION:BLANK_STRING' }, 'The dead letter queue is down'),
+    ],
+  })
+}
+
+// 163 expense receipts
+{
+  const BLOB = '/expense-receipts/receipts/{employee}/{name}'
+  const receipt = post('/receipts', { employeeId: 'E-104', fileName: 'taxi.pdf', content: 'JVBERi0xLjQgdGF4aSByZWNlaXB0' })
+  const blank = post('/receipts', { employeeId: '', fileName: 'taxi.pdf', content: 'JVBERi0x' })
+  run('163', {
+    scenario: { systems: { http: [{ method: 'PUT', path: BLOB, ...status(201) }] }, properties: { 'secure::azure.sas': 'sv=test&sig=test' } },
+    cases: [
+      { label: 'Blob storage refuses the connection', patch: endpoint('PUT', BLOB, refused) },
+      { label: 'Blob storage fails twice, then works', patch: endpoint('PUT', BLOB, { responses: [{ status: 503 }, { status: 503 }, { status: 201 }] }) },
+      { label: 'The size limit is 10 bytes', patch: { properties: { 'receipt.maxBytes': '10' } } },
+      { label: 'The SAS token has expired', patch: endpoint('PUT', BLOB, status(403)) },
+    ],
+    requests: [req('Send a receipt', receipt), req('A receipt without an employee', blank), req('Health check', get('/receipts/health'))],
+    runs: [
+      test('A receipt is stored', receipt, { status: 201, bodyHas: 'receipts/E-104/.*taxi\\.pdf' }),
+      test('An incomplete receipt', blank, { status: 400, bodyHas: 'employeeId is required' }),
+      test('Storage unreachable', receipt, { status: 503, bodyHas: 'Receipt not stored, please try again' }, 'Blob storage refuses the connection'),
+      test('The upload is retried', receipt, { status: 201, logHas: 'attempt 2 of 4' }, 'Blob storage fails twice, then works'),
+      test('A receipt over the limit', receipt, { status: 413, bodyHas: 'size limit' }, 'The size limit is 10 bytes'),
+      test('An expired token ends as 503', receipt, { status: 503, logHas: '403' }, 'The SAS token has expired'),
+    ],
+  })
+}
+
+// 200 stock counts from FTP
+{
+  const PATH = '/stockcount/in/COUNT_S014_20261113.csv'
+  const HEAD = 'store,sku,counted_qty,count_date\n'
+  const file = { file: { path: PATH } }
+  run('200', {
+    scenario: {
+      systems: {
+        db: { tables: { stock_count_staging: { rows: [] } } },
+        files: { [PATH]: `${HEAD}S014,BM-1001,24,2026-11-13\nS014,BM-1002,7,2026-11-13\n`, '/stockcount/error/COUNT_S009_20261106.csv': HEAD },
+      },
+      properties: { 'secure::ftp.user': 'stores', 'secure::ftp.password': 'test-password', 'secure::mssql.user': 'planning', 'secure::mssql.password': 'test-password' },
+    },
+    cases: [
+      { label: 'A count is not a number', patch: { systems: { files: { [PATH]: `${HEAD}S014,BM-1001,two dozen,2026-11-13\n` } } } },
+      { label: 'SQL Server is down', patch: down },
+      { label: 'The file is empty', patch: { systems: { files: { [PATH]: HEAD } } } },
+    ],
+    requests: [req('A store uploads a count file', file), req('Run the error folder report', tick('error-folder-report'))],
+    runs: [
+      test('The file is loaded and archived', file, { logHas: 'loaded and archived' }),
+      test('The report counts the error folder', tick('error-folder-report'), { logHas: '1 count files wait' }),
+      test('A bad count parks the file', file, { logHas: 'not a number[\\s\\S]*moved to the error folder', handled: 'MULE:EXPRESSION' }, 'A count is not a number'),
+      test('SQL Server down parks the file', file, { logHas: 'SQL Server not reachable[\\s\\S]*moved to the error folder', handled: 'DB:CONNECTIVITY' }, 'SQL Server is down'),
+      test('An empty file is parked', file, { logHas: 'has no rows', handled: 'VALIDATION:EMPTY_COLLECTION' }, 'The file is empty'),
+    ],
+  })
+}
+
+// 058 price changes
+{
+  const change = (sku, price) => post('/api/prices', { sku, zone: 'NORTH', price, currency: 'USD', effectiveFrom: '2026-12-01', changedBy: 'pricing.tool' })
+  run('058', {
+    scenario: {
+      systems: { db: { vendor: 'Oracle', tables: { ITEM_PRICE: { key: ['SKU', 'PRICE_ZONE'], rows: [{ SKU: 'SKU-100', PRICE_ZONE: 'NORTH', PRICE: 12.5, EFFECTIVE_FROM: '2026-10-01', CHANGED_BY: 'setup', CHANGED_AT: '2026-10-01T00:00:00' }] } } } },
+      properties: { 'secure::oracle.user': 'pricing', 'secure::oracle.password': 'test-password' },
+    },
+    cases: [
+      { label: 'The message broker is down', patch: { systems: { queues: { 'retail.price.changed': { fault: 'CONNECTIVITY' } } } } },
+      { label: 'The database is down', patch: down },
+      { label: 'The price table is empty', patch: { systems: { db: { tables: { ITEM_PRICE: { key: ['SKU', 'PRICE_ZONE'], rows: [] } } } } } },
+    ],
+    requests: [req('Change a price', change('SKU-100', 11.99)), req('A price of zero', change('SKU-100', 0)), req('An unknown sku', change('SKU-999', 5)), req('Health check', get('/api/prices/health'))],
+    runs: [
+      test('A price is changed', change('SKU-100', 11.99), { status: 200, bodyHas: 'UPDATED' }),
+      test('A price of zero is rejected', change('SKU-100', 0), { status: 400, bodyHas: 'greater than 0' }),
+      test('The broker is down after the save', change('SKU-100', 11.99), { status: 503, bodyHas: 'Price saved', logHas: 'event not published' }, 'The message broker is down'),
+      test('Oracle is down', change('SKU-100', 11.99), { status: 503, bodyHas: 'not reachable' }, 'The database is down'),
+      test('No row for the sku and zone', change('SKU-100', 11.99), { status: 404, bodyHas: 'No price row' }, 'The price table is empty'),
+    ],
+  })
+}
+
+// 081 nightly digest
+{
+  const row = (EXCEPTION_ID, SOURCE_SYSTEM, CREATED_AT) => ({ EXCEPTION_ID, SOURCE_SYSTEM, ERROR_CODE: 'TIMEOUT', MESSAGE: 'The partner did not answer', CREATED_AT, REPORTED_AT: null })
+  const table = (rows) => ({ INTEGRATION_EXCEPTIONS: { key: 'EXCEPTION_ID', rows } })
+  const night = tick('nightly-exception-digest')
+  run('081', {
+    scenario: {
+      systems: { db: { vendor: 'Oracle', tables: table([row(1, 'CLAIMS', '2026-11-12T14:05:00Z'), row(2, 'CLAIMS', '2026-11-12T16:40:00Z'), row(3, 'BILLING', '2026-11-09T22:10:00Z')]) } },
+      properties: { 'secure::oracle.user': 'integration', 'secure::oracle.password': 'test-password', 'secure::smtp.user': 'digest', 'secure::smtp.password': 'test-password' },
+    },
+    cases: [
+      { label: 'The mail server is down', patch: { systems: { email: { fault: 'CONNECTIVITY' } } } },
+      { label: 'The database is down', patch: down },
+      { label: 'The rows cannot be marked as reported', patch: { systems: { db: { failWhen: [{ match: 'UPDATE INTEGRATION_EXCEPTIONS', fault: 'QUERY_EXECUTION', description: 'ORA-00054: resource busy' }] } } } },
+      { label: 'There are no new exceptions', patch: { systems: { db: { tables: table([]) } } } },
+    ],
+    requests: [req('Run the nightly digest', night), req('Run the stale check', tick('stale-exception-check'))],
+    runs: [
+      test('The digest runs', night, { logHas: 'Step in log-step' }),
+      test('The stale check warns', tick('stale-exception-check'), { logHas: 'still unreported after 2 days' }),
+      test('The mail server is down', night, { logHas: 'rows stay unreported', handled: 'EMAIL:CONNECTIVITY' }, 'The mail server is down'),
+      test('Oracle is down', night, { logHas: 'digest skipped tonight', handled: 'DB:CONNECTIVITY' }, 'The database is down'),
+      test('Sent but not marked', night, { logHas: 'may repeat tomorrow', handled: 'DB:QUERY_EXECUTION' }, 'The rows cannot be marked as reported'),
+      test('Nothing new, nothing sent', night, { logHas: 'digest not sent' }, 'There are no new exceptions'),
+    ],
+  })
+}
+
+// 259 till file
+{
+  const PATH = '/tills/in/TILL_TXN_20261113.csv'
+  const HEAD = 'txn_id,store,till,sku,qty,amount\n'
+  const file = { file: { path: PATH } }
+  const csv = `${HEAD}T-9001,S014,2,BM-1001,1,4.50\nT-9002,S014,2,BM-1002,3,7.20\n`
+  const staging = (rows) => ({ till_txn_staging: { key: 'txn_id', rows } })
+  run('259', {
+    scenario: {
+      systems: { db: { tables: staging([{ txn_id: 'T-0001', store: 'S014', till: '1', sku: 'BM-1001', qty: 1, amount: 4.5, loaded_at: '2026-10-01T04:00:00' }]) }, files: { [PATH]: csv } },
+      properties: { 'secure::sftp.user': 'tills', 'secure::sftp.password': 'test-password', 'secure::mssql.user': 'planning', 'secure::mssql.password': 'test-password' },
+    },
+    cases: [
+      { label: 'SQL Server is down', patch: down },
+      { label: 'One line has a quantity that is not a number', patch: { systems: { files: { [PATH]: `${csv}T-9003,S014,2,BM-1003,x,1.00\n` } } } },
+      { label: 'A transaction is already in the table', patch: { systems: { db: { tables: staging([{ txn_id: 'T-9001' }]) } } } },
+    ],
+    requests: [req('The till file arrives', file), req('Run the cleanup', tick('till-staging-cleanup'))],
+    runs: [
+      test('The file is loaded', file, { logHas: 'loaded=2 failed=0' }),
+      test('Old rows are deleted', tick('till-staging-cleanup'), { logHas: 'staging rows deleted' }),
+      test('SQL Server down fails the records', file, { logHas: 'SQL Server not reachable[\\s\\S]*failed=2[\\s\\S]*error folder', handled: 'DB:CONNECTIVITY' }, 'SQL Server is down'),
+      test('A bad line does not stop the file', file, { logHas: 'loaded=2 failed=1[\\s\\S]*error folder' }, 'One line has a quantity that is not a number'),
+      test('A duplicate fails the group', file, { logHas: 'failed=2[\\s\\S]*error folder' }, 'A transaction is already in the table'),
+    ],
+  })
+}
+
+// 057 cycle counts
+{
+  const PATH = '/counts/inbound/STORE_0147_20261113.csv'
+  const file = { file: { path: PATH } }
+  const batch = (rows) => ({ STORE_COUNT_BATCH: { key: 'FILE_NAME', rows } })
+  run('057', {
+    scenario: {
+      systems: {
+        db: { vendor: 'Oracle', tables: { ...batch([]), STORE_COUNT_STG: { rows: [] } } },
+        files: { [PATH]: 'SKU,LOCATION,QTY\nSKU-100,AISLE-4,12\nSKU-101,,3\n' },
+      },
+      properties: { 'secure::sftp.user': 'stores', 'secure::sftp.password': 'test-password', 'secure::oracle.user': 'stock', 'secure::oracle.password': 'test-password' },
+    },
+    cases: [
+      { label: 'A quantity is not a number', patch: { systems: { files: { [PATH]: 'SKU,LOCATION,QTY\nSKU-100,AISLE-4,twelve\n' } } } },
+      { label: 'This count was loaded before', patch: { systems: { db: { tables: batch([{ STORE_ID: '0147', COUNT_DATE: '2026-11-13', FILE_NAME: 'STORE_0147_20261113.csv', LINE_COUNT: 2 }]) } } } },
+      { label: 'The database is down', patch: down },
+      { label: 'The file is empty', patch: { systems: { files: { [PATH]: 'SKU,LOCATION,QTY\n' } } } },
+    ],
+    requests: [req('A store uploads a count', file), req('Run the error report', tick('count-error-report'))],
+    runs: [
+      test('The count is loaded', file, { logHas: 'Loaded count STORE_0147_20261113\\.csv \\(2 lines\\)' }),
+      test('The error report runs', tick('count-error-report'), { logHas: '0 count files wait' }),
+      test('A bad quantity parks the file', file, { logHas: 'not a number', handled: 'MULE:EXPRESSION' }, 'A quantity is not a number'),
+      test('A repeated count is rolled back', file, { logHas: 'loaded before', handled: 'DB:QUERY_EXECUTION' }, 'This count was loaded before'),
+      test('Oracle is down', file, { logHas: 'Oracle not reachable', handled: 'DB:CONNECTIVITY' }, 'The database is down'),
+      test('An empty file is parked', file, { logHas: 'has no lines', handled: 'VALIDATION:EMPTY_COLLECTION' }, 'The file is empty'),
+    ],
+  })
+}
+
+// 039 customer migration
+{
+  const customer = (id, CUSTOMER_NO, COMPANY_NAME, EMAIL) => ({ id, customer_no: CUSTOMER_NO, company_name: COMPANY_NAME, email: EMAIL, migration_wave: 'W1', migrated: 'N' })
+  const customers = (rows) => ({ legacy_customer: { key: 'id', rows } })
+  const address = (customer_id) => ({ customer_id, street: '4 Mill Lane', city: 'Leeds', postcode: 'LS1 4AB', country: 'gb' })
+  const first = customer(1, 'CN-1001', 'Ashby Joinery', 'accounts@ashby.example')
+  const start = (wave) => post('/admin/migrations/customers', undefined, { wave })
+  const state = get('/admin/migrations/customers/status', { wave: 'W1' })
+  run('039', {
+    scenario: {
+      systems: { db: { vendor: 'Oracle', tables: { ...customers([first, customer(2, 'CN-1002', 'Birch Dental', 'office@birch.example')]), legacy_address: { rows: [address(1), address(2)] }, migration_log: { rows: [] }, migration_errors: { rows: [] } } } },
+      properties: { 'secure::oracle.user': 'legacy', 'secure::oracle.password': 'test-password', 'secure::sf.user': 'migration@example.com', 'secure::sf.password': 'test-password', 'secure::sf.token': 'test-token', 'secure::smtp.user': 'migration', 'secure::smtp.password': 'test-password' },
+    },
+    cases: [
+      { label: 'One customer has a broken email', patch: { systems: { db: { tables: customers([first, customer(2, 'CN-1002', 'Birch Dental', 'not-an-email')]) } } } },
+      { label: 'Salesforce is down', patch: { systems: { calls: { 'sf-upsert': { fault: { type: 'SALESFORCE:CONNECTIVITY', description: 'Salesforce does not answer' } } } } } },
+      { label: 'The legacy database is down', patch: down },
+    ],
+    requests: [req('Start wave W1', start('W1')), req('An unknown wave', start('W9')), req('Status of wave W1', state)],
+    runs: [
+      test('A wave starts', start('W1'), { status: 200, bodyHas: 'STARTED' }),
+      test('An unknown wave', start('W9'), { status: 400, bodyHas: 'Unknown wave W9' }),
+      test('The status of a wave', state, { status: 200, bodyHas: 'migrated' }),
+      test('A bad record fails alone', start('W1'), { status: 200, logHas: 'CN-1002 failed' }, 'One customer has a broken email'),
+      test('Salesforce down fails the block', start('W1'), { status: 200, logHas: 'Salesforce not reachable', handled: 'SALESFORCE:CONNECTIVITY' }, 'Salesforce is down'),
+      test('No wave without the legacy database', start('W1'), { status: 503, bodyHas: 'not reachable', handled: 'DB:CONNECTIVITY' }, 'The legacy database is down'),
+    ],
+  })
+}
+
+// 016 invoice mailbox through Graph
+{
+  const INBOX = '/users/invoices@company.example/mailFolders/inbox/messages'
+  const ID = 'msg-1001@northfield.example'
+  const xml = '<Invoice><ID>INV-7701</ID><AccountingSupplierParty><Party><PartyName><Name>Northfield Foods</Name></PartyName></Party></AccountingSupplierParty><LegalMonetaryTotal><PayableAmount>420.50</PayableAmount></LegalMonetaryTotal></Invoice>'
+  const mail = {
+    value: [
+      {
+        internetMessageId: ID,
+        from: { emailAddress: { address: 'billing@northfield.example' } },
+        attachments: [
+          { name: 'invoice.xml', contentType: 'application/xml', contentBytes: btoa(xml) },
+          { name: 'invoice.pdf', contentType: 'application/pdf', contentBytes: 'JVBERi0x' },
+          { name: 'logo.png', contentType: 'image/png', isInline: true, contentBytes: 'iVBORw0K' },
+          { name: 'notes.docx', contentType: 'application/msword', contentBytes: 'UEsDBBQ' },
+        ],
+      },
+    ],
+  }
+  const poll = tick('invoice-mailbox-poller')
+  const callback = post('/ocr/callback', { documentKey: 'invoices/msg-1001/invoice.pdf', fields: { invoiceNumber: 'INV-7702', supplierName: 'Northfield Foods', total: '99.00' } })
+  run('016', {
+    scenario: {
+      systems: {
+        http: [
+          { method: 'GET', path: INBOX, ...status(200, mail) },
+          { method: 'POST', path: '/ap/invoices', ...status(201, { status: 'RECEIVED' }) },
+          { method: 'PUT', path: '/invoice-bucket/invoices/{message}/{name}', ...status(200) },
+          { method: 'POST', path: '/ocr/jobs', ...status(202) },
+          { method: 'POST', path: '/users/invoices@company.example/messages/{id}/move', ...status(201) },
+        ],
+      },
+      properties: { 'secure::mq.clientId': 'test-client', 'secure::mq.clientSecret': 'test-secret', 'secure::smtp.user': 'invoices', 'secure::smtp.password': 'test-password' },
+    },
+    cases: [
+      { label: 'The AP system refuses the connection', patch: endpoint('POST', '/ap/invoices', refused) },
+      { label: 'The mailbox is slow', patch: endpoint('GET', INBOX, { latencyMs: 45000, ...status(200, mail) }) },
+      { label: 'This email was already handled', patch: { systems: { objectStore: { 'processed-invoice-emails': { [ID]: true } } } } },
+    ],
+    requests: [req('Poll the mailbox', poll), req('The OCR service calls back', callback)],
+    runs: [
+      test('A poll handles the email', poll, { logHas: 'Unsupported attachments refused: notes\\.docx' }),
+      test('The OCR result reaches the AP system', callback, { status: 200, bodyHas: 'RECEIVED' }),
+      test('The AP system is down', poll, { logHas: 'Invoice work failed[\\s\\S]*Unsupported attachments refused', handled: 'HTTP:CONNECTIVITY' }, 'The AP system refuses the connection'),
+      test('The mailbox times out', poll, { logHas: 'Mailbox not reachable', handled: 'HTTP:TIMEOUT' }, 'The mailbox is slow'),
+      test('An email is handled once', poll, { logHas: 'Already processed', handled: 'MULE:DUPLICATE_MESSAGE' }, 'This email was already handled'),
+    ],
+  })
+}
+
+// 079 IMAP mailbox into Blob Storage
+{
+  const BLOB = '/supplier-invoices/mailbox/{message}/{name}'
+  const mail = (attachments) => ({ source: 'email-listener', payload: { body: 'Please find our invoice attached.', attachments }, attributes: { id: '42', subject: 'Invoice 7701', headers: { 'Message-ID': '<msg-42@northfield.example>' } } })
+  const pdf = mail({ 'INV-7701.PDF': 'JVBERi0x', 'logo.png': 'iVBORw0K' })
+  const none = mail({ 'logo.png': 'iVBORw0K' })
+  const audit = tick('failed-mail-audit')
+  run('079', {
+    scenario: {
+      systems: { http: [{ method: 'PUT', path: BLOB, ...status(201) }], calls: { 'email-list-imap': { payload: [{ attributes: { id: '17', subject: 'Invoice 12' } }] } } },
+      properties: { 'secure::imap.user': 'ap-invoices@company.example', 'secure::imap.password': 'test-password', 'secure::azure.sas': 'sv=test&sig=test' },
+    },
+    cases: [
+      { label: 'Blob storage refuses the connection', patch: endpoint('PUT', BLOB, refused) },
+      { label: 'The SAS token has expired', patch: endpoint('PUT', BLOB, status(403)) },
+      { label: 'The mailbox is unreachable', patch: { systems: { calls: { 'email-list-imap': { fault: { type: 'EMAIL:CONNECTIVITY', description: 'The IMAP server does not answer' } } } } } },
+    ],
+    requests: [req('An email with a PDF', pdf), req('An email without a PDF', none), req('Run the Failed folder audit', audit)],
+    runs: [
+      test('The PDF is stored', pdf, { logHas: 'Stored 1 attachment' }),
+      test('No PDF goes to review', none, { logHas: 'No PDF attachment' }),
+      test('The upload fails', pdf, { logHas: 'Upload failed for email 42', handled: 'HTTP:CONNECTIVITY' }, 'Blob storage refuses the connection'),
+      test('Another upload error', pdf, { logHas: 'Email 42 failed', handled: 'HTTP:FORBIDDEN' }, 'The SAS token has expired'),
+      test('The audit cannot reach the mailbox', audit, { logHas: 'Mailbox not reachable', handled: 'EMAIL:CONNECTIVITY' }, 'The mailbox is unreachable'),
+    ],
+  })
+}
+
+// 148 loyalty points with retry and dead letter topics. The consumer configurations are in global.xml, so an order starts the
+// first Kafka listener; the retry flow is run directly with a retry message.
+{
+  const POINTS = '/loyalty/v1/points'
+  const order = { source: 'kafka-listener', payload: { orderId: 'SO-5001', customerId: 'C-88', total: 79.99 } }
+  const retry = (attempts) => ({ source: 'retry-points', flowRef: { name: 'retry-points', payload: { event: { orderId: 'SO-5001', customerId: 'C-88', total: 79.99 }, attempts } } })
+  run('148', {
+    scenario: { systems: { http: [{ method: 'POST', path: POINTS, ...status(201, { awarded: 79 }) }] } },
+    cases: [
+      { label: 'The loyalty API answers 503', patch: endpoint('POST', POINTS, status(503)) },
+      { label: 'The loyalty API is slow', patch: endpoint('POST', POINTS, { latencyMs: 8000, ...status(201) }) },
+      { label: 'The loyalty API does not know the customer', patch: endpoint('POST', POINTS, status(400, { message: 'Unknown customer' })) },
+    ],
+    requests: [req('A completed order', order), req('A first retry', retry(1)), req('The last retry', retry(3))],
+    runs: [
+      test('Points are awarded', order, { logHas: 'Step in log-step' }),
+      test('A 503 goes to the retry topic', order, { handled: 'HTTP:SERVICE_UNAVAILABLE' }, 'The loyalty API answers 503'),
+      test('The third retry fails and is given up', retry(3), { logHas: 'dead letter topic after 3 retries', handled: 'HTTP:SERVICE_UNAVAILABLE' }, 'The loyalty API answers 503'),
+      test('A slow answer goes to the retry topic', order, { handled: 'HTTP:TIMEOUT' }, 'The loyalty API is slow'),
+      test('An unknown customer is dead lettered at once', order, { logHas: 'dead letter topic after 0 retries', handled: 'HTTP:BAD_REQUEST' }, 'The loyalty API does not know the customer'),
+    ],
+  })
+}
+
+// 170 supplier items
+{
+  const BLOB = '/pdh-inbound/{name}'
+  const item = (n, gtin) => ({ supplierItemId: `SI-${n}`, gtin, supplierId: 'SUP-12', costPrice: 2.4 })
+  const work = { message: { kind: 'jms', destination: '${jms.queue}', payload: { messageId: 'PDH-3001', blobName: 'supplieritem-3001.json' } } }
+  const report = tick('pdh-reject-report')
+  const required = (name) => ({ name, notNull: true })
+  run('170', {
+    scenario: {
+      systems: {
+        http: [{ method: 'GET', path: BLOB, ...status(200, { items: [item(1, '05012345678900'), item(2, '05012345678917')] }) }],
+        db: { tables: { stg_supplier_item: { columns: ['message_id', 'supplier_item_id', required('gtin'), 'supplier_id', 'cost_price'], key: 'supplier_item_id', rows: [] }, pdh_rejects: { columns: ['message_id', 'record_key', 'reason'], rows: [] } } },
+      },
+      properties: { 'secure::azure.sas': 'sv=test&sig=test', 'secure::oracle.user': 'pdh', 'secure::oracle.password': 'test-password' },
+    },
+    cases: [
+      { label: 'One item has no GTIN', patch: endpoint('GET', BLOB, status(200, { items: [item(1, '05012345678900'), item(2, null)] })) },
+      { label: 'Blob storage refuses the connection', patch: endpoint('GET', BLOB, refused) },
+      { label: 'The database is down', patch: down },
+    ],
+    requests: [req('A SupplierItem notification', work), req('Run the reject report', report)],
+    runs: [
+      test('The items are loaded', work, { logHas: 'loaded: total=2 successful=2 failed=0' }),
+      test('A bad row is rejected on its own', work, { logHas: 'loading them one by one[\\s\\S]*loaded: total=2', handled: 'DB:QUERY_EXECUTION' }, 'One item has no GTIN'),
+      test('A failed download fails the flow', work, { logHas: 'Unhandled error in pdh-load-supplier-items', handled: 'ANY' }, 'Blob storage refuses the connection'),
+      test('The report cannot reach Oracle', report, { logHas: 'Oracle not reachable', handled: 'DB:CONNECTIVITY' }, 'The database is down'),
+    ],
+  })
+}

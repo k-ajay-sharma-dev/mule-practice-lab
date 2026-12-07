@@ -98,4 +98,45 @@ const RAW = {
   },
 }
 
-export const FIX = Object.fromEntries(Object.entries(RAW).map(([id, e]) => [id, upgrade(e)]))
+// ---- Run and Debug
+const batch = { schedule: { flow: 'invoice-batch-flow' } }
+const load = { schedule: { flow: 'catalog-load-flow' } }
+const invoice = (n, total) => `INV-${n},C-${n},11/1${n % 10}/2026,${total}`
+const run = (label, trigger, expect, c) => ({ label, ...(c && { case: c }), trigger, expect })
+
+const RUNS = {
+  'p-job-batch': {
+    scenario: {
+      systems: {
+        files: { 'invoices/invoices.csv': ['number,customer,issued,total', invoice(5001, '120.00'), invoice(5002, '75.50'), invoice(5003, '9.90'), invoice(5004, '410.00'), invoice(5005, '33.00')].join('\n') },
+        db: { tables: { invoices: { key: 'number', rows: [{ number: 'INV-5002', customer: 'C-5002', issued: '2026-11-12', total: 75.5 }] } } },
+      },
+    },
+    cases: [{ label: 'The ERP database is down', patch: { systems: { db: { fault: 'CONNECTIVITY' } } } }],
+    requests: [{ label: 'The nightly run: one invoice is already in the ERP', trigger: batch }, { label: 'Run the nightly job again', trigger: batch }],
+    runs: [
+      run('One bad invoice is traced and the rest are loaded', batch, { logHas: 'Invoice rejected: INV-5002[\\s\\S]*Finished: 5 processed, 4 successful, 1 failed' }),
+      run('With the database down every invoice is traced', batch, { logHas: 'Invoice rejected: INV-5005[\\s\\S]*0 successful, 5 failed' }, 'The ERP database is down'),
+    ],
+  },
+  'p-job-oom': {
+    scenario: {
+      systems: {
+        files: { 'catalog/catalogue.csv': 'sku,name,price\nSKU-1001,Kettle,19.99\nSKU-1002,Toaster,24.50' },
+        db: { tables: { catalogue: { key: 'sku', rows: [] } } },
+      },
+    },
+    cases: [
+      { label: 'The file has not arrived', patch: { systems: { files: { 'catalog/catalogue.csv': null } } } },
+      { label: 'The catalogue database is down', patch: { systems: { db: { fault: 'CONNECTIVITY' } } } },
+    ],
+    requests: [{ label: 'The 04:15 load', trigger: load }, { label: 'Run the load again', trigger: load }],
+    runs: [
+      run('The rows are read and written', load, { logHas: 'Reading the catalogue file' }),
+      run('A missing file fails the run', load, { logHas: 'FILE:ILLEGAL_PATH' }, 'The file has not arrived'),
+      run('A database that is down fails the run', load, { logHas: 'DB:CONNECTIVITY' }, 'The catalogue database is down'),
+    ],
+  },
+}
+
+export const FIX = Object.fromEntries(Object.entries(RAW).map(([id, e]) => [id, upgrade({ ...e, ...RUNS[id] })]))

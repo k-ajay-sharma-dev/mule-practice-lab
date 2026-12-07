@@ -34,6 +34,7 @@ const SS_BROKEN = `<global-property name="sb.queue" value="invoice-lines"/>
     <scheduling-strategy><fixed-frequency frequency="1000"/></scheduling-strategy>
   </scheduler>
   <set-variable variableName="sbSessionId" value="" doc:name="Session ID of the message"/>
+  <logger level="INFO" message="#[payload.type ++ ' in session ' ++ vars.sbSessionId]"/>
   <choice>
     <when expression="#[payload.type == 'InvoiceLine']">
       <db:update config-ref="Erp_DB_Config">
@@ -163,7 +164,7 @@ const SF_FIXED = `<jms:config name="JMS_Config">
   </jms:publish>
   <set-payload value='{"status":"RECEIVED"}' mimeType="application/json"/>
   <error-handler>
-    <on-error-propagate type="JMS:PUBLISHING" doc:name="Broker refuses the order">
+    <on-error-propagate type="JMS:PUBLISHING, JMS:CONNECTIVITY" doc:name="Broker refuses the order">
       <set-variable variableName="httpStatus" value="503"/>
       <set-payload value='{"message":"The order was not accepted. Try again later."}' mimeType="application/json"/>
     </on-error-propagate>
@@ -250,17 +251,18 @@ const TXN_HEAD = `<db:config name="Orders_DB">
 <flow name="save-order-flow">
   <http:listener config-ref="Store_Listener_Config" path="/api/orders" allowedMethods="POST"/>
   <set-variable variableName="orderId" value="#[uuid()]"/>
+  <set-variable variableName="order" value="#[payload]"/>
 `
 const TXN_HEADER = `<db:insert config-ref="Orders_DB" doc:name="Insert order header">
   <db:sql>INSERT INTO ORDER_HEADER (ORDER_ID, CUSTOMER_ID) VALUES (:orderId, :customerId)</db:sql>
-  <db:input-parameters>#[{ orderId: vars.orderId, customerId: payload.customerId }]</db:input-parameters>
+  <db:input-parameters>#[{ orderId: vars.orderId, customerId: vars.order.customerId }]</db:input-parameters>
 </db:insert>
 `
 const TXN_RESERVE = `<until-successful maxRetries="5" millisBetweenRetries="10000" doc:name="Retry warehouse">
   <http:request method="POST" config-ref="Warehouse_Request_Config" path="/wms/reservations"/>
 </until-successful>
 `
-const TXN_LINES = `<foreach collection="#[payload.lines]" doc:name="For each line">
+const TXN_LINES = `<foreach collection="#[vars.order.lines]" doc:name="For each line">
   <db:insert config-ref="Orders_DB" doc:name="Insert order line">
     <db:sql>INSERT INTO ORDER_LINE (ORDER_ID, LINE_NO, SKU, QTY) VALUES (:orderId, :lineNo, :sku, :qty)</db:sql>
     <db:input-parameters>#[{ orderId: vars.orderId, lineNo: vars.counter, sku: payload.sku, qty: payload.qty }]</db:input-parameters>
@@ -347,13 +349,13 @@ const RAW = {
     after: 'Find what fills the store',
     app: 'order-intake-api',
     how: 'Open Anypoint Studio from the console menu, under Lab tools. The project order-intake-api is open, and the Task tab says what the web shop sees. Open the flow in Configuration XML and read which queues the flow publishes to and what the caller gets when the broker does not accept a message. Change the flow so that it stops filling a queue nobody reads, then clean the broker in the console.',
-    brief: 'order-intake-api publishes each web order to `ORDERS.IN`. It also copies every order to `ORDERS.AUDIT`, whose reader was retired three weeks ago, so the queue grew until the store of the broker was full. Now every POST /orders waits 30 seconds and ends in a gateway timeout.\n\nChange the flow so that it no longer copies orders to `ORDERS.AUDIT` and so that a broker that refuses a message gives the caller a 503 with a message, not a long wait and a 500. Keep the publish to `ORDERS.IN`.',
+    brief: 'order-intake-api publishes each web order to `ORDERS.IN`. It also copies every order to `ORDERS.AUDIT`, whose reader was retired three weeks ago, so the queue grew until the store of the broker was full. Now every POST /orders waits 30 seconds and ends in a gateway timeout.\n\nChange the flow so that it no longer copies orders to `ORDERS.AUDIT` and so that a broker that refuses a message (JMS:PUBLISHING or JMS:CONNECTIVITY) gives the caller a 503 with a message, not a long wait and a 500. Keep the publish to `ORDERS.IN`.',
     xml: SF_BROKEN,
     fixed: SF_FIXED,
     checks: [
       { label: 'The flow no longer copies orders to ORDERS.AUDIT', not: 'destination="ORDERS\\.AUDIT"' },
       { label: 'The flow still publishes each order to ORDERS.IN', has: '<jms:publish[^>]*destination="ORDERS\\.IN"' },
-      { label: 'A failed publish is handled in an error handler', has: '<on-error-propagate[^>]*type="JMS:PUBLISHING"' },
+      { label: 'A failed publish is handled in an error handler', has: '<on-error-propagate[^>]*type="[^"]*JMS:PUBLISHING' },
       { label: 'The caller gets a 503 when the broker does not accept the order', has: 'variableName="httpStatus" value="503"' },
     ],
   },
@@ -402,4 +404,102 @@ const OPTS = {
   'p-xml-transaction': {},
 }
 
-export const FIX = projectsOf(RAW, OPTS)
+// ---- Run and Debug: the backend of each lab, failure cases, requests for the Test Client and the runs that are verified ----
+const table = (key, rows) => ({ key, rows })
+const dbDown = { label: 'The database is down', patch: { systems: { db: { fault: 'CONNECTIVITY' } } } }
+const answers = (method, path, status, body, latencyMs) => ({ method, path, ...(latencyMs && { latencyMs }), respond: { status, body } })
+const send = (label, trigger) => ({ label, ...trigger })
+
+const pickOrder = { message: { kind: 'kafka', destination: '', payload: { orderId: 'ORD-8801', lines: [{ sku: 'BM-100', qty: 2 }] } } }
+const line = { source: 'scheduler', payload: { type: 'InvoiceLine', invoiceId: 'INV-100', amount: 40 } }
+const closed = { source: 'scheduler', payload: { type: 'InvoiceClosed', invoiceId: 'INV-100' } }
+const payment = { source: 'scheduler', payload: { paymentId: 'PAY-501', amount: 89.9 } }
+const renderJob = { message: { kind: 'jms', destination: 'INVOICES.RENDER', payload: { invoiceId: 'INV-2001' } } }
+const webOrder = { http: { method: 'POST', path: '/orders', body: { orderId: 'ORD-5001', total: 42 } } }
+const shopOrder = { http: { method: 'POST', path: '/api/orders', body: { orderId: 'ORD-6001', customerId: 'C-100' } } }
+const unknownCustomer = { http: { method: 'POST', path: '/api/orders', body: { orderId: 'ORD-6002', customerId: 'C-999' } } }
+const wholeOrder = { http: { method: 'POST', path: '/api/orders', body: { customerId: 'C-100', lines: [{ sku: 'BM-100', qty: 2 }, { sku: 'BM-200', qty: 1 }] } } }
+const badLine = { http: { method: 'POST', path: '/api/orders', body: { customerId: 'C-100', lines: [{ sku: 'BM-100', qty: 2 }, { sku: 'BM-200' }] } } }
+
+const RUN = {
+  'p-kafka-consumer-lag': {
+    scenario: { systems: { http: [answers('POST', '/pick-lists', 201, { status: 'QUEUED' }, 400)] } },
+    cases: [{ label: 'The pick system answers 503', patch: { systems: { http: [answers('POST', '/pick-lists', 503, { message: 'Unavailable' })] } } }],
+    requests: [send('An order record', pickOrder), send('Another order record', { message: { kind: 'kafka', destination: '', payload: { orderId: 'ORD-8802', lines: [] } } })],
+    runs: [
+      { label: 'The order reaches the pick system', trigger: pickOrder, expect: { logHas: 'ORD-8801 sent to the pick system' } },
+      { label: 'The pick system is down', case: 'The pick system answers 503', trigger: pickOrder, expect: { logHas: 'Error type: HTTP:SERVICE_UNAVAILABLE|Unhandled SERVICE_UNAVAILABLE' } },
+    ],
+  },
+  'p-sb-sessions': {
+    scenario: { systems: { db: { tables: { invoices: table('invoice_id', [{ invoice_id: 'INV-100', total: 120, status: 'OPEN' }]) } } } },
+    cases: [dbDown],
+    requests: [send('An invoice line of INV-100', line), send('InvoiceClosed for INV-100', closed)],
+    runs: [
+      { label: 'A line carries the invoice ID as its session', trigger: line, expect: { logHas: 'InvoiceLine in session INV-100' } },
+      { label: 'The close uses the same session', trigger: closed, expect: { logHas: 'InvoiceClosed in session INV-100' } },
+      { label: 'The database is down', case: 'The database is down', trigger: line, expect: { logHas: 'Error type: DB:CONNECTIVITY|Unhandled CONNECTIVITY' } },
+    ],
+  },
+  'p-sb-dead-letter': {
+    scenario: { systems: { db: { tables: { settlements: table('payment_id', []) } }, http: [answers('POST', '/charges', 201, { status: 'CHARGED' }, 45000)] } },
+    cases: [
+      { label: 'The payment was charged already', patch: { systems: { db: { tables: { settlements: table('payment_id', [{ payment_id: 'PAY-501' }]) } } } } },
+      { label: 'The gateway takes longer than 60 seconds', patch: { systems: { http: [answers('POST', '/charges', 201, { status: 'CHARGED' }, 70000)] } } },
+    ],
+    requests: [send('Receive payment PAY-501', payment), send('Receive payment PAY-502', { source: 'scheduler', payload: { paymentId: 'PAY-502', amount: 15 } })],
+    runs: [
+      { label: 'A new payment is charged', trigger: payment, expect: { logHas: 'Charged payment PAY-501' } },
+      { label: 'The same payment comes again', case: 'The payment was charged already', trigger: payment, expect: { logHas: 'PAY-501 charged already, not charged again' } },
+      { label: 'The gateway times out', case: 'The gateway takes longer than 60 seconds', trigger: payment, expect: { logHas: 'Error type: HTTP:TIMEOUT|Unhandled TIMEOUT' } },
+    ],
+  },
+  'p-amq-prefetch': {
+    scenario: { systems: { http: [answers('POST', '/pdf', 200, { pages: 2 }, 3000)] } },
+    cases: [{ label: 'The renderer answers 503', patch: { systems: { http: [answers('POST', '/pdf', 503, { message: 'Unavailable' })] } } }],
+    requests: [send('An invoice job', renderJob), send('Another invoice job', { message: { kind: 'jms', destination: 'INVOICES.RENDER', payload: { invoiceId: 'INV-2002' } } })],
+    runs: [
+      { label: 'The PDF is rendered', trigger: renderJob, expect: { logHas: 'Rendered invoice INV-2001' } },
+      { label: 'The renderer is down', case: 'The renderer answers 503', trigger: renderJob, expect: { logHas: 'Error type: HTTP:SERVICE_UNAVAILABLE|Unhandled SERVICE_UNAVAILABLE' } },
+    ],
+  },
+  'p-amq-store-full': {
+    scenario: { systems: {} },
+    cases: [
+      { label: 'The audit queue is full', patch: { systems: { queues: { 'ORDERS.AUDIT': { fault: true } } } } },
+      { label: 'The broker refuses the order', patch: { systems: { queues: { 'ORDERS.IN': { fault: true } } } } },
+    ],
+    requests: [send('POST a web order', webOrder), send('POST a second order', { http: { method: 'POST', path: '/orders', body: { orderId: 'ORD-5002', total: 9 } } })],
+    runs: [
+      { label: 'The order is received', trigger: webOrder, expect: { status: 200, bodyHas: 'RECEIVED' } },
+      { label: 'The audit queue no longer matters', case: 'The audit queue is full', trigger: webOrder, expect: { status: 200, bodyHas: 'RECEIVED' } },
+      { label: 'A refused order gets a 503', case: 'The broker refuses the order', trigger: webOrder, expect: { status: 503, bodyHas: 'not accepted', handled: 'JMS:CONNECTIVITY' } },
+    ],
+  },
+  'p-xml-error-handler': {
+    scenario: { systems: { http: [answers('POST', '/wms/orders', 201, { orderId: 'ORD-6001' })] } },
+    cases: [
+      { label: 'The warehouse answers 503', patch: { systems: { http: [answers('POST', '/wms/orders', 503, { message: 'Unavailable' })] } } },
+      { label: 'The warehouse cannot be reached', patch: { systems: { http: [{ method: 'POST', path: '/wms/orders', respond: { fault: 'CONNECTIVITY' } }] } } },
+    ],
+    requests: [send('POST an order of customer C-100', shopOrder), send('POST an order of an unknown customer', unknownCustomer)],
+    runs: [
+      { label: 'The order is accepted', trigger: shopOrder, expect: { status: 200, bodyHas: 'ACCEPTED' } },
+      { label: 'An unknown customer gets a 404', trigger: unknownCustomer, expect: { status: 404, bodyHas: 'Customer not found', handled: 'APP:NOT_FOUND' } },
+      { label: 'A warehouse failure is a 502', case: 'The warehouse answers 503', trigger: shopOrder, expect: { status: 502, bodyHas: 'not saved', handled: 'HTTP:SERVICE_UNAVAILABLE' } },
+      { label: 'No connection is a 502', case: 'The warehouse cannot be reached', trigger: shopOrder, expect: { status: 502, bodyHas: 'not saved', handled: 'HTTP:CONNECTIVITY' } },
+    ],
+  },
+  'p-xml-transaction': {
+    scenario: { systems: { db: { tables: { ORDER_HEADER: table('ORDER_ID', []), ORDER_LINE: { columns: ['ORDER_ID', 'LINE_NO', 'SKU', { name: 'QTY', notNull: true }], rows: [] } } }, http: [answers('POST', '/wms/reservations', 201, { status: 'RESERVED' })] } },
+    cases: [{ label: 'The warehouse answers 503', patch: { systems: { http: [answers('POST', '/wms/reservations', 503, { message: 'Unavailable' })] } } }],
+    requests: [send('An order with two good lines', wholeOrder), send('An order with a line without a quantity', badLine)],
+    runs: [
+      { label: 'The order is saved and reserved', trigger: wholeOrder, expect: { status: 200, bodyHas: 'RESERVED' } },
+      { label: 'A bad line gives a 400', trigger: badLine, expect: { status: 400, handled: 'DB:QUERY_EXECUTION' } },
+      { label: 'The warehouse stays down', case: 'The warehouse answers 503', trigger: wholeOrder, expect: { status: 500, logHas: 'Retrying execution' } },
+    ],
+  },
+}
+
+export const FIX = projectsOf(Object.fromEntries(Object.entries(RAW).map(([id, cfg]) => [id, { ...cfg, ...RUN[id] }])), OPTS)

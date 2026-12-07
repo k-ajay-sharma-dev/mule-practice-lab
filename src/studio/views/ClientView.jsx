@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStudio } from '../store.js'
+import { useHost } from '../host.js'
 import { projectDesign, scenarioOf, triggersOf } from '../run.js'
 import KeyValues from './client-table.jsx'
 import ClientResult, { tone } from './client-result.jsx'
@@ -77,7 +78,11 @@ const describe = (tr) =>
           : tr.source
 
 export default function ClientView() {
-  const { state, designOf, send } = useStudio()
+  const { state, designOf, send, setScenarioCase } = useStudio()
+  const host = useHost()
+  // a lab task brings the backend of the lab, failure cases to switch on, and requests worth sending
+  const cases = host?.task?.cases ?? []
+  const suggested = (host?.task?.requests ?? []).map((r) => ({ name: r.label, trigger: r.http ? { http: { query: {}, headers: {}, ...r.http } } : r.trigger ?? r }))
   const [pick, setPick] = useState(0)
   const [forms, setForms] = useState({})
   const [sending, setSending] = useState(false)
@@ -147,6 +152,15 @@ export default function ClientView() {
   return (
     <div className="st-cl">
       <div className="st-cl-form">
+        {cases.length > 0 && (
+          <label className="st-cl-field">
+            <span className="st-cl-label">Failure scenario</span>
+            <select aria-label="Failure scenario" value={state.scenarioCase} onChange={(e) => setScenarioCase(e.target.value)}>
+              <option value="">Normal: every system answers</option>
+              {cases.map((c) => <option key={c.label} value={c.label}>{c.label}</option>)}
+            </select>
+          </label>
+        )}
         <label className="st-cl-field">
           <span className="st-cl-label">Send to</span>
           <select name="Send to" aria-label="Send to" value={idx} onChange={(e) => setPick(Number(e.target.value))}>
@@ -201,9 +215,9 @@ export default function ClientView() {
           <button type="button" className="st-cl-save" onClick={save}>Save request</button>
         </div>
         <div className="st-cl-tabs" role="tablist">
-          {['History', 'Saved'].map((n) => (
+          {['History', 'Saved', ...(suggested.length ? ['Suggested'] : [])].map((n) => (
             <button key={n} type="button" role="tab" aria-selected={side === n} className={side === n ? 'is-on' : ''} onClick={() => setSide(n)}>
-              {n} ({n === 'History' ? history.length : saved.length})
+              {n} ({n === 'History' ? history.length : n === 'Saved' ? saved.length : suggested.length})
             </button>
           ))}
         </div>
@@ -219,6 +233,11 @@ export default function ClientView() {
             <li key={x.name}>
               <button type="button" title="Send" disabled={paused || sending} onClick={() => doSend(x.trigger)}>{x.name}</button>
               <button type="button" className="st-cl-del" title="Delete" aria-label={`Delete ${x.name}`} onClick={() => unsave(x.name)}>×</button>
+            </li>
+          ))}
+          {side === 'Suggested' && suggested.map((x) => (
+            <li key={x.name}>
+              <button type="button" title="Send" disabled={paused || sending} onClick={() => doSend(x.trigger)}>{x.name}</button>
             </li>
           ))}
           {side === 'History' && !history.length && <li className="st-cl-hint">Nothing sent yet.</li>}

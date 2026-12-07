@@ -215,7 +215,8 @@ function errorHandlers(element, ctx) {
   return element.children
     .filter((c) => c.name === 'error-handler')
     .flatMap((handler) => {
-      if (handler.attrs.ref) skip(ctx, `error-handler ref="${handler.attrs.ref}"`)
+      // an error-handler ref="name" points at a shared handler: the flow keeps the name (flow.handlerRef) and the project
+      // run resolves it across the files
       return handler.children.flatMap((c) => {
         if (c.name === 'on-error-propagate' || c.name === 'on-error-continue') return nodesFrom(c, ctx)
         skip(ctx, c.name)
@@ -301,6 +302,8 @@ function fillFlow(flow, elements, element, ctx) {
   if (flow.kind === 'flow') {
     flow.source = nodes.find(isSource) ?? null
     flow.errorHandlers = errorHandlers(element, ctx)
+    const ref = element.children.find((c) => c.name === 'error-handler' && c.attrs.ref)?.attrs.ref
+    if (ref) flow.handlerRef = ref
   }
   flow.steps = nodes.filter((n) => !isSource(n))
   return flow
@@ -361,9 +364,16 @@ export function fromXml(text, { includeErrorHandlers = false } = {}) {
   const piece = !flows.length && !wrapped
   if (piece) flows.push(fillFlow(createFlow('flow'), parsed, { children: parsed }, ctx))
   if (!flows.length) throw new Error(none)
-  if (!includeErrorHandlers) for (const e of top) if (e.name === 'error-handler') skip(ctx, 'shared error-handler')
+  // the shared (global) error handlers of the file and the one the application uses when a flow has none
+  const sharedHandlers = {}
+  let defaultHandler = ''
+  for (const e of top) {
+    if (e.name === 'error-handler' && e.attrs.name) sharedHandlers[e.attrs.name] = errorHandlers({ children: [e] }, ctx)
+    else if (e.name === 'error-handler' && !includeErrorHandlers) skip(ctx, 'shared error-handler')
+    if (e.name === 'configuration' && e.attrs['defaultErrorHandler-ref']) defaultHandler = e.attrs['defaultErrorHandler-ref']
+  }
 
   const components = flows.reduce((sum, f) => sum + count([...(f.source ? [f.source] : []), ...f.steps, ...(f.errorHandlers ?? [])]), 0)
   if (piece && !components) throw new Error(none)
-  return { design: { flows }, flows: flows.length, components, skipped: [...ctx.skipped].map(([name, n]) => ({ name, count: n })) }
+  return { design: { flows, ...(Object.keys(sharedHandlers).length && { sharedHandlers }), ...(defaultHandler && { defaultHandler }) }, flows: flows.length, components, skipped: [...ctx.skipped].map(([name, n]) => ({ name, count: n })) }
 }

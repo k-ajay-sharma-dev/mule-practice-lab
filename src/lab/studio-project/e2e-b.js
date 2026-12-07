@@ -89,7 +89,7 @@ const kafka = {
       flow: 'post-order-events',
       has: `${onErr('continue', 'APP:UNROUTABLE_REGION')}.*?${fr('publish-dead-letter')}.*?${st(202)}`,
     }),
-    chk('Failure scenarios', 'Failure, unknown order: get-order-event answers 404 on OS:KEY_NOT_FOUND', { flow: 'get-order-event', has: `${onErr('propagate', 'OS:KEY_NOT_FOUND')}.*?${st(404)}` }),
+    chk('Failure scenarios', 'Failure, unknown order: get-order-event answers 404 on OS:KEY_NOT_FOUND', { flow: 'get-order-event', has: `${onErr('continue', 'OS:KEY_NOT_FOUND')}.*?${st(404)}` }),
     chk('Failure scenarios', 'Failure, anything else: the handler ends with on-error-propagate type ANY, status 500, and calls log-error and build-error-body', { in: 'error-handling.xml', has: `${onErr('propagate', 'ANY')}.*?${st(500)}.*?${fr('log-error')}` }),
     props('Properties', 'config.yaml holds the kafka keys topic, dlt, groupId, bootstrapServers and username', ['topic:', 'dlt:', 'groupId:', 'bootstrapServers:', 'username:']),
     props('Properties', 'config.yaml holds the retry maxAttempts and delayMs and the routing regions', ['maxAttempts:', 'delayMs:', 'regions:']),
@@ -134,13 +134,13 @@ const kafka = {
 
   <flow name="get-order-event">
     <flow-ref name="log-request"/>
-    <os:retrieve key="#[attributes.uriParams.orderId]" objectStore="Order_Status_Store" target="orderStatus"/>
-    ${dw('{ orderId: attributes.uriParams.orderId, status: vars.orderStatus }')}
+    <os:retrieve key="#[attributes.uriParams.orderId]" objectStore="Order_Status_Store"/>
+    ${dw('{ orderId: attributes.uriParams.orderId, status: payload }')}
     <error-handler>
-      <on-error-propagate type="OS:KEY_NOT_FOUND">
+      <on-error-continue type="OS:KEY_NOT_FOUND">
         ${status(404)}
         <set-payload value="#[output application/json --- { status: 404, message: 'No event for this order', correlationId: correlationId }]"/>
-      </on-error-propagate>
+      </on-error-continue>
     </error-handler>
   </flow>
 
@@ -244,7 +244,7 @@ const anypointMq = {
       has: `<anypoint-mq:subscriber[^>]*${P('mq.dlq')}.*?FAILED.*?<anypoint-mq:ack`,
     }),
     chk('Sub-flows', 'Sub-flow check-reason-code raises APP:INVALID_REASON from a choice when the reason is not in returns.reasons', { flow: 'check-reason-code', has: '<choice>.*?<raise-error[^>]*APP:INVALID_REASON' }),
-    chk('Sub-flows', 'Sub-flow reject-duplicate-return raises APP:DUPLICATE_RETURN when os:contains finds the return id', { flow: 'reject-duplicate-return', has: '<os:contains.*?<raise-error[^>]*APP:DUPLICATE_RETURN' }),
+    chk('Sub-flows', 'Sub-flow reject-duplicate-return raises APP:DUPLICATE_RETURN when the store already holds the return id (os:retrieve with a default value, or os:contains)', { flow: 'reject-duplicate-return', has: '<os:(?:contains|retrieve).*?<raise-error[^>]*APP:DUPLICATE_RETURN' }),
     chk('Sub-flows', 'Sub-flow map-return-to-message is a DataWeave transform with refundAmount, an upper-case reasonCode and channel PORTAL', { flow: 'map-return-to-message', has: '<ee:transform.*?refundAmount.*?upper\\(.*?PORTAL' }),
     chk('Sub-flows', 'Sub-flow queue-return publishes to §{mq.queue} with correlationId and storeId properties'.replace('§', '$'), {
       flow: 'queue-return',
@@ -253,7 +253,7 @@ const anypointMq = {
     chk('Failure scenarios', 'Failure, MQ down: ANYPOINT-MQ:CONNECTIVITY and ANYPOINT-MQ:RETRY_EXHAUSTED become 503 in the global handler', { in: 'error-handling.xml', has: `${onErr('propagate', 'ANYPOINT-MQ:CONNECTIVITY')}.*?${st(503)}` }),
     chk('Failure scenarios', 'Failure, unsupported reason: APP:INVALID_REASON becomes 422', { in: 'error-handling.xml', has: `${onErr('propagate', 'APP:INVALID_REASON')}[^>]*>.*?${st(422)}` }),
     chk('Failure scenarios', 'Failure, the same return twice: APP:DUPLICATE_RETURN becomes 409 and nothing is published again', { in: 'error-handling.xml', has: `${onErr('propagate', 'APP:DUPLICATE_RETURN')}[^>]*>.*?${st(409)}` }),
-    chk('Failure scenarios', 'Failure, unknown return: get-return answers 404 on OS:KEY_NOT_FOUND', { flow: 'get-return', has: `${onErr('propagate', 'OS:KEY_NOT_FOUND')}.*?${st(404)}` }),
+    chk('Failure scenarios', 'Failure, unknown return: get-return answers 404 on OS:KEY_NOT_FOUND', { flow: 'get-return', has: `${onErr('continue', 'OS:KEY_NOT_FOUND')}.*?${st(404)}` }),
     chk('Failure scenarios', 'Failure, poison message: return-dlq-watcher logs at ERROR level with the correlation id', { flow: 'return-dlq-watcher', has: '<logger[^>]*level="ERROR".*?correlationId' }),
     props('Properties', 'config.yaml holds the mq queue, dlq and url keys and the supported returns reasons', ['queue:', 'dlq:', 'url:', 'reasons:']),
     props('Properties', 'config.yaml holds the retry maxAttempts and delayMs', ['maxAttempts:', 'delayMs:']),
@@ -285,13 +285,13 @@ const anypointMq = {
 
   <flow name="get-return">
     <flow-ref name="log-request"/>
-    <os:retrieve key="#[attributes.uriParams.returnId]" objectStore="Return_Status_Store" target="returnStatus"/>
-    ${dw('{ returnId: attributes.uriParams.returnId, status: vars.returnStatus }')}
+    <os:retrieve key="#[attributes.uriParams.returnId]" objectStore="Return_Status_Store"/>
+    ${dw('{ returnId: attributes.uriParams.returnId, status: payload }')}
     <error-handler>
-      <on-error-propagate type="OS:KEY_NOT_FOUND">
+      <on-error-continue type="OS:KEY_NOT_FOUND">
         ${status(404)}
         <set-payload value="#[output application/json --- { status: 404, message: 'Unknown return', correlationId: correlationId }]"/>
-      </on-error-propagate>
+      </on-error-continue>
     </error-handler>
   </flow>
 
@@ -312,9 +312,14 @@ const anypointMq = {
   </sub-flow>
 
   <sub-flow name="reject-duplicate-return">
-    <os:contains key="#[vars.returnId]" objectStore="Return_Status_Store" target="alreadyQueued"/>
+    <set-variable variableName="request" value="#[payload]"/>
+    <os:retrieve key="#[vars.returnId]" objectStore="Return_Status_Store">
+      <os:default-value>#["NEW"]</os:default-value>
+    </os:retrieve>
+    <set-variable variableName="previousStatus" value="#[payload]"/>
+    <set-payload value="#[vars.request]"/>
     <choice>
-      <when expression="#[vars.alreadyQueued]">
+      <when expression="#[vars.previousStatus != 'NEW']">
         <raise-error type="APP:DUPLICATE_RETURN" description="This return was queued before"/>
       </when>
     </choice>
@@ -415,7 +420,7 @@ const serviceBus = {
     chk('Failure scenarios', 'Failure, empty order: APP:EMPTY_PICKUP becomes 422', { in: 'error-handling.xml', has: `${onErr('propagate', 'APP:EMPTY_PICKUP')}[^>]*>.*?${st(422)}` }),
     chk('Failure scenarios', 'Failure, bad phone number: VALIDATION:INVALID_BOOLEAN becomes 422', { in: 'error-handling.xml', has: `${onErr('propagate', 'VALIDATION:INVALID_BOOLEAN')}[^>]*>.*?${st(422)}` }),
     chk('Failure scenarios', 'Failure, the same pickup twice: post-pickups catches MULE:DUPLICATE_MESSAGE with on-error-continue and answers 200', { flow: 'post-pickups', has: `${onErr('continue', 'MULE:DUPLICATE_MESSAGE')}.*?${st(200)}` }),
-    chk('Failure scenarios', 'Failure, unknown pickup: get-pickup answers 404 on OS:KEY_NOT_FOUND', { flow: 'get-pickup', has: `${onErr('propagate', 'OS:KEY_NOT_FOUND')}.*?${st(404)}` }),
+    chk('Failure scenarios', 'Failure, unknown pickup: get-pickup answers 404 on OS:KEY_NOT_FOUND', { flow: 'get-pickup', has: `${onErr('continue', 'OS:KEY_NOT_FOUND')}.*?${st(404)}` }),
     props('Properties', 'config.yaml holds the sb namespace, keyName, topic and subscription keys', ['namespace:', 'keyName:', 'topic:', 'subscription:']),
     props('Properties', 'config.yaml holds the retry maxAttempts and delayMs', ['maxAttempts:', 'delayMs:']),
     props('Properties', 'secure-config.yaml holds the encrypted sendKey and listenKey', ['sendKey:\\s*"?!\\[', 'listenKey:\\s*"?!\\['], 'secure-config.yaml'),
@@ -456,13 +461,13 @@ const serviceBus = {
 
   <flow name="get-pickup">
     <flow-ref name="log-request"/>
-    <os:retrieve key="#[attributes.uriParams.pickupId]" objectStore="Pickup_Status_Store" target="pickupStatus"/>
-    ${dw('{ pickupId: attributes.uriParams.pickupId, status: vars.pickupStatus }')}
+    <os:retrieve key="#[attributes.uriParams.pickupId]" objectStore="Pickup_Status_Store"/>
+    ${dw('{ pickupId: attributes.uriParams.pickupId, status: payload }')}
     <error-handler>
-      <on-error-propagate type="OS:KEY_NOT_FOUND">
+      <on-error-continue type="OS:KEY_NOT_FOUND">
         ${status(404)}
         <set-payload value="#[output application/json --- { status: 404, message: 'Unknown pickup', correlationId: correlationId }]"/>
-      </on-error-propagate>
+      </on-error-continue>
     </error-handler>
   </flow>
 
@@ -566,7 +571,7 @@ const sftp = {
     chk('Flow replay-stock-file', 'Flow replay-stock-file moves the file from the error folder back to the in folder with sftp:move', { flow: 'replay-stock-file', has: `<sftp:move[^>]*${P('sftp.errorDir')}.*?${P('sftp.inDir')}|<sftp:move[^>]*${P('sftp.inDir')}.*?${P('sftp.errorDir')}` }),
     chk('Sub-flows', 'Sub-flow parse-stock-lines reads the CSV with separator ";", prefixes the SKU with GLM- and raises APP:EMPTY_FILE for a file without lines', {
       flow: 'parse-stock-lines',
-      has: 'application/csv separator=";".*?GLM-|APP:EMPTY_FILE',
+      has: 'separator.*?GLM-.*?APP:EMPTY_FILE',
     }),
     chk('Sub-flows', 'Sub-flow parse-stock-lines maps the site to a warehouse and fails with fail() for an unknown site', { flow: 'parse-stock-lines', has: 'fail\\(' }),
     chk('Sub-flows', 'Sub-flow upsert-stock-rows loops with foreach and calls upsert-stock-row', { flow: 'upsert-stock-rows', has: `<foreach>.*?${fr('upsert-stock-row')}` }),
@@ -574,7 +579,7 @@ const sftp = {
     chk('Sub-flows', 'Sub-flows archive-stock-file and reject-stock-file move the file to §{sftp.archiveDir} and §{sftp.errorDir}'.replaceAll('§', '$'), { in: 'common.xml', has: `<sub-flow\\s+name="archive-stock-file".*?${P('sftp.archiveDir')}.*?<sub-flow\\s+name="reject-stock-file".*?${P('sftp.errorDir')}` }),
     chk('Failure scenarios', 'Failure, bad record: stock-file-listener catches EXPRESSION and CSV:PARSE with on-error-continue and calls reject-stock-file', { flow: 'stock-file-listener', has: `${onErr('continue', 'EXPRESSION')}.*?${fr('reject-stock-file')}` }),
     chk('Failure scenarios', 'Failure, empty file: APP:EMPTY_FILE is caught with on-error-continue and the file goes to the archive folder', { flow: 'stock-file-listener', has: `${onErr('continue', 'APP:EMPTY_FILE')}.*?${fr('archive-stock-file')}` }),
-    chk('Failure scenarios', 'Failure, file not found: SFTP:FILE_DOESNT_EXIST becomes 404 in the global handler', { in: 'error-handling.xml', has: `${onErr('propagate', 'SFTP:FILE_DOESNT_EXIST')}.*?${st(404)}` }),
+    chk('Failure scenarios', 'Failure, file not found: SFTP:ILLEGAL_PATH becomes 404 in the global handler', { in: 'error-handling.xml', has: `${onErr('propagate', 'SFTP:ILLEGAL_PATH')}.*?${st(404)}` }),
     chk('Failure scenarios', 'Failure, SFTP server down: SFTP:CONNECTIVITY becomes 503', { in: 'error-handling.xml', has: `${onErr('propagate', 'SFTP:CONNECTIVITY')}.*?${st(503)}` }),
     chk('Failure scenarios', 'Failure, database down: DB:CONNECTIVITY is logged and the file stays in the in folder for the next poll', { in: 'error-handling.xml', has: `${onErr('propagate', 'DB:CONNECTIVITY')}.*?<logger` }),
     props('Properties', 'config.yaml holds the sftp folders inDir, archiveDir and errorDir, the host, port and user and timeBetweenSizeCheck', ['inDir:', 'archiveDir:', 'errorDir:', 'host:', 'timeBetweenSizeCheck:']),
@@ -603,6 +608,7 @@ const sftp = {
     <flow-ref name="parse-stock-lines"/>
     <flow-ref name="upsert-stock-rows"/>
     <flow-ref name="archive-stock-file"/>
+    <logger level="INFO" message="#['Stock file ' ++ vars.fileName ++ ' loaded and archived']"/>
     <error-handler>
       <on-error-continue type="APP:EMPTY_FILE">
         <logger level="WARN" message="#['Empty stock file ' ++ vars.fileName ++ ' is archived']"/>
@@ -612,6 +618,9 @@ const sftp = {
         <logger level="ERROR" message="#['Stock file ' ++ vars.fileName ++ ' rejected: ' ++ (error.description default '')]"/>
         <flow-ref name="reject-stock-file"/>
       </on-error-continue>
+      <on-error-propagate type="DB:CONNECTIVITY">
+        <logger level="ERROR" message="#['Database is down, the file stays in the in folder for the next poll, correlationId=' ++ correlationId]"/>
+      </on-error-propagate>
     </error-handler>
   </flow>
 
@@ -636,11 +645,11 @@ const sftp = {
   <sub-flow name="parse-stock-lines">
     <ee:transform>
       <ee:message><ee:set-payload><![CDATA[%dw 2.0
-input payload application/csv separator=";"
+import fail from dw::Runtime
 output application/java
 var sites = { "D1": "DUB-1", "R2": "ROT-2" }
 ---
-payload map (line) -> {
+read(payload.^raw, "application/csv", { separator: ";" }) map (line) -> {
   sku: "GLM-" ++ line.item_code,
   warehouse: sites[line.site] default fail("Unknown site " ++ line.site),
   available: line.on_hand as Number,
@@ -662,15 +671,16 @@ payload map (line) -> {
   </sub-flow>
 
   <sub-flow name="upsert-stock-row">
+    <set-variable variableName="row" value="#[payload]"/>
     <db:update config-ref="Stock_DB_Config">
       <db:sql>UPDATE dbo.supplier_stock SET available = :available, supplier = :supplier, file_name = :file_name, updated_at = SYSDATETIME() WHERE sku = :sku AND warehouse = :warehouse</db:sql>
-      <db:input-parameters>#[payload]</db:input-parameters>
+      <db:input-parameters>#[vars.row]</db:input-parameters>
     </db:update>
     <choice>
       <when expression="#[payload.affectedRows == 0]">
         <db:insert config-ref="Stock_DB_Config">
           <db:sql>INSERT INTO dbo.supplier_stock (sku, warehouse, available, supplier, file_name) VALUES (:sku, :warehouse, :available, :supplier, :file_name)</db:sql>
-          <db:input-parameters>#[payload]</db:input-parameters>
+          <db:input-parameters>#[vars.row]</db:input-parameters>
         </db:insert>
       </when>
     </choice>
@@ -683,7 +693,7 @@ payload map (line) -> {
     <sftp:move config-ref="SFTP_Config" sourcePath="#[vars.filePath]" targetPath="§{sftp.errorDir}" overwrite="true"/>
   </sub-flow>`),
     'src/main/mule/error-handling.xml': mule(['ee'], `  <error-handler name="global-error-handler">
-    <on-error-propagate type="SFTP:FILE_DOESNT_EXIST">
+    <on-error-propagate type="SFTP:ILLEGAL_PATH">
       ${status(404)}
       <flow-ref name="log-error"/>
       <flow-ref name="build-error-body"/>
@@ -758,7 +768,7 @@ const ftp = {
     chk('Sub-flows', 'Sub-flows archive-price-file and reject-price-file move the file to §{ftp.doneDir} and §{ftp.errorDir}'.replaceAll('§', '$'), { in: 'common.xml', has: `<sub-flow\\s+name="archive-price-file".*?${P('ftp.doneDir')}.*?<sub-flow\\s+name="reject-price-file".*?${P('ftp.errorDir')}` }),
     chk('Failure scenarios', 'Failure, damaged zip: price-file-listener catches COMPRESSION:INVALID_ARCHIVE and EXPRESSION with on-error-continue and calls reject-price-file', { flow: 'price-file-listener', has: `${onErr('continue', 'COMPRESSION:INVALID_ARCHIVE')}.*?${fr('reject-price-file')}` }),
     chk('Failure scenarios', 'Failure, older price in the file: the row is skipped with a log line and the zip still moves to the done folder', { flow: 'upsert-price-row', has: '<otherwise>.*?<logger[^>]*older|<otherwise>.*?<logger[^>]*newer' }),
-    chk('Failure scenarios', 'Failure, file not found: FTP:FILE_DOESNT_EXIST becomes 404 in the global handler', { in: 'error-handling.xml', has: `${onErr('propagate', 'FTP:FILE_DOESNT_EXIST')}.*?${st(404)}` }),
+    chk('Failure scenarios', 'Failure, file not found: FTP:ILLEGAL_PATH becomes 404 in the global handler', { in: 'error-handling.xml', has: `${onErr('propagate', 'FTP:ILLEGAL_PATH')}.*?${st(404)}` }),
     chk('Failure scenarios', 'Failure, FTP server down: FTP:CONNECTIVITY becomes 503', { in: 'error-handling.xml', has: `${onErr('propagate', 'FTP:CONNECTIVITY')}.*?${st(503)}` }),
     chk('Failure scenarios', 'Failure, Oracle down: DB:CONNECTIVITY is logged and the zip stays in the in folder for the next poll', { in: 'error-handling.xml', has: `${onErr('propagate', 'DB:CONNECTIVITY')}.*?<logger` }),
     props('Properties', 'config.yaml holds the ftp folders inDir, doneDir and errorDir, host, port, passive and transferMode', ['inDir:', 'doneDir:', 'errorDir:', 'passive:', 'transferMode:']),
@@ -790,11 +800,15 @@ const ftp = {
     <flow-ref name="map-price-rows"/>
     <flow-ref name="upsert-price-rows"/>
     <flow-ref name="archive-price-file"/>
+    <logger level="INFO" message="#['Price file ' ++ vars.fileName ++ ' loaded and moved to done']"/>
     <error-handler>
       <on-error-continue type="COMPRESSION:INVALID_ARCHIVE, EXPRESSION">
         <logger level="ERROR" message="#['Price file ' ++ vars.fileName ++ ' rejected: ' ++ (error.description default '')]"/>
         <flow-ref name="reject-price-file"/>
       </on-error-continue>
+      <on-error-propagate type="DB:CONNECTIVITY">
+        <logger level="ERROR" message="#['Oracle is down, the zip stays in the in folder for the next poll, correlationId=' ++ correlationId]"/>
+      </on-error-propagate>
     </error-handler>
   </flow>
 
@@ -879,7 +893,7 @@ prices map (p) -> {
     <ftp:move config-ref="FTP_Config" sourcePath="#[vars.filePath]" targetPath="§{ftp.errorDir}" overwrite="true"/>
   </sub-flow>`),
     'src/main/mule/error-handling.xml': mule(['ee'], `  <error-handler name="global-error-handler">
-    <on-error-propagate type="FTP:FILE_DOESNT_EXIST">
+    <on-error-propagate type="FTP:ILLEGAL_PATH">
       ${status(404)}
       <flow-ref name="log-error"/>
       <flow-ref name="build-error-body"/>
@@ -947,7 +961,7 @@ const azureBlob = {
     chk('Sub-flows', 'Sub-flow append-manifest-line does a PUT with comp=appendblock', { flow: 'append-manifest-line', has: '<http:request[^>]*method="PUT"[^>]*appendblock' }),
     chk('Sub-flows', 'Sub-flow park-invoice-for-retry stores the invoice in the retry object store with os:store', { flow: 'park-invoice-for-retry', has: '<os:store[^>]*retry' }),
     chk('Failure scenarios', 'Failure, storage down: post-invoices catches HTTP:SERVICE_UNAVAILABLE and HTTP:CONNECTIVITY with on-error-continue, calls park-invoice-for-retry and answers 202', { flow: 'post-invoices', has: `${onErr('continue', 'HTTP:SERVICE_UNAVAILABLE')}.*?${fr('park-invoice-for-retry')}.*?${st(202)}` }),
-    chk('Failure scenarios', 'Failure, the same invoice twice: HTTP:CONFLICT (409 BlobAlreadyExists) is treated as done and answers 200', { flow: 'post-invoices', has: `${onErr('continue', 'HTTP:CONFLICT')}.*?${st(200)}` }),
+    chk('Failure scenarios', 'Failure, the same invoice twice: an on-error-continue with a when condition on status code 409 (BlobAlreadyExists) treats it as done and answers 200', { flow: 'post-invoices', has: `<on-error-continue[^>]*(?:409|HTTP:CONFLICT).*?${st(200)}` }),
     chk('Failure scenarios', 'Failure, SAS refused: HTTP:FORBIDDEN is logged at ERROR level and the invoice is parked', { flow: 'post-invoices', has: `${onErr('continue', 'HTTP:FORBIDDEN')}.*?<logger[^>]*level="ERROR".*?${fr('park-invoice-for-retry')}` }),
     chk('Failure scenarios', 'Failure, bad invoice: APP:INVALID_INVOICE becomes 400 in the global handler', { in: 'error-handling.xml', has: `${onErr('propagate', 'APP:INVALID_INVOICE')}.*?${st(400)}` }),
     chk('Failure scenarios', 'Failure, unknown invoice: HTTP:NOT_FOUND becomes 404', { in: 'error-handling.xml', has: `${onErr('propagate', 'HTTP:NOT_FOUND')}.*?${st(404)}` }),
@@ -976,10 +990,11 @@ const azureBlob = {
       <flow-ref name="build-blob-path"/>
       <flow-ref name="put-invoice-blob"/>
       <flow-ref name="append-manifest-line"/>
+      <os:store key="#[vars.invoice.invoiceId]" objectStore="Invoice_Status_Store"><os:value>#[vars.blobPath]</os:value></os:store>
       ${status(201)}
       ${dw('{ invoiceId: vars.invoice.invoiceId, blob: vars.blobPath, status: "STORED" }')}
       <error-handler>
-        <on-error-continue type="HTTP:CONFLICT">
+        <on-error-continue when="#[error.errorMessage.attributes.statusCode == 409]">
           <logger level="INFO" message="#['Invoice ' ++ vars.invoice.invoiceId ++ ' is in the container already']"/>
           ${status(200)}
           ${dw('{ invoiceId: vars.invoice.invoiceId, blob: vars.blobPath, status: "ALREADY STORED" }')}
@@ -1002,7 +1017,8 @@ const azureBlob = {
 
   <flow name="get-invoice">
     <flow-ref name="log-request"/>
-    <http:request method="HEAD" config-ref="Blob_Config" path="#['/' ++ p('blob.container') ++ '/invoices/' ++ attributes.uriParams.invoiceId ++ '.pdf?' ++ p('secure::blob.sas')]"/>
+    <os:retrieve key="#[attributes.uriParams.invoiceId]" objectStore="Invoice_Status_Store"/>
+    <http:request method="HEAD" config-ref="Blob_Config" path="#[payload ++ '?' ++ p('secure::blob.sas')]"/>
     ${dw('{ invoiceId: attributes.uriParams.invoiceId, size: attributes.headers."content-length", modified: attributes.headers."last-modified" }')}
   </flow>
 
@@ -1011,7 +1027,8 @@ const azureBlob = {
     <os:retrieve-all-keys objectStore="Invoice_Retry_Store"/>
     <foreach>
       <set-variable variableName="parkedKey" value="#[payload]"/>
-      <os:retrieve key="#[vars.parkedKey]" objectStore="Invoice_Retry_Store" target="invoice"/>
+      <os:retrieve key="#[vars.parkedKey]" objectStore="Invoice_Retry_Store"/>
+      <set-variable variableName="invoice" value="#[payload]"/>
       <flow-ref name="build-blob-path"/>
       <flow-ref name="put-invoice-blob"/>
       <flow-ref name="append-manifest-line"/>
@@ -1069,7 +1086,7 @@ output application/csv header=false
       <flow-ref name="log-error"/>
       <flow-ref name="build-error-body"/>
     </on-error-propagate>
-    <on-error-propagate type="HTTP:NOT_FOUND">
+    <on-error-propagate type="HTTP:NOT_FOUND, OS:KEY_NOT_FOUND">
       ${status(404)}
       <flow-ref name="log-error"/>
       <flow-ref name="build-error-body"/>
@@ -1111,7 +1128,7 @@ const oracle = {
     chk('Flow get-sync-status', 'Flow get-sync-status calls load-watermark and answers the watermark and the page size with a transform', { flow: 'get-sync-status', has: `${fr('load-watermark')}.*?<ee:transform` }),
     chk('Flow put-sync-watermark', 'Flow put-sync-watermark validates the body and stores the new watermark with os:store', { flow: 'put-sync-watermark', has: '<os:store' }),
     chk('Sub-flows', 'Sub-flow load-watermark retrieves productWatermark with a default value of 1900-01-01', { flow: 'load-watermark', has: '<os:retrieve[^>]*productWatermark.*?<os:default-value>.*?1900-01-01' }),
-    chk('Sub-flows', 'Sub-flow read-product-page selects from BRIGHTMART.PRODUCTS after the watermark ordered by UPDATED_AT and PRODUCT_ID, limited to §{sync.pageSize} rows'.replace('§', '$'), { flow: 'read-product-page', has: `<db:select.*?BRIGHTMART\\.PRODUCTS.*?:wmAt.*?ORDER BY UPDATED_AT, PRODUCT_ID.*?${P('sync.pageSize')}` }),
+    chk('Sub-flows', 'Sub-flow read-product-page selects from BRIGHTMART.PRODUCTS after the watermark ordered by UPDATED_AT and PRODUCT_ID, limited to §{sync.pageSize} rows'.replace('§', '$'), { flow: 'read-product-page', has: `<db:select.*?BRIGHTMART\\.PRODUCTS.*?:wmAt.*?ORDER BY UPDATED_AT, PRODUCT_ID.*?(?:${P('sync.pageSize')}|sync\\.pageSize)` }),
     chk('Sub-flows', 'Sub-flow map-product-rows is a DataWeave transform that trims sku and name and maps ACTIVE to live and DISCONTINUED to hidden', { flow: 'map-product-rows', has: '<ee:transform.*?trim\\(.*?ACTIVE.*?live.*?DISCONTINUED.*?hidden' }),
     chk('Sub-flows', 'Sub-flow sync-one-page reads a page, maps it, calls upsert-catalog-rows and stores the watermark, then repeats itself while the page is full', {
       flow: 'sync-one-page',
@@ -1156,7 +1173,7 @@ const oracle = {
 
   <flow name="put-sync-watermark">
     <choice>
-      <when expression="#[isEmpty(payload.at) or isEmpty(payload.id)]">
+      <when expression="#[payload.at == null or payload.id == null]">
         <raise-error type="APP:INVALID_WATERMARK" description="The watermark needs at and id"/>
       </when>
     </choice>
@@ -1165,15 +1182,16 @@ const oracle = {
   </flow>
 
   <sub-flow name="load-watermark">
-    <os:retrieve key="productWatermark" objectStore="Sync_Store" target="wm">
+    <os:retrieve key="productWatermark" objectStore="Sync_Store">
       <os:default-value>#[{ at: "1900-01-01 00:00:00", id: 0 }]</os:default-value>
     </os:retrieve>
+    <set-variable variableName="wm" value="#[payload]"/>
   </sub-flow>
 
   <sub-flow name="read-product-page">
     <db:select config-ref="Oracle_Config" fetchSize="§{sync.pageSize}">
-      <db:sql>SELECT PRODUCT_ID, SKU, NAME, PRICE, STATUS, UPDATED_AT FROM BRIGHTMART.PRODUCTS WHERE UPDATED_AT &gt; :wmAt OR (UPDATED_AT = :wmAt AND PRODUCT_ID &gt; :wmId) ORDER BY UPDATED_AT, PRODUCT_ID FETCH FIRST §{sync.pageSize} ROWS ONLY</db:sql>
-      <db:input-parameters>#[{ wmAt: vars.wm.at, wmId: vars.wm.id }]</db:input-parameters>
+      <db:sql>SELECT PRODUCT_ID, SKU, NAME, PRICE, STATUS, UPDATED_AT FROM BRIGHTMART.PRODUCTS WHERE UPDATED_AT &gt; :wmAt OR (UPDATED_AT = :wmAt AND PRODUCT_ID &gt; :wmId) ORDER BY UPDATED_AT, PRODUCT_ID FETCH FIRST :pageSize ROWS ONLY</db:sql>
+      <db:input-parameters>#[{ wmAt: vars.wm.at, wmId: vars.wm.id, pageSize: p('sync.pageSize') as Number }]</db:input-parameters>
     </db:select>
   </sub-flow>
 
@@ -1216,16 +1234,17 @@ payload map {
 
   <sub-flow name="upsert-catalog-rows">
     <foreach>
+      <set-variable variableName="product" value="#[payload]"/>
       <try>
         <db:update config-ref="Catalog_DB">
           <db:sql>UPDATE dbo.web_catalog SET name = :name, price = :price, status = :status, source_updated_at = :updatedAt, synced_at = SYSDATETIME() WHERE sku = :sku</db:sql>
-          <db:input-parameters>#[payload]</db:input-parameters>
+          <db:input-parameters>#[vars.product]</db:input-parameters>
         </db:update>
         <choice>
           <when expression="#[payload.affectedRows == 0]">
             <db:insert config-ref="Catalog_DB">
               <db:sql>INSERT INTO dbo.web_catalog (sku, name, price, status, source_updated_at) VALUES (:sku, :name, :price, :status, :updatedAt)</db:sql>
-              <db:input-parameters>#[payload]</db:input-parameters>
+              <db:input-parameters>#[vars.product]</db:input-parameters>
             </db:insert>
           </when>
         </choice>
@@ -1233,7 +1252,7 @@ payload map {
           <on-error-continue type="DB:QUERY_EXECUTION, DB:BAD_SQL_SYNTAX">
             <db:insert config-ref="Catalog_DB">
               <db:sql>INSERT INTO dbo.catalog_sync_errors (sku, error, source_updated_at) VALUES (:sku, :error, :updatedAt)</db:sql>
-              <db:input-parameters>#[{ sku: vars.rootMessage.payload.sku default '', error: error.description, updatedAt: vars.rootMessage.payload.updatedAt }]</db:input-parameters>
+              <db:input-parameters>#[{ sku: vars.product.sku, error: error.description, updatedAt: vars.product.updatedAt }]</db:input-parameters>
             </db:insert>
           </on-error-continue>
         </error-handler>
@@ -1308,7 +1327,7 @@ const mail = {
     chk('Flow get-order', 'Flow get-order reads the order with os:retrieve', { flow: 'get-order', has: '<os:retrieve' }),
     chk('Flow get-status', 'Flow get-status answers a status UP with now()', { flow: 'get-status', has: '<ee:transform.*?UP.*?now\\(\\)' }),
     chk('Sub-flows', 'Sub-flow check-known-customer uses validation:is-true to find the sender in orders.senders', { flow: 'check-known-customer', has: '<validation:is-true.*?orders\\.senders' }),
-    chk('Sub-flows', 'Sub-flow read-order-attachment reads the text/csv attachment into po, lines and totalQty and raises APP:ORDER_REJECTED when there is none', { flow: 'read-order-attachment', has: '<ee:transform.*?text/csv.*?totalQty|APP:ORDER_REJECTED.*?<ee:transform' }),
+    chk('Sub-flows', 'Sub-flow read-order-attachment reads the .csv attachment into po, lines and totalQty and raises APP:ORDER_REJECTED when there is none', { flow: 'read-order-attachment', has: '<ee:transform.*?(?:text/csv|\\.csv).*?totalQty|APP:ORDER_REJECTED.*?<ee:transform' }),
     chk('Sub-flows', 'Sub-flow send-confirmation sends with email:send from §{smtp.user} to the sender, subject with the PO'.replace('§', '$'), { flow: 'send-confirmation', has: `<email:send[^>]*fromAddress="${P('smtp.user')}"[^>]*subject=` }),
     chk('Sub-flows', 'Sub-flow store-order stores the order under its PO with os:store', { flow: 'store-order', has: '<os:store' }),
     chk('Sub-flows', 'Sub-flows move-mail-processed and park-mail-in-error move the mail with email:move-to-folder to Processed and to Error', { in: 'common.xml', has: '<sub-flow\\s+name="move-mail-processed".*?targetFolder="Processed".*?<sub-flow\\s+name="park-mail-in-error".*?targetFolder="Error"' }),
@@ -1316,7 +1335,7 @@ const mail = {
     chk('Failure scenarios', 'Failure, no usable CSV or a bad quantity: MULE:EXPRESSION and APP:ORDER_REJECTED also go to park-mail-in-error', { flow: 'po-mail-flow', has: `${onErr('continue', 'MULE:EXPRESSION')}|${onErr('continue', 'APP:ORDER_REJECTED')}` }),
     chk('Failure scenarios', 'Failure, the same mail twice: MULE:DUPLICATE_MESSAGE is caught with on-error-continue and the mail is only moved to Processed', { flow: 'po-mail-flow', has: `${onErr('continue', 'MULE:DUPLICATE_MESSAGE')}.*?${fr('move-mail-processed')}` }),
     chk('Failure scenarios', 'Failure, SMTP down: EMAIL:CONNECTIVITY is logged at ERROR level in the global handler and the mail stays unread in INBOX for the next poll', { in: 'error-handling.xml', has: `${onErr('propagate', 'EMAIL:CONNECTIVITY')}.*?<logger[^>]*level="ERROR"` }),
-    chk('Failure scenarios', 'Failure, unknown PO: get-order answers 404 on OS:KEY_NOT_FOUND', { flow: 'get-order', has: `${onErr('propagate', 'OS:KEY_NOT_FOUND')}.*?${st(404)}` }),
+    chk('Failure scenarios', 'Failure, unknown PO: get-order answers 404 on OS:KEY_NOT_FOUND', { flow: 'get-order', has: `${onErr('continue', 'OS:KEY_NOT_FOUND')}.*?${st(404)}` }),
     props('Properties', 'config.yaml holds the imap host, port and user, the smtp host, port, user and starttls', ['imap:', 'smtp:', 'starttls:', 'port:']),
     props('Properties', 'config.yaml holds the known senders in orders.senders', ['senders:']),
     props('Properties', 'secure-config.yaml holds the encrypted imap and smtp passwords', ['imap:.*?password:\\s*"?!\\[', 'smtp:.*?password:\\s*"?!\\['], 'secure-config.yaml'),
@@ -1353,6 +1372,7 @@ const mail = {
       <flow-ref name="store-order"/>
       <flow-ref name="send-confirmation"/>
       <flow-ref name="move-mail-processed"/>
+      <logger level="INFO" message="#['Order ' ++ payload.po ++ ' stored and confirmed']"/>
       <error-handler>
         <on-error-continue type="MULE:DUPLICATE_MESSAGE">
           <logger level="INFO" message="#['Mail ' ++ vars.messageId ++ ' was handled before, it is only moved']"/>
@@ -1374,10 +1394,10 @@ const mail = {
     <flow-ref name="log-request"/>
     <os:retrieve key="#[attributes.uriParams.po]" objectStore="Orders_Store"/>
     <error-handler>
-      <on-error-propagate type="OS:KEY_NOT_FOUND">
+      <on-error-continue type="OS:KEY_NOT_FOUND">
         ${status(404)}
         <set-payload value="#[output application/json --- { status: 404, message: 'Unknown purchase order', correlationId: correlationId }]"/>
-      </on-error-propagate>
+      </on-error-continue>
     </error-handler>
   </flow>
 
@@ -1394,7 +1414,8 @@ const mail = {
     <ee:transform>
       <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/java
-var csv = (payload.attachments pluck $ filter ($.^mimeType startsWith "text/csv"))[0]
+var files = payload.attachments pluck ((content, name) -> { name: name as String, content: content })
+var csv = (files filter (lower($.name) endsWith ".csv"))[0].content
 var lines = read(csv, "application/csv", { header: true })
 ---
 {
@@ -1471,3 +1492,314 @@ export const PROJECT = {
   'p-e2e-oracle': oracle,
   'p-e2e-mail': mail,
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Run and Debug: the backend of each lab (scenario), the failure cases, the requests the Test Client suggests, and the runs the
+// model answer must pass (scripts/check-studio-lab.js). The APIkit scaffold file that Studio makes from the imported
+// specification is part of each model answer, so an HTTP request reaches the flows through the router as it does in Mule.
+const apiMain = (key, routes) =>
+  mule(['http', 'apikit'], `  <http:listener-config name="httpListenerConfig">
+    <http:listener-connection host="0.0.0.0" port="§{http.port}"/>
+  </http:listener-config>
+  <apikit:config name="${key}-config" api="resource::com.brightmart:${key}:1.0.0:raml:zip:${key}.raml" outboundHeadersMapName="outboundHeaders" httpStatusVarName="httpStatus"/>
+
+  <flow name="${key}-main">
+    <http:listener config-ref="httpListenerConfig" path="/api/*"/>
+    <apikit:router config-ref="${key}-config"/>
+  </flow>
+
+${routes
+  .map(([method, path, flow]) => `  <flow name="${method}:${path.replace(/\//g, '\\').replace(/\{(\w+)\}/g, '($1)')}:${key}-config">\n    <flow-ref name="${flow}"/>\n  </flow>`)
+  .join('\n\n')}`).replaceAll('mule/apikit', 'mule/mule-apikit')
+
+const run = (id, key, routes, parts) => {
+  PROJECT[id].fixedFiles[`src/main/mule/${key}.xml`] = apiMain(key, routes)
+  Object.assign(PROJECT[id], parts)
+}
+const call = (method, path, body) => ({ http: { method, path, query: {}, headers: {}, ...(body !== undefined && { body }) } })
+const ask = (label, method, path, body) => ({ label, http: { method, path, ...(body !== undefined && { body }) } })
+const dbDown = { systems: { db: { fault: 'CONNECTIVITY' } } }
+const queueDown = (name) => ({ systems: { queues: { [name]: { fault: true } } } })
+const stored = (name, entries) => ({ systems: { objectStore: { [name]: entries } } })
+
+// Kafka
+const ORDER = { orderId: 'O-50017', customerId: 'C-1001', shipTo: { region: 'North' }, lines: [{ sku: 'BM-100', qty: 2 }], total: 49.9 }
+const ORDER_FAR = { ...ORDER, orderId: 'O-50018', shipTo: { region: 'Overseas' } }
+run('p-e2e-kafka', 'order-events-api', [['post', '/order-events', 'post-order-events'], ['get', '/order-events/{orderId}', 'get-order-event']], {
+  scenario: { systems: { objectStore: { Order_Status_Store: { 'O-50001': 'ACCEPTED' } } }, properties: { 'secure::kafka.password': 'changeme' } },
+  cases: [
+    { label: 'The Kafka broker is down', patch: queueDown('orders.created') },
+    { label: 'The dead letter topic cannot be written', patch: queueDown('orders.created.dlt') },
+    { label: 'Order O-50017 was parked earlier', patch: stored('Order_Status_Store', { 'O-50017': 'PARKED' }) },
+  ],
+  requests: [
+    ask('Post a new order', 'POST', '/api/order-events', ORDER),
+    ask('Post an order of a region nobody routes', 'POST', '/api/order-events', ORDER_FAR),
+    ask('Status of order O-50001', 'GET', '/api/order-events/O-50001'),
+    ask('Status of an unknown order', 'GET', '/api/order-events/O-99999'),
+  ],
+  runs: [
+    { label: 'A new order is published and accepted', trigger: call('POST', '/api/order-events', ORDER), expect: { status: 202, bodyHas: 'ACCEPTED' } },
+    { label: 'An accepted order has a status', trigger: call('GET', '/api/order-events/O-50001'), expect: { status: 200, bodyHas: 'ACCEPTED' } },
+    { label: 'An unroutable region goes to the dead letter topic', trigger: call('POST', '/api/order-events', ORDER_FAR), expect: { status: 202, bodyHas: 'PARKED', handled: 'APP:UNROUTABLE_REGION', logHas: 'dead letter topic' } },
+    { label: 'An unknown order answers 404', trigger: call('GET', '/api/order-events/O-99999'), expect: { status: 404, bodyHas: 'No event for this order' } },
+    { label: 'Broker down answers 503 after the retries', case: 'The Kafka broker is down', trigger: call('POST', '/api/order-events', ORDER), expect: { status: 503, logHas: 'attempt 4 of 4', handled: 'RETRY_EXHAUSTED' } },
+    { label: 'Dead letter topic down answers 503', case: 'The dead letter topic cannot be written', trigger: call('POST', '/api/order-events', ORDER_FAR), expect: { status: 503, handled: 'KAFKA:CONNECTIVITY' } },
+    { label: 'A parked order shows its status', case: 'Order O-50017 was parked earlier', trigger: call('GET', '/api/order-events/O-50017'), expect: { status: 200, bodyHas: 'PARKED' } },
+  ],
+})
+
+// Anypoint MQ
+const RETURN = { returnId: 'RET-7001', orderId: 'O-50017', storeId: 'S-014', sku: 'BM-100', qty: 1, amount: 24.95, reason: 'damaged' }
+const dead = { message: { kind: 'mq', destination: '${mq.dlq}', payload: RETURN } }
+run('p-e2e-anypoint-mq', 'returns-experience-api', [['post', '/returns', 'post-returns'], ['get', '/returns/{returnId}', 'get-return']], {
+  scenario: { systems: { objectStore: { Return_Status_Store: { 'RET-6000': 'QUEUED' } } }, properties: { 'secure::mq.clientId': 'returns-eapi', 'secure::mq.clientSecret': 'changeme' } },
+  cases: [
+    { label: 'Anypoint MQ is down', patch: queueDown('return-requests') },
+    { label: 'Return RET-7001 was queued before', patch: stored('Return_Status_Store', { 'RET-7001': 'QUEUED' }) },
+    { label: 'Return RET-7001 failed all its attempts', patch: stored('Return_Status_Store', { 'RET-7001': 'FAILED' }) },
+  ],
+  requests: [
+    ask('Post a return', 'POST', '/api/returns', RETURN),
+    ask('Post a return with an unsupported reason', 'POST', '/api/returns', { ...RETURN, returnId: 'RET-7002', reason: 'too late' }),
+    ask('Status of return RET-6000', 'GET', '/api/returns/RET-6000'),
+    { label: 'A message arrives on the dead letter queue', trigger: dead },
+  ],
+  runs: [
+    { label: 'A return is queued', trigger: call('POST', '/api/returns', RETURN), expect: { status: 202, bodyHas: 'QUEUED' } },
+    { label: 'A queued return has a status', trigger: call('GET', '/api/returns/RET-6000'), expect: { status: 200, bodyHas: 'QUEUED' } },
+    { label: 'An unsupported reason answers 422', trigger: call('POST', '/api/returns', { ...RETURN, reason: 'too late' }), expect: { status: 422, bodyHas: 'not supported', handled: 'APP:INVALID_REASON' } },
+    { label: 'An unknown return answers 404', trigger: call('GET', '/api/returns/RET-9999'), expect: { status: 404, bodyHas: 'Unknown return' } },
+    { label: 'A dead lettered return is marked and logged', trigger: dead, expect: { logHas: 'RET-7001 reached the dead letter queue' } },
+    { label: 'MQ down answers 503', case: 'Anypoint MQ is down', trigger: call('POST', '/api/returns', RETURN), expect: { status: 503, handled: 'ANYPOINT-MQ:CONNECTIVITY' } },
+    { label: 'The same return twice answers 409', case: 'Return RET-7001 was queued before', trigger: call('POST', '/api/returns', RETURN), expect: { status: 409, bodyHas: 'queued before', handled: 'APP:DUPLICATE_RETURN' } },
+    { label: 'A failed return shows its status', case: 'Return RET-7001 failed all its attempts', trigger: call('GET', '/api/returns/RET-7001'), expect: { status: 200, bodyHas: 'FAILED' } },
+  ],
+})
+
+// Service Bus
+const PICKUP = { pickupId: 'PU-3001', orderId: 'O-50017', storeId: 'S-014', items: [{ sku: 'BM-100', qty: 2 }], customer: { phone: '+4915112345678' } }
+run('p-e2e-service-bus', 'store-pickups-api', [['post', '/pickups', 'post-pickups'], ['get', '/pickups/{pickupId}', 'get-pickup']], {
+  scenario: { systems: { objectStore: { Pickup_Status_Store: { 'PU-3000': 'READY' } } }, properties: { 'secure::sb.sendKey': 'changeme', 'secure::sb.listenKey': 'changeme' } },
+  cases: [
+    { label: 'Pickup PU-3001 was sent before', patch: stored('Handled_Pickups', { 'PU-3001': true }) },
+    { label: 'Pickup PU-3001 is known to the status store', patch: stored('Pickup_Status_Store', { 'PU-3001': 'READY' }) },
+    { label: 'The stores have collected PU-3000', patch: stored('Pickup_Status_Store', { 'PU-3000': 'COLLECTED' }) },
+  ],
+  requests: [
+    ask('Send a pickup', 'POST', '/api/pickups', PICKUP),
+    ask('Send an order without items', 'POST', '/api/pickups', { ...PICKUP, pickupId: 'PU-3002', items: [] }),
+    ask('Send a bad phone number', 'POST', '/api/pickups', { ...PICKUP, pickupId: 'PU-3003', customer: { phone: 'call me' } }),
+    ask('Status of pickup PU-3000', 'GET', '/api/pickups/PU-3000'),
+  ],
+  runs: [
+    { label: 'A pickup is accepted', trigger: call('POST', '/api/pickups', PICKUP), expect: { status: 202, bodyHas: 'ACCEPTED' } },
+    { label: 'An order without items answers 422', trigger: call('POST', '/api/pickups', { ...PICKUP, items: [] }), expect: { status: 422, bodyHas: 'no items', handled: 'APP:EMPTY_PICKUP' } },
+    { label: 'A bad phone number answers 422', trigger: call('POST', '/api/pickups', { ...PICKUP, customer: { phone: 'call me' } }), expect: { status: 422, bodyHas: 'phone number', handled: 'VALIDATION:INVALID_BOOLEAN' } },
+    { label: 'An unknown pickup answers 404', trigger: call('GET', '/api/pickups/PU-9999'), expect: { status: 404, bodyHas: 'Unknown pickup' } },
+    { label: 'A repeated pickup answers 200 DUPLICATE', case: 'Pickup PU-3001 was sent before', trigger: call('POST', '/api/pickups', PICKUP), expect: { status: 200, bodyHas: 'DUPLICATE', handled: 'MULE:DUPLICATE_MESSAGE' } },
+    { label: 'A known pickup has a status', case: 'Pickup PU-3001 is known to the status store', trigger: call('GET', '/api/pickups/PU-3001'), expect: { status: 200, bodyHas: 'READY' } },
+    { label: 'A collected pickup shows its status', case: 'The stores have collected PU-3000', trigger: call('GET', '/api/pickups/PU-3000'), expect: { status: 200, bodyHas: 'COLLECTED' } },
+  ],
+})
+
+// SFTP
+const STOCK_FILE = '/stock/in/glenmore_20261113.csv'
+const stockFile = { file: { path: STOCK_FILE } }
+const withFile = (path, content) => ({ systems: { files: { [path]: content } } })
+run('p-e2e-sftp', 'supplier-stock-files-system-api', [['get', '/stock-files', 'list-stock-files'], ['get', '/stock-files/{name}', 'get-stock-file'], ['post', '/stock-files/{name}/replay', 'replay-stock-file']], {
+  scenario: {
+    systems: {
+      db: { tables: { supplier_stock: { key: ['sku', 'warehouse'], rows: [{ sku: 'GLM-1001', warehouse: 'DUB-1', available: 5, supplier: 'GLENMORE', file_name: 'glenmore_20261112.csv', updated_at: '2026-11-12T06:00:00' }] } } },
+      files: {
+        [STOCK_FILE]: 'item_code;site;on_hand\n1001;D1;40\n1002;R2;12',
+        '/stock/archive/glenmore_20261112.csv': 'item_code;site;on_hand\n1001;D1;5',
+        '/stock/error/glenmore_20261111.csv': 'item_code;site;on_hand\n1001;X9;7',
+      },
+    },
+    properties: { 'secure::sftp.identityFile': '/opt/mule/keys/glenmore', 'secure::db.password': 'changeme' },
+  },
+  cases: [
+    { label: 'The stock database is down', patch: dbDown },
+    { label: 'The file names a site nobody knows', patch: withFile(STOCK_FILE, 'item_code;site;on_hand\n1001;X9;40') },
+    { label: 'The file has a header and no lines', patch: withFile(STOCK_FILE, 'item_code;site;on_hand') },
+    { label: 'The archived file is gone', patch: withFile('/stock/archive/glenmore_20261112.csv', null) },
+  ],
+  requests: [
+    { label: 'A stock file arrives', trigger: stockFile },
+    ask('List the archived files', 'GET', '/api/stock-files'),
+    ask('Read one archived file', 'GET', '/api/stock-files/glenmore_20261112.csv'),
+    ask('Replay a rejected file', 'POST', '/api/stock-files/glenmore_20261111.csv/replay'),
+  ],
+  runs: [
+    { label: 'A stock file is loaded', trigger: stockFile, expect: { logHas: 'glenmore_20261113.csv loaded and archived' } },
+    { label: 'The archive is listed', trigger: call('GET', '/api/stock-files'), expect: { status: 200, bodyHas: 'glenmore_20261112' } },
+    { label: 'An archived file is read', trigger: call('GET', '/api/stock-files/glenmore_20261112.csv'), expect: { status: 200, bodyHas: '1001' } },
+    { label: 'A rejected file is replayed', trigger: call('POST', '/api/stock-files/glenmore_20261111.csv/replay'), expect: { status: 202, bodyHas: 'REPLAY QUEUED' } },
+    { label: 'Database down, the file stays', case: 'The stock database is down', trigger: stockFile, expect: { logHas: 'file stays in the in folder', handled: 'DB:CONNECTIVITY' } },
+    { label: 'An unknown site rejects the file', case: 'The file names a site nobody knows', trigger: stockFile, expect: { logHas: 'rejected: .*Unknown site X9', handled: 'EXPRESSION' } },
+    { label: 'An empty file is archived', case: 'The file has a header and no lines', trigger: stockFile, expect: { logHas: 'Empty stock file', handled: 'APP:EMPTY_FILE' } },
+    { label: 'A missing file answers 404', case: 'The archived file is gone', trigger: call('GET', '/api/stock-files/glenmore_20261112.csv'), expect: { status: 404, handled: 'SFTP:ILLEGAL_PATH' } },
+  ],
+})
+
+// FTP. The simulator does not unzip: the content of a zip is given here as what Extract returns (entry name and text).
+const PRICE_ZIP = '/prices/in/kestrel_20261113.zip'
+const priceFile = { file: { path: PRICE_ZIP } }
+const zipOf = (rows) => ({ 'prices.csv': `ART_NO|NET_PRICE_CT|CURR|VALID_FROM\n${rows}` })
+run('p-e2e-ftp', 'partner-price-files-system-api', [['get', '/price-files', 'list-price-files'], ['get', '/price-files/{name}', 'get-price-file'], ['post', '/price-files/{name}/replay', 'replay-price-file']], {
+  scenario: {
+    systems: {
+      db: { tables: { SUPPLIER_PRICES: { key: 'SKU', rows: [{ SKU: 'KF-100', PRICE: 3.5, CURRENCY: 'EUR', VALID_FROM: '2026-11-01', FILE_NAME: 'kestrel_20261101.zip' }] } } },
+      files: {
+        [PRICE_ZIP]: zipOf('100|399|EUR|20261113\n200|1250|EUR|20261113'),
+        '/prices/done/kestrel_20261101.zip': 'PK zip of 2026-11-01',
+        '/prices/error/kestrel_20261110.zip': 'damaged',
+      },
+    },
+    properties: { 'secure::ftp.password': 'changeme', 'secure::db.password': 'changeme' },
+  },
+  cases: [
+    { label: 'Oracle is down', patch: dbDown },
+    { label: 'The zip is damaged', patch: { systems: { files: { [PRICE_ZIP]: 'not a zip, sent in ASCII mode' } } } },
+    { label: 'A newer price is already stored', patch: { systems: { db: { tables: { SUPPLIER_PRICES: { key: 'SKU', rows: [{ SKU: 'KF-100', PRICE: 4.1, CURRENCY: 'EUR', VALID_FROM: '2026-12-01', FILE_NAME: 'kestrel_20261201.zip' }] } } } } } },
+    { label: 'The file in the done folder is gone', patch: { systems: { files: { '/prices/done/kestrel_20261101.zip': null } } } },
+  ],
+  requests: [
+    { label: 'A price file arrives', trigger: priceFile },
+    ask('List the done files', 'GET', '/api/price-files'),
+    ask('Read one done file', 'GET', '/api/price-files/kestrel_20261101.zip'),
+    ask('Replay a rejected file', 'POST', '/api/price-files/kestrel_20261110.zip/replay'),
+  ],
+  runs: [
+    { label: 'A price file is loaded', trigger: priceFile, expect: { logHas: 'kestrel_20261113.zip loaded and moved' } },
+    { label: 'The done folder is listed', trigger: call('GET', '/api/price-files'), expect: { status: 200, bodyHas: 'kestrel_20261101' } },
+    { label: 'A rejected file is replayed', trigger: call('POST', '/api/price-files/kestrel_20261110.zip/replay'), expect: { status: 202, bodyHas: 'REPLAY QUEUED' } },
+    { label: 'Oracle down, the zip stays', case: 'Oracle is down', trigger: priceFile, expect: { logHas: 'zip stays in the in folder', handled: 'DB:CONNECTIVITY' } },
+    { label: 'A damaged zip is rejected', case: 'The zip is damaged', trigger: priceFile, expect: { logHas: 'kestrel_20261113.zip rejected', handled: 'EXPRESSION' } },
+    { label: 'An older price is skipped', case: 'A newer price is already stored', trigger: priceFile, expect: { logHas: 'newer price is stored for KF-100' } },
+    { label: 'A missing file answers 404', case: 'The file in the done folder is gone', trigger: call('GET', '/api/price-files/kestrel_20261101.zip'), expect: { status: 404, handled: 'FTP:ILLEGAL_PATH' } },
+  ],
+})
+
+// Azure Blob
+const INVOICE = { invoiceId: 'INV-9001', customerId: 'C-1001', amount: 118.4, currency: 'EUR', issuedAt: '2026-11-13T09:00:00Z', pdf: 'JVBERi0xLjQ=' }
+const BLOB = '/invoices/invoices/{year}/{month}/{day}/{file}'
+const MANIFEST = '/invoices/manifests/{file}'
+const answers = (method, path, respond) => ({ systems: { http: [{ method, path, respond }] } })
+run('p-e2e-azure-blob', 'invoice-documents-system-api', [['post', '/invoices', 'post-invoices'], ['get', '/invoices/{invoiceId}', 'get-invoice']], {
+  scenario: {
+    systems: {
+      http: [
+        { method: 'PUT', path: BLOB, respond: { status: 201, body: '' } },
+        { method: 'PUT', path: MANIFEST, respond: { status: 201, body: '' } },
+        { method: 'HEAD', path: BLOB, respond: { status: 200, body: '', headers: { 'content-length': '48213', 'last-modified': 'Thu, 12 Nov 2026 08:00:00 GMT' } } },
+      ],
+      objectStore: { Invoice_Status_Store: { 'INV-8000': '/invoices/invoices/2026/11/12/INV-8000.pdf' } },
+    },
+    properties: { 'secure::blob.sas': 'sv=2025-01-05&sig=example' },
+  },
+  cases: [
+    { label: 'Blob storage answers 503', patch: answers('PUT', BLOB, { status: 503, body: 'ServerBusy' }) },
+    { label: 'The invoice is already in the container', patch: answers('PUT', BLOB, { status: 409, body: 'BlobAlreadyExists' }) },
+    { label: 'The SAS has expired', patch: answers('PUT', BLOB, { status: 403, body: 'AuthenticationFailed' }) },
+    { label: 'The blob was deleted', patch: answers('HEAD', BLOB, { status: 404, body: '' }) },
+  ],
+  requests: [
+    ask('Post an invoice', 'POST', '/api/invoices', INVOICE),
+    ask('Post an invoice without a PDF', 'POST', '/api/invoices', { ...INVOICE, pdf: '' }),
+    ask('Look up invoice INV-8000', 'GET', '/api/invoices/INV-8000'),
+    ask('Look up an unknown invoice', 'GET', '/api/invoices/INV-0000'),
+  ],
+  runs: [
+    { label: 'An invoice is stored', trigger: call('POST', '/api/invoices', INVOICE), expect: { status: 201, bodyHas: '2026/11/13/INV-9001.pdf' } },
+    { label: 'A stored invoice is found', trigger: call('GET', '/api/invoices/INV-8000'), expect: { status: 200, bodyHas: '48213' } },
+    { label: 'A bad invoice answers 400', trigger: call('POST', '/api/invoices', { ...INVOICE, pdf: '' }), expect: { status: 400, bodyHas: 'required', handled: 'APP:INVALID_INVOICE' } },
+    { label: 'An unknown invoice answers 404', trigger: call('GET', '/api/invoices/INV-0000'), expect: { status: 404 } },
+    { label: 'Storage down parks the invoice', case: 'Blob storage answers 503', trigger: call('POST', '/api/invoices', INVOICE), expect: { status: 202, bodyHas: 'WAITING', logHas: 'invoice is parked', handled: 'HTTP:SERVICE_UNAVAILABLE' } },
+    { label: 'A repeated invoice answers 200', case: 'The invoice is already in the container', trigger: call('POST', '/api/invoices', INVOICE), expect: { status: 200, bodyHas: 'ALREADY STORED', handled: 'HTTP:BAD_REQUEST' } },
+    { label: 'An expired SAS parks the invoice', case: 'The SAS has expired', trigger: call('POST', '/api/invoices', INVOICE), expect: { status: 202, logHas: 'SAS was refused', handled: 'HTTP:FORBIDDEN' } },
+    { label: 'A deleted blob answers 404', case: 'The blob was deleted', trigger: call('GET', '/api/invoices/INV-8000'), expect: { status: 404, handled: 'HTTP:NOT_FOUND' } },
+  ],
+})
+
+// Oracle
+const sync = { schedule: { flow: 'product-sync-flow' } }
+run('p-e2e-oracle', 'product-sync-api', [['get', '/sync/status', 'get-sync-status'], ['put', '/sync/watermark', 'put-sync-watermark']], {
+  scenario: {
+    systems: {
+      db: {
+        tables: {
+          PRODUCTS: {
+            key: 'PRODUCT_ID',
+            rows: [
+              { PRODUCT_ID: 101, SKU: 'BM-100 ', NAME: 'Kettle ', PRICE: 24.95, STATUS: 'ACTIVE', UPDATED_AT: '2026-11-13 08:00:00' },
+              { PRODUCT_ID: 102, SKU: 'BM-200', NAME: 'Toaster', PRICE: 39, STATUS: 'DISCONTINUED', UPDATED_AT: '2026-11-13 08:05:00' },
+            ],
+          },
+          web_catalog: { key: 'sku', rows: [{ sku: 'BM-100', name: 'Kettle', price: 22.95, status: 'live', source_updated_at: '2026-11-01 08:00:00', synced_at: '2026-11-01 08:05:00' }] },
+          catalog_sync_errors: { rows: [] },
+        },
+      },
+    },
+    properties: { 'secure::db.password': 'changeme', 'secure::catalog.db.password': 'changeme' },
+  },
+  cases: [
+    { label: 'Oracle is down', patch: dbDown },
+    { label: 'The catalog refuses a new product', patch: { systems: { db: { failWhen: [{ match: 'INSERT INTO dbo.web_catalog', fault: 'QUERY_EXECUTION', description: 'The CHECK constraint on price failed.' }] } } } },
+    { label: 'No product changed since the watermark', patch: stored('Sync_Store', { productWatermark: { at: '2026-11-13 09:00:00', id: 999 } }) },
+  ],
+  requests: [
+    { label: 'Run the product sync now', trigger: sync },
+    ask('Sync status', 'GET', '/api/sync/status'),
+    ask('Reset the watermark', 'PUT', '/api/sync/watermark', { at: '2026-01-01 00:00:00', id: 0 }),
+    ask('Send a watermark without an id', 'PUT', '/api/sync/watermark', { at: '2026-01-01 00:00:00' }),
+  ],
+  runs: [
+    { label: 'The sync run writes the changed products', trigger: sync, expect: { logHas: 'Product sync run step' } },
+    { label: 'The status shows the watermark', trigger: call('GET', '/api/sync/status'), expect: { status: 200, bodyHas: '1900-01-01.*500' } },
+    { label: 'The watermark is reset', trigger: call('PUT', '/api/sync/watermark', { at: '2026-01-01 00:00:00', id: 0 }), expect: { status: 200, bodyHas: '2026-01-01' } },
+    { label: 'A bad watermark answers 400', trigger: call('PUT', '/api/sync/watermark', { at: '2026-01-01 00:00:00' }), expect: { status: 400, bodyHas: 'needs at and id', handled: 'APP:INVALID_WATERMARK' } },
+    { label: 'Oracle down, the run ends', case: 'Oracle is down', trigger: sync, expect: { logHas: 'watermark stays', handled: 'DB:CONNECTIVITY' } },
+    { label: 'A refused product is kept and the run goes on', case: 'The catalog refuses a new product', trigger: sync, expect: { handled: 'DB:QUERY_EXECUTION', logHas: 'Product sync run step[\\s\\S]*Product sync run step' } },
+    { label: 'An empty page leaves the watermark', case: 'No product changed since the watermark', trigger: sync, expect: { logHas: 'No product changed' } },
+  ],
+})
+
+// Mail
+const orderMail = (from, csv) => ({
+  source: 'email-listener',
+  payload: { body: 'Please see our order.', attachments: { 'order.csv': csv } },
+  attributes: { number: 12, fromAddresses: [from], subject: 'Purchase order', headers: { 'Message-ID': '<po-7001@quaydeli.example>' } },
+})
+const PO_CSV = 'po,item,qty\nPO-7001,BM-100,4\nPO-7001,BM-200,2'
+const goodMail = orderMail('buyer@quaydeli.example', PO_CSV)
+const strangerMail = orderMail('someone@unknown.example', PO_CSV)
+run('p-e2e-mail', 'po-mail-system-api', [['get', '/status', 'get-status'], ['get', '/orders/{po}', 'get-order']], {
+  scenario: {
+    systems: { objectStore: { Orders_Store: { 'PO-6000': { po: 'PO-6000', totalQty: 3 } } } },
+    properties: { 'secure::imap.password': 'changeme', 'secure::smtp.password': 'changeme' },
+  },
+  cases: [
+    { label: 'The SMTP server is down', patch: { systems: { email: { fault: true } } } },
+    { label: 'This mail was handled before', patch: stored('handled-mails', { '<po-7001@quaydeli.example>': true }) },
+    { label: 'Order PO-7001 is already stored', patch: stored('Orders_Store', { 'PO-7001': { po: 'PO-7001', totalQty: 6 } }) },
+  ],
+  requests: [
+    { label: 'An order mail from a known customer', trigger: goodMail },
+    { label: 'A mail from an unknown sender', trigger: strangerMail },
+    ask('Read order PO-6000', 'GET', '/api/orders/PO-6000'),
+    ask('Service status', 'GET', '/api/status'),
+  ],
+  runs: [
+    { label: 'An order mail is confirmed', trigger: goodMail, expect: { logHas: 'Order PO-7001 stored and confirmed' } },
+    { label: 'A stored order is read', trigger: call('GET', '/api/orders/PO-6000'), expect: { status: 200, bodyHas: 'PO-6000' } },
+    { label: 'The status answers UP', trigger: call('GET', '/api/status'), expect: { status: 200, bodyHas: 'UP' } },
+    { label: 'An unknown purchase order answers 404', trigger: call('GET', '/api/orders/PO-0000'), expect: { status: 404, bodyHas: 'Unknown purchase order' } },
+    { label: 'An unknown sender is parked', trigger: strangerMail, expect: { logHas: 'Unknown customer', handled: 'VALIDATION:INVALID_BOOLEAN' } },
+    { label: 'A mail without a PO number is parked', trigger: orderMail('buyer@quaydeli.example', 'po,item,qty\n,BM-100,4'), expect: { logHas: 'Order mail parked', handled: 'APP:ORDER_REJECTED' } },
+    { label: 'SMTP down, the mail stays in INBOX', case: 'The SMTP server is down', trigger: goodMail, expect: { logHas: 'mail stays unread in INBOX', handled: 'EMAIL:CONNECTIVITY' } },
+    { label: 'A repeated mail is only moved', case: 'This mail was handled before', trigger: goodMail, expect: { logHas: 'was handled before', handled: 'MULE:DUPLICATE_MESSAGE' } },
+    { label: 'The stored order is readable', case: 'Order PO-7001 is already stored', trigger: call('GET', '/api/orders/PO-7001'), expect: { status: 200, bodyHas: 'PO-7001' } },
+  ],
+})

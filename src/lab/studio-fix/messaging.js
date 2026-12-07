@@ -8,7 +8,7 @@ import { wrapMule } from '../../studio/lab-task.js'
 // error-handling.xml the global error handler and config.yaml the values of the properties.
 const MULE = 'src/main/mule/'
 const COMMON = `${MULE}common.xml`
-const SOURCE = /<(scheduler|[\w-]+:[\w-]*listener)\b[^>]*?(?:\/>|>[\s\S]*?<\/\1>)/
+const SOURCE = /<(scheduler|[\w-]+:[\w-]*listener(?:-imap|-pop3)?)\b[^>]*?(?:\/>|>[\s\S]*?<\/\1>)/
 const TRANSFORM = /<ee:transform\b[\s\S]*?<\/ee:transform>/
 
 const configOf = (name) => {
@@ -119,8 +119,9 @@ payload]]></ee:set-payload></ee:message>
   <jms:publish config-ref="JMS_Config" destination="ORDERS.REPLY">
     <jms:message><jms:body>#[output application/json --- { orderId: vars.order.orderId, status: "BOOKED" }]</jms:body></jms:message>
   </jms:publish>
+  <logger level="INFO" message="Order #[vars.order.orderId] booked and confirmed"/>
   <error-handler>
-    <on-error-continue type="JMS:PUBLISHING">
+    <on-error-continue type="JMS:PUBLISHING, JMS:CONNECTIVITY">
       <logger level="ERROR" message="Confirmation not sent for order #[vars.order.orderId]"/>
     </on-error-continue>
   </error-handler>
@@ -128,7 +129,7 @@ payload]]></ee:set-payload></ee:message>
 
 const TX_FIXED = TX_BROKEN.replace('destination="ORDERS.IN" ackMode="AUTO"/>', 'destination="ORDERS.IN" ackMode="AUTO" transactionalAction="ALWAYS_BEGIN"/>')
   .replace('<jms:publish config-ref="JMS_Config" destination="ORDERS.REPLY">', '<jms:publish config-ref="JMS_Config" destination="ORDERS.REPLY" transactionalAction="ALWAYS_JOIN">')
-  .replace('<on-error-continue type="JMS:PUBLISHING">', '<on-error-propagate type="JMS:PUBLISHING">')
+  .replace('<on-error-continue type="JMS:PUBLISHING, JMS:CONNECTIVITY">', '<on-error-propagate type="JMS:PUBLISHING, JMS:CONNECTIVITY">')
   .replace('</on-error-continue>', '</on-error-propagate>')
 
 // p-jms-durable: a plain topic subscription that does not exist while the app is down
@@ -148,7 +149,7 @@ output application/java
 ---
 { sku: payload.sku, delta: payload.delta }]]></ee:set-payload></ee:message>
   </ee:transform>
-  <db:update config-ref="Warehouse_DB_Config">
+  <db:update config-ref="Warehouse_DB_Config" target="updated">
     <db:sql>UPDATE stock SET qty = qty + :delta WHERE sku = :sku</db:sql>
     <db:input-parameters>#[payload]</db:input-parameters>
   </db:update>
@@ -176,6 +177,7 @@ output application/java
     <db:sql>INSERT INTO parcel_scans (parcel_id, depot, scanned_at) VALUES (:parcelId, :depot, :scannedAt)</db:sql>
     <db:input-parameters>#[payload]</db:input-parameters>
   </db:insert>
+  <logger level="INFO" message="Parcel scan saved"/>
 </flow>`
 
 const FO_FIXED = FO_BROKEN.replace(
@@ -219,13 +221,15 @@ const KR_FIXED = `<kafka:consumer-config name="Kafka_Consumer_Config">
 <flow name="erp-invoice-flow">
   <kafka:message-listener config-ref="Kafka_Consumer_Config" ackMode="MANUAL"/>
   <set-variable variableName="orderId" value="#[payload.orderId]"/>
-  <http:request config-ref="ERP_Request_Config" method="GET" path="/invoices" target="existing">
+  <set-variable variableName="record" value="#[payload]"/>
+  <http:request config-ref="ERP_Request_Config" method="GET" path="/invoices">
     <http:query-params>#[{ orderId: vars.orderId }]</http:query-params>
   </http:request>
+  <set-variable variableName="existing" value="#[payload]"/>
   <choice>
     <when expression="#[isEmpty(vars.existing)]">
       <http:request config-ref="ERP_Request_Config" method="POST" path="/invoices">
-        <http:body>#[output application/json --- { orderId: vars.orderId, lines: payload.lines }]</http:body>
+        <http:body>#[output application/json --- { orderId: vars.orderId, lines: vars.record.lines }]</http:body>
       </http:request>
       <logger level="INFO" message="Invoiced order #[vars.orderId]"/>
     </when>
@@ -250,6 +254,7 @@ const ISR_BROKEN = `<kafka:producer-config name="Kafka_Producer_Config">
     <kafka:publish config-ref="Kafka_Producer_Config" topic="stock.v1" key="#[payload.sku]">
       <kafka:message><kafka:body>#[output application/json --- payload]</kafka:body></kafka:message>
     </kafka:publish>
+    <logger level="INFO" message="Published stock change #[payload.sku]"/>
     <db:update config-ref="Stock_DB_Config">
       <db:sql>UPDATE stock_changes SET sent = 1 WHERE sku = :sku</db:sql>
       <db:input-parameters>#[{ sku: payload.sku }]</db:input-parameters>
@@ -268,9 +273,9 @@ const IMAP_BROKEN = `<email:imap-config name="IMAP_Config">
 </email:imap-config>
 
 <flow name="order-mail-flow">
-  <email:listener config-ref="IMAP_Config" folder="INBOX" deleteAfterRetrieve="true">
+  <email:listener-imap config-ref="IMAP_Config" folder="INBOX" deleteAfterRetrieve="true">
     <scheduling-strategy><fixed-frequency frequency="60000"/></scheduling-strategy>
-  </email:listener>
+  </email:listener-imap>
   <ee:transform doc:name="Mail text to order">
     <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
@@ -281,6 +286,7 @@ output application/json
 }]]></ee:set-payload></ee:message>
   </ee:transform>
   <http:request config-ref="Orders_Request_Config" method="POST" path="/orders"/>
+  <logger level="INFO" message="Order mail handled"/>
   <error-handler>
     <on-error-continue type="ANY">
       <logger level="ERROR" message="Order mail failed: #[error.description]"/>
@@ -293,9 +299,9 @@ const IMAP_FIXED = `<email:imap-config name="IMAP_Config">
 </email:imap-config>
 
 <flow name="order-mail-flow">
-  <email:listener config-ref="IMAP_Config" folder="INBOX" deleteAfterRetrieve="false">
+  <email:listener-imap config-ref="IMAP_Config" folder="INBOX" deleteAfterRetrieve="false">
     <scheduling-strategy><fixed-frequency frequency="60000"/></scheduling-strategy>
-  </email:listener>
+  </email:listener-imap>
   <set-variable variableName="mailId" value="#[attributes.id]"/>
   <idempotent-message-validator idExpression="#[attributes.headers.'Message-ID']"/>
   <ee:transform doc:name="Mail text to order">
@@ -308,11 +314,12 @@ output application/json
 }]]></ee:set-payload></ee:message>
   </ee:transform>
   <http:request config-ref="Orders_Request_Config" method="POST" path="/orders"/>
-  <email:move-mail-to-folder config-ref="IMAP_Config" emailId="#[vars.mailId]" mailboxFolder="INBOX" targetFolder="Processed"/>
+  <logger level="INFO" message="Order mail handled"/>
+  <email:move-to-folder config-ref="IMAP_Config" emailId="#[vars.mailId]" sourceFolder="INBOX" targetFolder="Processed"/>
   <error-handler>
     <on-error-continue type="ANY">
       <logger level="ERROR" message="Order mail failed: #[error.description]"/>
-      <email:move-mail-to-folder config-ref="IMAP_Config" emailId="#[vars.mailId]" mailboxFolder="INBOX" targetFolder="Error"/>
+      <email:move-to-folder config-ref="IMAP_Config" emailId="#[vars.mailId]" sourceFolder="INBOX" targetFolder="Error"/>
     </on-error-continue>
   </error-handler>
 </flow>`
@@ -323,9 +330,9 @@ const ATT_BROKEN = `<email:smtp-config name="SMTP_Config">
 </email:smtp-config>
 
 <flow name="invoice-forward-flow">
-  <email:listener config-ref="IMAP_Config" folder="INBOX">
+  <email:listener-imap config-ref="IMAP_Config" folder="INBOX">
     <scheduling-strategy><fixed-frequency frequency="60000"/></scheduling-strategy>
-  </email:listener>
+  </email:listener-imap>
   <ee:transform doc:name="Take the invoice file">
     <ee:variables>
       <ee:set-variable variableName="invoiceFile"><![CDATA[%dw 2.0
@@ -341,6 +348,7 @@ output text/plain
     <email:body contentType="text/plain"><email:content>Invoice attached.</email:content></email:body>
     <email:attachments>#[{ 'invoice.pdf': vars.invoiceFile }]</email:attachments>
   </email:send>
+  <logger level="INFO" message="Invoice forwarded to accounts payable"/>
 </flow>`
 
 const ATT_FIXED = ATT_BROKEN.replace('output text/plain', 'output application/octet-stream')
@@ -350,9 +358,10 @@ const TRACE_BROKEN = `<flow name="shipping-quote-flow">
   <http:listener config-ref="HTTPS_Listener_Config" path="/quotes" allowedMethods="POST"/>
   <set-variable variableName="quotes" value="#[[]]"/>
   <foreach collection="#[payload.items]">
-    <http:request config-ref="Seaway_Freight_Config" method="GET" path="/quote" target="itemQuote">
+    <http:request config-ref="Seaway_Freight_Config" method="GET" path="/quote">
       <http:query-params>#[{ sku: payload }]</http:query-params>
     </http:request>
+    <set-variable variableName="itemQuote" value="#[payload]"/>
     <set-variable variableName="quotes" value="#[vars.quotes ++ [vars.itemQuote]]"/>
   </foreach>
   <ee:transform doc:name="Add up the quotes">
@@ -365,9 +374,10 @@ output application/json
 
 const TRACE_FIXED = `<flow name="shipping-quote-flow">
   <http:listener config-ref="HTTPS_Listener_Config" path="/quotes" allowedMethods="POST"/>
-  <http:request config-ref="Seaway_Freight_Config" method="POST" path="/quote/batch" target="basketQuote">
+  <http:request config-ref="Seaway_Freight_Config" method="POST" path="/quote/batch">
     <http:body>#[output application/json --- { skus: payload.items }]</http:body>
   </http:request>
+  <set-variable variableName="basketQuote" value="#[payload]"/>
   <ee:transform doc:name="Add up the quotes">
     <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
@@ -383,9 +393,10 @@ const CART_BROKEN = `<os:config name="ObjectStore_Config"/>
 <flow name="cart-add-flow">
   <http:listener config-ref="HTTPS_Listener_Config" path="/carts/{cartId}/items" allowedMethods="POST"/>
   <set-variable variableName="item" value="#[payload]"/>
-  <os:retrieve key="#[attributes.uriParams.cartId]" objectStore="Cart_Store" target="cart">
+  <os:retrieve key="#[attributes.uriParams.cartId]" objectStore="Cart_Store">
     <os:default-value>#[{ items: [] }]</os:default-value>
   </os:retrieve>
+  <set-variable variableName="cart" value="#[payload]"/>
   <os:store key="#[attributes.uriParams.cartId]" objectStore="Cart_Store">
     <os:value>#[{ items: vars.cart.items ++ [vars.item] }]</os:value>
   </os:store>
@@ -486,8 +497,8 @@ const RAW = {
     fixed: IMAP_FIXED,
     checks: [
       { label: 'The listener does not delete the mail when it reads it', not: 'deleteAfterRetrieve="true"' },
-      { label: 'A mail whose order was created is marked or moved', has: '<email:(mark-as-read|move-mail-to-folder)' },
-      { label: 'A mail that fails is moved to the folder Error', has: '<error-handler>.*<email:move-mail-to-folder[^>]*Error' },
+      { label: 'A mail whose order was created is marked or moved', has: '<email:(mark-as-read|move-to-folder)' },
+      { label: 'A mail that fails is moved to the folder Error', has: '<error-handler>.*<email:move-to-folder[^>]*Error' },
       { label: 'A mail is handled once for each Message-ID', has: '<(idempotent-message-validator|os:contains|os:retrieve)' },
       { label: 'The flow still posts the order', has: '<http:request[^>]*orders' },
     ],
@@ -548,4 +559,120 @@ const OPTS = {
   'p-ch2-replica-state': { lift: 'build-cart-answer', global: ['store is persistent', 'not kept in the memory'] },
 }
 
-export const FIX = projectsOf(RAW, OPTS)
+// ---- Run and Debug: the backend of each lab, failure cases, requests for the Test Client and the runs that are verified ----
+const table = (key, rows) => ({ key, rows })
+const dbDown = { label: 'The database is down', patch: { systems: { db: { fault: 'CONNECTIVITY' } } } }
+const answers = (method, path, status, body, latencyMs) => ({ method, path, ...(latencyMs && { latencyMs }), respond: { status, body } })
+const send = (label, trigger) => ({ label, ...trigger })
+const jms = (destination, payload) => ({ message: { kind: 'jms', destination, payload } })
+const kafka = (payload) => ({ message: { kind: 'kafka', destination: '', payload } })
+
+const order = jms('ORDERS.IN', { orderId: 'ORD-4411', total: 129.5 })
+const stockEvent = jms('STOCK.EVENTS', { sku: 'BM-100', delta: -3 })
+const scan = jms('PARCEL.EVENTS', { parcelId: 'PCL-7781', depot: 'LEEDS', scannedAt: '2026-11-13T09:59:00Z' })
+const invoice = { orderId: 'ORD-7001', lines: [{ sku: 'BM-100', qty: 2 }] }
+const oneRecord = kafka(invoice)
+const twoRecords = kafka([{ value: invoice }, { value: { orderId: 'ORD-7002', lines: [{ sku: 'BM-200', qty: 1 }] } }])
+const stockRun = { schedule: { flow: 'stock-publish-flow' } }
+const mail = (id, text) => ({ source: 'email-listener', payload: { body: { text } }, attributes: { id, headers: { 'Message-ID': `<${id}@bistro.example>` } } })
+const goodMail = mail('41', 'PO: BIS-2201 Qty: 12')
+const badMail = mail('42', 'PO: BIS-2202 Qty: twelve cases')
+const invoiceMail = { source: 'email-listener', payload: { attachments: { 'supplier-invoice.pdf': '%PDF-1.7 Brightmart supplier invoice SI-880' } }, attributes: { id: '77' } }
+const basket = { http: { method: 'POST', path: '/quotes', body: { items: ['BM-100', 'BM-101', 'BM-102', 'BM-103', 'BM-104', 'BM-105', 'BM-106', 'BM-107', 'BM-108', 'BM-109'] } } }
+const addItem = { http: { method: 'POST', path: '/carts/C-501/items', body: { sku: 'BM-200', qty: 1 } } }
+
+const RUN = {
+  'p-jms-transaction': {
+    scenario: { systems: { db: { tables: { orders: table('order_id', []) } } } },
+    cases: [{ label: 'The broker does not take the confirmation', patch: { systems: { queues: { 'ORDERS.REPLY': { fault: true } } } } }, dbDown],
+    requests: [send('An order arrives on ORDERS.IN', order), send('A second order arrives on ORDERS.IN', jms('ORDERS.IN', { orderId: 'ORD-4412', total: 48 }))],
+    runs: [
+      { label: 'The order is booked', trigger: order, expect: { logHas: 'Order ORD-4411 booked and confirmed' } },
+      { label: 'A failed publish ends the flow as failed', case: 'The broker does not take the confirmation', trigger: order, expect: { logHas: 'Confirmation not sent for order ORD-4411', handled: 'Propagate.*JMS:CONNECTIVITY' } },
+      { label: 'The database is down', case: 'The database is down', trigger: order, expect: { logHas: 'Error type: DB:CONNECTIVITY|Unhandled CONNECTIVITY' } },
+    ],
+  },
+  'p-jms-durable': {
+    scenario: { systems: { db: { tables: { stock: table('sku', [{ sku: 'BM-100', qty: 40 }]) } } } },
+    cases: [dbDown],
+    requests: [send('A stock change on STOCK.EVENTS', stockEvent), send('Goods received', jms('STOCK.EVENTS', { sku: 'BM-100', delta: 24 }))],
+    runs: [
+      { label: 'The change is applied', trigger: stockEvent, expect: { logHas: 'Applied stock change for BM-100' } },
+      { label: 'The database is down', case: 'The database is down', trigger: stockEvent, expect: { logHas: 'Error type: DB:CONNECTIVITY|Unhandled CONNECTIVITY' } },
+    ],
+  },
+  'p-amq-failover': {
+    scenario: { systems: { db: { tables: { parcel_scans: table('parcel_id', []) } } } },
+    cases: [dbDown],
+    requests: [send('A parcel is scanned', scan), send('A scan at another depot', jms('PARCEL.EVENTS', { parcelId: 'PCL-7782', depot: 'BRISTOL', scannedAt: '2026-11-13T09:59:30Z' }))],
+    runs: [
+      { label: 'The scan is written', trigger: scan, expect: { logHas: 'Parcel scan saved' } },
+      { label: 'The database is down', case: 'The database is down', trigger: scan, expect: { logHas: 'Error type: DB:CONNECTIVITY|Unhandled CONNECTIVITY' } },
+    ],
+  },
+  'p-kafka-rebalance': {
+    scenario: { systems: { http: [answers('GET', '/invoices', 200, []), answers('POST', '/invoices', 201, { status: 'CREATED' })] } },
+    cases: [
+      { label: 'The order already has an invoice', patch: { systems: { http: [answers('GET', '/invoices', 200, [{ invoiceId: 'INV-31', orderId: 'ORD-7001' }])] } } },
+      { label: 'The ERP answers 503 to the new invoice', patch: { systems: { http: [answers('POST', '/invoices', 503, { message: 'ERP is restarting' })] } } },
+    ],
+    requests: [send('One order record', oneRecord), send('A batch of two records, as the batch listener gets them', twoRecords)],
+    runs: [
+      { label: 'The order is invoiced', trigger: oneRecord, expect: { logHas: 'Invoiced order ORD-7001' } },
+      { label: 'A repeated order is skipped', case: 'The order already has an invoice', trigger: oneRecord, expect: { logHas: 'ORD-7001 has an invoice, skipped' } },
+      { label: 'The ERP refuses', case: 'The ERP answers 503 to the new invoice', trigger: oneRecord, expect: { logHas: 'Error type: HTTP:SERVICE_UNAVAILABLE|Unhandled SERVICE_UNAVAILABLE' } },
+    ],
+  },
+  'p-kafka-min-isr': {
+    scenario: { systems: { db: { tables: { stock_changes: table('sku', [{ sku: 'BM-100', qty: 40, sent: 0 }, { sku: 'BM-200', qty: 7, sent: 0 }]) } } } },
+    cases: [{ label: 'The brokers do not accept the write', patch: { systems: { queues: { 'stock.v1': { fault: true } } } } }],
+    requests: [send('Run the scheduler', stockRun), send('Run it again', stockRun)],
+    runs: [
+      { label: 'Both changes are published', trigger: stockRun, expect: { logHas: 'Published stock change BM-200' } },
+      { label: 'The publish fails', case: 'The brokers do not accept the write', trigger: stockRun, expect: { logHas: 'Error type: KAFKA:CONNECTIVITY|Unhandled CONNECTIVITY' } },
+    ],
+  },
+  'p-mail-imap-listener': {
+    scenario: { systems: { http: [answers('POST', '/orders', 201, { orderId: 'ORD-9100' })] } },
+    cases: [
+      { label: 'The order API answers 503', patch: { systems: { http: [answers('POST', '/orders', 503, { message: 'Unavailable' })] } } },
+      { label: 'This mail was handled before', patch: { systems: { objectStore: { _idempotent: { '<41@bistro.example>': true } } } } },
+    ],
+    requests: [send('A good order mail', goodMail), send('A mail with a quantity in words', badMail)],
+    runs: [
+      { label: 'The order is created', trigger: goodMail, expect: { logHas: 'Order mail handled' } },
+      { label: 'A mail that cannot be read goes to the handler', trigger: badMail, expect: { logHas: 'Order mail failed', handled: 'MULE:EXPRESSION' } },
+      { label: 'The order API is down', case: 'The order API answers 503', trigger: goodMail, expect: { logHas: 'Order mail failed', handled: 'HTTP:SERVICE_UNAVAILABLE' } },
+      { label: 'The same Message-ID again', case: 'This mail was handled before', trigger: goodMail, expect: { handled: 'MULE:DUPLICATE_MESSAGE' } },
+    ],
+  },
+  'p-mail-attachments': {
+    scenario: { systems: {} },
+    cases: [{ label: 'The mail server is down', patch: { systems: { email: { fault: true } } } }],
+    requests: [send('A supplier mail with a PDF', invoiceMail), send('A second supplier mail', { source: 'email-listener', payload: { attachments: { 'inv-881.pdf': '%PDF-1.7 supplier invoice SI-881' } }, attributes: { id: '78' } })],
+    runs: [
+      { label: 'The invoice is forwarded', trigger: invoiceMail, expect: { logHas: 'Invoice forwarded to accounts payable' } },
+      { label: 'The mail server is down', case: 'The mail server is down', trigger: invoiceMail, expect: { logHas: 'Error type: EMAIL:CONNECTIVITY|Unhandled CONNECTIVITY' } },
+    ],
+  },
+  'p-obs-tracing': {
+    scenario: { systems: { http: [answers('GET', '/quote', 200, { price: 2.5 }, 250), answers('POST', '/quote/batch', 200, { quotes: Array.from({ length: 10 }, () => ({ price: 2.5 })) }, 300)] } },
+    cases: [{ label: 'The carrier answers 503', patch: { systems: { http: [answers('POST', '/quote/batch', 503, { message: 'Unavailable' }), answers('GET', '/quote', 503, { message: 'Unavailable' })] } } }],
+    requests: [send('A basket of ten items', basket), send('A basket of two items', { http: { method: 'POST', path: '/quotes', body: { items: ['BM-100', 'BM-101'] } } })],
+    runs: [
+      { label: 'The basket is quoted', trigger: basket, expect: { status: 200, bodyHas: '"shipping":25' } },
+      { label: 'The carrier is down', case: 'The carrier answers 503', trigger: basket, expect: { status: 500, logHas: 'Error type: HTTP:SERVICE_UNAVAILABLE|Unhandled SERVICE_UNAVAILABLE' } },
+    ],
+  },
+  'p-ch2-replica-state': {
+    scenario: { systems: { objectStore: { Cart_Store: { 'C-501': { items: [{ sku: 'BM-100', qty: 2 }] } } } } },
+    cases: [{ label: 'The replica has never seen this cart', patch: { systems: { objectStore: { Cart_Store: { 'C-501': { items: [] } } } } } }],
+    requests: [send('Add an item to cart C-501', addItem), send('Start a new cart', { http: { method: 'POST', path: '/carts/C-777/items', body: { sku: 'BM-100', qty: 1 } } })],
+    runs: [
+      { label: 'The item joins the shared cart', trigger: addItem, expect: { status: 200, bodyHas: '"items":2' } },
+      { label: 'A cart that is empty', case: 'The replica has never seen this cart', trigger: addItem, expect: { status: 200, bodyHas: '"items":1' } },
+    ],
+  },
+}
+
+export const FIX = projectsOf(Object.fromEntries(Object.entries(RAW).map(([id, cfg]) => [id, { ...cfg, ...RUN[id] }])), OPTS)

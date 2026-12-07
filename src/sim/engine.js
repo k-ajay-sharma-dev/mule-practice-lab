@@ -528,8 +528,13 @@ class Run {
   }
 
   untilSuccessful(node, event, flow, depth, base) {
-    const retries = Math.max(0, Number(node.config?.maxRetries ?? 5))
-    const wait = Math.max(0, Number(node.config?.millisBetweenRetries ?? 60000))
+    // both settings may be a ${property} or an expression; a value that is no number counts as the default
+    const number = (setting, fallback) => {
+      const n = Number(setting === undefined || setting === '' ? fallback : this.value(setting, event, flow))
+      return Math.max(0, Number.isFinite(n) ? n : fallback)
+    }
+    const retries = number(node.config?.maxRetries, 5)
+    const wait = number(node.config?.millisBetweenRetries, 60000)
     let last
     for (let attempt = 1; attempt <= retries + 1; attempt++) {
       try {
@@ -698,7 +703,7 @@ function spread(durations, max) {
   return Math.max(...slots)
 }
 
-function mergeScenario(scenario = {}, overrides = {}) {
+export function mergeScenario(scenario = {}, overrides = {}) {
   const base = copy(scenario) ?? {}
   if (!overrides) return base
   base.properties = { ...(base.properties ?? {}), ...(overrides.properties ?? {}) }

@@ -48,6 +48,7 @@ const sftpMain = T`
     <sftp:matcher filenamePattern="*.csv" />
   </sftp:listener>
   <set-variable variableName="fileName" value="#[attributes.fileName]" />
+  <try>
   <flow-ref name="parse-stock-sub-flow" />
   <flow-ref name="publish-stock-sub-flow" />
   <set-variable variableName="outcome" value="archived" />
@@ -58,6 +59,7 @@ const sftpMain = T`
       <flow-ref name="reject-file-sub-flow" />
     </on-error-continue>
   </error-handler>
+  </try>
 </flow>
 
 <sub-flow name="parse-stock-sub-flow">
@@ -95,7 +97,7 @@ const sftpCommon = T`
 <sub-flow name="reject-file-sub-flow">
   <sftp:move config-ref="Brightline_SFTP" sourcePath="@{sftp.moveToDirectory}/#[vars.fileName]"
       targetPath="@{sftp.errorDir}" overwrite="true" />
-  <logger level="WARN" message="#['[$(correlationId)] Bad file $(vars.fileName): $(vars.outcome)']" />
+  <logger level="WARN" message="#['[$(correlationId)] Bad file $(vars.fileName): $(vars.outcome default 'the stock API did not accept it')']" />
 </sub-flow>
 
 <sub-flow name="log-outcome-sub-flow">
@@ -212,6 +214,7 @@ const ftpMain = T`
     <ftp:matcher filenamePattern="*.zip" />
   </ftp:listener>
   <set-variable variableName="zipName" value="#[attributes.fileName]" />
+  <try>
   <flow-ref name="check-zip-name-sub-flow" />
   <flow-ref name="extract-receipts-sub-flow" />
   <flow-ref name="count-receipts-sub-flow" />
@@ -221,6 +224,7 @@ const ftpMain = T`
       <flow-ref name="move-to-error-sub-flow" />
     </on-error-continue>
   </error-handler>
+  </try>
 </flow>
 
 <sub-flow name="check-zip-name-sub-flow">
@@ -391,8 +395,12 @@ const blobMain = T`
     <http:error-response statusCode="#[vars.httpStatus default 500]" />
   </http:listener>
   <flow-ref name="run-export-sub-flow" />
+  <set-variable variableName="httpStatus" value="202" />
   <ee:transform>
-    <ee:message><ee:set-payload>#[output application/json --- { status: "exported", file: vars.blobName }]</ee:set-payload></ee:message>
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ status: "exported", file: vars.blobName }]]></ee:set-payload></ee:message>
   </ee:transform>
 </flow>
 
@@ -407,7 +415,7 @@ const blobMain = T`
 
 <sub-flow name="select-changed-customers-sub-flow">
   <db:select config-ref="CRM_DB_Config" queryTimeout="@{crm.queryTimeout}" queryTimeoutUnit="SECONDS">
-    <db:sql>SELECT customer_id, name, email FROM customers WHERE changed_at >= DATEADD(day, -1, NOW())</db:sql>
+    <db:sql>SELECT customer_id, name, email FROM customers WHERE changed_at >= NOW() - INTERVAL 1 DAY</db:sql>
   </db:select>
   <choice>
     <when expression="#[isEmpty(payload)]">
@@ -476,7 +484,7 @@ const blobCommon = T`
   <on-error-continue type="APP:NO_CHANGES">
     <logger level="INFO" message="#['[$(correlationId)] ' ++ error.description ++ ', nothing uploaded']" />
   </on-error-continue>
-  <on-error-propagate type="HTTP:FORBIDDEN, HTTP:UNAUTHORIZED">
+  <on-error-propagate type="HTTP:FORBIDDEN, HTTP:UNAUTHORIZED, MULE:RETRY_EXHAUSTED" when="#[(error.description contains '(403)') or (error.description contains '(401)')]">
     <logger level="ERROR" message="#['[$(correlationId)] Key Vault refused the read: $(error.description)']" />
   </on-error-propagate>
   <on-error-propagate type="MULE:RETRY_EXHAUSTED, HTTP:CONNECTIVITY, HTTP:TIMEOUT">
@@ -610,7 +618,7 @@ const filesScans = T`
 <sub-flow name="process-scan-sub-flow">
   <os:contains key="#[vars.scan]" objectStore="Handled_Scans" target="seen" />
   <choice>
-    <when expression="#[!vars.seen]">
+    <when expression="#[!(vars.seen default false)]">
       <http:request config-ref="Files_REST" method="GET" path="/@{share.name}/@{share.scansDir}/#[vars.scan]@{secure::share.sas}" />
       <ee:transform doc:name="Counts">
         <ee:message><ee:set-payload><![CDATA[%dw 2.0
@@ -737,13 +745,19 @@ const kvMain = T`
   <flow-ref name="get-token-sub-flow" />
   <flow-ref name="read-secret-sub-flow" />
   <ee:transform>
-    <ee:message><ee:set-payload>#[output application/json --- { vault: "reachable", secret: "readable" }]</ee:set-payload></ee:message>
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ vault: "reachable", secret: "readable" }]]></ee:set-payload></ee:message>
   </ee:transform>
   <error-handler>
-    <on-error-continue type="HTTP:CONNECTIVITY, HTTP:TIMEOUT, HTTP:FORBIDDEN, HTTP:UNAUTHORIZED">
+    <on-error-continue type="HTTP:CONNECTIVITY, HTTP:TIMEOUT, HTTP:FORBIDDEN, HTTP:UNAUTHORIZED, MULE:RETRY_EXHAUSTED">
       <set-variable variableName="httpStatus" value="503" />
       <ee:transform>
-        <ee:message><ee:set-payload>#[output application/json --- { vault: "not available", reason: error.errorType.identifier }]</ee:set-payload></ee:message>
+        <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ vault: "not available", reason: error.errorType.identifier }]]></ee:set-payload></ee:message>
       </ee:transform>
     </on-error-continue>
   </error-handler>
@@ -787,13 +801,13 @@ const kvCommon = T`
 </sub-flow>
 
 <error-handler name="Global_Error_Handler">
-  <on-error-propagate type="HTTP:FORBIDDEN">
+  <on-error-propagate type="HTTP:FORBIDDEN, MULE:RETRY_EXHAUSTED" when="#[error.description contains '(403)']">
     <logger level="ERROR" message="#['[$(correlationId)] Key Vault refused the read with status 403, the version may be disabled: $(error.description)']" />
   </on-error-propagate>
-  <on-error-propagate type="HTTP:UNAUTHORIZED">
+  <on-error-propagate type="HTTP:UNAUTHORIZED, MULE:RETRY_EXHAUSTED" when="#[error.description contains '(401)']">
     <logger level="ERROR" message="#['[$(correlationId)] The app registration was refused, check the client id and the secret: $(error.description)']" />
   </on-error-propagate>
-  <on-error-propagate type="HTTP:NOT_FOUND">
+  <on-error-propagate type="HTTP:NOT_FOUND, MULE:RETRY_EXHAUSTED" when="#[error.description contains '(404)']">
     <logger level="ERROR" message="#['[$(correlationId)] The secret does not exist in the vault: $(error.description)']" />
   </on-error-propagate>
   <on-error-propagate type="MULE:RETRY_EXHAUSTED, HTTP:CONNECTIVITY, HTTP:TIMEOUT">
@@ -834,7 +848,7 @@ db:
 
 const KV = {
   brief:
-    'order-history-sync copies new orders into OrderHistory as the login svc_order_history. Security wants the password of that login in the Azure Key Vault, never in the app. Every 5 minutes the app gets a token with its app registration (client id and a secure client secret), reads the secret by name without a version, so a rotation needs no redeploy, opens the database with that password and copies the orders not copied yet. If the vault answers 403 because the current version is disabled, the app must fail loudly: log the status and let the error propagate so the error count rises,, with no fallback to an old value. The same holds for a refused app registration, a missing secret, a silent vault and a refused login. GET /health tells operations whether the vault can be read. Hosts and names are properties. Use a global file, a main file, a common file with the error handler and config.yaml.',
+    'order-history-sync copies new orders into OrderHistory as the login svc_order_history. Security wants the password of that login in the Azure Key Vault, never in the app. Every 5 minutes the app gets a token with its app registration (client id and a secure client secret), reads the secret by name without a version, so a rotation needs no redeploy, opens the database with that password and copies the orders not copied yet. If the vault answers 403 because the current version is disabled, the app must fail loudly: log the status and let the error propagate so the error count rises, with no fallback to an old value. The same holds for a refused app registration, a missing secret, a silent vault and a refused login. GET /health tells operations whether the vault can be read. Hosts and names are properties. Use a global file, a main file, a common file with the error handler and config.yaml.',
   fixedFiles: {
     'src/main/mule/global.xml': mule(['http', 'db', 'secure-properties'], kvGlobal),
     'src/main/mule/order-history-sync.xml': mule(['http', 'db', 'ee'], kvMain),
@@ -885,6 +899,7 @@ const sqlMain = T`
   </http:listener>
   <flow-ref name="validate-order-sub-flow" />
   <flow-ref name="map-order-sub-flow" />
+  <try>
   <db:insert config-ref="Orders_DB_Config" queryTimeout="@{db.queryTimeout}" queryTimeoutUnit="SECONDS">
     <db:sql>INSERT INTO dbo.orders (order_id, marketplace_ref, customer_id, status, total)
       VALUES (:orderId, :ref, :customerId, '@{orders.defaultStatus}', :total)</db:sql>
@@ -892,14 +907,18 @@ const sqlMain = T`
   </db:insert>
   <set-variable variableName="httpStatus" value="201" />
   <ee:transform>
-    <ee:message><ee:set-payload>#[output application/json --- { orderId: vars.order.orderId }]</ee:set-payload></ee:message>
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ orderId: vars.order.orderId }]]></ee:set-payload></ee:message>
   </ee:transform>
   <flow-ref name="log-order-sub-flow" />
   <error-handler>
-    <on-error-continue type="DB:QUERY_EXECUTION" when="#[error.description contains 'UNIQUE' or error.description contains 'duplicate']">
+    <on-error-continue type="DB:QUERY_EXECUTION" when="#[(error.description contains 'UNIQUE') or (error.description contains 'duplicate')]">
       <flow-ref name="find-existing-order-sub-flow" />
     </on-error-continue>
   </error-handler>
+  </try>
 </flow>
 
 <flow name="get-order-flow">
@@ -951,8 +970,8 @@ output application/java
   customerId: payload.customerId,
   total: payload.total
 }]]></ee:set-payload></ee:message>
-    <ee:variables><ee:set-variable variableName="order">#[payload]</ee:set-variable></ee:variables>
   </ee:transform>
+  <set-variable variableName="order" value="#[payload]" />
 </sub-flow>
 
 <sub-flow name="find-existing-order-sub-flow">
@@ -963,7 +982,10 @@ output application/java
   <logger level="WARN" message="#['[$(correlationId)] Duplicate order, stored as ' ++ payload[0].order_id]" />
   <set-variable variableName="httpStatus" value="409" />
   <ee:transform>
-    <ee:message><ee:set-payload>#[output application/json --- { orderId: payload[0].order_id }]</ee:set-payload></ee:message>
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ orderId: payload[0].order_id }]]></ee:set-payload></ee:message>
   </ee:transform>
 </sub-flow>
 
@@ -975,17 +997,26 @@ output application/java
   <on-error-continue type="APP:BAD_ORDER">
     <logger level="WARN" message="#['[$(correlationId)] Bad order: $(error.description)']" />
     <set-variable variableName="httpStatus" value="400" />
-    <ee:transform><ee:message><ee:set-payload>#[output application/json --- { error: error.description }]</ee:set-payload></ee:message></ee:transform>
+    <ee:transform><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ error: error.description }]]></ee:set-payload></ee:message></ee:transform>
   </on-error-continue>
   <on-error-continue type="DB:CONNECTIVITY">
     <logger level="ERROR" message="#['[$(correlationId)] The orders database is not reachable: $(error.description)']" />
     <set-variable variableName="httpStatus" value="503" />
-    <ee:transform><ee:message><ee:set-payload>#[output application/json --- { error: 'Orders database not available, retry later' }]</ee:set-payload></ee:message></ee:transform>
+    <ee:transform><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ error: 'Orders database not available, retry later' }]]></ee:set-payload></ee:message></ee:transform>
   </on-error-continue>
   <on-error-continue type="DB:QUERY_EXECUTION">
     <logger level="ERROR" message="#['[$(correlationId)] Query failed: $(error.description)']" />
     <set-variable variableName="httpStatus" value="500" />
-    <ee:transform><ee:message><ee:set-payload>#[output application/json --- { error: 'Order not stored' }]</ee:set-payload></ee:message></ee:transform>
+    <ee:transform><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ error: 'Order not stored' }]]></ee:set-payload></ee:message></ee:transform>
   </on-error-continue>
   <on-error-propagate type="ANY">
     <logger level="ERROR" message="#['[$(correlationId)] Unexpected $(error.errorType): $(error.description)']" />
@@ -1063,10 +1094,14 @@ const oraMain = T`
   </http:listener>
   <set-variable variableName="event" value="#[payload]" />
   <flow-ref name="validate-event-sub-flow" />
+  <try>
   <flow-ref name="store-event-sub-flow" />
   <set-variable variableName="httpStatus" value="201" />
   <ee:transform>
-    <ee:message><ee:set-payload>#[output application/json --- { shipmentId: vars.event.shipmentId, status: "stored" }]</ee:set-payload></ee:message>
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ shipmentId: vars.event.shipmentId, status: "stored" }]]></ee:set-payload></ee:message>
   </ee:transform>
   <flow-ref name="log-event-sub-flow" />
   <error-handler>
@@ -1074,10 +1109,14 @@ const oraMain = T`
       <logger level="WARN" message="#['[$(correlationId)] Rejected event: ' ++ write(vars.event, 'application/json') ++ ' ' ++ error.description]" />
       <set-variable variableName="httpStatus" value="422" />
       <ee:transform>
-        <ee:message><ee:set-payload>#[output application/json --- { error: "Unknown shipment" }]</ee:set-payload></ee:message>
+        <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ error: "Unknown shipment" }]]></ee:set-payload></ee:message>
       </ee:transform>
     </on-error-continue>
   </error-handler>
+  </try>
 </flow>
 
 <flow name="get-shipment-events-flow">
@@ -1114,11 +1153,11 @@ const oraCommon = T`
     <db:insert config-ref="Tracking_DB_Config" queryTimeout="@{db.queryTimeout}" queryTimeoutUnit="SECONDS">
       <db:sql>INSERT INTO BRIGHTMART.SHIPMENT_EVENTS (EVENT_ID, SHIPMENT_ID, STATUS, EVENT_AT, LOCATION)
         VALUES (SHIPMENT_EVENTS_SEQ.NEXTVAL, :shipmentId, :status, SYSTIMESTAMP, :location)</db:sql>
-      <db:input-parameters>#[vars.event]</db:input-parameters>
+      <db:input-parameters>#[{ shipmentId: vars.event.shipmentId, status: vars.event.status, location: vars.event.location default null }]</db:input-parameters>
     </db:insert>
     <db:update config-ref="Tracking_DB_Config" queryTimeout="@{db.queryTimeout}" queryTimeoutUnit="SECONDS">
       <db:sql>UPDATE BRIGHTMART.SHIPMENTS SET STATUS = :status WHERE SHIPMENT_ID = :shipmentId</db:sql>
-      <db:input-parameters>#[vars.event]</db:input-parameters>
+      <db:input-parameters>#[{ shipmentId: vars.event.shipmentId, status: vars.event.status, location: vars.event.location default null }]</db:input-parameters>
     </db:update>
   </try>
 </sub-flow>
@@ -1131,17 +1170,26 @@ const oraCommon = T`
   <on-error-continue type="APP:BAD_EVENT">
     <logger level="WARN" message="#['[$(correlationId)] Bad event: $(error.description)']" />
     <set-variable variableName="httpStatus" value="400" />
-    <ee:transform><ee:message><ee:set-payload>#[output application/json --- { error: error.description }]</ee:set-payload></ee:message></ee:transform>
+    <ee:transform><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ error: error.description }]]></ee:set-payload></ee:message></ee:transform>
   </on-error-continue>
   <on-error-continue type="DB:CONNECTIVITY">
     <logger level="ERROR" message="#['[$(correlationId)] The Oracle database is not reachable: $(error.description)']" />
     <set-variable variableName="httpStatus" value="503" />
-    <ee:transform><ee:message><ee:set-payload>#[output application/json --- { error: 'Tracking store not available, send the event again later' }]</ee:set-payload></ee:message></ee:transform>
+    <ee:transform><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ error: 'Tracking store not available, send the event again later' }]]></ee:set-payload></ee:message></ee:transform>
   </on-error-continue>
   <on-error-continue type="DB:QUERY_EXECUTION">
     <logger level="ERROR" message="#['[$(correlationId)] The transaction was rolled back: $(error.description)']" />
     <set-variable variableName="httpStatus" value="500" />
-    <ee:transform><ee:message><ee:set-payload>#[output application/json --- { error: 'Event not stored' }]</ee:set-payload></ee:message></ee:transform>
+    <ee:transform><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ error: 'Event not stored' }]]></ee:set-payload></ee:message></ee:transform>
   </on-error-continue>
   <on-error-propagate type="ANY">
     <logger level="ERROR" message="#['[$(correlationId)] Unexpected $(error.errorType): $(error.description)']" />
@@ -1200,6 +1248,270 @@ const ORA = {
     chk('Properties', 'config.yaml lists the allowed statuses PICKED_UP, IN_TRANSIT and DELIVERED under tracking.allowedStatuses', { in: 'config.yaml', has: R`allowedStatuses:.*PICKED_UP.*IN_TRANSIT.*DELIVERED` }),
   ],
 }
+
+// ---------------------------------------------------------------- Run and Debug: the backend, failure cases, requests and runs
+const post = (path, body, headers) => ({ http: { method: 'POST', path, query: {}, headers: headers ?? {}, body } })
+const get = (path, query) => ({ http: { method: 'GET', path, query: query ?? {}, headers: {}, body: undefined } })
+
+Object.assign(SQL, {
+  scenario: {
+    systems: {
+      db: {
+        vendor: 'SQL Server',
+        tables: {
+          orders: {
+            key: 'order_id',
+            columns: ['order_id', 'marketplace_ref', 'customer_id', 'status', 'total'],
+            rows: [{ order_id: 'O-1001', marketplace_ref: 'TM-50001', customer_id: 'C-101', status: 'NEW', total: 89.5 }],
+          },
+        },
+      },
+    },
+    properties: { 'db.password': 'test-only-password', 'mule.key': 'test-key' },
+  },
+  cases: [
+    { label: 'The orders database is down', patch: { systems: { db: { fault: 'CONNECTIVITY' } } } },
+    {
+      label: 'Tidemark sends the same order again',
+      patch: { systems: { db: { failWhen: [{ match: 'INSERT INTO dbo.orders', fault: 'QUERY_EXECUTION', description: "Violation of UNIQUE KEY constraint 'UQ_orders_marketplace_ref'. Cannot insert duplicate key in object 'dbo.orders'." }] } } },
+    },
+    {
+      label: 'The insert fails for another reason',
+      patch: { systems: { db: { failWhen: [{ match: 'INSERT INTO dbo.orders', fault: 'QUERY_EXECUTION', description: 'The INSERT statement conflicted with a CHECK constraint.' }] } } },
+    },
+  ],
+  requests: [
+    { label: 'New order from the marketplace', http: { method: 'POST', path: '/orders', headers: {}, body: { marketplaceRef: 'TM-50002', customerId: 'C-102', total: 42 } } },
+    { label: 'Order without a customer', http: { method: 'POST', path: '/orders', headers: {}, body: { marketplaceRef: 'TM-50003', total: 42 } } },
+    { label: 'Read order O-1001', http: { method: 'GET', path: '/orders/O-1001' } },
+    { label: 'Read an unknown order', http: { method: 'GET', path: '/orders/O-9999' } },
+    { label: 'Health check', http: { method: 'GET', path: '/health' } },
+  ],
+  runs: [
+    { label: 'A new order is stored and answered 201', trigger: post('/orders', { marketplaceRef: 'TM-50002', customerId: 'C-102', total: 42 }), expect: { status: 201, bodyHas: 'orderId', logHas: 'stored for TM-50002' } },
+    { label: 'A body without a customer gets 400', trigger: post('/orders', { marketplaceRef: 'TM-50003', total: 42 }), expect: { status: 400, bodyHas: 'required', handled: 'APP:BAD_ORDER' } },
+    { label: 'The same order again answers 409 with the stored id', case: 'Tidemark sends the same order again', trigger: post('/orders', { marketplaceRef: 'TM-50001', customerId: 'C-101', total: 89.5 }), expect: { status: 409, bodyHas: 'O-1001', logHas: 'Duplicate order' } },
+    { label: 'The database is down: 503', case: 'The orders database is down', trigger: post('/orders', { marketplaceRef: 'TM-50004', customerId: 'C-101', total: 10 }), expect: { status: 503, bodyHas: 'not available', handled: 'DB:CONNECTIVITY' } },
+    { label: 'Another insert error answers 500', case: 'The insert fails for another reason', trigger: post('/orders', { marketplaceRef: 'TM-50005', customerId: 'C-101', total: 10 }), expect: { status: 500, bodyHas: 'not stored', handled: 'DB:QUERY_EXECUTION' } },
+    { label: 'A stored order is read', trigger: get('/orders/O-1001'), expect: { status: 200, bodyHas: 'TM-50001' } },
+    { label: 'An unknown order is 404', trigger: get('/orders/O-9999'), expect: { status: 404, bodyHas: 'not found' } },
+    { label: 'The health check is UP', trigger: get('/health'), expect: { status: 200, bodyHas: 'UP' } },
+  ],
+})
+
+Object.assign(ORA, {
+  scenario: {
+    systems: {
+      db: {
+        vendor: 'Oracle',
+        tables: {
+          SHIPMENTS: { key: 'SHIPMENT_ID', columns: ['SHIPMENT_ID', 'STATUS'], rows: [{ SHIPMENT_ID: 500103, STATUS: 'CREATED' }] },
+          SHIPMENT_EVENTS: {
+            key: 'EVENT_ID',
+            columns: ['EVENT_ID', 'SHIPMENT_ID', 'STATUS', 'EVENT_AT', 'LOCATION'],
+            rows: [{ EVENT_ID: 9001, SHIPMENT_ID: 500103, STATUS: 'CREATED', EVENT_AT: '2026-11-13T08:00:00Z', LOCATION: 'Dublin hub' }],
+          },
+        },
+      },
+    },
+    properties: { 'db.password': 'test-only-password', 'mule.key': 'test-key' },
+  },
+  cases: [
+    { label: 'The Oracle database is down', patch: { systems: { db: { fault: 'CONNECTIVITY' } } } },
+    {
+      label: 'The shipment does not exist',
+      patch: { systems: { db: { failWhen: [{ match: 'INSERT INTO BRIGHTMART.SHIPMENT_EVENTS', fault: 'QUERY_EXECUTION', description: 'ORA-02291: integrity constraint (BRIGHTMART.FK_EVENT_SHIPMENT) violated - parent key not found' }] } } },
+    },
+    {
+      label: 'The shipment update fails',
+      patch: { systems: { db: { failWhen: [{ match: 'UPDATE BRIGHTMART.SHIPMENTS', fault: 'QUERY_EXECUTION', description: 'ORA-00060: deadlock detected while waiting for resource' }] } } },
+    },
+  ],
+  requests: [
+    { label: 'Picked up event', http: { method: 'POST', path: '/tracking-events', headers: {}, body: { shipmentId: 500103, status: 'PICKED_UP', location: 'Dublin hub' } } },
+    { label: 'Event with an unknown status', http: { method: 'POST', path: '/tracking-events', headers: {}, body: { shipmentId: 500103, status: 'LOST_AT_SEA' } } },
+    { label: 'Events of shipment 500103', http: { method: 'GET', path: '/shipments/500103/events' } },
+    { label: 'Events of an unknown shipment', http: { method: 'GET', path: '/shipments/777/events' } },
+  ],
+  runs: [
+    { label: 'A picked up event is stored and answered 201', trigger: post('/tracking-events', { shipmentId: 500103, status: 'PICKED_UP', location: 'Dublin hub' }), expect: { status: 201, bodyHas: 'stored', logHas: 'stored for shipment 500103' } },
+    { label: 'An unknown status gets 400', trigger: post('/tracking-events', { shipmentId: 500103, status: 'LOST_AT_SEA' }), expect: { status: 400, bodyHas: 'known status', handled: 'APP:BAD_EVENT' } },
+    { label: 'A missing shipment id gets 400', trigger: post('/tracking-events', { status: 'PICKED_UP' }), expect: { status: 400, handled: 'APP:BAD_EVENT' } },
+    { label: 'An event for a missing shipment answers 422 and logs the body', case: 'The shipment does not exist', trigger: post('/tracking-events', { shipmentId: 999999, status: 'PICKED_UP' }), expect: { status: 422, bodyHas: 'Unknown shipment', logHas: 'Rejected event[\\s\\S]*999999' } },
+    { label: 'The database is down: 503', case: 'The Oracle database is down', trigger: post('/tracking-events', { shipmentId: 500103, status: 'PICKED_UP' }), expect: { status: 503, bodyHas: 'not available', handled: 'DB:CONNECTIVITY' } },
+    { label: 'A failed update answers 500 and the log says rolled back', case: 'The shipment update fails', trigger: post('/tracking-events', { shipmentId: 500103, status: 'PICKED_UP' }), expect: { status: 500, bodyHas: 'not stored', logHas: 'rolled back' } },
+    { label: 'The events of a shipment are listed', trigger: get('/shipments/500103/events'), expect: { status: 200, bodyHas: 'Dublin hub' } },
+    { label: 'A shipment without events is 404', trigger: get('/shipments/777/events'), expect: { status: 404, bodyHas: 'No events' } },
+  ],
+})
+
+const file = (path, content) => ({ file: { path, content } })
+const tick = (flow) => ({ schedule: { flow } })
+
+const STOCK = 'sku,warehouse,available\nH-100,DUB-1,40\nH-200,DUB-1,7\n'
+const BAD_STOCK = 'sku,warehouse,available\nH-100,DUB-1,many\n'
+const NO_STOCK = 'sku,warehouse,available\n'
+const stockApi = (extra) => ({ systems: { http: [{ method: 'POST', path: '/v1/stock/bulk', ...extra }] } })
+Object.assign(SFTP, {
+  scenario: {
+    systems: {
+      http: [{ method: 'POST', path: '/v1/stock/bulk', respond: { status: 200, body: { accepted: 2 } } }],
+      files: { '/archive/stock-0900.csv': STOCK, '/archive/stock-bad.csv': BAD_STOCK, '/archive/stock-empty.csv': NO_STOCK },
+    },
+    properties: { 'mule.key': 'test-key', 'sftp.identityFile': 'test-only-key-file' },
+  },
+  cases: [
+    { label: 'The stock API answers 503', patch: stockApi({ respond: { status: 503, body: { message: 'Service unavailable' } } }) },
+    { label: 'The stock API is slow', patch: stockApi({ respond: { status: 200, body: {} }, latencyMs: 20000 }) },
+    { label: 'The stock API fails twice, then works', patch: stockApi({ responses: [{ status: 503 }, { status: 503 }, { status: 200, body: { accepted: 2 } }] }) },
+  ],
+  requests: [
+    { label: 'A good stock file arrives', trigger: file('/in/stock-0900.csv', STOCK) },
+    { label: 'A file with a word as quantity', trigger: file('/in/stock-bad.csv', BAD_STOCK) },
+    { label: 'A file with a header only', trigger: file('/in/stock-empty.csv', NO_STOCK) },
+    { label: 'The connectivity check runs', trigger: tick('connectivity-check-flow') },
+  ],
+  runs: [
+    { label: 'A good file is sent and archived', trigger: file('/in/stock-0900.csv', STOCK), expect: { logHas: 'stock-0900.csv: archived' } },
+    { label: 'A bad quantity goes to the error folder', trigger: file('/in/stock-bad.csv', BAD_STOCK), expect: { logHas: 'Bad file stock-bad.csv', handled: 'EXPRESSION' } },
+    { label: 'An empty file goes to the error folder', trigger: file('/in/stock-empty.csv', NO_STOCK), expect: { logHas: 'header and no lines', handled: 'APP:EMPTY_FILE' } },
+    { label: 'The API stays at 503: alert and error folder', case: 'The stock API answers 503', trigger: file('/in/stock-0900.csv', STOCK), expect: { logHas: 'ALERT MULE:RETRY_EXHAUSTED[\\s\\S]*Bad file stock-0900.csv', handled: 'MULE:RETRY_EXHAUSTED' } },
+    { label: 'A slow API times out and raises the alert', case: 'The stock API is slow', trigger: file('/in/stock-0900.csv', STOCK), expect: { logHas: 'HTTP:TIMEOUT[\\s\\S]*ALERT', handled: 'MULE:RETRY_EXHAUSTED' } },
+    { label: 'A retry succeeds', case: 'The stock API fails twice, then works', trigger: file('/in/stock-0900.csv', STOCK), expect: { logHas: 'attempt 2[\\s\\S]*stock-0900.csv: archived' } },
+  ],
+})
+
+const RECEIPTS = { 'receipt-1.xml': '<receipt/>', 'receipt-2.xml': '<receipt/>' }
+Object.assign(FTP, {
+  scenario: {
+    systems: { files: { '/done/store-001-20261113.zip': 'zip', '/done/store-002-20261113.zip': 'zip', '/done/sales.zip': 'zip' } },
+    properties: { 'mule.key': 'test-key', 'ftp.password': 'test-only-password' },
+  },
+  cases: [
+    { label: 'Only some stores sent a zip', patch: { properties: { 'pos.expectedStores': '40' } } },
+    { label: 'Every store sent its zip', patch: { properties: { 'pos.expectedStores': '3' } } },
+    { label: 'The rejected zip is no longer on the server', patch: { systems: { files: { '/done/sales.zip': null } } } },
+  ],
+  requests: [
+    { label: 'A store zip arrives', trigger: file('/outbox/store-001-20261113.zip', RECEIPTS) },
+    { label: 'A zip with a wrong name arrives', trigger: file('/outbox/sales.zip', RECEIPTS) },
+    { label: 'The morning check runs', trigger: tick('missing-stores-flow') },
+  ],
+  runs: [
+    { label: 'The receipts of a zip are counted', trigger: file('/outbox/store-001-20261113.zip', RECEIPTS), expect: { logHas: 'Extracted 2 receipts from store-001-20261113.zip' } },
+    { label: 'A wrong name is warned and moved to error', trigger: file('/outbox/sales.zip', RECEIPTS), expect: { logHas: 'sales.zip is rejected', handled: 'APP:BAD_ZIP_NAME' } },
+    { label: 'Missing stores are warned', case: 'Only some stores sent a zip', trigger: tick('missing-stores-flow'), expect: { logHas: 'Only 3 of 40 stores' } },
+    { label: 'All stores are in', case: 'Every store sent its zip', trigger: tick('missing-stores-flow'), expect: { logHas: 'All stores sent their zip' } },
+    { label: 'A failed move is logged', case: 'The rejected zip is no longer on the server', trigger: file('/outbox/sales.zip', RECEIPTS), expect: { logHas: 'FTP:ILLEGAL_PATH' } },
+  ],
+})
+
+const CUSTOMERS = [
+  { customer_id: 'C-101', name: 'Aoife Byrne', email: 'aoife@example.com', changed_at: '2026-11-13T08:00:00Z' },
+  { customer_id: 'C-102', name: 'Liam Walsh', email: 'liam.example.com', changed_at: '2026-11-13T09:00:00Z' },
+]
+const customerTable = (rows) => ({ customers: { key: 'customer_id', columns: ['customer_id', 'name', 'email', 'changed_at'], rows } })
+const vault = (extra) => ({ method: 'GET', path: '/secrets/{name}', ...extra })
+const goodBlob = { method: 'PUT', path: '/crm-exports/daily/{file}', respond: { status: 201 } }
+Object.assign(BLOB, {
+  scenario: {
+    systems: {
+      db: { tables: customerTable(CUSTOMERS) },
+      http: [vault({ respond: { status: 200, body: { value: 'sv=2022-11-02&sig=test-only' } } }), goodBlob, { method: 'PUT', path: '/crm-exports/daily/rejects/{file}', respond: { status: 201 } }],
+    },
+    properties: { 'mule.key': 'test-key', 'crm.password': 'test-only-password' },
+  },
+  cases: [
+    { label: 'The Key Vault refuses with 403', patch: { systems: { http: [vault({ respond: { status: 403, body: { message: 'Forbidden' } } })] } } },
+    { label: 'The CRM database is down', patch: { systems: { db: { fault: 'CONNECTIVITY' } } } },
+    { label: 'No customer changed', patch: { systems: { db: { tables: customerTable([]) } } } },
+    { label: 'Blob Storage answers 503', patch: { systems: { http: [{ ...goodBlob, respond: { status: 503 } }] } } },
+  ],
+  requests: [
+    { label: 'Run the export by hand', http: { method: 'POST', path: '/exports/run' } },
+    { label: 'The nightly export runs', trigger: tick('customer-export-flow') },
+  ],
+  runs: [
+    { label: 'A run by hand exports and rejects one row', trigger: post('/exports/run'), expect: { status: 202, bodyHas: 'exported', logHas: 'rejected 1 rows' } },
+    { label: 'The nightly run exports', trigger: tick('customer-export-flow'), expect: { logHas: 'Exported to daily/customers-' } },
+    { label: 'A refused vault fails the run', case: 'The Key Vault refuses with 403', trigger: post('/exports/run'), expect: { status: 500, logHas: 'Key Vault refused', handled: 'MULE:RETRY_EXHAUSTED' } },
+    { label: 'A database that is down fails the run', case: 'The CRM database is down', trigger: post('/exports/run'), expect: { status: 500, logHas: 'CRM database is down', handled: 'DB:CONNECTIVITY' } },
+    { label: 'No changes means no upload', case: 'No customer changed', trigger: tick('customer-export-flow'), expect: { logHas: 'nothing uploaded', handled: 'APP:NO_CHANGES' } },
+    { label: 'A failed upload fails the run', case: 'Blob Storage answers 503', trigger: post('/exports/run'), expect: { status: 500, logHas: 'Blob upload failed', handled: 'HTTP:SERVICE_UNAVAILABLE' } },
+  ],
+})
+
+const listing = { method: 'GET', path: '/scanners/scans', respond: { status: 200, body: { EnumerationResults: { Entries: { File: { Name: 'SCAN-0001.csv' } } } } } }
+const scan = (body) => ({ method: 'GET', path: '/scanners/scans/{file}', respond: { status: 200, body } })
+Object.assign(FILES, {
+  scenario: {
+    systems: {
+      http: [
+        listing,
+        scan('bin,sku,counted\nA-01-03,H-100,12\nA-02-11,H-200,3\n'),
+        { method: 'PUT', path: '/scanners/picks/picks.csv', respond: { status: 201 } },
+        { method: 'PUT', path: '/scanners/errors/{file}', respond: { status: 201 } },
+      ],
+    },
+    properties: { 'mule.key': 'test-key', 'secure::share.sas': '?sv=2022-11-02&sig=test-only' },
+  },
+  cases: [
+    { label: 'A scan file does not parse', patch: { systems: { http: [scan('bin,sku,counted\nA-01-03,H-100,twelve\n')] } } },
+    { label: 'The share is not reachable', patch: { systems: { http: [{ ...listing, respond: { fault: 'CONNECTIVITY' } }] } } },
+    { label: 'The SAS has expired (403)', patch: { systems: { http: [{ ...listing, respond: { status: 403 } }] } } },
+    { label: 'The scans directory is missing (404)', patch: { systems: { http: [{ ...listing, respond: { status: 404 } }] } } },
+  ],
+  requests: [
+    { label: 'Look for new scan files', trigger: tick('scans-flow') },
+    { label: 'Write the pick list', trigger: tick('picks-flow') },
+  ],
+  runs: [
+    { label: 'A new scan file is booked', trigger: tick('scans-flow'), expect: { logHas: 'Booked 2 bin counts from SCAN-0001.csv' } },
+    { label: 'The pick list is written', trigger: tick('picks-flow'), expect: { logHas: 'Pick list written' } },
+    { label: 'A bad scan file is warned and kept in errors', case: 'A scan file does not parse', trigger: tick('scans-flow'), expect: { logHas: 'SCAN-0001.csv does not parse', handled: 'EXPRESSION' } },
+    { label: 'An unreachable share is warned', case: 'The share is not reachable', trigger: tick('scans-flow'), expect: { logHas: 'not reachable', handled: 'HTTP:CONNECTIVITY' } },
+    { label: 'An expired SAS raises the alert', case: 'The SAS has expired (403)', trigger: tick('scans-flow'), expect: { logHas: 'SAS is expired[\\s\\S]*ALERT', handled: 'HTTP:FORBIDDEN' } },
+    { label: 'A missing directory is warned', case: 'The scans directory is missing (404)', trigger: tick('scans-flow'), expect: { logHas: 'does not exist', handled: 'HTTP:NOT_FOUND' } },
+  ],
+})
+
+const token = { method: 'POST', path: '/{tenant}/oauth2/v2.0/token', respond: { status: 200, body: { access_token: 'test-token' } } }
+Object.assign(KV, {
+  scenario: {
+    systems: {
+      http: [token, vault({ respond: { status: 200, body: { value: 'test-only-password' } } })],
+      db: {
+        vendor: 'SQL Server',
+        tables: {
+          orders: { key: 'order_id', columns: ['order_id', 'customer_id', 'total', 'copied'], rows: [{ order_id: 'O-1001', customer_id: 'C-101', total: 89.5, copied: 0 }, { order_id: 'O-1002', customer_id: 'C-102', total: 42, copied: 0 }] },
+          order_history: { key: 'order_id', columns: ['order_id', 'customer_id', 'total'], rows: [] },
+        },
+      },
+    },
+    properties: { 'mule.key': 'test-key', 'secure::kv.client.secret': 'test-only-secret' },
+  },
+  cases: [
+    { label: 'The secret version is disabled (403)', patch: { systems: { http: [vault({ respond: { status: 403 } })] } } },
+    { label: 'The app registration is refused (401)', patch: { systems: { http: [{ ...token, respond: { status: 401 } }] } } },
+    { label: 'The secret does not exist (404)', patch: { systems: { http: [vault({ respond: { status: 404 } })] } } },
+    { label: 'The vault is slow', patch: { systems: { http: [vault({ respond: { status: 200, body: {} }, latencyMs: 15000 })] } } },
+    { label: 'The database refuses the login', patch: { systems: { db: { fault: 'CONNECTIVITY' } } } },
+  ],
+  requests: [
+    { label: 'Is the vault readable?', http: { method: 'GET', path: '/health' } },
+    { label: 'The sync runs', trigger: tick('history-sync-flow') },
+  ],
+  runs: [
+    { label: 'New orders are copied', trigger: tick('history-sync-flow'), expect: { logHas: 'Copied 2 orders' } },
+    { label: 'The health check reads the secret', trigger: get('/health'), expect: { status: 200, bodyHas: 'readable' } },
+    { label: 'A disabled version is logged with 403', case: 'The secret version is disabled (403)', trigger: tick('history-sync-flow'), expect: { logHas: 'refused the read with status 403', handled: 'MULE:RETRY_EXHAUSTED' } },
+    { label: 'Health says 503 when the vault refuses', case: 'The secret version is disabled (403)', trigger: get('/health'), expect: { status: 503, bodyHas: 'not available' } },
+    { label: 'A refused app registration is logged', case: 'The app registration is refused (401)', trigger: tick('history-sync-flow'), expect: { logHas: 'app registration was refused', handled: 'HTTP:UNAUTHORIZED' } },
+    { label: 'A missing secret is logged', case: 'The secret does not exist (404)', trigger: tick('history-sync-flow'), expect: { logHas: 'secret does not exist', handled: 'MULE:RETRY_EXHAUSTED' } },
+    { label: 'A silent vault is retried and logged', case: 'The vault is slow', trigger: tick('history-sync-flow'), expect: { logHas: 'vault does not answer', handled: 'MULE:RETRY_EXHAUSTED' } },
+    { label: 'A refused login is logged', case: 'The database refuses the login', trigger: tick('history-sync-flow'), expect: { logHas: 'svc_order_history was refused', handled: 'DB:CONNECTIVITY' } },
+  ],
+})
 
 export const PROJECT = {
   'p-setup-sftp': SFTP,

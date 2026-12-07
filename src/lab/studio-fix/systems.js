@@ -23,9 +23,9 @@ output application/java
 
 const LIMITS_FIXED = `<flow name="nightly-customer-sync">
   <scheduler><scheduling-strategy><cron expression="0 0 1 * * ?" timeZone="UTC"/></scheduling-strategy></scheduler>
-  <http:request config-ref="Salesforce_REST" method="GET" path="/services/data/v61.0/limits" target="limits"/>
+  <http:request config-ref="Salesforce_REST" method="GET" path="/services/data/v61.0/limits"/>
   <choice>
-    <when expression="#[vars.limits.DailyApiRequests.Remaining &lt; 20000]">
+    <when expression="#[payload.DailyApiRequests.Remaining &lt; 20000]">
       <raise-error type="APP:LIMITS_LOW" description="Not enough API requests left for the run"/>
     </when>
   </choice>
@@ -80,10 +80,11 @@ payload map (c) -> {
 }]]></ee:set-payload></ee:message>
   </ee:transform>
   <salesforce:upsert config-ref="Salesforce_Config" type="Account" externalIdFieldName="Brightmart_Customer_Id__c"/>
+  <logger level="INFO" message="#['Upserted ' ++ sizeOf(payload.items) ++ ' Accounts']"/>
 </flow>`
 
 const CDC_BROKEN = `<flow name="account-change-listener">
-  <salesforce:subscribe-channel-listener config-ref="Salesforce_Config" streamingChannel="/data/AccountChangeEvent" replayOption="FROM_REPLAY_ID" replayId="5271043"/>
+  <salesforce:replay-channel-listener config-ref="Salesforce_Config" streamingChannel="/data/AccountChangeEvent" replayOption="FROM_REPLAY_ID" replayId="5271043"/>
   <logger level="INFO" message="#['Change of ' ++ payload.ChangeEventHeader.recordIds[0]]"/>
   <choice>
     <when expression="#[payload.Loyalty_Tier__c != null]">
@@ -97,7 +98,7 @@ const CDC_BROKEN = `<flow name="account-change-listener">
 </flow>`
 
 const CDC_FIXED = `<flow name="account-change-listener">
-  <salesforce:subscribe-channel-listener config-ref="Salesforce_Config" streamingChannel="/data/AccountChangeEvent" replayOption="ALL"/>
+  <salesforce:replay-channel-listener config-ref="Salesforce_Config" streamingChannel="/data/AccountChangeEvent" replayOption="ALL"/>
   <idempotent-message-validator idExpression="#[payload.ChangeEventHeader.recordIds[0] ++ '-' ++ payload.ChangeEventHeader.commitTimestamp]" objectStore="Change_Event_Store"/>
   <logger level="INFO" message="#['Change of ' ++ payload.ChangeEventHeader.recordIds[0]]"/>
   <choice>
@@ -166,10 +167,10 @@ output application/java
 ---
 { ORDER_HEADER_IN: { DOC_TYPE: "TA", SALES_ORG: "1000" }, ORDER_PARTNERS: [{ PARTN_ROLE: "AG", PARTN_NUMB: payload.customer }], ORDER_ITEMS_IN: payload.items map (i) -> { MATERIAL: i.material, TARGET_QTY: i.qty } }]]></ee:set-payload></ee:message>
   </ee:transform>
-  <sap:execute-bapi config-ref="SAP_Config" key="BAPI_SALESORDER_CREATEFROMDAT2"/>
+  <sap:synchronous-remote-function-call config-ref="SAP_Config" key="BAPI_SALESORDER_CREATEFROMDAT2"/>
   <set-variable variableName="salesDocument" value="#[payload.SALESDOCUMENT]"/>
   <logger level="INFO" message="#[payload.RETURN]"/>
-  <sap:execute-bapi config-ref="SAP_Config" key="BAPI_TRANSACTION_COMMIT"/>
+  <sap:synchronous-remote-function-call config-ref="SAP_Config" key="BAPI_TRANSACTION_COMMIT"/>
   <set-variable variableName="httpStatus" value="201"/>
   <set-payload value="#[output application/json --- { orderNumber: vars.salesDocument }]"/>
 </flow>`
@@ -183,16 +184,16 @@ output application/java
 { ORDER_HEADER_IN: { DOC_TYPE: "TA", SALES_ORG: "1000" }, ORDER_PARTNERS: [{ PARTN_ROLE: "AG", PARTN_NUMB: payload.customer }], ORDER_ITEMS_IN: payload.items map (i) -> { MATERIAL: i.material, TARGET_QTY: i.qty } }]]></ee:set-payload></ee:message>
   </ee:transform>
   <try transactionalAction="ALWAYS_BEGIN">
-    <sap:execute-bapi config-ref="SAP_Config" key="BAPI_SALESORDER_CREATEFROMDAT2"/>
+    <sap:synchronous-remote-function-call config-ref="SAP_Config" key="BAPI_SALESORDER_CREATEFROMDAT2"/>
     <set-variable variableName="salesDocument" value="#[payload.SALESDOCUMENT]"/>
     <choice>
-      <when expression="#[payload.RETURN.TYPE contains 'E' or payload.RETURN.TYPE contains 'A']">
-        <sap:execute-bapi config-ref="SAP_Config" key="BAPI_TRANSACTION_ROLLBACK"/>
+      <when expression="#[(payload.RETURN.TYPE contains 'E') or (payload.RETURN.TYPE contains 'A')]">
+        <sap:synchronous-remote-function-call config-ref="SAP_Config" key="BAPI_TRANSACTION_ROLLBACK" target="rollbackResult"/>
         <set-variable variableName="httpStatus" value="422"/>
         <set-payload value="#[output application/json --- { error: payload.RETURN.MESSAGE }]"/>
       </when>
       <otherwise>
-        <sap:execute-bapi config-ref="SAP_Config" key="BAPI_TRANSACTION_COMMIT"/>
+        <sap:synchronous-remote-function-call config-ref="SAP_Config" key="BAPI_TRANSACTION_COMMIT"/>
         <set-variable variableName="httpStatus" value="201"/>
         <set-payload value="#[output application/json --- { orderNumber: vars.salesDocument }]"/>
       </otherwise>
@@ -233,8 +234,8 @@ payload orderBy ($.accountId) map (c) -> { Brightmart_Contact_Id__c: c.id, Accou
 
 <flow name="contact-retry-failed-rows">
   <scheduler><scheduling-strategy><fixed-frequency frequency="20" timeUnit="MINUTES"/></scheduling-strategy></scheduler>
-  <os:retrieve key="lastJobId" target="jobId"/>
-  <salesforce:get-job-failed-results-bulk-api-v2 config-ref="Salesforce_Config" jobId="#[vars.jobId]"/>
+  <os:retrieve key="lastJobId"/>
+  <salesforce:retrieve-job-failed-results-bulk-v2 config-ref="Salesforce_Config" jobId="#[payload]"/>
   <choice>
     <when expression="#[sizeOf(payload) > 0]"><flow-ref name="upsert-contacts-job"/></when>
   </choice>
@@ -249,7 +250,7 @@ payload orderBy ($.accountId) map (c) -> { Brightmart_Contact_Id__c: c.id, Accou
 </sub-flow>`
 
 const PE_BROKEN = `<flow name="order-placed-listener">
-  <salesforce:subscribe-channel-listener config-ref="Salesforce_Config" streamingChannel="/event/Order_Placed__e" replayOption="ONLY_NEW"/>
+  <salesforce:replay-channel-listener config-ref="Salesforce_Config" streamingChannel="/event/Order_Placed__e" replayOption="ONLY_NEW"/>
   <set-variable variableName="orderId" value="#[payload.Brightmart_Order_Id__c]"/>
   <set-variable variableName="lines" value="#[payload.Lines__c]"/>
   <http:request config-ref="WMS_Config" method="POST" path="/pick-requests">
@@ -259,7 +260,7 @@ const PE_BROKEN = `<flow name="order-placed-listener">
 </flow>`
 
 const PE_FIXED = `<flow name="order-placed-listener">
-  <salesforce:subscribe-channel-listener config-ref="Salesforce_Config" streamingChannel="/event/Order_Placed__e" replayOption="ALL"/>
+  <salesforce:replay-channel-listener config-ref="Salesforce_Config" streamingChannel="/event/Order_Placed__e" replayOption="ALL"/>
   <set-variable variableName="orderId" value="#[payload.Brightmart_Order_Id__c]"/>
   <set-variable variableName="lines" value="#[payload.Lines__c]"/>
   <idempotent-message-validator idExpression="#[vars.orderId]" objectStore="Pick_Order_Store"/>
@@ -296,7 +297,7 @@ output application/java
 payload.records map (r) -> { id: r.Id, name: r.Name, customerId: r.Brightmart_Customer_Id__c }]]></ee:set-payload></ee:message>
   </ee:transform>
   <db:bulk-insert config-ref="Hub_DB_Config">
-    <db:sql>MERGE INTO hub_customer (id, name, customer_id) VALUES (:id, :name, :customerId)</db:sql>
+    <db:sql>INSERT INTO hub_customer (id, name, customer_id) VALUES (:id, :name, :customerId) ON DUPLICATE KEY UPDATE name = VALUES(name)</db:sql>
   </db:bulk-insert>
   <set-variable variableName="lastRun" value="#[now()]"/>
 </flow>`
@@ -315,7 +316,7 @@ output application/java
 payload map (r) -> { id: r.Id, name: r.Name, customerId: r.Brightmart_Customer_Id__c }]]></ee:set-payload></ee:message>
   </ee:transform>
   <db:bulk-insert config-ref="Hub_DB_Config">
-    <db:sql>MERGE INTO hub_customer (id, name, customer_id) VALUES (:id, :name, :customerId)</db:sql>
+    <db:sql>INSERT INTO hub_customer (id, name, customer_id) VALUES (:id, :name, :customerId) ON DUPLICATE KEY UPDATE name = VALUES(name)</db:sql>
   </db:bulk-insert>
   <set-variable variableName="lastRun" value="#[now()]"/>
 </flow>`
@@ -343,6 +344,7 @@ const COMPOSITE_FIXED = `<flow name="webshop-order-sync">
   <ee:transform doc:name="Orders to composite requests">
     <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/java
+import divideBy from dw::core::Arrays
 ---
 payload divideBy 8 map (chunk) -> {
   allOrNone: true,
@@ -357,6 +359,7 @@ payload divideBy 8 map (chunk) -> {
     <http:request config-ref="Salesforce_REST" method="POST" path="/services/data/v61.0/composite">
       <http:body>#[payload]</http:body>
     </http:request>
+    <logger level="INFO" message="Composite request sent"/>
   </foreach>
 </flow>`
 
@@ -404,10 +407,16 @@ const VITALS_BROKEN = `<flow name="vitals-sync-flow">
     <http:request config-ref="Epic_FHIR" method="GET" path="/Observation">
       <http:query-params>#[{ 'patient.identifier': vars.mrn, category: 'vital-signs', _count: 10 }]</http:query-params>
     </http:request>
-    <db:bulk-insert config-ref="Care_DB_Config">
-      <db:sql>MERGE INTO vital_sign (obs_id, mrn, code, value) VALUES (:id, :mrn, :code, :value)</db:sql>
+    <ee:transform doc:name="Entries to rows">
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+(payload.entry default []) map (e) -> { id: e.resource.id, mrn: vars.mrn, code: e.resource.code.text, reading: e.resource.valueQuantity.value }]]></ee:set-payload></ee:message>
+  </ee:transform>
+  <db:bulk-insert config-ref="Care_DB_Config">
+      <db:sql>INSERT INTO vital_sign (obs_id, mrn, code, reading) VALUES (:id, :mrn, :code, :reading) ON DUPLICATE KEY UPDATE reading = VALUES(reading)</db:sql>
     </db:bulk-insert>
-    <logger level="INFO" message="#[sizeOf(payload.entry) ++ ' vital signs stored for ' ++ vars.mrn]"/>
+    <logger level="INFO" message="#[sizeOf(payload) ++ ' vital signs stored for ' ++ vars.mrn]"/>
   </foreach>
 </flow>`
 
@@ -425,9 +434,16 @@ const VITALS_FIXED = `<flow name="vitals-sync-flow">
     <http:request config-ref="Epic_FHIR" method="GET" url="#[vars.pageUrl]"/>
   </until-successful>
   <set-variable variableName="nextUrl" value="#[(payload.link filter ($.relation == 'next'))[0].url]"/>
+  <ee:transform doc:name="Entries to rows">
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+(payload.entry default []) map (e) -> { id: e.resource.id, mrn: vars.mrn, code: e.resource.code.text, reading: e.resource.valueQuantity.value }]]></ee:set-payload></ee:message>
+  </ee:transform>
   <db:bulk-insert config-ref="Care_DB_Config">
-    <db:sql>MERGE INTO vital_sign (obs_id, mrn, code, value) VALUES (:id, :mrn, :code, :value)</db:sql>
+    <db:sql>INSERT INTO vital_sign (obs_id, mrn, code, reading) VALUES (:id, :mrn, :code, :reading) ON DUPLICATE KEY UPDATE reading = VALUES(reading)</db:sql>
   </db:bulk-insert>
+  <logger level="INFO" message="#[sizeOf(payload) ++ ' vital signs stored for ' ++ vars.mrn]"/>
   <choice>
     <when expression="#[vars.nextUrl != null]">
       <set-variable variableName="pageUrl" value="#[vars.nextUrl]"/>
@@ -538,7 +554,9 @@ output application/java
 { event: payload.MSH.'MSH.9', visit: payload.PV1.'PV1.19', discharge: payload.PV1.'PV1.45', admit: payload.PV1.'PV1.44' }]]></ee:set-payload></ee:message>
     </ee:transform>
     <mllp:send config-ref="LIS_MLLP_Config"/>
+    <logger level="INFO" message="#['Sent to the LIS: ' ++ vars.controlId ++ ' ' ++ payload.event]"/>
   </async>
+  <logger level="INFO" message="#['ACK to Epic: ' ++ vars.controlId]"/>
   <ee:transform doc:name="ACK AA">
     <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/java
@@ -557,6 +575,8 @@ output application/java
 { event: payload.MSH.'MSH.9', visit: payload.PV1.'PV1.19', discharge: payload.PV1.'PV1.45', admit: payload.PV1.'PV1.44' }]]></ee:set-payload></ee:message>
   </ee:transform>
   <mllp:send config-ref="LIS_MLLP_Config"/>
+  <logger level="INFO" message="#['Sent to the LIS: ' ++ vars.controlId ++ ' ' ++ payload.event]"/>
+  <logger level="INFO" message="#['ACK to Epic: ' ++ vars.controlId]"/>
   <ee:transform doc:name="ACK AA">
     <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/java
@@ -615,10 +635,26 @@ const ERRORS = `<error-handler name="global-error-handler">
 <sub-flow name="report-error">
   <logger level="ERROR" category="brightmart.mule" message="#[correlationId ++ ' ' ++ error.errorType.identifier ++ ': ' ++ error.description]"/>
 </sub-flow>`
+// HL7 arrives over MLLP, which the Test Client cannot send: this flow hands a message to the same logic. POST sends the
+// message of the request, GET sends the one saved in replay/adt.json.
+const REPLAY = (flow) => `<http:listener-config name="Replay_Listener_config">
+  <http:listener-connection host="127.0.0.1" port="\${http.port}"/>
+</http:listener-config>
+
+<flow name="replay-adt-flow">
+  <http:listener config-ref="Replay_Listener_config" path="/replay/adt"/>
+  <choice>
+    <when expression="#[attributes.method == 'GET']">
+      <file:read path="replay/adt.json" outputMimeType="application/json"/>
+    </when>
+  </choice>
+  <flow-ref name="${flow}"/>
+</flow>`
 const wire = (xml) => xml.replace(/(<flow [^>]*>\n[^\n]*\n)/, '$1  <flow-ref name="log-with-correlation-id"/>\n')
 
 // the files of the project around the flow; `store` is an object store that the fix adds to the global file
 function project(uses, broken, fixed, store) {
+  const mllp = broken.match(/<flow name="([^"]+)"[^>]*>\s*<mllp:listener/)?.[1]
   const list = uses.map((u) => CFG[u])
   const global = (extra) => MULE(['<configuration-properties file="config.yaml"/>', '<configuration defaultErrorHandler-ref="global-error-handler"/>', ...list.map((c) => c.x), ...(extra ? [extra] : [])].map((s) => `  ${s}`).join('\n\n'))
   const yaml = ['http:\n  port: "8081"', ...list.map((c) => c.y).filter(Boolean)].join('\n') + '\n'
@@ -629,6 +665,7 @@ function project(uses, broken, fixed, store) {
       'src/main/mule/common.xml': MULE(COMMON),
       'src/main/mule/error-handling.xml': MULE(ERRORS),
       'src/main/resources/config.yaml': yaml,
+      ...(mllp && { 'src/main/mule/replay.xml': MULE(REPLAY(mllp)) }),
     },
     fixed: wire(fixed),
     ...(store && { fixedFiles: { 'src/main/mule/global.xml': global(store) } }),
@@ -660,9 +697,221 @@ const EXTRA = {
 const finish = (raw) => {
   for (const [id, e] of Object.entries(raw)) {
     e.brief += LAYOUT
+    if (e.files['src/main/mule/replay.xml']) e.brief += ' The file replay.xml lets you try an HL7 message from the Test Client: GET /replay/adt sends the saved message, POST /replay/adt sends yours.'
+    Object.assign(e, RUNS[id])
     e.checks = [...e.checks, ...(EXTRA[id] ?? []), ...STRUCT]
   }
   return raw
+}
+
+// The backend of each lab for Run and Debug: scenario, failure cases, requests for the Test Client and the runs of the check.
+const tick = (flow) => ({ schedule: { flow } })
+const every = (flow, label) => ({ label, trigger: tick(flow) })
+const heard = (source, payload) => ({ source, payload })
+const down = (method, path, status = 503) => ({ systems: { http: [{ method, path, respond: { status, body: { message: 'Not available' } } }] } })
+const calls = (map) => ({ systems: { calls: map } })
+const fail = (type, description) => ({ fault: { type, description } })
+const get = (path, body) => ({ method: 'GET', path, respond: { status: 200, body } })
+const post = (path, body) => ({ http: { method: 'POST', path, body } })
+
+const CUSTOMERS_CSV = 'id,name,country\nC-1001,Brightmart Larkspur,US\nC-1002,Brightmart Fenwick,GB\n'
+const change = (tier) => ({ ChangeEventHeader: { recordIds: ['001RS0000000101'], commitTimestamp: 1786000000000, changeType: 'UPDATE' }, Loyalty_Tier__c: tier, Email__c: 'ana.ruiz@example.com' })
+const placed = (id) => ({ Brightmart_Order_Id__c: id, Lines__c: 'SKU-2001 x 2' })
+const audit = (status) => ({ IDOC: { EDI_DC40: { MESTYP: 'ALEAUD' }, E1STATE: [{ DOCNUM: '0000000000123456', STATUS: status }] } })
+const webOrder = { items: [{ sku: 'SKU-2001', qty: 2 }] }
+const salesOrder = { customer: '100234', items: [{ material: 'MAT-2001', qty: 5 }] }
+const accounts = [{ Id: '001A', Name: 'Brightmart Larkspur', Brightmart_Customer_Id__c: 'C-1001' }, { Id: '001B', Name: 'Brightmart Fenwick', Brightmart_Customer_Id__c: 'C-1002' }]
+const contact = (id, accountId, firstName) => ({ id, accountId, firstName, lastName: 'Ruiz', email: `${firstName.toLowerCase()}@example.com` })
+const page = (id, value, next) => ({ status: 200, body: { resourceType: 'Bundle', link: next ? [{ relation: 'next', url: next }] : [], entry: [{ resource: { id, code: { text: 'Heart rate' }, valueQuantity: { value } } }] } })
+const ids = (mrn, other) => [{ 'CX.1': other, 'CX.4': 'EPI', 'CX.5': 'PI' }, { 'CX.1': mrn, 'CX.4': 'BVH', 'CX.5': 'MR' }]
+const adt = (event, controlId, extra = {}) => ({
+  MSH: { 'MSH.9': event, 'MSH.10': controlId },
+  PID: { 'PID.3': ids('BVH100234', 'E900871'), 'PID.5': 'RUIZ^ANA' },
+  PV1: { 'PV1.19': 'V5001', 'PV1.44': '202611130800', 'PV1.45': event === 'A03' ? '202611131000' : '' },
+  ...extra,
+})
+const merge = adt('A40', 'MSG0002', { MRG: { 'MRG.1': ids('BVH100111', 'E900222') } })
+const saved = (message) => ({ systems: { files: { 'replay/adt.json': JSON.stringify(message) } } })
+const replayGet = { http: { method: 'GET', path: '/replay/adt' } }
+const replaySaved = { label: 'Replay the saved message', ...replayGet }
+
+const RUNS = {
+  'p-sf-api-limits': {
+    scenario: { systems: { files: { 'customers/customers.csv': CUSTOMERS_CSV }, http: [get('/services/data/v61.0/limits', { DailyApiRequests: { Max: 100000, Remaining: 81000 } })] } },
+    cases: [{ label: 'Only 5,000 API requests are left', patch: { systems: { http: [get('/services/data/v61.0/limits', { DailyApiRequests: { Max: 100000, Remaining: 5000 } })] } } }],
+    requests: [every('nightly-customer-sync', 'Run the nightly sync'), every('nightly-customer-sync', 'Run it again')],
+    runs: [
+      { label: 'The job is closed', trigger: tick('nightly-customer-sync'), expect: { logHas: 'Nightly sync job closed' } },
+      { label: 'A low allowance stops the run', case: 'Only 5,000 API requests are left', trigger: tick('nightly-customer-sync'), expect: { logHas: 'LIMITS_LOW' } },
+    ],
+  },
+  'p-sf-upsert-extid': {
+    scenario: { systems: { http: [get('/customers/changed', [{ id: 'C-1001', name: 'Brightmart Larkspur Central', countryCode: 'US' }, { id: 'C-1002', name: 'Brightmart Larkspur North', countryCode: 'US' }])] } },
+    cases: [
+      { label: 'The customer master answers 503', patch: down('GET', '/customers/changed') },
+      { label: 'Salesforce does not answer', patch: calls({ 'sf-upsert': fail('SALESFORCE:CONNECTIVITY', 'Salesforce does not answer.') }) },
+    ],
+    requests: [every('account-master-sync', 'Send the changed customers'), every('account-master-sync', 'Send them again')],
+    runs: [
+      { label: 'The changed customers are upserted', trigger: tick('account-master-sync'), expect: { logHas: 'Upserted 2 Accounts' } },
+      { label: 'Master down', case: 'The customer master answers 503', trigger: tick('account-master-sync'), expect: { logHas: 'SERVICE_UNAVAILABLE' } },
+      { label: 'Salesforce down', case: 'Salesforce does not answer', trigger: tick('account-master-sync'), expect: { logHas: 'CONNECTIVITY' } },
+    ],
+  },
+  'p-sf-cdc': {
+    scenario: { systems: { db: { tables: { loyalty_member: { key: 'account_id', rows: [{ account_id: '001RS0000000101', tier: 'Silver' }] } } } } },
+    cases: [{ label: 'The same change was already processed', patch: { systems: { objectStore: { Change_Event_Store: { '001RS0000000101-1786000000000': true } } } } }],
+    requests: [{ label: 'A tier change to Gold', trigger: heard('sf-replay-channel', change('Gold')) }, { label: 'A change without a tier', trigger: heard('sf-replay-channel', change(null)) }],
+    runs: [
+      { label: 'A new change is processed', trigger: heard('sf-replay-channel', change('Gold')), expect: { logHas: 'Change of 001RS0000000101' } },
+      { label: 'A replayed copy is skipped', case: 'The same change was already processed', trigger: heard('sf-replay-channel', change('Gold')), expect: { handled: 'DUPLICATE_MESSAGE', logHas: 'already processed' } },
+    ],
+  },
+  'p-sap-idoc-stuck': {
+    scenario: { systems: {} },
+    cases: [{ label: 'SAP does not answer', patch: calls({ 'sap-send-idoc': fail('SAP:CONNECTIVITY', 'The SAP application server does not answer.') }) }],
+    requests: [
+      { label: 'Place a web order', ...post('/orders', webOrder) },
+      { label: 'SAP reports status 51', trigger: heard('sap-document-listener', audit('51')) },
+      { label: 'SAP reports status 53', trigger: heard('sap-document-listener', audit('53')) },
+    ],
+    runs: [
+      { label: 'The order is sent', trigger: post('/orders', webOrder), expect: { status: 200, bodyHas: 'accepted' } },
+      { label: 'A failed posting is reported', trigger: heard('sap-document-listener', audit('51')), expect: { logHas: 'not posted, status 51' } },
+      { label: 'SAP down', case: 'SAP does not answer', trigger: post('/orders', webOrder), expect: { status: 500, logHas: 'CONNECTIVITY' } },
+    ],
+  },
+  'p-sap-bapi-commit': {
+    scenario: { systems: { calls: { 'sap-sync-rfc': { payload: { SALESDOCUMENT: '0000012345', RETURN: [{ TYPE: 'S', MESSAGE: 'Standard order saved' }] } } } } },
+    cases: [{ label: 'The material is locked', patch: calls({ 'sap-sync-rfc': { payload: { SALESDOCUMENT: '', RETURN: [{ TYPE: 'E', MESSAGE: 'Material MAT-2001 is locked' }] } } }) }],
+    requests: [{ label: 'Create a sales order', ...post('/sales-orders', salesOrder) }, { label: 'Order one piece', ...post('/sales-orders', { customer: '100234', items: [{ material: 'MAT-2001', qty: 1 }] }) }],
+    runs: [
+      { label: 'A clean order', trigger: post('/sales-orders', salesOrder), expect: { status: 201, bodyHas: '0000012345' } },
+      { label: 'A locked material', case: 'The material is locked', trigger: post('/sales-orders', salesOrder), expect: { status: 422, bodyHas: 'locked' } },
+    ],
+  },
+  'p-sf-lock-row': {
+    scenario: {
+      systems: {
+        http: [get('/contacts/larkspur', [contact('CT-1', '001B', 'Ana'), contact('CT-2', '001A', 'Ben'), contact('CT-3', '001B', 'Mei')])],
+        objectStore: { _default: { lastJobId: '750RS0000000001' } },
+        calls: { 'sf-create-job-v2': { payload: { id: '750RS0000000002', state: 'Open' } }, 'sf-retrieve-failed-v2': { payload: [{ Brightmart_Contact_Id__c: 'CT-3', sf__Error: 'UNABLE_TO_LOCK_ROW' }] } },
+      },
+    },
+    cases: [{ label: 'The staff directory answers 503', patch: down('GET', '/contacts/larkspur') }],
+    requests: [every('contact-bulk-load', 'Load the Larkspur contacts'), every('contact-retry-failed-rows', 'Load the failed rows again')],
+    runs: [
+      { label: 'The contacts reach the job', trigger: tick('contact-bulk-load'), expect: { logHas: 'Contact job closed' } },
+      { label: 'Failed rows are loaded again', trigger: tick('contact-retry-failed-rows'), expect: { logHas: 'Contact job closed' } },
+      { label: 'Directory down', case: 'The staff directory answers 503', trigger: tick('contact-bulk-load'), expect: { logHas: 'SERVICE_UNAVAILABLE' } },
+    ],
+  },
+  'p-sf-platform-events': {
+    scenario: { systems: { calls: { 'sf-query': { payload: [{ Id: '801RS0000000001' }] } }, http: [{ method: 'POST', path: '/pick-requests', respond: { status: 201, body: { accepted: true } } }] } },
+    cases: [
+      { label: 'The Order is not in Salesforce', patch: calls({ 'sf-query': { payload: [] } }) },
+      { label: 'The event comes a second time', patch: { systems: { objectStore: { Pick_Order_Store: { 'BM-5001': true } } } } },
+    ],
+    requests: [{ label: 'Order_Placed__e for BM-5001', trigger: heard('sf-replay-channel', placed('BM-5001')) }, { label: 'Order_Placed__e for BM-5002', trigger: heard('sf-replay-channel', placed('BM-5002')) }],
+    runs: [
+      { label: 'A pick request goes out', trigger: heard('sf-replay-channel', placed('BM-5001')), expect: { logHas: 'Pick request sent for BM-5001' } },
+      { label: 'No order, no pick', case: 'The Order is not in Salesforce', trigger: heard('sf-replay-channel', placed('BM-5001')), expect: { logHas: 'no pick request' } },
+      { label: 'A copy is skipped', case: 'The event comes a second time', trigger: heard('sf-replay-channel', placed('BM-5001')), expect: { handled: 'DUPLICATE_MESSAGE', logHas: 'already sent' } },
+    ],
+  },
+  'p-sf-soql-paging': {
+    scenario: {
+      systems: {
+        calls: { 'sf-query': { payload: accounts } },
+        http: [get('/services/data/v61.0/query', { totalSize: 4500, done: false, nextRecordsUrl: '/services/data/v61.0/query/01g-2000', records: accounts.slice(0, 1) })],
+        db: { tables: { hub_customer: { key: 'id', rows: [] } } },
+      },
+    },
+    cases: [{ label: 'The hub database is down', patch: { systems: { db: { fault: 'CONNECTIVITY' } } } }],
+    requests: [every('account-sync-scheduler', 'Copy the changed accounts'), every('account-sync-scheduler', 'Copy them again')],
+    runs: [
+      { label: 'The accounts are copied', trigger: tick('account-sync-scheduler'), expect: { logHas: 'Query returned 2 Accounts' } },
+      { label: 'Hub down', case: 'The hub database is down', trigger: tick('account-sync-scheduler'), expect: { logHas: 'CONNECTIVITY' } },
+    ],
+  },
+  'p-sf-composite': {
+    scenario: {
+      systems: {
+        http: [get('/orders/new', [{ id: 'BM-5001', customer: { id: 'C-1001', name: 'Ruiz', email: 'ana@example.com' } }]), { method: 'POST', path: '/services/data/v61.0/composite', respond: { status: 200, body: { compositeResponse: [] } } }],
+        calls: { 'sf-create': { payload: { successful: true, items: [{ id: '001RS0000000001', successful: true }] } } },
+      },
+    },
+    cases: [
+      {
+        label: 'Salesforce fails while an order is saved',
+        patch: { systems: { http: [{ method: 'POST', path: '/services/data/v61.0/composite', respond: { status: 503, body: { message: 'Server unavailable' } } }], calls: { 'sf-create': [{ payload: { successful: true, items: [{ id: '001RS0000000001', successful: true }] } }, fail('SALESFORCE:CONNECTIVITY', 'The Contact call failed.')] } } },
+      },
+    ],
+    requests: [every('webshop-order-sync', 'Sync the new orders'), every('webshop-order-sync', 'Sync them again')],
+    runs: [
+      { label: 'The order is saved in one request', trigger: tick('webshop-order-sync'), expect: { logHas: 'Composite request sent' } },
+      { label: 'Salesforce fails', case: 'Salesforce fails while an order is saved', trigger: tick('webshop-order-sync'), expect: { logHas: 'SERVICE_UNAVAILABLE' } },
+    ],
+  },
+  'p-sf-field-security': {
+    scenario: { systems: { db: { tables: { erp_customer_credit: { key: 'sf_id', rows: [{ sf_id: '001A', credit_limit: 50000 }, { sf_id: '001B', credit_limit: 12000 }] } } } } },
+    cases: [{ label: 'The user has no access to the field', patch: calls({ 'sf-update': { payload: { successful: false, items: [{ successful: false, errors: [{ statusCode: 'INVALID_FIELD_FOR_INSERT_UPDATE' }] }] } } }) }],
+    requests: [every('credit-limit-sync', 'Send the credit limits'), every('credit-limit-sync', 'Send them again')],
+    runs: [
+      { label: 'All limits saved', trigger: tick('credit-limit-sync'), expect: { logHas: 'Credit limits saved for 2 Accounts' } },
+      { label: 'A refused save is an error', case: 'The user has no access to the field', trigger: tick('credit-limit-sync'), expect: { logHas: 'SAVE_FAILED|INVALID_FIELD_FOR_INSERT_UPDATE' } },
+    ],
+  },
+  'p-epic-paging': {
+    scenario: {
+      properties: { 'sync.mrns': 'BVH100234' },
+      systems: {
+        http: [{ method: 'GET', path: '/Observation', respond: page('obs-1', 72, 'https://fhir.bayview.example/Observation/page/2') }, { method: 'GET', path: '/Observation/page/2', respond: page('obs-2', 75) }],
+        db: { tables: { vital_sign: { key: 'obs_id', rows: [] } } },
+      },
+    },
+    cases: [
+      { label: 'The second page is rate limited once', patch: { systems: { http: [{ method: 'GET', path: '/Observation/page/2', responses: [{ status: 429, body: { message: 'Too many requests' } }, page('obs-2', 75)] }] } } },
+      { label: 'Bayview keeps answering 429', patch: down('GET', '/Observation', 429) },
+    ],
+    requests: [every('vitals-sync-flow', 'Copy the vital signs'), every('vitals-sync-flow', 'Copy them again')],
+    runs: [
+      { label: 'Every page is read', trigger: tick('vitals-sync-flow'), expect: { logHas: '1 vital signs stored[\\s\\S]*1 vital signs stored' } },
+      { label: 'A 429 is tried again', case: 'The second page is rate limited once', trigger: tick('vitals-sync-flow'), expect: { logHas: 'Retrying[\\s\\S]*vital signs stored' } },
+      { label: 'The retries end', case: 'Bayview keeps answering 429', trigger: tick('vitals-sync-flow'), expect: { logHas: 'RETRY_EXHAUSTED' } },
+    ],
+  },
+  'p-hl7-nack': {
+    scenario: saved(adt('A08', 'MSG0001')),
+    cases: [{ label: 'The saved message is a merge A40', patch: saved(merge) }],
+    requests: [replaySaved, { label: 'Send a merge A40', ...post('/replay/adt', merge) }],
+    runs: [
+      { label: 'The MRN is chosen by type and authority', trigger: replayGet, expect: { status: 200, bodyHas: '"mrn":"BVH100234"' } },
+      { label: 'The prior MRN of a merge', case: 'The saved message is a merge A40', trigger: replayGet, expect: { status: 200, bodyHas: '"priorMrn":"BVH100111"' } },
+    ],
+  },
+  'p-hl7-duplicates': {
+    scenario: { systems: { ...saved(adt('A01', 'MSG0001')).systems, db: { tables: { encounter: { key: 'visit', rows: [] } } } } },
+    cases: [
+      { label: 'Epic sends the same message again', patch: { systems: { objectStore: { Control_Id_Store: { MSG0001: true } } } } },
+      { label: 'The LIS database is down', patch: { systems: { db: { fault: 'CONNECTIVITY' } } } },
+    ],
+    requests: [replaySaved, { label: 'Send another admission', ...post('/replay/adt', adt('A01', 'MSG0009')) }],
+    runs: [
+      { label: 'A new message is written and ACKed', trigger: replayGet, expect: { status: 200, bodyHas: 'AA' } },
+      { label: 'A copy is dropped and ACKed', case: 'Epic sends the same message again', trigger: replayGet, expect: { status: 200, bodyHas: 'AA', handled: 'DUPLICATE_MESSAGE', logHas: 'Copy of MSG0001 dropped' } },
+      { label: 'LIS down', case: 'The LIS database is down', trigger: replayGet, expect: { status: 500, logHas: 'CONNECTIVITY' } },
+    ],
+  },
+  'p-hl7-sequence': {
+    scenario: saved(adt('A08', 'MSG0001')),
+    cases: [{ label: 'The saved message is a discharge A03', patch: saved(adt('A03', 'MSG0002')) }],
+    requests: [replaySaved, { label: 'Send a discharge A03', ...post('/replay/adt', adt('A03', 'MSG0002')) }],
+    runs: [
+      { label: 'The LIS has the update before the ACK', trigger: replayGet, expect: { status: 200, bodyHas: 'AA', logHas: 'Sent to the LIS: MSG0001[\\s\\S]*ACK to Epic: MSG0001' } },
+      { label: 'A discharge too', case: 'The saved message is a discharge A03', trigger: replayGet, expect: { status: 200, logHas: 'Sent to the LIS: MSG0002 A03[\\s\\S]*ACK to Epic' } },
+    ],
+  },
 }
 
 const RAW = {

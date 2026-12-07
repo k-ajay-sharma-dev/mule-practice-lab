@@ -185,14 +185,26 @@ const SHOP_WEBHOOK = `<flow name="shopify-webhook-flow">
 const shopReconcile = (loop) => `<flow name="reconcile-flow">
   <http:listener config-ref="Sync_Listener_Config" path="/reconcile"/>
   <flow-ref name="log-with-correlation-id"/>
-  <http:request config-ref="Shopify_Admin_Config" method="GET" path="/admin/api/orders.json" target="shopOrders">
+  <http:request config-ref="Shopify_Admin_Config" method="GET" path="/admin/api/orders.json">
     <http:query-params>#[{ updated_at_min: (now() - |PT3H|) as String, limit: 250 }]</http:query-params>
   </http:request>
+  <set-variable variableName="shopOrders" value="#[payload]"/>
   <foreach collection="#[vars.shopOrders.orders]">
 ${loop}
   </foreach>
   <logger level="INFO" message="Reconcile finished"/>
 </flow>`
+
+// the webhook flow of the fixed project: an order the hub already has is skipped
+const SHOP_WEBHOOK_FIXED = SHOP_WEBHOOK.replace('  <http:request config-ref="Order_Hub_Config" method="POST" path="/orders"/>', `  <try>
+    <idempotent-message-validator idExpression="#[payload.name]" objectStore="Synced_Orders_Store"/>
+    <http:request config-ref="Order_Hub_Config" method="POST" path="/orders"/>
+    <error-handler>
+      <on-error-continue type="MULE:DUPLICATE_MESSAGE">
+        <logger level="DEBUG" message="Order already in the hub, skipped"/>
+      </on-error-continue>
+    </error-handler>
+  </try>`)
 
 const SHOP_BROKEN = `${SHOP_WEBHOOK}
 
@@ -200,13 +212,13 @@ ${shopReconcile('    <http:request config-ref="Order_Hub_Config" method="POST" p
 
 const SHOP_FIXED = `<os:object-store name="Synced_Orders_Store" persistent="true"/>
 
-${SHOP_WEBHOOK}
+${SHOP_WEBHOOK_FIXED}
 
 ${shopReconcile(`    <try>
-      <idempotent-message-validator idempotentStore="Synced_Orders_Store" valueExpression="#[payload.name]"/>
+      <idempotent-message-validator idExpression="#[payload.name]" objectStore="Synced_Orders_Store"/>
       <http:request config-ref="Order_Hub_Config" method="POST" path="/orders"/>
       <error-handler>
-        <on-error-continue type="VALIDATION:DUPLICATE_MESSAGE">
+        <on-error-continue type="MULE:DUPLICATE_MESSAGE">
           <logger level="DEBUG" message="Order already in the hub, skipped"/>
         </on-error-continue>
       </error-handler>
@@ -259,8 +271,10 @@ const downFlow = (fixed) => fixed
   </http:listener>
   <flow-ref name="log-with-correlation-id"/>
   <try>
-    <http:request config-ref="Orders_Sapi_Config" method="GET" path="#['/orders/' ++ attributes.uriParams.orderId]" target="order"/>
-    <http:request config-ref="Customers_Sapi_Config" method="GET" path="#['/customers/' ++ vars.order.customerId]" target="customer"/>
+    <http:request config-ref="Orders_Sapi_Config" method="GET" path="#['/orders/' ++ attributes.uriParams.orderId]"/>
+    <set-variable variableName="order" value="#[payload]"/>
+    <http:request config-ref="Customers_Sapi_Config" method="GET" path="#['/customers/' ++ vars.order.customerId]"/>
+    <set-variable variableName="customer" value="#[payload]"/>
     ${DOWN_TRANSFORM}
     <error-handler>
       <on-error-continue type="HTTP:SERVICE_UNAVAILABLE, HTTP:CONNECTIVITY, HTTP:TIMEOUT">
@@ -279,8 +293,10 @@ output application/json
   : `<flow name="get-order-status-flow">
   <http:listener config-ref="Papi_Listener_Config" path="/orders/{orderId}/status"/>
   <flow-ref name="log-with-correlation-id"/>
-  <http:request config-ref="Orders_Sapi_Config" method="GET" path="#['/orders/' ++ attributes.uriParams.orderId]" target="order"/>
-  <http:request config-ref="Customers_Sapi_Config" method="GET" path="#['/customers/' ++ vars.order.customerId]" target="customer"/>
+  <http:request config-ref="Orders_Sapi_Config" method="GET" path="#['/orders/' ++ attributes.uriParams.orderId]"/>
+  <set-variable variableName="order" value="#[payload]"/>
+  <http:request config-ref="Customers_Sapi_Config" method="GET" path="#['/customers/' ++ vars.order.customerId]"/>
+  <set-variable variableName="customer" value="#[payload]"/>
   ${DOWN_TRANSFORM}
 </flow>`
 
@@ -310,11 +326,14 @@ const TRACE_BROKEN = `<flow name="get-order-status-flow">
   <http:listener config-ref="Papi_Listener_Config" path="/orders/{orderId}/status"/>
   <flow-ref name="start-status-lookup"/>
   <logger level="INFO" message="#['Status of order $(attributes.uriParams.orderId)']"/>
-  <http:request config-ref="Orders_Sapi_Config" method="GET" path="#['/orders/' ++ attributes.uriParams.orderId]" target="order"/>
+  <http:request config-ref="Orders_Sapi_Config" method="GET" path="#['/orders/' ++ attributes.uriParams.orderId]"/>
+  <set-variable variableName="order" value="#[payload]"/>
   <logger level="INFO" message="Called the Orders API"/>
-  <http:request config-ref="Customers_Sapi_Config" method="GET" path="#['/customers/' ++ vars.order.customerId]" target="customer" sendCorrelationId="NEVER"/>
+  <http:request config-ref="Customers_Sapi_Config" method="GET" path="#['/customers/' ++ vars.order.customerId]" sendCorrelationId="NEVER"/>
+  <set-variable variableName="customer" value="#[payload]"/>
   <logger level="INFO" message="Called the Customers API"/>
-  <http:request config-ref="Inventory_Sapi_Config" method="GET" path="#['/stock/' ++ vars.order.sku]" target="stock"/>
+  <http:request config-ref="Inventory_Sapi_Config" method="GET" path="#['/stock/' ++ vars.order.sku]"/>
+  <set-variable variableName="stock" value="#[payload]"/>
   <logger level="INFO" message="Called the Inventory API"/>
   <ee:transform doc:name="Build the order status">
     <ee:message><ee:set-payload><![CDATA[%dw 2.0
@@ -346,10 +365,102 @@ const TRACE_GLOBAL = papiGlobal(`
   <set-variable variableName="startedAt" value="#[now()]"/>
 </sub-flow>`)
 
+// ---------- Run and Debug: the backend, the failure cases and the runs of each fix task ----------
+
+const every = (flow) => ({ schedule: { flow } })
+const now = (label, flow) => ({ label, trigger: every(flow) })
+const call = (method, path, body, headers) => ({ http: { method, path, ...(headers && { headers }), ...(body && { body }) } })
+const down = (method, path) => ({ systems: { http: [{ method, path, respond: { status: 503, body: { message: 'Not available' } } }] } })
+
+// a token job: the happy run and the refusal of the token endpoint
+const tokenRun = (flow, path, label, error) => ({
+  scenario: { systems: { http: [{ method: 'POST', path, respond: { status: 200, body: { access_token: 'lab-token', token_type: 'Bearer' } } }] } },
+  cases: [{ label, patch: { systems: { http: [{ method: 'POST', path, respond: { status: 400, body: { error } } }] } } }],
+  requests: [now('Run the schedule', flow), now('Run it again', flow)],
+  runs: [
+    { label: 'The access token is received', trigger: every(flow), expect: { logHas: 'Access token received' } },
+    { label: 'A refused token request is logged', case: label, trigger: every(flow), expect: { logHas: 'bad request \\(400\\)' } },
+  ],
+})
+
+const ORDER_ENDPOINTS = [
+  { method: 'GET', path: '/orders/{id}', respond: { status: 200, body: { id: 'ORD-7001', status: 'SHIPPED', customerId: 'C-501', sku: 'SKU-1001' } } },
+  { method: 'GET', path: '/customers/{id}', respond: { status: 200, body: { id: 'C-501', name: 'Asha Rao' } } },
+  { method: 'GET', path: '/stock/{sku}', respond: { status: 200, body: { sku: 'SKU-1001', available: 14 } } },
+]
+const STATUS = '/orders/ORD-7001/status'
+const traced = call('GET', STATUS, null, { 'x-correlation-id': 'support-4711' })
+const webhook = call('POST', '/webhooks/orders', { name: '#1001', total_price: '59.90' })
+const payout = call('POST', '/payouts', { supplier: 'S-100', amount: 250 })
+
+const RUN = {
+  'p-sec-secrets': {
+    scenario: { systems: {
+      http: [
+        { method: 'GET', path: '/secrets/sftp-password', respond: { status: 200, body: { value: 'current-password' } } },
+        { method: 'GET', path: '/secrets/sftp-password/{version}', respond: { status: 403, body: { error: { message: 'This version of the secret is disabled since the rotation' } } } },
+      ],
+      files: { '/in/prices_20261113.csv': 'sku,price\nSKU-1001,12.50' },
+    } },
+    cases: [{ label: 'The vault does not answer', patch: down('GET', '/secrets/sftp-password') }],
+    requests: [now('Run the price list pull', 'price-list-flow'), now('Run it again', 'price-list-flow')],
+    runs: [
+      { label: 'The current secret is read and the folder is listed', trigger: every('price-list-flow'), expect: { logHas: 'Price lists on the server' } },
+      { label: 'A vault that does not answer is logged', case: 'The vault does not answer', trigger: every('price-list-flow'), expect: { logHas: 'service unavailable' } },
+    ],
+  },
+  'p-sec-props-key': {
+    scenario: {
+      systems: { http: [{ method: 'POST', path: '/payments', respond: { status: 201, body: { paymentId: 'PAY-9001', status: 'ACCEPTED' } } }] },
+      properties: { 'bank.api.secret': 'lab-bank-secret' },
+    },
+    cases: [{ label: 'The bank API answers 503', patch: down('POST', '/payments') }],
+    requests: [{ label: 'Send a payout', ...payout }, { label: 'Send a second payout', ...call('POST', '/payouts', { supplier: 'S-200', amount: 90 }) }],
+    runs: [
+      { label: 'The payout reaches the bank', trigger: payout, expect: { status: 200, bodyHas: 'PAY-9001' } },
+      { label: 'A bank that is down fails the payout', case: 'The bank API answers 503', trigger: payout, expect: { status: 500, bodyHas: 'service unavailable' } },
+    ],
+  },
+  'p-sf-jwt-bearer': tokenRun('credit-check-sync', '/services/oauth2/token', 'Salesforce answers invalid_grant', 'invalid_grant'),
+  'p-epic-jwt': tokenRun('roster-refresh-flow', '/oauth2/token', 'Epic answers invalid_client', 'invalid_client'),
+  'p-shopify-webhooks-removed': {
+    scenario: { systems: { http: [
+      { method: 'GET', path: '/admin/api/orders.json', respond: { status: 200, body: { orders: [{ name: '#1001', total_price: '59.90' }, { name: '#1002', total_price: '18.00' }] } } },
+      { method: 'POST', path: '/orders', respond: { status: 201, body: { result: 'stored' } } },
+    ] }, properties: { 'secure::shopify.token': 'lab-token' } },
+    cases: [{ label: 'The hub already has order #1001', patch: { systems: { objectStore: { Synced_Orders_Store: { '#1001': true } } } } }],
+    requests: [{ label: 'Shopify sends the webhook of order #1001', ...webhook }, now('Run the hourly reconcile', 'reconcile-hourly-flow')],
+    runs: [
+      { label: 'A webhook order is sent to the hub', trigger: webhook, expect: { status: 200, bodyHas: 'stored' } },
+      { label: 'The reconcile runs by itself', trigger: every('reconcile-hourly-flow'), expect: { logHas: 'Reconcile finished' } },
+      { label: 'The reconcile skips an order the hub has', case: 'The hub already has order #1001', trigger: every('reconcile-hourly-flow'), expect: { logHas: 'already in the hub[\\s\\S]*Reconcile finished', handled: 'DUPLICATE_MESSAGE' } },
+    ],
+  },
+  'p-led-down': {
+    scenario: { systems: { http: ORDER_ENDPOINTS } },
+    cases: [{ label: 'The Customers API is stopped', patch: { systems: { http: [{ method: 'GET', path: '/customers/{id}', respond: { fault: 'CONNECTIVITY' } }] } } }],
+    requests: [{ label: 'Status of order ORD-7001', ...call('GET', STATUS) }, { label: 'Status of order ORD-7002', ...call('GET', '/orders/ORD-7002/status') }],
+    runs: [
+      { label: 'The order status is built', trigger: call('GET', STATUS), expect: { status: 200, bodyHas: 'SHIPPED.*Asha Rao' } },
+      { label: 'A stopped Customers API gives 503 with a clear message', case: 'The Customers API is stopped', trigger: call('GET', STATUS), expect: { status: 503, bodyHas: 'customer service is not available', handled: 'HTTP:CONNECTIVITY' } },
+    ],
+  },
+  'p-led-trace': {
+    scenario: { systems: { http: ORDER_ENDPOINTS } },
+    cases: [{ label: 'The Inventory API answers 503', patch: down('GET', '/stock/{sku}') }],
+    requests: [{ label: 'Status of order ORD-7001 with a correlation ID', ...traced }, { label: 'Status without a correlation ID', ...call('GET', STATUS) }],
+    runs: [
+      { label: 'Every log line carries the ID', trigger: traced, expect: { status: 200, bodyHas: 'Asha Rao', logHas: 'Called the Inventory API, correlation ID support-4711' } },
+      { label: 'The path can be followed up to the failing call', case: 'The Inventory API answers 503', trigger: traced, expect: { status: 500, logHas: 'Called the Customers API, correlation ID support-4711' } },
+    ],
+  },
+}
+
 export const FIX = {
   'p-sec-secrets': {
     after: 'Why the old password',
     app: 'supplier-file-pull',
+    ...RUN['p-sec-secrets'],
     how: `${OPEN} supplier-file-pull is open and has a main file, a global file, a common file, config.yaml and the folder of the secure file. The Task tab says what the flow must read from the vault and how the project keeps its credential. Read the call to the vault in the flow, the connection of the vault and the properties files.`,
     brief: `Since the rotation of the SFTP password, \`price-list-flow\` fails at the SFTP login with Auth fail, although the vault holds the new password. The flow reads the secret \`sftp-password\` from Azure Key Vault on each run.\n\nChange the project so that each run reads the current version of the secret, whatever its id, and so that the credential the app uses to reach the vault is no longer plain text in the files: it is read as a secure property from the file secure.yaml, with the key given at deploy time as \`mule.key\`.\n\nThe project has ${LAYOUT}.`,
     xml: secretsMain("#['/secrets/' ++ p('kv.secret.name') ++ '/' ++ p('kv.secret.version')]"),
@@ -375,6 +486,7 @@ export const FIX = {
   'p-sec-props-key': {
     after: 'What the error means',
     app: 'payout-ledger-sapi',
+    ...RUN['p-sec-props-key'],
     how: `${OPEN} payout-ledger-sapi is open and has a main file, a global file, a common file, config.yaml and one encrypted file for each environment. The Task tab says which file and which key the secure properties of each environment use. Find the secure properties configuration and read it.`,
     brief: `The first deploy to Production fails at startup with BadPaddingException while decrypting \`secure::db.password\`. Sandbox runs fine with the same project.\n\nChange the secure properties configuration so that each environment reads its own file, named after \`mule.env\`, and decrypts it with the key it is deployed with, given as the property \`mule.key\`. A key must never be written in the project files. Keep the secure placeholders of the database and of the bank API.\n\nThe project has ${LAYOUT}, and the files sandbox.yaml and prod.yaml.`,
     xml: KEY_MAIN,
@@ -400,6 +512,7 @@ export const FIX = {
   'p-sf-jwt-bearer': {
     after: 'How Salesforce checks the JWT',
     app: 'sf-credit-check-jwt',
+    ...RUN['p-sf-jwt-bearer'],
     how: `${OPEN} sf-credit-check-jwt is open and has a main file, a global file, a common file, a file for the error handler and config.yaml. The Task tab lists the claims of the JWT. Find the flow that builds the claims and compare each claim with what Salesforce checks. The connected app, its certificate and its pre-authorized user stay in the Salesforce steps of the lab.`,
     brief: `Every run of \`credit-check-sync\` in Production fails while getting the access token, with \`invalid_grant\`. The flow was copied from the Sandbox and works there.\n\nChange the claims of the JWT so that the audience is read from the property \`salesforce.audienceUrl\`, as the issuer and the user are read from their properties, and so that no host of the Sandbox is written in the project. The expiration stays short.\n\nThe project has ${LAYOUT}, and a file for the global error handler.`,
     xml: SF_MAIN,
@@ -420,6 +533,7 @@ export const FIX = {
   'p-epic-jwt': {
     after: 'Why Epic refuses the JWT',
     app: 'bayview-care-roster-sapi',
+    ...RUN['p-epic-jwt'],
     how: `${OPEN} bayview-care-roster-sapi is open and has a main file, a global file, a common file, a file for the error handler and config.yaml. The Task tab says what the header and the claims of the client assertion must hold. Find the flow that builds the assertion and read where each value of the header and of the key comes from.`,
     brief: `Since the rotation of the signing key every token request gets \`invalid_client\` from Epic. The security team gave the app a new key and a new alias, and the signature now comes from the new private key.\n\nChange the header of the client assertion so that the \`kid\` is read from the property \`epic.jwt.kid\`, like the alias of the key is read from its property, so that a rotation is a change of properties and not of the flow. The claims stay as they are: a new \`jti\` for each request and a short \`exp\`.\n\nThe project has ${LAYOUT}, and a file for the global error handler.`,
     xml: EPIC_MAIN,
@@ -440,6 +554,7 @@ export const FIX = {
   'p-snowflake-load-history': {
     after: 'What FORCE did',
     app: 'orders-dw-nightly-copy',
+    // no scenario and runs: the simulator cannot read a Snowflake COPY INTO statement
     how: `${OPEN} orders-dw-nightly-copy is open and has a main file, a global file, a common file, a file for the error handler and config.yaml. The Task tab says what a second run of the nightly load must do. Find the COPY statement and read it as the warehouse reads it.`,
     brief: `The nightly COPY of \`orders-nightly-copy-flow\` loads every file of the stage again on each run, so the orders of the days before are doubled in ORDERS.\n\nChange the flow so that a run loads only the files that were not loaded before, and so that running it again loads nothing. Keep the COPY of the files \`orders_*.csv\` from \`ORDERS_STAGE\` into \`ORDERS\`. Do not clear the table or its load history to get there.\n\nThe project has ${LAYOUT}, and a file for the global error handler.`,
     xml: snowMain('TRUE'),
@@ -459,6 +574,7 @@ export const FIX = {
   'p-shopify-webhooks-removed': {
     after: 'The weekend orders',
     app: 'brightmart-shp-orders-sync',
+    ...RUN['p-shopify-webhooks-removed'],
     how: `${OPEN} brightmart-shp-orders-sync is open and has a main file, a global file, a common file and config.yaml. The Task tab says how a missed webhook must be caught. Read what starts each of the flows and what happens when an order is read twice.`,
     brief: `Shopify removed the webhook subscription over a weekend and the order hub lost every web order of those days. The webhook flow is the only thing that brings orders in on its own: \`reconcile-flow\` reads the orders from the Admin API, but only when a person calls it.\n\nChange the project so that the reconcile runs by itself every hour, and so that an order that the hub already has is not sent a second time, whether it comes from the webhook or from the reconcile. The order is identified by its \`name\`. Keep the webhook flow.\n\nThe project has ${LAYOUT}.`,
     xml: SHOP_BROKEN,
@@ -468,7 +584,7 @@ export const FIX = {
       chk('Schedule', 'The reconcile starts by itself on a schedule', { has: '<scheduler>.*<fixed-frequency[^>]*timeUnit="(MINUTES|HOURS)"' }),
       chk('Schedule', 'The scheduled flow runs the reconcile', { has: '<flow-ref name="reconcile-flow"' }),
       chk('Duplicates', 'An order that was handled is recognised by its name', { has: 'idempotent-message-validator[^>]*payload\\.name|<os:contains[^>]*payload\\.name' }),
-      chk('Failure scenarios', 'A duplicate is skipped and the loop goes on', { flow: 'reconcile-flow', has: '<on-error-continue[^>]*type="VALIDATION:DUPLICATE_MESSAGE"' }),
+      chk('Failure scenarios', 'A duplicate is skipped and the loop goes on', { flow: 'reconcile-flow', has: '<on-error-continue[^>]*type="MULE:DUPLICATE_MESSAGE"' }),
       chk('Flow', 'The reconcile still reads the orders updated since a time', { flow: 'reconcile-flow', has: 'updated_at_min' }),
       chk('Flow', 'The webhook flow is still there', { has: '<flow name="shopify-webhook-flow"' }),
       chk('Project', 'The three connections stay in global.xml', { in: 'global.xml', has: 'Sync_Listener_Config.*Order_Hub_Config.*Shopify_Admin_Config' }),
@@ -479,6 +595,7 @@ export const FIX = {
   'p-led-down': {
     after: 'Read the error',
     app: 'order-fulfilment-papi',
+    ...RUN['p-led-down'],
     how: `${OPEN} order-fulfilment-papi is open and has a main file, a global file, a common file and config.yaml. The Task tab says what the status flow must answer when a system below it is down. Read the status flow and follow what happens to the call to the Customers API when that API does not answer.`,
     brief: `The Customers API is stopped. Mobile and partner calls both fail, because \`get-order-status-flow\` lets the error of the Customers call go up as it is.\n\nChange the flow so that when the Customers API is not available the caller gets the status \`503\` with a clear message that says which service is not available, the error is logged for the support team, and the flow does not end with an unhandled error. Keep the calls to orders and customers and the answer that is built when both work.\n\nThe project has ${LAYOUT}.`,
     xml: downFlow(false),
@@ -499,6 +616,7 @@ export const FIX = {
   'p-led-trace': {
     after: 'Count the applications',
     app: 'order-fulfilment-papi',
+    ...RUN['p-led-trace'],
     how: `${OPEN} order-fulfilment-papi is open and has a main file, a global file, a common file and config.yaml. The Task tab says what each layer must do with the correlation ID. Read each log line and each call of the status flow: which of them carry the ID, and which lose it.`,
     brief: `Support searches the logs for one correlation ID and finds the Experience API and some System APIs, but the path ends at the Process API: its log lines have no ID, one call to a System API does not pass the ID on, and the caller does not get the ID back.\n\nChange \`get-order-status-flow\` so that every call to a System API passes the correlation ID, every log line of the flow writes it, and the answer to the caller has it in the header \`X-Correlation-ID\`. Keep the three calls.\n\nThe project has ${LAYOUT}.`,
     xml: TRACE_BROKEN,

@@ -29,6 +29,7 @@ ${body}]]></ee:set-payload></ee:message></ee:transform>`
 const startup = (what) => `<sub-flow name="log-startup">
     ${L('INFO', `'${what} started, correlation id and properties loaded'`)}
   </sub-flow>`
+const retries = (prefix) => `maxRetries="§{${prefix}.retryCount}" millisBetweenRetries="§{${prefix}.retryWaitMs}"`
 const R = 'src/main/mule/'
 const CFG = 'src/main/resources/config.yaml'
 
@@ -87,7 +88,7 @@ const sfSync = mule(
 const sfCommon = mule(
   ['ee', 'http'],
   `  <sub-flow name="get-changed-members">
-    <until-successful maxRetries="§{loyalty.retryCount}" millisBetweenRetries="§{loyalty.retryWaitMs}">
+    <until-successful ${retries('loyalty')}>
       <http:request config-ref="Loyalty_API_Config" method="GET" path="/members">
         <http:query-params>#[{ changedSince: vars.lastRun }]</http:query-params>
       </http:request>
@@ -101,7 +102,7 @@ const sfCommon = mule(
         ${L('WARN', "sizeOf(vars.noId) ++ ' members without customerId skipped'")}
       </when>
     </choice>
-    ${dw(`payload filter (m) -> not isEmpty(m.customerId) map (m) -> {
+    ${dw(`(payload filter (m) -> not isEmpty(m.customerId)) map (m) -> {
   Name: m.name,
   Brightmart_Customer_Id__c: m.customerId,
   Loyalty_Tier__c: upper(m.tier default "BRONZE")
@@ -278,7 +279,7 @@ const sapInvoices = mule(
 
   <sub-flow name="post-invoice-to-shop">
     <try>
-      <until-successful maxRetries="§{shop.retryCount}" millisBetweenRetries="§{shop.retryWaitMs}">
+      <until-successful ${retries('shop')}>
         <http:request config-ref="Shop_API_Config" method="POST" path="/invoices" />
       </until-successful>
       ${L('INFO', "'INVOIC02 ' ++ vars.idocNumber ++ ' posted to the shop'")}
@@ -442,7 +443,7 @@ const epicFhir = mule(
         </on-error-continue>
         <on-error-continue type="HTTP:TOO_MANY_REQUESTS">
           ${L('WARN', "'Epic rate limit, waiting before the next try'")}
-          <until-successful maxRetries="§{epic.retryCount}" millisBetweenRetries="§{epic.retryWaitMs}">
+          <until-successful ${retries('epic')}>
             <http:request config-ref="Epic_FHIR_Config" method="GET" url="#[vars.pageUrl]">
               <http:headers>#[{ Authorization: 'Bearer ' ++ vars.token, Accept: 'application/fhir+json' }]</http:headers>
             </http:request>
@@ -801,7 +802,7 @@ const wdFeed = mule(
 const wdCommon = mule(
   ['ee', 'http', 'os'],
   `  <sub-flow name="read-worker-report">
-    <until-successful maxRetries="§{workday.retryCount}" millisBetweenRetries="§{workday.retryWaitMs}">
+    <until-successful ${retries('workday')}>
       <http:request config-ref="Workday_RaaS_Config" method="GET" path="/ccx/service/customreport2/§{workday.tenant}/§{raas.owner}/§{raas.report}">
         <http:query-params>#[{ format: 'json', Updated_From: vars.since, Updated_To: vars.runStart }]</http:query-params>
       </http:request>
@@ -961,11 +962,12 @@ const snowIncidents = mule(
   </sub-flow>
 
   <sub-flow name="find-open-incident">
-    <until-successful maxRetries="§{snow.retryCount}" millisBetweenRetries="§{snow.retryWaitMs}">
-      <http:request config-ref="ServiceNow_Config" method="GET" path="/api/now/table/incident" target="open">
+    <until-successful ${retries('snow')}>
+      <http:request config-ref="ServiceNow_Config" method="GET" path="/api/now/table/incident">
         <http:query-params>#[{ sysparm_query: 'active=true^correlation_id=' ++ vars.alert.key, sysparm_limit: 1 }]</http:query-params>
       </http:request>
     </until-successful>
+    <set-variable variableName="open" value="#[payload]" />
   </sub-flow>
 
   <sub-flow name="add-work-note">
@@ -1109,7 +1111,7 @@ const sflLoad = mule(
 const sflSteps = mule(
   ['ee', 'http', 'db', 'os'],
   `  <sub-flow name="read-wms-stock">
-    <until-successful maxRetries="§{wms.retryCount}" millisBetweenRetries="§{wms.retryWaitMs}">
+    <until-successful ${retries('wms')}>
       <http:request config-ref="WMS_Config" method="GET" path="/stock-levels" />
     </until-successful>
   </sub-flow>
@@ -1275,6 +1277,7 @@ const awsReceive = mule(
     <flow-ref name="publish-pod-event" />
     ${L('INFO', "'POD stored for ' ++ vars.shipment")}
     ${dw(`{ status: "stored", shipment: vars.shipment }`)}
+    <set-variable variableName="httpStatus" value="201" />
   </flow>
 
   <sub-flow name="store-pod-in-s3">
@@ -1297,7 +1300,7 @@ const awsDelivered = mule(
     <flow-ref name="read-pod-event" />
     <flow-ref name="mark-order-delivered" />
     <sqs:delete-message config-ref="SQS_Config" queueUrl="§{sqs.queueUrl}" receiptHandle="#[vars.receiptHandle]" />
-    ${L('INFO', "'Order ' ++ payload.shipment ++ ' marked delivered, message removed'")}
+    ${L('INFO', "'Order ' ++ vars.shipment ++ ' marked delivered, message removed'")}
     <error-handler>
       <on-error-propagate type="ANY">
         ${L('ERROR', "'Event left on the queue: ' ++ (error.description default '')")}
@@ -1343,8 +1346,13 @@ const awsErrors = mule(
     </on-error-continue>
     <on-error-propagate type="ANY">
       ${L('ERROR', "'Unexpected error: ' ++ (error.description default '')")}
+      <flow-ref name="log-error-type" />
     </on-error-propagate>
-  </error-handler>`,
+  </error-handler>
+
+  <sub-flow name="log-error-type">
+    ${L('ERROR', "'Error type ' ++ (error.errorType.namespace default '') ++ ':' ++ (error.errorType.identifier default '')")}
+  </sub-flow>`,
 )
 const awsYaml = `http:
   port: "8081"
@@ -1461,7 +1469,7 @@ const grCustomers = mule(
       <error-handler>
         <on-error-continue type="HTTP:TOO_MANY_REQUESTS">
           ${L('WARN', "'Dataverse limit reached, backing off before the next try'")}
-          <until-successful maxRetries="§{dataverse.retryCount}" millisBetweenRetries="§{dataverse.retryWaitMs}">
+          <until-successful ${retries('dataverse')}>
             <http:request config-ref="Dataverse_Config" method="PATCH" path="#['/api/data/v9.2/accounts(accountnumber=%27' ++ vars.customer.accountNumber ++ '%27)']" />
           </until-successful>
         </on-error-continue>
@@ -1485,6 +1493,7 @@ const grContracts = mule(
     </choice>
     <flow-ref name="upload-contract-to-sharepoint" />
     ${L('INFO', "'Contract filed: ' ++ vars.file")}
+    <set-variable variableName="httpStatus" value="201" />
   </flow>
 
   <sub-flow name="upload-contract-to-sharepoint">
@@ -1517,8 +1526,13 @@ const grErrors = mule(
     </on-error-continue>
     <on-error-propagate type="ANY">
       ${L('ERROR', "'Unexpected error: ' ++ (error.description default '')")}
+      <flow-ref name="log-error-type" />
     </on-error-propagate>
-  </error-handler>`,
+  </error-handler>
+
+  <sub-flow name="log-error-type">
+    ${L('ERROR', "'Error type ' ++ (error.errorType.namespace default '') ++ ':' ++ (error.errorType.identifier default '')")}
+  </sub-flow>`,
 )
 const grYaml = `http:
   port: "8081"
@@ -1624,7 +1638,7 @@ const shWebhook = mule(
 
   <sub-flow name="verify-signature">
     <set-variable variableName="signature" value="#[attributes.headers['x-shopify-hmac-sha256']]" />
-    <set-variable variableName="expected" value="#[import dw::Crypto --- toBase64(Crypto::HMACBinary(p('secure::shopify.apiSecret') as Binary, payload as Binary, 'HmacSHA256'))]" />
+    <set-variable variableName="expected" value="#[import toBase64 from dw::core::Binaries import dw::Crypto --- toBase64(Crypto::HMACBinary(p('secure::shopify.apiSecret') as Binary, payload.^raw, 'HmacSHA256'))]" />
     <choice>
       <when expression="#[vars.signature != vars.expected]">
         <raise-error type="APP:INVALID_SIGNATURE" description="the signature does not match" />
@@ -1677,8 +1691,13 @@ const shErrors = mule(
     </on-error-propagate>
     <on-error-propagate type="ANY">
       ${L('ERROR', "'Webhook failed: ' ++ (error.description default '')")}
+      <flow-ref name="log-error-type" />
     </on-error-propagate>
-  </error-handler>`,
+  </error-handler>
+
+  <sub-flow name="log-error-type">
+    ${L('ERROR', "'Error type ' ++ (error.errorType.namespace default '') ++ ':' ++ (error.errorType.identifier default '')")}
+  </sub-flow>`,
 )
 const shYaml = `http:
   port: "8081"
@@ -1726,6 +1745,358 @@ const shopify = {
     [CFG]: shYaml,
   },
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Run and Debug: the backend of each lab, the failure cases, the suggested requests and the runs the model answer must pass
+const down = { fault: 'CONNECTIVITY' }
+const sfRun = { schedule: { flow: 'loyalty-customer-sync' } }
+Object.assign(sf, {
+  scenario: {
+    systems: {
+      http: [
+        {
+          method: 'GET',
+          path: '/members',
+          respond: {
+            status: 200,
+            body: [
+              { customerId: 'C-1001', name: 'Mira Okafor', tier: 'gold' },
+              { customerId: 'C-1002', name: 'Jonas Weber', tier: 'silver' },
+              { customerId: '', name: 'Walk-in guest', tier: 'bronze' },
+            ],
+          },
+        },
+      ],
+      calls: {
+        'sf-upsert': { payload: { items: [{ id: '001RS000000AAA1', successful: true, created: true }, { id: '001RS000000AAA2', successful: true, created: true }] } },
+      },
+    },
+    properties: {
+      'app.key': 'brightmart-demo-key',
+      'secure::salesforce.keyStorePassword': 'demo-secret',
+    },
+  },
+  cases: [
+    { label: 'The loyalty API is down', patch: { systems: { http: [{ method: 'GET', path: '/members', respond: down }] } } },
+    {
+      label: 'The loyalty API fails twice and then answers',
+      patch: {
+        systems: {
+          http: [{ method: 'GET', path: '/members', responses: [{ fault: 'CONNECTIVITY' }, { fault: 'CONNECTIVITY' }, { status: 200, body: [{ customerId: 'C-1001', name: 'Mira Okafor', tier: 'gold' }] }] }],
+        },
+      },
+    },
+    { label: 'Salesforce API limit reached', patch: { systems: { calls: { 'sf-upsert': { fault: { type: 'SALESFORCE:LIMIT_EXCEEDED', description: 'REQUEST_LIMIT_EXCEEDED' } } } } } },
+    {
+      label: 'Salesforce rejects one record',
+      patch: {
+        systems: {
+          calls: {
+            'sf-upsert': {
+              payload: {
+                items: [
+                  { id: '001RS000000AAA1', successful: true, created: true },
+                  { successful: false, created: false, errors: [{ statusCode: 'FIELD_CUSTOM_VALIDATION_EXCEPTION', message: 'Loyalty tier is not valid' }] },
+                ],
+              },
+            },
+          },
+        },
+      },
+    },
+    { label: 'The Salesforce login fails', patch: { systems: { calls: { 'sf-upsert': { fault: { type: 'SALESFORCE:CONNECTIVITY', description: 'Login failed' } } } } } },
+  ],
+  requests: [
+    { label: 'Run the loyalty sync now', trigger: sfRun },
+    { label: 'Run the Salesforce connection test', trigger: { schedule: { flow: 'sf-connection-test' } } },
+  ],
+  runs: [
+    { label: 'The sync loads the members and skips the one without id', trigger: sfRun, expect: { logHas: 'Accounts created: 2, failed: 0' } },
+    { label: 'The connection test logs a valid connection', trigger: { schedule: { flow: 'sf-connection-test' } }, expect: { logHas: 'connection is valid' } },
+    { label: 'The loyalty API is down', case: 'The loyalty API is down', trigger: sfRun, expect: { logHas: 'Loyalty API not reachable', handled: 'RETRY_EXHAUSTED|CONNECTIVITY' } },
+    { label: 'The loyalty API recovers on the third try', case: 'The loyalty API fails twice and then answers', trigger: sfRun, expect: { logHas: 'Accounts created' } },
+    { label: 'The Salesforce limit ends the run cleanly', case: 'Salesforce API limit reached', trigger: sfRun, expect: { logHas: 'API limit reached', handled: 'LIMIT_EXCEEDED' } },
+    { label: 'A rejected record is logged and the run goes on', case: 'Salesforce rejects one record', trigger: sfRun, expect: { logHas: 'Account not saved' } },
+    { label: 'The Salesforce login fails', case: 'The Salesforce login fails', trigger: sfRun, expect: { logHas: 'Salesforce login or call failed|Loyalty sync failed' } },
+  ],
+})
+
+const orderOk = { customer: 'C-1001', material: 'M-2040', qty: 12 }
+const idoc = (type, no, belnr) => ({ IDOC: { EDI_DC40: { DOCNUM: no, IDOCTYP: type }, E1EDK01: { BELNR: belnr, CURCY: 'EUR' } } })
+const sapListener = (payload) => ({ source: 'sap-document-listener', payload })
+Object.assign(sap, {
+  scenario: {
+    systems: {
+      http: [{ method: 'POST', path: '/invoices', respond: { status: 201, body: { status: 'stored' } } }],
+      calls: { 'sap-send-idoc': { payload: '0000000000047110' } },
+    },
+  },
+  cases: [
+    { label: 'SAP is not reachable', patch: { systems: { calls: { 'sap-send-idoc': { fault: { type: 'SAP:CONNECTIVITY', description: 'Could not connect to the SAP gateway' } } } } } },
+    { label: 'The shop API is down', patch: { systems: { http: [{ method: 'POST', path: '/invoices', respond: down }] } } },
+    { label: 'The shop API answers 503', patch: { systems: { http: [{ method: 'POST', path: '/invoices', respond: { status: 503, body: { error: 'maintenance' } } }] } } },
+    {
+      label: 'The shop API fails twice and then answers',
+      patch: { systems: { http: [{ method: 'POST', path: '/invoices', responses: [{ status: 503, body: {} }, { status: 503, body: {} }, { status: 201, body: { status: 'stored' } }] }] } },
+    },
+  ],
+  requests: [
+    { label: 'A complete order', http: { method: 'POST', path: '/orders', headers: { 'Content-Type': 'application/json' }, body: orderOk } },
+    { label: 'An order without quantity', http: { method: 'POST', path: '/orders', headers: { 'Content-Type': 'application/json' }, body: { customer: 'C-1001', material: 'M-2040' } } },
+    { label: 'An invoice IDoc from SAP', trigger: sapListener(idoc('INVOIC02', '0000000000099001', 'INV-90001')) },
+    { label: 'An IDoc of another type', trigger: sapListener(idoc('DESADV01', '0000000000099002', 'DEL-1')) },
+  ],
+  runs: [
+    { label: 'An order becomes an ORDERS05 IDoc', trigger: { http: { method: 'POST', path: '/orders', body: orderOk } }, expect: { status: 200, bodyHas: '0000000000047110' } },
+    { label: 'An order without quantity is refused', trigger: { http: { method: 'POST', path: '/orders', body: { customer: 'C-1001', material: 'M-2040' } } }, expect: { status: 400, bodyHas: 'required', handled: 'APP:INVALID_ORDER' } },
+    { label: 'SAP is not reachable', case: 'SAP is not reachable', trigger: { http: { method: 'POST', path: '/orders', body: orderOk } }, expect: { status: 503, bodyHas: 'not reachable', handled: 'SAP:CONNECTIVITY' } },
+    { label: 'An invoice IDoc is posted to the shop', trigger: sapListener(idoc('INVOIC02', '0000000000099001', 'INV-90001')), expect: { logHas: 'INVOIC02 0000000000099001 posted to the shop' } },
+    { label: 'An IDoc of another type only goes to the log', trigger: sapListener(idoc('DESADV01', '0000000000099002', 'DEL-1')), expect: { logHas: 'Ignored IDoc type DESADV01' } },
+    { label: 'The shop API is down', case: 'The shop API is down', trigger: sapListener(idoc('INVOIC02', '0000000000099001', 'INV-90001')), expect: { logHas: 'not posted', handled: 'RETRY_EXHAUSTED' } },
+    { label: 'The shop API answers 503', case: 'The shop API answers 503', trigger: sapListener(idoc('INVOIC02', '0000000000099001', 'INV-90001')), expect: { logHas: 'Invoice IDoc 0000000000099001 not posted', handled: 'RETRY_EXHAUSTED' } },
+    { label: 'The shop API recovers on the third try', case: 'The shop API fails twice and then answers', trigger: sapListener(idoc('INVOIC02', '0000000000099001', 'INV-90001')), expect: { logHas: 'posted to the shop' } },
+  ],
+})
+
+const EPIC = '/api/FHIR/R4'
+const epicNext = `https://fhir.bayview.example${EPIC}/Observation?patient=pat-1&category=vital-signs&_count=100&page=2`
+const obs = (id, code, value, at) => ({ resource: { id, code: { coding: [{ code }] }, valueQuantity: { value }, effectiveDateTime: at } })
+const patientBundle = (id) => ({ status: 200, body: { total: 1, entry: [{ resource: { id, resourceType: 'Patient' } }] } })
+const epicPatient = (responses) => ({ method: 'GET', path: `${EPIC}/Patient`, responses })
+const epicObs = (responses) => ({ method: 'GET', path: `${EPIC}/Observation`, responses })
+const epicPage1 = { status: 200, body: { entry: [obs('o1', '8867-4', 72, '2026-11-12T08:00:00Z'), obs('o2', '8480-6', 118, '2026-11-12T08:00:00Z')], link: [{ relation: 'next', url: epicNext }] } }
+const epicPage2 = { status: 200, body: { entry: [obs('o3', '2708-6', 97, '2026-11-12T08:05:00Z')], link: [{ relation: 'self', url: epicNext }] } }
+const epicPage3 = { status: 200, body: { entry: [obs('o4', '8867-4', 80, '2026-11-12T08:10:00Z')] } }
+const epicRun = { schedule: { flow: 'patient-sync' } }
+Object.assign(epic, {
+  scenario: {
+    systems: {
+      http: [
+        { method: 'POST', path: '/oauth2/token', respond: { status: 200, body: { access_token: 'epic-token-1', token_type: 'bearer', expires_in: 300 } } },
+        epicPatient([patientBundle('pat-1'), { status: 200, body: { total: 0, entry: [] } }, patientBundle('pat-3')]),
+        epicObs([epicPage1, epicPage2, epicPage3]),
+      ],
+    },
+  },
+  cases: [
+    { label: 'Epic does not know the MRNs', patch: { systems: { http: [epicPatient([{ status: 200, body: { total: 0, entry: [] } }])] } } },
+    { label: 'One patient fails and the others go on', patch: { systems: { http: [epicObs([{ status: 500, body: { issue: 'internal error' } }, epicPage3])] } } },
+    { label: 'The token call fails', patch: { systems: { http: [{ method: 'POST', path: '/oauth2/token', respond: { status: 401, body: { error: 'invalid_client' } } }] } } },
+    { label: 'The token expires during the run', patch: { systems: { http: [epicObs([{ status: 401, body: { issue: 'token expired' } }, epicPage3])] } } },
+    { label: 'Epic answers 429', patch: { systems: { http: [epicObs([{ status: 429, body: {} }, { status: 429, body: {} }, epicPage3])] } } },
+  ],
+  requests: [
+    { label: 'Run the patient sync now', trigger: epicRun },
+    { label: 'Run the sync for the next scheduled time', trigger: { schedule: {} } },
+  ],
+  runs: [
+    { label: 'The sync reads three MRNs and follows the next link', trigger: epicRun, expect: { logHas: 'MRN E1001: 3 vital signs synced[\\s\\S]*No patient for MRN E1002[\\s\\S]*MRN E1003: 1 vital signs synced' } },
+    { label: 'Epic does not know the MRNs', case: 'Epic does not know the MRNs', trigger: epicRun, expect: { logHas: 'No patient for MRN E1001' } },
+    { label: 'One patient fails and the others go on', case: 'One patient fails and the others go on', trigger: epicRun, expect: { logHas: 'Patient E1001 failed[\\s\\S]*MRN E1003' } },
+    { label: 'The token call fails', case: 'The token call fails', trigger: epicRun, expect: { logHas: 'Epic token call failed', handled: 'HTTP:UNAUTHORIZED' } },
+    { label: 'An expired token is renewed and the page read again', case: 'The token expires during the run', trigger: epicRun, expect: { logHas: 'Epic token expired, getting a new one[\\s\\S]*MRN E1001: 1 vital signs synced' } },
+    { label: 'Epic answers 429 and the read is tried again', case: 'Epic answers 429', trigger: epicRun, expect: { logHas: 'Epic rate limit, waiting before the next try[\\s\\S]*MRN E1001: 1 vital signs synced' } },
+  ],
+})
+
+const ok = (body, status = 200) => ({ status, body })
+const endpoint = (method, path, respond) => ({ method, path, respond })
+const inTurn = (method, path, responses) => ({ method, path, responses })
+const web = (...http) => ({ systems: { http } })
+const post = (path, body, headers = {}) => ({ http: { method: 'POST', path, headers: { 'Content-Type': 'application/json', ...headers }, body } })
+
+const REPORT = '/ccx/service/customreport2/brightmart/isu_worker_feed/INT_Worker_Feed'
+const workers = ok({
+  Report_Entry: [
+    { Employee_ID: 'E-2001', Worker: 'Ana Silva', Email: 'ana.silva@brightmart.example', Location: 'Leeds DC' },
+    { Employee_ID: 'E-2002', Worker: 'Tom Becker', Location: 'Hamburg DC' },
+    { Employee_ID: 'E-2003', Worker: 'Priya Nair', Email: 'priya.nair@brightmart.example', Location: 'Head office' },
+  ],
+})
+const wdRun = { schedule: { flow: 'worker-feed-flow' } }
+Object.assign(wd, {
+  scenario: {
+    systems: { http: [endpoint('GET', REPORT, workers), endpoint('PUT', '/workers/{id}', ok({ saved: true }))] },
+    properties: { 'app.key': 'brightmart-demo-key', 'secure::workday.password': 'demo-secret' },
+  },
+  cases: [
+    { label: 'Workday rejects the integration user', patch: web(endpoint('GET', REPORT, ok({ error: 'invalid credentials' }, 401))) },
+    { label: 'The report is too slow', patch: web({ method: 'GET', path: REPORT, latencyMs: 90000, respond: workers }) },
+    { label: 'The report fails twice and then answers', patch: web(inTurn('GET', REPORT, [ok({}, 503), ok({}, 503), workers])) },
+    { label: 'The identity hub refuses one worker', patch: web(inTurn('PUT', '/workers/{id}', [ok({ error: 'duplicate email' }, 409), ok({ saved: true })])) },
+  ],
+  requests: [
+    { label: 'Run the worker feed now', trigger: wdRun },
+    { label: 'Run the next scheduled feed', trigger: { schedule: {} } },
+  ],
+  runs: [
+    { label: 'The feed sends the workers and rejects the one without email', trigger: wdRun, expect: { logHas: 'Worker E-2002 has no Email[\\s\\S]*Worker feed finished' } },
+    { label: 'Rejected credentials fail the run', case: 'Workday rejects the integration user', trigger: wdRun, expect: { logHas: 'Worker feed failed', handled: 'RETRY_EXHAUSTED|UNAUTHORIZED' } },
+    { label: 'A slow report fails after the retries', case: 'The report is too slow', trigger: wdRun, expect: { logHas: 'HTTP:TIMEOUT[\\s\\S]*Worker feed failed' } },
+    { label: 'The report answers on the third try', case: 'The report fails twice and then answers', trigger: wdRun, expect: { logHas: 'Worker feed finished' } },
+    { label: 'One refused worker is parked and the feed goes on', case: 'The identity hub refuses one worker', trigger: wdRun, expect: { logHas: 'Worker E-2001 not sent to the hub[\\s\\S]*Worker feed finished' } },
+  ],
+})
+
+const INCIDENT = '/api/now/table/incident'
+const alert = { key: 'CONVEYOR-7-JAM', summary: 'Conveyor 7 is jammed in the Leeds warehouse' }
+const noIncident = ok({ result: [] })
+const openIncident = ok({ result: [{ sys_id: 'a1b2c3', number: 'INC0012001' }] })
+Object.assign(snow, {
+  scenario: {
+    systems: {
+      http: [
+        endpoint('GET', INCIDENT, noIncident),
+        endpoint('POST', INCIDENT, ok({ result: { sys_id: 'd4e5f6', number: 'INC0012002' } }, 201)),
+        endpoint('PATCH', INCIDENT + '/{id}', ok({ result: { sys_id: 'a1b2c3', number: 'INC0012001' } })),
+      ],
+    },
+    properties: { 'app.key': 'brightmart-demo-key', 'secure::snow.password': 'demo-secret' },
+  },
+  cases: [
+    { label: 'An incident is already open', patch: web(endpoint('GET', INCIDENT, openIncident)) },
+    { label: 'ServiceNow is down', patch: web(endpoint('GET', INCIDENT, down)) },
+    { label: 'ServiceNow rejects the credentials', patch: web(endpoint('GET', INCIDENT, ok({ error: 'User Not Authenticated' }, 401))) },
+    { label: 'ServiceNow limits the rate and then answers', patch: web(inTurn('GET', INCIDENT, [ok({}, 429), ok({}, 429), noIncident])) },
+    { label: 'The incident is closed before the update', patch: web(endpoint('GET', INCIDENT, openIncident), endpoint('PATCH', INCIDENT + '/{id}', ok({ error: 'No Record found' }, 404))) },
+  ],
+  requests: [
+    { label: 'A warehouse alert', ...post('/alerts', alert) },
+    { label: 'An alert without a summary', ...post('/alerts', { key: 'CONVEYOR-7-JAM' }) },
+  ],
+  runs: [
+    { label: 'A new alert opens an incident', trigger: post('/alerts', alert), expect: { status: 200, bodyHas: 'INC0012002', logHas: 'Incident created for CONVEYOR-7-JAM' } },
+    { label: 'An alert without a summary is refused', trigger: post('/alerts', { key: 'CONVEYOR-7-JAM' }), expect: { status: 400, bodyHas: 'required', handled: 'APP:INVALID_ALERT' } },
+    { label: 'An open incident gets a work note', case: 'An incident is already open', trigger: post('/alerts', alert), expect: { status: 200, bodyHas: 'INC0012001' } },
+    { label: 'ServiceNow down answers 502', case: 'ServiceNow is down', trigger: post('/alerts', alert), expect: { status: 502, logHas: 'ServiceNow call failed' } },
+    { label: 'Rejected credentials answer 502', case: 'ServiceNow rejects the credentials', trigger: post('/alerts', alert), expect: { status: 502, logHas: 'ServiceNow call failed' } },
+    { label: 'The lookup is tried again after 429', case: 'ServiceNow limits the rate and then answers', trigger: post('/alerts', alert), expect: { status: 200, logHas: 'Incident created' } },
+    { label: 'A closed incident becomes a new one', case: 'The incident is closed before the update', trigger: post('/alerts', alert), expect: { status: 200, logHas: 'Incident closed in the meantime[\\s\\S]*Incident created', handled: 'HTTP:NOT_FOUND' } },
+  ],
+})
+
+// The simulator has no Snowflake COPY INTO, so the runs end at that statement: they cover the WMS and the connection
+const stock = ok({ levels: [{ sku: 'SKU-1001', site: 'DC-LEEDS', onHand: '42' }, { sku: 'SKU-1002', site: 'DC-HAMBURG', onHand: '7' }] })
+const sflRun = { schedule: { flow: 'stock-snapshot-flow' } }
+Object.assign(sfl, {
+  scenario: {
+    systems: { http: [endpoint('GET', '/stock-levels', stock)], db: { tables: {} } },
+    properties: { 'app.key': 'brightmart-demo-key', 'secure::snowflake.privateKey': 'demo-private-key' },
+  },
+  cases: [
+    { label: 'The WMS has no stock levels', patch: web(endpoint('GET', '/stock-levels', ok({ levels: [] }))) },
+    { label: 'The WMS is down', patch: web(endpoint('GET', '/stock-levels', down)) },
+    { label: 'Snowflake is not reachable', patch: { systems: { db: { fault: 'CONNECTIVITY' } } } },
+    { label: 'The COPY statement fails', patch: { systems: { db: { failWhen: [{ match: 'COPY INTO', fault: 'QUERY_EXECUTION', description: 'Stage STOCK_STAGE does not exist' }] } } } },
+  ],
+  requests: [
+    { label: 'Run the stock snapshot now', trigger: sflRun },
+    { label: 'Run the next scheduled snapshot', trigger: { schedule: {} } },
+  ],
+  runs: [
+    { label: 'An empty answer loads nothing', case: 'The WMS has no stock levels', trigger: sflRun, expect: { logHas: 'nothing is loaded' } },
+    { label: 'The WMS down fails the run', case: 'The WMS is down', trigger: sflRun, expect: { logHas: 'Stock load failed', handled: 'RETRY_EXHAUSTED' } },
+    { label: 'Snowflake down fails the run', case: 'Snowflake is not reachable', trigger: sflRun, expect: { logHas: 'Stock load failed', handled: 'DB:CONNECTIVITY' } },
+    { label: 'A failed COPY fails the run', case: 'The COPY statement fails', trigger: sflRun, expect: { logHas: 'Stage STOCK_STAGE does not exist', handled: 'DB:QUERY_EXECUTION' } },
+  ],
+})
+
+const QUEUE = 'https://sqs.eu-west-1.amazonaws.com/123456789012/pod-events'
+const pod = { shipment: 'SHP-7001', signedBy: 'M. Okafor', deliveredAt: '2026-11-13T09:40:00Z' }
+const DELIVERED = '/orders/{shipment}/delivered'
+const event = (payload) => ({ source: 'sqs-receive', payload, attributes: { receiptHandle: 'rh-7001' } })
+const podEvent = event({ type: 'PodReceived', shipment: 'SHP-7001' })
+Object.assign(aws, {
+  scenario: {
+    systems: { http: [endpoint('PUT', DELIVERED, ok({ status: 'DELIVERED' }))] },
+    properties: { 'app.key': 'brightmart-demo-key', 'secure::aws.secretAccessKey': 'demo-secret' },
+  },
+  cases: [
+    { label: 'S3 is not reachable', patch: { systems: { calls: { 's3-put': { fault: { type: 'S3:CONNECTIVITY', description: 'Unable to reach the S3 endpoint' } } } } } },
+    { label: 'SQS is not reachable', patch: { systems: { queues: { [QUEUE]: { fault: 'CONNECTIVITY' } } } } },
+    { label: 'The order system does not know the shipment', patch: web(endpoint('PUT', DELIVERED, ok({ error: 'unknown order' }, 404))) },
+    { label: 'The order system is down', patch: web(endpoint('PUT', DELIVERED, down)) },
+  ],
+  requests: [
+    { label: 'A proof of delivery', ...post('/pod', pod) },
+    { label: 'A POD without shipment number', ...post('/pod', { signedBy: 'M. Okafor' }) },
+    { label: 'A PodReceived event from the queue', trigger: podEvent },
+    { label: 'A message that is not a PodReceived event', trigger: event({ type: 'Other', shipment: 'SHP-7001' }) },
+  ],
+  runs: [
+    { label: 'A POD is stored and queued', trigger: post('/pod', pod), expect: { status: 201, bodyHas: 'stored', logHas: 'POD stored for SHP-7001' } },
+    { label: 'A POD without shipment is refused', trigger: post('/pod', { signedBy: 'M. Okafor' }), expect: { status: 400, bodyHas: 'shipment is required', handled: 'APP:INVALID_POD' } },
+    { label: 'The queue event marks the order delivered', trigger: podEvent, expect: { logHas: 'Order SHP-7001 marked delivered' } },
+    { label: 'Another event stays on the queue', trigger: event({ type: 'Other', shipment: 'SHP-7001' }), expect: { logHas: 'Event left on the queue' } },
+    { label: 'S3 down answers 503', case: 'S3 is not reachable', trigger: post('/pod', pod), expect: { status: 503, bodyHas: 'send the POD again', handled: 'S3:CONNECTIVITY' } },
+    { label: 'SQS down answers 502', case: 'SQS is not reachable', trigger: post('/pod', pod), expect: { status: 502, bodyHas: 'event not queued', handled: 'SQS:CONNECTIVITY' } },
+    { label: 'An unknown order keeps the message', case: 'The order system does not know the shipment', trigger: podEvent, expect: { logHas: 'is unknown[\\s\\S]*Event left on the queue', handled: 'HTTP:NOT_FOUND' } },
+    { label: 'The order system down keeps the message', case: 'The order system is down', trigger: podEvent, expect: { logHas: 'Event left on the queue' } },
+  ],
+})
+
+const ACCOUNT = '/api/data/v9.2/{account}'
+const CONTRACT = '/v1.0/sites/{site}/drives/{drive}/root:/{folder}/{file}/content'
+const customer = { accountNumber: 'C-1001', name: 'Mira Okafor', city: 'Leeds' }
+const contract = post('/customers/C-1001/contract', { file: 'contract-2026.pdf', content: 'signed contract of Mira Okafor' })
+Object.assign(graph, {
+  scenario: {
+    systems: { http: [endpoint('PATCH', ACCOUNT, ok({ accountnumber: 'C-1001' })), endpoint('PUT', CONTRACT, ok({ id: 'file-01', name: 'contract-2026.pdf' }, 201))] },
+    properties: { 'app.key': 'brightmart-demo-key', 'secure::azure.clientSecret': 'demo-secret' },
+  },
+  cases: [
+    { label: 'Dataverse throttles and then accepts', patch: web(inTurn('PATCH', ACCOUNT, [ok({}, 429), ok({ accountnumber: 'C-1001' })])) },
+    { label: 'Dataverse refuses the token', patch: web(endpoint('PATCH', ACCOUNT, ok({ error: 'token refused' }, 401))) },
+    { label: 'The SharePoint site is not found', patch: web(endpoint('PUT', CONTRACT, ok({ error: 'itemNotFound' }, 404))) },
+    { label: 'The upload limit is only 10 bytes', patch: { properties: { 'graph.maxUploadBytes': '10' } } },
+  ],
+  requests: [
+    { label: 'A new customer', ...post('/customers', customer) },
+    { label: 'An account number that is too long', ...post('/customers', { ...customer, accountNumber: 'C-100100100100100100100' }) },
+    { label: 'A signed contract', ...contract },
+  ],
+  runs: [
+    { label: 'The customer is written to Dataverse', trigger: post('/customers', customer), expect: { status: 200, logHas: 'Account upserted: C-1001' } },
+    { label: 'A long account number is refused', trigger: post('/customers', { ...customer, accountNumber: 'C-100100100100100100100' }), expect: { status: 400, bodyHas: 'longer than 20', handled: 'APP:INVALID_ACCOUNT_NUMBER' } },
+    { label: 'The contract is filed in SharePoint', trigger: contract, expect: { status: 201, logHas: 'Contract filed: contract-2026.pdf' } },
+    { label: 'Throttling is waited out', case: 'Dataverse throttles and then accepts', trigger: post('/customers', customer), expect: { status: 200, logHas: 'limit reached[\\s\\S]*Account upserted', handled: 'TOO_MANY_REQUESTS' } },
+    { label: 'A refused token answers 502', case: 'Dataverse refuses the token', trigger: post('/customers', customer), expect: { status: 502, bodyHas: 'not available', handled: 'HTTP:UNAUTHORIZED' } },
+    { label: 'A missing site answers 404', case: 'The SharePoint site is not found', trigger: contract, expect: { status: 404, bodyHas: 'not found', handled: 'HTTP:NOT_FOUND' } },
+    { label: 'A contract over the limit answers 413', case: 'The upload limit is only 10 bytes', trigger: contract, expect: { status: 413, handled: 'APP:FILE_TOO_LARGE' } },
+  ],
+})
+
+const HOOK = '/webhooks/shopify/orders-create'
+const order = { id: 450789469, name: '#1001', total_price: '59.90', line_items: [{ sku: 'SKU-2001', quantity: 2 }] }
+// the HMAC SHA256 of the order above with the demo secret, in base64
+const SIGNATURE = '0LQtXVhnsxjVyFl5kfzqocRzQ9AMNUxO0/V9/RpQOAw='
+const hook = (signature) => post(HOOK, order, { 'x-shopify-hmac-sha256': signature, 'x-shopify-webhook-id': 'wh-1001' })
+const GRAPHQL = '/admin/api/2024-10/graphql.json'
+const health = { http: { method: 'GET', path: '/health' } }
+Object.assign(shopify, {
+  scenario: {
+    systems: { http: [endpoint('POST', GRAPHQL, ok({ data: { shop: { name: 'Brightmart Store' } } }))] },
+    properties: { 'app.key': 'brightmart-demo-key', 'secure::shopify.apiSecret': 'demo-shopify-secret', 'secure::shopify.accessToken': 'demo-token', 'secure::mq.clientSecret': 'demo-secret' },
+  },
+  cases: [
+    { label: 'The queue is not available', patch: { systems: { queues: { 'shopify-orders': { fault: 'CONNECTIVITY' } } } } },
+    { label: 'Shopify does not answer the health check', patch: web(endpoint('POST', GRAPHQL, down)) },
+    { label: 'Shopify is slower than the timeout', patch: web({ method: 'POST', path: GRAPHQL, latencyMs: 12000, respond: ok({}) }) },
+  ],
+  requests: [
+    { label: 'A signed order webhook', ...hook(SIGNATURE) },
+    { label: 'A forged webhook', ...hook('forged-signature') },
+    { label: 'Health check', ...health },
+  ],
+  runs: [
+    { label: 'A signed order is queued', trigger: hook(SIGNATURE), expect: { status: 200, bodyHas: 'queued', logHas: 'Order #1001 queued' } },
+    { label: 'A forged webhook is refused', trigger: hook('forged-signature'), expect: { status: 401, bodyHas: 'invalid signature', handled: 'APP:INVALID_SIGNATURE' } },
+    { label: 'The health check answers UP', trigger: health, expect: { status: 200, bodyHas: 'Brightmart Store' } },
+    { label: 'A queue failure answers 500', case: 'The queue is not available', trigger: hook(SIGNATURE), expect: { status: 500, logHas: 'send the webhook again', handled: 'CONNECTIVITY' } },
+    { label: 'Shopify down answers DOWN', case: 'Shopify does not answer the health check', trigger: health, expect: { status: 503, bodyHas: 'DOWN' } },
+    { label: 'A slow Shopify answers DOWN', case: 'Shopify is slower than the timeout', trigger: health, expect: { status: 503, bodyHas: 'DOWN', handled: 'HTTP:TIMEOUT' } },
+  ],
+})
 
 export const PROJECT = {
   'p-sf-setup': sf,

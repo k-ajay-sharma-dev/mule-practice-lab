@@ -5,9 +5,12 @@ import { upgrade } from './failures.js'
 const SLOW_BROKEN = `<flow name="get-order-status-flow">
   <http:listener config-ref="Papi_Listener_Config" path="/orders/{orderId}/status"/>
   <logger level="INFO" message="#['Status of order $(attributes.uriParams.orderId)']"/>
-  <http:request config-ref="Orders_Sapi_Config" method="GET" path="#['/orders/' ++ attributes.uriParams.orderId]" target="order"/>
-  <http:request config-ref="Customers_Sapi_Config" method="GET" path="#['/customers/' ++ vars.order.customerId]" target="customer"/>
-  <http:request config-ref="Inventory_Sapi_Config" method="GET" path="#['/stock/' ++ vars.order.sku]" target="stock" responseTimeout="10000"/>
+  <http:request config-ref="Orders_Sapi_Config" method="GET" path="#['/orders/' ++ attributes.uriParams.orderId]"/>
+  <set-variable variableName="order" value="#[payload]"/>
+  <http:request config-ref="Customers_Sapi_Config" method="GET" path="#['/customers/' ++ vars.order.customerId]"/>
+  <set-variable variableName="customer" value="#[payload]"/>
+  <http:request config-ref="Inventory_Sapi_Config" method="GET" path="#['/stock/' ++ vars.order.sku]" responseTimeout="10000"/>
+  <set-variable variableName="stock" value="#[payload]"/>
   <ee:transform doc:name="Build the order status">
     <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
@@ -22,9 +25,11 @@ output application/json
 </flow>`
 
 const SLOW_FIXED = SLOW_BROKEN.replace(
-  `  <http:request config-ref="Inventory_Sapi_Config" method="GET" path="#['/stock/' ++ vars.order.sku]" target="stock" responseTimeout="10000"/>`,
+  `  <http:request config-ref="Inventory_Sapi_Config" method="GET" path="#['/stock/' ++ vars.order.sku]" responseTimeout="10000"/>
+  <set-variable variableName="stock" value="#[payload]"/>`,
   `  <try>
-    <http:request config-ref="Inventory_Sapi_Config" method="GET" path="#['/stock/' ++ vars.order.sku]" target="stock" responseTimeout="2000"/>
+    <http:request config-ref="Inventory_Sapi_Config" method="GET" path="#['/stock/' ++ vars.order.sku]" responseTimeout="2000"/>
+    <set-variable variableName="stock" value="#[payload]"/>
     <error-handler>
       <on-error-continue type="HTTP:TIMEOUT, HTTP:CONNECTIVITY, HTTP:SERVICE_UNAVAILABLE">
         <logger level="WARN" message="Inventory did not answer, the status goes out without the stock"/>
@@ -59,8 +64,17 @@ const QUEUE_FIXED = QUEUE_BROKEN.replace(
 
 <flow name="order-events-consumer-flow">`,
 ).replace(
+  '  </db:insert>\n</flow>',
+  `  </db:insert>
+  <error-handler>
+    <on-error-continue type="MULE:DUPLICATE_MESSAGE">
+      <logger level="WARN" message="This event was handled before, nothing is written"/>
+    </on-error-continue>
+  </error-handler>
+</flow>`,
+).replace(
   `  <logger level="INFO" message="#['Event for order $(payload.orderId)']"/>`,
-  `  <idempotent-message-validator idempotentStore="Processed_Events_Store" valueExpression="#[payload.orderId ++ '-' ++ payload.sku]"/>
+  `  <idempotent-message-validator idExpression="#[payload.orderId ++ '-' ++ payload.sku]" objectStore="Processed_Events_Store"/>
   <logger level="INFO" message="#['Event for order $(payload.orderId)']"/>`,
 )
 
@@ -90,9 +104,50 @@ const RAW = {
     checks: [
       { label: 'A repeated event is recognised or written only once', has: 'idempotent-message-validator|ON CONFLICT|MERGE INTO|WHERE NOT EXISTS|<os:contains' },
       { label: 'The flow still reads the queue and writes the shipment', has: '<anypoint-mq:subscriber.*<db:(insert|update|execute-script)' },
-      { label: 'The key of the event holds the order ID', has: '(valueExpression|payload)[^<]*orderId|:orderId' },
+      { label: 'The key of the event holds the order ID', has: '(valueExpression|idExpression|payload)[^<]*orderId|:orderId' },
     ],
   },
 }
 
-export const FIX = Object.fromEntries(Object.entries(RAW).map(([id, e]) => [id, upgrade(e)]))
+// ---- Run and Debug
+const status = { http: { method: 'GET', path: '/orders/ORD-1001/status' } }
+const event = { message: { kind: 'mq', destination: 'order-events', payload: { orderId: 'ORD-1001', sku: 'SKU-1001', quantity: 2 } } }
+const second = { message: { kind: 'mq', destination: 'order-events', payload: { orderId: 'ORD-1001', sku: 'SKU-2001', quantity: 1 } } }
+const run = (label, trigger, expect, c) => ({ label, ...(c && { case: c }), trigger, expect })
+const stockApi = (more) => ({ method: 'GET', path: '/stock/{sku}', respond: { status: 200, body: { available: 4 } }, ...more })
+
+const RUNS = {
+  'p-led-slow': {
+    scenario: {
+      systems: {
+        http: [
+          { method: 'GET', path: '/orders/{id}', respond: { status: 200, body: { id: 'ORD-1001', status: 'PICKING', customerId: 'C-100', sku: 'SKU-1001' } } },
+          { method: 'GET', path: '/customers/{id}', respond: { status: 200, body: { name: 'Dana Reyes' } } },
+          stockApi(),
+        ],
+      },
+    },
+    cases: [
+      { label: 'The stock API is slow (8 seconds)', patch: { systems: { http: [stockApi({ latencyMs: 8000 })] } } },
+      { label: 'The stock API answers 503', patch: { systems: { http: [stockApi({ respond: { status: 503, body: {} } })] } } },
+    ],
+    requests: [{ label: 'Status of order ORD-1001', ...status }, { label: 'Status of another order', http: { method: 'GET', path: '/orders/ORD-1002/status' } }],
+    runs: [
+      run('The status with the stock', status, { status: 200, bodyHas: 'Dana Reyes.*"inStock":true' }),
+      run('A slow stock call no longer fails the status', status, { status: 200, bodyHas: 'unknown', handled: 'HTTP:TIMEOUT' }, 'The stock API is slow (8 seconds)'),
+      run('A failed stock call no longer fails the status', status, { status: 200, bodyHas: 'unknown', handled: 'HTTP:SERVICE_UNAVAILABLE' }, 'The stock API answers 503'),
+    ],
+  },
+  'p-led-queue': {
+    scenario: { systems: { db: { tables: { shipments: { rows: [] } } } } },
+    cases: [{ label: 'The same event is delivered a second time', patch: { systems: { objectStore: { Processed_Events_Store: { 'ORD-1001-SKU-1001': true } } } } }],
+    requests: [{ label: 'An order event', trigger: event }, { label: 'The second product of the same order', trigger: second }],
+    runs: [
+      run('A new event is handled', event, { logHas: 'Event for order ORD-1001' }),
+      run('A repeat writes nothing', event, { logHas: 'handled before, nothing is written', handled: 'MULE:DUPLICATE_MESSAGE' }, 'The same event is delivered a second time'),
+      run('Another SKU of the order is not a repeat', second, { logHas: 'Event for order ORD-1001' }, 'The same event is delivered a second time'),
+    ],
+  },
+}
+
+export const FIX = Object.fromEntries(Object.entries(RAW).map(([id, e]) => [id, upgrade({ ...e, ...RUNS[id] })]))

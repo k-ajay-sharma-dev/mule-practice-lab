@@ -98,8 +98,10 @@ const secureGlobal = (secret) => glob([LISTENER, SECURE, sapiCfg('Orders_Sapi_Co
 const PAPI_MAIN = `<flow name="get-order-status-flow">
   <http:listener config-ref="HTTP_Listener_Config" path="/orders/{orderId}/status"/>
   <flow-ref name="trace-start"/>
-  <http:request config-ref="Orders_Sapi_Config" method="GET" path="#['/orders/' ++ attributes.uriParams.orderId]" target="order"/>
-  <http:request config-ref="Customers_Sapi_Config" method="GET" path="#['/customers/' ++ vars.order.customerId]" target="customer"/>
+  <http:request config-ref="Orders_Sapi_Config" method="GET" path="#['/orders/' ++ attributes.uriParams.orderId]"/>
+  <set-variable variableName="order" value="#[payload]"/>
+  <http:request config-ref="Customers_Sapi_Config" method="GET" path="#['/customers/' ++ vars.order.customerId]"/>
+  <set-variable variableName="customer" value="#[payload]"/>
   ${tf('Build the order status', '{ orderId: vars.order.id, status: vars.order.status, customerName: vars.customer.name }')}
   <flow-ref name="log-with-correlation-id"/>
 </flow>
@@ -143,8 +145,10 @@ const contractGlobal = glob([LISTENER, sapiCfg('Orders_Sapi_Config', '${secure::
 const CONTRACT_MAIN = `<flow name="get-order-status-flow">
   <http:listener config-ref="HTTP_Listener_Config" path="/orders/{orderId}/status"/>
   <flow-ref name="trace-start"/>
-  <http:request config-ref="Orders_Sapi_Config" method="GET" path="#['/orders/' ++ attributes.uriParams.orderId]" target="order"/>
-  <http:request config-ref="Customers_Sapi_Config" method="GET" path="#['/customers/' ++ vars.order.customerId]" target="customer"/>
+  <http:request config-ref="Orders_Sapi_Config" method="GET" path="#['/orders/' ++ attributes.uriParams.orderId]"/>
+  <set-variable variableName="order" value="#[payload]"/>
+  <http:request config-ref="Customers_Sapi_Config" method="GET" path="#['/customers/' ++ vars.order.customerId]"/>
+  <set-variable variableName="customer" value="#[payload]"/>
   ${tf('Build the order status', '{ orderId: vars.order.id, status: vars.order.status, customerName: vars.customer.name }')}
   <flow-ref name="log-with-correlation-id"/>
   <error-handler ref="Process_Error_Handler"/>
@@ -215,8 +219,10 @@ const PROMOTE_SECURE = (file) => `<secure-properties:config name="Secure_Props" 
 const PROMOTE_MAIN = `<flow name="get-order-status-flow">
   <http:listener config-ref="HTTP_Listener_Config" path="/orders/{orderId}/status"/>
   <flow-ref name="trace-start"/>
-  <http:request config-ref="Orders_Sapi_Config" method="GET" path="#['/orders/' ++ attributes.uriParams.orderId]" target="order"/>
-  <http:request config-ref="Customers_Sapi_Config" method="GET" path="#['/customers/' ++ vars.order.customerId]" target="customer"/>
+  <http:request config-ref="Orders_Sapi_Config" method="GET" path="#['/orders/' ++ attributes.uriParams.orderId]"/>
+  <set-variable variableName="order" value="#[payload]"/>
+  <http:request config-ref="Customers_Sapi_Config" method="GET" path="#['/customers/' ++ vars.order.customerId]"/>
+  <set-variable variableName="customer" value="#[payload]"/>
   <flow-ref name="build-status"/>
   <flow-ref name="log-with-correlation-id"/>
 </flow>
@@ -410,3 +416,98 @@ export const FIX = {
     ],
   },
 }
+
+// ---- Run and Debug: the backend of each lab, the failure cases, the requests and what the fixed project must answer
+const get = (path, query) => ({ http: { method: 'GET', path, ...(query && { query }) } })
+const post = { http: { method: 'POST', path: '/orders', body: { customerId: 'C-100', sku: 'SKU-1001', quantity: 1 } } }
+const api = (method, path, body, status = 200) => ({ method, path, respond: { status, body } })
+const refused = (method, path) => ({ method, path, respond: { fault: 'CONNECTIVITY' } })
+const run = (label, trigger, expect, c) => ({ label, ...(c && { case: c }), trigger, expect })
+const status = get('/orders/ORD-1001/status')
+const papiApis = [
+  api('GET', '/orders/{id}', { id: 'ORD-1001', status: 'PICKING', customerId: 'C-100' }),
+  api('GET', '/customers/{id}', { name: 'Dana Reyes' }),
+  api('POST', '/orders', { orderId: 'ORD-1004', status: 'NEW' }, 201),
+]
+const papiRequests = [{ label: 'Status of order ORD-1001', ...status }, { label: 'Create an order', ...post }]
+const mine = get('/my-orders/ORD-1001')
+const order = get('/orders/ORD-1001')
+const list = get('/orders', { customerId: 'C-100' })
+
+const RUNS = {
+  'p-led-design': {
+    scenario: {
+      systems: {
+        db: { tables: { orders: { key: 'order_id', rows: [{ order_id: 'ORD-1001', status: 'SHIPPED', eta: '2026-11-14' }] } } },
+        http: [api('GET', '/orders/{id}/status', { orderId: 'ORD-1001', status: 'SHIPPED', eta: '2026-11-14' }), api('GET', '/orders', [{ orderId: 'ORD-1001', status: 'SHIPPED' }])],
+      },
+    },
+    cases: [
+      { label: 'Oracle is switched off', patch: { systems: { db: { fault: 'CONNECTIVITY' } } } },
+      { label: 'The Process API does not answer', patch: { systems: { http: [refused('GET', '/orders/{id}/status')] } } },
+    ],
+    requests: [{ label: 'One order for the mobile app', ...mine }, { label: 'The orders of a customer', ...get('/my-orders', { customerId: 'C-100' }) }],
+    runs: [
+      run('The order comes from the Process API', mine, { status: 200, bodyHas: 'ORD-1001.*SHIPPED.*2026-11-14' }),
+      run('The screen no longer depends on Oracle', mine, { status: 200, bodyHas: 'SHIPPED' }, 'Oracle is switched off'),
+      run('The Process API is down', mine, { status: 500, logHas: 'HTTP:CONNECTIVITY' }, 'The Process API does not answer'),
+    ],
+  },
+  'p-led-secure': {
+    scenario: { systems: { http: papiApis } },
+    cases: [{ label: 'orders-sapi refuses the client secret', patch: { systems: { http: [api('GET', '/orders/{id}', { error: 'invalid client' }, 401)] } } }],
+    requests: papiRequests,
+    runs: [
+      run('The status still works with the secret moved', status, { status: 200, bodyHas: 'Dana Reyes' }),
+      run('A new order is still sent', post, { status: 200, bodyHas: 'ORD-1004' }),
+      run('A wrong secret is refused', status, { status: 401, logHas: 'HTTP:UNAUTHORIZED' }, 'orders-sapi refuses the client secret'),
+    ],
+  },
+  'p-led-contract': {
+    scenario: { systems: { http: papiApis } },
+    cases: [
+      { label: 'orders-sapi refuses the credentials (401)', patch: { systems: { http: [api('GET', '/orders/{id}', { error: 'invalid client' }, 401)] } } },
+      { label: 'orders-sapi does not answer', patch: { systems: { http: [refused('GET', '/orders/{id}')] } } },
+    ],
+    requests: papiRequests,
+    runs: [
+      run('A healthy status', status, { status: 200, bodyHas: 'Dana Reyes' }),
+      run('A refused call is answered with 500', status, { status: 500, bodyHas: 'order-status-unavailable.*correlationId', logHas: 'refused the credentials', handled: 'HTTP:UNAUTHORIZED' }, 'orders-sapi refuses the credentials (401)'),
+      run('An unreachable system is still 503', status, { status: 503, bodyHas: 'system-api-unavailable', handled: 'HTTP:CONNECTIVITY' }, 'orders-sapi does not answer'),
+    ],
+  },
+  'p-led-replace': {
+    scenario: {
+      systems: {
+        db: {
+          tables: { orders: { key: 'order_id', rows: [{ order_id: 'ORD-1001', customer_id: 'C-100', status: 'SHIPPED', total: 59.9, created: '2026-11-10T09:00:00Z' }, { order_id: 'ORD-1002', customer_id: 'C-100', status: null, total: 120, created: '2026-11-12T09:00:00Z' }] } },
+          // the database is now PostgreSQL, which rejects the Oracle words
+          failWhen: [
+            { match: 'ROWNUM', description: 'ERROR: column "rownum" does not exist' },
+            { match: 'NVL(', description: 'ERROR: function nvl(character varying, unknown) does not exist' },
+            { match: 'SYSDATE', description: 'ERROR: column "sysdate" does not exist' },
+          ],
+        },
+      },
+    },
+    cases: [{ label: 'PostgreSQL does not answer', patch: { systems: { db: { fault: 'CONNECTIVITY' } } } }],
+    requests: [{ label: 'Order ORD-1001', ...order }, { label: 'Order ORD-1002, no status yet', ...get('/orders/ORD-1002') }, { label: 'Orders of customer C-100', ...list }],
+    runs: [
+      run('One order with the fields of the contract', order, { status: 200, bodyHas: 'orderId.*ORD-1001.*customerId.*C-100.*SHIPPED' }),
+      run('A missing status reads NEW', get('/orders/ORD-1002'), { status: 200, bodyHas: 'NEW' }),
+      run('The recent orders of a customer', list, { status: 200, bodyHas: 'ORD-1001.*ORD-1002' }),
+      run('The database is down', order, { status: 500, logHas: 'DB:CONNECTIVITY' }, 'PostgreSQL does not answer'),
+    ],
+  },
+  'p-led-promote': {
+    scenario: { systems: { http: papiApis } },
+    cases: [{ label: 'customers-sapi does not answer', patch: { systems: { http: [refused('GET', '/customers/{id}')] } } }],
+    requests: papiRequests,
+    runs: [
+      run('The status is built from orders and customers', status, { status: 200, bodyHas: 'Dana Reyes' }),
+      run('A new order is sent', post, { status: 200, bodyHas: 'ORD-1004' }),
+      run('customers-sapi is down', status, { status: 500, logHas: 'HTTP:CONNECTIVITY' }, 'customers-sapi does not answer'),
+    ],
+  },
+}
+for (const [id, r] of Object.entries(RUNS)) Object.assign(FIX[id], r)

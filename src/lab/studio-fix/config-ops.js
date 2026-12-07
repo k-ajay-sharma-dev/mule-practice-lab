@@ -379,3 +379,62 @@ export const FIX = {
     ],
   },
 }
+
+// What Run and Debug need: the backend (scenario), the failure cases, requests for the Test Client and the runs that check the
+// fixed project. The simulator does not read the connection settings (host, URL, TLS, SMTP login), log4j2.xml, pom.xml or API
+// Autodiscovery, so a fault that sits there is shown as a failure case.
+const http = (method, path, status, body = {}) => ({ method, path, respond: { status, body } })
+const refused = (method, path) => ({ method, path, respond: { fault: 'CONNECTIVITY' } })
+const patchHttp = (...list) => ({ systems: { http: list } })
+const call = (label, method, path, body, query) => ({ label, http: { method, path, ...(body && { body }), ...(query && { query }) } })
+const job = (label, flow) => ({ label, trigger: { schedule: { flow } } })
+const run = (req, expect, label, c) => ({ label: label ?? req.label, ...(c && { case: c }), trigger: req.trigger ?? { http: req.http }, expect })
+// the first request is the main one, each case is [label, patch, expect]
+const world = (systems, requests, ok, cases, properties) => ({
+  scenario: { systems, ...(properties && { properties }) },
+  cases: cases.map(([label, patch]) => ({ label, patch })),
+  requests,
+  runs: [
+    ...requests.map((r, i) => run(r, Array.isArray(ok) ? ok[i] : ok)),
+    ...cases.map(([label, , expect]) => run(requests[0], expect, label, label)),
+  ],
+})
+
+const api = (method, path, body, requests, status, label) => world(
+  { http: [http(method, path, status, body)] },
+  requests,
+  { status: 200, logHas: 'handled|captured|registered|answered' },
+  [[label, patchHttp(refused(method, path)), { status: 500, logHas: 'Connection refused' }]],
+)
+const shipments = () => {
+  const ok = { status: 200, logHas: 'Shipments request received' }
+  return world({}, [call('Read the shipments', 'GET', '/shipments'), call('Read one shipment', 'GET', '/shipments/SH-1001')], ok, [['A partner calls after the redeploy', {}, ok]])
+}
+const partner = () => api('GET', '/', [{ shipmentId: 'SH-1001', status: 'IN_TRANSIT' }],
+  [call('Read the shipments', 'GET', '/shipments'), call('Read one shipment', 'GET', '/shipments/SH-1001')], 200, 'The partner refuses the connection')
+
+const RUN = {
+  'p-logs-forwarding': api('POST', '/orders', { orderId: 'ORD-5001', status: 'CAPTURED' },
+    [call('Capture an order', 'POST', '/orders', { orderId: 'ORD-5001', total: 240 }), call('Capture a second order', 'POST', '/orders', { orderId: 'ORD-5002', total: 90 })], 201, 'The order backend refuses the connection'),
+  'p-splunk-setup': api('POST', '/returns', { returnId: 'RET-2001', status: 'REGISTERED' },
+    [call('Register a return', 'POST', '/returns', { orderId: 'ORD-5001', reason: 'damaged' }), call('Register a second return', 'POST', '/returns', { orderId: 'ORD-5002', reason: 'wrong size' })], 201, 'The returns backend refuses the connection'),
+  'p-api-unregistered': shipments(),
+  'p-api-creds': shipments(),
+  'p-api-client-credentials': world(
+    { http: [http('GET', '/shipments', 200, [{ shipmentId: 'SH-1001', status: 'IN_TRANSIT' }])] },
+    [job('Run the price job', 'pricing-desk-prices-flow'), job('Run the price job again', 'pricing-desk-prices-flow')],
+    { logHas: 'Shipments read for the Pricing Desk' },
+    [['The client secret is wrong', patchHttp(http('GET', '/shipments', 401, { error: 'Authentication denied' })), { logHas: 'unauthorized \\(401\\)' }]],
+    { 'secure::shipments.client_secret': 'pricing-desk-secret-fake' },
+  ),
+  'p-api-deploy': partner(),
+  'p-api-500': partner(),
+  // the container is part of the path, so the wrong name shows the symptom
+  'p-job-alert': world(
+    { http: [http('PUT', '/customer-export/customers.json', 201), http('PUT', '/customer-exports/customers.json', 404, { error: 'ContainerNotFound' })] },
+    [job('Run the nightly export', 'customer-export-flow'), job('Run the export again', 'customer-export-flow')],
+    { logHas: 'Customer export uploaded' },
+    [['The storage account refuses the upload', patchHttp(http('PUT', '/customer-export/customers.json', 403, { error: 'AuthorizationFailure' })), { logHas: 'forbidden \\(403\\)' }]],
+  ),
+}
+for (const [id, extra] of Object.entries(RUN)) Object.assign(FIX[id], extra)

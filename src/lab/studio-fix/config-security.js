@@ -101,10 +101,12 @@ const SAS_CFG = `<http:request-config name="Blob_Config">
 const SAS_MAIN = `<flow name="archive-flow">
   <scheduler><scheduling-strategy><cron expression="0 0 1 * * ?"/></scheduling-strategy></scheduler>
   <set-variable variableName="sas" value="\${blob.sas}"/>
+  <set-variable variableName="fileName" value="invoices-of-the-day.zip"/>
   <http:request method="PUT" config-ref="Blob_Config" path="#['/' ++ p('blob.container') ++ '/' ++ vars.fileName]">
     <http:headers>#[{ 'x-ms-blob-type': 'BlockBlob' }]</http:headers>
     <http:query-params>#[output application/java --- { sas: vars.sas }]</http:query-params>
   </http:request>
+  <logger level="INFO" message="Invoices archived"/>
 </flow>`
 const SAS_YAML = (sas) => `blob:\n  account: brightmartarchive\n  container: invoices\n  sas: "${sas}"\n`
 
@@ -117,6 +119,7 @@ const SMTP_MAIN = `<flow name="sales-summary-flow">
   <email:send config-ref="Mail_Config" fromAddress="\${smtp.user}" subject="Sales summary of yesterday">
     <email:to-addresses><email:to-address value="stores@brightmart.example"/></email:to-addresses>
   </email:send>
+  <logger level="INFO" message="Summary sent"/>
 </flow>`
 const SMTP_YAML = (pw) => `smtp:\n  host: smtp.mail.brightmart.lab\n  port: "587"\n  user: sales-reports@brightmart.example\n  password: "${pw}"\n`
 
@@ -139,20 +142,29 @@ const API_YAML = (version, rest = '') => `http:\n  port: "8081"\napi:\n  id: "19
 // p-ver-app-rollback
 const ROLL_MAIN = `<flow name="get-order-flow">
   <http:listener config-ref="HTTP_Listener_config" path="/orders/{id}"/>
+  <set-variable variableName="orderId" value="#[attributes.uriParams.id]"/>
   <db:select config-ref="Orders_DB_Config">
     <db:sql>SELECT l.sku, l.qty FROM order_lines l WHERE l.order_id = :id</db:sql>
-    <db:input-parameters>#[{ id: attributes.uriParams.id }]</db:input-parameters>
+    <db:input-parameters>#[{ id: vars.orderId }]</db:input-parameters>
   </db:select>
+  <ee:transform doc:name="Lines as the order document">
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{ lines: { line: if (sizeOf(payload) == 1) payload[0] else payload } }]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
   <ee:transform>
     <ee:message>
       <ee:set-payload><![CDATA[%dw 2.0
 output application/json
 ---
-{ orderId: attributes.uriParams.id, line: payload.lines.line }]]></ee:set-payload>
+{ orderId: vars.orderId, line: payload.lines.line as Object }]]></ee:set-payload>
     </ee:message>
   </ee:transform>
 </flow>`
-const ROLL_MAIN_FIXED = ROLL_MAIN.replace('line: payload.lines.line', 'lines: flatten([payload.lines.line])')
+const ROLL_MAIN_FIXED = ROLL_MAIN.replace('line: payload.lines.line as Object', 'lines: flatten([payload.lines.line])')
 const ROLL_DB = `<db:config name="Orders_DB_Config">
   <db:mssql-connection host="\${db.host}" port="1433" user="\${db.user}" password="\${secure::db.password}" databaseName="\${db.name}"/>
 </db:config>`
@@ -164,13 +176,15 @@ const RET_CFG = `<http:request-config name="Customers_Config">
 </http:request-config>`
 const RET_MAIN = `<flow name="return-contact-flow">
   <http:listener config-ref="HTTP_Listener_config" path="/returns/{id}"/>
+  <set-variable variableName="returnId" value="#[attributes.uriParams.id]"/>
+  <set-variable variableName="customerId" value="#[attributes.queryParams.customerId default 'C-1001']"/>
   <http:request method="GET" config-ref="Customers_Config" path="#['/customers/' ++ vars.customerId]"/>
   <ee:transform>
     <ee:message>
       <ee:set-payload><![CDATA[%dw 2.0
 output application/json
 ---
-{ returnId: attributes.uriParams.id, notify: payload.email }]]></ee:set-payload>
+{ returnId: vars.returnId, notify: payload.email }]]></ee:set-payload>
     </ee:message>
   </ee:transform>
 </flow>`
@@ -182,13 +196,14 @@ const INV_CFG = `<http:request-config name="Inventory_Config">
 </http:request-config>`
 const INV_MAIN = `<flow name="check-stock-flow">
   <http:listener config-ref="HTTP_Listener_config" path="/fulfil/{sku}"/>
+  <set-variable variableName="sku" value="#[attributes.uriParams.sku]"/>
   <http:request method="GET" config-ref="Inventory_Config" path="#['/stock/' ++ attributes.uriParams.sku]"/>
   <ee:transform>
     <ee:message>
       <ee:set-payload><![CDATA[%dw 2.0
 output application/json
 ---
-{ sku: attributes.uriParams.sku, available: payload.available }]]></ee:set-payload>
+{ sku: vars.sku, available: payload.available }]]></ee:set-payload>
     </ee:message>
   </ee:transform>
 </flow>`
@@ -413,3 +428,87 @@ export const FIX = {
     ],
   },
 }
+
+// What Run and Debug need: the backend (scenario), the failure cases, requests for the Test Client and the runs that check the
+// fixed project. The simulator does not read the connection settings (host, URL, TLS, SMTP login), log4j2.xml, pom.xml or API
+// Autodiscovery, so a fault that sits there is shown as a failure case.
+const http = (method, path, status, body = {}) => ({ method, path, respond: { status, body } })
+const refused = (method, path) => ({ method, path, respond: { fault: 'CONNECTIVITY' } })
+const patchHttp = (...list) => ({ systems: { http: list } })
+const call = (label, method, path, body, query) => ({ label, http: { method, path, ...(body && { body }), ...(query && { query }) } })
+const job = (label, flow) => ({ label, trigger: { schedule: { flow } } })
+const run = (req, expect, label, c) => ({ label: label ?? req.label, ...(c && { case: c }), trigger: req.trigger ?? { http: req.http }, expect })
+// the first request is the main one, each case is [label, patch, expect]
+const world = (systems, requests, ok, cases, properties) => ({
+  scenario: { systems, ...(properties && { properties }) },
+  cases: cases.map(([label, patch]) => ({ label, patch })),
+  requests,
+  runs: [
+    ...requests.map((r, i) => run(r, Array.isArray(ok) ? ok[i] : ok)),
+    ...cases.map(([label, , expect]) => run(requests[0], expect, label, label)),
+  ],
+})
+
+const failed = (type) => ({ status: 500, logHas: type })
+const orderOf = (id) => call(`Read order ${id}`, 'GET', `/orders/${id}`)
+const logged = { status: 200, logHas: 'Request received' }
+const LINES = { order_lines: { key: 'line_id', rows: [{ line_id: 1, order_id: 'ORD-5001', sku: 'H-100', qty: 2 }, { line_id: 2, order_id: 'ORD-5001', sku: 'H-210', qty: 1 }, { line_id: 3, order_id: 'ORD-5002', sku: 'H-100', qty: 4 }] } }
+
+const RUN = {
+  'p-sec-mtls': world(
+    { http: [http('GET', '/orders/{id}', 200, { orderId: 'ORD-5001', status: 'SHIPPED' })] },
+    [orderOf('ORD-5001'), orderOf('ORD-5002')],
+    { status: 200, bodyHas: 'SHIPPED' },
+    [['The System API ends the TLS handshake', patchHttp(refused('GET', '/orders/{id}')), failed('HTTP:CONNECTIVITY')]],
+  ),
+  'p-fail-expired-cert': world(
+    { http: [http('POST', '/v2/payments', 201, { paymentId: 'PAY-9001', status: 'ACCEPTED' })] },
+    [call('Send a payment', 'POST', '/payments', { orderId: 'ORD-5001', amount: 240 }), call('Send a second payment', 'POST', '/payments', { orderId: 'ORD-5002', amount: 90 })],
+    { status: 200, bodyHas: 'ACCEPTED' },
+    [['The certificate of the bank is not trusted', patchHttp(refused('POST', '/v2/payments')), failed('HTTP:CONNECTIVITY')]],
+  ),
+  'p-fail-sas-expired': world(
+    { http: [http('PUT', '/invoices/{name}', 201)] },
+    [job('Run the night archive', 'archive-flow'), job('Run the archive again', 'archive-flow')],
+    { logHas: 'Invoices archived' },
+    [['The SAS token has expired', patchHttp(http('PUT', '/invoices/{name}', 403, { error: 'AuthenticationFailed' })), { logHas: 'HTTP:FORBIDDEN' }]],
+    { 'secure::blob.sas': 'sv=2025-01-05&se=2027-11-03&sp=cw&sig=FAKE-NEW-SIGNATURE' },
+  ),
+  'p-fail-smtp-auth': world(
+    {},
+    [job('Send the summary', 'sales-summary-flow'), job('Send it again', 'sales-summary-flow')],
+    { logHas: 'Summary sent' },
+    [['The mail server rejects the password', { systems: { email: { fault: 'AUTHENTICATION' } } }, { logHas: 'EMAIL:CONNECTIVITY' }]],
+    { 'secure::smtp.password': 'fake-app-password' },
+  ),
+  // the flow logs where it takes the key from: Text with the fault, JWKS after the fix
+  'p-fail-jwt-key-rotation': world(
+    {},
+    [call('The Driver App asks for deliveries', 'GET', '/deliveries'), call('Ask again', 'GET', '/deliveries')],
+    { status: 200, logHas: 'key origin JWKS' },
+    [['The provider has rotated its signing key', {}, { status: 200, logHas: 'key origin JWKS' }]],
+  ),
+  'p-ver-semver-bump': world({}, [call('Read the orders', 'GET', '/api/orders'), call('Read one order', 'GET', '/api/orders/ORD-5001')], logged, [['A caller of release 1.2.3 calls the new release', {}, logged]]),
+  'p-ver-app-rollback': world(
+    { db: { tables: LINES } },
+    [orderOf('ORD-5001'), orderOf('ORD-5002')],
+    [{ status: 200, bodyHas: 'H-100.*H-210' }, { status: 200, bodyHas: '"lines":\\[\\{"sku":"H-100","qty":4\\}\\]' }],
+    [['The database is down', { systems: { db: { fault: 'CONNECTIVITY' } } }, failed('DB:CONNECTIVITY')]],
+    { 'secure::db.password': 'fake-db-password' },
+  ),
+  // v1 is retired: the answer has only the field of v2
+  'p-ver-deprecate-retire': world(
+    { http: [http('GET', '/customers/{id}', 200, { customerId: 'C-1001', contactEmail: 'sam@brightmart.example' })] },
+    [call('Contact for a return', 'GET', '/returns/RET-2001', null, { customerId: 'C-1001' }), call('Contact for another return', 'GET', '/returns/RET-2002', null, { customerId: 'C-1001' })],
+    { status: 200, bodyHas: 'sam@brightmart' },
+    [['There is no such customer', patchHttp(http('GET', '/customers/{id}', 404)), failed('HTTP:NOT_FOUND')]],
+  ),
+  // v2 answers with a list of warehouses
+  'p-ver-dependency-impact': world(
+    { http: [http('GET', '/stock/{sku}', 200, { warehouses: [{ id: 'LEEDS', available: 7 }, { id: 'YORK', available: 5 }] })] },
+    [call('Stock of SKU-1001', 'GET', '/fulfil/SKU-1001'), call('Stock of SKU-1002', 'GET', '/fulfil/SKU-1002')],
+    { status: 200, bodyHas: '"available":12' },
+    [['The Inventory API answers 503', patchHttp(http('GET', '/stock/{sku}', 503)), failed('HTTP:SERVICE_UNAVAILABLE')]],
+  ),
+}
+for (const [id, extra] of Object.entries(RUN)) Object.assign(FIX[id], extra)

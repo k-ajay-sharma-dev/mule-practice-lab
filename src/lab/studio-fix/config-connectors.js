@@ -298,3 +298,55 @@ export const FIX = {
     ],
   },
 }
+
+// What Run and Debug need: the backend (scenario), the failure cases, requests for the Test Client and the runs that check the
+// fixed project. The simulator does not read the connection settings (host, URL, TLS, SMTP login), log4j2.xml, pom.xml or API
+// Autodiscovery, so a fault that sits there is shown as a failure case.
+const http = (method, path, status, body = {}) => ({ method, path, respond: { status, body } })
+const refused = (method, path) => ({ method, path, respond: { fault: 'CONNECTIVITY' } })
+const patchHttp = (...list) => ({ systems: { http: list } })
+const call = (label, method, path, body, query) => ({ label, http: { method, path, ...(body && { body }), ...(query && { query }) } })
+const job = (label, flow) => ({ label, trigger: { schedule: { flow } } })
+const run = (req, expect, label, c) => ({ label: label ?? req.label, ...(c && { case: c }), trigger: req.trigger ?? { http: req.http }, expect })
+// the first request is the main one, each case is [label, patch, expect]
+const world = (systems, requests, ok, cases, properties) => ({
+  scenario: { systems, ...(properties && { properties }) },
+  cases: cases.map(([label, patch]) => ({ label, patch })),
+  requests,
+  runs: [
+    ...requests.map((r, i) => run(r, Array.isArray(ok) ? ok[i] : ok)),
+    ...cases.map(([label, , expect]) => run(requests[0], expect, label, label)),
+  ],
+})
+
+const ALERT = { ci: 'POS-0412', check: 'printer', summary: 'Receipt printer offline' }
+const ci = (group) => http('GET', '/api/now/table/cmdb_ci', 200, { result: [{ sys_id: 'ci-0412', name: 'POS-0412', support_group: group }] })
+
+const RUN = {
+  'p-rtf-oomkilled': world(
+    { files: { 'inventory-full-20261127.csv': 'sku,onHand,location\nSKU-1001,12,LEEDS\nSKU-1002,0,YORK\n' }, http: [http('POST', '/feed/inventory', 202)] },
+    [job('Run the export', 'inventory-export-flow'), job('Run the next export', 'inventory-export-flow')],
+    { logHas: 'Inventory exported' },
+    [['The marketplace feed answers 503', patchHttp(http('POST', '/feed/inventory', 503)), { logHas: 'service unavailable \\(503\\)' }]],
+  ),
+  'p-epic-scope': world(
+    { http: [http('POST', '/oauth2/token', 200, { access_token: 'fake-token' }), http('GET', '/Observation', 200, { resourceType: 'Bundle', total: 1 })] },
+    [call('Lab results of a patient', 'GET', '/patients/MRN-1001/labs'), call('Lab results of another patient', 'GET', '/patients/MRN-1002/labs')],
+    { status: 200, bodyHas: 'Bundle', logHas: 'Lab results read' },
+    [['The token has no Observation scope', patchHttp(http('GET', '/Observation', 403, { resourceType: 'OperationOutcome' })), { status: 500, logHas: 'forbidden \\(403\\)' }]],
+  ),
+  'p-aws-sts-role': world(
+    { http: [{ method: 'GET', path: '/images/new', respond: { status: 200, body: 'jpeg-bytes', headers: { name: 'sku-1001.jpg', 'content-type': 'image/jpeg' } } }] },
+    [job('Run the image copy', 'media-sync-flow'), job('Run it again later', 'media-sync-flow')],
+    { logHas: 'Image copied' },
+    [['The session token has expired', { systems: { calls: { 's3-put': { fault: { type: 'S3:EXPIRED_TOKEN', description: 'The provided token has expired.' } } } } }, { logHas: 'token has expired' }]],
+  ),
+  // the empty group is in the data of the case, where the flow with the fault creates an incident that belongs to nobody
+  'p-snow-acl': world(
+    { http: [ci({ value: 'grp-store-it' }), http('POST', '/api/now/table/incident', 201, { result: { number: 'INC0010001' } })] },
+    [call('Alert of a till printer', 'POST', '/alerts', ALERT), call('Alert of a card reader', 'POST', '/alerts', { ...ALERT, check: 'card-reader', summary: 'Card reader offline' })],
+    { status: 200, bodyHas: 'INC0010001', logHas: 'Incident created' },
+    [['The support group of the CI comes back empty', patchHttp(ci({ value: '' })), { status: 500, logHas: 'has no support group' }]],
+  ),
+}
+for (const [id, extra] of Object.entries(RUN)) Object.assign(FIX[id], extra)

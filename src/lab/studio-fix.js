@@ -21,6 +21,7 @@
 import { markStudioTask } from './platform.js'
 import { insertStep } from './studio-infuse.js'
 import { wrapMule } from '../studio/lab-task.js'
+import { runnable } from './studio-project.js'
 import { FIX as jobsApi } from './studio-fix/jobs-api.js'
 import { FIX as failures } from './studio-fix/failures.js'
 import { FIX as filesDb } from './studio-fix/files-db.js'
@@ -82,7 +83,7 @@ export function infuseStudioFix(lab) {
     start() {
       const s = lab.start()
       s.studio = [...(s.studio ?? []).filter((p) => p.name !== cfg.app), projectOf(cfg)]
-      s.studioTasks = { ...s.studioTasks, [cfg.app]: isBuild(cfg) ? { brief: cfg.brief, xml: cfg.xml } : { brief: cfg.brief, checks: cfg.checks, fixed: cfg.fixed ?? '', fixedFiles: cfg.fixedFiles, ...(cfg.build && { build: true }) } }
+      s.studioTasks = { ...s.studioTasks, [cfg.app]: isBuild(cfg) ? { brief: cfg.brief, xml: cfg.xml } : { brief: cfg.brief, checks: cfg.checks, fixed: cfg.fixed ?? '', fixedFiles: cfg.fixedFiles, ...(cfg.build && { build: true }), ...runnable(cfg) } }
       return s
     },
     solve: (start) => markStudioTask(lab.solve(start), cfg.app),

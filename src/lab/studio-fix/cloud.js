@@ -55,7 +55,8 @@ const S3_BROKEN = `<flow name="archive-invoices-flow">
   <scheduler>
     <scheduling-strategy><fixed-frequency frequency="5" timeUnit="MINUTES"/></scheduling-strategy>
   </scheduler>
-  <http:request config-ref="Invoice_API_Config" method="GET" path="/invoices/closed" target="closed"/>
+  <http:request config-ref="Invoice_API_Config" method="GET" path="/invoices/closed"/>
+  <set-variable variableName="closed" value="#[payload]"/>
   <foreach collection="#[vars.closed]">
     <set-variable variableName="number" value="#[payload.number]"/>
     <http:request config-ref="Invoice_API_Config" method="GET" path="#['/invoices/' ++ vars.number ++ '/pdf']"/>
@@ -68,7 +69,7 @@ const S3_BROKEN = `<flow name="archive-invoices-flow">
 
 const SQS_STORE = '' // the object store Refund_Store is a global element of global.xml
 const sqsFlow = (visibility, validator, handler) => `${SQS_STORE}<flow name="refund-listener-flow">
-  <sqs:message-listener config-ref="SQS_Config" queueUrl="https://sqs.eu-west-1.amazonaws.com/123456789012/brightmart-returns"
+  <sqs:receivemessages config-ref="SQS_Config" queueUrl="https://sqs.eu-west-1.amazonaws.com/123456789012/brightmart-returns"
       numberOfConsumers="4" visibilityTimeout="${visibility}" waitTimeSeconds="20"/>${validator}
   <logger level="INFO" message="#['Refunding ' ++ payload.rma]"/>
   <set-variable variableName="rma" value="#[payload.rma]"/>
@@ -141,7 +142,7 @@ const costFlows = (wait) => `<flow name="order-export-flow">
     <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
 ---
-{ query: "query (\$cursor: String) { orders(first: 75, after: \$cursor) { edges { node { id name lineItems(first: 10) { edges { node { sku quantity } } } } } pageInfo { hasNextPage endCursor } } }",
+{ query: "query (\\$cursor: String) { orders(first: 75, after: \\$cursor) { edges { node { id name lineItems(first: 10) { edges { node { sku quantity } } } } } pageInfo { hasNextPage endCursor } } }",
   variables: { cursor: vars.cursor } }]]></ee:set-payload></ee:message>
   </ee:transform>
   <http:request config-ref="Shopify_Config" method="POST" path="/admin/api/2026-10/graphql.json"/>
@@ -164,7 +165,7 @@ payload.data.orders.edges map (e) -> { id: e.node.id, name: e.node.name }]]></ee
 const OVERSELL_BROKEN = `<flow name="shopify-webhook-flow">
   <http:listener config-ref="HTTP_Listener_config" path="/webhooks/inventory" allowedMethods="POST"/>
   <logger level="INFO" message="#['inventory_levels/update for item ' ++ payload.inventory_item_id]"/>
-  <db:update config-ref="Stock_DB">
+  <db:update config-ref="Stock_DB" target="written">
     <db:sql>UPDATE stock SET available = :available, updated_at = :updatedAt WHERE item_id = :itemId</db:sql>
     <db:input-parameters>#[{ itemId: payload.inventory_item_id, available: payload.available, updatedAt: payload.updated_at }]</db:input-parameters>
   </db:update>
@@ -180,7 +181,7 @@ const OVERSELL_FIXED = `<flow name="shopify-webhook-flow">
   </db:select>
   <choice>
     <when expression="#[isEmpty(vars.stored) or (payload.updated_at as DateTime) > (vars.stored[0].updated_at as DateTime)]">
-      <db:update config-ref="Stock_DB">
+      <db:update config-ref="Stock_DB" target="written">
         <db:sql>UPDATE stock SET available = :available, updated_at = :updatedAt WHERE item_id = :itemId</db:sql>
         <db:input-parameters>#[{ itemId: payload.inventory_item_id, available: payload.available, updatedAt: payload.updated_at }]</db:input-parameters>
       </db:update>
@@ -218,7 +219,7 @@ const RAAS_FIXED = `<flow name="directory-sync-flow">
   <scheduler>
     <scheduling-strategy><cron expression="0 0 2 * * ?" timeZone="UTC"/></scheduling-strategy>
   </scheduler>
-  <set-variable variableName="windows" value="#[(0 to 23) map (i) -> { from: vars.watermark + (|PT1H| * i), to: vars.watermark + (|PT1H| * (i + 1)) }]"/>
+  <set-variable variableName="windows" value="#[(0 to 23) map (i) -> { from: now() - (('PT' ++ (24 - i) ++ 'H') as Period), to: now() - (('PT' ++ (23 - i) ++ 'H') as Period) }]"/>
   <foreach collection="#[vars.windows]">
     <http:request config-ref="Workday_Config" method="GET" responseTimeout="60000"
         path="/ccx/service/customreport2/brightmart/lhart/Active_Workers_Directory">
@@ -241,7 +242,8 @@ const effFlow = (params) => `<flow name="access-delta-flow">
   <scheduler>
     <scheduling-strategy><fixed-frequency frequency="15" timeUnit="MINUTES"/></scheduling-strategy>
   </scheduler>
-  <os:retrieve key="watermark" objectStore="Access_Store" target="watermark"/>
+  <os:retrieve key="watermark" objectStore="Access_Store"/>
+  <set-variable variableName="watermark" value="#[payload]"/>
   <http:request config-ref="Workday_Config" method="GET" path="/ccx/service/customreport2/brightmart/lhart/Hire_Termination_Events">
     <http:query-params>#[{ format: 'json', Updated_From: vars.watermark, Updated_To: now()${params} }]</http:query-params>
   </http:request>
@@ -262,27 +264,30 @@ payload.Report_Entry filter ((e) -> (e.Effective_Date as Date) <= (now() as Date
       </otherwise>
     </choice>
   </foreach>
+  <logger level="INFO" message="Access events applied"/>
   <os:store key="watermark" objectStore="Access_Store"><os:value>#[now()]</os:value></os:store>
 </flow>`
 
 const soapFlow = (fixed) => {
-  const call = `<ee:transform>
+  const call = `<set-variable variableName="transfer" value="#[payload]"/>
+      <ee:transform>
         <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/xml
 ns wd urn:com.workday/bsvc
 ---
 wd#Change_Job: { wd#Change_Job_Data: {
-  wd#Worker_Reference: { wd#ID @(wd#"type": "Employee_ID"): payload.worker },
-  wd#Location_Reference: { wd#ID @(wd#"type": "${fixed ? 'Location_ID' : 'Organization_Reference_ID'}"): payload.location },
-  wd#Effective_Date: payload.effective } }]]></ee:set-payload></ee:message>
+  wd#Worker_Reference: { wd#ID @(wd#type: "Employee_ID"): vars.transfer.worker },
+  wd#Location_Reference: { wd#ID @(wd#type: "${fixed ? 'Location_ID' : 'Organization_Reference_ID'}"): vars.transfer.location },
+  wd#Effective_Date: vars.transfer.effective } }]]></ee:set-payload></ee:message>
       </ee:transform>
       <wsc:consume config-ref="Workday_HR_Config" operation="Change_Job"/>
-      <logger level="INFO" message="#['Change_Job done for ' ++ payload.worker]"/>`
+      <logger level="INFO" message="#['Change_Job done for ' ++ vars.transfer.worker]"/>`
   return `<flow name="job-change-flow">
   <scheduler>
     <scheduling-strategy><fixed-frequency frequency="5" timeUnit="MINUTES"/></scheduling-strategy>
   </scheduler>
-  <os:retrieve key="queue" objectStore="Job_Queue" target="queue"/>
+  <os:retrieve key="queue" objectStore="Job_Queue"/>
+  <set-variable variableName="queue" value="#[payload]"/>
   <foreach collection="#[vars.queue]">${fixed ? `
     <try>
       ${call}
@@ -376,6 +381,7 @@ payload.result map (r) -> { number: r.number, summary: r.short_description, stat
   <db:bulk-insert config-ref="Warehouse_DB">
     <db:sql>INSERT INTO open_incidents (number, summary, state) VALUES (:number, :summary, :state)</db:sql>
   </db:bulk-insert>
+  <logger level="INFO" message="#['Page written, rows: ' ++ sizeOf(payload)]"/>
   <set-variable variableName="offset" value="#[vars.offset + 50]"/>
   <choice>
     <when expression="#[vars.total > vars.offset]">
@@ -405,7 +411,8 @@ const RATE_FIXED = `<flow name="store-portal-sync-flow">
   <scheduler>
     <scheduling-strategy><fixed-frequency frequency="1" timeUnit="MINUTES"/></scheduling-strategy>
   </scheduler>
-  <os:retrieve key="watermark" objectStore="Portal_Store" target="watermark"/>
+  <os:retrieve key="watermark" objectStore="Portal_Store"/>
+  <set-variable variableName="watermark" value="#[payload]"/>
   <http:request config-ref="ServiceNow_Config" method="GET" path="/api/now/table/incident">
     <http:query-params>#[{
       sysparm_query: 'assignment_group=Store Systems^sys_updated_on>=' ++ vars.watermark ++ '^ORDERBYsys_updated_on',
@@ -417,6 +424,7 @@ const RATE_FIXED = `<flow name="store-portal-sync-flow">
       <db:input-parameters>#[{ summary: payload.short_description, state: payload.state, number: payload.number }]</db:input-parameters>
     </db:update>
   </foreach>
+  <logger level="INFO" message="Changed tickets written"/>
   <os:store key="watermark" objectStore="Portal_Store"><os:value>#[now()]</os:value></os:store>
   <error-handler>
     <on-error-continue type="HTTP:TOO_MANY_REQUESTS">
@@ -449,7 +457,7 @@ const THROTTLE_FIXED = `<flow name="catalog-sync-flow">
     <scheduling-strategy><fixed-frequency frequency="1" timeUnit="MINUTES"/></scheduling-strategy>
   </scheduler>
   <http:request config-ref="Graph_Config" method="GET" path="#['/v1.0/drives/' ++ p('graph.driveId') ++ '/root/children']"/>
-  <foreach collection="#[payload.value divideBy 20]">
+  <foreach collection="#[dw::core::Arrays::divideBy(payload.value, 20)]">
     <ee:transform>
       <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
@@ -501,6 +509,8 @@ const UPLOAD_BROKEN = `<flow name="scan-archive-flow">
   <scheduler>
     <scheduling-strategy><fixed-frequency frequency="10" timeUnit="MINUTES"/></scheduling-strategy>
   </scheduler>
+  <os:retrieve key="pending" objectStore="Scan_Queue"/>
+  <set-variable variableName="pending" value="#[payload]"/>
   <foreach collection="#[vars.pending]">
     <set-variable variableName="name" value="#[payload.name]"/>
     <file:read config-ref="Scans_Config" path="#[payload.name]"/>
@@ -514,12 +524,15 @@ const UPLOAD_FIXED = `<flow name="scan-archive-flow">
   <scheduler>
     <scheduling-strategy><fixed-frequency frequency="10" timeUnit="MINUTES"/></scheduling-strategy>
   </scheduler>
+  <os:retrieve key="pending" objectStore="Scan_Queue"/>
+  <set-variable variableName="pending" value="#[payload]"/>
   <foreach collection="#[vars.pending]">
     <set-variable variableName="name" value="#[payload.name]"/>
     <file:read config-ref="Scans_Config" path="#[payload.name]"/>
     <set-variable variableName="scan" value="#[payload]"/>
-    <http:request config-ref="Graph_Config" method="POST" target="session"
+    <http:request config-ref="Graph_Config" method="POST"
         path="#['/v1.0/drives/' ++ p('graph.driveId') ++ '/root:/' ++ p('sp.folder') ++ '/' ++ vars.name ++ ':/createUploadSession']"/>
+    <set-variable variableName="session" value="#[payload]"/>
     <foreach collection="#[0 to (ceil(sizeOf(vars.scan) / 3276800) - 1)]">
       <http:request config-ref="Graph_Config" method="PUT" url="#[vars.session.uploadUrl]">
         <http:body>#[vars.scan[(payload * 3276800) to ((payload + 1) * 3276800 - 1)]]</http:body>
@@ -584,14 +597,14 @@ const RAW = {
     xml: sqsFlow(30, '', ''),
     fixed: sqsFlow(180, '\n  <idempotent-message-validator idExpression="#[payload.rma]" objectStore="Refund_Store"/>', `
   <error-handler>
-    <on-error-continue type="VALIDATION:DUPLICATE_MESSAGE">
+    <on-error-continue type="MULE:DUPLICATE_MESSAGE">
       <logger level="INFO" message="Refunded already, skipped"/>
     </on-error-continue>
   </error-handler>`),
     checks: [
       { label: 'A message stays hidden for longer than one refund takes, at most 12 hours', has: 'visibilityTimeout\\s*=\\s*"(9\\d|[1-9]\\d{2,3}|[1-3]\\d{4}|4[0-2]\\d{3})"' },
       { label: 'A return that was refunded already is skipped by an idempotent message validator', has: '<idempotent-message-validator[^>]*idExpression' },
-      { label: 'The flow still listens to the queue and sends the refund', has: '<sqs:message-listener.*<http:request[^>]*path="/refunds"' },
+      { label: 'The flow still listens to the queue and sends the refund', has: '<sqs:receivemessages.*<http:request[^>]*path="/refunds"' },
     ],
   },
 
@@ -615,9 +628,9 @@ const RAW = {
     how: how('brightmart-shp-erp-receiver', 'Open the flow in Configuration XML and read how the expected signature is computed. Find what bytes go into the HMAC, and change them to the bytes Shopify signed.'),
     brief: 'brightmart-shp-erp-receiver checks X-Shopify-Hmac-Sha256 on each orders/create webhook and answers 401 when the value differs. Every webhook is answered with 401 since the last release, and the log says the HMAC was computed over the parsed and written again body.\n\nChange the flow so that the HMAC is computed over the bytes of the request exactly as they arrived. Keep the 401 for a wrong signature and the call to the ERP for a right one.',
     xml: hmacFlow("write(payload, 'application/json') as Binary"),
-    fixed: hmacFlow('payload as Binary'),
+    fixed: hmacFlow('payload.^raw'),
     checks: [
-      { label: 'The HMAC is computed over the raw body of the request', has: 'HMACBinary\\(.*payload as Binary' },
+      { label: 'The HMAC is computed over the raw body of the request', has: 'HMACBinary\\(.*(payload as Binary|payload\\.\\^raw)' },
       { label: 'The body is not parsed and written again before the HMAC', not: 'write\\s*\\(\\s*payload' },
       { label: 'A wrong signature is still answered with 401', has: 'variableName="httpStatus" value="401"' },
     ],
@@ -788,6 +801,298 @@ const RAW = {
   },
 }
 
+// ---- Run and Debug ---------------------------------------------------------------------------------------------------------
+// The backend of each lab, its failure cases, requests for the Test Client and the runs the fixed project must pass.
+
+const NIGHT = { schedule: {} }
+const tick = (label, flow) => [{ label, trigger: NIGHT }, { label: `Start the flow ${flow}`, trigger: { schedule: { flow } } }]
+const run = (label, trigger, expect, c) => ({ label, ...(c && { case: c }), trigger, expect })
+const sys = (systems) => ({ systems })
+const post = (path, body, more = {}) => ({ http: { method: 'POST', path, body, ...more } })
+const on = (method, path, respond, more) => ({ method, path, respond, ...more })
+const answer = (status, body = {}, headers) => ({ status, body, ...(headers && { headers }) })
+const ok = (body, headers) => answer(200, body, headers)
+const DOWN = { fault: 'CONNECTIVITY' }
+// an error the flow does not handle itself: logged by the runtime or by the global error handler
+const fails = (type) => ({ logHas: `Error type: ${type}|Unhandled ${type.split(':')[1]}` })
+const table = (key, rows = []) => ({ ...(key && { key }), rows })
+
+const RETURNS = 'https://sqs.eu-west-1.amazonaws.com/123456789012/brightmart-returns'
+const returned = (rma) => ({ message: { kind: 'sqs', destination: RETURNS, payload: { rma, amount: 39.9 } } })
+
+const priceChange = (sku, discountPct) => post('/price-changes', { sku, discountPct })
+
+// Shopify signs the bytes it sends with the webhook secret of config.yaml
+const ORDER_RAW = '{"id":5001,"name":"#1001","total_price":"49.90"}'
+const webhook = (signature) => post('/webhooks/orders', JSON.parse(ORDER_RAW), { rawBody: ORDER_RAW, headers: { 'x-shopify-hmac-sha256': signature } })
+const SIGNED = webhook('rPkxkqNIv/tO/DkmdlRhGralFjCVTxqoRUm5RP5Gzog=')
+const FORGED = webhook('bm90LXRoZS1zaWduYXR1cmU=')
+
+const level = (available, updated_at) => post('/webhooks/inventory', { inventory_item_id: 4411, available, updated_at })
+
+const ordersPage = (hasNextPage, available, id) => ok({
+  data: { orders: { edges: [{ node: { id, name: `#${id}` } }], pageInfo: { hasNextPage, endCursor: `after-${id}` } } },
+  extensions: { cost: { throttleStatus: { currentlyAvailable: available } } },
+})
+const GRAPHQL = '/admin/api/2026-10/graphql.json'
+
+const REPORT = '/ccx/service/customreport2/brightmart/lhart/'
+const worker = { Employee_ID: 'E-1042', Legal_Name: 'Asha Rao', Organization: 'Pier Logistics' }
+const hire = { Event_ID: 'EV-9001', Event_Type: 'Hire', Worker_ID: 'E-2201', Effective_Date: '2026-11-13' }
+
+const transfers = [{ worker: 'E-1042', location: 'LOC_PIER_02', effective: '2026-12-01' }, { worker: 'E-1077', location: 'LOC_STORE_14', effective: '2026-12-01' }]
+
+const alert = post('/alerts', { summary: 'Disk 92 percent full on wms-db-01', ci: 'wms-db-01', check: 'disk' })
+const INCIDENTS = '/api/now/table/incident'
+const incident = (i) => ({ sys_id: `sys${i}`, number: `INC${String(1000 + i).padStart(7, '0')}`, short_description: `Till ${i} offline`, state: '2' })
+const incidents = (from, count) => Array.from({ length: count }, (_, i) => incident(from + i))
+
+const DRIVE = '/v1.0/drives/{drive}'
+const sheets = [{ id: 'sheet-1', name: 'kettle.xlsx', lastModifiedDateTime: '2026-11-13T08:00:00Z' }, { id: 'sheet-2', name: 'toaster.xlsx', lastModifiedDateTime: '2026-11-13T08:05:00Z' }]
+const THROTTLED = answer(429, { error: { code: 'tooManyRequests' } }, { 'retry-after': '10' })
+
+const customer = post('/customers', { accountNumber: 'C-1001', name: 'Harbour Cafe', city: 'Leith', phone: '0131 555 0100' })
+const ACCOUNTS = '/api/data/v9.2/{entity}'
+
+const SIM = {
+  'p-snowflake-copy': {
+    scenario: sys({ db: { tables: {} } }),
+    cases: [{ label: 'One till line of the night is bad', patch: sys({}) }],
+    requests: tick('Run the 02:00 load', 'pos-sales-nightly-flow'),
+    runs: [
+      run('The night load runs', NIGHT, { logHas: 'Loading the till lines[\\s\\S]*COPY done' }),
+      run('A night with a bad line still ends', NIGHT, { logHas: 'COPY done' }, 'One till line of the night is bad'),
+    ],
+  },
+
+  'p-snowflake-merge': {
+    scenario: sys({
+      db: { tables: { CUSTOMER_CHANGES: table(null), CUSTOMERS: table('CUSTOMER_ID') } },
+      http: [on('GET', '/customers/changes', ok([
+        { customerId: 'C-1001', name: 'Asha Rao', email: 'asha@example.com', tier: 'SILVER', updatedAt: '2026-11-13T09:31:00Z' },
+        { customerId: 'C-1001', name: 'Asha Rao', email: 'asha@example.com', tier: 'GOLD', updatedAt: '2026-11-13T09:44:00Z' },
+      ]))],
+    }),
+    cases: [
+      { label: 'The CRM answers 503', patch: sys({ http: [on('GET', '/customers/changes', answer(503))] }) },
+      { label: 'Snowflake is down', patch: sys({ db: { fault: 'CONNECTIVITY' } }) },
+    ],
+    requests: tick('Run the merge now', 'customer-merge-flow'),
+    runs: [
+      run('One customer changed twice in the batch', NIGHT, { logHas: 'Customers merged' }),
+      run('The CRM is unavailable', NIGHT, fails('HTTP:SERVICE_UNAVAILABLE'), 'The CRM answers 503'),
+      run('Snowflake does not answer', NIGHT, fails('DB:CONNECTIVITY'), 'Snowflake is down'),
+    ],
+  },
+
+  'p-aws-s3-denied': {
+    scenario: sys({
+      http: [
+        on('GET', '/invoices/closed', ok([{ number: 'INV-7001' }, { number: 'INV-7002' }])),
+        on('GET', '/invoices/{number}/pdf', ok('%PDF-1.7 invoice', { 'content-type': 'application/pdf' })),
+      ],
+    }),
+    cases: [{ label: 'The bucket refuses the upload', patch: sys({ calls: { 's3-put': { fault: { type: 'S3:ACCESS_DENIED', description: 'Access Denied (403) by the bucket policy' } } } }) }],
+    requests: tick('Archive the closed invoices', 'archive-invoices-flow'),
+    runs: [
+      run('Both closed invoices are archived', NIGHT, { logHas: 'Archived INV-7001[\\s\\S]*Archived INV-7002' }),
+      run('A denied upload fails the run', NIGHT, fails('S3:ACCESS_DENIED'), 'The bucket refuses the upload'),
+    ],
+  },
+
+  'p-aws-sqs-visibility': {
+    scenario: sys({ http: [on('POST', '/refunds', ok({ refundId: 'RF-1' }), { latencyMs: 75000 })] }),
+    cases: [
+      { label: 'SQS delivers a refunded return again', patch: sys({ objectStore: { Refund_Store: { 'RMA-5501': true } } }) },
+      { label: 'The payments API is down', patch: sys({ http: [on('POST', '/refunds', DOWN)] }) },
+    ],
+    requests: ['RMA-5501', 'RMA-5502'].map((rma) => ({ label: `Return ${rma} arrives`, trigger: returned(rma) })),
+    runs: [
+      run('A return is refunded', returned('RMA-5501'), { logHas: 'Refunded RMA-5501' }),
+      run('The second delivery is skipped', returned('RMA-5501'), { handled: 'DUPLICATE_MESSAGE', logHas: 'Refunded already' }, 'SQS delivers a refunded return again'),
+      run('A failed refund fails the message', returned('RMA-5501'), fails('HTTP:CONNECTIVITY'), 'The payments API is down'),
+    ],
+  },
+
+  'p-aws-sns-filter': {
+    scenario: sys({}),
+    cases: [{ label: 'SNS accepts the publish and the filter drops it', patch: sys({}) }],
+    requests: [{ label: 'A 40 percent clearance price', ...priceChange('SKU-1001', 40) }, { label: 'A 10 percent price change', ...priceChange('SKU-2001', 10) }],
+    runs: [
+      run('A clearance price is published', priceChange('SKU-1001', 40), { status: 200, logHas: 'Price change published' }),
+      run('The publish succeeds with no error', priceChange('SKU-1001', 40), { status: 200, logHas: 'Price change for SKU-1001' }, 'SNS accepts the publish and the filter drops it'),
+    ],
+  },
+
+  'p-shopify-hmac': {
+    scenario: sys({ http: [on('POST', '/orders', ok({ erpOrder: 'SO-88' }))] }),
+    cases: [{ label: 'The ERP is down', patch: sys({ http: [on('POST', '/orders', DOWN)] }) }],
+    requests: [{ label: 'A webhook signed by Shopify', ...SIGNED }, { label: 'A webhook with a forged signature', ...FORGED }],
+    runs: [
+      run('A signed webhook reaches the ERP', SIGNED, { status: 200, bodyHas: 'SO-88' }),
+      run('A forged signature is refused', FORGED, { status: 401, bodyHas: 'HMAC mismatch', logHas: 'Webhook rejected' }),
+      run('The ERP does not answer', SIGNED, { status: 500, ...fails('HTTP:CONNECTIVITY') }, 'The ERP is down'),
+    ],
+  },
+
+  'p-shopify-cost': {
+    scenario: sys({
+      db: { tables: { web_orders: table('id') } },
+      http: [{ method: 'POST', path: GRAPHQL, responses: [ordersPage(true, 400, 'o1'), ordersPage(false, 900, 'o2')] }],
+    }),
+    cases: [{ label: 'Shopify answers THROTTLED on the second page', patch: sys({ http: [{ method: 'POST', path: GRAPHQL, responses: [ordersPage(true, 20, 'o1'), ok({ errors: [{ message: 'Throttled', extensions: { code: 'THROTTLED' } }] })] }] }) }],
+    requests: tick('Run the 02:00 export', 'order-export-flow'),
+    runs: [
+      run('Two pages are exported', NIGHT, { logHas: 'Order export finished' }),
+      run('A throttled page fails the run', NIGHT, fails('DB:BAD_SQL_SYNTAX'), 'Shopify answers THROTTLED on the second page'),
+    ],
+  },
+
+  'p-shopify-oversell': {
+    scenario: sys({ db: { tables: { stock: table('item_id', [{ item_id: 4411, available: 0, updated_at: '2026-11-13T09:58:30Z' }]) } } }),
+    cases: [{ label: 'The stock database is down', patch: sys({ db: { fault: 'CONNECTIVITY' } }) }],
+    requests: [{ label: 'A newer stock level', ...level(6, '2026-11-13T09:59:10Z') }, { label: 'An older stock level arrives late', ...level(3, '2026-11-13T09:58:05Z') }],
+    runs: [
+      run('A newer update is written', level(6, '2026-11-13T09:59:10Z'), { status: 200, logHas: 'Stock of 4411 set to 6' }),
+      run('A late older update is dropped', level(3, '2026-11-13T09:58:05Z'), { status: 200, logHas: 'Dropped an older update' }),
+      run('The database does not answer', level(6, '2026-11-13T09:59:10Z'), { status: 500, ...fails('DB:CONNECTIVITY') }, 'The stock database is down'),
+    ],
+  },
+
+  'p-wd-raas-paging': {
+    scenario: sys({ db: { tables: { staff_directory: table(null) } }, http: [on('GET', `${REPORT}Active_Workers_Directory`, ok({ Report_Entry: [worker] }))] }),
+    cases: [{ label: 'The report takes 110 seconds', patch: sys({ http: [on('GET', `${REPORT}Active_Workers_Directory`, ok({ Report_Entry: [worker] }), { latencyMs: 110000 })] }) }],
+    requests: tick('Run the nightly sync', 'directory-sync-flow'),
+    runs: [
+      run('Every hourly window is written', NIGHT, { logHas: 'Directory windows written' }),
+      run('A call above 60 seconds times out', NIGHT, fails('HTTP:TIMEOUT'), 'The report takes 110 seconds'),
+    ],
+  },
+
+  'p-wd-effective-date': {
+    scenario: sys({
+      objectStore: { Access_Store: { watermark: '2026-11-13T09:45:00Z' } },
+      http: [
+        on('GET', `${REPORT}Hire_Termination_Events`, ok({ Report_Entry: [hire] })),
+        on('POST', '/accounts', answer(201, { account: 'created' })),
+        on('DELETE', '/accounts/{worker}', ok({})),
+      ],
+    }),
+    cases: [{ label: 'The access API is down', patch: sys({ http: [on('POST', '/accounts', DOWN)] }) }],
+    requests: tick('Run the 15 minute delta', 'access-delta-flow'),
+    runs: [
+      run('A hire effective today gets an account', NIGHT, { logHas: 'Access events applied' }),
+      run('A failed account call fails the run', NIGHT, fails('HTTP:CONNECTIVITY'), 'The access API is down'),
+    ],
+  },
+
+  'p-wd-soap-fault': {
+    scenario: sys({
+      objectStore: { Job_Queue: { queue: transfers } },
+      calls: { 'wsc-consume': [{ fault: { type: 'WSC:SOAP_FAULT', description: "Validation error: LOC_PIER_02 is not a valid ID value for type 'Organization_Reference_ID'" } }, { payload: { status: 'OK' } }] },
+    }),
+    cases: [{ label: 'Workday accepts every transfer', patch: sys({ calls: { 'wsc-consume': [{ payload: { status: 'OK' } }] } }) }],
+    requests: tick('Send the queued transfers', 'job-change-flow'),
+    runs: [
+      run('A refused transfer does not stop the next one', NIGHT, { handled: 'WSC:SOAP_FAULT', logHas: 'Transfer rejected[\\s\\S]*Change_Job done for E-1077' }),
+      run('Both transfers are accepted', NIGHT, { logHas: 'done for E-1042[\\s\\S]*done for E-1077' }, 'Workday accepts every transfer'),
+    ],
+  },
+
+  'p-snow-dedupe': {
+    scenario: sys({
+      http: [
+        on('GET', INCIDENTS, ok({ result: [] })),
+        on('POST', INCIDENTS, answer(201, { result: { number: 'INC0012345', sys_id: 'new1' } })),
+        on('PATCH', `${INCIDENTS}/{id}`, ok({ result: { number: 'INC0012001', sys_id: 'open1' } })),
+      ],
+    }),
+    cases: [{ label: 'An incident is already open for the disk', patch: sys({ http: [on('GET', INCIDENTS, ok({ result: [{ sys_id: 'open1', number: 'INC0012001' }] }))] }) }],
+    requests: [{ label: 'The disk alert fires', ...alert }, { label: 'A queue depth alert fires', ...post('/alerts', { summary: 'Queue depth high on mq-02', ci: 'mq-02', check: 'depth' }) }],
+    runs: [
+      run('The first alert creates an incident', alert, { status: 200, bodyHas: 'INC0012345' }),
+      run('A repeated alert updates the open incident', alert, { status: 200, bodyHas: 'INC0012001' }, 'An incident is already open for the disk'),
+    ],
+  },
+
+  'p-snow-paging': {
+    scenario: sys({
+      db: { tables: { open_incidents: table('number') } },
+      http: [{ method: 'GET', path: INCIDENTS, responses: [ok({ result: incidents(1, 50) }, { 'x-total-count': '62' }), ok({ result: incidents(51, 12) }, { 'x-total-count': '62' })] }],
+    }),
+    cases: [{ label: 'ServiceNow answers 503', patch: sys({ http: [{ method: 'GET', path: INCIDENTS, responses: [answer(503)] }] }) }],
+    requests: tick('Copy the open incidents', 'incident-warehouse-sync-flow'),
+    runs: [
+      run('All 62 incidents are copied in two pages', NIGHT, { logHas: 'rows: 50[\\s\\S]*rows: 12' }),
+      run('An unavailable ServiceNow fails the run', NIGHT, fails('HTTP:SERVICE_UNAVAILABLE'), 'ServiceNow answers 503'),
+    ],
+  },
+
+  'p-snow-rate-limit': {
+    scenario: sys({
+      db: { tables: { tickets: table('number', incidents(1, 2).map((i) => ({ number: i.number, summary: 'old', state: '1' }))) } },
+      objectStore: { Portal_Store: { watermark: '2026-11-13 09:59:00' } },
+      http: [on('GET', INCIDENTS, ok({ result: incidents(1, 2) })), on('GET', `${INCIDENTS}/{id}`, ok({ result: incident(1) }))],
+    }),
+    cases: [{ label: 'ServiceNow answers 429', patch: sys({ http: [on('GET', INCIDENTS, answer(429, { error: { message: 'Rate limit exceeded' } }))] }) }],
+    requests: tick('Refresh the ticket list', 'store-portal-sync-flow'),
+    runs: [
+      run('One query refreshes the changed tickets', NIGHT, { logHas: 'Changed tickets written' }),
+      run('A 429 is logged and the run does not fail', NIGHT, { handled: 'HTTP:TOO_MANY_REQUESTS', logHas: 'Rate limit reached' }, 'ServiceNow answers 429'),
+    ],
+  },
+
+  'p-graph-throttle': {
+    scenario: sys({
+      db: { tables: { product_sheets: table('id', sheets.map((f) => ({ id: f.id, name: f.name, modified: '2026-11-01T00:00:00Z' }))) } },
+      http: [
+        on('GET', `${DRIVE}/root/children`, ok({ value: sheets })),
+        on('GET', `${DRIVE}/items/{id}`, ok(sheets[0])),
+        on('POST', '/v1.0/$batch', ok({ responses: [] })),
+      ],
+    }),
+    cases: [{ label: 'Graph throttles the app', patch: sys({ http: [on('GET', `${DRIVE}/items/{id}`, THROTTLED), on('POST', '/v1.0/$batch', THROTTLED)] }) }],
+    requests: tick('Sync the product sheets', 'catalog-sync-flow'),
+    runs: [
+      run('The sheets are read in one batch', NIGHT, { logHas: 'Catalog sync done' }),
+      run('A 429 is handled and the run finishes', NIGHT, { handled: 'HTTP:TOO_MANY_REQUESTS', logHas: 'Catalog sync done' }, 'Graph throttles the app'),
+    ],
+  },
+
+  'p-graph-dataverse-upsert': {
+    scenario: sys({
+      http: [
+        on('POST', ACCOUNTS, answer(201, { result: 'a new row was added' })),
+        on('PATCH', ACCOUNTS, ok({ result: 'the account of the key was written' })),
+      ],
+    }),
+    cases: [{ label: 'Dataverse answers 503', patch: sys({ http: [on('PATCH', ACCOUNTS, answer(503)), on('POST', ACCOUNTS, answer(503))] }) }],
+    requests: [{ label: 'The web shop changes an account', ...customer }, { label: 'A new account arrives', ...post('/customers', { accountNumber: 'C-1002', name: 'Dock Bakery', city: 'Leith', phone: '0131 555 0188' }) }],
+    runs: [
+      run('The change is written by the account number', customer, { status: 200, bodyHas: 'account of the key', logHas: 'Account written' }),
+      run('An unavailable Dataverse fails the request', customer, { status: 500, ...fails('HTTP:SERVICE_UNAVAILABLE') }, 'Dataverse answers 503'),
+    ],
+  },
+
+  'p-graph-upload-session': {
+    scenario: sys({
+      objectStore: { Scan_Queue: { pending: [{ name: 'DN-88213.pdf' }] } },
+      files: { 'DN-88213.pdf': '%PDF-1.7 a multi page delivery note' },
+      http: [
+        on('PUT', `${DRIVE}/root:/{folder}/{file}/content`, answer(413, { error: { code: 'requestEntityTooLarge' } })),
+        on('POST', `${DRIVE}/root:/{folder}/{file}/createUploadSession`, ok({ uploadUrl: 'https://brightmart.sharepoint.com/upload/session-1' })),
+        on('PUT', '/upload/session-1', answer(201, { id: 'item-1' })),
+      ],
+    }),
+    cases: [{ label: 'The upload of a part fails', patch: sys({ http: [on('PUT', '/upload/session-1', answer(503))] }) }],
+    requests: tick('Upload the pending scans', 'scan-archive-flow'),
+    runs: [
+      run('A big scan goes through an upload session', NIGHT, { logHas: 'Uploaded DN-88213' }),
+      run('A failed part fails the run', NIGHT, fails('HTTP:SERVICE_UNAVAILABLE'), 'The upload of a part fails'),
+    ],
+  },
+}
+
 // ---- The project around the flow ---------------------------------------------------------------------------------------------
 // Each task is a small project: the main file (the flows of the entry), global.xml (properties, listener, connector configs and
 // a logging sub-flow), common.xml (shared sub-flows), error-handling.xml and config.yaml. The fault is in the place the story
@@ -812,7 +1117,7 @@ const SNOW = { globals: req('ServiceNow_Config', 'servicenow'), yaml: yml('servi
 
 // the main file calls the shared sub-flows right after the source of its first flow
 const main = (xml) => xml.replace(
-  /(<flow\s[^>]*>)(\s*(?:<scheduler>[\s\S]*?<\/scheduler>|<(?:http:listener|sqs:message-listener)\b[^>]*?(?:\/>|>[\s\S]*?<\/http:listener>)))?/,
+  /(<flow\s[^>]*>)(\s*(?:<scheduler>[\s\S]*?<\/scheduler>|<(?:http:listener|sqs:receivemessages)\b[^>]*?(?:\/>|>[\s\S]*?<\/http:listener>)))?/,
   (m, open, source = '') => open + source + REFS,
 )
 
@@ -950,7 +1255,7 @@ const PROJ = {
     yaml: yml('dataverse', { host: 'brightmart.crm4.dynamics.com' }),
   },
   'p-graph-upload-session': {
-    globals: `${req('Graph_Config', 'graph')}\n\n<file:config name="Scans_Config">\n  <file:connection workingDir="\${scans.dir}"/>\n</file:config>`,
+    globals: `${req('Graph_Config', 'graph')}\n\n<file:config name="Scans_Config">\n  <file:connection workingDir="\${scans.dir}"/>\n</file:config>\n\n${store('Scan_Queue')}`,
     yaml: yml('graph', { host: 'graph.microsoft.com', driveId: 'b!brightmart-scans' }) + yml('sp', { folder: 'Delivery notes' }) + yml('scans', { dir: 'D:/scans/pending' }),
   },
 }
@@ -971,4 +1276,4 @@ function asProject(cfg, p) {
   return out
 }
 
-export const FIX = Object.fromEntries(Object.entries(RAW).map(([id, cfg]) => [id, asProject(cfg, PROJ[id])]))
+export const FIX = Object.fromEntries(Object.entries(RAW).map(([id, cfg]) => [id, asProject({ ...cfg, ...SIM[id] }, PROJ[id])]))

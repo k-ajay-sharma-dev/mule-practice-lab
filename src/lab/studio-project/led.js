@@ -52,6 +52,8 @@ const handler = ([types, status, message]) => `    <on-error-continue${types ? `
 // error-handling.xml: the global handler (one on-error-continue for each failure) and its two sub-flows
 const errorFile = (handlers) =>
   mule(['ee'], `
+  <configuration defaultErrorHandler-ref="global-error-handler"/>
+
   <error-handler name="global-error-handler">
 ${handlers.map(handler).join('\n')}
   </error-handler>
@@ -70,8 +72,7 @@ const listener = `<http:listener-config name="httpListenerConfig">
     <http:listener-connection host="0.0.0.0" port="@{http.port}"/>
   </http:listener-config>`
 const propsConfig = `<configuration-properties file="config.yaml"/>
-  <secure-properties:config name="Secure_Properties" file="secure.yaml" key="@{mule.key}"/>
-  <configuration defaultErrorHandler-ref="global-error-handler"/>`
+  <secure-properties:config name="Secure_Properties" file="secure.yaml" key="@{mule.key}"/>`
 
 // the main file: router flow and the APIkit flows of the operations, each calls its implementation flow
 const mainFile = ({ name, version, routes, apiVersionHeader }) =>
@@ -187,7 +188,7 @@ function sysChecks(c, extra = []) {
     chk('Global configuration', 'global.xml reads the protected values with secure-properties:config on secure.yaml', { in: 'global.xml', has: String.raw`<secure-properties:config\s[^>]*secure\.yaml` }),
     chk('Global configuration', 'global.xml holds the database connection with the host from db.host, the user from db.user and the password from secure::db.password', { in: 'global.xml', has: allf(String.raw`<db:config`, String.raw`\$\{db\.host\}`, String.raw`\$\{db\.user\}`, String.raw`\$\{secure::db\.password\}`) }),
     chk('Global configuration', 'The database connection reconnects on its own: a reconnection with frequency and count from db.reconnect.frequency and db.reconnect.count', { in: 'global.xml', has: String.raw`<reconnect\s[^>]*\$\{db\.reconnect\.(?:frequency|count)\}` }),
-    chk('Global configuration', 'global.xml makes global-error-handler the default error handler with defaultErrorHandler-ref', { in: 'global.xml', has: String.raw`<configuration\s[^>]*defaultErrorHandler-ref="global-error-handler"` }),
+    chk('Global configuration', 'error-handling.xml makes global-error-handler the default error handler with defaultErrorHandler-ref on the configuration element', { in: 'error-handling.xml', has: String.raw`<configuration\s[^>]*defaultErrorHandler-ref="global-error-handler"` }),
     chk('Global configuration', 'global.xml holds the HTTP listener config on the port from http.port', { in: 'global.xml', has: String.raw`<http:listener-config.*?\$\{http\.port\}` }),
 
     chk(`Flow ${getFlow}`, `${getFlow} logs through the sub-flow log-request, then validates the id with ${validate}`, { flow: getFlow, has: String.raw`flow-ref\s+name="log-request".*?flow-ref\s+name="${validate}"` }),
@@ -507,7 +508,8 @@ events:
       chk('Project files', 'Create order-flows.xml with the flows get-order-status-flow and create-order-flow', { in: 'order-flows.xml', has: allf(String.raw`<flow\s+name="get-order-status-flow"`, String.raw`<flow\s+name="create-order-flow"`) }),
       chk('Project files', 'Create sapi-clients.xml with the sub-flows call-orders-sapi, call-customers-sapi, call-inventory-sapi, create-order-in-sapi and log-request', { in: 'sapi-clients.xml', has: allf(...['call-orders-sapi', 'call-customers-sapi', 'call-inventory-sapi', 'create-order-in-sapi', 'log-request'].map((n) => String.raw`<sub-flow\s+name="${n}"`)) }),
 
-      chk('Global configuration', 'global.xml loads config.yaml with configuration-properties, reads secure.yaml with secure-properties:config and sets defaultErrorHandler-ref to global-error-handler', { in: 'global.xml', has: allf(String.raw`<configuration-properties\s[^>]*config\.yaml`, String.raw`<secure-properties:config`, String.raw`defaultErrorHandler-ref="global-error-handler"`) }),
+      chk('Global configuration', 'global.xml loads config.yaml with configuration-properties and reads secure.yaml with secure-properties:config', { in: 'global.xml', has: allf(String.raw`<configuration-properties\s[^>]*config\.yaml`, String.raw`<secure-properties:config`) }),
+      chk('Global configuration', 'error-handling.xml makes global-error-handler the default error handler with defaultErrorHandler-ref on the configuration element', { in: 'error-handling.xml', has: String.raw`<configuration\s[^>]*defaultErrorHandler-ref="global-error-handler"` }),
       chk('Global configuration', 'global.xml has the Anypoint MQ config with the url from mq.url and the secret from secure::mq.clientSecret', { in: 'global.xml', has: allf(String.raw`<anypoint-mq:config`, String.raw`\$\{mq\.url\}`, String.raw`\$\{secure::mq\.clientSecret\}`) }),
 
       chk('Flow get-order-status-flow', 'get-order-status-flow reads the order first with flow-ref call-orders-sapi and keeps it in the variable order', { flow: 'get-order-status-flow', has: String.raw`flow-ref\s+name="call-orders-sapi".*?variableName="order"` }),
@@ -639,7 +641,8 @@ scope:
       chk('Project files', 'Create partner-orders.xml with the flows get-partner-order-flow and create-partner-order-flow', { in: 'partner-orders.xml', has: allf(String.raw`<flow\s+name="get-partner-order-flow"`, String.raw`<flow\s+name="create-partner-order-flow"`) }),
       chk('Project files', 'Create error-handling.xml with the error-handler global-error-handler', { in: 'error-handling.xml', has: String.raw`<error-handler\s+name="global-error-handler"` }),
 
-      chk('Global configuration', 'global.xml loads config.yaml with configuration-properties, reads secure.yaml with secure-properties:config and sets defaultErrorHandler-ref to global-error-handler', { in: 'global.xml', has: allf(String.raw`<configuration-properties\s[^>]*config\.yaml`, String.raw`<secure-properties:config`, String.raw`defaultErrorHandler-ref="global-error-handler"`) }),
+      chk('Global configuration', 'global.xml loads config.yaml with configuration-properties and reads secure.yaml with secure-properties:config', { in: 'global.xml', has: allf(String.raw`<configuration-properties\s[^>]*config\.yaml`, String.raw`<secure-properties:config`) }),
+      chk('Global configuration', 'error-handling.xml makes global-error-handler the default error handler with defaultErrorHandler-ref on the configuration element', { in: 'error-handling.xml', has: String.raw`<configuration\s[^>]*defaultErrorHandler-ref="global-error-handler"` }),
       chk('Flow get-partner-order-flow', 'get-partner-order-flow sets the variable requiredScope from the property scope.read and calls check-partner-access before it calls the Process API', { flow: 'get-partner-order-flow', has: String.raw`requiredScope.*?scope\.read.*?flow-ref\s+name="check-partner-access".*?<http:request` }),
       chk('Flow get-partner-order-flow', 'get-partner-order-flow calls the Process API with http:request, the url from the property papi.url and responseTimeout from process.responseTimeout, and sends the headers client_id from papi.client_id and client_secret from secure::papi.client_secret', { flow: 'get-partner-order-flow', has: all(String.raw`<http:request\s`, String.raw`url="\$\{papi\.url\}`, String.raw`responseTimeout="\$\{process\.responseTimeout\}"`, String.raw`client_id.*?p\(\s*['"]papi\.client_id['"]\s*\)`, String.raw`client_secret.*?p\(\s*['"]secure::papi\.client_secret['"]\s*\)`) }),
       chk('Flow get-partner-order-flow', 'get-partner-order-flow ends with flow-ref shape-partner-order', { flow: 'get-partner-order-flow', has: String.raw`<http:request.*?flow-ref\s+name="shape-partner-order"` }),
@@ -668,11 +671,200 @@ scope:
   }
 })()
 
+// ---------- what Run and Debug execute: the backend of each lab, failure cases, requests and checked runs ----------
+
+const KEY = { 'mule.key': 'brightmart-local-key' }
+const get = (path, headers = {}) => ({ http: { method: 'GET', path, query: {}, headers, body: null } })
+const post = (path, body, headers = {}) => ({ http: { method: 'POST', path, query: {}, headers, body } })
+const down = { systems: { db: { fault: 'CONNECTIVITY' } } }
+const customersDb = (rows) => ({ customers: { key: 'id', rows } })
+
+// the three Customers variants read the same table; 1.1.0 adds phone, 2.0.0 answers contactEmail
+const customersScenario = (withPhone) => ({
+  systems: {
+    db: {
+      tables: customersDb([
+        { id: 'C-7', name: 'Dana Whitfield', email: 'dana.whitfield@brightmart.example', ...(withPhone && { phone: '+1 555 0107' }) },
+        { id: 'C-12', name: 'Omar Haddad', email: 'omar.haddad@brightmart.example', ...(withPhone && { phone: null }) },
+      ]),
+    },
+  },
+  properties: KEY,
+})
+const customersCases = [
+  { label: 'The database is down', patch: down },
+  { label: 'No such customer', patch: { systems: { db: { tables: customersDb([]) } } } },
+  { label: 'The query fails', patch: { systems: { db: { failWhen: [{ match: 'FROM customers', fault: 'QUERY_EXECUTION', description: 'Invalid column name' }] } } } },
+]
+const customersFailRuns = () => [
+  { label: 'A malformed id is a 400', trigger: get('/api/customers/abc'), expect: { status: 400, bodyHas: 'APIKIT:BAD_REQUEST|APP:BAD_REQUEST', handled: 'BAD_REQUEST' } },
+  { label: 'An unknown customer is a 404', case: 'No such customer', trigger: get('/api/customers/C-7'), expect: { status: 404, bodyHas: 'Customer not found', handled: 'NOT_FOUND' } },
+  { label: 'A database that does not answer is a 503', case: 'The database is down', trigger: get('/api/customers/C-7'), expect: { status: 503, bodyHas: 'customers database does not answer.*correlationId', handled: 'DB:CONNECTIVITY' } },
+  { label: 'A failing query is a 500', case: 'The query fails', trigger: get('/api/customers/C-7'), expect: { status: 500, bodyHas: 'The query failed', logHas: 'DB:QUERY_EXECUTION' } },
+]
+const customersRequests = [
+  { label: 'Customer C-7', http: get('/api/customers/C-7').http },
+  { label: 'Customer C-12', http: get('/api/customers/C-12').http },
+  { label: 'A malformed id', http: get('/api/customers/abc').http },
+]
+
+const SYSTEM_RUN = {
+  scenario: customersScenario(false),
+  cases: customersCases,
+  requests: customersRequests,
+  runs: [
+    { label: 'Customer C-7 is returned without any other column', trigger: get('/api/customers/C-7'), expect: { status: 200, bodyHas: '"customerId":"C-7".*Dana Whitfield.*dana.whitfield', logHas: 'reading customer C-7' } },
+    ...customersFailRuns(),
+  ],
+}
+
+const MINOR_RUN = {
+  scenario: customersScenario(true),
+  cases: customersCases,
+  requests: customersRequests,
+  runs: [
+    { label: 'A customer with a phone number gets the phone', trigger: get('/api/customers/C-7'), expect: { status: 200, bodyHas: '"phone":"\\+1 555 0107"' } },
+    { label: 'A customer without a phone has no phone field, not null', trigger: get('/api/customers/C-12'), expect: { status: 200, bodyHas: '^(?!.*phone).*Omar Haddad' } },
+    ...customersFailRuns(),
+  ],
+}
+
+const BREAKING_RUN = {
+  scenario: customersScenario(false),
+  cases: customersCases,
+  requests: customersRequests,
+  runs: [
+    { label: 'The answer holds contactEmail and no email', trigger: get('/api/customers/C-7'), expect: { status: 200, bodyHas: '"contactEmail":"dana.whitfield@brightmart.example"' } },
+    { label: 'The answer has no field called email', trigger: get('/api/customers/C-7'), expect: { status: 200, bodyHas: '^(?!.*"email").*contactEmail' } },
+    ...customersFailRuns(),
+  ],
+}
+
+const INVENTORY_RUN = {
+  scenario: {
+    systems: {
+      db: {
+        tables: {
+          stock: {
+            key: 'sku',
+            rows: [
+              { sku: 'H-100', available: 42, warehouse: 'LEEDS' },
+              { sku: 'H-200', available: -3, warehouse: 'LEEDS' },
+            ],
+          },
+        },
+      },
+    },
+    properties: KEY,
+  },
+  cases: [
+    { label: 'The database is down', patch: down },
+    { label: 'No such product', patch: { systems: { db: { tables: { stock: { key: 'sku', rows: [] } } } } } },
+    { label: 'The query fails', patch: { systems: { db: { failWhen: [{ match: 'FROM stock', fault: 'QUERY_EXECUTION', description: 'Invalid object name' }] } } } },
+  ],
+  requests: [
+    { label: 'Stock of H-100', http: get('/api/inventory/H-100').http },
+    { label: 'Stock of H-200 (a negative count in the table)', http: get('/api/inventory/H-200').http },
+    { label: 'A malformed sku', http: get('/api/inventory/100').http },
+  ],
+  runs: [
+    { label: 'H-100 answers onHand, not available', trigger: get('/api/inventory/H-100'), expect: { status: 200, bodyHas: '"onHand":42.*LEEDS', logHas: 'reading product H-100' } },
+    { label: 'A negative count is answered as 0', trigger: get('/api/inventory/H-200'), expect: { status: 200, bodyHas: '"onHand":0' } },
+    { label: 'A malformed sku is a 400', trigger: get('/api/inventory/100'), expect: { status: 400, bodyHas: 'The sku is not valid', handled: 'BAD_REQUEST' } },
+    { label: 'An unknown sku is a 404', case: 'No such product', trigger: get('/api/inventory/H-100'), expect: { status: 404, bodyHas: 'Product not found', handled: 'NOT_FOUND' } },
+    { label: 'A database that does not answer is a 503', case: 'The database is down', trigger: get('/api/inventory/H-100'), expect: { status: 503, bodyHas: 'stock database does not answer', handled: 'DB:CONNECTIVITY' } },
+    { label: 'A failing query is a 500', case: 'The query fails', trigger: get('/api/inventory/H-100'), expect: { status: 500, bodyHas: 'The query failed', logHas: 'DB:QUERY_EXECUTION' } },
+  ],
+}
+
+// the Process API: three System APIs and the queue order-events
+const SAPI_URLS = { 'orders.url': 'http://localhost:8082', 'customers.url': 'http://localhost:8083', 'inventory.url': 'http://localhost:8084' }
+const ok = (body, extra = {}) => ({ respond: { status: 200, body }, ...extra })
+const processEndpoints = {
+  http: [
+    { method: 'GET', path: '/orders/{orderId}', ...ok({ orderId: 'O-1001', customerId: 'C-7', sku: 'H-100', status: 'PACKED' }) },
+    { method: 'POST', path: '/orders', respond: { status: 201, body: { orderId: 'O-1002' } } },
+    { method: 'GET', path: '/customers/{customerId}', ...ok({ id: 'C-7', name: 'Dana Whitfield', email: 'dana.whitfield@brightmart.example' }) },
+    { method: 'GET', path: '/inventory/{sku}', ...ok({ sku: 'H-100', available: 42 }) },
+  ],
+}
+const NEW_ORDER = { customerId: 'C-7', items: [{ sku: 'H-100', qty: 2 }] }
+const endpoint = (method, path, respond, extra = {}) => ({ systems: { http: [{ method, path, respond, ...extra }] } })
+
+const PROCESS_RUN = {
+  scenario: { systems: { ...processEndpoints, queues: { 'order-events': {} } }, properties: { ...KEY, ...SAPI_URLS } },
+  cases: [
+    { label: 'The Inventory System API is down', patch: endpoint('GET', '/inventory/{sku}', { status: 200, body: null }, { respond: undefined, responses: [{ fault: 'CONNECTIVITY' }] }) },
+    { label: 'The Customers System API is slow', patch: endpoint('GET', '/customers/{customerId}', { status: 200, body: { id: 'C-7', name: 'Dana Whitfield' } }, { latencyMs: 15000 }) },
+    { label: 'The Orders System API refuses the credentials', patch: endpoint('GET', '/orders/{orderId}', { status: 401, body: { message: 'Invalid client credentials' } }) },
+    { label: 'No such order', patch: endpoint('GET', '/orders/{orderId}', { status: 404, body: { message: 'Order not found' } }) },
+    { label: 'No such customer', patch: endpoint('GET', '/customers/{customerId}', { status: 404, body: { message: 'Customer not found' } }) },
+    { label: 'Too little stock', patch: endpoint('GET', '/inventory/{sku}', { status: 200, body: { sku: 'H-100', available: 1 } }) },
+    { label: 'The queue order-events is down', patch: { systems: { queues: { 'order-events': { fault: true } } } } },
+  ],
+  requests: [
+    { label: 'Status of order O-1001', http: get('/api/orders/O-1001/status').http },
+    { label: 'Create an order for C-7', http: post('/api/orders', NEW_ORDER).http },
+    { label: 'Create an order without items', http: post('/api/orders', { customerId: 'C-7' }).http },
+  ],
+  runs: [
+    { label: 'The status joins the order, the customer and the stock', trigger: get('/api/orders/O-1001/status'), expect: { status: 200, bodyHas: '"orderId":"O-1001".*PACKED.*Dana Whitfield.*"stock":42', logHas: 'GET /api/orders/O-1001/status' } },
+    { label: 'A new order is created and the event is sent', trigger: post('/api/orders', NEW_ORDER), expect: { status: 201, bodyHas: '"orderId":"O-1002".*"eventSent":true' } },
+    { label: 'An order without items is a 400', trigger: post('/api/orders', { customerId: 'C-7' }), expect: { status: 400, handled: 'BAD_REQUEST' } },
+    { label: 'Stock unknown still gives the status, stock is null', case: 'The Inventory System API is down', trigger: get('/api/orders/O-1001/status'), expect: { status: 200, bodyHas: '"stock":null', logHas: 'stock unknown' } },
+    { label: 'A slow System API fails the status', case: 'The Customers System API is slow', trigger: get('/api/orders/O-1001/status'), expect: { status: 502, handled: 'TIMEOUT|COMPOSITE_ROUTING' } },
+    { label: 'Refused credentials are a 502', case: 'The Orders System API refuses the credentials', trigger: get('/api/orders/O-1001/status'), expect: { status: 502, bodyHas: 'refused the client credentials', handled: 'HTTP:UNAUTHORIZED' } },
+    { label: 'An unknown order is a 404', case: 'No such order', trigger: get('/api/orders/O-9/status'), expect: { status: 404, bodyHas: 'order was not found', handled: 'HTTP:NOT_FOUND' } },
+    { label: 'An unknown customer is a 422', case: 'No such customer', trigger: post('/api/orders', NEW_ORDER), expect: { status: 422, bodyHas: 'customer of the order does not exist', handled: 'APP:UNKNOWN_CUSTOMER' } },
+    { label: 'Too little stock is a 409', case: 'Too little stock', trigger: post('/api/orders', NEW_ORDER), expect: { status: 409, bodyHas: 'Not enough stock', handled: 'APP:OUT_OF_STOCK' } },
+    { label: 'A queue that is down dead-letters the event, the order stays created', case: 'The queue order-events is down', trigger: post('/api/orders', NEW_ORDER), expect: { status: 201, bodyHas: '"eventSent":false', logHas: 'DEAD-LETTER order event O-1002' } },
+  ],
+}
+
+// the Experience API: partners, scopes and the Process API
+const PARTNER = { 'x-partner-id': 'P-100', 'x-scopes': 'orders.read orders.write' }
+const PARTNER_ORDER = { orderId: 'O-1001', status: 'PACKED', customer: { id: 'C-7', name: 'Dana Whitfield', email: 'dana.whitfield@brightmart.example' }, stock: 42 }
+const EXPERIENCE_RUN = {
+  scenario: {
+    systems: {
+      http: [
+        { method: 'GET', path: '/orders/{orderId}/status', respond: { status: 200, body: PARTNER_ORDER } },
+        { method: 'POST', path: '/orders', respond: { status: 201, body: { orderId: 'O-1002' } } },
+      ],
+    },
+    properties: { ...KEY, 'papi.url': 'http://localhost:8082' },
+  },
+  cases: [
+    { label: 'The Process API is down', patch: endpoint('GET', '/orders/{orderId}/status', {}, { respond: undefined, responses: [{ fault: 'CONNECTIVITY' }] }) },
+    { label: 'The Process API is slow', patch: endpoint('GET', '/orders/{orderId}/status', { status: 200, body: PARTNER_ORDER }, { latencyMs: 15000 }) },
+    { label: 'The Process API answers too many requests', patch: endpoint('GET', '/orders/{orderId}/status', { status: 429, body: { message: 'Quota exceeded' } }) },
+    { label: 'No such order', patch: endpoint('GET', '/orders/{orderId}/status', { status: 404, body: { message: 'Order not found' } }) },
+  ],
+  requests: [
+    { label: 'Order O-1001 as partner P-100', http: get('/api/partner-orders/O-1001', PARTNER).http },
+    { label: 'Create an order as partner P-100', http: post('/api/partner-orders', NEW_ORDER, PARTNER).http },
+    { label: 'No partner id', http: get('/api/partner-orders/O-1001').http },
+    { label: 'Partner P-999 is not on the list', http: get('/api/partner-orders/O-1001', { 'x-partner-id': 'P-999', 'x-scopes': 'orders.read' }).http },
+  ],
+  runs: [
+    { label: 'A partner sees status, customer id and name and stock, never the email', trigger: get('/api/partner-orders/O-1001', PARTNER), expect: { status: 200, bodyHas: '^(?!.*email).*PACKED.*Dana Whitfield.*"stock":42' } },
+    { label: 'A partner creates an order', trigger: post('/api/partner-orders', NEW_ORDER, PARTNER), expect: { status: 201, bodyHas: '"orderId":"O-1002"' } },
+    { label: 'No partner id is a 401', trigger: get('/api/partner-orders/O-1001'), expect: { status: 401, handled: 'APP:UNAUTHORIZED' } },
+    { label: 'A partner not on the list is a 403', trigger: get('/api/partner-orders/O-1001', { 'x-partner-id': 'P-999', 'x-scopes': 'orders.read' }), expect: { status: 403, handled: 'APP:FORBIDDEN', logHas: 'P-999 is not allowed' } },
+    { label: 'A missing scope is a 403', trigger: post('/api/partner-orders', NEW_ORDER, { 'x-partner-id': 'P-100', 'x-scopes': 'orders.read' }), expect: { status: 403, logHas: 'scope orders.write is missing' } },
+    { label: 'A bad order body is a 400', trigger: post('/api/partner-orders', { customerId: 'C-7' }, PARTNER), expect: { status: 400, handled: 'BAD_REQUEST' } },
+    { label: 'A Process API that is down is a 503', case: 'The Process API is down', trigger: get('/api/partner-orders/O-1001', PARTNER), expect: { status: 503, bodyHas: 'not available now', handled: 'HTTP:CONNECTIVITY' } },
+    { label: 'A slow Process API is a 504', case: 'The Process API is slow', trigger: get('/api/partner-orders/O-1001', PARTNER), expect: { status: 504, handled: 'HTTP:TIMEOUT' } },
+    { label: 'Too many requests is a 429', case: 'The Process API answers too many requests', trigger: get('/api/partner-orders/O-1001', PARTNER), expect: { status: 429, handled: 'TOO_MANY_REQUESTS' } },
+    { label: 'An unknown order is a 404', case: 'No such order', trigger: get('/api/partner-orders/O-9', PARTNER), expect: { status: 404, handled: 'NOT_FOUND' } },
+  ],
+}
+
 export const PROJECT = {
-  'p-led-system': SYSTEM,
-  'p-led-process': PROCESS,
-  'p-led-experience': EXPERIENCE,
-  'p-ver-side-by-side': INVENTORY,
-  'p-ver-minor-in-place': MINOR,
-  'p-fail-led-breaking-change': BREAKING,
+  'p-led-system': { ...SYSTEM, ...SYSTEM_RUN },
+  'p-led-process': { ...PROCESS, ...PROCESS_RUN },
+  'p-led-experience': { ...EXPERIENCE, ...EXPERIENCE_RUN },
+  'p-ver-side-by-side': { ...INVENTORY, ...INVENTORY_RUN },
+  'p-ver-minor-in-place': { ...MINOR, ...MINOR_RUN },
+  'p-fail-led-breaking-change': { ...BREAKING, ...BREAKING_RUN },
 }
