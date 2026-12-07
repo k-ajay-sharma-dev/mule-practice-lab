@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { failureOf, systemOf } from '../failure-lab/systems/index.js'
 import { StudioProvider, useStudio } from './store.js'
-import { HostCtx, useHost } from './host.js'
+import { HostCtx, TaskPanelCtx, useHost } from './host.js'
 import TitleBar from './chrome/TitleBar.jsx'
 import MenuBar from './chrome/MenuBar.jsx'
 import Toolbar from './chrome/Toolbar.jsx'
@@ -197,11 +197,13 @@ function Screen({ embedded }) {
 }
 
 // Standalone: the full screen at /studio. Inside the Platform Lab: `host` and `start` come from the console (EmbeddedStudio).
-export default function StudioPage({ host = null, start = null, embedded = false }) {
+export default function StudioPage({ host = null, start = null, embedded = false, taskPanel = null }) {
   return (
     <HostCtx.Provider value={host}>
       <StudioProvider start={start} host={host}>
-        <Screen embedded={embedded} />
+        <TaskPanelCtx.Provider value={taskPanel}>
+          <Screen embedded={embedded} />
+        </TaskPanelCtx.Provider>
       </StudioProvider>
     </HostCtx.Provider>
   )

@@ -13,3 +13,6 @@ import { createContext, useContext } from 'react'
 
 export const HostCtx = createContext(null)
 export const useHost = () => useContext(HostCtx)
+
+// { node, focus } of the task a page shows inside the Studio it embeds, or null
+export const TaskPanelCtx = createContext(null)

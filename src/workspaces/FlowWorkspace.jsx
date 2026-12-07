@@ -4,6 +4,7 @@ import { FullBar, isShiftKey, useRequirement } from '../components/designer/Full
 import { FullScreenTimer } from '../components/ProblemTimer.jsx'
 import StudioDesigner from '../components/flow/StudioDesigner.jsx'
 import RunPanel from '../components/flow/RunPanel.jsx'
+import StudioTask from '../components/flow/StudioTask.jsx'
 import FollowUps from '../components/FollowUps.jsx'
 import Markdown from '../components/Markdown.jsx'
 import { ladderFor, PlanBox, RebuildBanner, recordHint, recordHints, revealReference, RevealGate, startRebuild } from '../components/PracticeAids.jsx'
@@ -138,6 +139,7 @@ export default function FlowWorkspace({ problem, guided = true, clock }) {
   const [runOpen, setRunOpen] = useState(false)
   const [split, setSplit] = useSplit()
   const [finding, setFinding] = useState(null) // the check whose Find it is open
+  const [asked, setAsked] = useState(0) // brings Studio's task view forward after a Check with the requirement hidden
 
   // in full screen the scenario and the checks sit beside the canvas when wanted
   const requirement = useRequirement()
@@ -208,7 +210,11 @@ export default function FlowWorkspace({ problem, guided = true, clock }) {
   function checkDesign() {
     const r = runChecks(design, checks)
     setResults(r)
-    showTab('checks')
+    // with the requirement hidden the result is read in Studio's own task view, and the canvas keeps its room
+    if (full === 'mine' && !requirement.open) {
+      setTab('checks')
+      setAsked((n) => n + 1)
+    } else showTab('checks')
     if (r.every((c) => c.pass)) updateEntry(problem.id, { flow: design, status: 'solved', rebuilding: false }, { graded: true })
     // what failed is kept for the Mistakes page (practice rounds only, and only with a reference to compare to)
     else if (guided && problem.referenceFlow) checks.forEach((c, i) => !r[i].pass && recordMistake(problem.id, c, findIt(design, problem.referenceFlow, c)))
@@ -234,6 +240,26 @@ export default function FlowWorkspace({ problem, guided = true, clock }) {
       ▶ Run tests
     </button>
   )
+
+  // full screen without the requirement: the task is a view inside Studio
+  const taskPanel = full === 'mine' && !requirement.open && {
+    focus: asked,
+    node: (
+      <StudioTask
+        problem={problem}
+        checks={checks}
+        shown={shown}
+        passed={passed}
+        graded={Boolean(results)}
+        solved={solvedNow}
+        hintFor={guided ? (i) => missingHint(design, checks[i].rule) : null}
+        onCheck={checkDesign}
+        canCheck={countComponents(design) > 0}
+      >
+        <SystemsList design={problem.referenceFlow} />
+      </StudioTask>
+    ),
+  }
 
   return (
     <div className={`workspace flow-workspace${full ? ` full-${full}` : ''}${full === 'mine' ? ` work-full${requirement.open ? ' with-req' : ''}` : ''}`} style={split ? { '--left-w': `${split}%` } : undefined}>
@@ -421,6 +447,7 @@ export default function FlowWorkspace({ problem, guided = true, clock }) {
           design={design}
           files={studio}
           onChange={built}
+          taskPanel={taskPanel || null}
           toolbar={
             // in full screen the buttons are in the bar on top, so the canvas gets the whole height
             full === 'mine' ? null : <>

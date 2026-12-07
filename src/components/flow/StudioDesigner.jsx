@@ -5,6 +5,7 @@
 //   design     the design to open with (when there are no saved files)
 //   files      the Studio files saved with the problem, so global files and the XML layout come back as they were left
 //   onChange   (design, files) when the learner changes something; leave it out for the model answer, which saves nothing
+//   taskPanel  { node, focus }: an Anypoint Task view under the editor, brought forward when it appears or focus changes
 import { useMemo, useRef } from 'react'
 import { fromXml } from '../../flow/import.js'
 import { countComponents } from '../../flow/model.js'
@@ -45,7 +46,7 @@ function designFrom(files) {
   return broken ? null : design
 }
 
-export default function StudioDesigner({ problem, design, files, onChange, toolbar = null }) {
+export default function StudioDesigner({ problem, design, files, onChange, toolbar = null, taskPanel = null }) {
   // what Studio opens with is fixed for the life of this screen: the parent gives it a new key to start again
   // the model answer is there to be read, so it has no palette taking the little room it gets
   const [start] = useMemo(() => [{ ...startProject(problem, design, files), ...(!onChange && { palette: false }) }], []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -69,7 +70,7 @@ export default function StudioDesigner({ problem, design, files, onChange, toolb
     <div className="studio-designer">
       {toolbar && <div className="studio-designer-bar">{toolbar}</div>}
       <div className="studio-designer-body">
-        <StudioPage host={host} start={start} embedded />
+        <StudioPage host={host} start={start} embedded taskPanel={taskPanel} />
       </div>
     </div>
   )
