@@ -299,7 +299,10 @@ export function StudioProvider({ children, start = null, host = null }) {
       setDesign: (path, design, base) => {
         // the file keeps its global elements (configs, the global error handler): the canvas knows flows only
         const before = base ?? stateRef.current.project.files[path]
-        const text = keepGlobals(toXml(design, { comment: false }), before)
+        const others = Object.entries(stateRef.current.project.files)
+          .filter(([p]) => p !== path && /^src\/main\/mule\/.+\.xml$/.test(p))
+          .map(([, content]) => content)
+        const text = keepGlobals(toXml(design, { comment: false }), before, others)
         const old = cache.current.get(path)?.result?.design
         const { sharedHandlers: _onCanvas, ...rest } = design
         const kept = { ...rest, ...(old?.defaultHandler && { defaultHandler: old.defaultHandler }) }

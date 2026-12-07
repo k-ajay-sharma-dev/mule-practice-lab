@@ -1,12 +1,14 @@
 // The canvas writes a file from its design (toXml), and the design holds flows only. A real Mule file also holds global
 // elements: connector configs, configuration-properties, a global error-handler, <configuration defaultErrorHandler-ref>.
 // When the canvas rewrites a file, those elements of the old text are put back, so editing a flow never wipes them.
+import { dedent, indent } from './keep.js'
 
-// the direct children of <mule> in the text: [{ name, id, raw }] (id is the name attribute, '' when it has none)
+// the direct children of <mule> in the text: [{ name, id, raw, start, comment }] (id is the name attribute, '' when it has none)
 export function topLevelElements(text) {
   const open = /<mule(?=[\s>])[^>]*>/.exec(text)
   if (!open) return []
   const out = []
+  let comments = []
   let i = open.index + open[0].length
   const end = text.lastIndexOf('</mule>')
   const limit = end < 0 ? text.length : end
@@ -16,6 +18,7 @@ export function topLevelElements(text) {
     if (text.startsWith('<!--', lt)) {
       i = text.indexOf('-->', lt) + 3
       if (i < 3) break
+      comments.push(text.slice(lt, i).replace(/\r/g, ''))
       continue
     }
     if (text.startsWith('<?', lt)) {
@@ -40,31 +43,64 @@ export function topLevelElements(text) {
         stop = m.index + m[0].length
       }
     }
-    out.push({ name, id: /\sname="([^"]*)"/.exec(head[2])?.[1] ?? '', raw: text.slice(lt, stop) })
+    const id = /\sname\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(head[2])
+    out.push({ name, id: id?.[1] ?? id?.[2] ?? '', raw: text.slice(lt, stop), start: lt, comment: comments.join('\n') })
+    comments = []
     i = stop
   }
   return out
 }
 
-const xmlnsOf = (text) => [...(/<mule(?=[\s>])([^>]*)>/.exec(text)?.[1] ?? '').matchAll(/\sxmlns(?::([\w-]+))?="([^"]*)"/g)].map((m) => ({ prefix: m[1] ?? '', uri: m[2] }))
+const ROOT = /<mule(?=[\s>])[^>]*>/
+// the attributes of <mule>: the namespaces and the schema locations
+const rootAttributes = (text) => [...(/<mule(?=[\s>])([^>]*)>/.exec(text)?.[1] ?? '').matchAll(/\s([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map((m) => [m[1], m[2] ?? m[3]])
+const onCanvas = (e) => e.name === 'flow' || e.name === 'sub-flow' || e.name === 'error-handler'
+const same = (a, b) => a.name === b.name && a.id === b.id && (a.id || a.raw === b.raw)
 
-// `next` is the text the canvas wrote, `previous` the text of the file before: the global elements of `previous` (everything
-// but flows and sub-flows) that `next` does not have come back, with the namespaces they use
-export function keepGlobals(next, previous) {
-  if (!previous) return next
-  // flows, sub-flows and global error handlers are on the canvas, so the canvas decides whether they stay
-  const kept = topLevelElements(previous).filter((e) => e.name !== 'flow' && e.name !== 'sub-flow' && e.name !== 'error-handler')
-  if (!kept.length) return next
+// an element of the file, moved to the left edge
+const block = (text, e) => dedent(e.raw, e.start - (text.lastIndexOf('\n', e.start) + 1))
+
+// the config of the file, with the settings the canvas holds (the API of APIkit, the group of a Kafka consumer)
+function withSettings(raw, generated) {
+  const head = /^<[\w:.-]+(?:[^>"']|"[^"]*"|'[^']*')*>/
+  let tag = head.exec(raw)[0]
+  for (const [, name, value] of head.exec(generated)[0].matchAll(/\s([\w:.-]+)="([^"]*)"/g)) {
+    if (name === 'name') continue
+    const typed = new RegExp(`(\\s${name}\\s*=\\s*)("[^"]*"|'[^']*')`)
+    if (typed.test(tag)) tag = tag.replace(typed, (all, before, old) => (old.slice(1, -1) === value ? all : `${before}"${value}"`))
+    else tag = tag.replace(/\s*\/?>$/, (close) => ` ${name}="${value}"${close}`)
+  }
+  return tag + raw.slice(head.exec(raw)[0].length)
+}
+
+// `next` is the text the canvas wrote, `previous` the text of the file before, `others` the other Mule files of the
+// project. The global elements of `previous` (everything but flows, sub-flows and global error handlers, which the
+// canvas decides about) stay as they were typed, with the namespaces they use. A config the canvas would generate is
+// left out when the project already has it, or the file already pointed at it without declaring it.
+export function keepGlobals(next, previous, others = []) {
+  if (!previous || !ROOT.test(next) || !ROOT.test(previous)) return next
+  const old = topLevelElements(previous)
+  const kept = old.filter((e) => !onCanvas(e))
   const have = topLevelElements(next)
-  const missing = kept.filter((e) => !have.some((h) => h.name === e.name && h.id === e.id && (e.id || h.raw === e.raw)))
-  if (!missing.length) return next
-  const open = /<mule(?=[\s>])[^>]*>/.exec(next)
-  if (!open) return next
-  // the namespaces of the old file that the new one lacks
-  const nsHave = new Set(xmlnsOf(next).map((n) => n.prefix))
-  const add = xmlnsOf(previous).filter((n) => !nsHave.has(n.prefix))
-  let head = open[0]
-  if (add.length) head = head.replace(/\s*\/?>$/, '') + add.map((n) => `\n      xmlns${n.prefix ? `:${n.prefix}` : ''}="${n.uri}"`).join('') + '>'
-  const body = missing.map((e) => `  ${e.raw.replace(/\n/g, '\n  ')}`).join('\n\n')
-  return `${next.slice(0, open.index)}${head}\n\n${body}\n${next.slice(open.index + open[0].length)}`
+  const elsewhere = others.flatMap((text) => topLevelElements(text))
+  let out = next
+  for (const e of [...have].reverse()) {
+    if (onCanvas(e) || !e.id) continue
+    const mine = kept.find((k) => same(k, e))
+    const drop = !mine && (elsewhere.some((o) => o.name === e.name && o.id === e.id) || new RegExp(`\\sconfig-ref\\s*=\\s*["']${e.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']`).test(previous))
+    if (!mine && !drop) continue
+    const text = mine ? indent((mine.comment ? `${mine.comment}\n` : '') + withSettings(block(previous, mine), e.raw), '  ').trimStart() : ''
+    const lineStart = out.lastIndexOf('\n', e.start) + 1
+    const after = out.slice(e.start + e.raw.length)
+    out = text ? out.slice(0, e.start) + text + after : out.slice(0, lineStart) + after.replace(/^\n+/, '')
+  }
+  // the root keeps the namespaces and schema locations of the file
+  const was = new Map(rootAttributes(previous))
+  const now = new Map(rootAttributes(out))
+  const merged = new Map([...now, ...was])
+  const root = ROOT.exec(out)
+  const head = `<mule ${[...merged].map(([k, v]) => `${k}="${v}"`).join('\n      ')}>`
+  const missing = kept.filter((e) => !have.some((h) => same(h, e)))
+  const body = missing.map((e) => indent((e.comment ? `${e.comment}\n` : '') + block(previous, e), '  ')).join('\n\n')
+  return `${out.slice(0, root.index)}${head}${body ? `\n\n${body}` : ''}${out.slice(root.index + root[0].length)}`
 }

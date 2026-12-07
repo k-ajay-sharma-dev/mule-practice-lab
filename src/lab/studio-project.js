@@ -10,6 +10,7 @@
 //     fixedFiles: { path: text }: the model answer (every file of the project that the learner writes), shown on request,
 //   }
 // The lab keeps its own Studio step and its own `solve`: the upgrade below only replaces the old one-flow task.
+import { loosened } from './loosen.js'
 import { PROJECT as led } from './studio-project/led.js'
 import { PROJECT as ledBuild } from './studio-project/led-build.js'
 import { PROJECT as setupFiles } from './studio-project/setup-files.js'
@@ -19,7 +20,10 @@ import { PROJECT as e2eA } from './studio-project/e2e-a.js'
 import { PROJECT as e2eB } from './studio-project/e2e-b.js'
 import { PROJECT as flows } from './studio-project/flows.js'
 
-export const PROJECTS = { ...led, ...ledBuild, ...setupFiles, ...setupMessaging, ...setupSaas, ...e2eA, ...e2eB, ...flows }
+// a check ticks for any valid way of writing the XML: attribute order, quotes, an added doc:name
+export const PROJECTS = Object.fromEntries(
+  Object.entries({ ...led, ...ledBuild, ...setupFiles, ...setupMessaging, ...setupSaas, ...e2eA, ...e2eB, ...flows }).map(([id, p]) => [id, { ...p, checks: loosened(p.checks) }]),
+)
 
 // What the Test Client of Studio gets from a task, so Run and Debug have a world to run in:
 //   scenario: the backend of the lab, as src/test/resources/scenario.json holds it ({ systems: { db: { tables }, http: [...] },

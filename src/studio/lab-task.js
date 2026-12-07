@@ -116,7 +116,11 @@ const readings = (text) => {
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
   const typed = same.replace(/<(on-error-(?:continue|propagate))(?![^>]*\stype=)(?=[\s>])/g, '<$1 type="ANY"')
-  return [...new Set([text, same, typed, typed.replace(/&gt;/g, '>').replace(/&lt;/g, '<')])]
+  // Studio adds doc:name and doc:id anywhere in a tag, and may write the value of a Set Variable before its name
+  const plain = typed
+    .replace(/\sdoc:(?:name|id)\s*=\s*(?:"[^"<]*"|'[^'<]*')/g, '')
+    .replace(/(<set-variable)(\s+value\s*=\s*(?:"[^"<]*"|'[^'<]*'))(\s+variableName\s*=\s*(?:"[^"<]*"|'[^'<]*'))/g, '$1$3$2')
+  return [...new Set([text, same, typed, plain, ...[typed, plain].map((t) => t.replace(/&gt;/g, '>').replace(/&lt;/g, '<'))])]
 }
 export function checkFix(checks, files) {
   const cache = new Map()

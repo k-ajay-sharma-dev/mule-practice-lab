@@ -103,6 +103,9 @@ function Field({ field, value, onChange }) {
     )
   else if (field.type === 'textarea')
     input = <textarea id={id} rows={field.key === 'sql' ? 6 : 3} value={v} onChange={(e) => onChange(e.target.value)} aria-invalid={bad || undefined} />
+  else if (field.type === 'number' && field.property)
+    // digits are kept as a number, a ${property} as text
+    input = <input id={id} type="text" value={v} onChange={(e) => onChange(/^\d+$/.test(e.target.value) ? Number(e.target.value) : e.target.value)} />
   else if (field.type === 'number')
     input = <input id={id} type="number" value={v} onChange={(e) => onChange(e.target.value === '' ? '' : Number(e.target.value))} aria-invalid={bad || undefined} />
   else

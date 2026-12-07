@@ -656,8 +656,13 @@ export const COMPONENTS = {
     fields: [
       select('method', 'Method', HTTP_METHODS),
       text('path', 'Path', '/'),
-      num('responseTimeout', 'Response timeout (ms)', 0),
+      // a number, or a property such as ${http.responseTimeout}
+      { ...num('responseTimeout', 'Response timeout (ms)', 0), property: true },
       help(text('successStatusCodes', 'Success status codes (optional)'), 'The response validator: for example 200..299,422 lets a 422 through as a normal answer. Empty means 200 to 399.'),
+      area('headers', 'Headers (optional)'),
+      help(area('queryParams', 'Query parameters (optional)'), 'A DataWeave object, for example #[{ status: vars.status }]. Headers and URI parameters are written the same way.'),
+      area('uriParams', 'URI parameters (optional)'),
+      area('body', 'Body (optional)'),
     ],
     summary: (c) => `${c.method} ${c.path}`,
   },

@@ -62,7 +62,7 @@ function numberFields(check, xml) {
     walk(fromXml(wrapMule(xml)).design, (item, ctx) => {
       for (const field of (!ctx.isFlow && COMPONENTS[item.type]?.fields) || []) {
         const value = item.config[field.key]
-        if (field.type === 'number' && typeof value === 'string' && value.includes('${') && check.has.includes(field.key)) found.add(field.label)
+        if (field.type === 'number' && !field.property && typeof value === 'string' && value.includes('${') && check.has.includes(field.key)) found.add(field.label)
       }
     })
   } catch {
@@ -71,7 +71,12 @@ function numberFields(check, xml) {
   return [...found]
 }
 
-// the model answer as the canvas would write it: what a line loses there has no field and is typed in Configuration XML
+// the design with only what the canvas has fields for (see src/flow/keep.js)
+const KEPT = new Set(['verbatim', 'joined', 'extra', 'kept', 'handlerAttrs', 'comment'])
+const fieldsOnly = (value) =>
+  Array.isArray(value) ? value.map(fieldsOnly) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([k]) => !KEPT.has(k)).map(([k, v]) => [k, fieldsOnly(v)])) : value
+
+// the model answer as built on the canvas: what a line loses there has no field and is typed in Configuration XML
 const rewritten = new WeakMap()
 function fromCanvas(files) {
   if (!rewritten.has(files)) {
@@ -79,7 +84,7 @@ function fromCanvas(files) {
     for (const [path, text] of Object.entries(files)) {
       if (!isMule(path) || !hasFlows(text)) continue
       try {
-        out[path] = keepGlobals(toXml(fromXml(text, { includeErrorHandlers: true }).design, { comment: false }), text)
+        out[path] = keepGlobals(toXml(fieldsOnly(fromXml(text, { includeErrorHandlers: true }).design), { comment: false }), text)
       } catch {
         // a file Studio cannot read on the canvas stays as it is
       }

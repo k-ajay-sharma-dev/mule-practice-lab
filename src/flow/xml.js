@@ -1,6 +1,7 @@
 // Generates simplified Mule 4 configuration XML from a design, to show what the canvas
 // corresponds to. Global configurations (connector configs) are omitted.
 import { COMPONENTS } from './catalog.js'
+import { headersScript, indent, withExtra } from './keep.js'
 
 const esc = (s) =>
   String(s ?? '')
@@ -24,13 +25,38 @@ function el(depth, name, attributes = {}, children = null) {
   return `${pad(depth)}<${name}${a}>\n${children.join('\n')}\n${pad(depth)}</${name}>`
 }
 
-function list(nodes, depth) {
-  return nodes.map((n) => nodeXml(n, depth))
+// the components of one list of an owner (a flow, scope or route), with the ones the canvas does not have back in place
+function list(nodes, depth, owner = null, slot = 'steps') {
+  const at = nodes.map(() => [])
+  const first = []
+  for (const k of owner?.kept ?? []) {
+    if (k.slot !== slot) continue
+    const found = k.after === null ? -1 : nodes.findIndex((n) => n.id === k.after)
+    // after the component before it; when that one is gone, before the one that followed it
+    const next = nodes.findIndex((n) => n.id === k.before)
+    const place = k.after === null ? -1 : found >= 0 ? found : next >= 0 ? next - 1 : Math.min(k.index, nodes.length) - 1
+    ;(place < 0 ? first : at[place]).push(indent(k.raw, pad(depth)))
+  }
+  const out = [...first]
+  for (let i = 0; i < nodes.length; i++) {
+    const { joined } = nodes[i]
+    // one element that became several components is written once while none of them changed
+    const group = joined && nodes.slice(i, i + joined.size)
+    if (group && group.length === joined.size && group.every((n, j) => n.joined?.id === joined.id && elementWith(n, 0) === joined.gens[j])) {
+      out.push(commented(nodes[i], indent(joined.raw, pad(depth)), depth), ...at.slice(i, i + joined.size).flat())
+      i += joined.size - 1
+    } else out.push(nodeXml(nodes[i], depth), ...at[i])
+  }
+  return out
 }
 
-function errorHandler(handlers, depth) {
-  if (!handlers?.length) return []
-  return [el(depth, 'error-handler', {}, list(handlers, depth + 1))]
+const commented = (item, xml, d) => (item.comment ? `${indent(item.comment, pad(d))}\n${xml}` : xml)
+
+function errorHandler(owner, depth) {
+  const children = list(owner.errorHandlers ?? [], depth + 1, owner, 'errorHandlers')
+  if (!children.length) return []
+  const typed = (owner.handlerAttrs ?? []).map(([, attr]) => ` ${attr}`).join('')
+  return [el(depth, 'error-handler', {}, children).replace('<error-handler', () => `<error-handler${typed}`)]
 }
 
 // One global Database Config per database product; the connection element differs per product.
@@ -89,7 +115,7 @@ const postAction = (c) => ({
   moveToDirectory: c.postAction === 'move' ? c.moveTo : undefined,
   renameTo: c.postAction === 'rename' ? c.renameTo : undefined,
   timeBetweenSizeCheck: c.timeBetweenSizeCheck,
-  timeBetweenSizeCheckUnit: c.timeBetweenSizeCheck ? 'MILLISECONDS' : undefined,
+  timeBetweenSizeCheckUnit: c.timeBetweenSizeCheck ? (c.timeBetweenSizeCheckUnit ?? 'MILLISECONDS') : undefined,
 })
 
 // The doc:name that marks a Validate component set to JSON schema (see the validation case)
@@ -177,6 +203,13 @@ export function configOf(n) {
 }
 
 export function nodeXml(n, d) {
+  // a component nobody changed since the file was read is written as it was typed
+  if (n.verbatim && elementWith(n, 0) === n.verbatim.gen) return commented(n, indent(n.verbatim.raw, pad(d)), d)
+  return commented(n, withExtra(elementWith(n, d), n.extra, d), d)
+}
+
+// the element the canvas writes from the settings of a component
+export function elementWith(n, d) {
   const xml = referring(named(elementXml(n, d), n), n)
   const strategy = n.config?.streamingStrategy
   const field = COMPONENTS[n.type]?.fields?.find((f) => f.key === 'streamingStrategy')
@@ -190,11 +223,29 @@ export function nodeXml(n, d) {
 
 function elementXml(n, d) {
   const c = n.config ?? {}
-  const steps = () => list(n.steps ?? [], d + 1)
+  const steps = () => list(n.steps ?? [], d + 1, n)
+  // an element around a branch (when, route, batch step), with the attributes it was typed with
+  const branch = (depth, name, attributes, r) => withExtra(el(depth, name, attributes, list(r.steps, depth + 1, r)), r.extra, depth)
+  const cdata = (name, value, depth) => (value ? [`${pad(depth)}<${name}><![CDATA[${value}]]></${name}>`] : [])
   switch (n.type) {
     // Sources
-    case 'http-listener':
-      return el(d, 'http:listener', { 'config-ref': 'HTTP_Listener_config', path: c.path, allowedMethods: c.allowedMethods })
+    case 'http-listener': {
+      // the Responses page: <http:response> and <http:error-response>
+      const response = (name, status, reason, body, headers) => {
+        let rows = []
+        try {
+          rows = JSON.parse(headers || '[]')
+        } catch {
+          // not rows: nothing to write
+        }
+        const children = [...cdata('http:body', body, d + 2), ...cdata('http:headers', headersScript(rows), d + 2)]
+        return children.length || status || reason ? [el(d + 1, name, { statusCode: status, reasonPhrase: reason }, children)] : []
+      }
+      return el(d, 'http:listener', { 'config-ref': 'HTTP_Listener_config', path: c.path, allowedMethods: c.allowedMethods }, [
+        ...response('http:response', c.responseStatusCode, c.responseReasonPhrase, c.responseBody, c.responseHeaders),
+        ...response('http:error-response', c.errorResponseStatusCode, c.errorResponseReasonPhrase, c.errorResponseBody, c.errorResponseHeaders),
+      ])
+    }
     case 'scheduler': {
       const strategy =
         c.strategy === 'cron'
@@ -276,11 +327,14 @@ function elementXml(n, d) {
     case 'logger':
       return el(d, 'logger', { level: c.level, message: c.message })
     case 'transform': {
-      const target =
-        c.target === 'variable'
-          ? `${pad(d + 2)}<ee:set-variable variableName="${esc(c.variableName)}"><![CDATA[${c.script}]]></ee:set-variable>`
-          : `${pad(d + 2)}<ee:set-payload><![CDATA[${c.script}]]></ee:set-payload>`
-      return `${pad(d)}<ee:transform>\n${pad(d + 1)}<ee:message>\n${target}\n${pad(d + 1)}</ee:message>\n${pad(d)}</ee:transform>`
+      const variable = c.target === 'variable'
+      const name = variable ? 'ee:set-variable' : 'ee:set-payload'
+      const open = `${pad(d + 2)}<${name}${variable ? ` variableName="${esc(c.variableName)}"` : ''}`
+      // a script kept in a .dwl file stays a reference to the file
+      const file = /^\/\/ Script kept in (\S+)$/.exec(c.script ?? '')?.[1]
+      const target = file ? `${open} resource="${esc(file)}"/>` : `${open}><![CDATA[${c.script}]]></${name}>`
+      const group = variable ? 'ee:variables' : 'ee:message'
+      return `${pad(d)}<ee:transform>\n${pad(d + 1)}<${group}>\n${target}\n${pad(d + 1)}</${group}>\n${pad(d)}</ee:transform>`
     }
     case 'set-payload':
       return el(d, 'set-payload', { value: c.value })
@@ -323,15 +377,15 @@ function elementXml(n, d) {
     // Routers
     case 'choice':
       return el(d, 'choice', {}, [
-        ...n.routes.map((r) => el(d + 1, 'when', { expression: r.config.expression }, list(r.steps, d + 2))),
-        el(d + 1, 'otherwise', {}, list(n.otherwise ?? [], d + 2)),
+        ...n.routes.map((r) => branch(d + 1, 'when', { expression: r.config.expression }, r)),
+        el(d + 1, 'otherwise', {}, list(n.otherwise ?? [], d + 2, n, 'otherwise')),
       ])
     case 'scatter-gather':
-      return el(d, 'scatter-gather', { timeout: c.timeout, maxConcurrency: c.maxConcurrency }, n.routes.map((r) => el(d + 1, 'route', {}, list(r.steps, d + 2))))
+      return el(d, 'scatter-gather', { timeout: c.timeout, maxConcurrency: c.maxConcurrency }, n.routes.map((r) => branch(d + 1, 'route', {}, r)))
     case 'first-successful':
-      return el(d, 'first-successful', {}, n.routes.map((r) => el(d + 1, 'route', {}, list(r.steps, d + 2))))
+      return el(d, 'first-successful', {}, n.routes.map((r) => branch(d + 1, 'route', {}, r)))
     case 'round-robin':
-      return el(d, 'round-robin', {}, n.routes.map((r) => el(d + 1, 'route', {}, list(r.steps, d + 2))))
+      return el(d, 'round-robin', {}, n.routes.map((r) => branch(d + 1, 'route', {}, r)))
 
     // Scopes
     case 'foreach':
@@ -341,7 +395,7 @@ function elementXml(n, d) {
     case 'try':
       return el(d, 'try', { transactionalAction: c.transactionalAction === 'INDIFFERENT' ? undefined : c.transactionalAction }, [
         ...steps(),
-        ...errorHandler(n.errorHandlers, d + 1),
+        ...errorHandler(n, d + 1),
       ])
     case 'until-successful':
       return el(d, 'until-successful', { maxRetries: c.maxRetries, millisBetweenRetries: c.millisBetweenRetries }, steps())
@@ -352,27 +406,28 @@ function elementXml(n, d) {
     case 'batch-job':
       return el(d, 'batch:job', { jobName: c.jobName, blockSize: c.blockSize, maxFailedRecords: c.maxFailedRecords }, [
         el(d + 1, 'batch:process-records', {}, n.routes.map((r) =>
-          el(d + 2, 'batch:step', {
+          branch(d + 2, 'batch:step', {
             name: r.config.name,
             acceptPolicy: r.config.acceptPolicy === 'NO_FAILURES' ? undefined : r.config.acceptPolicy,
             acceptExpression: r.config.acceptExpression,
-          }, list(r.steps, d + 3)),
+          }, r),
         )),
-        el(d + 1, 'batch:on-complete', {}, list(n.onComplete ?? [], d + 2)),
+        el(d + 1, 'batch:on-complete', {}, list(n.onComplete ?? [], d + 2, n, 'onComplete')),
       ])
     case 'batch-aggregator':
       return el(d, 'batch:aggregator', { size: c.streaming === 'true' ? undefined : c.size, streaming: c.streaming === 'true' ? 'true' : undefined }, steps())
 
     // Connectors
     case 'http-request':
-      return el(
-        d,
-        'http:request',
-        { method: c.method, 'config-ref': 'HTTP_Request_config', path: c.path, responseTimeout: c.responseTimeout },
-        String(c.successStatusCodes ?? '').trim()
+      return el(d, 'http:request', { method: c.method, 'config-ref': 'HTTP_Request_config', [c.addressAttr === 'url' ? 'url' : 'path']: c.path, responseTimeout: c.responseTimeout }, [
+        ...cdata('http:body', c.body, d + 1),
+        ...cdata('http:headers', c.headers, d + 1),
+        ...cdata('http:uri-params', c.uriParams, d + 1),
+        ...cdata('http:query-params', c.queryParams, d + 1),
+        ...(String(c.successStatusCodes ?? '').trim()
           ? [el(d + 1, 'http:response-validator', {}, [el(d + 2, 'http:success-status-code-validator', { values: c.successStatusCodes })])]
-          : undefined,
-      )
+          : []),
+      ])
     case 'db-query-single':
     case 'db-bulk-delete':
     case 'db-execute-script':
@@ -507,7 +562,8 @@ function elementXml(n, d) {
     case 'email-send':
       return el(d, 'email:send', { 'config-ref': 'Email_SMTP', subject: c.subject }, [
         // an expression is one value: its own commas do not separate addresses
-        el(d + 1, 'email:to-addresses', {}, (String(c.toAddresses ?? '').trim().startsWith('#[') ? [String(c.toAddresses).trim()] : String(c.toAddresses ?? '').split(',')).map((a) => el(d + 2, 'email:to-address', { value: a.trim() }))),
+        // a list written as one expression stays the content of the element
+        /^#\[\s*\[/.test(c.toAddresses ?? '') ? `${pad(d + 1)}<email:to-addresses>${esc(c.toAddresses)}</email:to-addresses>` : el(d + 1, 'email:to-addresses', {}, (String(c.toAddresses ?? '').trim().startsWith('#[') ? [String(c.toAddresses).trim()] : String(c.toAddresses ?? '').split(',')).map((a) => el(d + 2, 'email:to-address', { value: a.trim() }))),
         `${pad(d + 1)}<email:body contentType="${esc(c.contentType ?? 'text/plain')}">\n${pad(d + 2)}<email:content>${esc(c.content ?? '#[payload]')}</email:content>\n${pad(d + 1)}</email:body>`,
         ...(c.attachments ? [`${pad(d + 1)}<email:attachments>${esc(c.attachments)}</email:attachments>`] : []),
       ])
@@ -584,12 +640,13 @@ function elementXml(n, d) {
 }
 
 function flowXml(f) {
-  if (f.kind === 'error-handler') return el(1, 'error-handler', { name: f.name }, list(f.errorHandlers ?? [], 2))
-  if (f.kind === 'sub-flow') return el(1, 'sub-flow', { name: f.name }, list(f.steps, 2))
+  const around = (name, children) => commented(f, withExtra(el(1, name, { name: f.name }, children), f.extra, 1), 1)
+  if (f.kind === 'error-handler') return around('error-handler', list(f.errorHandlers ?? [], 2, f, 'errorHandlers'))
+  if (f.kind === 'sub-flow') return around('sub-flow', list(f.steps, 2, f))
   // a flow that points at a shared handler keeps the reference, until it gets handlers of its own
-  const handlers = f.handlerRef && !f.errorHandlers?.length ? [el(2, 'error-handler', { ref: f.handlerRef })] : errorHandler(f.errorHandlers, 2)
-  const children = [...(f.source ? [nodeXml(f.source, 2)] : []), ...list(f.steps, 2), ...handlers]
-  return el(1, 'flow', { name: f.name }, children)
+  const own = errorHandler(f, 2)
+  const handlers = f.handlerRef && !own.length ? [el(2, 'error-handler', { ref: f.handlerRef })] : own
+  return around('flow', [...(f.source ? [nodeXml(f.source, 2)] : []), ...list(f.steps, 2, f), ...handlers])
 }
 
 // Declare only the namespace prefixes the body actually uses.

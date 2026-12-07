@@ -1,6 +1,7 @@
 import { COMPONENTS } from './catalog.js'
-import { createFlow, createNode, createRoute } from './model.js'
-import { configOf, nodeXml, VALIDATION_DOC_NAME } from './xml.js'
+import { dedent, extraOf, headerRows, rawOf, typedAttributes } from './keep.js'
+import { createFlow, createNode, createRoute, newId } from './model.js'
+import { configOf, elementWith, nodeXml, VALIDATION_DOC_NAME } from './xml.js'
 import { parseXml } from './xml-parse.js'
 
 // Turns Mule configuration XML, such as a Studio Configuration XML tab, into a design.
@@ -17,6 +18,8 @@ const isText = (field) => ['text', 'expression', 'textarea'].includes(field.type
 const PREFERRED = { 'file:rename': 'file-rename', 'json:validate-schema': 'json-validate' }
 // Studio writes these where the simplified export doesn't.
 const STUDIO_NAMES = { 'apikit:router': { 'config-ref': 'config' }, 'http:request': { url: 'path' } }
+// the Responses page of the HTTP Listener
+const RESPONSES = [['http:response', 'response'], ['http:error-response', 'errorResponse']]
 const DB_CONNECTIONS = {
   'db:oracle-connection': 'Oracle',
   'db:mssql-connection': 'SQL Server',
@@ -157,6 +160,23 @@ function configure(element, entry, ctx) {
     const strategy = element.children.find((c) => fields.get('streamingStrategy').options.includes(c.name))
     if (strategy) config.streamingStrategy = strategy.name
   }
+  if (fields.has('timeBetweenSizeCheck') && element.attrs.timeBetweenSizeCheckUnit) config.timeBetweenSizeCheckUnit = element.attrs.timeBetweenSizeCheckUnit
+  if (entry.type === 'email-send') config.toAddresses = child(element, 'email:to-addresses')?.text || config.toAddresses
+  // an address typed as url stays url
+  if (entry.type === 'http-request' && element.attrs.url !== undefined) config.addressAttr = 'url'
+  if (entry.type === 'http-listener') {
+    for (const [name, key] of RESPONSES) {
+      const response = child(element, name)
+      if (!response) continue
+      const { statusCode, reasonPhrase } = response.attrs
+      const body = child(response, 'http:body')?.text
+      const rows = headerRows(child(response, 'http:headers')?.text)
+      if (statusCode) config[`${key}StatusCode`] = statusCode
+      if (reasonPhrase) config[`${key}ReasonPhrase`] = reasonPhrase
+      if (body) config[`${key}Body`] = body
+      if (rows) config[`${key}Headers`] = JSON.stringify(rows)
+    }
+  }
   node.config = config
   return node
 }
@@ -206,18 +226,48 @@ function scheduler(element) {
   return node
 }
 
-const routeOf = (router, config, steps) => {
+// a branch of a router, from its element: the settings, the steps and what was typed on the element
+const routeOf = (router, element, config, ctx) => {
   const route = createRoute(router)
-  return { ...route, config: { ...route.config, ...config }, steps }
+  route.config = { ...route.config, ...config }
+  route.steps = stepsIn(element.children, ctx, route)
+  const typed = typedAttributes(ctx.xml, element).filter(([name]) => !(name in route.config))
+  if (typed.length) route.extra = { attrs: typed }
+  ctx.handled.add(element)
+  return route
 }
 
-function errorHandlers(element, ctx) {
+// the components read from a list of elements; an element the canvas does not have is kept on the owner of the list
+function readList(elements, ctx, owner, slot, read) {
+  const nodes = []
+  const waiting = []
+  for (const element of elements) {
+    ctx.handled.add(element)
+    const found = read(element)
+    if (found.length) {
+      for (const k of waiting.splice(0)) k.before = found[0].id
+      if (element.comment) found[0].comment = element.comment
+      nodes.push(...found)
+    } else if (owner) {
+      const raw = (element.comment ? `${element.comment}\n` : '') + rawOf(ctx.xml, element)
+      const kept = { slot, raw, after: nodes.at(-1)?.id ?? null, index: nodes.length }
+      waiting.push(kept)
+      ;(owner.kept ??= []).push(kept)
+    }
+  }
+  return nodes
+}
+
+function errorHandlers(element, ctx, owner) {
   return element.children
     .filter((c) => c.name === 'error-handler')
     .flatMap((handler) => {
+      ctx.handled.add(handler)
       // an error-handler ref="name" points at a shared handler: the flow keeps the name (flow.handlerRef) and the project
       // run resolves it across the files
-      return handler.children.flatMap((c) => {
+      const typed = typedAttributes(ctx.xml, handler).filter(([name]) => name !== 'ref' && name !== 'name')
+      if (typed.length && owner) owner.handlerAttrs = typed
+      return readList(handler.children, ctx, owner, 'errorHandlers', (c) => {
         if (c.name === 'on-error-propagate' || c.name === 'on-error-continue') return nodesFrom(c, ctx)
         skip(ctx, c.name)
         return []
@@ -225,7 +275,38 @@ function errorHandlers(element, ctx) {
     })
 }
 
-const stepsIn = (elements, ctx) => elements.filter((e) => e.name !== 'error-handler').flatMap((e) => nodesFrom(e, ctx))
+const stepsIn = (elements, ctx, owner, slot = 'steps') => readList(elements.filter((e) => e.name !== 'error-handler'), ctx, owner, slot, (e) => nodesFrom(e, ctx))
+
+// the component with nothing inside it, to compare what the canvas writes for it with what was typed
+const shellOf = (n) => ({
+  ...n,
+  ...(n.steps && { steps: [] }),
+  ...(n.otherwise && { otherwise: [] }),
+  ...(n.errorHandlers && { errorHandlers: [] }),
+  ...(n.onComplete && { onComplete: [] }),
+  ...(n.routes && { routes: n.routes.map((r) => ({ ...r, steps: [], kept: undefined })) }),
+  kept: undefined,
+  comment: undefined,
+})
+
+// keeps with the components what their element says and the canvas would not write
+function keepTyped(element, nodes, ctx) {
+  if (!nodes.length) return
+  const raw = rawOf(ctx.xml, element)
+  const gens = nodes.map((n) => elementWith(n, 0))
+  if (gens.join('\n') === raw) return
+  if (nodes.length > 1) {
+    const id = newId('j')
+    for (const n of nodes) n.joined = { id, size: nodes.length, gens, raw }
+    return
+  }
+  const [n] = nodes
+  const inside = n.steps || n.routes
+  const written = parseXml(inside ? elementWith(shellOf(n), 0) : gens[0])[0]
+  const extra = extraOf(ctx.xml, element, written, ctx.handled)
+  if (extra) n.extra = extra
+  if (!inside) n.verbatim = { gen: gens[0], raw }
+}
 
 // Kafka listeners keep topic and group on a global consumer config, APIkit keeps the API spec on its config
 function settingsFromGlobals(node, element, ctx) {
@@ -261,6 +342,7 @@ function nodesFrom(element, ctx) {
   if (ref && element.name !== 'apikit:router') {
     for (const n of nodes) if (configOf(n) && configOf(n).ref !== ref) n.config.configRef = ref
   }
+  keepTyped(element, nodes, ctx)
   return nodes
 }
 
@@ -281,9 +363,9 @@ function readElement(element, ctx) {
   if (entry.type === 'choice') {
     node.routes = element.children
       .filter((c) => c.name === 'when')
-      .map((c) => routeOf('choice', { expression: c.attrs.expression ?? '' }, stepsIn(c.children, ctx)))
+      .map((c) => routeOf('choice', c, { expression: c.attrs.expression ?? '' }, ctx))
     const otherwise = child(element, 'otherwise')
-    node.otherwise = otherwise ? stepsIn(otherwise.children, ctx) : []
+    node.otherwise = otherwise ? stepsIn(otherwise.children, ctx, node, 'otherwise') : []
   } else if (entry.type === 'batch-job') {
     const records = child(element, 'batch:process-records')
     node.routes = (records?.children ?? [])
@@ -291,36 +373,50 @@ function readElement(element, ctx) {
       .map((c) =>
         routeOf(
           'batch-job',
+          c,
           {
             name: c.attrs.name ?? '',
             ...(c.attrs.acceptPolicy && { acceptPolicy: c.attrs.acceptPolicy }),
             ...(c.attrs.acceptExpression && { acceptExpression: c.attrs.acceptExpression }),
           },
-          stepsIn(c.children, ctx),
+          ctx,
         ),
       )
     const complete = child(element, 'batch:on-complete')
-    node.onComplete = complete ? stepsIn(complete.children, ctx) : []
+    node.onComplete = complete ? stepsIn(complete.children, ctx, node, 'onComplete') : []
   } else if (kind === 'router') {
-    node.routes = element.children.filter((c) => c.name === 'route').map((c) => routeOf(entry.type, {}, stepsIn(c.children, ctx)))
+    node.routes = element.children.filter((c) => c.name === 'route').map((c) => routeOf(entry.type, c, {}, ctx))
   } else if (kind === 'scope' || kind === 'handler') {
-    node.steps = stepsIn(element.children, ctx)
-    if (node.errorHandlers) node.errorHandlers = errorHandlers(element, ctx)
+    node.steps = stepsIn(element.children, ctx, node)
+    if (node.errorHandlers) node.errorHandlers = errorHandlers(element, ctx, node)
   }
   return [node]
 }
 
 function fillFlow(flow, elements, element, ctx) {
-  const nodes = stepsIn(elements, ctx)
+  const nodes = stepsIn(elements, ctx, flow)
   const isSource = (n) => COMPONENTS[n.type].kind === 'source'
   if (flow.kind === 'flow') {
     flow.source = nodes.find(isSource) ?? null
-    flow.errorHandlers = errorHandlers(element, ctx)
+    flow.errorHandlers = errorHandlers(element, ctx, flow)
+    // the source is written first, so the places of what is kept count the steps after it
+    for (const k of flow.kept ?? []) {
+      if (k.slot !== 'steps' || !flow.source) continue
+      if (k.after === flow.source.id) k.after = null
+      if (k.index) k.index -= 1
+    }
     const ref = element.children.find((c) => c.name === 'error-handler' && c.attrs.ref)?.attrs.ref
     if (ref) flow.handlerRef = ref
   }
   flow.steps = nodes.filter((n) => !isSource(n))
+  if (element.attrs) keepFlowAttributes(flow, element, ctx)
   return flow
+}
+
+function keepFlowAttributes(flow, element, ctx) {
+  const typed = typedAttributes(ctx.xml, element).filter(([name]) => name !== 'name')
+  if (typed.length) flow.extra = { attrs: typed }
+  if (element.comment) flow.comment = dedent(element.comment, element.column)
 }
 
 function databasesIn(elements) {
@@ -351,7 +447,8 @@ export const looksLikeMuleXml = (text) => /<(mule|flow|sub-flow|error-handler)[\
 
 // Returns { design, flows, components, skipped: [{ name, count }] }. Throws an Error with a readable message.
 export function fromXml(text, { includeErrorHandlers = false } = {}) {
-  const parsed = parseXml(text.replace(/^\uFEFF/, ''))
+  const xml = text.replace(/^\uFEFF/, '')
+  const parsed = parseXml(xml)
   const none = 'No flows found. Paste the XML that contains your <flow> elements.'
   if (!parsed.length) throw new Error(none)
   const wrapped = parsed.length === 1 && parsed[0].name === 'mule'
@@ -361,14 +458,16 @@ export function fromXml(text, { includeErrorHandlers = false } = {}) {
     if (e.name === 'kafka:consumer-config') globals.set(`kafka:${e.attrs.name}`, e)
     if (e.name === 'apikit:config') globals.set(`apikit:${e.attrs.name}`, e)
   }
-  const ctx = { skipped: new Map(), databases: databasesIn(top), globals }
+  const ctx = { skipped: new Map(), databases: databasesIn(top), globals, xml, handled: new Set() }
 
   const flows = top
     .filter((e) => e.name === 'flow' || e.name === 'sub-flow' || (includeErrorHandlers && e.name === 'error-handler'))
     .map((e, i) => {
       if (e.name === 'error-handler') {
         const eh = createFlow('error-handler', e.attrs.name || `Error_Handler-${i + 1}`)
-        eh.errorHandlers = errorHandlers({ children: [e] }, ctx)
+        eh.errorHandlers = errorHandlers({ children: [e] }, ctx, eh)
+        delete eh.handlerAttrs
+        keepFlowAttributes(eh, e, ctx)
         return eh
       }
       return fillFlow(createFlow(e.name, e.attrs.name || `${e.name}-${i + 1}`), e.children, e, ctx)

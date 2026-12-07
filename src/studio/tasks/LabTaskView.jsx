@@ -60,7 +60,7 @@ export default function LabTaskView() {
         <div className="tk-side">
           {done && <div className="tk-solved" role="status"><span>{task.build ? 'The project is built. The task is done.' : fix ? 'The flow is fixed. The task is done.' : 'The flow is built. The task is done.'}</span></div>}
           <div className="tk-bar"><b className="tk-count">{done ? results.length : passed} of {results.length} {task.build ? 'parts of the project in place' : fix ? 'conditions met' : 'parts of the flow in place'}</b></div>
-          {task.build && !done && <p className="tk-how-note">Work from top to bottom. Open <b>How to do it</b> under a line to see the file, the flow and the components to drag in. Some settings have no field on the canvas and are typed in Configuration XML: do those last in each file.</p>}
+          {task.build && !done && <p className="tk-how-note">Work from top to bottom. Open <b>How to do it</b> under a line to see the file, the flow and the components to drag in. Some settings have no field on the canvas and are typed in Configuration XML. The canvas keeps them when you change something else.</p>}
           <ul className="tk-reqs">
             {results.map((r, i) => (
               <li key={r.label + i} data-pass={done || r.pass} style={{ listStyle: 'none', color: done || r.pass ? 'var(--st-ok)' : 'inherit' }}>
@@ -95,7 +95,7 @@ function How({ check, files, next }) {
           {p.unknown.length > 0 && <div>Not in the Mule Palette, type in Configuration XML: <code>{p.unknown.join(', ')}</code>.</div>}
           {p.address && <div>The address <code>{p.address}</code> goes in the Path field of HTTP Request (or the url attribute in the XML).</div>}
           {p.numbers.length > 0 && <div>The field {p.numbers.join(', ')} only takes a number: type the property in Configuration XML.</div>}
-          {p.xmlOnly && <div><b>The canvas has no field for part of this line.</b> Type it in the Configuration XML tab, copying from the XML below. Do this after your canvas work in <code>{p.file}</code>: a later change on the canvas rewrites the file and removes it.</div>}
+          {p.xmlOnly && <div><b>The canvas has no field for part of this line.</b> Type it in the Configuration XML tab of <code>{p.file}</code>, copying from the XML below.</div>}
           <details>
             <summary>Show the XML for this part</summary>
             <pre>{p.xml}</pre>
