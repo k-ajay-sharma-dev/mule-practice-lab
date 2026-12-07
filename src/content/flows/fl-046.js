@@ -27,7 +27,7 @@ export default {
       },
     },
     {
-      label: 'A failure, a success that closes the breaker, and the last good score are each written to the Object Store',
+      label: 'A failure, a success that closes the breaker, and the last good score are each written to the Object Store (three Object Store: Store)',
       rule: { type: 'exists', component: 'os-store', min: 3 },
     },
     {
@@ -45,7 +45,7 @@ export default {
       rule: { type: 'inside', component: 'os-store', within: 'on-error-continue' },
     },
     {
-      label: 'The fallback answer is given both on the open-circuit route and from the Try handler',
+      label: 'The fallback answer is given both on the open-circuit route and from the Try handler (the answer says MANUAL_REVIEW)',
       rule: {
         type: 'all',
         rules: [

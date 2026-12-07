@@ -77,7 +77,7 @@ export default {
       rule: { type: 'before', first: ['http-request', 'email-send'], then: 'mq-ack', outside: true },
     },
     {
-      label: 'Every subscriber acks a processed event and also a duplicate, so neither stays on its queue',
+      label: 'Every subscriber acks a processed event and also a duplicate, so neither stays on its queue (two Anypoint MQ Ack in each of the four, eight in total)',
       rule: { type: 'exists', component: 'mq-ack', min: 8 },
     },
     {

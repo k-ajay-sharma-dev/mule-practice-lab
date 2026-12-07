@@ -1,4 +1,4 @@
-import { COMPONENTS } from './catalog.js'
+import { COMPONENTS, GROUPS } from './catalog.js'
 import { walk } from './model.js'
 import { missingSystems, systemUsesIn, useText } from './systems.js'
 import { runClues, runTest, testChecks, testHint } from '../sim/tests.js'
@@ -296,55 +296,109 @@ function fieldLabel(component, key) {
   return key
 }
 
+// Some checks look for a piece of text, which reads as a typo on its own, so say what it is part of.
+function quoted(text) {
+  const w = String(text)
+  if (w === '#[') return 'a DataWeave expression, written #[...]'
+  if (w === '[-1]') return '“[-1]” (the last item of a list)'
+  if (/(^|\s)-(\s|$)/.test(w)) return `“${w.trim()}” (with the minus operator)`
+  if (w.endsWith(']') && !w.includes('[')) return `“${w}” (the end of an expression such as #[${w})`
+  return `“${w}”`
+}
+
 function wantedValue(want) {
   if (want && typeof want === 'object') {
     if ('set' in want) return want.set ? 'filled in' : 'left empty'
     return [
-      'is' in want ? `set to “${want.is}”` : '',
-      'all' in want ? `containing ${want.all.map((w) => `“${w}”`).join(' and ')}` : '',
+      'is' in want ? `set to ${quoted(want.is)}` : '',
+      'all' in want ? `containing ${want.all.map(quoted).join(' and ')}` : '',
       'gte' in want ? `of at least ${want.gte}` : '',
       'lte' in want ? `of at most ${want.lte}` : '',
-      'oneOf' in want ? `containing ${want.oneOf.map((w) => `“${w}”`).join(' or ')}` : '',
-      'not' in want ? `not containing “${want.not}”` : '',
+      'oneOf' in want ? `containing ${want.oneOf.map(quoted).join(' or ')}` : '',
+      'not' in want ? `not containing ${quoted(want.not)}` : '',
     ].filter(Boolean).join(' and ')
   }
-  return typeof want === 'number' ? `set to ${want}` : `containing “${want}”`
+  return typeof want === 'number' ? `set to ${want}` : `containing ${quoted(want)}`
 }
 
 const whereText = (component, where) =>
   Object.entries(where)
-    .map(([key, want]) => `${fieldLabel(component, key)} ${wantedValue(want)}`)
+    .map(([key, want]) => `${fieldLabel(component, key)} ${isChoice(component, key, want) ? `set to ${[].concat(want.oneOf ?? want).map(quoted).join(' or ')}` : wantedValue(want)}`)
     .join(' and ')
 
+// A value picked from a drop-down list is "set to", not "containing".
+function isChoice(component, key, want) {
+  const options = anyOf(component).flatMap((t) => COMPONENTS[t]?.fields?.find((f) => f.key === key)?.options ?? [])
+  const listed = (w) => typeof w === 'string' && options.some((o) => same(o.value ?? o, w))
+  if (typeof want === 'string') return listed(want)
+  return Boolean(want?.oneOf) && Object.keys(want).length === 1 && want.oneOf.every(listed)
+}
+
+// "that field" or "those fields", by how many settings a check asks for
+const thoseFields = (where) => (Object.keys(where ?? {}).length > 1 ? 'those fields' : 'that field')
+
 const withText = (component, where) => (where ? ` with ${whereText(component, where)}` : '')
+
+const isHandler = (component) => anyOf(component).every((t) => COMPONENTS[t]?.kind === 'handler')
+
+// A long list of alternatives is cut short, so a hint stays readable.
+const someNames = (component) => {
+  const list = anyOf(component).map(componentLabel)
+  return list.length > 3 ? `${list.slice(0, 3).join(', ')} (or another step that does the same job)` : list.join(' or ')
+}
+
+// Where to find a component: its group in the Mule Palette.
+function paletteGroups(component) {
+  const groups = anyOf(component).map((t) => GROUPS.find((g) => g.id === COMPONENTS[t]?.group)?.label.replace(/ \(.*/, ''))
+  return [...new Set(groups.filter(Boolean))].join(' or ')
+}
+
+// "Drag it from Core in the Mule Palette ...": what to pick up, where to drop it and what to do next.
+function dragText(component, { where, into } = {}) {
+  const from = paletteGroups(component)
+  const isSource = anyOf(component).every((t) => COMPONENTS[t]?.kind === 'source')
+  const drop = into ?? (isHandler(component) ? 'into the Error handling section of the flow or Try' : isSource ? 'onto the Source slot of a flow' : '')
+  return `Drag it from ${from ? `${from} in ` : ''}the Mule Palette${drop ? ` ${drop}` : ''}${where ? `, then click it and fill in ${thoseFields(where)}` : ''}.`
+}
+
+// A status code set in a handler or a route also needs a variable name, which the listener reads.
+const statusName = (component, where) =>
+  where && anyOf(component).includes('set-variable') && !where.variableName && /^[1-5]\d\d$/.test(String(where.value?.oneOf?.[0] ?? where.value))
+    ? ' Give the variable the name httpStatus.'
+    : ''
+
+// A Choice labels its routes "When", which does not read as a noun in a sentence.
+const routeWord = (component) => (anyOf(component ?? []).map((t) => COMPONENTS[t]?.routeLabel).find(Boolean) ?? 'route').toLowerCase().replace('when', 'route')
 
 // Where a rule places a component: the scope, the route (by the router's own route fields) and the slot.
 function placeText(rule) {
   const routeLabel = (key) => anyOf(rule.within ?? []).map((t) => COMPONENTS[t]?.routeFields?.find((f) => f.key === key)?.label).find(Boolean) ?? key
-  const route = rule.routeWhere ? `, on a route with ${Object.entries(rule.routeWhere).map(([k, w]) => `${routeLabel(k)} ${wantedValue(w)}`).join(' and ')}` : ''
+  const route = rule.routeWhere ? `, on a ${routeWord(rule.within)} with ${Object.entries(rule.routeWhere).map(([k, w]) => `${routeLabel(k)} ${wantedValue(w)}`).join(' and ')}` : ''
   const slot = rule.inSlot ? `, in its ${SLOT_NAMES[rule.inSlot] ?? rule.inSlot}` : ''
   return `${rule.within ? names(rule.within) : 'the flow'}${withText(rule.within, rule.withinWhere)}${route}${slot}`
 }
-const SLOT_NAMES = { onComplete: 'On Complete phase', otherwise: 'otherwise branch', errorHandlers: 'error handling' }
+const SLOT_NAMES = { onComplete: 'On Complete phase', otherwise: 'Default (otherwise branch)', errorHandlers: 'error handling' }
 
 // Says in plain words what a failing check still needs, reading the design so it can name what is already there.
 export function missingHint(design, rule) {
   const nodes = index(design)
   const of = (component, where) =>
     nodes.filter((e) => anyOf(component).includes(e.node.type) && matchesWhere(e.node.config, where))
-  const addOrFix = (component, where) => {
-    if (!where) return `Add ${names(component)}.`
+  const addOrFix = (component, where, into) => {
+    if (!where) return `Add ${someNames(component)}. ${dragText(component, { into })}`
     const text = whereText(component, where)
-    return of(component).length ? `Your ${names(component)} needs ${text}.` : `Add ${names(component)} with ${text}.`
+    return of(component).length
+      ? `Your ${someNames(component)} needs ${text}. Click it on the canvas and change ${thoseFields(where)}, or add another one.`
+      : `Add ${someNames(component)} with ${text}. ${dragText(component, { where, into })}`
   }
 
   switch (rule.type) {
     case 'source':
       if (of(rule.component).some((e) => e.slot === 'source')) return addOrFix(rule.component, rule.where)
-      return `Put ${names(rule.component)} in the source slot at the top of a flow${rule.where ? `, with ${whereText(rule.component, rule.where)}` : ''}.`
+      return `Put ${names(rule.component)} in the Source slot at the start of a flow${rule.where ? `, with ${whereText(rule.component, rule.where)}` : ''}. ${dragText(rule.component, { where: rule.where, into: 'onto the Source slot' })}`
     case 'exists': {
       const min = rule.min ?? 1
-      if (min > 1) return `Use ${names(rule.component)} at least ${min} times${rule.where ? `, with ${whereText(rule.component, rule.where)}` : ''}. You have ${of(rule.component, rule.where).length}.`
+      if (min > 1) return `Use ${someNames(rule.component)} at least ${min} times${rule.where ? `, with ${whereText(rule.component, rule.where)}` : ''}. You have ${of(rule.component, rule.where).length}. ${dragText(rule.component, { where: rule.where })}`
       return addOrFix(rule.component, rule.where)
     }
     case 'absent':
@@ -352,25 +406,41 @@ export function missingHint(design, rule) {
         ? `Remove ${names(rule.component)} from the flow with ${names(rule.inFlowWith.component)}${withText(rule.inFlowWith.component, rule.inFlowWith.where)}.`
         : `Remove ${names(rule.component)}${withText(rule.component, rule.where)}${rule.within || rule.routeWhere || rule.inSlot ? ` from ${placeText(rule)}` : ''}. This design should not use it.`
     case 'routes': {
+      const word = routeWord(rule.component)
       const route = rule.routeWhere ? `, one of them with ${Object.entries(rule.routeWhere).map(([k, w]) => `${COMPONENTS[anyOf(rule.component)[0]]?.routeFields?.find((f) => f.key === k)?.label ?? k} ${wantedValue(w)}`).join(' and ')}` : ''
       const min = rule.min ?? 1
+      const count = `at least ${min} ${min === 1 ? word : `${word}s`}${route}`
+      const how = `Use the + ${COMPONENTS[anyOf(rule.component)[0]]?.routeLabel ?? 'Route'} button on it to add more${rule.routeWhere ? `, and click a ${word} heading to fill it in` : ''}.`
       return of(rule.component).length
-        ? `Give ${names(rule.component)}${withText(rule.component, rule.where)} at least ${min} ${min === 1 ? 'route' : 'routes'}${route}.`
-        : `Add ${names(rule.component)}${withText(rule.component, rule.where)} with at least ${min} ${min === 1 ? 'route' : 'routes'}${route}.`
+        ? `Give ${names(rule.component)}${withText(rule.component, rule.where)} ${count}. ${how}`
+        : `Add ${names(rule.component)}${withText(rule.component, rule.where)} with ${count}. ${dragText(rule.component)} ${how}`
     }
     case 'inside': {
       const place = placeText(rule)
       const min = rule.min ?? 1
-      if (min > 1) return `Use ${names(rule.component)}${withText(rule.component, rule.where)} at least ${min} times inside ${place}.`
-      if (!of(rule.component, rule.where).length) return `${addOrFix(rule.component, rule.where)} Place it inside ${place}.`
-      return `Move ${names(rule.component)} inside ${place}.`
+      // the parent first: without it there is nowhere to drop the component
+      const parent = rule.within && !of(rule.within, rule.withinWhere).length
+        ? ` First ${of(rule.within).length ? `give your ${names(rule.within)} ${whereText(rule.within, rule.withinWhere)} (or add another one)` : `add ${names(rule.within)}${withText(rule.within, rule.withinWhere)}${isHandler(rule.within) ? ' in the Error handling section' : ` from ${paletteGroups(rule.within)} in the Mule Palette`}`}.`
+        : ''
+      const into = isHandler(rule.component) ? `into the Error handling section inside ${names(rule.within ?? 'try')}` : 'and drop it there'
+      const name = statusName(rule.component, rule.where)
+      if (min > 1) {
+        const have = of(rule.component, rule.where).filter((e) => placedInside(e, rule, nodes)).length
+        return `Use ${someNames(rule.component)}${withText(rule.component, rule.where)} at least ${min} times inside ${place}. You have ${have} there.${parent} ${dragText(rule.component, { into })}${name}`
+      }
+      const there = of(rule.component).filter((e) => placedInside(e, rule, nodes))
+      if (there.length && rule.where) return `The ${someNames(rule.component)} inside ${place} needs ${whereText(rule.component, rule.where)}. Click it and change ${thoseFields(rule.where)}.${name}`
+      if (of(rule.component, rule.where).length) return `Move ${someNames(rule.component)} inside ${place}.${parent}`
+      return `Add ${someNames(rule.component)}${withText(rule.component, rule.where)}. Place it inside ${place}.${parent} ${dragText(rule.component, { where: rule.where, into })}${name}`
     }
     case 'before': {
       const first = `${names(rule.first)}${withText(rule.first, rule.firstWhere)}`
       const then = `${names(rule.then)}${withText(rule.then, rule.thenWhere)}`
       // A step that is there with the wrong settings needs fixing, not adding.
       const missing = (component, where, other, word) =>
-        of(component).length && where ? `Your ${names(component)} needs ${whereText(component, where)}, ${word} ${other} in the same flow.` : `Add ${names(component)}${withText(component, where)}, ${word} ${other} in the same flow.`
+        of(component).length && where
+          ? `Your ${someNames(component)} needs ${whereText(component, where)}, ${word} ${other} in the same flow. Click it and change ${thoseFields(where)}.`
+          : `Add ${someNames(component)}${withText(component, where)}, ${word} ${other} in the same flow. ${dragText(component, { where })}${statusName(component, where)}`
       if (!of(rule.first, rule.firstWhere).length) return missing(rule.first, rule.firstWhere, then, 'before')
       if (!of(rule.then, rule.thenWhere).length) return missing(rule.then, rule.thenWhere, first, 'after')
       if (rule.every) return `Every ${first} must come before every ${then}, in the same flow${rule.samePath ? ', on each path through it' : ''}.`
@@ -382,8 +452,8 @@ export function missingHint(design, rule) {
       const type = rule.errorType ? ` for error type ${rule.errorType}` : ''
       const within = rule.within ? ` inside ${names(rule.within)}` : ''
       return of(rule.component).length
-        ? `Your ${names(rule.component)} needs to be${within || ' set up'}${type}${withText(rule.component, rule.where)}.`
-        : `Add ${names(rule.component)}${type}${within}${withText(rule.component, rule.where)}.`
+        ? `Your ${names(rule.component)} needs to be${within || ' set up'}${type}${withText(rule.component, rule.where)}. ${rule.errorType || rule.where?.type ? 'Click the handler to set its Error type.' : 'Drag it into the Error handling section there.'}`
+        : `Add ${names(rule.component)}${type}${within}${withText(rule.component, rule.where)}. ${dragText(rule.component)}${rule.errorType ? ' Then click it and set Error type.' : ''}`
     }
     case 'linked': {
       const { from, to } = rule
@@ -391,20 +461,29 @@ export function missingHint(design, rule) {
       const holding = to.holding ? ` that holds ${names(to.holding.component)}${paren(to.holding.component, to.holding.where)}` : ''
       const target = `${names(to.component)}${paren(to.component, to.where)}${holding}`
       const source = `${names(from.component)}${paren(from.component, from.where)}`
-      if (rule.as === 'errorType') return `The ${target} must name the error type that ${source} raises.`
-      return `${fieldLabel(from.component, from.key)} on ${source} must match ${fieldLabel(to.component, to.key)} on ${target}.`
+      if (rule.as === 'errorType') return `The ${target} must name the error type that ${source} raises. Click both and type the same value in Error type.`
+      return `${fieldLabel(from.component, from.key)} on ${source} must match ${fieldLabel(to.component, to.key)} on ${target}. Click both and type the same value.`
     }
     case 'flows':
-      return `Use at least ${rule.min} ${rule.kind === 'sub-flow' ? 'sub-flows' : 'flows'}. Add more with the toolbar buttons.`
+      return `Use at least ${rule.min} ${rule.kind === 'sub-flow' ? 'sub-flow' : 'flow'}${rule.min === 1 ? '' : 's'}. You have ${design.flows.filter((f) => f.kind === rule.kind).length}. Add more with the + ${rule.kind === 'sub-flow' ? 'Sub-flow' : 'Flow'} button.`
     case 'refs':
       return of('flow-ref').length
         ? 'Every Flow Reference must name a flow that exists. Check the spelling.'
-        : 'Add a Flow Reference and point it at a flow that exists.'
-    case 'any':
-      return `${missingHint(design, rule.rules[0])} Other ways of doing this also pass.`
+        : `Add a Flow Reference and point it at a flow that exists. ${dragText('flow-ref')} Then set Flow name.`
+    case 'any': {
+      // follow the way the learner has started on, if there is one
+      const started = (r) => [...ruleTypes(r)].filter((t) => nodes.some((e) => e.node.type === t && COMPONENTS[t]?.kind !== 'handler')).length
+      const best = rule.rules.reduce((a, b) => (started(b) > started(a) ? b : a))
+      // name the components the other ways use, so the first one does not look like the only one
+      const mine = ruleTypes(best)
+      const others = [...new Set(rule.rules.flatMap((r) => [...ruleTypes(r)]))].filter((t) => !mine.has(t))
+      const first = missingHint(design, best).replace(/( Another way uses [^.]*\.)?( Other ways of doing this also pass\.)/g, '')
+      return `${first}${others.length ? ` Another way uses ${someNames(others)}.` : ''} Other ways of doing this also pass.`
+    }
     case 'all': {
-      const failing = rule.rules.find((r) => !evaluate(r, nodes, design))
-      return failing ? missingHint(design, failing) : 'Check this requirement against the scenario.'
+      const failing = rule.rules.filter((r) => !evaluate(r, nodes, design))
+      if (!failing.length) return 'Check this requirement against the scenario.'
+      return `${missingHint(design, failing[0])}${failing.length > 1 ? ' This line has more than one part: check it again after this step.' : ''}`
     }
     case 'runs':
       return testHint(design, rule)

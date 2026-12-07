@@ -39,7 +39,7 @@ export default {
       rule: { type: 'before', first: ['os-retrieve', 'idempotent'], then: ['vm-publish', 'mq-publish', 'jms-publish'] },
     },
     {
-      label: 'A new job saves its PENDING state and the dedupe key that points to it',
+      label: 'A new job saves its PENDING state and the dedupe key that points to it (two writes inside the Choice, or an Idempotent Message Validator)',
       rule: {
         type: 'any',
         rules: [
@@ -67,7 +67,7 @@ export default {
       rule: { type: 'source', component: ['vm-listener', 'mq-subscriber', 'jms-listener'] },
     },
     {
-      label: 'Job state is updated as it progresses (store shared by all replicas)',
+      label: 'Job state is updated as it progresses (store shared by all replicas) (at least three Object Store or database writes)',
       rule: { type: 'exists', component: ['os-store', 'db-insert', 'db-update'], min: 3 },
     },
     {

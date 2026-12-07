@@ -15,7 +15,7 @@ export default {
       rule: { type: 'source', component: 'http-listener', where: { path: 'prc-' } },
     },
     {
-      label: 'The Process API calls three System APIs over HTTP Request; the Experience API never calls them',
+      label: 'The Process API calls three System APIs over HTTP Request; the Experience API never calls them (paths with /sys-)',
       rule: {
         type: 'all',
         rules: [
@@ -43,7 +43,7 @@ export default {
       rule: { type: 'before', first: 'choice', then: 'http-request', thenWhere: { path: 'inventor' }, outside: true },
     },
     {
-      label: 'Intermediate results are kept in variables before the next call replaces the payload',
+      label: 'Intermediate results are kept in variables before the next call replaces the payload (at least two Set Variable)',
       rule: { type: 'exists', component: 'set-variable', min: 2 },
     },
     {

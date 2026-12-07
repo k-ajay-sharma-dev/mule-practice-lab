@@ -15,7 +15,7 @@ export default {
       rule: { type: 'before', first: 'validation', firstWhere: { check: 'is-true', expression: 'SUCCESS' }, then: 'db-select' },
     },
     {
-      label: 'The claim and the DN and serial headers are saved in variables before the database call replaces them',
+      label: 'The claim and the DN and serial headers are saved in variables before the database call replaces them (three Set Variable, from payload and the x-ssl-client headers)',
       rule: {
         type: 'all',
         rules: [
@@ -27,7 +27,7 @@ export default {
       },
     },
     {
-      label: 'The lookup matches both the DN and the serial of an active broker',
+      label: 'The lookup matches both the DN and the serial of an active broker (columns cert_dn and cert_serial, status ACTIVE)',
       rule: {
         type: 'all',
         rules: [
@@ -38,7 +38,7 @@ export default {
       },
     },
     {
-      label: 'An unknown certificate is refused by an empty result check before the claim is published',
+      label: 'An unknown certificate is refused by an empty result check before the claim is published (Validate set to Is not empty collection)',
       rule: {
         type: 'all',
         rules: [

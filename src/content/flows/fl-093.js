@@ -10,8 +10,8 @@ export default {
   estMinutes: 35,
   flowChecks: [
     { label: 'Callbacks are received through an HTTP Listener', rule: { type: 'source', component: 'http-listener', where: { path: 'callbacks' } } },
-    { label: 'The signing keys come from secure properties', rule: { type: 'exists', component: 'set-variable', where: { value: 'secure::' }, min: 2 } },
-    { label: 'Both the timestamp and the signature are validated', rule: { type: 'exists', component: 'validation', where: { check: 'is-true' }, min: 2 } },
+    { label: 'The signing keys come from secure properties (two Set Variable reading secure:: values)', rule: { type: 'exists', component: 'set-variable', where: { value: 'secure::' }, min: 2 } },
+    { label: 'Both the timestamp and the signature are validated (two Validate set to Is true)', rule: { type: 'exists', component: 'validation', where: { check: 'is-true' }, min: 2 } },
     {
       label: 'Both checks run before the replay check, so forged requests do not fill the store',
       rule: { type: 'before', first: 'validation', then: 'idempotent', every: true },

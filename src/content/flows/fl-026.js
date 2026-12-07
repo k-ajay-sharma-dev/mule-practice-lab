@@ -76,7 +76,7 @@ export default {
       },
     },
     {
-      label: 'The Schedulers read the open tasks and the finished requests from the tracking tables',
+      label: 'The Schedulers read the open tasks and the finished requests from the tracking tables (at least three Database Selects in the design)',
       rule: {
         type: 'all',
         rules: [
@@ -100,7 +100,7 @@ export default {
       },
     },
     {
-      label: 'An audit evidence record is written when a request completes',
+      label: 'An audit evidence record is written when a request completes (Database Insert into an audit table, or Object Store: Store)',
       rule: { type: 'exists', component: ['db-insert', 'os-store'], where: { sql: 'audit' } },
     },
   ],

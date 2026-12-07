@@ -44,7 +44,7 @@ export default {
       rule: { type: 'handler', component: 'on-error-continue', within: 'try' },
     },
     {
-      label: 'Unpublished events are parked in an outbox instead of being lost',
+      label: 'Unpublished events are parked in an outbox instead of being lost (in the Try: Database Insert, Object Store: Store or VM Publish)',
       rule: { type: 'inside', component: ['db-insert', 'os-store', 'vm-publish'], within: 'try' },
     },
     {

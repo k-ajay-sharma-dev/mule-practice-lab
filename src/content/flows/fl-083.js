@@ -15,7 +15,7 @@ export default {
       rule: { type: 'exists', component: 'validation', where: { expression: '2000' } },
     },
     {
-      label: 'Seek moves to the requested start offset on ledger.postings.v1',
+      label: 'Seek moves to the requested start offset on ledger.postings.v1 (Offset taken from fromOffset)',
       rule: { type: 'exists', component: 'kafka-seek', where: { topic: 'ledger.postings.v1', offset: 'fromOffset' } },
     },
     { label: 'Seek sets the start offset before anything is consumed', rule: { type: 'before', first: 'kafka-seek', then: 'kafka-consume' } },
@@ -36,7 +36,7 @@ export default {
     },
     { label: 'Each record is checked against the requested partition and offset range', rule: { type: 'inside', component: 'choice', within: 'foreach' } },
     {
-      label: 'A record is written only when the range check passes',
+      label: 'A record is written only when the range check passes (the route condition uses toOffset)',
       rule: { type: 'inside', component: 'db-insert', within: 'choice', routeWhere: { expression: 'toOffset' } },
     },
     {
@@ -44,7 +44,7 @@ export default {
       rule: { type: 'exists', component: 'db-insert', where: { sql: 'DO NOTHING' } },
     },
     {
-      label: 'The response after the loop reports the replayed count and the last offset',
+      label: 'The response after the loop reports the replayed count and the last offset (field lastOffset)',
       rule: {
         type: 'all',
         rules: [

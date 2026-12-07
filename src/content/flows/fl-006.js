@@ -14,7 +14,7 @@ export default {
       rule: { type: 'source', component: 'http-listener', where: { path: { is: '/orders' }, allowedMethods: 'POST' } },
     },
     {
-      label: 'The front door hands the order to Anypoint MQ and never calls SAP itself',
+      label: 'The front door hands the order to Anypoint MQ and never calls SAP itself (publish, then build the reply with Set Payload or Transform Message)',
       rule: {
         type: 'all',
         rules: [
@@ -66,11 +66,11 @@ export default {
       },
     },
     {
-      label: 'Ops have a replay flow that re-publishes fixed orders to the main queue',
+      label: 'Ops have a replay flow that re-publishes fixed orders to the main queue (a third flow)',
       rule: { type: 'flows', kind: 'flow', min: 3 },
     },
     {
-      label: 'A replayed order cannot create a duplicate in SAP',
+      label: 'A replayed order cannot create a duplicate in SAP (GET before the POST, or an Idempotent Message Validator or Object Store check)',
       rule: {
         type: 'any',
         rules: [

@@ -55,7 +55,7 @@ export default {
       rule: { type: 'inside', component: 'os-store', within: HANDLERS, withinWhere: { type: 'TOO_MANY_REQUESTS' } },
     },
     {
-      label: 'Each message reads the shared "pause until" and the last-sent version before the partner call',
+      label: 'Each message reads the shared "pause until" and the last-sent version before the partner call (two reads before the call)',
       rule: {
         type: 'any',
         rules: [
@@ -75,7 +75,7 @@ export default {
       rule: { type: 'inside', component: 'mq-nack', within: 'choice' },
     },
     {
-      label: 'A stale update is skipped and still acknowledged, so it leaves the queue',
+      label: 'A stale update is skipped and still acknowledged, so it leaves the queue (a second Anypoint MQ Ack)',
       rule: { type: 'exists', component: 'mq-ack', min: 2 },
     },
   ],

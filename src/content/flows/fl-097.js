@@ -63,7 +63,7 @@ export default {
       },
     },
     {
-      label: 'The handler reads X-RateLimit-Reset from the error message, with a default when it is missing',
+      label: 'The handler reads X-RateLimit-Reset from the error message, with a default when it is missing (Set Variable steps in the handler, with a DataWeave default)',
       rule: {
         type: 'all',
         rules: [

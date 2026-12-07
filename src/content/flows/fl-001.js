@@ -11,7 +11,7 @@ export default {
     { label: 'Triggered by an SFTP listener on the inbound folder', rule: { type: 'source', component: 'sftp-listener' } },
     { label: 'Large files are processed with a Batch Job', rule: { type: 'exists', component: 'batch-job' } },
     {
-      label: 'Rows are validated inside a batch step',
+      label: 'Rows are validated inside a batch step (Validate or Raise Error)',
       rule: { type: 'inside', component: ['validation', 'raise-error'], within: 'batch-job' },
     },
     {
@@ -41,7 +41,7 @@ export default {
       rule: { type: 'inside', component: 'sf-upsert', within: 'batch-job', routeWhere: { acceptPolicy: { is: 'NO_FAILURES' } } },
     },
     {
-      label: 'Failed rows are collected for the attachment in a step that accepts ONLY_FAILURES',
+      label: 'Failed rows are collected for the attachment in a step that accepts ONLY_FAILURES (for example Object Store: Store or Database Insert)',
       rule: {
         type: 'inside',
         component: ['os-store', 'db-insert', 'db-bulk-insert', 'file-write', 'sftp-write', 'vm-publish', 'mq-publish', 'jms-publish'],

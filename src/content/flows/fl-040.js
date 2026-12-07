@@ -67,7 +67,7 @@ export default {
     },
     { label: 'Per-system onboarding status is persisted', rule: { type: 'exists', component: ['db-insert', 'db-update', 'os-store'] } },
     {
-      label: 'Only partial failures are reported / queued for retry',
+      label: 'Only partial failures are reported / queued for retry (inside a Choice)',
       rule: { type: 'inside', component: ['email-send', 'mq-publish', 'vm-publish', 'sf-create'], within: 'choice' },
     },
   ],

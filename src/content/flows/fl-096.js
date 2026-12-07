@@ -19,7 +19,7 @@ export default {
       },
     },
     {
-      label: 'The connected app gets a bearer token from the Access Management token endpoint',
+      label: 'The connected app gets a bearer token from the Access Management token endpoint (POST to the path with oauth2/token)',
       rule: { type: 'exists', component: 'http-request', where: { method: 'POST', path: 'oauth2/token' } },
     },
     {

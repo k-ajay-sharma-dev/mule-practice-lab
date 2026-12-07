@@ -31,7 +31,7 @@ export function testHint(design, rule) {
   const first = lines.find((l) => !l.ok)
   if (!first) return ''
   const clue = runClues(result, lines)[0]
-  return `${first.text}.${clue ? ` ${clue.text}` : ' Open the Run tab to see each step.'}`
+  return `${first.text.replace(/\.\s*$/, '')}.${clue ? ` ${clue.text}` : ' Open the Run tab to see each step.'}`
 }
 
 const isLeaf = (type) => ['processor', 'source'].includes(COMPONENTS[type]?.kind)

@@ -53,7 +53,7 @@ export default {
       rule: { type: 'before', first: 'email-send', then: ['db-update', 'db-bulk-update'], every: true, outside: true },
     },
     {
-      label: 'Only the rows that were sent are marked, so a row added during the run is not missed',
+      label: 'Only the rows that were sent are marked, so a row added during the run is not missed (the update filters on EXCEPTION_ID or CREATED_AT)',
       rule: { type: 'exists', component: ['db-update', 'db-bulk-update'], where: { sql: { oneOf: ['CREATED_AT', 'EXCEPTION_ID'] } } },
     },
     {

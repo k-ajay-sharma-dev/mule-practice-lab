@@ -12,7 +12,7 @@ export default {
     { label: 'Publishing is chosen by event kind (Choice with at least two conditions)', rule: { type: 'routes', component: 'choice', min: 2 } },
     { label: 'Events are published to a TOPIC', rule: { type: 'exists', component: 'jms-publish', where: { destinationType: 'TOPIC' } } },
     {
-      label: 'Safety notices are published with a high priority, persistent delivery and no time to live',
+      label: 'Safety notices are published with a high priority, persistent delivery and no time to live (on the Choice route for SAFETY: Priority 7 or more, Time to live 0)',
       rule: {
         type: 'inside',
         component: 'jms-publish',
@@ -22,7 +22,7 @@ export default {
       },
     },
     {
-      label: 'Gate changes expire after about 30 minutes',
+      label: 'Gate changes expire after about 30 minutes (Time to live on the GATE_CHANGE route)',
       rule: {
         type: 'inside',
         component: 'jms-publish',
@@ -46,7 +46,7 @@ export default {
       },
     },
     {
-      label: 'Consumers filter with a selector on the published property',
+      label: 'Consumers filter with a selector on the published property (Selector on eventKind)',
       rule: { type: 'source', component: 'jms-listener', where: { selector: 'eventKind' } },
     },
     {

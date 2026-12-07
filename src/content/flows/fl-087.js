@@ -19,7 +19,7 @@ export default {
     },
     { label: 'A count mismatch raises an error', rule: { type: 'inside', component: 'raise-error', within: 'choice' } },
     {
-      label: 'The trailer is split off from the data rows, so it appears in no output',
+      label: 'The trailer is split off from the data rows, so it appears in no output (Transform Message that handles the TRAILER line)',
       rule: { type: 'exists', component: 'transform', where: { script: 'TRAILER' } },
     },
     { label: 'The dated folder is created before the region files', rule: { type: 'before', first: 'file-create-directory', then: 'file-write' } },

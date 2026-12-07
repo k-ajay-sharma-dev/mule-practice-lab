@@ -40,7 +40,7 @@ export default {
       label: 'The Process API combines several System APIs',
       rule: { type: 'inside', component: 'http-request', within: ['scatter-gather', 'parallel-foreach'] },
     },
-    { label: 'Each layer maps to its own model with DataWeave', rule: { type: 'exists', component: 'transform', min: 3 } },
+    { label: 'Each layer maps to its own model with DataWeave (at least three Transform Message)', rule: { type: 'exists', component: 'transform', min: 3 } },
     { label: 'Errors are mapped to HTTP status codes in an error handler', rule: { type: 'handler', component: 'on-error-propagate' } },
     { label: 'An unknown order (HTTP:NOT_FOUND) reaches the mobile app as 404', rule: handlerStatus('NOT_FOUND', '404') },
     { label: 'Any other failure reaches the mobile app as 502', rule: handlerStatus('ANY', { oneOf: ['502', '503', '504'] }) },

@@ -15,7 +15,7 @@ export default {
     { label: 'A Choice has a route for each known format (three conditions)', rule: { type: 'routes', component: 'choice', min: 3 } },
     { label: 'Each format is normalised with DataWeave inside the Choice', rule: { type: 'inside', component: 'transform', within: 'choice' } },
     {
-      label: 'The CSV route reads the content as CSV with the semicolon separator',
+      label: 'The CSV route reads the content as CSV with the semicolon separator (application/csv with a separator setting)',
       rule: {
         type: 'all',
         rules: [
@@ -38,7 +38,7 @@ export default {
       rule: { type: 'before', first: 'file-write', then: ['file-move', 'file-copy'], thenWhere: { targetPath: 'archive' } },
     },
     {
-      label: 'Archived files get a unique name, so a same-named file next week does not collide',
+      label: 'Archived files get a unique name, so a same-named file next week does not collide (Rename to with now(), uuid, timestamp or correlationId)',
       rule: {
         type: 'exists',
         component: ['file-move', 'file-copy'],

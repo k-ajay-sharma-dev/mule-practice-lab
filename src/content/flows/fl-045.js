@@ -62,7 +62,7 @@ export default {
       },
     },
     {
-      label: 'A commit endpoint converts the hold only if it has not expired',
+      label: 'A commit endpoint converts the hold only if it has not expired (a second HTTP Listener, and a Database Update that sets COMMITTED and tests expires_at)',
       rule: {
         type: 'all',
         rules: [

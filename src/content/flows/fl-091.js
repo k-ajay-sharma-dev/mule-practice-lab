@@ -15,7 +15,7 @@ export default {
     { label: 'The call runs in a Try that begins a transaction', rule: { type: 'exists', component: 'try', where: { transactionalAction: 'ALWAYS_BEGIN' } } },
     { label: 'The BAPI call is inside the Try', rule: { type: 'inside', component: 'sap-sync-rfc', within: 'try' } },
     {
-      label: 'A business error in the RETURN table raises an error inside the Try, after the BAPI call',
+      label: 'A business error in the RETURN table raises an error inside the Try, after the BAPI call (Raise Error APP:SAP-ORDER-REJECTED)',
       rule: {
         type: 'all',
         rules: [

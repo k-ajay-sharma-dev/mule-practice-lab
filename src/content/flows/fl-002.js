@@ -11,11 +11,11 @@ export default {
     { label: 'The Quote API is exposed through an HTTP Listener', rule: { type: 'source', component: 'http-listener' } },
     { label: 'Order lines are priced concurrently with a Parallel For Each', rule: { type: 'exists', component: 'parallel-foreach' } },
     {
-      label: 'Concurrency is raised toward, but not above, the Pricing API limit of 20',
+      label: 'Concurrency is raised toward, but not above, the Pricing API limit of 20 (Max concurrency 10 to 20)',
       rule: { type: 'exists', component: 'parallel-foreach', where: { maxConcurrency: { gte: 10, lte: 20 } } },
     },
     {
-      label: 'Each parallel route has a timeout, so one hung call cannot hold the quote open',
+      label: 'Each parallel route has a timeout, so one hung call cannot hold the quote open (Timeout on Parallel For Each)',
       rule: { type: 'exists', component: 'parallel-foreach', where: { timeout: { gte: 1 } } },
     },
     {

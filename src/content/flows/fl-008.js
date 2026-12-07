@@ -10,7 +10,7 @@ export default {
   flowChecks: [
     { label: 'Shared logic is extracted into at least one sub-flow', rule: { type: 'flows', kind: 'sub-flow', min: 1 } },
     {
-      label: 'Endpoint flows call the shared pieces with Flow References',
+      label: 'Endpoint flows call the shared pieces with Flow References (at least three Flow References)',
       rule: { type: 'exists', component: 'flow-ref', min: 3 },
     },
     { label: 'Every Flow Reference points to an existing flow or sub-flow', rule: { type: 'refs' } },

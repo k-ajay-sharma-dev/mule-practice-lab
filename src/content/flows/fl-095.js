@@ -11,11 +11,11 @@ export default {
   flowChecks: [
     { label: 'Statements are served by an HTTP Listener with the account in the path', rule: { type: 'source', component: 'http-listener', where: { path: '{accountId}' } } },
     {
-      label: 'The tenant comes from the validated claims',
+      label: 'The tenant comes from the validated claims (Set Variable from authentication.properties.claims.tenant_id)',
       rule: { type: 'exists', component: 'set-variable', where: { value: 'authentication.properties.claims.tenant_id' } },
     },
     {
-      label: 'The scope comes from the validated claims',
+      label: 'The scope comes from the validated claims (authentication.properties.claims.scope)',
       rule: {
         type: 'any',
         rules: [
@@ -34,15 +34,15 @@ export default {
         ],
       },
     },
-    { label: 'A request with no tenant claim is refused', rule: { type: 'exists', component: 'validation', where: { check: 'is-not-blank-string' } } },
-    { label: 'The required scope is checked', rule: { type: 'exists', component: 'validation', where: { check: 'is-true', expression: 'statements:read' } } },
+    { label: 'A request with no tenant claim is refused (Validate set to Is not blank string)', rule: { type: 'exists', component: 'validation', where: { check: 'is-not-blank-string' } } },
+    { label: 'The required scope is checked (Validate set to Is true, for statements:read)', rule: { type: 'exists', component: 'validation', where: { check: 'is-true', expression: 'statements:read' } } },
     { label: 'Both checks run before any account data is read', rule: { type: 'before', first: 'validation', then: 'db-select', every: true } },
     {
       label: 'Account ownership is checked before statements are read',
       rule: { type: 'before', first: 'choice', then: 'db-select', thenWhere: { sql: 'statements' }, outside: true },
     },
     {
-      label: 'An account of another tenant is reported as not found, on a route that compares the tenant',
+      label: 'An account of another tenant is reported as not found, on a route that compares the tenant (Raise Error APP:ACCOUNT_NOT_FOUND)',
       rule: { type: 'inside', component: 'raise-error', within: 'choice', where: { type: 'APP:ACCOUNT_NOT_FOUND' }, routeWhere: { expression: 'tenant' } },
     },
     {

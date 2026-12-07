@@ -21,7 +21,7 @@ export default {
     },
     { label: 'The remote directory is listed and the files are processed one by one', rule: { type: 'before', first: 'sftp-list', then: 'foreach' } },
     {
-      label: 'Files that changed in the last minutes (still being uploaded) are filtered out by their timestamp',
+      label: 'Files that changed in the last minutes (still being uploaded) are filtered out by their timestamp (Transform Message that uses each file timestamp)',
       rule: { type: 'exists', component: 'transform', where: { script: 'timestamp' } },
     },
     { label: 'Each file is claimed with a rename before it is read', rule: { type: 'before', first: 'sftp-rename', then: 'sftp-read' } },

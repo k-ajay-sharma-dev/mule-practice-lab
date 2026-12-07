@@ -74,7 +74,7 @@ export default {
       },
     },
     {
-      label: 'Each replay is recorded for audit by the replay API',
+      label: 'Each replay is recorded for audit by the replay API (a database write in the replay API flow, besides the archive write)',
       rule: {
         type: 'all',
         rules: [

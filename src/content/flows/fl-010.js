@@ -18,7 +18,7 @@ export default {
       rule: { type: 'inside', component: 'http-request', within: 'until-successful' },
     },
     {
-      label: 'Retries are bounded and about a second apart, so the 10 s caller budget holds',
+      label: 'Retries are bounded and about a second apart, so the 10 s caller budget holds (Max retries 1 to 5, 100 to 3000 ms apart)',
       rule: {
         type: 'exists',
         component: 'until-successful',
@@ -26,7 +26,7 @@ export default {
       },
     },
     {
-      label: 'The outbound call has a response timeout that fits the budget',
+      label: 'The outbound call has a response timeout that fits the budget (5000 ms or less)',
       rule: { type: 'exists', component: 'http-request', where: { responseTimeout: { gte: 1, lte: 5000 } } },
     },
     {
@@ -45,7 +45,7 @@ export default {
       },
     },
     {
-      label: 'A permanent failure is raised behind a condition, after the retry scope',
+      label: 'A permanent failure is raised behind a condition, after the retry scope (Raise Error inside a Choice)',
       rule: {
         type: 'all',
         rules: [

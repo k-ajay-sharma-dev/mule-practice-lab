@@ -28,7 +28,7 @@ export default {
       },
     },
     {
-      label: 'Lookup results are stored in a target variable so the order payload is preserved',
+      label: 'Lookup results are stored in a target variable so the order payload is preserved (set Target variable on the Flow Reference)',
       rule: { type: 'exists', component: 'flow-ref', where: { target: { set: true } } },
     },
     {

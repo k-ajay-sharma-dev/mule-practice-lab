@@ -110,11 +110,11 @@ export default {
       },
     },
     {
-      label: 'Worker failures record a status',
+      label: 'Worker failures record a status (Database Update or Insert in the worker error handler)',
       rule: { type: 'inside', component: ['db-update', 'db-insert'], within: ['on-error-continue', 'on-error-propagate'] },
     },
     {
-      label: 'Each worker drops a redelivered duplicate and acknowledges it, so nothing is sent twice',
+      label: 'Each worker drops a redelivered duplicate and acknowledges it, so nothing is sent twice (an Idempotent Message Validator in each worker)',
       rule: {
         type: 'all',
         rules: [
@@ -144,7 +144,7 @@ export default {
       },
     },
     {
-      label: 'A failed send removes its idempotency key, so the redelivery is not dropped as a duplicate',
+      label: 'A failed send removes its idempotency key, so the redelivery is not dropped as a duplicate (Object Store: Remove in the handler of each worker)',
       rule: { type: 'inside', component: 'os-remove', within: ['on-error-continue', 'on-error-propagate'], withinWhere: { type: 'ANY' }, min: 2 },
     },
   ],

@@ -83,7 +83,7 @@ export default {
       },
     },
     {
-      label: 'A transient failure marks the row RETRY and counts the attempt',
+      label: 'A transient failure marks the row RETRY and counts the attempt (one Database Update that sets RETRY and raises ATTEMPTS)',
       rule: { type: 'inside', component: 'db-update', where: { sql: { all: ['RETRY', 'ATTEMPTS'] } }, within: HANDLERS },
     },
   ],

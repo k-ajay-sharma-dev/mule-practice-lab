@@ -63,7 +63,7 @@ export default {
       rule: { type: 'handler', component: 'on-error-continue', within: 'try' },
     },
     {
-      label: 'A failed attachment and a failed email are both reported to the AP team, not only logged',
+      label: 'A failed attachment and a failed email are both reported to the AP team, not only logged (a publish, Email Send or Database Insert in both error handlers)',
       rule: {
         type: 'inside',
         component: ['mq-publish', 'vm-publish', 'jms-publish', 'email-send', 'db-insert'],
@@ -81,8 +81,8 @@ export default {
         ],
       },
     },
-    { label: 'Senders of unsupported files get an auto-reply', rule: { type: 'exists', component: 'email-send' } },
-    { label: 'OCR results arrive on a separate HTTP callback flow', rule: { type: 'source', component: 'http-listener' } },
+    { label: 'Senders of unsupported files get an auto-reply (Email Send)', rule: { type: 'exists', component: 'email-send' } },
+    { label: 'OCR results arrive on a separate HTTP callback flow (HTTP Listener)', rule: { type: 'source', component: 'http-listener' } },
   ],
   simulation: {
     systems: {

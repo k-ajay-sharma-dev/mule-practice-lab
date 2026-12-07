@@ -90,7 +90,7 @@ export default {
       },
     },
     {
-      label: 'The message is acked on every handled path: parked, delivered, dead-lettered and re-queued',
+      label: 'The message is acked on every handled path: parked, delivered, dead-lettered and re-queued (four Anypoint MQ Ack)',
       rule: { type: 'exists', component: 'mq-ack', min: 4 },
     },
     {

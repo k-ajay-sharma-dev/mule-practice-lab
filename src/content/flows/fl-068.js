@@ -33,7 +33,7 @@ export default {
     },
     { label: 'The TMS alert call is retried with Until Successful', rule: { type: 'inside', component: 'http-request', within: 'until-successful' } },
     {
-      label: 'Retries cover a short TMS outage and still leave time to tell QA within 2 minutes',
+      label: 'Retries cover a short TMS outage and still leave time to tell QA within 2 minutes (Max retries 2 to 6, 5 to 20 seconds apart)',
       rule: { type: 'exists', component: 'until-successful', where: { maxRetries: { gte: 2, lte: 6 }, millisBetweenRetries: { gte: 5000, lte: 20000 } } },
     },
     {
@@ -54,7 +54,7 @@ export default {
       rule: { type: 'before', first: 'http-request', then: 'db-update', thenWhere: { sql: 'TMS_ALERT_STATUS' }, outside: true },
     },
     {
-      label: 'An in-range reading closes the open excursion',
+      label: 'An in-range reading closes the open excursion (SQL or procedure name with CLOSE, inside a Choice)',
       rule: { type: 'inside', component: ['db-update', 'db-stored-procedure'], where: { sql: 'CLOSE' }, within: 'choice' },
     },
   ],

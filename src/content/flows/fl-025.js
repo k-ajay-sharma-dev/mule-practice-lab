@@ -50,7 +50,7 @@ export default {
       },
     },
     {
-      label: 'Only a duplicate-key error is treated as already processed, not every query error',
+      label: 'Only a duplicate-key error is treated as already processed, not every query error (On Error Continue for DB:QUERY_EXECUTION with a When condition, or a Choice inside it)',
       rule: {
         type: 'any',
         rules: [

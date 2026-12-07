@@ -35,7 +35,7 @@ export default {
       },
     },
     {
-      label: 'Rows with a bad quantity are skipped, not failing the load',
+      label: 'Rows with a bad quantity are skipped, not failing the load (a filter in Transform Message, or a Batch Job with Max failed records -1)',
       rule: {
         type: 'any',
         rules: [

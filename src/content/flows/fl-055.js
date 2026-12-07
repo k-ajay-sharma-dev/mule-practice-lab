@@ -41,7 +41,7 @@ export default {
       },
     },
     {
-      label: 'Business rejections (422/409) from the layer below become typed APP errors in the process and experience layers too',
+      label: 'Business rejections (422/409) from the layer below become typed APP errors in the process and experience layers too (APP:PAYMENT_DECLINED and APP:DUPLICATE_ORDER in the Process API)',
       rule: {
         type: 'all',
         rules: [
@@ -52,7 +52,7 @@ export default {
       },
     },
     {
-      label: 'Each layer turns its APP errors into a 422 for its caller',
+      label: 'Each layer turns its APP errors into a 422 for its caller (handlers for PAYMENT_DECLINED in two layers, DUPLICATE_ORDER and ORDER_REJECTED)',
       rule: {
         type: 'all',
         rules: [
