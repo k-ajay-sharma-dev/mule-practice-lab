@@ -1,5 +1,5 @@
 // Wrong and other correct designs for batch J (fl-141 to fl-150). See scripts/check-strict.js for the helpers.
-export default async ({ failsOn, passes, one, all, flowOf, remove, step, scope, handler }) => {
+export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler }) => {
   // FL-141
   // The email joined into the SQL text: a value with quotes changes the query.
   await failsOn('fl-141', 'no text joined into the SQL', (d) => {

@@ -1,5 +1,5 @@
 // Wrong and other correct diagrams for batch F. See scripts/check-arch-strict.js for the helpers.
-export default async ({ failsOn, passes, line, cut, flip, swap, draw, box, unbox, rename, set }) => {
+export default async ({ failsOn, passes, cut, flip, swap, draw, box, unbox, rename, set }) => {
   // AR-060
   // Replacing v1 on one release date: everyone moved and v1 is gone.
   await failsOn('ar-060', 'v1 System API still runs', (d) => {

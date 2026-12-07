@@ -100,7 +100,7 @@ function layer({ file, layer: name, calls, needsKeys, idKey, sample, note, secur
       const route = routes.find((r) => r.method === req.method && r.path.test(path))
       if (!route) return notFound(`${file}-main`)
       if (secure) {
-        const denied = secure(ctx, req, route, file)
+        const denied = secure(ctx, req, route)
         if (denied) return denied
       }
       const { props } = ctx
@@ -205,7 +205,7 @@ export const PROCESS = {
 // the token is for. The scopes come from the call. The lab checks the audience and the scope of each resource in the flow,
 // with the properties jwt.audience, scope.read and scope.write, because the Mule policy checks one scope list for the whole API.
 const AUDIENCE_OF = { [CALLERS.mobile]: AUDIENCE.mobile, [CALLERS.partner]: AUDIENCE.partner }
-function secure(ctx, req, route, file) {
+function secure(ctx, req, route) {
   const { props } = ctx
   const held = String(req.scopes ?? '').split(/\s+/).filter(Boolean)
   const aud = AUDIENCE_OF[req.client]

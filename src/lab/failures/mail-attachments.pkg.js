@@ -65,7 +65,7 @@ export const PACKAGES = {
             to: props['ap.to'],
             subject: `Invoice from ${supplierOf(m.from)}: ${m.subject}`,
             text: link ? `New invoice from ${supplierOf(m.from)}.\n${parts.map((a) => `https://docs.brightmart.lab/ap/invoices/${a.name}`).join('\n')}` : `New invoice from ${supplierOf(m.from)}. The PDF is attached.`,
-            attachments: link ? [] : parts.map(({ damaged, ...a }) => a), // eslint-disable-line no-unused-vars
+            attachments: link ? [] : parts.map(({ damaged, ...a }) => a),
           })
           if (!fwd.ok) {
             park(m, 'forward', fwd)

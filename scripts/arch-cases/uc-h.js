@@ -1,5 +1,5 @@
 // Wrong and other correct diagrams for use cases batch H (uc-136 to uc-140). See scripts/check-arch-strict.js for the helpers.
-export default async ({ failsOn, passes, cut, swap, draw, box, unbox, rename, set }) => {
+export default async ({ failsOn, passes, swap, draw, box, unbox, rename, set }) => {
   // UC-136
   // No cache: every check reaches the platform, which refuses what is over 50 a second.
   await failsOn('uc-136', 'Run: The 06:00 rush', (d) => unbox(d, 'c'))

@@ -1,5 +1,5 @@
 // Wrong and other correct designs for batch K (fl-151 to fl-174): queues and Azure Blob Storage. See scripts/check-strict.js for the helpers.
-export default async ({ failsOn, passes, one, all, flowOf, step, scope, handler }) => {
+export default async ({ failsOn, passes, one, flowOf, step }) => {
   // FL-151
   // AUTO acknowledgement: the broker removes the reading whatever happens.
   await failsOn('fl-151', 'MANUAL acknowledgement', (d) => {

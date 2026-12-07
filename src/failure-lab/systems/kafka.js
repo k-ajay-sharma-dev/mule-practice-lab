@@ -1,18 +1,6 @@
 // Kafka failures: what goes wrong in a Mule flow that consumes from or publishes to Apache Kafka with the Mule 4 Kafka
 // connector, and the change to the flow, the consumer or producer configuration that stops it for good. Shape: see sftp.js.
 
-const ORDERS_CONSUMER = `<kafka:consumer-config name="Orders_Consumer">
-  <kafka:consumer-plaintext-connection groupId="\${kafka.groupId}"
-      autoOffsetReset="EARLIEST">
-    <kafka:bootstrap-servers>
-      <kafka:bootstrap-server value="\${kafka.bootstrap}"/>
-    </kafka:bootstrap-servers>
-    <kafka:topic-patterns>
-      <kafka:topic-pattern value="orders.v1"/>
-    </kafka:topic-patterns>
-  </kafka:consumer-plaintext-connection>
-</kafka:consumer-config>`
-
 const POLL_BEFORE = `<kafka:consumer-config name="Orders_Consumer">
   <kafka:consumer-plaintext-connection groupId="\${kafka.groupId}"
       recordLimit="500"

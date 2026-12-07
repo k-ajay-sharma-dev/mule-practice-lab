@@ -1,5 +1,5 @@
 // Wrong and other correct diagrams for the pilot problems. See scripts/check-arch-strict.js for the helpers.
-export default async ({ failsOn, passes, line, cut, flip, swap, draw, box, unbox, rename, set }) => {
+export default async ({ failsOn, passes, cut, flip, swap, draw, box, unbox, rename, set }) => {
   // AR-064
   await failsOn('ar-064', 'one Policy Process API', (d) => cut(d, 'ec -> pp'))
   await failsOn('ar-064', 'one Policy System API', (d) => cut(d, 'pp -> sp'))

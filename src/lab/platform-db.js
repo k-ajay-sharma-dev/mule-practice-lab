@@ -26,7 +26,6 @@ const MAX_KEEP = 30
 
 const iso = (t) => new Date(Date.UTC(2026, 10, 2) + t).toISOString() // the lab day 0 is 2026-11-02
 const sqlTime = (t) => iso(t).replace('T', ' ').replace('Z', '')
-const day = (t) => iso(t).slice(0, 10)
 const hash = (text, n = 12) => {
   let h = 2166136261
   for (const c of String(text)) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0
@@ -37,7 +36,6 @@ const hash = (text, n = 12) => {
   }
   return out.slice(0, n)
 }
-const sum = (list) => list.reduce((n, x) => n + x, 0)
 
 // ---------- seed ----------
 

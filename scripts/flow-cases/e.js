@@ -1,5 +1,5 @@
 // Wrong and other correct designs for batch E (fl-114 to fl-120). See scripts/check-strict.js for the helpers.
-export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, step, scope, handler, subFlow, createNode }) => {
+export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, step, scope, handler }) => {
   const move = (list, type, to) => {
     const node = remove(list, type)
     list.splice(to < 0 ? list.length + to + 1 : to, 0, node)

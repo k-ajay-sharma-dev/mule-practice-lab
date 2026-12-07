@@ -11,7 +11,7 @@ export default {
       { text: '10:03:40 INFO  [ci] Tests: 112, Failed: 0, Errors: 0, Skipped: 0', relevant: false },
       { text: '10:04:02 INFO  [ci] Downloading from anypoint-exchange-v3: mule-plugin dependencies', relevant: false },
       { text: '10:05:18 INFO  [ci] mule-maven-plugin:deploy: deploying billing-papi 3.6.0 to Production (CloudHub 2.0), properties: api.id', relevant: true, why: 'The deployment sends one property. Every other property lived only in Runtime Manager.' },
-      { text: '10:06:55 ERROR [app] billing-papi-7c9f: Couldn\'t find configuration property value for key $\{db.host}', relevant: true, why: 'A value that was set in Runtime Manager is no longer present when the app starts.' },
+      { text: '10:06:55 ERROR [app] billing-papi-7c9f: Couldn\'t find configuration property value for key ${db.host}', relevant: true, why: 'A value that was set in Runtime Manager is no longer present when the app starts.' },
       { text: '10:06:55 ERROR [app] billing-papi-7c9f: Application failed to start', relevant: true, why: 'The failure is at start-up, from configuration. No request reached the new code.' },
       { text: '10:07:10 INFO  [app] billing-papi-58d2: GET /health 200 (previous replica still serving)', relevant: false },
       { text: '10:16:20 ERROR [ci] Deployment verification failed: billing-papi did not reach a running state', relevant: true, why: 'Verification did its job. The job failed instead of reporting a false success.' },

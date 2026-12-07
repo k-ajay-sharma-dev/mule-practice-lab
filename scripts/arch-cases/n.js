@@ -1,5 +1,5 @@
 // Wrong and other correct diagrams for batch N (ar-136, ar-138, ar-139). See scripts/check-arch-strict.js for the helpers.
-export default async ({ failsOn, passes, line, cut, flip, swap, draw, box, unbox, rename, set }) => {
+export default async ({ failsOn, passes, cut, flip, swap, draw, box, unbox, rename, set }) => {
   // AR-136
   // The old setup: partners still call a service through its own public address.
   await failsOn('ar-136', 'reached only through Flex Gateway', (d) => draw(d, 'prt -> rat'))

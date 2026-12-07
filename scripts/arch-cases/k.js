@@ -1,6 +1,6 @@
 // Wrong and other correct diagrams for batch K (commerce Integration Scenarios uc-075 to uc-090).
 // See scripts/check-arch-strict.js for the helpers.
-export default async ({ failsOn, passes, line, cut, flip, swap, draw, box, unbox, rename, set }) => {
+export default async ({ failsOn, passes, cut, flip, swap, draw, box, unbox, rename, set }) => {
   // UC-075
   // The webhook API sends the email itself instead of queueing.
   await failsOn('uc-075', 'puts the order on a queue', (d) => {

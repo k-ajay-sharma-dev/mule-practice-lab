@@ -1,6 +1,6 @@
 // Wrong and other correct diagrams for batch H (banking, insurance and payments case studies).
 // See scripts/check-arch-strict.js for the helpers.
-export default async ({ failsOn, passes, line, cut, flip, swap, draw, box, unbox, rename, set }) => {
+export default async ({ failsOn, passes, cut, flip, swap, draw, box, unbox, rename, set }) => {
   // CS-078
   // A comparison site skips the gateway and calls the Experience API straight.
   await failsOn('cs-078', 'passes the gateway', (d) => draw(d, 'cmp -> exp'))

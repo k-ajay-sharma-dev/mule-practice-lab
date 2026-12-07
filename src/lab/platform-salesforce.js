@@ -994,7 +994,7 @@ export function runSoql(org, soql, now = 0, user = null) {
 const OPS = ['insert', 'update', 'upsert', 'delete']
 const jobOf = (org, id) => (org.jobs ?? []).find((j) => j.id === id) ?? null
 export const jobInfo = (j) => {
-  const { rows, failed, done, ...info } = j // eslint-disable-line no-unused-vars
+  const { rows, failed, done, ...info } = j
   return info
 }
 function createJob(org, now, by, { object, operation = 'insert', externalIdFieldName, api = '2.0', concurrencyMode, batchSize } = {}) {

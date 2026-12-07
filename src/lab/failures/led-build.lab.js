@@ -155,7 +155,6 @@ const LAYER_OF = { System: DEFS.filter((d) => d.layer === 'System'), Process: DE
 const apiOf = (s, d) => s.apis.find((a) => a.assetId === d.asset && a.env === SBX)
 const appOf = (s, d) => appNamed(s, d.app, SBX)
 const text = (v) => String(v ?? '').trim()
-const projectOk = (s, d) => s.projects.some((p) => p.name.trim().toLowerCase() === d.name.toLowerCase())
 const committed = (s, d) => {
   const p = s.studio.find((x) => x.assetId === d.asset && x.pkg === d.app)
   return Boolean(p?.jar) && Boolean(p.taskDone) && p.autodiscovery?.apiId === '${api.id}' && p.autodiscovery.flowRef === `${d.asset}-main` && (s.github?.repos?.[d.app]?.commits ?? []).some((c) => /^Commit the project/.test(c.message))

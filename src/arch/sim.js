@@ -248,7 +248,6 @@ export function simulateArch(diagram, simulation = {}, test = {}) {
       const nextLimited = new Map()
       const nextUtil = new Map()
       const nextThreads = new Set()
-      const blend = (map, id, v) => (ctx.first || !map.has(id) ? v : (map.get(id) + v) / 2)
       for (const n of nodes) {
         const offered = ctx.load.get(n.id) ?? 0
         // requests refused for their credentials do not count towards the rate limit

@@ -2,7 +2,7 @@
 import { addMonAlert, advance, at, deployApp, finishDeploys, mark, MINUTE, newPlatform } from '../platform.js'
 import { app, ask, sawLogs, until } from '../platform-kit.js'
 import { addServerUser, fileRec, knownHostsLine, knownKeys, newServerSys, newUserKey, setServerUser, systemsOf, transfer } from '../platform-systems.js'
-import { FLOW, HEADER, HOST, NAME } from './setup-sftp.pkg.js'
+import { HEADER, HOST, NAME } from './setup-sftp.pkg.js'
 
 const USER = 'mule_brightline'
 const PARTNER = 'brightline_upload'

@@ -1,5 +1,5 @@
 // Wrong and other correct diagrams for batch Q (ar-150 to ar-154). See scripts/check-arch-strict.js for the helpers.
-export default async ({ failsOn, passes, cut, swap, draw, box, unbox, rename, set }) => {
+export default async ({ failsOn, passes, cut, draw, box, unbox, rename, set }) => {
   // AR-150
   // The shop calls the provider through its own System API, not the shared service.
   await failsOn('ar-150', 'No app waits on the provider', (d) => draw(d, 'web -> sys'))

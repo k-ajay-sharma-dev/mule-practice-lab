@@ -1,7 +1,7 @@
 // Logging Lab exercises, set 15. See ../exercises.js for the format.
 // Theme: Oracle loads and email notifications in a product data hub. Staging, MERGE, rejects, procedures, job rows,
 // locks, async email, mailbox polling, report summaries and alert noise.
-import { corr, errorFacts, labelled, noPayload, noPersonal, noSecrets, noVague, says } from '../rules.js'
+import { errorFacts, labelled, noPayload, noVague, says } from '../rules.js'
 
 const next = (example) => ({
   must: /next\s*=/i,

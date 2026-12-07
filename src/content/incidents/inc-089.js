@@ -65,7 +65,7 @@ export default {
           'Add a ping of each app’s address to the go-live runbook as the connectivity check',
         ],
         answer: [0, 1, 2],
-        explain: 'Apps must listen on `0.0.0.0` and `$\{http.port}`, a value MuleSoft allocates, so never hard-code the port. Ping is not a valid test.',
+        explain: 'Apps must listen on `0.0.0.0` and `${http.port}`, a value MuleSoft allocates, so never hard-code the port. Ping is not a valid test.',
       },
       {
         type: 'order',
@@ -123,7 +123,7 @@ export default {
   keyPoints: [
     'Running with no requests in the logs means traffic is not reaching the app: look at the path, not the code.',
     'Clients reach a private-space app through the load balancer, and the internal load balancer accepts traffic on port 443.',
-    'The app listens on $\{http.port}, a value MuleSoft allocates; that is not a client-facing port.',
+    'The app listens on ${http.port}, a value MuleSoft allocates; that is not a client-facing port.',
     'Internal endpoints work from the private network, VPN or Transit Gateway, and cannot be deleted.',
     'ICMP ping is not a supported test. Network Tools tests a real connection.',
     'Copy endpoints from the Ingress tab rather than building URLs by hand.',

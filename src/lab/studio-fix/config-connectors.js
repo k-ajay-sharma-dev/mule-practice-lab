@@ -303,7 +303,6 @@ export const FIX = {
 // fixed project. The simulator does not read the connection settings (host, URL, TLS, SMTP login), log4j2.xml, pom.xml or API
 // Autodiscovery, so a fault that sits there is shown as a failure case.
 const http = (method, path, status, body = {}) => ({ method, path, respond: { status, body } })
-const refused = (method, path) => ({ method, path, respond: { fault: 'CONNECTIVITY' } })
 const patchHttp = (...list) => ({ systems: { http: list } })
 const call = (label, method, path, body, query) => ({ label, http: { method, path, ...(body && { body }), ...(query && { query }) } })
 const job = (label, flow) => ({ label, trigger: { schedule: { flow } } })

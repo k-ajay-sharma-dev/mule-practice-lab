@@ -420,7 +420,7 @@ export function matches(sql, m) {
 // ---------- sending and receiving (on a draft) ----------
 
 // Puts a message on a queue or topic. Returns { ok, sequenceNumber, duplicate } or an error.
-function enqueue(sb, ns, e, msg, now, kind = 'queue', topic) {
+function enqueue(sb, ns, e, msg, now, kind = 'queue') {
   const body = typeof msg.body === 'string' ? msg.body : JSON.stringify(msg.body ?? '')
   const size = body.length + JSON.stringify(msg.properties ?? {}).length
   if (size > MAX_MESSAGE) return ERR.tooBig(size)

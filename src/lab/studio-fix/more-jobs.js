@@ -9,7 +9,7 @@ const OPEN = 'Open Anypoint Studio from the console menu, under Lab tools. The p
 
 export const M = 'src/main/mule/'
 export const R = 'src/main/resources/'
-export const SECURE = '<secure-properties:config name="Secure_Properties_Config" file="secure.yaml" key="\${mule.key}"/>'
+export const SECURE = '<secure-properties:config name="Secure_Properties_Config" file="secure.yaml" key="${mule.key}"/>'
 export const DEFAULT_EH = '<configuration defaultErrorHandler-ref="Global_Error_Handler"/>'
 
 // global.xml: the properties file, then the configurations of the entry
@@ -291,7 +291,7 @@ const invoiceRun = (extraCases = [], extraRuns = []) => ({
   ],
 })
 
-const order = (orderId) => ({ message: { kind: 'mq', destination: '\${queue.name}', payload: { orderId, customerId: 'C-501', total: 89.9 } } })
+const order = (orderId) => ({ message: { kind: 'mq', destination: '${queue.name}', payload: { orderId, customerId: 'C-501', total: 89.9 } } })
 
 const RUN = {
   'p-job-db': {

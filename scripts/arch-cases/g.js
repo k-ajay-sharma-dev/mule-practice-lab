@@ -1,5 +1,5 @@
 // Wrong and other correct diagrams for batch G (case studies cs-063 to cs-077). See scripts/check-arch-strict.js for the helpers.
-export default async ({ failsOn, passes, line, cut, flip, swap, draw, box, unbox, rename, set }) => {
+export default async ({ failsOn, passes, cut, flip, swap, draw, box, unbox, rename, set }) => {
   // CS-063
   // The web shop calls the TMS System API itself, so the slot rules leak into the channel.
   await failsOn('cs-063', 'passes through the slots Process API', (d) => draw(d, 'web -> stms'))

@@ -1107,7 +1107,7 @@ import encodeURIComponent from dw::core::URL
     },
     evidence: [
       { title: 'findmnt /mnt/prices', text: '(no output: nothing is mounted at /mnt/prices)\n\n$ ls /mnt/prices/store-prices | wc -l\n48   (on the VM root disk)' },
-      { title: '/etc/fstab', text: '//\${share.account}.file.core.windows.net/prices /mnt/prices cifs credentials=/etc/smbcredentials/prices.cred,vers=3.1.1,serverino 0 0' },
+      { title: '/etc/fstab', text: '//${share.account}.file.core.windows.net/prices /mnt/prices cifs credentials=/etc/smbcredentials/prices.cred,vers=3.1.1,serverino 0 0' },
       { title: 'The flow in price-export.xml', text: PRICE_WRITE },
     ],
     guide: {

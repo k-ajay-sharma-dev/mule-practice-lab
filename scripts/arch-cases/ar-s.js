@@ -1,5 +1,5 @@
 // Wrong and other correct diagrams for batch S (ar-160 to ar-169). See scripts/check-arch-strict.js for the helpers.
-export default async ({ failsOn, passes, cut, swap, draw, box, unbox, rename, set }) => {
+export default async ({ failsOn, passes, cut, draw, box, unbox, rename, set }) => {
   // AR-160
   // The shop calls the order intake API and waits: the ERP window fails the checkout.
   await failsOn('ar-160', 'The shop never waits on the ERP', (d) => draw(d, 'shop -> prc'))

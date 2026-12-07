@@ -4,7 +4,7 @@
 // patient into dbo.care_patients. An MRN that Bayview does not know is marked NOT_FOUND in dbo.care_enrollments, so it is
 // kept for a person to fix and the next run picks it up again.
 import { info, line, muleError, needs, warn } from '../platform-log.js'
-import { BASE, bearer, epicConfig, httpErrorType, httpFailText, PROD_BASE, PROD_TOKEN_URL, searchAll, tokenFailure, TOKEN_URL } from '../platform-epic.js'
+import { BASE, bearer, epicConfig, httpErrorType, httpFailText, PROD_BASE, PROD_TOKEN_URL, searchAll, tokenFailure } from '../platform-epic.js'
 
 export const ROSTER = 'bvh-care-roster-sync'
 export const ASSET = 'care-roster-system-api'

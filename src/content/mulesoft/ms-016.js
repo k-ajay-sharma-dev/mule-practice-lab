@@ -89,9 +89,9 @@ A **Payroll System API** must run in **dev**, **qa** and **prod** from the **sam
 ## Hiding values in Runtime Manager
 `,
   keyPoints: [
-    'One file per environment (e.g. config-dev.yaml, config-prod.yaml) loaded via a placeholder like config-$\{env}.yaml, with env supplied at deployment.',
+    'One file per environment (e.g. config-dev.yaml, config-prod.yaml) loaded via a placeholder like config-${env}.yaml, with env supplied at deployment.',
     'Deployment/system properties override environment variables and values from configuration-properties files, so Runtime Manager properties win over the YAML.',
-    'Secure Properties: values encrypted as ![...] in a secure file, loaded by secure-properties:config, referenced as $\{secure::name}.',
+    'Secure Properties: values encrypted as ![...] in a secure file, loaded by secure-properties:config, referenced as ${secure::name}.',
     'The decryption key is never in the project: it is passed at deployment (e.g. -Dsecure.key or a protected deployment property) per environment.',
     'On CloudHub 1.0, property names listed under secureProperties in mule-artifact.json are hidden in Runtime Manager; on CloudHub 2.0 that setting has no effect, so use Protect on the Properties tab.',
   ],
@@ -130,8 +130,8 @@ Their values are then hidden in Runtime Manager. On **CloudHub 2.0** that settin
 `,
   followUps: [
     {
-      q: 'Can you use $\{secure::...} with a value set in Runtime Manager instead of a file?',
-      a: 'The secure:: prefix reads from the secure properties file and decrypts it. A value set directly as a deployment property is used as a plain placeholder ($\{name}) and should be protected/hidden instead.',
+      q: 'Can you use ${secure::...} with a value set in Runtime Manager instead of a file?',
+      a: 'The secure:: prefix reads from the secure properties file and decrypts it. A value set directly as a deployment property is used as a plain placeholder (${name}) and should be protected/hidden instead.',
     },
     {
       q: 'Why not use environment variables for everything?',

@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { CATEGORIES } from '../data/categories.js'
 import { problemById, problemsFor } from '../data/problems.js'
 import { closeFocus, finishFocus, readFocusGoal, readFocusHistory, updateFocus } from '../store/focus.js'
-import { statusOf, todayKey, useProgress } from '../store/progress.js'
+import { statusOf, useProgress } from '../store/progress.js'
 import {
   BREAK_MINUTES,
   comeBack,

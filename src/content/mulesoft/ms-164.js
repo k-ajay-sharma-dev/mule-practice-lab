@@ -70,7 +70,7 @@ export default {
         ['Picks ports from the range 40000 to 50000', 'Plugin selection range'],
         ['Accepts optional `min` and `max` values', 'Port search limits on the global element'],
       ],
-      explain: 'Both set a property with the free port. The application must use a placeholder such as `$\{http.port}` for this to help.',
+      explain: 'Both set a property with the free port. The application must use a placeholder such as `${http.port}` for this to help.',
     },
     {
       type: 'multi',
@@ -211,7 +211,7 @@ The JSON file is at \`target/site/munit/coverage/munit-coverage.json\`. It has f
   followUps: [
     { q: 'How do you pass test values safely?', a: 'Use systemPropertyVariables or environmentVariables in the plugin. A value passed with -D takes full priority over any other property, so the pipeline can inject it at run time.' },
     { q: 'Can a test be skipped on some runtimes only?', a: 'Yes. The ignore attribute accepts expressions, so a test can be ignored based on the Mule version or the operating system.' },
-    { q: 'How do you use a per-environment properties file in tests?', a: 'Load the file with configuration-properties and a placeholder such as $\{mule-env}.properties, then set mule-env in environmentVariables of the plugin. The cookbook uses this to reach a QA endpoint.' },
+    { q: 'How do you use a per-environment properties file in tests?', a: 'Load the file with configuration-properties and a placeholder such as ${mule-env}.properties, then set mule-env in environmentVariables of the plugin. The cookbook uses this to reach a QA endpoint.' },
     { q: 'Why not skip tests in the PR job?', a: 'Then nothing checks the change until merge. A short tagged run keeps the feedback, and munitFailIfNoTests catches an app that has no tests at all.' },
     { q: 'Are coverage settings available in Studio?', a: 'The plugin settings apply only when running with Maven. The docs say that they do not apply from Studio.' },
   ],

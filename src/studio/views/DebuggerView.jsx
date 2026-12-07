@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useStudio } from '../store.js'
-import { UiIcon } from '../icons/StudioIcons.jsx'
+
 import { evaluate, messageBefore, scenarioOf } from '../run.js'
 import { walk } from '../../flow/model.js'
 import { COMPONENTS } from '../../flow/catalog.js'

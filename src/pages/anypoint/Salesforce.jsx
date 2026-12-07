@@ -29,7 +29,6 @@ const IN_PROGRESS = ['Open', 'UploadComplete', 'InProgress']
 const JOB_TYPE = { Classic: 'Bulk V1', V2Ingest: 'Bulk V2', V2Query: 'Bulk V2 Query' }
 const SEEN = { home: 'sf:home', overview: 'sf:limits', company: 'sf:limits', bulk: 'sf:bulk', job: 'sf:bulk', objects: 'sf:objects', object: 'sf:objects', cdc: 'sf:cdc', logins: 'sf:login-history', events: 'sf:events', apps: 'sf:apps', app: 'sf:apps', accounts: 'sf:accounts', users: 'sf:users', profiles: 'sf:profiles', profile: 'sf:profiles', permsets: 'sf:permsets', permset: 'sf:permsets', network: 'sf:network', console: 'sf:console' }
 const START_SOQL = 'SELECT Id, Name, Brightmart_Customer_Id__c, LastModifiedDate\nFROM Account\nORDER BY Name\nLIMIT 20'
-const LEVELS = ['none', 'read', 'edit']
 
 const pad = (n) => String(n).padStart(2, '0')
 export const when = (t) => {

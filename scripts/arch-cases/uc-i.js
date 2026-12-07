@@ -1,5 +1,5 @@
 // Wrong and other correct diagrams for use cases batch I (uc-141 to uc-150). See scripts/check-arch-strict.js for the helpers.
-export default async ({ failsOn, passes, cut, swap, draw, box, unbox, rename, set }) => {
+export default async ({ failsOn, passes, draw, unbox, rename, set }) => {
   // UC-141
   // No client ID policy: unknown sites book tables.
   await failsOn('uc-141', 'Run: A caller with no client ID', (d) => set(d, 'gw', { auth: undefined }))

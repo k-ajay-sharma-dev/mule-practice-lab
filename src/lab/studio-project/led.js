@@ -104,12 +104,11 @@ const allf = (...ps) => ps.map((p) => `(?=.*?${p})`).join('') // inside one file
 // an error handler for a type with the status it sets
 const eh = (type, status) => String.raw`<on-error-(?:continue|propagate)[^>]*type="[^"]*${type}[^"]*"(?:(?!</on-error-).)*?httpStatus(?:(?!</on-error-).)*?${status}`
 const LOGS_ID = String.raw`<logger[^>]*correlationId`
-const HEADERS = String.raw`<http:headers>.*?client_id.*?p\(\s*['"]sapi\.client_id['"]\s*\)`
 
 // ---------- a System API over SQL (customers, inventory) ----------
 
 function sysApi(c) {
-  const { name, version, resource, idVar, idRegex, idExample, entity, impl, getFlow, validate, mapFlow, dbConfig, dbName, sql, mapDw, dbAnswer, nameOfTable } = c
+  const { name, version, resource, idVar, idRegex, idExample, entity, impl, getFlow, validate, mapFlow, dbConfig, dbName, sql, mapDw, nameOfTable } = c
   const files = {
     [`src/main/mule/${name}.xml`]: mainFile({ name, version, routes: [[`get:\\${resource}\\(${idVar})`, getFlow]], apiVersionHeader: Boolean(c.apiVersion) }),
     'src/main/mule/global.xml': mule(['http', 'db', 'secure-properties'], `
@@ -176,7 +175,7 @@ ${c.apiVersion ? `api:\n  version: "${c.apiVersion}"\n` : ''}`,
 }
 
 function sysChecks(c, extra = []) {
-  const { name, resource, idVar, idRegex, entity, impl, getFlow, validate, mapFlow, fields, nameOfTable } = c
+  const { name, resource, idVar, entity, impl, getFlow, validate, mapFlow, fields, nameOfTable } = c
   const F = 'Failure scenarios'
   return [
     chk('Project files', `Keep ${name}.xml as the router file: the APIkit flow of GET /${resource}/{${idVar}} sends the call to the flow ${getFlow} with flow-ref`, { in: `${name}.xml`, has: String.raw`flow-ref\s+name="${getFlow}"` }),
@@ -260,7 +259,6 @@ const customersBaseTask = (variant) => {
     ...(variant === 'v2' ? { version: '2.0.0', apiVersion: 'v2' } : {}),
   }
 }
-
 
 const SYSTEM = (() => {
   const c = customersBaseTask('base')

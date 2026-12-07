@@ -10,7 +10,6 @@ const P = (s) => s.replace(/§\{/g, '${') // §{name} is the placeholder ${name}
 const all = (...pats) => `^${pats.map((p) => `(?=.*${p})`).join('')}`
 const laf = (...p) => p.map((x) => `(?=(?:(?!</(?:sub-)?flow>).)*?${x})`).join('')
 const seq = (a, b) => `${a}(?:(?!</(?:sub-)?flow>).)*?${b}`
-const cap = (s) => s[0].toUpperCase() + s.slice(1)
 const ph = (k) => rx(`\${${k}}`)
 const pp = (k) => rx(`p('${k}')`)
 
@@ -60,7 +59,6 @@ const recon = `<reconnection>
   <reconnect frequency="§{retry.interval}" count="§{retry.count}"/>
 </reconnection>`
 const akName = (asset, m, path) => `${m}:${path.replace(/\//g, '\\').replace(/\{(\w+)\}/g, '($1)')}:${asset}-config`
-const NOTE = '<![CDATA['
 
 // ---------- the pieces every layer shares ----------
 
@@ -120,13 +118,6 @@ const mainFile = (asset, ops) => mule(`<apikit:config name="${asset}-config" api
 ${ops.map((o) => `<flow name="${akName(asset, o.m, o.path)}">\n  <flow-ref name="${o.name}-impl"/>\n</flow>`).join('\n\n')}`)
 
 const yaml = (o) => Object.entries(o).map(([k, v]) => (typeof v === 'object' ? `${k}:\n${Object.entries(v).map(([k2, v2]) => (typeof v2 === 'object' ? `  ${k2}:\n${Object.entries(v2).map(([k3, v3]) => `    ${k3}: ${v3}`).join('\n')}` : `  ${k2}: ${v2}`)).join('\n')}` : `${k}: ${v}`)).join('\n') + '\n'
-
-// the part of the checks every layer has
-function commonChecks(asset, ops, file0) {
-  const c = []
-  const flowCheck = (op) => chk(`Flow ${op.name}-impl`, `The flow APIkit generated for ${op.m.toUpperCase()} ${op.path} calls ${op.name}-impl with flow-ref`, { flow: akName(asset, op.m, op.path), has: `<flow-ref name="${op.name}-impl"` })
-  return { c, flowCheck, file0 }
-}
 
 // the call to a lower API, for the Process and Experience layers
 const SUF = { Process: 'sapi', Experience: 'papi' }
@@ -421,7 +412,7 @@ function sysProject(s) {
 function procSubs(calls) {
   return calls.map((k) => callHelper(k, 'Process'))
 }
-function procGlobal(calls) {
+function procGlobal() {
   return mule(join([baseGlobal, listener, corrSub], 0).replace(/\n(?=<)/g, '\n\n'))
 }
 
@@ -662,7 +653,7 @@ function procProject(d) {
   const x = PROC[d.key]()
   const files = {
     [`src/main/mule/${d.asset}.xml`]: mainFile(d.asset, x.ops),
-    'src/main/mule/global.xml': procGlobal(x.calls),
+    'src/main/mule/global.xml': procGlobal(),
     'src/main/mule/error-handling.xml': errorFile([
       handler('APIKIT:BAD_REQUEST, APP:BAD_REQUEST', 400, 'The request is not valid'),
       handler('APIKIT:NOT_FOUND, APP:NOT_FOUND', 404, 'Nothing was found'),
@@ -834,7 +825,6 @@ ${ind(raise("#[not ((attributes.headers.scope default '') contains vars.required
   c.push(chk(Pr, 'config.yaml sets the retry count and the retry interval (retry.count and retry.interval)', { in: 'config.yaml', has: all('retry:.*?count: "?\\d+', 'retry:.*?interval: "?\\d+') }))
   c.push(chk(Pr, 'config.yaml sets the tag of the alert log (alert.tag)', { in: 'config.yaml', has: 'alert:.*?tag: \\S+' }))
 
-  const reads = ops.filter((o) => o.scope === 'read').map((o) => `${o.m.toUpperCase()} ${o.path}`).join(', ')
   const brief = `The ${d.title} is made for ${d.consumer} and calls Process APIs only (${d.calls.map((k) => CALLS[k].what).join(', ')}). You start from the APIkit scaffold. Build the project as a team would: global.xml (listener, configuration properties), error-handling.xml (one global error handler), common.xml (logging, check-audience against jwt.audience, require-scope, one call sub-flow for each Process API that calls the url from the property <process>.url, for example customer360.url), and ${Object.keys(byFile).join(', ')} with an implementation flow for each operation. Reads need scope.read and ${w.m.toUpperCase()} ${w.path} needs scope.write. Handle these failures: missing scope (403), wrong audience (401), a Process API failing (friendly 502 and an error log for the alert).`
   return { brief, checks: c, fixedFiles: files, ...EXP_DATA[d.key]() }
 }

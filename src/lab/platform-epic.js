@@ -502,7 +502,7 @@ function guard(y, token, type, op, q, now) {
   return { t }
 }
 
-function createAppointment(y, body, now) {
+function createAppointment(y, body) {
   const b = body && typeof body === 'object' ? body : (() => { try { return JSON.parse(body) } catch { return null } })()
   if (!b || b.resourceType !== 'Appointment') return { status: 400, body: outcome('invalid', 'The body is not an Appointment resource') }
   const refs = (b.participant ?? []).map((p) => word(p?.actor?.reference))
@@ -562,7 +562,7 @@ export function epicCtx(s, app) {
     },
     create(token, type, body) {
       if (type !== 'Appointment') return call(token, type, 'create', {}, `${BASE}/${type}`, () => ({ status: 405, body: outcome('not-supported', `${type}.Create is not supported`) }))
-      return call(token, type, 'create', {}, `${BASE}/${type}`, (y) => createAppointment(y, body, now()))
+      return call(token, type, 'create', {}, `${BASE}/${type}`, (y) => createAppointment(y, body))
     },
     next(token, url) {
       const y = sys()

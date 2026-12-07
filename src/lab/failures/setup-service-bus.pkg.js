@@ -64,7 +64,7 @@ export const PACKAGES = {
       return { status: 404, ms: 3, body: '' }
     },
     run: {
-      [FLOW]: ({ app, props, store, now, serviceBus }) => {
+      [FLOW]: ({ app, props, store, serviceBus }) => {
         const conn = props['sb.listenConnectionString']
         const queue = clean(props['sb.queue'])
         const notified = { ...store.notified }

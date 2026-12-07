@@ -56,12 +56,6 @@ const BACKEND = (name, prop) => `<http:request-config name="${name}">
   <http:request-connection url="\${${prop}}"/>
 </http:request-config>`
 
-const API_MAIN = (flow, path, cfg, to) => `<flow name="${flow}">
-  <http:listener config-ref="HTTP_Listener_config" path="${path}"/>
-  <flow-ref name="log-with-correlation-id"/>
-  <http:request method="GET" config-ref="${cfg}" path="${to}"/>
-  <logger level="INFO" message="Request handled"/>
-</flow>`
 const CALLS_LOG = (flow) => chk(G_KEEP, `The main flow ${flow} still calls log-with-correlation-id`, { flow, has: '<flow-ref name="log-with-correlation-id"' })
 
 // p-logs-forwarding

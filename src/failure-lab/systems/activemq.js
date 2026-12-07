@@ -1940,7 +1940,7 @@ export default [
       fixed: [['INFO', 'returns-restockFlow: return RT-{n} restocked, 4 consumers, pool 5, 0 timeouts']],
     },
     evidence: [
-      { title: 'Database pool settings in global.xml', text: '<db:config name="Inventory_DB">\n  <db:oracle-connection host="\${db.host}" port="1521"\n      serviceName="\${db.service}" user="\${db.user}"\n      password="\${secure::db.password}">\n    <db:pooling-profile maxPoolSize="5" maxWait="5" maxWaitUnit="SECONDS"/>\n  </db:oracle-connection>\n</db:config>' },
+      { title: 'Database pool settings in global.xml', text: '<db:config name="Inventory_DB">\n  <db:oracle-connection host="${db.host}" port="1521"\n      serviceName="${db.service}" user="${db.user}"\n      password="${secure::db.password}">\n    <db:pooling-profile maxPoolSize="5" maxWait="5" maxWaitUnit="SECONDS"/>\n  </db:oracle-connection>\n</db:config>' },
       { title: 'The listener in returns-restock.xml', text: '<jms:listener config-ref="AMQ_Config" destination="RETURNS.RESTOCK"\n    transactionalAction="ALWAYS_BEGIN" numberOfConsumers="12"/>' },
       { title: 'Oracle: sessions of the application user', text: 'SELECT COUNT(*) FROM v$session WHERE username = \'SVC_RESTOCK\';\n5\n\nSESSIONS_PER_USER limit of the profile: 20' },
     ],

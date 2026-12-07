@@ -86,7 +86,7 @@ export default function MailServer({ state, update }) {
 
 // ---------- the webmail ----------
 
-function MailView({ state, update, account, acc }) {
+function MailView({ update, account, acc }) {
   const [folder, setFolder] = useState('INBOX')
   const [pick, setPick] = useState(null)
   const [source, setSource] = useState(false)

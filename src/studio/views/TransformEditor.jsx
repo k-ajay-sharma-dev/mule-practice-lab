@@ -5,7 +5,6 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { evalScript, render } from '../../sim/dw/index.js'
 import { mappingsOf } from './transform-map.js'
 import { tokenize } from '../../editor/highlight.js'
-import { useStudio } from '../store.js'
 
 const FORMATS = ['application/json', 'application/xml', 'application/csv', 'application/java', 'text/plain']
 const SAMPLE = '{\n  "id": 1001,\n  "customer": { "name": "Ada Lovelace", "email": "ada@example.com" },\n  "lines": [\n    { "sku": "A-1", "qty": 2, "price": 9.5 },\n    { "sku": "B-7", "qty": 1, "price": 20 }\n  ]\n}'
@@ -91,7 +90,6 @@ function Code({ value, onChange, taRef }) {
 }
 
 export default function TransformEditor({ item, onPatch }) {
-  const { state, setView } = useStudio()
   const cfg = item.config ?? {}
   const script = cfg.script ?? ''
   const taRef = useRef(null)

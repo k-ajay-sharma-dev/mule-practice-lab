@@ -547,7 +547,7 @@ function dbSkipped({ node, event, run }) {
   return { event, text: `${COMPONENTS[node.type].label}: the simulator does not run this statement` }
 }
 
-function dbBulk({ node, c, event, run, flow }) {
+function dbBulk({ node, c, event, run }) {
   const fault = systemFault(run, 'db', 'connect')
   if (fault) throw new MuleError('DB:CONNECTIVITY', 'Could not get a connection from the pool: the database does not answer.')
   const items = Array.isArray(event.payload) ? event.payload : null

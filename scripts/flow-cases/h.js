@@ -1,5 +1,5 @@
 // Wrong and other correct designs for batch H (fl-131 to fl-135). See scripts/check-strict.js for the helpers.
-export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, step, scope }) => {
+export default async ({ failsOn, passes, one, all, handlerFor, remove, step }) => {
   // FL-131
   // The balance is updated before the Choice: a refused payment still takes the money.
   await failsOn('fl-131', 'only in the otherwise branch', (d) => {

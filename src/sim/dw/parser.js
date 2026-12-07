@@ -22,8 +22,6 @@ const KEYWORDS = new Set([
   'to', 'with', 'at', 'do', 'using', 'unless', 'otherwise', 'true', 'false', 'null', 'from', 'annotation',
 ])
 
-const DECL_WORDS = new Set(['var', 'fun', 'type', 'ns', 'import', 'output', 'input', 'annotation'])
-
 const SHORT_MIMES = {
   json: 'application/json', xml: 'application/xml', csv: 'application/csv', java: 'application/java', dw: 'application/dw',
   text: 'text/plain', yaml: 'application/yaml', urlencoded: 'application/x-www-form-urlencoded', multipart: 'multipart/form-data',

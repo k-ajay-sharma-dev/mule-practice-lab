@@ -9,17 +9,15 @@ import {
   batchJobFor,
   createNode,
   findItem,
-  getContainer,
   insertNode,
   moveNode,
-  newId,
   removeNode,
   removeRoute,
   updateConfig,
 } from '../../flow/model.js'
 import { PALETTE_DRAG, useStudio } from '../store.js'
 import { useActions } from '../chrome/actions.js'
-import { ComponentIcon, UiIcon } from '../icons/StudioIcons.jsx'
+import { ComponentIcon } from '../icons/StudioIcons.jsx'
 import { CanvasCtx, FlowBox, MOVE_DRAG } from './canvas-parts.jsx'
 import { copy as clipCopy, hasClip, paste as clipPaste } from '../clipboard.js'
 import './canvas.css'

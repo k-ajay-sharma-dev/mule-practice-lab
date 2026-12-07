@@ -1,5 +1,5 @@
 // Wrong and other correct diagrams for case studies cs-107 to cs-120. See scripts/check-arch-strict.js for the helpers.
-export default async ({ failsOn, passes, line, cut, flip, swap, draw, box, unbox, rename, set }) => {
+export default async ({ failsOn, passes, cut, flip, swap, draw, box, unbox, rename, set }) => {
   // CS-107
   // Retailers call the Experience API directly and skip the policies.
   await failsOn('cs-107', 'passes the gateway policies', (d) => draw(d, 'ret -> exp'))

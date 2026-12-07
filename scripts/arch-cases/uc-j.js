@@ -1,5 +1,5 @@
 // Wrong and other correct diagrams for use cases batch J (uc-151 to uc-162). See scripts/check-arch-strict.js for the helpers.
-export default async ({ failsOn, passes, cut, swap, draw, box, unbox, rename, set }) => {
+export default async ({ failsOn, passes, cut, draw, unbox, rename, set }) => {
   // UC-151
   // No redelivery limit: a scan for a closed ward is tried for ever.
   await failsOn('uc-151', 'Run: A scan for a closed ward', (d) => set(d, 'q', { maxRedelivery: undefined }))

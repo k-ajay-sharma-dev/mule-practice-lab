@@ -1,5 +1,5 @@
 // Wrong and other correct diagrams for batch C (ar-118 to ar-135). See scripts/check-arch-strict.js for the helpers.
-export default async ({ failsOn, passes, line, cut, flip, swap, draw, box, unbox, rename, set }) => {
+export default async ({ failsOn, passes, cut, flip, swap, draw, box, unbox, rename, set }) => {
   // AR-118
   await failsOn('ar-118', 'There is no broker for async work', (d) => swap(d, 'brk -> ret'))
   await failsOn('ar-118', 'There is no broker for async work', (d) => swap(d, 'mcp -> api'))

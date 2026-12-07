@@ -64,7 +64,7 @@ rule('a slow answer past the Response timeout raises HTTP:TIMEOUT', () => {
   assert.equal(r.response.error.type, 'HTTP:TIMEOUT')
 })
 rule('Choice takes the first true route, then the default', () => {
-  const d = (w) =>
+  const d = () =>
     design(
       flow('f', listener('/a'), [
         router('choice', {}, [route({ expression: '#[payload.w <= 2]' }, [step('set-payload', { value: 'LETTER' })]), route({ expression: '#[payload.w <= 30]' }, [step('set-payload', { value: 'PARCEL' })])], { otherwise: [step('set-payload', { value: 'FREIGHT' })] }),

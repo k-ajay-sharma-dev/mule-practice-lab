@@ -3,9 +3,9 @@ import {
   addApi, addMonAlert, addTier, advance, apiStatus, appNamed, applyPolicy, at, callApi, createProject, deployApp, eventsOf, finishDeploys, mark, MINUTE, mockCall, pairing, promoteApi, publish, ramlErrors,
   requestAccess, saveProject, setBackend, setContract, startApp, viewMessages,
 } from './platform.js'
-import { app, ask, asset, call, called, change, CLIENTS, OPS, policy, propsValue, recent, sawLogs, until, withProp } from './platform-kit.js'
+import { app, ask, call, called, change, CLIENTS, OPS, propsValue, recent, sawLogs, until, withProp } from './platform-kit.js'
 import { LAYER_PROPERTY } from './platform-led.js'
-import { internal, jarOf, LED, ledApi, ledApp, ledClient, ledForm, ledProject, patchApp, PRIVATE_SPACE, propText } from './platform-project.js'
+import { jarOf, LED, ledApi, ledApp, ledClient, ledForm, ledProject, patchApp, PRIVATE_SPACE, propText } from './platform-project.js'
 
 const VIS = 'https://docs.mulesoft.com/visualizer/'
 const APIM = 'https://docs.mulesoft.com/api-manager/latest/'

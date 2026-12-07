@@ -122,7 +122,7 @@ const logLine = (y, now, proto, client, dir, text, ok = true) => push(y.log, { t
 const fail = (type, error, reply) => ({ ok: false, type, error, reply })
 export const usedOf = (acc) => Object.values(acc?.folders ?? {}).reduce((n, list) => n + list.reduce((k, m) => k + (m.size ?? 0), 0), 0)
 export const unreadOf = (list) => (list ?? []).filter((m) => !m.flags.includes('\\Seen') && !m.flags.includes('\\Deleted')).length
-const summary = (m) => ({ ...m, flags: [...m.flags], attachments: m.attachments.map(({ content, ...a }) => a) }) // eslint-disable-line no-unused-vars
+const summary = (m) => ({ ...m, flags: [...m.flags], attachments: m.attachments.map(({ content, ...a }) => a) })
 const full = (m) => structuredClone(m)
 const passwordOk = (acc, password) => Boolean(acc) && ((!acc.appOnly && password === acc.password) || acc.appPasswords.some((a) => a.value === password))
 const baseProto = (protocol) => String(protocol ?? '').toLowerCase().replace(/s$/, '').toUpperCase() // smtps -> SMTP, pop3s -> POP3
@@ -280,7 +280,7 @@ function sendMail(y, cfg, message, now, client) {
   for (const r of rcpts) {
     if (y.domains.includes(domainOf(r))) deliver(y, r, msg, now, client)
     else {
-      push(y.outbound, { t: now, queueId, from, to: r, subject: msg.subject, size: msg.size, attachments: msg.attachments.map(({ content, ...a }) => a), client }, MAX_OUT) // eslint-disable-line no-unused-vars
+      push(y.outbound, { t: now, queueId, from, to: r, subject: msg.subject, size: msg.size, attachments: msg.attachments.map(({ content, ...a }) => a), client }, MAX_OUT)
       logLine(y, now, 'SMTP', client, '', `${queueId}: to=<${r}>, relay=mx.${domainOf(r)}[192.0.2.40]:25, status=sent (250 2.0.0 Ok)`)
       // Lab made: the mail provider of the customers runs next to this server, so the webmail can open the mailbox of a
       // customer and show what the customer received. The mailbox is made with the first mail to it.
@@ -292,7 +292,7 @@ function sendMail(y, cfg, message, now, client) {
 
 // ---------- IMAP and POP3 ----------
 
-function folderOf(c, y, folder, now) {
+function folderOf(c, y, folder) {
   const name = String(folder ?? 'INBOX').trim() || 'INBOX'
   const pop = c.proto === 'POP3'
   if (pop && name.toUpperCase() !== 'INBOX') return fail('EMAIL:ACCESSING_FOLDER', `Error while opening folder ${name}: POP3 has one folder only, INBOX. Folders need IMAP.`)
@@ -333,7 +333,7 @@ function client(s, who) {
     if (!x) return none(cfg)
     const c = session(x, cfg, who, now())
     if (!c.ok) return c
-    const f = folderOf(c, x, folder, now())
+    const f = folderOf(c, x, folder)
     if (!f.ok) return f
     const r = fn(c, f, x)
     c.say('C', c.proto === 'POP3' ? 'QUIT' : 'a9 LOGOUT')

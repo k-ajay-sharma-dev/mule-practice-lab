@@ -39,7 +39,7 @@ export default {
         'In the module’s global element in the app XML, so it ships with the code',
       ],
       answer: 0,
-      explain: 'Encrypted `![value]` entries can sit in Git only because the key is somewhere else. In the docs example, `key` is `$\{runtime.property}`, and the value is passed in at deployment time.',
+      explain: 'Encrypted `![value]` entries can sit in Git only because the key is somewhere else. In the docs example, `key` is `${runtime.property}`, and the value is passed in at deployment time.',
     },
     {
       type: 'single',

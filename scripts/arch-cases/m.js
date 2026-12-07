@@ -1,5 +1,5 @@
 // Wrong and other correct diagrams for integration scenarios uc-106 to uc-120. See scripts/check-arch-strict.js for the helpers.
-export default async ({ failsOn, passes, line, cut, flip, swap, draw, box, unbox, rename, set }) => {
+export default async ({ failsOn, passes, cut, flip, swap, draw, box, unbox, rename, set }) => {
   // UC-106
   // The Experience API keeps its own cache beside the Process API.
   await failsOn('uc-106', 'Only the Process API touches the cache', (d) => draw(d, 'exp -> cache'))

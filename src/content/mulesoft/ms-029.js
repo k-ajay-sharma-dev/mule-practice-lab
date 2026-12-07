@@ -8,7 +8,7 @@ export default {
   quiz: [
     {
       type: 'single',
-      prompt: 'A sub-flow called with Flow Reference raises \`HTTP:CONNECTIVITY\`. Which error handler deals with it?',
+      prompt: 'A sub-flow called with Flow Reference raises `HTTP:CONNECTIVITY`. Which error handler deals with it?',
       options: [
         "The sub-flow's own error handler, defined inside the sub-flow",
         'The error handler of the flow or Try scope that called it',
@@ -54,7 +54,7 @@ export default {
     },
     {
       type: 'single',
-      prompt: '\`enrich-customer\` is a private flow with **On Error Continue** that sets a default customer. The CRM is down. What does the calling flow see?',
+      prompt: '`enrich-customer` is a private flow with **On Error Continue** that sets a default customer. The CRM is down. What does the calling flow see?',
       options: [
         'An error, so the error handler of the calling flow runs',
         'A successful call with the default customer, and it carries on',

@@ -14,7 +14,7 @@ export default defineConfig({
       output: {
         // React and the router change rarely, so they get their own long-cached chunk.
         codeSplitting: {
-          groups: [{ name: 'vendor', test: /node_modules[\/](react|react-dom|react-router|react-router-dom|scheduler)[\/]/ }],
+          groups: [{ name: 'vendor', test: /node_modules[/](react|react-dom|react-router|react-router-dom|scheduler)[/]/ }],
         },
       },
     },

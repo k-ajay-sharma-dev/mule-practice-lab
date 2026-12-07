@@ -64,7 +64,6 @@ const base = (impl) => [
   chk(G, 'Add a secure-properties config that reads secure.yaml, for the secrets', { in: 'global.xml', has: '<secure-properties:config\\s' }),
   chk(S, 'In error-handling.xml create the sub-flow log-error: it logs at ERROR the error type, error.description and the correlation id', { in: 'error-handling.xml', flow: 'log-error', has: 'level="ERROR".*?error\\.description.*?correlationId' }),
 ]
-const props = (...rest) => rest
 
 export const PROJECT = {}
 

@@ -1,7 +1,7 @@
 // Logging Lab exercises, set 16. See ../exercises.js for the format.
 // Theme: batch jobs and large files. Job start and On Complete, failed records, aggregator groups, run locks,
 // checkpoints, large file intake, split exports, checksums, archives and step timelines.
-import { errorFacts, labelled, noPayload, noVague, says } from '../rules.js'
+import { labelled, noPayload, noVague, says } from '../rules.js'
 
 const next = (example) => ({
   must: /next\s*=/i,

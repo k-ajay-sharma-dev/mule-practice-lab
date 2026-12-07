@@ -1,5 +1,5 @@
 // Wrong and other correct designs for batch I (fl-136 to fl-140). See scripts/check-strict.js for the helpers.
-export default async ({ failsOn, passes, one, all, handlerFor, remove, step, scope }) => {
+export default async ({ failsOn, passes, one, remove, step }) => {
   // FL-136
   // A fixed frequency: the report runs every 24 hours from whenever the app started, not at 06:00.
   await failsOn('fl-136', 'with a cron expression', (d) => {

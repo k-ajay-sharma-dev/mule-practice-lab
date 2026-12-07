@@ -24,7 +24,6 @@ import {
   running,
   SCENARIOS,
   settle,
-  stagesFor,
   startRedeploy,
   startRun,
   step,

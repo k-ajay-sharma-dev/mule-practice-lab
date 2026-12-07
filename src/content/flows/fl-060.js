@@ -225,7 +225,7 @@ export default {
           target: 'variable',
           variableName: 'basket',
           script:
-            '%dw 2.0\noutput application/java\nvar key = {\n  storeId: payload.storeId,\n  registerId: payload.registerId,\n  txnNo: payload.transactionNumber,\n  businessDate: payload.businessDate as Date\n}\n---\n{\n  header: key ++ {\n    endedAt: payload.endDateTime as DateTime,\n    cashierId: payload.cashier.id,\n    totalAmount: payload.total as Number,\n    tenderType: payload.tenders[0].\"type\",\n    loyaltyId: payload.loyalty.cardNumber default null\n  },\n  lines: payload.lines map (l, i) -> key ++ {\n    lineNo: i + 1,\n    sku: l.sku,\n    qty: l.quantity as Number,\n    unitPrice: l.unitPrice as Number,\n    discount: (l.discount default 0) as Number\n  }\n}',
+            '%dw 2.0\noutput application/java\nvar key = {\n  storeId: payload.storeId,\n  registerId: payload.registerId,\n  txnNo: payload.transactionNumber,\n  businessDate: payload.businessDate as Date\n}\n---\n{\n  header: key ++ {\n    endedAt: payload.endDateTime as DateTime,\n    cashierId: payload.cashier.id,\n    totalAmount: payload.total as Number,\n    tenderType: payload.tenders[0]."type",\n    loyaltyId: payload.loyalty.cardNumber default null\n  },\n  lines: payload.lines map (l, i) -> key ++ {\n    lineNo: i + 1,\n    sku: l.sku,\n    qty: l.quantity as Number,\n    unitPrice: l.unitPrice as Number,\n    discount: (l.discount default 0) as Number\n  }\n}',
         }),
         scope('try', { transactionalAction: 'ALWAYS_BEGIN' }, [
           // The insert's named parameters come from the header map, not from the raw basket JSON.

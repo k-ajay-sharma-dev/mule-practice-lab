@@ -12,7 +12,7 @@ export default {
       options: [
         'Rebuild the app per environment with that environment\'s config.yaml',
         'Keep a Git branch per environment, each with its own config.yaml',
-        'Load config-$\{env}.yaml, with env passed as a property at deployment',
+        'Load config-${env}.yaml, with env passed as a property at deployment',
         'Build the JAR once per release and add that environment\'s config.yaml to it before each deploy',
       ],
       answer: 2,

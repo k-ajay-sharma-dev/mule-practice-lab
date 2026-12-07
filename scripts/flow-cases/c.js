@@ -1,5 +1,5 @@
 // Wrong and other correct designs for batch C (fl-061 to fl-064, fl-066 to fl-088). See scripts/check-strict.js for the helpers.
-export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, step, scope, handler, subFlow, createNode }) => {
+export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, step, scope, handler, createNode }) => {
   // FL-061
   await failsOn('fl-061', 'INSUFFICIENT status returns 409', (d) => {
     const choice = one(d, 'choice')

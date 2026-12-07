@@ -1,4 +1,4 @@
-import { design, flow, handler, route, router, scope, source, step } from '../../flow/dsl.js'
+import { design, flow, handler, route, router, source, step } from '../../flow/dsl.js'
 
 export default {
   id: 'fl-077',

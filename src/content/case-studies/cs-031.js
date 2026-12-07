@@ -134,6 +134,6 @@ export default {
   followUps: [
     { q: 'Why not cache prices for longer to save even more money?', a: 'Stale prices cause failed bookings and complaints. A short TTL plus a live re-check at booking balances cost, speed and accuracy; the TTL can be tuned per brand.' },
     { q: 'A PMS has no events. How do you get checkouts quickly?', a: 'Poll its API or a database view every few minutes using a last-modified watermark, and emit the same canonical event so downstream logic does not care about the source.' },
-    { q: 'How does this design help when CRS A is retired?', a: 'Consumers call the Process APIs, not CRS A. Properties are moved to the new CRS by changing their routing rows, a wave at a time, and \`sys-crs-a-api\` is retired when no property points at it.' },
+    { q: 'How does this design help when CRS A is retired?', a: 'Consumers call the Process APIs, not CRS A. Properties are moved to the new CRS by changing their routing rows, a wave at a time, and `sys-crs-a-api` is retired when no property points at it.' },
   ],
 }

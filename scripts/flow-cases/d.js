@@ -1,5 +1,5 @@
 // Wrong and other correct designs for batch D (fl-089 to fl-113). See scripts/check-strict.js for the helpers.
-export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, step, scope, handler, subFlow, createNode }) => {
+export default async ({ failsOn, passes, one, all, handlerFor, flowOf, remove, step, scope, handler }) => {
   const statusIn = (h) => h.steps.find((n) => n.type === 'set-variable' && /\d{3}/.test(n.config.value))
   const move = (list, type, to) => {
     const node = remove(list, type)

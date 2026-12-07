@@ -58,19 +58,6 @@ function arrOrFail(v, name, args) {
 
 const mathRound = (n) => Math.sign(n) * Math.round(Math.abs(n))
 
-function splitmix(seed) {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x9e3779b9) | 0
-    let t = a ^ (a >>> 16)
-    t = Math.imul(t, 0x21f0aaad)
-    t ^= t >>> 15
-    t = Math.imul(t, 0x735a2d97)
-    t ^= t >>> 15
-    return (t >>> 0) / 4294967296
-  }
-}
-
 function groupKey(v) {
   v = unwrap(v)
   // The engine cannot use null as a group key and fails, so give a missing key a default first.
@@ -719,7 +706,7 @@ const RUNTIME = {
       return makeObject([entry('success', false), entry('error', makeObject([entry('kind', 'UserException'), entry('message', e.message)]))])
     }
   },
-  orElse(rt, v, fn) {
+  orElse(rt, v, _fn) {
     return v
   },
 }

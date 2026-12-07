@@ -1,4 +1,4 @@
-import { design, flow, handler, route, router, source, step } from '../../flow/dsl.js'
+import { design, flow, route, router, source, step } from '../../flow/dsl.js'
 
 const submitted = { declaration_id: 'DEC-40071', shipment_ref: 'AF-55120', status: 'SUBMITTED', mrn: null }
 const cleared = { declaration_id: 'DEC-40070', shipment_ref: 'AF-55119', status: 'CLEARED', mrn: '26GB0000A1B2C3D4E5' }

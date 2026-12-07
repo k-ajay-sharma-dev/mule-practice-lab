@@ -1,6 +1,6 @@
 // The guided lab aws-sns-filter. See platform-labs.js for the shape of a lab.
 import { at, callApi, mark, MINUTE, newApp, newPlatform } from '../platform.js'
-import { app, ask, called, change, OPS, sawLogs, until } from '../platform-kit.js'
+import { app, ask, called, change, OPS, until } from '../platform-kit.js'
 import { arnTopic, newAwsAccount, policyDoc, pollFromConsole, publishFromConsole, REGION } from '../platform-aws.js'
 import { PUBLISHER } from './aws-sns-filter.pkg.js'
 

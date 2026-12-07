@@ -1,5 +1,5 @@
 // Wrong and other correct diagrams for batch I (case studies cs-093 to cs-106). See scripts/check-arch-strict.js for the helpers.
-export default async ({ failsOn, passes, line, cut, flip, swap, draw, box, unbox, rename, set }) => {
+export default async ({ failsOn, passes, cut, flip, swap, draw, box, unbox, rename, set }) => {
   // CS-093
   // The scheduler flow calls the SIS System API itself, so the sync logic lives in the trigger.
   await failsOn('cs-093', 'job does not call', (d) => draw(d, 'job -> ssis'))

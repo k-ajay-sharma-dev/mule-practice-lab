@@ -1,5 +1,5 @@
 // Wrong and other correct diagrams for batch E. See scripts/check-arch-strict.js for the helpers.
-export default async ({ failsOn, passes, line, cut, flip, swap, draw, box, unbox, rename, set }) => {
+export default async ({ failsOn, passes, cut, flip, swap, draw, box, unbox, rename, set }) => {
   // AR-044
   // A partner moved to the new Mule endpoint, which partners cannot be forced to do.
   await failsOn('ar-044', 'only through the routing layer', (d) => draw(d, 'ptn -> soap'))

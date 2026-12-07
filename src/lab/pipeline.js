@@ -16,9 +16,7 @@ const PUBLISHING = 'https://docs.mulesoft.com/exchange/to-publish-assets-maven'
 // deploying to the company's own servers through Runtime Manager (hybrid)
 const ON_PREM = 'https://docs.mulesoft.com/mule-runtime/latest/deploy-on-premises'
 const OWN_SERVERS = 'https://docs.mulesoft.com/runtime-manager/deploying-to-your-own-servers'
-const AGENT = 'https://docs.mulesoft.com/runtime-manager/runtime-manager-agent'
 const AGENT_HOSTS = 'https://docs.mulesoft.com/runtime-manager/rtm-agent-whitelists'
-const HOT = 'https://docs.mulesoft.com/mule-runtime/latest/hot-deployment'
 
 export const ASSET_ID = 'orders-papi' // sample application
 export const ENVIRONMENTS = ['Sandbox', 'Production']

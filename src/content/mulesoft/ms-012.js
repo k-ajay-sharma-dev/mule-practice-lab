@@ -133,7 +133,7 @@ A developer wrapped the Pricing call in a **Cache** scope with the default cachi
     },
     {
       q: 'What happens when 100 requests miss the same key at the same moment?',
-      a: 'Without synchronisation they would all call the backend (a cache stampede). The object-store caching strategy synchronises access to the cache by default (the \`synchronized\` setting), so one request computes the value while the others wait, at some cost in performance.',
+      a: 'Without synchronisation they would all call the backend (a cache stampede). The object-store caching strategy synchronises access to the cache by default (the `synchronized` setting), so one request computes the value while the others wait, at some cost in performance.',
     },
     {
       q: 'Why not cache the OAuth token in a Cache scope?',

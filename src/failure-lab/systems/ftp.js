@@ -223,7 +223,7 @@ export default [
     },
     evidence: [
       { title: 'Size of the same file', text: 'On the vendor server: status_0600.csv.gz  4,281,904 bytes\nRead by Mule:                          4,298,377 bytes' },
-      { title: 'The connection in global.xml', text: '<ftp:config name="Carrier_FTP">\n  <ftp:connection host="\${ftp.host}" port="21"\n      username="\${ftp.user}" password="\${secure::ftp.password}"\n      transferMode="ASCII"/>\n</ftp:config>' },
+      { title: 'The connection in global.xml', text: '<ftp:config name="Carrier_FTP">\n  <ftp:connection host="${ftp.host}" port="21"\n      username="${ftp.user}" password="${secure::ftp.password}"\n      transferMode="ASCII"/>\n</ftp:config>' },
       { title: 'Why ASCII was set', text: 'Ticket from 2019: CSV files arrived with CRLF line endings and the old parser failed. ASCII mode was set to convert them.' },
     ],
     // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
@@ -404,7 +404,7 @@ export default [
     evidence: [
       { title: 'openssl s_client -starttls ftp -connect ftps.brightmart.example:21', text: 'Certificate chain\n 0 s:CN = ftps.brightmart.example\n   i:CN = Example Issuing CA 2026\n 1 s:CN = Example Issuing CA 2026\n   i:CN = Example Root CA\nVerify return code: 0 (ok)' },
       { title: 'keytool -list -keystore brightmart-ftps.jks', text: 'Keystore contains 1 entry\nbrightmart-ftps-2025, trustedCertEntry\nOwner: CN=ftps.brightmart.example  Valid until: 2026-11-03' },
-      { title: 'The connection in global.xml', text: '<ftps:config name="Brightmart_FTPS">\n  <ftps:connection host="\${ftps.host}" port="21"\n      username="\${ftps.user}" password="\${secure::ftps.password}">\n    <tls:context>\n      <tls:trust-store path="brightmart-ftps.jks" password="\${secure::ftps.truststorePassword}"/>\n    </tls:context>\n  </ftps:connection>\n</ftps:config>' },
+      { title: 'The connection in global.xml', text: '<ftps:config name="Brightmart_FTPS">\n  <ftps:connection host="${ftps.host}" port="21"\n      username="${ftps.user}" password="${secure::ftps.password}">\n    <tls:context>\n      <tls:trust-store path="brightmart-ftps.jks" password="${secure::ftps.truststorePassword}"/>\n    </tls:context>\n  </ftps:connection>\n</ftps:config>' },
     ],
     // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
     guide: {
@@ -794,7 +794,7 @@ export default [
     },
     evidence: [
       { title: 'src/main/resources/config.yaml', text: 'ftp:\n  host: "ftp.brightmart.example"\n  user: "svc-mule"\n  password: "plain-text-sample"' },
-      { title: 'The connection in global.xml', text: '<ftp:config name="Vendor_FTP">\n  <ftp:connection host="\${ftp.host}" username="\${ftp.user}"\n      password="\${ftp.password}">\n    <reconnection>\n      <reconnect-forever frequency="5000"/>\n    </reconnection>\n  </ftp:connection>\n</ftp:config>' },
+      { title: 'The connection in global.xml', text: '<ftp:config name="Vendor_FTP">\n  <ftp:connection host="${ftp.host}" username="${ftp.user}"\n      password="${ftp.password}">\n    <reconnection>\n      <reconnect-forever frequency="5000"/>\n    </reconnection>\n  </ftp:connection>\n</ftp:config>' },
       { title: 'Mail from Brightmart', text: 'The new password for svc-mule is in the shared vault. The account is unlocked on request, at most twice a month.' },
     ],
     // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
@@ -1005,7 +1005,7 @@ export default [
     },
     evidence: [
       { title: 'Vendor FTP server log', text: '02:04:11 LIST /upload\n02:04:12 RETR /upload/POD_M\\xc3\\xbcller Soehne_20261103.csv  (226 ok)\n02:04:13 RNFR /upload/POD_M\\xc3\\x83\\xc2\\xbcller Soehne_20261103.csv\n02:04:13 550 No such file or directory\n02:04:13 FEAT: UTF8 is on' },
-      { title: 'The connection in global.xml', text: '<ftp:config name="Carrier_FTP">\n  <ftp:connection host="\${ftp.host}" port="21"\n      username="\${ftp.user}" password="\${secure::ftp.password}"\n      workingDir="/upload"/>\n</ftp:config>' },
+      { title: 'The connection in global.xml', text: '<ftp:config name="Carrier_FTP">\n  <ftp:connection host="${ftp.host}" port="21"\n      username="${ftp.user}" password="${secure::ftp.password}"\n      workingDir="/upload"/>\n</ftp:config>' },
       { title: 'Folder listing as the worker sees it', text: 'POD_20261103_0001.csv\nPOD_M??ller Soehne_20261103.csv\nPOD_Caf??_Rive_20261103.csv' },
     ],
     // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
@@ -1873,7 +1873,7 @@ payload]]></ee:set-payload>
     },
     evidence: [
       { title: 'Vendor FTP server log', text: '06:00:03 svc-mule connected (1 of 5)\n06:00:03 svc-mule connected (5 of 5)\n06:00:03 421 Too many connections from this user (max 5)  x 15\n06:00:04 svc-mule connected (5 of 5)' },
-      { title: 'The connection in global.xml', text: '<ftp:config name="Carrier_FTP">\n  <ftp:connection host="\${ftp.host}" port="21"\n      username="\${ftp.user}" password="\${secure::ftp.password}"\n      workingDir="/upload"/>\n</ftp:config>' },
+      { title: 'The connection in global.xml', text: '<ftp:config name="Carrier_FTP">\n  <ftp:connection host="${ftp.host}" port="21"\n      username="${ftp.user}" password="${secure::ftp.password}"\n      workingDir="/upload"/>\n</ftp:config>' },
       { title: 'Files in /error this morning', text: 'stock_WH07.csv, stock_WH11.csv, stock_WH12.csv, stock_WH19.csv ... 15 files\nEvery one of them is complete on the server and reads fine by hand.' },
     ],
     // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
@@ -2130,7 +2130,7 @@ payload]]></ee:set-payload>
   [[tail|</foreach> </flow>]]`,
         pass: {
           src: '<ftp:listener config-ref="Vendor_FTP" directory="/upload" moveToDirectory="/archive">',
-          freq: '<fixed-frequency frequency="\${stock.pollMs}"/>',
+          freq: '<fixed-frequency frequency="${stock.pollMs}"/>',
           matcher: '<ftp:matcher filenamePattern="stock_*.csv" notUpdatedInTheLast="10" timeUnit="SECONDS"/>',
           close: '</ftp:listener>',
           tail: '</flow> <!-- config-prod.yaml: stock.pollMs: "30000" -->',
@@ -2304,7 +2304,7 @@ payload]]></ee:set-payload>
     },
     evidence: [
       { title: 'Application log of the outage', text: '03:00:01 Carrier_FTP: Connection refused\n03:00:03 reconnection attempt 1 of 3 failed\n03:00:05 reconnection attempt 2 of 3 failed\n03:00:07 reconnection attempt 3 of 3 failed, message source stopped\n03:20:00 vendor server is up again, nothing in the log until Tuesday' },
-      { title: 'The connection in global.xml', text: '<ftp:config name="Carrier_FTP">\n  <ftp:connection host="\${ftp.host}" username="\${ftp.user}"\n      password="\${secure::ftp.password}">\n    <reconnection>\n      <reconnect count="3" frequency="2000"/>\n    </reconnection>\n  </ftp:connection>\n</ftp:config>' },
+      { title: 'The connection in global.xml', text: '<ftp:config name="Carrier_FTP">\n  <ftp:connection host="${ftp.host}" username="${ftp.user}"\n      password="${secure::ftp.password}">\n    <reconnection>\n      <reconnect count="3" frequency="2000"/>\n    </reconnection>\n  </ftp:connection>\n</ftp:config>' },
       { title: 'Runtime Manager', text: 'carrier-ftp-intake  Status: Started  Workers: 1 running  CPU 1%  Messages: 0 in the last 48 hours' },
     ],
     // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.

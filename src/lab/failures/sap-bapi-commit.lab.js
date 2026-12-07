@@ -10,7 +10,7 @@ const scoped = (s) => running(s) && txModeOf(props(s)) === 'scope'
 const checked = (s) => running(s) && checksReturn(props(s))
 const defaults = () => {
   const fm = FUNCTION_MODULES[CREATE]
-  const { RETURN, ...tables } = fm.tables // eslint-disable-line no-unused-vars
+  const { RETURN, ...tables } = fm.tables
   return { ...structuredClone(fm.imports), ...structuredClone(tables) }
 }
 

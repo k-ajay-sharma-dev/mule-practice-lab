@@ -5,7 +5,7 @@ import { ask, call, called, until } from '../platform-kit.js'
 import { newSqlServer, runSql } from '../platform-db.js'
 import { addShare, createSas, fileRec, makeDir, newShare, newStorage, putFile, sasState, systemsOf } from '../platform-systems.js'
 import { e2eKit, labTable, rowsIn } from '../platform-e2e-kit.js'
-import { FIXED_XML, FLOW, HEADER, PKG, rejectsToErrors, START_XML, TABLE } from './e2e-azure-files.pkg.js'
+import { FIXED_XML, HEADER, PKG, rejectsToErrors, START_XML, TABLE } from './e2e-azure-files.pkg.js'
 
 const NAME = PKG
 const ASSET = 'store-reports-system-api'

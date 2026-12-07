@@ -7,13 +7,13 @@
 // replayed after the fix. Production has its own cluster and database, set up by the platform team.
 //
 // The first half of this file is a small kit the end to end labs of Kafka, Anypoint MQ, ActiveMQ and Service Bus share.
-import { addApi, addMonAlert, advance, apiStatus, applyPolicy, at, createClient, createProject, deployApp, finishDeploys, importSpec, jarsOf, mark, MINUTE, mockCall, newPlatform, packageJar, pairing, projectRaml, promoteApi, publish, ramlErrors, requestAccess, runNow, saveProject, setStudio } from '../platform.js'
-import { ask, call, called, creds, OPS, until, withProp } from '../platform-kit.js'
+import { addMonAlert, advance, at, mark, MINUTE, newPlatform, runNow } from '../platform.js'
+import { ask, call, called, OPS, until, withProp } from '../platform-kit.js'
 import { addAcl, authorized, createTopic, newCluster, newKafka } from '../platform-kafka.js'
-import { newSqlServer, runSql, serverOf, tablesOf } from '../platform-db.js'
+import { runSql } from '../platform-db.js'
 import { API_PKG, API_USER, ASSET, bootstrapOf, CLUSTER, CLUSTER_PRD, CONSUMER_PKG, DATABASE, DB, DB_PRD, DB_USER, DLT, GROUP, NORTH, ORDER, PW, REPLAY_GROUP, ROUTES, routesOf, TABLE, TOPIC, WMS_USER, clusterOf } from './e2e-kafka.pkg.js'
 
-import { SBX, PRD, apiOf, appOf, propsOf, isSecret, specOk, linked, contracted, clientIdOn, alerted, rowsOf, sqlServer, e2e } from '../platform-e2e-kit.js'
+import { SBX, PRD, appOf, propsOf, isSecret, linked, contracted, alerted, rowsOf, sqlServer, e2e } from '../platform-e2e-kit.js'
 
 // ---------- the lab ----------
 

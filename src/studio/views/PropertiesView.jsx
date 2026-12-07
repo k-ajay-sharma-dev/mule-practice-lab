@@ -3,7 +3,7 @@ import { COMPONENTS } from '../../flow/catalog.js'
 import { createNode, findItem, insertNode, updateConfig } from '../../flow/model.js'
 import { configOf } from '../../flow/xml.js'
 import { useStudio } from '../store.js'
-import { ComponentIcon } from '../icons/StudioIcons.jsx'
+
 import { isRequired } from './ProblemsView.jsx'
 import { globalsOf, insertGlobal, replaceGlobal } from '../editor/xml-tools.js'
 import { FormDialog } from '../editor/GlobalDialogs.jsx'

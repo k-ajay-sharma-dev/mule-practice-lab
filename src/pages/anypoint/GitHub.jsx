@@ -283,7 +283,7 @@ function Readme({ text }) {
 
 // ---------- Pull requests ----------
 
-function NewPull({ state, update, repo, branch, done, cancel }) {
+function NewPull({ update, repo, branch, done, cancel }) {
   const key = gh.ticketIn(branch)
   const [title, setTitle] = useState(key ? `${key}: ${branch.slice(key.length + 1).replace(/[-_]/g, ' ')}`.trim() : branch.replace(/[-_]/g, ' '))
   const [body, setBody] = useState(key ? `Jira: ${key}\n\nWhat changes:\n\nHow it was tested:\n` : '')

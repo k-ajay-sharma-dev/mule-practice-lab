@@ -4,11 +4,6 @@
 // 2 GB export, and a huge CSV loaded row by row. The others are a SAS token that expires and a listing that only
 // returns its first page. The data shape is documented in systems/sftp.js.
 
-const STORE = `<azure-storage:config name="Blob_Storage">
-  <azure-storage:sas-token-config-connection
-      accountName="\${blob.account}" sasToken="\${secure::blob.sasToken}"/>
-</azure-storage:config>`
-
 export default [
   {
     id: 'blob-download-oom',

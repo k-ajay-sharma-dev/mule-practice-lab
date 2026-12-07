@@ -236,7 +236,6 @@ if (labTasks < 3) problems.push(`only ${labTasks} labs have a Studio task`)
 // the project tasks (studio-project.js): a build task is a project of several files, several flows and failure scenarios.
 // The checks fail on the starting project and pass on the model answer, and the model answer is a real project.
 {
-  const { PROJECTS } = await import('../src/lab/studio-project.js')
   const { PLATFORM_LABS } = await import('../src/lab/platform-labs.js')
   const { checkFix } = await import('../src/studio/lab-task.js')
   const STYLE = /\b(simply|just|easy|easily|easier|simpler)\b|[–—]| - /i
@@ -301,7 +300,6 @@ if (labTasks < 3) problems.push(`only ${labTasks} labs have a Studio task`)
       const id = `${lab.id}/${key}`
       const fix = !task.build
       const p = st.studio?.find((x) => x.name === key)
-      const scaffoldFree = !fix || p
       if (!task.runs && !task.scenario) { if (REQUIRE) problems.push(`${id}: no scenario and no runs: Run has nothing to run against`); continue }
       tasks++
       const where = (m) => problems.push(`${id}: ${m}`)

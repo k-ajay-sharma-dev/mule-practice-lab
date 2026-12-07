@@ -1,5 +1,5 @@
 // Wrong and other correct diagrams for batch B. See scripts/check-arch-strict.js for the helpers.
-export default async ({ failsOn, passes, line, cut, flip, swap, draw, box, unbox, rename, set }) => {
+export default async ({ failsOn, passes, cut, flip, swap, draw, box, unbox, rename, set }) => {
   // AR-068
   await failsOn('ar-068', 'Run: A store replays a week of sales', (d) => set(d, 'prc', { vCores: undefined }))
   // No rate limit: the hub drains straight into Oracle at its full 100 a second.

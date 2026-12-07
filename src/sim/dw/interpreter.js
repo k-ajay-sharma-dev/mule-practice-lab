@@ -2,7 +2,7 @@
 import { DwError, SimUnsupported } from '../errors.js'
 import { DwTemporal, DwPeriod, DwTimeZone, parseIso, addPeriod, diffTemporal, zoneOffset } from './dates.js'
 import {
-  DwKey, DwAttr, DwFn, DwBinary, AS_STRING, makeObject, entriesOf, entry, isPlainObject, unwrap, typeOf, describe, coerceString,
+  DwKey, DwAttr, DwFn, DwBinary, AS_STRING, makeObject, entriesOf, entry, isPlainObject, unwrap, describe, coerceString,
   canCoerceString, isNumericText, equals, similar, compare, fixNumber, decimalOp, importValue,
 } from './values.js'
 import { isType, coerceTo } from './coerce.js'

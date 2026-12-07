@@ -1,7 +1,7 @@
 // Logging Lab exercises, set 13. See ../exercises.js for the format.
 // Theme: Azure File Share and SFTP in a retail file hub. Polls, partial files, control files, moves and locks,
 // plan files coming back from a planning platform, SFTP connections, host keys, outbound uploads and PGP.
-import { corr, errorFacts, labelled, noPayload, noSecrets, noVague, says } from '../rules.js'
+import { errorFacts, labelled, noPayload, noSecrets, noVague, says } from '../rules.js'
 
 const next = (example) => ({
   must: /next\s*=/i,

@@ -3,11 +3,10 @@
 // Azure Files): the spec in Design Center, Exchange, Studio with the package of the lab (state.studioPkgs), the API
 // instance with Client ID Enforcement, the deployment of the pipeline build and the promotion to Production.
 import {
-  addApi, addMonAlert, advance, apiStatus, appNamed, applyPolicy, at, deployApp, finishDeploys, importSpec, jarsOf, mark, MINUTE, mockCall, newPlatform, packageJar, pairing,
-  projectRaml, promoteApi, publish, ramlErrors, requestAccess, saveProject, setStudio, createProject,
+  addMonAlert, advance, at, mark, MINUTE, newPlatform,
 } from '../platform.js'
-import { ask, call, called, creds, until } from '../platform-kit.js'
-import { newSqlServer, runSql, serverOf, tablesOf } from '../platform-db.js'
+import { ask, call, called, until } from '../platform-kit.js'
+import { newSqlServer, runSql } from '../platform-db.js'
 import { addServerUser, fileRec, knownHostsLine, knownKeys, newServerSys, newUserKey, putLocal, setServerUser, systemsOf, transfer } from '../platform-systems.js'
 import { HEADER, PKG, TABLE } from './e2e-sftp.pkg.js'
 

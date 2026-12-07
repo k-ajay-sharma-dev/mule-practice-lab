@@ -21,7 +21,7 @@ import fl170 from '../content/flows/fl-170.js'
 // easy first, on the topics of the interviews: queues, Azure Blob, SFTP and FTP, SQL Server, Oracle, email, batch, large files
 const PROBLEMS = [fl151, fl163, fl200, fl058, fl081, fl259, fl057, fl039, fl016, fl079, fl148, fl170]
 
-const EMPTY = (name) => `<?xml version="1.0" encoding="UTF-8"?>
+const EMPTY = () => `<?xml version="1.0" encoding="UTF-8"?>
 <mule xmlns="http://www.mulesoft.org/schema/mule/core"
       xmlns:doc="http://www.mulesoft.org/schema/mule/documentation">
 
@@ -37,7 +37,7 @@ const projectOf = (name) => ({
   autodiscovery: null,
   jar: null,
   files: {
-    [`src/main/mule/${name}.xml`]: EMPTY(name),
+    [`src/main/mule/${name}.xml`]: EMPTY(),
     'src/main/resources/config.yaml': 'http:\n  port: "8081"\n',
     'pom.xml': POM(name),
     'mule-artifact.json': '{\n  "minMuleVersion": "4.6.0"\n}\n',

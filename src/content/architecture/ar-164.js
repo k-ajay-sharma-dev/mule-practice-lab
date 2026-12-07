@@ -96,7 +96,7 @@ In-store kiosks ► exp-store-kiosk ─┘
 
 **What the kiosk sees.** 429 with a Retry-After header. The kiosk screen should say "stock check unavailable, please ask a colleague", not spin.
 
-**After the incident.** The kiosk app gets exponential backoff with jitter on retries. An alert fires when any channel\'s rate of 429s rises. Two replicas of the kiosk API keep the stores going through a zone outage.
+**After the incident.** The kiosk app gets exponential backoff with jitter on retries. An alert fires when any channel's rate of 429s rises. Two replicas of the kiosk API keep the stores going through a zone outage.
 
 **Sizing.** The website API needs 0.2 vCore for 80 a second. The shared Process and System APIs get half a vCore each, enough for both channels at their limits with room to spare.
 `,

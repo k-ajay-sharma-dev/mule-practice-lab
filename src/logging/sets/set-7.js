@@ -243,7 +243,7 @@ export const SET_7 = [
       labelled('status', 'status=$(attributes.statusCode)'),
       labelled('retryAfter', 'retryAfter=$(vars.retryAfter)'),
       corr,
-      { not: /attributes\.headers(?![.\["'\w])/, say: 'Do not log every header. They carry the API key.' },
+      { not: /attributes\.headers(?![.["'\w])/, say: 'Do not log every header. They carry the API key.' },
       noPayload,
       noSecrets,
       noVague,

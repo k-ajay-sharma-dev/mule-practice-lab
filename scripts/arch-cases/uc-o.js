@@ -1,5 +1,5 @@
 // Wrong and other correct diagrams for use cases batch O (uc-211 to uc-220): the focus topics, second set. See scripts/check-arch-strict.js for the helpers.
-export default async ({ failsOn, passes, cut, draw, swap, unbox, rename, set }) => {
+export default async ({ failsOn, passes, cut, draw, unbox, rename, set }) => {
   // UC-211
   // A queue that is not persistent: the broker restart loses the waiting ACKs.
   await failsOn('uc-211', 'Run: The broker restarts with ACKs waiting', (d) => set(d, 'q', { persistent: 'no' }))

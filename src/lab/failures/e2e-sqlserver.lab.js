@@ -113,7 +113,6 @@ const project = (s) => s.studio.find((p) => p.assetId === ASSET)
 const apiOf = (s, env = 'Sandbox') => s.apis.find((x) => x.assetId === ASSET && x.env === env)
 const num = (v) => (String(v ?? '').trim() === '' ? NaN : Number(v))
 const modelOf = (x) => (x?.status === 'Running' && x.xml ? parseMule(x.xml) : null)
-const model = (s) => modelOf(a(s))
 
 // SELECT and INSERT on the one table, no role, nothing more
 const leastOk = (s) => {

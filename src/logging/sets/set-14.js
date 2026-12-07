@@ -1,7 +1,7 @@
 // Logging Lab exercises, set 14. See ../exercises.js for the format.
 // Theme: FTP transfers and SQL Server loads in a retail data hub. Transfers, modes, retries, fixed width exports,
 // connection pools, bulk loads, deadlocks, delta extracts and plan merges.
-import { corr, errorFacts, labelled, noPayload, noSecrets, noVague, says } from '../rules.js'
+import { corr, errorFacts, labelled, noPayload, noVague, says } from '../rules.js'
 
 const next = (example) => ({
   must: /next\s*=/i,

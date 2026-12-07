@@ -1,5 +1,5 @@
 // The guided lab db-bulk-insert. See platform-labs.js for the shape of a lab.
-import { advance, at, HOUR, mark, newApp, newPlatform, runNow } from '../platform.js'
+import { at, HOUR, mark, newApp, newPlatform, runNow } from '../platform.js'
 import { app, ask, change, sawLogs, until } from '../platform-kit.js'
 import { FLOW, ROWS, settingsOf } from './db-bulk-insert.pkg.js'
 
