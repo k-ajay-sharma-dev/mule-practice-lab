@@ -719,7 +719,7 @@ const RAW = {
       { label: 'An incident is created with a correlation_id', has: 'correlation_id\\s*:' },
       { label: 'The flow looks up an open incident by the key before it writes', has: 'sysparm_query[^<]*correlation_id=' },
       { label: 'An incident that exists is updated with PATCH or PUT', has: 'method="(PATCH|PUT)"' },
-      { label: 'A new incident is still created with POST when none is open', has: 'method="POST"[^>]*/api/now/table/incident' },
+      { label: 'A new incident is still created with POST when none is open', has: '<http:request(?=[^>]*method="POST")[^>]*/api/now/table/incident' },
     ],
   },
 

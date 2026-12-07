@@ -368,7 +368,7 @@ export const FIX = {
     }),
     checks: [
       { label: 'The application is release 1.4.2', has: '<version>1\\.4\\.2</version>', in: 'pom.xml' },
-      { label: 'The mapping reads one line or many', has: 'flatten\\(\\[payload\\.lines\\.line\\]\\)' },
+      { label: 'The mapping reads one line or many', has: 'flatten\\([^)]*payload\\.lines\\.\\*?line|payload\\.lines\\.line\\s+(is\\s+Array|match)' },
       { label: 'The mapping does not treat the lines as one object', not: 'line: payload\\.lines\\.line' },
       { label: 'The API version stays v1', has: 'version: "?v1"?', not: 'v2', in: 'config.yaml' },
       { label: 'The query still reads the lines of the order by its id', has: 'WHERE l\\.order_id = :id' },
@@ -419,7 +419,7 @@ export const FIX = {
     checks: [
       { label: 'The Inventory URL is the v2 application', has: 'url: http://inventory-sapi-v2\\.', in: 'config.yaml' },
       { label: 'The address is still read from a property', has: 'url="\\$\\{inventory\\.url\\}"', in: 'global.xml' },
-      { label: 'The mapping adds up the stock of the warehouses', has: 'sum\\(payload\\.warehouses map \\$\\.available\\)' },
+      { label: 'The mapping adds up the stock of the warehouses', has: 'sum\\([^;}]{0,40}warehouses[^;}]{0,60}available|warehouses[^;}]{0,60}sumBy' },
       { label: 'The mapping no longer reads the field of v1', not: 'available: payload\\.available' },
       { label: 'The application is release 1.1.0', has: '<version>1\\.1\\.0</version>', in: 'pom.xml' },
       { label: 'The artifact stays order-fulfilment-papi', has: '<artifactId>order-fulfilment-papi</artifactId>', in: 'pom.xml' },

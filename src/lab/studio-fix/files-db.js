@@ -689,7 +689,7 @@ const RAW = {
     xml: DEADLOCK_BROKEN,
     fixed: DEADLOCK_FIXED,
     checks: [
-      { label: 'The reservation flow updates dbo.orders before dbo.stock', has: 'flow name="reservation-flow"(?:(?!</flow>).)*UPDATE dbo\\.orders(?:(?!</flow>).)*UPDATE dbo\\.stock' },
+      { label: 'The reservation flow updates dbo.orders before dbo.stock', has: '<flow name="reservation-flow"(?:(?!</flow>).)*UPDATE dbo\\.orders(?:(?!</flow>).)*UPDATE dbo\\.stock' },
       { label: 'The provider is not called inside the transaction', not: '<try[^>]*ALWAYS_BEGIN[^>]*>(?:(?!</try>).)*<http:request' },
       { label: 'A deadlock victim is tried again a few times', has: '<until-successful[^>]*maxRetries="[1-5]"' },
       { label: 'Only error 1205 is tried again', has: '1205' },

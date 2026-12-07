@@ -445,7 +445,7 @@ const RAW = {
     checks: [
       { label: 'The broker URL sets a queue prefetch of 1 to 10', has: 'jms\\.prefetchPolicy\\.queuePrefetch=([1-9]|10)(?!\\d)' },
       { label: 'The listener uses 2 or more consumers', has: '<jms:listener[^>]*numberOfConsumers="([2-9]|\\d\\d)"' },
-      { label: 'An update is applied only when its file date is newer', has: '(<when[^>]*fileDate|<idempotent-message-validator[^>]*fileDate)' },
+      { label: 'An update is applied only when its fileDate is newer than the stored one', has: '(<when[^>]*fileDate|<idempotent-message-validator[^>]*fileDate)' },
       { label: 'The flow still listens on STOCK.UPDATES', has: '<jms:listener[^>]*destination="STOCK\\.UPDATES"' },
     ],
   },
@@ -509,8 +509,8 @@ const RAW = {
     xml: PII_BROKEN,
     fixed: PII_FIXED,
     checks: [
-      { label: 'The customer id is mapped by name', has: 'id:\\s*payload\\.customer\\.id' },
-      { label: 'The customer name is mapped by name', has: 'name:\\s*payload\\.customer\\.name' },
+      { label: 'The customer id is mapped by name', has: 'id:\\s*(payload\\.customer|c|customer)\\.id' },
+      { label: 'The customer name is mapped by name', has: 'name:\\s*(payload\\.customer|c|customer)\\.name' },
       { label: 'The stock is mapped by name', has: 'stock:\\s*payload\\.stock' },
       { label: 'No field is removed from the whole answer by name', not: '\\b(payload|c|customer)\\s+-\\s+"|update\\s*\\{' },
       { label: 'The flow still calls the Process API', has: '<http:request[^>]*config-ref="Process_API_Config"' },
