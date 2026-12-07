@@ -16,11 +16,11 @@ export default {
   tags: ['myproject', 'azure-file-share', 'smb', 'master-data', 'watermark', 'object-store', 'temp-file', 'planning'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'The export runs every night at 22:00', rule: { type: 'source', component: 'scheduler', where: { strategy: 'cron', expression: '0 0 22' } } },
-    { label: 'The last watermark is read before the items are selected', rule: { type: 'before', first: 'os-retrieve', then: 'db-select', thenWhere: { sql: 'items' } } },
-    { label: 'Only items changed since the watermark are selected', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['updated_at', ':'] } } } },
-    { label: 'The file is written under a .tmp name and renamed after the write', rule: { type: 'before', first: 'file-write', firstWhere: { path: '.tmp' }, then: 'file-rename' } },
-    { label: 'The watermark moves only after the rename', rule: { type: 'before', first: 'file-rename', then: 'os-store', outside: true } },
+    { label: 'A Scheduler has strategy cron for 22:00 (Cron expression contains 0 0 22)', rule: { type: 'source', component: 'scheduler', where: { strategy: 'cron', expression: '0 0 22' } } },
+    { label: 'An Object Store: Retrieve comes before the Database Select on items', rule: { type: 'before', first: 'os-retrieve', then: 'db-select', thenWhere: { sql: 'items' } } },
+    { label: 'The Database Select SQL filters updated_at with a parameter (:name)', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['updated_at', ':'] } } } },
+    { label: 'A File Write with a .tmp Path comes before a File Rename', rule: { type: 'before', first: 'file-write', firstWhere: { path: '.tmp' }, then: 'file-rename' } },
+    { label: 'An Object Store: Store comes after the File Rename', rule: { type: 'before', first: 'file-rename', then: 'os-store', outside: true } },
   ],
   simulation: {
     systems: { db: { tables: { items: { key: 'item_id', rows } } }, objectStore: marks },

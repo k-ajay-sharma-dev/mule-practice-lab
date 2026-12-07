@@ -16,14 +16,14 @@ export default {
   tags: ['myproject', 'concurrency', 'database', 'conditional-update', 'transactions', '409', 'ticketing'],
   estMinutes: 40,
   flowChecks: [
-    { label: 'The API is a POST on /events/{eventId}/reservations', rule: { type: 'source', component: 'http-listener', where: { path: '/events/{eventId}/reservations', allowedMethods: 'POST' } } },
+    { label: 'An HTTP Listener has Path /events/{eventId}/reservations and Allowed methods POST', rule: { type: 'source', component: 'http-listener', where: { path: '/events/{eventId}/reservations', allowedMethods: 'POST' } } },
     {
-      label: 'One Update takes the seats only while enough are left',
+      label: 'A Database Update on events does seats_left - ... only WHERE seats_left >= ...',
       rule: { type: 'exists', component: 'db-update', where: { sql: { all: ['events', 'seats_left -', 'seats_left >='] } } },
     },
-    { label: 'No Select of the count comes before that Update', rule: { type: 'before', first: 'db-update', then: 'db-select', every: true } },
+    { label: 'Every Database Select comes after the Database Update', rule: { type: 'before', first: 'db-update', then: 'db-select', every: true } },
     {
-      label: 'Taking the seats and saving the reservation sit in one transaction',
+      label: 'A Try with ALWAYS_BEGIN holds the Database Update and the Database Insert into reservations',
       rule: {
         type: 'all',
         rules: [
@@ -32,7 +32,7 @@ export default {
         ],
       },
     },
-    { label: 'A Choice route answers 409 when too few seats are left', rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '409' } } },
+    { label: 'Inside a Choice, a Set Variable sets httpStatus to 409', rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '409' } } },
   ],
   simulation: {
     systems: { db: { tables } },

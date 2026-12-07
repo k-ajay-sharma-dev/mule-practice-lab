@@ -13,11 +13,11 @@ export default {
   tags: ['myproject', 'azure-file-share', 'smb', 'control-file', 'record-count', 'sftp', 'inventory', 'planning'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'The flow starts from .ctl control files in /mnt/scm-share/onhand/in', rule: { type: 'source', component: 'file-listener', where: { directory: dir, matcher: '.ctl' } } },
-    { label: 'The data file named by the control file is read', rule: { type: 'exists', component: 'file-read', where: { outputMimeType: 'csv' } } },
-    { label: 'The row count is compared with the control file before anything is sent', rule: { type: 'before', first: 'file-read', then: 'choice' } },
-    { label: 'Only a complete file is written to the platform\'s /inbound/onhand folder', rule: { type: 'inside', component: 'sftp-write', within: 'choice', where: { path: '/inbound/onhand/' } } },
-    { label: 'A short file and its control file go to the error folder', rule: { type: 'inside', component: 'file-move', within: 'choice', inSlot: 'otherwise', where: { targetPath: 'error' }, min: 2 } },
+    { label: 'A File On New or Updated File has Directory /mnt/scm-share/onhand/in and File name pattern with .ctl', rule: { type: 'source', component: 'file-listener', where: { directory: dir, matcher: '.ctl' } } },
+    { label: 'A File Read has Output MIME type application/csv', rule: { type: 'exists', component: 'file-read', where: { outputMimeType: 'csv' } } },
+    { label: 'A Choice (row count check) comes after the File Read', rule: { type: 'before', first: 'file-read', then: 'choice' } },
+    { label: 'Inside the Choice, an SFTP Write has a Path in /inbound/onhand/', rule: { type: 'inside', component: 'sftp-write', within: 'choice', where: { path: '/inbound/onhand/' } } },
+    { label: 'The Choice default branch has two File Moves to the error folder (data file and control file)', rule: { type: 'inside', component: 'file-move', within: 'choice', inSlot: 'otherwise', where: { targetPath: 'error' }, min: 2 } },
   ],
   simulation: {
     systems: { files: { [data]: csv, [ctl]: '3' } },

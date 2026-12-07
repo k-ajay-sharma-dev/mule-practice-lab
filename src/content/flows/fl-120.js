@@ -8,25 +8,25 @@ export default {
   tags: ['async', 'fire-and-forget', 'vm', 'until-successful', 'error-handling', 'banking', 'performance'],
   estMinutes: 35,
   flowChecks: [
-    { label: 'An HTTP Listener receives the payment', rule: { type: 'source', component: 'http-listener', where: { allowedMethods: 'POST' } } },
+    { label: 'An HTTP Listener has Allowed methods POST', rule: { type: 'source', component: 'http-listener', where: { allowedMethods: 'POST' } } },
     {
-      label: 'The fraud signal call is inside an Async scope',
+      label: 'Inside an Async scope, an HTTP Request has a Path containing fraud',
       rule: { type: 'inside', component: 'http-request', within: 'async', where: { path: 'fraud' } },
     },
     {
-      label: 'The Async scope starts after the payment is authorised',
+      label: 'The HTTP Request that authorises the payment (Path containing authori) comes before the Async scope',
       rule: { type: 'before', first: 'http-request', firstWhere: { path: 'authori' }, then: 'async' },
     },
     {
-      label: 'The Async scope has a max concurrency of 30 to 64: room for the peak at the timeout, but still a firm cap',
+      label: 'The Async scope has Max concurrency 30 to 64',
       rule: { type: 'exists', component: 'async', where: { maxConcurrency: { gte: 30, lte: 64 } } },
     },
     {
-      label: 'The fraud call inside the Async scope times out within 3 seconds',
+      label: 'The fraud HTTP Request in the Async scope has a Response timeout of 3000 ms or less',
       rule: { type: 'inside', component: 'http-request', within: 'async', where: { path: 'fraud', responseTimeout: { gte: 1, lte: 3000 } } },
     },
     {
-      label: 'A failed signal is caught inside the Async scope and put on a VM queue',
+      label: 'Inside the Async scope, an On Error Continue holds a VM Publish',
       rule: {
         type: 'all',
         rules: [
@@ -37,11 +37,11 @@ export default {
       },
     },
     {
-      label: 'A second flow reads the same VM queue',
+      label: 'A VM Listener has the same Queue name as the VM Publish',
       rule: { type: 'linked', from: { component: 'vm-publish', key: 'queueName' }, to: { component: 'vm-listener', key: 'queueName' } },
     },
     {
-      label: 'The retry flow repeats the fraud call in Until Successful, at least 5 seconds apart',
+      label: 'The fraud call is repeated inside Until Successful with Millis between retries 5000 or more',
       rule: {
         type: 'all',
         rules: [
@@ -51,11 +51,11 @@ export default {
       },
     },
     {
-      label: 'Signals that still fail after the retries are parked in a database table',
+      label: 'An On Error Continue for MULE:RETRY_EXHAUSTED holds a Database Insert',
       rule: { type: 'inside', component: 'db-insert', within: 'on-error-continue', withinWhere: { type: 'RETRY_EXHAUSTED' } },
     },
     {
-      label: 'The payment response is built on the main path after the Async scope',
+      label: 'A Transform Message comes after the Async scope, on the main path',
       rule: { type: 'before', first: 'async', then: 'transform', outside: true },
     },
   ],

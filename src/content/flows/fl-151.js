@@ -12,15 +12,15 @@ export default {
   estMinutes: 15,
   flowChecks: [
     {
-      label: 'Readings are read from meter-readings with MANUAL acknowledgement',
+      label: 'An Anypoint MQ Subscriber has Queue meter-readings and Acknowledgement MANUAL',
       rule: { type: 'source', component: 'mq-subscriber', where: { destination: 'meter-readings', acknowledgementMode: 'MANUAL' } },
     },
     {
-      label: 'The ack token is kept in a variable before the insert replaces the attributes',
+      label: 'A Set Variable keeping attributes.ackToken comes before the Database Insert',
       rule: { type: 'before', first: 'set-variable', firstWhere: { value: 'ackToken' }, then: 'db-insert' },
     },
     {
-      label: 'The message is acknowledged after the insert, with the saved token',
+      label: 'An Anypoint MQ Ack after the Database Insert has an Ack token from vars',
       rule: {
         type: 'all',
         rules: [
@@ -30,7 +30,7 @@ export default {
       },
     },
     {
-      label: 'When the insert fails, Nack sends the reading back to the queue',
+      label: 'An error handler has an Anypoint MQ Nack with an Ack token from vars',
       rule: { type: 'inside', component: 'mq-nack', within: ['on-error-continue', 'on-error-propagate'], where: { ackToken: 'vars' } },
     },
   ],

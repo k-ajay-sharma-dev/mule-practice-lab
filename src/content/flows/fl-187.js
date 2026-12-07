@@ -11,10 +11,10 @@ export default {
   tags: ['myproject', 'sftp', 'master-data', 'scheduler', 'sql-server', 'csv', 'planning'],
   estMinutes: 15,
   flowChecks: [
-    { label: 'The export runs every night at 23:15', rule: { type: 'source', component: 'scheduler', where: { strategy: 'cron', expression: '0 15 23' } } },
-    { label: 'Open and planned stores are selected from stores', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['stores', 'OPEN', 'PLANNED'] } } } },
-    { label: 'The rows become CSV with DataWeave', rule: { type: 'exists', component: 'transform', where: { script: 'application/csv' } } },
-    { label: 'The file is written to /inbound/locations on the platform\'s SFTP server', rule: { type: 'before', first: 'transform', then: 'sftp-write', thenWhere: { path: '/inbound/locations/' } } },
+    { label: 'A Scheduler has strategy cron for 23:15 (Cron expression contains 0 15 23)', rule: { type: 'source', component: 'scheduler', where: { strategy: 'cron', expression: '0 15 23' } } },
+    { label: 'A Database Select on stores filters for OPEN and PLANNED', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['stores', 'OPEN', 'PLANNED'] } } } },
+    { label: 'A Transform Message has output application/csv', rule: { type: 'exists', component: 'transform', where: { script: 'application/csv' } } },
+    { label: 'After the Transform Message, an SFTP Write has a Path in /inbound/locations/', rule: { type: 'before', first: 'transform', then: 'sftp-write', thenWhere: { path: '/inbound/locations/' } } },
   ],
   simulation: {
     systems: { db: { tables: { stores: { key: 'store_id', rows: stores } } } },

@@ -42,14 +42,14 @@ export default {
   flowChecks: [
     { label: 'A Scheduler starts the nightly sync', rule: { type: 'source', component: 'scheduler' } },
     {
-      label: 'The active stores are counted before anything is written',
+      label: 'A Database Select that COUNTs active stores comes before the For Each',
       rule: { type: 'before', first: 'db-select', firstWhere: { sql: { all: ['count', 'stores', 'active'] } }, then: 'foreach' },
     },
-    { label: 'A short export raises an error on its own Choice route', rule: { type: 'inside', component: 'raise-error', within: 'choice' } },
-    { label: 'The stores are written only when the export passes that check', rule: { type: 'inside', component: 'foreach', within: 'choice' } },
-    { label: 'Each store is upserted inside the For Each', rule: { type: 'inside', component: 'db-insert', within: 'foreach', where: { sql: { all: ['on conflict', 'do update'] } } } },
+    { label: 'Inside a Choice, a Raise Error stops a short export', rule: { type: 'inside', component: 'raise-error', within: 'choice' } },
+    { label: 'The For Each is inside the Choice', rule: { type: 'inside', component: 'foreach', within: 'choice' } },
+    { label: 'Inside the For Each, the Database Insert uses ON CONFLICT ... DO UPDATE', rule: { type: 'inside', component: 'db-insert', within: 'foreach', where: { sql: { all: ['on conflict', 'do update'] } } } },
     {
-      label: 'Stores missing from the export are marked inactive after the loop, never deleted',
+      label: 'After the For Each, a Database Update sets active = 0 using last_seen; there is no Database Delete',
       rule: {
         type: 'all',
         rules: [

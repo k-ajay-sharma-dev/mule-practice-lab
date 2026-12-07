@@ -29,21 +29,21 @@ export default {
   flowChecks: [
     { label: 'A Scheduler starts the reminder run', rule: { type: 'source', component: 'scheduler' } },
     {
-      label: 'Only appointments that still need a reminder are read',
+      label: 'The Database Select SQL reads appointments filtered on reminder_status = pending',
       rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['appointments', 'reminder_status', 'pending'] } } },
     },
-    { label: 'Each appointment is texted inside a For Each', rule: { type: 'inside', component: 'http-request', within: 'foreach', where: { method: 'POST' } } },
+    { label: 'Inside a For Each, an HTTP Request with Method POST sends the text', rule: { type: 'inside', component: 'http-request', within: 'foreach', where: { method: 'POST' } } },
     {
-      label: 'Each text is wrapped in a Try inside the For Each, so one failure does not end the loop',
+      label: 'Inside the For Each, the HTTP Request is wrapped in a Try',
       rule: { type: 'all', rules: [{ type: 'inside', component: 'http-request', within: 'try' }, { type: 'inside', component: 'try', within: 'foreach' }] },
     },
-    { label: 'The Try handles its errors with On Error Continue', rule: { type: 'handler', component: 'on-error-continue', within: 'try' } },
+    { label: 'The Try has an On Error Continue', rule: { type: 'handler', component: 'on-error-continue', within: 'try' } },
     {
-      label: 'An appointment is marked SENT only after its text was accepted',
+      label: 'A Database Update whose SQL sets \'SENT\' comes after the HTTP Request, not in an error handler',
       rule: { type: 'before', first: 'http-request', then: 'db-update', thenWhere: { sql: "'SENT'" }, outside: true },
     },
     {
-      label: 'A number the provider rejects is marked BAD_NUMBER, so it is not texted every hour',
+      label: 'An On Error Continue for HTTP:BAD_REQUEST has a Database Update that sets BAD_NUMBER',
       rule: { type: 'inside', component: 'db-update', within: 'on-error-continue', withinWhere: { type: 'BAD_REQUEST' }, where: { sql: 'BAD_NUMBER' } },
     },
   ],

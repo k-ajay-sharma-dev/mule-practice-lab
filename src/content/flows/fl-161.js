@@ -19,23 +19,23 @@ export default {
   tags: ['myproject', 'queues', 'jms', 'oracle', 'bulk-insert', 'transactions', 'job-log', 'async', 'gs1'],
   estMinutes: 55,
   flowChecks: [
-    { label: 'ReceivingAdvice documents are read from PDH.RECADV.WORK', rule: { type: 'source', component: 'jms-listener', where: { destination: 'PDH.RECADV.WORK' } } },
+    { label: 'A JMS On New Message has Destination PDH.RECADV.WORK', rule: { type: 'source', component: 'jms-listener', where: { destination: 'PDH.RECADV.WORK' } } },
     {
-      label: 'The job is logged as STARTED before anything is loaded',
+      label: 'A Database Insert into pdh_job_log with STARTED comes before the Database Bulk Insert',
       rule: { type: 'before', first: 'db-insert', firstWhere: { sql: { all: ['pdh_job_log', 'STARTED'] } }, then: 'db-bulk-insert' },
     },
-    { label: 'Bad lines are bulk inserted into pdh_rejects', rule: { type: 'exists', component: 'db-bulk-insert', where: { sql: 'pdh_rejects' } } },
+    { label: 'A Database Bulk Insert writes to pdh_rejects', rule: { type: 'exists', component: 'db-bulk-insert', where: { sql: 'pdh_rejects' } } },
     {
-      label: 'Good lines are bulk loaded into stg_receiving_advice inside a transaction',
+      label: 'A Try with ALWAYS_BEGIN holds a Database Bulk Insert into stg_receiving_advice',
       rule: { type: 'inside', component: 'db-bulk-insert', within: 'try', withinWhere: { transactionalAction: 'ALWAYS_BEGIN' }, where: { sql: 'stg_receiving_advice' } },
     },
     {
-      label: 'The final ACK goes out after the job is marked COMPLETE',
+      label: 'A Database Update to COMPLETE comes before the JMS Publish to PDH.ACK',
       rule: { type: 'before', first: 'db-update', firstWhere: { sql: 'COMPLETE' }, then: 'jms-publish', thenWhere: { destination: 'PDH.ACK' }, outside: true },
     },
-    { label: 'The notification email is sent in an Async scope', rule: { type: 'inside', component: 'email-send', within: 'async' } },
+    { label: 'The Email Send is inside an Async scope', rule: { type: 'inside', component: 'email-send', within: 'async' } },
     {
-      label: 'A failed load marks the job FAILED and parks the document on PDH.INBOUND.FAILED',
+      label: 'An error handler does a Database Update to FAILED and a JMS Publish to PDH.INBOUND.FAILED',
       rule: {
         type: 'all',
         rules: [

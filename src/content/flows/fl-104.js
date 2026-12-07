@@ -9,14 +9,14 @@ export default {
   estMinutes: 10,
   flowChecks: [
     {
-      label: 'An HTTP Listener receives GET /exchange-rates/eur',
+      label: 'An HTTP Listener has Path /exchange-rates/eur and Allowed methods GET',
       rule: { type: 'source', component: 'http-listener', where: { path: '/exchange-rates/eur', allowedMethods: 'GET' } },
     },
-    { label: 'An HTTP Request calls GET /v1/rates/EUR', rule: { type: 'exists', component: 'http-request', where: { method: 'GET', path: '/v1/rates/EUR' } } },
-    { label: 'The incoming call is logged before the provider is called', rule: { type: 'before', first: 'logger', then: 'http-request' } },
-    { label: 'The provider answer is reshaped after the call', rule: { type: 'before', first: 'http-request', then: 'transform' } },
+    { label: 'An HTTP Request has Method GET and Path /v1/rates/EUR', rule: { type: 'exists', component: 'http-request', where: { method: 'GET', path: '/v1/rates/EUR' } } },
+    { label: 'A Logger comes before the HTTP Request', rule: { type: 'before', first: 'logger', then: 'http-request' } },
+    { label: 'A Transform Message comes after the HTTP Request', rule: { type: 'before', first: 'http-request', then: 'transform' } },
     {
-      label: 'The response has currency, usdRate from the provider rate, and asOf',
+      label: 'The Transform Message script outputs currency, usdRate (from payload.rate) and asOf',
       rule: {
         type: 'all',
         rules: [

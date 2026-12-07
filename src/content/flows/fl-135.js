@@ -12,11 +12,11 @@ export default {
   estMinutes: 45,
   flowChecks: [
     {
-      label: 'A subscriber reads vehicle-status with manual acknowledgement',
+      label: 'An Anypoint MQ Subscriber has Queue vehicle-status and Acknowledgement MANUAL',
       rule: { type: 'source', component: 'mq-subscriber', where: { destination: 'vehicle-status', acknowledgementMode: 'MANUAL' } },
     },
     {
-      label: 'The update changes a row only when the event is newer than what is stored',
+      label: 'A Database Update on vehicle_status has the condition event_seq < ... (or ... > event_seq)',
       rule: {
         type: 'any',
         rules: [
@@ -26,11 +26,11 @@ export default {
       },
     },
     {
-      label: 'A van with no row yet is inserted, inside a Choice that runs when the update changed nothing',
+      label: 'Inside a Choice, a Database Insert adds the van to vehicle_status',
       rule: { type: 'inside', component: 'db-insert', within: 'choice', where: { sql: 'vehicle_status' } },
     },
     {
-      label: 'The insert sits in a Try whose On Error Continue treats a duplicate as a stale event',
+      label: 'That Database Insert is in a Try with an On Error Continue for DB:QUERY_EXECUTION',
       rule: {
         type: 'all',
         rules: [
@@ -40,15 +40,15 @@ export default {
       },
     },
     {
-      label: 'On a duplicate, the same conditional update runs once more, so a newer event that lost the insert race still wins',
+      label: 'Inside that handler, a Database Update of vehicle_status with event_seq runs again',
       rule: { type: 'inside', component: 'db-update', within: 'on-error-continue', withinWhere: { type: 'QUERY_EXECUTION' }, where: { sql: { all: ['vehicle_status', 'event_seq'] } } },
     },
     {
-      label: 'Each message is acknowledged on the main path, after the database work',
+      label: 'An Anypoint MQ Ack comes after the Database Update, on the main path',
       rule: { type: 'before', first: 'db-update', then: 'mq-ack', outside: true },
     },
     {
-      label: 'A database outage sends the message back with a Nack',
+      label: 'An error handler for DB:CONNECTIVITY has an Anypoint MQ Nack',
       rule: { type: 'inside', component: 'mq-nack', within: ['on-error-propagate', 'on-error-continue'], withinWhere: { type: 'CONNECTIVITY' } },
     },
   ],

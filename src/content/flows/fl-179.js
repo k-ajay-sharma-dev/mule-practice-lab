@@ -15,11 +15,11 @@ export default {
   tags: ['myproject', 'azure-file-share', 'smb', 'polling', 'partial-files', 'zero-byte', 'healthcare'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'A Scheduler lists the results folder and handles the files one by one', rule: { type: 'before', first: 'file-list', firstWhere: { directoryPath: dir }, then: 'foreach' } },
-    { label: 'Empty files are moved to the empty folder', rule: { type: 'inside', component: 'file-move', within: 'choice', where: { targetPath: 'empty' } } },
-    { label: 'A file changed in the last two minutes is skipped by its timestamp', rule: { type: 'routes', component: 'choice', routeWhere: { expression: 'timestamp' } } },
-    { label: 'A finished file is posted and then moved to processed', rule: { type: 'before', first: 'http-request', then: 'file-move', thenWhere: { targetPath: 'processed' }, outside: true } },
-    { label: 'A file the LIMS rejects goes to the error folder, and the loop goes on', rule: { type: 'inside', component: 'file-move', within: 'on-error-continue', where: { targetPath: 'error' } } },
+    { label: 'A File List on /mnt/labshare/results/in comes before the For Each', rule: { type: 'before', first: 'file-list', firstWhere: { directoryPath: dir }, then: 'foreach' } },
+    { label: 'Inside a Choice, a File Move goes to the empty folder', rule: { type: 'inside', component: 'file-move', within: 'choice', where: { targetPath: 'empty' } } },
+    { label: 'A Choice route Condition tests the file timestamp', rule: { type: 'routes', component: 'choice', routeWhere: { expression: 'timestamp' } } },
+    { label: 'After the HTTP Request, a File Move goes to the processed folder', rule: { type: 'before', first: 'http-request', then: 'file-move', thenWhere: { targetPath: 'processed' }, outside: true } },
+    { label: 'Inside an On Error Continue, a File Move goes to the error folder', rule: { type: 'inside', component: 'file-move', within: 'on-error-continue', where: { targetPath: 'error' } } },
   ],
   simulation: {
     systems: {

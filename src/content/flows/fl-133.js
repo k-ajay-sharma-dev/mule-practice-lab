@@ -13,23 +13,23 @@ export default {
   estMinutes: 25,
   flowChecks: [
     {
-      label: 'The API is a GET on /delivery-dates/{postcode}',
+      label: 'An HTTP Listener has Path /delivery-dates/{postcode} and Allowed methods GET',
       rule: { type: 'source', component: 'http-listener', where: { path: '/delivery-dates/{postcode}', allowedMethods: 'GET' } },
     },
     {
-      label: 'The carrier call gives up after at most 3 seconds',
+      label: 'The HTTP Request (Path containing slots) has a Response timeout of 500 to 3000 ms',
       rule: { type: 'exists', component: 'http-request', where: { path: 'slots', responseTimeout: { gte: 500, lte: 3000 } } },
     },
     {
-      label: 'A carrier timeout answers 504',
+      label: 'The error handler for HTTP:TIMEOUT sets httpStatus to 504',
       rule: { type: 'inside', component: 'set-variable', within: ['on-error-propagate', 'on-error-continue'], withinWhere: { type: 'TIMEOUT' }, where: { variableName: 'httpStatus', value: '504' } },
     },
     {
-      label: 'A carrier that cannot be reached answers 502',
+      label: 'The error handler for HTTP:CONNECTIVITY sets httpStatus to 502',
       rule: { type: 'inside', component: 'set-variable', within: ['on-error-propagate', 'on-error-continue'], withinWhere: { type: 'CONNECTIVITY' }, where: { variableName: 'httpStatus', value: '502' } },
     },
     {
-      label: 'A postcode the carrier does not serve answers 404, not 502',
+      label: 'The error handler for HTTP:NOT_FOUND sets httpStatus to 404',
       rule: { type: 'inside', component: 'set-variable', within: ['on-error-propagate', 'on-error-continue'], withinWhere: { type: 'NOT_FOUND' }, where: { variableName: 'httpStatus', value: '404' } },
     },
   ],

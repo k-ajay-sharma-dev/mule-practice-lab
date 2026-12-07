@@ -13,13 +13,13 @@ export default {
   tags: ['myproject', 'queues', 'jms', 'idempotency', 'redelivery', 'database', 'utilities'],
   estMinutes: 25,
   flowChecks: [
-    { label: 'Payments are read from PAYMENTS.RECEIVED', rule: { type: 'source', component: 'jms-listener', where: { destination: 'PAYMENTS.RECEIVED' } } },
+    { label: 'A JMS On New Message has Destination PAYMENTS.RECEIVED', rule: { type: 'source', component: 'jms-listener', where: { destination: 'PAYMENTS.RECEIVED' } } },
     {
-      label: 'The payment ID is looked up in posted_payments before the billing call',
+      label: 'A Database Select on posted_payments using :paymentId comes before the HTTP Request',
       rule: { type: 'before', first: 'db-select', firstWhere: { sql: { all: ['posted_payments', ':paymentId'] } }, then: 'http-request' },
     },
-    { label: 'The billing call is made only for a payment not seen before', rule: { type: 'inside', component: 'http-request', within: 'choice' } },
-    { label: 'The payment is recorded after billing accepted it', rule: { type: 'before', first: 'http-request', then: 'db-insert', thenWhere: { sql: 'posted_payments' }, outside: true } },
+    { label: 'The HTTP Request is inside a Choice', rule: { type: 'inside', component: 'http-request', within: 'choice' } },
+    { label: 'A Database Insert into posted_payments comes after the HTTP Request', rule: { type: 'before', first: 'http-request', then: 'db-insert', thenWhere: { sql: 'posted_payments' }, outside: true } },
   ],
   simulation: {
     systems: {

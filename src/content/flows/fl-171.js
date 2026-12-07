@@ -19,14 +19,14 @@ export default {
   tags: ['myproject', 'azure-blob', 'sas', 'security', 'authorization', 'http', 'database', 'banking'],
   estMinutes: 35,
   flowChecks: [
-    { label: 'The app asks on GET /statements/{statementId}/link', rule: { type: 'source', component: 'http-listener', where: { path: '/statements/{statementId}/link', allowedMethods: 'GET' } } },
+    { label: 'An HTTP Listener has Path /statements/{statementId}/link and Allowed methods GET', rule: { type: 'source', component: 'http-listener', where: { path: '/statements/{statementId}/link', allowedMethods: 'GET' } } },
     {
-      label: 'The statement is looked up for the signed-in customer, not for any customer',
+      label: 'A Database Select on statements filters on customer_id, with authentication.principal in Input parameters',
       rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['statements', 'customer_id'] }, inputParameters: 'authentication.principal' } },
     },
-    { label: 'Another customer\'s statement, or no statement, gets 404', rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '404' } } },
+    { label: 'Inside a Choice, a Set Variable sets httpStatus to 404', rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '404' } } },
     {
-      label: 'The link comes from the token service, and the file itself never passes through Mule',
+      label: 'Inside the Choice, an HTTP Request calls /storage-tokens/v1/read-links; no Azure Download Blob',
       rule: {
         type: 'all',
         rules: [

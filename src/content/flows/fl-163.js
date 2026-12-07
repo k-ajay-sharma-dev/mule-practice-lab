@@ -10,13 +10,13 @@ export default {
   tags: ['myproject', 'azure-blob', 'upload', 'http', 'uuid', 'finance'],
   estMinutes: 15,
   flowChecks: [
-    { label: 'Receipts come in on POST /receipts', rule: { type: 'source', component: 'http-listener', where: { path: '/receipts', allowedMethods: 'POST' } } },
+    { label: 'An HTTP Listener has Path /receipts and Allowed methods POST', rule: { type: 'source', component: 'http-listener', where: { path: '/receipts', allowedMethods: 'POST' } } },
     {
-      label: 'Each receipt is uploaded to expense-receipts as a PDF',
+      label: 'Azure Upload Blob has Container expense-receipts and Content type application/pdf',
       rule: { type: 'exists', component: 'azure-upload-blob', where: { container: 'expense-receipts', contentType: 'application/pdf' } },
     },
     {
-      label: 'The blob name has a part that is new for every upload',
+      label: 'The Blob name uses uuid(), directly or through a Set Variable',
       rule: {
         type: 'any',
         rules: [
@@ -25,7 +25,7 @@ export default {
         ],
       },
     },
-    { label: 'The caller gets 201 with the blob name after the upload', rule: { type: 'before', first: 'azure-upload-blob', then: 'set-variable', thenWhere: { variableName: 'httpStatus', value: '201' }, outside: true } },
+    { label: 'After the upload, a Set Variable sets httpStatus to 201', rule: { type: 'before', first: 'azure-upload-blob', then: 'set-variable', thenWhere: { variableName: 'httpStatus', value: '201' }, outside: true } },
   ],
   simulation: {
     tests: [

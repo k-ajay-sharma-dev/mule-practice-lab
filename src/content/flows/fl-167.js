@@ -11,12 +11,12 @@ export default {
   estMinutes: 25,
   flowChecks: [
     {
-      label: 'Attachments come in on PUT /cases/{caseId}/attachments/{fileName}',
+      label: 'An HTTP Listener has Path /cases/{caseId}/attachments/{fileName} and Allowed methods PUT',
       rule: { type: 'source', component: 'http-listener', where: { path: '/cases/{caseId}/attachments/{fileName}', allowedMethods: 'PUT' } },
     },
-    { label: 'The content type is worked out from the file extension, not fixed', rule: { type: 'exists', component: 'azure-upload-blob', where: { container: 'case-attachments', contentType: 'vars.' } } },
-    { label: 'An extension the service does not store gets 415', rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '415' } } },
-    { label: 'The upload happens only for an allowed type', rule: { type: 'inside', component: 'azure-upload-blob', within: 'choice' } },
+    { label: 'Azure Upload Blob has Container case-attachments and a Content type from a variable (vars.)', rule: { type: 'exists', component: 'azure-upload-blob', where: { container: 'case-attachments', contentType: 'vars.' } } },
+    { label: 'Inside a Choice, a Set Variable sets httpStatus to 415', rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '415' } } },
+    { label: 'Azure Upload Blob is inside the Choice', rule: { type: 'inside', component: 'azure-upload-blob', within: 'choice' } },
   ],
   simulation: {
     tests: [

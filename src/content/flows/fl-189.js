@@ -11,10 +11,10 @@ export default {
   tags: ['myproject', 'sftp', 'sftp-listener', 'zero-byte', 'bulk-insert', 'hospitality'],
   estMinutes: 15,
   flowChecks: [
-    { label: 'Audit files are picked up from /audit/in', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/audit/in' } } },
-    { label: 'The file size is tested before anything is loaded', rule: { type: 'routes', component: 'choice', routeWhere: { expression: 'size' } } },
-    { label: 'An empty file is moved to /audit/empty', rule: { type: 'inside', component: 'sftp-move', within: 'choice', where: { targetPath: '/audit/empty' } } },
-    { label: 'Rows are bulk inserted into night_audit, then the file moves to /audit/done', rule: { type: 'before', first: 'db-bulk-insert', firstWhere: { sql: 'night_audit' }, then: 'sftp-move', thenWhere: { targetPath: '/audit/done' } } },
+    { label: 'An SFTP On New or Updated File has Directory /audit/in', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/audit/in' } } },
+    { label: 'A Choice route Condition tests the file size', rule: { type: 'routes', component: 'choice', routeWhere: { expression: 'size' } } },
+    { label: 'Inside the Choice, an SFTP Move has Target directory /audit/empty', rule: { type: 'inside', component: 'sftp-move', within: 'choice', where: { targetPath: '/audit/empty' } } },
+    { label: 'A Database Bulk Insert into night_audit comes before an SFTP Move to /audit/done', rule: { type: 'before', first: 'db-bulk-insert', firstWhere: { sql: 'night_audit' }, then: 'sftp-move', thenWhere: { targetPath: '/audit/done' } } },
   ],
   simulation: {
     systems: { files: { [file]: csv }, db: { tables: { night_audit: { rows: [] } } } },

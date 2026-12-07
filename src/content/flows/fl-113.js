@@ -9,19 +9,19 @@ export default {
   estMinutes: 10,
   flowChecks: [
     {
-      label: 'The API is a POST on /returns',
+      label: 'An HTTP Listener has Path /returns and Allowed methods POST',
       rule: { type: 'source', component: 'http-listener', where: { path: '/returns', allowedMethods: 'POST' } },
     },
     {
-      label: 'The whole request is saved in vars.returnRequest before the insert replaces the payload',
+      label: 'A Set Variable (Name returnRequest, Value #[payload]) comes before the Database Insert',
       rule: { type: 'before', first: 'set-variable', firstWhere: { variableName: 'returnRequest', value: 'payload]' }, then: 'db-insert' },
     },
     {
-      label: 'The return is inserted into parcel_returns before the Async scope',
+      label: 'A Database Insert into parcel_returns comes before the Async scope',
       rule: { type: 'before', first: 'db-insert', firstWhere: { sql: 'parcel_returns' }, then: 'async' },
     },
     {
-      label: 'The insert stays outside the Async scope, because the reply promises the return is saved',
+      label: 'The Database Insert is not inside the Async scope',
       rule: {
         type: 'all',
         rules: [
@@ -31,11 +31,11 @@ export default {
       },
     },
     {
-      label: 'The email to the customer is sent inside the Async scope',
+      label: 'Inside the Async scope, an Email Send has the customer\'s email in To',
       rule: { type: 'inside', component: 'email-send', within: 'async', where: { toAddresses: 'email' } },
     },
     {
-      label: 'The RECEIVED reply is set on the main path after the return is saved',
+      label: 'After the Database Insert, on the main path, a Set Payload or Transform Message returns RECEIVED',
       rule: {
         type: 'any',
         rules: [
@@ -45,7 +45,7 @@ export default {
       },
     },
     {
-      label: 'The reply is not built inside the Async scope',
+      label: 'There is an Async scope, and the RECEIVED reply is not built inside it',
       rule: {
         type: 'all',
         rules: [

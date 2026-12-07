@@ -11,13 +11,13 @@ export default {
   tags: ['myproject', 'scheduler', 'distributed-lock', 'lease', 'oracle', 'sftp', 'banking', 'on-premises'],
   estMinutes: 45,
   flowChecks: [
-    { label: 'A Scheduler with a cron expression starts the job', rule: { type: 'source', component: 'scheduler', where: { strategy: 'cron', expression: { set: true } } } },
+    { label: 'A Scheduler has Scheduling strategy cron and a Cron expression filled in', rule: { type: 'source', component: 'scheduler', where: { strategy: 'cron', expression: { set: true } } } },
     {
-      label: 'The lease is taken with one conditional UPDATE on job_lock that only matches an expired lease',
+      label: 'A Database Update SQL takes the lease: UPDATE job_lock SET owner ... WHERE lease_until < ...',
       rule: { type: 'exists', component: 'db-update', where: { sql: { all: ['update job_lock', 'set owner', 'lease_until <'] } } },
     },
     {
-      label: 'The lease times come from the database clock, not from each server',
+      label: 'That SQL uses the database clock (current_timestamp, systimestamp or sysdate) and INTERVAL',
       rule: {
         type: 'exists',
         component: 'db-update',
@@ -25,12 +25,12 @@ export default {
       },
     },
     {
-      label: 'The same UPDATE skips a day that is already done',
+      label: 'That same SQL also checks last_completed_date < ...',
       rule: { type: 'exists', component: 'db-update', where: { sql: { all: ['lease_until <', 'last_completed_date <'] } } },
     },
-    { label: 'A Choice reads affectedRows from the lease UPDATE', rule: { type: 'routes', component: 'choice', routeWhere: { expression: 'affectedRows' } } },
+    { label: 'A Choice route Condition reads affectedRows', rule: { type: 'routes', component: 'choice', routeWhere: { expression: 'affectedRows' } } },
     {
-      label: 'The lease is taken before the export, and the file is only written inside the Choice',
+      label: 'The lease Database Update comes before the Database Select, and the SFTP Write is inside the Choice',
       rule: {
         type: 'all',
         rules: [
@@ -40,11 +40,11 @@ export default {
       },
     },
     {
-      label: 'The day is marked done only after the file is written, on the main path',
+      label: 'After the SFTP Write, a Database Update sets last_completed_date = ... WHERE owner = ...',
       rule: { type: 'before', first: 'sftp-write', then: 'db-update', thenWhere: { sql: { all: ['last_completed_date =', 'owner ='] } }, outside: true },
     },
     {
-      label: 'On a failure the lease is given back at once, only by its owner, and the day is not marked done',
+      label: 'An error handler Database Update releases job_lock (lease_until, WHERE owner = :...) without setting last_completed_date',
       rule: {
         type: 'all',
         rules: [

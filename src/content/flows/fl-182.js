@@ -16,11 +16,11 @@ export default {
   tags: ['myproject', 'azure-file-share', 'smb', 'plans', 'sql-server', 'transaction', 'idempotency', 'planning'],
   estMinutes: 40,
   flowChecks: [
-    { label: 'Plan files are picked up from /mnt/plan-share/plans/in once their size is stable', rule: { type: 'source', component: 'file-listener', where: { directory: dir, timeBetweenSizeCheck: { gte: 1 } } } },
-    { label: 'The file log is checked for this file name before loading', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'plan_file_log' }, then: 'db-bulk-insert' } },
-    { label: 'A file already loaded is moved to duplicates and not loaded again', rule: { type: 'inside', component: 'file-move', within: 'choice', where: { targetPath: 'duplicates' } } },
+    { label: 'A File listener on /mnt/plan-share/plans/in has a Size check wait above 0', rule: { type: 'source', component: 'file-listener', where: { directory: dir, timeBetweenSizeCheck: { gte: 1 } } } },
+    { label: 'A Database Select on plan_file_log comes before the Database Bulk Insert', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'plan_file_log' }, then: 'db-bulk-insert' } },
+    { label: 'Inside a Choice, a File Move goes to the duplicates folder', rule: { type: 'inside', component: 'file-move', within: 'choice', where: { targetPath: 'duplicates' } } },
     {
-      label: 'The rows and the file log row are written in one transaction',
+      label: 'A Try with ALWAYS_BEGIN holds the Bulk Insert into repl_plan_staging and the Insert into plan_file_log',
       rule: {
         type: 'all',
         rules: [
@@ -29,8 +29,8 @@ export default {
         ],
       },
     },
-    { label: 'The file is moved to processed after the transaction', rule: { type: 'before', first: 'try', then: 'file-move', thenWhere: { targetPath: 'processed' } } },
-    { label: 'A failed load moves the file to the error folder', rule: { type: 'inside', component: 'file-move', within: ['on-error-continue', 'on-error-propagate'], where: { targetPath: 'error' } } },
+    { label: 'A File Move to the processed folder comes after the Try', rule: { type: 'before', first: 'try', then: 'file-move', thenWhere: { targetPath: 'processed' } } },
+    { label: 'An error handler has a File Move to the error folder', rule: { type: 'inside', component: 'file-move', within: ['on-error-continue', 'on-error-propagate'], where: { targetPath: 'error' } } },
   ],
   simulation: {
     systems: { files: { [file]: plan }, db: { tables: tables() } },

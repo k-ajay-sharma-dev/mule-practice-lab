@@ -12,9 +12,9 @@ export default {
   tags: ['myproject', 'queues', 'jms', 'replay', 'health-check', 'azure-blob', 'oracle', 'operations', 'gs1'],
   estMinutes: 40,
   flowChecks: [
-    { label: 'Support starts a restart with POST /pdh/restart', rule: { type: 'source', component: 'http-listener', where: { path: '/pdh/restart', allowedMethods: 'POST' } } },
+    { label: 'An HTTP Listener has Path /pdh/restart and Allowed methods POST', rule: { type: 'source', component: 'http-listener', where: { path: '/pdh/restart', allowedMethods: 'POST' } } },
     {
-      label: 'Oracle and blob storage are both checked before any message is taken',
+      label: 'A Database Select and an Azure Blob Storage List Blobs both come before the JMS Consume',
       rule: {
         type: 'all',
         rules: [
@@ -23,13 +23,13 @@ export default {
         ],
       },
     },
-    { label: 'Failed messages are taken from PDH.INBOUND.FAILED inside a loop', rule: { type: 'inside', component: 'jms-consume', within: 'foreach', where: { destination: 'PDH.INBOUND.FAILED' } } },
-    { label: 'Each one is published back to PDH.INBOUND.NOTIFY in the same loop', rule: { type: 'inside', component: 'jms-publish', within: 'foreach', where: { destination: 'PDH.INBOUND.NOTIFY' } } },
+    { label: 'Inside a For Each, a JMS Consume reads PDH.INBOUND.FAILED', rule: { type: 'inside', component: 'jms-consume', within: 'foreach', where: { destination: 'PDH.INBOUND.FAILED' } } },
+    { label: 'Inside the For Each, a JMS Publish sends to PDH.INBOUND.NOTIFY', rule: { type: 'inside', component: 'jms-publish', within: 'foreach', where: { destination: 'PDH.INBOUND.NOTIFY' } } },
     {
-      label: 'An empty failure queue ends the loop without failing the restart',
+      label: 'A Try has an On Error Continue for JMS:TIMEOUT (empty queue)',
       rule: { type: 'handler', component: 'on-error-continue', errorType: 'JMS:TIMEOUT', within: 'try' },
     },
-    { label: 'A failed health check answers 503', rule: { type: 'inside', component: 'set-variable', within: ['on-error-propagate', 'on-error-continue'], where: { variableName: 'httpStatus', value: '503' } } },
+    { label: 'An error handler sets httpStatus to 503', rule: { type: 'inside', component: 'set-variable', within: ['on-error-propagate', 'on-error-continue'], where: { variableName: 'httpStatus', value: '503' } } },
   ],
   simulation: {
     systems: {

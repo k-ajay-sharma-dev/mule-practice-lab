@@ -12,17 +12,17 @@ export default {
   estMinutes: 35,
   flowChecks: [
     {
-      label: 'CLAIMS.REGISTERED is read in a transaction the listener begins',
+      label: 'A JMS On New Message on CLAIMS.REGISTERED has Transactional action ALWAYS_BEGIN and type LOCAL',
       rule: { type: 'source', component: 'jms-listener', where: { destination: 'CLAIMS.REGISTERED', transactionalAction: 'ALWAYS_BEGIN', transactionType: 'LOCAL' } },
     },
-    { label: 'The enriched claim is published to CLAIMS.ENRICHED', rule: { type: 'exists', component: 'jms-publish', where: { destination: 'CLAIMS.ENRICHED' } } },
-    { label: 'The audit row is written after the publish, inside the same run', rule: { type: 'before', first: 'jms-publish', firstWhere: { destination: 'CLAIMS.ENRICHED' }, then: 'db-insert', outside: true } },
+    { label: 'A JMS Publish sends to CLAIMS.ENRICHED', rule: { type: 'exists', component: 'jms-publish', where: { destination: 'CLAIMS.ENRICHED' } } },
+    { label: 'A Database Insert (audit row) comes after that JMS Publish', rule: { type: 'before', first: 'jms-publish', firstWhere: { destination: 'CLAIMS.ENRICHED' }, then: 'db-insert', outside: true } },
     {
-      label: 'A claim for an unknown policy goes to CLAIMS.REVIEW and is committed',
+      label: 'An On Error Continue for NOT_FOUND does a JMS Publish to CLAIMS.REVIEW',
       rule: { type: 'inside', component: 'jms-publish', within: 'on-error-continue', withinWhere: { type: 'NOT_FOUND' }, where: { destination: 'CLAIMS.REVIEW' } },
     },
     {
-      label: 'No catch-all On Error Continue, which would commit a claim that failed for a passing reason',
+      label: 'No On Error Continue has an empty or ANY Error type',
       rule: {
         type: 'all',
         rules: [

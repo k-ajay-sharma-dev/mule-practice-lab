@@ -11,10 +11,10 @@ export default {
   tags: ['myproject', 'azure-blob', 'retention', 'delete', 'scheduler', 'gdpr'],
   estMinutes: 20,
   flowChecks: [
-    { label: 'The clean up runs on a Scheduler', rule: { type: 'source', component: 'scheduler' } },
-    { label: 'The recordings in call-recordings are listed', rule: { type: 'exists', component: 'azure-list-blobs', where: { containerName: 'call-recordings', blobPath: 'recordings/' } } },
-    { label: 'Each blob is looked at in a For Each', rule: { type: 'before', first: 'azure-list-blobs', then: 'foreach' } },
-    { label: 'A blob is deleted only when it is older than 90 days', rule: { type: 'inside', component: 'azure-delete-blob', within: 'choice', where: { container: 'call-recordings' } } },
+    { label: 'A Scheduler starts the clean up', rule: { type: 'source', component: 'scheduler' } },
+    { label: 'Azure List Blobs has Container call-recordings and Folder recordings/', rule: { type: 'exists', component: 'azure-list-blobs', where: { containerName: 'call-recordings', blobPath: 'recordings/' } } },
+    { label: 'A For Each comes after Azure List Blobs', rule: { type: 'before', first: 'azure-list-blobs', then: 'foreach' } },
+    { label: 'Inside a Choice, Azure Delete Blob has Container call-recordings', rule: { type: 'inside', component: 'azure-delete-blob', within: 'choice', where: { container: 'call-recordings' } } },
   ],
   simulation: {
     systems: { calls: { 'azure-list-blobs': { payload: listing }, 'azure-delete-blob': { payload: true } } },

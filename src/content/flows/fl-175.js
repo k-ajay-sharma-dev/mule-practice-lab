@@ -11,11 +11,11 @@ export default {
   tags: ['myproject', 'azure-file-share', 'smb', 'sftp', 'file-listener', 'archive', 'retail', 'planning'],
   estMinutes: 15,
   flowChecks: [
-    { label: 'Sales files are picked up from /mnt/scm-share/sales/in', rule: { type: 'source', component: 'file-listener', where: { directory: '/mnt/scm-share/sales/in' } } },
-    { label: 'The listener waits until the file size stops changing', rule: { type: 'source', component: 'file-listener', where: { timeBetweenSizeCheck: { gte: 1 } } } },
-    { label: 'The file is written to the planning platform\'s /inbound/sales folder', rule: { type: 'exists', component: 'sftp-write', where: { path: '/inbound/sales/' } } },
+    { label: 'A File On New or Updated File has Directory /mnt/scm-share/sales/in', rule: { type: 'source', component: 'file-listener', where: { directory: '/mnt/scm-share/sales/in' } } },
+    { label: 'That File listener has a Size check wait above 0', rule: { type: 'source', component: 'file-listener', where: { timeBetweenSizeCheck: { gte: 1 } } } },
+    { label: 'An SFTP Write has a Path in /inbound/sales/', rule: { type: 'exists', component: 'sftp-write', where: { path: '/inbound/sales/' } } },
     {
-      label: 'The file is archived on the share only after the SFTP write',
+      label: 'After the SFTP Write, a File Move has a Target directory containing archive',
       rule: { type: 'before', first: 'sftp-write', then: 'file-move', thenWhere: { targetPath: 'archive' }, outside: true },
     },
   ],

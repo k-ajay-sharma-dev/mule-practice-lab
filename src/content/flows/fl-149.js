@@ -14,15 +14,15 @@ export default {
   tags: ['myproject', 'debounce', 'coalescing', 'database', 'upsert', 'scheduler', 'anypoint-mq', 'marketplace'],
   estMinutes: 55,
   flowChecks: [
-    { label: 'Price changes are read from the price-changes queue', rule: { type: 'source', component: 'mq-subscriber', where: { destination: 'price-changes' } } },
-    { label: 'The queue flow never calls the marketplace itself', rule: { type: 'all', rules: [{ type: 'exists', component: 'http-request' }, { type: 'absent', component: 'http-request', inFlowWith: { component: 'mq-subscriber' } }] } },
+    { label: 'An Anypoint MQ Subscriber has Queue price-changes', rule: { type: 'source', component: 'mq-subscriber', where: { destination: 'price-changes' } } },
+    { label: 'There is an HTTP Request, but not in the subscriber flow', rule: { type: 'all', rules: [{ type: 'exists', component: 'http-request' }, { type: 'absent', component: 'http-request', inFlowWith: { component: 'mq-subscriber' } }] } },
     {
-      label: 'Each change is upserted into pending_prices, one row per SKU',
+      label: 'A Database Insert into pending_prices uses ON CONFLICT and stores changed_at',
       rule: { type: 'exists', component: 'db-insert', where: { sql: { all: ['pending_prices', 'on conflict', 'changed_at'] } } },
     },
-    { label: 'A Scheduler pushes what is pending', rule: { type: 'source', component: 'scheduler' } },
+    { label: 'A Scheduler starts the push flow', rule: { type: 'source', component: 'scheduler' } },
     {
-      label: 'A pushed row is deleted only after its call, and only if it has not changed since it was read',
+      label: 'After the HTTP Request, inside a For Each, a Database Delete on pending_prices also checks version',
       rule: {
         type: 'all',
         rules: [
@@ -31,7 +31,7 @@ export default {
         ],
       },
     },
-    { label: 'A failed push for one SKU is caught inside the loop, so the others still go', rule: { type: 'inside', component: 'on-error-continue', within: 'foreach' } },
+    { label: 'An On Error Continue is inside the For Each', rule: { type: 'inside', component: 'on-error-continue', within: 'foreach' } },
   ],
   simulation: {
     systems: { ...pending([]), ...listing(ok) },

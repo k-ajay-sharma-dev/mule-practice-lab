@@ -12,10 +12,10 @@ export default {
   tags: ['myproject', 'sftp', 'sftp-listener', 'archive', 'error-folder', 'http', 'manufacturing'],
   estMinutes: 15,
   flowChecks: [
-    { label: 'Order files are picked up from /outbound/orders on the SFTP server', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/outbound/orders', matcher: '.csv' } } },
-    { label: 'The orders are posted to the order API', rule: { type: 'exists', component: 'http-request', where: { method: 'POST', path: '/orders/v1/dealer-orders' } } },
-    { label: 'An accepted file is moved to /archive/orders after the post', rule: { type: 'before', first: 'http-request', then: 'sftp-move', thenWhere: { targetPath: '/archive/orders' }, outside: true } },
-    { label: 'A refused file (HTTP:BAD_REQUEST) is moved to /error/orders', rule: { type: 'inside', component: 'sftp-move', within: 'on-error-continue', where: { targetPath: '/error/orders' } } },
+    { label: 'An SFTP On New or Updated File has Directory /outbound/orders and File name pattern with .csv', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/outbound/orders', matcher: '.csv' } } },
+    { label: 'An HTTP Request has Method POST and Path /orders/v1/dealer-orders', rule: { type: 'exists', component: 'http-request', where: { method: 'POST', path: '/orders/v1/dealer-orders' } } },
+    { label: 'After the HTTP Request, an SFTP Move has Target directory /archive/orders', rule: { type: 'before', first: 'http-request', then: 'sftp-move', thenWhere: { targetPath: '/archive/orders' }, outside: true } },
+    { label: 'Inside an On Error Continue, an SFTP Move has Target directory /error/orders', rule: { type: 'inside', component: 'sftp-move', within: 'on-error-continue', where: { targetPath: '/error/orders' } } },
   ],
   simulation: {
     systems: { files: { [file]: csv }, http: api({ status: 201, body: { orderRef: 'D-77310', status: 'RECEIVED' } }) },

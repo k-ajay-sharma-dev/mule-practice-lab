@@ -8,19 +8,19 @@ export default {
   tags: ['myproject', 'vm', 'async', 'decoupling', 'http', 'email', 'database'],
   estMinutes: 12,
   flowChecks: [
-    { label: 'An HTTP Listener receives the signup', rule: { type: 'source', component: 'http-listener' } },
+    { label: 'An HTTP Listener starts the API flow', rule: { type: 'source', component: 'http-listener' } },
     { label: 'The design has two flows: the API flow and the email flow', rule: { type: 'flows', kind: 'flow', min: 2 } },
     {
-      label: 'The customer is saved with Database Insert before the VM Publish',
+      label: 'A Database Insert into customers comes before the VM Publish',
       rule: { type: 'before', first: 'db-insert', then: 'vm-publish', firstWhere: { sql: 'customers' } },
     },
-    { label: 'The API flow publishes to the VM queue welcome-emails', rule: { type: 'exists', component: 'vm-publish', where: { queueName: 'welcome-emails' } } },
+    { label: 'The VM Publish has Queue name welcome-emails', rule: { type: 'exists', component: 'vm-publish', where: { queueName: 'welcome-emails' } } },
     {
-      label: 'A VM Listener in the second flow reads the same queue the API publishes to',
+      label: 'A VM Listener has the same Queue name as the VM Publish',
       rule: { type: 'linked', from: { component: 'vm-publish', key: 'queueName' }, to: { component: 'vm-listener', key: 'queueName' } },
     },
     {
-      label: 'The email is sent in the VM Listener flow, not in the API flow',
+      label: 'The Email Send is after the VM Listener, not in the flow with the HTTP Listener',
       rule: {
         type: 'all',
         rules: [
@@ -29,7 +29,7 @@ export default {
         ],
       },
     },
-    { label: 'The API response is built after the VM Publish', rule: { type: 'before', first: 'vm-publish', then: 'transform', outside: true } },
+    { label: 'A Transform Message comes after the VM Publish, on the main path', rule: { type: 'before', first: 'vm-publish', then: 'transform', outside: true } },
   ],
   simulation: {
     systems: {

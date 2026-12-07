@@ -8,18 +8,18 @@ export default {
   tags: ['choice', 'routers', 'routing', 'shipping'],
   estMinutes: 10,
   flowChecks: [
-    { label: 'An HTTP Listener receives the shipment', rule: { type: 'source', component: 'http-listener' } },
-    { label: 'A Choice has two condition routes', rule: { type: 'routes', component: 'choice', min: 2 } },
+    { label: 'An HTTP Listener starts the flow', rule: { type: 'source', component: 'http-listener' } },
+    { label: 'A Choice has at least two routes with conditions', rule: { type: 'routes', component: 'choice', min: 2 } },
     {
-      label: 'A condition route selects the LETTER service',
+      label: 'A Choice route whose Condition tests weightKg holds a Set Variable with Name service and Value LETTER',
       rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'service', value: 'LETTER' }, routeWhere: { expression: 'weightKg' } },
     },
     {
-      label: 'A condition route selects the PARCEL service',
+      label: 'A Choice route whose Condition tests weightKg holds a Set Variable with Name service and Value PARCEL',
       rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'service', value: 'PARCEL' }, routeWhere: { expression: 'weightKg' } },
     },
     {
-      label: 'The 2 kg test comes first, so light shipments are not sent as PARCEL',
+      label: 'The LETTER route is above the PARCEL route (or the PARCEL Condition uses > so light shipments cannot match)',
       rule: {
         type: 'any',
         rules: [
@@ -36,11 +36,11 @@ export default {
       },
     },
     {
-      label: 'The default route selects the FREIGHT service for heavy shipments',
+      label: 'The Choice default (otherwise) branch holds a Set Variable with Name service and Value FREIGHT',
       rule: { type: 'inside', component: 'set-variable', within: 'choice', inSlot: 'otherwise', where: { variableName: 'service', value: 'FREIGHT' } },
     },
-    { label: 'The response is built once, after the Choice', rule: { type: 'before', first: 'choice', then: 'transform', outside: true } },
-    { label: 'The response holds the shipmentId and the service', rule: { type: 'exists', component: 'transform', where: { script: 'vars.service' } } },
+    { label: 'One Transform Message comes after the Choice, not inside it', rule: { type: 'before', first: 'choice', then: 'transform', outside: true } },
+    { label: 'The Transform Message script uses vars.service', rule: { type: 'exists', component: 'transform', where: { script: 'vars.service' } } },
   ],
   simulation: {
     tests: [

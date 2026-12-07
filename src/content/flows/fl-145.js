@@ -25,9 +25,9 @@ export default {
   tags: ['myproject', 'gdpr', 'data-minimisation', 'dataweave', 'anypoint-mq', 'analytics', 'e-commerce'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'Completed orders are read from the orders-completed queue', rule: { type: 'source', component: 'mq-subscriber', where: { destination: 'orders-completed' } } },
+    { label: 'An Anypoint MQ Subscriber has Queue orders-completed', rule: { type: 'source', component: 'mq-subscriber', where: { destination: 'orders-completed' } } },
     {
-      label: 'The analytics event is built field by field before it is published',
+      label: 'A Transform Message or Set Payload listing orderId and postcode comes before the publish to analytics-orders',
       rule: {
         type: 'any',
         rules: [
@@ -37,7 +37,7 @@ export default {
       },
     },
     {
-      label: 'No part of the order is removed with the minus operator, which would let new fields through',
+      label: 'Publish to analytics-orders without removing fields with the minus (-) operator',
       rule: {
         type: 'all',
         rules: [
@@ -47,7 +47,7 @@ export default {
         ],
       },
     },
-    { label: 'Test orders are filtered out by a Choice before the publish', rule: { type: 'inside', component: 'mq-publish', within: 'choice', where: { destination: 'analytics-orders' } } },
+    { label: 'The Anypoint MQ Publish to analytics-orders is inside a Choice that leaves test orders out', rule: { type: 'inside', component: 'mq-publish', within: 'choice', where: { destination: 'analytics-orders' } } },
   ],
   simulation: {
     systems: {},

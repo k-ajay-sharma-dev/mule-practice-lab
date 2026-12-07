@@ -12,11 +12,11 @@ export default {
   tags: ['myproject', 'azure-blob', 'error-container', 'scheduler', 'foreach', 'error-handling', 'insurance'],
   estMinutes: 40,
   flowChecks: [
-    { label: 'Partner files are listed under new/ in claims-inbound', rule: { type: 'exists', component: 'azure-list-blobs', where: { containerName: 'claims-inbound', blobPath: 'new/' } } },
-    { label: 'Each file is downloaded and sent in its own Try inside the loop', rule: { type: 'inside', component: 'http-request', within: 'try', where: { path: '/claims/v1/claims' } } },
-    { label: 'A file the API accepted is deleted from claims-inbound', rule: { type: 'before', first: 'http-request', then: 'azure-delete-blob', outside: true } },
+    { label: 'Azure List Blobs has Container claims-inbound and Folder new/', rule: { type: 'exists', component: 'azure-list-blobs', where: { containerName: 'claims-inbound', blobPath: 'new/' } } },
+    { label: 'Inside a Try, an HTTP Request has Path /claims/v1/claims', rule: { type: 'inside', component: 'http-request', within: 'try', where: { path: '/claims/v1/claims' } } },
+    { label: 'After the HTTP Request, on the main path, Azure Delete Blob removes the file', rule: { type: 'before', first: 'http-request', then: 'azure-delete-blob', outside: true } },
     {
-      label: 'A file the API refuses goes to claims-errors with its reason, then leaves claims-inbound',
+      label: 'The On Error Continue for HTTP:BAD_REQUEST uploads to claims-errors and then deletes the original blob',
       rule: {
         type: 'all',
         rules: [
@@ -26,7 +26,7 @@ export default {
       },
     },
     {
-      label: 'An API outage leaves the files where they are for the next run',
+      label: 'An On Error Continue for SERVICE_UNAVAILABLE or CONNECTIVITY has no Azure Delete Blob',
       rule: {
         type: 'all',
         rules: [

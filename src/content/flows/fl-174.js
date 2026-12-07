@@ -19,17 +19,17 @@ export default {
   tags: ['myproject', 'azure-blob', 'event-grid', 'webhook', 'vm-queue', 'idempotency', 'http', 'retail'],
   estMinutes: 50,
   flowChecks: [
-    { label: 'Event Grid posts to POST /events/blob-created', rule: { type: 'source', component: 'http-listener', where: { path: '/events/blob-created', allowedMethods: 'POST' } } },
+    { label: 'An HTTP Listener has Path /events/blob-created and Allowed methods POST', rule: { type: 'source', component: 'http-listener', where: { path: '/events/blob-created', allowedMethods: 'POST' } } },
     {
-      label: 'The subscription handshake is answered with the validation code',
+      label: 'Inside a Choice, a Set Payload returns validationResponse',
       rule: { type: 'inside', component: 'set-payload', within: 'choice', where: { value: 'validationResponse' } },
     },
-    { label: 'Each BlobCreated event is handed to a VM queue, not processed while Event Grid waits', rule: { type: 'linked', from: { component: 'vm-publish', key: 'queueName' }, to: { component: 'vm-listener', key: 'queueName' } } },
+    { label: 'A VM Publish and a VM Listener use the same Queue name', rule: { type: 'linked', from: { component: 'vm-publish', key: 'queueName' }, to: { component: 'vm-listener', key: 'queueName' } } },
     {
-      label: 'The worker records the event ID first and skips one it has seen',
+      label: 'A Database Insert into processed_blob_events comes before Azure Download Blob',
       rule: { type: 'before', first: 'db-insert', firstWhere: { sql: 'processed_blob_events' }, then: 'azure-download-blob' },
     },
-    { label: 'The new blob is downloaded from supplier-drops and sent to the catalogue import', rule: { type: 'before', first: 'azure-download-blob', firstWhere: { container: 'supplier-drops' }, then: 'http-request' } },
+    { label: 'Azure Download Blob from supplier-drops comes before the HTTP Request', rule: { type: 'before', first: 'azure-download-blob', firstWhere: { container: 'supplier-drops' }, then: 'http-request' } },
   ],
   simulation: {
     systems: {

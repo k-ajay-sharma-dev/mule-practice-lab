@@ -17,11 +17,11 @@ export default {
   tags: ['myproject', 'scheduler', 'cron', 'database', 'csv', 'file', 'choice', 'retail'],
   estMinutes: 20,
   flowChecks: [
-    { label: 'A Scheduler with a cron expression starts the report', rule: { type: 'source', component: 'scheduler', where: { strategy: 'cron', expression: { set: true } } } },
-    { label: 'The low rows are selected from stock_levels by comparing with the reorder level', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['stock_levels', 'reorder_level'] } } } },
-    { label: 'A Choice decides whether there is anything to write', rule: { type: 'inside', component: 'file-write', within: 'choice' } },
-    { label: 'A Transform turns the rows into CSV before the file is written', rule: { type: 'before', first: 'transform', firstWhere: { script: 'application/csv' }, then: 'file-write' } },
-    { label: 'The file goes to the reports folder with the date in its name', rule: { type: 'exists', component: 'file-write', where: { path: { all: ['/reports/', 'low-stock-'] } } } },
+    { label: 'A Scheduler has Scheduling strategy cron and a Cron expression filled in', rule: { type: 'source', component: 'scheduler', where: { strategy: 'cron', expression: { set: true } } } },
+    { label: 'A Database Select from stock_levels compares with reorder_level', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['stock_levels', 'reorder_level'] } } } },
+    { label: 'The File Write is inside a Choice', rule: { type: 'inside', component: 'file-write', within: 'choice' } },
+    { label: 'A Transform Message with output application/csv comes before the File Write', rule: { type: 'before', first: 'transform', firstWhere: { script: 'application/csv' }, then: 'file-write' } },
+    { label: 'The File Write Path contains /reports/ and low-stock- plus the date', rule: { type: 'exists', component: 'file-write', where: { path: { all: ['/reports/', 'low-stock-'] } } } },
   ],
   simulation: {
     systems: table(rows),

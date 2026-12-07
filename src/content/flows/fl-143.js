@@ -14,14 +14,14 @@ export default {
   tags: ['myproject', 'patch', 'rest', 'database', 'coalesce', 'partial-update', '404', '400'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'The API is a PATCH on /members/{memberId}', rule: { type: 'source', component: 'http-listener', where: { path: '/members/{memberId}', allowedMethods: 'PATCH' } } },
+    { label: 'An HTTP Listener has Path /members/{memberId} and Allowed methods PATCH', rule: { type: 'source', component: 'http-listener', where: { path: '/members/{memberId}', allowedMethods: 'PATCH' } } },
     {
-      label: 'One Update keeps each column as it is when its field is not sent',
+      label: 'The Database Update SQL on members uses COALESCE and member_id',
       rule: { type: 'exists', component: 'db-update', where: { sql: { all: ['members', 'coalesce', 'member_id'] } } },
     },
-    { label: 'A body with none of the fields gets 400 before anything is written', rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '400' } } },
+    { label: 'Inside a Choice, a Set Variable sets httpStatus to 400', rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '400' } } },
     {
-      label: 'No row updated means 404, decided after the Update',
+      label: 'After the Database Update, a Choice sets httpStatus to 404',
       rule: {
         type: 'all',
         rules: [

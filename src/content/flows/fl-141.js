@@ -15,13 +15,13 @@ export default {
   tags: ['myproject', 'database', 'input-parameters', 'sql-injection', 'http-listener', 'choice', '404', 'security'],
   estMinutes: 20,
   flowChecks: [
-    { label: 'The API is a GET on /customers/lookup', rule: { type: 'source', component: 'http-listener', where: { path: '/customers/lookup', allowedMethods: 'GET' } } },
+    { label: 'An HTTP Listener has Path /customers/lookup and Allowed methods GET', rule: { type: 'source', component: 'http-listener', where: { path: '/customers/lookup', allowedMethods: 'GET' } } },
     {
-      label: 'The Select reads customers with a :email parameter and no text joined into the SQL',
+      label: 'A Database Select from customers uses :email and has no ++ in the SQL',
       rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['customers', ':email'], not: '++' } } },
     },
-    { label: 'The email reaches the Select through its Input parameters', rule: { type: 'exists', component: 'db-select', where: { inputParameters: 'email' } } },
-    { label: 'A Choice route answers 404 when no row comes back', rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '404' } } },
+    { label: 'That Database Select has email in Input parameters', rule: { type: 'exists', component: 'db-select', where: { inputParameters: 'email' } } },
+    { label: 'Inside a Choice, a Set Variable sets httpStatus to 404', rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '404' } } },
   ],
   simulation: {
     systems: { db: { tables: { customers: { key: 'customer_id', rows } } } },

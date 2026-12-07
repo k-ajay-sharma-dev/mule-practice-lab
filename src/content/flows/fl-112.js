@@ -9,7 +9,7 @@ export default {
   estMinutes: 10,
   flowChecks: [
     {
-      label: 'A Validate step checks that the email is present, with its own message',
+      label: 'A Validate (is-not-null or is-not-blank-string) checks the email, with an Error message containing the word required',
       rule: {
         type: 'exists',
         component: 'validation',
@@ -17,19 +17,19 @@ export default {
       },
     },
     {
-      label: 'A Validate step checks the email format, with its own message',
+      label: 'A Validate (is-email) checks the email, with an Error message containing the word valid',
       rule: { type: 'exists', component: 'validation', where: { check: 'is-email', expression: 'email', message: 'valid' } },
     },
     {
-      label: 'Both checks run before the Database Insert',
+      label: 'Both Validate steps come before the Database Insert',
       rule: { type: 'before', first: 'validation', then: 'db-insert', every: true },
     },
     {
-      label: 'An On Error Propagate handles the VALIDATION errors',
+      label: 'An On Error Propagate has an Error type containing VALIDATION',
       rule: { type: 'exists', component: 'on-error-propagate', where: { type: 'VALIDATION' } },
     },
     {
-      label: 'That handler sets vars.httpStatus to 400',
+      label: 'Inside that handler, a Set Variable has Name httpStatus and Value 400',
       rule: {
         type: 'inside',
         component: 'set-variable',
@@ -39,7 +39,7 @@ export default {
       },
     },
     {
-      label: 'The error body uses the Validate message',
+      label: 'Inside that handler, a Set Payload or Transform Message uses error.description (the Validate message)',
       rule: {
         type: 'any',
         rules: [

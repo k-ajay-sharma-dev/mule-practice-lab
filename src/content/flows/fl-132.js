@@ -12,18 +12,18 @@ export default {
   tags: ['foreach', 'variables', 'http-request', 'choice', 'aggregation', 'retail'],
   estMinutes: 25,
   flowChecks: [
-    { label: 'The API is a POST on /baskets/check', rule: { type: 'source', component: 'http-listener', where: { path: '/baskets/check', allowedMethods: 'POST' } } },
+    { label: 'An HTTP Listener has Path /baskets/check and Allowed methods POST', rule: { type: 'source', component: 'http-listener', where: { path: '/baskets/check', allowedMethods: 'POST' } } },
     {
-      label: 'The list of short lines starts empty before the For Each',
+      label: 'A Set Variable with Name shortLines comes before the For Each',
       rule: { type: 'before', first: 'set-variable', firstWhere: { variableName: 'shortLines' }, then: 'foreach', outside: true },
     },
-    { label: 'The stock of each line is asked inside a For Each', rule: { type: 'inside', component: 'http-request', within: 'foreach', where: { method: 'GET', path: 'stock' } } },
+    { label: 'Inside the For Each, an HTTP Request with Method GET has a Path containing stock', rule: { type: 'inside', component: 'http-request', within: 'foreach', where: { method: 'GET', path: 'stock' } } },
     {
-      label: 'A short line is added to the list inside the loop',
+      label: 'Inside the For Each, a Set Variable adds to shortLines with ++',
       rule: { type: 'inside', component: 'set-variable', within: 'foreach', where: { variableName: 'shortLines', value: '++' } },
     },
     {
-      label: 'The answer is built after the loop from the variable',
+      label: 'After the For Each, a Set Payload uses vars.shortLines',
       rule: { type: 'before', first: 'foreach', then: 'set-payload', thenWhere: { value: 'vars.shortLines' }, outside: true },
     },
   ],

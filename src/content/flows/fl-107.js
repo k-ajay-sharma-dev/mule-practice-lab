@@ -10,19 +10,19 @@ export default {
   estMinutes: 10,
   flowChecks: [
     {
-      label: 'The API is a POST on /transfers',
+      label: 'An HTTP Listener has Path /transfers and Allowed methods POST',
       rule: { type: 'source', component: 'http-listener', where: { path: '/transfers', allowedMethods: 'POST' } },
     },
     {
-      label: 'The transfer is sent to core banking with an HTTP Request',
+      label: 'An HTTP Request has Method POST and a Path containing /core-banking',
       rule: { type: 'exists', component: 'http-request', where: { method: 'POST', path: '/core-banking' } },
     },
     {
-      label: 'The success answer is built after the core banking call',
+      label: 'A Set Payload or Transform Message comes after the HTTP Request',
       rule: { type: 'before', first: 'http-request', then: ['set-payload', 'transform'] },
     },
     {
-      label: 'An unreachable system and a timeout both use On Error Propagate, never On Error Continue',
+      label: 'On Error Propagate handles HTTP:CONNECTIVITY and HTTP:TIMEOUT, and no On Error Continue catches them or ANY',
       rule: {
         type: 'all',
         rules: [
@@ -33,7 +33,7 @@ export default {
       },
     },
     {
-      label: 'That handler sets vars.httpStatus to 503',
+      label: 'Inside the On Error Propagate for HTTP:CONNECTIVITY, a Set Variable has Name httpStatus and Value 503',
       rule: {
         type: 'inside',
         component: 'set-variable',
@@ -43,11 +43,11 @@ export default {
       },
     },
     {
-      label: 'That handler builds a clear error body',
+      label: 'Inside that same On Error Propagate, a Set Payload or Transform Message builds an error body',
       rule: handlerBody({ oneOf: ['HTTP:CONNECTIVITY', 'ANY'] }, 'on-error-propagate'),
     },
     {
-      label: 'That handler logs the error',
+      label: 'Inside that same On Error Propagate, a Logger has Level ERROR or WARN',
       rule: {
         type: 'inside',
         component: 'logger',

@@ -22,12 +22,12 @@ export default {
   tags: ['myproject', 'sftp', 'sftp-listener', 'duplicates', 'idempotency', 'transaction', 'utilities'],
   estMinutes: 35,
   flowChecks: [
-    { label: 'Read files are picked up from /reads/in', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/reads/in' } } },
-    { label: 'received_files is checked for the file name before any load', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'received_files' }, then: 'db-bulk-insert' } },
-    { label: 'The decision compares the size with the size seen before', rule: { type: 'routes', component: 'choice', routeWhere: { expression: 'size' } } },
-    { label: 'An exact repeat is moved to /reads/duplicates', rule: { type: 'inside', component: 'sftp-move', within: 'choice', where: { targetPath: '/reads/duplicates' } } },
-    { label: 'A corrected file deletes its old rows before inserting, in one transaction', rule: { type: 'inside', component: 'db-delete', within: 'try', withinWhere: { transactionalAction: 'ALWAYS_BEGIN' }, where: { sql: 'meter_reads' } } },
-    { label: 'Loads record the file in received_files inside the transaction', rule: { type: 'inside', component: ['db-insert', 'db-update'], within: 'try', withinWhere: { transactionalAction: 'ALWAYS_BEGIN' }, where: { sql: 'received_files' }, min: 2 } },
+    { label: 'An SFTP On New or Updated File has Directory /reads/in', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/reads/in' } } },
+    { label: 'A Database Select on received_files comes before the Database Bulk Insert', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'received_files' }, then: 'db-bulk-insert' } },
+    { label: 'A Choice route Condition compares the file size', rule: { type: 'routes', component: 'choice', routeWhere: { expression: 'size' } } },
+    { label: 'Inside the Choice, an SFTP Move has Target directory /reads/duplicates', rule: { type: 'inside', component: 'sftp-move', within: 'choice', where: { targetPath: '/reads/duplicates' } } },
+    { label: 'A Try with ALWAYS_BEGIN holds a Database Delete on meter_reads', rule: { type: 'inside', component: 'db-delete', within: 'try', withinWhere: { transactionalAction: 'ALWAYS_BEGIN' }, where: { sql: 'meter_reads' } } },
+    { label: 'Two Database Insert or Update steps on received_files, each inside a Try with ALWAYS_BEGIN', rule: { type: 'inside', component: ['db-insert', 'db-update'], within: 'try', withinWhere: { transactionalAction: 'ALWAYS_BEGIN' }, where: { sql: 'received_files' }, min: 2 } },
   ],
   simulation: {
     systems: { files: { [file]: csv }, db: { tables: tables() } },

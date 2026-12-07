@@ -12,9 +12,9 @@ export default {
   tags: ['idempotency', 'object-store', 'payments', 'retries', 'http-status', 'mobile'],
   estMinutes: 35,
   flowChecks: [
-    { label: 'The API is a POST on /top-ups', rule: { type: 'source', component: 'http-listener', where: { path: '/top-ups', allowedMethods: 'POST' } } },
+    { label: 'An HTTP Listener has Path /top-ups and Allowed methods POST', rule: { type: 'source', component: 'http-listener', where: { path: '/top-ups', allowedMethods: 'POST' } } },
     {
-      label: 'A request without an Idempotency-Key header is refused with 400',
+      label: 'A Validate or Choice tests the idempotency-key header, and a Set Variable sets httpStatus to 400',
       rule: {
         type: 'all',
         rules: [
@@ -23,17 +23,17 @@ export default {
         ],
       },
     },
-    { label: 'The key is looked up in the Object Store before the payment provider is called', rule: { type: 'before', first: 'os-retrieve', then: 'http-request' } },
+    { label: 'An Object Store: Retrieve comes before the HTTP Request to the payment provider', rule: { type: 'before', first: 'os-retrieve', then: 'http-request' } },
     {
-      label: 'A PROCESSING marker is stored under the key before the payment provider is called',
+      label: 'An Object Store: Store with Value containing PROCESSING comes before the HTTP Request',
       rule: { type: 'before', first: 'os-store', firstWhere: { value: 'PROCESSING' }, then: 'http-request' },
     },
     {
-      label: 'After the charge, the answer itself is stored under the key, on the main path',
+      label: 'After the HTTP Request, on the main path, an Object Store: Store has a Value containing response',
       rule: { type: 'before', first: 'http-request', then: 'os-store', thenWhere: { value: 'response' }, outside: true },
     },
     {
-      label: 'The charge sent to the payment provider carries the key as its requestId',
+      label: 'The Transform Message or Set Payload for the charge sets requestId from idempotencyKey (use that variable name)',
       rule: {
         type: 'any',
         rules: [
@@ -42,9 +42,9 @@ export default {
         ],
       },
     },
-    { label: 'A Choice compares the stored request with this one', rule: { type: 'routes', component: 'choice', routeWhere: { expression: 'request' } } },
+    { label: 'A Choice route Condition compares the stored request with this one', rule: { type: 'routes', component: 'choice', routeWhere: { expression: 'request' } } },
     {
-      label: 'A reused key with a different body gets 422, and a request still in progress gets 409',
+      label: 'Inside a Choice, Set Variable sets httpStatus to 422 (different body) and to 409 (still processing)',
       rule: {
         type: 'all',
         rules: [
@@ -54,7 +54,7 @@ export default {
       },
     },
     {
-      label: 'When the provider times out or cannot be reached, the marker is removed and the answer is 503',
+      label: 'An error handler for TIMEOUT or CONNECTIVITY does Object Store: Remove, and a handler sets httpStatus to 503',
       rule: {
         type: 'all',
         rules: [

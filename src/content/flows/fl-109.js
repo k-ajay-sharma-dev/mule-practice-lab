@@ -9,19 +9,19 @@ export default {
   estMinutes: 10,
   flowChecks: [
     {
-      label: 'The API is a GET on /products',
+      label: 'An HTTP Listener has Path /products and Allowed methods GET',
       rule: { type: 'source', component: 'http-listener', where: { path: '/products', allowedMethods: 'GET' } },
     },
     {
-      label: 'The category query parameter is saved in vars.category',
+      label: 'A Set Variable has Name category and reads the value from attributes.queryParams',
       rule: { type: 'exists', component: 'set-variable', where: { variableName: 'category', value: 'queryParams' } },
     },
     {
-      label: 'The category is saved before the Select uses it',
+      label: 'The Set Variable for category comes before the Database Select',
       rule: { type: 'before', first: 'set-variable', firstWhere: { variableName: 'category' }, then: 'db-select' },
     },
     {
-      label: 'The SELECT uses a :category parameter, not joined text',
+      label: 'The Database Select SQL uses the parameter :category, with no ++ or $( joining text into it',
       rule: {
         type: 'all',
         rules: [
@@ -31,15 +31,15 @@ export default {
       },
     },
     {
-      label: 'The rows are sorted by name in the SQL',
+      label: 'The Database Select SQL sorts with ORDER BY',
       rule: { type: 'exists', component: 'db-select', where: { sql: 'order by' } },
     },
     {
-      label: 'The rows are transformed after the Select',
+      label: 'A Transform Message comes after the Database Select',
       rule: { type: 'before', first: 'db-select', then: 'transform' },
     },
     {
-      label: 'The response uses the field names sku, name and price, not the column names',
+      label: 'The Transform Message script outputs sku, name and price, not product_name or unit_price',
       rule: {
         type: 'all',
         rules: [
@@ -51,7 +51,7 @@ export default {
       },
     },
     {
-      label: 'The response is JSON',
+      label: 'The Transform Message script says output application/json',
       rule: { type: 'exists', component: 'transform', where: { script: 'application/json' } },
     },
   ],

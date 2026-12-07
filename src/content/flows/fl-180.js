@@ -15,13 +15,13 @@ export default {
   tags: ['myproject', 'azure-file-share', 'rest', 'cloudhub', 'put-range', 'sas', 'public-sector'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'The export runs every morning at 05:30', rule: { type: 'source', component: 'scheduler', where: { strategy: 'cron', expression: '0 30 5' } } },
-    { label: 'The permits issued are read from the permits table', rule: { type: 'exists', component: 'db-select', where: { sql: 'permits' } } },
+    { label: 'A Scheduler has strategy cron for 05:30 (Cron expression contains 0 30 5)', rule: { type: 'source', component: 'scheduler', where: { strategy: 'cron', expression: '0 30 5' } } },
+    { label: 'A Database Select reads the permits table', rule: { type: 'exists', component: 'db-select', where: { sql: 'permits' } } },
     {
-      label: 'The file is created with a PUT before its content is written',
+      label: 'An HTTP Request PUT that creates the file comes before the HTTP Request PUT with comp=range',
       rule: { type: 'before', first: 'http-request', firstWhere: { method: 'PUT', path: { not: 'comp=range' } }, then: 'http-request', thenWhere: { method: 'PUT', path: 'comp=range' } },
     },
-    { label: 'The content is written with a Put Range call (comp=range)', rule: { type: 'exists', component: 'http-request', where: { method: 'PUT', path: 'comp=range' } } },
+    { label: 'An HTTP Request has Method PUT and a Path containing comp=range', rule: { type: 'exists', component: 'http-request', where: { method: 'PUT', path: 'comp=range' } } },
   ],
   simulation: {
     systems: { db: { tables: { permits: { key: 'permit_id', rows: permits } } }, http: ok },

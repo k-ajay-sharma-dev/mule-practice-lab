@@ -17,14 +17,14 @@ export default {
   estMinutes: 30,
   flowChecks: [
     {
-      label: 'The API is a POST on /suppliers/{supplierId}/price-list',
+      label: 'An HTTP Listener has Path /suppliers/{supplierId}/price-list and Allowed methods POST',
       rule: { type: 'source', component: 'http-listener', where: { path: { all: ['/suppliers/{supplierId}', '/price-list'] }, allowedMethods: 'POST' } },
     },
-    { label: 'Each item\'s current price is read inside a For Each', rule: { type: 'inside', component: 'db-select', within: 'foreach', where: { sql: 'supplier_prices' } } },
-    { label: 'A new SKU is inserted on its own Choice route', rule: { type: 'inside', component: 'db-insert', within: 'choice', where: { sql: 'supplier_prices' } } },
-    { label: 'A changed price is updated on its own Choice route', rule: { type: 'inside', component: 'db-update', within: 'choice', where: { sql: 'supplier_prices' } } },
+    { label: 'Inside a For Each, a Database Select reads supplier_prices', rule: { type: 'inside', component: 'db-select', within: 'foreach', where: { sql: 'supplier_prices' } } },
+    { label: 'Inside a Choice, a Database Insert writes to supplier_prices', rule: { type: 'inside', component: 'db-insert', within: 'choice', where: { sql: 'supplier_prices' } } },
+    { label: 'Inside a Choice, a Database Update writes to supplier_prices', rule: { type: 'inside', component: 'db-update', within: 'choice', where: { sql: 'supplier_prices' } } },
     {
-      label: 'The counts start before the loop and the answer is built after it',
+      label: 'A Set Variable named inserted is before the For Each, and a Set Payload using vars.unchanged is after it',
       rule: {
         type: 'all',
         rules: [

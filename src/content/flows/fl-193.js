@@ -11,11 +11,11 @@ export default {
   tags: ['myproject', 'sftp', 'control-file', 'record-count', 'scheduler', 'outbound', 'planning'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'Rows not yet exported are selected from daily_sales', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['daily_sales', 'exported'] } } } },
-    { label: 'The data file is written to /inbound/sales before the control file', rule: { type: 'before', first: 'sftp-write', firstWhere: { path: '.csv' }, then: 'sftp-write', thenWhere: { path: '.ctl' } } },
-    { label: 'The control file carries the row count', rule: { type: 'exists', component: 'set-payload', where: { value: 'sizeOf' } } },
-    { label: 'Rows are marked exported only after the control file is written', rule: { type: 'before', first: 'sftp-write', firstWhere: { path: '.ctl' }, then: ['db-update', 'db-bulk-update'], thenWhere: { sql: 'exported' }, outside: true } },
-    { label: 'No files are written when there is nothing new', rule: { type: 'inside', component: 'sftp-write', within: 'choice', inSlot: 'otherwise' } },
+    { label: 'A Database Select reads daily_sales rows filtered on exported', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['daily_sales', 'exported'] } } } },
+    { label: 'An SFTP Write of the .csv file comes before the SFTP Write of the .ctl file', rule: { type: 'before', first: 'sftp-write', firstWhere: { path: '.csv' }, then: 'sftp-write', thenWhere: { path: '.ctl' } } },
+    { label: 'A Set Payload uses sizeOf to give the row count', rule: { type: 'exists', component: 'set-payload', where: { value: 'sizeOf' } } },
+    { label: 'After the .ctl write, a Database Update or Bulk Update sets exported', rule: { type: 'before', first: 'sftp-write', firstWhere: { path: '.ctl' }, then: ['db-update', 'db-bulk-update'], thenWhere: { sql: 'exported' }, outside: true } },
+    { label: 'The SFTP Writes are in the Choice default branch, so nothing is written when there are no rows', rule: { type: 'inside', component: 'sftp-write', within: 'choice', inSlot: 'otherwise' } },
   ],
   simulation: {
     systems: { db: { tables: { daily_sales: { key: 'sale_id', rows } } } },

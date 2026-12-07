@@ -13,9 +13,9 @@ export default {
   tags: ['myproject', 'sftp', 'checksum', 'idempotency', 'database', 'bulk-insert', 'transactions', 'banking'],
   estMinutes: 40,
   flowChecks: [
-    { label: 'Statement files are picked up from /inbound/statements', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/inbound/statements' } } },
+    { label: 'An SFTP On New or Updated File has Directory /inbound/statements', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/inbound/statements' } } },
     {
-      label: 'A checksum is worked out from the file content',
+      label: 'A Set Variable or Transform Message computes a checksum (SHA1, MD5 or hashWith)',
       rule: {
         type: 'any',
         rules: [
@@ -25,11 +25,11 @@ export default {
       },
     },
     {
-      label: 'The checksum is looked up in received_files before any line is written',
+      label: 'A Database Select from received_files using :checksum comes before the Database Bulk Insert',
       rule: { type: 'before', first: 'db-select', firstWhere: { sql: { all: ['received_files', ':checksum'] } }, then: 'db-bulk-insert' },
     },
     {
-      label: 'The file is recorded and its lines are saved in one transaction',
+      label: 'A Try with ALWAYS_BEGIN holds the Database Insert into received_files and the Bulk Insert into statement_lines',
       rule: {
         type: 'all',
         rules: [
@@ -38,7 +38,7 @@ export default {
         ],
       },
     },
-    { label: 'A repeat is logged as a WARN on its own Choice route', rule: { type: 'inside', component: 'logger', within: 'choice', where: { level: 'WARN' } } },
+    { label: 'Inside a Choice, a Logger has Level WARN', rule: { type: 'inside', component: 'logger', within: 'choice', where: { level: 'WARN' } } },
   ],
   simulation: {
     systems: { db: { tables } },

@@ -10,12 +10,12 @@ export default {
   tags: ['myproject', 'queues', 'jms', 'activemq', 'content-based-router', 'choice', 'retail'],
   estMinutes: 15,
   flowChecks: [
-    { label: 'Orders are read from the JMS queue ORDERS.IN', rule: { type: 'source', component: 'jms-listener', where: { destination: 'ORDERS.IN' } } },
-    { label: 'A Choice router picks the queue by channel', rule: { type: 'routes', component: 'choice', min: 2, routeWhere: { expression: 'channel' } } },
-    { label: 'B2B orders go to ORDERS.B2B', rule: { type: 'inside', component: 'jms-publish', within: 'choice', where: { destination: 'ORDERS.B2B' } } },
-    { label: 'Web orders go to ORDERS.WEB', rule: { type: 'inside', component: 'jms-publish', within: 'choice', where: { destination: 'ORDERS.WEB' } } },
+    { label: 'A JMS On New Message has Destination ORDERS.IN', rule: { type: 'source', component: 'jms-listener', where: { destination: 'ORDERS.IN' } } },
+    { label: 'A Choice has at least two routes, with Conditions on channel', rule: { type: 'routes', component: 'choice', min: 2, routeWhere: { expression: 'channel' } } },
+    { label: 'Inside the Choice, a JMS Publish sends to ORDERS.B2B', rule: { type: 'inside', component: 'jms-publish', within: 'choice', where: { destination: 'ORDERS.B2B' } } },
+    { label: 'Inside the Choice, a JMS Publish sends to ORDERS.WEB', rule: { type: 'inside', component: 'jms-publish', within: 'choice', where: { destination: 'ORDERS.WEB' } } },
     {
-      label: 'Any other channel goes to ORDERS.UNKNOWN with a WARN',
+      label: 'The Choice default branch has a JMS Publish to ORDERS.UNKNOWN and a Logger with Level WARN',
       rule: {
         type: 'all',
         rules: [

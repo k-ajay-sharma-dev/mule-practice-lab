@@ -10,11 +10,11 @@ export default {
   tags: ['myproject', 'queues', 'anypoint-mq', 'priority', 'http', 'housing'],
   estMinutes: 25,
   flowChecks: [
-    { label: 'Repairs come in on POST /repairs', rule: { type: 'source', component: 'http-listener', where: { path: '/repairs', allowedMethods: 'POST' } } },
-    { label: 'Emergency repairs are published to repairs-emergency', rule: { type: 'inside', component: 'mq-publish', within: 'choice', where: { destination: 'repairs-emergency' } } },
-    { label: 'All other repairs are published to repairs-routine', rule: { type: 'inside', component: 'mq-publish', within: 'choice', where: { destination: 'repairs-routine' } } },
-    { label: 'A subscriber of its own reads repairs-emergency', rule: { type: 'source', component: 'mq-subscriber', where: { destination: 'repairs-emergency' } } },
-    { label: 'A second subscriber reads repairs-routine', rule: { type: 'source', component: 'mq-subscriber', where: { destination: 'repairs-routine' } } },
+    { label: 'An HTTP Listener has Path /repairs and Allowed methods POST', rule: { type: 'source', component: 'http-listener', where: { path: '/repairs', allowedMethods: 'POST' } } },
+    { label: 'Inside a Choice, an Anypoint MQ Publish has Queue repairs-emergency', rule: { type: 'inside', component: 'mq-publish', within: 'choice', where: { destination: 'repairs-emergency' } } },
+    { label: 'Inside a Choice, an Anypoint MQ Publish has Queue repairs-routine', rule: { type: 'inside', component: 'mq-publish', within: 'choice', where: { destination: 'repairs-routine' } } },
+    { label: 'An Anypoint MQ Subscriber has Queue repairs-emergency', rule: { type: 'source', component: 'mq-subscriber', where: { destination: 'repairs-emergency' } } },
+    { label: 'A second Anypoint MQ Subscriber has Queue repairs-routine', rule: { type: 'source', component: 'mq-subscriber', where: { destination: 'repairs-routine' } } },
   ],
   simulation: {
     systems: { http: [{ method: 'POST', path: '/field-service/v1/jobs', respond: { status: 201, body: { jobId: 'J-44120' } } }] },

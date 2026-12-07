@@ -13,11 +13,11 @@ export default {
   tags: ['myproject', 'anypoint-mq', 'schema-evolution', 'versioning', 'idempotency', 'parking-queue', 'retail', 'loyalty'],
   estMinutes: 40,
   flowChecks: [
-    { label: 'A subscriber reads the points-earned queue', rule: { type: 'source', component: 'mq-subscriber', where: { destination: 'points-earned' } } },
-    { label: 'A Choice routes each event on its schemaVersion', rule: { type: 'routes', component: 'choice', min: 2, routeWhere: { expression: 'schemaVersion' } } },
-    { label: 'Each known version is mapped to one shape inside its own route', rule: { type: 'inside', component: 'transform', within: 'choice', min: 2 } },
+    { label: 'An Anypoint MQ Subscriber has Queue points-earned', rule: { type: 'source', component: 'mq-subscriber', where: { destination: 'points-earned' } } },
+    { label: 'A Choice has at least two routes, with Conditions on schemaVersion', rule: { type: 'routes', component: 'choice', min: 2, routeWhere: { expression: 'schemaVersion' } } },
+    { label: 'At least two Choice routes each have their own Transform Message', rule: { type: 'inside', component: 'transform', within: 'choice', min: 2 } },
     {
-      label: 'Points are saved to points_ledger only on the routes for known versions',
+      label: 'A Database Insert into points_ledger is in the Choice routes, not in the default branch',
       rule: {
         type: 'all',
         rules: [
@@ -26,9 +26,9 @@ export default {
         ],
       },
     },
-    { label: 'An unknown version goes to the parking queue points-earned-parked', rule: { type: 'inside', component: 'mq-publish', within: 'choice', where: { destination: 'points-earned-parked' } } },
+    { label: 'Inside the Choice, an Anypoint MQ Publish has Queue points-earned-parked', rule: { type: 'inside', component: 'mq-publish', within: 'choice', where: { destination: 'points-earned-parked' } } },
     {
-      label: 'A repeated event is caught by an On Error Continue for the database refusing a duplicate',
+      label: 'An On Error Continue has Error type DB:QUERY_EXECUTION (a repeated event)',
       rule: { type: 'handler', component: 'on-error-continue', where: { type: 'QUERY_EXECUTION' } },
     },
   ],

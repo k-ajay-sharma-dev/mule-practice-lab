@@ -20,11 +20,11 @@ export default {
   tags: ['myproject', 'sftp', 'per-partner-folders', 'scheduler', 'foreach', 'error-handling', 'agriculture'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'The active growers are read from the growers table', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['growers', 'active'] } } } },
-    { label: 'Each grower\'s own folder is listed inside a loop over the growers', rule: { type: 'inside', component: 'sftp-list', within: 'foreach', where: { directoryPath: 'growers' } } },
-    { label: 'Rows are tagged with the grower and bulk inserted into grower_stock', rule: { type: 'inside', component: 'db-bulk-insert', within: 'foreach', where: { sql: 'grower_stock' } } },
-    { label: 'A loaded file is moved to the grower\'s archive folder', rule: { type: 'before', first: 'db-bulk-insert', then: 'sftp-move', thenWhere: { targetPath: 'archive' }, outside: true } },
-    { label: 'A bad file goes to the grower\'s error folder and the loop goes on', rule: { type: 'inside', component: 'sftp-move', within: 'on-error-continue', where: { targetPath: 'error' } } },
+    { label: 'A Database Select reads the active rows of growers', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['growers', 'active'] } } } },
+    { label: 'Inside a For Each, an SFTP List has a Directory built from the grower (expression containing growers)', rule: { type: 'inside', component: 'sftp-list', within: 'foreach', where: { directoryPath: 'growers' } } },
+    { label: 'Inside the For Each, a Database Bulk Insert writes to grower_stock', rule: { type: 'inside', component: 'db-bulk-insert', within: 'foreach', where: { sql: 'grower_stock' } } },
+    { label: 'After the Bulk Insert, an SFTP Move goes to the archive folder', rule: { type: 'before', first: 'db-bulk-insert', then: 'sftp-move', thenWhere: { targetPath: 'archive' }, outside: true } },
+    { label: 'Inside an On Error Continue, an SFTP Move goes to the error folder', rule: { type: 'inside', component: 'sftp-move', within: 'on-error-continue', where: { targetPath: 'error' } } },
   ],
   simulation: {
     systems: { files, db: { tables } },

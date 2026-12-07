@@ -11,19 +11,19 @@ export default {
   estMinutes: 25,
   flowChecks: [
     {
-      label: 'The API is a PUT on /work-orders/{workOrderId}',
+      label: 'An HTTP Listener has Path /work-orders/{workOrderId} and Allowed methods PUT',
       rule: { type: 'source', component: 'http-listener', where: { path: '/work-orders/{workOrderId}', allowedMethods: 'PUT' } },
     },
     {
-      label: 'The UPDATE raises the version by one',
+      label: 'The Database Update SQL starts UPDATE work_orders and sets version + 1',
       rule: { type: 'exists', component: 'db-update', where: { sql: { all: ['update work_orders', 'version + 1'] } } },
     },
     {
-      label: 'The UPDATE only matches the row when its version is the one the client read',
+      label: 'The Database Update SQL matches work_order_id and has "AND version =" in its WHERE',
       rule: { type: 'exists', component: 'db-update', where: { sql: { all: ['work_order_id'], oneOf: ['and version =', 'where version =', 'and version=', 'where version='] } } },
     },
     {
-      label: 'A request without If-Match is stopped before the UPDATE',
+      label: 'A Validate or Choice that tests the if-match header comes before the Database Update',
       rule: {
         type: 'any',
         rules: [
@@ -33,15 +33,15 @@ export default {
       },
     },
     {
-      label: 'A request without If-Match gets status 428',
+      label: 'A Set Variable has Name httpStatus and Value 428 (no If-Match header)',
       rule: { type: 'exists', component: 'set-variable', where: { variableName: 'httpStatus', value: '428' } },
     },
     {
-      label: 'A Choice reads affectedRows from the UPDATE result',
+      label: 'A Choice route Condition reads affectedRows',
       rule: { type: 'routes', component: 'choice', routeWhere: { expression: 'affectedRows' } },
     },
     {
-      label: 'Only after an UPDATE that changed nothing is the row read, to tell a conflict from a missing work order',
+      label: 'A Database Select inside a Choice, after the Database Update, tells a conflict from a missing work order',
       rule: {
         type: 'all',
         rules: [
@@ -51,7 +51,7 @@ export default {
       },
     },
     {
-      label: 'A version conflict sets status 412 inside the Choice',
+      label: 'Inside a Choice, a Set Variable has Name httpStatus and Value 412',
       rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '412' } },
     },
   ],

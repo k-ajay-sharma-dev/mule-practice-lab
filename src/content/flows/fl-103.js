@@ -8,14 +8,14 @@ export default {
   tags: ['sub-flow', 'flow-ref', 'reuse', 'hr'],
   estMinutes: 10,
   flowChecks: [
-    { label: 'The manager lookup lives in a sub-flow', rule: { type: 'flows', kind: 'sub-flow', min: 1 } },
-    { label: 'Every Flow Reference points to an existing flow or sub-flow', rule: { type: 'refs' } },
+    { label: 'The design has a sub-flow for the manager lookup', rule: { type: 'flows', kind: 'sub-flow', min: 1 } },
+    { label: 'There is a Flow Reference, and every Flow Reference names a flow or sub-flow that exists', rule: { type: 'refs' } },
     {
-      label: 'A Flow Reference calls get-manager and stores its result in the target variable manager',
+      label: 'A Flow Reference has Flow name get-manager and Target variable manager',
       rule: { type: 'exists', component: 'flow-ref', where: { name: 'get-manager', target: 'manager' } },
     },
     {
-      label: 'The manager lookup call lives in the sub-flow, not in the main flow',
+      label: 'The HTTP Request is in the sub-flow, not in the flow with the HTTP Listener',
       rule: {
         type: 'all',
         rules: [
@@ -25,12 +25,12 @@ export default {
       },
     },
     {
-      label: 'The sub-flow calls GET /employees/{employeeId}/manager',
+      label: 'An HTTP Request has Method GET and a Path ending in /manager (GET /employees/{employeeId}/manager)',
       rule: { type: 'exists', component: 'http-request', where: { method: 'GET', path: '/manager' } },
     },
-    { label: 'The response is built after the Flow Reference', rule: { type: 'before', first: 'flow-ref', then: 'transform' } },
+    { label: 'A Transform Message comes after the Flow Reference', rule: { type: 'before', first: 'flow-ref', then: 'transform' } },
     {
-      label: 'The response puts the manager email from vars.manager in approver',
+      label: 'The Transform Message script sets approver from the email in vars.manager',
       rule: {
         type: 'all',
         rules: [

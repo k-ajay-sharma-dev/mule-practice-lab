@@ -15,11 +15,11 @@ export default {
   tags: ['myproject', 'azure-file-share', 'snapshot', 'rest', 'smb', 'retention', 'scheduler', 'utilities'],
   estMinutes: 35,
   flowChecks: [
-    { label: 'The purge runs every Sunday at 03:00', rule: { type: 'source', component: 'scheduler', where: { strategy: 'cron', expression: { all: ['0 0 3', 'SUN'] } } } },
-    { label: 'A share snapshot is taken through the REST API first', rule: { type: 'exists', component: 'http-request', where: { method: 'PUT', path: 'snapshot' } } },
-    { label: 'The archive is listed only after the snapshot call', rule: { type: 'before', first: 'http-request', then: 'file-list', thenWhere: { directoryPath: dir } } },
-    { label: 'Files are deleted one by one inside the loop, behind an age test', rule: { type: 'inside', component: 'file-delete', within: 'choice' } },
-    { label: 'Files are chosen by their last modified time', rule: { type: 'routes', component: 'choice', routeWhere: { expression: 'timestamp' } } },
+    { label: 'A Scheduler has strategy cron for Sunday 03:00 (Cron expression has 0 0 3 and SUN)', rule: { type: 'source', component: 'scheduler', where: { strategy: 'cron', expression: { all: ['0 0 3', 'SUN'] } } } },
+    { label: 'An HTTP Request has Method PUT and snapshot in its Path', rule: { type: 'exists', component: 'http-request', where: { method: 'PUT', path: 'snapshot' } } },
+    { label: 'A File List of /mnt/telemetry/archive comes after the HTTP Request', rule: { type: 'before', first: 'http-request', then: 'file-list', thenWhere: { directoryPath: dir } } },
+    { label: 'The File Delete is inside a Choice', rule: { type: 'inside', component: 'file-delete', within: 'choice' } },
+    { label: 'A Choice route Condition tests the file timestamp', rule: { type: 'routes', component: 'choice', routeWhere: { expression: 'timestamp' } } },
   ],
   simulation: {
     systems: {

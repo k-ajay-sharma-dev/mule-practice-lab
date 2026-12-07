@@ -9,9 +9,9 @@ export default {
   estMinutes: 25,
   flowChecks: [
     { label: 'A Scheduler starts the run', rule: { type: 'source', component: 'scheduler' } },
-    { label: 'Pending updates are selected before the loop', rule: { type: 'before', first: 'db-select', then: 'parallel-foreach' } },
+    { label: 'A Database Select comes before the Parallel For Each', rule: { type: 'before', first: 'db-select', then: 'parallel-foreach' } },
     {
-      label: 'Store calls run in a Parallel For Each, not a sequential For Each',
+      label: 'The HTTP Request is inside a Parallel For Each, with no HTTP Request in a For Each',
       rule: {
         type: 'all',
         rules: [
@@ -21,15 +21,15 @@ export default {
       },
     },
     {
-      label: 'Max concurrency is between 6 and 8: fast enough for the 90 second window, inside the limit of 8 connections',
+      label: 'The Parallel For Each has Max concurrency 6 to 8',
       rule: { type: 'exists', component: 'parallel-foreach', where: { maxConcurrency: { gte: 6, lte: 8 } } },
     },
     {
-      label: 'Each store call has a response timeout of 5 seconds or less',
+      label: 'Inside the Parallel For Each, the HTTP Request has a Response timeout of 5000 ms or less',
       rule: { type: 'inside', component: 'http-request', within: 'parallel-foreach', where: { responseTimeout: { gte: 1, lte: 5000 } } },
     },
     {
-      label: 'A failed store is caught inside the loop with On Error Continue, so the other stores still get their update',
+      label: 'Inside the Parallel For Each, the HTTP Request is in a Try with an On Error Continue',
       rule: {
         type: 'all',
         rules: [
@@ -39,7 +39,7 @@ export default {
       },
     },
     {
-      label: 'Sent rows are marked once, in bulk, after the loop',
+      label: 'A Database Bulk Update comes after the Parallel For Each, not inside it',
       rule: { type: 'before', first: 'parallel-foreach', then: 'db-bulk-update', outside: true },
     },
   ],

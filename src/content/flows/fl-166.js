@@ -15,16 +15,16 @@ export default {
   tags: ['myproject', 'azure-blob', 'claim-check', 'jms', 'json-schema', 'idempotency', 'oracle', 'choice', 'gs1'],
   estMinutes: 35,
   flowChecks: [
-    { label: 'Work is read from PDH.INBOUND.WORK', rule: { type: 'source', component: 'jms-listener', where: { destination: 'PDH.INBOUND.WORK' } } },
-    { label: 'The document is downloaded from pdh-inbound by the blob name in the notification', rule: { type: 'exists', component: 'azure-download-blob', where: { container: 'pdh-inbound', fileName: 'blobName' } } },
-    { label: 'The document is validated after the download', rule: { type: 'before', first: 'azure-download-blob', then: 'validation', thenWhere: { check: 'json-schema' } } },
+    { label: 'A JMS On New Message has Destination PDH.INBOUND.WORK', rule: { type: 'source', component: 'jms-listener', where: { destination: 'PDH.INBOUND.WORK' } } },
+    { label: 'Azure Download Blob has Container pdh-inbound and a Blob name from blobName', rule: { type: 'exists', component: 'azure-download-blob', where: { container: 'pdh-inbound', fileName: 'blobName' } } },
+    { label: 'A Validate with json-schema comes after the download', rule: { type: 'before', first: 'azure-download-blob', then: 'validation', thenWhere: { check: 'json-schema' } } },
     {
-      label: 'The sender document ID is checked for a repeat before routing',
+      label: 'A Database Select on pdh_sender_documents by sender_document_id comes before the JMS Publish to a WORK queue',
       rule: { type: 'before', first: 'db-select', firstWhere: { sql: { all: ['pdh_sender_documents', 'sender_document_id'] } }, then: 'jms-publish', thenWhere: { destination: 'WORK' } },
     },
-    { label: 'A Choice routes each message type to its own work queue', rule: { type: 'routes', component: 'choice', min: 2, routeWhere: { expression: 'messageType' } } },
+    { label: 'A Choice has at least two routes, with Conditions on messageType', rule: { type: 'routes', component: 'choice', min: 2, routeWhere: { expression: 'messageType' } } },
     {
-      label: 'A repeat, an invalid document or an unknown type gets a REJECTED ACK',
+      label: 'An On Error Continue does a JMS Publish to PDH.ACK (rejected)',
       rule: { type: 'inside', component: 'jms-publish', within: 'on-error-continue', where: { destination: 'PDH.ACK' } },
     },
   ],

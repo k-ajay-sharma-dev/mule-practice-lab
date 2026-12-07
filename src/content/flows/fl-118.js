@@ -9,9 +9,9 @@ export default {
   tags: ['first-successful', 'routers', 'fallback', 'http-request', 'http-status', 'error-handling', 'retail'],
   estMinutes: 25,
   flowChecks: [
-    { label: 'An HTTP Listener accepts GET requests', rule: { type: 'source', component: 'http-listener', where: { allowedMethods: 'GET' } } },
+    { label: 'An HTTP Listener has Allowed methods GET', rule: { type: 'source', component: 'http-listener', where: { allowedMethods: 'GET' } } },
     {
-      label: 'First Successful has two routes: the primary provider first, then the backup',
+      label: 'First Successful has two routes: an HTTP Request whose Path contains primary, then one whose Path contains backup',
       rule: {
         type: 'all',
         rules: [
@@ -23,15 +23,15 @@ export default {
       },
     },
     {
-      label: 'The primary call times out within 2 seconds, so the backup still has time',
+      label: 'The primary HTTP Request has a Response timeout of 2000 ms or less',
       rule: { type: 'exists', component: 'http-request', where: { path: 'primary', responseTimeout: { gte: 1, lte: 2000 } } },
     },
     {
-      label: 'A 404 (HTTP:NOT_FOUND) is caught inside the routes, so an unknown address does not fall through to the backup',
+      label: 'Each First Successful route has an On Error Continue for HTTP:NOT_FOUND (wrap each call in a Try)',
       rule: { type: 'inside', component: 'on-error-continue', within: 'first-successful', where: { type: 'NOT_FOUND' }, min: 2 },
     },
     {
-      label: 'No catch-all or timeout handler inside the routes, so outages still move on to the next route',
+      label: 'No On Error Continue inside First Successful catches ANY, TIMEOUT, CONNECTIVITY or SERVICE_UNAVAILABLE',
       rule: {
         type: 'all',
         rules: [
@@ -46,7 +46,7 @@ export default {
       },
     },
     {
-      label: 'An unknown address returns 404 from a Choice after the router',
+      label: 'A Choice after First Successful holds a Set Variable with Value 404',
       rule: {
         type: 'all',
         rules: [
@@ -55,7 +55,7 @@ export default {
         ],
       },
     },
-    { label: 'When both providers fail, the API returns 503', rule: handlerStatus('ANY', '503') },
+    { label: 'An error handler with an empty or ANY Error type sets status 503 (Set Variable)', rule: handlerStatus('ANY', '503') },
   ],
   simulation: {
     systems: {

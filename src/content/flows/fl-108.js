@@ -12,19 +12,19 @@ export default {
   estMinutes: 10,
   flowChecks: [
     {
-      label: 'The flow runs on a cron schedule at 06:00',
+      label: 'A Scheduler has Scheduling strategy cron and a Cron expression for 06:00 (starts 0 0 6)',
       rule: { type: 'source', component: 'scheduler', where: { strategy: 'cron', expression: { oneOf: ['0 0 6 ', '0 0 06 '] } } },
     },
     {
-      label: 'File Read reads /data/hr/in/employees.csv',
+      label: 'A File Read has File path /data/hr/in/employees.csv',
       rule: { type: 'exists', component: 'file-read', where: { path: '/data/hr/in/employees.csv' } },
     },
     {
-      label: 'File Write writes /data/hr/backup/employees.csv and replaces the old copy',
+      label: 'A File Write has Path /data/hr/backup/employees.csv and Write mode OVERWRITE',
       rule: { type: 'exists', component: 'file-write', where: { path: '/data/hr/backup/employees.csv', mode: 'OVERWRITE' } },
     },
     {
-      label: 'The original file stays where it is',
+      label: 'The original stays: File Read only, with no File Move, Rename or Delete and no File Write into /data/hr/in/',
       rule: {
         type: 'all',
         rules: [
@@ -35,11 +35,11 @@ export default {
       },
     },
     {
-      label: 'The file is read before it is written',
+      label: 'The File Read comes before the File Write',
       rule: { type: 'before', first: 'file-read', then: 'file-write' },
     },
     {
-      label: 'A Logger records that the copy finished',
+      label: 'A Logger comes after the File Write',
       rule: { type: 'before', first: 'file-write', then: 'logger' },
     },
   ],

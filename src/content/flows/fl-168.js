@@ -24,11 +24,11 @@ export default {
   tags: ['myproject', 'azure-blob', 'jms', 'claim-check', 'archive', 'bulk-insert', 'oracle', 'gs1'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'Item documents are read from PDH.ITEM.WORK', rule: { type: 'source', component: 'jms-listener', where: { destination: 'PDH.ITEM.WORK' } } },
-    { label: 'The lines are bulk inserted into stg_item', rule: { type: 'exists', component: 'db-bulk-insert', where: { sql: 'stg_item' } } },
-    { label: 'The document is copied to pdh-processed only after the load', rule: { type: 'before', first: 'db-bulk-insert', then: 'azure-upload-blob', thenWhere: { container: 'pdh-processed' }, outside: true } },
-    { label: 'The inbound blob is deleted only after the copy', rule: { type: 'before', first: 'azure-upload-blob', then: 'azure-delete-blob', thenWhere: { container: 'pdh-inbound' }, every: true, outside: true } },
-    { label: 'The message is marked PROCESSED last', rule: { type: 'before', first: 'azure-delete-blob', then: 'db-update', thenWhere: { sql: 'PROCESSED' }, outside: true } },
+    { label: 'A JMS On New Message has Destination PDH.ITEM.WORK', rule: { type: 'source', component: 'jms-listener', where: { destination: 'PDH.ITEM.WORK' } } },
+    { label: 'A Database Bulk Insert writes to stg_item', rule: { type: 'exists', component: 'db-bulk-insert', where: { sql: 'stg_item' } } },
+    { label: 'After the Bulk Insert, Azure Upload Blob writes to container pdh-processed', rule: { type: 'before', first: 'db-bulk-insert', then: 'azure-upload-blob', thenWhere: { container: 'pdh-processed' }, outside: true } },
+    { label: 'Azure Delete Blob on pdh-inbound comes after every Azure Upload Blob', rule: { type: 'before', first: 'azure-upload-blob', then: 'azure-delete-blob', thenWhere: { container: 'pdh-inbound' }, every: true, outside: true } },
+    { label: 'After the delete, a Database Update marks the message PROCESSED', rule: { type: 'before', first: 'azure-delete-blob', then: 'db-update', thenWhere: { sql: 'PROCESSED' }, outside: true } },
   ],
   simulation: {
     systems: { db: { tables }, calls: { 'azure-upload-blob': { payload: true }, 'azure-delete-blob': { payload: true } } },

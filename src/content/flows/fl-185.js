@@ -15,12 +15,12 @@ export default {
   tags: ['myproject', 'azure-file-share', 'smb', 'sftp', 'aggregation', 'completeness', 'idempotency', 'planning'],
   estMinutes: 55,
   flowChecks: [
-    { label: 'A Scheduler lists the store drop folder', rule: { type: 'all', rules: [{ type: 'source', component: 'scheduler' }, { type: 'exists', component: 'file-list', where: { directoryPath: dir } }] } },
-    { label: 'The stores that should send are read from expected_stores', rule: { type: 'exists', component: 'db-select', where: { sql: 'expected_stores' } } },
-    { label: 'sales_runs is checked so a day is never sent twice', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'sales_runs' }, then: 'sftp-write' } },
-    { label: 'The combined file is written under a .tmp name, then renamed', rule: { type: 'before', first: 'sftp-write', firstWhere: { path: '.tmp' }, then: 'sftp-rename' } },
-    { label: 'The day is recorded in sales_runs after the rename', rule: { type: 'before', first: 'sftp-rename', then: 'db-insert', thenWhere: { sql: 'sales_runs' } } },
-    { label: 'The store files are archived one by one after the day is recorded', rule: { type: 'all', rules: [{ type: 'before', first: 'db-insert', then: 'file-move', thenWhere: { targetPath: 'archive' } }, { type: 'inside', component: 'file-move', within: 'foreach', where: { targetPath: 'archive' } }] } },
+    { label: 'A Scheduler flow has a File List of /mnt/pos-share/sales/in', rule: { type: 'all', rules: [{ type: 'source', component: 'scheduler' }, { type: 'exists', component: 'file-list', where: { directoryPath: dir } }] } },
+    { label: 'A Database Select reads expected_stores', rule: { type: 'exists', component: 'db-select', where: { sql: 'expected_stores' } } },
+    { label: 'A Database Select on sales_runs comes before the SFTP Write', rule: { type: 'before', first: 'db-select', firstWhere: { sql: 'sales_runs' }, then: 'sftp-write' } },
+    { label: 'An SFTP Write with a .tmp Path comes before an SFTP Rename', rule: { type: 'before', first: 'sftp-write', firstWhere: { path: '.tmp' }, then: 'sftp-rename' } },
+    { label: 'A Database Insert into sales_runs comes after the SFTP Rename', rule: { type: 'before', first: 'sftp-rename', then: 'db-insert', thenWhere: { sql: 'sales_runs' } } },
+    { label: 'After the Database Insert, a For Each does a File Move of each file to archive', rule: { type: 'all', rules: [{ type: 'before', first: 'db-insert', then: 'file-move', thenWhere: { targetPath: 'archive' } }, { type: 'inside', component: 'file-move', within: 'foreach', where: { targetPath: 'archive' } }] } },
   ],
   simulation: {
     systems: { files, db: { tables: tables() } },

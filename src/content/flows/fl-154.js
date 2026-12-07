@@ -17,14 +17,14 @@ export default {
   tags: ['myproject', 'queues', 'jms', 'claim-check', 'json-schema', 'idempotency', 'oracle', 'gs1'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'Notifications are read from PDH.INBOUND.NOTIFY', rule: { type: 'source', component: 'jms-listener', where: { destination: 'PDH.INBOUND.NOTIFY' } } },
-    { label: 'The notification is checked against its JSON schema first', rule: { type: 'before', first: 'validation', firstWhere: { check: 'json-schema' }, then: 'db-select' } },
+    { label: 'A JMS On New Message has Destination PDH.INBOUND.NOTIFY', rule: { type: 'source', component: 'jms-listener', where: { destination: 'PDH.INBOUND.NOTIFY' } } },
+    { label: 'A Validate with Validation json-schema comes before the Database Select', rule: { type: 'before', first: 'validation', firstWhere: { check: 'json-schema' }, then: 'db-select' } },
     {
-      label: 'The message ID is looked up in pdh_inbound_messages before anything is written',
+      label: 'A Database Select on pdh_inbound_messages using :messageId comes before the Database Insert',
       rule: { type: 'before', first: 'db-select', firstWhere: { sql: { all: ['pdh_inbound_messages', ':messageId'] } }, then: 'db-insert' },
     },
     {
-      label: 'A repeat raises an error that a handler turns into a REJECTED ACK on PDH.ACK',
+      label: 'A Raise Error and an On Error Continue for that same type, which does a JMS Publish to PDH.ACK',
       rule: {
         type: 'linked',
         as: 'errorType',
@@ -32,9 +32,9 @@ export default {
         to: { component: 'on-error-continue', key: 'type', holding: { component: 'jms-publish', where: { destination: 'PDH.ACK' } } },
       },
     },
-    { label: 'An invalid notification is also answered with a REJECTED ACK', rule: { type: 'handler', component: 'on-error-continue', errorType: 'JSON:SCHEMA_NOT_HONOURED' } },
+    { label: 'An On Error Continue has Error type JSON:SCHEMA_NOT_HONOURED', rule: { type: 'handler', component: 'on-error-continue', errorType: 'JSON:SCHEMA_NOT_HONOURED' } },
     {
-      label: 'The RECEIVED ACK goes out on the main path, after the insert',
+      label: 'After the Database Insert, on the main path, a JMS Publish sends to PDH.ACK',
       rule: { type: 'before', first: 'db-insert', then: 'jms-publish', thenWhere: { destination: 'PDH.ACK' }, outside: true },
     },
   ],

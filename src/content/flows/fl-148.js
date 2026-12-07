@@ -26,17 +26,17 @@ export default {
   tags: ['kafka', 'retry-topic', 'dead-letter-topic', 'error-handling', 'http-request', 'loyalty'],
   estMinutes: 45,
   flowChecks: [
-    { label: 'Completed orders are read from the orders.completed topic', rule: { type: 'source', component: 'kafka-listener', where: { topic: { is: 'orders.completed' } } } },
-    { label: 'A second flow reads the orders.completed.retry topic', rule: { type: 'source', component: 'kafka-listener', where: { topic: 'orders.completed.retry' } } },
+    { label: 'A Kafka Message Listener has Topic orders.completed', rule: { type: 'source', component: 'kafka-listener', where: { topic: { is: 'orders.completed' } } } },
+    { label: 'A second Kafka Message Listener has Topic orders.completed.retry', rule: { type: 'source', component: 'kafka-listener', where: { topic: 'orders.completed.retry' } } },
     {
-      label: 'A failure the loyalty API may get over sends the event to the retry topic from an error handler',
+      label: 'An On Error Continue for HTTP:SERVICE_UNAVAILABLE does a Kafka Publish to orders.completed.retry',
       rule: { type: 'inside', component: 'kafka-publish', within: 'on-error-continue', withinWhere: { type: 'SERVICE_UNAVAILABLE' }, where: { topic: 'orders.completed.retry' } },
     },
     {
-      label: 'A request the loyalty API refuses goes straight to the dead letter topic',
+      label: 'An On Error Continue for HTTP:BAD_REQUEST does a Kafka Publish to orders.completed.dlt',
       rule: { type: 'inside', component: 'kafka-publish', within: 'on-error-continue', withinWhere: { type: 'BAD_REQUEST' }, where: { topic: 'orders.completed.dlt' } },
     },
-    { label: 'The retry flow counts the attempts and gives up to the dead letter topic', rule: { type: 'inside', component: 'kafka-publish', within: 'choice', where: { topic: 'orders.completed.dlt' } } },
+    { label: 'Inside a Choice, a Kafka Publish sends to orders.completed.dlt after too many attempts', rule: { type: 'inside', component: 'kafka-publish', within: 'choice', where: { topic: 'orders.completed.dlt' } } },
   ],
   simulation: {
     systems: points([created]),

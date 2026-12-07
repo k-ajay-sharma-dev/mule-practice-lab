@@ -11,10 +11,10 @@ export default {
   tags: ['myproject', 'azure-file-share', 'rest', 'cloudhub', 'scheduler', 'database', 'error-handling', 'finance'],
   estMinutes: 15,
   flowChecks: [
-    { label: 'The load runs every morning at 06:15', rule: { type: 'source', component: 'scheduler', where: { strategy: 'cron', expression: '0 15 6' } } },
-    { label: 'The file is read with a GET on the File Share REST API', rule: { type: 'exists', component: 'http-request', where: { method: 'GET', path: 'fx-rates.csv' } } },
-    { label: 'The rates are bulk inserted into fx_rates after the read', rule: { type: 'before', first: 'http-request', then: 'db-bulk-insert', thenWhere: { sql: 'fx_rates' } } },
-    { label: 'A file that is not there yet (HTTP:NOT_FOUND) is handled on its own', rule: { type: 'handler', component: 'on-error-continue', errorType: 'HTTP:NOT_FOUND' } },
+    { label: 'A Scheduler has strategy cron for 06:15 (Cron expression contains 0 15 6)', rule: { type: 'source', component: 'scheduler', where: { strategy: 'cron', expression: '0 15 6' } } },
+    { label: 'An HTTP Request with Method GET has fx-rates.csv in its Path', rule: { type: 'exists', component: 'http-request', where: { method: 'GET', path: 'fx-rates.csv' } } },
+    { label: 'After the HTTP Request, a Database Bulk Insert writes to fx_rates', rule: { type: 'before', first: 'http-request', then: 'db-bulk-insert', thenWhere: { sql: 'fx_rates' } } },
+    { label: 'An On Error Continue has Error type HTTP:NOT_FOUND', rule: { type: 'handler', component: 'on-error-continue', errorType: 'HTTP:NOT_FOUND' } },
   ],
   simulation: {
     systems: {

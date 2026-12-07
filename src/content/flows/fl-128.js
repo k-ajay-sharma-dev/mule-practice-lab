@@ -17,10 +17,10 @@ export default {
   tags: ['myproject', 'caching', 'object-store', 'invalidation', 'anypoint-mq', 'banking'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'The API is a GET on /branches', rule: { type: 'source', component: 'http-listener', where: { path: '/branches', allowedMethods: 'GET' } } },
-    { label: 'The list is looked up in the Object Store before the branch master is called', rule: { type: 'before', first: 'os-retrieve', then: 'http-request' } },
+    { label: 'An HTTP Listener has Path /branches and Allowed methods GET', rule: { type: 'source', component: 'http-listener', where: { path: '/branches', allowedMethods: 'GET' } } },
+    { label: 'An Object Store: Retrieve comes before the HTTP Request', rule: { type: 'before', first: 'os-retrieve', then: 'http-request' } },
     {
-      label: 'The branch master is called only when nothing is cached',
+      label: 'The HTTP Request runs only on a miss: inside a Choice, or in an On Error Continue for OS:KEY_NOT_FOUND',
       rule: {
         type: 'any',
         rules: [
@@ -30,7 +30,7 @@ export default {
       },
     },
     {
-      label: 'A fresh list is stored after the call, under the key the lookup reads',
+      label: 'After the HTTP Request, an Object Store: Store uses the same Key as the Retrieve',
       rule: {
         type: 'all',
         rules: [
@@ -39,8 +39,8 @@ export default {
         ],
       },
     },
-    { label: 'A flow listens for change events on the branch-changes queue', rule: { type: 'source', component: 'mq-subscriber', where: { destination: 'branch-changes' } } },
-    { label: 'That flow removes the same key from the Object Store', rule: { type: 'linked', from: { component: 'os-remove', key: 'key' }, to: { component: 'os-retrieve', key: 'key' } } },
+    { label: 'A second flow starts with an Anypoint MQ Subscriber on queue branch-changes', rule: { type: 'source', component: 'mq-subscriber', where: { destination: 'branch-changes' } } },
+    { label: 'An Object Store: Remove uses the same Key as the Retrieve', rule: { type: 'linked', from: { component: 'os-remove', key: 'key' }, to: { component: 'os-retrieve', key: 'key' } } },
   ],
   simulation: {
     systems: { http: [branchMaster([{ status: 200, body: before }, { status: 200, body: after }])] },

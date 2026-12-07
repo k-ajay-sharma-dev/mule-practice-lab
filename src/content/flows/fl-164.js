@@ -10,9 +10,9 @@ export default {
   tags: ['myproject', 'azure-blob', 'download', 'sftp', 'scheduler', 'payroll'],
   estMinutes: 15,
   flowChecks: [
-    { label: 'The transfer runs at 01:30 every night', rule: { type: 'source', component: 'scheduler', where: { strategy: 'cron', expression: '30 1' } } },
-    { label: 'The file is downloaded from payroll-out', rule: { type: 'exists', component: 'azure-download-blob', where: { container: 'payroll-out', fileName: 'payments-latest.csv' } } },
-    { label: 'The downloaded file is written to the bank\'s /inbound folder', rule: { type: 'before', first: 'azure-download-blob', then: 'sftp-write', thenWhere: { path: '/inbound/' } } },
+    { label: 'A Scheduler has strategy cron with a Cron expression for 01:30 (contains 30 1)', rule: { type: 'source', component: 'scheduler', where: { strategy: 'cron', expression: '30 1' } } },
+    { label: 'Azure Download Blob has Container payroll-out and Blob name payments-latest.csv', rule: { type: 'exists', component: 'azure-download-blob', where: { container: 'payroll-out', fileName: 'payments-latest.csv' } } },
+    { label: 'After the download, an SFTP Write has a Path in /inbound/', rule: { type: 'before', first: 'azure-download-blob', then: 'sftp-write', thenWhere: { path: '/inbound/' } } },
   ],
   simulation: {
     systems: { calls: { 'azure-download-blob': { payload: csv } } },

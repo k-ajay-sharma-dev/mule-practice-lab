@@ -14,17 +14,17 @@ export default {
   tags: ['myproject', 'queues', 'anypoint-mq', 'request-reply', 'correlation-id', 'database', 'logistics'],
   estMinutes: 40,
   flowChecks: [
-    { label: 'Declarations come in on POST /declarations', rule: { type: 'source', component: 'http-listener', where: { path: '/declarations', allowedMethods: 'POST' } } },
+    { label: 'An HTTP Listener has Path /declarations and Allowed methods POST', rule: { type: 'source', component: 'http-listener', where: { path: '/declarations', allowedMethods: 'POST' } } },
     {
-      label: 'The declaration is saved as SUBMITTED before the request is published',
+      label: 'A Database Insert with SUBMITTED comes before the publish to customs-requests',
       rule: { type: 'before', first: 'db-insert', firstWhere: { sql: 'SUBMITTED' }, then: 'mq-publish', thenWhere: { destination: 'customs-requests' } },
     },
-    { label: 'Replies are read from customs-replies', rule: { type: 'source', component: 'mq-subscriber', where: { destination: 'customs-replies' } } },
+    { label: 'An Anypoint MQ Subscriber has Queue customs-replies', rule: { type: 'source', component: 'mq-subscriber', where: { destination: 'customs-replies' } } },
     {
-      label: 'A reply updates only a declaration still waiting, found by its correlation ID',
+      label: 'A Database Update on declarations uses :correlationId and only rows with status \'SUBMITTED\'',
       rule: { type: 'exists', component: 'db-update', where: { sql: { all: ['declarations', ':correlationId', "'SUBMITTED'"] } } },
     },
-    { label: 'A reply that matches no declaration is parked on customs-replies-unmatched', rule: { type: 'inside', component: 'mq-publish', within: 'choice', where: { destination: 'customs-replies-unmatched' } } },
+    { label: 'Inside a Choice, an Anypoint MQ Publish has Queue customs-replies-unmatched', rule: { type: 'inside', component: 'mq-publish', within: 'choice', where: { destination: 'customs-replies-unmatched' } } },
   ],
   simulation: {
     systems: { db: { tables: { declarations: { key: 'declaration_id', rows: [submitted, cleared] } } } },

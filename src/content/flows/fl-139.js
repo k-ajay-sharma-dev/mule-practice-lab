@@ -14,15 +14,15 @@ export default {
   tags: ['myproject', 'aggregator', 'anypoint-mq', 'database', 'idempotency', 'transactions', 'logistics'],
   estMinutes: 40,
   flowChecks: [
-    { label: 'Delivery scans are read from the parcel-delivered queue', rule: { type: 'source', component: 'mq-subscriber', where: { destination: 'parcel-delivered' } } },
-    { label: 'A scan seen before does not fail the flow', rule: { type: 'handler', component: 'on-error-continue', errorType: 'DB:QUERY_EXECUTION', within: 'try' } },
+    { label: 'An Anypoint MQ Subscriber has Queue parcel-delivered', rule: { type: 'source', component: 'mq-subscriber', where: { destination: 'parcel-delivered' } } },
+    { label: 'A Try has an On Error Continue for DB:QUERY_EXECUTION (a scan seen before)', rule: { type: 'handler', component: 'on-error-continue', errorType: 'DB:QUERY_EXECUTION', within: 'try' } },
     {
-      label: 'The delivered parcels are counted after the scan is saved',
+      label: 'A Database Insert into delivered_parcels comes before a Database Select that COUNTs delivered_parcels',
       rule: { type: 'before', first: 'db-insert', firstWhere: { sql: 'delivered_parcels' }, then: 'db-select', thenWhere: { sql: { all: ['count', 'delivered_parcels'] } } },
     },
-    { label: 'The order-delivered event is published inside the Choice', rule: { type: 'inside', component: 'mq-publish', within: 'choice', where: { destination: 'order-delivered' } } },
+    { label: 'Inside a Choice, an Anypoint MQ Publish has Queue order-delivered', rule: { type: 'inside', component: 'mq-publish', within: 'choice', where: { destination: 'order-delivered' } } },
     {
-      label: 'The notice row and the publish sit in one transaction, the row first',
+      label: 'In a Try with ALWAYS_BEGIN, a Database Insert into order_notices comes before the Anypoint MQ Publish',
       rule: {
         type: 'all',
         rules: [

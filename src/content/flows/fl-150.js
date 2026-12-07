@@ -18,18 +18,18 @@ export default {
   tags: ['myproject', 'async', 'callback', 'webhook', 'ssrf', 'vm-queue', 'until-successful', 'security'],
   estMinutes: 55,
   flowChecks: [
-    { label: 'Clients ask for an export with a POST on /exports', rule: { type: 'source', component: 'http-listener', where: { path: '/exports', allowedMethods: 'POST' } } },
+    { label: 'An HTTP Listener has Path /exports and Allowed methods POST', rule: { type: 'source', component: 'http-listener', where: { path: '/exports', allowedMethods: 'POST' } } },
     {
-      label: 'The callback address is read from client_callbacks for the calling client',
+      label: 'A Database Select reads client_callbacks using :clientId',
       rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['client_callbacks', ':clientId'] } } },
     },
-    { label: 'A client with no registered callback gets 403', rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '403' } } },
+    { label: 'Inside a Choice, a Set Variable sets httpStatus to 403', rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '403' } } },
     {
-      label: 'The slow export runs in a second flow, handed over on a VM queue',
+      label: 'A VM Publish and a VM Listener (second flow) use the same Queue name',
       rule: { type: 'linked', from: { component: 'vm-publish', key: 'queueName' }, to: { component: 'vm-listener', key: 'queueName' } },
     },
     {
-      label: 'The callback is retried a few times, to the registered address only',
+      label: 'Inside Until Successful, the HTTP Request Path is an expression #[...], never taken from callbackUrl',
       rule: {
         type: 'all',
         rules: [
@@ -39,7 +39,7 @@ export default {
       },
     },
     {
-      label: 'A callback that never gets through is recorded on the export',
+      label: 'Inside an On Error Continue, a Database Update on exports sets callback_status',
       rule: { type: 'inside', component: 'db-update', within: 'on-error-continue', where: { sql: { all: ['exports', 'callback_status'] } } },
     },
   ],

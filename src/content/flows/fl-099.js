@@ -9,16 +9,16 @@ export default {
   estMinutes: 10,
   flowChecks: [
     {
-      label: 'A Scheduler starts the flow every 5 minutes on a fixed frequency',
+      label: 'A Scheduler starts the flow: Scheduling strategy fixed-frequency, Frequency 5, Time unit MINUTES',
       rule: { type: 'source', component: 'scheduler', where: { strategy: 'fixed-frequency', frequency: 5, timeUnit: 'MINUTES' } },
     },
     {
-      label: 'The service name order-sync is kept in a variable called serviceName',
+      label: 'A Set Variable has Name serviceName and Value order-sync',
       rule: { type: 'exists', component: 'set-variable', where: { variableName: 'serviceName', value: 'order-sync' } },
     },
-    { label: 'The heartbeat message is built before it is logged', rule: { type: 'before', first: ['transform', 'set-payload'], then: 'logger' } },
+    { label: 'A Transform Message or Set Payload builds the heartbeat message before a Logger', rule: { type: 'before', first: ['transform', 'set-payload'], then: 'logger' } },
     {
-      label: 'The message holds the service name from the variable, the status ALIVE and the current time',
+      label: 'That Transform Message or Set Payload uses vars.serviceName, the text ALIVE and now()',
       rule: {
         type: 'any',
         rules: [
@@ -42,7 +42,7 @@ export default {
       },
     },
     {
-      label: 'The built message is what gets logged, at INFO level',
+      label: 'A Logger has Level INFO and its Message includes payload, so the built message is logged',
       rule: { type: 'exists', component: 'logger', where: { level: 'INFO', message: 'payload' } },
     },
   ],

@@ -11,23 +11,23 @@ export default {
   estMinutes: 20,
   flowChecks: [
     {
-      label: 'The API is a POST on /rooms/{roomId}/bookings',
+      label: 'An HTTP Listener has Path /rooms/{roomId}/bookings and Allowed methods POST',
       rule: { type: 'source', component: 'http-listener', where: { path: { all: ['/rooms/{roomId}', '/bookings'] }, allowedMethods: 'POST' } },
     },
     {
-      label: 'One Database Insert adds the booking to room_bookings with the room and the slot',
+      label: 'A Database Insert SQL inserts into room_bookings with room_id and slot_start',
       rule: { type: 'exists', component: 'db-insert', where: { sql: { all: ['insert into', 'room_bookings', 'room_id', 'slot_start'] } } },
     },
     {
-      label: 'No SELECT checks the slot first: the primary key decides',
+      label: 'There is a Database Insert and no Database Select',
       rule: { type: 'all', rules: [{ type: 'exists', component: 'db-insert' }, { type: 'absent', component: 'db-select' }] },
     },
     {
-      label: 'A new booking answers 201, set after the insert on the main path',
+      label: 'After the Database Insert, on the main path, a Set Variable sets httpStatus to 201',
       rule: { type: 'before', first: 'db-insert', then: 'set-variable', thenWhere: { variableName: 'httpStatus', value: '201' }, outside: true },
     },
     {
-      label: 'A taken slot answers 409 from an error handler for DB:QUERY_EXECUTION',
+      label: 'An error handler for DB:QUERY_EXECUTION sets httpStatus to 409',
       rule: {
         type: 'inside',
         component: 'set-variable',
@@ -37,7 +37,7 @@ export default {
       },
     },
     {
-      label: 'A database that cannot be reached answers 503, never 409',
+      label: 'An error handler for DB:CONNECTIVITY sets httpStatus to 503',
       rule: {
         type: 'inside',
         component: 'set-variable',

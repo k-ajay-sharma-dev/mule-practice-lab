@@ -9,17 +9,17 @@ export default {
   estMinutes: 35,
   flowChecks: [
     { label: 'A Scheduler starts the sync', rule: { type: 'source', component: 'scheduler' } },
-    { label: 'The watermark is read from the Object Store before the helpdesk call', rule: { type: 'before', first: 'os-retrieve', then: 'http-request' } },
+    { label: 'An Object Store: Retrieve comes before the HTTP Request', rule: { type: 'before', first: 'os-retrieve', then: 'http-request' } },
     {
-      label: 'Tickets are written with an upsert (ON CONFLICT ... DO UPDATE), so a ticket seen twice is not an error',
+      label: 'The Database Insert or Bulk Insert SQL uses ON CONFLICT ... DO UPDATE',
       rule: { type: 'exists', component: ['db-bulk-insert', 'db-insert'], where: { sql: { all: ['on conflict', 'do update'] } } },
     },
     {
-      label: 'The new watermark is stored only after the database write, on the main path',
+      label: 'An Object Store: Store comes after the database write, on the main path',
       rule: { type: 'before', first: ['db-bulk-insert', 'db-insert'], then: 'os-store', outside: true },
     },
     {
-      label: 'The watermark is never moved from an error handler',
+      label: 'The Object Store: Store is not in any error handler',
       rule: {
         type: 'all',
         rules: [
@@ -29,7 +29,7 @@ export default {
       },
     },
     {
-      label: 'The new watermark is the highest updated_at in the data, not the clock',
+      label: 'The stored watermark is the highest updated_at (max, or the last item [-1] when sorted), never now()',
       rule: {
         type: 'all',
         rules: [
@@ -48,7 +48,7 @@ export default {
       },
     },
     {
-      label: 'A Choice skips the write and keeps the watermark when no tickets come back',
+      label: 'A Choice tests sizeOf or isEmpty, with the Object Store: Store in a condition route and not in the default branch',
       rule: {
         type: 'all',
         rules: [

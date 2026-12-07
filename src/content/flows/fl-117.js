@@ -9,23 +9,23 @@ export default {
   estMinutes: 30,
   flowChecks: [
     {
-      label: 'An Anypoint MQ Subscriber reads the label-requests queue',
+      label: 'An Anypoint MQ Subscriber has Queue label-requests',
       rule: { type: 'source', component: 'mq-subscriber', where: { destination: { is: 'label-requests' } } },
     },
     {
-      label: 'The carrier call POST /labels is inside Until Successful',
+      label: 'Inside Until Successful, an HTTP Request has Method POST and Path /labels',
       rule: { type: 'inside', component: 'http-request', within: 'until-successful', where: { method: 'POST', path: '/labels' } },
     },
     {
-      label: 'Quick retries stay short: at most 3 retries, 1 to 5 seconds apart',
+      label: 'Until Successful has Max retries 1 to 3 and Millis between retries 1000 to 5000',
       rule: { type: 'exists', component: 'until-successful', where: { maxRetries: { gte: 1, lte: 3 }, millisBetweenRetries: { gte: 1000, lte: 5000 } } },
     },
     {
-      label: 'Exhausted quick retries are caught by On Error Continue for MULE:RETRY_EXHAUSTED',
+      label: 'An On Error Continue has Error type MULE:RETRY_EXHAUSTED',
       rule: { type: 'exists', component: 'on-error-continue', where: { type: 'RETRY_EXHAUSTED' } },
     },
     {
-      label: 'That handler sends the request to the delayed queue for a slow retry',
+      label: 'Inside that handler, an Anypoint MQ Publish has a Queue name containing delayed',
       rule: {
         type: 'inside',
         component: 'mq-publish',
@@ -35,7 +35,7 @@ export default {
       },
     },
     {
-      label: 'A second subscriber reads the delayed queue that the handler publishes to',
+      label: 'A second Anypoint MQ Subscriber has the same Queue as that delayed publish',
       rule: {
         type: 'linked',
         from: { component: 'mq-publish', where: { destination: 'delayed' }, key: 'destination' },
@@ -43,7 +43,7 @@ export default {
       },
     },
     {
-      label: 'A Choice on the attempt count sends the request to the DLQ when slow retries are used up',
+      label: 'A Choice route Condition tests attempt, and an Anypoint MQ Publish in the Choice has a Queue name containing dlq',
       rule: {
         type: 'all',
         rules: [
@@ -53,7 +53,7 @@ export default {
       },
     },
     {
-      label: 'Both subscribers run the same steps through one sub-flow',
+      label: 'Both subscribers use two Flow References to one shared sub-flow',
       rule: {
         type: 'all',
         rules: [

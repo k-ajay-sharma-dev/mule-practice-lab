@@ -12,16 +12,16 @@ export default {
   estMinutes: 50,
   flowChecks: [
     { label: 'A Scheduler starts the nightly Item run', rule: { type: 'source', component: 'scheduler' } },
-    { label: 'Support can start a run for one type with POST /pdh/outbound/{messageType}', rule: { type: 'source', component: 'http-listener', where: { path: '/pdh/outbound/', allowedMethods: 'POST' } } },
+    { label: 'An HTTP Listener has a Path starting /pdh/outbound/ and Allowed methods POST', rule: { type: 'source', component: 'http-listener', where: { path: '/pdh/outbound/', allowedMethods: 'POST' } } },
     {
-      label: 'Both triggers call one shared flow',
+      label: 'Two Flow References (one per trigger) call a shared flow that exists',
       rule: { type: 'all', rules: [{ type: 'exists', component: 'flow-ref', min: 2 }, { type: 'refs' }] },
     },
-    { label: 'A type that already has a RUNNING job gets 409', rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '409' } } },
-    { label: 'The job row is written before the background work starts', rule: { type: 'before', first: 'db-insert', firstWhere: { sql: 'pdh_outbound_jobs' }, then: 'async' } },
-    { label: 'Oracle generates the messages in an Async scope', rule: { type: 'inside', component: 'db-stored-procedure', within: 'async' } },
+    { label: 'Inside a Choice, a Set Variable sets httpStatus to 409', rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '409' } } },
+    { label: 'A Database Insert into pdh_outbound_jobs comes before the Async scope', rule: { type: 'before', first: 'db-insert', firstWhere: { sql: 'pdh_outbound_jobs' }, then: 'async' } },
+    { label: 'A Database Stored Procedure is inside the Async scope', rule: { type: 'inside', component: 'db-stored-procedure', within: 'async' } },
     {
-      label: 'A failed generation marks the job FAILED and announces nothing',
+      label: 'An On Error Continue has a Database Update to FAILED',
       rule: { type: 'inside', component: 'db-update', within: 'on-error-continue', where: { sql: 'FAILED' } },
     },
   ],

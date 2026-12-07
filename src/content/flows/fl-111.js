@@ -9,15 +9,15 @@ export default {
   estMinutes: 10,
   flowChecks: [
     {
-      label: 'The whole order is saved in a variable called order before the insert',
+      label: 'A Set Variable (Name order, Value #[payload]) comes before the Database Insert',
       rule: { type: 'before', first: 'set-variable', firstWhere: { variableName: 'order', value: 'payload]' }, then: 'db-insert' },
     },
     {
-      label: 'The order is saved with Database Insert before the Try',
+      label: 'The Database Insert comes before the Try',
       rule: { type: 'before', first: 'db-insert', then: 'try' },
     },
     {
-      label: 'The insert stays outside the Try, so a failed insert still fails the request',
+      label: 'The Database Insert is not inside the Try, so a failed insert still fails the request',
       rule: {
         type: 'all',
         rules: [
@@ -27,7 +27,7 @@ export default {
       },
     },
     {
-      label: 'The loyalty request with customerId and amount is built before the call',
+      label: 'A Transform Message with customerId and amount comes before the HTTP Request',
       rule: {
         type: 'all',
         rules: [
@@ -37,19 +37,19 @@ export default {
       },
     },
     {
-      label: 'The loyalty call is inside a Try scope',
+      label: 'Inside a Try, the HTTP Request has a Path containing /loyalty',
       rule: { type: 'inside', component: 'http-request', within: 'try', where: { path: '/loyalty' } },
     },
     {
-      label: 'The Try has its own On Error Continue',
+      label: 'The Try has an On Error Continue in its error handling',
       rule: { type: 'handler', component: 'on-error-continue', within: 'try' },
     },
     {
-      label: 'The handler logs a warning',
+      label: 'Inside the On Error Continue, a Logger has Level WARN',
       rule: { type: 'inside', component: 'logger', within: 'on-error-continue', where: { level: 'WARN' } },
     },
     {
-      label: 'The CONFIRMED reply is set after the Try, on the main path',
+      label: 'After the Try, on the main path, a Set Payload or Transform Message returns CONFIRMED',
       rule: {
         type: 'any',
         rules: [

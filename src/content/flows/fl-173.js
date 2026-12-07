@@ -21,7 +21,7 @@ export default {
   estMinutes: 50,
   flowChecks: [
     {
-      label: 'A Scheduler picks up READY messages',
+      label: 'A Scheduler flow has a Database Select on pdh_outbound_messages for \'READY\' rows',
       rule: {
         type: 'all',
         rules: [
@@ -30,14 +30,14 @@ export default {
         ],
       },
     },
-    { label: 'Each message is uploaded to pdh-outbound inside the loop', rule: { type: 'inside', component: 'azure-upload-blob', within: 'foreach', where: { container: 'pdh-outbound' } } },
-    { label: 'The notification is published only after the upload', rule: { type: 'before', first: 'azure-upload-blob', then: 'jms-publish', thenWhere: { destination: 'PDH.OUTBOUND.NOTIFY' }, outside: true } },
+    { label: 'Inside a For Each, Azure Upload Blob writes to container pdh-outbound', rule: { type: 'inside', component: 'azure-upload-blob', within: 'foreach', where: { container: 'pdh-outbound' } } },
+    { label: 'After the upload, a JMS Publish sends to PDH.OUTBOUND.NOTIFY', rule: { type: 'before', first: 'azure-upload-blob', then: 'jms-publish', thenWhere: { destination: 'PDH.OUTBOUND.NOTIFY' }, outside: true } },
     {
-      label: 'The row is marked SENT after the publish, only if it is still READY',
+      label: 'After the publish, a Database Update sets \'SENT\' WHERE ... status = \'READY\'',
       rule: { type: 'before', first: 'jms-publish', then: 'db-update', thenWhere: { sql: { all: ["'SENT'", "status = 'READY'"] } }, outside: true },
     },
     {
-      label: 'A failure counts an attempt and ends at FAILED after five',
+      label: 'An On Error Continue has a Database Update that counts attempts and sets FAILED',
       rule: { type: 'inside', component: 'db-update', within: 'on-error-continue', where: { sql: { all: ['attempts', 'FAILED'] } } },
     },
   ],

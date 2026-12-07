@@ -8,13 +8,13 @@ export default {
   tags: ['cache-scope', 'caching', 'http', 'http-request', 'performance'],
   estMinutes: 12,
   flowChecks: [
-    { label: 'An HTTP Listener accepts GET requests', rule: { type: 'source', component: 'http-listener', where: { allowedMethods: 'GET' } } },
+    { label: 'An HTTP Listener has Allowed methods GET', rule: { type: 'source', component: 'http-listener', where: { allowedMethods: 'GET' } } },
     {
-      label: 'The call GET /reference/v1/currencies is inside the Cache scope',
+      label: 'Inside a Cache scope, an HTTP Request has Method GET and Path /reference/v1/currencies',
       rule: { type: 'inside', component: 'http-request', within: 'cache', where: { method: 'GET', path: '/reference/v1/currencies' } },
     },
     {
-      label: 'The Cache scope uses its own caching strategy, not the default one',
+      label: 'The Cache has a Caching strategy filled in, with a name that does not contain default',
       rule: {
         type: 'all',
         rules: [
@@ -24,11 +24,11 @@ export default {
       },
     },
     {
-      label: 'The reshaping to the short list happens inside the Cache scope, so the small result is what gets cached',
+      label: 'Inside the Cache, a Transform Message builds the short list (with the code field)',
       rule: { type: 'inside', component: 'transform', within: 'cache', where: { script: 'code' } },
     },
     {
-      label: 'A Logger inside the Cache scope records each cache miss',
+      label: 'Inside the Cache, a Logger Message contains the word miss',
       rule: { type: 'inside', component: 'logger', within: 'cache', where: { message: 'miss' } },
     },
   ],

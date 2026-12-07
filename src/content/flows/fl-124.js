@@ -18,9 +18,9 @@ export default {
   tags: ['salesforce', 'platform-events', 'webhook', 'foreach', 'decoupling', 'logistics'],
   estMinutes: 25,
   flowChecks: [
-    { label: 'The carrier webhook is a POST on /carrier/scan-events', rule: { type: 'source', component: 'http-listener', where: { path: '/carrier/scan-events', allowedMethods: 'POST' } } },
+    { label: 'An HTTP Listener has Path /carrier/scan-events and Allowed methods POST', rule: { type: 'source', component: 'http-listener', where: { path: '/carrier/scan-events', allowedMethods: 'POST' } } },
     {
-      label: 'Only DELIVERED scans become events',
+      label: 'Only DELIVERED scans go on (filter in Transform Message, For Each collection, or a Choice condition)',
       rule: {
         type: 'any',
         rules: [
@@ -31,11 +31,11 @@ export default {
       },
     },
     {
-      label: 'Each delivery is published as a Parcel_Delivered__e platform event inside a For Each',
+      label: 'Inside a For Each, Salesforce Publish Platform Event Message has name Parcel_Delivered__e',
       rule: { type: 'inside', component: 'sf-publish-platform-event', within: 'foreach', where: { platformEventName: 'Parcel_Delivered__e' } },
     },
     {
-      label: 'The event message uses the custom field names, which end in __c',
+      label: 'The Transform Message or Set Payload uses the fields Tracking_Number__c and Delivered_At__c',
       rule: {
         type: 'any',
         rules: [
@@ -45,7 +45,7 @@ export default {
       },
     },
     {
-      label: 'Mule no longer queries or updates Cases itself',
+      label: 'The design publishes events and has no Salesforce Query, Update or Upsert',
       rule: {
         type: 'all',
         rules: [
@@ -55,7 +55,7 @@ export default {
       },
     },
     {
-      label: 'When Salesforce cannot take the events, the carrier gets 503 so it sends the batch again',
+      label: 'An On Error Propagate for a SALESFORCE error (or ANY) sets httpStatus to 503',
       rule: {
         type: 'inside',
         component: 'set-variable',

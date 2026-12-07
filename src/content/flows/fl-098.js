@@ -8,11 +8,11 @@ export default {
   tags: ['http-listener', 'http', 'json', 'retail'],
   estMinutes: 10,
   flowChecks: [
-    { label: 'An HTTP Listener receives requests on /store/hours', rule: { type: 'source', component: 'http-listener', where: { path: '/store/hours' } } },
-    { label: 'The listener allows the GET method', rule: { type: 'source', component: 'http-listener', where: { allowedMethods: 'GET' } } },
-    { label: 'The arrival of a request is logged before the response is built', rule: { type: 'before', first: 'logger', then: ['set-payload', 'transform'] } },
+    { label: 'An HTTP Listener at the start of the flow has the Path /store/hours', rule: { type: 'source', component: 'http-listener', where: { path: '/store/hours' } } },
+    { label: 'The HTTP Listener has Allowed methods GET', rule: { type: 'source', component: 'http-listener', where: { allowedMethods: 'GET' } } },
+    { label: 'A Logger comes before the Set Payload or Transform Message that builds the response', rule: { type: 'before', first: 'logger', then: ['set-payload', 'transform'] } },
     {
-      label: 'The response holds the fixed hours, 09:00 to 18:00',
+      label: 'Set Payload or Transform Message builds the fixed hours 09:00 and 18:00',
       rule: {
         type: 'all',
         rules: [
@@ -34,7 +34,7 @@ export default {
       },
     },
     {
-      label: 'The response is JSON',
+      label: 'The Set Payload value or Transform Message script says output application/json',
       rule: {
         type: 'any',
         rules: [
@@ -43,7 +43,7 @@ export default {
         ],
       },
     },
-    { label: 'A second Logger records that the response is ready', rule: { type: 'before', first: ['set-payload', 'transform'], then: 'logger' } },
+    { label: 'A second Logger comes after the Set Payload or Transform Message', rule: { type: 'before', first: ['set-payload', 'transform'], then: 'logger' } },
   ],
   simulation: {
     tests: [

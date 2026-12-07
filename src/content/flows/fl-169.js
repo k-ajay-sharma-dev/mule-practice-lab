@@ -12,11 +12,11 @@ export default {
   tags: ['myproject', 'azure-blob', 'multipart', 'upload', 'http', 'insurance'],
   estMinutes: 25,
   flowChecks: [
-    { label: 'Photos come in on POST /claims/{claimId}/photos', rule: { type: 'source', component: 'http-listener', where: { path: '/claims/{claimId}/photos', allowedMethods: 'POST' } } },
-    { label: 'The upload sends the photo part\'s content, not the whole form', rule: { type: 'exists', component: 'azure-upload-blob', where: { container: 'claim-photos', fileStream: 'parts.photo.content' } } },
-    { label: 'The content type comes from the part\'s own headers', rule: { type: 'exists', component: 'azure-upload-blob', where: { contentType: 'Content-Type' } } },
-    { label: 'A form without a photo part gets 400', rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '400' } } },
-    { label: 'The stored photo is recorded against the claim', rule: { type: 'before', first: 'azure-upload-blob', then: 'db-insert', thenWhere: { sql: 'claim_photos' } } },
+    { label: 'An HTTP Listener has Path /claims/{claimId}/photos and Allowed methods POST', rule: { type: 'source', component: 'http-listener', where: { path: '/claims/{claimId}/photos', allowedMethods: 'POST' } } },
+    { label: 'Azure Upload Blob has Container claim-photos and Content from parts.photo.content', rule: { type: 'exists', component: 'azure-upload-blob', where: { container: 'claim-photos', fileStream: 'parts.photo.content' } } },
+    { label: 'The Azure Upload Blob Content type reads the part\'s Content-Type header', rule: { type: 'exists', component: 'azure-upload-blob', where: { contentType: 'Content-Type' } } },
+    { label: 'Inside a Choice, a Set Variable sets httpStatus to 400', rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '400' } } },
+    { label: 'After the upload, a Database Insert writes to claim_photos', rule: { type: 'before', first: 'azure-upload-blob', then: 'db-insert', thenWhere: { sql: 'claim_photos' } } },
   ],
   simulation: {
     systems: { db: { tables: { claim_photos: { columns: ['claim_id', 'blob_name', 'content_type'], rows: [] } } } },

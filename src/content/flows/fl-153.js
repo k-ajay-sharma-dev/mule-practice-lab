@@ -11,10 +11,10 @@ export default {
   tags: ['myproject', 'queues', 'anypoint-mq', 'splitter', 'foreach', 'retail'],
   estMinutes: 15,
   flowChecks: [
-    { label: 'Batches are read from till-batches', rule: { type: 'source', component: 'mq-subscriber', where: { destination: 'till-batches' } } },
-    { label: 'The store ID is kept before the loop', rule: { type: 'before', first: 'set-variable', firstWhere: { value: 'storeId' }, then: 'foreach' } },
-    { label: 'A For Each goes over the sales in the batch', rule: { type: 'exists', component: 'foreach', where: { collection: 'sales' } } },
-    { label: 'Each sale is published to sale-lines inside the loop', rule: { type: 'inside', component: 'mq-publish', within: 'foreach', where: { destination: 'sale-lines' } } },
+    { label: 'An Anypoint MQ Subscriber has Queue till-batches', rule: { type: 'source', component: 'mq-subscriber', where: { destination: 'till-batches' } } },
+    { label: 'A Set Variable keeping storeId comes before the For Each', rule: { type: 'before', first: 'set-variable', firstWhere: { value: 'storeId' }, then: 'foreach' } },
+    { label: 'A For Each has a Collection of the sales', rule: { type: 'exists', component: 'foreach', where: { collection: 'sales' } } },
+    { label: 'Inside the For Each, an Anypoint MQ Publish has Queue sale-lines', rule: { type: 'inside', component: 'mq-publish', within: 'foreach', where: { destination: 'sale-lines' } } },
   ],
   simulation: {
     tests: [

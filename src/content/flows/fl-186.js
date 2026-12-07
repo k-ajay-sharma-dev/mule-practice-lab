@@ -15,12 +15,12 @@ export default {
   tags: ['myproject', 'azure-file-share', 'smb', 'claim', 'rename', 'concurrency', 'recovery', 'logistics'],
   estMinutes: 55,
   flowChecks: [
-    { label: 'Each file is claimed with a rename before it is read', rule: { type: 'before', first: 'file-rename', then: 'file-read' } },
-    { label: 'The claim and the work each have their own On Error Continue, so a lost claim is skipped', rule: { type: 'inside', component: 'on-error-continue', within: 'try', min: 2 } },
-    { label: 'A claimed file is posted and then moved to processed', rule: { type: 'before', first: 'http-request', then: 'file-move', thenWhere: { targetPath: 'processed' }, outside: true } },
-    { label: 'When the post fails, the file is renamed back so it is tried again', rule: { type: 'inside', component: 'file-rename', within: 'on-error-continue', min: 1 } },
-    { label: 'A second scheduled flow sweeps up stale claims', rule: { type: 'flows', kind: 'flow', min: 2 } },
-    { label: 'The sweeper hands back only claims older than 30 minutes', rule: { type: 'routes', component: 'choice', routeWhere: { expression: 'PT30M' } } },
+    { label: 'A File Rename comes before the File Read', rule: { type: 'before', first: 'file-rename', then: 'file-read' } },
+    { label: 'Two On Error Continue handlers sit in Try scopes (one for the claim, one for the work)', rule: { type: 'inside', component: 'on-error-continue', within: 'try', min: 2 } },
+    { label: 'After the HTTP Request, a File Move goes to the processed folder', rule: { type: 'before', first: 'http-request', then: 'file-move', thenWhere: { targetPath: 'processed' }, outside: true } },
+    { label: 'Inside an On Error Continue, a File Rename puts the file back', rule: { type: 'inside', component: 'file-rename', within: 'on-error-continue', min: 1 } },
+    { label: 'The design has two flows, the second one sweeping up stale claims', rule: { type: 'flows', kind: 'flow', min: 2 } },
+    { label: 'A Choice route Condition uses PT30M (30 minutes)', rule: { type: 'routes', component: 'choice', routeWhere: { expression: 'PT30M' } } },
   ],
   simulation: {
     properties: { 'worker.id': 'w1' },

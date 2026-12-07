@@ -12,12 +12,12 @@ export default {
   tags: ['object-store', 'feature-flag', 'choice', 'http-request', 'migration', 'e-commerce'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'The quote API is a POST on /tax/quote', rule: { type: 'source', component: 'http-listener', where: { path: '/tax/quote', allowedMethods: 'POST' } } },
-    { label: 'The flag is read from the Object Store on each request, before the Choice', rule: { type: 'before', first: 'os-retrieve', then: 'choice' } },
-    { label: 'The new provider is called on its own Choice route', rule: { type: 'inside', component: 'http-request', within: 'choice', where: { path: 'taxnow' } } },
-    { label: 'The legacy engine is called on another route', rule: { type: 'inside', component: 'http-request', within: 'choice', where: { path: 'legacy-tax' } } },
+    { label: 'An HTTP Listener has Path /tax/quote and Allowed methods POST', rule: { type: 'source', component: 'http-listener', where: { path: '/tax/quote', allowedMethods: 'POST' } } },
+    { label: 'An Object Store: Retrieve comes before the Choice', rule: { type: 'before', first: 'os-retrieve', then: 'choice' } },
+    { label: 'Inside the Choice, an HTTP Request has a Path containing taxnow', rule: { type: 'inside', component: 'http-request', within: 'choice', where: { path: 'taxnow' } } },
+    { label: 'Inside the Choice, an HTTP Request has a Path containing legacy-tax', rule: { type: 'inside', component: 'http-request', within: 'choice', where: { path: 'legacy-tax' } } },
     {
-      label: 'An admin endpoint stores the flag under the same key the quote reads',
+      label: 'An HTTP Listener (PUT /admin/flags/tax-provider) and an Object Store: Store using the same Key as the Retrieve',
       rule: {
         type: 'all',
         rules: [
@@ -26,7 +26,7 @@ export default {
         ],
       },
     },
-    { label: 'The flag is stored only after its value is checked', rule: { type: 'inside', component: 'os-store', within: 'choice' } },
+    { label: 'The Object Store: Store is inside a Choice that checks the value', rule: { type: 'inside', component: 'os-store', within: 'choice' } },
   ],
   simulation: {
     systems: {

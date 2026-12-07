@@ -17,9 +17,9 @@ export default {
   tags: ['myproject', 'sftp', 'sftp-listener', 'plans', 'transaction', 'archive', 'planning'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'Forecast files are picked up from /outbound/forecast once their size is stable', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/outbound/forecast', timeBetweenSizeCheck: { gte: 1 } } } },
+    { label: 'An SFTP listener on /outbound/forecast has a Size check wait above 0', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/outbound/forecast', timeBetweenSizeCheck: { gte: 1 } } } },
     {
-      label: 'The week\'s old rows are deleted and the new rows inserted in one transaction',
+      label: 'A Try with ALWAYS_BEGIN holds a Database Delete and a Bulk Insert, both on forecast_staging',
       rule: {
         type: 'all',
         rules: [
@@ -28,9 +28,9 @@ export default {
         ],
       },
     },
-    { label: 'The delete comes before the insert', rule: { type: 'before', first: 'db-delete', then: 'db-bulk-insert' } },
-    { label: 'The file is archived after the load', rule: { type: 'before', first: 'db-bulk-insert', then: 'sftp-move', thenWhere: { targetPath: 'archive' }, outside: true } },
-    { label: 'A failed load moves the file to the error folder', rule: { type: 'inside', component: 'sftp-move', within: ['on-error-continue', 'on-error-propagate'], where: { targetPath: 'error' } } },
+    { label: 'The Database Delete comes before the Database Bulk Insert', rule: { type: 'before', first: 'db-delete', then: 'db-bulk-insert' } },
+    { label: 'After the Bulk Insert, an SFTP Move has a Target directory containing archive', rule: { type: 'before', first: 'db-bulk-insert', then: 'sftp-move', thenWhere: { targetPath: 'archive' }, outside: true } },
+    { label: 'An error handler has an SFTP Move to the error folder', rule: { type: 'inside', component: 'sftp-move', within: ['on-error-continue', 'on-error-propagate'], where: { targetPath: 'error' } } },
   ],
   simulation: {
     systems: { files: { [file]: csv }, db: { tables } },

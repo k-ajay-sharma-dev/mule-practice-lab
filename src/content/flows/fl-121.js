@@ -9,27 +9,27 @@ export default {
   estMinutes: 15,
   flowChecks: [
     {
-      label: 'The API is a DELETE on /customers/{customerId}/addresses/{addressId}',
+      label: 'An HTTP Listener has Path /customers/{customerId}/addresses/{addressId} and Allowed methods DELETE',
       rule: { type: 'source', component: 'http-listener', where: { path: { all: ['/customers/{customerId}', '/addresses/{addressId}'] }, allowedMethods: 'DELETE' } },
     },
     {
-      label: 'One Database Delete removes the row, matching both the address ID and the customer ID',
+      label: 'A Database Delete SQL deletes from customer_addresses, matching address_id and customer_id',
       rule: { type: 'exists', component: 'db-delete', where: { sql: { all: ['delete from', 'customer_addresses', 'address_id', 'customer_id'] } } },
     },
     {
-      label: 'A Choice reads affectedRows from the delete result',
+      label: 'A Choice route Condition reads affectedRows',
       rule: { type: 'routes', component: 'choice', routeWhere: { expression: 'affectedRows' } },
     },
     {
-      label: 'The Choice comes after the delete',
+      label: 'The Choice comes after the Database Delete',
       rule: { type: 'before', first: 'db-delete', then: 'choice' },
     },
     {
-      label: 'When no row was deleted, vars.httpStatus is set to 404 inside the Choice',
+      label: 'Inside the Choice, a Set Variable has Name httpStatus and Value 404',
       rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '404' } },
     },
     {
-      label: 'When the row was deleted, vars.httpStatus is set to 204',
+      label: 'A Set Variable has Name httpStatus and Value 204',
       rule: { type: 'exists', component: 'set-variable', where: { variableName: 'httpStatus', value: '204' } },
     },
   ],

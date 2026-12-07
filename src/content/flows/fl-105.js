@@ -8,16 +8,16 @@ export default {
   tags: ['foreach', 'for-each', 'http', 'retail'],
   estMinutes: 10,
   flowChecks: [
-    { label: 'An HTTP Listener receives the order', rule: { type: 'source', component: 'http-listener' } },
-    { label: 'For Each loops over payload.lines', rule: { type: 'exists', component: 'foreach', where: { collection: 'lines' } } },
+    { label: 'An HTTP Listener starts the flow', rule: { type: 'source', component: 'http-listener' } },
+    { label: 'A For Each has Collection payload.lines', rule: { type: 'exists', component: 'foreach', where: { collection: 'lines' } } },
     {
-      label: 'The inventory call POST /inventory/reservations is inside the For Each',
+      label: 'Inside the For Each, an HTTP Request has Method POST and Path /inventory/reservations',
       rule: { type: 'inside', component: 'http-request', within: 'foreach', where: { method: 'POST', path: '/inventory/reservations' } },
     },
-    { label: 'The SKU of each line is logged inside the For Each', rule: { type: 'inside', component: 'logger', within: 'foreach', where: { message: 'sku' } } },
-    { label: 'The response is built once, after the For Each and not inside it', rule: { type: 'before', first: 'foreach', then: 'transform', outside: true } },
+    { label: 'Inside the For Each, a Logger Message includes the line\'s sku', rule: { type: 'inside', component: 'logger', within: 'foreach', where: { message: 'sku' } } },
+    { label: 'A Transform Message comes after the For Each, not inside it', rule: { type: 'before', first: 'foreach', then: 'transform', outside: true } },
     {
-      label: 'The response holds the orderId, the status RESERVED and the number of lines',
+      label: 'The Transform Message script outputs orderId, the text RESERVED and the line count (sizeOf or counter)',
       rule: {
         type: 'all',
         rules: [

@@ -18,14 +18,14 @@ export default {
   tags: ['myproject', 'dynamic-routing', 'routing-table', 'database', 'http-request', 'anypoint-mq', 'content-based-router'],
   estMinutes: 30,
   flowChecks: [
-    { label: 'Orders are read from the orders-to-fulfil queue', rule: { type: 'source', component: 'mq-subscriber', where: { destination: 'orders-to-fulfil' } } },
+    { label: 'An Anypoint MQ Subscriber has Queue orders-to-fulfil', rule: { type: 'source', component: 'mq-subscriber', where: { destination: 'orders-to-fulfil' } } },
     {
-      label: 'The route for the order\'s region is read from fulfilment_routes before the partner is called',
+      label: 'A Database Select from fulfilment_routes using :region comes before the HTTP Request',
       rule: { type: 'before', first: 'db-select', firstWhere: { sql: { all: ['fulfilment_routes', ':region'] } }, then: 'http-request' },
     },
-    { label: 'Only active routes count', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['fulfilment_routes', 'active'] } } } },
-    { label: 'The partner endpoint comes from the row, not from a path written in the flow', rule: { type: 'exists', component: 'http-request', where: { path: { all: ['#['], not: '/fellside' } } } },
-    { label: 'An order with no route goes to the orders-unrouted queue on its own Choice route', rule: { type: 'inside', component: 'mq-publish', within: 'choice', where: { destination: 'orders-unrouted' } } },
+    { label: 'That Database Select SQL also filters on active', rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['fulfilment_routes', 'active'] } } } },
+    { label: 'The HTTP Request Path is an expression #[...] from the row, with no partner path typed in', rule: { type: 'exists', component: 'http-request', where: { path: { all: ['#['], not: '/fellside' } } } },
+    { label: 'Inside a Choice, an Anypoint MQ Publish has Queue orders-unrouted', rule: { type: 'inside', component: 'mq-publish', within: 'choice', where: { destination: 'orders-unrouted' } } },
   ],
   simulation: {
     systems: { ...db(routes), http: partners },

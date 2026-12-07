@@ -11,9 +11,9 @@ export default {
   tags: ['dataweave', 'readUrl', 'classpath', 'reference-data', 'choice', '400', 'delivery'],
   estMinutes: 20,
   flowChecks: [
-    { label: 'The API is a GET on /delivery-days/check', rule: { type: 'source', component: 'http-listener', where: { path: '/delivery-days/check', allowedMethods: 'GET' } } },
+    { label: 'An HTTP Listener has Path /delivery-days/check and Allowed methods GET', rule: { type: 'source', component: 'http-listener', where: { path: '/delivery-days/check', allowedMethods: 'GET' } } },
     {
-      label: 'The calendar is read from holidays.json in the app with readUrl',
+      label: 'readUrl("classpath://holidays.json") is used in a Transform Message, Set Payload or Set Variable',
       rule: {
         type: 'any',
         rules: [
@@ -22,7 +22,7 @@ export default {
         ],
       },
     },
-    { label: 'A Choice route answers 400 when the date is missing', rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '400' } } },
+    { label: 'Inside a Choice, a Set Variable sets httpStatus to 400', rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '400' } } },
   ],
   simulation: {
     systems: { files: { 'holidays.json': holidays } },

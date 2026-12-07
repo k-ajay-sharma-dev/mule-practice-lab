@@ -8,9 +8,9 @@ export default {
   tags: ['dataweave', 'http-listener', 'json', 'hr'],
   estMinutes: 10,
   flowChecks: [
-    { label: 'An HTTP Listener receives the POST on /employees', rule: { type: 'source', component: 'http-listener', where: { path: '/employees', allowedMethods: 'POST' } } },
+    { label: 'An HTTP Listener has Path /employees and Allowed methods POST', rule: { type: 'source', component: 'http-listener', where: { path: '/employees', allowedMethods: 'POST' } } },
     {
-      label: 'Transform Message builds fullName from the first and last name',
+      label: 'The Transform Message script builds fullName from firstName and lastName',
       rule: {
         type: 'all',
         rules: [
@@ -21,7 +21,7 @@ export default {
       },
     },
     {
-      label: 'Transform Message renames dept to department',
+      label: 'The Transform Message script outputs department from dept',
       rule: {
         type: 'all',
         rules: [
@@ -31,7 +31,7 @@ export default {
       },
     },
     {
-      label: 'The response keeps employeeId and startDate',
+      label: 'The Transform Message script includes employeeId and startDate',
       rule: {
         type: 'all',
         rules: [
@@ -41,11 +41,11 @@ export default {
       },
     },
     {
-      label: 'The employee ID is logged when the request arrives, before the Transform Message',
+      label: 'A Logger with employeeId in its Message comes before the Transform Message',
       rule: { type: 'before', first: 'logger', firstWhere: { message: 'employeeId' }, then: 'transform' },
     },
     {
-      label: 'The full name is logged after the Transform Message',
+      label: 'A Logger with fullName in its Message comes after the Transform Message',
       rule: { type: 'before', first: 'transform', then: 'logger', thenWhere: { message: 'fullName' } },
     },
   ],

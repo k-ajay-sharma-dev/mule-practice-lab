@@ -16,11 +16,11 @@ export default {
   tags: ['myproject', 'azure-file-share', 'smb', 'watermark', 'object-store', 'polling', 'read-only', 'transport'],
   estMinutes: 40,
   flowChecks: [
-    { label: 'The watermark is read before the folder is listed', rule: { type: 'before', first: 'os-retrieve', then: 'file-list', thenWhere: { directoryPath: dir } } },
-    { label: 'Only files newer than the watermark are kept, oldest first', rule: { type: 'exists', component: 'transform', where: { script: { all: ['timestamp', 'orderBy'] } } } },
-    { label: 'Each new file is posted to the journey planner inside the loop', rule: { type: 'inside', component: 'http-request', within: 'foreach', where: { path: '/journey-planner/v1/timetables' } } },
-    { label: 'The watermark moves to each file\'s time right after that file is posted', rule: { type: 'before', first: 'http-request', then: 'os-store', outside: true } },
-    { label: 'The watermark is stored inside the loop, one file at a time', rule: { type: 'inside', component: 'os-store', within: 'foreach' } },
+    { label: 'An Object Store: Retrieve comes before the File List of /mnt/timetables/published', rule: { type: 'before', first: 'os-retrieve', then: 'file-list', thenWhere: { directoryPath: dir } } },
+    { label: 'A Transform Message filters on timestamp and sorts with orderBy', rule: { type: 'exists', component: 'transform', where: { script: { all: ['timestamp', 'orderBy'] } } } },
+    { label: 'Inside a For Each, an HTTP Request has Path /journey-planner/v1/timetables', rule: { type: 'inside', component: 'http-request', within: 'foreach', where: { path: '/journey-planner/v1/timetables' } } },
+    { label: 'An Object Store: Store comes after the HTTP Request, not in an error handler', rule: { type: 'before', first: 'http-request', then: 'os-store', outside: true } },
+    { label: 'The Object Store: Store is inside the For Each', rule: { type: 'inside', component: 'os-store', within: 'foreach' } },
   ],
   simulation: {
     systems: {

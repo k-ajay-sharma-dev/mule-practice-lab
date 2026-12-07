@@ -13,15 +13,15 @@ export default {
   estMinutes: 20,
   flowChecks: [
     {
-      label: 'The reporting flow listens on the topic FLEET.EVENTS',
+      label: 'A JMS On New Message has Destination FLEET.EVENTS',
       rule: { type: 'source', component: 'jms-listener', where: { destination: 'FLEET.EVENTS' } },
     },
     {
-      label: 'The subscription is durable and has a fixed name',
+      label: 'That listener has Durable topic subscription true and a Subscription name',
       rule: { type: 'source', component: 'jms-listener', where: { durable: 'true', subscriptionName: { set: true } } },
     },
-    { label: 'One consumer on the topic subscription, so each event is stored once', rule: { type: 'source', component: 'jms-listener', where: { numberOfConsumers: 1 } } },
-    { label: 'Only departures and arrivals are stored', rule: { type: 'inside', component: 'db-insert', within: 'choice', where: { sql: 'fleet_movements' } } },
+    { label: 'That listener has Number of consumers 1', rule: { type: 'source', component: 'jms-listener', where: { numberOfConsumers: 1 } } },
+    { label: 'The Database Insert into fleet_movements is inside a Choice', rule: { type: 'inside', component: 'db-insert', within: 'choice', where: { sql: 'fleet_movements' } } },
   ],
   simulation: {
     systems: { db: { tables: { fleet_movements: { key: 'event_id', rows: [] } } } },

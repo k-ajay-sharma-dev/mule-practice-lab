@@ -11,19 +11,19 @@ export default {
   estMinutes: 20,
   flowChecks: [
     {
-      label: 'The API is a POST on /wallets/{staffId}/payments',
+      label: 'An HTTP Listener has Path /wallets/{staffId}/payments and Allowed methods POST',
       rule: { type: 'source', component: 'http-listener', where: { path: { all: ['/wallets/{staffId}', '/payments'] }, allowedMethods: 'POST' } },
     },
     {
-      label: 'The wallet is read from the wallets table before anything is decided',
+      label: 'A Database Select reads wallets by staff_id',
       rule: { type: 'exists', component: 'db-select', where: { sql: { all: ['wallets', 'staff_id'] } } },
     },
     {
-      label: 'A Raise Error with a type for a low balance sits inside the Choice',
+      label: 'Inside a Choice, a Raise Error has an Error type containing INSUFFICIENT_FUNDS',
       rule: { type: 'inside', component: 'raise-error', within: 'choice', where: { type: 'INSUFFICIENT_FUNDS' } },
     },
     {
-      label: 'An error handler names the low balance error and answers 422',
+      label: 'An error handler whose Error type is that INSUFFICIENT_FUNDS type sets httpStatus to 422',
       rule: {
         type: 'linked',
         as: 'errorType',
@@ -32,7 +32,7 @@ export default {
       },
     },
     {
-      label: 'An unknown staff number raises its own error, which answers 404',
+      label: 'A Raise Error with a NOT_FOUND type has its own handler for that type, which sets httpStatus to 404',
       rule: {
         type: 'linked',
         as: 'errorType',
@@ -41,7 +41,7 @@ export default {
       },
     },
     {
-      label: 'The balance is changed only in the otherwise branch, once both checks have passed',
+      label: 'The Choice default branch has a Database Update of the wallets balance',
       rule: { type: 'inside', component: 'db-update', within: 'choice', inSlot: 'otherwise', where: { sql: { all: ['wallets', 'balance'] } } },
     },
   ],

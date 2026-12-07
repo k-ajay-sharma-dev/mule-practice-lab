@@ -9,15 +9,15 @@ export default {
   estMinutes: 10,
   flowChecks: [
     {
-      label: 'The API is a POST on /orders',
+      label: 'An HTTP Listener has Path /orders and Allowed methods POST',
       rule: { type: 'source', component: 'http-listener', where: { path: '/orders', allowedMethods: 'POST' } },
     },
     {
-      label: 'The order ID is saved in vars.orderId before the payload is replaced',
+      label: 'A Set Variable (Name orderId, Value payload.orderId) comes before every Transform Message and Set Payload',
       rule: { type: 'before', first: 'set-variable', firstWhere: { variableName: 'orderId', value: 'payload.orderId' }, then: ['transform', 'set-payload'], every: true },
     },
     {
-      label: 'A message with the orderId and items is built before it is published',
+      label: 'A Transform Message or Set Payload that includes items comes before the Anypoint MQ Publish',
       rule: {
         type: 'any',
         rules: [
@@ -27,11 +27,11 @@ export default {
       },
     },
     {
-      label: 'The message is published to the warehouse-orders queue',
+      label: 'The Anypoint MQ Publish has Queue warehouse-orders',
       rule: { type: 'exists', component: 'mq-publish', where: { destination: 'warehouse-orders' } },
     },
     {
-      label: 'The RECEIVED reply is set after the publish, on the main path',
+      label: 'After the Anypoint MQ Publish, on the main path, a Set Payload or Transform Message returns RECEIVED',
       rule: {
         type: 'any',
         rules: [

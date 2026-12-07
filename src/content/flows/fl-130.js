@@ -20,13 +20,13 @@ export default {
   tags: ['payments', 'timeouts', 'unknown-outcome', 'reconciliation', 'scheduler', 'banking', 'idempotency'],
   estMinutes: 50,
   flowChecks: [
-    { label: 'The ERP sends payments to a POST on /payments', rule: { type: 'source', component: 'http-listener', where: { path: '/payments', allowedMethods: 'POST' } } },
+    { label: 'An HTTP Listener has Path /payments and Allowed methods POST', rule: { type: 'source', component: 'http-listener', where: { path: '/payments', allowedMethods: 'POST' } } },
     {
-      label: 'The payment is saved as PENDING before the bank is called',
+      label: 'A Database Insert into payments with PENDING comes before the HTTP Request with Method POST',
       rule: { type: 'before', first: 'db-insert', firstWhere: { sql: { all: ['payments', 'PENDING'] } }, then: 'http-request', thenWhere: { method: 'POST' } },
     },
     {
-      label: 'A timeout is not a failure: the payment is marked UNKNOWN and the ERP gets 202',
+      label: 'The handler for HTTP:TIMEOUT has a Database Update to UNKNOWN and sets httpStatus to 202',
       rule: {
         type: 'all',
         rules: [
@@ -36,7 +36,7 @@ export default {
       },
     },
     {
-      label: 'The request never sends a payment twice: no retry around the POST to the bank',
+      label: 'An HTTP Request POSTs to /bank/payments and is not inside Until Successful',
       rule: {
         type: 'all',
         rules: [
@@ -46,15 +46,15 @@ export default {
       },
     },
     {
-      label: 'A scheduled job reads the UNKNOWN payments',
+      label: 'A Scheduler flow has a Database Select from payments for UNKNOWN rows',
       rule: { type: 'all', rules: [{ type: 'source', component: 'scheduler' }, { type: 'exists', component: 'db-select', where: { sql: { all: ['payments', 'UNKNOWN'] } } }] },
     },
     {
-      label: 'The job asks the bank about a payment before it sends anything again',
+      label: 'An HTTP Request GET /bank/payments/{id} comes before the HTTP Request POST that resends',
       rule: { type: 'before', first: 'http-request', firstWhere: { method: 'GET', path: '/bank/payments/' }, then: 'http-request', thenWhere: { method: 'POST' } },
     },
     {
-      label: 'Only a payment the bank never received is sent again',
+      label: 'The resend POST is inside a Choice: on a route that tests 404, or in the default branch',
       rule: {
         type: 'any',
         rules: [
@@ -64,7 +64,7 @@ export default {
       },
     },
     {
-      label: 'Each payment in the job has its own Try, so one the bank cannot answer does not stop the others',
+      label: 'Inside a For Each, the HTTP Request GET is wrapped in a Try',
       rule: { type: 'all', rules: [{ type: 'inside', component: 'http-request', within: 'try', where: { method: 'GET' } }, { type: 'inside', component: 'try', within: 'foreach' }] },
     },
   ],

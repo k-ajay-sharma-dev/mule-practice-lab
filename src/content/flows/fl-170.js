@@ -17,19 +17,19 @@ export default {
   tags: ['myproject', 'azure-blob', 'batch', 'batch-aggregator', 'bulk-insert', 'oracle', 'jms', 'error-handling', 'gs1'],
   estMinutes: 45,
   flowChecks: [
-    { label: 'SupplierItem work is read from PDH.SUPPLIERITEM.WORK', rule: { type: 'source', component: 'jms-listener', where: { destination: 'PDH.SUPPLIERITEM.WORK' } } },
-    { label: 'The document is downloaded from pdh-inbound before the Batch Job', rule: { type: 'before', first: 'azure-download-blob', firstWhere: { container: 'pdh-inbound' }, then: 'batch-job' } },
-    { label: 'A Batch Aggregator bulk inserts each group into stg_supplier_item', rule: { type: 'inside', component: 'db-bulk-insert', within: 'batch-aggregator', where: { sql: 'stg_supplier_item' } } },
+    { label: 'A JMS On New Message has Destination PDH.SUPPLIERITEM.WORK', rule: { type: 'source', component: 'jms-listener', where: { destination: 'PDH.SUPPLIERITEM.WORK' } } },
+    { label: 'Azure Download Blob from pdh-inbound comes before the Batch Job', rule: { type: 'before', first: 'azure-download-blob', firstWhere: { container: 'pdh-inbound' }, then: 'batch-job' } },
+    { label: 'Inside a Batch Aggregator, a Database Bulk Insert writes to stg_supplier_item', rule: { type: 'inside', component: 'db-bulk-insert', within: 'batch-aggregator', where: { sql: 'stg_supplier_item' } } },
     {
-      label: 'The bulk insert runs in its own transaction, so a failed group leaves no rows behind',
+      label: 'That Bulk Insert is inside a Try with Transactional action ALWAYS_BEGIN',
       rule: { type: 'inside', component: 'db-bulk-insert', within: 'try', withinWhere: { transactionalAction: 'ALWAYS_BEGIN' } },
     },
     {
-      label: 'When a group fails, its records are inserted one by one',
+      label: 'Inside a For Each, a Database Insert writes to stg_supplier_item (row by row fallback)',
       rule: { type: 'inside', component: 'db-insert', within: 'foreach', where: { sql: 'stg_supplier_item' } },
     },
-    { label: 'A record that fails on its own is written to pdh_rejects with the reason', rule: { type: 'inside', component: 'db-insert', within: 'on-error-continue', where: { sql: 'pdh_rejects' } } },
-    { label: 'On Complete logs the counts', rule: { type: 'inside', component: 'logger', within: 'batch-job', inSlot: 'onComplete' } },
+    { label: 'Inside an On Error Continue, a Database Insert writes to pdh_rejects', rule: { type: 'inside', component: 'db-insert', within: 'on-error-continue', where: { sql: 'pdh_rejects' } } },
+    { label: 'A Logger is in the Batch Job On Complete phase', rule: { type: 'inside', component: 'logger', within: 'batch-job', inSlot: 'onComplete' } },
   ],
   simulation: {
     systems: { db: { tables }, calls: { 'azure-download-blob': { payload: { senderDocumentId: 'HF-SI-20261113', items: withGap } } } },

@@ -12,11 +12,11 @@ export default {
   tags: ['myproject', 'sftp', 'large-files', 'streaming', 'batch', 'bulk-insert', 'payments'],
   estMinutes: 40,
   flowChecks: [
-    { label: 'Settlement files are picked up from /settlement/in once their size is stable', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/settlement/in', timeBetweenSizeCheck: { gte: 1 } } } },
-    { label: 'The listener does not keep the whole file in memory', rule: { type: 'source', component: 'sftp-listener', where: { streamingStrategy: { oneOf: ['file-store', 'non-repeatable'] } } } },
-    { label: 'A Batch Job loads the rows, with a Batch Aggregator bulk inserting into card_txn_staging', rule: { type: 'inside', component: 'db-bulk-insert', within: 'batch-aggregator', where: { sql: 'card_txn_staging' } } },
-    { label: 'On Complete logs the loaded and failed counts', rule: { type: 'inside', component: 'logger', within: 'batch-job', inSlot: 'onComplete' } },
-    { label: 'The file is moved to /settlement/done after the Batch Job has taken its records', rule: { type: 'before', first: 'batch-job', then: 'sftp-move', thenWhere: { targetPath: '/settlement/done' }, outside: true } },
+    { label: 'An SFTP listener on /settlement/in has a Size check wait above 0', rule: { type: 'source', component: 'sftp-listener', where: { directory: '/settlement/in', timeBetweenSizeCheck: { gte: 1 } } } },
+    { label: 'That listener has Streaming strategy file-store or non-repeatable', rule: { type: 'source', component: 'sftp-listener', where: { streamingStrategy: { oneOf: ['file-store', 'non-repeatable'] } } } },
+    { label: 'Inside a Batch Aggregator, a Database Bulk Insert writes to card_txn_staging', rule: { type: 'inside', component: 'db-bulk-insert', within: 'batch-aggregator', where: { sql: 'card_txn_staging' } } },
+    { label: 'A Logger is in the Batch Job On Complete phase', rule: { type: 'inside', component: 'logger', within: 'batch-job', inSlot: 'onComplete' } },
+    { label: 'An SFTP Move to /settlement/done comes after the Batch Job', rule: { type: 'before', first: 'batch-job', then: 'sftp-move', thenWhere: { targetPath: '/settlement/done' }, outside: true } },
   ],
   simulation: {
     systems: { files: { [file]: csv }, db: { tables } },

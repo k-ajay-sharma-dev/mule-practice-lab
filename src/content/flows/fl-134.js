@@ -12,25 +12,25 @@ export default {
   tags: ['myproject', 'validation', 'database', 'transaction', 'try', 'foreach', 'http-status', 'hr'],
   estMinutes: 40,
   flowChecks: [
-    { label: 'The API is a POST on /timesheets', rule: { type: 'source', component: 'http-listener', where: { path: '/timesheets', allowedMethods: 'POST' } } },
+    { label: 'An HTTP Listener has Path /timesheets and Allowed methods POST', rule: { type: 'source', component: 'http-listener', where: { path: '/timesheets', allowedMethods: 'POST' } } },
     {
-      label: 'Every row is checked first, and the bad rows answer 400 from a Choice route',
+      label: 'After checking every row, a Choice route sets httpStatus to 400',
       rule: { type: 'inside', component: 'set-variable', within: 'choice', where: { variableName: 'httpStatus', value: '400' } },
     },
     {
-      label: 'Rows are saved only in the otherwise branch, once no row is bad',
+      label: 'The Choice default branch holds the Database Insert or Bulk Insert into timesheet_entries',
       rule: { type: 'inside', component: ['db-insert', 'db-bulk-insert'], within: 'choice', inSlot: 'otherwise', where: { sql: 'timesheet_entries' } },
     },
     {
-      label: 'The inserts run inside a Try that begins a transaction',
+      label: 'That insert is inside a Try with Transactional action ALWAYS_BEGIN or BEGIN_OR_JOIN',
       rule: { type: 'inside', component: ['db-insert', 'db-bulk-insert'], within: 'try', withinWhere: { transactionalAction: { oneOf: ['ALWAYS_BEGIN', 'BEGIN_OR_JOIN'] } } },
     },
     {
-      label: 'A saved upload answers 201',
+      label: 'The Choice default branch sets httpStatus to 201',
       rule: { type: 'inside', component: 'set-variable', within: 'choice', inSlot: 'otherwise', where: { variableName: 'httpStatus', value: '201' } },
     },
     {
-      label: 'A row that is already in the table answers 409 from a handler for DB:QUERY_EXECUTION',
+      label: 'The error handler for DB:QUERY_EXECUTION sets httpStatus to 409',
       rule: { type: 'inside', component: 'set-variable', within: ['on-error-propagate', 'on-error-continue'], withinWhere: { type: 'QUERY_EXECUTION' }, where: { variableName: 'httpStatus', value: '409' } },
     },
   ],

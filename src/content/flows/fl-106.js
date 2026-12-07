@@ -9,23 +9,23 @@ export default {
   estMinutes: 10,
   flowChecks: [
     {
-      label: 'The API is a GET on /delivery-estimate',
+      label: 'An HTTP Listener has Path /delivery-estimate and Allowed methods GET',
       rule: { type: 'source', component: 'http-listener', where: { path: '/delivery-estimate', allowedMethods: 'GET' } },
     },
     {
-      label: 'The carrier call waits at most 2 seconds',
+      label: 'The HTTP Request has a Response timeout of 2000 ms or less',
       rule: { type: 'exists', component: 'http-request', where: { responseTimeout: { gte: 1, lte: 2000 } } },
     },
     {
-      label: 'An unreachable carrier is handled with On Error Continue (HTTP:CONNECTIVITY)',
+      label: 'An On Error Continue has Error type HTTP:CONNECTIVITY',
       rule: { type: 'handler', component: 'on-error-continue', errorType: 'HTTP:CONNECTIVITY' },
     },
     {
-      label: 'A slow carrier is handled with On Error Continue (HTTP:TIMEOUT)',
+      label: 'An On Error Continue has Error type HTTP:TIMEOUT',
       rule: { type: 'handler', component: 'on-error-continue', errorType: 'HTTP:TIMEOUT' },
     },
     {
-      label: 'No catch-all On Error Continue turns other failures into a made up estimate',
+      label: 'There is an On Error Continue, and none of them has an empty or ANY Error type',
       rule: {
         type: 'all',
         rules: [
@@ -35,11 +35,11 @@ export default {
       },
     },
     {
-      label: 'The handler logs a warning',
+      label: 'Inside the On Error Continue, a Logger has Level WARN',
       rule: { type: 'inside', component: 'logger', within: 'on-error-continue', where: { level: 'WARN' } },
     },
     {
-      label: 'The fallback answer, marked as source standard, is built inside the handler',
+      label: 'Inside the On Error Continue, a Set Payload or Transform Message builds the fallback answer containing standard',
       rule: {
         type: 'any',
         rules: [
@@ -49,7 +49,7 @@ export default {
       },
     },
     {
-      label: 'On success the answer uses the carrier number and source carrier',
+      label: 'After the HTTP Request, on the main path, a Transform Message or Set Payload builds the answer with estimatedDays',
       rule: {
         type: 'any',
         rules: [

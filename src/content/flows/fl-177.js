@@ -12,11 +12,11 @@ export default {
   tags: ['myproject', 'azure-file-share', 'smb', 'marker-file', 'partial-files', 'file-listener', 'warehouse'],
   estMinutes: 15,
   flowChecks: [
-    { label: 'The listener watches for .ready marker files in /mnt/opsshare/exports', rule: { type: 'source', component: 'file-listener', where: { directory: '/mnt/opsshare/exports', matcher: '.ready' } } },
-    { label: 'The data file named by the marker is read before the snapshot is posted', rule: { type: 'before', first: 'file-read', then: 'http-request', thenWhere: { method: 'POST' } } },
-    { label: 'The data file is moved to processed after the post', rule: { type: 'before', first: 'http-request', then: 'file-move', thenWhere: { targetPath: 'processed' }, outside: true } },
-    { label: 'The marker is deleted after the data file is moved', rule: { type: 'before', first: 'file-move', firstWhere: { targetPath: 'processed' }, then: 'file-delete' } },
-    { label: 'A marker with no data file is moved to the error folder', rule: { type: 'inside', component: 'file-move', within: 'on-error-continue', where: { targetPath: 'error' } } },
+    { label: 'A File On New or Updated File has Directory /mnt/opsshare/exports and File name pattern with .ready', rule: { type: 'source', component: 'file-listener', where: { directory: '/mnt/opsshare/exports', matcher: '.ready' } } },
+    { label: 'A File Read comes before the HTTP Request with Method POST', rule: { type: 'before', first: 'file-read', then: 'http-request', thenWhere: { method: 'POST' } } },
+    { label: 'After the POST, a File Move has a Target directory containing processed', rule: { type: 'before', first: 'http-request', then: 'file-move', thenWhere: { targetPath: 'processed' }, outside: true } },
+    { label: 'A File Delete (marker) comes after that File Move', rule: { type: 'before', first: 'file-move', firstWhere: { targetPath: 'processed' }, then: 'file-delete' } },
+    { label: 'Inside an On Error Continue, a File Move goes to the error folder', rule: { type: 'inside', component: 'file-move', within: 'on-error-continue', where: { targetPath: 'error' } } },
   ],
   simulation: {
     systems: {
