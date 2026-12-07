@@ -14,9 +14,9 @@ import { useSyncStatus } from '../../sync/status.js'
 import { drillBonus, readDrills } from '../../store/lab-points.js'
 import { noteSolve } from '../../store/solves.js'
 import { beginHideHowOverride, endHideHowOverride, readMysteryGroups, writeMysteryGroups } from './lab-prefs.js'
+import { nextOnPath, PATH_IDS } from './start-path.js'
 import { defaultMysteryGroups, maskLab, pickMystery, recordMystery } from './mystery.js'
 import PostIncident from './Writeup.jsx'
-import WeakTopics from './WeakTopics.jsx'
 
 const PlatformLab = lazy(() => import('../anypoint/PlatformLab.jsx').then((m) => ({ default: m.PlatformLab })))
 
@@ -301,7 +301,6 @@ export default function GuidedLabsScreen() {
           <DrillPanel drills={drills} onStart={startDrill} onOpen={openLab} />
           <MysteryPanel groups={mysteryGroups} onGroups={chooseGroups} onStart={startMystery} />
         </div>
-        <WeakTopics sections={SECTIONS} solved={progress.solved} onOpen={openLab} />
         <div className="lab-browse">
           <nav className="lab-browse-nav" aria-label="Lab groups">
             {SECTIONS.map(([name, labs]) => (
@@ -382,6 +381,11 @@ export default function GuidedLabsScreen() {
           </button>
         ) : (
           <>
+            {PATH_IDS.includes(labId) && nextOnPath(progress.solved, labId) && (
+              <button type="button" className="btn btn-sm btn-primary" onClick={() => openLab(nextOnPath(progress.solved, labId))}>
+                Next on the route
+              </button>
+            )}
             <button type="button" className="btn btn-sm btn-ghost" disabled={position === 0} onClick={() => openLab(ALL[position - 1].id)}>
               Previous lab
             </button>

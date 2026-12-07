@@ -184,6 +184,12 @@ const piece = fromXml('<logger message="a"/><set-payload value="b"/>')
 assert.equal(piece.design.flows[0].steps.length, 2)
 assert.equal(piece.components, 2)
 const shared = fromXml('<mule><error-handler name="g"/><flow name="a"><logger/><error-handler ref="g"/></flow></mule>')
-assert.deepEqual(shared.skipped.map((s) => s.name).sort(), ['error-handler ref="g"', 'shared error-handler'])
+assert.deepEqual(shared.skipped, [])
+assert.equal(shared.design.flows[0].handlerRef, 'g')
+assert.ok(shared.design.sharedHandlers.g)
+// writing the file again keeps the reference
+assert.match(toXml(shared.design), /<error-handler ref="g"/)
+// a handler with no name can't be referred to, so it is reported
+assert.deepEqual(fromXml('<mule><error-handler/><flow name="a"><logger/></flow></mule>').skipped.map((s) => s.name), ['shared error-handler'])
 
 console.log(`All flow import checks pass (${Object.keys(COMPONENTS).length} components, ${designs} reference designs).`)

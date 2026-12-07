@@ -229,6 +229,12 @@ export default function FlowWorkspace({ problem, guided = true, clock }) {
   const passed = shown?.filter((r) => r.pass).length ?? 0
   const solvedNow = passed === checks.length && (results ? results.every((r) => r.pass) : entry.status === 'solved' && !entry.rebuilding)
 
+  const runButton = hasTests && (
+    <button className={`btn btn-sm run-toggle${runOpen ? ' active' : ''}`} onClick={() => setRunOpen(!runOpen)} title="Run the test messages and see the results under the canvas">
+      ▶ Run tests
+    </button>
+  )
+
   return (
     <div className={`workspace flow-workspace${full ? ` full-${full}` : ''}${full === 'mine' ? ` work-full${requirement.open ? ' with-req' : ''}` : ''}`} style={split ? { '--left-w': `${split}%` } : undefined}>
       {full === 'mine' && (
@@ -239,6 +245,8 @@ export default function FlowWorkspace({ problem, guided = true, clock }) {
           clock={clock ?? (guided && <FullScreenTimer id={problem.id} />)}
           onClose={() => setFull(null)}
         >
+          {runButton}
+          {hasReference && sideButton}
           {checks.length > 0 && (
             <button className="btn btn-sm btn-primary" onClick={checkDesign} disabled={!countComponents(design)}>
               Check
@@ -414,19 +422,12 @@ export default function FlowWorkspace({ problem, guided = true, clock }) {
           files={studio}
           onChange={built}
           toolbar={
-            <>
-              {hasTests && (
-                <button
-                  className={`btn btn-sm run-toggle${runOpen ? ' active' : ''}`}
-                  onClick={() => setRunOpen(!runOpen)}
-                  title="Run the test messages and see the results under the canvas"
-                >
-                  ▶ Run tests
-                </button>
-              )}
+            // in full screen the buttons are in the bar on top, so the canvas gets the whole height
+            full === 'mine' ? null : <>
+              {runButton}
               {full === 'both' && guided && <CopyForAi id={problem.id} className="btn btn-sm" />}
               {hasReference && sideButton}
-              {full === 'both' || full === 'mine' ? null : fullButton('mine', 'Open your design full screen (Shift+F)')}
+              {full === 'both' ? null : fullButton('mine', 'Open your design full screen (Shift+F)')}
             </>
           }
         />

@@ -566,7 +566,9 @@ function elementXml(n, d) {
 function flowXml(f) {
   if (f.kind === 'error-handler') return el(1, 'error-handler', { name: f.name }, list(f.errorHandlers ?? [], 2))
   if (f.kind === 'sub-flow') return el(1, 'sub-flow', { name: f.name }, list(f.steps, 2))
-  const children = [...(f.source ? [nodeXml(f.source, 2)] : []), ...list(f.steps, 2), ...errorHandler(f.errorHandlers, 2)]
+  // a flow that points at a shared handler keeps the reference, until it gets handlers of its own
+  const handlers = f.handlerRef && !f.errorHandlers?.length ? [el(2, 'error-handler', { ref: f.handlerRef })] : errorHandler(f.errorHandlers, 2)
+  const children = [...(f.source ? [nodeXml(f.source, 2)] : []), ...list(f.steps, 2), ...handlers]
   return el(1, 'flow', { name: f.name }, children)
 }
 
