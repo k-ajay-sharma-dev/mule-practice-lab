@@ -6,6 +6,7 @@ import {
   ACCESS_MODELS, addContainer, addSecretVersion, addShare, connectionString, createSas, DEFAULT_EGRESS, deleteSecret, finishWrite, latestVersion, listDir, makeDir, putFile, putLocal, regenerateKey, removeContainer,
   removeFile, removeShare, sasState, secretUri, setNetwork, setSecretVersion, setSystemUp, setTier, setVaultAccess, setVaultModel, setVaultRoles, TIERS, VAULT_PERMS, VAULT_ROLES,
 } from '../../lab/platform-systems.js'
+import { copyBlob, makeCurrentVersion, moveShareFiles, parseLifecycle, setBlobHeaders, setCors, setLease, setLifecycle, setShareQuota, touchShareFiles } from '../../lab/platform-azure.js'
 import { Check, Copy, Input, Select } from './parts.jsx'
 import './skins/azure-storage.css'
 
@@ -235,7 +236,7 @@ function Networking({ x, onSave, kind }) {
 
 // ---------- Storage accounts ----------
 
-const STORAGE_MENU = ['Overview', 'Activity log', { title: 'Data storage' }, 'Containers', 'Classic file shares', { title: 'Security + networking' }, 'Networking', 'Access keys', 'Shared access signature']
+const STORAGE_MENU = ['Overview', 'Activity log', { title: 'Data storage' }, 'Containers', 'Classic file shares', { title: 'Data management' }, 'Lifecycle management', { title: 'Settings' }, 'Resource sharing (CORS)', { title: 'Security + networking' }, 'Networking', 'Access keys', 'Shared access signature']
 
 function StoragePortal({ state, update, start }) {
   const accounts = Object.values(state.systems?.storage ?? {})
@@ -294,6 +295,8 @@ function StoragePortal({ state, update, start }) {
           {blade === 'Containers' && <Containers state={state} update={update} acc={acc} open={setInside} />}
           {blade === 'Classic file shares' && <Shares update={update} acc={acc} open={setInside} />}
           {blade === 'Networking' && <Networking key={acc.account} x={acc} kind="storage" onSave={(n) => update((s) => setNetwork(s, 'storage', acc.account, n))} />}
+          {blade === 'Lifecycle management' && <Lifecycle key={acc.account} acc={acc} update={update} />}
+          {blade === 'Resource sharing (CORS)' && <Cors key={acc.account} acc={acc} update={update} />}
           {blade === 'Access keys' && <AccessKeys acc={acc} update={update} />}
           {blade === 'Shared access signature' && <SasBlade state={state} update={update} acc={acc} />}
         </Resource>
@@ -397,11 +400,13 @@ function Container({ state, update, acc, name }) {
   const [picked, setPicked] = useState([])
   const [upload, setUpload] = useState(null)
   const [open, setOpen] = useState(null)
+  const [copy, setCopy] = useState(null)
   const c = acc.containers[name]
   if (!c) return <Info kind="warn">The container {name} was deleted.</Info>
   const list = listDir(state, target, prefix)
   const blob = open && c.blobs[open]
   const crumbsIn = prefix ? prefix.split('/') : []
+  const one = picked.length === 1 ? c.blobs[picked[0]] : null
   return (
     <div className="sy-az-res">
       <header className="sy-az-title">
@@ -418,11 +423,20 @@ function Container({ state, update, acc, name }) {
           <CBtn icon="⇪" onClick={() => setUpload({ name: '', content: '', local: '', tier: 'Hot', folder: '', overwrite: false, error: null })}>
             Upload
           </CBtn>
-          <CBtn icon="🗑" disabled={!picked.length} onClick={() => { picked.forEach((p) => update((s) => removeFile(s, target, p))); setPicked([]) }}>
+          <CBtn icon="🗑" disabled={!picked.length || picked.some((p) => c.blobs[p]?.lease)} title={picked.some((p) => c.blobs[p]?.lease) ? 'A leased blob cannot be deleted without its lease id' : undefined} onClick={() => { picked.forEach((p) => update((s) => removeFile(s, target, p))); setPicked([]) }}>
             Delete
           </CBtn>
           <CBtn icon="⇅" disabled={picked.length !== 1} onClick={() => setOpen(picked[0])}>
             Change tier
+          </CBtn>
+          <CBtn icon="⧉" disabled={!one || one.tier === 'Archive'} onClick={() => setCopy({ from: picked[0], container: name, name: picked[0] })}>
+            Copy
+          </CBtn>
+          <CBtn icon="🔒" disabled={!one || Boolean(one.lease)} onClick={() => update((s) => setLease(s, acc.account, name, picked[0], true))}>
+            Acquire lease
+          </CBtn>
+          <CBtn icon="🔓" disabled={!one?.lease} onClick={() => update((s) => setLease(s, acc.account, name, picked[0], false))}>
+            Break lease
           </CBtn>
         </Cmd>
         <p className="sy-az-path">
@@ -454,7 +468,7 @@ function Container({ state, update, acc, name }) {
               <td>{b.dir ? '' : `${b.tier}${b.tier === 'Archive' ? ' (offline)' : ''}`}</td>
               <td>{b.dir ? 'Folder' : 'Block blob'}</td>
               <td>{b.dir ? '' : bytes(b.size)}</td>
-              <td>{b.dir ? '' : 'Available'}</td>
+              <td>{b.dir ? '' : b.lease ? 'Leased' : 'Available'}</td>
             </tr>
           ))}
         />
@@ -506,6 +520,34 @@ function Container({ state, update, acc, name }) {
           {upload.error && <Info kind="bad">{upload.error}</Info>}
         </Pane>
       )}
+      {copy && (
+        <Pane
+          title="Copy blob"
+          sub={`${name}/${copy.from}`}
+          onClose={() => setCopy(null)}
+          foot={
+            <ABtn
+              primary
+              disabled={!copy.name.trim() || Boolean(acc.containers[copy.container]?.blobs[copy.name.trim()])}
+              onClick={() => {
+                update((s) => copyBlob(s, acc.account, name, copy.from, { container: copy.container, name: copy.name.trim() }))
+                setCopy(null)
+                setPicked([])
+              }}
+            >
+              Copy
+            </ABtn>
+          }
+        >
+          <Row label="Destination container">
+            <Select value={copy.container} onChange={(v) => setCopy({ ...copy, container: v })} options={Object.keys(acc.containers)} />
+          </Row>
+          <Row label="Destination blob name">
+            <Input value={copy.name} onChange={(v) => setCopy({ ...copy, name: v })} />
+          </Row>
+          {acc.containers[copy.container]?.blobs[copy.name.trim()] && <Info>A blob with this name is already there. Give another name or container.</Info>}
+        </Pane>
+      )}
       {blob && <BlobPane key={open} state={state} update={update} acc={acc} container={name} path={open} blob={blob} onClose={() => setOpen(null)} />}
     </div>
   )
@@ -513,6 +555,10 @@ function Container({ state, update, acc, name }) {
 
 function BlobPane({ update, acc, container, path, blob, onClose }) {
   const [tier, setTierV] = useState(blob.tier)
+  const stored = { contentType: blob.contentType ?? '', disposition: blob.disposition ?? '' }
+  const [headers, setHeaders] = useState(stored)
+  const [version, setVersion] = useState(null)
+  const seen = blob.versions?.find((v) => v.id === version)
   return (
     <Pane
       title={path.split('/').pop()}
@@ -532,9 +578,21 @@ function BlobPane({ update, acc, container, path, blob, onClose }) {
       <Essentials
         items={[
           ['URL', `https://${acc.account}.blob.core.windows.net/${container}/${path}`], ['Last modified', azTime(blob.t)], ['Type', 'Block blob'], ['Size', bytes(blob.size)],
-          ['Access tier', blob.tier], ['ETag', blob.etag ?? ''], ['Lease state', 'Available'],
+          ['Access tier', blob.tier], ['ETag', blob.etag ?? ''], ['Lease state', blob.lease ? `Leased (${blob.lease.duration.toLowerCase()})` : 'Available'],
+          ...(blob.version ? [['Version', blob.version]] : []),
         ]}
       />
+      <Row label="Content type">
+        <Input value={headers.contentType} onChange={(v) => setHeaders({ ...headers, contentType: v })} placeholder="application/octet-stream" />
+      </Row>
+      <Row label="Content disposition">
+        <Input value={headers.disposition} onChange={(v) => setHeaders({ ...headers, disposition: v })} />
+      </Row>
+      <div>
+        <ABtn disabled={headers.contentType === stored.contentType && headers.disposition === stored.disposition} onClick={() => update((s) => setBlobHeaders(s, acc.account, container, path, headers))}>
+          Save properties
+        </ABtn>
+      </div>
       <Row label="Change tier">
         <Select value={tier} onChange={setTierV} options={TIERS} />
       </Row>
@@ -544,6 +602,32 @@ function BlobPane({ update, acc, container, path, blob, onClose }) {
         <>
           <b className="sy-az-h3">Edit</b>
           <pre className="sy-az-pre">{blob.content || '(binary content, not shown)'}</pre>
+        </>
+      )}
+      {blob.versions?.length > 0 && (
+        <>
+          <b className="sy-az-h3">Versions</b>
+          <Grid
+            heads={['Version', 'Modified', '']}
+            rows={blob.versions
+              .slice()
+              .reverse()
+              .map((v) => (
+                <tr key={v.id}>
+                  <td>{v.id}</td>
+                  <td>{azTime(v.t)}</td>
+                  <td className="sy-az-acts">
+                    <button type="button" className="sy-az-link" onClick={() => setVersion(version === v.id ? null : v.id)}>
+                      View
+                    </button>
+                    <button type="button" className="sy-az-link" onClick={() => update((s) => makeCurrentVersion(s, acc.account, container, path, v.id))}>
+                      Make current version
+                    </button>
+                  </td>
+                </tr>
+              ))}
+          />
+          {seen && <pre className="sy-az-pre">{seen.content}</pre>}
         </>
       )}
     </Pane>
@@ -610,13 +694,18 @@ function Share({ state, update, acc, name }) {
   const target = `share:${acc.account}/${name}`
   const [dir, setDir] = useState('')
   const [picked, setPicked] = useState(null)
+  const [ticked, setTicked] = useState([])
   const [upload, setUpload] = useState(null)
   const [folder, setFolder] = useState(null)
+  const [quota, setQuota] = useState(null)
+  const [moveTo, setMoveTo] = useState(null)
   const share = acc.shares[name]
   if (!share) return <Info kind="warn">The file share {name} was deleted.</Info>
   const list = listDir(state, target, dir)
   const file = picked && share.files[picked]
   const parts = dir ? dir.split('/') : []
+  const chosen = ticked.filter((p) => share.files[p])
+  const used = Object.values(share.files).reduce((n, f) => n + f.size, 0)
   return (
     <div className="sy-az-res">
       <header className="sy-az-title">
@@ -642,6 +731,15 @@ function Share({ state, update, acc, name }) {
           <CBtn icon="✓" disabled={!file?.writing} title="Lab tool: the writer finishes the file" onClick={() => update((s) => finishWrite(s, target, picked))}>
             Finish the upload (lab)
           </CBtn>
+          <CBtn icon="⇢" disabled={!chosen.length} onClick={() => setMoveTo('')}>
+            Move
+          </CBtn>
+          <CBtn icon="⏱" disabled={!chosen.length} title="Lab tool: what Set-AzStorageFile does with the last write time" onClick={() => { update((s) => touchShareFiles(s, acc.account, name, chosen)); setTicked([]) }}>
+            Set last write time to now
+          </CBtn>
+          <CBtn icon="▤" onClick={() => setQuota(String(share.quota))}>
+            Edit quota
+          </CBtn>
         </Cmd>
         <p className="sy-az-path">
           <button type="button" className="sy-az-link" onClick={() => setDir('')}>
@@ -656,13 +754,17 @@ function Share({ state, update, acc, name }) {
             </span>
           ))}
         </p>
+        <p className="sy-az-dim">
+          Quota {share.quota} GiB, used {(used / 1073741824).toFixed(2)} GiB
+        </p>
         <Grid
-          heads={['Name', 'Type', 'Size', 'Last modified']}
+          heads={['', 'Name', 'Type', 'Size', 'Last modified']}
           empty="No files found in this directory."
           rows={list.map((f) => (
             <tr key={f.path} className={picked === f.path ? 'on' : ''}>
+              <td>{!f.dir && <input type="checkbox" aria-label={`Select ${f.name}`} checked={ticked.includes(f.path)} onChange={(e) => setTicked(e.target.checked ? [...ticked, f.path] : ticked.filter((x) => x !== f.path))} />}</td>
               <td>
-                <button type="button" className="sy-az-link" onClick={() => (f.dir ? (setDir(f.path), setPicked(null)) : setPicked(f.path))}>
+                <button type="button" className="sy-az-link" onClick={() => (f.dir ? (setDir(f.path), setPicked(null), setTicked([])) : setPicked(f.path))}>
                   {f.dir ? '📁' : '📄'} {f.name}
                 </button>
                 {f.writing && <span className="sy-tag warn">being written</span>}
@@ -683,6 +785,20 @@ function Share({ state, update, acc, name }) {
           </div>
         )}
       </div>
+      {quota !== null && (
+        <Pane title="Quota" sub={name} onClose={() => setQuota(null)} foot={<ABtn primary disabled={!(Number(quota) >= 1)} onClick={() => { update((s) => setShareQuota(s, acc.account, name, Number(quota))); setQuota(null) }}>OK</ABtn>}>
+          <Row label="Quota (GiB)">
+            <input className="pc-input" type="number" min="1" max="102400" value={quota} onChange={(e) => setQuota(e.target.value)} />
+          </Row>
+        </Pane>
+      )}
+      {moveTo !== null && (
+        <Pane title={`Move ${chosen.length} ${chosen.length === 1 ? 'file' : 'files'}`} sub={name} onClose={() => setMoveTo(null)} foot={<ABtn primary disabled={!moveTo.trim()} onClick={() => { update((s) => moveShareFiles(s, acc.account, name, chosen, moveTo.trim())); setMoveTo(null); setTicked([]); setPicked(null) }}>Move</ABtn>}>
+          <Row label="To directory">
+            <Input value={moveTo} onChange={setMoveTo} placeholder="path from the root of the share" />
+          </Row>
+        </Pane>
+      )}
       {folder !== null && (
         <Pane title="New directory" onClose={() => setFolder(null)} foot={<ABtn primary disabled={!folder.trim()} onClick={() => { update((s) => makeDir(s, target, `${dir ? `${dir}/` : ''}${folder.trim()}`)); setFolder(null) }}>OK</ABtn>}>
           <Row label="Name">
@@ -726,6 +842,77 @@ function Share({ state, update, acc, name }) {
         </Pane>
       )}
     </div>
+  )
+}
+
+const CORS_METHODS = ['DELETE', 'GET', 'HEAD', 'MERGE', 'OPTIONS', 'PATCH', 'POST', 'PUT']
+function Cors({ acc, update }) {
+  const empty = { origins: '', methods: [], allowedHeaders: '', exposedHeaders: '', maxAge: '' }
+  const [rows, setRows] = useState(() => [...(acc.cors ?? []), empty])
+  const set = (i, p) => setRows(rows.map((r, j) => (j === i ? { ...r, ...p } : r)))
+  const rules = rows.filter((r) => r.origins.trim() && r.methods.length).map((r) => ({ ...r, origins: r.origins.trim(), maxAge: Number(r.maxAge) || 0 }))
+  return (
+    <>
+      <Cmd>
+        <CBtn icon="💾" disabled={JSON.stringify(rules) === JSON.stringify(acc.cors ?? [])} onClick={() => { update((s) => setCors(s, acc.account, rules)); setRows([...rules, empty]) }}>
+          Save
+        </CBtn>
+        <CBtn icon="+" onClick={() => setRows([...rows, empty])}>
+          Add rule
+        </CBtn>
+      </Cmd>
+      <h3 className="sy-az-h3 sy-az-tab">Blob service</h3>
+      {rows.map((r, i) => (
+        <div key={i} className="sy-az-key">
+          <div className="sy-az-keyhead">
+            <b>Rule {i + 1}</b>
+            <ABtn onClick={() => setRows(rows.length > 1 ? rows.filter((_, j) => j !== i) : [empty])}>Delete</ABtn>
+          </div>
+          <Row label="Allowed origins">
+            <Input value={r.origins} onChange={(v) => set(i, { origins: v })} placeholder="https://www.example.com" />
+          </Row>
+          <Row label="Allowed methods" group>
+            <div className="sy-az-checks">
+              {CORS_METHODS.map((m) => (
+                <Check key={m} checked={r.methods.includes(m)} onChange={(on) => set(i, { methods: on ? [...r.methods, m] : r.methods.filter((x) => x !== m) })}>
+                  {m}
+                </Check>
+              ))}
+            </div>
+          </Row>
+          <Row label="Allowed headers">
+            <Input value={r.allowedHeaders} onChange={(v) => set(i, { allowedHeaders: v })} />
+          </Row>
+          <Row label="Exposed headers">
+            <Input value={r.exposedHeaders} onChange={(v) => set(i, { exposedHeaders: v })} />
+          </Row>
+          <Row label="Max age (seconds)">
+            <Input value={String(r.maxAge)} onChange={(v) => set(i, { maxAge: v })} />
+          </Row>
+        </div>
+      ))}
+      <Info>A browser reads a blob from another site only when a rule here allows the origin of that site and the method. Rules count after Save.</Info>
+    </>
+  )
+}
+function Lifecycle({ acc, update }) {
+  const stored = JSON.stringify(acc.lifecycle ?? { rules: [] }, null, 2)
+  const [text, setText] = useState(stored)
+  const { policy, error } = parseLifecycle(text)
+  return (
+    <>
+      <Cmd>
+        <CBtn icon="💾" disabled={!policy || text === stored} onClick={() => { update((s) => setLifecycle(s, acc.account, policy)); setText(JSON.stringify(policy, null, 2)) }}>
+          Save
+        </CBtn>
+        <CBtn icon="↺" disabled={text === stored} onClick={() => setText(stored)}>
+          Discard
+        </CBtn>
+      </Cmd>
+      <h3 className="sy-az-h3 sy-az-tab">Code view</h3>
+      <textarea className="pc-input pc-mono" style={{ width: '100%' }} rows={18} spellCheck={false} aria-label="Lifecycle management policy" value={text} onChange={(e) => setText(e.target.value)} />
+      {error && <Info kind="bad">{error}</Info>}
+    </>
   )
 }
 
