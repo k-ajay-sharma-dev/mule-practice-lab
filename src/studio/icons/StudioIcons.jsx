@@ -513,11 +513,60 @@ function HttpListenerIcon({ size }) {
   )
 }
 
+// HTTP Request, Logger, Database and Transform Message, drawn to the proportions Studio uses on its canvas.
+const STUDIO_BLUE = '#5c66f8'
+const WHITE_LINE = { fill: 'none', stroke: '#fff', strokeLinecap: 'round', strokeLinejoin: 'round' }
+
+// the listener's globe turned round: open on the left, where the arrow goes in
+const requestGlyph = (
+  <>
+    <g {...WHITE_LINE} strokeWidth="0.85">
+      <path d="M7.4 9.4a5.3 5.3 0 1 1 0 5.2" />
+      <ellipse cx="12" cy="12" rx="2.35" ry="5.3" />
+      <path d="M8.4 9.3Q12 10.3 16.5 9.3M8.4 14.7Q12 13.7 16.5 14.7M10 12h7.3" />
+    </g>
+    <path d="M5.2 11.45h1.8v-1.3L9.4 12 7 13.85v-1.3H5.2z" fill="#fff" />
+  </>
+)
+const loggerGlyph = (
+  <>
+    <path d="M6.2 6.8h4m1.5 0h6.1M6.2 9h2m1.5 0h2.5m1.5 0h4.1M6.2 15.2h8.2m1.4 0h2M6.2 17.2h5.2m1.2 0h5.2" stroke="#fff" strokeWidth="1.2" />
+    <text x="12" y="13.7" textAnchor="middle" textLength="9.2" lengthAdjust="spacingAndGlyphs" fill="#fff" fontSize="4.6" fontFamily="'Segoe UI', Arial, sans-serif">LOG</text>
+  </>
+)
+// a stack: a pale lid and three white bands
+const databaseGlyph = (
+  <>
+    <ellipse cx="12" cy="7.8" rx="4.5" ry="1.5" fill="#fff" opacity="0.65" />
+    {[9, 11.7, 14.4].map((y) => (
+      <path key={y} d={`M7.5 ${y}q4.5 2.2 9 0v1.7q-4.5 2.2-9 0z`} fill="#fff" />
+    ))}
+  </>
+)
+const transformGlyph = <path d="M11.6 10.7 10.5 10.9 8.6 7.8 6.5 10.7 10.4 15.9 15.5 7.8 17.6 10.7 13.9 15.9 13 14.9" {...WHITE_LINE} strokeWidth="1" strokeLinecap="butt" strokeLinejoin="miter" />
+
+const studioGlyph = (type, size) => {
+  if (type === 'http-request') return requestGlyph
+  if (type === 'transform') return transformGlyph
+  // at palette size the LOG lettering cannot be read, so the small drawing of the Core set is used
+  if (type === 'logger') return size > 20 ? loggerGlyph : null
+  return type.startsWith('db-') ? databaseGlyph : null
+}
+
 export function ComponentIcon({ type, size = 32 }) {
   const pack = useIconPack()
   const gid = `g${useId().replace(/\W/g, '')}`
   if (pack[type]) return <img className="st-icon" src={pack[type]} width={size} height={size} alt={String(type)} style={{ objectFit: 'contain' }} />
   if (type === 'http-listener') return <HttpListenerIcon size={size} />
+  const studio = studioGlyph(String(type), size)
+  if (studio) {
+    return (
+      <svg className="st-icon" width={size} height={size} viewBox="0 0 24 24" role="img" aria-label={String(type)}>
+        <circle cx="12" cy="12" r="12" fill={STUDIO_BLUE} />
+        {studio}
+      </svg>
+    )
+  }
   if (Object.hasOwn(CORE, type)) {
     const [tone, name] = CORE[type]
     const Core = CORE_GLYPHS[name]
