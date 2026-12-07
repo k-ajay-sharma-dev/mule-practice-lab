@@ -351,6 +351,7 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
         <span className="pc-grow" />
         {guide && <Btn onClick={() => setShowGuide(!showGuide)}>{showGuide ? (place.product === 'Anypoint Studio' ? 'Hide task' : 'Hide steps') : (place.product === 'Anypoint Studio' ? 'Show task' : 'Show steps')}</Btn>}
         <Btn onClick={() => setFull(!full)}>{full ? 'Exit full screen' : 'Full screen'}</Btn>
+        {inStudio && <Btn onClick={() => setBars(false)}>▲ Hide lab bar</Btn>}
       </div>
       )}
       {!bare && (!inStudio || bars) && (
