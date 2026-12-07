@@ -20,6 +20,7 @@ import { useActions } from '../chrome/actions.js'
 import { ComponentIcon } from '../icons/StudioIcons.jsx'
 import { CanvasCtx, FlowBox, MOVE_DRAG } from './canvas-parts.jsx'
 import { copy as clipCopy, hasClip, paste as clipPaste } from '../clipboard.js'
+import { useFlowLine } from './canvas-align.js'
 import './canvas.css'
 
 const NONE = {}
@@ -85,6 +86,7 @@ export default function MessageFlow({ path }) {
   const [renameId, setRenameId] = useState(null)
   const ref = useRef(null)
   const sheet = useRef(null)
+  useFlowLine(sheet)
 
   const pname = state.project?.name ?? 'project'
   const dRef = useRef(design)

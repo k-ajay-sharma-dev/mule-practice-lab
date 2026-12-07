@@ -23,12 +23,12 @@ function subtitleOf(node) {
 const hasDrag = (e) => e.dataTransfer.types.length > 0
 
 // A small spot between two circles: an arrow, and a "+" when something is dragged over it or the mouse is on it.
-export function Spot({ ownerKey, index, last = false, first = false, mid = false }) {
+export function Spot({ ownerKey, index, last = false, first = false }) {
   const c = useContext(CanvasCtx)
   const [over, setOver] = useState(false)
   return (
     <span
-      className={`st-cv-spot${over ? ' st-over' : ''}${last ? ' st-last' : ''}${first ? ' st-first' : ''}${mid ? ' st-mid' : ''}`}
+      className={`st-cv-spot${over ? ' st-over' : ''}${last ? ' st-last' : ''}${first ? ' st-first' : ''}`}
       onDragOver={(e) => {
         if (!hasDrag(e)) return
         e.preventDefault()
@@ -54,13 +54,10 @@ export function Spot({ ownerKey, index, last = false, first = false, mid = false
   )
 }
 
-// a scope or router is drawn as a box, and its arrows meet it at the middle of its height
-const isBox = (n) => !!n && !['processor', 'source'].includes(COMPONENTS[n.type]?.kind)
-
 // A component and the spot before it. A drop anywhere on the cell goes before the component (left half) or after it (right
 // half), so the learner does not have to hit the small spot between two components. In a stacked list (error handlers)
 // the halves are the upper and the lower one.
-function Cell({ ownerKey, index, mid, vertical, children }) {
+function Cell({ ownerKey, index, vertical, children }) {
   const c = useContext(CanvasCtx)
   const [side, setSide] = useState(null)
   const half = (e) => {
@@ -70,7 +67,7 @@ function Cell({ ownerKey, index, mid, vertical, children }) {
   }
   return (
     <span
-      className={`st-cv-cell${mid ? ' st-mid' : ''}${side ? ` st-drop-${side}` : ''}`}
+      className={`st-cv-cell${side ? ` st-drop-${side}` : ''}`}
       // one insertion line at a time: a spot or a component inside this one takes the drop over
       onDragOverCapture={(e) => {
         if (e.target.closest?.('.st-cv-spot, .st-cv-cell') !== e.currentTarget) setSide(null)
@@ -120,12 +117,12 @@ export function Steps({ ownerKey, list, flow, empty = 'Process', vertical = fals
         </>
       )}
       {items.map((n, i) => (
-        <Cell key={n.id} ownerKey={ownerKey} index={i} vertical={vertical} mid={!vertical && (isBox(n) || isBox(items[i - 1]))}>
-          <Spot ownerKey={ownerKey} index={i} first={i === 0} mid={!vertical && (isBox(n) || isBox(items[i - 1]))} />
+        <Cell key={n.id} ownerKey={ownerKey} index={i} vertical={vertical}>
+          <Spot ownerKey={ownerKey} index={i} first={i === 0} />
           <Node node={n} flow={flow} />
         </Cell>
       ))}
-      {items.length > 0 && <Spot ownerKey={ownerKey} index={items.length} last mid={!vertical && isBox(items[items.length - 1])} />}
+      {items.length > 0 && <Spot ownerKey={ownerKey} index={items.length} last />}
     </div>
   )
 }
