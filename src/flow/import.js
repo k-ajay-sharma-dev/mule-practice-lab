@@ -251,6 +251,15 @@ function validationFrom(element) {
 }
 
 function nodesFrom(element, ctx) {
+  const nodes = readElement(element, ctx)
+  const name = element.attrs['doc:name']
+  if (name && name !== VALIDATION_DOC_NAME) {
+    for (const n of nodes) if (name !== COMPONENTS[n.type].label) n.config.displayName = name
+  }
+  return nodes
+}
+
+function readElement(element, ctx) {
   if (element.name === 'ee:transform') return transforms(element, ctx)
   if (element.name === 'scheduler') return [scheduler(element)]
   if (element.name === 'json:validate-schema' && element.attrs['doc:name'] === VALIDATION_DOC_NAME) return [validationFrom(element)]

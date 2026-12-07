@@ -21,7 +21,7 @@ function startProject(problem, design, saved) {
   const main = `src/main/mule/${name}.xml`
   const yaml = Object.entries(problem.simulation?.properties ?? {}).map(([k, v]) => `${k}: "${v}"`).join('\n')
   const files = saved ?? {
-    [main]: countComponents(design) ? toXml(design) : EMPTY,
+    [main]: countComponents(design) ? toXml(design, { comment: false }) : EMPTY,
     'src/main/resources/config.yaml': yaml ? `${yaml}\n` : '',
     'pom.xml': `<project>\n  <modelVersion>4.0.0</modelVersion>\n  <groupId>com.brightmart</groupId>\n  <artifactId>${name}</artifactId>\n  <version>1.0.0-SNAPSHOT</version>\n  <packaging>mule-application</packaging>\n</project>\n`,
   }

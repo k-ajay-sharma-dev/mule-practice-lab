@@ -18,6 +18,7 @@ import {
   updateConfig,
 } from '../../flow/model.js'
 import { PALETTE_DRAG, useStudio } from '../store.js'
+import { useActions } from '../chrome/actions.js'
 import { ComponentIcon, UiIcon } from '../icons/StudioIcons.jsx'
 import { CanvasCtx, FlowBox, MOVE_DRAG } from './canvas-parts.jsx'
 import { copy as clipCopy, hasClip, paste as clipPaste } from '../clipboard.js'
@@ -71,6 +72,7 @@ function QuickAdd({ at, onPick, onClose }) {
 
 export default function MessageFlow({ path }) {
   const st = useStudio()
+  const actions = useActions()
   const { state, designOf, setDesign, select: choose, log, setBottom } = st
   // as in Studio: choosing (or adding) a component or a flow brings the Mule Properties view forward, whatever view was
   // in front; a paused debugger stays where it is
@@ -383,8 +385,8 @@ export default function MessageFlow({ path }) {
         {quick && <QuickAdd at={quick} onPick={addHere} onClose={() => setQuick(null)} />}
         {menu && (
           <ul className="st-cv-menu" ref={onScreen} key={`${menu.x}:${menu.y}`} style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
-            <li onClick={() => (log('INFO', `Run project ${pname}`), setMenu(null))}>Run project {pname}</li>
-            <li onClick={() => (log('INFO', `Debug project ${pname}`), setMenu(null))}>Debug project {pname}</li>
+            <li className={state.running ? 'st-off' : ''} onClick={() => (actions.run(), setMenu(null))}>Run project {pname}</li>
+            <li className={state.running ? 'st-off' : ''} onClick={() => (actions.debug(), setMenu(null))}>Debug project {pname}</li>
             <li className="st-rule" />
             <li className={st.state.past.length ? '' : 'st-off'} onClick={() => (st.undo(), setMenu(null))}>Undo</li>
             <li className={st.state.future.length ? '' : 'st-off'} onClick={() => (st.redo(), setMenu(null))}>Redo</li>
@@ -396,6 +398,9 @@ export default function MessageFlow({ path }) {
             >
               {menu.node && breakpoints[menu.node.id] ? 'Remove Breakpoint' : 'Add Breakpoint'}
             </li>
+            <li className={menu.node ? '' : 'st-off'} onClick={() => (menu.node && (copy(menu.node.id), del(menu.node.id)), setMenu(null))}>Cut</li>
+            <li className={menu.node ? '' : 'st-off'} onClick={() => (menu.node && copy(menu.node.id), setMenu(null))}>Copy</li>
+            <li className={hasClip() ? '' : 'st-off'} onClick={() => (paste({ nodeId: menu.node?.id, flowId: menu.flow?.id }), setMenu(null))}>Paste</li>
             <li className={menu.node || menu.flow ? '' : 'st-off'} onClick={() => (menu.node ? del(menu.node.id) : delFlow(menu.flow?.id), setMenu(null))}>Delete</li>
             <li className="st-rule" />
             <li onClick={() => (commit(addFlow(design, 'flow')), setMenu(null))}>Add Flow</li>

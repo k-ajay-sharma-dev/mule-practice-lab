@@ -289,7 +289,7 @@ export function StudioProvider({ children, start = null, host = null }) {
       setDesign: (path, design) => {
         // the file keeps its global elements (configs, the global error handler): the canvas knows flows only
         const before = stateRef.current.project.files[path]
-        const text = keepGlobals(toXml(design), before)
+        const text = keepGlobals(toXml(design, { comment: false }), before)
         const old = cache.current.get(path)?.result?.design
         const { sharedHandlers: _onCanvas, ...rest } = design
         const kept = { ...rest, ...(old?.defaultHandler && { defaultHandler: old.defaultHandler }) }

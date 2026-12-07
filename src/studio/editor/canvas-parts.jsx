@@ -6,7 +6,7 @@ import { ComponentIcon } from '../icons/StudioIcons.jsx'
 export const CanvasCtx = createContext(null)
 export const MOVE_DRAG = 'application/x-studio-move'
 
-const labelOf = (node) => COMPONENTS[node.type]?.label ?? node.type
+const labelOf = (node) => node.config?.displayName || (COMPONENTS[node.type]?.label ?? node.type)
 const SUB_TYPES = new Set(['set-payload', 'logger', 'flow-ref', 'http-listener', 'http-request', 'set-variable'])
 // a short line under the name of a component: the value, message, target or path
 function subtitleOf(node) {
@@ -223,7 +223,7 @@ export function Node({ node, flow }) {
   if (!def) return null
   if (def.kind === 'router') {
     return (
-      <Box node={node} flow={flow} title={def.label}>
+      <Box node={node} flow={flow} title={labelOf(node)}>
         {node.type === 'batch-job' && <div className="st-cv-route-title">Process Records</div>}
         <div className="st-cv-routes">
           {node.routes?.map((r, i) => (
@@ -257,7 +257,7 @@ export function Node({ node, flow }) {
   }
   if (def.kind === 'scope' || def.kind === 'handler') {
     return (
-      <Box node={node} flow={flow} title={def.label} sub={def.kind === 'handler' ? node.config?.type || 'ANY' : ''}>
+      <Box node={node} flow={flow} title={labelOf(node)} sub={def.kind === 'handler' ? node.config?.type || 'ANY' : ''}>
         <Steps ownerKey={`${node.id}:steps`} list={node.steps} flow={flow} />
         {node.onComplete && (
           <div className="st-cv-route">

@@ -156,8 +156,18 @@ const sapGateway = (c) => ({ 'config-ref': 'SAP_Config', gatewayHost: c.gatewayH
 
 // A streaming strategy other than the default is written as the first child element, as Studio does:
 // <http:request ...><repeatable-in-memory-stream/></http:request>
+// the Display Name of the Properties view is the doc:name of the element, as in Studio
+function named(xml, n) {
+  const name = String(n.config?.displayName ?? '').trim()
+  if (!name || name === COMPONENTS[n.type]?.label) return xml
+  const head = /^\s*<[\w:.-]+(?:[^>"']|"[^"]*"|'[^']*')*>/.exec(xml)?.[0]
+  if (!head || head.includes('doc:name=')) return xml
+  const close = head.endsWith('/>') ? '/>' : '>'
+  return head.slice(0, -close.length) + ' doc:name="' + esc(name) + '"' + close + xml.slice(head.length)
+}
+
 export function nodeXml(n, d) {
-  const xml = elementXml(n, d)
+  const xml = named(elementXml(n, d), n)
   const strategy = n.config?.streamingStrategy
   const field = COMPONENTS[n.type]?.fields?.find((f) => f.key === 'streamingStrategy')
   if (!field || !strategy || strategy === field.default) return xml
@@ -584,14 +594,12 @@ function namespaces(body) {
   ]
 }
 
-export function toXml(design) {
+export function toXml(design, { comment = true } = {}) {
   const flows = design.flows.map(flowXml).join('\n\n')
   const globals = [...dbGlobals(flows), ...settingsGlobals(design)]
   const body = globals.length ? `${globals.join('\n\n')}\n\n${flows}` : flows
   return `<?xml version="1.0" encoding="UTF-8"?>
-<!-- Generated from the Flow Designer. Simplified: most global connector configs,
-     doc:name attributes and schema locations are omitted. -->
-<mule ${namespaces(body).join('\n      ')}>
+${comment ? '<!-- Generated from the Flow Designer. Simplified: most global connector configs\n     and schema locations are omitted. -->\n' : ''}<mule ${namespaces(body).join('\n      ')}>
 
 ${body}
 
