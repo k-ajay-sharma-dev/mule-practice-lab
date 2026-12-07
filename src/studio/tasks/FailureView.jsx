@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { markSolved, solvedIds } from '../../failure-lab/engine.js'
 import { failureOf, systemOf } from '../../failure-lab/systems/index.js'
 import { checkFailure } from '../failure.js'
@@ -14,7 +14,8 @@ export default function FailureView() {
   const [hints, setHints] = useState(0)
   const [result, setResult] = useState(null)
   const [tool, setTool] = useState(null)
-  const done = useMemo(() => (f ? solvedIds().has(f.id) : false), [f, result])
+  // read on every render: a check that passes marks the failure solved in storage, and the next render shows it
+  const done = f ? solvedIds().has(f.id) : false
   if (!f) return <div className="tk-root tk-empty">No failure is open.</div>
   const g = f.guide
   const text = state.project.files[open.path] ?? ''

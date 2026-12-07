@@ -36,6 +36,7 @@ export default function StudioInConsole({ state, update, place, go }) {
   )
   useEffect(() => () => clearTimeout(timer.current), [])
 
+  const projectAssetId = project?.assetId
   const assets = useMemo(() => assetGroups(state).map((g) => ({ assetId: g[0].assetId, name: g[0].name, version: g[0].version })), [state])
   const host = useMemo(
     () => ({
@@ -44,7 +45,7 @@ export default function StudioInConsole({ state, update, place, go }) {
       hasProject: Boolean(name),
       jar: project?.jar ?? null,
       // the Studio task of the lab for this project: { xml } (the model answer), and whether it is done
-      task: (project && state.studioTasks?.[project.assetId]) ?? null,
+      task: (projectAssetId && state.studioTasks?.[projectAssetId]) ?? null,
       taskDone: Boolean(project?.taskDone),
       finishTask: () => update((s) => markStudioTask(s, name)),
       onFiles,
@@ -57,7 +58,7 @@ export default function StudioInConsole({ state, update, place, go }) {
         update((s) => gh.commitStudio(latest.current ? mirror(s, latest.current) : s, name))
       },
     }),
-    [assets, name, project?.jar, project?.assetId, project?.taskDone, state.studioTasks, onFiles, mirror, update, go],
+    [assets, name, project?.jar, projectAssetId, project?.taskDone, state.studioTasks, onFiles, mirror, update, go],
   )
   const start = useMemo(
     () => (project ? { project: { name: project.name, files: studioFiles(project) }, open: `src/main/mule/${project.name}.xml` } : { project: { name: 'workspace', files: {} }, open: null }),

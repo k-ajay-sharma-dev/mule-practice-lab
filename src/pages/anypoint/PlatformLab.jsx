@@ -90,7 +90,7 @@ export function PlatformLab({ lab: base, solved, onSolved, drill, onNewDrill, on
       setRun({ id: lab.id, state: saved.state, answers: saved.answers ?? {}, ticketed: true })
       setRound((n) => n + 1)
     })
-  }, [drill, lab.id])
+  }, [drill, lab])
   const workDone = Boolean(state.jira?.started) && lab.steps.every((step, i) => step.ticket || done[i])
   const ticket = { issue: lab.jira, steps: lab.steps, done }
   useEffect(() => {

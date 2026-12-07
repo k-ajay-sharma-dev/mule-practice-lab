@@ -24,7 +24,8 @@ export function runOverlay(result) {
 }
 
 export default function ArchRunPanel({ diagram, simulation, picked, onPick }) {
-  const tests = simulation?.tests ?? []
+  // memoised, so a simulation with no tests does not give a new [] (and a new run of every test) on each render
+  const tests = useMemo(() => simulation?.tests ?? [], [simulation])
   const outcomes = useMemo(() => tests.map((t) => runArchTest(diagram, simulation, t)), [diagram, simulation, tests])
   if (!tests.length) return <p className="muted">This problem has no test runs yet. Its diagram is checked against the requirements only.</p>
 

@@ -123,7 +123,8 @@ export function traceMarks(trace = []) {
 
 // onTrace(marks) hears which run is shown, so the canvas can mark each step of it
 export default function RunPanel({ design, simulation, onTrace }) {
-  const tests = simulation?.tests ?? []
+  // memoised, so a simulation with no tests does not give a new [] (and a new run of every test) on each render
+  const tests = useMemo(() => simulation?.tests ?? [], [simulation])
   const [picked, setPicked] = useState(0)
   const [custom, setCustom] = useState(null) // { text, result, error }
   const outcomes = useMemo(() => tests.map((t) => runTest(design, simulation, t)), [design, simulation, tests])

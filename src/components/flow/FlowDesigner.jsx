@@ -1,4 +1,4 @@
-import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import CodeEditor from '../CodeEditor.jsx'
 import { clampZoom, Icon, PanelToggles, useNarrow, usePanels, ZoomBar } from '../designer/parts.jsx'
 import { useCoarsePointer, useRevealWhenStacked } from '../touch.js'
@@ -68,7 +68,7 @@ export default function FlowDesigner({ design, onChange, readOnly = false, histo
     setMoving(null)
   }
 
-  const payload = drag ?? (armed ? { type: armed } : moving ? { moveId: moving } : null)
+  const payload = useMemo(() => drag ?? (armed ? { type: armed } : moving ? { moveId: moving } : null), [drag, armed, moving])
   const payloadKind = payload?.type
     ? COMPONENTS[payload.type].kind
     : payload?.moveId
@@ -76,15 +76,23 @@ export default function FlowDesigner({ design, onChange, readOnly = false, histo
       : null
 
   // every delete goes through here, so the Undo bar can offer it back for a few seconds
-  function remove(next, what) {
+  const remove = useCallback((next, what) => {
     onChange(next)
     if (history) setRemoved({ what, at: Date.now() })
-  }
+  }, [onChange, history])
   useEffect(() => {
     if (!removed) return
     const t = setTimeout(() => setRemoved(null), 6000)
     return () => clearTimeout(t)
   }, [removed])
+
+  const movedFlow = useRef(null)
+  const moveFlow = useCallback((next, id) => {
+    if (next === design) return
+    movedFlow.current = id
+    onChange(next)
+    setSelectedId(id)
+  }, [design, onChange])
 
   const ctx = useMemo(
     () => ({
@@ -130,17 +138,10 @@ export default function FlowDesigner({ design, onChange, readOnly = false, histo
       setFlowDrag,
       moveFlow,
     }),
-    [design, readOnly, aside, selectedId, payload, payloadKind, onChange, touch, placing, flags, runMarks, history, flowDrag],
+    [design, readOnly, aside, selectedId, payload, payloadKind, onChange, touch, placing, flags, runMarks, flowDrag, remove, moveFlow],
   )
 
-  // after a move the flow may be off the screen: bring its header back into view
-  const movedFlow = useRef(null)
-  function moveFlow(next, id) {
-    if (next === design) return
-    movedFlow.current = id
-    onChange(next)
-    setSelectedId(id)
-  }
+  // after a move the flow may be off the screen: bring its header back into view (moveFlow is above)
   useEffect(() => {
     if (!movedFlow.current) return
     root.current?.querySelector(`[data-flow="${movedFlow.current}"] > .flow-head`)?.scrollIntoView({ block: 'nearest' })

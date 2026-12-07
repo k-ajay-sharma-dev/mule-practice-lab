@@ -12,7 +12,8 @@ export default function GlobalElements({ path }) {
   const { state, setFile, log, designOf } = useStudio()
   const text = state.project.files[path] ?? ''
   // the flows of this file (not the sub flows): the Flow Name of API Autodiscovery is picked from them
-  const flowNames = useMemo(() => (designOf(path).design?.flows ?? []).filter((f) => f.kind === 'flow').map((f) => f.name), [designOf, path, text])
+  // designOf caches the parse by file text, so this is cheap on every render and follows each edit of the file
+  const flowNames = (designOf(path).design?.flows ?? []).filter((f) => f.kind === 'flow').map((f) => f.name)
   const rows = useMemo(() => globalsOf(text), [text])
   const [sel, setSel] = useState(-1)
   const [dialog, setDialog] = useState(null) // { kind: 'choose' | 'form' | 'raw' | 'delete', ... }
