@@ -107,18 +107,32 @@ const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 export const flowHas = (name, pattern) => `<(?:sub-)?flow\\s+name="${esc(name)}"(?:(?!</(?:sub-)?flow>).)*?(?:${pattern})`
 // the flow exists at all
 export const hasFlow = (name) => `<(?:sub-)?flow\\s+name="${esc(name)}"`
+// The canvas writes some things its own way, with the same meaning as the hand-written XML, so a check also reads the
+// text in that other form: an HTTP Request address typed in the Path field is written as path (not url), a handler for
+// ANY is written without a type, and quotes and brackets inside an attribute are escaped.
+const readings = (text) => {
+  const same = text
+    .replace(/(<http:request\b[^>]*?\s)path="(?=\$\{[^}]*(?:url|uri)|https?:\/\/)/gi, '$1url="')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+  const typed = same.replace(/<(on-error-(?:continue|propagate))(?![^>]*\stype=)(?=[\s>])/g, '<$1 type="ANY"')
+  return [...new Set([text, same, typed, typed.replace(/&gt;/g, '>').replace(/&lt;/g, '<')])]
+}
 export function checkFix(checks, files) {
   const cache = new Map()
-  const textOf = (scope) => {
-    if (!cache.has(scope)) cache.set(scope, fixText(files, scope))
+  const textsOf = (scope) => {
+    if (!cache.has(scope)) cache.set(scope, readings(fixText(files, scope)))
     return cache.get(scope)
   }
   return checks.map((c) => {
-    const text = textOf(c.in)
+    const texts = textsOf(c.in)
+    const has = c.has && new RegExp(c.has, 'i')
+    const not = c.not && new RegExp(c.not, 'i')
     return {
       label: c.label,
       group: c.group,
-      pass: (!c.has || new RegExp(c.has, 'i').test(text)) && (!c.not || !new RegExp(c.not, 'i').test(text)),
+      // what must not be there must be in none of the readings
+      pass: (!has || texts.some((t) => has.test(t))) && (!not || !texts.some((t) => not.test(t))),
     }
   })
 }
