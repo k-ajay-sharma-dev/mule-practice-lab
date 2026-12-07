@@ -89,6 +89,39 @@ function Code({ value, onChange, taRef }) {
   )
 }
 
+// a pane width the learner drags, remembered for the next time
+function useWidth(key, initial) {
+  const [width, setWidth] = useState(() => Number(localStorage.getItem(key)) || initial)
+  const set = (w) => {
+    localStorage.setItem(key, String(Math.round(w)))
+    setWidth(w)
+  }
+  return [width, set]
+}
+
+// the divider between two panes: dir is 1 for the pane on its left, -1 for the pane on its right
+function Divider({ label, width, dir, onWidth, min = 90 }) {
+  const start = (e) => {
+    e.preventDefault()
+    const el = e.currentTarget
+    const x = e.clientX
+    const room = el.parentElement.clientWidth - 160
+    const move = (ev) => onWidth(Math.max(min, Math.min(room, width + dir * (ev.clientX - x))))
+    const stop = () => {
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('lostpointercapture', stop)
+    }
+    el.setPointerCapture(e.pointerId)
+    el.addEventListener('pointermove', move)
+    el.addEventListener('lostpointercapture', stop)
+  }
+  const keys = (e) => {
+    const step = e.key === 'ArrowRight' ? 20 : e.key === 'ArrowLeft' ? -20 : 0
+    if (step) onWidth(Math.max(min, width + dir * step))
+  }
+  return <div className="st-tm-divider" role="separator" aria-orientation="vertical" aria-label={label} tabIndex={0} onPointerDown={start} onKeyDown={keys} />
+}
+
 export default function TransformEditor({ item, onPatch }) {
   const cfg = item.config ?? {}
   const script = cfg.script ?? ''
@@ -118,7 +151,11 @@ export default function TransformEditor({ item, onPatch }) {
   }, [script, parsed])
 
   // The Output tree (what the script gives) and the lines from the Input fields to the Output fields they feed
-  const [map, setMap] = useState(() => window.innerWidth >= 1300)
+  const [map, setMap] = useState(false)
+  // Input and Preview start narrow so the code has the room; the Mapping view needs two trees side by side
+  const [inW, setInW] = useWidth('studio-tm-input', 160)
+  const [mapW, setMapW] = useWidth('studio-tm-mapping', 380)
+  const [outW, setOutW] = useWidth('studio-tm-preview', 220)
   const outRows = useMemo(() => (result?.value && typeof result.value === 'object' ? rowsOf(result.value, 'out', 1, open) : []), [result, open])
   const links = useMemo(() => mappingsOf(script), [script])
   const mapRef = useRef(null)
@@ -172,7 +209,7 @@ export default function TransformEditor({ item, onPatch }) {
   const target = cfg.target ?? 'payload'
 
   return (
-    <div className="st-tm" data-map={map}>
+    <div className="st-tm" style={{ gridTemplateColumns: `${map ? mapW : inW}px 5px minmax(0, 1fr)` }}>
       <div className="st-tm-side">
         <div className="st-tm-sidetabs" role="tablist">
           {['Input', 'Context'].map((t) => (
@@ -243,6 +280,7 @@ export default function TransformEditor({ item, onPatch }) {
           </div>
         )}
       </div>
+      <Divider label="Resize the Input pane" width={map ? mapW : inW} dir={1} onWidth={map ? setMapW : setInW} />
       <div className="st-tm-main">
         <div className="st-tm-bar">
           <span className="st-tm-lbl">Output</span>
@@ -267,8 +305,9 @@ export default function TransformEditor({ item, onPatch }) {
             Preview
           </button>
         </div>
-        <div className="st-tm-split" data-preview={preview}>
+        <div className="st-tm-split" style={{ gridTemplateColumns: preview ? `minmax(0, 1fr) 5px minmax(0, ${outW}px)` : 'minmax(0, 1fr)' }}>
           <Code value={script} onChange={change} taRef={taRef} />
+          {preview && <Divider label="Resize the Preview pane" width={outW} dir={-1} onWidth={setOutW} />}
           {preview && (
             <div className="st-tm-out" aria-label="Preview">
               <div className="st-tm-outhead">Preview <i>{result?.mime ?? ''}</i></div>

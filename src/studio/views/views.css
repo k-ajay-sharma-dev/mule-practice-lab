@@ -127,7 +127,7 @@
 }
 
 /* Transform Message: Input, the DataWeave code with its Output toolbar, and the Preview */
-.st-tm { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); height: 100%; min-height: 0; font-size: 12px; }
+.st-tm { display: grid; height: 100%; min-height: 0; font-size: 12px; }
 .st-tm-side { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--st-border); background: var(--st-panel); }
 .st-tm-sidetabs { display: flex; background: var(--st-bar); border-bottom: 1px solid var(--st-border); }
 .st-tm-sidetabs button { border: 0; border-top: 2px solid transparent; background: transparent; padding: 3px 12px; font-size: 12px; cursor: pointer; color: var(--st-muted); }
@@ -150,7 +150,6 @@
 .st-tm-prev { border: 1px solid var(--st-border); background: var(--st-panel); color: var(--st-text); padding: 1px 10px; border-radius: 2px; cursor: pointer; font-size: 12px; }
 .st-tm-prev[data-on='true'] { border-color: #4aa3df; color: #2f7fd1; }
 .st-tm-split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
-.st-tm-split[data-preview='true'] { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
 .st-tm-code { display: flex; min-width: 0; min-height: 0; overflow: hidden; background: var(--st-panel); }
 .st-tm-gutter { flex: none; min-width: 34px; overflow: hidden; background: var(--st-bar); border-right: 1px solid var(--st-border); color: var(--st-muted); font: 12px/18px var(--st-mono); text-align: right; padding-top: 4px; user-select: none; }
 .st-tm-gutter > div > div { padding: 0 6px 0 8px; height: 18px; }
@@ -169,8 +168,9 @@
 .st-tm-outhead i { font-weight: 400; color: var(--st-muted); margin-left: 6px; }
 .st-tm-out pre { flex: 1; margin: 0; padding: 4px 8px; overflow: auto; font: 12px/18px var(--st-mono); color: var(--st-text); white-space: pre-wrap; }
 
-.st-tm[data-map='true'] { grid-template-columns: minmax(300px, 46%) minmax(0, 1fr); }
 .st-tm-map { position: relative; display: flex; min-width: 0; }
 .st-tm-map > .st-tm-col { flex: 1; min-width: 0; }
 .st-tm-wires { flex: none; display: block; }
 .st-tm-top b { font-weight: 600; }
+.st-tm-divider { cursor: col-resize; touch-action: none; background: var(--st-border); min-height: 0; }
+.st-tm-divider:hover, .st-tm-divider:active, .st-tm-divider:focus-visible { background: var(--st-accent); }
