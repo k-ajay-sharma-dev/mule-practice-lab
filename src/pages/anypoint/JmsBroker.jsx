@@ -169,7 +169,7 @@ function Classic({ state, b, view, place, to, run, result, update }) {
         <Msg r={result} />
         {view === 'home' && <CHome b={b} run={run} state={state} />}
         {view === 'queues' && <CQueues b={b} run={run} to={to} />}
-        {view === 'browse' && b.queues[place.dest] && <CBrowse key={place.dest} b={b} q={place.dest} to={to} update={update} />}
+        {view === 'browse' && b.queues[place.dest] && <CBrowse key={place.dest} b={b} q={place.dest} to={to} run={run} update={update} />}
         {view === 'message' && <CMessage b={b} q={place.dest} id={place.msg} run={run} to={to} />}
         {view === 'consumers' && b.queues[place.dest] && <CConsumers key={place.dest} b={b} q={place.dest} to={to} update={update} />}
         {view === 'topics' && <CTopics b={b} run={run} to={to} />}
@@ -315,7 +315,8 @@ function CQueues({ b, run, to }) {
   )
 }
 
-function CBrowse({ b, q, to, update }) {
+function CBrowse({ b, q, to, run, update }) {
+  const [target, setTarget] = useState('')
   useEffect(() => update((s) => mark(s, `jms-dest:${q}`)), [q, update])
   const box = b.queues[q]
   return (
@@ -341,6 +342,22 @@ function CBrowse({ b, q, to, update }) {
           </tr>
         ))}
       </T>
+      {box.messages.some((m) => !m.held) && (
+        <div className="amq-forms">
+          <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Move all messages to queue">
+            <option value="">Choose a queue</option>
+            {Object.keys(b.queues)
+              .filter((x) => x !== q)
+              .map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+          </select>
+          <B disabled={!target} onClick={() => run((s) => moveAll(s, b.name, q, target))}>
+            Move all messages
+          </B>
+          <span className="amq-dim">Lab tool. The Classic console moves one message at a time; teams script it with the jolokia API.</span>
+        </div>
+      )}
     </>
   )
 }
