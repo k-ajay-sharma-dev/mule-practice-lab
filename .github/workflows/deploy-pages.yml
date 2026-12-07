@@ -33,6 +33,11 @@ jobs:
       - run: npm run check-review-labs
       - run: npm run check-lab-questions
       - run: npm run check-jira
+      # flow problems and the Studio: model answers, the XML round trip, MUnit suites and failures opened in Studio
+      - run: npm run check-flows
+      - run: npm run check-flow-xml
+      - run: npm run check-munit
+      - run: npm run check-failure-studio
       # the build also validates every problem file and fails on a broken one, so a bad edit never goes live
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3

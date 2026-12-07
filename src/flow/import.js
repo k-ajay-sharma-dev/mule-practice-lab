@@ -351,7 +351,7 @@ export const looksLikeMuleXml = (text) => /<(mule|flow|sub-flow|error-handler)[\
 
 // Returns { design, flows, components, skipped: [{ name, count }] }. Throws an Error with a readable message.
 export function fromXml(text, { includeErrorHandlers = false } = {}) {
-  const parsed = parseXml(text.replace(/^﻿/, ''))
+  const parsed = parseXml(text.replace(/^\uFEFF/, ''))
   const none = 'No flows found. Paste the XML that contains your <flow> elements.'
   if (!parsed.length) throw new Error(none)
   const wrapped = parsed.length === 1 && parsed[0].name === 'mule'

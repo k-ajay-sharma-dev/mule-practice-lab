@@ -96,7 +96,7 @@ function exec(args, cwd) {
 // Drop ANSI colours, JVM warnings and "[ERROR]" prefixes so the message reads cleanly.
 function cleanError(text) {
   return text
-    .replace(/\x1b\[[0-9;]*m/g, '')
+    .replace(/\x1b\[[0-9;]*m/g, '') // eslint-disable-line no-control-regex
     .split(/\r?\n/)
     .filter((l) => !l.startsWith('WARNING:'))
     .map((l) => l.replace(/^\[ERROR\]\s?/, ''))

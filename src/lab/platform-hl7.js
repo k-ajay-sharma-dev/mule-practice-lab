@@ -137,7 +137,7 @@ const fail = (error, ms = 30, type = 'MLLP:CONNECTIVITY') => ({ ok: false, type,
 
 // MLLP wraps each message in a start block 0x0B and an end block 0x1C 0x0D
 export const frame = (text) => `${VT}${text}${FS}${CR}`
-export const unframe = (bytes) => String(bytes ?? '').replace(/^\x0b/, '').replace(/\x1c\r?$/, '')
+export const unframe = (bytes) => String(bytes ?? '').replace(/^\x0b/, '').replace(/\x1c\r?$/, '') // eslint-disable-line no-control-regex -- MLLP framing bytes
 
 // ---------- delimiters and escape sequences ----------
 

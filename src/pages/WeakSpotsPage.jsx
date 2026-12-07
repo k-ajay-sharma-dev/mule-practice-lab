@@ -292,7 +292,7 @@ function labWeakAreas() {
 
 function LabWeakAreas() {
   const labs = useLabProgress() // draw again when a lab or a failure is solved
-  const areas = useMemo(labWeakAreas, [labs.platform.solved, labs.failure.solved]) // eslint-disable-line react-hooks/exhaustive-deps
+  const areas = useMemo(labWeakAreas, [labs.platform.solved, labs.failure.solved])
   const [openKey, setOpenKey] = useState(null)
   return (
     <section className="spots-section">

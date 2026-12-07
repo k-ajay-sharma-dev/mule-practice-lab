@@ -19,7 +19,8 @@
     "check-jira": "node scripts/check-jira.js",
     "check-flow-xml": "node scripts/check-flow-xml.js",
     "check-munit": "node scripts/check-munit.js",
-    "check-failure-studio": "node scripts/check-failure-studio.js"
+    "check-failure-studio": "node scripts/check-failure-studio.js",
+    "lint": "eslint ."
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
@@ -34,6 +35,8 @@
   "devDependencies": {
     "@vitejs/plugin-react": "^6.2.1",
     "eslint": "^9.39.5",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.14.0",
     "vite": "^8.3.5"
   }

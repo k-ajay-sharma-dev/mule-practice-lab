@@ -12,7 +12,7 @@ const RULES = [
   [/Harbor/g, 'Brightmart'],
   [/harbor/g, 'brightmart'],
   [/HARBOR/g, 'BRIGHTMART'],
-  [/\u0000HV\u0000/g, 'Harborview'],
+  [/\u0000HV\u0000/g, 'Harborview'], // eslint-disable-line no-control-regex
 ]
 const OLD = /harbor(?!view)/i
 
