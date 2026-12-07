@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import CopyForAi from '../components/CopyForAi.jsx'
 import { FullBar, isShiftKey, useRequirement } from '../components/designer/FullScreen.jsx'
 import { FullScreenTimer } from '../components/ProblemTimer.jsx'
-import FlowDesigner from '../components/flow/FlowDesigner.jsx'
+import StudioDesigner from '../components/flow/StudioDesigner.jsx'
 import RunPanel from '../components/flow/RunPanel.jsx'
 import FollowUps from '../components/FollowUps.jsx'
 import Markdown from '../components/Markdown.jsx'
@@ -10,7 +10,7 @@ import { ladderFor, PlanBox, RebuildBanner, recordHint, recordHints, revealRefer
 import { useSidebarRoom } from '../components/sidebar.js'
 import StepGuide from '../components/StepGuide.jsx'
 import SplitHandle, { useSplit } from '../components/SplitHandle.jsx'
-import { designChecks, findIt, metBy, missingHint, ruleNodes, runChecks } from '../flow/checks.js'
+import { designChecks, findIt, metBy, missingHint, runChecks } from '../flow/checks.js'
 import WhyPassed from '../components/WhyPassed.jsx'
 import FindIt from '../components/FindIt.jsx'
 import { recordMistake } from '../store/mistakes.js'
@@ -22,7 +22,6 @@ import { rate } from '../store/rating.js'
 import { flowSteps } from '../study/steps.js'
 import { useAutosave } from './useAutosave.js'
 import NotesBox from './NotesBox.jsx'
-import { useUndo } from './useUndo.js'
 
 import { useProblemTab } from '../store/view.js'
 const TABS = ['scenario', 'checks', 'run', 'reference', 'notes']
@@ -122,7 +121,14 @@ function SystemsList({ design }) {
 // guided adds the step guide and the hints on failed checks. A mock interview turns it off.
 export default function FlowWorkspace({ problem, guided = true, clock }) {
   const entry = useEntry(problem.id)
-  const [design, setDesign, history] = useUndo(() => restoreDesign(entry.flow))
+  // Studio has its own undo; `round` starts Studio again from an empty project (Rebuild)
+  const [design, setDesign] = useState(() => restoreDesign(entry.flow))
+  const [studio, setStudio] = useState(() => entry.studio ?? null)
+  const [round, setRound] = useState(0)
+  const built = (next, files) => {
+    setDesign(next)
+    setStudio(files)
+  }
   const [tab, setTab] = useProblemTab(problem.id, 'scenario', TABS)
   const [results, setResults] = useState(null)
   // full screen: null, 'reference', 'mine', or 'both' (the reference on the left, your design on the right)
@@ -131,7 +137,6 @@ export default function FlowWorkspace({ problem, guided = true, clock }) {
   const hasTests = Boolean(problem.simulation?.tests?.length)
   const [runOpen, setRunOpen] = useState(false)
   const [split, setSplit] = useSplit()
-  const [runMarks, setRunMarks] = useState(null)
   const [finding, setFinding] = useState(null) // the check whose Find it is open
 
   // in full screen the scenario and the checks sit beside the canvas when wanted
@@ -156,7 +161,7 @@ export default function FlowWorkspace({ problem, guided = true, clock }) {
         toggleRequirement()
       } else if (e.key === 'Escape' && full) {
         // inside a designer Esc cancels placing or a selection, so it does not close the view
-        if (!e.target.closest?.('.designer')) setFull(null)
+        if (!e.target.closest?.('.studio-designer')) setFull(null)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -181,7 +186,7 @@ export default function FlowWorkspace({ problem, guided = true, clock }) {
     </button>
   )
 
-  useAutosave(design, (value) => updateEntry(problem.id, { flow: value, status: workedStatus(problem.id) }))
+  useAutosave(design, (value) => updateEntry(problem.id, { flow: value, studio, status: workedStatus(problem.id) }))
 
   useSidebarRoom()
 
@@ -189,7 +194,7 @@ export default function FlowWorkspace({ problem, guided = true, clock }) {
   const steps = useMemo(() => flowSteps(checks), [checks])
   const live = useMemo(() => runChecks(design, checks), [design, checks])
   const checked = (Array.isArray(entry.checkedPoints) ? entry.checkedPoints : [])
-  // after Check design, the components a failed check is about are marked on the canvas until it passes
+  // what the open Find it shows for its check
   const findInfo = useMemo(
     () => (finding !== null && checks[finding] && !live[finding]?.pass ? findIt(design, problem.referenceFlow, checks[finding]) : null),
     [finding, checks, live, design, problem],
@@ -200,18 +205,6 @@ export default function FlowWorkspace({ problem, guided = true, clock }) {
     showTab('checks')
     recordHint(problem.id, entry, i, 3)
   }
-  const flags = useMemo(() => {
-    // Find it outlines only the parts of the one check it is open for
-    if (findInfo) return Object.fromEntries(findInfo.mine.concat(findInfo.pairs).map((m) => [m.id, [checks[finding].label]]))
-    if (!results || !guided) return null
-    const out = {}
-    checks.forEach((c, i) => {
-      if (live[i]?.pass) return
-      for (const id of ruleNodes(design, c.rule)) (out[id] ??= []).push(c.label)
-    })
-    return Object.keys(out).length ? out : null
-  }, [findInfo, finding, results, guided, checks, live, design])
-
   function checkDesign() {
     const r = runChecks(design, checks)
     setResults(r)
@@ -265,15 +258,15 @@ export default function FlowWorkspace({ problem, guided = true, clock }) {
         <div className="panel-body">
           {tab === 'scenario' && (
             <>
-              {guided && <RebuildBanner entry={entry} onRebuild={() => startRebuild(problem.id, entry, () => (setDesign(emptyDesign()), setResults(null)))} />}
+              {guided && <RebuildBanner entry={entry} onRebuild={() => startRebuild(problem.id, entry, () => (setDesign(emptyDesign()), setStudio(null), setRound((n) => n + 1), setResults(null)))} />}
               <Markdown>{problem.description}</Markdown>
               {guided && <PlanBox key={problem.id} problemId={problem.id} kind="flow" saved={entry.plan} started={countComponents(design) > 0} />}
               <SystemsList design={problem.referenceFlow} />
               <div className="reveal-gate">
                 <p className="muted small">
                   {problem.simulation?.tests?.length
-                    ? 'Design the flow on the canvas. It is checked against the requirements, and the Run tab runs it against test messages, including ones where a system fails.'
-                    : 'Design the flow on the canvas. It is not executed. The design is checked against the requirements.'}
+                    ? 'Build the flow in Anypoint Studio. It is checked against the requirements, and the Run tab runs it against test messages, including ones where a system fails.'
+                    : 'Build the flow in Anypoint Studio. It is not executed. The design is checked against the requirements.'}
                 </p>
                 {checks.length > 0 && (
                   <button className="btn btn-primary" onClick={checkDesign} disabled={!countComponents(design)}>
@@ -348,7 +341,7 @@ export default function FlowWorkspace({ problem, guided = true, clock }) {
                       </span>
                     </div>
                     <div className="reference-canvas">
-                      <FlowDesigner design={problem.referenceFlow} readOnly />
+                      <StudioDesigner problem={problem} design={problem.referenceFlow} />
                     </div>
                     {countComponents(design) > 0 && <DesignCompare design={design} model={problem.referenceFlow} />}
                   </>
@@ -387,7 +380,7 @@ export default function FlowWorkspace({ problem, guided = true, clock }) {
               </div>
             ))}
 
-          {tab === 'run' && <RunPanel design={design} simulation={problem.simulation} onTrace={setRunMarks} />}
+          {tab === 'run' && <RunPanel design={design} simulation={problem.simulation} />}
 
           {tab === 'notes' && (
             <NotesBox problemId={problem.id} />
@@ -414,13 +407,13 @@ export default function FlowWorkspace({ problem, guided = true, clock }) {
 
       <section className="panel right-panel">
         <SplitHandle onChange={setSplit} />
-        <FlowDesigner
+        <StudioDesigner
+          key={round}
+          problem={problem}
           design={design}
-          onChange={setDesign}
-          history={history}
-          flags={flags}
-          runMarks={runMarks}
-          toolbarEnd={
+          files={studio}
+          onChange={built}
+          toolbar={
             <>
               {hasTests && (
                 <button
@@ -447,7 +440,7 @@ export default function FlowWorkspace({ problem, guided = true, clock }) {
               </button>
             </div>
             <div className="run-drawer-body">
-              <RunPanel design={design} simulation={problem.simulation} onTrace={setRunMarks} />
+              <RunPanel design={design} simulation={problem.simulation} />
             </div>
           </div>
         )}
@@ -458,13 +451,12 @@ export default function FlowWorkspace({ problem, guided = true, clock }) {
         <section className="flow-full-ref" role="dialog" aria-label="Reference design">
           <div className="flow-full-label">
             <span>Reference design</span>
-            <span className="muted small">Read only. Select a component to see its settings.</span>
+            <span className="muted small">The model answer in Studio. Nothing you change here is saved.</span>
           </div>
-          <FlowDesigner
+          <StudioDesigner
+            problem={problem}
             design={problem.referenceFlow}
-            readOnly
-            settingsAside
-            toolbarEnd={full === 'reference' ? <>{sideButton}{fullButton('reference', 'Close')}</> : null}
+            toolbar={full === 'reference' ? <>{sideButton}{fullButton('reference', 'Close')}</> : null}
           />
         </section>
       )}

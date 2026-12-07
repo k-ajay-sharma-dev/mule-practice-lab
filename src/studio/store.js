@@ -179,7 +179,7 @@ export function StudioProvider({ children, start = null, host = null }) {
     const s = initial()
     if (start) {
       const open = start.open ?? Object.keys(start.project.files).find(isMuleFile) ?? null
-      return { ...s, project: start.project, openTabs: open ? [open] : [], active: open, saved: { ...start.project.files } }
+      return { ...s, project: start.project, openTabs: open ? [open] : [], active: open, saved: { ...start.project.files }, ...(start.explorer === false && { explorer: false }), ...(start.palette === false && { palette: false }) }
     }
     return { ...s, saved: { ...s.project.files } }
   })
@@ -231,7 +231,7 @@ export function StudioProvider({ children, start = null, host = null }) {
     if (!s.running) return { error: 'The application is not running. Use Run > Run As > Mule Application.' }
     const design = projectDesign(s.project.files, designOf)
     const chosen = host?.task?.cases?.find((c) => c.label === s.scenarioCase)
-    const result = execute(design, s.task ? taskScenario(s.task.problem, s.project.files) : scenarioOf(s.project.files, host?.task?.scenario, chosen?.patch), trigger)
+    const result = execute(design, s.task ? taskScenario(s.task.problem, s.project.files) : scenarioOf(s.project.files, host?.task?.scenario ?? host?.scenario, chosen?.patch), trigger)
     logged.current = 0
     if (s.runMode === 'debug') {
       const at = nextBreak(result, s.breakpoints, 0)
