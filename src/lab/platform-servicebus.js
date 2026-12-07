@@ -925,3 +925,39 @@ export const purgeDeadLetters = (state, ns, path, seqs) =>
     r.entity.dlq = r.entity.dlq.filter((m) => seqs && !seqs.includes(m.seq))
     logOp(n, now, 'Purge messages', `${r.path}/${DLQ}`)
   })
+
+// Receive deferred messages by their sequence numbers and send them to the entity again, as a new message each
+export function resendDeferred(state, ns, path, seqs) {
+  let result = { ok: true, sent: 0 }
+  const s = edit(state, ns, (n, now, draft) => {
+    const r = resolve(n, path)
+    if (!r || r.kind === 'topic') return void (result = ERR.notFound(ns, path))
+    const e = r.entity
+    for (const m of e.messages.filter((x) => x.state === 'Deferred' && seqs.includes(x.seq))) {
+      e.messages = e.messages.filter((x) => x !== m)
+      const x = enqueue(draft.serviceBus, n, e, { body: m.body, messageId: m.messageId, sessionId: m.sessionId, correlationId: m.correlationId, contentType: m.contentType, subject: m.subject, properties: m.properties }, now, 'queue')
+      if (!x.ok) {
+        e.messages.push(m)
+        result = x
+        return
+      }
+      result.sent++
+    }
+    request(n, now, 'Receive deferred', r.path, result, 'Service Bus Explorer')
+  })
+  return { state: s, result }
+}
+
+// Azure Monitor alert rules of the namespace. A rule fires when all its conditions hold for the window.
+export const ALERT_METRICS = ['Active messages', 'Dead-lettered messages', 'Incoming messages', 'Outgoing messages', 'Server errors']
+export const ALERT_OPERATORS = ['Greater than', 'Less than or equal to', 'Equal to']
+export const createAlertRule = (state, ns, rule) =>
+  edit(state, ns, (n, now) => {
+    n.alerts = [...(n.alerts ?? []).filter((a) => a.name !== rule.name), rule]
+    logOp(n, now, 'Create or Update Metric Alert', rule.name)
+  })
+export const deleteAlertRule = (state, ns, name) =>
+  edit(state, ns, (n, now) => {
+    n.alerts = (n.alerts ?? []).filter((a) => a.name !== name)
+    logOp(n, now, 'Delete Metric Alert', name)
+  })

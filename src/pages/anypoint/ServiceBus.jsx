@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { dateText, mark, timeText } from '../../lab/platform.js'
 import {
   addEntityPolicy, addPolicy, CLAIMS, connectionString, countsOf, entityConnectionString, entityPoliciesOf, entityPolicyErrors, regenerateEntityKey, removeEntityPolicy, createQueue, createSubscription, createTopic, deleteEntity, deleteRule, durationText, entityErrors, explorerReceive, explorerSend, explorerSettle,
-  filterError, hostOf, keysOf, MAX_LOCK, namespacesOf, peekMessages, policyErrors, purgeDeadLetters, regenerateKey, removePolicy, resendDeadLetters, resolve, setPolicyClaims, setRule, SIZES_MB, topicCounts, updateEntity, upgradeServiceBus,
+  ALERT_METRICS, ALERT_OPERATORS, createAlertRule, deleteAlertRule, filterError, hostOf, keysOf, MAX_LOCK, namespacesOf, peekMessages, policyErrors, purgeDeadLetters, regenerateKey, removePolicy, resendDeadLetters, resendDeferred, resolve, setPolicyClaims, setRule, SIZES_MB, topicCounts, updateEntity, upgradeServiceBus,
 } from '../../lab/platform-servicebus.js'
 import { Check, Copy, Input, Select } from './parts.jsx'
 import './skins/service-bus.css'
@@ -217,7 +217,7 @@ function Duration({ label, value, onChange, units = UNITS }) {
 
 // ---------- the page ----------
 
-const NS_MENU = ['Overview', 'Activity log', { title: 'Settings' }, 'Shared access policies', 'Properties', { title: 'Entities' }, 'Queues', 'Topics']
+const NS_MENU = ['Overview', 'Activity log', { title: 'Settings' }, 'Shared access policies', 'Properties', { title: 'Entities' }, 'Queues', 'Topics', { title: 'Monitoring' }, 'Alerts']
 
 export default function ServiceBus({ state, update }) {
   const list = namespacesOf(state)
@@ -284,6 +284,7 @@ export default function ServiceBus({ state, update }) {
           {blade === 'Properties' && <NsProperties ns={ns} />}
           {blade === 'Queues' && <Queues state={state} update={update} ns={ns} open={setPath} />}
           {blade === 'Topics' && <Topics state={state} update={update} ns={ns} open={setPath} />}
+          {blade === 'Alerts' && <Alerts update={update} ns={ns} />}
         </Resource>
       )}
     </Shell>
@@ -749,6 +750,7 @@ function Explorer({ state, update, ns, r, seenKey }) {
   const [picked, setPicked] = useState([])
   const [sending, setSending] = useState(false)
   const [receiving, setReceiving] = useState(false)
+  const [deferred, setDeferred] = useState(null) // the sequence numbers typed for Receive deferred
   const [note, setNote] = useState(null)
   const [subName, setSubName] = useState('') // on a topic: the subscription to peek or receive from
   const dead = tab === 'dead'
@@ -821,6 +823,11 @@ function Explorer({ state, update, ns, r, seenKey }) {
             Send messages
           </CBtn>
         )}
+        {!dead && (
+          <CBtn icon="⏸" onClick={() => setDeferred('')}>
+            Receive deferred
+          </CBtn>
+        )}
         {dead && (
           <>
             <CBtn
@@ -881,6 +888,34 @@ function Explorer({ state, update, ns, r, seenKey }) {
       )}
       {!shown && <p className="sy-az-dim">Peek shows messages without locking them. Receive takes them: PeekLock locks each for the lock duration of {durationText(r.entity.lockMs)} until you settle it, ReceiveAndDelete removes them.</p>}
       {sending && <SendPane state={state} update={update} ns={ns} r={r} onClose={() => setSending(false)} onDone={setNote} />}
+      {deferred !== null && (
+        <Pane
+          title="Receive deferred messages"
+          sub={r.path}
+          onClose={() => setDeferred(null)}
+          foot={
+            <ABtn
+              primary
+              disabled={!/\d/.test(deferred)}
+              onClick={() => {
+                const out = resendDeferred(state, ns.name, r.path, (deferred.match(/\d+/g) ?? []).map(Number))
+                const res = out.result
+                update(() => out.state)
+                setNote(res?.ok ? { kind: res.sent ? 'info' : 'bad', text: res.sent ? `${res.sent} deferred message${res.sent === 1 ? '' : 's'} received and sent to ${r.path} again.` : 'No deferred message has these sequence numbers.' } : { kind: 'bad', text: res?.text ?? 'Failed.' })
+                setShown(null)
+                setDeferred(null)
+              }}
+            >
+              Receive and send again
+            </ABtn>
+          }
+        >
+          <Row label="Sequence numbers">
+            <textarea className="pc-input pc-mono" rows={3} value={deferred} onChange={(e) => setDeferred(e.target.value)} placeholder="12, 13, 14" />
+          </Row>
+          <Info>A deferred message is given only to a receiver that asks for its sequence number. Peek shows the numbers and the state of each message.</Info>
+        </Pane>
+      )}
       {receiving && (
         <Pane
           title="Receive messages"
@@ -1072,6 +1107,76 @@ function SendPane({ state, update, ns, r, onClose, onDone }) {
       </Row>
       {error && <Info kind="bad">{error}</Info>}
     </Pane>
+  )
+}
+
+// ---------- alerts (Azure Monitor metric alert rules) ----------
+
+const blankAlert = () => ({ name: '', entity: '', minutes: 5, group: 'on-call', conditions: [{ metric: ALERT_METRICS[0], operator: ALERT_OPERATORS[0], threshold: 0 }] })
+
+function Alerts({ update, ns }) {
+  const [form, setForm] = useState(null)
+  const set = (patch) => setForm({ ...form, ...patch })
+  const setCondition = (i, patch) => set({ conditions: form.conditions.map((c, n) => (n === i ? { ...c, ...patch } : c)) })
+  return (
+    <>
+      <Cmd>
+        <CBtn icon="+" onClick={() => setForm(blankAlert())}>
+          New alert rule
+        </CBtn>
+      </Cmd>
+      <Grid
+        heads={['Name', 'Queue', 'Condition', 'Window', 'Action group', '']}
+        empty="No alert rules. Nobody is told when something is wrong in this namespace."
+        rows={(ns.alerts ?? []).map((a) => (
+          <tr key={a.name}>
+            <td>{a.name}</td>
+            <td>{a.entity}</td>
+            <td>{a.conditions.map((c) => `${c.metric} ${c.operator.toLowerCase()} ${c.threshold}`).join(' and ')}</td>
+            <td>{a.minutes} minutes</td>
+            <td>{a.group}</td>
+            <td className="sy-az-acts">
+              <button type="button" className="sy-az-link" onClick={() => update((s) => deleteAlertRule(s, ns.name, a.name))}>
+                Delete
+              </button>
+            </td>
+          </tr>
+        ))}
+      />
+      {form && (
+        <Pane
+          title="Create an alert rule"
+          sub={ns.name}
+          onClose={() => setForm(null)}
+          foot={
+            <ABtn primary disabled={!form.name.trim() || !form.entity} onClick={() => { update((s) => createAlertRule(s, ns.name, { ...form, name: form.name.trim() })); setForm(null) }}>
+              Create
+            </ABtn>
+          }
+        >
+          <Row label="Alert rule name">
+            <Input value={form.name} onChange={(v) => set({ name: v })} />
+          </Row>
+          <Row label="Queue">
+            <Select aria-label="Queue" value={form.entity} onChange={(v) => set({ entity: v })} placeholder="Select a queue" options={Object.keys(ns.queues)} />
+          </Row>
+          {form.conditions.map((c, i) => (
+            <Row key={i} label={`Condition ${i + 1}`} group>
+              <Select aria-label={`Signal ${i + 1}`} value={c.metric} onChange={(v) => setCondition(i, { metric: v })} options={ALERT_METRICS} />
+              <Select aria-label={`Operator ${i + 1}`} value={c.operator} onChange={(v) => setCondition(i, { operator: v })} options={ALERT_OPERATORS} />
+              <Num min="0" aria-label={`Threshold ${i + 1}`} value={c.threshold} onChange={(v) => setCondition(i, { threshold: v })} style={{ maxWidth: 120 }} />
+            </Row>
+          ))}
+          {form.conditions.length < 2 && <ABtn onClick={() => set({ conditions: [...form.conditions, { metric: ALERT_METRICS[3], operator: ALERT_OPERATORS[2], threshold: 0 }] })}>Add condition</ABtn>}
+          <Row label="Window, minutes">
+            <Num min="1" value={form.minutes} onChange={(v) => set({ minutes: v })} />
+          </Row>
+          <Row label="Action group">
+            <Input value={form.group} onChange={(v) => set({ group: v })} />
+          </Row>
+        </Pane>
+      )}
+    </>
   )
 }
 
