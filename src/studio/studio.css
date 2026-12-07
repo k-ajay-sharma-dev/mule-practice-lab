@@ -45,6 +45,11 @@
 .st-root button, .st-root input, .st-root select, .st-root textarea { font: inherit; color: inherit; }
 
 /* inside the Platform Lab console: a panel of the page, not the whole screen */
+.st-root.st-notitle { grid-template-rows: auto minmax(0, 1fr) auto; }
+.st-toprows { display: contents; }
+.st-topline { display: flex; flex-wrap: wrap; align-items: stretch; background: var(--st-bar); position: relative; z-index: 30; }
+.st-topline > .st-menubar { height: auto; min-height: 30px; background: transparent; }
+.st-topline > .st-toolbar { flex: 1; min-width: 320px; }
 .st-root.st-embedded { position: relative; inset: auto; z-index: auto; height: clamp(560px, 78vh, 900px); border: 1px solid var(--st-border); }
 .st-body { display: grid; grid-template-columns: var(--st-exp-w, 250px) minmax(0, 1fr) var(--st-pal-w, 320px); min-height: 0; border-top: 1px solid var(--st-border); }
 .st-body[data-explorer='false'] { grid-template-columns: minmax(0, 1fr) var(--st-pal-w, 320px); }

@@ -39,6 +39,7 @@ export default function StudioInConsole({ state, update, place, go }) {
   const assets = useMemo(() => assetGroups(state).map((g) => ({ assetId: g[0].assetId, name: g[0].name, version: g[0].version })), [state])
   const host = useMemo(
     () => ({
+      labBars: true, // the toolbar gets a button for the lab clock and the platform header
       assets,
       hasProject: Boolean(name),
       jar: project?.jar ?? null,

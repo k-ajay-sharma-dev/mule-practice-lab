@@ -39,6 +39,7 @@
 .st-tb-btn.is-pressed { background: var(--st-select); border-color: var(--st-accent); }
 .st-tb-sep { width: 1px; height: 18px; margin: 0 5px; background: var(--st-border); }
 .st-tb-spacer { flex: 1; }
+.st-tb-title { flex: 1; min-width: 0; padding: 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; font-size: 12px; color: var(--st-muted); }
 .st-persp { display: flex; gap: 2px; }
 .st-persp-btn { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border: 1px solid transparent; border-radius: 2px; background: transparent; cursor: default; }
 .st-persp-btn:hover { border-color: var(--st-border); }

@@ -1,6 +1,7 @@
 import { UiIcon } from '../icons/StudioIcons.jsx'
 import { useActions } from './actions.js'
 import { useHost } from '../host.js'
+import { windowTitle } from './TitleBar.jsx'
 import './chrome.css'
 
 function Btn({ icon, tip, onClick, disabled, pressed }) {
@@ -62,7 +63,16 @@ export default function Toolbar() {
           <span>Anypoint Task</span>
         </button>
       )}
-      <span className="st-tb-spacer" />
+      {host ? (
+        <span className="st-tb-title" title={windowTitle(state)}>{windowTitle(state)}</span>
+      ) : (
+        <span className="st-tb-spacer" />
+      )}
+      {host?.labBars && (
+        <button type="button" className="st-persp-btn" title="Show or hide the lab clock and the platform header" onClick={() => window.dispatchEvent(new Event('pc-toggle-bars'))}>
+          &#9776; Lab bar
+        </button>
+      )}
       <div className="st-persp" role="group" aria-label="Perspective">
         <button
           type="button"

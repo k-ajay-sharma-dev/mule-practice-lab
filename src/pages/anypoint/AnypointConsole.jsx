@@ -274,6 +274,15 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
     setShowGuide(place.product !== 'Anypoint Studio')
   }, [place.product])
   const [envs, setEnvs] = useState(false)
+  // in Studio the lab bar and the platform header are folded away until asked for, so the editor gets their height
+  const inStudio = place.product === 'Anypoint Studio'
+  const [bars, setBars] = useState(false)
+  useEffect(() => {
+    setBars(false)
+    const toggle = () => setBars((v) => !v)
+    window.addEventListener('pc-toggle-bars', toggle)
+    return () => window.removeEventListener('pc-toggle-bars', toggle)
+  }, [inStudio])
   // per product, the side of the system on screen: Sandbox, or Production when the lab has one
   const [sides, setSides] = useState({})
   const root = useRef(null)
@@ -325,6 +334,7 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
 
   return (
     <div ref={root} className={`pc-skin pc-shell${full ? ' pc-full' : ''}`}>
+      {(!inStudio || bars) && (
       <div className="pc-clock" aria-label="Lab clock">
         {full && onBack && <Btn onClick={() => (setFull(false), onBack())}>← All labs</Btn>}
         {/* Back sits at the start of the lab bar on every screen, with or without the console header */}
@@ -342,7 +352,8 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
         {guide && <Btn onClick={() => setShowGuide(!showGuide)}>{showGuide ? (place.product === 'Anypoint Studio' ? 'Hide task' : 'Hide steps') : (place.product === 'Anypoint Studio' ? 'Show task' : 'Show steps')}</Btn>}
         <Btn onClick={() => setFull(!full)}>{full ? 'Exit full screen' : 'Full screen'}</Btn>
       </div>
-      {!bare && (
+      )}
+      {!bare && (!inStudio || bars) && (
       <header className="pc-top ap-top">
         <button type="button" className="pc-burger" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
           ☰

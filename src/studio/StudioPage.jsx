@@ -142,7 +142,7 @@ function Screen({ embedded }) {
   )
   return (
     <div
-      className={`st-root st-${state.theme}${embedded ? ' st-embedded' : ''}${max ? ' st-max' : ''}`}
+      className={`st-root st-${state.theme}${embedded ? ' st-embedded' : ''}${host ? ' st-notitle' : ''}${max ? ' st-max' : ''}`}
       data-perspective={state.perspective}
       style={vars}
       onKeyDown={onKeyDown}
@@ -150,8 +150,11 @@ function Screen({ embedded }) {
     >
       {!host && <FailureFromUrl />}
       <TitleBar />
-      <MenuBar />
-      <Toolbar />
+      {/* inside a page of the site the menu and the toolbar share one line, so the editor gets the height */}
+      <div className={host ? 'st-topline' : 'st-toprows'}>
+        <MenuBar />
+        <Toolbar />
+      </div>
       <div className="st-body" data-explorer={state.explorer} data-palette={state.palette && !state.palBottom && !(hasTask && taskDock)} data-task={hasTask && taskDock}>
         {state.explorer && (
           <aside className="st-explorer" aria-label="Package Explorer">

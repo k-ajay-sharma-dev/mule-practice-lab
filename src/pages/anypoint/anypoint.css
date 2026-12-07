@@ -3493,3 +3493,4 @@ tr.ms-gr-bad td { color: #b10e1c; }
 
 /* Anypoint Studio inside the console */
 .pc-main.pc-studio { padding: 0; overflow: hidden; }
+.pc-main.pc-studio > .st-root.st-embedded { height: 100%; }
