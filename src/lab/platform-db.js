@@ -638,6 +638,8 @@ export function parseSql(text, vendor = SQLSERVER) {
     return { kind: 'createIndex', unique: Boolean(m[1]), clustered: /^clustered$/i.test(m[2] ?? ''), name: clean(m[3]), from: m[4], colsText: m[5], includeText: m[6] ?? '', online: /online\s*=\s*on|\bonline\b/i.test(m[7] ?? '') }
   if ((m = sql.match(/^kill (\d+)$/i))) return vendor === ORACLE ? { kind: 'error', near: 'KILL', oraCode: 900 } : { kind: 'kill', id: Number(m[1]) }
   if ((m = sql.match(/^alter system (?:kill|disconnect) session '(\d+),\s*(\d+)(?:,@\d+)?'(?: (immediate|post_transaction))?$/i))) return vendor === ORACLE ? { kind: 'kill', id: Number(m[1]), serial: Number(m[2]) } : { kind: 'error', near: 'system' }
+  if (vendor === ORACLE && /^alter system flush shared_pool$/i.test(sql)) return { kind: 'flushPool' }
+  if (vendor === ORACLE && (m = sql.match(/^alter system set open_cursors\s*=\s*(\d+)(?:\s+scope\s*=\s*(memory|spfile|both))?$/i))) return { kind: 'openCursors', value: Number(m[1]), scope: (m[2] ?? 'both').toLowerCase() }
   if ((m = sql.match(/^explain plan (?:set statement_id\s*=\s*'[^']*' )?for (.+)$/i))) return vendor === ORACLE ? { kind: 'explain', inner: m[1] } : { kind: 'error', near: 'plan' }
   if (/^(exec(ute)? )?sp_who2?$/i.test(sql)) return vendor === ORACLE ? { kind: 'error', near: 'sp_who2', oraCode: 900 } : { kind: 'spwho' }
   if ((m = sql.match(/^alter (login|user) ([\w\\[\]"]+) (enable|disable|account unlock|account lock)$/i))) return { kind: 'alterLogin', name: clean(m[2]), action: m[3].toLowerCase() }
@@ -837,6 +839,14 @@ function execute(srv, sess, st, opts) {
   if (st.kind === 'isolation') {
     sess.isolation = st.level
     return { ok: true, messages: isSql(srv) ? [] : ['Transaction ISOLATION succeeded.'] }
+  }
+  if (st.kind === 'flushPool') {
+    srv.flushes = (srv.flushes ?? 0) + 1
+    return { ok: true, messages: ['System altered.'] }
+  }
+  if (st.kind === 'openCursors') {
+    if (st.scope !== 'spfile') srv.params = { ...srv.params, open_cursors: st.value }
+    return { ok: true, messages: ['System altered.'] }
   }
   if (st.kind === 'rcsi') {
     srv.rcsi = st.on
