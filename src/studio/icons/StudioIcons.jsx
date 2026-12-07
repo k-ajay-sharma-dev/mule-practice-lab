@@ -491,10 +491,33 @@ function initials(type) {
   return (parts.length > 1 ? parts[0][0] + parts[1][0] : String(type).slice(0, 2)).toUpperCase()
 }
 
+// The HTTP Listener as Studio draws it: a thin globe, open on the right where an arrow leaves it. On the canvas a
+// small white badge sits on the lower edge, which marks the source of a flow; it is left out at palette size.
+function HttpListenerIcon({ size }) {
+  return (
+    <svg className="st-icon" width={size} height={size} viewBox="0 0 24 24" role="img" aria-label="http-listener" style={{ overflow: 'visible' }}>
+      <circle cx="12" cy="12" r="12" fill="#5c66f8" />
+      <g fill="none" stroke="#fff" strokeWidth="0.85" strokeLinecap="round">
+        <path d="M16.6 9.4A5.3 5.3 0 1 0 16.6 14.6" />
+        <ellipse cx="12" cy="12" rx="2.35" ry="5.3" />
+        <path d="M7.5 9.3Q12 10.3 15.6 9.3M7.5 14.7Q12 13.7 15.6 14.7M6.7 12H14" />
+      </g>
+      <path d="M14.6 11.45h1.5v-1.3L18.4 12l-2.3 1.85v-1.3h-1.5z" fill="#fff" />
+      {size >= 40 && (
+        <>
+          <circle cx="12" cy="23.6" r="3" fill="#fff" />
+          <path d="M10.5 22.9h2.7m-.9-.9.9.9-.9.9M13.5 24.4h-2.7m.9-.9-.9.9.9.9" fill="none" stroke="#7a7a7a" strokeWidth="0.5" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      )}
+    </svg>
+  )
+}
+
 export function ComponentIcon({ type, size = 32 }) {
   const pack = useIconPack()
   const gid = `g${useId().replace(/\W/g, '')}`
   if (pack[type]) return <img className="st-icon" src={pack[type]} width={size} height={size} alt={String(type)} style={{ objectFit: 'contain' }} />
+  if (type === 'http-listener') return <HttpListenerIcon size={size} />
   if (Object.hasOwn(CORE, type)) {
     const [tone, name] = CORE[type]
     const Core = CORE_GLYPHS[name]
