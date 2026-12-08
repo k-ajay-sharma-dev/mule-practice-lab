@@ -8,7 +8,7 @@
 //            trouble happens again (retest) and the app now handles it.
 // Everything is a pure function, so scripts/check-failure-sim.js plays every failure the same way the page does.
 
-import { readSolvedFailures, writeSolvedFailures } from '../store/failures.js'
+import { noteFailureTime, readSolvedFailures, writeSolvedFailures } from '../store/failures.js'
 
 export const MODES =['broken', 'patched', 'fixed']
 export const SEVERITY = {
@@ -124,6 +124,7 @@ export function solvedIds() {
 export function markSolved(id) {
   const ids = readSolvedFailures()
   if (ids.includes(id)) return false
+  noteFailureTime(id)
   writeSolvedFailures([...ids, id]) // storage may be off: the lab still works, it only forgets
   return true
 }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { readFailureTimes } from '../store/failures.js'
 import { Link } from 'react-router-dom'
 import { CATEGORIES, categoryBySlug } from '../data/categories.js'
 import { problemById, problems } from '../data/problems.js'
@@ -7,8 +8,8 @@ import { statusOf, todayKey, useActivity, useProgress, useReview } from '../stor
 import { LEVEL_NAMES, POINTS, pointsFor, usePoints } from '../store/points.js'
 import { labPointsFor } from '../store/lab-points.js'
 import { readSolvedLabs } from '../store/labs.js'
-import { useLabProgress } from '../store/lab-progress.js'
-import { failureLink, failureSystemProgress, platformGroupProgress } from '../store/lab-groups.js'
+import { useLabProgress, solvedPlatformLabIds, solvedFailureIds } from '../store/lab-progress.js'
+import { failureLink, failureSystemProgress, platformGroupProgress, PLATFORM_GROUPS, FAILURE_SYSTEMS, platformLabLink } from '../store/lab-groups.js'
 import { independence } from '../study/independence.js'
 import {
   buckets,
@@ -105,20 +106,26 @@ export default function ProgressDashboardPage() {
   }
 
   const data = useMemo(() => {
-    const events = solveEvents(progress)
+    // Platform Lab labs and production failures count like problems: in the period, the charts, the table and the streak
+    const labSolves = labEvents()
+    const events = [...solveEvents(progress), ...labSolves].sort((a, b) => a.at.localeCompare(b.at))
     const first = firstSolves(events)
     const solvedNow = problems.filter((p) => statusOf(progress[p.id]) === 'solved').length
-    const base = Math.max(0, solvedNow - first.size)
+    const base = Math.max(0, solvedNow + solvedPlatformLabIds().length + solvedFailureIds().length - first.size)
+    const days = { ...activity }
+    const heat = { ...activity }
+    for (const e of labSolves) heat[e.day] = { actions: (heat[e.day]?.actions ?? 0) + 1, solved: (heat[e.day]?.solved ?? 0) + 1 }
+    for (const e of labSolves) days[e.day] = { actions: (days[e.day]?.actions ?? 0) + 1, solved: days[e.day]?.solved ?? 0 }
     const custom = period === 'custom'
     const from = custom ? range.from : periodStart(period)
     const to = custom ? range.to : periodEnd(period)
-    const sum = periodSummary({ events, activity, first, from, to })
-    const chart = buckets({ period, events, activity, first, base, from, to })
+    const sum = periodSummary({ events, activity: days, first, from, to })
+    const chart = buckets({ period, events, activity: days, first, base, from, to })
     const hours = period === 'today' || period === 'yesterday' ? hourBuckets({ events, progress, day: from }) : null
-    const totals = dayTotals({ events, activity, progress })
+    const totals = dayTotals({ events, activity: days, progress })
     const open = openAttempts(progress, from, to)
     const revisit = problems.filter((p) => statusOf(progress[p.id]) === 'revisit').length
-    return { events, first, solvedNow, from, to, sum, chart, hours, totals, open, revisit }
+    return { events, first, days, heat, solvedNow, from, to, sum, chart, hours, totals, open, revisit }
   }, [progress, activity, period, range])
 
   const { sum, chart, hours, totals, from, to, solvedNow, open, revisit } = data
@@ -180,7 +187,7 @@ export default function ProgressDashboardPage() {
         </div>
       </header>
 
-      <PointsCard first={data.first} />
+      <PointsCard first={new Map([...data.first].filter(([id]) => problemById.has(id)))} />
 
       <section className="pd-kpis">
         <Kpi
@@ -195,7 +202,7 @@ export default function ProgressDashboardPage() {
         />
         <Kpi label="Within estimate" value={sum.inTimePct === null ? '–' : `${sum.inTimePct}%`} hint="Solved inside the estimated time" />
         <Kpi label="Active days" value={sum.activeDays} hint={`${sum.actions} practice actions`} />
-        <Kpi label="Day streak" value={streak(activity)} hint={`${Object.keys(activity).length} active days in all`} />
+        <Kpi label="Day streak" value={streak(data.days)} hint={`${Object.keys(data.days).length} active days in all`} />
         <Kpi
           label="Total solved"
           value={`${allSolved} / ${allTotal}`}
@@ -315,8 +322,7 @@ export default function ProgressDashboardPage() {
             })}
             {[
               ['/platform-lab', 'Platform Lab', labs.platform.solved, labs.platform.total, labsNow],
-              // failures keep no solve times, so they show no count for the period
-              ['/platform-lab?incidents', 'Production failures', labs.failure.solved, labs.failure.total, null],
+              ['/platform-lab?incidents', 'Production failures', labs.failure.solved, labs.failure.total, [...sum.ids].filter((id) => id.startsWith('fl:')).length],
             ].map(([path, label, done, total, now]) => (
               <Link key={path} to={path} className="pd-row">
                 <span className="pd-row-name">{label}</span>
@@ -376,7 +382,7 @@ export default function ProgressDashboardPage() {
             <span className="muted small">Each square is a day. Brighter means more solved.</span>
           </div>
         </div>
-        <Activity activity={activity} />
+        <Activity activity={data.heat} />
       </section>
 
       <OnYourOwn progress={progress} />
@@ -699,6 +705,16 @@ function Line({ rows, width, value, tip, end, label = 'Line chart of problems so
   )
 }
 
+function labEvents() {
+  const labTitle = new Map(PLATFORM_GROUPS.flatMap((g) => g.labs.map((l) => [l.id, l.title])))
+  const failTitle = new Map(FAILURE_SYSTEMS.flatMap((s) => s.failures.map((f) => [f.id, f.title])))
+  const event = (id, at, lab) => ({ id, at, seconds: 0, inTime: null, day: todayKey(new Date(at)), lab })
+  return [
+    ...Object.entries(readSolvedLabs()).map(([id, at]) => event(`lab:${id}`, at, { title: labTitle.get(id) ?? id, to: platformLabLink(id), section: 'Platform Lab' })),
+    ...Object.entries(readFailureTimes()).map(([id, at]) => event(`fl:${id}`, at, { title: failTitle.get(id) ?? id, to: failureLink('', id), section: 'Production failures' })),
+  ]
+}
+
 // The problems solved in the period, latest first, once each, as a table with fixed columns
 function SolvedTable({ events }) {
   const [all, setAll] = useState(false)
@@ -717,6 +733,20 @@ function SolvedTable({ events }) {
         <span role="columnheader" className="pd-col-num">Solved</span>
       </div>
       {shown.map((e) => {
+        if (e.lab) {
+          return (
+            <div key={e.id} className="pd-solved-row" role="row">
+              <span role="cell" className="pd-solved-problem">
+                <Link to={e.lab.to} title={e.lab.title}>{e.lab.title}</Link>
+                <span className="muted small pd-solved-section-sm">{e.lab.section}</span>
+              </span>
+              <span role="cell" className="muted pd-col-section">{e.lab.section}</span>
+              <span role="cell" className="muted small">Lab</span>
+              <span role="cell" className="mono muted pd-col-num">–</span>
+              <span role="cell" className="muted pd-col-num">{shortDate(e.day)}</span>
+            </div>
+          )
+        }
         const p = problemById.get(e.id)
         const section = categoryBySlug.get(p.category)?.label
         return (
