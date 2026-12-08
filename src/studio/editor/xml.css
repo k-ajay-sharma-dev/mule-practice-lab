@@ -74,8 +74,9 @@
   outline: none;
   overflow: auto;
 }
+/* the textarea lies over the coloured text, so the selection must let it show through */
 .st-xml-surface .st-xml-area::selection {
-  background: var(--st-select);
+  background: color-mix(in srgb, var(--st-accent) 35%, transparent);
   color: transparent;
 }
 .st-x-tag { color: #1a5fb4; }

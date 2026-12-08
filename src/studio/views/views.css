@@ -174,3 +174,4 @@
 .st-tm-top b { font-weight: 600; }
 .st-tm-divider { cursor: col-resize; touch-action: none; background: var(--st-border); min-height: 0; }
 .st-tm-divider:hover, .st-tm-divider:active, .st-tm-divider:focus-visible { background: var(--st-accent); }
+.st-tm .st-tm-area::selection, .st-tbox input.st-ex-in::selection { background: color-mix(in srgb, var(--st-accent) 35%, transparent); color: transparent; }
