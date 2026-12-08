@@ -96,6 +96,17 @@ const likeEu = {
   solve: (s) => setRule(s, NS(), EU, 'eu-only', "region LIKE 'EU%'"),
 }
 
+// A namespace cannot hold a queue and a topic with one name (the portal would open the queue for both), so the queue of
+// the default namespace goes.
+const orderRules = sbRule('orders', 'eu-warehouse', '$Default', "region = 'EU'")
+const dropDefaultRule = {
+  ...orderRules,
+  seed: (s, f) => {
+    orderRules.seed(s, f)
+    delete busOf(s).queues.orders
+  },
+}
+
 const watches = (a) => {
   const has = (metric, test) => a.conditions.some((c) => c.metric === metric && test(c))
   return a.entity === 'orders' && a.minutes >= 5 && a.minutes <= 15 && has('Active messages', (c) => c.operator === 'Greater than' && c.threshold >= 1 && c.threshold <= 1000) && has('Outgoing messages', (c) => c.operator !== 'Greater than' && c.threshold === 0)
@@ -179,7 +190,7 @@ export const SECOND = {
 export const QUICK = {
   'servicebus-listener-stays-down': restart(),
   'servicebus-dlq-resubmit-loop': stop(),
-  'servicebus-subscription-filter': sbRule('orders', 'eu-warehouse', '$Default', "region = 'EU'"),
+  'servicebus-subscription-filter': dropDefaultRule,
   'servicebus-dlq-unnoticed': sbResubmit('orders'),
   'servicebus-prefetch-lock-expiry': sbResubmit('orders'),
   'servicebus-ttl-expired-lost': resendFromSource,
