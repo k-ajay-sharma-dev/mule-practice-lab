@@ -22,6 +22,42 @@ function subtitleOf(node) {
 }
 const hasDrag = (e) => e.dataTransfer.types.length > 0
 
+// The inside of a scope or a route takes a drop: whatever no spot or component in it took goes to its end. `skip` names
+// a part (the title of a scope) where the drop belongs to the row outside, before or after the scope.
+function useDropInto(ownerKey, count, skip) {
+  const c = useContext(CanvasCtx)
+  const [over, setOver] = useState(false)
+  if (!ownerKey) return [false, {}]
+  const outside = (e) => skip && e.target.closest?.(skip)
+  return [
+    over,
+    {
+      'data-into': true,
+      onDragOverCapture: (e) => {
+        // something deeper takes the drop over: only one place is marked at a time
+        if (e.target.closest?.('.st-cv-spot, .st-cv-cell, [data-into]') !== e.currentTarget) setOver(false)
+      },
+      onDragOver: (e) => {
+        if (!hasDrag(e)) return
+        if (outside(e)) return setOver(false)
+        e.preventDefault()
+        e.stopPropagation()
+        setOver(true)
+      },
+      onDragLeave: (e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setOver(false)
+      },
+      onDrop: (e) => {
+        setOver(false)
+        if (outside(e)) return
+        e.preventDefault()
+        e.stopPropagation()
+        c.drop(e, ownerKey, count)
+      },
+    },
+  ]
+}
+
 // A small spot between two circles: an arrow, and a "+" when something is dragged over it or the mouse is on it.
 export function Spot({ ownerKey, index, last = false, first = false }) {
   const c = useContext(CanvasCtx)
@@ -70,7 +106,7 @@ function Cell({ ownerKey, index, vertical, children }) {
       className={`st-cv-cell${side ? ` st-drop-${side}` : ''}`}
       // one insertion line at a time: a spot or a component inside this one takes the drop over
       onDragOverCapture={(e) => {
-        if (e.target.closest?.('.st-cv-spot, .st-cv-cell') !== e.currentTarget) setSide(null)
+        if (e.target.closest?.('.st-cv-spot, .st-cv-cell, [data-into]') !== e.currentTarget) setSide(null)
       }}
       onDragOver={(e) => {
         if (!hasDrag(e)) return
@@ -98,8 +134,9 @@ function Cell({ ownerKey, index, vertical, children }) {
 export function Steps({ ownerKey, list, flow, empty = 'Process', vertical = false }) {
   const c = useContext(CanvasCtx)
   const items = list ?? []
+  const [into, drop] = useDropInto(ownerKey, items.length)
   return (
-    <div className={`st-cv-steps${vertical ? ' st-vertical' : ''}`}>
+    <div className={`st-cv-steps${vertical ? ' st-vertical' : ''}${into ? ' st-into' : ''}`} {...drop}>
       {items.length === 0 && (
         <>
           <Spot ownerKey={ownerKey} index={0} first last />
@@ -234,8 +271,9 @@ const routeTitle = (node, route, i) => {
   return `Route ${i + 1}`
 }
 
-function Box({ node, flow, title, sub, children }) {
+function Box({ node, flow, title, sub, into, children }) {
   const c = useContext(CanvasCtx)
+  const [over, drop] = useDropInto(into, node.steps?.length ?? 0, '.st-cv-box-title, .st-cv-errors')
   const [shut, setShut] = useState(false)
   const selected = c.selected === node.id
   const current = c.stopId === node.id
@@ -246,7 +284,8 @@ function Box({ node, flow, title, sub, children }) {
     <div
       ref={ref}
       data-nid={node.id}
-      className={`st-cv-box st-kind-${COMPONENTS[node.type]?.kind}${selected ? ' st-sel' : ''}${current ? ' st-stop' : ''}${mark ? ` st-ran-${mark}` : ''}`}
+      {...drop}
+      className={`${over ? 'st-into ' : ''}st-cv-box st-kind-${COMPONENTS[node.type]?.kind}${selected ? ' st-sel' : ''}${current ? ' st-stop' : ''}${mark ? ` st-ran-${mark}` : ''}`}
       onClick={(e) => {
         e.stopPropagation()
         c.select(node.id, flow.id)
@@ -328,7 +367,7 @@ export function Node({ node, flow }) {
   if (def.kind === 'scope' || def.kind === 'handler') {
     const type = def.kind === 'handler' ? node.config?.type : ''
     return (
-      <Box node={node} flow={flow} title={labelOf(node)} sub={type && type !== 'ANY' ? `type: ${type}` : ''}>
+      <Box node={node} flow={flow} title={labelOf(node)} sub={type && type !== 'ANY' ? `type: ${type}` : ''} into={`${node.id}:steps`}>
         <Steps ownerKey={`${node.id}:steps`} list={node.steps} flow={flow} />
         {node.onComplete && (
           <div className="st-cv-route">
