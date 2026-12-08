@@ -78,7 +78,7 @@ const scaleAndDedupe = {
 
 const raiseQuota = {
   where: FILES,
-  how: () => `${FILES}: storage account ${ACCOUNT}, Classic file shares. Open invoices, Edit quota, set 150 GiB and save.`,
+  how: () => `${FILES}: storage account ${ACCOUNT}, Classic file shares. Open invoices, Edit quota, set 150 GiB and OK.`,
   seed: (s) => seedShare(s, 'invoices', { 'ready/INV-58212.pdf': fileRec('', { size: 61000 }), 'archive/INV-00001.pdf': fileRec('', { size: 106083000000 }) }, { quota: 100 }),
   done: (s) => shareOf(s, 'invoices')?.quota >= 150,
   solve: (s) => setShareQuota(s, ACCOUNT, 'invoices', 150),
@@ -89,7 +89,7 @@ const NEW = 'in/order_318804.xml'
 const moveBacklog = {
   where: `${FILES} and Runtime Manager`,
   how: (f) => `${where('orders')}, folder in. Tick every file older than 7 days and Move them to the folder backlog. Then Runtime Manager, ${f.app}: Stop, then Start.`,
-  seed: (s) => seedShare(s, 'orders', Object.fromEntries([...OLD.map((p, i) => [p, fileRec('<order/>', { t: Math.max(0, s.clock - (40 - i) * 86400000) })]), [NEW, fileRec('<order/>', { t: s.clock })]])),
+  seed: (s) => seedShare(s, 'orders', Object.fromEntries([...OLD.map((p, i) => [p, fileRec('<order/>', { t: s.clock - (40 - i) * 86400000 })]), [NEW, fileRec('<order/>', { t: s.clock })]])),
   done: (s, f) => {
     const files = shareOf(s, 'orders')?.files
     return Boolean(files?.[NEW]) && OLD.every((p) => !files[p] && files[p.replace('in/', 'backlog/')]) && Boolean(app(s, f)?.store?.stopped) && running(s, f)

@@ -28,7 +28,7 @@ const holdFullFile = {
 
 // ---------- a new SAS in the secure properties ----------
 
-const SAS_KEY = 'blob.sasToken'
+const SAS_KEY = 'blob.sas'
 const goodSas = (s, token) => accountOf(s)?.sas.find((x) => x.token === String(token ?? '').trim().replace(/^\?/, '') && sasState(s, ACCOUNT, x) === 'Active' && x.services.includes('b') && /[cw]/.test(x.perms))
 const newSas = {
   where: `${BLOB} and Runtime Manager`,
@@ -161,7 +161,7 @@ export const FIX = {}
 // the changes made in Studio are in a file of the project next to the one of the first fix
 export const SECOND = {
   'blob-download-oom': inStudio({
-    name: 'price-send',
+    name: 'price-sync',
     before: `<foreach batchSize="500">
   <http:request config-ref="Pricing_API" method="POST" path="/prices"/>
 </foreach>`,
@@ -178,7 +178,7 @@ export const SECOND = {
     say: 'keep under the limit of 10 requests a second: pause about 125 ms after each page, and wrap the request in Until Successful with millisBetweenRetries 30000 for the 429.',
   }),
   'blob-stream-buffer': inStudio({
-    name: 'invoice-write',
+    name: 'invoice-intake',
     before: `<file:write config-ref="Finance_Share" path="#['in/' ++ vars.name]"/>`,
     after: `<file:write config-ref="Finance_Share" path="#['in/' ++ vars.name ++ '.part']"/>
 <file:rename config-ref="Finance_Share" path="#['in/' ++ vars.name ++ '.part']" to="#[vars.name]"/>`,
@@ -186,7 +186,7 @@ export const SECOND = {
     say: 'write to a name ending in .part, and after the write give the file its final name with File Rename.',
   }),
   'blob-single-put': inStudio({
-    name: 'history-select',
+    name: 'history-export',
     before: `<db:select config-ref="Sales_DB" fetchSize="1000">
   <db:sql>SELECT * FROM ORDER_HISTORY</db:sql>
 </db:select>`,
@@ -201,7 +201,7 @@ export const SECOND = {
     say: 'read MAX(ORDER_ID) first, then select only the rows up to that id, ORDER BY ORDER_ID.',
   }),
   'blob-row-by-row-load': inStudio({
-    name: 'shipment-insert',
+    name: 'shipment-load',
     before: `<db:bulk-insert config-ref="Shipment_DB">...</db:bulk-insert>`,
     after: `<try>
   <db:bulk-insert config-ref="Shipment_DB">...</db:bulk-insert>
@@ -238,7 +238,7 @@ export const SECOND = {
     say: 'set refreshTokenWhen on the client credentials grant so that a 401 or a 403 gets a new token.',
   }),
   'blob-list-first-page': inStudio({
-    name: 'pod-insert',
+    name: 'pod-index',
     before: `<db:insert config-ref="Pod_DB">
   <db:sql>INSERT INTO POD_INDEX (BLOB_NAME, SCANNED_AT) VALUES (:name, :at)</db:sql>
 </db:insert>`,
@@ -251,7 +251,7 @@ WHEN NOT MATCHED THEN INSERT (BLOB_NAME, SCANNED_AT) VALUES (s.BLOB_NAME, s.SCAN
     say: 'replace the insert with a MERGE INTO POD_INDEX keyed on the blob name.',
   }),
   'blob-lease-stuck': inStudio({
-    name: 'stock-lease',
+    name: 'stock-publish',
     before: `<flow-ref name="acquire-lease"/>
 <flow-ref name="write-snapshot"/>
 <flow-ref name="release-lease"/>`,
@@ -273,7 +273,7 @@ WHEN NOT MATCHED THEN INSERT (BLOB_NAME, SCANNED_AT) VALUES (s.BLOB_NAME, s.SCAN
     say: 'put the acquire in a Try scope, answer the 409 (HTTP:CONFLICT) with On Error Continue that logs INFO, and write and release only when vars.leaseId is set.',
   }),
   'blob-event-duplicates': inStudio({
-    name: 'manifest-once',
+    name: 'manifest-loader',
     before: `<idempotent-message-validator idExpression="#[payload.id]" objectStore="Event_Ids"/>
 <flow-ref name="load-manifest"/>`,
     after: `<os:contains key="#[payload.id]" objectStore="Event_Ids" target="seen"/>
@@ -287,7 +287,7 @@ WHEN NOT MATCHED THEN INSERT (BLOB_NAME, SCANNED_AT) VALUES (s.BLOB_NAME, s.SCAN
     say: 'check the event id with Object Store Contains, load the manifest, and store the id with Object Store Store only after the load.',
   }),
   'blob-copy-then-delete': inStudio({
-    name: 'catalog-copy',
+    name: 'catalog-archive',
     before: `<http:request config-ref="Vault_API" method="PUT" path="#[vars.target]" doc:name="Copy Blob"/>
 <flow-ref name="poll-copy-status"/>`,
     after: `<http:request config-ref="Vault_API" method="HEAD" path="#[vars.target]" target="props" doc:name="Target properties">
@@ -303,7 +303,7 @@ WHEN NOT MATCHED THEN INSERT (BLOB_NAME, SCANNED_AT) VALUES (s.BLOB_NAME, s.SCAN
     say: 'before the Copy Blob, read the properties of the target; send a new copy only when its copy status is not pending, then poll.',
   }),
   'blob-server-busy': inStudio({
-    name: 'label-names',
+    name: 'label-publish',
     before: `<parallel-foreach maxConcurrency="10">
   <set-variable variableName="blobName" value="#[payload.labelId ++ '.json']"/>
   <flow-ref name="put-label"/>
@@ -316,7 +316,7 @@ WHEN NOT MATCHED THEN INSERT (BLOB_NAME, SCANNED_AT) VALUES (s.BLOB_NAME, s.SCAN
     say: 'start each blob name with 3 characters of a hash of the label id, then raise maxConcurrency to 50.',
   }),
   'blob-name-special-chars': inStudio({
-    name: 'return-write',
+    name: 'return-intake',
     before: `<file:write config-ref="Returns_Share" path="#['in/' ++ vars.blobName]"/>`,
     after: `<set-variable variableName="fileName" value="#[vars.blobName replace /[\\/:*?&quot;&lt;&gt;|]/ with '_']"/>
 <file:write config-ref="Returns_Share" path="#['in/' ++ vars.fileName]"/>
@@ -325,7 +325,7 @@ WHEN NOT MATCHED THEN INSERT (BLOB_NAME, SCANNED_AT) VALUES (s.BLOB_NAME, s.SCAN
     say: 'build the share file name with replace, turning characters such as : * ? and quotes into an underscore, write with that name and keep the blob name in the audit log.',
   }),
   'blob-lost-update': inStudio({
-    name: 'cutoff-retry',
+    name: 'depot-config',
     before: `<until-successful maxRetries="3" millisBetweenRetries="0">
   <flow-ref name="read-edit-write-if-match"/>
 </until-successful>`,
