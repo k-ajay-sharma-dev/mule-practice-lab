@@ -2,9 +2,9 @@
 import { applyPolicy, newApi } from '../platform.js'
 import { runSql, serverOf } from '../platform-db.js'
 import { moveBack } from '../platform-mq.js'
-import { restart, replicas, vcores, prop, dbKill, queue, msg, seedQueues, messagesOf } from './kit.js'
+import { restart, replicas, vcores, prop, queue, msg, seedQueues, messagesOf } from './kit.js'
 import { inStudio } from './second.js'
-import { dbAction, props, seedSql, tableOf } from './sqlserver.js'
+import { dbAction, hung, props, seedSql, tableOf } from './sqlserver.js'
 
 const ORA = 'brightmart-ora'
 
@@ -34,7 +34,7 @@ export const QUICK = {
   'oracle-ora-00054-for-update-nowait': replicas(3, 1),
   'oracle-ora-12519-pool-sizing': replicas(6, 3),
   'oracle-clob-heap': vcores(0.5, 2),
-  'oracle-no-query-timeout': dbKill(ORA, [141, 152]),
+  'oracle-no-query-timeout': hung(ORA, [141, 152], { status: 'running', openTran: 0, tranStarted: null, sql: 'SELECT * FROM PRICE_HISTORY\nWHERE category = :cat AND valid_from >= ADD_MONTHS(SYSDATE, -60)' }),
   'oracle-open-cursors': dbAction(
     ORA,
     'ALTER SYSTEM SET open_cursors = 3000 SCOPE=MEMORY;',

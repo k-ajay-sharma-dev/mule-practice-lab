@@ -30,6 +30,20 @@ export const dbAction = (server, script, how, done, seed = () => {}) => ({
   solve: (s) => runSql(s, server, script).state,
 })
 
+// the sessions of the application that hang: the console shows their statement and, for a runaway query, that it runs
+export const hung = (server, ids, session) => {
+  const action = dbKill(server, ids)
+  const ora = server.endsWith('-ora')
+  return {
+    ...action,
+    how: () => `Databases, ${server}, ${ora ? 'Sessions' : 'Activity Monitor'}. Find the sessions of the application that hang (${ids.join(', ')}). Click one to read its statement, then ${ora ? 'use Kill Session' : 'right-click it and choose Kill Process'}, for each of them.`,
+    seed: (s, f) => {
+      action.seed(s, f)
+      for (const x of serverOf(s, server).sessions) if (ids.includes(x.id)) Object.assign(x, session)
+    },
+  }
+}
+
 // ---------- Runtime Manager properties ----------
 
 // several properties changed at once: [key, before, after]
@@ -105,8 +119,8 @@ export const QUICK = {
   'sqlserver-slow-query-missing-index': prop('shipment.subscriber.initialState', 'started', 'stopped'),
   'sqlserver-pool-exhausted': prop('mq.concurrency', '32', '4'),
   'sqlserver-ag-failover': prop('mssql.host', 'sqlnode-a', 'sqlnode-b'),
-  'sqlserver-no-query-timeout': dbKill('brightmart-sql', [62, 65, 68]),
-  'sqlserver-manual-begin-transaction': dbKill('brightmart-sql', [118, 131]),
+  'sqlserver-no-query-timeout': hung('brightmart-sql', [62, 65, 68], { status: 'running', openTran: 0, tranStarted: null, sql: 'SELECT p.sku, p.list_price, c.net_price\nFROM PRICE_LIST p\nJOIN CUSTOMER_PRICE c ON c.sku = p.sku\nWHERE c.customer_id = @P0' }),
+  'sqlserver-manual-begin-transaction': hung('brightmart-sql', [118, 131], { sql: 'BEGIN TRANSACTION' }),
   'sqlserver-duplicate-key-on-retry': bookings,
   'sqlserver-readers-blocked-by-update': prop('stock.reload.cron', '0 0/15 * * * ?', '0 0 22 * * ?'),
   'sqlserver-row-by-row-insert': prop('sales.load.cron', '0 0 2 * * ?', '0 0 22 * * ?'),
@@ -132,16 +146,26 @@ export const QUICK = {
   ),
 }
 
+// the fix counts once the property that paused the flow tonight is back, so the application can run again
+const resumed = (action, key, value) => ({
+  ...action,
+  done: (s, f) => action.done(s, f) && String(app(s, f)?.props?.[key] ?? '').trim() === value,
+  solve: (s, f) => {
+    const next = action.solve(s, f)
+    return apply(next, f, { props: { ...app(next, f).props, [key]: value } })
+  },
+})
+
 export const FIX = {
-  'sqlserver-slow-query-missing-index': createIndex,
-  'sqlserver-readers-blocked-by-update': snapshot,
+  'sqlserver-slow-query-missing-index': resumed(createIndex, 'shipment.subscriber.initialState', 'started'),
+  'sqlserver-readers-blocked-by-update': resumed(snapshot, 'stock.reload.cron', '0 0/15 * * * ?'),
 }
 
 // a permanent fix made in the database: nothing to commit or redeploy, and the paused flow is started again
 const migration = (extra) => (lab) => ({
   ...lab,
   jira: { ...lab.jira, acceptance: ['The data flows again', 'The migration has run on the database and the logs show that it works', lab.jira.acceptance[2]] },
-  steps: lab.steps.map((x) => (x.title === 'Fix the cause in Databases' ? { ...x, how: `${x.how} ${extra}` } : x)),
+  steps: lab.steps.map((x) => (x.title === 'Fix the cause in Databases' ? { ...x, how: `${x.how} ${extra} Then move the lab clock 1 minute: the step ticks when the application has run again.` } : x)),
 })
 
 // where the database error alert is made

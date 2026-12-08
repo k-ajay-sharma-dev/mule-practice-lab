@@ -446,6 +446,7 @@ function Activity({ srv, now, kill }) {
         </div>
       </ActivityPane>
       <ActivityPane ora={ora} title={ora ? 'Sessions (v$session)' : 'Processes'} open>
+      <p className="db-hint">{ora ? 'Click a session to see its SQL and Kill Session.' : 'Click a row to see its statement. Right-click it for Kill Process.'}</p>
       <Grid
         heads={ora ? ['SID', 'SERIAL#', 'USERNAME', 'STATUS', 'MACHINE', 'PROGRAM', 'EVENT', 'SECONDS_IN_WAIT', 'BLOCKING_SESSION', 'IN TRANSACTION', ''] : ['Session ID', 'User Process', 'Login', 'Database', 'Task State', 'Command', 'Application', 'Wait Time (ms)', 'Wait Type', 'Wait Resource', 'Blocked By', 'Head Blocker', 'Host Name', 'Workload Group']}
         rows={rows}
@@ -503,7 +504,6 @@ function Activity({ srv, now, kill }) {
               Kill Session
             </Btn>
           )}
-          {!ora && <p className="db-hint">Right-click a row in Processes for Kill Process.</p>}
         </div>
       )}
       </ActivityPane>
