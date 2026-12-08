@@ -32,7 +32,7 @@ export default [
     error: "HTTP:TIMEOUT: HTTP POST on resource 'https://api.bayline.example.com/v2/rates' failed: Timeout exceeded",
     symptom: 'At month end the carrier rate API answers in 12 to 25 seconds. Mule gives up at 10 and the quote screen shows an error.',
     story:
-      'shipments-papi asks Bayline Carriers for a freight rate each time a Brightmart buyer opens the quote screen. Bayline reprices its whole network at month end, and tonight its rate API takes 12 to 25 seconds. Every quote that takes longer than 10 seconds fails with HTTP:TIMEOUT. Bayline says their side answered every call.',
+      'shipments-papi asks Bayline Carriers for a freight rate each time a Brightmart buyer opens the quote screen. It is month end, and tonight many quotes fail with HTTP:TIMEOUT. Bayline says their side answered every call.',
     app: 'shipments-papi',
     flow: {
       name: 'post-quotes-flow',
@@ -71,7 +71,7 @@ export default [
     evidence: [
       { title: 'Bayline API status page', text: 'Month-end repricing: 01:30 to 03:00\n/v2/rates p50 9.8 s, p95 24.1 s\nAll requests answered, 0 errors' },
       { title: 'Anypoint Monitoring: shipments-papi, POST /api/quotes', text: 'Requests last hour: 166\nFailed: 46 (all HTTP:TIMEOUT)\nSlowest successful call: 9.97 s' },
-      { title: 'The request in shipments.xml', text: '<http:request method="POST" config-ref="Bayline_API"\n    path="/v2/rates"/>' },
+      { title: 'The request in shipments-papi.xml', text: '<http:request method="POST" config-ref="Bayline_API"\n    path="/v2/rates"/>' },
     ],
     guide: {
       plain: {
@@ -89,16 +89,16 @@ export default [
       tools: [
         { id: 'status', title: 'Carrier API status page', relevant: true, text: 'Repricing window: 01:30 to 03:00\n/v2/rates answer time: typical 10 s, slowest 24 s\nErrors on the carrier side: 0', says: 'The carrier is slow but answers every call. Its answers take longer than 10 seconds.' },
         { id: 'monitor', title: 'Anypoint Monitoring: the quote endpoint', relevant: true, text: 'Failed in the last hour: 46\nError type of all of them: HTTP:TIMEOUT\nLongest call that worked: 9.97 s', says: 'No call that worked took more than 10 seconds. The limit is at 10 seconds.' },
-        { id: 'xml', title: 'The flow file shipments.xml', relevant: true, text: '<http:request method="POST"\n    config-ref="Bayline_API"\n    path="/v2/rates"/>\nNo responseTimeout in the request or in the config', says: 'Nothing sets a wait time, so Mule uses its default of 10 seconds.' },
+        { id: 'xml', title: 'The flow file shipments-papi.xml', relevant: true, text: '<http:request method="POST"\n    config-ref="Bayline_API"\n    path="/v2/rates"/>\nNo responseTimeout in the request or in the config', says: 'Nothing sets a wait time, so Mule uses its default of 10 seconds.' },
         { id: 'worker', title: 'Runtime Manager: the worker', relevant: false, text: 'Status: running\nCPU 18%, memory 61%\nRestarts today: 0', says: 'The app is healthy. It is not short of CPU or memory.' },
         { id: 'auth', title: 'Carrier API keys', relevant: false, text: 'Client id: active\nCalls rejected for access: 0', says: 'The keys are fine. No call was refused for access.' },
         { id: 'dns', title: 'Network and certificate check', relevant: false, text: 'DNS lookup: ok\nTLS handshake: 90 ms\nConnection refused: 0', says: 'The connection to the carrier opens fast. The wait comes after it.' },
       ],
       edit: {
         hints: [
-          'The request waits only as long as its response timeout allows. Nothing in this file sets one.',
+          'Open src/main/mule/shipments-papi.xml. Change this: the HTTP Request to Bayline in post-quotes-flow, Response tab, plus config.yaml.',
           'Add the attribute responseTimeout to the request, and take its value from a property so each environment can change it.',
-          'Write the property in the comment line: <!-- config.yaml: bayline.responseTimeout: "45000" --> and end the request with responseTimeout="${bayline.responseTimeout}"/>.',
+          '1. In <http:request>, replace "/v2/rates"/> with "/v2/rates" responseTimeout="${bayline.responseTimeout}"/>',
         ],
         template: `<http:request-config name="Bayline_API">
   <http:request-connection protocol="HTTPS"
@@ -129,7 +129,7 @@ export default [
       back: [['INFO', 'Bayline: month-end repricing started, /v2/rates p95 22.8 s'], ['ERROR', 'post-quotes-flow: HTTP:TIMEOUT on POST /v2/rates after 10000 ms, the 10 second default is still in place']],
     },
     permanent: {
-      file: 'src/main/mule/shipments.xml',
+      file: 'src/main/mule/shipments-papi.xml',
       where: 'Anypoint Studio: the HTTP Request to Bayline in post-quotes-flow, Response tab, plus config.yaml',
       lang: 'xml',
       before: `${BAYLINE}
@@ -205,7 +205,7 @@ export default [
         { label: 'The slow answer makes buyers press Quote again, and every press starts a new call to Bayline for the same route and weight.', ok: true },
         { label: 'The HTTP Listener has too few threads for calls that now last 25 seconds.', ok: false },
       ],
-      fixWhere: 'src/main/mule/shipments.xml: a Cache scope around the HTTP Request in post-quotes-flow, with a key built from origin, destination and weight',
+      fixWhere: 'src/main/mule/quote-cache.xml: a Cache scope around the HTTP Request in post-quotes-flow, with a key built from origin, destination and weight',
       fix: [
         { label: 'Set responseTimeout back to 10 seconds so abandoned calls end sooner', ok: false, note: 'The quotes time out again at 10 seconds, so the first problem returns for every slow answer. Bayline still gets the same repeated calls.', log: [['ERROR', 'post-quotes-flow: HTTP:TIMEOUT on POST /v2/rates after 10000 ms']] },
         { label: 'Wrap the request in a Cache scope keyed on origin, destination and weight, with a 10 minute TTL', ok: true, note: 'A repeat press for the same route and weight is answered from the cache after the first answer, so Bayline sees one call for each combination. Rates change only at repricing, so 10 minutes is safe.', log: [['INFO', 'post-quotes-flow: cache hit for route ZR-{n}, quote answered in 14 ms']] },
@@ -218,7 +218,7 @@ export default [
     runbook: {
       quick: 'Wait for the partner peak to end and ask the users to retry, or move the work to a quieter hour.',
       permanent: 'Set responseTimeout on the http:request from a property, sized from the partner SLA (worst case plus a margin). Check that every layer in front (the client, the API gateway, the load balancer) waits longer than that.',
-      where: ['src/main/mule/shipments.xml: responseTimeout on the http:request to Bayline', 'src/main/resources/config.yaml: bayline.responseTimeout'],
+      where: ['src/main/mule/shipments-papi.xml: responseTimeout on the http:request to Bayline', 'src/main/resources/config.yaml: bayline.responseTimeout'],
       prevent: ['Write the partner response time SLA in the interface agreement and size the timeout from it', 'Alert on the p95 response time of each partner call, not only on errors'],
     },
   },
@@ -230,7 +230,7 @@ export default [
     error: "HTTP:TIMEOUT: HTTP GET on resource 'https://inventory-sapi.example.com/api/stock' failed: Timeout exceeded",
     symptom: 'At peak, orders-papi times out on inventory-sapi while inventory-sapi sits at 15% CPU and answers in 80 ms.',
     story:
-      'orders-papi checks stock in inventory-sapi for every order line on the Brightmart web shop. Today is the spring sale, with about 40 calls a second. orders-papi answers in 10 seconds or fails with HTTP:TIMEOUT, but inventory-sapi says it is idle. The request config was copied from a dev template last sprint.',
+      'orders-papi checks stock in inventory-sapi for every order line on the Brightmart web shop. Today is the spring sale, with about 40 calls a second. orders-papi fails with HTTP:TIMEOUT, but inventory-sapi says it is idle.',
     app: 'orders-papi',
     flow: {
       name: 'post-orders-flow',
@@ -270,7 +270,7 @@ export default [
     evidence: [
       { title: 'Anypoint Monitoring: inventory-sapi', text: 'CPU 15%\nRequests per second: 22\nAverage response time: 80 ms\nSpike control policy: 60 concurrent requests per client' },
       { title: 'Anypoint Monitoring: orders-papi', text: 'POST /api/orders p95: 9.8 s\nErrors: HTTP:TIMEOUT 18 per minute\nOpen connections to inventory-sapi: 2' },
-      { title: 'The config in global.xml', text: '<http:request-config name="Inventory_API">\n  <http:request-connection protocol="HTTPS"\n      host="${inventory.host}" port="443"\n      maxConnections="2" connectionIdleTimeout="30000"/>\n</http:request-config>' },
+      { title: 'The config in orders-papi.xml', text: '<http:request-config name="Inventory_API">\n  <http:request-connection protocol="HTTPS"\n      host="${inventory.host}" port="443"\n      maxConnections="2" connectionIdleTimeout="30000"/>\n</http:request-config>' },
     ],
     guide: {
       plain: {
@@ -288,16 +288,16 @@ export default [
       tools: [
         { id: 'inv', title: 'Anypoint Monitoring: the stock service', relevant: true, text: 'CPU 15%\nCalls a second: 22\nAverage answer time: 80 ms\nPolicy spike control: 60 at one time per client', says: 'The stock service is fast and idle. It also tells us it accepts 60 calls at one time from this client.' },
         { id: 'orders', title: 'Anypoint Monitoring: the orders app', relevant: true, text: 'Order endpoint p95: 9.8 s\nHTTP:TIMEOUT: 18 a minute\nOpen connections to the stock service: 2', says: 'The orders app is slow, and it holds only 2 connections to the stock service.' },
-        { id: 'xml', title: 'The file global.xml', relevant: true, text: '<http:request-connection protocol="HTTPS"\n    host="${inventory.host}" port="443"\n    maxConnections="2"\n    connectionIdleTimeout="30000"/>', says: 'The pool is set to 2 connections. This is the line that makes the calls wait.' },
+        { id: 'xml', title: 'The file orders-papi.xml', relevant: true, text: '<http:request-connection protocol="HTTPS"\n    host="${inventory.host}" port="443"\n    maxConnections="2"\n    connectionIdleTimeout="30000"/>', says: 'The pool is set to 2 connections. This is the line that makes the calls wait.' },
         { id: 'worker', title: 'Runtime Manager: the orders worker', relevant: false, text: 'Status: running\nCPU 34%, memory 58%\nRestarts today: 0', says: 'The worker has room in CPU and memory. It is not overloaded.' },
         { id: 'db', title: 'The order database', relevant: false, text: 'Inserts a second: 22\nAverage insert time: 6 ms\nLocks: none', says: 'The database is fast. The wait is before the save step.' },
         { id: 'tls', title: 'Certificate and DNS of the stock service', relevant: false, text: 'Certificate valid until 2027-03-01\nDNS lookup: ok\nTLS handshake: 70 ms', says: 'The connection works fine when it gets opened. This is not a certificate or DNS problem.' },
       ],
       edit: {
         hints: [
-          'Count how many calls are in the app at one time. 2 connections is far too few for 40 calls a second.',
+          'Open src/main/mule/orders-papi.xml. Change this: the Inventory_API HTTP Request configuration, Connection tab, plus config.yaml.',
           'Take the pool size from a property so each environment can set it, and keep it under the 60 that the stock service allows.',
-          'Write the comment line <!-- config.yaml: inventory.maxConnections: "50" --> and set maxConnections to ${inventory.maxConnections}.',
+          '1. In <http:request-connection>, replace 2 with ${inventory.maxConnections}',
         ],
         template: `[[note|]]
 <http:request-config name="Inventory_API">
@@ -328,7 +328,7 @@ export default [
       back: [['INFO', 'Web shop: sale banner sent to all customers, traffic doubled'], ['DEBUG', 'Inventory_API: 6 of 6 connections busy, request waiting'], ['ERROR', 'post-orders-flow: HTTP:TIMEOUT on GET /api/stock']],
     },
     permanent: {
-      file: 'src/main/mule/global.xml',
+      file: 'src/main/mule/orders-papi.xml',
       where: 'Anypoint Studio: the Inventory_API HTTP Request configuration, Connection tab, plus config.yaml',
       lang: 'xml',
       before: `<http:request-config name="Inventory_API">
@@ -405,7 +405,7 @@ export default [
         { label: 'inventory-sapi is short of CPU and needs more workers.', ok: false },
         { label: 'connectionIdleTimeout of 30 seconds closes pooled connections, so every call pays a new TLS handshake.', ok: false },
       ],
-      fixWhere: 'src/main/mule/orders.xml: replace the For Each with one GET /api/stock call that sends all SKUs of the order',
+      fixWhere: 'src/main/mule/stock-lookup.xml: replace the For Each with one GET /api/stock call that sends all SKUs of the order',
       fix: [
         { label: 'Set maxConnections back to 20 to protect inventory-sapi', ok: false, note: 'The calls queue inside orders-papi again, which was the first problem. The database sees fewer calls only because the orders wait.', log: [['DEBUG', 'Inventory_API: 20 of 20 connections busy, request waiting']] },
         { label: 'Scale inventory-sapi to 4 workers', ok: false, note: 'CPU is at 22%. Each worker has its own database pool, so four workers send more connections to the same Oracle server and the 503 answers get worse.', log: [['WARN', 'inventory-sapi: Oracle sessions 80 of 80, 120 requests waiting']] },
@@ -418,7 +418,7 @@ export default [
     runbook: {
       quick: 'Add replicas to the calling app to get more connections for tonight.',
       permanent: 'Set maxConnections from a property, sized from the call rate times the response time with room for bursts, and below the concurrency limit of the API you call.',
-      where: ['src/main/mule/global.xml: maxConnections on the http:request-connection of Inventory_API', 'src/main/resources/config.yaml: inventory.maxConnections per environment'],
+      where: ['src/main/mule/orders-papi.xml: maxConnections on the http:request-connection of Inventory_API', 'src/main/resources/config.yaml: inventory.maxConnections per environment'],
       prevent: ['Remove dev values from the project template and review connection settings in code review', 'Load test at twice the expected peak before a sale'],
     },
   },
@@ -430,7 +430,7 @@ export default [
     error: 'HTTP:TOO_MANY_REQUESTS: 429 Too Many Requests (Retry-After: 30)',
     symptom: 'The carrier allows 10 calls a second. Mule retries every 200 ms in 200 threads and the carrier blocks the client.',
     story:
-      'tracking-sync sends parcel tracking events to Bayline Carriers. Every minute a scheduler reads up to 2,000 events from TRACKING_QUEUE and posts them in a Parallel For Each, with until-successful around the call. Bayline allows 10 calls a second per client. Tonight the backlog was large, Bayline answered 429, the retries made it worse, and at 02:10 Bayline blocked the client for an hour.',
+      'tracking-sync sends parcel tracking events to Bayline Carriers. Every minute a scheduler reads up to 2,000 events from TRACKING_QUEUE and posts them. Bayline allows 10 calls a second per client. Tonight the backlog was large, and at 01:50 Bayline blocked the client for an hour.',
     app: 'tracking-sync',
     flow: {
       name: 'push-tracking-flow',
@@ -456,7 +456,7 @@ export default [
     logs: {
       start: [
         ['ERROR', 'push-tracking-flow: HTTP:TOO_MANY_REQUESTS 429 Too Many Requests, Retry-After: 30'],
-        ['ERROR', 'push-tracking-flow: HTTP:FORBIDDEN 403 client tracking-sync blocked until 03:10 (rate limit abuse)'],
+        ['ERROR', 'push-tracking-flow: HTTP:FORBIDDEN 403 client tracking-sync blocked until 02:50 (rate limit abuse)'],
       ],
       broken: [
         ['WARN', 'push-tracking-flow: until-successful retry {n} of 10 after 200 ms'],
@@ -494,9 +494,9 @@ export default [
       ],
       edit: {
         hints: [
-          'Two things are missing: a limit on how many calls run at once, and a pause between retries that is longer than the carrier asks.',
+          'Open src/main/mule/tracking-sync.xml. Change this: the Parallel For Each and the Until Successful in push-tracking-flow, plus config.yaml.',
           'Set maxConcurrency on the loop and fewer tries with a long wait on Until Successful. Both values come from properties. A bad event (400) should go to the flow park-rejected-event and not be retried.',
-          'maxConcurrency "${bayline.maxInFlight}" (4), maxRetries 5, millisBetweenRetries "${bayline.retryWaitMs}" (20000), and a try with an error handler on HTTP:BAD_REQUEST that calls park-rejected-event.',
+          '1. In <parallel-foreach>, replace > with maxConcurrency="${bayline.maxInFlight}"> 2. In <until-successful>, replace 10 with 5 3. In <until-successful>, replace 200 with ${bayline.retryWaitMs} 4. After the line <until-successful maxRetries="5" millisBetweenRetries="${bayline.retryWaitMs}"> add <try> 5. After the line path="/v1/tracking-events"/> add <error-handler> <on-error-continue type="HTTP:BAD_REQUEST"> <flow-ref name="park-rejected-event"/> </on-error-continue> </error-handler> </try>',
         ],
         template: `[[note|]]
 <parallel-foreach collection="#[payload]"[[conc|>]]
@@ -620,10 +620,10 @@ export default [
         { label: 'The scheduler reads fewer rows than before the change.', ok: false },
         { label: 'Each call carries one event, so at 8 calls a second the flow sends 480 events a minute while 700 arrive.', ok: true },
       ],
-      fixWhere: 'src/main/mule/tracking-sync.xml: group the rows by 100 in a Transform Message and post each group to the multi event endpoint of Bayline inside the Parallel For Each',
+      fixWhere: 'src/main/mule/tracking-batches.xml: group the rows by 100 in a Transform Message and post each group to the multi event endpoint of Bayline inside the Parallel For Each',
       fix: [
         { label: 'Group the rows by 100 and post each group in one call to /v1/tracking-events/batch', ok: true, note: 'One call carries 100 events, so 8 calls a second can carry far more than the 700 events a minute that arrive. The limit of calls a second stays respected, and a retry repeats a whole group.', log: [['INFO', 'push-tracking-flow: 2000 events sent in 20 calls, 0 answers of 429']] },
-        { label: 'Raise maxConcurrency to 12 to send faster', ok: false, note: 'Twelve calls in flight is above the 10 calls a second limit. The 429 answers and the one hour block of the first problem come back.', log: [['ERROR', 'push-tracking-flow: HTTP:TOO_MANY_REQUESTS 429, client blocked until 04:10']] },
+        { label: 'Raise maxConcurrency to 12 to send faster', ok: false, note: 'Twelve calls in flight is above the 10 calls a second limit. The 429 answers and the one hour block of the first problem come back.', log: [['ERROR', 'push-tracking-flow: HTTP:TOO_MANY_REQUESTS 429, client blocked until 03:50']] },
         { label: 'Delete events older than 15 minutes from TRACKING_QUEUE', ok: false, note: 'The queue gets short and the parcels show nothing for those events at all. Customers see no tracking where they saw late tracking.', log: [['WARN', 'TRACKING_QUEUE: 14,200 events deleted, never sent to Bayline']] },
         { label: 'Run the scheduler every 10 seconds in place of every 60', ok: false, note: 'Each run still sends one event for each call at the same 8 calls a second, so the sending rate does not change. Runs now overlap and read the same rows.', log: [['WARN', 'push-tracking-flow: 6 runs overlap, same 2000 rows read']] },
       ],
@@ -645,7 +645,7 @@ export default [
     error: 'No error: HTTP:TIMEOUT was retried, and the supplier created the order on each try',
     symptom: 'Brightmart ships some orders two or three times. The Mule log shows a timeout and then a success.',
     story:
-      'orders-papi sends each web purchase order to the Brightmart ERP with POST /orders, inside until-successful with 3 retries. The ERP is slow at night and sometimes answers after 12 seconds. Mule times out at 10, retries, and the ERP creates a second order for the same purchase order. This week 37 orders were shipped twice.',
+      'orders-papi sends each web purchase order to the Brightmart ERP with POST /orders. The ERP is slow at night. This week 37 orders were shipped twice.',
     app: 'orders-papi',
     flow: {
       name: 'send-po-flow',
@@ -686,7 +686,7 @@ export default [
     evidence: [
       { title: 'ERP order report for PO-4471', text: 'ER-88207  PO-4471  created 01:12:04  qty 40\nER-88213  PO-4471  created 01:12:19  qty 40' },
       { title: 'ERP API guide: POST /orders', text: 'Send an Idempotency-Key header (max 64 chars).\nA repeat with the same key within 24 hours returns the first response (201)\nand creates nothing new.' },
-      { title: 'The call in send-po.xml', text: '<until-successful maxRetries="${erp.maxRetries}" millisBetweenRetries="5000">\n  <http:request method="POST" config-ref="ERP_API" path="/orders"/>\n</until-successful>' },
+      { title: 'The call in orders-papi.xml', text: '<until-successful maxRetries="${erp.maxRetries}" millisBetweenRetries="5000">\n  <http:request method="POST" config-ref="ERP_API" path="/orders"/>\n</until-successful>' },
     ],
     guide: {
       plain: {
@@ -704,16 +704,16 @@ export default [
       tools: [
         { id: 'report', title: 'ERP: orders of PO-4471', relevant: true, text: 'PO-4471 has 2 orders\nfirst created 01:12:04\nsecond created 01:12:19\nsame quantity on both: 40', says: 'The same purchase order exists twice, 15 seconds apart. The second is a retry that created a new order.' },
         { id: 'guide', title: 'ERP API guide: POST /orders', relevant: true, text: 'Header Idempotency-Key, up to 64 characters\nSame key within 24 hours: the first answer comes back\nNo new order is created', says: 'The ERP can protect itself from repeats, but only if the caller sends a key.' },
-        { id: 'xml', title: 'The flow file send-po.xml', relevant: true, text: '<until-successful maxRetries="${erp.maxRetries}"\n    millisBetweenRetries="5000">\n  <http:request method="POST" path="/orders"/>', says: 'The call retries, and it sends no header that names the order.' },
+        { id: 'xml', title: 'The flow file orders-papi.xml', relevant: true, text: '<until-successful maxRetries="${erp.maxRetries}"\n    millisBetweenRetries="5000">\n  <http:request method="POST" path="/orders"/>', says: 'The call retries, and it sends no header that names the order.' },
         { id: 'mq', title: 'Anypoint MQ: the purchase-orders queue', relevant: false, text: 'Messages delivered: 410\nDelivered twice: 0\nIn the dead letter queue: 0', says: 'The queue gave each purchase order once. The repeat comes from the retry in the flow.' },
         { id: 'table', title: 'Table PURCHASE_ORDERS', relevant: false, text: 'PO-4471: 1 row, status SENT\nRows with the same PO number: 1 each', says: 'Our own table has one row for each order. The duplicates are only in the ERP.' },
         { id: 'worker', title: 'Runtime Manager: the worker', relevant: false, text: 'Status: running\nCPU 22%, memory 47%\nRestarts today: 0', says: 'The app is healthy. This is not a crash or a memory problem.' },
       ],
       edit: {
         hints: [
-          'The ERP creates the order on the first try, so the retry must carry something that says "this is the same order".',
+          'Open src/main/mule/orders-papi.xml. Change this: the HTTP Request to the ERP in send-po-flow, Headers tab.',
           'Open the request tag, add a headers element with Idempotency-Key, and close the request. The key must be the same on every try.',
-          'Open with > in place of />. Header: <http:headers>#[{ \'Idempotency-Key\': vars.poNumber }]</http:headers>. Close with </http:request>.',
+          '1. In <http:request>, replace /> with > 2. After the line path="/orders"> add <http:headers>#[{ \'Idempotency-Key\': vars.poNumber }]</http:headers> 3. After the line <http:headers>#[{ \'Idempotency-Key\': vars.poNumber }]</http:headers> add </http:request>',
         ],
         template: `<until-successful maxRetries="\${erp.maxRetries}"
     millisBetweenRetries="[[ms|5000]]">
@@ -746,7 +746,7 @@ export default [
       back: [['WARN', 'erp.maxRetries set back to 3: a network blip failed 6 POs with no retry'], ['INFO', 'send-po-flow: PO-{n} accepted on retry, the ERP already created it on the first try']],
     },
     permanent: {
-      file: 'src/main/mule/send-po.xml',
+      file: 'src/main/mule/orders-papi.xml',
       where: 'Anypoint Studio: the HTTP Request to the ERP in send-po-flow, Headers tab',
       lang: 'xml',
       before: `<until-successful maxRetries="\${erp.maxRetries}"
@@ -821,7 +821,7 @@ export default [
         { label: 'The ERP stopped reading the Idempotency-Key header after its update.', ok: false },
         { label: 'until-successful retried the POST and created a second order.', ok: false },
       ],
-      fixWhere: 'src/main/mule/send-po.xml: the Idempotency-Key header of the HTTP Request, built from the PO number and the revision number',
+      fixWhere: 'src/main/mule/po-key.xml: the Idempotency-Key header of the HTTP Request, built from the PO number and the revision number',
       fix: [
         { label: 'Ask the ERP team to keep keys for 1 hour in place of 24 hours', ok: false, note: 'The ERP team does not change it for one client, and a retry that comes after an hour would create a duplicate again.', log: [['WARN', 'ERP team: key retention is the same for all clients']] },
         { label: 'Send a new random UUID as the key for every revision and every try', ok: false, note: 'A retry of one revision then carries a new key and the ERP creates the order twice, which was the first problem.', log: [['ERROR', 'ERP: 2 orders created for PO-{n}, 2 keys']] },
@@ -834,7 +834,7 @@ export default [
     runbook: {
       quick: 'Turn off the retry for tonight and ask the partner to cancel the duplicates before they ship.',
       permanent: 'Make the POST idempotent: send a business key (the PO number) as Idempotency-Key, the same on every try, so the partner answers a repeat with the first result. Keep the retry for connectivity errors.',
-      where: ['src/main/mule/send-po.xml: http:headers on the http:request to the ERP', 'The interface agreement: which header the partner reads and how long it keeps the key'],
+      where: ['src/main/mule/orders-papi.xml: http:headers on the http:request to the ERP', 'The interface agreement: which header the partner reads and how long it keeps the key'],
       prevent: ['Never retry a POST without an idempotency key or a check the partner offers', 'A daily report of orders with the same PO number at the partner'],
     },
   },
@@ -846,7 +846,7 @@ export default [
     error: 'HTTP:CONNECTIVITY: PKIX path building failed: unable to find valid certification path to requested target',
     symptom: 'Every call to the carrier label API fails at the TLS handshake since 01:00. No label prints in the warehouse.',
     story:
-      'shipments-papi asks Bayline Carriers for a shipping label for each parcel. At 01:00 Bayline put a new certificate on its partner gateway, signed by its new private CA, Example Trust G3. The truststore in shipments-papi holds only the old CA. Since then every call fails at the handshake and the warehouse cannot print labels.',
+      'shipments-papi asks Bayline Carriers for a shipping label for each parcel. Since 01:00 every call fails at the handshake and the warehouse cannot print labels.',
     app: 'shipments-papi',
     flow: {
       name: 'post-labels-flow',
@@ -896,16 +896,16 @@ export default [
       tools: [
         { id: 'openssl', title: 'Check of the carrier gateway from a terminal', relevant: true, text: 'Certificate for partners.bayline.example.com\nIssued by: Example Trust G3\nValid from: 3 Nov 2026\nVerify result: unable to get local issuer certificate', says: 'The gateway now uses a certificate from a CA called Example Trust G3, and our side cannot link it to a trusted CA.' },
         { id: 'keytool', title: 'Content of the truststore of the app', relevant: true, text: 'Entries: 1\nbayline-ca-g2   trustedCertEntry   added Mar 2024', says: 'The truststore holds only the old G2 CA. The G3 CA is missing.' },
-        { id: 'xml', title: 'The file global.xml', relevant: true, text: '<tls:trust-store path="truststore.jks" type="jks"\n    password="${secure::truststore.password}"/>', says: 'The app reads the old truststore from a fixed name. This is where the new file must be named.' },
+        { id: 'xml', title: 'The file shipments-papi.xml', relevant: true, text: '<tls:trust-store path="truststore.jks" type="jks"\n    password="${secure::truststore.password}"/>', says: 'The app reads the old truststore from a fixed name. This is where the new file must be named.' },
         { id: 'status', title: 'Carrier status page', relevant: false, text: 'Partner gateway: operational\nIncidents today: 0', says: 'The carrier is up. It is not an outage on their side.' },
         { id: 'dns', title: 'DNS and network of the worker', relevant: false, text: 'DNS lookup of partners.bayline.example.com: ok\nTCP connect on 443: 40 ms', says: 'The connection reaches the gateway. It fails only when trust is checked.' },
         { id: 'worker', title: 'Runtime Manager: the worker', relevant: false, text: 'Status: running\nCPU 15%, memory 52%\nRestarts today: 0', says: 'The app is healthy. A restart will not add a CA to the list.' },
       ],
       edit: {
         hints: [
-          'The app trusts only the CAs in truststore.jks, and that file has only the old one.',
+          'Open src/main/mule/shipments-papi.xml. Change this: the Bayline_API HTTP Request configuration, TLS tab, and the truststore in src/main/resources.',
           'Use a new truststore file that holds both CAs, and take its path from a property. Write the keytool step as a comment so the team can repeat it.',
-          'Comment: <!-- keytool -importcert -alias bayline-ca-g3 -file bayline-ca-g3.pem -keystore truststore-2026.jks (keeps bayline-ca-g2 as well) -->. Path: ${bayline.truststore.path}.',
+          '1. In <tls:trust-store>, replace truststore.jks with ${bayline.truststore.path}',
         ],
         template: `[[note|]]
 <http:request-config name="Bayline_API">
@@ -939,7 +939,7 @@ export default [
       back: [['INFO', 'Bayline: G2 certificate retired, partner gateway on Example Trust G3'], ['ERROR', 'post-labels-flow: HTTP:CONNECTIVITY PKIX path building failed: unable to find valid certification path to requested target']],
     },
     permanent: {
-      file: 'src/main/mule/global.xml',
+      file: 'src/main/mule/shipments-papi.xml',
       where: 'Anypoint Studio: the Bayline_API HTTP Request configuration, TLS tab, and the truststore in src/main/resources',
       lang: 'xml',
       before: `<http:request-config name="Bayline_API">
@@ -1030,7 +1030,7 @@ export default [
         { label: 'The tracking flow calls api.bayline.example.com, and the new certificate only lists partners.bayline.example.com.', ok: true },
         { label: 'The truststore password is wrong for the tracking flow.', ok: false },
       ],
-      fixWhere: 'src/main/resources/config.yaml and src/main/mule/global.xml: the host of the Bayline_Tracking configuration',
+      fixWhere: 'src/main/resources/config.yaml and src/main/mule/shipments-papi.xml: the host of the Bayline_Tracking configuration',
       fix: [
         { label: 'Set insecure="true" on the trust store of the tracking configuration', ok: false, note: 'The name check is skipped, and so is every other check of the certificate. Anyone between Mule and Bayline can pose as Bayline.', log: [['WARN', 'Bayline_Tracking: certificate validation is off']] },
         { label: 'Point the tracking configuration at partners.bayline.example.com through a property', ok: true, note: 'The name in the URL then matches the name in the certificate, and the trust path is already good. The host stays in config.yaml, so a later move at Bayline is a property change.', log: [['INFO', 'track-parcel-flow: handshake OK with partners.bayline.example.com, history of parcel P-{n} shown']] },
@@ -1043,7 +1043,7 @@ export default [
     runbook: {
       quick: 'Ask the partner to serve the old certificate until the truststore is updated.',
       permanent: 'Import the new root CA into the truststore next to the old one, keep the truststore path in a property and the password in secure properties, and redeploy before the partner switches.',
-      where: ['src/main/resources/truststore-2026.jks: the trust store with both roots', 'src/main/mule/global.xml: tls:trust-store of Bayline_API'],
+      where: ['src/main/resources/truststore-2026.jks: the trust store with both roots', 'src/main/mule/shipments-papi.xml: tls:trust-store of Bayline_API'],
       prevent: ['Track partner certificate and CA dates in a calendar with an alert 30 days ahead', 'Route partner mails about certificates to the integration team, with a ticket for each one'],
     },
   },
@@ -1055,7 +1055,7 @@ export default [
     error: 'No error: the response validator accepts 200..499, so a 400 ends the flow as a success',
     symptom: 'Refunds show SENT in our table, but the payment provider rejected them. Customers call to ask where their money is.',
     story:
-      'refunds-papi posts each approved refund to Kestrel Payments with POST /v1/refunds. Last month someone widened the response validator to 200..499 to stop alerts for 409 answers, which Kestrel sends for a refund it already has. Since then a 400, such as a closed card account, also counts as a success. The refund is marked SENT and nobody hears of the rejection. Customer service has 64 open complaints.',
+      'refunds-papi posts each approved refund to Kestrel Payments with POST /v1/refunds and marks it SENT. Customers ask where their money is, and customer service has 64 open complaints. The provider says it rejected those refunds.',
     app: 'refunds-papi',
     flow: {
       name: 'send-refund-flow',
@@ -1113,16 +1113,16 @@ export default [
       tools: [
         { id: 'dash', title: 'Payment provider dashboard: refused refunds', relevant: true, text: 'Last 30 days, refused: 64\nACCOUNT_CLOSED: 41\nAMOUNT_ABOVE_CHARGE: 23', says: 'The provider refused 64 refunds and gives a reason for each.' },
         { id: 'db', title: 'Query on the REFUNDS table', relevant: true, text: 'SENT: 5,210 rows\nREJECTED: 0 rows\nREFUND status values used: SENT only', says: 'Our table has no REJECTED at all. The 64 refused refunds sit inside SENT.' },
-        { id: 'xml', title: 'The flow file send-refund.xml', relevant: true, text: '<http:success-status-code-validator\n    values="200..499"/>\n<error-handler>\n  <on-error-propagate type="ANY"/>', says: 'A 400 is inside the accepted range, so no error is raised. The handler never sees it.' },
+        { id: 'xml', title: 'The flow file refunds-papi.xml', relevant: true, text: '<http:success-status-code-validator\n    values="200..499"/>\n<error-handler>\n  <on-error-propagate type="ANY"/>', says: 'A 400 is inside the accepted range, so no error is raised. The handler never sees it.' },
         { id: 'mq', title: 'Anypoint MQ: the approved-refunds queue', relevant: false, text: 'Messages acknowledged: all\nIn the dead letter queue: 0\nOldest message: 2 s', says: 'The queue works. Every refund is taken and acknowledged.' },
         { id: 'worker', title: 'Runtime Manager: the worker', relevant: false, text: 'Status: running\nCPU 20%, memory 44%\nRestarts today: 0', says: 'The app is healthy. Nothing is stuck.' },
         { id: 'net', title: 'Network and certificate check', relevant: false, text: 'DNS lookup: ok\nTLS handshake: 85 ms\nConnection errors: 0', says: 'The calls reach the provider and get answers. The connection is not the problem.' },
       ],
       edit: {
         hints: [
-          'A refused refund must raise an error. Narrow the accepted status codes, but keep 409, because the provider sends it for a refund it already has.',
+          'Open src/main/mule/refunds-papi.xml. Change this: the HTTP Request to Kestrel, Response tab, and the error handler of send-refund-flow.',
           'Then add an On Error Continue for HTTP:BAD_REQUEST that saves REJECTED with the reason and calls the flow send-refund-rejected-alert. Keep On Error Propagate for the other errors.',
-          'Codes: 200..299,409. The handler has a db:update with the SQL UPDATE REFUNDS SET status = \'REJECTED\', reason = :reason WHERE refund_id = :id.',
+          '1. In <http:success-status-code-validator>, replace 200..499 with 200..299,409 2. After the line <error-handler> add <on-error-continue type="HTTP:BAD_REQUEST"> <db:update config-ref="Refunds_DB"> 3. After the line <on-error-continue type="HTTP:BAD_REQUEST"> <db:update config-ref="Refunds_DB"> add <db:sql>UPDATE REFUNDS SET status = \'REJECTED\', reason = :reason WHERE refund_id = :id</db:sql> 4. After the line <db:sql>UPDATE REFUNDS SET status = \'REJECTED\', reason = :reason WHERE refund_id = :id</db:sql> add <db:input-parameters>#[{ reason: error.errorMessage.payload.errors[0].code, id: vars.refundId }]</db:input-parameters> 5. After the line <db:input-parameters>#[{ reason: error.errorMessage.payload.errors[0].code, id: vars.refundId }]</db:input-parameters> add </db:update> <flow-ref name="send-refund-rejected-alert"/> </on-error-continue>',
         ],
         template: `<http:request method="POST" config-ref="Kestrel_API"
     path="/v1/refunds">
@@ -1169,7 +1169,7 @@ export default [
       back: [['INFO', 'send-refund-flow: refund RF-{n} sent, Kestrel status 400, set to SENT'], ['WARN', 'Customer service: new complaint, refund shows sent but never arrived']],
     },
     permanent: {
-      file: 'src/main/mule/send-refund.xml',
+      file: 'src/main/mule/refunds-papi.xml',
       where: 'Anypoint Studio: the HTTP Request to Kestrel, Response tab, and the error handler of send-refund-flow',
       lang: 'xml',
       before: `<http:request method="POST" config-ref="Kestrel_API"
@@ -1280,7 +1280,7 @@ export default [
         { label: 'The subscriber acknowledges the refund too early, so it comes back.', ok: false },
         { label: 'The 409 status is no longer accepted.', ok: false },
       ],
-      fixWhere: 'src/main/mule/send-refund.xml: the db:input-parameters of the On Error Continue for HTTP:BAD_REQUEST',
+      fixWhere: 'src/main/mule/refund-rejection.xml: the db:input-parameters of the On Error Continue for HTTP:BAD_REQUEST',
       fix: [
         { label: 'Raise maxRedelivery of the subscriber to 20', ok: false, note: 'The handler fails the same way 20 times, and the refund still ends in the dead letter queue. Kestrel gets 20 more rejected calls.', log: [['WARN', 'approved-refunds: refund RF-{n} delivery 20, dead letter queue next']] },
         { label: 'Add an On Error Continue for MULE:EXPRESSION that sets the status to SENT', ok: false, note: 'The refund stops coming back, but it is marked SENT again although Kestrel rejected it. This is the first problem again.', log: [['INFO', 'send-refund-flow: refund RF-{n} set to SENT after a handler error']] },
@@ -1293,7 +1293,7 @@ export default [
     runbook: {
       quick: 'Pull the rejected items from the partner report, correct their status, and settle them another way.',
       permanent: 'Accept only the status codes that mean success for this call (200..299 plus 409 here), and handle each 4xx error type in the error handler: record it, alert, and do not retry a request the partner will reject again.',
-      where: ['src/main/mule/send-refund.xml: http:success-status-code-validator of the request to Kestrel', 'src/main/mule/send-refund.xml: the error-handler of send-refund-flow'],
+      where: ['src/main/mule/refunds-papi.xml: http:success-status-code-validator of the request to Kestrel', 'src/main/mule/refunds-papi.xml: the error-handler of send-refund-flow'],
       prevent: ['A daily reconciliation of our SENT refunds against the partner report', 'Review any response validator wider than 2xx in code review'],
     },
   },
@@ -1305,7 +1305,7 @@ export default [
     error: "MULE:EXPRESSION: You called the function 'Value Selector' with these arguments: 1: String (\"{\"events\":[{\"code\":\"DEL\"...\") 2: Name (\"events\")",
     symptom: 'Tracking lookups fail in the Transform Message since Bayline moved the API to a new gateway. The body is valid JSON, but DataWeave treats it as text.',
     story:
-      'shipments-papi shows the tracking history of a parcel to Brightmart customer service. Bayline Carriers moved GET /v2/tracking to a new gateway last night. The new gateway sends the same JSON body, but with Content-Type text/plain. The Transform Message reads payload.events, and DataWeave sees a String, not an Object. Every lookup fails and the screen stays empty.',
+      'shipments-papi shows the tracking history of a parcel to Brightmart customer service. Bayline Carriers moved GET /v2/tracking to a new gateway last night. Since then every lookup fails and the screen stays empty.',
     app: 'shipments-papi',
     flow: {
       name: 'get-tracking-flow',
@@ -1344,7 +1344,7 @@ export default [
     evidence: [
       { title: 'curl -i https://api.bayline.example.com/v2/tracking/P-1042', text: 'HTTP/1.1 200 OK\nContent-Type: text/plain; charset=UTF-8\n\n{"events":[{"code":"PICKED","at":"2026-11-02T14:05:00Z"},{"code":"DEL","at":"2026-11-03T09:40:00Z"}]}' },
       { title: 'Anypoint Monitoring: shipments-papi, GET /api/tracking', text: 'Requests last hour: 41\nFailed: 38 (all MULE:EXPRESSION)\nHTTP calls to Bayline answered 200: 41' },
-      { title: 'The Transform Message in tracking.xml', text: '%dw 2.0\noutput application/json\n---\n{ history: payload.events map (e) -> {\n    status: e.code, at: e.at } }' },
+      { title: 'The Transform Message in shipments-papi.xml', text: '%dw 2.0\noutput application/json\n---\n{ history: payload.events map (e) -> {\n    status: e.code, at: e.at } }' },
     ],
     guide: {
       plain: {
@@ -1362,16 +1362,16 @@ export default [
       tools: [
         { id: 'curl', title: 'A call to the carrier API from a terminal', relevant: true, text: 'HTTP/1.1 200 OK\nContent-Type: text/plain; charset=UTF-8\nBody: {"events":[{"code":"PICKED"...},{"code":"DEL"...}]}', says: 'The body is valid JSON, but the label says text/plain.' },
         { id: 'monitor', title: 'Anypoint Monitoring: the tracking endpoint', relevant: true, text: 'Requests last hour: 41\nFailed: 38, all MULE:EXPRESSION\nCalls to the carrier answered with 200: 41', says: 'The carrier answers every call. The failure is inside our own Transform Message.' },
-        { id: 'xml', title: 'The flow file tracking.xml', relevant: true, text: 'output application/json\n---\n{ history: payload.events map (e) -> {\n    status: e.code, at: e.at } }', says: 'The script reads payload.events directly, so it depends on the label of the answer.' },
+        { id: 'xml', title: 'The flow file shipments-papi.xml', relevant: true, text: 'output application/json\n---\n{ history: payload.events map (e) -> {\n    status: e.code, at: e.at } }', says: 'The script reads payload.events directly, so it depends on the label of the answer.' },
         { id: 'status', title: 'Carrier status page', relevant: false, text: 'Tracking API: operational\nError rate: 0%\nGateway release: last night', says: 'The carrier has no outage. It only changed its gateway.' },
         { id: 'worker', title: 'Runtime Manager: the worker', relevant: false, text: 'Status: running\nCPU 12%, memory 40%\nRestarts today: 0', says: 'The app is healthy and fast. It is not a resource problem.' },
         { id: 'tls', title: 'Certificate and network check', relevant: false, text: 'TLS handshake: 80 ms\nDNS lookup: ok\nConnection errors: 0', says: 'The connection works. The answers arrive in full.' },
       ],
       edit: {
         hints: [
-          'The script reads payload as if it were JSON, but DataWeave sees text. Say in the script what the body is.',
+          'Open src/main/mule/shipments-papi.xml. Change this: the Transform Message after the HTTP Request in get-tracking-flow.',
           'Add a var in the script header that reads the payload as application/json, and select events from that var.',
-          'Header line: var body = read(payload, "application/json"). Then use body.events in place of payload.events.',
+          '1. After the line output application/json add var body = read(payload, "application/json") 2. In <ee:set-payload>, replace payload with body',
         ],
         template: `<ee:transform>
   <ee:message>
@@ -1406,7 +1406,7 @@ output [[out|application/json]]
       back: [['WARN', 'Bayline: gateway release 2026.11.4 reset the response headers of /v2/tracking'], ['ERROR', 'get-tracking-flow: MULE:EXPRESSION Value Selector on String, Content-Type text/plain']],
     },
     permanent: {
-      file: 'src/main/mule/tracking.xml',
+      file: 'src/main/mule/shipments-papi.xml',
       where: 'Anypoint Studio: the Transform Message after the HTTP Request in get-tracking-flow',
       lang: 'xml',
       before: `<ee:transform>
@@ -1496,7 +1496,7 @@ output application/json
         { label: 'The JSON from the new gateway is not valid for every parcel.', ok: false },
         { label: 'For a parcel with no events the gateway answers 200 with an empty body, and read() on an empty string raises an error.', ok: true },
       ],
-      fixWhere: 'src/main/mule/tracking.xml: the Transform Message after the HTTP Request in get-tracking-flow',
+      fixWhere: 'src/main/mule/tracking-history.xml: the Transform Message after the HTTP Request in get-tracking-flow',
       fix: [
         { label: 'Use an empty events list when the payload is empty, and read the body only when it has content', ok: true, note: 'isEmpty(payload) is checked before read(), so an empty body gives an empty history and the screen shows "no events yet". A body with content is read as before.', log: [['INFO', 'get-tracking-flow: parcel P-{n} has no events yet, empty history shown']] },
         { label: 'Wrap the Transform Message in a Try that continues on any error with an empty history', ok: false, note: 'The empty body works, but a real parse error of a bad body is hidden in the same way, and customer service sees an empty history in place of a problem.', log: [['WARN', 'get-tracking-flow: error ignored, empty history shown for P-{n}']] },
@@ -1509,7 +1509,7 @@ output application/json
     runbook: {
       quick: 'Ask the partner to correct the Content-Type of the response on its gateway.',
       permanent: 'Read the body with the media type you know it has: read(payload, "application/json"). Do not depend on the Content-Type header of a partner for a format that the interface agreement fixes.',
-      where: ['src/main/mule/tracking.xml: the Transform Message after the http:request', 'The interface agreement: the format of the body of each response'],
+      where: ['src/main/mule/shipments-papi.xml: the Transform Message after the http:request', 'The interface agreement: the format of the body of each response'],
       prevent: ['Add a contract test that calls the partner sandbox and parses the body after each gateway release', 'Log the Content-Type of partner responses at DEBUG so a header change shows up fast'],
     },
   },
@@ -1521,7 +1521,7 @@ output application/json
     error: 'MULE:STREAM_MAXIMUM_SIZE_EXCEEDED: The configured repeatable stream has exceeded its maximum buffer size of 524288 bytes',
     symptom: 'The nightly rate card load fails after a few seconds. The same call worked until the rate card grew past 1 MB in October.',
     story:
-      'shipments-papi loads the Bayline rate card every night with GET /v2/rate-cards and writes it to the RATE_CARDS table. The request was configured with an in memory repeatable stream of at most 512 KB, because the card was 300 KB when the flow was built. In October Bayline added the regional zones and the card is now 60 MB. The load fails each night and customers see last week rates.',
+      'shipments-papi loads the Bayline rate card every night with GET /v2/rate-cards and writes it to the RATE_CARDS table. The load worked when the card was small. In October Bayline added the regional zones. Now the load fails each night and customers see last week rates.',
     app: 'shipments-papi',
     flow: {
       name: 'load-rate-card-flow',
@@ -1560,7 +1560,7 @@ output application/json
     evidence: [
       { title: 'Anypoint Monitoring: shipments-papi, last 7 nights', text: 'load-rate-card-flow runs: 7\nFailed: 4 (MULE:STREAM_MAXIMUM_SIZE_EXCEEDED)\nFirst failure: the night the rate card passed 1 MB' },
       { title: 'curl -sI https://api.bayline.example.com/v2/rate-cards', text: 'HTTP/1.1 200 OK\nContent-Type: application/json\nContent-Length: 62914560' },
-      { title: 'The request in rate-card.xml', text: '<http:request method="GET" config-ref="Bayline_API" path="/v2/rate-cards">\n  <repeatable-in-memory-stream\n      initialBufferSize="256" bufferSizeIncrement="256"\n      maxBufferSize="512" bufferUnit="KB"/>\n</http:request>' },
+      { title: 'The request in shipments-papi.xml', text: '<http:request method="GET" config-ref="Bayline_API" path="/v2/rate-cards">\n  <repeatable-in-memory-stream\n      initialBufferSize="256" bufferSizeIncrement="256"\n      maxBufferSize="512" bufferUnit="KB"/>\n</http:request>' },
     ],
     guide: {
       plain: {
@@ -1578,16 +1578,16 @@ output application/json
       tools: [
         { id: 'monitor', title: 'Anypoint Monitoring: the last 7 nights', relevant: true, text: 'Runs of the nightly load: 7\nFailed: 4, all MULE:STREAM_MAXIMUM_SIZE_EXCEEDED\nFirst failure: the night the card passed 1 MB', says: 'The failure started when the card grew. Nothing else changed.' },
         { id: 'curl', title: 'Header check of the rate card call', relevant: true, text: 'HTTP/1.1 200 OK\nContent-Type: application/json\nContent-Length: 62914560', says: 'The answer is about 60 MB. The buffer holds 512 KB.' },
-        { id: 'xml', title: 'The flow file rate-card.xml', relevant: true, text: '<repeatable-in-memory-stream\n    initialBufferSize="256"\n    bufferSizeIncrement="256"\n    maxBufferSize="512" bufferUnit="KB"/>', says: 'The buffer is capped at 512 KB, sized for the old small card.' },
+        { id: 'xml', title: 'The flow file shipments-papi.xml', relevant: true, text: '<repeatable-in-memory-stream\n    initialBufferSize="256"\n    bufferSizeIncrement="256"\n    maxBufferSize="512" bufferUnit="KB"/>', says: 'The buffer is capped at 512 KB, sized for the old small card.' },
         { id: 'status', title: 'Carrier status page', relevant: false, text: 'Rate card API: operational\nErrors: 0\nLast change: regional zones added in October', says: 'The carrier works. It sends a bigger card now.' },
         { id: 'worker', title: 'Runtime Manager: the worker', relevant: false, text: 'Status: running\nHeap used: 41%\nRestarts today: 0', says: 'The worker has memory left. The limit is the setting, not the machine.' },
         { id: 'db', title: 'Table RATE_CARDS', relevant: false, text: 'Rows: card of last week\nBulk insert time: not reached\nLocks: none', says: 'The database is fine. The run stops before it writes any row.' },
       ],
       edit: {
         hints: [
-          'A limit of 512 KB in memory cannot hold a 60 MB answer. The part that does not fit must go to disk.',
+          'Open src/main/mule/shipments-papi.xml. Change this: the HTTP Request in load-rate-card-flow, Streaming strategy field, plus config.yaml.',
           'Change the stream to a repeatable file store stream. Set the size of the part kept in memory from a property, and write the property in a comment.',
-          'Element: repeatable-file-store-stream. Attribute: inMemorySize="${rate.inMemoryKb}" and bufferUnit="KB". Comment: <!-- config.yaml: rate.inMemoryKb: "512" -->.',
+          '1. In <http:request>, replace repeatable-in-memory-stream with repeatable-file-store-stream 2. In <repeatable-file-store-stream>, replace initialBufferSize="256" bufferSizeIncrement="256" with inMemorySize="${rate.inMemoryKb}" 3. In <repeatable-file-store-stream>, replace maxBufferSize="512" bufferUnit="KB"/> with bufferUnit="KB"/>',
         ],
         template: `[[note|]]
 <http:request method="GET" config-ref="Bayline_API"
@@ -1620,7 +1620,7 @@ output application/json
       back: [['WARN', 'Bayline: rate card now 140 MB with the new international zones'], ['ERROR', 'load-rate-card-flow: MULE:STREAM_MAXIMUM_SIZE_EXCEEDED, buffer limit 134217728 bytes, worker heap 91% used']],
     },
     permanent: {
-      file: 'src/main/mule/rate-card.xml',
+      file: 'src/main/mule/shipments-papi.xml',
       where: 'Anypoint Studio: the HTTP Request in load-rate-card-flow, Streaming strategy field, plus config.yaml',
       lang: 'xml',
       before: `<http:request method="GET" config-ref="Bayline_API"
@@ -1696,7 +1696,7 @@ output application/json
         { label: 'Bayline changed the format of the rate card.', ok: false },
         { label: 'The worker is out of disk space for the temporary file.', ok: false },
       ],
-      fixWhere: 'src/main/mule/rate-card.xml: a File Write of the response to a temporary file before the Transform Message and the Bulk Insert',
+      fixWhere: 'src/main/mule/rate-card-load.xml: a File Write of the response to a temporary file before the Transform Message and the Bulk Insert',
       fix: [
         { label: 'Raise responseTimeout on the request to 300 seconds', ok: false, note: 'responseTimeout is the wait for the first answer. The gateway closes the connection at 120 seconds whatever the client waits.', log: [['ERROR', 'load-rate-card-flow: HTTP:CONNECTIVITY Premature end of chunk coded message body, 120 s after the request']] },
         { label: 'Raise inMemorySize to 64 MB', ok: false, note: 'The stream is still read lazily while the rows are inserted, so the connection stays open for the same time. The heap grows for no gain.', log: [['ERROR', 'load-rate-card-flow: HTTP:CONNECTIVITY Premature end of chunk coded message body']] },
@@ -1709,7 +1709,7 @@ output application/json
     runbook: {
       quick: 'Raise the buffer limit and the worker size for the night so the load can finish, and plan the change.',
       permanent: 'Use a repeatable file store stream for large responses, with a small in memory part set from a property. Keep the stream repeatable when more than one processor reads the payload.',
-      where: ['src/main/mule/rate-card.xml: the streaming strategy of the http:request', 'src/main/resources/config.yaml: rate.inMemoryKb'],
+      where: ['src/main/mule/shipments-papi.xml: the streaming strategy of the http:request', 'src/main/resources/config.yaml: rate.inMemoryKb'],
       prevent: ['Size every stream setting from the largest response in production, not from a sample', 'Alert on a nightly load that fails twice in a row'],
     },
   },
@@ -1721,7 +1721,7 @@ output application/json
     error: 'No error: the log of each app shows a different correlation id for the same order',
     symptom: 'Support cannot follow a failed order from the web shop through orders-papi to inventory-sapi. Each app logs its own id.',
     story:
-      'The Brightmart web shop sends an X-Correlation-ID with each order. orders-papi calls inventory-sapi for stock, and a slow order takes 40 minutes of searching to follow. The reason: the HTTP Request to inventory-sapi was copied from a template that sets sendCorrelationId to NEVER, so inventory-sapi starts a new id for every call. Tonight a stock error cost a customer an order and support needed an hour to find the matching log lines.',
+      'The Brightmart web shop sends an X-Correlation-ID with each order, and orders-papi calls inventory-sapi for stock. Tonight a stock error cost a customer an order, and support needed an hour to find the matching log lines of the two apps.',
     app: 'orders-papi',
     flow: {
       name: 'post-orders-flow',
@@ -1760,7 +1760,7 @@ output application/json
     evidence: [
       { title: 'Search for the failed order in the logs', text: 'orders-papi:     corr=5e90-a1f3  ORD-88412  409 from inventory-sapi\ninventory-sapi:  corr=7d1c-b402  SKU-2219 below 0\ninventory-sapi:  corr=c2a9-0e77  SKU-2219 below 0\ninventory-sapi:  corr=11f0-93d5  SKU-2219 below 0\nNo shared id' },
       { title: 'Web shop request headers', text: 'POST /api/orders\nX-Correlation-ID: 5e90-a1f3\nContent-Type: application/json' },
-      { title: 'The request in orders.xml', text: '<http:request method="GET" config-ref="Inventory_API"\n    path="/api/stock"\n    sendCorrelationId="NEVER"/>' },
+      { title: 'The request in orders-papi.xml', text: '<http:request method="GET" config-ref="Inventory_API"\n    path="/api/stock"\n    sendCorrelationId="NEVER"/>' },
     ],
     guide: {
       plain: {
@@ -1778,16 +1778,16 @@ output application/json
       tools: [
         { id: 'logs', title: 'Log search for the failed order in both apps', relevant: true, text: 'orders-papi: id 5e90-a1f3, order ORD-88412, stock answered 409\nstock app: three different ids (7d1c-b402, c2a9-0e77, 11f0-93d5)\nShared id between the apps: none', says: 'The id of the orders app never appears in the stock app. Each call got a new one.' },
         { id: 'headers', title: 'Headers of the request from the web shop', relevant: true, text: 'POST /api/orders\nX-Correlation-ID: 5e90-a1f3', says: 'The web shop does send an id. The break is after it reaches the orders app.' },
-        { id: 'xml', title: 'The flow file orders.xml', relevant: true, text: '<http:request method="GET"\n    config-ref="Inventory_API"\n    path="/api/stock"\n    sendCorrelationId="NEVER"/>', says: 'The request to the stock app is told never to send the id.' },
+        { id: 'xml', title: 'The flow file orders-papi.xml', relevant: true, text: '<http:request method="GET"\n    config-ref="Inventory_API"\n    path="/api/stock"\n    sendCorrelationId="NEVER"/>', says: 'The request to the stock app is told never to send the id.' },
         { id: 'stock', title: 'Anypoint Monitoring: the stock app', relevant: false, text: 'CPU 15%\nAverage answer time: 80 ms\nErrors: 409 for stock below 0, as designed', says: 'The stock app is healthy. The 409 is a correct answer for a SKU with no stock.' },
         { id: 'worker', title: 'Runtime Manager: the orders worker', relevant: false, text: 'Status: running\nCPU 30%, memory 55%\nRestarts today: 0', says: 'The app is healthy. A restart does not change what the request sends.' },
         { id: 'db', title: 'Table ORDERS', relevant: false, text: 'ORD-88412: not saved (stock error)\nInsert time of other orders: 5 ms', says: 'The database works. The order was not saved because stock was below 0.' },
       ],
       edit: {
         hints: [
-          'The request has a setting about the correlation id. Look at its value.',
+          'Open src/main/mule/orders-papi.xml. Change this: the HTTP Request to inventory-sapi in post-orders-flow, Advanced tab.',
           'It is set to NEVER, a leftover from a template. Choose the value that sends the id of the flow.',
-          'Write AUTO in place of NEVER.',
+          '1. In <http:request>, replace NEVER with AUTO',
         ],
         template: `<http:request method="[[method|GET]]" config-ref="Inventory_API"
     path="[[path|/api/stock]]"
@@ -1815,7 +1815,7 @@ output application/json
       back: [['WARN', 'Web shop: sale traffic, 14 failed orders in an hour'], ['WARN', 'support: 14 failed orders, no shared id across orders-papi and inventory-sapi, tracing by hand does not scale']],
     },
     permanent: {
-      file: 'src/main/mule/orders.xml',
+      file: 'src/main/mule/orders-papi.xml',
       where: 'Anypoint Studio: the HTTP Request to inventory-sapi in post-orders-flow, Advanced tab',
       lang: 'xml',
       before: `<http:request method="GET" config-ref="Inventory_API"
@@ -1873,7 +1873,7 @@ output application/json
         { label: 'The id is not carried in the message that goes through the queue, so the subscriber starts a new one.', ok: true },
         { label: 'The log pattern of fulfilment-papi does not print the correlation id.', ok: false },
       ],
-      fixWhere: 'src/main/mule/orders.xml (the Anypoint MQ Publish) and src/main/mule/fulfilment.xml (the Subscriber flow and its HTTP Request)',
+      fixWhere: 'src/main/mule/order-publish.xml: src/main/mule/orders-papi.xml (the Anypoint MQ Publish) and src/main/mule/fulfilment.xml (the Subscriber flow and its HTTP Request)',
       fix: [
         { label: 'Add the order number to the message body and search by it', ok: false, note: 'Support still needs a search by hand in every app, and the other tools that follow the correlation id, such as tracing, still stop at the queue.', log: [['WARN', 'support: search by order number, 25 minutes']] },
         { label: 'Send the correlation id as a property of the Publish, and set it again in the subscriber flow', ok: true, note: 'The property travels with the message. The subscriber reads it and sends it as X-Correlation-ID on its own calls, so every line of the order, on both sides of the queue, shows 5e90-a1f3.', log: [['INFO', 'fulfilment-papi: [corr=5e90-a1f3] order ORD-{n} received from fulfilment-queue']] },
@@ -1886,7 +1886,7 @@ output application/json
     runbook: {
       quick: 'Trace the failed order by hand with its order number and the time in each app, and write the steps for support.',
       permanent: 'Let the requester send the correlation id of the flow (sendCorrelationId AUTO), read it in every listener, and print it in the log pattern of every app.',
-      where: ['src/main/mule/orders.xml: sendCorrelationId on the http:request to inventory-sapi', 'src/main/resources/log4j2.xml: %X{correlationId} in the pattern'],
+      where: ['src/main/mule/orders-papi.xml: sendCorrelationId on the http:request to inventory-sapi', 'src/main/resources/log4j2.xml: %X{correlationId} in the pattern'],
       prevent: ['Remove NEVER from the project template and check the setting in code review', 'A test that sends one order through all the apps and checks that the id is the same in each log'],
     },
   },
@@ -1898,7 +1898,7 @@ output application/json
     error: 'HTTP:CONNECTIVITY: HTTP POST on resource \'https://api.bayline.example.com:443/v2/pickups\' failed: Connection reset by peer',
     symptom: 'At night one pickup request in twelve fails with Connection reset right away, though Bayline is up. Two requests in a row never fail.',
     story:
-      'shipments-papi books a carrier pickup with Bayline Carriers for each ready parcel. At night a pickup comes every 1 to 3 minutes. The connection idle timeout was set to 5 minutes from a property in the template, but the Bayline load balancer closes idle connections after 60 seconds. After a quiet minute Mule reuses a connection that Bayline has already closed, and the request fails with a reset.',
+      'shipments-papi books a carrier pickup with Bayline Carriers for each ready parcel. At night a pickup comes every 1 to 3 minutes. Some of these requests fail with a connection reset, although Bayline is up.',
     app: 'shipments-papi',
     flow: {
       name: 'book-pickup-flow',
@@ -1936,8 +1936,8 @@ output application/json
     },
     evidence: [
       { title: 'Bayline partner guide: connections', text: 'Our load balancer closes a connection after 60 seconds without traffic.\nClients should close idle connections before that.\nNew TLS connections: up to 5 per second per client.' },
-      { title: 'tcpdump on the worker, one failed call', text: '02:14:08  POST /v2/pickups sent on connection 41\n02:14:08  TCP RST received from 203.0.113.20:443\nConnection 41 last used 02:12:57 (71 s earlier)' },
-      { title: 'The config in global.xml', text: '<http:request-config name="Bayline_API">\n  <http:request-connection protocol="HTTPS"\n      host="${bayline.host}" port="443"\n      connectionIdleTimeout="300000"/>\n</http:request-config>' },
+      { title: 'tcpdump on the worker, one failed call', text: '01:14:08  POST /v2/pickups sent on connection 41\n01:14:08  TCP RST received from 203.0.113.20:443\nConnection 41 last used 01:12:57 (71 s earlier)' },
+      { title: 'The config in shipments-papi.xml', text: '<http:request-config name="Bayline_API">\n  <http:request-connection protocol="HTTPS"\n      host="${bayline.host}" port="443"\n      connectionIdleTimeout="300000"/>\n</http:request-config>' },
     ],
     guide: {
       plain: {
@@ -1955,16 +1955,16 @@ output application/json
       tools: [
         { id: 'guide', title: 'Carrier partner guide: connections', relevant: true, text: 'Idle connections are closed after 60 seconds\nClients should close idle connections sooner\nNew TLS connections: 5 a second per client', says: 'The carrier closes a quiet connection after 60 seconds, and it also limits new connections.' },
         { id: 'tcp', title: 'Network capture on the worker, one failed call', relevant: true, text: 'Request sent on connection 41\nReset received from the carrier\nConnection 41 last used 71 seconds before', says: 'The failed call used a connection that was quiet for more than 60 seconds.' },
-        { id: 'xml', title: 'The file global.xml', relevant: true, text: '<http:request-connection protocol="HTTPS"\n    host="${bayline.host}" port="443"\n    connectionIdleTimeout="300000"/>', says: 'Mule keeps idle connections for 300,000 ms, which is 5 minutes. That is far above 60 seconds.' },
+        { id: 'xml', title: 'The file shipments-papi.xml', relevant: true, text: '<http:request-connection protocol="HTTPS"\n    host="${bayline.host}" port="443"\n    connectionIdleTimeout="300000"/>', says: 'Mule keeps idle connections for 300,000 ms, which is 5 minutes. That is far above 60 seconds.' },
         { id: 'status', title: 'Carrier status page', relevant: false, text: 'Pickup API: operational\nErrors: 0\nIncidents today: 0', says: 'The carrier is up. It is not an outage.' },
         { id: 'worker', title: 'Runtime Manager: the worker', relevant: false, text: 'Status: running\nCPU 14%, memory 46%\nRestarts today: 0', says: 'The app is healthy. A restart only helps for one minute.' },
         { id: 'cert', title: 'Certificate and DNS check', relevant: false, text: 'Certificate valid until 2027-05-20\nDNS lookup: ok\nTLS handshake on a new connection: 90 ms', says: 'A fresh connection opens and works. The fault is only in reused connections.' },
       ],
       edit: {
         hints: [
-          'The pool must close an idle connection before the carrier does. Compare 300000 ms with the 60 seconds of the carrier.',
+          'Open src/main/mule/shipments-papi.xml. Change this: the Bayline_API HTTP Request configuration, Connection tab, plus config.yaml.',
           'Take connectionIdleTimeout from a property and set it to 30 seconds. Write the property in the comment line.',
-          'Comment: <!-- config.yaml: bayline.idleTimeoutMs: "30000" -->. Value: ${bayline.idleTimeoutMs}.',
+          '1. In <http:request-connection>, replace 300000 with ${bayline.idleTimeoutMs}',
         ],
         template: `[[note|]]
 <http:request-config name="Bayline_API">
@@ -1995,7 +1995,7 @@ output application/json
       back: [['WARN', 'shipments-papi: keepalive-flow is not in the new build, removed with the old test flows'], ['ERROR', 'book-pickup-flow: HTTP:CONNECTIVITY Connection reset by peer, connection idle for 74 s']],
     },
     permanent: {
-      file: 'src/main/mule/global.xml',
+      file: 'src/main/mule/shipments-papi.xml',
       where: 'Anypoint Studio: the Bayline_API HTTP Request configuration, Connection tab, plus config.yaml',
       lang: 'xml',
       before: `<http:request-config name="Bayline_API">
@@ -2067,7 +2067,7 @@ output application/json
         { label: 'The responseTimeout is too short for the pickup call.', ok: false },
         { label: 'The new certificate of Bayline fails the handshake.', ok: false },
       ],
-      fixWhere: 'src/main/mule/global.xml: maxConnections on the Bayline_API connection, plus config.yaml',
+      fixWhere: 'src/main/mule/pickup-connection.xml: maxConnections on the Bayline_API connection, plus config.yaml',
       fix: [
         { label: 'Set connectionIdleTimeout back to 55 seconds', ok: false, note: 'The margin to the 60 seconds of Bayline is only 5 seconds. A burst after a quiet minute still finds an empty pool and opens too many connections at once.', log: [['ERROR', 'book-pickup-flow: HTTP:TOO_MANY_REQUESTS 429 new connection rate exceeded']] },
         { label: 'Set usePersistentConnections="false"', ok: false, note: 'Every call opens a new connection, so the burst is 22 new connections at once, and the same at every other time.', log: [['ERROR', 'book-pickup-flow: HTTP:TOO_MANY_REQUESTS 429 new connection rate exceeded, 21 pickups failed']] },
@@ -2080,7 +2080,7 @@ output application/json
     runbook: {
       quick: 'Send a small request to the partner every 30 seconds so the connection is never idle for a minute.',
       permanent: 'Set connectionIdleTimeout below the idle limit of the partner and of any load balancer on the way, from a property in config.yaml.',
-      where: ['src/main/mule/global.xml: connectionIdleTimeout on the http:request-connection of Bayline_API', 'src/main/resources/config.yaml: bayline.idleTimeoutMs'],
+      where: ['src/main/mule/shipments-papi.xml: connectionIdleTimeout on the http:request-connection of Bayline_API', 'src/main/resources/config.yaml: bayline.idleTimeoutMs'],
       prevent: ['Write the partner idle limit in the interface agreement and in config.yaml', 'Alert on HTTP:CONNECTIVITY with Connection reset when the partner shows no outage'],
     },
   },
@@ -2092,7 +2092,7 @@ output application/json
     error: "HTTP:UNAUTHORIZED: HTTP POST on resource 'https://api.bayline.example.com/v2/labels' failed: unauthorized (401)",
     symptom: 'Every hour, for about 30 minutes, every label request fails with 401. Then it works again without anyone touching it.',
     story:
-      'shipments-papi prints a carrier label at Bayline Carriers for each parcel Brightmart packs. It gets an OAuth token from Bayline and keeps it in an Object Store so it does not ask for one on every call. The token endpoint says a token lives 30 minutes, but the store keeps each entry for 60 minutes. For the second half of every hour Mule sends a token that Bayline no longer accepts.',
+      'shipments-papi prints a carrier label at Bayline Carriers for each parcel Brightmart packs. It gets an OAuth token from Bayline and keeps it in an Object Store. For part of every hour the label requests fail with 401.',
     app: 'shipments-papi',
     flow: {
       name: 'post-labels-flow',
@@ -2131,7 +2131,7 @@ output application/json
     evidence: [
       { title: 'Bayline token endpoint response', text: '{ "access_token": "eyJ...", "token_type": "Bearer", "expires_in": 1800 }' },
       { title: 'Anypoint Monitoring: shipments-papi, POST /api/labels', text: 'Requests last hour: 410\n401 errors: 196, all between minute 30 and minute 60 after each token fetch\nErrors in the first 30 minutes: 0' },
-      { title: 'The store in global.xml', text: '<os:object-store name="Token_Store" persistent="true"\n    entryTtl="60" entryTtlUnit="MINUTES"/>' },
+      { title: 'The store in shipments-papi.xml', text: '<os:object-store name="Token_Store" persistent="true"\n    entryTtl="60" entryTtlUnit="MINUTES"/>' },
     ],
     guide: {
       plain: {
@@ -2149,16 +2149,16 @@ output application/json
       tools: [
         { id: 'token', title: 'Answer of the carrier token endpoint', relevant: true, text: 'token_type: Bearer\nexpires_in: 1800', says: 'A token is valid for 1,800 seconds, which is 30 minutes.' },
         { id: 'monitor', title: 'Anypoint Monitoring: the label endpoint', relevant: true, text: 'Requests last hour: 410\n401 errors: 196\nAll 401 come between minute 30 and 60 after a token was fetched', says: 'The errors start exactly when the token is older than 30 minutes.' },
-        { id: 'xml', title: 'The file global.xml', relevant: true, text: '<os:object-store name="Token_Store"\n    persistent="true"\n    entryTtl="60" entryTtlUnit="MINUTES"/>', says: 'The store keeps the token for 60 minutes, which is twice its life.' },
+        { id: 'xml', title: 'The file shipments-papi.xml', relevant: true, text: '<os:object-store name="Token_Store"\n    persistent="true"\n    entryTtl="60" entryTtlUnit="MINUTES"/>', says: 'The store keeps the token for 60 minutes, which is twice its life.' },
         { id: 'status', title: 'Carrier status page', relevant: false, text: 'Label API: operational\nToken endpoint: operational\nErrors on the carrier side: 0', says: 'The carrier works. It rejects only the old token.' },
         { id: 'creds', title: 'Client credentials at the carrier', relevant: false, text: 'Client id: active\nSecret: valid until 2027-04-30\nToken requests: accepted', says: 'The credentials are valid. A new token is issued when we ask for one.' },
         { id: 'worker', title: 'Runtime Manager: the worker', relevant: false, text: 'Status: running\nCPU 19%, memory 50%\nRestarts today: 0', says: 'The app is healthy. A restart keeps the old token, because the store is persistent.' },
       ],
       edit: {
         hints: [
-          'The store keeps a token for 60 minutes and the token lives 30. The entry must expire first.',
+          'Open src/main/mule/shipments-papi.xml. Change this: the Token_Store Object Store configuration, plus config.yaml.',
           'Set entryTtl from a property to 25 minutes, so there is a margin under 30. Write the property in the comment line.',
-          'Comment: <!-- config.yaml: bayline.tokenTtlMinutes: "25" -->. Value: ${bayline.tokenTtlMinutes}. Keep the unit MINUTES.',
+          '1. In <os:object-store>, replace 60 with ${bayline.tokenTtlMinutes}',
         ],
         template: `[[note|]]
 <os:object-store name="Token_Store" persistent="true"
@@ -2186,7 +2186,7 @@ output application/json
       back: [['DEBUG', 'Token_Store: bayline.token found, stored 33 minutes ago'], ['ERROR', 'post-labels-flow: HTTP:UNAUTHORIZED on POST /v2/labels, the store still keeps entries for 60 minutes']],
     },
     permanent: {
-      file: 'src/main/mule/global.xml',
+      file: 'src/main/mule/shipments-papi.xml',
       where: 'Anypoint Studio: the Token_Store Object Store configuration, plus config.yaml',
       lang: 'xml',
       before: `<os:object-store name="Token_Store" persistent="true"
@@ -2247,7 +2247,7 @@ output application/json
         { label: 'The clock of the worker is ahead of the clock of Bayline.', ok: false },
         { label: 'When the entry expires, every request that is running finds no token and fetches its own, and Bayline keeps only the newest one valid.', ok: true },
       ],
-      fixWhere: 'src/main/mule/global.xml: a Scheduler flow that renews bayline.token every 20 minutes, and post-labels-flow that only reads it',
+      fixWhere: 'src/main/mule/token-renew.xml: a Scheduler flow that renews bayline.token every 20 minutes, and post-labels-flow that only reads it',
       fix: [
         { label: 'Renew the token in one Scheduler flow every 20 minutes and let label requests only read it', ok: true, note: 'Only one flow asks Bayline for a token, so there is never more than one new token and no request throws it away. The 20 minute renewal is inside the 30 minute life, with margin.', log: [['INFO', 'token-refresh-flow: bayline.token renewed, expires_in 1800'], ['INFO', 'post-labels-flow: label for parcel P-{n} printed']] },
         { label: 'Lower entryTtl to 10 minutes', ok: false, note: 'The token is fetched more often, and each renewal has the same race between parallel requests, only 2.5 times as often.', log: [['ERROR', 'post-labels-flow: HTTP:UNAUTHORIZED on POST /v2/labels, token issued 300 ms earlier']] },
@@ -2260,7 +2260,7 @@ output application/json
     runbook: {
       quick: 'Remove the token entry from the store so the next call fetches a new one. It repeats within the hour until the TTL is fixed.',
       permanent: 'Set the Object Store entryTtl from a property to less than the expires_in of the token, with a margin for clock drift and slow calls.',
-      where: ['src/main/mule/global.xml: entryTtl on the Token_Store object-store', 'src/main/resources/config.yaml: bayline.tokenTtlMinutes'],
+      where: ['src/main/mule/shipments-papi.xml: entryTtl on the Token_Store object-store', 'src/main/resources/config.yaml: bayline.tokenTtlMinutes'],
       prevent: ['Read expires_in from the token response and keep it next to the TTL in the interface notes', 'Alert on a 401 rate above 1% for a partner call'],
     },
   },
@@ -2272,7 +2272,7 @@ output application/json
     error: 'SECURITY: log scan found card numbers and email addresses in 1812 lines of orders-papi.log',
     symptom: 'A nightly scan of the log platform flags orders-papi: full card numbers, names and emails are readable by everyone with access to the logs.',
     story:
-      'orders-papi sends each Brightmart web order to the payment partner. While testing last month a developer added a Logger before the HTTP Request with the message #[payload], so the whole request body is written at INFO. It went to production with the rest of the flow. The logs are copied to a platform that 40 people can search.',
+      'orders-papi sends each Brightmart web order to the payment partner. The logs are copied to a platform that 40 people can search. A nightly scan found card numbers and email addresses in them.',
     app: 'orders-papi',
     flow: {
       name: 'post-payments-flow',
@@ -2311,7 +2311,7 @@ output application/json
     evidence: [
       { title: 'Log scan report', text: 'Rule: PCI card number (Luhn) and email address\nApp: orders-papi, file orders-papi.log\nMatches in the last 24 hours: 1812 lines\nSource: Logger in post-payments-flow, line 41' },
       { title: 'Log platform access list', text: 'Users who can search orders-papi logs: 40\nRetention: 90 days\nCopies in the long term archive: yes' },
-      { title: 'The Logger in payments.xml', text: '<logger level="INFO"\n    message="#[payload]"\n    category="com.brightmart.orders.payments"/>' },
+      { title: 'The Logger in orders-papi.xml', text: '<logger level="INFO"\n    message="#[payload]"\n    category="com.brightmart.orders.payments"/>' },
     ],
     guide: {
       plain: {
@@ -2329,16 +2329,16 @@ output application/json
       tools: [
         { id: 'scan', title: 'Report of the nightly log scan', relevant: true, text: 'Rules: card number pattern, email address\nFile: orders-papi.log\nLines found in 24 hours: 1,812\nWritten by: a Logger in post-payments-flow', says: 'The scan points at one Logger in this flow as the source.' },
         { id: 'access', title: 'Log platform: who can read the log', relevant: true, text: 'Users who can search this app: 40\nKept for: 90 days\nCopy in the long term archive: yes', says: 'Many people can read the lines, and the lines stay for a long time and in an archive.' },
-        { id: 'xml', title: 'The file payments.xml', relevant: true, text: '<logger level="INFO"\n    message="#[payload]"\n    category="com.brightmart.orders.payments"/>', says: 'The Logger prints the whole payload, which is the full payment request.' },
+        { id: 'xml', title: 'The file orders-papi.xml', relevant: true, text: '<logger level="INFO"\n    message="#[payload]"\n    category="com.brightmart.orders.payments"/>', says: 'The Logger prints the whole payload, which is the full payment request.' },
         { id: 'partner', title: 'Payment partner dashboard', relevant: false, text: 'Charges accepted today: 3,410\nErrors: 0\nAverage answer time: 190 ms', says: 'The payments work. The problem is what we write to our own log.' },
         { id: 'worker', title: 'Runtime Manager: the worker', relevant: false, text: 'Status: running\nCPU 26%, memory 52%\nRestarts today: 0', says: 'The app is healthy. This is a data problem, not a performance problem.' },
         { id: 'forwarder', title: 'Log forwarder to the platform', relevant: false, text: 'Status: running\nLines sent last hour: 41,200\nDropped lines: 0', says: 'The forwarder works as planned. It only copies what the app writes.' },
       ],
       edit: {
         hints: [
-          'The Logger writes #[payload]. Anything inside the payload can reach the log.',
+          'Open src/main/mule/orders-papi.xml. Change this: the Logger before the HTTP Request in post-payments-flow.',
           'Write a short message from safe values only: the order id and the number of items.',
-          'Message: #[\'Payment for order \' ++ vars.orderId ++ \' sent, \' ++ sizeOf(payload.items) as String ++ \' items\']',
+          '1. In <logger>, replace payload with \'Payment for order \' ++ vars.orderId ++ \' sent, \' ++ sizeOf(payload.items) as String ++ \' items\'',
         ],
         template: `<logger level="INFO"
     message="#[[[exp|payload]]]"
@@ -2367,7 +2367,7 @@ output application/json
       back: [['INFO', 'orders-papi: new version deployed, log settings reset to the build default'], ['INFO', 'post-payments-flow: {"cardNumber":"4111111111111111","holder":"A. Customer"}']],
     },
     permanent: {
-      file: 'src/main/mule/payments.xml',
+      file: 'src/main/mule/orders-papi.xml',
       where: 'Anypoint Studio: the Logger before the HTTP Request in post-payments-flow',
       lang: 'xml',
       before: `<logger level="INFO"
@@ -2435,7 +2435,7 @@ output application/json
         { label: 'The log forwarder copied old lines again.', ok: false },
         { label: 'Wire logging of the HTTP connector writes every request at DEBUG.', ok: false },
       ],
-      fixWhere: 'src/main/mule/payments.xml: the Logger in the On Error Continue of post-payments-flow',
+      fixWhere: 'src/main/mule/decline-logger.xml: the Logger in the On Error Continue of post-payments-flow',
       fix: [
         { label: 'Mask the card number in the error text with a regular expression', ok: false, note: 'The holder name and other fields of the partner message are still logged. A pattern covers one field and misses the rest and anything the partner adds later.', log: [['ERROR', 'post-payments-flow: HTTP:BAD_REQUEST 400 {"code":"card_declined","holder":"A. Customer"}']] },
         { label: 'Remove the Logger from the error handler', ok: false, note: 'The leak stops, but a declined payment leaves no line at all, so support cannot see why an order failed.', log: [['WARN', 'post-payments-flow: payment for order ORD-{n} failed, no log line']] },
@@ -2448,7 +2448,7 @@ output application/json
     runbook: {
       quick: 'Raise the log category of the Logger above INFO so it stops writing, then purge the lines that were already written from the log platform.',
       permanent: 'Log identifiers and counts, not the payload. Remove every Logger that prints a whole body of a sensitive flow.',
-      where: ['src/main/mule/payments.xml: the Logger in post-payments-flow', 'src/main/resources/log4j2.xml: the category of the flow'],
+      where: ['src/main/mule/orders-papi.xml: the Logger in post-payments-flow', 'src/main/resources/log4j2.xml: the category of the flow'],
       prevent: ['Code review rule: no Logger prints #[payload] in a flow that carries personal or payment data', 'Keep the nightly log scan, and fail the release when it finds a card number'],
     },
   },
@@ -2460,7 +2460,7 @@ output application/json
     error: "HTTP:BAD_REQUEST: HTTP POST on resource 'https://api.bayline.example.com/v2/shipments' failed: bad request (400)",
     symptom: 'Every shipment sent to Bayline comes back 400 with "Unexpected end of JSON input". The same JSON posted by hand with curl is accepted.',
     story:
-      'shipments-papi receives a shipment as XML from a Brightmart store system, turns it into JSON and posts it to Bayline Carriers. The HTTP Request copies all the headers of the incoming call with #[attributes.headers] so the correlation id travels on. That also copies Content-Length: 2214, the size of the XML. The JSON is 1087 bytes, so Bayline waits for 1127 bytes that never come.',
+      'shipments-papi receives a shipment as XML from a Brightmart store system, turns it into JSON and posts it to Bayline Carriers. Bayline answers 400 to every shipment, but accepts the same JSON when it is sent by hand.',
     app: 'shipments-papi',
     flow: {
       name: 'post-shipments-flow',
@@ -2499,7 +2499,7 @@ output application/json
     evidence: [
       { title: 'Bayline answer to the failed call', text: 'HTTP 400\n{ "error": "bad_request", "message": "Unexpected end of JSON input: expected 2214 bytes, got 1087" }' },
       { title: 'Request headers on the wire', text: 'POST /v2/shipments\nContent-Type: application/xml\nContent-Length: 2214\nHost: shipments-papi.example.com\nX-Correlation-Id: 7c1e0b4a\nBody: 1087 bytes of JSON' },
-      { title: 'The request in shipments.xml', text: '<http:request method="POST" config-ref="Bayline_API"\n    path="/v2/shipments">\n  <http:headers>#[attributes.headers]</http:headers>\n</http:request>' },
+      { title: 'The request in shipments-papi.xml', text: '<http:request method="POST" config-ref="Bayline_API"\n    path="/v2/shipments">\n  <http:headers>#[attributes.headers]</http:headers>\n</http:request>' },
     ],
     guide: {
       plain: {
@@ -2517,16 +2517,16 @@ output application/json
       tools: [
         { id: 'answer', title: 'Answer of the carrier to the failed call', relevant: true, text: 'HTTP 400 bad_request\nUnexpected end of JSON input\nexpected 2214 bytes, got 1087', says: 'The carrier expected 2214 bytes and received 1087. The length header and the body do not match.' },
         { id: 'wire', title: 'Headers of the request as sent', relevant: true, text: 'Content-Type: application/xml\nContent-Length: 2214\nHost: shipments-papi.example.com\nX-Correlation-Id: 7c1e0b4a\nBody: 1087 bytes of JSON', says: 'Old headers of the XML call travel with the new JSON body.' },
-        { id: 'xml', title: 'The file shipments.xml', relevant: true, text: '<http:request method="POST" path="/v2/shipments">\n  <http:headers>#[attributes.headers]\n  </http:headers>', says: 'The request copies every header of the incoming call, and that is the cause.' },
+        { id: 'xml', title: 'The file shipments-papi.xml', relevant: true, text: '<http:request method="POST" path="/v2/shipments">\n  <http:headers>#[attributes.headers]\n  </http:headers>', says: 'The request copies every header of the incoming call, and that is the cause.' },
         { id: 'status', title: 'Carrier status page', relevant: false, text: 'Shipment API: operational\nErrors on the carrier side: 0', says: 'The carrier works. It rejects a request that is wrong.' },
         { id: 'worker', title: 'Runtime Manager: the worker', relevant: false, text: 'Status: running\nCPU 21%, memory 48%\nRestarts today: 0', says: 'The app is healthy. A restart does not change the headers.' },
         { id: 'sender', title: 'The store system that sends the XML', relevant: false, text: 'Sent today: 92 shipments\nAnswers from our app: 500 for the failed ones\nXML check: valid', says: 'The XML that comes in is valid. The trouble starts after the transform.' },
       ],
       edit: {
         hints: [
-          'The headers of the incoming call belong to the XML body, not to the new JSON body. Do not copy them.',
+          'Open src/main/mule/shipments-papi.xml. Change this: the HTTP Request to Bayline in post-shipments-flow, Headers tab.',
           'Build the header map yourself: the JSON Content-Type and the correlation id. The connector sets the right length for you.',
-          'Wrap it in CDATA: <![CDATA[ #[ { \'Content-Type\': \'application/json\', \'X-Correlation-Id\': correlationId } ] ]]> (without the spaces inside the brackets).',
+          '1. After the line <http:headers> add <![CDATA[ 2. In <http:headers>, replace attributes.headers with { \'Content-Type\': \'application/json\', \'X-Correlation-Id\': correlationId } 3. After the line <http:headers><![CDATA[#[{ \'Content-Type\': \'application/json\', \'X-Correlation-Id\': correlationId }] add ]]>',
         ],
         template: `<http:request method="POST" config-ref="Bayline_API"
     path="/v2/shipments">
@@ -2555,7 +2555,7 @@ output application/json
       back: [['INFO', 'Store system: moved to chunked requests with Transfer-Encoding: chunked'], ['ERROR', 'post-shipments-flow: HTTP:BAD_REQUEST Transfer-Encoding and Content-Length are not allowed together, copied from the incoming call']],
     },
     permanent: {
-      file: 'src/main/mule/shipments.xml',
+      file: 'src/main/mule/shipments-papi.xml',
       where: 'Anypoint Studio: the HTTP Request to Bayline in post-shipments-flow, Headers tab',
       lang: 'xml',
       before: `<http:request method="POST" config-ref="Bayline_API"
@@ -2626,7 +2626,7 @@ output application/json
         { label: 'The old copy of all headers also carried X-Region from the store system, which Bayline reads to pick the depot, and the new header list leaves it out.', ok: true },
         { label: 'The Transform Message maps the store region wrongly.', ok: false },
       ],
-      fixWhere: 'src/main/mule/shipments.xml: the http:headers of the request to Bayline, with X-Region taken from the region in the shipment',
+      fixWhere: 'src/main/mule/bayline-headers.xml: the http:headers of the request to Bayline, with X-Region taken from the region in the shipment',
       fix: [
         { label: 'Go back to copying attributes.headers', ok: false, note: 'The depot is right again, but so is the old 400 with the wrong Content-Length, and every other header of the store system is sent to Bayline too.', log: [['ERROR', 'post-shipments-flow: HTTP:BAD_REQUEST Unexpected end of JSON input']] },
         { label: 'Set X-Region to the fixed value CENTRAL', ok: false, note: 'Every shipment goes to one depot, which is what the problem is now, for all stores.', log: [['WARN', 'Bayline: all shipments assigned to depot CENTRAL']] },
@@ -2639,7 +2639,7 @@ output application/json
     runbook: {
       quick: 'Remove Content-Length from the copied headers so the connector sets it again. Chunked senders still break it.',
       permanent: 'Build the headers of each outgoing call on purpose. Pass on only the ones the partner needs, such as the correlation id, and never copy attributes.headers after the body has been changed.',
-      where: ['src/main/mule/shipments.xml: http:headers on the request to Bayline'],
+      where: ['src/main/mule/shipments-papi.xml: http:headers on the request to Bayline'],
       prevent: ['Review rule: no http:headers set to #[attributes.headers] on a call that follows a Transform Message', 'Log the request headers of a failed call at DEBUG in the test environment']
     },
   },
@@ -2651,7 +2651,7 @@ output application/json
     error: 'MULE:COMPOSITE_ROUTING: Exception(s) were found for route(s): 1: HTTP:TIMEOUT: HTTP GET on resource \'https://api.bayline.example.com/v2/rates\' failed: Timeout exceeded',
     symptom: 'The checkout shows no shipping options at all whenever one of the three carriers is slow, though the other two answered in 300 ms.',
     story:
-      'shipments-papi shows Brightmart checkout the rates of three carriers at once with a Scatter-Gather: Bayline Carriers and two others. This afternoon the Bayline rate API takes more than 10 seconds. A Scatter-Gather fails when any route fails, so the good answers of the other two carriers are thrown away and the customer sees an error instead of two prices.',
+      'shipments-papi shows Brightmart checkout the rates of three carriers at once: Bayline Carriers and two others. Yesterday afternoon the Bayline rate API was slow, and customers saw an error instead of any price.',
     app: 'shipments-papi',
     flow: {
       name: 'get-rates-flow',
@@ -2688,7 +2688,7 @@ output application/json
     evidence: [
       { title: 'Anypoint Monitoring: shipments-papi, GET /api/rates', text: 'Requests last hour: 540\nFailed: 148, all MULE:COMPOSITE_ROUTING with route 1\nRoutes 0 and 2: p95 410 ms, 0 errors' },
       { title: 'Bayline API status page', text: 'Rate service degraded since 14:05\n/v2/rates p50 11.2 s, p95 28.0 s' },
-      { title: 'The routes in rates.xml', text: '<scatter-gather>\n  <route><http:request config-ref="Bayline_API" path="/v2/rates"/></route>\n  <route><http:request config-ref="CarrierB_API" path="/rates"/></route>\n  <route><http:request config-ref="CarrierC_API" path="/rates"/></route>\n</scatter-gather>' },
+      { title: 'The routes in shipments-papi.xml', text: '<scatter-gather>\n  <route><http:request config-ref="Bayline_API" path="/v2/rates"/></route>\n  <route><http:request config-ref="CarrierB_API" path="/rates"/></route>\n  <route><http:request config-ref="CarrierC_API" path="/rates"/></route>\n</scatter-gather>' },
     ],
     guide: {
       plain: {
@@ -2706,16 +2706,16 @@ output application/json
       tools: [
         { id: 'monitor', title: 'Anypoint Monitoring: the rates endpoint', relevant: true, text: 'Requests last hour: 540\nFailed: 148, all MULE:COMPOSITE_ROUTING, route 1\nRoutes 0 and 2: 410 ms at p95, 0 errors', says: 'Only one route fails. The other two answer fast, and still the whole request fails.' },
         { id: 'status', title: 'Status page of the slow carrier', relevant: true, text: 'Rate service: degraded since 14:05\nTypical answer: 11 s\nSlowest: 28 s', says: 'The slow carrier takes longer than the 10 second wait, so its route fails.' },
-        { id: 'xml', title: 'The flow file rates.xml', relevant: true, text: '<scatter-gather>\n  <route><http:request ... "/v2/rates"/></route>\n  <route><http:request ... "/rates"/></route>\n  <route><http:request ... "/rates"/></route>', says: 'The routes have no Try and no own wait, so one error stops the whole gather.' },
+        { id: 'xml', title: 'The flow file shipments-papi.xml', relevant: true, text: '<scatter-gather>\n  <route><http:request ... "/v2/rates"/></route>\n  <route><http:request ... "/rates"/></route>\n  <route><http:request ... "/rates"/></route>', says: 'The routes have no Try and no own wait, so one error stops the whole gather.' },
         { id: 'others', title: 'Dashboards of the two other carriers', relevant: false, text: 'Carrier B: operational, answers in about 300 ms\nCarrier C: operational, answers in about 340 ms', says: 'The other carriers are fine. Their prices are lost only because of the failed route.' },
         { id: 'worker', title: 'Runtime Manager: the worker', relevant: false, text: 'Status: running\nCPU 28%, memory 51%\nRestarts today: 0', says: 'The app is healthy. More workers would only send more calls to the slow carrier.' },
         { id: 'checkout', title: 'The checkout web page', relevant: false, text: 'Page load: 1.2 s\nErrors in the browser: 0\nShipping options: empty when the API answers 500', says: 'The page shows what the API gives. It is empty because the API fails.' },
       ],
       edit: {
         hints: [
-          'Each route must be able to fail on its own. Put a Try around each request with a short responseTimeout, and return an empty list when it fails.',
+          'Open src/main/mule/shipments-papi.xml. Change this: each route of the Scatter-Gather in get-rates-flow, and the Transform Message after it.',
           'In each route: a Try, the request with responseTimeout="${rates.responseTimeout}", and an error handler with On Error Continue for HTTP:TIMEOUT and HTTP:CONNECTIVITY that sets the payload to an empty list. Write the property in the comment line.',
-          'Comment: <!-- config.yaml: rates.responseTimeout: "3000" -->. Set payload value: #[[]] (an empty list).',
+          '1. Replace <http:request config-ref="Bayline_API" path="/v2/rates"/> with <try> <http:request config-ref="Bayline_API" path="/v2/rates" responseTimeout="${rates.responseTimeout}"/> <error-handler> <on-error-continue type="HTTP:TIMEOUT, HTTP:CONNECTIVITY"> <set-payload value="#[[]]"/> </on-error-continue> </error-handler> </try> 2. Replace <http:request config-ref="CarrierB_API" path="/rates"/> with <try> <http:request config-ref="CarrierB_API" path="/rates" responseTimeout="${rates.responseTimeout}"/> <error-handler> <on-error-continue type="HTTP:TIMEOUT, HTTP:CONNECTIVITY"> <set-payload value="#[[]]"/> </on-error-continue> </error-handler> </try> 3. Replace <http:request config-ref="CarrierC_API" path="/rates"/> with <try> <http:request config-ref="CarrierC_API" path="/rates" responseTimeout="${rates.responseTimeout}"/> <error-handler> <on-error-continue type="HTTP:TIMEOUT, HTTP:CONNECTIVITY"> <set-payload value="#[[]]"/> </on-error-continue> </error-handler> </try>',
         ],
         template: `[[note|]]
 <scatter-gather>
@@ -2752,7 +2752,7 @@ output application/json
       back: [['INFO', 'Ops: rates.flat.enabled reset to false after the incident review'], ['ERROR', 'get-rates-flow: MULE:COMPOSITE_ROUTING route 1 HTTP:TIMEOUT, the Scatter-Gather still fails with one slow route']],
     },
     permanent: {
-      file: 'src/main/mule/rates.xml',
+      file: 'src/main/mule/shipments-papi.xml',
       where: 'Anypoint Studio: each route of the Scatter-Gather in get-rates-flow, and the Transform Message after it',
       lang: 'xml',
       before: `<scatter-gather>
@@ -2863,7 +2863,7 @@ output application/json
         { label: 'The Scatter-Gather drops the route of one of the other carriers.', ok: false },
         { label: 'The 3 second timeout cuts off carriers B and C as well.', ok: false },
       ],
-      fixWhere: 'src/main/mule/rates.xml: the On Error Continue of each route in get-rates-flow, plus an alert on the count in Anypoint Monitoring',
+      fixWhere: 'src/main/mule/route-failures.xml: the On Error Continue of each route in get-rates-flow, plus an alert on the count in Anypoint Monitoring',
       fix: [
         { label: 'Raise rates.responseTimeout to 12 seconds', ok: false, note: 'The customer waits 12 seconds at checkout for a carrier that is slow, and nobody is told when it fails then either.', log: [['WARN', 'get-rates-flow: checkout C-{n} priced after 12004 ms']] },
         { label: 'Log each failed route at WARN, count it, and alert when 2 or more routes in 10 fail for 5 minutes', ok: true, note: 'The checkout still shows prices, and the team hears of a degraded carrier within minutes, with the carrier name and the error type in the line.', log: [['WARN', 'get-rates-flow: route Bayline_API empty, HTTP:TIMEOUT, 41 of 100 in 5 minutes, alert sent']] },
@@ -2876,7 +2876,7 @@ output application/json
     runbook: {
       quick: 'Show a flat shipping rate in the checkout by property while the carrier is degraded, then switch it off.',
       permanent: 'Treat each route of a Scatter-Gather as optional when the answers are alternatives. Put a Try with On Error Continue and a short responseTimeout in every route, and choose from the answers that came back.',
-      where: ['src/main/mule/rates.xml: the routes of the Scatter-Gather in get-rates-flow', 'src/main/resources/config.yaml: rates.responseTimeout'],
+      where: ['src/main/mule/shipments-papi.xml: the routes of the Scatter-Gather in get-rates-flow', 'src/main/resources/config.yaml: rates.responseTimeout'],
       prevent: ['Decide for each Scatter-Gather whether every route is required or only one of them is needed', 'Alert on the share of quotes priced from fewer than all carriers']
     },
   },

@@ -34,7 +34,7 @@ const O365 = `<email:imap-config name="Orders_IMAP">
 </email:smtp-config>`
 
 const DELIVERY_SEND = `<email:send config-ref="Mail_SMTP"
-      fromAddress="deliveries@brightmart.example.com"
+      fromAddress="deliveries@brightmart.example"
       subject="#['Your delivery on ' ++ payload.deliveryDate]">
     <email:to-addresses>
       <email:to-address value="#[payload.email]"/>
@@ -54,10 +54,10 @@ output application/csv
 ---
 payload</ee:set-payload>
 </ee:transform>
-<email:send config-ref="Mail_SMTP" fromAddress="reports@brightmart.example.com"
+<email:send config-ref="Mail_SMTP" fromAddress="reports@brightmart.example"
     subject="#['Sales report ' ++ vars.month]">
   <email:to-addresses>
-    <email:to-address value="store-managers@brightmart.example.com"/>
+    <email:to-address value="store-managers@brightmart.example"/>
   </email:to-addresses>
   <email:body contentType="text/plain">
     <email:content>The sales report of the month is attached.</email:content>
@@ -66,10 +66,10 @@ payload</ee:set-payload>
 </email:send>`
 
 const ALERT_MAIL = `<email:send config-ref="Alert_SMTP"
-                fromAddress="alerts@brightmart.example.com"
+                fromAddress="alerts@brightmart.example"
                 subject="#['Price row failed: ' ++ payload.sku]">
               <email:to-addresses>
-                <email:to-address value="integration-support@brightmart.example.com"/>
+                <email:to-address value="integration-support@brightmart.example"/>
               </email:to-addresses>
               <email:body contentType="text/plain">
                 <email:content>#[error.description]</email:content>
@@ -90,7 +90,7 @@ export default [
     error: 'No error: the listener reads 4,312 old mails as new',
     symptom: 'After a redeploy the claims team sees each claim two or three times. The flow log shows no error.',
     story:
-      'Bayline Carriers gets damage claims by mail at claims@bayline.example.com. claims-mail-intake reads INBOX every 60 seconds and creates a row in CLAIMS for each mail. The claims team also works in that mailbox in Outlook, so the listener reads seen mails too and relies on the watermark. Last night the app was redeployed to a new worker with a new property. On start it read all 4,312 mails in INBOX again.',
+      'Bayline Carriers sends Brightmart damage claims by mail to claims@brightmart.example. claims-mail-intake reads INBOX every 60 seconds and creates a row in CLAIMS for each mail. The claims team also works in that mailbox in Outlook. At 01:12 the app was redeployed to a new worker with a new property. Since then old claims are created again.',
     app: 'claims-mail-intake',
     flow: {
       name: 'claims-mailFlow',
@@ -130,7 +130,7 @@ export default [
     evidence: [
       { title: 'Runtime Manager: claims-mail-intake', text: 'Deployed 1.4.2 at 01:12 to a new worker\nObject store v2 (persistent): watermark key not found, starting from the oldest mail' },
       { title: 'SELECT message_id, COUNT(*) FROM CLAIMS GROUP BY message_id HAVING COUNT(*) > 1', text: 'MESSAGE_ID                         COUNT(*)\n<a81f2@mail.example.com>                  3\n<c09e1@mail.example.com>                  2\n... 2140 rows' },
-      { title: 'The listener in claims-mail.xml', text: IMAP_LISTENER },
+      { title: 'The listener in claims-mail-intake.xml', text: IMAP_LISTENER },
     ],
     guide: {
       plain: {
@@ -148,16 +148,16 @@ export default [
       tools: [
         { id: 'rm', title: 'Runtime Manager: claims-mail-intake', relevant: true, text: 'Version 1.4.2 deployed at 01:12 to a new worker\nObject store v2: key watermark not found\nListener starts from the oldest mail', says: 'The note about how far the listener had read is gone after the redeploy, so it started from the first mail.' },
         { id: 'claims', title: 'Database: claims with the same message_id', relevant: true, text: 'CLAIMS grouped by message_id, more than one row\n<a81f2@mail.example.com>   3 rows\n<c09e1@mail.example.com>   2 rows\n2140 duplicate rows in all', says: 'The same mail made several claims. The duplicates are the damage, not the cause.' },
-        { id: 'xml', title: 'The listener in claims-mail.xml', relevant: true, text: 'email:listener-imap folder="INBOX"\n  watermarkEnabled="true"  seen="INCLUDE"\nAfter the insert: no move, no check of the Message-ID', says: 'A handled mail stays in INBOX and read mails are included, so only the watermark says what is done.' },
+        { id: 'xml', title: 'The listener in claims-mail-intake.xml', relevant: true, text: 'email:listener-imap folder="INBOX"\n  watermarkEnabled="true"  seen="INCLUDE"\nAfter the insert: no move, no check of the Message-ID', says: 'A handled mail stays in INBOX and read mails are included, so only the watermark says what is done.' },
         { id: 'server', title: 'Mail server status', relevant: false, text: 'IMAP service: up\nLogin of the service account: ok\nMailbox size: 4,312 mails, 2.1 GB, inside the quota', says: 'The server and the login are fine. The app reads the mailbox well, it only reads too much of it.' },
         { id: 'db', title: 'Claims database health', relevant: false, text: 'Connections in use: 6 of 40\nAverage insert time: 8 ms\nErrors in the last hour: 0', says: 'The database is healthy. It stored every claim the app gave it.' },
         { id: 'cpu', title: 'Worker CPU and memory', relevant: false, text: 'CPU 22%\nHeap 41%\nRestarts since 01:12: 0', says: 'The worker runs fine. This is not a resource problem.' },
       ],
       edit: {
         hints: [
-          'The mail only counts as done through a note that was lost. Where could the mailbox itself show that a mail is done?',
+          'Open src/main/mule/claims-mail-intake.xml. Change this: the IMAP listener of claims-mailFlow and the end of the flow.',
           'Two changes: move the handled mail to a Processed folder after the insert, and check the Message-ID before the insert. The watermark is no longer what you trust.',
-          'Watermark false. Keep the id of the mail in a variable emailId, use an idempotent-message-validator on the Message-ID header, keep the transform and the insert, then move the mail to Processed.',
+          '1. In <email:listener-imap>, replace true with false 2. After the line </email:listener-imap> add <set-variable variableName="emailId" value="#[attributes.id]"/> 3. After the line <set-variable variableName="emailId" value="#[attributes.id]"/> add <idempotent-message-validator idExpression="#[attributes.headers.\'Message-ID\']" objectStore="processed-claim-mails"/> 4. After the line <idempotent-message-validator idExpression="#[attributes.headers.\'Message-ID\']" objectStore="processed-claim-mails"/> add <ee:transform doc:name="mail to claim"/> <db:insert config-ref="Claims_DB">...</db:insert> 5. After the line <ee:transform doc:name="mail to claim"/> <db:insert config-ref="Claims_DB">...</db:insert> add <!-- the mail is done: take it out of INBOX --> <email:move-to-folder config-ref="Claims_IMAP" emailId="#[vars.emailId]" sourceFolder="INBOX" targetFolder="Processed"/>',
         ],
         template: `<email:listener-imap config-ref="Claims_IMAP" folder="INBOX"
     deleteAfterRetrieve="false" watermarkEnabled="[[wm|true]]">
@@ -201,7 +201,7 @@ export default [
       back: [['INFO', 'claims-mail-intake 1.4.3 deployed to a new worker, watermark empty'], ['WARN', 'claims-mailFlow: the 2 days of mail in INBOX are read again and create duplicate claims']],
     },
     permanent: {
-      file: 'src/main/mule/claims-mail.xml',
+      file: 'src/main/mule/claims-mail-intake.xml',
       where: 'Anypoint Studio: the IMAP listener of claims-mailFlow and the end of the flow',
       lang: 'xml',
       before: IMAP_LISTENER,
@@ -275,7 +275,7 @@ export default [
         { label: 'The validator raises an error for a mail it already knows. The flow ends in On Error Propagate before the move step, so the mail stays in INBOX and is read again at every poll.', ok: true },
         { label: 'The matcher reads each mail twice per poll, so the second read is rejected.', ok: false },
       ],
-      fixWhere: 'Anypoint Studio: an error handler for the idempotent-message-validator in claims-mailFlow',
+      fixWhere: 'src/main/mule/claim-duplicates.xml: an error handler for the idempotent-message-validator in claims-mailFlow',
       fix: [
         { label: 'Set the entryTtl of the processed-claim-mails store to 1 day', ok: false, note: 'The key is forgotten after a day, so the mail passes the validator again and a second claim is created for the same mail.', log: [['INFO', 'processed-claim-mails: entryTtl 1 day, app redeployed'], ['WARN', 'claims-mailFlow: mail <{id}@mail.example.com> passed the validator again, claim CL-{n} created twice']] },
         { label: 'Catch VALIDATION:DUPLICATE_MESSAGE with On Error Continue, log it and move the mail to a Duplicates folder', ok: true, note: 'A mail that is already known is a normal case, not a failure. The handler moves it out of INBOX, so INBOX holds only mail that still needs work, and no second claim is created.', log: [['INFO', 'claims-mailFlow: mail <{id}@mail.example.com> already processed, moved to Duplicates']] },
@@ -289,7 +289,7 @@ export default [
     runbook: {
       quick: 'Stop the app, archive the old mails out of INBOX, remove the duplicate claims by Message-ID, then start it.',
       permanent: 'Make the mailbox show the state: move each mail to a Processed folder after the claim is saved, and guard the insert with an idempotent validator on the Message-ID header backed by a persistent object store.',
-      where: ['src/main/mule/claims-mail.xml: the email:listener-imap and the end of claims-mailFlow', 'The mailbox: a Processed folder the service account can write to'],
+      where: ['src/main/mule/claims-mail-intake.xml: the email:listener-imap and the end of claims-mailFlow', 'The mailbox: a Processed folder the service account can write to'],
       prevent: ['A unique key on CLAIMS.message_id', 'Alert when one poll reads far more mails than the usual 10 to 20'],
     },
   },
@@ -301,7 +301,7 @@ export default [
     error: 'EMAIL:CONNECTIVITY: A1 NO AUTHENTICATE failed',
     symptom: 'At midnight the mail team turned off password logins for IMAP and SMTP. No order mail has been read since.',
     story:
-      'Brightmart takes purchase orders by mail at orders@brightmart.example.com. orders-mail-intake reads the mailbox over IMAP with a user and password, books each order and sends a confirmation over SMTP. At 00:00 the mail team turned off basic authentication for IMAP, POP3 and SMTP on the whole tenant. Since then every login fails and orders wait in the mailbox.',
+      'Brightmart takes purchase orders by mail at orders@brightmart.example. orders-mail-intake reads the mailbox over IMAP, books each order and sends a confirmation over SMTP. Since midnight every login fails and orders wait in the mailbox.',
     app: 'orders-mail-intake',
     flow: {
       name: 'orders-mailFlow',
@@ -335,7 +335,7 @@ export default [
     evidence: [
       { title: 'Mail team change record', text: '00:00 Basic authentication turned off for IMAP, POP3 and SMTP AUTH, all mailboxes\nService accounts must use OAuth 2.0 (client credentials)' },
       { title: 'Mail server sign in log for svc-orders-mail', text: '00:00:31 IMAP  basic auth  Failure: protocol not allowed for basic auth\n00:01:01 IMAP  basic auth  Failure: protocol not allowed for basic auth' },
-      { title: 'The connections in global.xml', text: O365 },
+      { title: 'The connections in orders-mail-intake.xml', text: O365 },
     ],
     guide: {
       plain: {
@@ -353,16 +353,16 @@ export default [
       tools: [
         { id: 'change', title: 'Mail team change record', relevant: true, text: '00:00 Basic authentication off for IMAP, POP3 and SMTP AUTH\nScope: all mailboxes of the tenant\nService accounts must use OAuth 2.0', says: 'The server stopped accepting passwords for the whole tenant at midnight. Nothing is wrong with this one mailbox.' },
         { id: 'signin', title: 'Sign in log of svc-orders-mail', relevant: true, text: '00:00:31  IMAP  basic auth  Failure\n00:01:01  IMAP  basic auth  Failure\nReason: protocol not allowed for basic auth', says: 'The server refuses the method of the login, not the password itself.' },
-        { id: 'xml', title: 'The connections in global.xml', relevant: true, text: 'Orders_IMAP: email:imaps-connection, user and password\nOrders_SMTP: email:smtp-connection, user and password\nNo OAuth setting anywhere', says: 'Both connections send a password. That is the method the server now refuses.' },
+        { id: 'xml', title: 'The connections in orders-mail-intake.xml', relevant: true, text: 'Orders_IMAP: email:imaps-connection, user and password\nOrders_SMTP: email:smtp-connection, user and password\nNo OAuth setting anywhere', says: 'Both connections send a password. That is the method the server now refuses.' },
         { id: 'secure', title: 'Secure property mail.password', relevant: false, text: 'mail.password   set, changed 3 weeks ago\nThe app reads the property without an error', says: 'The password is in place and was right before midnight. A new password would not help.' },
         { id: 'net', title: 'Network check from the worker to the mail host', relevant: false, text: 'IMAP port 993: open\nSMTP port 587: open\nRound trip: 14 ms', says: 'The mail host can be reached. It answers, and the answer to the login is no.' },
-        { id: 'box', title: 'Mailbox orders@brightmart.example.com in the admin console', relevant: false, text: 'Status: active\nOrder mails waiting: 38\nQuota used: 12%', says: 'The mailbox is fine and holds the 38 waiting orders.' },
+        { id: 'box', title: 'Mailbox orders@brightmart.example in the admin console', relevant: false, text: 'Status: active\nOrder mails waiting: 38\nQuota used: 12%', says: 'The mailbox is fine and holds the 38 waiting orders.' },
       ],
       edit: {
         hints: [
-          'The server says the method is not allowed, so the password is not the problem. Which login method does the Email connector know?',
+          'Open src/main/mule/orders-mail-intake.xml. Change this: the Orders_IMAP and Orders_SMTP connector configurations, and config.yaml.',
           'The Email connector knows only a user and a password. The Outlook 365 connector can log in with OAuth 2.0 client credentials: a client id and a secret, and a token that renews by itself.',
-          'Open with outlook365:outlook365-config name="Orders_Mail". Inside: oauth-client-credentials-connection with clientId, clientSecret, tokenUrl and scopes as properties. Close the config, and put the token URL and scope in config-prod.yaml.',
+          '1. Replace <email:imap-config name="Orders_IMAP"> with <!-- pom.xml: com.mulesoft.connectors:mule4-outlook365-connector, classifier mule-plugin. Orders_Mail replaces Orders_IMAP and Orders_SMTP. --> <outlook365:outlook365-config name="Orders_Mail"> 2. Replace <email:imaps-connection host="${mail.imap.host}" port="993" user="${mail.user}" password="${secure::mail.password}"/> with <outlook365:oauth-client-credentials-connection> <outlook365:oauth-client-credentials clientId="${mail.oauth.clientId}" clientSecret="${secure::mail.oauth.clientSecret}" tokenUrl="${mail.oauth.tokenUrl}" scopes="${mail.oauth.scope}"/> </outlook365:oauth-client-credentials-connection> 3. Replace </email:imap-config> with </outlook365:outlook365-config>',
         ],
         template: `[[open|<email:imap-config name="Orders_IMAP">]]
   [[conn|<email:imaps-connection host="\${mail.imap.host}" port="993" user="\${mail.user}" password="\${secure::mail.password}"/>]]
@@ -373,7 +373,7 @@ export default [
           open: `<!-- pom.xml: com.mulesoft.connectors:mule4-outlook365-connector, classifier mule-plugin. Orders_Mail replaces Orders_IMAP and Orders_SMTP. --> <outlook365:outlook365-config name="Orders_Mail">`,
           conn: `<outlook365:oauth-client-credentials-connection> <outlook365:oauth-client-credentials clientId="\${mail.oauth.clientId}" clientSecret="\${secure::mail.oauth.clientSecret}" tokenUrl="\${mail.oauth.tokenUrl}" scopes="\${mail.oauth.scope}"/> </outlook365:oauth-client-credentials-connection>`,
           close: `</outlook365:outlook365-config>`,
-          smtp: `<!-- config-prod.yaml mail.oauth.tokenUrl: "https://login.microsoftonline.com/TENANT_ID/oauth2/v2.0/token" mail.oauth.scope: "https://graph.microsoft.com/.default" -->`,
+          smtp: `<!-- config.yaml mail.oauth.tokenUrl: "https://login.microsoftonline.com/TENANT_ID/oauth2/v2.0/token" mail.oauth.scope: "https://graph.microsoft.com/.default" -->`,
         },
         fields: {
           open: { accept: all(/<outlook365:outlook365-config\s+name\s*=\s*["'][^"']+["']\s*>/, no(/email:imap-config/)), note: 'The config still uses the Email connector, which logs in only with a user and a password. Use the Outlook 365 connector.' },
@@ -398,8 +398,8 @@ export default [
       back: [['INFO', 'Mail team: basic auth exception for svc-orders-mail ended'], ['ERROR', 'Orders_IMAP: EMAIL:CONNECTIVITY A1 NO AUTHENTICATE failed']],
     },
     permanent: {
-      file: 'src/main/mule/global.xml',
-      where: 'Anypoint Studio: the Orders_IMAP and Orders_SMTP connector configurations, and config-prod.yaml',
+      file: 'src/main/mule/orders-mail-intake.xml',
+      where: 'Anypoint Studio: the Orders_IMAP and Orders_SMTP connector configurations, and config.yaml',
       lang: 'xml',
       before: O365,
       options: [
@@ -418,7 +418,7 @@ export default [
         scopes="\${mail.oauth.scope}"/>
   </outlook365:oauth-client-credentials-connection>
 </outlook365:outlook365-config>
-<!-- config-prod.yaml
+<!-- config.yaml
 mail.oauth.tokenUrl: "https://login.microsoftonline.com/TENANT_ID/oauth2/v2.0/token"
 mail.oauth.scope: "https://graph.microsoft.com/.default" -->`,
         },
@@ -480,7 +480,7 @@ mail.oauth.scope: "https://graph.microsoft.com/.default" -->`,
         { label: 'The app registration lacks the Mail.Send permission, so Graph refuses the send.', ok: false },
         { label: 'The mail team turned basic authentication off again for the mailbox.', ok: false },
       ],
-      fixWhere: 'Anypoint Studio: the maxConcurrency of orders-mailFlow and an until-successful around the Send message operation',
+      fixWhere: 'src/main/mule/order-confirm-send.xml: the maxConcurrency of orders-mailFlow and an until-successful around the Send message operation',
       fix: [
         { label: 'Raise the worker to 1 vCore', ok: false, note: 'The limit is on the Graph side, per app and mailbox. A bigger worker sends more calls at once and is throttled more.', log: [['INFO', 'Worker size changed, app restarted'], ['WARN', 'Orders_Mail: Graph answered 429 ApplicationThrottled, Retry-After 30 s']] },
         { label: 'Poll the mailbox every 1 second to empty it sooner', ok: false, note: 'More polls are more requests against the same limit, so the 429 answers come more often.', log: [['INFO', 'Poll frequency set to 1000, app redeployed'], ['WARN', 'Orders_Mail: Graph answered 429 ApplicationThrottled, Retry-After 30 s']] },
@@ -494,7 +494,7 @@ mail.oauth.scope: "https://graph.microsoft.com/.default" -->`,
     runbook: {
       quick: 'Ask the mail team for a short exception for the service account while the OAuth registration is done.',
       permanent: 'The Email connector supports only a user and a password. Register the app in the identity provider with the Graph mail read and send permissions for this mailbox only, and move the read and the send to the Outlook 365 connector with its OAuth client credentials connection, with the client id, secret, token URL and scope in properties.',
-      where: ['src/main/mule/global.xml: Orders_IMAP and Orders_SMTP, replaced by Orders_Mail', 'pom.xml: the mule4-outlook365-connector dependency', 'src/main/resources/config-prod.yaml and secure properties: mail.oauth.*', 'The identity provider: the app registration and the mailbox access policy'],
+      where: ['src/main/mule/orders-mail-intake.xml: Orders_IMAP and Orders_SMTP, replaced by Orders_Mail', 'pom.xml: the mule4-outlook365-connector dependency', 'src/main/resources/config.yaml and secure properties: mail.oauth.*', 'The identity provider: the app registration and the mailbox access policy'],
       prevent: ['Keep a list of every Mule app that logs in to mail, and follow the mail team change calendar', 'Alert on repeated EMAIL:CONNECTIVITY errors, not only on failed messages'],
     },
   },
@@ -506,7 +506,7 @@ mail.oauth.scope: "https://graph.microsoft.com/.default" -->`,
     error: 'EMAIL:SEND: 451 4.7.0 Rate limit exceeded: 30 messages a minute for this sender',
     symptom: 'The 06:00 run sends 2,400 delivery mails at once. After the first 30, the mail server refuses the rest.',
     story:
-      'Brightmart mails every customer the day and time slot of their delivery. At 06:00 delivery-mail-sender reads 2,400 deliveries for the day and sends one mail each in a Parallel For Each. The company mail server allows 30 mails a minute from deliveries@brightmart.example.com. Tonight 2,340 mails were refused, and On Error Continue only logged them, so customers called the help desk.',
+      'Brightmart mails every customer the day and time slot of their delivery. At 06:00 delivery-mail-sender reads 2,400 deliveries for the day and sends one mail each. Yesterday 2,340 mails were not delivered and customers called the help desk.',
     app: 'delivery-mail-sender',
     flow: {
       name: 'delivery-mailFlow',
@@ -543,9 +543,9 @@ mail.oauth.scope: "https://graph.microsoft.com/.default" -->`,
       fixed: [['INFO', 'delivery-mailFlow: delivery D-{n} mailed through the relay']],
     },
     evidence: [
-      { title: 'Mail server policy for deliveries@brightmart.example.com', text: 'Sending limit: 30 messages a minute, 10,000 a day\nOver the limit: 451 4.7.0, the client should try again later' },
-      { title: 'Mail team: bulk relay', text: 'relay.mail.example.com, port 587, STARTTLS\nFor application mail, 600 messages a minute per app account\nDKIM signed for brightmart.example.com' },
-      { title: 'The send in delivery-mail.xml', text: `<parallel-foreach collection="#[payload]">\n  ${DELIVERY_SEND}\n</parallel-foreach>` },
+      { title: 'Mail server policy for deliveries@brightmart.example', text: 'Sending limit: 30 messages a minute, 10,000 a day\nOver the limit: 451 4.7.0, the client should try again later' },
+      { title: 'Mail team: bulk relay', text: 'relay.mail.example.com, port 587, STARTTLS\nFor application mail, 600 messages a minute per app account\nDKIM signed for brightmart.example' },
+      { title: 'The send in delivery-mail-sender.xml', text: `<parallel-foreach collection="#[payload]">\n  ${DELIVERY_SEND}\n</parallel-foreach>` },
     ],
     guide: {
       plain: {
@@ -561,18 +561,18 @@ mail.oauth.scope: "https://graph.microsoft.com/.default" -->`,
         ['until-successful', 'A scope that tries its steps again when they fail, after a wait you choose.'],
       ],
       tools: [
-        { id: 'policy', title: 'Mail server policy for deliveries@brightmart.example.com', relevant: true, text: 'Sending limit: 30 messages a minute, 10,000 a day\nOver the limit: 451 4.7.0\nThe client should try again later', says: 'The sender is capped at 30 a minute. The flow sent 2,400 in a burst.' },
-        { id: 'relay', title: 'Mail team page: bulk relay', relevant: true, text: 'relay.mail.example.com, port 587, STARTTLS\nApplication mail: 600 messages a minute per app account\nDKIM signed for brightmart.example.com', says: 'A relay exists for this kind of mail, and it takes 600 a minute, far above the need.' },
-        { id: 'xml', title: 'The send in delivery-mail.xml', relevant: true, text: 'parallel-foreach: no maxConcurrency\nemail:send through Mail_SMTP, the normal mail server\nHandler: On Error Continue, writes the error to the log', says: 'All sends start at once on the limited server, and a refused mail is only logged, never tried again.' },
+        { id: 'policy', title: 'Mail server policy for deliveries@brightmart.example', relevant: true, text: 'Sending limit: 30 messages a minute, 10,000 a day\nOver the limit: 451 4.7.0\nThe client should try again later', says: 'The sender is capped at 30 a minute. The flow sent 2,400 in a burst.' },
+        { id: 'relay', title: 'Mail team page: bulk relay', relevant: true, text: 'relay.mail.example.com, port 587, STARTTLS\nApplication mail: 600 messages a minute per app account\nDKIM signed for brightmart.example', says: 'A relay exists for this kind of mail, and it takes 600 a minute, far above the need.' },
+        { id: 'xml', title: 'The send in delivery-mail-sender.xml', relevant: true, text: 'parallel-foreach: no maxConcurrency\nemail:send through Mail_SMTP, the normal mail server\nHandler: On Error Continue, writes the error to the log', says: 'All sends start at once on the limited server, and a refused mail is only logged, never tried again.' },
         { id: 'db', title: 'Database: DELIVERY_PLAN select', relevant: false, text: 'Rows for today: 2,400\nSelect time: 1.2 s\nErrors: 0', says: 'The plan is read fine. The problem comes after the select.' },
         { id: 'worker', title: 'Runtime Manager: worker health', relevant: false, text: 'CPU 31%\nHeap 52%\nRestarts: 0', says: 'The worker is healthy and not short of resources.' },
         { id: 'login', title: 'Mail server: login of the sender account', relevant: false, text: 'Login accepted, TLS 1.2\nFirst 30 mails accepted\nThen: 451 4.7.0 Rate limit exceeded', says: 'The login works. The server only refuses the mails after the 30th.' },
       ],
       edit: {
         hints: [
-          'The limit is per minute for this sender. Is there a mail server made for application mail, and how many mails should the flow send at once?',
+          'Open src/main/mule/delivery-mail-sender.xml. Change this: the Mail_SMTP configuration and the Parallel For Each of delivery-mailFlow, with config.yaml.',
           'Use the relay: host and user come from properties for the relay. Set maxConcurrency on the Parallel For Each, and put the send in until-successful that waits a minute.',
-          'Host ${smtp.relay.host}, user and password for the relay, maxConcurrency="4", until-successful maxRetries="3" millisBetweenRetries="60000".',
+          '1. In <email:smtp-connection>, replace ${smtp.host} with ${smtp.relay.host} 2. In <email:smtp-connection>, replace user="${smtp.user}" password="${secure::smtp.password}" with user="${smtp.relay.user}" password="${secure::smtp.relay.password}" 3. In <parallel-foreach>, replace > with maxConcurrency="4"> 4. After the line <parallel-foreach collection="#[payload]" maxConcurrency="4"> add <until-successful maxRetries="3" millisBetweenRetries="60000"> 5. After the line </email:send> add </until-successful>',
         ],
         template: `[[props|]]
 <email:smtp-config name="Mail_SMTP">
@@ -590,7 +590,7 @@ mail.oauth.scope: "https://graph.microsoft.com/.default" -->`,
   [[retryEnd|]]
 </parallel-foreach>`,
         pass: {
-          props: `<!-- config-prod.yaml smtp.relay.host: "relay.mail.example.com" smtp.relay.user: "svc-delivery-mail" -->`,
+          props: `<!-- config.yaml smtp.relay.host: "relay.mail.example.com" smtp.relay.user: "svc-delivery-mail" -->`,
           host: `\${smtp.relay.host}`,
           creds: `user="\${smtp.relay.user}" password="\${secure::smtp.relay.password}"`,
           conc: ` maxConcurrency="4">`,
@@ -614,7 +614,7 @@ mail.oauth.scope: "https://graph.microsoft.com/.default" -->`,
     },
     quick: {
       options: [
-        { label: 'Ask the mail team to raise the limit of the sender for today, then rerun only the 2,340 refused deliveries', ok: true, note: 'The missing mails go out and nobody gets a second one. The raise is for today only, and tomorrow at 06:00 the flow sends 2,400 at once again.', log: [['INFO', 'Mail team: deliveries@brightmart.example.com limit 300 a minute until 23:59'], ['INFO', 'delivery-mailFlow: rerun for 2340 refused deliveries started']] },
+        { label: 'Ask the mail team to raise the limit of the sender for today, then rerun only the 2,340 refused deliveries', ok: true, note: 'The missing mails go out and nobody gets a second one. The raise is for today only, and tomorrow at 06:00 the flow sends 2,400 at once again.', log: [['INFO', 'Mail team: deliveries@brightmart.example limit 300 a minute until 23:59'], ['INFO', 'delivery-mailFlow: rerun for 2340 refused deliveries started']] },
         { label: 'Rerun the whole 06:00 flow now', ok: false, note: 'The 60 customers who got a mail get a second one, and the run hits the same limit after 30 mails.', log: [['INFO', 'delivery-mailFlow: 2400 deliveries for today, sending'], ['ERROR', 'delivery-mailFlow: EMAIL:SEND 451 4.7.0 Rate limit exceeded: 30 messages a minute for this sender']] },
         { label: 'Send the mails from a team member mailbox with a mail merge', ok: false, note: 'A personal mailbox has the same kind of limit, and customer data leaves the integration for a laptop.' },
       ],
@@ -622,8 +622,8 @@ mail.oauth.scope: "https://graph.microsoft.com/.default" -->`,
       back: [['INFO', 'delivery-mailFlow: 06:00, 2400 deliveries for today, sending'], ['ERROR', 'delivery-mailFlow: EMAIL:SEND 451 4.7.0 Rate limit exceeded: 30 messages a minute for this sender']],
     },
     permanent: {
-      file: 'src/main/mule/delivery-mail.xml',
-      where: 'Anypoint Studio: the Mail_SMTP configuration and the Parallel For Each of delivery-mailFlow, with config-prod.yaml',
+      file: 'src/main/mule/delivery-mail-sender.xml',
+      where: 'Anypoint Studio: the Mail_SMTP configuration and the Parallel For Each of delivery-mailFlow, with config.yaml',
       lang: 'xml',
       before: `${SMTP}
 
@@ -635,7 +635,7 @@ mail.oauth.scope: "https://graph.microsoft.com/.default" -->`,
           label: 'Send through the bulk relay with 4 at a time, and retry a refused mail after a minute',
           ok: true,
           note: 'The relay is built for application mail and takes 600 a minute, so 2,400 mails go out in about 5 minutes. maxConcurrency 4 keeps the app well under that. If the relay answers with a 4xx, until-successful waits 60 seconds and tries again, the way the SMTP answer asks, in place of logging the mail as lost.',
-          after: `<!-- config-prod.yaml
+          after: `<!-- config.yaml
 smtp.relay.host: "relay.mail.example.com"
 smtp.relay.user: "svc-delivery-mail" -->
 <email:smtp-config name="Mail_SMTP">
@@ -671,7 +671,7 @@ smtp.relay.user: "svc-delivery-mail" -->
           note: 'Each customer needs their own date and time slot, so one mail cannot carry it. Mail servers also cap recipients per message, often at 500.',
           after: `${SMTP}
 
-<email:send config-ref="Mail_SMTP" fromAddress="deliveries@brightmart.example.com"
+<email:send config-ref="Mail_SMTP" fromAddress="deliveries@brightmart.example"
     subject="Your delivery today">
   <email:bcc-addresses>
     <email:bcc-address value="#[payload.email joinBy ',']"/>
@@ -715,7 +715,7 @@ smtp.relay.user: "svc-delivery-mail" -->
         { label: 'The Parallel For Each runs one delivery in two threads at once.', ok: false },
         { label: 'The relay limit is too low again and refuses the mails, so they are sent again.', ok: false },
       ],
-      fixWhere: 'Anypoint Studio: the email:properties of the Mail_SMTP connection in delivery-mail.xml',
+      fixWhere: 'src/main/mule/relay-connection.xml: the email:properties of the Mail_SMTP connection in delivery-mail-sender.xml',
       fix: [
         { label: 'Set mail.smtp.timeout to 120 seconds on the relay connection, so a slow answer is waited for in place of retried', ok: true, note: 'The mail is accepted once and its answer is read once. The retry is left for a real 4xx answer, where the relay has not taken the mail.', log: [['INFO', 'Mail_SMTP: mail.smtp.timeout 120000, app redeployed']] },
         { label: 'Set maxRetries to 0 on the until-successful', ok: false, note: 'The copies stop, but a 4xx answer from the relay is no longer retried and those mails are lost again, as in the first incident.', log: [['INFO', 'until-successful maxRetries 0, app redeployed'], ['ERROR', 'delivery-mailFlow: EMAIL:SEND 451 4.7.0 for D-{n}, not retried, not mailed']] },
@@ -729,7 +729,7 @@ smtp.relay.user: "svc-delivery-mail" -->
     runbook: {
       quick: 'Get a raised limit for today and rerun only the deliveries that were refused.',
       permanent: 'Send application mail through the bulk relay the mail team provides, cap the Parallel For Each with maxConcurrency, and retry a 4xx answer after a delay with until-successful in place of logging it.',
-      where: ['src/main/mule/delivery-mail.xml: Mail_SMTP and the parallel-foreach of delivery-mailFlow', 'src/main/resources/config-prod.yaml: smtp.relay.*'],
+      where: ['src/main/mule/delivery-mail-sender.xml: Mail_SMTP and the parallel-foreach of delivery-mailFlow', 'src/main/resources/config.yaml: smtp.relay.*'],
       prevent: ['Store a mailed flag per delivery, so a rerun only sends what is missing', 'Agree the sending volume with the mail team before go-live and test with a full day of deliveries'],
     },
   },
@@ -741,7 +741,7 @@ smtp.relay.user: "svc-delivery-mail" -->
     error: 'EMAIL:SEND: 552 5.3.4 Message size exceeds fixed maximum message size',
     symptom: 'The nightly sales report goes out fine all month. At month end the CSV is 61 MB and the mail is refused.',
     story:
-      'Brightmart mails a sales report to 40 store managers every night. sales-report-mailer selects the sales lines of the month, writes them as CSV and attaches the file. On the last night of the month the CSV is 61 MB, a little over 82 MB once it is encoded in the mail, and the mail server takes up to 35 MB. The send fails, and the scheduler tries again each hour.',
+      'Brightmart mails a sales report to 40 store managers every night. sales-report-mailer selects the sales lines of the month and sends them as a CSV file. The report went out all month. On the last night of the month the send fails, and the scheduler tries again each hour.',
     app: 'sales-report-mailer',
     flow: {
       name: 'sales-reportFlow',
@@ -782,7 +782,7 @@ smtp.relay.user: "svc-delivery-mail" -->
     evidence: [
       { title: 'Mail server limits', text: 'Max message size: 35 MB (including encoding)\nAttachments are base64 encoded: a file grows by about a third' },
       { title: 'Report size by night', text: 'Nov 01   2.1 MB\nNov 15  30.4 MB\nNov 29  58.7 MB\nNov 30  61.2 MB' },
-      { title: 'The send in sales-report.xml', text: '<email:send config-ref="Mail_SMTP" ...>\n  <email:attachments>#[{ (\'sales_\' ++ vars.month ++ \'.csv\'): payload }]</email:attachments>\n</email:send>' },
+      { title: 'The send in sales-report-mailer.xml', text: '<email:send config-ref="Mail_SMTP" ...>\n  <email:attachments>#[{ (\'sales_\' ++ vars.month ++ \'.csv\'): payload }]</email:attachments>\n</email:send>' },
     ],
     guide: {
       plain: {
@@ -800,16 +800,16 @@ smtp.relay.user: "svc-delivery-mail" -->
       tools: [
         { id: 'limits', title: 'Mail server limits', relevant: true, text: 'Maximum message size: 35 MB, counted after encoding\nAttachments are base64 encoded\nA file grows by about a third', says: 'The server counts the encoded size. A 61 MB file is about 82 MB, far over 35 MB.' },
         { id: 'sizes', title: 'Size of the report by night', relevant: true, text: 'Nov 01    2.1 MB\nNov 15   30.4 MB\nNov 29   58.7 MB\nNov 30   61.2 MB', says: 'The file grows every day. Any attached file will cross the limit at some point of the month.' },
-        { id: 'xml', title: 'The send in sales-report.xml', relevant: true, text: 'email:send  Mail_SMTP, to the store managers\n  email:attachments  the CSV payload\nThe whole month is built in memory', says: 'The data goes in the mail as an attachment, and the file is built whole.' },
+        { id: 'xml', title: 'The send in sales-report-mailer.xml', relevant: true, text: 'email:send  Mail_SMTP, to the store managers\n  email:attachments  the CSV payload\nThe whole month is built in memory', says: 'The data goes in the mail as an attachment, and the file is built whole.' },
         { id: 'db', title: 'Database: SALES_LINES select', relevant: false, text: 'Rows for the month: 612,400\nSelect time: 41 s\nErrors: 0', says: 'The select works. Reading the data is not the problem.' },
         { id: 'boxes', title: 'Mailboxes of the store managers', relevant: false, text: 'Mailboxes: 40\nFree space: more than 1 GB each\nNo mailbox is full', says: 'The receiving side has room. The refusal comes from the sending server.' },
-        { id: 'login', title: 'Mail server: login of reports@brightmart.example.com', relevant: false, text: 'Login accepted, TLS 1.2\nSmall mails of today: accepted', says: 'The login works and small mails go through. Only the big one is refused.' },
+        { id: 'login', title: 'Mail server: login of reports@brightmart.example', relevant: false, text: 'Login accepted, TLS 1.2\nSmall mails of today: accepted', says: 'The login works and small mails go through. Only the big one is refused.' },
       ],
       edit: {
         hints: [
-          'Every night the file is bigger. Is a mail the right place to carry a file that keeps growing?',
+          'Open src/main/mule/sales-report-mailer.xml. Change this: the select, the transform and the send of sales-reportFlow.',
           'Stream the CSV to blob storage, and mail a link that works for 7 days. The select gets a fetchSize, the CSV gets deferred=true, a flow reference stores the file, and the body becomes HTML with the link.',
-          'fetchSize="5000", output application/csv deferred=true, flow-ref store-report-in-blob with target reportLink, body text/html; charset=UTF-8 with vars.reportLink, and no attachments.',
+          '1. Replace <db:select config-ref="Sales_DB"> with <db:select config-ref="Sales_DB" fetchSize="5000"> 2. After the line output application/csv add deferred=true 3. After the line </ee:transform> add <!-- uploads the stream to the reports container, returns a link valid 7 days --> <flow-ref name="store-report-in-blob" target="reportLink"/> 4. In <email:body>, replace text/plain with text/html; charset=UTF-8 5. Replace <email:content>The sales report of the month is attached.</email:content> </email:body> <email:attachments>#[{ (\'sales_\' ++ vars.month ++ \'.csv\'): payload } with <email:content>#[\'<p>The sales report of \' ++ vars.month ++ \' is ready.</p>\' ++ \'<p><a href="\' ++ vars.reportLink ++ \'">Download it</a> (valid 7 days).</p>\' 6. Replace </email:attachments> with </email:content> </email:body>',
         ],
         template: `[[sel|<db:select config-ref="Sales_DB">]]
   <db:sql>SELECT * FROM SALES_LINES WHERE sale_month = :month</db:sql>
@@ -822,10 +822,10 @@ output application/csv [[defer|]]
 payload</ee:set-payload>
 </ee:transform>
 [[ref|]]
-<email:send config-ref="Mail_SMTP" fromAddress="reports@brightmart.example.com"
+<email:send config-ref="Mail_SMTP" fromAddress="reports@brightmart.example"
     subject="#['Sales report ' ++ vars.month]">
   <email:to-addresses>
-    <email:to-address value="store-managers@brightmart.example.com"/>
+    <email:to-address value="store-managers@brightmart.example"/>
   </email:to-addresses>
   <email:body contentType="[[ct|text/plain]]">
     [[msg|<email:content>The sales report of the month is attached.</email:content> </email:body> <email:attachments>#[{ ('sales_' ++ vars.month ++ '.csv'): payload }]]][[end|</email:attachments>]]
@@ -855,7 +855,7 @@ payload</ee:set-payload>
     },
     quick: {
       options: [
-        { label: 'Save tonight\'s CSV on the shared reports site by hand and mail the managers the link', ok: true, note: 'The managers get the report this morning. The next nights of the month the file is still over the limit, and the flow fails again.', log: [['INFO', 'sales_2026-11.csv uploaded to the reports site'], ['INFO', 'Mail to store-managers@brightmart.example.com: the link to the report']] },
+        { label: 'Save tonight\'s CSV on the shared reports site by hand and mail the managers the link', ok: true, note: 'The managers get the report this morning. The next nights of the month the file is still over the limit, and the flow fails again.', log: [['INFO', 'sales_2026-11.csv uploaded to the reports site'], ['INFO', 'Mail to store-managers@brightmart.example: the link to the report']] },
         { label: 'Run the flow again by hand', ok: false, note: 'The CSV is the same size and the server refuses it the same way.', log: [['INFO', 'sales-reportFlow: started by hand'], ['ERROR', 'sales-reportFlow: EMAIL:SEND 552 5.3.4 Message size exceeds fixed maximum message size']] },
         { label: 'Ask the mail team to raise the size limit to 150 MB', ok: false, note: 'Many store mailboxes and phones refuse such a mail on the receiving side, and 40 copies of 82 MB fill the mail stores every night.' },
       ],
@@ -863,7 +863,7 @@ payload</ee:set-payload>
       back: [['INFO', 'sales-reportFlow: 01:00, CSV 63.0 MB'], ['ERROR', 'sales-reportFlow: EMAIL:SEND 552 5.3.4 Message size exceeds fixed maximum message size']],
     },
     permanent: {
-      file: 'src/main/mule/sales-report.xml',
+      file: 'src/main/mule/sales-report-mailer.xml',
       where: 'Anypoint Studio: the select, the transform and the send of sales-reportFlow',
       lang: 'xml',
       before: REPORT_BEFORE,
@@ -884,10 +884,10 @@ payload</ee:set-payload>
 </ee:transform>
 <!-- uploads the stream to the reports container, returns a link valid 7 days -->
 <flow-ref name="store-report-in-blob" target="reportLink"/>
-<email:send config-ref="Mail_SMTP" fromAddress="reports@brightmart.example.com"
+<email:send config-ref="Mail_SMTP" fromAddress="reports@brightmart.example"
     subject="#['Sales report ' ++ vars.month]">
   <email:to-addresses>
-    <email:to-address value="store-managers@brightmart.example.com"/>
+    <email:to-address value="store-managers@brightmart.example"/>
   </email:to-addresses>
   <email:body contentType="text/html; charset=UTF-8">
     <email:content>#['<p>The sales report of ' ++ vars.month ++ ' is ready.</p>'
@@ -922,7 +922,7 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
     retest: [
       ['INFO', 'sales-reportFlow: 01:00, 631800 sales lines, CSV 63.0 MB streamed to the reports container'],
       ['DEBUG', 'sales-reportFlow: heap 34%, mail size 6 KB'],
-      ['INFO', 'sales-reportFlow: mail with the link sent to store-managers@brightmart.example.com'],
+      ['INFO', 'sales-reportFlow: mail with the link sent to store-managers@brightmart.example'],
     ],
     second: {
       title: 'Report upload stops halfway at month end',
@@ -939,7 +939,7 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
         { label: 'The select is read at the speed of the upload. When the container throttles the upload, the cursor sits idle longer than the 600 seconds the database allows, and the database closes it.', ok: true },
         { label: 'The link expiry of 7 days is too short for the upload.', ok: false },
       ],
-      fixWhere: 'Anypoint Studio: between the transform and the flow-ref store-report-in-blob of sales-reportFlow',
+      fixWhere: 'src/main/mule/report-upload.xml: between the transform and the flow-ref store-report-in-blob of sales-reportFlow',
       fix: [
         { label: 'Raise fetchSize to 50000', ok: false, note: 'The select reads bigger blocks and holds more rows in memory, but the cursor still waits as long when the upload stalls.', log: [['INFO', 'fetchSize 50000, app redeployed'], ['ERROR', 'sales-reportFlow: DB:CONNECTIVITY cursor closed, session idle for 660 s']] },
         { label: 'Ask the database team to remove the idle limit of the reporting user', ok: false, note: 'It hides this stall, but the limit protects the database from forgotten sessions, and a longer stall brings the error back.', log: [['INFO', 'Database team: request refused, the idle limit is the same for all users']] },
@@ -953,7 +953,7 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
     runbook: {
       quick: 'Put the file on a shared site by hand and send the managers the link.',
       permanent: 'Do not attach data that grows. Stream it to storage (blob or a file share) and mail a link with a sign in and an expiry. Keep attachments for small files with a known top size.',
-      where: ['src/main/mule/sales-report.xml: db:select, the transform and email:send', 'A store-report-in-blob flow in the common library, with the container and link expiry in properties'],
+      where: ['src/main/mule/sales-report-mailer.xml: db:select, the transform and email:send', 'A store-report-in-blob flow in the common library, with the container and link expiry in properties'],
       prevent: ['Test the report with month-end data before go-live', 'Log the size of each report and alert above 20 MB'],
     },
   },
@@ -962,22 +962,22 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
     id: 'email-alert-flood',
     title: 'One alert mail per failed record floods support',
     severity: 'P3',
-    error: 'EMAIL:SEND: 421 4.7.0 Sending limit reached for alerts@brightmart.example.com',
+    error: 'EMAIL:SEND: 421 4.7.0 Sending limit reached for alerts@brightmart.example',
     symptom: 'A bad price file sends 18,400 alert mails. The support mailbox fills up and a real outage alert is lost in it.',
     story:
-      'Brightmart loads about 52,000 vendor prices every night with a Batch Job in price-feed-sync. Each failed record sends a mail to integration-support@brightmart.example.com from the error handler in the batch step. Tonight the vendor left the currency column empty and 18,400 records failed. The support team got 18,400 mails, the mail server then blocked the sender, and an alert about an order system outage went unseen for an hour.',
+      'Brightmart loads about 52,000 vendor prices every night with a Batch Job in price-feed-sync. Tonight many records of the vendor file failed. The support team got thousands of alert mails, the mail server then blocked the sender, and an alert about an order system outage went unseen for an hour.',
     app: 'price-feed-sync',
     flow: {
       name: 'price-feedFlow',
       steps: [
-        ['src', 'Scheduler', 'cron 02:00'],
+        ['src', 'Scheduler', 'cron 01:00'],
         ['job', 'Batch Job', 'price-feed-batch, maxFailedRecords -1'],
         ['step', 'Batch Step', 'upsert-price'],
         ['mail', 'Email Send', 'in the step error handler, one mail per record'],
       ],
       handler: ['On Error Propagate', 'inside the batch step: sends a mail'],
       after: [
-        ['src', 'Scheduler', 'cron 02:00'],
+        ['src', 'Scheduler', 'cron 01:00'],
         ['job', 'Batch Job', 'price-feed-batch, maxFailedRecords -1'],
         ['step', 'Batch Step', 'upsert-price, no mail'],
         ['fail', 'Batch Step ONLY_FAILURES', 'aggregator 500, rows to failed CSV'],
@@ -998,8 +998,8 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
       broken: [
         ['ERROR', 'upsert-price: currency is empty for SKU-{n}, alert mail sent'],
         ['ERROR', 'upsert-price: currency is empty for SKU-{n}, alert mail sent'],
-        ['ERROR', 'upsert-price: EMAIL:SEND 421 4.7.0 Sending limit reached for alerts@brightmart.example.com'],
-        ['WARN', 'Support: order-api outage alert from 02:40 found under 9000 price alerts'],
+        ['ERROR', 'upsert-price: EMAIL:SEND 421 4.7.0 Sending limit reached for alerts@brightmart.example'],
+        ['WARN', 'Support: order-api outage alert from 01:40 found under 9000 price alerts'],
       ],
       patched: [['INFO', 'Support mailbox rule: price alert moved to the Price feed folder']],
       fixed: [['INFO', 'price-feed-batch: record {n} upserted']],
@@ -1007,7 +1007,7 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
     evidence: [
       { title: 'Support mailbox', text: 'Unread: 6,200 and rising\nSubject: Price row failed: SKU-40112\nSubject: Price row failed: SKU-40113\nSubject: Price row failed: SKU-40114' },
       { title: 'Batch job result (Runtime Manager)', text: 'price-feed-batch  instance 7f3a\nTotal 52000  Successful 33600  Failed 18400' },
-      { title: 'The batch step in price-feed.xml', text: `<batch:step name="upsert-price">\n  <try>\n    <db:update config-ref="Pricing_DB">...</db:update>\n    <error-handler>\n      <on-error-propagate type="ANY">\n        <email:send config-ref="Alert_SMTP" .../>\n      </on-error-propagate>\n    </error-handler>\n  </try>\n</batch:step>` },
+      { title: 'The batch step in price-feed-sync.xml', text: `<batch:step name="upsert-price">\n  <try>\n    <db:update config-ref="Pricing_DB">...</db:update>\n    <error-handler>\n      <on-error-propagate type="ANY">\n        <email:send config-ref="Alert_SMTP" .../>\n      </on-error-propagate>\n    </error-handler>\n  </try>\n</batch:step>` },
     ],
     guide: {
       plain: {
@@ -1025,26 +1025,26 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
       tools: [
         { id: 'box', title: 'Support mailbox', relevant: true, text: 'Unread: 6,200 and rising\nPrice row failed: SKU-40112\nPrice row failed: SKU-40113\nSame sender, one mail per SKU', says: 'Every mail is about one single row. The flood is one mail per failed record.' },
         { id: 'job', title: 'Runtime Manager: batch job price-feed-batch', relevant: true, text: 'Instance 7f3a\nTotal 52000   Successful 33600   Failed 18400', says: '18,400 failed records and 18,400 mails: one for one.' },
-        { id: 'xml', title: 'The batch step in price-feed.xml', relevant: true, text: 'batch:step upsert-price\n  try  db:update\n    on-error-propagate ANY  email:send to integration-support', says: 'The mail is sent inside the step that runs for each record.' },
+        { id: 'xml', title: 'The batch step in price-feed-sync.xml', relevant: true, text: 'batch:step upsert-price\n  try  db:update\n    on-error-propagate ANY  email:send to integration-support', says: 'The mail is sent inside the step that runs for each record.' },
         { id: 'db', title: 'Pricing database', relevant: false, text: '33,600 rows upserted tonight\nDeadlocks: 0\nTimeouts: 0', says: 'The database works. The failed rows fail on their data, not on the database.' },
         { id: 'worker', title: 'Runtime Manager: worker health', relevant: false, text: 'CPU 38%\nHeap 55%\nRestarts: 0', says: 'The worker is healthy. This is not a resource problem.' },
-        { id: 'sched', title: 'Scheduler of price-feedFlow', relevant: false, text: 'Cron 02:00 fired once\nOne job instance started', says: 'The job started once. It is not running twice.' },
+        { id: 'sched', title: 'Scheduler of price-feedFlow', relevant: false, text: 'Cron 01:00 fired once\nOne job instance started', says: 'The job started once. It is not running twice.' },
       ],
       edit: {
         hints: [
-          'The mail is sent for each record. Where in a batch job can you do something once, after all records?',
+          'Open src/main/mule/price-feed-sync.xml. Change this: the batch steps and the On Complete of price-feed-batch.',
           'Let the record fail without a mail. A second step with ONLY_FAILURES gets the failed records and writes them 500 at a time to one file. On Complete sends one mail with that file.',
-          'Remove try and the error handler. Add the step collect-failures with acceptPolicy="ONLY_FAILURES" and a batch:aggregator size="500" with a file write. Move the mail into batch:on-complete and change its subject and content to the counts.',
+          '1. Replace <try> <db:update config-ref="Pricing_DB">...</db:update> <error-handler> <on-error-propagate type="ANY"> with <db:update config-ref="Pricing_DB">...</db:update> </batch:step> <batch:step name="collect-failures" acceptPolicy="ONLY_FAILURES"> <batch:aggregator size="500"> <file:write path="#[\'/data/failed/price_\' ++ vars.runDate ++ \'.csv\']" mode="APPEND"> <file:content>#[output application/csv header=false --- payload]</file:content> </file:write> </batch:aggregator> </batch:step> </batch:process-records> <batch:on-complete> 2. In <email:send>, replace Price row failed: \' ++ payload.sku with Price feed: \' ++ payload.failedRecords ++ \' of \' ++ payload.totalRecords ++ \' rows failed\' 3. In <email:content>, replace error.description with \'Loaded: \' ++ payload.successfulRecords ++ \'. Failed: \' ++ payload.failedRecords ++ \'. The failed rows are attached.\' 4. After the line </email:body> add <email:attachments>#[{ \'failed_prices.csv\': vars.failedFile }]</email:attachments> 5. Replace </on-error-propagate> </error-handler> </try> </batch:step> </batch:process-records> with </batch:on-complete>',
         ],
         template: `<batch:job jobName="price-feed-batch" maxFailedRecords="-1">
   <batch:process-records>
     <batch:step name="upsert-price">
       [[steps|<try> <db:update config-ref="Pricing_DB">...</db:update> <error-handler> <on-error-propagate type="ANY">]]
         <email:send config-ref="Alert_SMTP"
-            fromAddress="alerts@brightmart.example.com"
+            fromAddress="alerts@brightmart.example"
             subject="#['[[subj|Price row failed: ' ++ payload.sku]]]">
           <email:to-addresses>
-            <email:to-address value="integration-support@brightmart.example.com"/>
+            <email:to-address value="integration-support@brightmart.example"/>
           </email:to-addresses>
           <email:body contentType="text/plain">
             <email:content>#[[[cont|error.description]]]</email:content>
@@ -1084,7 +1084,7 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
       back: [['INFO', 'Vendor price file reloaded, 2600 rows with a currency of 3 digits'], ['ERROR', 'upsert-price: currency is not valid for SKU-{n}, alert mail sent'], ['WARN', 'The flood is back: the flow still mails once per failed record.']],
     },
     permanent: {
-      file: 'src/main/mule/price-feed.xml',
+      file: 'src/main/mule/price-feed-sync.xml',
       where: 'Anypoint Studio: the batch steps and the On Complete of price-feed-batch',
       lang: 'xml',
       before: `<batch:job jobName="price-feed-batch" maxFailedRecords="-1">
@@ -1121,10 +1121,10 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
     </batch:step>
   </batch:process-records>
   <batch:on-complete>
-    <email:send config-ref="Alert_SMTP" fromAddress="alerts@brightmart.example.com"
+    <email:send config-ref="Alert_SMTP" fromAddress="alerts@brightmart.example"
         subject="#['Price feed: ' ++ payload.failedRecords ++ ' of ' ++ payload.totalRecords ++ ' rows failed']">
       <email:to-addresses>
-        <email:to-address value="integration-support@brightmart.example.com"/>
+        <email:to-address value="integration-support@brightmart.example"/>
       </email:to-addresses>
       <email:body contentType="text/plain">
         <email:content>#['Loaded: ' ++ payload.successfulRecords ++ '. Failed: ' ++ payload.failedRecords ++ '. The failed rows are attached.']</email:content>
@@ -1222,12 +1222,12 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
         { label: 'The On Complete mail reads the CSV before the last block is written.', ok: false },
         { label: 'Two batch threads append to the same file at the same time, and their blocks overlap.', ok: true },
       ],
-      fixWhere: 'Anypoint Studio: the File Write inside the aggregator of the collect-failures step in price-feed.xml',
+      fixWhere: 'src/main/mule/failed-rows-file.xml: the File Write inside the aggregator of the collect-failures step in price-feed-sync.xml',
       fix: [
         { label: 'Set lock to true on the File Write inside the aggregator', ok: true, note: 'The connector holds a lock on the file while one block is written, so the second thread waits for the first block to end. Each block of 500 rows lands in one piece and nothing is torn.', log: [['INFO', 'collect-failures: File Write lock true, app redeployed']] },
         { label: 'Set the aggregator size to 5000', ok: false, note: 'Bigger blocks take longer to write, so two threads overlap more, not less. The file has more torn lines.', log: [['INFO', 'aggregator size 5000, app redeployed'], ['WARN', 'On Complete: 2600 records failed, 2204 clean rows in the CSV, 396 torn']] },
         { label: 'Change the File Write mode from APPEND to OVERWRITE', ok: false, note: 'Each block replaces the one before it, so the CSV holds only the last 500 failed rows.', log: [['INFO', 'File Write mode OVERWRITE, app redeployed'], ['WARN', 'On Complete: 2600 records failed, 500 rows in the CSV']] },
-        { label: 'Repair the torn lines by hand in a spreadsheet before the mail goes out', ok: false, note: 'The job sends its mail at 02:00 and nobody is there to repair a file. The next bad vendor file tears the lines again.' },
+        { label: 'Repair the torn lines by hand in a spreadsheet before the mail goes out', ok: false, note: 'The job sends its mail at 01:00 and nobody is there to repair a file. The next bad vendor file tears the lines again.' },
       ],
       deployed: [['INFO', 'collect-failures: 2600 rows written in 6 blocks, 0 torn lines']],
       lesson: 'The first fix sent every failed record through one shared file, and a batch step runs several threads. A shared file needs a lock. Next time ask what is shared between threads after a change that collects results in one place.',
@@ -1236,7 +1236,7 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
     runbook: {
       quick: 'Stop the schedule, move the flood out of the support mailbox with a rule, and reload when the vendor sends a good file.',
       permanent: 'Never mail from inside a record. Let failed records fail, collect them in a batch step with acceptPolicy ONLY_FAILURES and an aggregator, and send one summary mail with the counts and the failed rows from On Complete.',
-      where: ['src/main/mule/price-feed.xml: the batch steps and batch:on-complete of price-feed-batch', 'The Alert_SMTP configuration in the common error library'],
+      where: ['src/main/mule/price-feed-sync.xml: the batch steps and batch:on-complete of price-feed-batch', 'The Alert_SMTP configuration in the common error library'],
       prevent: ['Validate the vendor file header and a sample of rows before the batch starts, and reject the whole file once', 'Send alerts for one job to one thread or one incident, not one per record'],
     },
   },
@@ -1246,9 +1246,9 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
     title: 'Returns listener goes quiet and logs nothing',
     severity: 'P2',
     error: 'No error: the poll thread waits on a connection the firewall already dropped',
-    symptom: 'Around 11:00 no return mail has been read for 3 hours. The listener shows started and the log has no error.',
+    symptom: 'Yesterday around 11:00 no return mail has been read for 3 hours. The listener shows started and the log has no error.',
     story:
-      'Brightmart takes online returns at returns@brightmart.example.com. returns-mail-intake polls INBOX over IMAP every 30 seconds and books each return. Between 04:00 and 08:00 the mailbox is quiet. The firewall between the worker and the mail server drops a connection that is idle for 15 minutes and sends no reset. Mule still thinks the connection is open, the next poll writes into it, and with no read timeout set the poll thread waits for an answer that never comes. The flow stays started, nothing fails, and the customers wait.',
+      'Brightmart takes online returns at returns@brightmart.example. returns-mail-intake polls INBOX over IMAP every 30 seconds and books each return. Between 04:00 and 08:00 the mailbox is quiet. Yesterday around 11:00 customers asked why their returns were not booked. The flow was started and the log had no error.',
     app: 'returns-mail-intake',
     flow: {
       name: 'returns-mailFlow',
@@ -1287,14 +1287,14 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
     evidence: [
       { title: 'Thread dump of returns-mail-intake', text: '"returns-mailFlow.01" WAITING\n  at java.net.SocketInputStream.socketRead0(Native Method)\n  at com.sun.mail.iap.ResponseInputStream.readResponse\n  at com.sun.mail.imap.IMAPFolder.getMessageCount\nNo timeout is set on this socket' },
       { title: 'Firewall idle timeout', text: 'TCP sessions idle for more than 900 s are removed from the table\nNo RST is sent to either side, the next packet is silently dropped' },
-      { title: 'The connection in global.xml', text: `<email:imap-config name="Returns_IMAP">
+      { title: 'The connection in returns-mail-intake.xml', text: `<email:imap-config name="Returns_IMAP">
   <email:imaps-connection host="\${mail.imap.host}" port="993"
       user="\${mail.user}" password="\${secure::mail.password}"/>
 </email:imap-config>` },
     ],
     guide: {
       plain: {
-        happened: 'Around 11:00 the returns listener stopped reading mail. It shows started and logs no error.',
+        happened: 'Yesterday around 11:00 the returns listener stopped reading mail. It shows started and logs no error.',
         why: 'A firewall drops a connection that stays idle for 15 minutes and tells nobody. The app writes into the dead connection and waits for an answer, and no timeout is set, so it waits for ever.',
         goal: 'Change the connection so a dead connection ends with an error after 30 seconds, and the app opens a new one by itself.',
       },
@@ -1308,16 +1308,16 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
       tools: [
         { id: 'dump', title: 'Thread dump of returns-mail-intake', relevant: true, text: '"returns-mailFlow.01" WAITING\n  at java.net.SocketInputStream.socketRead0\n  at com.sun.mail.imap.IMAPFolder.getMessageCount\nSocket read timeout: none', says: 'The poll thread sits in a network read with no time limit. It is stuck, not failed.' },
         { id: 'fw', title: 'Firewall: session table rule', relevant: true, text: 'Idle TCP sessions are removed after 900 s\nNo reset is sent to either side\nThe next packet is dropped without an answer', says: 'The firewall removes the idle connection in silence, so the app never learns that it is dead.' },
-        { id: 'xml', title: 'The connection in global.xml', relevant: true, text: 'email:imaps-connection Returns_IMAP\nNo mail.imaps.timeout property\nNo reconnection strategy', says: 'Nothing limits a read and nothing opens a new connection after a failure.' },
+        { id: 'xml', title: 'The connection in returns-mail-intake.xml', relevant: true, text: 'email:imaps-connection Returns_IMAP\nNo mail.imaps.timeout property\nNo reconnection strategy', says: 'Nothing limits a read and nothing opens a new connection after a failure.' },
         { id: 'server', title: 'Mail server status', relevant: false, text: 'IMAP service: up\nA manual login of returns@ works\nMails waiting in INBOX: 6', says: 'The server works. Six return mails wait to be read.' },
         { id: 'worker', title: 'Runtime Manager: worker health', relevant: false, text: 'CPU 3%\nHeap 38%\nRestarts: 0', says: 'The worker is calm. A hung thread uses no CPU.' },
         { id: 'db', title: 'Returns database', relevant: false, text: 'RETURNS: last insert at 07:58\nConnections in use: 2 of 40\nErrors: 0', says: 'The database is fine. It gets no new returns.' },
       ],
       edit: {
         hints: [
-          'The thread waits and nothing ends the wait. Which setting puts a time limit on a read?',
+          'Open src/main/mule/returns-mail-intake.xml. Change this: the Returns_IMAP connection configuration.',
           'Two things: the timeout properties on the connection (the read one is the key) and a reconnection strategy that never gives up. The connection tag must stop being self-closing.',
-          'End the tag with >, add reconnect-forever frequency="10000", an email:properties block with mail.imaps.connectiontimeout 15000, mail.imaps.timeout 30000 and mail.imaps.writetimeout 30000, then close email:imaps-connection.',
+          '1. In <email:imaps-connection>, replace /> with > <reconnection> <reconnect-forever frequency="10000"/> </reconnection> 2. After the line user="${mail.user}" password="${secure::mail.password}"> <reconnection> <reconnect-forever frequency="10000"/> </reconnection> add <email:properties> <email:property key="mail.imaps.connectiontimeout" value="15000"/> <email:property key="mail.imaps.timeout" value="30000"/> <email:property key="mail.imaps.writetimeout" value="30000"/> </email:properties> 3. After the line <email:properties> <email:property key="mail.imaps.connectiontimeout" value="15000"/> <email:property key="mail.imaps.timeout" value="30000"/> <email:property key="mail.imaps.writetimeout" value="30000"/> </email:properties> add </email:imaps-connection>',
         ],
         template: `<email:imap-config name="Returns_IMAP">
   <email:imaps-connection host="\${mail.imap.host}" port="993"
@@ -1352,7 +1352,7 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
       back: [['INFO', 'returns-mailFlow: 04:00, mailbox quiet'], ['WARN', 'returns-mailFlow: poll started and not finished, thread waiting in the socket read']],
     },
     permanent: {
-      file: 'src/main/mule/global.xml',
+      file: 'src/main/mule/returns-mail-intake.xml',
       where: 'Anypoint Studio: the Returns_IMAP connection configuration',
       lang: 'xml',
       before: `<email:imap-config name="Returns_IMAP">
@@ -1427,8 +1427,8 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
       symptom: 'The mail server was down from 13:00 to 17:30. Runtime Manager showed the app as started with no errors, and nobody was told while 52 returns waited.',
       error: 'No error: Returns_IMAP wrote one WARN line per attempt and raised no alert',
       log: [
-        ['WARN', 'Returns_IMAP: connection refused by mail.brightmart.example.com:993, reconnecting in 10000 ms (attempt 1620)'],
-        ['WARN', 'Returns_IMAP: connection refused by mail.brightmart.example.com:993, reconnecting in 10000 ms (attempt 1621)'],
+        ['WARN', 'Returns_IMAP: connection refused by mail.brightmart.example:993, reconnecting in 10000 ms (attempt 1620)'],
+        ['WARN', 'Returns_IMAP: connection refused by mail.brightmart.example:993, reconnecting in 10000 ms (attempt 1621)'],
         ['INFO', 'Runtime Manager: returns-mail-intake is Running, 0 errors, 0 alerts, last finished poll 4 h 31 min ago'],
       ],
       causes: [
@@ -1437,7 +1437,7 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
         { label: 'The firewall drops the idle connection again after 15 minutes.', ok: false },
         { label: 'The reconnection never ends and only writes a WARN line, so Runtime Manager sees no error and sends no alert for a long outage.', ok: true },
       ],
-      fixWhere: 'Anypoint Studio: the end of returns-mailFlow and a new returns-watchdogFlow, with the alert address in config-prod.yaml',
+      fixWhere: 'src/main/mule/returns-watchdog.xml: the end of returns-mailFlow and a new returns-watchdogFlow, with the alert address in config.yaml',
       fix: [
         { label: 'Raise the log level of Returns_IMAP to DEBUG', ok: false, note: 'It adds lines to a log that nobody reads at 15:00. No alert is raised and the outage is still found by the customers.', log: [['INFO', 'Log level DEBUG set for Returns_IMAP'], ['WARN', 'Returns_IMAP: connection refused, reconnecting in 10000 ms, no alert raised']] },
         { label: 'Save the time of each finished poll in an object store, and add a Scheduler flow that sends an alert mail when the last poll is older than 10 minutes', ok: true, note: 'The alert depends on the age of the last good poll, not on an error, so it fires for a refused connection, a hung poll and a stopped source alike. The watchdog flow runs on its own schedule and does not need the listener to work.', log: [['INFO', 'returns-watchdogFlow: last poll finished 12 minutes ago, alert mail sent to integration-support']] },
@@ -1451,7 +1451,7 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
     runbook: {
       quick: 'Restart the application to get a new connection and book the waiting returns.',
       permanent: 'Set mail.imaps.connectiontimeout, timeout and writetimeout on the connection, and a reconnect-forever strategy, so a dead socket ends in an error and a new connection.',
-      where: ['src/main/mule/global.xml: the Returns_IMAP configuration'],
+      where: ['src/main/mule/returns-mail-intake.xml: the Returns_IMAP configuration'],
       prevent: ['Alert when no poll has finished for 10 minutes, not only on errors', 'Set timeouts on every connector config by default'],
     },
   },
@@ -1463,7 +1463,7 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
     error: 'No error: the mail is sent, the text and the attachment name arrive garbled',
     symptom: 'German customers receive "Gr??e" and "?29,90" in the order mail, and the invoice file is named "Rechnung_M=FCller.pdf".',
     story:
-      'Brightmart sends a confirmation mail for every order, with the invoice as a PDF named after the customer. order-confirm-mailer builds a plain text body in DataWeave and sends it with the Email connector. The body has no charset, the mail server then sends it as US-ASCII, and every accent and the euro sign become a question mark. The invoice name with an umlaut arrives as a raw encoded string in some mail apps. Nothing fails, so the first sign was the help desk.',
+      'Brightmart sends a confirmation mail for every order, with the invoice as a PDF named after the customer. German customers call the help desk: accents and the euro sign show as question marks, and some mail apps show a strange file name. Nothing fails in order-confirm-mailer.',
     app: 'order-confirm-mailer',
     flow: {
       name: 'order-confirmFlow',
@@ -1498,7 +1498,7 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
     },
     evidence: [
       { title: 'Raw headers of a received mail', text: 'Content-Type: text/plain\nContent-Transfer-Encoding: 7bit\nContent-Type: application/pdf; name="Rechnung_M=FCller.pdf"\nBody: Gr??e aus Hamburg, Summe ?29,90' },
-      { title: 'The send in order-confirm.xml', text: `<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+      { title: 'The send in order-confirm-mailer.xml', text: `<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
     subject="#['Ihre Bestellung ' ++ payload.orderId]">
   <email:body contentType="text/plain">
     <email:content>#[vars.mailText]</email:content>
@@ -1521,7 +1521,7 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
       ],
       tools: [
         { id: 'headers', title: 'Raw headers of a received mail', relevant: true, text: 'Content-Type: text/plain\nContent-Transfer-Encoding: 7bit\nattachment name="Rechnung_M=FCller.pdf"\nBody as shown: Gr??e aus Hamburg, Summe ?29,90', says: 'The mail names no charset, and the file name is a raw string. The text was already damaged when it left.' },
-        { id: 'xml', title: 'The send in order-confirm.xml', relevant: true, text: 'email:body contentType="text/plain"\n  no charset, no encoding\nemail:attachments  Rechnung_ + lastName + .pdf', says: 'The body has no charset, and the attachment name is built from the surname with no encoding.' },
+        { id: 'xml', title: 'The send in order-confirm-mailer.xml', relevant: true, text: 'email:body contentType="text/plain"\n  no charset, no encoding\nemail:attachments  Rechnung_ + lastName + .pdf', says: 'The body has no charset, and the attachment name is built from the surname with no encoding.' },
         { id: 'smtp', title: 'Mail_SMTP properties', relevant: true, text: 'mail.smtp.starttls.enable = true\nNo mail.mime.* property', says: 'Nothing on the connection asks for encoded subjects and file names.' },
         { id: 'queue', title: 'VM queue order-confirmed', relevant: false, text: 'Depth: 0\nDead letters: 0\nMessages today: 420', says: 'The orders arrive and are handled. The queue is fine.' },
         { id: 'relay', title: 'Mail server delivery log', relevant: false, text: 'Accepted today: 420\nRefused: 0\nDeferred: 0', says: 'The server accepted every mail. Nothing is refused or lost on its side.' },
@@ -1529,9 +1529,9 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
       ],
       edit: {
         hints: [
-          'The data is right in the database and wrong in the mail. What does the receiving mail app need to know about the text?',
+          'Open src/main/mule/order-confirm-mailer.xml. Change this: the Mail_SMTP configuration and the Email Send of order-confirmFlow.',
           'Declare UTF-8 on the body (contentType and encoding), and ask the connection to encode the charset, the file name and the parameters with three mail.mime properties.',
-          'Three properties: mail.mime.charset = UTF-8, mail.mime.encodefilename = true, mail.mime.encodeparameters = true. Body: text/plain; charset=UTF-8 and encoding="UTF-8".',
+          '1. After the line <email:property key="mail.smtp.starttls.enable" value="true"/> add <email:property key="mail.mime.charset" value="UTF-8"/> 2. After the line <email:property key="mail.mime.charset" value="UTF-8"/> add <email:property key="mail.mime.encodefilename" value="true"/> 3. After the line <email:property key="mail.mime.encodefilename" value="true"/> add <email:property key="mail.mime.encodeparameters" value="true"/> 4. Replace <email:body contentType="text/plain"> with <email:body contentType="text/plain; charset=UTF-8" encoding="UTF-8">',
         ],
         template: `<email:smtp-config name="Mail_SMTP">
   <email:smtp-connection host="\${smtp.host}" port="587"
@@ -1545,7 +1545,7 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
   </email:smtp-connection>
 </email:smtp-config>
 
-<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
     subject="#['Ihre Bestellung ' ++ payload.orderId]">
   [[body|<email:body contentType="text/plain">]]
     <email:content>#[vars.mailText]</email:content>
@@ -1581,12 +1581,12 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
       back: [['INFO', 'order-confirmFlow: new orders arrive'], ['WARN', 'Help desk: customer sees "Gr??e" and "?29,90" in the confirmation of O-{n}']],
     },
     permanent: {
-      file: 'src/main/mule/order-confirm.xml',
+      file: 'src/main/mule/order-confirm-mailer.xml',
       where: 'Anypoint Studio: the Mail_SMTP configuration and the Email Send of order-confirmFlow',
       lang: 'xml',
       before: `${SMTP}
 
-<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
     subject="#['Ihre Bestellung ' ++ payload.orderId]">
   <email:body contentType="text/plain">
     <email:content>#[vars.mailText]</email:content>
@@ -1610,7 +1610,7 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
   </email:smtp-connection>
 </email:smtp-config>
 
-<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
     subject="#['Ihre Bestellung ' ++ payload.orderId]">
   <email:body contentType="text/plain; charset=UTF-8" encoding="UTF-8">
     <email:content>#[vars.mailText]</email:content>
@@ -1629,7 +1629,7 @@ import * from dw::core::Strings
 ---
 (vars.mailText replace "€" with "EUR") then deaccent($)</ee:set-variable>
 </ee:transform>
-<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
     subject="#['Ihre Bestellung ' ++ payload.orderId]">
   <email:body contentType="text/plain">
     <email:content>#[vars.mailText]</email:content>
@@ -1640,7 +1640,7 @@ import * from dw::core::Strings
           label: 'Use charset=ISO-8859-1 on the body',
           ok: false,
           note: 'ISO-8859-1 has the umlauts but not the euro sign, so the price still shows a question mark, and the customers with a Polish or Czech name lose their letters as well.',
-          after: `<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+          after: `<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
     subject="#['Ihre Bestellung ' ++ payload.orderId]">
   <email:body contentType="text/plain; charset=ISO-8859-1" encoding="ISO-8859-1">
     <email:content>#[vars.mailText]</email:content>
@@ -1651,7 +1651,7 @@ import * from dw::core::Strings
           label: 'Set the charset on the body only',
           ok: false,
           note: 'The body is right, but the attachment name still goes out as a raw string and the subject is not encoded, so the invoice name and a subject with an umlaut stay broken.',
-          after: `<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+          after: `<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
     subject="#['Ihre Bestellung ' ++ payload.orderId]">
   <email:body contentType="text/plain; charset=UTF-8" encoding="UTF-8">
     <email:content>#[vars.mailText]</email:content>
@@ -1681,7 +1681,7 @@ import * from dw::core::Strings
         { label: 'The PDF has no content type, so the client calls it a bin file.', ok: false },
         { label: 'The Transform adds a space at the end of long surnames.', ok: false },
       ],
-      fixWhere: 'Anypoint Studio: the email:properties of the Mail_SMTP configuration in order-confirm.xml',
+      fixWhere: 'src/main/mule/mime-names.xml: the email:properties of the Mail_SMTP configuration in order-confirm-mailer.xml',
       fix: [
         { label: 'Set mail.mime.encodefilename back to false', ok: false, note: 'The continuation parameters go away, but the umlauts in the file names are garbled again, which was the first incident.', log: [['INFO', 'mail.mime.encodefilename false, app redeployed'], ['WARN', 'Help desk: invoice of order O-{n} is named Rechnung_M=FCller.pdf']] },
         { label: 'Send the PDF in a zip file', ok: false, note: 'The zip has the same long name with the same continuation parameters, and the customer must open one more file.', log: [['INFO', 'order-confirmFlow: invoice zipped, name written as name*0*, name*1*, name*2*'], ['WARN', 'Help desk: the zip shows as attachment.bin']] },
@@ -1695,7 +1695,7 @@ import * from dw::core::Strings
     runbook: {
       quick: 'Resend the confirmations of the day in another form, such as a PDF from the back office.',
       permanent: 'Declare UTF-8 on the body with contentType charset and encoding, and set mail.mime.charset, mail.mime.encodefilename and mail.mime.encodeparameters on the SMTP connection.',
-      where: ['src/main/mule/order-confirm.xml: Mail_SMTP and the email:send of order-confirmFlow'],
+      where: ['src/main/mule/order-confirm-mailer.xml: Mail_SMTP and the email:send of order-confirmFlow'],
       prevent: ['Keep a test order with an umlaut, the euro sign and a long file name in every mail test', 'Read the raw headers of one received mail after each change to the send'],
     },
   },
@@ -1707,7 +1707,7 @@ import * from dw::core::Strings
     error: 'EMAIL:SEND: 421 4.7.0 Too many messages to bayline.example.com in 1 hour',
     symptom: 'In 40 minutes the shared mailbox sends and receives 3,100 mails with a Bayline Carriers address, and the mail server blocks the sender.',
     story:
-      'Brightmart answers every request to support@brightmart.example.com with a mail that says the case number. support-auto-reply reads INBOX, opens a case and sends the answer from the same address. A Bayline Carriers dispatcher sent a request while their own out of office was on. Their auto responder replied to our answer, the flow opened a new case for that reply and answered it, and the two systems wrote to each other until the mail server stopped the sender.',
+      'Brightmart answers every request to support@brightmart.example with a mail that says the case number. support-auto-reply reads INBOX, opens a case and sends the answer from the same address. After one request from a Bayline Carriers dispatcher, thousands of mails and cases appeared and the mail server stopped the sender.',
     app: 'support-auto-reply',
     flow: {
       name: 'support-replyFlow',
@@ -1745,9 +1745,9 @@ import * from dw::core::Strings
     evidence: [
       { title: 'Headers of the mail from the Bayline auto responder', text: 'From: dispatch@bayline.example.com\nSubject: Automatic reply: Your request C-90412\nAuto-Submitted: auto-replied\nX-Auto-Response-Suppress: All\nPrecedence: auto_reply' },
       { title: 'Cases by sender in the last hour', text: 'dispatch@bayline.example.com   1512\nother senders                    41' },
-      { title: 'The flow in support-reply.xml', text: `<email:listener-imap config-ref="Support_IMAP" folder="INBOX">...</email:listener-imap>
+      { title: 'The flow in support-auto-reply.xml', text: `<email:listener-imap config-ref="Support_IMAP" folder="INBOX">...</email:listener-imap>
 <db:insert config-ref="Support_DB">...</db:insert>
-<email:send config-ref="Mail_SMTP" fromAddress="support@brightmart.example.com"
+<email:send config-ref="Mail_SMTP" fromAddress="support@brightmart.example"
     subject="#['Your request ' ++ vars.caseId]">
   <email:to-addresses>
     <email:to-address value="#[attributes.fromAddress]"/>
@@ -1773,21 +1773,21 @@ import * from dw::core::Strings
       tools: [
         { id: 'headers', title: 'Headers of the mail from the Bayline auto responder', relevant: true, text: 'From: dispatch@bayline.example.com\nSubject: Automatic reply: Your request C-90412\nAuto-Submitted: auto-replied\nPrecedence: auto_reply', says: 'The partner mail says in its header that a machine wrote it. The flow ignores that header.' },
         { id: 'cases', title: 'Cases by sender in the last hour', relevant: true, text: 'dispatch@bayline.example.com   1512 cases\nother senders                    41 cases', says: 'One sender made almost all the cases. That is the loop.' },
-        { id: 'xml', title: 'The flow in support-reply.xml', relevant: true, text: 'email:listener-imap  support INBOX\ndb:insert  one case per mail\nemail:send  answer to the sender, no Auto-Submitted header\nNo check of the mail before the insert', says: 'Every mail gets a case and an answer, and the answer is not marked as automatic.' },
+        { id: 'xml', title: 'The flow in support-auto-reply.xml', relevant: true, text: 'email:listener-imap  support INBOX\ndb:insert  one case per mail\nemail:send  answer to the sender, no Auto-Submitted header\nNo check of the mail before the insert', says: 'Every mail gets a case and an answer, and the answer is not marked as automatic.' },
         { id: 'tls', title: 'Mail server: checks for bayline.example.com', relevant: false, text: 'DNS: ok\nTLS handshake: ok, TLS 1.3\nSender block: 421 after 3,100 mails', says: 'The connection is fine. The block is the effect of the loop, not its cause.' },
         { id: 'db', title: 'Support database', relevant: false, text: 'CASES insert time: 6 ms\nErrors: 0\nRows made by the loop: 1,512', says: 'The database did its job for every mail it got.' },
         { id: 'worker', title: 'Runtime Manager: worker health', relevant: false, text: 'CPU 18%\nHeap 44%\nRestarts: 0', says: 'The worker is healthy. This is not a resource problem.' },
       ],
       edit: {
         hints: [
-          'The partner mail tells you what it is. Which header says that a machine wrote the mail, and what must your own answer say?',
+          'Open src/main/mule/support-auto-reply.xml. Change this: before the insert and the Email Send of support-replyFlow.',
           'Before the insert, decide if the mail is automatic. If it is, log it and stop. If not, insert and answer. Mark your answer with the header Auto-Submitted: auto-replied.',
-          'A variable isAutomatic from Auto-Submitted, Precedence, X-Auto-Response-Suppress, the return path and our own address. A choice with when vars.isAutomatic (logger) and otherwise (insert and send). The send gets email:headers.',
+          '1. At the top add <set-variable variableName="isAutomatic" value="#[(attributes.headers.\'Auto-Submitted\' default \'no\') != \'no\' or (attributes.headers.\'Precedence\' default \'\') matches /(?i)(bulk|junk|auto_reply)/ or (attributes.headers.\'X-Auto-Response-Suppress\' default \'\') != \'\' or (attributes.returnPath default \'\') == \'\' or lower(attributes.fromAddress) == \'support@brightmart.example\']"/> 2. After the line <set-variable variableName="isAutomatic" value="#[(attributes.headers.\'Auto-Submitted\' default \'no\') != \'no\' or (attributes.headers.\'Precedence\' default \'\') matches /(?i)(bulk|junk|auto_reply)/ or (attributes.headers.\'X-Auto-Response-Suppress\' default \'\') != \'\' or (attributes.returnPath default \'\') == \'\' or lower(attributes.fromAddress) == \'support@brightmart.example\']"/> add <choice> <when expression="#[vars.isAutomatic]"> <logger level="INFO" message="#[\'Automatic mail from \' ++ attributes.fromAddress ++ \', no case, no answer\']"/> </when> <otherwise> 3. After the line </email:body> add <email:headers>#[{ \'Auto-Submitted\': \'auto-replied\', \'X-Auto-Response-Suppress\': \'All\' }]</email:headers> 4. After the line </email:send> add </otherwise> </choice>',
         ],
         template: `[[isauto|]]
 [[branch|]]
 <db:insert config-ref="Support_DB">...</db:insert>
-<email:send config-ref="Mail_SMTP" fromAddress="support@brightmart.example.com"
+<email:send config-ref="Mail_SMTP" fromAddress="support@brightmart.example"
     subject="#['Your request ' ++ vars.caseId]">
   <email:to-addresses>
     <email:to-address value="#[attributes.fromAddress]"/>
@@ -1799,7 +1799,7 @@ import * from dw::core::Strings
 </email:send>
 [[end|]]`,
         pass: {
-          isauto: `<set-variable variableName="isAutomatic" value="#[(attributes.headers.'Auto-Submitted' default 'no') != 'no' or (attributes.headers.'Precedence' default '') matches /(?i)(bulk|junk|auto_reply)/ or (attributes.headers.'X-Auto-Response-Suppress' default '') != '' or (attributes.returnPath default '') == '' or lower(attributes.fromAddress) == 'support@brightmart.example.com']"/>`,
+          isauto: `<set-variable variableName="isAutomatic" value="#[(attributes.headers.'Auto-Submitted' default 'no') != 'no' or (attributes.headers.'Precedence' default '') matches /(?i)(bulk|junk|auto_reply)/ or (attributes.headers.'X-Auto-Response-Suppress' default '') != '' or (attributes.returnPath default '') == '' or lower(attributes.fromAddress) == 'support@brightmart.example']"/>`,
           branch: `<choice> <when expression="#[vars.isAutomatic]"> <logger level="INFO" message="#['Automatic mail from ' ++ attributes.fromAddress ++ ', no case, no answer']"/> </when> <otherwise>`,
           hdr: `<email:headers>#[{ 'Auto-Submitted': 'auto-replied', 'X-Auto-Response-Suppress': 'All' }]</email:headers>`,
           end: `</otherwise> </choice>`,
@@ -1827,11 +1827,11 @@ import * from dw::core::Strings
       back: [['INFO', 'support-replyFlow: request from a vendor with an out of office on'], ['ERROR', 'support-replyFlow: second automatic reply in 2 minutes, loop started again']],
     },
     permanent: {
-      file: 'src/main/mule/support-reply.xml',
+      file: 'src/main/mule/support-auto-reply.xml',
       where: 'Anypoint Studio: before the insert and the Email Send of support-replyFlow',
       lang: 'xml',
       before: `<db:insert config-ref="Support_DB">...</db:insert>
-<email:send config-ref="Mail_SMTP" fromAddress="support@brightmart.example.com"
+<email:send config-ref="Mail_SMTP" fromAddress="support@brightmart.example"
     subject="#['Your request ' ++ vars.caseId]">
   <email:to-addresses>
     <email:to-address value="#[attributes.fromAddress]"/>
@@ -1850,14 +1850,14 @@ import * from dw::core::Strings
       or (attributes.headers.'Precedence' default '') matches /(?i)(bulk|junk|auto_reply)/
       or (attributes.headers.'X-Auto-Response-Suppress' default '') != ''
       or (attributes.returnPath default '') == ''
-      or lower(attributes.fromAddress) == 'support@brightmart.example.com']"/>
+      or lower(attributes.fromAddress) == 'support@brightmart.example']"/>
 <choice>
   <when expression="#[vars.isAutomatic]">
     <logger level="INFO" message="#['Automatic mail from ' ++ attributes.fromAddress ++ ', no case, no answer']"/>
   </when>
   <otherwise>
     <db:insert config-ref="Support_DB">...</db:insert>
-    <email:send config-ref="Mail_SMTP" fromAddress="support@brightmart.example.com"
+    <email:send config-ref="Mail_SMTP" fromAddress="support@brightmart.example"
         subject="#['Your request ' ++ vars.caseId]">
       <email:to-addresses>
         <email:to-address value="#[attributes.fromAddress]"/>
@@ -1877,7 +1877,7 @@ import * from dw::core::Strings
           after: `<choice>
   <when expression="#[not (attributes.subject startsWith 'Automatic reply')]">
     <db:insert config-ref="Support_DB">...</db:insert>
-    <email:send config-ref="Mail_SMTP" fromAddress="support@brightmart.example.com" subject="#['Your request ' ++ vars.caseId]">...</email:send>
+    <email:send config-ref="Mail_SMTP" fromAddress="support@brightmart.example" subject="#['Your request ' ++ vars.caseId]">...</email:send>
   </when>
 </choice>`,
         },
@@ -1891,15 +1891,15 @@ import * from dw::core::Strings
 <choice>
   <when expression="#[isEmpty(payload) or now() > ((payload as DateTime) + |PT5M|)]">
     <db:insert config-ref="Support_DB">...</db:insert>
-    <email:send config-ref="Mail_SMTP" fromAddress="support@brightmart.example.com" subject="#['Your request ' ++ vars.caseId]">...</email:send>
+    <email:send config-ref="Mail_SMTP" fromAddress="support@brightmart.example" subject="#['Your request ' ++ vars.caseId]">...</email:send>
   </when>
 </choice>`,
         },
         {
-          label: 'Send the answer from no-reply@brightmart.example.com',
+          label: 'Send the answer from no-reply@brightmart.example',
           ok: false,
           note: 'The auto responder still answers the address it received from, and a no-reply mailbox that bounces or answers makes a second loop. The answer still has no automatic marker.',
-          after: `<email:send config-ref="Mail_SMTP" fromAddress="no-reply@brightmart.example.com"
+          after: `<email:send config-ref="Mail_SMTP" fromAddress="no-reply@brightmart.example"
     subject="#['Your request ' ++ vars.caseId]">
   <email:to-addresses>
     <email:to-address value="#[attributes.fromAddress]"/>
@@ -1931,7 +1931,7 @@ import * from dw::core::Strings
         { label: 'The Bayline mail gateway sets Precedence bulk on every mail, and the check treats that header alone as automatic.', ok: true },
         { label: 'The flow skips every mail from the bayline.example.com domain.', ok: false },
       ],
-      fixWhere: 'Anypoint Studio: the isAutomatic variable before the choice in support-replyFlow',
+      fixWhere: 'src/main/mule/auto-mail-rule.xml: the isAutomatic variable before the choice in support-replyFlow',
       fix: [
         { label: 'Trust Auto-Submitted when it is present, and read Precedence and the other headers only when it is missing', ok: true, note: 'Auto-Submitted: no is the sender saying that a person wrote the mail, even when a gateway adds Precedence bulk. Mail with no Auto-Submitted header is still checked with the old rules, so the loop stays closed.', log: [['INFO', 'support-replyFlow: Auto-Submitted no from planner@bayline.example.com, case C-{n} opened, answer sent']] },
         { label: 'Add planner@bayline.example.com to a list of allowed senders', ok: false, note: 'It fixes this sender. The next partner gateway that adds Precedence bulk drops its requests in the same way, and the list grows by hand.', log: [['INFO', 'Allowed senders: planner@bayline.example.com added'], ['WARN', 'support-replyFlow: automatic mail from dispatch2@bayline.example.com, no case (Precedence bulk)']] },
@@ -1945,7 +1945,7 @@ import * from dw::core::Strings
     runbook: {
       quick: 'Stop the flow, block the looping sender, and close the duplicate cases.',
       permanent: 'Before opening a case, skip mail with Auto-Submitted other than no, Precedence bulk, junk or auto_reply, X-Auto-Response-Suppress, an empty return path or our own address. Send each answer with Auto-Submitted: auto-replied.',
-      where: ['src/main/mule/support-reply.xml: the choice before the insert and the email:headers of the send'],
+      where: ['src/main/mule/support-auto-reply.xml: the choice before the insert and the email:headers of the send'],
       prevent: ['Alert when one sender opens more than 10 cases in an hour', 'Test the flow with an out of office mailbox in the test environment'],
     },
   },
@@ -1957,7 +1957,7 @@ import * from dw::core::Strings
     error: 'EMAIL:CONNECTIVITY: javax.net.ssl.SSLHandshakeException: Received fatal alert: protocol_version',
     symptom: 'From 22:00 every remittance mail to Bayline Carriers fails at connect. The credentials are fine.',
     story:
-      'Brightmart pays Bayline Carriers every night and mails a remittance advice through the partner relay smtp.bayline.example.com. Years ago the connection got the property mail.smtp.ssl.protocols=TLSv1 to work with an old relay. At 22:00 the Bayline mail team switched their relay to TLS 1.2 and 1.3 only. The handshake now ends with a protocol alert before the login, and 640 remittance advices are waiting.',
+      'Brightmart pays Bayline Carriers every night and mails a remittance advice through the partner relay smtp.bayline.example.com. The mail connection was set up years ago. Since 22:00 yesterday every send fails before the login, and 640 remittance advices are waiting.',
     app: 'remittance-mailer',
     flow: {
       name: 'remittance-mailFlow',
@@ -1995,7 +1995,7 @@ import * from dw::core::Strings
     evidence: [
       { title: 'Bayline mail team change', text: '22:00 smtp.bayline.example.com accepts TLS 1.2 and TLS 1.3 only\nTLS 1.0 and 1.1 are refused with the protocol_version alert' },
       { title: 'Handshake test from the worker', text: 'openssl s_client -starttls smtp -connect smtp.bayline.example.com:587 -tls1\n  alert protocol version\nopenssl s_client ... -tls1_2\n  Protocol: TLSv1.2, Verify return code: 0 (ok)' },
-      { title: 'The connection in global.xml', text: `<email:smtp-config name="Bayline_SMTP">
+      { title: 'The connection in remittance-mailer.xml', text: `<email:smtp-config name="Bayline_SMTP">
   <email:smtp-connection host="\${bayline.smtp.host}" port="587"
       user="\${bayline.smtp.user}" password="\${secure::bayline.smtp.password}">
     <email:properties>
@@ -2021,16 +2021,16 @@ import * from dw::core::Strings
       tools: [
         { id: 'change', title: 'Bayline mail team change', relevant: true, text: '22:00 smtp.bayline.example.com accepts TLS 1.2 and 1.3 only\nTLS 1.0 and 1.1 are refused\nAnswer: protocol_version alert', says: 'The partner removed the old versions at 22:00. This is when our mails started to fail.' },
         { id: 'test', title: 'Handshake test from the worker', relevant: true, text: 'openssl s_client -tls1\n  alert protocol version\nopenssl s_client -tls1_2\n  Protocol: TLSv1.2, Verify return code: 0 (ok)', says: 'The old version is refused and TLS 1.2 works from the same worker.' },
-        { id: 'xml', title: 'The connection in global.xml', relevant: true, text: 'Bayline_SMTP\n  mail.smtp.starttls.enable = true\n  mail.smtp.ssl.protocols = TLSv1', says: 'The app is told to offer only TLS 1.0, so it never offers a version the relay accepts.' },
+        { id: 'xml', title: 'The connection in remittance-mailer.xml', relevant: true, text: 'Bayline_SMTP\n  mail.smtp.starttls.enable = true\n  mail.smtp.ssl.protocols = TLSv1', says: 'The app is told to offer only TLS 1.0, so it never offers a version the relay accepts.' },
         { id: 'pw', title: 'Secure property bayline.smtp.password', relevant: false, text: 'Set, changed 2 weeks ago\nNo login is tried yet in the failed runs', says: 'The password is not the problem. The error comes before the login.' },
         { id: 'dns', title: 'DNS and port check for smtp.bayline.example.com', relevant: false, text: 'Name resolves\nPort 587 open\nRound trip: 22 ms', says: 'The relay can be reached. Only the version of TLS is refused.' },
         { id: 'db', title: 'Remittance database', relevant: false, text: 'Rows not yet mailed: 640\nSelect time: 0.4 s\nErrors: 0', says: 'The advices are read fine. They wait because the send fails.' },
       ],
       edit: {
         hints: [
-          'The alert comes before the login. Which setting in the file decides the TLS version the app offers?',
+          'Open src/main/mule/remittance-mailer.xml. Change this: the Bayline_SMTP connection configuration, with a TLS context in remittance-mailer.xml.',
           'Remove the forced TLSv1 property. Add a tls:context that enables TLS 1.2 and 1.3 with a trust store, and point the connection to it. Keep STARTTLS required.',
-          'tls:context name="Bayline_TLS" enabledProtocols="TLSv1.2,TLSv1.3" with a tls:trust-store, tlsContext="Bayline_TLS" on the connection, and the property mail.smtp.starttls.required = true in place of ssl.protocols.',
+          '1. At the top add <tls:context name="Bayline_TLS" enabledProtocols="TLSv1.2,TLSv1.3"> 2. After the line <tls:context name="Bayline_TLS" enabledProtocols="TLSv1.2,TLSv1.3"> add <tls:trust-store path="${tls.truststore.path}" password="${secure::tls.truststore.password}" type="jks"/> </tls:context> 3. In <email:smtp-connection>, replace user="${bayline.smtp.user}" password="${secure::bayline.smtp.password}"> with user="${bayline.smtp.user}" password="${secure::bayline.smtp.password}" tlsContext="Bayline_TLS"> 4. Replace <email:property key="mail.smtp.ssl.protocols" value="TLSv1"/> with <email:property key="mail.smtp.starttls.required" value="true"/>',
         ],
         template: `[[ctx|]]
 [[trust|]]
@@ -2072,8 +2072,8 @@ import * from dw::core::Strings
       back: [['INFO', 'Bayline mail team: the temporary TLS 1.0 rule for our address ended'], ['ERROR', 'Bayline_SMTP: EMAIL:CONNECTIVITY Received fatal alert: protocol_version']],
     },
     permanent: {
-      file: 'src/main/mule/global.xml',
-      where: 'Anypoint Studio: the Bayline_SMTP connection configuration, with a TLS context in global.xml',
+      file: 'src/main/mule/remittance-mailer.xml',
+      where: 'Anypoint Studio: the Bayline_SMTP connection configuration, with a TLS context in remittance-mailer.xml',
       lang: 'xml',
       before: `<email:smtp-config name="Bayline_SMTP">
   <email:smtp-connection host="\${bayline.smtp.host}" port="587"
@@ -2152,7 +2152,7 @@ import * from dw::core::Strings
       log: [
         ['INFO', 'Bayline_SMTP: connect to smtp.bayline.example.com, STARTTLS offered, TLSv1.3'],
         ['ERROR', 'Bayline_SMTP: EMAIL:CONNECTIVITY PKIX path building failed, issuer CN=Bayline Issuing CA 2'],
-        ['WARN', 'Bayline_TLS: certificate of smtp.bayline.example.com valid from 05 Nov 21:40, worker time 05 Nov 22:31'],
+        ['WARN', 'Bayline_TLS: certificate of smtp.bayline.example.com valid from 02 Nov 21:40, worker time 02 Nov 22:31'],
         ['DEBUG', 'Bayline_TLS: remittance-truststore.jks holds Bayline Root CA and Bayline Issuing CA 1'],
       ],
       causes: [
@@ -2161,7 +2161,7 @@ import * from dw::core::Strings
         { label: 'Bayline renewed the certificate with a new issuing CA that the trust store of the app does not hold.', ok: true },
         { label: 'The clock of the worker is wrong, so the certificate looks not yet valid.', ok: false },
       ],
-      fixWhere: 'The trust store file behind tls.truststore.path in config-prod.yaml, with its password in secure properties',
+      fixWhere: 'The trust store file behind tls.truststore.path in config.yaml, with its password in secure properties',
       fix: [
         { label: 'Set mail.smtp.ssl.trust to the relay host name', ok: false, note: 'The handshake passes because the check of this host certificate is switched off. A forged relay would be accepted too, and the remittance advices carry bank details.', log: [['INFO', 'mail.smtp.ssl.trust set, app redeployed'], ['WARN', 'Bayline_TLS: certificate check off for smtp.bayline.example.com']] },
         { label: 'Import the leaf certificate of the relay into the trust store', ok: false, note: 'It works today. The leaf certificate is renewed every 90 days, so the same error returns at the next renewal.', log: [['INFO', 'remittance-truststore.jks: leaf certificate imported'], ['INFO', 'Bayline_SMTP: connected, valid until 03 Feb, the error returns on that day']] },
@@ -2175,7 +2175,7 @@ import * from dw::core::Strings
     runbook: {
       quick: 'Ask the partner mail team to allow the old protocol for our address for a few days, and mail the waiting advices.',
       permanent: 'Remove the forced TLSv1 property and add a tls:context with enabledProtocols TLSv1.2,TLSv1.3 and a trust store to the SMTP connection, with STARTTLS required.',
-      where: ['src/main/mule/global.xml: Bayline_SMTP and the Bayline_TLS context', 'src/main/resources/config-prod.yaml: tls.truststore.*'],
+      where: ['src/main/mule/remittance-mailer.xml: Bayline_SMTP and the Bayline_TLS context', 'src/main/resources/config.yaml: tls.truststore.*'],
       prevent: ['Search every Mule app for pinned mail.*.ssl.protocols properties', 'Ask partners for their TLS change calendar and test the handshake from the worker before each change'],
     },
   },
@@ -2187,7 +2187,7 @@ import * from dw::core::Strings
     error: 'MULE:UNKNOWN: java.io.IOException: Stream closed',
     symptom: 'About one in three supplier invoice mails fails in the Transform step with Stream closed. The mails are marked as read, so nobody sees them again.',
     story:
-      'Brightmart suppliers mail their invoices as PDF to invoices@brightmart.example.com. The flow reads each mail with the IMAP listener and hands it to an async scope so the next poll is not held up. The Transform step inside the async scope reads the PDF attachment. When the scope starts late, the listener has already finished the mail and closed the folder, and the attachment stream is closed with it. 212 invoices are marked as read and were never saved.',
+      'Brightmart suppliers mail their invoices as PDF to invoices@brightmart.example. A flow reads each mail with the IMAP listener and saves the PDF. About one mail in three now fails with Stream closed, and 212 invoices are marked as read but were never saved.',
     app: 'invoice-mail-intake',
     flow: {
       name: 'invoice-mailFlow',
@@ -2225,7 +2225,7 @@ import * from dw::core::Strings
     evidence: [
       { title: 'Runtime Manager logs', text: 'ERROR invoice-mailFlow/async java.io.IOException: Stream closed\n  at org.mule.runtime.core.api.streaming.bytes.CursorStreamProvider.openCursor\n  at DataWeave transform: payload.attachments.\'invoice.pdf\'\nThe error is on the async thread, the listener thread already ended' },
       { title: 'Mailbox and table', text: 'INVOICES folder: 212 mails read since Monday, all marked as read\nSELECT COUNT(*) FROM SUPPLIER_INVOICES WHERE received_on >= Monday:  1,874\nMails with an attachment since Monday: 2,086' },
-      { title: 'The flow in invoice-mail.xml', text: `<flow name="invoice-mailFlow">
+      { title: 'The flow in invoice-mail-intake.xml', text: `<flow name="invoice-mailFlow">
   <email:listener-imap config-ref="Invoice_IMAP" folder="INVOICES">
     <scheduling-strategy>
       <fixed-frequency frequency="30000"/>
@@ -2253,16 +2253,16 @@ import * from dw::core::Strings
       tools: [
         { id: 'logs', title: 'Runtime Manager logs', relevant: true, text: 'ERROR invoice-mailFlow/async java.io.IOException: Stream closed\n  at CursorStreamProvider.openCursor\n  in the transform that reads the attachment\nThread: the async thread, the listener thread is done', says: 'The error is on the async thread, after the listener has finished. The stream was closed with the folder.' },
         { id: 'counts', title: 'Mailbox and table counts since Monday', relevant: true, text: 'Mails with an attachment: 2,086\nRows in SUPPLIER_INVOICES: 1,874\nMails marked as read in INVOICES: 212 more than rows', says: '212 mails were read and never saved. That is the lost part, and nothing brings them back by itself.' },
-        { id: 'xml', title: 'The flow in invoice-mail.xml', relevant: true, text: 'email:listener-imap  INVOICES, every 30 s\nasync\n  ee:transform  read the PDF attachment\n  db:insert  SUPPLIER_INVOICES', says: 'The transform that reads the stream runs inside the async scope.' },
+        { id: 'xml', title: 'The flow in invoice-mail-intake.xml', relevant: true, text: 'email:listener-imap  INVOICES, every 30 s\nasync\n  ee:transform  read the PDF attachment\n  db:insert  SUPPLIER_INVOICES', says: 'The transform that reads the stream runs inside the async scope.' },
         { id: 'heap', title: 'Runtime Manager: worker memory', relevant: false, text: 'Heap 47%\nNo OutOfMemoryError\nRestarts: 0', says: 'There is no memory problem. The stream is closed on purpose by the folder.' },
         { id: 'db', title: 'Invoice database', relevant: false, text: 'SUPPLIER_INVOICES: 1,874 rows since Monday\nInsert time: 5 ms\nErrors: 0', says: 'The database saves every invoice it receives. The lost ones never reach it.' },
         { id: 'server', title: 'Mail server status', relevant: false, text: 'IMAP session: ok\nFolder INVOICES: open\nA poll of 14 mails ends in 2 s', says: 'The mail server is fine and fast.' },
       ],
       edit: {
         hints: [
-          'The stream belongs to the folder, and the folder closes when the listener is done with the mail. Where must the attachment be read?',
+          'Open src/main/mule/invoice-mail-intake.xml. Change this: the async scope in invoice-mailFlow.',
           'Take the async scope away. Read the PDF to bytes in the transform right after the listener, then insert, then move the mail to Processed.',
-          'Transform: output application/java, supplier from attributes.fromAddress and pdf: payload.attachments."invoice.pdf" as Binary. After the insert: email:move-to-folder from INVOICES to Processed with emailId attributes.id.',
+          '1. Replace <async> <ee:transform doc:name="read the PDF attachment"/> with <ee:transform> <ee:message> <ee:set-payload><![CDATA[%dw 2.0 output application/java --- { supplier: attributes.fromAddress, pdf: payload.attachments."invoice.pdf" as Binary }]]></ee:set-payload> </ee:message> </ee:transform> 2. Replace </async> with <email:move-to-folder config-ref="Invoice_IMAP" emailId="#[attributes.id]" sourceFolder="INVOICES" targetFolder="Processed"/>',
         ],
         template: `<email:listener-imap config-ref="Invoice_IMAP" folder="INVOICES">
   <scheduling-strategy>
@@ -2297,7 +2297,7 @@ import * from dw::core::Strings
       back: [['INFO', 'invoice-mailFlow: 30 s poll, 22 new mails, each one handed to the async scope'], ['ERROR', 'invoice-mailFlow/async: MULE:UNKNOWN java.io.IOException: Stream closed']],
     },
     permanent: {
-      file: 'src/main/mule/invoice-mail.xml',
+      file: 'src/main/mule/invoice-mail-intake.xml',
       where: 'Anypoint Studio: the async scope in invoice-mailFlow',
       lang: 'xml',
       before: `<email:listener-imap config-ref="Invoice_IMAP" folder="INVOICES">
@@ -2400,7 +2400,7 @@ output application/java
         { label: 'The Processed folder is missing, so the move step fails and the poll ends.', ok: false },
         { label: 'The password of the mail account was changed in the middle of the poll.', ok: false },
       ],
-      fixWhere: 'Anypoint Studio: the Invoice_IMAP listener of invoice-mailFlow',
+      fixWhere: 'src/main/mule/invoice-listener.xml: the Invoice_IMAP listener of invoice-mailFlow',
       fix: [
         { label: 'Raise mail.imaps.timeout to 60 minutes', ok: false, note: 'That property is the wait for one answer on the socket. It does not change the 30 minutes of session time that the server allows.', log: [['INFO', 'mail.imaps.timeout 3600000, app redeployed'], ['ERROR', 'Invoice_IMAP: FolderClosedException * BYE Maximum session time of 30 minutes reached']] },
         { label: 'Go back to the async scope so the mails are handled in parallel', ok: false, note: 'The attachment streams are closed before the scope reads them, and the lost invoices of the first incident come back.', log: [['INFO', 'Async scope added, app redeployed'], ['ERROR', 'invoice-mailFlow/async: MULE:UNKNOWN java.io.IOException: Stream closed']] },
@@ -2414,7 +2414,7 @@ output application/java
     runbook: {
       quick: 'Mark the mails of the last days as unread and let the listener read them again.',
       permanent: 'Handle the mail in the listener flow with no async scope, read the attachment into bytes in the first transform, and move the mail to Processed after the insert.',
-      where: ['src/main/mule/invoice-mail.xml: invoice-mailFlow, the async scope and the transform', 'The mailbox: a Processed folder the service account can write to'],
+      where: ['src/main/mule/invoice-mail-intake.xml: invoice-mailFlow, the async scope and the transform', 'The mailbox: a Processed folder the service account can write to'],
       prevent: ['Never read a mail attachment after the scope that received it has ended', 'Alert when the mails read in a day differ from the rows saved by more than 2 percent'],
     },
   },
@@ -2426,7 +2426,7 @@ output application/java
     error: 'DB:QUERY_EXECUTION: java.sql.SQLTransactionRollbackException: Deadlock found when trying to get lock; try restarting transaction',
     symptom: 'Customers get an order confirmation for an order that does not exist. Support finds no row in ORDERS for the number in the mail.',
     story:
-      'Brightmart saves a web order and mails the confirmation in one flow. The Email Send step sits inside the Try scope that holds the database transaction, between the insert of the order and the update of the stock. At peak the stock update hits a deadlock and the whole transaction is rolled back. The email connector cannot be rolled back, so the confirmation for the order has already gone out.',
+      'Brightmart saves a web order, updates the stock and mails the confirmation in one flow. At peak some customers get a confirmation, but support finds no row in ORDERS for the number in the mail.',
     app: 'web-order-intake',
     flow: {
       name: 'order-confirmFlow',
@@ -2464,9 +2464,9 @@ output application/java
     evidence: [
       { title: 'Database deadlock log', text: 'LATEST DETECTED DEADLOCK\n(1) TRANSACTION: UPDATE STOCK SET qty = qty - 1 WHERE sku = \'SKU-1042\'\n(2) TRANSACTION: UPDATE STOCK SET qty = qty - 2 WHERE sku = \'SKU-1042\'\nWE ROLL BACK TRANSACTION (1)' },
       { title: 'Mail log against ORDERS', text: 'Confirmations sent today: 4,120\nRows in ORDERS today: 4,082\nDifference: 38 mails with an order number that was never committed' },
-      { title: 'The flow in order-confirm.xml', text: `<try transactionalAction="ALWAYS_BEGIN">
+      { title: 'The flow in web-order-intake.xml', text: `<try transactionalAction="ALWAYS_BEGIN">
   <db:insert config-ref="Orders_DB">...</db:insert>
-  <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+  <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
       subject="#['Your order ' ++ vars.orderNo]">...</email:send>
   <db:update config-ref="Orders_DB">...</db:update>
 </try>` },
@@ -2487,22 +2487,22 @@ output application/java
       tools: [
         { id: 'deadlock', title: 'Database deadlock log', relevant: true, text: 'LATEST DETECTED DEADLOCK\n(1) UPDATE STOCK SET qty = qty-1 WHERE sku = SKU-1042\n(2) UPDATE STOCK SET qty = qty-2 WHERE sku = SKU-1042\nWE ROLL BACK TRANSACTION (1)', says: 'Two orders for the same SKU wait for each other. The database rolls one back, and its order is gone.' },
         { id: 'diff', title: 'Mail log compared with ORDERS', relevant: true, text: 'Confirmations sent today: 4,120\nRows in ORDERS today: 4,082\nMails without a committed order: 38', says: 'Exactly the rolled back orders got a mail. The mail went out before the commit.' },
-        { id: 'xml', title: 'The flow in order-confirm.xml', relevant: true, text: 'try transactionalAction=ALWAYS_BEGIN\n  db:insert  ORDERS\n  email:send  confirmation\n  db:update  STOCK', says: 'The mail step sits between two database steps, inside the transaction.' },
+        { id: 'xml', title: 'The flow in web-order-intake.xml', relevant: true, text: 'try transactionalAction=ALWAYS_BEGIN\n  db:insert  ORDERS\n  email:send  confirmation\n  db:update  STOCK', says: 'The mail step sits between two database steps, inside the transaction.' },
         { id: 'relay', title: 'Mail relay log', relevant: false, text: 'Accepted today: 4,120\nRefused: 0\nDeferred: 0', says: 'The relay took every mail. Nothing is wrong with sending.' },
         { id: 'web', title: 'Web traffic to POST /orders', relevant: false, text: 'Requests today: 4,120\nSlowest 5%: 380 ms\nStatus 5xx: 38', says: 'The traffic is normal. The 38 errors are the rolled back orders.' },
         { id: 'worker', title: 'Runtime Manager: worker health', relevant: false, text: 'CPU 55% at the peak\nHeap 60%\nRestarts: 0', says: 'The worker is healthy, even at the peak.' },
       ],
       edit: {
         hints: [
-          'A rollback undoes the database but not the mail. In which order must the steps happen so that the mail only follows a saved order?',
+          'Open src/main/mule/web-order-intake.xml. Change this: the Try scope of order-confirmFlow.',
           'Keep the insert and the stock update in the first Try. Close it, and send the mail in a second Try after it. Then set a flag and handle a mail error in that second Try.',
-          'First Try: insert and update. Then </try>, a second <try>, the send, a db:update that sets ORDERS.confirmed = Y, an error-handler with on-error-continue for EMAIL errors, and </try>.',
+          '1. After the line <db:insert config-ref="Orders_DB">...</db:insert> add <db:update config-ref="Orders_DB">...</db:update> 2. After the line <db:update config-ref="Orders_DB">...</db:update> add </try> <!-- the transaction is committed here --> <try> 3. Replace <db:update config-ref="Orders_DB">...</db:update> with <db:update config-ref="Orders_DB"> <db:sql>UPDATE ORDERS SET confirmed = \'Y\' WHERE order_no = :no</db:sql> <db:input-parameters>#[{ no: vars.orderNo }]</db:input-parameters> </db:update> 4. After the line <db:update config-ref="Orders_DB"> <db:sql>UPDATE ORDERS SET confirmed = \'Y\' WHERE order_no = :no</db:sql> <db:input-parameters>#[{ no: vars.orderNo }]</db:input-parameters> </db:update> add <error-handler> <on-error-continue type="EMAIL:CONNECTIVITY, EMAIL:SEND"> <logger level="WARN" message="#[\'Confirmation for \' ++ vars.orderNo ++ \' not sent, flag stays N\']"/> </on-error-continue> </error-handler>',
         ],
         template: `<try transactionalAction="ALWAYS_BEGIN">
   <db:insert config-ref="Orders_DB">...</db:insert>
   [[upd|]]
   [[commit|]]
-  <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+  <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
       subject="#['Your order ' ++ vars.orderNo]">...</email:send>
   [[flag|<db:update config-ref="Orders_DB">...</db:update>]]
   [[eh|]]
@@ -2536,12 +2536,12 @@ output application/java
       back: [['INFO', 'order-confirmFlow: stock updates slow down, 3 orders wait for the same lock'], ['ERROR', 'order-confirmFlow: DB:QUERY_EXECUTION deadlock, confirmation sent for a rolled back order']],
     },
     permanent: {
-      file: 'src/main/mule/order-confirm.xml',
+      file: 'src/main/mule/web-order-intake.xml',
       where: 'Anypoint Studio: the Try scope of order-confirmFlow',
       lang: 'xml',
       before: `<try transactionalAction="ALWAYS_BEGIN">
   <db:insert config-ref="Orders_DB">...</db:insert>
-  <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+  <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
       subject="#['Your order ' ++ vars.orderNo]">...</email:send>
   <db:update config-ref="Orders_DB">...</db:update>
 </try>`,
@@ -2556,7 +2556,7 @@ output application/java
 </try>
 <!-- the transaction is committed here -->
 <try>
-  <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+  <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
       subject="#['Your order ' ++ vars.orderNo]">...</email:send>
   <db:update config-ref="Orders_DB">
     <db:sql>UPDATE ORDERS SET confirmed = 'Y' WHERE order_no = :no</db:sql>
@@ -2578,7 +2578,7 @@ output application/java
   <db:update config-ref="Orders_DB">...</db:update>
   <error-handler>
     <on-error-continue type="DB:QUERY_EXECUTION">
-      <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+      <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
           subject="#['Your order ' ++ vars.orderNo]">...</email:send>
     </on-error-continue>
   </error-handler>
@@ -2590,7 +2590,7 @@ output application/java
           note: 'The email connector is not an XA resource and cannot be rolled back. The mail is sent at the Email Send step either way.',
           after: `<try transactionalAction="ALWAYS_BEGIN" transactionType="XA">
   <db:insert config-ref="Orders_DB">...</db:insert>
-  <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+  <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
       subject="#['Your order ' ++ vars.orderNo]">...</email:send>
   <db:update config-ref="Orders_DB">...</db:update>
 </try>`,
@@ -2602,7 +2602,7 @@ output application/java
           after: `<until-successful maxRetries="3" millisBetweenRetries="1000">
   <try transactionalAction="ALWAYS_BEGIN">
     <db:insert config-ref="Orders_DB">...</db:insert>
-    <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example.com"
+    <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
         subject="#['Your order ' ++ vars.orderNo]">...</email:send>
     <db:update config-ref="Orders_DB">...</db:update>
   </try>
@@ -2631,7 +2631,7 @@ output application/java
         { label: 'The flag is set to Y before the send, so the mail is skipped.', ok: false },
         { label: 'The Email Send moved back into the transaction.', ok: false },
       ],
-      fixWhere: 'Anypoint Studio: a new scheduler flow in order-confirm.xml, and a send_tries column on ORDERS',
+      fixWhere: 'src/main/mule/confirmation-resend.xml: a new scheduler flow in web-order-intake.xml, and a send_tries column on ORDERS',
       fix: [
         { label: 'Retry the send 3 times with until-successful, 1 second apart', ok: false, note: 'The relay was down for 25 minutes. Three tries in 3 seconds all fail, and the flag stays N as before.', log: [['INFO', 'until-successful maxRetries 3, app redeployed'], ['WARN', 'order-confirmFlow: Confirmation for W-{n} not sent after 3 tries, flag stays N']] },
         { label: 'Set confirmed to Y even when the send fails', ok: false, note: 'The count looks right, but the customer has no mail and nobody can find the order any more.', log: [['INFO', 'ORDERS.confirmed set to Y on a send error'], ['WARN', 'Support: customer asks for the confirmation of W-{n}, the table says Y']] },
@@ -2645,7 +2645,7 @@ output application/java
     runbook: {
       quick: 'Run the flow one order at a time to stop the deadlocks while the flow is changed.',
       permanent: 'Keep only database work in the transaction and put the Email Send after the Try scope, with its own error handler and a confirmed flag on ORDERS.',
-      where: ['src/main/mule/order-confirm.xml: order-confirmFlow, the Try scope and the send after it', 'The ORDERS table: a confirmed column'],
+      where: ['src/main/mule/web-order-intake.xml: order-confirmFlow, the Try scope and the send after it', 'The ORDERS table: a confirmed column'],
       prevent: ['Review every flow for an email, HTTP or queue step inside a transactional scope', 'Compare confirmations sent with rows committed each day and alert on a difference'],
     },
   },
@@ -2657,7 +2657,7 @@ output application/java
     error: 'EMAIL:SEND: javax.mail.SendFailedException: Invalid Addresses; nested exception is: com.sun.mail.smtp.SMTPAddressFailedException: 550 5.1.1 <j.lee@old-mail.example.com> User unknown',
     symptom: 'The Friday promotion goes to nobody. The log shows one rejected address and the flow ends in error with no mail sent.',
     story:
-      'Brightmart mails a weekly offer to its loyalty customers. The flow reads the list of 1,200 subscribers for a store group and sends one mail with all of them in the to-addresses. Last night one address on the list was closed by its provider. The relay answers 550 User unknown for that recipient and rejects the whole message, so none of the other 1,199 customers got the offer.',
+      'Brightmart mails a weekly offer to its loyalty customers. The flow reads the list of 1,200 subscribers for a store group and mails them the offer. Last Friday the log showed one rejected address, and none of the customers got the offer.',
     app: 'offer-mailer',
     flow: {
       name: 'offer-mailFlow',
@@ -2695,7 +2695,7 @@ output application/java
     evidence: [
       { title: 'Relay response for the one mail', text: 'RCPT TO:<j.lee@old-mail.example.com>\n550 5.1.1 User unknown\nRCPT TO:<(1199 other addresses)> 250 OK\nMessage rejected: the sender is configured to stop on a failed recipient' },
       { title: 'Flow summary', text: 'offer-mailFlow 07:00: 1 Email Send with 1200 to-addresses\nResult: error, 0 mails delivered\nBounce history: 11 addresses bounced last month' },
-      { title: 'The send in offer-mail.xml', text: `<email:send config-ref="Mail_SMTP" fromAddress="offers@brightmart.example.com"
+      { title: 'The send in offer-mailer.xml', text: `<email:send config-ref="Mail_SMTP" fromAddress="offers@brightmart.example"
     subject="This week at Brightmart">
   <email:to-addresses>
     <email:to-address value="#[payload]"/>
@@ -2721,19 +2721,19 @@ output application/java
       tools: [
         { id: 'relay', title: 'Relay response for the one mail', relevant: true, text: 'RCPT TO:<j.lee@old-mail.example.com>  550 5.1.1 User unknown\n1,199 other recipients: 250 OK\nMessage rejected: stop on a failed recipient', says: 'One bad address makes the relay reject the whole mail for all 1,200 recipients.' },
         { id: 'summary', title: 'Flow summary of offer-mailFlow', relevant: true, text: 'One Email Send with 1,200 to-addresses\nResult: error, 0 mails delivered\nBounces last month: 11 addresses', says: 'Everything is in one send. Closed addresses are normal and will come again.' },
-        { id: 'xml', title: 'The send in offer-mail.xml', relevant: true, text: 'ee:transform  payload map s.email\nemail:send  to-address value payload\nNo loop, no error handler', says: 'One send takes the whole list, and nothing catches an error for a single address.' },
+        { id: 'xml', title: 'The send in offer-mailer.xml', relevant: true, text: 'ee:transform  payload map s.email\nemail:send  to-address value payload\nNo loop, no error handler', says: 'One send takes the whole list, and nothing catches an error for a single address.' },
         { id: 'list', title: 'Subscriber list query', relevant: false, text: 'Rows for store group 7: 1,200\nEmpty addresses: 0\nQuery time: 0.3 s', says: 'The list is read fine and every row has an address.' },
         { id: 'smtp', title: 'Relay availability', relevant: false, text: 'Relay up, login accepted\nTLS 1.2\nAnswer time: 90 ms', says: 'The relay works and answers fast. It only refuses this message.' },
         { id: 'html', title: 'The offer HTML', relevant: false, text: 'offerHtml: 38 KB\nRenders in 3 mail apps\nNo broken links', says: 'The content is fine and not too big.' },
       ],
       edit: {
         hints: [
-          'One message for 1,200 people fails as a whole. What would make a bad address fail only for itself?',
+          'Open src/main/mule/offer-mailer.xml. Change this: the Email Send of offer-mailFlow.',
           'Send one mail per subscriber inside a For Each. Wrap the send in a Try with an error handler for EMAIL errors, and mark the subscriber as bounced.',
-          'foreach collection="#[payload]" and try; the to-address becomes payload.email. The handler is on-error-continue for EMAIL:SEND and EMAIL:CONNECTIVITY, it logs and updates SUBSCRIBERS SET bounced = Y. Close try and foreach.',
+          '1. Replace <ee:transform> <ee:set-payload>%dw 2.0 output application/java --- payload map (s) -> s.email</ee:set-payload> </ee:transform> with <foreach collection="#[payload]"> <try> 2. After the line <email:to-address value="#[payload add .email 3. After the line </email:send> add <error-handler> <on-error-continue type="EMAIL:SEND, EMAIL:CONNECTIVITY"> <logger level="WARN" message="#[\'Offer not sent to \' ++ payload.email ++ \': \' ++ error.description]"/> <db:update config-ref="Offers_DB"> <db:sql>UPDATE SUBSCRIBERS SET bounced = \'Y\' WHERE id = :id</db:sql> <db:input-parameters>#[{ id: payload.id }]</db:input-parameters> </db:update> </on-error-continue> </error-handler> 4. After the line <error-handler> <on-error-continue type="EMAIL:SEND, EMAIL:CONNECTIVITY"> <logger level="WARN" message="#[\'Offer not sent to \' ++ payload.email ++ \': \' ++ error.description]"/> <db:update config-ref="Offers_DB"> <db:sql>UPDATE SUBSCRIBERS SET bounced = \'Y\' WHERE id = :id</db:sql> <db:input-parameters>#[{ id: payload.id }]</db:input-parameters> </db:update> </on-error-continue> </error-handler> add </try> </foreach>',
         ],
         template: `[[loop|<ee:transform> <ee:set-payload>%dw 2.0 output application/java --- payload map (s) -> s.email</ee:set-payload> </ee:transform>]]
-<email:send config-ref="Mail_SMTP" fromAddress="offers@brightmart.example.com"
+<email:send config-ref="Mail_SMTP" fromAddress="offers@brightmart.example"
     subject="This week at Brightmart">
   <email:to-addresses>
     <email:to-address value="#[payload[[em|]]]"/>
@@ -2773,7 +2773,7 @@ output application/java
       back: [['INFO', 'offer-mailFlow: Friday run, 1214 subscribers, one mail to 1214 recipients'], ['ERROR', 'offer-mailFlow: EMAIL:SEND 550 5.1.1 <a.ruiz@gone.example.com> User unknown, mail rejected for all recipients']],
     },
     permanent: {
-      file: 'src/main/mule/offer-mail.xml',
+      file: 'src/main/mule/offer-mailer.xml',
       where: 'Anypoint Studio: the Email Send of offer-mailFlow',
       lang: 'xml',
       before: `<ee:transform>
@@ -2782,7 +2782,7 @@ output application/java
 ---
 payload map (s) -> s.email</ee:set-payload>
 </ee:transform>
-<email:send config-ref="Mail_SMTP" fromAddress="offers@brightmart.example.com"
+<email:send config-ref="Mail_SMTP" fromAddress="offers@brightmart.example"
     subject="This week at Brightmart">
   <email:to-addresses>
     <email:to-address value="#[payload]"/>
@@ -2798,7 +2798,7 @@ payload map (s) -> s.email</ee:set-payload>
           note: 'A bad address now fails one iteration. The error handler logs it, marks the subscriber as bounced in the database so the next list skips it, and the loop goes on. Each customer also sees only their own address, which a shared to-list did not give.',
           after: `<foreach collection="#[payload]">
   <try>
-    <email:send config-ref="Mail_SMTP" fromAddress="offers@brightmart.example.com"
+    <email:send config-ref="Mail_SMTP" fromAddress="offers@brightmart.example"
         subject="This week at Brightmart">
       <email:to-addresses>
         <email:to-address value="#[payload.email]"/>
@@ -2838,7 +2838,7 @@ payload map (s) -> s.email</ee:set-payload>
           ok: false,
           note: 'The log gets quieter, but the relay rejects the one mail with all 1200 recipients, so the flow carries on and nobody gets the offer.',
           after: `<try>
-  <email:send config-ref="Mail_SMTP" fromAddress="offers@brightmart.example.com"
+  <email:send config-ref="Mail_SMTP" fromAddress="offers@brightmart.example"
       subject="This week at Brightmart">...</email:send>
   <error-handler>
     <on-error-continue type="EMAIL:SEND">
@@ -2852,7 +2852,7 @@ payload map (s) -> s.email</ee:set-payload>
           ok: false,
           note: 'A closed address does not come back. Each retry gets the same 550 and the flow ends in error after the last one.',
           after: `<until-successful maxRetries="5" millisBetweenRetries="3000">
-  <email:send config-ref="Mail_SMTP" fromAddress="offers@brightmart.example.com"
+  <email:send config-ref="Mail_SMTP" fromAddress="offers@brightmart.example"
       subject="This week at Brightmart">...</email:send>
 </until-successful>`,
         },
@@ -2879,7 +2879,7 @@ payload map (s) -> s.email</ee:set-payload>
         { label: 'The update sets bounced for the whole list, not for one id.', ok: false },
         { label: 'The relay rejected the offers as spam with a 550 5.7.1 answer.', ok: false },
       ],
-      fixWhere: 'Anypoint Studio: the error handler inside the For Each of offer-mailFlow',
+      fixWhere: 'src/main/mule/offer-bounces.xml: the error handler inside the For Each of offer-mailFlow',
       fix: [
         { label: 'Mark a subscriber as bounced only for a 550 5.1.1 answer, and retry a connection error without marking anyone', ok: true, note: 'A 550 5.1.1 is the relay saying that the address does not exist, so it is the only answer that marks a subscriber. A connection error says nothing about the address, so the mail is tried again after 60 seconds and the flag stays N.', log: [['INFO', 'offer-mailFlow: connection error for s.park@example.com, retry in 60 s, no mark']] },
         { label: 'Remove the update and only log the error', ok: false, note: 'Closed addresses are tried again every Friday, the bounce rate grows, and the relay can start to limit the sender.', log: [['INFO', 'Update removed, app redeployed'], ['WARN', 'offer-mailFlow: 550 5.1.1 for a.ruiz@gone.example.com, same address as last Friday']] },
@@ -2893,7 +2893,7 @@ payload map (s) -> s.email</ee:set-payload>
     runbook: {
       quick: 'Remove the rejected address from the list by hand and run the flow again.',
       permanent: 'Send one mail per subscriber in a For Each, catch EMAIL:SEND for that mail only, and mark the address as bounced in the database so later runs skip it.',
-      where: ['src/main/mule/offer-mail.xml: offer-mailFlow, the transform and the send', 'The SUBSCRIBERS table: a bounced column and a filter in the select'],
+      where: ['src/main/mule/offer-mailer.xml: offer-mailFlow, the transform and the send', 'The SUBSCRIBERS table: a bounced column and a filter in the select'],
       prevent: ['Read the bounce mailbox and mark hard bounces on the same day', 'Alert when a send run delivers less than 95 percent of the list'],
     },
   },
@@ -2905,7 +2905,7 @@ payload map (s) -> s.email</ee:set-payload>
     error: 'No error: the second mail with the attachment price-list.csv replaces the first file',
     symptom: 'Buyers ask for price lists that the log shows as saved. The shared folder holds one price-list.csv per day, not one per supplier.',
     story:
-      'Brightmart suppliers mail price lists to prices@brightmart.example.com and almost all of them name the file price-list.csv. The flow saves each attachment to a shared folder under the name the supplier used, with the File Write default. A supplier mailing at 08:10 is overwritten by the next one at 08:12, and the log says that both files were written. 31 price lists from one morning are gone.',
+      'Brightmart suppliers mail price lists to prices@brightmart.example, and the flow saves each attachment to a shared folder. Yesterday morning the log said that every file was written, but buyers could not find 31 of the price lists.',
     app: 'supplier-price-intake',
     flow: {
       name: 'price-mailFlow',
@@ -2943,7 +2943,7 @@ payload map (s) -> s.email</ee:set-payload>
     evidence: [
       { title: 'The shared folder at 09:00', text: 'prices/price-list.csv    48 KB    08:12\nprices/                  1 file\nMails with an attachment named price-list.csv between 08:00 and 09:00: 31' },
       { title: 'Log of the flow', text: 'INFO  price-mailFlow: prices/price-list.csv written, 31 KB, 08:10\nINFO  price-mailFlow: prices/price-list.csv written, 48 KB, 08:12\nNo error, the File Write mode is the default OVERWRITE' },
-      { title: 'The write in price-mail.xml', text: `<foreach collection="#[payload.attachments pluck $$]">
+      { title: 'The write in supplier-price-intake.xml', text: `<foreach collection="#[payload.attachments pluck $$]">
   <file:write config-ref="Prices_File"
       path="#['prices/' ++ payload]">
     <file:content>#[vars.mailAttachments[payload]]</file:content>
@@ -2966,16 +2966,16 @@ payload map (s) -> s.email</ee:set-payload>
       tools: [
         { id: 'folder', title: 'The shared folder at 09:00', relevant: true, text: 'prices/price-list.csv    48 KB    08:12\nprices/   1 file in all\nMails with price-list.csv between 08:00 and 09:00: 31', says: '31 mails with the same file name left a single file, the last one.' },
         { id: 'log', title: 'Log of the flow', relevant: true, text: 'prices/price-list.csv written, 31 KB, 08:10\nprices/price-list.csv written, 48 KB, 08:12\nNo error, write mode: default OVERWRITE', says: 'Both writes reported success. The second one replaced the first.' },
-        { id: 'xml', title: 'The write in price-mail.xml', relevant: true, text: 'foreach  over the attachments\n  file:write  path = prices/ + attachment name\n  no mode, no folder for the mail', says: 'The path is built from the name the sender chose, so two mails with the same name share a path.' },
+        { id: 'xml', title: 'The write in supplier-price-intake.xml', relevant: true, text: 'foreach  over the attachments\n  file:write  path = prices/ + attachment name\n  no mode, no folder for the mail', says: 'The path is built from the name the sender chose, so two mails with the same name share a path.' },
         { id: 'space', title: 'File share space', relevant: false, text: 'Free space: 640 GB\nWrite errors today: 0', says: 'The share has room. Files are not lost for lack of space.' },
         { id: 'mailbox', title: 'Mailbox PRICES', relevant: false, text: 'Mails read between 08:00 and 09:00: 31\nAll moved to Processed\nNo read errors', says: 'The mails were read once each. The loss happens when the files are written.' },
         { id: 'perm', title: 'Share permissions of the service account', relevant: false, text: 'Read, write, create folders: allowed', says: 'The account may write and create folders. Access is not the problem.' },
       ],
       edit: {
         hints: [
-          'The file name comes from the sender, so it can repeat. What do two different mails never share?',
+          'Open src/main/mule/supplier-price-intake.xml. Change this: the File Write in price-mailFlow.',
           'Build a key from the Message-ID and use it as a folder in the path. Set the write mode so an existing file is never replaced, and let the write create the folder.',
-          'Variable mailKey from the Message-ID. Path: prices/ + vars.mailKey + / + the cleaned name. Then mode="CREATE_NEW" createParentDirectories="true".',
+          '1. At the top add <set-variable variableName="mailKey" value="#[(attributes.headers.\'Message-ID\' default uuid()) replace /[^A-Za-z0-9]/ with \'_\']"/> 2. In <file:write>, replace payload with vars.mailKey ++ \'/\' ++ (payload replace /[^A-Za-z0-9._-]/ with \'_\') 3. In <file:write>, replace > with mode="CREATE_NEW" createParentDirectories="true">',
         ],
         template: `[[key|]]
 <foreach collection="#[payload.attachments pluck $$]">
@@ -3011,7 +3011,7 @@ payload map (s) -> s.email</ee:set-payload>
       back: [['INFO', 'price-mailFlow: 6 mails with price-list.csv in this poll'], ['WARN', 'price-mailFlow: prices/price-list.csv written 6 times, 5 files overwritten']],
     },
     permanent: {
-      file: 'src/main/mule/price-mail.xml',
+      file: 'src/main/mule/supplier-price-intake.xml',
       where: 'Anypoint Studio: the File Write in price-mailFlow',
       lang: 'xml',
       before: `<foreach collection="#[payload.attachments pluck $$]">
@@ -3090,7 +3090,7 @@ payload map (s) -> s.email</ee:set-payload>
         { label: 'The path holds the full Message-ID, and a long one makes the path longer than the 260 characters the share allows.', ok: true },
         { label: 'The attachment name has characters that the share refuses.', ok: false },
       ],
-      fixWhere: 'Anypoint Studio: the mailKey variable and the path of the File Write in price-mailFlow',
+      fixWhere: 'src/main/mule/price-file-path.xml: the mailKey variable and the path of the File Write in price-mailFlow',
       fix: [
         { label: 'Cut the Message-ID to its first 40 characters', ok: false, note: 'Mails from one mail system often share the first 40 characters, so they land in one folder, and CREATE_NEW refuses the second file.', log: [['INFO', 'mailKey cut to 40 characters, app redeployed'], ['ERROR', 'price-mailFlow: FILE:FILE_ALREADY_EXISTS prices/{id}/price-list.csv']] },
         { label: 'Ask the file server team for a share that allows longer paths', ok: false, note: 'Excel and the tools on the buyer desktops still stop at 260 characters, so the files are written and cannot be opened.', log: [['INFO', 'File server team: share moved to long paths'], ['WARN', 'Buyers: price-list.csv from supplier S-{n} cannot be opened, path too long']] },
@@ -3104,7 +3104,7 @@ payload map (s) -> s.email</ee:set-payload>
     runbook: {
       quick: 'Read the lost mails again from the Processed folder and save each attachment by hand under the name of the supplier.',
       permanent: 'Build the path from the Message-ID and a cleaned file name, set the File Write mode to CREATE_NEW, and create the parent folder for each mail.',
-      where: ['src/main/mule/price-mail.xml: price-mailFlow, the For Each and the File Write', 'The shared folder: a retention rule for the prices subfolders'],
+      where: ['src/main/mule/supplier-price-intake.xml: price-mailFlow, the For Each and the File Write', 'The shared folder: a retention rule for the prices subfolders'],
       prevent: ['Never use a name given by a sender as a path alone', 'Compare the mails with an attachment and the files written each day and alert on a difference'],
     },
   },
