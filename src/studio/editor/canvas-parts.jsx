@@ -191,6 +191,8 @@ function Tile({ node, flow }) {
       className={`st-cv-tile${selected ? ' st-sel' : ''}${current ? ' st-stop' : ''}${mark ? ` st-ran-${mark}` : ''}`}
       draggable
       onDragStart={(e) => {
+        // or the scope around it would put its own id on the drag, and the whole scope would move
+        e.stopPropagation()
         e.dataTransfer.setData(MOVE_DRAG, node.id)
         e.dataTransfer.effectAllowed = 'move'
       }}
@@ -391,8 +393,10 @@ function ScopeErrors({ node, flow }) {
   useEffect(() => {
     if (count) setOpen(true)
   }, [count])
+  // a drop on the heading or beside the handlers belongs to this Try, not to whatever is around it
+  const [over, drop] = useDropInto(`${node.id}:errorHandlers`, count)
   return (
-    <div className="st-cv-errors" onClick={(e) => e.stopPropagation()}>
+    <div className={`st-cv-errors${over ? ' st-into' : ''}`} {...drop} onClick={(e) => e.stopPropagation()}>
       <div className="st-cv-errors-head">
         <Tri open={open} onClick={() => setOpen(!open)} label="Toggle error handling" />
         <span onClick={() => setOpen(!open)}>Error handling</span>
