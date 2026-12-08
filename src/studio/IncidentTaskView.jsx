@@ -83,12 +83,12 @@ function InStudio({ how, path }) {
   return (
     <>
       <div>With <code>{name(path)}</code> open on the Message Flow tab:</div>
-      {how.lines.map((line) => (
-        <div key={line.say + JSON.stringify(line.values)}>
+      {how.lines.map((line, i) => (
+        <div key={`${i} ${line.say}`}>
           {line.say}
           {line.values.length === 0 && '.'}
           {line.values.length === 1 && <>, <Setting label={line.values[0][0]} value={line.values[0][1]} />.</>}
-          {line.values.length > 1 && <>, and:<ul>{line.values.map(([label, value]) => <li key={label}><Setting label={label} value={value} /></li>)}</ul></>}
+          {line.values.length > 1 && <>, and:<ul>{line.values.map(([label, value]) => <li key={`${label} ${value}`}><Setting label={label} value={value} /></li>)}</ul></>}
         </div>
       ))}
       {how.rest && <div>Part of this change has no field: type that part in the XML, as below.</div>}

@@ -136,8 +136,11 @@ function fieldFor(owner, path, attr, value) {
   if (owner.kind === 'global') {
     const { global, node } = owner
     const values = global.read(node.el)
+    const atOf = (f) => (f.key === 'name' ? '@name' : global.place ? global.place(f, node.el, values) : (f.at ?? global.at?.(f.key, node.el, values)))
+    const list = global.fields.find((f) => f.item && path.at(-1) === f.item && path.slice(0, -1).join('/') === atOf(f))
+    if (list) return { label: list.label, value: value && (values[list.key] ?? value) }
     const field = global.fields.find((f) => {
-      const at = f.key === 'name' ? '@name' : global.place ? global.place(f, node.el, values) : (f.at ?? global.at?.(f.key, node.el, values))
+      const at = atOf(f)
       if (!at) return false
       const [where, name] = at.split('@')
       return place(path) === `${where}${name ? `@${name}` : ''}`
@@ -207,6 +210,35 @@ function whereOf(node) {
   return ` first inside the ${nameOf(parent)}`
 }
 
+// the element around a component: a Transform Message stands where its <ee:transform> does
+const containerOf = (n) => (n.parent?.name === 'ee:message' || n.parent?.name === 'ee:variables' ? n.parent.parent?.parent : n.parent)
+
+// components of the after file that stand in another place than before
+function movedOf(now, match) {
+  const moved = new Set()
+  const inside = new Map()
+  for (const node of now) {
+    const old = match.get(node)
+    if (!old || !typeOf(node) || node.name === 'scheduler') continue
+    const around = containerOf(node)
+    if (!around) continue
+    if (match.get(around) !== containerOf(old)) moved.add(node)
+    else inside.set(around, [...(inside.get(around) ?? []), node])
+  }
+  // in the same container: the ones outside the longest run that kept its order
+  for (const list of inside.values()) {
+    const at = list.map((n) => match.get(n).el.start)
+    const runs = []
+    at.forEach((x, i) => {
+      const best = runs.filter((r) => at[r.at(-1)] < x).sort((a, b) => b.length - a.length)[0] ?? []
+      runs.push([...best, i])
+    })
+    const kept = new Set(runs.sort((a, b) => b.length - a.length)[0])
+    list.forEach((n, i) => kept.has(i) || moved.add(n))
+  }
+  return moved
+}
+
 const tagEnd = (n) => n.el.openEnd
 
 // the range of the text of an attribute in the opening tag
@@ -237,9 +269,22 @@ export function studioSteps(before, after) {
     out.push({ side, at, kind: 'set', where: owner.kind, name: labelOf(owner) ?? nameOf(owner.node), ...field })
   }
 
+  const moved = movedOf(now, match)
+  const adds = new Map()
   for (const node of now) {
     const old = match.get(node)
     const owner = ownerOf(node)
+    if (moved.has(node)) {
+      const step = { side: 'after', at: [node.el.start, node.el.end], kind: 'move', name: nameOf(node), place: whereOf(node) }
+      out.push(step)
+      // said with the added scope it goes into as well: the rows of that scope may not hold the component itself
+      for (let n = containerOf(node); n; n = n.parent) {
+        const add = adds.get(n)
+        if (!add) continue
+        add.moves.push(step)
+        break
+      }
+    }
     if (!old) {
       if (HOLDERS.has(node.name)) continue
       // inside an added component, its own parameters are listed with it
@@ -267,10 +312,19 @@ export function studioSteps(before, after) {
         continue
       }
       const { settings, rest } = settingsOf(node, { ...owner, node })
-      out.push({ side: 'after', at: [node.el.start, tagEnd(node)], kind: 'add', id: node.el.start, where: owner.kind, name: owner.kind === 'global' ? owner.global.label : nameOf(node), place: owner.kind === 'component' ? whereOf(node) : '', settings, rest })
+      const add = { side: 'after', at: [node.el.start, tagEnd(node)], kind: 'add', id: node.el.start, where: owner.kind, name: owner.kind === 'global' ? owner.global.label : nameOf(node), place: owner.kind === 'component' ? whereOf(node) : '', settings, rest, moves: [] }
+      adds.set(node, add)
+      out.push(add)
+      // for a row that holds only the text of the added component, not its opening tag
+      const field = node.text && !node.children.length && fieldFor({ ...owner, node }, [], null, node.text)
+      if (field) out.push({ side: 'after', at: textRange(after, node), kind: 'set', of: node.el.start, where: owner.kind, name: labelOf({ ...owner, node }) ?? nameOf(node), ...field })
       continue
     }
     const path = owner?.path ?? []
+    const shown = node.el.attrs['doc:name']
+    if (owner?.kind === 'component' && owner.node === node && shown && shown !== old.el.attrs['doc:name']) {
+      out.push({ side: 'after', at: attrRange(after, node, 'doc:name'), kind: 'set', where: owner.kind, name: COMPONENTS[owner.type].label, label: 'Display Name', value: shown })
+    }
     for (const [attr, value] of Object.entries(node.attrs)) {
       if (old.attrs[attr] !== value) set('after', attrRange(after, node, attr), node, owner, path, attr, value)
     }
@@ -313,6 +367,14 @@ export function inWords(steps) {
   const byName = new Map()
   let rest = false
   const added = new Set(steps.filter((s) => s.kind === 'add').map((s) => s.id))
+  const dragged = new Set()
+  const drag = (s) => {
+    if (dragged.has(s)) return
+    dragged.add(s)
+    // two of a kind read as one: a Try that goes into a new Try
+    const place = s.place.endsWith(`the ${s.name}`) ? s.place.replace(new RegExp(`the (?=[^]{${s.name.length}}$)`), 'the other ') : s.place
+    lines.push({ say: `On the canvas, drag the ${s.name}${place.replace(/^ (after|first)/, ' to be $1').replace(/^ in /, ' into ')}`, values: [] })
+  }
   for (const s of steps) {
     if (added.has(s.of)) continue
     if (s.kind === 'xml') {
@@ -329,6 +391,10 @@ export function inWords(steps) {
       if (!values.some(([l, v]) => l === s.label && v === s.value)) values.push([s.label, s.value])
       continue
     }
+    if (s.kind === 'move') {
+      drag(s)
+      continue
+    }
     if (s.kind === 'remove') {
       lines.push({ say: s.where === 'global' ? `In Global Elements, delete ${s.name}` : `On the canvas, delete the ${s.name}`, values: [] })
       continue
@@ -342,7 +408,8 @@ export function inWords(steps) {
           : s.where === 'route'
             ? `Add a ${s.name} to the ${s.name.startsWith('When') ? 'Choice' : 'Batch Job'}`
             : `From the Mule Palette, add ${s.name}${s.place}`
-    lines.push({ say, values: s.settings.map((x) => [x.label, x.value]) })
+    lines.push({ say, values: [...new Map(s.settings.map((x) => [x.label, x.value]))] })
+    s.moves.forEach(drag)
   }
   return { lines, rest }
 }
