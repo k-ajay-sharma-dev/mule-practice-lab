@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { labDone, PLATFORM_LABS, stepDone } from '../../lab/platform-labs.js'
 import { strayApps } from '../../lab/name-check.js'
 import AnypointConsole from './AnypointConsole.jsx'
+import CopyForAi from '../../components/CopyForAi.jsx'
+import { LAB_KINDS, labPrompt } from '../../study/lab-prompt.js'
 import { Btn, Copy } from './parts.jsx'
 import ExplainAloud, { talkingPoints } from '../lab/ExplainAloud.jsx'
 import ReadAloud, { readAuto, saveAuto, useAutoRead, useSpeech } from '../lab/ReadAloud.jsx'
@@ -352,6 +354,7 @@ function Guide({ lab, state, answers, finished, gaveUp, onAnswer, onRestart, onE
         <p className="pc-dim pc-grow">
           {count} of {done.length} steps
         </p>
+        <CopyForAi className="btn btn-sm" about="Copies the scenario, your steps and the files you changed." source={{ kinds: LAB_KINDS, build: (kind) => labPrompt({ lab, done, answers, state }, kind) }} />
         <ReadAloud speech={speech} text={reading.text} label={reading.label} auto={auto} onAuto={(on) => (setAuto(on), saveAuto(on), on || speech.stop())} />
         <label className="pc-dim pl-hide-how">
           <input type="checkbox" checked={hideHow} onChange={(e) => setHideHow(e.target.checked)} /> Hide the how text

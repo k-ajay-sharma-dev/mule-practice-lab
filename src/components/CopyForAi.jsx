@@ -41,7 +41,8 @@ const load = (id) => Promise.all([import('../study/ai-prompt.js'), loadProblem(i
 
 // Copies the question, the learner's work so far, the checks and the test runs as a prompt to paste into an AI chat.
 // The menu picks the kind of help. Nothing is sent anywhere: it only goes to the clipboard.
-export default function CopyForAi({ id, className = 'btn btn-ghost head-btn' }) {
+// A page that is not a problem (the Platform Lab) gives `source`: { kinds, build(kind) }, and `about` for the menu text.
+export default function CopyForAi({ id, source, about, className = 'btn btn-ghost head-btn' }) {
   const [open, setOpen] = useState(false)
   const [kinds, setKinds] = useState(null)
   const [state, setState] = useState('idle') // 'idle' | 'copied' | 'failed'
@@ -81,6 +82,7 @@ export default function CopyForAi({ id, className = 'btn btn-ghost head-btn' }) 
     setPlace(placeUnder(box.current))
     setOpen(!open)
     if (open) return
+    if (source) return setKinds(source.kinds)
     try {
       const [{ promptKinds }] = await load(id)
       setKinds(promptKinds(problemById.get(id).exercise))
@@ -92,6 +94,10 @@ export default function CopyForAi({ id, className = 'btn btn-ghost head-btn' }) 
 
   async function copy(kind) {
     try {
+      if (source) {
+        show((await copyText(await source.build(kind))) ? 'copied' : 'failed')
+        return setOpen(false)
+      }
       const [{ buildPrompt }, problem] = await load(id) // loaded when the menu opened, so this does not wait
       flushAutosaves() // what was typed or drawn in the last moment counts too
       const entry = getEntry(id)
@@ -111,13 +117,13 @@ export default function CopyForAi({ id, className = 'btn btn-ghost head-btn' }) 
         onClick={toggle}
         aria-expanded={open}
         aria-haspopup="true"
-        title="Copy the question, your work, the checks and the runs as a prompt for an AI"
+        title={about ?? 'Copy the question, your work, the checks and the runs as a prompt for an AI'}
       >
         <span aria-live="polite">{state === 'copied' ? '✓ Copied' : state === 'failed' ? "Couldn't copy" : 'Copy for AI'}</span>
       </button>
       {open && createPortal(
         <div className="timer-pop copy-ai-pop" ref={pop} style={place}>
-          <p className="small muted">Copies the question, your work so far, the checks and the test runs. Paste it into your AI chat.</p>
+          <p className="small muted">{about ?? 'Copies the question, your work so far, the checks and the test runs.'} Paste it into your AI chat.</p>
           {kinds ? (
             kinds.map((k) => (
               <button type="button" key={k.key} className="copy-ai-item" onClick={() => copy(k.key)}>

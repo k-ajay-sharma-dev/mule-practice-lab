@@ -5,6 +5,8 @@ import { SECOND } from '../lab/incidents/index.js'
 import { useStudio } from './store.js'
 import { useHost } from './host.js'
 import './tasks/task.css'
+import CopyForAi from '../components/CopyForAi.jsx'
+import { LAB_KINDS, taskPrompt } from '../study/lab-prompt.js'
 
 // The Studio task of a production incident, one small task for each change, each with how to do it and its own tick.
 // The ticks run as the learner types; when the file is fixed the lab is told.
@@ -39,12 +41,16 @@ export default function IncidentTaskView() {
 
 function Tasks({ title, project, happened, goal, hints, rows, done, error, how }) {
   const next = rows.findIndex((r) => !r.done)
+  const { state } = useStudio()
+  // the files the changes are in, and the one on screen
+  const files = () => [...new Set([...rows.map((r) => r.path), state.active])].filter((p) => state.project.files[p] !== undefined).map((p) => [p, state.project.files[p]])
   return (
     <div className="tk-root tk-flow">
       <div className="tk-head">
         <b className="tk-title">{title}</b>
         <span className="tk-tag">{project}</span>
         <span className="tk-spacer" />
+        <CopyForAi className="tk-how-btn" about="Copies the task, your changes so far and the files." source={{ kinds: LAB_KINDS, build: (kind) => taskPrompt({ title, happened, goal, rows, files: files() }, kind) }} />
       </div>
       <div className="tk-cols">
         <div className="tk-brief">
