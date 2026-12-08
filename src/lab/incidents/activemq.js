@@ -1,6 +1,6 @@
 // Production incidents of the activemq failures: what is done in the consoles. The contract is in ./index.js.
 import { stopApp } from '../platform.js'
-import { moveAll, parseUrl } from '../platform-jms.js'
+import { createDestination, moveAll, parseUrl } from '../platform-jms.js'
 import { app, apply, jmsMove, jmsPurge, jmsQueue, prop, restart, running, seedJms, stop } from './kit.js'
 import { inStudio } from './second.js'
 
@@ -47,12 +47,23 @@ const routeAgain = {
   solve: (s, f) => move(stopApp(s, f.app), ...ROUTED),
 }
 
+// the cut off scan of tonight, and the empty queue to move it to: the web console moves only to a queue that exists
+const SCAN = ['SHIPMENT.EVENTS', 'DLQ.SHIPMENT.EVENTS']
+const parkScan = {
+  ...jmsMove(...SCAN),
+  how: () => `ActiveMQ web console of ${BROKER}, Queues: Browse ${SCAN[0]}, open the message (Details), choose ${SCAN[1]} in the list under it and click Move.`,
+  seed: (s) => {
+    seedJms(s, SCAN[0], 1, '<shipment><scan>BL-88')
+    s.jms = createDestination(s, BROKER, 'queue', SCAN[1]).state.jms
+  },
+}
+
 export const QUICK = {
   'activemq-manual-ack-never-sent': restart(),
   'activemq-prefetch-starvation': restart(),
   'activemq-ack-before-insert': stop(),
   'activemq-request-reply-timeout': prop('quote.flatRate.enabled', 'false', 'true'),
-  'activemq-poison-redelivered-forever': jmsMove('SHIPMENT.EVENTS', 'DLQ.SHIPMENT.EVENTS'),
+  'activemq-poison-redelivered-forever': parkScan,
   'activemq-giant-message-flow-control': jmsPurge('CATALOG.EXPORT'),
   'activemq-message-order-consumers': oneStatusConsumer,
   'activemq-no-failover-url': prop('amq.brokerUrl', 'tcp://amq-a.example.internal:61616', 'tcp://amq-b.example.internal:61616'),

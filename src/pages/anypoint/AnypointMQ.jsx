@@ -308,7 +308,7 @@ function QueueDetails({ state, queue, update, go }) {
         <dt>Bound to exchanges</dt>
         <dd>{via.join(', ') || 'None'}</dd>
         <dt>Used by</dt>
-        <dd>{users.map((a) => `${a.name} (${a.env})`).join(', ') || 'No application names it'}</dd>
+        <dd>{users.map((a) => `${a.name} (${a.env})`).join(', ') || 'No application has it in its properties'}</dd>
       </dl>
       <div className="pc-bar">
         <Btn onClick={() => setEditing(true)}>Edit settings</Btn>
@@ -570,7 +570,7 @@ function ExchangePage({ state, exchange, tab, update, go, openEnv }) {
   const [adding, setAdding] = useState('')
   const [deleting, setDeleting] = useState(false)
   const [sure, setSure] = useState(false)
-  const free = state.queues.filter((q) => isFifo(q) === exchange.fifo && !exchange.bindings.includes(q.name)).map((q) => q.name)
+  const free = state.queues.filter((q) => isFifo(q) === Boolean(exchange.fifo) && !exchange.bindings.includes(q.name)).map((q) => q.name)
   const errors = adding ? bindingErrors(state, exchange, [adding]) : []
   return (
     <>

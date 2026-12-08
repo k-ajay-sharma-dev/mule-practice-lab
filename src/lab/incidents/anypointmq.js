@@ -1,36 +1,57 @@
 // Production incidents of the anypointmq failures: what is done in the consoles. The contract is in ./index.js.
-import { bindQueue, createQueue, setQueue } from '../platform-mq.js'
-import { app, apply, mqDelete, mqRedrive, prop, queue, replicas, running, seedQueues } from './kit.js'
+import { ackMessage, bindQueue, createQueue, setQueue } from '../platform-mq.js'
+import { app, apply, messagesOf, mqRedrive, prop, queue, replicas, running, seedQueues } from './kit.js'
 import { inStudio } from './second.js'
+
+// Delete the one message that must go and keep the others. Nothing but the body and the delivery count tells which one:
+// the ids look like ids of the broker.
+const BAD = '3e90a1b4-6c1d-4f0a-9d2e-51b7a0c4e8f2'
+function dropOne(name, [bad, tries], [first, last]) {
+  const message = (id, body, deliveries = 1) => ({ id, body: typeof body === 'string' ? body : JSON.stringify(body), deliveries, t: 0 })
+  return {
+    where: 'MQ',
+    how: () => `MQ: open ${name}, Message Browser, Get Messages. Click a message ID to read its body, then delete only the message that must go.`,
+    seed: (s) =>
+      seedQueues(s, [
+        queue(name, {
+          messages: [message('b81f2c70-0a4e-4c55-8f13-9ad2e6b7c041', first), message(BAD, bad, tries), message('f4a90d2e-7b36-4e19-a5c8-2d0f1b9e6a73', last)],
+        }),
+      ]),
+    done: (s) => !messagesOf(s, name).some((m) => m.id === BAD) && messagesOf(s, name).length === 2,
+    solve: (s) => ackMessage(s, name, BAD),
+  }
+}
 
 export const QUICK = {
   'anypointmq-concurrency-left-at-one': replicas(1, 6),
   'anypointmq-outage-fills-dlq': mqRedrive('orders-dlq', 'orders-queue'),
-  'anypointmq-poison-loop': mqDelete('orders-queue', { order: 'O-7002', total: 'twelve' }, { order: 'O-7001', total: 42 }),
-  'anypointmq-skipped-branch-no-ack': mqDelete('orders-dlq', { order: 'O-7002', test: true }, { order: 'O-7001', test: false }),
+  'anypointmq-poison-loop': dropOne('orders-queue', ['<order><id>TEST-1</id></order>', 4012], [{ orderId: 'NW-50731', lines: 3 }, { orderId: 'NW-50732', lines: 1 }]),
+  'anypointmq-skipped-branch-no-ack': dropOne('orders-dlq', [{ orderId: 'NW-50902', test: true }, 5], [{ orderId: 'NW-50901', test: false }, { orderId: 'NW-50903', test: false }]),
 }
 
 // the queue settings of Anypoint MQ are the fix, made in MQ and not in the application
 const DAY = 86400000
 const mqSetting = (seed, how, done, solve) => ({ where: 'MQ', seed, how: () => how, done, solve })
 const queueNamed = (s, name) => s.queues.find((q) => q.name === name)
+// the step of the cause also waits for the application to run with the new setting, one minute of the lab clock
+const mqCause = (seed, how, done, solve) => mqSetting(seed, `${how} Then move the lab clock 1 minute, so the application runs with it.`, done, solve)
 export const FIX = {
-  'anypointmq-poison-loop': mqSetting(
+  'anypointmq-poison-loop': mqCause(
     (s) => seedQueues(s, [queue('orders-dlq')]),
     'MQ: edit the settings of orders-queue. Assign the dead letter queue orders-dlq with 5 delivery attempts.',
     (s) => queueNamed(s, 'orders-queue')?.dlq === 'orders-dlq' && Number(queueNamed(s, 'orders-queue').attempts) <= 10,
     (s) => setQueue(s, 'orders-queue', { dlq: 'orders-dlq', attempts: 5 }),
   ),
-  'anypointmq-ttl-expired-prices': mqSetting(
+  'anypointmq-ttl-expired-prices': mqCause(
     (s) => seedQueues(s, [queue('price-dlq'), queue('price-queue', { ttl: 3600000, dlq: 'price-dlq', attempts: 5 })]),
     'MQ: edit price-queue. Its Default TTL must outlive the longest freeze of the web shop: 3 days.',
     (s) => queueNamed(s, 'price-queue')?.ttl >= 3 * DAY,
     (s) => setQueue(s, 'price-queue', { ttl: 3 * DAY }),
   ),
-  'anypointmq-exchange-missing-binding': mqSetting(
+  'anypointmq-exchange-missing-binding': mqCause(
     (s) => {
       seedQueues(s, ['inventory-queue', 'billing-queue', 'loyalty-queue'].map((n) => queue(n)))
-      s.exchanges = [...(s.exchanges ?? []), { name: 'order-events', encrypted: true, bindings: ['inventory-queue', 'billing-queue'] }]
+      s.exchanges = [...(s.exchanges ?? []), { name: 'order-events', fifo: false, encrypted: true, bindings: ['inventory-queue', 'billing-queue'] }]
     },
     'MQ: open the message exchange order-events and bind loyalty-queue to it.',
     (s) => s.exchanges?.find((x) => x.name === 'order-events')?.bindings.includes('loyalty-queue') ?? false,
