@@ -98,13 +98,22 @@ function InStudio({ how, path }) {
 
 function Change({ change: c, number, next }) {
   const [open, setOpen] = useState(null)
+  // the change may be in another file than the one on screen, with much the same components in it
+  const { state, openFile } = useStudio()
+  const elsewhere = c.path && state.active !== c.path
   const shown = open ?? next
   const where = c.component ? <> at <code>&lt;{c.component}&gt;</code></> : null
   return (
     <li data-state={c.done ? 'pass' : 'idle'}>
       <span className="tk-mark" aria-label={c.done ? 'done' : 'to do'}>{c.done ? '✔' : '○'}</span>
       <span className="tk-line">
-        <span className="tk-label">{number}. {c.say ?? <>{c.move ? 'Move' : c.put ? (c.find ? 'Change' : 'Add') : 'Remove'}{c.component ? (c.all?.length ? c.all : [c.component]).map((t, i) => <span key={t}>{i > 0 && ', '}<code>&lt;{t}&gt;</code></span>) : 'the line'} in {name(c.path)}</>}</span>
+        <span className="tk-label">{number}. {c.say ?? <>{c.move ? 'Move' : c.put ? (c.find ? 'Change' : 'Add') : 'Remove'}{' '}{c.component ? (c.all?.length ? c.all : [c.component]).map((t, i) => <span key={t}>{i > 0 && ', '}<code>&lt;{t}&gt;</code></span>) : 'the line'} in {name(c.path)}</>}</span>
+        {!c.done && elsewhere && (
+          <div className="tk-err">
+            This change is in <b>{name(c.path)}</b>{state.active ? <>, but you have {name(state.active)} open</> : null}.{' '}
+            <button type="button" className="tk-how-btn" onClick={() => openFile(c.path)}>Open {name(c.path)}</button>
+          </div>
+        )}
         {!c.done && (
           <div className="tk-how">
             <button type="button" className="tk-how-btn" aria-expanded={shown} onClick={() => setOpen(!shown)}>{shown ? '▾' : '▸'} How to do it</button>
