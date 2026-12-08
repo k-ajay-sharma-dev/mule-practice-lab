@@ -5,6 +5,7 @@ import { FAMILIES } from '../../flow/families/index.js'
 import { extraOf, withExtra } from '../../flow/keep.js'
 import { parseXml } from '../../flow/xml-parse.js'
 import { putAt, readAt } from '../../flow/xml-put.js'
+import { NAMESPACES } from './xml-tools.js'
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
 const attr = (n, v) => (v === undefined || v === null || v === '' ? '' : ` ${n}="${esc(v)}"`)
@@ -16,8 +17,9 @@ const readAttrs = (el, keys) => Object.fromEntries(keys.map((k) => [k, el.attrs[
 
 const nameField = (def = '') => ({ key: 'name', label: 'Name', required: true, def })
 const PROTOCOLS = ['HTTP', 'HTTPS']
+const uriOf = (prefix) => 'http://www.mulesoft.org/schema/mule/' + (prefix === 'ee' ? 'ee/core' : prefix)
 // prefixes that xml-tools does not declare on <mule>: the element carries its own xmlns
-const inlineNs = (xml, prefix) => xml.replace(new RegExp(`^<${prefix}:[\\w-]+`), (m) => `${m} xmlns:${prefix}="http://www.mulesoft.org/schema/mule/${prefix}"`)
+const inlineNs = (xml, prefix) => xml.replace(new RegExp(`^<${prefix}:[\\w-]+`), (m) => `${m} xmlns:${prefix}="${uriOf(prefix)}"`)
 
 // a config with one connection child: <p:x-config name ...><p:x-connection .../></p:x-config>
 function connectionType({ id, label, path, element, connection, cfg = [], con = [], fields, ns = '', test }) {
@@ -96,7 +98,8 @@ const database = {
     const [kind, k] = dbKindOf(el) ?? ['MySQL', DB_KINDS.MySQL]
     const a = { ...(childOf(el, k.tag) ?? { attrs: {} }).attrs }
     if (kind === 'PostgreSQL') {
-      const m = /^jdbc:postgresql:\/\/([^:/]*):?(\d*)\/(.*)$/.exec(a.url ?? '')
+      // a host or port can be a property placeholder, which has colons of its own (${secure::pg.host})
+      const m = /^jdbc:postgresql:\/\/((?:\$\{[^}]*\}|[^:/$])*)(?::((?:\$\{[^}]*\}|\d)*))?\/(.*)$/.exec(a.url ?? '')
       if (m) Object.assign(a, { host: m[1], port: m[2], [k.db ?? 'dbName']: m[3] })
     }
     return {
@@ -410,6 +413,7 @@ const login = (host, port) => [['host', 'Host', host], ['port', 'Port', port], [
 
 GLOBAL_TYPES.push(
   more('ftp:config', 'FTP Config', 'FTP', 'connection', login('localhost', '21'), 'FTP_Config'),
+  more('ftps:config', 'FTPS Config', 'FTPS', 'connection', login('localhost', '21'), 'FTPS_Config'),
   more('email:pop3-config', 'POP3', 'Email', 'pop3-connection', login('pop3.brightmart.test', '995'), 'Email_POP3'),
   more('s3:config', 'Amazon S3 Configuration', 'Amazon S3', 'connection', [['accessKey', 'Access key'], ['secretKey', 'Secret key', '', true], ['region', 'Region', 'us-east-1']], 'Amazon_S3_Configuration'),
   more('sqs:config', 'Amazon SQS Configuration', 'Amazon SQS', 'basic-connection', [['accessKey', 'Access key'], ['secretKey', 'Secret key', '', true], ['region', 'Region', 'us-east-1']], 'Amazon_SQS_Configuration'),
@@ -422,8 +426,40 @@ GLOBAL_TYPES.push(
 
 // ---------- the families ----------
 
-const placed = (xml, fields, v) => fields.reduce((out, f) => (v[f.key] ? putAt(out, f.at, v[f.key], f) : out), xml)
-const readAll = (el, fields) => Object.fromEntries(fields.map((f) => [f.key, readAt(el, f.at)]))
+// A field with `item` holds one child element for each key=value pair: "a=1; b=2" is two elements inside `at`.
+const PAIRS = /;\s*(?=[^;=\s]+=)/
+const elementAt = (root, path) => path.split('/').reduce((e, name) => e?.children.find((c) => c.name === name), root)
+
+function putList(xml, at, value, item) {
+  let found = elementAt(parseXml(xml)[0], at)
+  if (!value) return found ? xml.slice(0, found.start).replace(/\r?\n?[ \t]*$/, '') + xml.slice(found.end) : xml
+  if (!found) {
+    xml = putAt(xml, `${at}/${item}@key`, 'x')
+    found = elementAt(parseXml(xml)[0], at)
+  }
+  const pad = /^[ \t]*/.exec(xml.slice(xml.lastIndexOf('\n', found.start - 1) + 1))[0]
+  const lines = value.split(PAIRS).map((pair) => {
+    const [key, ...rest] = pair.split('=')
+    return `${pad}  <${item}${attr('key', key.trim())}${attr('value', rest.join('=').replace(/;\s*$/, '').trim())} />`
+  })
+  return `${xml.slice(0, found.start)}<${found.name}>\n${lines.join('\n')}\n${pad}</${found.name}>${xml.slice(found.end)}`
+}
+
+const put = (xml, at, value, f) => (f.item ? putList(xml, at, value, f.item) : putAt(xml, at, value, f))
+const get = (el, at, f) =>
+  f.item
+    ? (elementAt(el, at)?.children ?? []).filter((c) => c.name === f.item).map((c) => [c.attrs.key, c.attrs.value].filter((x) => x !== undefined).join('=')).join('; ')
+    : readAt(el, at)
+
+// a prefix inside the element that xml-tools does not declare on <mule> (tls, oauth) is declared on the element itself
+function declare(xml, before = '') {
+  const used = new Set([...xml.replace(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->/g, '').matchAll(/<([a-z][\w-]*):/g)].map((m) => m[1]))
+  const missing = [...used].filter((p) => !NAMESPACES[p] && !xml.includes(`xmlns:${p}=`) && !before.includes(`<${p}:`))
+  return missing.reduce((out, p) => out.replace(/^(\s*<[\w:.-]+)/, (m) => `${m} xmlns:${p}="${uriOf(p)}"`), xml)
+}
+
+const placed = (xml, fields, v) => fields.reduce((out, f) => (v[f.key] ? put(out, f.at, v[f.key], f) : out), xml)
+const readAll = (el, fields) => Object.fromEntries(fields.map((f) => [f.key, get(el, f.at, f)]))
 const familyForm = (f) => ({ def: '', ...f })
 
 // a type a family declares: its element with each value in its place
@@ -458,6 +494,131 @@ for (const family of FAMILIES) {
   }
 }
 
+// ---------- kinds of connection ----------
+
+// A setting of a connection: `rel` is its place inside the connection element, whichever kind that is. `only` names the
+// kinds that have it.
+const inside = (key, label, rel, more = {}) => ({ key, label, rel, def: '', ...more })
+const RECONNECTION = [
+  inside('failsDeployment', 'Fails deployment', 'reconnection@failsDeployment', { options: ['', 'true', 'false'], blank: '(default)' }),
+  inside('reconnectFrequency', 'Reconnection (standard): frequency (ms)', 'reconnection/reconnect@frequency'),
+  inside('reconnectCount', 'Reconnection (standard): reconnection attempts', 'reconnection/reconnect@count'),
+  inside('foreverFrequency', 'Reconnection (forever): frequency (ms)', 'reconnection/reconnect-forever@frequency'),
+]
+const TLS = [
+  inside('tlsProtocols', 'TLS: enabled protocols', 'tls:context@enabledProtocols'),
+  inside('tlsTrustPath', 'Trust store: path', 'tls:context/tls:trust-store@path'),
+  inside('tlsTrustPassword', 'Trust store: password', 'tls:context/tls:trust-store@password', { secret: true }),
+  inside('tlsTrustType', 'Trust store: type', 'tls:context/tls:trust-store@type'),
+  inside('tlsInsecure', 'Trust store: insecure', 'tls:context/tls:trust-store@insecure', { options: ['', 'true', 'false'], blank: '(default)' }),
+  inside('tlsKeyPath', 'Key store: path', 'tls:context/tls:key-store@path'),
+  inside('tlsKeyPassword', 'Key store: key password', 'tls:context/tls:key-store@keyPassword', { secret: true }),
+  inside('tlsStorePassword', 'Key store: password', 'tls:context/tls:key-store@password', { secret: true }),
+]
+const only = (fields, kinds) => fields.map((f) => ({ ...f, only: kinds }))
+const EMAIL = [
+  ...RECONNECTION,
+  inside('tlsContext', 'TLS Configuration (global TLS Context)', '@tlsContext'),
+  inside('connectionTimeout', 'Connection timeout', '@connectionTimeout'),
+  inside('readTimeout', 'Read timeout', '@readTimeout'),
+  inside('writeTimeout', 'Write timeout', '@writeTimeout'),
+  ...TLS,
+  inside('properties', 'Properties (key=value; key=value)', 'email:properties', { item: 'email:property' }),
+]
+const secured = (name, prefix) => [
+  [name, `email:${prefix}-connection`],
+  [`${name}S`, `email:${prefix}s-connection`],
+]
+
+const jwt = (key, label, more) => inside(key, label, `@${key}`, { only: ['OAuth JWT'], ...more })
+const sasl = ['SASL SCRAM', 'SASL PLAIN']
+const kafka = (side) => ({
+  kinds: [
+    ['Plaintext', `kafka:${side}-plaintext-connection`],
+    ['SSL', `kafka:${side}-ssl-connection`],
+    ['SASL SCRAM', `kafka:${side}-sasl-scram-connection`],
+    ['SASL PLAIN', `kafka:${side}-sasl-plain-connection`],
+  ],
+  fields: [
+    ...only([inside('username', 'Username', '@username'), inside('password', 'Password', '@password', { secret: true })], sasl),
+    ...only([inside('encryptionType', 'Encryption type', '@encryptionType', { options: ['', 'SHA256', 'SHA512'], blank: '(default)' })], ['SASL SCRAM']),
+    ...only(TLS, ['SSL', ...sasl]),
+  ],
+})
+
+const KINDS = {
+  'salesforce:sfdc-config': {
+    kinds: [
+      ['Basic Authentication', 'salesforce:basic-connection'],
+      ['OAuth JWT', 'salesforce:jwt-connection'],
+    ],
+    only: { username: ['Basic Authentication'], password: ['Basic Authentication'], securityToken: ['Basic Authentication'] },
+    test: (v) => String(v.connectionKind === 'OAuth JWT' ? v.consumerKey : v.username).trim(),
+    fields: [
+      inside('url', 'Authorization URL', '@url', { only: ['Basic Authentication'] }),
+      jwt('consumerKey', 'Consumer Key'),
+      jwt('keyStore', 'Key Store'),
+      jwt('storePassword', 'Store Password', { secret: true }),
+      jwt('certificateAlias', 'Certificate Alias'),
+      jwt('principal', 'Principal'),
+      jwt('tokenEndpoint', 'Token Endpoint'),
+      jwt('audienceUrl', 'Audience URL'),
+      ...RECONNECTION,
+    ],
+  },
+  'email:imap-config': { kinds: secured('IMAP', 'imap'), fields: EMAIL },
+  'email:smtp-config': { kinds: secured('SMTP', 'smtp'), fields: EMAIL },
+  'email:pop3-config': { kinds: secured('POP3', 'pop3'), fields: EMAIL },
+  'kafka:consumer-config': kafka('consumer'),
+  'kafka:producer-config': kafka('producer'),
+}
+
+// the element with its connection called `to`
+const renamed = (xml, from, to) => (from === to ? xml : xml.replace(new RegExp(`(</?)${from}(?=[\\s/>])`, 'g'), `$1${to}`))
+
+for (const [element, { kinds, fields, only: limited = {}, test }] of Object.entries(KINDS)) {
+  const type = GLOBAL_TYPES.find((g) => g.element === element)
+  const usual = kinds[0][1]
+  const tagOf = Object.fromEntries(kinds)
+  const placeIn = (tag, rel) => (rel.startsWith('@') ? `${tag}${rel}` : `${tag}/${rel}`)
+  // a setting a family already has on this form is not added a second time
+  const mine = fields.filter((f) => !type.fields.some((x) => x.key === f.key || x.at === placeIn(usual, f.rel)))
+  const has = (f, kind) => !(f.only ?? limited[f.key]) || (f.only ?? limited[f.key]).includes(kind)
+  const kindOf = (el) => kinds.find(([, tag]) => el.children.some((c) => c.name === tag))?.[0] ?? kinds[0][0]
+  const actual = (el) => connectionOf(el, usual)?.name ?? usual
+  const { build, read } = type
+  const [name, ...rest] = type.fields
+  type.fields = [name, { key: 'connectionKind', label: 'Connection', options: kinds.map(([k]) => k), def: kinds[0][0] }, ...rest, ...mine].map((f) => {
+    const kindsWith = f.only ?? limited[f.key]
+    return kindsWith ? { ...f, hide: (v) => !kindsWith.includes(v.connectionKind) } : f
+  })
+  type.build = (v) => {
+    const kind = tagOf[v.connectionKind] ? v.connectionKind : kinds[0][0]
+    const kept = Object.fromEntries(Object.entries(v).filter(([key]) => has(type.fields.find((f) => f.key === key) ?? {}, kind)))
+    const xml = renamed(build(kept), usual, tagOf[kind])
+    return declare(mine.reduce((out, f) => (kept[f.key] ? put(out, placeIn(tagOf[kind], f.rel), kept[f.key], f) : out), xml))
+  }
+  type.read = (el) => {
+    const tag = actual(el)
+    const asUsual = { ...el, children: el.children.map((c) => (c.name === tag ? { ...c, name: usual } : c)) }
+    return { ...read(asUsual), connectionKind: kindOf(el), ...Object.fromEntries(mine.map((f) => [f.key, get(el, placeIn(tag, f.rel), f)])) }
+  }
+  // where a changed setting goes, or null when the element has to be written again (another kind of connection)
+  type.place = (f, el, v) => {
+    if (f.key === 'connectionKind' || v.connectionKind !== kindOf(el)) return null
+    if (f.rel) return placeIn(actual(el), f.rel)
+    const at = f.at ?? type.at?.(f.key, el, v)
+    return at?.startsWith(usual) ? actual(el) + at.slice(usual.length) : at
+  }
+  if (test) type.test = test
+}
+
+// every new element declares the prefixes it uses
+for (const type of GLOBAL_TYPES) {
+  const { build } = type
+  type.build = (v) => declare(build(v))
+}
+
 // The XML of an existing global element after its form: only the settings that changed are written into `raw`, so what the
 // form does not hold stays as typed.
 export function editGlobal(type, raw, values) {
@@ -465,8 +626,8 @@ export function editGlobal(type, raw, values) {
   const was = type.read(el)
   const text = (v) => String(v ?? '').trim()
   const changed = type.fields.filter((f) => text(values[f.key]) !== text(was[f.key]))
-  const places = changed.map((f) => f.at ?? type.at?.(f.key, el, values))
-  if (places.every(Boolean)) return changed.reduce((out, f, i) => putAt(out, places[i], text(values[f.key]), f), raw)
+  const places = changed.map((f) => (type.place ? type.place(f, el, values) : (f.at ?? type.at?.(f.key, el, values))))
+  if (places.every(Boolean)) return declare(changed.reduce((out, f, i) => put(out, places[i], text(values[f.key]), f), raw), raw)
   // a change that makes it another element (the kind of connection): written again, with what the form does not hold
   return withExtra(type.build(values), extraOf(raw, el, parseXml(type.build(was))[0]), 0)
 }
@@ -482,6 +643,8 @@ export function typeForElement(element) {
     email: /send/.test(op) ? 'email:smtp-config' : /pop3/.test(op) ? 'email:pop3-config' : 'email:imap-config',
     sap: 'sap:sap-config',
     apikit: 'apikit:config',
+    outlook365: 'outlook365:outlook365-config',
+    mllp: /listener/.test(op) ? 'mllp:mllp-listener-config' : 'mllp:request-config',
   }[prefix] ?? `${prefix}:config`
   return GLOBAL_TYPES.find((g) => g.id === id) ?? null
 }
