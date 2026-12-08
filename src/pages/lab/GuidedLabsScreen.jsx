@@ -14,10 +14,11 @@ import { useSyncStatus } from '../../sync/status.js'
 import { readDrills } from '../../store/lab-points.js'
 import { noteSolve } from '../../store/solves.js'
 import { beginHideHowOverride, endHideHowOverride, readLastLab, readMysteryGroups, writeLastLab, writeMysteryGroups } from './lab-prefs.js'
-import { nextOnPath, PATH_IDS } from './start-path.js'
+import { nextOnPath, PATH, PATH_IDS } from './start-path.js'
 import GuidedHome from './GuidedHome.jsx'
 import { defaultMysteryGroups, maskLab, pickMystery, recordMystery } from './mystery.js'
 import PostIncident from './Writeup.jsx'
+import { trackOf } from './tracks.js'
 import { LabNav } from './lab-nav.js'
 import './lab-toolbar.css'
 import { FAILURE_SYSTEMS } from '../../store/lab-groups.js'
@@ -45,6 +46,7 @@ const INCIDENT_SECTIONS = FAILURE_SYSTEMS.filter((s) => s.failures.length).map((
 ])
 const INCIDENTS = INCIDENT_SECTIONS.flatMap(([, labs]) => labs)
 const BROWSE = [...INCIDENT_SECTIONS, ...SECTIONS]
+const groupOf = new Map(BROWSE.flatMap(([name, labs]) => labs.map((l) => [l.id, name])))
 
 // the console groups an on call drill picks from: things that break in production
 const DRILL_GROUPS = ['Failed jobs', 'More production failures', 'API-led failures', 'Versioning without breaking consumers', 'Your own servers', 'Files, SFTP and batch', 'Databases and queues', 'Kafka', 'Security']
@@ -89,7 +91,10 @@ export default function GuidedLabsScreen() {
   // the labs, and a lab has a link. A drill and a mystery show only drill or mystery, so the address gives nothing away.
   const [params, setParams] = useSearchParams()
   const inUrl = params.get('lab')
-  const showInUrl = (value) => (value ?? null) !== inUrl && setParams(value ? { lab: value } : {})
+  // the list as it was left (a track's group, or the overview), so leaving a lab goes back there
+  const listAddress = useRef('')
+  if (!inUrl) listAddress.current = params.toString()
+  const showInUrl = (value) => (value ?? null) !== inUrl && setParams(value ? { lab: value } : listAddress.current)
   const lab = ALL.find((l) => l.id === labId) ?? INCIDENTS.find((l) => l.id === labId)
   // incidents are solved where the failures always were (fl.solved)
   const [failures, setFailures] = useState(() => new Set(readSolvedFailures()))
@@ -199,19 +204,27 @@ export default function GuidedLabsScreen() {
   }, [labId])
   const drilling = drill?.labId === labId ? drill : null
 
-  // the home page shows one group at a time; it stays picked while a lab is open
-  // ?incidents (the menu) or ?incidents=sftp (an old Failure Lab link) opens the production failures
+  // The group the list shows is in the address too: ?group=name, or ?incidents=sftp for the production failures of a
+  // system (?incidents alone, from old links, opens the first system with something left). Neither: the overview.
   const wanted = params.get('incidents')
-  const incidentGroup = wanted === null ? null : (INCIDENT_SECTIONS.find(([, labs]) => labs[0].system === wanted) ?? INCIDENT_SECTIONS.find(([, labs]) => labs.some((l) => !isSolved(l))) ?? INCIDENT_SECTIONS[0])?.[0]
-  const [group, setGroup] = useState(() => incidentGroup ?? SECTIONS.find(([, labs]) => labs.some((l) => !progress.solved[l.id]))?.[0] ?? SECTIONS[0][0])
-  useEffect(() => {
-    if (incidentGroup) setGroup(incidentGroup)
-  }, [wanted]) // eslint-disable-line react-hooks/exhaustive-deps
+  const named = params.get('group')
+  const group =
+    wanted !== null
+      ? (INCIDENT_SECTIONS.find(([, labs]) => labs[0].system === wanted) ?? INCIDENT_SECTIONS.find(([, labs]) => labs.some((l) => !isSolved(l))) ?? INCIDENT_SECTIONS[0])?.[0]
+      : BROWSE.some(([name]) => name === named)
+        ? named
+        : null
   const [find, setFind] = useState('')
   const [status, setStatus] = useState('all') // all, todo, solved
-  const pickGroup = (name) => {
-    setGroup(name)
+  // another group of the same track replaces the address, so Back leaves the track in one step
+  const openGroup = (name) => {
     setFind('')
+    if (!name) {
+      setParams({})
+      return
+    }
+    const incident = INCIDENT_SECTIONS.find(([n]) => n === name)
+    setParams(incident ? { incidents: incident[1][0].system } : { group: name }, { replace: Boolean(group) && trackOf(group) === trackOf(name) })
   }
 
   // the lab opened last, for Continue on the list; a drill or a mystery is not remembered
@@ -227,7 +240,14 @@ export default function GuidedLabsScreen() {
     const lastId = readLastLab()
     const last = [...ALL, ...INCIDENTS].find((l) => l.id === lastId)
     const route = ALL.find((l) => l.id === nextOnPath(progress.solved))
-    const resume = last && !isSolved(last) ? { label: 'Continue where you left off', lab: last } : route ? { label: 'Next on the route', lab: route } : null
+    const routeDone = PATH_IDS.filter((id) => progress.solved[id]).length
+    const step = PATH.findIndex((s) => s.labs.includes(route?.id))
+    const resume =
+      last && !isSolved(last)
+        ? { label: 'Continue where you left off', action: 'Continue lab', lab: last, group: groupOf.get(last.id) }
+        : route
+          ? { label: routeDone ? 'Next on the core route' : 'Your first lab', action: 'Start lab', lab: route, group: groupOf.get(route.id), note: `Core route step ${step + 1} of ${PATH.length}: ${PATH[step].title}` }
+          : null
     return (
       <GuidedHome
         browse={BROWSE}
@@ -235,12 +255,14 @@ export default function GuidedLabsScreen() {
         incidents={INCIDENTS}
         isSolved={isSolved}
         group={group}
-        onGroup={pickGroup}
+        onGroup={openGroup}
         find={find}
         onFind={setFind}
         status={status}
         onStatus={setStatus}
+        lastId={lastId}
         resume={resume}
+        route={{ done: routeDone, total: PATH_IDS.length }}
         onOpen={openLab}
         drills={drills}
         onDrill={startDrill}

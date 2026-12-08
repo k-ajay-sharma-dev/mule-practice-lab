@@ -116,25 +116,6 @@
   }
 }
 
-/* with a lab open the page heading makes room for the work */
-.lab-page.has-lab {
-  position: relative;
-}
-.lab-page.has-lab > .eyebrow,
-.lab-page.has-lab > p,
-.lab-page.has-lab .lab-head h1 {
-  display: none;
-}
-.lab-page.has-lab .lab-head {
-  position: absolute;
-  top: 0;
-  right: 0;
-  margin: 0;
-}
-.lab-page.has-lab .lab-views {
-  margin-top: 0;
-}
-
 /* the console header holds the page Back: it stays on one line on a phone */
 .ap-top .pc-back {
   flex: none;

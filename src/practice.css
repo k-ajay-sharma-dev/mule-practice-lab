@@ -1653,13 +1653,6 @@
   display: grid;
   gap: 2px;
 }
-.lab-views {
-  margin-top: 16px;
-}
-.lab-views .lab-tab {
-  font-size: 0.95rem;
-  font-weight: 600;
-}
 .lab-note {
   margin: 0;
 }
@@ -2270,20 +2263,6 @@ html:has(.lab-page) {
 .app.wide-view .mock-title {
   margin: 0 0 8px;
   font-size: 1rem;
-}
-.lab-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.app.wide-view .lab-page > .eyebrow,
-.app.wide-view .lab-page > p.muted {
-  display: none;
-}
-.app.wide-view .lab-head h1 {
-  margin: 0 0 10px;
-  font-size: 1.1rem;
 }
 
 /* ---------- My Projects ---------- */

@@ -69,7 +69,7 @@ export function writeMysteryGroups(groups) {
   }
 }
 
-// the Guided Labs list: the lab opened last, and the sidebar sections folded or unfolded by hand ({ name: open })
+// the lab opened last, for Continue on the Platform Lab list
 export const readLastLab = () => {
   try {
     return localStorage.getItem('pl.lab.last')
@@ -82,19 +82,5 @@ export const writeLastLab = (id) => {
     localStorage.setItem('pl.lab.last', id)
   } catch {
     // storage blocked: nothing to continue next time
-  }
-}
-export const readNavOpen = () => {
-  try {
-    return JSON.parse(localStorage.getItem('pl.lab.nav')) ?? {}
-  } catch {
-    return {}
-  }
-}
-export const writeNavOpen = (open) => {
-  try {
-    localStorage.setItem('pl.lab.nav', JSON.stringify(open))
-  } catch {
-    // storage blocked: lasts for this visit
   }
 }

@@ -1,0 +1,101 @@
+/* The head of the Platform Lab page: its title, the switch between the two sections, and the footnote */
+.lab-page:not(.has-lab) {
+  margin-inline: auto;
+}
+.plp-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  margin-bottom: 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+.plp-head h1 {
+  margin: 0;
+  font-size: 20px;
+}
+.plp-head .wide-toggle {
+  margin-left: auto;
+}
+.plp-switch {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.plp-switch button {
+  height: 30px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.plp-switch button:hover {
+  color: var(--text);
+}
+.plp-switch button[aria-selected='true'] {
+  background: var(--surface-3);
+  box-shadow: var(--shadow);
+  color: var(--text);
+}
+:root[data-theme='light'] .plp-switch button[aria-selected='true'] {
+  background: var(--surface);
+}
+.plp-switch button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.plp-foot {
+  margin: 32px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* with a lab open the head is one short row: the switch and the wider view button */
+.lab-page.has-lab .plp-head {
+  min-height: 40px;
+  margin-bottom: 12px;
+  padding: 0;
+  border: 0;
+}
+.lab-page.has-lab .plp-head h1,
+.lab-page.has-lab .plp-foot {
+  display: none;
+}
+
+/* the wider view only hides the site menu, which is already out of the way on a narrow screen */
+@media (max-width: 1000px) {
+  .plp-head .wide-toggle {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .plp-head {
+    gap: 12px;
+  }
+  .plp-switch {
+    order: 3;
+    width: 100%;
+  }
+  .plp-switch button {
+    flex: 1;
+    padding: 0 8px;
+  }
+  .lab-page.has-lab .plp-switch {
+    order: 0;
+    width: auto;
+    flex: 1;
+  }
+}
