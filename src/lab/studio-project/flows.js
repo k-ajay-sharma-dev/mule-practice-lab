@@ -69,10 +69,11 @@ PROJECT['p-studio-fl-151'] = {
     <anypoint-mq:connection url="@{mq.url}" clientId="@{secure::mq.clientId}" clientSecret="@{secure::mq.clientSecret}"/>
   </anypoint-mq:config>
   <db:config name="PostgreSQL_Config">
-    <db:generic-connection url="jdbc:postgresql://@{pg.host}:@{pg.port}/@{pg.database}" driverClassName="org.postgresql.Driver" user="@{secure::pg.user}" password="@{secure::pg.password}"/>
-    <reconnection>
-      <reconnect count="@{db.reconnectCount}" frequency="@{db.reconnectFrequencyMs}"/>
-    </reconnection>
+    <db:generic-connection url="jdbc:postgresql://@{pg.host}:@{pg.port}/@{pg.database}" driverClassName="org.postgresql.Driver" user="@{secure::pg.user}" password="@{secure::pg.password}">
+      <reconnection>
+        <reconnect count="@{db.reconnectCount}" frequency="@{db.reconnectFrequencyMs}"/>
+      </reconnection>
+    </db:generic-connection>
   </db:config>`,
     main: `<flow name="save-meter-readings">
     <anypoint-mq:subscriber config-ref="Anypoint_MQ_Config" destination="@{mq.readingsQueue}" acknowledgementMode="MANUAL"/>
@@ -276,10 +277,11 @@ PROJECT['p-studio-fl-200'] = {
     <ftp:connection host="@{ftp.host}" port="@{ftp.port}" username="@{secure::ftp.user}" password="@{secure::ftp.password}"/>
   </ftp:config>
   <db:config name="SQL_Server_Config">
-    <db:mssql-connection host="@{mssql.host}" port="1433" user="@{secure::mssql.user}" password="@{secure::mssql.password}" databaseName="@{mssql.database}"/>
-    <reconnection>
-      <reconnect count="@{mssql.reconnectCount}" frequency="@{mssql.reconnectFrequencyMs}"/>
-    </reconnection>
+    <db:mssql-connection host="@{mssql.host}" port="1433" user="@{secure::mssql.user}" password="@{secure::mssql.password}" databaseName="@{mssql.database}">
+      <reconnection>
+        <reconnect count="@{mssql.reconnectCount}" frequency="@{mssql.reconnectFrequencyMs}"/>
+      </reconnection>
+    </db:mssql-connection>
   </db:config>`,
     main: `<flow name="stock-counts-in">
     <ftp:listener config-ref="FTP_Config" directory="@{ftp.inDir}" timeBetweenSizeCheck="@{ftp.sizeCheckMs}" timeBetweenSizeCheckUnit="MILLISECONDS">
@@ -402,10 +404,11 @@ PROJECT['p-studio-fl-058'] = {
     <http:listener-connection host="0.0.0.0" port="@{http.port}"/>
   </http:listener-config>
   <db:config name="Oracle_Config">
-    <db:oracle-connection host="@{oracle.host}" port="1521" user="@{secure::oracle.user}" password="@{secure::oracle.password}" serviceName="@{oracle.service}"/>
-    <reconnection>
-      <reconnect count="@{oracle.reconnectCount}" frequency="@{oracle.reconnectFrequencyMs}"/>
-    </reconnection>
+    <db:oracle-connection host="@{oracle.host}" port="1521" user="@{secure::oracle.user}" password="@{secure::oracle.password}" serviceName="@{oracle.service}">
+      <reconnection>
+        <reconnect count="@{oracle.reconnectCount}" frequency="@{oracle.reconnectFrequencyMs}"/>
+      </reconnection>
+    </db:oracle-connection>
   </db:config>
   <jms:config name="JMS_Config">
     <jms:active-mq-connection>
@@ -689,10 +692,11 @@ PROJECT['p-studio-fl-259'] = {
     <sftp:connection host="@{sftp.host}" port="@{sftp.port}" username="@{secure::sftp.user}" password="@{secure::sftp.password}"/>
   </sftp:config>
   <db:config name="SQL_Server_Config">
-    <db:mssql-connection host="@{mssql.host}" port="1433" user="@{secure::mssql.user}" password="@{secure::mssql.password}" databaseName="@{mssql.database}"/>
-    <reconnection>
-      <reconnect count="@{mssql.reconnectCount}" frequency="@{mssql.reconnectFrequencyMs}"/>
-    </reconnection>
+    <db:mssql-connection host="@{mssql.host}" port="1433" user="@{secure::mssql.user}" password="@{secure::mssql.password}" databaseName="@{mssql.database}">
+      <reconnection>
+        <reconnect count="@{mssql.reconnectCount}" frequency="@{mssql.reconnectFrequencyMs}"/>
+      </reconnection>
+    </db:mssql-connection>
   </db:config>`,
     main: `<flow name="till-txn-load">
     <sftp:listener config-ref="SFTP_Config" directory="@{sftp.inDir}" timeBetweenSizeCheck="@{sftp.sizeCheckMs}" timeBetweenSizeCheckUnit="MILLISECONDS">
@@ -835,10 +839,11 @@ PROJECT['p-studio-fl-057'] = {
     <sftp:connection host="@{sftp.host}" port="@{sftp.port}" username="@{secure::sftp.user}" password="@{secure::sftp.password}"/>
   </sftp:config>
   <db:config name="Oracle_Config">
-    <db:oracle-connection host="@{oracle.host}" port="1521" user="@{secure::oracle.user}" password="@{secure::oracle.password}" serviceName="@{oracle.service}"/>
-    <reconnection>
-      <reconnect count="@{oracle.reconnectCount}" frequency="@{oracle.reconnectFrequencyMs}"/>
-    </reconnection>
+    <db:oracle-connection host="@{oracle.host}" port="1521" user="@{secure::oracle.user}" password="@{secure::oracle.password}" serviceName="@{oracle.service}">
+      <reconnection>
+        <reconnect count="@{oracle.reconnectCount}" frequency="@{oracle.reconnectFrequencyMs}"/>
+      </reconnection>
+    </db:oracle-connection>
   </db:config>`,
     main: `<flow name="store-count-to-oracle">
     <sftp:listener config-ref="SFTP_Config" directory="@{counts.inDir}">
@@ -1638,10 +1643,11 @@ PROJECT['p-studio-fl-170'] = {
     <http:request-connection protocol="HTTPS" host="@{azure.account}.blob.core.windows.net" port="443"/>
   </http:request-config>
   <db:config name="Oracle_Config">
-    <db:oracle-connection host="@{oracle.host}" port="1521" user="@{secure::oracle.user}" password="@{secure::oracle.password}" serviceName="@{oracle.service}"/>
-    <reconnection>
-      <reconnect count="@{oracle.reconnectCount}" frequency="@{oracle.reconnectFrequencyMs}"/>
-    </reconnection>
+    <db:oracle-connection host="@{oracle.host}" port="1521" user="@{secure::oracle.user}" password="@{secure::oracle.password}" serviceName="@{oracle.service}">
+      <reconnection>
+        <reconnect count="@{oracle.reconnectCount}" frequency="@{oracle.reconnectFrequencyMs}"/>
+      </reconnection>
+    </db:oracle-connection>
   </db:config>`,
     main: `<flow name="pdh-load-supplier-items">
     <jms:listener config-ref="JMS_Config" destination="@{jms.queue}" ackMode="AUTO"/>

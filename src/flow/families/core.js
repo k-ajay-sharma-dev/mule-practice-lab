@@ -22,6 +22,11 @@ const child = (element, name) => element.children.find((c) => c.name === name)
 
 export default {
   fields: {
+    scheduler: [
+      attr('disallowConcurrentExecution', 'Disallow concurrent execution', FLAG),
+      { key: 'startDelay', label: 'Start delay', at: 'scheduling-strategy/fixed-frequency@startDelay', show: (c) => c.strategy !== 'cron' },
+      { key: 'timeZone', label: 'Time zone', at: 'scheduling-strategy/cron@timeZone', show: (c) => c.strategy === 'cron' },
+    ],
     logger: [attr('category', 'Category')],
     try: [attr('transactionType', 'Transaction type', choose('LOCAL', 'XA'))],
     foreach: [attr('counterVariableName', 'Counter Variable Name'), attr('rootMessageVariableName', 'Root Message Variable Name')],

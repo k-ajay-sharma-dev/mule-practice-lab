@@ -3104,9 +3104,9 @@ replica-2  60 polls  24 failed with ORA-00054`,
       where: 'Anypoint Studio: the Database Select that claims the labels in label-pollFlow',
       lang: 'xml',
       before: `<db:select config-ref="Oracle_DB">
-  <db:sql>SELECT JOB_ID, ORDER_ID, LABEL_TYPE FROM LABEL_JOB
+  <db:sql><![CDATA[SELECT JOB_ID, ORDER_ID, LABEL_TYPE FROM LABEL_JOB
            WHERE STATUS = 'NEW' AND ROWNUM <= 50
-           FOR UPDATE NOWAIT</db:sql>
+           FOR UPDATE NOWAIT]]></db:sql>
 </db:select>`,
       options: [
         {
@@ -3114,11 +3114,11 @@ replica-2  60 polls  24 failed with ORA-00054`,
           ok: true,
           note: 'SKIP LOCKED leaves the rows another replica holds and returns the next free ones, so each replica gets its own set and none of them fails. FETCH FIRST is applied after the rows are locked and skipped, so the replica still gets up to 50 labels. ROWNUM is applied before the lock and would count rows that are skipped.',
           after: `<db:select config-ref="Oracle_DB">
-  <db:sql>SELECT JOB_ID, ORDER_ID, LABEL_TYPE FROM LABEL_JOB
+  <db:sql><![CDATA[SELECT JOB_ID, ORDER_ID, LABEL_TYPE FROM LABEL_JOB
            WHERE STATUS = 'NEW'
            ORDER BY JOB_ID
            FETCH FIRST 50 ROWS ONLY
-           FOR UPDATE SKIP LOCKED</db:sql>
+           FOR UPDATE SKIP LOCKED]]></db:sql>
 </db:select>`,
         },
         {
@@ -3126,9 +3126,9 @@ replica-2  60 polls  24 failed with ORA-00054`,
           ok: false,
           note: 'The replicas queue behind each other, so the 3 replicas work one at a time, a poll holds its connection for up to 30 seconds and the queue does not drain faster than with 1 replica.',
           after: `<db:select config-ref="Oracle_DB">
-  <db:sql>SELECT JOB_ID, ORDER_ID, LABEL_TYPE FROM LABEL_JOB
+  <db:sql><![CDATA[SELECT JOB_ID, ORDER_ID, LABEL_TYPE FROM LABEL_JOB
            WHERE STATUS = 'NEW' AND ROWNUM <= 50
-           FOR UPDATE WAIT 30</db:sql>
+           FOR UPDATE WAIT 30]]></db:sql>
 </db:select>`,
         },
         {
@@ -3137,9 +3137,9 @@ replica-2  60 polls  24 failed with ORA-00054`,
           note: 'The failed polls stop appearing as errors, but they still print nothing. The queue grows in the same way, and the error that told you about the problem is gone.',
           after: `<try transactionalAction="ALWAYS_BEGIN">
   <db:select config-ref="Oracle_DB">
-    <db:sql>SELECT JOB_ID, ORDER_ID, LABEL_TYPE FROM LABEL_JOB
+    <db:sql><![CDATA[SELECT JOB_ID, ORDER_ID, LABEL_TYPE FROM LABEL_JOB
              WHERE STATUS = 'NEW' AND ROWNUM <= 50
-             FOR UPDATE NOWAIT</db:sql>
+             FOR UPDATE NOWAIT]]></db:sql>
   </db:select>
   <error-handler>
     <on-error-continue type="DB:QUERY_EXECUTION">
@@ -3158,9 +3158,9 @@ replica-2  60 polls  24 failed with ORA-00054`,
   </scheduling-strategy>
 </scheduler>
 <db:select config-ref="Oracle_DB">
-  <db:sql>SELECT JOB_ID, ORDER_ID, LABEL_TYPE FROM LABEL_JOB
+  <db:sql><![CDATA[SELECT JOB_ID, ORDER_ID, LABEL_TYPE FROM LABEL_JOB
            WHERE STATUS = 'NEW' AND ROWNUM <= 50
-           FOR UPDATE NOWAIT</db:sql>
+           FOR UPDATE NOWAIT]]></db:sql>
 </db:select>`,
         },
       ],
@@ -3265,10 +3265,10 @@ DB CPU                                  34.2`,
       },
       {
         title: 'The query in price-lookup-api.xml',
-        text: `<ee:set-variable variableName="sql"><![CDATA[%dw 2.0
+        text: `<ee:transform> <ee:variables> <ee:set-variable variableName="sql"><![CDATA[%dw 2.0
 output text/plain
 ---
-"SELECT SKU, PRICE, VALID_FROM FROM PRICE_CURRENT WHERE SKU = '" ++ attributes.uriParams.sku ++ "'"]]></ee:set-variable>
+"SELECT SKU, PRICE, VALID_FROM FROM PRICE_CURRENT WHERE SKU = '" ++ attributes.uriParams.sku ++ "'"]]></ee:set-variable> </ee:variables> </ee:transform>
 <db:select config-ref="Oracle_DB">
   <db:sql>#[vars.sql]</db:sql>
 </db:select>`,
@@ -3300,9 +3300,9 @@ output text/plain
         hints: [
           'Open src/main/mule/price-lookup-api.xml. Change this: the Transform Message and the Database Select of get-priceFlow.',
           'Write the SQL once with :sku, in a CDATA block, and send the SKU in db:input-parameters. The variable that builds the SQL text is no longer needed.',
-          '1. Replace <ee:set-variable variableName="sql"><![CDATA[%dw 2.0 output text/plain --- "SELECT with <db:select config-ref="Oracle_DB"> <db:sql><![CDATA[SELECT 2. In <db:sql>, replace \'" ++ attributes.uriParams.sku ++ "\'" with :sku 3. Replace </ee:set-variable> <db:select config-ref="Oracle_DB"> <db:sql>#[vars.sql with </db:sql> <db:input-parameters>#[{ sku: attributes.uriParams.sku } 4. Replace </db:sql> with </db:input-parameters>',
+          '1. Replace <ee:transform> <ee:variables> <ee:set-variable variableName="sql"><![CDATA[%dw 2.0 output text/plain --- "SELECT with <db:select config-ref="Oracle_DB"> <db:sql><![CDATA[SELECT 2. In <db:sql>, replace \'" ++ attributes.uriParams.sku ++ "\'" with :sku 3. Replace </ee:set-variable> </ee:variables> </ee:transform> <db:select config-ref="Oracle_DB"> <db:sql>#[vars.sql with </db:sql> <db:input-parameters>#[{ sku: attributes.uriParams.sku } 4. Replace </db:sql> with </db:input-parameters>',
         ],
-        template: `[[h|<ee:set-variable variableName="sql"><![CDATA[%dw 2.0 output text/plain --- "SELECT]] SKU, PRICE, VALID_FROM FROM PRICE_CURRENT WHERE SKU = [[tail|'" ++ attributes.uriParams.sku ++ "'"]]]]>[[mid|</ee:set-variable> <db:select config-ref="Oracle_DB"> <db:sql>#[vars.sql]]][[end|</db:sql>]]
+        template: `[[h|<ee:transform> <ee:variables> <ee:set-variable variableName="sql"><![CDATA[%dw 2.0 output text/plain --- "SELECT]] SKU, PRICE, VALID_FROM FROM PRICE_CURRENT WHERE SKU = [[tail|'" ++ attributes.uriParams.sku ++ "'"]]]]>[[mid|</ee:set-variable> </ee:variables> </ee:transform> <db:select config-ref="Oracle_DB"> <db:sql>#[vars.sql]]][[end|</db:sql>]]
 </db:select>`,
         pass: {
           h: '<db:select config-ref="Oracle_DB"> <db:sql><![CDATA[SELECT',
@@ -3354,10 +3354,10 @@ output text/plain
       file: 'src/main/mule/price-lookup-api.xml',
       where: 'Anypoint Studio: the Transform Message and the Database Select of get-priceFlow',
       lang: 'xml',
-      before: `<ee:set-variable variableName="sql"><![CDATA[%dw 2.0
+      before: `<ee:transform> <ee:variables> <ee:set-variable variableName="sql"><![CDATA[%dw 2.0
 output text/plain
 ---
-"SELECT SKU, PRICE, VALID_FROM FROM PRICE_CURRENT WHERE SKU = '" ++ attributes.uriParams.sku ++ "'"]]></ee:set-variable>
+"SELECT SKU, PRICE, VALID_FROM FROM PRICE_CURRENT WHERE SKU = '" ++ attributes.uriParams.sku ++ "'"]]></ee:set-variable> </ee:variables> </ee:transform>
 <db:select config-ref="Oracle_DB">
   <db:sql>#[vars.sql]</db:sql>
 </db:select>`,
@@ -3377,10 +3377,10 @@ output text/plain
           label: 'Escape single quotes in the SKU before it goes into the text',
           ok: false,
           note: 'It blocks an injection through a quote, but the text of the statement still changes with every SKU. Oracle still parses each request and the shared pool still fills up.',
-          after: `<ee:set-variable variableName="sql"><![CDATA[%dw 2.0
+          after: `<ee:transform> <ee:variables> <ee:set-variable variableName="sql"><![CDATA[%dw 2.0
 output text/plain
 ---
-"SELECT SKU, PRICE, VALID_FROM FROM PRICE_CURRENT WHERE SKU = '" ++ (attributes.uriParams.sku replace "'" with "''") ++ "'"]]></ee:set-variable>
+"SELECT SKU, PRICE, VALID_FROM FROM PRICE_CURRENT WHERE SKU = '" ++ (attributes.uriParams.sku replace "'" with "''") ++ "'"]]></ee:set-variable> </ee:variables> </ee:transform>
 <db:select config-ref="Oracle_DB">
   <db:sql>#[vars.sql]</db:sql>
 </db:select>`,
@@ -3390,10 +3390,10 @@ output text/plain
           ok: false,
           note: 'Oracle then replaces the literals by binds on the server and the parse count drops. The flow still builds its SQL from text, the SQL injection risk stays, and the setting changes the plans of every other app on the database.',
           after: `<!-- DBA: ALTER SYSTEM SET cursor_sharing = FORCE SCOPE = BOTH -->
-<ee:set-variable variableName="sql"><![CDATA[%dw 2.0
+<ee:transform> <ee:variables> <ee:set-variable variableName="sql"><![CDATA[%dw 2.0
 output text/plain
 ---
-"SELECT SKU, PRICE, VALID_FROM FROM PRICE_CURRENT WHERE SKU = '" ++ attributes.uriParams.sku ++ "'"]]></ee:set-variable>
+"SELECT SKU, PRICE, VALID_FROM FROM PRICE_CURRENT WHERE SKU = '" ++ attributes.uriParams.sku ++ "'"]]></ee:set-variable> </ee:variables> </ee:transform>
 <db:select config-ref="Oracle_DB">
   <db:sql>#[vars.sql]</db:sql>
 </db:select>`,
@@ -3403,10 +3403,10 @@ output text/plain
           ok: false,
           note: 'Only repeated SKUs are answered from the cache. Each new SKU still makes a new statement, and the prices a customer sees can be 10 minutes old.',
           after: `<ee:cache cachingStrategy-ref="Price_Cache">
-  <ee:set-variable variableName="sql"><![CDATA[%dw 2.0
+  <ee:transform> <ee:variables> <ee:set-variable variableName="sql"><![CDATA[%dw 2.0
 output text/plain
 ---
-"SELECT SKU, PRICE, VALID_FROM FROM PRICE_CURRENT WHERE SKU = '" ++ attributes.uriParams.sku ++ "'"]]></ee:set-variable>
+"SELECT SKU, PRICE, VALID_FROM FROM PRICE_CURRENT WHERE SKU = '" ++ attributes.uriParams.sku ++ "'"]]></ee:set-variable> </ee:variables> </ee:transform>
   <db:select config-ref="Oracle_DB">
     <db:sql>#[vars.sql]</db:sql>
   </db:select>

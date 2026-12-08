@@ -142,6 +142,63 @@ export function withExtra(xml, extra, depth) {
     .reduce((out, [from, to, text]) => out.slice(0, from) + text + out.slice(to), xml)
 }
 
+// ---------- what the canvas writes and the file does not say ----------
+
+const squeezed = (xml, element) => xml.slice(element.start, element.end).replace(/\s+/g, '')
+
+// What the canvas wrote for an element (`written`, the text `xml`) that `element` of the file does not have: the defaults
+// of settings (blockSize="100", mode="OVERWRITE") and empty child elements. -> [{ path, attr, value } | { path, child, nth, was }]
+export function absentOf(element, xml, written, path = []) {
+  const out = Object.entries(written.attrs)
+    .filter(([name]) => !(name in element.attrs) && !name.startsWith('doc:') && !name.startsWith('xmlns'))
+    .map(([attr, value]) => ({ path, attr, value }))
+  const seen = {}
+  for (const child of written.children) {
+    const nth = (seen[child.name] = (seen[child.name] ?? -1) + 1)
+    const match = named(element.children, child.name)[nth]
+    if (match) out.push(...absentOf(match, xml, child, [...path, [child.name, nth]]))
+    else out.push({ path, child: child.name, nth, was: squeezed(xml, child) })
+  }
+  return out
+}
+
+// takes out of the XML the canvas wrote what the file did not say, as long as the setting behind it is unchanged
+export function withoutAbsent(xml, absent) {
+  let out = xml
+  for (const a of absent ?? []) {
+    let element
+    try {
+      element = parseXml(out)[0]
+    } catch {
+      return out
+    }
+    const chain = [element]
+    for (const [name, nth] of a.path) {
+      element = element && named(element.children, name)[nth]
+      chain.push(element)
+    }
+    if (!element) continue
+    if (a.attr) {
+      if (element.attrs[a.attr] !== a.value) continue
+      const head = out.slice(element.start, element.openEnd)
+      const next = head.replace(new RegExp(`\\s+${a.attr.replace(/[.-]/g, '\\$&')}="[^"]*"`), '')
+      out = out.slice(0, element.start) + next + out.slice(element.openEnd)
+      continue
+    }
+    const child = named(element.children, a.child)[a.nth]
+    if (!child || squeezed(out, child) !== a.was) continue
+    const line = out.lastIndexOf('\n', child.start)
+    const from = line >= 0 && !out.slice(line, child.start).trim() ? line : child.start
+    out = out.slice(0, from) + out.slice(child.end)
+    // the element around it may have nothing left inside
+    const emptied = a.path.reduce((e, [name, nth]) => e && named(e.children, name)[nth], parseXml(out)[0])
+    if (emptied && !emptied.children.length && !emptied.text && !selfClosed(out, emptied)) {
+      out = `${out.slice(0, emptied.openEnd - 1)}/>${out.slice(emptied.end)}`
+    }
+  }
+  return out
+}
+
 // ---------- Headers of the HTTP Listener responses: rows of the table <-> a DataWeave object ----------
 
 export function headersScript(rows) {

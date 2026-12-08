@@ -77,6 +77,7 @@ const CONNECTIONS = [
 
 const connectionFields = (tag) => [
   ...(tag === 'db:oracle-connection' ? [text('serviceName', 'Service name', '@serviceName')] : []),
+  text('connectionProperties', 'Connection properties (key=value; key=value)', 'db:connection-properties', { item: 'db:connection-property' }),
   select('transactionIsolation', 'Transaction isolation', '@transactionIsolation', ['', 'NOT_CONFIGURED', 'NONE', 'READ_COMMITTED', 'READ_UNCOMMITTED', 'REPEATABLE_READ', 'SERIALIZABLE']),
   select('failsDeployment', 'Reconnection: fails deployment', 'reconnection@failsDeployment', BOOLEAN),
   text('reconnectFrequency', 'Reconnection (standard): frequency (ms)', 'reconnection/reconnect@frequency'),

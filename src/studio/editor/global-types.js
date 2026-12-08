@@ -138,7 +138,8 @@ const jms = {
   label: 'JMS Config',
   path: ['Connector Configuration', 'JMS'],
   element: 'jms:config',
-  fields: [nameField('JMS_Config'), { key: 'brokerUrl', label: 'Broker URL', required: true, def: 'tcp://localhost:61616' }],
+  // not asked for with a generic connection
+  fields: [nameField('JMS_Config'), { key: 'brokerUrl', label: 'Broker URL', required: true, optional: (v) => Boolean(v.connectionFactory), def: 'tcp://localhost:61616' }],
   at: (key) => (key === 'brokerUrl' ? 'jms:active-mq-connection/jms:factory-configuration@brokerUrl' : '@name'),
   build: (v) =>
     `<jms:config${attr('name', v.name)}${docName(v, 'JMS Config')}>\n    <jms:active-mq-connection>\n        <jms:factory-configuration${attr('brokerUrl', v.brokerUrl)} />\n    </jms:active-mq-connection>\n</jms:config>`,
@@ -321,8 +322,8 @@ export const GLOBAL_TYPES = [
     connection: 'kafka:consumer-plaintext-connection',
     ns: 'kafka',
     con: ['bootstrapServers'],
-    test: (v) => String(v.bootstrapServers ?? '').trim(),
-    fields: [nameField('Apache_Kafka_Consumer_configuration'), { key: 'bootstrapServers', label: 'Bootstrap servers', required: true, def: 'localhost:9092' }],
+    test: (v) => String(v.bootstrapServers || v.bootstrapServer || '').trim(),
+    fields: [nameField('Apache_Kafka_Consumer_configuration'), { key: 'bootstrapServers', label: 'Bootstrap servers', required: true, optional: (v) => Boolean(v.bootstrapServer), def: 'localhost:9092' }],
   }),
   connectionType({
     id: 'kafka:producer-config',
@@ -332,8 +333,8 @@ export const GLOBAL_TYPES = [
     connection: 'kafka:producer-plaintext-connection',
     ns: 'kafka',
     con: ['bootstrapServers'],
-    test: (v) => String(v.bootstrapServers ?? '').trim(),
-    fields: [nameField('Apache_Kafka_Producer_configuration'), { key: 'bootstrapServers', label: 'Bootstrap servers', required: true, def: 'localhost:9092' }],
+    test: (v) => String(v.bootstrapServers || v.bootstrapServer || '').trim(),
+    fields: [nameField('Apache_Kafka_Producer_configuration'), { key: 'bootstrapServers', label: 'Bootstrap servers', required: true, optional: (v) => Boolean(v.bootstrapServer), def: 'localhost:9092' }],
   }),
   {
     id: 'tls:context',
@@ -430,25 +431,26 @@ GLOBAL_TYPES.push(
 const PAIRS = /;\s*(?=[^;=\s]+=)/
 const elementAt = (root, path) => path.split('/').reduce((e, name) => e?.children.find((c) => c.name === name), root)
 
-function putList(xml, at, value, item) {
+function putList(xml, at, value, item, single) {
   let found = elementAt(parseXml(xml)[0], at)
   if (!value) return found ? xml.slice(0, found.start).replace(/\r?\n?[ \t]*$/, '') + xml.slice(found.end) : xml
   if (!found) {
-    xml = putAt(xml, `${at}/${item}@key`, 'x')
+    xml = putAt(xml, `${at}/${item}@${single ?? 'key'}`, 'x')
     found = elementAt(parseXml(xml)[0], at)
   }
   const pad = /^[ \t]*/.exec(xml.slice(xml.lastIndexOf('\n', found.start - 1) + 1))[0]
-  const lines = value.split(PAIRS).map((pair) => {
+  const lines = value.split(single ? /\s*[,;]\s*/ : PAIRS).filter(Boolean).map((pair) => {
+    if (single) return `${pad}  <${item}${attr(single, pair.trim())} />`
     const [key, ...rest] = pair.split('=')
     return `${pad}  <${item}${attr('key', key.trim())}${attr('value', rest.join('=').replace(/;\s*$/, '').trim())} />`
   })
   return `${xml.slice(0, found.start)}<${found.name}>\n${lines.join('\n')}\n${pad}</${found.name}>${xml.slice(found.end)}`
 }
 
-const put = (xml, at, value, f) => (f.item ? putList(xml, at, value, f.item) : putAt(xml, at, value, f))
+const put = (xml, at, value, f) => (f.item ? putList(xml, at, value, f.item, f.single) : putAt(xml, at, value, f))
 const get = (el, at, f) =>
   f.item
-    ? (elementAt(el, at)?.children ?? []).filter((c) => c.name === f.item).map((c) => [c.attrs.key, c.attrs.value].filter((x) => x !== undefined).join('=')).join('; ')
+    ? (elementAt(el, at)?.children ?? []).filter((c) => c.name === f.item).map((c) => (f.single ? c.attrs[f.single] : [c.attrs.key, c.attrs.value].filter((x) => x !== undefined).join('='))).join(f.single ? ', ' : '; ')
     : readAt(el, at)
 
 // a prefix inside the element that xml-tools does not declare on <mule> (tls, oauth) is declared on the element itself

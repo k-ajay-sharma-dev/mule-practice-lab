@@ -303,7 +303,7 @@ ORDERS05: { IDOC @(BEGIN: "1"): {
 
 <sub-flow name="send-idoc">
   <until-successful maxRetries="@{retry.attempts}" millisBetweenRetries="@{retry.delayMs}">
-    <sap:send config-ref="SAP_Config" idocName="ORDERS05"/>
+    <sap:send config-ref="SAP_Config" key="ORDERS05"/>
   </until-successful>
 </sub-flow>
 
@@ -346,7 +346,7 @@ retry:
     chk('Flow sap-status-listener-flow', 'Flow sap-status-listener-flow: a choice on STATUS 53 (POSTED), otherwise log a WARN and keep NOT_POSTED; then flow-ref store-order-status', { flow: 'sap-status-listener-flow', has: `<choice>.*?'53'.*?POSTED.*?<logger\\s+level="WARN".*?NOT_POSTED.*?${fr('store-order-status')}` }),
     chk(S, 'Sub-flow validate-order in common.xml: raise-error APP:BAD_REQUEST when the order has no items, no customer or more items than orders.maxItems', { in: 'common.xml', flow: 'validate-order', has: 'isEmpty\\(payload\\.items\\).*?orders\\.maxItems.*?<raise-error\\s+type="APP:BAD_REQUEST"' }),
     chk(S, 'Sub-flow order-to-orders05 in common.xml: a Transform Message to application/xml with the root ORDERS05 and the segments E1EDK14, E1EDKA1, E1EDK02 and E1EDP01 for each item', { in: 'common.xml', flow: 'order-to-orders05', has: 'output application/xml.*?ORDERS05.*?E1EDK14.*?E1EDKA1.*?E1EDK02.*?E1EDP01' }),
-    chk(S, 'Sub-flow send-idoc in common.xml: sap:send (Send IDoc) with idocName ORDERS05', { in: 'common.xml', flow: 'send-idoc', has: A('sap:send', 'idocName="ORDERS05"') }),
+    chk(S, 'Sub-flow send-idoc in common.xml: sap:send (Send IDoc) with key (IDoc name) ORDERS05', { in: 'common.xml', flow: 'send-idoc', has: A('sap:send', 'key="ORDERS05"') }),
     chk(S, 'Sub-flow store-order-status in common.xml: os:store of the order status under the order id in Order_Status_Store', { in: 'common.xml', flow: 'store-order-status', has: '<os:store\\s(?=[^>]*Order_Status_Store)' }),
     chk(S, 'Sub-flow log-order-step in common.xml: logs the order id and the correlation id', { in: 'common.xml', flow: 'log-order-step', has: '<logger.*?orderId.*?correlationId' }),
     chk(FAIL, 'Failure, SAP not reachable or too slow until the retries are used up (SAP:CONNECTIVITY, MULE:RETRY_EXHAUSTED): log it and answer 503', { in: 'error-handling.xml', has: errHas('SAP:CONNECTIVITY', 503) }),

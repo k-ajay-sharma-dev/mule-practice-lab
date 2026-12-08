@@ -144,7 +144,7 @@ output application/xml
 </flow>
 
 <flow name="idoc-status-flow">
-  <sap:document-listener config-ref="SAP_Config" programId="BRIGHTWEB_MULE"/>
+  <sap:document-listener config-ref="SAP_Config" programID="BRIGHTWEB_MULE"/>
   <choice>
     <when expression="#[payload.IDOC.EDI_DC40.MESTYP == 'ALEAUD']">
       <foreach collection="#[payload.IDOC.E1STATE]">

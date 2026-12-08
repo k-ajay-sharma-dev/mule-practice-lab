@@ -46,11 +46,13 @@ const PRICE_BEFORE = `<jms:config name="AMQ_Config">
   </jms:active-mq-connection>
 </jms:config>
 
-<jms:listener config-ref="AMQ_Config" destination="PRICE.CHANGES">
-  <jms:consumer-type>
-    <jms:topic-consumer/>
-  </jms:consumer-type>
-</jms:listener>`
+<flow name="price-syncFlow">
+  <jms:listener config-ref="AMQ_Config" destination="PRICE.CHANGES">
+    <jms:consumer-type>
+      <jms:topic-consumer/>
+    </jms:consumer-type>
+  </jms:listener>
+</flow>`
 
 const STATUS_BEFORE = `<!-- the publish, in the app order-status-publisher -->
 <jms:publish config-ref="AMQ_Config" destination="ORDER.STATUS">
@@ -70,8 +72,10 @@ const INVOICE_BEFORE = `<jms:config name="AMQ_Config">
   </jms:active-mq-connection>
 </jms:config>
 
-<jms:listener config-ref="AMQ_Config" destination="INVOICE.RENDER"
-    numberOfConsumers="4"/>`
+<flow name="invoice-renderFlow">
+  <jms:listener config-ref="AMQ_Config" destination="INVOICE.RENDER"
+      numberOfConsumers="4"/>
+</flow>`
 
 export default [
   {
@@ -600,11 +604,13 @@ export default [
   </jms:active-mq-connection>
 </jms:config>
 
-<jms:listener config-ref="AMQ_Config" destination="[[dest|PRICE.CHANGES]]">
-  <jms:consumer-type>
-    [[tc|<jms:topic-consumer/>]]
-  </jms:consumer-type>
-</jms:listener>`,
+<flow name="price-syncFlow">
+  <jms:listener config-ref="AMQ_Config" destination="[[dest|PRICE.CHANGES]]">
+    <jms:consumer-type>
+      [[tc|<jms:topic-consumer/>]]
+    </jms:consumer-type>
+  </jms:listener>
+</flow>`,
         pass: {
           cid: 'password="${secure::amq.password}" clientId="price-jms-sync"',
           tc: '<jms:topic-consumer durable="true" subscriptionName="price-sync"/>',
@@ -647,11 +653,13 @@ export default [
   </jms:active-mq-connection>
 </jms:config>
 
-<jms:listener config-ref="AMQ_Config" destination="PRICE.CHANGES">
-  <jms:consumer-type>
-    <jms:topic-consumer durable="true" subscriptionName="price-sync"/>
-  </jms:consumer-type>
-</jms:listener>`,
+<flow name="price-syncFlow">
+  <jms:listener config-ref="AMQ_Config" destination="PRICE.CHANGES">
+    <jms:consumer-type>
+      <jms:topic-consumer durable="true" subscriptionName="price-sync"/>
+    </jms:consumer-type>
+  </jms:listener>
+</flow>`,
         },
         {
           label: 'Make the topic consumer durable, without a clientId',
@@ -1161,8 +1169,10 @@ export default [
   </jms:active-mq-connection>
 </jms:config>
 
-<jms:listener config-ref="AMQ_Config" destination="[[dest|INVOICE.RENDER]]"
-    numberOfConsumers="4"/>`,
+<flow name="invoice-renderFlow">
+  <jms:listener config-ref="AMQ_Config" destination="[[dest|INVOICE.RENDER]]"
+      numberOfConsumers="4"/>
+</flow>`,
         pass: {
           pre: '?jms.prefetchPolicy.queuePrefetch=1',
         },
@@ -1204,8 +1214,10 @@ export default [
   </jms:active-mq-connection>
 </jms:config>
 
-<jms:listener config-ref="AMQ_Config" destination="INVOICE.RENDER"
-    numberOfConsumers="4"/>`,
+<flow name="invoice-renderFlow">
+  <jms:listener config-ref="AMQ_Config" destination="INVOICE.RENDER"
+      numberOfConsumers="4"/>
+</flow>`,
         },
         {
           label: 'Raise numberOfConsumers to 16',
@@ -1217,7 +1229,7 @@ export default [
           label: 'Set maxConcurrency="16" on the flow',
           ok: false,
           note: 'maxConcurrency limits how many events the flow runs at once. Each consumer still delivers one message at a time, and the one with the full buffer is still the only one working.',
-          after: INVOICE_BEFORE.replace('<jms:listener', '<flow name="invoice-renderFlow" maxConcurrency="16">\n  <jms:listener').replace('numberOfConsumers="4"/>', 'numberOfConsumers="4"/>\n  ...\n</flow>'),
+          after: INVOICE_BEFORE.replace('<flow name="invoice-renderFlow">', '<flow name="invoice-renderFlow" maxConcurrency="16">').replace('numberOfConsumers="4"/>', 'numberOfConsumers="4"/>\n    ...'),
         },
       ],
     },

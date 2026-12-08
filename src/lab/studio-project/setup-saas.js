@@ -237,7 +237,7 @@ const sapOrders = mule(
       </when>
     </choice>
     <flow-ref name="order-to-orders05" />
-    <sap:send config-ref="SAP_Config" idocName="ORDERS05" />
+    <sap:send config-ref="SAP_Config" key="ORDERS05" />
     <set-payload value="#[output application/json --- { idoc: payload }]" />
   </flow>
 
@@ -255,7 +255,7 @@ const sapOrders = mule(
 const sapInvoices = mule(
   ['ee', 'http', 'sap'],
   `  <flow name="receive-invoice-idoc">
-    <sap:document-listener config-ref="SAP_Config" gatewayHost="§{sap.gatewayHost}" gatewayService="§{sap.gatewayService}" programId="§{sap.programId}" />
+    <sap:document-listener config-ref="SAP_Config" gatewayHost="§{sap.gatewayHost}" gatewayService="§{sap.gatewayService}" programID="§{sap.programId}" />
     <set-variable variableName="idocNumber" value="#[payload.IDOC.EDI_DC40.DOCNUM]" />
     ${L('INFO', "'IDoc ' ++ vars.idocNumber ++ ' received'")}
     <choice>
@@ -347,7 +347,7 @@ const sap = {
     chk('Global configuration', 'A reconnection strategy on the SAP connection', { in: 'global.xml', has: r`<sap:simple-connection-provider-connection.*<reconnection` }),
     chk('Global configuration', 'An HTTP request config for the shop API with the host from the property shop.host', { in: 'global.xml', has: r`<http:request-config.*\$\{shop\.host\}` }),
     chk('Flow send-order-idoc', 'Flow send-order-idoc has an HTTP listener on /orders for POST and logs the order', { flow: 'send-order-idoc', has: r`<http:listener[^>]*/orders.*<logger` }),
-    chk('Flow send-order-idoc', 'It maps the order through the sub-flow order-to-orders05 and sends it with the SAP Send IDoc operation (sap:send, idocName ORDERS05)', { flow: 'send-order-idoc', has: r`<flow-ref\s+name="order-to-orders05".*<sap:send[^>]*ORDERS05` }),
+    chk('Flow send-order-idoc', 'It maps the order through the sub-flow order-to-orders05 and sends it with the SAP Send IDoc operation (sap:send, key ORDERS05)', { flow: 'send-order-idoc', has: r`<flow-ref\s+name="order-to-orders05".*<sap:send[^>]*ORDERS05` }),
     chk('Flow send-order-idoc', 'The answer is JSON with the IDoc number', { flow: 'send-order-idoc', has: r`<set-payload.*application/json.*idoc|<ee:transform.*application/json.*idoc` }),
     chk('Flow receive-invoice-idoc', 'Flow receive-invoice-idoc starts with a sap:document-listener (gateway host, gateway service and program ID from properties) and keeps the IDoc number in a variable', { flow: 'receive-invoice-idoc', has: r`<sap:document-listener[^>]*\$\{sap\.programId\}.*<set-variable[^>]*idocNumber` }),
     chk('Flow receive-invoice-idoc', 'A choice sends INVOIC02 to map-invoice-idoc and post-invoice-to-shop and every other IDoc type to the log', { flow: 'receive-invoice-idoc', has: r`<choice>.*<flow-ref\s+name="map-invoice-idoc".*<flow-ref\s+name="post-invoice-to-shop".*<otherwise>.*<logger` }),

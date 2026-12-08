@@ -2399,7 +2399,7 @@ output application/java deferred=true
       <batch:aggregator size="200">
         <db:bulk-update config-ref="Stock_DB">
           <db:sql>UPDATE STOCK SET qty = qty + :delta WHERE sku = :sku</db:sql>
-          <db:input-parameters>#[payload[[sort|]]]</db:input-parameters>
+          <db:bulk-input-parameters>#[payload[[sort|]]]</db:bulk-input-parameters>
         </db:bulk-update>
       </batch:aggregator>
     </batch:step>
@@ -2444,7 +2444,7 @@ output application/java deferred=true
       <batch:aggregator size="200">
         <db:bulk-update config-ref="Stock_DB">
           <db:sql>UPDATE STOCK SET qty = qty + :delta WHERE sku = :sku</db:sql>
-          <db:input-parameters>#[payload]</db:input-parameters>
+          <db:bulk-input-parameters>#[payload]</db:bulk-input-parameters>
         </db:bulk-update>
       </batch:aggregator>
     </batch:step>
@@ -2463,7 +2463,7 @@ output application/java deferred=true
       <batch:aggregator size="200">
         <db:bulk-update config-ref="Stock_DB">
           <db:sql>UPDATE STOCK SET qty = qty + :delta WHERE sku = :sku</db:sql>
-          <db:input-parameters>#[payload orderBy $.sku]</db:input-parameters>
+          <db:bulk-input-parameters>#[payload orderBy $.sku]</db:bulk-input-parameters>
         </db:bulk-update>
       </batch:aggregator>
     </batch:step>
@@ -2483,7 +2483,7 @@ output application/java deferred=true
         <until-successful maxRetries="5" millisBetweenRetries="1000">
           <db:bulk-update config-ref="Stock_DB">
             <db:sql>UPDATE STOCK SET qty = qty + :delta WHERE sku = :sku</db:sql>
-            <db:input-parameters>#[payload]</db:input-parameters>
+            <db:bulk-input-parameters>#[payload]</db:bulk-input-parameters>
           </db:bulk-update>
         </until-successful>
       </batch:aggregator>
@@ -2502,7 +2502,7 @@ output application/java deferred=true
       <batch:aggregator size="200">
         <db:bulk-update config-ref="Stock_DB">
           <db:sql>UPDATE STOCK SET qty = qty + :delta WHERE sku = :sku</db:sql>
-          <db:input-parameters>#[payload]</db:input-parameters>
+          <db:bulk-input-parameters>#[payload]</db:bulk-input-parameters>
         </db:bulk-update>
       </batch:aggregator>
     </batch:step>
@@ -2891,7 +2891,7 @@ output application/java deferred=true
     },
     evidence: [
       { title: 'Database team', text: 'UNDO_RETENTION = 900 seconds\nThe cursor of history-batch-load was opened at 22:00:04 and was still being read at 00:14.\nThe source table gets about 400 changes a second between 22:00 and 04:00.' },
-      { title: 'The input of history-batch-load.xml', text: '<batch:job jobName="history-batch">\n  <batch:input>\n    <db:select config-ref="Source_DB" fetchSize="1000">\n      <db:sql>SELECT id, sku, store, qty, sold_at FROM SALES WHERE sold_at >= TRUNC(SYSDATE) - 1</db:sql>\n    </db:select>\n  </batch:input>\n  ...\n</batch:job>' },
+      { title: 'The input of history-batch-load.xml', text: '<db:select config-ref="Source_DB" fetchSize="1000">\n  <db:sql>SELECT id, sku, store, qty, sold_at FROM SALES WHERE sold_at >= TRUNC(SYSDATE) - 1</db:sql>\n</db:select>\n<batch:job jobName="history-batch">\n  ...\n</batch:job>' },
     ],
     guide: {
       plain: {
@@ -2909,7 +2909,7 @@ output application/java deferred=true
       tools: [
         { id: 'oracle', title: 'Oracle: undo and load of the source', relevant: true, text: 'UNDO_RETENTION: 900 seconds\nChanges on SALES, 22:00 to 04:00: about 400 a second\nCursor of history-batch-load: open since 22:00:04', says: 'The cursor needs a view that is hours old, and Oracle keeps only 15 minutes of it while the table keeps changing.' },
         { id: 'instance', title: 'Runtime Manager: the batch instance', relevant: true, text: 'Batch job: history-batch\nPhase: input\nRows queued before the error: 8400000 of 12000000\nSteps run: 0', says: 'The input phase ran for more than two hours and the job never reached its steps.' },
-        { id: 'xml', title: 'The input in history-batch-load.xml', relevant: true, text: 'batch:input\n  db:select fetchSize="1000"\n  one query for all rows of the day\n  no range, no limit on how long it stays open', says: 'One query reads everything, so one cursor stays open for hours.' },
+        { id: 'xml', title: 'The input in history-batch-load.xml', relevant: true, text: 'db:select fetchSize="1000", the payload of the Batch Job\n  one query for all rows of the day\n  no range, no limit on how long it stays open', says: 'One query reads everything, so one cursor stays open for hours.' },
         { id: 'net', title: 'Network between the worker and the source', relevant: false, text: 'Round trip: 3 ms\nPacket loss: 0\nDisconnects: 0', says: 'The network is steady. The error is an Oracle error, not a lost connection.' },
         { id: 'target', title: 'Target table SALES_HISTORY', relevant: false, text: 'Inserts so far: 0\nSpace free: 70%\nLocks: none', says: 'The target is idle and has room. It only waits for rows.' },
         { id: 'memory', title: 'Runtime Manager: memory', relevant: false, text: 'Heap used: 45%\nWorker restarts: 0', says: 'The worker has memory. This is not an out of memory crash.' },
@@ -2929,14 +2929,12 @@ output application/java deferred=true
   </scheduler>
   [[bounds|]]
   [[each|]]
+  <db:select config-ref="Source_DB" fetchSize="1000">
+    <db:sql>SELECT id, sku, store, qty, sold_at FROM SALES
+            [[where|WHERE sold_at >= TRUNC(SYSDATE) - 1]]</db:sql>
+    [[params|]]
+  </db:select>
   <batch:job jobName="history-batch">
-    <batch:input>
-      <db:select config-ref="Source_DB" fetchSize="1000">
-        <db:sql>SELECT id, sku, store, qty, sold_at FROM SALES
-                [[where|WHERE sold_at >= TRUNC(SYSDATE) - 1]]</db:sql>
-        [[params|]]
-      </db:select>
-    </batch:input>
     <batch:process-records>
       <batch:step name="load-history">...</batch:step>
     </batch:process-records>
@@ -2978,19 +2976,17 @@ output application/java deferred=true
     },
     permanent: {
       file: 'src/main/mule/history-batch-load.xml',
-      where: 'Anypoint Studio: a foreach over key ranges before the Batch Job, and the Database Select of the input phase',
+      where: 'Anypoint Studio: a foreach over key ranges before the Batch Job, and the Database Select that feeds it',
       lang: 'xml',
       before: `<flow name="history-batchFlow">
   <scheduler>
     <scheduling-strategy><cron expression="0 0 22 * * ?"/></scheduling-strategy>
   </scheduler>
+  <db:select config-ref="Source_DB" fetchSize="1000">
+    <db:sql>SELECT id, sku, store, qty, sold_at FROM SALES
+            WHERE sold_at >= TRUNC(SYSDATE) - 1</db:sql>
+  </db:select>
   <batch:job jobName="history-batch">
-    <batch:input>
-      <db:select config-ref="Source_DB" fetchSize="1000">
-        <db:sql>SELECT id, sku, store, qty, sold_at FROM SALES
-                WHERE sold_at >= TRUNC(SYSDATE) - 1</db:sql>
-      </db:select>
-    </batch:input>
     <batch:process-records>
       <batch:step name="load-history">...</batch:step>
     </batch:process-records>
@@ -3011,14 +3007,12 @@ output application/java deferred=true
   </db:select>
   <foreach collection="#[(vars.bounds[0].lo to vars.bounds[0].hi) filter (($ - vars.bounds[0].lo) mod \${batch.history.range} == 0)]">
     <set-variable variableName="from" value="#[payload]"/>
+    <db:select config-ref="Source_DB" fetchSize="1000">
+      <db:sql>SELECT id, sku, store, qty, sold_at FROM SALES
+              WHERE id &gt;= :from AND id &lt; :from + :range ORDER BY id</db:sql>
+      <db:input-parameters>#[{ from: vars.from, range: p('batch.history.range') as Number }]</db:input-parameters>
+    </db:select>
     <batch:job jobName="history-batch">
-      <batch:input>
-        <db:select config-ref="Source_DB" fetchSize="1000">
-          <db:sql>SELECT id, sku, store, qty, sold_at FROM SALES
-                  WHERE id &gt;= :from AND id &lt; :from + :range ORDER BY id</db:sql>
-          <db:input-parameters>#[{ from: vars.from, range: p('batch.history.range') as Number }]</db:input-parameters>
-        </db:select>
-      </batch:input>
       <batch:process-records>
         <batch:step name="load-history">...</batch:step>
       </batch:process-records>
@@ -3031,13 +3025,11 @@ output application/java deferred=true
           label: 'Raise fetchSize to 50000',
           ok: false,
           note: 'Fewer round trips make the read a little faster, but the queue write is the slow part and the cursor still stays open for hours. It also holds 50,000 rows per fetch in the heap.',
-          after: `<batch:job jobName="history-batch">
-  <batch:input>
-    <db:select config-ref="Source_DB" fetchSize="50000">
-      <db:sql>SELECT id, sku, store, qty, sold_at FROM SALES
-              WHERE sold_at >= TRUNC(SYSDATE) - 1</db:sql>
-    </db:select>
-  </batch:input>
+          after: `<db:select config-ref="Source_DB" fetchSize="50000">
+  <db:sql>SELECT id, sku, store, qty, sold_at FROM SALES
+          WHERE sold_at >= TRUNC(SYSDATE) - 1</db:sql>
+</db:select>
+<batch:job jobName="history-batch">
   <batch:process-records>
     <batch:step name="load-history">...</batch:step>
   </batch:process-records>
@@ -3047,13 +3039,11 @@ output application/java deferred=true
           label: 'Set streaming="false" so the select reads everything at once',
           ok: false,
           note: 'The cursor closes sooner, but 12 million rows are now in the heap as one list and the worker runs out of memory before the Batch Job begins.',
-          after: `<batch:job jobName="history-batch">
-  <batch:input>
-    <db:select config-ref="Source_DB" streaming="false">
-      <db:sql>SELECT id, sku, store, qty, sold_at FROM SALES
-              WHERE sold_at >= TRUNC(SYSDATE) - 1</db:sql>
-    </db:select>
-  </batch:input>
+          after: `<db:select config-ref="Source_DB" streaming="false">
+  <db:sql>SELECT id, sku, store, qty, sold_at FROM SALES
+          WHERE sold_at >= TRUNC(SYSDATE) - 1</db:sql>
+</db:select>
+<batch:job jobName="history-batch">
   <batch:process-records>
     <batch:step name="load-history">...</batch:step>
   </batch:process-records>

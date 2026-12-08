@@ -264,7 +264,7 @@ payload map (m) -> {
     xml: `<sap:sap-config name="SAP_Config">
   <sap:simple-connection-provider-connection applicationServerHost="\${sap.applicationServerHost}" systemNumber="\${sap.systemNumber}"
       client="\${sap.client}" username="\${sap.username}" password="\${secure::sap.password}"
-      gatewayHost="\${sap.gatewayHost}" gatewayService="\${sap.gatewayService}" programId="\${sap.programId}" />
+      gatewayHost="\${sap.gatewayHost}" gatewayService="\${sap.gatewayService}" programID="\${sap.programId}" />
 </sap:sap-config>
 <http:request-config name="Shop_API_Config">
   <http:request-connection host="\${shop.host}" port="443" protocol="HTTPS" />

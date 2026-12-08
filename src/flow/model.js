@@ -212,7 +212,11 @@ export function updateConfig(design, id, patch) {
   if (!found) return design
   if (found.ctx.isFlow) Object.assign(found.item, patch)
   // a streaming strategy that was chosen is written in the XML, even when it is the default
-  else found.item.config = { ...found.item.config, ...patch, ...('streamingStrategy' in patch && { streamingWritten: true }) }
+  else {
+    found.item.config = { ...found.item.config, ...patch, ...('streamingStrategy' in patch && { streamingWritten: true }) }
+    // the same for any other setting that was changed and that the file had left out
+    if (found.item.absent) found.item.absent = found.item.absent.filter((a) => !(a.attr in patch))
+  }
   return next
 }
 

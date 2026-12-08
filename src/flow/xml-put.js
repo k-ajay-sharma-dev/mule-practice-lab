@@ -52,7 +52,10 @@ export function putAt(xml, at, value, { cdata = false } = {}) {
   for (let i = 0; i < path.length; i++) {
     if (atPath(xml, path.slice(0, i + 1))) continue
     if (empty(value)) return xml
-    xml = append(xml, atPath(xml, path.slice(0, i)), `<${path[i]}/>`)
+    const parent = atPath(xml, path.slice(0, i))
+    // the schema has the reconnection of a connection before its other elements, such as a pooling profile
+    const first = path[i] === 'reconnection' && !selfClosed(xml, parent)
+    xml = first ? `${xml.slice(0, parent.openEnd)}\n${indentAt(xml, parent.start)}  <${path[i]}/>${xml.slice(parent.openEnd)}` : append(xml, parent, `<${path[i]}/>`)
   }
   const e = atPath(xml, path)
   if (!attr) {

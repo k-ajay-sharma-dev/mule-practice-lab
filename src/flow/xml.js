@@ -1,7 +1,7 @@
 // Generates simplified Mule 4 configuration XML from a design, to show what the canvas
 // corresponds to. Global configurations (connector configs) are omitted.
 import { COMPONENTS, STREAM_BUFFERS } from './catalog.js'
-import { headersScript, indent, withExtra } from './keep.js'
+import { headersScript, indent, withExtra, withoutAbsent } from './keep.js'
 import { parseXml } from './xml-parse.js'
 import { putAt } from './xml-put.js'
 
@@ -20,6 +20,9 @@ function attrs(obj) {
 }
 
 const pad = (depth) => '  '.repeat(depth)
+
+// an element around a list, left out when the list is empty
+const wrapped = (depth, name, children) => (children.length ? [el(depth, name, {}, children)] : [])
 
 function el(depth, name, attributes = {}, children = null) {
   const a = attrs(attributes)
@@ -152,7 +155,8 @@ function settingsGlobals(design) {
   const made = new Map()
   for (const n of allNodes(design)) {
     const c = n.config ?? {}
-    if ((n.type === 'kafka-listener' || n.type === 'kafka-batch-listener') && (c.topic || c.groupId)) {
+    // a chosen consumer configuration holds the topic and the group itself
+    if ((n.type === 'kafka-listener' || n.type === 'kafka-batch-listener') && (c.topic || c.groupId) && !c.configRef) {
       made.set(
         kafkaConfigName(c),
         el(1, 'kafka:consumer-config', { name: kafkaConfigName(c), groupId: c.groupId }, [
@@ -205,7 +209,9 @@ export function configOf(n) {
 export function nodeXml(n, d) {
   // a component nobody changed since the file was read is written as it was typed
   if (n.verbatim && elementWith(n, 0) === n.verbatim.gen) return commented(n, indent(n.verbatim.raw, pad(d)), d)
-  return commented(n, withExtra(elementWith(n, d), n.extra, d), d)
+  // settings the file did not say stay out while they are unchanged; a chosen connector configuration is written
+  const absent = n.config?.configRef ? n.absent?.filter((a) => a.attr !== 'config-ref') : n.absent
+  return commented(n, withExtra(withoutAbsent(elementWith(n, d), absent), n.extra, d), d)
 }
 
 // the settings of the families, each in its place (families/index.js)
@@ -213,7 +219,9 @@ function familySettings(xml, n) {
   const def = COMPONENTS[n.type]
   const written = (def?.fields ?? []).reduce((out, f) => {
     const value = n.config?.[f.key]
-    return f.at && value !== undefined && value !== null && value !== '' ? putAt(out, f.at, value, f) : out
+    // a setting that another one hides is not written
+    const hidden = f.show && !f.show(n.config)
+    return f.at && !hidden && value !== undefined && value !== null && value !== '' ? putAt(out, f.at, value, f) : out
   }, xml)
   return def?.hooks?.write?.(written, n.config ?? {}) ?? written
 }
@@ -273,16 +281,14 @@ function elementXml(n, d) {
       return el(d, 'scheduler', {}, [el(d + 1, 'scheduling-strategy', {}, [strategy])])
     }
     case 'sftp-listener':
-      return el(d, 'sftp:listener', { 'config-ref': 'SFTP_Config', directory: c.directory, ...postAction(c) }, [el(d + 1, 'sftp:matcher', { filenamePattern: c.matcher })])
+      return el(d, 'sftp:listener', { 'config-ref': 'SFTP_Config', directory: c.directory, ...postAction(c) }, [...(c.matcher ? [el(d + 1, 'sftp:matcher', { filenamePattern: c.matcher })] : [])])
     case 'file-listener':
       return el(d, 'file:listener', {
         'config-ref': 'File_Config',
         directory: c.directory,
         ...postAction(c),
         watermarkMode: c.watermarkMode && c.watermarkMode !== 'DISABLED' ? c.watermarkMode : undefined,
-      }, [
-        el(d + 1, 'file:matcher', { filenamePattern: c.matcher }),
-      ])
+      }, c.matcher ? [el(d + 1, 'file:matcher', { filenamePattern: c.matcher })] : null)
     case 'email-listener':
       return el(d, 'email:listener-imap', {
         'config-ref': 'Email_IMAP',
@@ -333,7 +339,7 @@ function elementXml(n, d) {
         ...postAction(c),
         watermarkEnabled: c.watermarkEnabled === 'true' ? 'true' : undefined,
         applyPostActionWhenFailed: c.applyPostActionWhenFailed === 'false' ? 'false' : undefined,
-      }, [el(d + 1, 'ftp:matcher', { filenamePattern: c.matcher })])
+      }, c.matcher ? [el(d + 1, 'ftp:matcher', { filenamePattern: c.matcher })] : null)
     case 'kafka-listener':
       // topic and group id live on the consumer configuration, not on the listener
       return el(d, 'kafka:message-listener', { 'config-ref': kafkaConfigName(c), ackMode: c.ackMode, parallelConsumersAmount: c.parallelConsumersAmount === 1 ? undefined : c.parallelConsumersAmount })
@@ -397,7 +403,8 @@ function elementXml(n, d) {
     case 'choice':
       return el(d, 'choice', {}, [
         ...n.routes.map((r) => branch(d + 1, 'when', { expression: r.config.expression }, r)),
-        el(d + 1, 'otherwise', {}, list(n.otherwise ?? [], d + 2, n, 'otherwise')),
+        // Mule has no empty otherwise
+        ...wrapped(d + 1, 'otherwise', list(n.otherwise ?? [], d + 2, n, 'otherwise')),
       ])
     case 'scatter-gather':
       return el(d, 'scatter-gather', { timeout: c.timeout, maxConcurrency: c.maxConcurrency }, n.routes.map((r) => branch(d + 1, 'route', {}, r)))
@@ -431,7 +438,7 @@ function elementXml(n, d) {
             acceptExpression: r.config.acceptExpression,
           }, r),
         )),
-        el(d + 1, 'batch:on-complete', {}, list(n.onComplete ?? [], d + 2, n, 'onComplete')),
+        ...wrapped(d + 1, 'batch:on-complete', list(n.onComplete ?? [], d + 2, n, 'onComplete')),
       ])
     case 'batch-aggregator':
       return el(d, 'batch:aggregator', { size: c.streaming === 'true' ? undefined : c.size, streaming: c.streaming === 'true' ? 'true' : undefined }, steps())
@@ -649,7 +656,7 @@ function elementXml(n, d) {
     // Error handlers
     case 'on-error-propagate':
     case 'on-error-continue':
-      return el(d, n.type, { type: c.type === 'ANY' ? undefined : c.type, when: c.when }, steps())
+      return el(d, n.type, { type: c.type, when: c.when }, steps())
 
     default: {
       // a component of a connector family: its element, and its fields are written by familySettings
@@ -662,13 +669,17 @@ function elementXml(n, d) {
 }
 
 function flowXml(f) {
-  const around = (name, children) => commented(f, withExtra(el(1, name, { name: f.name }, children), f.extra, 1), 1)
+  // a global handler typed without a name keeps none
+  const around = (name, children, settings) => commented(f, withExtra(el(1, name, { name: f.name === f.unnamed ? undefined : f.name, ...settings }, children), f.extra, 1), 1)
   if (f.kind === 'error-handler') return around('error-handler', list(f.errorHandlers ?? [], 2, f, 'errorHandlers'))
   if (f.kind === 'sub-flow') return around('sub-flow', list(f.steps, 2, f))
   // a flow that points at a shared handler keeps the reference, until it gets handlers of its own
   const own = errorHandler(f, 2)
   const handlers = f.handlerRef && !own.length ? [el(2, 'error-handler', { ref: f.handlerRef })] : own
-  return around('flow', [...(f.source ? [nodeXml(f.source, 2)] : []), ...list(f.steps, 2, f), ...handlers])
+  const body = list(f.steps, 2, f)
+  // the source goes first; a fragment that had it lower down keeps it there
+  if (f.source) body.splice(f.sourceAt ?? 0, 0, nodeXml(f.source, 2))
+  return around('flow', [...body, ...handlers], { maxConcurrency: f.maxConcurrency })
 }
 
 // Declare only the namespace prefixes the body actually uses.

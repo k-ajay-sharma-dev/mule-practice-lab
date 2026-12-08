@@ -33,6 +33,10 @@ function set(node, goal) {
   if (ref && ref !== (node.config.configRef || configOf(node)?.ref)) patch.configRef = ref
   if (goal.config.streamingWritten && !node.config.streamingWritten) patch.streamingStrategy = goal.config.streamingStrategy
   node.config = { ...node.config, ...patch, ...('streamingStrategy' in patch && { streamingWritten: true }) }
+  // as updateConfig does: a changed setting is written, also one the file had left out (a default the goal writes can be
+  // reached by changing the field and changing it back)
+  const left = new Set((goal.absent ?? []).map((a) => a.attr))
+  if (node.absent) node.absent = node.absent.filter((a) => !a.attr || (!(a.attr in patch) && left.has(a.attr)))
 }
 
 // the components of the new design, each made from the one of the old file that is most like it
@@ -75,6 +79,7 @@ function flowsThroughStudio(start, goal) {
     const old = start.flows.find((f) => f.name === g.name && f.kind === g.kind) ?? (start.flows[i]?.kind === g.kind && !goal.flows.some((x) => x.name === start.flows[i].name) ? start.flows[i] : null)
     const flow = old ? structuredClone(old) : createFlow(g.kind, g.name)
     flow.name = g.name
+    flow.maxConcurrency = g.maxConcurrency
     if (g.handlerRef) flow.handlerRef = g.handlerRef
     else delete flow.handlerRef
     if (g.source !== undefined) flow.source = g.source ? build(g.source) : null

@@ -1,5 +1,5 @@
 import { COMPONENTS, STREAM_BUFFERS } from './catalog.js'
-import { dedent, extraOf, headerRows, rawOf, typedAttributes } from './keep.js'
+import { absentOf, dedent, extraOf, headerRows, rawOf, typedAttributes } from './keep.js'
 import { createFlow, createNode, createRoute, newId } from './model.js'
 import { readAt } from './xml-put.js'
 import { configOf, elementWith, nodeXml, VALIDATION_DOC_NAME } from './xml.js'
@@ -98,6 +98,9 @@ function learnType(type, def, table) {
     }
   }
 
+  // an On Error scope without a type is one for ANY
+  if (def.kind === 'handler') table.get(base.name)?.keepDefault.add('type')
+
   // a field the export leaves out at its default value still has that value when the attribute is missing
   const plain = written(type, defaults)
   const entry = table.get(base.name)
@@ -117,6 +120,9 @@ function table() {
   }
   return learned
 }
+
+// the component an element name belongs to and the places of its fields: { type, places: [{ path, attr, field }] }
+export const componentElement = (name) => table().get(name)
 
 function atPath(element, path) {
   let found = [element]
@@ -214,6 +220,7 @@ function transforms(element, ctx) {
       make({ target: 'variable', variableName: e.attrs.variableName ?? '', script: script(e) }),
     ),
   ]
+  if (!nodes.length && !element.children.length) return [make({ script: '' })]
   if (!nodes.length) skip(ctx, 'ee:transform without a script')
   return nodes
 }
@@ -232,8 +239,16 @@ function scheduler(element) {
       timeUnit: fixed.attrs.timeUnit ?? 'MILLISECONDS',
     }
   }
+  // the settings of the families
+  const def = COMPONENTS.scheduler
+  for (const f of def.fields) if (f.at) node.config[f.key] = readAt(element, f.at)
+  def.hooks?.read?.(element, node.config)
   return node
 }
+
+// what stands inside an element that has text and no child elements, such as the ... of a part left out
+const textOf = (element, ctx) =>
+  element.text && !element.children.length ? dedent(ctx.xml.slice(element.openEnd, ctx.xml.lastIndexOf('</', element.end - 1)).trim(), element.column + 2) : ''
 
 // a branch of a router, from its element: the settings, the steps and what was typed on the element
 const routeOf = (router, element, config, ctx) => {
@@ -242,6 +257,8 @@ const routeOf = (router, element, config, ctx) => {
   route.steps = stepsIn(element.children, ctx, route)
   const typed = typedAttributes(ctx.xml, element).filter(([name]) => !(name in route.config))
   if (typed.length) route.extra = { attrs: typed }
+  const words = textOf(element, ctx)
+  if (words) route.extra = { ...route.extra, text: words }
   ctx.handled.add(element)
   return route
 }
@@ -311,9 +328,14 @@ function keepTyped(element, nodes, ctx) {
   }
   const [n] = nodes
   const inside = n.steps || n.routes
-  const written = parseXml(inside ? elementWith(shellOf(n), 0) : gens[0])[0]
-  const extra = extraOf(ctx.xml, element, written, ctx.handled)
+  const gen = inside ? elementWith(shellOf(n), 0) : gens[0]
+  const written = parseXml(gen)[0]
+  let extra = extraOf(ctx.xml, element, written, ctx.handled)
+  const words = inside && textOf(element, ctx)
+  if (words) extra = { ...extra, text: words }
   if (extra) n.extra = extra
+  const absent = absentOf(element, gen, written)
+  if (absent.length) n.absent = absent
   if (!inside) n.verbatim = { gen: gens[0], raw }
 }
 
@@ -375,6 +397,8 @@ function readElement(element, ctx) {
       .map((c) => routeOf('choice', c, { expression: c.attrs.expression ?? '' }, ctx))
     const otherwise = child(element, 'otherwise')
     node.otherwise = otherwise ? stepsIn(otherwise.children, ctx, node, 'otherwise') : []
+    // a Default route with something in it is read as components, so it is not also kept as text
+    if (otherwise?.children.length) ctx.handled.add(otherwise)
   } else if (entry.type === 'batch-job') {
     const records = child(element, 'batch:process-records')
     node.routes = (records?.children ?? [])
@@ -393,6 +417,7 @@ function readElement(element, ctx) {
       )
     const complete = child(element, 'batch:on-complete')
     node.onComplete = complete ? stepsIn(complete.children, ctx, node, 'onComplete') : []
+    if (complete?.children.length) ctx.handled.add(complete)
   } else if (kind === 'router') {
     node.routes = element.children.filter((c) => c.name === 'route').map((c) => routeOf(entry.type, c, {}, ctx))
   } else if (kind === 'scope' || kind === 'handler') {
@@ -402,17 +427,25 @@ function readElement(element, ctx) {
   return [node]
 }
 
+const isSourceElement = (e) => e.name === 'scheduler' || COMPONENTS[table().get(e.name)?.type]?.kind === 'source'
+
 function fillFlow(flow, elements, element, ctx) {
   const nodes = stepsIn(elements, ctx, flow)
   const isSource = (n) => COMPONENTS[n.type].kind === 'source'
   if (flow.kind === 'flow') {
     flow.source = nodes.find(isSource) ?? null
     flow.errorHandlers = errorHandlers(element, ctx, flow)
-    // the source is written first, so the places of what is kept count the steps after it
-    for (const k of flow.kept ?? []) {
-      if (k.slot !== 'steps' || !flow.source) continue
-      if (k.after === flow.source.id) k.after = null
-      if (k.index) k.index -= 1
+    // the source is written first, so the places of what is kept count the steps after it. A source that stands lower
+    // in the file (a fragment that shows two apps together) keeps its place.
+    if (flow.source) {
+      const before = nodes.indexOf(flow.source)
+      const at = elements.filter((e) => e.name !== 'error-handler').findIndex(isSourceElement)
+      if (at > 0) flow.sourceAt = at
+      for (const k of flow.kept ?? []) {
+        if (k.slot !== 'steps') continue
+        if (k.after === flow.source.id) k.after = nodes[before - 1]?.id ?? null
+        if (k.index > before) k.index -= 1
+      }
     }
     const ref = element.children.find((c) => c.name === 'error-handler' && c.attrs.ref)?.attrs.ref
     if (ref) flow.handlerRef = ref
@@ -423,7 +456,10 @@ function fillFlow(flow, elements, element, ctx) {
 }
 
 function keepFlowAttributes(flow, element, ctx) {
-  const typed = typedAttributes(ctx.xml, element).filter(([name]) => name !== 'name')
+  // Max concurrency is a setting of the flow in the Properties view
+  const setting = flow.kind === 'flow' && element.attrs.maxConcurrency !== undefined
+  if (setting) flow.maxConcurrency = element.attrs.maxConcurrency
+  const typed = typedAttributes(ctx.xml, element).filter(([name]) => name !== 'name' && !(setting && name === 'maxConcurrency'))
   if (typed.length) flow.extra = { attrs: typed }
   if (element.comment) flow.comment = dedent(element.comment, element.column)
 }
@@ -476,6 +512,7 @@ export function fromXml(text, { includeErrorHandlers = false } = {}) {
         const eh = createFlow('error-handler', e.attrs.name || `Error_Handler-${i + 1}`)
         eh.errorHandlers = errorHandlers({ children: [e] }, ctx, eh)
         delete eh.handlerAttrs
+        if (!e.attrs.name) eh.unnamed = eh.name
         keepFlowAttributes(eh, e, ctx)
         return eh
       }

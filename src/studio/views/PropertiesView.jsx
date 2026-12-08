@@ -502,6 +502,12 @@ function Editor({ item, def, isFlow, onPatch }) {
                 <input id="st-f-display" value={nameValue} onChange={(e) => onPatch({ [nameKey]: e.target.value })} />
               </div>
             )}
+            {isFlow && item.kind === 'flow' && (
+              <div className="st-pp-name">
+                <label htmlFor="st-f-flowmax">Max Concurrency:</label>
+                <input id="st-f-flowmax" value={item.maxConcurrency ?? ''} onChange={(e) => onPatch({ maxConcurrency: e.target.value })} />
+              </div>
+            )}
             {isFlow && item.kind !== 'error-handler' && (
               <div className="st-pp-name">
                 <label>Initial State:</label>

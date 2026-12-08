@@ -102,7 +102,8 @@ export function FormDialog({ type, initial, names, flows = [], submitError = '',
       return type.onChange ? type.onChange(prev, next) : next
     })
 
-  const fields = type.fields.filter((f) => !f.hide?.(values))
+  // a required field is not asked for while another setting says the same (optional)
+  const fields = type.fields.filter((f) => !f.hide?.(values)).map((f) => (f.optional?.(values) ? { ...f, required: false } : f))
   let error = ''
   for (const f of fields) if (f.required && !String(values[f.key] ?? '').trim()) error = error || `${f.label} is required.`
   if (!error && type.fields.some((f) => f.key === 'name') && names.includes(values.name.trim())) error = `A global element named "${values.name.trim()}" already exists.`

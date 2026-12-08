@@ -106,8 +106,10 @@ export default [
 </http:request-config>
 
 [[note|]]
-<http:request method="POST" config-ref="Bayline_API"
-    path=[[rt|"/v2/rates"/>]]`,
+<flow name="post-quotesFlow">
+  <http:request method="POST" config-ref="Bayline_API"
+      path=[[rt|"/v2/rates"/>]]
+</flow>`,
         pass: { note: '<!-- config.yaml: bayline.responseTimeout: "45000" -->', rt: '"/v2/rates" responseTimeout="${bayline.responseTimeout}"/>' },
         fields: {
           note: { accept: (v) => /^<!--[\s\S]*bayline\.responseTimeout[\s\S]*-->$/.test(v), note: 'The property is not named anywhere, so nobody can see where the wait time is set.' },
@@ -134,8 +136,10 @@ export default [
       lang: 'xml',
       before: `${BAYLINE}
 
-<http:request method="POST" config-ref="Bayline_API"
-    path="/v2/rates"/>`,
+<flow name="post-quotesFlow">
+  <http:request method="POST" config-ref="Bayline_API"
+      path="/v2/rates"/>
+</flow>`,
       options: [
         {
           label: 'Set responseTimeout on the request from a property, 45 seconds',
@@ -144,9 +148,11 @@ export default [
           after: `${BAYLINE}
 
 <!-- config.yaml: bayline.responseTimeout: "45000" -->
-<http:request method="POST" config-ref="Bayline_API"
-    path="/v2/rates"
-    responseTimeout="\${bayline.responseTimeout}"/>`,
+<flow name="post-quotesFlow">
+  <http:request method="POST" config-ref="Bayline_API"
+      path="/v2/rates"
+      responseTimeout="\${bayline.responseTimeout}"/>
+</flow>`,
         },
         {
           label: 'Wrap the request in until-successful with 3 retries',
@@ -154,10 +160,12 @@ export default [
           note: 'Every try still gives up after 10 seconds. The buyer waits 40 seconds for the same error, and Bayline computes the same rate four times on its busiest night.',
           after: `${BAYLINE}
 
-<until-successful maxRetries="3" millisBetweenRetries="1000">
-  <http:request method="POST" config-ref="Bayline_API"
-      path="/v2/rates"/>
-</until-successful>`,
+<flow name="post-quotesFlow">
+  <until-successful maxRetries="3" millisBetweenRetries="1000">
+    <http:request method="POST" config-ref="Bayline_API"
+        path="/v2/rates"/>
+  </until-successful>
+</flow>`,
         },
         {
           label: 'Set connectionIdleTimeout to 60000 on the connection',
@@ -169,8 +177,10 @@ export default [
       connectionIdleTimeout="60000"/>
 </http:request-config>
 
-<http:request method="POST" config-ref="Bayline_API"
-    path="/v2/rates"/>`,
+<flow name="post-quotesFlow">
+  <http:request method="POST" config-ref="Bayline_API"
+      path="/v2/rates"/>
+</flow>`,
         },
         {
           label: 'Set responseTimeout="-1" so the request never times out',
@@ -178,8 +188,10 @@ export default [
           note: 'A request with no limit holds a thread for as long as Bayline takes. If Bayline hangs, every quote thread waits forever and the whole API stops answering.',
           after: `${BAYLINE}
 
-<http:request method="POST" config-ref="Bayline_API"
-    path="/v2/rates" responseTimeout="-1"/>`,
+<flow name="post-quotesFlow">
+  <http:request method="POST" config-ref="Bayline_API"
+      path="/v2/rates" responseTimeout="-1"/>
+</flow>`,
         },
       ],
     },

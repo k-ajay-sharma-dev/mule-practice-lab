@@ -584,11 +584,13 @@ mail.oauth.scope: "https://graph.microsoft.com/.default" -->`,
   </email:smtp-connection>
 </email:smtp-config>
 
-<parallel-foreach collection="#[payload]"[[conc|>]]
-  [[retry|]]
-  ${DELIVERY_SEND}
-  [[retryEnd|]]
-</parallel-foreach>`,
+<flow name="delivery-mailFlow">
+  <parallel-foreach collection="#[payload]"[[conc|>]]
+    [[retry|]]
+    ${DELIVERY_SEND}
+    [[retryEnd|]]
+  </parallel-foreach>
+</flow>`,
         pass: {
           props: `<!-- config.yaml smtp.relay.host: "relay.mail.example.com" smtp.relay.user: "svc-delivery-mail" -->`,
           host: `\${smtp.relay.host}`,
@@ -627,9 +629,11 @@ mail.oauth.scope: "https://graph.microsoft.com/.default" -->`,
       lang: 'xml',
       before: `${SMTP}
 
-<parallel-foreach collection="#[payload]">
-  ${DELIVERY_SEND}
-</parallel-foreach>`,
+<flow name="delivery-mailFlow">
+  <parallel-foreach collection="#[payload]">
+    ${DELIVERY_SEND}
+  </parallel-foreach>
+</flow>`,
       options: [
         {
           label: 'Send through the bulk relay with 4 at a time, and retry a refused mail after a minute',
@@ -647,11 +651,13 @@ smtp.relay.user: "svc-delivery-mail" -->
   </email:smtp-connection>
 </email:smtp-config>
 
-<parallel-foreach collection="#[payload]" maxConcurrency="4">
-  <until-successful maxRetries="3" millisBetweenRetries="60000">
-  ${DELIVERY_SEND}
-  </until-successful>
-</parallel-foreach>`,
+<flow name="delivery-mailFlow">
+  <parallel-foreach collection="#[payload]" maxConcurrency="4">
+    <until-successful maxRetries="3" millisBetweenRetries="60000">
+    ${DELIVERY_SEND}
+    </until-successful>
+  </parallel-foreach>
+</flow>`,
         },
         {
           label: 'Wrap the send in until-successful, 5 retries 1 second apart',
@@ -659,11 +665,13 @@ smtp.relay.user: "svc-delivery-mail" -->
           note: 'The limit is per minute. Retries a second later are refused again and count against the same limit, so fewer mails get through.',
           after: `${SMTP}
 
-<parallel-foreach collection="#[payload]">
-  <until-successful maxRetries="5" millisBetweenRetries="1000">
-  ${DELIVERY_SEND}
-  </until-successful>
-</parallel-foreach>`,
+<flow name="delivery-mailFlow">
+  <parallel-foreach collection="#[payload]">
+    <until-successful maxRetries="5" millisBetweenRetries="1000">
+    ${DELIVERY_SEND}
+    </until-successful>
+  </parallel-foreach>
+</flow>`,
         },
         {
           label: 'Put all customers in the BCC of one mail',
@@ -687,9 +695,11 @@ smtp.relay.user: "svc-delivery-mail" -->
           note: 'The limit counts mails a minute from the first one. Sending faster reaches 30 sooner and the rest is refused as before.',
           after: `${SMTP}
 
-<parallel-foreach collection="#[payload]" maxConcurrency="32">
-  ${DELIVERY_SEND}
-</parallel-foreach>`,
+<flow name="delivery-mailFlow">
+  <parallel-foreach collection="#[payload]" maxConcurrency="32">
+    ${DELIVERY_SEND}
+  </parallel-foreach>
+</flow>`,
         },
       ],
     },
@@ -1545,13 +1555,15 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
   </email:smtp-connection>
 </email:smtp-config>
 
-<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
-    subject="#['Ihre Bestellung ' ++ payload.orderId]">
-  [[body|<email:body contentType="text/plain">]]
-    <email:content>#[vars.mailText]</email:content>
-  </email:body>
-  <email:attachments>#[{ ('Rechnung_' ++ payload.lastName ++ '.pdf'): vars.invoicePdf }]</email:attachments>
-</email:send>`,
+<flow name="order-confirmFlow">
+  <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
+      subject="#['Ihre Bestellung ' ++ payload.orderId]">
+    [[body|<email:body contentType="text/plain">]]
+      <email:content>#[vars.mailText]</email:content>
+    </email:body>
+    <email:attachments>#[{ ('Rechnung_' ++ payload.lastName ++ '.pdf'): vars.invoicePdf }]</email:attachments>
+  </email:send>
+</flow>`,
         pass: {
           p1: `<email:property key="mail.mime.charset" value="UTF-8"/>`,
           p2: `<email:property key="mail.mime.encodefilename" value="true"/>`,
@@ -1586,13 +1598,15 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
       lang: 'xml',
       before: `${SMTP}
 
-<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
-    subject="#['Ihre Bestellung ' ++ payload.orderId]">
-  <email:body contentType="text/plain">
-    <email:content>#[vars.mailText]</email:content>
-  </email:body>
-  <email:attachments>#[{ ('Rechnung_' ++ payload.lastName ++ '.pdf'): vars.invoicePdf }]</email:attachments>
-</email:send>`,
+<flow name="order-confirmFlow">
+  <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
+      subject="#['Ihre Bestellung ' ++ payload.orderId]">
+    <email:body contentType="text/plain">
+      <email:content>#[vars.mailText]</email:content>
+    </email:body>
+    <email:attachments>#[{ ('Rechnung_' ++ payload.lastName ++ '.pdf'): vars.invoicePdf }]</email:attachments>
+  </email:send>
+</flow>`,
       options: [
         {
           label: 'Send the body as UTF-8 and turn on MIME encoding of the subject and the file name',
@@ -1610,54 +1624,62 @@ ${REPORT_BEFORE.split('\n').slice(4).join('\n')}
   </email:smtp-connection>
 </email:smtp-config>
 
-<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
-    subject="#['Ihre Bestellung ' ++ payload.orderId]">
-  <email:body contentType="text/plain; charset=UTF-8" encoding="UTF-8">
-    <email:content>#[vars.mailText]</email:content>
-  </email:body>
-  <email:attachments>#[{ ('Rechnung_' ++ payload.lastName ++ '.pdf'): vars.invoicePdf }]</email:attachments>
-</email:send>`,
+<flow name="order-confirmFlow">
+  <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
+      subject="#['Ihre Bestellung ' ++ payload.orderId]">
+    <email:body contentType="text/plain; charset=UTF-8" encoding="UTF-8">
+      <email:content>#[vars.mailText]</email:content>
+    </email:body>
+    <email:attachments>#[{ ('Rechnung_' ++ payload.lastName ++ '.pdf'): vars.invoicePdf }]</email:attachments>
+  </email:send>
+</flow>`,
         },
         {
           label: 'Remove accents and the euro sign in DataWeave before the send',
           ok: false,
           note: 'The mail reads without question marks, but "Müller" becomes "Muller" and the price shows EUR. Customer names must stay as the customer wrote them, and the real fix is a charset.',
-          after: `<ee:transform>
-  <ee:set-variable variableName="mailText">%dw 2.0
-output text/plain
-import * from dw::core::Strings
----
-(vars.mailText replace "€" with "EUR") then deaccent($)</ee:set-variable>
-</ee:transform>
-<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
-    subject="#['Ihre Bestellung ' ++ payload.orderId]">
-  <email:body contentType="text/plain">
-    <email:content>#[vars.mailText]</email:content>
-  </email:body>
-</email:send>`,
+          after: `<flow name="order-confirmFlow">
+  <ee:transform>
+    <ee:set-variable variableName="mailText">%dw 2.0
+  output text/plain
+  import * from dw::core::Strings
+  ---
+  (vars.mailText replace "€" with "EUR") then deaccent($)</ee:set-variable>
+  </ee:transform>
+  <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
+      subject="#['Ihre Bestellung ' ++ payload.orderId]">
+    <email:body contentType="text/plain">
+      <email:content>#[vars.mailText]</email:content>
+    </email:body>
+  </email:send>
+</flow>`,
         },
         {
           label: 'Use charset=ISO-8859-1 on the body',
           ok: false,
           note: 'ISO-8859-1 has the umlauts but not the euro sign, so the price still shows a question mark, and the customers with a Polish or Czech name lose their letters as well.',
-          after: `<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
-    subject="#['Ihre Bestellung ' ++ payload.orderId]">
-  <email:body contentType="text/plain; charset=ISO-8859-1" encoding="ISO-8859-1">
-    <email:content>#[vars.mailText]</email:content>
-  </email:body>
-</email:send>`,
+          after: `<flow name="order-confirmFlow">
+  <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
+      subject="#['Ihre Bestellung ' ++ payload.orderId]">
+    <email:body contentType="text/plain; charset=ISO-8859-1" encoding="ISO-8859-1">
+      <email:content>#[vars.mailText]</email:content>
+    </email:body>
+  </email:send>
+</flow>`,
         },
         {
           label: 'Set the charset on the body only',
           ok: false,
           note: 'The body is right, but the attachment name still goes out as a raw string and the subject is not encoded, so the invoice name and a subject with an umlaut stay broken.',
-          after: `<email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
-    subject="#['Ihre Bestellung ' ++ payload.orderId]">
-  <email:body contentType="text/plain; charset=UTF-8" encoding="UTF-8">
-    <email:content>#[vars.mailText]</email:content>
-  </email:body>
-  <email:attachments>#[{ ('Rechnung_' ++ payload.lastName ++ '.pdf'): vars.invoicePdf }]</email:attachments>
-</email:send>`,
+          after: `<flow name="order-confirmFlow">
+  <email:send config-ref="Mail_SMTP" fromAddress="orders@brightmart.example"
+      subject="#['Ihre Bestellung ' ++ payload.orderId]">
+    <email:body contentType="text/plain; charset=UTF-8" encoding="UTF-8">
+      <email:content>#[vars.mailText]</email:content>
+    </email:body>
+    <email:attachments>#[{ ('Rechnung_' ++ payload.lastName ++ '.pdf'): vars.invoicePdf }]</email:attachments>
+  </email:send>
+</flow>`,
         },
       ],
     },

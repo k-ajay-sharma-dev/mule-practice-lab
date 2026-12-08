@@ -14,6 +14,8 @@ const MODULES = [
   ['kafka-', 'Kafka'],
   ['mq-', 'Anypoint MQ'],
   ['sqs-', 'Amazon SQS'],
+  ['sns-', 'Amazon SNS'],
+  ['sb-', 'Azure Service Bus'],
   ['s3-', 'Amazon S3'],
   ['azure-', 'Azure Blob Storage'],
   ['wsc-', 'Web Service Consumer'],

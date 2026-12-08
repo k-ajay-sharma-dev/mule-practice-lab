@@ -2092,7 +2092,7 @@ payload]]></ee:set-payload>
     },
     evidence: [
       { title: 'Vendor server clean up rule', text: 'cron */5: delete /upload/* older than 15 minutes\n52 files listed at 01:00:02\n39 of them were already deleted when the loop asked for them' },
-      { title: 'The scheduler and the list in stock-ftp-intake.xml', text: '<scheduler>\n  <scheduling-strategy><cron expression="0 0 * * * ?"/></scheduling-strategy>\n</scheduler>\n<ftp:list config-ref="Vendor_FTP" directory="/upload"/>' },
+      { title: 'The scheduler and the list in stock-ftp-intake.xml', text: '<scheduler>\n  <scheduling-strategy><cron expression="0 0 * * * ?"/></scheduling-strategy>\n</scheduler>\n<ftp:list config-ref="Vendor_FTP" directoryPath="/upload"/>' },
       { title: 'Loaded rows by hour in STOCK_STG', text: 'Files loaded per hour: 13 out of about 52 sent\nEvery loaded file has a time between :45 and :59' },
     ],
     guide: {
@@ -2110,7 +2110,7 @@ payload]]></ee:set-payload>
       ],
       tools: [
         { id: 'cron', title: 'Vendor server clean up rule', relevant: true, text: 'cron */5: delete /upload/* older than 15 minutes\n52 files listed at 01:00:02\n39 of them were already deleted when the loop asked for them', says: 'Files live in /upload for 15 minutes only. A list taken once an hour is old before the loop finishes.' },
-        { id: 'sched', title: 'The scheduler and the list in stock-ftp-intake.xml', relevant: true, text: '<scheduler> cron "0 0 * * * ?"\n<ftp:list directory="/upload"/>\n<foreach> ftp:read each file', says: 'The flow lists once an hour, then reads each file later in a loop.' },
+        { id: 'sched', title: 'The scheduler and the list in stock-ftp-intake.xml', relevant: true, text: '<scheduler> cron "0 0 * * * ?"\n<ftp:list directoryPath="/upload"/>\n<foreach> ftp:read each file', says: 'The flow lists once an hour, then reads each file later in a loop.' },
         { id: 'hour', title: 'Loaded rows by hour in STOCK_STG', relevant: true, text: 'Files loaded per hour: 13 out of about 52 sent\nEvery loaded file has a time between :45 and :59', says: 'Only the files from the last 15 minutes of the hour survive. This matches the clean up rule.' },
         { id: 'worker', title: 'Runtime Manager: the worker', relevant: false, text: 'Memory used 31%, CPU 6%\nRestarts: 0', says: 'The worker is healthy. This is not a memory problem.' },
         { id: 'db', title: 'Database STOCK_STG', relevant: false, text: 'Connections 1 of 10\nErrors: 0\nInserts that arrive are fast and correct', says: 'The database is fine. It only gets the files that were read.' },
@@ -2122,7 +2122,7 @@ payload]]></ee:set-payload>
           'Replace the scheduler with an ftp:listener on /upload that moves files to /archive. Replace <scheduler> with <ftp:listener config-ref="Vendor_FTP" directory="/upload" moveToDirectory="/archive">',
           'Poll with a fixed-frequency from stock.pollMs. Replace <cron expression="0 0 * * * ?"/> with <fixed-frequency frequency="${stock.pollMs}"/>',
           'Match stock_*.csv files that are 10 seconds old. Replace </scheduler> with <ftp:matcher filenamePattern="stock_*.csv" notUpdatedInTheLast="10" timeUnit="SECONDS"/>',
-          'Replace the list, loop and read with </ftp:listener>. Replace <ftp:list config-ref="Vendor_FTP" directory="/upload"/> <foreach> <ftp:read config-ref="Vendor_FTP" path="#[payload.attributes.path]"/> with </ftp:listener>',
+          'Replace the list, loop and read with </ftp:listener>. Replace <ftp:list config-ref="Vendor_FTP" directoryPath="/upload"/> <foreach> <ftp:read config-ref="Vendor_FTP" path="#[payload.attributes.path]"/> with </ftp:listener>',
           'Remove the old loop end and close the flow. Replace </foreach> </flow> with </flow> <!-- config-prod.yaml: stock.pollMs: "30000" -->',
         ],
         template: `<flow name="stock-intakeFlow">
@@ -2131,7 +2131,7 @@ payload]]></ee:set-payload>
       [[freq|<cron expression="0 0 * * * ?"/>]]
     </scheduling-strategy>
   [[matcher|</scheduler>]]
-  [[close|<ftp:list config-ref="Vendor_FTP" directory="/upload"/> <foreach> <ftp:read config-ref="Vendor_FTP" path="#[payload.attributes.path]"/>]]
+  [[close|<ftp:list config-ref="Vendor_FTP" directoryPath="/upload"/> <foreach> <ftp:read config-ref="Vendor_FTP" path="#[payload.attributes.path]"/>]]
     <db:bulk-insert config-ref="Stock_DB"/>
   [[tail|</foreach> </flow>]]`,
         pass: {
@@ -2174,7 +2174,7 @@ payload]]></ee:set-payload>
       <cron expression="0 0 * * * ?"/>
     </scheduling-strategy>
   </scheduler>
-  <ftp:list config-ref="Vendor_FTP" directory="/upload"/>
+  <ftp:list config-ref="Vendor_FTP" directoryPath="/upload"/>
   <foreach>
     <ftp:read config-ref="Vendor_FTP" path="#[payload.attributes.path]"/>
     <db:bulk-insert config-ref="Stock_DB"/>
@@ -2208,7 +2208,7 @@ payload]]></ee:set-payload>
       <cron expression="0 0/20 * * * ?"/>
     </scheduling-strategy>
   </scheduler>
-  <ftp:list config-ref="Vendor_FTP" directory="/upload"/>
+  <ftp:list config-ref="Vendor_FTP" directoryPath="/upload"/>
   <foreach>
     <ftp:read config-ref="Vendor_FTP" path="#[payload.attributes.path]"/>
     <db:bulk-insert config-ref="Stock_DB"/>
@@ -2225,7 +2225,7 @@ payload]]></ee:set-payload>
       <cron expression="0 0 * * * ?"/>
     </scheduling-strategy>
   </scheduler>
-  <ftp:list config-ref="Vendor_FTP" directory="/upload"/>
+  <ftp:list config-ref="Vendor_FTP" directoryPath="/upload"/>
   <parallel-foreach maxConcurrency="4">
     <ftp:read config-ref="Vendor_FTP" path="#[payload.attributes.path]"/>
     <db:bulk-insert config-ref="Stock_DB"/>
@@ -2552,7 +2552,7 @@ payload]]></ee:set-payload>
       edit: {
         hints: [
           'Open src/main/mule/price-ftp-export.xml in Anypoint Studio, Configuration XML tab.',
-          'Before the write, list prices_*.csv in /results older than export.keepDays days. Add: <ftp:list config-ref="Partner_FTP" directory="/results"> <ftp:matcher filenamePattern="prices_*.csv" notUpdatedInTheLast="${export.keepDays}" timeUnit="DAYS"/> </ftp:list>',
+          'Before the write, list prices_*.csv in /results older than export.keepDays days. Add: <ftp:list config-ref="Partner_FTP" directoryPath="/results"> <ftp:matcher filenamePattern="prices_*.csv" notUpdatedInTheLast="${export.keepDays}" timeUnit="DAYS"/> </ftp:list>',
           'Loop over that list and ftp:delete each file. Add: <foreach> <ftp:delete config-ref="Partner_FTP" path="#[payload.attributes.path]"/> </foreach>',
         ],
         template: `<ee:transform doc:name="Rows to CSV"/>
@@ -2564,7 +2564,7 @@ payload]]></ee:set-payload>
 </ftp:write>
 [[note|]]`,
         pass: {
-          list: '<ftp:list config-ref="Partner_FTP" directory="/results"> <ftp:matcher filenamePattern="prices_*.csv" notUpdatedInTheLast="${export.keepDays}" timeUnit="DAYS"/> </ftp:list>',
+          list: '<ftp:list config-ref="Partner_FTP" directoryPath="/results"> <ftp:matcher filenamePattern="prices_*.csv" notUpdatedInTheLast="${export.keepDays}" timeUnit="DAYS"/> </ftp:list>',
           del: '<foreach> <ftp:delete config-ref="Partner_FTP" path="#[payload.attributes.path]"/> </foreach>',
           note: '<!-- config-prod.yaml: export.keepDays: "2" -->',
         },
@@ -2573,7 +2573,7 @@ payload]]></ee:set-payload>
             accept: (v) => {
               const t = /notUpdatedInTheLast\s*=\s*["']([^"']+)["']/.exec(v)
               const u = /timeUnit\s*=\s*["'](\w+)["']/.exec(v)
-              if (!/<ftp:list\b/.test(v) || !/directory\s*=\s*["']\/results["']/.test(v) || !/prices_\*/.test(v) || !t || !u || !/^DAYS$/i.test(u[1])) return false
+              if (!/<ftp:list\b/.test(v) || !/directoryPath\s*=\s*["']\/results["']/.test(v) || !/prices_\*/.test(v) || !t || !u || !/^DAYS$/i.test(u[1])) return false
               return /^\$\{[\w.]+\}$/.test(t[1]) || Number(t[1]) >= 2
             },
             note: 'Before the write, list prices_*.csv in /results older than export.keepDays days.',
@@ -2612,7 +2612,7 @@ payload]]></ee:set-payload>
           ok: true,
           note: 'The flow lists the folder, deletes the files that have not changed for the retention period and then writes. The folder never holds more than 3 files, 8.7 GB, under the 10 GB quota. The partner keeps the 2 days it reads, and the number is a property so it can follow the partner.',
           after: `<ee:transform doc:name="Rows to CSV"/>
-<ftp:list config-ref="Partner_FTP" directory="/results">
+<ftp:list config-ref="Partner_FTP" directoryPath="/results">
   <ftp:matcher filenamePattern="prices_*.csv"
       notUpdatedInTheLast="\${export.keepDays}" timeUnit="DAYS"/>
 </ftp:list>
@@ -2659,7 +2659,7 @@ payload]]></ee:set-payload>
     path="#['/results/prices_' ++ now() as String {format: 'yyyyMMdd'} ++ '.csv']">
   <ftp:content>#[payload]</ftp:content>
 </ftp:write>
-<ftp:list config-ref="Partner_FTP" directory="/results">
+<ftp:list config-ref="Partner_FTP" directoryPath="/results">
   <ftp:matcher filenamePattern="prices_*.csv"
       notUpdatedInTheLast="2" timeUnit="DAYS"/>
 </ftp:list>

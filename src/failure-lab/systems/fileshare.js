@@ -195,7 +195,7 @@ const PRICE_LOCK = `<file:config name="Publish_Share">
       <cron expression="0 0/20 * * * ?"/>
     </scheduling-strategy>
   </scheduler>
-  <file:list config-ref="Publish_Share" directory="locks"/>
+  <file:list config-ref="Publish_Share" directoryPath="locks"/>
   <choice>
     <when expression="#[sizeOf(payload filter ($.attributes.fileName == 'prices.lock')) > 0]">
       <logger level="WARN" message="prices.lock exists, run skipped"/>
@@ -2726,7 +2726,7 @@ payload groupBy $.storeId pluck (rows, storeId) -> {
         hints: [
           'Open src/main/mule/price-publish.xml in Anypoint Studio, Configuration XML tab.',
           'Add the object store Publish_Locks with an entryTtl. Replace <file:config name="Publish_Share"> <file:connection workingDir="/mnt/publish"/> </file:config> with <os:object-store name="Publish_Locks" persistent="true" entryTtl="${lock.ttlMinutes}" entryTtlUnit="MINUTES"/>',
-          'Replace the lock file list with os:contains. Replace <file:list config-ref="Publish_Share" directory="locks"/> with <os:contains key="prices-publish" objectStore="Publish_Locks" target="locked"/>',
+          'Replace the lock file list with os:contains. Replace <file:list config-ref="Publish_Share" directoryPath="locks"/> with <os:contains key="prices-publish" objectStore="Publish_Locks" target="locked"/>',
           'Test vars.locked in the choice. Replace sizeOf(payload filter ($.attributes.fileName == \'prices.lock\')) > 0 with vars.locked',
           'Say in the log that the lock is held. Replace prices.lock exists, run skipped with prices-publish lock held, run skipped',
           'Replace the lock file write with os:store. Replace <file:write config-ref="Publish_Share" path="locks/prices.lock"> <file:content>#[now() with <os:store key="prices-publish" objectStore="Publish_Locks"> <os:value>#[now()',
@@ -2742,7 +2742,7 @@ payload groupBy $.storeId pluck (rows, storeId) -> {
       <cron expression="0 0/20 * * * ?"/>
     </scheduling-strategy>
   </scheduler>
-  [[lst|<file:list config-ref="Publish_Share" directory="locks"/>]]
+  [[lst|<file:list config-ref="Publish_Share" directoryPath="locks"/>]]
   <choice>
     <when expression="#[[[w|sizeOf(payload filter ($.attributes.fileName == 'prices.lock')) > 0]]]">
       <logger level="WARN" message="[[lg|prices.lock exists, run skipped]]"/>
@@ -2849,7 +2849,7 @@ payload groupBy $.storeId pluck (rows, storeId) -> {
       <cron expression="0 0/20 * * * ?"/>
     </scheduling-strategy>
   </scheduler>
-  <file:list config-ref="Publish_Share" directory="locks"/>
+  <file:list config-ref="Publish_Share" directoryPath="locks"/>
   <!-- same lock file steps as before -->
 </flow>`,
         },
@@ -2857,7 +2857,7 @@ payload groupBy $.storeId pluck (rows, storeId) -> {
           label: 'Ignore a lock file that is older than 60 minutes',
           ok: false,
           note: 'The lock file is written once and its time never changes. Month end runs take 95 minutes, so a live run is judged stale and a second run starts on top of it. The rule also trusts the clock of the share.',
-          after: `<file:list config-ref="Publish_Share" directory="locks"/>
+          after: `<file:list config-ref="Publish_Share" directoryPath="locks"/>
 <choice>
   <when expression="#[sizeOf(payload filter ($.attributes.fileName == 'prices.lock'
       and (now() - $.attributes.lastModifiedTime) < |PT60M|)) > 0]">

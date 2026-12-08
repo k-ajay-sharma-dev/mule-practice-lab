@@ -113,7 +113,7 @@ const recreate = {
 
 const listener = (destination, more) => `<jms:listener config-ref="AMQ_Config" destination="${destination}"${more}/>`
 const CONSUMERS = (name, destination, from, to, say) =>
-  inStudio({ name, before: listener(destination, ` numberOfConsumers="${from}"`), after: listener(destination, ` numberOfConsumers="${to}"`), need: [new RegExp(`numberOfConsumers\\s*=\\s*"${to}"`)], say })
+  inStudio({ name, before: `<flow name="${name}">\n${listener(destination, ` numberOfConsumers="${from}"`)}\n</flow>`, after: `<flow name="${name}">\n${listener(destination, ` numberOfConsumers="${to}"`)}\n</flow>`, need: [new RegExp(`numberOfConsumers\\s*=\\s*"${to}"`)], say })
 
 const shipmentFlow = (count, handlers) => `<flow name="shipment-scanFlow">
   <jms:listener config-ref="AMQ_Config" destination="SHIPMENT.EVENTS" transactionalAction="ALWAYS_BEGIN">

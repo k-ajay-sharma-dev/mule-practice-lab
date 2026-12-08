@@ -2,6 +2,7 @@
 // file and judged by studio/failure.js. A template that is not Mule XML (a queue in JSON, Bicep, SQL, YAML, DataWeave)
 // is written as it is into a file of its kind, and its boxes are read back the same way.
 import { checkBoxes, checkFailure, failureFile, KEEPS, onlyComments, render, startValues } from '../studio/failure.js'
+import { inWords, stepsFor, studioSteps } from './studio-steps.js'
 
 const FOLDERS = { json: 'src/main/resources', yaml: 'src/main/resources', sql: 'src/main/resources/db', bicep: 'infra', dataweave: 'src/main/resources/dwl' }
 const EXT = { json: 'json', yaml: 'yaml', sql: 'sql', bicep: 'bicep', dataweave: 'dwl' }
@@ -81,14 +82,53 @@ function boxChanges(f) {
   })
 }
 
+// where each part of a Mule file stands in the text written with these values -> { id: [from, to] }
+function partRanges(f, values) {
+  const { template } = f.guide.edit
+  let at = incidentText(f, values).indexOf(render(template, values))
+  let last = 0
+  const out = {}
+  for (const m of template.matchAll(SLOT)) {
+    at += m.index - last
+    const value = values[m[1]] ?? m[2]
+    out[m[1]] = [at, at + value.length]
+    at += value.length
+    last = m.index + m[0].length
+  }
+  return out
+}
+
+// How each change of studioChanges is made without typing XML -> { id: { lines, rest } }, only for those that have a
+// field, a palette component or a Global Elements form
+export function studioHow(f) {
+  if (!isMule(f)) return {}
+  const given = givenComments(f)
+  const steps = studioSteps(incidentText(f, given), fixedText(f))
+  const before = partRanges(f, given)
+  const after = partRanges(f, f.guide.edit.pass)
+  const rows = studioChanges(f).filter((c) => !(KEEPS[f.id] && c.id === 'op'))
+  return Object.fromEntries(rows.map((c) => [c.id, inWords(stepsFor(steps, before[c.id], after[c.id]))]).filter(([, how]) => how.lines.length))
+}
+
+// the same for the changes of textChanges for one file
+export function textHow(path, before, after) {
+  if (!/\.xml$/.test(path)) return {}
+  const steps = studioSteps(bare(before), bare(after))
+  return Object.fromEntries(textChanges(path, before, after).map((c) => [c.id, inWords(stepsFor(steps, c.rangeBefore, c.rangeAfter))]).filter(([, how]) => how.lines.length))
+}
+
 // the same for a change between two texts of a file, hunk by hunk
 // comments explain the model answer: no task asks for them (XML comments, and # lines of YAML; #[ ] is DataWeave)
 const bare = (t) => String(t).replace(/\r/g, '').replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*#(?!\[).*$/gm, '')
 
 export function textChanges(path, before, after) {
-  const lines = (t) => bare(t).split('\n').filter((x) => x.trim())
-  const a = lines(before)
-  const b = lines(after)
+  // the lines that say something, each with its place in the text without comments
+  const placed = (t) => [...bare(t).matchAll(/[^\n]+/g)].filter((m) => m[0].trim())
+  const one = placed(before)
+  const two = placed(after)
+  const a = one.map((m) => m[0])
+  const b = two.map((m) => m[0])
+  const range = (list, at) => (at.length ? [list[at[0]].index, list[at.at(-1)].index + list[at.at(-1)][0].length] : null)
   const same = (i, j) => a[i].trim() === b[j].trim()
   const len = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0))
   for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) len[i][j] = same(i, j) ? len[i + 1][j + 1] + 1 : Math.max(len[i + 1][j], len[i][j + 1])
@@ -100,7 +140,7 @@ export function textChanges(path, before, after) {
     if (!hunk) return
     const find = hunk.find.join('\n').trim()
     const put = hunk.put.join('\n').trim()
-    if (find || put) out.push({ id: `${path}:${out.length}`, path, component: tags(put)[0] ?? tags(find)[0] ?? '', all: [...new Set(tags(put))], find, put, after: hunk.after })
+    if (find || put) out.push({ id: `${path}:${out.length}`, path, component: tags(put)[0] ?? tags(find)[0] ?? '', all: [...new Set(tags(put))], find, put, after: hunk.after, rangeBefore: range(one, hunk.i), rangeAfter: range(two, hunk.j) })
     hunk = null
   }
   while (i < a.length || j < b.length) {
@@ -110,9 +150,14 @@ export function textChanges(path, before, after) {
       j++
       continue
     }
-    hunk ??= { find: [], put: [], after: a.slice(0, i).map((x) => x.trim()).filter(Boolean).at(-1) ?? '' }
-    if (j >= b.length || (i < a.length && len[i + 1][j] >= len[i][j + 1])) hunk.find.push(a[i++])
-    else hunk.put.push(b[j++])
+    hunk ??= { find: [], put: [], i: [], j: [], after: a.slice(0, i).map((x) => x.trim()).filter(Boolean).at(-1) ?? '' }
+    if (j >= b.length || (i < a.length && len[i + 1][j] >= len[i][j + 1])) {
+      hunk.i.push(i)
+      hunk.find.push(a[i++])
+    } else {
+      hunk.j.push(j)
+      hunk.put.push(b[j++])
+    }
   }
   close()
   // a hunk that only moves lines cannot be told apart on its own: it ticks with the whole change

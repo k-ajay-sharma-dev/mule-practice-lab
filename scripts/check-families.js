@@ -18,6 +18,11 @@ for (const [type, def] of Object.entries(COMPONENTS)) {
   for (const f of def.fields.filter((x) => x.studio)) {
     fields++
     const node = createNode(type)
+    // a field that another setting hides is filled with that setting chosen, as in the Properties view
+    if (f.show && !f.show(node.config)) {
+      const choice = def.fields.flatMap((x) => (x.options ?? []).map((o) => ({ [x.key]: o }))).find((c) => f.show({ ...node.config, ...c }))
+      Object.assign(node.config, choice)
+    }
     node.config[f.key] = sample(f)
     const flow = createFlow('flow', 'f')
     if (def.kind === 'source') flow.source = node

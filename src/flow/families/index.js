@@ -19,7 +19,9 @@
 //   at     where it stands in the element (see ../xml-put.js): '@attr', 'child@attr', 'a/b@attr' or 'child' for its text.
 //          Only for what xml.js does not write already.
 //   options  a list makes a drop-down. Put '' first (shown as `blank`) so that nothing is written until a value is chosen.
-//   show(config)  hides the field until another setting asks for it
+//   show(config)  hides the field until another setting asks for it (a hidden field of a component is not written)
+//   item   on a global element form only: `at` is a list element and the value is one `item` child for each key=value
+//          pair ('a=1; b=2'), or, with single: 'value', one child with that attribute for each entry ('a:9092, b:9092')
 // Every field starts empty and an empty field writes nothing.
 // Check with: node scripts/check-families.js, and node scripts/audit-studio-properties.js --family <name>
 import core from './core.js'

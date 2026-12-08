@@ -1144,9 +1144,11 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
   [[endconn|]]
 </sftp:config>
 
-<parallel-foreach collection="#[payload]"[[mc|>]]
-  <sftp:read config-ref="Vendor_SFTP" path="#[payload.attributes.path]"/>
-</parallel-foreach>`,
+<flow name="orders-intakeFlow">
+  <parallel-foreach collection="#[payload]"[[mc|>]]
+    <sftp:read config-ref="Vendor_SFTP" path="#[payload.attributes.path]"/>
+  </parallel-foreach>
+</flow>`,
         pass: {
           open: 'workingDir="/upload">',
           pool: '<pooling-profile maxActive="2" maxIdle="2" exhaustedAction="WHEN_EXHAUSTED_WAIT" maxWait="60000"/>',
@@ -1185,9 +1187,11 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       workingDir="/upload"/>
 </sftp:config>
 
-<parallel-foreach collection="#[payload]">
-  <sftp:read config-ref="Vendor_SFTP" path="#[payload.attributes.path]"/>
-</parallel-foreach>`,
+<flow name="orders-intakeFlow">
+  <parallel-foreach collection="#[payload]">
+    <sftp:read config-ref="Vendor_SFTP" path="#[payload.attributes.path]"/>
+  </parallel-foreach>
+</flow>`,
       options: [
         {
           label: 'Pool at most 2 connections and cap the parallel loop at 2',
@@ -1202,9 +1206,11 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
   </sftp:connection>
 </sftp:config>
 
-<parallel-foreach collection="#[payload]" maxConcurrency="2">
-  <sftp:read config-ref="Vendor_SFTP" path="#[payload.attributes.path]"/>
-</parallel-foreach>`,
+<flow name="orders-intakeFlow">
+  <parallel-foreach collection="#[payload]" maxConcurrency="2">
+    <sftp:read config-ref="Vendor_SFTP" path="#[payload.attributes.path]"/>
+  </parallel-foreach>
+</flow>`,
         },
         {
           label: 'Replace Parallel For Each with For Each',
@@ -1216,9 +1222,11 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       workingDir="/upload"/>
 </sftp:config>
 
-<foreach collection="#[payload]">
-  <sftp:read config-ref="Vendor_SFTP" path="#[payload.attributes.path]"/>
-</foreach>`,
+<flow name="orders-intakeFlow">
+  <foreach collection="#[payload]">
+    <sftp:read config-ref="Vendor_SFTP" path="#[payload.attributes.path]"/>
+  </foreach>
+</flow>`,
         },
         {
           label: 'Wrap the read in until-successful with 10 retries',
@@ -1230,11 +1238,13 @@ payload map { sku: $.sku, store: $.store, qty: $.qty as Number }
       workingDir="/upload"/>
 </sftp:config>
 
-<parallel-foreach collection="#[payload]">
-  <until-successful maxRetries="10" millisBetweenRetries="1000">
-    <sftp:read config-ref="Vendor_SFTP" path="#[payload.attributes.path]"/>
-  </until-successful>
-</parallel-foreach>`,
+<flow name="orders-intakeFlow">
+  <parallel-foreach collection="#[payload]">
+    <until-successful maxRetries="10" millisBetweenRetries="1000">
+      <sftp:read config-ref="Vendor_SFTP" path="#[payload.attributes.path]"/>
+    </until-successful>
+  </parallel-foreach>
+</flow>`,
         },
       ],
     },

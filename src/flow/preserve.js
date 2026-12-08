@@ -102,5 +102,18 @@ export function keepGlobals(next, previous, others = []) {
   const head = `<mule ${[...merged].map(([k, v]) => `${k}="${v}"`).join('\n      ')}>`
   const missing = kept.filter((e) => !have.some((h) => same(h, e)))
   const body = missing.map((e) => indent((e.comment ? `${e.comment}\n` : '') + block(previous, e), '  ')).join('\n\n')
-  return `${out.slice(0, root.index)}${head}${body ? `\n\n${body}` : ''}${out.slice(root.index + root[0].length)}`
+  const written = `${out.slice(0, root.index)}${head}${body ? `\n\n${body}` : ''}${out.slice(root.index + root[0].length)}`
+  return withClosingComments(written, previous, old)
+}
+
+// comments below the last element of the file (a line of a properties file, a note) stay below it
+function withClosingComments(text, previous, old) {
+  const last = old.at(-1)
+  const end = previous.lastIndexOf('</mule>')
+  const close = text.lastIndexOf('</mule>')
+  if (!last || end < 0 || close < 0) return text
+  const below = previous.slice(last.start + last.raw.length, end)
+  const comments = (below.match(/<!--[\s\S]*?-->/g) ?? []).map((c) => c.replace(/\r/g, '')).filter((c) => !text.includes(c))
+  if (!comments.length) return text
+  return `${text.slice(0, close).trimEnd()}\n\n${comments.map((c) => indent(c, '  ')).join('\n')}\n\n${text.slice(close)}`
 }

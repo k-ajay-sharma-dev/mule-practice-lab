@@ -329,7 +329,7 @@ const globalFields = {
     { key: 'groupId', label: 'Group ID' },
     { key: 'topicPattern', label: 'Topic pattern', rel: 'kafka:topic-patterns/kafka:topic-pattern@value' },
     { key: 'subscriptionTopic', label: 'Topic subscription pattern: topic', rel: 'kafka:topic-subscription-patterns/kafka:topic-subscription-pattern@topic' },
-    { key: 'bootstrapServer', label: 'Bootstrap server (first of the list)', rel: 'kafka:bootstrap-servers/kafka:bootstrap-server@value' },
+    { key: 'bootstrapServer', label: 'Bootstrap servers (list, one for each broker)', rel: 'kafka:bootstrap-servers', item: 'kafka:bootstrap-server', single: 'value' },
     { key: 'autoOffsetReset', label: 'Auto offset reset', ...choice(['LATEST', 'EARLIEST', 'ERROR'], '(default: LATEST)') },
     { key: 'isolationLevel', label: 'Isolation level', ...choice(['READ_UNCOMMITTED', 'READ_COMMITTED']) },
     { key: 'recordLimit', label: 'Record limit' },
@@ -339,7 +339,7 @@ const globalFields = {
     { key: 'consumerProperties', label: 'Additional properties (key=value; key=value)', rel: 'kafka:consumer-properties', item: 'kafka:consumer-property' },
   ]),
   'kafka:producer-config': kafkaConnection('producer', [
-    { key: 'bootstrapServer', label: 'Bootstrap server (first of the list)', rel: 'kafka:bootstrap-servers/kafka:bootstrap-server@value' },
+    { key: 'bootstrapServer', label: 'Bootstrap servers (list, one for each broker)', rel: 'kafka:bootstrap-servers', item: 'kafka:bootstrap-server', single: 'value' },
     { key: 'producerAck', label: 'Producer ACK mode', ...choice(['ALL', 'LEADER_ONLY', 'NONE']) },
     { key: 'acks', label: 'Acks', ...choice(['ALL', 'LEADER_ONLY', 'NONE']) },
     { key: 'idempotence', label: 'Idempotence', ...BOOL },

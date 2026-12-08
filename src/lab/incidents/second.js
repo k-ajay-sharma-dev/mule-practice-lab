@@ -10,7 +10,8 @@ import { app, apply, running } from './kit.js'
 
 // ---------- Studio ----------
 
-const GLOBAL = /^\s*<([\w-]+:)?(config|[\w-]*-config|flow|sub-flow|context|error-handler)\b/
+// a named matcher is a global element too
+const GLOBAL = /^\s*<([\w-]+:)?(config|[\w-]*-config|flow|sub-flow|context|error-handler|matcher(?=\s+name=))\b/
 const uri = (p) => (p === 'ee' ? 'http://www.mulesoft.org/schema/mule/ee/core' : `http://www.mulesoft.org/schema/mule/${p}`)
 function muleFile(name, body, all) {
   const prefixes = [...new Set([...all.matchAll(/<(\w[\w-]*):/g)].map((m) => m[1]))]

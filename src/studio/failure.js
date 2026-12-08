@@ -97,12 +97,14 @@ function split(f, ids, text) {
 }
 
 // ---------- the same XML written another way ----------
-// Quotes, the order of attributes, doc: attributes and the order of the elements directly in <mule> mean nothing to Mule.
+// Quotes, the order of attributes, doc: attributes, the order of the elements directly in <mule> and of the parameter
+// elements of an operation, and a setting written with its default value or left out, mean nothing to Mule.
 
 const TOKEN = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\/[\w:.-]+\s*>|<[A-Za-z](?:[^<>"']|"[^"]*"|'[^']*')*>|[^<]+|</g
 const OPEN = /^<([A-Za-z][\w:.-]*)([\s\S]*?)(\/?)>$/
 const ATTR = /([\w:.-]+)\s*=\s*("[^"]*"|'[^']*')/g
-const noDoc = (t) => t.replace(/\sdoc:\w+\s*=\s*(?:"[^"]*"|'[^']*')/g, '')
+// without the doc: attributes and the namespaces an element declares for itself
+const noDoc = (t) => t.replace(/\s(?:doc:\w+|xmlns(?::[\w-]+)?)\s*=\s*(?:"[^"]*"|'[^']*')/g, '')
 
 // double quotes in every start tag
 const quoted = (text) =>
@@ -148,7 +150,80 @@ function alike(a, b) {
   return 1 + (attr(a, 'name') !== undefined && attr(a, 'name') === attr(b, 'name') ? 2 : 0) + shared / (one.size + two.size - shared)
 }
 
-// `text` with its attributes and the elements of <mule> in the order of `ref`
+// attribute values that Mule uses when the attribute is not there
+const DEFAULTS = {
+  'on-error-propagate': { type: 'ANY' },
+  'on-error-continue': { type: 'ANY' },
+  'batch:job': { blockSize: '100', maxFailedRecords: '0' },
+  foreach: { batchSize: '1' },
+  'jms:listener': { ackMode: 'AUTO' },
+  'file:listener': { watermarkMode: 'DISABLED' },
+  'salesforce:create-job-bulk-api-v2': { lineEnding: 'LF', columnDelimiter: 'COMMA' },
+  'file:write': { mode: 'OVERWRITE' },
+  'ftp:write': { mode: 'OVERWRITE' },
+  'sftp:write': { mode: 'OVERWRITE' },
+}
+// elements of Mule that say nothing when they hold nothing
+const EMPTY = new Set(['otherwise', 'batch:on-complete'])
+// parameter elements of an operation can stand in any order, and so can a streaming strategy among them
+const ANY_ORDER = new Set(['http:request', 'http:response', 'http:error-response'])
+// and so can those of a database operation or of a connection (the parameter types, the reconnection)
+const ANY_ORDER_TOO = /^db:|[-:]connection$/
+const STRATEGY = /^(non-)?repeatable-/
+
+// a default the model writes and the file leaves out, or the other way round, is written as the model has it
+function asModel(el, model) {
+  for (const [name, value] of Object.entries(DEFAULTS[el.name] ?? {})) {
+    const mine = attr(el, name)
+    const theirs = attr(model, name)
+    if (mine === undefined && theirs === value) el.attrs.push([name, `"${value}"`])
+    else if (mine === value && theirs === undefined) el.attrs = el.attrs.filter(([k]) => k !== name)
+  }
+  const blank = (k) => EMPTY.has(k.name) && !k.kids.some((c) => c.name || c.text.trim())
+  if (el.kids.some(blank) && !model.kids.some((k) => EMPTY.has(k.name))) el.kids = el.kids.filter((k) => !blank(k))
+}
+
+function ordered(el, model) {
+  const held = el.kids.filter((k) => k.name || k.text.trim())
+  if (held.some((k) => !k.name) || !(ANY_ORDER.has(el.name) || ANY_ORDER_TOO.test(el.name) || held.some((k) => STRATEGY.test(k.name)))) return
+  const names = model.kids.filter((k) => k.name).map((k) => k.name)
+  const at = (k) => (names.indexOf(k.name) + 1 || names.length + 1)
+  el.kids = [...held].sort((a, b) => at(a) - at(b))
+}
+
+// CDATA and escaped characters are two ways to write one value
+const ENTITIES = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' }
+const decode = (t) => t.replace(/&(lt|gt|quot|apos|amp);/g, (_, c) => ENTITIES[c])
+const CDATA = /^\s*<!\[CDATA\[([\s\S]*)\]\]>\s*$/
+
+// the value of an element that holds text only
+function content(el) {
+  if (!el.kids.length || el.kids.some((k) => k.name)) return null
+  const raw = el.kids.map((k) => k.text).join('')
+  const cdata = CDATA.exec(raw)
+  if (cdata) return { raw, cdata: true, value: cdata[1].trim() }
+  return /<!/.test(raw) ? null : { raw, cdata: false, value: decode(raw).trim() }
+}
+
+// the text of `el` and its attributes written as the model writes them
+function written(el, model, models) {
+  el.attrs = el.attrs.map(([k, v]) => {
+    const theirs = model.attrs.find(([n]) => n === k)?.[1]
+    if (theirs && decode(v.slice(1, -1)) === decode(theirs.slice(1, -1))) return [k, theirs]
+    return [k, theirs?.includes('&gt;') ? v : v.replace(/&gt;/g, '>')]
+  })
+  const mine = content(el)
+  if (!mine?.value) return
+  const words = new Set(tokens(mine.value))
+  const near = (c) => tokens(c.value).filter((w) => words.has(w)).length / (tokens(c.value).length + words.size)
+  const like = models.filter((m) => m.name === el.name).map(content).filter((c) => c?.value).sort((a, b) => near(b) - near(a))[0]
+  // only taken away, never added: the canvas writes CDATA itself, and some fixes are about putting it there
+  if (!like || like.cdata) return
+  const plain = mine.value.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+  el.kids = [{ text: like.raw.includes('&gt;') ? plain.replace(/>/g, '&gt;') : plain }]
+}
+
+// `text` with its attributes, parameter elements and the elements of <mule> in the order, and its values in the form, of `ref`
 function align(text, ref) {
   const doc = parse(text)
   const like = parse(ref)
@@ -158,6 +233,9 @@ function align(text, ref) {
     const same = (m) => m.attrs.filter(([k, v]) => attr(el, k) === v.slice(1, -1)).length * 10 + m.attrs.filter(([k]) => attr(el, k) !== undefined).length
     const model = models.filter((m) => m.name === el.name).sort((a, b) => same(b) - same(a))[0]
     if (!model) continue
+    asModel(el, model)
+    ordered(el, model)
+    written(el, model, models)
     const at = (k) => (model.attrs.findIndex(([n]) => n === k) + 1 || model.attrs.length + 1)
     el.attrs.sort((a, b) => at(a[0]) - at(b[0]))
   }
@@ -214,38 +292,57 @@ function readings(f, text, want, start) {
   return [...new Set(bases.flatMap((t) => [t, ...refs.map((r) => align(t, r))]))]
 }
 
+// The texts between fixed parts that stand in this order: `first` at the start of `text`, `last` at its end, each of the
+// others at its first place after the one before. One search for each, so a file that does not match is told apart at once
+// (one expression with all of them takes minutes to say no).
+function heldBetween(text, first, others, last) {
+  const open = new RegExp(first, 'y')
+  if (!open.exec(text)) return null
+  let from = open.lastIndex
+  const held = []
+  for (const [i, source] of [...others, last].entries()) {
+    const next = new RegExp(source, 'g')
+    next.lastIndex = from
+    const found = next.exec(text)
+    if (!found) return null
+    held[i] = text.slice(from, found.index)
+    from = next.lastIndex
+  }
+  return held
+}
+
 // the boxes of `template` read back out of `text`, with `head` and `tail` around it -> { values, extra } or null
 function readBoxes(f, text, head = '', tail = '') {
   const keep = keptComments(f)
   const template = noDoc(bare(f.guide.edit.template.replace(SLOT, (_, id) => `\u0001${id}\u0001`), keep))
   const parts = template.split('\u0001') // text, id, text, id, ..., text
   const groups = []
-  let source = `^\\s*${literal(bare(head, keep))}\\s*`
+  const between = [] // the fixed text before each group of boxes
   for (let i = 1; i < parts.length; i += 2) {
     if (groups.length && !parts[i - 1].trim()) groups[groups.length - 1].push(parts[i])
     else {
-      source += `${literal(parts[i - 1])}\\s*([\\s\\S]*?)\\s*`
+      between.push(literal(parts[i - 1]))
       groups.push([parts[i]])
     }
   }
-  source += `${literal(parts[parts.length - 1])}\\s*${literal(tail)}\\s*$`
-  const m = new RegExp(source).exec(bare(text, keep))
-  if (!m) return null
+  const last = `${literal(parts[parts.length - 1])}\\s*${literal(tail)}\\s*$`
+  const held = heldBetween(bare(text, keep), `\\s*${literal(bare(head, keep))}\\s*${between[0] ?? ''}`, between.slice(1), last)
+  if (!held) return null
   const values = {}
   const extra = {}
   const left = new Set() // boxes whose broken text still stands there, taken in by a box beside them
   const start = startValues(f)
   const has = (t, part) => ` ${tokens(t).join(' ')} `.includes(` ${tokens(part).join(' ')} `)
   groups.forEach((ids, g) => {
-    const held = (m[g + 1] ?? '').trim()
-    if (ids.length === 1) return void (values[ids[0]] = held)
-    const shared = split(f, ids, held)
+    const mine = (held[g] ?? '').trim()
+    if (ids.length === 1) return void (values[ids[0]] = mine)
+    const shared = split(f, ids, mine)
     Object.assign(values, shared.values)
     Object.assign(extra, shared.extra)
     const model = ids.map((id) => noDoc(bare(f.guide.edit.pass[id] ?? start[id], keep))).join(' ')
     for (const id of ids) {
       const old = noDoc(bare(start[id], keep))
-      if (tokens(old).length && !f.guide.edit.fields[id]?.accept(start[id].trim()) && has(held, old) && !has(model, old)) left.add(id)
+      if (tokens(old).length && !f.guide.edit.fields[id]?.accept(start[id].trim()) && has(mine, old) && !has(model, old)) left.add(id)
     }
   })
   return { values, extra, left }

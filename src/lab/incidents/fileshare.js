@@ -161,7 +161,7 @@ export const SECOND = {
 </flow>`,
     after: `<flow name="returns-watchFlow">
   <scheduler><scheduling-strategy><fixed-frequency frequency="30" timeUnit="MINUTES"/></scheduling-strategy></scheduler>
-  <file:list config-ref="Returns_Share" directory="in"/>
+  <file:list config-ref="Returns_Share" directoryPath="in"/>
   <!-- a csv older than 2 hours with no .done file: the writer stopped -->
   <foreach collection="#[payload filter ($.attributes.fileName endsWith '.csv' and $.attributes.lastModifiedTime < now() - |PT2H|)]">
     <logger level="ERROR" message="#['ALERT: no .done for ' ++ attributes.fileName]"/>
@@ -174,14 +174,14 @@ export const SECOND = {
     name: 'archive-cleanup',
     before: `<flow name="archive-housekeepingFlow">
   <scheduler><scheduling-strategy><cron expression="0 0 3 * * ?"/></scheduling-strategy></scheduler>
-  <file:list config-ref="Invoice_Share" directory="archive"/>
+  <file:list config-ref="Invoice_Share" directoryPath="archive"/>
   <foreach>
     <file:delete config-ref="Invoice_Share"/>
   </foreach>
 </flow>`,
     after: `<flow name="archive-housekeepingFlow">
   <scheduler><scheduling-strategy><cron expression="0 0/10 0-5 * * ?"/></scheduling-strategy></scheduler>
-  <file:list config-ref="Invoice_Share" directory="archive"/>
+  <file:list config-ref="Invoice_Share" directoryPath="archive"/>
   <foreach collection="#[payload[0 to 1999] default payload]">
     <file:delete config-ref="Invoice_Share"/>
   </foreach>
@@ -220,7 +220,7 @@ export const SECOND = {
 </flow>`,
     after: `<flow name="price-exportFlow">
   <scheduler><scheduling-strategy><cron expression="0 30,40,50 4 * * ?"/></scheduling-strategy></scheduler>
-  <file:list config-ref="Price_Share" directory="store-prices"/>
+  <file:list config-ref="Price_Share" directoryPath="store-prices"/>
   <choice>
     <when expression="#[isEmpty(payload filter ($.attributes.lastModifiedTime as Date == now() as Date))]">
       <flow-ref name="write-store-prices"/>
@@ -249,7 +249,7 @@ export const SECOND = {
   'fileshare-half-file-visible': inStudio({
     name: 'settlement-tmp',
     before: `<set-variable variableName="tmpPath" value="#['tmp/settlement_' ++ vars.runDate ++ '.csv']"/>`,
-    after: `<file:list config-ref="Settlement_Share" directory="tmp" target="old"/>
+    after: `<file:list config-ref="Settlement_Share" directoryPath="tmp" target="old"/>
 <foreach collection="#[vars.old filter ($.attributes.lastModifiedTime < now() - |P1D|)]">
   <file:delete config-ref="Settlement_Share" path="#[attributes.path]"/>
 </foreach>
@@ -291,36 +291,47 @@ WHEN NOT MATCHED THEN INSERT (EVENT_ID, STATUS) VALUES (s.EVENT_ID, s.STATUS);</
   }),
   'fileshare-iops-throttle': inStudio({
     name: 'label-select',
-    before: `<scheduler><scheduling-strategy><cron expression="0 0 5 * * ?"/></scheduling-strategy></scheduler>
+    before: `<flow name="label-select">
+<scheduler><scheduling-strategy><cron expression="0 0 5 * * ?"/></scheduling-strategy></scheduler>
 <db:select config-ref="Orders_DB">
   <db:sql>SELECT * FROM SHIPMENTS WHERE SHIP_DATE = CURRENT_DATE</db:sql>
 </db:select>
-<flow-ref name="write-store-files"/>`,
-    after: `<scheduler><scheduling-strategy><fixed-frequency frequency="30" timeUnit="MINUTES"/></scheduling-strategy></scheduler>
+<flow-ref name="write-store-files"/>
+</flow>`,
+    after: `<flow name="label-select">
+<scheduler><scheduling-strategy><fixed-frequency frequency="30" timeUnit="MINUTES"/></scheduling-strategy></scheduler>
 <db:select config-ref="Orders_DB">
   <db:sql>SELECT * FROM SHIPMENTS WHERE EXPORTED = 0</db:sql>
 </db:select>
 <flow-ref name="write-store-files"/>
 <db:bulk-update config-ref="Orders_DB">
   <db:sql>UPDATE SHIPMENTS SET EXPORTED = 1 WHERE SHIPMENT_ID = :id</db:sql>
-</db:bulk-update>`,
+</db:bulk-update>
+</flow>`,
     need: [/frequency="30"\s+timeUnit="MINUTES"|frequency="1800000"|0\/30/, /EXPORTED\s*=\s*(0|'N')|EXPORTED IS NULL/i, /SET\s+EXPORTED/i],
     say: 'run every 30 minutes, select only shipments not yet exported (EXPORTED = 0) and mark them after the files are written.',
   }),
   'fileshare-stale-lock': inStudio({
     name: 'price-lock',
-    before: `<os:store key="prices" objectStore="Publish_Locks"><os:value>#[now()]</os:value></os:store>
-<foreach>
-  <flow-ref name="write-store-file"/>
-</foreach>
-<os:remove key="prices" objectStore="Publish_Locks"/>
-<os:object-store name="Publish_Locks" entryTtl="3" entryTtlUnit="HOURS"/>`,
-    after: `<os:store key="prices" objectStore="Publish_Locks"><os:value>#[now()]</os:value></os:store>
-<foreach>
-  <flow-ref name="write-store-file"/>
+    // the object store is a global element: it stands beside the sub-flow, not in it
+    before: `<sub-flow name="price-lock">
   <os:store key="prices" objectStore="Publish_Locks"><os:value>#[now()]</os:value></os:store>
-</foreach>
-<os:remove key="prices" objectStore="Publish_Locks"/>
+  <foreach>
+    <flow-ref name="write-store-file"/>
+  </foreach>
+  <os:remove key="prices" objectStore="Publish_Locks"/>
+</sub-flow>
+
+<os:object-store name="Publish_Locks" entryTtl="3" entryTtlUnit="HOURS"/>`,
+    after: `<sub-flow name="price-lock">
+  <os:store key="prices" objectStore="Publish_Locks"><os:value>#[now()]</os:value></os:store>
+  <foreach>
+    <flow-ref name="write-store-file"/>
+    <os:store key="prices" objectStore="Publish_Locks"><os:value>#[now()]</os:value></os:store>
+  </foreach>
+  <os:remove key="prices" objectStore="Publish_Locks"/>
+</sub-flow>
+
 <os:object-store name="Publish_Locks" entryTtl="10" entryTtlUnit="MINUTES"/>`,
     need: [/entryTtl="10"\s+entryTtlUnit="MINUTES"/, /<foreach\b(?:(?!<\/foreach>)[\s\S])*<os:store\b/],
     say: 'give the lock entry a time to live of 10 minutes and store it again after every store file inside the loop.',
