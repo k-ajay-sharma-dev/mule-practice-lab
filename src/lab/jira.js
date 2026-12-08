@@ -58,7 +58,7 @@ export function ticketFor(lab, index) {
     acceptance: story
       ? ['Every sub-task is Done and checked in the console', 'A comment explains what was built and how it was checked']
       : ['The problem is fixed and the fix is checked in the console', 'The root cause and the fix are written in a comment on this ticket'],
-    labels: [story ? 'feature' : 'prod-support', slug(lab.group)],
+    labels: [story ? 'feature' : 'prod-support', ...(lab.group ? [slug(lab.group)] : [])], // a mystery has no group
     component: lab.group,
     points: FIB.find((n) => n * 5 >= (lab.minutes ?? 10)) ?? 8,
   }
