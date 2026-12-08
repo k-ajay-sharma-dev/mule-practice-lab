@@ -281,12 +281,8 @@ function Sidebar({ collapsed, onToggle, onClose }) {
     </span>
   )
 
-  // Platform Lab and Production failures share a path: the query says which of the two is open
-  const { search } = useLocation()
-  const incidents = pathname === '/platform-lab' && /[?&](incidents|lab=fx-)/.test(search)
-  const inIncidents = (to) => !to.startsWith('/platform-lab') || to.includes('?incidents') === incidents
   const item = (to, icon, label, extra, end) => (
-    <NavLink key={to} to={to} end={end} className={({ isActive }) => `side-link${isActive && inIncidents(to) ? ' active' : ''}`} title={collapsed ? label : undefined}>
+    <NavLink key={to} to={to} end={end} className={({ isActive }) => `side-link${isActive ? ' active' : ''}`} title={collapsed ? label : undefined}>
       <NavIcon name={icon} />
       <span className="side-label">{label}</span>
       {extra}
@@ -324,7 +320,6 @@ function Sidebar({ collapsed, onToggle, onClose }) {
             ),
           )}
           {item('/platform-lab', 'lab', 'Platform Lab', labCount(labs.platform))}
-          {item('/platform-lab?incidents', 'failure', 'Production failures', labCount(labs.failure))}
         </div>
         <div className="side-group">
           <div className="side-group-title">Tools</div>
