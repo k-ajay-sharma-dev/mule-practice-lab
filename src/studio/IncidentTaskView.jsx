@@ -75,7 +75,7 @@ function Change({ change: c, number, next }) {
     <li data-state={c.done ? 'pass' : 'idle'}>
       <span className="tk-mark" aria-label={c.done ? 'done' : 'to do'}>{c.done ? '✔' : '○'}</span>
       <span className="tk-line">
-        <span className="tk-label">{number}. {c.say ?? <>{c.put ? (c.find ? 'Change' : 'Add') : 'Remove'} {c.component ? <code>&lt;{c.component}&gt;</code> : 'the line'} in {name(c.path)}</>}</span>
+        <span className="tk-label">{number}. {c.say ?? <>{c.put ? (c.find ? 'Change' : 'Add') : 'Remove'} {c.component ? (c.all?.length ? c.all : [c.component]).map((t, i) => <span key={t}>{i > 0 && ', '}<code>&lt;{t}&gt;</code></span>) : 'the line'} in {name(c.path)}</>}</span>
         {!c.done && (
           <div className="tk-how">
             <button type="button" className="tk-how-btn" aria-expanded={shown} onClick={() => setOpen(!shown)}>{shown ? '▾' : '▸'} How to do it</button>

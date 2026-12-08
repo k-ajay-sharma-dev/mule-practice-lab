@@ -82,9 +82,13 @@ function boxChanges(f) {
 }
 
 // the same for a change between two texts of a file, hunk by hunk
+// comments explain the model answer: no task asks for them (XML comments, and # lines of YAML; #[ ] is DataWeave)
+const bare = (t) => String(t).replace(/\r/g, '').replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*#(?!\[).*$/gm, '')
+
 export function textChanges(path, before, after) {
-  const a = String(before).replace(/\r/g, '').split('\n')
-  const b = String(after).replace(/\r/g, '').split('\n')
+  const lines = (t) => bare(t).split('\n').filter((x) => x.trim())
+  const a = lines(before)
+  const b = lines(after)
   const same = (i, j) => a[i].trim() === b[j].trim()
   const len = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0))
   for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) len[i][j] = same(i, j) ? len[i + 1][j + 1] + 1 : Math.max(len[i + 1][j], len[i][j + 1])
@@ -96,7 +100,7 @@ export function textChanges(path, before, after) {
     if (!hunk) return
     const find = hunk.find.join('\n').trim()
     const put = hunk.put.join('\n').trim()
-    if (find || put) out.push({ id: `${path}:${out.length}`, path, component: tags(put)[0] ?? tags(find)[0] ?? '', find, put, after: hunk.after })
+    if (find || put) out.push({ id: `${path}:${out.length}`, path, component: tags(put)[0] ?? tags(find)[0] ?? '', all: [...new Set(tags(put))], find, put, after: hunk.after })
     hunk = null
   }
   while (i < a.length || j < b.length) {
@@ -119,6 +123,7 @@ const said = (t) => (String(t).match(/\w+|[^\w\s]/g) ?? []).join(' ')
 const count = (text, part) => ` ${said(text)} `.split(` ${said(part)} `).length - 1
 // is this hunk in the file? As often as in the changed file, and the old text no more often than there.
 export function holds(text, { find, put, want, kept }) {
+  text = bare(text)
   if (put && count(text, put) < want) return false
   return !find || count(text, find) <= kept
 }
