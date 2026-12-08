@@ -64,6 +64,12 @@ const KINDS = [
     about: 'Type your own request after it',
     ask: null,
   },
+  {
+    key: 'question',
+    label: 'Only the question',
+    about: 'Nothing of my work, no request',
+    ask: null,
+  },
 ]
 
 export const promptKinds = (exercise) => KINDS.filter((k) => !k.only || k.only.has(exercise))
@@ -408,7 +414,13 @@ const BUILDERS = { code: codeParts, flow: flowParts, raml: ramlParts, diagram: d
 // problem: the full problem · entry: its progress entry · kind: a key of promptKinds · lastRun: see store/last-run.js
 export function buildPrompt(problem, entry, kind, lastRun = null) {
   const exercise = exerciseOf(problem)
-  const { question, plan, work, results } = BUILDERS[exercise](problem, entry ?? {}, lastRun)
+  // the question alone is built from an empty entry, so nothing of the learner's goes with it
+  const only = kind === 'question'
+  const { question, plan, work, results } = BUILDERS[exercise](problem, only ? {} : (entry ?? {}), only ? null : lastRun)
+  if (only) return `${blocks([part('problem', `Title: ${problem.title}
+ID: ${problem.id.toUpperCase()}
+Level: ${problem.level}`), part('question', question)])}
+`
   const want = promptKinds(exercise).find((k) => k.key === kind) ?? promptKinds(exercise)[0]
   return `${blocks([
     `I am preparing for MuleSoft interviews by practising on realistic problems. This one is ${WORK[exercise]}. Below are the question, my work so far${results.some(([, body]) => body) ? ', and what the checks and test runs say about it' : ''}.`,

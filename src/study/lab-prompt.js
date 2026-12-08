@@ -20,6 +20,7 @@ export const LAB_KINDS = [
     ask: 'Explain this production problem in plain words: what happens, why it can happen in MuleSoft, and which idea an interviewer would test with it. Do not do the steps for me.',
   },
   { key: 'context', label: 'Only the lab and my work', about: 'Type your own request after it', ask: null },
+  { key: 'question', label: 'Only the question', about: 'Nothing of my work, no request', ask: null },
 ]
 
 const intro = 'I am practising MuleSoft in a simulator that imitates Anypoint Platform and Anypoint Studio. '
@@ -105,6 +106,10 @@ export function labPrompt({ lab, done, answers, state }, kind) {
   const current = done.indexOf(false)
   const steps = lab.steps.map((s, i) => `${i + 1}. [${done[i] ? 'done' : i === current ? 'current' : 'to do'}] ${s.title}`).join('\n')
   const step = lab.steps[current]
+  if (kind === 'question') {
+    const asked = step?.ask ? [step.ask, ...step.options.map((o) => `- ${o}`)] : step ? [step.title] : []
+    return [`## Lab: ${lab.title}\n${lab.scenario}`, asked.length ? ['## The current step', ...asked].join('\n') : ''].filter(Boolean).join('\n\n')
+  }
   let now = ''
   if (step?.ask) now = [`## The current question\n${step.ask}`, ...step.options.map((o, i) => `- ${o}${answers[current] === i ? ' (my choice)' : ''}`)].join('\n')
   else if (step) now = [`## The current step\n${step.title}\n${step.how ?? ''}`, step.code ? `\`\`\`\n${step.code}\n\`\`\`` : ''].filter(Boolean).join('\n')
@@ -119,12 +124,14 @@ export function labPrompt({ lab, done, answers, state }, kind) {
 
 // the Anypoint Task view in Studio: { title, happened, goal, rows, files: [[path, text]] }
 export function taskPrompt({ title, happened, goal, rows, files }, kind) {
+  if (kind === 'question') return `## Task: ${title}\nWhat happened: ${happened}\nWhat I have to do: ${goal}`
   const changes = rows.map((r, i) => `${i + 1}. [${r.done ? 'done' : 'not done'}] ${r.say ?? `${r.move ? 'Move' : r.put ? (r.find ? 'Change' : 'Add') : 'Remove'} ${r.component}`} in ${r.path}`).join('\n')
   return join(kind, [`## Task: ${title}\nWhat happened: ${happened}\nWhat I have to do: ${goal}`, changes ? `## Changes\n${changes}` : '', ['## My files now', ...files.map(([p, t]) => fenced(p, t))].join('\n\n')])
 }
 
 // the task view of the other labs in Studio: { title, brief, results: [{ label, pass }], files, active }
 export function buildTaskPrompt({ title, brief, results, files, active }, kind) {
+  if (kind === 'question') return [`## Task: ${title}\n${brief ?? ''}`, ['## What has to be there', ...results.map((r, i) => `${i + 1}. ${r.label}`)].join('\n')].join('\n\n')
   const parts = results.map((r, i) => `${i + 1}. [${r.pass ? 'done' : 'not done'}] ${r.label}`).join('\n')
   // the file on screen first, then the other Mule files and settings of the project
   const own = Object.keys(files).filter((p) => p.startsWith('src/main/'))
