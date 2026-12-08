@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, lazy, Suspense } from 'react'
 import {
   addRmAlert, appNamed, clearStore, deleteStoreKey, hybridTargets, cpuOf, cronError, dayText, deleteApp, rollbackApp, deployApp, endpointOf, eventsOf, heapOf, HOUR, internalOf, jarsOf, LOG_LEVELS, mark, removeRmAlert, REPLICA_SIZES, replicaName, RM_CONDITIONS,
-  RM_SEVERITIES, runNow, RUNTIME_VERSIONS, scheduleText, searchLogs, setRmAlert, setSchedule, restartApp, stamp, startApp, stopApp, TIME_ZONES, UNIT_NAMES,
+  RM_SEVERITIES, runNow, RUNTIME_VERSIONS, scheduleText, searchLogs, setRmAlert, setSchedule, restartApp, stamp, startApp, storeEntries, stopApp, TIME_ZONES, UNIT_NAMES,
 } from '../../lab/platform.js'
 import { packageOf } from '../../lab/platform-packages.js'
 import { gb, replicaIds, sizeOf } from '../../lab/platform-capacity.js'
@@ -100,7 +100,7 @@ const valueText = (v) => (typeof v === 'string' ? v : JSON.stringify(v))
 function ObjectStore({ app, update }) {
   const [asking, setAsking] = useState(false)
   useEffect(() => update((s) => mark(s, `os:${app.name}`)), [app.name, update])
-  const entries = Object.entries(app.store ?? {})
+  const entries = storeEntries(app)
   return (
     <>
       <div className="pc-bar">

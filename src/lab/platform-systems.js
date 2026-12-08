@@ -952,6 +952,8 @@ export const setTier = (state, account, container, blob, tier) =>
     f.tier = tier
     logTo(y.storage[account], now, who0, 'Set Blob Tier', `${container}/${blob}`, true, `Set Blob Tier ${container}/${blob} to ${tier}`)
   })
+// the expiry as a SAS writes it, from the lab clock (which starts on Monday 2 November 2026)
+const sasTime = (t) => new Date(Date.UTC(2026, 10, 2) + t).toISOString().replace(/\.\d{3}Z$/, 'Z')
 // A SAS is signed with key1 or key2. Azure keeps no list of ad hoc SAS tokens: the lab keeps one so the screen can
 // show them (lab made). The only way to cancel one before it expires is to regenerate the key that signed it.
 // form: { services: 'b'|'f'|'bf', box? (one container or share, a service SAS), perms: 'rl', start?, expires, key: 'key1', ip? }
@@ -964,7 +966,7 @@ export function createSas(state, account, form) {
     if (!acc.keys[key]) return
     const perms = [...SAS_PERMS].filter((p) => (form.perms ?? 'r').includes(p)).join('')
     const sig = hex(`${account}${acc.keys[key]}${next(y)}`, 43)
-    token = `sv=2022-11-02&ss=${form.services ?? 'b'}&srt=${form.box ? 'o' : 'sco'}&sp=${perms}&se=${form.expires}&spr=https&sig=${sig}` // lab made: se is lab clock ms
+    token = `sv=2022-11-02&ss=${form.services ?? 'b'}&srt=${form.box ? 'o' : 'sco'}&sp=${perms}&se=${sasTime(form.expires)}&spr=https&sig=${sig}`
     acc.sas.push({ id: `sas${y.n}`, token, services: form.services ?? 'b', box: form.box ?? null, perms, start: form.start ?? null, expires: form.expires, key, signedWith: acc.keys[key], created: now, ...(form.name && { name: form.name }) })
     logTo(acc, now, who0, 'Generate SAS', form.box ?? '', true, `Generate SAS ${perms} signed with ${key}`)
   })
@@ -1077,8 +1079,8 @@ export function defaultSystems(now = DY + 9 * HR) {
     },
   })
   store.sas = [
-    { id: 'sas-a', name: 'customer-export app', token: `sv=2022-11-02&ss=b&srt=o&sp=rcwl&se=${now + 30 * DY}&spr=https&sig=${hex('brightmartstore-a', 43)}`, services: 'b', box: 'customer-exports', perms: 'rcwl', start: null, expires: now + 30 * DY, key: 'key1', signedWith: store.keys.key1, created: ago(DY) },
-    { id: 'sas-b', name: 'old partner link', token: `sv=2022-11-02&ss=b&srt=o&sp=rl&se=${ago(2 * DY)}&spr=https&sig=${hex('brightmartstore-b', 43)}`, services: 'b', box: 'invoices', perms: 'rl', start: null, expires: ago(2 * DY), key: 'key2', signedWith: store.keys.key2, created: ago(20 * DY) },
+    { id: 'sas-a', name: 'customer-export app', token: `sv=2022-11-02&ss=b&srt=o&sp=rcwl&se=${sasTime(now + 30 * DY)}&spr=https&sig=${hex('brightmartstore-a', 43)}`, services: 'b', box: 'customer-exports', perms: 'rcwl', start: null, expires: now + 30 * DY, key: 'key1', signedWith: store.keys.key1, created: ago(DY) },
+    { id: 'sas-b', name: 'old partner link', token: `sv=2022-11-02&ss=b&srt=o&sp=rl&se=${sasTime(ago(2 * DY))}&spr=https&sig=${hex('brightmartstore-b', 43)}`, services: 'b', box: 'invoices', perms: 'rl', start: null, expires: ago(2 * DY), key: 'key2', signedWith: store.keys.key2, created: ago(20 * DY) },
   ]
   const kv = newVault('brightmart-kv', {
     access: { 'stock-file-poll': ['get', 'list'], 'orders-nightly-load': ['get'], 'Brightmart Platform Admins': ['get', 'list', 'set', 'delete', 'recover', 'backup', 'restore'] },

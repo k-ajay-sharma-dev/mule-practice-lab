@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { assetGroups, importSpec, markStudioTask, saveStudioFiles, setStudio } from '../../lab/platform.js'
 import * as gh from '../../lab/github.js'
+import { beforeLeaving } from './console-save.js'
 import StudioPage from '../../studio/StudioPage.jsx'
 import { autodiscoveryOf, studioFiles } from '../../studio/scaffold.js'
 
@@ -34,7 +35,19 @@ export default function StudioInConsole({ state, update, place, go }) {
     },
     [mirror],
   )
-  useEffect(() => () => clearTimeout(timer.current), [])
+  // an edit still waiting for the timer goes to the lab when Studio closes or the page unloads
+  useEffect(() => {
+    const flush = () => {
+      clearTimeout(timer.current)
+      const files = latest.current
+      if (files) live.current.update((s) => mirror(s, files))
+    }
+    const done = beforeLeaving(flush)
+    return () => {
+      done()
+      flush()
+    }
+  }, [mirror])
 
   const projectAssetId = project?.assetId
   // Studio is a window of its own: it opens maximized, and Restore Down puts it inside the console

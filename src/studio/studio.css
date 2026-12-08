@@ -77,7 +77,7 @@
 .st-task-dock .tk-flow .tk-cols { display: flex; flex-direction: column; overflow: visible; }
 .st-task-dock .tk-flow .tk-side { order: 1; overflow: visible; }
 .st-task-dock .tk-flow .tk-brief { display: block; order: 2; overflow: visible; border: 0; border-top: 1px solid var(--st-border); }
-.st-center { display: grid; grid-template-rows: minmax(0, 1fr) var(--st-bot-h, clamp(220px, 34vh, 360px)); min-width: 0; min-height: 0; }
+.st-center { display: grid; grid-template-rows: minmax(180px, 1fr) minmax(0, var(--st-bot-h, clamp(220px, 34vh, 360px))); min-width: 0; min-height: 0; }
 .st-editor { min-height: 0; min-width: 0; overflow: hidden; }
 .st-bottom { min-height: 0; min-width: 0; overflow: hidden; border-top: 1px solid var(--st-border); }
 .st-placeholder { padding: 8px; color: var(--st-muted); }
@@ -119,12 +119,14 @@
 .st-max .st-center { grid-template-rows: minmax(0, 1fr); }
 
 /* restored inside the Platform Lab there is little width: a thinner explorer, no Outline pane, tighter view tabs */
-.st-root.st-embedded { container-type: inline-size; }
+.st-root.st-embedded { container-type: inline-size; grid-template-columns: minmax(0, 1fr); }
 @container (max-width: 1200px) {
   .st-embedded .st-body { grid-template-columns: var(--st-exp-w, 200px) minmax(0, 1fr) var(--st-pal-w, 260px); }
   .st-embedded .st-body[data-explorer='false'] { grid-template-columns: minmax(0, 1fr) var(--st-pal-w, 260px); }
   .st-embedded .st-body[data-palette='false'] { grid-template-columns: var(--st-exp-w, 200px) minmax(0, 1fr); }
   .st-embedded .st-body[data-explorer='false'][data-palette='false'] { grid-template-columns: minmax(0, 1fr); }
+  .st-embedded .st-body[data-task='true'] { grid-template-columns: var(--st-exp-w, 200px) minmax(0, 1fr) var(--st-task-w, 300px); }
+  .st-embedded .st-body[data-task='true'][data-explorer='false'] { grid-template-columns: minmax(0, 1fr) var(--st-task-w, 300px); }
   .st-embedded .st-out { display: none; }
   .st-embedded .st-views-tabs button { padding: 3px 7px; }
 }

@@ -1,5 +1,6 @@
 // Saving a console state in the browser. Shared by the open console and the guided labs.
 import { useEffect, useRef } from 'react'
+import { flushSync } from 'react-dom'
 import { rebrandText } from '../../lab/rebrand.js'
 
 export const isState = (s) => Number.isFinite(s?.clock) && ['apps', 'apis', 'projects', 'assets', 'studio', 'queues', 'mail', 'events', 'traffic', 'clients', 'monAlerts', 'rmAlerts'].every((k) => Array.isArray(s[k])) && typeof s.seen === 'object' && typeof s.creds === 'object'
@@ -18,6 +19,12 @@ export function write(key, value) {
     // storage blocked or full: the console lasts for this visit
   }
 }
+// changes that are not in the console state yet (an edit in Studio): each gives its own before the page unloads
+const waiting = new Set()
+export function beforeLeaving(take) {
+  waiting.add(take)
+  return () => void waiting.delete(take)
+}
 // a save after each click would write a large text many times, so it waits until the clicks pause
 export function useSaved(key, value) {
   const latest = useRef(value)
@@ -31,6 +38,17 @@ export function useSaved(key, value) {
     const timer = setTimeout(() => write(key, value), 500)
     return () => clearTimeout(timer)
   }, [key, value])
-  useEffect(() => () => void (changed.current && write(key, latest.current)), [key])
+  // leaving or reloading the page does not unmount: take what is still waiting, then write
+  useEffect(() => {
+    const save = () => void (changed.current && write(key, latest.current))
+    const leaving = () => {
+      flushSync(() => waiting.forEach((take) => take()))
+      save()
+    }
+    window.addEventListener('pagehide', leaving)
+    return () => {
+      window.removeEventListener('pagehide', leaving)
+      save()
+    }
+  }, [key])
 }
-

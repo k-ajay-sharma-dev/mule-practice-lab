@@ -833,10 +833,15 @@ export function deployXml(state, name, xmlText) {
 
 // ---------- Object Store ----------
 // app.store is the lab's model of the object store of the application, such as a watermark
+// The store of an incident application also holds what the lab needs to run the incident: Runtime Manager neither shows
+// nor deletes those keys.
+const HIDDEN_STORE_KEYS = ['sim', 'systemFixed', 'stopped']
+const isHiddenKey = (store, key) => Boolean(store?.sim) && HIDDEN_STORE_KEYS.includes(key)
+export const storeEntries = (app) => Object.entries(app.store ?? {}).filter(([key]) => !isHiddenKey(app.store, key))
 export const deleteStoreKey = (state, name, key) =>
   edit(state, (s) => {
     const app = appNamed(s, name)
-    if (!app?.store) return
+    if (!app?.store || isHiddenKey(app.store, key)) return
     delete app.store[key]
     log(s, app, [info(`Object store key '${key}' was deleted in Runtime Manager`, 'com.mulesoft.objectstore')])
   })
@@ -844,7 +849,7 @@ export const clearStore = (state, name) =>
   edit(state, (s) => {
     const app = appNamed(s, name)
     if (!app) return
-    app.store = {}
+    app.store = Object.fromEntries(Object.entries(app.store ?? {}).filter(([key]) => isHiddenKey(app.store, key)))
     log(s, app, [info('Every key of the object store was deleted in Runtime Manager', 'com.mulesoft.objectstore')])
   })
 
