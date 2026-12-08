@@ -3,6 +3,9 @@ import { QUICK, SECOND } from '../../lab/incidents/index.js'
 import { incidentQuick, incidentSecond, registerIncident } from '../../lab/incident.js'
 import { Btn, Note } from './parts.jsx'
 
+// a counter of things is a whole number, though it grows by a part of one each minute
+const shown = (m, v) => (Number.isInteger(m.start) && !/million|thousand|GB|USD/.test(m.label) ? Math.round(v) : Math.round(v * 100) / 100)
+
 // The incident of an application on its Runtime Manager dashboard: the business counters of the night, the actions the
 // on-call person can take without a code change, and the change for the problem that shows after the fix.
 export default function IncidentPanel({ app, update }) {
@@ -23,7 +26,7 @@ export default function IncidentPanel({ app, update }) {
           <div key={m.id}>
             <dt>{m.label}</dt>
             <dd>
-              <b>{Math.round(sim.values[m.id] * 100) / 100}</b>
+              <b>{shown(m, sim.values[m.id])}</b>
             </dd>
           </div>
         ))}

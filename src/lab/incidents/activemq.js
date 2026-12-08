@@ -216,7 +216,7 @@ export const SECOND = {
 
 // a stopped application does not run, so there is no relapse to watch: that step goes
 const noRelapse = (lab) => {
-  const steps = lab.steps.filter((x) => x.title !== 'See whether the quick action holds')
+  const steps = lab.steps.filter((x) => x.id !== 'relapse')
   return { ...lab, steps, answers: Object.fromEntries(steps.flatMap((x, i) => (x.ask ? [[i, x.right]] : []))) }
 }
 

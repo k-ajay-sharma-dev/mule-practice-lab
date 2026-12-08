@@ -421,7 +421,7 @@ function Step({ step, index, answer, onAnswer }) {
         <p>{step.ask}</p>
         {step.options.map((o, i) => (
           <label key={o} className={`pc-check${answer === i ? (i === step.right ? ' right' : ' wrong') : ''}`}>
-            <input type="radio" name={`q${index}`} checked={answer === i} onChange={() => onAnswer(i)} />
+            <input type="radio" name={`q${index}`} aria-label={o} checked={answer === i} onChange={() => onAnswer(i)} />
             <span>{o}</span>
           </label>
         ))}

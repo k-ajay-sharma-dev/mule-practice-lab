@@ -119,7 +119,7 @@ export const SECOND = {
 const minIsr = (s) => s.kafka?.clusters?.[CLUSTER]?.topics?.['tracking.v1']?.config['min.insync.replicas']
 export const OVERRIDES = {
   'kafka-acks-one-loss': (lab) => {
-    const at = lab.steps.findIndex((x) => x.title === 'Prove that it recovered')
+    const at = lab.steps.findIndex((x) => x.id === 'prove')
     const steps = lab.steps.toSpliced(at, 0, {
       title: 'Set min.insync.replicas on the topic',
       how: `Kafka, ${CLUSTER}, Topics, tracking.v1, Settings: edit min.insync.replicas to 2. acks=all only protects the events when two replicas must have them.`,

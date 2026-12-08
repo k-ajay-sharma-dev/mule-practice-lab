@@ -88,6 +88,7 @@ export const SECOND = {
   'sftp-partial-file': {
     ...merge,
     where: 'Studio and Databases',
+    database: indexed,
     how: (f) => `${merge.how(f)} And in ${indexed.how(f)}`,
     seed: (s, f) => {
       merge.seed(s, f)

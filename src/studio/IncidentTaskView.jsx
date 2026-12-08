@@ -1,69 +1,89 @@
 import { useEffect, useState } from 'react'
 import { failureOf, systemOf } from '../failure-lab/systems/index.js'
-import { checkIncident } from '../lab/incident-file.js'
+import { checkIncident, holds, studioChanges, textChanges } from '../lab/incident-file.js'
+import { SECOND } from '../lab/incidents/index.js'
 import { useStudio } from './store.js'
 import { useHost } from './host.js'
 import './tasks/task.css'
 
-// The Studio task of a production incident: what the fixed file must do, hints, and the check of the file. The check
-// runs as the learner types; when it passes the lab is told.
+// The Studio task of a production incident, one small task for each change, each with how to do it and its own tick.
+// The ticks run as the learner types; when the file is fixed the lab is told.
 export default function IncidentTaskView() {
   const host = useHost()
   const { state } = useStudio()
   const task = host.task
   const f = failureOf(systemOf(task.sys), task.incident)
-  const [hints, setHints] = useState(0)
-  const [asked, setAsked] = useState(false)
-  const text = state.project.files[task.path] ?? ''
-  const result = f ? checkIncident(f, text) : null
+  const result = f ? checkIncident(f, state.project.files[task.path] ?? '') : null
   const ok = Boolean(result?.ok)
   useEffect(() => {
     if (ok && !host.taskDone) host.finishTask?.()
   }, [ok, host])
   if (!f) return <div className="tk-root tk-empty">This incident has no task in Studio.</div>
-  const g = f.guide
+  const later = SECOND[f.id]
+  // once the new problem shows, the view holds the second change and no longer the first fix
+  if (task.second && later?.path && later.built) {
+    const built = later.built(state.project.files)
+    const rows = (later.files ?? []).flatMap((x) => textChanges(x.path, x.before, x.after).map((c) => ({ ...c, done: built || (!c.moved && holds(state.project.files[x.path] ?? '', c)) })))
+    return <Tasks title={`New problem: ${f.second.title}`} project={state.project.name} happened={f.second.symptom} goal={f.second.fix.find((o) => o.ok).label} rows={rows} done={built} how={rows.length ? null : later.how(f)} />
+  }
+  const rows = studioChanges(f).map((c) => ({ ...c, done: ok || Boolean(result.notes?.find((n) => n.id === c.id)?.ok) }))
+  return <Tasks title={`Fix: ${f.title}`} project={state.project.name} happened={f.guide.plain.happened} goal={f.guide.plain.goal} rows={rows} done={ok} error={result.error} />
+}
+
+function Tasks({ title, project, happened, goal, rows, done, error, how }) {
+  const next = rows.findIndex((r) => !r.done)
   return (
     <div className="tk-root tk-flow">
       <div className="tk-head">
-        <b className="tk-title">Fix: {f.title}</b>
-        <span className="tk-tag">{state.project.name}</span>
+        <b className="tk-title">{title}</b>
+        <span className="tk-tag">{project}</span>
         <span className="tk-spacer" />
       </div>
       <div className="tk-cols">
         <div className="tk-brief">
           <div className="tk-md">
-            <p><b>What happened.</b> {g.plain.happened}</p>
-            <p><b>What you have to do.</b> {g.plain.goal}</p>
-            <p>Fix <code>{task.path}</code> in the Configuration XML tab (or the text editor for other files). Only some parts of it are wrong: the rest must stay as it is.</p>
+            <p><b>What happened.</b> {happened}</p>
+            <p><b>What you have to do.</b> {goal}</p>
           </div>
         </div>
         <div className="tk-side">
-          {ok && <div className="tk-solved" role="status"><span>The file is fixed. Commit and push, then redeploy in Runtime Manager.</span></div>}
-          <div className="tk-bar">
-            <button type="button" className="tk-btn tk-primary" onClick={() => setAsked(true)}>Check my fix</button>
-            <button type="button" className="tk-btn" disabled={hints >= g.edit.hints.length} onClick={() => setHints(hints + 1)}>
-              Hint ({hints} of {g.edit.hints.length})
-            </button>
-          </div>
-          {hints > 0 && (
-            <div className="tk-hintbox">
-              {g.edit.hints.slice(0, hints).map((h) => (
-                <span key={h}>{h}</span>
-              ))}
-            </div>
-          )}
-          {asked && result.error && <p className="tk-err">{result.error}</p>}
-          {asked && !ok && !result.error && (result.notes ? (
-            <ul className="tk-fails">
-              {result.notes.filter((n) => !n.ok).map((n) => (
-                <li key={n.id}>{n.note}</li>
-              ))}
-            </ul>
-          ) : (
-            <p className="tk-err">The file does not hold the fix yet.</p>
-          ))}
+          {done && <div className="tk-solved" role="status"><span>All changes are in. Project, Team, Commit and Push, then redeploy in Runtime Manager.</span></div>}
+          {!done && error && <p className="tk-err">{error}</p>}
+          {how && <p className="tk-note">{how}</p>}
+          {rows.length > 0 && <div className="tk-bar"><b className="tk-count">{rows.filter((r) => r.done).length} of {rows.length} changes made</b></div>}
+          <ol className="tk-list">
+            {rows.map((r, i) => <Change key={r.id} change={r} number={i + 1} next={i === next} />)}
+          </ol>
         </div>
       </div>
     </div>
+  )
+}
+
+const name = (path) => path.split('/').at(-1)
+
+function Change({ change: c, number, next }) {
+  const [open, setOpen] = useState(null)
+  const shown = open ?? next
+  const where = c.component ? <> at <code>&lt;{c.component}&gt;</code></> : null
+  return (
+    <li data-state={c.done ? 'pass' : 'idle'}>
+      <span className="tk-mark" aria-label={c.done ? 'done' : 'to do'}>{c.done ? '✔' : '○'}</span>
+      <span className="tk-line">
+        <span className="tk-label">{number}. {c.say ?? <>{c.put ? (c.find ? 'Change' : 'Add') : 'Remove'} {c.component ? <code>&lt;{c.component}&gt;</code> : 'the line'} in {name(c.path)}</>}</span>
+        {!c.done && (
+          <div className="tk-how">
+            <button type="button" className="tk-how-btn" aria-expanded={shown} onClick={() => setOpen(!shown)}>{shown ? '▾' : '▸'} How to do it</button>
+            {shown && (
+              <div className="tk-how-part">
+                <div>Open <code>{c.path}</code> (Configuration XML tab){where}.</div>
+                {c.find ? <><div>Find:</div><pre>{c.find}</pre></> : <div>{c.after ? <>Add after the line <code>{c.after}</code>:</> : 'Add at the top of the file:'}</div>}
+                {c.put ? <>{c.find && <div>Replace it with:</div>}<pre>{c.put}</pre></> : <div>Delete it.</div>}
+              </div>
+            )}
+          </div>
+        )}
+      </span>
+    </li>
   )
 }

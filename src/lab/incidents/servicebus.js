@@ -29,6 +29,7 @@ export const studio = (files, say) => ({
   where: 'Studio',
   // with a path, "Choose the change" points at the next step and not at a file of the failure page
   path: files[0].path,
+  files,
   how: (f) => `Studio, project ${f.app}, ${files.map((x) => x.path).join(' and ')}: ${say} Then Commit and Push, and in Runtime Manager, ${f.app}, Settings, choose the new jar and Apply Changes.`,
   seed: (s, f) => {
     const project = s.studio.find((p) => p.name === f.app)

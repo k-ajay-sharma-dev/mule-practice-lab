@@ -10,9 +10,9 @@ export const QUICK = {
   'batch-aggregator-block-fails': upload('SFTP', 'orders_failed_notes_cut.csv', '/upload/orders_failed_notes_cut.csv', 'order_no,ship_note\n', 'The rows of the failed groups, with the notes cut to 255, are on your computer.'),
   'batch-whole-file-in-memory': upload('SFTP', 'shipments_part1of8.csv', '/upload/shipments_part1of8.csv', 'id,status\n', 'The carrier tool cut the file into 8 parts. Load the first one.'),
   'batch-started-twice': inDatabase({
-    seed: "CREATE TABLE dbo.INVOICE_LINE (id int PRIMARY KEY, invoice_no varchar(20), load_id varchar(10));\nINSERT INTO dbo.INVOICE_LINE VALUES (1,'INV-1','f91b'),(2,'INV-2','f91b'),(3,'INV-1','a07c'),(4,'INV-2','a07c')",
-    how: "the second instance, a07c, is stopped. Delete its rows from dbo.INVOICE_LINE (column load_id) and keep those of the first instance.",
-    done: (s) => rows(s, "SELECT id FROM dbo.INVOICE_LINE WHERE load_id = 'a07c'").length === 0 && rows(s, "SELECT id FROM dbo.INVOICE_LINE WHERE load_id = 'f91b'").length === 2,
+    seed: "CREATE TABLE dbo.INVOICE_LINE (id int PRIMARY KEY, invoice_no varchar(20), load_id varchar(10));\nINSERT INTO dbo.INVOICE_LINE VALUES (1,'INV-1','6f1e'),(2,'INV-2','6f1e'),(3,'INV-1','a07c'),(4,'INV-2','a07c')",
+    how: "the second instance, a07c, is stopped. Delete its rows from dbo.INVOICE_LINE (column load_id) and keep those of the first instance, 6f1e.",
+    done: (s) => rows(s, "SELECT id FROM dbo.INVOICE_LINE WHERE load_id = 'a07c'").length === 0 && rows(s, "SELECT id FROM dbo.INVOICE_LINE WHERE load_id = '6f1e'").length === 2,
     script: "DELETE FROM dbo.INVOICE_LINE WHERE load_id = 'a07c'",
   }),
   'batch-same-key-out-of-order': inDatabase({

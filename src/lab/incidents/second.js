@@ -33,6 +33,7 @@ export function inStudio({ name, before, after, need, say }) {
     where: 'Studio',
     path,
     fixed: file(after),
+    files: [{ path, before: file(before), after: file(after) }],
     how: (f) => `Studio, project ${f.app}, file ${path}: ${say} Then Commit and Push, and in Runtime Manager, ${f.app}, Settings, choose the new jar and Apply Changes.`,
     seed(s, f) {
       const p = s.studio.find((x) => x.name === f.app)

@@ -165,7 +165,7 @@ export const FIX = {
 const migration = (extra) => (lab) => ({
   ...lab,
   jira: { ...lab.jira, acceptance: ['The data flows again', 'The migration has run on the database and the logs show that it works', lab.jira.acceptance[2]] },
-  steps: lab.steps.map((x) => (x.title === 'Fix the cause in Databases' ? { ...x, how: `${x.how} ${extra} Then move the lab clock 1 minute: the step ticks when the application has run again.` } : x)),
+  steps: lab.steps.map((x) => (x.id === 'fix' ? { ...x, how: `${x.how} ${extra}` } : x)),
 })
 
 // where the database error alert is made

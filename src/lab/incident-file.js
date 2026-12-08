@@ -1,10 +1,8 @@
 // The file of a production incident in the Studio project, and the check of it. A Mule fragment is written into a Mule
 // file and judged by studio/failure.js. A template that is not Mule XML (a queue in JSON, Bicep, SQL, YAML, DataWeave)
 // is written as it is into a file of its kind, and its boxes are read back the same way.
-import { checkEdit } from '../failure-lab/engine.js'
-import { checkFailure, failureFile, render, startValues } from '../studio/failure.js'
+import { checkBoxes, checkFailure, failureFile, onlyComments, render, startValues } from '../studio/failure.js'
 
-const SLOT = /\[\[(\w+)\|(.*?)\]\]/g
 const FOLDERS = { json: 'src/main/resources', yaml: 'src/main/resources', sql: 'src/main/resources/db', bicep: 'infra', dataweave: 'src/main/resources/dwl' }
 const EXT = { json: 'json', yaml: 'yaml', sql: 'sql', bicep: 'bicep', dataweave: 'dwl' }
 
@@ -26,24 +24,72 @@ export const incidentPath = (f) => (isMule(f) ? `src/main/mule/${f.app}.xml` : `
 export const incidentText = (f, values = {}) => (isMule(f) ? failureFile(f, values) : `${render(f.guide.edit.template, values)}\n`)
 export const fixedText = (f) => incidentText(f, f.guide.edit.pass)
 
-const collapse = (t) => String(t).replace(/\s+/g, ' ').trim()
-const literal = (t) => t.trim().split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*')
-
 // -> { ok, notes: [{ id, ok, note }] | null, error? }, the shape of checkFailure
 export function checkIncident(f, text) {
-  if (isMule(f)) return checkFailure(f, text ?? '')
-  if (collapse(text ?? '') === collapse(fixedText(f))) return { ok: true, notes: null }
-  const { template } = f.guide.edit
-  const ids = []
-  let source = '^\\s*'
-  let last = 0
-  for (const m of template.matchAll(SLOT)) {
-    source += `${literal(template.slice(last, m.index))}\\s*([\\s\\S]*?)\\s*`
-    ids.push(m[1])
-    last = m.index + m[0].length
+  return isMule(f) ? checkFailure(f, text ?? '') : checkBoxes(f, text ?? '', fixedText(f))
+}
+
+// ---------- the changes, one by one, as the Anypoint Task view lists them ----------
+
+const SLOT = /\[\[(\w+)\|(.*?)\]\]/g
+const lines = (v) => String(v ?? '').trim().replace(/>[ \t]+</g, '>\n<')
+const onlyComment = (v) => /\S/.test(v ?? '') && !String(v).replace(/<!--[\s\S]*?-->/g, '').trim()
+const tags = (t) => [...String(t).matchAll(/<([A-Za-z][\w:.-]*)/g)].map((m) => m[1])
+
+// -> [{ id, say, path, component, find, put, after }]: one for each part of the file that the fix changes
+export function studioChanges(f) {
+  const { template, pass, fields } = f.guide.edit
+  return [...template.matchAll(SLOT)].flatMap((m) => {
+    const [slot, id, start] = m
+    const put = pass[id] ?? start
+    if (!fields[id] || onlyComment(put) || onlyComments(f, id) || put.trim() === start.trim() || (start.trim() && fields[id].accept(start.trim()))) return []
+    const before = render(template.slice(0, m.index), startValues(f))
+    const after = before.split('\n').map((x) => x.trim()).filter(Boolean).at(-1) ?? ''
+    const component = tags(start)[0] ?? tags(put)[0] ?? tags(before).at(-1) ?? ''
+    // the rest of a line that starts before the part
+    const inside = !template.slice(0, m.index).endsWith('\n') && m.index > 0
+    return [{ id: id ?? slot, say: fields[id].note.replace(/\b(Clear|Empty) this box\b/g, 'Delete it').replace(/\bbox\b/g, 'part'), path: incidentPath(f), component, find: lines(start), put: lines(put), after, inside }]
+  })
+}
+
+// the same for a change between two texts of a file, hunk by hunk
+export function textChanges(path, before, after) {
+  const a = String(before).replace(/\r/g, '').split('\n')
+  const b = String(after).replace(/\r/g, '').split('\n')
+  const same = (i, j) => a[i].trim() === b[j].trim()
+  const len = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0))
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) len[i][j] = same(i, j) ? len[i + 1][j + 1] + 1 : Math.max(len[i + 1][j], len[i][j + 1])
+  const out = []
+  let hunk = null
+  let i = 0
+  let j = 0
+  const close = () => {
+    if (!hunk) return
+    const find = hunk.find.join('\n').trim()
+    const put = hunk.put.join('\n').trim()
+    if (find || put) out.push({ id: `${path}:${out.length}`, path, component: tags(put)[0] ?? tags(find)[0] ?? '', find, put, after: hunk.after })
+    hunk = null
   }
-  const found = new RegExp(`${source}${literal(template.slice(last))}\\s*$`).exec(text ?? '')
-  if (!found) return { ok: false, notes: null, error: 'The file no longer holds the part that has to be fixed. Keep its structure and change only what is wrong.' }
-  const notes = checkEdit(f, Object.fromEntries(ids.map((id, i) => [id, (found[i + 1] ?? '').trim()])))
-  return { ok: notes.every((n) => n.ok), notes }
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && same(i, j)) {
+      close()
+      i++
+      j++
+      continue
+    }
+    hunk ??= { find: [], put: [], after: a.slice(0, i).map((x) => x.trim()).filter(Boolean).at(-1) ?? '' }
+    if (j >= b.length || (i < a.length && len[i + 1][j] >= len[i][j + 1])) hunk.find.push(a[i++])
+    else hunk.put.push(b[j++])
+  }
+  close()
+  // a hunk that only moves lines cannot be told apart on its own: it ticks with the whole change
+  return out.map((c) => ({ ...c, want: c.put ? count(after, c.put) : 0, kept: c.find ? count(after, c.find) : 0 })).map((c) => ({ ...c, moved: holds(before, c) }))
+}
+
+const said = (t) => (String(t).match(/\w+|[^\w\s]/g) ?? []).join(' ')
+const count = (text, part) => ` ${said(text)} `.split(` ${said(part)} `).length - 1
+// is this hunk in the file? As often as in the changed file, and the old text no more often than there.
+export function holds(text, { find, put, want, kept }) {
+  if (put && count(text, put) < want) return false
+  return !find || count(text, find) <= kept
 }

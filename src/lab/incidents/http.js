@@ -5,7 +5,7 @@ import { inStudio } from './second.js'
 
 // a step in a console before the code fix: what the runbook asks of the other system, next to the code
 export function extraStep(lab, f, { title, how, seed, done, solve }) {
-  const at = lab.steps.findIndex((x) => x.title === 'Fix the project in Studio')
+  const at = lab.steps.findIndex((x) => x.id === 'studio')
   const steps = [...lab.steps.slice(0, at), { title, how, done: (s) => done(s, f) }, ...lab.steps.slice(at)]
   return {
     ...lab,
