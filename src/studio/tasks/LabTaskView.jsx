@@ -4,6 +4,8 @@ import { useHost } from '../host.js'
 import { checkFix, checkLabTask, projectCounts, requirementsOf } from '../lab-task.js'
 import { helpFor } from './task-help.js'
 import './task.css'
+import CopyForAi from '../../components/CopyForAi.jsx'
+import { buildTaskPrompt, LAB_KINDS } from '../../study/lab-prompt.js'
 
 // The Studio task of a Platform Lab: build the flow of the integration in the project. The components of the team's XML
 // are the requirements; each is ticked when the project has it. When all are ticked the host (the lab) is told.
@@ -35,12 +37,15 @@ export default function LabTaskView() {
   if (!task) return <div className="tk-root tk-empty">This lab has no task in Studio.</div>
   const done = all || host?.taskDone
   const next = results.findIndex((r) => !r.pass)
+  const title = task.build ? 'Build the project' : fix ? 'Find the cause and fix the flow' : 'Build the integration flow'
+  const copy = (kind) => buildTaskPrompt({ title, brief: task.brief, results: results.map((r) => ({ ...r, pass: done || r.pass })), files, active: state.active }, kind)
   return (
     <div className="tk-root">
       <div className="tk-head">
-        <b className="tk-title">{task.build ? 'Build the project' : fix ? 'Find the cause and fix the flow' : 'Build the integration flow'}</b>
+        <b className="tk-title">{title}</b>
         <span className="tk-tag">{state.project.name}</span>
         <span className="tk-spacer" />
+        <CopyForAi className="tk-how-btn" about="Copies the task, what is ticked so far and your files." source={{ kinds: LAB_KINDS, build: copy }} />
       </div>
       <div className="tk-cols">
         <div className="tk-brief">

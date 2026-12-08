@@ -50,3 +50,12 @@ export function taskPrompt({ title, happened, goal, rows, files }, kind) {
   const changes = rows.map((r, i) => `${i + 1}. [${r.done ? 'done' : 'not done'}] ${r.say ?? `${r.move ? 'Move' : r.put ? (r.find ? 'Change' : 'Add') : 'Remove'} ${r.component}`} in ${r.path}`).join('\n')
   return join(kind, [`## Task: ${title}\nWhat happened: ${happened}\nWhat I have to do: ${goal}`, changes ? `## Changes\n${changes}` : '', ['## My files now', ...files.map(([p, t]) => fenced(p, t))].join('\n\n')])
 }
+
+// the task view of the other labs in Studio: { title, brief, results: [{ label, pass }], files, active }
+export function buildTaskPrompt({ title, brief, results, files, active }, kind) {
+  const parts = results.map((r, i) => `${i + 1}. [${r.pass ? 'done' : 'not done'}] ${r.label}`).join('\n')
+  // the file on screen first, then the other Mule files and settings of the project
+  const own = Object.keys(files).filter((p) => p.startsWith('src/main/'))
+  const paths = [...new Set([active, ...own])].filter((p) => files[p] !== undefined).slice(0, 5)
+  return join(kind, [`## Task: ${title}\n${brief ?? ''}`, `## What has to be there\n${parts}`, ['## My files now', ...paths.map((p) => fenced(p, files[p]))].join('\n\n')])
+}

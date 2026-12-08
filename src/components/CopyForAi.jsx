@@ -30,11 +30,17 @@ async function copyText(text) {
 
 const WIDTH = 280
 
-// Under the button and inside the window. The menu is drawn on the page itself, so no panel can cut it off.
+// Beside the button and inside the window: under it, or above it when there is more room there. The menu is drawn on
+// the page itself, so no panel can cut it off.
+const HEIGHT = 380
 function placeUnder(button) {
   const r = button.getBoundingClientRect()
   const left = Math.max(8, Math.min(r.right - WIDTH, document.documentElement.clientWidth - WIDTH - 8))
-  return { top: r.bottom + 6, left, width: WIDTH, maxHeight: Math.max(160, window.innerHeight - r.bottom - 14) }
+  const below = window.innerHeight - r.bottom - 14
+  const above = r.top - 14
+  const up = below < HEIGHT && above > below
+  const side = up ? { top: 'auto', bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }
+  return { ...side, left, width: WIDTH, maxHeight: Math.max(160, up ? above : below), overflowY: 'auto' }
 }
 
 const load = (id) => Promise.all([import('../study/ai-prompt.js'), loadProblem(id)])
