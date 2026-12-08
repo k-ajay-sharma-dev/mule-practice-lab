@@ -1,4 +1,4 @@
-import { COMPONENTS } from './catalog.js'
+import { COMPONENTS, STREAM_BUFFERS } from './catalog.js'
 import { dedent, extraOf, headerRows, rawOf, typedAttributes } from './keep.js'
 import { createFlow, createNode, createRoute, newId } from './model.js'
 import { configOf, elementWith, nodeXml, VALIDATION_DOC_NAME } from './xml.js'
@@ -158,7 +158,13 @@ function configure(element, entry, ctx) {
   // a streaming strategy is a child element named after the strategy
   if (fields.has('streamingStrategy')) {
     const strategy = element.children.find((c) => fields.get('streamingStrategy').options.includes(c.name))
-    if (strategy) config.streamingStrategy = strategy.name
+    if (strategy) {
+      config.streamingStrategy = strategy.name
+      config.streamingWritten = true
+      const place = element.children.indexOf(strategy)
+      if (place) config.streamingAfter = element.children.slice(0, place).map((c) => c.name)
+      for (const key of STREAM_BUFFERS[strategy.name] ?? []) config[key] = strategy.attrs[key] ?? ''
+    }
   }
   if (fields.has('timeBetweenSizeCheck') && element.attrs.timeBetweenSizeCheckUnit) config.timeBetweenSizeCheckUnit = element.attrs.timeBetweenSizeCheckUnit
   if (entry.type === 'email-send') config.toAddresses = child(element, 'email:to-addresses')?.text || config.toAddresses

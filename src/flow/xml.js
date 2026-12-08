@@ -1,7 +1,8 @@
 // Generates simplified Mule 4 configuration XML from a design, to show what the canvas
 // corresponds to. Global configurations (connector configs) are omitted.
-import { COMPONENTS } from './catalog.js'
+import { COMPONENTS, STREAM_BUFFERS } from './catalog.js'
 import { headersScript, indent, withExtra } from './keep.js'
+import { parseXml } from './xml-parse.js'
 
 const esc = (s) =>
   String(s ?? '')
@@ -180,8 +181,6 @@ const replayAttrs = (c) => ({
 // documented only by the display name Function Name, so confirm that attribute in Studio.
 const sapGateway = (c) => ({ 'config-ref': 'SAP_Config', gatewayHost: c.gatewayHost, gatewayService: c.gatewayService, programID: c.programID })
 
-// A streaming strategy other than the default is written as the first child element, as Studio does:
-// <http:request ...><repeatable-in-memory-stream/></http:request>
 // the Display Name of the Properties view is the doc:name of the element, as in Studio
 function named(xml, n) {
   const name = String(n.config?.displayName ?? '').trim()
@@ -209,13 +208,22 @@ export function nodeXml(n, d) {
 }
 
 // the element the canvas writes from the settings of a component
+// A streaming strategy is written as the first child element, as Studio does:
+// <http:request ...><repeatable-in-memory-stream maxBufferSize="64"/></http:request>
+// The default one is left out unless it was chosen (or was in the file) or has a buffer size.
 export function elementWith(n, d) {
   const xml = referring(named(elementXml(n, d), n), n)
   const strategy = n.config?.streamingStrategy
   const field = COMPONENTS[n.type]?.fields?.find((f) => f.key === 'streamingStrategy')
-  if (!field || !strategy || strategy === field.default) return xml
+  if (!field || !strategy) return xml
+  const buffers = Object.fromEntries((STREAM_BUFFERS[strategy] ?? []).map((key) => [key, n.config[key]]))
+  if (strategy === field.default && !n.config.streamingWritten && !Object.values(buffers).some(Boolean)) return xml
   const [first, ...rest] = xml.split('\n')
-  const child = el(d + 1, strategy)
+  const child = el(d + 1, strategy, buffers)
+  // it keeps the place it had in the file among the other child elements
+  const before = n.config.streamingAfter
+  const sibling = before && parseXml(xml)[0].children.filter((c) => before.includes(c.name)).at(-1)
+  if (sibling) return `${xml.slice(0, sibling.end)}\n${child}${xml.slice(sibling.end)}`
   if (!first.endsWith('/>')) return [first, child, ...rest].join('\n')
   const name = first.match(/<([\w:.-]+)/)[1]
   return [`${first.slice(0, -2)}>`, child, `${pad(d)}</${name}>`, ...rest].join('\n')

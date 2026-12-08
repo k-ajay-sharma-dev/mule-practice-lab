@@ -1317,7 +1317,8 @@ export const COMPONENTS = {
 
 // Streaming strategies. A Mule 4 connector operation that returns a stream of bytes takes a byte strategy; one that
 // returns pages of records (a Database Select, a Salesforce query) takes an object strategy. The first one of each
-// list is the default in Mule runtime Enterprise Edition, and the exported XML leaves it out.
+// list is the default in Mule runtime Enterprise Edition. The XML leaves it out until it is chosen, gets a buffer size or
+// was written in the file already.
 export const BYTE_STRATEGIES = ['repeatable-file-store-stream', 'repeatable-in-memory-stream', 'non-repeatable-stream']
 export const OBJECT_STRATEGIES = ['repeatable-file-store-iterable', 'repeatable-in-memory-iterable', 'non-repeatable-iterable']
 const STREAMING = [
@@ -1332,8 +1333,26 @@ const STREAMING = [
     'File store keeps the first records in memory and the rest in a temporary file, so the result can be read again. In memory keeps every record in memory. Non-repeatable reads the records once, page by page: the lowest memory for a large result read by one For Each or Batch Job.',
   ],
 ]
-for (const [options, types, text] of STREAMING)
-  for (const type of types) COMPONENTS[type].fields.push(help(select('streamingStrategy', 'Streaming strategy', options), text))
+// the attributes of each strategy element, shown under Streaming strategy as in Studio
+export const STREAM_BUFFERS = {
+  'repeatable-file-store-stream': ['inMemorySize', 'bufferUnit'],
+  'repeatable-in-memory-stream': ['initialBufferSize', 'bufferSizeIncrement', 'maxBufferSize', 'bufferUnit'],
+  'repeatable-file-store-iterable': ['inMemoryObjects'],
+  'repeatable-in-memory-iterable': ['initialBufferSize', 'bufferSizeIncrement', 'maxBufferSize'],
+}
+const BUFFER_FIELDS = [
+  text('inMemorySize', 'In memory size'),
+  text('inMemoryObjects', 'In memory objects'),
+  text('initialBufferSize', 'Initial buffer size'),
+  text('bufferSizeIncrement', 'Buffer size increment'),
+  text('maxBufferSize', 'Max buffer size'),
+  { ...select('bufferUnit', 'Buffer unit', ['', 'BYTE', 'KB', 'MB', 'GB']), blank: '(default: KB)' },
+]
+for (const [options, types, text] of STREAMING) {
+  const used = new Set(options.flatMap((o) => STREAM_BUFFERS[o] ?? []))
+  const buffers = BUFFER_FIELDS.filter((f) => used.has(f.key)).map((f) => ({ ...f, advanced: true, required: false, show: (c) => STREAM_BUFFERS[c.streamingStrategy || options[0]]?.includes(f.key) ?? false }))
+  for (const type of types) COMPONENTS[type].fields.push({ ...help(select('streamingStrategy', 'Streaming strategy', options), text), advanced: true }, ...buffers)
+}
 
 export function defaultsFor(fields = []) {
   return Object.fromEntries(fields.map((f) => [f.key, f.default ?? '']))

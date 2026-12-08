@@ -93,7 +93,7 @@ function Field({ field, value, onChange }) {
       <span className="st-pp-sel">
         <select id={id} value={v} onChange={(e) => onChange(e.target.value)}>
           {field.options.map((o) => (
-            <option key={o} value={o}>{o}</option>
+            <option key={o} value={o}>{o || field.blank}</option>
           ))}
         </select>
         <span className="st-chev" aria-hidden="true">
@@ -459,7 +459,7 @@ function Editor({ item, def, isFlow, onPatch }) {
   const [io, setIo] = useState(() => window.innerWidth >= 1400)
   const [doc, setDoc] = useState('')
   const cfg = isFlow ? item : item.config ?? {}
-  const fields = def?.fields ?? []
+  const fields = (def?.fields ?? []).filter((f) => !f.show || f.show(cfg))
   const split = fields.length > 8 || fields.some((f) => f.advanced)
   const general = split ? fields.filter((f, i) => (f.advanced === undefined ? i < 8 : !f.advanced)) : fields
   const advanced = split ? fields.filter((f) => !general.includes(f)) : []
@@ -519,7 +519,7 @@ function Editor({ item, def, isFlow, onPatch }) {
           </>
         )}
         {isListener && LISTENER_PAGES.includes(current) && <ListenerPage page={current} cfg={cfg} onPatch={onPatch} />}
-        {!isListener && current === 'Advanced' && <div className="st-pp-box">{renderFields(advanced)}</div>}
+        {current === 'Advanced' && advanced.length > 0 && <div className="st-pp-box">{renderFields(advanced)}</div>}
         {current === 'Error Mapping' && <ErrorMapping />}
         {current === 'Metadata' && <div className="st-pp-text">Metadata is not resolved in this replica</div>}
         {current === 'Notes' && (

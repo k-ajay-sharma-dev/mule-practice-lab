@@ -190,7 +190,7 @@ function Setting({ field: f, value, plain, list, onChange }) {
       <span className="ap-label">{f.label}</span>
       <select className="input" value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
         {f.options.map((o) => (
-          <option key={o}>{o}</option>
+          <option key={o} value={o}>{o || f.blank}</option>
         ))}
       </select>
       {help}
@@ -343,7 +343,7 @@ export default function Properties({ selectedId, onDeselect }) {
         {what.fields.length === 0 && <p className="ap-help">{routeFields.length ? '' : 'No settings for this element.'}</p>}
         {what.fields.length > 0 && (
           <div className="ap-fields">
-            {what.fields.map((f) => (
+            {what.fields.filter((f) => !f.show || f.show(what.values)).map((f) => (
               <Setting
                 key={f.key}
                 field={f}

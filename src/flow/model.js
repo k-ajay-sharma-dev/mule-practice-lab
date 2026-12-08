@@ -211,7 +211,8 @@ export function updateConfig(design, id, patch) {
   const found = findItem(next, id)
   if (!found) return design
   if (found.ctx.isFlow) Object.assign(found.item, patch)
-  else found.item.config = { ...found.item.config, ...patch }
+  // a streaming strategy that was chosen is written in the XML, even when it is the default
+  else found.item.config = { ...found.item.config, ...patch, ...('streamingStrategy' in patch && { streamingWritten: true }) }
   return next
 }
 
