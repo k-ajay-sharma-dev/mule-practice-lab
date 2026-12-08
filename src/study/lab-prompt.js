@@ -68,6 +68,38 @@ export function workDone(before, after, path = '', out = []) {
 const appErrors = (state) =>
   (state.apps ?? []).flatMap((a) => (a.logs ?? []).filter((l) => l.level === 'ERROR' || l.level === 'WARN').slice(-4).map((l) => `${a.name}: ${show(l)}`)).slice(-16)
 
+// the screen open now, with what is typed in it and not saved yet
+const tidy = (t) => String(t ?? '').replace(/\s+/g, ' ').trim()
+function openScreen() {
+  const page = typeof document === 'undefined' ? null : document.querySelector('.pc-shell .pc-page')
+  if (!page) return ''
+  const seen = (el) => el.getClientRects().length > 0 && !el.closest('nav')
+  const title = tidy(document.querySelector('.pc-shell .pc-top .pc-grow')?.textContent)
+  const headings = [...page.querySelectorAll('h1, h2, h3')].filter(seen).map((h) => tidy(h.textContent)).slice(0, 6)
+  const tabs = [...page.querySelectorAll('[role=tab][aria-selected=true], button[aria-pressed=true], .on[type=button]')].filter(seen).map((t) => tidy(t.textContent)).slice(0, 4)
+  const alerts = [...page.querySelectorAll('[role=alert], [role=status], .pc-bad, .pc-error')].filter(seen).map((a) => tidy(a.textContent).slice(0, 300)).filter(Boolean).slice(0, 6)
+  // fields on one line of a table (a property and its value) are written together, so a secret can be told by its name
+  const rows = new Map()
+  for (const el of page.querySelectorAll('input, select, textarea')) {
+    if (!seen(el) || el.type === 'search' || el.type === 'file') continue
+    const label = tidy(el.labels?.[0]?.firstChild?.textContent || el.getAttribute('aria-label') || el.placeholder)
+    let value = el.tagName === 'SELECT' ? tidy(el.selectedOptions[0]?.textContent) : el.value
+    if (el.type === 'checkbox' || el.type === 'radio') value = el.checked ? 'ticked' : 'not ticked'
+    const row = el.closest('tr') ?? el.parentElement
+    rows.set(row, [...(rows.get(row) ?? []), { label, value, password: el.type === 'password' }])
+  }
+  const fields = [...rows.values()].slice(0, 60).map((list) => {
+    const secret = list.some((x) => x.password || SECRET.test(x.label) || SECRET.test(x.value))
+    return '- ' + list.map((x, i) => {
+      // in a row of several fields the first is the name, which is kept
+      const hide = secret && x.value && (list.length === 1 || i > 0)
+      return `${x.label || 'field'}: ${hide ? '(set)' : x.value.slice(0, 600) || '(empty)'}`
+    }).join(' | ')
+  })
+  const parts = [`## The screen I have open now: ${title}`, headings.join(' / '), tabs.length ? `Selected: ${tabs.join(', ')}` : '', fields.length ? `Typed in the form, maybe not saved yet:\n${fields.join('\n')}` : '', alerts.length ? `Messages on the screen:\n${alerts.join('\n')}` : '']
+  return parts.filter(Boolean).join('\n')
+}
+
 // the step panel: { lab, done: [bool], answers, state }
 export function labPrompt({ lab, done, answers, state }, kind) {
   const current = done.indexOf(false)
@@ -82,7 +114,7 @@ export function labPrompt({ lab, done, answers, state }, kind) {
   const errors = appErrors(state)
   const consoles = `## What I did in the consoles (compared with the start of the lab)\n${work.length ? work.map((w) => `- ${w}`).join('\n') : 'Nothing is saved yet.'}`
   const logs = errors.length ? `## Latest warnings and errors of the apps\n${errors.join('\n')}` : ''
-  return join(kind, [`## Lab: ${lab.title}\n${lab.scenario}`, `## Steps\n${steps}`, now, consoles, logs, files.length ? ['## Files I changed', ...files.map(([p, t]) => fenced(p, t))].join('\n\n') : ''])
+  return join(kind, [`## Lab: ${lab.title}\n${lab.scenario}`, `## Steps\n${steps}`, now, openScreen(), consoles, logs, files.length ? ['## Files I changed', ...files.map(([p, t]) => fenced(p, t))].join('\n\n') : ''])
 }
 
 // the Anypoint Task view in Studio: { title, happened, goal, rows, files: [[path, text]] }
