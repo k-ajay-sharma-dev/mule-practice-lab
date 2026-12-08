@@ -104,16 +104,23 @@ function Change({ change: c, number, next }) {
     <li data-state={c.done ? 'pass' : 'idle'}>
       <span className="tk-mark" aria-label={c.done ? 'done' : 'to do'}>{c.done ? '✔' : '○'}</span>
       <span className="tk-line">
-        <span className="tk-label">{number}. {c.say ?? <>{c.put ? (c.find ? 'Change' : 'Add') : 'Remove'} {c.component ? (c.all?.length ? c.all : [c.component]).map((t, i) => <span key={t}>{i > 0 && ', '}<code>&lt;{t}&gt;</code></span>) : 'the line'} in {name(c.path)}</>}</span>
+        <span className="tk-label">{number}. {c.say ?? <>{c.move ? 'Move' : c.put ? (c.find ? 'Change' : 'Add') : 'Remove'}{c.component ? (c.all?.length ? c.all : [c.component]).map((t, i) => <span key={t}>{i > 0 && ', '}<code>&lt;{t}&gt;</code></span>) : 'the line'} in {name(c.path)}</>}</span>
         {!c.done && (
           <div className="tk-how">
             <button type="button" className="tk-how-btn" aria-expanded={shown} onClick={() => setOpen(!shown)}>{shown ? '▾' : '▸'} How to do it</button>
             {shown && (
               <div className="tk-how-part">
                 {c.inStudio && <InStudio how={c.inStudio} path={c.path} />}
+                {c.move && <div>Move it, do not delete it. Already deleted it? Undo (Ctrl+Z), or add a new one in the new place with the values below.</div>}
                 <div>{c.inStudio ? 'Or in the XML: open' : 'Open'} <code>{c.path}</code> (Configuration XML tab){where}.</div>
-                {c.find ? <><div>Find:</div><pre>{c.find}</pre></> : <div>{c.after ? <>Add after the line <code>{c.after}</code>:</> : 'Add at the top of the file:'}</div>}
-                {c.put ? <>{c.find && <div>Replace it with:</div>}<pre>{c.put}</pre></> : <div>Delete it.</div>}
+                {c.move ? (
+                  <><div>Cut this and paste it after the line <code>{c.after}</code>:</div><pre>{c.put}</pre></>
+                ) : (
+                  <>
+                    {c.find ? <><div>Find:</div><pre>{c.find}</pre></> : <div>{c.after ? <>Add after the line <code>{c.after}</code>:</> : 'Add at the top of the file:'}</div>}
+                    {c.put ? <>{c.find && <div>Replace it with:</div>}<pre>{c.put}</pre></> : <div>Delete it.</div>}
+                  </>
+                )}
               </div>
             )}
           </div>

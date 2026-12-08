@@ -160,8 +160,15 @@ export function textChanges(path, before, after) {
     }
   }
   close()
+  // lines taken out in one place and put in another are one change, a move: neither half can be ticked on its own
+  const gone = (c) => !c.find && out.find((x) => !x.put && said(x.find) === said(c.put))
+  const joined = out.flatMap((c) => {
+    if (!c.put && out.some((x) => gone(x) === c)) return []
+    const from = gone(c)
+    return from ? [{ ...c, find: from.find, move: true }] : [c]
+  })
   // a hunk that only moves lines cannot be told apart on its own: it ticks with the whole change
-  return out.map((c) => ({ ...c, want: c.put ? count(after, c.put) : 0, kept: c.find ? count(after, c.find) : 0 })).map((c) => ({ ...c, moved: holds(before, c) }))
+  return joined.map((c) => ({ ...c, want: c.put ? count(after, c.put) : 0, kept: c.find ? count(after, c.find) : 0 })).map((c) => ({ ...c, moved: c.move || holds(before, c) }))
 }
 
 const said = (t) => (String(t).match(/\w+|[^\w\s]/g) ?? []).join(' ')
