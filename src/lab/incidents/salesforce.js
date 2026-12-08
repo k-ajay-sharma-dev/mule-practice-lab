@@ -273,7 +273,7 @@ export const OVERRIDES = {
   'salesforce-jwt-invalid-grant': (lab, { f }) =>
     extraStep(lab, f, {
       title: 'Create the integration user in Salesforce',
-      how: `Salesforce, Setup, Users, New User: username ${SERVICE}, profile Minimum Access - API Only Integrations. Then give that user the permission set Mule Cases Sync (Add Assignment). The connected app already pre-authorizes it.`,
+      how: `Salesforce, Setup, Users, New User: username ${SERVICE}, profile Minimum Access - API Only Integrations, any last name and any password of at least 8 characters (the form asks for one; the app logs in with its certificate, not with this password). Save. Then give that user the permission set Mule Cases Sync (Add Assignment). The connected app already pre-authorizes it.`,
       done: (s) => Boolean(userOf(org(s), SERVICE)?.permsets.includes(PERMSET)),
       solve: (s) => assignPermset(createUser(s, ORG, { username: SERVICE, name: 'Mule Cases', profile: 'Minimum Access - API Only Integrations', password: 'lab-svc-cases' }).state, ORG, SERVICE, PERMSET),
     }),

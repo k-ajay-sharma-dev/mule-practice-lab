@@ -1,6 +1,6 @@
 // Production incidents of the email failures: what is done in the consoles. The contract is in ./index.js.
 import { startApp, stopApp, finishDeploys } from '../platform.js'
-import { mailMsg, newAccount, newMailServer, webAddFolder, webFlag, webMove, webSend } from '../platform-mailserver.js'
+import { mailMsg, newAccount, newMailServer, samplePdf, webAddFolder, webFlag, webMove, webSend } from '../platform-mailserver.js'
 import { app, restart, running, stop } from './kit.js'
 import { extraStep } from './http.js'
 import { inStudio } from './second.js'
@@ -44,11 +44,11 @@ const archiveClaims = {
 
 const unreadInvoices = {
   where: WHERE,
-  how: () => `Mail server, mailbox ${INVOICES}, folder INVOICES: for each of the three mails that the flow marked as read but never saved, open it and use Mark, As unread. The listener reads them again.`,
+  how: () => `Mail server, mailbox ${INVOICES}, folder INVOICES: three of the mails that the flow marked as read but never saved stand for the whole backlog here. Open each one and use Mark, As unread. The listener reads them again.`,
   seed: (s) =>
     seedMailbox(s, INVOICES, 'Supplier invoices', {
       INBOX: [],
-      INVOICES: [88121, 88122, 88123].map((n, i) => ({ from: 'billing@supplier.example.com', subject: `Invoice ${n}`, date: s.clock - (4 - i) * 3600000, flags: ['\\Seen'], text: 'The invoice is attached as invoice.pdf.' })),
+      INVOICES: [88121, 88122, 88123].map((n, i) => ({ from: 'billing@supplier.example.com', subject: `Invoice ${n}`, date: s.clock - (4 - i) * 3600000, flags: ['\\Seen'], text: 'The invoice is attached as invoice.pdf.', attachments: [samplePdf('invoice.pdf', 48213)] })),
     }),
   done: (s) => box(s, INVOICES, 'INVOICES').length === 3 && box(s, INVOICES, 'INVOICES').every((m) => !m.flags.includes('\\Seen')),
   solve: (s) => box(s, INVOICES, 'INVOICES').reduce((n, m) => webFlag(n, INVOICES, 'INVOICES', m.uid, '\\Seen', false), s),
