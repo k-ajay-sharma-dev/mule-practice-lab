@@ -1,7 +1,7 @@
 // The file of a production incident in the Studio project, and the check of it. A Mule fragment is written into a Mule
 // file and judged by studio/failure.js. A template that is not Mule XML (a queue in JSON, Bicep, SQL, YAML, DataWeave)
 // is written as it is into a file of its kind, and its boxes are read back the same way.
-import { checkBoxes, checkFailure, failureFile, onlyComments, render, startValues } from '../studio/failure.js'
+import { checkBoxes, checkFailure, failureFile, KEEPS, onlyComments, render, startValues } from '../studio/failure.js'
 
 const FOLDERS = { json: 'src/main/resources', yaml: 'src/main/resources', sql: 'src/main/resources/db', bicep: 'infra', dataweave: 'src/main/resources/dwl' }
 const EXT = { json: 'json', yaml: 'yaml', sql: 'sql', bicep: 'bicep', dataweave: 'dwl' }
@@ -47,6 +47,18 @@ const ACTION = /^(On|In|After|Before|Inside|Set|Add|Change|Replace|Delete|Remove
 
 // -> [{ id, say, path, component, find, put, after }]: one for each part of the file that the fix changes
 export function studioChanges(f) {
+  const rows = boxChanges(f)
+  if (!KEEPS[f.id]) return rows
+  // what the page replaces but Studio keeps is added beside it: the matcher after the configuration, and a new flow whole
+  const added = rows.map((c) => (c.id === 'cfg' ? { ...c, find: '', after: '</file:config>', inside: false } : c))
+  if (!KEEPS[f.id].some(([tag]) => tag === 'flow')) return added
+  const flow = /<flow [\s\S]*<\/flow>/.exec(f.permanent.options.find((o) => o.ok).after)[0]
+  const name = /name="([^"]+)"/.exec(flow)[1]
+  // it is ticked by the part that says what the new flow does to each file
+  return [added[0], { id: 'op', say: `Add the flow ${name} and leave the other flow as it is.`, path: incidentPath(f), component: 'flow', find: '', put: flow, after: '</flow>', inside: false }]
+}
+
+function boxChanges(f) {
   const { template, pass, fields } = f.guide.edit
   return [...template.matchAll(SLOT)].flatMap((m) => {
     const [slot, id, start] = m
