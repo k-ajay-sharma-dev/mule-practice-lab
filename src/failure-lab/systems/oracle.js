@@ -3050,10 +3050,10 @@ replica-2  60 polls  24 failed with ORA-00054`,
           '1. Replace AND ROWNUM <= 50 with ORDER BY JOB_ID 2. After the line WHERE STATUS = \'NEW\' ORDER BY JOB_ID add FETCH FIRST 50 ROWS ONLY 3. In <db:sql>, replace NOWAIT with SKIP LOCKED',
         ],
         template: `<db:select config-ref="Oracle_DB">
-  <db:sql>SELECT JOB_ID, ORDER_ID, LABEL_TYPE FROM LABEL_JOB
+  <db:sql><![CDATA[SELECT JOB_ID, ORDER_ID, LABEL_TYPE FROM LABEL_JOB
            WHERE STATUS = 'NEW' [[rn|AND ROWNUM <= 50]]
            [[ff|]]
-           FOR UPDATE [[lock|NOWAIT]]</db:sql>
+           FOR UPDATE [[lock|NOWAIT]]]]></db:sql>
 </db:select>`,
         pass: {
           rn: 'ORDER BY JOB_ID',
