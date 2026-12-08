@@ -3889,7 +3889,8 @@ html:has(.lab-page) {
 .copy-ai-pop {
   position: fixed;
   right: auto;
-  z-index: 60;
+  /* above Studio (1000) and the full screen lab, or the menu opens where it cannot be seen */
+  z-index: 1100;
   gap: 4px;
   min-width: 0;
   overflow-y: auto;
