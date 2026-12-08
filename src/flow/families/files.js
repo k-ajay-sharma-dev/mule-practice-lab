@@ -90,7 +90,7 @@ const listenerHooks = (p) => ({
 
 const list = (p) => [field('matcherRef', 'File matching rules (global matcher)', '@matcher'), ...childMatcher(p)]
 const write = (p) => [
-  field('content', 'Content', `${p}:content`, { cdata: true, advanced: false }),
+  field('content', 'Content', `${p}:content`, { advanced: false }),
   choice('lock', 'Lock', '@lock', BOOLEAN),
 ]
 const createParents = choice('createParentDirectories', 'Create parent directories', '@createParentDirectories', BOOLEAN)
