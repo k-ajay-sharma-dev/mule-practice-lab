@@ -22,7 +22,7 @@ export default [
         { label: 'The Pricing_API connection pool is too small, so requests wait and time out.', ok: false },
         { label: 'The SAS token for the blob expired during the long run.', ok: false },
       ],
-      fixWhere: 'src/main/mule/price-sync.xml: the HTTP Request inside the foreach and the Pricing_API configuration',
+      fixWhere: 'src/main/mule/price-blob-sync.xml: the HTTP Request inside the foreach and the Pricing_API configuration',
       fix: [
         { label: 'Raise batchSize to 5000 and the heap to 3 GB', ok: false, note: 'The pricing API accepts at most 1,000 prices in one body, so pages of 5000 are refused with 413. The heap has nothing to do with a rate limit.', log: [['ERROR', 'price-syncFlow: HTTP POST /prices 413 Payload Too Large, 5000 prices']] },
         { label: 'Restart the application each time it stops', ok: false, note: 'Every restart starts the file again from row 1 and hits the same limit after 9 minutes. The file never finishes.', log: [['INFO', 'Application restarted'], ['ERROR', 'price-syncFlow: HTTP:TOO_MANY_REQUESTS POST /prices, run stopped at page 9,300']] },
@@ -81,14 +81,14 @@ export default [
     evidence: [
       { title: 'Storage browser: price-files/new', text: 'prices_full_20261102.csv   3.1 GB   Block blob   23:41\nprices_delta_20261101.csv  14.8 MB  Block blob   23:38 (day before)' },
       { title: 'Runtime Manager: memory', text: 'Worker size 1 vCore, heap 1.5 GB\nHeap used before each crash: 99%\nRestarts in the last 30 minutes: 5' },
-      { title: 'The transform in price-sync.xml', text: '%dw 2.0\noutput application/java\n---\npayload map { sku: $.sku, price: $.price as Number, currency: $.currency }' },
+      { title: 'The transform in price-blob-sync.xml', text: '%dw 2.0\noutput application/java\n---\npayload map { sku: $.sku, price: $.price as Number, currency: $.currency }' },
     ],
     // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
     guide: {
       plain: {
         happened: 'The app that loads price files into the pricing API keeps crashing.',
         why: 'Today the file is 3 GB. Normally it is 15 MB. The app tries to hold the whole file in memory, and it does not fit.',
-        goal: 'Find where the app loads the whole file, then change the file so it handles one small page at a time.',
+        goal: 'Stream the file in place of loading it whole.',
       },
       terms: [
         ['Heap', 'The memory the app can use. Here it is 1.5 GB.'],
@@ -101,16 +101,16 @@ export default [
       tools: [
         { id: 'store', title: 'Storage browser: the price-files container', relevant: true, text: 'prices_full_20261102.csv   3.1 GB   Block blob   23:41\nprices_delta_20261101.csv  14.8 MB  Block blob   23:38 (day before)', says: 'The file is 200 times larger than a normal one. The size is what changed.' },
         { id: 'memory', title: 'Runtime Manager: memory of the worker', relevant: true, text: 'Worker size 1 vCore, heap 1.5 GB\nHeap used before each crash: 99%\nRestarts in the last 30 minutes: 5', says: 'The memory fills up completely before every crash. This is a memory problem, not a network problem.' },
-        { id: 'xml', title: 'The flow file price-sync.xml', relevant: true, text: 'azure-storage:download-blob  outputMimeType="application/csv"\nee:transform                 output application/java\nforeach                      batchSize="500"', says: 'Nothing here asks for streaming. The file is read whole and the transform builds every row as an object before For Each starts.' },
+        { id: 'xml', title: 'The flow file price-blob-sync.xml', relevant: true, text: 'azure-storage:download-blob  outputMimeType="application/csv"\nee:transform                 output application/java\nforeach                      batchSize="500"', says: 'Nothing here asks for streaming. The file is read whole and the transform builds every row as an object before For Each starts.' },
         { id: 'api', title: 'Pricing API dashboard', relevant: false, text: 'Requests per second: 0 (since 23:41)\nErrors: 0\nAverage response time: 120 ms', says: 'The pricing API is healthy and gets no requests at all. The app crashes before it sends anything.' },
         { id: 'sas', title: 'Blob access: the SAS token', relevant: false, text: 'Token valid until 2027-01-15\nPermissions: read, list', says: 'The token is valid, and the app can read the file. This is not an access problem.' },
         { id: 'net', title: 'Network and DNS of the worker', relevant: false, text: 'Download speed: 82 MB/s\nDNS lookups: ok\nTimeouts: 0', says: 'The network is fine. The download itself is fast.' },
       ],
       edit: {
         hints: [
-          'Two things are loaded whole: the file when it is read, and the list the transform builds from it.',
-          'Both have a streaming setting. One is on the mime type of the download, the other is on the output line of the transform.',
-          'Mime type: application/csv; streaming=true. Output line: output application/java deferred=true.',
+          'Open src/main/mule/price-blob-sync.xml in Anypoint Studio, Configuration XML tab.',
+          'On azure-storage:download-blob set outputMimeType="application/csv; streaming=true".',
+          'In the Transform Message change the output line to: output application/java deferred=true',
         ],
         // [[id|start value]] is a field you can type in
         template: `<azure-storage:download-blob config-ref="Blob_Storage"
@@ -133,8 +133,8 @@ payload map { sku: $.sku, price: $.price as Number, currency: $.currency }]]></e
         // the values that fix it, for the check script
         pass: { mime: 'application/csv; streaming=true', defer: 'deferred=true' },
         fields: {
-          mime: { accept: (v) => /^application\/csv\s*;\s*streaming\s*=\s*true$/i.test(v), note: 'The download still reads the whole CSV at once.' },
-          defer: { accept: (v) => /^deferred\s*=\s*true$/i.test(v), note: 'The transform still builds all 28 million rows in one list.' },
+          mime: { accept: (v) => /^application\/csv\s*;\s*streaming\s*=\s*true$/i.test(v), note: 'On azure-storage:download-blob set the mime type to application/csv; streaming=true.' },
+          defer: { accept: (v) => /^deferred\s*=\s*true$/i.test(v), note: 'In the transform add deferred=true to the output line.' },
           batch: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 1000, note: 'The pricing API takes at most 1,000 prices in one request. Keep the page size in that range.' },
         },
         wrongLog: [
@@ -154,7 +154,7 @@ payload map { sku: $.sku, price: $.price as Number, currency: $.currency }]]></e
       back: [['INFO', 'price-syncFlow: new blob price-files/new/prices_full_20261130.csv, 3.2 GB'], ['ERROR', 'java.lang.OutOfMemoryError: Java heap space'], ['WARN', 'The next full price file crashes the app again.']],
     },
     permanent: {
-      file: 'src/main/mule/price-sync.xml',
+      file: 'src/main/mule/price-blob-sync.xml',
       where: 'Anypoint Studio: the Download blob operation, the transform and the For Each of price-syncFlow',
       lang: 'xml',
       before: `<azure-storage:download-blob config-ref="Blob_Storage"
@@ -253,7 +253,7 @@ payload map { sku: $.sku, price: $.price as Number, currency: $.currency }]]></e
     runbook: {
       quick: 'Move the large blob out of new/ to a hold container so the deltas flow, and load it later on its own.',
       permanent: 'Stream end to end: application/csv; streaming=true on the download, output application/java deferred=true on the transform, and For Each with batchSize so each page is sent and released. For a very large load with retries per record, use a Batch Job with a block size.',
-      where: ['src/main/mule/price-sync.xml: outputMimeType of azure-storage:download-blob, the transform header, the foreach'],
+      where: ['src/main/mule/price-blob-sync.xml: outputMimeType of azure-storage:download-blob, the transform header, the foreach'],
       prevent: ['Test every file flow with a file 50 times the normal size before go-live', 'Alert on heap above 85% and on two restarts within 10 minutes in Anypoint Monitoring'],
     },
   },
@@ -276,7 +276,7 @@ payload map { sku: $.sku, price: $.price as Number, currency: $.currency }]]></e
         { label: 'The File Write puts the archive under its final name from the first byte, so a reader on the share sees a partial file.', ok: true },
         { label: 'The finance share ran out of space, so the file stops at 211 MB.', ok: false },
       ],
-      fixWhere: 'src/main/mule/invoice-intake.xml: the File Write and the step after it',
+      fixWhere: 'src/main/mule/invoice-blob-intake.xml: the File Write and the step after it',
       fix: [
         { label: 'Write to a name ending in .part, then use File Rename to give the final name when the write is done', ok: true, note: 'A rename on the same share is one step, so the finance import sees either nothing or a whole archive. It skips *.part files by its pattern.' },
         { label: 'Move the finance import from 03:00 to 03:30', ok: false, note: 'Archives keep growing and arrive at any time. A 1 GB archive written at 03:25 is half written at 03:30 as well.' },
@@ -326,14 +326,14 @@ payload map { sku: $.sku, price: $.price as Number, currency: $.currency }]]></e
     },
     evidence: [
       { title: 'Storage browser: invoice-drop', text: 'inv_archive_1102_01.zip   312 MB   x-ms-meta-sha256: 9f1c...\ninv_archive_1102_02.zip   648 MB   x-ms-meta-sha256: 41aa...\ninv_archive_1102_03.zip   412 MB   x-ms-meta-sha256: c07e...' },
-      { title: 'The download in invoice-intake.xml', text: '<azure-storage:download-blob config-ref="Blob_Storage">\n  <azure-storage:blob container="invoice-drop" fileName="#[vars.blobName]"/>\n  <repeatable-in-memory-stream initialBufferSize="1"\n      bufferSizeIncrement="8" maxBufferSize="64" bufferUnit="MB"/>\n</azure-storage:download-blob>' },
-      { title: 'git log --oneline src/main/mule/invoice-intake.xml', text: 'a41c9e2 Faster download: buffer the archive in memory\n7be0213 Check the SHA-256 from the blob metadata' },
+      { title: 'The download in invoice-blob-intake.xml', text: '<azure-storage:download-blob config-ref="Blob_Storage">\n  <azure-storage:blob container="invoice-drop" fileName="#[vars.blobName]"/>\n  <repeatable-in-memory-stream initialBufferSize="1"\n      bufferSizeIncrement="8" maxBufferSize="64" bufferUnit="MB"/>\n</azure-storage:download-blob>' },
+      { title: 'git log --oneline src/main/mule/invoice-blob-intake.xml', text: 'a41c9e2 Faster download: buffer the archive in memory\n7be0213 Check the SHA-256 from the blob metadata' },
     ],
     guide: {
       plain: {
         happened: 'Every invoice archive above 64 MB fails to download, and the archives pile up in the container.',
         why: 'A change last sprint told the app to keep the whole archive in memory, and that buffer stops at 64 MB. Month end archives are 300 to 650 MB.',
-        goal: 'Find the setting that caps the stream, then change it so the archive is kept on disk and only a small part stays in memory.',
+        goal: 'Keep the archive on disk while it is downloaded.',
       },
       terms: [
         ['Stream', 'A file that is read piece by piece while it arrives, not loaded whole.'],
@@ -343,7 +343,7 @@ payload map { sku: $.sku, price: $.price as Number, currency: $.currency }]]></e
       ],
       tools: [
         { id: 'store', title: 'Storage browser: the invoice-drop container', relevant: true, text: 'inv_archive_1102_01.zip   312 MB   x-ms-meta-sha256: 9f1c...\ninv_archive_1102_02.zip   648 MB   x-ms-meta-sha256: 41aa...\ninv_archive_1102_03.zip   412 MB   x-ms-meta-sha256: c07e...', says: 'Every archive waiting here is far above 64 MB. Month end made the files big.' },
-        { id: 'xml', title: 'The flow file invoice-intake.xml', relevant: true, text: 'azure-storage:download-blob\n  repeatable-in-memory-stream\n    initialBufferSize="1" bufferSizeIncrement="8"\n    maxBufferSize="64" bufferUnit="MB"', says: 'The download keeps the stream in memory and refuses to grow past 64 MB. This is the limit in the error.' },
+        { id: 'xml', title: 'The flow file invoice-blob-intake.xml', relevant: true, text: 'azure-storage:download-blob\n  repeatable-in-memory-stream\n    initialBufferSize="1" bufferSizeIncrement="8"\n    maxBufferSize="64" bufferUnit="MB"', says: 'The download keeps the stream in memory and refuses to grow past 64 MB. This is the limit in the error.' },
         { id: 'git', title: 'The change history of the flow file', relevant: true, text: 'a41c9e2 Faster download: buffer the archive in memory\n7be0213 Check the SHA-256 from the blob metadata', says: 'The in-memory buffer was added by a recent change. Before it, the archives went through.' },
         { id: 'share', title: 'The finance file share', relevant: false, text: 'Free space: 410 GB\nArchives from earlier runs: 41\nLast write error: none', says: 'The share has plenty of room and takes writes. The archives never get as far as the share.' },
         { id: 'sas', title: 'Blob access: the SAS token', relevant: false, text: 'Token valid until 2027-02-01\nPermissions: read, list, delete', says: 'The token is valid and the app can read the archives. This is not an access problem.' },
@@ -351,9 +351,9 @@ payload map { sku: $.sku, price: $.price as Number, currency: $.currency }]]></e
       ],
       edit: {
         hints: [
-          'The error names a limit of 64 MB. Look at the line in the download that sets a stream strategy.',
-          'A repeatable stream can keep its bytes on disk instead of in memory. Mule has a strategy that does this and keeps only a small part in memory.',
-          'Tag: repeatable-file-store-stream. Attribute: inMemorySize="1" (with bufferUnit="MB" on the same line).',
+          'Open src/main/mule/invoice-blob-intake.xml in Anypoint Studio, Configuration XML tab.',
+          'Change repeatable-in-memory-stream to repeatable-file-store-stream. Replace repeatable-in-memory-stream with repeatable-file-store-stream',
+          'Replace its buffer attributes with inMemorySize="1". Replace initialBufferSize="1" bufferSizeIncrement="8" maxBufferSize="64" with inMemorySize="1"',
         ],
         template: `<azure-storage:download-blob config-ref="Blob_Storage">
   <azure-storage:blob container="invoice-drop" fileName="#[vars.blobName]"/>
@@ -364,8 +364,8 @@ payload map { sku: $.sku, price: $.price as Number, currency: $.currency }]]></e
     path="#['invoices/' ++ vars.blobName]"/>`,
         pass: { tag: 'repeatable-file-store-stream', attrs: 'inMemorySize="1"' },
         fields: {
-          tag: { accept: (v) => /^repeatable-file-store-stream$/i.test(v), note: 'This strategy still keeps the whole archive in memory, so it still stops at its limit.' },
-          attrs: { accept: (v) => /^inMemorySize\s*=\s*["']\s*([1-9]|[12]\d|3[0-2])\s*["']$/i.test(v), note: 'The attributes do not fit the file store strategy. It needs inMemorySize with a small number, because the rest goes to disk.' },
+          tag: { accept: (v) => /^repeatable-file-store-stream$/i.test(v), note: 'Change repeatable-in-memory-stream to repeatable-file-store-stream.' },
+          attrs: { accept: (v) => /^inMemorySize\s*=\s*["']\s*([1-9]|[12]\d|3[0-2])\s*["']$/i.test(v), note: 'Replace its buffer attributes with inMemorySize="1".' },
           alg: { accept: (v) => /^SHA_256$/i.test(v), note: 'Leave the checksum algorithm alone. Bayline sends SHA-256 values to compare with.' },
         },
         wrongLog: [
@@ -385,7 +385,7 @@ payload map { sku: $.sku, price: $.price as Number, currency: $.currency }]]></e
       back: [['INFO', 'invoice-intakeFlow: new blob inv_archive_1103_01.zip, 520 MB'], ['ERROR', 'invoice-intakeFlow: MULE:STREAM_MAXIMUM_SIZE_EXCEEDED Tried to buffer a stream with a size larger than 64 MB']],
     },
     permanent: {
-      file: 'src/main/mule/invoice-intake.xml',
+      file: 'src/main/mule/invoice-blob-intake.xml',
       where: 'Anypoint Studio: the Download blob operation, Advanced tab, Streaming strategy',
       lang: 'xml',
       before: `<azure-storage:download-blob config-ref="Blob_Storage">
@@ -445,7 +445,7 @@ payload map { sku: $.sku, price: $.price as Number, currency: $.currency }]]></e
     runbook: {
       quick: 'Get the large archives in smaller parts tonight, or redeploy the version before the in-memory change.',
       permanent: 'Use repeatable-file-store-stream with a small inMemorySize on every operation that can return a large file. Keep the in-memory strategy for payloads whose maximum size you know and that is small.',
-      where: ['src/main/mule/invoice-intake.xml: the streaming strategy of azure-storage:download-blob'],
+      where: ['src/main/mule/invoice-blob-intake.xml: the streaming strategy of azure-storage:download-blob'],
       prevent: ['Review any change to a streaming strategy with the largest file the partner can send', 'Alert when a blob stays in the drop container longer than three schedule cycles'],
     },
   },
@@ -467,7 +467,7 @@ payload map { sku: $.sku, price: $.price as Number, currency: $.currency }]]></e
         { label: 'The block ids are not the same length, so Put Block List drops some blocks.', ok: false },
         { label: 'The CSV header is written in every block, so header lines count as rows.', ok: false },
       ],
-      fixWhere: 'src/main/mule/history-export.xml: the db:select at the start of history-exportFlow',
+      fixWhere: 'src/main/mule/history-blob-export.xml: the db:select at the start of history-exportFlow',
       fix: [
         { label: 'Add WITH (NOLOCK) to the SELECT', ok: false, note: 'NOLOCK allows dirty reads and does not stop rows moving under the scan. It makes the duplicates and gaps worse, not better.' },
         { label: 'Remove the duplicates in the analytics job with DISTINCT', ok: false, note: 'The 88 missing orders are still missing, and the export keeps hiding a wrong copy of the table behind a clean looking count.' },
@@ -522,13 +522,13 @@ payload map { sku: $.sku, price: $.price as Number, currency: $.currency }]]></e
     evidence: [
       { title: 'Upload timing from the log', text: 'try 1  01:06:11 to 01:11:11  1.42 GB sent  TIMEOUT\ntry 2  01:11:15 to 01:16:15  1.39 GB sent  TIMEOUT\ntry 3  01:16:19 to 01:21:19  1.44 GB sent  TIMEOUT\ntry 4  01:21:23 to 01:26:23  1.41 GB sent  TIMEOUT' },
       { title: 'Size of the export over the year', text: 'Nov 2025   0.31 GB\nMay 2026   1.02 GB\nNov 2026   2.10 GB' },
-      { title: 'The upload in history-export.xml', text: '<until-successful maxRetries="3" millisBetweenRetries="4000">\n  <http:request config-ref="Blob_API" method="PUT"\n      path="/lake/orders/order_history.csv" responseTimeout="300000">\n    <http:headers>#[{ \'x-ms-blob-type\': \'BlockBlob\' }]</http:headers>\n  </http:request>\n</until-successful>' },
+      { title: 'The upload in history-blob-export.xml', text: '<until-successful maxRetries="3" millisBetweenRetries="4000">\n  <http:request config-ref="Blob_API" method="PUT"\n      path="/lake/orders/order_history.csv" responseTimeout="300000">\n    <http:headers>#[{ \'x-ms-blob-type\': \'BlockBlob\' }]</http:headers>\n  </http:request>\n</until-successful>' },
     ],
     guide: {
       plain: {
         happened: 'The nightly export to the data lake fails after 5 minutes. Each retry starts again and fails the same way.',
         why: 'The whole 2.1 GB file goes up in one request, and that needs about 8 minutes. The request is cut at 5 minutes, so it can never finish.',
-        goal: 'Change the upload so the file goes up in many small parts, then one last call joins them into the blob.',
+        goal: 'Upload the export in blocks and commit the block list at the end.',
       },
       terms: [
         ['Timeout', 'The time a request may take. When it runs out, the request is cancelled.'],
@@ -540,16 +540,22 @@ payload map { sku: $.sku, price: $.price as Number, currency: $.currency }]]></e
       tools: [
         { id: 'log', title: 'Runtime Manager: the log of history-export', relevant: true, text: '01:11:11 ERROR HTTP:TIMEOUT PUT order_history.csv, 1.42 GB sent\n01:16:15 ERROR HTTP:TIMEOUT PUT order_history.csv, 1.39 GB sent\n01:21:19 ERROR HTTP:TIMEOUT PUT order_history.csv, 1.44 GB sent\n01:26:23 ERROR MULE:RETRY_EXHAUSTED, export not uploaded', says: 'Every try stops at about 5 minutes with around 1.4 GB sent. Each retry starts from byte zero.' },
         { id: 'growth', title: 'Storage browser: the size of the export over the months', relevant: true, text: 'order_history.csv, last night of the month\nNov 2025   0.31 GB\nMay 2026   1.02 GB\nNov 2026   2.10 GB', says: 'The file grew about seven times in a year. The design only worked while it was small.' },
-        { id: 'xml', title: 'The flow file history-export.xml', relevant: true, text: 'until-successful maxRetries="3"\nhttp:request method="PUT"\n  path="/lake/orders/order_history.csv"\n  responseTimeout="300000"', says: 'The file goes up as one PUT with a 5 minute limit, and the retry wraps the whole upload.' },
+        { id: 'xml', title: 'The flow file history-blob-export.xml', relevant: true, text: 'until-successful maxRetries="3"\nhttp:request method="PUT"\n  path="/lake/orders/order_history.csv"\n  responseTimeout="300000"', says: 'The file goes up as one PUT with a 5 minute limit, and the retry wraps the whole upload.' },
         { id: 'net', title: 'The network team link report', relevant: false, text: 'Link to Azure: about 4.7 MB/s, all night\nPacket loss: 0%\nChanges this month: none', says: 'The link is as fast as it always was. The file got bigger, the link did not get slower.' },
         { id: 'account', title: 'Azure Portal: the storage account metrics', relevant: false, text: 'Server errors: 0\nThrottled requests: 0\nAuthentication errors, last 24 hours: 0', says: 'Azure shows no errors on its side. The requests are cut by the app, not refused.' },
         { id: 'sql', title: 'SQL Server: the export query', relevant: false, text: 'Blocked sessions: 0\nLogin failures: 0\nOrder history read: rows flow steadily', says: 'The database gives its rows without trouble. The problem starts at the upload.' },
       ],
       edit: {
         hints: [
-          'Send the file in parts. Each part is its own request, so no request comes near the 5 minute limit.',
-          'Open a loop with foreach batchSize, give each part a block id, send it with comp block, then finish with a call that sends comp blocklist.',
-          'Use batchSize 100000 and responseTimeout 60000. The parts go to the same path with the query comp: block. The last call sends the list with comp: blocklist.',
+          'Open src/main/mule/history-blob-export.xml in Anypoint Studio, Configuration XML tab.',
+          'Add a blockIds list, a foreach with batchSize="100000" and a block id for each part. Add: <set-variable variableName="blockIds" value="#[[]]"/> <foreach batchSize="100000"> <set-variable variableName="blockId" value="#[import toBase64 from dw::core::Binaries --- toBase64((\'blk-\' ++ (vars.counter as String {format: \'000000\'})) as Binary)]"/>',
+          'Write each part as CSV text. Replace application/csv --- payload with text/plain --- write(payload, \'application/csv\', { header: vars.counter == 1 })',
+          'Set responseTimeout="60000" on the http:request. Replace 300000 with 60000',
+          'Send each part with query comp=block and its blockid. Replace http:headers>#[{ \'x-ms-blob-type\': \'BlockBlob\' } with http:query-params>#[{ comp: \'block\', blockid: vars.blockId }',
+          'Change the closing tag to http:query-params. Replace http:headers with http:query-params',
+          'Add the block id to blockIds and close the foreach. Add: <set-variable variableName="blockIds" value="#[vars.blockIds + vars.blockId]"/> </foreach>',
+          'Add a transform that builds the BlockList XML. Add: <ee:transform> <ee:message> <ee:set-payload><![CDATA[%dw 2.0 output application/xml --- { BlockList: { (vars.blockIds map { Latest: $ }) } }]]></ee:set-payload> </ee:message> </ee:transform>',
+          'Add a last PUT with comp=blocklist. Add: <http:request config-ref="Blob_API" method="PUT" path="/lake/orders/order_history.csv"> <http:query-params>#[{ comp: \'blocklist\' }]</http:query-params> </http:request>',
         ],
         template: `<db:select config-ref="Sales_DB" fetchSize="5000">
   <db:sql>SELECT * FROM ORDER_HISTORY</db:sql>
@@ -581,14 +587,14 @@ output [[xform|application/csv --- payload]]]]></ee:set-payload>
           commit: `<http:request config-ref="Blob_API" method="PUT" path="/lake/orders/order_history.csv"> <http:query-params>#[{ comp: 'blocklist' }]</http:query-params> </http:request>`,
         },
         fields: {
-          init: { accept: (v) => /foreach/i.test(v) && /batchSize\s*=\s*["']\s*(\d{4,6})\s*["']/i.test(v) && Number(v.match(/batchSize\s*=\s*["']\s*(\d+)/i)[1]) >= 1000 && Number(v.match(/batchSize\s*=\s*["']\s*(\d+)/i)[1]) <= 400000 && /blockIds/.test(v) && /blockId/.test(v) && /toBase64/.test(v), note: 'The loop that cuts the rows into parts is not complete. It needs a list for the block ids, a foreach with a batchSize between 1,000 and 400,000 rows, and a base64 block id for each part.' },
-          xform: { accept: (v) => /^text\/plain\s*---\s*write\s*\(\s*payload\s*,\s*['"]application\/csv['"]/i.test(v), note: 'Each part must be written as CSV text inside its own request, with write(payload, application/csv).' },
-          to: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 5000 && Number(v) <= 120000, note: 'A part of 20 MB takes a few seconds. The timeout of one request must be short, so a stuck part fails fast and is retried alone.' },
-          q: { accept: (v) => /^http:query-params>\s*#\[\{\s*comp\s*:\s*['"]block['"]\s*,\s*blockid\s*:\s*vars\.blockId\s*\}$/i.test(v), note: 'Each part is sent with the query comp: block and its block id. The blob header is for the old single PUT.' },
-          qc: { accept: (v) => /^http:query-params$/i.test(v), note: 'The closing tag must match the opening tag, http:query-params.' },
-          endloop: { accept: (v) => /vars\.blockIds\s*\+\s*vars\.blockId/.test(v) && /<\/foreach>/i.test(v), note: 'After each part, add its block id to the list, then close the foreach.' },
-          blocklist: { accept: (v) => /BlockList/.test(v) && /vars\.blockIds/.test(v) && /Latest/.test(v) && /application\/xml/i.test(v), note: 'The list of block ids must be built as XML with a BlockList and one Latest entry per id.' },
-          commit: { accept: (v) => /comp\s*:\s*['"]blocklist['"]/i.test(v) && /method\s*=\s*["']PUT["']/i.test(v) && /order_history\.csv/.test(v), note: 'Without the last PUT with comp: blocklist, the blocks stay uncommitted and the blob never appears.' },
+          init: { accept: (v) => /foreach/i.test(v) && /batchSize\s*=\s*["']\s*(\d{4,6})\s*["']/i.test(v) && Number(v.match(/batchSize\s*=\s*["']\s*(\d+)/i)[1]) >= 1000 && Number(v.match(/batchSize\s*=\s*["']\s*(\d+)/i)[1]) <= 400000 && /blockIds/.test(v) && /blockId/.test(v) && /toBase64/.test(v), note: 'Add a blockIds list, a foreach with batchSize="100000" and a block id for each part.' },
+          xform: { accept: (v) => /^text\/plain\s*---\s*write\s*\(\s*payload\s*,\s*['"]application\/csv['"]/i.test(v), note: 'Write each part as CSV text.' },
+          to: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 5000 && Number(v) <= 120000, note: 'Set responseTimeout="60000" on the http:request.' },
+          q: { accept: (v) => /^http:query-params>\s*#\[\{\s*comp\s*:\s*['"]block['"]\s*,\s*blockid\s*:\s*vars\.blockId\s*\}$/i.test(v), note: 'Send each part with query comp=block and its blockid.' },
+          qc: { accept: (v) => /^http:query-params$/i.test(v), note: 'Change the closing tag to http:query-params.' },
+          endloop: { accept: (v) => /vars\.blockIds\s*\+\s*vars\.blockId/.test(v) && /<\/foreach>/i.test(v), note: 'Add the block id to blockIds and close the foreach.' },
+          blocklist: { accept: (v) => /BlockList/.test(v) && /vars\.blockIds/.test(v) && /Latest/.test(v) && /application\/xml/i.test(v), note: 'Add a transform that builds the BlockList XML.' },
+          commit: { accept: (v) => /comp\s*:\s*['"]blocklist['"]/i.test(v) && /method\s*=\s*["']PUT["']/i.test(v) && /order_history\.csv/.test(v), note: 'Add a last PUT with comp=blocklist.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -607,7 +613,7 @@ output [[xform|application/csv --- payload]]]]></ee:set-payload>
       back: [['INFO', 'history-exportFlow: nightly run, PUT /lake/orders/order_history.csv, 2.1 GB'], ['ERROR', 'history-exportFlow: HTTP:TIMEOUT Timeout exceeded (300000 ms), try 1 of 4']],
     },
     permanent: {
-      file: 'src/main/mule/history-export.xml',
+      file: 'src/main/mule/history-blob-export.xml',
       where: 'Anypoint Studio: the transform and the upload of history-exportFlow',
       lang: 'xml',
       before: `<db:select config-ref="Sales_DB" fetchSize="5000">
@@ -725,7 +731,7 @@ payload]]></ee:set-payload>
     runbook: {
       quick: 'Export the history in smaller pieces by hand tonight (one week per blob) so the analytics job has fresh data.',
       permanent: 'Upload large blobs in blocks: For Each with a batchSize, one Put Block per batch with a base64 block id, a retry around each block, and one Put Block List at the end to commit the blob.',
-      where: ['src/main/mule/history-export.xml: the transform and the http:request of history-exportFlow', 'config-prod.yaml: a property for the rows per block, so it can be tuned per environment'],
+      where: ['src/main/mule/history-blob-export.xml: the transform and the http:request of history-exportFlow', 'config-prod.yaml: a property for the rows per block, so it can be tuned per environment'],
       prevent: ['Track the export size each night and alert when it grows past half of what one request can carry', 'Never wrap a multi-GB upload in a retry that starts from the beginning'],
     },
   },
@@ -747,7 +753,7 @@ payload]]></ee:set-payload>
         { label: 'The pool is too small for the batch size.', ok: false },
         { label: 'One row has an impossible eventTime, and a bulk insert fails the whole batch of 5,000 and stops the flow, where before only that one row failed.', ok: true },
       ],
-      fixWhere: 'src/main/mule/shipment-load.xml: the db:bulk-insert inside the foreach',
+      fixWhere: 'src/main/mule/shipment-blob-load.xml: the db:bulk-insert inside the foreach',
       fix: [
         { label: 'Set batchSize back to 1', ok: false, note: 'It isolates the bad row, and brings back the 2,800 rows a second. The load ends after 06:00 again.' },
         { label: 'Wrap the bulk insert in a Try scope, and on error insert that batch row by row, send the rows that still fail to a rejects blob and go on', ok: true, note: 'Good batches stay fast. Only the failing batch pays the row by row price, the bad row is kept for the data owner, and the other 8,999,999 rows load.' },
@@ -802,13 +808,13 @@ payload]]></ee:set-payload>
     evidence: [
       { title: 'SQL Server: sys.dm_exec_requests for the Mule login', text: 'command  INSERT\nexecutions in the last minute  168,214\nrows per execution  1\nwait type  ASYNC_NETWORK_IO' },
       { title: 'Runtime Manager: shipment-blob-load', text: 'Heap used 29%, flat\nCPU 12%\nRunning since 23:00' },
-      { title: 'The loop in shipment-load.xml', text: '<foreach>\n  <db:insert config-ref="Ops_DB">\n    <db:sql>INSERT INTO SHIPMENT_STG\n      VALUES (:shipmentId, :eventCode, :eventTime, :depot)</db:sql>\n  </db:insert>\n</foreach>' },
+      { title: 'The loop in shipment-blob-load.xml', text: '<foreach>\n  <db:insert config-ref="Ops_DB">\n    <db:sql>INSERT INTO SHIPMENT_STG\n      VALUES (:shipmentId, :eventCode, :eventTime, :depot)</db:sql>\n  </db:insert>\n</foreach>' },
     ],
     guide: {
       plain: {
         happened: 'The nightly shipment load runs without errors, but it is far too slow. The morning reports find an empty table.',
         why: 'The app sends one INSERT to SQL Server for each row, and there are 9 million rows. Each INSERT is a full trip to the database, so the trips add up to hours.',
-        goal: 'Change the loop so it takes 5,000 rows at a time and sends them to the database as one batch.',
+        goal: 'Insert 5,000 rows in each database call.',
       },
       terms: [
         ['INSERT', 'A database command that adds a row to a table.'],
@@ -819,17 +825,20 @@ payload]]></ee:set-payload>
       ],
       tools: [
         { id: 'sql', title: 'SQL Server: what the Mule login is running', relevant: true, text: 'command: INSERT\nexecutions in the last minute: 168,214\nrows per execution: 1\nwait type: ASYNC_NETWORK_IO', says: 'The database receives about 168,000 single row INSERTs a minute. Each one carries one row.' },
-        { id: 'xml', title: 'The flow file shipment-load.xml', relevant: true, text: 'foreach                (no batchSize)\n  db:insert config-ref="Ops_DB"\n    INSERT INTO SHIPMENT_STG VALUES (...)', says: 'For Each takes one row at a time and calls a plain insert for each. Nothing groups the rows.' },
-        { id: 'progress', title: 'Runtime Manager: the log of shipment-blob-load', relevant: true, text: '23:00 INFO load started, shipments_20261103.csv\n02:00 INFO 41% loaded, 2,800 rows a second\n02:00 INFO estimated end 08:40', says: 'At this speed the load ends at 08:40, long after the reports at 06:00. The pace is the problem, not an error.' },
+        { id: 'xml', title: 'The flow file shipment-blob-load.xml', relevant: true, text: 'foreach                (no batchSize)\n  db:insert config-ref="Ops_DB"\n    INSERT INTO SHIPMENT_STG VALUES (...)', says: 'For Each takes one row at a time and calls a plain insert for each. Nothing groups the rows.' },
+        { id: 'progress', title: 'Runtime Manager: the log of shipment-blob-load', relevant: true, text: '23:00 INFO load started, shipments_20261102.csv\n02:00 INFO 41% loaded, 2,800 rows a second\n02:00 INFO estimated end 08:40', says: 'At this speed the load ends at 08:40, long after the reports at 06:00. The pace is the problem, not an error.' },
         { id: 'mem', title: 'Runtime Manager: memory and CPU', relevant: false, text: 'Heap used 29%, flat\nCPU 12%\nRunning since 23:00', says: 'Memory and CPU are calm. The app is not short of resources, it is waiting for the database.' },
-        { id: 'store', title: 'Azure Portal: the events container', relevant: false, text: 'shipments_20261103.csv   3.4 GB\nDownload errors: 0\nThrottled requests: 0', says: 'The blob is read without trouble. The download is not what slows the load.' },
+        { id: 'store', title: 'Azure Portal: the events container', relevant: false, text: 'shipments_20261102.csv   3.4 GB\nDownload errors: 0\nThrottled requests: 0', says: 'The blob is read without trouble. The download is not what slows the load.' },
         { id: 'disk', title: 'SQL Server: disk and transaction log', relevant: false, text: 'Transaction log used: 8%\nFree disk: 1.2 TB\nBlocked sessions: 0', says: 'The database has room and nothing blocks it. It is only busy answering millions of tiny requests.' },
       ],
       edit: {
         hints: [
-          'The loop and the insert both work on one row. Both need a version that works on a group of rows.',
-          'Give the For Each a batchSize, and use the bulk version of the insert and of its parameters.',
-          'Loop tag: <foreach batchSize="5000">. Operation: db:bulk-insert. Parameters: db:bulk-input-parameters.',
+          'Open src/main/mule/shipment-blob-load.xml in Anypoint Studio, Configuration XML tab.',
+          'Give the foreach batchSize="5000". Replace <foreach> with <foreach batchSize="5000">',
+          'Change the operation to db:bulk-insert. Replace insert with bulk-insert',
+          'Change the parameters tag to db:bulk-input-parameters. Replace input-parameters with bulk-input-parameters',
+          'Change the parameters closing tag to match. Replace input-parameters with bulk-input-parameters',
+          'Change the operation closing tag to </db:bulk-insert>. Replace insert with bulk-insert',
         ],
         template: `[[loop|<foreach>]]
   <db:[[op|insert]] config-ref="Ops_DB">
@@ -840,11 +849,11 @@ payload]]></ee:set-payload>
 </foreach>`,
         pass: { loop: '<foreach batchSize="5000">', op: 'bulk-insert', par: 'bulk-input-parameters', parc: 'bulk-input-parameters', opc: 'bulk-insert' },
         fields: {
-          loop: { accept: (v) => /^<foreach\s+batchSize\s*=\s*["']\s*(\d+)\s*["']\s*>$/i.test(v) && Number(v.match(/(\d+)/)[1]) >= 500 && Number(v.match(/(\d+)/)[1]) <= 10000, note: 'The loop still hands over one row at a time, or the batch is far too large or too small. A batchSize between 500 and 10,000 is right.' },
-          op: { accept: (v) => /^bulk-insert$/i.test(v), note: 'A plain insert still runs one command for each row. It needs the bulk insert operation.' },
-          par: { accept: (v) => /^bulk-input-parameters$/i.test(v), note: 'The bulk insert reads its rows from bulk-input-parameters, not from input-parameters.' },
-          parc: { accept: (v) => /^bulk-input-parameters$/i.test(v), note: 'The closing tag must match the opening tag of the parameters.' },
-          opc: { accept: (v) => /^bulk-insert$/i.test(v), note: 'The closing tag must match the opening tag of the operation.' },
+          loop: { accept: (v) => /^<foreach\s+batchSize\s*=\s*["']\s*(\d+)\s*["']\s*>$/i.test(v) && Number(v.match(/(\d+)/)[1]) >= 500 && Number(v.match(/(\d+)/)[1]) <= 10000, note: 'Give the foreach batchSize="5000".' },
+          op: { accept: (v) => /^bulk-insert$/i.test(v), note: 'Change the operation to db:bulk-insert.' },
+          par: { accept: (v) => /^bulk-input-parameters$/i.test(v), note: 'Change the parameters tag to db:bulk-input-parameters.' },
+          parc: { accept: (v) => /^bulk-input-parameters$/i.test(v), note: 'Change the parameters closing tag to match.' },
+          opc: { accept: (v) => /^bulk-insert$/i.test(v), note: 'Change the operation closing tag to </db:bulk-insert>.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -860,10 +869,10 @@ payload]]></ee:set-payload>
         { label: 'Restart the application to start the load over', ok: false, note: 'It starts again from row 1 at the same pace and ends even later, with 3.7 million rows to clean first.' },
       ],
       relapse: 10,
-      back: [['INFO', 'shipment-loadFlow: nightly run 23:00, shipments_20261103.csv, 9.3 million rows'], ['WARN', 'shipment-loadFlow: rate 2,800 rows a second, the load will end after 06:00 again']],
+      back: [['INFO', 'shipment-loadFlow: nightly run 23:00, shipments_20261102.csv, 9.3 million rows'], ['WARN', 'shipment-loadFlow: rate 2,800 rows a second, the load will end after 06:00 again']],
     },
     permanent: {
-      file: 'src/main/mule/shipment-load.xml',
+      file: 'src/main/mule/shipment-blob-load.xml',
       where: 'Anypoint Studio: the For Each and the insert of shipment-loadFlow',
       lang: 'xml',
       before: `<foreach>
@@ -915,7 +924,7 @@ payload]]></ee:set-payload>
       ],
     },
     retest: [
-      ['INFO', 'shipment-loadFlow: nightly run 23:00, shipments_20261103.csv, 9.3 million rows'],
+      ['INFO', 'shipment-loadFlow: nightly run 23:00, shipments_20261102.csv, 9.3 million rows'],
       ['INFO', 'shipment-loadFlow: 1,860 bulk batches of 5000, about 140 ms each'],
       ['INFO', 'shipment-loadFlow: done at 23:41, heap never above 33%, reports ready long before 06:00'],
     ],
@@ -923,7 +932,7 @@ payload]]></ee:set-payload>
     runbook: {
       quick: 'Stop the slow run and let the DBA load tonight\'s blob with BULK INSERT, or hold the reports until the load ends.',
       permanent: 'Keep the stream and the deferred transform, set batchSize on the For Each and use Database Bulk insert. For a load that needs a retry per record and a report of failed rows, use a Batch Job with a batch aggregator of the same size.',
-      where: ['src/main/mule/shipment-load.xml: the foreach and the insert of shipment-loadFlow', 'config-prod.yaml: shipment.batchSize, so the batch size can be tuned without a code change'],
+      where: ['src/main/mule/shipment-blob-load.xml: the foreach and the insert of shipment-loadFlow', 'config-prod.yaml: shipment.batchSize, so the batch size can be tuned without a code change'],
       prevent: ['Load test with twice the busiest day before a new customer goes live', 'Alert when the load is not done by 04:00'],
     },
   },
@@ -945,7 +954,7 @@ payload]]></ee:set-payload>
         { label: 'The role assignment on the exports container was removed.', ok: false },
         { label: 'The clock of the worker is wrong, so a fresh token looks expired.', ok: false },
       ],
-      fixWhere: 'src/main/mule/global.xml: the oauth client-credentials-grant-type of Blob_API',
+      fixWhere: 'src/main/mule/sales-blob-export.xml: the oauth client-credentials-grant-type of Blob_API',
       fix: [
         { label: 'Set refreshTokenWhen on the grant type so the token is renewed on a 401 or a 403', ok: true, note: 'The connector drops the cached token on a 403, fetches a new one with the same client credentials and sends the PUT again. No restart and no calendar entry needed.' },
         { label: 'Restart the application every night before the export', ok: false, note: 'It hides the fault with a scheduled restart. A run at any other hour after the token expires fails in the same way.' },
@@ -959,7 +968,7 @@ payload]]></ee:set-payload>
     error: 'HTTP:FORBIDDEN: 403 AuthenticationFailed, Signature not valid in the specified time frame',
     symptom: 'Every upload to the exports container fails with 403 since midnight. Nothing changed in the app.',
     story:
-      'sales-blob-export writes the daily sales extract of Brightmart to the exports container, where an analytics job picks it up at 03:00. Each request carries a SAS token kept in config-prod.yaml. Someone made the token in the portal a year ago, valid for one year. It expired at midnight, and the extract job at 03:00 found nothing.',
+      'sales-blob-export writes the daily sales extract of Brightmart to the exports container, where an analytics job picks it up at 03:00. Each request carries a SAS token kept in config-prod.yaml. Someone made the token in the portal a year ago, valid for one year. It expired at midnight, and the extract job at 03:00 will find nothing.',
     app: 'sales-blob-export',
     flow: {
       name: 'sales-exportFlow',
@@ -993,15 +1002,15 @@ payload]]></ee:set-payload>
       deployed: [['INFO', 'Blob_API: token fetched for the service principal, valid 60 minutes']],
     },
     evidence: [
-      { title: 'config-prod.yaml', text: 'blob:\n  host: "pelsalesdata.blob.example.net"\n  sas: "sv=2021-08-06&ss=b&srt=co&sp=rwc&se=2026-11-03T00:00:00Z&sig=REDACTED"' },
+      { title: 'config-prod.yaml', text: 'blob:\n  host: "brightmartfiles.blob.core.windows.net"\n  sas: "sv=2021-08-06&ss=b&srt=co&sp=rwc&se=2026-11-03T00:00:00Z&sig=REDACTED"' },
       { title: 'Storage account: activity', text: '00:30:04 PUT exports/sales_20261102.csv  403  AuthenticationFailed\n00:35:09 PUT exports/sales_20261102.csv  403  AuthenticationFailed' },
-      { title: 'The request config in global.xml', text: '<http:request-config name="Blob_API">\n  <http:request-connection protocol="HTTPS" host="${blob.host}" port="443"/>\n</http:request-config>\n<!-- each request adds #[read(p(\'blob.sas\'), \'application/x-www-form-urlencoded\')] as query params -->' },
+      { title: 'The request config in sales-blob-export.xml', text: '<http:request-config name="Blob_API">\n  <http:request-connection protocol="HTTPS" host="${blob.host}" port="443"/>\n</http:request-config>\n<!-- each request adds #[read(p(\'blob.sas\'), \'application/x-www-form-urlencoded\')] as query params -->' },
     ],
     guide: {
       plain: {
-        happened: 'Every upload to the exports container fails with 403 since midnight. Nothing changed in the app. The extract of the night is missing, and the analytics job at 03:00 found nothing.',
+        happened: 'Every upload to the exports container fails with 403 since midnight. Nothing changed in the app. The extract of the night is missing, and the analytics job at 03:00 will find nothing.',
         why: 'The app signs each request with a SAS token kept as a fixed value in config-prod.yaml. The token has an expiry date inside it, and that date passed at midnight. Azure now refuses it.',
-        goal: 'Change the HTTP request configuration so the app signs in with OAuth as a service principal. The connector then gets a short token and renews it, and nothing in the properties expires on a date.',
+        goal: 'Sign in to storage with OAuth client credentials in place of the SAS.',
       },
       terms: [
         ['SAS token', 'A signed string that gives access to storage for a fixed time. It carries an expiry date (se) that cannot be extended.'],
@@ -1011,18 +1020,20 @@ payload]]></ee:set-payload>
         ['Scope', 'The name of the service the token is for. For storage it is https://storage.azure.com/.default.'],
       ],
       tools: [
-        { id: 'props', title: 'config-prod.yaml: the blob properties', relevant: true, text: 'blob:\n  host: "pelsalesdata.blob.example.net"\n  sas: "sv=2021-08-06&ss=b&srt=co&sp=rwc&se=2026-11-03T00:00:00Z&sig=REDACTED"', says: 'The token ends with se=2026-11-03T00:00:00Z. That is the expiry date, and it is the midnight when the uploads started to fail.' },
+        { id: 'props', title: 'config-prod.yaml: the blob properties', relevant: true, text: 'blob:\n  host: "brightmartfiles.blob.core.windows.net"\n  sas: "sv=2021-08-06&ss=b&srt=co&sp=rwc&se=2026-11-03T00:00:00Z&sig=REDACTED"', says: 'The token ends with se=2026-11-03T00:00:00Z. That is the expiry date, and it is the midnight when the uploads started to fail.' },
         { id: 'activity', title: 'Storage account: activity log', relevant: true, text: '00:30:04 PUT exports/sales_20261102.csv  403  AuthenticationFailed\n00:35:09 PUT exports/sales_20261102.csv  403  AuthenticationFailed', says: 'Storage received the request and refused it with AuthenticationFailed. The app reached Azure, so the network is fine. The signature is the problem.' },
-        { id: 'cfg', title: 'global.xml: the Blob_API request config', relevant: true, text: '<http:request-config name="Blob_API">\n  <http:request-connection protocol="HTTPS" host="${blob.host}" port="443"/>\n</http:request-config>\n<!-- every request adds the SAS from config-prod.yaml -->', says: 'The connection has no authentication. The SAS is added by hand to each request, so nothing can renew it.' },
+        { id: 'cfg', title: 'sales-blob-export.xml: the Blob_API request config', relevant: true, text: '<http:request-config name="Blob_API">\n  <http:request-connection protocol="HTTPS" host="${blob.host}" port="443"/>\n</http:request-config>\n<!-- every request adds the SAS from config-prod.yaml -->', says: 'The connection has no authentication. The SAS is added by hand to each request, so nothing can renew it.' },
         { id: 'db', title: 'Database: the SALES_DAILY select', relevant: false, text: 'SELECT * FROM SALES_DAILY\n  WHERE sale_date = yesterday\n\n41,870 rows in 3.1 seconds', says: 'The extract is built correctly. The failure comes after it, at the upload.' },
-        { id: 'net', title: 'Runtime Manager: network and DNS check', relevant: false, text: 'nslookup pelsalesdata.blob.example.net: OK\nTLS handshake: OK\nPort 443: reachable', says: 'The worker reaches the storage account. This is not a network problem.' },
+        { id: 'net', title: 'Runtime Manager: network and DNS check', relevant: false, text: 'nslookup brightmartfiles.blob.core.windows.net: OK\nTLS handshake: OK\nPort 443: reachable', says: 'The worker reaches the storage account. This is not a network problem.' },
         { id: 'cron', title: 'Scheduler: the run time', relevant: false, text: 'Scheduler: every night at 00:30\nLast start: 00:30:01, on time', says: 'The flow starts on time. The schedule is not the cause.' },
       ],
       edit: {
         hints: [
-          'The connection ends with port="443"/>, so it holds no authentication. The HTTP connector can sign in by itself when you give it an authentication element.',
-          'Open the request connection (end it with > and not />), add an http:authentication with an oauth:client-credentials-grant-type, and close the connection. The client id, the secret, the token URL and the scope are properties.',
-          'Remove the SAS comment and the query-params line at the end. The token now comes from the connector, so nothing adds the SAS any more.',
+          'Open src/main/mule/sales-blob-export.xml in Anypoint Studio, Configuration XML tab.',
+          'End the http:request-connection start tag with >. Replace /> with >',
+          'Add the OAuth client credentials authentication and close the connection. Add: <http:authentication> <oauth:client-credentials-grant-type clientId="${blob.clientId}" clientSecret="${secure::blob.clientSecret}" tokenUrl="${azure.tokenUrl}" scopes="https://storage.azure.com/.default"/> </http:authentication> </http:request-connection>',
+          'Delete the query-params line that adds the SAS. Remove: <http:query-params>#[read(p(\'blob.sas\'),',
+          'Delete the rest of that query-params line. Remove: \'application/x-www-form-urlencoded\')]</http:query-params>',
         ],
         template: `<http:request-config name="Blob_API">
   <http:request-connection protocol="HTTPS"
@@ -1043,11 +1054,11 @@ payload]]></ee:set-payload>
           c3: ' ',
         },
         fields: {
-          open: { accept: (v) => v === '>', note: 'The connection must be opened with > and not closed with />, so the authentication can go inside it.' },
-          auth: { accept: (v) => /<http:authentication>/i.test(v) && /<oauth:client-credentials-grant-type/i.test(v) && /clientId\s*=\s*["'][^"']+["']/i.test(v) && /clientSecret\s*=\s*["']\$\{secure::[^"']+["']/i.test(v) && /tokenUrl\s*=\s*["'][^"']+["']/i.test(v) && /scopes\s*=\s*["']https:\/\/storage\.azure\.com\/\.default["']/i.test(v) && /<\/http:authentication>/i.test(v) && /<\/http:request-connection>/i.test(v), note: 'Use the client credentials grant with a client id, a client secret from the secure properties (secure::), a token URL and the storage scope. Close the authentication and the connection.' },
+          open: { accept: (v) => v === '>', note: 'End the http:request-connection start tag with >.' },
+          auth: { accept: (v) => /<http:authentication>/i.test(v) && /<oauth:client-credentials-grant-type/i.test(v) && /clientId\s*=\s*["'][^"']+["']/i.test(v) && /clientSecret\s*=\s*["']\$\{secure::[^"']+["']/i.test(v) && /tokenUrl\s*=\s*["'][^"']+["']/i.test(v) && /scopes\s*=\s*["']https:\/\/storage\.azure\.com\/\.default["']/i.test(v) && /<\/http:authentication>/i.test(v) && /<\/http:request-connection>/i.test(v), note: 'Add the OAuth client credentials authentication and close the connection.' },
           c1: { accept: (v) => v === '', note: 'This comment says the SAS is added to every request. After the change it is wrong, so remove it.' },
-          c2: { accept: (v) => v === '', note: 'The query-params line adds the SAS to each request. Remove it, or the expired token is still sent.' },
-          c3: { accept: (v) => v === '', note: 'This is the rest of the query-params line with the SAS. Remove it too.' },
+          c2: { accept: (v) => v === '', note: 'Delete the query-params line that adds the SAS.' },
+          c3: { accept: (v) => v === '', note: 'Delete the rest of that query-params line.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -1066,7 +1077,7 @@ payload]]></ee:set-payload>
       back: [['INFO', 'One year later: the new SAS reaches its expiry date'], ['ERROR', 'sales-exportFlow: HTTP:FORBIDDEN 403 AuthenticationFailed, Signature not valid in the specified time frame']],
     },
     permanent: {
-      file: 'src/main/mule/global.xml',
+      file: 'src/main/mule/sales-blob-export.xml',
       where: 'Anypoint Studio: the Blob_API HTTP request configuration, Authentication',
       lang: 'xml',
       before: `<http:request-config name="Blob_API">
@@ -1142,7 +1153,7 @@ payload]]></ee:set-payload>
     runbook: {
       quick: 'Make a new SAS with the least rights needed (write on the exports container), store it in secure properties, restart, and run the export again.',
       permanent: 'Authenticate as a service principal with the OAuth client credentials grant, so tokens are short lived and renewed by the connector. If a SAS must stay, keep it in a vault, issue it short lived, and rotate it on a schedule with an owner.',
-      where: ['src/main/mule/global.xml: http:authentication of Blob_API', 'Runtime Manager: secure properties blob.clientId and blob.clientSecret', 'The storage account: role assignment on the exports container'],
+      where: ['src/main/mule/sales-blob-export.xml: http:authentication of Blob_API', 'Runtime Manager: secure properties blob.clientId and blob.clientSecret', 'The storage account: role assignment on the exports container'],
       prevent: ['Keep a register of every SAS and secret with its expiry date and alert 30 days before', 'Alert on the first 403 from storage, not only on a failed run'],
     },
   },
@@ -1165,7 +1176,7 @@ payload]]></ee:set-payload>
         { label: 'The insert has no way to deal with a scan that is already indexed, so a rerun after a partial run hits the rows of the first try.', ok: true },
         { label: 'The primary key of POD_INDEX is wrong and rejects new scans.', ok: false },
       ],
-      fixWhere: 'src/main/mule/pod-index.xml: the db:insert for each scan',
+      fixWhere: 'src/main/mule/pod-blob-index.xml: the db:insert for each scan',
       fix: [
         { label: 'Truncate POD_INDEX at the start of every run', ok: false, note: 'Customer service sees an empty index while the run builds it, and the scans of all earlier days are gone too.' },
         { label: 'Catch ORA-00001 with On Error Continue around the whole loop', ok: false, note: 'The first duplicate ends the loop and skips the rest of the page. It also hides every other unique violation, including real clashes.' },
@@ -1222,7 +1233,7 @@ payload]]></ee:set-payload>
       plain: {
         happened: 'The nightly flow indexes only 5,000 proof of delivery scans. On a busy day there are 7,300, so 2,300 are never indexed. The flow still reports success.',
         why: 'Azure returns at most 5,000 blobs in one answer. When there are more, it adds a bookmark called NextMarker, and the flow ignores it.',
-        goal: 'Change the flow so it keeps the bookmark and asks for the next page, until there is no bookmark left.',
+        goal: 'Read every page of the blob list.',
       },
       terms: [
         ['Listing', 'A call that asks Azure for the names of the blobs in a folder.'],
@@ -1241,9 +1252,11 @@ payload]]></ee:set-payload>
       ],
       edit: {
         hints: [
-          'The flow lists the folder once, reads every blob of that one answer, and ends. Nothing looks at the bookmark at the end of the answer.',
-          'Move the listing into its own flow. After each page, save the NextMarker in a variable, and call the same flow again while that variable is not empty.',
-          'The query adds maxresults: \'5000\' and the marker. A choice with !isEmpty(vars.marker) calls pod-list-pageFlow again.',
+          'Open src/main/mule/pod-blob-index.xml in Anypoint Studio, Configuration XML tab.',
+          'Add an empty marker variable and move the listing into flow pod-list-pageFlow. Add: <set-variable variableName="marker" value="#[\'\']"/> <flow-ref name="pod-list-pageFlow"/> </flow> <flow name="pod-list-pageFlow">',
+          'Add maxresults and the marker to the query parameters. Add: , maxresults: \'5000\', (marker: vars.marker) if (!isEmpty(vars.marker))',
+          'Save NextMarker in the marker variable. Add: <set-variable variableName="marker" value="#[payload.EnumerationResults.NextMarker default \'\']"/>',
+          'Call pod-list-pageFlow again while marker is not empty. Add: <choice> <when expression="#[!isEmpty(vars.marker)]"> <flow-ref name="pod-list-pageFlow"/> </when> </choice>',
         ],
         template: `<flow name="pod-indexFlow">
   <scheduler>
@@ -1269,10 +1282,10 @@ payload]]></ee:set-payload>
           next: `<choice> <when expression="#[!isEmpty(vars.marker)]"> <flow-ref name="pod-list-pageFlow"/> </when> </choice>`,
         },
         fields: {
-          init: { accept: (v) => /variableName\s*=\s*["']marker["']/i.test(v) && /<flow-ref\s+name\s*=\s*["']pod-list-pageFlow["']/i.test(v) && /<\/flow>/i.test(v) && /<flow\s+name\s*=\s*["']pod-list-pageFlow["']/i.test(v), note: 'The listing must move into its own flow, called pod-list-pageFlow, with a marker variable that starts empty. The main flow calls it once.' },
-          qp: { accept: (v) => /maxresults\s*:\s*["']?\s*([1-9]\d{0,3}|5000)\s*["']?/i.test(v) && /marker\s*:\s*vars\.marker/i.test(v) && /isEmpty\s*\(\s*vars\.marker\s*\)/i.test(v), note: 'The listing must send the marker back when there is one, and ask for at most 5,000 blobs. Azure refuses a bigger page size.' },
-          setm: { accept: (v) => /variableName\s*=\s*["']marker["']/i.test(v) && /NextMarker\s+default\s*(''|"")/i.test(v), note: 'After each page, the marker variable must take the NextMarker of the answer, and be empty when the answer has none.' },
-          next: { accept: (v) => /<choice>/i.test(v) && /!\s*isEmpty\s*\(\s*vars\.marker\s*\)/i.test(v) && /<flow-ref\s+name\s*=\s*["']pod-list-pageFlow["']/i.test(v), note: 'The flow must call itself while the marker is not empty. Without it, only one page is read.' },
+          init: { accept: (v) => /variableName\s*=\s*["']marker["']/i.test(v) && /<flow-ref\s+name\s*=\s*["']pod-list-pageFlow["']/i.test(v) && /<\/flow>/i.test(v) && /<flow\s+name\s*=\s*["']pod-list-pageFlow["']/i.test(v), note: 'Add an empty marker variable and move the listing into flow pod-list-pageFlow.' },
+          qp: { accept: (v) => /maxresults\s*:\s*["']?\s*([1-9]\d{0,3}|5000)\s*["']?/i.test(v) && /marker\s*:\s*vars\.marker/i.test(v) && /isEmpty\s*\(\s*vars\.marker\s*\)/i.test(v), note: 'Add maxresults and the marker to the query parameters.' },
+          setm: { accept: (v) => /variableName\s*=\s*["']marker["']/i.test(v) && /NextMarker\s+default\s*(''|"")/i.test(v), note: 'Save NextMarker in the marker variable.' },
+          next: { accept: (v) => /<choice>/i.test(v) && /!\s*isEmpty\s*\(\s*vars\.marker\s*\)/i.test(v) && /<flow-ref\s+name\s*=\s*["']pod-list-pageFlow["']/i.test(v), note: 'Call pod-list-pageFlow again while marker is not empty.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -1291,7 +1304,7 @@ payload]]></ee:set-payload>
       back: [['INFO', 'pod-indexFlow: nightly run, prefix 2026/11/03/, 5000 blobs'], ['WARN', 'Storage browser shows 6,900 scans for 2026/11/03: 1,900 not indexed again']],
     },
     permanent: {
-      file: 'src/main/mule/pod-index.xml',
+      file: 'src/main/mule/pod-blob-index.xml',
       where: 'Anypoint Studio: the listing of pod-indexFlow',
       lang: 'xml',
       before: `<flow name="pod-indexFlow">
@@ -1392,7 +1405,7 @@ payload]]></ee:set-payload>
     runbook: {
       quick: 'Index the missing scans by running the flow per hour of the day, where each call stays under 5,000 blobs.',
       permanent: 'Page through the listing: pass marker from NextMarker, loop until it is empty, and handle each page before the next call so memory holds one page.',
-      where: ['src/main/mule/pod-index.xml: the http:request of the listing and a new pod-list-pageFlow'],
+      where: ['src/main/mule/pod-blob-index.xml: the http:request of the listing and a new pod-list-pageFlow'],
       prevent: ['Reconcile the count in POD_INDEX with the blob count of the day and alert on a difference', 'Test every listing against a folder with more than one page'],
     },
   },
@@ -1415,7 +1428,7 @@ payload]]></ee:set-payload>
         { label: 'The write damaged the blob, so it needs a new name.', ok: false },
         { label: 'The SAS token does not allow lease actions.', ok: false },
       ],
-      fixWhere: 'src/main/mule/stock-publish.xml: the acquire step, the error handler and the release step',
+      fixWhere: 'src/main/mule/stock-blob-publish.xml: the acquire step, the error handler and the release step',
       fix: [
         { label: 'Run the app on one worker again', ok: false, note: 'It removes the race, and the failover with it. A restart then leaves the shops without snapshots until the worker is back.' },
         { label: 'Wrap the acquire in a Try scope, answer a 409 LeaseAlreadyPresent with On Error Continue that logs INFO and skips the run, and release only when vars.leaseId is set', ok: true, note: 'The loser of the race is an expected case and ends quietly. The error handler is left for real failures, and it no longer sends a release with an empty id.' },
@@ -1451,7 +1464,7 @@ payload]]></ee:set-payload>
     },
     failAt: 'lease',
     metrics: [
-      { id: 'age', label: 'Minutes since stock/current.json was written', start: 35, broken: 1, patched: -4, fixed: -6 },
+      { id: 'age', label: 'Minutes since stock/current.json was written', start: 716, broken: 1, patched: -4, fixed: -6 },
       { id: 'failed', label: 'Runs refused on the lease', start: 3, broken: 0.25, patched: 0, fixed: 0 },
       { id: 'written', label: 'Stock snapshots written today', start: 52, broken: 0, patched: 0.5, fixed: 1 },
     ],
@@ -1468,13 +1481,13 @@ payload]]></ee:set-payload>
     evidence: [
       { title: 'Blob properties of snapshots/stock/current.json', text: 'Lease status    Locked\nLease state     Leased\nLease duration  Infinite\nLast modified   14:08:52' },
       { title: 'The log around 14:09', text: '14:09:02 Put Blob stock/current.json, HTTP:TIMEOUT after 30000 ms\n14:09:02 On Error Propagate: error logged, flow ended (the release step is after the write)\n14:19:00 acquire lease: 409 LeaseAlreadyPresent\n14:29:00 acquire lease: 409 LeaseAlreadyPresent' },
-      { title: 'The lease request in stock-publish.xml', text: '<http:headers>#[{ \'x-ms-lease-action\': \'acquire\',\n    \'x-ms-lease-duration\': \'-1\' }]</http:headers>' },
+      { title: 'The lease request in stock-blob-publish.xml', text: '<http:headers>#[{ \'x-ms-lease-action\': \'acquire\',\n    \'x-ms-lease-duration\': \'-1\' }]</http:headers>' },
     ],
     guide: {
       plain: {
         happened: 'The stock snapshot stopped updating at 14:09. Every run since then fails, and the shops show stock that gets older each minute.',
         why: 'The flow locks the blob with a lease that never ends, writes it, and unlocks it as the last step. At 14:09 the write failed, the unlock step was skipped, and the blob has been locked since.',
-        goal: 'Change the lease so it ends by itself after 60 seconds, and add an error handler that unlocks the blob when the write fails.',
+        goal: 'Make the lease end after 60 seconds and release it when the write fails.',
       },
       terms: [
         ['Lease', 'A lock on a blob. While it is held, only a request with the lease id can write the blob.'],
@@ -1486,16 +1499,19 @@ payload]]></ee:set-payload>
       tools: [
         { id: 'props', title: 'Azure Portal: properties of snapshots/stock/current.json', relevant: true, text: 'Lease status    Locked\nLease state     Leased\nLease duration  Infinite\nLast modified   14:08:52', says: 'The blob is locked with an infinite lease, and it has not been written since 14:08.' },
         { id: 'log', title: 'Runtime Manager: the log around 14:09', relevant: true, text: '14:09:02 ERROR HTTP:TIMEOUT Put Blob, 30000 ms\n14:09:02 ERROR error propagated, no release call after it\n14:19:00 ERROR 409 LeaseAlreadyPresent\n14:29:00 ERROR 409 LeaseAlreadyPresent', says: 'One write timed out, the error skipped the release, and every run after it hits the old lease.' },
-        { id: 'xml', title: 'The flow file stock-publish.xml', relevant: true, text: 'Lease Blob, acquire\n  x-ms-lease-duration: -1\nPut Blob with x-ms-lease-id\nLease Blob, release   (last step)', says: 'The lease never ends by itself, and the release is the last step, so any failure before it leaves the lock.' },
+        { id: 'xml', title: 'The flow file stock-blob-publish.xml', relevant: true, text: 'Lease Blob, acquire\n  x-ms-lease-duration: -1\nPut Blob with x-ms-lease-id\nLease Blob, release   (last step)', says: 'The lease never ends by itself, and the release is the last step, so any failure before it leaves the lock.' },
         { id: 'db', title: 'Database: the STOCK_LEVEL select', relevant: false, text: 'Query time: 1.2 s\nRows read: current\nErrors since 14:09: 0', says: 'The data is read fine. Stock is not stale because of the database.' },
         { id: 'net', title: 'Network of the worker', relevant: false, text: 'Latency to Azure: 45 ms\nTimeouts since 14:09: 0\nDNS lookups: ok', says: 'The network is healthy now. The first timeout was a one time event, and the lock is what stays.' },
         { id: 'sas', title: 'Blob access: the token of the app', relevant: false, text: 'Token valid until 2027-02-10\nPermissions: read, write, create', says: 'The token works. The 409 is a lock problem, not an access problem.' },
       ],
       edit: {
         hints: [
-          'Two things are missing: a lease that ends on its own, and a way to unlock the blob when the write fails.',
-          'Change the duration to a number of seconds between 15 and 60. Wrap the write in a Try with an On Error Propagate that sends the same release call.',
-          'Duration: 60. Open with <try>, then <error-handler> <on-error-propagate>, then the release request, then close the three tags.',
+          'Open src/main/mule/stock-blob-publish.xml in Anypoint Studio, Configuration XML tab.',
+          'Set x-ms-lease-duration to 60. Replace -1 with 60',
+          'Open a try scope before the write. Add: <try>',
+          'Open an error-handler with on-error-propagate. Add: <error-handler> <on-error-propagate>',
+          'In the handler send the lease release request. Add: <http:request config-ref="Blob_API" method="PUT" path="/snapshots/stock/current.json"> <http:query-params>#[{ comp: \'lease\' }]</http:query-params> <http:headers>#[{ \'x-ms-lease-action\': \'release\', \'x-ms-lease-id\': vars.leaseId }]</http:headers> </http:request>',
+          'Close on-error-propagate, error-handler and try. Add: </on-error-propagate> </error-handler> </try>',
         ],
         template: `<set-variable variableName="snapshot" value="#[payload]"/>
 <http:request config-ref="Blob_API" method="PUT"
@@ -1530,11 +1546,11 @@ payload]]></ee:set-payload>
           h2: '</on-error-propagate> </error-handler> </try>',
         },
         fields: {
-          dur: { accept: (v) => /^(1[5-9]|[2-5]\d|60)$/.test(v), note: 'The lease still never ends by itself, or it is longer than Azure allows. A finite lease is 15 to 60 seconds.' },
-          open: { accept: (v) => /^<try>$/i.test(v), note: 'The write must sit inside a Try scope, so the error handler can see its errors.' },
-          h1: { accept: (v) => /^<error-handler>\s*<on-error-propagate(\s+[^>]*)?>$/i.test(v), note: 'Use On Error Propagate here. On Error Continue would hide the failure and the run would be reported as good.' },
-          rel: { accept: (v) => /comp\s*:\s*['"]lease['"]/i.test(v) && /x-ms-lease-action['"]?\s*:\s*['"]release['"]/i.test(v) && /x-ms-lease-id['"]?\s*:\s*vars\.leaseId/i.test(v) && /method\s*=\s*["']PUT["']/i.test(v), note: 'The handler must send the same release call as the last step: comp lease, action release, and the lease id.' },
-          h2: { accept: (v) => /^<\/on-error-propagate>\s*<\/error-handler>\s*<\/try>$/i.test(v), note: 'Close the three tags in order: on-error-propagate, error-handler, try.' },
+          dur: { accept: (v) => /^(1[5-9]|[2-5]\d|60)$/.test(v), note: 'Set x-ms-lease-duration to 60.' },
+          open: { accept: (v) => /^<try>$/i.test(v), note: 'Open a try scope before the write.' },
+          h1: { accept: (v) => /^<error-handler>\s*<on-error-propagate(\s+[^>]*)?>$/i.test(v), note: 'Open an error-handler with on-error-propagate.' },
+          rel: { accept: (v) => /comp\s*:\s*['"]lease['"]/i.test(v) && /x-ms-lease-action['"]?\s*:\s*['"]release['"]/i.test(v) && /x-ms-lease-id['"]?\s*:\s*vars\.leaseId/i.test(v) && /method\s*=\s*["']PUT["']/i.test(v), note: 'In the handler send the lease release request.' },
+          h2: { accept: (v) => /^<\/on-error-propagate>\s*<\/error-handler>\s*<\/try>$/i.test(v), note: 'Close on-error-propagate, error-handler and try.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -1553,7 +1569,7 @@ payload]]></ee:set-payload>
       back: [['WARN', 'stock-publishFlow: run {n}, Put Blob HTTP:TIMEOUT, the lease was not released'], ['ERROR', 'stock-publishFlow: HTTP:CONFLICT 409 LeaseAlreadyPresent, the blob is locked again']],
     },
     permanent: {
-      file: 'src/main/mule/stock-publish.xml',
+      file: 'src/main/mule/stock-blob-publish.xml',
       where: 'Anypoint Studio: the lease, the Put Blob and the release in stock-publishFlow',
       lang: 'xml',
       before: `<set-variable variableName="snapshot" value="#[payload]"/>
@@ -1676,7 +1692,7 @@ payload]]></ee:set-payload>
     runbook: {
       quick: 'Break the lease on the blob with the Azure CLI so the next run can take it, and check that the new snapshot is written.',
       permanent: 'Take a lease with a finite duration (15 to 60 seconds), pass its id on the write, and release it in the error handler as well as after the write. A finite lease frees the blob by itself even when the worker dies.',
-      where: ['src/main/mule/stock-publish.xml: the acquire, the write and the release of stock-publishFlow'],
+      where: ['src/main/mule/stock-blob-publish.xml: the acquire, the write and the release of stock-publishFlow'],
       prevent: ['Never use an infinite lease from a flow that can fail between the acquire and the release', 'Alert when stock/current.json is older than three schedule cycles'],
     },
   },
@@ -1698,7 +1714,7 @@ payload]]></ee:set-payload>
         { label: 'The manifest file in the container is empty.', ok: false },
         { label: 'The validator stores the event id before the load, so a failed load leaves the id marked as handled and the retry is dropped as a duplicate.', ok: true },
       ],
-      fixWhere: 'src/main/mule/manifest-loader.xml: the idempotent validator and the end of manifest-eventFlow',
+      fixWhere: 'src/main/mule/manifest-blob-loader.xml: the idempotent validator and the end of manifest-eventFlow',
       fix: [
         { label: 'Raise the Event Grid maximum delivery attempts to 30', ok: false, note: 'Every extra attempt is answered 200 as a duplicate. More retries cannot load a manifest that the flow refuses to look at.' },
         { label: 'Remove the validator and look for the file name in MANIFEST_LINE at the start', ok: false, note: 'Two deliveries that arrive together both find nothing and both load. The duplicate load is back.' },
@@ -1751,15 +1767,15 @@ payload]]></ee:set-payload>
       fixed: [['INFO', 'manifest-eventFlow: event {id}, manifest loaded once, 410 lines']],
     },
     evidence: [
-      { title: 'Event Grid delivery log', text: 'id 7c1e0a52  attempt 1  14:02:11  timeout after 30 s\nid 7c1e0a52  attempt 2  14:02:41  200 OK after 38 s\nBoth attempts reached the app.' },
+      { title: 'Event Grid delivery log', text: 'id 7c1e0a52  attempt 1  01:40:11  timeout after 30 s\nid 7c1e0a52  attempt 2  01:40:41  200 OK after 38 s\nBoth attempts reached the app.' },
       { title: 'SELECT manifest_id, line_no, COUNT(*) FROM MANIFEST_LINE GROUP BY manifest_id, line_no HAVING COUNT(*) > 1', text: 'man_20261102_04.csv   1   2\nman_20261102_04.csv   2   2\nman_20261102_04.csv   3   2\n... 410 lines, each twice' },
-      { title: 'The listener flow in manifest-loader.xml', text: '<http:listener config-ref="Events_Listener" path="/events/blob-created"/>\n<!-- no check that this event id was handled before -->' },
+      { title: 'The listener flow in manifest-blob-loader.xml', text: '<http:listener config-ref="Events_Listener" path="/events/blob-created"/>\n<!-- no check that this event id was handled before -->' },
     ],
     guide: {
       plain: {
         happened: 'Some shipment manifests show every line twice in the Oracle table.',
         why: 'Event Grid sends an event again when the answer takes more than 30 seconds. A large manifest takes 40 seconds to load, so the app receives the same event twice and loads the manifest twice.',
-        goal: 'Make the app remember each event id, so a repeated event is answered with 200 and not loaded again.',
+        goal: 'Load each Event Grid event once.',
       },
       terms: [
         ['Event Grid', 'The Azure service that tells the app a blob was created, with an HTTP call.'],
@@ -1769,18 +1785,20 @@ payload]]></ee:set-payload>
         ['TTL', 'Time to live. After this time the stored id is removed.'],
       ],
       tools: [
-        { id: 'delivery', title: 'Event Grid: the delivery log of one event', relevant: true, text: 'id 7c1e0a52  attempt 1  14:02:11  timeout after 30 s\nid 7c1e0a52  attempt 2  14:02:41  200 OK after 38 s\nBoth attempts reached the app', says: 'The first answer was too slow, so Event Grid sent the same event again. Both deliveries reached the app.' },
+        { id: 'delivery', title: 'Event Grid: the delivery log of one event', relevant: true, text: 'id 7c1e0a52  attempt 1  01:40:11  timeout after 30 s\nid 7c1e0a52  attempt 2  01:40:41  200 OK after 38 s\nBoth attempts reached the app', says: 'The first answer was too slow, so Event Grid sent the same event again. Both deliveries reached the app.' },
         { id: 'oracle', title: 'Oracle: lines per manifest in MANIFEST_LINE', relevant: true, text: 'manifest_id           line_no  count\nman_20261102_04.csv   1        2\nman_20261102_04.csv   2        2\nman_20261102_04.csv   3        2\n... 410 lines, each twice', says: 'The whole manifest is in the table twice. The load ran two times, not one run with a repeated row.' },
-        { id: 'xml', title: 'The flow file manifest-loader.xml', relevant: true, text: 'http:listener path="/events/blob-created"\nset-variable blobName\nazure-storage:download-blob\ndb:bulk-insert\n(nothing checks the event id)', says: 'The flow loads every event it receives. It has no memory of the events it has already handled.' },
+        { id: 'xml', title: 'The flow file manifest-blob-loader.xml', relevant: true, text: 'http:listener path="/events/blob-created"\nset-variable blobName\nazure-storage:download-blob\ndb:bulk-insert\n(nothing checks the event id)', says: 'The flow loads every event it receives. It has no memory of the events it has already handled.' },
         { id: 'store', title: 'Storage browser: the manifests container', relevant: false, text: 'man_20261102_04.csv   1 file, uploaded once at 14:01\nVersions: 1\nBlob created events: 1', says: 'The blob was uploaded only once. The repeat comes from the delivery, not from the supplier.' },
         { id: 'mem', title: 'Runtime Manager: memory and restarts', relevant: false, text: 'Heap used 36%\nRestarts today: 0\nCPU 15%', says: 'The worker is healthy and did not restart, so no crash caused a rerun.' },
         { id: 'sas', title: 'Blob access: the token of the app', relevant: false, text: 'Token valid until 2027-02-20\nPermissions: read, list', says: 'The token works. The manifest was read well, twice.' },
       ],
       edit: {
         hints: [
-          'The app needs a place that remembers event ids, a check at the start of the flow, and an answer for the case where the id is already known.',
-          'Add an object store, an idempotent-message-validator on the event id right after the listener, and an on-error-continue for the error type DUPLICATE_MESSAGE.',
-          'Validator: idExpression="#[payload[0].id]" with objectStore="Event_Store". The handler answers with a payload, so Event Grid gets 200.',
+          'Open src/main/mule/manifest-blob-loader.xml in Anypoint Studio, Configuration XML tab.',
+          'Add a persistent os:object-store named Event_Store. Add: <os:object-store name="Event_Store" persistent="true" entryTtl="1" entryTtlUnit="DAYS" expirationInterval="1" expirationIntervalUnit="HOURS"/>',
+          'Add an idempotent-message-validator on payload[0].id using Event_Store. Add: <idempotent-message-validator idExpression="#[payload[0].id]" objectStore="Event_Store"/>',
+          'Add an on-error-continue for DUPLICATE_MESSAGE. Add: <error-handler> <on-error-continue type="DUPLICATE_MESSAGE">',
+          'In it set a payload so the answer is 200, then close the handler. Add: <logger level="WARN" message="Repeated event ignored"/> <set-payload value="#[\'duplicate ignored\']"/> </on-error-continue> </error-handler>',
         ],
         template: `[[store|]]
 <flow name="manifest-eventFlow">
@@ -1812,10 +1830,10 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
           h2: `<logger level="WARN" message="Repeated event ignored"/> <set-payload value="#['duplicate ignored']"/> </on-error-continue> </error-handler>`,
         },
         fields: {
-          store: { accept: (v) => /<os:object-store/i.test(v) && /name\s*=\s*["']Event_Store["']/i.test(v) && /persistent\s*=\s*["']true["']/i.test(v) && /entryTtl\s*=/i.test(v), note: 'The store of event ids must be persistent, so a restart or a second worker does not forget the ids, and it needs a TTL so old ids are cleared.' },
-          valid: { accept: (v) => /<idempotent-message-validator/i.test(v) && /idExpression\s*=\s*["']#\[\s*payload\[0\]\.id\s*\]["']/i.test(v) && /objectStore\s*=\s*["']Event_Store["']/i.test(v), note: 'The validator must read the id of the event, payload[0].id, and use the Event_Store. A check on the blob name would block a manifest that is uploaded again on purpose.' },
-          h1: { accept: (v) => /^<error-handler>\s*<on-error-continue\s+type\s*=\s*["']DUPLICATE_MESSAGE["']\s*>$/i.test(v), note: 'The handler must catch the type DUPLICATE_MESSAGE with On Error Continue. A propagate would send an error to Event Grid, which would send the event again.' },
-          h2: { accept: (v) => /<set-payload/i.test(v) && /<\/on-error-continue>\s*<\/error-handler>$/i.test(v), note: 'The handler must set a payload so the listener answers 200, then close the on-error-continue and the error-handler.' },
+          store: { accept: (v) => /<os:object-store/i.test(v) && /name\s*=\s*["']Event_Store["']/i.test(v) && /persistent\s*=\s*["']true["']/i.test(v) && /entryTtl\s*=/i.test(v), note: 'Add a persistent os:object-store named Event_Store.' },
+          valid: { accept: (v) => /<idempotent-message-validator/i.test(v) && /idExpression\s*=\s*["']#\[\s*payload\[0\]\.id\s*\]["']/i.test(v) && /objectStore\s*=\s*["']Event_Store["']/i.test(v), note: 'Add an idempotent-message-validator on payload[0].id using Event_Store.' },
+          h1: { accept: (v) => /^<error-handler>\s*<on-error-continue\s+type\s*=\s*["']DUPLICATE_MESSAGE["']\s*>$/i.test(v), note: 'Add an on-error-continue for DUPLICATE_MESSAGE.' },
+          h2: { accept: (v) => /<set-payload/i.test(v) && /<\/on-error-continue>\s*<\/error-handler>$/i.test(v), note: 'In it set a payload so the answer is 200, then close the handler.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -1834,7 +1852,7 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
       back: [['INFO', 'manifest-eventFlow: event {id} for manifests/man_20261103_09.csv, 52 s to load'], ['WARN', 'manifest-eventFlow: event {id} received again, MANIFEST_LINE has the manifest twice']],
     },
     permanent: {
-      file: 'src/main/mule/manifest-loader.xml',
+      file: 'src/main/mule/manifest-blob-loader.xml',
       where: 'Anypoint Studio: the start of manifest-eventFlow and the error handler of the flow',
       lang: 'xml',
       before: `<flow name="manifest-eventFlow">
@@ -1952,7 +1970,7 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
     runbook: {
       quick: 'Delete the repeated rows of the affected manifests in Oracle and rerun the reports.',
       permanent: 'Treat every event as a possible repeat. Validate the event id with an Idempotent Message Validator on a persistent object store, and answer 200 on MULE:DUPLICATE_MESSAGE so the delivery is closed. Clean the existing repeated rows once.',
-      where: ['src/main/mule/manifest-loader.xml: the idempotent-message-validator, the object store and the on-error-continue of manifest-eventFlow'],
+      where: ['src/main/mule/manifest-blob-loader.xml: the idempotent-message-validator, the object store and the on-error-continue of manifest-eventFlow'],
       prevent: ['Key a repeat check on the event id, not on the blob name, so a corrected file with the same name is still loaded', 'Add a unique key on manifest_id and line_no in Oracle as a second guard'],
     },
   },
@@ -1975,7 +1993,7 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
         { label: 'The copy failed with a size mismatch.', ok: false },
         { label: 'The poll interval is too short, so Azure refuses the status calls.', ok: false },
       ],
-      fixWhere: 'src/main/mule/catalog-archive.xml: the start of catalog-archiveFlow, before the Copy Blob call',
+      fixWhere: 'src/main/mule/catalog-blob-archive.xml: the start of catalog-archiveFlow, before the Copy Blob call',
       fix: [
         { label: 'Raise the poll limit to 10,000', ok: false, note: 'The flow thread waits for hours on one catalog, other catalogs queue behind it, and a worker restart still loses the wait.' },
         { label: 'Abort the pending copy at the start of every run and copy again', ok: false, note: 'It throws away 11.4 GB of work each night, so a catalog that needs more than one night never finishes.' },
@@ -2024,14 +2042,14 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
     },
     evidence: [
       { title: 'Get Blob Properties of vault/catalog_20261102_03.zip', text: 'x-ms-copy-status              failed\nx-ms-copy-status-description  404 The specified blob does not exist\nContent-Length                0' },
-      { title: 'The log at the time of the move', text: '02:10:04 Copy Blob catalog_20261102_03.zip, 6.8 GB, 202 Accepted, x-ms-copy-status pending\n02:10:05 Delete blob catalog-in/catalog_20261102_03.zip, 202 Accepted\n02:10:09 the copy finds no source' },
-      { title: 'The two calls in catalog-archive.xml', text: '<http:request method="PUT" ...>  Copy Blob, uses x-ms-copy-source\n<azure-storage:delete-blob ...>  runs on the next line, no check of the copy' },
+      { title: 'The log at the time of the move', text: '01:10:04 Copy Blob catalog_20261102_03.zip, 6.8 GB, 202 Accepted, x-ms-copy-status pending\n01:10:05 Delete blob catalog-in/catalog_20261102_03.zip, 202 Accepted\n01:10:09 the copy finds no source' },
+      { title: 'The two calls in catalog-blob-archive.xml', text: '<http:request method="PUT" ...>  Copy Blob, uses x-ms-copy-source\n<azure-storage:delete-blob ...>  runs on the next line, no check of the copy' },
     ],
     guide: {
       plain: {
         happened: 'Three supplier catalogs are gone from the intake container, and the archive holds an empty file for each of them.',
         why: 'The copy of a 6 GB catalog runs in the background and takes minutes. The flow deleted the source as soon as Azure said it had accepted the request, so the copy lost its source.',
-        goal: 'Change the flow so it waits until the copy is really finished and the size matches, and only then deletes the source.',
+        goal: 'Delete the source only after the vault copy is finished and complete.',
       },
       terms: [
         ['Copy Blob', 'An Azure call that copies a blob to another place. For a large file it only starts the copy and answers at once.'],
@@ -2042,17 +2060,18 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
       ],
       tools: [
         { id: 'props', title: 'Azure Portal: properties of vault/catalog_20261102_03.zip', relevant: true, text: 'Copy status              failed\nCopy status description  404 The specified blob does not exist\nContent length          0', says: 'The copy failed because its source was gone, and the file in the vault is empty.' },
-        { id: 'log', title: 'Runtime Manager: the log at 02:10', relevant: true, text: '02:10:04 INFO Copy Blob catalog_20261102_03.zip, 6.8 GB, 202 Accepted, copy status pending\n02:10:05 INFO Delete blob catalog-in/catalog_20261102_03.zip, 202 Accepted\n02:10:09 ERROR the copy finds no source', says: 'The delete ran one second after the copy started. The copy was still pending and needed the source for minutes.' },
-        { id: 'xml', title: 'The flow file catalog-archive.xml', relevant: true, text: 'http:request PUT, x-ms-copy-source\nazure-storage:delete-blob   (next line)', says: 'Nothing sits between the copy call and the delete. The flow never checks the copy status or the size.' },
+        { id: 'log', title: 'Runtime Manager: the log at 01:10', relevant: true, text: '01:10:04 INFO Copy Blob catalog_20261102_03.zip, 6.8 GB, 202 Accepted, copy status pending\n01:10:05 INFO Delete blob catalog-in/catalog_20261102_03.zip, 202 Accepted\n01:10:09 ERROR the copy finds no source', says: 'The delete ran one second after the copy started. The copy was still pending and needed the source for minutes.' },
+        { id: 'xml', title: 'The flow file catalog-blob-archive.xml', relevant: true, text: 'http:request PUT, x-ms-copy-source\nazure-storage:delete-blob   (next line)', says: 'Nothing sits between the copy call and the delete. The flow never checks the copy status or the size.' },
         { id: 'access', title: 'The vault account: roles and keys', relevant: false, text: 'Role of the app: Storage Blob Data Contributor\nAuthentication errors, last 24 hours: 0\nKey rotation: not due', says: 'The app can write to the vault. The copy did not fail because of access.' },
         { id: 'mem', title: 'Runtime Manager: memory and CPU', relevant: false, text: 'Heap used 27%\nCPU 9%\nRestarts today: 0', says: 'The worker is healthy. It only sends requests and does not hold the catalog.' },
         { id: 'net', title: 'Azure Portal: the copy bandwidth between accounts', relevant: false, text: 'Copy rate: about 40 MB/s\nThrottled requests: 0\nServer errors: 0', says: 'The copy runs at a normal speed. It only takes minutes, which the flow did not wait for.' },
       ],
       edit: {
         hints: [
-          'Copy Blob answers at once and copies in the background. The delete must wait for a sign that the copy is done.',
-          'Poll the vault blob with a HEAD request inside Until Successful, until x-ms-copy-status is success. Then compare content-length with the size of the source.',
-          'Poll: maxRetries 360, millisBetweenRetries 10000, validation:is-true on x-ms-copy-status == \'success\'. Size: content-length as Number == vars.sourceSize.',
+          'Open src/main/mule/catalog-blob-archive.xml in Anypoint Studio, Configuration XML tab.',
+          'Add an until-successful that sends HEAD to the vault blob. Add: <until-successful maxRetries="360" millisBetweenRetries="10000"> <http:request config-ref="Vault_API" method="HEAD" path="#[\'/catalog-archive/\' ++ vars.blobName]"/>',
+          'Check that x-ms-copy-status is success and close the until-successful. Add: <validation:is-true expression="#[attributes.headers.\'x-ms-copy-status\' == \'success\']" message="Copy still running"/> </until-successful>',
+          'Check that the vault size equals vars.sourceSize. Add: <validation:is-true expression="#[attributes.headers.\'content-length\' as Number == vars.sourceSize]" message="Vault copy size does not match the source"/>',
         ],
         template: `<http:request config-ref="Vault_API" method="PUT"
     path="#['/catalog-archive/' ++ vars.blobName]">
@@ -2070,9 +2089,9 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
           size: `<validation:is-true expression="#[attributes.headers.'content-length' as Number == vars.sourceSize]" message="Vault copy size does not match the source"/>`,
         },
         fields: {
-          poll1: { accept: (v) => /<until-successful/i.test(v) && /method\s*=\s*["']HEAD["']/i.test(v) && /maxRetries\s*=\s*["']\s*(\d+)\s*["']/i.test(v) && Number(v.match(/maxRetries\s*=\s*["']\s*(\d+)/i)[1]) >= 30 && /millisBetweenRetries\s*=\s*["']\s*([1-9]\d{3,})\s*["']/i.test(v) && /Vault_API/.test(v), note: 'The poll must read the vault blob with a HEAD request, and it must try many times with a pause of seconds, because a 6 GB copy takes minutes.' },
-          poll2: { accept: (v) => /<validation:is-true/i.test(v) && /x-ms-copy-status/i.test(v) && /==\s*['"]success['"]/i.test(v) && /<\/until-successful>/i.test(v), note: 'The poll must pass only when x-ms-copy-status is success, and then close the until-successful. A status of pending must fail the check so it is tried again.' },
-          size: { accept: (v) => /<validation:is-true/i.test(v) && /content-length/i.test(v) && /vars\.sourceSize/.test(v) && /==/.test(v), note: 'A success status is not enough proof. Compare the content-length of the vault blob with the size of the source before the delete.' },
+          poll1: { accept: (v) => /<until-successful/i.test(v) && /method\s*=\s*["']HEAD["']/i.test(v) && /maxRetries\s*=\s*["']\s*(\d+)\s*["']/i.test(v) && Number(v.match(/maxRetries\s*=\s*["']\s*(\d+)/i)[1]) >= 30 && /millisBetweenRetries\s*=\s*["']\s*([1-9]\d{3,})\s*["']/i.test(v) && /Vault_API/.test(v), note: 'Add an until-successful that sends HEAD to the vault blob.' },
+          poll2: { accept: (v) => /<validation:is-true/i.test(v) && /x-ms-copy-status/i.test(v) && /==\s*['"]success['"]/i.test(v) && /<\/until-successful>/i.test(v), note: 'Check that x-ms-copy-status is success and close the until-successful.' },
+          size: { accept: (v) => /<validation:is-true/i.test(v) && /content-length/i.test(v) && /vars\.sourceSize/.test(v) && /==/.test(v), note: 'Check that the vault size equals vars.sourceSize.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -2091,7 +2110,7 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
       back: [['INFO', 'catalog-archiveFlow: delete step enabled again, Copy Blob catalog_20261110_01.zip, 5.9 GB, 202 Accepted'], ['ERROR', 'catalog-archiveFlow: source deleted, vault copy failed, catalog_20261110_01.zip is lost']],
     },
     permanent: {
-      file: 'src/main/mule/catalog-archive.xml',
+      file: 'src/main/mule/catalog-blob-archive.xml',
       where: 'Anypoint Studio: the Copy Blob request and the Delete blob of catalog-archiveFlow',
       lang: 'xml',
       before: `<http:request config-ref="Vault_API" method="PUT"
@@ -2166,7 +2185,7 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
     runbook: {
       quick: 'Get the lost catalogs from the suppliers, stop the delete step, and archive by hand with the copy status checked.',
       permanent: 'Delete the source only after the copy is proven: poll x-ms-copy-status until success, compare the size with the source, then delete. Let a copy that never succeeds fail the run and keep the source.',
-      where: ['src/main/mule/catalog-archive.xml: the until-successful and the validation between the Copy Blob and the delete-blob'],
+      where: ['src/main/mule/catalog-blob-archive.xml: the until-successful and the validation between the Copy Blob and the delete-blob'],
       prevent: ['Test every move step with a blob larger than the biggest one the supplier can send', 'Keep soft delete on the intake container as a second safety net, and alert on a 0 byte blob in the vault'],
     },
   },
@@ -2236,14 +2255,14 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
     },
     evidence: [
       { title: 'Get Blob Properties of receipts/100234.pdf', text: 'Content-Type         application/octet-stream\nContent-Length       49,812\nContent-Disposition  (not set)\nx-ms-blob-type       BlockBlob' },
-      { title: 'Curl against the receipt link', text: 'GET https://brightmart.blob.example.net/receipts/100234.pdf\nHTTP/1.1 200 OK\nContent-Type: application/octet-stream\nThe same blob uploaded in the portal shows Content-Type: application/pdf' },
-      { title: 'The upload in receipt-publish.xml', text: '<http:request config-ref="Blob_API" method="PUT" path="...">\n  <http:headers>#[{ \'x-ms-blob-type\': \'BlockBlob\' }]</http:headers>' },
+      { title: 'Curl against the receipt link', text: 'GET https://brightmartfiles.blob.core.windows.net/receipts/100234.pdf\nHTTP/1.1 200 OK\nContent-Type: application/octet-stream\nThe same blob uploaded in the portal shows Content-Type: application/pdf' },
+      { title: 'The upload in receipt-blob-publish.xml', text: '<http:request config-ref="Blob_API" method="PUT" path="...">\n  <http:headers>#[{ \'x-ms-blob-type\': \'BlockBlob\' }]</http:headers>' },
     ],
     guide: {
       plain: {
         happened: 'Customers click a receipt link on the portal and get a download with no extension, not a PDF shown in the browser tab.',
         why: 'The PDF files are fine. Azure serves each blob with the content type stored on it, and the flow never sets one, so Azure uses a default that browsers only download.',
-        goal: 'Change the upload so each blob is stored with the right content type, taken from its file extension.',
+        goal: 'Store each blob with the content type of its extension.',
       },
       terms: [
         ['Content type', 'A label on a file that tells the browser what it is, like application/pdf for a PDF.'],
@@ -2254,16 +2273,17 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
       tools: [
         { id: 'props', title: 'Azure Portal: properties of receipts/100234.pdf', relevant: true, text: 'Content type          application/octet-stream\nContent length        49,812\nContent disposition   (not set)\nBlob type             Block blob', says: 'The blob has the default content type. This is what the browser receives.' },
         { id: 'curl', title: 'A request to the receipt link with curl', relevant: true, text: 'GET /receipts/100234.pdf\nHTTP/1.1 200 OK\nContent-Type: application/octet-stream\n(the same file uploaded by hand: application/pdf)', says: 'The server answers with the wrong type. The same file uploaded in the portal has the right one, so the upload is the difference.' },
-        { id: 'xml', title: 'The flow file receipt-publish.xml', relevant: true, text: 'http:request PUT /receipts/{orderId}.pdf\n  headers: x-ms-blob-type: BlockBlob\n  (no content type header)', says: 'The upload sends only the blob type. Nothing tells Azure the file is a PDF.' },
+        { id: 'xml', title: 'The flow file receipt-blob-publish.xml', relevant: true, text: 'http:request PUT /receipts/{orderId}.pdf\n  headers: x-ms-blob-type: BlockBlob\n  (no content type header)', says: 'The upload sends only the blob type. Nothing tells Azure the file is a PDF.' },
         { id: 'file', title: 'A receipt opened on a laptop', relevant: false, text: 'receipts/100234.pdf downloaded as 100234\nRenamed to 100234.pdf and opened\nPages: 1, content correct', says: 'The bytes are a good PDF. Only the label on the blob is wrong.' },
         { id: 'log', title: 'Runtime Manager: the log of receipt-blob-publish', relevant: false, text: 'PUT /receipts/100301.pdf, 201 Created\nPUT /receipts/100302.pdf, 201 Created\nErrors today: 0', says: 'Every upload works and returns 201. The flow does not fail, it only stores the wrong type.' },
-        { id: 'portal', title: 'The portal page: the receipt link', relevant: false, text: 'Link: https://brightmart.blob.example.net/receipts/100234.pdf\nSAS: valid, read allowed', says: 'The link points to the right blob and the access works. The link is not the problem.' },
+        { id: 'portal', title: 'The portal page: the receipt link', relevant: false, text: 'Link: https://brightmartfiles.blob.core.windows.net/receipts/100234.pdf\nSAS: valid, read allowed', says: 'The link points to the right blob and the access works. The link is not the problem.' },
       ],
       edit: {
         hints: [
-          'Azure keeps the content type as a property of the blob. It takes it from a header of the Put Blob call, and the flow sends none.',
-          'Pick the type from the file extension, then send it in the header x-ms-blob-content-type. Add x-ms-blob-content-disposition so the browser shows the file.',
-          'Header values: vars.contentType and \'inline\'. The path uses vars.ext, and the variable maps pdf, png and csv to their types.',
+          'Open src/main/mule/receipt-blob-publish.xml in Anypoint Studio, Configuration XML tab.',
+          'Add a contentType variable looked up from vars.ext. Add: <set-variable variableName="contentType" value="#[{ pdf: \'application/pdf\', png: \'image/png\', csv: \'text/csv\' }[vars.ext] default \'application/octet-stream\']"/>',
+          'Build the path with vars.ext in place of .pdf. Replace \'.pdf\' with \'.\' ++ vars.ext',
+          'Add the headers x-ms-blob-content-type and x-ms-blob-content-disposition. Add: , \'x-ms-blob-content-type\': vars.contentType, \'x-ms-blob-content-disposition\': \'inline\'',
         ],
         template: `[[ct|]]
 <http:request config-ref="Blob_API" method="PUT"
@@ -2277,10 +2297,10 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
           hdr: `, 'x-ms-blob-content-type': vars.contentType, 'x-ms-blob-content-disposition': 'inline'`,
         },
         fields: {
-          ct: { accept: (v) => /<set-variable/i.test(v) && /variableName\s*=\s*["']contentType["']/i.test(v) && /application\/pdf/i.test(v) && /default\s+['"]application\/octet-stream['"]/i.test(v), note: 'The type must be looked up from the extension, with application/pdf for pdf and a safe default for an unknown extension.' },
-          ext: { accept: (v) => /^['"]\.['"]\s*\+\+\s*vars\.ext$/.test(v), note: 'The path still ends in .pdf. A PNG or a CSV would get the wrong name. Build it from vars.ext.' },
+          ct: { accept: (v) => /<set-variable/i.test(v) && /variableName\s*=\s*["']contentType["']/i.test(v) && /application\/pdf/i.test(v) && /default\s+['"]application\/octet-stream['"]/i.test(v), note: 'Add a contentType variable looked up from vars.ext.' },
+          ext: { accept: (v) => /^['"]\.['"]\s*\+\+\s*vars\.ext$/.test(v), note: 'Build the path with vars.ext in place of .pdf.' },
           bt: { accept: (v) => /^BlockBlob$/i.test(v), note: 'Leave the blob type alone. These files are uploaded as block blobs.' },
-          hdr: { accept: (v) => /x-ms-blob-content-type['"]?\s*:\s*vars\.contentType/i.test(v) && /x-ms-blob-content-disposition['"]?\s*:\s*['"]inline['"]/i.test(v), note: 'Use the header x-ms-blob-content-type with the looked up type, and x-ms-blob-content-disposition inline. A plain Content-Type header only describes the request, Azure does not store it.' },
+          hdr: { accept: (v) => /x-ms-blob-content-type['"]?\s*:\s*vars\.contentType/i.test(v) && /x-ms-blob-content-disposition['"]?\s*:\s*['"]inline['"]/i.test(v), note: 'Add the headers x-ms-blob-content-type and x-ms-blob-content-disposition.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -2299,7 +2319,7 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
       back: [['INFO', 'receipt-publishFlow: PUT /receipts/{n}.pdf, 201 Created'], ['WARN', 'Portal: receipt {n} downloaded, not displayed. New receipts are octet-stream again.']],
     },
     permanent: {
-      file: 'src/main/mule/receipt-publish.xml',
+      file: 'src/main/mule/receipt-blob-publish.xml',
       where: 'Anypoint Studio: the headers of the Put Blob request in receipt-publishFlow',
       lang: 'xml',
       before: `<http:request config-ref="Blob_API" method="PUT"
@@ -2359,7 +2379,7 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
     runbook: {
       quick: 'Set the content type on the stored receipts with az storage blob update so the portal links open again.',
       permanent: 'Send x-ms-blob-content-type on every upload, taken from the file extension with a safe default, and x-ms-blob-content-disposition inline for files meant to be shown. Backfill the old blobs once.',
-      where: ['src/main/mule/receipt-publish.xml: the headers of the Put Blob request and the contentType variable'],
+      where: ['src/main/mule/receipt-blob-publish.xml: the headers of the Put Blob request and the contentType variable'],
       prevent: ['Add a check of the Content-Type of the stored blob to the test of every upload flow', 'Keep the extension to type lookup in one shared flow so every app sends the same types'],
     },
   },
@@ -2382,7 +2402,7 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
         { label: 'The pricing job that makes the labels started late.', ok: false },
         { label: 'The network link to the storage account is full.', ok: false },
       ],
-      fixWhere: 'src/main/mule/label-publish.xml: the blob name and maxConcurrency of the upload',
+      fixWhere: 'src/main/mule/label-blob-publish.xml: the blob name and maxConcurrency of the upload',
       fix: [
         { label: 'Put a 3 character hash of the label id in front of the blob name, then raise maxConcurrency to 50', ok: true, note: 'Names that start differently spread over many partitions, so a higher rate does not pile up on one range. The same 40,000 labels take about 12 minutes.' },
         { label: 'Raise maxConcurrency back to 100 with the names as they are', ok: false, note: 'The names still sort together, so the 503 ServerBusy answers come back, as in the first incident.' },
@@ -2434,15 +2454,15 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
       fixed: [['INFO', 'label-publishFlow: shelf_00{n}.json, 201 Created, 10 threads in flight']],
     },
     evidence: [
-      { title: 'Storage account: metrics for the labels container', text: 'Throttling errors (ServerBusy) 02:04 to 02:11   13,989\nSuccessful requests per second at the peak   1,140\nThe 503 answers carry a Retry-After header of 5 to 12 seconds' },
+      { title: 'Storage account: metrics for the labels container', text: 'Throttling errors (ServerBusy) 01:04 to 01:11   13,989\nSuccessful requests per second at the peak   1,140\nThe 503 answers carry a Retry-After header of 5 to 12 seconds' },
       { title: 'Blob names in the labels container', text: 'shelf_0021870.json\nshelf_0021871.json\nshelf_0021872.json\nOne sorted run of names, so most writes hit the same range of the index' },
-      { title: 'The loop in label-publish.xml', text: '<parallel-foreach maxConcurrency="100">\n  <http:request config-ref="Blob_API" method="PUT" path="#[\'/labels/\' ++ payload.name]"/>\n</parallel-foreach>\n<!-- no retry, the error handler logs and moves on -->' },
+      { title: 'The loop in label-blob-publish.xml', text: '<parallel-foreach maxConcurrency="100">\n  <http:request config-ref="Blob_API" method="PUT" path="#[\'/labels/\' ++ payload.name]"/>\n</parallel-foreach>\n<!-- no retry, the error handler logs and moves on -->' },
     ],
     guide: {
       plain: {
         happened: 'After a price change, about a third of the new shelf labels never reach the labels container. The stores print the old prices for those items.',
         why: 'The flow sends 100 uploads at the same time for names that sort next to each other. Azure answers 503 Server Busy to ask for a slower pace, and the flow has no retry, so those labels are dropped.',
-        goal: 'Lower the number of parallel uploads, and retry each upload on its own with a pause, so a refused label is sent again.',
+        goal: 'Upload fewer labels at once and retry each one.',
       },
       terms: [
         ['503 Server Busy', 'The answer Azure gives when it is asked for too much at once. It means: slow down and try again.'],
@@ -2452,18 +2472,19 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
         ['Retry storm', 'Many retries sent at once and too soon, so they make the overload last longer.'],
       ],
       tools: [
-        { id: 'metrics', title: 'Azure Portal: metrics of the labels container', relevant: true, text: 'Throttling errors (ServerBusy), 02:04 to 02:11: 13,989\nRequests a second at the peak: 1,140\nRetry-After on the 503 answers: 5 to 12 seconds', says: 'Azure refused about 14,000 requests in a few minutes, and told the caller how long to wait.' },
+        { id: 'metrics', title: 'Azure Portal: metrics of the labels container', relevant: true, text: 'Throttling errors (ServerBusy), 01:04 to 01:11: 13,989\nRequests a second at the peak: 1,140\nRetry-After on the 503 answers: 5 to 12 seconds', says: 'Azure refused about 14,000 requests in a few minutes, and told the caller how long to wait.' },
         { id: 'names', title: 'Storage browser: the names in the labels container', relevant: true, text: 'shelf_0021870.json\nshelf_0021871.json\nshelf_0021872.json\n(one sorted run of names)', says: 'The names are in one tight run, so most writes hit the same part of the storage index.' },
-        { id: 'xml', title: 'The flow file label-publish.xml', relevant: true, text: 'parallel-foreach maxConcurrency="100"\n  http:request PUT /labels/{name}\n(no retry, the handler logs and goes on)', says: '100 threads, no retry. A refused label is logged and lost.' },
+        { id: 'xml', title: 'The flow file label-blob-publish.xml', relevant: true, text: 'parallel-foreach maxConcurrency="100"\n  http:request PUT /labels/{name}\n(no retry, the handler logs and goes on)', says: '100 threads, no retry. A refused label is logged and lost.' },
         { id: 'db', title: 'Database: the LABEL_CHANGE select', relevant: false, text: 'Rows read: 40,000\nQuery time: 11 s\nErrors: 0', says: 'The database gives its 40,000 rows quickly. The loss happens at the upload.' },
         { id: 'mem', title: 'Runtime Manager: memory and CPU', relevant: false, text: 'Heap used 44%\nCPU 38%\nRestarts: 0', says: 'The worker is healthy. Its threads are busy, not starved.' },
         { id: 'access', title: 'Blob access: the token and roles', relevant: false, text: 'Token valid until 2027-02-01\nPermissions: write, create\nAuthentication errors: 0', says: 'No request was refused for access. The refusals are 503, not 403.' },
       ],
       edit: {
         hints: [
-          'Two changes are needed: fewer threads at the same time, and a retry for each upload on its own.',
-          'Wrap the Put Blob request in Until Successful. The pause between tries must be long enough for Azure to recover, not a few milliseconds.',
-          'maxConcurrency 10. Until Successful with maxRetries="5" and millisBetweenRetries="8000", closed after the request.',
+          'Open src/main/mule/label-blob-publish.xml in Anypoint Studio, Configuration XML tab.',
+          'On parallel-foreach set maxConcurrency="10". Replace 100 with 10',
+          'Open an until-successful with 5 tries, 8000 ms apart, before the request. Add: <until-successful maxRetries="5" millisBetweenRetries="8000">',
+          'Close the until-successful after the request. Add: </until-successful>',
         ],
         template: `<parallel-foreach maxConcurrency="[[conc|100]]">
   [[open|]]
@@ -2476,9 +2497,9 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
 </parallel-foreach>`,
         pass: { conc: '10', open: '<until-successful maxRetries="5" millisBetweenRetries="8000">', close: '</until-successful>' },
         fields: {
-          conc: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 20, note: 'There are still too many uploads at the same time. Azure keeps answering 503 above about 20 threads on this range of names.' },
-          open: { accept: (v) => /^<until-successful\b/i.test(v) && /maxRetries\s*=\s*["']\s*([2-9]|10)\s*["']/i.test(v) && /millisBetweenRetries\s*=\s*["']\s*(\d{4,5})\s*["']/i.test(v) && Number(v.match(/millisBetweenRetries\s*=\s*["']\s*(\d+)/i)[1]) >= 5000, note: 'The retry needs 2 to 10 tries and a pause of at least 5 seconds. A pause of milliseconds sends the retries while Azure is still busy.' },
-          close: { accept: (v) => /^<\/until-successful>$/i.test(v), note: 'Close the Until Successful after the request, so only one upload is retried at a time.' },
+          conc: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 20, note: 'On parallel-foreach set maxConcurrency="10".' },
+          open: { accept: (v) => /^<until-successful\b/i.test(v) && /maxRetries\s*=\s*["']\s*([2-9]|10)\s*["']/i.test(v) && /millisBetweenRetries\s*=\s*["']\s*(\d{4,5})\s*["']/i.test(v) && Number(v.match(/millisBetweenRetries\s*=\s*["']\s*(\d+)/i)[1]) >= 5000, note: 'Open an until-successful with 5 tries, 8000 ms apart, before the request.' },
+          close: { accept: (v) => /^<\/until-successful>$/i.test(v), note: 'Close the until-successful after the request.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -2497,7 +2518,7 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
       back: [['INFO', 'label-publishFlow: price change for the garden department, 38,000 items, 100 threads'], ['WARN', 'label-publishFlow: HTTP:SERVICE_UNAVAILABLE 503 ServerBusy, 12,000 labels skipped again']],
     },
     permanent: {
-      file: 'src/main/mule/label-publish.xml',
+      file: 'src/main/mule/label-blob-publish.xml',
       where: 'Anypoint Studio: the Parallel For Each and the Put Blob request of label-publishFlow',
       lang: 'xml',
       before: `<parallel-foreach maxConcurrency="100">
@@ -2560,7 +2581,7 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
     runbook: {
       quick: 'Write the skipped labels with a manual run at a low thread count, and check the store printers.',
       permanent: 'Cap the concurrency of the Parallel For Each, retry each upload with a pause longer than the Retry-After, and make a label that fails all its tries visible in the error handler. A name prefix that varies, such as a hash of the item number, spreads the writes over the index.',
-      where: ['src/main/mule/label-publish.xml: maxConcurrency of the parallel-foreach and the until-successful around the Put Blob', 'config-prod.yaml: label.maxConcurrency, so it can be tuned without a code change'],
+      where: ['src/main/mule/label-blob-publish.xml: maxConcurrency of the parallel-foreach and the until-successful around the Put Blob', 'config-prod.yaml: label.maxConcurrency, so it can be tuned without a code change'],
       prevent: ['Load test every bulk upload with the biggest batch the business can send', 'Alert on any 503 from storage and on a count of written blobs below the count of rows read'],
     },
   },
@@ -2582,7 +2603,7 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
         { label: 'The share is full.', ok: false },
         { label: 'The File Write config points to a folder that does not exist.', ok: false },
       ],
-      fixWhere: 'src/main/mule/return-intake.xml: the path of the File Write in return-intakeFlow',
+      fixWhere: 'src/main/mule/return-blob-intake.xml: the path of the File Write in return-intakeFlow',
       fix: [
         { label: 'Rename the blobs in returns-in by hand', ok: false, note: 'It needs a person every day, and the next depot that uses a colon brings the failure back.' },
         { label: 'Encode the file name for the share with encodeURIComponent too', ok: false, note: 'The share then holds names full of %3A and %20, and the finance tools cannot match them to the RMA number.' },
@@ -2631,13 +2652,13 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
     evidence: [
       { title: 'Storage browser: returns-in', text: 'RMA_44718.pdf             58 KB   (works)\nRMA #44719 (box 2).pdf    61 KB   (404)\nRMA #44720 (box 1).pdf    60 KB   (404)\nRMA_44721.pdf             57 KB   (works)' },
       { title: 'The failing request in the log', text: 'listed name:   RMA #44719 (box 2).pdf\nrequest path: /returns-in/RMA\nThe client treats #44719 (box 2).pdf as a fragment and never sends it.' },
-      { title: 'The path in return-intake.xml', text: '<http:request config-ref="Blob_API" method="GET"\n    path="#[\'/returns-in/\' ++ vars.blobName]"/>' },
+      { title: 'The path in return-blob-intake.xml', text: '<http:request config-ref="Blob_API" method="GET"\n    path="#[\'/returns-in/\' ++ vars.blobName]"/>' },
     ],
     guide: {
       plain: {
         happened: 'Some return labels fail with 404 Not Found, although the blobs are in the container and can be opened by hand.',
         why: 'The flow builds the web address of the blob from its name as plain text. A name with a # in it is cut at the #, so the app asks Azure for a blob called RMA, which does not exist.',
-        goal: 'Change the flow so each part of the blob name is encoded before it goes into the address.',
+        goal: 'URL encode the blob name before it goes into the path.',
       },
       terms: [
         ['URL encoding', 'Writing special characters in a safe form inside an address. A space becomes %20 and a # becomes %23.'],
@@ -2649,16 +2670,16 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
       tools: [
         { id: 'store', title: 'Storage browser: the returns-in container', relevant: true, text: 'RMA_44718.pdf             58 KB   works\nRMA #44719 (box 2).pdf    61 KB   404\nRMA #44720 (box 1).pdf    60 KB   404\nRMA_44721.pdf             57 KB   works', says: 'Only the names with a # and spaces fail. Names with letters, digits and underscores work.' },
         { id: 'log', title: 'Runtime Manager: the failing request in the log', relevant: true, text: 'listed name:   RMA #44719 (box 2).pdf\nrequest path:  /returns-in/RMA\nanswer:        404 BlobNotFound', says: 'The path stops right before the #. The rest of the name was never sent.' },
-        { id: 'xml', title: 'The flow file return-intake.xml', relevant: true, text: 'http:request GET\n  path = \'/returns-in/\' ++ vars.blobName', says: 'The name is joined to the path as it is, with no encoding.' },
+        { id: 'xml', title: 'The flow file return-blob-intake.xml', relevant: true, text: 'http:request GET\n  path = \'/returns-in/\' ++ vars.blobName', says: 'The name is joined to the path as it is, with no encoding.' },
         { id: 'access', title: 'Azure Portal: access of the storage account', relevant: false, text: 'Key: valid\nAuthentication errors: 0\nOther blobs of returns-in: read without trouble', says: 'The access is good, and the other returns work. A new key would not help.' },
         { id: 'mem', title: 'Runtime Manager: memory and CPU', relevant: false, text: 'Heap used 22%\nCPU 6%\nRestarts: 0', says: 'The worker is healthy. This is not a resource problem.' },
         { id: 'net', title: 'Network of the worker', relevant: false, text: 'DNS lookups: ok\nTimeouts: 0\nLatency to Azure: 40 ms', says: 'The network is fine. The request reaches Azure, it only names the wrong blob.' },
       ],
       edit: {
         hints: [
-          'The name must be made safe before it is added to the path. Do it for each part between slashes, so real folders stay folders.',
-          'Create a variable called blobPath with DataWeave: import encodeURIComponent from dw::core::URL, cut the name at /, encode each part and join them again with /.',
-          'Variable: (vars.blobName splitBy \'/\') map encodeURIComponent($) joinBy \'/\'. The path then uses vars.blobPath.',
+          'Open src/main/mule/return-blob-intake.xml in Anypoint Studio, Configuration XML tab.',
+          'Add a blobPath variable that encodes each part of the name. Add: <set-variable variableName="blobPath" value="#[%dw 2.0 import encodeURIComponent from dw::core::URL output text/plain --- (vars.blobName splitBy \'/\') map encodeURIComponent($) joinBy \'/\']"/>',
+          'Use vars.blobPath in the request path. Replace vars.blobName with vars.blobPath',
         ],
         template: `[[sv|]]
 <http:request config-ref="Blob_API" method="GET"
@@ -2668,9 +2689,9 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
           var: 'vars.blobPath',
         },
         fields: {
-          sv: { accept: (v) => /variableName\s*=\s*["']blobPath["']/i.test(v) && /import\s+encodeURIComponent\s+from\s+dw::core::URL/i.test(v) && /splitBy\s*['"]\/['"]/i.test(v) && /map\s+encodeURIComponent\s*\(/i.test(v) && /joinBy\s*['"]\/['"]/i.test(v), note: 'The variable must encode each part of the name with encodeURIComponent, after cutting it at the slashes, and join the parts with a slash again. encodeURI leaves the # alone.' },
+          sv: { accept: (v) => /variableName\s*=\s*["']blobPath["']/i.test(v) && /import\s+encodeURIComponent\s+from\s+dw::core::URL/i.test(v) && /splitBy\s*['"]\/['"]/i.test(v) && /map\s+encodeURIComponent\s*\(/i.test(v) && /joinBy\s*['"]\/['"]/i.test(v), note: 'Add a blobPath variable that encodes each part of the name.' },
           dir: { accept: (v) => /^\/returns-in\/$/i.test(v), note: 'Leave the folder alone. The blobs are in returns-in.' },
-          var: { accept: (v) => /^vars\.blobPath$/.test(v), note: 'The path must use the encoded variable, vars.blobPath, not the raw name.' },
+          var: { accept: (v) => /^vars\.blobPath$/.test(v), note: 'Use vars.blobPath in the request path.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -2689,7 +2710,7 @@ payload map { manifestId: vars.blobName, lineNo: $$ + 1, sku: $.sku, qty: $.qty 
       back: [['INFO', 'return-intakeFlow: listed returns-in/RMA #44790 (box 1).pdf'], ['ERROR', 'return-intakeFlow: HTTP:NOT_FOUND 404 BlobNotFound on GET /returns-in/RMA']],
     },
     permanent: {
-      file: 'src/main/mule/return-intake.xml',
+      file: 'src/main/mule/return-blob-intake.xml',
       where: 'Anypoint Studio: the path of the Get Blob request in return-intakeFlow',
       lang: 'xml',
       before: `<http:request config-ref="Blob_API" method="GET"
@@ -2741,7 +2762,7 @@ encodeURI(vars.blobName)]"/>
     runbook: {
       quick: 'Rename the affected blobs to safe names so the intake can read them, and ask the depot to change its naming.',
       permanent: 'Encode the name before it goes into a path or a query: take each part between slashes, apply encodeURIComponent to each segment and join them again. Do the same for the x-ms-copy-source header and for any name used in a URL.',
-      where: ['src/main/mule/return-intake.xml: the set-variable blobPath and the path of the Get Blob request'],
+      where: ['src/main/mule/return-blob-intake.xml: the set-variable blobPath and the path of the Get Blob request'],
       prevent: ['Add test names with a space, a #, a ?, a + and an accented letter to the test data of every blob flow', 'Never build a URL by joining text that comes from a partner'],
     },
   },
@@ -2814,13 +2835,13 @@ encodeURI(vars.blobName)]"/>
     evidence: [
       { title: 'Get Blob Properties of price-archive/prices_20251115.csv', text: 'x-ms-access-tier       Archive\nx-ms-archive-status    (not set)\nContent-Length         3,411,009,822\nLast-Modified          2025-11-15' },
       { title: 'Lifecycle management rule of the container', text: 'move-to-archive: blobs not modified for 90 days go to the Archive tier\nOlder than 90 days: 1,420 blobs, all offline' },
-      { title: 'The read in audit-read.xml', text: '<http:request config-ref="Blob_API" method="GET"\n    path="#[\'/price-archive/prices_\' ++ attributes.uriParams.date ++ \'.csv\']"/>\n<!-- no check of the access tier before the read -->' },
+      { title: 'The read in audit-blob-reader.xml', text: '<http:request config-ref="Blob_API" method="GET"\n    path="#[\'/price-archive/prices_\' ++ attributes.uriParams.date ++ \'.csv\']"/>\n<!-- no check of the access tier before the read -->' },
     ],
     guide: {
       plain: {
         happened: 'The audit report fails for any date older than 90 days. Recent dates work, and all the files are in the container.',
         why: 'A storage rule moved old files to the Archive tier, which keeps the data offline. A read of an archived file is refused until the file is brought back, and that takes hours.',
-        goal: 'Change the flow so it checks the tier first, starts the bring back for an archived file, and answers audit with 202 and a time to come back.',
+        goal: 'Check the tier first and rehydrate an archived blob.',
       },
       terms: [
         ['Access tier', 'How a blob is stored. Hot is ready to read, Archive is the cheapest and is offline.'],
@@ -2832,16 +2853,19 @@ encodeURI(vars.blobName)]"/>
       tools: [
         { id: 'props', title: 'Azure Portal: properties of price-archive/prices_20251115.csv', relevant: true, text: 'Access tier      Archive\nArchive status   (not set)\nContent length   3,411,009,822\nLast modified    2025-11-15', says: 'The blob is in the Archive tier and nothing is bringing it back. Reads are refused.' },
         { id: 'rule', title: 'Azure Portal: the lifecycle rule of the container', relevant: true, text: 'Rule move-to-archive\n  blobs not modified for 90 days go to Archive\nBlobs older than 90 days: 1,420, all offline', says: 'A rule made for saving money moved every old blob offline. This is why only old dates fail.' },
-        { id: 'xml', title: 'The flow file audit-read.xml', relevant: true, text: 'http:listener GET /audit/prices/{date}\nhttp:request GET /price-archive/prices_{date}.csv\n(no check of the access tier)', says: 'The flow reads the blob at once and does not know a blob can be offline.' },
+        { id: 'xml', title: 'The flow file audit-blob-reader.xml', relevant: true, text: 'http:listener GET /audit/prices/{date}\nhttp:request GET /price-archive/prices_{date}.csv\n(no check of the access tier)', says: 'The flow reads the blob at once and does not know a blob can be offline.' },
         { id: 'recent', title: 'A request for a recent date, tested by hand', relevant: false, text: 'GET /audit/prices/20261001\n200 OK in 6 seconds\nTier: Hot', says: 'Recent dates work, so the app, the network and the listener are healthy.' },
         { id: 'access', title: 'Blob access: the token of the app', relevant: false, text: 'Token valid until 2027-03-01\nPermissions: read, write\nAuthentication errors: 0', says: 'The token works. The answer is 409, not 403, so access is not the problem.' },
         { id: 'mem', title: 'Runtime Manager: memory and CPU', relevant: false, text: 'Heap used 18%\nCPU 7%\nRestarts: 0', says: 'The worker is healthy and idle. A wait is not a resource problem.' },
       ],
       edit: {
         hints: [
-          'The flow must know the tier before it reads. A HEAD request returns the properties of the blob, without the bytes.',
-          'Use a choice. When the tier is Archive, send Set Blob Tier (comp: tier) to bring the blob back and answer 202. Otherwise read the blob as before.',
-          'HEAD request first, then <choice> <when> with x-ms-access-tier == \'Archive\', a PUT with comp: tier, a transform that sets httpStatus 202, and <otherwise> around the old GET.',
+          'Open src/main/mule/audit-blob-reader.xml in Anypoint Studio, Configuration XML tab.',
+          'Add a HEAD request for the blob. Add: <http:request config-ref="Blob_API" method="HEAD" path="#[vars.blobPath]"/>',
+          'Open a choice that tests x-ms-access-tier for Archive. Add: <choice> <when expression="#[attributes.headers.\'x-ms-access-tier\' == \'Archive\']">',
+          'For Archive send a PUT with comp=tier. Add: <http:request config-ref="Blob_API" method="PUT" path="#[vars.blobPath]"> <http:query-params>#[{ comp: \'tier\' }]</http:query-params> <http:headers>#[{ \'x-ms-access-tier\': \'Hot\', \'x-ms-rehydrate-priority\': \'Standard\' }]</http:headers> </http:request>',
+          'Answer rehydrating, then open otherwise around the old read. Add: <ee:transform> <ee:message> <ee:set-payload><![CDATA[%dw 2.0 output application/json --- { status: \'rehydrating\', retryAfterHours: 15 }]]></ee:set-payload> </ee:message> <ee:variables> <ee:set-variable variableName="httpStatus">202</ee:set-variable> </ee:variables> </ee:transform> </when> <otherwise>',
+          'Close otherwise and choice. Add: </otherwise> </choice>',
         ],
         template: `<flow name="audit-readFlow">
   <http:listener config-ref="Audit_Listener" path="/audit/prices/{date}"/>
@@ -2870,11 +2894,11 @@ payload]]></ee:set-payload>
           close: '</otherwise> </choice>',
         },
         fields: {
-          head: { accept: (v) => /^<http:request/i.test(v) && /method\s*=\s*["']HEAD["']/i.test(v) && /vars\.blobPath/.test(v), note: 'The flow must ask for the properties with a HEAD request before it reads the blob. A GET on an archived blob fails.' },
-          when: { accept: (v) => /<choice>/i.test(v) && /<when\b/i.test(v) && /x-ms-access-tier/i.test(v) && /==\s*['"]Archive['"]/i.test(v), note: 'The choice must test the header x-ms-access-tier against Archive.' },
-          tier: { accept: (v) => /method\s*=\s*["']PUT["']/i.test(v) && /comp\s*:\s*['"]tier['"]/i.test(v) && /x-ms-access-tier['"]?\s*:\s*['"](Hot|Cool)['"]/i.test(v), note: 'An archived blob must be asked to come back with a PUT and comp: tier, to the Hot or Cool tier. Without it, it stays offline.' },
-          r202: { accept: (v) => /<ee:transform>/i.test(v) && /202/.test(v) && /<\/when>/i.test(v) && /<otherwise>/i.test(v), note: 'Answer the caller with 202 and a message to come back later, then close the when and open an otherwise for the normal read.' },
-          close: { accept: (v) => /^<\/otherwise>\s*<\/choice>$/i.test(v), note: 'Close the otherwise and the choice, in that order, before the end of the flow.' },
+          head: { accept: (v) => /^<http:request/i.test(v) && /method\s*=\s*["']HEAD["']/i.test(v) && /vars\.blobPath/.test(v), note: 'Add a HEAD request for the blob.' },
+          when: { accept: (v) => /<choice>/i.test(v) && /<when\b/i.test(v) && /x-ms-access-tier/i.test(v) && /==\s*['"]Archive['"]/i.test(v), note: 'Open a choice that tests x-ms-access-tier for Archive.' },
+          tier: { accept: (v) => /method\s*=\s*["']PUT["']/i.test(v) && /comp\s*:\s*['"]tier['"]/i.test(v) && /x-ms-access-tier['"]?\s*:\s*['"](Hot|Cool)['"]/i.test(v), note: 'For Archive send a PUT with comp=tier.' },
+          r202: { accept: (v) => /<ee:transform>/i.test(v) && /202/.test(v) && /<\/when>/i.test(v) && /<otherwise>/i.test(v), note: 'Answer rehydrating, then open otherwise around the old read.' },
+          close: { accept: (v) => /^<\/otherwise>\s*<\/choice>$/i.test(v), note: 'Close otherwise and choice.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -2893,7 +2917,7 @@ payload]]></ee:set-payload>
       back: [['INFO', 'audit-readFlow: audit request for prices_20250920.csv'], ['ERROR', 'audit-readFlow: HTTP:CONFLICT 409 BlobArchived, the next old date fails again']],
     },
     permanent: {
-      file: 'src/main/mule/audit-read.xml',
+      file: 'src/main/mule/audit-blob-reader.xml',
       where: 'Anypoint Studio: the start of audit-readFlow, before the Get Blob request',
       lang: 'xml',
       before: `<flow name="audit-readFlow">
@@ -3008,7 +3032,7 @@ payload]]></ee:set-payload>
     runbook: {
       quick: 'Rehydrate the blobs audit needs with Set Blob Tier at High priority, and run the audit report when they are online.',
       permanent: 'Read the access tier with Get Blob Properties before the read. For an archived blob, request the rehydration, answer the caller with 202 and a Retry-After, and let a later request read the Hot blob. Never hold a thread for the hours it takes.',
-      where: ['src/main/mule/audit-read.xml: the HEAD request, the choice on x-ms-access-tier and the Set Blob Tier request of audit-readFlow'],
+      where: ['src/main/mule/audit-blob-reader.xml: the HEAD request, the choice on x-ms-access-tier and the Set Blob Tier request of audit-readFlow'],
       prevent: ['Tell every team that reads a container which tiers its lifecycle rules use and how long a rehydration takes', 'Alert on any 409 BlobArchived from a flow'],
     },
   },
@@ -3031,7 +3055,7 @@ payload]]></ee:set-payload>
         { label: 'Forty writers save the same blob at the same moment, and their retries run at once with no pause, so they collide again until the tries run out.', ok: true },
         { label: 'If-Match is not supported on Put Blob.', ok: false },
       ],
-      fixWhere: 'src/main/mule/depot-config.xml: the retry around the read, edit and write of cutoff-updateFlow',
+      fixWhere: 'src/main/mule/depot-blob-config.xml: the retry around the read, edit and write of cutoff-updateFlow',
       fix: [
         { label: 'Retry a 412 with a random pause of 50 to 500 ms between tries, up to 10 tries, and tell the manager about a conflict only after that', ok: true, note: 'The pause differs for each writer, so they stop colliding in step and one after another gets through. Ten tries cover a crowd of forty.' },
         { label: 'Raise maxRetries to 100 with no pause', ok: false, note: 'The writers still collide in step, and 100 tries each multiply the 412 answers and the load on the account.' },
@@ -3084,14 +3108,14 @@ payload]]></ee:set-payload>
     },
     evidence: [
       { title: 'Storage account: activity of config/depot-cutoffs.json', text: '22:00:01 GET  ETag 0x8DC41A0   cutoff-updateFlow\n22:00:02 GET  ETag 0x8DC41A0   plan-syncFlow\n22:00:03 PUT  201  new ETag 0x8DC41A1   cutoff-updateFlow, D-114 = 19:30\n22:00:04 PUT  201  new ETag 0x8DC41A2   plan-syncFlow, D-114 = 18:00' },
-      { title: 'The write in cutoff-update.xml and in plan-sync.xml', text: '<http:request config-ref="Blob_API" method="PUT" path="/config/depot-cutoffs.json">\n  <http:headers>#[{ \'x-ms-blob-type\': \'BlockBlob\' }]</http:headers>\n</http:request>\n<!-- no If-Match, the last write wins -->' },
+      { title: 'The write in depot-blob-config.xml and in depot-blob-config.xml', text: '<http:request config-ref="Blob_API" method="PUT" path="/config/depot-cutoffs.json">\n  <http:headers>#[{ \'x-ms-blob-type\': \'BlockBlob\' }]</http:headers>\n</http:request>\n<!-- no If-Match, the last write wins -->' },
       { title: 'Version history of the blob', text: 'v41  22:00:04  plan-syncFlow    62 depots, D-114 18:00\nv40  22:00:03  cutoff-updateFlow   62 depots, D-114 19:30' },
     ],
     guide: {
       plain: {
         happened: 'A depot manager changed a cut-off time at 22:00, and the next morning the old time was back. No log shows an error.',
         why: 'Two flows read the same blob, change their own part, and write the whole blob back with no condition. The one that writes last wins, and the other change is lost.',
-        goal: 'Change the write so Azure refuses it when the blob changed since the read, and repeat the read and the edit when that happens.',
+        goal: 'Refuse a write when the blob changed since the read, and try again.',
       },
       terms: [
         ['Lost update', 'Two writers change the same data, and one of them silently erases the change of the other.'],
@@ -3103,16 +3127,18 @@ payload]]></ee:set-payload>
       tools: [
         { id: 'activity', title: 'Azure Portal: activity of config/depot-cutoffs.json', relevant: true, text: '22:00:01 GET  ETag 0x8DC41A0  cutoff-updateFlow\n22:00:02 GET  ETag 0x8DC41A0  plan-syncFlow\n22:00:03 PUT  201 new ETag 0x8DC41A1  cutoff-updateFlow\n22:00:04 PUT  201 new ETag 0x8DC41A2  plan-syncFlow', says: 'Both flows read the same version. Both writes were accepted, and the second one replaced the first.' },
         { id: 'versions', title: 'Azure Portal: the version history of the blob', relevant: true, text: 'v41  22:00:04  plan-syncFlow       62 depots, D-114 18:00\nv40  22:00:03  cutoff-updateFlow   62 depots, D-114 19:30', says: 'The manager value 19:30 was saved in v40, then v41 wrote the old 18:00 over it.' },
-        { id: 'xml', title: 'The write in cutoff-update.xml and plan-sync.xml', relevant: true, text: 'http:request PUT /config/depot-cutoffs.json\n  headers: x-ms-blob-type: BlockBlob\n  (no If-Match, the last write wins)', says: 'Neither flow puts a condition on its write, so Azure accepts every write.' },
+        { id: 'xml', title: 'The write in depot-blob-config.xml', relevant: true, text: 'http:request PUT /config/depot-cutoffs.json\n  headers: x-ms-blob-type: BlockBlob\n  (no If-Match, the last write wins)', says: 'Neither flow puts a condition on its write, so Azure accepts every write.' },
         { id: 'log', title: 'Runtime Manager: the logs of both flows', relevant: false, text: '22:00:03 INFO cutoff-updateFlow: PUT 201 Created\n22:00:04 INFO plan-syncFlow: PUT 201 Created\nErrors last night: 0', says: 'Both flows look healthy. That is why nobody saw the problem.' },
         { id: 'access', title: 'Blob access: the token of the apps', relevant: false, text: 'Token valid until 2027-03-15\nPermissions: read, write\nAuthentication errors: 0', says: 'The writes are allowed. Access is not the problem.' },
         { id: 'net', title: 'Network of the workers', relevant: false, text: 'DNS lookups: ok\nTimeouts: 0\nLatency to Azure: 38 ms', says: 'The network is fine. Both requests arrived and were answered.' },
       ],
       edit: {
         hints: [
-          'The write must say which version of the blob it expects. The read gives that version in the etag header.',
-          'Keep the ETag from the read in a variable, send it as If-Match on the write, and wrap read, edit and write in Until Successful so a 412 starts again from the read.',
-          'Variable: vars.etag from attributes.headers.etag. Header: \'If-Match\': vars.etag. Until Successful with maxRetries 5.',
+          'Open src/main/mule/depot-blob-config.xml in Anypoint Studio, Configuration XML tab.',
+          'Open an until-successful before the read. Add: <until-successful maxRetries="5" millisBetweenRetries="500">',
+          'Save the etag header of the read. Add: <set-variable variableName="etag" value="#[attributes.headers.etag]"/>',
+          'Send If-Match with vars.etag on the write. Add: , \'If-Match\': vars.etag',
+          'Close the until-successful after the write. Add: </until-successful>',
         ],
         template: `[[open|]]
 <http:request config-ref="Blob_API" method="GET"
@@ -3138,10 +3164,10 @@ payload update { case d at .depots[?($.id == vars.depotId)] -> d update { case .
           close: '</until-successful>',
         },
         fields: {
-          open: { accept: (v) => /^<until-successful\b/i.test(v) && /maxRetries\s*=\s*["']\s*([2-9]|10)\s*["']/i.test(v), note: 'The whole read, edit and write must repeat after a 412. Use Until Successful with 2 to 10 tries.' },
-          etag: { accept: (v) => /<set-variable/i.test(v) && /variableName\s*=\s*["']etag["']/i.test(v) && /attributes\.headers\.['"]?etag['"]?/i.test(v), note: 'The ETag must be kept from the read, from the etag header of the answer.' },
-          ifm: { accept: (v) => /['"]If-Match['"]\s*:\s*vars\.etag/i.test(v), note: 'The write must send If-Match with the ETag of the read. If-None-Match * would refuse every write, because the blob always exists.' },
-          close: { accept: (v) => /^<\/until-successful>$/i.test(v), note: 'Close the Until Successful after the write, so a refused write starts again from the read.' },
+          open: { accept: (v) => /^<until-successful\b/i.test(v) && /maxRetries\s*=\s*["']\s*([2-9]|10)\s*["']/i.test(v), note: 'Open an until-successful before the read.' },
+          etag: { accept: (v) => /<set-variable/i.test(v) && /variableName\s*=\s*["']etag["']/i.test(v) && /attributes\.headers\.['"]?etag['"]?/i.test(v), note: 'Save the etag header of the read.' },
+          ifm: { accept: (v) => /['"]If-Match['"]\s*:\s*vars\.etag/i.test(v), note: 'Send If-Match with vars.etag on the write.' },
+          close: { accept: (v) => /^<\/until-successful>$/i.test(v), note: 'Close the until-successful after the write.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -3160,7 +3186,7 @@ payload update { case d at .depots[?($.id == vars.depotId)] -> d update { case .
       back: [['INFO', 'plan-syncFlow: 62 depots written, 201 Created, 2 seconds after cutoff-updateFlow'], ['WARN', 'depot-blob-config: the change of D-087 is lost, two writers again']],
     },
     permanent: {
-      file: 'src/main/mule/cutoff-update.xml',
+      file: 'src/main/mule/depot-blob-config.xml',
       where: 'Anypoint Studio: the Get Blob, the transform and the Put Blob of cutoff-updateFlow (and the same steps in plan-syncFlow)',
       lang: 'xml',
       before: `<http:request config-ref="Blob_API" method="GET"
@@ -3256,7 +3282,7 @@ payload update { case d at .depots[?($.id == vars.depotId)] -> d update { case .
     runbook: {
       quick: 'Compare the blob versions, put the lost values back by hand and ask the depot managers to check their times.',
       permanent: 'Use optimistic concurrency: keep the ETag from the read, send it in If-Match on the write, and on a 412 read the blob again, repeat the edit and write once more. Use it in every flow that edits the blob. For data that changes often, keep one blob per depot.',
-      where: ['src/main/mule/cutoff-update.xml and plan-sync.xml: the until-successful around the get, the edit and the put', 'The storage account: blob versioning on, so a lost change can be found'],
+      where: ['src/main/mule/depot-blob-config.xml: the until-successful around the get, the edit and the put', 'The storage account: blob versioning on, so a lost change can be found'],
       prevent: ['Never write a shared blob without a condition when two flows can edit it', 'Alert on a 412 count that keeps rising, which means the writers overlap too often for one blob']
     },
   },

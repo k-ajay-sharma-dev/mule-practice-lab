@@ -276,14 +276,14 @@ export default [
     },
     evidence: [
       { title: 'Get-AzStorageFileHandle -ShareName returns -Path in -Recursive', text: 'Path                              ClientIp     OpenTime             SessionId\nin/returns_20261103_0200.csv      10.20.4.31   2026-11-03 01:59:58  ...\n(10.20.4.31 is the warehouse system, 10.20.6.12 is the Mule server)' },
-      { title: 'SELECT file_name, COUNT(*) FROM RETURNS_STG GROUP BY file_name', text: 'FILE_NAME                       COUNT(*)\n------------------------------  --------\nreturns_20261103_0200.csv            612\n(the file holds 248 returns at 02:15)' },
-      { title: 'The listener in returns-intake.xml', text: RETURNS_LISTENER },
+      { title: 'SELECT file_name, COUNT(*) FROM RETURNS_STG GROUP BY file_name', text: 'FILE_NAME                       COUNT(*)\n------------------------------  --------\nreturns_20261103_0200.csv            612\n(the file holds 248 returns at 02:05)' },
+      { title: 'The listener in returns-share-intake.xml', text: RETURNS_LISTENER },
     ],
     guide: {
       plain: {
         happened: 'The app that loads customer returns keeps loading the same file again and again.',
         why: 'The warehouse system is still writing the file when the app reads it. The app cannot move the file away afterwards, so the next check reads it again and credits the same returns twice.',
-        goal: 'Find who still holds the file, then change the listener so it only reads a file that the writer has finished.',
+        goal: 'Read the CSV only after the writer has put its .done file.',
       },
       terms: [
         ['File handle', 'A sign on the share that a program has the file open right now.'],
@@ -293,17 +293,20 @@ export default [
       ],
       tools: [
         { id: 'handles', title: 'Azure file share: open handles on the in folder', relevant: true, text: 'Open handles on share returns\nin/returns_20261103_0200.csv   held by 10.20.4.31   since 01:59:58\n(10.20.4.31 is the warehouse system, 10.20.6.12 is the Mule server)', says: 'The warehouse system still has the file open. The Mule server does not hold it.' },
-        { id: 'table', title: 'Database: rows in RETURNS_STG per file', relevant: true, text: 'FILE_NAME                    ROWS\nreturns_20261103_0200.csv     612\nThe file holds 248 returns at 02:15, loaded on several polls', says: 'The same file was loaded many times, so the row count is far above what the file holds.' },
-        { id: 'xml', title: 'The listener in returns-intake.xml', relevant: true, text: 'file:listener  directory="in"  moveToDirectory="archive"\nfile:matcher   filenamePattern="returns_*.csv"\nfixed-frequency 30000 ms', says: 'The listener reads any csv it sees, with no check that the writer has closed it.' },
+        { id: 'table', title: 'Database: rows in RETURNS_STG per file', relevant: true, text: 'FILE_NAME                    ROWS\nreturns_20261103_0200.csv     612\nThe file holds 248 returns at 02:05, loaded on several polls', says: 'The same file was loaded many times, so the row count is far above what the file holds.' },
+        { id: 'xml', title: 'The listener in returns-share-intake.xml', relevant: true, text: 'file:listener  directory="in"  moveToDirectory="archive"\nfile:matcher   filenamePattern="returns_*.csv"\nfixed-frequency 30000 ms', says: 'The listener reads any csv it sees, with no check that the writer has closed it.' },
         { id: 'runtime', title: 'Runtime Manager: application status', relevant: false, text: 'returns-share-intake   Running   1 worker\nCPU 12%   Memory 41%\nNo restarts in the last 7 days', says: 'The app is healthy. This is not a crash or a memory problem.' },
         { id: 'perm', title: 'Access of the Mule account on the share', relevant: false, text: 'Account svc-mule   read, write, delete on returns\nSMB sign in: ok', says: 'The Mule account may read and delete. The move fails only because the file is open on the other side.' },
         { id: 'net', title: 'Network from the Mule server to the share', relevant: false, text: 'Ping to the share: 3 ms\nPort 445: open\nPacket loss: 0%', says: 'The connection is fine. Reads and writes work.' },
       ],
       edit: {
         hints: [
-          'The file is read while the writer still has it open. Think about what could tell the app that the writer is done.',
-          'Make the listener wait for a small trigger file that ends in .done, then read the csv by name and move both files at the end.',
-          'Matcher returns_*.done. Add a set-variable that turns the .done path into the .csv path, a file:read of that path and a file:move to archive. Clear the old share config block and add a comment.',
+          'Open src/main/mule/returns-share-intake.xml in Anypoint Studio, Configuration XML tab.',
+          'Delete the old file:config block. Remove: <file:config name="Returns_Share"> <!-- \\\\${share.account}.file.core.windows.net\\returns, mapped on the Windows runtime --> <file:connection workingDir="${share.returnsRoot}"/> </file:config>',
+          'On file:matcher set filenamePattern="returns_*.done". Replace returns_*.csv with returns_*.done',
+          'Add a csvPath variable that turns .done into .csv. Add: <set-variable variableName="csvPath" value="#[attributes.path replace /\\.done$/ with \'.csv\']"/>',
+          'Add a file:read of vars.csvPath. Add: <file:read config-ref="Returns_Share" path="#[vars.csvPath]" outputMimeType="application/csv"/>',
+          'After the load add a file:move of the CSV to archive. Add: <file:move config-ref="Returns_Share" sourcePath="#[vars.csvPath]" targetPath="archive" overwrite="true"/>',
         ],
         template: `[[cfg|<file:config name="Returns_Share"> <!-- \\\\\${share.account}.file.core.windows.net\\returns, mapped on the Windows runtime --> <file:connection workingDir="\${share.returnsRoot}"/> </file:config>]]
 
@@ -331,12 +334,12 @@ export default [
           move: `<file:move config-ref="Returns_Share" sourcePath="#[vars.csvPath]" targetPath="archive" overwrite="true"/>`,
         },
         fields: {
-          cfg: { accept: (v) => v === '', note: 'The old share config block is still in the file. The new version shows only the flow, so clear this box.' },
+          cfg: { accept: (v) => v === '', note: 'Delete the old file:config block.' },
           note: { accept: (v) => /^<!--[\s\S]*-->$/.test(v), note: 'Add a comment that says the writer creates a .done file after it closes the csv.' },
-          pat: { accept: (v) => /^returns_\*\.done$/i.test(v), note: 'The listener still matches the csv itself, so it reads a file that may be open. It must match the .done trigger file.' },
-          setvar: { accept: (v) => /^<set-variable\b/i.test(v) && /variableName\s*=\s*["']csvPath["']/i.test(v) && /replace/.test(v) && /\.done/.test(v) && /\.csv/.test(v), note: 'The flow needs a set-variable csvPath that turns the .done path into the .csv path.' },
-          read: { accept: (v) => /^<file:read\b/i.test(v) && /path\s*=\s*["']#\[vars\.csvPath\]["']/.test(v), note: 'The csv has to be read by name with a file:read on vars.csvPath.' },
-          move: { accept: (v) => /^<file:move\b/i.test(v) && /sourcePath\s*=\s*["']#\[vars\.csvPath\]["']/.test(v) && /targetPath\s*=\s*["']archive["']/i.test(v), note: 'After the load, a file:move must take the csv to the archive folder.' },
+          pat: { accept: (v) => /^returns_\*\.done$/i.test(v), note: 'On file:matcher set filenamePattern="returns_*.done".' },
+          setvar: { accept: (v) => /^<set-variable\b/i.test(v) && /variableName\s*=\s*["']csvPath["']/i.test(v) && /replace/.test(v) && /\.done/.test(v) && /\.csv/.test(v), note: 'Add a csvPath variable that turns .done into .csv.' },
+          read: { accept: (v) => /^<file:read\b/i.test(v) && /path\s*=\s*["']#\[vars\.csvPath\]["']/.test(v), note: 'Add a file:read of vars.csvPath.' },
+          move: { accept: (v) => /^<file:move\b/i.test(v) && /sourcePath\s*=\s*["']#\[vars\.csvPath\]["']/.test(v) && /targetPath\s*=\s*["']archive["']/i.test(v), note: 'After the load add a file:move of the CSV to archive.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -355,7 +358,7 @@ export default [
       back: [['INFO', 'Warehouse system: returns_20261103_0400.csv opened, writing in bursts'], ['ERROR', 'returns-intakeFlow: post action move to archive failed: the file is being used by another process']],
     },
     permanent: {
-      file: 'src/main/mule/returns-intake.xml',
+      file: 'src/main/mule/returns-share-intake.xml',
       where: 'Anypoint Studio: the File listener of returns-intakeFlow, and the warehouse system export settings',
       lang: 'xml',
       before: RETURNS_LISTENER,
@@ -445,7 +448,7 @@ export default [
     runbook: {
       quick: 'Stop the flow, let the writer close the file, remove the rows that file loaded, and start the flow so it loads the file once.',
       permanent: 'Agree a trigger file with the writer: it writes returns_x.done after it closes returns_x.csv. The listener matches *.done, reads the csv by name, and moves both to archive.',
-      where: ['src/main/mule/returns-intake.xml: the file:listener matcher and the read of the csv', 'The warehouse system export settings: write the .done file after the csv is closed'],
+      where: ['src/main/mule/returns-share-intake.xml: the file:listener matcher and the read of the csv', 'The warehouse system export settings: write the .done file after the csv is closed'],
       prevent: ['Make the load idempotent on file name and row number, so a second read cannot credit twice', 'Alert when the same file is picked more than once'],
     },
   },
@@ -495,13 +498,13 @@ export default [
     evidence: [
       { title: 'az storage share-rm show --name invoices', text: 'quota (GiB): 100\nshareUsageBytes: 107374182400 (100 GiB)\naccessTier: TransactionOptimized' },
       { title: 'du -sh /mnt/invoices/*', text: '1.2G   /mnt/invoices/ready\n98.8G  /mnt/invoices/archive   (oldest file: 2023-02-01)' },
-      { title: 'The flow in invoice-export.xml', text: EXPORT_FLOW },
+      { title: 'The flow in invoice-share-export.xml', text: EXPORT_FLOW },
     ],
     guide: {
       plain: {
         happened: 'No invoice reaches the accounting system since 01:10. Every write to the file share fails.',
         why: 'The share has a size limit of 100 GiB and it is full. Each invoice was written twice, and the archive copy was never removed in three years.',
-        goal: 'Find what fills the share, then add a flow that deletes archive files older than the agreed 30 days.',
+        goal: 'Add a nightly flow that deletes archive files older than 30 days.',
       },
       terms: [
         ['Quota', 'The most data a file share may hold. Here it is 100 GiB.'],
@@ -513,16 +516,22 @@ export default [
       tools: [
         { id: 'quota', title: 'Azure portal: the invoices share', relevant: true, text: 'Share invoices\nQuota: 100 GiB\nUsed: 100 GiB (100%)\nTier: TransactionOptimized', says: 'The share is exactly at its quota, and a full share refuses every write.' },
         { id: 'folders', title: 'Disk usage on the mounted share', relevant: true, text: 'ready      1.2 GB\narchive   98.8 GB\nOldest file in archive: 2023-02-01', says: 'Almost all the space is in the archive folder, and it holds files from three years back.' },
-        { id: 'xml', title: 'The flow in invoice-export.xml', relevant: true, text: 'invoice-exportFlow, every 15 minutes\nfile:write ready/INV-x.pdf\nfile:write archive/INV-x.pdf\nNo step ever deletes a file', says: 'Every invoice is written twice and nothing removes the archive copy.' },
+        { id: 'xml', title: 'The flow in invoice-share-export.xml', relevant: true, text: 'invoice-exportFlow, every 15 minutes\nfile:write ready/INV-x.pdf\nfile:write archive/INV-x.pdf\nNo step ever deletes a file', says: 'Every invoice is written twice and nothing removes the archive copy.' },
         { id: 'app', title: 'Runtime Manager: invoice-share-export', relevant: false, text: 'Status: Running\nCPU 9%   Memory 38%\nLast deploy: 11 days ago', says: 'The app is up and healthy. The error comes from the share, not from the app.' },
         { id: 'db', title: 'Finance database: invoices waiting', relevant: false, text: 'Invoices not yet sent: 42\nDatabase connection: ok\nAverage query time: 80 ms', says: 'The database answers well. The invoices wait only because the write fails.' },
         { id: 'key', title: 'Share access: the account key', relevant: false, text: 'SMB sign in: ok\nPermissions: read, write, delete', says: 'Access works. The error is about space, not about rights.' },
       ],
       edit: {
         hints: [
-          'The share is full because nobody ever cleans the archive. Think of a second flow that deletes old archive files.',
-          'Keep the files for the agreed 30 days. Define a matcher with notUpdatedInTheLast, list the archive folder with it and delete each file.',
-          'Matcher older_than_retention with notUpdatedInTheLast="${archive.retentionDays}" and timeUnit="DAYS". Flow archive-housekeepingFlow, cron 0 0 3 * * ?, file:list on archive, file:delete of attributes.path.',
+          'Open src/main/mule/invoice-share-export.xml in Anypoint Studio, Configuration XML tab.',
+          'Add the file:matcher older_than_retention. Replace <file:config name="Invoice_Share"> <file:connection workingDir="/mnt/invoices"/> </file:config> with <file:matcher name="older_than_retention" notUpdatedInTheLast="${archive.retentionDays}" timeUnit="DAYS" directories="EXCLUDE"/>',
+          'Name the new flow archive-housekeepingFlow. Replace invoice-exportFlow with archive-housekeepingFlow',
+          'Set its cron to 0 0 3 * * ?. Replace 0 0/15 * * * ? with 0 0 3 * * ?',
+          'List the archive folder with that matcher. Replace <db:select config-ref="Finance_DB">...</db:select> with <file:list config-ref="Invoice_Share" directoryPath="archive" matcher="older_than_retention"/>',
+          'Change file:write to file:delete. Replace write with delete',
+          'Delete attributes.path. Replace \'ready/\' ++ payload.invoiceNo ++ \'.pdf\' with attributes.path',
+          'Replace the second write with the loop end and a logger. Replace <file:write config-ref="Invoice_Share" path="#[\'archive/\' ++ payload.invoiceNo ++ \'.pdf\' with </foreach> <logger level="INFO" message="#[\'archive files deleted: \' ++ sizeOf(payload)',
+          'Delete the left over closing tag. Remove: </foreach>',
         ],
         template: `[[cfg|<file:config name="Invoice_Share"> <file:connection workingDir="/mnt/invoices"/> </file:config>]]
 
@@ -550,14 +559,14 @@ export default [
           end: ' ',
         },
         fields: {
-          cfg: { accept: (v) => /^<file:matcher\b/i.test(v) && /name\s*=\s*["']older_than_retention["']/.test(v) && /notUpdatedInTheLast\s*=\s*["'](\$\{[\w.]+\}|[1-9]\d*)["']/.test(v) && /timeUnit\s*=\s*["']DAYS["']/i.test(v), note: 'The file needs a matcher named older_than_retention that picks files not updated in the last days of the retention, with timeUnit DAYS.' },
-          name: { accept: (v) => /^[\w-]*housekeeping[\w-]*$/i.test(v), note: 'This is a new flow for cleaning. Give it a name that says so, such as archive-housekeepingFlow.' },
-          cron: { accept: (v) => /^0\s+\d+\s+\d+\s+\*\s+\*\s+\?$/.test(v), note: 'The cleaning runs once a night, not every 15 minutes. Use a cron like 0 0 3 * * ?.' },
-          src: { accept: (v) => /<file:list\b/i.test(v) && /directoryPath\s*=\s*["']archive["']/.test(v) && /matcher\s*=\s*["']older_than_retention["']/.test(v), note: 'The flow must list the archive folder with the matcher, not read the invoices from the database.' },
-          op: { accept: (v) => /^delete$/i.test(v), note: 'The step on each old file must delete it, not write it.' },
-          p1: { accept: (v) => /^attributes\.path$/.test(v), note: 'The delete must use the path of the file that the list found: attributes.path.' },
-          x: { accept: (v) => /<\/foreach>/.test(v) && /<logger\b/i.test(v) && /sizeOf\(payload\)/.test(v), note: 'The second write must go. After the loop, add a logger that says how many archive files were deleted.' },
-          end: { accept: (v) => v === '', note: 'The loop is already closed. The old closing tag must be removed.' },
+          cfg: { accept: (v) => /^<file:matcher\b/i.test(v) && /name\s*=\s*["']older_than_retention["']/.test(v) && /notUpdatedInTheLast\s*=\s*["'](\$\{[\w.]+\}|[1-9]\d*)["']/.test(v) && /timeUnit\s*=\s*["']DAYS["']/i.test(v), note: 'Add the file:matcher older_than_retention.' },
+          name: { accept: (v) => /^[\w-]*housekeeping[\w-]*$/i.test(v), note: 'Name the new flow archive-housekeepingFlow.' },
+          cron: { accept: (v) => /^0\s+\d+\s+\d+\s+\*\s+\*\s+\?$/.test(v), note: 'Set its cron to 0 0 3 * * ?.' },
+          src: { accept: (v) => /<file:list\b/i.test(v) && /directoryPath\s*=\s*["']archive["']/.test(v) && /matcher\s*=\s*["']older_than_retention["']/.test(v), note: 'List the archive folder with that matcher.' },
+          op: { accept: (v) => /^delete$/i.test(v), note: 'Change file:write to file:delete.' },
+          p1: { accept: (v) => /^attributes\.path$/.test(v), note: 'Delete attributes.path.' },
+          x: { accept: (v) => /<\/foreach>/.test(v) && /<logger\b/i.test(v) && /sizeOf\(payload\)/.test(v), note: 'Replace the second write with the loop end and a logger.' },
+          end: { accept: (v) => v === '', note: 'Delete the left over closing tag.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -576,7 +585,7 @@ export default [
       back: [['WARN', 'Share invoices: 150 of 150 GiB used'], ['ERROR', 'invoice-exportFlow: could not write ready/INV-{n}.pdf: No space left on device']],
     },
     permanent: {
-      file: 'src/main/mule/archive-housekeeping.xml',
+      file: 'src/main/mule/invoice-share-export.xml',
       where: 'Anypoint Studio: a new archive-housekeepingFlow next to invoice-exportFlow',
       lang: 'xml',
       before: EXPORT_FLOW,
@@ -667,7 +676,7 @@ export default [
     runbook: {
       quick: 'Raise the share quota in the portal or with az storage share-rm update. The writes work again at once.',
       permanent: 'Agree a retention with the business and add a housekeeping flow: a nightly scheduler, file:list on archive with a matcher on notUpdatedInTheLast, and a delete per file. Keep the retention days in properties.',
-      where: ['src/main/mule/archive-housekeeping.xml: the new flow and the file:matcher', 'src/main/resources/config-prod.yaml: archive.retentionDays', 'Azure portal: the quota of the invoices share'],
+      where: ['src/main/mule/invoice-share-export.xml: the new flow and the file:matcher', 'src/main/resources/config-prod.yaml: archive.retentionDays', 'Azure portal: the quota of the invoices share'],
       prevent: ['Alert in Azure Monitor when the share passes 80% of its quota', 'Every flow that archives a file also has a rule for when the file is removed'],
     },
   },
@@ -716,13 +725,13 @@ export default [
     evidence: [
       { title: 'SELECT claim_id, customer_name FROM CLAIMS WHERE exported = 0', text: 'CLAIM_ID   CUSTOMER_NAME\n---------  -------------------------\nCL-88209   Bayline Freight\nCL-88213   Rocky Ridge Feed: West?\nCL-88214   Lakeside Grain Co.\n... 60 more' },
       { title: 'Characters an Azure file name cannot hold', text: '\\ / : * ? " < > |  and control characters\nno trailing dot or space\na name part of at most 255 characters, a path of at most 2048' },
-      { title: 'The write in claims-export.xml', text: CLAIM_WRITE },
+      { title: 'The write in claims-share-export.xml', text: CLAIM_WRITE },
     ],
     guide: {
       plain: {
         happened: 'The app that writes freight claims as files stops at one claim. The claims behind it are never written.',
         why: 'The file name is built from the customer name. The new name has a colon and a question mark, and a file share does not allow those characters in a name.',
-        goal: 'Find which characters the share refuses, then change the file name the flow builds so it is always safe.',
+        goal: 'Clean the customer name before it becomes part of a file name.',
       },
       terms: [
         ['Illegal character', 'A character a file name may not contain, such as a colon, a question mark or a star.'],
@@ -734,16 +743,18 @@ export default [
       tools: [
         { id: 'crm', title: 'CRM: the customer behind claim CL-88213', relevant: true, text: 'Customer 40712 was renamed today\nOld name: Rocky Ridge Feed\nNew name: Rocky Ridge Feed: West?', says: 'A person renamed the customer with a colon and a question mark in the name.' },
         { id: 'rules', title: 'Azure Files: rules for file names', relevant: true, text: 'Not allowed: backslash, slash, colon, star, question mark, quote, less than, greater than, pipe\nNo trailing dot or space\nName part up to 255 characters', says: 'The colon and the question mark in the name are on the list of characters the share refuses.' },
-        { id: 'xml', title: 'The write in claims-export.xml', relevant: true, text: 'foreach over the claims\nfile:write path = ready/ + customerName + _ + claimId + .json\nThe customer name goes into the path as typed', says: 'The name from the CRM is used as it is, so a bad character goes straight into the path.' },
+        { id: 'xml', title: 'The write in claims-share-export.xml', relevant: true, text: 'foreach over the claims\nfile:write path = ready/ + customerName + _ + claimId + .json\nThe customer name goes into the path as typed', says: 'The name from the CRM is used as it is, so a bad character goes straight into the path.' },
         { id: 'share', title: 'Azure portal: the claims share', relevant: false, text: 'Quota 500 GiB, used 22%\nStatus: available\nFiles in ready: 1,204', says: 'The share has plenty of room and is available. Space is not the problem.' },
         { id: 'app', title: 'Runtime Manager: claims-share-export', relevant: false, text: 'Status: Running, 1 worker\nCPU 7%   Memory 35%\nDatabase connection: ok', says: 'The app and the database are healthy. Only one claim stops the run.' },
         { id: 'perm', title: 'Share access of the app account', relevant: false, text: 'Account svc-claims   read, write on claims\nSMB sign in: ok', says: 'The account can write. Other claims were written without trouble.' },
       ],
       edit: {
         hints: [
-          'The error names the bad character and where it sits in the name. Look at what goes into the file name.',
-          'Build the file name in a set-variable: replace every character the share refuses with an underscore, drop trailing dots and spaces, cap the length, then write with that variable.',
-          "Pattern for the illegal set: backslash, slash, colon, star, question mark, quote, less than, greater than, pipe and control characters. Name is claimId, an underscore, then the cleaned customer, at most 80 characters. Path: #['ready/' ++ vars.fileName].",
+          'Open src/main/mule/claims-share-export.xml in Anypoint Studio, Configuration XML tab.',
+          'Add a fileName variable that replaces characters the share refuses. Add: <set-variable variableName="fileName" value="#[%dw 2.0 var cleaned = (payload.customerName default \'unknown\') replace /[\\\\\\/:*?&quot;&lt;&gt;|\\x00-\\x1F]/ with \'_\'',
+          'In the same script drop trailing dots and spaces and cap the length. Add: replace /[. ]+$/ with \'\' var short = if (sizeOf(cleaned) > 80) cleaned[0 to 79] else cleaned',
+          'End the script with claim id, cleaned name and .json. Add: --- payload.claimId ++ \'_\' ++ short ++ \'.json\']"/>',
+          'Write to ready/ plus vars.fileName. Replace \'ready/\' ++ payload.customerName ++ \'_\' ++ payload.claimId ++ \'.json\' with \'ready/\' ++ vars.fileName',
         ],
         template: `<foreach collection="#[payload]">
   [[sv1|]] [[sv2|]] [[sv3|]]
@@ -759,10 +770,10 @@ export default [
           p: `'ready/' ++ vars.fileName`,
         },
         fields: {
-          sv1: { accept: (v) => { const m = v.match(/replace\s*\/\[(.*)\]\/\s*with\s*'_'/); return /^<set-variable\b/i.test(v) && /variableName\s*=\s*["']fileName["']/i.test(v) && !!m && [':', '*', '?', '&quot;', '&lt;', '&gt;', '|'].every((c) => m[1].includes(c)) }, note: 'The cleaning is not complete. Every character the share refuses (colon, star, question mark, quote, less than, greater than, pipe) must be replaced with an underscore.' },
-          sv2: { accept: (v) => { const m = v.match(/sizeOf\(cleaned\)\s*>\s*(\d+)/); return /replace\s*\/\[\.\s*\]\+\$\/\s*with\s*''/.test(v) && !!m && Number(m[1]) >= 20 && Number(m[1]) <= 200 }, note: 'The name must also lose trailing dots and spaces, and be capped well below 255 characters.' },
-          sv3: { accept: (v) => /^---\s*payload\.claimId\s*\+\+\s*'_'\s*\+\+\s*short\s*\+\+\s*'\.json'\]"\/>$/.test(v), note: 'The final name must start with the claim id, then an underscore, then the cleaned customer, then .json.' },
-          p: { accept: (v) => /^'ready\/'\s*\+\+\s*vars\.fileName$/.test(v), note: 'The write still builds the path from the raw customer name. It must use the variable fileName.' },
+          sv1: { accept: (v) => { const m = v.match(/replace\s*\/\[(.*)\]\/\s*with\s*'_'/); return /^<set-variable\b/i.test(v) && /variableName\s*=\s*["']fileName["']/i.test(v) && !!m && [':', '*', '?', '&quot;', '&lt;', '&gt;', '|'].every((c) => m[1].includes(c)) }, note: 'Add a fileName variable that replaces characters the share refuses.' },
+          sv2: { accept: (v) => { const m = v.match(/sizeOf\(cleaned\)\s*>\s*(\d+)/); return /replace\s*\/\[\.\s*\]\+\$\/\s*with\s*''/.test(v) && !!m && Number(m[1]) >= 20 && Number(m[1]) <= 200 }, note: 'In the same script drop trailing dots and spaces and cap the length.' },
+          sv3: { accept: (v) => /^---\s*payload\.claimId\s*\+\+\s*'_'\s*\+\+\s*short\s*\+\+\s*'\.json'\]"\/>$/.test(v), note: 'End the script with claim id, cleaned name and .json.' },
+          p: { accept: (v) => /^'ready\/'\s*\+\+\s*vars\.fileName$/.test(v), note: 'Write to ready/ plus vars.fileName.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -781,7 +792,7 @@ export default [
       back: [['INFO', 'CRM: new customer Brightmart "Express" Wholesale'], ['ERROR', 'claims-exportFlow: FILE:ILLEGAL_PATH Illegal char <"> at index 14, claim CL-88301, run stopped']],
     },
     permanent: {
-      file: 'src/main/mule/claims-export.xml',
+      file: 'src/main/mule/claims-share-export.xml',
       where: 'Anypoint Studio: the For Each of claims-exportFlow, before the File Write',
       lang: 'xml',
       before: CLAIM_WRITE,
@@ -868,7 +879,7 @@ import encodeURIComponent from dw::core::URL
     runbook: {
       quick: 'Have the customer name corrected in the source, then rerun the export.',
       permanent: 'Never use free text as a file name as it is. Put the stable id first, replace the characters \\ / : * ? " < > | and control characters, remove trailing dots and spaces, and cap the length.',
-      where: ['src/main/mule/claims-export.xml: a set-variable fileName before the file:write', 'Or a shared DataWeave module safeFileName.dwl used by every flow that writes files'],
+      where: ['src/main/mule/claims-share-export.xml: a set-variable fileName before the file:write', 'Or a shared DataWeave module safeFileName.dwl used by every flow that writes files'],
       prevent: ['Test the export with names that hold every illegal character', 'Keep the customer name inside the file, not only in its name'],
     },
   },
@@ -914,13 +925,13 @@ import encodeURIComponent from dw::core::URL
     evidence: [
       { title: 'Get-ChildItem confirmations\\pod_d07_* | Select Name, LastWriteTime', text: 'Name                     LastWriteTime\npod_d07_1800.csv         2026-11-02 18:00:40\npod_d07_1815.csv         2026-11-02 18:15:38\n... 14 more, the last at 21:45\n(all arrived on the share at 22:05)' },
       { title: 'AzCopy job summary, depot 7', text: 'Files transferred: 16\npreserve-smb-info: true (default for Azure Files)\nLast write times kept from the depot server' },
-      { title: 'The listener in pod-intake.xml', text: POD_LISTENER },
+      { title: 'The listener in pod-share-intake.xml', text: POD_LISTENER },
     ],
     guide: {
       plain: {
         happened: 'Depot 7 sent its delivery files after an outage. They are on the share, but none was loaded, and 1,900 parcels show as not delivered.',
         why: 'The listener reads only files with a modified time newer than the last one it saw. The copy tool keeps the old times from the depot, so the late files look old and are skipped without any message.',
-        goal: 'Find why the files look old, then change the listener so it no longer depends on file times.',
+        goal: 'Stop using file times and move each loaded file to processed.',
       },
       terms: [
         ['Watermark', 'The newest file time the listener has seen. It reads only files newer than that.'],
@@ -931,16 +942,16 @@ import encodeURIComponent from dw::core::URL
       tools: [
         { id: 'files', title: 'Depot 7 files on the share', relevant: true, text: 'pod_d07_1800.csv   modified 18:00:40\npod_d07_1815.csv   modified 18:15:38\n... 14 more files, the last at 21:45\nAll copied to the share at 22:05', says: 'The files arrived at 22:05, but their times are from 18:00 to 21:45.' },
         { id: 'azcopy', title: 'AzCopy report of depot 7', relevant: true, text: 'Files transferred: 16\npreserve-smb-info: true\nLast write times kept from the depot server', says: 'The copy tool keeps the old times from the depot, so late files look old.' },
-        { id: 'xml', title: 'The listener in pod-intake.xml', relevant: true, text: 'file:listener  directory="confirmations"\nwatermarkMode="MODIFIED_TIMESTAMP"\nfixed-frequency 60000 ms', says: 'The listener keeps a watermark on the modified time.' },
+        { id: 'xml', title: 'The listener in pod-share-intake.xml', relevant: true, text: 'file:listener  directory="confirmations"\nwatermarkMode="MODIFIED_TIMESTAMP"\nfixed-frequency 60000 ms', says: 'The listener keeps a watermark on the modified time.' },
         { id: 'app', title: 'Runtime Manager: pod-share-intake', relevant: false, text: 'Status: Running\nCPU 5%   Memory 30%\nLast poll 22:07: 0 new files', says: 'The app runs and polls on time. It finds nothing new to read.' },
         { id: 'db', title: 'Database: DELIVERY_CONFIRMATIONS', relevant: false, text: 'Connection: ok\nInserts from depots 1 to 6: normal\nInserts from depot 7 after 18:00: none', says: 'The database is fine. It gets nothing from depot 7 because the files never reach it.' },
         { id: 'quota', title: 'Azure portal: the deliveries share', relevant: false, text: 'Quota 200 GiB, used 31%\nStatus: available\nFiles in confirmations: 212', says: 'The share has room and answers. All 212 files are there.' },
       ],
       edit: {
         hints: [
-          'The listener compares file times with its watermark. Ask what time the late files carry.',
-          'Switch the watermark off and let the listener move each loaded file to a processed folder, so no file is read twice.',
-          'watermarkMode="DISABLED" and moveToDirectory="processed" on the file:listener.',
+          'Open src/main/mule/pod-share-intake.xml in Anypoint Studio, Configuration XML tab.',
+          'On file:listener set watermarkMode="DISABLED". Replace watermarkMode="MODIFIED_TIMESTAMP" with watermarkMode="DISABLED"',
+          'Add moveToDirectory="processed". Add: moveToDirectory="processed" renameTo="#[attributes.fileName]"',
         ],
         template: `<file:listener config-ref="Delivery_Share" directory="confirmations"
     [[wm|watermarkMode="MODIFIED_TIMESTAMP"]][[mv|]]>
@@ -954,8 +965,8 @@ import encodeURIComponent from dw::core::URL
           mv: ' moveToDirectory="processed" renameTo="#[attributes.fileName]"',
         },
         fields: {
-          wm: { accept: (v) => /^watermarkMode\s*=\s*["']DISABLED["']$/i.test(v), note: 'The watermark is still on, so the late files with old times are still skipped.' },
-          mv: { accept: (v) => /moveToDirectory\s*=\s*["']processed["']/i.test(v), note: 'Without a move to processed, a file is read again at every poll. Add moveToDirectory="processed".' },
+          wm: { accept: (v) => /^watermarkMode\s*=\s*["']DISABLED["']$/i.test(v), note: 'On file:listener set watermarkMode="DISABLED".' },
+          mv: { accept: (v) => /moveToDirectory\s*=\s*["']processed["']/i.test(v), note: 'Add moveToDirectory="processed".' },
           freq: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 5000, note: 'The poll every minute is fine. A very short poll would list the folder too often.' },
         },
         wrongLog: [
@@ -975,7 +986,7 @@ import encodeURIComponent from dw::core::URL
       back: [['WARN', 'Depot 3: line back after 2 hours, AzCopy sends 8 files with their old times'], ['DEBUG', 'pod-intakeFlow: poll confirmations, 220 files, 0 newer than the watermark']],
     },
     permanent: {
-      file: 'src/main/mule/pod-intake.xml',
+      file: 'src/main/mule/pod-share-intake.xml',
       where: 'Anypoint Studio: the File listener of pod-intakeFlow, Advanced tab',
       lang: 'xml',
       before: POD_LISTENER,
@@ -1055,7 +1066,7 @@ import encodeURIComponent from dw::core::URL
     runbook: {
       quick: 'Set the last write time of the late files to now, so they pass the watermark on the next poll.',
       permanent: 'Do not rely on file times you do not control. Set watermarkMode="DISABLED" and mark each file as done by moving it to a processed folder after the load.',
-      where: ['src/main/mule/pod-intake.xml: watermarkMode and moveToDirectory on the file:listener'],
+      where: ['src/main/mule/pod-share-intake.xml: watermarkMode and moveToDirectory on the file:listener'],
       prevent: ['Compare the files each depot sent with the files loaded once a night', 'Alert when a depot sends nothing for two hours in its working day'],
     },
   },
@@ -1067,19 +1078,19 @@ import encodeURIComponent from dw::core::URL
     error: 'No error: the writes succeed, on the wrong disk',
     symptom: 'The stores got no new prices this morning. Mule says every price file was written.',
     story:
-      'price-share-export runs on a Linux VM and writes one price file per store to the prices file share, mounted at /mnt/prices. The store systems read their file at 05:00. The VM was patched and rebooted at 03:50. The mount failed because the network was not ready yet. At 04:30 the flow wrote 48 price files, all with success, and the stores found nothing new.',
+      'price-share-export runs on a Linux VM and writes one price file per store to the prices file share, mounted at /mnt/prices. The store systems read their file at 05:00. The VM was patched and rebooted at 00:50. The mount failed because the network was not ready yet. At 01:30 the flow wrote 48 price files, all with success, and the stores found nothing new.',
     app: 'price-share-export',
     flow: {
       name: 'price-exportFlow',
       steps: [
-        ['src', 'Scheduler', 'every day at 04:30'],
+        ['src', 'Scheduler', 'every day at 01:30'],
         ['db', 'Database Select', 'prices of the day per store'],
         ['csv', 'Transform Message', 'Java to CSV'],
         ['write', 'File Write', 'store-prices/prices_store.csv, creates the folder'],
       ],
       handler: ['On Error Propagate', 'ANY'],
       after: [
-        ['src', 'Scheduler', 'every day at 04:30'],
+        ['src', 'Scheduler', 'every day at 01:30'],
         ['check', 'File Read', '.share-online marker, fails when the share is not mounted'],
         ['db', 'Database Select', 'prices of the day per store'],
         ['csv', 'Transform Message', 'Java to CSV'],
@@ -1108,13 +1119,13 @@ import encodeURIComponent from dw::core::URL
     evidence: [
       { title: 'findmnt /mnt/prices', text: '(no output: nothing is mounted at /mnt/prices)\n\n$ ls /mnt/prices/store-prices | wc -l\n48   (on the VM root disk)' },
       { title: '/etc/fstab', text: '//${share.account}.file.core.windows.net/prices /mnt/prices cifs credentials=/etc/smbcredentials/prices.cred,vers=3.1.1,serverino 0 0' },
-      { title: 'The flow in price-export.xml', text: PRICE_WRITE },
+      { title: 'The flow in price-share-export.xml', text: PRICE_WRITE },
     ],
     guide: {
       plain: {
         happened: 'The stores got no new prices this morning, but the app says every price file was written.',
         why: 'After a reboot the share was not mounted. The app wrote the 48 files into an empty folder on the local disk of the server, where the stores never look.',
-        goal: 'Make the flow prove the share is there before it writes, and make the server mount the share after a reboot.',
+        goal: 'Check that the share is mounted before writing.',
       },
       terms: [
         ['Mount', 'Connecting a file share to a folder path on the server, here /mnt/prices.'],
@@ -1125,7 +1136,7 @@ import encodeURIComponent from dw::core::URL
       ],
       tools: [
         { id: 'findmnt', title: 'On the VM: is the share mounted?', relevant: true, text: 'findmnt /mnt/prices   gives nothing\ndf /mnt/prices        shows the root disk of the VM\n48 price files in /mnt/prices/store-prices', says: 'Nothing is mounted at /mnt/prices, and the 48 files sit on the local disk.' },
-        { id: 'boot', title: 'System log at the reboot', relevant: true, text: '03:50 systemd: mnt-prices.mount failed\nmount error(101): Network is unreachable\n04:30 price-exportFlow: 48 files written', says: 'The mount failed at boot because the network was not ready yet, and the export ran anyway.' },
+        { id: 'boot', title: 'System log at the reboot', relevant: true, text: '00:50 systemd: mnt-prices.mount failed\nmount error(101): Network is unreachable\n01:30 price-exportFlow: 48 files written', says: 'The mount failed at boot because the network was not ready yet, and the export ran anyway.' },
         { id: 'fstab', title: 'The mount line and the write in the flow', relevant: true, text: 'fstab: cifs, vers=3.1.1, serverino, 0 0\nNo _netdev and no automount option\nfile:write builds the parent folders on any disk', says: 'The mount does not wait for the network, and the write builds the folder even when the share is missing.' },
         { id: 'share', title: 'Azure portal: the prices share', relevant: false, text: 'Status: available\nUsed: 1.1 GiB of 100 GiB\nLast write: yesterday 04:31', says: 'The share is healthy, but nothing new was written to it today.' },
         { id: 'db', title: 'Database: prices of the day', relevant: false, text: 'Prices for 48 stores: present\nQuery time: 210 ms', says: 'The prices exist. The data side is fine.' },
@@ -1133,9 +1144,10 @@ import encodeURIComponent from dw::core::URL
       ],
       edit: {
         hints: [
-          'The write worked, so the folder existed. Ask how the app could know the share is really there.',
-          'Read a marker file that exists only on the share before writing, stop the write from creating folders and add an error handler that alerts.',
-          'file:read of .share-online, createParentDirectories="false" on the write, an on-error-propagate for FILE:ILLEGAL_PATH. In fstab add _netdev,nofail,x-systemd.automount.',
+          'Open src/main/mule/price-share-export.xml in Anypoint Studio, Configuration XML tab.',
+          'Before the write add a file:read of .share-online. Add: <!-- this file exists only on the share, never on the local disk --> <file:read config-ref="Price_Share" path=".share-online" target="marker"/>',
+          'On file:write set createParentDirectories="false". Add: createParentDirectories="false"',
+          'Add an error handler that calls send-share-offline-alert. Add: <error-handler> <on-error-propagate type="FILE:ILLEGAL_PATH, FILE:FILE_DOESNT_EXIST"> <flow-ref name="send-share-offline-alert"/> </on-error-propagate> </error-handler>',
         ],
         template: `[[fstab|]]
 <file:config name="Price_Share">
@@ -1162,9 +1174,9 @@ import encodeURIComponent from dw::core::URL
         },
         fields: {
           fstab: { accept: (v) => /_netdev/.test(v) && /x-systemd\.automount/.test(v), note: 'The mount line must wait for the network: add _netdev and x-systemd.automount to the options.' },
-          marker: { accept: (v) => /<file:read\b/i.test(v) && /path\s*=\s*["']\.share-online["']/.test(v), note: 'Before the work starts, read the marker file .share-online. It exists only on the share.' },
-          cp: { accept: (v) => /createParentDirectories\s*=\s*["']false["']/i.test(v), note: 'The write can still build the folder on the local disk. Set createParentDirectories to false.' },
-          eh: { accept: (v) => /<error-handler>/i.test(v) && /on-error-propagate[^>]*FILE:ILLEGAL_PATH/i.test(v) && /<flow-ref\b/i.test(v), note: 'When the marker is missing the run must stop and alert. Add an on-error-propagate for FILE:ILLEGAL_PATH that calls a flow-ref.' },
+          marker: { accept: (v) => /<file:read\b/i.test(v) && /path\s*=\s*["']\.share-online["']/.test(v), note: 'Before the write add a file:read of .share-online.' },
+          cp: { accept: (v) => /createParentDirectories\s*=\s*["']false["']/i.test(v), note: 'On file:write set createParentDirectories="false".' },
+          eh: { accept: (v) => /<error-handler>/i.test(v) && /on-error-propagate[^>]*FILE:ILLEGAL_PATH/i.test(v) && /<flow-ref\b/i.test(v), note: 'Add an error handler that calls send-share-offline-alert.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -1183,7 +1195,7 @@ import encodeURIComponent from dw::core::URL
       back: [['WARN', 'VM rebooted for patches, mnt-prices.mount failed again'], ['INFO', 'price-exportFlow: store-prices/prices_0001.csv written (local disk)']],
     },
     permanent: {
-      file: 'src/main/mule/price-export.xml',
+      file: 'src/main/mule/price-share-export.xml',
       where: 'Anypoint Studio: price-exportFlow and its File Write, plus the mount options in /etc/fstab',
       lang: 'xml',
       before: PRICE_WRITE,
@@ -1272,7 +1284,7 @@ import encodeURIComponent from dw::core::URL
       log: [
         ['ERROR', 'price-exportFlow: FILE:ILLEGAL_PATH .share-online not found under /mnt/prices, run stopped, alert sent'],
         ['INFO', 'systemd: mnt-prices.automount, share mounted at 04:36'],
-        ['INFO', 'Scheduler: price-exportFlow next run 2026-11-05 04:30'],
+        ['INFO', 'Scheduler: price-exportFlow next run 2026-11-05 01:30'],
         ['WARN', 'Store systems: no price file for 2026-11-04 at 05:00, newest is from 2026-11-03'],
       ],
       causes: [
@@ -1284,18 +1296,18 @@ import encodeURIComponent from dw::core::URL
       fixWhere: 'Anypoint Studio: the cron expression of price-exportFlow, and a check that skips the run when prices of the day exist',
       fix: [
         { label: 'Wrap the marker File Read in Until Successful with 10 retries, 30 seconds apart', ok: false, note: 'It waits 5 minutes at most. The share took 6 minutes to come back, and a longer outage still ends the run with no prices. The run also holds its thread while it waits.', log: [['ERROR', 'price-exportFlow: marker read failed after 10 retries, run stopped, alert sent']] },
-        { label: 'Run the flow at 04:30, 04:40 and 04:50, and skip a run when a price file of the day is already on the share', ok: true, note: 'The first run that finds the share online writes the prices, and the later runs see the files and stop. A share that comes back late still gets its prices before the 05:00 pickup.', log: [['INFO', 'price-exportFlow: 04:40 share online, 48 price files written'], ['DEBUG', 'price-exportFlow: 04:50 prices of the day exist, run skipped']] },
+        { label: 'Run the flow at 01:30, 04:40 and 04:50, and skip a run when a price file of the day is already on the share', ok: true, note: 'The first run that finds the share online writes the prices, and the later runs see the files and stop. A share that comes back late still gets its prices before the 05:00 pickup.', log: [['INFO', 'price-exportFlow: 04:40 share online, 48 price files written'], ['DEBUG', 'price-exportFlow: 04:50 prices of the day exist, run skipped']] },
         { label: 'Add reconnect-forever to the File connection', ok: false, note: 'The marker read fails with a missing path. That is not a connection error, so nothing reconnects and the run still ends.' },
         { label: 'Ask the stores to pull the price file at 06:00 in place of 05:00', ok: false, note: 'It moves the deadline and does not fix the cause. Stores open at 05:30, and a share that is still down at 06:00 gives the same result.' },
       ],
-      deployed: [['INFO', 'price-exportFlow: scheduled at 04:30, 04:40 and 04:50, skips when prices of the day exist']],
+      deployed: [['INFO', 'price-exportFlow: scheduled at 01:30, 04:40 and 04:50, skips when prices of the day exist']],
       lesson: 'The marker check made the run safe by stopping it, and a stopped run only helps if something starts it again. A guard that stops a once a day job needs a second chance before the deadline.',
     },
     cause: 'The mount failed at boot, so /mnt/prices was an empty folder on the root disk. The File connector cannot tell a mount point from a folder. createParentDirectories made the store-prices folder there and every write succeeded on the local disk, where the stores never look.',
     runbook: {
       quick: 'Move the files off the mount point, mount the share, copy the files onto it and have the stores reload.',
       permanent: 'Make the flow prove the share is there: read a marker file that exists only on the share, set createParentDirectories="false" on the write, and alert on FILE:ILLEGAL_PATH. On the VM, mount with _netdev, nofail and x-systemd.automount.',
-      where: ['src/main/mule/price-export.xml: the marker read, the file:write and the error handler', '/etc/fstab on the Mule VM: the mount options of /mnt/prices'],
+      where: ['src/main/mule/price-share-export.xml: the marker read, the file:write and the error handler', '/etc/fstab on the Mule VM: the mount options of /mnt/prices'],
       prevent: ['Monitor the mount itself (findmnt) on every Mule VM that uses a share', 'Have the stores report the date of the price file they loaded'],
     },
   },
@@ -1343,13 +1355,13 @@ import encodeURIComponent from dw::core::URL
     evidence: [
       { title: 'Measure-Command { Get-ChildItem in | Out-Null }', text: 'Days              : 0\nMinutes           : 1\nSeconds           : 34\n(in holds 211,906 files, oldest order_20250902_000117.xml)' },
       { title: 'Warehouse view: orders by age in the pick queue', text: 'AGE_MIN   ORDERS\n-------   ------\n0 to 5       112\n6 to 10      240\n11 to 15     388\nover 15      1060' },
-      { title: 'The listener in order-intake.xml', text: ORDER_LISTENER },
+      { title: 'The listener in order-share-intake.xml', text: ORDER_LISTENER },
     ],
     guide: {
       plain: {
         happened: 'Web orders reach the warehouse 14 minutes late, and the delay grows through the day. The app is up and logs no error.',
         why: 'The in folder holds 212,000 old order files. Listing it takes 95 seconds, and the listener cannot start a new check while one is still running.',
-        goal: 'Keep the in folder small: move each file away after it is loaded, and archive the old files every night.',
+        goal: 'Keep the in folder small and archive old files each night.',
       },
       terms: [
         ['Listing', 'Asking the share for the names of all files in a folder. A huge folder makes this slow.'],
@@ -1361,16 +1373,18 @@ import encodeURIComponent from dw::core::URL
       tools: [
         { id: 'listing', title: 'Time to list the in folder', relevant: true, text: 'Listing in: 1 min 34 s\nFiles in the folder: 211,906\nOldest file: order_20250902_000117.xml', says: 'The folder is huge, and one listing takes more than a minute and a half.' },
         { id: 'queue', title: 'Warehouse view: age of orders in the pick queue', relevant: true, text: 'Age in minutes   Orders\n0 to 5            112\n6 to 10           240\n11 to 15          388\nover 15          1060', says: 'Most orders wait more than 10 minutes. The delay is real and it grows.' },
-        { id: 'xml', title: 'The listener in order-intake.xml', relevant: true, text: 'file:listener  directory="in"\nwatermarkMode="MODIFIED_TIMESTAMP"\nfixed-frequency 10000 ms\nNo moveToDirectory, no archive step', says: 'Nothing moves a loaded file out of in, so the folder only grows.' },
+        { id: 'xml', title: 'The listener in order-share-intake.xml', relevant: true, text: 'file:listener  directory="in"\nwatermarkMode="MODIFIED_TIMESTAMP"\nfixed-frequency 10000 ms\nNo moveToDirectory, no archive step', says: 'Nothing moves a loaded file out of in, so the folder only grows.' },
         { id: 'db', title: 'Database: ORDERS_STG', relevant: false, text: 'Connection: ok\nInsert time: 15 ms per order\nLocks: none', says: 'The database inserts fast. It waits for files, not the other way round.' },
         { id: 'app', title: 'Runtime Manager: order-share-intake', relevant: false, text: 'Status: Running\nCPU 6%   Memory 40%\nNo errors in the last 24 hours', says: 'The app is idle most of the time. It is not short of CPU or memory.' },
         { id: 'quota', title: 'Azure portal: the orders share', relevant: false, text: 'Quota 100 GiB, used 12%\nStatus: available', says: 'There is plenty of space. The number of files is the problem, not the bytes.' },
       ],
       edit: {
         hints: [
-          'A poll lists the whole folder first. Ask why the folder is so large and what should happen to a file after it is loaded.',
-          'Move each file to a processed folder after the load, turn the watermark off and add a nightly flow that moves old processed files into monthly archive folders.',
-          'watermarkMode="DISABLED" moveToDirectory="processed". A matcher with notUpdatedInTheLast="1" timeUnit="DAYS". An order-archiveFlow at 0 0 3 * * ?.',
+          'Open src/main/mule/order-share-intake.xml in Anypoint Studio, Configuration XML tab.',
+          'Add the file:matcher older_than_a_day. Replace <file:config name="Orders_Share"> <!-- the orders file share, mapped on the Windows runtime --> <file:connection workingDir="${share.ordersRoot}"/> </file:config> with <file:matcher name="older_than_a_day" notUpdatedInTheLast="1" timeUnit="DAYS" directories="EXCLUDE"/>',
+          'On file:listener turn the watermark off and move files to processed. Replace watermarkMode="MODIFIED_TIMESTAMP" with watermarkMode="DISABLED" moveToDirectory="processed"',
+          'Add order-archiveFlow with a nightly list of processed. Add: <flow name="order-archiveFlow"> <scheduler> <scheduling-strategy> <cron expression="0 0 3 * * ?"/> </scheduling-strategy> </scheduler> <file:list config-ref="Orders_Share" directoryPath="processed" matcher="older_than_a_day"/>',
+          'Move each listed file to a monthly archive folder. Add: <foreach> <file:move config-ref="Orders_Share" sourcePath="#[attributes.path]" targetPath="#[\'archive/\' ++ (attributes.lastModifiedTime as String {format: \'yyyy-MM\'})]" createParentDirectories="true"/> </foreach> </flow>',
         ],
         template: `[[cfg|<file:config name="Orders_Share"> <!-- the orders file share, mapped on the Windows runtime --> <file:connection workingDir="\${share.ordersRoot}"/> </file:config>]]
 
@@ -1395,10 +1409,10 @@ import encodeURIComponent from dw::core::URL
           arch2: `<foreach> <file:move config-ref="Orders_Share" sourcePath="#[attributes.path]" targetPath="#['archive/' ++ (attributes.lastModifiedTime as String {format: 'yyyy-MM'})]" createParentDirectories="true"/> </foreach> </flow>`,
         },
         fields: {
-          cfg: { accept: (v) => /^<file:matcher\b/i.test(v) && /name\s*=\s*["']older_than_a_day["']/.test(v) && /notUpdatedInTheLast\s*=\s*["'][1-9]\d*["']/.test(v) && /timeUnit\s*=\s*["']DAYS["']/i.test(v), note: 'The nightly flow needs a matcher named older_than_a_day that picks files not updated for at least a day, with timeUnit DAYS.' },
-          wm: { accept: (v) => /watermarkMode\s*=\s*["']DISABLED["']/i.test(v) && /moveToDirectory\s*=\s*["']processed["']/i.test(v), note: 'The listener must turn the watermark off and move each loaded file to processed, so the in folder stays small.' },
-          arch1: { accept: (v) => /<flow\b[^>]*order-archiveFlow/i.test(v) && /<cron\b/i.test(v) && /<file:list\b/i.test(v) && /directoryPath\s*=\s*["']processed["']/.test(v) && /matcher\s*=\s*["']older_than_a_day["']/.test(v), note: 'Add the order-archiveFlow with a nightly cron that lists the processed folder with the older_than_a_day matcher.' },
-          arch2: { accept: (v) => /<file:move\b/i.test(v) && /sourcePath\s*=\s*["']#\[attributes\.path\]["']/.test(v) && /archive/.test(v) && /yyyy-MM/.test(v) && /<\/flow>/.test(v), note: 'For each old file, a file:move must take it into a monthly archive folder (yyyy-MM), then the flow ends.' },
+          cfg: { accept: (v) => /^<file:matcher\b/i.test(v) && /name\s*=\s*["']older_than_a_day["']/.test(v) && /notUpdatedInTheLast\s*=\s*["'][1-9]\d*["']/.test(v) && /timeUnit\s*=\s*["']DAYS["']/i.test(v), note: 'Add the file:matcher older_than_a_day.' },
+          wm: { accept: (v) => /watermarkMode\s*=\s*["']DISABLED["']/i.test(v) && /moveToDirectory\s*=\s*["']processed["']/i.test(v), note: 'On file:listener turn the watermark off and move files to processed.' },
+          arch1: { accept: (v) => /<flow\b[^>]*order-archiveFlow/i.test(v) && /<cron\b/i.test(v) && /<file:list\b/i.test(v) && /directoryPath\s*=\s*["']processed["']/.test(v) && /matcher\s*=\s*["']older_than_a_day["']/.test(v), note: 'Add order-archiveFlow with a nightly list of processed.' },
+          arch2: { accept: (v) => /<file:move\b/i.test(v) && /sourcePath\s*=\s*["']#\[attributes\.path\]["']/.test(v) && /archive/.test(v) && /yyyy-MM/.test(v) && /<\/flow>/.test(v), note: 'Move each listed file to a monthly archive folder.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -1417,7 +1431,7 @@ import encodeURIComponent from dw::core::URL
       back: [['WARN', 'order-intakeFlow: in holds 71000 files again, poll takes 31 s'], ['WARN', 'Warehouse system: order_{n}.xml is 6 minutes old and not in the pick queue']],
     },
     permanent: {
-      file: 'src/main/mule/order-intake.xml',
+      file: 'src/main/mule/order-share-intake.xml',
       where: 'Anypoint Studio: the File listener of order-intakeFlow, and a new order-archiveFlow',
       lang: 'xml',
       before: ORDER_LISTENER,
@@ -1518,7 +1532,7 @@ import encodeURIComponent from dw::core::URL
     runbook: {
       quick: 'Move the old files out of the folder the listener reads and restart the flow. The listing is short again until the folder refills.',
       permanent: 'Keep the listened folder small. Move each file to processed after the load with moveToDirectory, turn the watermark off, and add a nightly flow that moves processed files into monthly archive folders.',
-      where: ['src/main/mule/order-intake.xml: the file:listener attributes and the new order-archiveFlow', 'src/main/resources/config-prod.yaml: the retention of the archive'],
+      where: ['src/main/mule/order-share-intake.xml: the file:listener attributes and the new order-archiveFlow', 'src/main/resources/config-prod.yaml: the retention of the archive'],
       prevent: ['Alert when a poll takes longer than half of its frequency', 'Every folder a flow reads has a rule for where its files go after the load'],
     },
   },
@@ -1568,14 +1582,14 @@ import encodeURIComponent from dw::core::URL
     },
     evidence: [
       { title: 'Rows 4810 to 4813 of adjustments_20261103.csv', text: '4810: ST0412,SKU88213,-3,ADJ,2026-11-03,A\n4811: ST0412,SKU88301,-1,ADJ,2026-11-03,A\n4812: ST0412,SKU88DC0071,DC04,40,RCV,20,2026-11-03,B\n4813: 2,2026-11-03,A\n(row 4812 holds the start of a warehouse row and the end of a store row)' },
-      { title: 'Write times from the share log', text: '04:15:02.114  stock-store-export    APPEND  ready/adjustments_20261103.csv  218 KB\n04:15:02.121  stock-dc-export       APPEND  ready/adjustments_20261103.csv  96 KB\n(both apps run on a 5 minute schedule that starts at 04:00)' },
-      { title: 'The flow in stock-adjust.xml', text: STOCK_WRITE },
+      { title: 'Write times from the share log', text: '01:15:02.114  stock-store-export    APPEND  ready/adjustments_20261103.csv  218 KB\n01:15:02.121  stock-dc-export       APPEND  ready/adjustments_20261103.csv  96 KB\n(both apps run on a 5 minute schedule that starts at 04:00)' },
+      { title: 'The flow in stock-store-export.xml', text: STOCK_WRITE },
     ],
     guide: {
       plain: {
         happened: 'The replenishment system rejects the daily stock adjustment file. Both Mule apps say every write worked.',
         why: 'Two apps on two servers append rows to the same file at the same moment. Their rows land in the middle of each other, so some rows are cut in half.',
-        goal: 'Give each app and each run its own file, so two writers never share one.',
+        goal: 'Give each app and each run its own file.',
       },
       terms: [
         ['Append', 'Adding new rows to the end of a file that already exists.'],
@@ -1585,17 +1599,20 @@ import encodeURIComponent from dw::core::URL
       ],
       tools: [
         { id: 'rows', title: 'The bad rows in the day file', relevant: true, text: 'Row 4811: 6 columns, from app A\nRow 4812: 9 columns, the start of a row from app B and the end of a row from app A\nThe load expects 6 columns in every row', says: 'A row holds pieces of two different rows, so the two writers mixed their output.' },
-        { id: 'sharelog', title: 'Write times on the share', relevant: true, text: '04:15:02.114  app A (stock-store-export)  APPEND  adjustments_20261103.csv\n04:15:02.121  app B (stock-dc-export)     APPEND  adjustments_20261103.csv', says: 'Both apps write the same file within a few milliseconds of each other.' },
-        { id: 'xml', title: 'The flow in stock-adjust.xml', relevant: true, text: 'file:write mode="APPEND"\npath = ready/adjustments_<date>.csv\nThe same flow runs in both apps every 5 minutes', says: 'Both apps append to one shared file name on the same schedule.' },
+        { id: 'sharelog', title: 'Write times on the share', relevant: true, text: '01:15:02.114  app A (stock-store-export)  APPEND  adjustments_20261103.csv\n01:15:02.121  app B (stock-dc-export)     APPEND  adjustments_20261103.csv', says: 'Both apps write the same file within a few milliseconds of each other.' },
+        { id: 'xml', title: 'The flow in stock-store-export.xml', relevant: true, text: 'file:write mode="APPEND"\npath = ready/adjustments_<date>.csv\nThe same flow runs in both apps every 5 minutes', says: 'Both apps append to one shared file name on the same schedule.' },
         { id: 'db', title: 'Database: Stock_DB adjustments', relevant: false, text: 'Adjustments marked as sent today: 4,718\nConnection: ok', says: 'The data is complete in the database. The damage happens when the rows are written.' },
         { id: 'apps', title: 'Runtime Manager: both apps', relevant: false, text: 'stock-store-export   Running   no errors\nstock-dc-export      Running   no errors', says: 'Both apps report success on every run. There is no error to find here.' },
         { id: 'quota', title: 'Azure portal: the stock share', relevant: false, text: 'Quota 100 GiB, used 4%\nStatus: available', says: 'There is space and the share answers. The share is not at fault.' },
       ],
       edit: {
         hints: [
-          'Two writers share one file. What would keep their rows apart?',
-          'Give every app and every run its own file name, create it new and add a header row.',
-          'mode="CREATE_NEW", and a path with p("app.name") and the time to the second: yyyyMMdd_HHmmss.',
+          'Open src/main/mule/stock-store-export.xml in Anypoint Studio, Configuration XML tab.',
+          'Delete the old file:config and comment block. Remove: <file:config name="Stock_Share"> <file:connection workingDir="/mnt/stock"/> </file:config> <!-- the same flow runs in stock-store-export (server A) and stock-dc-export (server B) -->',
+          'Write the CSV with a header row. Replace no header with with header',
+          'Set mode="CREATE_NEW". Replace APPEND with CREATE_NEW',
+          'Put p(\'app.name\') in the file name. Add: p(\'app.name\') ++ \'_\' ++',
+          'Use the time format yyyyMMdd_HHmmss. Replace yyyyMMdd with yyyyMMdd_HHmmss',
         ],
         template: `[[cfg|<file:config name="Stock_Share"> <file:connection workingDir="/mnt/stock"/> </file:config> <!-- the same flow runs in stock-store-export (server A) and stock-dc-export (server B) -->]]
 <flow name="stock-adjustFlow">
@@ -1617,11 +1634,11 @@ import encodeURIComponent from dw::core::URL
           fmt: 'yyyyMMdd_HHmmss',
         },
         fields: {
-          cfg: { accept: (v) => v === '', note: 'The new version shows only the flow, so the old config and comment block must be cleared.' },
-          hdr: { accept: (v) => /^with\s+header$/i.test(v), note: 'Each file now stands alone, so the csv needs its own header row.' },
-          mode: { accept: (v) => /^CREATE_NEW$/i.test(v), note: 'APPEND still adds to an existing file. Use CREATE_NEW so a name can never be reused by mistake.' },
-          who: { accept: (v) => /p\(\s*['"]app\.name['"]\s*\)/.test(v) && /\+\+\s*$/.test(v), note: 'The file name must hold the name of the app, from p("app.name"), so two apps never choose the same name.' },
-          fmt: { accept: (v) => /^yyyyMMdd[_-]?HHmmss$/.test(v), note: 'A name with only the date is the same all day. Add the time down to the second.' },
+          cfg: { accept: (v) => v === '', note: 'Delete the old file:config and comment block.' },
+          hdr: { accept: (v) => /^with\s+header$/i.test(v), note: 'Write the CSV with a header row.' },
+          mode: { accept: (v) => /^CREATE_NEW$/i.test(v), note: 'Set mode="CREATE_NEW".' },
+          who: { accept: (v) => /p\(\s*['"]app\.name['"]\s*\)/.test(v) && /\+\+\s*$/.test(v), note: 'Put p(\'app.name\') in the file name.' },
+          fmt: { accept: (v) => /^yyyyMMdd[_-]?HHmmss$/.test(v), note: 'Use the time format yyyyMMdd_HHmmss.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -1637,10 +1654,10 @@ import encodeURIComponent from dw::core::URL
         { label: 'Restart both apps', ok: false, note: 'The cut rows are already in the file, and both apps go on appending to the same file on the same schedule.', log: [['INFO', 'Application restarted'], ['INFO', 'stock-adjustFlow: 41 adjustments appended to ready/adjustments_20261103.csv']] },
       ],
       relapse: 8,
-      back: [['INFO', 'stock-store-export and stock-dc-export both run at 04:15:00'], ['ERROR', 'Replenishment load: adjustments_20261104.csv rejected, cut row near line {n}']],
+      back: [['INFO', 'stock-store-export and stock-dc-export both run at 01:15:00'], ['ERROR', 'Replenishment load: adjustments_20261104.csv rejected, cut row near line {n}']],
     },
     permanent: {
-      file: 'src/main/mule/stock-adjust.xml',
+      file: 'src/main/mule/stock-store-export.xml',
       where: 'Anypoint Studio: the File Write of stock-adjustFlow in both apps, and the replenishment load settings',
       lang: 'xml',
       before: STOCK_WRITE,
@@ -1696,7 +1713,7 @@ import encodeURIComponent from dw::core::URL
       ],
     },
     retest: [
-      ['INFO', 'stock-store-export and stock-dc-export both run at 04:15:00'],
+      ['INFO', 'stock-store-export and stock-dc-export both run at 01:15:00'],
       ['INFO', 'stock-adjustFlow: ready/adjustments_stock-store-export_20261104_041500.csv written, 218 rows'],
       ['INFO', 'stock-adjustFlow: ready/adjustments_stock-dc-export_20261104_041500.csv written, 96 rows'],
       ['INFO', 'Replenishment load: 2 files, 314 rows loaded, 0 rejected'],
@@ -1730,7 +1747,7 @@ import encodeURIComponent from dw::core::URL
     runbook: {
       quick: 'Stop one app, rebuild the day file from the stock tables with a single writer, and start the app again after the load.',
       permanent: 'Never let two writers share a file. Write one new file per app and per run with mode CREATE_NEW and a name that holds the app and the time, and let the reader take the whole folder.',
-      where: ['src/main/mule/stock-adjust.xml in both apps: the path and mode of the file:write', 'The replenishment load settings: the file pattern adjustments_*.csv'],
+      where: ['src/main/mule/stock-store-export.xml in both apps: the path and mode of the file:write', 'The replenishment load settings: the file pattern adjustments_*.csv'],
       prevent: ['Count the rows the apps wrote and the rows the load accepted, and alert when they differ', 'The lock attribute of the File connector only works inside one Mule runtime, so never use it between servers'],
     },
   },
@@ -1742,19 +1759,19 @@ import encodeURIComponent from dw::core::URL
     error: 'Bayline load: control total mismatch, header says 48210 rows, file has 21500 (settlement_20261103.csv)',
     symptom: 'Bayline Carriers loads a settlement file with less than half of its rows. Mule finishes the export without any error.',
     story:
-      'Every night settlement-share-export writes the freight settlement for Bayline Carriers to ready/settlement_YYYYMMDD.csv on the settlement file share. It selects 48,210 rows and appends them in batches of 500, which takes about 12 minutes. The Bayline system polls ready every 5 minutes and loads any settlement file it finds. At 04:05 it found the file with 21,500 rows, loaded it and marked the day as done. The other 26,710 rows are missing from the carrier invoices.',
+      'Every night settlement-share-export writes the freight settlement for Bayline Carriers to ready/settlement_YYYYMMDD.csv on the settlement file share. It selects 48,210 rows and appends them in batches of 500, which takes about 12 minutes. The Bayline system polls ready every 5 minutes and loads any settlement file it finds. At 01:05 it found the file with 21,500 rows, loaded it and marked the day as done. The other 26,710 rows are missing from the carrier invoices.',
     app: 'settlement-share-export',
     flow: {
       name: 'settlement-exportFlow',
       steps: [
-        ['src', 'Scheduler', 'every day at 04:00'],
+        ['src', 'Scheduler', 'every day at 01:00'],
         ['db', 'Database Select', 'settlement rows of the day'],
         ['each', 'For Each', 'batches of 500 rows'],
         ['write', 'File Write', 'APPEND to ready/settlement_yyyyMMdd.csv'],
       ],
       handler: ['On Error Propagate', 'ANY'],
       after: [
-        ['src', 'Scheduler', 'every day at 04:00'],
+        ['src', 'Scheduler', 'every day at 01:00'],
         ['db', 'Database Select', 'settlement rows of the day'],
         ['each', 'For Each', 'batches of 500 rows'],
         ['write', 'File Write', 'APPEND to tmp/settlement_yyyyMMdd.csv'],
@@ -1770,7 +1787,7 @@ import encodeURIComponent from dw::core::URL
     logs: {
       start: [
         ['INFO', 'settlement-exportFlow: batch 43 of 97 written to ready/settlement_20261103.csv, 21500 rows'],
-        ['WARN', 'Bayline load: settlement_20261103.csv loaded at 04:05, control total mismatch, header says 48210 rows, file has 21500'],
+        ['WARN', 'Bayline load: settlement_20261103.csv loaded at 01:05, control total mismatch, header says 48210 rows, file has 21500'],
       ],
       broken: [
         ['INFO', 'settlement-exportFlow: batch {n} of 97 written to ready/settlement_20261103.csv'],
@@ -1780,15 +1797,15 @@ import encodeURIComponent from dw::core::URL
       fixed: [['INFO', 'settlement-exportFlow: tmp/settlement_{n}.csv complete, 48210 rows, moved to ready']],
     },
     evidence: [
-      { title: 'Share log, ready/settlement_20261103.csv', text: '04:00:41  settlement-share-export  CREATE   settlement_20261103.csv\n04:05:03  bayline-load            OPEN     settlement_20261103.csv  size 10.2 MB\n04:12:36  settlement-share-export  CLOSE    settlement_20261103.csv  size 23.0 MB\n(the file grows by 0.24 MB every 7 seconds)' },
+      { title: 'Share log, ready/settlement_20261103.csv', text: '01:00:41  settlement-share-export  CREATE   settlement_20261103.csv\n01:05:03  bayline-load            OPEN     settlement_20261103.csv  size 10.2 MB\n01:12:36  settlement-share-export  CLOSE    settlement_20261103.csv  size 23.0 MB\n(the file grows by 0.24 MB every 7 seconds)' },
       { title: 'Bayline load report', text: 'FILE                      ROWS_HEADER  ROWS_FILE  STATUS\nsettlement_20261103.csv   48210        21500      LOADED, day closed\n(the control total is only a warning in their load)' },
-      { title: 'The flow in settlement-export.xml', text: SETTLEMENT_WRITE },
+      { title: 'The flow in settlement-share-export.xml', text: SETTLEMENT_WRITE },
     ],
     guide: {
       plain: {
         happened: 'The carrier loaded the settlement file while it was still being written. It got less than half of the rows and closed the day.',
         why: 'The export appends 97 batches straight into the folder the carrier reads. That takes 12 minutes, and the carrier looks every 5 minutes, so it found a half file.',
-        goal: 'Build the file in a tmp folder and move the finished file into ready in one step.',
+        goal: 'Build the file in tmp and move it to ready when complete.',
       },
       terms: [
         ['Batch', 'A slice of rows. The export writes 500 rows at a time.'],
@@ -1797,18 +1814,19 @@ import encodeURIComponent from dw::core::URL
         ['Rename', 'Moving a file inside one share. It happens in one step, so the file appears whole.'],
       ],
       tools: [
-        { id: 'sharelog', title: 'Share log for ready/settlement_20261103.csv', relevant: true, text: '04:00:41  created by the export\n04:05:03  opened by the carrier, size 10.2 MB\n04:12:36  closed by the export, size 23.0 MB', says: 'The carrier opened the file seven minutes before it was complete.' },
+        { id: 'sharelog', title: 'Share log for ready/settlement_20261103.csv', relevant: true, text: '01:00:41  created by the export\n01:05:03  opened by the carrier, size 10.2 MB\n01:12:36  closed by the export, size 23.0 MB', says: 'The carrier opened the file seven minutes before it was complete.' },
         { id: 'carrier', title: 'Bayline load report', relevant: true, text: 'Rows in header: 48210\nRows in file: 21500\nStatus: loaded, day closed\nA control total mismatch is only a warning', says: 'The carrier loaded 21,500 of 48,210 rows and then closed the day.' },
-        { id: 'xml', title: 'The flow in settlement-export.xml', relevant: true, text: 'foreach batchSize 500, 97 batches\nfile:write APPEND to ready/settlement_<date>.csv\nRun time about 12 minutes', says: 'The file is built inside ready, the folder that the carrier polls.' },
+        { id: 'xml', title: 'The flow in settlement-share-export.xml', relevant: true, text: 'foreach batchSize 500, 97 batches\nfile:write APPEND to ready/settlement_<date>.csv\nRun time about 12 minutes', says: 'The file is built inside ready, the folder that the carrier polls.' },
         { id: 'db', title: 'Database: Freight_DB', relevant: false, text: 'Rows selected: 48,210\nFetch size: 1000\nConnection: ok', says: 'The database returns all 48,210 rows. No row is lost on this side.' },
-        { id: 'app', title: 'Runtime Manager: settlement-share-export', relevant: false, text: 'Status: Running\nLast run: 04:00, no error\nMemory 44%', says: 'The app reports no error. It does not know that the carrier read the file early.' },
+        { id: 'app', title: 'Runtime Manager: settlement-share-export', relevant: false, text: 'Status: Running\nLast run: 01:00, no error\nMemory 44%', says: 'The app reports no error. It does not know that the carrier read the file early.' },
         { id: 'quota', title: 'Azure portal: the settlement share', relevant: false, text: 'Quota 100 GiB, used 9%\nStatus: available', says: 'There is plenty of space and the share is available.' },
       ],
       edit: {
         hints: [
-          'The carrier reads ready while the file is still growing. Where else could the export build the file?',
-          'Append the batches to a tmp folder on the same share, then move the finished file to ready after the loop.',
-          'Use the path tmp/settlement_ in the write, and add a file:move with targetPath="ready" after the foreach.',
+          'Open src/main/mule/settlement-share-export.xml in Anypoint Studio, Configuration XML tab.',
+          'Delete the old file:config block. Remove: <file:config name="Settlement_Share"> <file:connection workingDir="/mnt/settlement"/> </file:config>',
+          'Write the batches to tmp. Replace ready with tmp',
+          'After the loop add a file:move to ready. Add: <!-- tmp and ready are on the same share, so this is a rename --> <file:move config-ref="Settlement_Share" sourcePath="#[\'tmp/settlement_\' ++ vars.runDate ++ \'.csv\']" targetPath="ready" overwrite="true"/>',
         ],
         template: `[[cfg|<file:config name="Settlement_Share"> <file:connection workingDir="/mnt/settlement"/> </file:config>]]
 
@@ -1832,15 +1850,15 @@ import encodeURIComponent from dw::core::URL
           mv: `<!-- tmp and ready are on the same share, so this is a rename --> <file:move config-ref="Settlement_Share" sourcePath="#['tmp/settlement_' ++ vars.runDate ++ '.csv']" targetPath="ready" overwrite="true"/>`,
         },
         fields: {
-          cfg: { accept: (v) => v === '', note: 'The new version shows only the flow, so the old config block must be cleared.' },
+          cfg: { accept: (v) => v === '', note: 'Delete the old file:config block.' },
           bs: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 2000, note: 'Batches of 500 rows are fine. Keep the size small enough for the memory of the worker.' },
-          dir: { accept: (v) => /^tmp$/i.test(v), note: 'The batches still go into ready, where the carrier can read a half file. Write them to tmp.' },
-          mv: { accept: (v) => /<file:move\b/i.test(v) && /sourcePath\s*=\s*["']#\['tmp\//.test(v) && /targetPath\s*=\s*["']ready["']/i.test(v), note: 'After the last batch, a file:move must take the finished file from tmp to ready.' },
+          dir: { accept: (v) => /^tmp$/i.test(v), note: 'Write the batches to tmp.' },
+          mv: { accept: (v) => /<file:move\b/i.test(v) && /sourcePath\s*=\s*["']#\['tmp\//.test(v) && /targetPath\s*=\s*["']ready["']/i.test(v), note: 'After the loop add a file:move to ready.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
           ['INFO', 'settlement-exportFlow: batch 31 of 97 written to ready/settlement_20261104.csv'],
-          ['WARN', 'Bayline load: settlement_20261104.csv loaded at 04:05, control total mismatch, header says 47980 rows, file has 15500'],
+          ['WARN', 'Bayline load: settlement_20261104.csv loaded at 01:05, control total mismatch, header says 47980 rows, file has 15500'],
         ],
       },
     },
@@ -1851,10 +1869,10 @@ import encodeURIComponent from dw::core::URL
         { label: 'Delete ready/settlement_20261103.csv', ok: false, note: 'Bayline already loaded the half file, so the rows stay half loaded. Nothing is written again until tomorrow night.', log: [['INFO', 'PS> Remove-Item ready\\settlement_20261103.csv'], ['WARN', 'Bayline load: no settlement file for 2026-11-03']] },
       ],
       relapse: 10,
-      back: [['INFO', 'settlement-exportFlow: batch 31 of 97 written to ready/settlement_20261104.csv'], ['WARN', 'Bayline load: settlement_20261104.csv loaded at 04:05, control total mismatch, header says 47980 rows, file has 15500']],
+      back: [['INFO', 'settlement-exportFlow: batch 31 of 97 written to ready/settlement_20261104.csv'], ['WARN', 'Bayline load: settlement_20261104.csv loaded at 01:05, control total mismatch, header says 47980 rows, file has 15500']],
     },
     permanent: {
-      file: 'src/main/mule/settlement-export.xml',
+      file: 'src/main/mule/settlement-share-export.xml',
       where: 'Anypoint Studio: the For Each and File Write of settlement-exportFlow, and a File Move after the loop',
       lang: 'xml',
       before: SETTLEMENT_WRITE,
@@ -1910,14 +1928,14 @@ import encodeURIComponent from dw::core::URL
       ],
     },
     retest: [
-      ['INFO', 'Bayline load polls ready at 04:05'],
+      ['INFO', 'Bayline load polls ready at 01:05'],
       ['DEBUG', 'settlement-exportFlow: batch 43 of 97 written to tmp/settlement_20261104.csv, ready is empty'],
       ['INFO', 'settlement-exportFlow: tmp/settlement_20261104.csv complete, 47980 rows, moved to ready'],
       ['INFO', 'Bayline load: settlement_20261104.csv, 47980 rows loaded, control total matches'],
     ],
     second: {
       title: 'A rerun appends to the half file left in tmp',
-      symptom: 'The 04:00 export failed halfway and an operator ran it again. Bayline loaded a complete looking file with 69,710 rows, which is 21,500 more than the day has.',
+      symptom: 'The 01:00 export failed halfway and an operator ran it again. Bayline loaded a complete looking file with 69,710 rows, which is 21,500 more than the day has.',
       error: 'Bayline load: control total mismatch, header says 48210 rows, file has 69710 (settlement_20261105.csv)',
       log: [
         ['ERROR', 'settlement-exportFlow: batch 43 of 97 failed, Freight_DB connection reset, run stopped'],
@@ -1944,7 +1962,7 @@ import encodeURIComponent from dw::core::URL
     runbook: {
       quick: 'Wait until the export has finished, then have Bayline reopen the day and load the complete file.',
       permanent: 'Never build a file in the folder another system reads. Append to a tmp folder on the same share, then use file:move to ready after the last batch. A rename inside one share is a single step.',
-      where: ['src/main/mule/settlement-export.xml: the path of the file:write and the new file:move after the foreach'],
+      where: ['src/main/mule/settlement-share-export.xml: the path of the file:write and the new file:move after the foreach'],
       prevent: ['Add the row count to the file or a trigger file so the reader can check a total', 'Test with a reader that polls during the write, not after it'],
     },
   },
@@ -2000,7 +2018,7 @@ import encodeURIComponent from dw::core::URL
       plain: {
         happened: 'The monthly sales history load restarts the app every time it starts, and no sales row reaches the database.',
         why: 'The file is 1.4 GB this month, up from 380 MB. The flow loads every row into memory at once, and the app has only 512 MB.',
-        goal: 'Read the file as a stream and load it in batches of 2,000 rows, so only one batch is in memory.',
+        goal: 'Stream the file and load it 2,000 rows at a time.',
       },
       terms: [
         ['Heap', 'The memory a Mule app can use. Here it is 512 MB.'],
@@ -2018,9 +2036,11 @@ import encodeURIComponent from dw::core::URL
       ],
       edit: {
         hints: [
-          'The whole file ends up in the heap. Ask which setting reads it row by row, and what hands out the rows in small groups.',
-          'Add streaming=true to the csv mime type, and wrap the transform and the insert in a foreach with a batch size.',
-          'The outputMimeType ends with ; streaming=true, and the loop is <foreach batchSize="2000"> around the transform and the bulk insert.',
+          'Open src/main/mule/sales-history-load.xml in Anypoint Studio, Configuration XML tab.',
+          'Delete the old file:config block. Remove: <file:config name="History_Share"> <file:connection workingDir="${share.historyRoot}"/> </file:config>',
+          'Add ; streaming=true to the mime type. Add: ; streaming=true',
+          'Open a foreach with batchSize="2000" before the transform. Add: <foreach batchSize="2000">',
+          'Close the foreach after the bulk insert. Add: </foreach>',
         ],
         template: `[[cfg|<file:config name="History_Share"> <file:connection workingDir="\${share.historyRoot}"/> </file:config>]]
 
@@ -2056,10 +2076,10 @@ payload map (r) -> {
           fe2: '</foreach>',
         },
         fields: {
-          cfg: { accept: (v) => v === '', note: 'The new version shows only the flow, so the old config block must be cleared.' },
-          st: { accept: (v) => /^;\s*streaming\s*=\s*true$/i.test(v), note: 'The csv is still read whole. Add ; streaming=true to the mime type.' },
-          fe: { accept: (v) => { const m = v.match(/^<foreach\s+batchSize\s*=\s*["'](\d+)["']\s*>$/i); return !!m && Number(m[1]) >= 1 && Number(m[1]) <= 5000 }, note: 'Open a foreach with a batchSize before the transform. Keep it small: a big batch needs a big heap on a 512 MB worker.' },
-          fe2: { accept: (v) => /^<\/foreach>$/i.test(v), note: 'Close the foreach after the bulk insert, so each batch is transformed and inserted before the next one.' },
+          cfg: { accept: (v) => v === '', note: 'Delete the old file:config block.' },
+          st: { accept: (v) => /^;\s*streaming\s*=\s*true$/i.test(v), note: 'Add ; streaming=true to the mime type.' },
+          fe: { accept: (v) => { const m = v.match(/^<foreach\s+batchSize\s*=\s*["'](\d+)["']\s*>$/i); return !!m && Number(m[1]) >= 1 && Number(m[1]) <= 5000 }, note: 'Open a foreach with batchSize="2000" before the transform.' },
+          fe2: { accept: (v) => /^<\/foreach>$/i.test(v), note: 'Close the foreach after the bulk insert.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -2197,7 +2217,7 @@ payload divideBy 2000]]></ee:set-payload>
     id: 'fileshare-two-workers-poll',
     title: 'Both workers poll the same folder and load each file twice',
     severity: 'P2',
-    error: 'java.nio.file.NoSuchFileException: in/status_20261110_0900.csv',
+    error: 'java.nio.file.NoSuchFileException: in/status_20261103_0100.csv',
     symptom: 'Every carrier status file is loaded twice. Parcels show each tracking event two times, and one worker logs a missing file on the move.',
     story:
       'Bayline Carriers writes status_YYYYMMDD_HHMM.csv to the carrier file share every 30 minutes. carrier-status-intake polls the in folder every 30 seconds, loads the events into TRACKING_EVENTS and moves the file to archive. Last week the app was scaled from 1 to 2 workers for availability. Since then customers see every delivery update twice on the Brightmart order page, and 1,840 duplicate events are in the table.',
@@ -2226,9 +2246,9 @@ payload divideBy 2000]]></ee:set-payload>
     ],
     logs: {
       start: [
-        ['INFO', 'carrier-statusFlow: worker 0 picked in/status_20261110_0900.csv, 312 rows, bulk insert into TRACKING_EVENTS done'],
-        ['INFO', 'carrier-statusFlow: worker 1 picked in/status_20261110_0900.csv, 312 rows, bulk insert into TRACKING_EVENTS done'],
-        ['ERROR', 'carrier-statusFlow: worker 1 post action failed, could not move in/status_20261110_0900.csv: java.nio.file.NoSuchFileException'],
+        ['INFO', 'carrier-statusFlow: worker 0 picked in/status_20261103_0100.csv, 312 rows, bulk insert into TRACKING_EVENTS done'],
+        ['INFO', 'carrier-statusFlow: worker 1 picked in/status_20261103_0100.csv, 312 rows, bulk insert into TRACKING_EVENTS done'],
+        ['ERROR', 'carrier-statusFlow: worker 1 post action failed, could not move in/status_20261103_0100.csv: java.nio.file.NoSuchFileException'],
       ],
       broken: [
         ['INFO', 'carrier-statusFlow: worker 0 picked in/status_{n}.csv, 298 rows, bulk insert done'],
@@ -2242,15 +2262,15 @@ payload divideBy 2000]]></ee:set-payload>
       ],
     },
     evidence: [
-      { title: 'Runtime Manager, carrier-status-intake', text: 'Workers: 2 (0.2 vCore each)\nWorker 0   Running   primary\nWorker 1   Running\n(the app was scaled from 1 to 2 workers on 3 Nov)' },
-      { title: 'SELECT file_name, event_id, COUNT(*) FROM TRACKING_EVENTS GROUP BY file_name, event_id HAVING COUNT(*) > 1', text: 'FILE_NAME                  EVENT_ID     COUNT(*)\n-------------------------  -----------  --------\nstatus_20261110_0900.csv   BC-7731204          2\nstatus_20261110_0900.csv   BC-7731205          2\n...                        ...                 ...\n1840 rows' },
-      { title: 'The listener in carrier-status.xml', text: STATUS_LISTENER },
+      { title: 'Runtime Manager, carrier-status-intake', text: 'Workers: 2 (0.2 vCore each)\nWorker 0   Running   primary\nWorker 1   Running\n(the app was scaled from 1 to 2 workers on 2 Nov)' },
+      { title: 'SELECT file_name, event_id, COUNT(*) FROM TRACKING_EVENTS GROUP BY file_name, event_id HAVING COUNT(*) > 1', text: 'FILE_NAME                  EVENT_ID     COUNT(*)\n-------------------------  -----------  --------\nstatus_20261103_0100.csv   BC-7731204          2\nstatus_20261103_0100.csv   BC-7731205          2\n...                        ...                 ...\n1840 rows' },
+      { title: 'The listener in carrier-status-intake.xml', text: STATUS_LISTENER },
     ],
     guide: {
       plain: {
         happened: 'Every carrier status file is loaded twice, so each tracking update shows two times on the order page.',
         why: 'The app now runs on 2 workers, and the file listener runs on both. Both see the same file and load it, and the slower one fails when it tries to move the file.',
-        goal: 'Tell the listener to run on one worker only, so extra workers add availability and not duplicates.',
+        goal: 'Run the listener on one worker only.',
       },
       terms: [
         ['Worker', 'One running copy of the app. Scaling to 2 workers runs two copies.'],
@@ -2259,18 +2279,18 @@ payload divideBy 2000]]></ee:set-payload>
         ['Duplicate', 'The same event stored twice in the table.'],
       ],
       tools: [
-        { id: 'rm', title: 'Runtime Manager: workers of carrier-status-intake', relevant: true, text: 'Workers: 2 (0.2 vCore each)\nWorker 0   Running   primary\nWorker 1   Running\nScaled from 1 to 2 workers on 3 Nov', says: 'The app has had two workers since last week, and that is when the doubles began.' },
-        { id: 'log', title: 'Application log of both workers', relevant: true, text: 'worker 0 picked status_20261110_0900.csv, 312 rows, bulk insert done\nworker 1 picked status_20261110_0900.csv, 312 rows, bulk insert done\nworker 1 move failed: NoSuchFileException', says: 'Both workers pick the same file, and the one that is slower fails on the move.' },
-        { id: 'xml', title: 'The listener in carrier-status.xml', relevant: true, text: 'file:listener  directory="in"  moveToDirectory="archive"\nfixed-frequency 30000 ms\nNo primaryNodeOnly setting', says: 'Nothing limits the listener to one worker.' },
+        { id: 'rm', title: 'Runtime Manager: workers of carrier-status-intake', relevant: true, text: 'Workers: 2 (0.2 vCore each)\nWorker 0   Running   primary\nWorker 1   Running\nScaled from 1 to 2 workers on 2 Nov', says: 'The app has had two workers since last week, and that is when the doubles began.' },
+        { id: 'log', title: 'Application log of both workers', relevant: true, text: 'worker 0 picked status_20261103_0100.csv, 312 rows, bulk insert done\nworker 1 picked status_20261103_0100.csv, 312 rows, bulk insert done\nworker 1 move failed: NoSuchFileException', says: 'Both workers pick the same file, and the one that is slower fails on the move.' },
+        { id: 'xml', title: 'The listener in carrier-status-intake.xml', relevant: true, text: 'file:listener  directory="in"  moveToDirectory="archive"\nfixed-frequency 30000 ms\nNo primaryNodeOnly setting', says: 'Nothing limits the listener to one worker.' },
         { id: 'db', title: 'Database: TRACKING_EVENTS', relevant: false, text: 'Connection: ok\nInsert time: 20 ms\nDeadlocks: none', says: 'The database is healthy. It stores what it is given, twice.' },
         { id: 'share', title: 'Azure portal: the carrier share', relevant: false, text: 'Quota 50 GiB, used 3%\nStatus: available', says: 'The share is healthy and has room.' },
-        { id: 'carrier', title: 'Bayline Carriers: what they send', relevant: false, text: 'status_20261110_0900.csv written once\nOne file every 30 minutes', says: 'The carrier writes each file once. The doubling happens after the file is on the share.' },
+        { id: 'carrier', title: 'Bayline Carriers: what they send', relevant: false, text: 'status_20261103_0100.csv written once\nOne file every 30 minutes', says: 'The carrier writes each file once. The doubling happens after the file is on the share.' },
       ],
       edit: {
         hints: [
-          'Two workers poll one folder. Which setting makes a source run on one worker only?',
-          'Set the listener to run on the primary node only.',
-          'Add primaryNodeOnly="true" to the file:listener.',
+          'Open src/main/mule/carrier-status-intake.xml in Anypoint Studio, Configuration XML tab.',
+          'Delete the old file:config and comment block. Remove: <file:config name="Carrier_Share"> <file:connection workingDir="${share.carrierRoot}"/> </file:config> <!-- the app runs on 2 workers, both run this listener -->',
+          'On file:listener add primaryNodeOnly="true". Add: primaryNodeOnly="true"',
         ],
         template: `[[cfg|<file:config name="Carrier_Share"> <file:connection workingDir="\${share.carrierRoot}"/> </file:config> <!-- the app runs on 2 workers, both run this listener -->]]
 <flow name="carrier-statusFlow">
@@ -2289,8 +2309,8 @@ payload divideBy 2000]]></ee:set-payload>
           p: ' primaryNodeOnly="true"',
         },
         fields: {
-          cfg: { accept: (v) => v === '', note: 'The new version shows only the flow, so the old config and comment block must be cleared.' },
-          p: { accept: (v) => /primaryNodeOnly\s*=\s*["']true["']/i.test(v), note: 'The listener still runs on every worker. Add primaryNodeOnly="true".' },
+          cfg: { accept: (v) => v === '', note: 'Delete the old file:config and comment block.' },
+          p: { accept: (v) => /primaryNodeOnly\s*=\s*["']true["']/i.test(v), note: 'On file:listener add primaryNodeOnly="true".' },
           freq: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 5000, note: 'A poll every 30 seconds is fine. A very short poll would list the folder too often.' },
         },
         wrongLog: [
@@ -2310,7 +2330,7 @@ payload divideBy 2000]]></ee:set-payload>
       back: [['INFO', 'Runtime Manager: carrier-status-intake scaled to 2 workers, HA policy'], ['ERROR', 'carrier-statusFlow: worker 1 post action move failed: NoSuchFileException']],
     },
     permanent: {
-      file: 'src/main/mule/carrier-status.xml',
+      file: 'src/main/mule/carrier-status-intake.xml',
       where: 'Anypoint Studio: the File listener of carrier-statusFlow, the primaryNodeOnly setting',
       lang: 'xml',
       before: STATUS_LISTENER,
@@ -2397,7 +2417,7 @@ payload divideBy 2000]]></ee:set-payload>
     runbook: {
       quick: 'Run the app on one worker and remove the second copy of each event, until the listener is limited to the primary node.',
       permanent: 'Set primaryNodeOnly="true" on every polling source (File, SFTP, Database listeners) that must run once, so extra workers add availability and not duplicates.',
-      where: ['src/main/mule/carrier-status.xml: the file:listener of carrier-statusFlow'],
+      where: ['src/main/mule/carrier-status-intake.xml: the file:listener of carrier-statusFlow'],
       prevent: ['Check every polling source when the worker count goes above 1', 'Add a unique key on EVENT_ID so a second load fails loudly'],
     },
   },
@@ -2409,19 +2429,19 @@ payload divideBy 2000]]></ee:set-payload>
     error: 'org.mule.runtime.api.exception.MuleRuntimeException: Error writing file: java.io.IOException: The semaphore timeout period has expired',
     symptom: 'The morning label export writes about 70 percent of its files and then every write times out. Stores print labels late or from yesterday.',
     story:
-      'Every morning at 05:00 label-export reads the shipments of the day from ORDERS_DB and writes one small zpl file per shipment to the label file share, 38,000 files for 120 stores. It writes 64 files at a time with a parallel For Each. Stores pick up their folder at 06:00. Since the Black Friday volume started the export fails around the 27,000th file, and the share shows its transaction limit being hit.',
+      'Every morning at 01:00 label-export reads the shipments of the day from ORDERS_DB and writes one small zpl file per shipment to the label file share, 38,000 files for 120 stores. It writes 64 files at a time with a parallel For Each. Stores pick up their folder. Since the Black Friday volume started the export fails around the 27,000th file, and the share shows its transaction limit being hit.',
     app: 'label-export',
     flow: {
       name: 'label-exportFlow',
       steps: [
-        ['src', 'Scheduler', 'daily at 05:00'],
+        ['src', 'Scheduler', 'daily at 01:00'],
         ['db', 'Database Select', 'shipments of the day, 38,000 rows'],
         ['par', 'Parallel For Each', '64 at a time'],
         ['write', 'File Write', 'labels/store/shipment.zpl, one file each'],
       ],
       handler: ['On Error Propagate', 'ANY'],
       after: [
-        ['src', 'Scheduler', 'daily at 05:00'],
+        ['src', 'Scheduler', 'daily at 01:00'],
         ['db', 'Database Select', 'shipments of the day, 38,000 rows'],
         ['group', 'Transform Message', 'one zpl text per store, 120 groups'],
         ['each', 'For Each', 'one store at a time'],
@@ -2441,13 +2461,13 @@ payload divideBy 2000]]></ee:set-payload>
       ],
       broken: [
         ['ERROR', 'label-exportFlow: file write failed for labels/S{n}/SH{n}.zpl: The semaphore timeout period has expired'],
-        ['WARN', 'Store S{n}: label folder for 2026-11-27 is empty at 06:00'],
+        ['WARN', 'Store S{n}: label folder for 2026-11-03 is empty'],
       ],
       patched: [['INFO', 'label-exportFlow: labels for store S{n} written']],
       fixed: [['INFO', 'label-exportFlow: store S{n} written, 1 file, 316 labels, share at 41 operations per second']],
     },
     evidence: [
-      { title: 'Azure Monitor, file share metrics, 05:00 to 05:20', text: 'Transactions per second   2,300   (share limit 1,000)\nSuccess E2E latency       from 8 ms to 31,000 ms\nResponse type             ClientThrottlingError  11,204' },
+      { title: 'Azure Monitor, file share metrics, 01:00 to 01:20', text: 'Transactions per second   2,300   (share limit 1,000)\nSuccess E2E latency       from 8 ms to 31,000 ms\nResponse type             ClientThrottlingError  11,204' },
       { title: 'Files in labels after the run', text: 'labels/S0001 ... S0089   complete\nlabels/S0090 ... S0120   empty or partial\n26,914 of 38,000 files written' },
       { title: 'The flow in label-export.xml', text: LABEL_EXPORT },
     ],
@@ -2455,7 +2475,7 @@ payload divideBy 2000]]></ee:set-payload>
       plain: {
         happened: 'The morning label export writes about 70 percent of its files and then every write times out. Stores print late or old labels.',
         why: 'The export writes 38,000 tiny files, 64 at a time. A file share handles about 1,000 operations a second, and the export asks for 2,300, so the share slows every request down.',
-        goal: 'Write one file per store in place of one file per shipment, one store at a time.',
+        goal: 'Write one label file for each store, one store at a time.',
       },
       terms: [
         ['Throttling', 'The share slows or refuses requests because they come too fast.'],
@@ -2464,7 +2484,7 @@ payload divideBy 2000]]></ee:set-payload>
         ['Group by', 'A DataWeave step that gathers rows with the same key, here the store.'],
       ],
       tools: [
-        { id: 'monitor', title: 'Azure Monitor: share metrics 05:00 to 05:20', relevant: true, text: 'Transactions per second: 2,300 (limit 1,000)\nLatency: from 8 ms up to 31,000 ms\nClientThrottlingError: 11,204', says: 'The share is asked for more than twice its limit and answers with throttling errors.' },
+        { id: 'monitor', title: 'Azure Monitor: share metrics 01:00 to 01:20', relevant: true, text: 'Transactions per second: 2,300 (limit 1,000)\nLatency: from 8 ms up to 31,000 ms\nClientThrottlingError: 11,204', says: 'The share is asked for more than twice its limit and answers with throttling errors.' },
         { id: 'files', title: 'The labels folder after the run', relevant: true, text: 'Stores 1 to 89: complete\nStores 90 to 120: empty or partial\n26,914 of 38,000 files written', says: 'The run stopped at about 70 percent, and the last stores have nothing.' },
         { id: 'xml', title: 'The flow in label-export.xml', relevant: true, text: 'parallel-foreach maxConcurrency 64\nfile:write one zpl file per shipment\n38,000 shipments', says: 'One file per shipment, 64 at a time, makes a huge number of small operations.' },
         { id: 'db', title: 'Database: Orders_DB', relevant: false, text: 'Shipments of the day: 38,000\nQuery time: 2.1 s\nConnection: ok', says: 'The query is quick. The database is not the slow part.' },
@@ -2473,9 +2493,13 @@ payload divideBy 2000]]></ee:set-payload>
       ],
       edit: {
         hints: [
-          'Count the operations. What if the share got far fewer and bigger writes?',
-          'Group the shipments by store, write one file per store, and use a plain foreach so the stores go one at a time.',
-          'groupBy $.storeId and join the label texts with a line break. Use foreach in place of parallel-foreach. Path labels/<store>/labels_<date>.zpl, content payload.zpl.',
+          'Open src/main/mule/label-export.xml in Anypoint Studio, Configuration XML tab.',
+          'Delete the old file:config block. Remove: <file:config name="Label_Share"> <file:connection workingDir="/mnt/labels"/> </file:config>',
+          'Add a transform that groups shipments by store. Add: <ee:transform doc:name="One zpl text per store"> <ee:message> <ee:set-payload><![CDATA[%dw 2.0 output application/java --- payload groupBy $.storeId pluck (rows, storeId) -> { storeId: storeId, zpl: rows map $.labelText joinBy "\\n" }]]></ee:set-payload> </ee:message> </ee:transform>',
+          'Change parallel-foreach to foreach. Replace <parallel-foreach maxConcurrency="64"> with <foreach>',
+          'Write one labels file per store. Replace \'labels/\' ++ payload.storeId ++ \'/\' ++ payload.shipmentId ++ \'.zpl\' with \'labels/\' ++ payload.storeId ++ \'/labels_\' ++ (now() as String {format: \'yyyyMMdd\'}) ++ \'.zpl\'',
+          'Set the content to payload.zpl. Replace payload.labelText with payload.zpl',
+          'Change the closing tag to </foreach>. Replace </parallel-foreach> with </foreach>',
         ],
         template: `[[cfg|<file:config name="Label_Share"> <file:connection workingDir="/mnt/labels"/> </file:config>]]
 
@@ -2503,12 +2527,12 @@ payload divideBy 2000]]></ee:set-payload>
           pf2: '</foreach>',
         },
         fields: {
-          cfg: { accept: (v) => v === '', note: 'The new version shows only the flow, so the old config block must be cleared.' },
-          grp: { accept: (v) => /<ee:transform\b/i.test(v) && /groupBy\s*\$\.storeId/.test(v) && /joinBy/.test(v), note: 'Add a transform that groups the shipments by store and joins their label texts, so there is one text per store.' },
-          pf: { accept: (v) => /^<foreach\s*>$/i.test(v), note: 'A parallel loop still hits the share with many writes at once. Use a plain foreach, one store at a time.' },
-          pth: { accept: (v) => /storeId/.test(v) && /labels_/.test(v) && !/shipmentId/.test(v) && /\.zpl/.test(v), note: 'The path must name one file per store, such as labels_<date>.zpl, and not one file per shipment.' },
-          ct: { accept: (v) => /^payload\.zpl$/.test(v), note: 'The file content is now the joined text of the store: payload.zpl.' },
-          pf2: { accept: (v) => /^<\/foreach>$/i.test(v), note: 'The closing tag must match the plain foreach.' },
+          cfg: { accept: (v) => v === '', note: 'Delete the old file:config block.' },
+          grp: { accept: (v) => /<ee:transform\b/i.test(v) && /groupBy\s*\$\.storeId/.test(v) && /joinBy/.test(v), note: 'Add a transform that groups shipments by store.' },
+          pf: { accept: (v) => /^<foreach\s*>$/i.test(v), note: 'Change parallel-foreach to foreach.' },
+          pth: { accept: (v) => /storeId/.test(v) && /labels_/.test(v) && !/shipmentId/.test(v) && /\.zpl/.test(v), note: 'Write one labels file per store.' },
+          ct: { accept: (v) => /^payload\.zpl$/.test(v), note: 'Set the content to payload.zpl.' },
+          pf2: { accept: (v) => /^<\/foreach>$/i.test(v), note: 'Change the closing tag to </foreach>.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -2519,8 +2543,8 @@ payload divideBy 2000]]></ee:set-payload>
     },
     quick: {
       options: [
-        { label: 'Run the export again by hand at 07:00 for the 31 stores with empty folders', ok: true, note: 'Outside the busy hour the share has room, and the missing stores get their labels. The next peak day the 05:00 run is throttled in the same way.', log: [['INFO', 'Scheduler: label-exportFlow started by hand for stores S0090 to S0120'], ['INFO', 'label-exportFlow: 11086 labels written for 31 stores']] },
-        { label: 'Restart label-export', ok: false, note: 'The restart does not run the export again, and the stores still have empty folders. When it runs, it makes 64 writes at a time as before.', log: [['INFO', 'Application restarted'], ['WARN', 'Store S0090: label folder for 2026-11-27 is empty']] },
+        { label: 'Run the export again by hand now for the 31 stores with empty folders', ok: true, note: 'Outside the busy hour the share has room, and the missing stores get their labels. The next peak day the 01:00 run is throttled in the same way.', log: [['INFO', 'Scheduler: label-exportFlow started by hand for stores S0090 to S0120'], ['INFO', 'label-exportFlow: 11086 labels written for 31 stores']] },
+        { label: 'Restart label-export', ok: false, note: 'The restart does not run the export again, and the stores still have empty folders. When it runs, it makes 64 writes at a time as before.', log: [['INFO', 'Application restarted'], ['WARN', 'Store S0090: label folder for 2026-11-03 is empty']] },
         { label: 'Retry the failed files with Until Successful, 5 times', ok: false, note: 'Every retry is another operation on a share that is already over its limit. The retries add load, more writes time out, and the export takes hours.', log: [['ERROR', 'label-exportFlow: file write failed after 5 retries for labels/S0412/SH884213.zpl'], ['WARN', 'Azure Monitor: ClientThrottlingError 18,300']] },
       ],
       relapse: 9,
@@ -2595,19 +2619,19 @@ payload groupBy $.storeId pluck (rows, storeId) -> {
       ['INFO', 'label-exportFlow: 120 files written, 0 failed, done in 9 s'],
     ],
     second: {
-      title: 'Shipments created after 05:00 get no label',
-      symptom: 'Stores print the morning labels without trouble, and every shipment created after 05:00 has no label. Store S0033 packed 61 shipments by hand.',
-      error: 'No error: the export is complete for the shipments it read at 05:00',
+      title: 'Shipments created after 01:00 get no label',
+      symptom: 'Stores print the morning labels without trouble, and every shipment created after 01:00 has no label. Store S0033 packed 61 shipments by hand.',
+      error: 'No error: the export is complete for the shipments it read at 01:00',
       log: [
         ['INFO', 'label-exportFlow: 120 files written, 0 failed, done in 9 s'],
-        ['INFO', 'Share labels: 41 operations per second at 05:00'],
+        ['INFO', 'Share labels: 41 operations per second at 01:00'],
         ['WARN', 'Store S0412: shipment SH884520 created 05:42 is not in labels_20261127.zpl'],
         ['WARN', 'Store S0033: 61 shipments of the day have no label'],
       ],
       causes: [
         { label: 'The share is throttled again and drops some writes.', ok: false },
         { label: 'The grouping loses the labels of some stores.', ok: false },
-        { label: 'The export runs once at 05:00, so shipments created later are never in a file.', ok: true },
+        { label: 'The export runs once at 01:00, so shipments created later are never in a file.', ok: true },
         { label: 'The stores read the folder before the export has finished.', ok: false },
       ],
       fixWhere: 'Anypoint Studio: the Scheduler and the Database Select of label-exportFlow, and an exported flag on SHIPMENTS',
@@ -2633,7 +2657,7 @@ payload groupBy $.storeId pluck (rows, storeId) -> {
     id: 'fileshare-stale-lock',
     title: 'A lock file left by a crashed run stops every later run',
     severity: 'P2',
-    error: 'APP:LOCKED: prices.lock exists since 2026-11-06T04:31:07Z, run skipped',
+    error: 'APP:LOCKED: prices.lock exists since 2026-10-30T04:31:07Z, run skipped',
     symptom: 'Price files stop being published. The app is up and the scheduler fires every 20 minutes, but every run logs a warning and ends. Stores show prices from Friday.',
     story:
       'price-publish builds the store price files every 20 minutes. To stop two runs from writing at the same time it writes locks/prices.lock to the publish file share at the start and deletes it at the end. On Friday at 04:31 the worker ran out of memory in the middle of a run and restarted, so the delete never happened. Every run since then finds the lock and skips. Nobody saw it until Monday, when stores asked why the weekend prices were not on the tills.',
@@ -2658,15 +2682,15 @@ payload groupBy $.storeId pluck (rows, storeId) -> {
     failAt: 'check',
     metrics: [
       { id: 'skipped', label: 'Runs skipped by the lock', start: 310, broken: 1, patched: 0, fixed: 0 },
-      { id: 'age', label: 'Hours since prices were published', start: 68, broken: 2, patched: -30, fixed: -68 },
+      { id: 'age', label: 'Hours since prices were published', start: 94, broken: 2, patched: -30, fixed: -68 },
       { id: 'published', label: 'Price files published', start: 0, broken: 0, patched: 0.5, fixed: 1 },
     ],
     logs: {
       start: [
-        ['WARN', 'price-publishFlow: locks/prices.lock exists since 2026-11-06T04:31:07Z, run skipped'],
-        ['ERROR', 'APP:LOCKED: prices.lock exists since 2026-11-06T04:31:07Z, run skipped'],
+        ['WARN', 'price-publishFlow: locks/prices.lock exists since 2026-10-30T04:31:07Z, run skipped'],
+        ['ERROR', 'APP:LOCKED: prices.lock exists since 2026-10-30T04:31:07Z, run skipped'],
       ],
-      broken: [['WARN', 'price-publishFlow: locks/prices.lock exists, run {n} skipped, last publish 68 hours ago']],
+      broken: [['WARN', 'price-publishFlow: locks/prices.lock exists, run {n} skipped, last publish 94 hours ago']],
       patched: [['INFO', 'price-publishFlow: prices for 118 stores published, lock removed']],
       fixed: [
         ['INFO', 'price-publishFlow: lock prices-publish set, building 118 store files'],
@@ -2674,7 +2698,7 @@ payload groupBy $.storeId pluck (rows, storeId) -> {
       ],
     },
     evidence: [
-      { title: 'ls -l locks', text: '-rw-r--r--  1 mule  mule  27  Nov  6 04:31  prices.lock\n(today is Monday 9 Nov, the lock is 3 days old)' },
+      { title: 'ls -l locks', text: '-rw-r--r--  1 mule  mule  27  Nov  6 04:31  prices.lock\n(today is Tuesday 3 Nov, the lock is 4 days old)' },
       { title: 'Mule runtime log, Friday 04:31', text: 'java.lang.OutOfMemoryError: Java heap space\nApplication price-publish stopped by the runtime, restarting' },
       { title: 'The flow in price-publish.xml', text: PRICE_LOCK },
     ],
@@ -2682,7 +2706,7 @@ payload groupBy $.storeId pluck (rows, storeId) -> {
       plain: {
         happened: 'Price files stopped being published on Friday. The app is up and runs every 20 minutes, but each run logs a warning and ends.',
         why: 'A run writes a lock file at the start and deletes it at the end. The app crashed in the middle on Friday, so the file stayed behind, and every later run sees it and skips.',
-        goal: 'Keep the lock in a store whose entries expire by themselves, and release it also when a run fails.',
+        goal: 'Keep the lock in an object store entry that expires.',
       },
       terms: [
         ['Lock', 'A marker that tells other runs that one run is working now, so they must not start.'],
@@ -2691,7 +2715,7 @@ payload groupBy $.storeId pluck (rows, storeId) -> {
         ['TTL', 'Time to live. How long an entry stays before it disappears on its own.'],
       ],
       tools: [
-        { id: 'locks', title: 'The locks folder on the share', relevant: true, text: '-rw-r--r--  prices.lock  27 bytes  Nov 6 04:31\nToday is Monday 9 Nov, so the file is 3 days old', says: 'The lock file is three days old. It was never deleted.' },
+        { id: 'locks', title: 'The locks folder on the share', relevant: true, text: '-rw-r--r--  prices.lock  27 bytes  Oct 30 04:31\nToday is Tuesday 3 Nov, so the file is 4 days old', says: 'The lock file is three days old. It was never deleted.' },
         { id: 'runtime', title: 'Runtime log of Friday 04:31', relevant: true, text: 'OutOfMemoryError: Java heap space\nApplication price-publish stopped by the runtime, restarting', says: 'The app crashed in the middle of a run, so the delete step never ran.' },
         { id: 'xml', title: 'The flow in price-publish.xml', relevant: true, text: 'file:list locks, then a choice on prices.lock\nfile:write locks/prices.lock at the start\nfile:delete locks/prices.lock at the end\nNo error handler, no time limit', says: 'The lock lives in a file with no time limit and no cleanup when a run fails.' },
         { id: 'sched', title: 'Runtime Manager: the scheduler', relevant: false, text: 'Scheduler: every 20 minutes\nLast fired: 3 minutes ago\nStatus: running', says: 'The scheduler fires on time. The runs start and then skip.' },
@@ -2700,9 +2724,15 @@ payload groupBy $.storeId pluck (rows, storeId) -> {
       ],
       edit: {
         hints: [
-          'The lock never expires. Where could a lock keep a time limit?',
-          'Use an Object Store entry with a TTL, and remove the entry on success and on error.',
-          'os:object-store with entryTtl, os:contains, os:store, os:remove, and an error-handler that removes the key.',
+          'Open src/main/mule/price-publish.xml in Anypoint Studio, Configuration XML tab.',
+          'Add the object store Publish_Locks with an entryTtl. Replace <file:config name="Publish_Share"> <file:connection workingDir="/mnt/publish"/> </file:config> with <os:object-store name="Publish_Locks" persistent="true" entryTtl="${lock.ttlMinutes}" entryTtlUnit="MINUTES"/>',
+          'Replace the lock file list with os:contains. Replace <file:list config-ref="Publish_Share" directory="locks"/> with <os:contains key="prices-publish" objectStore="Publish_Locks" target="locked"/>',
+          'Test vars.locked in the choice. Replace sizeOf(payload filter ($.attributes.fileName == \'prices.lock\')) > 0 with vars.locked',
+          'Say in the log that the lock is held. Replace prices.lock exists, run skipped with prices-publish lock held, run skipped',
+          'Replace the lock file write with os:store. Replace <file:write config-ref="Publish_Share" path="locks/prices.lock"> <file:content>#[now() with <os:store key="prices-publish" objectStore="Publish_Locks"> <os:value>#[now()',
+          'Close os:value and os:store. Replace </file:content> </file:write> with </os:value> </os:store>',
+          'Replace the file delete with os:remove. Replace <file:delete config-ref="Publish_Share" path="locks/prices.lock"/> with <os:remove key="prices-publish" objectStore="Publish_Locks"/>',
+          'Add an error handler that also removes the key. Add: <error-handler> <on-error-propagate> <os:remove key="prices-publish" objectStore="Publish_Locks"/> </on-error-propagate> </error-handler>',
         ],
         template: `[[cfg|<file:config name="Publish_Share"> <file:connection workingDir="/mnt/publish"/> </file:config>]]
 
@@ -2736,14 +2766,14 @@ payload groupBy $.storeId pluck (rows, storeId) -> {
           eh: '<error-handler> <on-error-propagate> <os:remove key="prices-publish" objectStore="Publish_Locks"/> </on-error-propagate> </error-handler>',
         },
         fields: {
-          cfg: { accept: (v) => /^<os:object-store\b/i.test(v) && /persistent\s*=\s*["']true["']/i.test(v) && /entryTtl\s*=\s*["'](\$\{[\w.]+\}|[1-9]\d*)["']/.test(v) && /entryTtlUnit\s*=\s*["']\w+["']/.test(v), note: 'The lock needs a persistent object store with an entryTtl, so a stale lock expires by itself.' },
-          lst: { accept: (v) => /^<os:contains\b/i.test(v) && /key\s*=\s*["']prices-publish["']/.test(v) && /target\s*=\s*["']locked["']/.test(v), note: 'Check the lock with os:contains on the key prices-publish and keep the answer in the target locked.' },
-          w: { accept: (v) => /^vars\.locked$/.test(v), note: 'The choice must test the answer of the store: vars.locked.' },
-          lg: { accept: (v) => v.length > 0 && !/prices\.lock/.test(v), note: 'The message still talks about the lock file. It should say that the lock in the store is held.' },
-          wr: { accept: (v) => /^<os:store\b/i.test(v) && /key\s*=\s*["']prices-publish["']/.test(v) && /<os:value>/i.test(v), note: 'The run must store the key prices-publish with os:store in place of writing a lock file.' },
-          wr2: { accept: (v) => /<\/os:value>\s*<\/os:store>/i.test(v), note: 'Close the os:value and the os:store.' },
-          del: { accept: (v) => /^<os:remove\b/i.test(v) && /key\s*=\s*["']prices-publish["']/.test(v), note: 'At the end of the run, remove the key with os:remove in place of deleting a file.' },
-          eh: { accept: (v) => /<error-handler>/i.test(v) && /<on-error-propagate/i.test(v) && /<os:remove\b/i.test(v), note: 'A failed run must also release the lock: add an error handler with os:remove.' },
+          cfg: { accept: (v) => /^<os:object-store\b/i.test(v) && /persistent\s*=\s*["']true["']/i.test(v) && /entryTtl\s*=\s*["'](\$\{[\w.]+\}|[1-9]\d*)["']/.test(v) && /entryTtlUnit\s*=\s*["']\w+["']/.test(v), note: 'Add the object store Publish_Locks with an entryTtl.' },
+          lst: { accept: (v) => /^<os:contains\b/i.test(v) && /key\s*=\s*["']prices-publish["']/.test(v) && /target\s*=\s*["']locked["']/.test(v), note: 'Replace the lock file list with os:contains.' },
+          w: { accept: (v) => /^vars\.locked$/.test(v), note: 'Test vars.locked in the choice.' },
+          lg: { accept: (v) => v.length > 0 && !/prices\.lock/.test(v), note: 'Say in the log that the lock is held.' },
+          wr: { accept: (v) => /^<os:store\b/i.test(v) && /key\s*=\s*["']prices-publish["']/.test(v) && /<os:value>/i.test(v), note: 'Replace the lock file write with os:store.' },
+          wr2: { accept: (v) => /<\/os:value>\s*<\/os:store>/i.test(v), note: 'Close os:value and os:store.' },
+          del: { accept: (v) => /^<os:remove\b/i.test(v) && /key\s*=\s*["']prices-publish["']/.test(v), note: 'Replace the file delete with os:remove.' },
+          eh: { accept: (v) => /<error-handler>/i.test(v) && /<on-error-propagate/i.test(v) && /<os:remove\b/i.test(v), note: 'Add an error handler that also removes the key.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -2931,15 +2961,15 @@ payload groupBy $.storeId pluck (rows, storeId) -> {
       ],
     },
     evidence: [
-      { title: 'Get-ChildItem in | Sort LastWriteTime | Select -First 3', text: 'Name                  LastWriteTime\norder_88208811.xml    2026-11-06 14:05:12\norder_88208812.xml    2026-11-06 14:05:12\norder_88208813.xml    2026-11-06 14:05:12\n(the orders were created from 1 Sep to 5 Nov, the restore copied them at 14:05)' },
-      { title: 'SELECT order_no, COUNT(*) FROM ORDER_LINES GROUP BY order_no, line_no HAVING COUNT(*) > 1', text: 'ORDER_NO    LINE_NO   COUNT(*)\n----------  --------  --------\n88208811           1         2\n88208811           2         2\n...                ...       ...\n9800 rows' },
-      { title: 'The flow in order-intake.xml', text: ORDER_RELOAD },
+      { title: 'Get-ChildItem in | Sort LastWriteTime | Select -First 3', text: 'Name                  LastWriteTime\norder_SO-4001.xml    2026-11-02 14:05:12\norder_SO-4002.xml    2026-11-02 14:05:12\norder_88208813.xml    2026-11-02 14:05:12\n(the orders were created from 1 Sep to 1 Nov, the restore copied them at 14:05)' },
+      { title: 'SELECT order_no, COUNT(*) FROM ORDER_LINES GROUP BY order_no, line_no HAVING COUNT(*) > 1', text: 'ORDER_NO    LINE_NO   COUNT(*)\n----------  --------  --------\nSO-4001           1         2\nSO-4001           2         2\n...                ...       ...\n9800 rows' },
+      { title: 'The flow in order-share-intake.xml', text: ORDER_RELOAD },
     ],
     guide: {
       plain: {
         happened: 'After the order folder was restored from a snapshot, thousands of old order files were loaded again. Order lines are now in the database twice.',
         why: 'The listener reads files newer than its watermark. A restore copies files with a new modified time, so 4,312 old orders looked new. The lines table has no unique key, so the copies went in.',
-        goal: 'Add a check on the order number, the business key, so an order that was already loaded is skipped.',
+        goal: 'Skip an order number that was already loaded.',
       },
       terms: [
         ['Snapshot', 'A saved copy of a file share at one moment. A restore copies files back from it.'],
@@ -2949,18 +2979,19 @@ payload groupBy $.storeId pluck (rows, storeId) -> {
         ['Object Store', 'A small store inside Mule. A persistent one keeps its entries after a restart.'],
       ],
       tools: [
-        { id: 'files', title: 'The in folder after the restore', relevant: true, text: 'order_88208811.xml   modified 2026-11-06 14:05:12\norder_88208812.xml   modified 2026-11-06 14:05:12\nThe orders are from 1 Sep to 5 Nov, copied back at 14:05', says: 'All the old files carry the time of the restore, so the watermark treats them as new.' },
-        { id: 'lines', title: 'Database: ORDER_LINES duplicates', relevant: true, text: 'ORDER_NO   LINE_NO   COUNT\n88208811   1         2\n88208811   2         2\n9,800 rows appear twice', says: 'The order lines are in the table twice.' },
-        { id: 'xml', title: 'The flow in order-intake.xml', relevant: true, text: 'watermarkMode="MODIFIED_TIMESTAMP"\nbulk insert ORDER_LINES, then insert ORDERS\nNo check on the order number', says: 'The flow inserts the lines first and has no check for an order it has seen before.' },
+        { id: 'files', title: 'The in folder after the restore', relevant: true, text: 'order_SO-4001.xml   modified 2026-11-02 14:05:12\norder_SO-4002.xml   modified 2026-11-02 14:05:12\nThe orders are from 1 Sep to 1 Nov, copied back at 14:05', says: 'All the old files carry the time of the restore, so the watermark treats them as new.' },
+        { id: 'lines', title: 'Database: ORDER_LINES duplicates', relevant: true, text: 'ORDER_NO   LINE_NO   COUNT\nSO-4001   1         2\nSO-4001   2         2\n9,800 rows appear twice', says: 'The order lines are in the table twice.' },
+        { id: 'xml', title: 'The flow in order-share-intake.xml', relevant: true, text: 'watermarkMode="MODIFIED_TIMESTAMP"\nbulk insert ORDER_LINES, then insert ORDERS\nNo check on the order number', says: 'The flow inserts the lines first and has no check for an order it has seen before.' },
         { id: 'rm', title: 'Runtime Manager: order-share-intake', relevant: false, text: 'Status: Running\nCPU 45%   Memory 51%\nRestarts: 0', says: 'The app is running and does what its settings tell it to do.' },
         { id: 'restore', title: 'Azure portal: the snapshot restore', relevant: false, text: 'Restore finished at 14:05\n4,312 files copied\nStatus: succeeded', says: 'The restore itself worked. The files are right, only their times changed.' },
         { id: 'queue', title: 'Warehouse system: new orders', relevant: false, text: 'New web orders keep arriving\nPick queue: filling as usual', says: 'New orders are not blocked. Only the old ones were repeated.' },
       ],
       edit: {
         hints: [
-          'The watermark cannot tell a copied file from a new one. What value is the same in the old file and in its copy?',
-          'Check the order number before any insert, with a store that survives restarts, and skip an order that is already seen.',
-          'An idempotent-message-validator with idExpression #[payload.orderNo], a persistent object store with a 30 day TTL, and an on-error-continue for VALIDATION:DUPLICATE_MESSAGE.',
+          'Open src/main/mule/order-share-intake.xml in Anypoint Studio, Configuration XML tab.',
+          'Add the persistent object store Order_Ids. Replace <file:config name="Orders_Share"> <file:connection workingDir="${share.ordersRoot}"/> </file:config> with <os:object-store name="Order_Ids" persistent="true" entryTtl="30" entryTtlUnit="DAYS"/>',
+          'Add an idempotent-message-validator on payload.orderNo. Add: <idempotent-message-validator idExpression="#[payload.orderNo]" objectStore="Order_Ids"/>',
+          'Add an on-error-continue for VALIDATION:DUPLICATE_MESSAGE. Add: <error-handler> <on-error-continue type="VALIDATION:DUPLICATE_MESSAGE"> <logger level="INFO" message="order already loaded, skipped"/> </on-error-continue> </error-handler>',
         ],
         template: `[[cfg|<file:config name="Orders_Share"> <file:connection workingDir="\${share.ordersRoot}"/> </file:config>]]
 
@@ -2984,13 +3015,13 @@ payload groupBy $.storeId pluck (rows, storeId) -> {
           eh: `<error-handler> <on-error-continue type="VALIDATION:DUPLICATE_MESSAGE"> <logger level="INFO" message="order already loaded, skipped"/> </on-error-continue> </error-handler>`,
         },
         fields: {
-          cfg: { accept: (v) => { const m = v.match(/entryTtl\s*=\s*["'](\d+)["']/); return /^<os:object-store\b/i.test(v) && /persistent\s*=\s*["']true["']/i.test(v) && !!m && /entryTtlUnit\s*=\s*["']DAYS["']/i.test(v) && Number(m[1]) >= 7 }, note: 'The store of seen order numbers must be persistent and keep its entries for weeks, not minutes.' },
-          idem: { accept: (v) => /^<idempotent-message-validator\b/i.test(v) && /idExpression\s*=\s*["']#\[payload\.orderNo\]["']/.test(v) && /objectStore\s*=\s*["']Order_Ids["']/.test(v), note: 'The check must use the order number (payload.orderNo) and the store Order_Ids. The file name or the file time can change in a copy.' },
-          eh: { accept: (v) => /<error-handler>/i.test(v) && /on-error-continue[^>]*VALIDATION:DUPLICATE_MESSAGE/i.test(v), note: 'A repeated order is not an error. Add an on-error-continue for VALIDATION:DUPLICATE_MESSAGE that logs and goes on.' },
+          cfg: { accept: (v) => { const m = v.match(/entryTtl\s*=\s*["'](\d+)["']/); return /^<os:object-store\b/i.test(v) && /persistent\s*=\s*["']true["']/i.test(v) && !!m && /entryTtlUnit\s*=\s*["']DAYS["']/i.test(v) && Number(m[1]) >= 7 }, note: 'Add the persistent object store Order_Ids.' },
+          idem: { accept: (v) => /^<idempotent-message-validator\b/i.test(v) && /idExpression\s*=\s*["']#\[payload\.orderNo\]["']/.test(v) && /objectStore\s*=\s*["']Order_Ids["']/.test(v), note: 'Add an idempotent-message-validator on payload.orderNo.' },
+          eh: { accept: (v) => /<error-handler>/i.test(v) && /on-error-continue[^>]*VALIDATION:DUPLICATE_MESSAGE/i.test(v), note: 'Add an on-error-continue for VALIDATION:DUPLICATE_MESSAGE.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
-          ['INFO', 'Share: snapshot restore of in from 2026-11-06 completed, 112 files copied'],
+          ['INFO', 'Share: snapshot restore of in from 2026-11-02 completed, 112 files copied'],
           ['ERROR', 'order-intakeFlow: order_88213046.xml failed: ORA-00001: unique constraint (BRIGHT.UX_ORDERS_ORDER_NO) violated'],
         ],
       },
@@ -3002,10 +3033,10 @@ payload groupBy $.storeId pluck (rows, storeId) -> {
         { label: 'Restart order-share-intake', ok: false, note: 'The watermark is kept in a persistent store, and the files that are not yet loaded are loaded again in the same way. The unique key error stays.', log: [['INFO', 'Application restarted'], ['ERROR', 'order-intakeFlow: order_88213046.xml failed: ORA-00001: unique constraint violated']] },
       ],
       relapse: 9,
-      back: [['INFO', 'Share: snapshot restore of in from 2026-11-06 completed, 112 files copied'], ['ERROR', 'order-intakeFlow: order_88213046.xml failed: ORA-00001: unique constraint (BRIGHT.UX_ORDERS_ORDER_NO) violated']],
+      back: [['INFO', 'Share: snapshot restore of in from 2026-11-02 completed, 112 files copied'], ['ERROR', 'order-intakeFlow: order_88213046.xml failed: ORA-00001: unique constraint (BRIGHT.UX_ORDERS_ORDER_NO) violated']],
     },
     permanent: {
-      file: 'src/main/mule/order-intake.xml',
+      file: 'src/main/mule/order-share-intake.xml',
       where: 'Anypoint Studio: order-intakeFlow, add an Idempotent Message Validator after the Transform Message',
       lang: 'xml',
       before: ORDER_RELOAD,
@@ -3095,7 +3126,7 @@ payload groupBy $.storeId pluck (rows, storeId) -> {
         { label: 'Shorten the TTL of the Order_Ids store to 1 hour', ok: false, note: 'A resend within the hour is still skipped, and the 30 days of protection against restored files is gone. The root of the problem is when the key is stored.', log: [['INFO', 'order-intakeFlow: order_88413301.xml already loaded, skipped by the idempotent validator']] },
         { label: 'Wrap the two inserts in Until Successful with 5 retries', ok: false, note: 'A 7 minute outage is longer than 5 quick retries, so the order still fails. The key was stored before the retries began, so the resend is skipped too.', log: [['ERROR', 'order-intakeFlow: order_88413300.xml failed after 5 retries: ORA-12541']] },
         { label: 'Replace the validator with Object Store Contains before the inserts, and store the order number with Object Store Store after the header insert has worked', ok: true, note: 'A failed order never reaches the store, so the shop can send it again and it loads. A copy of a loaded order finds its key and is skipped. The key means the order is loaded and nothing less.', log: [['INFO', 'order-intakeFlow: order_88413300.xml loaded, order number 88413300 stored'], ['INFO', 'order-intakeFlow: order_88413301.xml loaded, order number 88413301 stored']] },
-        { label: 'Turn the validator off for files that the shop sends again', ok: false, note: 'The shop does not mark a resend, and a file copied back from a snapshot looks the same. The doubled order lines from the restore come back.', log: [['ERROR', 'order-intakeFlow: order_88208811.xml failed: ORA-00001: unique constraint violated']] },
+        { label: 'Turn the validator off for files that the shop sends again', ok: false, note: 'The shop does not mark a resend, and a file copied back from a snapshot looks the same. The doubled order lines from the restore come back.', log: [['ERROR', 'order-intakeFlow: order_SO-4001.xml failed: ORA-00001: unique constraint violated']] },
       ],
       deployed: [['INFO', 'order-intakeFlow: order number stored only after the header insert worked']],
       lesson: 'The validator was the right fix for copied files, and it records an order as done before the work is done. A key store must only remember what succeeded. Test the failure case too: stop the database on purpose and send the file again.',
@@ -3104,7 +3135,7 @@ payload groupBy $.storeId pluck (rows, storeId) -> {
     runbook: {
       quick: 'Stop the flow, delete the second copy of the lines loaded after the restore, and start the flow again.',
       permanent: 'Add an Idempotent Message Validator on the business key (the order number) with a persistent Object Store and a TTL longer than the longest copy of files you expect.',
-      where: ['src/main/mule/order-intake.xml: the validator and the os:object-store before the inserts of order-intakeFlow'],
+      where: ['src/main/mule/order-share-intake.xml: the validator and the os:object-store before the inserts of order-intakeFlow'],
       prevent: ['Put a unique key on ORDER_LINES (ORDER_NO, LINE_NO)', 'Tell the share owners to move files back with preserved times, or to announce a restore first'],
     },
   },

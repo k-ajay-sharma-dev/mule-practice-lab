@@ -50,7 +50,7 @@ export default [
     },
     evidence: [
       { title: 'Vendor FTP server log', text: '23:00:01 USER svc-mule\n23:00:01 230 Login successful\n23:00:01 PORT 10,42,7,19,195,80\n23:00:21 connect to 10.42.7.19:50000 timed out\n23:00:21 425 Can\'t open data connection' },
-      { title: 'The connection in global.xml', text: CONN },
+      { title: 'The connection in price-ftp-intake.xml', text: CONN },
       { title: 'Network team', text: 'CloudHub workers make outgoing connections only. No incoming port is open to the worker, and 10.42.7.19 is a private address.' },
     ],
     // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
@@ -58,7 +58,7 @@ export default [
       plain: {
         happened: 'The app that reads price files from the Brightmart FTP server logs in fine, but every listing of the folder fails.',
         why: 'In active mode the server opens the data connection back to the app. The app now runs on CloudHub, where nothing from outside can reach it, so the server gives up.',
-        goal: 'Find which setting makes the server call back, then change the connection file so the app opens the connection itself.',
+        goal: 'Switch the ftp:connection to passive mode.',
       },
       terms: [
         ['Active mode', 'The FTP server opens the data connection back to the client.'],
@@ -69,7 +69,7 @@ export default [
       ],
       tools: [
         { id: 'server', title: 'Vendor FTP server: session of svc-mule', relevant: true, text: 'Session of svc-mule\n  login: ok\n  the client asked the server to connect to 10.42.7.19 port 50000\n  the server tried for 20 s: timed out\n  answer sent: 425 Can\'t open data connection', says: 'The login works. The server is the one trying to connect to the app, and it cannot reach that address.' },
-        { id: 'xml', title: 'The connection in global.xml', relevant: true, text: 'ftp:connection  host=${ftp.host}  port=21\n  workingDir=/upload\n  passive=false', says: 'The app tells the server to call back, because passive is false.' },
+        { id: 'xml', title: 'The connection in price-ftp-intake.xml', relevant: true, text: 'ftp:connection  host=${ftp.host}  port=21\n  workingDir=/upload\n  passive=false', says: 'The app tells the server to call back, because passive is false.' },
         { id: 'net', title: 'Network team: the CloudHub worker', relevant: true, text: 'Worker address 10.42.7.19 (private)\n  outgoing connections: allowed\n  incoming connections: none open', says: 'The worker can call out, but nobody can call in. A callback can never arrive.' },
         { id: 'account', title: 'Vendor account svc-mule', relevant: false, text: 'Account svc-mule: active\nPassword changed: 2026-09-14\nLast login: 23:00 today, ok', says: 'The login works, so the password is not the problem.' },
         { id: 'fw', title: 'Firewall rule for port 21', relevant: false, text: 'Rule: CloudHub static IP to the FTP server, tcp/21\nStatus: allowed\nBlocked packets today: 0', says: 'The login port is open. The part that fails is the second connection, not this one.' },
@@ -77,9 +77,8 @@ export default [
       ],
       edit: {
         hints: [
-          'Look at the passive setting of the connection. When it is off, the server has to call back to the app.',
-          'Passive mode lets the app open the data connection. Take the value from a property so each environment can set it.',
-          'Passive box: ${ftp.passive}. Comment box: <!-- config-prod.yaml: ftp.passive: "true" -->',
+          'Open src/main/mule/price-ftp-intake.xml in Anypoint Studio, Configuration XML tab.',
+          'On ftp:connection set passive="${ftp.passive}". Replace false with ${ftp.passive}',
         ],
         template: `<ftp:config name="Vendor_FTP">
   <ftp:connection host="\${ftp.host}" port="21"
@@ -89,7 +88,7 @@ export default [
 [[note|]]`,
         pass: { passive: '${ftp.passive}', note: '<!-- config-prod.yaml: ftp.passive: "true" -->' },
         fields: {
-          passive: { accept: (v) => /^(\$\{ftp\.passive\}|true)$/i.test(v), note: 'The connection still asks the server to open the data connection back to the worker.' },
+          passive: { accept: (v) => /^(\$\{ftp\.passive\}|true)$/i.test(v), note: 'On ftp:connection set passive="${ftp.passive}".' },
           note: { accept: (v) => /ftp\.passive/.test(v) && /true/i.test(v), note: 'The comment must say that config-prod.yaml sets ftp.passive to "true".' },
         },
         wrongLog: [
@@ -109,7 +108,7 @@ export default [
       back: [['ERROR', 'price-intakeFlow: FTP:CONNECTIVITY 425 Can\'t open data connection'], ['WARN', 'The next price file waits again: the app still asks the server to connect back to it.']],
     },
     permanent: {
-      file: 'src/main/mule/global.xml',
+      file: 'src/main/mule/price-ftp-intake.xml',
       where: 'Anypoint Studio: the Vendor_FTP connector configuration, General tab',
       lang: 'xml',
       before: CONN,
@@ -183,7 +182,7 @@ export default [
     runbook: {
       quick: 'Fetch the files from a host where active mode still works and load them by hand, or ask the vendor to send them by another channel for tonight.',
       permanent: 'Set passive="true" on the ftp:connection (it is the default), keep it in a property per environment, and ask the vendor to allow its passive port range from the CloudHub static IP.',
-      where: ['src/main/mule/global.xml: passive on ftp:connection', 'src/main/resources/config-prod.yaml: ftp.passive'],
+      where: ['src/main/mule/price-ftp-intake.xml: passive on ftp:connection', 'src/main/resources/config-prod.yaml: ftp.passive'],
       prevent: ['Review every connector setting during a move to the cloud, not only hosts and passwords', 'Alert when a poll fails more than 5 times in a row, not only on the first error'],
     },
   },
@@ -223,7 +222,7 @@ export default [
     },
     evidence: [
       { title: 'Size of the same file', text: 'On the vendor server: status_0600.csv.gz  4,281,904 bytes\nRead by Mule:                          4,298,377 bytes' },
-      { title: 'The connection in global.xml', text: '<ftp:config name="Carrier_FTP">\n  <ftp:connection host="${ftp.host}" port="21"\n      username="${ftp.user}" password="${secure::ftp.password}"\n      transferMode="ASCII"/>\n</ftp:config>' },
+      { title: 'The connection in shipment-ftp-intake.xml', text: '<ftp:config name="Carrier_FTP">\n  <ftp:connection host="${ftp.host}" port="21"\n      username="${ftp.user}" password="${secure::ftp.password}"\n      transferMode="ASCII"/>\n</ftp:config>' },
       { title: 'Why ASCII was set', text: 'Ticket from 2019: CSV files arrived with CRLF line endings and the old parser failed. ASCII mode was set to convert them.' },
     ],
     // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
@@ -231,7 +230,7 @@ export default [
       plain: {
         happened: 'The compressed shipment files from Bayline fail to unzip. The plain CSV files worked for years.',
         why: 'The connection is set to ASCII transfer, which rewrites line ending bytes on the way. A gzip file contains those bytes as data, so it arrives damaged.',
-        goal: 'Find why the file the app reads is not the file on the server, then change the connection so every byte is copied unchanged.',
+        goal: 'Copy the files byte for byte with binary transfer mode.',
       },
       terms: [
         ['ASCII transfer mode', 'An FTP mode for text that changes line endings while the file travels.'],
@@ -242,7 +241,7 @@ export default [
       ],
       tools: [
         { id: 'size', title: 'Size of the same file on both sides', relevant: true, text: 'status_0600.csv.gz\n  on the vendor server: 4,281,904 bytes\n  read by Mule:         4,298,377 bytes', says: 'The file grew by 16,473 bytes on the way. It changes during the download.' },
-        { id: 'xml', title: 'The connection in global.xml', relevant: true, text: 'ftp:connection  host=${ftp.host}  port=21\n  username=${ftp.user}\n  transferMode=ASCII', says: 'The connection transfers in ASCII mode.' },
+        { id: 'xml', title: 'The connection in shipment-ftp-intake.xml', relevant: true, text: 'ftp:connection  host=${ftp.host}  port=21\n  username=${ftp.user}\n  transferMode=ASCII', says: 'The connection transfers in ASCII mode.' },
         { id: 'ticket', title: 'Ticket archive: why ASCII was set', relevant: true, text: 'Ticket 2019\n  CSV files came with CRLF line endings and the old parser failed.\n  Fix at that time: transferMode ASCII on the connection.', says: 'ASCII was a fix for plain text files. It harms any binary file such as a gzip.' },
         { id: 'gzip', title: 'Vendor server: test of the file', relevant: false, text: 'gzip -t status_0600.csv.gz\n  result: ok, no errors', says: 'The file is fine at the source. Asking Bayline to compress it again will not help.' },
         { id: 'worker', title: 'Runtime Manager: the worker', relevant: false, text: 'Memory used 38%, CPU 9%\nRestarts: 0', says: 'The worker is healthy. This is not a memory problem.' },
@@ -250,9 +249,8 @@ export default [
       ],
       edit: {
         hints: [
-          'Compare the size of the file on the server with the size Mule read. They are different.',
-          'The connection has a transfer mode made for text. A compressed file is not text.',
-          'Mode box: BINARY. Comment box: <!-- the listener reads *.gz, the CSV reader after the decompress copes with CRLF line endings -->',
+          'Open src/main/mule/shipment-ftp-intake.xml in Anypoint Studio, Configuration XML tab.',
+          'On ftp:connection set transferMode="BINARY". Replace ASCII with BINARY',
         ],
         template: `<ftp:config name="Carrier_FTP">
   <ftp:connection host="\${ftp.host}" port="21"
@@ -262,7 +260,7 @@ export default [
 [[note|]]`,
         pass: { mode: 'BINARY', note: '<!-- the listener reads *.gz, the CSV reader after the decompress copes with CRLF line endings -->' },
         fields: {
-          mode: { accept: (v) => /^binary$/i.test(v), note: 'The transfer mode still rewrites bytes inside the gzip file.' },
+          mode: { accept: (v) => /^binary$/i.test(v), note: 'On ftp:connection set transferMode="BINARY".' },
           note: { accept: (v) => /CRLF/i.test(v) && /<!--/.test(v), note: 'The comment must say that the CSV reader handles CRLF line endings, so ASCII mode is not needed.' },
         },
         wrongLog: [
@@ -282,7 +280,7 @@ export default [
       back: [['ERROR', 'shipment-intakeFlow: COMPRESSION:INVALID_ARCHIVE Corrupt GZIP trailer, status_1200.csv.gz'], ['WARN', 'The next compressed file is corrupted again: the transfer mode is still ASCII.']],
     },
     permanent: {
-      file: 'src/main/mule/global.xml',
+      file: 'src/main/mule/shipment-ftp-intake.xml',
       where: 'Anypoint Studio: the Carrier_FTP connection and the CSV reader of shipment-intakeFlow',
       lang: 'xml',
       before: `<ftp:config name="Carrier_FTP">
@@ -362,7 +360,7 @@ export default [
     runbook: {
       quick: 'Download the parked files in binary mode by hand, check them with gzip -t and load them.',
       permanent: 'Use transferMode="BINARY" on the ftp:connection and handle line endings in the reader. Use one connection config per kind of file if a legacy text partner truly needs ASCII.',
-      where: ['src/main/mule/global.xml: transferMode on ftp:connection'],
+      where: ['src/main/mule/shipment-ftp-intake.xml: transferMode on ftp:connection'],
       prevent: ['Compare the size read with the size listed (attributes.size) before processing', 'Ask partners to announce a format change and test it in the test environment first'],
     },
   },
@@ -372,9 +370,9 @@ export default [
     title: 'FTPS fails after the vendor renews its certificate',
     severity: 'P1',
     error: 'FTPS:CONNECTIVITY: PKIX path building failed: unable to find valid certification path to requested target',
-    symptom: 'Every FTPS connection fails the TLS handshake since 06:00. The vendor says nothing changed except a new certificate.',
+    symptom: 'Every FTPS connection fails the TLS handshake since 01:00. The vendor says nothing changed except a new certificate.',
     story:
-      'Brightmart sends invoices over FTPS (explicit TLS on port 21). invoice-ftps-intake trusts the server with a truststore that holds the vendor certificate itself. This morning Brightmart renewed its certificate, issued by a new intermediate CA. Since 06:00 no invoice has been read.',
+      'Brightmart sends invoices over FTPS (explicit TLS on port 21). invoice-ftps-intake trusts the server with a truststore that holds the vendor certificate itself. This morning Brightmart renewed its certificate, issued by a new intermediate CA. Since 01:00 no invoice has been read.',
     app: 'invoice-ftps-intake',
     flow: {
       name: 'invoice-intakeFlow',
@@ -403,15 +401,15 @@ export default [
     },
     evidence: [
       { title: 'openssl s_client -starttls ftp -connect ftps.brightmart.example:21', text: 'Certificate chain\n 0 s:CN = ftps.brightmart.example\n   i:CN = Example Issuing CA 2026\n 1 s:CN = Example Issuing CA 2026\n   i:CN = Example Root CA\nVerify return code: 0 (ok)' },
-      { title: 'keytool -list -keystore brightmart-ftps.jks', text: 'Keystore contains 1 entry\nbrightmart-ftps-2025, trustedCertEntry\nOwner: CN=ftps.brightmart.example  Valid until: 2026-11-03' },
-      { title: 'The connection in global.xml', text: '<ftps:config name="Brightmart_FTPS">\n  <ftps:connection host="${ftps.host}" port="21"\n      username="${ftps.user}" password="${secure::ftps.password}">\n    <tls:context>\n      <tls:trust-store path="brightmart-ftps.jks" password="${secure::ftps.truststorePassword}"/>\n    </tls:context>\n  </ftps:connection>\n</ftps:config>' },
+      { title: 'keytool -list -keystore truststore-2025.jks', text: 'Keystore contains 1 entry\nbrightmart-ftps-2025, trustedCertEntry\nOwner: CN=ftps.brightmart.example  Valid until: 2026-11-03' },
+      { title: 'The connection in invoice-ftps-intake.xml', text: '<ftps:config name="Brightmart_FTPS">\n  <ftps:connection host="${ftps.host}" port="21"\n      username="${ftps.user}" password="${secure::ftps.password}">\n    <tls:context>\n      <tls:trust-store path="truststore-2025.jks" password="${secure::ftps.truststorePassword}"/>\n    </tls:context>\n  </ftps:connection>\n</ftps:config>' },
     ],
     // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
     guide: {
       plain: {
-        happened: 'The app that reads invoices over secure FTP cannot connect since 06:00.',
+        happened: 'The app that reads invoices over secure FTP cannot connect since 01:00.',
         why: 'The app only trusts the exact server certificate that Brightmart used before. The vendor renewed it with a new issuing authority, so the app no longer trusts the server and stops the connection.',
-        goal: 'Find what the app trusts, then change the connection to trust the certificate authority from a file that is set per environment.',
+        goal: 'Load the truststore of the certificate authority from properties.',
       },
       terms: [
         ['Certificate', 'A file that proves who a server is.'],
@@ -422,23 +420,23 @@ export default [
       ],
       tools: [
         { id: 'chain', title: 'Check of the server with openssl', relevant: true, text: 'Server certificate\n  subject: ftps.brightmart.example\n  issued by: Example Issuing CA 2026\n  that CA issued by: Example Root CA\nChain check: ok', says: 'The vendor chain is valid, and it has a new issuing CA.' },
-        { id: 'store', title: 'Truststore brightmart-ftps.jks', relevant: true, text: 'brightmart-ftps.jks, 1 entry\n  brightmart-ftps-2025: the server certificate itself\n  valid until 2026-11-03', says: 'The truststore only holds the old server certificate, not the CA that signs the new one.' },
-        { id: 'xml', title: 'The connection in global.xml', relevant: true, text: 'ftps:connection  host=${ftps.host}  port=21\n  tls:trust-store  path=brightmart-ftps.jks\n  password=${secure::ftps.truststorePassword}', says: 'The path of the truststore is written in the file, and it points to the old store.' },
+        { id: 'store', title: 'Truststore truststore-2025.jks', relevant: true, text: 'truststore-2025.jks, 1 entry\n  brightmart-ftps-2025: the server certificate itself\n  valid until 2026-11-03', says: 'The truststore only holds the old server certificate, not the CA that signs the new one.' },
+        { id: 'xml', title: 'The connection in invoice-ftps-intake.xml', relevant: true, text: 'ftps:connection  host=${ftps.host}  port=21\n  tls:trust-store  path=truststore-2025.jks\n  password=${secure::ftps.truststorePassword}', says: 'The path of the truststore is written in the file, and it points to the old store.' },
         { id: 'account', title: 'Invoice account on the vendor server', relevant: false, text: 'Account for invoices: active\nPassword changed: 2026-08-02\nLocked: no', says: 'The account is fine. The failure happens before the login.' },
         { id: 'port', title: 'Port 21 and the start of TLS', relevant: false, text: 'tcp/21 from the CloudHub static IP: allowed\nAUTH TLS answer: 234 Proceed with negotiation', says: 'The server answers and agrees to start TLS. The network is open.' },
         { id: 'db', title: 'Database INVOICES', relevant: false, text: 'Connections 1 of 10\nErrors: 0\nLast insert: 05:58', says: 'The database is healthy. It has no new invoices because the handshake fails.' },
       ],
       edit: {
         hints: [
-          'The error says the app cannot trust the server. Look at what the truststore holds.',
-          'Trust the certificate authority, not one server certificate. Take the truststore path and password from properties.',
-          'Path box: ${ftps.truststore.path}. Tail box: password="${secure::ftps.truststore.password}" type="jks"/> . Comment box: <!-- config-prod.yaml: ftps.truststore.path: "truststores/vendor-ca-prod.jks" holds Example Root CA and Example Issuing CA 2026 -->',
+          'Open src/main/mule/invoice-ftps-intake.xml in Anypoint Studio, Configuration XML tab.',
+          'On tls:trust-store set path="${ftps.truststore.path}". Replace truststore-2025.jks with ${ftps.truststore.path}',
+          'Set the password from ftps.truststore.password (secure) and type="jks". Replace password="${secure::ftps.truststorePassword}"/> with password="${secure::ftps.truststore.password}" type="jks"/>',
         ],
         template: `<ftps:config name="Brightmart_FTPS">
   <ftps:connection host="\${ftps.host}" port="21"
       username="\${ftps.user}" password="\${secure::ftps.password}">
     <tls:context>
-      <tls:trust-store path="[[path|brightmart-ftps.jks]]"
+      <tls:trust-store path="[[path|truststore-2025.jks]]"
           [[tail|password="\${secure::ftps.truststorePassword}"/>]]
     </tls:context>
   </ftps:connection>
@@ -450,8 +448,8 @@ export default [
           note: '<!-- config-prod.yaml: ftps.truststore.path: "truststores/vendor-ca-prod.jks" holds Example Root CA and Example Issuing CA 2026 -->',
         },
         fields: {
-          path: { accept: (v) => /^\$\{ftps\.truststore\.path\}$/.test(v), note: 'The path is still fixed in the file. It must come from the property ftps.truststore.path, so each environment can trust its own CA file.' },
-          tail: { accept: (v) => /password\s*=\s*["']\$\{secure::ftps\.truststore\.password\}["']/.test(v) && /type\s*=\s*["']jks["']/i.test(v) && /\/>\s*$/.test(v), note: 'The password must come from the secure property ftps.truststore.password, and the store type jks must be named. End the tag with />.' },
+          path: { accept: (v) => /^\$\{ftps\.truststore\.path\}$/.test(v), note: 'On tls:trust-store set path="${ftps.truststore.path}".' },
+          tail: { accept: (v) => /password\s*=\s*["']\$\{secure::ftps\.truststore\.password\}["']/.test(v) && /type\s*=\s*["']jks["']/i.test(v) && /\/>\s*$/.test(v), note: 'Set the password from ftps.truststore.password (secure) and type="jks".' },
           note: { accept: (v) => /ftps\.truststore\.path/.test(v) && /Root CA/i.test(v), note: 'The comment must name ftps.truststore.path and say that the store holds the root CA.' },
         },
         wrongLog: [
@@ -471,14 +469,14 @@ export default [
       back: [['WARN', 'Brightmart rotated to a short lived certificate (90 days), new leaf certificate today'], ['ERROR', 'invoice-intakeFlow: FTPS:CONNECTIVITY PKIX path building failed']],
     },
     permanent: {
-      file: 'src/main/mule/global.xml',
+      file: 'src/main/mule/invoice-ftps-intake.xml',
       where: 'Anypoint Studio: the TLS context of the Brightmart_FTPS connection, and the properties per environment',
       lang: 'xml',
       before: `<ftps:config name="Brightmart_FTPS">
   <ftps:connection host="\${ftps.host}" port="21"
       username="\${ftps.user}" password="\${secure::ftps.password}">
     <tls:context>
-      <tls:trust-store path="brightmart-ftps.jks" password="\${secure::ftps.truststorePassword}"/>
+      <tls:trust-store path="truststore-2025.jks" password="\${secure::ftps.truststorePassword}"/>
     </tls:context>
   </ftps:connection>
 </ftps:config>`,
@@ -519,7 +517,7 @@ export default [
       <reconnect-forever frequency="30000"/>
     </reconnection>
     <tls:context>
-      <tls:trust-store path="brightmart-ftps.jks" password="\${secure::ftps.truststorePassword}"/>
+      <tls:trust-store path="truststore-2025.jks" password="\${secure::ftps.truststorePassword}"/>
     </tls:context>
   </ftps:connection>
 </ftps:config>`,
@@ -561,7 +559,7 @@ export default [
     runbook: {
       quick: 'Import the new certificate (or its CA) into the truststore and redeploy.',
       permanent: 'Trust the CA that issues the vendor certificate, keep the truststore path and password in properties per environment, the password as a secure property.',
-      where: ['src/main/mule/global.xml: tls:context of ftps:connection', 'src/main/resources/truststores/ and config-<env>.yaml, secure-<env>.yaml'],
+      where: ['src/main/mule/invoice-ftps-intake.xml: tls:context of ftps:connection', 'src/main/resources/truststores/ and config-<env>.yaml, secure-<env>.yaml'],
       prevent: ['Track every partner certificate expiry date and ask for the new chain 30 days before', 'A test connection in the test environment as soon as the vendor shares the new chain'],
     },
   },
@@ -601,14 +599,14 @@ export default [
     },
     evidence: [
       { title: 'Folder sizes on the vendor server', text: '/upload       3 files\n/archive  212,904 files\n/history 197,305 files' },
-      { title: 'The listener in orders-intake.xml', text: '<ftp:listener config-ref="Vendor_FTP" directory="/"\n    moveToDirectory="/archive">\n  <scheduling-strategy><fixed-frequency frequency="60000"/></scheduling-strategy>\n  <ftp:matcher filenamePattern="*.csv"/>\n</ftp:listener>' },
+      { title: 'The listener in orders-ftp-intake.xml', text: '<ftp:listener config-ref="Vendor_FTP" directory="/"\n    moveToDirectory="/archive">\n  <scheduling-strategy><fixed-frequency frequency="60000"/></scheduling-strategy>\n  <ftp:matcher filenamePattern="*.csv"/>\n</ftp:listener>' },
     ],
     // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
     guide: {
       plain: {
         happened: 'The app that reads order files times out while it lists the vendor folder, and the files are read hours late.',
         why: 'The app lists the root folder and every folder under it. The vendor keeps 410,212 old files there, and only 3 new files wait in /upload.',
-        goal: 'Find what the app lists, then point it at the one folder that receives files and make it ignore the rest.',
+        goal: 'List only /upload and only order files.',
       },
       terms: [
         ['Listener', 'The start of a flow that checks a folder for new files again and again.'],
@@ -619,7 +617,7 @@ export default [
       ],
       tools: [
         { id: 'sizes', title: 'Folder sizes on the vendor server', relevant: true, text: '/upload     3 files\n/archive    212,904 files\n/history    197,305 files\nTotal under /: 410,212 files', says: 'Only 3 files are new. Everything else is old history.' },
-        { id: 'xml', title: 'The listener in orders-intake.xml', relevant: true, text: 'ftp:listener  directory=/\n  moveToDirectory=/archive\n  fixed-frequency 60000 ms\n  matcher filenamePattern=*.csv', says: 'The listener starts at the root, so it walks every folder. The matcher only filters afterwards.' },
+        { id: 'xml', title: 'The listener in orders-ftp-intake.xml', relevant: true, text: 'ftp:listener  directory=/\n  moveToDirectory=/archive\n  fixed-frequency 60000 ms\n  matcher filenamePattern=*.csv', says: 'The listener starts at the root, so it walks every folder. The matcher only filters afterwards.' },
         { id: 'log', title: 'Application log of the polls', relevant: true, text: 'listing of / took 238 s, 410212 entries, 3 matched\nLIST /history/2021/05, 4410 entries\nRead timed out while listing /', says: 'Each poll lists 410,212 entries to find 3 files, and then it times out.' },
         { id: 'ping', title: 'Network speed to the vendor', relevant: false, text: 'Ping: 38 ms\nPacket loss: 0%', says: 'The network is fast. The time goes into the listing itself.' },
         { id: 'login', title: 'Login and account', relevant: false, text: 'Login ok, 0.3 s\nAccount svc-mule: active', says: 'The login works and is fast.' },
@@ -627,9 +625,10 @@ export default [
       ],
       edit: {
         hints: [
-          'The listener starts at the root folder. Think about how many entries it has to list.',
-          'Point it at the folder that receives files, stop it from walking the folders below, and let the matcher keep only order files.',
-          'Folder: /upload. Attribute box: recursive="false". Matcher box: <ftp:matcher filenamePattern="orders_*.csv" directories="EXCLUDE" notUpdatedInTheLast="30" timeUnit="SECONDS"/>. Leave the frequency as it is.',
+          'Open src/main/mule/orders-ftp-intake.xml in Anypoint Studio, Configuration XML tab.',
+          'On ftp:listener set directory="/upload". Replace / with /upload',
+          'Add recursive="false". Add: recursive="false"',
+          'Match only orders_*.csv files that are 30 seconds old. Replace <ftp:matcher filenamePattern="*.csv"/> with <ftp:matcher filenamePattern="orders_*.csv" directories="EXCLUDE" notUpdatedInTheLast="30" timeUnit="SECONDS"/>',
         ],
         template: `<ftp:listener config-ref="Vendor_FTP" directory="[[dir|/]]"
     [[rec|]]
@@ -645,10 +644,10 @@ export default [
           matcher: '<ftp:matcher filenamePattern="orders_*.csv" directories="EXCLUDE" notUpdatedInTheLast="30" timeUnit="SECONDS"/>',
         },
         fields: {
-          dir: { accept: (v) => /^\/upload\/?$/.test(v), note: 'The listener still starts at a folder that holds the history. It must start at /upload.' },
-          rec: { accept: (v) => /^recursive\s*=\s*["']false["']$/i.test(v), note: 'The listing still walks into every folder below. Add recursive="false".' },
+          dir: { accept: (v) => /^\/upload\/?$/.test(v), note: 'On ftp:listener set directory="/upload".' },
+          rec: { accept: (v) => /^recursive\s*=\s*["']false["']$/i.test(v), note: 'Add recursive="false".' },
           freq: { accept: (v) => /^\d+$/.test(v) && Number(v) >= 10000, note: 'A poll every few seconds would load the vendor server for no gain. Keep 10 seconds or more.' },
-          matcher: { accept: (v) => /<ftp:matcher\b/.test(v) && /filenamePattern\s*=\s*["']orders_\*/.test(v) && /notUpdatedInTheLast\s*=\s*["']\d+["']/.test(v), note: 'The matcher must keep only order files (orders_*) and skip a file that changed in the last seconds.' },
+          matcher: { accept: (v) => /<ftp:matcher\b/.test(v) && /filenamePattern\s*=\s*["']orders_\*/.test(v) && /notUpdatedInTheLast\s*=\s*["']\d+["']/.test(v), note: 'Match only orders_*.csv files that are 30 seconds old.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -667,7 +666,7 @@ export default [
       back: [['WARN', 'orders-intakeFlow: listing of / took 190 s, /archive now 260,000 files'], ['ERROR', 'orders-intakeFlow: FTP:CONNECTIVITY Read timed out while listing /']],
     },
     permanent: {
-      file: 'src/main/mule/orders-intake.xml',
+      file: 'src/main/mule/orders-ftp-intake.xml',
       where: 'Anypoint Studio: the FTP listener of orders-intakeFlow',
       lang: 'xml',
       before: `<ftp:listener config-ref="Vendor_FTP" directory="/"
@@ -715,7 +714,7 @@ export default [
   </scheduling-strategy>
   <ftp:matcher filenamePattern="*.csv"/>
 </ftp:listener>
-<!-- global.xml: <pooling-profile maxActive="5"/> -->`,
+<!-- orders-ftp-intake.xml: <pooling-profile maxActive="5"/> -->`,
         },
       ],
     },
@@ -754,7 +753,7 @@ export default [
     runbook: {
       quick: 'Ask the vendor to move old folders away, so the listing finishes again.',
       permanent: 'Listen on the one folder that receives files, with recursive="false" and a matcher on the name. Move each file away after reading so the folder stays small.',
-      where: ['src/main/mule/orders-intake.xml: directory, recursive and ftp:matcher of the listener'],
+      where: ['src/main/mule/orders-ftp-intake.xml: directory, recursive and ftp:matcher of the listener'],
       prevent: ['Log the listing time and alert above 10 seconds', 'Agree a retention rule with the vendor for /archive'],
     },
   },
@@ -794,7 +793,7 @@ export default [
     },
     evidence: [
       { title: 'src/main/resources/config.yaml', text: 'ftp:\n  host: "ftp.brightmart.example"\n  user: "svc-mule"\n  password: "plain-text-sample"' },
-      { title: 'The connection in global.xml', text: '<ftp:config name="Vendor_FTP">\n  <ftp:connection host="${ftp.host}" username="${ftp.user}"\n      password="${ftp.password}">\n    <reconnection>\n      <reconnect-forever frequency="5000"/>\n    </reconnection>\n  </ftp:connection>\n</ftp:config>' },
+      { title: 'The connection in orders-ftp-intake.xml', text: '<ftp:config name="Vendor_FTP">\n  <ftp:connection host="${ftp.host}" username="${ftp.user}"\n      password="${ftp.password}">\n    <reconnection>\n      <reconnect-forever frequency="5000"/>\n    </reconnection>\n  </ftp:connection>\n</ftp:config>' },
       { title: 'Mail from Brightmart', text: 'The new password for svc-mule is in the shared vault. The account is unlocked on request, at most twice a month.' },
     ],
     // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
@@ -802,7 +801,7 @@ export default [
       plain: {
         happened: 'The vendor changed the FTP password and the app could not log in. Its retries then locked the account for every environment.',
         why: 'The password sits in a plain file that dev, test and prod share. The app retries every 5 seconds without end, so 10 wrong tries lock the account in under a minute.',
-        goal: 'Find where the password and the retries come from, then move the password to encrypted files per environment and make the retries few and slow.',
+        goal: 'Read an encrypted password for each environment and stop the endless retries.',
       },
       terms: [
         ['Rotation', 'The vendor changes the password on a schedule, here every 90 days.'],
@@ -813,7 +812,7 @@ export default [
       ],
       tools: [
         { id: 'yaml', title: 'config.yaml in the project', relevant: true, text: 'src/main/resources/config.yaml, used by dev, test and prod\n  ftp.host      ftp.brightmart.example\n  ftp.user      svc-mule\n  ftp.password  plain-text-sample (readable by anyone with access to git)', says: 'The password is in clear text, and one file serves every environment.' },
-        { id: 'xml', title: 'The connection in global.xml', relevant: true, text: 'ftp:connection  password=${ftp.password}\n  reconnection: reconnect-forever, every 5000 ms', says: 'The app retries every 5 seconds forever, so it keeps sending the old password.' },
+        { id: 'xml', title: 'The connection in orders-ftp-intake.xml', relevant: true, text: 'ftp:connection  password=${ftp.password}\n  reconnection: reconnect-forever, every 5000 ms', says: 'The app retries every 5 seconds forever, so it keeps sending the old password.' },
         { id: 'mail', title: 'Mail from Brightmart', relevant: true, text: 'Password of svc-mule rotated at 01:00. The new value is in the shared vault.\n10 failed logins lock the account.\nUnlock on request, at most twice a month.', says: 'Ten wrong logins lock the account and an unlock is limited. Retrying fast is dangerous.' },
         { id: 'port', title: 'Vendor server: ports and load', relevant: false, text: 'tcp/21 reachable from CloudHub\nServer load: 4%', says: 'The server is up and reachable. The refusal is about the login.' },
         { id: 'worker', title: 'Runtime Manager: the worker', relevant: false, text: 'Status: Started\nCPU 2%, memory 41%\nRestarts: 0', says: 'The app itself is healthy.' },
@@ -821,9 +820,11 @@ export default [
       ],
       edit: {
         hints: [
-          'Two things did the damage: a plain password shared by all environments, and a retry that never stops.',
-          'Keep the password in encrypted secure properties per environment, and use a reconnection with a few slow tries.',
-          'File: config-${env}.yaml. Password: ${secure::ftp.password}. Reconnect: <reconnect count="3" frequency="300000"/>. Add the secure properties config and a comment on secure.key.',
+          'Open src/main/mule/orders-ftp-intake.xml in Anypoint Studio, Configuration XML tab.',
+          'Set the properties file to config-${env}.yaml. Replace config.yaml with config-${env}.yaml',
+          'Add the secure-properties:config named Secure_Props for secure-${env}.yaml. Add: <secure-properties:config name="Secure_Props" file="secure-${env}.yaml" key="${secure.key}"> <secure-properties:encrypt algorithm="AES" mode="CBC"/> </secure-properties:config>',
+          'Set the password to ${secure::ftp.password}. Replace ${ftp.password} with ${secure::ftp.password}',
+          'Replace reconnect-forever with 3 tries, 5 minutes apart. Replace <reconnect-forever frequency="5000"/> with <reconnect count="3" frequency="300000"/>',
         ],
         template: `<configuration-properties file="[[cfg|config.yaml]]"/>
 [[sec|]]
@@ -844,10 +845,10 @@ export default [
           note: '<!-- mule-artifact.json: "secureProperties": ["secure.key"] -->',
         },
         fields: {
-          cfg: { accept: (v) => /^config-\$\{[\w.]+\}\.yaml$/.test(v), note: 'One file still serves every environment. The file name must contain the environment property, such as config-${env}.yaml.' },
-          sec: { accept: (v) => /<secure-properties:config\b/.test(v) && /file\s*=\s*["']secure-\$\{[\w.]+\}\.yaml["']/.test(v) && /key\s*=\s*["']\$\{[\w.]+\}["']/.test(v) && /secure-properties:encrypt/.test(v), note: 'Add the secure properties config with an encrypted file per environment, a key taken from a property, and the encrypt settings.' },
-          pw: { accept: (v) => /^\$\{secure::[\w.]+\}$/.test(v), note: 'The password is still read as a plain property. Read it as a secure property, with the secure:: prefix.' },
-          rec: { accept: (v) => { const c = /count\s*=\s*["'](\d+)["']/.exec(v); const f = /frequency\s*=\s*["'](\d+)["']/.exec(v); return /<reconnect\s/.test(v) && !/forever/.test(v) && Boolean(c) && Boolean(f) && Number(c[1]) <= 5 && Number(f[1]) >= 60000 }, note: 'The retries must end after a few tries, at least a minute apart, so a wrong password cannot lock the account.' },
+          cfg: { accept: (v) => /^config-\$\{[\w.]+\}\.yaml$/.test(v), note: 'Set the properties file to config-${env}.yaml.' },
+          sec: { accept: (v) => /<secure-properties:config\b/.test(v) && /file\s*=\s*["']secure-\$\{[\w.]+\}\.yaml["']/.test(v) && /key\s*=\s*["']\$\{[\w.]+\}["']/.test(v) && /secure-properties:encrypt/.test(v), note: 'Add the secure-properties:config named Secure_Props for secure-${env}.yaml.' },
+          pw: { accept: (v) => /^\$\{secure::[\w.]+\}$/.test(v), note: 'Set the password to ${secure::ftp.password}.' },
+          rec: { accept: (v) => { const c = /count\s*=\s*["'](\d+)["']/.exec(v); const f = /frequency\s*=\s*["'](\d+)["']/.exec(v); return /<reconnect\s/.test(v) && !/forever/.test(v) && Boolean(c) && Boolean(f) && Number(c[1]) <= 5 && Number(f[1]) >= 60000 }, note: 'Replace reconnect-forever with 3 tries, 5 minutes apart.' },
           note: { accept: (v) => /secure\.key/.test(v) && /secureProperties/.test(v), note: 'The comment must say that secure.key is listed under secureProperties in mule-artifact.json, so it stays hidden.' },
         },
         wrongLog: [
@@ -867,7 +868,7 @@ export default [
       back: [['WARN', 'Brightmart: 90 days later, password rotated again'], ['ERROR', 'Vendor_FTP: 530 Login incorrect, account locked after 10 tries']],
     },
     permanent: {
-      file: 'src/main/mule/global.xml',
+      file: 'src/main/mule/orders-ftp-intake.xml',
       where: 'Anypoint Studio: Global Elements (Secure Properties Config) and the Vendor_FTP connection',
       lang: 'xml',
       before: `<configuration-properties file="config.yaml"/>
@@ -964,7 +965,7 @@ export default [
     runbook: {
       quick: 'Stop the app before the retries go on, get the account unlocked, override ftp.password in Runtime Manager Properties and start it.',
       permanent: 'Move credentials to secure-<env>.yaml encrypted with the Secure Properties module, a key per environment set as a hidden property, and a reconnection with few, slow tries for a source whose server locks accounts.',
-      where: ['src/main/mule/global.xml: secure-properties:config and ftp:connection', 'src/main/resources/secure-<env>.yaml', 'Runtime Manager: Properties, secure.key as a hidden property'],
+      where: ['src/main/mule/orders-ftp-intake.xml: secure-properties:config and ftp:connection', 'src/main/resources/secure-<env>.yaml', 'Runtime Manager: Properties, secure.key as a hidden property'],
       prevent: ['A separate account per environment', 'A calendar reminder 7 days before each vendor rotation, and the runbook step to update the secure value'],
     },
   },
@@ -1005,7 +1006,7 @@ export default [
     },
     evidence: [
       { title: 'Vendor FTP server log', text: '02:04:11 LIST /upload\n02:04:12 RETR /upload/POD_M\\xc3\\xbcller Soehne_20261103.csv  (226 ok)\n02:04:13 RNFR /upload/POD_M\\xc3\\x83\\xc2\\xbcller Soehne_20261103.csv\n02:04:13 550 No such file or directory\n02:04:13 FEAT: UTF8 is on' },
-      { title: 'The connection in global.xml', text: '<ftp:config name="Carrier_FTP">\n  <ftp:connection host="${ftp.host}" port="21"\n      username="${ftp.user}" password="${secure::ftp.password}"\n      workingDir="/upload"/>\n</ftp:config>' },
+      { title: 'The connection in pod-ftp-intake.xml', text: '<ftp:config name="Carrier_FTP">\n  <ftp:connection host="${ftp.host}" port="21"\n      username="${ftp.user}" password="${secure::ftp.password}"\n      workingDir="/upload"/>\n</ftp:config>' },
       { title: 'Folder listing as the worker sees it', text: 'POD_20261103_0001.csv\nPOD_M??ller Soehne_20261103.csv\nPOD_Caf??_Rive_20261103.csv' },
     ],
     // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
@@ -1013,7 +1014,7 @@ export default [
       plain: {
         happened: 'Proof of delivery files with an accented letter in the name load fine, but they cannot be moved to /archive and pile up in /upload.',
         why: 'The server sends file names in UTF-8, and the connection reads them with another character set. The name the app sends back for the move is a name the server does not have.',
-        goal: 'Find where the name gets damaged, then tell the connection to use UTF-8.',
+        goal: 'Tell the ftp:connection to use UTF-8 for file names.',
       },
       terms: [
         ['UTF-8', 'A way to write every letter, accents included, as bytes.'],
@@ -1025,16 +1026,15 @@ export default [
       tools: [
         { id: 'server', title: 'Vendor FTP server: commands of the session', relevant: true, text: 'RETR  POD_M c3 bc ller Soehne_20261103.csv      226 ok\nRNFR  POD_M c3 83 c2 bc ller Soehne_20261103.csv   550 No such file or directory\nFEAT: UTF8 is on', says: 'The server sent the name in UTF-8. Mule asked for a different name when it moved the file, so the server found nothing.' },
         { id: 'names', title: 'Names as the app sees them', relevant: true, text: 'POD_20261103_0001.csv           (plain name, fine)\nPOD_M??ller Soehne_20261103.csv  (damaged)\nPOD_Caf??_Rive_20261103.csv      (damaged)', says: 'Only names with accents are damaged. Plain names are the same in every character set.' },
-        { id: 'xml', title: 'The connection in global.xml', relevant: true, text: 'ftp:connection  host=${ftp.host}  port=21\n  workingDir=/upload\n  controlEncoding: not set', says: 'No control encoding is set, so the connector uses its own default character set.' },
+        { id: 'xml', title: 'The connection in pod-ftp-intake.xml', relevant: true, text: 'ftp:connection  host=${ftp.host}  port=21\n  workingDir=/upload\n  controlEncoding: not set', says: 'No control encoding is set, so the connector uses its own default character set.' },
         { id: 'content', title: 'Content of the CSV file', relevant: false, text: 'POD_Müller Soehne_20261103.csv\n  212 events read, letters in the content are correct', says: 'The content of the file loads correctly. The content encoding is not the problem.' },
         { id: 'rights', title: 'Rights of svc-mule on the folders', relevant: false, text: '/upload and /archive: read, write, rename, delete\nQuota used: 31%', says: 'The account is allowed to move files. This is not a permission problem.' },
         { id: 'db', title: 'Database POD_EVENTS', relevant: false, text: 'Connections 1 of 10\nErrors: 0\n212 events inserted from the file today', says: 'The events are loaded. Only the move fails.' },
       ],
       edit: {
         hints: [
-          'The read works and the move fails, and only for names with accents. Look at how the connection decodes names.',
-          'File names travel on the control connection. Give the connection an encoding, taken from a property.',
-          'Tail box: workingDir="/upload" controlEncoding="${ftp.controlEncoding}"/> . Comment box: <!-- config-prod.yaml: ftp.controlEncoding: "UTF-8" -->',
+          'Open src/main/mule/pod-ftp-intake.xml in Anypoint Studio, Configuration XML tab.',
+          'On ftp:connection add controlEncoding="${ftp.controlEncoding}". Replace workingDir="/upload"/> with workingDir="/upload" controlEncoding="${ftp.controlEncoding}"/>',
         ],
         template: `<ftp:config name="Carrier_FTP">
   <ftp:connection host="\${ftp.host}" port="21"
@@ -1047,7 +1047,7 @@ export default [
           note: '<!-- config-prod.yaml: ftp.controlEncoding: "UTF-8" -->',
         },
         fields: {
-          tail: { accept: (v) => /workingDir\s*=\s*["']\/upload["']/.test(v) && /controlEncoding\s*=\s*["'](UTF-8|\$\{[\w.]+\})["']/i.test(v) && /\/>\s*$/.test(v), note: 'Keep workingDir, add controlEncoding with UTF-8 (or a property that holds it), and end the tag with />.' },
+          tail: { accept: (v) => /workingDir\s*=\s*["']\/upload["']/.test(v) && /controlEncoding\s*=\s*["'](UTF-8|\$\{[\w.]+\})["']/i.test(v) && /\/>\s*$/.test(v), note: 'On ftp:connection add controlEncoding="${ftp.controlEncoding}".' },
           note: { accept: (v) => /ftp\.controlEncoding/.test(v) && /UTF-8/i.test(v), note: 'The comment must say that config-prod.yaml sets ftp.controlEncoding to "UTF-8".' },
         },
         wrongLog: [
@@ -1067,7 +1067,7 @@ export default [
       back: [['ERROR', 'pod-intakeFlow: FTP:FILE_DOES_NOT_EXIST 550 /upload/POD_Caf??_Rive_20261103.csv'], ['WARN', 'A new file with an accent in its name is stuck: the connection still decodes names in the wrong encoding.']],
     },
     permanent: {
-      file: 'src/main/mule/global.xml',
+      file: 'src/main/mule/pod-ftp-intake.xml',
       where: 'Anypoint Studio: the Carrier_FTP connection, General tab',
       lang: 'xml',
       before: `<ftp:config name="Carrier_FTP">
@@ -1160,7 +1160,7 @@ export default [
     runbook: {
       quick: 'Rename the stuck files to plain ASCII names with the vendor and move them by hand.',
       permanent: 'Set controlEncoding="UTF-8" on the ftp:connection as a property per environment, after the vendor confirms with FEAT that its server uses UTF-8.',
-      where: ['src/main/mule/global.xml: controlEncoding on ftp:connection', 'src/main/resources/config-prod.yaml: ftp.controlEncoding'],
+      where: ['src/main/mule/pod-ftp-intake.xml: controlEncoding on ftp:connection', 'src/main/resources/config-prod.yaml: ftp.controlEncoding'],
       prevent: ['A test file with accents and a space in the name in every partner test run', 'Alert on a read that is not followed by a move within 5 minutes'],
     },
   },
@@ -1169,10 +1169,10 @@ export default [
     id: 'ftp-two-workers-duplicate',
     title: 'Two workers pick up the same remittance file',
     severity: 'P1',
-    error: 'Remittance REM-20261103-0042 inserted twice into PAYMENTS, by worker 0 and worker 1',
+    error: 'Remittance REM_20261103_0042 inserted twice into PAYMENTS, by worker 0 and worker 1',
     symptom: 'Every remittance file is posted twice since the app got a second worker. Customer accounts are credited double.',
     story:
-      'Brightmart sends remittance files to /upload. remittance-ftp-intake was moved to 2 CloudHub workers for availability. Each worker is a separate copy of the app and each one runs its own FTP listener. Both list /upload at 02:00, both see REM-20261103-0042.csv, and both insert it. The finance team found credits twice the size of the payments.',
+      'Brightmart sends remittance files to /upload. remittance-ftp-intake was moved to 2 CloudHub workers for availability. Each worker is a separate copy of the app and each one runs its own FTP listener. Both list /upload at 02:00, both see REM_20261103_0042.csv, and both insert it. The finance team found credits twice the size of the payments.',
     app: 'remittance-ftp-intake',
     flow: {
       name: 'remittance-intakeFlow',
@@ -1190,7 +1190,7 @@ export default [
       { id: 'amount', label: 'Amount credited twice (USD)', start: 0, broken: 5200, patched: 0, fixed: 0 },
     ],
     logs: {
-      start: [['WARN', 'remittance-intakeFlow: REM-20261103-0042.csv read by worker 0 and by worker 1 within 2 s']],
+      start: [['WARN', 'remittance-intakeFlow: REM_20261103_0042.csv read by worker 0 and by worker 1 within 2 s']],
       broken: [
         ['INFO', 'remittance-intakeFlow [worker 0]: REM_{n}.csv read, 58 payments inserted'],
         ['INFO', 'remittance-intakeFlow [worker 1]: REM_{n}.csv read, 58 payments inserted'],
@@ -1203,14 +1203,14 @@ export default [
     evidence: [
       { title: 'Runtime Manager', text: 'remittance-ftp-intake  Workers: 2  Worker size: 0.1 vCores\nworker 0: STARTED  worker 1: STARTED' },
       { title: 'select file_name, count(*) from PAYMENTS group by file_name', text: 'REM_20261103_0041.csv  58\nREM_20261103_0042.csv  116\nREM_20261103_0043.csv  58' },
-      { title: 'The listener in remittance-intake.xml', text: '<ftp:listener config-ref="Vendor_FTP" directory="/upload"\n    moveToDirectory="/archive">\n  <scheduling-strategy><fixed-frequency frequency="30000"/></scheduling-strategy>\n  <ftp:matcher filenamePattern="REM_*.csv"/>\n</ftp:listener>' },
+      { title: 'The listener in remittance-ftp-intake.xml', text: '<ftp:listener config-ref="Vendor_FTP" directory="/upload"\n    moveToDirectory="/archive">\n  <scheduling-strategy><fixed-frequency frequency="30000"/></scheduling-strategy>\n  <ftp:matcher filenamePattern="REM_*.csv"/>\n</ftp:listener>' },
     ],
     // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
     guide: {
       plain: {
         happened: 'Every remittance file is posted twice since the app got a second worker, so customer accounts are credited double.',
         why: 'Each worker is its own copy of the app with its own FTP listener. Both list /upload at the same time and both insert the file, because nothing remembers that a file was already read.',
-        goal: 'Find why both workers read the file, then add a check that remembers each file in a store that both workers share.',
+        goal: 'Remember each file in a shared store so it is posted once.',
       },
       terms: [
         ['Worker', 'One running copy of the app on CloudHub.'],
@@ -1222,16 +1222,17 @@ export default [
       tools: [
         { id: 'rm', title: 'Runtime Manager: remittance-ftp-intake', relevant: true, text: 'Workers: 2, size 0.1 vCores\n  worker 0: STARTED\n  worker 1: STARTED', says: 'Two copies of the app run, so two listeners poll the same folder.' },
         { id: 'sql', title: 'PAYMENTS: rows per file name', relevant: true, text: 'REM_20261103_0041.csv   58 rows\nREM_20261103_0042.csv  116 rows\nREM_20261103_0043.csv   58 rows', says: 'File 0042 has twice the rows of the others. It was inserted twice.' },
-        { id: 'xml', title: 'The listener in remittance-intake.xml', relevant: true, text: 'ftp:listener  directory=/upload  moveToDirectory=/archive\n  every 30000 ms, REM_*.csv\n  no check for files already read', says: 'The flow has no memory of the files it read. The move to /archive comes after the insert, too late for the second worker.' },
+        { id: 'xml', title: 'The listener in remittance-ftp-intake.xml', relevant: true, text: 'ftp:listener  directory=/upload  moveToDirectory=/archive\n  every 30000 ms, REM_*.csv\n  no check for files already read', says: 'The flow has no memory of the files it read. The move to /archive comes after the insert, too late for the second worker.' },
         { id: 'vendor', title: 'Vendor FTP server', relevant: false, text: 'Files uploaded last night: 3\nAny file uploaded twice: no\nServer load: 2%', says: 'The vendor sent each file once. The duplicate comes from our side.' },
         { id: 'db', title: 'Finance database', relevant: false, text: 'Connections 2 of 10\nDeadlocks: 0\nErrors: 0', says: 'The database is healthy. It inserts what it is given.' },
         { id: 'health', title: 'Memory and CPU of the workers', relevant: false, text: 'worker 0: CPU 3%, memory 52%\nworker 1: CPU 3%, memory 51%\nRestarts: 0', says: 'Both workers are healthy.' },
       ],
       edit: {
         hints: [
-          'Two workers list the same folder at the same time. Something must remember which files were read.',
-          'A validator with an object store that all workers share can skip a file that was seen. The store must be persistent.',
-          'Add the object store (persistent true, 7 days), the idempotent validator on file name and size, and an error handler that skips VALIDATION:DUPLICATE_MESSAGE.',
+          'Open src/main/mule/remittance-ftp-intake.xml in Anypoint Studio, Configuration XML tab.',
+          'Add a persistent os:object-store named Seen_Files. Add: <os:object-store name="Seen_Files" persistent="true" entryTtl="7" entryTtlUnit="DAYS"/>',
+          'Add an idempotent-message-validator on file name and size using Seen_Files. Add: <idempotent-message-validator objectStore="Seen_Files" idExpression="#[attributes.fileName ++ \'-\' ++ attributes.size]"/>',
+          'Add an error handler that continues on VALIDATION:DUPLICATE_MESSAGE. Add: <error-handler> <on-error-continue type="VALIDATION:DUPLICATE_MESSAGE"> <logger level="INFO" message="#[\'Skipped, already read: \' ++ attributes.fileName]"/> </on-error-continue> </error-handler>',
         ],
         template: `[[os|]]
 <flow name="remittance-intakeFlow">
@@ -1253,9 +1254,9 @@ export default [
           err: `<error-handler> <on-error-continue type="VALIDATION:DUPLICATE_MESSAGE"> <logger level="INFO" message="#['Skipped, already read: ' ++ attributes.fileName]"/> </on-error-continue> </error-handler>`,
         },
         fields: {
-          os: { accept: (v) => /<os:object-store\b/.test(v) && /name\s*=\s*["']Seen_Files["']/.test(v) && /persistent\s*=\s*["']true["']/.test(v), note: 'Add an object store named Seen_Files that is persistent, so both workers see the same keys.' },
-          val: { accept: (v) => /<idempotent-message-validator\b/.test(v) && /objectStore\s*=\s*["']Seen_Files["']/.test(v) && /attributes\.fileName/.test(v) && /attributes\.size/.test(v), note: 'The validator must use the store Seen_Files and build its key from the file name and the size.' },
-          err: { accept: (v) => /<on-error-continue\b/.test(v) && /VALIDATION:DUPLICATE_MESSAGE/.test(v), note: 'The duplicate error must be handled as a normal skip with on-error-continue, in place of failing the flow.' },
+          os: { accept: (v) => /<os:object-store\b/.test(v) && /name\s*=\s*["']Seen_Files["']/.test(v) && /persistent\s*=\s*["']true["']/.test(v), note: 'Add a persistent os:object-store named Seen_Files.' },
+          val: { accept: (v) => /<idempotent-message-validator\b/.test(v) && /objectStore\s*=\s*["']Seen_Files["']/.test(v) && /attributes\.fileName/.test(v) && /attributes\.size/.test(v), note: 'Add an idempotent-message-validator on file name and size using Seen_Files.' },
+          err: { accept: (v) => /<on-error-continue\b/.test(v) && /VALIDATION:DUPLICATE_MESSAGE/.test(v), note: 'Add an error handler that continues on VALIDATION:DUPLICATE_MESSAGE.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -1274,7 +1275,7 @@ export default [
       back: [['WARN', 'Ops raised the app to 2 workers again for the month end load'], ['ERROR', 'remittance-intakeFlow: REM_20261130_0007.csv posted by worker 0 and worker 1']],
     },
     permanent: {
-      file: 'src/main/mule/remittance-intake.xml',
+      file: 'src/main/mule/remittance-ftp-intake.xml',
       where: 'Anypoint Studio: the start of remittance-intakeFlow, right after the FTP listener',
       lang: 'xml',
       before: `<flow name="remittance-intakeFlow">
@@ -1402,7 +1403,7 @@ export default [
     runbook: {
       quick: 'Run the app on 1 worker and have finance reverse the duplicate payments.',
       permanent: 'Check each file once with an idempotent message validator on the file name and size, backed by a persistent object store shared by the workers, and treat the duplicate error as a normal skip.',
-      where: ['src/main/mule/remittance-intake.xml: idempotent-message-validator and the error handler', 'src/main/mule/global.xml: the os:object-store Seen_Files'],
+      where: ['src/main/mule/remittance-ftp-intake.xml: idempotent-message-validator and the error handler', 'src/main/mule/remittance-ftp-intake.xml: the os:object-store Seen_Files'],
       prevent: ['A unique key on file name and line number in PAYMENTS, as a second guard', 'Run a two worker test in the test environment before any app that polls goes to 2 workers'],
     },
   },
@@ -1441,8 +1442,8 @@ export default [
       fixed: [['INFO', 'orders-intakeFlow: orders_{n}.csv complete, 410212 rows inserted, moved to /archive']],
     },
     evidence: [
-      { title: 'Vendor FTP server log', text: '02:00:07 STOR orders_20261102.csv started, 220 KB/s\n02:00:31 RETR orders_20261102.csv (by svc-mule), 312 MB sent\n02:11:12 STOR orders_20261102.csv completed, 780 MB' },
-      { title: 'The listener in orders-intake.xml', text: '<ftp:listener config-ref="Vendor_FTP" directory="/upload"\n    moveToDirectory="/archive">\n  <scheduling-strategy><fixed-frequency frequency="30000"/></scheduling-strategy>\n  <ftp:matcher filenamePattern="orders_*.csv"/>\n</ftp:listener>' },
+      { title: 'Vendor FTP server log', text: '01:30:07 STOR orders_20261102.csv started, 220 KB/s\n01:30:31 RETR orders_20261102.csv (by svc-mule), 312 MB sent\n01:41:12 STOR orders_20261102.csv completed, 780 MB' },
+      { title: 'The listener in orders-ftp-intake.xml', text: '<ftp:listener config-ref="Vendor_FTP" directory="/upload"\n    moveToDirectory="/archive">\n  <scheduling-strategy><fixed-frequency frequency="30000"/></scheduling-strategy>\n  <ftp:matcher filenamePattern="orders_*.csv"/>\n</ftp:listener>' },
       { title: 'Mail from Brightmart', text: 'Our upload tool writes the file under its final name from the first byte. It cannot upload to a temporary name and rename. A file that takes more than 2 minutes to grow is normal on slow nights.' },
     ],
     // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
@@ -1450,7 +1451,7 @@ export default [
       plain: {
         happened: 'Large order files fail to parse and are parked in /error. The same file is fine when it is sent again.',
         why: 'Brightmart writes the file under its final name from the first byte, and the upload takes 11 minutes. The app lists the file at once and reads it while it is still growing, so the reader reaches an end that is not the real end.',
-        goal: 'Find why the app reads an unfinished file, then make the listener skip files that changed a moment ago.',
+        goal: 'Read a file only after it has not changed for 3 minutes.',
       },
       terms: [
         ['Partial file', 'A file that is still being written, so it is not complete yet.'],
@@ -1460,8 +1461,8 @@ export default [
         ['Parked file', 'A file that the error handler moved to /error after a failure.'],
       ],
       tools: [
-        { id: 'server', title: 'Vendor FTP server: the transfers', relevant: true, text: 'STOR orders_20261102.csv   started 02:00:07, about 220 KB/s\nRETR by svc-mule at 02:00:31, 312 MB sent\nSTOR completed at 02:11:12, 780 MB', says: 'The app downloaded the file 24 seconds after the upload began. It was only partly written.' },
-        { id: 'xml', title: 'The listener in orders-intake.xml', relevant: true, text: 'ftp:listener  directory=/upload  every 30000 ms\n  matcher filenamePattern=orders_*.csv\n  no rule about files that are still changing', says: 'Nothing stops the listener from taking a file that is still growing.' },
+        { id: 'server', title: 'Vendor FTP server: the transfers', relevant: true, text: 'STOR orders_20261102.csv   started 01:30:07, about 220 KB/s\nRETR by svc-mule at 01:30:31, 312 MB sent\nSTOR completed at 01:41:12, 780 MB', says: 'The app downloaded the file 24 seconds after the upload began. It was only partly written.' },
+        { id: 'xml', title: 'The listener in orders-ftp-intake.xml', relevant: true, text: 'ftp:listener  directory=/upload  every 30000 ms\n  matcher filenamePattern=orders_*.csv\n  no rule about files that are still changing', says: 'Nothing stops the listener from taking a file that is still growing.' },
         { id: 'mail', title: 'Mail from Brightmart', relevant: true, text: 'Our tool writes the final name from the first byte and cannot rename after.\nA pause of more than 2 minutes in the growth is normal on slow nights.', says: 'The vendor cannot change this, and pauses of 2 minutes happen, so the wait in the app must be longer than that.' },
         { id: 'worker', title: 'Runtime Manager: the worker', relevant: false, text: 'Memory 41%, CPU 22%\nRestarts: 0', says: 'There is no memory problem. The parser fails because the file ends early, not because of load.' },
         { id: 'db', title: 'Database ORDERS_STG', relevant: false, text: 'Connections 1 of 10\nErrors: 0\nLast insert: yesterday 02:30', says: 'The database is healthy.' },
@@ -1469,9 +1470,8 @@ export default [
       ],
       edit: {
         hints: [
-          'The file is read while it is still growing. Look for a way to skip files that changed recently.',
-          'The matcher can skip a file that was updated in the last few minutes. The vendor pauses for up to 2 minutes, so wait longer than that.',
-          'Matcher box: <ftp:matcher filenamePattern="orders_*.csv" notUpdatedInTheLast="${orders.quietMinutes}" timeUnit="MINUTES"/>. Comment box: <!-- config-prod.yaml: orders.quietMinutes: "3" -->',
+          'Open src/main/mule/orders-ftp-intake.xml in Anypoint Studio, Configuration XML tab.',
+          'On ftp:matcher add notUpdatedInTheLast="${orders.quietMinutes}" and timeUnit="MINUTES". Replace <ftp:matcher filenamePattern="orders_*.csv"/> with <ftp:matcher filenamePattern="orders_*.csv" notUpdatedInTheLast="${orders.quietMinutes}" timeUnit="MINUTES"/>',
         ],
         template: `<ftp:listener config-ref="Vendor_FTP" directory="/upload"
     moveToDirectory="/archive">
@@ -1496,7 +1496,7 @@ export default [
               const secs = Number(t[1]) * ({ MILLISECONDS: 0.001, SECONDS: 1, MINUTES: 60, HOURS: 3600 }[u[1].toUpperCase()] ?? 0)
               return secs >= 120
             },
-            note: 'The file must stay unchanged for longer than the 2 minute pauses of the vendor before it is read. Set notUpdatedInTheLast with a time unit.',
+            note: 'On ftp:matcher add notUpdatedInTheLast="${orders.quietMinutes}" and timeUnit="MINUTES".',
           },
           note: { accept: (v) => /orders\.quietMinutes/.test(v) && /<!--/.test(v), note: 'The comment must say that config-prod.yaml sets orders.quietMinutes, to 3.' },
         },
@@ -1517,7 +1517,7 @@ export default [
       back: [['INFO', 'orders-intakeFlow: new file /upload/orders_20261103.csv, size 44 MB and growing'], ['ERROR', 'orders-intakeFlow: EXPRESSION Unexpected end of CSV input, file moved to /error']],
     },
     permanent: {
-      file: 'src/main/mule/orders-intake.xml',
+      file: 'src/main/mule/orders-ftp-intake.xml',
       where: 'Anypoint Studio: the matcher of the FTP listener in orders-intakeFlow',
       lang: 'xml',
       before: `<ftp:listener config-ref="Vendor_FTP" directory="/upload"
@@ -1581,7 +1581,7 @@ export default [
       symptom: 'The file is complete and loads in full, but the orders are in ORDERS_STG at 03:05 and the planners need them at 02:45.',
       error: 'No error: orders_20261104.csv loaded in full at 03:05, 20 minutes after the deadline',
       log: [
-        ['INFO', 'orders-intakeFlow: upload completed 02:11:12, same as last week, quiet for 3 minutes, read started 02:14'],
+        ['INFO', 'orders-intakeFlow: upload completed 01:41:12, same as last week, quiet for 3 minutes, read started 02:14'],
         ['DEBUG', 'orders-intakeFlow: file read in 40 s, 780 MB, CSV to Java streaming'],
         ['INFO', 'orders-intakeFlow: Database Bulk insert of 410212 rows in one batch, 51 minutes, one commit at the end'],
         ['WARN', 'orders-intakeFlow: ORDERS_STG complete at 03:05, deadline 02:45'],
@@ -1605,7 +1605,7 @@ export default [
     runbook: {
       quick: 'Wait for the upload to finish, then put the parked file back in /upload so the listener reads it.',
       permanent: 'Add notUpdatedInTheLast to the ftp:matcher, longer than the longest pause of the vendor upload. If the vendor can upload to a temporary name and rename, match only the final name.',
-      where: ['src/main/mule/orders-intake.xml: ftp:matcher of the listener', 'src/main/resources/config-prod.yaml: orders.quietMinutes'],
+      where: ['src/main/mule/orders-ftp-intake.xml: ftp:matcher of the listener', 'src/main/resources/config-prod.yaml: orders.quietMinutes'],
       prevent: ['Agree a rename on completion, or a small marker file, with the vendor', 'Compare the rows loaded with the row count in the vendor trailer line'],
     },
   },
@@ -1646,15 +1646,15 @@ export default [
     },
     evidence: [
       { title: 'Firewall rule for the partner address', text: 'tcp/21 and passive data ports, idle session timeout: 300 s\nsessions dropped for idle time last night: 2' },
-      { title: 'Partner FTP server log', text: '02:01:10 STOR /results/prices_20261102.csv started\n02:06:11 control connection closed by firewall\n02:09:44 data connection closed, 3.1 GB received, 226 never sent\nfile size on the server: 1,114,822,044 bytes, expected about 2.9 GB' },
-      { title: 'The write in price-export.xml', text: '<ftp:write config-ref="Partner_FTP"\n    path="/results/prices.csv">\n  <ftp:content>#[payload]</ftp:content>\n</ftp:write>' },
+      { title: 'Partner FTP server log', text: '01:01:10 STOR /results/prices_20261102.csv started\n01:06:11 control connection closed by firewall\n01:09:44 data connection closed, 3.1 GB received, 226 never sent\nfile size on the server: 1,114,822,044 bytes, expected about 2.9 GB' },
+      { title: 'The write in price-ftp-export.xml', text: '<ftp:write config-ref="Partner_FTP"\n    path="/results/prices.csv">\n  <ftp:content>#[payload]</ftp:content>\n</ftp:write>' },
     ],
     // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
     guide: {
       plain: {
         happened: 'The nightly price export fails after about 5 minutes with a connection reset, and the file on the partner server is only a part.',
         why: 'The app writes the file while DataWeave is still building it, so the FTP connection sits idle for minutes. The firewall closes a connection that is idle for 300 seconds.',
-        goal: 'Find why the connection is idle, then build the whole file first and upload it quickly under a temporary name that is renamed at the end.',
+        goal: 'Build the file locally, upload it under a temporary name, then rename it.',
       },
       terms: [
         ['Idle timeout', 'The time after which a firewall closes a connection that sends nothing.'],
@@ -1665,17 +1665,19 @@ export default [
       ],
       tools: [
         { id: 'fw', title: 'Firewall rule for the partner address', relevant: true, text: 'Route worker to partner: tcp/21 and passive data ports\n  idle session timeout: 300 s\n  sessions dropped for idle time last night: 2', says: 'The firewall closes any connection that is idle for 5 minutes.' },
-        { id: 'server', title: 'Partner FTP server: log of the upload', relevant: true, text: 'STOR /results/prices_20261102.csv started 02:01:10\n02:06:11 control connection closed by firewall\n02:09:44 data connection closed, 226 never sent\nsize on the server: 1,114,822,044 bytes (expected about 2.9 GB)', says: 'The control connection was closed 5 minutes after the start, and the file on the server is only a part.' },
-        { id: 'xml', title: 'The write in price-export.xml', relevant: true, text: 'ftp:write  config-ref=Partner_FTP  path=/results/prices.csv\n  content: the payload, streamed straight from the transform', says: 'The upload starts at once and lasts as long as DataWeave needs to build the rows.' },
+        { id: 'server', title: 'Partner FTP server: log of the upload', relevant: true, text: 'STOR /results/prices_20261102.csv started 01:01:10\n01:06:11 control connection closed by firewall\n01:09:44 data connection closed, 226 never sent\nsize on the server: 1,114,822,044 bytes (expected about 2.9 GB)', says: 'The control connection was closed 5 minutes after the start, and the file on the server is only a part.' },
+        { id: 'xml', title: 'The write in price-ftp-export.xml', relevant: true, text: 'ftp:write  config-ref=Partner_FTP  path=/results/prices.csv\n  content: the payload, streamed straight from the transform', says: 'The upload starts at once and lasts as long as DataWeave needs to build the rows.' },
         { id: 'worker', title: 'Runtime Manager: the worker', relevant: false, text: 'Worker 0.2 vCores, heap used 38%\nGC: normal\nRestarts: 0', says: 'Memory is fine because the transform streams. This is not an out of memory problem.' },
         { id: 'db', title: 'Source database PRICES', relevant: false, text: 'Select with a streaming cursor\n2.4 million rows read in about 8 minutes\nErrors: 0', says: 'The database answers well, and the rows come out at a steady speed.' },
         { id: 'account', title: 'Partner account', relevant: false, text: 'Account active\nWrite rights on /results: yes\nFree space: 41 GB', says: 'The account may write and has room for the file.' },
       ],
       edit: {
         hints: [
-          'The cut comes at minute 5, and the firewall idle limit is 300 seconds. The connection is idle while the file is built.',
-          'Do the slow work first, on local storage, and then upload the finished file under a temporary name. Rename it at the end.',
-          'Write and read /tmp/prices.csv with file:write and file:read. Upload to /results/prices.csv.part, then ftp:rename that path to prices.csv.',
+          'Open src/main/mule/price-ftp-export.xml in Anypoint Studio, Configuration XML tab.',
+          'Add a file:write of the finished file to /tmp/prices.csv. Add: <file:write path="/tmp/prices.csv"/>',
+          'Add a file:read of /tmp/prices.csv. Add: <file:read path="/tmp/prices.csv"/>',
+          'Upload to /results/prices.csv.part. Replace /results/prices.csv with /results/prices.csv.part',
+          'After the upload add an ftp:rename to prices.csv. Add: <ftp:rename config-ref="Partner_FTP" path="/results/prices.csv.part" to="prices.csv"/>',
         ],
         template: `<ee:transform doc:name="Rows to CSV">
   <ee:message>
@@ -1699,10 +1701,10 @@ payload]]></ee:set-payload>
           ren: '<ftp:rename config-ref="Partner_FTP" path="/results/prices.csv.part" to="prices.csv"/>',
         },
         fields: {
-          fw: { accept: (v) => /<file:write\b/.test(v) && /path\s*=\s*["']\/tmp\/[^"']+["']/.test(v), note: 'First write the finished file to local storage with file:write, under /tmp.' },
-          fr: { accept: (v) => /<file:read\b/.test(v) && /path\s*=\s*["']\/tmp\/[^"']+["']/.test(v), note: 'Read the local file back with file:read, so the FTP write sends a finished file.' },
-          path: { accept: (v) => /^\/results\/prices\.csv\.(part|tmp|partial)$/i.test(v), note: 'The upload must go to a temporary name such as prices.csv.part, so a partial file never has the final name.' },
-          ren: { accept: (v) => /<ftp:rename\b/.test(v) && /to\s*=\s*["']prices\.csv["']/.test(v) && /path\s*=\s*["']\/results\/prices\.csv\.(part|tmp|partial)["']/i.test(v), note: 'After the upload, rename the temporary file to prices.csv with ftp:rename.' },
+          fw: { accept: (v) => /<file:write\b/.test(v) && /path\s*=\s*["']\/tmp\/[^"']+["']/.test(v), note: 'Add a file:write of the finished file to /tmp/prices.csv.' },
+          fr: { accept: (v) => /<file:read\b/.test(v) && /path\s*=\s*["']\/tmp\/[^"']+["']/.test(v), note: 'Add a file:read of /tmp/prices.csv.' },
+          path: { accept: (v) => /^\/results\/prices\.csv\.(part|tmp|partial)$/i.test(v), note: 'Upload to /results/prices.csv.part.' },
+          ren: { accept: (v) => /<ftp:rename\b/.test(v) && /to\s*=\s*["']prices\.csv["']/.test(v) && /path\s*=\s*["']\/results\/prices\.csv\.(part|tmp|partial)["']/i.test(v), note: 'After the upload add an ftp:rename to prices.csv.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -1721,7 +1723,7 @@ payload]]></ee:set-payload>
       back: [['INFO', 'price-exportFlow: writing /results/prices_20261103.csv, 900000 rows sent'], ['ERROR', 'price-exportFlow: FTP:CONNECTIVITY Connection reset by peer']],
     },
     permanent: {
-      file: 'src/main/mule/price-export.xml',
+      file: 'src/main/mule/price-ftp-export.xml',
       where: 'Anypoint Studio: the end of price-exportFlow, between the transform and the FTP write',
       lang: 'xml',
       before: `<ee:transform doc:name="Rows to CSV">
@@ -1832,7 +1834,7 @@ payload]]></ee:set-payload>
     runbook: {
       quick: 'Build the file and upload it by hand with an FTP client, then check the size with the partner.',
       permanent: 'Do the slow work first: write the finished file to local storage, then upload it quickly to a temporary name and rename it when complete. Keep the FTP connection closed while the file is built.',
-      where: ['src/main/mule/price-export.xml: file:write, ftp:write and ftp:rename after the transform'],
+      where: ['src/main/mule/price-ftp-export.xml: file:write, ftp:write and ftp:rename after the transform'],
       prevent: ['Ask the partner for the firewall idle timeout of every route before a long transfer is designed', 'Compare the size written with the size on the server after each export']
     },
   },
@@ -1872,8 +1874,8 @@ payload]]></ee:set-payload>
       deployed: [['DEBUG', 'Carrier_FTP: pooling profile maxActive 4, waiting reads queue for a free connection']],
     },
     evidence: [
-      { title: 'Vendor FTP server log', text: '06:00:03 svc-mule connected (1 of 5)\n06:00:03 svc-mule connected (5 of 5)\n06:00:03 421 Too many connections from this user (max 5)  x 15\n06:00:04 svc-mule connected (5 of 5)' },
-      { title: 'The connection in global.xml', text: '<ftp:config name="Carrier_FTP">\n  <ftp:connection host="${ftp.host}" port="21"\n      username="${ftp.user}" password="${secure::ftp.password}"\n      workingDir="/upload"/>\n</ftp:config>' },
+      { title: 'Vendor FTP server log', text: '02:00:03 svc-mule connected (1 of 5)\n02:00:03 svc-mule connected (5 of 5)\n02:00:03 421 Too many connections from this user (max 5)  x 15\n02:00:04 svc-mule connected (5 of 5)' },
+      { title: 'The connection in stock-ftp-intake.xml', text: '<ftp:config name="Carrier_FTP">\n  <ftp:connection host="${ftp.host}" port="21"\n      username="${ftp.user}" password="${secure::ftp.password}"\n      workingDir="/upload"/>\n</ftp:config>' },
       { title: 'Files in /error this morning', text: 'stock_WH07.csv, stock_WH11.csv, stock_WH12.csv, stock_WH19.csv ... 15 files\nEvery one of them is complete on the server and reads fine by hand.' },
     ],
     // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
@@ -1881,7 +1883,7 @@ payload]]></ee:set-payload>
       plain: {
         happened: 'On busy mornings many stock files fail to read with a "too many connections" answer. On quiet days every file is read.',
         why: 'The app reads up to 20 files at the same time, and its connection pool has no limit, so it opens 20 connections. The Bayline server allows only 5 per user.',
-        goal: 'Find how many connections the app opens, then limit the pool below the server limit so extra reads wait for a free connection.',
+        goal: 'Keep the connection pool below the server limit of 5.',
       },
       terms: [
         ['Connection pool', 'A set of connections that the app opens once and reuses.'],
@@ -1891,8 +1893,8 @@ payload]]></ee:set-payload>
         ['Exhausted pool', 'All connections of the pool are in use.'],
       ],
       tools: [
-        { id: 'server', title: 'Vendor FTP server: connections of svc-mule', relevant: true, text: '06:00:03  svc-mule connected, 1 of 5 ... 5 of 5\n06:00:03  421 Too many connections from this user (max 5), 15 times\n06:00:04  svc-mule connected, 5 of 5', says: 'The server allows 5 connections and refused 15 at the same moment.' },
-        { id: 'xml', title: 'The connection in global.xml', relevant: true, text: 'ftp:connection  host=${ftp.host}  port=21\n  workingDir=/upload\n  pooling-profile: none', says: 'There is no limit on the pool, so the app opens a connection for every parallel read.' },
+        { id: 'server', title: 'Vendor FTP server: connections of svc-mule', relevant: true, text: '02:00:03  svc-mule connected, 1 of 5 ... 5 of 5\n02:00:03  421 Too many connections from this user (max 5), 15 times\n02:00:04  svc-mule connected, 5 of 5', says: 'The server allows 5 connections and refused 15 at the same moment.' },
+        { id: 'xml', title: 'The connection in stock-ftp-intake.xml', relevant: true, text: 'ftp:connection  host=${ftp.host}  port=21\n  workingDir=/upload\n  pooling-profile: none', says: 'There is no limit on the pool, so the app opens a connection for every parallel read.' },
         { id: 'error', title: 'Files in /error this morning', relevant: true, text: '15 files: stock_WH07.csv, stock_WH11.csv, stock_WH12.csv, stock_WH19.csv and 11 more\nChecked by hand: each file is complete and reads fine', says: 'The files are good. They were refused only because of the connection limit.' },
         { id: 'worker', title: 'Runtime Manager: the worker', relevant: false, text: 'Memory 35%, CPU 18%\nRestarts: 0', says: 'The worker is healthy.' },
         { id: 'net', title: 'Network to Bayline', relevant: false, text: 'Ping 41 ms, packet loss 0%\ntcp/21: open', says: 'The network is fine and the server is reachable.' },
@@ -1900,9 +1902,10 @@ payload]]></ee:set-payload>
       ],
       edit: {
         hints: [
-          'The server allows 5 connections per user. Count how many the app opens at the same time.',
-          'Limit the pool below 5 and make reads wait when all connections are busy. Keep the size in a property.',
-          'Open box: >. Pool box: <pooling-profile maxActive="${ftp.pool.max}" maxIdle="${ftp.pool.max}" exhaustedAction="WHEN_EXHAUSTED_WAIT" maxWait="120" maxWaitUnit="SECONDS"/>. Close box: </ftp:connection>. Comment: <!-- config-prod.yaml: ftp.pool.max: "4" -->',
+          'Open src/main/mule/stock-ftp-intake.xml in Anypoint Studio, Configuration XML tab.',
+          'End the ftp:connection start tag with >. Replace /> with >',
+          'Add a pooling-profile of size ftp.pool.max that makes extra reads wait. Add: <pooling-profile maxActive="${ftp.pool.max}" maxIdle="${ftp.pool.max}" exhaustedAction="WHEN_EXHAUSTED_WAIT" maxWait="120" maxWaitUnit="SECONDS"/>',
+          'Close the tag with </ftp:connection>. Add: </ftp:connection>',
         ],
         template: `<ftp:config name="Carrier_FTP">
   <ftp:connection host="\${ftp.host}" port="21"
@@ -1919,16 +1922,16 @@ payload]]></ee:set-payload>
           note: '<!-- config-prod.yaml: ftp.pool.max: "4" -->',
         },
         fields: {
-          open: { accept: (v) => v === '>', note: 'The connection tag must stay open with > so that the pooling profile can sit inside it.' },
+          open: { accept: (v) => v === '>', note: 'End the ftp:connection start tag with >.' },
           pool: {
             accept: (v) => {
               const m = /maxActive\s*=\s*["']([^"']+)["']/.exec(v)
               if (!/<pooling-profile\b/.test(v) || !m || !/exhaustedAction\s*=\s*["']WHEN_EXHAUSTED_WAIT["']/.test(v)) return false
               return /^\$\{[\w.]+\}$/.test(m[1]) || (Number(m[1]) >= 1 && Number(m[1]) <= 4)
             },
-            note: 'The pool must stay below the server limit of 5 (4 or a property), and reads must wait when it is full with WHEN_EXHAUSTED_WAIT.',
+            note: 'Add a pooling-profile of size ftp.pool.max that makes extra reads wait.',
           },
-          close: { accept: (v) => /^<\/ftp:connection>$/.test(v), note: 'Close the connection tag with </ftp:connection>.' },
+          close: { accept: (v) => /^<\/ftp:connection>$/.test(v), note: 'Close the tag with </ftp:connection>.' },
           note: { accept: (v) => /ftp\.pool\.max/.test(v) && /4/.test(v), note: 'The comment must say that config-prod.yaml sets ftp.pool.max to "4".' },
         },
         wrongLog: [
@@ -1948,7 +1951,7 @@ payload]]></ee:set-payload>
       back: [['ERROR', 'stock-intakeFlow: FTP:CONNECTIVITY 421 Too many connections from this user (max 5), stock_WH22.csv'], ['WARN', 'Another busy morning: the pool has no limit, so 20 connections are opened at once.']],
     },
     permanent: {
-      file: 'src/main/mule/global.xml',
+      file: 'src/main/mule/stock-ftp-intake.xml',
       where: 'Anypoint Studio: the Carrier_FTP connection, Pooling Profile tab',
       lang: 'xml',
       before: `<ftp:config name="Carrier_FTP">
@@ -2014,7 +2017,7 @@ payload]]></ee:set-payload>
       ],
     },
     retest: [
-      ['INFO', 'Bayline Carriers: 40 stock files uploaded to /upload at 06:00'],
+      ['INFO', 'Bayline Carriers: 40 stock files uploaded to /upload at 02:00'],
       ['DEBUG', 'Carrier_FTP: pool active 4 of 4, 16 reads wait for a free connection'],
       ['INFO', 'stock-intakeFlow: 40 files read in 3 minutes, no 421, STOCK_STG loaded'],
     ],
@@ -2048,7 +2051,7 @@ payload]]></ee:set-payload>
     runbook: {
       quick: 'Put the parked files back in /upload after the busy hour and let the app read them.',
       permanent: 'Add a pooling profile to the ftp:connection with maxActive below the server limit and exhaustedAction WHEN_EXHAUSTED_WAIT, so reads queue for a connection. Keep the size in a property per environment.',
-      where: ['src/main/mule/global.xml: pooling-profile on ftp:connection', 'src/main/resources/config-prod.yaml: ftp.pool.max'],
+      where: ['src/main/mule/stock-ftp-intake.xml: pooling-profile on ftp:connection', 'src/main/resources/config-prod.yaml: ftp.pool.max'],
       prevent: ['Ask each partner for the connection limit per user and write it next to the connection', 'Test with a folder of 40 files in the test environment, not 3']
     },
   },
@@ -2057,7 +2060,7 @@ payload]]></ee:set-payload>
     id: 'ftp-file-purged-before-read',
     title: 'The vendor deletes files before the hourly job reads them',
     severity: 'P2',
-    error: 'FTP:FILE_DOES_NOT_EXIST: 550 /upload/stock_0105.csv: No such file or directory',
+    error: 'FTP:FILE_DOES_NOT_EXIST: 550 /upload/stock_0045.csv: No such file or directory',
     symptom: 'Some files are listed and then cannot be read. Missing files are different on every run and nobody can say why.',
     story:
       'Brightmart drops stock files in /upload all day. Its server has a clean up job that deletes files older than 15 minutes, to keep the folder small. stock-ftp-intake runs once an hour, lists the folder, and reads each file in a for each. The list is fresh, but by the time the loop reaches the later files the clean up job has removed them. Only files from the last 15 minutes of each hour survive.',
@@ -2078,9 +2081,9 @@ payload]]></ee:set-payload>
       { id: 'errors', label: 'Read errors (550)', start: 0, broken: 3, patched: 0, fixed: 0 },
     ],
     logs: {
-      start: [['ERROR', 'stock-intakeFlow: FTP:FILE_DOES_NOT_EXIST 550 /upload/stock_0105.csv: No such file or directory']],
+      start: [['ERROR', 'stock-intakeFlow: FTP:FILE_DOES_NOT_EXIST 550 /upload/stock_0045.csv: No such file or directory']],
       broken: [
-        ['INFO', 'stock-intakeFlow: listed 52 files in /upload at 11:00'],
+        ['INFO', 'stock-intakeFlow: listed 52 files in /upload at 01:00'],
         ['ERROR', 'stock-intakeFlow: FTP:FILE_DOES_NOT_EXIST 550 stock_{n}.csv, deleted by the server after the list, skipped'],
       ],
       patched: [['INFO', 'Vendor resent stock_{n}.csv, loaded by hand into STOCK_STG']],
@@ -2088,15 +2091,15 @@ payload]]></ee:set-payload>
       deployed: [['DEBUG', 'Vendor_FTP: listener polling /upload every 30 s, files moved to /archive after the read']],
     },
     evidence: [
-      { title: 'Vendor server clean up rule', text: 'cron */5: delete /upload/* older than 15 minutes\n52 files listed at 11:00:02\n39 of them were already deleted when the loop asked for them' },
-      { title: 'The scheduler and the list in stock-intake.xml', text: '<scheduler>\n  <scheduling-strategy><cron expression="0 0 * * * ?"/></scheduling-strategy>\n</scheduler>\n<ftp:list config-ref="Vendor_FTP" directory="/upload"/>' },
+      { title: 'Vendor server clean up rule', text: 'cron */5: delete /upload/* older than 15 minutes\n52 files listed at 01:00:02\n39 of them were already deleted when the loop asked for them' },
+      { title: 'The scheduler and the list in stock-ftp-intake.xml', text: '<scheduler>\n  <scheduling-strategy><cron expression="0 0 * * * ?"/></scheduling-strategy>\n</scheduler>\n<ftp:list config-ref="Vendor_FTP" directory="/upload"/>' },
       { title: 'Loaded rows by hour in STOCK_STG', text: 'Files loaded per hour: 13 out of about 52 sent\nEvery loaded file has a time between :45 and :59' },
     ],
     guide: {
       plain: {
         happened: 'Some stock files are listed and then cannot be read. The missing files are different on every run.',
         why: 'The flow lists the folder once an hour and reads the files one by one afterwards. The vendor server deletes every file after 15 minutes, so the later files are gone before the loop reaches them.',
-        goal: 'Find why a file that was listed a moment ago does not exist, then change the flow so each file is read soon after it arrives.',
+        goal: 'Replace the hourly list with a listener that reads each file as it arrives.',
       },
       terms: [
         ['Clean up job', 'A job on the vendor server that deletes old files to keep a folder small.'],
@@ -2106,8 +2109,8 @@ payload]]></ee:set-payload>
         ['Quiet time', 'How long a file must stay unchanged before it is read, so a file still being written is skipped.'],
       ],
       tools: [
-        { id: 'cron', title: 'Vendor server clean up rule', relevant: true, text: 'cron */5: delete /upload/* older than 15 minutes\n52 files listed at 11:00:02\n39 of them were already deleted when the loop asked for them', says: 'Files live in /upload for 15 minutes only. A list taken once an hour is old before the loop finishes.' },
-        { id: 'sched', title: 'The scheduler and the list in stock-intake.xml', relevant: true, text: '<scheduler> cron "0 0 * * * ?"\n<ftp:list directory="/upload"/>\n<foreach> ftp:read each file', says: 'The flow lists once an hour, then reads each file later in a loop.' },
+        { id: 'cron', title: 'Vendor server clean up rule', relevant: true, text: 'cron */5: delete /upload/* older than 15 minutes\n52 files listed at 01:00:02\n39 of them were already deleted when the loop asked for them', says: 'Files live in /upload for 15 minutes only. A list taken once an hour is old before the loop finishes.' },
+        { id: 'sched', title: 'The scheduler and the list in stock-ftp-intake.xml', relevant: true, text: '<scheduler> cron "0 0 * * * ?"\n<ftp:list directory="/upload"/>\n<foreach> ftp:read each file', says: 'The flow lists once an hour, then reads each file later in a loop.' },
         { id: 'hour', title: 'Loaded rows by hour in STOCK_STG', relevant: true, text: 'Files loaded per hour: 13 out of about 52 sent\nEvery loaded file has a time between :45 and :59', says: 'Only the files from the last 15 minutes of the hour survive. This matches the clean up rule.' },
         { id: 'worker', title: 'Runtime Manager: the worker', relevant: false, text: 'Memory used 31%, CPU 6%\nRestarts: 0', says: 'The worker is healthy. This is not a memory problem.' },
         { id: 'db', title: 'Database STOCK_STG', relevant: false, text: 'Connections 1 of 10\nErrors: 0\nInserts that arrive are fast and correct', says: 'The database is fine. It only gets the files that were read.' },
@@ -2115,9 +2118,12 @@ payload]]></ee:set-payload>
       ],
       edit: {
         hints: [
-          'The clean up job runs after 15 minutes. The flow has to read a file much sooner than that.',
-          'A listener polls often and reads each file in the same poll. It replaces the scheduler, the list and the loop.',
-          'Listener box: <ftp:listener config-ref="Vendor_FTP" directory="/upload" moveToDirectory="/archive">. Frequency box: <fixed-frequency frequency="${stock.pollMs}"/>. The box for the list and the loop becomes the closing tag of the listener. The last box closes the flow and adds a comment that names stock.pollMs with the value "30000".',
+          'Open src/main/mule/stock-ftp-intake.xml in Anypoint Studio, Configuration XML tab.',
+          'Replace the scheduler with an ftp:listener on /upload that moves files to /archive. Replace <scheduler> with <ftp:listener config-ref="Vendor_FTP" directory="/upload" moveToDirectory="/archive">',
+          'Poll with a fixed-frequency from stock.pollMs. Replace <cron expression="0 0 * * * ?"/> with <fixed-frequency frequency="${stock.pollMs}"/>',
+          'Match stock_*.csv files that are 10 seconds old. Replace </scheduler> with <ftp:matcher filenamePattern="stock_*.csv" notUpdatedInTheLast="10" timeUnit="SECONDS"/>',
+          'Replace the list, loop and read with </ftp:listener>. Replace <ftp:list config-ref="Vendor_FTP" directory="/upload"/> <foreach> <ftp:read config-ref="Vendor_FTP" path="#[payload.attributes.path]"/> with </ftp:listener>',
+          'Remove the old loop end and close the flow. Replace </foreach> </flow> with </flow> <!-- config-prod.yaml: stock.pollMs: "30000" -->',
         ],
         template: `<flow name="stock-intakeFlow">
   [[src|<scheduler>]]
@@ -2136,11 +2142,11 @@ payload]]></ee:set-payload>
           tail: '</flow> <!-- config-prod.yaml: stock.pollMs: "30000" -->',
         },
         fields: {
-          src: { accept: (v) => /^<ftp:listener\s/.test(v) && /config-ref="Vendor_FTP"/.test(v) && /directory="\/upload"/.test(v) && /moveToDirectory="\/archive"/.test(v) && />$/.test(v) && !/\/>$/.test(v), note: 'The source must be an ftp:listener on /upload that moves each file to /archive after the read.' },
-          freq: { accept: (v) => /^<fixed-frequency\s+frequency="\$\{stock\.pollMs\}"\s*\/>$/.test(v), note: 'The poll must be a fixed frequency that comes from the property stock.pollMs.' },
-          matcher: { accept: (v) => /^<ftp:matcher\s/.test(v) && /filenamePattern="stock_\*\.csv"/.test(v) && /notUpdatedInTheLast="10"/.test(v) && /timeUnit="SECONDS"/.test(v) && /\/>$/.test(v), note: 'The matcher must pick stock_*.csv and wait until a file is quiet for 10 seconds.' },
-          close: { accept: (v) => v === '</ftp:listener>', note: 'The listener starts the flow for each file and reads it, so the list, the for each and the read all go. Close the listener here.' },
-          tail: { accept: (v) => /^<\/flow>\s*<!--/.test(v) && /stock\.pollMs/.test(v) && /30000/.test(v) && !/foreach/.test(v), note: 'The for each is gone. Close the flow, then add a comment that shows the property stock.pollMs with the value 30000 for config-prod.yaml.' },
+          src: { accept: (v) => /^<ftp:listener\s/.test(v) && /config-ref="Vendor_FTP"/.test(v) && /directory="\/upload"/.test(v) && /moveToDirectory="\/archive"/.test(v) && />$/.test(v) && !/\/>$/.test(v), note: 'Replace the scheduler with an ftp:listener on /upload that moves files to /archive.' },
+          freq: { accept: (v) => /^<fixed-frequency\s+frequency="\$\{stock\.pollMs\}"\s*\/>$/.test(v), note: 'Poll with a fixed-frequency from stock.pollMs.' },
+          matcher: { accept: (v) => /^<ftp:matcher\s/.test(v) && /filenamePattern="stock_\*\.csv"/.test(v) && /notUpdatedInTheLast="10"/.test(v) && /timeUnit="SECONDS"/.test(v) && /\/>$/.test(v), note: 'Match stock_*.csv files that are 10 seconds old.' },
+          close: { accept: (v) => v === '</ftp:listener>', note: 'Replace the list, loop and read with </ftp:listener>.' },
+          tail: { accept: (v) => /^<\/flow>\s*<!--/.test(v) && /stock\.pollMs/.test(v) && /30000/.test(v) && !/foreach/.test(v), note: 'Remove the old loop end and close the flow.' },
         },
         wrongLog: [
           ['INFO', 'Deploying the new version of the application...'],
@@ -2159,7 +2165,7 @@ payload]]></ee:set-payload>
       back: [['INFO', 'stock-intakeFlow: listed 48 files in /upload at 12:00'], ['ERROR', 'stock-intakeFlow: FTP:FILE_DOES_NOT_EXIST 550 stock_0212.csv, the file was deleted by the server']],
     },
     permanent: {
-      file: 'src/main/mule/stock-intake.xml',
+      file: 'src/main/mule/stock-ftp-intake.xml',
       where: 'Anypoint Studio: the start of stock-intakeFlow, in place of the scheduler, list and for each',
       lang: 'xml',
       before: `<flow name="stock-intakeFlow">
@@ -2229,9 +2235,9 @@ payload]]></ee:set-payload>
       ],
     },
     retest: [
-      ['INFO', 'Brightmart: stock_0105.csv uploaded to /upload at 11:07'],
-      ['DEBUG', 'stock-intakeFlow: listener poll at 11:07:30, stock_0105.csv quiet for 10 s'],
-      ['INFO', 'stock-intakeFlow: stock_0105.csv read and inserted, moved to /archive, 52 of 52 files today']
+      ['INFO', 'Brightmart: stock_0045.csv uploaded to /upload at 11:07'],
+      ['DEBUG', 'stock-intakeFlow: listener poll at 11:07:30, stock_0045.csv quiet for 10 s'],
+      ['INFO', 'stock-intakeFlow: stock_0045.csv read and inserted, moved to /archive, 52 of 52 files today']
     ],
     cause: 'The flow lists once an hour and reads later, while the vendor deletes files after 15 minutes. A file that arrived early in the hour is gone before the loop reaches it, so the error depends on how long each file sat in the folder.',
     second: {
@@ -2263,7 +2269,7 @@ payload]]></ee:set-payload>
     runbook: {
       quick: 'Ask the vendor to resend the files of the day and run the flow by hand while they are in the folder.',
       permanent: 'Read files as they arrive with ftp:listener on a short frequency and move each one to /archive after the read. Do not list now and read later on a folder with a clean up rule.',
-      where: ['src/main/mule/stock-intake.xml: ftp:listener replaces scheduler, ftp:list and foreach', 'src/main/resources/config-prod.yaml: stock.pollMs'],
+      where: ['src/main/mule/stock-ftp-intake.xml: ftp:listener replaces scheduler, ftp:list and foreach', 'src/main/resources/config-prod.yaml: stock.pollMs'],
       prevent: ['Ask partners how long a file stays in the folder before design starts', 'Compare the number of files sent with the number loaded each day and alert on a gap']
     },
   },
@@ -2303,8 +2309,8 @@ payload]]></ee:set-payload>
       deployed: [['DEBUG', 'Carrier_FTP: reconnect-forever, every 60 s, blocking false']],
     },
     evidence: [
-      { title: 'Application log of the outage', text: '03:00:01 Carrier_FTP: Connection refused\n03:00:03 reconnection attempt 1 of 3 failed\n03:00:05 reconnection attempt 2 of 3 failed\n03:00:07 reconnection attempt 3 of 3 failed, message source stopped\n03:20:00 vendor server is up again, nothing in the log until Tuesday' },
-      { title: 'The connection in global.xml', text: '<ftp:config name="Carrier_FTP">\n  <ftp:connection host="${ftp.host}" username="${ftp.user}"\n      password="${secure::ftp.password}">\n    <reconnection>\n      <reconnect count="3" frequency="2000"/>\n    </reconnection>\n  </ftp:connection>\n</ftp:config>' },
+      { title: 'Application log of the outage', text: '03:00:01 Carrier_FTP: Connection refused\n03:00:03 reconnection attempt 1 of 3 failed\n03:00:05 reconnection attempt 2 of 3 failed\n03:00:07 reconnection attempt 3 of 3 failed, message source stopped\n03:20:00 vendor server is up again, nothing in the log until today, Tuesday 3 November' },
+      { title: 'The connection in carrier-ftp-intake.xml', text: '<ftp:config name="Carrier_FTP">\n  <ftp:connection host="${ftp.host}" username="${ftp.user}"\n      password="${secure::ftp.password}">\n    <reconnection>\n      <reconnect count="3" frequency="2000"/>\n    </reconnection>\n  </ftp:connection>\n</ftp:config>' },
       { title: 'Runtime Manager', text: 'carrier-ftp-intake  Status: Started  Workers: 1 running  CPU 1%  Messages: 0 in the last 48 hours' },
     ],
     // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
@@ -2312,7 +2318,7 @@ payload]]></ee:set-payload>
       plain: {
         happened: 'After the vendor server was down for 20 minutes, no file was read for 2 days, and the app still showed as running.',
         why: 'The connection retries only 3 times, 2 seconds apart. After 6 seconds Mule gives up and stops the listener for good, while the app itself stays up and green.',
-        goal: 'Find why the listener stopped, then make the connection retry slowly with no end, so it starts again when the server is back.',
+        goal: 'Make the connection retry with no end.',
       },
       terms: [
         ['Message source', 'The start of a flow, here the FTP listener. If it stops, the flow never runs.'],
@@ -2322,8 +2328,8 @@ payload]]></ee:set-payload>
         ['Frequency', 'The pause between two tries, in milliseconds.'],
       ],
       tools: [
-        { id: 'log', title: 'Application log of the outage', relevant: true, text: '03:00:01  connection refused\n03:00:03  attempt 1 of 3 failed\n03:00:05  attempt 2 of 3 failed\n03:00:07  attempt 3 of 3 failed, message source stopped\n          then nothing until Tuesday', says: 'The listener gave up after 6 seconds and never started again, even after the server was back at 03:20.' },
-        { id: 'xml', title: 'The connection in global.xml', relevant: true, text: 'ftp:connection  host=${ftp.host}\n  reconnection: reconnect count=3 frequency=2000', says: 'The rule allows only 3 tries, 2 seconds apart.' },
+        { id: 'log', title: 'Application log of the outage', relevant: true, text: '03:00:01  connection refused\n03:00:03  attempt 1 of 3 failed\n03:00:05  attempt 2 of 3 failed\n03:00:07  attempt 3 of 3 failed, message source stopped\n          then nothing until today, Tuesday 3 November', says: 'The listener gave up after 6 seconds and never started again, even after the server was back at 03:20.' },
+        { id: 'xml', title: 'The connection in carrier-ftp-intake.xml', relevant: true, text: 'ftp:connection  host=${ftp.host}\n  reconnection: reconnect count=3 frequency=2000', says: 'The rule allows only 3 tries, 2 seconds apart.' },
         { id: 'rm', title: 'Runtime Manager: carrier-ftp-intake', relevant: true, text: 'Status: Started, 1 worker running\nCPU 1%\nMessages in the last 48 hours: 0', says: 'The app looks healthy but handled nothing in 2 days. The green status hides a stopped listener.' },
         { id: 'server', title: 'Vendor FTP server today', relevant: false, text: 'Server up since 03:20 on Sunday\nLogin ok\n31 files waiting in /upload', says: 'The server is fine and the files are there. The app is the one that is not asking.' },
         { id: 'account', title: 'Account svc on the vendor server', relevant: false, text: 'Account active, password valid\nLocked: no', says: 'The account is fine.' },
@@ -2331,9 +2337,8 @@ payload]]></ee:set-payload>
       ],
       edit: {
         hints: [
-          'The listener stopped after three quick tries. Look at the reconnection rule.',
-          'A rule with no end keeps trying until the server is back. Make the pause long, and let the rest of the app keep running.',
-          'Rule box: <reconnect-forever frequency="${ftp.reconnectMs}" blocking="false"/>. Comment box: <!-- config-prod.yaml: ftp.reconnectMs: "60000" -->',
+          'Open src/main/mule/carrier-ftp-intake.xml in Anypoint Studio, Configuration XML tab.',
+          'Replace reconnect with reconnect-forever every ftp.reconnectMs, blocking="false". Replace <reconnect count="3" frequency="2000"/> with <reconnect-forever frequency="${ftp.reconnectMs}" blocking="false"/>',
         ],
         template: `<ftp:config name="Carrier_FTP">
   <ftp:connection host="\${ftp.host}" username="\${ftp.user}"
@@ -2355,7 +2360,7 @@ payload]]></ee:set-payload>
               if (!/<reconnect-forever\b/.test(v) || !/blocking\s*=\s*["']false["']/.test(v) || !f) return false
               return /^\$\{[\w.]+\}$/.test(f[1]) || Number(f[1]) >= 30000
             },
-            note: 'The rule must never give up (reconnect-forever), wait at least 30 seconds between tries, and not block the app (blocking false).',
+            note: 'Replace reconnect with reconnect-forever every ftp.reconnectMs, blocking="false".',
           },
           note: { accept: (v) => /ftp\.reconnectMs/.test(v) && /<!--/.test(v), note: 'The comment must say that config-prod.yaml sets ftp.reconnectMs, to 60000.' },
         },
@@ -2376,7 +2381,7 @@ payload]]></ee:set-payload>
       back: [['WARN', 'Carrier_FTP: the vendor server restarts for a patch, 14 minutes'], ['ERROR', 'Carrier_FTP: reconnection failed after 3 attempts, message source stopped']],
     },
     permanent: {
-      file: 'src/main/mule/global.xml',
+      file: 'src/main/mule/carrier-ftp-intake.xml',
       where: 'Anypoint Studio: the Carrier_FTP connection, Reconnection tab',
       lang: 'xml',
       before: `<ftp:config name="Carrier_FTP">
@@ -2479,7 +2484,7 @@ payload]]></ee:set-payload>
     runbook: {
       quick: 'Restart the application so the listener starts, then check that the waiting files are read.',
       permanent: 'Use reconnect-forever on the ftp:connection with a frequency of about a minute and blocking="false", as a property per environment. Add an alert for no files read in the expected time.',
-      where: ['src/main/mule/global.xml: reconnection on ftp:connection', 'src/main/resources/config-prod.yaml: ftp.reconnectMs'],
+      where: ['src/main/mule/carrier-ftp-intake.xml: reconnection on ftp:connection', 'src/main/resources/config-prod.yaml: ftp.reconnectMs'],
       prevent: ['Alert when no file has been read for a time longer than the usual gap, not only when the app is down', 'Test a server outage of 20 minutes in the test environment before go live']
     },
   },
@@ -2519,7 +2524,7 @@ payload]]></ee:set-payload>
     },
     evidence: [
       { title: 'Folder on the partner server', text: '/results/prices_20261030.csv  2.9 GB\n/results/prices_20261031.csv  2.9 GB\n/results/prices_20261101.csv  2.9 GB\n/results/prices_20261102.csv  1.6 GB  (partial)\nQuota 10 GB, used 10.0 GB' },
-      { title: 'The write in price-export.xml', text: '<ftp:write config-ref="Partner_FTP"\n    path="#[\'/results/prices_\' ++ now() as String {format: \'yyyyMMdd\'} ++ \'.csv\']">\n  <ftp:content>#[payload]</ftp:content>\n</ftp:write>' },
+      { title: 'The write in price-ftp-export.xml', text: '<ftp:write config-ref="Partner_FTP"\n    path="#[\'/results/prices_\' ++ now() as String {format: \'yyyyMMdd\'} ++ \'.csv\']">\n  <ftp:content>#[payload]</ftp:content>\n</ftp:write>' },
       { title: 'Mail from Bayline Carriers', text: 'We read the file of the day, and the one of the day before when we compare. Older files are not used. Our quota is 10 GB and cannot be raised this quarter.' },
     ],
     // The guided version of this failure: plain words first, an investigation you have to do, and the fix typed into the real file.
@@ -2527,7 +2532,7 @@ payload]]></ee:set-payload>
       plain: {
         happened: 'The nightly price export fails near the end of the upload, because the partner folder is full.',
         why: 'The flow writes a new dated file every night and never deletes the old ones. The folder has a 10 GB quota and each file is about 2.9 GB, so the fourth file does not fit.',
-        goal: 'Find what fills the folder, then add a step that deletes the files older than the partner needs, before the write.',
+        goal: 'Delete old price files before the new one is written.',
       },
       terms: [
         ['Quota', 'The most disk space an account may use.'],
@@ -2538,7 +2543,7 @@ payload]]></ee:set-payload>
       ],
       tools: [
         { id: 'folder', title: 'Folder /results on the partner server', relevant: true, text: 'prices_20261030.csv   2.9 GB\nprices_20261031.csv   2.9 GB\nprices_20261101.csv   2.9 GB\nprices_20261102.csv   1.6 GB (partial)\nQuota 10 GB, used 10.0 GB', says: 'Three full files and a partial one fill the 10 GB.' },
-        { id: 'xml', title: 'The write in price-export.xml', relevant: true, text: 'ftp:write  path=/results/prices_<date>.csv\n  a new name every night\n  no list and no delete before or after', says: 'The flow only adds files. Nothing removes the old ones.' },
+        { id: 'xml', title: 'The write in price-ftp-export.xml', relevant: true, text: 'ftp:write  path=/results/prices_<date>.csv\n  a new name every night\n  no list and no delete before or after', says: 'The flow only adds files. Nothing removes the old ones.' },
         { id: 'mail', title: 'Mail from Bayline Carriers', relevant: true, text: 'We read the file of the day, and the one of the day before when we compare.\nOlder files are not used.\nThe quota is 10 GB and cannot be raised this quarter.', says: 'Only 2 days of files matter and the quota cannot grow, so old files can be deleted.' },
         { id: 'fw', title: 'Firewall and network', relevant: false, text: 'tcp/21 and passive ports: allowed\nIdle timeout 300 s, sessions dropped last night: 0', says: 'The connection is stable. The upload fails only at the end, for lack of space.' },
         { id: 'worker', title: 'Runtime Manager: the worker', relevant: false, text: 'Memory 36%, CPU 14%\nRestarts: 0', says: 'The worker is healthy.' },
@@ -2546,9 +2551,9 @@ payload]]></ee:set-payload>
       ],
       edit: {
         hints: [
-          'The error says the allocation is exceeded. Count the files in the folder and their sizes.',
-          'Delete the files older than the partner needs before the write, so the new file has room. Keep the number of days in a property.',
-          'List box: ftp:list on /results with a matcher on prices_*.csv, notUpdatedInTheLast="${export.keepDays}" and timeUnit="DAYS". Delete box: a foreach with ftp:delete. Comment: <!-- config-prod.yaml: export.keepDays: "2" -->',
+          'Open src/main/mule/price-ftp-export.xml in Anypoint Studio, Configuration XML tab.',
+          'Before the write, list prices_*.csv in /results older than export.keepDays days. Add: <ftp:list config-ref="Partner_FTP" directory="/results"> <ftp:matcher filenamePattern="prices_*.csv" notUpdatedInTheLast="${export.keepDays}" timeUnit="DAYS"/> </ftp:list>',
+          'Loop over that list and ftp:delete each file. Add: <foreach> <ftp:delete config-ref="Partner_FTP" path="#[payload.attributes.path]"/> </foreach>',
         ],
         template: `<ee:transform doc:name="Rows to CSV"/>
 [[list|]]
@@ -2571,9 +2576,9 @@ payload]]></ee:set-payload>
               if (!/<ftp:list\b/.test(v) || !/directory\s*=\s*["']\/results["']/.test(v) || !/prices_\*/.test(v) || !t || !u || !/^DAYS$/i.test(u[1])) return false
               return /^\$\{[\w.]+\}$/.test(t[1]) || Number(t[1]) >= 2
             },
-            note: 'List /results, match only prices_*.csv, and keep at least the 2 days the partner reads. Older files are the ones to delete.',
+            note: 'Before the write, list prices_*.csv in /results older than export.keepDays days.',
           },
-          del: { accept: (v) => /<foreach\b/.test(v) && /<ftp:delete\b/.test(v) && /payload\.attributes\.path/.test(v), note: 'Loop over the listed files with a foreach and delete each one with ftp:delete on its path.' },
+          del: { accept: (v) => /<foreach\b/.test(v) && /<ftp:delete\b/.test(v) && /payload\.attributes\.path/.test(v), note: 'Loop over that list and ftp:delete each file.' },
           note: { accept: (v) => /export\.keepDays/.test(v) && /<!--/.test(v), note: 'The comment must say that config-prod.yaml sets export.keepDays, to 2.' },
         },
         wrongLog: [
@@ -2593,7 +2598,7 @@ payload]]></ee:set-payload>
       back: [['WARN', 'Partner folder: 4 files again, 11.6 GB written, quota 10 GB'], ['ERROR', 'price-exportFlow: FTP:UNKNOWN 552 exceeded storage allocation']],
     },
     permanent: {
-      file: 'src/main/mule/price-export.xml',
+      file: 'src/main/mule/price-ftp-export.xml',
       where: 'Anypoint Studio: price-exportFlow, a clean up step before the FTP write',
       lang: 'xml',
       before: `<ee:transform doc:name="Rows to CSV"/>
@@ -2699,7 +2704,7 @@ payload]]></ee:set-payload>
     runbook: {
       quick: 'Ask the partner to delete the oldest files so the export can run again by hand.',
       permanent: 'Clean up before the write: list the folder, delete the files older than the retention the partner needs, then write. Keep the retention in a property and size it under the quota with room for the new file.',
-      where: ['src/main/mule/price-export.xml: ftp:list, ftp:delete and ftp:write order', 'src/main/resources/config-prod.yaml: export.keepDays'],
+      where: ['src/main/mule/price-ftp-export.xml: ftp:list, ftp:delete and ftp:write order', 'src/main/resources/config-prod.yaml: export.keepDays'],
       prevent: ['Write the quota and the retention of every partner folder in the design notes', 'Alert when the export of a night is smaller than the last one or fails with a 552']
     },
   },
