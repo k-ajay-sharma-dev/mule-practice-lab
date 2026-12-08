@@ -1,16 +1,36 @@
 // Production incidents of the kafka failures: what is done in the consoles. The contract is in ./index.js.
-import { prop, kafkaReset } from './kit.js'
+import { prop, kafkaReset, running } from './kit.js'
 import { props, studio, xml } from './servicebus.js'
 import { createTopic, newCluster, newKafka, setTopicConfig } from '../platform-kafka.js'
+import { finishDeploys, startApp } from '../platform.js'
 
 const BROKERS = [1, 2, 3].map((n) => `kafka-${n}.brokers.example.com:9093`).join(',')
 
+// The reset of kit.js with the names of the Kafka screen. The app is stopped for the reset, so it must be started again,
+// and only the partition of the incident has lag.
+const reset = (group, topic, partitions, partition, to, current, say) => {
+  const base = kafkaReset(group, topic, partitions, partition, to, current, say)
+  return {
+    ...base,
+    how: (f) => `Runtime Manager, ${f.app}: Stop, so the group has no member. Kafka, ${CLUSTER}, Consumers, ${group}, Reset offset: topic ${topic}, Reset Type OFFSET, ${say}. Then Runtime Manager, ${f.app}: Start.`,
+    seed: (s, f) => {
+      base.seed(s, f)
+      const c = s.kafka.clusters[CLUSTER]
+      for (const [i, p] of Object.entries(c.topics[topic].partitions)) if (Number(i) !== partition) c.groups[group].offsets[topic][i] = p.nextOffset
+    },
+    done: (s, f) => base.done(s, f) && running(s, f),
+    solve: (s, f) => finishDeploys(startApp(base.solve(s, f), f.app)),
+  }
+}
+
+const CLUSTER = 'brightmart-kafka'
+
 export const QUICK = {
   'kafka-single-bootstrap-broker': prop('kafka.bootstrap', 'kafka-1.example.com:9092', 'kafka-2.example.com:9092'),
-  'kafka-poison-record': kafkaReset('orders-consumer', 'orders.v1', 6, 3, 88121, 88120, 'partition 3 to offset 88121 (past the bad record)'),
-  'kafka-commit-before-write': kafkaReset('shipments-consumer', 'shipments.v1', 3, 0, 40100, 41800, 'partition 0 back to offset 40100, where 01:00 starts'),
-  'kafka-offset-reset-skips': kafkaReset('stock-consumer-v2', 'stock.v1', 3, 0, 120500, 131900, 'partition 0 back to offset 120500, where the old group stopped at 00:18'),
-  'kafka-compacted-tombstone': kafkaReset('price-consumer', 'prices.v1', 3, 2, 512401, 512400, 'partition 2 to offset 512401 (past the tombstone)'),
+  'kafka-poison-record': reset('orders-consumer', 'orders.v1', 6, 3, 88121, 88120, 'partition 3 to offset 88121 (past the bad record)'),
+  'kafka-commit-before-write': reset('shipments-consumer', 'shipments.v1', 3, 0, 40100, 41800, 'partition 0 back to offset 40100, where 01:00 starts'),
+  'kafka-offset-reset-skips': reset('stock-consumer-v2', 'stock.v1', 3, 0, 120500, 131900, 'partition 0 back to offset 120500, where the old group stopped at 00:18'),
+  'kafka-compacted-tombstone': reset('price-consumer', 'prices.v1', 3, 2, 512401, 512400, 'partition 2 to offset 512401 (past the tombstone)'),
   'kafka-record-too-large': props({ 'kafka.compressionType': 'gzip' }),
   'kafka-publish-blocks-http': props({ 'kafka.maxBlockMs': '3000', 'kafka.requestTimeoutMs': '5000' }),
   'kafka-hot-key-skew': props({ 'stock.onlineDc.maxPerSecond': '280' }),
@@ -96,7 +116,6 @@ export const SECOND = {
 
 // ---------- a permanent fix that is also a setting of the topic ----------
 
-const CLUSTER = 'brightmart-kafka'
 const minIsr = (s) => s.kafka?.clusters?.[CLUSTER]?.topics?.['tracking.v1']?.config['min.insync.replicas']
 export const OVERRIDES = {
   'kafka-acks-one-loss': (lab) => {
