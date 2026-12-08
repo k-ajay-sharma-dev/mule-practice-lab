@@ -9,13 +9,13 @@ export const hashOf = (text) => {
   return h >>> 0
 }
 
-// The opening of a text: whole sentences until it is at least 110 characters long, cut at 240. Every option is cut the
-// same way, so the length of an option does not tell which one is right.
+// The opening of a text: whole sentences until it is at least 110 characters long. Every option is built the same way,
+// so the length of an option does not tell which one is right.
 export function firstSentence(text) {
   const parts = String(text).trim().split(/(?<=[.!?])\s+/)
   let s = parts[0] ?? ''
   for (let i = 1; s.length < 110 && i < parts.length; i++) s = `${s} ${parts[i]}`
-  return s.length > 240 ? `${s.slice(0, 237)}...` : s
+  return s
 }
 
 export const WRONG_CAUSES = 3
