@@ -10,11 +10,11 @@ import ReadAloud, { readAuto, saveAuto, useAutoRead, useSpeech } from '../lab/Re
 import { setHideHow, useHideHow } from '../lab/lab-prefs.js'
 import { labPointsFor, recordDrill } from '../../store/lab-points.js'
 import { noteSolve } from '../../store/solves.js'
-import { isState, read, useSaved } from './console-save.js'
+import { isState, keepRun, read, runKey, useSaved } from './console-save.js'
 import { LAB_CHECKPOINT_KEY, onRemoteChange, writeLocal } from '../../store/local.js'
 import { review, withTicket } from '../../lab/jira.js'
 
-const LAB_KEY = 'pl.lab.console' // the lab in progress, one at a time, because a state is large
+const LAB_KEY = 'pl.lab.console' // the lab worked on last, which also goes to the account
 export const platformLabById = new Map(PLATFORM_LABS.map((l) => [l.id, l]))
 
 // A saved run is out of date when the lab has since got a Studio project or a Studio task that the save does not hold
@@ -45,7 +45,9 @@ export function PlatformLab({ lab: base, solved, onSolved, drill, onNewDrill, on
   // every lab runs through its Jira ticket: a first step picks it up and a last step closes it
   const lab = useMemo(() => withTicket(base, PLATFORM_LABS.indexOf(base)), [base])
   const [run, setRun] = useState(() => {
-    const saved = read(LAB_KEY)
+    // the last lab, which another device may have brought, else the own save of this lab
+    const last = read(LAB_KEY)
+    const saved = last?.id === lab.id ? last : read(runKey(lab.id))
     if (drill || saved?.id !== lab.id || !isState(saved.state)) return { id: lab.id, state: lab.start(), answers: {}, ticketed: true }
     // a run saved before the lab got its Studio project or task has nothing to open, and its answers are one step off: start again
     if (studioMissing(lab, saved.state)) return { id: lab.id, state: lab.start(), answers: {}, ticketed: true }
@@ -58,6 +60,8 @@ export function PlatformLab({ lab: base, solved, onSolved, drill, onNewDrill, on
   const [explain, setExplain] = useState(false)
   const solvedBefore = useRef(solved)
   useSaved(LAB_KEY, run)
+  useSaved(runKey(drill ? 'drill' : lab.id), run)
+  useEffect(() => keepRun(drill ? 'drill' : lab.id), [drill, lab.id])
   const { state, answers } = run
   const update = useCallback((fn) => setRun((r) => {
     let next = fn(r.state)

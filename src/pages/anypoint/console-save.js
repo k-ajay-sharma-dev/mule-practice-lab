@@ -25,22 +25,39 @@ export function beforeLeaving(take) {
   waiting.add(take)
   return () => void waiting.delete(take)
 }
+// Each guided lab keeps its own run, so opening another lab loses nothing. A run can be large and the browser gives a
+// site only a few megabytes, so the ones used longest ago are dropped.
+const RUN = 'pl.lab.run.'
+const RUNS = 'pl.lab.runs'
+const KEPT = 6
+export const runKey = (id) => RUN + id
+export function keepRun(id) {
+  const ids = [id, ...(read(RUNS) ?? []).filter((x) => x !== id)]
+  for (const old of ids.slice(KEPT)) localStorage.removeItem(runKey(old))
+  write(RUNS, ids.slice(0, KEPT))
+}
+
 // a save after each click would write a large text many times, so it waits until the clicks pause
 export function useSaved(key, value) {
   const latest = useRef(value)
   latest.current = value
-  const changed = useRef(false)
+  // what this tab has already saved: a tab where nothing changed must not write over the work done in another one
+  const written = useRef(value)
   useEffect(() => {
-    if (!changed.current) {
-      changed.current = true
-      return undefined
-    }
-    const timer = setTimeout(() => write(key, value), 500)
+    if (written.current === value) return undefined
+    const timer = setTimeout(() => {
+      written.current = value
+      write(key, value)
+    }, 500)
     return () => clearTimeout(timer)
   }, [key, value])
   // leaving or reloading the page does not unmount: take what is still waiting, then write
   useEffect(() => {
-    const save = () => void (changed.current && write(key, latest.current))
+    const save = () => {
+      if (written.current === latest.current) return
+      written.current = latest.current
+      write(key, latest.current)
+    }
     const leaving = () => {
       flushSync(() => waiting.forEach((take) => take()))
       save()
