@@ -33,22 +33,39 @@ export function checkIncident(f, text) {
 
 const SLOT = /\[\[(\w+)\|(.*?)\]\]/g
 const lines = (v) => String(v ?? '').trim().replace(/>[ \t]+</g, '>\n<')
-const onlyComment = (v) => /\S/.test(v ?? '') && !String(v).replace(/<!--[\s\S]*?-->/g, '').trim()
+const codeless = (v) => !String(v ?? '').replace(/<!--[\s\S]*?-->/g, '').trim()
+const onlyComment = (v) => /\S/.test(v ?? '') && codeless(v)
+
+// the parts written from the start: a comment the learner cannot guess, where no code has to go for it
+export function givenComments(f) {
+  const start = startValues(f)
+  return Object.fromEntries(Object.entries(f.guide.edit.pass).filter(([id, v]) => onlyComment(v) && codeless(start[id])))
+}
 const tags = (t) => [...String(t).matchAll(/<([A-Za-z][\w:.-]*)/g)].map((m) => m[1])
+
+const ACTION = /^(On|In|After|Before|Inside|Set|Add|Change|Replace|Delete|Remove|Keep|Use|Write|Make|Put|Take|Move|Wrap|Give|Turn)\b/
 
 // -> [{ id, say, path, component, find, put, after }]: one for each part of the file that the fix changes
 export function studioChanges(f) {
   const { template, pass, fields } = f.guide.edit
   return [...template.matchAll(SLOT)].flatMap((m) => {
     const [slot, id, start] = m
-    const put = pass[id] ?? start
-    if (!fields[id] || onlyComment(put) || onlyComments(f, id) || put.trim() === start.trim() || (start.trim() && fields[id].accept(start.trim()))) return []
-    const before = render(template.slice(0, m.index), startValues(f))
+    const next = pass[id] ?? start
+    // code that the fix turns into a comment is a deletion, though the check takes any text for a comment
+    const drops = onlyComment(next) && !codeless(start)
+    const put = drops ? '' : next
+    if (!fields[id] || (!drops && (onlyComment(next) || onlyComments(f, id) || next.trim() === start.trim() || (start.trim() && fields[id].accept(start.trim()))))) return []
+    // the changes are made from the top down, so the line to add after is the one as it is by then
+    const before = render(template.slice(0, m.index), pass)
     const after = before.split('\n').map((x) => x.trim()).filter(Boolean).at(-1) ?? ''
-    const component = tags(start)[0] ?? tags(put)[0] ?? tags(before).at(-1) ?? ''
+    // the element that is changed, or for new text the one it is written in or after
+    const closing = start.trim().match(/^<(\/[\w:.-]+)>/)?.[1]
+    const component = closing ?? (start.trim() ? tags(start)[0] : undefined) ?? tags(before).at(-1) ?? ''
     // the rest of a line that starts before the part
     const inside = !template.slice(0, m.index).endsWith('\n') && m.index > 0
-    return [{ id: id ?? slot, say: fields[id].note.replace(/\b(Clear|Empty) this box\b/g, 'Delete it').replace(/\bbox\b/g, 'part'), path: incidentPath(f), component, find: lines(start), put: lines(put), after, inside }]
+    // the note is the title when it says what to do; one that says what is wrong leaves the title to the view
+    const note = fields[id].note.replace(/\b(Clear|Empty) this box\b/g, 'Delete it').replace(/\bbox\b/g, 'part')
+    return [{ id: id ?? slot, say: ACTION.test(note) ? note : null,path: incidentPath(f), component, find: lines(start), put: lines(put), after, inside, ...(drops && { drops, kept: count(fixedText(f), start) }) }]
   })
 }
 

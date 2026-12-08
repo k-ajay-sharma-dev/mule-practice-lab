@@ -2,7 +2,7 @@
 // the passing values passes it, so what the learner fixes in Studio is judged exactly as the boxes of the page are.
 import { SYSTEMS } from '../src/failure-lab/systems/index.js'
 import { checkFailure, failureFile } from '../src/studio/failure.js'
-import { checkIncident, fixedText, holds, incidentText, studioChanges, textChanges } from '../src/lab/incident-file.js'
+import { checkIncident, fixedText, givenComments, holds, incidentText, studioChanges, textChanges } from '../src/lab/incident-file.js'
 import { SECOND } from '../src/lab/incidents/index.js'
 
 const problems = []
@@ -41,13 +41,12 @@ for (const sys of SYSTEMS) {
   }
 }
 // the Anypoint Task view: every listed change starts unticked and the fix ticks it; the same for the second change
-const comments = (f) => Object.fromEntries(Object.entries(f.guide.edit.pass).filter(([, v]) => /^\s*<!--(?:(?!-->)[\s\S])*-->\s*$/.test(v)))
 for (const sys of SYSTEMS) {
   for (const f of sys.failures) {
     const changes = studioChanges(f)
     if (!changes.length) problems.push(`${f.id}: the task view lists no change`)
-    const first = checkIncident(f, incidentText(f, comments(f)))
-    for (const c of changes) if (first.notes?.find((x) => x.id === c.id)?.ok) problems.push(`${f.id}: the change ${c.id} is ticked at the start`)
+    const first = checkIncident(f, incidentText(f, givenComments(f)))
+    for (const c of changes) if (c.drops ? holds(incidentText(f, givenComments(f)), { find: c.find, put: '', kept: c.kept }) : first.notes?.find((x) => x.id === c.id)?.ok) problems.push(`${f.id}: the change ${c.id} is ticked at the start`)
     const later = SECOND[f.id]
     if (!later?.built) continue
     const rows = (later.files ?? []).flatMap((x) => textChanges(x.path, x.before, x.after).map((c) => [x, c]))

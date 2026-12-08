@@ -9,7 +9,7 @@ import { ask, OPS } from './platform-kit.js'
 import { commitStudio } from './github.js'
 import { registerBuild } from './studio-build.js'
 import { FIX, OVERRIDES, QUICK, SECOND } from './incidents/index.js'
-import { checkIncident, fixedText, incidentPath, incidentText, studioChanges } from './incident-file.js'
+import { checkIncident, fixedText, givenComments, incidentPath, incidentText, studioChanges } from './incident-file.js'
 import { SEVERITY, start, step, tryQuick, trySecondCause, trySecondFix } from '../failure-lab/engine.js'
 import { diagnosis } from '../failure-lab/diagnose.js'
 
@@ -123,9 +123,9 @@ const EMPTY = '<?xml version="1.0" encoding="UTF-8"?>\n<mule xmlns="http://www.m
 
 function filesOf(f) {
   const main = `src/main/mule/${f.app}.xml`
-  // a box of the template whose answer is only a comment (what stands in config-prod.yaml, why a setting is safe) is
+  // a part of the template whose answer is only a comment (what stands in config-prod.yaml, why a setting is safe) is
   // written from the start: the learner cannot guess its words, and it names the properties the fix needs
-  const comments = Object.fromEntries(Object.entries(f.guide.edit.pass).filter(([, v]) => /^\s*<!--(?:(?!-->)[\s\S])*-->\s*$/.test(v)))
+  const comments = givenComments(f)
   return {
     [main]: EMPTY,
     [incidentPath(f)]: incidentText(f, comments),

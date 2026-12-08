@@ -26,11 +26,12 @@ export default function IncidentTaskView() {
     const rows = (later.files ?? []).flatMap((x) => textChanges(x.path, x.before, x.after).map((c) => ({ ...c, done: built || (!c.moved && holds(state.project.files[x.path] ?? '', c)) })))
     return <Tasks title={`New problem: ${f.second.title}`} project={state.project.name} happened={f.second.symptom} goal={f.second.fix.find((o) => o.ok).label} rows={rows} done={built} how={rows.length ? null : later.how(f)} />
   }
-  const rows = studioChanges(f).map((c) => ({ ...c, done: ok || Boolean(result.notes?.find((n) => n.id === c.id)?.ok) }))
-  return <Tasks title={`Fix: ${f.title}`} project={state.project.name} happened={f.guide.plain.happened} goal={f.guide.plain.goal} rows={rows} done={ok} error={result.error} />
+  const text = state.project.files[task.path] ?? ''
+  const rows = studioChanges(f).map((c) => ({ ...c, done: ok || (c.drops ? holds(text, { find: c.find, put: '', kept: c.kept }) : Boolean(result.notes?.find((n) => n.id === c.id)?.ok)) }))
+  return <Tasks title={`Fix: ${f.title}`} project={state.project.name} happened={f.guide.plain.happened} goal={f.guide.plain.goal} hints={f.guide.edit.hints} rows={rows} done={ok} error={result.error} />
 }
 
-function Tasks({ title, project, happened, goal, rows, done, error, how }) {
+function Tasks({ title, project, happened, goal, hints, rows, done, error, how }) {
   const next = rows.findIndex((r) => !r.done)
   return (
     <div className="tk-root tk-flow">
@@ -44,6 +45,7 @@ function Tasks({ title, project, happened, goal, rows, done, error, how }) {
           <div className="tk-md">
             <p><b>What happened.</b> {happened}</p>
             <p><b>What you have to do.</b> {goal}</p>
+            {hints?.length > 0 && <><p><b>How to do it.</b></p>{hints.flatMap(steps).map((h) => <p key={h}>{h}</p>)}</>}
           </div>
         </div>
         <div className="tk-side">
@@ -59,6 +61,9 @@ function Tasks({ title, project, happened, goal, rows, done, error, how }) {
     </div>
   )
 }
+
+// a hint with numbered edits reads one edit to a line
+const steps = (hint) => (/(^| )1\. /.test(hint) ? hint.split(/ (?=\d{1,2}\. )/) : [hint])
 
 const name = (path) => path.split('/').at(-1)
 
