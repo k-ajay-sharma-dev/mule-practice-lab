@@ -17,6 +17,8 @@ import { beginHideHowOverride, endHideHowOverride, readMysteryGroups, writeMyste
 import { nextOnPath, PATH_IDS } from './start-path.js'
 import { defaultMysteryGroups, maskLab, pickMystery, recordMystery } from './mystery.js'
 import PostIncident from './Writeup.jsx'
+import { LabNav } from './lab-nav.js'
+import './lab-toolbar.css'
 import { FAILURE_SYSTEMS } from '../../store/lab-groups.js'
 import { readSolvedFailures } from '../../store/failures.js'
 
@@ -382,44 +384,56 @@ export default function GuidedLabsScreen() {
 
   const list = lab.failureId ? INCIDENTS : ALL
   const position = list.indexOf(lab)
-  return (
-    <div className="lab-open">
-      <div className="lab-row-head">
-        <button type="button" className="btn btn-sm btn-ghost" onClick={() => openLab(null)}>
-          ← All labs
-        </button>
-        <span className="lab-grow" />
-        {solving ? (
-          <>
-            {!solving.end && (
-              <button type="button" className="btn btn-sm btn-ghost" onClick={() => endMystery('revealed')}>
-                Show which lab it was
-              </button>
-            )}
-            <button type="button" className="btn btn-sm btn-ghost" onClick={startMystery}>
-              Another mystery
+  // one set of buttons: the console draws it in its lab bar, other labs get a bar of their own
+  const nav = (
+    <div className="lab-bar-group" role="group" aria-label="Labs">
+      <button type="button" className="lab-btn" onClick={() => openLab(null)}>
+        ← All labs
+      </button>
+      {solving ? (
+        <>
+          {!solving.end && (
+            <button type="button" className="lab-btn" onClick={() => endMystery('revealed')}>
+              Show which lab it was
             </button>
-          </>
-        ) : drilling ? (
-          <button type="button" className="btn btn-sm btn-ghost" onClick={startDrill}>
-            Another drill
+          )}
+          <button type="button" className="lab-btn" onClick={startMystery}>
+            Another mystery
           </button>
-        ) : (
-          <>
-            {PATH_IDS.includes(labId) && nextOnPath(progress.solved, labId) && (
-              <button type="button" className="btn btn-sm btn-primary" onClick={() => openLab(nextOnPath(progress.solved, labId))}>
-                Next on the route
-              </button>
-            )}
-            <button type="button" className="btn btn-sm btn-ghost" disabled={position === 0} onClick={() => openLab(list[position - 1].id)}>
-              Previous lab
+        </>
+      ) : drilling ? (
+        <button type="button" className="lab-btn" onClick={startDrill}>
+          Another drill
+        </button>
+      ) : (
+        <>
+          <span className="lab-seg">
+            <button type="button" className="lab-btn lab-btn-arrow" aria-label="Previous lab" title="Previous lab" disabled={position === 0} onClick={() => openLab(list[position - 1].id)}>
+              ‹
             </button>
-            <button type="button" className="btn btn-sm btn-ghost" disabled={position === list.length - 1} onClick={() => openLab(list[position + 1].id)}>
-              Next lab
+            <button type="button" className="lab-btn lab-btn-arrow" aria-label="Next lab" title="Next lab" disabled={position === list.length - 1} onClick={() => openLab(list[position + 1].id)}>
+              ›
             </button>
-          </>
-        )}
-      </div>
+          </span>
+          {PATH_IDS.includes(labId) && nextOnPath(progress.solved, labId) && (
+            <button type="button" className="lab-btn lab-btn-primary" onClick={() => openLab(nextOnPath(progress.solved, labId))}>
+              Next on the route
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  )
+  const alone = (
+    <div className="lab-bar lab-bar-alone">
+      <div className="lab-bar-in">{nav}</div>
+    </div>
+  )
+  const inConsole = Boolean(lab.failureId) || platformIds.has(labId)
+  return (
+    <LabNav.Provider value={nav}>
+    <div className="lab-open">
+      {!inConsole && alone}
       {solving && (
         <div className={`lab-mystery-bar small${solving.end ? ' ended' : ''}`} role="status">
           {solving.end ? (
@@ -434,13 +448,13 @@ export default function GuidedLabsScreen() {
         </div>
       )}
       {lab.failureId ? (
-        <Suspense fallback={<p className="muted">Loading the incident…</p>}>
+        <Suspense fallback={<>{alone}<p className="muted">Loading the incident…</p></>}>
           <IncidentLab key={labId} failureId={lab.failureId} solved={isSolved(lab)} onSolved={onIncidentSolved} onBack={() => openLab(null)} />
         </Suspense>
       ) : pipelineIds.has(labId) ? (
         <PipelineScreen key={labId} guided={lab} solved={Boolean(progress.solved[labId])} onSolved={markSolved} />
       ) : platformIds.has(labId) ? (
-        <Suspense fallback={<p className="muted">Loading the console…</p>}>
+        <Suspense fallback={<>{alone}<p className="muted">Loading the console…</p></>}>
           <PlatformLab
             key={solving ? `mystery-${solving.runId}` : drilling ? `drill-${drilling.startedAt}` : labId}
             lab={masked ?? lab}
@@ -464,6 +478,7 @@ export default function GuidedLabsScreen() {
       )}
       {progress.solved[labId] && (!solving || solving.end) && <PostIncident key={labId} lab={lab} />}
     </div>
+    </LabNav.Provider>
   )
 }
 

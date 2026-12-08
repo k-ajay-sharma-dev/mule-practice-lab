@@ -1,7 +1,9 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react'
 import { advance, dayText, ENVS, finishDeploys, HOUR, MINUTE, nextJob } from '../../lab/platform.js'
 import { hasSide, sideView } from '../../lab/platform-sides.js'
 import { Btn } from './parts.jsx'
+import { LabNav } from '../lab/lab-nav.js'
+import '../lab/lab-toolbar.css'
 import './anypoint.css'
 import '../lab/platform-skin.css'
 import './skins/anypoint-home.css'
@@ -257,11 +259,7 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
     placeNow.current = to
     setPlaceNow(to)
   }
-  const backButton = (
-    <button type="button" className="pc-top-btn pc-back" disabled={!trail.length} onClick={back} title={trail.length ? 'Back to the page before' : 'No page before this one'}>
-      ← Back
-    </button>
-  )
+  const backTitle = trail.length ? 'Back to the page before' : 'No page before this one'
   const [menu, setMenu] = useState(false)
   // the search at the top of the product menu: a name, a group or a word of what the product does
   const [find, setFind] = useState('')
@@ -286,6 +284,7 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
   // per product, the side of the system on screen: Sandbox, or Production when the lab has one
   const [sides, setSides] = useState({})
   const root = useRef(null)
+  const labNav = useContext(LabNav)
   const starting = state.apps.some((a) => a.status === 'Starting')
 
   useEffect(() => {
@@ -335,29 +334,69 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
   return (
     <div ref={root} className={`pc-skin pc-shell${full ? ' pc-full' : ''}`}>
       {(!inStudio || bars) && (
-      <div className="pc-clock" aria-label="Lab clock">
-        {full && onBack && <Btn onClick={() => (setFull(false), onBack())}>← All labs</Btn>}
-        {/* Back sits at the start of the lab bar on every screen, with or without the console header */}
-        {backButton}
-        <b>{dayText(state.clock)}</b>
-        <span>Move the lab clock:</span>
-        <Btn onClick={() => move(MINUTE)}>+1 min</Btn>
-        <Btn onClick={() => move(5 * MINUTE)}>+5 min</Btn>
-        <Btn onClick={() => move(15 * MINUTE)}>+15 min</Btn>
-        <Btn onClick={() => move(HOUR)}>+1 hour</Btn>
-        <Btn disabled={job === null} title={job === null ? 'No schedule is enabled' : dayText(job)} onClick={() => move(job - state.clock)}>
-          Next job
-        </Btn>
-        <span className="pc-grow" />
-        {guide && <Btn onClick={() => setShowGuide(!showGuide)}>{showGuide ? (place.product === 'Anypoint Studio' ? 'Hide task' : 'Hide steps') : (place.product === 'Anypoint Studio' ? 'Show task' : 'Show steps')}</Btn>}
-        <Btn onClick={() => setFull(!full)}>{full ? 'Exit full screen' : 'Full screen'}</Btn>
-        {inStudio && <Btn onClick={() => setBars(false)}>▲ Hide lab bar</Btn>}
+      <div className="lab-bar">
+        <div className="lab-bar-in">
+          {labNav ??
+            (full && onBack && (
+              <div className="lab-bar-group">
+                <button type="button" className="lab-btn" onClick={() => (setFull(false), onBack())}>
+                  ← All labs
+                </button>
+              </div>
+            ))}
+          {/* with no console header, the page Back sits in the lab bar */}
+          {bare && (
+            <div className="lab-bar-group">
+              <button type="button" className="lab-btn" disabled={!trail.length} onClick={back} title={backTitle}>
+                ← Back
+              </button>
+            </div>
+          )}
+          <div className="lab-bar-group" role="group" aria-label="Lab clock">
+            <span className="lab-bar-label">Lab clock</span>
+            <b className="lab-bar-time">{dayText(state.clock)}</b>
+            <span className="lab-seg" role="group" aria-label="Move the lab clock" title="Move the lab clock">
+              {[['+1 min', MINUTE], ['+5 min', 5 * MINUTE], ['+15 min', 15 * MINUTE], ['+1 hour', HOUR]].map(([label, ms]) => (
+                <button key={label} type="button" className="lab-btn" onClick={() => move(ms)}>
+                  {label}
+                </button>
+              ))}
+              <button type="button" className="lab-btn" disabled={job === null} title={job === null ? 'No schedule is enabled' : `Move to the next job: ${dayText(job)}`} onClick={() => move(job - state.clock)}>
+                Next job
+              </button>
+            </span>
+          </div>
+          <div className="lab-bar-group lab-bar-view" role="group" aria-label="View">
+            {guide && (
+              <button type="button" className="lab-btn" onClick={() => setShowGuide(!showGuide)}>
+                {showGuide ? (inStudio ? 'Hide task' : 'Hide steps') : inStudio ? 'Show task' : 'Show steps'}
+              </button>
+            )}
+            <button type="button" className="lab-btn" title={full ? 'Exit full screen (Esc)' : undefined} onClick={() => setFull(!full)}>
+              {full ? 'Exit full screen' : 'Full screen'}
+            </button>
+            {inStudio && (
+              <button type="button" className="lab-btn" onClick={() => setBars(false)}>
+                ▲ Hide lab bar
+              </button>
+            )}
+          </div>
+        </div>
       </div>
+      )}
+      {/* Studio folds the bar away, but moving between labs stays in reach */}
+      {inStudio && !bars && !full && labNav && (
+        <div className="lab-bar">
+          <div className="lab-bar-in">{labNav}</div>
+        </div>
       )}
       {!bare && (!inStudio || bars) && (
       <header className="pc-top ap-top">
         <button type="button" className="pc-burger" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
           ☰
+        </button>
+        <button type="button" className="pc-top-btn pc-back" disabled={!trail.length} onClick={back} title={backTitle}>
+          ← Back
         </button>
         {place.product !== 'Home' && <Badge name={place.product} />}
         <b className="pc-grow">{place.product === 'Home' ? 'Anypoint Platform' : place.product}</b>

@@ -1,0 +1,152 @@
+/* The one toolbar of an open lab: moving between labs, the lab clock, the view. It is part of this site and not of
+   the practice products, so it takes the colours of the site theme. */
+.lab-bar {
+  container-type: inline-size;
+  flex: none;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+}
+.lab-bar.lab-bar-alone {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.lab-bar-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 20px;
+  padding: 6px 10px;
+}
+.lab-bar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.lab-bar-view {
+  margin-left: auto;
+}
+.lab-bar .lab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.lab-bar .lab-btn:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+.lab-bar .lab-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.lab-bar .lab-btn:focus-visible {
+  position: relative;
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.lab-bar .lab-btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+.lab-bar .lab-btn-primary:hover:not(:disabled) {
+  background: var(--accent-strong);
+}
+/* buttons that belong together share their borders */
+.lab-seg {
+  display: inline-flex;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.lab-bar .lab-seg .lab-btn {
+  flex: none;
+  border-radius: 0;
+}
+.lab-bar .lab-seg .lab-btn + .lab-btn {
+  margin-left: -1px;
+}
+.lab-bar .lab-seg .lab-btn:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.lab-bar .lab-seg .lab-btn:last-child {
+  border-radius: 0 6px 6px 0;
+}
+.lab-bar .lab-seg .lab-btn:focus-visible {
+  outline-offset: -2px;
+}
+.lab-bar .lab-btn-arrow {
+  font-size: 17px;
+}
+.lab-bar-label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.lab-bar-time {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+@container (max-width: 1040px) {
+  .lab-bar-label {
+    display: none;
+  }
+  .lab-bar-in {
+    column-gap: 14px;
+  }
+  .lab-bar .lab-btn {
+    padding: 0 8px;
+  }
+}
+
+/* with a lab open the page heading makes room for the work */
+.lab-page.has-lab {
+  position: relative;
+}
+.lab-page.has-lab > .eyebrow,
+.lab-page.has-lab > p,
+.lab-page.has-lab .lab-head h1 {
+  display: none;
+}
+.lab-page.has-lab .lab-head {
+  position: absolute;
+  top: 0;
+  right: 0;
+  margin: 0;
+}
+.lab-page.has-lab .lab-views {
+  margin-top: 0;
+}
+
+/* the console header holds the page Back: it stays on one line on a phone */
+.ap-top .pc-back {
+  flex: none;
+  white-space: nowrap;
+}
+.ap-top > b.pc-grow {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 480px) {
+  .ap-top .ap-top-org {
+    display: none;
+  }
+}

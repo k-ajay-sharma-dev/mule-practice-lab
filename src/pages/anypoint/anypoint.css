@@ -93,23 +93,7 @@
   overflow-wrap: anywhere;
 }
 
-/* lab clock and top bar */
-.pc-clock {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 6px;
-  padding: 5px 10px;
-  background: #fff8e6;
-  border-bottom: 1px solid #f0dfb0;
-  color: #5c4a14;
-  font-size: 12px;
-}
-.pc-clock .pc-btn {
-  min-height: 26px;
-  padding: 2px 8px;
-  font-size: 12px;
-}
+/* top bar (the lab bar above it is styled in ../lab/lab-toolbar.css) */
 .pc-top {
   display: flex;
   align-items: center;
