@@ -4,8 +4,8 @@ import { useMemo, useState } from 'react'
 import { useStudio } from '../store.js'
 import { UiIcon } from '../icons/StudioIcons.jsx'
 import { ChooseTypeDialog, ConfirmDialog, FormDialog, RawDialog } from './GlobalDialogs.jsx'
-import { prefixOf, typeOfElement } from './global-types.js'
-import { deleteGlobal, globalsOf, insertGlobal, replaceGlobal, sliceOf } from './xml-tools.js'
+import { editGlobal, prefixOf, typeOfElement } from './global-types.js'
+import { deleteGlobal, globalsOf, insertGlobal, rawGlobal, replaceGlobal, sliceOf } from './xml-tools.js'
 import './xml.css'
 
 export default function GlobalElements({ path }) {
@@ -38,7 +38,7 @@ export default function GlobalElements({ path }) {
   const done = () => setDialog(null)
   const submitForm = (d, values) => {
     try {
-      const xml = d.type.build(values)
+      const xml = d.index < 0 ? d.type.build(values) : editGlobal(d.type, rawGlobal(text, d.index), values)
       if (d.index < 0) {
         write(insertGlobal(text, xml, prefixes(d.type)), `Created global element ${d.type.element} "${values.name ?? values.file ?? ''}" in ${path}.`)
         setSel(rows.length)

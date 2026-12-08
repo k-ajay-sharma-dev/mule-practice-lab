@@ -1,6 +1,7 @@
 import { COMPONENTS, STREAM_BUFFERS } from './catalog.js'
 import { dedent, extraOf, headerRows, rawOf, typedAttributes } from './keep.js'
 import { createFlow, createNode, createRoute, newId } from './model.js'
+import { readAt } from './xml-put.js'
 import { configOf, elementWith, nodeXml, VALIDATION_DOC_NAME } from './xml.js'
 import { parseXml } from './xml-parse.js'
 
@@ -183,6 +184,8 @@ function configure(element, entry, ctx) {
       if (rows) config[`${key}Headers`] = JSON.stringify(rows)
     }
   }
+  for (const f of fields.values()) if (f.at) config[f.key] = readAt(element, f.at)
+  def.hooks?.read?.(element, config)
   node.config = config
   return node
 }

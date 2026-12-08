@@ -3,6 +3,7 @@
 import { COMPONENTS, STREAM_BUFFERS } from './catalog.js'
 import { headersScript, indent, withExtra } from './keep.js'
 import { parseXml } from './xml-parse.js'
+import { putAt } from './xml-put.js'
 
 const esc = (s) =>
   String(s ?? '')
@@ -207,12 +208,22 @@ export function nodeXml(n, d) {
   return commented(n, withExtra(elementWith(n, d), n.extra, d), d)
 }
 
+// the settings of the families, each in its place (families/index.js)
+function familySettings(xml, n) {
+  const def = COMPONENTS[n.type]
+  const written = (def?.fields ?? []).reduce((out, f) => {
+    const value = n.config?.[f.key]
+    return f.at && value !== undefined && value !== null && value !== '' ? putAt(out, f.at, value, f) : out
+  }, xml)
+  return def?.hooks?.write?.(written, n.config ?? {}) ?? written
+}
+
 // the element the canvas writes from the settings of a component
 // A streaming strategy is written as the first child element, as Studio does:
 // <http:request ...><repeatable-in-memory-stream maxBufferSize="64"/></http:request>
 // The default one is left out unless it was chosen (or was in the file) or has a buffer size.
 export function elementWith(n, d) {
-  const xml = referring(named(elementXml(n, d), n), n)
+  const xml = familySettings(referring(named(elementXml(n, d), n), n), n)
   const strategy = n.config?.streamingStrategy
   const field = COMPONENTS[n.type]?.fields?.find((f) => f.key === 'streamingStrategy')
   if (!field || !strategy) return xml
@@ -641,6 +652,9 @@ function elementXml(n, d) {
       return el(d, n.type, { type: c.type === 'ANY' ? undefined : c.type, when: c.when }, steps())
 
     default: {
+      // a component of a connector family: its element, and its fields are written by familySettings
+      const { element, configRef } = COMPONENTS[n.type] ?? {}
+      if (element) return el(d, element, { 'config-ref': configRef })
       const m = /^(file|ftp|sftp)-(read|list|delete|rename|copy|create-directory)$/.exec(n.type)
       return m ? fileOp(m[1], m[2], c, d) : `${pad(d)}<!-- ${n.type} -->`
     }

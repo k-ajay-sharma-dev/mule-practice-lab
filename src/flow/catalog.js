@@ -1,4 +1,5 @@
-// Palette of Mule 4 building blocks for the Flow Designer (design only, never executed).
+// Palette of Mule 4 building blocks for the Flow Designer (design only, never executed). Settings that only Studio's
+// Properties view needs are added by connector family, in ./families.
 //
 // kind decides where a component may be placed and what it contains:
 //   source    – the single trigger at the top of a flow
@@ -8,6 +9,8 @@
 //   handler   – an error handler (On Error Propagate / Continue), holds steps
 //
 // Field types: text | expression | number | select | textarea
+
+import { addFamilies } from './families/index.js'
 
 export const GROUPS = [
   { id: 'sources', label: 'Sources' },
@@ -1353,6 +1356,8 @@ for (const [options, types, text] of STREAMING) {
   const buffers = BUFFER_FIELDS.filter((f) => used.has(f.key)).map((f) => ({ ...f, advanced: true, required: false, show: (c) => STREAM_BUFFERS[c.streamingStrategy || options[0]]?.includes(f.key) ?? false }))
   for (const type of types) COMPONENTS[type].fields.push({ ...help(select('streamingStrategy', 'Streaming strategy', options), text), advanced: true }, ...buffers)
 }
+
+addFamilies(COMPONENTS)
 
 export function defaultsFor(fields = []) {
   return Object.fromEntries(fields.map((f) => [f.key, f.default ?? '']))

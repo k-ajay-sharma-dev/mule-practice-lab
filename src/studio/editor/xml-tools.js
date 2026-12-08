@@ -1,6 +1,7 @@
 // Pure helpers for the XML text of a Mule configuration file: find the global elements (with their place in the text),
 // insert, replace and delete one, declare a namespace on <mule>, and cut XML into coloured tokens for the editor.
 // Nothing here touches React, so a node script can test it.
+import { dedent } from '../../flow/keep.js'
 import { parseXml } from '../../flow/xml-parse.js'
 
 const BASE = 'http://www.mulesoft.org/schema/mule'
@@ -183,6 +184,12 @@ export function deleteGlobal(text, index) {
 export const sliceOf = (text, index) => {
   const t = globalsOf(text)[index]
   return t ? text.slice(t.start, t.end) : ''
+}
+
+// the same moved to the left edge, as replaceGlobal takes it
+export const rawGlobal = (text, index) => {
+  const t = globalsOf(text)[index]
+  return t ? dedent(text.slice(t.start, t.end), t.start - lineStart(text, t.start)) : ''
 }
 
 // ---------------------------------------------------------------- caret

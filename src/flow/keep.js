@@ -125,6 +125,14 @@ export function withExtra(xml, extra, depth) {
       const child = named(e.children, s.name)[s.nth]
       if (child) apply(child, s.extra, level + 1)
     }
+    // a child that was only in the file, and now has a setting the canvas writes: what else it said goes onto that one
+    for (const k of x.kids ?? []) {
+      const child = !k.had && !STRATEGY.test(k.name) && named(e.children, k.name)[0]
+      if (!child || kids.includes(k)) continue
+      const raw = k.raw.slice(k.raw.indexOf(`<${k.name}`))
+      const more = extraOf(raw, parseXml(raw)[0], child)
+      if (more) apply(child, more, level + 1)
+    }
   }
   apply(element, extra, depth)
   // from the end, and edits at one place keep their order

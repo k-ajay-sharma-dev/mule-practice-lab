@@ -5,9 +5,9 @@ import { configOf } from '../../flow/xml.js'
 import { useStudio } from '../store.js'
 
 import { isRequired } from './ProblemsView.jsx'
-import { globalsOf, insertGlobal, replaceGlobal } from '../editor/xml-tools.js'
+import { globalsOf, insertGlobal, rawGlobal, replaceGlobal } from '../editor/xml-tools.js'
 import { FormDialog } from '../editor/GlobalDialogs.jsx'
-import { prefixOf, typeForElement } from '../editor/global-types.js'
+import { editGlobal, prefixOf, typeForElement } from '../editor/global-types.js'
 import TransformEditor from './TransformEditor.jsx'
 
 const HEAVY = ['connectors', 'database', 'files', 'messaging', 'enterprise', 'modules']
@@ -228,7 +228,7 @@ function ConnectorConfig({ item, onPatch }) {
   const idx = rows.findIndex((g) => g.key === pick)
   const submit = (d, values) => {
     try {
-      const xml = gtype.build(values)
+      const xml = d.edit ? editGlobal(gtype, rawGlobal(text, idx), values) : gtype.build(values)
       const written = d.edit ? replaceGlobal(text, idx, xml, prefixes) : insertGlobal(text, xml, prefixes)
       setGlobals(state.active, written, designOf(state.active).design)
       log('INFO', `${d.edit ? 'Updated' : 'Created'} global element ${gtype.element} "${values.name}" in ${state.active}.`)

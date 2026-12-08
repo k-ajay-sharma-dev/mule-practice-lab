@@ -1,10 +1,17 @@
 // The global element types of the "Choose Global Type" dialog: the fields of each, the Mule 4 XML it writes, and how to
-// read the values back from an existing element (for Edit). Pure data and functions.
+// read the values back from an existing element (for Edit). Pure data and functions. More fields and more types come from
+// the connector families (flow/families).
+import { FAMILIES } from '../../flow/families/index.js'
+import { extraOf, withExtra } from '../../flow/keep.js'
+import { parseXml } from '../../flow/xml-parse.js'
+import { putAt, readAt } from '../../flow/xml-put.js'
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
 const attr = (n, v) => (v === undefined || v === null || v === '' ? '' : ` ${n}="${esc(v)}"`)
 const docName = (v, label) => attr('doc:name', v._docName || label)
 const childOf = (el, name) => el.children.find((c) => c.name === name)
+// the connection element of a configuration: the usual one, or the kind this one has
+const connectionOf = (el, usual) => childOf(el, usual) ?? el.children.find((c) => /[-:]connection$/.test(c.name))
 const readAttrs = (el, keys) => Object.fromEntries(keys.map((k) => [k, el.attrs[k] ?? '']))
 
 const nameField = (def = '') => ({ key: 'name', label: 'Name', required: true, def })
@@ -27,8 +34,9 @@ function connectionType({ id, label, path, element, connection, cfg = [], con = 
       const xml = `<${element}${attr('name', v.name)}${outer}${docName(v, label)}>\n    <${connection}${inner} />\n</${element}>`
       return ns ? inlineNs(xml, ns) : xml
     },
+    at: (key, el) => (con.includes(key) ? `${connectionOf(el, connection)?.name ?? connection}@${key}` : `@${key}`),
     read: (el) => {
-      const c = childOf(el, connection)
+      const c = connectionOf(el, connection)
       return { name: el.attrs.name ?? '', _docName: el.attrs['doc:name'], ...readAttrs(el, cfg), ...readAttrs(c ?? { attrs: {} }, con) }
     },
   }
@@ -67,6 +75,13 @@ const database = {
   onChange: (prev, next) =>
     prev.kind !== next.kind && (prev.port === (DB_KINDS[prev.kind]?.port ?? '') || prev.port === '') ? { ...next, port: DB_KINDS[next.kind]?.port ?? '' } : next,
   test: (v) => (v.kind === 'Generic Connection' ? String(v.url ?? '').trim() : String(v.host ?? '').trim()),
+  // another kind of connection, or the URL of PostgreSQL, is written again
+  at: (key, el, v) => {
+    if (key === 'name') return '@name'
+    const [kind, k] = dbKindOf(el) ?? []
+    if (!k || key === 'kind' || v.kind !== kind || (kind === 'PostgreSQL' && ['host', 'port', 'dbName'].includes(key))) return null
+    return `${k.tag}@${key === 'dbName' ? k.db : key}`
+  },
   build: (v) => {
     const k = DB_KINDS[v.kind] ?? DB_KINDS.MySQL
     const inner =
@@ -105,6 +120,7 @@ const vm = {
   path: ['Connector Configuration', 'VM'],
   element: 'vm:config',
   fields: [nameField('VM_Config'), { key: 'queue', label: 'Queue name', required: true, def: 'orders' }],
+  at: (key) => (key === 'queue' ? 'vm:queues/vm:queue@queueName' : '@name'),
   build: (v) =>
     `<vm:config${attr('name', v.name)}${docName(v, 'VM Config')}>\n    <vm:queues>\n        <vm:queue${attr('queueName', v.queue)} />\n    </vm:queues>\n</vm:config>`,
   read: (el) => ({
@@ -120,6 +136,7 @@ const jms = {
   path: ['Connector Configuration', 'JMS'],
   element: 'jms:config',
   fields: [nameField('JMS_Config'), { key: 'brokerUrl', label: 'Broker URL', required: true, def: 'tcp://localhost:61616' }],
+  at: (key) => (key === 'brokerUrl' ? 'jms:active-mq-connection/jms:factory-configuration@brokerUrl' : '@name'),
   build: (v) =>
     `<jms:config${attr('name', v.name)}${docName(v, 'JMS Config')}>\n    <jms:active-mq-connection>\n        <jms:factory-configuration${attr('brokerUrl', v.brokerUrl)} />\n    </jms:active-mq-connection>\n</jms:config>`,
   read: (el) => ({
@@ -135,6 +152,7 @@ const simple = ({ id, label, path = ['Global Configurations'], element, fields, 
   path,
   element,
   fields,
+  at: (key) => `@${key}`,
   build: (v) => `<${element}${fields.map((f) => attr(f.key, v[f.key])).join('')}${docName(v, tag)} />`,
   read: (el) => ({ ...readAttrs(el, fields.map((f) => f.key)), _docName: el.attrs['doc:name'] }),
 })
@@ -188,6 +206,7 @@ export const GLOBAL_TYPES = [
     path: ['Global Configurations'],
     element: 'error-handler',
     fields: [nameField('globalErrorHandler')],
+    at: () => '@name',
     build: (v) => `<error-handler${attr('name', v.name)}${docName(v, 'Global Error Handler')}>\n    <on-error-propagate type="ANY" />\n</error-handler>`,
     read: (el) => ({ name: el.attrs.name ?? '', _docName: el.attrs['doc:name'] }),
   },
@@ -326,6 +345,7 @@ export const GLOBAL_TYPES = [
       { key: 'keyPassword', label: 'Key password', secret: true },
       { key: 'storePassword', label: 'Key store password', secret: true },
     ],
+    at: (key) => ({ name: '@name', trustPath: 'tls:trust-store@path', trustPassword: 'tls:trust-store@password', keyPath: 'tls:key-store@path', keyPassword: 'tls:key-store@keyPassword', storePassword: 'tls:key-store@password' })[key],
     build: (v) => {
       const trust = v.trustPath ? `\n    <tls:trust-store${attr('path', v.trustPath)}${attr('password', v.trustPassword)} />` : ''
       const key = v.keyPath ? `\n    <tls:key-store${attr('path', v.keyPath)}${attr('keyPassword', v.keyPassword)}${attr('password', v.storePassword)} />` : ''
@@ -399,6 +419,57 @@ GLOBAL_TYPES.push(
   more('workday:config', 'Workday Config', 'Workday', 'basic-authentication-connection', [['hostName', 'Host name'], ['tenantName', 'Tenant'], ['username', 'Username'], ['password', 'Password', '', true]], 'Workday_Config'),
   more('wsc:config', 'Web Service Consumer Config', 'Web Service Consumer', 'connection', [['wsdlLocation', 'WSDL location'], ['service', 'Service'], ['port', 'Port']], 'Web_Service_Consumer_Config'),
 )
+
+// ---------- the families ----------
+
+const placed = (xml, fields, v) => fields.reduce((out, f) => (v[f.key] ? putAt(out, f.at, v[f.key], f) : out), xml)
+const readAll = (el, fields) => Object.fromEntries(fields.map((f) => [f.key, readAt(el, f.at)]))
+const familyForm = (f) => ({ def: '', ...f })
+
+// a type a family declares: its element with each value in its place
+function declared({ element, label, module, name, fields }) {
+  const named = name === undefined ? [] : [{ ...nameField(name), at: '@name' }]
+  const all = [...named, ...fields.map(familyForm)]
+  const prefix = element.includes(':') ? element.split(':')[0] : ''
+  return {
+    id: element,
+    label,
+    path: module ? ['Connector Configuration', module] : ['Global Configurations'],
+    element,
+    fields: all,
+    build: (v) => {
+      const xml = placed(`<${element}${docName(v, label)}/>`, all, v)
+      return prefix ? inlineNs(xml, prefix) : xml
+    },
+    read: (el) => ({ ...readAll(el, all), _docName: el.attrs['doc:name'] }),
+  }
+}
+
+for (const family of FAMILIES) {
+  GLOBAL_TYPES.push(...(family.globals ?? []).map(declared))
+  for (const [element, fields] of Object.entries(family.globalFields ?? {})) {
+    const type = GLOBAL_TYPES.find((g) => g.element === element)
+    if (!type) throw new Error(`A family has fields for an unknown global type: ${element}`)
+    const { build, read } = type
+    const more = fields.map(familyForm)
+    type.fields = [...type.fields, ...more]
+    type.build = (v) => placed(build(v), more, v)
+    type.read = (el) => ({ ...read(el), ...readAll(el, more) })
+  }
+}
+
+// The XML of an existing global element after its form: only the settings that changed are written into `raw`, so what the
+// form does not hold stays as typed.
+export function editGlobal(type, raw, values) {
+  const el = parseXml(raw)[0]
+  const was = type.read(el)
+  const text = (v) => String(v ?? '').trim()
+  const changed = type.fields.filter((f) => text(values[f.key]) !== text(was[f.key]))
+  const places = changed.map((f) => f.at ?? type.at?.(f.key, el, values))
+  if (places.every(Boolean)) return changed.reduce((out, f, i) => putAt(out, places[i], text(values[f.key]), f), raw)
+  // a change that makes it another element (the kind of connection): written again, with what the form does not hold
+  return withExtra(type.build(values), extraOf(raw, el, parseXml(type.build(was))[0]), 0)
+}
 
 // the global type that configures an element of a flow, such as db:select or email:send
 export function typeForElement(element) {

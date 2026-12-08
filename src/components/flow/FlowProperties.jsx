@@ -343,7 +343,7 @@ export default function Properties({ selectedId, onDeselect }) {
         {what.fields.length === 0 && <p className="ap-help">{routeFields.length ? '' : 'No settings for this element.'}</p>}
         {what.fields.length > 0 && (
           <div className="ap-fields">
-            {what.fields.filter((f) => !f.show || f.show(what.values)).map((f) => (
+            {what.fields.filter((f) => (!f.show || f.show(what.values)) && (!f.studio || what.values[f.key])).map((f) => (
               <Setting
                 key={f.key}
                 field={f}

@@ -145,7 +145,7 @@ export function FormDialog({ type, initial, names, flows = [], submitError = '',
             ) : f.options ? (
               <select className="st-xml-input" value={values[f.key]} onChange={(e) => set(f.key, e.target.value)}>
                 {f.options.map((o) => (
-                  <option key={o}>{o}</option>
+                  <option key={o} value={o}>{o || f.blank}</option>
                 ))}
               </select>
             ) : (
