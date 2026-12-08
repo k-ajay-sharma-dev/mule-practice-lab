@@ -2,6 +2,12 @@
 // files of the Studio project that matter. The right option of a question is never marked.
 export const LAB_KINDS = [
   {
+    key: 'current',
+    label: 'Only this step (short)',
+    about: 'Just the step you are on, the fewest tokens',
+    ask: 'Help me with this one step only. In a few short lines, say what is missing and where to click. Do not discuss other steps.',
+  },
+  {
     key: 'hint',
     label: 'Give me a hint',
     about: 'The next step, without the answer',
@@ -101,9 +107,47 @@ function openScreen() {
   return parts.filter(Boolean).join('\n')
 }
 
+// The short copy keeps only what bears on one step: the lines of the work and errors that share a word with it.
+const words = (text) => new Set(String(text).toLowerCase().match(/[a-z][a-z0-9_.-]{4,}/g) ?? [])
+function bearing(lines, step, most) {
+  const wanted = words(step)
+  wanted.delete('brightmart') // the company is in almost every name, so it says nothing
+  return lines.filter((line) => [...words(line)].some((w) => wanted.has(w))).slice(-most).map((line) => (line.length > 220 ? `${line.slice(0, 220)}...` : line))
+}
+// the part of a file around the element the step is about
+function around(text, element, lines = 30) {
+  const all = String(text).split('\n')
+  const at = element ? all.findIndex((line) => line.includes(`<${element}`)) : -1
+  const from = Math.max(0, at - 8)
+  return all.slice(from, from + lines).join('\n')
+}
+
+// the one step the learner is on: the first without a tick, and nothing about the others
+function shortLab({ lab, current, answers, state }) {
+  const step = lab.steps[current]
+  if (!step) return `Every step of the lab "${lab.title}" is done.`
+  const asked = step.ask
+    ? [step.ask, ...step.options.map((o, i) => `- ${o}${answers[current] === i ? ' (my choice, marked wrong)' : ''}`)].join('\n')
+    : [step.title, step.how, step.code].filter(Boolean).join('\n')
+  const start = lab.start()
+  const work = bearing(workDone(start, state), asked, 8)
+  // only the errors of an app the step names
+  const errors = appErrors(state).filter((line) => asked.includes(line.split(':')[0])).slice(-3).map((line) => line.slice(0, 300))
+  const file = /studio|\.xml/i.test(asked) ? changedFiles(start.studio, state.studio)[0] : null
+  return join('current', [
+    `Lab: ${lab.title}`,
+    `## The step I am on, not ticked yet\n${asked}`,
+    openScreen(),
+    work.length ? `## What I did that belongs to it\n${work.join('\n')}` : '',
+    errors.length ? `## Errors\n${errors.join('\n')}` : '',
+    file ? fenced(file[0], around(file[1])) : '',
+  ])
+}
+
 // the step panel: { lab, done: [bool], answers, state }
 export function labPrompt({ lab, done, answers, state }, kind) {
   const current = done.indexOf(false)
+  if (kind === 'current') return shortLab({ lab, current, answers, state })
   const steps = lab.steps.map((s, i) => `${i + 1}. [${done[i] ? 'done' : i === current ? 'current' : 'to do'}] ${s.title}`).join('\n')
   const step = lab.steps[current]
   if (kind === 'question') {
@@ -124,6 +168,13 @@ export function labPrompt({ lab, done, answers, state }, kind) {
 
 // the Anypoint Task view in Studio: { title, happened, goal, rows, files: [[path, text]] }
 export function taskPrompt({ title, happened, goal, rows, files }, kind) {
+  if (kind === 'current') {
+    const r = rows.find((x) => !x.done)
+    if (!r) return `Every change of the task "${title}" is made.`
+    const file = files.find(([path]) => path === r.path)
+    const change = [r.say ?? `${r.move ? 'Move' : r.put ? (r.find ? 'Change' : 'Add') : 'Remove'} ${r.component}`, `File: ${r.path}`, r.find ? `Old:\n${r.find}` : '', r.put ? `Expected:\n${r.put}` : ''].filter(Boolean).join('\n')
+    return join('current', [`Task: ${title}`, `## The change I am on, not ticked yet\n${change}`, file ? fenced(file[0], around(file[1], r.component)) : ''])
+  }
   if (kind === 'question') return `## Task: ${title}\nWhat happened: ${happened}\nWhat I have to do: ${goal}`
   const changes = rows.map((r, i) => `${i + 1}. [${r.done ? 'done' : 'not done'}] ${r.say ?? `${r.move ? 'Move' : r.put ? (r.find ? 'Change' : 'Add') : 'Remove'} ${r.component}`} in ${r.path}`).join('\n')
   return join(kind, [`## Task: ${title}\nWhat happened: ${happened}\nWhat I have to do: ${goal}`, changes ? `## Changes\n${changes}` : '', ['## My files now', ...files.map(([p, t]) => fenced(p, t))].join('\n\n')])
@@ -131,6 +182,11 @@ export function taskPrompt({ title, happened, goal, rows, files }, kind) {
 
 // the task view of the other labs in Studio: { title, brief, results: [{ label, pass }], files, active }
 export function buildTaskPrompt({ title, brief, results, files, active }, kind) {
+  if (kind === 'current') {
+    const r = results.find((x) => !x.pass)
+    if (!r) return `Every part of the task "${title}" is in place.`
+    return join('current', [`Task: ${title}`, `## The part I am on, not ticked yet\n${r.label}`, files[active] !== undefined ? fenced(active, around(files[active], null, 60)) : ''])
+  }
   if (kind === 'question') return [`## Task: ${title}\n${brief ?? ''}`, ['## What has to be there', ...results.map((r, i) => `${i + 1}. ${r.label}`)].join('\n')].join('\n\n')
   const parts = results.map((r, i) => `${i + 1}. [${r.pass ? 'done' : 'not done'}] ${r.label}`).join('\n')
   // the file on screen first, then the other Mule files and settings of the project
