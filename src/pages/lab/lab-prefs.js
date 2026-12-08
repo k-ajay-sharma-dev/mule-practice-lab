@@ -68,3 +68,33 @@ export function writeMysteryGroups(groups) {
     // storage blocked: the choice lasts for this visit
   }
 }
+
+// the Guided Labs list: the lab opened last, and the sidebar sections folded or unfolded by hand ({ name: open })
+export const readLastLab = () => {
+  try {
+    return localStorage.getItem('pl.lab.last')
+  } catch {
+    return null
+  }
+}
+export const writeLastLab = (id) => {
+  try {
+    localStorage.setItem('pl.lab.last', id)
+  } catch {
+    // storage blocked: nothing to continue next time
+  }
+}
+export const readNavOpen = () => {
+  try {
+    return JSON.parse(localStorage.getItem('pl.lab.nav')) ?? {}
+  } catch {
+    return {}
+  }
+}
+export const writeNavOpen = (open) => {
+  try {
+    localStorage.setItem('pl.lab.nav', JSON.stringify(open))
+  } catch {
+    // storage blocked: lasts for this visit
+  }
+}

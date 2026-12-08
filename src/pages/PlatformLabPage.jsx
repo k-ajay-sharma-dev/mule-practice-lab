@@ -45,7 +45,7 @@ export default function PlatformLabPage() {
   }
 
   return (
-    <div className={`lab-page${view === 'guided' && params.get('lab') ? ' has-lab' : ''}`}>
+    <div className={`lab-page${view === 'guided' && params.get('lab') ? ' has-lab' : ''}${view === 'guided' ? ' on-guided' : ''}`}>
       <p className="eyebrow">// platform lab</p>
       <div className="lab-head">
         <h1>Platform Lab</h1>

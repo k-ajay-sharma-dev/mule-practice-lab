@@ -1775,44 +1775,6 @@ html:has(.lab-page) {
     overflow-y: auto;
   }
 }
-.lab-sections {
-  display: grid;
-  gap: 18px;
-  margin-top: 12px;
-}
-.lab-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 10px;
-}
-.lab-card {
-  display: grid;
-  grid-template-rows: auto 1fr auto;
-  gap: 6px;
-  padding: 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.lab-card:hover {
-  border-color: var(--accent);
-}
-.lab-card > .muted {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-}
-.lab-card-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
 .lab-open {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

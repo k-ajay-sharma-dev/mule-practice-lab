@@ -11,10 +11,11 @@ import { formFor, RuntimeWorkbench } from './RuntimeManagerScreen.jsx'
 import { topologyOf } from '../../lab/engine.js'
 import { markLabSolved, mergeSolvedLabs, readSolvedLabs, writeSolvedLabs } from '../../store/labs.js'
 import { useSyncStatus } from '../../sync/status.js'
-import { drillBonus, readDrills } from '../../store/lab-points.js'
+import { readDrills } from '../../store/lab-points.js'
 import { noteSolve } from '../../store/solves.js'
-import { beginHideHowOverride, endHideHowOverride, readMysteryGroups, writeMysteryGroups } from './lab-prefs.js'
+import { beginHideHowOverride, endHideHowOverride, readLastLab, readMysteryGroups, writeLastLab, writeMysteryGroups } from './lab-prefs.js'
 import { nextOnPath, PATH_IDS } from './start-path.js'
+import GuidedHome from './GuidedHome.jsx'
 import { defaultMysteryGroups, maskLab, pickMystery, recordMystery } from './mystery.js'
 import PostIncident from './Writeup.jsx'
 import { LabNav } from './lab-nav.js'
@@ -47,100 +48,6 @@ const BROWSE = [...INCIDENT_SECTIONS, ...SECTIONS]
 
 // the console groups an on call drill picks from: things that break in production
 const DRILL_GROUPS = ['Failed jobs', 'More production failures', 'API-led failures', 'Versioning without breaking consumers', 'Your own servers', 'Files, SFTP and batch', 'Databases and queues', 'Kafka', 'Security']
-const minutesOf = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`
-
-function DrillPanel({ drills, onStart, onOpen }) {
-  const titles = new Map(PLATFORM_LABS.map((l) => [l.id, l.title]))
-  const best = Object.entries(drills.best)
-    .filter(([id]) => titles.has(id))
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 5)
-  const recent = drills.history.slice(0, 5)
-  return (
-    <section className="lab-drill" aria-label="On call drills">
-      <div className="lab-panel-head">
-        <h2>On call drills</h2>
-        <button type="button" className="btn btn-primary btn-sm" onClick={onStart}>
-          Start an on call drill
-        </button>
-      </div>
-      <p className="muted small">
-        A random production failure opens in the console with the steps hidden. A timer counts up while you work. Hints show the next step and then how to do it, and each one costs points. Each lab gives up to 20 bonus points: your best score divided by 5.
-      </p>
-      {(best.length > 0 || recent.length > 0) && (
-        <div className="lab-drill-lists small">
-          {best.length > 0 && (
-            <div>
-              <b>Best scores</b>
-              <ol>
-                {best.map(([id, score]) => (
-                  <li key={id}>
-                    <button type="button" className="link-btn" onClick={() => onOpen(id)}>
-                      {titles.get(id)}
-                    </button>{' '}
-                    <span className="mono">{score}</span> <span className="muted">(+{drillBonus(score)} points)</span>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          )}
-          {recent.length > 0 && (
-            <div>
-              <b>Recent drills</b>
-              <ol>
-                {recent.map((d) => (
-                  <li key={d.at}>
-                    {d.title} <span className="muted">{d.gaveUp ? 'gave up' : `score ${d.score}, ${minutesOf(d.seconds)}, ${d.hints} hint${d.hints === 1 ? '' : 's'}`}</span>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          )}
-        </div>
-      )}
-    </section>
-  )
-}
-
-function MysteryPanel({ groups, onGroups, onStart }) {
-  const count = PLATFORM_LABS.filter((l) => groups.includes(l.group)).length
-  const toggle = (name, on) => onGroups(on ? GROUPS.filter((g) => g === name || groups.includes(g)) : groups.filter((g) => g !== name))
-  return (
-    <section className="lab-drill lab-mystery" aria-label="Mystery incident">
-      <div className="lab-panel-head">
-        <h2>Mystery incident</h2>
-        <button type="button" className="btn btn-primary btn-sm" disabled={count === 0} onClick={onStart}>
-          Mystery incident
-        </button>
-      </div>
-      <p className="muted small">
-        A random lab from the groups you choose opens with its title, its group and the step titles that give the cause away hidden. You see only the symptoms: the scenario, the mail and the logs. Steps still tick off as you work. The lab shows at the end. Labs you have not solved come first.
-      </p>
-      <details className="lab-mystery-groups small">
-        <summary>
-          Groups: {groups.length} of {GROUPS.length} chosen, {count} labs
-        </summary>
-        <fieldset>
-          <legend className="muted">Pick from these groups</legend>
-          {GROUPS.map((name) => (
-            <label key={name}>
-              <input type="checkbox" checked={groups.includes(name)} onChange={(e) => toggle(name, e.target.checked)} /> {name}
-            </label>
-          ))}
-        </fieldset>
-        <div className="lab-actions">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onGroups(defaultMysteryGroups(GROUPS))}>
-            Production failures only
-          </button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onGroups(GROUPS)}>
-            All groups
-          </button>
-        </div>
-      </details>
-    </section>
-  )
-}
-
 const isConfig = (c) =>
   Array.isArray(c?.apps) && Array.isArray(c?.tiers) && Array.isArray(c?.policies) && [...c.policies, ...(c.automated ?? [])].every((p) => policyByType.has(p?.type))
 const isRuntimeState = (s) => Number.isFinite(s?.clock) && Array.isArray(s?.apps)
@@ -184,7 +91,6 @@ export default function GuidedLabsScreen() {
   const inUrl = params.get('lab')
   const showInUrl = (value) => (value ?? null) !== inUrl && setParams(value ? { lab: value } : {})
   const lab = ALL.find((l) => l.id === labId) ?? INCIDENTS.find((l) => l.id === labId)
-  const solvedCount = ALL.filter((l) => progress.solved[l.id]).length
   // incidents are solved where the failures always were (fl.solved)
   const [failures, setFailures] = useState(() => new Set(readSolvedFailures()))
   const isSolved = (l) => (l.failureId ? failures.has(l.failureId) : Boolean(progress.solved[l.id]))
@@ -302,83 +208,46 @@ export default function GuidedLabsScreen() {
     if (incidentGroup) setGroup(incidentGroup)
   }, [wanted]) // eslint-disable-line react-hooks/exhaustive-deps
   const [find, setFind] = useState('')
-  const [hideSolved, setHideSolved] = useState(false)
+  const [status, setStatus] = useState('all') // all, todo, solved
   const pickGroup = (name) => {
     setGroup(name)
     setFind('')
   }
+
+  // the lab opened last, for Continue on the list; a drill or a mystery is not remembered
+  useEffect(() => {
+    if (labId && drill?.labId !== labId && mystery?.labId !== labId) writeLastLab(labId)
+  }, [labId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function restart() {
     setProgress((p) => ({ ...p, configs: Object.fromEntries(Object.entries(p.configs).filter(([id]) => id !== labId)) }))
   }
 
   if (!lab) {
-    const q = find.trim().toLowerCase()
-    const doneIn = (labs) => labs.filter(isSolved).length
-    const keep = (l) => (!hideSolved || !isSolved(l)) && (!q || `${l.title} ${l.scenario}`.toLowerCase().includes(q))
-    // a search looks through every group; otherwise only the chosen group shows
-    const shown = (q ? BROWSE : BROWSE.filter(([name]) => name === group)).map(([name, labs]) => [name, labs.filter(keep), labs]).filter(([, labs]) => !q || labs.length)
+    const lastId = readLastLab()
+    const last = [...ALL, ...INCIDENTS].find((l) => l.id === lastId)
+    const route = ALL.find((l) => l.id === nextOnPath(progress.solved))
+    const resume = last && !isSolved(last) ? { label: 'Continue where you left off', lab: last } : route ? { label: 'Next on the route', lab: route } : null
     return (
-      <div className="lab-sections">
-        <p className="muted small">
-          {solvedCount} of {ALL.length} solved. The first {GROUPS.length} groups run in the Anypoint console and the CI/CD labs run on a GitHub Actions page, with steps that tick off as you work. Production failures are incidents: {INCIDENTS.filter(isSolved).length} of {INCIDENTS.length} solved.
-        </p>
-        <div className="lab-home-top">
-          <DrillPanel drills={drills} onStart={startDrill} onOpen={openLab} />
-          <MysteryPanel groups={mysteryGroups} onGroups={chooseGroups} onStart={startMystery} />
-        </div>
-        <div className="lab-browse">
-          <nav className="lab-browse-nav" aria-label="Lab groups">
-            {BROWSE.map(([name, labs]) => (
-              <button type="button" key={name} aria-current={!q && name === group ? 'true' : undefined} className={!q && name === group ? 'on' : ''} onClick={() => pickGroup(name)}>
-                <span>{name}</span>
-                <small className={doneIn(labs) === labs.length ? 'done' : ''}>
-                  {doneIn(labs)}/{labs.length}
-                </small>
-              </button>
-            ))}
-          </nav>
-          <div className="lab-browse-main">
-            <div className="lab-browse-bar">
-              <select className="lab-browse-pick" aria-label="Lab group" value={group} onChange={(e) => pickGroup(e.target.value)}>
-                {BROWSE.map(([name, labs]) => (
-                  <option key={name} value={name}>
-                    {name} ({doneIn(labs)}/{labs.length})
-                  </option>
-                ))}
-              </select>
-              <input type="search" className="lab-browse-find" placeholder="Find a lab in every group" aria-label="Find a lab" value={find} onChange={(e) => setFind(e.target.value)} />
-              <label className="small lab-browse-hide">
-                <input type="checkbox" checked={hideSolved} onChange={(e) => setHideSolved(e.target.checked)} /> Hide solved
-              </label>
-            </div>
-            {q && !shown.length && <p className="muted small">No lab matches "{find}".</p>}
-            {shown.map(([name, labs, all]) => (
-              <section key={name} aria-label={name}>
-                <div className="lab-panel-head">
-                  <h2>{name}</h2>
-                  <span className="muted small">
-                    {doneIn(all)} of {all.length} solved
-                  </span>
-                </div>
-                {!labs.length && <p className="muted small">Every lab in this group is solved.</p>}
-                <div className="lab-cards">
-                  {labs.map((l) => (
-                    <button type="button" key={l.id} className="lab-card" onClick={() => openLab(l.id)}>
-                      <b>{l.title}</b>
-                      <span className="muted small">{l.scenario}</span>
-                      <span className="lab-card-foot small">
-                        <span className="muted">{l.failureId ? 'Incident, about 20 min' : l.steps ? `${l.steps.length} steps, about ${l.minutes} min` : l.kind === 'runtime' ? 'Runtime Manager' : 'API Manager'}</span>
-                        {isSolved(l) && <span className="lab-badge lab-approved">solved</span>}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </section>
-            ))}
-          </div>
-        </div>
-      </div>
+      <GuidedHome
+        browse={BROWSE}
+        labs={ALL}
+        incidents={INCIDENTS}
+        isSolved={isSolved}
+        group={group}
+        onGroup={pickGroup}
+        find={find}
+        onFind={setFind}
+        status={status}
+        onStatus={setStatus}
+        resume={resume}
+        onOpen={openLab}
+        drills={drills}
+        onDrill={startDrill}
+        mysteryGroups={mysteryGroups}
+        onMysteryGroups={chooseGroups}
+        onMystery={startMystery}
+      />
     )
   }
 
