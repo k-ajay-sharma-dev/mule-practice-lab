@@ -2,6 +2,7 @@ import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react'
 import { advance, dayText, ENVS, finishDeploys, HOUR, MINUTE, nextJob } from '../../lab/platform.js'
 import { hasSide, sideView } from '../../lab/platform-sides.js'
 import { Btn } from './parts.jsx'
+import PageGuard from './PageGuard.jsx'
 import { LabNav } from '../lab/lab-nav.js'
 import '../lab/lab-toolbar.css'
 import './anypoint.css'
@@ -440,6 +441,7 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
             </div>
           )}
           {Page ? (
+            <PageGuard key={place.product} name={place.product}>
             <Suspense fallback={<main className="pc-main"><p className="pc-empty">Opening {place.product}.</p></main>}>
               {sided && (
                 <div className="pc-side" role="group" aria-label={`Side of ${place.product}`}>
@@ -453,6 +455,7 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
               )}
               <Page key={onPrd ? 'prd' : 'sbx'} state={pageState} update={pageUpdate} place={shown} go={go} openEnv={() => setEnvs(!envs)} ticket={ticket} />
             </Suspense>
+            </PageGuard>
           ) : (
             <Home go={setPlace} title={title} />
           )}
