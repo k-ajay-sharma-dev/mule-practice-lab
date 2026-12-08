@@ -27,6 +27,8 @@ export const xml = (body) => `<?xml version="1.0" encoding="UTF-8"?>\n<mule xmln
 // files: [{ path, before, after, need: [RegExp], not: [RegExp] }], say: what to change, in words
 export const studio = (files, say) => ({
   where: 'Studio',
+  // with a path, "Choose the change" points at the next step and not at a file of the failure page
+  path: files[0].path,
   how: (f) => `Studio, project ${f.app}, ${files.map((x) => x.path).join(' and ')}: ${say} Then Commit and Push, and in Runtime Manager, ${f.app}, Settings, choose the new jar and Apply Changes.`,
   seed: (s, f) => {
     const project = s.studio.find((p) => p.name === f.app)
@@ -91,7 +93,7 @@ const EU = 'orders/subscriptions/eu-warehouse'
 const euRules = (s) => busOf(s)?.topics?.orders?.subscriptions?.['eu-warehouse']?.rules ?? []
 const likeEu = {
   where: PORTAL,
-  how: () => `${PORTAL}: topic orders, subscription eu-warehouse, Filters. Edit the EU filter so that it also takes the regions that only start with EU (region LIKE 'EU%'). No rule may match every message.`,
+  how: () => `${PORTAL}: topic orders, subscription eu-warehouse, Filters. Edit the rule eu-only (the EU filter) so that it also takes the regions that only start with EU (region LIKE 'EU%'). No rule may match every message.`,
   done: (s) => euRules(s).some((r) => /region\s+like\s+'EU%'/i.test(r.sql)) && euRules(s).every((r) => /like\s+'EU%'/i.test(r.sql)),
   solve: (s) => setRule(s, NS(), EU, 'eu-only', "region LIKE 'EU%'"),
 }
