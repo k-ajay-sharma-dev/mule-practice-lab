@@ -43,32 +43,25 @@ function StatusIcon({ ok }) {
   )
 }
 
-function DwButton() {
-  return (
-    <button type="button" className="st-dwbtn" title="Open the DataWeave editor" tabIndex={-1}>
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-        <circle cx="8" cy="8" r="7" fill="#f0832a" />
-        <path d="M4.500 5.500l3 5 1-2M11.500 5.500l-3 5" fill="none" stroke="#fff" strokeWidth="1.400" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </button>
-  )
-}
+// what is offered while an expression is typed: the variables of the file and the usual parts of the message
+const SUGGESTIONS = ['payload', 'attributes.queryParams.', 'attributes.uriParams.', 'attributes.headers.', 'attributes.method', 'vars.', 'correlationId', 'error.description', 'error.errorType', 'uuid()', 'now()']
 
-function Expr({ value }) {
-  const s = String(value ?? '')
-  const m = /^#\[(.*)\]$/s.exec(s.trim())
-  if (!m) return <span className="st-ex-plain">{s}</span>
+function Suggestions({ id }) {
+  const { state, designOf } = useStudio()
+  const design = state.active ? designOf(state.active).design : null
+  const names = [...JSON.stringify(design ?? '').matchAll(/"(?:variableName|target)":"([A-Za-z_]\w*)"/g)].filter((m) => m[1] !== 'payload').map((m) => `vars.${m[1]}`)
   return (
-    <>
-      <span className="st-ex-plain">#[ </span>
-      <span className="st-ex-code">{m[1].trim()}</span>
-      <span className="st-ex-plain"> ]</span>
-    </>
+    <datalist id={id}>
+      {[...new Set([...names, ...SUGGESTIONS])].map((s) => <option key={s} value={s} />)}
+    </datalist>
   )
 }
 
 const isExprText = (v) => /^#\[[\s\S]*\]$/.test(String(v ?? '').trim())
 const unwrap = (v) => String(v ?? '').trim().replace(/^#\[\s*([\s\S]*?)\s*\]$/, '$1')
+
+// the expression between the brackets, with the spaces as typed
+const inner = (v) => (isExprText(v) ? String(v).trim().slice(2, -1) : String(v))
 
 function Field({ field, value, onChange }) {
   const v = value ?? ''
@@ -110,9 +103,22 @@ function Field({ field, value, onChange }) {
     input = <input id={id} type="number" value={v} onChange={(e) => onChange(e.target.value === '' ? '' : Number(e.target.value))} aria-invalid={bad || undefined} />
   else
     input = (
-      <span className="st-tbox">
-        {fx && <span className="st-tbox-view" aria-hidden="true"><Expr value={v} /></span>}
-        <input id={id} type="text" className={fx ? 'st-ex-in' : ''} value={v} onChange={(e) => onChange(e.target.value)} aria-invalid={bad || undefined} />
+      // as in Studio, #[ and ] stay where they are and only the expression between them is typed
+      <span className={fx ? 'st-tbox st-fx' : 'st-tbox'}>
+        {fx && <span className="st-fx-mark" aria-hidden="true">#[</span>}
+        <input
+          id={id}
+          type="text"
+          value={fx ? inner(v) : v}
+          list={fx ? `${id}-list` : undefined}
+          placeholder={fx ? 'for example payload.id' : undefined}
+          spellCheck={fx ? false : undefined}
+          autoComplete="off"
+          onChange={(e) => onChange(fx && !isExprText(e.target.value) ? `#[${e.target.value}]` : e.target.value)}
+          aria-invalid={bad || undefined}
+        />
+        {fx && <span className="st-fx-mark" aria-hidden="true">]</span>}
+        {fx && <Suggestions id={`${id}-list`} />}
       </span>
     )
   return (
@@ -128,7 +134,6 @@ function Field({ field, value, onChange }) {
           </button>
         )}
         {input}
-        {canFx && fx && <DwButton />}
       </div>
       {bad && <div className="st-pp-err">{field.label} is required.</div>}
       {field.help && <div className="st-pp-help">{field.help}</div>}

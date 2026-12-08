@@ -42,14 +42,12 @@
 .st-pp-ctl input:focus, .st-pp-ctl textarea:focus, .st-pp-notes:focus, .st-pp-name input:focus, .st-io-filter:focus { outline: 1px solid #2f7fd1; }
 .st-tbox { position: relative; flex: 1; min-width: 0; display: flex; }
 .st-tbox input { flex: 1; min-width: 0; background: var(--st-panel); border: 1px solid var(--st-border); padding: 2px 4px; }
-.st-tbox input.st-ex-in { background: transparent; color: transparent; caret-color: var(--st-text); position: relative; z-index: 1; }
-.st-tbox:has(.st-ex-in) { background: var(--st-panel); }
-.st-tbox-view { position: absolute; inset: 0; padding: 3px 5px; white-space: pre; overflow: hidden; pointer-events: none; font: inherit; }
-.st-ex-plain { color: var(--st-text); }
-.st-ex-code { color: #b07a10; }
+.st-tbox.st-fx { align-items: center; background: var(--st-panel); border: 1px solid var(--st-border); }
+.st-tbox.st-fx:focus-within { outline: 1px solid #2f7fd1; }
+.st-pp-ctl .st-tbox.st-fx input { border: 0; outline: none; background: transparent; font-family: Consolas, monospace; }
+.st-fx-mark { flex: none; padding: 0 5px; color: var(--st-muted); font-family: Consolas, monospace; user-select: none; }
 .st-fxbtn { border: 1px solid var(--st-border); background: var(--st-bar); font-style: italic; font-family: serif; padding: 0 6px; height: 20px; border-radius: 2px; cursor: pointer; color: var(--st-text); }
 .st-fxbtn[data-on='true'] { border-color: #2f7fd1; }
-.st-dwbtn { border: 0; background: transparent; padding: 0; display: inline-flex; cursor: pointer; }
 .st-pp-sel { position: relative; display: flex; flex: 1; min-width: 0; }
 .st-pp-sel select { flex: 1; min-width: 0; appearance: none; -webkit-appearance: none; background: var(--st-panel); color: var(--st-text); border: 1px solid var(--st-border); padding: 2px 24px 2px 4px; }
 .st-chev { position: absolute; right: 0; top: 0; bottom: 0; width: 20px; background: #2f7fd1; display: flex; align-items: center; justify-content: center; pointer-events: none; }
@@ -174,4 +172,4 @@
 .st-tm-top b { font-weight: 600; }
 .st-tm-divider { cursor: col-resize; touch-action: none; background: var(--st-border); min-height: 0; }
 .st-tm-divider:hover, .st-tm-divider:active, .st-tm-divider:focus-visible { background: var(--st-accent); }
-.st-tm .st-tm-area::selection, .st-tbox input.st-ex-in::selection { background: color-mix(in srgb, var(--st-accent) 35%, transparent); color: transparent; }
+.st-tm .st-tm-area::selection { background: color-mix(in srgb, var(--st-accent) 35%, transparent); color: transparent; }
