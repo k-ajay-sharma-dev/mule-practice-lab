@@ -33,6 +33,41 @@ function changedFiles(before, after) {
   return (after ?? []).flatMap((p) => Object.entries(p.files ?? {}).map(([path, text]) => [`${p.name}/${path}`, text])).filter(([path, text]) => start.get(path) !== text)
 }
 
+// what was done in the consoles: the lab's state now against its state at the start
+const NOISE = new Set(['clock', 'logs', 'mail', 'events', 'traffic', 'seen', 'studio', 'studioTasks', 'jira', 'history', 'metrics', 'audit', 'nextId', 'lastApi', 'lastCalls', 'gateways'])
+const SECRET = /secret|password|passphrase|token|accesskey|apikey/i
+const show = (v) => {
+  const text = JSON.stringify(v, (k, x) => (k === 'secrets' && x && typeof x === 'object' ? Object.keys(x) : SECRET.test(k) && typeof x === 'string' && x ? '(set)' : NOISE.has(k) ? undefined : x)) ?? 'nothing'
+  return text.length > 400 ? `${text.slice(0, 400)}...` : text
+}
+const nameOf = (x, i) => x?.name ?? x?.id ?? x?.key ?? i
+
+export function workDone(before, after, path = '', out = []) {
+  if (out.length >= 120 || JSON.stringify(before) === JSON.stringify(after)) return out
+  const objects = (v) => v !== null && typeof v === 'object'
+  if (objects(before) && objects(after) && Array.isArray(before) === Array.isArray(after)) {
+    // list entries are matched by name, so a new one at the front does not make every other one look changed
+    const entries = (v) => (Array.isArray(v) ? new Map(v.map((x, i) => [nameOf(x, i), x])) : new Map(Object.entries(v)))
+    const a = entries(before)
+    const b = entries(after)
+    for (const key of new Set([...a.keys(), ...b.keys()])) {
+      if (NOISE.has(key)) continue
+      const at = path ? `${path} > ${key}` : String(key)
+      if (!a.has(key)) out.push(`added ${at}: ${SECRET.test(key) ? '(set)' : show(b.get(key))}`)
+      else if (!b.has(key)) out.push(`removed ${at}`)
+      else workDone(a.get(key), b.get(key), at, out)
+    }
+  } else {
+    const secret = SECRET.test(path.split(' > ').at(-1))
+    out.push(`changed ${path}: ${secret ? '(set)' : `${show(before)} -> ${show(after)}`}`)
+  }
+  return out.slice(0, 120)
+}
+
+// the latest warnings and errors of the deployed apps: usually where the trouble shows
+const appErrors = (state) =>
+  (state.apps ?? []).flatMap((a) => (a.logs ?? []).filter((l) => l.level === 'ERROR' || l.level === 'WARN').slice(-4).map((l) => `${a.name}: ${show(l)}`)).slice(-16)
+
 // the step panel: { lab, done: [bool], answers, state }
 export function labPrompt({ lab, done, answers, state }, kind) {
   const current = done.indexOf(false)
@@ -41,8 +76,13 @@ export function labPrompt({ lab, done, answers, state }, kind) {
   let now = ''
   if (step?.ask) now = [`## The current question\n${step.ask}`, ...step.options.map((o, i) => `- ${o}${answers[current] === i ? ' (my choice)' : ''}`)].join('\n')
   else if (step) now = [`## The current step\n${step.title}\n${step.how ?? ''}`, step.code ? `\`\`\`\n${step.code}\n\`\`\`` : ''].filter(Boolean).join('\n')
-  const files = changedFiles(lab.start().studio, state.studio).slice(0, 4)
-  return join(kind, [`## Lab: ${lab.title}\n${lab.scenario}`, `## Steps\n${steps}`, now, files.length ? ['## Files I changed', ...files.map(([p, t]) => fenced(p, t))].join('\n\n') : ''])
+  const start = lab.start()
+  const files = changedFiles(start.studio, state.studio).slice(0, 4)
+  const work = workDone(start, state)
+  const errors = appErrors(state)
+  const consoles = `## What I did in the consoles (compared with the start of the lab)\n${work.length ? work.map((w) => `- ${w}`).join('\n') : 'Nothing is saved yet.'}`
+  const logs = errors.length ? `## Latest warnings and errors of the apps\n${errors.join('\n')}` : ''
+  return join(kind, [`## Lab: ${lab.title}\n${lab.scenario}`, `## Steps\n${steps}`, now, consoles, logs, files.length ? ['## Files I changed', ...files.map(([p, t]) => fenced(p, t))].join('\n\n') : ''])
 }
 
 // the Anypoint Task view in Studio: { title, happened, goal, rows, files: [[path, text]] }
