@@ -18,7 +18,7 @@ const committed = (s) => serverOf(s, ORA).sessions.every((x) => x.kind !== 'cons
 const DELETE = `DELETE FROM ${TABLE} WHERE EVENT_ID IN (${BAD.map((x) => `'${x}'`).join(', ')}); COMMIT;`
 const replay = {
   where: 'Databases and MQ',
-  how: () => `MQ: browse ${DLQ} and note the event ids. Databases, ${ORA}: delete exactly those rows from ${TABLE} and COMMIT. Then MQ: move the messages of ${DLQ} back to ${EVENTS}.`,
+  how: () => `MQ: browse ${DLQ} (Message Browser, Get Messages) and note the event ids; the lab keeps ${BAD.length} of the dead letters. Databases, ${ORA}: delete exactly those rows from ${TABLE} and COMMIT. Then MQ: move the messages of ${DLQ} back to ${EVENTS}.`,
   seed: (s) => {
     seedSql(s, ORA, `CREATE TABLE ${TABLE} (EVENT_ID VARCHAR2(20) PRIMARY KEY, AMOUNT NUMBER(10,2), STATUS VARCHAR2(12)); INSERT INTO ${TABLE} (EVENT_ID, AMOUNT, STATUS) VALUES ${['PE-8800', ...BAD].map((id, i) => `('${id}', ${20 + i}, 'RECEIVED')`).join(', ')}; COMMIT;`)
     seedQueues(s, [queue(EVENTS, { dlq: DLQ }), queue(DLQ, { messages: BAD.map((id) => msg(`m-${id}`, { event_id: id })) })])
