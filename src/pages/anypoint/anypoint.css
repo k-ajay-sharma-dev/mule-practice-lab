@@ -1278,6 +1278,43 @@ button.pc-method {
 .pc-todo li.on {
   border-color: var(--pc-blue);
 }
+.pc-todo li {
+  position: relative;
+}
+.pc-reset-wrap {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+}
+.pc-reset {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--pc-line);
+  border-radius: 4px;
+  background: none;
+  color: var(--pc-ink);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.pc-reset:hover,
+.pc-reset:focus-visible {
+  border-color: var(--pc-blue);
+  color: var(--pc-blue);
+}
+.pc-todo li:has(.pc-reset-wrap) > button {
+  padding-right: 40px;
+}
+.pc-reset-ask {
+  border-top: 1px solid var(--pc-line);
+  padding-top: 8px;
+}
+.pc-reset-actions {
+  display: flex;
+  gap: 8px;
+}
 .pc-todo li > button {
   display: flex;
   align-items: center;

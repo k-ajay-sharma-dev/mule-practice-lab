@@ -10,7 +10,7 @@ import ReadAloud, { readAuto, saveAuto, useAutoRead, useSpeech } from '../lab/Re
 import { setHideHow, useHideHow } from '../lab/lab-prefs.js'
 import { labPointsFor, recordDrill } from '../../store/lab-points.js'
 import { noteSolve } from '../../store/solves.js'
-import { isState, keepRun, read, runKey, useSaved } from './console-save.js'
+import { isState, keepRun, read, readMarks, runKey, useSaved, writeMarks } from './console-save.js'
 import { LAB_CHECKPOINT_KEY, onRemoteChange, writeLocal } from '../../store/local.js'
 import { review, withTicket } from '../../lab/jira.js'
 
@@ -99,6 +99,32 @@ export function PlatformLab({ lab: base, solved, onSolved, drill, onNewDrill, on
       setRound((n) => n + 1)
     })
   }, [drill, lab])
+  // The state of the lab as each step began, so one step can be started again. A step gets its mark when it becomes the
+  // first open step, and the marks of the steps after a step that is started again are dropped with it.
+  const marks = useRef({ id: null, map: {} })
+  const [, setMarked] = useState(0)
+  const current = done.indexOf(false)
+  useEffect(() => {
+    if (drill || current < 0) return
+    const m = marks.current
+    if (m.id !== lab.id) {
+      m.id = lab.id
+      m.map = readMarks(lab.id)
+    }
+    if (m.map[current]) return
+    m.map[current] = checkpoint.current.run.state
+    writeMarks(lab.id, m.map)
+    setMarked((n) => n + 1)
+  }, [drill, lab.id, current])
+  const canReset = (i) => !drill && marks.current.id === lab.id && Boolean(marks.current.map[i])
+  function resetStep(i) {
+    const m = marks.current.map[i]
+    if (!m) return
+    for (const k of Object.keys(marks.current.map)) if (Number(k) > i) delete marks.current.map[k]
+    writeMarks(lab.id, marks.current.map)
+    setRun((r) => ({ ...r, state: m, answers: Object.fromEntries(Object.entries(r.answers).filter(([k]) => Number(k) < i)) }))
+    setRound((n) => n + 1)
+  }
   const workDone = Boolean(state.jira?.started) && lab.steps.every((step, i) => step.ticket || done[i])
   const ticket = { issue: lab.jira, steps: lab.steps, done }
   useEffect(() => {
@@ -122,6 +148,8 @@ export function PlatformLab({ lab: base, solved, onSolved, drill, onNewDrill, on
     setOncall((d) => ({ ...d, gaveUp: true, view: 'steps' }))
   }
   function restart() {
+    marks.current = { id: lab.id, map: {} }
+    writeMarks(lab.id, {})
     setRun({ id: lab.id, state: lab.start(), answers: {}, ticketed: true })
     setRound(round + 1)
   }
@@ -136,7 +164,7 @@ export function PlatformLab({ lab: base, solved, onSolved, drill, onNewDrill, on
   else if (oncall && oncall.view === 'drill' && oncall.result)
     guide = <DrillResult lab={lab} result={oncall.result} onExplain={onExplain} onSteps={() => setOncall((d) => ({ ...d, view: 'steps' }))} onNewDrill={onNewDrill} />
   else
-    guide = <Guide lab={lab} state={state} answers={answers} finished={finished} gaveUp={Boolean(oncall?.gaveUp)} onAnswer={answer} onRestart={restart} onExplain={onExplain} />
+    guide = <Guide lab={lab} state={state} answers={answers} finished={finished} gaveUp={Boolean(oncall?.gaveUp)} onAnswer={answer} onRestart={restart} onExplain={onExplain} canReset={canReset} onResetStep={resetStep} />
   return (
     <>
       <AnypointConsole key={round} state={state} onChange={update} title={drilling ? `On call: ${lab.title}` : lab.title} guide={guide} onBack={onBack} ticket={ticket} start="Jira" />
@@ -320,10 +348,11 @@ function DrillResult({ lab, result, onExplain, onSteps, onNewDrill }) {
   )
 }
 
-function Guide({ lab, state, answers, finished, gaveUp, onAnswer, onRestart, onExplain }) {
+function Guide({ lab, state, answers, finished, gaveUp, onAnswer, onRestart, onExplain, canReset, onResetStep }) {
   const done = lab.steps.map((step, i) => stepDone(step, i, state, answers))
   const current = done.indexOf(false)
   const [open, setOpen] = useState(null)
+  const [asking, setAsking] = useState(-1) // the step whose reset waits for a yes
   const [howShown, setHowShown] = useState({})
   const hideHow = useHideHow()
   const shown = open ?? current
@@ -391,6 +420,29 @@ function Guide({ lab, state, answers, finished, gaveUp, onAnswer, onRestart, onE
               <i>{done[i] ? '✓' : i + 1}</i>
               {step.title}
             </button>
+            {shown === i && canReset?.(i) && (
+              <span className="pc-reset-wrap">
+                <button type="button" className="pc-reset" title="Start this step again" aria-label={`Start step ${i + 1} again`} onClick={() => setAsking(asking === i ? -1 : i)}>
+                  ↻
+                </button>
+              </span>
+            )}
+            {shown === i && asking === i && (
+              <div className="pc-step pc-reset-ask" role="alertdialog" aria-label="Start this step again">
+                <p>
+                  <b>Start this step again?</b> Everything you did for it is removed and the lab goes back to where it was when this step began.
+                  {done.slice(i + 1).some(Boolean) ? ` The ${done.slice(i + 1).filter(Boolean).length} later step(s) you already did are taken back too.` : ''}
+                </p>
+                <div className="pc-reset-actions">
+                  <Btn kind="primary" onClick={() => (setAsking(-1), onResetStep(i))}>
+                    Remove my work
+                  </Btn>
+                  <Btn kind="outline" onClick={() => setAsking(-1)}>
+                    Keep it
+                  </Btn>
+                </div>
+              </div>
+            )}
             {shown === i &&
               (!step.ask && hideHow && !done[i] && !howShown[i] ? (
                 <div className="pc-step">

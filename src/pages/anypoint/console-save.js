@@ -33,8 +33,35 @@ const KEPT = 6
 export const runKey = (id) => RUN + id
 export function keepRun(id) {
   const ids = [id, ...(read(RUNS) ?? []).filter((x) => x !== id)]
-  for (const old of ids.slice(KEPT)) localStorage.removeItem(runKey(old))
+  for (const old of ids.slice(KEPT)) {
+    localStorage.removeItem(runKey(old))
+    localStorage.removeItem(marksKey(old))
+  }
   write(RUNS, ids.slice(0, KEPT))
+}
+
+// The state of a lab as each step began, for the button that starts one step again: { [step index]: state }. It is kept
+// on this device only, next to the run, and the earliest ones go first when it gets large.
+const MARKS = 'pl.lab.marks.'
+const MARKS_MAX = 700000
+export const marksKey = (id) => MARKS + id
+export const readMarks = (id) => {
+  const marks = read(marksKey(id))
+  return marks && typeof marks === 'object' && !Array.isArray(marks) ? marks : {}
+}
+export function writeMarks(id, marks) {
+  const keep = { ...marks }
+  let text = JSON.stringify(keep)
+  for (const i of Object.keys(keep).map(Number).sort((a, b) => a - b)) {
+    if (text.length <= MARKS_MAX) break
+    delete keep[i]
+    text = JSON.stringify(keep)
+  }
+  try {
+    localStorage.setItem(marksKey(id), text)
+  } catch {
+    // storage full: the button then has no starting point for the steps after this one
+  }
 }
 
 // a save after each click would write a large text many times, so it waits until the clicks pause
