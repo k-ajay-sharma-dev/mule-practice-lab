@@ -1,7 +1,7 @@
 // The sample application of the setup-key-vault lab. Imports only platform-log.js, so the engine can load it without a cycle.
 import { info, line, muleError, needs } from '../platform-log.js'
 
-export const NAME = 'order-history-sync'
+export const NAME = 'order-history-sys-api'
 export const FLOW = 'history-sync-flow'
 export const DB_USER = 'svc_order_history'
 // Practice values of the lab, not real passwords

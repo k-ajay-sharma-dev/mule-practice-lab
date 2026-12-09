@@ -1,7 +1,7 @@
 // The sample application of the setup-azure-files lab. Imports only platform-log.js, so the engine can load it without a cycle.
 import { info, line, muleError, needs, warn } from '../platform-log.js'
 
-export const NAME = 'scanner-share-sync'
+export const NAME = 'scanner-files-sys-api'
 export const PICKS = 'picks-flow'
 export const SCANS = 'scans-flow'
 export const SCAN_HEADER = 'bin,sku,counted'

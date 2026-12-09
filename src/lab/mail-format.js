@@ -155,7 +155,7 @@ export function formatMail(body) {
 }
 
 // The values a reader types somewhere: mail addresses, URLs, host and file names, a domain ending such as .uat, keys
-// with an underscore, and hyphenated names such as an app (sf-loyalty-sync) or a password (Rfc-Brightmart-2611).
+// with an underscore, and hyphenated names such as an app (loyalty-crm-sys-api) or a password (Rfc-Brightmart-2611).
 // Hyphenated English words (end-to-end, read-only) stay text. They show as code.
 const PLAIN = new Set(['built-in', 'read-only', 'write-only', 'sign-up', 'sign-in', 'log-in', 'follow-up', 'set-up', 'long-running', 'real-time', 'one-way', 'two-way', 're-run', 're-send', 'e-mail', 'day-to-day', 'end-to-end', 'point-to-point', 'up-to-date', 'step-by-step', 'well-known', 'so-called', 'on-call', 'on-premises', 'non-production', 'self-managed', 'self-hosted', 'client-side', 'server-side', 'third-party', 'high-priority', 'low-priority', 'api-led', 'back-end', 'front-end', 'go-live', 'cut-over', 'half-day', 'full-time', 'part-time', 'year-end', 'month-end', 'day-one', 'non-zero', 'at-least-once', 'exactly-once', 'at-most-once', 'first-in', 'pre-production', 'opt-in', 'opt-out', 'check-in', 'check-out', 'click-and-collect', 'hand-off', 'roll-back', 'drop-down', 'make-up', 'look-up', 'pick-up', 'pick-ups', 'clean-up', 'x12', 'b2b'])
 const TOKEN = /(https?:\/\/[^\s,;()]*[^\s,;().:]|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<=\s|\()\.[a-z]{2,4}\b(?=[\s,).;]|$)|\b[\w-]+(?:\.[\w-]+)+\b|\b\w*_\w+\b|\b[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+\b)/g

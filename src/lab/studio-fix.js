@@ -6,7 +6,7 @@
 // One entry for each lab, in a file of src/lab/studio-fix/ (one file for each group of labs):
 //   'p-lab-id': {
 //     after:  the title of the step of the lab after which the Studio step goes,
-//     app:    the name of the Studio project (the Mule application of the lab, for example 'order-history-sync'),
+//     app:    the name of the Studio project (the Mule application of the lab, for example 'order-history-sys-api'),
 //     title:  the title of the new step (default: 'Find the cause in Studio and fix the flow'),
 //     how:    what the learner does in this step, in the style of the lab (no code of the fix),
 //     brief:  the text of the Task tab: the symptom and what the flow must do after the fix, but not the fix itself,

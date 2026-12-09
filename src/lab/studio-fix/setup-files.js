@@ -7,8 +7,8 @@ const how = (app, extra) => `Open Anypoint Studio from the console menu under La
 export const FIX = {
   'p-setup-sftp': {
     after: 'Read the request',
-    app: 'brightline-stock-intake',
-    how: how('brightline-stock-intake', 'Build the flow on the canvas or in Configuration XML, with the connector configuration it needs.'),
+    app: 'stock-files-sys-api',
+    how: how('stock-files-sys-api', 'Build the flow on the canvas or in Configuration XML, with the connector configuration it needs.'),
     brief: 'Brightline Supply uploads a stock file to the SFTP server whenever its stock changes. The first line of each file is the header `sku,warehouse,available`.\n\nBuild the flow that picks the files up from the `in` folder, but only whole files: the link of Brightline is slow, so the listener checks the size twice before it reads. Each line becomes a stock row with a whole number for available. A picked up file is moved to `archive`.\n\nA file that does not parse, for example a line with `many` in the available column, must not stop the flow and must not be lost: move it to `error`, so Brightline can see it, and log the file name and the reason.\n\nHost, user, folders and the key come from properties, and the key is a secure property.',
     xml: `<sftp:config name="Brightline_SFTP">
   <sftp:connection host="\${sftp.host}" port="\${sftp.port}" username="\${sftp.user}"
@@ -46,8 +46,8 @@ payload map (line) -> {
 
   'p-setup-ftp': {
     after: 'Read the request',
-    app: 'pos-export-intake',
-    how: how('pos-export-intake', 'Build the flow on the canvas or in Configuration XML. Think about what an FTP connection needs to work from the cloud, and which transfer mode a zip file needs.'),
+    app: 'pos-export-sys-api',
+    how: how('pos-export-sys-api', 'Build the flow on the canvas or in Configuration XML. Think about what an FTP connection needs to work from the cloud, and which transfer mode a zip file needs.'),
     brief: 'The tills of 40 stores send their sales to the old POS server over plain FTP. It writes one zip per store and night into the `outbox` folder.\n\nBuild the flow that polls the outbox every 5 minutes, reads each zip, extracts the receipts and logs how many it found. A zip that was handled goes to `done`. Connect in a way that works from CloudHub through a firewall, and transfer the files byte for byte.\n\nA zip that does not open (`COMPRESSION:INVALID_ARCHIVE`) must not stop the flow: log a warning with the file name and move the zip to `error`.\n\nHost, user and folders come from properties, and the password is a secure property.',
     xml: `<ftp:config name="POS_FTP">
   <ftp:connection host="\${ftp.host}" port="\${ftp.port}" username="\${ftp.user}"
@@ -84,8 +84,8 @@ output application/json
 
   'p-setup-azure-blob': {
     after: 'Read the request',
-    app: 'customer-blob-export',
-    how: how('customer-blob-export', 'Build the flow on the canvas or in Configuration XML. The SAS never sits in the project: decide where the flow gets it.'),
+    app: 'customer-export-sys-api',
+    how: how('customer-export-sys-api', 'Build the flow on the canvas or in Configuration XML. The SAS never sits in the project: decide where the flow gets it.'),
     brief: 'The CRM team wants the customers that changed each day in Azure Blob Storage, so the data team can load them. The flow runs every night at 02:00 UTC.\n\nBuild the flow: select the changed customers from the CRM database, split them into good rows and rejected rows (a row whose email is not valid is rejected), and upload one CSV blob with the good rows to the container under `daily/`, named with the date. The rejected rows, with the reason, go to a rejects blob under `daily/rejects/`, so they are not lost.\n\nThe app only creates blobs, it never reads or deletes them. The SAS comes from the Key Vault on each run, never from a property of the project. Failures are logged and counted as errors.',
     xml: `<abs:config name="Customer_Blob_Config">
   <abs:sas-connection accountName="\${blob.account}" sasToken="#[vars.sas]" />
@@ -131,8 +131,8 @@ var valid = (r) -> r.email matches /[^@\\s]+@[^@\\s]+\\.[a-z]{2,}/
 
   'p-setup-azure-files': {
     after: 'Read the request',
-    app: 'scanner-share-sync',
-    how: how('scanner-share-sync', 'Build the flow on the canvas or in Configuration XML. A CloudHub app has no mounted drive, so decide how the flow reaches the share.'),
+    app: 'scanner-files-sys-api',
+    how: how('scanner-files-sys-api', 'Build the flow on the canvas or in Configuration XML. A CloudHub app has no mounted drive, so decide how the flow reaches the share.'),
     brief: 'The new handheld scanners in DUB-1 work on files on an Azure file share. Two flows serve them.\n\nThe first writes a pick list into `picks` on a schedule. The second looks for new scan files in `scans` every minute, reads each one and books the bin counts (`bin,sku,counted`, counted is a whole number). It remembers the files it has handled, because the SAS has no Delete.\n\nA scan file that does not parse must not stop the flow: log a warning with the line, keep a copy in `errors` and do not book it.\n\nThe account, the share, the directories and the SAS come from properties, and the SAS is a secure property.',
     xml: `<http:request-config name="Files_REST">
   <http:request-connection protocol="HTTPS" host="\${share.account}.file.core.windows.net" />
@@ -184,9 +184,9 @@ payload map (l) -> { bin: l.bin, sku: l.sku, counted: l.counted as Number }]]></
 
   'p-setup-key-vault': {
     after: 'Read the request',
-    app: 'order-history-sync',
-    how: how('order-history-sync', 'Build the flow on the canvas or in Configuration XML. The database password must never sit in the project or in a property.'),
-    brief: 'order-history-sync copies orders into the database `OrderHistory` as the login `svc_order_history`. Security wants the password of that login in the Azure Key Vault, never in the app.\n\nBuild the flow: on each run (every 5 minutes) it reads the secret by name from the vault with the app registration (client id and a secure client secret), without a version, so a rotation reaches the app without a redeploy. It then opens the database connection with that password and copies the new orders.\n\nIf the vault answers 403 because the current version is disabled, the app must fail loudly: log the status and let the error propagate so the error count rises. It must not fall back to an old value.\n\nHosts and names come from properties.',
+    app: 'order-history-sys-api',
+    how: how('order-history-sys-api', 'Build the flow on the canvas or in Configuration XML. The database password must never sit in the project or in a property.'),
+    brief: 'order-history-sys-api copies orders into the database `OrderHistory` as the login `svc_order_history`. Security wants the password of that login in the Azure Key Vault, never in the app.\n\nBuild the flow: on each run (every 5 minutes) it reads the secret by name from the vault with the app registration (client id and a secure client secret), without a version, so a rotation reaches the app without a redeploy. It then opens the database connection with that password and copies the new orders.\n\nIf the vault answers 403 because the current version is disabled, the app must fail loudly: log the status and let the error propagate so the error count rises. It must not fall back to an old value.\n\nHosts and names come from properties.',
     xml: `<http:request-config name="Vault_Config">
   <http:request-connection protocol="HTTPS" host="\${kv.name}.vault.azure.net" />
 </http:request-config>
@@ -222,8 +222,8 @@ payload map (l) -> { bin: l.bin, sku: l.sku, counted: l.counted as Number }]]></
 
   'p-setup-mail': {
     after: 'Read the request',
-    app: 'brightmart-order-mailer',
-    how: how('brightmart-order-mailer', 'Build the flow on the canvas or in Configuration XML, with the SMTP and IMAP connector configurations it needs.'),
+    app: 'order-mail-sys-api',
+    how: how('order-mail-sys-api', 'Build the flow on the canvas or in Configuration XML, with the SMTP and IMAP connector configurations it needs.'),
     brief: 'The service desk wants two things from one app.\n\nFirst, each web order gets a confirmation mail: an HTTP endpoint `POST /orders/{orderId}/confirmation` takes the customer email and name, sends the mail from the web shop mailbox over SMTP submission with STARTTLS, and answers 202.\n\nSecond, customers write to the same mailbox about returns. Every minute the app reads the unread mail over IMAPS. A mail with an `Order:` line becomes a return request and is moved to the folder `Processed`. A mail the app cannot read as a return goes to the folder `Error`, where the service desk answers it. Nothing is deleted.\n\nHosts, ports and users come from properties, and both passwords are secure properties.',
     xml: `<email:smtp-config name="Mailer_SMTP">
   <email:smtp-connection host="\${smtp.host}" port="\${smtp.port}" user="\${smtp.user}" password="\${secure::smtp.password}">
@@ -328,8 +328,8 @@ output application/java
 
   'p-setup-oracle': {
     after: 'Read the request',
-    app: 'brightmart-carrier-events-sapi',
-    how: how('brightmart-carrier-events-sapi', 'Build the flow on the canvas or in Configuration XML. Think about how an Oracle connection names the pluggable database.'),
+    app: 'carrier-events-sys-api',
+    how: how('carrier-events-sys-api', 'Build the flow on the canvas or in Configuration XML. Think about how an Oracle connection names the pluggable database.'),
     brief: 'The carriers send tracking events to `POST /tracking-events`, for example `{"shipmentId":500103,"status":"PICKED_UP","location":"Rotterdam"}`. About 300 events a minute arrive at peak.\n\nBuild the flow: in one transaction insert the event into `BRIGHTMART.SHIPMENT_EVENTS` and update the STATUS of the shipment in `BRIGHTMART.SHIPMENTS`, then answer 201. The app reads and writes only these two tables.\n\nAn event for a shipment that does not exist fails on the foreign key (ORA-02291). The transaction must roll back, nothing half written. The app logs the body for the carrier desk and answers 422.\n\nThe connection goes to the service name of the pluggable database, not to a SID. The URL, the user and a pool size come from properties, and the password is a secure property.',
     xml: `<db:config name="Tracking_DB_Config">
   <db:generic-connection url="\${db.url}" driverClassName="oracle.jdbc.OracleDriver" user="\${db.user}" password="\${secure::db.password}">

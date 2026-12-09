@@ -34,7 +34,7 @@ const lab = {
   title: 'Set up a new EDI partner from nothing',
   minutes: 30,
   scenario:
-    'Bayside Foods starts to send Brightmart its purchase orders as X12 850 over AS2 next week. Partner Manager knows nothing about them yet. Their onboarding sheet is in the Inbox, and their two certificates wait in Partner Manager. The order API brightmart-b2b-order-api runs and takes orders from any flow that delivers to it. Set up the partner and an inbound flow, take their test 850, and prove it ends as an order.',
+    'Bayside Foods starts to send Brightmart its purchase orders as X12 850 over AS2 next week. Partner Manager knows nothing about them yet. Their onboarding sheet is in the Inbox, and their two certificates wait in Partner Manager. The order API b2b-orders-sys-api runs and takes orders from any flow that delivers to it. Set up the partner and an inbound flow, take their test 850, and prove it ends as an order.',
   start() {
     const now = at(1, 9)
     const s = newPlatform({
@@ -103,7 +103,7 @@ const lab = {
     ),
     {
       title: 'Take the test 850 to an order',
-      how: 'Partners, Bayside Foods, press Request test 850. Move the clock 5 minutes. In Activity, Transmissions the 850 BF-10001 is Acknowledged with a 997 A, and the logs of brightmart-b2b-order-api show the order. If it failed, read its history, fix the setup and request the test again.',
+      how: 'Partners, Bayside Foods, press Request test 850. Move the clock 5 minutes. In Activity, Transmissions the 850 BF-10001 is Acknowledged with a 997 A, and the logs of b2b-orders-sys-api show the order. If it failed, read its history, fix the setup and request the test again.',
       done: (s) => {
         const tx = txOf(s.b2b).find((t) => t.dir === 'in' && t.partner === ID && t.type === '850' && t.status === 'Acknowledged' && t.ack?.code === 'A' && mdnOk(t.as2?.mdn))
         return Boolean(tx && app(s, NAME)?.store?.orders?.[tx.ref])

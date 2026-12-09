@@ -3,7 +3,7 @@
 import { info, line, muleError, needs } from '../platform-log.js'
 import { cfgOf, fileStamp, tsText } from '../platform-snowflake.js'
 
-export const STOCK_APP = 'wms-stock-dw-loader'
+export const STOCK_APP = 'stock-dw-sys-api'
 export const STOCK_JAR = `${STOCK_APP}-1.0.0-mule-application.jar`
 export const STOCK_FLOW = 'stock-snapshot-flow'
 export const HEADER = 'SKU,WAREHOUSE_CODE,QTY,SNAPSHOT_AT'

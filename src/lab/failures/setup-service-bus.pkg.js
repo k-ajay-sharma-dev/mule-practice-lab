@@ -1,11 +1,11 @@
 // The sample application of the setup-service-bus lab. Imports only platform-log.js and platform-led.js, so the engine can load it without a cycle.
 //
-// sb-store-pickup-app tells a click and collect customer that the order is ready. Its API flow sends one message per
+// store-pickup-sys-api tells a click and collect customer that the order is ready. Its API flow sends one message per
 // pickup to an Azure Service Bus queue; its listener flow takes each message, sends the SMS and marks the pickup in
 // the store system, which takes about 40 seconds, then completes the message.
 import { info, muleError, needs, warn } from '../platform-log.js'
 
-export const APP = 'sb-store-pickup-app'
+export const APP = 'store-pickup-sys-api'
 export const QUEUE = 'pickup-ready'
 export const SEND_POLICY = 'pickup-send'
 export const LISTEN_POLICY = 'pickup-listen'

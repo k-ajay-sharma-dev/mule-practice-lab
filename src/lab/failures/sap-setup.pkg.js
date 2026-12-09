@@ -3,7 +3,7 @@
 import { info, line, muleError, needs } from '../platform-log.js'
 import { ordersIdoc } from '../platform-sap.js'
 
-export const BRIDGE = 'brightmart-sap-idoc-bridge'
+export const BRIDGE = 'sap-orders-sys-api'
 export const BRIDGE_JAR = `${BRIDGE}-1.0.0-mule-application.jar`
 export const LISTEN_FLOW = 'sap-idoc-listener-flow'
 const keep = (list, item, n = 20) => [...(list ?? []), item].slice(-n)

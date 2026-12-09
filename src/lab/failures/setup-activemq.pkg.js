@@ -1,11 +1,11 @@
 // The sample application of the setup-activemq lab. Imports only platform-log.js and the import free JMS engine.
 //
-// amq-refund-ledger-app books refunds in the finance ledger. The returns system sends one JMS message per refund to an
+// refund-ledger-sys-api books refunds in the finance ledger. The returns system sends one JMS message per refund to an
 // ActiveMQ Classic queue; the app's listener takes each one and books it. POST /refunds/test sends test refunds.
 import { info, muleError, needs, warn } from '../platform-log.js'
 import { connOf, parseUrl } from '../platform-jms.js'
 
-export const APP = 'amq-refund-ledger-app'
+export const APP = 'refund-ledger-sys-api'
 export const QUEUE = 'RETURNS.REFUNDS'
 export const USER = 'mule-refunds'
 export const GROUP = 'refunds'

@@ -3,7 +3,7 @@
 // reads the mailbox over IMAP, so every command shows in the server log.
 import { info, muleError, needs, warn } from '../platform-log.js'
 
-export const NAME = 'brightmart-order-mailer'
+export const NAME = 'order-mail-sys-api'
 export const JAR = `${NAME}-1.0.0-mule-application.jar`
 export const BOX = 'webshop@brightmart.example'
 export const FLOW = 'customer-mail-flow'

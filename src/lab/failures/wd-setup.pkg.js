@@ -3,12 +3,12 @@
 import { info, muleError, needs, warn } from '../platform-log.js'
 import { wdConfig, wdTime } from '../platform-workday.js'
 
-export const FEED = 'brightmart-wd-worker-feed'
+export const FEED = 'workday-workers-sys-api'
 export const FEED_JAR = `${FEED}-1.0.0-mule-application.jar`
 export const FEED_FLOW = 'worker-feed-flow'
 const el = {
   raas: { flow: FEED_FLOW, at: 1, name: 'Get worker feed', dsl: '<http:request method="GET" doc:name="Get worker feed" config-ref="Workday_RaaS_Config" path="/${raas.owner}/${raas.report}">' },
-  health: { flow: 'get:\\health:brightmart-wd-worker-feed-config', at: 1, name: 'Get_Workers', dsl: '<wsc:consume doc:name="Get_Workers" config-ref="Workday_Human_Resources" operation="Get_Workers">' },
+  health: { flow: 'get:\\health:workday-workers-sys-api-config', at: 1, name: 'Get_Workers', dsl: '<wsc:consume doc:name="Get_Workers" config-ref="Workday_Human_Resources" operation="Get_Workers">' },
 }
 const keep = (list, items, n = 20) => [...(list ?? []), ...items].slice(-n)
 

@@ -1,11 +1,11 @@
 // The sample application of the setup-anypoint-mq lab. Imports only platform-log.js and platform-led.js, so the engine can load it without a cycle.
 //
-// mq-returns-refund-app takes return requests from the returns portal and puts them on an Anypoint MQ queue. Its
+// returns-queue-sys-api takes return requests from the returns portal and puts them on an Anypoint MQ queue. Its
 // Subscriber takes each one and books the refund. A request it cannot read fails, and the queue sends it to its dead
 // letter queue after the set number of deliveries.
 import { info, needs, warn } from '../platform-log.js'
 
-export const APP = 'mq-returns-refund-app'
+export const APP = 'returns-queue-sys-api'
 export const QUEUE = 'returns-refunds'
 export const DLQ = 'returns-refunds-dlq'
 export const CLIENT = 'returns-refund-sbx'

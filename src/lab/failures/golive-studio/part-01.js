@@ -1,5 +1,5 @@
 // Studio for go-live part 01 (foundations, access, secrets and logs): see index.js for the shape.
-//   1. order-history-sync: the properties and the secrets of the app, before the console step that deploys its jar
+//   1. order-history-sys-api: the properties and the secrets of the app, before the console step that deploys its jar
 //   2. brightmart-app-template: log4j2.xml with the Splunk appender, the token a property, after the console step that makes the token
 import { LOG4J, MAIN, GLOBAL, YAML, chk, projectOf, solveProject, studioDone, taskOf, withProject, withoutJar, wrapMule } from '../../studio-kit-lifecycle.js'
 import { log4jTemplate } from '../../platform-observability.js'
@@ -7,7 +7,7 @@ import { NAME as APP, FLOW } from '../setup-key-vault.pkg.js'
 
 const TEMPLATE = 'brightmart-app-template'
 
-// ---------- 1. order-history-sync ----------
+// ---------- 1. order-history-sys-api ----------
 const SCHEDULER = `<scheduler>
     <scheduling-strategy><fixed-frequency frequency="1" timeUnit="HOURS"/></scheduling-strategy>
   </scheduler>`

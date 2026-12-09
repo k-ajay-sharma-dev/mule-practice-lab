@@ -1,6 +1,6 @@
 // The sample applications of the setup-kafka lab. Imports only platform-log.js and platform-led.js, so the engine can load it without a cycle.
 //
-// order-api-kafka-producer publishes an event for each new order to a Kafka topic. warehouse-kafka-consumer reads the
+// order-events-sys-api publishes an event for each new order to a Kafka topic. warehouse-events-sys-api reads the
 // events in a consumer group, stores each order in the warehouse system, and puts an event it cannot read on a dead
 // letter topic. Both log in with SASL/SCRAM, and the cluster enforces ACLs.
 import { info, muleError, needs, warn } from '../platform-log.js'
@@ -10,8 +10,8 @@ export const BOOTSTRAP = 'kafka-1.brightmart-events.lab:9092,kafka-2.brightmart-
 export const TOPIC = 'order-events.v1'
 export const DLT = 'order-events.v1.DLT'
 export const GROUP = 'warehouse-orders'
-export const PRODUCER = 'order-api-kafka-producer'
-export const CONSUMER = 'warehouse-kafka-consumer'
+export const PRODUCER = 'order-events-sys-api'
+export const CONSUMER = 'warehouse-events-sys-api'
 export const PRODUCER_USER = 'svc-order-api'
 export const CONSUMER_USER = 'svc-warehouse'
 // lab passwords of the SCRAM users, handed over in the mail of the lab

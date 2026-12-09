@@ -3,7 +3,7 @@
 import { info, line, muleError, needs, warn } from '../platform-log.js'
 import { bearer, epicConfig, httpErrorType, httpFailText, searchAll, tokenFailure } from '../platform-epic.js'
 
-export const PATIENT_SYNC = 'bayview-patient-sync'
+export const PATIENT_SYNC = 'epic-patients-sys-api'
 export const SYNC_FLOW = 'patient-sync-flow'
 const API = `${PATIENT_SYNC}-config`
 const el = {

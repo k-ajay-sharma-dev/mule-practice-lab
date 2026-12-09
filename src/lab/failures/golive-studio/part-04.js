@@ -13,12 +13,12 @@ const SECURE_XML = `<configuration-properties file="config.yaml"/>
 `
 
 const sftp = {
-  app: 'brightline-stock-intake',
+  app: 'stock-files-sys-api',
   after: 'SFTP: the user',
   title: 'Studio: the SFTP connection with a key and known hosts',
   about: 'The same user, key file and three folders as in the console step, as the app uses them.',
   taskTitle: 'Connect the stock intake to the SFTP server of Brightline',
-  brief: `brightline-stock-intake reads the stock files that Brightline drops on sftp.brightmart.lab. The console step of the day made the user mule_brightline with a key pair and no password, and the deployment sets sftp.host, sftp.port, sftp.user, sftp.inDir, sftp.moveToDirectory, sftp.errorDir, sftp.timeBetweenSizeCheck, sftp.knownHosts and the protected sftp.identityFile. Build the app so that it uses exactly those names. It logs in with the key file and no password, checks the host key against known_hosts, waits until a file stops growing, moves a read file to the archive and a file that cannot be read to the error folder. The practice password in config.yaml must go.`,
+  brief: `stock-files-sys-api reads the stock files that Brightline drops on sftp.brightmart.lab. The console step of the day made the user mule_brightline with a key pair and no password, and the deployment sets sftp.host, sftp.port, sftp.user, sftp.inDir, sftp.moveToDirectory, sftp.errorDir, sftp.timeBetweenSizeCheck, sftp.knownHosts and the protected sftp.identityFile. Build the app so that it uses exactly those names. It logs in with the key file and no password, checks the host key against known_hosts, waits until a file stops growing, moves a read file to the archive and a file that cannot be read to the error folder. The practice password in config.yaml must go.`,
   starter: `<flow name="stock-listener-flow">
   <logger level="INFO" message="Stock file arrived"/>
 </flow>`,
@@ -75,12 +75,12 @@ sftp:
 }
 
 const ftp = {
-  app: 'pos-export-intake',
+  app: 'pos-export-sys-api',
   after: 'FTP: the user mule_pos_export',
   title: 'Studio: the FTP connection, passive and binary',
   about: 'Passive mode and the binary transfer type of the console step, set in the connection of the app.',
   taskTitle: 'Connect the POS export intake to the FTP server',
-  brief: `pos-export-intake picks up the zip files of the tills from ftp.legacy.brightmart.lab. The console step of the day made the user mule_pos_export, with write on the outbox, done and error folders and the passive ports open. The deployment sets ftp.host, ftp.port, ftp.user, ftp.passive, ftp.transferMode, ftp.inDir, ftp.doneDir, ftp.errorDir and the protected ftp.password. Build the app so that it uses exactly those names. A zip must be moved in binary mode: in ASCII mode the bytes of the file change and the archive is damaged. The server sits behind a firewall, so the connection is passive. A file that cannot be read goes to the error folder. The practice password in config.yaml must go.`,
+  brief: `pos-export-sys-api picks up the zip files of the tills from ftp.legacy.brightmart.lab. The console step of the day made the user mule_pos_export, with write on the outbox, done and error folders and the passive ports open. The deployment sets ftp.host, ftp.port, ftp.user, ftp.passive, ftp.transferMode, ftp.inDir, ftp.doneDir, ftp.errorDir and the protected ftp.password. Build the app so that it uses exactly those names. A zip must be moved in binary mode: in ASCII mode the bytes of the file change and the archive is damaged. The server sits behind a firewall, so the connection is passive. A file that cannot be read goes to the error folder. The practice password in config.yaml must go.`,
   starter: `<flow name="pos-export-flow">
   <logger level="INFO" message="POS export arrived"/>
 </flow>`,
@@ -140,12 +140,12 @@ ftp:
 }
 
 const blob = {
-  app: 'customer-blob-export',
+  app: 'customer-export-sys-api',
   after: 'Blob: the container',
   title: 'Studio: the export reads its SAS from the vault',
   about: 'The SAS of the container is never a property: the app reads it from the vault on each run.',
   taskTitle: 'Build the customer export with the SAS from Key Vault',
-  brief: `customer-blob-export writes the daily customer export to the container customer-exports of the storage account brightmartexports, under daily/. The next console step puts a SAS for that container in the vault brightmart-kv as customer-export-sas, and the deployment sets blob.account, blob.container, blob.prefix, kv.name, kv.secret.name, kv.client.id and the protected kv.client.secret. Build the app so that it uses exactly those names. The SAS is not a property: it would show in the deployment settings and it would need a new deployment each time it is renewed. The app signs in to the vault with its app registration, reads the secret by name on each run, keeps it in a variable and sends it with the upload. The SAS in config.yaml must go.`,
+  brief: `customer-export-sys-api writes the daily customer export to the container customer-exports of the storage account brightmartexports, under daily/. The next console step puts a SAS for that container in the vault brightmart-kv as customer-export-sas, and the deployment sets blob.account, blob.container, blob.prefix, kv.name, kv.secret.name, kv.client.id and the protected kv.client.secret. Build the app so that it uses exactly those names. The SAS is not a property: it would show in the deployment settings and it would need a new deployment each time it is renewed. The app signs in to the vault with its app registration, reads the secret by name on each run, keeps it in a variable and sends it with the upload. The SAS in config.yaml must go.`,
   starter: `<flow name="customer-export-flow">
   <logger level="INFO" message="Customer export started"/>
 </flow>`,

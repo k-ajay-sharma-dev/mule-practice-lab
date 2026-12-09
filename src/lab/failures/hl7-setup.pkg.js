@@ -5,7 +5,7 @@
 import { info, line, muleError } from '../platform-log.js'
 import { setFields } from '../platform-hl7.js'
 
-export const INTAKE = 'bvh-adt-intake'
+export const INTAKE = 'hl7-adt-sys-api'
 export const INTAKE_JAR = `${INTAKE}-1.0.0-mule-application.jar`
 export const FLOW = 'mllp-intake-flow'
 // lab-made: the password of the keystore bayview-mllp.p12 inside the jar, a lab value

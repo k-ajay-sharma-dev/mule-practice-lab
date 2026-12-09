@@ -3,7 +3,7 @@
 import { info, muleError, warn } from '../platform-log.js'
 import { cfgOf } from '../platform-servicenow.js'
 
-export const WMS = 'brightmart-wms-incident-bridge'
+export const WMS = 'servicenow-incidents-sys-api'
 export const WMS_JAR = `${WMS}-1.0.0-mule-application.jar`
 export const WMS_ALERT = '{"key":"WMS-APP-01:pick_queue","ci":"WMS-APP-01","summary":"WMS-APP-01 pick queue above 500 orders","impact":2}'
 export const WMS_BAD = '{"ci":"WMS-APP-01","summary":"alert without a key"}'

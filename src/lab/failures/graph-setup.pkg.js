@@ -4,7 +4,7 @@
 import { info, muleError, needs, warn } from '../platform-log.js'
 import { API_PATH, errorText, FRAGMENT, GRAPH_SCOPE, GRAPH_URL, httpMessage, httpType, SIMPLE_LIMIT, tokenFor } from '../platform-msgraph.js'
 
-export const BRIDGE = 'brightmart-d365-customer-bridge'
+export const BRIDGE = 'dynamics-customers-sys-api'
 export const BRIDGE_JAR = `${BRIDGE}-1.0.0-mule-application.jar`
 const cfgOf = (p) => ({ tenant: p['azure.tenantId'], clientId: p['azure.clientId'], clientSecret: p['azure.clientSecret'] })
 const el = (flow, at, name, dsl) => ({ flow, at, name, dsl })

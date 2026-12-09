@@ -2,7 +2,7 @@
 import { info, muleError, needs, warn } from '../platform-log.js'
 
 export const HOST = 'ftp.legacy.brightmart.lab'
-export const NAME = 'pos-export-intake'
+export const NAME = 'pos-export-sys-api'
 export const FLOW = 'pos-export-flow'
 const dirOf = (v) => `/${String(v ?? '').trim().split('/').filter(Boolean).join('/')}`
 // passive="true" and transferMode="BINARY" are the defaults of the FTP connection, so only another text changes them

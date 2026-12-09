@@ -4,8 +4,8 @@
 export const FIX = {
   'p-wd-setup': {
     after: 'Read the request',
-    app: 'brightmart-wd-worker-feed',
-    how: 'Open Anypoint Studio from the console menu under Lab tools and open the project brightmart-wd-worker-feed. The Task tab has the request of HR systems and lists what the flow of the team has. Build the feed on the canvas or in Configuration XML, with the connector configuration it needs for Workday. Each line ticks when your project has that component. Press Show the model answer if you are stuck.',
+    app: 'workday-workers-sys-api',
+    how: 'Open Anypoint Studio from the console menu under Lab tools and open the project workday-workers-sys-api. The Task tab has the request of HR systems and lists what the flow of the team has. Build the feed on the canvas or in Configuration XML, with the connector configuration it needs for Workday. Each line ticks when your project has that component. Press Show the model answer if you are stuck.',
     brief: [
       'HR systems want every active worker of Workday in the identity hub: first in full, then every 15 minutes the changes.',
       'Build the flow `worker-feed-flow` of the app:',
@@ -70,8 +70,8 @@ output application/json
 
   'p-snow-setup': {
     after: 'Read the request',
-    app: 'brightmart-wms-incident-bridge',
-    how: 'Open Anypoint Studio from the console menu under Lab tools and open the project brightmart-wms-incident-bridge. The Task tab has the request of warehouse operations and lists what the flow of the team has. Build the bridge on the canvas or in Configuration XML, with the ServiceNow connection it needs. Each line ticks when your project has that component. Press Show the model answer if you are stuck.',
+    app: 'servicenow-incidents-sys-api',
+    how: 'Open Anypoint Studio from the console menu under Lab tools and open the project servicenow-incidents-sys-api. The Task tab has the request of warehouse operations and lists what the flow of the team has. Build the bridge on the canvas or in Configuration XML, with the ServiceNow connection it needs. Each line ticks when your project has that component. Press Show the model answer if you are stuck.',
     brief: [
       'The alerts of warehouse monitoring must open incidents in ServiceNow instead of mails to a shared mailbox.',
       'Build the flow `post-alert-flow`: an HTTP listener `POST /alerts` that takes the alert as JSON.',
@@ -138,8 +138,8 @@ output application/json
 
   'p-snowflake-setup': {
     after: 'Read the request',
-    app: 'wms-stock-dw-loader',
-    how: 'Open Anypoint Studio from the console menu under Lab tools and open the project wms-stock-dw-loader. The Task tab has the request of supply chain and lists what the flow of the team has. Build the load on the canvas or in Configuration XML, with the Snowflake connection it needs. Each line ticks when your project has that component. Press Show the model answer if you are stuck.',
+    app: 'stock-dw-sys-api',
+    how: 'Open Anypoint Studio from the console menu under Lab tools and open the project stock-dw-sys-api. The Task tab has the request of supply chain and lists what the flow of the team has. Build the load on the canvas or in Configuration XML, with the Snowflake connection it needs. Each line ticks when your project has that component. Press Show the model answer if you are stuck.',
     brief: [
       'Supply chain wants the stock of the two distribution centres in Snowflake every 15 minutes, for the replenishment dashboards.',
       'Build the flow `stock-snapshot-flow`: a scheduler every 15 minutes reads the stock of the WMS and writes it as a CSV snapshot with the columns SKU, WAREHOUSE_CODE, QTY and SNAPSHOT_AT.',
@@ -191,8 +191,8 @@ payload.levels map (l) -> {
 
   'p-aws-setup': {
     after: 'Read the request',
-    app: 'brightmart-pod-aws-bridge',
-    how: 'Open Anypoint Studio from the console menu under Lab tools and open the project brightmart-pod-aws-bridge. The Task tab has the request of the logistics platform team and lists what the flows of the team have. Build the bridge on the canvas or in Configuration XML, with the S3 and SQS configurations it needs. Each line ticks when your project has that component. Press Show the model answer if you are stuck.',
+    app: 'pod-aws-sys-api',
+    how: 'Open Anypoint Studio from the console menu under Lab tools and open the project pod-aws-sys-api. The Task tab has the request of the logistics platform team and lists what the flows of the team have. Build the bridge on the canvas or in Configuration XML, with the S3 and SQS configurations it needs. Each line ticks when your project has that component. Press Show the model answer if you are stuck.',
     brief: [
       'The carrier Swiftline Freight posts a proof of delivery (POD) for every parcel. The bridge stores each POD in S3 and puts an event on SQS, and a listener in the same app marks the order delivered.',
       'Build two flows. `pod-receive-flow`: an HTTP listener `POST /pod` reads the shipment number from the body, writes the document to the bucket under `pod/` with the date and the shipment number in the key, then sends a `PodReceived` event to the queue. It answers 201.',
@@ -260,8 +260,8 @@ if (payload.type == "PodReceived") payload else fail("Not a PodReceived event")]
 
   'p-graph-setup': {
     after: 'Read the request',
-    app: 'brightmart-d365-customer-bridge',
-    how: 'Open Anypoint Studio from the console menu under Lab tools and open the project brightmart-d365-customer-bridge. The Task tab has the request of the CRM team and lists what the flows of the team have. Build the bridge on the canvas or in Configuration XML, with the connector configurations for Dataverse and SharePoint. Each line ticks when your project has that component. Press Show the model answer if you are stuck.',
+    app: 'dynamics-customers-sys-api',
+    how: 'Open Anypoint Studio from the console menu under Lab tools and open the project dynamics-customers-sys-api. The Task tab has the request of the CRM team and lists what the flows of the team have. Build the bridge on the canvas or in Configuration XML, with the connector configurations for Dataverse and SharePoint. Each line ticks when your project has that component. Press Show the model answer if you are stuck.',
     brief: [
       'The CRM team wants the customers of the web shop in Dynamics 365 and their signed contracts in SharePoint.',
       'Build two flows. `customer-upsert-flow`: an HTTP listener `POST /customers`. Write the account to Dataverse with a PATCH on the alternate key `accountnumber`, so a second send of the same customer changes nothing. An account number longer than 20 characters is rejected with 400, kept in the Object Store, and logged.',
@@ -326,8 +326,8 @@ output application/json
 
   'p-shopify-setup': {
     after: 'Read the request',
-    app: 'brightmart-shp-order-bridge',
-    how: 'Open Anypoint Studio from the console menu under Lab tools and open the project brightmart-shp-order-bridge. The Task tab has the request of the ecommerce team and lists what the flows of the team have. Build the bridge on the canvas or in Configuration XML, with the listener for the webhook and the connections it needs. Each line ticks when your project has that component. Press Show the model answer if you are stuck.',
+    app: 'shopify-webhooks-sys-api',
+    how: 'Open Anypoint Studio from the console menu under Lab tools and open the project shopify-webhooks-sys-api. The Task tab has the request of the ecommerce team and lists what the flows of the team have. Build the bridge on the canvas or in Configuration XML, with the listener for the webhook and the connections it needs. Each line ticks when your project has that component. Press Show the model answer if you are stuck.',
     brief: [
       'Each web order of the Shopify store must reach the Brightmart order API within a minute.',
       'Build two flows. `shopify-orders-webhook`: an HTTP listener `POST /webhooks/shopify/orders-create`. Check the signature first: the HMAC SHA256 of the raw body with the API secret key, in base64, must equal the header `X-Shopify-Hmac-Sha256`. A forged webhook gets 401 and nothing goes on the queue.',

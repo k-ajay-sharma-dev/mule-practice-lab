@@ -1,7 +1,7 @@
 // The sample application of the sf-setup lab. Imports only platform-log.js, so the engine can load it without a cycle.
 import { info, muleError, needs, warn } from '../platform-log.js'
 
-export const NAME = 'sf-loyalty-sync'
+export const NAME = 'loyalty-crm-sys-api'
 export const TEST = 'sf-connection-test'
 export const SYNC = 'loyalty-customer-sync'
 // the loyalty members of the week: they become Accounts with their tier

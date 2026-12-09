@@ -86,12 +86,12 @@ kafka:
 }
 
 const amq = {
-  app: 'amq-refund-ledger-app',
+  app: 'refund-ledger-sys-api',
   after: 'ActiveMQ: RETURNS.REFUNDS, its own dead letter queue',
   title: 'Studio: the refund ledger app and its ActiveMQ settings',
   about: 'The failover URL, the transaction and the dead letter queue of the console step, as the app uses them.',
   taskTitle: 'Connect the refund ledger app to ActiveMQ',
-  brief: `amq-refund-ledger-app books each refund of the queue RETURNS.REFUNDS in the ledger. The console step of the day made the queue, its own dead letter queue DLQ.RETURNS.REFUNDS and the user mule-refunds, and the deployment sets jms.url, jms.user, jms.queue, jms.maxRedelivery, jms.transactionalAction and the protected jms.password. Build the app so that it uses exactly those names: the connection with the failover URL of both brokers and prefetch 1, a listener that reads in a transaction and rolls back on an error so the broker redelivers, and a flow that reads the dead letter queue. The password is not in config.yaml.`,
+  brief: `refund-ledger-sys-api books each refund of the queue RETURNS.REFUNDS in the ledger. The console step of the day made the queue, its own dead letter queue DLQ.RETURNS.REFUNDS and the user mule-refunds, and the deployment sets jms.url, jms.user, jms.queue, jms.maxRedelivery, jms.transactionalAction and the protected jms.password. Build the app so that it uses exactly those names: the connection with the failover URL of both brokers and prefetch 1, a listener that reads in a transaction and rolls back on an error so the broker redelivers, and a flow that reads the dead letter queue. The password is not in config.yaml.`,
   starter: `<flow name="book-refund">
   <logger level="INFO" message="Refund received"/>
 </flow>`,
@@ -152,12 +152,12 @@ jms:
 }
 
 const sb = {
-  app: 'sb-store-pickup-app',
+  app: 'store-pickup-sys-api',
   after: 'Service Bus: pickup-ready with a Send and a Listen policy',
   title: 'Studio: the pickup app with one connection for each policy',
   about: 'Sending and listening use two different shared access policies, as on the queue in the console.',
   taskTitle: 'Connect the pickup app to Service Bus',
-  brief: `sb-store-pickup-app sends a notice to the queue pickup-ready when an order is ready at the store, and reads the queue to send the customer an SMS. On the queue the console step made two shared access policies: pickup-send with only Send and pickup-listen with only Listen. The deployment sets sb.queue and the protected sb.sendConnectionString and sb.listenConnectionString. Build the app with two Service Bus configurations, one for each policy, each with its connection string as a secure property. The sender sets the message ID to the pickupId, so Service Bus drops a notice that is sent twice inside the duplicate detection window. The listener acknowledges by hand: it completes the message when the work is done and abandons it when the work fails, so Service Bus delivers it again and after 5 deliveries moves it to the dead letter queue.`,
+  brief: `store-pickup-sys-api sends a notice to the queue pickup-ready when an order is ready at the store, and reads the queue to send the customer an SMS. On the queue the console step made two shared access policies: pickup-send with only Send and pickup-listen with only Listen. The deployment sets sb.queue and the protected sb.sendConnectionString and sb.listenConnectionString. Build the app with two Service Bus configurations, one for each policy, each with its connection string as a secure property. The sender sets the message ID to the pickupId, so Service Bus drops a notice that is sent twice inside the duplicate detection window. The listener acknowledges by hand: it completes the message when the work is done and abandons it when the work fails, so Service Bus delivers it again and after 5 deliveries moves it to the dead letter queue.`,
   starter: `<flow name="send-pickup-notice">
   <logger level="INFO" message="Pickup notice received"/>
 </flow>`,

@@ -154,13 +154,13 @@ const SFTP = {
     'Brightline Supply uploads a stock file to its SFTP server whenever stock changes. The first line is the header sku,warehouse,available. The link is slow, so the listener must read whole files only. A good file is archived and its rows are sent to the stock API of Brightmart, which is sometimes unavailable. A bad file (a non numeric available, or no lines at all) must not stop the flow or get lost: it goes to the error folder and the reason is logged. If the SFTP server is down, the team wants an alert, not a crash. Plan a main file, a common file with the shared sub-flows and the global error handler, a global file with the connector, and a config.yaml. Secrets are secure properties.',
   fixedFiles: {
     'src/main/mule/global.xml': mule(['sftp', 'http', 'secure-properties'], sftpGlobal),
-    'src/main/mule/brightline-stock-intake.xml': mule(['sftp', 'http', 'ee'], sftpMain),
+    'src/main/mule/stock-files-sys-api.xml': mule(['sftp', 'http', 'ee'], sftpMain),
     'src/main/mule/common.xml': mule(['sftp'], sftpCommon),
     'src/main/resources/config.yaml': sftpYaml,
   },
   checks: [
     chk('Project files', 'global.xml holds the configuration of the properties file config.yaml and the SFTP connector', { in: 'global.xml', has: R`<configuration-properties[^>]*config\.yaml.*<sftp:config` }),
-    chk('Project files', 'brightline-stock-intake.xml holds the flow stock-listener-flow', { in: 'brightline-stock-intake.xml', has: R`<flow\s+name="stock-listener-flow"` }),
+    chk('Project files', 'stock-files-sys-api.xml holds the flow stock-listener-flow', { in: 'stock-files-sys-api.xml', has: R`<flow\s+name="stock-listener-flow"` }),
     chk('Project files', 'common.xml holds the global error handler named Global_Error_Handler and the shared sub-flows', { in: 'common.xml', has: R`<error-handler\s+name="Global_Error_Handler".*<sub-flow|<sub-flow.*<error-handler\s+name="Global_Error_Handler"` }),
     chk('Project files', 'config.yaml has an sftp block with host, port, user, inDir, moveToDirectory and errorDir', { in: 'config.yaml', has: R`sftp:${keys('host', 'port', 'user', 'inDir', 'moveToDirectory', 'errorDir')}` }),
     chk('Global configuration', 'The SFTP connection reads host, port and username from the properties sftp.host, sftp.port and sftp.user', { in: 'global.xml', has: at('sftp:connection', { host: pr('sftp.host'), port: pr('sftp.port'), username: pr('sftp.user') }) }),
@@ -316,13 +316,13 @@ const FTP = {
     'The tills of 40 stores send their sales to the old POS server over plain FTP: one zip per store and night, named store-NNN-yyyyMMdd.zip, in the outbox folder. Build the integration that polls the outbox every 5 minutes, extracts the receipts of each zip and logs how many it found. A handled zip goes to done. The server sits behind a firewall for CloudHub, and the files must arrive byte for byte. A zip that does not open, or has a wrong name, must not stop the flow: warn with the file name and move it to error. If the FTP server is down, log it and alert. A morning check warns when fewer than 40 stores sent a zip. Use a global file, a main file, a common file with the global error handler, and config.yaml. The password is secure.',
   fixedFiles: {
     'src/main/mule/global.xml': mule(['ftp', 'secure-properties'], ftpGlobal),
-    'src/main/mule/pos-export-intake.xml': mule(['ftp', 'compression', 'ee'], ftpMain),
+    'src/main/mule/pos-export-sys-api.xml': mule(['ftp', 'compression', 'ee'], ftpMain),
     'src/main/mule/common.xml': mule(['ftp'], ftpCommon),
     'src/main/resources/config.yaml': ftpYaml,
   },
   checks: [
     chk('Project files', 'global.xml holds the configuration-properties of config.yaml and the FTP connector config', { in: 'global.xml', has: R`<configuration-properties[^>]*config\.yaml.*<ftp:config` }),
-    chk('Project files', 'pos-export-intake.xml holds the flows pos-export-flow and missing-stores-flow', { in: 'pos-export-intake.xml', has: R`<flow\s+name="pos-export-flow".*<flow\s+name="missing-stores-flow"|<flow\s+name="missing-stores-flow".*<flow\s+name="pos-export-flow"` }),
+    chk('Project files', 'pos-export-sys-api.xml holds the flows pos-export-flow and missing-stores-flow', { in: 'pos-export-sys-api.xml', has: R`<flow\s+name="pos-export-flow".*<flow\s+name="missing-stores-flow"|<flow\s+name="missing-stores-flow".*<flow\s+name="pos-export-flow"` }),
     chk('Project files', 'common.xml holds the global error handler named Global_Error_Handler and the sub-flows move-to-error-sub-flow and alert-sub-flow', { in: 'common.xml', has: R`(?=.*<error-handler\s+name="Global_Error_Handler")(?=.*<sub-flow\s+name="move-to-error-sub-flow")(?=.*<sub-flow\s+name="alert-sub-flow")` }),
     chk('Project files', 'config.yaml has an ftp block with host, port, user, passive, transferMode, inDir, doneDir and errorDir', { in: 'config.yaml', has: R`ftp:${keys('host', 'port', 'user', 'passive', 'transferMode', 'inDir', 'doneDir', 'errorDir')}` }),
     chk('Global configuration', 'The FTP connection takes host, port and username from ftp.host, ftp.port and ftp.user', { in: 'global.xml', has: at('ftp:connection', { host: pr('ftp.host'), port: pr('ftp.port'), username: pr('ftp.user') }) }),
@@ -533,13 +533,13 @@ const BLOB = {
     'The CRM team wants the customers that changed each day in Azure Blob Storage, so the data team can load them. The export runs every night at 02:00 UTC and can also be started by hand with POST /exports/run. Select the changed customers from the CRM database, split them into good rows and rejected rows (an email that is not valid is rejected), and upload one CSV blob of good rows under daily/ named with the date. Rejected rows with the reason go to a rejects blob under daily/rejects/. The SAS token comes from the Key Vault on every run and never from a property. Nothing is uploaded when no customer changed. If the vault refuses, the vault or the database is down, or the upload fails, the run fails loudly with a log line, so the error count rises. Split the work over a global file, a main file, a common file with the global error handler and config.yaml.',
   fixedFiles: {
     'src/main/mule/global.xml': mule(['http', 'db', 'secure-properties'], blobGlobal),
-    'src/main/mule/customer-blob-export.xml': mule(['http', 'db', 'ee'], blobMain),
+    'src/main/mule/customer-export-sys-api.xml': mule(['http', 'db', 'ee'], blobMain),
     'src/main/mule/common.xml': mule(['http'], blobCommon),
     'src/main/resources/config.yaml': blobYaml,
   },
   checks: [
     chk('Project files', 'global.xml holds configuration-properties for config.yaml and the three connector configs: Azure Blob (an http:request-config named Customer_Blob_Config), CRM database (db:config) and the Key Vault (http:request-config named Vault_Config)', { in: 'global.xml', has: R`<configuration-properties[^>]*config\.yaml(?=.*<http:request-config[^>]*name="Customer_Blob_Config")(?=.*<db:config)(?=.*<http:request-config[^>]*name="Vault_Config")` }),
-    chk('Project files', 'customer-blob-export.xml holds the flows customer-export-flow and customer-export-rerun-flow', { in: 'customer-blob-export.xml', has: R`(?=.*<flow\s+name="customer-export-flow")(?=.*<flow\s+name="customer-export-rerun-flow")` }),
+    chk('Project files', 'customer-export-sys-api.xml holds the flows customer-export-flow and customer-export-rerun-flow', { in: 'customer-export-sys-api.xml', has: R`(?=.*<flow\s+name="customer-export-flow")(?=.*<flow\s+name="customer-export-rerun-flow")` }),
     chk('Project files', 'common.xml holds the shared sub-flows and the global error handler Global_Error_Handler', { in: 'common.xml', has: R`(?=.*<sub-flow\s)(?=.*<error-handler\s+name="Global_Error_Handler")` }),
     chk('Project files', 'config.yaml has blob (account, container, prefix), crm (host, user, queryTimeout), kv (name, timeout, retry) and export (cron) blocks', { in: 'config.yaml', has: keys('blob', 'account', 'container', 'prefix', 'crm', 'host', 'user', 'queryTimeout', 'kv', 'timeout', 'retry', 'export', 'cron') }),
     chk('Global configuration', 'The Blob config connects over HTTPS to the host blob.account plus .blob.core.windows.net with a responseTimeout from blob.timeout; the SAS is never a property', { in: 'global.xml', has: R`<http:request-config(?=[^>]*name="Customer_Blob_Config")[^>]*responseTimeout="${pr('blob.timeout')}".*?<http:request-connection[^>]*protocol="HTTPS"[^>]*host="${pr('blob.account')}\.blob\.core\.windows\.net"` }),
@@ -848,16 +848,16 @@ db:
 
 const KV = {
   brief:
-    'order-history-sync copies new orders into OrderHistory as the login svc_order_history. Security wants the password of that login in the Azure Key Vault, never in the app. Every 5 minutes the app gets a token with its app registration (client id and a secure client secret), reads the secret by name without a version, so a rotation needs no redeploy, opens the database with that password and copies the orders not copied yet. If the vault answers 403 because the current version is disabled, the app must fail loudly: log the status and let the error propagate so the error count rises, with no fallback to an old value. The same holds for a refused app registration, a missing secret, a silent vault and a refused login. GET /health tells operations whether the vault can be read. Hosts and names are properties. Use a global file, a main file, a common file with the error handler and config.yaml.',
+    'order-history-sys-api copies new orders into OrderHistory as the login svc_order_history. Security wants the password of that login in the Azure Key Vault, never in the app. Every 5 minutes the app gets a token with its app registration (client id and a secure client secret), reads the secret by name without a version, so a rotation needs no redeploy, opens the database with that password and copies the orders not copied yet. If the vault answers 403 because the current version is disabled, the app must fail loudly: log the status and let the error propagate so the error count rises, with no fallback to an old value. The same holds for a refused app registration, a missing secret, a silent vault and a refused login. GET /health tells operations whether the vault can be read. Hosts and names are properties. Use a global file, a main file, a common file with the error handler and config.yaml.',
   fixedFiles: {
     'src/main/mule/global.xml': mule(['http', 'db', 'secure-properties'], kvGlobal),
-    'src/main/mule/order-history-sync.xml': mule(['http', 'db', 'ee'], kvMain),
+    'src/main/mule/order-history-sys-api.xml': mule(['http', 'db', 'ee'], kvMain),
     'src/main/mule/common.xml': mule(['http'], kvCommon),
     'src/main/resources/config.yaml': kvYaml,
   },
   checks: [
     chk('Project files', 'global.xml holds configuration-properties for config.yaml, two http:request-config (the vault and the login) and the database config', { in: 'global.xml', has: R`<configuration-properties[^>]*config\.yaml(?=.*<http:request-config.*<http:request-config)(?=.*<db:config)` }),
-    chk('Project files', 'order-history-sync.xml holds the flows history-sync-flow and vault-health-flow', { in: 'order-history-sync.xml', has: R`(?=.*<flow\s+name="history-sync-flow")(?=.*<flow\s+name="vault-health-flow")` }),
+    chk('Project files', 'order-history-sys-api.xml holds the flows history-sync-flow and vault-health-flow', { in: 'order-history-sys-api.xml', has: R`(?=.*<flow\s+name="history-sync-flow")(?=.*<flow\s+name="vault-health-flow")` }),
     chk('Project files', 'common.xml holds the global error handler Global_Error_Handler and the sub-flows get-token-sub-flow and read-secret-sub-flow', { in: 'common.xml', has: R`(?=.*<error-handler\s+name="Global_Error_Handler")(?=.*<sub-flow\s+name="get-token-sub-flow")(?=.*<sub-flow\s+name="read-secret-sub-flow")` }),
     chk('Project files', 'config.yaml has a kv block (name, tenant, timeout, secret, client, retry) and a db block (host, name, user)', { in: 'config.yaml', has: keys('kv', 'name', 'tenant', 'timeout', 'secret', 'client', 'retry', 'db', 'host', 'user') }),
     chk('Global configuration', 'The vault config connects over HTTPS to kv.name plus .vault.azure.net and the login config to login.microsoftonline.com', { in: 'global.xml', has: R`(?=.*<http:request-connection[^>]*host="${pr('kv.name')}\.vault\.azure\.net")(?=.*<http:request-connection[^>]*host="login\.microsoftonline\.com")` }),
@@ -1217,13 +1217,13 @@ const ORA = {
     'The carriers send tracking events to POST /tracking-events, for example {"shipmentId":500103,"status":"PICKED_UP"}. About 300 events a minute at peak. Check shipmentId and a known status (the allowed statuses are a property). In one transaction insert the event into BRIGHTMART.SHIPMENT_EVENTS and update the STATUS of the shipment in BRIGHTMART.SHIPMENTS, then answer 201. Only these two tables are touched. An event for a shipment that does not exist fails on the foreign key (ORA-02291): the transaction must roll back, the app logs the body for the carrier desk and answers 422. A bad body gets 400, a database that is down 503. Also GET /shipments/{shipmentId}/events (404 when empty). The connection uses the service name of the pluggable database, not a SID. URL, user and pool sizes come from properties and the password is secure. Use a global file, a tracking file, a common file and config.yaml.',
   fixedFiles: {
     'src/main/mule/global.xml': mule(['http', 'db', 'secure-properties'], oraGlobal),
-    'src/main/mule/brightmart-carrier-events-sapi.xml': mule(['http', 'db', 'ee'], oraMain),
+    'src/main/mule/carrier-events-sys-api.xml': mule(['http', 'db', 'ee'], oraMain),
     'src/main/mule/common.xml': mule(['http', 'db', 'ee'], oraCommon),
     'src/main/resources/config.yaml': oraYaml,
   },
   checks: [
     chk('Project files', 'global.xml holds configuration-properties for config.yaml, the HTTP listener config and the Oracle config (db:generic-connection)', { in: 'global.xml', has: R`<configuration-properties[^>]*config\.yaml(?=.*<http:listener-config)(?=.*<db:generic-connection)` }),
-    chk('Project files', 'brightmart-carrier-events-sapi.xml holds the flows post-tracking-events-flow and get-shipment-events-flow', { in: 'brightmart-carrier-events-sapi.xml', has: R`(?=.*<flow\s+name="post-tracking-events-flow")(?=.*<flow\s+name="get-shipment-events-flow")` }),
+    chk('Project files', 'carrier-events-sys-api.xml holds the flows post-tracking-events-flow and get-shipment-events-flow', { in: 'carrier-events-sys-api.xml', has: R`(?=.*<flow\s+name="post-tracking-events-flow")(?=.*<flow\s+name="get-shipment-events-flow")` }),
     chk('Project files', 'common.xml holds the global error handler Global_Error_Handler and the sub-flows validate-event-sub-flow and store-event-sub-flow', { in: 'common.xml', has: R`(?=.*<error-handler\s+name="Global_Error_Handler")(?=.*<sub-flow\s+name="validate-event-sub-flow")(?=.*<sub-flow\s+name="store-event-sub-flow")` }),
     chk('Project files', 'config.yaml has a db block with url, user, queryTimeout and a pool with min and max, and a tracking block with allowedStatuses', { in: 'config.yaml', has: R`db:${keys('url', 'user', 'queryTimeout', 'pool', 'min', 'max', 'tracking', 'allowedStatuses')}` }),
     chk('Global configuration', 'The Oracle connection uses driverClassName oracle.jdbc.OracleDriver with url db.url, user db.user and the secure password secure::db.password', { in: 'global.xml', has: at('db:generic-connection', { url: pr('db.url'), driverClassName: R`oracle\.jdbc\.OracleDriver`, user: pr('db.user'), password: pr('secure::db.password') }) }),

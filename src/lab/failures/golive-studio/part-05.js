@@ -13,12 +13,12 @@ const SECURE_XML = `<configuration-properties file="config.yaml"/>
 `
 
 const sf = {
-  app: 'sf-loyalty-sync',
+  app: 'loyalty-crm-sys-api',
   after: 'Salesforce: the connected app',
   title: 'Studio: the Salesforce connection with the JWT bearer flow',
   about: 'The connected app and the API only user of the console steps, as the app logs on with them.',
   taskTitle: 'Connect the loyalty sync to Salesforce without a password',
-  brief: `sf-loyalty-sync sends the loyalty members to the Salesforce sandbox as Accounts. The console steps of the day made the API only user mule.loyalty@brightmart.example.uat and the connected app Brightmart Loyalty Sync with the certificate brightmart-loyalty-jwt-2027. The deployment sets salesforce.url, salesforce.audienceUrl, salesforce.consumerKey, salesforce.keyStore, salesforce.principal and the protected salesforce.keyStorePassword. Build the app so that it uses exactly those names. It logs on with the OAuth JWT bearer flow: no password and no security token anywhere, because the connected app pre-authorizes the user. The practice password and token in config.yaml must go. The members are upserted on Brightmart_Customer_Id__c, and a small query proves the login.`,
+  brief: `loyalty-crm-sys-api sends the loyalty members to the Salesforce sandbox as Accounts. The console steps of the day made the API only user mule.loyalty@brightmart.example.uat and the connected app Brightmart Loyalty Sync with the certificate brightmart-loyalty-jwt-2027. The deployment sets salesforce.url, salesforce.audienceUrl, salesforce.consumerKey, salesforce.keyStore, salesforce.principal and the protected salesforce.keyStorePassword. Build the app so that it uses exactly those names. It logs on with the OAuth JWT bearer flow: no password and no security token anywhere, because the connected app pre-authorizes the user. The practice password and token in config.yaml must go. The members are upserted on Brightmart_Customer_Id__c, and a small query proves the login.`,
   starter: `<flow name="loyalty-customer-sync">
   <logger level="INFO" message="Loyalty sync started"/>
 </flow>`,
@@ -72,12 +72,12 @@ salesforce:
 }
 
 const sap = {
-  app: 'brightmart-sap-idoc-bridge',
+  app: 'sap-orders-sys-api',
   after: 'SAP: destination, port and partner profile',
   title: 'Studio: the SAP connection and the registered program ID',
   about: 'The user, the gateway and the program ID of the SAP steps, as the bridge uses them.',
   taskTitle: 'Connect the IDoc bridge to SAP',
-  brief: `brightmart-sap-idoc-bridge posts the ORDERS IDocs of the web shop to SAP and receives the INVOIC02 IDocs back. The console steps of the day made the System user MULE_RFC and, in SAP, the registered server destination with the program ID MULE_BRIGHTMART on the gateway sapgw00, with the partner profile BRIGHTWEB. The deployment sets sap.applicationServerHost, sap.systemNumber, sap.client, sap.username, sap.gatewayHost, sap.gatewayService, sap.programId, sap.connectionCount and the protected sap.password. Build the app so that it uses exactly those names. The listener registers at the gateway with the program ID: if it differs by one letter from the destination in SAP, no IDoc arrives. The practice password in config.yaml must go.`,
+  brief: `sap-orders-sys-api posts the ORDERS IDocs of the web shop to SAP and receives the INVOIC02 IDocs back. The console steps of the day made the System user MULE_RFC and, in SAP, the registered server destination with the program ID MULE_BRIGHTMART on the gateway sapgw00, with the partner profile BRIGHTWEB. The deployment sets sap.applicationServerHost, sap.systemNumber, sap.client, sap.username, sap.gatewayHost, sap.gatewayService, sap.programId, sap.connectionCount and the protected sap.password. Build the app so that it uses exactly those names. The listener registers at the gateway with the program ID: if it differs by one letter from the destination in SAP, no IDoc arrives. The practice password in config.yaml must go.`,
   starter: `<http:listener-config name="HTTP_Listener_config">
   <http:listener-connection host="0.0.0.0" port="\${http.port}"/>
 </http:listener-config>
@@ -140,12 +140,12 @@ sap:
 }
 
 const mail = {
-  app: 'brightmart-order-mailer',
+  app: 'order-mail-sys-api',
   after: 'Mail: the mailbox',
   title: 'Studio: the mailer with STARTTLS, IMAPS and its two folders',
   about: 'The mailbox, the app password and the folders of the console step, as the app uses them.',
   taskTitle: 'Connect the order mailer to the mail server',
-  brief: `brightmart-order-mailer sends the order confirmations from webshop@brightmart.example and reads what customers write to it. The console step of the day made the mailbox with the folders Processed and Error and its own app password. The deployment sets smtp.host, smtp.port, smtp.starttls, smtp.user, imap.host, imap.port, imap.user and the protected smtp.password and imap.password. Build the app so that it uses exactly those names. Sending uses port 587 with STARTTLS and reading uses IMAPS on port 993, never the plain ports 25 and 143. A mail that was read is moved to Processed, a mail that cannot be read is moved to Error, and nothing is deleted. The practice password in config.yaml must go.`,
+  brief: `order-mail-sys-api sends the order confirmations from webshop@brightmart.example and reads what customers write to it. The console step of the day made the mailbox with the folders Processed and Error and its own app password. The deployment sets smtp.host, smtp.port, smtp.starttls, smtp.user, imap.host, imap.port, imap.user and the protected smtp.password and imap.password. Build the app so that it uses exactly those names. Sending uses port 587 with STARTTLS and reading uses IMAPS on port 993, never the plain ports 25 and 143. A mail that was read is moved to Processed, a mail that cannot be read is moved to Error, and nothing is deleted. The practice password in config.yaml must go.`,
   starter: `<flow name="sort-customer-mail">
   <logger level="INFO" message="Customer mail arrived"/>
 </flow>`,

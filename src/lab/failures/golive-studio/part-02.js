@@ -1,5 +1,5 @@
 // Studio for go-live part 02 (databases): see index.js for the shape.
-//   1. brightmart-carrier-events-sapi: the Oracle connection and the flows, before the console step that deploys the app
+//   1. carrier-events-sys-api: the Oracle connection and the flows, before the console step that deploys the app
 //   2. pos-sys-api: the read only SQL Server connection and its flows, after the console step that makes the read only login
 // (Snowflake has no form in Studio yet, so its connection is not a task here)
 // The Oracle app gets its jar from Commit and Push, so the Application File of the deploy form exists after the Studio step.

@@ -8,7 +8,7 @@ export const DB = 'brightmart-ora'
 export const DB_PRD = 'brightmart-ora-prd'
 export const HOST_PRD = 'ora-prd.brightmart.lab'
 const dbOf = (p) => (String(urlOf(p['db.url'])?.host ?? '').toLowerCase() === HOST_PRD ? DB_PRD : DB)
-export const NAME = 'brightmart-carrier-events-sapi'
+export const NAME = 'carrier-events-sys-api'
 export const JAR = `${NAME}-1.0.0-mule-application.jar`
 export const EVENTS = 'BRIGHTMART.SHIPMENT_EVENTS'
 export const SHIPMENTS = 'BRIGHTMART.SHIPMENTS'

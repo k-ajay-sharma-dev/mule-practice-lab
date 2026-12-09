@@ -1,7 +1,7 @@
 // The sample application of the setup-azure-blob lab. Imports only platform-log.js, so the engine can load it without a cycle.
 import { info, line, muleError, needs, warn } from '../platform-log.js'
 
-export const NAME = 'customer-blob-export'
+export const NAME = 'customer-export-sys-api'
 export const FLOW = 'customer-export-flow'
 const BASE = Date.UTC(2026, 10, 2) // the lab clock starts on Monday 2 November 2026, as in platform.js
 export const dateOf = (now) => new Date(BASE + now).toISOString().slice(0, 10)

@@ -2,7 +2,7 @@
 import { info, muleError, needs, warn } from '../platform-log.js'
 
 export const HOST = 'sftp.brightmart.lab'
-export const NAME = 'brightline-stock-intake'
+export const NAME = 'stock-files-sys-api'
 export const FLOW = 'stock-listener-flow'
 export const HEADER = 'sku,warehouse,available'
 const dirOf = (v) => `/${String(v ?? '').trim().split('/').filter(Boolean).join('/')}`

@@ -2,7 +2,7 @@
 // Imports only platform-log.js, so the engine can load it without a cycle.
 import { info } from '../platform-log.js'
 
-export const NAME = 'brightmart-b2b-order-api'
+export const NAME = 'b2b-orders-sys-api'
 export const FLOW = 'b2b-order-api-flow'
 
 export const PACKAGES = {
