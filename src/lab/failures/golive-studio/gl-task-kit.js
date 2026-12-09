@@ -50,7 +50,12 @@ export function studioPart(tasks) {
       const s = state
       s.studioTasks = { ...s.studioTasks }
       for (const t of tasks) {
-        const p = s.studio.find((x) => x.name === t.app)
+        let p = s.studio.find((x) => x.name === t.app)
+        // a System API that has no Studio project yet gets one (task.create: { version, raml }); its jar is built by Commit and Push
+        if (!p && t.create) {
+          p = { name: t.app, assetId: t.app, version: '1.0.0', raml: '', autodiscovery: null, jar: null, pkg: t.app, ...t.create }
+          s.studio = [...s.studio, p]
+        }
         if (!p) throw new Error(`go-live Studio: no project ${t.app}`)
         const main = `src/main/mule/${p.name}.xml`
         p.files = { ...studioFiles({ ...p, files: undefined }), [main]: muleFile(t.main(p)), ...t.files }
