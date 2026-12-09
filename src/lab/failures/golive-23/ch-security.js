@@ -62,7 +62,7 @@ export const tls = [
 export const allowlist = [
   {
     title: 'Look at the policies of supplier-exp-api',
-    how: `API Manager, Production, ${SUPPLIER}, Policies. Open the IP Allowlist and read the expression and the list. Then read the policy violations since 08:00 in the Analytics of the API.`,
+    how: `API Manager, Production, ${SUPPLIER}, Policies. Open the IP Allowlist (Edit configuration) and read the expression and the list, then cancel. Then read the policy violations in API Summary, Key Metrics, and in the Monitoring dashboard of the API (tab Policies).`,
     done: (s) => (s.apis ?? []).some((a) => a.assetId === SUPPLIER && a.env === 'Production' && seen(s, `api:${a.id}`)),
   },
   ask(
@@ -79,7 +79,7 @@ export const allowlist = [
   ),
   {
     title: 'Add the new range of the supplier',
-    how: `API Manager, ${SUPPLIER}, Policies, IP Allowlist, Edit. Keep the IP expression #[attributes.remoteAddress] and add the new range ${NW_RANGE} from the mail of the supplier to the list. Save. Do not use a range wider than /24, and do not use 0.0.0.0/0.`,
+    how: `API Manager, ${SUPPLIER}, Policies, IP Allowlist, Edit configuration. Keep the IP expression #[attributes.remoteAddress] and put the new range ${NW_RANGE} from the mail of the supplier into the Allowlist (it may replace the old range). Apply. Add nothing wider than that range: a whole /24 already lets in other tenants of the same hosting, and 0.0.0.0/0 turns the list off.`,
     done: listFixed,
   },
   {
@@ -101,7 +101,7 @@ export const allowlist = [
   ),
   {
     title: 'Alert on policy violations',
-    how: `API Manager, ${SUPPLIER}, Alerts, Create alert: type Policy Violation, policy Any, at least 1 in 1 period of 1 minute, severity Critical, to the supplier owners. The 403 ran for an hour before a mail told us.`,
+    how: `API Manager, ${SUPPLIER}, Alerts, Add alert, then Create Alert: type Policy Violation, policy Any, at least 1 in 1 period of 1 minute, severity Critical, to the supplier owners. The 403 ran for an hour before a mail told us.`,
     done: policyAlerted,
   },
 ]

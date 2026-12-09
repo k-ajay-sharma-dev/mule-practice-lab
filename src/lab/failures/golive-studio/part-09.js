@@ -88,7 +88,7 @@ export default {
         name: 'notifications-sys-api',
         since: SINCE,
         title: 'Take the mail address and token out of notifications-sys-api',
-        how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project notifications-sys-api. It is about the two lines of the sheet that must come from properties and not from the flows. Then Commit and Push, so the jar you deploy next is the one you changed.',
+        how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project notifications-sys-api. It is about the two lines of the sheet that must come from properties and not from the flows. Then Project, Team, Commit and Push, so the jar you deploy next is the one you changed.',
       }),
     },
     {
@@ -97,7 +97,7 @@ export default {
         name: 'orders-prc-api',
         since: SINCE,
         title: 'Read the addresses of orders-prc-api from properties',
-        how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project orders-prc-api. It is about the addresses of the System APIs, the timeout and the client of the sheet. Then Commit and Push.',
+        how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project orders-prc-api. It is about the addresses of the System APIs, the timeout and the client of the sheet. Then Project, Team, Commit and Push.',
       }),
     },
     {
@@ -106,7 +106,7 @@ export default {
         name: 'web-shop-exp-api',
         since: SINCE,
         title: 'Prepare the Splunk appender of web-shop-exp-api',
-        how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project web-shop-exp-api. It is about log4j2.xml, the file that sends the logs to Splunk. Then Commit and Push.',
+        how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project web-shop-exp-api. It is about log4j2.xml, the file that sends the logs to Splunk. Then Project, Team, Commit and Push.',
       }),
     },
   ],

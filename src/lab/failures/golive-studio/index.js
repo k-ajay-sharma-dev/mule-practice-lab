@@ -29,6 +29,20 @@ import p16 from './part-16.js'
 
 const SPECS = { 'p-golive-1': p01, 'p-golive-2': p02, 'p-golive-3': p03, 'p-golive-4': p04, 'p-golive-5': p05, 'p-golive-6': p06, 'p-golive-7': p07, 'p-golive-8': p08, 'p-golive-9': p09, 'p-golive-10': p10, 'p-golive-11': p11, 'p-golive-12': p12, 'p-golive-13': p13, 'p-golive-14': p14, 'p-golive-15': p15, 'p-golive-16': p16 }
 
+// Studio in the console opens the first project whose task is open, so the projects are listed in the order of the Studio steps
+// of the part (a project that no Studio step names keeps its place after them)
+function inStudioOrder(state, studioSteps) {
+  if (!state.studio?.length) return state
+  const names = []
+  for (const step of studioSteps) {
+    const text = `${step.title} ${step.how}`
+    const found = state.studio.map((p) => [text.indexOf(p.name), p.name]).filter(([at]) => at >= 0).sort((x, y) => x[0] - y[0])
+    for (const [, name] of found) if (!names.includes(name)) names.push(name)
+  }
+  const rank = (p) => (names.includes(p.name) ? names.indexOf(p.name) : names.length)
+  return { ...state, studio: state.studio.map((p, i) => [p, i]).sort((x, y) => rank(x[0]) - rank(y[0]) || x[1] - y[1]).map(([p]) => p) }
+}
+
 export function withStudio(lab) {
   const spec = SPECS[lab.id]
   if (!spec) return lab
@@ -47,12 +61,13 @@ export function withStudio(lab) {
     moved[i] = steps.length
     steps.push(step, ...(added.get(i) ?? []))
   })
+  const own = new Set((spec.steps ?? []).map((x) => x.step))
   const answers = lab.answers && Object.fromEntries(Object.entries(lab.answers).map(([i, v]) => [moved[i], v]))
   return {
     ...lab,
     steps,
     ...(answers && { answers }),
-    start: () => (spec.start ? spec.start(lab.start()) : lab.start()),
+    start: () => inStudioOrder(spec.start ? spec.start(lab.start()) : lab.start(), steps.filter((s) => own.has(s))),
     solve: (start) => (spec.solve ? spec.solve(lab.solve(start)) : lab.solve(start)),
   }
 }

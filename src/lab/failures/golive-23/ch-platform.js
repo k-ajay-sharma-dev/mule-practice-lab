@@ -7,7 +7,7 @@ import { catProved, dnsOk, erpProved, labelsProved, pageFixed, routeOk, seen, st
 export const memory = [
   {
     title: 'Read the memory of catalog-prc-api',
-    how: `Monitoring, Built-in dashboards, ${CAT}. Read the memory chart: it climbs to the top about every ten minutes. Then open Runtime Manager, Production, ${CAT}, the Replicas tab, and read the restarts and the size of the replica.`,
+    how: `Monitoring, Built-in dashboards, ${CAT}, tab JVM or Infrastructure. Read the heap and memory charts: they climb to the top about every ten minutes. Then open Runtime Manager, Production, ${CAT}, Dashboard, and read the Restarts line and the Replicas table with the size of the replica.`,
     done: (s) => seen(s, `dash:${CAT}`) && seen(s, `replicas:${CAT}`),
   },
   sawLogs(CAT),
@@ -42,7 +42,7 @@ export const memory = [
   },
   {
     title: 'Watch the next refresh',
-    how: `Move the clock 15 minutes. The log of ${CAT} says the cache is refreshed with a peak heap far below 100 percent, there is no OutOfMemoryError, and the memory chart of Monitoring stays low.`,
+    how: `Move the clock 15 minutes. The log of ${CAT} says the cache is refreshed with a peak heap far below 100 percent, there is no OutOfMemoryError, and the heap chart of Monitoring (tab JVM) stays low.`,
     done: catProved,
   },
   ask(
@@ -92,7 +92,7 @@ export const network = [
   ),
   {
     title: 'Route the new network through the VPN',
-    how: `Private spaces, ${SPACE}, Network, Connections, brightmart-dc-vpn: add the static route ${ERP_NET}. The connection is Updating for about two minutes. Do not add 10.0.0.0/8, it overlaps the CIDR block of the space.`,
+    how: `Private spaces, ${SPACE}, Network, Connections, brightmart-dc-vpn: open the connection, under Static Routes type ${ERP_NET} and press Add route. The connection is Updating for about two minutes: move the clock 2 minutes and the step is done. Do not add 10.0.0.0/8, it overlaps the CIDR block of the space.`,
     done: routeOk,
   },
   ask(

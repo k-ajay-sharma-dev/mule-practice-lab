@@ -47,6 +47,14 @@ export default function LabTaskView() {
       <div className="tk-head">
         <b className="tk-title">{title}</b>
         <span className="tk-tag">{state.project.name}</span>
+        {host?.projects?.length > 1 && (
+          <label className="tk-tag" title="This lab has several Studio projects: pick the one a step names">
+            Project{' '}
+            <select value={state.project.name} aria-label="Studio project" onChange={(e) => host.openProject?.(e.target.value)}>
+              {host.projects.map((p) => <option key={p.name} value={p.name}>{p.name}{p.done ? ' (done)' : ''}</option>)}
+            </select>
+          </label>
+        )}
         <span className="tk-spacer" />
         <CopyForAi className="tk-how-btn" about="Copies the task, what is ticked so far and your files." source={{ kinds: LAB_KINDS, build: copy }} />
       </div>

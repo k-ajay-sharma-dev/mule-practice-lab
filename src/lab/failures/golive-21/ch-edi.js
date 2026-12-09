@@ -71,7 +71,7 @@ export const northwind = [
   },
   {
     title: 'Read the partner and its AS2 endpoint',
-    how: 'Partners, Northwind Supplies: read the AS2 section with the AS2 ID, the URL and the two certificates, and the ISA qualifier and ID of the partner.',
+    how: 'Partners, Northwind Supplies: read the Identifiers (the X12-ISA qualifier and ID, and the AS2 ID) and the AS2 endpoint section with the Partner AS2 identifier, the URL and the two certificates.',
     done: (s) => seen(s, 'b2b:partners'),
   },
   ask(
@@ -88,7 +88,7 @@ export const northwind = [
   ),
   {
     title: 'Give the endpoint the new AS2 ID',
-    how: `Partners, Northwind Supplies, AS2 section: change AS2 ID to the one of the message and save the endpoint. Leave the URL and the certificates as they are.`,
+    how: `Partners, Northwind Supplies, AS2 endpoint: change Partner AS2 identifier to the one of the message and press Save endpoint. Leave the URL and the certificates as they are.`,
     done: as2Fixed,
   },
   {

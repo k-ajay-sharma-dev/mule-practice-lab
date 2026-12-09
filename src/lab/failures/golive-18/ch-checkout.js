@@ -2,7 +2,7 @@
 // then the timeout of the hotfix. Experience API symptom, System API cause, Process API cause.
 import { ask, sawLogs } from '../../platform-kit.js'
 import { ORD, orderBody, PAY, PAY_KEY, PROVE_ORDER, WEB, WEB_CLIENT, WMS } from './base.js'
-import { answered, checkoutProved, keyFixed, keyProved, payAlerted, seen, STUDIO, timeoutFixed } from './checks.js'
+import { checkoutProved, keyFixed, keyProved, latched, payAlerted, seen, STUDIO, timeoutFixed } from './checks.js'
 
 export const steps = [
   { title: 'Read the reports of the morning', how: 'Open the Inbox from the menu under Lab tools. Six reports and five alerts came in since 06:15. This chapter is the one of the web shop checkout.', done: (s) => seen(s, 'inbox') },
@@ -10,7 +10,7 @@ export const steps = [
     title: 'See the checkout fail yourself',
     how: `API client, Production, ${WEB}, Send as ${WEB_CLIENT}, POST /checkout with the body below. The answer is 502. Note the X-Correlation-ID of the answer.`,
     code: orderBody(PROVE_ORDER),
-    done: (s) => answered(s, WEB, 502, 'POST', /^\/checkout$/),
+    done: (s) => latched(s, 'checkout502'),
   },
   sawLogs(ORD),
   ask(

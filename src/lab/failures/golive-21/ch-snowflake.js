@@ -4,7 +4,8 @@ import { ask } from '../../platform-kit.js'
 import { SNF_APP, SNF_MON, SNF_QUOTA_OK, SNF_ROLE, SNF_STAGE, SNF_TABLE, SNF_WH } from './base.js'
 import { insertGranted, prd, quotaFixed, seen, stageClean, stockProved } from './checks.js'
 
-const seenAfterGrant = (s) => insertGranted(s) && (prd(s, SNF_APP)?.logs ?? []).some((l) => /000630/.test(String(l.text ?? l.message ?? '')))
+// the log lines can be pushed out of the log by later runs, and with the quota set before the grant the error never shows: both count as seen
+const seenAfterGrant = (s) => insertGranted(s) && (quotaFixed(s) || (prd(s, SNF_APP)?.logs ?? []).some((l) => /000630/.test(String(l.text ?? l.message ?? ''))))
 
 export const steps = [
   {
@@ -70,7 +71,7 @@ export const steps = [
   ),
   {
     title: 'Set the quota the load needs',
-    how: `Snowflake, Admin, Cost management, Resource Monitors, ${SNF_MON}, Edit: set the Credit Quota to the number you worked out and Save. Only ACCOUNTADMIN can change a monitor.`,
+    how: `Snowflake, Admin, Cost management, Resource Monitors, ${SNF_MON}, Edit: set the Credit Quota to the number you worked out and Save. The load needs about 48 credits a month, so a quota below that suspends the warehouse again before the month is over. Only ACCOUNTADMIN can change a monitor.`,
     done: quotaFixed,
   },
   ask(

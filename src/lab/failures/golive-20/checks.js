@@ -9,7 +9,7 @@ import { apiFlow, apiHead, studioPart } from '../golive-studio/gl-task-kit.js'
 import { smtpOf } from '../setup-mail.pkg.js'
 import {
   ARCHIVE, BAD_SCAN, BIG_MAIL, BLOB_ACCOUNT, BOX, CHANGE, CONTAINER, DW_APP, DW_FLOW, ERROR_DIR, EXPORT_APP, EXPORT_CRON, EXPORT_FLOW, FILES_ACCOUNT, FTP_HOST, GOOD_SCAN, HEC_TOKEN, HISTORY_APP, IN_DIR, LOGGED, MAIL_APP, NOTIFY, POS_APP, POS_VENDOR,
-  POS_ZIPS, PRD, SAS_SECRET, SCAN_APP, SFTP_APP, SFTP_HOST, SFTP_USER, SHARE, STOCK_NAME, STOCK_TEXT, SUPPLIER_USER, VAULT,
+  POS_ZIPS, PRD, SAS_SECRET, SCAN_APP, SFTP_APP, SFTP_HOST, SFTP_USER, SHARE, STOCK_NAME, STOCK_TEXT, SUPPLIER_USER, VAULT, WEB,
 } from './base.js'
 
 export const prd = (s, name) => appNamed(s, name, PRD)
@@ -35,12 +35,14 @@ export const archiveWritable = (s) => {
 export const stockOnce = (s) => {
   const files = server(s, SFTP_HOST)?.files ?? {}
   const loads = (storeOf(s, SFTP_APP).loaded ?? []).filter((l) => l.name === STOCK_NAME && l.rows === 8)
-  return sizeFixed(s) && archiveWritable(s) && loads.length === 1 && files[`${ARCHIVE}/${STOCK_NAME}`]?.size === STOCK_TEXT.length && !files[`${IN_DIR}/${STOCK_NAME}`]
+  // a move that fails is not booked as a load, and a file that the learner sends twice is loaded twice: both are fine
+  return sizeFixed(s) && archiveWritable(s) && loads.length >= 1 && files[`${ARCHIVE}/${STOCK_NAME}`]?.size === STOCK_TEXT.length && !files[`${IN_DIR}/${STOCK_NAME}`]
 }
 
 // 2. FTP: the passive ports, then the transfer mode
 export const passiveOpen = (s) => server(s, FTP_HOST)?.passive?.open === true
-export const zipsRejected = (s) => passiveOpen(s) && (storeOf(s, POS_APP).rejected ?? []).some((r) => POS_ZIPS.some(([n]) => n === r.name))
+// a learner who fixed the mode before moving the clock never sees the rejection: the zips loaded then count as well
+export const zipsRejected = (s) => passiveOpen(s) && ((storeOf(s, POS_APP).rejected ?? []).some((r) => POS_ZIPS.some(([n]) => n === r.name)) || zipsLoaded(s))
 export const binaryMode = (s) => running(s, POS_APP) && ['', 'BINARY'].includes(String(propOf(s, POS_APP, 'ftp.transferMode') ?? '').trim().toUpperCase())
 export const zipsSent = (s) => uploads(s, POS_VENDOR).filter((x) => POS_ZIPS.some(([n]) => String(x.remote).endsWith(`/${n}`))).length >= POS_ZIPS.length
 export const zipsLoaded = (s) => passiveOpen(s) && binaryMode(s) && POS_ZIPS.every(([n]) => (storeOf(s, POS_APP).loaded ?? []).some((l) => l.name === n) && Boolean(server(s, FTP_HOST)?.files?.[`/export/done/${n}`]))
@@ -50,7 +52,7 @@ export const shareSas = (s) => storage(s, FILES_ACCOUNT)?.sas?.find((x) => x.tok
 export const sasRights = (s) => {
   const x = shareSas(s)
   return (
-    running(s, SCAN_APP) && !prd(s, SCAN_APP).props['share.sas'] && Boolean(x) && x.box === SHARE && x.services === 'f' && ['r', 'l', 'c', 'w'].every((p) => x.perms.includes(p)) && !x.perms.includes('d') && sasState(s, FILES_ACCOUNT, x) === 'Active' && x.expires >= s.clock + 7 * DAY
+    running(s, SCAN_APP) && !prd(s, SCAN_APP).props['share.sas'] && Boolean(x) && x.box === SHARE && x.services === 'f' && ['r', 'l', 'c', 'w'].every((p) => x.perms.includes(p)) && !x.perms.includes('d') && sasState(s, FILES_ACCOUNT, x) === 'Active' && x.expires >= s.clock + DAY
   )
 }
 export const picksWritten = (s) => sasRights(s) && Object.entries(storage(s, FILES_ACCOUNT)?.shares?.[SHARE]?.files ?? {}).some(([k, f]) => /^picks\/picks-DUB1-20261124/.test(k) && f.t > updated(s, SCAN_APP))
@@ -61,7 +63,7 @@ export const recounted = (s) => badRejected(s) && (storeOf(s, SCAN_APP).scans ??
 export const exportSas = (s) => {
   const latest = vault(s)?.secrets?.[SAS_SECRET]?.versions?.at(-1)
   const x = storage(s, BLOB_ACCOUNT)?.sas?.find((y) => y.token === clean(latest?.value))
-  return Boolean(x) && latest.enabled !== false && x.box === CONTAINER && x.services === 'b' && x.perms.includes('c') && x.perms.includes('w') && !x.perms.includes('d') && sasState(s, BLOB_ACCOUNT, x) === 'Active' && x.expires >= s.clock + 7 * DAY
+  return Boolean(x) && latest.enabled !== false && x.box === CONTAINER && x.services === 'b' && x.perms.includes('c') && x.perms.includes('w') && !x.perms.includes('d') && sasState(s, BLOB_ACCOUNT, x) === 'Active' && x.expires >= s.clock + DAY
 }
 export const exportFile = (s) => exportSas(s) && Object.keys(storage(s, BLOB_ACCOUNT)?.containers?.[CONTAINER]?.blobs ?? {}).some((k) => /^daily\/customers-2026-11-24\.csv$/.test(k))
 export const zoneFixed = (s) => {
@@ -75,7 +77,8 @@ export const policyFixed = (s) => {
   const p = vault(s)?.access?.[HISTORY_APP] ?? []
   return p.includes('get') && p.length === 1
 }
-export const disabledSeen = (s) => (storeOf(s, HISTORY_APP).denied ?? []).some((d) => d.kind === 'disabled')
+// a learner who removed the pin before the first run never gets the refusal of the disabled version: the fix counts then
+export const disabledSeen = (s) => (storeOf(s, HISTORY_APP).denied ?? []).some((d) => d.kind === 'disabled') || (policyFixed(s) && pinGone(s))
 export const pinGone = (s) => running(s, HISTORY_APP) && !String(propOf(s, HISTORY_APP, 'kv.secret.version') ?? '').trim()
 export const copyRuns = (s) => {
   const x = flowOf(s, HISTORY_APP, 'history-sync-flow')
@@ -101,12 +104,18 @@ export const tokenFixed = (s) => LOGGED.every((n) => running(s, n) && prd(s, n).
 export const log4jFixed = (s) => {
   const a = prd(s, NOTIFY)
   const x = a?.log4j ?? ''
-  return Boolean(a) && running(s, NOTIFY) && a.disableChLogs === true && /raw\?index=mule&/.test(x) && !/index=main/.test(x) && /\$\{sys:splunk\.hec\.token\}/.test(x) && loggingOf(a).cloudhub && loggingOf(a).appenders.some((y) => y.type === 'Http')
+  return Boolean(a) && running(s, NOTIFY) && a.disableChLogs === true && /collector\/raw\?[^"']*\bindex=mule(?![\w-])/.test(x) && !/index=main/.test(x) && /\$\{sys:splunk\.hec\.token\}/.test(x) && loggingOf(a).cloudhub && loggingOf(a).appenders.some((y) => y.type === 'Http')
 }
 export const forwarding = (s) => tokenFixed(s) && log4jFixed(s)
+// the search of one order is kept in lastCorr, so a later search of the learner does not undo the step
 export const traced = (s) => {
-  const l = s.observability?.splunk?.lastSearch
-  return forwarding(s) && Boolean(l) && /correlationId\s*=/.test(l.q) && LOGGED.every((n) => (l.apps ?? []).includes(n)) && (l.newest ?? 0) > updated(s, NOTIFY)
+  const sp = s.observability?.splunk
+  return forwarding(s) && [sp?.lastCorr, sp?.lastSearch].some((l) => Boolean(l) && /correlationId\s*=/i.test(l.q) && LOGGED.every((n) => (l.apps ?? []).includes(n)) && (l.newest ?? 0) > updated(s, NOTIFY))
+}
+// an order sent after the token was put in, kept in the events of Splunk and in the last calls of the API client
+export const orderSent = (s) => {
+  const web = updated(s, WEB)
+  return (s.lastCalls ?? []).some((c) => c.app === WEB && c.env === 'Production' && c.method === 'POST' && /checkout/.test(c.path) && c.status === 201) || (s.observability?.splunk?.events ?? []).some((e) => e.app === WEB && e._time > web)
 }
 export const refusalAlert = (s) => (s.observability?.splunk?.alerts ?? []).some((a) => a.enabled && /_internal/i.test(a.search) && /HttpInputDataHandler/i.test(a.search) && String(a.to ?? '').includes('@'))
 
@@ -168,10 +177,10 @@ How to work: open log4j2.xml from the Package Explorer, read the url of the Http
   files: { 'src/main/resources/log4j2.xml': log4j('main') },
   fixedFiles: { 'src/main/resources/log4j2.xml': log4j('mule') },
   checks: [
-    chk('The index', 'The Http appender sends to the index mule', { in: 'log4j2.xml', has: 'raw\\?index=mule&(amp;)?sourcetype=mule:app' }),
+    chk('The index', 'The Http appender sends to the index mule', { in: 'log4j2.xml', has: 'collector/raw\\?[^"\']*\\bindex=mule(?:&|"|\')' }),
     chk('The index', 'No appender sends to the index main', { in: 'log4j2.xml', not: 'index=main' }),
     chk('Keep what works', 'The CloudHub appender stays in the root logger', { in: 'log4j2.xml', has: '<AppenderRef ref="CLOUDHUB"' }),
-    chk('Keep what works', 'The token is read from the property splunk.hec.token', { in: 'log4j2.xml', has: 'value="Splunk \\$\\{sys:splunk\\.hec\\.token\\}"' }),
+    chk('Keep what works', 'The token is read from the property splunk.hec.token', { in: 'log4j2.xml', has: 'value=["\']Splunk \\$\\{sys:splunk\\.hec\\.token\\}["\']' }),
     chk('Keep what works', 'No token is written into the file', { in: 'log4j2.xml', not: 'Splunk hbr-hec-' }),
   ],
 }

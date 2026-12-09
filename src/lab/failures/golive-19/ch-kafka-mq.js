@@ -127,7 +127,7 @@ export const dlq = [
   ),
   {
     title: 'Redrive the three refunds',
-    how: `MQ, Destinations, ${RQ_QUEUE}, Message Sender: send the body of each of the three valid messages, one after the other. Then delete each of them in Message Browser of ${RQ_DLQ} (acknowledge it there). Leave ${DLQ_POISON}. Move the clock 2 minutes: the log books the three refunds.`,
+    how: `MQ, Destinations, ${RQ_QUEUE}, Message Sender: send the body of each of the three valid messages, one after the other. Then delete each of them in Message Browser of ${RQ_DLQ} (acknowledge it there). Leave ${DLQ_POISON}. Or, in the Message Browser of ${RQ_DLQ}, Get Messages 3 and use Move the 3 shown under Move messages back (never Move all). Move the clock 2 minutes: the log books the three refunds.`,
     done: (s) => redriven(s) && poisonKept(s),
   },
   ask(

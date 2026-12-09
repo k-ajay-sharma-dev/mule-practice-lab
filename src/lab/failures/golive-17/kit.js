@@ -5,7 +5,8 @@ import { changesOf, freshIn, staleIn } from '../../landscape-lineage.js'
 
 export const PRD = 'Production'
 export const runs = (s) => s.landscape?.runs ?? []
-export const okRun = (s, id, after = -1) => runs(s).some((r) => r.id === id && r.ok && r.t > after)
+// the list of runs is cut to the newest 40, so a good run also leaves a mark that stays
+export const okRun = (s, id) => Boolean(s.seen[`landscape:ok:${id}`]) || runs(s).some((r) => r.id === id && r.ok)
 export const failRun = (s, id, app) => runs(s).find((r) => r.id === id && !r.ok && r.failed.includes(app))
 export const seen = (s, key) => Boolean(s.seen[key])
 export const changed = (s, id) => changesOf(s, id).some((c) => c.env === PRD)

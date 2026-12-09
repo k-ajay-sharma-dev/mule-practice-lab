@@ -1,5 +1,5 @@
 // What the steps of the platform failures lab read from the state, and its Studio task.
-import { appNamed, MINUTE, queryLogs } from '../../platform.js'
+import { appNamed, at, MINUTE, queryLogs } from '../../platform.js'
 import { accessOf, can, grantsTo, isOrgAdmin, leastScopes, pipelineMissing } from '../../platform-access.js'
 import { inCidr, resolve, spaceOf, staticIpsOf } from '../../platform-network.js'
 import { ticketOf } from '../../platform-release.js'
@@ -7,7 +7,7 @@ import { chk } from '../../studio-project/kit.js'
 import { apiFlow, apiHead, studioPart } from '../golive-studio/gl-task-kit.js'
 import { CAT_FLOW, CARR_FLOW, PO_FLOW, pagedOk } from './pkgs.js'
 import {
-  BAYLINE, CARR, CAT, CHANGE, CHECK_CID, CICD, ERP_HOST, INES, NW_IP, NW_OTHER, ORD, PARTNER, PARTNER_CLIENT, PAY, PO, PRD, SHIP, SHIP_GOOD_JAR, SPACE, SUPPLIER, SUPPLIER_CLIENT, TRUST_NEW, TRUST_PASSWORD_NEW, WEB,
+  BAYLINE, CARR, CAT, CHANGE, CHECK_CID, CICD, DAY0, ERP_HOST, INES, NW_IP, NW_OTHER, ORD, PARTNER, PARTNER_CLIENT, PAY, PO, PRD, SHIP, SHIP_GOOD_JAR, SPACE, SUPPLIER, SUPPLIER_CLIENT, TRUST_NEW, TRUST_PASSWORD_NEW, WEB,
 } from './base.js'
 
 export const prd = (s, name) => appNamed(s, name, PRD)
@@ -21,11 +21,28 @@ export const answered = (s, name, status, method, path, since = 0) => (s.lastCal
 const calledOk = (s, name, method, path, since = 0) => (s.lastCalls ?? []).some((c) => c.env === PRD && c.app === name && ok2xx(c) && c.method === method && path.test(c.path) && c.t > since)
 const num = (v) => (String(v ?? '').trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : NaN)
 const lastRun = (s, name, flow) => prd(s, name)?.schedules?.find((x) => x.flow === flow)?.last
+// Since when a fix has been in place: the time of the first of the unbroken run of configurations (the history of Runtime
+// Manager) that satisfy `ok`, up to the one that runs now. A later Apply Changes of another property, such as the next step
+// of the lab, does not start the wait again. `ok(props, entry)` reads a history entry or the app itself.
+const fixedSince = (s, name, ok) => {
+  const a = prd(s, name)
+  if (!a || !ok(a.props ?? {}, a)) return Infinity
+  let since = a.updated ?? Infinity
+  const hist = a.history ?? []
+  for (let i = hist.length - 1; i >= 0; i--) {
+    if (hist[i].result === 'Failed') continue
+    if (!hist[i].props || !ok(hist[i].props, hist[i])) break
+    since = hist[i].t
+  }
+  return Math.min(since, a.updated ?? Infinity)
+}
 
 // 1. the retry storm
-export const retryFixed = (s) => running(s, ORD) && num(propOf(s, ORD, 'payments.retry.max')) >= 1 && num(propOf(s, ORD, 'payments.retry.max')) <= 3 && num(propOf(s, ORD, 'payments.retry.waitMs')) >= 1000 && num(propOf(s, ORD, 'payments.retry.waitMs')) <= 30000
-export const webRetryFixed = (s) => running(s, WEB) && num(propOf(s, WEB, 'orders.retry.max')) === 0
-export const stormOver = (s) => retryFixed(s) && webRetryFixed(s) && s.clock >= Math.max(updated(s, ORD), updated(s, WEB)) + 3 * MINUTE
+const retryOk = (p) => num(p['payments.retry.max']) >= 1 && num(p['payments.retry.max']) <= 3 && num(p['payments.retry.waitMs']) >= 1000 && num(p['payments.retry.waitMs']) <= 30000
+const webRetryOk = (p) => num(p['orders.retry.max']) === 0
+export const retryFixed = (s) => running(s, ORD) && retryOk({ ...prd(s, ORD).props, ...prd(s, ORD).secrets })
+export const webRetryFixed = (s) => running(s, WEB) && webRetryOk({ ...prd(s, WEB).props, ...prd(s, WEB).secrets })
+export const stormOver = (s) => retryFixed(s) && webRetryFixed(s) && s.clock >= Math.max(fixedSince(s, ORD, retryOk), fixedSince(s, WEB, webRetryOk)) + 3 * MINUTE
 // 2. the double payment
 export const payIdempotent = (s) => running(s, PAY) && String(propOf(s, PAY, 'idempotency.enabled')).trim() === 'true'
 export const ordSendsKey = (s) => running(s, ORD) && String(propOf(s, ORD, 'payments.idempotency.header') ?? '').trim().toLowerCase() === 'idempotency-key'
@@ -34,10 +51,13 @@ export const refunded = (s) => calledOk(s, PAY, 'POST', /^\/refunds$/)
 export const correlationFixed = (s) => running(s, ORD) && ['AUTO', 'ALWAYS'].includes(String(propOf(s, ORD, 'http.correlation') ?? '').trim().toUpperCase())
 export const searched = (s, test) => Object.keys(s.seen ?? {}).some((k) => k.startsWith('logsearch:') && test(k.slice(10)))
 export const appsWith = (s, cid) => new Set(queryLogs(s, cid, PRD).map((l) => l.app))
-export const traceProved = (s) => correlationFixed(s) && (s.lastCalls ?? []).some((c) => c.app === WEB && c.cid === CHECK_CID && ok2xx(c) && c.t > updated(s, ORD)) && appsWith(s, CHECK_CID).size >= 4 && searched(s, (q) => q.includes(CHECK_CID))
+// the call with the ID of the learner: it is in the calls of the API client, or its lines are in the log of the web shop
+export const sentCheck = (s) => (s.lastCalls ?? []).some((c) => c.cid === CHECK_CID) || appsWith(s, CHECK_CID).has(WEB)
+// four applications wrote the ID, which only a call after the fix of orders-prc-api can do
+export const traceProved = (s) => correlationFixed(s) && appsWith(s, CHECK_CID).size >= 4 && searched(s, (q) => q.includes(CHECK_CID))
 // 4. the memory of the catalog
 export const pageFixed = (s) => running(s, CAT) && pagedOk(prd(s, CAT).props)
-export const catProved = (s) => pageFixed(s) && Boolean(lastRun(s, CAT, CAT_FLOW)?.ok) && lastRun(s, CAT, CAT_FLOW).t > updated(s, CAT) && (prd(s, CAT).store?.refreshed ?? 0) > 0
+export const catProved = (s) => pageFixed(s) && Boolean(lastRun(s, CAT, CAT_FLOW)?.ok) && lastRun(s, CAT, CAT_FLOW).t > fixedSince(s, CAT, pagedOk) && (prd(s, CAT).store?.refreshed ?? 0) > 0
 // 5. the ERP from the private space
 const po = (s) => prd(s, PO)
 export const dnsOk = (s) => Boolean(po(s)) && resolve(s, po(s), ERP_HOST).ok
@@ -50,7 +70,8 @@ export const labelsProved = (s) => staticOk(s) && Boolean(lastRun(s, CARR, CARR_
 // 7. the trust store of the partner listener
 export const trustFixed = (s) => running(s, PARTNER) && String(prd(s, PARTNER).props['tls.truststore'] ?? '').trim() === TRUST_NEW && prd(s, PARTNER).secrets['tls.truststore.password'] === TRUST_PASSWORD_NEW && !prd(s, PARTNER).props['tls.truststore.password']
 export const partnerOpen = (s) => (s.lastCalls ?? []).some((c) => c.env === PRD && c.app === PARTNER && c.status === 0)
-export const tlsProved = (s) => trustFixed(s) && (s.events ?? []).some((e) => e.k === 'in' && e.app === PARTNER && e.env === PRD && e.c === PARTNER_CLIENT && e.s === 200 && e.t > updated(s, PARTNER))
+const trustOk = (p, h) => String(p['tls.truststore'] ?? '').trim() === TRUST_NEW && h.secrets?.['tls.truststore.password'] === TRUST_PASSWORD_NEW && !p['tls.truststore.password']
+export const tlsProved = (s) => trustFixed(s) && (s.events ?? []).some((e) => e.k === 'in' && e.app === PARTNER && e.env === PRD && e.c === PARTNER_CLIENT && e.s === 200 && e.t > fixedSince(s, PARTNER, trustOk))
 // 8. the allowlist of the supplier API
 const supplierApi = (s) => s.apis.find((a) => a.assetId === SUPPLIER && a.env === PRD)
 const entries = (list) => String(list ?? '').split(',').map((x) => x.trim()).filter(Boolean)
@@ -71,14 +92,11 @@ export const inesProved = (s) => inesCan(s) && accessOf(s).audit.some((e) => e.t
 // 10. the pipeline
 const cicd = (s) => accessOf(s).apps.find((x) => x.name === CICD)
 export const scopesBack = (s) => Boolean(cicd(s)) && pipelineMissing(s, cicd(s).clientId).length === 0 && leastScopes(cicd(s))
-export const pipelineGreen = (s) => {
-  const runs = accessOf(s).ci?.runs ?? []
-  const failed = runs.map((r) => r.status).lastIndexOf('Failed')
-  return scopesBack(s) && failed >= 0 && runs.slice(failed + 1).some((r) => r.status === 'Succeeded')
-}
+// a run that went through since the morning began (the red run of 08:46 is not in the way, whatever the list keeps of it)
+export const pipelineGreen = (s) => scopesBack(s) && (accessOf(s).ci?.runs ?? []).some((r) => r.status === 'Succeeded' && r.t >= at(DAY0, 9, 30))
 // 11. the release
 export const rolledBack = (s) => running(s, SHIP) && prd(s, SHIP).jar === SHIP_GOOD_JAR && prd(s, SHIP).pkg === SHIP
-export const trackingProved = (s) => rolledBack(s) && (s.events ?? []).some((e) => e.k === 'in' && e.app === WEB && e.env === PRD && /tracking$/.test(e.p ?? '') && e.s === 200 && e.t > updated(s, SHIP))
+export const trackingProved = (s) => rolledBack(s) && (s.events ?? []).some((e) => e.k === 'in' && e.app === WEB && e.env === PRD && /tracking$/.test(e.p ?? '') && e.s === 200 && e.t > fixedSince(s, SHIP, (p, h) => h.jar === SHIP_GOOD_JAR && h.pkg === SHIP))
 // the closing
 export const ticket = (s) => ticketOf(s, CHANGE)
 export const closed = (s) => ticket(s)?.state === 'Closed' && Boolean(ticket(s).closeCode) && String(ticket(s).closeNotes ?? '').trim().length >= 60

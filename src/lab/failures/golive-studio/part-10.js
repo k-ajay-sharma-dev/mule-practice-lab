@@ -80,7 +80,7 @@ export default {
         name: 'web-shop-exp-api',
         since: SINCE,
         title: 'Check the checkout of web-shop-exp-api against the test plan',
-        how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project web-shop-exp-api. It is about the one correlation ID that the test follows and the line it looks for in Splunk. Then Commit and Push.',
+        how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project web-shop-exp-api. It is about the one correlation ID that the test follows and the line it looks for in Splunk. Then Project, Team, Commit and Push.',
       }),
     },
     {
@@ -89,7 +89,7 @@ export default {
         name: 'notifications-sys-api',
         since: SINCE,
         title: 'Name the order in the confirmation mail',
-        how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project notifications-sys-api. It is about the subject of the mail and what its Logger writes. Then Commit and Push.',
+        how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project notifications-sys-api. It is about the subject of the mail and what its Logger writes. Then Project, Team, Commit and Push.',
       }),
     },
     {
@@ -98,7 +98,7 @@ export default {
         name: 'orders-prc-api',
         since: SINCE,
         title: 'Make a failed order fail in orders-prc-api',
-        how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project orders-prc-api. It is about what the flow does when SAP does not answer. Then Commit and Push.',
+        how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project orders-prc-api. It is about what the flow does when SAP does not answer. Then Project, Team, Commit and Push.',
       }),
     },
   ],

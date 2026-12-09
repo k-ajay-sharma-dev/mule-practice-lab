@@ -11,7 +11,7 @@ export const compareSteps = () => [
 ]
 
 export const layerSteps = () => [
-  { title: 'Layers: what depends on one System API', how: 'Landscape, What depends on this, customers-sys-api: read the callers above it and the scenarios that break.', done: (s) => seen(s, 'landscape:depends:customers-sys-api') },
+  { title: 'Layers: what depends on one System API', how: 'Landscape, What depends on this, the node customers (its full name customers-sys-api shows when you point at it): read the callers above it and the scenarios that break.', done: (s) => seen(s, 'landscape:depends:customers-sys-api') },
   ask2('Layers: who owns connector and credentials', 'The payment provider changes the API key. Which app changes, and which apps above it stay untouched?', 'Only payments-sys-api, which owns the connector and the key. The apps above call its address with their own client ID', ['orders-prc-api and web-shop-exp-api', 'Every app that calls payments-sys-api', 'The API Manager policy of the web shop'], 'Credentials and connectors belong to the System API of the system, so a rotated key is one change in one app.', 1),
   ask2('Layers: why an Experience API never reaches a backend', 'web-shop-exp-api calls orders-prc-api and never a System API. Why?', 'The business flow that joins several systems lives once in the Process API. Every channel gets the same checkout, and the Experience API only shapes it for its channel', ['The gateway forbids it', 'System APIs are slower than Process APIs', 'Experience APIs have no client ID'], 'If each channel called the System APIs, the checkout would be rebuilt in every channel and would change in three places.', 3),
   ask2('Layers: replace a System API', 'customers-sys-api v1 is replaced by v2. What do you check first with the Landscape screen?', 'The apps above it, as the screen lists them, and their address property and contract on the new version. The channels and scenarios of those apps are the ones to test', ['Only the Salesforce org', 'Only the Experience APIs, because they face the customer', 'Nothing: the layers hide the change'], 'Impact analysis follows the call graph upward from the changed app, then the data downward to the systems.', 0),
@@ -20,7 +20,7 @@ export const layerSteps = () => [
 
 export const closingSteps = () => [
   { title: 'Exam: send the order from the web shop', how: 'Landscape, Web shop checkout, Send. Read the correlation ID of the first step.', done: (s) => okRun(s, 'web-checkout') },
-  { title: 'Exam: find the SAP posting', how: 'In the records of step 1 press Open in SAP, VA03.', done: (s) => seen(s, 'landscape:open:SAP') },
+  { title: 'Exam: find the SAP posting', how: 'In the records of step 1 press Open in SAP (the sales order is the transaction VA03).', done: (s) => seen(s, 'landscape:open:SAP') },
   { title: 'Exam: find the customer mail', how: 'In the same records press Open in Mail server.', done: (s) => seen(s, 'landscape:open:Mail server') },
   { title: 'Exam: follow the loyalty points', how: 'Landscape, Mobile app: loyalty points, Send. Then look at the loyalty members in Salesforce.', done: (s) => okRun(s, 'mobile-loyalty') && seen(s, 'landscape:open:Salesforce') },
   { title: 'Exam: look for the order in Splunk', how: 'Landscape, What depends on this, the system Splunk, Open Splunk: the events of the apps that forward their logs carry the correlation ID of the checkout.', done: (s) => seen(s, 'landscape:open:Splunk') },

@@ -60,7 +60,8 @@ export function studioPart(tasks) {
         const main = `src/main/mule/${p.name}.xml`
         p.files = { ...studioFiles({ ...p, files: undefined }), [main]: muleFile(t.main(p)), ...t.files }
         delete p.taskDone
-        s.studioTasks[t.app] = { brief: t.brief, checks: loosened(t.checks), fixed: muleFile(t.fixedMain(p)), fixedFiles: t.fixedFiles }
+        // a change task of the day, not a fault to find: its own title and its own words for the count
+        s.studioTasks[t.app] = { title: t.taskTitle ?? 'Change the project', countText: 'lines done', doneText: 'Every line is done. The task is done.', brief: t.brief, checks: loosened(t.checks), fixed: muleFile(t.fixedMain(p)), fixedFiles: t.fixedFiles }
       }
       return s
     },

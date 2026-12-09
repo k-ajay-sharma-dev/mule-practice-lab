@@ -11,7 +11,7 @@ import { LABS as GOLIVE } from './golive.lab.js'
 import {
   CHANGE, editApp, inject, lighten, K_CLUSTER, K_DLT, K_GROUP, K_TOPIC, K_USER, K_APP, LOY, LOY_KEY, LOY_PRD, MOBILE, MOBILE_CLIENT, ORD, orderBody, PARTNER_CLIENT, PAY, PAY_KEY, PAY_NEW, PROVE_ORDER, SFTP_APP, SFTP_HOST, WEB, WEB_CLIENT, WMS,
 } from './golive-18/base.js'
-import { alertsClear, closed, partnerApi, STUDIO } from './golive-18/checks.js'
+import { alertsClear, closed, partnerApi, settleFacts, STUDIO } from './golive-18/checks.js'
 import { steps as checkout } from './golive-18/ch-checkout.js'
 import { partner, profile } from './golive-18/ch-channels.js'
 import { events, stock } from './golive-18/ch-systems.js'
@@ -65,6 +65,8 @@ const lab = {
     return STUDIO.start(inject(part16()))
   },
   steps: STEPS,
+  // what the API client answered and what the dashboards showed is kept as a fact once it was true (see checks.js)
+  settle: settleFacts,
   why: 'A Production failure is read from the outside in: the symptom of a channel, the Experience API that passes on an error, the Process API whose log names the call that broke, the System API that holds the credential or the address, and the system behind it. At each layer one piece of evidence tells which way to look next: a status (401 is an answer, a timeout is a caller that gave up), the lag of one partition against all, the one client that is refused, the host in an error. Most of the causes of a morning like this are not code but configuration and credentials that changed under it: a rotated key, a value copied from the wrong environment, a revoked right, a tier, a host key. The fix is as small as the cause, it is done under a change, and it is proved with the call that failed. The prevention is a check, an alert per app and a test order that runs all the time.',
   docs: 'https://docs.mulesoft.com/runtime-manager/monitoring',
   solve(start) {

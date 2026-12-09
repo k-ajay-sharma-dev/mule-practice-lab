@@ -80,7 +80,7 @@ How to work: open Global Elements, the Salesforce Config, its connection, and re
       chk('Global Elements', 'The JWT connection reads the key store from ${salesforce.keyStore}', { has: 'jwt-connection[^>]*keyStore="\\$\\{salesforce\\.keyStore\\}"' }),
       chk('Global Elements', 'No keystore file name is typed in the XML', { not: 'keyStore="brightmart' }),
       chk('Keep what works', 'The consumer key, the principal and the audience still come from properties', { has: 'consumerKey="\\$\\{salesforce\\.consumerKey\\}"[^>]*principal="\\$\\{salesforce\\.principal\\}"[^>]*audienceUrl="\\$\\{salesforce\\.audienceUrl\\}"' }),
-      chk('Keep what works', 'The flow loyalty-customer-sync still upserts Accounts on Brightmart_Customer_Id__c', { flow: 'loyalty-customer-sync', has: 'salesforce:upsert[^>]*objectType="Account"[^>]*externalIdFieldName="Brightmart_Customer_Id__c"' }),
+      chk('Keep what works', 'The flow loyalty-customer-sync still upserts Accounts on Brightmart_Customer_Id__c', { flow: 'loyalty-customer-sync', has: '<salesforce:upsert[^>]*objectType="Account"[^>]*externalIdFieldName="Brightmart_Customer_Id__c"' }),
     ],
   },
   {
@@ -98,7 +98,7 @@ How to work: open the flow receive-invoice-idoc and read Program ID of the SAP d
     yaml: sapYaml(SAP_PID_BAD),
     fixedYaml: sapYaml(SAP_PID),
     checks: [
-      chk('The property', `config.yaml has the program ID ${SAP_PID}`, { in: 'config.yaml', has: `programId:\\s*"?${SAP_PID}"?\\s*$` }),
+      chk('The property', `config.yaml has the program ID ${SAP_PID}`, { in: 'config.yaml', has: `programId:\\s*"?${SAP_PID}"?(?=\\s|$)` }),
       chk('The property', `The typo ${SAP_PID_BAD} is not left in config.yaml`, { in: 'config.yaml', not: SAP_PID_BAD }),
       chk('Flow receive-invoice-idoc', 'The document listener reads the program ID from ${sap.programId}', { flow: 'receive-invoice-idoc', has: 'sap:document-listener[^>]*programID="\\$\\{sap\\.programId\\}"' }),
       chk('Flow receive-invoice-idoc', 'No program ID is typed in the listener', { flow: 'receive-invoice-idoc', not: 'programID="MULE' }),

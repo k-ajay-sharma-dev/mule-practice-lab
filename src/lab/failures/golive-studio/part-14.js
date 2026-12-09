@@ -78,7 +78,7 @@ In the project the Database Config still points at the Sandbox server with its l
 
 Change the project so that the host, the database name, the user and the password are the properties db.host, db.name, db.user and db.password, with a pool of db.pool.max connections, and so that the insert uses named parameters. A database that does not answer must reach the caller as 503.
 
-How to work: Global Elements, select Mail_Audit_Config, Edit (the Connection fields take the placeholders). In the flow ${F_MAIL} open the Database Insert, keep the SQL text with :name parameters and fill Input parameters. Handlers are in the error handler of the flow. Commit when every line is ticked (Team, Commit and Push).`,
+How to work: Global Elements, select Mail_Audit_Config, Edit (the Connection fields take the placeholders). In the flow ${F_MAIL} open the Database Insert, keep the SQL text with :name parameters and fill Input parameters. Handlers are in the error handler of the flow. Commit when every line is ticked (Project, Team, Commit and Push).`,
   main: (p) => auditMain(p, false),
   fixedMain: (p) => auditMain(p, true),
   files: { 'src/main/resources/config.yaml': 'http:\n  port: "8081"\n  timeout: "4000"\nmail:\n  gateway:\n    url: https://mail.brightmart.lab\n' },
@@ -127,14 +127,14 @@ const events = {
   after: 'Kafka: the ACLs in Production',
   create: { raml: ramlOf(EVT, 'events') },
   title: 'order-events-sys-api in Studio: the Kafka producer of Production',
-  how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project order-events-sys-api: its Kafka Producer config takes the Production cluster, user and topic from properties. Then Commit and Push.',
+  how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project order-events-sys-api: its Kafka Producer config takes the Production cluster, user and topic from properties. Then Project, Team, Commit and Push.',
   brief: `order-events-sys-api is the System API that owns the Kafka connector of the order events: the Process APIs above it never talk to Kafka, they call POST /events and this API publishes. The Kafka cluster of Production is brightmart-events-prd with three brokers and its own SCRAM user of this System API. Its address, its user, its topic and its acknowledgement setting are properties of the deployment: kafka.bootstrapServers, kafka.username, kafka.topic and kafka.acks. The password is the protected property kafka.password.
 
 In the project the producer still has the Sandbox cluster, the Sandbox user with its password and the Sandbox topic typed in, waits for one broker only (acks ONE) and sends no key. Without a key, the events of one order can land on different partitions and be read out of order.
 
 Change the Kafka Producer config and the Publish so that nothing of Sandbox is typed, the acknowledgement of all in sync replicas is used, and the order id is the key. A cluster that does not answer must reach the caller as 503, so that the Process API can decide what to do.
 
-How to work: Global Elements, select Kafka_Producer_Config, Edit. In the flow ${F_EVENTS} open the Kafka Publish: Topic and Key are fields of its Properties view. ${KAFKA_NS_NOTE} Commit when every line is ticked (Team, Commit and Push).`,
+How to work: Global Elements, select Kafka_Producer_Config, Edit. In the flow ${F_EVENTS} open the Kafka Publish: Topic and Key are fields of its Properties view. ${KAFKA_NS_NOTE} Commit when every line is ticked (Project, Team, Commit and Push).`,
   main: (p) => eventsMain(p, false),
   fixedMain: (p) => eventsMain(p, true),
   files: { 'src/main/resources/config.yaml': 'http:\n  port: "8081"\n  timeout: "6000"\napi:\n  id: "0"\n' },
@@ -184,14 +184,14 @@ const queue = {
   after: 'Anypoint MQ: the queues and the client app',
   create: { raml: ramlOf(RQ, 'order-feed') },
   title: 'returns-queue-sys-api in Studio: the Anypoint MQ client app of Production',
-  how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project returns-queue-sys-api: its Anypoint MQ config takes the client app and the queue of Production from properties. Then Commit and Push.',
+  how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project returns-queue-sys-api: its Anypoint MQ config takes the client app and the queue of Production from properties. Then Project, Team, Commit and Push.',
   brief: `returns-queue-sys-api is the System API that owns the Anypoint MQ client app of Production and its queues, the ones made in the step before. Besides the returns, it takes the order feed of the web shop for the reporting team: POST /order-feed puts one message on the queue. The Process API that sends the feed never holds a client app, it calls this API over HTTP. The queue name is the property mq.queue, the region address is mq.url, and the client app of Production gives mq.clientId and the protected property mq.clientSecret. Each environment has its own queue and its own client app, so none of them is typed in the project.
 
 The project still has the client app and the queue of Sandbox typed in, and the Publish has no correlation id for the people who follow a message through the logs. A System API does not decide what a failed feed means for the customer: when the queue cannot be reached it answers 503 and the caller decides.
 
 Change the Anypoint MQ Config and the Publish so that nothing of Sandbox is typed, the message carries the correlation id as a property, and a queue that does not answer reaches the caller as 503.
 
-How to work: Global Elements, select Anypoint_MQ_Config, Edit. In the flow ${F_FEED} select the Publish: Destination and Properties are fields in its Properties view. Handlers are in the error handler of the flow. Commit when every line is ticked (Team, Commit and Push).`,
+How to work: Global Elements, select Anypoint_MQ_Config, Edit. In the flow ${F_FEED} select the Publish: Destination and Properties are fields in its Properties view. Handlers are in the error handler of the flow. Commit when every line is ticked (Project, Team, Commit and Push).`,
   main: (p) => queueMain(p, false),
   fixedMain: (p) => queueMain(p, true),
   files: { 'src/main/resources/config.yaml': 'http:\n  port: "8081"\n  timeout: "6000"\napi:\n  id: "0"\n' },
@@ -274,7 +274,7 @@ const orders = {
   app: ORD,
   after: 'Anypoint MQ: returns-queue-sys-api with a test refund',
   title: 'orders-prc-api in Studio: publish the order event through the System API',
-  how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project orders-prc-api. A Process API holds no connector: the Kafka producer leaves and the order event and the order feed go through the System APIs. Then Commit and Push.',
+  how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project orders-prc-api. A Process API holds no connector: the Kafka producer leaves and the order event and the order feed go through the System APIs. Then Project, Team, Commit and Push.',
   brief: `orders-prc-api books an order and then has to publish the order event. As the project stands, the Kafka Producer config is inside this Process API and the Process API publishes to Kafka itself. That breaks API-led connectivity: only a System API holds a connector and its credentials, a Process API calls System APIs over HTTP. The Kafka connector belongs to order-events-sys-api, the one you have just prepared, and the cluster user is its secret, not ours.
 
 Take the Kafka producer out. Remove the Kafka Producer config from Global Elements and the Kafka Publish from the flow ${F_ORDERS}, so that no Kafka element is left anywhere in the project. Put an HTTP Request config on the property order-events-sys.url, and in the flow call POST /events with the order id in the body and the correlation id as the header X-Correlation-ID, with its timeout from the property http.timeout and the client_id and client_secret headers read from the properties client.id and client.secret. A System API that does not answer (HTTP:CONNECTIVITY, HTTP:TIMEOUT) must reach the caller as 503.
@@ -283,7 +283,7 @@ The order feed of the web shop for the reporting team is also published from thi
 
 The call that creates the order and the error handler for every other error stay as they are. config.yaml has the two new addresses of Sandbox for a run on your computer, and no secret.
 
-How to work: Global Elements, delete Kafka_Producer_Config and Create two HTTP Request configs (the Connection URL takes the property). In the flow ${F_ORDERS} delete the Kafka Publish, drag two HTTP Requests from the Mule Palette (path, method, body and headers are fields of their Properties view) and put the second in a Try scope. Handlers: the error handler of the flow and the one of the Try. config.yaml is a text file: open it from the Package Explorer. Commit when every line is ticked (Team, Commit and Push).`,
+How to work: Global Elements, delete Kafka_Producer_Config and Create two HTTP Request configs (the Connection URL takes the property). In the flow ${F_ORDERS} delete the Kafka Publish, drag two HTTP Requests from the Mule Palette (path, method, body and headers are fields of their Properties view) and put the second in a Try scope. Handlers: the error handler of the flow and the one of the Try. config.yaml is a text file: open it from the Package Explorer. Commit when every line is ticked (Project, Team, Commit and Push).`,
   main: (p) => ordersMain(p, false),
   fixedMain: (p) => ordersMain(p, true),
   files: { 'src/main/resources/config.yaml': ORDERS_YAML(false) },
@@ -338,12 +338,12 @@ const web = {
   app: WEB,
   after: 'Anypoint MQ: returns-queue-sys-api with a test refund',
   title: 'web-shop-exp-api in Studio: no queue in the Experience API',
-  how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project web-shop-exp-api. An Experience API calls Process APIs only: the Anypoint MQ publish leaves, the feed of the order is the job of orders-prc-api. Then Commit and Push.',
+  how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project web-shop-exp-api. An Experience API calls Process APIs only: the Anypoint MQ publish leaves, the feed of the order is the job of orders-prc-api. Then Project, Team, Commit and Push.',
   brief: `web-shop-exp-api puts a copy of every accepted order on a queue of Anypoint MQ for the reporting team, and the project has the client app and the queue of Sandbox typed in. That breaks API-led connectivity twice: an Experience API holds no connector and no credentials of a backend, and it calls Process APIs only. Anypoint MQ belongs to the System layer (returns-queue-sys-api owns the client app and the queues of Production), and the Process API orders-prc-api, which you changed in the step before, now sends the feed through it. Whether a failed feed may fail an order is decided there: it may not, the order goes on.
 
 Take the queue out of this project. Remove the Anypoint MQ Config from Global Elements and the Anypoint MQ Publish from the flow ${F_CHECKOUT}, so that no Anypoint MQ element and no client app or queue of Sandbox is left. The checkout then does one thing: it calls POST /orders of the Orders Process API, at the address of the property orders-prc.url and with the timeout of the property http.timeout, and answers what it gets.
 
-How to work: Global Elements, select Anypoint_MQ_Config, Delete. In the flow ${F_CHECKOUT} select the Anypoint MQ Publish and delete it from the canvas. Commit when every line is ticked (Team, Commit and Push).`,
+How to work: Global Elements, select Anypoint_MQ_Config, Delete. In the flow ${F_CHECKOUT} select the Anypoint MQ Publish and delete it from the canvas. Commit when every line is ticked (Project, Team, Commit and Push).`,
   main: (p) => webMain(p, false),
   fixedMain: (p) => webMain(p, true),
   files: { 'src/main/resources/config.yaml': `http:\n  port: "8081"\n  timeout: "8000"\norders-prc:\n  url: ${SBX_URL('orders-prc-api')}\n` },

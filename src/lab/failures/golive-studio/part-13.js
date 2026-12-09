@@ -37,7 +37,7 @@ In the project the ID of the Sandbox instance is typed in the API Autodiscovery 
 
 Change the project so that the same jar pairs by what Runtime Manager gives to each environment: the property api.id, and the properties anypoint.platform.client_id and anypoint.platform.client_secret (the secret is a protected property). None of the three is a value in a file.
 
-How to work: open Global Elements of ${NOT}.xml, select API Autodiscovery, Edit: the API ID is a placeholder and the Flow Name is the main flow of the API. Then open config.yaml from the Package Explorer. Commit when every line is ticked (Team, Commit and Push): the pipeline builds the jar that the next step deploys.`,
+How to work: open Global Elements of ${NOT}.xml, select API Autodiscovery, Edit: the API ID is a placeholder and the Flow Name is the main flow of the API. Then open config.yaml from the Package Explorer. Commit when every line is ticked (Project, Team, Commit and Push): the pipeline builds the jar that the next step deploys.`,
   main: (p) => notifyMain(p, false),
   fixedMain: (p) => notifyMain(p, true),
   files: { 'src/main/resources/config.yaml': `http:\n  port: "8081"\n  timeout: "4000"\nmail:\n  gateway:\n    url: https://mail-test.brightmart.lab\napi:\n  id: "${SBX_ID}"\nanypoint:\n  platform:\n    client_id: lab-sbx-platform-id\n    client_secret: lab-sbx-platform-secret\n` },
@@ -110,7 +110,7 @@ const orders = {
 
 Make POST /orders safe against a repeated order: the second request with the same orderId is answered with 409 and does nothing else. In Production the API runs with more than one replica and is restarted at every deploy, so the store that remembers the ids must be persistent, and an id may be forgotten after a day.
 
-How to work: in the flow ${F_ORDERS} put an Idempotent Message Validator first, with the ID expression the order id of the body. Its Object store is a global Object Store configuration (Global Elements, Create, type it in Configuration XML if the form has no field). The duplicate is an error of the validator: handle it before the handler for ANY in the same flow. Commit when every line is ticked (Team, Commit and Push).`,
+How to work: in the flow ${F_ORDERS} put an Idempotent Message Validator first, with the ID expression the order id of the body. Its Object store is a global Object Store configuration (Global Elements, Create, type it in Configuration XML if the form has no field). The duplicate is an error of the validator: handle it before the handler for ANY in the same flow. Commit when every line is ticked (Project, Team, Commit and Push).`,
   main: (p) => ordersMain(p, false),
   fixedMain: (p) => ordersMain(p, true),
   files: { 'src/main/resources/config.yaml': `http:\n  port: "8081"\n  timeout: "6000"\npayments:\n  url: ${SBX_URL('payments-sys-api')}\norders:\n  url: ${SBX_URL('orders-sys-api')}\n` },
@@ -119,8 +119,8 @@ How to work: in the flow ${F_ORDERS} put an Idempotent Message Validator first, 
     chk('The validator', 'The ID expression is the order id of the body', { flow: F_ORDERS, has: '<idempotent-message-validator[^>]*idExpression="#\\[payload\\.orderId\\]"' }),
     chk('The validator', 'The validator comes before the first call to a system', { flow: F_ORDERS, has: '<idempotent-message-validator(?:(?!</flow>).)*<http:request' }),
     chk('The store', 'The validator uses the object store Order_Dedup_Store', { flow: F_ORDERS, has: '<idempotent-message-validator[^>]*objectStore="Order_Dedup_Store"' }),
-    chk('The store', 'The object store is persistent', { has: '<os:object-store[^>]*name="Order_Dedup_Store"(?:(?!/>).)*persistent="true"' }),
-    chk('The store', 'An id is forgotten after 1 day (entryTtl 1, DAYS)', { has: '<os:object-store[^>]*name="Order_Dedup_Store"(?:(?!/>).)*entryTtl="1"(?:(?!/>).)*entryTtlUnit="DAYS"' }),
+    chk('The store', 'The object store is persistent', { has: '<os:object-store(?=[^>]*\\sname="Order_Dedup_Store")(?=[^>]*\\spersistent="true")' }),
+    chk('The store', 'An id is forgotten after 1 day (entryTtl 1, DAYS)', { has: '<os:object-store(?=[^>]*\\sname="Order_Dedup_Store")(?=[^>]*\\sentryTtl="1")(?=[^>]*\\sentryTtlUnit="DAYS")' }),
     chk('The answer', 'A repeated order is an On Error Continue for VALIDATION:DUPLICATE_MESSAGE with the status 409', { flow: F_ORDERS, has: '<on-error-continue[^>]*type="VALIDATION:DUPLICATE_MESSAGE".*?value="409"' }),
     chk('The answer', 'That handler comes before the handler for ANY', { flow: F_ORDERS, has: 'type="VALIDATION:DUPLICATE_MESSAGE"(?:(?!</flow>).)*<on-error-propagate[^>]*type="ANY"' }),
     chk('Keep what works', 'Every other error is still an On Error Propagate with the status 500', { flow: F_ORDERS, has: '<on-error-propagate[^>]*type="ANY".*?value="500"' }),
@@ -172,7 +172,7 @@ const web = {
 
 In the project the credentials of Sandbox are typed into the headers of two calls, and the call for the tracking sends none: in Production it would be refused. Change the three calls so that they send the headers from the properties client.id and client.secret (Runtime Manager gives the secret as a protected property) and pass on the correlation id as X-Correlation-ID, so that one request can be followed through the layers in the logs.
 
-How to work: open ${WEB}.xml, select each HTTP Request in the three flows and set its Headers in the Properties view (an expression: p('client.id') reads a property). Commit when every line is ticked (Team, Commit and Push).`,
+How to work: open ${WEB}.xml, select each HTTP Request in the three flows and set its Headers in the Properties view (an expression: p('client.id') reads a property). Commit when every line is ticked (Project, Team, Commit and Push).`,
   main: (p) => webMain(p, false),
   fixedMain: (p) => webMain(p, true),
   files: { 'src/main/resources/config.yaml': `http:\n  port: "8081"\n  timeout: "8000"\n${CALLS.map(([, api, key]) => `${key.split('.')[0]}:\n  url: ${SBX_URL(api)}`).join('\n')}\n` },

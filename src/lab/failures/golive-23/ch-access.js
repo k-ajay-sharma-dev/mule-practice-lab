@@ -105,7 +105,7 @@ export const release = [
   sawLogs(SHIP),
   {
     title: 'Read the history of shipments-prc-api',
-    how: `Runtime Manager, Production, ${SHIP}, the history of its deployments. Compare the file of config 1 with the file of config 2: 1.5.2 and 1.6.0. The errors in Monitoring start at the minute of 1.6.0.`,
+    how: `Runtime Manager, Production, ${SHIP}, Configuration history. Compare the file of Config 1 with the file of Config 2: 1.5.2 and 1.6.0. The errors in Monitoring start at the minute of 1.6.0.`,
     done: (s) => seen(s, `history:${SHIP}`),
   },
   ask(
@@ -134,7 +134,7 @@ export const release = [
   ),
   {
     title: 'Roll back to the release that worked',
-    how: `Runtime Manager, Production, ${SHIP}, the history of its deployments: the entry of config 1 (1.5.2), Roll back to this configuration. The emergency change ${CHANGE} covers the app. The rolling update keeps the old replica serving until the new one is ready.`,
+    how: `Runtime Manager, Production, ${SHIP}, Configuration history: in the row of Config 1 (1.5.2) press Deploy. It becomes a new configuration with the file and the properties of config 1. The emergency change ${CHANGE} covers the app. The rolling update keeps the old replica serving until the new one is ready.`,
     done: rolledBack,
   },
   {

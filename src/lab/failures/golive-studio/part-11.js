@@ -88,7 +88,7 @@ export default {
         name: 'web-shop-exp-api',
         since: SINCE,
         title: 'Add a pause switch to the checkout of web-shop-exp-api',
-        how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project web-shop-exp-api. It is about the property that the backout plan uses to pause checkout. Then Commit and Push.',
+        how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project web-shop-exp-api. It is about the property that the backout plan uses to pause checkout. Then Project, Team, Commit and Push.',
       }),
     },
     {
@@ -97,7 +97,7 @@ export default {
         name: 'notifications-sys-api',
         since: SINCE,
         title: 'Make notifications-sys-api ready for Production',
-        how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project notifications-sys-api. It is about a mail gateway that restarts. Then Commit and Push, so the jar you deploy has the change.',
+        how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project notifications-sys-api. It is about a mail gateway that restarts. Then Project, Team, Commit and Push, so the jar you deploy has the change.',
       }),
     },
     {
@@ -106,7 +106,7 @@ export default {
         name: 'orders-prc-api',
         since: SINCE,
         title: 'Keep a confirmed order when the mail fails in orders-prc-api',
-        how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project orders-prc-api. It is about the confirmation mail, which must not fail an order. Then Commit and Push.',
+        how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project orders-prc-api. It is about the confirmation mail, which must not fail an order. Then Project, Team, Commit and Push.',
       }),
     },
   ],

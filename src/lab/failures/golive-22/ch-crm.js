@@ -93,7 +93,8 @@ export const shopify = [
   {
     title: 'Compare the order API with the store',
     how: `API client, Production, ${SHO}, GET /orders. The newest order is from before 06:40. In Shopify, Orders, the store has taken an order every few minutes since then.`,
-    done: (s) => called(s, SHO, 200, 'GET', /^\/orders/) && seen(s, 'shopify:orders'),
+    // the call stays in lastCalls for the newest 30 calls only: once the app is subscribed again the comparison was made
+    done: (s) => (called(s, SHO, 200, 'GET', /^\/orders/) || subscribed(s)) && seen(s, 'shopify:orders'),
   },
   {
     title: `Look at the app ${SHP_APP} in Shopify`,
@@ -136,7 +137,7 @@ export const shopify = [
   ),
   {
     title: 'Put the new credentials into the bridge',
-    how: `Shopify, Apps, ${SHP_APP}, API credentials. Reveal the Admin API access token (it is shown once) and the API secret key. Runtime Manager, Production, ${SHB}, Settings, Properties: the protected properties shopify.accessToken and shopify.apiSecret get the new values. Apply Changes.`,
+    how: `Shopify, Apps, ${SHP_APP}, API credentials. Reveal the Admin API access token (it is shown once: copy it before you leave the page; if it is lost, Uninstall app and Install app give a new one, and the subscription is created again) and the API secret key. Runtime Manager, Production, ${SHB}, Settings, Properties: the protected properties shopify.accessToken and shopify.apiSecret get the new values. Apply Changes.`,
     done: secretsOk,
   },
   {

@@ -2,6 +2,7 @@
 import { useEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import { rebrandText } from '../../lab/rebrand.js'
+import { LAB_CHECKPOINT_KEY } from '../../store/local.js'
 
 export const isState = (s) => Number.isFinite(s?.clock) && ['apps', 'apis', 'projects', 'assets', 'studio', 'queues', 'mail', 'events', 'traffic', 'clients', 'monAlerts', 'rmAlerts'].every((k) => Array.isArray(s[k])) && typeof s.seen === 'object' && typeof s.creds === 'object'
 export function read(key) {
@@ -12,12 +13,47 @@ export function read(key) {
     return null
   }
 }
+// A save that does not fit makes room by dropping what matters least, then tries again, so the work of the lab in front of
+// the learner is not lost without a word: the runs of the labs used longest ago go first (with their marks), then the marks
+// of the newest lab, then the copy that the last lab keeps under its own key (the run is also stored under its lab id).
+function makeRoom(key) {
+  const drop = (k) => {
+    if (k === key || localStorage.getItem(k) === null) return false
+    localStorage.removeItem(k)
+    return true
+  }
+  const ids = read(RUNS) ?? []
+  for (const old of ids.slice(1).reverse()) {
+    const gone = [drop(runKey(old)), drop(marksKey(old))].some(Boolean)
+    if (gone) {
+      try {
+        localStorage.setItem(RUNS, JSON.stringify(ids.filter((x) => x !== old)))
+      } catch {
+        // the list is small: when even it does not fit, the next try finds the room the runs left
+      }
+      return true
+    }
+  }
+  if (ids[0] && drop(marksKey(ids[0]))) return true
+  return key.startsWith(RUN) && drop(LAB_CHECKPOINT_KEY)
+}
 export function write(key, value) {
+  let text
   try {
-    localStorage.setItem(key, JSON.stringify(value))
+    text = JSON.stringify(value)
+    // each try that fails drops one more thing, and there are only a few things to drop
+    for (let i = 0; i < 20; i++) {
+      try {
+        localStorage.setItem(key, text)
+        return true
+      } catch {
+        if (!makeRoom(key)) break
+      }
+    }
   } catch {
     // storage blocked or full: the console lasts for this visit
   }
+  return false
 }
 // changes that are not in the console state yet (an edit in Studio): each gives its own before the page unloads
 const waiting = new Set()

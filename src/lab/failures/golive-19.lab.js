@@ -16,7 +16,7 @@ import { editApp } from './golive-18/base.js'
 import {
   AMQ, AMQ_FAILOVER, AMQ_Q, CE, CHANGE, inject, K_CLUSTER, K_GROUP, K_TOPIC, LEGACY, light, OE, OH, ORA, ORA_USER, pickupBody, RL, RQ, RQ_DLQ, RQ_QUEUE, SB_NS, SB_Q, SECRET, SP, TEST_PICKUP, VAULT,
 } from './golive-19/base.js'
-import { alertsClear, closed, mqSecret, STUDIO } from './golive-19/checks.js'
+import { alertsClear, closed, mqSecret, settleFacts, STUDIO } from './golive-19/checks.js'
 import { activemq, bus } from './golive-19/ch-amq-sb.js'
 import { dlq, kafka, mq } from './golive-19/ch-kafka-mq.js'
 import { oracle, pool, sql } from './golive-19/ch-sql-oracle.js'
@@ -81,6 +81,8 @@ const lab = {
     return STUDIO.start(inject(part16()))
   },
   steps: STEPS,
+  // what the events and the newest log lines showed is kept as a fact once it was true (see checks.js)
+  settle: settleFacts,
   why: 'A failure of a database or a broker is read from the app outward: the log of the System API names what its connector got back, and each answer points to a different side. Login failed means that the database is up and refused the password. A lag of 0 with quiet screens means that nothing is arriving, not that the consumers are stuck. A 401 invalid_client is a secret that the broker no longer knows. A listener that stopped with a lost transport is an address that cannot follow a master. A message delivered again and again with no limit blocks the ones behind it, and a lock that ends before the work does gives duplicates and then dead letters. The fix is as small as the cause and is done under a change. The prevention is the same for all of them: keep the values that matter in version control, check them after every change, put an alert on every integration app, and let a test message cross each path all the time.',
   docs: 'https://docs.mulesoft.com/runtime-manager/monitoring',
   solve(start) {

@@ -2,13 +2,13 @@
 // quota of a partner (a contract tier). Experience API symptoms, System API and policy causes.
 import { ask, sawLogs } from '../../platform-kit.js'
 import { LOY, LOY_KEY, LOY_PRD, LOY_SANDBOX, MOBILE, MOBILE_CLIENT, PARTNER, PARTNER_CLIENT } from './base.js'
-import { answered, contractOf, loyaltyFixed, partnerApi, partnerProved, profileProved, seen, tierFixed } from './checks.js'
+import { contractOf, latched, loyaltyFixed, partnerApi, partnerProved, profileProved, seen, tierFixed } from './checks.js'
 
 export const profile = [
   {
     title: 'See the profile screen fail yourself',
     how: `API client, Production, ${MOBILE}, Send as ${MOBILE_CLIENT}, GET /me/C-7. The answer is 502 and has an X-Correlation-ID.`,
-    done: (s) => answered(s, MOBILE, 502, 'GET', /^\/me\//),
+    done: (s) => latched(s, 'profile502'),
   },
   {
     title: 'Follow the call in the Visualizer',
@@ -95,7 +95,7 @@ export const partner = [
   ),
   {
     title: `Move ${PARTNER_CLIENT} to Gold`,
-    how: `API Manager, Production, ${PARTNER}, Client Applications, ${PARTNER_CLIENT}: change the tier to Gold. The contract must be Approved at the end.`,
+    how: `API Manager, Production, ${PARTNER}, Contracts, ${PARTNER_CLIENT}: Change tier, choose Gold. The contract must be Approved at the end.`,
     done: (s) => Boolean(contractOf(s)) && tierFixed(s),
   },
   {

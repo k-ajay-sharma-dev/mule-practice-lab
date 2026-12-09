@@ -92,7 +92,7 @@ export const stock = [
   ),
   {
     title: 'Read the host key of the server',
-    how: `Systems, Servers, ${SFTP_HOST}, Server tab. Read the host key, its fingerprint and the known_hosts line, and the server log: the new key was made at 06:15.`,
+    how: `SFTP and FTP from the console menu (Files and data): type ${SFTP_HOST} in the Host field, or pick it in the Site Manager, then open the Server tab under the file lists. Read the host key, its fingerprint and the known_hosts line, and the server log: the new key was made at 06:15.`,
     done: (s) => seen(s, `server:${SFTP_HOST}`) || seen(s, `sftp:${SFTP_HOST}`),
   },
   ask(

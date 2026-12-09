@@ -21,7 +21,12 @@ const flowName = (api, route) => `${route}:${api}-config`
 
 // the model answer of the main file: the scaffold of the API with the main flow and the flows of the team in place of its own
 function modelMain(api, flows) {
-  let xml = scaffoldXml({ name: api, version: versionOf(api), raml: ramlOf(estateDef(api)) }).replace('  <http:listener-config', '  <configuration-properties file="config.yaml"/>\n\n  <http:listener-config')
+  // API Autodiscovery stays: the learner added it in the step before, and a file without it would take the link to API Manager away
+  let xml = scaffoldXml({ name: api, version: versionOf(api), raml: ramlOf(estateDef(api)) })
+    .replace('  <http:listener-config', '  <configuration-properties file="config.yaml"/>\n\n  <http:listener-config')
+    .replace('      xmlns:apikit=', '      xmlns:api-gateway="http://www.mulesoft.org/schema/mule/api-gateway"\n      xmlns:apikit=')
+    .replace(`  <flow name="${api}-main">`, `  <api-gateway:autodiscovery apiId="@{api.id}" flowRef="${api}-main" doc:name="API Autodiscovery"/>\n\n  <flow name="${api}-main">`)
+    .replace(/@\{/g, '${')
   for (const [name, body] of Object.entries(flows)) {
     const open = `<flow name="${name}">`
     xml = xml.replace(new RegExp(`${esc(open)}[\\s\\S]*?</flow>`), () => `${open}\n${at(body)}\n  </flow>`)

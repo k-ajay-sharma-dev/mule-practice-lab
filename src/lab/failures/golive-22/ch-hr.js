@@ -131,7 +131,7 @@ export const servicenow = [
   ),
   {
     title: 'Give the bridge a limit of its own',
-    how: `System Web Services, Rate Limit Rules, New. Type User, User ${SN_USER}, Requests per hour 300, Active. Save. Leave the rule for all users as it is.`,
+    how: `System Web Services, Rate Limit Rules, New. Name Warehouse alert bridge, Apply to User, User ${SN_USER}, Request limit per hour 300 (100 is the least that works), Active ticked. Save. Leave the rule for all users as it is.`,
     done: rateFixed,
   },
   {

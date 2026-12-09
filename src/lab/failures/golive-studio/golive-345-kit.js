@@ -5,7 +5,7 @@
 // component in its Properties view, and the property names that the console step of the same day sets in Runtime Manager.
 // The task is the kind of a fix task (a list of checks on the files, see studio-fix.js), with its own title and texts.
 //
-// Each step ends with Commit and Push: the pipeline builds the jar of the app (version 1.0.0, the file the next console step
+// Each step ends with Project, Team, Commit and Push: the pipeline builds the jar of the app (version 1.0.0, the file the next console step
 // deploys: jarsOf lists it once). Studio opens the first project whose task is not done and committed (StudioInConsole.jsx),
 // so the learner meets the three projects in the order of the steps.
 import { wrapMule } from '../../../studio/lab-task.js'
@@ -63,7 +63,7 @@ export function studioPart(projects) {
       after: p.after,
       step: {
         title: p.title,
-        how: `Open Anypoint Studio from the console menu and do the task of ${p.app} in its Task tab, then Commit and Push. ${p.about}`,
+        how: `Open Anypoint Studio from the console menu and do the task of ${p.app} in its Task tab, then Project, Team, Commit and Push. ${p.about}`,
         done: done(p),
       },
     })),

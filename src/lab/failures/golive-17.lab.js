@@ -23,7 +23,7 @@ const solved16 = () => {
   return structuredClone(SOLVED)
 }
 
-const okRun = (s, id) => (s.landscape?.runs ?? []).some((r) => r.id === id && r.ok)
+const okRun = (s, id) => Boolean(s.seen[`landscape:ok:${id}`]) || (s.landscape?.runs ?? []).some((r) => r.id === id && r.ok)
 const run = (s, id) => runScenario(s, id).state
 
 const intro = [

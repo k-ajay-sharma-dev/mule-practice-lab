@@ -208,7 +208,7 @@ export function inject(prd) {
     test: 'Each flow works again and its alert clears.',
     backout: 'Put the earlier value back.',
     start: at(DAY0, 5, 50),
-    end: at(DAY0, 23, 0),
+    end: at(DAY0 + 2, 23, 0),
     rollbackMinutes: 30,
     cis: CHANGED,
     state: 'Implement',
@@ -243,6 +243,9 @@ export function light(state) {
   const orgs = Object.fromEntries(Object.entries(s.salesforce?.orgs ?? {}).map(([k, o]) => [k, { login: cut(o.loginHistory, 14), api: cut(o.apiLog, 10) }]))
   lighten(s, 2)
   s.events = cut(s.events, 120)
+  // storage accounts and mailboxes are not part of this lab: they keep their newest lines and messages
+  each(s.systems?.storage, (x) => (x.log = cut(x.log, 4)))
+  each(s.mailServer?.accounts, (acc) => each(acc.folders, (f) => void (Array.isArray(f) && f.splice(0, Math.max(0, f.length - 3)))))
   for (const side of Object.values(s.sides ?? {})) {
     if (side.sap) {
       side.sap.idocs = cut(side.sap.idocs, 24)

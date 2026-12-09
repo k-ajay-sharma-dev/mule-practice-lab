@@ -2,7 +2,7 @@
 // with a transport) and the invoices of SAP do not reach Mule (a program ID with a typo, silent in the app).
 import { ask } from '../../platform-kit.js'
 import { SAP_APP, SAP_DEST, SAP_PARTNER, SAP_PID, SAP_PID_BAD, SAP_USER } from './base.js'
-import { answered, invoicesProved, ordersProved, pidFixed, profileFixed, rfcPasswordFixed, rfcUnlocked, seen, stuckOrders, updated } from './checks.js'
+import { answered, invoicesProved, ordersProved, pidFixed, profileFixed, rfcPasswordFixed, rfcUnlocked, seen, stuckOrders } from './checks.js'
 import { studioStep } from './studio.js'
 
 export const orders = [
@@ -41,7 +41,7 @@ export const orders = [
   {
     title: 'Watch an order go to SAP',
     how: 'Move the clock 3 minutes. The log of the app says ORDERS05 sent with a tRFC TID, the API answers 202, and SU01 shows 0 failed logons for the user.',
-    done: (s) => rfcPasswordFixed(s) && rfcUnlocked(s) && answered(s, 202, updated(s, SAP_APP)),
+    done: (s) => rfcPasswordFixed(s) && rfcUnlocked(s) && answered(s, 202),
   },
   {
     title: 'Find the web orders in WE02',
@@ -97,7 +97,7 @@ export const invoices = [
   },
   {
     title: `Read the history of ${SAP_APP}`,
-    how: `Runtime Manager, Production, ${SAP_APP}, the history of its deployments. Compare the property sap.programId of the entry before 05:10 with the one of 05:10.`,
+    how: `Runtime Manager, Applications, Production, ${SAP_APP}, Configuration history in the left menu (one line for each Apply Changes). Compare the property sap.programId of the entry before 05:10 with the one of 05:10.`,
     done: (s) => seen(s, `history:${SAP_APP}`),
   },
   ask(

@@ -79,10 +79,19 @@ function trim(state) {
   if (s.mailServer) s.mailServer.log = cut(s.mailServer.log, 2)
   each(s.systems?.servers, (x) => (x.log = cut(x.log, 3)))
   each(s.systems?.storage, (x) => (x.log = cut(x.log, 1)))
+  // the mailboxes of the mail server keep their newest messages only
+  each(s.mailServer?.accounts, (a) => each(a.folders, (f) => void (Array.isArray(f) && f.splice(0, Math.max(0, f.length - 3)))))
   each(s.systems?.vaults, (x) => (x.log = cut(x.log, 1)))
   if (s.systems) s.systems.transfers = cut(s.systems.transfers, 1)
   each(s.serviceBus?.namespaces, (x) => (x.requests = cut(x.requests, 1)))
   if (s.snowflake) for (const k of ['queries', 'logins']) s.snowflake[k] = cut(s.snowflake[k], 1)
+  // this lab does not use the data platform: the rows of the stock tables and the files of their stages keep only the newest ones
+  for (const db of Object.values(s.snowflake?.dbs ?? {})) {
+    for (const sc of Object.values(db.schemas ?? {})) {
+      for (const t of Object.values(sc.tables ?? {})) t.rows = cut(t.rows, 8)
+      for (const st of Object.values(sc.stages ?? {})) for (const k of Object.keys(st.files ?? {}).slice(0, -3)) delete st.files[k]
+    }
+  }
   each(s.databases?.servers, (x) => (x.errorlog = cut(x.errorlog, 2)))
   each(s.salesforce?.orgs, (o) => {
     o.apiLog = cut(o.apiLog, 2)
@@ -119,6 +128,14 @@ export function lighten(state, logs = 1) {
   if (s.mailServer) s.mailServer.log = cut(s.mailServer.log, 3)
   each(s.systems?.servers, (x) => (x.log = cut(x.log, 4)))
   each(s.systems?.vaults, (x) => (x.log = cut(x.log, 6)))
+  each(s.systems?.storage, (x) => (x.log = cut(x.log, 4)))
+  // the data platform is not part of this lab: its tables and stages keep the newest rows and files
+  for (const db of Object.values(s.snowflake?.dbs ?? {})) {
+    for (const sc of Object.values(db.schemas ?? {})) {
+      for (const tb of Object.values(sc.tables ?? {})) tb.rows = cut(tb.rows, 8)
+      for (const st of Object.values(sc.stages ?? {})) for (const k of Object.keys(st.files ?? {}).slice(0, -3)) delete st.files[k]
+    }
+  }
   if (s.observability?.splunk) {
     s.observability.splunk.events = cut(s.observability.splunk.events, 20)
     s.observability.splunk.internal = cut(s.observability.splunk.internal, 5)
@@ -213,10 +230,14 @@ export function inject(prd) {
   h.lis.slow = [
     { from: at(DAY0, 6, 50), to: at(DAY0, 7, 40), min: 24000, max: 46000 },
     { from: at(DAY0, 10, 20), to: at(DAY0, 10, 50), min: 24000, max: 46000 },
+    // a second chance: a learner who fixed the interface after 10:20 proves it through this window
+    { from: at(DAY0, 12, 20), to: at(DAY0, 12, 50), min: 24000, max: 46000 },
+    { from: at(DAY0, 14, 20), to: at(DAY0, 14, 50), min: 24000, max: 46000 },
+    { from: at(DAY0, 16, 20), to: at(DAY0, 16, 50), min: 24000, max: 46000 },
   ]
   const mrns = ['880107', '880153', '880198', '880236', '880271']
   const feed = []
-  for (let k = 0; k < 62; k++) {
+  for (let k = 0; k < 100; k++) {
     const t = at(DAY0, 6, 50) + Math.floor(k / 2) * 12 * MINUTE + (k % 2) * 4 * MINUTE
     const mrn = mrns[Math.floor(k / 2) % mrns.length]
     const p = PATIENTS[mrn]
@@ -269,7 +290,7 @@ export function inject(prd) {
     test: 'Each feed works again and its alert clears.',
     backout: 'Put the earlier value back.',
     start: at(DAY0, 6, 0),
-    end: at(DAY0, 23, 0),
+    end: at(DAY0 + 2, 23, 0),
     rollbackMinutes: 30,
     cis: CHANGED,
     state: 'Implement',

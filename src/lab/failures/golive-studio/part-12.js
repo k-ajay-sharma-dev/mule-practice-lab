@@ -89,7 +89,7 @@ Change the project so that one jar runs in both environments, and add the log ap
 
 How to work: the three HTTP Request configurations are in Global Elements of ${WEB}.xml (select one, Edit, Connection). The properties file is selected in the Configuration properties global element. The three YAML files and log4j2.xml are text files in src/main/resources: open them from the Package Explorer and edit them.
 
-When the lines are ticked, commit the project (Team, Commit and Push). The pipeline builds the jar that Runtime Manager deploys in the step after this one. The Splunk token itself is not in the project: Runtime Manager holds it as the protected property splunk.hec.token.`,
+When the lines are ticked, commit the project (Project, Team, Commit and Push). The pipeline builds the jar that Runtime Manager deploys in the step after this one. The Splunk token itself is not in the project: Runtime Manager holds it as the protected property splunk.hec.token.`,
   main: (p) => webMain(p, false),
   fixedMain: (p) => webMain(p, true),
   files: {
@@ -188,7 +188,7 @@ In the project the flow for POST /orders catches every error and answers CONFIRM
 
 How to work: open ${ORD}.xml, select the flow ${F_ORDERS}, and change its error handler in the canvas: select the error handler scope, change the type of each handler and its components in the Properties view. Keep the logging of the correlation id. The status goes in the variable httpStatus: the listener of the main flow answers with it.
 
-Commit the project when every line is ticked (Team, Commit and Push).`,
+Commit the project when every line is ticked (Project, Team, Commit and Push).`,
   main: (p) => ordersMain(p, false),
   fixedMain: (p) => ordersMain(p, true),
   files: { 'src/main/resources/config.yaml': 'http:\n  port: "8081"\n  timeout: "6000"\npayments:\n  url: ' + SBX_URL('payments-sys-api') + '\norders:\n  url: ' + SBX_URL('orders-sys-api') + '\n' },
@@ -244,7 +244,7 @@ The log lines of the mail flow and of the text message flow print the address or
 
 The token of the mail gateway is typed in config.yaml, and so it travels with the jar and the repository. It must come only from the protected property mail.gateway.token of Runtime Manager: the flows already read it with p('mail.gateway.token'). Take it out of the file.
 
-How to work: open ${NOT}.xml, change the Logger components of the two flows in the Properties view (the Message field), and open config.yaml from the Package Explorer for the token. Commit the project when every line is ticked (Team, Commit and Push).`,
+How to work: open ${NOT}.xml, change the Logger components of the two flows in the Properties view (the Message field), and open config.yaml from the Package Explorer for the token. Commit the project when every line is ticked (Project, Team, Commit and Push).`,
   main: (p) => notifyMain(p, false),
   fixedMain: (p) => notifyMain(p, true),
   files: { 'src/main/resources/config.yaml': NOT_YAML(true) },

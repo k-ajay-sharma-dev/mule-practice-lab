@@ -22,7 +22,7 @@ import { access, release } from './golive-23/ch-access.js'
 
 const intro = {
   title: 'Read the reports of the week',
-  how: 'Open the Inbox from the menu under Lab tools. Twelve mails came in between 07:52 and 09:24 from the Digital team, Support, the Catalog owner, the ERP team, Bayline, the network team, two partners, the Integration team, Release and Tidewater Pay. Each chapter below takes one of them.',
+  how: 'Open the Inbox (the button at the top of the console, or the menu under Lab tools). Twelve mails came in between 07:52 and 09:24 from the Digital team, Support, the Catalog owner, the ERP team, Bayline, the network team, two partners, the Integration team, Release and Tidewater Pay. Each chapter below takes one of them.',
   done: (s) => Boolean(s.seen?.inbox),
 }
 

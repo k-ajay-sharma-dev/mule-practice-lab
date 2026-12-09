@@ -112,12 +112,12 @@ export const hl7 = [
   ),
   {
     title: 'Answer on receipt',
-    how: `Runtime Manager, Production, ${HL7}, Settings, Properties. Set hl7.ackMode to ON_RECEIPT and Apply Changes. Do this before 10:20, when the index job starts again.`,
+    how: `Runtime Manager, Production, ${HL7}, Settings, Properties. Set hl7.ackMode to ON_RECEIPT and Apply Changes. Do this before 10:20, when the index job starts again (a fix made later is proved by the next slow window: the LIS is slow again from 12:20, 14:20 and 16:20 for 30 minutes).`,
     done: ackOnReceipt,
   },
   {
     title: 'Prove it through the next slow window',
-    how: `Move the clock until 10:55, 10 minutes at a time. In Bayview LIS no new Duplicate row appears from 10:20. In Message Browser the messages of the window have AA at the first try, and the ACK timeouts of ${HL7_IFACE} do not grow.`,
+    how: `Move the clock 10 minutes at a time until the slow window of the LIS has passed: 10:55 for the window 10:20 to 10:50, or 5 minutes after the end of the next window (12:55, 14:55, 16:55) if your change came after 10:20. In Bayview LIS no new Duplicate row appears from 10:20. In Message Browser the messages of the window have AA at the first try, and the ACK timeouts of ${HL7_IFACE} do not grow.`,
     done: noMoreCopies,
   },
   ask(

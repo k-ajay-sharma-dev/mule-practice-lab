@@ -2,7 +2,7 @@
 // a storm, a payment that is charged twice, and a trace that stops at the Process API.
 import { ask } from '../../platform-kit.js'
 import { CHANGE, CHECK_CID, ORD, PAY, TICKET_CID, WEB, WEB_CLIENT } from './base.js'
-import { answered, correlationFixed, ordSendsKey, payIdempotent, refunded, retryFixed, searched, seen, STUDIO, stormOver, traceProved, webRetryFixed } from './checks.js'
+import { answered, correlationFixed, ordSendsKey, payIdempotent, refunded, retryFixed, searched, seen, sentCheck, STUDIO, stormOver, traceProved, webRetryFixed } from './checks.js'
 
 export const steps = [
   // ---- 1. the retry storm
@@ -18,7 +18,7 @@ export const steps = [
   },
   {
     title: 'Find what the night release changed',
-    how: `Runtime Manager, Production, ${ORD}, the history of its deployments. Compare the entry of 04:30 with the one before it: two properties were added for the payment calls. Do the same for ${WEB}.`,
+    how: `Runtime Manager, Production, ${ORD}, Configuration history. Open Config 3 (04:30) and the Config before it, and compare their properties: four were added, the retries of the payment calls, the header of the key and http.correlation. Do the same for ${WEB}: two were added.`,
     done: (s) => seen(s, `history:${ORD}`) && seen(s, `history:${WEB}`),
   },
   ask(
@@ -129,7 +129,7 @@ export const steps = [
     title: 'Send a checkout with an ID of your own',
     how: `API client, ${WEB}, Send as ${WEB_CLIENT}, POST /checkout with the body below. Set X-Correlation-ID to ${CHECK_CID}. The answer is 201.`,
     code: '{"orderId":"O-7723","cartId":"K-55","customerId":"C-7","payment":"card","lines":[{"sku":"H-100","qty":2}]}',
-    done: (s) => correlationFixed(s) && answered(s, WEB, 201, 'POST', /^\/checkout$/) && (s.lastCalls ?? []).some((c) => c.cid === CHECK_CID),
+    done: (s) => correlationFixed(s) && answered(s, WEB, 201, 'POST', /^\/checkout$/) && sentCheck(s),
   },
   {
     title: 'Prove that one ID spans the layers',

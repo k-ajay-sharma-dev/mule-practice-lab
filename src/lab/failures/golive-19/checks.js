@@ -1,5 +1,5 @@
 // What the steps of the data and messaging failures lab read from the state, and its Studio task.
-import { appNamed, MINUTE } from '../../platform.js'
+import { appNamed, mark, MINUTE } from '../../platform.js'
 import { clientApps } from '../../platform-mq.js'
 import { ticketOf } from '../../platform-release.js'
 import { chk } from '../../studio-project/kit.js'
@@ -17,6 +17,17 @@ export const updated = (s, name) => prd(s, name)?.updated ?? Infinity
 export const seen = (s, key) => Boolean(s.seen?.[key])
 const store = (s, name) => prd(s, name)?.store ?? {}
 const lines = (s, name) => prd(s, name)?.logs ?? []
+// What the events of the last minutes and the newest log lines show moves on while the learner works (an app that is changed
+// again starts a new line of its log), so a step that reads it keeps a fact in the saved state (s.seen) once it was true.
+// settleFacts() is the settle of the lab: it writes the facts after each change.
+const FACTS = {
+  history: (s) => historyFixed(s) && lines(s, OH).some((l) => /Copied \d+ new orders/.test(l.text) && l.t > updated(s, OH)),
+  carrier: (s) => carrierAnswers(s),
+  ledger: (s) => ledgerBooks(s),
+}
+const factKey = (k) => `fact:${k}`
+export const latched = (s, k) => seen(s, factKey(k)) || Boolean(FACTS[k](s))
+export const settleFacts = (s) => Object.keys(FACTS).reduce((x, k) => (!seen(x, factKey(k)) && FACTS[k](x) ? mark(x, factKey(k)) : x), s)
 const num = (v) => (String(v ?? '').trim() === '' ? NaN : Number(v))
 export const alerted = (s, name) => (s.monAlerts ?? []).some((a) => a.enabled && a.env === PRD && a.resource === 'Application' && a.name_ === name && a.metric === 'Message Error Count')
 
@@ -28,7 +39,7 @@ export const versionRead = (s) => {
 }
 export const passwordRight = (s) => Boolean(versionRead(s)) && versionRead(s).enabled !== false && [OLD_PASSWORD, NEW_PASSWORD].includes(versionRead(s).value)
 export const historyFixed = (s) => running(s, OH) && passwordRight(s)
-export const historyProved = (s) => historyFixed(s) && lines(s, OH).some((l) => /Copied \d+ new orders/.test(l.text) && l.t > updated(s, OH))
+export const historyProved = (s) => historyFixed(s) && latched(s, 'history')
 
 // 2. the locked Oracle user and the forgotten copy of the app
 const ora = (s) => s.databases?.servers?.[ORA]
@@ -40,10 +51,11 @@ export const accountBack = (s) => legacyStopped(s) && unlocked(s) && (store(s, C
 // 3. the reporting session and the pool of the carrier app
 export const blockerGone = (s) => !(ora(s)?.locks ?? []).some((l) => ora(s).sessions.find((x) => x.id === l.s)?.kind !== 'app')
 export const timeoutBack = (s) => running(s, CE) && num(propOf(s, CE, 'db.queryTimeout')) >= 1 && num(propOf(s, CE, 'db.queryTimeout')) <= 30
-export const carrierProved = (s) => {
+const carrierAnswers = (s) => {
   const recent = (s.events ?? []).filter((e) => e.k === 'in' && e.app === CE && e.env === PRD && e.t > s.clock - 2 * MINUTE)
   return accountBack(s) && blockerGone(s) && timeoutBack(s) && recent.length >= 3 && recent.every((e) => e.s === 201)
 }
+export const carrierProved = (s) => accountBack(s) && blockerGone(s) && timeoutBack(s) && latched(s, 'carrier')
 export const hung = (s) => (ora(s)?.sessions ?? []).some((x) => x.kind === 'app' && x.blockedBy)
 
 // 4. the order topic of Kafka
@@ -70,7 +82,8 @@ export const failoverUrl = (s) => {
   return /^failover:\(/.test(u) && u.includes('amq1-prd.brightmart.lab') && u.includes('amq2-prd.brightmart.lab')
 }
 export const ledgerFixed = (s) => running(s, RL) && failoverUrl(s)
-export const ledgerProved = (s) => ledgerFixed(s) && (brokerOf(s)?.conns ?? []).some((c) => c.app === RL && !c.broken) && lines(s, RL).some((l) => /Booked \d+ refund/.test(l.text) && l.t > updated(s, RL))
+const ledgerBooks = (s) => ledgerFixed(s) && (brokerOf(s)?.conns ?? []).some((c) => c.app === RL && !c.broken) && lines(s, RL).some((l) => /Booked \d+ refund/.test(l.text) && l.t > updated(s, RL))
+export const ledgerProved = (s) => ledgerFixed(s) && latched(s, 'ledger')
 // 8. the poison refund
 export const redeliveryFixed = (s) => running(s, RL) && redeliveriesOf({ ...prd(s, RL)?.props, ...prd(s, RL)?.secrets }) >= 1 && redeliveriesOf({ ...prd(s, RL)?.props, ...prd(s, RL)?.secrets }) <= 10
 export const poisonParked = (s) => (brokerOf(s)?.queues?.[AMQ_DLQ]?.messages ?? []).some((m) => String(m.body).includes(AMQ_POISON))
@@ -126,7 +139,7 @@ How to work: Global Elements, select AMQ_Config, Edit: the Broker URL of the Fac
     chk('The connection', 'The broker address is the property jms.url', { has: '<jms:factory-configuration[^>]*brokerUrl="\\$\\{jms\\.url\\}"' }),
     chk('The connection', 'No host of a broker is typed in the XML', { not: 'amq1-prd|amq2-prd|tcp://' }),
     chk('The property', 'config.yaml gives jms.url a failover address', { in: 'config.yaml', has: 'url:\\s*"?failover:\\(' }),
-    chk('The property', 'The address names both hosts of the pair', { in: 'config.yaml', has: 'amq1-prd\\.brightmart\\.lab:61616[^"\\n]*amq2-prd\\.brightmart\\.lab:61616' }),
+    chk('The property', 'The address names both hosts of the pair', { in: 'config.yaml', has: '(?:amq1-prd\\.brightmart\\.lab:61616[^"\\n]*amq2-prd\\.brightmart\\.lab:61616|amq2-prd\\.brightmart\\.lab:61616[^"\\n]*amq1-prd\\.brightmart\\.lab:61616)' }),
     chk('The property', 'randomize is false, so the client tries amq1 first', { in: 'config.yaml', has: 'randomize=false' }),
     chk('Keep what works', 'The listener still reads the queue from the property jms.queue', { flow: F_REFUND, has: '<jms:listener[^>]*destination="\\$\\{jms\\.queue\\}"' }),
   ],

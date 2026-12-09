@@ -46,11 +46,10 @@ export const unrouted = (s) => mine(s).filter((r) => r.assignment_group !== want
 export const routed = (s) => aclFixed(s) && mine(s).length >= 3 && unrouted(s).length === 0
 const allRule = (s) => sn(s)?.rateRules?.find((r) => r.sys_id === SN_RULE)
 export const ruleOf = (s) => (svc(s) ? ruleFor(sn(s), svc(s)) : null)
-export const rateFixed = (s) => Boolean(ruleOf(s)) && ruleOf(s).type === 'User' && Number(ruleOf(s).limit) >= 200 && Boolean(allRule(s)?.active) && Number(allRule(s).limit) <= 100
+export const rateFixed = (s) => Boolean(ruleOf(s)) && ruleOf(s).type === 'User' && Number(ruleOf(s).limit) >= 100 && Boolean(allRule(s)?.active) && Number(allRule(s).limit) <= 100
 export const alertsFlow = (s) => rateFixed(s) && running(s, SN) && answeredOk(s, SN, s.clock - 3 * MINUTE) && !answeredBad(s, SN, s.clock - 3 * MINUTE)
 export const SN_TEST = 'WMS-DUB1:dock_door_7'
-export const alertProved = (s) => routed(s) && rateFixed(s) && mine(s).some((r) => r.correlation_id === SN_TEST && r.assignment_group === wantGroup(s, r)) && (s.lastCalls ?? []).some((c) => c.env === PRD && c.app === SN && c.status === 201 && c.method === 'POST' && /^\/alerts/.test(c.path))
-
+export const alertProved = (s) => routed(s) && rateFixed(s) && mine(s).some((r) => r.correlation_id === SN_TEST && r.assignment_group === wantGroup(s, r))
 // ---------- Dynamics ----------
 export const dynRegId = (s) => prd(s, DYN)?.props?.['azure.clientId']
 const reg = (s) => regOf(s.msgraph, dynRegId(s))
@@ -76,7 +75,7 @@ export const sub = (s) =>
 export const subscribed = (s) => running(s, SHB) && Boolean(sub(s))
 export const secretsOk = (s) => subscribed(s) && propOf(s, SHB, 'shopify.apiSecret') === shopApp(s)?.secret && propOf(s, SHB, 'shopify.accessToken') === shopApp(s)?.token && !prd(s, SHB).props['shopify.apiSecret'] && !prd(s, SHB).props['shopify.accessToken']
 export const newOrders = (s) => (shop(s)?.orders ?? []).filter((o) => !o.test && o.t > Math.max(updated(s, SHB), sub(s)?.created ?? Infinity) + MINUTE && o.t < s.clock - 2 * MINUTE)
-export const ordersArrive = (s) => secretsOk(s) && newOrders(s).length >= 2 && newOrders(s).every((o) => (prd(s, SHO)?.store?.orders ?? []).some((x) => x.order === o.name))
+export const ordersArrive = (s) => secretsOk(s) && newOrders(s).length >= 1 && newOrders(s).every((o) => (prd(s, SHO)?.store?.orders ?? []).some((x) => x.order === o.name))
 
 // ---------- Epic ----------
 const epicReg = (s) => (s.epic?.apps ?? []).find((a) => a.prodId === prd(s, EPIC)?.props?.['epic.clientId'])
@@ -92,9 +91,17 @@ export const ackOnReceipt = (s) => running(s, HL7) && String(prd(s, HL7).props['
 const copies = (s, from = 0) => (lis(s)?.encounters ?? []).filter((e, i, all) => e.t >= from && all.slice(0, i).some((o) => o.visit === e.visit && o.mrn === e.mrn))
 export const WINDOW2 = at(DAY0, 10, 20)
 export const windowEnd = at(DAY0, 10, 55)
-const inWindow = (s) => (s.hl7?.log ?? []).filter((e) => e.leg === HL7_IFACE && e.t >= WINDOW2 && e.t < windowEnd)
+const inWindow = (s, w) => (s.hl7?.log ?? []).filter((e) => e.leg === HL7_IFACE && e.t >= w.from && e.t < w.to)
 // the second slow window of the LIS passed after the fix: its messages had their ACK at once and opened no visit twice
-export const noMoreCopies = (s) => ackOnReceipt(s) && updated(s, HL7) < WINDOW2 && s.clock >= windowEnd && copies(s, WINDOW2).length === 0 && inWindow(s).length >= 3 && !inWindow(s).some((e) => e.status === 'timeout')
+// the first slow window that starts after the fix (10:20, or 12:20 for a fix that came later) passed with every ACK in time and no visit opened twice
+export const noMoreCopies = (s) => {
+  if (!ackOnReceipt(s)) return false
+  const fix = updated(s, HL7)
+  const w = (s.hl7?.lis?.slow ?? []).find((x) => x.from >= WINDOW2 && x.from >= fix)
+  if (!w || s.clock < w.to + 5 * MINUTE) return false
+  const seenIn = inWindow(s, w)
+  return copies(s, w.from).length === 0 && seenIn.length >= 3 && !seenIn.some((e) => e.status === 'timeout')
+}
 
 // ---------- AWS ----------
 const aws = (s) => s.aws
@@ -144,8 +151,8 @@ How to work: open the flow ${F_EPIC}, select the Transform Message that builds t
   files: { 'src/main/resources/config.yaml': epicConfig('brightmart-sync-2026-10') },
   fixedFiles: { 'src/main/resources/config.yaml': epicConfig(EPIC_KID) },
   checks: [
-    chk('The flow', 'The kid of the header is the property epic.jwt.kid', { flow: F_EPIC, has: "kid:\\s*p\\('epic\\.jwt\\.kid'\\)" }),
-    chk('The flow', 'No kid is typed in the flow', { flow: F_EPIC, not: 'kid:\\s*"' }),
+    chk('The flow', 'The kid of the header is the property epic.jwt.kid', { flow: F_EPIC, has: "kid\"?\\s*:\\s*(?:Mule::)?p\\(\\s*'epic\\.jwt\\.kid'\\s*\\)" }),
+    chk('The flow', 'No kid is typed in the flow', { flow: F_EPIC, not: 'kid"?\\s*:\\s*"' }),
     chk('The property', 'config.yaml names the kid of this month', { in: 'config.yaml', has: 'kid:\\s*"?brightmart-sync-2026-11"?' }),
     chk('The property', 'The kid of last month is not left in a file', { not: 'brightmart-sync-2026-10' }),
     chk('Keep what works', 'The flow still posts to the token endpoint', { flow: F_EPIC, has: '<http:request[^>]*method="POST"' }),

@@ -112,7 +112,7 @@ export const hasFlow = (name) => `<(?:sub-)?flow\\s+name="${esc(name)}"`
 // ANY is written without a type, and quotes and brackets inside an attribute are escaped.
 const readings = (text) => {
   const same = text
-    .replace(/(<http:request\b[^>]*?\s)path="(?=\$\{[^}]*(?:url|uri)|https?:\/\/)/gi, '$1url="')
+    .replace(/(<http:request\b[^>]*?\s)path=(["'])(?=\$\{[^}]*(?:url|uri)|https?:\/\/)/gi, '$1url=$2')
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
   const typed = same.replace(/<(on-error-(?:continue|propagate))(?![^>]*\stype=)(?=[\s>])/g, '<$1 type="ANY"')
@@ -120,7 +120,9 @@ const readings = (text) => {
   const plain = typed
     .replace(/\sdoc:(?:name|id)\s*=\s*(?:"[^"<]*"|'[^'<]*')/g, '')
     .replace(/(<set-variable)(\s+value\s*=\s*(?:"[^"<]*"|'[^'<]*'))(\s+variableName\s*=\s*(?:"[^"<]*"|'[^'<]*'))/g, '$1$3$2')
-  return [...new Set([text, same, typed, plain, ...[typed, plain].map((t) => t.replace(/&gt;/g, '>').replace(/&lt;/g, '<'))])]
+  // Studio writes the value of a header or a body inside CDATA: the same text without the wrapper (when it holds no tag)
+  const bare = plain.replace(/<!\[CDATA\[([^<]*?)\]\]>/g, '$1')
+  return [...new Set([text, same, typed, plain, bare, ...[typed, plain, bare].map((t) => t.replace(/&gt;/g, '>').replace(/&lt;/g, '<'))])]
 }
 export function checkFix(checks, files) {
   const cache = new Map()

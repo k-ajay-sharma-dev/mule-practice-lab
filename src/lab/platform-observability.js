@@ -443,6 +443,13 @@ export const runSearch = (state, query, range = '60m') =>
     o.splunk.lastSearch = { q: String(query).slice(0, 300), range, t: now, n: r.count, events: r.events.length, newest: Number.isFinite(newest) ? newest : null, apps: [...new Set(r.events.map((e) => e.app).filter(Boolean))].slice(0, 6), error: r.error }
     see(s, 'splunk:search')
     if (/index\s*=\s*_internal/i.test(query)) see(s, 'splunk:internal')
+    // A search of one correlation ID is kept apart from the last search, so a later search does not erase the proof (lab made):
+    // it is replaced only by a search that found as many apps and events that are as new.
+    if (/correlationId\s*=/i.test(query) && o.splunk.lastSearch.apps.length) {
+      const prev = o.splunk.lastCorr
+      const l = o.splunk.lastSearch
+      if (!prev || (l.apps.length >= prev.apps.length && (l.newest ?? 0) >= (prev.newest ?? 0))) o.splunk.lastCorr = { ...l }
+    }
   })
 export const viewHec = (state) => edit(state, (s) => see(s, 'splunk:hec'))
 export const viewAlerts = (state) => edit(state, (s) => see(s, 'splunk:alerts'))

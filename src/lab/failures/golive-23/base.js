@@ -131,7 +131,13 @@ const lines = (s, name, rows) => {
   const a = appNamed(s, name, PRD)
   for (const [t, level, text] of rows) a.logs.push({ t, level, text, logger: LOGGER, config: a.config, keep: true })
   a.logs.sort((x, y) => x.t - y.t)
-  if (a.logs.length > 110) a.logs.splice(0, a.logs.length - 110)
+  // the lines of the traffic that the engine wrote go first, the lines of the morning stay (an app that took requests since
+  // 08:10 would otherwise lose its 07:46 and 08:03 lines here)
+  while (a.logs.length > 110) {
+    const old = a.logs.findIndex((l) => !l.keep)
+    if (old < 0) break
+    a.logs.splice(old, 1)
+  }
 }
 const apiIdOf = (s, name) => appNamed(s, name, PRD).props['api.id']
 // requests of an app that the dashboard counts
@@ -154,7 +160,7 @@ const reports = () => {
     m(at(DAY0, 9, 2), 'Northwind Supplies', 'Our purchase order calls get 403 since 08:00', `Since 08:00 every call of our system to supplier-exp-api is refused with 403, and we changed nothing in the call. We moved our servers to a new hosting provider last night. Our calls now come from ${NW_RANGE}.\nNorthwind IT`),
     m(at(DAY0, 9, 8), 'Ines Park, Integration', 'I cannot deploy carriers-sys-api 1.9.2', 'Runtime Manager answers 403 "You do not have permission to perform this action" when I deploy the hotfix of the label push to Production. Sandbox works. Last week I could deploy to both. Can somebody tell me what changed?\nInes'),
     m(at(DAY0, 9, 12), 'Ana Moreau, Release', 'The release pipeline of returns-prc-api is red', 'The GitHub Actions run of release 1.3.1 stops at the deploy step with a 403 and nothing reaches Production. The same pipeline went through last week. Nobody changed the workflow file.\nAna, release manager'),
-    m(at(DAY0, 9, 18), 'Brightmart Support', 'Tracking pages show an error', 'Since about 08:15 the tracking page of an order ("Where is my parcel") shows "Something went wrong" in the web shop and in the app. All other pages work. The release of shipments-prc-api 1.6.0 went out at 08:10.\nNoor, Support lead'),
+    m(at(DAY0, 9, 18), 'Brightmart Support', 'Tracking pages show an error', 'Since about 08:15 the tracking page of an order ("Where is my parcel") shows "Something went wrong" in the web shop and in the app. All other pages work. The release of shipments-prc-api 1.6.0 went out at 08:08.\nNoor, Support lead'),
     m(at(DAY0, 9, 24), 'Tidewater Pay, risk team', 'Request volume of your live key', 'Between 08:40 and 09:10 your live key sent 41,230 requests, about 27 times the 1,500 an hour you usually send, and most of them repeat the same payment attempt. Above 600 requests a minute we answer 429 for 30 seconds. If the volume does not drop we suspend the key at 12:00.\nTidewater Pay risk team'),
   ]
 }
@@ -251,12 +257,13 @@ export function inject(prd) {
   storm.push([day(8, 52, 40), 'ERROR', `event:${cid(1)} Retries exhausted: 13 calls to payments-sys-api in 41 seconds (payments.retry.max ${RETRY_MAX}, payments.retry.waitMs 0). Answering 504`])
   storm.push([day(8, 53, 20), 'WARN', `event:${cid(2)} Call payments-sys-api POST /payments failed: 429 in 58 ms. Retry 1 of ${RETRY_MAX} after 0 ms`])
   lines(s, ORD, storm)
+  // the click of the web shop carries the same ID as the Process API below it: one ID is followed from the web shop into orders
   lines(s, WEB, [
-    [day(8, 52, 5), 'INFO', `event:${cid(0)} POST /checkout received, attempt 1 of 3`],
-    [day(8, 52, 17), 'WARN', `event:${cid(0)} Call orders-prc-api POST /orders timed out after 8000 ms. Retry 1 of ${WEB_RETRY} after 0 ms (orders.retry.max ${WEB_RETRY})`],
-    [day(8, 52, 26), 'INFO', `event:${cid(0)} POST /checkout received, attempt 2 of 3`],
-    [day(8, 52, 36), 'WARN', `event:${cid(0)} Call orders-prc-api POST /orders timed out after 8000 ms. Retry 2 of ${WEB_RETRY} after 0 ms`],
-    [day(8, 52, 44), 'ERROR', `event:${cid(0)} Attempt 3 of 3 failed. Answering 504 to the customer. 39 calls to payments-sys-api were made for this click`],
+    [day(8, 52, 5), 'INFO', `event:${cid(1)} POST /checkout received, attempt 1 of 3`],
+    [day(8, 52, 17), 'WARN', `event:${cid(1)} Call orders-prc-api POST /orders timed out after 8000 ms. Retry 1 of ${WEB_RETRY} after 0 ms (orders.retry.max ${WEB_RETRY})`],
+    [day(8, 52, 26), 'INFO', `event:${cid(1)} POST /checkout received, attempt 2 of 3`],
+    [day(8, 52, 36), 'WARN', `event:${cid(1)} Call orders-prc-api POST /orders timed out after 8000 ms. Retry 2 of ${WEB_RETRY} after 0 ms`],
+    [day(8, 52, 44), 'ERROR', `event:${cid(1)} Attempt 3 of 3 failed. Answering 504 to the customer. 39 calls to payments-sys-api were made for this click`],
   ])
   lines(s, PAY, [
     [day(8, 41, 20), 'WARN', `event:${cid(1)} Tidewater Pay answered 429 Too Many Requests: rate limit of 600 requests a minute exceeded. Retry-After 30`],
@@ -303,7 +310,8 @@ export function inject(prd) {
     test: 'Each channel works again and its alert or run is green.',
     backout: 'Put the earlier value back. Roll an app back to its earlier configuration.',
     start: day(8, 0),
-    end: day(23, 0),
+    // the window of the change is long: a learner who moves the clock by hours must still be able to apply a change
+    end: at(DAY0 + 2, 23, 0),
     rollbackMinutes: 30,
     cis: CHANGED,
     state: 'Implement',
@@ -314,6 +322,10 @@ export function inject(prd) {
   s.release.tickets = [...s.release.tickets, ticket]
   // the denied deploy of Ines is in the audit log
   accessOf(s).audit.push({ t: day(9, 6), user: INES, product: 'Runtime Manager', action: 'Manage Applications', type: 'Deploy', object: 'carriers-sys-api in Ecommerce, Production', bg: 'ecom', env: PRD, result: 'Denied' })
+  // The rest of the landscape keeps its apps and the history of the day, and its jobs rest for this morning: each tick of
+  // the clock would write their logs, events and records again, and the saved run (a few MB for the whole site) would fill up.
+  const mine = new Set([...CHANGED, 'customers-sys-api', 'inventory-sys-api', 'orders-sys-api'])
+  for (const a of s.apps) if (!mine.has(a.name)) for (const x of a.schedules ?? []) x.enabled = false
   s.clock = day(9, 30)
   s.seen = {}
   s.lastCalls = []

@@ -2,7 +2,7 @@
 // snapshot job that was paused. The logs of three apps and the schedule of a System API are the evidence.
 import { ask, sawLogs } from '../../platform-kit.js'
 import { DW_APP, DW_FLOW, HEC_TOKEN, LOGGED, NOTIFY, WEB, WEB_CLIENT } from './base.js'
-import { dwEnabled, dwRan, log4jFixed, refusalAlert, seen, STUDIO, tokenFixed, traced } from './checks.js'
+import { dwEnabled, dwRan, log4jFixed, orderSent, refusalAlert, seen, STUDIO, tokenFixed, traced } from './checks.js'
 
 export const splunk = [
   {
@@ -12,7 +12,7 @@ export const splunk = [
   },
   {
     title: 'Ask Splunk what it refuses',
-    how: `Splunk, Settings, Data inputs, HTTP Event Collector: read the token ${HEC_TOKEN}. Then search index=_internal sourcetype=splunkd HttpInputDataHandler over Last 60 minutes: each refused request names a reason and a reply code.`,
+    how: `Splunk, Settings, Data inputs, HTTP Event Collector: read the token ${HEC_TOKEN}. Then search index=_internal sourcetype=splunkd HttpInputDataHandler over Last 24 hours (the refusals are from the night, so a short time picker may show nothing): each refused request names a reason and a reply code.`,
     done: (s) => seen(s, 'splunk:hec') && seen(s, 'splunk:internal'),
   },
   ask(
@@ -36,7 +36,7 @@ export const splunk = [
     title: 'Send an order and look again',
     how: `API client, Production, ${WEB}, Send as ${WEB_CLIENT}, POST /checkout with the body below. Move the clock 2 minutes. In Splunk search index=mule over Last 15 minutes: which apps send events now? Then search index=_internal HttpInputDataHandler again and read the reply code.`,
     code: '{"orderId":"O-7752","cartId":"K-61","customerId":"C-7","payment":"card","lines":[{"sku":"H-100","qty":1}]}',
-    done: (s) => tokenFixed(s) && (s.lastCalls ?? []).some((c) => c.app === WEB && c.env === 'Production' && c.method === 'POST' && /checkout/.test(c.path) && c.status === 201) && seen(s, 'splunk:search'),
+    done: (s) => tokenFixed(s) && orderSent(s) && seen(s, 'splunk:search'),
   },
   ask(
     'Why one app is still silent',
