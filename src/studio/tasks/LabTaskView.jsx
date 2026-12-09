@@ -37,6 +37,8 @@ export default function LabTaskView() {
   if (!task) return <div className="tk-root tk-empty">This lab has no task in Studio.</div>
   const done = all || host?.taskDone
   const next = results.findIndex((r) => !r.pass)
+  // "How to do it" under each line: a build task has it; a small task of a go-live part asks for it with `hints` and brings its model answer in fixedFiles
+  const showHow = task.build || (task.hints && task.checks && task.fixedFiles)
   // a task can bring its own title (the go-live labs: "Set the properties of the app"); the usual ones follow its kind
   const title = task.title ?? (task.build ? 'Build the project' : fix ? 'Find the cause and fix the flow' : 'Build the integration flow')
   const copy = (kind) => buildTaskPrompt({ title, brief: task.brief, results: results.map((r) => ({ ...r, pass: done || r.pass })), files, active: state.active }, kind)
@@ -66,13 +68,13 @@ export default function LabTaskView() {
         <div className="tk-side">
           {done && <div className="tk-solved" role="status"><span>{task.doneText ?? (task.build ? 'The project is built. The task is done.' : fix ? 'The flow is fixed. The task is done.' : 'The flow is built. The task is done.')}</span></div>}
           <div className="tk-bar"><b className="tk-count">{done ? results.length : passed} of {results.length} {task.countText ?? (task.build ? 'parts of the project in place' : fix ? 'conditions met' : 'parts of the flow in place')}</b></div>
-          {task.build && !done && <p className="tk-how-note">Work from top to bottom. Open <b>How to do it</b> under a line to see the file, the flow and the components to drag in. Some settings have no field on the canvas and are typed in Configuration XML. The canvas keeps them when you change something else.</p>}
+          {showHow && !done && <p className="tk-how-note">Work from top to bottom. Open <b>How to do it</b> under a line to see the file, the flow and the components to drag in. Some settings have no field on the canvas and are typed in Configuration XML. The canvas keeps them when you change something else.</p>}
           <ul className="tk-reqs">
             {results.map((r, i) => (
               <li key={r.label + i} data-pass={done || r.pass} style={{ listStyle: 'none', color: done || r.pass ? 'var(--st-ok)' : 'inherit' }}>
                 {r.group && r.group !== results[i - 1]?.group && <div style={{ fontWeight: 700, color: 'var(--st-text)', margin: '10px 0 3px' }}>{r.group}</div>}
                 {done || r.pass ? '✔' : '○'} {r.label}
-                {task.build && !done && !r.pass && <How check={task.checks[i]} files={task.fixedFiles} next={i === next} />}
+                {showHow && !done && !r.pass && <How check={task.checks[i]} files={task.fixedFiles} next={i === next} />}
               </li>
             ))}
           </ul>
