@@ -15,6 +15,7 @@ import { LAYER_PROPERTY } from '../platform-led.js'
 import { sideView } from '../platform-sides.js'
 import { addWorkNote, closeTicket, newTicket, playApprovers, requestApproval, setTicket, startImplement, toReview, whenText } from '../platform-release.js'
 import { app, ask, call, called, change, OPS } from '../platform-kit.js'
+import { withStudio } from './golive-studio/index.js'
 import { loginsOf, newOracle, newSqlServer, runSql, serverOf, tablesOf, usersOf } from '../platform-db.js'
 import { ADMIN_ROLES as SF_ADMIN_ROLES, ADMIN_USER as SF_ADMIN_USER, brightmartOrders, countOf as sfCountOf, formatAt, newSnowflake, publicKeyOf, runWorksheet, script as snowflakeScript, stageAt } from '../platform-snowflake.js'
 import { DB as ORA_DB, DB_PRD as ORA_DB_PRD, EVENTS as ORA_EVENTS, HOST_PRD as ORA_HOST_PRD, NAME as ORA_APP, SHIPMENTS as ORA_SHIPMENTS, urlOf as oraUrlOf } from './setup-oracle.pkg.js'
@@ -4086,4 +4087,4 @@ const part16 = {
   answers: { 4: 1, 11: 1 },
 }
 
-export const LABS = [part1, part2, part3, part4, part5, part6, part7, part8, part9, part10, part11, part12, part13, part14, part15, part16]
+export const LABS = [part1, part2, part3, part4, part5, part6, part7, part8, part9, part10, part11, part12, part13, part14, part15, part16].map(withStudio)
