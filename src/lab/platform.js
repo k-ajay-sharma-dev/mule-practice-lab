@@ -1167,11 +1167,13 @@ export const studioFlows = (project) => [
   ...(parseRaml(project.raml).model?.resources ?? []).flatMap((r) => Object.keys(r.methods).map((m) => `${m}:${r.path.replace(/\//g, '\\').replace(/\{(\w+)\}/g, '($1)')}:${project.name}-config`)),
 ]
 // The files the Deploy Application page can choose
-export const jarsOf = (s) => [
-  ...s.studio.filter((p) => p.jar).map((p) => ({ jar: p.jar, pkg: p.pkg ?? 'api', project: p.name, raml: p.raml, autodiscovery: p.autodiscovery, ...(p.xml && { xml: p.xml }) })),
-  // a name, or { pkg, autodiscovery } for an application that is linked to API Manager
-  ...(s.jars ?? []).map((j) => (typeof j === 'string' ? { pkg: j } : j)).map((j) => ({ jar: `${j.pkg}-1.0.0-mule-application.jar`, ...j })),
-]
+export const jarsOf = (s) =>
+  [
+    ...s.studio.filter((p) => p.jar).map((p) => ({ jar: p.jar, pkg: p.pkg ?? 'api', project: p.name, raml: p.raml, autodiscovery: p.autodiscovery, ...(p.xml && { xml: p.xml }) })),
+    // a name, or { pkg, autodiscovery } for an application that is linked to API Manager
+    ...(s.jars ?? []).map((j) => (typeof j === 'string' ? { pkg: j } : j)).map((j) => ({ jar: `${j.pkg}-1.0.0-mule-application.jar`, ...j })),
+    // a file is listed once: the jar a Studio project built stands for the prepared file of the same name (go-live labs)
+  ].filter((j, i, all) => all.findIndex((x) => x.jar === j.jar) === i)
 
 // ---------- API Manager ----------
 
