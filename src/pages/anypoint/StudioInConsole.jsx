@@ -9,7 +9,10 @@ import { autodiscoveryOf, studioFiles } from '../../studio/scaffold.js'
 // it from an API published in Exchange, the files the learner edits are kept in it, API Autodiscovery in the main file
 // becomes the autodiscovery of the project, and Team > Commit and Push builds the jar through the release pipeline.
 export default function StudioInConsole({ state, update, place, go }) {
-  const project = state.studio.find((p) => p.name === place.project) ?? state.studio.at(-1)
+  // With several projects, Studio opens the first one whose task is still open (not done, or not committed yet), chosen when
+  // the page opens so the project does not change under the learner who has just finished its task. Else the last project.
+  const [pending] = useState(() => state.studio.find((p) => state.studioTasks?.[p.assetId] && !(p.taskDone && p.jar))?.name)
+  const project = state.studio.find((p) => p.name === place.project) ?? state.studio.find((p) => p.name === pending) ?? state.studio.at(-1)
   const name = project?.name
   const live = useRef({ update, name })
   live.current = { update, name }
