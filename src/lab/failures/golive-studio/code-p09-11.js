@@ -2,7 +2,7 @@
 // orders-prc-api (Process) and web-shop-exp-api (Experience). Each project is written for a stage, so a part starts with
 // what the part before it left in Studio and the learner changes it for the day:
 //   notifications-sys-api  0 typed values, 1 properties (part 9), 2 order named in the mail (part 10), 3 ready for Production (part 11)
-//   orders-prc-api         0 typed values, 1 properties (part 9), 2 a failed order fails (part 10)
+//   orders-prc-api         0 typed values, 1 properties (part 9), 2 a failed order fails (part 10), 3 the mail is not critical (part 11)
 //   web-shop-exp-api       0 default log4j2.xml, 1 Splunk in log4j2.xml (part 9), 2 one correlation ID (part 10), 3 pause switch (part 11)
 // All values are practice values of the lab. The addresses, ids and secrets are the ones of the deploy sheet or look like them.
 import { studioFiles } from '../../../studio/scaffold.js'
@@ -130,7 +130,16 @@ ${dw('The order failed', `{ message: 'The order could not be placed', correlatio
       </on-error-propagate>
     </error-handler>`
   // the first version sends the mail before the stock is reserved
-  const steps = stage < 2 ? [customer, mail, reserve] : [customer, reserve, mail]
+  // part 11: the mail is a side effect, so a gateway that is down must not fail an order whose stock is reserved
+  const safeMail = `    <try doc:name="Mail, not critical">
+${mail.replace(/^/gm, '  ')}
+      <error-handler>
+        <on-error-continue type="HTTP:SERVICE_UNAVAILABLE, HTTP:CONNECTIVITY, HTTP:TIMEOUT">
+          <logger level="WARN" message="#['Order ' ++ (vars.order.orderId default 'n/a') ++ ' confirmed, mail not sent: ' ++ (error.description default '') ++ ', correlation ' ++ correlationId]"/>
+        </on-error-continue>
+      </error-handler>
+    </try>`
+  const steps = stage < 2 ? [customer, mail, reserve] : [customer, reserve, stage >= 3 ? safeMail : mail]
   return `  <flow name="post:\\orders:orders-prc-api-config">
     <logger level="INFO" message="#['Order ' ++ (payload.orderId default 'n/a') ++ ' received']"/>
     <set-variable variableName="order" value="#[payload]"/>

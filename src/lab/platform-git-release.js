@@ -83,5 +83,7 @@ const releaseAsk = {
 export function withRelease(lab) {
   if (NO_RELEASE.has(lab.id)) return lab
   if (ASK_RELEASE.has(lab.id)) return { ...lab, steps: [...lab.steps, releaseAsk], answers: { ...lab.answers, [lab.steps.length]: releaseAsk.right } }
-  return { ...lab, steps: [...lab.steps, releaseStep], solve: (s) => releaseAll(lab.solve(s), s) }
+  // the pull request step is not added any more: it was the same busywork at the end of almost every lab and taught nothing
+  // that the lab itself was about. releaseStep and releaseAll stay for a lab that wants to ask for it on purpose.
+  return lab
 }

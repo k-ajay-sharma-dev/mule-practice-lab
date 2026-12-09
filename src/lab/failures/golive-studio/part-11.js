@@ -2,7 +2,7 @@
 // the two things the change needs from the code: notifications-sys-api, the System API of wave 1 that goes to Production today,
 // must survive a mail gateway that restarts, and web-shop-exp-api gets the switch that the backout plan uses. See index.js.
 import { at } from '../../platform.js'
-import { chk, holder, inHeaders, inOrder, prop, solveTask, studioStep, withFiles, withTask } from './kit-p09-11.js'
+import { chk, holder, inHeaders, inOrder, prop, solveTask, studioStep, withTask } from './kit-p09-11.js'
 
 const SINCE = at(11, 0)
 const CHECKOUT = 'post:\\checkout:web-shop-exp-api-config'
@@ -52,11 +52,34 @@ const WEB_SHOP = {
   ],
 }
 
+const ORDERS = 'post:\\orders:orders-prc-api-config'
+const MAIL_CALL = holder('notifications-sys.url')
+
+const ORDERS_TASK = {
+  title: 'The mail must not fail a confirmed order',
+  brief: [
+    'orders-prc-api reserves the stock and then sends the confirmation mail through notifications-sys-api. Since the change of today, that System API answers 503 when the mail gateway of Production is down. As the flow is written, that 503 reaches the error handler of the flow, and a customer whose stock is already reserved gets a failed order.',
+    'The mail is a side effect, not the order. In the flow post:\\orders put the call to notifications-sys-api into a Try scope. In its error handler add an On Error Continue for HTTP:SERVICE_UNAVAILABLE, HTTP:CONNECTIVITY and HTTP:TIMEOUT. It logs at WARN that the order is confirmed and the mail was not sent, with the order ID and the correlationId, and then the flow goes on to answer 201 CONFIRMED.',
+    'The call that reserves the stock stays outside the Try, so a failed reservation still fails the order. The error handler of the flow stays as part 10 left it. When every line is ticked, use Project, Team, Commit and Push.',
+  ].join('\n\n'),
+  checks: [
+    chk('The Try', 'The call to notifications-sys-api runs inside a Try scope', { flow: ORDERS, has: `<try[^>]*>(?:(?!</try>).)*<http:request[^>]*url="${MAIL_CALL}` }),
+    chk('The Try', 'The call that reserves the stock is not inside the Try scope', { flow: ORDERS, has: `<http:request[^>]*url="${holder('inventory-sys.url')}[^"]*"(?:(?!<try).)*<try`, not: `<try[^>]*>(?:(?!</try>).)*<http:request[^>]*url="${holder('inventory-sys.url')}` }),
+    chk('The answer', 'An On Error Continue handles HTTP:SERVICE_UNAVAILABLE, HTTP:CONNECTIVITY and HTTP:TIMEOUT inside the Try', { flow: ORDERS, has: '<try[^>]*>(?:(?!</try>).)*<on-error-continue type="(?=[^"]*HTTP:SERVICE_UNAVAILABLE)(?=[^"]*HTTP:CONNECTIVITY)(?=[^"]*HTTP:TIMEOUT)[^"]*"' }),
+    chk('The answer', 'It logs at WARN with the correlationId', { flow: ORDERS, has: '<on-error-continue[^>]*>(?:(?!</on-error-continue>).)*<logger level="WARN"[^>]*correlationId' }),
+    chk(KEEP, 'The error handler of the flow still answers a failed order with 502', { flow: ORDERS, has: '<on-error-propagate type="[^"]*HTTP:CONNECTIVITY[^"]*"(?:(?!</on-error-propagate>).)*<set-variable variableName="httpStatus" value="502"' }),
+    chk(KEEP, 'The flow still answers 201 CONFIRMED after the calls', { flow: ORDERS, has: '<set-variable variableName="httpStatus" value="201"' }),
+    chk(KEEP, 'The calls still read their timeout from the property http.timeout', { flow: ORDERS, has: `<http:request[^>]*responseTimeout="${holder('http.timeout')}"` }),
+    keepAutodiscovery('orders-prc-api'),
+  ],
+}
+
 export default {
   start: (state) => {
     let s = withTask(state, 'notifications-sys-api', { stage: 2, after: 3, ...NOTIFICATIONS })
     s = withTask(s, 'web-shop-exp-api', { stage: 2, after: 3, ...WEB_SHOP })
-    return inOrder(withFiles(s, 'orders-prc-api', 2), ['web-shop-exp-api', 'notifications-sys-api'])
+    s = withTask(s, 'orders-prc-api', { stage: 2, after: 3, ...ORDERS_TASK })
+    return inOrder(s, ['web-shop-exp-api', 'notifications-sys-api', 'orders-prc-api'])
   },
   steps: [
     {
@@ -77,6 +100,15 @@ export default {
         how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project notifications-sys-api. It is about a mail gateway that restarts. Then Commit and Push, so the jar you deploy has the change.',
       }),
     },
+    {
+      after: 'Why contracts start empty',
+      step: studioStep({
+        name: 'orders-prc-api',
+        since: SINCE,
+        title: 'Keep a confirmed order when the mail fails in orders-prc-api',
+        how: 'Open Anypoint Studio from the console menu and do the task in its Task tab, in the project orders-prc-api. It is about the confirmation mail, which must not fail an order. Then Commit and Push.',
+      }),
+    },
   ],
-  solve: (s) => solveTask(solveTask(s, 'web-shop-exp-api', 3), 'notifications-sys-api', 3),
+  solve: (s) => solveTask(solveTask(solveTask(s, 'web-shop-exp-api', 3), 'notifications-sys-api', 3), 'orders-prc-api', 3),
 }
