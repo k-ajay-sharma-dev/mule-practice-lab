@@ -73,9 +73,9 @@ const mailTask = {
   name: 'notifications-sys-api',
   title: 'The mail connection and its password',
   doneText: 'The connection holds no value of an environment. The task is done.',
-  brief: `notifications-sys-api sends the customer mail over SMTP, the way the order mailer of today does. In the project the connection has the host, the port, the user and the password of the Sandbox mailbox typed into it, the password in plain text.
+  brief: `notifications-sys-api sends the customer mail over SMTP, the way the order mail System API (order-mail-sys-api) of today does. In the project the connection has the host, the port, the user and the password of the Sandbox mailbox typed into it, the password in plain text.
 
-The jar goes to Production without a change, and the mail team made the Production mailbox with an app password. The connection must take each setting from a property: smtp.host, smtp.port, smtp.user and smtp.password, the names the order mailer uses. The password is a protected property that Runtime Manager holds. It is never in a file of the project.
+The jar goes to Production without a change, and the mail team made the Production mailbox with an app password. The connection must take each setting from a property: smtp.host, smtp.port, smtp.user and smtp.password, the names order-mail-sys-api uses. The password is a protected property that Runtime Manager holds. It is never in a file of the project.
 
 config.yaml keeps the values of Sandbox for a run on your computer (host, port and user), and no password. The flow that sends the mail stays as it is.
 

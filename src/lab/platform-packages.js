@@ -210,6 +210,21 @@ export const PACKAGES = {
     },
   },
 
+  // the same API under its layer name, for the lab Promote the API to Production (p-promote)
+  'shipments-exp-api': {
+    note: 'The Shipments Experience API. It reads shipments from a partner system.',
+    sample: { method: 'GET', path: '/shipments' },
+    boot: needs('partner.url'),
+    handle({ props }, req) {
+      if (!/^\/api\/shipments(\/\w+)?$/.test(`/api${req.path}`.split('?')[0])) return { status: 404, ms: 10, error: 'APIKIT:NOT_FOUND', flow: 'shipments-main', body: '{"message":"Resource not found"}' }
+      if (props['partner.url'] !== 'https://partner.brightmart.lab/shipments') {
+        const error = { flow: 'get:\\shipments', file: 'shipments-exp-api', at: 1, name: 'Call partner', dsl: '<http:request method="GET" doc:name="Call partner" config-ref="Partner_Config">', type: 'HTTP:CONNECTIVITY', message: `HTTP GET on resource '${props['partner.url']}' failed: Connection refused.` }
+        return { status: 500, ms: 3100, error: error.type, flow: error.flow, log: [muleError(error)], body: '{"message":"Internal server error"}' }
+      }
+      return { status: 200, ms: 140, flow: 'get:\\shipments', body: '[{"id":"S-1","status":"IN_TRANSIT"}]' }
+    },
+  },
+
   'search-eapi': {
     note: 'A product search API that uses a lot of CPU per request.',
     sample: { method: 'GET', path: '/search' },

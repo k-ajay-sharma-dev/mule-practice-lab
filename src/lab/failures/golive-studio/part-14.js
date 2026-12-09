@@ -64,7 +64,7 @@ const notifications = {
   after: 'Key vault:',
   title: 'notifications-sys-api in Studio: the audit database of Production',
   how: 'Open Anypoint Studio from the console menu and do the task in its Task tab: the Database Config reads the Production host and the login from properties.',
-  brief: `notifications-sys-api writes one audit row for every mail it sends, in the table dbo.mail_audit of the database ${'OrderHistory'}. The team that owns the database made the Production side: the server is orders-db-prd.brightmart.lab, and the password is the secret that the key vault sync copies, in Runtime Manager as the protected property db.password.
+  brief: `notifications-sys-api writes one audit row for every mail it sends, in the table dbo.mail_audit of the database ${'OrderHistory'}. The team that owns the database made the Production side: the server is orders-db-prd.brightmart.lab, and the password is the secret of the key vault that the order history System API reads, in Runtime Manager as the protected property db.password.
 
 In the project the Database Config still points at the Sandbox server with its login typed in, and the insert builds its SQL text from the request, which is open to SQL injection.
 
@@ -123,7 +123,7 @@ const orders = {
   after: 'Kafka: the ACLs in Production',
   title: 'orders-prc-api in Studio: the order event of Production',
   how: 'Open Anypoint Studio from the console menu and do the task in its Task tab: the Kafka Producer config takes the Production cluster, user and topic from properties.',
-  brief: `orders-prc-api publishes an event for every order it books, to the topic of the order events. The Kafka cluster of Production is brightmart-events-prd with three brokers and its own SCRAM user for the order API. Its address, its user, its topic and its acknowledgement setting are properties of the deployment: kafka.bootstrapServers, kafka.username, kafka.topic and kafka.acks. The password is the protected property kafka.password.
+  brief: `orders-prc-api publishes an event for every order it books, to the topic of the order events. The Kafka cluster of Production is brightmart-events-prd with three brokers and its own SCRAM user of the order events System API. Its address, its user, its topic and its acknowledgement setting are properties of the deployment: kafka.bootstrapServers, kafka.username, kafka.topic and kafka.acks. The password is the protected property kafka.password.
 
 In the project the producer still has the Sandbox cluster, the Sandbox user with its password and the Sandbox topic typed in, waits for one broker only (acks ONE) and sends no key. Without a key, the events of one order can land on different partitions and be read out of order.
 

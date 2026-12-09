@@ -1,6 +1,6 @@
 // Studio for go-live part 06: Workday, ServiceNow, Dynamics with SharePoint, and Shopify. See index.js for the shape.
-// Three small tasks, each on the connection of one system the day sets up in its console: the Workday report feed, the
-// Microsoft connection of the customer bridge, and the signed Shopify webhook. Each project is the package of the app, so
+// Three small tasks, each on the connection of one system the day sets up in its console: the Workday workers System API, the
+// Microsoft connection of the Dynamics customers System API, and the signed Shopify webhook. Each project is the package of the System API, so
 // Commit and Push builds the jar that the deploy step of the console then uses.
 import { FEED, FEED_FLOW } from '../wd-setup.pkg.js'
 import { BRIDGE as G_BRIDGE } from '../graph-setup.pkg.js'
@@ -25,8 +25,8 @@ const FLOW = 'Flows'
 // ---------- Workday: the connection and the feed ----------
 
 const WD_TASK = taskOf({
-  title: 'Set the Workday connection and the feed flow',
-  brief: `${FEED} reads the active workers of Workday through the custom report ${WD_REPORT} (RaaS) and sends them on. Set the project up the way the console will run it. The addresses, the user and the report name are properties in config.yaml, and the project holds no password: the connection reads \${workday.password}, which Runtime Manager supplies as a protected property when you deploy. The feed flow runs every 15 minutes, asks the report for the workers that changed since the last run and keeps a worker without an Email aside.\n\nThe values are in the Inbox of the part: the host ${WD_HOST} and the tenant ${WD_TENANT}, the integration user ${WD_ISU}, the report ${WD_REPORT} of the owner ${SCREEN_USER}, a response timeout of 60000 ms.`,
+  title: 'Set the Workday connection and the worker flow',
+  brief: `${FEED}, the Workday workers System API, reads the active workers of Workday through the custom report ${WD_REPORT} (RaaS) and sends them on. Set the project up the way the console will run it. The addresses, the user and the report name are properties in config.yaml, and the project holds no password: the connection reads \${workday.password}, which Runtime Manager supplies as a protected property when you deploy. The worker flow runs every 15 minutes, asks the report for the workers that changed since the last run and keeps a worker without an Email aside.\n\nThe values are in the Inbox of the part: the host ${WD_HOST} and the tenant ${WD_TENANT}, the integration user ${WD_ISU}, the report ${WD_REPORT} of the owner ${SCREEN_USER}, a response timeout of 60000 ms.`,
   checks: [
     chk(PROPS, `workday in config.yaml: host ${WD_HOST}, tenant ${WD_TENANT}, username ${WD_ISU} and responseTimeout 60000`, {
       in: 'config.yaml',
@@ -103,7 +103,7 @@ const WD_START = projectOf(FEED, `<flow name="${FEED_FLOW}">\n  <logger level="I
 const OAUTH = (scope) => `<oauth:client-credentials-grant-type\\s(?=[^>]*clientId="${ph('azure.clientId')}")(?=[^>]*clientSecret="${ph('azure.clientSecret')}")(?=[^>]*tokenUrl="[^"]*${ph('azure.tenantId')}[^"]*oauth2/v2\\.0/token")(?=[^>]*scopes="${scope}")`
 const G_TASK = taskOf({
   title: 'Set the Microsoft connection and the customer flows',
-  brief: `${G_BRIDGE} upserts web shop customers as Accounts in Dataverse and files the contract of a customer in the ${G_LIB} library of the ${G_SITE} site in SharePoint. Both calls sign in as the app registration of the console with a client secret. Put the tenant and the addresses in config.yaml and give the project two HTTP Request configurations that get their token with the client credentials grant. The client ID and the client secret are properties that Runtime Manager supplies (the secret is protected), so the project holds neither. An Account is written on its alternate key accountnumber, so the same customer twice is one Account. A customer number that is too long for the key is kept aside.\n\nThe values: tenant ID ${TENANT_ID}, Dataverse ${ORG_URL}, SharePoint host ${SP_HOST}, site /sites/${G_SITE}, library ${G_LIB}.`,
+  brief: `${G_BRIDGE}, the Dynamics customers System API, upserts web shop customers as Accounts in Dataverse and files the contract of a customer in the ${G_LIB} library of the ${G_SITE} site in SharePoint. Both calls sign in as the app registration of the console with a client secret. Put the tenant and the addresses in config.yaml and give the project two HTTP Request configurations that get their token with the client credentials grant. The client ID and the client secret are properties that Runtime Manager supplies (the secret is protected), so the project holds neither. An Account is written on its alternate key accountnumber, so the same customer twice is one Account. A customer number that is too long for the key is kept aside.\n\nThe values: tenant ID ${TENANT_ID}, Dataverse ${ORG_URL}, SharePoint host ${SP_HOST}, site /sites/${G_SITE}, library ${G_LIB}.`,
   checks: [
     chk(PROPS, `azure in config.yaml: tenantId ${TENANT_ID}`, { in: 'config.yaml', has: yamlAll([['azure.tenantId', re(TENANT_ID)]]) }),
     chk(PROPS, `dataverse in config.yaml: url ${ORG_URL} and host ${HOST(ORG_URL)}`, { in: 'config.yaml', has: yamlAll([['dataverse.url', re(ORG_URL)], ['dataverse.host', re(HOST(ORG_URL))]]) }),
@@ -189,7 +189,7 @@ const G_START = projectOf(G_BRIDGE, '<flow name="upsert-customer-flow">\n  <logg
 const LISTENER = '<http:listener-config name="HTTP_Listener_config">\n  <http:listener-connection host="0.0.0.0" port="${http.port}"/>\n</http:listener-config>'
 const S_TASK = taskOf({
   title: 'Set the Shopify connection and the signed webhook flow',
-  brief: `${SHP_BRIDGE} takes the orders/create webhook of Shopify at POST /api${SHP_PATH}, checks that the call is signed by Shopify and puts the order on the Anypoint MQ queue ${QUEUE}. The shop, the API version and the queue are properties in config.yaml. The access token and the API secret of the custom app are properties that Runtime Manager supplies, so the project holds neither. Shopify signs the raw body with the API secret and sends the result in the header X-Shopify-Hmac-Sha256: a call with another signature is answered 401 and nothing goes on the queue.\n\nThe values: shop ${SHOP}, API version ${API_VERSION}, queue ${QUEUE}.`,
+  brief: `${SHP_BRIDGE}, the Shopify webhooks System API, takes the orders/create webhook of Shopify at POST /api${SHP_PATH}, checks that the call is signed by Shopify and puts the order on the Anypoint MQ queue ${QUEUE}. The shop, the API version and the queue are properties in config.yaml. The access token and the API secret of the custom app are properties that Runtime Manager supplies, so the project holds neither. Shopify signs the raw body with the API secret and sends the result in the header X-Shopify-Hmac-Sha256: a call with another signature is answered 401 and nothing goes on the queue.\n\nThe values: shop ${SHOP}, API version ${API_VERSION}, queue ${QUEUE}.`,
   checks: [
     chk(PROPS, `shopify in config.yaml: shop ${SHOP} and apiVersion ${API_VERSION}`, { in: 'config.yaml', has: yamlAll([['shopify.shop', re(SHOP)], ['shopify.apiVersion', re(API_VERSION)]]) }),
     chk(PROPS, `orders in config.yaml: queue ${QUEUE}, and mq with the url of the broker`, { in: 'config.yaml', has: yamlAll([['orders.queue', re(QUEUE)], ['mq.url', 'https://[\\w./-]+']]) }),
@@ -258,7 +258,7 @@ export default {
       drop: [FEED, G_BRIDGE, SHP_BRIDGE],
     }),
   steps: [
-    { after: 'Workday: the report', step: { title: `Workday: the connection of ${FEED} in Studio`, how: HOW('the Workday connection from properties and the feed flow'), done: (s) => committed(s, [FEED]) } },
+    { after: 'Workday: the report', step: { title: `Workday: the connection of ${FEED} in Studio`, how: HOW('the Workday connection from properties and the worker flow'), done: (s) => committed(s, [FEED]) } },
     { after: 'Dynamics: the application user', step: { title: `Dynamics: the Microsoft connection of ${G_BRIDGE} in Studio`, how: HOW('the connection to Dataverse and SharePoint, and the two customer flows'), done: (s) => committed(s, [G_BRIDGE]) } },
     { after: 'Shopify: the custom app', step: { title: `Shopify: the signed webhook of ${SHP_BRIDGE} in Studio`, how: HOW('the connection to the queue and the check of the Shopify signature'), done: (s) => committed(s, [SHP_BRIDGE]) } },
   ],

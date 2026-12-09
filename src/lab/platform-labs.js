@@ -87,23 +87,25 @@ version: v1
             example: |
               [ { "id": "S-1" } ]
 `
-const shipmentsApi = (extra = {}) =>
+const shipmentsApi = (extra = {}, assetId = 'shipments-experience-api') =>
   newApi('19400555', {
-    name: 'Shipments Experience API', assetId: 'shipments-experience-api', label: 'shipments-sbx', upstream: '', seen: true,
+    name: 'Shipments Experience API', assetId, label: 'shipments-sbx', upstream: '', seen: true,
     policies: [policy('client-id')], tiers: [{ name: 'Gold', requests: 60, periodMs: 60000, autoApprove: true }, { name: 'Silver', requests: 10, periodMs: 60000, autoApprove: false }],
     contracts: CLIENTS.map((c, i) => ({ client: c.name, tier: i ? 'Silver' : 'Gold', status: 'approved', t: 0 })),
     ...extra,
   })
 const LINKED = { pkg: 'shipments-eapi', autodiscovery: { apiId: '${api.id}', flowRef: 'shipments-main' } }
-const shipmentsApp = (s, extra = {}) => {
+const shipmentsApp = (s, extra = {}, name = 'shipments-eapi') => {
   const c = creds(s, 'Sandbox')
-  return newApp('shipments-eapi', { props: { 'partner.url': 'https://partner.brightmart.lab/shipments', 'api.id': '19400555', ...c.props }, secrets: c.secrets, autodiscovery: LINKED.autodiscovery, ...extra })
+  return newApp(name, { props: { 'partner.url': 'https://partner.brightmart.lab/shipments', 'api.id': '19400555', ...c.props }, secrets: c.secrets, autodiscovery: LINKED.autodiscovery, ...extra })
 }
-function shipments({ api = {}, appExtra = {}, traffic = true, ...extra } = {}) {
-  const s = newPlatform({ clock: at(1, 8, 45), clients: structuredClone(CLIENTS), assets: [asset('shipments-experience-api', 'Shipments Experience API', SHIPMENTS_RAML)], ...extra })
-  s.apis = [shipmentsApi(api)]
-  s.apps = [shipmentsApp(s, appExtra)]
-  if (traffic) s.traffic = [{ app: 'shipments-eapi', env: 'Sandbox', client: 'Mobile App', path: '/shipments', perMinute: 2 }]
+// name: the application and package of the Experience API; the other labs keep the old name, p-promote uses the layer name
+function shipments({ api = {}, appExtra = {}, traffic = true, name = 'shipments-eapi', ...extra } = {}) {
+  const assetId = name === 'shipments-eapi' ? 'shipments-experience-api' : name
+  const s = newPlatform({ clock: at(1, 8, 45), clients: structuredClone(CLIENTS), assets: [asset(assetId, 'Shipments Experience API', SHIPMENTS_RAML)], ...extra })
+  s.apis = [shipmentsApi(api, assetId)]
+  s.apps = [shipmentsApp(s, appExtra, name)]
+  if (traffic) s.traffic = [{ app: name, env: 'Sandbox', client: 'Mobile App', path: '/shipments', perMinute: 2 }]
   return s
 }
 // ---------- full life cycle ----------
@@ -122,8 +124,8 @@ const E2E = {
 // The Studio task of this lab: the project that Studio makes from the published specification (APIkit answers with the
 // examples) gets the flows that read the orders from the database. The files of the model answer are the scaffold of the
 // project with two flows replaced and a global file with the database configuration.
-const ORDERS_ID = 'orders-system-api'
-const ORDERS_FLOWS = { list: 'get:\\orders:orders-system-api-config', one: 'get:\\orders\\(orderId):orders-system-api-config' }
+const ORDERS_ID = 'orders-sys-api'
+const ORDERS_FLOWS = { list: 'get:\\orders:orders-sys-api-config', one: 'get:\\orders\\(orderId):orders-sys-api-config' }
 const JSON_OUT = (expr) => `    <ee:transform doc:name="Rows to the contract">
       <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
@@ -189,13 +191,13 @@ const fullLifeCycle = {
   group: 'Full life cycle',
   title: 'From RAML design to monitoring',
   minutes: 45,
-  scenario: 'Brightmart needs an Orders System API. You design it, publish it, build it, deploy it, protect it in API Manager and watch it in Monitoring. One person does the whole life cycle, so you see how the pieces connect.',
+  scenario: 'Brightmart needs an Orders System API (orders-sys-api): the API that holds the orders database and its credentials, so the Process and Experience APIs never touch the database. You design it, publish it, build it, deploy it, protect it in API Manager and watch it in Monitoring. One person does the whole life cycle, so you see how the pieces connect.',
   start: () => newPlatform({ studioTasks: { [ORDERS_ID]: ORDERS_TASK() } }),
   steps: [
     { title: 'Create the API specification', how: 'Open the menu at the top left and choose Design Center. Choose Create new, New API Specification, and call it Orders System API.', done: (s) => s.projects.some((p) => /orders/i.test(p.name)) },
     { title: 'Write the RAML', how: 'In the editor add GET and POST on /orders, and GET on /orders/{orderId}. You can write your own or use this one.', code: ORDERS_RAML, done: (s) => s.projects.some(E2E.resources) },
     { title: 'Try it in the mocking service', how: 'In the tool bar on the right open Mocking Service Configuration and turn on Select by Default. Then open Documentation, choose GET /orders, Try it, Send. You get the example back before any code exists.', done: (s) => Boolean(s.seen.mock) },
-    { title: 'Publish to Exchange', how: 'Choose Publish at the top right. Asset version 1.0.0, API version v1, LifeCycle State Stable.', done: (s) => Boolean(E2E.asset(s)) },
+    { title: 'Publish to Exchange', how: 'Choose Publish at the top right. Asset ID orders-sys-api (change the one the form proposes: the asset ID is also the name of the Studio project and of the application), asset version 1.0.0, API version v1, LifeCycle State Stable.', done: (s) => Boolean(E2E.asset(s)) },
     { title: 'Find the asset in Exchange', how: 'Open Exchange from the menu and open Orders System API. This is what other teams see.', done: (s) => Object.keys(s.seen).some((k) => /^asset:.*orders/.test(k)) },
     { title: 'Import the specification into Studio', how: 'Open Anypoint Studio from the menu and choose File, Import, Anypoint Platform, API specification from Exchange. APIkit makes one flow per method.', done: (s) => s.studio.some((p) => /orders/.test(p.assetId)) },
     { title: 'Read the orders from the database in Studio', how: 'In Anypoint Studio open the Task tab under the editor and do the task: the two GET flows read the orders from the database, with every address and secret a property.', done: (s) => Boolean(s.studio.find((p) => p.assetId === ORDERS_ID)?.taskDone) },
@@ -204,7 +206,7 @@ const fullLifeCycle = {
     { title: 'Copy the environment credentials', how: 'API Manager, API Administration, the Environment information button. It shows the client ID and client secret of Sandbox.', done: (s) => Boolean(s.seen['env:Sandbox']) },
     {
       title: 'Deploy the application',
-      how: 'Runtime Manager, Deploy application. Choose the exported file. On the Properties tab set api.id to the API Instance ID, db.host to orders-db.brightmart.lab, db.user to mule_orders, anypoint.platform.client_id and, as protected properties, db.password (Orders-Lab-2026) and anypoint.platform.client_secret.',
+      how: 'Runtime Manager, Deploy application. Name orders-sys-api, the same as the System API. Choose the exported file. On the Properties tab set api.id to the API Instance ID, db.host to orders-db.brightmart.lab, db.user to mule_orders, anypoint.platform.client_id and, as protected properties, db.password (Orders-Lab-2026) and anypoint.platform.client_secret.',
       done: (s) => E2E.app(s)?.status === 'Running' && Boolean(propsValue(E2E.app(s), 'db.host')),
     },
     { title: 'See the API become Active', how: 'Open the API instance in API Manager. Active means the runtime found the instance with api.id and the credentials. If it stays Unregistered, read the ERROR line in the application logs.', done: (s) => Boolean(E2E.api(s)) && apiStatus(s, E2E.api(s)) === 'Active' },
@@ -224,36 +226,36 @@ const fullLifeCycle = {
   solve(start) {
     let s = saveProject(createProject(start, 'Orders System API'), 'p1', ORDERS_RAML)
     s = mark(s, 'mock')
-    s = publish(s, 'p1', { assetId: 'orders-system-api', name: 'Orders System API', version: '1.0.0', apiVersion: 'v1', lifecycle: 'stable' }).state
-    s = mark(s, 'asset:orders-system-api')
-    s = importSpec(s, 'orders-system-api')
+    s = publish(s, 'p1', { assetId: 'orders-sys-api', name: 'Orders System API', version: '1.0.0', apiVersion: 'v1', lifecycle: 'stable' }).state
+    s = mark(s, 'asset:orders-sys-api')
+    s = importSpec(s, 'orders-sys-api')
     s = solveProject(s, ORDERS_ID, { commit: false, files: ordersFiles(s.studio.find((p) => p.name === ORDERS_ID)) })
-    s = addApi(s, { assetId: 'orders-system-api', label: 'orders-sbx', upstream: '', consumer: '' })
-    s = packageJar(setStudio(s, 'orders-system-api', { autodiscovery: { apiId: '${api.id}', flowRef: 'orders-system-api-main' } }), 'orders-system-api')
+    s = addApi(s, { assetId: 'orders-sys-api', label: 'orders-sbx', upstream: '', consumer: '' })
+    s = packageJar(setStudio(s, 'orders-sys-api', { autodiscovery: { apiId: '${api.id}', flowRef: 'orders-sys-api-main' } }), 'orders-sys-api')
     s = mark(s, 'env:Sandbox')
     const c = creds(s, 'Sandbox')
     const p = s.studio[0]
-    s = finishDeploys(deployApp(s, { name: 'orders-sapi', pkg: 'api', jar: p.jar, project: p.name, raml: p.raml, autodiscovery: p.autodiscovery, replicas: 1, vCores: 0.1, props: { 'api.id': s.lastApi, 'db.host': 'orders-db.brightmart.lab', 'db.user': 'mule_orders', ...c.props }, secrets: { 'db.password': 'Orders-Lab-2026', ...c.secrets } }).state)
+    s = finishDeploys(deployApp(s, { name: 'orders-sys-api', pkg: 'api', jar: p.jar, project: p.name, raml: p.raml, autodiscovery: p.autodiscovery, replicas: 1, vCores: 0.1, props: { 'api.id': s.lastApi, 'db.host': 'orders-db.brightmart.lab', 'db.user': 'mule_orders', ...c.props }, secrets: { 'db.password': 'Orders-Lab-2026', ...c.secrets } }).state)
     const id = s.lastApi
     s = addTier(s, id, { name: 'Gold', requests: 100, periodMs: 60000, autoApprove: true })
     s = addTier(s, id, { name: 'Silver', requests: 5, periodMs: 60000, autoApprove: false })
     s = applyPolicy(s, id, 'rate-limit-sla')
     s = setContract(requestAccess(createClient(s, 'Web Shop'), id, 'Web Shop', 'Silver'), id, 'Web Shop', { status: 'approved' })
     const client = s.clients[0]
-    for (let i = 0; i < 7; i++) s = call(s, 'orders-sapi', client, '/orders').state
-    s = call(s, 'orders-sapi', null, '/orders').state
+    for (let i = 0; i < 7; i++) s = call(s, 'orders-sys-api', client, '/orders').state
+    s = call(s, 'orders-sys-api', null, '/orders').state
     s = addApiAlert(s, id, { name: 'Violations', severity: 'Warning', type: 'Policy Violation', atLeast: 1, periods: 1, period: 1, recipients: OPS })
-    s = addMonAlert(s, { title: 'Errors', resource: 'Application', name_: 'orders-sapi', metric: 'Message Error Count', severity: 'High', operator: 'Above', threshold: 0, minutes: 1, recipients: OPS })
-    s = call(s, 'orders-sapi', null, '/orders').state
+    s = addMonAlert(s, { title: 'Errors', resource: 'Application', name_: 'orders-sys-api', metric: 'Message Error Count', severity: 'High', operator: 'Above', threshold: 0, minutes: 1, recipients: OPS })
+    s = call(s, 'orders-sys-api', null, '/orders').state
     s = advance(s, MINUTE)
-    return mark(s, 'dash:orders-sapi')
+    return mark(s, 'dash:orders-sys-api')
   },
 }
 
 
-// The Studio task of this lab: the project of shipments-eapi still has what only Sandbox needs written in it. One jar goes
+// The Studio task of this lab: the project of shipments-exp-api still has what only Sandbox needs written in it. One jar goes
 // to two environments, so the project must hold no value that belongs to one of them.
-const SHIP = 'shipments-eapi'
+const SHIP = 'shipments-exp-api'
 const SHIP_MAIN = (apiId, partner) => wrapMule(`<api-gateway:autodiscovery apiId="${apiId}" flowRef="shipments-main" doc:name="API Autodiscovery"/>
 
 <flow name="shipments-main">
@@ -269,13 +271,13 @@ const SHIP_YAML_FIXED = 'http:\n  port: "8081"\n'
 const shipProject = () => projectOf({ name: SHIP, pkg: SHIP, files: { [`src/main/mule/${SHIP}.xml`]: SHIP_MAIN('19400555', 'https://partner.brightmart.lab/shipments'), [GLOBAL]: SHIP_GLOBAL, [YAML]: SHIP_YAML_START } })
 const shipTask = () => taskOf({
   title: 'One project for Sandbox and Production',
-  brief: `The application shipments-eapi runs in Sandbox and goes to Production tonight. The pipeline builds one jar, and that same file is deployed in both environments. What the Sandbox developer left in the project would go to Production with it: the API ID of the Sandbox instance and the Sandbox credentials are written in config.yaml, and the partner address is typed in the HTTP Request of the main flow.
+  brief: `The Shipments Experience API (shipments-exp-api) runs in Sandbox and goes to Production tonight. The pipeline builds one jar, and that same file is deployed in both environments. What the Sandbox developer left in the project would go to Production with it: the API ID of the Sandbox instance and the Sandbox credentials are written in config.yaml, and the partner address is typed in the HTTP Request of the main flow.
 
 In the console you set these as properties of each deployment, with the values of that environment: api.id (each API instance has its own ID), partner.url and the environment credentials of Environment information (anypoint.platform.client_id and, protected, anypoint.platform.client_secret). The project must read them and hold none of them.
 
 Work in this order:
 1. config.yaml: delete the block api with the id, and the block anypoint with the client ID and the client secret. Keep the port.
-2. Global Elements: open the API Autodiscovery of the main file shipments-eapi.xml. The API ID is \${api.id}, and the Flow Name stays shipments-main.
+2. Global Elements: open the API Autodiscovery of the main file shipments-exp-api.xml. The API ID is \${api.id}, and the Flow Name stays shipments-main.
 3. In shipments-main: open the HTTP Request. Its Path field (the address of the partner) is the property \${partner.url}.
 
 When every line is ticked, use Project, Team, Commit and Push: the pipeline builds the jar that you deploy to Production in the next step.`,
@@ -283,7 +285,7 @@ When every line is ticked, use Project, Team, Commit and Push: the pipeline buil
     chk('config.yaml', 'The API ID of the Sandbox instance is no longer in config.yaml', { in: 'config.yaml', not: 'api:|19400555' }),
     chk('config.yaml', 'No client ID or client secret of an environment is in config.yaml', { in: 'config.yaml', not: 'anypoint:|client_id|client_secret' }),
     chk('config.yaml', 'The port of the listener stays in config.yaml', { in: 'config.yaml', has: 'port:\\s*"8081"' }),
-    chk('The project', 'API Autodiscovery reads the API ID from the property api.id and points at the flow shipments-main', { in: 'shipments-eapi.xml', has: '<api-gateway:autodiscovery(?=[^>]*apiId="\\$\\{api\\.id\\}")(?=[^>]*flowRef="shipments-main")' }),
+    chk('The project', 'API Autodiscovery reads the API ID from the property api.id and points at the flow shipments-main', { in: 'shipments-exp-api.xml', has: '<api-gateway:autodiscovery(?=[^>]*apiId="\\$\\{api\\.id\\}")(?=[^>]*flowRef="shipments-main")' }),
     chk('The project', 'The HTTP Request of shipments-main reads the address of the partner from the property partner.url', { flow: 'shipments-main', has: '<http:request(?=[^>]*url="\\$\\{partner\\.url\\}")' }),
     chk('The project', 'No partner address is typed in the project', { has: '<http:request', not: 'partner\\.brightmart\\.lab' }),
   ],
@@ -297,14 +299,14 @@ const promote = {
   group: 'Full life cycle',
   title: 'Promote the API to Production',
   minutes: 20,
-  scenario: 'Shipments Experience API works in Sandbox. The release is tonight: promote the API instance with its policies and tiers, then deploy the application to Production with the right settings for that environment.',
-  start: () => withProject(shipments({ traffic: false }), shipProject(), shipTask()),
+  scenario: 'The Shipments Experience API (shipments-exp-api) works in Sandbox. The release is tonight: promote the API instance with its policies and tiers, then deploy the application to Production with the right settings for that environment.',
+  start: () => withProject(shipments({ traffic: false, name: SHIP }), shipProject(), shipTask()),
   steps: [
     { title: 'Switch to Production', how: 'Use the environment button at the top of the left menu in API Manager.', done: (s) => s.env === 'Production' || s.apis.some((a) => a.env === 'Production') },
     { title: 'Promote the instance', how: 'API Administration, Add API, Promote API from environment. Source environment Sandbox. Include Policies and SLA Tiers.', done: (s) => s.apis.some((a) => a.env === 'Production' && a.policies.length && a.tiers.length) },
     ask('Check the API ID', 'Is the API Instance ID in Production the same as in Sandbox?', ['Yes, promotion keeps the ID', 'No, each instance has its own ID', 'Only if the label is the same'], 1, 'Each instance has its own ID, so api.id is a property that changes per environment.'),
     { title: 'Make the Studio project the same for every environment', how: 'Open Anypoint Studio from the console menu and do the task in its Task tab: what must not be written in a project when one jar goes to two environments. Then Project, Team, Commit and Push, so the pipeline builds the jar you deploy next.', done: studioDone(SHIP) },
-    { title: 'Deploy to Production', how: 'Runtime Manager in Production, Deploy application. Use the Production API ID and the Production credentials from Environment information. partner.url is https://partner.brightmart.lab/shipments.', done: (s) => appNamed(s, 'shipments-eapi', 'Production')?.status === 'Running' || s.apps.some((a) => a.env === 'Production' && a.status === 'Running') },
+    { title: 'Deploy to Production', how: 'Runtime Manager in Production, Deploy application. Name shipments-exp-api. Use the Production API ID and the Production credentials from Environment information. partner.url is https://partner.brightmart.lab/shipments.', done: (s) => appNamed(s, SHIP, 'Production')?.status === 'Running' || s.apps.some((a) => a.env === 'Production' && a.status === 'Running') },
     { title: 'The Production API is Active', how: 'API Manager in Production shows Active. If not, read the application logs.', done: (s) => s.apis.some((a) => a.env === 'Production' && apiStatus(s, a) === 'Active') },
     ask('Contracts', 'A client has a contract in Sandbox. Can it call Production now?', ['Yes, contracts are promoted too', 'No, it needs its own contract in Production'], 1, 'Promotion can include policies, tiers and alerts. A client asks for access to the Production instance on its own.'),
     { title: 'Get a client through', how: 'Exchange, Shipments Experience API, Request access for the Production instance. Approve it if the tier is manual. Then call GET /shipments with API client in Production and get 200.', done: (s) => (s.lastCalls ?? []).some((c) => c.env === 'Production' && c.status === 200) },
@@ -315,9 +317,9 @@ const promote = {
     let s = solveProject({ ...start, env: 'Production' }, SHIP)
     s = promoteApi(s, '19400555', { policies: true, tiers: true, alerts: false })
     const c = creds(s, 'Production')
-    s = finishDeploys(deployApp(s, { name: 'shipments-eapi', ...jarsOf(s)[0], replicas: 2, vCores: 0.1, props: { 'partner.url': 'https://partner.brightmart.lab/shipments', 'api.id': s.lastApi, ...c.props }, secrets: c.secrets }).state)
+    s = finishDeploys(deployApp(s, { name: SHIP, ...jarsOf(s)[0], replicas: 2, vCores: 0.1, props: { 'partner.url': 'https://partner.brightmart.lab/shipments', 'api.id': s.lastApi, ...c.props }, secrets: c.secrets }).state)
     s = requestAccess(s, s.lastApi, 'Mobile App', 'Gold')
-    return call(s, 'shipments-eapi', s.clients[0]).state
+    return call(s, SHIP, s.clients[0]).state
   },
   answers: { 2: 1, 6: 1 },
 }

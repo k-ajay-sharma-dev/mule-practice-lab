@@ -187,20 +187,20 @@ const INDEX = 'mule'
 const HEC_TOKEN = 'mule-golive'
 
 const PLAN = [
-  'Hello, welcome to the Brightmart go-live. We bring the whole integration landscape live one part a day, in sixteen parts:',
+  'Hello, welcome to the Brightmart go-live. We bring the whole integration landscape live one part a day, in sixteen parts. It is API-led from start to end: parts 1 to 7 are the System APIs, one for each system, and only a System API holds the connector and its credentials. From part 8 the Process and Experience APIs call the System APIs, never the backends:',
   '1. Foundations: the team and its rights, the login of the release pipeline, the key vault and log forwarding to Splunk.',
   '2. Databases: SQL Server, Oracle and Snowflake.',
   '3. Messaging: Kafka, Anypoint MQ, ActiveMQ and Azure Service Bus.',
   '4. Files: SFTP, FTP, Azure Blob Storage and Azure Files.',
   '5. Core business systems: Salesforce, SAP, the mail server and our EDI partners.',
   '6. HR, service and commerce: Workday, ServiceNow, Dynamics with SharePoint, and Shopify.',
-  '7. Brightmart Care and the cloud: Epic, the HL7 feed and AWS.',
+  '7. Brightmart Care and the cloud: Epic, the HL7 admissions and AWS.',
   '8. The API layers: the specs in Exchange, the API instances, the policies and the contracts.',
   '9. Deploy: every application of the three layers in Sandbox, Running and Active.',
   '10. The test run with QA.',
   '11 and 12. Wave 1 to Production: the web shop and every API it calls, the smoke test and the sign-off.',
   '13. Wave 2 to Production: the mobile app, the store tablets, the partners and the suppliers.',
-  '14 to 16. Wave 2 to Production: the system integrations of parts 1 to 7, over three days.',
+  '14 to 16. Wave 2 to Production: the System APIs of parts 1 to 7, over three days.',
   `Today, part 1. Every application lives in the business group Ecommerce. Invite ${DEV}, our new integration developer (business group Ecommerce), and put her in a team called ${TEAM}: she builds and deploys in Sandbox and may only read Production. Nobody deploys to Production by hand: the release pipeline ${PIPELINE} does, with its own connected app ${CICD}, never a person's login. Its first run must be green.`,
   `The database team wants the password of ${KV_APP} in the key vault ${VAULT} as ${KV_SECRET} (practice value ${KV_PASSWORD}). The app registration is ${KV_CLIENT} with the client secret ${KV_CLIENT_SECRET}, and it reads the secret over HTTPS on each run.`,
   `Security wants every app log in Splunk: an index ${INDEX}, the HTTP Event Collector on, one token ${HEC_TOKEN} that writes only to ${INDEX}, and an alert on ERROR lines to ${OPS}. Deployment failures in Sandbox go to ${OPS} as well.`,
@@ -262,7 +262,7 @@ const part1 = {
   group: 'Brightmart go-live',
   title: 'Go-live part 1: foundations, access, secrets and logs',
   minutes: 45,
-  scenario: `Brightmart takes its whole integration landscape live, and you lead the go-live. Nothing is set up in Anypoint yet. Today is part 1 of 16: the people and their rights, the login of the release pipeline, the key vault for passwords and the forwarding of every log to Splunk. Everything after this builds on it. The Inbox has the plan from ${LEAD}.`,
+  scenario: `Brightmart takes its whole integration landscape live, and you lead the go-live. Nothing is set up in Anypoint yet. Today is part 1 of 16: the people and their rights, the login of the release pipeline, the key vault for passwords and the forwarding of every log to Splunk. Everything after this builds on it. The apps of parts 1 to 7 are the System APIs of the Brightmart landscape: from part 8 the Process and Experience APIs call them, and only a System API holds the connection to its system and the credentials. The Inbox has the plan from ${LEAD}.`,
   start: part1Start,
   steps: [
     { title: 'Read the go-live plan', how: 'Open the Inbox from the menu under Lab tools. The plan lists the sixteen parts, the team, the pipeline, the vault and the logging rules.', done: (s) => Boolean(s.seen.inbox) },
@@ -315,7 +315,7 @@ const part1 = {
     },
     {
       title: `Deploy ${KV_APP} with the vault properties`,
-      how: `Runtime Manager, Deploy application. Name ${KV_APP}, file ${KV_APP}-1.0.0-mule-application.jar. Properties kv.name ${VAULT}, kv.secret.name ${KV_SECRET}, kv.client.id ${KV_CLIENT}, db.host orders-db.brightmart.lab, db.name OrderHistory, and kv.client.secret ${KV_CLIENT_SECRET} with Protect. No password property. Deploy, then Schedules, ${KV_FLOW}, Run. ${VAULT}, Activity log shows SecretGet by ${KV_APP}, Succeeded.`,
+      how: `Runtime Manager, Deploy application. This is the order history System API: name ${KV_APP}, file ${KV_APP}-1.0.0-mule-application.jar. Properties kv.name ${VAULT}, kv.secret.name ${KV_SECRET}, kv.client.id ${KV_CLIENT}, db.host orders-db.brightmart.lab, db.name OrderHistory, and kv.client.secret ${KV_CLIENT_SECRET} with Protect. No password property. Deploy, then Schedules, ${KV_FLOW}, Run. ${VAULT}, Activity log shows SecretGet by ${KV_APP}, Succeeded.`,
       done: p1.kvRead,
     },
     {
@@ -382,7 +382,7 @@ const part1 = {
     s = addToken(s, { name: HEC_TOKEN, index: INDEX, indexes: [INDEX], sourcetype: 'mule:app' }).state
     s = addAlert(s, { name: 'Mule errors', search: `index=${INDEX} level=ERROR`, every: 5, window: 5, threshold: 0, to: OPS }).state
     s = addRmAlert(s, { name: 'Deployment failed', severity: 'Critical', app: 'All', condition: 'Deployment failure', recipients: OPS })
-    return errorAlert(s, KV_APP, 'dba-team@brightmart.example', 'Order history sync failed')
+    return errorAlert(s, KV_APP, 'dba-team@brightmart.example', 'Order history System API failed')
   },
   answers: { 4: 1, 13: 1 },
 }
@@ -488,8 +488,8 @@ function part2Start() {
         body: [
           'Good morning. Today the databases. The DBAs handed over three of them.',
           `SQL Server ${POS_DB} (sql.brightmart.lab, database BrightmartOrders) holds the POS tables of the stores. pos-sys-api reads stock and sales there in part 9 with the login ${POS_LOGIN}, password ${POS_PASSWORD} (the value of the vault ticket). The login only reads, it never writes and never changes the schema.`,
-          `Oracle ${ORA_DB} (ora.brightmart.lab, listener 1521, service BRIGHTMARTPDB; the old jobs use the SID BRIGHTMARTCDB, do not copy that). ${ORA_APP} writes the tracking events of the carriers as ${ORA_USER}, password ${ORA_PASSWORD}, profile APP_USERS: it inserts and reads ${ORA_EVENTS} and reads and updates the STATUS of ${ORA_SHIPMENTS}. About 300 events a minute at peak, 10 ms each. Query timeout 5 seconds. Alerts to ${LOGISTICS}.`,
-          `Snowflake BRIGHTMART-DW (brightmart-dw.snowflakecomputing.com). ${STOCK_APP} loads the stock snapshots of the warehouses: warehouse ${SF_WH} X-Small with auto suspend 60 seconds and auto resume, file format ${SF_FORMAT} (CSV, 1 header line), internal stage ${SF_STAGE}, role ${SF_ROLE} with only what the loader needs, and service user ${SF_USER} with key pair only. Public key: ${SF_PUBLIC_KEY}. Private key (lab value): ${SF_PRIVATE_KEY}, as a protected property and nowhere else. Alerts to ${SUPPLY_DATA}.`,
+          `Oracle ${ORA_DB} (ora.brightmart.lab, listener 1521, service BRIGHTMARTPDB; the old jobs use the SID BRIGHTMARTCDB, do not copy that). ${ORA_APP}, the System API of the carrier events, writes the tracking events of the carriers as ${ORA_USER}, password ${ORA_PASSWORD}, profile APP_USERS: it inserts and reads ${ORA_EVENTS} and reads and updates the STATUS of ${ORA_SHIPMENTS}. About 300 events a minute at peak, 10 ms each. Query timeout 5 seconds. Alerts to ${LOGISTICS}.`,
+          `Snowflake BRIGHTMART-DW (brightmart-dw.snowflakecomputing.com). ${STOCK_APP}, the System API of the stock data warehouse, loads the stock snapshots of the warehouses: warehouse ${SF_WH} X-Small with auto suspend 60 seconds and auto resume, file format ${SF_FORMAT} (CSV, 1 header line), internal stage ${SF_STAGE}, role ${SF_ROLE} with only what the System API needs, and service user ${SF_USER} with key pair only. Public key: ${SF_PUBLIC_KEY}. Private key (lab value): ${SF_PRIVATE_KEY}, as a protected property and nowhere else. Alerts to ${SUPPLY_DATA}.`,
           'Lena',
         ].join('\n\n'),
       },
@@ -505,7 +505,7 @@ const part2 = {
   group: 'Brightmart go-live',
   title: 'Go-live part 2: databases, SQL Server, Oracle and Snowflake',
   minutes: 55,
-  scenario: `Day 2 of the Brightmart go-live. The foundations from part 1 are in place. Today the three databases of the landscape get their integration logins, each with the least rights: the POS database on SQL Server for pos-sys-api, Oracle for the carrier tracking events of ${ORA_APP}, and Snowflake for the stock snapshots of ${STOCK_APP}. The two apps are deployed and proven today; pos-sys-api follows with the API layers. The Inbox has the handover of the DBAs.`,
+  scenario: `Day 2 of the Brightmart go-live. The foundations from part 1 are in place. Today the three databases of the landscape get their integration logins, each with the least rights: the POS database on SQL Server for pos-sys-api, Oracle for the carrier events System API ${ORA_APP}, and Snowflake for the stock data warehouse System API ${STOCK_APP}. These are System APIs of the Brightmart landscape: the Process and Experience APIs will call them from part 8, and only they hold the database login. The two apps are deployed and proven today; pos-sys-api follows with the API layers. The Inbox has the handover of the DBAs.`,
   start: () => part2Start(),
   steps: [
     { title: 'Read the handover of the DBAs', how: 'Open the Inbox from the menu under Lab tools. Note for each database the login, the password, what the app may do and who gets the alerts.', done: (s) => Boolean(s.seen.inbox) },
@@ -586,7 +586,7 @@ const part2 = {
       'Least privilege in Snowflake is a role per job. The same rule held for the SQL Server and Oracle logins of today: each app gets its own login with only the verbs it needs on only its tables.',
     ),
     {
-      title: 'Alert the owners of both apps',
+      title: 'Alert the owners of both System APIs',
       how: `Monitoring, Alerts, Create Alert. Resource type Application, ${ORA_APP}, Message Error Count Above 0, recipient ${LOGISTICS}. A second one for ${STOCK_APP} to ${SUPPLY_DATA}.`,
       done: (s) => alerted(s, ORA_APP, LOGISTICS) && alerted(s, STOCK_APP, SUPPLY_DATA),
     },
@@ -752,10 +752,10 @@ function part3Start() {
         subject: 'Go-live part 3: messaging',
         body: [
           'Good morning. Today the four message systems. Each integration gets its own destinations, its own credentials with the least rights, a place for messages that cannot be processed, and an alert.',
-          `Kafka ${K_CLUSTER} (${K_BOOTSTRAP}, SCRAM users exist already). Order events go from ${K_PRODUCER} to ${K_CONSUMER} in the warehouse. Topic ${K_TOPIC}: 6 partitions, replication factor 3, min.insync.replicas 2, retention 3 days (${K_RETENTION} ms). Dead letter topic ${K_DLT}, 1 partition. ${K_PRODUCER_USER} (password ${K_PRODUCER_PW}) only writes ${K_TOPIC}; ${K_CONSUMER_USER} (password ${K_CONSUMER_PW}) reads it in group ${K_GROUP} and writes the dead letter topic. Register the value schema ${K_SUBJECT}. The producer sends with acks=all, keyed by orderId; the consumer runs on 3 replicas with MANUAL acks from the earliest offset. Alerts to ${WAREHOUSE_ONCALL}.`,
-          `Anypoint MQ. Refunds of returns go through ${MQ_QUEUE} to ${MQ_APP}: a standard queue with the dead letter queue ${MQ_DLQ} after ${MQ_ATTEMPTS} deliveries, and its own client app ${MQ_CLIENT}, not the platform credentials. Alerts to ${RETURNS_SUPPORT}.`,
-          `ActiveMQ ${AMQ} (amq1 and amq2 on a shared store). The refund ledger feed ${AMQ_APP} reads ${AMQ_QUEUE} as ${AMQ_USER} in group ${AMQ_GROUP}, password ${AMQ_PASSWORD}, with read and write on that queue only. Its own dead letter queue ${AMQ_DLQ}, 3 redeliveries, transacted, prefetch 1, failover over both nodes. Alerts to ${FINANCE_INT}.`,
-          `Azure Service Bus ${SB_NS}. Click and collect notices go through ${SB_QUEUE} to ${SB_APP}: the work takes about 40 seconds, 5 deliveries at most, duplicate detection over 1 hour because the stores resend. A Send policy ${SB_SEND} and a Listen policy ${SB_LISTEN} on the queue, not the namespace key. Alerts to ${STORES_ONCALL}.`,
+          `Kafka ${K_CLUSTER} (${K_BOOTSTRAP}, SCRAM users exist already). The order events System API ${K_PRODUCER} puts the order events on it, and the warehouse events System API ${K_CONSUMER} reads them for the warehouse. Topic ${K_TOPIC}: 6 partitions, replication factor 3, min.insync.replicas 2, retention 3 days (${K_RETENTION} ms). Dead letter topic ${K_DLT}, 1 partition. ${K_PRODUCER_USER} (password ${K_PRODUCER_PW}) only writes ${K_TOPIC}; ${K_CONSUMER_USER} (password ${K_CONSUMER_PW}) reads it in group ${K_GROUP} and writes the dead letter topic. Register the value schema ${K_SUBJECT}. ${K_PRODUCER} sends with acks=all, keyed by orderId; ${K_CONSUMER} runs on 3 replicas with MANUAL acks from the earliest offset. Alerts to ${WAREHOUSE_ONCALL}.`,
+          `Anypoint MQ. Refunds of returns go through ${MQ_QUEUE} to the returns queue System API ${MQ_APP}: a standard queue with the dead letter queue ${MQ_DLQ} after ${MQ_ATTEMPTS} deliveries, and its own client app ${MQ_CLIENT}, not the platform credentials. Alerts to ${RETURNS_SUPPORT}.`,
+          `ActiveMQ ${AMQ} (amq1 and amq2 on a shared store). The refund ledger System API ${AMQ_APP} reads ${AMQ_QUEUE} as ${AMQ_USER} in group ${AMQ_GROUP}, password ${AMQ_PASSWORD}, with read and write on that queue only. Its own dead letter queue ${AMQ_DLQ}, 3 redeliveries, transacted, prefetch 1, failover over both nodes. Alerts to ${FINANCE_INT}.`,
+          `Azure Service Bus ${SB_NS}. Click and collect notices go through ${SB_QUEUE} to the store pickup System API ${SB_APP}: the work takes about 40 seconds, 5 deliveries at most, duplicate detection over 1 hour because the stores resend. A Send policy ${SB_SEND} and a Listen policy ${SB_LISTEN} on the queue, not the namespace key. Alerts to ${STORES_ONCALL}.`,
           'Lena',
         ].join('\n\n'),
       },
@@ -768,7 +768,7 @@ const part3 = {
   group: 'Brightmart go-live',
   title: 'Go-live part 3: messaging, Kafka, Anypoint MQ, ActiveMQ and Service Bus',
   minutes: 60,
-  scenario: `Day 3 of the Brightmart go-live. The databases are live. Today the four message systems get their destinations, users and dead letter paths, and the five apps that use them are deployed and proven: order events on Kafka, refunds on Anypoint MQ, the refund ledger on ActiveMQ and click and collect notices on Azure Service Bus. For each, a good message must arrive and a bad one must end up where a person can see it, never lost and never blocking the rest.`,
+  scenario: `Day 3 of the Brightmart go-live. The databases are live. Today the four message systems get their destinations, users and dead letter paths, and the five System APIs that use them are deployed and proven: order events and warehouse events on Kafka, returns refunds on Anypoint MQ, the refund ledger on ActiveMQ and click and collect notices on Azure Service Bus. The Process and Experience APIs of part 8 will call these System APIs, never the brokers. For each, a good message must arrive and a bad one must end up where a person can see it, never lost and never blocking the rest.`,
   start: () => part3Start(),
   steps: [
     { title: 'Read the messaging handover', how: 'Open the Inbox from the menu under Lab tools. Note per system the destinations, the users, the number of tries and the alert address.', done: (s) => Boolean(s.seen.inbox) },
@@ -783,13 +783,13 @@ const part3 = {
       done: p3.aclsOk,
     },
     {
-      title: 'Kafka: deploy the producer and the consumer',
+      title: 'Kafka: deploy the order events and the warehouse events System APIs',
       how: `Runtime Manager, Deploy application: ${K_PRODUCER} with kafka.bootstrapServers ${K_BOOTSTRAP}, kafka.topic ${K_TOPIC}, kafka.username ${K_PRODUCER_USER}, kafka.acks ALL, kafka.key #[payload.orderId], and kafka.password protected. Then ${K_CONSUMER} on 3 replicas with kafka.bootstrapServers, kafka.topic ${K_TOPIC}, kafka.groupId ${K_GROUP}, kafka.username ${K_CONSUMER_USER}, kafka.ackMode MANUAL, kafka.autoOffsetReset EARLIEST, kafka.dlt ${K_DLT} and kafka.password protected. Move the clock 2 minutes: Kafka, Consumers, ${K_GROUP} shows 3 members, Stable.`,
       done: (s) => p3.producerOk(s) && p3.consumerOk(s) && p3.cluster(s)?.groups?.[K_GROUP]?.state === 'Stable',
     },
     {
       title: 'Kafka: 20 test events in, one poison event out of the way',
-      how: `API client: POST /orders/test-events?count=20 on ${K_PRODUCER}, move the clock 2 minutes. Each event has its orderId as key and the lag of ${K_GROUP} is 0. Then Topics, ${K_TOPIC}, Produce Message with key bad-1 and the value {"orderId": 42 (cut off). Move the clock 2 minutes: the consumer sends it to ${K_DLT} with the x-original-topic header, and the lag is 0 again.`,
+      how: `API client: POST /orders/test-events?count=20 on ${K_PRODUCER}, move the clock 2 minutes. Each event has its orderId as key and the lag of ${K_GROUP} is 0. Then Topics, ${K_TOPIC}, Produce Message with key bad-1 and the value {"orderId": 42 (cut off). Move the clock 2 minutes: ${K_CONSUMER} sends it to ${K_DLT} with the x-original-topic header, and the lag is 0 again.`,
       done: p3.kafkaFlow,
     },
     ask(
@@ -847,12 +847,12 @@ const part3 = {
       done: p3.sbFlow,
     },
     {
-      title: 'Alert the owner of each consumer',
+      title: 'Alert the owner of each System API',
       how: `Monitoring, Alerts, Create Alert, Message Error Count Above 0: ${K_CONSUMER} to ${WAREHOUSE_ONCALL}, ${MQ_APP} to ${RETURNS_SUPPORT}, ${AMQ_APP} to ${FINANCE_INT}, ${SB_APP} to ${STORES_ONCALL}.`,
       done: (s) => alerted(s, K_CONSUMER, WAREHOUSE_ONCALL) && alerted(s, MQ_APP, RETURNS_SUPPORT) && alerted(s, AMQ_APP, FINANCE_INT) && alerted(s, SB_APP, STORES_ONCALL),
     },
   ],
-  why: 'Every message system got the same checklist. Make the destination with its delivery settings (partitions and replication for Kafka, a dead letter queue with a delivery limit for Anypoint MQ and ActiveMQ, lock time, delivery count and duplicate detection for Service Bus). Give each app its own credential with only the rights it needs: ACLs per user and group in Kafka, a client app in Anypoint MQ, a user with read and write on one queue in ActiveMQ, Send and Listen policies on one queue in Service Bus. Keep the passwords and connection strings as protected properties. Then send real test messages and check they were all handled and the queue or lag is back to zero, send one poison message and find it in the dead letter destination with its reason, and alert the owner of each consumer.',
+  why: 'Every message system got the same checklist. Make the destination with its delivery settings (partitions and replication for Kafka, a dead letter queue with a delivery limit for Anypoint MQ and ActiveMQ, lock time, delivery count and duplicate detection for Service Bus). Give each System API its own credential with only the rights it needs: ACLs per user and group in Kafka, a client app in Anypoint MQ, a user with read and write on one queue in ActiveMQ, Send and Listen policies on one queue in Service Bus. Keep the passwords and connection strings as protected properties. Then send real test messages and check they were all handled and the queue or lag is back to zero, send one poison message and find it in the dead letter destination with its reason, and alert the owner of each System API. The Process and Experience APIs will never hold these credentials: they call the System APIs.',
   docs: `${DOCS}kafka-connector/latest/`,
   solve(start) {
     let s = mark(start, 'inbox')
@@ -896,7 +896,7 @@ const part3 = {
     s = advance(s, 2 * MINUTE)
     s = explorerSend(s, SB_NS, SB_QUEUE, { body: '{ "pickupId": "PU-1", ', contentType: 'application/json' }).state
     s = mark(advance(s, MINUTE), `sb-dlq:${SB_QUEUE}`)
-    s = errorAlert(s, K_CONSUMER, WAREHOUSE_ONCALL, 'Warehouse consumer failed')
+    s = errorAlert(s, K_CONSUMER, WAREHOUSE_ONCALL, 'Warehouse events System API failed')
     s = errorAlert(s, MQ_APP, RETURNS_SUPPORT, 'Refund failed')
     s = errorAlert(s, AMQ_APP, FINANCE_INT, 'Refund ledger failed')
     return errorAlert(s, SB_APP, STORES_ONCALL, 'Pickup notice failed')
@@ -1040,10 +1040,10 @@ function part4Start() {
         subject: 'Go-live part 4: files',
         body: [
           'Good morning. Today the file transfers. Every one has a place for files that cannot be read, so nothing is lost and nothing is read twice.',
-          `SFTP ${SFTP_HOST}. Brightline, our supplier, drops stock files in ${SFTP_IN} as ${SFTP_PARTNER}. ${SFTP_APP} reads them as ${SFTP_USER}: home ${SFTP_HOME}, a key pair and no password, write on ${SFTP_IN}, ${SFTP_ARCHIVE} and ${SFTP_ERROR} only. It checks the host key against known_hosts, waits until a file stops growing (5 seconds between size checks), moves read files to the archive and bad ones to the error folder. Brightline sent ${SFTP_GOOD} already. Alerts to ${SUPPLY_INT}.`,
-          `FTP ${FTP_HOST}, the old POS export server. ${FTP_APP} picks up the zips of the tills in ${FTP_OUTBOX} as ${FTP_USER} (home ${FTP_HOME}, write on outbox, done and error only), passive mode on ports 50000 to 50100, binary transfer. Alerts to ${STORE_SYSTEMS}.`,
-          `Azure Blob Storage ${BLOB_ACCOUNT}. ${BLOB_APP} writes the daily customer export to a new private container ${BLOB_CONTAINER} under ${BLOB_PREFIX}/. It gets a SAS for that container with Create and Write only, at least a week valid, kept in ${VAULT} as ${BLOB_SECRET} and read with Get only. The account firewall stays on: keep the office range ${OFFICE} and add the outbound address of CloudHub, ${DEFAULT_EGRESS}. App registration ${BLOB_CLIENT}, client secret ${BLOB_CLIENT_SECRET}. Alerts to ${CRM_TEAM}.`,
-          `Azure Files ${FILES_ACCOUNT}. The scanners of the Dublin warehouse share ${FILES_SHARE} (quota 50 GiB) with the folders picks, scans and errors. ${FILES_APP} writes pick lists and reads the scan files with a SAS for that share: Read, Create, Write and List, no Delete. Alerts to ${WAREHOUSE_IT}.`,
+          `SFTP ${SFTP_HOST}. Brightline, our supplier, drops stock files in ${SFTP_IN} as ${SFTP_PARTNER}. ${SFTP_APP}, the stock files System API, reads them as ${SFTP_USER}: home ${SFTP_HOME}, a key pair and no password, write on ${SFTP_IN}, ${SFTP_ARCHIVE} and ${SFTP_ERROR} only. It checks the host key against known_hosts, waits until a file stops growing (5 seconds between size checks), moves read files to the archive and bad ones to the error folder. Brightline sent ${SFTP_GOOD} already. Alerts to ${SUPPLY_INT}.`,
+          `FTP ${FTP_HOST}, the old POS export server. ${FTP_APP}, the POS export System API, picks up the zips of the tills in ${FTP_OUTBOX} as ${FTP_USER} (home ${FTP_HOME}, write on outbox, done and error only), passive mode on ports 50000 to 50100, binary transfer. Alerts to ${STORE_SYSTEMS}.`,
+          `Azure Blob Storage ${BLOB_ACCOUNT}. ${BLOB_APP}, the customer export System API, writes the daily customer export to a new private container ${BLOB_CONTAINER} under ${BLOB_PREFIX}/. It gets a SAS for that container with Create and Write only, at least a week valid, kept in ${VAULT} as ${BLOB_SECRET} and read with Get only. The account firewall stays on: keep the office range ${OFFICE} and add the outbound address of CloudHub, ${DEFAULT_EGRESS}. App registration ${BLOB_CLIENT}, client secret ${BLOB_CLIENT_SECRET}. Alerts to ${CRM_TEAM}.`,
+          `Azure Files ${FILES_ACCOUNT}. The scanners of the Dublin warehouse share ${FILES_SHARE} (quota 50 GiB) with the folders picks, scans and errors. ${FILES_APP}, the scanner files System API, writes pick lists and reads the scan files with a SAS for that share: Read, Create, Write and List, no Delete. Alerts to ${WAREHOUSE_IT}.`,
           'Lena',
         ].join('\n\n'),
       },
@@ -1089,7 +1089,7 @@ const part4 = {
   group: 'Brightmart go-live',
   title: 'Go-live part 4: files, SFTP, FTP, Azure Blob and Azure Files',
   minutes: 55,
-  scenario: `Day 4 of the Brightmart go-live. Databases and messaging run. Today the four file transfers: supplier stock files over SFTP, the POS till exports on the old FTP server, the daily customer export to Azure Blob Storage and the scanner files of the Dublin warehouse on Azure Files. Each gets its own login or SAS with the least rights, a test file that arrives, and a bad file that ends up in an error folder, not lost.`,
+  scenario: `Day 4 of the Brightmart go-live. Databases and messaging run. Today the four file transfers: supplier stock files over SFTP, the POS till exports on the old FTP server, the daily customer export to Azure Blob Storage and the scanner files of the Dublin warehouse on Azure Files. Each of the four System APIs gets its own login or SAS with the least rights, a test file that arrives, and a bad file that ends up in an error folder, not lost. From part 8 the Process and Experience APIs call them and never open the file servers themselves.`,
   start: () => part4Start(),
   steps: [
     { title: 'Read the file transfer handover', how: 'Open the Inbox from the menu under Lab tools. Note per transfer the user or SAS, the folders, the rights and the alert address.', done: (s) => Boolean(s.seen.inbox) },
@@ -1163,12 +1163,12 @@ const part4 = {
       done: p4.filesFlow,
     },
     {
-      title: 'Alert the owner of each transfer',
+      title: 'Alert the owner of each file System API',
       how: `Monitoring, Alerts, Create Alert, Message Error Count Above 0: ${SFTP_APP} to ${SUPPLY_INT}, ${FTP_APP} to ${STORE_SYSTEMS}, ${BLOB_APP} to ${CRM_TEAM}, ${FILES_APP} to ${WAREHOUSE_IT}.`,
       done: (s) => alerted(s, SFTP_APP, SUPPLY_INT) && alerted(s, FTP_APP, STORE_SYSTEMS) && alerted(s, BLOB_APP, CRM_TEAM) && alerted(s, FILES_APP, WAREHOUSE_IT),
     },
   ],
-  why: 'Each file transfer got its own identity with the least rights: a key pair SFTP user with write on three folders, an FTP user limited to the export folders with passive ports open in the firewall, a container SAS with Create and Write kept in the key vault behind a storage firewall, and a share SAS without Delete. The apps check what they connect to (known_hosts), wait until a file is complete, use binary mode for zips, and move every file after reading it: to an archive or done folder when it was good, to an error folder with the reason when it was not. The owners get an alert, so a bad file is seen and replayed, never silently lost or read twice.',
+  why: 'Each file transfer got its own identity with the least rights: a key pair SFTP user with write on three folders, an FTP user limited to the export folders with passive ports open in the firewall, a container SAS with Create and Write kept in the key vault behind a storage firewall, and a share SAS without Delete. The System APIs check what they connect to (known_hosts), wait until a file is complete, use binary mode for zips, and move every file after reading it: to an archive or done folder when it was good, to an error folder with the reason when it was not. The owners get an alert, so a bad file is seen and replayed, never silently lost or read twice.',
   docs: `${DOCS}sftp-connector/latest/`,
   solve(start) {
     let s = mark(start, 'inbox')
@@ -1201,10 +1201,10 @@ const part4 = {
     s = runNow(s, FILES_APP, FILES_PICKS)
     s = advance(putFile(s, `share:${FILES_ACCOUNT}/${FILES_SHARE}`, `scans/${SCAN_GOOD}`, SCAN_GOOD_CSV), 2 * MINUTE)
     s = advance(putFile(s, `share:${FILES_ACCOUNT}/${FILES_SHARE}`, `scans/${SCAN_BAD}`, SCAN_BAD_CSV), 2 * MINUTE)
-    s = errorAlert(s, SFTP_APP, SUPPLY_INT, 'Brightline stock intake failed')
-    s = errorAlert(s, FTP_APP, STORE_SYSTEMS, 'POS export intake failed')
-    s = errorAlert(s, BLOB_APP, CRM_TEAM, 'Customer export failed')
-    return errorAlert(s, FILES_APP, WAREHOUSE_IT, 'Scanner share sync failed')
+    s = errorAlert(s, SFTP_APP, SUPPLY_INT, 'Stock files System API failed')
+    s = errorAlert(s, FTP_APP, STORE_SYSTEMS, 'POS export System API failed')
+    s = errorAlert(s, BLOB_APP, CRM_TEAM, 'Customer export System API failed')
+    return errorAlert(s, FILES_APP, WAREHOUSE_IT, 'Scanner files System API failed')
   },
   answers: { 4: 1, 9: 1 },
 }
@@ -1316,11 +1316,11 @@ function part5Start() {
       {
         subject: 'Go-live part 5: Salesforce, SAP, mail and EDI',
         body: [
-          'Good morning. Today the core business systems. The System APIs of part 9 log on with the integration users that exist: mule.integration in the Salesforce sandbox, MULE_RFC in SAP, no-reply on the mail server. Today we add the integrations that run next to them.',
-          `Salesforce, the sandbox org (test.salesforce.com, users end in .uat). ${SF_APP} sends the loyalty members as Accounts, upserted on Brightmart_Customer_Id__c. It logs on with OAuth JWT bearer as a new API only user ${SF_LOYALTY_USER} (profile ${SF_PROFILE}) through a connected app ${SF_CAPP} with the certificate ${SF_CERT}. The user may read, create and edit Account and edit the two loyalty fields, nothing more. Alerts to ${CRM_INT}.`,
-          `SAP HRP client ${SAP_CLIENT} on ${SAP_HOST}. Basis wants a System user ${SAP_RFC_USER} with the password ${RFC_PASSWORD} from the vault ticket: the System APIs and ${SAP_BRIDGE} share it. ${SAP_BRIDGE} is the IDoc bridge of the web shop: it registers program ID ${SAP_PROGRAM_ID} at the gateway ${SAP_GW_SERVICE}, posts ORDERS IDocs from the logical system ${SAP_WEB_PARTNER} and receives INVOIC02. Alerts to ${SAP_TEAM}.`,
-          `Mail server ${MAIL_HOST}. ${MAIL_APP} sends the order confirmations from ${MAIL_BOX} and reads what customers write to it: a new mailbox with the folders Processed and Error and its own app password, SMTP on 587 with STARTTLS and IMAPS on 993. QA reads ${MAIL_TEST}. Alerts to ${SERVICE_DESK}.`,
-          `EDI. Bayside Foods sends purchase orders as X12 850 over AS2: ISA qualifier 01, ISA ID 987654321, GS ID BAYSIDE, AS2 ID ${B2B_AS2}, URL ${B2B_URL}, signing certificate ${B2B_SIGN} and encryption certificate ${B2B_ENC}, synchronous signed MDN. Each 850 is validated, answered with a 997 and goes to ${B2B_APP}. Alerts to ${OPS}.`,
+          'Good morning. Today the core business systems. The System APIs of part 9 log on with the integration users that exist: mule.integration in the Salesforce sandbox, MULE_RFC in SAP, no-reply on the mail server. Today we add four more System APIs that run next to them, each with its own identity.',
+          `Salesforce, the sandbox org (test.salesforce.com, users end in .uat). ${SF_APP}, the Salesforce loyalty System API, sends the loyalty members as Accounts, upserted on Brightmart_Customer_Id__c. It logs on with OAuth JWT bearer as a new API only user ${SF_LOYALTY_USER} (profile ${SF_PROFILE}) through a connected app ${SF_CAPP} with the certificate ${SF_CERT}. The user may read, create and edit Account and edit the two loyalty fields, nothing more. Alerts to ${CRM_INT}.`,
+          `SAP HRP client ${SAP_CLIENT} on ${SAP_HOST}. Basis wants a System user ${SAP_RFC_USER} with the password ${RFC_PASSWORD} from the vault ticket: the System APIs and ${SAP_BRIDGE} share it. ${SAP_BRIDGE} is the SAP orders System API of the web shop: it registers program ID ${SAP_PROGRAM_ID} at the gateway ${SAP_GW_SERVICE}, posts ORDERS IDocs from the logical system ${SAP_WEB_PARTNER} and receives INVOIC02. Alerts to ${SAP_TEAM}.`,
+          `Mail server ${MAIL_HOST}. ${MAIL_APP}, the order mail System API, sends the order confirmations from ${MAIL_BOX} and reads what customers write to it: a new mailbox with the folders Processed and Error and its own app password, SMTP on 587 with STARTTLS and IMAPS on 993. QA reads ${MAIL_TEST}. Alerts to ${SERVICE_DESK}.`,
+          `EDI. Bayside Foods sends purchase orders as X12 850 over AS2: ISA qualifier 01, ISA ID 987654321, GS ID BAYSIDE, AS2 ID ${B2B_AS2}, URL ${B2B_URL}, signing certificate ${B2B_SIGN} and encryption certificate ${B2B_ENC}, synchronous signed MDN. Each 850 is validated, answered with a 997 and goes to ${B2B_APP}, the B2B orders System API. Alerts to ${OPS}.`,
           'Lena',
         ].join('\n\n'),
       },
@@ -1378,7 +1378,7 @@ const part5 = {
   group: 'Brightmart go-live',
   title: 'Go-live part 5: Salesforce, SAP, mail and EDI',
   minutes: 60,
-  scenario: `Day 5 of the Brightmart go-live. Databases, messaging and files run. Today the core business systems: the Salesforce sandbox for the loyalty sync, SAP for the IDoc bridge and the RFC user the System APIs share, the mail server for the order confirmations, and Partner Manager for the first EDI partner, Bayside Foods. Each gets its integration identity, its app, a proof that data arrives in the system's own screen, and an alert.`,
+  scenario: `Day 5 of the Brightmart go-live. Databases, messaging and files run. Today the core business systems: the Salesforce sandbox for the loyalty System API, SAP for the SAP orders System API and the RFC user the System APIs share, the mail server for the order mail System API, and Partner Manager for the first EDI partner, Bayside Foods, with the B2B orders System API. Each gets its integration identity, its System API, a proof that data arrives in the system's own screen, and an alert. The Process and Experience APIs of part 8 will call these System APIs, never Salesforce, SAP or the mail server directly.`,
   start: () => part5Start(),
   steps: [
     { title: 'Read the handover of the business systems', how: 'Open the Inbox from the menu under Lab tools. Note the users, the certificate, the program ID, the mailbox and the EDI identifiers.', done: (s) => Boolean(s.seen.inbox) },
@@ -1450,7 +1450,7 @@ const part5 = {
       done: p5.partnerOk,
     },
     {
-      title: 'EDI: the 850 flow to the order API, and a test 850',
+      title: 'EDI: the 850 flow to the B2B orders System API, and a test 850',
       how: `Deploy ${B2B_APP} (no properties). Partner Manager, Message Flows, New message flow: Bayside Foods, Inbound, 850, Target ${B2B_APP}, Validate X12 ticked. Create flow. Settings: Send 997 functional acknowledgement (X12). Alerts: Alert when a 997 rejects a document and on a negative MDN, recipient ${OPS}. Deploy. Partners, Bayside Foods, Request test 850, move the clock 5 minutes: Activity, Transmissions shows BF-10001 Acknowledged with a 997 A.`,
       done: p5.b2bFlow,
     },
@@ -1467,12 +1467,12 @@ const part5 = {
       'An AS2 MDN is a receipt for the message; a 997 functional acknowledgment is a receipt for the content. A missing 997 after a good MDN means the document arrived and was not processed: a different alert.',
     ),
     {
-      title: 'Alert the owners',
+      title: 'Alert the owners of the three System APIs',
       how: `Monitoring, Alerts, Create Alert, Message Error Count Above 0: ${SF_APP} to ${CRM_INT}, ${SAP_BRIDGE} to ${SAP_TEAM}, ${MAIL_APP} to ${SERVICE_DESK}.`,
       done: (s) => alerted(s, SF_APP, CRM_INT) && alerted(s, SAP_BRIDGE, SAP_TEAM) && alerted(s, MAIL_APP, SERVICE_DESK),
     },
   ],
-  why: 'Each business system gets an integration identity that belongs to no person and holds only what the job needs: an API only Salesforce user with a permission set, reached through a connected app with the JWT bearer flow and a certificate; a System user in SAP with a registered RFC destination, a tRFC port and a partner profile for the IDocs; a mailbox with its own app password, STARTTLS on 587 and IMAPS on 993; and an EDI partner with its identifiers, certificates and AS2 endpoint. Each app is deployed with its secrets protected, then proven in the system screen: Accounts in Salesforce, IDoc status 53 in WE02, the mail in the webmail, the 850 acknowledged in Activity. Bad input lands somewhere visible: the Error folder, a 997 reject, an alert.',
+  why: 'Each business system gets an integration identity that belongs to no person and holds only what the job needs: an API only Salesforce user with a permission set, reached through a connected app with the JWT bearer flow and a certificate; a System user in SAP with a registered RFC destination, a tRFC port and a partner profile for the IDocs; a mailbox with its own app password, STARTTLS on 587 and IMAPS on 993; and an EDI partner with its identifiers, certificates and AS2 endpoint. Each System API is deployed with its secrets protected, then proven in the system screen: Accounts in Salesforce, IDoc status 53 in WE02, the mail in the webmail, the 850 acknowledged in Activity. Bad input lands somewhere visible: the Error folder, a 997 reject, an alert.',
   docs: `${DOCS}salesforce-connector/latest/`,
   solve(start) {
     let s = mark(start, 'inbox')
@@ -1489,7 +1489,7 @@ const part5 = {
     s = advance(s, 6 * MINUTE)
     s = mark(s, 'sf:accounts')
     s = sapCreateUser(s, { name: SAP_RFC_USER, type: 'System', password: RFC_PASSWORD }).state
-    s = sapCreateDestination(s, { name: 'MULE_BRIGHTMART_DEST', programId: SAP_PROGRAM_ID, gwhost: SAP_HOST, gwserv: SAP_GW_SERVICE, text: 'Mule IDoc bridge' }).state
+    s = sapCreateDestination(s, { name: 'MULE_BRIGHTMART_DEST', programId: SAP_PROGRAM_ID, gwhost: SAP_HOST, gwserv: SAP_GW_SERVICE, text: 'Mule SAP orders System API' }).state
     s = sapCreatePort(s, { name: 'MULEPORT', dest: 'MULE_BRIGHTMART_DEST' }).state
     s = sapCreateLogicalSystem(s, SAP_WEB_PARTNER).state
     s = sapCreatePartner(s, SAP_WEB_PARTNER, 'Brightmart web shop').state
@@ -1520,16 +1520,16 @@ const part5 = {
     s = createB2bPartner(s, { name: 'Bayside Foods', isaQual: '01', isaId: '987654321', gsId: 'BAYSIDE', contact: 'edi@bayside-foods.example' })
     s = importB2bCert(importB2bCert(s, B2B_SIGN), B2B_ENC)
     s = setB2bEndpoint(s, B2B_ID, { as2Id: B2B_AS2, url: B2B_URL, signCert: B2B_SIGN, encCert: B2B_ENC, mdn: 'sync', mdnSigned: true })
-    s = createB2bFlow(s, { name: 'Bayside 850 to Order API', partner: B2B_ID, dir: 'inbound', type: '850', target: B2B_APP, validate: true, ack997: false })
+    s = createB2bFlow(s, { name: 'Bayside 850 to B2B orders System API', partner: B2B_ID, dir: 'inbound', type: '850', target: B2B_APP, validate: true, ack997: false })
     const id = p5.flow(s).id
     s = setB2bFlow(s, id, { ack997: true })
     s = setB2bFlow(s, id, { alerts: { rejected997: true, negativeMdn: true, to: OPS } })
     s = deployB2bFlow(s, id)
     s = requestB2bTest(s, B2B_ID)
     s = advance(s, 5 * MINUTE)
-    s = errorAlert(s, SF_APP, CRM_INT, 'Loyalty sync failed')
-    s = errorAlert(s, SAP_BRIDGE, SAP_TEAM, 'IDoc bridge errors')
-    return errorAlert(s, MAIL_APP, SERVICE_DESK, 'Order mailer errors')
+    s = errorAlert(s, SF_APP, CRM_INT, 'Loyalty System API failed')
+    s = errorAlert(s, SAP_BRIDGE, SAP_TEAM, 'SAP orders System API errors')
+    return errorAlert(s, MAIL_APP, SERVICE_DESK, 'Order mail System API errors')
   },
   answers: { 4: 1, 14: 1 },
 }
@@ -1662,11 +1662,11 @@ function part6Start() {
       {
         subject: 'Go-live part 6: Workday, ServiceNow, Dynamics and Shopify',
         body: [
-          'Good morning. Today the HR, service and commerce systems. Same rules as every day: an integration identity per app, the least rights, secrets protected, a proof in the screen of the system, a bad record seen, and an alert.',
-          `Workday tenant ${WD_TENANT} on ${WD_HOST}. ${WD_FEED} reads the active workers for the identity hub through the report ${WD_REPORT} (RaaS, owner ${WD_SCREEN_USER}): Employee_ID, Worker, Email, Location and Last_Functionally_Updated, with the prompts Updated_From and Updated_To for the delta. No salary, no birth date. It signs on as ${WD_ISU} (password ${WD_PASSWORD}, no UI sessions, exempt from expiry), in the group ${WD_GROUP} with Get on the three domains the report needs. The test worker is ${WD_TEST_WORKER}. Alerts to ${HR_INT}.`,
-          `ServiceNow ${SN_INSTANCE_URL}. ${SN_WMS} opens an incident for each WMS alert, assigned to ${SN_GROUP}, and adds a work note when the same alert repeats. The user ${SN_SVC} is web service only, with the roles ${SN_REST_ROLE} and sn_incident_write and nothing more, password ${SN_PASSWORD}. Alerts to ${WMS_ONCALL}.`,
-          `Dynamics 365 and SharePoint, tenant ${G_TENANT}. ${G_BRIDGE} upserts web shop customers as Accounts in Dataverse (${G_ORG_URL}) on the alternate key accountnumber, and files contracts in the ${G_LIB} library of the ${G_SITE} site on ${G_SP_HOST}. App registration ${G_REG} with a client secret for 6 months, Sites.Selected with write on ${G_SITE} only, and an application user with the role ${G_ROLE}: create, read and write on Account. Alerts to ${CRM_INT}.`,
-          `Shopify ${SHP_SHOP}. A custom app ${SHP_APP_NAME} with read_orders only. ${SHP_BRIDGE} takes the orders/create webhook, checks its HMAC and puts the order on the Anypoint MQ queue ${SHP_QUEUE}, which ${SHP_ORDER_API} reads. Alerts to ${ECOM_INT}.`,
+          'Good morning. Today the HR, service and commerce systems. Same rules as every day: an integration identity per System API, the least rights, secrets protected, a proof in the screen of the system, a bad record seen, and an alert.',
+          `Workday tenant ${WD_TENANT} on ${WD_HOST}. ${WD_FEED}, the Workday workers System API, reads the active workers for the identity hub through the report ${WD_REPORT} (RaaS, owner ${WD_SCREEN_USER}): Employee_ID, Worker, Email, Location and Last_Functionally_Updated, with the prompts Updated_From and Updated_To for the delta. No salary, no birth date. It signs on as ${WD_ISU} (password ${WD_PASSWORD}, no UI sessions, exempt from expiry), in the group ${WD_GROUP} with Get on the three domains the report needs. The test worker is ${WD_TEST_WORKER}. Alerts to ${HR_INT}.`,
+          `ServiceNow ${SN_INSTANCE_URL}. ${SN_WMS}, the ServiceNow incidents System API, opens an incident for each WMS alert, assigned to ${SN_GROUP}, and adds a work note when the same alert repeats. The user ${SN_SVC} is web service only, with the roles ${SN_REST_ROLE} and sn_incident_write and nothing more, password ${SN_PASSWORD}. Alerts to ${WMS_ONCALL}.`,
+          `Dynamics 365 and SharePoint, tenant ${G_TENANT}. ${G_BRIDGE}, the Dynamics customers System API, upserts web shop customers as Accounts in Dataverse (${G_ORG_URL}) on the alternate key accountnumber, and files contracts in the ${G_LIB} library of the ${G_SITE} site on ${G_SP_HOST}. App registration ${G_REG} with a client secret for 6 months, Sites.Selected with write on ${G_SITE} only, and an application user with the role ${G_ROLE}: create, read and write on Account. Alerts to ${CRM_INT}.`,
+          `Shopify ${SHP_SHOP}. A custom app ${SHP_APP_NAME} with read_orders only. ${SHP_BRIDGE}, the Shopify webhooks System API, takes the orders/create webhook, checks its HMAC and puts the order on the Anypoint MQ queue ${SHP_QUEUE}, which ${SHP_ORDER_API}, the Shopify orders System API, reads. Alerts to ${ECOM_INT}.`,
           'Lena',
         ].join('\n\n'),
       },
@@ -1685,7 +1685,7 @@ const part6 = {
   group: 'Brightmart go-live',
   title: 'Go-live part 6: Workday, ServiceNow, Dynamics with SharePoint, and Shopify',
   minutes: 60,
-  scenario: `Day 6 of the Brightmart go-live. Today the HR, service and commerce systems: the worker feed from Workday, incidents in ServiceNow for warehouse alerts, customers and contracts in Dynamics 365 and SharePoint, and Shopify orders through a webhook onto Anypoint MQ. Four systems, four integration identities with the least rights, five apps, and for each a record you find in the system itself.`,
+  scenario: `Day 6 of the Brightmart go-live. Today the HR, service and commerce systems: the Workday workers System API, the ServiceNow incidents System API for warehouse alerts, the Dynamics customers System API for customers and contracts in Dynamics 365 and SharePoint, and the two Shopify System APIs for orders through a webhook onto Anypoint MQ. Four systems, four integration identities with the least rights, five System APIs, and for each a record you find in the system itself. The Process and Experience APIs of part 8 will call these System APIs, never Workday, ServiceNow, Dynamics or Shopify directly.`,
   start: () => part6Start(),
   steps: [
     { title: 'Read the handover of the HR, service and commerce systems', how: 'Open the Inbox from the menu under Lab tools. Note the users, groups, roles, report fields and alert addresses.', done: (s) => Boolean(s.seen.inbox) },
@@ -1746,7 +1746,7 @@ const part6 = {
       `Why does ${G_REG} get Sites.Selected with write on one site, and not Sites.ReadWrite.All?`,
       [
         'Sites.ReadWrite.All needs a certificate',
-        'An application permission works without a user, on the whole tenant. Sites.ReadWrite.All would let a leaked secret read and change every site of Brightmart. Sites.Selected gives nothing until an admin grants the app a role on a named site, so the bridge reaches the Contracts library of Sales and nothing else',
+        'An application permission works without a user, on the whole tenant. Sites.ReadWrite.All would let a leaked secret read and change every site of Brightmart. Sites.Selected gives nothing until an admin grants the app a role on a named site, so the Dynamics customers System API reaches the Contracts library of Sales and nothing else',
         'Sites.Selected is faster',
         'Dataverse refuses apps with Sites.ReadWrite.All',
       ],
@@ -1759,7 +1759,7 @@ const part6 = {
       done: p6.shpInstalled,
     },
     {
-      title: `Shopify: the queue, both apps and the webhook`,
+      title: `Shopify: the queue, both System APIs and the webhook`,
       how: `MQ, Destinations, + Add, Queue: ${SHP_QUEUE}, Standard queue. Deploy ${SHP_ORDER_API} with mq.queue ${SHP_QUEUE}. Deploy ${SHP_BRIDGE} with shopify.shop ${SHP_SHOP}, shopify.apiVersion ${SHP_API_VERSION}, orders.queue ${SHP_QUEUE}, and shopify.accessToken and shopify.apiSecret protected. Shopify, Apps, ${SHP_APP_NAME}, Webhooks, Create subscription: orders/create, JSON, API version ${SHP_API_VERSION}, URL the public endpoint of ${SHP_BRIDGE} followed by /api${SHP_BRIDGE_PATH}.`,
       done: (s) => p6.shpDeployed(s) && Boolean(p6.shpSub(s)),
     },
@@ -1769,12 +1769,12 @@ const part6 = {
       done: p6.shpFlow,
     },
     {
-      title: 'Alert the owners',
+      title: 'Alert the owners of the four System APIs',
       how: `Monitoring, Alerts, Create Alert, Message Error Count Above 0: ${WD_FEED} to ${HR_INT}, ${SN_WMS} to ${WMS_ONCALL}, ${G_BRIDGE} to ${CRM_INT}, ${SHP_BRIDGE} to ${ECOM_INT}.`,
       done: (s) => alerted(s, WD_FEED, HR_INT) && alerted(s, SN_WMS, WMS_ONCALL) && alerted(s, G_BRIDGE, CRM_INT) && alerted(s, SHP_BRIDGE, ECOM_INT),
     },
   ],
-  why: 'SaaS systems are set up the same way as the systems on our own servers: an integration identity per app (an ISU in Workday, a web service user in ServiceNow, an app registration with an application user in Dataverse, a custom app in Shopify), with the narrowest rights the job needs (Get on three domains, two roles, Sites.Selected on one site and a custom role on Account, read_orders). Only the data that is needed leaves the system. Secrets and tokens are protected properties. Each app is proven in the system: the head count in Workday, the incident by correlation ID, the Account once after two upserts, the order delivered by the webhook. Each bad input is refused visibly: a rejected worker, a 400, a 401 for a forged HMAC, and an alert goes to the owner.',
+  why: 'SaaS systems are set up the same way as the systems on our own servers: an integration identity per System API (an ISU in Workday, a web service user in ServiceNow, an app registration with an application user in Dataverse, a custom app in Shopify), with the narrowest rights the job needs (Get on three domains, two roles, Sites.Selected on one site and a custom role on Account, read_orders). Only the data that is needed leaves the system. Secrets and tokens are protected properties. Each System API is proven in the system: the head count in Workday, the incident by correlation ID, the Account once after two upserts, the order delivered by the webhook. Each bad input is refused visibly: a rejected worker, a 400, a 401 for a forged HMAC, and an alert goes to the owner.',
   docs: `${DOCS}workday-connector/latest/`,
   solve(start) {
     let s = mark(start, 'inbox')
@@ -1831,10 +1831,10 @@ const part6 = {
     s = shpCreateTestOrder(s, { sku: 'H-1250', qty: 1 }).state
     s = advance(s, 2 * MINUTE)
     s = callApi(s, { env: 'Sandbox', app: SHP_BRIDGE, method: 'POST', path: SHP_BRIDGE_PATH, body: '{"name":"#9999"}', headers: [['X-Shopify-Hmac-Sha256', 'forged']] }).state
-    s = errorAlert(s, WD_FEED, HR_INT, 'Worker feed failed')
-    s = errorAlert(s, SN_WMS, WMS_ONCALL, 'WMS bridge errors')
-    s = errorAlert(s, G_BRIDGE, CRM_INT, 'Customer bridge errors')
-    return errorAlert(s, SHP_BRIDGE, ECOM_INT, 'Shopify bridge errors')
+    s = errorAlert(s, WD_FEED, HR_INT, 'Workday workers System API failed')
+    s = errorAlert(s, SN_WMS, WMS_ONCALL, 'ServiceNow incidents System API errors')
+    s = errorAlert(s, G_BRIDGE, CRM_INT, 'Dynamics customers System API errors')
+    return errorAlert(s, SHP_BRIDGE, ECOM_INT, 'Shopify webhooks System API errors')
   },
   answers: { 4: 1, 10: 1 },
 }
@@ -1949,9 +1949,9 @@ function part7Start() {
         subject: 'Go-live part 7: Brightmart Care and AWS',
         body: [
           'Good morning. Today Brightmart Care, our pharmacy and clinic arm with Bayview Hospital, and the AWS account of logistics. Health data has the strictest rules: the least data, the least scopes, keys instead of passwords, and every message accounted for.',
-          `Epic, FHIR R4 (${EPIC_BASE}). ${EPIC_SYNC} syncs the demographics and vital signs of the pharmacy patients ${EPIC_MRNS.join(', ')}. A new backend app ${EPIC_APP} with system/Patient.read and system/Observation.read only, a key pair of its own with alias and kid ${EPIC_ALIAS}, RS384, tokens of 300 seconds. Token URL ${EPIC_TOKEN_URL}. Keystore password ${EPIC_KEYSTORE_PASSWORD}. Alerts to ${CARE_INT}.`,
-          `HL7. Epic sends ADT A01, A03, A04 and A08, nothing else, to ${HL7_INTAKE} over MLLP with TLS on ${HL7_MULE_HOST}:${HL7_PORT}, interface ${HL7_IFACE}, ACK timeout 30 seconds. The app passes them to the Bayview LIS on ${HL7_LIS_HOST}:${HL7_LIS_PORT} and acknowledges after processing. Keystore password ${HL7_KEYSTORE_PASSWORD}. Alerts to ${HL7_ONCALL}.`,
-          `AWS ${AWS_REGION}. ${AWS_BRIDGE} archives proofs of delivery in a new bucket ${AWS_BUCKET} (no public access, SSE-KMS with ${AWS_KMS}) and reads POD events from the queue ${AWS_QUEUE} (visibility 60 s, long polling 20 s, dead letter queue ${AWS_DLQ} after 3 receives). The IAM user ${AWS_USER} gets an inline policy with only what the bridge does. Alerts to ${LOGISTICS_INT}.`,
+          `Epic, FHIR R4 (${EPIC_BASE}). ${EPIC_SYNC}, the Epic patients System API, reads the demographics and vital signs of the pharmacy patients ${EPIC_MRNS.join(', ')}. A new backend app ${EPIC_APP} with system/Patient.read and system/Observation.read only, a key pair of its own with alias and kid ${EPIC_ALIAS}, RS384, tokens of 300 seconds. Token URL ${EPIC_TOKEN_URL}. Keystore password ${EPIC_KEYSTORE_PASSWORD}. Alerts to ${CARE_INT}.`,
+          `HL7. Epic sends ADT A01, A03, A04 and A08, nothing else, to ${HL7_INTAKE}, the HL7 ADT System API, over MLLP with TLS on ${HL7_MULE_HOST}:${HL7_PORT}, interface ${HL7_IFACE}, ACK timeout 30 seconds. It passes them to the Bayview LIS on ${HL7_LIS_HOST}:${HL7_LIS_PORT} and acknowledges after processing. Keystore password ${HL7_KEYSTORE_PASSWORD}. Alerts to ${HL7_ONCALL}.`,
+          `AWS ${AWS_REGION}. ${AWS_BRIDGE}, the proof of delivery System API, archives proofs of delivery in a new bucket ${AWS_BUCKET} (no public access, SSE-KMS with ${AWS_KMS}) and reads POD events from the queue ${AWS_QUEUE} (visibility 60 s, long polling 20 s, dead letter queue ${AWS_DLQ} after 3 receives). The IAM user ${AWS_USER} gets an inline policy with only what the System API does. Alerts to ${LOGISTICS_INT}.`,
           'Lena',
         ].join('\n\n'),
       },
@@ -1965,7 +1965,7 @@ const part7 = {
   group: 'Brightmart go-live',
   title: 'Go-live part 7: Brightmart Care with Epic and HL7, and AWS',
   minutes: 50,
-  scenario: `Day 7 of the Brightmart go-live and the last day of the systems. Brightmart Care syncs pharmacy patients from Epic over FHIR and passes the admissions of Bayview Hospital to the lab system over HL7 MLLP. Logistics archives proofs of delivery in AWS S3 and reads POD events from SQS. Health data and cloud keys get the strictest least privilege of the go-live.`,
+  scenario: `Day 7 of the Brightmart go-live and the last day of the systems. Brightmart Care syncs pharmacy patients from Epic over FHIR and passes the admissions of Bayview Hospital to the lab system over HL7 MLLP. Logistics archives proofs of delivery in AWS S3 and reads POD events from SQS. Health data and cloud keys get the strictest least privilege of the go-live. Three System APIs front these systems: the Epic patients System API, the HL7 ADT System API and the proof of delivery System API on AWS. It is the last day of the System APIs: from part 8 the Process and Experience APIs call them, never Epic, the lab system or AWS directly.`,
   start: () => part7Start(),
   steps: [
     { title: 'Read the handover of Brightmart Care and logistics', how: 'Open the Inbox from the menu under Lab tools. Note the scopes, the key alias, the events, the ports, the bucket, the queues and the alert addresses.', done: (s) => Boolean(s.seen.inbox) },
@@ -2034,12 +2034,12 @@ const part7 = {
       done: p7.awsDead,
     },
     {
-      title: 'Alert the owners',
+      title: 'Alert the owners of the three System APIs',
       how: `Monitoring, Alerts, Create Alert, Message Error Count Above 0: ${EPIC_SYNC} to ${CARE_INT}, ${HL7_INTAKE} to ${HL7_ONCALL}, ${AWS_BRIDGE} to ${LOGISTICS_INT}.`,
       done: (s) => alerted(s, EPIC_SYNC, CARE_INT) && alerted(s, HL7_INTAKE, HL7_ONCALL) && alerted(s, AWS_BRIDGE, LOGISTICS_INT),
     },
   ],
-  why: 'Health and cloud integrations follow the same pattern with tighter limits. Epic gets a backend app per integration with two read scopes, its own key pair and short tokens. The HL7 feed takes only the four ADT events it needs over MLLP with TLS and acknowledges after processing, so a failed admission is answered AE and kept in the error store, never lost. In AWS the bucket blocks public access and encrypts with KMS, the queue has a dead letter queue after three receives, and the IAM user can do exactly what the bridge does and the policy simulator proves what it cannot. Each app is proven in the system and each owner gets an alert.',
+  why: 'Health and cloud integrations follow the same pattern with tighter limits. Epic gets a backend app per integration with two read scopes, its own key pair and short tokens. The HL7 ADT System API takes only the four ADT events it needs over MLLP with TLS and acknowledges after processing, so a failed admission is answered AE and kept in the error store, never lost. In AWS the bucket blocks public access and encrypts with KMS, the queue has a dead letter queue after three receives, and the IAM user can do exactly what the System API does and the policy simulator proves what it cannot. Each System API is proven in the system and each owner gets an alert.',
   docs: `${DOCS}hl7-mllp-connector/latest/`,
   solve(start) {
     let s = mark(start, 'inbox')
@@ -2081,9 +2081,9 @@ const part7 = {
     s = sendFromConsole(s, AWS_QUEUE, { body: AWS_POISON }).state
     s = advance(s, 5 * MINUTE)
     s = pollFromConsole(s, AWS_DLQ).state
-    s = errorAlert(s, EPIC_SYNC, CARE_INT, 'Patient sync failed')
-    s = errorAlert(s, HL7_INTAKE, HL7_ONCALL, 'ADT intake errors')
-    return errorAlert(s, AWS_BRIDGE, LOGISTICS_INT, 'POD bridge errors')
+    s = errorAlert(s, EPIC_SYNC, CARE_INT, 'Epic patients System API failed')
+    s = errorAlert(s, HL7_INTAKE, HL7_ONCALL, 'HL7 ADT System API errors')
+    return errorAlert(s, AWS_BRIDGE, LOGISTICS_INT, 'POD System API errors')
   },
   answers: { 3: 1, 7: 1 },
 }
@@ -2171,7 +2171,7 @@ function part8Start() {
       {
         subject: 'Go-live part 8: the API layers',
         body: [
-          `Good morning. The systems are ready, so today the API layers: ${DEPLOYED.length} APIs, ${ofLayer('System').length} System, ${ofLayer('Process').length} Process and ${ofLayer('Experience').length} Experience. The domain teams published their specs in Exchange yesterday. customers-sys-api and products-sys-api each have a v1 and a v2, and customers v1 is deprecated. Three APIs of the order path are ours to design: ${LEARNER.join(', ')}. Design each one, mock it, publish it with the version the build uses (${LEARNER.map((n) => `${n} ${versionOf(estateDef(n))}`).join(', ')}), API version v1, and import it into Studio with API Autodiscovery on \${api.id} and the main flow.`,
+          `Good morning. The systems are ready: the 24 System APIs of parts 1 to 7 join the catalog as the base of the System layer, and the Process and Experience APIs will call them instead of the backends. So today the API layers: ${DEPLOYED.length} APIs,${ofLayer('System').length} System, ${ofLayer('Process').length} Process and ${ofLayer('Experience').length} Experience. The domain teams published their specs in Exchange yesterday. customers-sys-api and products-sys-api each have a v1 and a v2, and customers v1 is deprecated. Three APIs of the order path are ours to design: ${LEARNER.join(', ')}. Design each one, mock it, publish it with the version the build uses (${LEARNER.map((n) => `${n} ${versionOf(estateDef(n))}`).join(', ')}), API version v1, and import it into Studio with API Autodiscovery on \${api.id} and the main flow.`,
           `Every API gets an instance in Sandbox, label <name>-sbx, with the asset version of its build. System and Process: Client ID Enforcement and an IP allowlist of 10.0.0.0/8, so only our own apps reach them. Experience: Client ID Enforcement for the mobile app and the store tablet. The web shop, partner B2B and supplier APIs get Rate Limiting: SLA-Based with the tiers Gold 120 per minute with manual approval, Silver 30 and Bronze 3 per minute, both automatic.`,
           `The apps call the layer below with two client applications: ${PROCESS_CLIENT} for the Process APIs and ${EXPERIENCE_CLIENT} for the Experience APIs. Each one needs a contract on every API its apps call. The channels: Brightmart Web Shop on Gold of web-shop-exp-api, Brightmart Mobile App on mobile-app-exp-api, Store Tablet on store-tablet-exp-api, Driftwood Cafes on Gold of partner-b2b-exp-api, Northwind Supplies on Silver of supplier-exp-api. QA wants a client ${QA_CLIENT} on Bronze of web-shop-exp-api for the quota test. Server errors of the web shop API go to ${DIGITAL}.`,
           'Lena',
@@ -2188,7 +2188,7 @@ const part8 = {
   group: 'Brightmart go-live',
   title: 'Go-live part 8: the API layers, specs, instances, policies and contracts',
   minutes: 70,
-  scenario: `Day 8 of the Brightmart go-live. The systems run, so today the API layers on top of them: ${DEPLOYED.length} APIs over System, Process and Experience. Design and publish the three APIs of the order path, give every API an instance with the right policies, and give every app and channel the contracts it needs.`,
+  scenario: `Day 8 of the Brightmart go-live. The systems run behind the 24 System APIs of parts 1 to 7, which join the catalog today, so now come the API layers on top of them: ${DEPLOYED.length} APIs over System, Process and Experience. Design and publish the three APIs of the order path, give every API an instance with the right policies, and give every app and channel the contracts it needs.`,
   start: () => part8Start(),
   steps: [
     { title: 'Read the API plan', how: 'Open the Inbox from the menu under Lab tools. Note the three APIs to design, the policies per layer, the tiers and the client applications.', done: (s) => Boolean(s.seen.inbox) },
@@ -3276,11 +3276,11 @@ const part13 = {
 const INT_APPS = [KV_APP, ORA_APP, STOCK_APP, K_PRODUCER, K_CONSUMER, MQ_APP, AMQ_APP, SB_APP, SFTP_APP, FTP_APP, BLOB_APP, FILES_APP, SF_APP, SAP_BRIDGE, MAIL_APP, B2B_APP, WD_FEED, SN_WMS, G_BRIDGE, SHP_ORDER_API, SHP_BRIDGE, EPIC_SYNC, HL7_INTAKE, AWS_BRIDGE]
 const I_START = at(15, 8, 45)
 const I_END = at(17, 18, 0)
-const I_SHORT = 'Brightmart go-live wave 2: the system integrations to Production'
+const I_SHORT = 'Brightmart go-live wave 2: the System APIs of the integrations to Production'
 const I_PLANS = {
-  impl: 'Day 1: the data and messaging integrations (key vault, Oracle, Snowflake, Kafka, Anypoint MQ, ActiveMQ, Service Bus). Day 2: files, Salesforce, SAP, mail and EDI. Day 3: Workday, ServiceNow, Dynamics, Shopify, Epic, HL7 and AWS. Each app: what the integration team owns in Production, the deploy with the Production values from the handover of the system team, one test record followed into the system, and the alert of its owner.',
+  impl: 'Day 1: the data and messaging System APIs (key vault, Oracle, Snowflake, Kafka, Anypoint MQ, ActiveMQ, Service Bus). Day 2: files, Salesforce, SAP, mail and EDI. Day 3: Workday, ServiceNow, Dynamics, Shopify, Epic, HL7 and AWS. Each System API: what the integration team owns in Production, the deploy with the Production values from the handover of the system team, one test record followed into the system, and the alert of its owner.',
   test: 'One test record per integration in Production, made with the test data the system teams agreed (test shipment, test event, test refund, test pickup, test file, test order, test patient). Each one is found in the target system and removed or marked by its owner afterwards.',
-  backout: 'Stop the Production app of the integration that fails. The Sandbox apps and the old jobs keep running until the owner signs off its integration, so nothing is lost. Each app is backed out on its own within 60 minutes.',
+  backout: 'Stop the Production System API that fails. The Sandbox System APIs and the old jobs keep running until the owner signs off its integration, so nothing is lost. Each System API is backed out on its own within 60 minutes.',
 }
 const p14 = {}
 p14.ticket = (s) => (s.release?.tickets ?? []).find((t) => t.env === PRD && t.short.trim() && t.type === 'Normal' && INT_APPS.every((n) => t.cis.includes(n)))
@@ -3387,12 +3387,12 @@ function part14Start() {
       {
         subject: 'Go-live part 14: day 1 of the integrations, data and messaging',
         body: [
-          `Good morning. The channels of wave 2 run in Production. Now the ${INT_APPS.length} integration apps of parts 1 to 7, over three days under one change. Open a Normal change "${I_SHORT}" with risk High (customer, payment and patient data move), the plans below, the window ${whenText(I_START)} to ${whenText(I_END)}, a rollback window of 60 minutes and the ${INT_APPS.length} apps as configuration items: ${INT_APPS.join(', ')}.`,
+          `Good morning. The channels of wave 2 run in Production. Now the ${INT_APPS.length} System APIs of parts 1 to 7, over three days under one change. They are the only apps that hold the connectors and credentials of the backends, so the Process and Experience APIs that are already live keep calling them and nothing else changes for them. Open a Normal change "${I_SHORT}" with risk High (customer, payment and patient data move), the plans below, the window ${whenText(I_START)} to ${whenText(I_END)}, a rollback window of 60 minutes and the ${INT_APPS.length} System APIs as configuration items: ${INT_APPS.join(', ')}.`,
           `Implementation plan: ${I_PLANS.impl}`,
           `Test plan: ${I_PLANS.test}`,
           `Backout plan: ${I_PLANS.backout}`,
-          `The system teams built their Production side last week. Key vault ${VAULT_PRD}: the DBAs stored ${KV_SECRET}, the app registration of Production is lab-app-registration-0078. Oracle ${ORA_DB_PRD} on ${ORA_HOST_PRD}: ${ORA_USER} with its grants, password Track-Prd-2026. Snowflake: the database ${SFP.db} with the table ${SFP_TABLE}; the rest of the loader objects are ours, with the key ${SFP.key}. Kafka ${K_CLUSTER_PRD}: the topic, the dead letter topic, the schema and the SCRAM users (${K_PRODUCER_USER} ${K_PW_PRD.producer}, ${K_CONSUMER_USER} ${K_PW_PRD.consumer}), no ACLs. ActiveMQ ${AMQ_PRD}: the queue with its own dead letter queue and ${AMQ_USER} (Refunds-Prd-2026) with read and write on it. Service Bus ${SB_NS_PRD}: the queue ${SB_QUEUE}, no policies.`,
-          `Ours today: the access of ${KV_APP} to ${VAULT_PRD}, the Snowflake loader objects, the Kafka ACLs, the Anypoint MQ queue ${MQ_QUEUE_PRD} with ${MQ_DLQ_PRD} and its client app ${MQ_CLIENT_PRD} (Anypoint MQ keeps one namespace here, so the Production queues carry -prd), and the Service Bus policies. Then each app with the values of Production, one test record, and the alert of its owner in Production.`,
+          `The system teams built their Production side last week. Key vault ${VAULT_PRD}: the DBAs stored ${KV_SECRET}, the app registration of Production is lab-app-registration-0078. Oracle ${ORA_DB_PRD} on ${ORA_HOST_PRD}: ${ORA_USER} with its grants, password Track-Prd-2026. Snowflake: the database ${SFP.db} with the table ${SFP_TABLE}; the rest of the objects of the stock System API are ours, with the key ${SFP.key}. Kafka ${K_CLUSTER_PRD}: the topic, the dead letter topic, the schema and the SCRAM users (${K_PRODUCER_USER} ${K_PW_PRD.producer}, ${K_CONSUMER_USER} ${K_PW_PRD.consumer}), no ACLs. ActiveMQ ${AMQ_PRD}: the queue with its own dead letter queue and ${AMQ_USER} (Refunds-Prd-2026) with read and write on it. Service Bus ${SB_NS_PRD}: the queue ${SB_QUEUE}, no policies.`,
+          `Ours today: the access of ${KV_APP} to ${VAULT_PRD}, the Snowflake objects of the stock System API, the Kafka ACLs, the Anypoint MQ queue ${MQ_QUEUE_PRD} with ${MQ_DLQ_PRD} and its client app ${MQ_CLIENT_PRD} (Anypoint MQ keeps one namespace here, so the Production queues carry -prd), and the Service Bus policies. Then each System API with the values of Production, one test record, and the alert of its owner in Production.`,
           'Lena',
         ].join('\n\n'),
       },
@@ -3431,7 +3431,7 @@ const part14 = {
   group: 'Brightmart go-live',
   title: 'Go-live part 14: the integrations in Production, data and messaging',
   minutes: 70,
-  scenario: `Day 1 of three for the integrations of wave 2. Open the change for all ${INT_APPS.length} integration apps, then move the data and messaging ones to Production: the key vault sync, the Oracle carrier events, the Snowflake stock loader, the Kafka producer and consumer, the Anypoint MQ refunds, the ActiveMQ ledger and the Service Bus pickups. The system teams built their side; you add what the integration team owns, deploy with the Production values and follow one test record into each system.`,
+  scenario: `Day 1 of three for the integrations of wave 2. Open the change for all ${INT_APPS.length} System APIs of parts 1 to 7, then move the data and messaging ones to Production: the order history System API on the key vault, the carrier events System API on Oracle, the stock data warehouse System API on Snowflake, the order events and warehouse events System APIs on Kafka, the returns queue System API on Anypoint MQ, the refund ledger System API on ActiveMQ and the store pickup System API on Service Bus. The system teams built their side; you add what the integration team owns, deploy with the Production values and follow one test record into each system.`,
   start: () => part14Start(),
   steps: [
     { title: 'Read the handover', how: 'Open the Inbox from the menu under Lab tools. Note the change, what each system team built, and what is ours.', done: (s) => Boolean(s.seen.inbox) },
@@ -3466,7 +3466,7 @@ const part14 = {
       done: (s) => p14.open(s) && p14m.ora(s),
     },
     {
-      title: 'Snowflake: the loader objects of Production',
+      title: 'Snowflake: the objects of the stock System API in Production',
       how: `Snowflake, Worksheets, as ACCOUNTADMIN: run the script below. It is the script of part 2 on the Production database ${SFP.db}, with its own warehouse, role and service user, and the public key of the Production key.`,
       code: SFP_SCRIPT,
       done: (s) => Boolean(s.snowflake?.users?.[SFP.user]) && Boolean(s.snowflake?.roles?.[SFP.role]) && Boolean(s.snowflake?.warehouses?.[SFP.wh]),
@@ -3496,8 +3496,8 @@ const part14 = {
       done: p14m.acls,
     },
     {
-      title: 'Kafka: the producer and the consumer with a test event',
-      how: `Production, Deploy application ${K_PRODUCER} and ${K_CONSUMER} (3 replicas) with the values below. Move the clock 2 minutes, then API client, ${K_PRODUCER}, POST /orders/test-events?count=1. Move the clock 2 minutes: the consumer has it and the lag of ${K_GROUP} on ${K_CLUSTER_PRD} is 0.`,
+      title: 'Kafka: the order events and warehouse events System APIs with a test event',
+      how: `Production, Deploy application ${K_PRODUCER} and ${K_CONSUMER} (3 replicas) with the values below. Move the clock 2 minutes, then API client, ${K_PRODUCER}, POST /orders/test-events?count=1. Move the clock 2 minutes: ${K_CONSUMER} has it and the lag of ${K_GROUP} on ${K_CLUSTER_PRD} is 0.`,
       code: `${prdSheet(K_PRODUCER, K_PRD.producer.props, K_PRD.producer.secrets)}\n\n${prdSheet(K_CONSUMER, K_PRD.consumer.props, K_PRD.consumer.secrets)}`,
       done: (s) => p14.open(s) && p14m.kafka(s),
     },
@@ -3524,7 +3524,7 @@ const part14 = {
     },
     {
       title: 'Alert the owners in Production',
-      how: `Production, Monitoring, Alerts, Create Alert per app: Resource Application, Metric Message Error Count, Above 0 for 1 minute, Severity High. ${P14_OWNERS.map(([nm, to]) => `${nm} to ${to}`).join(', ')}.`,
+      how: `Production, Monitoring, Alerts, Create Alert per System API: Resource Application, Metric Message Error Count, Above 0 for 1 minute, Severity High. ${P14_OWNERS.map(([nm, to]) => `${nm} to ${to}`).join(', ')}.`,
       done: (s) => P14_OWNERS.every(([nm, to]) => prdAlerted(s, nm, to)),
     },
     {
@@ -3533,7 +3533,7 @@ const part14 = {
       done: (s) => (p14.ticket(s)?.notes ?? []).some((x) => x.who === 'You' && x.t >= p14m.since && /messaging|data/i.test(x.text) && /live|production/i.test(x.text)),
     },
   ],
-  why: 'Moving an integration to Production is the same app with the values of the other side. The system teams build their Production side and hand over what they made; the integration team adds only what it owns and repeats its least privilege setup there, because ACLs, vault access, queues and policies are not copied between environments. Each app is proven with one agreed test record found in the target system, and its owner is alerted in Production before real data flows. The change covers all integrations over three days, and the work notes say where it stands.',
+  why: 'Moving a System API to Production is the same app with the values of the other side. The system teams build their Production side and hand over what they made; the integration team adds only what it owns and repeats its least privilege setup there, because ACLs, vault access, queues and policies are not copied between environments. Only the System APIs hold these credentials, so the Process and Experience APIs above them never change. Each System API is proven with one agreed test record found in the target system, and its owner is alerted in Production before real data flows. The change covers all integrations over three days, and the work notes say where it stands.',
   docs: 'https://docs.mulesoft.com/cloudhub-2/ch2-deploy-cloudhub',
   solve(start) {
     let s = mark(start, 'inbox')
@@ -3714,7 +3714,7 @@ const part15 = {
   group: 'Brightmart go-live',
   title: 'Go-live part 15: the integrations in Production, files and core systems',
   minutes: 70,
-  scenario: 'Day 2 of three for the integrations of wave 2. Move the file transfers, the Salesforce loyalty sync, the SAP IDoc bridge, the order mailer and the EDI order API to Production. Most of the Production side comes from the system teams; the SAS tokens are yours. SAP and Partner Manager now show a Sandbox and a Production side: switch with the System of buttons at the top of their screens.',
+  scenario: 'Day 2 of three for the integrations of wave 2. Move the four file System APIs, the Salesforce loyalty System API, the SAP orders System API, the order mail System API and the B2B orders System API (EDI) to Production. The Process and Experience APIs that call them are already live. Most of the Production side comes from the system teams; the SAS tokens are yours. SAP and Partner Manager now show a Sandbox and a Production side: switch with the System of buttons at the top of their screens.',
   start: () => part15Start(),
   steps: [
     { title: 'Read the handovers of day 2', how: 'Open the Inbox from the menu under Lab tools.', done: (s) => Boolean(s.seen.inbox) },
@@ -3786,12 +3786,12 @@ const part15 = {
     },
     {
       title: `EDI: ${B2B_APP} and a test 850 from Bayside Foods`,
-      how: `Production, Deploy application ${B2B_APP} (no properties). Partner Manager, System of Production at the top, Partners, Bayside Foods, Request a test message. Move the clock 5 minutes: the 850 reached the Production app and Bayside Foods got its acknowledgement.`,
+      how: `Production, Deploy application ${B2B_APP} (no properties). Partner Manager, System of Production at the top, Partners, Bayside Foods, Request a test message. Move the clock 5 minutes: the 850 reached the Production B2B orders System API and Bayside Foods got its acknowledgement.`,
       done: (s) => p14.open(s) && p15.b2b(s),
     },
     {
       title: 'Alert the owners in Production',
-      how: `Production, Monitoring, Alerts, Create Alert per app: Resource Application, Metric Message Error Count, Above 0 for 1 minute, Severity High. ${P15_OWNERS.map(([nm, to]) => `${nm} to ${to}`).join(', ')}.`,
+      how: `Production, Monitoring, Alerts, Create Alert per System API: Resource Application, Metric Message Error Count, Above 0 for 1 minute, Severity High. ${P15_OWNERS.map(([nm, to]) => `${nm} to ${to}`).join(', ')}.`,
       done: (s) => P15_OWNERS.every(([nm, to]) => prdAlerted(s, nm, to)),
     },
     {
@@ -3800,7 +3800,7 @@ const part15 = {
       done: (s) => (p14.ticket(s)?.notes ?? []).some((x) => x.who === 'You' && x.t >= p15.since && /sap|files|salesforce/i.test(x.text) && /live|production/i.test(x.text)),
     },
   ],
-  why: 'The second day follows the same pattern system by system: the owner hands over the Production side, the integration team deploys the same jar with the Production values and proves it with one agreed test record found in the target system. Secrets are made per environment: a new key file, a new password, new SAS tokens in the Production vault, a new certificate for the JWT login to the Production org. SAP Production is built by transports from QA, so it holds exactly what was tested, and the System APIs move to it with the IDoc bridge.',
+  why: 'The second day follows the same pattern system by system: the owner hands over the Production side, the integration team deploys the same jar with the Production values and proves it with one agreed test record found in the target system. Secrets are made per environment: a new key file, a new password, new SAS tokens in the Production vault, a new certificate for the JWT login to the Production org. SAP Production is built by transports from QA, so it holds exactly what was tested, and the System APIs move to it with the SAP orders System API.',
   docs: 'https://docs.mulesoft.com/cloudhub-2/ch2-deploy-cloudhub',
   solve(start) {
     let s = { ...mark(start, 'inbox'), env: PRD }
@@ -3956,7 +3956,7 @@ const part16 = {
   group: 'Brightmart go-live',
   title: 'Go-live part 16: the last integrations in Production and the sign-off',
   minutes: 75,
-  scenario: 'Day 3 of three for the integrations of wave 2, and the last day of the go-live. Move the Workday worker feed, the ServiceNow incident bridge, the Dynamics customer bridge, the Shopify order bridge, the Epic patient sync, the HL7 ADT intake and the AWS proof of delivery bridge to Production, then close the change: the whole Brightmart landscape runs in Production. Workday, ServiceNow and Shopify now show a Sandbox and a Production side.',
+  scenario: 'Day 3 of three for the integrations of wave 2, and the last day of the go-live. Move the last seven System APIs to Production: the Workday workers System API, the ServiceNow incidents System API, the Dynamics customers System API, the two Shopify System APIs, the Epic patients System API, the HL7 ADT System API and the AWS proof of delivery System API. Then close the change: the whole Brightmart landscape, System, Process and Experience APIs, runs in Production. Workday, ServiceNow and Shopify now show a Sandbox and a Production side.',
   start: () => part16Start(),
   steps: [
     { title: 'Read the handovers of day 3', how: 'Open the Inbox from the menu under Lab tools.', done: (s) => Boolean(s.seen.inbox) },
@@ -3995,8 +3995,8 @@ const part16 = {
       done: (s) => Boolean(p16.shopApp(s)) && (p16.shopApp(s).scopes ?? []).join() === 'read_orders' && Boolean(s.queues.find((q) => q.name === SHP_QUEUE_PRD)),
     },
     {
-      title: `Shopify: both apps, the webhook and a test order`,
-      how: `Production, Deploy application ${SHP_ORDER_API} with mq.queue ${SHP_QUEUE_PRD}, and ${SHP_BRIDGE} from ${SHP_BRIDGE_JAR} with shopify.shop ${SHP_SHOP_PRD}, shopify.apiVersion ${SHP_API_VERSION}, orders.queue ${SHP_QUEUE_PRD}, and the token and the API secret key as protected properties. Shopify Production, Settings, Notifications, Webhooks, Create webhook orders/create to the address of the Production bridge and ${SHP_BRIDGE_PATH}. Create a test order and move the clock 2 minutes.`,
+      title: `Shopify: both System APIs, the webhook and a test order`,
+      how: `Production, Deploy application ${SHP_ORDER_API} with mq.queue ${SHP_QUEUE_PRD}, and ${SHP_BRIDGE} from ${SHP_BRIDGE_JAR} with shopify.shop ${SHP_SHOP_PRD}, shopify.apiVersion ${SHP_API_VERSION}, orders.queue ${SHP_QUEUE_PRD}, and the token and the API secret key as protected properties. Shopify Production, Settings, Notifications, Webhooks, Create webhook orders/create to the address of the Production ${SHP_BRIDGE} and ${SHP_BRIDGE_PATH}. Create a test order and move the clock 2 minutes.`,
       done: (s) => p14.open(s) && p16.shop(s),
     },
     {
@@ -4017,12 +4017,12 @@ const part16 = {
     },
     {
       title: 'Alert the owners in Production',
-      how: `Production, Monitoring, Alerts, Create Alert per app: Resource Application, Metric Message Error Count, Above 0 for 1 minute, Severity High. ${P16_OWNERS.map(([nm, to]) => `${nm} to ${to}`).join(', ')}.`,
+      how: `Production, Monitoring, Alerts, Create Alert per System API: Resource Application, Metric Message Error Count, Above 0 for 1 minute, Severity High. ${P16_OWNERS.map(([nm, to]) => `${nm} to ${to}`).join(', ')}.`,
       done: (s) => P16_OWNERS.every(([nm, to]) => prdAlerted(s, nm, to)),
     },
     ask(
       'After the go-live',
-      'Every app of Brightmart runs in Production. What happens to the Sandbox apps and the old jobs?',
+      'Every API of Brightmart, System, Process and Experience, runs in Production. What happens to the Sandbox apps and the old jobs?',
       [
         'Delete them all today',
         'The old jobs stop when each owner signs off its integration, after a period of hypercare in which both are watched. Sandbox stays: it is where the next change is built and tested before it goes to Production, so it keeps its own users, keys and test data',
@@ -4034,11 +4034,11 @@ const part16 = {
     ),
     {
       title: 'Close the change',
-      how: `Change board, the change of the integrations, Move to Review. Close code Successful, Close notes: the ${INT_APPS.length} integrations live in Production over three days, one test record each, nothing rolled back, hypercare with the owners. Close change.`,
+      how: `Change board, the change of the integrations, Move to Review. Close code Successful, Close notes: the ${INT_APPS.length} System APIs of the integrations live in Production over three days, one test record each, nothing rolled back, hypercare with the owners. Close change.`,
       done: (s) => p16.wd(s) && p16.aws(s) && p16.closed(s),
     },
   ],
-  why: 'The last day finishes the landscape. Each system gets the same treatment: the owner builds the Production side, the integration team deploys the same jar with the values of Production and proves it with one test record seen in the target system, and the owner is alerted in Production. Identities stay per environment, even inside one tenant or one account: a registration, a production client ID, an access key, a port. When every integration is proven the change closes with its evidence, and the go-live turns into hypercare and the retirement of the old jobs.',
+  why: 'The last day finishes the landscape. Each system gets the same treatment: the owner builds the Production side, the integration team deploys the same jar with the values of Production and proves it with one test record seen in the target system, and the owner is alerted in Production. Identities stay per environment, even inside one tenant or one account: a registration, a production client ID, an access key, a port. When every System API is proven the change closes with its evidence, and the go-live turns into hypercare and the retirement of the old jobs.',
   docs: 'https://docs.mulesoft.com/cloudhub-2/ch2-deploy-cloudhub',
   solve(start) {
     let s = { ...mark(start, 'inbox'), env: PRD }

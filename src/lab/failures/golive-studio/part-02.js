@@ -71,9 +71,9 @@ const ORA_MAIN_FIXED = wrapMule(`${ORA_LISTENER}
   </error-handler>
 </flow>`)
 
-const ORA_BRIEF = `The app ${ORA_APP} writes the tracking events of the carriers into Oracle. POST /tracking-events inserts one row into ${EVENTS} and sets the STATUS of the shipment in ${SHIPMENTS}, and GET /health reads one row, so the health check proves the login and its grants. The listener and the two flows are there, with a Logger each. Build the database part.
+const ORA_BRIEF = `The carrier events System API ${ORA_APP} writes the tracking events of the carriers into Oracle. POST /tracking-events inserts one row into ${EVENTS} and sets the STATUS of the shipment in ${SHIPMENTS}, and GET /health reads one row, so the health check proves the login and its grants. The listener and the two flows are there, with a Logger each. Build the database part.
 
-The property names are the ones of the Runtime Manager step in the console, where you deploy this app next:
+The property names are the ones of the Runtime Manager step in the console, where you deploy this System API next:
 db.url (the JDBC URL with the service name), db.user, db.password (protected, written \${secure::db.password} in the project), db.pool.max and db.queryTimeout (seconds). Nothing about the database is typed in the project.
 
 Work in this order:

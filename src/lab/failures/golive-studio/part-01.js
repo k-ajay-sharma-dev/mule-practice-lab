@@ -1,5 +1,5 @@
 // Studio for go-live part 01 (foundations, access, secrets and logs): see index.js for the shape.
-//   1. order-history-sys-api: the properties and the secrets of the app, before the console step that deploys its jar
+//   1. order-history-sys-api: the properties and the secrets of the System API, before the console step that deploys its jar
 //   2. brightmart-app-template: log4j2.xml with the Splunk appender, the token a property, after the console step that makes the token
 import { LOG4J, MAIN, GLOBAL, YAML, chk, projectOf, solveProject, studioDone, taskOf, withProject, withoutJar, wrapMule } from '../../studio-kit-lifecycle.js'
 import { log4jTemplate } from '../../platform-observability.js'
@@ -68,9 +68,9 @@ output application/x-www-form-urlencoded
   <logger level="INFO" message="#['Secret read, syncing ' ++ p('db.name') ++ ' on ' ++ p('db.host')]"/>
 </flow>`)
 
-const HISTORY_BRIEF = `The app ${APP} copies the order history into the reporting database every hour. The database password lives in the key vault brightmart-kv (the secret order-history-db-password), and the app reads it over HTTPS on each run with the client ID and client secret of its app registration. The project of last week still has both secrets in config.yaml. Make the project hold no secret at all, and every value that changes between environments a property.
+const HISTORY_BRIEF = `The order history System API ${APP} copies the order history into the reporting database every hour. The database password lives in the key vault brightmart-kv (the secret order-history-db-password), and the app reads it over HTTPS on each run with the client ID and client secret of its app registration. The project of last week still has both secrets in config.yaml. Make the project hold no secret at all, and every value that changes between environments a property.
 
-The property names are the ones you set in Runtime Manager when you deploy this app in the console:
+The property names are the ones you set in Runtime Manager when you deploy this System API in the console:
 kv.name, kv.secret.name, kv.client.id, db.host, db.name, and kv.client.secret as a protected property (written \${secure::kv.client.secret} in the project). There is no db.password property: the password never reaches the project or the deploy form.
 
 Work in this order:
@@ -114,7 +114,7 @@ const TEMPLATE_MAIN = wrapMule(`<flow name="template-flow">
   <logger level="INFO" message="Started from the Brightmart app template"/>
 </flow>`)
 
-const LOG_BRIEF = `Every Brightmart app starts from the project ${TEMPLATE} and keeps its log4j2.xml. Security wants all application logs in Splunk: the index mule, the HTTP Event Collector on splunk.brightmart.lab port 8088 and the token mule-golive that you made in the Splunk console. The Mule logs must also stay in Runtime Manager, so the CloudHub appender stays.
+const LOG_BRIEF = `Every Brightmart API, System, Process or Experience, starts from the project ${TEMPLATE} and keeps its log4j2.xml. Security wants all application logs in Splunk: the index mule, the HTTP Event Collector on splunk.brightmart.lab port 8088 and the token mule-golive that you made in the Splunk console. The Mule logs must also stay in Runtime Manager, so the CloudHub appender stays.
 
 The token is a password for writing into Splunk. It never goes into the file. The file reads it from the system property splunk.hec.token, and Runtime Manager passes the properties of an app as system properties, so one jar can run with the Sandbox token and the Production token. You set that property when the apps are deployed, in part 9.
 
