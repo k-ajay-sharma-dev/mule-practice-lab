@@ -1,0 +1,40 @@
+/* The Landscape screen. Colors are overlays on the page color, so it reads on the light and the dark skin. */
+.ls-main h3, .ls-main h4, .ls-main h5 { margin: 6px 0 }
+.ls-grid { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 16px; align-items: start }
+.ls-side { position: sticky; top: 8px; max-height: 80vh; overflow: auto }
+.ls-pick { display: flex; justify-content: space-between; align-items: center; width: 100%; text-align: left; margin: 2px 0; padding: 6px 8px; border: 1px solid rgba(128, 128, 128, .35); border-radius: 4px; background: transparent; color: inherit; cursor: pointer; font: inherit }
+.ls-pick.on { border-color: #2e7bd6; background: rgba(46, 123, 214, .16) }
+.ls-pick i { width: 9px; height: 9px; border-radius: 50%; flex: none; margin-left: 6px }
+.ls-dot-ok { background: #2e9e5b } .ls-dot-bad { background: #d33f3f }
+.ls-send { border: 1px solid rgba(128, 128, 128, .35); border-radius: 6px; padding: 8px 12px; margin-bottom: 8px }
+.ls-params { display: flex; gap: 12px; align-items: center; flex-wrap: wrap }
+.ls-params label { display: flex; gap: 6px; align-items: center }
+.ls-params input { width: 110px }
+.ls-trace { margin-top: 8px }
+.ls-step { border: 1px solid rgba(128, 128, 128, .35); border-left-width: 4px; border-radius: 6px; padding: 8px 12px; margin: 10px 0 }
+.ls-step.ls-ok { border-left-color: #2e9e5b } .ls-step.ls-bad { border-left-color: #d33f3f }
+.ls-status { font-weight: 400; font-size: .85em; opacity: .85; margin-left: 8px }
+.ls-status.ls-bad { color: #e0605e } .ls-status.ls-ok { color: #3dae6c }
+.ls-req code, .ls-hop code { font-size: .85em; background: rgba(128, 128, 128, .18); padding: 1px 4px; border-radius: 3px }
+.ls-hop { margin: 3px 0 }
+.ls-hop-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; border-radius: 4px; padding: 2px 6px; background: rgba(128, 128, 128, .1) }
+.ls-hop-head.ls-bad { background: rgba(211, 63, 63, .2) } .ls-hop-head.ls-warn { background: rgba(224, 160, 40, .2) } .ls-hop-head.ls-ok { background: rgba(46, 158, 91, .12) }
+.ls-hop-name { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; text-align: left; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 3px 0 }
+.ls-layer { font-size: .72em; text-transform: uppercase; letter-spacing: .04em; opacity: .7; min-width: 66px }
+.ls-tag { font-size: .75em; border: 1px solid currentColor; border-radius: 8px; padding: 0 6px }
+.ls-hop-body { margin: 2px 0 6px 12px; font-size: .9em }
+.ls-lines { background: rgba(128, 128, 128, .14); color: inherit; padding: 6px 8px; border-radius: 4px; white-space: pre-wrap; word-break: break-word; font-size: .8em; margin: 4px 0 }
+.ls-sys, .ls-skip, .ls-gauges { margin: 3px 0; opacity: .9 } .ls-skip { color: #e0605e }
+.ls-landed ul { margin: 4px 0 0 18px; padding: 0 } .ls-landed li { margin: 3px 0 }
+.ls-chip { font-size: .75em; background: rgba(46, 123, 214, .22); border-radius: 8px; padding: 1px 7px }
+.ls-blast { border: 1px solid #d33f3f; background: rgba(211, 63, 63, .14); border-radius: 6px; padding: 8px 12px; margin: 8px 0 }
+.ls-map { display: flex; gap: 10px; overflow-x: auto; padding: 6px 0 }
+.ls-col { min-width: 150px; flex: none } .ls-col h5 { font-size: .78em; text-transform: uppercase; opacity: .7 }
+.ls-node { display: block; width: 100%; text-align: left; margin: 3px 0; padding: 4px 6px; border: 1px solid rgba(128, 128, 128, .4); border-radius: 4px; background: transparent; color: inherit; font: inherit; font-size: .82em; cursor: pointer }
+.ls-node i { font-style: normal; font-size: .85em; margin-left: 6px; color: #e0605e }
+.ls-node.ls-hit { background: rgba(46, 158, 91, .2); border-color: #2e9e5b }
+.ls-node.ls-down { border-color: #d33f3f; background: rgba(211, 63, 63, .2) }
+.ls-node.ls-fail { outline: 2px solid #d33f3f }
+.ls-node.ls-picked { outline: 2px solid #2e7bd6 }
+.ls-dep { border: 1px solid rgba(128, 128, 128, .35); border-radius: 6px; padding: 8px 12px; margin-top: 8px }
+@media (max-width: 900px) { .ls-grid { grid-template-columns: 1fr } .ls-side { position: static; max-height: none } }

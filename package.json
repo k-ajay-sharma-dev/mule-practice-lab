@@ -17,6 +17,7 @@
     "check-review-labs": "node scripts/check-review-labs.js",
     "check-lab-questions": "node scripts/check-lab-questions.js",
     "check-jira": "node scripts/check-jira.js",
+    "check-landscape": "node scripts/check-landscape.js",
     "check-flow-xml": "node scripts/check-flow-xml.js",
     "check-munit": "node scripts/check-munit.js",
     "check-failure-studio": "node scripts/check-failure-studio.js",

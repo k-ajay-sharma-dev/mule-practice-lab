@@ -54,6 +54,7 @@ const Snowflake = page(() => import('./Snowflake.jsx'))
 const AwsConsole = page(() => import('./AwsConsole.jsx'))
 const Dynamics = page(() => import('./Dynamics.jsx'))
 const Shopify = page(() => import('./Shopify.jsx'))
+const Landscape = page(() => import('./Landscape.jsx'))
 const Jira = page(() => import('./Jira.jsx'))
 const GitHub = page(() => import('./GitHub.jsx'))
 const ApiManagerScreen = page(() => import('../lab/ApiManagerScreen.jsx'))
@@ -122,6 +123,7 @@ const PRODUCTS = {
   AWS: AwsConsole,
   'Dynamics and SharePoint': Dynamics,
   Shopify: Shopify,
+  Landscape,
   Jira,
   GitHub,
   'Policy test bench': drill(ApiManagerScreen, 'Apply policies in order, then send requests and see which policy decides.'),
@@ -131,7 +133,7 @@ const PRODUCTS = {
 const MENU = [
   ['APIs', [['Design Center', 'Design, mock and publish API specifications.'], ['Exchange', 'Discover and share assets.'], ['API Manager', 'Manage, secure and watch API instances.'], ['Partner Manager', 'B2B partners, AS2 and EDI message tracking.'], ['API Governance', 'Rulesets, profiles and API conformance.']]],
   ['Runtimes and release', [['Runtime Manager', 'Deploy and manage applications.'], ['Runtime Fabric', 'Runtime Fabric clusters: nodes, pods and events.'], ['Flex Gateway', 'Self-managed gateways in front of APIs.'], ['Private spaces', 'CloudHub 2.0 networking: static IPs, VPN, DNS and firewall.'], ['Batch jobs', 'Batch job instances, steps and failed records.'], ['Change and release', 'Change tickets, approvals and release plans.']]],
-  ['Monitoring', [['Visualizer', 'The map of your applications.'], ['Monitoring', 'Dashboards, alerts and logs.'], ['Splunk', 'Search the logs that apps forward.']]],
+  ['Monitoring', [['Landscape', 'Send a business event through every layer and system, and see what depends on what.'], ['Visualizer', 'The map of your applications.'], ['Monitoring', 'Dashboards, alerts and logs.'], ['Splunk', 'Search the logs that apps forward.']]],
   ['Messaging', [['MQ', 'Anypoint MQ: queues, exchanges and client apps.'], ['ActiveMQ', 'Apache ActiveMQ Classic and Artemis brokers for JMS: queues, topics, durable subscribers.'], ['Kafka', 'Apache Kafka: brokers, topics, consumer groups and schemas.'], ['Azure Service Bus', 'Queues, topics, subscriptions and sessions.'], ['Mail server', 'SMTP and IMAP mailboxes.']]],
   ['Files and data', [['SFTP and FTP', 'A file transfer client on the SFTP and FTP servers.'], ['Azure Blob Storage', 'Containers, blobs, SAS tokens and access keys.'], ['Azure Files', 'File shares of the storage account.'], ['Databases', 'SQL Server and Oracle: query, sessions, locks, plans.'], ['Snowflake', 'Warehouses, stages, loads and queries.']]],
   ['Business systems', [['Salesforce', 'Salesforce Setup, objects, API usage, Bulk jobs and events.'], ['SAP', 'SAP GUI: IDocs, BAPIs and RFC destinations.'], ['Workday', 'Workers, business processes, reports and integration users.'], ['ServiceNow', 'Incidents, the Table API, users and ACLs.'], ['Dynamics and SharePoint', 'Dataverse tables, SharePoint sites and Entra app registrations.'], ['Shopify', 'Store admin, webhooks, apps and API limits.']]],
@@ -220,6 +222,7 @@ const COLOR = {
   'Dynamics and SharePoint': '#0078d4',
   Shopify: '#5e8e3e',
   Jira: '#0c66e4',
+  Landscape: '#0f6e84',
   GitHub: '#24292f',
   'Exchange versioning': '#0176d3', 'Design Center': '#0b5cab', Exchange: '#0176d3', 'API Manager': '#0b827c', 'Runtime Manager': '#2e5bba', MQ: '#7f56d9', Monitoring: '#1b6fd0', Visualizer: '#0f6e84', Backends: '#8a4b08', 'Data center': '#00539b', 'Anypoint Studio': '#525f7f', 'API client': '#b86e00', Inbox: '#525f7f' }
 export const Badge = ({ name }) => (
