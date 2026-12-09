@@ -18,9 +18,9 @@ const treeApps = (h) => [h.app, ...h.children.flatMap(treeApps)]
 const clip = (t, n = 240) => (String(t).length > n ? `${String(t).slice(0, n)}...` : String(t))
 
 // one request of a scenario. `as` is the client: a channel (by name), 'process' or 'experience' (the client of the apps), or null
-const api = (o) => ({ kind: 'api', ...o })
-const flow = (o) => ({ kind: 'flow', ...o })
-const custom = (o) => ({ kind: 'custom', ...o })
+export const api = (o) => ({ kind: 'api', ...o })
+export const flow = (o) => ({ kind: 'flow', ...o })
+export const custom = (o) => ({ kind: 'custom', ...o })
 const when = (n) => `${stamp(n).slice(5, 16).replace(/[-: ]/g, '')}`
 
 export const SCENARIOS = [
@@ -214,7 +214,7 @@ function listenerHop(s, env, name, t0) {
   return { app: name, layer: layerOf(name), kind: 'listener', systems: systemsOfApp(name), children: [], skipped: [], lines, status: !app || app.status !== 'Running' ? 503 : bad ? 500 : 200, ms: ev.reduce((n, e) => n + (e.ms ?? 0), 0) || null, error: ev.find((e) => e.e)?.e, stopped: app && app.status !== 'Running' ? app.status : null, runs: ev.length }
 }
 
-function runStep(s, env, sc, st, x, trace) {
+export function runStep(s, env, sc, st, x, trace) {
   const t0 = s.clock
   const before = snapshot(s, env)
   let cur = s
@@ -265,18 +265,18 @@ function runStep(s, env, sc, st, x, trace) {
 
 // The playground is run again and again, so each run ends by cutting the histories to their newest lines, the way a new
 // day of the go-live does (golive.lab.js nextDay). Configuration and data stay.
-function trimmed(state) {
+export function trimmed(state) {
   const s = structuredClone(state)
   const cut = (list, n) => (Array.isArray(list) && list.length > n ? list.slice(-n) : list)
-  for (const a of s.apps) a.logs = cut(a.logs, 40)
-  s.events = cut(s.events, 300)
+  for (const a of s.apps) a.logs = cut(a.logs, 14)
+  s.events = cut(s.events, 120)
   const sp = s.observability?.splunk
   if (sp) {
-    sp.events = cut(sp.events, 30)
+    sp.events = cut(sp.events, 12)
     sp.hec = cut(sp.hec, 12)
   }
   if (s.observability) s.observability.traces = cut(s.observability.traces, 3)
-  if (s.mailServer) s.mailServer.log = cut(s.mailServer.log, 30)
+  if (s.mailServer) s.mailServer.log = cut(s.mailServer.log, 12)
   if (s.snowflake) for (const k of ['queries', 'logins']) s.snowflake[k] = cut(s.snowflake[k], 6)
   if (s.epic) for (const k of ['audit', 'tokenLog']) s.epic[k] = cut(s.epic[k], 20)
   for (const o of Object.values(s.salesforce?.orgs ?? {})) for (const k of ['apiLog', 'loginHistory']) o[k] = cut(o[k], 30)

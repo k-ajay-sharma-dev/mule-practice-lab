@@ -5,6 +5,8 @@ import { PLATFORM_LABS } from '../src/lab/platform-labs.js'
 import { finishDeploys, setBackend, startApp, stopApp } from '../src/lab/platform.js'
 import { channelsOf, downstreamSystems, INTEGRATIONS, upstreamApps } from '../src/lab/landscape-model.js'
 import { runScenario, SCENARIOS, scenariosUsing } from '../src/lab/landscape-run.js'
+import { OBJECTS } from '../src/lab/landscape-objects.js'
+import { backwardOf, changeRecord, forwardOf } from '../src/lab/landscape-lineage.js'
 
 const lab = PLATFORM_LABS.find((l) => l.id === 'p-golive-17')
 assert.ok(lab, 'the lab p-golive-17 is registered')
@@ -66,4 +68,28 @@ assert.ok(channelsOf('payments-sys-api').some((c) => c.id === 'web'))
 assert.ok(downstreamSystems('orders-prc-api').includes('sap'))
 assert.equal(Object.keys(INTEGRATIONS).length, 24)
 
-console.log(`Landscape: ${SCENARIOS.length} scenarios trace in both environments, the stopped app and system cases fail where expected.`)
+// 8. lineage: every object follows in both environments, a stopped carrier leaves a stale copy with its app, and a restart catches up
+assert.ok(OBJECTS.length >= 14)
+for (const env of ['Production', 'Sandbox']) {
+  let x = { ...start, env }
+  for (const o of OBJECTS) {
+    const r = changeRecord(x, o.id)
+    x = r.state
+    const bad = r.lineage.copies.filter((cp) => cp.status === 'stale')
+    assert.deepEqual(bad.map((cp) => cp.id), [], `${o.id} in ${env}: stale ${JSON.stringify(bad.map((cp) => [cp.id, cp.reason]))}`)
+    assert.ok(o.copies.some((cp) => cp.role === 'record') && forwardOf(o).length && backwardOf(o, o.copies.at(-1).id).length > 2)
+  }
+}
+const lost = changeRecord(stopApp(start, 'dynamics-customers-sys-api'), 'customer').lineage
+const dv = lost.copies.find((cp) => cp.id === 'dv')
+assert.equal(dv.status, 'stale')
+assert.equal(dv.by, 'dynamics-customers-sys-api')
+assert.ok(lost.copies.filter((cp) => cp.id !== 'dv').every((cp) => cp.status !== 'stale'), 'only the copy behind the stopped app is stale')
+const edited = changeRecord(stopApp(start, 'loyalty-crm-sys-api'), 'loyalty-tier').lineage.copies.find((cp) => cp.id === 'sf')
+assert.equal(edited.status, 'stale')
+const fixed = changeRecord(finishDeploys(startApp(stopApp(start, 'loyalty-crm-sys-api'), 'loyalty-crm-sys-api')), 'loyalty-tier').lineage.copies.find((cp) => cp.id === 'sf')
+assert.equal(fixed.status, 'updated')
+const noSap = changeRecord(setBackend(start, 'erp', { up: false }), 'stock-sap').lineage.copies.find((cp) => cp.id === 'inv')
+assert.equal(noSap.status, 'stale')
+
+console.log(`Landscape: ${SCENARIOS.length} scenarios trace in both environments, ${OBJECTS.length} objects keep their lineage, the stopped app and system cases fail where expected.`)

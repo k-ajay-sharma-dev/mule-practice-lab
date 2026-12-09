@@ -5,6 +5,7 @@ import { allApps, BACKEND_SYSTEM, CHANNELS, channelsOf, downstreamApps, downstre
 import { markDepends, markOpened, runScenario, SCENARIOS, scenariosUsing } from '../../lab/landscape-run.js'
 import { Btn, Input, Note, Tabs } from './parts.jsx'
 import { StepCard } from './LandscapeTrace.jsx'
+import Lineage from './LandscapeLineage.jsx'
 
 const BACKENDS_OF = (id) => Object.entries(BACKEND_SYSTEM).filter(([, v]) => v === id).map(([k]) => k)
 
@@ -104,6 +105,7 @@ export default function Landscape({ state, update, go }) {
   const [id, setId] = useState(SCENARIOS[0].id)
   const [tab, setTab] = useState('Trace')
   const [picked, setPicked] = useState(null)
+  const [object, setObject] = useState('customer')
   const [params, setParams] = useState({ customerId: 'C-7', sku: 'H-100' })
   const seen = Boolean(state.seen['landscape:screen'])
   useEffect(() => {
@@ -155,7 +157,7 @@ export default function Landscape({ state, update, go }) {
               <Btn kind="primary" onClick={send}>Send</Btn>
             </div>
           </div>
-          <Tabs tabs={['Trace', 'Map', 'What depends on this']} value={tab} onChange={setTab} />
+          <Tabs tabs={['Trace', 'Change data', 'Map', 'What depends on this']} value={tab} onChange={setTab} />
           {tab === 'Trace' && (
             last ? (
               <div className="ls-trace">
@@ -170,6 +172,7 @@ export default function Landscape({ state, update, go }) {
               <Note>Pick a business event on the left and press Send.</Note>
             )
           )}
+          {tab === 'Change data' && <Lineage state={state} update={update} go={open} picked={object} setPicked={setObject} />}
           {tab === 'Map' && <LandscapeMap state={state} picked={picked} onPick={pick} last={last} />}
           {tab === 'What depends on this' && (
             <>

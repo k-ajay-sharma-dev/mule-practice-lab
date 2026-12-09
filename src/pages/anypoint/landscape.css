@@ -38,3 +38,5 @@
 .ls-node.ls-picked { outline: 2px solid #2e7bd6 }
 .ls-dep { border: 1px solid rgba(128, 128, 128, .35); border-radius: 6px; padding: 8px 12px; margin-top: 8px }
 @media (max-width: 900px) { .ls-grid { grid-template-columns: 1fr } .ls-side { position: static; max-height: none } }
+.ls-table { width: 100%; border-collapse: collapse; font-size: .88em } .ls-table th, .ls-table td { text-align: left; vertical-align: top; padding: 5px 6px; border-bottom: 1px solid rgba(128, 128, 128, .3) }
+.ls-row-bad { background: rgba(211, 63, 63, .14) } .ls-objs { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px; margin-bottom: 8px }
