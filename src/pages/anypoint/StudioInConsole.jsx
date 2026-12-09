@@ -11,7 +11,8 @@ import { autodiscoveryOf, studioFiles } from '../../studio/scaffold.js'
 export default function StudioInConsole({ state, update, place, go }) {
   // With several projects, Studio opens the first one whose task is still open (not done, or not committed yet), chosen when
   // the page opens so the project does not change under the learner who has just finished its task. Else the last project.
-  const [pending] = useState(() => state.studio.find((p) => state.studioTasks?.[p.assetId] && !(p.taskDone && p.jar))?.name)
+  // (a task with noJar needs no commit)
+  const [pending] = useState(() => state.studio.find((p) => state.studioTasks?.[p.assetId] && !(p.taskDone && (p.jar || state.studioTasks[p.assetId].noJar)))?.name)
   const project = state.studio.find((p) => p.name === place.project) ?? state.studio.find((p) => p.name === pending) ?? state.studio.at(-1)
   const name = project?.name
   const live = useRef({ update, name })
