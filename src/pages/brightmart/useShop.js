@@ -2,7 +2,7 @@
 // and the calls the customer makes against it.
 import { useEffect } from 'react'
 import { advance, finishDeploys, MINUTE } from '../../lab/platform.js'
-import { ordersOf, shopCall, shopStock } from '../../lab/brightmart-shop.js'
+import { ordersOf, shopCall, shopStock, signInFailed } from '../../lab/brightmart-shop.js'
 import { saveConsoleNow, useOpenConsole, useSaveConsole } from '../anypoint/OpenConsole.jsx'
 
 const KEEP = 12 // the actions the trace view remembers, in the state so every tab sees them
@@ -28,7 +28,15 @@ export function useShop() {
     saveConsoleNow()
     return result
   }
+  // a wrong password in the shop or the phone: the identity provider reports it (Splunk counts it, ServiceNow gets an
+  // incident after 5 in 15 minutes); the attempt takes a minute. Returns the state after it, for the lock of the form.
+  const failSignIn = (details) => {
+    const next = advance(signInFailed(state, details).state, MINUTE)
+    setState(next)
+    saveConsoleNow()
+    return next
+  }
   // stock: what SAP has available of every article, the figure the checkout reserves against;
   // sor: the back-office data (PIM names, price book, promotions) the pages show
-  return { state, setState, act, orders: ordersOf(state), stock: shopStock(state), sor: state.systemsOfRecord, steps: state.shopTrace ?? [] }
+  return { state, setState, act, orders: ordersOf(state), stock: shopStock(state), sor: state.systemsOfRecord, steps: state.shopTrace ?? [], failSignIn }
 }

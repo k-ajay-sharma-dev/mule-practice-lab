@@ -1,10 +1,13 @@
 // The Brightmart app for phones. Like a real app it calls its API when a screen opens; `onAction` makes the call and
 // returns { ok, status, data, step }. orders: the customer's orders (from the app and the website), stock: { sku:
 // available }, sor: the back-office data (live names, prices, promotions). In a device frame on a wide screen
-// (frame), full screen on a phone. start: the tab it opens on.
+// (frame), full screen on a phone. start: the tab it opens on. auth: { state, fail } of the shop's state hook (useShop),
+// for the customer sign-in: Orders and Account need a signed-in customer (customer.js), the cart and a guest checkout
+// do not. The session is the one of the web shop, so signing in on either signs in both.
 import { useEffect, useRef, useState } from 'react'
 import { CANCELLABLE, CUSTOMER, DEPARTMENTS, departmentOf, FULFILMENT, fulfilmentOf, productOf } from '../../lab/brightmart-shop.js'
 import { change, cleanLines, complaint, dayWords, departmentProducts, DepartmentArt, estimate, good, Icon, isClosed, itemCount, keep, kept, LINE_STATES, linesOf, livePromos, Logo, matches, MAX_QTY, money, offerOf, placedOn, plural, ProductArt, short, shown, statusLabel, statusTone, stepsOf, stockNote, storage, STORE, unitPrice, useCall, wayIcon, waysFor, WINDOWS, day } from './shop-parts.jsx'
+import { emailOk, LOCK_AFTER, LOCK_MINUTES, PRACTICE_ACCOUNT, RESET_NOTE, signOut, useCustomer, useSignInForm } from './customer.js'
 import './mobile.css'
 
 const KEY = 'bm.app.cart'
@@ -96,7 +99,7 @@ function Row({ icon, title, note, onClick, badge }) {
 
 // ---------- the app ----------
 
-export default function MobileApp({ onAction, orders = [], stock = {}, sor, frame = true, start = 'home' }) {
+export default function MobileApp({ onAction, orders = [], stock = {}, sor, frame = true, start = 'home', auth }) {
   const [saved0] = useState(() => kept(KEY, { cart: [], saved: [], fulfilment: 'pickup', substitutions: true, slot: '', promo: '' }))
   const [tab, setTab] = useState(TABS.some(([key]) => key === start) ? start : 'home')
   const [stacks, setStacks] = useState({ home: [], browse: [], cart: [], orders: [], account: [] })
@@ -114,6 +117,9 @@ export default function MobileApp({ onAction, orders = [], stock = {}, sor, fram
   const [toast, setToast] = useState(null)
   const [sheet, setSheet] = useState(null) // 'way' | { ask: 'cancel' | 'return', orderId }
   const [placed, setPlaced] = useState(null)
+  const [guest, setGuest] = useState({ email: '', street: '', city: '', phone: '' }) // a guest checkout, for this visit
+  const customer = useCustomer()
+  const me = customer ? profile : null // what the account API answered, for the customer signed in now
   const [pending, call] = useCall(onAction)
   const toastTimer = useRef(null)
   const screenRef = useRef(null)
@@ -139,7 +145,7 @@ export default function MobileApp({ onAction, orders = [], stock = {}, sor, fram
     call(op, (r) => (good(r) ? then(r.data) : setFailure({ what, failure: complaint(r) })))
   }
   const loadProduct = (sku) => send('product', { type: 'product', sku }, (data) => setAnswers((x) => ({ ...x, [sku]: data })))
-  const loadProfile = () => send('profile', { type: 'profile' }, setProfile)
+  const loadProfile = () => customer && send('profile', { type: 'profile' }, setProfile)
   const track = (orderId) => send('tracking', { type: 'tracking', orderId }, (data) => setTracking((x) => ({ ...x, [orderId]: data })))
 
   // ---- moving around ----
@@ -147,7 +153,7 @@ export default function MobileApp({ onAction, orders = [], stock = {}, sor, fram
     setFailure(null)
     if (entry.screen === 'product') loadProduct(entry.id)
     if (entry.screen === 'order') track(entry.id)
-    if (['account', 'details', 'addresses'].includes(entry.screen) || (entry.screen === 'checkout' && !profile)) loadProfile()
+    if (['account', 'details', 'addresses'].includes(entry.screen) || (entry.screen === 'checkout' && !me)) loadProfile()
     scrollTop()
   }
   const push = (entry, inTab = tab) => {
@@ -193,7 +199,7 @@ export default function MobileApp({ onAction, orders = [], stock = {}, sor, fram
 
   const place = () =>
     send('checkout', { type: 'checkout', items: cart, fulfilment, substitutions, ...(sums.promo && { promo: sums.promo }) }, (data) => {
-      setPlaced({ ...data, slot })
+      setPlaced({ ...data, slot, email: customer?.email ?? guest.email.trim() })
       setCart([])
       setPromo('')
       setSlot('')
@@ -205,6 +211,24 @@ export default function MobileApp({ onAction, orders = [], stock = {}, sor, fram
       setTracking((x) => ({ ...x, [orderId]: undefined }))
       say(`${type === 'cancel' ? 'Order cancelled' : 'Return started'} · ${money(data.refunded)} refund on its way`)
     })
+  const saveGuestAddress = (details, then) => {
+    setGuest((g) => ({ ...g, street: details.street, city: details.city, phone: details.phone }))
+    then?.()
+  }
+  const checkoutProfile = customer ? me : guest.street ? { name: 'Guest', ...guest } : null
+  const signedIn = () => {
+    setProfile(null)
+    setStacks((s) => ({ ...s, orders: [], account: [] }))
+    say(`Signed in as ${PRACTICE_ACCOUNT.email}`)
+    if (tab === 'account') send('profile', { type: 'profile' }, setProfile)
+  }
+  const leave = () => {
+    signOut()
+    setProfile(null)
+    setTracking({})
+    setStacks((s) => ({ ...s, orders: [], account: [] }))
+    say('Signed out')
+  }
   const saveProfile = (details, then) =>
     send('updateProfile', { type: 'updateProfile', ...details }, (data) => {
       setProfile((p) => ({ ...p, ...data }))
@@ -270,7 +294,7 @@ export default function MobileApp({ onAction, orders = [], stock = {}, sor, fram
   const wayChip = (
     <button type="button" className="mb-way-chip" onClick={() => setSheet('way')} aria-haspopup="dialog">
       <Icon name={wayIcon(fulfilment)} />
-      <span><small>{fulfilmentOf(fulfilment).name}</small><b>{fulfilment === 'pickup' || fulfilment === 'curbside' ? STORE.name : profile?.street ? `${profile.street}, ${profile.city}` : 'Your address'}</b></span>
+      <span><small>{fulfilmentOf(fulfilment).name}</small><b>{fulfilment === 'pickup' || fulfilment === 'curbside' ? STORE.name : checkoutProfile?.street ? `${checkoutProfile.street}, ${checkoutProfile.city}` : 'Your address'}</b></span>
       <Icon name="down" />
     </button>
   )
@@ -281,7 +305,7 @@ export default function MobileApp({ onAction, orders = [], stock = {}, sor, fram
     body = (
       <>
         <div className="mb-home-head">
-          <p>Hi, {(profile?.name ?? CUSTOMER.name).split(' ')[0]}</p>
+          <p>{customer ? `Hi, ${(me?.name ?? customer.name).split(' ')[0]}` : 'Welcome to Brightmart'}</p>
           {wayChip}
           <button type="button" className="mb-search-fake" onClick={() => { setTab('browse'); setStacks((s) => ({ ...s, browse: [] })) }}><Icon name="search" />Search Brightmart</button>
         </div>
@@ -413,7 +437,7 @@ export default function MobileApp({ onAction, orders = [], stock = {}, sor, fram
     )
 
   if (top.screen === 'checkout')
-    body = <CheckoutScreen sums={sums} fulfilment={fulfilment} setFulfilment={setFulfilment} slot={slot} setSlot={setSlot} substitutions={substitutions} setSubstitutions={setSubstitutions} promo={promo} setPromo={setPromo} profile={profile} pending={pending} profileFailure={failed('profile')} onLoadProfile={loadProfile} onSaveProfile={saveProfile} refused={failed('checkout')} cart={cart} onQty={onQty} sor={sor} />
+    body = <CheckoutScreen sums={sums} fulfilment={fulfilment} setFulfilment={setFulfilment} slot={slot} setSlot={setSlot} substitutions={substitutions} setSubstitutions={setSubstitutions} promo={promo} setPromo={setPromo} profile={checkoutProfile} pending={pending} profileFailure={customer ? failed('profile') : null} onLoadProfile={loadProfile} onSaveProfile={customer ? saveProfile : saveGuestAddress} refused={failed('checkout')} cart={cart} onQty={onQty} sor={sor} customer={customer} guest={customer ? null : { email: guest.email, setEmail: (email) => setGuest((g) => ({ ...g, email })), onSignIn: () => openTab('account') }} />
 
   if (top.screen === 'done') {
     const done = placed?.orderId === top.id ? placed : orders.find((o) => o.orderId === top.id)
@@ -425,7 +449,7 @@ export default function MobileApp({ onAction, orders = [], stock = {}, sor, fram
         <p>Order <b>{done.orderId}</b> · {money(done.total)}</p>
         <div className="mb-group mb-pad">
           <p className="mb-with-icon"><Icon name={wayIcon(way.id)} /><span><b>{way.name}</b><small>{dayWords(way.days)}{done.slot ? `, ${done.slot}` : ''}{way.id === 'pickup' || way.id === 'curbside' ? ` at ${STORE.name}` : ''}</small></span></p>
-          <p className="mb-with-icon"><Icon name="bell" /><span><b>We’ll keep you posted</b><small>Confirmation sent to {CUSTOMER.email}</small></span></p>
+          <p className="mb-with-icon"><Icon name="bell" /><span><b>We’ll keep you posted</b><small>Confirmation sent to {done.email || customer?.email || CUSTOMER.email}</small></span></p>
         </div>
         <button type="button" className="mb-btn is-block" onClick={() => { reset('cart', []); push({ screen: 'order', id: done.orderId }, 'orders') }}>Track order</button>
         <button type="button" className="mb-btn is-quiet is-block" onClick={() => { reset('cart', []); openTab('home') }}>Keep shopping</button>
@@ -441,25 +465,25 @@ export default function MobileApp({ onAction, orders = [], stock = {}, sor, fram
   }
 
   if (top.screen === 'account') {
-    const name = profile?.name ?? CUSTOMER.name
+    const name = me?.name ?? customer?.name ?? CUSTOMER.name
     body = (
       <>
         <div className="mb-me">
           <span className="mb-avatar" aria-hidden="true">{name.split(' ').map((w) => w[0]).join('').slice(0, 2)}</span>
-          <span><b>{name}</b><small>{CUSTOMER.email}</small></span>
+          <span><b>{name}</b><small>{customer?.email ?? CUSTOMER.email}</small></span>
         </div>
-        {pending === 'profile' && !profile && <Bones rows={1} />}
+        {pending === 'profile' && !me && <Bones rows={1} />}
         {failed('profile') && <Trouble title="We couldn’t load your account" failure={failed('profile')} onRetry={loadProfile} busy={busy} />}
-        {profile?.points != null && (
+        {me?.points != null && (
           <div className="mb-rewards">
-            <span><small>Brightmart Rewards</small><b>{profile.tier ?? 'Member'}</b></span>
-            <span><b>{Number(profile.points).toLocaleString('en-GB')}</b><small>points</small></span>
+            <span><small>Brightmart Rewards</small><b>{me.tier ?? 'Member'}</b></span>
+            <span><b>{Number(me.points).toLocaleString('en-GB')}</b><small>points</small></span>
           </div>
         )}
         <ul className="mb-group">
           <Row icon="receipt" title="Orders" note={orders.length ? plural(orders.length, 'order') : 'No orders yet'} onClick={() => openTab('orders')} />
           <Row icon="return" title="Returns" onClick={() => push({ screen: 'returns' })} />
-          <Row icon="pin" title="Addresses" note={profile?.street ? `${profile.street}, ${profile.city}` : 'Add a delivery address'} onClick={() => push({ screen: 'addresses' })} />
+          <Row icon="pin" title="Addresses" note={me?.street ? `${me.street}, ${me.city}` : 'Add a delivery address'} onClick={() => push({ screen: 'addresses' })} />
           <Row icon="card" title="Payment methods" note="Test card ending 4242" onClick={() => push({ screen: 'payment' })} />
           <Row icon="user" title="Personal details" onClick={() => push({ screen: 'details' })} />
         </ul>
@@ -467,6 +491,7 @@ export default function MobileApp({ onAction, orders = [], stock = {}, sor, fram
           <Row icon="store" title="Your store" note={`${STORE.name} · ${STORE.hours}`} onClick={() => setSheet('way')} />
           <Row icon="help" title="Help" note="Call 0800 555 0100" onClick={() => say('Help: call 0800 555 0100')} />
         </ul>
+        <button type="button" className="mb-btn is-quiet is-block is-danger-text" onClick={leave}>Sign out</button>
         <p className="mb-fine">Brightmart app · a fictional retailer for practice</p>
       </>
     )
@@ -477,7 +502,7 @@ export default function MobileApp({ onAction, orders = [], stock = {}, sor, fram
       <>
         {pending === 'profile' && <Bones rows={3} />}
         {failed('profile') && <Trouble title="We couldn’t load your account" failure={failed('profile')} onRetry={loadProfile} busy={busy} />}
-        {profile && pending !== 'profile' && <ProfileForm key={`${top.screen}-${JSON.stringify(profile)}`} kind={top.screen} profile={profile} saving={pending === 'updateProfile'} onSave={(d) => saveProfile(d, back)} />}
+        {me && pending !== 'profile' && <ProfileForm key={`${top.screen}-${JSON.stringify(me)}`} kind={top.screen} profile={me} saving={pending === 'updateProfile'} onSave={(d) => saveProfile(d, back)} />}
       </>
     )
 
@@ -503,13 +528,17 @@ export default function MobileApp({ onAction, orders = [], stock = {}, sor, fram
     )
   }
 
+  // Orders and Account are the customer's own: signed out, their tab asks to sign in first
+  const gated = !customer && (tab === 'orders' || tab === 'account')
+  if (gated) body = <PhoneSignIn key={tab} auth={auth} why={tab === 'orders' ? 'Sign in to see and track your orders, from the app and the website.' : 'Sign in to see your account, addresses and Rewards points.'} onSignedIn={signedIn} />
+
   // the bar at the bottom of a screen: checkout and add to cart stay in reach of the thumb
   let bar = null
   if (top.screen === 'cart' && cart.length) bar = <button type="button" className="mb-btn is-block is-big" disabled={sums.chilledForParcel.length > 0} onClick={() => push({ screen: 'checkout' })}>Checkout · {money(sums.total)}</button>
-  if (top.screen === 'checkout' && cart.length) {
+  if (top.screen === 'checkout' && cart.length && !gated) {
     const how = fulfilmentOf(fulfilment)
     const collect = how.id === 'pickup' || how.id === 'curbside'
-    const ok = (WINDOWS[how.id].length === 0 || WINDOWS[how.id].includes(slot)) && (collect || Boolean(profile?.street) || Boolean(failed('profile'))) && !sums.chilledForParcel.length
+    const ok = (WINDOWS[how.id].length === 0 || WINDOWS[how.id].includes(slot)) && (collect || Boolean(checkoutProfile?.street) || Boolean(customer && failed('profile'))) && !sums.chilledForParcel.length && (customer || emailOk(guest.email))
     bar = <button type="button" className="mb-btn is-block is-big" disabled={busy || !ok} onClick={place}>{pending === 'checkout' ? <><span className="mb-spinner" aria-hidden="true" />Placing order…</> : ok ? <><Icon name="lock" />Place order · {money(sums.total)}</> : 'Complete the steps above'}</button>
   }
 
@@ -525,8 +554,8 @@ export default function MobileApp({ onAction, orders = [], stock = {}, sor, fram
         </div>
       )}
       <header className={`mb-nav${isRoot ? ' is-root' : ''}${top.screen === 'home' ? ' is-home' : ''}`}>
-        {!isRoot && <button type="button" className="mb-back" onClick={back}><Icon name="back" /><span>{stack.length > 1 ? 'Back' : ROOT_TITLES[tab]}</span></button>}
-        {top.screen === 'home' ? <span className="mb-brand"><Logo />brightmart</span> : <h1 className={isRoot ? 'mb-large' : 'mb-title'}>{title}</h1>}
+        {!isRoot && !gated && <button type="button" className="mb-back" onClick={back}><Icon name="back" /><span>{stack.length > 1 ? 'Back' : ROOT_TITLES[tab]}</span></button>}
+        {top.screen === 'home' ? <span className="mb-brand"><Logo />brightmart</span> : <h1 className={isRoot ? 'mb-large' : 'mb-title'}>{gated ? 'Sign in' : title}</h1>}
         {top.screen !== 'cart' && top.screen !== 'checkout' && (
           <button type="button" className="mb-icon-btn mb-nav-cart" onClick={() => openTab('cart')} aria-label={`Cart, ${plural(count, 'item')}`}><Icon name="bag" />{count > 0 && <i>{count}</i>}</button>
         )}
@@ -710,9 +739,11 @@ function ProfileForm({ kind, profile, saving, onSave, submit = 'Save' }) {
   )
 }
 
-function CheckoutScreen({ sums, fulfilment, setFulfilment, slot, setSlot, substitutions, setSubstitutions, promo, setPromo, profile, pending, profileFailure, onLoadProfile, onSaveProfile, refused, cart, sor }) {
+function CheckoutScreen({ sums, fulfilment, setFulfilment, slot, setSlot, substitutions, setSubstitutions, promo, setPromo, profile, pending, profileFailure, onLoadProfile, onSaveProfile, refused, cart, sor, customer, guest }) {
   const [code, setCode] = useState(promo)
   const [editing, setEditing] = useState(false)
+  const [guestTried, setGuestTried] = useState(false)
+  const guestBad = guest && guestTried && !emailOk(guest.email)
   const how = fulfilmentOf(fulfilment)
   const collect = how.id === 'pickup' || how.id === 'curbside'
   const windows = WINDOWS[how.id]
@@ -720,6 +751,21 @@ function CheckoutScreen({ sums, fulfilment, setFulfilment, slot, setSlot, substi
   if (!cart.length) return <Empty icon="cart" title="Your cart is empty" />
   return (
     <>
+      {guest ? (
+        <>
+          <h2 className="mb-h2">Your e-mail</h2>
+          <div className="mb-group">
+            <label className={`mb-field${guestBad ? ' is-bad' : ''}`}>
+              <span>E-mail for the order confirmation</span>
+              <input type="email" inputMode="email" autoComplete="email" value={guest.email} onChange={(e) => guest.setEmail(e.target.value)} onBlur={() => setGuestTried(true)} aria-invalid={guestBad || undefined} />
+              {guestBad && <small role="alert">Enter an e-mail address like name@example.com</small>}
+            </label>
+          </div>
+          <p className="mb-fine">Checking out as a guest. <button type="button" className="mb-link" onClick={guest.onSignIn}>Sign in</button></p>
+        </>
+      ) : (
+        <p className="mb-fine is-top"><Icon name="user" />Signed in as {customer?.email ?? CUSTOMER.email}</p>
+      )}
       <h2 className="mb-h2">1. How</h2>
       <div className="mb-seg" role="radiogroup" aria-label="How do you want your order?">
         {FULFILMENT.map((f) => (
@@ -756,7 +802,7 @@ function CheckoutScreen({ sums, fulfilment, setFulfilment, slot, setSlot, substi
       )}
 
       <h2 className="mb-h2">3. Pay</h2>
-      <div className="mb-group mb-pad"><p className="mb-with-icon"><span className="mb-cardchip" aria-hidden="true">TEST</span><span><b>Test card ending 4242</b><small>{CUSTOMER.name}</small></span><Icon name="check" className="bm-icon mb-tick" /></p></div>
+      <div className="mb-group mb-pad"><p className="mb-with-icon"><span className="mb-cardchip" aria-hidden="true">TEST</span><span><b>Test card ending 4242</b><small>{customer ? customer.name : 'For this order only'}</small></span><Icon name="check" className="bm-icon mb-tick" /></p></div>
 
       <h2 className="mb-h2">4. Review</h2>
       <div className="mb-group">
@@ -868,5 +914,90 @@ function OrderScreen({ order, tracking, pending, failure, changeFailure, onTrack
         {(pending === 'cancel' || pending === 'return') && <p className="mb-fine" role="status"><span className="mb-spinner" aria-hidden="true" />Updating your order…</p>}
       </div>
     </>
+  )
+}
+
+// ---------- signing in ----------
+
+// The sign-in screen of the app: e-mail and password, "Keep me signed in", and a forgotten password. why: what the
+// customer gets by signing in here. onSignedIn runs after a good sign-in.
+function PhoneSignIn({ auth, why, onSignedIn }) {
+  const [mode, setMode] = useState('signin') // 'signin' | 'forgot' | 'sent'
+  const [show, setShow] = useState(false)
+  const [resetEmail, setResetEmail] = useState('')
+  const [resetTried, setResetTried] = useState(false)
+  const form = useSignInForm({ auth, channel: 'mobile', onSignedIn })
+  const bad = (key) => form.tried && form.problems[key]
+
+  if (mode === 'sent')
+    return (
+      <div className="mb-signin">
+        <div className="mb-empty"><Icon name="check" /><b>Check your inbox</b><p>If there’s a Brightmart account for {resetEmail.trim()}, we’ve sent it a link to reset the password.</p></div>
+        <div className="mb-alert is-warn"><Icon name="info" /><div><b>Practice app</b><p>{RESET_NOTE}</p></div></div>
+        <button type="button" className="mb-btn is-block" onClick={() => setMode('signin')}>Back to sign in</button>
+      </div>
+    )
+  if (mode === 'forgot')
+    return (
+      <form
+        className="mb-signin mb-form"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault()
+          setResetTried(true)
+          if (emailOk(resetEmail)) setMode('sent')
+        }}
+      >
+        <p className="mb-fine is-top">Enter the e-mail of your account and we’ll send you a link to choose a new password.</p>
+        <div className="mb-group">
+          <label className={`mb-field${resetTried && !emailOk(resetEmail) ? ' is-bad' : ''}`}>
+            <span>E-mail</span>
+            <input type="email" inputMode="email" autoComplete="username" value={resetEmail} onChange={(e) => setResetEmail(e.target.value)} aria-invalid={(resetTried && !emailOk(resetEmail)) || undefined} />
+            {resetTried && !emailOk(resetEmail) && <small role="alert">Enter an e-mail address like name@example.com</small>}
+          </label>
+        </div>
+        <button type="submit" className="mb-btn is-block is-big">Send reset link</button>
+        <button type="button" className="mb-btn is-quiet is-block" onClick={() => setMode('signin')}>Back to sign in</button>
+      </form>
+    )
+  return (
+    <form className="mb-signin mb-form" noValidate onSubmit={form.submit}>
+      <div className="mb-signin-head"><Logo /><b>Sign in to Brightmart</b><small>{why}</small></div>
+      {form.message && (
+        <div className={`mb-alert ${form.locked ? 'is-warn' : 'is-bad'}`} role="alert">
+          <Icon name={form.locked ? 'lock' : 'alert'} />
+          <div><b>{form.locked ? 'Signing in is paused' : 'We couldn’t sign you in'}</b><p>{form.message}</p></div>
+        </div>
+      )}
+      <div className="mb-group">
+        <label className={`mb-field${bad('email') ? ' is-bad' : ''}`}>
+          <span>E-mail</span>
+          <input type="email" inputMode="email" autoComplete="username" value={form.email} onChange={(e) => form.setEmail(e.target.value)} aria-invalid={Boolean(bad('email')) || undefined} />
+          {bad('email') && <small role="alert">{form.problems.email}</small>}
+        </label>
+        <label className={`mb-field${bad('password') ? ' is-bad' : ''}`}>
+          <span>Password</span>
+          <span className="mb-password">
+            <input type={show ? 'text' : 'password'} autoComplete="current-password" value={form.password} onChange={(e) => form.setPassword(e.target.value)} aria-invalid={Boolean(bad('password')) || undefined} />
+            <button type="button" className="mb-link" onClick={() => setShow(!show)} aria-pressed={show}>{show ? 'Hide' : 'Show'}</button>
+          </span>
+          {bad('password') && <small role="alert">{form.problems.password}</small>}
+        </label>
+        <label className="mb-toggle">
+          <span><b>Keep me signed in</b><small>For 30 days on this phone</small></span>
+          <input type="checkbox" role="switch" checked={form.remember} onChange={(e) => form.setRemember(e.target.checked)} />
+        </label>
+      </div>
+      <button type="submit" className="mb-btn is-block is-big" disabled={form.busy || form.locked}>{form.busy ? <><span className="mb-spinner" aria-hidden="true" />Signing in…</> : 'Sign in'}</button>
+      <button type="button" className="mb-link mb-center" onClick={() => { setResetEmail(form.email); setMode('forgot') }}>Forgot password?</button>
+      <div className="mb-alert is-info">
+        <Icon name="info" />
+        <div>
+          <b>Practice account</b>
+          <p>{PRACTICE_ACCOUNT.email}<br />Password: {PRACTICE_ACCOUNT.password}</p>
+          <small>A wrong password is reported to Splunk; after {LOCK_AFTER} the app locks sign-in for {LOCK_MINUTES} practice minutes.</small>
+        </div>
+      </div>
+    </form>
   )
 }

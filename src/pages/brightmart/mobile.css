@@ -364,3 +364,18 @@
   .bm-phone-stage .mb.is-framed .mb-tabs { padding-bottom: max(6px, env(safe-area-inset-bottom)); }
   .bm-phone-stage .mb.is-framed .mb-toast { bottom: 76px; }
 }
+
+/* customer sign-in */
+.mb-signin { display: flex; flex-direction: column; gap: 12px; padding-top: 8px; }
+.mb-signin-head { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 8px 4px; text-align: center; }
+.mb-signin-head .bm-logo { width: 48px; height: 48px; }
+.mb-signin-head b { font-size: 20px; }
+.mb-signin-head small { color: var(--mb-ink-3); font-size: 14px; }
+.mb-password { display: flex; align-items: center; gap: 8px; }
+.mb-password input { flex: 1; min-width: 0; }
+.mb-password .mb-link { padding: 0; }
+.mb-center { align-self: center; }
+.mb-alert.is-info { background: var(--mb-brand-50); }
+.mb-alert.is-info > .bm-icon { color: var(--mb-brand); }
+.mb-alert p { overflow-wrap: anywhere; }
+.mb-field .mb-password { color: var(--mb-ink); font-size: 16px; font-weight: 400; }

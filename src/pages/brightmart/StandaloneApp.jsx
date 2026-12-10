@@ -9,7 +9,7 @@ import LiveTrace from './LiveTrace.jsx'
 import { useTraffic } from './useTraffic.js'
 
 export default function StandaloneApp({ appId }) {
-  const { act, orders, stock, sor } = useShop()
+  const { state, act, orders, stock, sor, failSignIn } = useShop()
   useTraffic()
   const phone = appId === 'phone'
   // the shop sets the title of each of its pages; the phone app has one
@@ -25,11 +25,11 @@ export default function StandaloneApp({ appId }) {
     <>
       {phone ? (
         <main className="bm-phone-stage">
-          <MobileApp onAction={(op) => act({ ...op, channel: 'mobile' })} orders={orders} stock={stock} sor={sor} />
+          <MobileApp auth={{ state, fail: failSignIn }} onAction={(op) => act({ ...op, channel: 'mobile' })} orders={orders} stock={stock} sor={sor} />
         </main>
       ) : (
         <div className="bm-shop-page">
-          <WebShop onAction={act} orders={orders} stock={stock} sor={sor} />
+          <WebShop auth={{ state, fail: failSignIn }} onAction={act} orders={orders} stock={stock} sor={sor} />
         </div>
       )}
       <LiveTrace app={phone ? 'phone' : 'shop'} />

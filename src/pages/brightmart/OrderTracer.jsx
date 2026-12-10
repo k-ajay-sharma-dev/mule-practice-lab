@@ -1,10 +1,10 @@
-// Order tracer: pick an order and see every system it reached, what each one knows of it now, the calls and events in
+// Order tracer: pick an order (of the shop, the phone or a wholesale order of the partner portal) and see every system it reached, what each one knows of it now, the calls and events in
 // time order and the log lines with its correlation IDs. The data comes from order-trace.js (the event log of the estate
 // when brightmart-events.js is there, otherwise the shop trace, the journey of the order and the app logs).
 import { useMemo, useState } from 'react'
 import { money, statusLabel, when } from '../../lab/brightmart-sor.js'
 import { timeText } from '../../lab/platform.js'
-import { traceOrder } from './order-trace.js'
+import { traceOrder, tradeOrders } from './order-trace.js'
 import './tracer.css'
 
 const STATUS = { ok: 'Done', wait: 'Waiting', bad: 'Problem', none: 'Not yet' }
@@ -26,28 +26,46 @@ function Go({ row, go }) {
 
 const Chip = ({ status }) => <span className={`trc-chip is-${status}`}>{STATUS[status] ?? status}</span>
 
+const labelOf = (o) => o.statusText ?? statusLabel(o)
+const placedOn = (o) => (o.channel === 'partner' ? `partner portal by ${o.byName ?? o.partner} for ${o.partner}` : o.channel === 'mobile' ? 'phone' : 'web shop')
+
 export default function OrderTracer({ state, go }) {
   const orders = useMemo(() => [...(state.shop?.orders ?? [])].reverse(), [state.shop?.orders])
+  const trade = useMemo(() => tradeOrders(state), [state])
   const [picked, setPicked] = useState('')
-  const orderId = orders.some((o) => o.orderId === picked) ? picked : (orders[0]?.orderId ?? '')
+  const all = [...orders, ...trade]
+  const orderId = all.some((o) => o.orderId === picked) ? picked : (orders[0]?.orderId ?? trade[0]?.orderId ?? '')
   const trace = useMemo(() => (orderId ? traceOrder(state, orderId) : null), [state, orderId])
 
   return (
     <section className="trc" aria-label="Order tracer">
       <h3 className="trc-title">Order tracer</h3>
       <p className="trc-muted">Follow one order through the estate: the systems it reached, what each one says about it now, and the calls, events and log lines on the way.</p>
-      {!orders.length ? (
-        <p className="trc-empty">No orders yet. Place one in the web shop or on the phone, then come back.</p>
+      {!all.length ? (
+        <p className="trc-empty">No orders yet. Place one in the web shop, on the phone or in the partner portal, then come back.</p>
       ) : (
         <>
           <label className="trc-pick">
             <span>Order</span>
             <select value={orderId} onChange={(e) => setPicked(e.target.value)}>
-              {orders.map((o) => (
-                <option key={o.orderId} value={o.orderId}>
-                  {o.orderId}, {statusLabel(o)}, {money(o.total)}
-                </option>
-              ))}
+              {orders.length > 0 && (
+                <optgroup label="Web shop and phone">
+                  {orders.map((o) => (
+                    <option key={o.orderId} value={o.orderId}>
+                      {o.orderId}, {labelOf(o)}, {money(o.total)}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {trade.length > 0 && (
+                <optgroup label="Wholesale (partner portal)">
+                  {trade.map((o) => (
+                    <option key={o.orderId} value={o.orderId}>
+                      {o.orderId}, {o.partner}, {labelOf(o)}, {money(o.total)}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </label>
           {trace && <Trace trace={trace} go={go} />}
@@ -101,14 +119,14 @@ function Trace({ trace, go }) {
         <div>
           <dt>Status</dt>
           <dd>
-            {statusLabel(order)}
+            {labelOf(order)}
             {order.hold ? `, on hold (${order.hold.reason})` : ''}
           </dd>
         </div>
         <div>
           <dt>Placed</dt>
           <dd>
-            {when(order.placedAt)} on the {order.channel === 'mobile' ? 'phone' : 'web shop'}
+            {when(order.placedAt)} on the {placedOn(order)}
           </dd>
         </div>
         <div>
@@ -117,12 +135,24 @@ function Trace({ trace, go }) {
         </div>
         <div>
           <dt>Total</dt>
-          <dd>{money(order.total)}</dd>
+          <dd>
+            {money(order.total)}
+            {order.wholesale ? ', on invoice' : ''}
+          </dd>
         </div>
         <div>
           <dt>Articles</dt>
           <dd>{order.items.map((i) => `${i.qty} x ${i.name}`).join(', ')}</dd>
         </div>
+        {order.wholesale && (
+          <div>
+            <dt>Account</dt>
+            <dd>
+              {order.customerId}, sold-to {order.soldTo ?? '-'}, {order.cases ?? '?'} x case of {order.caseQty ?? '?'} at {money(order.unitPrice ?? 0)} a piece
+              {order.salesOrder ? `, SAP sales order ${order.salesOrder}` : ''}
+            </dd>
+          </div>
+        )}
       </dl>
       <p className="trc-muted" role="status">
         {problems ? `${problems} system(s) report a problem` : 'No system reports a problem'}

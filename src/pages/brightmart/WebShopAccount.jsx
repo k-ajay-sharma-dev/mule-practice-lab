@@ -33,21 +33,22 @@ export function Skeleton({ label, rows = 3 }) {
 
 const NAV = [['account', 'Overview', 'home'], ['orders', 'Orders', 'receipt'], ['returns', 'Returns', 'return'], ['addresses', 'Addresses', 'pin'], ['payment', 'Payment methods', 'card'], ['details', 'Account details', 'user']]
 
-// the frame of every account page: the menu on the side, the page beside it
-export function AccountFrame({ page, profile, children }) {
+// the frame of every account page: the menu on the side, the page beside it. customer: who is signed in (customer.js)
+export function AccountFrame({ page, profile, customer, onSignOut, children }) {
   const current = ['order', 'tracking'].includes(page) ? 'orders' : page
-  const name = profile?.name ?? CUSTOMER.name
+  const name = profile?.name ?? customer?.name ?? CUSTOMER.name
   return (
     <div className="ws-account">
       <nav className="ws-account-nav" aria-label="Your account">
         <div className="ws-account-who">
           <span className="ws-avatar" aria-hidden="true">{name.split(' ').map((w) => w[0]).join('').slice(0, 2)}</span>
-          <div><strong>{name}</strong><span className="ws-muted">{CUSTOMER.email}</span></div>
+          <div><strong>{name}</strong><span className="ws-muted">{customer?.email ?? CUSTOMER.email}</span></div>
         </div>
         <ul>
           {NAV.map(([key, label, icon]) => (
             <li key={key}><A to={{ name: key }} aria-current={current === key ? 'page' : undefined}><Icon name={icon} />{label}</A></li>
           ))}
+          {onSignOut && <li><button type="button" className="ws-account-signout" onClick={onSignOut}><Icon name="back" />Sign out</button></li>}
         </ul>
       </nav>
       <div className="ws-account-main">{children}</div>
@@ -80,12 +81,12 @@ function OrderCard({ o }) {
   )
 }
 
-export function Overview({ orders, profile }) {
+export function Overview({ orders, profile, customer }) {
   const recent = [...orders].reverse().slice(0, 2)
   const open = orders.filter((o) => !isClosed(o) && o.status !== 'DELIVERED').length
   return (
     <>
-      <h1 className="ws-h1" tabIndex={-1}>Hello, {(profile?.name ?? CUSTOMER.name).split(' ')[0]}</h1>
+      <h1 className="ws-h1" tabIndex={-1}>Hello, {(profile?.name ?? customer?.name ?? CUSTOMER.name).split(' ')[0]}</h1>
       <div className="ws-tiles">
         <A to={{ name: 'orders' }} className="ws-panel ws-tile"><Icon name="receipt" /><strong>Orders</strong><span>{orders.length ? `${plural(orders.length, 'order')}, ${open} in progress` : 'No orders yet'}</span></A>
         <A to={{ name: 'returns' }} className="ws-panel ws-tile"><Icon name="return" /><strong>Returns</strong><span>Return a delivered order for a refund</span></A>

@@ -1,0 +1,737 @@
+// Brightmart store till: the point of sale of the stores, full screen, for touch and for a keyboard with a barcode
+// scanner (the scanner types the code and presses Enter). The cashier rings up items by SKU or PLU, changes a quantity,
+// voids a line, takes the loyalty card, asks a supervisor for a price override, suspends and resumes a basket, takes
+// cash with change or a card, prints the receipt, and closes the day with an X or Z report.
+//
+// Each sale goes through the practice environment (brightmart-pos.js): the store server store-ops-prc-api, the POS
+// database through pos-sys-api, SAP, loyalty and the event backbone. When the store server or posdb is down the till
+// keeps selling and queues the sales, and sends them when it is back. Sign-in is the shared Brightmart session.
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { canOpen, checkSignIn, clearSession, PRACTICE_PASSWORD, recordAudit, saveSession, userOf, useSession } from '../enterprise/auth.js'
+import { catalog, DEFAULT_FLOAT, FLOOR_LIMIT, itemOf, lookup, MAX_QTY, memberOf, pointsFor, queueOf, receiptsOf, resumeSale, sale, storeOf, storeOfTeam, STORES, suspendedOf, suspendSale, syncQueue, tillClose, tillReport, totalsOf, voidSale } from '../../lab/brightmart-pos.js'
+import { DEPARTMENTS } from '../../lab/platform-shop.js'
+import LiveTrace from '../brightmart/LiveTrace.jsx'
+import { useTraffic } from '../brightmart/useTraffic.js'
+import { usePos } from './usePos.js'
+import { at, Dialog, eur, Keypad, Receipt, SupervisorDialog, TillReport } from './parts.jsx'
+import './pos.css'
+
+export const TILL_MODULE = 'store' // the module of the Operations roles that may use the till (auth.js)
+export const SUPERVISOR_ROLES = ['Operations administrator'] // the roles that approve overrides and a forced close
+const BASKET_KEY = 'bm.pos.basket'
+const REASONS = ['Price match', 'Damaged packaging', 'Wrong shelf label', 'Short dated', 'Customer goodwill']
+const PRACTICE = ['jade.murphy', 'lena.dorsey']
+
+const readBasket = () => {
+  try {
+    const b = JSON.parse(sessionStorage.getItem(BASKET_KEY))
+    return b && Array.isArray(b.lines) ? b : null
+  } catch {
+    return null
+  }
+}
+const emptyBasket = () => ({ lines: [], loyalty: null })
+
+// the basket lines as the engine prices them, with the live prices of the price engine
+function pricedLines(state, lines) {
+  return lines.map((l) => {
+    const item = itemOf(state, l.sku) ?? { name: l.sku, list: 0, price: 0 }
+    const unit = l.override ? Number(l.override.price) : item.price
+    return { ...l, name: item.name, list: item.list, unit, amount: Math.round(unit * l.qty * 100) / 100 }
+  })
+}
+
+// ---------- signing in at the till ----------
+
+function SignIn({ session, onSignIn, onSignOut }) {
+  const [user, setUser] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const submit = (e) => {
+    e.preventDefault()
+    setError(onSignIn(user, password) ?? '')
+    setPassword('')
+  }
+  return (
+    <main className="pos-signin-page">
+      <form className="pos-signin" onSubmit={submit}>
+        <div className="pos-brand">
+          <b>Brightmart</b>
+          <span>Store till</span>
+        </div>
+        {session && (
+          <p className="pos-error" role="alert">
+            {session.name} is signed in as {session.role}, and that role cannot use the till.{' '}
+            <button type="button" className="pos-link" onClick={onSignOut}>
+              Sign out
+            </button>
+          </p>
+        )}
+        <label htmlFor="pos-user">User</label>
+        <input id="pos-user" value={user} onChange={(e) => setUser(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus />
+        <label htmlFor="pos-pass">Password</label>
+        <input id="pos-pass" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+        {error && (
+          <p className="pos-error" role="alert">
+            {error}
+          </p>
+        )}
+        <button type="submit" className="pos-btn pos-primary pos-big">
+          Sign in <kbd>Enter</kbd>
+        </button>
+        <div className="pos-practice">
+          <span>Practice users, password {PRACTICE_PASSWORD}</span>
+          {PRACTICE.map((id) => (
+            <button key={id} type="button" onClick={() => (setUser(id), setPassword(''), document.getElementById('pos-pass')?.focus())}>
+              {id} <small>{userOf(id)?.role === 'Store associate' ? 'Cashier' : 'Supervisor'}</small>
+            </button>
+          ))}
+        </div>
+      </form>
+    </main>
+  )
+}
+
+// ---------- the till ----------
+
+export default function Pos() {
+  const session = useSession()
+  const allowed = canOpen(session, TILL_MODULE)
+  const [store, setStore] = useState(() => readBasket()?.store ?? storeOfTeam(userOf(session?.user)?.team))
+  const { state, run, update, waiting, down } = usePos(store)
+  useTraffic()
+
+  useEffect(() => {
+    const before = document.title
+    document.title = 'Brightmart till'
+    return () => {
+      document.title = before
+    }
+  }, [])
+
+  const audit = useCallback((entry) => update((s) => recordAudit(s, { portal: 'pos', ...entry })), [update])
+  const signIn = (name, password) => {
+    const r = checkSignIn(name, password)
+    if (!r.ok) {
+      audit({ who: name, result: `Failed: ${r.reason.toLowerCase()}` })
+      return r.message
+    }
+    if (!canOpen(r.session, TILL_MODULE)) {
+      audit({ who: r.session.user, role: r.session.role, result: 'Refused: no till access' })
+      return `${r.session.name} is ${r.session.role}. Only store staff and their supervisors use the till.`
+    }
+    audit({ who: r.session.user, role: r.session.role, result: 'Success' })
+    saveSession(r.session)
+    setStore(storeOfTeam(userOf(r.session.user)?.team))
+    return ''
+  }
+  const signOut = () => {
+    if (session) audit({ who: session.user, role: session.role, event: 'sign-out', result: 'Success' })
+    clearSession()
+  }
+
+  if (!allowed) return <SignIn session={session} onSignIn={signIn} onSignOut={signOut} />
+  return <Till key={session.user} session={session} store={store} setStore={setStore} state={state} run={run} audit={audit} waiting={waiting} down={down} onSignOut={signOut} />
+}
+
+function Till({ session, store, setStore, state, run, audit, waiting, down, onSignOut }) {
+  const [basket, setBasket] = useState(() => {
+    const b = readBasket()
+    return b && b.store === store ? { lines: b.lines, loyalty: b.loyalty ?? null } : emptyBasket()
+  })
+  const [selected, setSelected] = useState(() => Math.max(0, (readBasket()?.lines?.length ?? 0) - 1))
+  const [input, setInput] = useState('')
+  const [mode, setMode] = useState('sale') // sale | pay | receipt | items | eod | journal
+  const [dialog, setDialog] = useState(null)
+  const [message, setMessage] = useState({ kind: 'info', text: 'Scan an item or key in its code, then Enter.' })
+  const [receipt, setReceipt] = useState(null)
+  const [dept, setDept] = useState(DEPARTMENTS[0].id)
+  const [eod, setEod] = useState({ float: String(DEFAULT_FLOAT), counted: '', z: null })
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(BASKET_KEY, JSON.stringify({ store, ...basket }))
+    } catch {
+      // storage blocked: the basket lasts as long as the page
+    }
+  }, [basket, store])
+
+  const lines = useMemo(() => pricedLines(state, basket.lines), [state, basket.lines])
+  const totals = useMemo(() => totalsOf(lines), [lines])
+  const member = basket.loyalty ? memberOf(state, basket.loyalty) : null
+  const storeInfo = storeOf(store)
+  const queue = queueOf(state, store)
+  const suspended = suspendedOf(state, store)
+  const isSupervisor = SUPERVISOR_ROLES.includes(session.role)
+  const say = (kind, text) => setMessage({ kind, text })
+  const focusScan = () => setTimeout(() => document.getElementById('pos-scan')?.focus(), 0)
+
+  const setLines = (fn) => setBasket((b) => ({ ...b, lines: fn(b.lines) }))
+  const reset = () => {
+    setBasket(emptyBasket())
+    setSelected(0)
+    setInput('')
+  }
+
+  // ---------- ringing up ----------
+
+  const addItem = (code) => {
+    const r = lookup(state, code)
+    if (r.error) return say('error', r.error)
+    const { item, qty } = r
+    const i = basket.lines.findIndex((l) => l.sku === item.sku && !l.void && !l.override)
+    if (i >= 0 && basket.lines[i].qty + qty > MAX_QTY) return say('error', `${item.name}: at most ${MAX_QTY} on one line.`)
+    if (i >= 0) {
+      setLines((ls) => ls.map((l, n) => (n === i ? { ...l, qty: l.qty + qty } : l)))
+      setSelected(i)
+    } else {
+      setLines((ls) => [...ls, { sku: item.sku, qty, override: null, void: false }])
+      setSelected(basket.lines.length)
+    }
+    setInput('')
+    say('ok', `${qty > 1 ? `${qty} x ` : ''}${item.name} ${eur(item.price)}${item.price < item.list ? ` (was ${eur(item.list)})` : ''}`)
+  }
+  const current = basket.lines[selected]
+  const needLine = () => {
+    if (!current || current.void) {
+      say('error', 'Select a line first (arrow keys or tap it).')
+      return false
+    }
+    return true
+  }
+  const setQty = () => {
+    if (!needLine()) return
+    const n = Number(input)
+    if (!Number.isInteger(n) || n < 1 || n > MAX_QTY) return say('error', `Key the new quantity (1 to ${MAX_QTY}), then Quantity.`)
+    setLines((ls) => ls.map((l, i) => (i === selected ? { ...l, qty: n } : l)))
+    setInput('')
+    say('ok', `Quantity of ${lines[selected].name} set to ${n}.`)
+  }
+  const voidLine = () => {
+    if (!needLine()) return
+    setLines((ls) => ls.map((l, i) => (i === selected ? { ...l, void: true } : l)))
+    say('warn', `Line ${selected + 1} voided: ${lines[selected].name}.`)
+  }
+  const checkSupervisor = (user, password) => {
+    const r = checkSignIn(user, password)
+    if (!r.ok) {
+      audit({ who: user, event: 'supervisor-approval', result: `Failed: ${r.reason.toLowerCase()}` })
+      return r
+    }
+    if (!SUPERVISOR_ROLES.includes(r.session.role)) {
+      audit({ who: r.session.user, role: r.session.role, event: 'supervisor-approval', result: 'Refused: not a supervisor' })
+      return { ok: false, message: `${r.session.name} is ${r.session.role} and cannot approve. Ask a supervisor (${SUPERVISOR_ROLES.join(', ')}).` }
+    }
+    return r
+  }
+  const priceOverride = () => {
+    if (!needLine()) return
+    const price = Number(input)
+    if (input === '' || !Number.isFinite(price) || price < 0) return say('error', 'Key the new price, then Price.')
+    const line = lines[selected]
+    setDialog({ kind: 'override', price, line, reason: REASONS[0] })
+  }
+  const applyOverride = (sv, d) => {
+    audit({ who: sv.user, role: sv.role, event: 'supervisor-approval', result: `Approved: price of ${d.line.sku} ${eur(d.line.unit)} -> ${eur(d.price)} (${d.reason}) for ${session.user}` })
+    setLines((ls) => ls.map((l, i) => (i === selected ? { ...l, override: { price: d.price, by: sv.user, reason: d.reason } } : l)))
+    setDialog(null)
+    setInput('')
+    say('ok', `Price of ${d.line.name} is now ${eur(d.price)}, approved by ${sv.name}.`)
+    focusScan()
+  }
+  const takeCard = (card) => {
+    const key = String(card ?? '').trim()
+    if (!key) return setDialog({ kind: 'loyalty' })
+    const m = memberOf(state, key)
+    if (!m && state.backends?.loyalty?.up !== false) return say('error', `${key} is not a loyalty card we know.`)
+    if (m?.frozen) return say('error', `The account of ${m.name} is frozen.`)
+    setBasket((b) => ({ ...b, loyalty: m?.id ?? key.toUpperCase() }))
+    setInput('')
+    setDialog(null)
+    say('ok', m ? `Loyalty card of ${m.name}, ${m.tier}, ${m.points} points.` : `Card ${key} taken offline: the loyalty platform does not answer, points are credited later.`)
+    focusScan()
+  }
+  const suspendOrResume = () => {
+    if (!basket.lines.length) {
+      if (!suspended.length) return say('info', 'No sale is suspended at this store.')
+      return setDialog({ kind: 'resume' })
+    }
+    const r = run(suspendSale, { store, cashier: session.user, lines: basket.lines, loyaltyId: basket.loyalty, label: member?.name ?? '' })
+    if (!r.ok) return say('error', r.summary)
+    reset()
+    say('ok', `${r.summary} Resume it from any till of the store with Suspend/Resume.`)
+  }
+  const resume = (id) => {
+    const r = run(resumeSale, id)
+    if (!r.ok) return say('error', r.summary)
+    setBasket({ lines: r.basket.lines, loyalty: r.basket.loyaltyId })
+    setSelected(r.basket.lines.length - 1)
+    setDialog(null)
+    say('ok', r.summary)
+    focusScan()
+  }
+  const voidWholeSale = () => {
+    if (!basket.lines.length) return say('info', 'There is no sale to void.')
+    setDialog({ kind: 'voidSale' })
+  }
+  const confirmVoidSale = () => {
+    run(voidSale, { store, cashier: session.user, lines: basket.lines.filter((l) => !l.void) })
+    reset()
+    setDialog(null)
+    say('warn', 'Sale voided. Nothing was charged.')
+    focusScan()
+  }
+  const goPay = () => {
+    if (!totals.items) return say('error', 'The basket is empty.')
+    setMode('pay')
+    setInput('')
+    say('info', `To pay ${eur(totals.total)}. Key the cash given and Enter, or take the card.`)
+  }
+
+  // ---------- paying ----------
+
+  const pay = (method, tendered) => {
+    if (busy) return
+    setBusy(true)
+    say('info', method === 'card' ? 'Card terminal: waiting for the card...' : 'Processing...')
+    // let the screen show the message before the engine works
+    setTimeout(() => {
+      const r = run(sale, { store, till: 'T01', cashier: session.user, lines: basket.lines, loyaltyId: basket.loyalty, payment: { method, tendered } })
+      setBusy(false)
+      if (!r.ok) return say('error', r.summary)
+      setReceipt(r.receipt)
+      reset()
+      setMode('receipt')
+      say(r.offline ? 'warn' : 'ok', r.summary)
+    }, 30)
+  }
+  const payCash = (amount) => {
+    const tendered = amount === undefined ? (input === '' ? totals.total : Number(input)) : amount
+    if (!Number.isFinite(tendered) || tendered < totals.total) return say('error', `Cash given ${eur(tendered)} is less than ${eur(totals.total)}.`)
+    pay('cash', tendered)
+  }
+
+  // ---------- end of day ----------
+
+  const closeTill = (force = false, by = null) => {
+    if (eod.counted === '') return say('error', 'Count the cash in the drawer and key the amount first.')
+    const r = run(tillClose, { store, cashier: by ? `${session.user} (forced by ${by})` : session.user, counted: Number(eod.counted), float: Number(eod.float), force })
+    if (!r.ok) {
+      say('error', r.summary)
+      if (r.report?.queued) setDialog({ kind: 'force' })
+      return
+    }
+    setEod((e) => ({ ...e, counted: '', z: r.report }))
+    say(r.report.reconciliation.match && r.report.overShort === 0 ? 'ok' : 'warn', r.summary)
+  }
+  const syncNow = () => {
+    const r = run(syncQueue, { store })
+    say(r.left ? 'warn' : 'ok', r.summary)
+  }
+
+  // ---------- the keyboard ----------
+
+  useEffect(() => {
+    if (dialog) return undefined
+    const onKey = (e) => {
+      const k = e.key
+      const keys = {
+        F2: () => (mode === 'pay' ? pay('card') : mode === 'sale' && setQty()),
+        F3: () => mode === 'sale' && voidLine(),
+        F4: () => mode === 'sale' && priceOverride(),
+        F6: () => mode === 'sale' && takeCard(input),
+        F7: () => mode === 'sale' && suspendOrResume(),
+        F8: () => mode === 'sale' && voidWholeSale(),
+        F9: () => setMode((m) => (m === 'items' ? 'sale' : 'items')),
+        F10: () => (mode === 'sale' || mode === 'items' ? goPay() : null),
+        Escape: () => {
+          if (mode === 'receipt' || mode === 'pay' || mode === 'items' || mode === 'journal' || mode === 'eod') setMode('sale')
+          setInput('')
+          focusScan()
+        },
+      }
+      if (keys[k]) {
+        e.preventDefault()
+        keys[k]()
+        return
+      }
+      if (mode === 'sale' && (k === 'ArrowUp' || k === 'ArrowDown') && basket.lines.length) {
+        e.preventDefault()
+        setSelected((n) => Math.min(basket.lines.length - 1, Math.max(0, n + (k === 'ArrowUp' ? -1 : 1))))
+      }
+      if (mode === 'receipt' && k === 'Enter') {
+        e.preventDefault()
+        setMode('sale')
+        focusScan()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  const submitScan = (e) => {
+    e.preventDefault()
+    if (mode === 'pay') return payCash()
+    if (!input.trim()) return basket.lines.length ? goPay() : say('info', 'Scan an item first.')
+    addItem(input)
+  }
+  const keypad = (k) => {
+    setInput((v) => (k === 'back' ? v.slice(0, -1) : k === 'clear' ? '' : `${v}${k}`))
+    focusScan()
+  }
+
+  // ---------- the screen ----------
+
+  const online = !down
+  const fn = (label, key, action, opts = {}) => (
+    <button type="button" className={`pos-fn${opts.tone ? ` is-${opts.tone}` : ''}`} onClick={() => (action(), opts.keep || focusScan())} disabled={busy || opts.disabled}>
+      <span>{label}</span>
+      {key && <kbd>{key}</kbd>}
+    </button>
+  )
+  const xReport = tillReport(state, { store, float: Number(eod.float) })
+
+  return (
+    <div className="pos-app">
+      <header className="pos-top">
+        <div className="pos-brand">
+          <b>Brightmart</b>
+          <span>Till T01</span>
+        </div>
+        <label className="pos-store">
+          <span className="pos-sr">Store</span>
+          {session.role === 'Store associate' || basket.lines.length ? (
+            <span>{storeInfo?.name ?? store}</span>
+          ) : (
+            <select value={store} onChange={(e) => setStore(e.target.value)}>
+              {STORES.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </label>
+        <span className="pos-who">
+          {session.name} <small>{isSupervisor ? 'Supervisor' : 'Cashier'}</small>
+        </span>
+        <span className="pos-clock">{at(state.clock)}</span>
+        <button type="button" className={`pos-net ${online ? 'is-on' : 'is-off'}`} onClick={() => setMode('journal')} title={online ? 'The store server answers' : `Offline: ${down.reason}`}>
+          <i aria-hidden="true" />
+          {online ? 'Store server online' : 'Offline'}
+          {waiting > 0 && <b>{waiting} queued</b>}
+        </button>
+        <nav className="pos-top-actions">
+          <button type="button" onClick={() => setMode(mode === 'journal' ? 'sale' : 'journal')} aria-pressed={mode === 'journal'}>
+            Journal
+          </button>
+          <button type="button" onClick={() => (basket.lines.length ? say('error', 'Finish or suspend the sale before the end of day.') : setMode(mode === 'eod' ? 'sale' : 'eod'))} aria-pressed={mode === 'eod'}>
+            End of day
+          </button>
+          <button type="button" onClick={() => (basket.lines.length ? say('error', 'Finish or suspend the sale before you sign off.') : onSignOut())}>
+            Sign off
+          </button>
+        </nav>
+      </header>
+
+      {!online && (
+        <p className="pos-offline" role="status">
+          Offline mode: {down.reason}. Sales are kept on the till and sent when the store server is back. Cards are approved offline up to {eur(FLOOR_LIMIT)} only while the card network is down.
+        </p>
+      )}
+
+      <main className="pos-main">
+        <section className="pos-basket" aria-label="Basket">
+          <form className="pos-scan" onSubmit={submitScan}>
+            <label htmlFor="pos-scan">{mode === 'pay' ? 'Cash given' : 'Scan or key item'}</label>
+            <input id="pos-scan" value={input} onChange={(e) => setInput(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} autoFocus inputMode={mode === 'pay' ? 'decimal' : 'text'} placeholder={mode === 'pay' ? eur(totals.total) : 'H-100, 4011 or 3*H-100'} disabled={mode === 'receipt' || mode === 'eod' || busy} />
+            <button type="submit" className="pos-btn pos-primary" disabled={mode === 'receipt' || mode === 'eod' || busy}>
+              {mode === 'pay' ? 'Cash' : 'Enter'}
+            </button>
+          </form>
+          {basket.loyalty && (
+            <div className="pos-member">
+              <b>{member ? member.name : basket.loyalty}</b>
+              <span>{member ? `${member.tier} · ${member.points} points · earns ${pointsFor(member, totals.total)} on this sale` : 'Card taken offline'}</span>
+              <button type="button" className="pos-link" onClick={() => setBasket((b) => ({ ...b, loyalty: null }))}>
+                Remove card
+              </button>
+            </div>
+          )}
+          <div className="pos-lines" role="listbox" aria-label="Basket lines" aria-activedescendant={lines.length ? `pos-line-${selected}` : undefined}>
+            {!lines.length && <p className="pos-empty">{receipt && mode === 'receipt' ? 'Sale complete.' : 'The basket is empty.'}</p>}
+            {lines.map((l, i) => (
+              <div key={i} id={`pos-line-${i}`} role="option" aria-selected={i === selected} className={`pos-line${i === selected ? ' is-on' : ''}${l.void ? ' is-void' : ''}`} onClick={() => (setSelected(i), focusScan())}>
+                <span className="pos-line-n">{i + 1}</span>
+                <span className="pos-line-name">
+                  {l.name}
+                  <small>
+                    {l.sku}
+                    {l.override ? ` · price changed (${l.override.reason}, ${l.override.by})` : l.unit < l.list ? ` · offer, was ${eur(l.list)}` : ''}
+                    {l.void ? ' · VOID' : ''}
+                  </small>
+                </span>
+                <span className="pos-line-qty">
+                  {!l.void && mode === 'sale' && (
+                    <button type="button" aria-label={`One less ${l.name}`} onClick={(e) => (e.stopPropagation(), setLines((ls) => ls.map((x, n) => (n === i ? { ...x, qty: Math.max(1, x.qty - 1) } : x))))}>
+                      −
+                    </button>
+                  )}
+                  <b>{l.qty}</b>
+                  {!l.void && mode === 'sale' && (
+                    <button type="button" aria-label={`One more ${l.name}`} onClick={(e) => (e.stopPropagation(), setLines((ls) => ls.map((x, n) => (n === i ? { ...x, qty: Math.min(MAX_QTY, x.qty + 1) } : x))))}>
+                      +
+                    </button>
+                  )}
+                </span>
+                <span className="pos-line-unit">{eur(l.unit)}</span>
+                <span className="pos-line-amount">{l.void ? '' : eur(l.amount)}</span>
+              </div>
+            ))}
+          </div>
+          <footer className="pos-totals">
+            <span>
+              {totals.items} item(s)
+              {totals.savings > 0 && <small> · savings {eur(totals.savings)}</small>}
+            </span>
+            <b>
+              <small>Total</small> {eur(totals.total)}
+            </b>
+          </footer>
+        </section>
+
+        <aside className="pos-side" aria-label="Till functions">
+          {mode === 'sale' && (
+            <>
+              <div className="pos-fns">
+                {fn('Quantity', 'F2', setQty)}
+                {fn('Void line', 'F3', voidLine, { tone: 'warn' })}
+                {fn('Price', 'F4', priceOverride)}
+                {fn('Loyalty card', 'F6', () => takeCard(input))}
+                {fn(basket.lines.length ? 'Suspend' : `Resume${suspended.length ? ` (${suspended.length})` : ''}`, 'F7', suspendOrResume)}
+                {fn('Void sale', 'F8', voidWholeSale, { tone: 'warn' })}
+                {fn('Items', 'F9', () => setMode('items'), { keep: true })}
+                {fn(`Pay ${eur(totals.total)}`, 'F10', goPay, { tone: 'go', disabled: !totals.items })}
+              </div>
+              <Keypad onKey={keypad} />
+            </>
+          )}
+
+          {mode === 'items' && (
+            <div className="pos-items">
+              <div className="pos-tabs" role="tablist">
+                {DEPARTMENTS.map((d) => (
+                  <button key={d.id} type="button" role="tab" aria-selected={dept === d.id} style={{ '--dept': d.colour }} onClick={() => setDept(d.id)}>
+                    {d.name}
+                  </button>
+                ))}
+              </div>
+              <div className="pos-tiles">
+                {catalog(state)
+                  .filter((x) => x.department === dept)
+                  .map((x) => (
+                    <button key={x.sku} type="button" className="pos-tile" onClick={() => (addItem(x.sku), focusScan())}>
+                      <b>{x.name}</b>
+                      <span>{x.unit}</span>
+                      <span>
+                        {eur(x.price)} · {x.plu ? `PLU ${x.plu}` : x.sku}
+                      </span>
+                    </button>
+                  ))}
+              </div>
+              <button type="button" className="pos-btn" onClick={() => (setMode('sale'), focusScan())}>
+                Back to the sale <kbd>F9</kbd>
+              </button>
+            </div>
+          )}
+
+          {mode === 'pay' && (
+            <div className="pos-pay">
+              <p className="pos-due">
+                <small>To pay</small>
+                {eur(totals.total)}
+              </p>
+              <div className="pos-tender">
+                {[totals.total, ...[5, 10, 20, 50].filter((n) => n > totals.total).slice(0, 3)].map((n, i) => (
+                  <button key={i} type="button" className="pos-fn" disabled={busy} onClick={() => payCash(n)}>
+                    <span>{i === 0 ? 'Exact cash' : `Cash ${eur(n)}`}</span>
+                  </button>
+                ))}
+                <button type="button" className="pos-fn is-go" disabled={busy} onClick={() => pay('card')}>
+                  <span>Card</span>
+                  <kbd>F2</kbd>
+                </button>
+              </div>
+              {input !== '' && Number(input) >= totals.total && <p className="pos-change">Change {eur(Number(input) - totals.total)}</p>}
+              <Keypad onKey={keypad} />
+              <button type="button" className="pos-btn" disabled={busy} onClick={() => (setMode('sale'), focusScan())}>
+                Back to the sale <kbd>Esc</kbd>
+              </button>
+            </div>
+          )}
+
+          {mode === 'receipt' && receipt && (
+            <div className="pos-after">
+              <Receipt receipt={receipt} store={storeOf(receipt.store)} member={receipt.loyaltyId ? memberOf(state, receipt.loyaltyId) : null} cashierName={session.name.split(' ')[0]} />
+              {receipt.payment.change > 0 && <p className="pos-change is-big">Change {eur(receipt.payment.change)}</p>}
+              <button type="button" className="pos-btn pos-primary pos-big" onClick={() => (setMode('sale'), focusScan())} autoFocus>
+                Next customer <kbd>Enter</kbd>
+              </button>
+            </div>
+          )}
+
+          {mode === 'journal' && (
+            <div className="pos-journal">
+              <div className="pos-row">
+                <h2>Journal of {storeInfo?.name ?? store}</h2>
+                <button type="button" className="pos-btn" onClick={syncNow} disabled={!queue.length}>
+                  Send queue now
+                </button>
+              </div>
+              <p className="pos-lead">{queue.length ? `${queue.length} sale(s) wait: ${queue[0].lastError ?? 'not sent yet'}.` : 'Nothing waits: every sale reached the store server.'}</p>
+              <ol className="pos-journal-list">
+                {receiptsOf(state, store)
+                  .slice()
+                  .reverse()
+                  .slice(0, 40)
+                  .map((r) => (
+                    <li key={r.id}>
+                      <button type="button" onClick={() => (setReceipt(r), setMode('receipt'))}>
+                        <b>{r.id}</b>
+                        <span>{at(r.t).slice(11)}</span>
+                        <span>{eur(r.total)}</span>
+                        <span>{r.payment.method}</span>
+                        <span className={`pos-pill ${r.pending.includes('posdb') ? 'is-off' : r.pending.length ? 'is-warn' : 'is-on'}`}>{r.pending.includes('posdb') ? 'Queued' : r.pending.length ? `Waiting: ${r.pending.join(', ')}` : r.z ? `Z ${r.z}` : 'Booked'}</span>
+                      </button>
+                    </li>
+                  ))}
+              </ol>
+            </div>
+          )}
+
+          {mode === 'eod' && (
+            <div className="pos-eod">
+              {eod.z ? (
+                <>
+                  <TillReport report={eod.z} kind="Z" />
+                  <button type="button" className="pos-btn pos-primary pos-big" onClick={() => (setEod((e) => ({ ...e, z: null })), setMode('sale'), focusScan())}>
+                    Start the next day
+                  </button>
+                </>
+              ) : (
+                <>
+                  <TillReport report={xReport} kind="X" blind />
+                  <form
+                    className="pos-form"
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      closeTill()
+                    }}
+                  >
+                    <label htmlFor="pos-float">Opening float</label>
+                    <input id="pos-float" inputMode="decimal" value={eod.float} onChange={(e) => setEod((x) => ({ ...x, float: e.target.value }))} />
+                    <label htmlFor="pos-count">Cash counted in the drawer (count before you look at the report)</label>
+                    <input id="pos-count" inputMode="decimal" value={eod.counted} onChange={(e) => setEod((x) => ({ ...x, counted: e.target.value }))} autoFocus />
+                    <button type="submit" className="pos-btn pos-primary pos-big">
+                      Close the till (Z report)
+                    </button>
+                  </form>
+                </>
+              )}
+            </div>
+          )}
+        </aside>
+      </main>
+
+      <footer className={`pos-msg is-${message.kind}`} role={message.kind === 'error' ? 'alert' : 'status'}>
+        <span>{message.text}</span>
+        <small>
+          <kbd>Enter</kbd> add / pay · <kbd>↑</kbd>
+          <kbd>↓</kbd> line · <kbd>F2</kbd> qty · <kbd>F3</kbd> void · <kbd>F4</kbd> price · <kbd>F6</kbd> card · <kbd>F7</kbd> suspend · <kbd>F8</kbd> void sale · <kbd>F9</kbd> items · <kbd>F10</kbd> pay · <kbd>Esc</kbd> back · <kbd>Ctrl</kbd>+<kbd>.</kbd> live trace
+        </small>
+      </footer>
+
+      {dialog?.kind === 'override' && (
+        <SupervisorDialog what={`Change the price of ${dialog.line.name} from ${eur(dialog.line.unit)} to ${eur(dialog.price)}.`} check={checkSupervisor} onClose={() => (setDialog(null), focusScan())} onApprove={(sv) => applyOverride(sv, dialog)}>
+          <label htmlFor="pos-reason">Reason</label>
+          <select id="pos-reason" value={dialog.reason} onChange={(e) => setDialog((d) => ({ ...d, reason: e.target.value }))}>
+            {REASONS.map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+        </SupervisorDialog>
+      )}
+      {dialog?.kind === 'force' && (
+        <SupervisorDialog
+          what={`${queue.length} sale(s) are still on the till and not in the POS database. Close anyway? The Z report will show them as missing until the queue is sent.`}
+          check={checkSupervisor}
+          onClose={() => setDialog(null)}
+          onApprove={(sv) => {
+            audit({ who: sv.user, role: sv.role, event: 'supervisor-approval', result: `Approved: forced close of ${store} with ${queue.length} queued sale(s)` })
+            setDialog(null)
+            closeTill(true, sv.user)
+          }}
+        />
+      )}
+      {dialog?.kind === 'loyalty' && (
+        <Dialog title="Loyalty card" onClose={() => (setDialog(null), focusScan())}>
+          <form
+            className="pos-form"
+            onSubmit={(e) => {
+              e.preventDefault()
+              takeCard(new FormData(e.currentTarget).get('card'))
+            }}
+          >
+            <label htmlFor="pos-card">Scan the card or key the member number</label>
+            <input id="pos-card" name="card" autoComplete="off" spellCheck={false} placeholder="LM-C-7" />
+            <div className="pos-practice">
+              <span>Practice cards</span>
+              {['C-7', 'C-12', 'C-19', 'C-23'].map((id) => (
+                <button key={id} type="button" onClick={() => takeCard(id)}>
+                  LM-{id} <small>{memberOf(state, id)?.name}</small>
+                </button>
+              ))}
+            </div>
+            <button type="submit" className="pos-btn pos-primary">
+              Take the card <kbd>Enter</kbd>
+            </button>
+          </form>
+        </Dialog>
+      )}
+      {dialog?.kind === 'resume' && (
+        <Dialog title="Resume a suspended sale" onClose={() => (setDialog(null), focusScan())}>
+          <ol className="pos-journal-list">
+            {suspended.map((x) => (
+              <li key={x.id}>
+                <button type="button" onClick={() => resume(x.id)}>
+                  <b>{x.id}</b>
+                  <span>{at(x.t).slice(11)}</span>
+                  <span>{x.lines.length} line(s)</span>
+                  <span>{x.label || x.cashier}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </Dialog>
+      )}
+      {dialog?.kind === 'voidSale' && (
+        <Dialog title="Void the sale" onClose={() => (setDialog(null), focusScan())}>
+          <p className="pos-lead">
+            Void all {totals.items} item(s), {eur(totals.total)}? Nothing is charged and the void is counted on the Z report.
+          </p>
+          <div className="pos-row">
+            <button type="button" className="pos-btn" onClick={() => (setDialog(null), focusScan())}>
+              Keep the sale <kbd>Esc</kbd>
+            </button>
+            <button type="button" className="pos-btn pos-danger" onClick={confirmVoidSale}>
+              Void the sale
+            </button>
+          </div>
+        </Dialog>
+      )}
+      <LiveTrace app="pos" />
+    </div>
+  )
+}
+

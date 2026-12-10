@@ -240,6 +240,7 @@ const ADDRESS = {
   addresses: () => '/account/addresses',
   payment: () => '/account/payment',
   details: () => '/account/details',
+  signin: (p) => `/signin${p.next ? `?next=${encodeURIComponent(p.next)}` : ''}`,
   missing: () => '/not-found',
 }
 export const addressOf = (page) => `/shop${(ADDRESS[page.name] ?? ADDRESS.missing)(page)}`
@@ -251,6 +252,7 @@ export function pageAt(pathname, search = '') {
   if (first === 'department' && second) return { name: 'department', id: second }
   if (first === 'search') return { name: 'search', id: new URLSearchParams(search).get('q') ?? '' }
   if (first === 'product' && second) return { name: 'product', id: second }
+  if (first === 'signin' && !second) return { name: 'signin', next: new URLSearchParams(search).get('next') ?? '' }
   if (first === 'cart' && !second) return { name: 'cart' }
   if (first === 'checkout' && !second) return { name: 'checkout' }
   if (first === 'confirmation' && second) return { name: 'confirmation', id: second }

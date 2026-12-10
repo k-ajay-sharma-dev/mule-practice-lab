@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { CUSTOMER, FULFILMENT, fulfilmentOf, productOf } from '../../lab/brightmart-shop.js'
 import { A, dayWords, estimate, Icon, itemCount, livePromos, money, plural, ProductArt, short, shown, STORE, stockNote, wayIcon, waysFor, WINDOWS } from './shop-parts.jsx'
 import { Price, Rail, Stepper, useShopData } from './WebShopCatalog.jsx'
+import { emailOk } from './customer.js'
 
 // ---------- pieces ----------
 
@@ -237,8 +238,9 @@ export function AddressForm({ profile, onSave, saving, onCancel, submit = 'Save 
 
 const STEPS = [['way', 'Delivery or pickup'], ['time', 'Time slot'], ['pay', 'Payment'], ['review', 'Review and place order']]
 
-// refused: the failure of the last attempt to place the order; profile: the account answer (address), or null
-export function Checkout({ profile, profileFailure, onLoadProfile, onSaveAddress, onPlace, refused, pending }) {
+// refused: the failure of the last attempt to place the order; profile: the account answer (address), or null.
+// customer: who is signed in, or null for a guest checkout; guest: { email, setEmail, onSignIn } of a guest
+export function Checkout({ profile, profileFailure, onLoadProfile, onSaveAddress, onPlace, refused, pending, customer = null, guest = null }) {
   const { answers, stock, sor, cart, onQty, onSave, fulfilment, setFulfilment, substitutions, setSubstitutions, slot, setSlot, promo, go } = useShopData()
   const [open, setOpen] = useState('way')
   const [editing, setEditing] = useState(false)
@@ -251,7 +253,10 @@ export function Checkout({ profile, profileFailure, onLoadProfile, onSaveAddress
   const slotOk = !windows.length || windows.includes(slot)
   const blocked = sums.chilledForParcel.length > 0
   const ready = { way: addressOk && !blocked, time: slotOk, pay: true, review: true }
-  const allReady = Object.values(ready).every(Boolean)
+  const guestOk = !guest || emailOk(guest.email)
+  const allReady = Object.values(ready).every(Boolean) && guestOk
+  const [guestTried, setGuestTried] = useState(false)
+  const guestBad = guest && guestTried && !guestOk
   const waiting = pending != null
   const placing = pending === 'checkout'
 
@@ -279,6 +284,22 @@ export function Checkout({ profile, profileFailure, onLoadProfile, onSaveAddress
     <>
       <h1 className="ws-h1" tabIndex={-1}>Checkout</h1>
       <div className="ws-cols">
+        <div className="ws-stack">
+        {guest ? (
+          <section className="ws-panel ws-guest" aria-labelledby="ws-guest-h">
+            <div className="ws-guest-head">
+              <h2 className="ws-h3" id="ws-guest-h">Checking out as a guest</h2>
+              <p className="ws-muted">Have an account? <button type="button" className="ws-link" onClick={guest.onSignIn}>Sign in</button> for your saved address and Rewards points.</p>
+            </div>
+            <div className={`ws-field${guestBad ? ' is-bad' : ''}`}>
+              <label htmlFor="ws-guest-email">E-mail for your order confirmation</label>
+              <input id="ws-guest-email" type="email" autoComplete="email" inputMode="email" value={guest.email} onChange={(e) => guest.setEmail(e.target.value)} onBlur={() => setGuestTried(true)} aria-invalid={guestBad || undefined} aria-describedby={guestBad ? 'ws-guest-email-err' : 'ws-guest-email-note'} />
+              {guestBad ? <p className="ws-field-note is-bad" id="ws-guest-email-err"><Icon name="alert" />Enter an e-mail address like name@example.com</p> : <p className="ws-field-note" id="ws-guest-email-note">We only use it for this order: the confirmation and updates.</p>}
+            </div>
+          </section>
+        ) : (
+          <p className="ws-signed-as"><Icon name="user" />Signed in as <strong>{customer?.email ?? CUSTOMER.email}</strong></p>
+        )}
         <ol className="ws-steps">
           {STEPS.map(([key, label], i) => {
             const isOpen = open === key
@@ -395,7 +416,7 @@ export function Checkout({ profile, profileFailure, onLoadProfile, onSaveAddress
                         <span className="ws-card-chip" aria-hidden="true">TEST</span>
                         <span>
                           <strong>Test card ending 4242</strong>
-                          <span className="ws-muted">{CUSTOMER.name} · Saved to your account</span>
+                          <span className="ws-muted">{customer ? `${customer.name} · Saved to your account` : 'For this order only · not saved'}</span>
                         </span>
                       </label>
                     </fieldset>
@@ -436,6 +457,7 @@ export function Checkout({ profile, profileFailure, onLoadProfile, onSaveAddress
             )
           })}
         </ol>
+        </div>
 
         <aside className="ws-summary" aria-label="Order summary">
           <div className="ws-panel is-sticky">
@@ -461,7 +483,7 @@ export function Checkout({ profile, profileFailure, onLoadProfile, onSaveAddress
             <button type="button" className="ws-btn is-primary is-lg is-block" onClick={() => onPlace(sums)} disabled={waiting || !allReady} aria-describedby="ws-place-why">
               {placing ? <><span className="ws-spinner" aria-hidden="true" />Placing your order…</> : <><Icon name="lock" />Place order · {money(sums.total)}</>}
             </button>
-            <p className="ws-fine" id="ws-place-why">{allReady ? `By placing your order you agree to the Brightmart terms of sale. ${how.name}: ${summaryOf.time}.` : 'Complete each step to place your order.'}</p>
+            <p className="ws-fine" id="ws-place-why">{allReady ? `By placing your order you agree to the Brightmart terms of sale. ${how.name}: ${summaryOf.time}.` : !guestOk ? 'Enter your e-mail address and complete each step to place your order.' : 'Complete each step to place your order.'}</p>
           </div>
         </aside>
       </div>
@@ -472,7 +494,8 @@ export function Checkout({ profile, profileFailure, onLoadProfile, onSaveAddress
 // ---------- after the order ----------
 
 // done: the answer of the checkout (or the order itself after a reload); order: the order as the engine keeps it
-export function Confirmation({ done, order, slot }) {
+// email: where the confirmation went (the signed-in customer, or the e-mail of a guest)
+export function Confirmation({ done, order, slot, email }) {
   const { go } = useShopData()
   const way = fulfilmentOf(done.fulfilment ?? order?.fulfilment)
   const collect = way.id === 'pickup' || way.id === 'curbside'
@@ -483,7 +506,7 @@ export function Confirmation({ done, order, slot }) {
         <span className="ws-confirm-mark"><Icon name="check" /></span>
         <div>
           <h1 className="ws-h1" tabIndex={-1}>Thanks, your order is placed</h1>
-          <p>Order <strong>{done.orderId}</strong> · A confirmation is on its way to {CUSTOMER.email}</p>
+          <p>Order <strong>{done.orderId}</strong> · A confirmation is on its way to {email || CUSTOMER.email}</p>
         </div>
       </div>
       <div className="ws-cols">

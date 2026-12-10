@@ -57,6 +57,7 @@ export function appsFor(session) {
   if (canUsePortal(session, 'ops')) list.push({ id: 'ops', name: 'Operations', text: 'Back office of Brightmart', href: '#/ops', newTab: false })
   if (canUsePortal(session, 'partners')) list.push({ id: 'partners', name: 'Partner portal', text: 'Wholesale customers and suppliers', href: '#/partners', newTab: false })
   if (canUseHandheld(session)) list.push({ id: 'handheld', name: 'Handheld', text: 'Scanner app of the warehouse', href: '#/handheld', newTab: true })
+  if (canOpen(session, 'store')) list.push({ id: 'pos', name: 'Store till', text: 'Point of sale of the store', href: '#/pos', newTab: true })
   list.push({ id: 'shop', name: 'Web shop', text: 'What customers see', href: '#/shop', newTab: true })
   return list
 }

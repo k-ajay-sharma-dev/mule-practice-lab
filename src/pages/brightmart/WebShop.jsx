@@ -2,13 +2,17 @@
 // inside the Platform Lab it keeps its pages to itself, so the lab keeps its URL. It owns only what the customer is
 // looking at: every call to the shop's API goes through onAction, which returns { ok, status, data, step }.
 // orders: the customer's orders, stock: { sku: available }, sor: the back-office data (live names, prices, promotions).
+// auth: { state, fail } of the shop's state hook (useShop), for the customer sign-in. The account pages need a signed-in
+// customer (customer.js); the cart and a guest checkout do not.
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
-import { CUSTOMER, DEPARTMENTS, departmentOf, fulfilmentOf, FULFILMENT, productOf } from '../../lab/brightmart-shop.js'
+import { DEPARTMENTS, departmentOf, fulfilmentOf, FULFILMENT, productOf } from '../../lab/brightmart-shop.js'
 import { A, addressOf, change, cleanLines, complaint, departmentProducts, estimate, good, Icon, itemCount, keep, kept, Logo, matches, money, NavContext, pageAt, ProductArt, short, shown, STORE, useCall, wayIcon } from './shop-parts.jsx'
 import { Detail, DetailSkeleton, Home, Listing, ShopContext } from './WebShopCatalog.jsx'
 import { Added, CartPage, Checkout, Confirmation } from './WebShopCheckout.jsx'
 import { AccountFrame, Addresses, Details, Failure, OrderDetail, Orders, Overview, Payment, Returns } from './WebShopAccount.jsx'
+import { SignIn } from './WebShopSignIn.jsx'
+import { safeNext, signOut, useCustomer } from './customer.js'
 import './webshop.css'
 
 const HOST = 'www.brightmart.example'
@@ -163,6 +167,37 @@ function WayPicker({ fulfilment, setFulfilment, profile, onClose }) {
   )
 }
 
+// the account menu of the header: who is signed in, the account pages and Sign out; or Sign in
+function AccountMenu({ customer, onSignIn, onSignOut, onClose }) {
+  const first = useRef(null)
+  useEffect(() => first.current?.focus(), [])
+  return (
+    <div className="ws-pop ws-account-pop" role="dialog" aria-label="Your account" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+      {customer ? (
+        <>
+          <p className="ws-account-pop-who"><span className="ws-avatar" aria-hidden="true">{customer.name.split(' ').map((w) => w[0]).join('').slice(0, 2)}</span><span><strong>{customer.name}</strong><small>{customer.email}</small></span></p>
+          <ul className="ws-account-pop-list">
+            <li><A to={{ name: 'account' }} ref={first}><Icon name="home" />Your account</A></li>
+            <li><A to={{ name: 'orders' }}><Icon name="receipt" />Orders and tracking</A></li>
+            <li><A to={{ name: 'returns' }}><Icon name="return" />Returns</A></li>
+            <li><A to={{ name: 'details' }}><Icon name="user" />Account details</A></li>
+          </ul>
+          <button type="button" className="ws-btn is-secondary is-block" onClick={onSignOut}>Sign out</button>
+        </>
+      ) : (
+        <>
+          <button ref={first} type="button" className="ws-btn is-primary is-block" onClick={onSignIn}>Sign in</button>
+          <p className="ws-muted ws-account-pop-note">New customer? You can check out as a guest, no account needed.</p>
+          <ul className="ws-account-pop-list">
+            <li><A to={{ name: 'orders' }}><Icon name="receipt" />Orders and tracking</A></li>
+            <li><A to={{ name: 'returns' }}><Icon name="return" />Returns</A></li>
+          </ul>
+        </>
+      )}
+    </div>
+  )
+}
+
 const TITLES = {
   home: () => 'Brightmart | Groceries online: delivery, pickup and curbside',
   department: (p) => departmentOf(p.id)?.name,
@@ -179,11 +214,12 @@ const TITLES = {
   addresses: () => 'Addresses',
   payment: () => 'Payment methods',
   details: () => 'Account details',
+  signin: () => 'Sign in',
   missing: () => 'Page not found',
 }
 const titleOf = (page, sor) => (page.name === 'home' ? TITLES.home() : `${page.name === 'product' ? short(shown(page.id, {}, {}, sor)?.name) : TITLES[page.name]?.(page) ?? 'Page not found'} | Brightmart`)
 
-export default function WebShop({ onAction, busy = false, orders = [], stock = {}, sor }) {
+export default function WebShop({ onAction, busy = false, orders = [], stock = {}, sor, auth }) {
   // at /shop the pages are addresses of the site; inside the Platform Lab they are kept here and the lab keeps its URL
   const location = useLocation()
   const navigate = useNavigate()
@@ -192,7 +228,10 @@ export default function WebShop({ onAction, busy = false, orders = [], stock = {
   const [local, setLocal] = useState({ name: 'home', n: 0 })
   const at = routed ? pageAt(location.pathname, location.search) : local
   const unknown = (at.name === 'product' && !productOf(at.id)) || (at.name === 'department' && !departmentOf(at.id))
-  const page = unknown ? { name: 'missing' } : at
+  const customer = useCustomer()
+  // an account page asks a signed-out customer to sign in first, and comes back after
+  const gated = ACCOUNT.includes(at.name) && !customer
+  const page = unknown ? { name: 'missing' } : gated ? { name: 'signin', next: addressOf(at), reason: 'account' } : at
   const visit = routed ? location.key : local.n
 
   const [saved0] = useState(() => kept(CART_KEY, { cart: [], saved: [], fulfilment: 'delivery', substitutions: true, promo: '', slot: '' }))
@@ -212,6 +251,8 @@ export default function WebShop({ onAction, busy = false, orders = [], stock = {
   const [refused, setRefused] = useState(null) // the last order that could not be placed
   const [placed, setPlaced] = useState(null) // the answer of the last checkout
   const [savedNote, setSavedNote] = useState(false)
+  const [guest, setGuest] = useState({ email: '', street: '', city: '', phone: '' }) // a guest checkout: kept for this visit only
+  const [accountMenu, setAccountMenu] = useState(false)
   const [menu, setMenu] = useState(false)
   const [picker, setPicker] = useState(false)
   const [drawer, setDrawer] = useState(false) // the navigation of a narrow screen
@@ -243,6 +284,13 @@ export default function WebShop({ onAction, busy = false, orders = [], stock = {
     return () => clearTimeout(timer)
   }, [pageTitle])
 
+  // the address of a guest sends the customer back here, with the sign-in page in place of the account page
+  const gatedTo = gated && routed ? addressOf(page) : null
+  useEffect(() => {
+    if (gatedTo) navigate(gatedTo, { replace: true })
+  }, [gatedTo, navigate])
+  const me = customer ? profile : null // what the account API answered, for the customer signed in now
+
   const waiting = busy || pending != null
   const count = itemCount(cart)
   const sums = estimate(cart, fulfilment, promo, sor)
@@ -267,6 +315,7 @@ export default function WebShop({ onAction, busy = false, orders = [], stock = {
     setMenu(false)
     setPicker(false)
     setDrawer(false)
+    setAccountMenu(false)
     setAdded(null)
     if (routed) navigate(addressOf(next))
     else setLocal((p) => ({ ...next, n: p.n + 1 }))
@@ -284,7 +333,8 @@ export default function WebShop({ onAction, busy = false, orders = [], stock = {
       if (page.name !== 'checkout') setRefused(null)
       if (page.name === 'product') loadProduct(page.id)
       if (page.name === 'tracking' && orders.some((o) => o.orderId === page.id)) track(page.id)
-      if (['account', 'details', 'addresses'].includes(page.name) || (page.name === 'checkout' && !profile && cart.length)) loadProfile()
+      setAccountMenu(false)
+      if (customer && (['account', 'details', 'addresses'].includes(page.name) || (page.name === 'checkout' && !me && cart.length))) loadProfile()
     }, 0)
     if (routed && how !== 'POP' && typeof window !== 'undefined') window.scrollTo(0, 0)
     return () => clearTimeout(timer)
@@ -322,7 +372,7 @@ export default function WebShop({ onAction, busy = false, orders = [], stock = {
       const next = { ...slots, ...(slot && { [r.data.orderId]: slot }) }
       setSlots(next)
       keep(SLOTS_KEY, next)
-      setPlaced(r.data)
+      setPlaced({ ...r.data, email: customer?.email ?? guest.email.trim() })
       setCart([])
       setPromo('')
       setSlot('')
@@ -348,6 +398,35 @@ export default function WebShop({ onAction, busy = false, orders = [], stock = {
     })
   }
 
+  // back to where the customer was going: an address of the shop, the account by default
+  const afterSignIn = () => {
+    const next = safeNext(page.next)
+    moved.current = true
+    setProfile(null)
+    setProfileFailure(null)
+    if (routed) navigate(next, { replace: true })
+    else {
+      const [path, search = ''] = next.split('?')
+      setLocal((x) => ({ ...pageAt(path, search ? `?${search}` : ''), n: x.n + 1 }))
+    }
+  }
+  const signInHere = () => go({ name: 'signin', next: page.name === 'signin' || page.name === 'missing' || page.name === 'confirmation' ? '' : addressOf(page) })
+  const leave = () => {
+    signOut()
+    setProfile(null)
+    setProfileFailure(null)
+    setTracking({})
+    setResult(null)
+    setAccountMenu(false)
+    // the account pages are private: signing out on one of them goes to the home page
+    if (ACCOUNT.includes(page.name)) go({ name: 'home' })
+  }
+  const saveGuestAddress = (details, then) => {
+    setGuest((g) => ({ ...g, street: details.street, city: details.city, phone: details.phone }))
+    then?.()
+  }
+  const checkoutProfile = customer ? me : guest.street ? { name: 'Guest', ...guest } : null
+
   const order = orders.find((o) => o.orderId === page.id)
   const path = addressOf(page).replace('/shop', '') || '/'
   // after a reload the confirmation is made from the order itself
@@ -369,9 +448,9 @@ export default function WebShop({ onAction, busy = false, orders = [], stock = {
     payment: () => [['Your account', { name: 'account' }], ['Payment methods']],
     details: () => [['Your account', { name: 'account' }], ['Account details']],
   }[page.name]?.()
-  const firstName = (profile?.name ?? CUSTOMER.name).split(' ')[0]
-  const wayText = fulfilment === 'pickup' || fulfilment === 'curbside' ? STORE.short : profile?.city || 'your address'
-  const account = { profile, failure: profileFailure, pending, saved: savedNote, onLoad: loadProfile, onSave: saveProfile }
+  const firstName = customer ? (me?.name ?? customer.name).split(' ')[0] : null
+  const wayText = fulfilment === 'pickup' || fulfilment === 'curbside' ? STORE.short : checkoutProfile?.city || 'your address'
+  const account = { profile: me, failure: profileFailure, pending, saved: savedNote, onLoad: loadProfile, onSave: saveProfile }
 
   return (
     <NavContext.Provider value={go}>
@@ -406,12 +485,16 @@ export default function WebShop({ onAction, busy = false, orders = [], stock = {
                   <Icon name={wayIcon(fulfilment)} />
                   <span><small>{fulfilmentOf(fulfilment).name}</small><b>{wayText}</b></span>
                 </button>
-                {picker && <WayPicker fulfilment={fulfilment} setFulfilment={setFulfilment} profile={profile} onClose={() => setPicker(false)} />}
+                {picker && <WayPicker fulfilment={fulfilment} setFulfilment={setFulfilment} profile={checkoutProfile} onClose={() => setPicker(false)} />}
               </div>
-              <A className="ws-head-btn ws-account-btn" to={{ name: 'account' }} aria-current={ACCOUNT.includes(page.name) ? 'page' : undefined}>
-                <Icon name="user" />
-                <span><small>Hi, {firstName}</small><b>Account</b></span>
-              </A>
+              <div className="ws-way-wrap ws-account-wrap" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setAccountMenu(false)}>
+                <button type="button" className="ws-head-btn ws-account-btn" aria-expanded={accountMenu} aria-haspopup="dialog" onClick={() => { setAccountMenu(!accountMenu); setPicker(false); setMenu(false) }} aria-current={ACCOUNT.includes(page.name) || page.name === 'signin' ? 'page' : undefined}>
+                  <Icon name="user" />
+                  <span>{customer ? <><small>Hi, {firstName}</small><b>Account</b></> : <><small>Sign in</small><b>Account</b></>}</span>
+                  <Icon name="down" />
+                </button>
+                {accountMenu && <AccountMenu customer={customer} onSignIn={signInHere} onSignOut={leave} onClose={() => setAccountMenu(false)} />}
+              </div>
               <A className="ws-head-btn ws-cart-btn" to={{ name: 'cart' }} aria-label={`Cart, ${count} ${count === 1 ? 'item' : 'items'}, ${money(sums.subtotal)}`} aria-current={page.name === 'cart' ? 'page' : undefined}>
                 <span className="ws-cart-icon"><Icon name="cart" />{count > 0 && <span className="ws-cart-count">{count > 99 ? '99+' : count}</span>}</span>
                 <span className="ws-only-wide"><small>Cart</small><b>{money(sums.subtotal)}</b></span>
@@ -423,7 +506,8 @@ export default function WebShop({ onAction, busy = false, orders = [], stock = {
                 {DEPARTMENTS.map((d) => (
                   <li key={d.id}><A to={{ name: 'department', id: d.id }} aria-current={page.name === 'department' && page.id === d.id ? 'page' : undefined}>{d.name}</A></li>
                 ))}
-                <li className="ws-only-narrow"><A to={{ name: 'account' }}>Your account</A></li>
+                <li className="ws-only-narrow">{customer ? <A to={{ name: 'account' }}>Your account</A> : <A to={{ name: 'signin' }}>Sign in</A>}</li>
+                {customer && <li className="ws-only-narrow"><button type="button" className="ws-nav-btn" onClick={leave}>Sign out</button></li>}
                 <li className="ws-only-narrow"><A to={{ name: 'orders' }}>Track an order</A></li>
               </ul>
             </nav>
@@ -464,12 +548,36 @@ export default function WebShop({ onAction, busy = false, orders = [], stock = {
               </>
             )}
             {page.name === 'cart' && <CartPage />}
-            {page.name === 'checkout' && <Checkout profile={profile} profileFailure={profileFailure} onLoadProfile={loadProfile} onSaveAddress={saveProfile} onPlace={place} refused={refused} pending={pending} />}
-            {page.name === 'confirmation' && (done ? <Confirmation done={done} order={order} slot={slots[page.id]} /> : <NotFound title="We couldn’t find that order" to={{ name: 'orders' }} label="See your orders" />)}
+            {page.name === 'checkout' && (
+              <Checkout
+                profile={checkoutProfile}
+                profileFailure={customer ? profileFailure : null}
+                onLoadProfile={loadProfile}
+                onSaveAddress={customer ? saveProfile : saveGuestAddress}
+                onPlace={place}
+                refused={refused}
+                pending={pending}
+                customer={customer}
+                guest={customer ? null : { email: guest.email, setEmail: (email) => setGuest((g) => ({ ...g, email })), onSignIn: () => go({ name: 'signin', next: addressOf({ name: 'checkout' }) }) }}
+              />
+            )}
+            {page.name === 'confirmation' && (done ? <Confirmation done={done} order={order} slot={slots[page.id]} email={placed?.orderId === page.id && placed.email ? placed.email : customer?.email} /> : <NotFound title="We couldn’t find that order" to={{ name: 'orders' }} label="See your orders" />)}
+            {page.name === 'signin' && customer && (
+              <div className="ws-empty is-page">
+                <Icon name="user" />
+                <h1 className="ws-h2" tabIndex={-1}>You’re signed in</h1>
+                <p>Signed in as {customer.email}.</p>
+                <div className="ws-row">
+                  <button type="button" className="ws-btn is-primary" onClick={afterSignIn}>Continue</button>
+                  <button type="button" className="ws-btn is-secondary" onClick={leave}>Sign out</button>
+                </div>
+              </div>
+            )}
+            {page.name === 'signin' && !customer && <SignIn key={page.next ?? ''} auth={auth} reason={page.reason} checkout={safeNext(page.next) === addressOf({ name: 'checkout' })} onSignedIn={afterSignIn} />}
 
             {ACCOUNT.includes(page.name) && (
-              <AccountFrame page={page.name} profile={profile}>
-                {page.name === 'account' && <Overview orders={orders} profile={profile} />}
+              <AccountFrame page={page.name} profile={me} customer={customer} onSignOut={leave}>
+                {page.name === 'account' && <Overview orders={orders} profile={me} customer={customer} />}
                 {page.name === 'orders' && <Orders orders={orders} />}
                 {(page.name === 'order' || page.name === 'tracking') &&
                   (order ? (

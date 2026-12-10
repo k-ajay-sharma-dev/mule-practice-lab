@@ -1,5 +1,7 @@
 // The data of the Order tracer: every system one order reached, read from the practice state. Pure, so the checks can
 // run it in Node. traceOrder(state, orderId) -> { order, systems: [row], subscribers: [row], timeline: [row], logs: [line], source }
+//   orderId: an order of the shop or the phone (O-...), or a wholesale order of the partner portal (WO-..., tradeOrders);
+//   a wholesale order has wholesale: true, channel 'partner' and statusText (its status in words)
 //   systems row:  { id, system, what, status: 'ok' | 'wait' | 'bad' | 'none', place?, href?, link? }
 //   subscribers:  the same rows, one per system that subscribes to the business events of the order (brightmart-events.js)
 //   timeline row: { t, depth, who, what, status, place?, href?, link? }
@@ -8,6 +10,7 @@
 import { eventsFor } from '../../lab/brightmart-break.js'
 import { binOf, orderOf, parcels, payments, statusLabel, when, wmsOrders } from '../../lab/brightmart-sor.js'
 import { SYSTEMS as LANDSCAPE } from '../../lab/landscape-model.js'
+import { serverOf, tablesOf, upgradeDatabases } from '../../lab/platform-db.js'
 import { endOf } from '../../lab/platform-kafka.js'
 import { rowsOf } from '../../lab/platform-snowflake.js'
 
@@ -156,7 +159,82 @@ function systemRows(state, order, steps) {
   return rows
 }
 
+// ---------- wholesale orders (the partner portal, state.wholesale.orders, WO-5001 and up) ----------
+
+const TRADE_WORDS = (s) => String(s ?? '').charAt(0) + String(s ?? '').slice(1).toLowerCase()
+
+// the trade orders of the partner portal, newest first, in the shape the tracer shows an order
+export function tradeOrders(state) {
+  return (state.wholesale?.orders ?? [])
+    .filter((r) => r.orderId)
+    .map((r) => ({
+      ...r,
+      wholesale: true,
+      channel: 'partner',
+      fulfilment: 'trade delivery',
+      placedAt: r.t,
+      statusText: TRADE_WORDS(r.status),
+      total: Number(r.total) || 0,
+      items: [{ sku: r.sku, name: r.name ?? r.sku, qty: Number(r.qty) || 0, price: r.unitPrice ?? null }],
+    }))
+    .reverse()
+}
+export const tradeOrderOf = (state, orderId) => tradeOrders(state).find((o) => o.orderId === orderId) ?? null
+
+// the line of the order in dbo.orders of brightmart-sql, or null
+function dbOrderRow(state, orderId) {
+  try {
+    const s = upgradeDatabases(structuredClone({ databases: state.databases }))
+    return tablesOf(serverOf(s, 'brightmart-sql'))?.['dbo.orders']?.rows?.find((r) => r.order_id === orderId) ?? null
+  } catch {
+    return null
+  }
+}
+
+// what each system knows of a trade order: the portal, the partner API, SAP, the order database, Kafka, SQS, Snowflake
+function tradeSystemRows(state, order) {
+  const id = order.orderId
+  const reached = (to) => (order.hops ?? []).find((h) => h.to === to) ?? null
+  const hopRow = (rowId, system, to, done, place, link) => {
+    const h = reached(to)
+    return { id: rowId, system, what: h ? (h.ok ? done : `Failed: ${h.what}`) : 'Not reached', status: h ? (h.ok ? 'ok' : 'bad') : 'none', ...(place && { place, link }) }
+  }
+  const rows = []
+  rows.push({ id: 'channel', system: 'Partner portal', what: `Placed ${when(order.placedAt)} by ${order.byName ?? order.partner} for ${order.partner} (${order.customerId})`, status: 'ok', href: `#/signin?next=/partners/wholesale/${encodeURIComponent(id)}`, link: 'Partner portal, Wholesale' })
+  rows.push(hopRow('exp', 'partner-b2b-exp-api', 'partner-b2b-exp-api', 'POST /orders answered 201', logsOf('partner-b2b-exp-api'), 'Logs of partner-b2b-exp-api'))
+  rows.push({ id: 'oms', system: 'Order management', what: `${order.statusText}, wholesale on invoice`, status: order.status === 'REJECTED' || order.status === 'NEEDS ATTENTION' ? 'bad' : order.status === 'CANCELLED' ? 'none' : 'ok', href: OPS(`orders/${id}`), link: 'Operations, Orders' })
+  const sales = Object.values(state.sap?.orders ?? {}).find((o) => o.po === id)
+  rows.push({ id: 'sap', system: 'SAP S/4HANA', what: sales ? `Sales order ${sales.vbeln} for sold-to ${sales.kunnr}, PO ${id}${sales.goodsIssued ? ', goods issued' : ', open'}` : 'No sales order', status: sales ? 'ok' : reached('SAP') ? 'bad' : 'none', place: { product: 'SAP' }, link: 'Open SAP' })
+  const db = dbOrderRow(state, id)
+  const dbHop = reached('SQL Server')
+  rows.push({ id: 'sql', system: 'SQL Server dbo.orders', what: db ? `${db.status}, ${db.total}` : dbHop ? (dbHop.ok ? 'Stored' : `Failed: ${dbHop.what}`) : 'Not stored', status: db || dbHop?.ok ? 'ok' : dbHop ? 'bad' : 'none', place: { product: 'Databases' }, link: 'Open Databases' })
+  rows.push(kafkaRow(state, id) ?? hopRow('kafka', 'Kafka orders.v1', 'Kafka', `Key ${id}`, { product: 'Kafka' }, 'Open Kafka'))
+  rows.push(hopRow('sqs', 'AWS SQS brightmart-orders', 'AWS SQS', 'Queued for the pick planner', { product: 'AWS' }, 'Open AWS'))
+  const mail = reached('Mail server')
+  if (mail) rows.push({ id: 'mail', system: 'Mail server', what: mail.ok ? 'Confirmation mail to the buyer' : mail.what, status: mail.ok ? 'ok' : 'bad', place: { product: 'Mail server' }, link: 'Open Mail server' })
+  const sf = snowflakeRow(state, id)
+  if (sf) rows.push(sf)
+  return rows
+}
+
+function traceTrade(state, order) {
+  const timeline = []
+  const events = eventsFor(state, { orderId: order.orderId })
+  if (events) timeline.push(...events.flatMap(eventRows))
+  timeline.push({ t: order.placedAt, depth: 0, who: 'Partner portal', what: `${order.byName ?? order.partner} placed ${order.orderId}: ${order.qty} x ${order.sku} at ${Number.isFinite(order.unitPrice) ? order.unitPrice.toFixed(2) : '?'} (${order.cases ?? '?'} x case of ${order.caseQty ?? '?'})`, status: 'ok', head: true, href: OPS(`orders/${order.orderId}`), link: 'Operations, Orders' })
+  for (const h of order.hops ?? []) {
+    const app = /-api$/.test(h.from ?? '') ? h.from : /-api$/.test(h.to ?? '') ? h.to : null
+    timeline.push({ t: Number.isFinite(h.t) ? h.t : order.placedAt, depth: 1, who: `${h.from} to ${h.to}`, what: h.what, status: h.ok ? 'ok' : 'bad', ...(app && { place: logsOf(app), link: `Logs of ${app}` }) })
+  }
+  for (const n of order.notes ?? []) timeline.push({ t: n.t ?? null, depth: 0, who: n.by ?? 'Note', what: n.text, status: /^Cancellation requested/.test(n.text ?? '') ? 'wait' : 'ok' })
+  timeline.sort((a, b) => (a.t ?? 0) - (b.t ?? 0))
+  const cids = new Set((events ?? []).map((e) => e.cid).filter(Boolean))
+  return { order, systems: tradeSystemRows(state, order), subscribers: events ? subscriberRows(events) : [], timeline, logs: logLines(state, order.orderId, cids), source: events ? 'events' : 'trace' }
+}
+
 export function traceOrder(state, orderId) {
+  const trade = orderOf(state, orderId) ? null : tradeOrderOf(state, orderId)
+  if (trade) return traceTrade(state, trade)
   const order = orderOf(state, orderId)
   if (!order) return null
   const steps = stepsOf(state, orderId)

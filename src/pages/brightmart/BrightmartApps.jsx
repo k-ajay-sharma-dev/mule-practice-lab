@@ -11,12 +11,14 @@ import OrderJourney from './OrderJourney.jsx'
 import BreakIt from './BreakIt.jsx'
 import OrderTracer from './OrderTracer.jsx'
 import Scenarios from './Scenarios.jsx'
+import Architecture from './Architecture.jsx'
 import TrafficControl from './TrafficControl.jsx'
 import './apps.css'
 
 const SECTIONS = [
   ['web', 'Web shop'],
   ['mobile', 'Mobile app'],
+  ['map', 'How it is wired'],
   ['guided', 'Guided scenarios'],
   ['trace', 'Trace an order'],
   ['journey', 'After the order'],
@@ -32,7 +34,7 @@ const OPEN = [
 ]
 
 export default function BrightmartApps() {
-  const { state, setState, act, orders, stock, steps } = useShop()
+  const { state, setState, act, orders, stock, steps, failSignIn } = useShop()
   const [params, setParams] = useSearchParams()
   const section = SECTIONS.some(([key]) => key === params.get('apps')) ? params.get('apps') : 'web'
   const go = (place) => {
@@ -68,14 +70,15 @@ export default function BrightmartApps() {
       <div className="bm-split" hidden={!customer}>
         <div>
           <div hidden={section !== 'web'}>
-            <WebShop onAction={act} orders={orders} stock={stock} sor={state.systemsOfRecord} />
+            <WebShop auth={{ state, fail: failSignIn }} onAction={act} orders={orders} stock={stock} sor={state.systemsOfRecord} />
           </div>
           <div hidden={section !== 'mobile'}>
-            <MobileApp onAction={(op) => act({ ...op, channel: 'mobile' })} orders={orders} stock={stock} sor={state.systemsOfRecord} />
+            <MobileApp auth={{ state, fail: failSignIn }} onAction={(op) => act({ ...op, channel: 'mobile' })} orders={orders} stock={stock} sor={state.systemsOfRecord} />
           </div>
         </div>
         <BehindScreen steps={steps} go={go} />
       </div>
+      {section === 'map' && <Architecture state={state} update={setState} go={go} />}
       {section === 'guided' && <TrafficControl lines={5} />}
       {section === 'guided' && <Scenarios state={state} update={setState} go={go} />}
       {section === 'trace' && <OrderTracer state={state} update={setState} go={go} />}

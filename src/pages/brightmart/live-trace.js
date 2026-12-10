@@ -6,6 +6,7 @@
 //   state.apps[].logs the log lines of the Sandbox apps, 'event:<cid> ...'
 //   order.journey     the stages of "After the order" (brightmart-after.js)
 //   state.bmTraffic   the background activity (brightmart-traffic.js)
+//   state.wholesale   the trade orders of the partner portal (WO-...), titled as wholesale orders of their customer
 //
 // actions(state, { since, app, mine, limit }) -> [action], newest first
 //   action = { id, t, when, kind: 'call' | 'event' | 'stage' | 'traffic', title, detail, status: 'done' | 'wait' | 'failed',
@@ -140,11 +141,21 @@ function eventHops(e) {
 
 // ---------- titles ----------
 
+// an event of a wholesale order: the partner channel, or an order number of the trade sequence (WO-5001 and up)
+const TRADE_ORDER = /^WO-\d+$/
+const isTradeEvent = (e) => e?.payload?.channel === 'partner' || TRADE_ORDER.test(String(e?.payload?.orderId ?? ''))
+const tradeOrderOf = (state, orderId) => (orderId ? ((state.wholesale?.orders ?? []).find((o) => o.orderId === orderId) ?? null) : null)
+
 function titleOf(e) {
   const p = e.payload ?? {}
   const t = e.type
   if (t.startsWith('order.')) {
     const verb = { placed: 'placed', held: 'held', released: 'released', picked: 'picked (pick confirmed)', packed: 'packed', shipped: 'shipped', ready: 'ready for pickup', delivered: 'delivered', collected: 'collected', cancelled: 'cancelled', returned: 'returned' }[t.split('.')[1]] ?? t.split('.')[1]
+    // a trade order of the partner portal (WO-...) says so and names the business customer
+    if (isTradeEvent(e)) return `Wholesale order ${p.orderId ?? e.key}${p.partner ? ` of ${p.partner}` : ''} ${verb}${t === 'order.placed' && Number.isFinite(p.total) ? `, EUR ${Number(p.total).toFixed(2)} on invoice` : ''}`
+    // a sale at a store till (receipt P<store>-<n>) is a store sale, not a web order
+    const id = String(p.orderId ?? e.key ?? '')
+    if (/^P\d+-\d+$/.test(id)) return `Store sale ${id}${Number.isFinite(p.total) ? `, EUR ${Number(p.total).toFixed(2)}` : ''} at the till`
     return `Order ${p.orderId ?? e.key} ${verb}`
   }
   if (t.startsWith('payment.')) return `Payment of ${p.orderId ?? e.key} ${t.split('.')[1]}${Number.isFinite(p.amount) ? `, EUR ${Number(p.amount).toFixed(2)}` : ''}`
@@ -169,6 +180,7 @@ function refsOf(e) {
 function opsLinks(refs, type = '') {
   const out = []
   if (refs.orderId) out.push({ label: `Order ${refs.orderId} in Operations`, href: opsHref(`orders/${refs.orderId}`) })
+  if (refs.orderId && TRADE_ORDER.test(refs.orderId)) out.push({ label: `Order ${refs.orderId} in the partner portal`, href: `#/partners/wholesale/${encodeURIComponent(refs.orderId)}` })
   if (type.startsWith('payment.')) out.push({ label: 'Payments in Operations', href: opsHref('payments') })
   if (type === 'price.changed' && refs.sku) out.push({ label: `Price of ${refs.sku} in Operations`, href: opsHref(`pricing/${refs.sku}`) })
   if (type === 'promotion.changed') out.push({ label: 'Promotions in Operations', href: opsHref('pricing/promotions') })
@@ -184,6 +196,8 @@ function opsLinks(refs, type = '') {
 // an event made by the background activity: an order of another customer, or one the activity log names at that time
 function isTraffic(state, e, log) {
   const p = e.payload ?? {}
+  // a wholesale order kept by the partner portal was placed there by the learner, not by the background activity
+  if (isTradeEvent(e) && tradeOrderOf(state, p.orderId)) return false
   const order = p.orderId ? state.shop?.orders?.find((o) => o.orderId === p.orderId) : null
   const customer = order?.customerId ?? p.customerId
   if (customer && customer !== LEARNER && (e.type.startsWith('order.') || e.type.startsWith('payment.') || e.type === 'loyalty.points-adjusted')) return true
