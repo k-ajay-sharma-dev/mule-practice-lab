@@ -5,7 +5,8 @@ import { CANCELLABLE, CUSTOMER, fulfilmentOf, productOf } from '../../lab/bright
 import { A, day, Icon, isClosed, itemCount, LINE_STATES, linesOf, money, offerOf, placedOn, plural, ProductArt, short, statusLabel, statusTone, stepsOf, STORE, wayIcon } from './shop-parts.jsx'
 import { AddressForm } from './WebShopCheckout.jsx'
 
-export const Badge = ({ order, status = order?.status }) => <span className={`ws-badge is-${statusTone(status)}`}>{statusLabel(order, status)}</span>
+// a return whose refund waits for the payment provider shows as a warning, in words too ("Returned, refund pending")
+export const Badge = ({ order, status = order?.status }) => <span className={`ws-badge is-${order?.refundPending && status === order.status ? 'warn' : statusTone(status)}`}>{statusLabel(order, status)}</span>
 
 export function Failure({ title, failure, onRetry, busy }) {
   return (
@@ -184,9 +185,9 @@ export function OrderDetail({ order, tracking, result, pending, onTrack, onChang
       </div>
 
       {result?.data && (
-        <div className="ws-alert is-ok" role="status">
-          <Icon name="check" />
-          <div><p><strong>{CHANGES[result.type].done}.</strong> Refund {result.data.refundId ?? ''} of {money(result.data.refunded)} is on its way to your card. We’ve sent you an email.</p></div>
+        <div className={`ws-alert ${result.data.status === 'REFUND_PENDING' ? 'is-warn' : 'is-ok'}`} role="status">
+          <Icon name={result.data.status === 'REFUND_PENDING' ? 'info' : 'check'} />
+          <div><p><strong>{CHANGES[result.type].done}.</strong> {result.data.status === 'REFUND_PENDING' ? `Your refund of ${money(result.data.refundPending)} is delayed: our payment provider is not answering. It goes back to your card automatically and we’ll email you when it does.` : `Refund ${result.data.refundId ?? ''} of ${money(result.data.refunded)} is on its way to your card. We’ve sent you an email.`}</p></div>
         </div>
       )}
       {result?.failure && <Failure title={result.type === 'cancel' ? 'We couldn’t cancel your order' : 'We couldn’t start your return'} failure={result.failure} />}
@@ -202,7 +203,7 @@ export function OrderDetail({ order, tracking, result, pending, onTrack, onChang
           <section className="ws-panel" aria-labelledby="ws-status">
             <h2 className="ws-h3" id="ws-status">{isClosed(order) ? statusLabel(order) : collect ? `${way.name} at ${STORE.short}` : way.name}</h2>
             {isClosed(order) ? (
-              <p>{order.status === 'CANCELLED' ? `This order was cancelled${order.refundId ? `; refund ${order.refundId} goes back to your card` : ''}.` : `This order was returned${order.returnId ? ` (return ${order.returnId})` : ''}${order.refundId ? `; refund ${order.refundId} goes back to your card` : ''}.`}</p>
+              <p>{order.status === 'CANCELLED' ? `This order was cancelled${order.refundId ? `; refund ${order.refundId} goes back to your card` : ''}.` : `This order was returned${order.returnId ? ` (return ${order.returnId})` : ''}${order.refundId ? `; refund ${order.refundId} goes back to your card` : ''}${order.refundPending ? `; the refund of ${money(order.refundPending.amount)} is delayed and goes back to your card automatically` : ''}.`}</p>
             ) : (
               <Progress order={order} />
             )}
@@ -313,7 +314,7 @@ export function Returns({ orders }) {
             {returned.map((o) => (
               <li key={o.orderId} className="ws-panel ws-return-row">
                 <div><strong>Return {o.returnId ?? ''} · Order {o.orderId}</strong><span className="ws-muted">Refund {o.refundId ?? 'pending'} of {money(o.total)}</span></div>
-                <span className="ws-badge is-neutral">Refund issued</span>
+                <span className={`ws-badge is-${o.refundPending ? 'warn' : 'neutral'}`}>{o.refundPending ? 'Refund pending' : 'Refund issued'}</span>
               </li>
             ))}
           </ul>

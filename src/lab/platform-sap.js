@@ -259,7 +259,14 @@ export function ordersIdoc({ po, kunnr, area = AREA, items = [], sndprn = WEB_PA
 // ---------- the application: sales orders ----------
 
 const openQty = (y, matnr) => Object.values(y.orders).reduce((n, o) => n + o.items.filter((i) => i.matnr === matnr && !i.rejected).reduce((k, i) => k + i.qty, 0), 0)
-export const availableOf = (y, matnr) => Math.max(0, (y.materials[matnr]?.unrestricted ?? 0) - openQty(y, matnr))
+// the open quantity of every material in one pass over the sales orders: Map matnr -> qty (for many materials at once)
+export function openQtys(y) {
+  const open = new Map()
+  for (const o of Object.values(y.orders ?? {})) for (const i of o.items) if (!i.rejected) open.set(i.matnr, (open.get(i.matnr) ?? 0) + i.qty)
+  return open
+}
+// open: openQtys(y), when the caller asks for many materials
+export const availableOf = (y, matnr, open) => Math.max(0, (y.materials[matnr]?.unrestricted ?? 0) - (open ? (open.get(matnr) ?? 0) : openQty(y, matnr)))
 export const orderedOf = openQty
 
 // the checks of sales order entry. Returns the first error text, or null.

@@ -9,7 +9,7 @@
   --mb-sun: #f4b81c;
   --mb-ink: #111820;
   --mb-ink-2: #48525e;
-  --mb-ink-3: #78818c;
+  --mb-ink-3: #5f6873; /* 5.6:1 on white, 5.1:1 on --mb-bg (was #78818c, 3.9:1) */
   --mb-line: #e3e6ea;
   --mb-bg: #f2f3f5;
   --mb-sale: #c4202e;
@@ -126,6 +126,7 @@
 .mb-pill.is-ok, .mb-pill.is-done, .mb-pill.is-ready { background: #e9f6ee; color: var(--mb-ok); }
 .mb-pill.is-info { background: #e8f0fb; color: var(--mb-info); }
 .mb-pill.is-bad { background: #fdecea; color: var(--mb-bad); }
+.mb-pill.is-warn { background: #fff5e0; color: var(--mb-warn); }
 .mb-pill.is-neutral { background: #eceff2; color: var(--mb-ink-2); }
 
 /* grouped lists */

@@ -8,7 +8,7 @@ import { useTheme } from '../../theme.jsx'
 import { appsFor, canOpen, canOpenPlatform, canUsePortal, clearSession, PORTALS, recordAudit, roleOf, useSession } from './auth.js'
 import { GROUPS, moduleAt, modulesIn, routeOf } from './modules.js'
 import { canSearch, notificationsFor, searchAll } from './work.js'
-import { openPlatformAt, useEnterpriseState } from './useEnterprise.js'
+import { openPlatformAt, useEnterpriseState, useStaffDirectory } from './useEnterprise.js'
 import { useTraffic } from '../brightmart/useTraffic.js'
 import { Button, EmptyState, EnterpriseProvider, formatDateTime, Icon, useToast } from './ui.jsx'
 import './enterprise.css'
@@ -28,6 +28,8 @@ const readNav = () => {
 
 export default function EnterpriseApp({ portal = 'ops' }) {
   useTraffic()
+  // the accounts come from Workday: read them before the session, so a joiner stays signed in and a leaver does not
+  useStaffDirectory()
   const session = useSession()
   const location = useLocation()
   if (!session) return <Navigate to={`/signin?next=${encodeURIComponent(location.pathname + location.search)}`} replace />

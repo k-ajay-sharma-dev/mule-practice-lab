@@ -14,8 +14,8 @@
 import { deepClone } from './clone.js'
 import * as after from './brightmart-after.js'
 import * as shop from './brightmart-shop.js'
-import { DECLINE_MODES, declineIn, membersIn, nextRefundId, paymentDeclineIn, priceIn, productIn, promosIn, quoteIn, TIERS } from './platform-shop.js'
-import { advance, appNamed, MINUTE, replicaName, stamp } from './platform.js'
+import { DECLINE_MODES, declineIn, membersIn, nextRefundId, paymentDeclineIn, PICKUP_DAYS, PICKUP_REMINDER, priceIn, productIn, promosIn, quoteIn, TIERS } from './platform-shop.js'
+import { advance, appNamed, callApi, DAY, HOUR, MINUTE, registerDailyJob, replicaName, stamp } from './platform.js'
 import { orderPayload, publishAll, statusEvents } from './brightmart-events.js'
 
 const ENV = 'Sandbox'
@@ -303,12 +303,16 @@ export const shipOrder = (state, orderId) =>
   act(state, 'wms', (s, ctx) => {
     const o = view(s, orderId)
     need(o?.stage === 'packed' && !o.hold, `Order ${orderId} is not ready to ship: pack it first, and it must not be on hold.`)
-    const sales = issueGoods(s, orderId)
+    // the bags of a pickup order wait at the store in Brightmart's hands: the goods issue (and the capture) is at the
+    // collection, so an order nobody collects goes back to stock without a reversal
+    const sales = atStore(o) ? null : issueGoods(s, orderId)
     const status = atStore(o) ? 'READY' : 'IN_TRANSIT'
     moveOrder(s, orderId, status, 'the warehouse management system')
     jobOf(s, orderId).stage = 'shipped'
     ctx.log(`WMS shipped orderId=${orderId} status=${status}${sales ? ` goodsIssue=${sales}` : ''}`)
-    ctx.emitAll(statusEvents(orderOf(s, orderId), status, { weight: jobOf(s, orderId).weight ?? null }, s).map((e) => ({ ...e, source: 'warehouse-sys-api' })))
+    // mailPending: moveOrder marked the mail stage of "After the order" done, so the bus sends the "on its way" or
+    // "ready for pickup" mail
+    ctx.emitAll(statusEvents(orderOf(s, orderId), status, { weight: jobOf(s, orderId).weight ?? null, mailPending: true }, s).map((e) => ({ ...e, source: 'warehouse-sys-api' })))
     return atStore(o) ? `Order ${orderId} is waiting at the store for the customer.` : `Order ${orderId} left the dock with tracking ${o.trackingId}.`
   })
 
@@ -460,10 +464,12 @@ export function payments(state) {
   const rows = [...ordersOf(state)].reverse().map((o) => {
     const paymentId = after.paymentIdOf(o)
     const op = ops[paymentId] ?? {}
-    const authorised = cents((o.subtotal ?? o.total) - (o.discount ?? 0) + (o.delivery ?? 0))
+    // a short pick before the capture reduced the authorisation (brightmart-after.js outOfStock): a part void, no refund
+    const reduced = (o.substitutionLog ?? []).filter((x) => x.reduced).reduce((n, x) => n + x.refund, 0)
+    const authorised = cents((o.subtotal ?? o.total) - (o.discount ?? 0) + (o.delivery ?? 0) - reduced)
     // money is taken when the goods leave: an order cancelled before that (and not captured by hand) has its
-    // authorisation voided, with nothing to refund
-    const shipped = ['IN_TRANSIT', 'READY', 'DELIVERED', 'RETURNED'].includes(o.status)
+    // authorisation voided, with nothing to refund. A pickup order waiting at the store (READY) is taken when collected.
+    const shipped = ['IN_TRANSIT', 'DELIVERED', 'RETURNED'].includes(o.status)
     const captured = op.captured ?? (shipped ? o.total : 0)
     const own = op.refunds ?? []
     // a short pick before the capture only lowers what is captured; one after the capture gives money back
@@ -472,12 +478,15 @@ export function payments(state) {
     const final = o.refundId && captured ? [{ id: o.refundId, amount: Math.max(0, cents(captured - taken.reduce((n, r) => n + r.amount, 0))), reason: o.status === 'CANCELLED' ? 'Order cancelled' : 'Order returned', t: null }] : []
     const refunds = [...short, ...own, ...final]
     const refunded = cents([...taken, ...final].reduce((n, r) => n + r.amount, 0))
+    // a refund of a return that the provider did not make yet (returns-prc-api retries it, brightmart-after.js)
+    const pending = o.refundPending ? cents(o.refundPending.amount) : 0
     let status = 'AUTHORISED'
-    if (op.voided || (o.status === 'CANCELLED' && !captured)) status = 'VOIDED'
+    if (pending) status = 'REFUND PENDING'
+    else if (op.voided || (o.status === 'CANCELLED' && !captured)) status = 'VOIDED'
     else if (refunded && refunded >= captured) status = 'REFUNDED'
     else if (refunded) status = 'PARTLY REFUNDED'
     else if (captured) status = captured < o.total ? 'PARTLY CAPTURED' : 'CAPTURED'
-    return { paymentId, orderId: o.orderId, customer: customerName(o.customerId), authorised, due: o.total, captured, refunded, refunds, status, t: o.placedAt, card: '**** 4242' }
+    return { paymentId, orderId: o.orderId, customer: customerName(o.customerId), authorised, due: o.total, captured, refunded, refunds, status, t: o.placedAt, card: '**** 4242', ...(pending && { pending, note: `Refund of ${money(pending)} for return ${o.refundPending.returnId} pending since ${when(o.refundPending.since)}: ${o.refundPending.lastError ?? 'the payment provider did not answer'}`, cid: o.refundPending.cid }) }
   })
   // the authorisations of checkouts that failed after the payment (platform-shop.js pspFailedCheckout): their order
   // number was used up and there is no order. The compensation voided them, or the void failed and an incident asks
@@ -550,8 +559,9 @@ export const voidPayment = (state, id) =>
 export const refund = (state, id, amount, reason = 'Goodwill') =>
   act(state, 'psp', (s, ctx) => {
     const p = payment(s, id)
-    const left = cents(p.captured - p.refunded)
-    need(left > 0, 'Nothing is left to refund. A payment must be captured before it can be refunded.')
+    // a refund pending for a return is owed already: it is not given twice
+    const left = cents(p.captured - p.refunded - (p.pending ?? 0))
+    need(left > 0, p.pending ? `Nothing else is left to refund: ${money(p.pending)} is pending for a return and goes back by itself.` : 'Nothing is left to refund. A payment must be captured before it can be refunded.')
     const n = amountOf(amount)
     need(n <= left, `At most ${money(left)} can be refunded.`)
     const rid = nextRefundId(s.shop)
@@ -611,8 +621,11 @@ export const scanParcel = (state, orderId, scan, signedBy) =>
     if (scan === 'collected' && o.status !== 'IN_TRANSIT') {
       issueGoods(s, orderId)
       moveOrder(s, orderId, 'IN_TRANSIT', 'the carrier system')
-      ctx.emitAll(statusEvents(orderOf(s, orderId), 'IN_TRANSIT', {}, s).map((e) => ({ ...e, source: 'carriers-sys-api' })))
+      // moveOrder marked the mail stage done: the "on its way" mail goes from the bus
+      ctx.emitAll(statusEvents(orderOf(s, orderId), 'IN_TRANSIT', { mailPending: true }, s).map((e) => ({ ...e, source: 'carriers-sys-api' })))
     }
+    // nobody in: the order stays in transit for the next attempt, the customer and the systems are told
+    if (scan === 'failed') ctx.emit('order.delivery-failed', orderPayload(orderOf(s, orderId), { attempt: book[orderId].filter((x) => x.scan === 'failed').length }), { source: 'carriers-sys-api' })
     if (scan === 'delivered') {
       moveOrder(s, orderId, 'DELIVERED', 'the carrier system')
       ctx.emitAll(statusEvents(orderOf(s, orderId), 'DELIVERED', { signedBy: signedBy.trim() }, s).map((e) => ({ ...e, source: 'carriers-sys-api' })))
@@ -620,6 +633,38 @@ export const scanParcel = (state, orderId, scan, signedBy) =>
     ctx.log(`Carrier event ${scan} trackingId=${o.trackingId} orderId=${orderId}`, scan === 'failed' ? 'WARN' : 'INFO')
     return `${info.name}: ${o.trackingId}.`
   })
+
+// ---------- the pickup window ----------
+
+// The bags of a pickup or curbside order wait PICKUP_DAYS at the store. store-ops-prc-api looks every practice hour
+// while it runs (and a pickup order is waiting, so a jump of the clock still finds the work at its end): after a day the customer gets one reminder; after the window the store cancels the order through
+// orders-prc-api like any cancellation. Nothing was taken (the money is taken at the collection), so the authorisation
+// is voided, the reservation goes back to stock and the customer gets the cancel mail with the reason.
+const STORE_APP = 'store-ops-prc-api'
+const readyAt = (o) => o.journey?.ready?.t ?? null
+const overdue = (s, o) => s.clock - readyAt(o) >= PICKUP_DAYS * DAY
+const remind = (s, o) => !o.pickupReminder && s.clock - readyAt(o) >= PICKUP_REMINDER
+const waiting = (state) => ordersOf(state).filter((o) => o.status === 'READY' && atStore(o) && !o.hold && readyAt(o) !== null)
+export const pickupWork = (state) => waiting(state).filter((o) => overdue(state, o) || remind(state, o))
+export function expirePickups(state) {
+  let s = state
+  for (const o of pickupWork(state)) {
+    if (overdue(s, o)) {
+      // an API that does not answer leaves the order waiting for the next run
+      const r = shop.shopCall(s, { type: 'uncollected', orderId: o.orderId })
+      if (r.ok) s = r.state
+      continue
+    }
+    const who = after.customerOf(s, o)
+    // the order mails go through notifications-sys-api with the client of orders-prc-api, as every order mail
+    const client = s.clients.find((c) => c.name === 'orders-prc-api')
+    const r = callApi(s, { env: ENV, app: 'notifications-sys-api', method: 'POST', path: '/emails', body: JSON.stringify({ email: who.email, name: who.name, orderId: o.orderId, subject: `Your Brightmart order ${o.orderId} is waiting for you` }), client: client?.name, clientId: client?.clientId, clientSecret: client?.clientSecret, inside: true })
+    s = r.state
+    if (r.response.status >= 200 && r.response.status < 300) s = { ...s, shop: { ...s.shop, orders: s.shop.orders.map((x) => (x.orderId === o.orderId ? { ...x, pickupReminder: s.clock } : x)) } }
+  }
+  return s
+}
+registerDailyJob({ id: 'pickup-window', app: STORE_APP, env: ENV, at: 0, every: HOUR, when: (s) => waiting(s).length > 0, run: expirePickups })
 
 // ---------- loyalty ----------
 

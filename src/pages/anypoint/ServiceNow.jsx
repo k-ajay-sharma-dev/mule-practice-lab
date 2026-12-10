@@ -166,7 +166,10 @@ export default function ServiceNow({ state, update, place }) {
         {pill && <span className="sn-pill">{pill}</span>}
         <span className="sn-inst">{sn.INSTANCE}</span>
         <span className="sn-who">System Administrator ({sn.ADMIN_USER})</span>
+        {/* the lab outage: the Table API answers 503 and no form saves until the instance is up again */}
+        <Btn onClick={() => update((s) => sn.setServicenowUp(s, sn.isDown(y)))}>{sn.isDown(y) ? 'Bring the instance up (lab)' : 'Take the instance down (lab)'}</Btn>
       </header>
+      {sn.isDown(y) && <Msg msg={{ type: 'error', text: `${sn.INSTANCE} is down (lab outage): the Table API answers 503 Service Unavailable and new incidents are not saved. The Brightmart monitoring queues its incidents and creates them once the instance is up.` }} />}
       <div className={`sn-shell${pinned ? '' : ' sn-unpinned'}`}>
         {pinned && (
           <nav id="sn-all-menu" className="sn-nav" aria-label="All menu">

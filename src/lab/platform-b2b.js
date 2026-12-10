@@ -151,8 +151,14 @@ const seedCerts = () => [
   cert('northwind-enc-2026', 'northwind', 'Encryption', 'as2.northwind-supplies.example', at(-80), at(285)),
   cert('bayline-sign-2025', 'bayline', 'Signing', 'as2.bayline-logistics.example', at(-340), at(150)),
   cert('bayline-enc-2025', 'bayline', 'Encryption', 'as2.bayline-logistics.example', at(-340), at(26)),
+  cert('kestrel-sign-2026', 'kestrel', 'Signing', 'as2.kestrel-parcel.example', at(-60), at(305)),
+  cert('kestrel-enc-2026', 'kestrel', 'Encryption', 'as2.kestrel-parcel.example', at(-60), at(305)),
 ]
 export const newCert = cert
+// The parcel carrier of the shop's "Ship by parcel" orders. Partner Manager gets it, and the flow of its ship notices,
+// on the first parcel order (b2bCtx addPartners and addFlows), as if the B2B team had onboarded it with the app.
+export const KESTREL = { id: 'kestrel', name: 'Kestrel Parcel', role: 'Logistics provider', isaQual: 'ZZ', isaId: 'KESTREL', gsId: 'KESTREL', contact: 'edi@kestrel-parcel.example', as2: { as2Id: 'KESTREL-AS2', url: 'https://as2.kestrel-parcel.example/as2/receive', signCert: 'kestrel-sign-2026', encCert: 'kestrel-enc-2026', mdn: 'sync', mdnSigned: true, mic: 'sha-256', encryption: 'AES256_CBC', signing: 'SHA256' }, sftp: null, ackDelay: 4 }
+export const KESTREL_856 = { id: 'kestrel-856-out', name: 'Ship notice 856 to Kestrel', partner: 'kestrel', dir: 'outbound', type: '856', send: 'AS2', source: { kind: 'API', name: 'Brightmart ASN dispatch', app: 'brightmart-asn-dispatch' }, alerts: { rejected997: false, negativeMdn: false, to: '' }, ackWindowMin: null }
 const seedFlows = () => ({
   'nw-850-in': { id: 'nw-850-in', name: 'Northwind 850 to Order API', partner: 'northwind', dir: 'inbound', type: '850', receive: 'AS2', validate: true, ack997: true, target: { kind: 'API', name: 'Brightmart order intake', app: 'brightmart-edi-order-intake', url: 'https://brightmart-edi-order-intake.internal.brightmart.example/api/orders' }, unitMap: { EA: 'EACH', CA: 'CASE', PK: 'PACK' }, alerts: { rejected997: false, negativeMdn: false, to: '' }, ackWindowMin: null },
   'brightmart-855-out': { id: 'brightmart-855-out', name: 'Order acknowledgment 855 to Northwind', partner: 'northwind', dir: 'outbound', type: '855', send: 'AS2', source: { kind: 'API', name: 'Brightmart order intake', app: 'brightmart-edi-order-intake' }, alerts: { rejected997: false, negativeMdn: false, to: '' }, ackWindowMin: null },
@@ -598,6 +604,11 @@ export function b2bCtx(s, app) {
   const me = app?.name ?? 'app'
   return {
     sendDocument: (partner, type, payload) => sendOut(s, b(), partner, String(type), payload, { app: me }),
+    // Lab made, like addFlows: a trading partner an app needs, added once; one that exists keeps its settings
+    addPartners: (list) => {
+      const partners = own(b(), 'partners')
+      for (const p of list) partners[p.id] ??= structuredClone(p)
+    },
     // Lab made: the message flows an app needs are set up in Partner Manager on its first call, as if the B2B team
     // had deployed them with the app. A flow that already exists keeps its settings.
     addFlows: (list) => {

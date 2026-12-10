@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { DEPARTMENTS, departmentOf, fulfilmentOf, FULFILMENT, productOf } from '../../lab/brightmart-shop.js'
-import { A, addressOf, change, cleanLines, complaint, departmentProducts, estimate, good, Icon, itemCount, keep, kept, Logo, matches, money, NavContext, pageAt, ProductArt, short, shown, STORE, useCall, wayIcon } from './shop-parts.jsx'
+import { A, addressOf, change, cleanLines, complaint, departmentProducts, estimate, good, Icon, itemCount, keep, kept, Logo, matches, money, NavContext, pageAt, ProductArt, short, shown, STORE, useCall, wayIcon, WINDOWS } from './shop-parts.jsx'
 import { Detail, DetailSkeleton, Home, Listing, ShopContext } from './WebShopCatalog.jsx'
 import { Added, CartPage, Checkout, Confirmation } from './WebShopCheckout.jsx'
 import { AccountFrame, Addresses, Details, Failure, OrderDetail, Orders, Overview, Payment, Returns } from './WebShopAccount.jsx'
@@ -373,7 +373,7 @@ export default function WebShop({ onAction, busy = false, orders = [], stock = {
 
   const place = (estimateAtPay) => {
     setRefused(null)
-    call({ type: 'checkout', items: cart, fulfilment, substitutions, ...(estimateAtPay.promo && { promo: estimateAtPay.promo }) }, (r) => {
+    call({ type: 'checkout', items: cart, fulfilment, substitutions, ...(estimateAtPay.promo && { promo: estimateAtPay.promo }), ...(WINDOWS[fulfilment]?.includes(slot) && { slot }) }, (r) => {
       if (!good(r)) return setRefused(complaint(r))
       const next = { ...slots, ...(slot && { [r.data.orderId]: slot }) }
       setSlots(next)

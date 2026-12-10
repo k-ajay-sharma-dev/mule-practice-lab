@@ -129,12 +129,21 @@ export default function MonitoringModule({ state, act, user, openPlatform }) {
           ]}
           columns={[
             { key: 'severity', label: 'Severity', render: (a) => <StatusBadge tone={SEVERITY_TONE[a.severity]}>{a.severity}</StatusBadge>, sortValue: (a) => ['Critical', 'High', 'Medium', 'Low'].indexOf(a.severity) },
-            { key: 'title', label: 'Alert', render: (a) => <span title={a.text}>{a.title}</span> },
+            // the details show under the title (a tooltip reaches neither the keyboard nor a touch screen)
+            {
+              key: 'title',
+              label: 'Alert',
+              render: (a) => (
+                <>
+                  <span>{a.title}</span>
+                  {a.text && <span className="ent-muted" style={{ display: 'block', fontSize: 12 }}>{a.text}</span>}
+                </>
+              ),
+            },
             { key: 'ruleName', label: 'Rule' },
             { key: 'state', label: 'State', render: (a) => <StatusBadge tone={a.acked ? 'info' : 'warning'}>{a.acked ? 'Acknowledged' : 'Triggered'}</StatusBadge>, sortValue: (a) => Number(a.acked) },
             { key: 'since', label: 'Since', render: (a) => clock(a.since), sortValue: (a) => a.since ?? 0, nowrap: true },
             { key: 'incident', label: 'Incident', mono: true, render: (a) => a.incident ?? '-' },
-            { key: 'text', label: 'Details', hidden: true },
             { key: 'ack', label: 'Acknowledgement', hidden: true, render: ack },
           ]}
         />
@@ -270,21 +279,23 @@ export default function MonitoringModule({ state, act, user, openPlatform }) {
         />
       </Section>
 
-      <Section id="systems" title={`Systems of record (${systemsDown ? `${systemsDown} not healthy` : 'all up'})`} flush>
+      <Section id="systems" title={`Systems of record and infrastructure (${systemsDown ? `${systemsDown} not healthy` : 'all up'})`} flush>
         <DataTable
           rowKey="id"
           pageSize={0}
           rows={v.systems}
           rowActions={(x) => [
-            { label: 'Backends', disabled: !open.allowed, onClick: () => open.to(x.place) },
+            { label: x.link ?? 'Backends', disabled: !open.allowed, onClick: () => open.to(x.place) },
             { label: 'Logs of the API', disabled: !open.allowed || !x.app, onClick: () => open.to({ product: 'Runtime Manager', app: x.app, tab: 'Logs' }) },
           ]}
           columns={[
             { key: 'name', label: 'System' },
             { key: 'status', label: 'Status', render: (x) => <StatusBadge tone={SYSTEM_TONE[x.status]}>{x.status}</StatusBadge>, sortValue: (x) => ['Down', 'Slow', 'Up'].indexOf(x.status) },
-            { key: 'ms', label: 'Answers in (ms)', align: 'end', render: (x) => (x.status === 'Down' ? '-' : x.ms) },
+            { key: 'ms', label: 'Answers in (ms)', align: 'end', render: (x) => (x.status === 'Down' || x.ms === null ? '-' : x.ms) },
             { key: 'app', label: 'System API', mono: true, render: (x) => x.app ?? '-' },
             { key: 'appStatus', label: 'API status', render: (x) => (x.appStatus ? <StatusBadge tone={statusTone(x.appStatus)}>{x.appStatus}</StatusBadge> : '-') },
+            // infrastructure: why it is down and where its incident is, in words beside the red badge
+            { key: 'reason', label: 'Details', sortable: false, render: (x) => (x.infra && x.status !== 'Up' ? [x.reason, x.incident ? `incident ${x.incident} with ${x.group}` : x.queued ? `incident for ${x.group} queued until ServiceNow answers` : null].filter(Boolean).join('; ') || '-' : '-') },
             { key: 'since', label: 'Changed', hidden: true, render: (x) => clock(x.since) },
           ]}
         />

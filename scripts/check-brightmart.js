@@ -4,7 +4,7 @@
 // fails, lists each failed assertion, and exits 1 if there was any.
 import assert from 'node:assert/strict'
 import { openConsole } from '../src/lab/platform-project.js'
-import { advance, DAY, finishDeploys, HOUR, MINUTE, setBackend, startApp, stopApp } from '../src/lab/platform.js'
+import { advance, DAY, finishDeploys, HOUR, MINUTE, registerDailyJob, setBackend, startApp, stopApp } from '../src/lab/platform.js'
 import { fillSap } from '../src/lab/platform-sap.js'
 import { shopCall, stockOf, PRODUCTS, CUSTOMER, signInFailed } from '../src/lab/brightmart-shop.js'
 import * as sor from '../src/lab/brightmart-sor.js'
@@ -18,6 +18,19 @@ import * as POS from '../src/lab/brightmart-pos.js'
 import * as DB from '../src/lab/platform-db.js'
 import * as IN from '../src/lab/brightmart-inbound.js'
 import * as customer from '../src/pages/brightmart/customer.js'
+import * as SB from '../src/lab/platform-servicebus.js'
+import * as SN from '../src/lab/platform-servicenow.js'
+import { setMailServer } from '../src/lab/platform-mailserver.js'
+import { startBroker, stopBroker } from '../src/lab/platform-kafka.js'
+import { monitoringView } from '../src/pages/enterprise/monitoring-model.js'
+import * as CS from '../src/lab/brightmart-cases.js'
+import * as MS from '../src/lab/platform-mailserver.js'
+import * as WD from '../src/lab/platform-workday.js'
+import * as STAFF from '../src/lab/brightmart-staff.js'
+import * as AUTH from '../src/pages/enterprise/auth.js'
+import * as ST from '../src/lab/brightmart-settlement.js'
+import { upgradeState } from '../src/lab/state-upgrade.js'
+import * as BRK from '../src/lab/brightmart-break.js'
 
 const started = performance.now()
 const failures = []
@@ -31,6 +44,11 @@ const check = (cond, message) => {
 }
 // run one section: an exception fails the section, not the suite
 const part = (name, fn) => {
+  // BM_ONLY=<words of a section name> runs only the sections whose name has them
+  if (process.env.BM_ONLY && !name.includes(process.env.BM_ONLY)) return
+  // BM_LIST=1 lists the section names without running them; BM_PARTS=<name>|<name> runs exactly those (check-all shards)
+  if (process.env.BM_LIST) return void console.log(`PART ${name}`)
+  if (process.env.BM_PARTS && !process.env.BM_PARTS.split('|').includes(name)) return
   section = name
   const t0 = performance.now()
   try {
@@ -501,6 +519,117 @@ const stockAt = (st, store, sku) => Number(rows(st, 'dbo.pos_store_stock').find(
   check(s.sap.docs.filter((x) => x.matnr === queued && (x.mvt ?? x.kind) === '251').length === 1, `queued receipt ${queued} posted one goods issue to SAP`)
 })
 
+// ---------- 10b. returns at the till: with and without receipt, exchange, every system, outages ----------
+part('till returns', () => {
+  let s = openConsole()
+  const rows = (st, key) => DB.tablesOf(DB.serverOf(DB.upgradeDatabases(structuredClone(st)), 'brightmart-sql'))?.[key]?.rows ?? []
+  const stockAt = (st, store, sku) => Number(rows(st, 'dbo.pos_store_stock').find((x) => x.store_id === store && x.sku === sku)?.on_hand)
+  const damagedAt = (st, store, sku) => Number(rows(st, 'dbo.pos_damaged_stock').find((x) => x.store_id === store && x.sku === sku)?.qty ?? 0)
+  const refunds = (st, ref) => ev.eventsFor(st, { orderId: ref, type: 'payment.refunded' })
+  const base = { store: 'S-14', cashier: 'jade.murphy' }
+  const take = (r, label) => {
+    check(r.ok, `${label} (${r.summary})`)
+    if (r.ok) s = r.state
+    return r
+  }
+  // a card sale with the bakery promotion (FRESH10) and a loyalty card
+  const sold = take(POS.sale(s, { ...base, lines: [{ sku: 'H-200', qty: 3 }, { sku: 'H-100', qty: 1 }], loyaltyId: 'C-7', payment: { method: 'card' } }), 'card sale with a promotion')
+  const rc = sold.receipt
+  const bread = rc.lines.find((l) => l.sku === 'H-200')
+  check(bread.promo && bread.amount < 8.4, `the bread line has the promotion (${bread.amount})`)
+  const shelf0 = stockAt(s, 'S-14', 'H-200')
+  const points0 = POS.memberOf(s, 'C-7').points
+  // what can go back: never more than bought minus returned
+  let info = POS.returnableOf(s, rc.id)
+  check(info.receipt?.id === rc.id && info.lines.find((l) => l.sku === 'H-200')?.left === 3, `the receipt is found with 3 loaves to return (${info.error ?? ''})`)
+  check(POS.returnableOf(s, 'P14-99999').error, 'an unknown receipt number is refused')
+  check(!POS.returnSale(s, { ...base, of: rc.id, lines: [{ sku: 'H-200', qty: 4, reason: 'unwanted' }] }).ok, 'returning more than was bought is refused')
+  let r = take(POS.returnSale(s, { ...base, of: rc.id, lines: [{ sku: 'H-200', qty: 2, reason: 'unwanted' }] }), 'return of 2 loaves with the receipt')
+  const want = Math.round(((bread.amount * 2) / 3) * 100) / 100
+  check(near(r.receipt.total, want), `the refund is what was paid after the promotion: ${money(r.receipt.total)}, want ${money(want)}`)
+  check(r.receipt.refund.method === 'card' && r.receipt.refund.refundId, `the refund went back to the card (${JSON.stringify(r.receipt.refund)})`)
+  const ret1 = r.receipt.id
+  check(refunds(s, rc.id).length === 1 && near(refunds(s, rc.id)[0].payload.amount, want) && refunds(s, rc.id)[0].payload.paymentId === rc.payment.auth, 'one payment.refunded event on the original authorisation')
+  check(s.systemsOfRecord.psp.journal.some((x) => x.type === 'REFUND' && x.ref === rc.id && near(x.amount, want)), 'the payment provider journal has the refund')
+  check((s.sap.clearing ?? []).some((x) => x.type === 'REFUND' && x.ref === rc.id && near(x.amount, want)), 'SAP card clearing has the refund')
+  check(rows(s, 'dbo.pos_returns').filter((x) => x.return_id === ret1 && x.original_receipt === rc.id && near(x.total, want)).length === 1, 'one dbo.pos_returns row')
+  check(stockAt(s, 'S-14', 'H-200') === shelf0 + 2, `2 loaves back on the shelf (${shelf0} -> ${stockAt(s, 'S-14', 'H-200')})`)
+  check(s.sap.docs.some((x) => x.matnr === ret1 && x.mvt === '252') && s.sap.docs.some((x) => x.matnr === ret1 && x.kind === 'fi' && /revenue 800000 debit/.test(x.text)), 'SAP has the 252 goods movement and the FI reversal of revenue')
+  check(ev.eventsFor(s, { orderId: rc.id, type: 'order.returned' }).length === 1, 'one order.returned event on Kafka')
+  check(POS.memberOf(s, 'C-7').points < points0 && r.receipt.points < 0, `loyalty points reversed (${points0} -> ${POS.memberOf(s, 'C-7').points})`)
+  check(!POS.returnSale(s, { ...base, of: rc.id, lines: [{ sku: 'H-200', qty: 2, reason: 'unwanted' }] }).ok, 'the 2 returned loaves cannot go back twice')
+  r = take(POS.returnSale(s, { ...base, of: rc.id, lines: [{ sku: 'H-200', qty: 1, reason: 'wrong-item' }] }), 'return of the last loaf')
+  check(near(r.receipt.total + want, bread.amount), `the returns add up to the line paid: ${money(r.receipt.total + want)} of ${money(bread.amount)}`)
+  check(!POS.returnSale(s, { ...base, of: ret1, lines: [{ sku: 'H-200', qty: 1 }] }).ok, 'a return is not returned')
+
+  // damaged goes to the damaged location, cash comes from the drawer
+  const cashSale = take(POS.sale(s, { ...base, lines: [{ sku: 'H-300', qty: 2 }], payment: { method: 'cash', tendered: 10 } }), 'cash sale')
+  const shelf3 = stockAt(s, 'S-14', 'H-300')
+  r = take(POS.returnSale(s, { ...base, of: cashSale.receipt.id, lines: [{ sku: 'H-300', qty: 1, reason: 'damaged' }] }), 'damaged return in cash')
+  check(r.receipt.refund.method === 'cash' && stockAt(s, 'S-14', 'H-300') === shelf3 && damagedAt(s, 'S-14', 'H-300') === 1, `damaged: refunded in cash, not on the shelf, 1 in dbo.pos_damaged_stock (${damagedAt(s, 'S-14', 'H-300')})`)
+  check(s.sap.docs.some((x) => x.matnr === r.receipt.id && x.mvt === '252' && /blocked/.test(x.text)), 'SAP puts the damaged item in blocked stock')
+
+  // without a receipt: a supervisor, the current price, a limit
+  check(!POS.returnSale(s, { ...base, of: null, lines: [{ sku: 'H-500', qty: 1, reason: 'unwanted' }], refund: 'credit' }).ok, 'a return without receipt needs a supervisor')
+  check(!POS.returnSale(s, { ...base, of: null, approvedBy: 'lena.dorsey', lines: [{ sku: 'H-500', qty: 20, reason: 'unwanted' }], refund: 'cash' }).ok, 'a cash refund without receipt is limited')
+  r = take(POS.returnSale(s, { ...base, of: null, approvedBy: 'lena.dorsey', lines: [{ sku: 'H-500', qty: 1, reason: 'unwanted' }], refund: 'credit' }), 'return without receipt as store credit')
+  check(near(r.receipt.total, POS.itemOf(s, 'H-500').price) && r.receipt.refund.creditId && POS.creditsOf(s, 'S-14').some((c) => c.id === r.receipt.refund.creditId && near(c.amount, r.receipt.total)), `store credit at the current price (${JSON.stringify(r.receipt.refund)})`)
+
+  // exchange: the new item costs more, the customer pays the difference; then one that costs less, the till refunds it
+  const small = take(POS.sale(s, { ...base, lines: [{ sku: 'H-100', qty: 1 }], payment: { method: 'cash', tendered: 2 } }), 'sale to exchange')
+  r = take(POS.exchange(s, { ...base, of: small.receipt.id, returnLines: [{ sku: 'H-100', qty: 1, reason: 'wrong-item' }], lines: [{ sku: 'H-500', qty: 1 }], payment: { method: 'cash', tendered: 5 } }), 'exchange paying the difference')
+  check(r.sale && near(r.sale.payment.credit, 1.99) && near(r.sale.payment.change, 5 - (3.9 - 1.99)) && r.receipt.refund.method === 'exchange', `the customer pays ${money(3.9 - 1.99)} (${JSON.stringify(r.sale?.payment)})`)
+  const big = take(POS.sale(s, { ...base, lines: [{ sku: 'H-500', qty: 1 }], payment: { method: 'cash', tendered: 5 } }), 'sale to exchange down')
+  r = take(POS.exchange(s, { ...base, of: big.receipt.id, returnLines: [{ sku: 'H-500', qty: 1, reason: 'unwanted' }], lines: [{ sku: 'H-100', qty: 1 }] }), 'exchange refunding the difference')
+  check(near(r.receipt.refund.amount, 3.9 - 1.99) && r.receipt.refund.method === 'cash' && r.sale.payment.method === 'exchange', `the till gives back ${money(3.9 - 1.99)} in cash (${JSON.stringify(r.receipt.refund)})`)
+
+  // the X report counts returns and refunds; the Z report balances and reconciles with the POS database
+  const x = POS.tillReport(s, { store: 'S-14', float: 150 })
+  const cashIn = POS.receiptsOf(s, 'S-14').filter((v) => !v.kind && v.payment.method === 'cash').reduce((n, v) => n + v.total - (v.payment.credit ?? 0), 0)
+  const cashOut = POS.receiptsOf(s, 'S-14').filter((v) => v.kind === 'return' && v.refund.method === 'cash').reduce((n, v) => n + v.refund.amount, 0)
+  check(x.returns.count === 6 && near(x.expectedCash, 150 + cashIn - cashOut) && near(x.returns.cash, cashOut), `X report: ${x.returns.count} returns, cash refunds ${money(x.returns.cash)}, expected cash ${money(x.expectedCash)}`)
+  const z = POS.tillClose(s, { ...base, counted: x.expectedCash, float: 150 })
+  check(z.ok && z.report.overShort === 0 && z.report.reconciliation.match, `Z report balances and reconciles with returns (${z.summary})`)
+  s = z.state
+
+  // outages: posdb down queues the return (the card refund is made at once), SAP down waits, the payment provider down
+  const card2 = take(POS.sale(s, { ...base, lines: [{ sku: 'H-500', qty: 2 }], payment: { method: 'card' } }), 'card sale before the outages')
+  s = setBackend(s, 'posdb', { up: false })
+  r = take(POS.returnSale(s, { ...base, of: card2.receipt.id, lines: [{ sku: 'H-500', qty: 1, reason: 'unwanted' }] }), 'return with posdb down')
+  check(r.offline && r.receipt.pending.includes('posdb') && refunds(s, card2.receipt.id).length === 1, 'posdb down: the return is queued, the card refund is made')
+  s = setBackend(s, 'posdb', { up: true })
+  take(POS.syncQueue(s, { store: 'S-14' }), 'sync after posdb')
+  take(POS.syncQueue(s, {}), 'second sync')
+  check(rows(s, 'dbo.pos_returns').filter((v) => v.return_id === r.receipt.id).length === 1 && refunds(s, card2.receipt.id).length === 1, 'the queued return is booked once and refunded once')
+  s = setBackend(s, 'erp', { up: false })
+  r = take(POS.returnSale(s, { ...base, of: card2.receipt.id, lines: [{ sku: 'H-500', qty: 1, reason: 'unwanted' }] }), 'return with SAP down')
+  check(r.receipt.pending.includes('sap'), 'SAP down: the return waits for SAP')
+  s = setBackend(s, 'erp', { up: true })
+  take(POS.retryPostings(s), 'retry SAP')
+  take(POS.retryPostings(s), 'retry again')
+  check(s.sap.docs.filter((d) => d.matnr === r.receipt.id && d.mvt === '252').length === 1, 'the return posts to SAP once')
+  const card3 = take(POS.sale(s, { ...base, lines: [{ sku: 'H-100', qty: 2 }], payment: { method: 'card' } }), 'card sale before the provider outage')
+  s = setBackend(s, 'psp', { up: false })
+  const refused = POS.returnSale(s, { ...base, of: card3.receipt.id, lines: [{ sku: 'H-100', qty: 1, reason: 'unwanted' }] })
+  check(!refused.ok && /cash|store credit/i.test(refused.summary), `provider down: no card refund, cash or store credit offered (${refused.summary})`)
+  r = take(POS.returnSale(s, { ...base, of: card3.receipt.id, lines: [{ sku: 'H-100', qty: 1, reason: 'unwanted' }], refund: 'pending' }), 'card refund kept pending')
+  check(r.receipt.pending.includes('psp') && refunds(s, card3.receipt.id).length === 0, 'the card refund is pending')
+  s = setBackend(s, 'psp', { up: true })
+  take(POS.retryPostings(s), 'retry the refund')
+  take(POS.retryPostings(s), 'retry the refund again')
+  check(refunds(s, card3.receipt.id).length === 1 && !POS.receiptsOf(s, 'S-14').find((v) => v.id === r.receipt.id).pending.length, 'the pending card refund is made once')
+  r = take(POS.returnSale(setBackend(s, 'psp', { up: false }), { ...base, of: card3.receipt.id, lines: [{ sku: 'H-100', qty: 1, reason: 'unwanted' }], refund: 'cash' }), 'provider down: cash instead')
+
+  // an online order returned at the till goes through returns-prc-api (the store return of the store tablet)
+  const d = driver()
+  const oid = d.order([{ sku: 'H-200', qty: 2 }, { sku: 'H-100', qty: 1 }])
+  d.deliver(oid)
+  const on = POS.returnableOf(d.s, oid)
+  check(on.online && on.lines.length === 2, `an online order is found at the till (${on.error ?? ''})`)
+  const o = POS.onlineReturn(d.s, { ...base, orderId: oid, lines: [{ sku: 'H-200', qty: 1, reason: 'damaged' }] })
+  check(o.ok && near(sor.payments(o.state).find((p) => p.orderId === oid)?.refunded, 2.8), `online order: 1 loaf refunded by the payment provider (${o.summary})`)
+})
+
 // ---------- 11. customer sign-in lockout ----------
 part('sign-in lockout', () => {
   const memory = new Map()
@@ -726,6 +855,843 @@ part('outages degrade and recover once', () => {
   check(ofH100(n) === 0 && appLogs(n, IN.NIGHTLY_JOB).some((l) => l.level === 'ERROR' && /H-100/.test(l.text)) && incs.length === 1, `SAP down at 02:30: no purchase order, an ERROR in the job log and one incident (${incs.length})`)
   n = advance(setBackend(n, 'erp', { up: true }), DAY)
   check(ofH100(n) === 1, `SAP back: the next night orders H-100 once (${ofH100(n)})`)
+})
+
+// ---------- 15. customer mail reaches cases: webmail -> mail server -> Email-to-Case -> the case and Salesforce ----------
+part('customer mail reaches cases', () => {
+  const agent = { user: 'priya.shah', name: 'Priya Shah' }
+  const mara = CUSTOMER.email
+  const svc = CS.SERVICE_MAILBOX
+  let s = CS.syncCases(openConsole())
+  const later = (x, ms) => ({ ...x, clock: (x.clock ?? 0) + ms })
+  const box = (x, who, folder = 'INBOX') => x.mailServer.accounts[who]?.folders?.[folder] ?? []
+  const caseNo = CS.allCases(s).find((c) => c.customerId === CUSTOMER.id && CS.isActive(c))?.id
+  check(caseNo, `a seeded open case of ${CUSTOMER.id}`)
+  const write = (x, subject, text, from = mara) => {
+    const r = MS.customerSend(x, from, { to: [`Brightmart Customer Service <${svc}>`], subject, text })
+    check(r.result?.ok, `the webmail sends "${subject}" (${r.result?.error})`)
+    return r
+  }
+
+  // a fresh practice: the first mail of a customer reaches the service mailbox and opens a case at once
+  const fresh = CS.customerMail(openConsole(), mara, { to: [svc], subject: 'Hello', text: 'My first question.' })
+  check(fresh.result?.ok && !fresh.result.bounced.length && fresh.cases?.results?.[0]?.action === 'new', `a fresh practice: the first customer mail opens a case (${fresh.cases?.message ?? fresh.result?.bounced?.[0]?.reply})`)
+  check(CS.allCases(fresh.state).length > 1, 'a fresh practice: the seeded cases are there too')
+
+  // the agent asks for photos: the reply carries the thread token and arrives in Mara's mailbox
+  let r = CS.replyToCase(s, caseNo, { ...CS.fillTemplate(s, CS.caseOf(s, caseNo), 'photos', agent), then: 'Waiting on customer' }, agent)
+  check(r.ok, `the agent replies on ${caseNo} (${r.message})`)
+  s = later(r.state, 2 * HOUR)
+  const asked = box(s, mara).find((m) => m.subject.includes(`[${caseNo}]`))
+  check(asked && /^Brightmart Customer Service <service@/.test(asked.from), `the reply with [${caseNo}] is in Mara's inbox`)
+
+  // Mara answers: SMTP on port 25 from her provider, delivered to the service mailbox, a copy in her Sent folder
+  const sent = write(s, `Re: ${asked.subject}`, 'Here are the photos of the box.')
+  const mid = sent.result.messageId
+  check(/@mail\.example>$/.test(mid), `the message ID is her provider's (${mid})`)
+  check(box(sent.state, svc).some((m) => m.messageId === mid && !m.flags.includes('\\Seen')), 'the mail is in the service INBOX, unseen')
+  check(box(sent.state, mara, 'Sent').some((m) => m.messageId === mid), 'a copy is in her Sent folder')
+  const smtp = sent.state.mailServer.log.filter((l) => l.client === 'mx.mail.example').map((l) => l.text)
+  check(smtp.some((x) => x.startsWith('RCPT TO:<service@')) && smtp.some((x) => /250 2\.0\.0 Ok: queued as/.test(x)), 'Postfix logs the SMTP dialogue of mx.mail.example')
+  check(sent.state.mailServer.log.some((l) => l.proto === 'LMTP' && l.text.startsWith(mid) && /to=<service@/.test(l.text)), 'the delivery to the service mailbox is logged with the message ID')
+
+  // Email-to-Case: the mail joins the case, the waiting case opens and its resolution clock runs again
+  const paused = CS.caseOf(sent.state, caseNo).waitingSince
+  let e = CS.emailToCase(sent.state)
+  let c = CS.caseOf(e.state, caseNo)
+  const got = c.messages.at(-1)
+  check(e.ok && e.results.length === 1 && e.results[0].caseId === caseNo && e.results[0].action === 'reopened', `Email-to-Case files the mail on ${caseNo} (${e.message})`)
+  check(got.dir === 'in' && got.channel === 'Email' && got.messageId === mid && /photos/.test(got.text), 'the conversation has the customer mail, channel Email')
+  check(c.status === 'Open' && c.waitingSince === null && c.pausedMs >= 2 * HOUR && paused !== null, `Waiting on customer -> Open, the paused time is kept (${c.status}, ${c.pausedMs})`)
+  check(c.history.some((h) => h.text.includes(mid)), 'the case history has a line with the message ID')
+  check(box(e.state, svc).find((m) => m.messageId === mid)?.flags.includes('\\Seen'), 'Email-to-Case marks the mail \\Seen')
+  check(e.state.mailServer.log.some((l) => l.client === 'Salesforce Email-to-Case' && l.proto === 'IMAP' && /UID STORE .*\\Seen/.test(l.text)), 'its IMAP session is in the mail server log')
+  const org = (x) => x.salesforce.orgs.Sandbox.records
+  check(org(e.state).EmailMessage?.some((m) => m.ParentId === c.sf.id && m.Incoming === true && m.MessageIdentifier === mid), 'Salesforce has the EmailMessage on the case')
+  check(org(e.state).Case.find((x) => x.Id === c.sf.id)?.Status === 'Working', 'the Salesforce case is Working again')
+  const again = CS.emailToCase(e.state)
+  check(again.state === e.state && !again.results.length, 'a second run takes nothing twice')
+
+  // a resolved case opens again; a closed case stays closed and the mail opens a follow-up case
+  s = CS.resolveCase(e.state, caseNo, { reason: 'Resolved: replacement sent' }, agent).state
+  e = CS.emailToCase(write(s, `Re: Case ${caseNo} is solved [${caseNo}]`, 'The replacement is broken too.').state)
+  check(CS.caseOf(e.state, caseNo).status === 'Open' && CS.caseOf(e.state, caseNo).resolvedAt === null, `the resolved case opens again (${CS.caseOf(e.state, caseNo).status})`)
+  s = CS.closeCase(CS.resolveCase(e.state, caseNo, { reason: 'Resolved: replacement sent' }, agent).state, caseNo, {}, agent).state
+  e = CS.emailToCase(write(s, `Re: Case ${caseNo} is solved [${caseNo}]`, 'One more thing.').state)
+  const follow = CS.caseOf(e.state, e.results[0]?.caseId)
+  check(CS.caseOf(e.state, caseNo).status === 'Closed' && follow && follow.id !== caseNo && follow.parentId === caseNo && follow.customerId === CUSTOMER.id && follow.channel === 'Email', `a closed case gets a follow-up case (${e.message})`)
+  check(follow && org(e.state).Case.find((x) => x.Id === follow.sf.id)?.ParentId === CS.caseOf(e.state, caseNo).sf.id, 'the Salesforce follow-up case points to its parent')
+
+  // without a case number: a new case for the customer Salesforce knows, and the auto-response with its number
+  e = CS.emailToCase(write(e.state, 'Where is my voucher?', 'I did not get the voucher from the store.').state)
+  c = CS.caseOf(e.state, e.results[0]?.caseId)
+  check(c && c.customerId === CUSTOMER.id && c.channel === 'Email' && c.status === 'New' && c.source === 'Email-to-Case' && c.subject === 'Where is my voucher?', `a mail without a case number opens a case for ${CUSTOMER.id} (${e.message})`)
+  const ack = box(e.state, mara).find((m) => m.subject.includes(`[${c?.id}]`))
+  check(ack && ack.text.includes(c.id), 'the auto-response with the case number arrives')
+  check(c && c.firstResponseAt === null, 'the auto-response is no first response')
+
+  // an unknown sender: a case without a customer, answered at the address of the mail
+  e = CS.emailToCase(write(e.state, 'Do you sell gift cards?', 'Hello, do you?', 'robin.vale@mail.example').state)
+  c = CS.caseOf(e.state, e.results[0]?.caseId)
+  check(c && c.customerId === null && c.supplied?.email === 'robin.vale@mail.example', `an unknown sender gives a case without a customer (${c?.customerId})`)
+  check(box(e.state, 'robin.vale@mail.example').some((m) => m.subject.includes(`[${c?.id}]`)), 'the unknown sender gets the auto-response')
+  r = CS.replyToCase(e.state, c.id, { text: 'Yes, at every till.', then: 'Resolved' }, agent)
+  check(r.ok && box(r.state, 'robin.vale@mail.example').some((m) => /Yes, at every till/.test(m.text)), `the agent answers the unknown sender (${r.message})`)
+
+  // the mail server down: nothing reaches customer service, the customer gets the bounce
+  const down = MS.customerSend(MS.setMailServer(e.state, { up: false }), mara, { to: [svc], subject: 'Hello?', text: 'Anyone?' })
+  check(down.result.bounced.length === 1 && !box(down.state, svc).some((m) => m.subject === 'Hello?') && box(down.state, mara).some((m) => m.subject === 'Undelivered Mail Returned to Sender'), 'mail server down: the customer gets a bounce')
+
+  // templates read naturally without an order, a tracking number or a refund
+  const plain = CS.openCase(e.state, { subject: 'Broken mug', customerId: 'C-8', category: 'Damaged item' }, agent)
+  for (const x of [plain.case, ...CS.allCases(plain.state).slice(0, 4)])
+    for (const t of CS.TEMPLATES) {
+      const f = CS.fillTemplate(plain.state, x, t.id, agent)
+      check(!/ - |\{|\}|undefined|null|order -|-\./.test(`${f.subject}\n${f.text}`), `template ${t.id} on ${x.id} reads: ${f.subject} | ${f.text.split('\n')[2]}`)
+    }
+  check(CS.fillTemplate(plain.state, plain.case, 'photos', agent).text.includes('the item you ordered'), 'Ask for photos: "the item you ordered" without an order')
+})
+
+// ---------- 15. infrastructure down: an alert and one incident per outage; Service Bus and ServiceNow queue ----------
+part('infrastructure outages raise one incident', () => {
+  const d = driver()
+  const incs = (s, key) => (s.servicenow?.tables?.incident ?? []).filter((x) => x.correlation_id === key)
+  const alertOf = (s, id) => monitoringView(s).alerts.find((a) => a.id === `infra-down:${id}`)
+  const errors = (s, t, re) => s.apps.filter((a) => a.env === 'Sandbox' && (a.logs ?? []).some((l) => l.t >= t && l.level === 'ERROR' && re.test(l.text))).length
+  const ids = (s) => s.kafka.clusters['brightmart-events'].brokers.map((b) => b.id)
+
+  // Kafka: every broker stopped, then started again
+  let s = ids(d.s).reduce((x, id) => stopBroker(x, 'brightmart-events', id).state, d.s)
+  s = advance(s, 20 * MINUTE)
+  check(alertOf(s, 'kafka')?.severity === 'Critical', 'Kafka down: a Critical infrastructure alert')
+  check(incs(s, 'infra:kafka').length === 1 && incs(s, 'infra:kafka')[0].state === '1', `Kafka down for 20 minutes: one incident (${incs(s, 'infra:kafka').length})`)
+  check(errors(s, d.s.clock, /Kafka cluster brightmart-events is not reachable/) > 0, 'Kafka down: the producing apps log an ERROR')
+  s = advance(ids(s).reduce((x, id) => startBroker(x, 'brightmart-events', id).state, s), 2 * MINUTE)
+  const k = incs(s, 'infra:kafka')
+  check(k.length === 1 && k[0].state === '6' && /answered again/.test(k[0].close_notes) && !alertOf(s, 'kafka'), `Kafka back: the incident is resolved with a close note, the alert is gone (${k[0]?.close_notes})`)
+
+  // SQL Server and the mail server, the same way
+  for (const [id, down, up] of [
+    ['sql', (x) => ((x = structuredClone(x)), (x.databases.servers['brightmart-sql'].up = false), x), (x) => ((x = structuredClone(x)), (x.databases.servers['brightmart-sql'].up = true), x)],
+    ['mail', (x) => setMailServer(x, { up: false }), (x) => setMailServer(x, { up: true })],
+  ]) {
+    let x = advance(down(d.s), 10 * MINUTE)
+    check(alertOf(x, id) && incs(x, `infra:${id}`).length === 1, `${id} down: an alert and one incident (${incs(x, `infra:${id}`).length})`)
+    x = advance(up(x), 2 * MINUTE)
+    check(incs(x, `infra:${id}`).length === 1 && incs(x, `infra:${id}`)[0].state === '6' && !alertOf(x, id), `${id} back: the incident is resolved`)
+  }
+
+  // Service Bus: a pickup order's store copy waits without using up attempts, a stock count queues its message; both go once
+  s = SB.setNamespaceUp(d.s, 'brightmart-bus', false)
+  const placed = shopCall(s, { type: 'checkout', items: [{ sku: 'H-200', qty: 1 }], fulfilment: 'pickup' })
+  check(placed.ok, `Service Bus down: a pickup order is still placed (${placed.status})`)
+  const orderId = placed.data.orderId
+  const store = (x) => ev.eventsFor(x, { orderId }).find((e) => e.type === 'order.placed')?.copies.find((c) => c.sub === 'store')
+  s = advance(placed.state, 20 * MINUTE)
+  check(store(s)?.status === 'waiting' && store(s).attempts === 0, `Service Bus down: the store copy waits, no attempt used (${store(s)?.status} ${store(s)?.attempts})`)
+  check(incs(s, 'infra:servicebus').length === 1, 'Service Bus down: one incident')
+  const counted = (x) => x.serviceBus.namespaces['brightmart-bus'].topics['store-events'].subscriptions.analytics.messages.filter((m) => /"onHand":17/.test(m.body)).length
+  const cnt = ops.operationOf('stock-count').run(s, { storeId: 'S-12', sku: 'H-100', qty: 17 })
+  check(cnt.ok && counted(cnt.state) === 0, `Service Bus down: the count is saved and its message queued (${cnt.summary})`)
+  s = advance(SB.setNamespaceUp(cnt.state, 'brightmart-bus', true), HOUR)
+  check(store(s)?.status === 'delivered' && counted(s) === 1, `Service Bus back: the store copy is delivered and the count sent once (${store(s)?.status}, ${counted(s)})`)
+  check(incs(s, 'infra:servicebus')[0]?.state === '6', 'Service Bus back: the incident is resolved')
+
+  // ServiceNow: nothing is written while it is down; each queued incident is created once when it is back
+  const n0 = (d.s.servicenow?.tables?.incident ?? []).length
+  s = advance(stopApp(SN.setServicenowUp(d.s, false), 'store-ops-prc-api', 'Sandbox'), MINUTE)
+  s = advance(shopCall(s, { type: 'checkout', items: [{ sku: 'H-200', qty: 1 }], fulfilment: 'pickup' }).state, 40 * MINUTE)
+  const all = (x) => (x.servicenow?.tables?.incident ?? []).length
+  check(all(s) === n0 && alertOf(s, 'servicenow') && monitoringView(s).alerts.some((a) => a.rule === 'consumer-lag'), `ServiceNow down: the alerts show and no incident is written (${all(s) - n0})`)
+  s = advance(finishDeploys(startApp(s, 'store-ops-prc-api', 'Sandbox')), 10 * MINUTE)
+  const fault = ops.operationOf('raise-incident').run(s, { summary: 'Scale at till 2 reads wrong' })
+  check(fault.ok && all(fault.state) === n0, `ServiceNow down: a reported fault is queued (${fault.summary})`)
+  s = advance(SN.setServicenowUp(fault.state, true), 5 * MINUTE)
+  s = advance(s, HOUR)
+  const of = (re) => (s.servicenow.tables.incident ?? []).filter((x) => re.test(`${x.correlation_id} ${x.short_description}`))
+  check(of(/^lag:store /).length === 1 && of(/Scale at till 2/).length === 1, `ServiceNow back: the lag incident and the fault are created once (${of(/^lag:store /).length}, ${of(/Scale at till 2/).length})`)
+  check(incs(s, 'infra:servicenow').length === 1 && incs(s, 'infra:servicenow')[0].state === '6', 'ServiceNow back: its own outage is recorded once, resolved')
+})
+
+// ---------- 16. after-sales: returns and refunds survive outages, and complete once ----------
+part('returns survive outages', () => {
+  const inbox = (s) => s.mailServer?.accounts?.[CUSTOMER.email]?.folders?.INBOX ?? []
+  const mailsOf = (s, re) => inbox(s).filter((m) => re.test(m.subject ?? '')).length
+  const refundEvents = (s, id) => ev.eventsFor(s, { orderId: id, type: 'payment.refunded' })
+  const delivered = (items = [{ sku: 'H-603', qty: 1 }]) => {
+    const d = driver()
+    const id = d.order(items)
+    d.deliver(id)
+    return { d, id }
+  }
+
+  // the payment provider down: the goods come back, the refund is kept as pending (visible everywhere), retried by
+  // returns-prc-api and made once when the provider answers again
+  {
+    const { d, id } = delivered()
+    const u0 = d.u('H-603')
+    const cap = d.pay(id).captured
+    d.s = setBackend(d.s, 'psp', { up: false })
+    const r = d.call({ type: 'return', orderId: id })
+    const o = d.order0(id)
+    check(r.ok && r.data?.status === 'REFUND_PENDING' && near(r.data.refundPending, cap) && Number(r.data.refunded) === 0, `PSP down: the return is taken with its refund pending (${r.status} ${JSON.stringify(r.data)})`)
+    check(o.status === 'RETURNED' && near(o.refundPending?.amount, cap) && d.u('H-603') === u0 + 1, `PSP down: the order is returned, the goods are back in SAP (${u0} -> ${d.u('H-603')}) and the refund is pending`)
+    check(d.pay(id).refunded === 0 && d.pay(id).status === 'REFUND PENDING' && refundEvents(d.s, id).length === 0, `PSP down: no money moved, Payments says ${d.pay(id).status}`)
+    check(sor.statusLabel(o) === 'Returned, refund pending', `Operations shows "${sor.statusLabel(o)}"`)
+    check(ev.eventsFor(d.s, { orderId: id, type: 'order.returned' }).length === 1, 'PSP down: order.returned is published once (SAP returns order and goods receipt)')
+    check(inbox(d.s).some((m) => /return for order/.test(m.subject) && /refund .* is delayed/.test(m.text ?? '')), 'PSP down: the return mail tells the customer the refund is delayed')
+    check(!d.call({ type: 'return', orderId: id }).ok, 'PSP down: a second return is refused')
+    const goodwill = sor.refund(setBackend(d.s, 'psp', { up: true }), d.pay(id).paymentId, 1, 'Goodwill')
+    check(!goodwill.ok, `a refund by hand cannot take the pending money twice (${goodwill.message})`)
+    d.s = advance(d.s, 15 * MINUTE)
+    check(d.order0(id).refundPending?.tries > 1 && d.pay(id).refunded === 0, `PSP still down: returns-prc-api tried again, the refund stays pending (tries ${d.order0(id).refundPending?.tries})`)
+    check((d.s.apps.find((a) => a.name === 'returns-prc-api' && a.env === 'Sandbox')?.logs ?? []).some((l) => l.level === 'WARN' && l.text.includes(`event:${o.refundPending.cid}`) && /still pending/.test(l.text)), 'returns-prc-api logs the pending refund with the correlation ID of the return')
+    // the provider back while returns-prc-api is stopped: nothing until the app runs again
+    d.s = advance(setBackend(stopApp(d.s, 'returns-prc-api', 'Sandbox'), 'psp', { up: true }), 15 * MINUTE)
+    check(d.order0(id).refundPending && d.pay(id).refunded === 0, 'returns-prc-api stopped: the pending refund waits')
+    d.s = advance(finishDeploys(startApp(d.s, 'returns-prc-api', 'Sandbox')), 15 * MINUTE)
+    d.s = advance(d.s, HOUR)
+    check(!d.order0(id).refundPending && d.order0(id).refundId && near(d.pay(id).refunded, cap) && d.pay(id).status === 'REFUNDED', `back: the refund ${d.order0(id).refundId} of ${money(cap)} is made (${d.pay(id).status}, ${money(d.pay(id).refunded)})`)
+    check(sor.statusLabel(d.order0(id)) === 'Returned', `Operations shows "${sor.statusLabel(d.order0(id))}"`)
+    check(mailsOf(d.s, /refund of EUR 9\.90 is on its way/) === 1, `back: one refund mail (${mailsOf(d.s, /refund of EUR 9\.90 is on its way/)})`)
+    sameRefundEverywhere(d, id, 'pending return refund')
+    uniqueIds(d.s, 'pending return refund')
+    sameStock(d, 'pending return refund')
+  }
+
+  // SAP down: the warehouse cannot book the goods, so nothing is restocked and nothing refunded; taken again later once
+  {
+    const { d, id } = delivered()
+    const u0 = d.u('H-603')
+    const r = shopCall(setBackend(d.s, 'erp', { up: false }), { type: 'return', orderId: id })
+    const o = r.state.shop.orders.find((x) => x.orderId === id)
+    check(!r.ok && o.status === 'DELIVERED' && !o.restocked && r.state.sap.materials['H-603'].unrestricted === u0 && sor.payments(r.state).find((p) => p.orderId === id).refunded === 0, `SAP down: the return answers ${r.status} and changes nothing`)
+    check((r.state.apps.find((a) => a.name === 'warehouse-sys-api' && a.env === 'Sandbox')?.logs ?? []).some((l) => l.level === 'ERROR' && /JCO_ERROR_COMMUNICATION/.test(l.text)), 'SAP down: warehouse-sys-api logs the failed goods receipt')
+    const again = d.call({ type: 'return', orderId: id })
+    check(again.ok && d.u('H-603') === u0 + 1, `SAP back: the return goes through once (${again.status})`)
+    sameRefundEverywhere(d, id, 'return after SAP outage')
+  }
+
+  // the mail cannot leave: the return and its refund stand, the return mail goes from the bus once the app runs
+  {
+    const { d, id } = delivered()
+    d.s = stopApp(d.s, 'notifications-sys-api', 'Sandbox')
+    const r = d.call({ type: 'return', orderId: id })
+    check(r.ok && d.order0(id).status === 'RETURNED' && near(d.pay(id).refunded, d.pay(id).captured), `notifications-sys-api stopped: the return and its refund go through (${r.status})`)
+    d.s = advance(finishDeploys(startApp(d.s, 'notifications-sys-api', 'Sandbox')), 10 * MINUTE)
+    d.s = advance(d.s, HOUR)
+    check(mailsOf(d.s, new RegExp(`return for order ${id} is registered`)) === 1, `notifications-sys-api back: the return mail arrives once (${mailsOf(d.s, new RegExp(`return for order ${id}`))})`)
+    check(!d.call({ type: 'return', orderId: id }).ok && d.pay(id).refunds.length === 1, 'the return is not taken (or refunded) a second time')
+    sameRefundEverywhere(d, id, 'return with the mail down')
+  }
+
+  // a part return at the store with the provider down: pending, no goods booked back, no second part while pending;
+  // the rest returned later restocks the order and the money adds up to what was captured
+  {
+    const { d, id } = delivered()
+    const u0 = d.u('H-603')
+    const cap = d.pay(id).captured
+    const ret = (amount) => ops.operationOf('store-return').run(d.s, { orderId: id, customerId: 'C-7', amount, reason: 'damaged' })
+    d.s = setBackend(d.s, 'psp', { up: false })
+    let out = ret(2)
+    d.s = out.state
+    check(out.ok && /pending/.test(out.summary) && near(d.order0(id).refundPending?.amount, 2) && d.order0(id).status === 'DELIVERED' && d.u('H-603') === u0, `PSP down: the part return is taken, its refund pending, no goods booked back (${out.summary})`)
+    check(!ret(1).ok, 'a second part return waits until the pending refund is made')
+    d.s = advance(setBackend(d.s, 'psp', { up: true }), 15 * MINUTE)
+    check(!d.order0(id).refundPending && near(d.pay(id).refunded, 2), `back: the part refund of 2.00 is made once (${money(d.pay(id).refunded)})`)
+    out = ret(Math.round((cap - 2) * 100) / 100)
+    d.s = out.state
+    check(out.ok && d.order0(id).status === 'RETURNED' && d.u('H-603') === u0 + 1 && near(d.pay(id).refunded, cap), `the rest returned: RETURNED, goods back once, ${money(d.pay(id).refunded)} of ${money(cap)} refunded (${out.summary})`)
+    sameRefundEverywhere(d, id, 'part return with the PSP down')
+    uniqueIds(d.s, 'part return with the PSP down')
+    sameStock(d, 'part return with the PSP down')
+  }
+
+  // Kafka down: the return stands, SAP and the other subscribers get its events once the brokers are back
+  {
+    const { d, id } = delivered()
+    const brokers = d.s.kafka.clusters['brightmart-events'].brokers.map((b) => b.id)
+    d.s = brokers.reduce((x, b) => stopBroker(x, 'brightmart-events', b).state ?? x, d.s)
+    const r = d.call({ type: 'return', orderId: id })
+    check(r.ok && d.refundDocs([d.order0(id).refundId]).length === 0, `Kafka down: the return goes through and its SAP posting waits (${r.status})`)
+    d.s = advance(brokers.reduce((x, b) => startBroker(x, 'brightmart-events', b).state ?? x, d.s), 15 * MINUTE)
+    sameRefundEverywhere(d, id, 'return with Kafka down')
+  }
+
+  // a short pick refunded while the mail server and the mail gateway are down: the refund mail goes out once they answer
+  {
+    const d = driver()
+    const id = d.order([{ sku: 'H-603', qty: 1 }, { sku: 'H-100', qty: 1 }])
+    d.capture(id)
+    d.toPicking(id)
+    const r = after.outOfStock(setBackend(setMailServer(d.s, { up: false }), 'notify', { up: false }), id, 'H-100')
+    check(r.event && !r.event.blocked, `mail down: the short pick is refunded (${r.event?.what})`)
+    d.s = advance(setBackend(setMailServer(r.state, { up: true }), 'notify', { up: true }), 5 * MINUTE)
+    check(mailsOf(d.s, /refund of EUR 1\.99 is on its way/) === 1, `mail back: one refund mail for the short pick (${mailsOf(d.s, /refund of EUR 1\.99/)})`)
+    sameRefundEverywhere(d, id, 'short pick with the mail down')
+  }
+
+  // a refund by customer service with the provider down changes nothing
+  {
+    const { d, id } = delivered()
+    const opened = CS.openCase(d.s, { subject: 'Damaged', customerId: 'C-7', orderId: id, category: 'Damaged item' }, { user: 'priya.shah', name: 'Priya Shah' })
+    const r = CS.refundForCase(setBackend(opened.state, 'psp', { up: false }), opened.case.id, 3, 'Damaged item', { user: 'priya.shah', name: 'Priya Shah' })
+    check(!r.ok && sor.payments(r.state).find((p) => p.orderId === id).refunded === 0, `PSP down: the case refund is refused and nothing moves (${r.message})`)
+  }
+})
+
+// ---------- 16. an online order after checkout: every system tells the same story at every step ----------
+part('order life cycle everywhere', () => {
+  const MAILS = [['confirmed', /is confirmed$/], ['on its way', /is on its way$/], ['ready', /is ready for pickup$/], ['delivered', /is delivered$/], ['collected', /^Thank you for collecting/], ['missed', /^We missed you/], ['reminder', /is waiting for you$/], ['cancelled', /is cancelled/], ['substituted', /replaces/], ['short', /back for|not charged/]]
+  const mailsOf = (s, id) => (s.mailServer?.accounts?.[CUSTOMER.email]?.folders?.INBOX ?? []).filter((m) => (m.subject ?? '').includes(id))
+  const kinds = (s, id) => mailsOf(s, id).map((m) => MAILS.find(([, re]) => re.test(m.subject))?.[0] ?? m.subject)
+  const sqlRows = (s) => DB.tablesOf(DB.serverOf(DB.upgradeDatabases(structuredClone(s)), 'brightmart-sql'))?.['dbo.order_events']?.rows ?? []
+  const oraRows = (s) => DB.tablesOf(DB.serverOf(DB.upgradeDatabases(structuredClone(s)), 'brightmart-ora'))?.['BRIGHTMART.SHIPMENTS']?.rows ?? []
+  const dwRows = (s) => s.snowflake?.dbs?.BRIGHTMART_DW?.schemas?.EVENTS?.tables?.FACT_ORDER_EVENTS?.rows ?? []
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  const SHOWN = { CONFIRMED: 'CONFIRMED', PICKING: 'PICKING', IN_TRANSIT: 'IN_TRANSIT', READY: 'READY', DELIVERED: 'DELIVERED', CANCELLED: 'CANCELLED' }
+  // want: { status, issued (SAP goods issue and its documents), captured (the money taken), events, mails }
+  const agree = (d, id, label, want) => {
+    const o = d.order0(id)
+    const tag = `${o?.fulfilment} ${id} ${label}`
+    check(o?.status === want.status, `${tag}: the shop order is ${o?.status}, expected ${want.status}`)
+    const tr = shopCall(d.s, { type: 'tracking', orderId: id })
+    check(tr.data?.status === SHOWN[want.status], `${tag}: the tracking the customer sees says ${tr.data?.status}`)
+    check(ctl.shipments(d.s).find((x) => x.orderId === id)?.status === want.status, `${tag}: Operations Orders says ${ctl.shipments(d.s).find((x) => x.orderId === id)?.status}`)
+    if (want.stage) check(sor.wmsOrders(d.s).find((x) => x.orderId === id)?.stage === want.stage, `${tag}: the WMS job is ${sor.wmsOrders(d.s).find((x) => x.orderId === id)?.stage}, expected ${want.stage}`)
+    // SAP: the goods issue moves the stock and posts delivery, 601, invoice and its accounting document, once
+    const docs = (d.s.sap.docs ?? []).filter((x) => x.ref === o.salesOrder)
+    const n = (re) => docs.filter((x) => re.test(x.type ?? '')).length
+    const issued = Boolean(d.sales(id)?.goodsIssued)
+    const one = want.issued ? 1 : 0
+    check(issued === want.issued && n(/^Outbound delivery/) === one && n(/movement type 601/) === one && n(/^Invoice \(F2\)/) === one && n(/\(RV\)/) === one, `${tag}: SAP goods issue ${issued}, delivery ${n(/^Outbound delivery/)}, 601 ${n(/movement type 601/)}, invoice ${n(/^Invoice \(F2\)/)}, RV ${n(/\(RV\)/)} (expected ${one} each)`)
+    const invoice = docs.find((x) => /^Invoice \(F2\)/.test(x.type ?? ''))
+    if (invoice) check(near(invoice.amount, o.total), `${tag}: the SAP invoice is ${money(invoice.amount)}, the order total ${money(o.total)}`)
+    // the money: captured once, when the goods leave for the customer (shipped or collected)
+    const p = d.pay(id)
+    const caps = ev.eventsFor(d.s, { orderId: id, type: 'payment.captured' })
+    check(near(p.captured, want.captured ? o.total : 0) && caps.length === one && n(/Incoming payment/) === one, `${tag}: PSP captured ${money(p.captured)} (${p.status}), ${caps.length} payment.captured events, ${n(/Incoming payment/)} SAP incoming payments; expected ${want.captured ? money(o.total) : 'nothing'} once`)
+    if (caps[0]) check(near(caps[0].payload.amount, o.total), `${tag}: payment.captured says ${money(caps[0].payload.amount)}, the order total ${money(o.total)}`)
+    // none of these orders gives money back: no refund at the provider, on the bus or in SAP FI
+    check(p.refunded === 0 && !p.refunds.length && !ev.eventsFor(d.s, { orderId: id, type: 'payment.refunded' }).length && n(/Outgoing payment/) === 0, `${tag}: a refund where no money went back (PSP ${money(p.refunded)}, ${p.refunds.length} rows, ${n(/Outgoing payment/)} SAP outgoing payments)`)
+    // Salesforce: the Order follows the life of the order
+    const sfStatus = { CONFIRMED: 'Activated', PICKING: 'Activated', IN_TRANSIT: 'Shipped', READY: 'Ready for Pickup', DELIVERED: o.fulfilment === 'pickup' || o.fulfilment === 'curbside' ? 'Collected' : 'Delivered', CANCELLED: 'Cancelled' }[want.status]
+    const sfOrder = (d.s.salesforce?.orgs?.Sandbox?.records?.Order ?? []).find((x) => x.Brightmart_Order_Id__c === id)
+    check(sfOrder?.Status === sfStatus, `${tag}: the Salesforce Order is ${sfOrder?.Status}, expected ${sfStatus}`)
+    // the ship notice goes to the carrier of the order
+    const edi = (d.s.b2b?.tx ?? []).filter((x) => x.type === '856' && x.dir === 'out' && JSON.stringify(x.src ?? {}).includes(`"${id}"`))
+    if (want.issued && !(o.fulfilment === 'pickup' || o.fulfilment === 'curbside')) check(edi.length === 1 && edi[0].partner === (o.fulfilment === 'ship' ? 'kestrel' : 'bayline'), `${tag}: ${edi.length} EDI 856 to ${edi.map((x) => x.partner).join(', ') || 'nobody'}, expected one to ${o.fulfilment === 'ship' ? 'Kestrel Parcel' : 'Bayline Logistics'}`)
+    // Kafka: the order events in order, none twice; each copy landed once in SQL Server, Snowflake and Salesforce
+    const evs = ev.eventsFor(d.s, { orderId: id }).reverse()
+    check(same(evs.map((e) => e.type), want.events), `${tag}: the bus has ${evs.map((e) => e.type).join(', ')}; expected ${want.events.join(', ')}`)
+    const stuck = evs.flatMap((e) => e.copies.filter((c) => !['delivered', 'origin', 'sync'].includes(c.status)).map((c) => `${e.type} ${c.sub} ${c.status}`))
+    check(!stuck.length, `${tag}: copies not delivered: ${stuck.join(', ')}`)
+    const sql = sqlRows(d.s)
+    const dw = dwRows(d.s)
+    const tasks = d.s.salesforce?.orgs?.Sandbox?.records?.Task ?? []
+    for (const e of evs) {
+      const subs = e.copies.map((c) => c.sub)
+      if (subs.includes('reporting')) check(sql.filter((r) => r.event_id === e.id).length === 1, `${tag}: SQL Server has ${sql.filter((r) => r.event_id === e.id).length} rows of ${e.type} ${e.id}`)
+      if (subs.includes('dw')) check(dw.filter((r) => JSON.stringify(r).includes(`"${e.id}"`) || JSON.stringify(r).includes(`'${e.id}'`)).length === 1, `${tag}: Snowflake has ${dw.filter((r) => JSON.stringify(r).includes(e.id)).length} rows of ${e.type} ${e.id}`)
+      if (subs.includes('crm')) check(tasks.filter((t) => t.Brightmart_Event_Id__c === e.id).length === 1, `${tag}: Salesforce has ${tasks.filter((t) => t.Brightmart_Event_Id__c === e.id).length} tasks of ${e.type}`)
+    }
+    // the mails: one per milestone, in the order they happened, each reading right
+    check(same(kinds(d.s, id), want.mails), `${tag}: the customer got ${kinds(d.s, id).join(', ') || 'no mail'}; expected ${want.mails.join(', ')}`)
+    const listed = mailsOf(d.s, id)
+    for (const m of listed) mailReads(m, o, tag)
+    // the newest mail with the articles has the order as it is now
+    const newest = /^Total EUR ([\d.]+)$/m.exec(listed.filter((m) => /^Total EUR/m.test(m.text ?? '')).at(-1)?.text ?? '')
+    if (newest) check(near(newest[1], o.total), `${tag}: the newest mail says a total of ${newest[1]}, the order is ${money(o.total)}`)
+  }
+  // a mail lists the lines so they add up to the total (promotion and delivery fee as lines), names as the shop shows
+  // them; a pickup order says where to collect it and has no tracking number, a carrier order has its tracking number
+  const mailReads = (m, o, tag) => {
+    const text = m.text ?? ''
+    const what = `${tag}: mail "${m.subject}"`
+    check(!/\d+ x Brightmart /.test(text), `${what} names the articles with "Brightmart": ${text.split('\n').find((l) => / x Brightmart /.test(l))}`)
+    const total = /^Total EUR ([\d.]+)$/m.exec(text)
+    if (total) {
+      const sum = [...text.matchAll(/^.*?(-?)EUR ([\d.]+)$/gm)].filter((x) => !x[0].startsWith('Total')).reduce((n, x) => n + (x[1] ? -1 : 1) * Number(x[2]), 0)
+      check(near(sum, total[1]), `${what}: the lines add up to ${money(sum)}, the mail says a total of ${total[1]}`)
+    }
+    const store = o.fulfilment === 'pickup' || o.fulfilment === 'curbside'
+    if (store) check(!/tracking/i.test(text) && (/cancelled|collect/i.test(m.subject) || text.includes('Quay Street')), `${what} of a pickup order: ${text.split('\n')[2]}`)
+    else if (/is confirmed$|is on its way$|^We missed/.test(m.subject)) check(text.includes(o.trackingId), `${what} has no tracking number ${o.trackingId}`)
+  }
+  const later = (d, ms) => (d.s = advance(d.s, ms))
+  const CARRIER_EVENTS = ['order.placed', 'order.picked', 'order.packed', 'order.shipped', 'payment.captured']
+  const STORE_EVENTS = ['order.placed', 'order.picked', 'order.packed', 'order.ready']
+
+  // the handheld path for every way the shop offers: wave, pick, pack, load; then the carrier or the store handover
+  for (const way of ['delivery', 'ship', 'pickup', 'curbside']) {
+    const d = driver()
+    const store = way === 'pickup' || way === 'curbside'
+    const id = d.order(way === 'ship' ? [{ sku: 'H-603', qty: 1 }, { sku: 'H-100', qty: 2 }] : [{ sku: 'H-100', qty: 2 }, { sku: 'H-200', qty: 1 }], { fulfilment: way })
+    agree(d, id, 'placed', { status: 'CONFIRMED', stage: 'to do', issued: false, captured: false, events: ['order.placed'], mails: ['confirmed'] })
+    d.toPicking(id)
+    agree(d, id, 'released to the warehouse', { status: 'PICKING', stage: 'picking', issued: false, captured: false, events: ['order.placed'], mails: ['confirmed'] })
+    d.step(sor.confirmPick(d.s, id), 'pick')
+    d.step(sor.packOrder(d.s, id, 1, 2), 'pack')
+    d.step(sor.shipOrder(d.s, id), 'load')
+    later(d, 5 * MINUTE)
+    if (!store) {
+      agree(d, id, 'shipped', { status: 'IN_TRANSIT', stage: 'shipped', issued: true, captured: true, events: CARRIER_EVENTS, mails: ['confirmed', 'on its way'] })
+      check(oraRows(d.s).filter((r) => r.ORDER_ID === id).map((r) => r.STATUS).join() === 'IN_TRANSIT', `${id}: the carrier's Oracle shipment is ${oraRows(d.s).filter((r) => r.ORDER_ID === id).map((r) => r.STATUS).join()}`)
+      d.step(sor.scanParcel(d.s, id, 'hub'), 'hub scan')
+      d.step(sor.scanParcel(d.s, id, 'out'), 'out for delivery')
+      d.step(sor.scanParcel(d.s, id, 'delivered', 'Mara'), 'delivery scan')
+      later(d, 5 * MINUTE)
+      agree(d, id, 'delivered', { status: 'DELIVERED', issued: true, captured: true, events: [...CARRIER_EVENTS, 'order.delivered'], mails: ['confirmed', 'on its way', 'delivered'] })
+      check(oraRows(d.s).filter((r) => r.ORDER_ID === id).map((r) => r.STATUS).join() === 'DELIVERED', `${id}: the carrier's Oracle shipment is ${oraRows(d.s).filter((r) => r.ORDER_ID === id).map((r) => r.STATUS).join()}`)
+    } else {
+      // the bags wait at the store: no goods issue and no money taken until the customer has them
+      agree(d, id, 'ready for pickup', { status: 'READY', stage: 'shipped', issued: false, captured: false, events: STORE_EVENTS, mails: ['confirmed', 'ready'] })
+      sameStock(d, `${way} ready`)
+      for (let i = 0; i < 4 && d.order0(id).status !== 'DELIVERED'; i++) d.step(ctl.advanceShipment(d.s, id), 'store handover')
+      later(d, 5 * MINUTE)
+      agree(d, id, 'collected', { status: 'DELIVERED', issued: true, captured: true, events: [...STORE_EVENTS, 'order.collected', 'payment.captured'], mails: ['confirmed', 'ready', 'collected'] })
+    }
+    // the copy jobs of "After the order" and a quiet day after it change nothing that was told already
+    const r = ctl.advanceShipment(d.s, id)
+    if (r.ok) d.s = r.state
+    later(d, DAY)
+    check(kinds(d.s, id).length === 3 && d.pay(id).captured === d.order0(id).total, `${way} ${id}: a day later still 3 mails (${kinds(d.s, id).join(', ')}) and one capture`)
+    sameStock(d, `${way} complete`)
+  }
+
+  // a pickup order from the phone with the running promotion and a time slot: the mail shows the promotion as a line
+  // and says where and when to collect, without a tracking number
+  {
+    const d = driver()
+    const r = d.call({ type: 'checkout', channel: 'mobile', items: [{ sku: 'H-400', qty: 1 }, { sku: 'H-100', qty: 1 }], fulfilment: 'pickup', promo: 'FRESH10', slot: '10am to 12pm' })
+    const id = r.data?.orderId
+    const text = mailsOf(d.s, id)[0]?.text ?? ''
+    check(d.order0(id)?.total === 3.43 && d.order0(id)?.slot === '10am to 12pm', `the FRESH10 pickup order is 3.43 with its slot (${d.order0(id)?.total}, ${d.order0(id)?.slot})`)
+    check(text.includes('FRESH10 10% off fruit, veg and bakery: -EUR 0.16') && text.includes('1 x Bananas, EUR 1.60') && text.includes('Total EUR 3.43'), `the confirmation lists the promotion: ${text.replace(/\n/g, ' | ')}`)
+    check(text.includes('Brightmart Quay Street') && text.includes('10am to 12pm') && !/tracking/i.test(text), `the confirmation says where and when to collect: ${text.split('\n')[2]}`)
+    d.ship(id)
+    later(d, 5 * MINUTE)
+    agree(d, id, 'promotion ready', { status: 'READY', issued: false, captured: false, events: STORE_EVENTS, mails: ['confirmed', 'ready'] })
+  }
+
+  // the same orders through "After the order" (the steps the background customers take)
+  for (const way of ['delivery', 'pickup', 'curbside']) {
+    const d = driver()
+    const id = d.order([{ sku: 'H-300', qty: 1 }], { fulfilment: way })
+    for (let i = 0; i < 8; i++) {
+      const r = ctl.advanceShipment(d.s, id)
+      if (!r.ok) break
+      d.s = r.state
+    }
+    later(d, 5 * MINUTE)
+    const store = way !== 'delivery'
+    agree(d, id, 'after the order', { status: 'DELIVERED', issued: true, captured: true, events: store ? ['order.placed', 'order.picked', 'order.ready', 'order.collected', 'payment.captured'] : ['order.placed', 'order.picked', 'order.shipped', 'payment.captured', 'order.delivered'], mails: store ? ['confirmed', 'ready', 'collected'] : ['confirmed', 'on its way', 'delivered'] })
+    sameStock(d, `${way} after the order`)
+  }
+
+  // short pick and substitution on the handheld: SAP, the invoice and the capture follow the new total
+  for (const substitutions of [true, false]) {
+    const d = driver()
+    const id = d.order([{ sku: 'H-201', qty: 1 }, { sku: 'H-600', qty: 1 }], { fulfilment: 'delivery', substitutions })
+    d.toPicking(id)
+    d.step(sor.shortPick(d.s, id, 'H-201'), 'short pick')
+    d.step(sor.confirmPick(d.s, id), 'pick')
+    d.step(sor.packOrder(d.s, id, 1, 2), 'pack')
+    d.step(sor.shipOrder(d.s, id), 'load')
+    later(d, 5 * MINUTE)
+    // before the capture nothing was taken: the authorisation is reduced (payment.voided, partial), nothing is refunded
+    const refundEvent = substitutions ? [] : ['payment.voided']
+    agree(d, id, `shipped after a short pick (${substitutions ? 'substituted' : 'refunded'})`, { status: 'IN_TRANSIT', issued: true, captured: true, events: ['order.placed', ...refundEvent, ...CARRIER_EVENTS.slice(1)], mails: ['confirmed', substitutions ? 'substituted' : 'short', 'on its way'] })
+    const open = d.sales(id).items.filter((i) => !i.rejected).map((i) => i.matnr)
+    check(!open.includes('H-201') && open.includes('H-600') && open.length === (substitutions ? 2 : 1), `SAP delivers ${open.join(', ')} after the short pick of H-201`)
+    sameStock(d, 'short pick shipped')
+  }
+
+  // a delivery that fails: the carrier's exception reaches the customer and the systems; the next attempt delivers
+  {
+    const d = driver()
+    const id = d.order([{ sku: 'H-500', qty: 1 }])
+    d.ship(id)
+    d.step(sor.scanParcel(d.s, id, 'out'), 'out for delivery')
+    d.step(sor.scanParcel(d.s, id, 'failed'), 'delivery attempt failed')
+    later(d, 5 * MINUTE)
+    agree(d, id, 'delivery failed', { status: 'IN_TRANSIT', issued: true, captured: true, events: [...CARRIER_EVENTS, 'order.delivery-failed'], mails: ['confirmed', 'on its way', 'missed'] })
+    check(sor.parcels(d.s).find((x) => x.orderId === id)?.status === 'Attempt failed', 'the carrier view says Attempt failed')
+    check(oraRows(d.s).find((r) => r.ORDER_ID === id)?.STATUS === 'EXCEPTION', `the carrier's Oracle shipment is ${oraRows(d.s).find((r) => r.ORDER_ID === id)?.STATUS}, expected EXCEPTION`)
+    d.step(sor.scanParcel(d.s, id, 'out'), 'out again')
+    d.step(sor.scanParcel(d.s, id, 'delivered', 'Mara'), 'delivered the next day')
+    later(d, 5 * MINUTE)
+    agree(d, id, 'delivered at the second attempt', { status: 'DELIVERED', issued: true, captured: true, events: [...CARRIER_EVENTS, 'order.delivery-failed', 'order.delivered'], mails: ['confirmed', 'on its way', 'missed', 'delivered'] })
+  }
+
+  // a pickup order nobody collects: a reminder after a day, cancelled after the pickup window, nothing was taken
+  {
+    const d = driver()
+    const start = stockOf(d.s, 'H-102')
+    const id = d.order([{ sku: 'H-102', qty: 2 }], { fulfilment: 'pickup' })
+    d.ship(id)
+    later(d, 5 * MINUTE)
+    agree(d, id, 'waiting at the store', { status: 'READY', issued: false, captured: false, events: STORE_EVENTS, mails: ['confirmed', 'ready'] })
+    later(d, 26 * HOUR)
+    agree(d, id, 'a day uncollected', { status: 'READY', issued: false, captured: false, events: STORE_EVENTS, mails: ['confirmed', 'ready', 'reminder'] })
+    later(d, 3 * DAY)
+    agree(d, id, 'not collected in time', { status: 'CANCELLED', issued: false, captured: false, events: [...STORE_EVENTS, 'order.cancelled', 'payment.voided'], mails: ['confirmed', 'ready', 'reminder', 'cancelled'] })
+    const p = d.pay(id)
+    check(p.status === 'VOIDED' && p.refunded === 0, `the uncollected order's payment is ${p.status}, refunded ${money(p.refunded)}`)
+    check(d.sales(id).items.every((i) => i.rejected) && stockOf(d.s, 'H-102') === start, `the SAP lines are rejected and H-102 is back to ${start} (${stockOf(d.s, 'H-102')})`)
+    check(/not collected/.test(mailsOf(d.s, id).at(-1)?.text ?? ''), `the cancel mail says why: ${mailsOf(d.s, id).at(-1)?.text?.split('\n')[2]}`)
+    sameStock(d, 'uncollected pickup cancelled')
+    later(d, 2 * DAY)
+    check(kinds(d.s, id).length === 4, `two days later still 4 mails (${kinds(d.s, id).join(', ')})`)
+  }
+})
+
+// ---------- daily settlement: the provider's report of a day is matched with SAP FI at 04:00 ----------
+part('daily settlement reconciles', () => {
+  const JOB = ST.SETTLEMENT_JOB
+  const job = (s) => s.apps.find((a) => a.name === JOB && a.env === 'Sandbox')
+  const files = (s) => s.systems.servers['sftp.brightmart.lab'].files
+  // to 10 minutes after the next 04:00
+  const toRun = (d) => {
+    const next = (Math.floor((d.s.clock - 4 * HOUR) / DAY) + 1) * DAY + 4 * HOUR
+    d.s = advance(d.s, next - d.s.clock + 10 * MINUTE)
+  }
+  const d = driver()
+  check(job(d.s)?.status === 'Running' && job(d.s).schedules.some((x) => x.value === '0 0 4 * * ?' && x.enabled), `${JOB} is Running in Sandbox with its 04:00 schedule`)
+  const day1 = ST.dayOf(d.s.clock)
+
+  // a practice day of real business: a delivered web order, a captured order with a goodwill refund, a card sale at the till
+  const a = d.order([{ sku: 'H-100', qty: 2 }])
+  d.deliver(a)
+  const b = d.order([{ sku: 'H-200', qty: 1 }])
+  d.capture(b)
+  d.step(sor.refund(d.s, d.pay(b).paymentId, 1.5, 'Goodwill'), 'goodwill refund')
+  const till = POS.sale(d.s, { store: 'S-14', cashier: 'jade.murphy', lines: [{ sku: 'H-100', qty: 1 }], payment: { method: 'card' } })
+  check(till.ok, `card sale at the till (${till.summary})`)
+  d.s = till.state
+  const journal = ST.pspJournal(d.s).filter((x) => x.day === day1)
+  check(journal.filter((x) => x.type === 'CAPTURE').map((x) => x.ref).sort().join() === [a, b, till.receipt.id].sort().join(), `the provider journal has the 3 captures of the day (${journal.map((x) => `${x.type} ${x.ref}`).join(', ')})`)
+  check(ST.settlementDays(d.s).length === 0, 'no settlement before the night')
+
+  // 04:00: the provider's file is on SFTP, the job matched it, posted fees and payout, archived the file
+  toRun(d)
+  const r1 = ST.reportOf(d.s, day1)
+  check(r1?.status === 'RECONCILED', `day ${day1} is reconciled (${r1?.status}: ${r1?.message})`)
+  if (r1) {
+    const want = journal.filter((x) => x.type === 'CAPTURE').reduce((n, x) => n + x.amount, 0)
+    check(near(r1.psp.captures, want) && near(r1.psp.refunds, 1.5), `report: captures ${money(r1.psp.captures)} (want ${money(want)}), refunds ${money(r1.psp.refunds)}`)
+    check(r1.psp.fees > 0 && near(r1.psp.payout, r1.psp.captures - r1.psp.refunds - r1.psp.fees), `payout ${money(r1.psp.payout)} = captures - refunds - fees ${money(r1.psp.fees)}`)
+    check(near(r1.sap.captures, r1.psp.captures) && near(r1.sap.refunds, r1.psp.refunds) && near(r1.sap.open, 0) && r1.agree, `SAP agrees: captures ${money(r1.sap.captures)}, refunds ${money(r1.sap.refunds)}, open on card clearing ${money(r1.sap.open)}`)
+    check(r1.exceptions.length === 0, `no exceptions on a clean day (${r1.exceptions.map((x) => `${x.kind} ${x.ref}`).join(', ')})`)
+    check(r1.lines.filter((l) => l.type !== 'VOID').every((l) => l.sapDoc && l.order), 'every line has its SAP document and its order or receipt')
+    const posted = d.s.sap.docs.filter((x) => x.settlement === r1.batch)
+    check(posted.length === 2 && posted.some((x) => /fees/i.test(x.type) && near(x.amount, r1.psp.fees)) && posted.some((x) => /payout/i.test(x.type) && near(x.amount, r1.psp.payout)), `SAP has the fee and the payout document of ${r1.batch} (${posted.map((x) => x.type).join(', ')})`)
+    check(Object.keys(files(d.s)).some((k) => k.startsWith('/archive/settlement/') && k.includes(day1)) && !Object.keys(files(d.s)).some((k) => k.startsWith('/in/settlement/')), 'the settlement file was picked up from /in/settlement and archived')
+    check(job(d.s).logs.some((l) => l.text.startsWith(`event:${r1.cid} `) && l.text.includes(r1.batch)), `${JOB} logs the run with its correlation id ${r1.cid}`)
+  }
+  const docs0 = d.s.sap.docs.length
+  d.s = advance(d.s, 6 * HOUR)
+  check(ST.settlementDays(d.s).length === 1 && d.s.sap.docs.filter((x) => x.settlement).length === 2 && d.s.sap.docs.length >= docs0, 'the same night does not settle twice')
+
+  // day 2: the SAP postings consumer (inventory-sys-api) stopped while an order ships: the capture is with the provider and not in SAP
+  const day2 = ST.dayOf(d.s.clock)
+  const c = d.order([{ sku: 'H-300', qty: 1 }])
+  d.s = stopApp(d.s, 'inventory-sys-api', 'Sandbox')
+  d.deliver(c)
+  toRun(d)
+  const r2 = ST.reportOf(d.s, day2)
+  const ex = r2?.exceptions.find((x) => x.ref === c)
+  check(ex?.kind === 'PSP_NOT_SAP' && ex.status === 'OPEN' && !r2.agree, `a capture missing in SAP is an exception (${r2?.exceptions.map((x) => `${x.kind} ${x.ref}`).join(', ')})`)
+  check(r2 && near(r2.sap.open, -ex?.psp), `the card clearing account is short by the missing capture (open ${money(r2?.sap.open)})`)
+  // explain needs a note; a correction posts the missing amount in SAP and the day agrees
+  const fin = { user: 'ben.osei', name: 'Ben Osei' }
+  check(!ST.explainException(d.s, { day: day2, id: ex?.id, by: fin.user, note: '' }).ok, 'explaining needs a note')
+  const corr = ST.correctException(d.s, { day: day2, id: ex?.id, by: fin.user, note: 'Posted by hand: the SAP postings consumer was stopped' })
+  check(corr.ok, `correction posted (${corr.message})`)
+  d.s = corr.state
+  const r2b = ST.reportOf(d.s, day2)
+  check(r2b.exceptions.find((x) => x.id === ex?.id)?.status === 'CORRECTED' && r2b.agree && near(r2b.sap.open, 0), `after the correction the day agrees (open ${money(r2b.sap.open)})`)
+  check(d.s.sap.docs.some((x) => x.number === r2b.exceptions[0]?.correction && /Correction/.test(x.type)), 'the correction is an FI document in SAP')
+  const audit = ST.settlementAudit(d.s)
+  check(audit.some((x) => x.by === fin.user && x.action === 'CORRECTED' && x.id === ex?.id) && audit.some((x) => x.action === 'RECONCILED' && x.day === day1), `the audit trail has the run and the correction (${audit.map((x) => x.action).join(', ')})`)
+  d.s = startApp(d.s, 'inventory-sys-api', 'Sandbox')
+  d.s = finishDeploys(d.s)
+
+  // a duplicate capture and an amount that differs are found too (the provider's journal changed by hand: a test only)
+  {
+    const day3 = ST.dayOf(d.s.clock)
+    const e = d.order([{ sku: 'H-100', qty: 1 }])
+    d.deliver(e)
+    const t = structuredClone(d.s)
+    const j = t.systemsOfRecord.psp.journal
+    const cap = j.find((x) => x.type === 'CAPTURE' && x.ref === e)
+    j.push({ ...cap, id: `${cap.id}-dup` })
+    const item = t.sap.clearing.find((x) => x.ref === e && x.type === 'CAPTURE')
+    if (item) item.amount = Math.round((item.amount + 1) * 100) / 100
+    const dd = { s: t }
+    toRun(dd)
+    const r3 = ST.reportOf(dd.s, day3)
+    const kinds = (r3?.exceptions ?? []).filter((x) => x.ref === e).map((x) => x.kind).sort()
+    check(kinds.join() === 'AMOUNT,DUPLICATE', `a doubled capture and a changed SAP amount are exceptions (${kinds.join(', ')})`)
+    const amt = r3?.exceptions.find((x) => x.kind === 'AMOUNT')
+    const exp = ST.explainException(dd.s, { day: day3, id: amt?.id, by: fin.user, note: 'Rounding agreed with the provider' })
+    check(exp.ok && ST.reportOf(exp.state, day3).exceptions.find((x) => x.id === amt?.id)?.status === 'EXPLAINED', `an exception can be explained with a note (${exp.message})`)
+  }
+
+  // a stopped job settles nothing; started again, the next night catches up every day it missed
+  const before = ST.settlementDays(d.s).length
+  d.s = stopApp(d.s, JOB, 'Sandbox')
+  toRun(d)
+  check(ST.settlementDays(d.s).length === before, 'a stopped job settles nothing')
+  d.s = startApp(d.s, JOB, 'Sandbox')
+  d.s = finishDeploys(d.s)
+  toRun(d)
+  check(ST.settlementDays(d.s).length === before + 2, `started again, the next night settles both missed days (${ST.settlementDays(d.s).length - before})`)
+
+  // a console saved before the journal, brought up by state-upgrade, with shop traffic running over 04:00: the other
+  // jobs of 04:00 move the clock with their own calls, and the night is still settled; archived orders still count
+  {
+    const o = driver()
+    const old = o.order([{ sku: 'H-100', qty: 2 }])
+    o.deliver(old)
+    const x = structuredClone(o.s)
+    delete x.systemsOfRecord.psp.journal
+    delete x.systemsOfRecord.psp.journalSince
+    delete x.sap.clearing
+    delete x.settlement
+    delete x.dailyJobs[JOB]
+    x.apps = x.apps.filter((a) => a.name !== JOB)
+    x.schema = 2
+    o.s = upgradeState(x)
+    check(job(o.s)?.status === 'Running', 'state-upgrade brings settlement-nightly-job to a saved console')
+    o.step(sor.refund(o.s, o.pay(old).paymentId, 1, 'Goodwill'), 'refund of a payment captured before the journal')
+    const p = o.order([{ sku: 'H-102', qty: 1 }], { fulfilment: 'pickup' })
+    o.ship(p)
+    const sold = POS.sale(o.s, { store: 'S-14', cashier: 'jade.murphy', lines: [{ sku: 'H-100', qty: 1 }], payment: { method: 'card' } })
+    o.s = sold.state
+    const dayO = ST.dayOf(o.s.clock)
+    o.s = tr.setPace(o.s, 'normal')
+    const until = (Math.floor((o.s.clock - 4 * HOUR) / DAY) + 1) * DAY + 5 * HOUR
+    if (until - 6 * HOUR > o.s.clock) o.s = advance(o.s, until - 6 * HOUR - o.s.clock)
+    while (o.s.clock < until) o.s = tr.tick(o.s, 60)
+    const ro = ST.reportOf(o.s, dayO)
+    check(ro?.status === 'RECONCILED', `with traffic over 04:00 the night settles ${dayO} (${ro?.status ?? 'no report'}, job day ${o.s.dailyJobs[JOB]})`)
+    check(ro && !ro.exceptions.some((e) => e.kind === 'NO_ORDER') && ro.lines.some((l) => l.ref === sold.receipt.id) && ro.lines.some((l) => l.type === 'REFUND' && l.ref === old), `the old refund and the till sale are reported, no order is unknown (${ro?.exceptions.map((e) => `${e.kind} ${e.ref}`).join(', ')})`)
+    check(ro?.agree, `the busy day agrees (open ${money(ro?.sap?.open)}, ${ro?.exceptions.length} exception(s))`)
+  }
+
+  // a daily job that throws: an ERROR in its app's log, one incident, and the day counts as passed
+  {
+    registerDailyJob({ id: 'check-failing-job', app: JOB, env: 'Sandbox', at: 5 * HOUR, when: (s) => Boolean(s.checkFailingJob), run: () => { throw new Error('settlement file unreadable') } })
+    const f = { s: { ...structuredClone(d.s), checkFailingJob: true } }
+    const night = (Math.floor((f.s.clock - 5 * HOUR) / DAY) + 1) * DAY + 5 * HOUR
+    f.s = advance(f.s, night - f.s.clock + 10 * MINUTE)
+    const incs = (s) => (s.servicenow?.tables?.incident ?? []).filter((x) => /check-failing-job/.test(x.short_description ?? '')).length
+    check(job(f.s).logs.some((l) => l.level === 'ERROR' && /check-failing-job failed: settlement file unreadable/.test(l.text)) && incs(f.s) === 1, `a failing job logs an ERROR and raises one incident (${incs(f.s)})`)
+    const day = f.s.dailyJobs['check-failing-job']
+    f.s = advance(f.s, 2 * HOUR)
+    check(f.s.dailyJobs['check-failing-job'] === day && incs(f.s) === 1, 'it does not run again the same day')
+    f.s = advance(f.s, DAY)
+    check(f.s.dailyJobs['check-failing-job'] === day + 1 && incs(f.s) === 2, `the next day it runs once more (${incs(f.s)} incidents)`)
+  }
+
+  // SAP down at 04:00: nothing is posted, an ERROR and one incident; the next night settles it
+  {
+    const s0 = d.s
+    const dayN = ST.dayOf(s0.clock)
+    const n = { s: setBackend(s0, 'erp', { up: false }) }
+    toRun(n)
+    const incs = (n.s.servicenow?.tables?.incident ?? []).filter((x) => x.short_description?.includes(JOB))
+    check(!ST.reportOf(n.s, dayN) || ST.reportOf(n.s, dayN).status !== 'RECONCILED', 'SAP down: the day is not reconciled')
+    check(job(n.s).logs.some((l) => l.level === 'ERROR' && /SAP/.test(l.text)) && incs.length === 1, `SAP down: an ERROR in the job log and one incident (${incs.length})`)
+    n.s = setBackend(n.s, 'erp', { up: true })
+    toRun(n)
+    check(ST.reportOf(n.s, dayN)?.status === 'RECONCILED', `SAP back: the next night settles ${dayN}`)
+  }
+})
+
+// ---------- staff access follows Workday: joiner, mover, leaver through hr-identity-sync ----------
+part('staff access follows Workday', () => {
+  const APP = STAFF.SYNC_APP
+  const acc = (s, user) => STAFF.staffAccounts(s).find((a) => a.user === user)
+  const mirror = (s) => AUTH.setDirectory(STAFF.staffAccounts(s), { quiet: true })
+  const signIn = (s, user) => (mirror(s), AUTH.checkSignIn(user, AUTH.PRACTICE_PASSWORD))
+  let s = WD.upgradeWorkday(openConsole())
+  check(s.apps.find((a) => a.name === APP && a.env === 'Sandbox')?.status === 'Running', `${APP} runs in Sandbox`)
+  const seeded = STAFF.staffAccounts(s)
+  check(seeded.length === 8 && seeded.every((a) => a.status === 'Active' && a.source === 'Workday'), `the 8 practice accounts are seeded from Workday (${seeded.length})`)
+  check(AUTH.USERS.map((u) => `${u.user} ${u.role}`).join() === seeded.map((a) => `${a.user} ${a.role}`).join(), 'the seeded accounts are the practice accounts of the sign-in page')
+  check(AUTH.USERS.every((u) => signIn(s, u.user).ok), 'every seeded practice account signs in')
+
+  // joiner: Hire Employee on the Workday screen; Workday tells the sync at once
+  const hired = STAFF.afterBusinessProcess(WD.hireWorker(s, { first: 'Maya', last: 'Lind', job: 'JP_CASHIER', loc: 'LOC_PIER_01', email: '' }))
+  check(hired.result.ok && /maya\.lind account created with role Store associate/.test(hired.result.text), `the hire reports the new account: ${hired.result.text}`)
+  s = hired.state
+  check(s.workday.workers['21101']?.name === 'Priya Shah', 'the practice staff are workers of Workday (21101 Priya Shah)')
+  const maya = acc(s, 'maya.lind')
+  check(maya?.status === 'Active' && maya.role === 'Store associate' && maya.source === 'Workday' && maya.sync === s.clock, `maya.lind is an active Store associate synced now (${JSON.stringify(maya)})`)
+  check(signIn(s, 'maya.lind').ok && AUTH.modulesOf(AUTH.userOf('maya.lind').role).includes('store'), 'the joiner signs in and opens Store')
+  const ch = STAFF.accessChanges(s).at(-1)
+  check(ch?.user === 'maya.lind' && ch.by === APP && /Workday Hire BP-\d+ by kbrand/.test(ch.bp) && ch.cid, `the audit trail says who, when and what (${JSON.stringify(ch)})`)
+  const logs = s.apps.find((a) => a.name === APP && a.env === 'Sandbox').logs
+  check(logs.some((l) => l.text.startsWith(`event:${ch?.cid} `) && /Account created with role Store associate/.test(l.text)), `${APP} logs the change with its correlation id`)
+  check((s.observability?.splunk?.events ?? []).some((e) => e.app === APP && e.correlationId === ch?.cid), `the log line of ${APP} is in Splunk with the correlation id`)
+  check(s.workday.log.some((l) => l.app === APP && l.kind === 'RaaS' && l.op === 'INT_Worker_Events' && l.user === 'ISU_BRIGHTMART_HCM' && l.ok), 'Workday shows the RaaS call of the sync as its integration system user')
+  const evt = ev.eventsFor(s, { type: 'staff.access-changed' }).find((e) => e.payload.user === 'maya.lind')
+  check(evt?.topic === 'brightmart.security.v1' && evt.cid === ch?.cid && evt.payload.change === 'created', 'staff.access-changed for maya.lind is on brightmart.security.v1 with the same correlation id')
+
+  // mover: Priya moves from customer service to finance
+  const moved = STAFF.afterBusinessProcess(WD.changeJobOf(s, { worker: '21101', job: 'JP_FINANCE_ANALYST' }))
+  s = moved.state
+  check(acc(s, 'priya.shah')?.role === 'Finance analyst', `the mover gets the new role (${acc(s, 'priya.shah')?.role})`)
+  mirror(s)
+  check(AUTH.modulesOf(AUTH.userOf('priya.shah').role).includes('invoices') && !AUTH.modulesOf(AUTH.userOf('priya.shah').role).includes('cases'), 'the mover sees Invoices and no longer Cases')
+  check(/Role changed from Customer service agent to Finance analyst/.test(STAFF.accessChanges(s).at(-1)?.what ?? ''), 'the audit trail has the role change')
+
+  // leaver: Ben is terminated today: he cannot sign in, and the message says why
+  const left = STAFF.afterBusinessProcess(WD.terminateWorker(s, { worker: '21104', reason: 'Resignation' }))
+  s = left.state
+  check(acc(s, 'ben.osei')?.status === 'Disabled', `the leaver is disabled (${acc(s, 'ben.osei')?.status})`)
+  const refused = signIn(s, 'ben.osei')
+  check(!refused.ok && refused.reason === 'Account disabled' && /Workday ended the employment/.test(refused.message), `the leaver cannot sign in: ${refused.message}`)
+  check(ev.eventsFor(s, { type: 'staff.access-changed' }).some((e) => e.payload.user === 'ben.osei' && e.payload.change === 'disabled'), 'the leaver is on the bus as disabled')
+
+  // a future dated termination: active until the date, then the schedule of the sync disables the account
+  const tomorrow = WD.wdDate(s.clock + DAY)
+  s = STAFF.afterBusinessProcess(WD.terminateWorker(s, { worker: '21103', date: tomorrow })).state
+  check(acc(s, 'ana.kowalski')?.status === 'Active', 'a termination dated tomorrow leaves the account active today')
+  s = advance(s, DAY + 10 * MINUTE)
+  check(acc(s, 'ana.kowalski')?.status === 'Disabled', `on the termination date the schedule disables it (${acc(s, 'ana.kowalski')?.status})`)
+
+  // a job without a Brightmart role gets no account
+  s = STAFF.afterBusinessProcess(WD.hireWorker(s, { first: 'Hugo', last: 'Brandt', job: 'JP_HR_ANALYST', loc: 'LOC_BRIGHTMART_HQ' })).state
+  check(!acc(s, 'hugo.brandt'), 'an HR analyst gets no Brightmart account')
+
+  // a stopped sync changes nothing; started again, it catches up from its watermark
+  s = stopApp(s, APP, 'Sandbox')
+  s = STAFF.afterBusinessProcess(WD.hireWorker(s, { first: 'Noor', last: 'Haddad', job: 'JP_PICKER', loc: 'LOC_DOCK_01' })).state
+  check(!acc(s, 'noor.haddad'), `no account while ${APP} is stopped`)
+  s = advance(finishDeploys(startApp(s, APP, 'Sandbox')), 10 * MINUTE)
+  check(acc(s, 'noor.haddad')?.role === 'Warehouse operator', `started again, ${APP} creates the account it missed`)
+  check(STAFF.accessChanges(s).filter((c) => c.user === 'noor.haddad').length === 1, 'and only once')
+
+  // the seeded staff who did not move or leave still sign in
+  check(['tomas.reyes', 'jade.murphy', 'lena.dorsey', 'buyer@driftwoodcafes.example', 'accounts@northwindsupplies.example'].every((u) => signIn(s, u).ok), 'the other practice accounts still sign in')
+  AUTH.setDirectory(STAFF.staffAccounts(openConsole()), { quiet: true })
+})
+
+// ---------- customer mail is never lost: an SMTP failure delays the mail and never fails the order ----------
+part('mail is never lost', () => {
+  const d = driver()
+  const NOTIFY = 'notifications-sys-api'
+  const inbox = (s) => s.mailServer?.accounts?.[CUSTOMER.email]?.folders?.INBOX ?? []
+  const mailsOf = (s, re) => inbox(s).filter((m) => re.test(m.subject ?? '')).length
+  const logsOf = (s) => s.apps.find((a) => a.name === NOTIFY && a.env === 'Sandbox')?.logs ?? []
+  const deadMailIncidents = (s) => (s.servicenow?.tables?.incident ?? []).filter((x) => /^Customer notifications \(mail\)/.test(x.short_description ?? '') && /dead-lettered/.test(x.short_description ?? ''))
+  const mailWaits = (s, id) => ev.eventsFor(s, { orderId: id }).filter((e) => e.copies.some((c) => c.sub === 'notify' && ['waiting', 'retrying'].includes(c.status))).length
+
+  // a short outage: the order is confirmed, the mail waits, and it arrives once when the server is back
+  d.s = setMailServer(d.s, { up: false })
+  const r = d.call({ type: 'checkout', items: [{ sku: 'H-100', qty: 1 }] })
+  const id = r.data?.orderId
+  const confirmed = new RegExp(`order ${id} is confirmed`)
+  check(r.ok && id && d.order0(id) && d.order0(id).status !== 'CANCELLED' && d.pay(id), `mail server down: the checkout still confirms the order (${r.status} ${d.order0(id)?.status})`)
+  const cid = r.step?.cid
+  check(cid && logsOf(d.s).some((l) => l.level === 'ERROR' && l.text.startsWith(`event:${cid} `) && /Connection refused/.test(l.text)), 'notifications-sys-api logs an ERROR with the correlation id of the checkout and the reply of the mail server')
+  check(!logsOf(d.s).some((l) => l.text.includes(CUSTOMER.email)), 'the log of notifications-sys-api has no customer address')
+  check(mailsOf(d.s, confirmed) === 0, 'no confirmation while the server is down')
+  check(mailWaits(d.s, id) === 1, `the confirmation waits for the mail server on the bus (${mailWaits(d.s, id)} waiting)`)
+  // "After the order" goes on: the "on its way" mail waits as well, the step is not blocked
+  const o2 = d.order([{ sku: 'H-400', qty: 1 }])
+  let mailStep = null
+  for (let i = 0; i < 6 && !mailStep; i++) {
+    const n = after.nextStage(d.s, o2)
+    check(!n.event?.blocked, `the step "${n.event?.title}" of ${o2} is not blocked by the mail server (${n.event?.what})`)
+    if (n.event?.stage === 'mail') mailStep = n.event
+    d.s = n.state
+  }
+  const onItsWay = new RegExp(`order ${o2} is on its way`)
+  check(mailStep && d.order0(o2).status === 'IN_TRANSIT' && mailsOf(d.s, onItsWay) === 0, `${o2} passed its mail step and is in transit, its mail waits (${d.order0(o2).status})`)
+  d.s = advance(setMailServer(d.s, { up: true }), 3 * MINUTE)
+  check(mailsOf(d.s, confirmed) === 1 && mailsOf(d.s, onItsWay) === 1, `the server back: the waiting mails arrive (${mailsOf(d.s, confirmed)} confirmation, ${mailsOf(d.s, onItsWay)} on its way)`)
+  d.s = advance(d.s, HOUR)
+  check(mailsOf(d.s, confirmed) === 1 && mailsOf(d.s, onItsWay) === 1 && mailWaits(d.s, id) === 0, 'an hour later each mail arrived once and nothing waits')
+
+  // a long outage: the cancellation stands; after the attempts its mail is dead-lettered with one incident, and a replay
+  // sends it once
+  d.s = setMailServer(d.s, { up: false })
+  const c = d.call({ type: 'cancel', orderId: id })
+  const cancelled = new RegExp(`order ${id} is cancelled`)
+  check(c.ok && d.order0(id).status === 'CANCELLED', `mail server down: the cancellation stands (${c.status} ${d.order0(id).status})`)
+  d.s = advance(d.s, 20 * MINUTE)
+  check(mailsOf(d.s, cancelled) === 0 && ev.backlog(d.s).notify?.dead === 1, `after the attempts the cancel mail is a dead letter (${JSON.stringify(ev.backlog(d.s).notify)})`)
+  check(deadMailIncidents(d.s).length === 1, `one incident for the dead-lettered mail (${deadMailIncidents(d.s).length})`)
+  check((d.s.servicenow?.tables?.incident ?? []).some((x) => x.short_description === 'Mail server is down'), 'the monitoring has an incident for the mail server')
+  d.s = advance(setMailServer(d.s, { up: true }), 5 * MINUTE)
+  check(mailsOf(d.s, cancelled) === 0, 'a dead letter waits for its replay')
+  const rp = ev.replayDeadLetters(d.s, 'notify')
+  d.s = advance(rp.state, MINUTE)
+  check(rp.replayed === 1 && mailsOf(d.s, cancelled) === 1 && !ev.backlog(d.s).notify?.dead, `the replay sends the cancel mail (${rp.replayed} replayed, ${mailsOf(d.s, cancelled)} arrived)`)
+  check(deadMailIncidents(d.s).every((x) => x.state === '6'), 'the dead-letter incident is resolved')
+  d.s = advance(d.s, HOUR)
+  check(mailsOf(d.s, cancelled) === 1 && mailsOf(d.s, confirmed) === 1, 'each mail arrived exactly once')
+
+  // the support ticket INC0041018: the mails of the outage are dead letters; the server alone does not heal it, the replay does
+  const f = BRK.faultById('no-order-mails')
+  let t = f.apply(openConsole())
+  const tid = t.shopFault.before.orderId
+  check(tid && !f.isFixed(t) && ev.backlog(t).notify?.dead === 2, `the ticket leaves ${tid} with its 2 mails dead-lettered (${JSON.stringify(ev.backlog(t).notify)})`)
+  t = advance(setMailServer(t, { up: true }), 5 * MINUTE)
+  check(!f.isFixed(t), 'the mail server started again does not fix the ticket: the dead letters wait')
+  t = advance(ev.replayDeadLetters(t, 'notify').state, MINUTE)
+  check(f.isFixed(t), 'replaying the dead letters of Customer notifications (mail) fixes the ticket')
+})
+
+part('state stays bounded', () => {
+  // the nightly housekeeping (brightmart-housekeeping.js, 03:00): closed history goes, whatever is open or needed stays
+  let s = shopCall(openConsole(), { type: 'checkout', items: [{ sku: 'H-100', qty: 1 }] }).state
+  s = advance(s, MINUTE)
+  const open = Object.values(s.sap.orders).find((o) => o.items.some((i) => !i.rejected && i.qty > 0))
+  check(open, 'the checkout made an open sales order')
+  const d = structuredClone(s)
+  const now = d.clock
+  const at = (days) => now - days * DAY
+  // 300 old closed sales orders, one of them for an order with an open case; old open orders of the shop stay anyway
+  for (let i = 0; i < 300; i++) d.sap.orders[`99${String(i).padStart(8, '0')}`] = { vbeln: `99${String(i).padStart(8, '0')}`, kunnr: '4711', po: `O-9${i}`, items: [{ posnr: '000010', matnr: 'H-100', qty: 0, delivered: 1 }], t: at(3), goodsIssued: at(3) }
+  d.sap.orders[open.vbeln].t = at(10)
+  d.salesforce.orgs.Sandbox.records.Case.push({ Id: 'X1', Subject: 'Where is order O-90', Status: 'New' })
+  // the journal of the provider: a day the job reconciled 5 days ago, a day it has not settled yet (the job was stopped)
+  const day = (t) => ST.dayOf(t)
+  d.systemsOfRecord ??= {}
+  d.systemsOfRecord.psp = { ...(d.systemsOfRecord.psp ?? {}), journalSince: at(9), journal: [{ id: 'TW1', type: 'CAPTURE', day: day(at(5)), t: at(5), ref: 'O-1', amount: 1 }, { id: 'TW2', type: 'CAPTURE', day: day(at(4)), t: at(4), ref: 'O-2', amount: 1 }, { id: 'TW3', type: 'CAPTURE', day: day(at(12)), t: at(12), ref: 'O-3', amount: 1 }] }
+  d.settlement = { days: { [day(at(5))]: { day: day(at(5)), status: 'RECONCILED', lines: [{ no: 1, type: 'CAPTURE', sapDoc: 'D1' }], exceptions: [] } }, audit: [] }
+  d.sap.clearing = [{ doc: 'D1', type: 'CAPTURE', ref: 'O-1', amount: 1, t: at(5) }, { doc: 'D2', type: 'CAPTURE', ref: 'O-2', amount: 1, t: at(4) }]
+  const mail = d.apps.find((a) => a.name === 'notifications-sys-api' && a.env === 'Sandbox')
+  mail.store = { ...mail.store, mailed: Object.fromEntries(Array.from({ length: 900 }, (_, i) => [`k${i}`, `<m${i}>`])) }
+  const before = JSON.stringify(d).length
+  // the clock passes 03:00
+  const next = (DAY - (now % DAY) + 3 * HOUR) % DAY || DAY
+  const r = advance(d, next + MINUTE)
+  check(r.sap.orders[open.vbeln], 'an open sales order stays, however old')
+  check(r.sap.orders['9900000000'], 'a closed sales order an open case refers to stays')
+  check(Object.keys(r.sap.orders).filter((k) => k.startsWith('99')).length === 1, `old closed sales orders are archived (${Object.keys(r.sap.orders).length} left)`)
+  const ids = r.systemsOfRecord.psp.journal.map((x) => x.id)
+  check(!ids.includes('TW1') && ids.includes('TW2') && !ids.includes('TW3'), `the journal keeps the day not settled yet, not the reconciled one nor one past the catch-up (${ids})`)
+  check(r.sap.clearing.some((x) => x.doc === 'D2') && !r.sap.clearing.some((x) => x.doc === 'D1'), 'clearing: the item of the day not settled yet stays, the old used one goes')
+  check(Object.keys(r.apps.find((a) => a.name === 'notifications-sys-api' && a.env === 'Sandbox').store.mailed).length === 400, 'the Object Store of notifications-sys-api keeps its newest 400 keys')
+  check(JSON.stringify(r).length < before, 'the housekeeping made the state smaller')
+  // the brokers: an old proof of delivery expires (S3 lifecycle), a stale warehouse task expires and is removed
+  const exports = r.aws?.buckets?.['brightmart-data-exports']
+  if (exports) check(exports.lifecycle?.[0]?.days === 2, 'brightmart-data-exports has its lifecycle rule for pod/')
+  const art = r.jms?.brokers?.['brightmart-artemis']
+  if (art) {
+    check(art.config.addressSettings.some((a) => a.match === 'WAREHOUSE.TASKS' && a.expiryDelay > 0), 'WAREHOUSE.TASKS has an expiry-delay')
+    const j = structuredClone(r)
+    j.jms.brokers['brightmart-artemis'].queues['WAREHOUSE.TASKS'].messages.push({ id: 'ID:old', body: '{}', ts: j.clock - 3 * DAY, exp: 0, held: null, delivered: false, props: {} })
+    const k = advance(j, MINUTE)
+    const q = k.jms.brokers['brightmart-artemis'].queues
+    check(!q['WAREHOUSE.TASKS'].messages.some((m) => m.id === 'ID:old') && !q.ExpiryQueue.messages.some((m) => m.id === 'ID:old'), 'a warehouse task older than two days expires and is removed')
+  }
 })
 
 const seconds =((performance.now() - started) / 1000).toFixed(1)

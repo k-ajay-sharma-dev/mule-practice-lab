@@ -176,6 +176,8 @@ export const stepsOf = (order) =>
     ? [['CONFIRMED', 'Order placed'], ['PICKING', 'Being picked'], ['READY', 'Ready for pickup'], ['DELIVERED', 'Collected']]
     : [['CONFIRMED', 'Order placed'], ['PICKING', 'Being picked'], ['IN_TRANSIT', 'On the way'], ['DELIVERED', 'Delivered']]
 export function statusLabel(order, status = order?.status) {
+  // a return whose refund waits for the payment provider
+  if (order?.refundPending && status === order.status) return `${statusLabel({ ...order, refundPending: null }, status)}, refund pending`
   if (status === 'DELIVERED') return atStore(order) ? 'Collected' : 'Delivered'
   if (status === 'READY' && order?.fulfilmentStep === 'CUSTOMER_HERE') return 'We are bringing it out'
   return { CONFIRMED: 'Order placed', PICKING: 'Being picked', IN_TRANSIT: 'On the way', READY: 'Ready for pickup', CANCELLED: 'Cancelled', RETURNED: 'Returned', TRACKING_UNAVAILABLE: 'Tracking unavailable' }[status] ?? words(status)

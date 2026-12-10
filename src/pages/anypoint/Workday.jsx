@@ -8,9 +8,12 @@
 import { useEffect, useState } from 'react'
 import { mark, timeText } from '../../lab/platform.js'
 import {
-  activatePending, activeCount, addPrompt, changeEmail, createGroup, createIsu, createReport, DOMAIN_LIST, editIsu, editReport, expiresAt, FIELDS, GROUP_TYPE, groupsOf, hireWorker, isFilled, jobName, locName, raasUrl, removePrompt, SCREEN_USER,
-  setMembers, setPasswordRules, setPermissions, shortTime, soapUrl, SOURCES, statusOf, testReport, upgradeWorkday, wdDate, widOf, wsdlUrl,
+  activatePending, activeCount, addPrompt, changeEmail, changeJobOf, createGroup, createIsu, createReport, DOMAIN_LIST, editIsu, editReport, expiresAt, FIELDS, GROUP_TYPE, groupsOf, hireWorker, isFilled, jobName, locName, raasUrl, removePrompt, SCREEN_USER,
+  setMembers, setPasswordRules, setPermissions, shortTime, soapUrl, SOURCES, statusOf, terminateWorker, testReport, upgradeWorkday, wdDate, widOf, wsdlUrl,
 } from '../../lab/platform-workday.js'
+// Brightmart's own tenant: its staff are workers here, and hr-identity-sync turns a hire, a job change or a termination
+// into the Brightmart sign-in account (the guided labs have no such app, so nothing changes there)
+import { afterBusinessProcess, needsStaff, withStaff } from '../../lab/brightmart-staff.js'
 import { Btn, Check, Field, Input, Link, Note, Select, SideNav, Table, Tabs } from './parts.jsx'
 import './skins/workday.css'
 
@@ -22,6 +25,8 @@ const TASKS = [
   ['Change Contact Information', 'Workers'],
   ['Business Processes', 'Business processes'],
   ['Hire Employee', 'Business processes'],
+  ['Change Job', 'Workers'],
+  ['Terminate Employee', 'Workers'],
   ['Create Custom Report', 'Custom reports'],
   ['Edit Custom Report', 'Custom reports'],
   ['Create Integration System User', 'Integration system users'],
@@ -45,8 +50,9 @@ export default function Workday({ state, update, place, go }) {
   const [found, setFound] = useState(null)
   // a save from before Workday was built, or the open console, holds a placeholder: build the tenant on first open
   useEffect(() => {
-    if (y && !isFilled(y)) update((s) => upgradeWorkday(s))
-  }, [y, update])
+    if (y && !isFilled(y)) update((s) => withStaff(upgradeWorkday(s)))
+    else if (needsStaff(state)) update((s) => withStaff(s))
+  }, [y, update]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!isFilled(y)) return
     const key = view === 'Workers' && place?.worker ? `wd:worker:${place.worker}` : view === 'Custom reports' && place?.report ? `wd:report:${place.report}` : null
@@ -284,6 +290,7 @@ function Profile({ y, state, act, go, id }) {
           <dd>{shortTime(x.upd)}</dd>
         </dl>
       )}
+      {tab === 'Job' && <JobActions y={y} state={state} act={act} id={id} x={x} />}
       {tab === 'Contact' && (
         <section className="wd-card">
           <p>
@@ -324,6 +331,78 @@ function Profile({ y, state, act, go, id }) {
   )
 }
 
+// Change Job and Terminate Employee on the profile. Both complete at once (no approval in the lab); an integration that
+// listens to them hears of it, such as hr-identity-sync of Brightmart.
+function JobActions({ y, state, act, id, x }) {
+  const [form, setForm] = useState(null)
+  const [m, setM] = useState(null)
+  const t = state.clock
+  const done = (r) => {
+    setM(r)
+    if (r.ok) setForm(null)
+  }
+  const submit = () => done(act((s) => afterBusinessProcess(form.kind === 'job' ? changeJobOf(s, { worker: id, ...form }) : terminateWorker(s, { worker: id, ...form }))))
+  // a worker with a termination, also a future dated one, has no further job actions in the lab
+  const active = x.term === null || x.term === undefined
+  return (
+    <section className="wd-card" aria-label="Job actions">
+      {!form && (
+        <div className="wd-row">
+          <Btn onClick={() => (setM(null), setForm({ kind: 'job', job: x.job, loc: x.loc, date: wdDate(t), reason: 'Transfer' }))} disabled={!active}>
+            Change Job
+          </Btn>
+          <Btn onClick={() => (setM(null), setForm({ kind: 'term', date: wdDate(t), reason: 'Resignation' }))} disabled={!active}>
+            Terminate Employee
+          </Btn>
+        </div>
+      )}
+      {form?.kind === 'job' && (
+        <>
+          <h3>Change Job</h3>
+          <div className="pc-pair">
+            <Field label="Job profile" required>
+              <Select value={form.job} onChange={(job) => setForm({ ...form, job })} options={Object.entries(y.jobs).map(([k, v]) => [k, v])} />
+            </Field>
+            <Field label="Location" required>
+              <Select value={form.loc} onChange={(loc) => setForm({ ...form, loc })} options={Object.entries(y.locations).map(([k, v]) => [k, v])} />
+            </Field>
+          </div>
+          <div className="pc-pair">
+            <Field label="Effective date" hint="2026-11-03">
+              <input className="pc-input" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} aria-label="Effective date" />
+            </Field>
+            <Field label="Reason">
+              <Select value={form.reason} onChange={(reason) => setForm({ ...form, reason })} options={['Transfer', 'Promotion', 'Demotion', 'Reorganization']} />
+            </Field>
+          </div>
+        </>
+      )}
+      {form?.kind === 'term' && (
+        <>
+          <h3>Terminate Employee</h3>
+          <div className="pc-pair">
+            <Field label="Termination date" hint="The worker is inactive from this date. A later date waits until then.">
+              <input className="pc-input" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} aria-label="Termination date" />
+            </Field>
+            <Field label="Reason">
+              <Select value={form.reason} onChange={(reason) => setForm({ ...form, reason })} options={['Resignation', 'Retirement', 'End of contract', 'Dismissal']} />
+            </Field>
+          </div>
+        </>
+      )}
+      {form && (
+        <div className="wd-row">
+          <Btn kind="primary" onClick={submit}>
+            Submit
+          </Btn>
+          <Btn onClick={() => setForm(null)}>Cancel</Btn>
+        </div>
+      )}
+      <Msg m={m} />
+    </section>
+  )
+}
+
 function Processes({ y, state, act, open }) {
   const [type, setType] = useState('')
   const blank = { first: '', last: '', job: '', loc: '', email: '', hireDate: wdDate(state.clock) }
@@ -331,7 +410,7 @@ function Processes({ y, state, act, open }) {
   const [m, setM] = useState(null)
   const list = [...y.events].reverse().filter((e) => !type || e.type === type)
   const hire = () => {
-    const r = act((s) => hireWorker(s, form))
+    const r = act((s) => afterBusinessProcess(hireWorker(s, form)))
     setM(r)
     if (r.ok) setForm(null)
   }

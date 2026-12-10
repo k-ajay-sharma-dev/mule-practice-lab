@@ -10,7 +10,7 @@ import { advance, appNamed, callApi, MINUTE, replicaName, sendMessage, stamp, st
 import { seedAccounts, ensureOrgs, recordsOf } from './platform-salesforce.js'
 import { upgradeSap, availableOf, fillSap, orderedOf } from './platform-sap.js'
 import { hireWorker, upgradeWorkday } from './platform-workday.js'
-import { newIncident } from './platform-servicenow.js'
+import { isDown, newIncident } from './platform-servicenow.js'
 import { runWorksheet } from './platform-snowflake.js'
 import { runSql, tableOf } from './platform-db.js'
 import { createTopic, produceMessage } from './platform-kafka.js'
@@ -26,7 +26,7 @@ import { upgradeEpic } from './platform-epic.js'
 import { ackOf, adtMessage, parse, upgradeHl7 } from './platform-hl7.js'
 import { fill as fillObservability, defaultObservability, loggingOf } from './platform-observability.js'
 import { createBranch, openPullRequest, repoOf } from './github.js'
-import { orderPayload, publishAll } from './brightmart-events.js'
+import { orderPayload, publishAll, queueIncident, queueServiceBus } from './brightmart-events.js'
 import { INBOUND_OPERATIONS } from './brightmart-inbound.js'
 import { FIRST_TRADE_ORDER, PRODUCTS, refundDueIn, TRADE_ACCOUNTS, TRADE_PREFIX, tradeAccountOf, tradeQuoteIn } from './platform-shop.js'
 
@@ -190,10 +190,14 @@ function mq(state, queue, body) {
   return next
 }
 
+// { state, note }. With the namespace down the message waits in the outbox of store-ops-prc-api and goes out once it is
+// back, so what the operation already saved stands and nothing is half done
 function bus(state, path, body, props = {}) {
-  const r = explorerSend(state, 'brightmart-bus', path, { body: JSON.stringify(body), contentType: 'application/json', properties: props })
+  const msg = { body: JSON.stringify(body), contentType: 'application/json', properties: props }
+  if (state.serviceBus?.namespaces?.['brightmart-bus']?.up === false) return { state: queueServiceBus(state, { path, msg, app: 'store-ops-prc-api' }), note: ' (queued: Service Bus brightmart-bus is unavailable, it is sent once the namespace is back)' }
+  const r = explorerSend(state, 'brightmart-bus', path, msg)
   need(!r.result?.error && r.result?.ok !== false, r.result?.message ?? r.result?.text ?? 'Service Bus refused the message')
-  return r.state
+  return { state: r.state, note: '' }
 }
 
 function mailSend(state, from, to, subject, text) {
@@ -214,7 +218,9 @@ function file(state, target, path, content) {
   return s
 }
 
+// { state, number }. With ServiceNow down the incident is queued and created once it answers again: number is null
 function incident(state, values) {
+  if (isDown(state.servicenow)) return { state: queueIncident(state, values), number: null }
   const r = newIncident(state, values)
   need(r.result?.number, r.result?.error ?? 'ServiceNow refused the incident')
   return { state: r.state, number: r.result.number }
@@ -292,7 +298,10 @@ const OWN_OPERATIONS = [
     })
     const path = `counts/${v.storeId}-${v.sku}-${compact(r.s.clock)}.csv`
     r.write({ from: T, to: 'Azure Files', what: 'Save the count file on the stock share', app: 'store-ops-prc-api', system: 'azfiles', product: 'Azure Files' }, (s) => ({ state: file(s, 'share:brightmartstore/stock-share', path, csv([['store', 'sku', 'counted'], [v.storeId, v.sku, qty]])), text: `brightmartstore/stock-share/${path}` }))
-    r.write({ from: 'store-ops-prc-api', to: 'Service Bus', what: 'Announce the count on the topic store-events', app: 'store-ops-prc-api', system: 'servicebus', product: 'Azure Service Bus' }, (s) => ({ state: bus(s, 'store-events', { event: 'stock-counted', storeId: v.storeId, sku: v.sku, onHand: qty }, { storeId: v.storeId }), text: `Topic store-events: stock-counted ${v.storeId} ${v.sku} ${qty}` }))
+    r.write({ from: 'store-ops-prc-api', to: 'Service Bus', what: 'Announce the count on the topic store-events', app: 'store-ops-prc-api', system: 'servicebus', product: 'Azure Service Bus' }, (s) => {
+      const b = bus(s, 'store-events', { event: 'stock-counted', storeId: v.storeId, sku: v.sku, onHand: qty }, { storeId: v.storeId })
+      return { state: b.state, text: `Topic store-events: stock-counted ${v.storeId} ${v.sku} ${qty}${b.note}` }
+    })
     r.emit('stock.counted', { sku: v.sku, qty, delta: 0, storeId: v.storeId, reason: `Shelf count in ${v.storeId}` }, { source: 'pos-sys-api', skip: ['sap'] })
     return `Count of ${qty} units saved for ${v.sku} in ${v.storeId}.`
   }),
@@ -320,14 +329,22 @@ const OWN_OPERATIONS = [
     const returnId = returned ? a.body.returnId : `R-${hex(`${orderId}${r.s.clock}`).slice(0, 5).toUpperCase()}`
     const refundId = returned ? (a.body.refundId ?? null) : null
     const refunded = returned ? Number(a.body.refunded ?? 0) : amount
+    // the payment provider did not answer: the return is taken, its refund waits in returns-prc-api (brightmart-after.js
+    // retryRefunds), which queues nothing for finance and mails the customer once it is made
+    const pending = Boolean(returned && a.body.status === 'REFUND_PENDING')
     const note = { returnId, ...(refundId && { refundId }), orderId, customerId, amount: refunded, reason: v.reason }
     mailHop(r, sentBefore, 'The customer got the mail about the return')
-    r.write({ from: 'returns-prc-api', to: 'Anypoint MQ', what: 'Queue the refund request', app: 'returns-prc-api', system: 'mq', product: 'MQ' }, (s) => ({ state: mq(s, 'store-refunds', note), text: `Queue store-refunds: ${returnId}, ${refunded.toFixed(2)} for ${orderId}` }))
-    r.write({ from: 'returns-prc-api', to: 'ActiveMQ', what: 'Send the refund to the finance ledger', app: 'returns-prc-api', system: 'activemq', product: 'ActiveMQ' }, (s) => ({ state: jms(s, 'REFUNDS.LEDGER', note), text: `${AMQ} queue REFUNDS.LEDGER: ${returnId}` }))
-    const about = returned ? orderPayload(returned, { channel: 'store', returnId, refundId, reason: v.reason, ...(partial && { partial: true }) }) : { orderId, customerId, channel: 'store', total: amount, returnId, reason: v.reason }
+    if (!pending) {
+      r.write({ from: 'returns-prc-api', to: 'Anypoint MQ', what: 'Queue the refund request', app: 'returns-prc-api', system: 'mq', product: 'MQ' }, (s) => ({ state: mq(s, 'store-refunds', note), text: `Queue store-refunds: ${returnId}, ${refunded.toFixed(2)} for ${orderId}` }))
+      r.write({ from: 'returns-prc-api', to: 'ActiveMQ', what: 'Send the refund to the finance ledger', app: 'returns-prc-api', system: 'activemq', product: 'ActiveMQ' }, (s) => ({ state: jms(s, 'REFUNDS.LEDGER', note), text: `${AMQ} queue REFUNDS.LEDGER: ${returnId}` }))
+    }
+    // the mail notifications-sys-api could not send goes from the bus: with the return, or else with the refund
+    const mailPending = Boolean(returned && a.body.mailPending)
+    const about = returned ? orderPayload(returned, { channel: 'store', returnId, refundId, reason: v.reason, ...(partial && { partial: true }), ...(pending && { refundPending: a.body.refundPending }) }) : { orderId, customerId, channel: 'store', total: amount, returnId, reason: v.reason }
     // a part return is a refund only: the order is returned once, when the rest goes back
-    if (!partial) r.emit('order.returned', about, { source: 'returns-prc-api' })
-    r.emit('payment.refunded', { ...about, amount: refunded, source: 'store' }, { source: 'payments-sys-api' })
+    if (!partial) r.emit('order.returned', { ...about, ...(mailPending && { mailPending }) }, { source: 'returns-prc-api' })
+    if (!pending) r.emit('payment.refunded', { ...about, amount: refunded, source: 'store', ...(mailPending && partial && { mailPending }) }, { source: 'payments-sys-api' })
+    if (pending) return `${partial ? 'Part return' : 'Return'} ${returnId} taken for order ${orderId}. The refund of ${Number(a.body.refundPending).toFixed(2)} is pending: the payment provider did not answer, returns-prc-api retries it by itself.`
     return `${partial ? 'Part return' : 'Return'} ${returnId} taken for order ${orderId}. Refund ${refundId ? `${refundId} ` : ''}of ${refunded.toFixed(2)} requested.`
   }),
 
@@ -491,7 +508,7 @@ const OWN_OPERATIONS = [
     })
     r.write({ from: 'store-ops-prc-api', to: 'ServiceNow', what: 'Open the equipment ticket', app: 'store-ops-prc-api', system: 'servicenow', product: 'ServiceNow' }, (s) => {
       const done = incident(s, { short_description: `New joiner ${first} ${last} (${id}): tablet, badge and sign-in`, description: `Work email ${email}.`, category: 'hardware', impact: '3', urgency: '2' })
-      return { state: done.state, text: `${done.number}: equipment for ${first} ${last}` }
+      return { state: done.state, text: `${done.number ?? 'Queued until ServiceNow answers'}: equipment for ${first} ${last}` }
     })
     r.emit('employee.hired', { employeeId: id, first, last, job: v.job, loc: v.loc, email }, { source: 'store-ops-prc-api' })
     return `${first} ${last} hired with employee ID ${id}.`
@@ -504,9 +521,11 @@ const OWN_OPERATIONS = [
     const ok = r.write({ from: B, to: 'ServiceNow', what: 'Create the incident', app: 'store-ops-prc-api', system: 'servicenow', product: 'ServiceNow' }, (s) => {
       const done = incident(s, { short_description: `${v.store}: ${summary}`, description: String(v.details ?? ''), category: 'hardware', impact: v.urgency, urgency: v.urgency })
       number = done.number
-      return { state: done.state, text: `${number}: ${v.store}: ${summary}` }
+      return { state: done.state, text: number ? `${number}: ${v.store}: ${summary}` : `Queued until ServiceNow answers: ${v.store}: ${summary}` }
     })
     if (!ok) return ''
+    // a queued incident has no number yet: the on-call team hears of it from ServiceNow once it is created
+    if (!number) return 'ServiceNow is down: the incident is queued and created once it answers again.'
     r.write({ from: 'ServiceNow', to: 'Inbox', what: 'Mail the on-call team', app: 'store-ops-prc-api', needs: false, system: 'inbox', product: 'Inbox' }, (s) => ({ state: inbox(s, `[ServiceNow] ${number} ${v.store}: ${summary}`, `A new incident was opened from the back office. ${v.details ?? ''}`, 'ServiceNow'), text: `Mail about ${number}` }))
     return `Incident ${number} opened.`
   }),

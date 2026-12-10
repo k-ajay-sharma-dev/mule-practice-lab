@@ -35,6 +35,8 @@ export const TENANT = 'brightmart1'
 export const WWS = 'v43.0'
 export const SCREEN_USER = 'kbrand' // Kofi Brand, the integration developer the screen signs in as
 export const DAY = 86400000
+// the integration system user of the HCM integrations and the owner of their reports, as the tenant is seeded
+export const HCM_ISU = { user: 'ISU_BRIGHTMART_HCM', password: 'Hcm-Lab-Pass-0826', owner: 'lhart' }
 // the same day 0 as platform.js: Monday 2 November 2026
 const BASE = Date.UTC(2026, 10, 2)
 // lab-made limits, so a saved console stays small
@@ -150,7 +152,7 @@ export function newWorkday(now = 0, extra = {}) {
         share: ['ISSG_Brightmart_HCM'],
       },
     },
-    isus: { ISU_BRIGHTMART_HCM: { password: 'Hcm-Lab-Pass-0826', set: now - 20 * DAY, requireNew: false, noUi: true, timeout: 0 } },
+    isus: { [HCM_ISU.user]: { password: HCM_ISU.password, set: now - 20 * DAY, requireNew: false, noUi: true, timeout: 0 } },
     groups: {
       ISSG_Brightmart_HCM: {
         type: GROUP_TYPE,
@@ -667,6 +669,42 @@ export const hireWorker = (state, { first, last, job, loc, email = '', hireDate 
     const id = nextEmployeeId(y)
     hire(y, id, { name: `${f} ${l}`, job, loc, org: y.workers[Object.keys(y.workers).find((k) => y.workers[k].loc === loc)]?.org ?? 'Stores', eff, done: t, email: e, by: SCREEN_USER })
     return { ok: true, id, text: `Hire Employee for ${f} ${l} completed. Employee ID ${id}.` }
+  })
+
+// a date of the screen ('2026-11-03', empty for today) as the start of that day in lab ms, or NaN
+const dayOf = (v, t) => (word(v) ? parseWd(word(v)) : t - (t % DAY))
+
+// Terminate Employee, as an HR partner enters it. The worker is inactive from the termination date (lab-made: Workday
+// counts the termination date as the last day worked). No approval step, so it completes at once.
+export const terminateWorker = (state, { worker, date, reason = 'Resignation' }) =>
+  edit(state, (s, y, t) => {
+    const x = y.workers[worker]
+    if (!x) return { ok: false, text: `No worker ${worker}` }
+    if (x.term !== null && x.term !== undefined) return { ok: false, text: `${x.name} already has a termination on ${wdDate(x.term)}.` }
+    const eff = dayOf(date, t)
+    if (Number.isNaN(eff)) return { ok: false, text: 'Enter the termination date as 2026-11-03.' }
+    if (eff < x.hire) return { ok: false, text: `The termination date ${wdDate(eff)} is before the hire date ${wdDate(x.hire)} of ${x.name}.` }
+    terminate(y, worker, { eff, done: t, by: SCREEN_USER, reason: word(reason) || 'Resignation' })
+    return { ok: true, text: `Terminate Employee for ${x.name} completed, effective ${wdDate(eff)}.` }
+  })
+
+// Change Job, as the manager enters it: a new job profile, location or both. As with the Change_Job web service, the
+// worker shows the new job at once, also when the effective date is later (lab-made).
+export const changeJobOf = (state, { worker, job, loc, date, reason = 'Transfer' }) =>
+  edit(state, (s, y, t) => {
+    const x = y.workers[worker]
+    if (!x) return { ok: false, text: `No worker ${worker}` }
+    if (!isActive(x, t)) return { ok: false, text: `${x.name} is not active, so the job cannot change.` }
+    const j = job || x.job
+    const l = loc || x.loc
+    if (!y.jobs[j]) return { ok: false, text: 'Pick a job profile.' }
+    if (!y.locations[l]) return { ok: false, text: 'Pick a location.' }
+    if (j === x.job && l === x.loc) return { ok: false, text: 'Pick a new job profile or location.' }
+    const eff = dayOf(date, t)
+    if (Number.isNaN(eff)) return { ok: false, text: 'Enter the effective date as 2026-11-03.' }
+    Object.assign(x, { job: j, loc: l })
+    addEvent(y, { type: 'Change Job', worker, eff, done: t, by: SCREEN_USER, text: `${word(reason) || 'Transfer'}: ${jobName(y, j)}, ${locName(y, l)}` })
+    return { ok: true, text: `Change Job for ${x.name} completed: ${jobName(y, j)}, ${locName(y, l)}.` }
   })
 
 // the placeholder the open console seeds: tiny; fillWorkday builds the system on first use

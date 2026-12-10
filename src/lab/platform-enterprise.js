@@ -19,6 +19,7 @@ import { LAYER_PROPERTY } from './platform-led.js'
 import { callsOf, DEPLOYED, ESTATE, SAMPLE, secretOf, urlKey } from './platform-enterprise-packages.js'
 import { BRIGHTMART_BUSINESS, BRIGHTMART_CUSTOMERS, seedAccounts } from './platform-salesforce.js'
 import { TRADE_SOLD_TO } from './platform-sap.js'
+import { HCM_ISU, TENANT, WD_HOST } from './platform-workday.js'
 
 const SPACE = 'brightmart-ps' // the private space of Brightmart, the same as PRIVATE_SPACE of platform-project.js
 const short = (env) => (env === 'Sandbox' ? 'sbx' : 'prd')
@@ -177,7 +178,9 @@ export function addEnterprise(state) {
   }
   // the nightly job of the supply chain, next to the APIs in Sandbox
   s.apps.push(newApp('replenishment-nightly-job', { target: SPACE, publicEndpoint: false, updated: at(-9, 15), props: { [LAYER_PROPERTY]: 'Process', 'sftp.host': 'sftp.brightmart.lab', 'forecast.folder': '/planning/outbound' }, secrets: { 'sftp.password': 'lab' } }))
-  s.jars.push(jarOf(PROMOTE, '2.1.0'), jarOf(PROMOTE, '2.2.0'), 'replenishment-nightly-job')
+  // the nightly settlement of Finance: the payment provider's report against SAP FI (brightmart-settlement.js)
+  s.apps.push(newApp('settlement-nightly-job', { target: SPACE, publicEndpoint: false, updated: at(-6, 11), props: { [LAYER_PROPERTY]: 'Process', 'sftp.host': 'sftp.brightmart.lab', 'settlement.folder': '/in/settlement', 'sap.clearing.account': '113100' }, secrets: { 'sftp.password': 'lab' } }))
+  s.jars.push(jarOf(PROMOTE, '2.1.0'), jarOf(PROMOTE, '2.2.0'), 'replenishment-nightly-job', 'settlement-nightly-job')
   s.traffic.push(...structuredClone(ENTERPRISE_TRAFFIC))
   // the Production API instance of carriers-sys-api has an alert for server errors
   s.apis.find((a) => a.env === 'Production' && a.label === 'carriers-sys-api-prd').alerts.push({ id: 'ent-al-carriers', enabled: true, state: 'OK', name: 'Carrier errors', severity: 'Critical', type: 'Response Code', codes: [500], atLeast: 1, periods: 1, period: 60, recipients: OPS })
@@ -205,7 +208,7 @@ export function addEnterprise(state) {
 // Design Center: one API project for each asset of the landscape, so every API has the project it was published from.
 // It adds only the projects that are missing, so it can run on a console saved before the projects existed.
 export function enterpriseProjects(state) {
-  state = estateCalls(state)
+  state = hrSync(estateCalls(state))
   const have = new Set(state.projects.map((p) => p.assetId).filter(Boolean))
   const add = []
   for (const assetId of new Set(ESTATE.map((d) => d.asset ?? d.name))) {
@@ -214,6 +217,25 @@ export function enterpriseProjects(state) {
     add.push({ id: `ent-${assetId}`, name: latest.name, assetId, updated: latest.t, published: latest.version })
   }
   return add.length ? { ...state, projects: [...state.projects, ...add] } : state
+}
+
+// hr-identity-sync, the joiner, mover and leaver sync of the staff (brightmart-staff.js): Workday is the source of who
+// may sign in to Brightmart. A console saved before it existed gets it once; state.identity.syncApp remembers that, so
+// an app the learner deleted stays deleted.
+export const HR_SYNC_APP = 'hr-identity-sync'
+function hrSync(state) {
+  if (state.identity?.syncApp || !state.apps.some((a) => a.name === 'mobile-app-exp-api')) return state
+  const s = deepClone(state)
+  if (!s.apps.some((a) => a.name === HR_SYNC_APP && a.env === 'Sandbox')) {
+    s.apps.push(newApp(HR_SYNC_APP, {
+      target: SPACE, publicEndpoint: false, updated: at(-4, 10),
+      props: { [LAYER_PROPERTY]: 'Process', 'workday.host': WD_HOST, 'workday.tenant': TENANT, 'workday.username': HCM_ISU.user, 'workday.responseTimeout': '30000', 'raas.owner': HCM_ISU.owner, 'raas.report': 'INT_Worker_Events' },
+      secrets: { 'workday.password': HCM_ISU.password },
+    }))
+    s.jars.push(HR_SYNC_APP)
+  }
+  s.identity = { ...s.identity, syncApp: true }
+  return s
 }
 
 // A console saved before a call was added to the landscape gets the address property of the caller and its contract

@@ -253,7 +253,8 @@ function sendMail(y, cfg, message, now, client) {
     return fail('EMAIL:SEND', `Error while sending email: 552 5.3.4 Message size exceeds fixed limit (message ${msg.size} bytes, limit ${limit} bytes)`, '552 5.3.4')
   }
   say('S', '250 2.1.0 Ok')
-  const rcpts = [...msg.to, ...msg.cc, ...[].concat(message.bcc ?? [])].map(addrOf).filter(Boolean)
+  // message.rcpt: the envelope (RCPT TO) when it is not every header address, as when another server relays one copy
+  const rcpts = (message.rcpt ?? [...msg.to, ...msg.cc, ...[].concat(message.bcc ?? [])]).map(addrOf).filter(Boolean)
   if (!rcpts.length) return fail('EMAIL:SEND', 'Error while sending email: No recipient addresses')
   const bad = []
   for (const r of rcpts) {
@@ -559,6 +560,44 @@ export function webSend(state, account, message) {
     if (result.ok) store(y, acc, 'Sent', mailMsg({ ...message, from: `${acc.name} <${account}>`, date: now, flags: ['\\Seen'], messageId: result.messageId }), now)
   })
   return { state: next, result }
+}
+// Lab made: the customers' mail provider (mail.example, the webmail Inkwell Mail) sends what a customer writes. Mail to a
+// local domain of this server comes in by MX on port 25 like mail from any other server, so Postfix logs the dialogue
+// and the LMTP delivery; mail to mail.example stays at the provider; mail to other domains leaves for the internet.
+// The provider keeps a copy in the Sent folder of the customer. When this server refuses the mail or does not answer,
+// the provider returns it to the customer as a bounce (Undelivered Mail Returned to Sender).
+// message: { to: [], cc: [], subject, text } -> { state, result: { ok, messageId, delivered: [address], bounced: [{ to, reply }] } }
+export function customerSend(state, account, message = {}) {
+  let result = null
+  const after = edit(state, (s, y, now) => {
+    const me = addrOf(account)
+    if (domainOf(me) !== CUSTOMER_DOMAIN) return void (result = fail('EMAIL:SEND', `${me} is not a mailbox of ${CUSTOMER_DOMAIN}`))
+    const acc = (y.accounts[me] ??= newAccount(`Customer ${me.split('@')[0]}`, 'Customer-2611', { folders: { INBOX: [] } }))
+    const to = [].concat(message.to ?? []).filter(Boolean)
+    const cc = [].concat(message.cc ?? []).filter(Boolean)
+    const rcpts = [...new Set([...to, ...cc].map(addrOf).filter(Boolean))]
+    if (!rcpts.length) return void (result = fail('EMAIL:SEND', 'No recipient addresses'))
+    const from = message.from ?? me
+    const messageId = `<${hex(`${me}${message.subject ?? ''}${next(y)}`, 12)}.${y.n}@${CUSTOMER_DOMAIN}>`
+    const mail = { from, to, cc, subject: String(message.subject ?? ''), text: String(message.text ?? ''), messageId }
+    const delivered = []
+    const bounced = []
+    const local = rcpts.filter((r) => y.domains.includes(domainOf(r)))
+    if (local.length) {
+      const r = sendMail(y, { protocol: 'smtp', host: y.host, port: 25, tls: true }, { ...mail, rcpt: local }, now, `mx.${CUSTOMER_DOMAIN}`)
+      if (r.ok) delivered.push(...local)
+      else bounced.push(...local.map((a) => ({ to: a, reply: r.reply ? r.error.replace(/^Error while sending email: /, '') : `connect to ${y.host}[192.0.2.25]:25: Connection refused` })))
+    }
+    for (const r of rcpts.filter((x) => !local.includes(x))) {
+      if (domainOf(r) === CUSTOMER_DOMAIN) store(y, (y.accounts[r] ??= newAccount(`Customer ${r.split('@')[0]}`, 'Customer-2611', { folders: { INBOX: [] } })), 'INBOX', mailMsg({ ...mail, date: now }), now)
+      delivered.push(r)
+    }
+    store(y, acc, 'Sent', mailMsg({ ...mail, date: now, flags: ['\\Seen'] }), now)
+    if (bounced.length)
+      store(y, acc, 'INBOX', mailMsg({ from: `Mail Delivery System <MAILER-DAEMON@${CUSTOMER_DOMAIN}>`, to: [me], subject: 'Undelivered Mail Returned to Sender', date: now, text: `This is the mail system at host ${CUSTOMER_DOMAIN}.\n\nI'm sorry to have to inform you that your message could not be delivered to one or more recipients.\n\n${bounced.map((b) => `<${b.to}>: ${b.reply}`).join('\n')}\n\nSubject: ${mail.subject || '(no subject)'}\nMessage-ID: ${messageId}` }), now)
+    result = { ok: true, messageId, delivered, bounced }
+  })
+  return { state: after, result }
 }
 export const setMailServer = (state, patch) =>
   edit(state, (s, y, now) => {

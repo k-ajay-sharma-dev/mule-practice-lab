@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { dateText, mark, timeText } from '../../lab/platform.js'
 import {
   addEntityPolicy, addPolicy, CLAIMS, connectionString, countsOf, entityConnectionString, entityPoliciesOf, entityPolicyErrors, regenerateEntityKey, removeEntityPolicy, createQueue, createSubscription, createTopic, deleteEntity, deleteRule, durationText, entityErrors, explorerReceive, explorerSend, explorerSettle,
-  ALERT_METRICS, ALERT_OPERATORS, createAlertRule, deleteAlertRule, filterError, hostOf, keysOf, MAX_LOCK, namespacesOf, peekMessages, policyErrors, purgeDeadLetters, regenerateKey, removePolicy, resendDeadLetters, resendDeferred, resolve, setPolicyClaims, setRule, SIZES_MB, topicCounts, updateEntity, upgradeServiceBus,
+  ALERT_METRICS, ALERT_OPERATORS, createAlertRule, deleteAlertRule, filterError, hostOf, keysOf, MAX_LOCK, namespacesOf, peekMessages, policyErrors, purgeDeadLetters, regenerateKey, removePolicy, resendDeadLetters, resendDeferred, resolve, setNamespaceUp, setPolicyClaims, setRule, SIZES_MB, topicCounts, updateEntity, upgradeServiceBus,
 } from '../../lab/platform-servicebus.js'
 import { Check, Copy, Input, Select } from './parts.jsx'
 import './skins/service-bus.css'
@@ -255,7 +255,7 @@ export default function ServiceBus({ state, update }) {
                     {n.name}
                   </button>
                 </td>
-                <td>Active</td>
+                <td>{n.up === false ? 'Unavailable' : 'Active'}</td>
                 <td>{n.tier}</td>
                 <td>{n.resourceGroup}</td>
                 <td>{n.location}</td>
@@ -278,7 +278,7 @@ export default function ServiceBus({ state, update }) {
         <Entity key={r.path} state={state} update={update} ns={ns} r={r} open={setPath} />
       ) : (
         <Resource icon="⇄" name={ns.name} kind="Service Bus Namespace" menu={NS_MENU} blade={blade} onBlade={pick}>
-          {blade === 'Overview' && <NsOverview ns={ns} open={(p, b) => { setBlade(b); setPath(p) }} />}
+          {blade === 'Overview' && <NsOverview ns={ns} update={update} open={(p, b) => { setBlade(b); setPath(p) }} />}
           {blade === 'Activity log' && <ActivityLog log={ns.log} />}
           {blade === 'Shared access policies' && <Policies state={state} update={update} ns={ns} />}
           {blade === 'Properties' && <NsProperties ns={ns} />}
@@ -291,17 +291,28 @@ export default function ServiceBus({ state, update }) {
   )
 }
 
-function NsOverview({ ns, open }) {
+function NsOverview({ ns, update, open }) {
   const queues = Object.values(ns.queues)
   const topics = Object.values(ns.topics)
   const all = [...queues.map(countsOf), ...topics.map(topicCounts)]
   const sum = (k) => all.reduce((n, c) => n + c[k], 0)
   const req = ns.requests.slice().reverse().slice(0, 40)
+  const up = ns.up !== false
   return (
     <>
+      {/* the lab outage: senders and receivers get ServiceCommunicationProblem until the namespace is available again */}
+      <Cmd>
+        <CBtn icon={up ? '■' : '▶'} onClick={() => update((s) => setNamespaceUp(s, ns.name, !up))}>
+          {up ? 'Make unavailable (lab)' : 'Make available (lab)'}
+        </CBtn>
+      </Cmd>
+      {/* said in words and read out when it changes, as the ServiceNow outage is */}
+      <div role="status">
+        {!up && <p className="sy-az-info bad">{`${ns.name} is unavailable (lab outage): senders and receivers get ServiceCommunicationProblem until you make it available again.`}</p>}
+      </div>
       <Essentials
         items={[
-          ['Resource group', ns.resourceGroup], ['Status', 'Active'], ['Location', ns.location], ['Subscription', ns.subscription], ['Host name', hostOf(ns.name)], ['Pricing tier', ns.tier],
+          ['Resource group', ns.resourceGroup], ['Status', up ? 'Active' : 'Unavailable (lab outage)'], ['Location', ns.location], ['Subscription', ns.subscription], ['Host name', hostOf(ns.name)], ['Pricing tier', ns.tier],
           ['Created', azTime(ns.created)], ['Local Authentication', 'Enabled'],
         ]}
       />

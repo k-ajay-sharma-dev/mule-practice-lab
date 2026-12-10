@@ -11,8 +11,8 @@
 // event: { stage, title, from, to, what, system, product, records: [text], links: [{label, place}], note, blocked, t }
 //   product: the console product to open; note: what the lab simulates; blocked: the step could not be done, status stays.
 import { deepClone } from './clone.js'
-import { advance, appNamed, callApi, MINUTE, stamp } from './platform.js'
-import { runSql } from './platform-db.js'
+import { advance, appNamed, callApi, MINUTE, registerDailyJob, replicaName, stamp } from './platform.js'
+import { dbDraft, runSqlIn } from './platform-db.js'
 import { BRIGHTMART_CUSTOMERS } from './platform-salesforce.js'
 import { PRODUCTS, productOf } from './platform-shop.js'
 import { orderPayload, publishAll, statusEvents } from './brightmart-events.js'
@@ -47,10 +47,10 @@ const itemsText = (order) => (order.items ?? []).map((i) => `${i.qty} x ${i.name
 
 // One real request from an app of the console to another one, inside the private space, with the caller's client
 // credentials. The log lines it wrote in the target app are returned as records.
-function request(state, app, method, path, as, body) {
+function request(state, app, method, path, as, body, withCid) {
   const client = state.clients.find((c) => c.name === as)
   const before = appNamed(state, app, ENV)?.logs.at(-1)
-  const r = callApi(state, { env: ENV, app, method, path, body: body ? JSON.stringify(body) : '', client: client?.name, clientId: client?.clientId, clientSecret: client?.clientSecret, inside: true })
+  const r = callApi(state, { env: ENV, app, method, path, body: body ? JSON.stringify(body) : '', client: client?.name, clientId: client?.clientId, clientSecret: client?.clientSecret, inside: true, ...(withCid && { cid: withCid }) })
   const { status, cid } = r.response
   const logs = appNamed(r.state, app, ENV)?.logs ?? []
   const fresh = logs.slice(logs.lastIndexOf(before) + 1).filter((l) => !cid || l.text.startsWith(`event:${cid} `))
@@ -147,10 +147,10 @@ function sendOnItsWay(state, order) {
   return {
     state: advance(r.state, MINUTE),
     what: `${who.name} gets an e-mail: the parcel is on its way, with the tracking number. The mail leaves through the Brightmart mail server.`,
-    note: 'The app has one text for order mails, so the body reads like the confirmation. The subject says the parcel is on its way.',
+    note: 'The mail has the carrier, the tracking number and the articles of the order.',
     product: 'Mail server',
     links: [productLink('Mail server'), logLink('notifications-sys-api')],
-    records: [`Mail to ${MAIL_TO(who)}: "Your Brightmart order ${order.orderId} is on its way"${r.data?.messageId ? `, message ID ${r.data.messageId}` : ''}`, ...r.records],
+    records: [mailRecord(who, `Your Brightmart order ${order.orderId} is on its way`, r), ...r.records],
   }
 }
 
@@ -170,8 +170,9 @@ function deliver(state, order) {
 
 // a mail through notifications-sys-api; it lists the articles and the total of the order as they are now
 const mailCustomer = (state, order, subject, who = customerOf(state, order)) => request(state, 'notifications-sys-api', 'POST', '/emails', 'orders-prc-api', { email: who.email, name: who.name, orderId: order.orderId, subject, items: order.items, total: order.total })
-const MAIL_NOTE = 'The app has one text for order mails, so the body reads like the confirmation, with the articles. The subject says what happened.'
-const mailRecord = (who, subject, r) => `Mail to ${MAIL_TO(who)}: "${subject}"${r.data?.messageId ? `, message ID ${r.data.messageId}` : ''}`
+const MAIL_NOTE = 'The mail says what happened and lists the order as it is now, with the promotion and the total.'
+// a mail the mail server did not take is queued by notifications-sys-api and goes out from the bus once the server takes it
+const mailRecord = (who, subject, r) => `Mail to ${MAIL_TO(who)}: "${subject}"${r.data?.messageId ? `, message ID ${r.data.messageId}` : r.data?.status === 'QUEUED' ? ', queued: the mail server did not take it, it goes out when it does' : ''}`
 
 // ---------- pickup and curbside ----------
 
@@ -215,12 +216,12 @@ const quoted = (v) => `'${String(v ?? '').replace(/'/g, "''")}'`
 function copies(state, order) {
   const id = String(order.orderId).slice(0, 12)
   const now = stamp(state.clock)
-  let s = state
+  // the statements change a draft of the databases (dbDraft), never the state of the caller
+  const s = dbDraft(state)
   const records = []
   let error = null
   const sql = (text) => {
-    const r = runSql(s, DB, text)
-    s = r.state
+    const r = runSqlIn(s, DB, text)
     if (r.out.error) error ??= r.out.messages[0]
     return r.out.grids[0]?.rows ?? []
   }
@@ -281,6 +282,8 @@ const labelOf = (order, status) => (status === 'DELIVERED' && atStore(order) ? '
 export function statusText(order, status) {
   if (status) return labelOf(order, status)
   if (order?.status === 'READY' && order.fulfilmentStep === 'CUSTOMER_HERE') return 'Customer is here'
+  // a return whose refund waits for the payment provider (retryRefunds below)
+  if (order?.refundPending) return `${labelOf(order, order.status)}, refund pending`
   return labelOf(order, order?.status ?? 'CONFIRMED')
 }
 
@@ -318,9 +321,10 @@ export function nextStage(state, orderId) {
   const { state: ran, ...result } = stage.run(state, order)
   const event = eventOf(ran, { ...stage, to: toOf(state, order, stage.to) }, result)
   if (event.blocked || !ran.shop) return { state: ran, event }
-  // the goods leave the warehouse (to the carrier or to the store): SAP gets the goods issue, as when the warehouse ships
+  // the goods leave Brightmart (to the carrier, or to the customer at the store): SAP gets the goods issue, as when the
+  // warehouse ships; a pickup order waiting at the store is issued when collected (once: issueGoods)
   let after = ran
-  if ((stage.status === 'IN_TRANSIT' || stage.status === 'READY') && order.status !== stage.status && ran.sap?.orders) {
+  if ((stage.status === 'IN_TRANSIT' || stage.status === 'DELIVERED') && order.status !== stage.status && ran.sap?.orders) {
     after = { ...ran, sap: structuredClone(ran.sap) }
     const sales = issueGoods(after, orderId)
     if (sales) event.records = [...(event.records ?? []), `SAP: goods issue posted for sales order ${sales}`]
@@ -388,7 +392,11 @@ export function outOfStock(state, orderId, sku) {
   const links = []
   const notes = []
   let refundId = null
-  if (refund > 0) {
+  // before the capture a missing line takes no money back: nothing was taken. The authorisation is reduced (a part void)
+  // and the capture at the goods issue takes only what was picked; after the capture it is a refund
+  const reduces = refund > 0 && !captured
+  if (reduces) records.push(`Payment provider: authorisation ${paymentIdOf(order)} reduced by ${money(refund)} to ${money(changed.total)}, no money was taken`)
+  else if (refund > 0) {
     if (appNamed(s, 'payments-sys-api', ENV)) {
       const r = request(s, 'payments-sys-api', 'POST', '/refunds', 'orders-prc-api', { orderId, amount: refund, total: refund, currency: 'EUR' })
       if (!r.ok) return { state: r.state, event: eventOf(r.state, stage, failedCall(r.state, 'payments-sys-api', r)) }
@@ -408,17 +416,17 @@ export function outOfStock(state, orderId, sku) {
     records.push(`Payment provider: authorisation ${id} of ${money(total)} voided, no money was taken`)
     notes.push('The money is only taken when the goods leave, so the lab voids the authorisation at the payment provider: no refund is needed.')
   }
-  const subject = only ? `Your Brightmart order ${orderId} is cancelled: ${line.name} is out of stock` : sub ? `Brightmart order ${orderId}: ${sub.name} replaces ${line.name}` : `Brightmart order ${orderId}: ${money(refund)} back for ${line.name}`
+  const subject = only ? `Your Brightmart order ${orderId} is cancelled: ${line.name} is out of stock` : sub ? `Brightmart order ${orderId}: ${sub.name} replaces ${line.name}` : reduces ? `Brightmart order ${orderId}: ${line.name} is out of stock, you are not charged for it` : `Brightmart order ${orderId}: ${money(refund)} back for ${line.name}`
   const mail = mailCustomer(s, changed, subject, who)
   s = mail.state
   records.push(...(mail.ok ? [mailRecord(who, subject, mail)] : [`No mail: notifications-sys-api answered ${mail.status || 'nothing'}`]), ...mail.records)
   if (mail.ok) notes.push(MAIL_NOTE)
   links.push(mail.ok ? productLink('Mail server') : logLink('notifications-sys-api'))
   const what = sub
-    ? `${line.name} is not on the shelf. The customer allows substitutes, so the pickers take ${line.qty} x ${sub.name}${refund ? ` and ${money(refund)} goes back` : ', at the price already paid'}.`
-    : `${line.name} is not on the shelf. ${order.substitutions === true ? 'There is no suitable substitute' : 'The customer does not want substitutes'}, so ${voids ? `the authorisation of ${money(total)} is voided` : `${money(refund)} goes back`}${only ? ' and, with nothing left to pick, the order is cancelled' : ' and the rest of the order goes on'}.`
+    ? `${line.name} is not on the shelf. The customer allows substitutes, so the pickers take ${line.qty} x ${sub.name}${refund ? (reduces ? ` and the customer is charged ${money(refund)} less` : ` and ${money(refund)} goes back`) : ', at the price already paid'}.`
+    : `${line.name} is not on the shelf. ${order.substitutions === true ? 'There is no suitable substitute' : 'The customer does not want substitutes'}, so ${voids ? `the authorisation of ${money(total)} is voided` : reduces ? `the customer is not charged ${money(refund)}` : `${money(refund)} goes back`}${only ? ' and, with nothing left to pick, the order is cancelled' : ' and the rest of the order goes on'}.`
   const event = eventOf(s, stage, { what: mail.ok ? what : `${what} The mail to the customer did not leave.`, note: notes.join(' ') || null, product: 'Runtime Manager', links, records })
-  const entry = { sku: line.sku, name: line.name, qty: line.qty, outcome: sub ? 'substituted' : 'refunded', substitute: sub ? { sku: sub.sku, name: sub.name, price } : null, refund, refundId, ...(refund > 0 && captured > 0 && { afterCapture: true }), ...(voids && { voided: true }), t: event.t, event }
+  const entry = { sku: line.sku, name: line.name, qty: line.qty, outcome: sub ? 'substituted' : 'refunded', substitute: sub ? { sku: sub.sku, name: sub.name, price } : null, refund, refundId, ...(refund > 0 && captured > 0 && { afterCapture: true }), ...(voids && { voided: true }), ...(reduces && { reduced: true }), t: event.t, event }
   s = withOrder(s, orderId, (o) => ({ items, total: changed.total, substitutionLog: [...(o.substitutionLog ?? []), entry], ...(only && { status: 'CANCELLED', released: true }) }))
   // SAP: the substitute takes the place of the article on the sales order, so the goods issue lowers the substitute; a
   // refunded line is rejected, which releases its reservation (as DELETE /reservations/{orderId} of inventory-sys-api)
@@ -427,7 +435,49 @@ export function outOfStock(state, orderId, sku) {
     else item.rejected = '10'
   })
   // the refund, and the cancellation when nothing is left to pick, go to the subscribing systems
+  // a mail that did not leave goes from the bus once the mail server answers: the cancellation, or else the refund
   const now = orderOf(s, orderId)
-  const events = [refund > 0 && { type: 'payment.refunded', source: 'payments-sys-api', payload: orderPayload(now, { amount: refund, refundId, reason: `Out of stock: ${line.name}`, source: 'short-pick' }) }, only && { type: 'order.cancelled', source: 'orders-prc-api', payload: orderPayload(now, { reason: `Out of stock: ${line.name}` }) }]
+  const lost = !mail.ok
+  const reduced = reduces && { type: 'payment.voided', source: 'payments-sys-api', payload: orderPayload(now, { amount: refund, partial: true, authorised: changed.total, reason: `Out of stock: ${line.name}`, source: 'short-pick' }) }
+  const events = [reduced, refund > 0 && !reduces && { type: 'payment.refunded', source: 'payments-sys-api', payload: orderPayload(now, { amount: refund, refundId, reason: `Out of stock: ${line.name}`, source: 'short-pick', ...(lost && !only && { mailPending: true }) }) }, only && { type: 'order.cancelled', source: 'orders-prc-api', payload: orderPayload(now, { reason: `Out of stock: ${line.name}`, ...(lost && { mailPending: true }) }) }]
   return { state: publishAll(s, events), event }
 }
+
+// ---------- refunds of returns that wait for the payment provider ----------
+
+// A return whose refund the payment provider could not make (platform-shop.js shopDone) keeps it on the order as
+// refundPending. returns-prc-api tries it again by itself every 5 practice minutes while it runs, with the correlation ID
+// of the return: once the refund is made the order has its refund id, payment.refunded goes to SAP and the other
+// subscribers, and the customer gets the refund mail, once. A refund the provider still does not make stays pending.
+const RETURNS_APP = 'returns-prc-api'
+export const pendingRefunds = (state) => (state.shop?.orders ?? []).filter((o) => o.refundPending)
+function logLine(s, name, level, text, cid) {
+  const app = appNamed(s, name, ENV)
+  if (!app || app.status !== 'Running') return
+  app.logs.push({ t: s.clock, level, text: `event:${cid} ${text}`, logger: 'org.mule.runtime.core.internal.processor.LoggerMessageProcessor', config: app.config, pod: replicaName(app) })
+  if (app.logs.length > 120) app.logs = app.logs.slice(-120)
+}
+// -> { state, done: [orderId], left }
+export function retryRefunds(state) {
+  let s = state
+  const done = []
+  for (const o of pendingRefunds(state)) {
+    const p = o.refundPending
+    const cid = p.cid ?? `refund-${o.orderId}`
+    const r = request(s, 'payments-sys-api', 'POST', '/refunds', RETURNS_APP, { orderId: o.orderId, amount: p.amount, total: p.amount, currency: 'EUR', returnId: p.returnId, ...(p.partial && { partial: true, reason: p.reason ?? 'Part return' }) }, p.cid)
+    s = deepClone(r.state)
+    const refundId = r.ok ? r.data?.refundId : null
+    if (!refundId) {
+      const lastError = `payments-sys-api answered ${r.status || 'nothing'}`
+      s = withOrder(s, o.orderId, (x) => ({ refundPending: { ...x.refundPending, tries: (x.refundPending.tries ?? 1) + 1, lastError, at: s.clock } }))
+      logLine(s, RETURNS_APP, 'WARN', `Refund of ${money(p.amount)} for return ${p.returnId} of ${o.orderId} still pending (attempt ${(p.tries ?? 1) + 1}): ${lastError}`, cid)
+      continue
+    }
+    s = withOrder(s, o.orderId, () => ({ refundPending: null, ...(!p.partial && { refundId }) }))
+    logLine(s, RETURNS_APP, 'INFO', `Refund ${refundId} of ${money(p.amount)} for return ${p.returnId} of ${o.orderId} made at attempt ${(p.tries ?? 1) + 1}`, cid)
+    done.push(o.orderId)
+    s = publishAll(s, [{ type: 'payment.refunded', cid, source: 'payments-sys-api', payload: orderPayload(orderOf(s, o.orderId), { amount: p.amount, refundId, returnId: p.returnId, reason: p.reason ?? 'Return', source: 'return', mailPending: true, ...(p.partial && { partial: true }) }) }])
+  }
+  return { state: s, done, left: pendingRefunds(s).length }
+}
+registerDailyJob({ id: 'returns-refund-retry', app: RETURNS_APP, env: ENV, at: 0, every: 5 * MINUTE, when: (s) => pendingRefunds(s).length > 0, run: (s) => retryRefunds(s).state })

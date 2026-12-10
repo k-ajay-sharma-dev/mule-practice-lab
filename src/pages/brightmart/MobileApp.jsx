@@ -134,8 +134,8 @@ export default function MobileApp({ onAction, orders = [], stock = {}, sor, fram
   const busy = pending != null
   const count = itemCount(cart)
   const sums = estimate(cart, fulfilment, promo, sor)
-  const say = (text, action) => {
-    setToast({ text, action })
+  const say = (text, action, warn = false) => {
+    setToast({ text, action, warn })
     clearTimeout(toastTimer.current)
     toastTimer.current = setTimeout(() => setToast(null), 3200)
   }
@@ -200,7 +200,7 @@ export default function MobileApp({ onAction, orders = [], stock = {}, sor, fram
   }
 
   const place = () =>
-    send('checkout', { type: 'checkout', items: cart, fulfilment, substitutions, ...(sums.promo && { promo: sums.promo }) }, (data) => {
+    send('checkout', { type: 'checkout', items: cart, fulfilment, substitutions, ...(sums.promo && { promo: sums.promo }), ...(WINDOWS[fulfilment]?.includes(slot) && { slot }) }, (data) => {
       setPlaced({ ...data, slot, email: customer?.email ?? guest.email.trim() })
       setCart([])
       setPromo('')
@@ -211,7 +211,8 @@ export default function MobileApp({ onAction, orders = [], stock = {}, sor, fram
   const modify = (type, orderId) =>
     send(type, { type, orderId }, (data) => {
       setTracking((x) => ({ ...x, [orderId]: undefined }))
-      say(`${type === 'cancel' ? 'Order cancelled' : 'Return started'} · ${money(data.refunded)} refund on its way`)
+      if (data.status === 'REFUND_PENDING') say(`Return started · the ${money(data.refundPending)} refund is delayed, we’ll email you when it goes back`, undefined, true)
+      else say(`${type === 'cancel' ? 'Order cancelled' : 'Return started'} · ${money(data.refunded)} refund on its way`)
     })
   const saveGuestAddress = (details, then) => {
     setGuest((g) => ({ ...g, street: details.street, city: details.city, phone: details.phone }))
@@ -581,12 +582,15 @@ export default function MobileApp({ onAction, orders = [], stock = {}, sor, fram
         ))}
       </nav>
 
-      {toast && (
-        <div className="mb-toast" role="status">
-          <Icon name="check" /><span>{toast.text}</span>
-          {toast.action === 'cart' && <button type="button" onClick={() => { setToast(null); openTab('cart') }}>View cart</button>}
-        </div>
-      )}
+      {/* the live region is always there, so what comes into it is read out */}
+      <div role="status">
+        {toast && (
+          <div className="mb-toast">
+            <Icon name={toast.warn ? 'info' : 'check'} /><span>{toast.text}</span>
+            {toast.action === 'cart' && <button type="button" onClick={() => { setToast(null); openTab('cart') }}>View cart</button>}
+          </div>
+        )}
+      </div>
 
       {sheet === 'way' && (
         <Sheet title="How do you want your order?" onClose={() => setSheet(null)}>
@@ -868,17 +872,19 @@ function OrderScreen({ order, tracking, pending, failure, changeFailure, onTrack
   return (
     <>
       <div className="mb-order-head">
-        <span className={`mb-pill is-${statusTone(order.status)}`}>{statusLabel(order)}</span>
+        <span className={`mb-pill is-${order.refundPending ? 'warn' : statusTone(order.status)}`}>{statusLabel(order)}</span>
         <b>{money(order.total)}</b>
         <small>Placed {placedOn(order)} · {plural(itemCount(order.items), 'item')}</small>
       </div>
       {order.hold && !isClosed(order) && <div className="mb-alert is-warn" role="status"><Icon name="info" /><div><b>Paused while we check something</b><p>You don’t need to do anything; we’ll email you if we need you.</p></div></div>}
+      {order.refundPending && <div className="mb-alert is-warn"><Icon name="info" /><div><b>Your refund is delayed</b><p>{`The refund${order.refundPending.amount ? ` of ${money(order.refundPending.amount)}` : ''} goes back to your card automatically once our payment provider answers. We’ll email you when it does.`}</p></div></div>}
       {changeFailure && <Trouble title="We couldn’t change your order" failure={changeFailure} />}
       {!isClosed(order) && at >= 0 && (
         <ol className="mb-timeline" aria-label="Order progress">
           {steps.map(([key, label], i) => (
             <li key={key} className={i < at || order.status === 'DELIVERED' ? 'is-done' : i === at ? 'is-now' : ''} aria-current={i === at ? 'step' : undefined}>
-              <b>{i === at ? statusLabel(order) : label}</b>
+              {/* done, current or to come in words too, not by the colour of the dot only (as on the web shop) */}
+              <b>{i === at ? statusLabel(order) : label}<span className="mb-sr">{i < at || order.status === 'DELIVERED' ? ', done' : i === at ? ', current' : ', to come'}</span></b>
               {i === at && tracking?.eta && order.status !== 'DELIVERED' && <small>{way.id === 'pickup' || way.id === 'curbside' ? 'Ready' : 'Expected'} {day(tracking.eta)}</small>}
             </li>
           ))}

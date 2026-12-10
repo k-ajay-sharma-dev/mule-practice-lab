@@ -42,12 +42,13 @@ function useRun(state, update, user) {
   }
 }
 
-// The cases are seeded and the return Cases of Salesforce taken in once; until saved, the page shows the synced state
+// The cases are seeded and the return Cases of Salesforce taken in once, and Email-to-Case takes any customer mail
+// still unread in the service mailbox; until saved, the page shows the synced state
 function useSynced(state, update) {
-  const synced = C.syncCases(state)
+  const synced = C.emailToCase(C.syncCases(state)).state
   const needed = synced !== state
   useEffect(() => {
-    if (needed) update((s) => C.syncCases(s))
+    if (needed) update((s) => C.emailToCase(C.syncCases(s)).state)
   }, [needed, update])
   return synced
 }
@@ -70,14 +71,17 @@ function SlaCell({ sla }) {
   )
 }
 
+// a case from a sender Salesforce does not know (Email-to-Case) has no customer: it names the sender
+const customerName = (c, who) => (c.customerId === null ? `${c.supplied?.name ?? c.supplied?.email ?? 'Unknown sender'} (not a customer)` : who.name)
+
 function rowsOf(state, user) {
   return C.allCases(state).map((c) => {
     const who = C.customer360(state, c.customerId)
     const sla = C.slaOf(state, c)
     return {
       ...c,
-      customer: who.name,
-      email: who.email ?? '',
+      customer: customerName(c, who),
+      email: who.email ?? c.supplied?.email ?? '',
       ownerName: c.owner?.name ?? 'Unassigned',
       sla,
       slaStatus: sla.status,
@@ -398,6 +402,7 @@ function Conversation({ c }) {
                 {paragraphs(m.text).map((p, i) => (
                   <p key={i}>{p}</p>
                 ))}
+                {m.dir === 'in' && m.messageId && <p className="ent-muted">{`Received from ${m.from ?? 'the customer'} by Email-to-Case, message ID ${m.messageId}`}</p>}
                 {m.dir === 'out' && (
                   <p className="ent-muted">
                     {m.delivery === 'sent' ? `Sent to ${m.to}${m.messageId ? `, message ID ${m.messageId}` : ''}` : m.delivery === 'failed' ? <span className="ent-danger-text">Not delivered: {m.error}</span> : 'Logged before the service console sent mail'}
@@ -419,6 +424,7 @@ function Composer({ state, c, user, run }) {
   const [text, setText] = useState('')
   const [then, setThen] = useState('Waiting on customer')
   const who = C.customer360(state, c.customerId)
+  const to = who.email ?? c.supplied?.email ?? null
   const closed = c.status === 'Closed'
   const pick = (id) => {
     setTemplate(id)
@@ -453,7 +459,7 @@ function Composer({ state, c, user, run }) {
       {mode === 'reply' && (
         <>
           <FormField label="To" hint={`Sent from ${C.SERVICE_MAILBOX} through the practice mail server.`}>
-            <TextInput value={who.email ?? 'No e-mail address'} readOnly />
+            <TextInput value={to ?? 'No e-mail address'} readOnly />
           </FormField>
           <FormField label="Template">
             <Select value={template} onChange={(e) => pick(e.target.value)} placeholder="No template" options={C.TEMPLATES.map((t) => ({ value: t.id, label: t.name }))} />
@@ -472,7 +478,7 @@ function Composer({ state, c, user, run }) {
         </FormField>
       )}
       <div>
-        <Button type="submit" variant="primary" size="sm" disabled={!text.trim() || (mode === 'reply' && !who.email)}>
+        <Button type="submit" variant="primary" size="sm" disabled={!text.trim() || (mode === 'reply' && !to)}>
           {mode === 'reply' ? 'Send reply' : 'Post note'}
         </Button>
       </div>
@@ -533,7 +539,7 @@ function CasePage({ state, update, user, navigate, caseId, openPlatform }) {
     <>
       <ObjectPage
         title={`${c.id} ${c.subject}`}
-        subtitle={[who.name, `${c.channel}, opened ${when(c.createdAt)}`, c.sf?.number && `Salesforce Case ${c.sf.number}`].filter(Boolean).join(' - ')}
+        subtitle={[customerName(c, who), `${c.channel}, opened ${when(c.createdAt)}`, c.sf?.number && `Salesforce Case ${c.sf.number}`].filter(Boolean).join(' - ')}
         status={[{ label: c.status, tone: STATUS_TONE[c.status] }, { label: c.priority, tone: PRIORITY_TONE[c.priority] }, { label: `SLA ${sla.status}`, tone: SLA_TONE[sla.status] }]}
         actions={
           can && (
@@ -569,7 +575,8 @@ function CasePage({ state, update, user, navigate, caseId, openPlatform }) {
           )
         }
         facts={[
-          { label: 'Customer', value: canOpen(user, 'customers') ? <Button variant="link" onClick={() => navigate(routeOf('customers', encodeURIComponent(who.id)))}>{`${who.name} (${who.id})`}</Button> : `${who.name} (${who.id})` },
+          { label: 'Customer', value: c.customerId === null ? `None: ${c.supplied?.email ?? 'unknown sender'} is not in Salesforce` : canOpen(user, 'customers') ? <Button variant="link" onClick={() => navigate(routeOf('customers', encodeURIComponent(who.id)))}>{`${who.name} (${who.id})`}</Button> : `${who.name} (${who.id})` },
+          ...(c.parentId ? [{ label: 'Follow-up of', value: <Button variant="link" onClick={() => navigate(encodeURIComponent(c.parentId))}>{`${c.parentId} (closed)`}</Button> }] : []),
           { label: 'Order', value: c.orderId ? (ordersOpen ? <Button variant="link" onClick={() => navigate(routeOf('orders', c.orderId))}>{c.orderId}</Button> : c.orderId) : '-' },
           { label: 'Owner', value: c.owner?.name ?? 'Unassigned (Customer service queue)' },
           { label: 'Category', value: c.category },
@@ -636,7 +643,7 @@ function CasePage({ state, update, user, navigate, caseId, openPlatform }) {
                 <KeyFacts
                   items={[
                     { label: 'Name', value: who.name },
-                    { label: 'E-mail', value: who.email ?? '-' },
+                    { label: 'E-mail', value: who.email ?? c.supplied?.email ?? '-' },
                     { label: 'Phone', value: who.phone ?? '-' },
                     { label: 'City', value: [who.city, who.country].filter(Boolean).join(', ') || '-' },
                     { label: 'Loyalty', value: who.member ? `${who.member.tier}, ${who.member.points.toLocaleString('en-GB')} points${who.member.frozen ? ', frozen' : ''}` : who.tier ? `${who.tier} (Salesforce), not enrolled` : 'Not a member' },
@@ -656,7 +663,7 @@ function CasePage({ state, update, user, navigate, caseId, openPlatform }) {
                   columns={[
                     { key: 'orderId', label: 'Order', mono: true, render: (o) => (o.orderId === c.orderId ? `${o.orderId} (this case)` : o.orderId) },
                     { key: 'placedAt', label: 'Placed', nowrap: true, render: (o) => when(o.placedAt) },
-                    { key: 'status', label: 'Status', render: (o) => <StatusBadge tone={o.hold ? 'warning' : statusTone(o.status)}>{statusLabel(o)}</StatusBadge> },
+                    { key: 'status', label: 'Status', render: (o) => <StatusBadge tone={o.hold || o.refundPending ? 'warning' : statusTone(o.status)}>{statusLabel(o)}</StatusBadge> },
                     { key: 'total', label: 'Total', align: 'end', render: (o) => money(o.total) },
                   ]}
                 />
@@ -698,7 +705,7 @@ function CasePage({ state, update, user, navigate, caseId, openPlatform }) {
               <KeyFacts
                 items={[
                   { label: 'Order', value: <span className="ent-mono">{order.orderId}</span> },
-                  { label: 'Status', value: <StatusBadge tone={order.hold ? 'warning' : statusTone(order.status)}>{statusLabel(order)}</StatusBadge> },
+                  { label: 'Status', value: <StatusBadge tone={order.hold || order.refundPending ? 'warning' : statusTone(order.status)}>{statusLabel(order)}</StatusBadge> },
                   { label: 'Placed', value: when(order.placedAt) },
                   { label: 'Total', value: money(order.total) },
                   { label: 'Items', value: (order.items ?? []).map((i) => `${i.qty} x ${i.name}`).join(', ') || '-' },

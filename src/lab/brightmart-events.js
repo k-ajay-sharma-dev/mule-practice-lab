@@ -32,19 +32,19 @@
 //           delivered | waiting (the consumer is not running, or the event waits in the outbox) | retrying | dead
 import { deepClone } from './clone.js'
 import { createTopic, endOf, kafkaCtx, startOf } from './platform-kafka.js'
-import { runSql, serverOf, tablesOf, upgradeDatabases } from './platform-db.js'
+import { dbDraft, runSqlIn, serverOf, tablesOf, upgradeDatabases } from './platform-db.js'
 import { fillSnowflake, script, asUser } from './platform-snowflake.js'
-import { addContainer, putFile } from './platform-systems.js'
+import { addContainer, putFileIn } from './platform-systems.js'
 import { fillSap } from './platform-sap.js'
 import { BRIGHTMART_CUSTOMERS, ensureOrgs } from './platform-salesforce.js'
 import { addIncident, addUser, ciId, fillServicenow, groupId, userOf } from './platform-servicenow.js'
 import { fill as fillObservability, defaultObservability, loggingOf } from './platform-observability.js'
-import { newEntity, upgradeServiceBus } from './platform-servicebus.js'
-import { b2bCtx } from './platform-b2b.js'
+import { explorerSend, newEntity, upgradeServiceBus } from './platform-servicebus.js'
+import { b2bCtx, KESTREL, KESTREL_856 } from './platform-b2b.js'
 import { fillAws, sendFromConsole, uploadObject } from './platform-aws.js'
 import { fillMsgraph, newRow } from './platform-msgraph.js'
 import { webSend } from './platform-mailserver.js'
-import { membersIn } from './platform-shop.js'
+import { membersIn, orderMail } from './platform-shop.js'
 import { SYSTEMS as LANDSCAPE } from './landscape-model.js'
 import { ENTERPRISE_BACKENDS } from './platform-enterprise-packages.js'
 
@@ -181,12 +181,14 @@ export const EVENTS = {
   'order.released': { title: 'Order released', topic: TOPICS.orders, key: 'orderId', source: 'orders-sys-api', subs: ['crm', 'reporting', 'archive', 'store'] },
   'order.picked': { title: 'Order picked', topic: TOPICS.orders, key: 'orderId', source: 'warehouse-sys-api', subs: ['reporting', 'dw', 'archive'] },
   'order.packed': { title: 'Order packed', topic: TOPICS.orders, key: 'orderId', source: 'warehouse-sys-api', subs: ['reporting', 'archive'] },
-  'order.shipped': { title: 'Order shipped', topic: TOPICS.orders, key: 'orderId', source: 'shipments-prc-api', subs: ['sap', ...ORDER_SUBS, 'edi', 'carrier'] },
-  'order.ready': { title: 'Ready for pickup', topic: TOPICS.orders, key: 'orderId', source: 'warehouse-sys-api', subs: ['crm', 'reporting', 'archive', 'store'] },
-  'order.delivered': { title: 'Order delivered', topic: TOPICS.orders, key: 'orderId', source: 'shipments-prc-api', subs: [...ORDER_SUBS, 'carrier', 'pod'] },
-  'order.collected': { title: 'Order collected', topic: TOPICS.orders, key: 'orderId', source: 'store-ops-prc-api', subs: ['sap', ...ORDER_SUBS, 'store'] },
+  'order.shipped': { title: 'Order shipped', topic: TOPICS.orders, key: 'orderId', source: 'shipments-prc-api', subs: ['sap', ...ORDER_SUBS, 'edi', 'carrier', 'notify'] },
+  'order.ready': { title: 'Ready for pickup', topic: TOPICS.orders, key: 'orderId', source: 'warehouse-sys-api', subs: ['crm', 'reporting', 'archive', 'store', 'notify'] },
+  'order.delivered': { title: 'Order delivered', topic: TOPICS.orders, key: 'orderId', source: 'shipments-prc-api', subs: [...ORDER_SUBS, 'carrier', 'pod', 'notify'] },
+  // the carrier could not deliver (nobody in): the customer is told, the order stays in transit for the next attempt
+  'order.delivery-failed': { title: 'Delivery attempt failed', topic: TOPICS.orders, key: 'orderId', source: 'carriers-sys-api', subs: [...ORDER_SUBS, 'carrier', 'notify'] },
+  'order.collected': { title: 'Order collected', topic: TOPICS.orders, key: 'orderId', source: 'store-ops-prc-api', subs: ['sap', ...ORDER_SUBS, 'store', 'notify'] },
   'order.cancelled': { title: 'Order cancelled', topic: TOPICS.orders, key: 'orderId', source: 'orders-prc-api', subs: [...ORDER_SUBS, 'store', 'notify'] },
-  'order.returned': { title: 'Order returned', topic: TOPICS.orders, key: 'orderId', source: 'returns-prc-api', subs: ['sap', ...ORDER_SUBS] },
+  'order.returned': { title: 'Order returned', topic: TOPICS.orders, key: 'orderId', source: 'returns-prc-api', subs: ['sap', ...ORDER_SUBS, 'notify'] },
   'payment.captured': { title: 'Payment captured', topic: TOPICS.payments, key: 'orderId', source: 'payments-sys-api', subs: ['sap', 'reporting', 'dw', 'archive'] },
   'payment.declined': { title: 'Payment declined', topic: TOPICS.payments, key: 'orderId', source: 'payments-sys-api', subs: ['crm', 'reporting', 'dw', 'archive', 'siem'] },
   'payment.refunded': { title: 'Payment refunded', topic: TOPICS.payments, key: 'orderId', source: 'payments-sys-api', subs: ['sap', 'crm', 'reporting', 'dw', 'archive', 'siem', 'notify'] },
@@ -209,8 +211,13 @@ export const EVENTS = {
   'customer.created': { title: 'Customer created', topic: TOPICS.customers, key: 'customerId', source: 'customers-sys-api', subs: ['crm', 'dataverse', 'reporting', 'dw', 'archive'] },
   'customer.updated': { title: 'Customer updated', topic: TOPICS.customers, key: 'customerId', source: 'customers-sys-api', subs: ['crm', 'dataverse', 'reporting', 'dw', 'archive', 'siem'] },
   'loyalty.points-adjusted': { title: 'Loyalty points adjusted', topic: TOPICS.customers, key: 'customerId', source: 'loyalty-sys-api', subs: ['crm', 'reporting', 'dw', 'archive', 'notify'] },
+  // a customer mail the mail server did not take during the call: it left the outbox of notifications-sys-api and is sent
+  // from here (see drainMailOutbox)
+  'notification.queued': { title: 'Customer mail queued', topic: TOPICS.customers, key: 'customerId', source: 'notifications-sys-api', subs: ['notify'] },
   'employee.hired': { title: 'Employee hired', topic: TOPICS.hr, key: 'employeeId', source: 'employees-sys-api', subs: ['itsm', 'archive', 'siem'] },
   'signin.failed': { title: 'Sign-in failed', topic: TOPICS.security, key: 'user', source: 'web-shop-exp-api', subs: ['siem', 'archive'] },
+  // a staff account created, changed or disabled because of Workday (brightmart-staff.js): the SIEM keeps who may sign in
+  'staff.access-changed': { title: 'Staff access changed', topic: TOPICS.security, key: 'user', source: 'hr-identity-sync', subs: ['siem', 'archive'] },
 }
 // subscribers that only some events of a type reach
 const WHEN = {
@@ -218,8 +225,11 @@ const WHEN = {
   edi: (ev) => (ev.type === 'order.shipped' ? byCarrier(ev.payload) : !ev.payload.ediSent),
   carrier: (ev) => byCarrier(ev.payload),
   pod: (ev) => byCarrier(ev.payload),
-  // a cancellation mails through the bus only when notifications-sys-api could not send it during the call
-  notify: (ev) => (ev.type === 'order.cancelled' ? Boolean(ev.payload.mailPending) : ev.type !== 'payment.refunded' || ev.payload.source === 'psp'),
+  // a cancellation or a return mails through the bus only when notifications-sys-api could not send it during the call;
+  // a refund mails when the provider made it by itself, or when its mail is still owed (a late refund, a lost mail)
+  // The shipped and ready mails go from the bus when the warehouse or the carrier moved the order ("After the order"
+  // sends them itself); a collection mails for a pickup order, not for a sale at the till (the same event type).
+  notify: (ev) => (['order.cancelled', 'order.returned', 'order.shipped', 'order.ready'].includes(ev.type) ? Boolean(ev.payload.mailPending) : ev.type === 'order.collected' ? atStore(ev.payload) : ev.type !== 'payment.refunded' || ev.payload.source === 'psp' || Boolean(ev.payload.mailPending)),
   sap: (ev) => (ev.type.startsWith('stock.') || ev.topic === TOPICS.purchasing ? true : ev.type === 'price.changed' || ev.type === 'product.published' || Boolean(ev.payload.salesOrder) || ev.type.startsWith('payment.')),
 }
 
@@ -423,6 +433,8 @@ function deadLetterKafka(s, ev, sub, error) {
 
 // ---------- Service Bus: the store systems ----------
 
+// the namespace taken down on the Platform and systems page (platform-servicebus.js setNamespaceUp)
+const sbDown = (s) => s.serviceBus?.namespaces?.[NAMESPACE]?.up === false
 function sbSubscription(s, sub) {
   upgradeServiceBus(s)
   const ns = s.serviceBus?.namespaces?.[NAMESPACE]
@@ -462,6 +474,34 @@ function sapDoc(y, kind, ref, fields) {
   return doc
 }
 const linesOf = (p) => (p.items ?? []).map((i, n) => ({ posnr: pad((n + 1) * 10, 6), matnr: i.sku, qty: num(i.qty), price: num(i.price) }))
+// The line items of the card clearing account 113100 (FBL3N): every card payment and refund posted, with its merchant
+// reference, for the daily settlement of brightmart-settlement.js. Kept three weeks at most; the nightly housekeeping
+// (brightmart-housekeeping.js) keeps only what the settlement may still need.
+const CLEARING_DAYS = 21
+function clearingItem(y, item) {
+  y.clearing = [...(y.clearing ?? []).filter((x) => item.t - x.t < CLEARING_DAYS * 86400000), item].slice(-3000)
+}
+// The journal of the payment provider (Tidewater Pay): every capture, refund and void with its time, the money that
+// moved for its settlement report (brightmart-settlement.js). A refund of a payment that was never captured moved no
+// money (a short pick before the capture lowers the capture instead), so the provider has no line for it.
+const PSP_EVENTS = { 'payment.captured': 'CAPTURE', 'payment.refunded': 'REFUND', 'payment.voided': 'VOID' }
+const SHIPPED = ['IN_TRANSIT', 'DELIVERED', 'RETURNED']
+function pspRecord(s, ev) {
+  const type = PSP_EVENTS[ev.type]
+  if (!type) return
+  const p = ev.payload
+  const psp = ((s.systemsOfRecord ??= {}).psp ??= {})
+  const journal = (psp.journal ??= [])
+  psp.journalSince ??= ev.t
+  if (type === 'REFUND') {
+    const order = (s.shop?.orders ?? []).find((o) => o.orderId === p.orderId)
+    const captured = journal.some((x) => x.type === 'CAPTURE' && x.ref === p.orderId) || Boolean(psp.ops?.[p.paymentId]?.captured) || SHIPPED.includes(order?.status)
+    if (!captured) return
+  }
+  psp.seq = (psp.seq ?? 0) + 1
+  journal.push({ id: `TW${pad(psp.seq, 7)}`, type, day: dayOf(ev.t), t: ev.t, ref: p.orderId ?? null, paymentId: p.paymentId ?? null, refundId: p.refundId ?? null, amount: type === 'VOID' ? 0 : num(p.amount), channel: p.channel ?? 'web', cid: ev.cid })
+  psp.journal = journal.filter((x) => ev.t - x.t < CLEARING_DAYS * 86400000).slice(-3000)
+}
 function writeSap(s, ev) {
   const y = (s.sap = fillSap(s.sap))
   const p = ev.payload
@@ -489,10 +529,12 @@ function writeSap(s, ev) {
     }
     case 'payment.captured': {
       const fi = sapDoc(y, 'fi', so, { type: 'Incoming payment (DZ)', t, by, amount: num(p.amount), text: `Card settlement ${p.paymentId ?? ''}: bank clearing 113100 debit, customer 4711 credit ${money(p.amount)}` })
+      clearingItem(y, { doc: fi.number, type: 'CAPTURE', ref: p.orderId ?? null, paymentId: p.paymentId ?? null, amount: num(p.amount), t })
       return done([fi], `Accounting document ${fi.number}: incoming payment ${money(p.amount)}`)
     }
     case 'payment.refunded': {
       const fi = sapDoc(y, 'fi', so, { type: 'Outgoing payment (KZ)', t, by, amount: num(p.amount), text: `Refund ${p.refundId ?? ''} to the card: customer 4711 debit, bank clearing credit ${money(p.amount)}` })
+      clearingItem(y, { doc: fi.number, type: 'REFUND', ref: p.orderId ?? null, paymentId: p.paymentId ?? null, refundId: p.refundId ?? null, amount: num(p.amount), t })
       return done([fi], `Accounting document ${fi.number}: refund ${money(p.amount)}`)
     }
     case 'price.changed': {
@@ -541,6 +583,17 @@ function sfObjects(org) {
   org.objects.Case ??= { label: 'Case', prefix: '500', fields: [...sys, fd('CaseNumber', 'Case Number', 'autonumber', { readonly: true }), fd('Subject', 'Subject', 'string', { length: 255 }), fd('Status', 'Status', 'picklist', { values: ['New', 'Working', 'Closed'] }), fd('Origin', 'Case Origin', 'picklist', { values: ['Web', 'Phone', 'Store'] }), fd('Reason', 'Case Reason', 'string', { length: 80 }), fd('AccountId', 'Account ID', 'reference', { to: 'Account' }), fd('Description', 'Description', 'textarea')], rules: [] }
   org.records.Task ??= []
   org.records.Case ??= []
+  // an org made before the Order status followed the life of the order gets its values (platform-salesforce.js)
+  const status = org.objects.Order?.fields?.find((x) => x.name === 'Status')
+  if (status?.values && !status.values.includes('Shipped')) status.values = [...new Set([...status.values, ...Object.values(SF_ORDER_STATUS)])]
+}
+// the Salesforce Order status of each step of the order; a late copy never moves the status back (SF_ORDER_RANK)
+const SF_ORDER_STATUS = { 'order.shipped': 'Shipped', 'order.ready': 'Ready for Pickup', 'order.delivered': 'Delivered', 'order.collected': 'Collected', 'order.cancelled': 'Cancelled', 'order.returned': 'Returned' }
+const SF_ORDER_RANK = { Draft: 0, Activated: 1, Shipped: 2, 'Ready for Pickup': 2, Delivered: 3, Collected: 3, Cancelled: 4, Returned: 4 }
+function sfOrderStatus(org, ev, t) {
+  const status = SF_ORDER_STATUS[ev.type]
+  const order = status && org.records.Order?.find((o) => o.Brightmart_Order_Id__c === ev.payload.orderId)
+  if (order && (SF_ORDER_RANK[order.Status] ?? 0) < SF_ORDER_RANK[status]) Object.assign(sfStamp(order, t), { Status: status })
 }
 const sfId = (org, type) => `${org.objects[type]?.prefix ?? '000'}${org.pod ?? 'Hu0'}${pad((org.seq = (org.seq ?? 100) + 1), 9)}AAA`
 const sfStamp = (rec, t) => Object.assign(rec, { CreatedDate: rec.CreatedDate ?? isoOf(t), LastModifiedDate: isoOf(t), SystemModstamp: isoOf(t) })
@@ -562,6 +615,7 @@ function writeSalesforce(s, ev) {
   const t = s.clock
   const customerId = p.customerId ?? 'C-7'
   const acc = sfAccount(org, customerId, p, t)
+  sfOrderStatus(org, ev, t)
   const place = { product: 'Salesforce' }
   const task = (subject, description, priority = 'Normal') => {
     const rec = sfStamp({ Id: sfId(org, 'Task'), Subject: subject.slice(0, 255), Status: 'Completed', Priority: priority, ActivityDate: dayOf(t), WhatId: acc.Id, Description: description, Brightmart_Event_Id__c: ev.id }, t)
@@ -614,7 +668,7 @@ function writeSalesforce(s, ev) {
     const tk = task(`Order ${p.orderId} placed, ${money(p.total)}`, `${(p.items ?? []).map((i) => `${i.qty} x ${i.name ?? i.sku}`).join(', ')}. ${p.channel ?? 'web'}, ${p.fulfilment ?? 'delivery'}.`)
     return { id: order.Id, text: `Order ${order.OrderNumber} (${p.orderId}) and Task ${tk.Id} on ${acc.Name}`, place }
   }
-  const words = { 'order.held': `Order ${p.orderId} on hold: ${p.reason ?? ''}`, 'order.released': `Order ${p.orderId} released`, 'order.shipped': `Order ${p.orderId} shipped, tracking ${p.trackingId ?? '-'}`, 'order.ready': `Order ${p.orderId} ready for pickup`, 'order.collected': `Order ${p.orderId} collected`, 'order.cancelled': `Order ${p.orderId} cancelled`, 'payment.declined': `Payment declined for ${p.orderId ?? 'a checkout'}: ${p.reason ?? ''}`, 'payment.refunded': `Refund ${p.refundId ?? ''} of ${money(p.amount)} for ${p.orderId}`, 'payment.voided': `Payment authorisation of ${p.orderId} voided, no money taken` }
+  const words = { 'order.held': `Order ${p.orderId} on hold: ${p.reason ?? ''}`, 'order.released': `Order ${p.orderId} released`, 'order.shipped': `Order ${p.orderId} shipped, tracking ${p.trackingId ?? '-'}`, 'order.ready': `Order ${p.orderId} ready for pickup`, 'order.collected': `Order ${p.orderId} collected`, 'order.delivery-failed': `Delivery of ${p.orderId} failed, tracking ${p.trackingId ?? '-'}`, 'order.cancelled': `Order ${p.orderId} cancelled`, 'payment.declined': `Payment declined for ${p.orderId ?? 'a checkout'}: ${p.reason ?? ''}`, 'payment.refunded': `Refund ${p.refundId ?? ''} of ${money(p.amount)} for ${p.orderId}`, 'payment.voided': p.partial ? `Payment authorisation of ${p.orderId} reduced by ${money(p.amount)}, no money taken` : `Payment authorisation of ${p.orderId} voided, no money taken` }
   const subject = words[ev.type] ?? `${EVENTS[ev.type]?.title ?? ev.type} ${p.orderId ?? ''}`
   const tk = task(subject, `Event ${ev.id}, correlation ID ${ev.cid}`, ev.type === 'payment.declined' || ev.type === 'order.held' ? 'High' : 'Normal')
   if (ev.type === 'order.cancelled') {
@@ -631,11 +685,13 @@ const SQL_TABLES = {
   'dbo.purchasing_events': 'CREATE TABLE dbo.purchasing_events (event_id varchar(12) NOT NULL PRIMARY KEY, event_type varchar(32) NOT NULL, po_id varchar(12) NOT NULL, reference varchar(30) NULL, sku varchar(12) NULL, qty int NULL, amount decimal(12,2) NULL, status varchar(20) NULL, occurred_at datetime2 NOT NULL, correlation_id varchar(40) NULL)',
   'dbo.customer_events': 'CREATE TABLE dbo.customer_events (event_id varchar(12) NOT NULL PRIMARY KEY, event_type varchar(32) NOT NULL, customer_id varchar(12) NOT NULL, detail varchar(200) NULL, occurred_at datetime2 NOT NULL, correlation_id varchar(40) NULL)',
 }
+// the statements run on a draft of the databases, taken over only when they worked (a failure changes nothing)
 function sqlRun(s, server, text) {
   upgradeDatabases(s)
-  const r = runSql(s, server, text)
+  const d = dbDraft(s)
+  const r = runSqlIn(d, server, text)
   if (r.out?.error) fail(r.out.messages.filter(Boolean).join(' ') || 'The statement failed')
-  swap(s, r.state)
+  if (r.connected) Object.assign(s, { databases: d.databases, apps: d.apps, seen: d.seen })
   return r.out
 }
 const rowsIn = (s, server, key) => tablesOf(serverOf(s, server))?.[key]?.rows ?? null
@@ -721,7 +777,7 @@ function writeArchive(s, ev) {
   const d = stampOf(ev.t)
   const path = `${ev.topic}/${d.slice(0, 4)}/${d.slice(5, 7)}/${d.slice(8, 10)}/${ev.id}-${ev.type}.json`
   const body = JSON.stringify({ eventId: ev.id, type: ev.type, occurredAt: isoOf(ev.t), correlationId: ev.cid, source: ev.source.app, topic: ev.topic, partition: ev.partition ?? null, offset: ev.offset ?? null, data: ev.payload }, null, 2)
-  swap(s, putFile(s, `blob:${STORAGE}/${ARCHIVE}`, path, body, { owner: 'event-archive', who: 'event-archive' }))
+  putFileIn(s, `blob:${STORAGE}/${ARCHIVE}`, path, body, { owner: 'event-archive', who: 'event-archive' })
   const blobs = s.systems.storage[STORAGE].containers[ARCHIVE]?.blobs
   if (!blobs?.[path]) fail('The container did not take the blob')
   // the lifecycle rule of the container: only the newest blobs stay
@@ -742,9 +798,16 @@ function writeEdi(s, ev, consumer) {
   const ctx = b2bCtx(s, { name: consumer ?? 'edi-sys-api', env: ENV })
   const p = ev.payload
   if (ev.type === 'order.shipped') {
-    const r = ctx.sendDocument('Bayline Logistics', '856', { shipment: `SH-${String(p.orderId).replace(/\D/g, '')}`, po: p.orderId, bol: `BOL-${String(p.trackingId ?? p.orderId).replace(/\D/g, '')}`, shipTo: customerOf(s, p.customerId).name ?? p.customerId ?? 'Customer', shipToCode: p.customerId ?? 'C-7', lines: (p.items ?? []).map((i) => ({ part: i.sku, qty: num(i.qty), uom: 'EA' })) })
+    // the ship notice goes to the carrier of the order: parcels go with Kestrel Parcel, home deliveries with Bayline
+    const parcel = p.fulfilment === 'ship'
+    if (parcel) {
+      ctx.addPartners([KESTREL])
+      ctx.addFlows([KESTREL_856])
+    }
+    const carrier = parcel ? KESTREL.name : 'Bayline Logistics'
+    const r = ctx.sendDocument(carrier, '856', { shipment: `SH-${String(p.orderId).replace(/\D/g, '')}`, po: p.orderId, bol: `BOL-${String(p.trackingId ?? p.orderId).replace(/\D/g, '')}`, ...(parcel && { carrier: 'KSTL', carrierName: 'Kestrel Parcel 3 Day' }), shipTo: customerOf(s, p.customerId).name ?? p.customerId ?? 'Customer', shipToCode: p.customerId ?? 'C-7', lines: (p.items ?? []).map((i) => ({ part: i.sku, qty: num(i.qty), uom: 'EA' })) })
     if (!r.ok) fail(r.error ?? 'Partner Manager refused the 856')
-    return { id: r.id, text: `X12 856 ship notice to Bayline Logistics, interchange ${r.isa}, ${r.status}`, place: { product: 'Partner Manager' } }
+    return { id: r.id, text: `X12 856 ship notice to ${carrier}, interchange ${r.isa}, ${r.status}`, place: { product: 'Partner Manager' } }
   }
   if (ev.type === 'purchase-order.created') {
     const r = ctx.sendDocument('Northwind Supplies', '850', { po: p.poId, lines: [{ qty: num(p.qty), uom: 'EA', price: '0.92', part: `NW-${p.sku}`, item: p.sku }] })
@@ -770,7 +833,7 @@ function writePos(s, ev) {
     path = `/out/pos/ITEM_${p.sku}_${c}.csv`
     body = `sku,field,value,event_id\n${Object.entries(p.fields ?? {}).map(([k, v]) => `${p.sku},${k},"${String(v).replace(/"/g, '""')}",${ev.id}`).join('\n')}\n`
   }
-  swap(s, putFile(s, SFTP, path, body, { owner: 'mule_stock', who: 'mule_stock' }))
+  putFileIn(s, SFTP, path, body, { owner: 'mule_stock', who: 'mule_stock' })
   return { id: path, text: `${SFTP}${path}`, place: { product: 'SFTP and FTP' } }
 }
 
@@ -785,9 +848,11 @@ function writeCarrier(s, ev) {
     sqlRun(s, ORA, 'COMMIT')
     return { id: String(id), text: `Oracle ${ORA}, BRIGHTMART.SHIPMENTS: ${p.orderId} IN_TRANSIT`, place: { product: 'Databases', server: ORA } }
   }
-  sqlRun(s, ORA, `UPDATE BRIGHTMART.SHIPMENTS SET STATUS = 'DELIVERED' WHERE ORDER_ID = ${q(p.orderId)}`)
+  // a failed attempt is an exception of the shipment; the next attempt delivers it
+  const status = ev.type === 'order.delivery-failed' ? 'EXCEPTION' : 'DELIVERED'
+  sqlRun(s, ORA, `UPDATE BRIGHTMART.SHIPMENTS SET STATUS = '${status}' WHERE ORDER_ID = ${q(p.orderId)}`)
   sqlRun(s, ORA, 'COMMIT')
-  return { id: p.orderId, text: `Oracle ${ORA}, BRIGHTMART.SHIPMENTS: ${p.orderId} DELIVERED`, place: { product: 'Databases', server: ORA } }
+  return { id: p.orderId, text: `Oracle ${ORA}, BRIGHTMART.SHIPMENTS: ${p.orderId} ${status}`, place: { product: 'Databases', server: ORA } }
 }
 
 // AWS: the proof of delivery as an S3 object and an SQS message
@@ -823,7 +888,37 @@ function writeDataverse(s, ev) {
 function writeMail(s, ev) {
   const p = ev.payload
   const to = p.email ?? customerOf(s, p.customerId ?? 'C-7').email ?? MAILS['C-7']
+  // the mail of notifications-sys-api as it wrote it; once sent, the app knows it, so a call for it again sends nothing
+  if (ev.type === 'notification.queued') {
+    const r = webSend(s, 'no-reply@brightmart.example', { to: [to], subject: p.subject, text: p.text })
+    if (!r.result?.ok) fail(r.result?.error ?? r.result?.text ?? 'The mail server refused the message')
+    swap(s, r.state)
+    const store = appNamed(s, MAIL_APP)?.store
+    if (store && p.mailKey) {
+      ;(store.mailed ??= {})[p.mailKey] = r.result.messageId
+      if (store.mailWaiting) delete store.mailWaiting[p.mailKey]
+    }
+    return { id: r.result.messageId ?? p.subject, text: `Mail to ${to}: "${p.subject}", queued at ${stampOf(p.queuedAt)}`, place: { product: 'Mail server' } }
+  }
   const cancelled = ev.type === 'order.cancelled'
+  // a mail about the progress of a shop order: the same text notifications-sys-api writes (platform-shop.js orderMail)
+  const ORDER_MAILS = { 'order.shipped': 'shipped', 'order.ready': 'ready', 'order.delivered': 'delivered', 'order.collected': 'collected', 'order.delivery-failed': 'missed', 'order.cancelled': 'cancelled' }
+  const order = ORDER_MAILS[ev.type] && s.shop?.orders?.find((o) => o.orderId === p.orderId)
+  if (order) {
+    const m = orderMail(ORDER_MAILS[ev.type], order, { sor: s.systemsOfRecord, day: (t) => stampOf(t).slice(0, 10), now: s.clock, name: customerOf(s, order.customerId).name ?? 'customer', signedBy: p.signedBy, refundId: p.refundId, uncollected: /pickup window/.test(p.reason ?? ''), readyAt: order.journey?.ready?.t })
+    const r = webSend(s, 'no-reply@brightmart.example', { to: [to], subject: m.subject, text: m.text })
+    if (!r.result?.ok) fail(r.result?.error ?? r.result?.text ?? 'The mail server refused the message')
+    swap(s, r.state)
+    return { id: r.result.messageId ?? m.subject, text: `Mail to ${to}: "${m.subject}"`, place: { product: 'Mail server' } }
+  }
+  // the return mail of notifications-sys-api (platform-enterprise-packages.js), the same subject and words
+  if (ev.type === 'order.returned') {
+    const subject = `Your return for order ${p.orderId} is registered`
+    const r = webSend(s, 'no-reply@brightmart.example', { to: [to], subject, text: `Hello,\n\nwe have registered your return for order ${p.orderId}. ${p.refundPending ? `The refund of ${money(p.refundPending)} is delayed: our payment provider is not answering. It goes back to your card automatically and we email you when it does.` : `The refund ${p.refundId ?? ''} goes back to your card.`}\n\nBrightmart` })
+    if (!r.result?.ok) fail(r.result?.error ?? r.result?.text ?? 'The mail server refused the message')
+    swap(s, r.state)
+    return { id: r.result.messageId ?? subject, text: `Mail to ${to}: "${subject}"`, place: { product: 'Mail server' } }
+  }
   const subject = cancelled ? `Your Brightmart order ${p.orderId} is cancelled` : ev.type === 'payment.refunded' ? `Your Brightmart refund of ${money(p.amount)} is on its way` : ev.type === 'loyalty.points-adjusted' ? `Your Brightmart points: ${num(p.points) > 0 ? '+' : ''}${num(p.points)}` : `Brightmart: ${EVENTS[ev.type]?.title ?? ev.type}`
   const text = cancelled ? `Hello,\n\nyour order ${p.orderId} is cancelled. ${p.refundId ? `The refund ${p.refundId} goes back to your card.` : 'No money was taken from your card: the payment is released.'}\n\nBrightmart` : ev.type === 'payment.refunded' ? `Hello,\n\nwe have refunded ${money(p.amount)} for order ${p.orderId} to your card. It shows on your statement in 3 to 5 working days.\n\nBrightmart` : `Hello,\n\nyour points balance is now ${p.balance}. ${p.reason ?? ''}\n\nBrightmart`
   const r = webSend(s, 'no-reply@brightmart.example', { to: [to], subject, text })
@@ -866,26 +961,85 @@ const WRITERS = { sap: writeSap, crm: writeSalesforce, reporting: writeSql, dw: 
 
 // ---------- incidents ----------
 
+// ServiceNow taken down on the Platform and systems page (platform-servicenow.js setServicenowUp). The monitor cannot
+// write to it then: what it would write waits in bus.snowQueue, oldest first, and is written once when ServiceNow
+// answers again (flushIncidents). An entry is { key, number, rec, fields, notes, t }: without a number an incident to
+// create (rec holds its fields, and the notes and the resolution it got while it waited); with a number the changes
+// to an incident that exists (fields, notes).
+const snowDown = (s) => s.servicenow?.up === false
+const CLOSED = ['6', '7', '8']
+const queueOf = (s) => (busOf(s).snowQueue ??= [])
 function openIncident(s, key) {
+  // an incident still waiting for ServiceNow counts as open, so the rules do not queue a second one
+  const waiting = (s.eventBus?.snowQueue ?? []).findLast((x) => x.key === key && !x.number)
+  if (waiting && !CLOSED.includes(String(waiting.rec.state))) return waiting.rec
   const number = busOf(s).incidents[key]
   if (!number || !s.servicenow) return null
   const rec = fillServicenow(s.servicenow).tables.incident.find((r) => r.number === number)
-  return rec && !['6', '7', '8'].includes(String(rec.state)) ? rec : null
+  return rec && !CLOSED.includes(String(rec.state)) ? rec : null
 }
-function raise(s, key, values) {
-  const y = (s.servicenow = fillServicenow(s.servicenow))
-  const rec = addIncident(y, { assignment_group: groupId(y, 'Integration Support'), cmdb_ci: ciId(y, 'BRIGHTMART-MULE-SBX'), ...values }, s.clock ?? 0, 'admin')
-  busOf(s).incidents[key] = rec.number
+// Files an incident in the draft, or queues it while ServiceNow is down. Returns its number, or null when queued.
+export function fileOrQueue(s, values, key = null) {
+  if (snowDown(s)) {
+    queueOf(s).push({ key, number: null, rec: { ...values, state: '1', work_notes: [] }, t: s.clock ?? 0 })
+    return null
+  }
+  const rec = addIncident((s.servicenow = fillServicenow(s.servicenow)), values, s.clock ?? 0, 'admin')
+  if (key) busOf(s).incidents[key] = rec.number
   return rec.number
+}
+// the same for a screen action: state in, new state out
+export const queueIncident = (state, values) => {
+  const s = deepClone(state)
+  fileOrQueue(s, values)
+  return s
+}
+// values.group names the assignment group (Integration Support unless said)
+function raise(s, key, { group = 'Integration Support', ...values }) {
+  const y = (s.servicenow = fillServicenow(s.servicenow))
+  return fileOrQueue(s, { assignment_group: groupId(y, group), cmdb_ci: ciId(y, 'BRIGHTMART-MULE-SBX'), ...values }, key)
+}
+// the changes to an existing incident that wait for ServiceNow, one entry per incident
+function waitingChange(s, key, rec) {
+  const q = queueOf(s)
+  let x = q.find((e) => e.number === rec.number)
+  if (!x) q.push((x = { key, number: rec.number, fields: {}, notes: [], t: s.clock ?? 0 }))
+  return x
 }
 function note(s, key, text) {
   const rec = openIncident(s, key)
-  if (rec) rec.work_notes = [...(rec.work_notes ?? []), { t: stampOf(s.clock), by: 'integration.monitor', text }]
+  if (!rec) return
+  const entry = { t: stampOf(s.clock), by: 'integration.monitor', text }
+  if (rec.number && snowDown(s)) waitingChange(s, key, rec).notes.push(entry)
+  else rec.work_notes = [...(rec.work_notes ?? []), entry]
 }
 function resolve(s, key, text) {
   const rec = openIncident(s, key)
   if (!rec) return
-  Object.assign(rec, { state: '6', close_code: 'Solution provided', close_notes: text, sys_updated_on: stampOf(s.clock), sys_updated_by: 'integration.monitor' })
+  const fields = { state: '6', close_code: 'Solution provided', close_notes: text, sys_updated_on: stampOf(s.clock), sys_updated_by: 'integration.monitor' }
+  if (rec.number && snowDown(s)) Object.assign(waitingChange(s, key, rec).fields, fields)
+  else Object.assign(rec, fields)
+}
+// ServiceNow answers again: each waiting incident is created once, in the order it was raised, and each waiting change
+// is written to its incident
+function flushIncidents(s) {
+  const bus = busOf(s)
+  const list = bus.snowQueue ?? []
+  if (!list.length || snowDown(s)) return
+  bus.snowQueue = []
+  const y = (s.servicenow = fillServicenow(s.servicenow))
+  for (const x of list) {
+    if (x.number) {
+      const rec = y.tables.incident.find((r) => r.number === x.number)
+      if (!rec) continue
+      Object.assign(rec, x.fields)
+      if (x.notes.length) rec.work_notes = [...(rec.work_notes ?? []), ...x.notes]
+      continue
+    }
+    const late = `Raised at ${stampOf(x.t)} while ServiceNow was down; created when it answered again.`
+    const rec = addIncident(y, { ...x.rec, description: x.rec.description ? `${x.rec.description} ${late}` : late }, s.clock ?? 0, 'admin')
+    if (x.key) bus.incidents[x.key] = rec.number
+  }
 }
 
 // ---------- delivery ----------
@@ -899,6 +1053,18 @@ function attempt(s, ev, c) {
     c.status = 'waiting'
     c.error = `The event waits in the outbox of ${ev.source.app}: Kafka ${CLUSTER} is not reachable`
     return
+  }
+  if (c.via === 'servicebus') {
+    // a namespace that is down takes nothing and hands out nothing: the copy waits, no delivery attempt is used up
+    if (sbDown(s)) {
+      Object.assign(c, { status: 'waiting', error: `Service Bus ${NAMESPACE} is unavailable: the message waits for the subscription ${sub.group}` })
+      return
+    }
+    // sent once, when the namespace first takes it
+    if (!c.sent) {
+      sbSend(s, ev, sub)
+      c.sent = true
+    }
   }
   const consumer = consumerOf(s, sub)
   if (consumer && consumer.app.status !== 'Running') {
@@ -966,7 +1132,12 @@ function deliverEvent(s, ev, only) {
       return
     }
     logLine(s, ev.source.app, 'INFO', `Published ${ev.type} key ${ev.key} to ${ev.topic} partition ${ev.partition} offset ${ev.offset}`, ev.cid)
-    for (const c of ev.copies) if (isOpen(c) && c.via === 'servicebus') sbSend(s, ev, SUBSCRIBERS[c.sub])
+    // the copies for Service Bus are sent now, or by attempt() once the namespace is back
+    for (const c of ev.copies)
+      if (isOpen(c) && c.via === 'servicebus' && !sbDown(s)) {
+        sbSend(s, ev, SUBSCRIBERS[c.sub])
+        c.sent = true
+      }
   }
   for (const c of ev.copies) {
     if (!isOpen(c) || (only && !only(c))) continue
@@ -982,17 +1153,29 @@ function deliverEvent(s, ev, only) {
 // The event is produced on its topic and each subscriber gets its copy now when it can, or later from eventsTick.
 // Unknown types change nothing.
 export function publish(state, input) {
-  const def = EVENTS[input?.type]
-  if (!def) return { state, event: null, results: [] }
+  if (!EVENTS[input?.type]) return { state, event: null, results: [] }
   const s = deepClone(state)
+  const ev = publishIn(s, input)
+  return { state: s, event: ev, results: ev.copies.map(({ sub, system, name, status, record, error }) => ({ sub, system, name, status, record, error })) }
+}
+// publish on a state the caller owns (a draft), changed in place: the event, or null for an unknown type
+function publishIn(s, input) {
+  const def = EVENTS[input?.type]
+  if (!def) return null
   const ev = addEvent(s, input, def)
   deliverEvent(s, ev)
   loseTrimmed(s)
   checkLag(s)
-  return { state: s, event: ev, results: ev.copies.map(({ sub, system, name, status, record, error }) => ({ sub, system, name, status, record, error })) }
+  return ev
 }
-// publishes several events; the state after the last one
-export const publishAll = (state, list) => list.filter(Boolean).reduce((s, x) => publish(s, x).state, state)
+// publishes several events, in order, on one copy of the state; the state after the last one
+export function publishAll(state, list) {
+  const known = list.filter((x) => x && EVENTS[x.type])
+  if (!known.length) return state
+  const s = deepClone(state)
+  for (const x of known) publishIn(s, x)
+  return s
+}
 
 function addEvent(s, input, def) {
   const bus = busOf(s)
@@ -1019,6 +1202,7 @@ function addEvent(s, input, def) {
   }
   bus.events.push(ev)
   retainBus(bus)
+  pspRecord(s, ev)
   return ev
 }
 
@@ -1042,6 +1226,7 @@ function retainBus(bus) {
 // Every lab minute (advance of platform.js): the events waiting in an outbox are produced, the copies a running
 // consumer can take are written, the failing ones are tried again or dead-lettered. Changes the draft `s` in place.
 export function eventsTick(s) {
+  drainMailOutbox(s)
   const bus = s.eventBus
   if (!bus?.events?.length) return s
   const open = bus.events.filter((e) => !e.produced || e.copies.some(isOpen))
@@ -1056,8 +1241,25 @@ export function eventsTick(s) {
   return s
 }
 const canTake = (s, c) => {
+  if (c.via === 'servicebus' && sbDown(s)) return false
   const consumer = consumerOf(s, SUBSCRIBERS[c.sub])
   return !consumer || consumer.app.status === 'Running'
+}
+
+// The customer mails notifications-sys-api could not send (the mail server down or refusing) wait in the outbox of the
+// app (platform-enterprise-packages.js). Each goes on the bus once as notification.queued, with the correlation ID of the
+// call: the customer-notifications consumer sends it when the server takes it, retried and dead-lettered like any copy.
+const MAIL_APP = 'notifications-sys-api'
+function drainMailOutbox(s) {
+  const app = appNamed(s, MAIL_APP)
+  const list = app?.store?.outbox
+  if (!list?.length) return
+  app.store.outbox = []
+  const def = EVENTS['notification.queued']
+  for (const m of list) {
+    const ev = addEvent(s, { type: 'notification.queued', cid: m.cid ?? undefined, source: MAIL_APP, payload: { mailKey: m.key, email: m.to, subject: m.subject, text: m.text, orderId: m.orderId, customerId: m.customerId, queuedAt: m.t, reason: m.error } }, def)
+    deliverEvent(s, ev)
+  }
 }
 
 // The lag alert: a subscriber with a copy waiting for 30 minutes gets an incident, which is resolved once it caught up.
@@ -1080,6 +1282,86 @@ function checkLag(s) {
     // messages lost to retention on the way (loseTrimmed) were not delivered
     const loss = bus.lost?.[id]?.incident === rec.number ? lossText(bus, id) : null
     resolve(s, `lag:${id}`, loss ? `The consumer caught up at ${stampOf(s.clock)}, but not every event was delivered. ${loss}` : `The consumer caught up at ${stampOf(s.clock)}: every waiting event was delivered.`)
+  }
+}
+
+// ---------- the infrastructure under the apps ----------
+
+// The shared platforms the Brightmart apps stand on. When one stops answering, the monitoring raises an alert at once
+// and one incident for the team that owns it, and the apps that use it log the lost connection; the consumer lag and
+// the dead letters it causes come later and on their own. has: the platform is in the console; down: why it does not
+// answer, or null; apps: the apps that use it (the running ones log).
+const unique = (list) => [...new Set(list)]
+export const INFRA = [
+  { id: 'kafka', name: `Kafka cluster ${CLUSTER}`, product: 'Kafka', group: 'Integration Support', category: 'software', has: (s) => Boolean(s.kafka?.clusters?.[CLUSTER]), down: (s) => (s.kafka?.clusters?.[CLUSTER]?.brokers?.some((b) => b.up) === false ? `no broker of ${CLUSTER} is up, producers and consumers cannot reach the cluster` : null), apps: () => unique(Object.values(EVENTS).map((e) => e.source)) },
+  { id: 'sql', name: `SQL Server ${SQL}`, product: 'Databases', group: 'Database', category: 'database', has: (s) => Boolean(s.databases?.servers?.[SQL]), down: (s) => (s.databases?.servers?.[SQL]?.up === false ? `SQL Server ${SQL} refuses connections` : null), apps: () => ['pos-sys-api', ...SUBSCRIBERS.reporting.apps] },
+  { id: 'oracle', name: `Oracle ${ORA}`, product: 'Databases', group: 'Database', category: 'database', has: (s) => Boolean(s.databases?.servers?.[ORA]), down: (s) => (s.databases?.servers?.[ORA]?.up === false ? `Oracle ${ORA} refuses connections (ORA-12541: TNS:no listener)` : null), apps: () => SUBSCRIBERS.carrier.apps },
+  { id: 'mail', name: 'Mail server', product: 'Mail server', group: 'Network', category: 'network', has: (s) => Boolean(s.mailServer), down: (s) => (s.mailServer?.up === false ? 'the mail server refuses SMTP connections' : null), apps: () => unique(['notifications-sys-api', ...SUBSCRIBERS.notify.apps]) },
+  { id: 'servicebus', name: `Azure Service Bus ${NAMESPACE}`, product: 'Azure Service Bus', group: 'Integration Support', category: 'software', has: (s) => Boolean(s.serviceBus?.namespaces?.[NAMESPACE]), down: (s) => (sbDown(s) ? `the namespace ${NAMESPACE} is unavailable, senders and receivers cannot connect` : null), apps: () => SUBSCRIBERS.store.apps },
+  { id: 'servicenow', name: 'ServiceNow', product: 'ServiceNow', group: 'Service Desk', category: 'software', has: (s) => Boolean(s.servicenow), down: (s) => (snowDown(s) ? 'the instance answers 503 Service Unavailable' : null), apps: () => SUBSCRIBERS.itsm.apps },
+]
+
+// Every lab minute (advance of platform.js): an outage that starts raises its incident and logs in the apps once; one
+// that ends resolves it with a close note. Then the work that waited for ServiceNow and Service Bus goes out. Changes
+// the draft `s` in place.
+export function infraTick(s) {
+  for (const x of INFRA) {
+    const why = x.has(s) ? x.down(s) : null
+    const was = s.eventBus?.infra?.[x.id]
+    if (Boolean(why) === Boolean(was)) continue
+    const key = `infra:${x.id}`
+    const apps = x.apps().filter((n) => appNamed(s, n)?.status === 'Running')
+    const cid = `${hex(`${key}:${s.clock}`)}-1nf7-11f1`
+    const bus = busOf(s)
+    bus.infra ??= {}
+    if (why) {
+      bus.infra[x.id] = { since: s.clock, reason: why }
+      if (!openIncident(s, key))
+        raise(s, key, { group: x.group, short_description: `${x.name} is down`, description: `The monitoring found ${x.name} not answering at ${stampOf(s.clock)}: ${why}. Apps that use it: ${apps.join(', ') || 'none running'}. Their work waits or retries until it is back.`, category: x.category, impact: '1', urgency: '1', cmdb_ci: '', correlation_id: key })
+      for (const n of apps) logLine(s, n, 'ERROR', `${x.name} is not reachable: ${why}. Requests that need it fail or wait until it is back.`, cid)
+    } else {
+      const mins = Math.max(1, Math.round(((s.clock ?? 0) - was.since) / MINUTE))
+      resolve(s, key, `${x.name} answered again at ${stampOf(s.clock)} after ${mins} minute(s) down (${was.reason}). The work that waited goes on by itself.`)
+      for (const n of apps) logLine(s, n, 'INFO', `${x.name} is reachable again.`, cid)
+      delete bus.infra[x.id]
+    }
+  }
+  flushIncidents(s)
+  flushServiceBus(s)
+  return s
+}
+
+// What infraStatus reads for Monitoring, without changing the state:
+//   [{ id, name, product, group, status: 'Up'|'Down', reason, since, incident: number|null, queued }]
+export function infraStatus(state) {
+  const bus = state?.eventBus
+  const y = state?.servicenow
+  return INFRA.filter((x) => x.has(state)).map((x) => {
+    const why = x.down(state)
+    const key = `infra:${x.id}`
+    const number = bus?.incidents?.[key]
+    const rec = number && (y?.tables?.incident ?? []).find((r) => r.number === number && !CLOSED.includes(String(r.state)))
+    const queued = (bus?.snowQueue ?? []).some((q) => q.key === key && !q.number && !CLOSED.includes(String(q.rec.state)))
+    return { id: x.id, name: x.name, product: x.product, group: x.group, status: why ? 'Down' : 'Up', reason: why, since: why ? (bus?.infra?.[x.id]?.since ?? null) : null, incident: rec ? number : null, queued }
+  })
+}
+
+// Service Bus taken down while a store app announces something on it: the message waits in the outbox of the app
+// (bus.sbOutbox) and is sent once when the namespace is back. Returns the new state.
+export function queueServiceBus(state, { path, msg, app }) {
+  const s = deepClone(state)
+  ;(busOf(s).sbOutbox ??= []).push({ path, msg, app, t: s.clock ?? 0 })
+  return s
+}
+function flushServiceBus(s) {
+  const list = s.eventBus?.sbOutbox
+  if (!list?.length || sbDown(s)) return
+  s.eventBus.sbOutbox = []
+  for (const x of list) {
+    const r = explorerSend(s, NAMESPACE, x.path, x.msg)
+    swap(s, r.state)
+    const ok = r.result?.ok !== false
+    logLine(s, x.app, ok ? 'INFO' : 'ERROR', ok ? `Sent the message to ${x.path} that waited since ${stampOf(x.t)} for Service Bus ${NAMESPACE}` : `The message to ${x.path} that waited since ${stampOf(x.t)} was refused: ${r.result?.text ?? 'no answer'}`, `${hex(`${x.path}:${x.t}`)}-sb0x-11f1`)
   }
 }
 

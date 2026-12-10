@@ -4,7 +4,7 @@
 // platform-enterprise.js turns the same definitions into Exchange assets, API instances and applications.
 import { line, muleError, needs } from './platform-log.js'
 import { BACKENDS } from './platform-led.js'
-import { pspFailedCheckout, SHOP_ROUTES, SHOP_UNDO, shopAnswer, shopDone, shopPath, shopPrepare, shopRefusal, tradeAccountOf } from './platform-shop.js'
+import { mailKindOf, orderMail, pspFailedCheckout, SHOP_ROUTES, SHOP_UNDO, shopAnswer, shopDone, shopPath, shopPrepare, shopRefusal, tradeAccountOf } from './platform-shop.js'
 
 // The systems of record behind the System APIs. They join the backends of the lab, so the Backends page can stop one
 // and Visualizer names them. Seven of them are systems of the Platform and systems tab: a call of the API client
@@ -155,7 +155,10 @@ export const ESTATE = [
     r('POST', '/shipment-events', { received: true }, [['orders-sys-api', 'GET', '/orders/{orderId}'], ['notifications-sys-api', 'POST', '/sms']], 202),
   ], { type: 'Tracking', build: '1.5.2', fallback: { status: 'TRACKING_UNAVAILABLE', eta: null } }),
   prc('returns-prc-api', 'Returns Process API', 'Returns', 'Returns team', 'Process layer for reverse logistics: the return, the receipt in the warehouse and the refund. Called by store-tablet-exp-api. It still calls customers-sys-api v1.', [
-    r('POST', '/returns', { returnId: 'R-310', status: 'REFUND_PENDING' }, [['orders-sys-api', 'GET', '/orders/{orderId}'], ['customers-sys-api-v1', 'GET', '/customers/{customerId}'], ['warehouse-sys-api', 'POST', '/receipts'], ['payments-sys-api', 'POST', '/refunds'], ['notifications-sys-api', 'POST', '/emails']]),
+    // The goods come back first, then the money. A refund the payment provider cannot make now ('pending') keeps the
+    // return as REFUND_PENDING, retried by returns-prc-api until it is made once (brightmart-after.js); the mail
+    // that cannot leave goes from the bus later ('fallback').
+    r('POST', '/returns', { returnId: 'R-310', status: 'REFUND_PENDING' }, [['orders-sys-api', 'GET', '/orders/{orderId}'], ['customers-sys-api-v1', 'GET', '/customers/{customerId}'], ['warehouse-sys-api', 'POST', '/receipts'], ['payments-sys-api', 'POST', '/refunds', 'pending'], ['notifications-sys-api', 'POST', '/emails', 'fallback']]),
     r('GET', '/returns/{returnId}', { returnId: '{returnId}', orderId: 'O-2001', status: 'REFUNDED' }, [['orders-sys-api', 'GET', '/orders/{orderId}'], ['customers-sys-api-v1', 'GET', '/customers/{customerId}']]),
   ], { type: 'Return', build: '1.3.0' }),
   prc('purchasing-prc-api', 'Purchasing Process API', 'Purchasing', 'Procurement team', 'Process layer. Purchase orders to suppliers with EDI 850, 855 and 856. Called by supplier-exp-api and replenishment-prc-api.', [
@@ -492,10 +495,17 @@ const REAL = {
       const back = body.returnId ?? body.refundId
       // an order of the web shop lists what was bought
       const bought = ctx.shop && Array.isArray(body.items) ? `\n\n${body.items.map((i) => `${i.qty} x ${i.name}, EUR ${(i.price * i.qty).toFixed(2)}`).join('\n')}\nTotal EUR ${Number(body.total).toFixed(2)}` : ''
-      const [subject, text] = body.cancelled
+      // a mail about an order of the shop: the text of every order mail (platform-shop.js orderMail), with the order as
+      // the shop has it, with the articles and total of the request (a short pick mails the order as it is after it)
+      const shopOrder = ctx.shop && body.orderId && { ...ctx.shop.orders.find((o) => o.orderId === body.orderId), ...body }
+      const kind = body.cancelled ? 'cancelled' : mailKindOf(body.subject)
+      const mail = shopOrder && !(back && !body.cancelled) && orderMail(kind, shopOrder, { sor: ctx.sor, day: ctx.day, now: ctx.now ?? shopOrder.placedAt ?? 0, name, subject: body.subject, refundId: body.refundId, uncollected: body.uncollected, readyAt: shopOrder.journey?.ready?.t })
+      const [subject, text] = mail
+        ? [mail.subject, mail.text]
+        : body.cancelled
         ? [`Your Brightmart order ${order} is cancelled`, `Hello ${name},\n\nyour order ${order} is cancelled. ${body.refundId ? `The refund ${body.refundId} goes back to your card.` : 'No money was taken from your card: the payment is released.'}\n\nBrightmart`]
         : back
-        ? [`Your return for order ${order} is registered`, `Hello ${name},\n\nwe have registered your return for order ${order}. The refund ${body.refundId ?? ''} follows when the parcel reaches our warehouse.\n\nBrightmart`]
+        ? [`Your return for order ${order} is registered`, `Hello ${name},\n\nwe have registered your return for order ${order}. ${body.refundPending ? `The refund of EUR ${Number(body.amount ?? 0).toFixed(2)} is delayed: our payment provider is not answering. It goes back to your card automatically and we email you when it does.` : `The refund ${body.refundId ?? ''} follows when the parcel reaches our warehouse.`}\n\nBrightmart`]
         : [`Your Brightmart order ${order} is confirmed`, `Hello ${name},\n\nthank you for your order ${order}. We are packing it now${body.trackingId ? ` and send it with tracking number ${body.trackingId}` : ''}.\n\nBrightmart`]
       // One mail per order, mail type and address: a retry or a second run of the same order sends nothing new. The keys
       // of what was sent are kept in the Object Store of the app (app.store), like an idempotent consumer. A request
@@ -503,17 +513,34 @@ const REAL = {
       const sent = ((ctx.app.store ??= {}).mailed ??= {})
       const key = `${to.toLowerCase()} ${body.subject ?? subject}${body.orderId ? '' : ` ${body.cartId ?? ''}`}`
       if (sent[key]) return { ms: 12, out: { messageId: sent[key], status: 'ALREADY_SENT', to } }
-      const r = ctx.mailbox.send(SMTP, { from: 'Brightmart <no-reply@brightmart.example>', to: [to], subject: body.subject ?? subject, text: bought ? text.replace('\n\nBrightmart', () => `${bought}\n\nBrightmart`) : text })
-      if (!r.ok) return failed(r, CONNECTOR.email.op)
+      // a mail that waits in the outbox is not queued twice
+      const waiting = (ctx.app.store.mailWaiting ??= {})
+      if (waiting[key]) return { ms: 12, out: { messageId: null, status: 'QUEUED', to } }
+      const message = { from: 'Brightmart <no-reply@brightmart.example>', to: [to], subject: body.subject ?? subject, text: bought && !mail ? text.replace('\n\nBrightmart', () => `${bought}\n\nBrightmart`) : text }
+      const r = ctx.mailbox.send(SMTP, message)
+      // no mail server in this console at all: the System API cannot reach its system (the example answer)
+      if (!r.ok && /Unknown SMTP host/.test(r.error ?? '')) return failed(r, CONNECTOR.email.op)
+      // The mail server is down or refused the mail. The mail is a side effect: the order, cancellation or return stands.
+      // The mail waits in the outbox of the app and goes out from the bus (customer-notifications, brightmart-events.js),
+      // tried again until the server takes it, and dead-lettered with an incident after its attempts. The log has the
+      // reply of the server, not the address of the customer.
+      if (!r.ok) {
+        waiting[key] = ctx.now ?? 0
+        ;(ctx.app.store.outbox ??= []).push({ key, to, subject: message.subject, text: message.text, orderId: body.orderId ?? null, customerId: shopOrder?.customerId ?? body.customerId ?? null, cid: ctx.cid ?? null, t: ctx.now ?? 0, error: r.error })
+        return { ms: 30, out: { messageId: null, status: 'QUEUED', to }, log: [line('ERROR', `Mail "${message.subject}" not sent: ${r.error}. Kept in the outbox and sent again until the mail server takes it.`)] }
+      }
       sent[key] = r.messageId
       return { ms: 90, out: { messageId: r.messageId, status: 'SENT', to } }
     },
   },
-  // a return of the shop: the warehouse books the goods back into the stock of SAP, once for an order
+  // a return of the shop: the warehouse books the goods back into the stock of SAP, once for an order. A part return
+  // (an amount) gives money back, not goods: those come back with the rest of the order.
   'warehouse-sys-api': {
     'POST /receipts': ({ ctx, body }) => {
       const order = ctx.shop?.orders.find((o) => o.orderId === body.orderId)
-      if (!order || order.restocked) return null
+      if (!order || order.restocked || body.partial) return null
+      // SAP out of reach: nothing is booked and the return stops before the refund (down: not the example answer)
+      if (!ctx.backend('erp').up) return { fail: { type: CONNECTOR.sap.type, message: CONNECTOR.sap.down(SAP.applicationServerHost), ...SAP_OP, down: true } }
       const r = ctx.sap.executeBapi(sapOf(ctx), 'BAPI_GOODSMVT_CREATE', { GOODSMVT_HEADER: { REF_DOC_NO: order.orderId }, GOODSMVT_ITEM: order.items.map((i) => ({ MATERIAL: i.sku, PLANT: '1000', MOVE_TYPE: '651', ENTRY_QNT: String(i.qty) })) })
       if (!r.ok) return failed(r, SAP_OP)
       const bad = sapError(r)
@@ -642,7 +669,8 @@ function toPackage(def) {
         // cannot be reached (its state is missing, it is down or the logon fails) the API answers with the example too.
         const real = req.traced && REAL[def.name]?.[key]
         const r = real ? reach(real, { ctx, env: ctx.app.env, params, body: sent }) : null
-        const reached = r && !(r.fail && /:CONNECTIVITY$/.test(r.fail.type ?? ''))
+        // (a system that is down on purpose, fail.down, is an error and not the example)
+        const reached = r && !(r.fail && /:CONNECTIVITY$/.test(r.fail.type ?? '') && !r.fail.down)
         const mine = !(reached && r.fail) && own(sent, reached ? r : null)
         if (mine) return { status: mine.status ?? r?.status ?? route.status, ms: ms + (reached ? r.ms ?? 0 : 0) + 8, flow, body: json(mine.out) }
         if (reached) {
@@ -651,7 +679,7 @@ function toPackage(def) {
             const error = { flow, file, at: 2, name: r.fail.name, dsl: r.fail.dsl, type: r.fail.type, message: r.fail.message }
             return { status: 500, ms: ms + 10, flow, error: r.fail.type, log: [muleError(error)], body: json({ message: 'Internal server error' }) }
           }
-          return { status: r.status ?? route.status, ms: ms + 8, flow, body: json(r.out) }
+          return { status: r.status ?? route.status, ms: ms + 8, flow, body: json(r.out), ...(r.log && { log: r.log }) }
         }
         if (r?.fail) ctx.say(`${ENTERPRISE_BACKENDS[def.backend.id].name} could not be reached: ${r.fail.message}`)
       }
@@ -667,6 +695,8 @@ function toPackage(def) {
       // the calls that went through and can be undone, for the compensation when a later one fails
       const undo = shop ? SHOP_UNDO[`${def.name} ${key}`] : null
       const did = []
+      // the log lines of the calls kept as pending
+      const waiting = []
       for (const [to, m, p, mode] of route.calls) {
         // an empty request still passes on what earlier answers gave, such as the email of the customer
         const body = base || Object.keys(carry).length ? json({ ...(base ?? {}), ...carry }) : req.body
@@ -676,6 +706,16 @@ function toPackage(def) {
         // the account of the shop opens without the loyalty points when the loyalty platform cannot be reached
         if (res.error && (mode === 'fallback' || (shop && to === 'loyalty-sys-api'))) {
           degraded = true
+          // a customer mail that did not leave goes from the bus later (brightmart-events.js)
+          if (shop && to === 'notifications-sys-api') seen.mailPending = true
+          continue
+        }
+        // a call that may wait: the system does not answer now (not a refusal), so the request goes on without it and
+        // the Process API keeps the work to do it later (platform-shop.js shopDone, retried by brightmart-after.js)
+        if (res.error && mode === 'pending' && shop && !['HTTP:CONFLICT', 'HTTP:PAYMENT_REQUIRED', 'HTTP:NOT_FOUND', 'HTTP:BAD_REQUEST'].includes(res.error)) {
+          seen.pending = { app: to, error: `${m} ${to}${res.path} answered ${res.error} (${res.text})` }
+          carry.refundPending = true
+          waiting.push(line('WARN', `${m} ${res.url}${res.path} answered ${res.error}: ${res.text}. Kept as pending, ${def.name} tries again until it goes through.`))
           continue
         }
         if (res.error) {
@@ -695,9 +735,10 @@ function toPackage(def) {
       // an Experience API passes on the answer of the Process API, so a degraded answer reaches the channel
       if (def.layer === 'Experience' && last) return { status: route.status, ms: ms + 8, flow, body: last.body }
       if (shop && def.layer === 'Process') {
-        const done = shopDone(def.name, key, { shop, body: base ?? {}, params, seen, now: ctx.now })
+        const done = shopDone(def.name, key, { shop, body: base ?? {}, params, seen, now: ctx.now, cid: req.cid })
         const mine = done ? { out: done } : own(base ?? {})
-        if (mine) return { status: route.status, ms: ms + 8, flow, body: json(degraded ? { ...mine.out, ...def.fallback } : mine.out) }
+        // 202: accepted, part of the work is still to be done
+        if (mine) return { status: seen.pending ? 202 : route.status, ms: ms + 8, flow, body: json(degraded ? { ...mine.out, ...def.fallback } : mine.out), ...(waiting.length && { log: waiting }) }
       }
       // the answer is the example, with the values of the request and of the answers before it
       const out = JSON.parse(fill(json(route.out), { ...vars, ...Object.fromEntries(Object.entries(carry).filter(([, v]) => typeof v === 'string' && /^[^"\\{}]*$/.test(v))) }))
@@ -718,4 +759,25 @@ const NIGHTLY = {
   },
 }
 
-export const ENTERPRISE_PACKAGES = { ...Object.fromEntries(DEPLOYED.map((d) => [d.name, toPackage(d)])), 'replenishment-nightly-job': NIGHTLY }
+// The nightly settlement of Finance. At 04:00 it picks up the settlement report of Tidewater Pay for the day before from
+// SFTP, matches every line with SAP FI and posts the fees and the payout; the run itself is brightmart-settlement.js.
+const SETTLEMENT = {
+  note: 'Nightly job of Finance. Reads the settlement report of the payment provider from SFTP at 04:00, matches it with SAP FI and posts the fees and the payout.',
+  layer: 'Process',
+  boot: needs('sftp.host', 'sftp.password', 'settlement.folder'),
+  schedules: [{ flow: 'settlement-reconcile-flow', type: 'cron', value: '0 0 4 * * ?', tz: 'UTC', enabled: true }],
+  run: {
+    'settlement-reconcile-flow': ({ props }) => ({ ok: true, ms: 40000, log: [{ level: 'INFO', text: `Starting settlement-reconcile-flow: polling ${props['settlement.folder']} on ${props['sftp.host']}`, logger: 'org.mule.runtime.core.internal.processor.LoggerMessageProcessor' }] }),
+  },
+}
+
+export const ENTERPRISE_PACKAGES = { ...Object.fromEntries(DEPLOYED.map((d) => [d.name, toPackage(d)])), 'replenishment-nightly-job': NIGHTLY, 'settlement-nightly-job': SETTLEMENT }
+
+// The joiner, mover and leaver sync of the staff; brightmart-staff.js does its work. Workday tells it of each Hire,
+// Change Job and Terminate, and every 5 minutes it looks for effective dates that came due.
+ENTERPRISE_PACKAGES['hr-identity-sync'] = {
+  note: 'Joiner, mover and leaver sync. Reads the business process events of Workday with the custom report raas.report of raas.owner (RaaS) and the job of each worker with Get_Workers, both as workday.username with the secure workday.password, and creates, changes or disables the account in the Brightmart sign-in. The role comes from the job profile.',
+  layer: 'Process',
+  boot: needs('workday.host', 'workday.tenant', 'workday.username', 'workday.password', 'raas.owner', 'raas.report'),
+  run: {},
+}

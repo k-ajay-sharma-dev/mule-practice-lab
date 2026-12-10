@@ -185,7 +185,8 @@ function hopOf(state, env, name, m, p, cid, segsByApp) {
       child.ms = Number(c[4])
       child.error = /^\d+$/.test(c[3]) ? undefined : c[3]
     }
-    child.soft = call?.[3] === 'fallback'
+    // a call that may fail without failing the request: a fallback, or work kept as pending (a refund that waits)
+    child.soft = call?.[3] === 'fallback' || call?.[3] === 'pending'
     if (undoing) child.compensation = true
     else if (!child.soft && (child.status === 0 || child.status >= 400)) made = i + 1
     node.children.push(child)

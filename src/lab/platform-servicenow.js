@@ -574,6 +574,8 @@ export function servicenowCtx(s, app) {
   const now = () => s.clock ?? 0
   const enter = (cfg) => {
     const y = sys()
+    // an instance that is down answers 503 before any login; it records nothing
+    if (y.up === false) return { y, fail: unavailable() }
     const l = login(y, cfg ?? {}, now())
     if (!l.ok) {
       if (l.status) record(y, now(), { user: word(cfg?.username || cfg?.clientId) || '(none)', src: who, m: '', url: '(login)', st: l.status, ms: l.ms, n: 0, req: '', res: short(l.body) })
@@ -605,6 +607,17 @@ export function servicenowCtx(s, app) {
   }
 }
 
+// Lab outage: the instance is down (an upgrade gone wrong, a data centre outage). Every call answers 503 and no form
+// saves until it is up again. ServiceNow has no such switch; the Platform and systems page stands in for it.
+export const isDown = (y) => y?.up === false
+const unavailable = () => answer(503, failure('Service Unavailable', `The instance ${INSTANCE} is not available. Try again later.`), { 'Retry-After': '60' }, 30)
+export const setServicenowUp = (state, up) =>
+  edit(state, (s, y, now) => {
+    if (!isDown(y) === Boolean(up)) return
+    y.up = Boolean(up)
+    y.since = now
+  }).state
+
 // runs once a lab minute while state.servicenow exists: nothing waits in the instance, so it only keeps a placeholder small
 export const servicenowTick = (s) => s
 
@@ -624,6 +637,7 @@ export const defaultServicenow = (now) => ({ created: now })
 // the integration user. The real explorer runs as the logged in user.
 export const explore = (state, { as = ADMIN_USER, method = 'GET', table, sysId, params = {}, body } = {}) =>
   edit(state, (s, y, now) => {
+    if (isDown(y)) return unavailable()
     const u = userOf(y, as)
     if (!u) return { status: 0, error: `No user ${as}` }
     let parsed = body
@@ -660,6 +674,7 @@ export const updateSelected = (state, table, ids, values) =>
   })
 // the incident form of the admin; servicenowCtx(...).incident files the same incident from inside a run of an app
 function fileIncident(y, values, now) {
+  if (isDown(y)) return { error: `The instance ${INSTANCE} is not available (503). Try again later.` }
   if (!word(values.short_description)) return { error: 'Short description is mandatory' }
   const rec = addIncident(y, {}, now, ADMIN_USER)
   writeFields(y, 'incident', rec, values, admin(y), now, true)

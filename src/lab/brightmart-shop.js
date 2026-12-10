@@ -58,9 +58,11 @@ const OPS = {
   profile: () => ({ title: 'The customer opens the account', m: 'GET', path: me }),
   updateProfile: ({ name, phone, street, city }) => ({ title: 'The customer saves the account details', m: 'PUT', path: me, body: { name, phone, street, city } }),
   product: ({ sku = 'H-100' }) => ({ title: `The customer opens ${productOf(sku)?.name.replace('Brightmart ', '') ?? sku}`, m: 'GET', path: `/products/${sku}` }),
-  checkout: ({ items = [{ sku: 'H-100', qty: 1 }], fulfilment = 'delivery', substitutions = false, promo, channel }) => ({ title: 'The customer pays', m: 'POST', path: '/checkout', body: { cartId: 'K-55', payment: 'card', customerId: CUSTOMER.id, items: items.map(({ sku, qty }) => ({ sku, qty })), fulfilment, substitutions: Boolean(substitutions), ...(promo && { promo }), ...(channel === 'mobile' && { channel }) } }),
+  checkout: ({ items = [{ sku: 'H-100', qty: 1 }], fulfilment = 'delivery', substitutions = false, promo, channel, slot }) => ({ title: 'The customer pays', m: 'POST', path: '/checkout', body: { cartId: 'K-55', payment: 'card', customerId: CUSTOMER.id, items: items.map(({ sku, qty }) => ({ sku, qty })), fulfilment, substitutions: Boolean(substitutions), ...(promo && { promo }), ...(slot && { slot }), ...(channel === 'mobile' && { channel }) } }),
   tracking: ({ orderId }) => ({ title: `The customer tracks order ${orderId}`, m: 'GET', path: `/orders/${orderId}/tracking` }),
   cancel: ({ orderId }) => ({ title: `The customer cancels order ${orderId}`, m: 'POST', path: `/orders/${orderId}/cancel`, body: { orderId } }),
+  // the store cancels a pickup order nobody collected in the pickup window (brightmart-sor.js expirePickups)
+  uncollected: ({ orderId }) => ({ title: `Order ${orderId} was not collected: the store cancels it`, m: 'POST', path: `/orders/${orderId}/cancel`, body: { orderId, uncollected: true } }),
   return: ({ orderId }) => ({ title: `The customer returns order ${orderId}`, m: 'POST', path: `/orders/${orderId}/return`, body: { orderId, reason: 'not needed' } }),
 }
 
@@ -106,16 +108,17 @@ function eventsOf(state, op, { ok, status, data, step }) {
   const order = data?.orderId && state.shop?.orders?.find((o) => o.orderId === data.orderId)
   if (op.type === 'checkout' && ok && order) return [{ ...base, type: 'order.placed', source: 'orders-prc-api', sync, payload: orderPayload(order) }]
   if (op.type === 'checkout' && (status === 402 || data?.status === 'DECLINED')) return [{ ...base, type: 'payment.declined', source: 'payments-sys-api', sync, payload: { orderId: data?.orderId ?? null, customerId: CUSTOMER.id, channel: op.channel ?? 'web', amount: data?.amount ?? null, reason: data?.reason ?? 'declined', message: data?.message ?? '' } }]
-  if ((op.type === 'cancel' || op.type === 'return') && ok && order) {
-    const type = op.type === 'cancel' ? 'order.cancelled' : 'order.returned'
-    const p = orderPayload(order, { returnId: data.returnId ?? null, refundId: data.refundId ?? null, reason: op.type === 'return' ? 'not needed' : 'Cancelled by the customer' })
+  if ((op.type === 'cancel' || op.type === 'uncollected' || op.type === 'return') && ok && order) {
+    const type = op.type === 'return' ? 'order.returned' : 'order.cancelled'
+    const p = orderPayload(order, { returnId: data.returnId ?? null, refundId: data.refundId ?? null, reason: op.type === 'return' ? 'not needed' : op.type === 'uncollected' ? 'Not collected in the pickup window' : 'Cancelled by the customer', ...(data.refundPending && { refundPending: data.refundPending }) })
     // the refund is what was left on the card (nothing for an order cancelled before the capture: it is voided)
     const refunded = Number(data.refunded ?? 0)
     const voided = data.paymentStatus === 'VOIDED' && { ...base, type: 'payment.voided', source: 'payments-sys-api', payload: { ...p, amount: 0, authorised: order.total, source: op.type } }
     // the cancellation mail that notifications-sys-api could not send goes out from the bus, retried until it can
     const hops = (h) => (h ? [h, ...(h.children ?? []).flatMap(hops)] : [])
-    const mailPending = op.type === 'cancel' && hops(step.root).some((h) => h.app === 'notifications-sys-api' && !(h.status >= 200 && h.status < 300))
-    return [{ ...base, type, source: op.type === 'cancel' ? 'orders-prc-api' : 'returns-prc-api', sync, payload: mailPending ? { ...p, mailPending } : p }, refunded > 0 && { ...base, type: 'payment.refunded', source: 'payments-sys-api', payload: { ...p, amount: refunded, source: op.type } }, voided].filter(Boolean)
+    // (returns-prc-api says so in its answer); a refund still pending goes out later with its own event (brightmart-after.js)
+    const mailPending = op.type !== 'return' ? hops(step.root).some((h) => h.app === 'notifications-sys-api' && !(h.status >= 200 && h.status < 300)) : Boolean(data.mailPending)
+    return [{ ...base, type, source: op.type === 'return' ? 'returns-prc-api' : 'orders-prc-api', sync, payload: mailPending ? { ...p, mailPending } : p }, refunded > 0 && { ...base, type: 'payment.refunded', source: 'payments-sys-api', payload: { ...p, amount: refunded, source: op.type } }, voided].filter(Boolean)
   }
   if (op.type === 'updateProfile' && ok) return [{ ...base, type: 'customer.updated', source: 'customers-sys-api', sync, skip: sync.some((x) => x.system === 'salesforce') ? ['crm'] : [], payload: { customerId: CUSTOMER.id, name: op.name, phone: op.phone, street: op.street, city: op.city, email: data?.email ?? CUSTOMER.email } }]
   return []

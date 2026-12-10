@@ -114,6 +114,9 @@
 .wm-menu-who span { font-size: 12px; color: var(--wm-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wm-menu-id { margin-left: 6px; font-weight: 500; color: var(--wm-ink-3); font-size: 11px; }
 .wm-menu-note { padding: 10px; font-size: 12px; color: var(--wm-ink-3); border-top: 1px solid var(--wm-line-2); margin-top: 6px !important; }
+.wm-menu-switch { display: flex; align-items: flex-start; gap: 10px; padding: 10px; border-top: 1px solid var(--wm-line-2); cursor: pointer; font-size: 13px; font-weight: 600; }
+.wm-menu-switch input { width: 18px; height: 18px; margin: 1px 0 0; flex: none; accent-color: var(--wm-accent); }
+.wm-menu-switch small { display: block; font-size: 12px; font-weight: 400; color: var(--wm-ink-3); }
 
 .wm-avatar {
   display: inline-grid;
@@ -277,8 +280,70 @@
 .wm-toast .wm-toast-x { color: #c5cad6; font-size: 18px; line-height: 1; font-weight: 400; }
 @keyframes wm-in { from { transform: translateY(12px); opacity: 0; } }
 
+/* ---------- writing: the compose button, reply buttons and the compose window ---------- */
+.wm-compose-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  align-self: flex-start;
+  height: 52px;
+  margin: 0 0 12px 4px;
+  padding: 0 22px 0 18px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--wm-accent-100);
+  color: #18307a;
+  font-weight: 600;
+  box-shadow: var(--wm-shadow);
+}
+.wm-compose-btn:hover { background: #c6d4ff; box-shadow: var(--wm-shadow-lg); }
+.wm .wm-compose-btn, .wm .wm-fab { color: #18307a; }
+.wm-write-tools { display: inline-flex; }
+.wm-write-tools .wm-tool-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.wm-reply-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+.wm-pill { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px 0 14px; border: 1px solid #c3c8d2; border-radius: 20px; background: var(--wm-surface); color: var(--wm-ink-2); font-weight: 600; }
+.wm-pill:hover { background: var(--wm-bg); color: var(--wm-ink); }
+.wm-pill .wm-icon { width: 18px; height: 18px; }
+.wm-fab { display: none; }
+
+.wm-compose {
+  position: fixed;
+  right: 24px;
+  bottom: 0;
+  z-index: 35;
+  width: min(560px, calc(100vw - 48px));
+  height: min(560px, calc(100vh - 80px));
+  display: flex;
+  flex-direction: column;
+  background: var(--wm-surface);
+  border-radius: 12px 12px 0 0;
+  box-shadow: var(--wm-shadow-lg);
+  border: 1px solid var(--wm-line);
+  border-bottom: 0;
+}
+.wm-compose:focus { outline: none; }
+.wm-compose-head { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 6px 0 16px; background: #eef2fb; border-radius: 12px 12px 0 0; flex: none; }
+.wm-compose-head h2 { flex: 1; margin: 0; font-size: 14px; font-weight: 600; }
+.wm-compose-form { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.wm-compose-from { padding: 8px 16px; font-size: 13px; border-bottom: 1px solid var(--wm-line-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wm-field { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--wm-line-2); }
+.wm-field label { color: var(--wm-ink-3); font-size: 13px; min-width: 52px; }
+.wm-field input { flex: 1; min-width: 0; height: 40px; border: 0; background: none; outline: none; color: var(--wm-ink); }
+.wm-field:focus-within { box-shadow: inset 0 -2px 0 var(--wm-accent); }
+.wm-field.is-bad { box-shadow: inset 0 -2px 0 var(--wm-bad); }
+.wm-field-error { flex-basis: 100%; padding: 0 0 6px 60px; color: var(--wm-bad); font-size: 12px; font-weight: 600; }
+.wm-compose-text-error { padding: 4px 16px; }
+.wm-compose-text { flex: 1; min-height: 120px; resize: none; border: 0; outline: none; padding: 12px 16px; font: inherit; color: var(--wm-ink); background: none; line-height: 1.5; }
+.wm-compose-text:focus-visible { box-shadow: inset 0 0 0 2px var(--wm-accent); }
+.wm-compose-foot { display: flex; align-items: center; gap: 8px; padding: 10px 12px 12px 16px; flex: none; border-top: 1px solid var(--wm-line-2); }
+.wm-send { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 22px 0 18px; border: 0; border-radius: 20px; background: var(--wm-accent); color: #fff !important; font-weight: 700; }
+.wm-send:hover { background: var(--wm-accent-600); }
+.wm-send .wm-icon { width: 18px; height: 18px; }
+
 /* ---------- narrower windows: list or message, folders in a drawer ---------- */
 @container wm (max-width: 1080px) {
+  .wm-compose-btn { flex-direction: column; gap: 2px; height: auto; width: 56px; padding: 10px 0; margin: 0 auto 10px; font-size: 11px; border-radius: 16px; text-align: center; }
+  .wm-compose-btn span { line-height: 1.2; }
   .wm-nav-pane { width: 72px; padding: 12px 4px; }
   .wm-nav-pane li button { flex-direction: column; gap: 2px; height: auto; padding: 8px 0; border-radius: 12px; font-size: 11px; position: relative; }
   .wm-nav-pane li button .wm-count { position: absolute; top: 2px; right: 8px; min-width: 16px; line-height: 16px; font-size: 10px; padding: 0 4px; }
@@ -315,6 +380,24 @@
   .wm-menu-list button { min-height: 48px; }
   .wm-toast { left: 8px; right: 8px; bottom: 8px; max-width: none; }
   .wm-toast button { min-height: 44px; min-width: 44px; }
+  /* writing on a phone: the compose button in the drawer as on a wide window, a floating button over the list, the
+     compose window over the whole screen */
+  .wm-compose-btn { flex-direction: row; gap: 12px; width: auto; height: 48px; margin: 0 0 12px 4px; padding: 0 22px 0 18px; font-size: 14px; }
+  .wm-fab { display: inline-flex; align-items: center; gap: 10px; position: absolute; right: 16px; bottom: 16px; z-index: 12; height: 56px; padding: 0 22px 0 18px; border: 0; border-radius: 16px; background: var(--wm-accent-100); color: #18307a; font-weight: 600; box-shadow: var(--wm-shadow-lg); }
+  .wm.is-reading .wm-fab, .wm.is-nav .wm-fab { display: none; }
+  .wm-rows { padding-bottom: 84px; }
+  .wm-compose { left: 0; right: 0; top: 0; bottom: 0; width: auto; height: auto; border-radius: 0; border: 0; }
+  .wm-compose-head { height: 52px; border-radius: 0; }
+  .wm-field input { height: 48px; font-size: 16px; }
+  .wm-compose-text { font-size: 16px; }
+  .wm-send { height: 48px; }
+  .wm-reply-row .wm-pill { flex: 1 1 0; justify-content: center; height: 44px; padding: 0 10px; }
+}
+/* the floating New message button stays in the page while the compose window is open, hidden */
+.wm .wm-fab[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .wm-toast { animation: none; }
+  .wm-nav-pane, .wm-search { transition: none; }
 }
 
 /* ---------- the Brightmart transactional e-mail ---------- */

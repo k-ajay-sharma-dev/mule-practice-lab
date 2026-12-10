@@ -13,10 +13,11 @@ import { kafkaCtx, kafkaTick } from './platform-kafka.js'
 import { dbCtx, dbTick } from './platform-db.js'
 import { mailboxCtx, mailServerTick } from './platform-mailserver.js'
 import { serviceBusCtx, serviceBusTick } from './platform-servicebus.js'
-import { jmsCtx, jmsTick } from './platform-jms.js'
+import { jmsCtx, jmsTick, WAREHOUSE_TASKS_SETTING } from './platform-jms.js'
+import { housekeep, HOUSEKEEPING_AT } from './brightmart-housekeeping.js'
 import { networkCtx, networkTick } from './platform-network.js'
 import { salesforceCtx, salesforceTick } from './platform-salesforce.js'
-import { availableOf, sapCtx, sapTick } from './platform-sap.js'
+import { availableOf, openQtys, sapCtx, sapTick } from './platform-sap.js'
 import { rtfDeploy, rtfDeployErrors, rtfEndpoint, rtfTick } from './platform-rtf.js'
 import { flexApiStatus, flexTick, FLEX_RUNTIME } from './platform-flex.js'
 import { b2bCtx, b2bTick } from './platform-b2b.js'
@@ -26,7 +27,7 @@ import { releaseGateError, releaseTick, routerTarget } from './platform-release.
 import { epicCtx, epicTick } from './platform-epic.js'
 import { hl7Ctx, hl7Tick } from './platform-hl7.js'
 import { workdayCtx, workdayTick } from './platform-workday.js'
-import { servicenowCtx, servicenowTick } from './platform-servicenow.js'
+import { ciId, fillServicenow, groupId, servicenowCtx, servicenowTick } from './platform-servicenow.js'
 import { snowflakeCtx, snowflakeTick } from './platform-snowflake.js'
 import { awsCtx, awsTick } from './platform-aws.js'
 import { msgraphCtx, msgraphTick } from './platform-msgraph.js'
@@ -36,7 +37,7 @@ import { deployProblems, parseMule, problemText } from './platform-xml.js'
 import { addInstance, batchInstanceOf, stopInstance } from './platform-batch.js'
 import { replicaIds } from './platform-capacity.js'
 import { capacityHold, holdText, nodeOf, readyCount, setAllocations } from './platform-replicas.js'
-import { eventsTick } from './brightmart-events.js'
+import { CLUSTER, eventsTick, fileOrQueue, infraTick } from './brightmart-events.js'
 
 export const MINUTE = 60000
 export const HOUR = 60 * MINUTE
@@ -543,9 +544,13 @@ function callApp(s, target, req) {
   const say = (text) => lines.push(info(`event:${cid} ${text}`))
   say(`${req.method} ${req.path} received`)
   // the stock of the shop is what SAP has available, also after a goods movement made elsewhere
-  if (app.env === 'Sandbox' && s.shop?.stock) for (const sku of Object.keys(s.shop.stock)) if (s.sap?.materials?.[sku]) s.shop.stock[sku] = availableOf(s.sap, sku)
+  if (app.env === 'Sandbox' && s.shop?.stock && s.sap?.materials) {
+    const open = openQtys(s.sap)
+    for (const sku of Object.keys(s.shop.stock)) if (s.sap.materials[sku]) s.shop.stock[sku] = availableOf(s.sap, sku, open)
+  }
   const ctx = ctxOf(s, app, {
     node,
+    cid,
     perMinute,
     replica,
     // the data of the Brightmart web shop, once it has been used (platform-shop.js); both apps of the shop use Sandbox
@@ -1008,23 +1013,46 @@ function dueDailyJob(state, from, to) {
   return best
 }
 
+// A daily job that throws: the app logs the error, and one incident is raised for it (at most one a practice day per job,
+// so a retry loop that keeps failing does not flood ServiceNow; queued while ServiceNow is down)
+function dailyJobFailed(state, job, error) {
+  return edit(state, (s) => {
+    const app = appNamed(s, job.app, job.env)
+    const text = `Daily job ${job.id} failed: ${error?.message ?? error}`
+    const where = String(error?.stack ?? '').split('\n').slice(1, 4).join('\n')
+    if (app) log(s, app, [line('ERROR', `${text}${where ? `\n${where}` : ''}`, 'org.mule.runtime.core.internal.exception.OnErrorPropagateHandler')])
+    s.dailyJobErrors = { ...s.dailyJobErrors, [job.id]: { t: s.clock, message: String(error?.message ?? error) } }
+    const last = s.dailyJobIncidents?.[job.id]
+    if (!s.servicenow || (last !== undefined && s.clock - last < DAY)) return
+    s.dailyJobIncidents = { ...s.dailyJobIncidents, [job.id]: s.clock }
+    const y = (s.servicenow = fillServicenow(s.servicenow))
+    fileOrQueue(s, { short_description: `${job.app}: ${text}`.slice(0, 160), description: `The scheduled work ${job.id} of ${job.app} (${job.env}) stopped with an error and did nothing: ${error?.message ?? error}. The next run tries again.`, category: 'software', impact: '2', urgency: '2', assignment_group: groupId(y, 'Integration Support'), cmdb_ci: ciId(y, 'BRIGHTMART-MULE-SBX') })
+  })
+}
+
 export function advance(state, ms) {
   const end = state.clock + Math.min(ms, MAX_STEP)
   let s = state
   if (!inDailyJob) {
-    for (let due = dueDailyJob(s, s.clock, end); due; due = dueDailyJob(s, s.clock, end)) {
+    // the times due are counted from the clock of this call, not from where the last job left it: a job whose own calls
+    // move the clock on (pickup-window at 04:00, say) must not push a job due at the same minute to the next day
+    const start = state.clock
+    for (let due = dueDailyJob(s, start, end); due; due = dueDailyJob(s, start, end)) {
       s = step(s, due.t)
       s = { ...s, dailyJobs: { ...s.dailyJobs, [due.job.id]: due.day } }
       // a stopped app does not run its job; the day counts as passed
       if (appNamed(s, due.job.app, due.job.env)?.status !== 'Running') continue
       inDailyJob = true
+      let failure = null
       try {
         s = due.job.run(s) ?? s
-      } catch {
-        // a job that fails leaves the state as it was; the clock goes on
+      } catch (e) {
+        // a job that fails leaves the state as it was; the day counts as passed, so it does not spin
+        failure = e
       } finally {
         inDailyJob = false
       }
+      if (failure) s = dailyJobFailed(s, due.job, failure)
     }
   }
   return step(s, end)
@@ -1080,6 +1108,8 @@ function step(state, until) {
       if (s.shopify) shopifyTick(s)
       // the business events of the Brightmart apps that wait for a consumer (brightmart-events.js)
       if (s.eventBus) eventsTick(s)
+      // the platforms under the Brightmart apps: an outage raises its incident, the work that waited for it goes out
+      if (s.kafka?.clusters?.[CLUSTER]) infraTick(s)
       // the systems of Production kept beside the Sandbox ones (platform-sides.js)
       eachSide(s, () => {
         if (s.sap) sapTick(s)
@@ -1089,6 +1119,8 @@ function step(state, until) {
         if (s.shopify) shopifyTick(s)
       })
       checkAlerts(s)
+      // the nightly housekeeping of the Brightmart systems (brightmart-housekeeping.js)
+      if (t % DAY === HOUSEKEEPING_AT && s.shop) housekeep(s, { warehouseTasks: WAREHOUSE_TASKS_SETTING })
     }
     s.clock = Math.max(end, s.clock)
   })

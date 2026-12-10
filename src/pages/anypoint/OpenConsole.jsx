@@ -37,6 +37,11 @@ const OLD_KEY = 'pl.lab.anypoint' // the console before it had the API-led proje
 
 // One practice environment for the Anypoint console tab and the Systems tab: both read and change this store.
 let shared = null
+// The shared console lives in this module. A hot update in development would load a second copy of it next to the
+// first, and screens would then save into one and read the other; a change of this file or of the engine it imports
+// reloads the page instead.
+if (import.meta.hot) import.meta.hot.decline()
+
 // another tab saved a newer console while this tab was hidden: it is read when this tab next needs the console
 let stale = false
 const listeners = new Set()

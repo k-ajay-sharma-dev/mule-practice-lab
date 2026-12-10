@@ -19,15 +19,17 @@
 //   case = { id, subject, description, category, channel, priority, status, owner: { user, name } | null, customerId,
 //            orderId, createdAt, updatedAt, firstResponseAt, resolvedAt, closedAt, waitingSince, pausedMs,
 //            resolution: { reason, note } | null, escalation: { incident, reason, at, by } | null,
-//            sf: { id, number } | null, source: 'Service console' | 'Salesforce',
-//            messages: [{ id, t, dir: 'in' | 'out' | 'note', author, channel, subject, text, delivery, messageId, error }],
+//            sf: { id, number } | null, source: 'Service console' | 'Salesforce' | 'Email-to-Case',
+//            supplied: { email, name } (the sender of an Email-to-Case case; customerId null when Salesforce does not
+//            know the sender), parentId (the closed case a follow-up belongs to),
+//            messages: [{ id, t, dir: 'in' | 'out' | 'note', author, channel, subject, text, delivery, messageId, from, error }],
 //            history: [{ t, by, text }] }
 // Every action is pure: (state, ...) -> { state, ok, message }; a refused action returns the state it was given.
 import { deepClone } from './clone.js'
 import { HOUR, MINUTE } from './platform.js'
 import { BRIGHTMART_CUSTOMERS, ensureOrgs, iso } from './platform-salesforce.js'
 import { newIncident } from './platform-servicenow.js'
-import { addMailAccount, webSend } from './platform-mailserver.js'
+import { addMailAccount, customerSend, MAIL_HOST, mailboxCtx, webSend } from './platform-mailserver.js'
 import { eventsFor } from './brightmart-events.js'
 import { members, money, omsOrders, payments, refund } from './brightmart-sor.js'
 
@@ -71,7 +73,9 @@ const sfOrg = (state) => state?.salesforce?.orgs?.[ENV] ?? null
 const accountOf = (state, customerId) => sfOrg(state)?.records?.Account?.find((a) => a.Brightmart_Customer_Id__c === customerId) ?? null
 
 // The customer as the service agent sees it: Salesforce account and contact, loyalty membership, orders, events.
+// customerId null: a case from a sender Salesforce does not know (Email-to-Case); the sender is on the case (c.supplied).
 export function customer360(state, customerId) {
+  if (customerId === null) return { id: null, name: 'Unknown sender', email: null, phone: null, city: null, country: null, tier: null, premium: false, member: null, account: null, contact: null, orders: [], spent: 0, events: [], cases: allCases(state).filter((c) => c.customerId === null) }
   const id = customerId || 'C-7'
   const org = sfOrg(state)
   const account = accountOf(state, id)
@@ -160,12 +164,13 @@ export function duration(ms) {
 const first = (name) => String(name ?? '').split(/\s+/)[0] || 'there'
 const STATUS_WORDS = { CONFIRMED: 'confirmed and waiting for the warehouse', PICKING: 'being picked in our warehouse', IN_TRANSIT: 'with the carrier', READY: 'ready for pickup', DELIVERED: 'delivered', CANCELLED: 'cancelled', RETURNED: 'returned' }
 
-// then: the status the case gets when the reply is sent
+// then: the status the case gets when the reply is sent. A placeholder stands for a whole phrase, so a case without an
+// order or a tracking number still reads naturally ("the item you ordered", not "the item of order -").
 export const TEMPLATES = [
   { id: 'ack', name: 'Acknowledge the case', then: 'Open', subject: 'We are on it: {subject}', text: 'Hello {first},\n\nthank you for contacting Brightmart. Your case number is {number}. I am looking into it now and will come back to you by {due}.\n\nKind regards,\n{agent}\nBrightmart Customer Service' },
-  { id: 'where', name: 'Where is my order', then: 'Waiting on customer', subject: 'Your order {orderId}', text: 'Hello {first},\n\nyour order {orderId} is {orderStatus}. Tracking number: {trackingId}. Most parcels arrive within 1 to 2 working days of leaving our warehouse.\n\nIf it has not arrived by the end of tomorrow, just reply to this mail and we will send a replacement.\n\nKind regards,\n{agent}\nBrightmart Customer Service' },
-  { id: 'photos', name: 'Ask for photos of the damage', then: 'Waiting on customer', subject: 'Photos of the damaged item, case {number}', text: 'Hello {first},\n\nI am sorry the item of order {orderId} arrived damaged. Could you reply with a photo of the item and of the box? As soon as we have them we send a replacement or refund you, whichever you prefer.\n\nKind regards,\n{agent}\nBrightmart Customer Service' },
-  { id: 'refund', name: 'Refund confirmed', then: 'Waiting on customer', subject: 'Your refund for order {orderId}', text: 'Hello {first},\n\nwe have refunded {refunded} for order {orderId} to the card you paid with. Banks take 3 to 5 working days to show it on your statement.\n\nKind regards,\n{agent}\nBrightmart Customer Service' },
+  { id: 'where', name: 'Where is my order', then: 'Waiting on customer', subject: '{OrderTitle}', text: 'Hello {first},\n\n{orderNews} Most parcels arrive within 1 to 2 working days of leaving our warehouse.\n\nIf it has not arrived by the end of tomorrow, just reply to this mail and we will send a replacement.\n\nKind regards,\n{agent}\nBrightmart Customer Service' },
+  { id: 'photos', name: 'Ask for photos of the damage', then: 'Waiting on customer', subject: 'Photos of the damaged item, case {number}', text: 'Hello {first},\n\nI am sorry {theItem} arrived damaged. Could you reply with a photo of the item and of the box? As soon as we have them we send a replacement or refund you, whichever you prefer.\n\nKind regards,\n{agent}\nBrightmart Customer Service' },
+  { id: 'refund', name: 'Refund confirmed', then: 'Waiting on customer', subject: 'Your refund for {theOrder}', text: 'Hello {first},\n\nwe have refunded {refundedFor} to the card you paid with. Banks take 3 to 5 working days to show it on your statement.\n\nKind regards,\n{agent}\nBrightmart Customer Service' },
   { id: 'declined', name: 'Payment declined', then: 'Waiting on customer', subject: 'Your payment at Brightmart', text: 'Hello {first},\n\nyour card payment was declined by the card issuer, so no money was taken and no order was made. Please check the card details or try another card. Your bank can tell you why it declined the payment.\n\nKind regards,\n{agent}\nBrightmart Customer Service' },
   { id: 'close', name: 'Closing the case', then: 'Resolved', subject: 'Case {number} is solved', text: 'Hello {first},\n\nI am glad we could help. I am closing case {number} now. If anything is still not right, just reply to this mail and the case opens again.\n\nKind regards,\n{agent}\nBrightmart Customer Service' },
 ]
@@ -179,19 +184,27 @@ export function fillTemplate(state, c, templateId, agent) {
   const order = c.orderId ? omsOrders(state).find((o) => o.orderId === c.orderId) : null
   const pay = c.orderId ? safe(() => payments(state), []).find((p) => p.orderId === c.orderId) : null
   const sla = slaOf(state, c)
+  const name = c.customerId === null ? (c.supplied?.name ?? '') : who.name
+  const theOrder = c.orderId ? `order ${c.orderId}` : 'your order'
+  const tracking = order?.trackingId ? ` Tracking number: ${order.trackingId}.` : ''
   const values = {
-    first: first(who.name),
-    name: who.name,
+    first: /@/.test(name) ? 'there' : first(name),
+    name,
     number: c.sf?.number ? `${c.id} (${c.sf.number})` : c.id,
     subject: c.subject,
-    orderId: c.orderId ?? '-',
-    orderStatus: order ? (STATUS_WORDS[order.status] ?? order.status.toLowerCase()) : '-',
-    trackingId: order?.trackingId ?? '-',
-    refunded: pay ? money(pay.refunded) : '-',
+    theOrder,
+    OrderTitle: c.orderId ? `Your order ${c.orderId}` : 'Your order',
+    theItem: c.orderId ? `the item of order ${c.orderId}` : 'the item you ordered',
+    orderNews: order
+      ? `your order ${order.orderId} is ${STATUS_WORDS[order.status] ?? order.status.toLowerCase()}.${tracking}`
+      : c.orderId
+        ? `I am checking where your order ${c.orderId} is.`
+        : 'I could not find the order on your case yet: please reply with the order number from your order confirmation.',
+    refundedFor: pay?.refunded > 0 ? `${money(pay.refunded)} for ${theOrder}` : theOrder,
     agent: agent?.name ?? SERVICE_NAME,
     due: sla.milestones[1].status === 'Met' ? 'today' : 'the end of the next working day',
   }
-  const fill = (text) => text.replace(/\{(\w+)\}/g, (m, k) => values[k] ?? m)
+  const fill = (text) => text.replace(/\{(\w+)\}/g, (m, k) => values[k] ?? '')
   return { subject: fill(tpl.subject), text: fill(tpl.text), then: tpl.then }
 }
 
@@ -266,8 +279,10 @@ function newCase(s, values, by, at = now(s)) {
     priority,
     status: values.status ?? 'New',
     owner: values.owner ?? null,
-    customerId: values.customerId || 'C-7',
+    customerId: values.customerId === null ? null : values.customerId || 'C-7',
     orderId: values.orderId || null,
+    ...(values.supplied && { supplied: values.supplied }),
+    ...(values.parentId && { parentId: values.parentId }),
     createdAt: at,
     updatedAt: at,
     firstResponseAt: null,
@@ -282,7 +297,7 @@ function newCase(s, values, by, at = now(s)) {
     messages: [],
     history: [{ t: at, by: byName(by), text: `Case opened from ${values.channel ?? 'Email'}, priority ${priority}` }],
   }
-  if (c.description) c.messages.push({ id: 'm1', t: at, dir: 'in', author: customer360(s, c.customerId).name, channel: c.channel, subject: c.subject, text: c.description, delivery: 'received' })
+  if (c.description) c.messages.push({ id: 'm1', t: at, dir: 'in', author: c.customerId === null ? (c.supplied?.name ?? c.supplied?.email ?? 'Unknown sender') : customer360(s, c.customerId).name, channel: c.channel, subject: c.subject, text: c.description, delivery: 'received', ...values.mail })
   book.cases = [...(book.cases ?? []), c].slice(-KEEP)
   return c
 }
@@ -302,21 +317,25 @@ export function replyToCase(state, id, reply = {}, by) {
     const text = String(reply.text ?? '').trim()
     need(text, 'Write the reply first.')
     const who = customer360(s0, c0.customerId)
-    need(who.email, `${who.name} has no e-mail address in Salesforce, so the reply cannot be sent. Call the customer and log it as a note.`)
-    const subject = `${String(reply.subject ?? '').trim() || `Re: ${c0.subject}`} [${c0.id}]`
+    // a case from an unknown sender is answered at the address the mail came from
+    const to = who.email ?? c0.supplied?.email ?? null
+    need(to, `${who.name} has no e-mail address in Salesforce, so the reply cannot be sent. Call the customer and log it as a note.`)
+    const typed = String(reply.subject ?? '').trim() || `Re: ${c0.subject}`
+    // the thread token: Email-to-Case finds the case by it when the customer answers
+    const subject = typed.includes(`[${c0.id}]`) ? typed : `${typed} [${c0.id}]`
     let s = withMailbox(s0)
     let sent = { ok: false, error: 'There is no mail server in the practice environment' }
     if (s.mailServer) {
-      const r = webSend(s, SERVICE_MAILBOX, { to: [who.email], subject, text })
+      const r = webSend(s, SERVICE_MAILBOX, { to: [to], subject, text })
       sent = r.result ?? sent
       if (sent.ok) s = r.state
     }
     const c = caseOf(s, c0.id)
     const t = now(s)
-    c.messages = [...c.messages, { id: `m${c.messages.length + 1}`, t, dir: 'out', author: byName(by), channel: 'Email', subject, text, to: who.email, delivery: sent.ok ? 'sent' : 'failed', messageId: sent.messageId ?? null, error: sent.ok ? null : (sent.text ?? sent.error ?? 'refused') }]
+    c.messages = [...c.messages, { id: `m${c.messages.length + 1}`, t, dir: 'out', author: byName(by), channel: 'Email', subject, text, to, delivery: sent.ok ? 'sent' : 'failed', messageId: sent.messageId ?? null, error: sent.ok ? null : (sent.text ?? sent.error ?? 'refused') }]
     if (!sent.ok) {
       // kept on the case as not delivered, so the agent sees it and can send it again
-      log(s, c, by, `Reply to ${who.email} not delivered: ${sent.text ?? sent.error ?? 'refused'}`)
+      log(s, c, by, `Reply to ${to} not delivered: ${sent.text ?? sent.error ?? 'refused'}`)
       return { state: s, case: c, ok: false, message: `The mail server did not send the reply (${sent.text ?? sent.error ?? 'refused'}). It is kept on the case as not delivered; see Mail server in the console.` }
     }
     if (c.firstResponseAt === null || c.firstResponseAt === undefined) c.firstResponseAt = t
@@ -324,7 +343,8 @@ export function replyToCase(state, id, reply = {}, by) {
       c.owner = { user: by.user, name: byName(by) }
       log(s, c, by, `Assigned to ${byName(by)} (replied first)`)
     }
-    log(s, c, by, `Reply sent to ${who.email}${sent.messageId ? `, message ID ${sent.messageId}` : ''}`)
+    mirrorEmail(s, c, { incoming: false, from: SERVICE_MAILBOX, to, subject, text, messageId: sent.messageId })
+    log(s, c, by, `Reply sent to ${to}${sent.messageId ? `, message ID ${sent.messageId}` : ''}`)
     const then = STATUSES.includes(reply.then) ? reply.then : 'Waiting on customer'
     if (c.status === 'Escalated' && then !== 'Resolved') {
       // an escalated case stays escalated until the incident is solved
@@ -332,8 +352,120 @@ export function replyToCase(state, id, reply = {}, by) {
       c.resolution ??= { reason: 'Resolved: information given', note: 'Solved with the reply to the customer.' }
       setStatus(s, c, 'Resolved', by)
     } else setStatus(s, c, then, by)
-    return { state: s, case: c, message: `Reply sent to ${who.email}. The case is ${c.status.toLowerCase()}.` }
+    return { state: s, case: c, message: `Reply sent to ${to}. The case is ${c.status.toLowerCase()}.` }
   })
+}
+
+// ---------- Email-to-Case ----------
+
+// Salesforce Email-to-Case on the service mailbox: it reads the new mail of service@brightmart.example over IMAPS (993)
+// as the service account and marks each mail \Seen when it is taken (an unseen mail is new, so a mail is taken once).
+// - The thread token [CS-nnnn] in the subject finds the case: the mail joins its conversation (customer, Email). A case
+//   waiting on the customer opens again and its resolution clock runs again; a resolved case opens again, as the closing
+//   template promises. A closed case does not change: the mail opens a new case linked to it (parentId).
+// - Without a token (or with one of no case) the mail opens a new case, channel Email. Salesforce matches the sender to
+//   a Contact by e-mail; an unknown sender gives a case without a customer, the sender kept on it (SuppliedEmail). A new
+//   case gets the auto-response with its number, which is no first response (that is an agent's reply).
+// Each mail is an EmailMessage of the Salesforce case and a line in the case history with its Message-ID, the id that
+// finds it in the mail server log. Lab made: it runs when a mail is sent from the customer webmail and when the
+// service console opens, not on a polling schedule. Mail the server cannot hand over (IMAP refused) stays for next time.
+// -> { state, ok, message, results: [{ messageId, from, caseId, action: 'added' | 'reopened' | 'follow-up' | 'new' }] }
+const E2C = { name: 'Salesforce Email-to-Case' }
+const E2C_CONNECTION = { protocol: 'imaps', host: MAIL_HOST, port: 993, user: SERVICE_MAILBOX, password: SERVICE_PASSWORD, tls: true }
+const addressOf = (v) => String(v ?? '').match(/<([^>]+)>/)?.[1]?.trim().toLowerCase() ?? String(v ?? '').trim().toLowerCase()
+const displayName = (v) => String(v ?? '').match(/^\s*"?([^"<]*?)"?\s*</)?.[1]?.trim() || null
+const cleanSubject = (subject) =>
+  String(subject ?? '')
+    .replace(/\[CS-\d+\]/gi, '')
+    .replace(/^\s*((re|fwd?|aw|wg)\s*:\s*)+/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+// the customer of a sender: the Salesforce Contact with that e-mail, through its Account
+function customerByEmail(s, address) {
+  const org = sfOrg(s)
+  const contact = (org?.records?.Contact ?? []).find((x) => String(x.Email ?? '').toLowerCase() === address)
+  const acc = contact && (org.records.Account ?? []).find((a) => a.Id === contact.AccountId)
+  return acc?.Brightmart_Customer_Id__c ?? BRIGHTMART_CUSTOMERS.find((x) => String(x[5] ?? '').toLowerCase() === address)?.[1] ?? null
+}
+const pendingMail = (state) => (state?.mailServer?.up !== false && state?.mailServer?.accounts?.[SERVICE_MAILBOX]?.folders?.INBOX?.some((m) => !m.flags?.includes('\\Seen') && !m.flags?.includes('\\Deleted'))) || false
+
+export function emailToCase(state) {
+  if (!pendingMail(state)) return { state, ok: true, message: 'No new mail for customer service.', results: [] }
+  let s = deepClone(syncCases(state))
+  const read = mailboxCtx(s, E2C).poll(E2C_CONNECTION, 'INBOX', { unreadOnly: true })
+  if (!read.ok) return { state, ok: false, message: `Email-to-Case could not read ${SERVICE_MAILBOX}: ${read.error}`, results: [] }
+  for (const m of read.messages) mailboxCtx(s, E2C).markSeen(E2C_CONNECTION, 'INBOX', m.uid)
+  const results = []
+  for (const m of read.messages.sort((a, b) => a.uid - b.uid)) {
+    const from = addressOf(m.from)
+    // loop protection: no case from the own mailbox or from bounces
+    if (from === SERVICE_MAILBOX || /^mailer-daemon@/i.test(from)) continue
+    const t = now(s)
+    const name = displayName(m.from)
+    const token = String(m.subject ?? '').match(/\[(CS-\d+)\]/i)?.[1]?.toUpperCase()
+    const c = token ? caseOf(s, token) : null
+    const text = String(m.text ?? '').trim()
+    const mail = { from, messageId: m.messageId ?? null }
+    const by = { name: name ?? from }
+    if (c && c.status !== 'Closed') {
+      const who = c.customerId === null ? null : customer360(s, c.customerId)
+      c.messages = [...c.messages, { id: `m${c.messages.length + 1}`, t, dir: 'in', author: who?.name ?? name ?? from, channel: 'Email', subject: m.subject, text: text || '(no text)', delivery: 'received', ...mail }]
+      log(s, c, E2C, `Email from ${from} added by Email-to-Case, message ID ${m.messageId}`)
+      const was = c.status
+      if (was === 'Waiting on customer' || was === 'Resolved') setStatus(s, c, 'Open', by)
+      c.updatedAt = t
+      mirror(s, c)
+      mirrorEmail(s, c, { incoming: true, from, fromName: name, to: SERVICE_MAILBOX, subject: m.subject, text, messageId: m.messageId })
+      results.push({ messageId: m.messageId, from, caseId: c.id, action: was === c.status ? 'added' : 'reopened' })
+      continue
+    }
+    const customerId = c ? c.customerId : customerByEmail(s, from)
+    const fresh = newCase(
+      s,
+      { subject: cleanSubject(m.subject) || '(no subject)', description: text, customerId, orderId: c?.orderId ?? null, category: c?.category ?? 'Other', channel: 'Email', priority: c?.priority === 'Urgent' || c?.priority === 'High' ? c.priority : 'Normal', source: 'Email-to-Case', supplied: { email: from, name: name ?? from }, parentId: c?.id ?? null, mail },
+      E2C,
+      t,
+    )
+    fresh.history.push({ t, by: E2C.name, text: `${c ? `Follow-up of closed case ${c.id}. ` : ''}Opened from an email of ${from}${customerId ? '' : ', a sender Salesforce does not know'}, message ID ${m.messageId}` })
+    if (c) {
+      log(s, c, E2C, `The customer wrote again (message ID ${m.messageId}): follow-up case ${fresh.id} is open, as this case is closed`)
+      mirror(s, c)
+    }
+    mirror(s, fresh)
+    mirrorEmail(s, fresh, { incoming: true, from, fromName: name, to: SERVICE_MAILBOX, subject: m.subject, text, messageId: m.messageId })
+    s = autoResponse(s, fresh, from, name)
+    results.push({ messageId: m.messageId, from, caseId: fresh.id, action: c ? 'follow-up' : 'new' })
+  }
+  const message = results.length ? results.map((r) => `${r.caseId}: ${{ added: 'mail added', reopened: 'mail added, case open again', 'follow-up': `follow-up case of a closed case`, new: 'new case' }[r.action]}`).join('; ') : 'No mail for a case.'
+  return { state: s, ok: true, message, results }
+}
+
+// What the customer webmail does on Send: the customer's provider sends the mail (customerSend of the mail server) and
+// Email-to-Case takes what reached the service mailbox. The service mailbox is there from the start (made here for a
+// console that has none yet). -> { state, result (of customerSend), cases (of emailToCase) }
+export function customerMail(state, from, message) {
+  if (!state?.mailServer) return { state, result: { ok: false, error: 'There is no mail server in the practice environment' }, cases: null }
+  const sent = customerSend(withMailbox(state), from, message)
+  if (!sent.result?.ok) return { state, result: sent.result, cases: null }
+  const filed = emailToCase(sent.state)
+  return { state: filed.state, result: sent.result, cases: filed }
+}
+
+// the auto-response rule of Email-to-Case: the number of the new case, from the service mailbox
+function autoResponse(s0, c, to, name) {
+  const known = c.customerId === null ? name : customer360(s0, c.customerId).name
+  const first = known && !/@/.test(known) ? known.split(/\s+/)[0] : 'there'
+  const subject = `We have received your message [${c.id}]`
+  const targets = targetsOf(s0, c)
+  const text = `Hello ${first},\n\nthank you for writing to Brightmart Customer Service. We have opened case ${c.id} for your message, and an agent will answer within ${duration(targets.response)}.\n\nTo add anything, just reply to this mail and keep [${c.id}] in the subject.\n\nKind regards,\nBrightmart Customer Service`
+  const s1 = withMailbox(s0)
+  const r = webSend(s1, SERVICE_MAILBOX, { to: [to], subject, text })
+  const s = r.result?.ok ? r.state : s1
+  const cc = caseOf(s, c.id)
+  cc.messages = [...cc.messages, { id: `m${cc.messages.length + 1}`, t: now(s), dir: 'out', author: 'Email-to-Case (auto-response)', channel: 'Email', subject, text, to, delivery: r.result?.ok ? 'sent' : 'failed', messageId: r.result?.messageId ?? null, error: r.result?.ok ? null : (r.result?.error ?? 'refused') }]
+  log(s, cc, E2C, r.result?.ok ? `Auto-response sent to ${to}, message ID ${r.result.messageId}` : `Auto-response to ${to} not delivered: ${r.result?.error ?? 'refused'}`)
+  if (r.result?.ok) mirrorEmail(s, cc, { incoming: false, from: SERVICE_MAILBOX, to, subject, text, messageId: r.result.messageId })
+  return s
 }
 
 // The customer writes back (the practice stands in for the customer): a waiting or resolved case opens again.
@@ -471,6 +603,23 @@ function caseObject(org) {
   widen('Status', ['Escalated'])
   widen('Origin', ['Email', 'Chat'])
   if (!obj.fields.some((x) => x.name === 'Priority')) obj.fields.push(fd('Priority', 'Priority', 'picklist', { values: ['High', 'Medium', 'Low'] }))
+  // the standard fields Email-to-Case fills: the sender of the mail, and the closed case a follow-up belongs to
+  if (!obj.fields.some((x) => x.name === 'SuppliedEmail')) obj.fields.push(fd('SuppliedEmail', 'Web Email', 'email'), fd('SuppliedName', 'Web Name', 'string', { length: 80 }), fd('ParentId', 'Parent Case ID', 'reference', { to: 'Case' }))
+  // EmailMessage: the mails of a case, in and out, as Email-to-Case and the case feed keep them
+  org.objects.EmailMessage ??= { label: 'Email Message', prefix: '02s', fields: [...sys, fd('ParentId', 'Case ID', 'reference', { to: 'Case' }), fd('Incoming', 'Is Incoming', 'boolean'), fd('Status', 'Status', 'picklist', { values: ['0', '1', '2', '3'] }), fd('FromAddress', 'From Address', 'email'), fd('FromName', 'From Name', 'string', { length: 1000 }), fd('ToAddress', 'To Address', 'string', { length: 4000 }), fd('Subject', 'Subject', 'string', { length: 3000 }), fd('TextBody', 'Text Body', 'textarea'), fd('MessageDate', 'Message Date', 'datetime'), fd('MessageIdentifier', 'Message ID', 'string', { length: 255 })], rules: [] }
+  org.records.EmailMessage ??= []
+}
+
+// One mail of a case as a Salesforce EmailMessage (Status 0 New for a received mail, 3 Sent for a sent one)
+function mirrorEmail(s, c, { incoming, from, fromName, to, subject, text, messageId }) {
+  if (!c.sf) mirror(s, c)
+  const org = s.salesforce?.orgs?.[ENV]
+  if (!org?.records || !c.sf) return
+  caseObject(org)
+  const t = iso(now(s))
+  org.seq = (org.seq ?? 100) + 1
+  org.records.EmailMessage.push({ Id: `02s${org.pod ?? 'Hu0'}${pad(org.seq, 9)}AAA`, CreatedDate: t, LastModifiedDate: t, SystemModstamp: t, ParentId: c.sf.id, Incoming: Boolean(incoming), Status: incoming ? '0' : '3', FromAddress: from, FromName: fromName ?? (incoming ? from : SERVICE_NAME), ToAddress: to, Subject: String(subject ?? '').slice(0, 3000), TextBody: String(text ?? ''), MessageDate: t, MessageIdentifier: messageId ?? null })
+  if (org.records.EmailMessage.length > 300) org.records.EmailMessage.splice(0, org.records.EmailMessage.length - 300)
 }
 const SF_STATUS = { New: 'New', Open: 'Working', 'Waiting on customer': 'Working', Escalated: 'Escalated', Resolved: 'Closed', Closed: 'Closed' }
 const SF_PRIORITY = { Urgent: 'High', High: 'High', Normal: 'Medium', Low: 'Low' }
@@ -481,7 +630,7 @@ function mirror(s, c) {
   if (!org?.objects || !org.records) return
   caseObject(org)
   const t = now(s)
-  const fields = { Subject: `${c.subject} [${c.id}]`.slice(0, 255), Status: SF_STATUS[c.status] ?? 'Working', Origin: c.channel, Reason: c.category, Priority: SF_PRIORITY[c.priority] ?? 'Medium', AccountId: accountOf(s, c.customerId)?.Id ?? null, Description: [c.description, c.orderId && `Order ${c.orderId}`, c.escalation && `ServiceNow ${c.escalation.incident}`, c.resolution && `Resolution: ${c.resolution.reason}`].filter(Boolean).join('\n') }
+  const fields = { Subject: `${c.subject} [${c.id}]`.slice(0, 255), Status: SF_STATUS[c.status] ?? 'Working', Origin: c.channel, Reason: c.category, Priority: SF_PRIORITY[c.priority] ?? 'Medium', AccountId: (c.customerId && accountOf(s, c.customerId)?.Id) ?? null, ...(c.supplied && { SuppliedEmail: c.supplied.email, SuppliedName: c.supplied.name }), ...(c.parentId && { ParentId: caseOf(s, c.parentId)?.sf?.id ?? null }), Description: [c.description, c.orderId && `Order ${c.orderId}`, c.escalation && `ServiceNow ${c.escalation.incident}`, c.resolution && `Resolution: ${c.resolution.reason}`].filter(Boolean).join('\n') }
   let rec = c.sf?.id ? org.records.Case.find((r) => r.Id === c.sf.id) : null
   if (!rec) {
     org.seq = (org.seq ?? 100) + 1

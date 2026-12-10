@@ -1705,3 +1705,11 @@ a.ent-btn-primary {
   background: var(--e-surface-3);
   border-radius: var(--e-radius-sm);
 }
+
+/* reduced motion: the drawer and the compact header appear without sliding */
+@media (prefers-reduced-motion: reduce) {
+  .ent-nav,
+  .ent-object-compact {
+    transition: none;
+  }
+}

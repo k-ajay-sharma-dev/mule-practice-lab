@@ -3,7 +3,7 @@
 // mail as its plain text. The parts come from readMail (transactional.js).
 import { PRODUCTS } from '../../lab/brightmart-shop.js'
 import { Logo, ProductArt, STORE } from '../brightmart/shop-parts.jsx'
-import { euro } from './transactional.js'
+import { euro, sender } from './transactional.js'
 
 const productNamed = (name) => PRODUCTS.find((p) => p.name === name || p.name.replace(/^Brightmart /, '') === name) ?? null
 
@@ -181,7 +181,7 @@ export default function BrandedMail({ entry }) {
               Account details
             </a>
           </nav>
-          <p>This is a service e-mail about your Brightmart account. Replies to this address are not read: for help, open your account in the shop.</p>
+          {/^service@/.test(sender(message.from).address) ? <p>This e-mail comes from Brightmart Customer Service. Questions about your case? Just reply to it and keep the case number in the subject.</p> : <p>This is a service e-mail about your Brightmart account. Replies to this address are not read: for help, open your account in the shop.</p>}
           <p>Brightmart Retail · Quay Street 12 · Harborview</p>
         </footer>
       </div>

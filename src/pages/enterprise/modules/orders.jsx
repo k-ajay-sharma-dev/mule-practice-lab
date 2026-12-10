@@ -99,7 +99,8 @@ const TRADE_CLOSED = ['DELIVERED', 'CANCELLED', 'REJECTED']
 const tradeWords = (s) => String(s ?? '').charAt(0) + String(s ?? '').slice(1).toLowerCase()
 const accountOf = (o) => TRADE_ACCOUNTS.find((a) => a.id === o.customerId || a.name === o.partner) ?? null
 const labelOf = (o) => (o.wholesale ? tradeWords(o.status) : statusLabel(o))
-const toneOf = (o) => (o.wholesale ? (TRADE_TONE[o.status] ?? 'neutral') : statusTone(o.status))
+// a return whose refund waits for the payment provider is a warning (its label says "refund pending")
+const toneOf = (o) => (o.wholesale ? (TRADE_TONE[o.status] ?? 'neutral') : o.refundPending ? 'warning' : statusTone(o.status))
 
 // the SAP sales order of a trade order: the one that carries its number as the purchase order (PO) of the customer
 const salesOrderOf = (state, o) => Object.values(state.sap?.orders ?? {}).find((x) => x.po === o.orderId || (o.salesOrder && x.vbeln === o.salesOrder)) ?? null

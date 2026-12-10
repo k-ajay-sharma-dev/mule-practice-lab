@@ -2,7 +2,9 @@
 // account shares one practice password, shown on the sign-in page. The session is kept in localStorage under
 // 'bm.session' ({ user, name, role, portal, at }), so every tab of the browser shares it; sign-ins, sign-outs and failed
 // attempts are recorded in the shared practice state as state.identity.audit ({ who, role, when, result, event, portal }).
+// The accounts and their roles come from Workday through hr-identity-sync (lab/brightmart-staff.js): see setDirectory.
 import { useSyncExternalStore } from 'react'
+import { roleOfJob, STAFF } from '../../lab/brightmart-staff.js'
 
 export const PRACTICE_PASSWORD = 'brightmart'
 export const SESSION_KEY = 'bm.session'
@@ -29,17 +31,31 @@ export const ROLES = [
 ]
 export const roleOf = (id) => ROLES.find((r) => r.id === id) ?? null
 
-export const USERS = [
-  { user: 'priya.shah', name: 'Priya Shah', role: 'Customer service agent', team: 'Customer service' },
-  { user: 'tomas.reyes', name: 'Tomas Reyes', role: 'Warehouse operator', team: 'Distribution centre' },
-  { user: 'ana.kowalski', name: 'Ana Kowalski', role: 'Merchandiser', team: 'Merchandising' },
-  { user: 'ben.osei', name: 'Ben Osei', role: 'Finance analyst', team: 'Finance' },
-  { user: 'jade.murphy', name: 'Jade Murphy', role: 'Store associate', team: 'Store 014, Harbour Street' },
-  { user: 'lena.dorsey', name: 'Lena Dorsey', role: 'Operations administrator', team: 'IT operations' },
-  { user: 'buyer@driftwoodcafes.example', name: 'Sam Carter', role: 'Wholesale buyer', team: 'Driftwood Cafes' },
-  { user: 'accounts@northwindsupplies.example', name: 'Nadia Brooks', role: 'Supplier account manager', team: 'Northwind Supplies' },
-].map((u) => ({ ...u, portal: roleOf(u.role).portal }))
-export const userOf = (name) => USERS.find((u) => u.user === String(name ?? '').trim().toLowerCase()) ?? null
+// The 8 practice accounts as they are seeded: workers of Workday (lab/brightmart-staff.js), whose job profile gives the role
+export const USERS = STAFF.map((x) => ({ user: x.user, name: x.name, role: roleOfJob(x.job), team: x.team, status: 'Active', employeeId: x.id })).map((u) => ({ ...u, portal: roleOf(u.role).portal }))
+
+// ---------- the directory: the accounts hr-identity-sync keeps from Workday ----------
+
+// The accounts of the shared practice state (state.identity.accounts), mirrored here by useEnterpriseState, so the
+// sign-in and the session follow Workday also where no state is at hand. null until the first mirror: the seeded USERS.
+let directory = null
+let directoryKey = ''
+let directoryVersion = 0
+const withPortal = (a) => ({ ...a, portal: roleOf(a.role)?.portal ?? 'ops' })
+// quiet: set without telling the readers, for the first mirror during a render (nothing read the session yet)
+export function setDirectory(list, { quiet = false } = {}) {
+  const key = JSON.stringify(list)
+  if (key === directoryKey) return
+  directoryKey = key
+  directory = list.map(withPortal)
+  directoryVersion += 1
+  if (!quiet) announce()
+}
+export const hasDirectory = () => directory !== null
+export const directoryUsers = () => directory ?? USERS
+// the account of a user name, also a disabled one (status says whether it may sign in)
+export const userOf = (name) => directoryUsers().find((u) => u.user === String(name ?? '').trim().toLowerCase()) ?? null
+const isActiveAccount = (u) => Boolean(u) && (u.status ?? 'Active') === 'Active' && Boolean(roleOf(u.role))
 
 // ---------- what a role may open ----------
 
@@ -69,6 +85,8 @@ export function checkSignIn(name, password) {
   const u = userOf(name)
   if (!u) return { ok: false, reason: 'Unknown user', message: 'We do not know that user name. Check it, or pick one of the practice accounts.' }
   if (password !== PRACTICE_PASSWORD) return { ok: false, user: u, reason: 'Wrong password', message: 'The password is not right. Practice accounts use the password shown below.' }
+  // the account follows Workday: a leaver, a mover to a job without a role, or a hire before the first day
+  if (!isActiveAccount(u)) return { ok: false, user: u, reason: u.status === 'Not started' ? 'Account not started' : 'Account disabled', message: u.reason || 'This account is disabled. Ask HR if this is wrong.' }
   return { ok: true, session: { user: u.user, name: u.name, role: u.role, portal: u.portal, at: new Date().toISOString() } }
 }
 
@@ -81,22 +99,27 @@ export function recordAudit(state, { who, role = '', result, event = 'sign-in', 
 // ---------- the session ----------
 
 let cachedRaw
+let cachedVersion = -1
 let cachedSession = null
-function readSession() {
-  let raw = null
+const rawSession = () => {
   try {
-    raw = localStorage.getItem(SESSION_KEY)
+    return localStorage.getItem(SESSION_KEY)
   } catch {
-    // storage blocked: nobody is signed in
+    return null // storage blocked: nobody is signed in
   }
-  if (raw === cachedRaw) return cachedSession
+}
+function readSession() {
+  const raw = rawSession()
+  if (raw === cachedRaw && cachedVersion === directoryVersion) return cachedSession
   cachedRaw = raw
+  cachedVersion = directoryVersion
   try {
     const s = raw ? JSON.parse(raw) : null
     const u = s && typeof s === 'object' ? userOf(s.user) : null
-    // a session of a user who no longer exists is no session. The role always comes from the directory (USERS), so a
-    // session written by another app (the handheld writes role 'warehouse') still carries the user's real role.
-    cachedSession = u ? { ...s, user: u.user, name: u.name, role: u.role, portal: s.portal ?? u.portal, at: typeof s.at === 'number' ? new Date(s.at).toISOString() : s.at } : null
+    // a session of a user who no longer exists, or whose account Workday disabled, is no session. The role always comes
+    // from the directory, so a mover gets the modules of the new role at once, and a session written by another app (the
+    // handheld writes role 'warehouse') still carries the user's real role.
+    cachedSession = isActiveAccount(u) ? { ...s, user: u.user, name: u.name, role: u.role, portal: s.portal ?? u.portal, at: typeof s.at === 'number' ? new Date(s.at).toISOString() : s.at } : null
   } catch {
     cachedSession = null
   }
@@ -105,6 +128,20 @@ function readSession() {
 // the session now, outside React (the handheld reads it under this name)
 export { readSession }
 export const getSession = readSession
+
+// A session that was kept but whose account Workday disabled since: { user, name, role, portal, message }, else null.
+// The sign-in page shows the message, records the end and clears the session.
+export function endedSession() {
+  try {
+    const s = JSON.parse(rawSession() ?? 'null')
+    if (!s || typeof s !== 'object' || !hasDirectory()) return null
+    const u = userOf(s.user)
+    if (isActiveAccount(u)) return null
+    return { user: String(s.user ?? ''), name: u?.name ?? String(s.user ?? ''), role: u?.role ?? s.role ?? '', portal: u?.portal ?? s.portal ?? '', message: `Your session has ended. ${u?.reason || 'This account no longer exists.'}` }
+  } catch {
+    return null
+  }
+}
 
 const announce = () => {
   try {

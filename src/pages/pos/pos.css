@@ -909,3 +909,39 @@
     animation: none;
   }
 }
+
+/* returns: the return lines in the basket, the line picker of the return dialog, the RETURN receipt */
+.pos-member.pos-return {
+  background: #fdf0e4;
+}
+.pos-line.is-return {
+  cursor: default;
+  color: var(--pos-warn);
+  background: #fffaf4;
+}
+.pos-ret-lines {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+.pos-ret-lines th,
+.pos-ret-lines td {
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--pos-line);
+  text-align: left;
+  vertical-align: middle;
+}
+.pos-ret-lines td small {
+  display: block;
+  color: var(--pos-muted);
+}
+.pos-ret-lines tr.is-void {
+  color: var(--pos-muted);
+}
+.pos-ret-lines input {
+  width: 64px;
+}
+.pos-receipt-kind {
+  letter-spacing: 0.3em;
+  color: var(--pos-warn);
+}

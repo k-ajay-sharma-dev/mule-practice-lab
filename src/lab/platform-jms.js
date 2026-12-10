@@ -113,6 +113,10 @@ export function classicBroker(now = 0, extra = {}) {
   }
 }
 
+// The warehouse reads its goods-in and loading tasks on its own system: a task nobody took within two days is stale,
+// so the queue has an expiry-delay (applies to a message sent without a time to live) and no expiry address (an expired
+// task is removed, not kept)
+export const WAREHOUSE_TASKS_SETTING = { match: 'WAREHOUSE.TASKS', deadLetterAddress: 'DLQ', expiryAddress: '', expiryDelay: 2 * 24 * 3600000, maxDeliveryAttempts: 10, redeliveryDelay: 0, addressFullPolicy: 'PAGE', autoCreateQueues: true, autoCreateAddresses: true }
 export function artemisBroker(now = 0, extra = {}) {
   const queues = {}
   for (const q of ['DLQ', 'ExpiryQueue', 'WAREHOUSE.TASKS']) queues[q] = queue(q, now)
@@ -128,7 +132,7 @@ export function artemisBroker(now = 0, extra = {}) {
       storeLimit: 2 * GB,
       memoryLimit: 512 * MB,
       maxDiskUsage: 90,
-      addressSettings: [{ match: '#', deadLetterAddress: 'DLQ', expiryAddress: 'ExpiryQueue', maxDeliveryAttempts: 10, redeliveryDelay: 0, addressFullPolicy: 'PAGE', autoCreateQueues: true, autoCreateAddresses: true }],
+      addressSettings: [{ match: '#', deadLetterAddress: 'DLQ', expiryAddress: 'ExpiryQueue', maxDeliveryAttempts: 10, redeliveryDelay: 0, addressFullPolicy: 'PAGE', autoCreateQueues: true, autoCreateAddresses: true }, { ...WAREHOUSE_TASKS_SETTING }],
     },
     pending: null,
     users: {
@@ -733,6 +737,9 @@ function recoverMsgs(s, b, k, ids, c) {
 function expire(s, b) {
   for (const id of boxIds(b)) {
     const box = boxOf(b, id)
+    // Artemis: the expiry-delay of the address gives a message sent without a time to live its expiration
+    const delay = b.kind === ARTEMIS && box.messages.length ? Number(policyOf(b, boxName(b, id)).expiryDelay) || 0 : 0
+    if (delay > 0) for (const m of box.messages) if (!m.exp) m.exp = (m.ts ?? s.clock) + delay
     const gone = box.messages.filter((x) => x.exp && x.exp <= s.clock && !x.delivered)
     if (!gone.length) continue
     box.expired = (box.expired ?? 0) + gone.length

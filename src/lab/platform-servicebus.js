@@ -48,6 +48,7 @@ const MULE = {
   ServiceTimeout: 'AZURE-SERVICE-BUS:TIMEOUT',
   InvalidOperation: 'AZURE-SERVICE-BUS:INVALID_OPERATION',
   InvalidConnectionString: 'AZURE-SERVICE-BUS:CONNECTIVITY',
+  ServiceCommunicationProblem: 'AZURE-SERVICE-BUS:CONNECTIVITY',
 }
 // lab: a fixed tracking ID, so the engine stays pure
 const track = () => `TrackingId:5c3a1f00-lab, SystemTracker:${NAMESPACE}, Timestamp:lab`
@@ -67,6 +68,8 @@ export const ERR = {
   needsSessionReceiver: () => fail('InvalidOperation', 'It is not possible for an entity that requires sessions to create a non-sessionful message receiver.'),
   noSessions: () => fail('InvalidOperation', 'It is not possible for an entity that does not require sessions to create a session receiver.'),
   topicReceive: (path) => fail('InvalidOperation', `Cannot receive from the topic '${path}'. Receive from one of its subscriptions: ${path}/subscriptions/<name>.`),
+  // a namespace taken down in the portal (lab outage): the AMQP link cannot be opened
+  unavailable: (ns) => fail('ServiceCommunicationProblem', `Unable to connect to ${hostOf(ns)}:5671. The namespace is unavailable. ${track()}`),
   connection: (why) => fail('InvalidConnectionString', `The connection string is not valid: ${why}. Expected Endpoint=sb://<namespace>.servicebus.windows.net/;SharedAccessKeyName=<policy>;SharedAccessKey=<key>`),
 }
 
@@ -614,6 +617,8 @@ export function serviceBusCtx(s, app) {
     if (!s.serviceBus) return ERR.noNamespace(parseConnectionString(conn).host ?? 'unknown')
     upgradeServiceBus(s)
     const a = access(s, conn, path, claim)
+    // a namespace that is down answers nothing, so it records no request either
+    if (a.ns?.up === false) return ERR.unavailable(a.ns.name)
     if (!a.ok) {
       if (a.ns) {
         const { ns, ...err } = a
@@ -686,6 +691,16 @@ const edit = (state, ns, fn) => {
   return s
 }
 const logOp = (n, now, op, text, ok = true) => keep(n.log, { t: now, op, text, ok, who: 'you@brightmart.lab' }, 80)
+
+// Lab outage: a namespace that is down refuses every send and receive with ServiceCommunicationProblem until it is
+// up again; its messages stay where they are. Azure has no such switch: it stands for a regional outage.
+export const setNamespaceUp = (state, ns, up) =>
+  edit(state, ns, (n, now) => {
+    if ((n.up !== false) === Boolean(up)) return
+    n.up = Boolean(up)
+    n.since = now
+    logOp(n, now, up ? 'Namespace available (lab)' : 'Namespace unavailable (lab)', n.name)
+  })
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,258}[A-Za-z0-9_]$|^[A-Za-z0-9]$/
 const SUB_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,48}[A-Za-z0-9_]$|^[A-Za-z0-9]$/
@@ -848,6 +863,7 @@ export function peekMessages(state, ns, path, { dead = false, fromSeq = 0, max =
 export function explorerSend(state, ns, path, msg) {
   let result = null
   const s = edit(state, ns, (n, now, draft) => {
+    if (n.up === false) return void (result = ERR.unavailable(ns))
     const r = resolve(n, path)
     if (!r) return void (result = ERR.notFound(ns, path))
     result = enqueue(draft.serviceBus, n, r.entity, msg, now, r.kind)
@@ -858,6 +874,7 @@ export function explorerSend(state, ns, path, msg) {
 export function explorerReceive(state, ns, path, { dead = false, mode = 'PeekLock', max = 1, sessionId } = {}) {
   let result = null
   const s = edit(state, ns, (n, now) => {
+    if (n.up === false) return void (result = ERR.unavailable(ns))
     const r = resolve(n, path)
     if (!r) return void (result = ERR.notFound(ns, path))
     if (r.kind === 'topic') return void (result = ERR.topicReceive(r.path))
@@ -875,6 +892,7 @@ export function explorerReceive(state, ns, path, { dead = false, mode = 'PeekLoc
 export function explorerSettle(state, ns, path, token, action, { dead = false, reason, description } = {}) {
   let result = null
   const s = edit(state, ns, (n, now) => {
+    if (n.up === false) return void (result = ERR.unavailable(ns))
     const r = resolve(n, path)
     if (!r) return void (result = ERR.notFound(ns, path))
     result = settleOn(r.entity, now, token, action, { dead, reason, description })

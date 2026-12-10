@@ -132,7 +132,7 @@ export function planOf(app, method, path, soft = false, depth = 0) {
     const hit = String(path).split('?')[0].match(patternOf(route))
     ;[...route.p.matchAll(/\{(\w+)\}/g)].forEach((m, i) => (vars[m[1]] = hit[i + 1]))
   }
-  const children = (route?.calls ?? []).map(([to, m, p, mode]) => planOf(to, m, fill(p, vars), mode === 'fallback', depth + 1))
+  const children = (route?.calls ?? []).map(([to, m, p, mode]) => planOf(to, m, fill(p, vars), mode === 'fallback' || mode === 'pending', depth + 1))
   return { app, m: method, p: path, layer: layerOf(app), systems: systemsOfApp(app), children, soft }
 }
 export const planApps = (plan) => [plan.app, ...plan.children.flatMap(planApps)]

@@ -25,7 +25,7 @@
 // state.monitoring.replays = [{ by, role, at, sub, name, replayed, delivered, failed, waiting }] (newest last), written by
 // replayDeadLetter(), the audit of who replayed which dead letters.
 import { HOUR, MINUTE } from '../../lab/platform.js'
-import { backlog, CLUSTER, LAG_ALERT_MS, MAX_ATTEMPTS, productOfSystem, replayDeadLetters, SB_TOPIC, SUBSCRIBERS, systemName } from '../../lab/brightmart-events.js'
+import { backlog, CLUSTER, infraStatus, LAG_ALERT_MS, MAX_ATTEMPTS, productOfSystem, replayDeadLetters, SB_TOPIC, SUBSCRIBERS, systemName } from '../../lab/brightmart-events.js'
 import { lagOf, topicCount } from '../../lab/platform-kafka.js'
 import { countsOf, DLQ } from '../../lab/platform-servicebus.js'
 import { CHOICES, displayOf, rowsOf } from '../../lab/platform-servicenow.js'
@@ -42,6 +42,7 @@ export const RULES = [
   { id: 'consumer-lag', name: 'Consumer lag for 30 minutes', text: 'A consumer has had messages waiting for 30 minutes or more.', severity: 'High' },
   { id: 'dead-letters', name: 'Dead letters', text: 'A dead-letter queue or topic holds messages: someone has to fix the cause and replay them.', severity: 'Medium' },
   { id: 'system-down', name: 'System of record down', text: 'A system of record does not answer, or answers very slowly.', severity: 'Critical' },
+  { id: 'infra-down', name: 'Infrastructure down', text: 'A platform the apps stand on (Kafka, a database server, the mail server, Service Bus, ServiceNow) does not answer. It gets an incident for the team that owns it.', severity: 'Critical' },
 ]
 export const SEVERITY_ORDER = { Critical: 0, High: 1, Medium: 2, Low: 3 }
 const OPEN_INCIDENT = ['1', '2', '3'] // New, In Progress, On Hold
@@ -237,16 +238,19 @@ export function messaging(state) {
 
 // ---------- systems of record ----------
 
-// { id, name, status: 'Up'|'Slow'|'Down', ms, normalMs, app, appStatus, place }
+// { id, name, status: 'Up'|'Slow'|'Down', ms, normalMs, app, appStatus, place, link }, then the infrastructure under the
+// apps (brightmart-events.js infraStatus) with infra: true, reason, group, incident and queued
 export function systems(state) {
-  return Object.entries(ENTERPRISE_BACKENDS).map(([id, def]) => {
+  const backends = Object.entries(ENTERPRISE_BACKENDS).map(([id, def]) => {
     const b = state?.backends?.[id] ?? {}
     const ms = Number(b.ms ?? def.ms)
     const status = b.up === false ? 'Down' : ms >= Math.max(2000, def.ms * 10) ? 'Slow' : 'Up'
     const sor = SOR.find((x) => x.backend === id)
     const app = sor ? appOf(state, sor.app) : null
-    return { id, name: def.name, status, ms, normalMs: def.ms, since: b.t ?? null, app: sor?.app ?? null, appStatus: sor ? (app?.status ?? 'Not deployed') : null, place: places.backends() }
+    return { id, name: def.name, status, ms, normalMs: def.ms, since: b.t ?? null, app: sor?.app ?? null, appStatus: sor ? (app?.status ?? 'Not deployed') : null, place: places.backends(), link: 'Backends' }
   })
+  const infra = infraStatus(state).map((x) => ({ ...x, id: `infra:${x.id}`, infra: true, ms: null, normalMs: null, app: null, appStatus: null, place: { product: x.product }, link: `Open ${x.product}` }))
+  return [...backends, ...infra]
 }
 
 // ---------- ServiceNow ----------
@@ -306,7 +310,9 @@ export function alerts(state, parts = {}) {
   }
   for (const x of msg.serviceBus) if (x.deadLetter > 0 && !msg.consumers.some((c) => c.via === 'Service Bus' && c.dead > 0 && x.path.endsWith(`/${c.group}`))) list.push(alert('dead-letters', `sb:${x.path}`, { title: `Service Bus ${x.path}: ${x.deadLetter} dead letter(s)`, text: `The ${DLQ} of ${x.path} in ${x.namespace} holds messages.`, since: null, place: x.place, link: 'Open Service Bus' }))
   for (const q of msg.mq) if (q.isDlq && q.depth > 0) list.push(alert('dead-letters', `mq:${q.name}`, { title: `Anypoint MQ ${q.name}: ${q.depth} message(s)`, text: 'The dead letter queue holds messages a consumer gave up on.', since: null, place: q.place, link: 'Open MQ' }))
-  for (const s of sys)
+  for (const s of sys.filter((x) => x.infra && x.status === 'Down'))
+    list.push(alert('infra-down', s.id.slice(6), { incident: s.incident ?? (s.queued ? 'Queued' : null), title: `${s.name} is down`, text: `${s.reason[0].toUpperCase()}${s.reason.slice(1)}. ${s.incident ? `Incident ${s.incident} is with ${s.group}.` : s.queued ? `The incident for ${s.group} waits until ServiceNow answers.` : ''}`.trim(), since: s.since, place: s.place, link: s.link }))
+  for (const s of sys.filter((x) => !x.infra))
     if (s.status !== 'Up') list.push({ ...alert('system-down', s.id, { title: `${s.name} is ${s.status === 'Down' ? 'down' : 'slow'}`, text: s.status === 'Down' ? 'The system does not answer: the APIs that call it fail.' : `It answers in ${s.ms} ms instead of about ${s.normalMs} ms.`, since: s.since, place: s.place, link: 'Open Backends' }), severity: s.status === 'Down' ? 'Critical' : 'Medium' })
   const acks = state?.monitoring?.acks ?? {}
   return list

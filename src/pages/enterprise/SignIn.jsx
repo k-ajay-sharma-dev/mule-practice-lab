@@ -2,7 +2,8 @@
 // the sign-in audit of the shared practice state, keeps the session for every tab and returns to where the user was going.
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { checkSignIn, clearSession, PORTALS, PRACTICE_PASSWORD, recordAudit, roleOf, saveSession, USERS, useSession } from './auth.js'
+import { checkSignIn, clearSession, endedSession, PORTALS, PRACTICE_PASSWORD, recordAudit, roleOf, saveSession, useSession } from './auth.js'
+import { staffAccounts, SYNC_APP } from '../../lab/brightmart-staff.js'
 import { useEnterpriseState } from './useEnterprise.js'
 import { Button, FormField, Icon, TextInput } from './ui.jsx'
 import './enterprise.css'
@@ -19,8 +20,20 @@ const destination = (next) => {
 export default function SignIn() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
+  // the state first: it mirrors the accounts of Workday into auth.js before the session is read
+  const [state, update] = useEnterpriseState()
   const session = useSession()
-  const [, update] = useEnterpriseState()
+  const accounts = staffAccounts(state).map((a) => ({ ...a, portal: roleOf(a.role)?.portal ?? 'ops' }))
+  // a session whose account Workday disabled meanwhile: say so once, record it and clear it
+  const [ended, setEnded] = useState('')
+  useEffect(() => {
+    if (session) return
+    const e = endedSession()
+    if (!e) return
+    setEnded(e.message)
+    update((s) => recordAudit(s, { who: e.user, role: e.role, portal: e.portal, event: 'session-ended', result: 'Session ended: account disabled' }))
+    clearSession()
+  }, [session, update])
   const next = safeNext(params.get('next') ?? '')
   const [user, setUser] = useState('')
   const [password, setPassword] = useState('')
@@ -90,6 +103,12 @@ export default function SignIn() {
           ) : (
             <form className="ent-signin-form" onSubmit={submit} noValidate>
               <p className="ent-muted">to continue to {destination(next)}</p>
+              {ended && !error && (
+                <div className="ent-alert ent-alert-error" role="alert">
+                  <Icon name="warning" />
+                  <span>{ended}</span>
+                </div>
+              )}
               {error && (
                 <div className="ent-alert ent-alert-error" role="alert">
                   <Icon name="warning" />
@@ -115,6 +134,9 @@ export default function SignIn() {
           <p className="ent-muted">
             This is a local practice environment. Every account uses the password <code className="ent-mono">{PRACTICE_PASSWORD}</code>. Pick an account to fill in the form.
           </p>
+          <p className="ent-muted">
+            The accounts come from Workday: {SYNC_APP} creates one for a hire, changes the role for a new job and disables it for a leaver.
+          </p>
           <table className="ent-table ent-table-compact">
             <thead>
               <tr>
@@ -133,13 +155,16 @@ export default function SignIn() {
                     {PORTALS[portal].product}
                   </th>
                 </tr>,
-                ...USERS.filter((u) => u.portal === portal).map((u) => (
-                  <tr key={u.user}>
+                ...accounts.filter((u) => u.portal === portal).map((u) => (
+                  <tr key={u.user} className={u.status === 'Active' ? undefined : 'ent-muted'}>
                     <td className="ent-mono">{u.user}</td>
                     <td>{u.name}</td>
-                    <td>{u.role}</td>
                     <td>
-                      <Button size="sm" variant="ghost" disabled={Boolean(session)} onClick={() => pick(u)} aria-label={`Use ${u.user}`}>
+                      {u.role ?? 'No role'}
+                      {u.status !== 'Active' && <span className="ent-muted"> ({u.status})</span>}
+                    </td>
+                    <td>
+                      <Button size="sm" variant="ghost" disabled={Boolean(session) || u.status !== 'Active'} onClick={() => pick(u)} aria-label={`Use ${u.user}`}>
                         Use
                       </Button>
                     </td>

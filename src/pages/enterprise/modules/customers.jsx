@@ -518,7 +518,7 @@ function CustomerPage({ state, update, user, navigate, customerId, openPlatform 
                 columns={[
                   { key: 'orderId', label: 'Order', mono: true, sortValue: (o) => o.placedAt },
                   { key: 'placedAt', label: 'Placed', nowrap: true, render: (o) => when(o.placedAt) },
-                  { key: 'status', label: 'Status', render: (o) => <StatusBadge tone={o.hold ? 'warning' : statusTone(o.status)}>{o.hold ? `${statusLabel(o)}, on hold` : statusLabel(o)}</StatusBadge> },
+                  { key: 'status', label: 'Status', render: (o) => <StatusBadge tone={o.hold || o.refundPending ? 'warning' : statusTone(o.status)}>{o.hold ? `${statusLabel(o)}, on hold` : statusLabel(o)}</StatusBadge> },
                   { key: 'total', label: 'Total', align: 'end', render: (o) => money(o.total) },
                 ]}
               />

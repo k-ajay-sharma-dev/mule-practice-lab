@@ -1857,10 +1857,19 @@ export const splitScript = (text) =>
     .filter(Boolean)
 
 // The query window: runs each statement of the script on the console session. Returns grids, messages and plans.
-export function runSql(state, name, text, { actualPlan = false } = {}) {
-  const s = upgradeDatabases(deepClone(state))
+export function runSql(state, name, text, opts) {
+  const r = runSqlIn(deepClone(state), name, text, opts)
+  return r.connected ? { state: r.state, out: r.out } : { state, out: r.out }
+}
+// The part of a state the query window changes: the database servers, state.seen (replaced, never changed) and the log
+// lines of the apps (a killed session, a deadlock victim). A caller with its own copy of the state runs a script with
+// runSqlIn on dbDraft(s) and takes databases, apps and seen over only when it worked: a failure leaves s as it was.
+export const dbDraft = (s) => ({ ...s, databases: deepClone(s.databases), ...(s.apps && { apps: s.apps.map((a) => ({ ...a, logs: a.logs && [...a.logs] })) }) })
+// runSql on a state the caller owns (a draft), changed in place: { state, out, connected }
+export function runSqlIn(s, name, text, { actualPlan = false } = {}) {
+  upgradeDatabases(s)
   const srv = ensureSeed(serverOf(s, name))
-  if (!srv) return { state, out: { grids: [], messages: [`Cannot connect to ${name}.`], error: true } }
+  if (!srv) return { state: s, connected: false, out: { grids: [], messages: [`Cannot connect to ${name}.`], error: true } }
   const out = { grids: [], messages: [], plans: [], error: false, ms: 0 }
   const sess = consoleOf(srv, s.clock)
   for (const part of splitScript(text)) {
@@ -1899,7 +1908,7 @@ export function runSql(state, name, text, { actualPlan = false } = {}) {
     }
   }
   if (isSql(srv)) out.messages.push('', `Completion time: ${iso(s.clock).replace('Z', '+00:00')}`)
-  return { state: s, out }
+  return { state: s, out, connected: true }
 }
 
 // Display Estimated Execution Plan (SSMS) or Explain Plan (SQL Developer) for the first statement of the script

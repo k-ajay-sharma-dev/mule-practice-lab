@@ -3,15 +3,20 @@
 // customer signed in to the shop ('bm.customer', customer.js), Mara Quinn when nobody is, and lets the learner open the
 // mailbox of any other customer as a practice convenience. New mail appears as it is sent, from this tab or another.
 // The mail is the mail server's (state.mailServer); what the reader does to it is kept in state.webmail (mailbox.js).
+// The customer writes too: Reply, Reply all, Forward and New message send through the provider (customerSend of the
+// mail server, a copy in Sent); mail to service@brightmart.example reaches the cases of customer service through
+// Email-to-Case (customerMail of brightmart-cases.js).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { saveConsoleNow, useOpenConsole, useSaveConsole } from '../anypoint/OpenConsole.jsx'
 import { useCustomer } from '../brightmart/customer.js'
 import { stampOf } from '../../lab/brightmart-events.js'
+import { customerMail, emailToCase, SERVICE_MAILBOX } from '../../lab/brightmart-cases.js'
 import LiveTrace from '../brightmart/LiveTrace.jsx'
 import { useTraffic } from '../brightmart/useTraffic.js'
 import useDrawerFocus from '../brightmart/useDrawerFocus.js'
 import BrandedMail from './BrandedMail.jsx'
 import { DEFAULT_MAILBOX, FOLDERS, inFolder, mailboxesOf, messagesOf, moveTo, normal, purge, restore, search, setRead, unreadIn, usedBytes } from './mailbox.js'
+import { sender } from './transactional.js'
 import './webmail.css'
 
 const PRODUCT = 'Inkwell Mail' // the customers' mail provider of the practice, at mail.example
@@ -27,6 +32,22 @@ const readPick = () => {
     return session()?.getItem(PICK_KEY) || null
   } catch {
     return null
+  }
+}
+// the single-key shortcuts are on unless the reader turned them off (kept in this browser)
+const KEYS_KEY = 'bm.webmail.shortcuts'
+const readKeys = () => {
+  try {
+    return typeof window === 'undefined' || window.localStorage.getItem(KEYS_KEY) !== 'off'
+  } catch {
+    return true
+  }
+}
+const writeKeys = (on) => {
+  try {
+    window.localStorage.setItem(KEYS_KEY, on ? 'on' : 'off')
+  } catch {
+    // storage blocked: the choice lasts for this page
   }
 }
 const writePick = (v) => {
@@ -113,6 +134,12 @@ const PATHS = {
   clip: <path d="M20 11.5 12 19.5a5 5 0 0 1-7-7l8-8a3.5 3.5 0 0 1 5 5l-8 8a2 2 0 0 1-3-3l7.5-7.5" />,
   up: <path d="M6 15l6-6 6 6" />,
   down: <path d="M6 9l6 6 6-6" />,
+  sent: <path d="M4 12 20 4l-4 16-4-7zM12 13l8-9" />,
+  compose: <path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" />,
+  reply: <path d="M10 8 4 13l6 5M4 13h10a6 6 0 0 1 6 6" />,
+  replyAll: <path d="M11 8l-5 5 5 5M7 8l-5 5 5 5M6 13h8a6 6 0 0 1 6 6" />,
+  forward: <path d="M14 8l6 5-6 5M20 13H10a6 6 0 0 0-6 6" />,
+  close: <path d="M6 6l12 12M18 6 6 18" />,
 }
 const Icon = ({ name, label }) => (
   <svg className="wm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden={label ? undefined : 'true'} role={label ? 'img' : undefined} aria-label={label} focusable="false">
@@ -129,9 +156,158 @@ function ToolButton({ icon, label, onClick, disabled, danger }) {
   )
 }
 
+// ---------- writing: reply, reply all, forward, new message ----------
+
+// "Ann <ann@x.example>, bob@y.example" -> [{ raw, address }]
+const addressesIn = (text) =>
+  String(text ?? '')
+    .split(/[,;]/)
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .map((raw) => ({ raw, address: normal(raw.match(/<([^>]*)>/)?.[1] ?? raw) }))
+const VALID = /^[^\s@<>(),;:"]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/i
+const prefixed = (prefix, subject) => (new RegExp(`^${prefix}`, 'i').test(subject) ? subject : `${prefix} ${subject}`)
+const EMPTY_DRAFT = { mode: 'new', to: '', cc: '', showCc: false, subject: '', text: '', errors: {} }
+const MODE_TITLE = { new: 'New message', reply: 'Reply', replyAll: 'Reply all', forward: 'Forward' }
+
+// the people a reply all goes to besides the sender: the other recipients, without me
+function othersOf(m, box) {
+  const notMe = (list) => list.filter((a) => normal(sender(a).address) !== box && normal(sender(a).address) !== normal(m.from.address))
+  return { to: notMe(m.to), cc: notMe(m.cc) }
+}
+// the draft of a reply or a forward of message m, as mail programs write it: the subject with Re: or Fwd:, the text
+// quoted under a line that says who wrote it when. A reply to a mail I sent goes to its recipients again.
+function draftFor(m, mode, box) {
+  const text = String(m.message.text ?? '')
+  if (mode === 'forward')
+    return { ...EMPTY_DRAFT, mode, subject: prefixed('Fwd:', m.subject), text: `\n\n---------- Forwarded message ----------\nFrom: ${m.message.from}\nDate: ${fullTime(m.when)}\nSubject: ${m.subject}\nTo: ${m.to.join(', ')}\n\n${text}` }
+  const mine = normal(m.from.address) === box
+  const others = othersOf(m, box)
+  const to = mine ? m.to : [m.message.from, ...(mode === 'replyAll' ? others.to : [])]
+  const cc = mode === 'replyAll' ? others.cc : []
+  const quoted = text.split('\n').map((l) => `> ${l}`.trimEnd()).join('\n')
+  return { ...EMPTY_DRAFT, mode, to: to.join(', '), cc: cc.join(', '), showCc: cc.length > 0, subject: prefixed('Re:', m.subject), text: `\n\nOn ${fullTime(m.when)}, ${m.message.from} wrote:\n${quoted}` }
+}
+// what stops a send: { to?, cc?, text? }, each a sentence to show under its field
+function problemsOf(d) {
+  const errors = {}
+  const to = addressesIn(d.to)
+  const badTo = to.find((a) => !VALID.test(a.address))
+  if (!to.length) errors.to = 'Add at least one recipient.'
+  else if (badTo) errors.to = `“${badTo.raw}” is not a valid e-mail address.`
+  const badCc = addressesIn(d.cc).find((a) => !VALID.test(a.address))
+  if (badCc) errors.cc = `“${badCc.raw}” is not a valid e-mail address.`
+  if (!d.subject.trim() && !d.text.trim()) errors.text = 'Write a subject or a message.'
+  return errors
+}
+
+// The compose window: at the bottom right of a wide window, the whole screen on a phone. Esc or Close keeps the
+// draft (New message opens it again); Discard drops it. Ctrl+Enter sends.
+function Compose({ draft, box, name, onChange, onSend, onClose, onDiscard }) {
+  const ref = useRef(null)
+  const body = useRef(null)
+  useDrawerFocus(true, ref, { onClose })
+  // a reply starts in the text, above the quote; a new message or a forward in To (not on Close, the first control)
+  useEffect(() => {
+    if (draft.mode === 'reply' || draft.mode === 'replyAll') {
+      body.current?.focus({ preventScroll: true })
+      body.current?.setSelectionRange(0, 0)
+      if (body.current) body.current.scrollTop = 0
+    } else ref.current?.querySelector('#wm-c-to')?.focus({ preventScroll: true })
+  }, [draft.mode])
+  const set = (key) => (e) => onChange({ [key]: e.target.value, dirty: true, errors: { ...draft.errors, [key === 'subject' ? 'text' : key]: undefined } })
+  const field = (key, label, extra = {}) => {
+    const error = draft.errors[key]
+    return (
+      <div className={`wm-field${error ? ' is-bad' : ''}`}>
+        <label htmlFor={`wm-c-${key}`}>{label}</label>
+        <input
+          id={`wm-c-${key}`}
+          type="text"
+          inputMode="email"
+          autoComplete="email"
+          spellCheck={false}
+          value={draft[key]}
+          onChange={set(key)}
+          aria-invalid={error ? 'true' : undefined}
+          aria-describedby={error ? `wm-c-${key}-error` : undefined}
+          {...extra}
+        />
+        {key === 'to' && !draft.showCc && (
+          <button type="button" className="wm-link" onClick={() => onChange({ showCc: true })} aria-label="Add Cc recipients">
+            Cc
+          </button>
+        )}
+        {error && (
+          <p className="wm-field-error" id={`wm-c-${key}-error`}>
+            {error}
+          </p>
+        )}
+      </div>
+    )
+  }
+  return (
+    <section ref={ref} className="wm-compose" role="dialog" aria-modal="true" aria-labelledby="wm-c-title" tabIndex={-1}>
+      <header className="wm-compose-head">
+        <h2 id="wm-c-title">{MODE_TITLE[draft.mode]}</h2>
+        <button type="button" className="wm-tool" onClick={onClose} aria-label="Close (the draft is kept)" title="Close (Esc). The draft is kept.">
+          <Icon name="close" />
+        </button>
+      </header>
+      <form
+        className="wm-compose-form"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault()
+          onSend()
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault()
+            onSend()
+          }
+        }}
+      >
+        <p className="wm-compose-from">
+          <span className="wm-muted">From</span> {name} &lt;{box}&gt;
+        </p>
+        {field('to', 'To', { placeholder: 'name@example.com' })}
+        {draft.showCc && field('cc', 'Cc')}
+        <div className="wm-field">
+          <label htmlFor="wm-c-subject">Subject</label>
+          <input id="wm-c-subject" type="text" value={draft.subject} onChange={set('subject')} maxLength={200} aria-describedby={draft.errors.text ? 'wm-c-text-error' : undefined} />
+        </div>
+        <textarea
+          ref={body}
+          id="wm-c-text"
+          className="wm-compose-text"
+          value={draft.text}
+          onChange={set('text')}
+          aria-label="Message"
+          aria-invalid={draft.errors.text ? 'true' : undefined}
+          aria-describedby={draft.errors.text ? 'wm-c-text-error' : undefined}
+        />
+        {draft.errors.text && (
+          <p className="wm-field-error wm-compose-text-error" id="wm-c-text-error">
+            {draft.errors.text}
+          </p>
+        )}
+        <div className="wm-compose-foot">
+          <button type="submit" className="wm-send" title="Send (Ctrl+Enter)" aria-keyshortcuts="Control+Enter">
+            <Icon name="sent" />
+            Send
+          </button>
+          <span className="wm-grow" />
+          <ToolButton icon="trash" label="Discard draft" danger onClick={onDiscard} />
+        </div>
+      </form>
+    </section>
+  )
+}
+
 // ---------- the mailbox switcher ----------
 
-function AccountMenu({ boxes, box, signedIn, onPick, counts }) {
+function AccountMenu({ boxes, box, signedIn, onPick, counts, shortcuts, onShortcuts }) {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   const btn = useRef(null)
@@ -199,6 +375,14 @@ function AccountMenu({ boxes, box, signedIn, onPick, counts }) {
             ))}
           </ul>
           <p className="wm-menu-note">The mailboxes of the customer mail provider mail.example. Mail that Brightmart sends to these addresses arrives here.</p>
+          {/* single-key shortcuts can be turned off (WCAG 2.1.4), for speech input and for those who type by accident */}
+          <label className="wm-menu-switch">
+            <input type="checkbox" checked={shortcuts} onChange={(e) => onShortcuts(e.target.checked)} />
+            <span>
+              Keyboard shortcuts
+              <small>c new, r reply, a reply all, f forward, j and k next and previous, u unread, # delete, / search</small>
+            </span>
+          </label>
         </div>
       )}
     </div>
@@ -207,17 +391,20 @@ function AccountMenu({ boxes, box, signedIn, onPick, counts }) {
 
 // ---------- the list ----------
 
-function MessageRow({ m, nowStamp, open, checked, onOpen, onCheck }) {
+function MessageRow({ m, nowStamp, open, checked, onOpen, onCheck, sentList }) {
+  // in Sent a row names the recipients, as mail programs do
+  const first = sentList ? sender(m.to[0] ?? '') : m.from
+  const who = sentList ? `To: ${m.to.map((a) => sender(a).name).join(', ')}` : m.from.name
   return (
     <li className={`wm-row${m.unread ? ' is-unread' : ''}${open ? ' is-open' : ''}${checked ? ' is-checked' : ''}`}>
       <label className="wm-check" onClick={(e) => e.stopPropagation()}>
         <input type="checkbox" checked={checked} onChange={(e) => onCheck(m.key, e.target.checked)} aria-label={`Select: ${m.subject}`} />
       </label>
       <button type="button" className="wm-row-main" data-key={m.key} onClick={() => onOpen(m.key)} aria-current={open ? 'true' : undefined}>
-        <Avatar name={m.from.name} address={m.from.address} brand={m.mail.brand} />
+        <Avatar name={first.name} address={first.address} brand={!sentList && m.mail.brand} />
         <span className="wm-row-text">
           <span className="wm-row-top">
-            <span className="wm-row-from">{m.from.name}</span>
+            <span className="wm-row-from">{who}</span>
             <time className="wm-row-time" dateTime={m.when.replace(' ', 'T')}>
               {listTime(m.when, nowStamp)}
             </time>
@@ -241,7 +428,7 @@ function MessageRow({ m, nowStamp, open, checked, onOpen, onCheck }) {
 
 // ---------- the reading pane ----------
 
-function Reader({ m, folder, box, clock, onBack, onAct, onPrev, onNext }) {
+function Reader({ m, folder, box, clock, onBack, onAct, onPrev, onNext, onWrite }) {
   const [original, setOriginal] = useState(false)
   const subject = useRef(null)
   useEffect(() => setOriginal(false), [m?.key])
@@ -267,6 +454,9 @@ function Reader({ m, folder, box, clock, onBack, onAct, onPrev, onNext }) {
     ['Message-ID', m.message.messageId ?? ''],
     ['Content-Type', m.message.html ? 'multipart/alternative' : 'text/plain; charset=UTF-8'],
   ]
+  // Reply all only where it reaches more than Reply does
+  const others = othersOf(m, box)
+  const canReplyAll = normal(m.from.address) === box ? m.to.length + m.cc.length > 1 : others.to.length + others.cc.length > 0
   return (
     <section className="wm-reader" aria-label="Reading pane">
       <div className="wm-reader-bar">
@@ -286,10 +476,17 @@ function Reader({ m, folder, box, clock, onBack, onAct, onPrev, onNext }) {
         ) : (
           <>
             <ToolButton icon="trash" label="Delete" onClick={() => onAct('trash', [m.key])} />
-            <ToolButton icon="spam" label="Report spam" onClick={() => onAct('spam', [m.key])} />
+            {folder !== 'sent' && <ToolButton icon="spam" label="Report spam" onClick={() => onAct('spam', [m.key])} />}
           </>
         )}
         <ToolButton icon="unread" label="Mark as unread" onClick={() => onAct('unread', [m.key])} />
+        {folder !== 'spam' && (
+          <span className="wm-write-tools">
+            <ToolButton icon="reply" label="Reply" onClick={() => onWrite('reply', m)} />
+            {canReplyAll && <ToolButton icon="replyAll" label="Reply all" onClick={() => onWrite('replyAll', m)} />}
+            <ToolButton icon="forward" label="Forward" onClick={() => onWrite('forward', m)} />
+          </span>
+        )}
         <span className="wm-grow" />
         <ToolButton icon="code" label={original ? 'Show message' : 'Show original'} onClick={() => setOriginal((o) => !o)} />
         <span className="wm-nav">
@@ -301,7 +498,7 @@ function Reader({ m, folder, box, clock, onBack, onAct, onPrev, onNext }) {
           </button>
         </span>
       </div>
-      <div className="wm-reader-scroll" tabIndex={0} aria-label="Message">
+      <div className="wm-reader-scroll" tabIndex={0} role="region" aria-label="Message">
         <h2 className="wm-subject" ref={subject} tabIndex={-1}>
           {m.subject}
           <span className="wm-folder-tag">{FOLDERS.find((f) => f.id === folder)?.name}</span>
@@ -349,6 +546,24 @@ function Reader({ m, folder, box, clock, onBack, onAct, onPrev, onNext }) {
             ))}
           </ul>
         )}
+        {folder !== 'spam' && (
+          <div className="wm-reply-row">
+            <button type="button" className="wm-pill" onClick={() => onWrite('reply', m)} title="Reply (r)">
+              <Icon name="reply" />
+              Reply
+            </button>
+            {canReplyAll && (
+              <button type="button" className="wm-pill" onClick={() => onWrite('replyAll', m)} title="Reply all (a)">
+                <Icon name="replyAll" />
+                Reply all
+              </button>
+            )}
+            <button type="button" className="wm-pill" onClick={() => onWrite('forward', m)} title="Forward (f)">
+              <Icon name="forward" />
+              Forward
+            </button>
+          </div>
+        )}
       </div>
     </section>
   )
@@ -369,6 +584,11 @@ export default function Webmail() {
   const [checked, setChecked] = useState(() => new Set())
   const [navOpen, setNavOpen] = useState(false)
   const [toast, setToast] = useState(null)
+  const toastRef = useRef(null)
+  const [shortcuts, setShortcuts] = useState(readKeys)
+  // the message being written: { ...EMPTY_DRAFT, open }; closed with content it is kept until sent or discarded
+  const [draft, setDraft] = useState(null)
+  const composing = Boolean(draft?.open)
   const searchRef = useRef(null)
   const burgerRef = useRef(null)
   const navRef = useRef(null)
@@ -418,6 +638,59 @@ export default function Webmail() {
     [all, box, setState],
   )
 
+  // ---------- writing ----------
+  const me = boxes.find((b) => b.email === box) ?? { email: box, name: box }
+  // a draft is worth keeping once the customer typed in it (a reply opened and closed again is not)
+  const hasText = (d) => Boolean(d?.dirty)
+  // mode: 'new' | 'reply' | 'replyAll' | 'forward'; a draft being written is not thrown away for another
+  const write = (mode, m = null) => {
+    if (hasText(draft)) {
+      if (!draft.open) setDraft({ ...draft, open: true })
+      else document.getElementById('wm-c-text')?.focus()
+      if (mode !== 'new' || draft.open) setToast({ text: 'Finish or discard the message you are writing first.', at: Date.now() })
+      return
+    }
+    setDraft({ ...(m ? draftFor(m, mode, box) : EMPTY_DRAFT), open: true })
+  }
+  const closeDraft = () => {
+    if (hasText(draft)) {
+      setDraft((d) => ({ ...d, open: false }))
+      setToast({ text: 'Draft kept. New message opens it again.', at: Date.now() })
+    } else setDraft(null)
+  }
+  const discardDraft = () => {
+    setDraft(null)
+    setToast({ text: 'Draft discarded.', at: Date.now() })
+  }
+  const sendDraft = () => {
+    const errors = problemsOf(draft)
+    if (Object.keys(errors).length) {
+      setDraft((d) => ({ ...d, errors }))
+      // the focus goes to the first field to correct, whose message the screen reader then reads
+      // (Ctrl+Enter in that very field: it leaves and comes back, so the reader announces the field and its error)
+      setTimeout(() => {
+        const el = document.getElementById(errors.to ? 'wm-c-to' : errors.cc ? 'wm-c-cc' : 'wm-c-text')
+        if (el && el === document.activeElement) document.getElementById('wm-c-title')?.closest('[role="dialog"]')?.focus?.()
+        el?.focus()
+      }, 0)
+      return
+    }
+    // sent on the newest console (what another tab saved meanwhile included), so nothing of it is written over
+    let r = null
+    const mail = { from: `${me.name} <${box}>`, to: addressesIn(draft.to).map((a) => a.raw), cc: addressesIn(draft.cc).map((a) => a.raw), subject: draft.subject.trim(), text: draft.text }
+    setState((s) => {
+      r = customerMail(s, box, mail)
+      return r.result?.ok ? r.state : s
+    })
+    if (!r?.result?.ok) {
+      setToast({ text: `Not sent: ${r?.result?.error ?? 'the mail provider did not take the message'}.`, at: Date.now() })
+      return
+    }
+    saveConsoleNow()
+    setDraft(null)
+    setToast({ text: 'Message sent.', open: r.result.messageId, folder: 'sent', at: Date.now(), sent: true })
+  }
+
   const pickBox = (email) => {
     const mine = normal(customer?.email ?? DEFAULT_MAILBOX)
     const next = email === mine ? null : email
@@ -427,6 +700,7 @@ export default function Webmail() {
     setChecked(new Set())
     setQuery('')
     setFolder('inbox')
+    setDraft(null)
   }
   const backToList = () => {
     const key = openKey
@@ -449,13 +723,51 @@ export default function Webmail() {
     const keys = new Set(inbox.map((m) => m.key))
     if (known.current.box === box) {
       const fresh = inbox.filter((m) => !known.current.keys.has(m.key) && m.unread)
-      if (fresh.length) setToast({ text: fresh.length === 1 ? `New message from ${fresh[0].from.name}: ${fresh[0].subject}` : `${fresh.length} new messages`, open: fresh.length === 1 ? fresh[0].key : null, at: Date.now(), fresh: true })
+      // right after a send (the auto-response of customer service, a bounce) the notice says both
+      const text = fresh.length === 1 ? `New message from ${fresh[0].from.name}: ${fresh[0].subject}` : `${fresh.length} new messages`
+      if (fresh.length) setToast((t) => ({ text: t?.sent && Date.now() - t.at < 2000 ? `Message sent. ${text}` : text, open: fresh.length === 1 ? fresh[0].key : null, folder: 'inbox', at: Date.now(), fresh: true }))
     }
     known.current = { box, keys }
   }, [all, box])
+  // checking for new mail, as a mail program does over IMAP IDLE: every few seconds and when the tab is shown again or
+  // gets the focus. It takes over what another tab delivered meanwhile (a reply from the service console, the work of
+  // a tab that was hidden), and Email-to-Case takes a customer mail it could not take when it was sent.
+  const failed = useRef(null)
+  useEffect(() => {
+    const check = () => {
+      let changed = false
+      setState((s) => {
+        const pending = s?.mailServer?.accounts?.[SERVICE_MAILBOX]?.folders?.INBOX
+        const mark = `${pending?.length ?? 0}:${pending?.at(-1)?.uid ?? 0}`
+        // a run Email-to-Case could not do (IMAP refused) is not tried again until new mail comes
+        if (failed.current === mark) return s
+        const r = emailToCase(s)
+        failed.current = r.ok ? null : mark
+        changed = r.state !== s
+        return r.state
+      })
+      if (changed) saveConsoleNow()
+    }
+    const onShow = () => document.visibilityState === 'visible' && check()
+    const timer = setInterval(check, 5000)
+    window.addEventListener('focus', check)
+    document.addEventListener('visibilitychange', onShow)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focus', check)
+      document.removeEventListener('visibilitychange', onShow)
+    }
+  }, [setState])
+  // the notice goes after a few seconds, but not while the pointer is on it or the focus in it (its Undo or Open)
   useEffect(() => {
     if (!toast) return undefined
-    const t = setTimeout(() => setToast(null), toast.fresh ? 8000 : 6000)
+    let t
+    const tick = () => {
+      const el = toastRef.current
+      if (el && (el.matches(':hover') || el.contains(document.activeElement))) t = setTimeout(tick, 1000)
+      else setToast(null)
+    }
+    t = setTimeout(tick, toast.fresh ? 8000 : 6000)
     return () => clearTimeout(t)
   }, [toast])
 
@@ -468,7 +780,8 @@ export default function Webmail() {
     }
   }, [folder, inboxUnread, box])
 
-  // keyboard: j and k move, Delete or # deletes, u marks unread, / searches, Escape closes
+  // keyboard: j and k move, Delete or # deletes, u marks unread, / searches, Escape closes, c writes a new message,
+  // r replies, a replies to all, f forwards (none while the compose window is open)
   const index = open ? list.findIndex((m) => m.key === open.key) : -1
   const prev = index > 0 ? () => openMessage(list[index - 1].key) : null
   const next = index >= 0 && index < list.length - 1 ? () => openMessage(list[index + 1].key) : null
@@ -477,7 +790,9 @@ export default function Webmail() {
     const prev = at > 0 ? () => openMessage(list[at - 1].key) : null
     const next = at >= 0 && at < list.length - 1 ? () => openMessage(list[at + 1].key) : null
     const onKey = (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable) return
+      if (composing || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable) return
+      // with the shortcuts off, only Escape and the arrows (not character keys) still work
+      if (!shortcuts && !/^(Escape|Arrow)/.test(e.key)) return
       // the arrows scroll the message, the menu and the folders as usual; j and k work everywhere
       if (/^Arrow/.test(e.key) && e.target?.closest?.('.wm-reader-scroll, .wm-menu, .wm-nav-pane')) return
       if (e.key === 'Escape' && navOpen) setNavOpen(false)
@@ -490,6 +805,8 @@ export default function Webmail() {
         prev()
       } else if ((e.key === 'Delete' || e.key === '#') && open) act(folder === 'trash' ? 'purge' : 'trash', [open.key])
       else if (e.key === 'u' && open) act('unread', [open.key])
+      else if (e.key === 'c') write('new')
+      else if ((e.key === 'r' || e.key === 'f' || e.key === 'a') && open && folder !== 'spam') write({ r: 'reply', f: 'forward', a: 'replyAll' }[e.key], open)
       else if (e.key === '/') searchRef.current?.focus()
       else if (e.key === 'Escape' && open) backToList()
       else return
@@ -532,7 +849,18 @@ export default function Webmail() {
           <Icon name="search" />
           <input ref={searchRef} type="search" placeholder={`Search in ${folderName}`} aria-label={`Search in ${folderName}`} value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
-        <AccountMenu boxes={boxes} box={box} signedIn={customer} onPick={pickBox} counts={counts} />
+        <AccountMenu
+          boxes={boxes}
+          box={box}
+          signedIn={customer}
+          onPick={pickBox}
+          counts={counts}
+          shortcuts={shortcuts}
+          onShortcuts={(on) => {
+            writeKeys(on)
+            setShortcuts(on)
+          }}
+        />
       </header>
 
       <h1 className="wm-sr">
@@ -540,9 +868,22 @@ export default function Webmail() {
       </h1>
       <div className="wm-body">
         <nav ref={navRef} id="wm-folders" className="wm-nav-pane" aria-label="Folders">
+          <button
+            type="button"
+            className="wm-compose-btn"
+            onClick={() => {
+              setNavOpen(false)
+              write('new')
+            }}
+            title="New message (c)"
+            aria-label={draft && !draft.open ? 'New message: open the kept draft' : 'New message'}
+          >
+            <Icon name="compose" />
+            <span>{draft && !draft.open ? 'Draft' : 'New message'}</span>
+          </button>
           <ul>
             {FOLDERS.map((f) => {
-              const n = f.id === 'inbox' ? unreadIn(all, 'inbox') : f.id === 'spam' ? unreadIn(all, 'spam') : inFolder(all, f.id).length
+              const n = f.id === 'inbox' ? unreadIn(all, 'inbox') : f.id === 'spam' ? unreadIn(all, 'spam') : f.id === 'trash' ? inFolder(all, f.id).length : 0
               return (
                 <li key={f.id}>
                   <button type="button" className={folder === f.id ? 'is-on' : ''} aria-current={folder === f.id ? 'page' : undefined} onClick={() => goFolder(f.id)}>
@@ -586,7 +927,7 @@ export default function Webmail() {
                 <>
                   <ToolButton icon="read" label="Mark as read" onClick={() => act('read', picked)} />
                   <ToolButton icon="unread" label="Mark as unread" onClick={() => act('unread', picked)} />
-                  {folder === 'spam' ? <ToolButton icon="notspam" label="Not spam" onClick={() => act('inbox', picked)} /> : <ToolButton icon="spam" label="Report spam" onClick={() => act('spam', picked)} />}
+                  {folder === 'spam' ? <ToolButton icon="notspam" label="Not spam" onClick={() => act('inbox', picked)} /> : folder !== 'sent' && <ToolButton icon="spam" label="Report spam" onClick={() => act('spam', picked)} />}
                   <ToolButton icon="trash" label="Delete" onClick={() => act('trash', picked)} />
                 </>
               )
@@ -607,14 +948,14 @@ export default function Webmail() {
           {list.length ? (
             <ul className="wm-rows">
               {list.map((m) => (
-                <MessageRow key={m.key} m={m} nowStamp={nowStamp} open={open?.key === m.key} checked={checked.has(m.key)} onOpen={openMessage} onCheck={check} />
+                <MessageRow key={m.key} m={m} nowStamp={nowStamp} open={open?.key === m.key} checked={checked.has(m.key)} onOpen={openMessage} onCheck={check} sentList={normal(m.from.address) === box} />
               ))}
             </ul>
           ) : (
             <div className="wm-list-empty">
               <Icon name={FOLDERS.find((f) => f.id === folder)?.icon} />
               <b>{query ? 'No messages match your search' : folder === 'inbox' ? 'Your inbox is empty' : `Nothing in ${folderName}`}</b>
-              <span>{query ? 'Try other words, or clear the search.' : folder === 'inbox' ? 'Place an order in the Brightmart shop: the confirmation arrives here.' : folder === 'spam' ? 'Hooray, no spam here.' : 'Deleted messages show here.'}</span>
+              <span>{query ? 'Try other words, or clear the search.' : folder === 'inbox' ? 'Place an order in the Brightmart shop: the confirmation arrives here.' : folder === 'spam' ? 'Hooray, no spam here.' : folder === 'sent' ? 'Messages you send show here. Write to service@brightmart.example to reach Brightmart Customer Service.' : 'Deleted messages show here.'}</span>
               {query && (
                 <button type="button" className="wm-link" onClick={() => setQuery('')}>
                   Clear search
@@ -624,23 +965,29 @@ export default function Webmail() {
           )}
         </section>
 
-        <Reader m={open} folder={folder} box={box} clock={state.clock ?? 0} onBack={backToList} onAct={act} onPrev={prev} onNext={next} />
+        <Reader m={open} folder={folder} box={box} clock={state.clock ?? 0} onBack={backToList} onAct={act} onPrev={prev} onNext={next} onWrite={write} />
       </div>
+      {/* hidden, not removed, while writing: the focus comes back to it when the compose window closes */}
+      <button type="button" className="wm-fab" hidden={composing} onClick={() => write('new')} aria-label={draft ? 'New message: open the kept draft' : 'New message'}>
+        <Icon name="compose" />
+        <span>{draft ? 'Draft' : 'New message'}</span>
+      </button>
+      {composing && <Compose draft={draft} box={box} name={me.name} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} onSend={sendDraft} onClose={closeDraft} onDiscard={discardDraft} />}
 
       <div role="status" aria-live="polite">
         {toast && (
-        <div className="wm-toast">
+        <div className="wm-toast" ref={toastRef}>
           <span>{toast.text}</span>
           {toast.open && (
             <button
               type="button"
               onClick={() => {
-                goFolder('inbox')
+                goFolder(toast.folder ?? 'inbox')
                 openMessage(toast.open)
                 setToast(null)
               }}
             >
-              Open
+              {toast.folder === 'sent' ? 'View message' : 'Open'}
             </button>
           )}
           {toast.undo && (

@@ -19,10 +19,12 @@ import { estateDef } from './platform-enterprise-packages.js'
 import { sendTo } from './platform-jms.js'
 import { putFile } from './platform-systems.js'
 import { webSend } from './platform-mailserver.js'
-import { addIncident, ciId, fillServicenow, groupId } from './platform-servicenow.js'
+import { ciId, fillServicenow, groupId } from './platform-servicenow.js'
 import { fill as fillObservability, defaultObservability, loggingOf } from './platform-observability.js'
-import { EVENTS, publishAll } from './brightmart-events.js'
+import { EVENTS, fileOrQueue, publishAll } from './brightmart-events.js'
 import { confirmationOf, inventory, isPoClosed, poLines, poStatus, replenish } from './brightmart-control.js'
+// the nightly settlement of Finance (settlement-nightly-job, 04:00) is registered wherever the nightly replenishment is
+import './brightmart-settlement.js'
 
 const ENV = 'Sandbox'
 const LOGGER = 'org.mule.runtime.core.internal.processor.LoggerMessageProcessor'
@@ -529,7 +531,8 @@ registerDailyJob({
     if (failed.length) {
       const y = (s.servicenow = fillServicenow(s.servicenow))
       const skus = failed.map((x) => x.sku).join(', ')
-      addIncident(y, { short_description: `${NIGHTLY_JOB}: ${failed.length} purchase order(s) not created on ${practiceDay(s.clock)} (${skus})`.slice(0, 160), description: `The nightly replenishment could not order ${skus}. ${[...new Set(failed.map((x) => x.message))].join(' ')} Fix the cause; the next nightly run orders what is still low.`, category: 'software', impact: '2', urgency: '2', assignment_group: groupId(y, 'Integration Support'), cmdb_ci: ciId(y, 'BRIGHTMART-MULE-SBX'), correlation_id: cid }, s.clock, 'admin')
+      // with ServiceNow down it is queued and created once it answers again (brightmart-events.js)
+      fileOrQueue(s, { short_description: `${NIGHTLY_JOB}: ${failed.length} purchase order(s) not created on ${practiceDay(s.clock)} (${skus})`.slice(0, 160), description: `The nightly replenishment could not order ${skus}. ${[...new Set(failed.map((x) => x.message))].join(' ')} Fix the cause; the next nightly run orders what is still low.`, category: 'software', impact: '2', urgency: '2', assignment_group: groupId(y, 'Integration Support'), cmdb_ci: ciId(y, 'BRIGHTMART-MULE-SBX'), correlation_id: cid })
     }
     return s
   },

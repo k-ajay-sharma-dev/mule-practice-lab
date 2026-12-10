@@ -2,7 +2,7 @@
 // the apps of the role and a short list of what to look at first.
 import { inventory } from '../../../lab/brightmart-control.js'
 import { money, omsOrders, when, wmsOrders } from '../../../lab/brightmart-sor.js'
-import { appsFor, roleOf, USERS } from '../auth.js'
+import { appsFor, roleOf, userOf } from '../auth.js'
 import { modulesIn, moduleOf, routeOf } from '../modules.js'
 import { queuesFor } from '../work.js'
 import { Button, DataTable, Icon, Kpi, KpiGroup, Page, Section, StatusBadge, statusTone } from '../ui.jsx'
@@ -92,7 +92,7 @@ export default function HomeModule({ state, user, portal, navigate, openPlatform
   const allowed = mods.map((m) => m.id)
   const queues = queuesFor(state, user.role).filter((q) => allowed.includes(q.module))
   const attention = queues.filter((q) => q.attention && q.count > 0).reduce((n, q) => n + q.count, 0)
-  const team = USERS.find((u) => u.user === user.user)?.team
+  const team = userOf(user.user)?.team
   const first = user.name.split(' ')[0]
   const byModule = mods.map((m) => ({ module: m, queues: queues.filter((q) => q.module === m.id) })).filter((g) => g.queues.length)
   const others = appsFor(user).filter((a) => a.id !== portal)

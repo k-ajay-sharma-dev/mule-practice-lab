@@ -214,7 +214,7 @@ export function Backends({ state, update }) {
       <h2>Backends</h2>
       <p className="pc-dim">The systems behind the System APIs. Stop one or slow it down, move the clock, and see in Visualizer and Monitoring what happens in the layers above. It is a lab tool and not part of the platform.</p>
       <Table
-        heads={['System', 'Used by', 'State', 'Speed', '']}
+        heads={['System', 'Used by', 'State', 'Speed', <span key="action">Action</span>]}
         rows={shown.map(([id, b]) => {
           const now = { up: true, ms: b.ms, ...state.backends?.[id] }
           const users = state.apps.filter((a) => a.env === state.env && packageOf(a.pkg).backend === id).map((a) => a.name)
@@ -227,7 +227,7 @@ export function Backends({ state, update }) {
                 <Select aria-label={`Speed of ${b.name}`} value={now.ms === b.ms ? '' : String(now.ms)} onChange={(ms) => update((s) => setBackend(s, id, { ms: Number(ms) || b.ms }))} options={SPEEDS} />
               </td>
               <td>
-                <Btn onClick={() => update((s) => setBackend(s, id, { up: !now.up }))}>{now.up ? 'Stop' : 'Start'}</Btn>
+                <Btn aria-label={`${now.up ? 'Stop' : 'Start'} ${b.name}`} onClick={() => update((s) => setBackend(s, id, { up: !now.up }))}>{now.up ? 'Stop' : 'Start'}</Btn>
               </td>
             </tr>
           )

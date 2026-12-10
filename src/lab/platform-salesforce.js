@@ -155,7 +155,8 @@ export function newObjects() {
         f('OrderNumber', 'Order Number', 'autonumber', { readonly: true }),
         f('AccountId', 'Account ID', 'reference', { to: 'Account', required: true }),
         f('EffectiveDate', 'Order Start Date', 'date', { required: true }),
-        f('Status', 'Status', 'picklist', { values: ['Draft', 'Activated'], required: true, restricted: true }),
+        // the life of a Brightmart order after it is activated, kept by crm-activity-sync (brightmart-events.js)
+        f('Status', 'Status', 'picklist', { values: ['Draft', 'Activated', 'Shipped', 'Ready for Pickup', 'Delivered', 'Collected', 'Cancelled', 'Returned'], required: true, restricted: true }),
         f('TotalAmount', 'Order Amount', 'currency'),
         f('Brightmart_Order_Id__c', 'Brightmart Order Id', 'string', { length: 20, custom: true, externalId: true, unique: true }),
       ],

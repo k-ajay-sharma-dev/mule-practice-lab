@@ -2,14 +2,16 @@
 // payment system of record (src/lab/brightmart-sor.js), so a capture or a refund shows in the order, the web shop and the
 // logs of payments-sys-api. Declined attempts are read from the log of payments-sys-api: the provider keeps no payment
 // for a declined card.
-// Routes: '' list report, 'settings' provider test mode (administrator), '<payment id>' object page.
+// Routes: '' list report, 'settings' provider test mode (administrator), 'settlement' the daily settlement of Finance
+// (settlement.jsx), '<payment id>' object page.
 import { useState } from 'react'
-import { addNote, appStatus, capture, DECLINE_MODES, declineMode, isUp, money, omsOrders, payments, refund, setDeclineMode, voidPayment, when } from '../../../lab/brightmart-sor.js'
+import { addNote, appStatus, capture, DECLINE_MODES, declineMode, isUp, money, omsOrders, payments, refund, setDeclineMode, statusLabel, voidPayment, when } from '../../../lab/brightmart-sor.js'
 import { SHOP_ENV } from '../../../lab/brightmart-shop.js'
 import { appNamed } from '../../../lab/platform.js'
 import { canOpen } from '../auth.js'
 import { routeOf } from '../modules.js'
 import { Button, DataTable, Dialog, EmptyState, FormField, Kpi, KpiGroup, ListReport, NumberInput, ObjectPage, Page, Section, Select, StatusBadge, statusTone, TextArea, Timeline, useConfirm, useToast } from '../ui.jsx'
+import Settlement, { maySettle } from './settlement.jsx'
 
 // the event trail of another module, when it is there: a missing file or export must not break this page
 const EVENTS = Object.values(import.meta.glob('../../../lab/brightmart-events.js', { eager: true }))[0] ?? null
@@ -43,10 +45,12 @@ const DENIED = {
 
 const REFUND_REASONS = ['Goodwill', 'Damaged item', 'Missing item', 'Late delivery', 'Price adjustment', 'Wrong item', 'Other']
 const cents = (n) => Math.round(Number(n) * 100) / 100
-const left = (p) => cents(p.captured - p.refunded)
-const STAGE = { AUTHORISED: 'Authorised', CAPTURED: 'Captured', 'PARTLY CAPTURED': 'Captured', REFUNDED: 'Refunded', 'PARTLY REFUNDED': 'Refunded', VOIDED: 'Voided', DECLINED: 'Declined' }
+const left = (p) => cents(p.captured - p.refunded - (p.pending ?? 0))
+const STAGE = { AUTHORISED: 'Authorised', CAPTURED: 'Captured', 'PARTLY CAPTURED': 'Captured', REFUNDED: 'Refunded', 'PARTLY REFUNDED': 'Refunded', 'REFUND PENDING': 'Refund pending', VOIDED: 'Voided', DECLINED: 'Declined' }
+// a refund the provider has not made yet (returns-prc-api retries it) is its own stage: money owed, not paid back
+const pendingOf = (list) => list.filter((p) => p.pending > 0)
 const label = (status) => status.charAt(0) + status.slice(1).toLowerCase()
-const tone = (status) => (status === 'VOIDED' ? 'neutral' : statusTone(status))
+const tone = (status) => (status === 'VOIDED' ? 'neutral' : status === 'REFUND PENDING' ? 'warning' : statusTone(status))
 
 // Declined attempts: the provider answers 402 and keeps nothing, so they are the PSP:DECLINED errors in the log of
 // payments-sys-api (the most recent ones the log still holds).
@@ -79,8 +83,8 @@ function useRun(act, update) {
 // ---------- list report ----------
 
 const FILTERS = [
-  { key: 'stage', label: 'Stage', options: ['Authorised', 'Captured', 'Refunded', 'Voided', 'Declined'], get: (p) => STAGE[p.status] },
-  { key: 'status', label: 'Status', options: ['AUTHORISED', 'CAPTURED', 'PARTLY CAPTURED', 'PARTLY REFUNDED', 'REFUNDED', 'VOIDED', 'DECLINED'].map((s) => ({ value: s, label: label(s) })) },
+  { key: 'stage', label: 'Stage', options: ['Authorised', 'Captured', 'Refund pending', 'Refunded', 'Voided', 'Declined'], get: (p) => STAGE[p.status] },
+  { key: 'status', label: 'Status', options: ['AUTHORISED', 'CAPTURED', 'PARTLY CAPTURED', 'PARTLY REFUNDED', 'REFUND PENDING', 'REFUNDED', 'VOIDED', 'DECLINED'].map((s) => ({ value: s, label: label(s) })) },
   { key: 'open', label: 'Money left to refund', type: 'toggle', get: (p) => p.kind !== 'declined' && left(p) > 0 },
 ]
 const VARIANTS = [
@@ -88,6 +92,7 @@ const VARIANTS = [
   { id: 'captured', name: 'Captured', filters: { stage: 'Captured' } },
   { id: 'refunded', name: 'Refunded', filters: { stage: 'Refunded' } },
   { id: 'partly-refunded', name: 'Partly refunded', filters: { status: 'PARTLY REFUNDED' } },
+  { id: 'refund-pending', name: 'Refund pending', filters: { stage: 'Refund pending' } },
   { id: 'declined', name: 'Declined', filters: { stage: 'Declined' } },
 ]
 
@@ -127,6 +132,7 @@ function PaymentsList({ state, user, navigate, query, run }) {
   const fails = declined(state)
   const rows = [...all, ...fails]
   const toCapture = all.filter((p) => p.status === 'AUTHORISED')
+  const owed = pendingOf(all)
   const sum = (list, key) => cents(list.reduce((n, p) => n + (p[key] ?? 0), 0))
 
   const captureAll = async (list) => {
@@ -143,11 +149,14 @@ function PaymentsList({ state, user, navigate, query, run }) {
       title="Payments"
       subtitle="Authorisations, captures, voids and refunds of the payment provider. Changes reach the order and the web shop at once."
       actions={
-        may(user, 'settings') && (
-          <Button onClick={() => navigate('settings')} icon="administration">
-            Provider settings
-          </Button>
-        )
+        <>
+          {maySettle(user) && <Button onClick={() => navigate('settlement')}>Daily settlement</Button>}
+          {may(user, 'settings') && (
+            <Button onClick={() => navigate('settings')} icon="administration">
+              Provider settings
+            </Button>
+          )}
+        </>
       }
       headerContent={
         <>
@@ -156,6 +165,7 @@ function PaymentsList({ state, user, navigate, query, run }) {
             <Kpi label="Authorised, not captured" value={money(sum(toCapture, 'authorised'))} hint={`${toCapture.length} payment${toCapture.length === 1 ? '' : 's'}`} tone={toCapture.length ? 'warning' : 'neutral'} />
             <Kpi label="Captured" value={money(sum(all, 'captured'))} />
             <Kpi label="Refunded" value={money(sum(all, 'refunded'))} />
+            <Kpi label="Refund pending" value={money(sum(owed, 'pending'))} hint={`${owed.length} refund${owed.length === 1 ? '' : 's'} not paid back yet`} tone={owed.length ? 'warning' : 'neutral'} />
             <Kpi label="Declined attempts" value={fails.length} tone={fails.length ? 'danger' : 'neutral'} hint="Recent, from the provider log" />
           </KpiGroup>
         </>
@@ -199,7 +209,8 @@ function PaymentsList({ state, user, navigate, query, run }) {
         { key: 'left', label: 'Left to refund', align: 'end', hidden: true, sortValue: (p) => (p.kind === 'declined' ? -1 : left(p)), render: (p) => (p.kind === 'declined' ? '-' : money(left(p))) },
         { key: 'reason', label: 'Decline reason', hidden: true, render: (p) => p.reason ?? '-' },
         // a checkout that failed after the payment: what the compensation did, and a void that is still owed
-        { key: 'note', label: 'Note', render: (p) => (p.warning ? <><StatusBadge tone="danger">{p.warning}</StatusBadge> {p.note}</> : p.note ?? '') },
+        { key: 'note', label: 'Note', render: (p) => p.note ?? '' },
+        { key: 'warning', label: 'Attention', render: (p) => (p.warning ? <StatusBadge tone="danger">{p.warning}</StatusBadge> : '') },
         { key: 'cid', label: 'Correlation ID', hidden: true, mono: true, render: (p) => p.cid ?? '-' },
         { key: 'card', label: 'Card', hidden: true, mono: true },
         { key: 't', label: 'Authorised at', nowrap: true, render: (p) => when(p.t) },
@@ -392,14 +403,15 @@ function PaymentPage({ state, user, id, navigate, query, run }) {
         { label: 'Customer', value: p.customer },
         { label: 'Card', value: <span className="ent-mono">{p.card}</span> },
         { label: 'Authorised at', value: when(p.t) },
-        { label: 'Order status', value: order ? <StatusBadge>{order.status}</StatusBadge> : '-' },
+        { label: 'Order status', value: order ? <StatusBadge tone={order.refundPending ? 'warning' : statusTone(order.status)}>{statusLabel(order)}</StatusBadge> : '-' },
         { label: 'Order total', value: money(p.due) },
-        ...(p.noOrder ? [{ label: 'Note', value: p.note }, { label: 'Correlation ID', value: <span className="ent-mono">{p.cid ?? '-'}</span> }] : []),
+        ...(p.noOrder || p.pending ? [{ label: 'Note', value: p.note }, { label: 'Correlation ID', value: <span className="ent-mono">{p.cid ?? '-'}</span> }] : []),
       ]}
       kpis={[
         { label: 'Authorised', value: money(p.authorised) },
         { label: 'Captured', value: money(p.captured), tone: p.status === 'AUTHORISED' ? 'warning' : 'neutral', hint: p.status === 'AUTHORISED' ? 'Not captured yet' : undefined },
         { label: 'Refunded', value: money(p.refunded), tone: p.refunded ? 'info' : 'neutral' },
+        { label: 'Refund pending', value: money(p.pending ?? 0), tone: p.pending ? 'warning' : 'neutral', hint: p.pending ? '1 refund not paid back yet, retried by returns-prc-api' : 'None' },
         { label: 'Left to refund', value: money(remaining) },
       ]}
       sections={[
@@ -481,6 +493,7 @@ export default function PaymentsModule({ state, update, act, user, navigate, pat
   const run = useRun(act, update)
   const id = decodeURIComponent(path.split('/')[0] ?? '')
   if (id === 'settings') return <ProviderSettings state={state} user={user} navigate={navigate} run={run} />
+  if (id === 'settlement') return <Settlement state={state} user={user} navigate={navigate} path={path} run={run} />
   if (id) return <PaymentPage key={id} state={state} user={user} id={id} navigate={navigate} query={query} run={run} />
   return <PaymentsList state={state} user={user} navigate={navigate} query={query} run={run} />
 }

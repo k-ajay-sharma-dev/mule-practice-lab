@@ -721,31 +721,37 @@ export function systemsCtx(s, app) {
 
 // Files of any place, by target. The portal and the SFTP client act as an administrator, so no login is checked.
 const who0 = 'you'
-export const putFile = (state, target, path, content = '', opts = {}) =>
-  edit(state, (s, y, now) => {
-    const p = parseTarget(target)
-    const b = boxOf(y, p)
-    if (!b?.files) return
-    const k = b.key(path)
-    if (p.kind === 'server') addDirs(b.dirs, parent(k) || '/')
-    else if (p.kind === 'share') addFlatDirs(b.dirs, parent(k))
-    const text = String(content)
-    // opts.writing leaves the upload unfinished: only the first part is there, the size keeps changing.
-    // A blob is committed at once, so it is never half written.
-    const writing = Boolean(opts.writing) && p.kind !== 'blob'
-    // opts.part: how many characters are there so far (default a third)
-    const given = opts.part !== undefined && opts.part !== null
-    const cut = given ? Math.min(text.length, Math.max(0, Math.floor(Number(opts.part) || 0))) : Math.max(1, Math.floor(text.length / 3))
-    const part = writing ? text.slice(0, cut) : text
-    b.files[k] = fileRec(part, {
-      t: now, owner: opts.owner ?? 'you', mode: p.kind === 'server' ? '-rw-r--r--' : undefined,
-      ...(writing && { writing: true, rest: text.slice(part.length), full: opts.size ?? text.length, size: opts.size ? Math.floor(given ? (opts.size * part.length) / Math.max(1, text.length) : opts.size / 3) : part.length }),
-      ...(p.kind === 'blob' && { tier: opts.tier ?? 'Hot', etag: `"0x8DD${hex(`${k}${next(y)}`, 11).toUpperCase()}"` }),
-      ...(!writing && opts.size !== undefined && { size: opts.size }),
-      ...((opts.binary ?? isBinaryName(k)) && { binary: true }),
-    })
-    logTo(b.x, now, opts.who ?? who0, 'upload', `${p.kind === 'server' ? '' : `${p.box}/`}${k}`, true, `Upload ${k}, ${b.files[k].size} bytes${b.files[k].writing ? ', still being written' : ''}`)
+export const putFile = (state, target, path, content, opts) => edit(state, (s, y, now) => putIn(y, now, target, path, content, opts))
+// putFile on a state the caller owns (a draft), changed in place
+export function putFileIn(s, target, path, content, opts) {
+  s.systems = fill(s.systems)
+  putIn(s.systems, s.clock ?? 0, target, path, content, opts)
+  return s
+}
+function putIn(y, now, target, path, content = '', opts = {}) {
+  const p = parseTarget(target)
+  const b = boxOf(y, p)
+  if (!b?.files) return
+  const k = b.key(path)
+  if (p.kind === 'server') addDirs(b.dirs, parent(k) || '/')
+  else if (p.kind === 'share') addFlatDirs(b.dirs, parent(k))
+  const text = String(content)
+  // opts.writing leaves the upload unfinished: only the first part is there, the size keeps changing.
+  // A blob is committed at once, so it is never half written.
+  const writing = Boolean(opts.writing) && p.kind !== 'blob'
+  // opts.part: how many characters are there so far (default a third)
+  const given = opts.part !== undefined && opts.part !== null
+  const cut = given ? Math.min(text.length, Math.max(0, Math.floor(Number(opts.part) || 0))) : Math.max(1, Math.floor(text.length / 3))
+  const part = writing ? text.slice(0, cut) : text
+  b.files[k] = fileRec(part, {
+    t: now, owner: opts.owner ?? 'you', mode: p.kind === 'server' ? '-rw-r--r--' : undefined,
+    ...(writing && { writing: true, rest: text.slice(part.length), full: opts.size ?? text.length, size: opts.size ? Math.floor(given ? (opts.size * part.length) / Math.max(1, text.length) : opts.size / 3) : part.length }),
+    ...(p.kind === 'blob' && { tier: opts.tier ?? 'Hot', etag: `"0x8DD${hex(`${k}${next(y)}`, 11).toUpperCase()}"` }),
+    ...(!writing && opts.size !== undefined && { size: opts.size }),
+    ...((opts.binary ?? isBinaryName(k)) && { binary: true }),
   })
+  logTo(b.x, now, opts.who ?? who0, 'upload', `${p.kind === 'server' ? '' : `${p.box}/`}${k}`, true, `Upload ${k}, ${b.files[k].size} bytes${b.files[k].writing ? ', still being written' : ''}`)
+}
 export const finishWrite = (state, target, path) =>
   edit(state, (s, y, now) => {
     const b = boxOf(y, parseTarget(target))

@@ -35,7 +35,10 @@ const note = (key, lab) => (found.has(key) ? found.get(key).add(lab) : found.set
 const quiet = console.error
 console.error = () => {}
 let renders = 0
+// CP_SHARD=<i>/<n> renders only the labs whose index is i modulo n (check-all runs the n shards in parallel)
+const [shard, shards] = (process.env.CP_SHARD ?? '0/1').split('/').map(Number)
 for (const [index, base] of PLATFORM_LABS.entries()) {
+  if (index % shards !== shard) continue
   const lab = withTicket(base, index)
   const states = []
   try {

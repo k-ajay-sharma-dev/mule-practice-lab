@@ -16,7 +16,7 @@ import { tableOf } from './platform-db.js'
 import { setMailServer } from './platform-mailserver.js'
 import { queueOf, sale, zReportsOf } from './brightmart-pos.js'
 import { caseOf, openCase } from './brightmart-cases.js'
-import { nextStage, orderOf as journeyOf, stagesOf } from './brightmart-after.js'
+import { nextStage } from './brightmart-after.js'
 import * as bus from './brightmart-events.js'
 
 const ENV = 'Sandbox' // SHOP_ENV of brightmart-shop.js
@@ -876,18 +876,18 @@ export const FAULTS = [
       subject: 'Customers get no mails from us: no confirmation, no "on its way"',
       report: (b) => `Since about an hour ago customers call because they get no mails from Brightmart. Mara Quinn ordered ${b.orderId ?? 'this morning'}, paid, the app shows it as in transit, but her mailbox has nothing: no order confirmation, no "your order is on its way". The checkout itself works fine. Can you check, and make sure the customers get their mails?`,
     },
-    look: [{ label: 'Customer mail of Mara Quinn', href: '#/mail' }, logs('notifications-sys-api'), logs('orders-prc-api'), { label: 'Mail server (status, log)', place: { product: 'Mail server' } }],
-    title: 'The mail server is down and no customer mail leaves',
+    look: [{ label: 'Customer mail of Mara Quinn', href: '#/mail' }, logs('notifications-sys-api'), { label: 'Operations, Monitoring (systems and dead letters)', href: OPS('monitoring') }, { label: 'Mail server (status, log)', place: { product: 'Mail server' } }],
+    title: 'The mail server is down and the customer mails ended in the dead letters',
     symptom: (b) => `Orders go through, but no customer gets a mail: the confirmation and the "on its way" mail of ${b.orderId ?? 'the order'} never arrived.`,
-    tryIt: 'Open the customer webmail (Customer mail) of Mara Quinn and look for her latest order. Then place an order in the web shop and see whether the confirmation arrives.',
-    where: 'The log of notifications-sys-api, which sends the customer mail over SMTP, then the Mail server of the console.',
+    tryIt: 'Open the customer webmail (Customer mail) of Mara Quinn and look for her latest order. Then look at Operations, Monitoring: the systems and the dead letters.',
+    where: 'The log of notifications-sys-api, which sends the customer mail over SMTP, the Mail server of the console, and the dead letters in Monitoring.',
     hints: [
-      'The checkout answers 201, and orders-prc-api logs that notifications-sys-api answered 202. So the call went through: what did notifications-sys-api do with it? Read its log.',
-      'notifications-sys-api logs "Mail server and SMS gateway could not be reached: ... Connection refused" for mail.brightmart.lab port 587. It answers 202 anyway, so the checkout is not held up, and the mail is gone.',
-      (b) => `Start the Mail server again (Mail server, settings: the server is up). Then make sure a mail really reaches the customer: move ${b.orderId ?? 'the order'} on in "After the order" until a step sends a mail ("The customer gets a mail"), and check her mailbox. If every mail step of the order already passed while the server was down, place a new order: its confirmation must arrive.`,
+      'The checkout answers 201: the mail is a side effect and never fails the order. What did notifications-sys-api do with the mail? Read its log.',
+      'notifications-sys-api logs an ERROR with the correlation ID: the mail was not sent, "Could not connect to SMTP host: mail.brightmart.lab, port: 587 ... Connection refused", and it was kept in the outbox. From there it went on the bus (notification.queued) to the consumer Customer notifications (mail), which tried it every minute. After 10 attempts it moved to the dead letters, with an incident.',
+      'Start the Mail server again (Mail server, settings: the server is up). A dead letter does not come back by itself: in Operations, Monitoring, Dead letters, replay Customer notifications (mail). Then check that each mail of the order reached Mara Quinn once.',
     ],
     answer: (b) =>
-      `The practice mail server (mail.brightmart.lab, Postfix on 587) was stopped. notifications-sys-api could not connect, logged the error and answered 202, so orders-prc-api and the shop carried on and the customer mail was silently lost: the mails of ${b.orderId ?? 'the order'} sent during the outage cannot be sent again. Start the mail server, then prove that mail flows: the next mail step of ${b.orderId ?? 'the order'} in "After the order" ("on its way") now arrives; if the order is past its last mail step, a new checkout's confirmation arrives. In real work, a mail that fails goes to an outbox or a queue and is retried, the mail server has its own monitor, and a rise of "could not be reached" lines in the log of notifications-sys-api is an alert.`,
+      `The practice mail server (mail.brightmart.lab, Postfix on 587) was stopped. notifications-sys-api could not connect, logged the error with the correlation ID and kept each mail in its outbox. The orders were not failed for it: a mail is a side effect. The waiting mails went on the bus to the customer-notifications consumer, which tried each one every lab minute; after 10 attempts they moved to the dead letters and an incident was raised, next to the alert that the mail server is down. Start the mail server, then replay the dead letters of Customer notifications (mail) in Monitoring: the confirmation and the "on its way" mail of ${b.orderId ?? 'the order'} arrive, once each. A mail that waited fewer than 10 attempts goes out by itself once the server is back. In real work the mail server has its own monitor, the dead letters are watched, and replaying them is part of closing the outage.`,
     place: { product: 'Mail server' },
     prepare: (state) => ({ up: state.mailServer?.up !== false }),
     inject: (state, prev) => {
@@ -895,24 +895,24 @@ export const FAULTS = [
       const c = shopCall(s, { type: 'checkout', items: [{ sku: 'H-100', qty: 1 }] })
       s = advance(c.state, MINUTE)
       const orderId = c.ok ? c.data?.orderId : null
-      // the order goes on to the carrier; the "on its way" mail is the next step
-      for (let i = 0; orderId && i < 4 && journeyOf(s, orderId)?.status !== 'IN_TRANSIT'; i++) {
+      // the order goes on to the carrier and past the "on its way" mail
+      for (let i = 0; orderId && i < 6; i++) {
         const next = nextStage(s, orderId)
         if (!next.event || next.event.blocked) break
         s = next.state
+        if (next.event.stage === 'mail') break
       }
+      // the outage lasts: the waiting mails use up their attempts and move to the dead letters
+      s = advance(s, 20 * MINUTE)
       return { state: s, before: { ...prev, orderId, at: s.clock } }
     },
-    // The mail server runs and a mail reached the customer after the outage: one of the order (nothing arrives while the
-    // server is down, so any mail of the order is from after the restart), or, once the order has no mail step left, the
-    // confirmation of a new checkout. Any order of the learner's steps stays solvable.
+    // The mail server runs and each mail of the order reached the customer, once: the dead letters were replayed (or the
+    // mails went out by themselves, when the server came back before their attempts ran out).
     healed: (state, before) => {
       if (!before?.orderId || state.mailServer?.up === false) return false
-      const since = (inboxOf(state, CUSTOMER.email) ?? []).filter((m) => (m.date ?? 0) >= (before.at ?? 0))
-      if (since.some((m) => String(m.subject).includes(`order ${before.orderId} `))) return true
-      const order = journeyOf(state, before.orderId)
-      const mailLeft = order && stagesOf(state, order).some((x) => !x.done && x.system === 'Mail server')
-      return !mailLeft && since.some((m) => /^Your Brightmart order \S+ is confirmed$/.test(String(m.subject)))
+      const mails = (inboxOf(state, CUSTOMER.email) ?? []).filter((m) => String(m.subject).includes(`order ${before.orderId} `))
+      const once = (re) => mails.filter((m) => re.test(String(m.subject))).length === 1
+      return once(/ is confirmed/) && once(/ is on its way/)
     },
     restore: (state, before) => (before?.up === false || state.mailServer?.up !== false ? state : setMailServer(state, { up: true })),
   }),

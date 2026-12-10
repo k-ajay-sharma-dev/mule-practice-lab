@@ -73,6 +73,65 @@ export const FULFILMENT = [
 ]
 export const fulfilmentOf = (id) => FULFILMENT.find((f) => f.id === id) ?? FULFILMENT[0]
 
+// ---------- the order mails ----------
+// One text for every mail about a shop order, so the mail of notifications-sys-api (during a call) and the mail sent
+// from the bus (brightmart-events.js) say the same. The lines add up to the total: the promotion and the delivery fee
+// are lines of their own, as on the till receipt. A pickup order says where and when to collect it, a carrier order its
+// tracking number. Names are the shop's, without the "Brightmart" of the article master.
+export const STORE_NAME = 'Brightmart Quay Street'
+export const PICKUP_DAYS = 3 // the bags wait this long at the store, then the order is cancelled (brightmart-sor.js)
+export const PICKUP_REMINDER = 24 * 3600000 // a reminder once they waited a day
+const atStoreWay = (order) => order?.fulfilment === 'pickup' || order?.fulfilment === 'curbside'
+const eur = (n) => `EUR ${Number(n ?? 0).toFixed(2)}`
+const shopName = (name) => String(name ?? '').replace(/^Brightmart /, '')
+// kinds: confirmed, shipped, ready, reminder, delivered, collected, missed, cancelled, update (the order as it is now)
+export const MAIL_KINDS = [
+  ['shipped', /is on its way$/],
+  ['ready', /is ready for pickup$/],
+  ['reminder', /is waiting for you$/],
+  ['delivered', /is delivered$/],
+  ['collected', /^Thank you for collecting/],
+  ['missed', /^We missed you/],
+  ['cancelled', /is cancelled$/],
+  ['confirmed', /is confirmed$/],
+]
+export const mailKindOf = (subject) => (subject ? (MAIL_KINDS.find(([, re]) => re.test(subject))?.[0] ?? 'update') : 'confirmed')
+// orderMail(kind, order, { sor, day: (t) => 'YYYY-MM-DD', now, name, subject, signedBy, refundId, uncollected, readyAt })
+export function orderMail(kind, order, { sor, day = (t) => String(t), now = 0, name = 'customer', subject, signedBy, refundId, uncollected, readyAt } = {}) {
+  const id = order.orderId
+  const way = fulfilmentOf(order.fulfilment)
+  const store = atStoreWay(order)
+  const carrier = order.fulfilment === 'ship' ? 'Kestrel Parcel' : 'Bayline Logistics'
+  const due = day((order.placedAt ?? now) + way.days * DAY)
+  const slot = order.slot ? `, ${order.slot}` : ''
+  const until = day((readyAt ?? now) + PICKUP_DAYS * DAY)
+  const items = order.items ?? []
+  const promo = order.discount > 0 ? promosIn(sor).find((x) => x.code === order.promo) : null
+  const lines = items.length
+    ? [
+        ...items.map((i) => `${i.qty} x ${shopName(i.name)}, ${eur(i.price * i.qty)}`),
+        ...(order.discount > 0 ? [`${order.promo ?? 'Promotion'}${promo?.text ? ` ${promo.text}` : ''}: -${eur(order.discount)}`] : []),
+        ...(order.delivery > 0 ? [`${way.name}: ${eur(order.delivery)}`] : []),
+        `Total ${eur(order.total)}`,
+      ].join('\n')
+    : ''
+  const collect = order.fulfilment === 'curbside' ? `Park outside the store and tap "I'm here" in the app: we bring it to your car.` : `Show the order number at the pickup desk of ${STORE_NAME}.`
+  const texts = {
+    confirmed: [`Your Brightmart order ${id} is confirmed`, `thank you for your order ${id}. ${store ? `We pick it at ${STORE_NAME} and email you when it is ready to collect, on ${due}${slot}.` : `We pack it and send it with ${carrier}, tracking number ${order.trackingId}. It arrives on ${due}${slot}.`}`],
+    shipped: [`Your Brightmart order ${id} is on its way`, `your order ${id} has left our warehouse with ${carrier}, tracking number ${order.trackingId}. It arrives on ${due}${slot}.`],
+    ready: [`Your Brightmart order ${id} is ready for pickup`, `your order ${id} is ready at ${STORE_NAME}. ${collect} Please collect it by ${until}. The payment is taken when you collect it.`],
+    reminder: [`Your Brightmart order ${id} is waiting for you`, `your order ${id} is still waiting at ${STORE_NAME}. ${collect} If it is not collected by ${until} we cancel it and release the payment.`],
+    delivered: [`Your Brightmart order ${id} is delivered`, `${carrier} delivered your order ${id}${signedBy ? `, signed for by ${signedBy}` : ''}. Something not right? Reply to this mail or return it from your account.`],
+    collected: [`Thank you for collecting your Brightmart order ${id}`, `you collected your order ${id} at ${STORE_NAME}. The payment of ${eur(order.total)} is taken from your card now.`],
+    missed: [`We missed you: your Brightmart order ${id}`, `${carrier} tried to deliver your order ${id} but nobody was in. They try again on the next working day: tracking number ${order.trackingId}.`],
+    cancelled: [`Your Brightmart order ${id} is cancelled`, `your order ${id} is cancelled${uncollected ? ` because it was not collected at ${STORE_NAME} within ${PICKUP_DAYS} days` : ''}. ${refundId ? `The refund ${refundId} goes back to your card.` : 'No money was taken from your card: the payment is released.'}`],
+    update: [subject ?? `Your Brightmart order ${id}`, `this is your order ${id} as it is now.`],
+  }
+  const [s, words] = texts[kind] ?? texts.update
+  const listed = kind !== 'cancelled' && kind !== 'missed' && kind !== 'delivered' && lines
+  return { subject: subject ?? s, text: `Hello ${name},\n\n${words}${listed ? `\n\n${lines}` : ''}\n\nBrightmart` }
+}
+
 export const PROMOS = [
   { code: 'WELCOME5', text: 'EUR 5 off a basket of EUR 25 or more', min: 25, off: (items, sum) => Math.min(5, sum) },
   { code: 'FRESH10', text: '10% off fruit, veg and bakery', min: 0, off: (items) => items.reduce((n, i) => n + (['fruit-veg', 'bakery'].includes(productOf(i.sku)?.department) ? 0.1 * i.price * i.qty : 0), 0) },
@@ -234,21 +293,24 @@ export const nextRefundId = (shop) => `RF-${301 + (shop.refundSeq = (shop.refund
 // left) minus what went back already (refunds of the provider, short picks after the capture). The Payments view of
 // brightmart-sor.js counts the same; an order cancelled before the capture has nothing to refund (it is voided).
 const paymentIdOf = (order) => `PAY-${9002 + Number(order.orderId.slice(2)) - FIRST_ORDER}`
-const SHIPPED = ['IN_TRANSIT', 'READY', 'DELIVERED', 'RETURNED']
+// a pickup order waiting at the store (READY) is not captured yet: the money is taken when the customer collects it
+const SHIPPED = ['IN_TRANSIT', 'DELIVERED', 'RETURNED']
 const capturedIn = (sor, order) => sor?.psp?.ops?.[paymentIdOf(order)]?.captured ?? (SHIPPED.includes(order.status) ? order.total : 0)
 export function refundDueIn(sor, order) {
   const op = sor?.psp?.ops?.[paymentIdOf(order)] ?? {}
   const captured = capturedIn(sor, order)
   const short = (order.substitutionLog ?? []).filter((x) => x.refund > 0 && x.refundId && x.afterCapture)
-  const refunded = [...short.map((x) => x.refund), ...(op.refunds ?? []).map((r) => r.amount)].reduce((n, a) => n + a, 0)
+  // a refund still pending (the payment provider did not answer) is owed already: it is not given twice
+  const refunded = [...short.map((x) => x.refund), ...(op.refunds ?? []).map((r) => r.amount), order.refundPending?.amount ?? 0].reduce((n, a) => n + a, 0)
   return Math.max(0, money(captured - refunded))
 }
-// The shop keeps at most 50 orders: the oldest closed ones go first, an open order is never dropped
+// The shop keeps at most 50 orders: the oldest closed ones go first, an open order (or one with a refund pending) is
+// never dropped
 const CLOSED = ['CANCELLED', 'RETURNED', 'DELIVERED']
 const keepOrders = (orders, max = 50) => {
   let drop = orders.length - max
   return orders.filter((o) => {
-    if (drop <= 0 || !CLOSED.includes(o.status)) return true
+    if (drop <= 0 || !CLOSED.includes(o.status) || o.refundPending) return true
     drop -= 1
     return false
   })
@@ -305,9 +367,11 @@ export function shopRefusal(app, key, shop, body, params, sor) {
   const o = orderOf(shop, orderId)
   if (app === 'orders-prc-api' && key === 'POST /orders/{orderId}/cancel') {
     if (!o) return refuse(`There is no order ${orderId}`, { orderId }, 404)
-    if (!CANCELLABLE.includes(o.status)) return refuse(`Order ${orderId} cannot be cancelled: it is ${o.status.replace('_', ' ').toLowerCase()}`, { orderId, orderStatus: o.status })
+    // an order nobody collected in the pickup window is cancelled by the store (brightmart-sor.js), not by the customer
+    if (!CANCELLABLE.includes(o.status) && !(o.status === 'READY' && body.uncollected)) return refuse(`Order ${orderId} cannot be cancelled: it is ${o.status.replace('_', ' ').toLowerCase()}`, { orderId, orderStatus: o.status })
   }
   if (app === 'returns-prc-api' && key === 'POST /returns' && o && o.status !== 'DELIVERED') return refuse(`Order ${orderId} can be returned once it is delivered`, { orderId, orderStatus: o.status })
+  if (app === 'returns-prc-api' && key === 'POST /returns' && o?.refundPending) return refuse(`The refund of return ${o.refundPending.returnId} for ${orderId} is still pending: the next return can be taken once it is made`, { orderId, refundPending: o.refundPending.amount })
   // a return for an amount (a part return at the store) gets at most what is left on the card
   if (app === 'returns-prc-api' && key === 'POST /returns' && o && body.amount !== undefined && Number(body.amount) > refundDueIn(sor, o)) return refuse(`At most ${refundDueIn(sor, o).toFixed(2)} can be refunded for ${orderId}`, { orderId, refundable: refundDueIn(sor, o) })
   if (app === 'customers-sys-api' && key === 'PUT /customers/{customerId}' && !String(body.name ?? '').trim()) return refuse('A name is needed', {}, 400)
@@ -349,7 +413,7 @@ export function shopPrepare(app, key, shop, body, params, sor) {
   // a cancellation or a return refunds what is left on the card, not the total again after an earlier refund
   const refund = { amount: refundDueIn(sor, o) }
   // a cancellation before the capture took no money: the authorisation is voided, nothing is refunded
-  if (app === 'orders-prc-api' && key === 'POST /orders/{orderId}/cancel') return capturedIn(sor, o) > 0 ? { ...about, ...refund, cancelled: true, paymentCall: 'refunds' } : { ...about, amount: 0, cancelled: true, voided: true, paymentCall: 'void' }
+  if (app === 'orders-prc-api' && key === 'POST /orders/{orderId}/cancel') return capturedIn(sor, o) > 0 ? { ...about, ...refund, cancelled: true, paymentCall: 'refunds' } : { ...about, amount: 0, cancelled: true, voided: true, paymentCall: 'void', ...(body.uncollected && { uncollected: true }) }
   if (app === 'returns-prc-api' && key === 'POST /returns') {
     const returnId = `R-${310 + Number(o.orderId.slice(2)) - FIRST_ORDER + 1}`
     // a part return (an amount below what is left) refunds that amount; the payment provider records it as a part
@@ -365,11 +429,19 @@ export function shopPrepare(app, key, shop, body, params, sor) {
 const profileOf = (x) => ({ customerId: x.customerId, name: x.name, email: x.email, phone: x.phone ?? '', street: x.street ?? '', city: x.city ?? '' })
 
 // What a Process API does when all its calls went through. Returns its answer, or null for the example.
-export function shopDone(app, key, { shop, body, params, seen, now }) {
+export function shopDone(app, key, { shop, body, params, seen, now, cid }) {
+  // a return whose refund the payment provider could not make: the goods are back, the refund is owed. The order keeps
+  // it as refundPending until returns-prc-api has made it (retryRefunds of brightmart-after.js), once.
+  if (app === 'returns-prc-api' && key === 'POST /returns' && body.returnId && seen.pending && orderOf(shop, body.orderId)) {
+    const o = orderOf(shop, body.orderId)
+    const refundPending = { returnId: body.returnId, amount: body.amount, partial: Boolean(body.partial), reason: body.reason ?? null, since: now, tries: 1, lastError: seen.pending.error, cid: cid ?? null }
+    change(shop, body.orderId, { ...(!body.partial && { status: 'RETURNED', returnId: body.returnId }), refundPending })
+    return { orderId: body.orderId, returnId: body.returnId, status: 'REFUND_PENDING', orderStatus: body.partial ? o.status : 'RETURNED', ...(body.partial && { partial: true }), receiptId: seen.receiptId ?? null, refundId: null, refunded: 0, refundPending: body.amount, currency: 'EUR', ...(seen.mailPending && { mailPending: true }) }
+  }
   if (app === 'orders-prc-api' && key === 'POST /orders' && Array.isArray(body.items)) {
     const { orderId, trackingId, items, total, subtotal, discount, delivery, promo, fulfilment, customerId = CUSTOMER_ID } = body
     const channel = body.channel === 'mobile' ? 'mobile' : 'web'
-    const order = { orderId, trackingId, status: 'CONFIRMED', items, total, placedAt: now, customerId, channel, subtotal, discount, delivery, promo, fulfilment, substitutions: Boolean(body.substitutions), salesOrder: shop.sales?.[orderId] ?? null }
+    const order = { orderId, trackingId, status: 'CONFIRMED', items, total, placedAt: now, customerId, channel, subtotal, discount, delivery, promo, fulfilment, substitutions: Boolean(body.substitutions), salesOrder: shop.sales?.[orderId] ?? null, ...(body.slot && { slot: String(body.slot).slice(0, 40) }) }
     shop.orders = keepOrders([...shop.orders, order])
     return { orderId, status: 'CONFIRMED', trackingId, total, subtotal, discount, delivery, fulfilment, currency: 'EUR', items }
   }
@@ -378,11 +450,11 @@ export function shopDone(app, key, { shop, body, params, seen, now }) {
     return { orderId: params.orderId, status: 'CANCELLED', refundId: seen.refundId ?? null, refunded: body.amount, currency: 'EUR', ...(body.voided && { paymentStatus: 'VOIDED' }) }
   }
   if (app === 'returns-prc-api' && key === 'POST /returns' && body.returnId && body.partial && orderOf(shop, body.orderId)) {
-    return { orderId: body.orderId, returnId: body.returnId, status: orderOf(shop, body.orderId).status, partial: true, receiptId: seen.receiptId ?? null, refundId: seen.refundId ?? null, refunded: body.amount, currency: 'EUR' }
+    return { orderId: body.orderId, returnId: body.returnId, status: orderOf(shop, body.orderId).status, partial: true, receiptId: seen.receiptId ?? null, refundId: seen.refundId ?? null, refunded: body.amount, currency: 'EUR', ...(seen.mailPending && { mailPending: true }) }
   }
   if (app === 'returns-prc-api' && key === 'POST /returns' && body.returnId && orderOf(shop, body.orderId)) {
     change(shop, body.orderId, { status: 'RETURNED', returnId: body.returnId, refundId: seen.refundId })
-    return { orderId: body.orderId, returnId: body.returnId, status: 'RETURNED', receiptId: seen.receiptId ?? null, refundId: seen.refundId ?? null, refunded: body.amount, currency: 'EUR' }
+    return { orderId: body.orderId, returnId: body.returnId, status: 'RETURNED', receiptId: seen.receiptId ?? null, refundId: seen.refundId ?? null, refunded: body.amount, currency: 'EUR', ...(seen.mailPending && { mailPending: true }) }
   }
   if (app === 'customers-prc-api' && key === 'GET /customers/{customerId}/profile') return { ...profileOf({ ...seen, customerId: params.customerId }), tier: seen.tier ?? null, points: seen.points ?? null }
   if (app === 'customers-prc-api' && key === 'PUT /customers/{customerId}/profile') return profileOf({ ...seen, customerId: params.customerId })

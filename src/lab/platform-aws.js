@@ -341,7 +341,7 @@ export function defaultAwsAccount(now = 0) {
     ],
     queues: [
       { name: 'brightmart-orders-dlq', retention: 1209600 },
-      { name: 'brightmart-orders', visibility: 60, wait: 20, redrive: { dlq: 'brightmart-orders-dlq', max: 5 }, messages: [{ body: '{"orderId":"O-1001","total":42.5}', sent: now - 2 * MINUTE }] },
+      { name: 'brightmart-orders', visibility: 60, wait: 20, retention: 86400, redrive: { dlq: 'brightmart-orders-dlq', max: 5 }, messages: [{ body: '{"orderId":"O-1001","total":42.5}', sent: now - 2 * MINUTE }] },
     ],
     topics: [{ name: 'brightmart-order-events', subs: [{ queue: 'brightmart-orders', filter: '{\n  "eventType": ["OrderPlaced"]\n}' }] }],
   })

@@ -15,12 +15,13 @@ import { readMail, sender } from './transactional.js'
 
 export const FOLDERS = [
   { id: 'inbox', name: 'Inbox', icon: 'inbox' },
+  { id: 'sent', name: 'Sent', icon: 'sent' },
   { id: 'spam', name: 'Spam', icon: 'spam' },
   { id: 'trash', name: 'Trash', icon: 'trash' },
 ]
 export const DEFAULT_MAILBOX = CUSTOMER.email
-// the folders of the mail server a customer sees, and where the webmail shows them
-const SERVER_FOLDERS = { INBOX: 'inbox', Junk: 'spam' }
+// the folders of the mail server a customer sees, and where the webmail shows them (Sent: what the customer wrote)
+const SERVER_FOLDERS = { INBOX: 'inbox', Sent: 'sent', Junk: 'spam' }
 
 export const normal = (address) => String(address ?? '').trim().toLowerCase()
 const isCustomer = (address) => normal(address).endsWith(`@${CUSTOMER_DOMAIN}`)
@@ -93,12 +94,12 @@ export const inFolder = (messages, folder) => messages.filter((m) => m.folder ==
 export const unreadIn = (messages, folder) => messages.filter((m) => m.folder === folder && m.unread).length
 export const usedBytes = (messages) => messages.reduce((n, m) => n + m.size, 0)
 
-// the mail of a folder that matches a search: sender, address, subject and text, every word somewhere
+// the mail of a folder that matches a search: sender, addresses, subject and text, every word somewhere
 export function search(messages, query) {
   const words = normal(query).split(/\s+/).filter(Boolean)
   if (!words.length) return messages
   return messages.filter((m) => {
-    const hay = `${m.from.name} ${m.from.address} ${m.subject} ${m.message.text ?? ''} ${m.mail.orderId ?? ''}`.toLowerCase()
+    const hay = `${m.from.name} ${m.from.address} ${m.to.join(' ')} ${m.subject} ${m.message.text ?? ''} ${m.mail.orderId ?? ''}`.toLowerCase()
     return words.every((w) => hay.includes(w))
   })
 }
