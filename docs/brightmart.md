@@ -237,7 +237,7 @@ Operations, Supply in the Partner portal, and the handheld. Every document is pu
    shows its three-way match and why it was blocked. **Release for payment** lifts block R (MRBR). **Reject** asks for
    a reason, reverses the invoice and sends it back to the supplier; its quantity counts as not invoiced again.
 
-Nightly restocking: (to be described)
+**Nightly restocking.** You don't have to reorder everything yourself. Every practice night at 02:30 the Mule app `replenishment-nightly-job` (Sandbox) checks each article against its reorder point. It orders what is below it through the same calls as a manual reorder: an SAP purchase order, an EDI 850 to the supplier, `purchase-order.created` on the event bus, and logs with a correlation ID in Runtime Manager. It runs once for every night the clock passes, never twice on the same night. Stop the app in Runtime Manager and the nightly orders stop; start it again and the next night orders what is low.
 
 ## How to practise
 

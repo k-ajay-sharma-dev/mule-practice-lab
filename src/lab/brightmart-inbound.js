@@ -13,7 +13,7 @@
 // state.sap.invoices[doc] = { doc, number, poId, vendor, lines, amount, net, variance, status 'POSTED'|'BLOCKED'|'REJECTED',
 //   block, reasons, t, by, released, rejected }.
 import { deepClone } from './clone.js'
-import { advance, appNamed, callApi, DAY, MINUTE, replicaName, stamp } from './platform.js'
+import { advance, appNamed, callApi, DAY, HOUR, MINUTE, registerDailyJob, replicaName, stamp } from './platform.js'
 import { fillSap } from './platform-sap.js'
 import { estateDef } from './platform-enterprise-packages.js'
 import { sendTo } from './platform-jms.js'
@@ -475,3 +475,24 @@ export function nightlyReplenish(state) {
   }
   return { state: s, created }
 }
+
+// replenishment-nightly-job runs nightlyReplenish by itself every practice night at 02:30 while it is Running in
+// Sandbox (platform.js advance); stopping it in Runtime Manager stops the nightly purchase orders. What it ordered goes
+// in its own log; each purchase order has its correlation id in the logs of the APIs it went through.
+export const NIGHTLY_JOB = 'replenishment-nightly-job'
+registerDailyJob({
+  id: NIGHTLY_JOB,
+  app: NIGHTLY_JOB,
+  env: ENV,
+  at: 2 * HOUR + 30 * MINUTE,
+  run: (state) => {
+    const { state: next, created } = nightlyReplenish(state)
+    const s = deepClone(next)
+    const app = appNamed(s, NIGHTLY_JOB, ENV)
+    if (app) {
+      const text = created.length ? `Nightly replenishment: ${created.join(' ')}` : 'Nightly replenishment: every article is above its reorder point or already on order.'
+      app.logs = [...(app.logs ?? []), { t: s.clock, level: 'INFO', text, logger: LOGGER, config: app.config, pod: replicaName(app) }].slice(-120)
+    }
+    return s
+  },
+})

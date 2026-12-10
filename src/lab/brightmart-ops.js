@@ -278,7 +278,7 @@ const op = (id, app, title, blurb, fields, run) => ({
 
 // ---------- the operations ----------
 
-export const OPERATIONS = [
+const OWN_OPERATIONS = [
   op('stock-count', 'Store tablet', 'Count stock', 'Save a shelf count of one product.', [f('storeId', 'Store', 'select', 'S-12', STORES), f('sku', 'Product', 'select', 'H-100', SKUS), f('qty', 'Units counted', 'number', 18)], (r, v) => {
     const qty = numberOf(v.qty, 'Units counted')
     const T = 'Store tablet'
@@ -645,10 +645,12 @@ export const OPERATIONS = [
     })
     return `Stock file uploaded: ${v.sku}, ${available} units.`
   }),
-
-  // the order confirmation, the shipping notice and the invoice with its three-way match (brightmart-inbound.js)
-  ...INBOUND_OPERATIONS,
 ]
 
-export const operationOf = (id) => OPERATIONS.find((x) => x.id === id)
+// with the order confirmation, the shipping notice and the invoice with its three-way match (brightmart-inbound.js).
+// Joined on first use: brightmart-inbound.js imports this module through brightmart-control.js, so at load time its
+// list may not exist yet.
+let allOperations = null
+export const operations = () => (allOperations ??= [...OWN_OPERATIONS, ...INBOUND_OPERATIONS])
+export const operationOf = (id) => operations().find((x) => x.id === id)
 export const APPS = ['Store tablet', 'Back office', 'Partner portal', 'Supplier portal']

@@ -4,7 +4,8 @@
 // fails, lists each failed assertion, and exits 1 if there was any.
 import assert from 'node:assert/strict'
 import { openConsole } from '../src/lab/platform-project.js'
-import { advance, MINUTE, setBackend } from '../src/lab/platform.js'
+import { advance, DAY, finishDeploys, HOUR, MINUTE, setBackend, startApp, stopApp } from '../src/lab/platform.js'
+import { fillSap } from '../src/lab/platform-sap.js'
 import { shopCall, stockOf, PRODUCTS, CUSTOMER, signInFailed } from '../src/lab/brightmart-shop.js'
 import * as sor from '../src/lab/brightmart-sor.js'
 import * as after from '../src/lab/brightmart-after.js'
@@ -518,6 +519,39 @@ part('sign-in lockout', () => {
   state = advance(state, customer.LOCK_MINUTES * MINUTE)
   const later = customer.signIn({ email: CUSTOMER.email, password: customer.PRACTICE_ACCOUNT.password }, { state, fail })
   check(later.ok, 'after the lock time the right password signs in')
+})
+
+// ---------- 12. nightly replenishment ----------
+part('nightly replenishment', () => {
+  const JOB = 'replenishment-nightly-job'
+  const job = (s) => s.apps.find((a) => a.name === JOB && a.env === 'Sandbox')
+  const pos = (s) => Object.values(s.sap.pos ?? {})
+  const low = (s, sku, unrestricted) => {
+    const x = structuredClone(s)
+    x.sap = fillSap(x.sap)
+    x.sap.materials[sku] = { text: sku, plant: '1000', sloc: '0001', unrestricted, lockedBy: null }
+    return x
+  }
+  let s = openConsole()
+  check(job(s)?.status === 'Running', `${JOB} is Running in Sandbox`)
+  s = low(s, 'H-100', 10)
+  const nextNight = (Math.floor((s.clock - 2.5 * HOUR) / DAY) + 1) * DAY + 2.5 * HOUR
+  s = advance(s, nextNight - s.clock - 10 * MINUTE)
+  check(pos(s).length === 0, 'no purchase order before 02:30')
+  s = advance(s, 20 * MINUTE)
+  const made = pos(s)
+  check(made.length === 1 && made[0].items[0]?.matnr === 'H-100', `at 02:30 one purchase order for H-100 (got ${made.length})`)
+  check((s.b2b?.tx ?? []).some((t) => t.ref === made[0]?.ebeln), 'the nightly purchase order left as EDI 850')
+  check((s.eventBus?.events ?? []).some((e) => JSON.stringify(e).includes(made[0]?.ebeln ?? '-')), 'the nightly purchase order is on the bus')
+  check((s.apps.find((a) => a.name === 'purchasing-prc-api' && a.env === 'Sandbox')?.logs ?? []).some((l) => /^event:\S+ .*correlation/.test(l.text)), 'purchasing-prc-api logs the call with a correlation id')
+  check(job(s).logs.some((l) => l.text.includes(`Purchase order ${made[0]?.ebeln}`)), `${JOB} logs the purchase order`)
+  s = advance(s, 6 * HOUR)
+  check(pos(s).length === 1, `the same day orders nothing again (got ${pos(s).length})`)
+  s = low(stopApp(s, JOB, 'Sandbox'), 'H-200', 1)
+  s = advance(s, DAY)
+  check(pos(s).length === 1, `a stopped ${JOB} orders nothing (got ${pos(s).length})`)
+  s = advance(finishDeploys(startApp(s, JOB, 'Sandbox')), 3 * DAY)
+  check(pos(s).filter((p) => p.items.some((i) => i.matnr === 'H-200')).length === 1, 'started again, a jump of three nights orders H-200 once')
 })
 
 const seconds = ((performance.now() - started) / 1000).toFixed(1)
