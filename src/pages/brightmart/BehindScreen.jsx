@@ -96,13 +96,24 @@ export default function BehindScreen({ steps = [], go }) {
     <section className="bs">
       <h3 className="bs-title">Behind the screen</h3>
       {steps.length > 1 && (
-        <div className="bs-picker" role="group" aria-label="Actions of the customer, newest first">
-          {steps.map((s, i) => ({ s, i })).reverse().map(({ s, i }) => (
-            <button key={`${keyOf(s)}${i}`} type="button" className={`bs-pick${keyOf(s) === current ? ' is-on' : ''}${s.ok ? '' : ' is-bad'}`} aria-pressed={keyOf(s) === current} onClick={() => setChoice({ newest, key: keyOf(s) })}>
-              {i + 1}. {s.title}
-              {!s.ok && <span className="bs-pick-flag">failed</span>}
-            </button>
-          ))}
+        // one line however many actions there were: a list of them, newest first, and how many failed
+        <div className="bs-picker">
+          <label className="bs-pick-label" htmlFor="bs-pick">
+            Action
+          </label>
+          <select id="bs-pick" className="bs-pick-select" value={current} onChange={(e) => setChoice({ newest, key: e.target.value })}>
+            {steps.map((s, i) => ({ s, i })).reverse().map(({ s, i }) => (
+              <option key={`${keyOf(s)}${i}`} value={keyOf(s)}>
+                {i + 1}. {s.title}
+                {s.ok ? '' : ' (failed)'}
+              </option>
+            ))}
+          </select>
+          {steps.some((s) => !s.ok) && (
+            <span className="bs-pick-flag">
+              {steps.filter((s) => !s.ok).length} of {steps.length} failed
+            </span>
+          )}
         </div>
       )}
       <StepView key={current} step={step} go={go} />
