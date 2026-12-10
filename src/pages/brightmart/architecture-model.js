@@ -439,7 +439,7 @@ export function eventPath(model, type) {
 
 // ---------- the layout ----------
 
-// rows per column, ordered so the lines cross less (a few barycentre sweeps), then centred on the tallest column
+// rows per column, ordered so the lines cross less (a few barycentre sweeps), each starting at the top
 function place(nodes, edges) {
   const cols = COLS.map((_, i) => nodes.filter((n) => n.col === i))
   const nbr = new Map(nodes.map((n) => [n.id, []]))
@@ -468,7 +468,7 @@ function place(nodes, edges) {
   cols[4] = [...cols[4].filter((n) => n.id === 'bus:kafka'), ...cols[4].filter((n) => n.kind === 'topic'), ...cols[4].filter((n) => n.kind === 'bus' && n.id !== 'bus:kafka')]
   const tallest = Math.max(...cols.map((l) => l.length))
   cols.forEach((list, c) => {
-    const top = HEAD + PAD + ((tallest - list.length) * ROW) / 2
+    const top = HEAD + PAD // every column starts at the top, under its heading
     list.forEach((n, i) => {
       n.x = c * COL_W
       n.y = Math.round(top + i * ROW)

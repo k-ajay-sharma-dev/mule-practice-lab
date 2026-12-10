@@ -35,18 +35,18 @@ function labelOf(model, n) {
 }
 
 function Box({ model, node, lit, dim, onEnter, onLeave, go }) {
-  const cls = `arch-box is-${node.status} k-${node.kind}${lit ? ' is-lit' : ''}${dim ? ' is-dim' : ''}`
+  const cls = `bmw-box is-${node.status} k-${node.kind}${lit ? ' is-lit' : ''}${dim ? ' is-dim' : ''}`
   const style = { left: node.x, top: node.y, width: BOX_W, height: BOX_H }
   const body = (
     <>
-      <span className="arch-name" title={node.label}>
+      <span className="bmw-name" title={node.label}>
         {node.label}
       </span>
-      <span className="arch-state">
-        <span className="arch-dot" aria-hidden="true" />
-        <span className="arch-st">{node.statusText}</span>
+      <span className="bmw-state">
+        <span className="bmw-dot" aria-hidden="true" />
+        <span className="bmw-st">{node.statusText}</span>
         {node.metrics.map((m) => (
-          <span key={m.text} className={`arch-metric t-${m.tone}`}>
+          <span key={m.text} className={`bmw-metric t-${m.tone}`}>
             {m.text}
           </span>
         ))}
@@ -111,15 +111,15 @@ export default function Architecture({ state, go }) {
   const byTopic = eventTypes().reduce((acc, t) => ((acc[EVENTS[t].topic] ??= []).push(t), acc), {})
 
   return (
-    <section className="arch" aria-labelledby={`${uid}-title`}>
-      <h3 className="arch-title" id={`${uid}-title`}>
+    <section className="bmw" aria-labelledby={`${uid}-title`}>
+      <h3 className="bmw-title" id={`${uid}-title`}>
         How Brightmart is wired
       </h3>
-      <p className="arch-muted">
-        Every application of Brightmart, the APIs it calls, the events they publish and the systems that keep the data, live from the practice environment (Sandbox). Hover or focus a box to see its lines, click it to open it.
+      <p className="bmw-muted">
+        Every application of Brightmart, the APIs it calls, the events they publish and the systems that keep the data, live from the practice environment (Sandbox). Hover or focus a box to light up its lines, or pick an event to see every hop it takes; click a box to open it.
       </p>
 
-      <dl className="arch-sum" aria-label="Status of the estate">
+      <dl className="bmw-sum" aria-label="Status of the estate">
         <div>
           <dt>Apps running</dt>
           <dd className={s.running < s.apps ? 't-bad' : 't-ok'}>
@@ -144,11 +144,11 @@ export default function Architecture({ state, go }) {
         </div>
       </dl>
 
-      <div className="arch-tools">
-        <label className="arch-pick">
+      <div className="bmw-tools">
+        <label className="bmw-pick">
           <span>Show the path of</span>
           <select value={type} onChange={(e) => setType(e.target.value)}>
-            <option value="">No event (all lines)</option>
+            <option value="">No event: hover a box to see its lines</option>
             {Object.entries(byTopic).map(([topic, types]) => (
               <optgroup key={topic} label={topic}>
                 {types.map((t) => (
@@ -161,14 +161,14 @@ export default function Architecture({ state, go }) {
           </select>
         </label>
         {type && (
-          <button type="button" className="arch-clear" onClick={() => setType('')}>
+          <button type="button" className="bmw-clear" onClick={() => setType('')}>
             Clear
           </button>
         )}
       </div>
 
       {path && (
-        <ol className="arch-steps" aria-label={`The hops of ${type}`} aria-live="polite">
+        <ol className="bmw-steps" aria-label={`The hops of ${type}`} aria-live="polite">
           {path.steps.map((x, i) => (
             <li key={i} className={`is-${x.status}`}>
               {x.text}
@@ -177,21 +177,42 @@ export default function Architecture({ state, go }) {
         </ol>
       )}
 
-      <div className="arch-scroll" role="region" aria-label="Architecture map, scrolls sideways" tabIndex={0}>
-        <div className={`arch-canvas${focus ? ' has-focus' : ''}`} ref={canvas} style={{ width: model.width, height: model.height }} onKeyDown={onKeyDown}>
+      <div className="bmw-legend" aria-label="Legend">
+        <ul>
+          {LINES.map(([k, text]) => (
+            <li key={k}>
+              <svg width="38" height="10" aria-hidden="true" focusable="false">
+                <path d="M2,5 L36,5" className={`bmw-edge e-${k === 'bad' ? 'call' : k}${k === 'bad' ? ' is-bad' : ''}`} />
+              </svg>
+              {text}
+            </li>
+          ))}
+        </ul>
+        <ul>
+          {STATES.map(([k, text]) => (
+            <li key={k}>
+              <span className={`bmw-swatch is-${k}`} aria-hidden="true" />
+              {text}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="bmw-scroll" role="region" aria-label="Architecture map, scrolls sideways" tabIndex={0}>
+        <div className={`bmw-canvas${focus ? ' has-focus' : ''}`} ref={canvas} style={{ width: model.width, height: model.height }} onKeyDown={onKeyDown}>
           {model.cols.map((c, i) => (
-            <div key={c.key} className="arch-lane" style={{ left: i * model.colW - 12, width: BOX_W + 24, height: model.height }} aria-hidden="true" />
+            <div key={c.key} className="bmw-lane" style={{ left: i * model.colW - 12, width: BOX_W + 24, height: model.height }} aria-hidden="true" />
           ))}
           {model.cols.map((c, i) => (
-            <div key={c.key} className="arch-head" style={{ left: i * model.colW, width: BOX_W }}>
+            <div key={c.key} className="bmw-head" style={{ left: i * model.colW, width: BOX_W }}>
               <strong>{c.title}</strong>
               <span>{c.note}</span>
             </div>
           ))}
-          <svg className="arch-lines" width={model.width} height={model.height} aria-hidden="true" focusable="false">
+          <svg className="bmw-lines" width={model.width} height={model.height} aria-hidden="true" focusable="false">
             <defs>
               {['call', 'publish', 'consume', 'write', 'bad', 'lit'].map((k) => (
-                <marker key={k} id={`${uid}-m-${k}`} className={`arch-mk mk-${k}`} viewBox="0 0 8 8" refX="2" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+                <marker key={k} id={`${uid}-m-${k}`} className={`bmw-mk mk-${k}`} viewBox="0 0 8 8" refX="2" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
                   <path d="M0,0 L8,4 L0,8 z" />
                 </marker>
               ))}
@@ -199,7 +220,7 @@ export default function Architecture({ state, go }) {
             {edges.map((e) => {
               const lit = litEdge(e.id)
               const k = e.bad ? 'bad' : lit ? 'lit' : e.kind
-              return <path key={e.id} d={edgePath(model.byId.get(e.from), model.byId.get(e.to))} className={`arch-edge e-${e.kind}${e.bad ? ' is-bad' : ''}${lit ? ' is-lit' : ''}${focus && !lit ? ' is-dim' : ''}`} markerEnd={`url(#${uid}-m-${k})`} />
+              return <path key={e.id} d={edgePath(model.byId.get(e.from), model.byId.get(e.to))} className={`bmw-edge e-${e.kind}${e.bad ? ' is-bad' : ''}${lit ? ' is-lit' : ''}${focus && !lit ? ' is-dim' : ''}`} markerEnd={`url(#${uid}-m-${k})`} />
             })}
           </svg>
           {model.order.flat().map((id) => {
@@ -209,26 +230,6 @@ export default function Architecture({ state, go }) {
         </div>
       </div>
 
-      <div className="arch-legend" aria-label="Legend">
-        <ul>
-          {LINES.map(([k, text]) => (
-            <li key={k}>
-              <svg width="38" height="10" aria-hidden="true" focusable="false">
-                <path d="M2,5 L36,5" className={`arch-edge e-${k === 'bad' ? 'call' : k}${k === 'bad' ? ' is-bad' : ''}`} />
-              </svg>
-              {text}
-            </li>
-          ))}
-        </ul>
-        <ul>
-          {STATES.map(([k, text]) => (
-            <li key={k}>
-              <span className={`arch-swatch is-${k}`} aria-hidden="true" />
-              {text}
-            </li>
-          ))}
-        </ul>
-      </div>
     </section>
   )
 }
