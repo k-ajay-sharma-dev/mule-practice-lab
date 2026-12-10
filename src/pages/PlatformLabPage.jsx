@@ -6,6 +6,7 @@ import './lab/platform-page.css'
 
 const Systems = lazy(() => import('./anypoint/SystemsConsole.jsx'))
 const GuidedLabs = lazy(() => import('./lab/GuidedLabsScreen.jsx'))
+const Apps = lazy(() => import('./brightmart/BrightmartApps.jsx'))
 const loading = (Screen, text) =>
   function Loading() {
     return (
@@ -22,26 +23,43 @@ const SystemsScreen = ({ active }) => (
   </Suspense>
 )
 
+// loaded the first time the tab is opened, then kept
+function AppsScreen({ active }) {
+  const [opened, setOpened] = useState(active)
+  if (active && !opened) setOpened(true)
+  return (
+    opened && (
+      <Suspense fallback={<p className="muted">Loading the shop…</p>}>
+        <Apps />
+      </Suspense>
+    )
+  )
+}
+
 // API Manager, Runtime Manager and Exchange live in the console. Their deeper drills are under Practice drills on
 // the console's home page.
 const VIEWS = [
   ['labs', 'Labs', GuidedLabsScreen],
   ['systems', 'Platform and systems', SystemsScreen],
+  ['apps', 'Brightmart apps', AppsScreen],
 ]
 
 export default function PlatformLabPage() {
   // a lab or a lab group in the address (Back, Forward or a link) shows the Labs section
   const [params, setParams] = useSearchParams()
   const sys = params.get('sys') // a page of the Platform and systems tab
+  const apps = params.has('apps') // the Brightmart apps tab
   const inUrl = params.get('lab') ?? params.get('group') ?? (params.has('incidents') ? 'incidents' : null)
-  const [view, setView] = useState(sys ? 'systems' : 'labs')
+  const [view, setView] = useState(sys ? 'systems' : apps ? 'apps' : 'labs')
   useEffect(() => {
     if (inUrl) setView('labs')
     else if (sys) setView('systems')
-  }, [inUrl, sys])
+    else if (apps) setView('apps')
+  }, [inUrl, sys, apps])
   const open = (key) => {
     setView(key)
-    if (key === 'labs' && sys) setParams({}, { replace: true })
+    if (key === 'apps') setParams({ apps: 'web' })
+    else if (apps || (key === 'labs' && sys)) setParams({}, { replace: true })
   }
 
   return (
@@ -61,7 +79,8 @@ export default function PlatformLabPage() {
       {/* every screen stays mounted so its clock and results survive a tab change */}
       {VIEWS.map(([key, , Screen]) => (
         <div key={key} role="tabpanel" hidden={view !== key}>
-          <Screen active={view === key} />
+          {/* an address of another tab is not for this one to answer, also before the tab has switched */}
+          <Screen active={view === key && !(key === 'systems' && (apps || inUrl))} />
         </div>
       ))}
 

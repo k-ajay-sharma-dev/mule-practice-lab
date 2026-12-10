@@ -1,0 +1,106 @@
+/* The pretend external shop: its own light theme, whatever the app theme is. Everything is scoped under .ws */
+.ws {
+  --ws-brand: #1f7a5c;
+  --ws-brand-dark: #175c46;
+  --ws-ink: #22302b;
+  --ws-muted: #5d6b65;
+  --ws-line: #dfe6e2;
+  container-type: inline-size;
+  width: 100%;
+  max-width: 600px;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid #c5ccd1;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #f7f9f6;
+  color: var(--ws-ink);
+  color-scheme: light;
+  font: 15px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  text-align: left;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
+}
+.ws *, .ws *::before, .ws *::after { box-sizing: border-box; }
+.ws h2, .ws h3, .ws p, .ws dl, .ws dd { margin: 0; color: inherit; overflow-wrap: anywhere; }
+.ws h2 { font-size: 1.3rem; line-height: 1.25; }
+.ws h2:focus { outline: none; }
+.ws h2:focus-visible { outline: 2px solid var(--ws-brand); outline-offset: 3px; }
+.ws h3 { font-size: 1rem; }
+
+.ws-chrome { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: #e6e9ec; border-bottom: 1px solid #c5ccd1; }
+.ws-dots { display: flex; gap: 6px; flex: none; }
+.ws-dots i { width: 10px; height: 10px; border-radius: 50%; background: #ff5f57; }
+.ws-dots i:nth-child(2) { background: #febc2e; }
+.ws-dots i:nth-child(3) { background: #28c840; }
+.ws-address { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; padding: 4px 10px; border-radius: 999px; background: #fff; color: #5a646c; font-size: 12px; }
+.ws-address svg { width: 10px; height: 12px; flex: none; }
+.ws-address span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-address b { font-weight: 600; color: #22282d; }
+
+.ws-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 8px 14px; background: #fff; border-bottom: 3px solid var(--ws-brand); }
+.ws-header nav { display: flex; gap: 12px; margin-left: auto; }
+
+.ws button { font: inherit; cursor: pointer; }
+.ws button:disabled { cursor: not-allowed; opacity: 0.5; }
+.ws button:focus-visible { outline: 2px solid var(--ws-brand); outline-offset: 2px; }
+.ws .ws-logo { display: flex; align-items: center; gap: 7px; min-height: 40px; padding: 0; border: 0; background: none; color: var(--ws-brand-dark); font-size: 1.15rem; font-weight: 800; }
+.ws-logo svg { width: 24px; height: 24px; }
+.ws .ws-link { min-height: 40px; padding: 0 2px; border: 0; background: none; color: var(--ws-brand-dark); font-weight: 600; }
+.ws .ws-link:hover:not(:disabled) { text-decoration: underline; }
+.ws .ws-back { align-self: flex-start; }
+.ws-count { display: inline-block; min-width: 20px; padding: 0 5px; border-radius: 999px; background: var(--ws-brand); color: #fff; font-size: 12px; text-align: center; }
+.ws .ws-btn { min-height: 44px; padding: 8px 18px; border: 1px solid var(--ws-brand); border-radius: 8px; background: var(--ws-brand); color: #fff; font-weight: 700; }
+.ws .ws-btn:hover:not(:disabled) { background: var(--ws-brand-dark); }
+.ws .ws-btn-quiet { background: #fff; color: var(--ws-brand-dark); }
+.ws .ws-btn-quiet:hover:not(:disabled) { background: #eef6f2; }
+
+.ws-main { display: flex; flex-direction: column; gap: 12px; min-height: 360px; padding: 14px; }
+.ws-footer { padding: 10px 14px; border-top: 1px solid var(--ws-line); color: var(--ws-muted); font-size: 12px; text-align: center; }
+.ws-muted { color: var(--ws-muted); font-size: 13px; }
+.ws-stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ws-card { padding: 14px; border: 1px solid var(--ws-line); border-radius: 10px; background: #fff; }
+
+.ws-hero { padding: 16px; border-radius: 10px; background: #e4f1ea; }
+.ws-picture { display: flex; justify-content: center; padding: 10px; border-radius: 10px; background: #fdf0cf; }
+.ws-carton { display: block; width: 100%; max-width: 150px; height: auto; font-family: system-ui, sans-serif; }
+.ws-product-card, .ws-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.ws-product-card > div:last-child { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.ws-product-card .ws-btn { align-self: stretch; }
+@container (min-width: 420px) {
+  .ws-product-card { grid-template-columns: 150px minmax(0, 1fr); align-items: center; }
+  .ws-detail { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .ws-product-card .ws-btn { align-self: flex-start; }
+}
+
+.ws-price { font-size: 1.6rem; font-weight: 800; }
+.ws-price span { color: var(--ws-muted); font-size: 12px; font-weight: 600; }
+.ws-stock { font-weight: 600; }
+.ws-stock::before { content: '●'; margin-right: 6px; }
+.ws-stock.is-in { color: var(--ws-brand); }
+.ws .ws-stock.is-out { color: #a4552a; }
+
+.ws-qty { display: flex; align-items: center; align-self: flex-start; border: 1px solid var(--ws-line); border-radius: 8px; background: #fff; }
+.ws .ws-qty button { width: 42px; height: 40px; border: 0; background: none; color: var(--ws-ink); font-size: 1.2rem; }
+.ws-qty output { min-width: 34px; text-align: center; font-weight: 700; }
+
+.ws-line { display: flex; align-items: center; gap: 10px; }
+.ws-thumb { flex: none; width: 44px; }
+.ws-grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ws-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.ws-total { display: flex; justify-content: space-between; gap: 12px; padding-top: 10px; border-top: 1px solid var(--ws-line); font-weight: 800; }
+
+.ws-pay { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin: 8px 0; padding: 10px 12px; border: 1px dashed #aab8b1; border-radius: 8px; background: #f2f4f3; font-family: ui-monospace, Consolas, monospace; }
+.ws-pay em { padding: 1px 8px; border-radius: 999px; background: #fdf0cf; color: #6d5310; font: 700 11px/1.8 system-ui, sans-serif; text-transform: uppercase; }
+
+.ws dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; }
+.ws dt { color: var(--ws-muted); }
+.ws dd { font-weight: 600; text-align: right; }
+
+.ws-done { align-self: center; width: 48px; height: 48px; border-radius: 50%; background: var(--ws-brand); color: #fff; font-size: 26px; line-height: 48px; text-align: center; }
+
+.ws-error { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px; border: 1px solid #e5b4ae; border-radius: 8px; background: #fdf0ee; color: #7d261c; }
+.ws-error small { font-size: 11px; opacity: 0.85; }
+.ws-error .ws-btn { margin-top: 6px; }
+
+.ws-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ws-card > .ws-total:first-child { padding-top: 0; border-top: 0; }
