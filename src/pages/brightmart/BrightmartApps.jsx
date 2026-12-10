@@ -3,6 +3,7 @@
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { SHOP_ENV } from '../../lab/brightmart-shop.js'
 import { encodePlace } from '../anypoint/console-route.js'
+import { confirmReset } from '../anypoint/OpenConsole.jsx'
 import { useShop } from './useShop.js'
 import WebShop from './WebShop.jsx'
 import MobileApp from './MobileApp.jsx'
@@ -49,9 +50,14 @@ export default function BrightmartApps() {
 
   return (
     <div className="bm-apps">
-      <p className="muted small">
-        Use Brightmart as its customers, staff and partners do. What you do reaches the APIs and the systems of the practice environment: look for it in the logs and in each system.
-      </p>
+      <div className="bm-intro">
+        <p className="muted small">
+          Use Brightmart as its customers, staff and partners do. What you do reaches the APIs and the systems of the practice environment: look for it in the logs and in each system.
+        </p>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={confirmReset} title="Every system working again, no support ticket or scenario active, no orders yet">
+          Reset to default
+        </button>
+      </div>
       <div className="bm-head">
         <div className="bm-switch" role="tablist" aria-label="Brightmart apps">
           {SECTIONS.map(([key, label]) => (

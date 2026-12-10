@@ -37,6 +37,9 @@
 
 .bm-switch { flex-wrap: wrap; margin-bottom: 0; }
 .bm-split[hidden] { display: none; }
+.bm-intro { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.bm-intro p { margin: 0; }
+.bm-intro .btn { flex: none; }
 .bm-head { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-bottom: 16px; }
 .bm-open { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .bm-open-label { color: var(--text-2, var(--muted)); font-size: 12px; margin-right: 4px; }

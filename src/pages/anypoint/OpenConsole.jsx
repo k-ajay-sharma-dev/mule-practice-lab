@@ -157,6 +157,29 @@ function upgradeLegacy(saved) {
   }
 }
 
+// the browser data of the Brightmart apps that belongs to one practice environment (carts, pickup slots, the trace
+// panel); the learner's settings and study progress are kept
+const PRACTICE_KEYS = ['bm.cart', 'bm.app.cart', 'bm.slots', 'bm.livetrace']
+
+// Back to the default practice environment: every system up, every app running, no support ticket or scenario
+// active, no orders yet. Written at once, so the other tabs take it over too, and the page starts again on it.
+export function resetPractice() {
+  const fresh = freshConsole()
+  cancelSave()
+  publish(fresh)
+  fromElsewhere.add(fresh)
+  write(OPEN_KEY, fresh)
+  try {
+    for (const k of PRACTICE_KEYS) localStorage.removeItem(k)
+  } catch {
+    // storage blocked
+  }
+  window.location.reload()
+}
+
+export const confirmReset = () =>
+  window.confirm('Reset the practice environment to its default state?\n\nEvery system and app starts again working, support tickets and scenarios are cleared, and orders, mails and logs are removed. Your study progress and points are kept.') && resetPractice()
+
 // saves the shared console; the Platform and systems tab calls it once, so a change made on any system is kept
 export function useSaveConsole(state) {
   useSaved(OPEN_KEY, state)
@@ -176,8 +199,8 @@ export default function OpenConsole({ route }) {
     <div className="pc-wrap">
       <div className="lab-row-head">
         <p className="muted small lab-grow">A working practice environment with the pages and steps of Anypoint Platform. The order project of Brightmart runs in it with three API layers: open Visualizer to see it. Change anything, break anything, then reset it.</p>
-        <button className="btn btn-sm btn-ghost" onClick={() => setState(freshConsole())}>
-          Reset the console
+        <button className="btn btn-sm btn-ghost" onClick={confirmReset}>
+          Reset to default
         </button>
       </div>
       <AnypointConsole state={state} onChange={setState} title="Practice console" route={route} />

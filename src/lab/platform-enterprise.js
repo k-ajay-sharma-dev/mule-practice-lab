@@ -8,8 +8,8 @@
 // - products-sys-api runs v1 and v2 side by side. store-ops-prc-api still calls v1.
 // - customers-sys-api v1 is deprecated and retires on 31 January 2027. returns-prc-api still calls it.
 // - catalog-prc-api 2.2.0 runs in Sandbox, Production still runs 2.1.0.
-// - carriers-sys-api in Production has an expired carrier key, so its API alert fires. The new key is in brightmart-kv.
-// - promotions-sys-api failed its last deploy in Sandbox, loyalty-sys-api is stopped in Sandbox.
+// - Bayline publishes a new carrier key for Production: it is in brightmart-kv and carriers-sys-api already uses it.
+// Every system and app is healthy on the first morning; the faults to find are the support tickets (brightmart-break.js).
 // - five APIs of phase 3 are designed and published in Exchange as development versions, and not deployed yet.
 // - replenishment-nightly-job runs every night at 02:30.
 import { deepClone } from './clone.js'
@@ -119,8 +119,7 @@ function appOf(s, def, i, env, build = def.build) {
       [LAYER_PROPERTY]: def.layer, 'api.id': apiIdOf(i, env), ...(calls.length && { 'http.timeout': TIMEOUT[def.layer] }),
       ...Object.fromEntries(calls.map((t) => [urlKey(t), internal(t, env)])), ...(client && { 'client.id': client.clientId }), ...(b && { [b.key]: sbx ? b.sbx : b.prd }), ...c.props,
     },
-    // the carrier key of Production was rotated by Bayline, and the app still has the old one
-    secrets: { ...(client && { 'client.secret': client.clientSecret }), ...(b && { [b.secret]: def.name === 'carriers-sys-api' && !sbx ? 'carriers-prd-2025' : secretOf(def, env) }), ...c.secrets },
+    secrets: { ...(client && { 'client.secret': client.clientSecret }), ...(b && { [b.secret]: secretOf(def, env) }), ...c.secrets },
   })
 }
 
@@ -130,20 +129,20 @@ function appOf(s, def, i, env, build = def.build) {
 export const ENTERPRISE_TRAFFIC = [
   { app: 'web-shop-exp-api', env: 'Sandbox', client: 'Brightmart Web Shop', method: 'POST', path: '/checkout', body: '{"cartId":"K-55","payment":"card"}', perMinute: 1, every: 30 },
   { app: 'store-tablet-exp-api', env: 'Sandbox', client: 'Store Tablet', path: '/returns/R-310', perMinute: 1, every: 30 },
-  // four calls in one minute on a tier of three: one of them gets 429
-  { app: 'supplier-exp-api', env: 'Sandbox', client: 'Northwind Supplies', token: 'valid', path: '/purchase-orders/PO-7781', perMinute: 4, every: 30 },
+  // three calls in one minute, as many as their tier allows
+  { app: 'supplier-exp-api', env: 'Sandbox', client: 'Northwind Supplies', token: 'valid', path: '/purchase-orders/PO-7781', perMinute: 3, every: 30 },
   { app: 'mobile-app-exp-api', env: 'Production', client: 'Brightmart Mobile App', path: '/products/H-100', perMinute: 1, every: 30 },
 ]
 
 const MAIL = [
   'Welcome to the integration team. Our estate has 37 APIs in three layers. All of them run in Sandbox. Phase 1, the mobile app with every API it reaches, is live in Production. The web shop, stores, B2B, suppliers, carriers, finance and planning follow in phase 2. Start in Exchange to see the APIs by domain, then open API Manager and Runtime Manager. Here is what waits for you this week.',
   '1. Pelican Wholesale is a new partner. It asked for the Gold tier on partner-b2b-exp-api in Sandbox. Approve the contract in API Manager and send them the client ID of their application.',
-  '2. Northwind Supplies is on the Bronze tier of supplier-exp-api. Monitoring shows 429 answers for them. They asked for Silver.',
+  '2. Northwind Supplies is on the Bronze tier of supplier-exp-api, three calls a minute, and uses all of it. They asked for Silver.',
   '3. products-sys-api runs v1 and v2 side by side. The Instances page of the asset in Exchange shows who still uses v1. It is store-ops-prc-api.',
   '4. customers-sys-api v1 is deprecated and retires on 31 January 2027. returns-prc-api is the last consumer.',
   '5. catalog-prc-api 2.2.0 passed its tests in Sandbox. Production still runs 2.1.0. Promote it. Compare the properties of both environments first, because the hosts and the keys differ.',
-  '6. The carrier alert fired in Production. carriers-sys-api gets 401 from Bayline. Bayline rotated the key. The new one is in the key vault brightmart-kv as carrier-apikey-prd. Update the secure property carrier.apikey.',
-  '7. promotions-sys-api failed its last deploy in Sandbox. Read the logs and fix the property. loyalty-sys-api is stopped in Sandbox while the loyalty platform gets an upgrade.',
+  '6. Bayline rotated the Production carrier key. The new one is in the key vault brightmart-kv as carrier-apikey-prd and carriers-sys-api already uses it: check the secure property carrier.apikey, and disable the old version once no call fails.',
+  '7. Everything runs healthy this morning. To practise finding faults, open Brightmart apps, Support tickets: each ticket breaks one thing on purpose, and Reset to default puts it all back.',
   '8. replenishment-nightly-job runs at 02:30 every night. Check its last run in the Schedules tab.',
   '9. Send POST /checkout to web-shop-exp-api with the API client, then open Visualizer. Follow the order from the web shop through orders-prc-api to the customer in Salesforce, payment, the stock reservation in SAP, warehouse, carrier and the customer mail. Then find the order in the systems: the sales order in SAP (VA03), the API usage of customers-sys-api in Salesforce and the mail in the webmail of the customer on the mail server.',
   'Lena Dorsey, integration lead',
@@ -193,12 +192,6 @@ export function addEnterprise(state) {
   ] }
   // a few deployments, so the configuration history has something to show
   s = change(s, PROMOTE, { jar: `${PROMOTE}-2.2.0-mule-application.jar`, props: { ...s.apps.find((a) => a.name === PROMOTE && a.env === 'Sandbox').props, 'http.timeout': '5000' } })
-  // a rename of a property that the app still needs: the deploy fails
-  const promo = s.apps.find((a) => a.name === 'promotions-sys-api' && a.env === 'Sandbox')
-  const { 'promo.engine.url': url, ...rest } = promo.props
-  s = change(s, 'promotions-sys-api', { model: 'Recreate', props: { ...rest, 'promo.engine.endpoint': url } })
-  // the loyalty platform gets an upgrade, so its System API is stopped in Sandbox
-  s.apps.find((a) => a.name === 'loyalty-sys-api' && a.env === 'Sandbox').status = 'Stopped'
   return enterpriseProjects(s)
 }
 
