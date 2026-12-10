@@ -16,9 +16,9 @@ const loading = (Screen, text) =>
   }
 const GuidedLabsScreen = loading(GuidedLabs, 'Loading the labs…')
 
-const SystemsScreen = () => (
+const SystemsScreen = ({ active }) => (
   <Suspense fallback={<p className="muted">Loading the console…</p>}>
-    <Systems />
+    <Systems active={active} />
   </Suspense>
 )
 
@@ -31,12 +31,18 @@ const VIEWS = [
 
 export default function PlatformLabPage() {
   // a lab or a lab group in the address (Back, Forward or a link) shows the Labs section
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
+  const sys = params.get('sys') // a page of the Platform and systems tab
   const inUrl = params.get('lab') ?? params.get('group') ?? (params.has('incidents') ? 'incidents' : null)
-  const [view, setView] = useState('labs')
+  const [view, setView] = useState(sys ? 'systems' : 'labs')
   useEffect(() => {
     if (inUrl) setView('labs')
-  }, [inUrl])
+    else if (sys) setView('systems')
+  }, [inUrl, sys])
+  const open = (key) => {
+    setView(key)
+    if (key === 'labs' && sys) setParams({}, { replace: true })
+  }
 
   return (
     <div className={`lab-page${view === 'labs' && params.get('lab') ? ' has-lab' : ''}`}>
@@ -44,7 +50,7 @@ export default function PlatformLabPage() {
         <h1>Platform Lab</h1>
         <div className="plp-switch" role="tablist" aria-label="Platform Lab sections">
           {VIEWS.map(([key, label]) => (
-            <button type="button" key={key} role="tab" aria-selected={view === key} onClick={() => setView(key)}>
+            <button type="button" key={key} role="tab" aria-selected={view === key} onClick={() => open(key)}>
               {label}
             </button>
           ))}
@@ -55,7 +61,7 @@ export default function PlatformLabPage() {
       {/* every screen stays mounted so its clock and results survive a tab change */}
       {VIEWS.map(([key, , Screen]) => (
         <div key={key} role="tabpanel" hidden={view !== key}>
-          <Screen />
+          <Screen active={view === key} />
         </div>
       ))}
 

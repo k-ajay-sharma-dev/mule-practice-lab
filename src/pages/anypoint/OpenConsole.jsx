@@ -80,7 +80,7 @@ export function useSaveConsole(state) {
 }
 
 // the Anypoint Platform entry of the Platform and systems tab, which saves for it
-export default function OpenConsole() {
+export default function OpenConsole({ route }) {
   const [state, setState] = useOpenConsole()
   useEffect(() => {
     try {
@@ -97,7 +97,7 @@ export default function OpenConsole() {
           Reset the console
         </button>
       </div>
-      <AnypointConsole state={state} onChange={setState} title="Practice console" />
+      <AnypointConsole state={state} onChange={setState} title="Practice console" route={route} />
     </div>
   )
 }

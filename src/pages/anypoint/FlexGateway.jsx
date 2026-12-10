@@ -434,6 +434,7 @@ function HostNetwork({ state, gw, readOnly, update }) {
       <h3 className="pc-h3">Outbound rules</h3>
       <Table
         heads={['#', 'Destination', 'Port', 'Action', 'Note', '']}
+        sort={false}
         rows={[
           ...gw.egress.map((r, i) => (
             <tr key={i}>

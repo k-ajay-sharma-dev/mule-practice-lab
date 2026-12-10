@@ -6,7 +6,7 @@ import {
 } from '../../lab/platform.js'
 import { packageOf } from '../../lab/platform-packages.js'
 import { addDashboard, addWidget, DASH_METRICS, deleteDashboard, depthsOf, metricOf, openTrace, removeWidget, setDashboard, tracesOf, viewDashboard, viewDashboards, viewTraces } from '../../lab/platform-observability.js'
-import { bucketsOf, COLORS } from './charts.js'
+import { bucketsOf, COLORS, lively } from './charts.js'
 import { Btn, Chart, Check, Dot, Errors, Field, Input, Link, Modal, Note, Select, SideNav, Table, Tabs } from './parts.jsx'
 import { LogLines } from './RuntimeManager.jsx'
 
@@ -249,15 +249,15 @@ function Dashboard({ state, update, target, go }) {
         {tab === 'Flows' && line('Failures by Flow', (l) => l.filter(isFailed).length, COLORS.red)}
         {tab === 'JVM' && (
           <>
-            {line('Heap Usage', (l, i) => heapOf(state, app, ...b.ranges[i]), COLORS.violet, { unit: '%', max: 100 })}
+            {line('Heap Usage', (l, i) => lively(heapOf(state, app, ...b.ranges[i]), `${app.name}:mem`, b.ranges[i][1], 7), COLORS.violet, { unit: '%', max: 100 })}
             {line('Old Gen GC Count', (l, i) => (heapOf(state, app, ...b.ranges[i]) > 95 ? 18 : heapOf(state, app, ...b.ranges[i]) > 60 ? 4 : 1), COLORS.teal)}
             {line('Thread Count', () => (app.status === 'Running' ? 62 : 0))}
           </>
         )}
         {tab === 'Infrastructure' && (
           <>
-            {line('System CPU % Utilization', (l, i) => cpuOf(state, app, ...b.ranges[i]), COLORS.teal, { unit: '%', max: 100 })}
-            {line('Memory Utilization', (l, i) => heapOf(state, app, ...b.ranges[i]), COLORS.violet, { unit: '%', max: 100 })}
+            {line('System CPU % Utilization', (l, i) => lively(cpuOf(state, app, ...b.ranges[i]), `${app.name}:cpu`, b.ranges[i][1], 4), COLORS.teal, { unit: '%', max: 100 })}
+            {line('Memory Utilization', (l, i) => lively(heapOf(state, app, ...b.ranges[i]), `${app.name}:mem`, b.ranges[i][1], 7), COLORS.violet, { unit: '%', max: 100 })}
           </>
         )}
         {tab === 'Policies' && line('Policy Violations', (l) => l.filter((e) => e.pol).length, COLORS.red)}

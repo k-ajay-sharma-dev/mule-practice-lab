@@ -4,6 +4,8 @@ import { hasSide, sideView } from '../../lab/platform-sides.js'
 import { Btn } from './parts.jsx'
 import PageGuard from './PageGuard.jsx'
 import { LabNav } from '../lab/lab-nav.js'
+import { decodePlace, encodePlace } from './console-route.js'
+import { DEPLOY_MS, DeployToast } from './deploy-progress.jsx'
 import '../lab/lab-toolbar.css'
 import './anypoint.css'
 import '../lab/platform-skin.css'
@@ -231,7 +233,6 @@ export const Badge = ({ name }) => (
   </span>
 )
 
-const STARTING_MS = 1400
 // the systems that keep a Production side of their own in a lab state (platform-sides.js), by product
 const SIDED = { SAP: 'sap', Workday: 'workday', ServiceNow: 'servicenow', Shopify: 'shopify', 'Partner Manager': 'b2b' }
 const PRD = 'Production'
@@ -240,8 +241,9 @@ const PRD = 'Production'
 // start opens a product instead of the home page; bare leaves out the Anypoint header and menu (the Systems tab)
 // `ticket` is the Jira ticket of a lab ({ issue, steps, done }), shown on the Jira board
 // `onBack` shows a button back to the list of labs in full screen, where the page around the console is hidden
-export default function AnypointConsole({ state, onChange: update, guide, title, start, bare, onBack, ticket }) {
-  const [place, setPlaceNow] = useState({ product: start ?? 'Home' })
+// `route` ({ at, popped, go }) keeps the page in the address; only the console the learner looks at gets one
+export default function AnypointConsole({ state, onChange: update, guide, title, start, bare, onBack, ticket, route }) {
+  const [place, setPlaceNow] = useState(() => decodePlace(route?.at) ?? { product: start ?? 'Home' })
   // the pages seen before, for the Back button: each move to another page adds the page it leaves
   const [trail, setTrail] = useState([])
   const placeNow = useRef(place)
@@ -253,7 +255,16 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
     setTrail((t) => [...t.slice(-49), from])
     placeNow.current = to
     setPlaceNow(to)
+    route?.go(encodePlace(to))
   }
+  // the browser's Back and Forward, or a link, change the address: show that page
+  useEffect(() => {
+    if (!route) return
+    const next = decodePlace(route.at) ?? (route.popped ? { product: start ?? 'Home' } : null)
+    if (!next || encodePlace(next) === encodePlace(placeNow.current)) return
+    placeNow.current = next
+    setPlaceNow(next)
+  }, [route?.at, route?.popped])
   function back() {
     const to = trail.at(-1)
     if (!to) return
@@ -262,6 +273,7 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
     setTrail((t) => t.slice(0, -1))
     placeNow.current = to
     setPlaceNow(to)
+    route?.go(encodePlace(to))
   }
   const backTitle = trail.length ? 'Back to the page before' : 'No page before this one'
   const [menu, setMenu] = useState(false)
@@ -293,7 +305,7 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
 
   useEffect(() => {
     if (!starting) return undefined
-    const timer = setTimeout(() => update(finishDeploys), STARTING_MS)
+    const timer = setTimeout(() => update(finishDeploys), DEPLOY_MS)
     return () => clearTimeout(timer)
   }, [starting, update])
 
@@ -322,7 +334,7 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
   const setEnv = (env) => {
     update((s) => ({ ...s, env }))
     setEnvs(false)
-    setPlaceNow((p) => ({ product: p.product }))
+    setPlace((p) => ({ product: p.product }))
   }
   const Page = PRODUCTS[place.product]
   const sideKey = SIDED[place.product]
@@ -348,14 +360,17 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
                 </button>
               </div>
             ))}
-          {/* with no console header, the page Back sits in the lab bar */}
-          {bare && (
-            <div className="lab-bar-group">
-              <button type="button" className="lab-btn" disabled={!trail.length} onClick={back} title={backTitle}>
-                ← Back
+          {/* the lab's own controls, kept out of the product's header */}
+          <div className="lab-bar-group">
+            <button type="button" className="lab-btn pc-back" disabled={!trail.length} onClick={back} title={backTitle}>
+              ← Back
+            </button>
+            {!bare && (
+              <button type="button" className="lab-btn" onClick={() => go({ product: 'Inbox' })}>
+                Inbox{unread > 0 ? ` (${unread})` : ''}
               </button>
-            </div>
-          )}
+            )}
+          </div>
           <div className="lab-bar-group" role="group" aria-label="Lab clock">
             <span className="lab-bar-label">Lab clock</span>
             <b className="lab-bar-time">{dayText(state.clock)}</b>
@@ -399,20 +414,15 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
         <button type="button" className="pc-burger" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
           ☰
         </button>
-        <button type="button" className="pc-top-btn pc-back" disabled={!trail.length} onClick={back} title={backTitle}>
-          ← Back
-        </button>
         {place.product !== 'Home' && <Badge name={place.product} />}
         <b className="pc-grow">{place.product === 'Home' ? 'Anypoint Platform' : place.product}</b>
-        <button type="button" className="pc-top-btn" onClick={() => go({ product: 'Inbox' })}>
-          Inbox{unread > 0 && <i>{unread}</i>}
-        </button>
         <span className="pc-org ap-top-org" title="Business group">Brightmart Lab</span>
         <span className="pc-avatar ap-top-me" title="Your profile" aria-hidden="true">
           YO
         </span>
       </header>
       )}
+      <DeployToast state={state} />
       <div className={`pc-body${guide && showGuide ? ' with-guide' : ''}`}>
         <div className="pc-page">
           {menu && (
@@ -447,7 +457,7 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
             <PageGuard key={place.product} name={place.product}>
             <Suspense fallback={<main className="pc-main"><p className="pc-empty">Opening {place.product}.</p></main>}>
               {sided && (
-                <div className="pc-side" role="group" aria-label={`Side of ${place.product}`}>
+                <div className="pc-sidesw" role="group" aria-label={`Side of ${place.product}`}>
                   <span>System of</span>
                   {['Sandbox', PRD].map((e) => (
                     <button key={e} type="button" className={(onPrd ? PRD : 'Sandbox') === e ? 'on' : ''} aria-pressed={(onPrd ? PRD : 'Sandbox') === e} onClick={() => setSides((x) => ({ ...x, [place.product]: e }))}>

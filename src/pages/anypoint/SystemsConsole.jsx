@@ -1,6 +1,9 @@
 // The Platform and systems tab of the Platform Lab: Anypoint Platform and every outside system, each on its own,
 // all in one practice environment. A change made on one shows on the others.
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useContext, useEffect, useState } from 'react'
+import { useNavigationType, useSearchParams } from 'react-router-dom'
+import { SidebarRoom } from '../../components/sidebar.js'
+import './skins/systems-rail.css'
 import AnypointConsole, { Badge } from './AnypointConsole.jsx'
 import OpenConsole, { useOpenConsole, useSaveConsole } from './OpenConsole.jsx'
 
@@ -23,10 +26,50 @@ const SYSTEMS = [
 ]
 const ALL = SYSTEMS.flatMap(([, list]) => list)
 
-export default function SystemsConsole() {
+const NAV_KEY = 'pl.sysnav' // 'full' | 'icons'
+const readNav = () => {
+  try {
+    return localStorage.getItem(NAV_KEY)
+  } catch {
+    return null
+  }
+}
+const known = (product) => (ALL.some((x) => x[0] === product) ? product : null)
+
+// `active`: this tab is on screen
+export default function SystemsConsole({ active = true }) {
   const [state, setState] = useOpenConsole()
-  const [pick, setPick] = useState(ANYPOINT)
-  const [pipelineOpened, setPipelineOpened] = useState(false)
+  const [params, setParams] = useSearchParams()
+  const popped = useNavigationType() === 'POP'
+  const inUrl = known(params.get('sys'))
+  const [pick, setPick] = useState(inUrl ?? ANYPOINT)
+  const [pipelineOpened, setPipelineOpened] = useState(inUrl === CICD)
+  // the systems list folds to icons so the product gets the width, until the learner opens it
+  const [icons, setIcons] = useState(() => (readNav() ?? (window.innerWidth < 1600 ? 'icons' : 'full')) === 'icons')
+  const toggleIcons = () => {
+    setIcons(!icons)
+    try {
+      localStorage.setItem(NAV_KEY, icons ? 'full' : 'icons')
+    } catch {
+      // storage blocked
+    }
+  }
+  // and the site's own menu folds on laptop screens
+  const setRoom = useContext(SidebarRoom)
+  useEffect(() => {
+    if (!active || !setRoom) return undefined
+    setRoom(true)
+    return () => setRoom(false)
+  }, [active, setRoom])
+  useEffect(() => {
+    if (!active) return
+    if (!inUrl) setParams({ sys: pick }, { replace: true })
+    else if (inUrl !== pick) {
+      if (inUrl === CICD) setPipelineOpened(true)
+      setPick(inUrl)
+    }
+  }, [active, inUrl])
+  const route = active && inUrl === pick ? { at: params.get('at'), popped, go: (at) => setParams({ sys: pick, at }) } : undefined
   const [find, setFind] = useState('')
   useSaveConsole(state)
   const q = find.trim().toLowerCase()
@@ -34,17 +77,21 @@ export default function SystemsConsole() {
   const choose = (product) => {
     if (product === CICD) setPipelineOpened(true)
     setPick(product)
+    setParams({ sys: product })
   }
   const label = ALL.find((x) => x[0] === pick)?.[1] ?? pick
   return (
-    <div className="pc-wrap pc-skin sys-wrap">
+    <div className={`pc-wrap pc-skin sys-wrap${icons ? ' sys-icons' : ''}`}>
       <nav className="sys-nav" aria-label="Systems">
+        <button type="button" className="sys-fold" aria-expanded={!icons} title={icons ? 'Show the names of the systems' : 'Show icons only'} onClick={toggleIcons}>
+          {icons ? '»' : '« Hide names'}
+        </button>
         <input type="search" className="sys-find" placeholder="Find a system" aria-label="Find a system" value={find} onChange={(e) => setFind(e.target.value)} />
         {groups.map(([g, list]) => (
           <div key={g} className="sys-group">
             <b>{g}</b>
             {list.map(([product, name, text]) => (
-              <button key={product} type="button" title={text} aria-current={product === pick ? 'page' : undefined} className={product === pick ? 'on' : ''} onClick={() => choose(product)}>
+              <button key={product} type="button" title={icons ? `${name}: ${text}` : text} aria-label={name} aria-current={product === pick ? 'page' : undefined} className={product === pick ? 'on' : ''} onClick={() => choose(product)}>
                 <Badge name={product} />
                 <span>
                   <span className="sys-name">{name}</span>
@@ -70,7 +117,7 @@ export default function SystemsConsole() {
       <div className="sys-main">
         {/* Anypoint Platform stays mounted, so its page is still open when you come back to it */}
         <div hidden={pick !== ANYPOINT}>
-          <OpenConsole />
+          <OpenConsole route={pick === ANYPOINT ? route : undefined} />
         </div>
         {/* the pipeline loads the first time it is picked, then stays mounted so its runs survive a switch */}
         {pipelineOpened && (
@@ -80,7 +127,7 @@ export default function SystemsConsole() {
             </Suspense>
           </div>
         )}
-        {pick !== ANYPOINT && pick !== CICD && <AnypointConsole key={pick} state={state} onChange={setState} title={label} start={pick} bare />}
+        {pick !== ANYPOINT && pick !== CICD && <AnypointConsole key={pick} state={state} onChange={setState} title={label} start={pick} bare route={route} />}
       </div>
     </div>
   )

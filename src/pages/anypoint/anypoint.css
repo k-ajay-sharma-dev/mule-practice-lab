@@ -652,6 +652,36 @@ textarea.pc-input {
   border-bottom: 1px solid #edf0f5;
   vertical-align: middle;
 }
+.pc-table th .pc-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+.pc-table th .pc-sort:hover {
+  color: var(--pc-blue);
+}
+.pc-sort span {
+  width: 9px;
+  font-size: 9px;
+}
+.pc-pager {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  color: var(--pc-dim);
+  font-size: 12px;
+}
 .pc-table tbody tr:hover,
 .pc-table tr.on {
   background: #f6fafe;
@@ -3463,9 +3493,9 @@ tr.ms-gr-bad td { color: #b10e1c; }
 }
 
 /* the Sandbox or Production side of a system that keeps both in one lab state */
-.pc-side { display: flex; align-items: center; gap: 6px; padding: 6px 16px; border-bottom: 1px solid var(--pc-line); background: var(--pc-soft); font-size: 13px; color: var(--pc-dim); flex-wrap: wrap; }
-.pc-side button { border: 1px solid var(--pc-line); background: var(--pc-bg); color: var(--pc-text); border-radius: 4px; padding: 3px 10px; font: inherit; cursor: pointer; }
-.pc-side button.on { border-color: var(--pc-blue); background: var(--pc-blue); color: #fff; }
+.pc-sidesw { display: flex; align-items: center; gap: 6px; padding: 6px 16px; border-bottom: 1px solid var(--pc-line); background: var(--pc-soft); font-size: 13px; color: var(--pc-dim); flex-wrap: wrap; }
+.pc-sidesw button { border: 1px solid var(--pc-line); background: var(--pc-bg); color: var(--pc-text); border-radius: 4px; padding: 3px 10px; font: inherit; cursor: pointer; }
+.pc-sidesw button.on { border-color: var(--pc-blue); background: var(--pc-blue); color: #fff; }
 .pc-back:disabled {
   color: var(--pc-dim);
   cursor: default;

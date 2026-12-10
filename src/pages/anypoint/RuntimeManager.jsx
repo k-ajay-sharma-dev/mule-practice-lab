@@ -10,7 +10,8 @@ import { PRIVATE_SPACE } from '../../lab/platform-project.js'
 import { isRtfTarget, rtfDefaults, rtfEndpoint, rtfTargets, RTF_CPU, RTF_LIMIT, RTF_MEMORY } from '../../lab/platform-rtf.js'
 import { NodeTable, ServersPage } from './Servers.jsx'
 import { Btn, Chart, Check, Dot, Errors, Field, Input, Link, Modal, Note, Select, SideNav, Table, Tabs } from './parts.jsx'
-import { bucketsOf, COLORS } from './charts.js'
+import { bucketsOf, COLORS, lively } from './charts.js'
+import { DeployProgress, pendingLines, useDeployStage } from './deploy-progress.jsx'
 import './skins/runtime-manager.css'
 
 const MASK = '••••••'
@@ -316,6 +317,7 @@ function Overview({ app, state, update, go }) {
           </>
         )}
       </dl>
+      <DeployProgress app={app} now={state.clock} />
       {app.incident && (
         <Suspense fallback={<p className="pc-dim">Loading the incident.</p>}>
           <IncidentPanel app={app} update={update} />
@@ -350,8 +352,8 @@ function Overview({ app, state, update, go }) {
       )}
       <div className="pc-charts">
         <Chart title="Mule messages" labels={b.labels} series={[{ name: app.name, color: COLORS.blue, points: each((f, t) => eventsOf(state, target, f, t).filter((e) => e.k !== 'skip').length) }]} />
-        <Chart title="CPU" labels={b.labels} unit="%" max={100} series={[{ name: app.targetType ? app.target : replicaName(app), color: COLORS.teal, points: each((f, t) => cpuOf(state, app, f, t)) }]} />
-        <Chart title="Memory" labels={b.labels} unit="%" max={100} series={[{ name: app.targetType ? app.target : replicaName(app), color: COLORS.violet, points: each((f, t) => heapOf(state, app, f, t)) }]} />
+        <Chart title="CPU" labels={b.labels} unit="%" max={100} series={[{ name: app.targetType ? app.target : replicaName(app), color: COLORS.teal, points: each((f, t) => lively(cpuOf(state, app, f, t), `${app.name}:cpu`, t, 4)) }]} />
+        <Chart title="Memory" labels={b.labels} unit="%" max={100} series={[{ name: app.targetType ? app.target : replicaName(app), color: COLORS.violet, points: each((f, t) => lively(heapOf(state, app, f, t), `${app.name}:mem`, t, 7)) }]} />
       </div>
     </>
   )
@@ -367,7 +369,10 @@ function Logs({ app, state, update }) {
   useEffect(() => update((s) => mark(s, `logs:${app.name}`)), [app.name, update])
   const configs = [...new Set([app.config, ...app.logs.map((l) => l.config)])].sort((a, b) => b - a)
   const from = range === 'all' ? -Infinity : state.clock - Number(range) * HOUR
-  const shown = searchLogs(app, { text, levels, from }).filter((l) => !config || l.config === Number(config))
+  // while the app is Starting, the lines that have arrived so far follow the ones the platform has written
+  const run = useDeployStage(app)
+  const logs = run ? [...app.logs, ...pendingLines(app, run.elapsed, state.clock)] : app.logs
+  const shown = searchLogs({ ...app, logs }, { text, levels, from }).filter((l) => !config || l.config === Number(config))
   return (
     <>
       <div className="pc-bar">

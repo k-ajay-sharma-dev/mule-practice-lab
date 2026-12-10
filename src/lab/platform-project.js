@@ -196,6 +196,15 @@ export function openConsole() {
     newApp('customer-export', { props: { 'blob.account': 'brightmartstore', 'blob.container': 'customer-exports' } }),
     newApp('stock-file-poll', { props: { 'sftp.host': 'sftp.brightmart.lab' }, secrets: { 'sftp.password': 'lab' } }),
   )
+  // each app of the order project was last deployed at its own time, not all at the same second
+  s.apps.forEach((a, i) => {
+    if (!a.updated) a.updated = at(-1 - ((i * 5) % 17), 8 + ((i * 3) % 10), (i * 13 + 7) % 60)
+  })
+  // the estate has System APIs of the same titles, so the ones of the order project say which they are
+  for (const key of ['customers', 'orders', 'inventory']) {
+    const old = LED[key].name
+    for (const list of [s.assets, s.projects, s.apis]) for (const x of list) if (x.name === old) x.name = `${old} (order project)`
+  }
   s.hybrid = defaultHybrid()
   // the SFTP and FTP servers, the storage account and the key vault that the apps of Brightmart talk to
   s.systems = defaultSystems(at(1, 9))

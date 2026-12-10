@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Children, Fragment, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 export const Btn = ({ kind = 'default', className = '', ...props }) => <button type="button" className={`pc-btn pc-btn-${kind} ${className}`} {...props} />
@@ -79,31 +79,122 @@ export function Tabs({ tabs, value, onChange, kind = 'line' }) {
   )
 }
 
-export function Table({ heads, rows, empty = 'Nothing here yet.' }) {
+// The visible text of a cell, read from its elements. A component without children shows one of these props.
+function textOf(node) {
+  if (node === null || node === undefined || typeof node === 'boolean') return ''
+  if (typeof node !== 'object') return String(node)
+  if (Array.isArray(node)) return node.map(textOf).join('')
+  const p = node.props ?? {}
+  if (node.type === 'select' || node.type === 'input') return String(p.value ?? p.defaultValue ?? '')
+  if (p.children !== undefined) return textOf(p.children)
+  const shown = [p.status, p.max === undefined ? p.value : p.label, p.code, p.n, p.s, p.c, p.e?.ack ?? p.e?.status, p.label]
+  return String(shown.find((v) => typeof v === 'string' || typeof v === 'number') ?? '')
+}
+
+const cellsOf = (node) => Children.toArray(node).flatMap((c) => (c.type === Fragment ? cellsOf(c.props.children) : [c]))
+// without a leading weekday and thousands separators
+const sortText = (cell) =>
+  textOf(cell)
+    .trim()
+    .replace(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,?\s+(?=\d)/, '')
+    .replace(/(\d),(?=\d{3}(?!\d))/g, '$1')
+const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
+// a plain number at the start, so that 0.5 comes after 0.25; not a date, a time, a version or an address
+const LEADING = /^[€$£]?(-?\d+(?:\.\d+)?)(?![\d.:/-])/
+const compare = (a, b) => {
+  const x = LEADING.exec(a)
+  const y = LEADING.exec(b)
+  return (x && y && x[1] - y[1]) || collator.compare(a, b)
+}
+
+const PAGE = 25
+const FIRST = { col: -1, dir: 0, page: 0 }
+
+// Click a header to sort: ascending, descending, then the order given. sort={false} is for a list whose order has a meaning.
+export function Table({ heads, rows, empty = 'Nothing here yet.', sort = true }) {
+  const [saved, setView] = useState(FIRST)
+  // another list can take this place on the screen: it starts unsorted, on page 1
+  const sig = heads.map((h) => (typeof h === 'string' ? h : '')).join('|')
+  const view = saved.sig === sig ? saved : FIRST
+  const list = [rows].flat(Infinity).filter((r) => r !== null && r !== undefined && r !== false)
+  // rows that open out or span columns stay exactly as given
+  const plain = list.every((r) => {
+    if (r.type !== 'tr') return false
+    const cells = cellsOf(r.props.children)
+    return cells.length === heads.length && cells.every((c) => !(c.props?.colSpan > 1))
+  })
+  const sortable = (h) => sort && plain && typeof h === 'string' && h.trim() !== ''
+  let shown = rows
+  let pager = null
+  if (plain) {
+    let all = list
+    if (view.dir && sortable(heads[view.col])) {
+      const keyed = list.map((row) => [sortText(cellsOf(row.props.children)[view.col]), row])
+      all = keyed.sort((a, b) => view.dir * compare(a[0], b[0])).map((x) => x[1])
+      shown = all
+    }
+    if (all.length > PAGE) {
+      const last = Math.ceil(all.length / PAGE) - 1
+      const page = Math.min(view.page, last)
+      const from = page * PAGE
+      const to = Math.min(from + PAGE, all.length)
+      shown = all.slice(from, to)
+      pager = (
+        <div className="pc-pager">
+          <span aria-live="polite">
+            {from + 1}–{to} of {all.length}
+          </span>
+          <Btn aria-label="Previous page" disabled={page === 0} onClick={() => setView({ ...view, sig, page: page - 1 })}>
+            ‹
+          </Btn>
+          <Btn aria-label="Next page" disabled={page === last} onClick={() => setView({ ...view, sig, page: page + 1 })}>
+            ›
+          </Btn>
+        </div>
+      )
+    }
+  }
+  const press = (col) => {
+    const dir = view.col !== col || !view.dir ? 1 : view.dir === 1 ? -1 : 0
+    setView({ sig, col, dir, page: 0 })
+  }
   return (
-    <div className="pc-table-box">
-      <table className="pc-table">
-        <thead>
-          <tr>
-            {heads.map((h, i) => (
-              <th key={i} scope="col">
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows}
-          {rows.length === 0 && (
+    <>
+      <div className="pc-table-box">
+        <table className="pc-table">
+          <thead>
             <tr>
-              <td colSpan={heads.length} className="pc-empty">
-                {empty}
-              </td>
+              {heads.map((h, i) => {
+                const dir = view.col === i ? view.dir : 0
+                return (
+                  <th key={i} scope="col" aria-sort={sortable(h) ? (dir === 1 ? 'ascending' : dir === -1 ? 'descending' : 'none') : undefined}>
+                    {sortable(h) ? (
+                      <button type="button" className="pc-sort" onClick={() => press(i)}>
+                        {h}
+                        <span aria-hidden="true">{dir === 1 ? '▲' : dir === -1 ? '▼' : ''}</span>
+                      </button>
+                    ) : (
+                      h
+                    )}
+                  </th>
+                )
+              })}
             </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {shown}
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={heads.length} className="pc-empty">
+                  {empty}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      {pager}
+    </>
   )
 }
 

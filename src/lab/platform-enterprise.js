@@ -21,7 +21,8 @@ import { BRIGHTMART_CUSTOMERS, seedAccounts } from './platform-salesforce.js'
 const SPACE = 'brightmart-ps' // the private space of Brightmart, the same as PRIVATE_SPACE of platform-project.js
 const short = (env) => (env === 'Sandbox' ? 'sbx' : 'prd')
 const internal = (name, env) => `https://${name}-lab1a2.internal-${short(env)}.usa-e2.cloudhub.example/api`
-const apiIdOf = (i, env) => `${env === 'Sandbox' ? 188 : 189}00${String(100 + i)}`
+// scattered like real API instance IDs, not a run of consecutive numbers
+const apiIdOf = (i, env) => `${env === 'Sandbox' ? 188 : 189}${10000 + ((i * 7919 + 4231) % 89989)}`
 const hash = (text) => [...text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, '0')
 
 // ---------- Exchange ----------
@@ -225,7 +226,7 @@ function estateCalls(state) {
       if (!app || key in (app.props ?? {})) continue
       if (s === state) s = structuredClone(state)
       s.apps.find((a) => a.name === from && a.env === env).props[key] = internal(to, env)
-      const api = s.apis.find((a) => a.env === env && a.id === apiIdOf(ESTATE.findIndex((x) => x.name === to), env))
+      const api = s.apis.find((a) => a.env === env && a.label === `${to}-${short(env)}`) // by label: older saves have older IDs
       if (api && !api.contracts.some((c) => c.client === from)) api.contracts.push(ok(from))
     }
   }
