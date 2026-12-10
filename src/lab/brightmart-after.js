@@ -12,6 +12,7 @@
 //   product: the console product to open; note: what the lab simulates; blocked: the step could not be done, status stays.
 import { advance, appNamed, callApi, MINUTE, stamp } from './platform.js'
 import { runSql } from './platform-db.js'
+import { BRIGHTMART_CUSTOMERS } from './platform-salesforce.js'
 import { PRODUCTS, productOf } from './platform-shop.js'
 import { orderPayload, publishAll, statusEvents } from './brightmart-events.js'
 
@@ -27,6 +28,18 @@ const productLink = (product) => ({ label: `Open ${product}`, place: { product }
 const money = (n) => `EUR ${Number(n ?? 0).toFixed(2)}`
 const cents = (n) => Math.round(n * 100) / 100
 const atStore = (order) => order?.fulfilment === 'pickup' || order?.fulfilment === 'curbside'
+// The customer of an order as customers-sys-api reads it from Salesforce (the Sandbox org): the Account with the
+// Brightmart customer ID and the e-mail of its Contact. An order without a customer is the learner's (C-7).
+export function customerOf(state, order) {
+  const id = order?.customerId ?? CUSTOMER.id
+  const org = state?.salesforce?.orgs?.[ENV]
+  const acc = org?.records?.Account?.find((a) => a.Brightmart_Customer_Id__c === id)
+  const email = acc ? org.records.Contact?.find((c) => c.AccountId === acc.Id)?.Email : null
+  const seed = BRIGHTMART_CUSTOMERS.find((c) => c[1] === id)
+  const known = seed ? { name: seed[0], email: seed[5] } : { name: id, email: null }
+  return { id, name: acc?.Name || known.name, email: email || known.email }
+}
+const MAIL_TO = (c) => c.email ?? `customer ${c.id}`
 const itemsText = (order) => (order.items ?? []).map((i) => `${i.qty} x ${i.name}`).join(', ') || 'no items listed'
 
 // One real request from an app of the console to another one, inside the private space, with the caller's client
@@ -125,68 +138,72 @@ function ship(state, order) {
 }
 
 function sendOnItsWay(state, order) {
-  const r = request(state, 'notifications-sys-api', 'POST', '/emails', 'orders-prc-api', { email: CUSTOMER.email, name: CUSTOMER.name, orderId: order.orderId, trackingId: order.trackingId, subject: `Your Brightmart order ${order.orderId} is on its way` })
+  const who = customerOf(state, order)
+  const r = request(state, 'notifications-sys-api', 'POST', '/emails', 'orders-prc-api', { email: who.email, name: who.name, orderId: order.orderId, trackingId: order.trackingId, subject: `Your Brightmart order ${order.orderId} is on its way` })
   if (!r.ok) return failedCall(r.state, 'notifications-sys-api', r)
   return {
     state: advance(r.state, MINUTE),
-    what: `${CUSTOMER.name} gets an e-mail: the parcel is on its way, with the tracking number. The mail leaves through the Brightmart mail server.`,
+    what: `${who.name} gets an e-mail: the parcel is on its way, with the tracking number. The mail leaves through the Brightmart mail server.`,
     note: 'The app has one text for order mails, so the body reads like the confirmation. The subject says the parcel is on its way.',
     product: 'Mail server',
     links: [productLink('Mail server'), logLink('notifications-sys-api')],
-    records: [`Mail to ${CUSTOMER.email}: "Your Brightmart order ${order.orderId} is on its way"${r.data?.messageId ? `, message ID ${r.data.messageId}` : ''}`, ...r.records],
+    records: [`Mail to ${MAIL_TO(who)}: "Your Brightmart order ${order.orderId} is on its way"${r.data?.messageId ? `, message ID ${r.data.messageId}` : ''}`, ...r.records],
   }
 }
 
 function deliver(state, order) {
-  const r = request(state, 'shipments-prc-api', 'POST', '/shipment-events', 'web-shop-exp-api', { orderId: order.orderId, trackingId: order.trackingId, status: 'DELIVERED', signedBy: CUSTOMER.name })
+  const who = customerOf(state, order)
+  const r = request(state, 'shipments-prc-api', 'POST', '/shipment-events', 'web-shop-exp-api', { orderId: order.orderId, trackingId: order.trackingId, status: 'DELIVERED', signedBy: who.name })
   if (!r.ok) return failedCall(r.state, 'shipments-prc-api', r)
   return {
     state: advance(r.state, MINUTE),
-    what: `The driver hands over the parcel and ${CUSTOMER.name} signs. The proof of delivery comes back to Brightmart and the customer is told.`,
+    what: `The driver hands over the parcel and ${who.name} signs. The proof of delivery comes back to Brightmart and the customer is told.`,
     note: 'The driver and the proof of delivery are simulated by the lab: this console has no app that stores the signature. The call to Shipments Process API is real.',
     product: 'Runtime Manager',
     links: [logLink('shipments-prc-api')],
-    records: [`Proof of delivery for ${order.trackingId}, signed by ${CUSTOMER.name}`, ...r.records],
+    records: [`Proof of delivery for ${order.trackingId}, signed by ${who.name}`, ...r.records],
   }
 }
 
 // a mail through notifications-sys-api; it lists the articles and the total of the order as they are now
-const mailCustomer = (state, order, subject) => request(state, 'notifications-sys-api', 'POST', '/emails', 'orders-prc-api', { email: CUSTOMER.email, name: CUSTOMER.name, orderId: order.orderId, subject, items: order.items, total: order.total })
+const mailCustomer = (state, order, subject, who = customerOf(state, order)) => request(state, 'notifications-sys-api', 'POST', '/emails', 'orders-prc-api', { email: who.email, name: who.name, orderId: order.orderId, subject, items: order.items, total: order.total })
 const MAIL_NOTE = 'The app has one text for order mails, so the body reads like the confirmation, with the articles. The subject says what happened.'
-const mailRecord = (subject, r) => `Mail to ${CUSTOMER.email}: "${subject}"${r.data?.messageId ? `, message ID ${r.data.messageId}` : ''}`
+const mailRecord = (who, subject, r) => `Mail to ${MAIL_TO(who)}: "${subject}"${r.data?.messageId ? `, message ID ${r.data.messageId}` : ''}`
 
 // ---------- pickup and curbside ----------
 
 function readyForPickup(state, order) {
+  const who = customerOf(state, order)
   const subject = `Your Brightmart order ${order.orderId} is ready for pickup`
-  const r = mailCustomer(state, order, subject)
+  const r = mailCustomer(state, order, subject, who)
   if (!r.ok) return failedCall(r.state, 'notifications-sys-api', r)
   const curbside = order.fulfilment === 'curbside'
   return {
     state: advance(r.state, MINUTE),
-    what: `The bags are waiting ${curbside ? 'for curbside pickup: the customer parks outside and a colleague brings them to the car' : 'at the pickup counter of the store'}. ${CUSTOMER.name} gets an e-mail that the order is ready.`,
+    what: `The bags are waiting ${curbside ? 'for curbside pickup: the customer parks outside and a colleague brings them to the car' : 'at the pickup counter of the store'}. ${who.name} gets an e-mail that the order is ready.`,
     note: MAIL_NOTE,
     product: 'Mail server',
     links: [productLink('Mail server'), logLink('notifications-sys-api')],
-    records: [mailRecord(subject, r), ...r.records],
+    records: [mailRecord(who, subject, r), ...r.records],
   }
 }
 
 function arrived(state, order) {
   return {
     state: advance(state, MINUTE),
-    what: `${CUSTOMER.name} has parked outside and tapped "I'm here". A colleague is told to bring order ${order.orderId} to the car.`,
+    what: `${customerOf(state, order).name} has parked outside and tapped "I'm here". A colleague is told to bring order ${order.orderId} to the car.`,
     note: 'The tap in the app and the message to the store are simulated by the lab.',
     records: [`Order ${order.orderId}: the customer is here`],
   }
 }
 
 function collect(state, order) {
+  const who = customerOf(state, order)
   return {
     state: advance(state, MINUTE),
-    what: order.fulfilment === 'curbside' ? `A colleague puts the bags in the car and ${CUSTOMER.name} drives off. The order is collected.` : `${CUSTOMER.name} shows the order number at the counter and takes the bags. The order is collected.`,
+    what: order.fulfilment === 'curbside' ? `A colleague puts the bags in the car and ${who.name} drives off. The order is collected.` : `${who.name} shows the order number at the counter and takes the bags. The order is collected.`,
     note: 'The handover in the store is simulated by the lab.',
-    records: [`Order ${order.orderId} collected by ${CUSTOMER.name}`],
+    records: [`Order ${order.orderId} collected by ${who.name}`],
   }
 }
 
@@ -205,8 +222,9 @@ function copies(state, order) {
     return r.out.grids[0]?.rows ?? []
   }
   const has = (table, column, value) => sql(`SELECT * FROM ${table} WHERE ${column} = ${quoted(value)}`).length > 0
-  const customer = order.customerId ?? CUSTOMER.id
-  if (!has('dbo.customers', 'customer_id', customer)) sql(`INSERT INTO dbo.customers (customer_id, name, country, created_at) VALUES (${quoted(customer)}, ${quoted(CUSTOMER.name)}, 'IE', ${quoted(now)})`)
+  const who = customerOf(state, order)
+  const customer = who.id
+  if (!has('dbo.customers', 'customer_id', customer)) sql(`INSERT INTO dbo.customers (customer_id, name, country, created_at) VALUES (${quoted(customer)}, ${quoted(who.name)}, 'IE', ${quoted(now)})`)
   if (!error && !has('dbo.orders', 'order_id', id)) {
     sql(`INSERT INTO dbo.orders (order_id, customer_id, status, total, created_at, shipped_at) VALUES (${quoted(id)}, ${quoted(customer)}, 'DELIVERED', ${Number(order.total) || 0}, ${quoted(now)}, ${atStore(order) ? 'NULL' : quoted(now)})`)
     if (!error) records.push(`SQL Server, dbo.orders: ${id}, ${customer}, DELIVERED, ${money(order.total)}`)
@@ -234,11 +252,11 @@ const BY_CARRIER = [
   EVENT,
   PICK,
   { id: 'ship', status: 'IN_TRANSIT', title: 'The carrier collects the parcel', from: 'Carrier', to: 'shipments-prc-api', system: 'Carrier APIs', run: ship },
-  { id: 'mail', status: 'IN_TRANSIT', title: 'The customer gets a mail', from: 'notifications-sys-api', to: CUSTOMER.email, system: 'Mail server', run: sendOnItsWay },
+  { id: 'mail', status: 'IN_TRANSIT', title: 'The customer gets a mail', from: 'notifications-sys-api', to: MAIL_TO, system: 'Mail server', run: sendOnItsWay },
   { id: 'pod', status: 'DELIVERED', title: 'Delivered, with proof of delivery', from: 'Carrier', to: 'shipments-prc-api', system: 'Carrier APIs', run: deliver },
   COPIES,
 ]
-const READY = { id: 'ready', status: 'READY', step: 'READY_FOR_PICKUP', title: 'Ready for pickup, the customer gets a mail', from: 'notifications-sys-api', to: CUSTOMER.email, system: 'Mail server', run: readyForPickup }
+const READY = { id: 'ready', status: 'READY', step: 'READY_FOR_PICKUP', title: 'Ready for pickup, the customer gets a mail', from: 'notifications-sys-api', to: MAIL_TO, system: 'Mail server', run: readyForPickup }
 const HERE = { id: 'here', status: 'READY', step: 'CUSTOMER_HERE', title: 'The customer says "I\'m here"', action: "Customer: I'm here", from: 'Customer', to: 'Store', system: 'Curbside pickup', run: arrived }
 const COLLECT = { id: 'collect', status: 'DELIVERED', step: 'COLLECTED', title: 'The order is collected', from: 'Store', to: 'Customer', system: 'Store', run: collect }
 const PATHS = {
@@ -273,12 +291,14 @@ export function stagesOf(state, order) {
   const rank = statusesOf(order)
   // an order whose status moved without a journey: the stages up to that status are over
   const moved = order?.journey ? -1 : rank.indexOf(order?.status ?? 'CONFIRMED')
-  const list = pathOf(order).map(({ id, title, action, from, to, system, status }) => ({ id, title, action, from, to, system, status, event: journey[id] ?? null, done: Boolean(journey[id]) || (moved > 0 && rank.indexOf(status) <= moved), next: false }))
+  const list = pathOf(order).map(({ id, title, action, from, to, system, status }) => ({ id, title, action, from, to: toOf(state, order, to), system, status, event: journey[id] ?? null, done: Boolean(journey[id]) || (moved > 0 && rank.indexOf(status) <= moved), next: false }))
   const next = !isClosed(order) && list.find((x) => !x.done)
   if (next) next.next = true
   return list
 }
 
+// where a stage goes: a fixed place, or the customer of the order (the mail stages)
+const toOf = (state, order, to) => (typeof to === 'function' ? to(customerOf(state, order)) : to)
 const eventOf = (state, stage, result) => ({ stage: stage.id, title: stage.title, from: stage.from, to: stage.to, system: stage.system, note: null, blocked: false, links: [], t: state.clock, ...result })
 
 // Does the next stage of an order. Returns { state, event }; event is null when there is no such order or nothing left.
@@ -293,11 +313,11 @@ export function nextStage(state, orderId) {
     return { state, event: eventOf(state, stage, { blocked: true, what: `Order ${orderId} is on hold in order management (${reason}), so the next step (${stage.title}) cannot happen and the order keeps its status. Release the hold in the order management app and try again.`, records: [`Order management: order ${orderId} on hold, reason "${reason}"`] }) }
   }
   const { state: after, ...result } = stage.run(state, order)
-  const event = eventOf(after, stage, result)
+  const event = eventOf(after, { ...stage, to: toOf(state, order, stage.to) }, result)
   if (event.blocked || !after.shop) return { state: after, event }
   const moved = withOrder(after, orderId, (o) => ({ status: stage.status, ...(stage.step && { fulfilmentStep: stage.step }), journey: { ...o.journey, [stage.id]: event } }))
   // a new status is a business event for every system that subscribes to it (brightmart-events.js)
-  const extra = stage.id === 'pod' ? { signedBy: CUSTOMER.name } : {}
+  const extra = stage.id === 'pod' ? { signedBy: customerOf(state, order).name } : {}
   return { state: order.status === stage.status ? moved : publishAll(moved, statusEvents(orderOf(moved, orderId), stage.status, extra, moved)), event }
 }
 
@@ -330,7 +350,8 @@ export function outOfStock(state, orderId, sku) {
   const refund = sub ? cents((line.price - price) * line.qty) : only ? total : Math.min(cents(line.price * line.qty), total)
   const items = sub ? order.items.map((i) => (i === line ? { sku: sub.sku, name: sub.name, qty: line.qty, price, substitutedFor: line.sku } : i)) : order.items.filter((i) => i !== line)
   const changed = { ...order, items, total: cents(total - refund) }
-  const stage = { id: 'stock', title: `${line.name} is out of stock`, from: 'Pickers', to: CUSTOMER.email, system: refund ? 'Payments and mail' : 'Mail server' }
+  const who = customerOf(state, order)
+  const stage = { id: 'stock', title: `${line.name} is out of stock`, from: 'Pickers', to: MAIL_TO(who), system: refund ? 'Payments and mail' : 'Mail server' }
 
   let s = state
   const records = []
@@ -351,9 +372,9 @@ export function outOfStock(state, orderId, sku) {
     }
   }
   const subject = only ? `Your Brightmart order ${orderId} is cancelled: ${line.name} is out of stock` : sub ? `Brightmart order ${orderId}: ${sub.name} replaces ${line.name}` : `Brightmart order ${orderId}: ${money(refund)} back for ${line.name}`
-  const mail = mailCustomer(s, changed, subject)
+  const mail = mailCustomer(s, changed, subject, who)
   s = mail.state
-  records.push(...(mail.ok ? [mailRecord(subject, mail)] : [`No mail: notifications-sys-api answered ${mail.status || 'nothing'}`]), ...mail.records)
+  records.push(...(mail.ok ? [mailRecord(who, subject, mail)] : [`No mail: notifications-sys-api answered ${mail.status || 'nothing'}`]), ...mail.records)
   if (mail.ok) notes.push(MAIL_NOTE)
   links.push(mail.ok ? productLink('Mail server') : logLink('notifications-sys-api'))
   const what = sub

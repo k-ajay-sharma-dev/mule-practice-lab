@@ -328,7 +328,14 @@ function archive(s) {
   const drop = new Set(orders.filter(done).slice(0, orders.length - MAX_ORDERS).map((o) => o.orderId))
   if (!drop.size) return s
   const plans = Object.fromEntries(Object.entries(s.bmTraffic.plans).filter(([id]) => !drop.has(id)))
-  return { ...s, shop: { ...s.shop, orders: orders.filter((o) => !drop.has(o.orderId)) }, bmTraffic: { ...s.bmTraffic, plans, archived: s.bmTraffic.archived + drop.size } }
+  // the carrier's scans of these parcels go with them. (The SAP sales orders stay: SAP counts the stock from them.)
+  const carriers = s.systemsOfRecord?.carriers && Object.fromEntries(Object.entries(s.systemsOfRecord.carriers).filter(([id]) => !drop.has(id)))
+  return {
+    ...s,
+    shop: { ...s.shop, orders: orders.filter((o) => !drop.has(o.orderId)) },
+    ...(carriers && { systemsOfRecord: { ...s.systemsOfRecord, carriers } }),
+    bmTraffic: { ...s.bmTraffic, plans, archived: s.bmTraffic.archived + drop.size },
+  }
 }
 
 // the work of one slot: at most `most` steps, so one tick never does much at once. The rare jobs of the back office

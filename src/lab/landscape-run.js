@@ -7,12 +7,15 @@ import { sendTest, TEST_MRN } from './platform-hl7.js'
 import { requestTest as requestB2bTest } from './platform-b2b.js'
 import { createTestOrder } from './platform-shopify.js'
 import { sideView } from './platform-sides.js'
+import { TRADE_ACCOUNTS } from './platform-shop.js'
 import { SCAN_HEADER } from './failures/setup-azure-files.pkg.js'
 import { gauges, landed, NAMES, snapshot } from './landscape-probes.js'
 import { defOf, layerOf, planApps, planOf, routeOf, systemsOfApp, SYSTEMS } from './landscape-model.js'
 
 const PRD = 'Production'
 const PARTNER_ID = 'bayside-foods'
+// the trade account of the partner that orders by REST (Driftwood Cafes, B-1001): a business customer, not a shopper
+const TRADE = TRADE_ACCOUNTS[0]
 const DEFAULTS = { customerId: 'C-7', sku: 'H-100', orderId: 'O-2001', storeId: 'S-12' }
 const treeApps = (h) => [h.app, ...h.children.flatMap(treeApps)]
 const clip = (t, n = 240) => (String(t).length > n ? `${String(t).slice(0, n)}...` : String(t))
@@ -50,8 +53,8 @@ export const SCENARIOS = [
     api({ title: 'The refund is booked in the ledger', app: 'refund-ledger-sys-api', m: 'POST', p: () => '/refunds/test?count=1', wait: 1 }),
     api({ title: 'The pickup is announced', app: 'store-pickup-sys-api', m: 'POST', p: () => '/pickups/test?count=1', wait: 2 }),
   ] },
-  { id: 'b2b-rest', channel: 'partner', title: 'Partner B2B order by REST', blurb: 'Driftwood Cafes orders through the partner API. It uses the same Orders Process API as the web shop, so the order reaches SAP, the payment provider, the warehouse and the carrier.', steps: [
-    api({ title: 'The partner posts an order', as: 'Driftwood Cafes', token: 'valid', app: 'partner-b2b-exp-api', m: 'POST', p: () => '/orders', body: (x) => JSON.stringify({ cartId: 'K-77', payment: 'invoice', customerId: x.customerId, sku: x.sku, qty: 24 }) }),
+  { id: 'b2b-rest', channel: 'partner', title: 'Partner B2B order by REST', blurb: `${TRADE.name} (trade account ${TRADE.id}) orders through the partner API. It uses the same Orders Process API as the web shop, so the order reaches SAP, the payment provider, the warehouse and the carrier.`, steps: [
+    api({ title: 'The partner posts an order', as: TRADE.name, token: 'valid', app: 'partner-b2b-exp-api', m: 'POST', p: () => '/orders', body: (x) => JSON.stringify({ cartId: 'K-77', payment: 'invoice', customerId: TRADE.id, sku: x.sku, qty: 24 }) }),
   ] },
   { id: 'b2b-edi', channel: 'partner', title: 'B2B EDI 850 order from Partner Manager to the SAP IDoc', blurb: 'Bayside Foods sends an X12 850 over AS2. Partner Manager validates it and answers a 997. The order API creates an order for it and the order is sent to SAP as an ORDERS05 IDoc.', steps: [
     custom({ title: 'Bayside Foods sends a test 850', apps: ['b2b-orders-sys-api'], systems: ['b2b'], run: (s, env) => (env === PRD ? sideView(requestB2bTest(sideView(s, PRD), PARTNER_ID), PRD) : requestB2bTest(s, PARTNER_ID)), wait: 5, listeners: ['b2b-orders-sys-api'] }),

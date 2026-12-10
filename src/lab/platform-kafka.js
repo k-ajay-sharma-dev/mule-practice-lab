@@ -121,6 +121,16 @@ const clusterOf = (s, name) => s.kafka?.clusters?.[name]
 const newGroup = () => ({ members: [], offsets: {}, positions: {}, topics: [], state: 'Empty', generation: 0, history: [] })
 const num = (t, key) => Number(t.config[key] ?? TOPIC_DEFAULTS[key])
 export const startOf = (p) => p.logStart ?? 0
+// retention.bytes: the oldest records of a partition go once the partition is larger. lab-made: record by record, a real
+// broker deletes whole segments; the newest record always stays.
+function trimBytes(t, p) {
+  const max = num(t, 'retention.bytes')
+  if (!(max >= 0)) return
+  let total = p.messages.reduce((n, m) => n + (m.size ?? 0), 0)
+  let drop = 0
+  while (total > max && drop < p.messages.length - 1) total -= p.messages[drop++].size ?? 0
+  if (drop) p.messages.splice(0, drop)
+}
 export const endOf = (p) => p.nextOffset ?? 0
 
 // The controller places replicas on brokers that are up. lab-made: with too few up, it uses every broker.
@@ -161,6 +171,7 @@ function tidy(c, now) {
     const keep = num(t, 'retention.ms')
     for (const p of t.partitions) {
       if (policy.includes('delete') && keep >= 0) p.messages = p.messages.filter((m) => m.t >= now - keep)
+      if (policy.includes('delete')) trimBytes(t, p)
       if (policy.includes('compact')) {
         const last = new Map()
         for (const m of p.messages) if (m.t < now - ACTIVE_SEGMENT) last.set(m.key, m.offset)
@@ -305,10 +316,10 @@ function produceOn(s, c, topic, record = {}, principal = null) {
   const offset = endOf(p)
   p.messages.push({ offset, key, value, headers, t: s.clock ?? 0, size })
   p.nextOffset = offset + 1
-  if (p.messages.length > MAX_KEEP) {
-    p.messages.splice(0, p.messages.length - MAX_KEEP)
-    p.logStart = p.messages[0].offset
-  }
+  const before = p.messages.length
+  if (policy.includes('delete')) trimBytes(t, p)
+  if (p.messages.length > MAX_KEEP) p.messages.splice(0, p.messages.length - MAX_KEEP)
+  if (p.messages.length < before) p.logStart = p.messages[0].offset
   return { ok: true, topic, partition: p.id, offset, timestamp: s.clock ?? 0, size }
 }
 

@@ -29,6 +29,8 @@ const OPEN = [
   ['#/signin?next=/ops', 'Operations', 'brightmart-ops'],
   ['#/partners', 'Partner portal', 'brightmart-partners'],
   ['#/handheld', 'Handheld', 'brightmart-handheld'],
+  ['#/pos', 'Store till', 'brightmart-pos'],
+  ['#/mail', 'Customer mail', 'brightmart-mail'],
   ['#/shop', 'Web shop', 'brightmart-shop'],
   ['#/phone', 'Mobile app', 'brightmart-phone'],
 ]

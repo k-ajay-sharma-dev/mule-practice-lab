@@ -38,7 +38,7 @@ import { HOST as FTP_HOST, NAME as FTP_APP } from './setup-ftp.pkg.js'
 import { blobName, CUSTOMERS as BLOB_CUSTOMERS, FLOW as BLOB_FLOW, NAME as BLOB_APP, rejectsName } from './setup-azure-blob.pkg.js'
 import { NAME as FILES_APP, PICKS as FILES_PICKS, SCAN_HEADER } from './setup-azure-files.pkg.js'
 import {
-  accessOf as sfFieldAccess, apiEnabled as sfApiEnabled, assignPermset, BASE as SF_BASE, BRIGHTMART_CUSTOMERS, createConnectedApp as sfCreateConnectedApp, createPermset, createUser as sfCreateUser, newOrg, newSalesforce, objectAccess as sfObjectAccess,
+  accessOf as sfFieldAccess, apiEnabled as sfApiEnabled, assignPermset, BASE as SF_BASE, BRIGHTMART_BUSINESS, BRIGHTMART_CUSTOMERS, createConnectedApp as sfCreateConnectedApp, createPermset, createUser as sfCreateUser, newOrg, newSalesforce, objectAccess as sfObjectAccess,
   orgOf as sfOrgOf, seedAccounts, setApiEnabled, setConnectedApp, setFieldAccess, setObjectAccess,
 } from '../platform-salesforce.js'
 import { MEMBERS as SF_MEMBERS, NAME as SF_APP, TEST as SF_TEST } from './sf-setup.pkg.js'
@@ -1334,6 +1334,11 @@ function part5Start() {
       const [acc] = seedAccounts(s, org, [{ Name: name, Type: 'Customer', BillingCity: city, BillingCountry: country, Brightmart_Customer_Id__c: hc, Loyalty_Tier__c: tier }])
       const [first, last] = name.split(' ')
       if (acc?.id) seedAccounts(s, org, [{ FirstName: first, LastName: last, Email: email, AccountId: acc.id }], 'Contact')
+    }
+    // the trade accounts of the partners (Driftwood Cafes orders through partner-b2b-exp-api as B-1001)
+    for (const b of BRIGHTMART_BUSINESS) {
+      const [acc] = seedAccounts(s, org, [b.account])
+      if (acc?.id) seedAccounts(s, org, [{ ...b.contact, AccountId: acc.id }], 'Contact')
     }
   }
   const y = newSapSystem(clock)

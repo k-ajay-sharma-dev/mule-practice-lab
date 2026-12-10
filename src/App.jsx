@@ -32,6 +32,7 @@ const SignIn = lazy(() => import('./pages/enterprise/SignIn.jsx'))
 const EnterpriseApp = lazy(() => import('./pages/enterprise/Shell.jsx'))
 const Handheld = lazy(() => import('./pages/handheld/Handheld.jsx'))
 const Pos = lazy(() => import('./pages/pos/Pos.jsx'))
+const Webmail = lazy(() => import('./pages/mail/Webmail.jsx'))
 
 // A crash on one page shouldn't follow you to the next, so the boundary resets on navigation.
 function PageBoundary({ children }) {
@@ -66,6 +67,7 @@ export default function App() {
           ['/partners/*', <EnterpriseApp key="partners" portal="partners" />],
           ['/handheld', <Handheld key="handheld" />],
           ['/pos', <Pos key="pos" />],
+          ['/mail', <Webmail key="mail" />],
         ].map(([path, element]) => (
           <Route key={path} path={path} element={<Suspense fallback={<div className="workspace-loading muted small">Loading…</div>}>{element}</Suspense>} />
         ))}

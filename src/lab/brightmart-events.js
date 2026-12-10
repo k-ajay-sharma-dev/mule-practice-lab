@@ -35,7 +35,7 @@ import { runSql, serverOf, tablesOf, upgradeDatabases } from './platform-db.js'
 import { fillSnowflake, script, asUser } from './platform-snowflake.js'
 import { addContainer, putFile } from './platform-systems.js'
 import { fillSap } from './platform-sap.js'
-import { ensureOrgs } from './platform-salesforce.js'
+import { BRIGHTMART_CUSTOMERS, ensureOrgs } from './platform-salesforce.js'
 import { addIncident, addUser, ciId, fillServicenow, groupId, userOf } from './platform-servicenow.js'
 import { fill as fillObservability, defaultObservability, loggingOf } from './platform-observability.js'
 import { newEntity, upgradeServiceBus } from './platform-servicebus.js'
@@ -54,7 +54,19 @@ export const SB_TOPIC = 'retail-events'
 export const MAX_ATTEMPTS = 10
 export const LAG_ALERT_MS = 30 * 60000 // the lag alert of the monitoring opens an incident after 30 minutes
 const MINUTE = 60000
-const MAX_EVENTS = 150
+// Retention, so a saved console stays small with the background activity of brightmart-traffic.js. The figures are
+// lab-made, the policies are the usual ones: the newest events of each topic, a size limit on the Kafka partitions, a
+// lifecycle rule on the archive container, a purge of old rows. What belongs to the learner (customer C-7) is kept
+// longer, so the events, tasks and rows of the learner's recent orders are still there.
+const LEARNER = 'C-7'
+const BUS_PER_TOPIC = 25 // finished events of other customers, per topic
+const BUS_LEARNER = 60 // events of the learner's own customer
+const BUS_MAX = 300 // hard limit, events still being delivered included
+const TOPIC_BYTES = 32768 // retention.bytes of the Brightmart topics, per partition (about 45 order events)
+const ARCHIVE_KEEP = 150 // blobs of the event archive
+const TASKS_PER_ACCOUNT = 30
+const SF_ORDERS = 200
+const DW_ROWS = 300 // rows per Snowflake fact table
 const LOGGER = 'org.mule.runtime.core.internal.processor.LoggerMessageProcessor'
 const BASE = Date.UTC(2026, 10, 2) // the epoch of the lab clock (platform.js)
 const SQL = 'brightmart-sql'
@@ -65,6 +77,15 @@ const ARCHIVE = 'event-archive'
 const DW = 'BRIGHTMART_DW.EVENTS'
 const MAILS = { 'C-7': 'mara.quinn@mail.example' }
 const NAMES = { 'C-7': 'Mara Quinn' }
+// a customer as Salesforce knows it (the Account with the Brightmart customer ID and the e-mail of its Contact), so every
+// customer of the shop gets their own mails and documents; the seeded retail customers when the org has no record
+function customerOf(s, id) {
+  const org = s.salesforce?.orgs?.[ENV]
+  const acc = org?.records?.Account?.find((a) => a.Brightmart_Customer_Id__c === id)
+  const email = acc ? org.records.Contact?.find((c) => c.AccountId === acc.Id)?.Email : null
+  const seed = BRIGHTMART_CUSTOMERS.find((c) => c[1] === id)
+  return { name: acc?.Name || seed?.[0] || NAMES[id] || null, email: email || seed?.[5] || MAILS[id] || null }
+}
 
 // ---------- small helpers ----------
 
@@ -84,6 +105,19 @@ const hex = (text) => {
 const keep = (list, item, max) => {
   list.push(item)
   if (list.length > max) list.splice(0, list.length - max)
+}
+// removes the oldest items (the list is oldest first) that are not protected until at most max are left, in place
+const trimOldest = (list, max, kept = () => false) => {
+  let over = list.length - max
+  if (over <= 0) return
+  const drop = new Set()
+  for (const x of list) {
+    if (over <= 0) break
+    if (kept(x)) continue
+    drop.add(x)
+    over -= 1
+  }
+  if (drop.size) list.splice(0, list.length, ...list.filter((x) => !drop.has(x)))
 }
 // replaces the parts of the draft with those of a state that a pure system action returned. The bus stays the object
 // the caller holds: the system actions never change it, and the copies being delivered live in it.
@@ -270,7 +304,7 @@ function ensureTopic(s, topic, partitions = 3) {
   if (!c) return false
   if (c.topics[topic]) return true
   const up = c.brokers.filter((b) => b.up).length
-  const r = createTopic(s, CLUSTER, { name: topic, partitions, replicationFactor: Math.max(1, Math.min(3, up)), config: { 'min.insync.replicas': '1' } })
+  const r = createTopic(s, CLUSTER, { name: topic, partitions, replicationFactor: Math.max(1, Math.min(3, up)), config: { 'min.insync.replicas': '1', 'retention.bytes': String(TOPIC_BYTES) } })
   swap(s, r.state)
   return Boolean(s.kafka.clusters[CLUSTER].topics[topic])
 }
@@ -426,6 +460,7 @@ function sfObjects(org) {
 }
 const sfId = (org, type) => `${org.objects[type]?.prefix ?? '000'}${org.pod ?? 'Hu0'}${pad((org.seq = (org.seq ?? 100) + 1), 9)}AAA`
 const sfStamp = (rec, t) => Object.assign(rec, { CreatedDate: rec.CreatedDate ?? isoOf(t), LastModifiedDate: isoOf(t), SystemModstamp: isoOf(t) })
+const learnerAccount = (org) => org.records.Account.find((a) => a.Brightmart_Customer_Id__c === LEARNER)?.Id ?? null
 function sfAccount(org, customerId, p, t) {
   let acc = org.records.Account.find((a) => a.Brightmart_Customer_Id__c === customerId)
   if (!acc) {
@@ -446,7 +481,14 @@ function writeSalesforce(s, ev) {
   const place = { product: 'Salesforce' }
   const task = (subject, description, priority = 'Normal') => {
     const rec = sfStamp({ Id: sfId(org, 'Task'), Subject: subject.slice(0, 255), Status: 'Completed', Priority: priority, ActivityDate: dayOf(t), WhatId: acc.Id, Description: description, Brightmart_Event_Id__c: ev.id }, t)
-    keep(org.records.Task, rec, 300)
+    org.records.Task.push(rec)
+    // the newest activities of each account stay
+    const mine = org.records.Task.filter((x) => x.WhatId === acc.Id)
+    if (mine.length > TASKS_PER_ACCOUNT) {
+      const old = new Set(mine.slice(0, mine.length - TASKS_PER_ACCOUNT))
+      org.records.Task.splice(0, org.records.Task.length, ...org.records.Task.filter((x) => !old.has(x)))
+    }
+    trimOldest(org.records.Task, 300, (x) => x.WhatId === learnerAccount(org))
     return rec
   }
   if (ev.type === 'customer.created' || ev.type === 'customer.updated') {
@@ -483,6 +525,7 @@ function writeSalesforce(s, ev) {
     if (!order) {
       order = sfStamp({ Id: sfId(org, 'Order'), OrderNumber: pad(org.seq, 8), AccountId: acc.Id, EffectiveDate: dayOf(t), Status: 'Activated', TotalAmount: num(p.total), Brightmart_Order_Id__c: p.orderId }, t)
       org.records.Order.push(order)
+      trimOldest(org.records.Order, SF_ORDERS, (x) => x.AccountId === learnerAccount(org))
     }
     const tk = task(`Order ${p.orderId} placed, ${money(p.total)}`, `${(p.items ?? []).map((i) => `${i.qty} x ${i.name ?? i.sku}`).join(', ')}. ${p.channel ?? 'web'}, ${p.fulfilment ?? 'delivery'}.`)
     return { id: order.Id, text: `Order ${order.OrderNumber} (${p.orderId}) and Task ${tk.Id} on ${acc.Name}`, place }
@@ -573,6 +616,9 @@ function writeSnowflake(s, ev, consumer) {
   if (!y.dbs[db].schemas[schema].tables?.[table]) script(y, `CREATE TABLE IF NOT EXISTS ${DW}.${table} (${DW_TABLES[table]}); GRANT SELECT, INSERT ON TABLE ${DW}.${table} TO ROLE LOADER`, now)
   const r = asUser(y, `INSERT INTO ${DW}.${table} VALUES (${values.join(', ')})`, now, { user: 'MULE_ETL', role: 'LOADER', wh: 'LOAD_WH', db, schema, client: consumer ?? 'snowflake-sink' })
   if (!r.ok) fail(r.error?.text ?? 'Snowflake refused the row')
+  // the purge task of the warehouse: the oldest rows go, those of the learner's customer stay
+  const rows = y.dbs[db].schemas[schema].tables?.[table]?.rows
+  if (Array.isArray(rows)) trimOldest(rows, DW_ROWS, (row) => Array.isArray(row) && row.includes(LEARNER))
   return { id: ev.id, text: `Snowflake ${DW}.${table}: row ${ev.id} (query ${r.qid ?? r.results?.at(-1)?.qid ?? '-'})`, place: { product: 'Snowflake' } }
 }
 
@@ -584,7 +630,11 @@ function writeArchive(s, ev) {
   const path = `${ev.topic}/${d.slice(0, 4)}/${d.slice(5, 7)}/${d.slice(8, 10)}/${ev.id}-${ev.type}.json`
   const body = JSON.stringify({ eventId: ev.id, type: ev.type, occurredAt: isoOf(ev.t), correlationId: ev.cid, source: ev.source.app, topic: ev.topic, partition: ev.partition ?? null, offset: ev.offset ?? null, data: ev.payload }, null, 2)
   swap(s, putFile(s, `blob:${STORAGE}/${ARCHIVE}`, path, body, { owner: 'event-archive', who: 'event-archive' }))
-  if (!s.systems.storage[STORAGE].containers[ARCHIVE]?.blobs?.[path]) fail('The container did not take the blob')
+  const blobs = s.systems.storage[STORAGE].containers[ARCHIVE]?.blobs
+  if (!blobs?.[path]) fail('The container did not take the blob')
+  // the lifecycle rule of the container: only the newest blobs stay
+  const paths = Object.keys(blobs)
+  if (paths.length > ARCHIVE_KEEP) for (const old of paths.sort((a, b) => (blobs[a].t ?? 0) - (blobs[b].t ?? 0)).slice(0, paths.length - ARCHIVE_KEEP)) delete blobs[old]
   return { id: path, text: `${STORAGE}/${ARCHIVE}/${path}`, place: { product: 'Azure Blob Storage' } }
 }
 
@@ -600,7 +650,7 @@ function writeEdi(s, ev, consumer) {
   const ctx = b2bCtx(s, { name: consumer ?? 'edi-sys-api', env: ENV })
   const p = ev.payload
   if (ev.type === 'order.shipped') {
-    const r = ctx.sendDocument('Bayline Logistics', '856', { shipment: `SH-${String(p.orderId).replace(/\D/g, '')}`, po: p.orderId, bol: `BOL-${String(p.trackingId ?? p.orderId).replace(/\D/g, '')}`, shipTo: NAMES[p.customerId] ?? p.customerId ?? 'Customer', shipToCode: p.customerId ?? 'C-7', lines: (p.items ?? []).map((i) => ({ part: i.sku, qty: num(i.qty), uom: 'EA' })) })
+    const r = ctx.sendDocument('Bayline Logistics', '856', { shipment: `SH-${String(p.orderId).replace(/\D/g, '')}`, po: p.orderId, bol: `BOL-${String(p.trackingId ?? p.orderId).replace(/\D/g, '')}`, shipTo: customerOf(s, p.customerId).name ?? p.customerId ?? 'Customer', shipToCode: p.customerId ?? 'C-7', lines: (p.items ?? []).map((i) => ({ part: i.sku, qty: num(i.qty), uom: 'EA' })) })
     if (!r.ok) fail(r.error ?? 'Partner Manager refused the 856')
     return { id: r.id, text: `X12 856 ship notice to Bayline Logistics, interchange ${r.isa}, ${r.status}`, place: { product: 'Partner Manager' } }
   }
@@ -669,7 +719,7 @@ function writeDataverse(s, ev) {
   const p = ev.payload
   const m = (s.msgraph = fillMsgraph(s.msgraph, s.clock))
   const rows = m.dv.tables.contact.rows
-  const [first, ...rest] = String(p.name ?? NAMES[p.customerId] ?? p.customerId).split(/\s+/)
+  const [first, ...rest] = String(p.name ?? customerOf(s, p.customerId).name ?? p.customerId).split(/\s+/)
   const fields = { firstname: first, lastname: rest.join(' ') || first, ...(p.email && { emailaddress1: p.email }), ...(p.phone && { telephone1: p.phone }), ...(p.city && { address1_city: p.city }), brightmart_customerno: p.customerId }
   const row = rows.find((r) => r.brightmart_customerno === p.customerId)
   if (row) Object.assign(row, fields, { modifiedon: s.clock, by: 'brightmart-integration' })
@@ -680,7 +730,7 @@ function writeDataverse(s, ev) {
 // Mail server: the customer mail
 function writeMail(s, ev) {
   const p = ev.payload
-  const to = p.email ?? MAILS[p.customerId ?? 'C-7'] ?? 'mara.quinn@mail.example'
+  const to = p.email ?? customerOf(s, p.customerId ?? 'C-7').email ?? MAILS['C-7']
   const subject = ev.type === 'payment.refunded' ? `Your Brightmart refund of ${money(p.amount)} is on its way` : ev.type === 'loyalty.points-adjusted' ? `Your Brightmart points: ${num(p.points) > 0 ? '+' : ''}${num(p.points)}` : `Brightmart: ${EVENTS[ev.type]?.title ?? ev.type}`
   const text = ev.type === 'payment.refunded' ? `Hello,\n\nwe have refunded ${money(p.amount)} for order ${p.orderId} to your card. It shows on your statement in 3 to 5 working days.\n\nBrightmart` : `Hello,\n\nyour points balance is now ${p.balance}. ${p.reason ?? ''}\n\nBrightmart`
   const r = webSend(s, 'no-reply@brightmart.example', { to: [to], subject, text })
@@ -873,8 +923,24 @@ function addEvent(s, input, def) {
     }
     ev.copies.push(c)
   }
-  keep(bus.events, ev, MAX_EVENTS)
+  bus.events.push(ev)
+  retainBus(bus)
   return ev
+}
+
+// The bus keeps the newest finished events of each topic, and those of the learner's customer for longer. An event that
+// is still being delivered stays until the hard limit.
+function retainBus(bus) {
+  const mine = (e) => e.refs?.customerId === LEARNER
+  const open = (e) => !e.produced || e.copies.some(isOpen)
+  const drop = new Set()
+  const learner = bus.events.filter(mine)
+  for (const e of learner.slice(0, Math.max(0, learner.length - BUS_LEARNER))) if (!open(e)) drop.add(e)
+  const byTopic = {}
+  for (const e of bus.events) if (!mine(e)) (byTopic[e.topic] ??= []).push(e)
+  for (const list of Object.values(byTopic)) for (const e of list.slice(0, Math.max(0, list.length - BUS_PER_TOPIC))) if (!open(e)) drop.add(e)
+  const kept = bus.events.filter((e) => !drop.has(e)).slice(-BUS_MAX)
+  if (kept.length < bus.events.length) bus.events.splice(0, bus.events.length, ...kept)
 }
 
 // ---------- the clock ----------

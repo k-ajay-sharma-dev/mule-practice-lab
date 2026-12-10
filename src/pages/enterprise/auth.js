@@ -14,16 +14,16 @@ export const PORTALS = {
   partners: { id: 'partners', name: 'Partner portal', product: 'Brightmart Partner Portal', base: '/partners' },
 }
 
-const OPS_MODULES = ['home', 'orders', 'customers', 'payments', 'carts', 'warehouse', 'inventory', 'shipments', 'products', 'pricing', 'store', 'integrations', 'administration']
+const OPS_MODULES = ['home', 'cases', 'orders', 'customers', 'payments', 'carts', 'warehouse', 'inventory', 'shipments', 'products', 'pricing', 'store', 'integrations', 'administration']
 
 // role -> portal and the modules it may open. The registry (modules.js) and the shell read this; nothing else decides access.
 export const ROLES = [
-  { id: 'Customer service agent', portal: 'ops', modules: ['home', 'orders', 'customers', 'payments', 'carts'], text: 'Answers customers, holds, releases and cancels orders, refunds payments.' },
+  { id: 'Customer service agent', portal: 'ops', modules: ['home', 'cases', 'orders', 'customers', 'payments', 'carts'], text: 'Answers customers, holds, releases and cancels orders, refunds payments.' },
   { id: 'Warehouse operator', portal: 'ops', modules: ['home', 'warehouse', 'inventory', 'shipments'], handheld: true, text: 'Waves, picking, packing and shipping; counts stock.' },
   { id: 'Merchandiser', portal: 'ops', modules: ['home', 'products', 'pricing', 'inventory'], text: 'Product data, prices and promotions.' },
   { id: 'Finance analyst', portal: 'ops', modules: ['home', 'payments', 'orders'], text: 'Captures, voids and refunds; checks what was charged.' },
   { id: 'Store associate', portal: 'ops', modules: ['home', 'store', 'inventory'], text: 'Click and collect at the store, stock on the shelf.' },
-  { id: 'Operations administrator', portal: 'ops', modules: [...OPS_MODULES, 'wholesale', 'supply'], handheld: true, platform: true, partners: true, text: 'Every module, the integrations, users and the sign-in audit.' },
+  { id: 'Operations administrator', portal: 'ops', modules: [...OPS_MODULES, 'monitoring', 'wholesale', 'supply'], handheld: true, platform: true, partners: true, text: 'Every module, the integrations, users and the sign-in audit.' },
   { id: 'Wholesale buyer', portal: 'partners', modules: ['home', 'wholesale'], text: 'A business customer: orders in bulk at trade prices.' },
   { id: 'Supplier account manager', portal: 'partners', modules: ['home', 'supply'], text: 'A supplier: confirms and ships purchase orders.' },
 ]

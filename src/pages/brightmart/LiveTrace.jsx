@@ -14,7 +14,7 @@ const SAVE_KEY = 'pl.lab.anypoint2' // the key of the shared practice environmen
 const MIN_W = 300
 const DEFAULT_W = 440
 const KEEP = 150 // the actions the drawer reads
-const APP_NAMES = { shop: 'Web shop', phone: 'Mobile app', ops: 'Operations', partners: 'Partner portal', handheld: 'Handheld', pos: 'Store till' }
+const APP_NAMES = { shop: 'Web shop', phone: 'Mobile app', ops: 'Operations', partners: 'Partner portal', handheld: 'Handheld', pos: 'Store till', mail: 'Webmail' }
 const STATE_TEXT = { done: 'Done', wait: 'Waiting', failed: 'Failed' }
 
 const readJson = (store, key, fallback) => {
