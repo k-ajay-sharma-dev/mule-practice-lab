@@ -2,7 +2,8 @@
 // and the audit log. The rules live in lab/platform-access.js. Two lab tools sit at the end of the menu: Check access
 // on a user, which shows what the platform would answer, and a CI pipeline that deploys with the Mule Maven plugin.
 import { useEffect, useState } from 'react'
-import { mark, stamp } from '../../lab/platform.js'
+import { mark, setVcores, stamp } from '../../lab/platform.js'
+import { subscriptionOf, SUB_ENVS } from '../../lab/platform-replicas.js'
 import {
   accessOf, addMember, addScopes, bgName, checkAccess, createConnectedApp, createEnvironment, createTeam, deleteConnectedApp, deleteTeam, effectiveGrants, envScoped, envsOf, grant, inviteUser,
   PERMISSIONS, reasonFor, removeMember, removeScope, revoke, revokeOldSecret, ROLE_NAMES, ROLES, rotateSecret, runPipeline, SCOPES, scopeEnvScoped, setPipelineAuth, setUserEnabled, teamsOf, TOKEN_URL, USER_GRANTS,
@@ -11,7 +12,7 @@ import { Btn, Check, Copy, Errors, Field, Input, Link, Modal, Note, Radios, Sele
 import './skins/access-management.css'
 
 const SECTIONS = ['Organization', 'Business Groups', 'Users', 'Teams', 'Roles', 'Connected Apps', 'Environments', 'Audit Logs']
-const SEEN = { Users: 'access:users', Teams: 'access:teams', Roles: 'access:roles', 'Connected Apps': 'access:connected-apps', 'Audit Logs': 'access:audit', 'CI pipeline': 'access:ci' }
+const SEEN = { Users: 'access:users', Teams: 'access:teams', Roles: 'access:roles', 'Connected Apps': 'access:connected-apps', 'Audit Logs': 'access:audit', 'CI pipeline': 'access:ci', Subscription: 'access:subscription' }
 const ENV_NAMES = ['Sandbox', 'Production']
 const PERM_NAMES = PERMISSIONS.map((p) => p[0])
 const typeText = (t) => (t === 'user' ? 'App acts on behalf of a user' : 'App acts on its own behalf (client credentials)')
@@ -24,7 +25,7 @@ export default function AccessManagement({ state, update, place, go }) {
   useEffect(() => {
     if (SEEN[section]) update((s) => mark(s, SEEN[section]))
   }, [section, update])
-  const items = [...SECTIONS.map((x) => [x, x]), ...(a.ci ? [null, { title: 'Lab tools' }, ['CI pipeline', 'CI pipeline (lab tool)']] : [])]
+  const items = [...SECTIONS.map((x) => [x, x]), ...(state.subscription ? [['Subscription', 'Subscription']] : []), ...(a.ci ? [null, { title: 'Lab tools' }, ['CI pipeline', 'CI pipeline (lab tool)']] : [])]
   const props = { state, update, place, go }
   return (
     <>
@@ -38,6 +39,7 @@ export default function AccessManagement({ state, update, place, go }) {
         {section === 'Connected Apps' && (place.app ? <AppPage key={place.app} {...props} clientId={place.app} /> : <ConnectedApps {...props} />)}
         {section === 'Environments' && <Environments {...props} />}
         {section === 'Audit Logs' && <AuditLog {...props} />}
+        {section === 'Subscription' && state.subscription && <Subscription {...props} />}
         {section === 'CI pipeline' && a.ci && <Pipeline {...props} />}
       </main>
     </>
@@ -763,6 +765,63 @@ function Environments({ state, update }) {
         </Btn>
       </div>
       <Note>The console switch of the lab uses Sandbox and Production, so a new environment shows here only.</Note>
+    </>
+  )
+}
+
+// the vCores the subscription holds and how each environment spends them (a lab that has state.subscription)
+function Subscription({ state, update }) {
+  const sub = state.subscription
+  const [form, setForm] = useState(() => Object.fromEntries(SUB_ENVS.map((e) => [e, String(sub.alloc[e])])))
+  const [errors, setErrors] = useState([])
+  const [said, setSaid] = useState('')
+  const assigned = SUB_ENVS.reduce((n, e) => n + sub.alloc[e], 0)
+  const save = () => {
+    const r = setVcores(state, Object.fromEntries(SUB_ENVS.map((e) => [e, Number(form[e])])))
+    setErrors(r.errors)
+    if (r.errors.length) return setSaid('')
+    update(() => r.state)
+    setSaid('The allocation is saved. Applications that wait for vCores start by themselves.')
+  }
+  return (
+    <>
+      <div className="pc-title">
+        <h2>Subscription</h2>
+      </div>
+      <dl className="am-facts">
+        <dt>Mule flows (CloudHub 2.0)</dt>
+        <dd>{sub.total} vCores in the subscription</dd>
+        <dt>Assigned to environments</dt>
+        <dd>{Math.round(assigned * 100) / 100} vCores</dd>
+        <dt>Not assigned</dt>
+        <dd>{Math.round((sub.total - assigned) * 100) / 100} vCores</dd>
+      </dl>
+      <Table
+        heads={['Environment', 'Allocated vCores', 'In use', 'Available']}
+        rows={SUB_ENVS.map((env) => {
+          const x = subscriptionOf(state, env)
+          return (
+            <tr key={env}>
+              <td>
+                <b>{env}</b>
+              </td>
+              <td>
+                <Input type="number" min="0" step="0.1" aria-label={`${env} vCores`} value={form[env]} onChange={(v) => setForm({ ...form, [env]: v })} />
+              </td>
+              <td>{x.used}</td>
+              <td className={x.available < 0.5 ? 'pc-bad' : ''}>{Math.max(0, x.available)}</td>
+            </tr>
+          )
+        })}
+      />
+      <Errors list={errors} />
+      <Btn kind="primary" onClick={save}>
+        Save allocation
+      </Btn>
+      <p className="pc-dim" aria-live="polite">
+        {said}
+      </p>
+      <Note>The applications of an environment can use the vCores allocated to it and no more: a deployment that needs more stays Pending. The subscription is bought in total, so vCores given to Production come out of Sandbox, and an environment cannot go below what its applications use now.</Note>
     </>
   )
 }

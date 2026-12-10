@@ -109,7 +109,7 @@ export function Table({ heads, rows, empty = 'Nothing here yet.' }) {
 
 export const Dot = ({ status }) => {
   const good = ['Running', 'Active', 'Started', 'approved', 'OK', 'Succeeded'].includes(status)
-  const bad = ['Failed', 'Alerting', 'rejected', 'revoked'].includes(status)
+  const bad = ['Failed', 'Alerting', 'rejected', 'revoked', 'CrashLoopBackOff'].includes(status)
   const name = status[0].toUpperCase() + status.slice(1)
   return (
     <span className={`pc-status ${good ? 'good' : bad ? 'bad' : 'idle'}`}>

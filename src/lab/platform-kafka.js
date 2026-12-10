@@ -468,7 +468,8 @@ export function kafkaCtx(s, app, node) {
       return { ok: true }
     },
     // like consumer.close(): the members of this caller leave the group, which rebalances at the next poll
-    close: (cluster, groupId) =>
+    // `why` is the reason the group event shows, such as an exceeded max.poll.interval.ms
+    close: (cluster, groupId, why) =>
       on(cluster, (c) => {
         const g = c.groups[groupId]
         if (!g) return ERR.group(groupId)
@@ -478,10 +479,16 @@ export function kafkaCtx(s, app, node) {
           g.state = g.members.length ? 'PreparingRebalance' : 'Empty'
           g.positions = {}
           for (const m of g.members) m.partitions = []
-          note(s, g, 'A member left the group.')
+          note(s, g, why ?? 'A member left the group.')
         }
         return { ok: true }
       }),
+    // like consumer.seek(): the next poll of the group reads this partition from `offset` again (a record that failed)
+    seek(cluster, topic, groupId, partition, offset) {
+      const g = clusterOf(s, cluster)?.groups[groupId]
+      if (g?.positions?.[topic]) g.positions[topic][partition] = Number(offset)
+      return { ok: true }
+    },
     lag: (cluster, topic, groupId) =>
       on(cluster, (c) => {
         tidy(c, s.clock ?? 0)

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, lazy, Suspense } from 'react'
 import {
-  addRmAlert, appNamed, clearStore, deleteStoreKey, hybridTargets, cpuOf, cronError, dayText, deleteApp, rollbackApp, deployApp, endpointOf, eventsOf, heapOf, HOUR, internalOf, jarsOf, LOG_LEVELS, mark, removeRmAlert, REPLICA_SIZES, replicaName, RM_CONDITIONS,
+  addRmAlert, appNamed, clearStore, deleteStoreKey, hybridTargets, cpuOf, cronError, dayText, deleteApp, rollbackApp, deployApp, endpointOf, eventsOf, heapOf, HOUR, internalOf, jarsOf, LOG_LEVELS, mark, removeRmAlert, REPLICA_SIZES, replicaName, RM_CONDITIONS, servingOf,
   RM_SEVERITIES, runNow, RUNTIME_VERSIONS, scheduleText, searchLogs, setRmAlert, setSchedule, restartApp, stamp, startApp, storeEntries, stopApp, TIME_ZONES, UNIT_NAMES,
 } from '../../lab/platform.js'
 import { packageOf } from '../../lab/platform-packages.js'
 import { gb, replicaIds, sizeOf } from '../../lab/platform-capacity.js'
+import { subscriptionOf } from '../../lab/platform-replicas.js'
 import { PRIVATE_SPACE } from '../../lab/platform-project.js'
 import { isRtfTarget, rtfDefaults, rtfEndpoint, rtfTargets, RTF_CPU, RTF_LIMIT, RTF_MEMORY } from '../../lab/platform-rtf.js'
 import { NodeTable, ServersPage } from './Servers.jsx'
@@ -44,6 +45,7 @@ export default function RuntimeManager({ state, update, place, go, openEnv }) {
 function Applications({ state, go }) {
   const [term, setTerm] = useState('')
   const apps = state.apps.filter((a) => a.env === state.env && a.name.includes(term.toLowerCase()))
+  const sub = subscriptionOf(state)
   return (
     <>
       <div className="pc-bar">
@@ -53,6 +55,11 @@ function Applications({ state, go }) {
         <Input value={term} onChange={setTerm} placeholder="Search Applications" aria-label="Search Applications" />
       </div>
       <div className="pc-underline">All Applications ({apps.length})</div>
+      {sub && (
+        <p className="pc-dim">
+          vCores of {state.env}: {sub.used} of {sub.allocated} in use, {Math.max(0, sub.available)} available.
+        </p>
+      )}
       <Table
         heads={['Name', 'Target Name', 'Target Type', 'Status', 'Runtime Version', 'Date Modified']}
         empty="There are no applications in this environment."
@@ -211,30 +218,59 @@ function History({ app, state, update, go }) {
 
 // The replicas of a CloudHub 2.0 application with their size, CPU and memory of the last 10 minutes. The ingress spreads
 // requests round robin, so the lab gives each replica the same share of the load.
-function ReplicaTable({ app, state, update }) {
+function ReplicaTable({ app: given, state, update }) {
+  // a configuration that waits for vCores (Pending) leaves the replicas of the one that runs serving: they are the ones to read
+  const app = given.status === 'Pending' && given.serving ? servingOf(given) : given
   useEffect(() => update((s) => mark(s, `replicas:${app.name}`)), [app.name, update])
   const size = sizeOf(app.vCores)
   const cpu = cpuOf(state, app, state.clock - 10 * 60000, state.clock)
   const heap = heapOf(state, app, state.clock - 10 * 60000, state.clock)
+  // a package that knows how a replica can fail keeps one entry per replica (app.pods): its state, restarts and node
+  const pods = app.pods?.length === app.replicas ? app.pods : null
+  const ready = pods ? pods.filter((p) => p.ready).length : app.replicas
   return (
     <>
-      <h3 className="cp-replicas">Replicas</h3>
-      <Table
-      heads={['Replica', 'Status', 'Size', 'CPU', 'Memory']}
-      rows={replicaIds(replicaName(app), app.replicas).map((id) => (
-        <tr key={id}>
-          <td className="pc-mono">{id}</td>
-          <td>
-            <Dot status={app.status} />
-          </td>
-          <td>
-            {app.vCores} vCores, {gb(size.memory)} ({gb(size.heap)} heap)
-          </td>
-          <td className={cpu >= 85 ? 'pc-bad' : ''}>{cpu}%</td>
-          <td className={heap >= 85 ? 'pc-bad' : ''}>{heap}%</td>
-        </tr>
-      ))}
-      />
+      <h3 className="cp-replicas">Replicas{pods ? ` (${ready} of ${app.replicas} ready)` : ''}</h3>
+      {pods ? (
+        <Table
+          heads={['Replica', 'Status', 'Ready', 'Restarts', 'Node', 'Requests', 'Size', 'CPU', 'Memory']}
+          rows={pods.map((p) => (
+            <tr key={p.id}>
+              <td className="pc-mono">{p.id}</td>
+              <td>
+                <Dot status={p.state} />
+                {p.reason && <small className="pc-dim"> {p.reason}</small>}
+              </td>
+              <td className={p.ready ? '' : 'pc-bad'}>{p.ready ? '1/1' : '0/1'}</td>
+              <td className={p.restarts > 0 ? 'pc-bad' : ''}>{p.restarts}</td>
+              <td className="pc-mono">{p.node}</td>
+              <td>{p.served ?? 0}</td>
+              <td>
+                {app.vCores} vCores, {gb(size.memory)} ({gb(size.heap)} heap)
+              </td>
+              <td className={cpu >= 85 ? 'pc-bad' : ''}>{p.ready ? cpu : 0}%</td>
+              <td className={heap >= 85 ? 'pc-bad' : ''}>{p.ready ? heap : 0}%</td>
+            </tr>
+          ))}
+        />
+      ) : (
+        <Table
+          heads={['Replica', 'Status', 'Size', 'CPU', 'Memory']}
+          rows={replicaIds(replicaName(app), app.replicas).map((id) => (
+            <tr key={id}>
+              <td className="pc-mono">{id}</td>
+              <td>
+                <Dot status={app.status} />
+              </td>
+              <td>
+                {app.vCores} vCores, {gb(size.memory)} ({gb(size.heap)} heap)
+              </td>
+              <td className={cpu >= 85 ? 'pc-bad' : ''}>{cpu}%</td>
+              <td className={heap >= 85 ? 'pc-bad' : ''}>{heap}%</td>
+            </tr>
+          ))}
+        />
+      )}
     </>
   )
 }
@@ -301,7 +337,12 @@ function Overview({ app, state, update, go }) {
         </Note>
       )}
       {app.status === 'Waiting' && <Note>No server of the target is connected, so the deployment waits. It goes out when a server connects to Runtime Manager again.</Note>}
-      {app.error && (
+      {app.status === 'Pending' && (
+        <Note>
+          <b>Pending.</b> {app.error} {app.serving ? `The replicas of config ${app.serving.config} keep serving.` : 'No replica runs, so requests get 503.'} It starts by itself when vCores come free.
+        </Note>
+      )}
+      {app.error && app.status !== 'Pending' && (
         <Note>
           <b>Deployment failed.</b> {app.error}{' '}
           <Link onClick={() => go({ app: app.name, tab: 'Logs' })}>View logs</Link>
@@ -787,7 +828,7 @@ function Alerts({ state, update }) {
           </tr>
         ))}
       />
-      <Note>CloudHub 2.0 applications have two conditions here: Deployment success and Deployment failure. Metric alerts are created in Monitoring.</Note>
+      <Note>CloudHub 2.0 applications have these conditions here: Deployment success, Deployment failure (also when a deployment stays Pending for lack of vCores) and Replica not ready. Metric alerts are created in Monitoring.</Note>
       {creating && <AlertForm state={state} onClose={() => setCreating(false)} onSave={(a) => { update((s) => addRmAlert(s, a)); setCreating(false) }} />}
     </>
   )

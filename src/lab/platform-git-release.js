@@ -45,7 +45,7 @@ export const NO_RELEASE = new Set([
   'p-gov-conformance', 'p-access-roles', 'p-access-connected-app', 'p-sec-props-key', 'p-rel-blue-green',
   'p-rel-canary', 'p-b2b-setup', 'p-snowflake-warehouse', 'p-snowflake-merge', 'p-shopify-webhooks-removed',
   'p-golive-8', 'p-golive-10', 'p-golive-11', 'p-golive-12', 'p-golive-13', 'p-golive-14', 'p-golive-15',
-  'p-golive-16', 'p-golive-18', 'p-golive-19', 'p-golive-20', 'p-golive-21', 'p-golive-22', 'p-golive-23',
+  'p-golive-16', 'p-golive-18', 'p-golive-19', 'p-golive-20', 'p-golive-21', 'p-golive-22', 'p-golive-23', 'p-golive-24', 'p-golive-25',
 ])
 
 export const ASK_RELEASE = new Set([

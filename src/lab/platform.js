@@ -5,7 +5,7 @@ import { newRuntime, newTopology, send } from './engine.js'
 import { defaultSettings } from './policies.js'
 import { BACKENDS } from './platform-led.js'
 import { info, line as logLine, muleError, warn } from './platform-log.js'
-import { attemptsOf, clientApps, deliverable, expire } from './platform-mq.js'
+import { attemptsOf, clientApps, DEFAULT_GROUP, deliverable, expire, groupOf, isFifo, lockTtlOf } from './platform-mq.js'
 import { packageOf, routeOf } from './platform-packages.js'
 import { systemsCtx } from './platform-systems.js'
 import { kafkaCtx, kafkaTick } from './platform-kafka.js'
@@ -34,6 +34,7 @@ import { eachSide, inSide } from './platform-sides.js'
 import { deployProblems, parseMule, problemText } from './platform-xml.js'
 import { addInstance, batchInstanceOf, stopInstance } from './platform-batch.js'
 import { replicaIds } from './platform-capacity.js'
+import { capacityHold, holdText, nodeOf, readyCount, setAllocations } from './platform-replicas.js'
 
 export const MINUTE = 60000
 export const HOUR = 60 * MINUTE
@@ -56,7 +57,7 @@ export const MON_SEVERITIES = ['Low', 'Medium', 'High', 'Critical']
 export const API_ALERT_TYPES = ['Policy Violation', 'Request Count', 'Response Code', 'Response Time']
 export const API_ALERT_CODES = [400, 401, 403, 404, 408, 500, 502, 503]
 export const RM_SEVERITIES = ['Info', 'Warning', 'Critical']
-export const RM_CONDITIONS = ['Deployment success', 'Deployment failure']
+export const RM_CONDITIONS = ['Deployment success', 'Deployment failure', 'Replica not ready']
 
 const pad = (n) => String(n).padStart(2, '0')
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -257,7 +258,7 @@ function runJob(s, app, schedule, manual = false, node) {
   // the broker refuses a publish with credentials that match no client app: nothing is sent or moved
   const mqDenied = (result.send || result.move) && mqAuthError(s, app)
   if (mqDenied) log(s, app, [line('ERROR', `Publish to queue ${result.send?.queue ?? result.move.to} failed. ${mqDenied}`, 'org.mule.extension.mq.internal.AnypointMqPublisher')], s.clock, node)
-  else if (result.send) for (const body of result.send.bodies) put(s, result.send.queue, body)
+  else if (result.send) result.send.bodies.forEach((body, i) => put(s, result.send.queue, body, result.send.groups?.[i]))
   if (result.move && !mqDenied) {
     const from = s.queues.find((q) => q.name === result.move.from)
     for (const m of from?.messages.splice(0) ?? []) put(s, result.move.to, m.body)
@@ -301,9 +302,10 @@ export const stopBatch = (state, app, instanceId) =>
     batchEvent(s, { k: 'batch-stop', app: a.name, env: a.env, job: stopped.job, id: stopped.id, s: 'STOPPED', n: stopped.failed })
   })
 
-function put(s, queue, body) {
+// `group` is the Message Group ID that a publisher sets for a FIFO queue; none means the default group
+function put(s, queue, body, group) {
   const q = s.queues.find((x) => x.name === queue)
-  if (q) q.messages.push({ id: idOf(s, 'm-'), body, deliveries: 0, t: s.clock })
+  if (q) q.messages.push({ id: idOf(s, 'm-'), body, deliveries: 0, t: s.clock, ...(isFifo(q) && { group: String(group ?? '').trim() || DEFAULT_GROUP }) })
 }
 
 // Anypoint MQ: the connector gets an access token with the client ID and secret of a client app of its environment
@@ -323,13 +325,13 @@ export function mqAuthError(s, app) {
 }
 // a publish that the broker refuses raises the error in the flow
 class MqDenied extends Error {}
-const mqPut = (s, app, queue, body) => {
+const mqPut = (s, app, queue, body, group) => {
   const gone = mqAuthError(s, app)
   if (gone) {
     linked(s, app.name, queue, app.env, 401, 5)
     throw new MqDenied(gone)
   }
-  put(s, queue, body)
+  put(s, queue, body, group)
   linked(s, app.name, queue, app.env, 200, 5)
 }
 
@@ -357,10 +359,17 @@ function consumeQueues(s) {
     const ctx = () =>
       ctxOf(s, app, {
         backend: (id) => backendOf(s, app, id),
-        put: (queue, body) => mqPut(s, app, queue, body),
+        put: (queue, body, group) => mqPut(s, app, queue, body, group),
+        queue: { name: q.name, lockMs: lockTtlOf(q), fifo: isFifo(q) },
       })
     const back = []
+    const held = new Set()
     for (const m of now) {
+      // a FIFO message waits behind the failed message of its group until that one is acknowledged or has left the queue
+      if (isFifo(q) && held.has(groupOf(m))) {
+        back.push(m)
+        continue
+      }
       // a message past its attempts on a queue with no dead letter queue: Anypoint MQ keeps redelivering it until its
       // TTL ends. The lab gives it one delivery per back off and logs that delivery once (see below).
       const again = (m.deliveries ?? 0) >= attempts
@@ -385,6 +394,7 @@ function consumeQueues(s) {
               const k = Math.max(0, m.deliveries - attempts)
               m.lockedUntil = s.clock + Math.min((q.lockTtl ?? 2 * MINUTE) * 2 ** Math.min(k, 5), HOUR)
               back.push(m)
+              held.add(groupOf(m))
             }
             done = true
           }
@@ -495,6 +505,22 @@ function callApp(s, target, req) {
     real.rr = ((real.rr ?? -1) + 1) % app.replicas
     replica = real.rr + 1
   }
+  // a replica that is not ready gets no request: the next one that is ready takes it. One that is ready but broken answers
+  // with its error (app.pods, see platform-replicas.js).
+  if (app.pods?.length) {
+    const ready = app.pods.map((p, i) => (p.ready ? i : -1)).filter((i) => i >= 0)
+    if (!ready.length) return done({ status: 503, body: '{"error":"Service Unavailable. No replica is ready."}', error: 'NO_REPLICA' })
+    if (!app.pods[replica - 1]?.ready) replica = (ready.find((i) => i + 1 > replica) ?? ready[0]) + 1
+    const pod = app.pods[replica - 1]
+    pod.served = (pod.served ?? 0) + 1
+    if (pod.fails) {
+      if (!pod.lastLog || s.clock - pod.lastLog >= 10 * MINUTE) {
+        pod.lastLog = s.clock
+        log(s, app, [line('ERROR', pod.fails.log, pod.fails.logger)], s.clock, pod.id)
+      }
+      return done({ status: pod.fails.status, ms: pod.fails.ms ?? 3000, error: pod.fails.error, flow: pod.fails.flow, body: JSON.stringify({ message: pod.fails.text ?? 'Bad Gateway' }) })
+    }
+  }
   const pair = pairing(s, app)
   if (pair.state === 'credentials' || pair.state === 'unknown') return done({ status: 503, body: '{"error":"API is not available. The gateway is waiting for its policies."}', error: 'GATEKEEPER' })
   let extra = {}
@@ -518,7 +544,7 @@ function callApp(s, target, req) {
     memory: () => replicaMemory(real, replica),
     say,
     backend: (id) => backendOf(s, app, id),
-    put: (queue, body) => mqPut(s, app, queue, body),
+    put: (queue, body, group) => mqPut(s, app, queue, body, group),
     call(key, call, timeout) {
       const a = invoke(s, app, key, { ...call, traced: req.traced, offset: req.offset }, timeout, cid)
       say(`Called ${a.url}${a.path}, ${a.error ?? a.status} in ${a.ms} ms`)
@@ -600,7 +626,72 @@ function settleNodes(app) {
   app.error = failed ? `Failed on ${failed[0]}. Read the logs of that server.` : null
 }
 
+// The vCores of the environment are used up (state.subscription): the configuration waits, and the replicas of the one that
+// runs keep serving. It starts by itself when vCores come free (retryPending).
+function holdApp(s, app, hold) {
+  const text = holdText(app, hold)
+  const fresh = app.status !== 'Pending' || app.error !== text
+  app.status = 'Pending'
+  app.error = text
+  if (fresh) {
+    log(s, app, [line('WARN', `Config ${app.config} is Pending. ${text}`)])
+    deployAlerts(s, app, 'Deployment failure', text)
+  }
+  const entry = app.history?.findLast((h) => h.config === app.config)
+  if (entry) entry.result = 'Pending'
+}
+function retryPending(s) {
+  for (const app of s.apps)
+    if (app.status === 'Pending' && !capacityHold(s, app)) {
+      app.status = 'Starting'
+      app.error = null
+      boot(s, app)
+    }
+}
+// the vCores of the environments of the subscription (Access Management, Subscription)
+export function setVcores(state, alloc) {
+  const r = setAllocations(state, alloc)
+  if (r.errors.length) return r
+  return { state: edit(r.state, (s) => void retryPending(s)), errors: [] }
+}
+// The replicas of an application whose package says how one of them can fail (replicaFault): one entry each, kept in app.pods.
+function settlePods(s, app) {
+  const hook = packageOf(app.pkg).replicaFault
+  if (!hook || app.status !== 'Running' || app.rtf) {
+    delete app.pods
+    return
+  }
+  const before = app.pods ?? []
+  app.pods = replicaIds(replicaName(app), app.replicas).map((id, i) => {
+    const f = hook({ app, props: propsOf(app), replica: i + 1, replicas: app.replicas, podConfig: podConfigOf(app), id, now: s.clock })
+    const kept = f && before.find((p) => p.id === id && p.state === f.state)
+    return { id, state: f?.state ?? 'Running', ready: f ? f.ready !== false : true, restarts: kept?.restarts ?? 0, node: f?.node ?? nodeOf(id), reason: f?.reason ?? '', ...(f?.fails && { fails: f.fails }), served: 0, since: s.clock }
+  })
+  const down = app.pods.filter((p) => !p.ready)
+  for (const p of down) log(s, app, [line('ERROR', `Replica ${p.id} is not ready. ${p.reason}`, 'com.mulesoft.cloudhub.runtime')], s.clock, p.id)
+  if (down.length) deployAlerts(s, app, 'Replica not ready', `${down.length} of ${app.replicas} replicas are not ready: ${down.map((p) => `${p.id} ${p.state}`).join(', ')}.`)
+}
+// a replica in CrashLoopBackOff is started again about every 5 minutes, and fails again
+function podTick(s) {
+  if ((s.clock / MINUTE) % 5 !== 0) return
+  for (const app of s.apps)
+    if (app.pods && app.status === 'Running')
+      for (const p of app.pods)
+        if (p.state === 'CrashLoopBackOff') {
+          p.restarts += 1
+          if ((p.logged ?? 0) < 3) {
+            p.logged = (p.logged ?? 0) + 1
+            log(s, app, [line('WARN', `Back-off restarting failed container of replica ${p.id} (restart ${p.restarts}). ${p.reason}`, 'com.mulesoft.cloudhub.runtime')], s.clock, p.id)
+          }
+        }
+}
+
 function boot(s, app) {
+  const hold = !app.targetType && capacityHold(s, app)
+  if (hold) {
+    holdApp(s, app, hold)
+    return
+  }
   // A rolling update whose new configuration cannot start: CloudHub 2.0 keeps the last configuration that was deployed
   // with success until the new one deploys, and goes back to it. Source: cloudhub-2/ch2-update-apps. The lab models
   // the console status as Running with a note that the update failed, so the old replicas keep serving.
@@ -655,6 +746,7 @@ function boot(s, app) {
     app.error = gone
     // on Runtime Fabric the status comes from the pods: Pending, OOMKilled or CrashLoopBackOff make it Failed
     if (app.rtf) rtfDeploy(s, app)
+    settlePods(s, app)
   }
   if (app.status === 'Running') {
     const pair = pairing(s, app)
@@ -688,7 +780,7 @@ const historyEntry = (app, t) => ({ config: app.config, jar: app.jar, pkg: app.p
 // A configuration number is never given twice, also after a failed update that went back to an older one
 const nextConfig = (app) => Math.max(app.config, ...(app.history ?? []).map((h) => h.config)) + 1
 // The application that answers requests now: the running one, or during a rolling update the previous configuration
-export const servingOf = (app) => (app?.status === 'Running' ? app : app?.status === 'Starting' && app.serving ? { ...app, ...app.serving, status: 'Running' } : null)
+export const servingOf = (app) => (app?.status === 'Running' ? app : (app?.status === 'Starting' || app?.status === 'Pending') && app.serving ? { ...app, ...app.serving, status: 'Running' } : null)
 
 // New deployments and Apply Changes. The application is Starting until finishDeploys() is called.
 export function deployApp(state, form) {
@@ -744,6 +836,7 @@ export const finishDeploys = (state) =>
   state.apps.some((a) => a.status === 'Starting')
     ? edit(state, (s) => {
         for (const app of s.apps) if (app.status === 'Starting') boot(s, app)
+        if (s.subscription) retryPending(s)
         s.clock += 1000
       })
     : state
@@ -752,6 +845,7 @@ export const stopApp = (state, name) =>
     const app = appNamed(s, name)
     app.status = 'Stopped'
     delete app.serving
+    if (s.subscription) retryPending(s)
   })
 export const startApp = (state, name) => edit(state, (s) => void (appNamed(s, name).status = 'Starting'))
 // Restart in Runtime Manager: the replicas stop and start again with the same configuration. A production incident
@@ -768,6 +862,7 @@ export const deleteApp = (state, name) =>
     const app = appNamed(s, name)
     if (app?.targetType) for (const server of hybridServers(s)) if (server.apps[name]?.managed) undeployFrom(s, server, name)
     s.apps = s.apps.filter((a) => a !== app)
+    if (s.subscription) retryPending(s)
   })
 
 // Settings, configuration history: deploy the file and the properties of an earlier configuration again. It becomes a
@@ -888,6 +983,8 @@ export function advance(state, ms) {
           }
         }
       }
+      podTick(s)
+      if (s.subscription) retryPending(s)
       for (const f of s.traffic) {
         // a flow with `every` sends only in every n-th minute
         if (f.every && (t / MINUTE) % f.every !== 0) continue
@@ -945,6 +1042,8 @@ const failed = (e) => e.n > 0 || (typeof e.s === 'number' && e.s >= 500)
 export const isFailed = failed
 
 export function cpuOf(s, app, from, to) {
+  // a configuration that waits for vCores (Pending) leaves the replicas of the one that runs serving: they carry the load
+  if (app.status === 'Pending' && app.serving) app = servingOf(app)
   if (app.status !== 'Running') return 0
   const minutes = Math.max(1, (to - from) / MINUTE)
   const seen = eventsOf(s, { app: app.name, env: app.env }, from, to).filter((e) => e.k === 'in').length / minutes
@@ -953,9 +1052,10 @@ export function cpuOf(s, app, from, to) {
   const per = packageOf(app.pkg).cpu ? Math.max(seen, steady) : seen / 8
   // a package with a load model (see platform-capacity.js) says what its replicas use at this many calls a minute
   if (packageOf(app.pkg).load) return packageOf(app.pkg).load(app, Math.max(seen, steady)).cpu
-  return Math.min(99, Math.round(4 + (per / (app.replicas * app.vCores * 60)) * 72))
+  return Math.min(99, Math.round(4 + (per / (Math.max(1, readyCount(app)) * app.vCores * 60)) * 72))
 }
 export function heapOf(s, app, from, to) {
+  if (app.status === 'Pending' && app.serving) app = servingOf(app)
   if (app.status !== 'Running') return 0
   if (packageOf(app.pkg).load) {
     const seen = eventsOf(s, { app: app.name, env: app.env }, from, to).filter((e) => e.k === 'in').length / Math.max(1, (to - from) / MINUTE)
