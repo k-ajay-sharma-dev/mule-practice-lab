@@ -20,13 +20,13 @@
 //             points, pending: ['posdb' | 'sap' | 'loyalty'], status: 'QUEUED' | 'POSTED', tries, lastError, z }
 // line    = { sku, name, qty, list, unit, amount, saving, override: { from, to, by, reason } | null, void }
 import { deepClone } from './clone.js'
-import { advance, appNamed, callApi, MINUTE, replicaName, stamp } from './platform.js'
+import { advance, appNamed, callApi, MINUTE, registerDailyJob, replicaName, stamp } from './platform.js'
 import { runSql, tableOf } from './platform-db.js'
 import { fillSap } from './platform-sap.js'
 import { fill as fillObservability, defaultObservability, loggingOf } from './platform-observability.js'
 import { publishAll } from './brightmart-events.js'
 import { operationOf } from './brightmart-ops.js'
-import { membersIn, paymentDeclineIn, priceIn, productIn, PRODUCTS } from './platform-shop.js'
+import { membersIn, paymentDeclineIn, priceIn, productIn, PRODUCTS, promosIn } from './platform-shop.js'
 
 export const ENV = 'Sandbox'
 const LOGGER = 'org.mule.runtime.core.internal.processor.LoggerMessageProcessor'
@@ -279,6 +279,9 @@ function post(run, rc) {
       return false
     }
     try {
+      // the booking is a connection of pos-sys-api to the POS database, not the console of the DBA: a server that is
+      // down takes nothing and the sale stays in the till queue
+      if (run.s.databases?.servers?.[SQL]?.up === false) throw new Error(`SQL Server ${SQL} is down: Connection refused`)
       const r = bookSale(run.s, rc)
       run.s = r.state
       run.hop(POS_APP, 'SQL Server', r.text, true, cid)
@@ -288,7 +291,7 @@ function post(run, rc) {
       rc.bookedAt = run.s.clock
       // the business event of the sale: what the database got is its sync part
       if (!r.again) {
-        const items = rc.lines.filter((l) => !l.void).map((l) => ({ sku: l.sku, name: l.name, qty: l.qty, price: l.unit }))
+        const items = rc.lines.filter((l) => !l.void).map((l) => ({ sku: l.sku, name: l.name, qty: l.qty, price: l.unit, ...(l.promo && { discount: l.promo.off, promo: l.promo.code }) }))
         run.events.push({ type: SALE_EVENT, cid, source: STORE_APP, sync: [{ system: 'sql', text: r.text }], skip: ['sap', ...(rc.loyaltyId ? [] : ['crm'])], payload: { orderId: rc.id, customerId: rc.loyaltyId ?? null, channel: 'store', fulfilment: 'till', store: rc.store, till: rc.till, cashier: rc.cashier, items, total: rc.total, payment: rc.payment.method, offline: rc.tries > 1 } })
         if (rc.payment.method === 'card') run.events.push({ type: 'payment.captured', cid, source: 'payments-sys-api', payload: { orderId: rc.id, customerId: rc.loyaltyId ?? null, channel: 'store', amount: rc.total, paymentId: rc.payment.auth, standIn: rc.payment.standIn } })
       }
@@ -384,7 +387,38 @@ function priceLines(state, lines) {
     }
     out.push({ sku: item.sku, name: item.name, qty, list: item.list, unit, amount: cents(unit * qty), saving: cents((item.list - unit) * qty), override, void: Boolean(raw.void) })
   }
-  return out
+  return withPromotion(state, out)
+}
+
+// The promotions of the price engine count at the till as they do online (quoteIn of platform-shop.js): the till gets
+// them in the PROMO file, applies them without a code and, like the checkout, one per sale: the one that saves the most.
+// A line with a price override by a supervisor gets none. The discount is spread over the lines it applies to, so the
+// receipt line, the POS database, SAP and the payment show the same amounts.
+// lines: priced lines (as priceLines makes them) -> the same lines, a discounted one with promo { code, text, off }
+export function withPromotion(state, lines) {
+  const active = lines.filter((l) => !l.void)
+  const subtotal = cents(active.reduce((n, l) => n + l.amount, 0))
+  let best = null
+  for (const promo of promosIn(sorOf(state)).filter((x) => x.active !== false)) {
+    if (subtotal < (promo.min ?? 0)) continue
+    const departments = promo.department ? promo.department.split(',') : []
+    const eligible = active.filter((l) => !l.override && (!departments.length || departments.includes(productIn(sorOf(state), l.sku)?.department)))
+    const base = cents(eligible.reduce((n, l) => n + l.amount, 0))
+    const off = cents(promo.kind === 'percent' ? (base * promo.value) / 100 : Math.min(promo.value, base))
+    if (off > 0 && off > (best?.off ?? 0)) best = { promo, eligible, base, off }
+  }
+  const plain = lines.map(({ promo, ...l }) => l)
+  if (!best) return plain
+  // each line its share in cents, the last one what is left, so the shares add up to the discount
+  let left = best.off
+  const last = best.eligible.at(-1)
+  return plain.map((l, i) => {
+    const raw = lines[i]
+    if (!best.eligible.includes(raw)) return l
+    const off = raw === last ? left : cents((best.off * raw.amount) / best.base)
+    left = cents(left - off)
+    return { ...l, amount: cents(l.amount - off), saving: cents(l.saving + off), promo: { code: best.promo.code, text: best.promo.text, off } }
+  })
 }
 export function totalsOf(lines) {
   const active = lines.filter((l) => !l.void)
@@ -494,6 +528,25 @@ export function syncQueue(state, { store } = {}) {
   const summary = r.blocked ? `${r.sent.length} sent, ${left} still waiting: ${r.blocked.lastError}.` : `${r.sent.length} queued sale(s) sent${left ? `, ${left} still waiting for SAP or loyalty` : ''}.`
   return finish(run, { ok: true, synced: r.sent, left, summary })
 }
+
+// The outbox of the store server: sales booked in the POS database whose SAP posting or loyalty points failed. The
+// till's own queue (not booked yet) waits for the till; these store-ops-prc-api retries by itself every 5 practice
+// minutes while it runs, with the receipt's correlation ID, so they complete once SAP or loyalty answer again, once each.
+const serverPending = (state) => (state.pos?.receipts ?? []).filter((r) => r.pending?.length && !r.pending.includes('posdb'))
+export function retryPostings(state) {
+  const ids = serverPending(state).map((r) => r.id)
+  if (!ids.length) return { state, ok: true, done: [], left: 0 }
+  const run = begin(state)
+  const done = []
+  for (const id of ids) {
+    const rc = structuredClone(posOf(run.s).receipts.find((r) => r.id === id))
+    post(run, rc)
+    posOf(run.s).receipts = posOf(run.s).receipts.map((r) => (r.id === id ? rc : r))
+    if (!rc.pending.length) done.push(id)
+  }
+  return finish(run, { ok: true, done, left: serverPending(run.s).length })
+}
+registerDailyJob({ id: 'store-postings-retry', app: STORE_APP, env: ENV, at: 0, every: 5 * MINUTE, when: (s) => serverPending(s).length > 0, run: (s) => retryPostings(s).state })
 
 // ---------- voids and suspended sales: the till's own journal ----------
 

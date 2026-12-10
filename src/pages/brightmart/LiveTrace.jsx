@@ -33,9 +33,38 @@ const writeJson = (store, key, value) => {
 }
 const local = () => (typeof window === 'undefined' ? null : window.localStorage)
 const session = () => (typeof window === 'undefined' ? null : window.sessionStorage)
-const maxWidth = () => (typeof window === 'undefined' ? 900 : Math.max(MIN_W, Math.round(window.innerWidth * 0.8)))
+// From DOCK_MIN wide the drawer docks on the right and the app keeps at least MIN_APP beside it; narrower, it is a
+// bottom sheet (livetrace.css, @media (max-width: 1099.98px)): the apps' own layouts need more than what is left.
+const DOCK_MIN = 1100
+const MIN_APP = 760
+const DOCK_QUERY = `(min-width: ${DOCK_MIN}px)`
+const maxWidth = () => (typeof window === 'undefined' ? 900 : Math.max(MIN_W, window.innerWidth - MIN_APP))
 const clampW = (w) => Math.min(maxWidth(), Math.max(MIN_W, Math.round(Number(w) || DEFAULT_W)))
-const isWide = () => typeof window !== 'undefined' && !window.matchMedia?.('(max-width: 640px)').matches
+const isWide = () => typeof window === 'undefined' || Boolean(window.matchMedia?.(DOCK_QUERY).matches)
+
+// the window's width and whether the drawer docks, followed live: a resize and a change of the dock query (an
+// emulated viewport may change the query without a resize event) both update them, both ways, open or closed
+function useDockMode() {
+  const read = () => ({ w: typeof window === 'undefined' ? 0 : window.innerWidth, wide: isWide() })
+  const [mode, setMode] = useState(read)
+  useEffect(() => {
+    const on = () => setMode((m) => {
+      const next = read()
+      return next.w === m.w && next.wide === m.wide ? m : next
+    })
+    const mql = window.matchMedia?.(DOCK_QUERY)
+    window.addEventListener('resize', on)
+    window.visualViewport?.addEventListener('resize', on)
+    mql?.addEventListener?.('change', on)
+    on()
+    return () => {
+      window.removeEventListener('resize', on)
+      window.visualViewport?.removeEventListener('resize', on)
+      mql?.removeEventListener?.('change', on)
+    }
+  }, [])
+  return mode
+}
 
 // the ids of the actions this tab made, kept for the visit of the tab
 function useMine(app) {
@@ -121,24 +150,21 @@ export default function LiveTrace({ app = 'shop' }) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [toggle])
-  // while it is open on a wide screen, the page makes room for it, so it covers nothing
+  // while it is open on a wide screen, the page makes room for it beside the app; on a narrower one the page keeps a
+  // strip free at its foot for the folded sheet, open or not, so the folded bar covers nothing
+  const { w: winW, wide } = useDockMode()
   useEffect(() => {
-    if (!open || typeof document === 'undefined') return undefined
+    if (typeof document === 'undefined') return undefined
     const root = document.documentElement
-    const dock = () => {
-      if (isWide()) {
-        root.classList.add('lt-docked')
-        root.style.setProperty('--lt-w', `${clampW(width)}px`)
-      } else root.classList.remove('lt-docked')
-    }
-    dock()
-    window.addEventListener('resize', dock)
+    root.classList.toggle('lt-docked', open && wide)
+    root.classList.toggle('lt-sheet', !wide)
+    if (open && wide) root.style.setProperty('--lt-w', `${clampW(width)}px`)
+    else root.style.removeProperty('--lt-w')
     return () => {
-      window.removeEventListener('resize', dock)
-      root.classList.remove('lt-docked')
+      root.classList.remove('lt-docked', 'lt-sheet')
       root.style.removeProperty('--lt-w')
     }
-  }, [open, width])
+  }, [open, width, wide, winW])
   // what was seen while the drawer was open does not count as new
   useEffect(() => {
     if (open && live[0]) setLastSeen(live[0].t)

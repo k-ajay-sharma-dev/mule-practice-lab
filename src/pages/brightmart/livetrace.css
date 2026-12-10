@@ -1,11 +1,32 @@
 /* The live trace drawer (LiveTrace.jsx): a dark, neutral developer-tools panel that reads the same over the light shop and
    phone and over the dark Operations shell. Everything is scoped to .lt- so the app styles do not reach it. */
 
+/* Two layouts, chosen in LiveTrace.jsx (DOCK_MIN, MIN_APP):
+   - a window 1100px or wider (html.lt-docked): the drawer docks on the right and the page gives it room; the drawer is
+     never wider than the window less 760px, so the app keeps the width its own layout was made for;
+   - a narrower window (html.lt-sheet, the media query below): a bottom sheet over the app, folded to a bar in a strip
+     kept free at the foot of the page, so the folded bar covers nothing. */
 html.lt-docked body { margin-right: var(--lt-w, 440px); }
-/* full-window apps (the till) sit beside the drawer too */
-html.lt-docked .pos-app, html.lt-docked .wm { right: var(--lt-w, 440px); }
+/* full-window apps (the till, the webmail) and fixed bars sit beside the drawer too */
+html.lt-docked .pos-app, html.lt-docked .wm, html.lt-docked .ent-object-compact { right: var(--lt-w, 440px); }
 /* pop-up notices of Operations stay beside the drawer, not under it */
 html.lt-docked .ent-toasts { right: calc(var(--lt-w, 440px) + 16px); }
+
+/* the sheet's strip: the height of the folded bar, kept free at the foot of every app */
+html.lt-sheet { --lt-bar: 40px; }
+html.lt-sheet body { padding-bottom: var(--lt-bar); box-sizing: border-box; }
+html.lt-sheet .pos-app, html.lt-sheet .wm { bottom: var(--lt-bar); }
+html.lt-sheet .bm-shop-page,
+html.lt-sheet .bm-phone-stage,
+html.lt-sheet .hh-page,
+html.lt-sheet .ent-shell,
+html.lt-sheet .pos-signin-page { min-height: calc(100vh - var(--lt-bar)); min-height: calc(100dvh - var(--lt-bar)); }
+html.lt-sheet .mb.is-framed { max-height: calc(100vh - 32px - var(--lt-bar)); }
+html.lt-sheet .ent-nav { height: calc(100vh - var(--e-bar-h) - var(--lt-bar)); }
+html.lt-sheet .ent-object-footer { bottom: var(--lt-bar); }
+html.lt-sheet .ent-toasts,
+html.lt-sheet .wm-toast,
+html.lt-sheet .ws-added { margin-bottom: var(--lt-bar); }
 
 .lt-tab,
 .lt-drawer {
@@ -160,17 +181,24 @@ html.lt-docked .ent-toasts { right: calc(var(--lt-w, 440px) + 16px); }
 .lt-foot { flex: none; display: flex; justify-content: space-between; gap: 8px; padding: 6px 12px; border-top: 1px solid var(--lt-line); background: var(--lt-bg-2); color: var(--lt-muted); font-size: 11px; }
 .lt-drawer kbd { padding: 0 4px; border: 1px solid var(--lt-line); border-radius: 3px; background: var(--lt-bg); font-family: var(--lt-mono); font-size: 10px; }
 
-/* a phone: a bottom sheet over the app, and a small pill to open it */
-@media (max-width: 640px) {
+/* narrower than 1100px (a phone, a tablet, a half-screen window): a bottom sheet over the app, folded to a bar in the
+   strip kept free at the foot. The folded bar sits under the app's own dialogs (z-index 45), the open sheet over all. */
+@media (max-width: 1099.98px) {
   html.lt-docked body { margin-right: 0; }
-  html.lt-docked .pos-app, html.lt-docked .wm { right: 0; }
+  html.lt-docked .pos-app, html.lt-docked .wm, html.lt-docked .ent-object-compact { right: 0; }
   html.lt-docked .ent-toasts { right: 16px; }
-  .lt-tab { top: auto; bottom: 88px; right: 8px; padding: 6px 10px; border: 1px solid var(--lt-line); border-radius: 16px; writing-mode: horizontal-tb; transform: none; }
+  .lt-tab { top: auto; left: 0; right: 0; bottom: 0; z-index: 45; justify-content: center; height: var(--lt-bar, 40px); padding: 0 12px; border: 0; border-top: 1px solid var(--lt-line); border-radius: 0; box-shadow: 0 -2px 10px rgb(0 0 0 / 0.25); writing-mode: horizontal-tb; transform: none; }
   .lt-tab-count { transform: none; }
-  .lt-drawer { top: auto; left: 0; width: 100%; height: 62vh; height: 62dvh; border-left: 0; border-top: 1px solid var(--lt-line); border-radius: 12px 12px 0 0; box-shadow: 0 -8px 24px rgb(0 0 0 / 0.4); }
+  .lt-tab-text::after { content: ' \25B4'; color: var(--lt-muted); }
+  .lt-drawer { top: auto; left: 0; width: 100%; max-width: none; height: 62vh; height: 62dvh; border-left: 0; border-top: 1px solid var(--lt-line); border-radius: 12px 12px 0 0; box-shadow: 0 -8px 24px rgb(0 0 0 / 0.4); }
   .lt-resize { display: none; }
   .lt-head { border-radius: 12px 12px 0 0; }
   .lt-body { padding-left: 12px; }
+}
+/* a phone where the app fills the screen: it ends above the strip */
+@media (max-width: 520px) {
+  html.lt-sheet .bm-phone-stage .mb.is-framed { height: calc(100vh - var(--lt-bar)); height: calc(100dvh - var(--lt-bar)); max-height: none; }
+  html.lt-sheet .hh-screen { height: calc(100dvh - 58px - var(--lt-bar)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -181,6 +209,7 @@ html.lt-docked .ent-toasts { right: calc(var(--lt-w, 440px) + 16px); }
   .lt-tab,
   .lt-drawer { display: none; }
   html.lt-docked body { margin-right: 0; }
-  html.lt-docked .pos-app, html.lt-docked .wm { right: 0; }
+  html.lt-docked .pos-app, html.lt-docked .wm, html.lt-docked .ent-object-compact { right: 0; }
   html.lt-docked .ent-toasts { right: 16px; }
+  html.lt-sheet body { padding-bottom: 0; }
 }

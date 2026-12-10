@@ -13,8 +13,11 @@ import { useTraffic } from '../brightmart/useTraffic.js'
 import { Button, EmptyState, EnterpriseProvider, formatDateTime, Icon, useToast } from './ui.jsx'
 import './enterprise.css'
 import LiveTrace from '../brightmart/LiveTrace.jsx'
+import useDrawerFocus from '../brightmart/useDrawerFocus.js'
 
 const NAV_KEY = 'bm.nav.collapsed'
+// at this width and below the navigation is a drawer (enterprise.css, @media (max-width: 900px))
+const isNarrow = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(max-width: 900px)').matches)
 const readNav = () => {
   try {
     return localStorage.getItem(NAV_KEY) === '1'
@@ -45,6 +48,10 @@ function Shell({ portal, session }) {
   const toast = useToast()
   const [collapsed, setCollapsed] = useState(readNav)
   const [mobileNav, setMobileNav] = useState(false)
+  // on a narrow screen the navigation is a drawer: the focus goes into it, stays there and goes back to the button
+  const navBtn = useRef(null)
+  const navRef = useRef(null)
+  useDrawerFocus(mobileNav, navRef, { toggle: navBtn, onClose: () => setMobileNav(false) })
   const info = PORTALS[portal]
   const rest = (params['*'] ?? '').replace(/\/+$/, '')
   const [segment, ...more] = rest.split('/')
@@ -126,14 +133,16 @@ function Shell({ portal, session }) {
         session={session}
         state={state}
         collapsed={collapsed}
+        mobileNav={mobileNav}
+        navBtn={navBtn}
         onToggleNav={() => {
-          if (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 900px)').matches) setMobileNav((o) => !o)
+          if (isNarrow()) setMobileNav((o) => !o)
           else setCollapsed((c) => !c)
         }}
         onSignOut={signOut}
         platform={platform}
       />
-      <SideNav portal={portal} session={session} current={module?.id} onPick={() => setMobileNav(false)} />
+      <SideNav portal={portal} session={session} current={module?.id} navRef={navRef} onPick={() => setMobileNav(false)} />
       <div className="ent-content">
         <Breadcrumb info={info} module={allowed ? module : null} path={path} />
         <main id="ent-main" tabIndex={-1} className="ent-main">
@@ -147,12 +156,21 @@ function Shell({ portal, session }) {
 
 // ---------- shell bar ----------
 
-function ShellBar({ info, portal, session, state, collapsed, onToggleNav, onSignOut, platform }) {
+function ShellBar({ info, portal, session, state, collapsed, mobileNav, navBtn, onToggleNav, onSignOut, platform }) {
   const notes = useMemo(() => notificationsFor(state, session.role), [state, session.role])
   const count = notes.reduce((n, q) => n + q.count, 0)
+  const narrow = isNarrow()
   return (
     <header className="ent-bar">
-      <button type="button" className="ent-bar-btn" aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'} aria-controls="ent-nav" onClick={onToggleNav}>
+      <button
+        ref={navBtn}
+        type="button"
+        className="ent-bar-btn"
+        aria-label={narrow ? (mobileNav ? 'Close navigation' : 'Open navigation') : collapsed ? 'Expand navigation' : 'Collapse navigation'}
+        aria-expanded={narrow ? mobileNav : !collapsed}
+        aria-controls="ent-nav"
+        onClick={onToggleNav}
+      >
         <Icon name="menu" size={18} />
       </button>
       <a className="ent-brand" href={`#${info.base}`}>
@@ -416,10 +434,10 @@ function GlobalSearch({ state, role }) {
 
 // ---------- side navigation and breadcrumb ----------
 
-function SideNav({ portal, session, current, onPick }) {
+function SideNav({ portal, session, current, navRef, onPick }) {
   const mods = modulesIn(portal, session.role)
   return (
-    <nav id="ent-nav" className="ent-nav" aria-label="Modules">
+    <nav ref={navRef} id="ent-nav" className="ent-nav" aria-label="Modules">
       {GROUPS.map((g) => {
         const items = mods.filter((m) => m.group === g.id)
         if (!items.length) return null

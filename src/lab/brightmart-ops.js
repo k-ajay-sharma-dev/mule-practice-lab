@@ -514,7 +514,20 @@ const OWN_OPERATIONS = [
   op('purchase-order', 'Back office', 'Order from a supplier', 'Create a purchase order in SAP and send it to Northwind Supplies as an EDI 850.', [f('sku', 'Product', 'select', 'H-100', SKUS), f('qty', 'Quantity', 'number', 480)], (r, v) => {
     const qty = numberOf(v.qty, 'Quantity', { min: 1, max: 100000 })
     const B = 'Back office'
+    const pos0 = new Set(Object.keys(r.s.sap?.pos ?? {}))
     const a = r.call({ from: B, app: 'purchasing-prc-api', method: 'POST', path: '/purchase-orders', body: { sku: v.sku, qty }, as: 'supplier-exp-api', what: 'Create and send the purchase order' })
+    // SAP took the purchase order and only the EDI 850 after it failed: the order stands and the 850 goes out through
+    // the edi-outbound consumer of purchase-order.created, which retries until Partner Manager takes it
+    const made = !a.ok && Object.keys(r.s.sap?.pos ?? {}).find((id) => !pos0.has(id))
+    if (made) {
+      r.hops.at(-1).ok = true
+      r.hop('purchasing-prc-api', 'SAP', `Purchase order ${made} created with BAPI_PO_CREATE1`, true)
+      r.record('sap', 'SAP', `Purchase order ${made}: ${qty} x ${v.sku}`)
+      r.hop('purchasing-prc-api', 'Partner Manager', `EDI 850 for ${made} not sent (${a.status}): queued on brightmart.purchasing.v1 for edi-outbound`, true)
+      r.log('purchasing-prc-api', 'WARN', `Purchase order ${made} is in SAP; the EDI 850 failed with ${a.status} and is queued for edi-outbound`)
+      r.emit('purchase-order.created', { poId: made, sku: v.sku, qty, supplier: 'Northwind Supplies', ediSent: false }, { source: 'purchasing-prc-api' })
+      return `Purchase order ${made} for ${qty} x ${v.sku} created in SAP. The EDI 850 to Northwind is queued: it goes out once Partner Manager answers.`
+    }
     if (!a.ok) return ''
     const poId = a.body.poId
     // what the System APIs behind the call really wrote

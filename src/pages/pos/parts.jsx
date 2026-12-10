@@ -138,6 +138,11 @@ export function Receipt({ receipt, store, member, cashierName }) {
             </span>
             <span>{l.void ? '' : eur(l.amount)}</span>
             {!l.void && l.qty > 1 && <small>{eur(l.unit)} each</small>}
+            {!l.void && l.promo && (
+              <small>
+                {l.promo.code} {l.promo.text}: -{eur(l.promo.off)}
+              </small>
+            )}
             {!l.void && l.override && (
               <small>
                 Price changed from {eur(l.override.from)} ({l.override.reason}, approved {l.override.by})

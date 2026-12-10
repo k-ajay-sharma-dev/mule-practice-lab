@@ -497,11 +497,13 @@
     z-index: 35;
     width: var(--e-nav-w);
     transform: translateX(-100%);
-    transition: transform 0.15s ease;
+    visibility: hidden; /* off screen, its links are out of the Tab order too */
+    transition: transform 0.15s ease, visibility 0.15s;
     box-shadow: var(--e-shadow);
   }
   .is-nav-open .ent-nav {
     transform: none;
+    visibility: visible;
   }
   .is-collapsed .ent-nav-head,
   .is-collapsed .ent-nav-item span {

@@ -4,7 +4,7 @@
 import { deepClone } from './clone.js'
 import { runStep } from './landscape-run.js'
 import { availableOf, fillSap, orderedOf } from './platform-sap.js'
-import { PRODUCTS, productOf } from './platform-shop.js'
+import { PRODUCTS, productIn, productOf } from './platform-shop.js'
 import { orderPayload, publish, publishAll } from './brightmart-events.js'
 
 export { CANCELLABLE, DEPARTMENTS, departmentOf, FULFILMENT, fulfilmentOf, PRODUCTS, productOf, PROMOS, quote } from './platform-shop.js'
@@ -41,7 +41,8 @@ function withShop(state) {
   const s = deepClone(state)
   s.shop = { orders: [], seq: 0, ...s.shop }
   s.sap = fillSap(s.sap)
-  for (const p of PRODUCTS) s.sap.materials[p.sku] ??= { text: p.name, plant: '1000', sloc: '0001', unrestricted: orderedOf(s.sap, p.sku) + p.stock, lockedBy: null }
+  // the material text is the name the PIM published, as the product.published event writes it (brightmart-events.js)
+  for (const p of PRODUCTS) s.sap.materials[p.sku] ??= { text: String(productIn(s.systemsOfRecord, p.sku)?.name ?? p.name).slice(0, 40), plant: '1000', sloc: '0001', unrestricted: orderedOf(s.sap, p.sku) + p.stock, lockedBy: null }
   s.shop.stock = shopStock(s)
   for (const [name, key, from] of missingCalls(s)) {
     const app = appIn(s, name)
@@ -111,7 +112,10 @@ function eventsOf(state, op, { ok, status, data, step }) {
     // the refund is what was left on the card (nothing for an order cancelled before the capture: it is voided)
     const refunded = Number(data.refunded ?? 0)
     const voided = data.paymentStatus === 'VOIDED' && { ...base, type: 'payment.voided', source: 'payments-sys-api', payload: { ...p, amount: 0, authorised: order.total, source: op.type } }
-    return [{ ...base, type, source: op.type === 'cancel' ? 'orders-prc-api' : 'returns-prc-api', sync, payload: p }, refunded > 0 && { ...base, type: 'payment.refunded', source: 'payments-sys-api', payload: { ...p, amount: refunded, source: op.type } }, voided].filter(Boolean)
+    // the cancellation mail that notifications-sys-api could not send goes out from the bus, retried until it can
+    const hops = (h) => (h ? [h, ...(h.children ?? []).flatMap(hops)] : [])
+    const mailPending = op.type === 'cancel' && hops(step.root).some((h) => h.app === 'notifications-sys-api' && !(h.status >= 200 && h.status < 300))
+    return [{ ...base, type, source: op.type === 'cancel' ? 'orders-prc-api' : 'returns-prc-api', sync, payload: mailPending ? { ...p, mailPending } : p }, refunded > 0 && { ...base, type: 'payment.refunded', source: 'payments-sys-api', payload: { ...p, amount: refunded, source: op.type } }, voided].filter(Boolean)
   }
   if (op.type === 'updateProfile' && ok) return [{ ...base, type: 'customer.updated', source: 'customers-sys-api', sync, skip: sync.some((x) => x.system === 'salesforce') ? ['crm'] : [], payload: { customerId: CUSTOMER.id, name: op.name, phone: op.phone, street: op.street, city: op.city, email: data?.email ?? CUSTOMER.email } }]
   return []

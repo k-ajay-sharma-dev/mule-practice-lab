@@ -16,6 +16,7 @@ import * as sc from '../src/lab/brightmart-scenarios.js'
 import * as tr from '../src/lab/brightmart-traffic.js'
 import * as POS from '../src/lab/brightmart-pos.js'
 import * as DB from '../src/lab/platform-db.js'
+import * as IN from '../src/lab/brightmart-inbound.js'
 import * as customer from '../src/pages/brightmart/customer.js'
 
 const started = performance.now()
@@ -554,7 +555,180 @@ part('nightly replenishment', () => {
   check(pos(s).filter((p) => p.items.some((i) => i.matnr === 'H-200')).length === 1, 'started again, a jump of three nights orders H-200 once')
 })
 
-const seconds = ((performance.now() - started) / 1000).toFixed(1)
+// ---------- 13. the merchandiser's changes reach every system ----------
+part('merchandiser changes everywhere', () => {
+  const d = driver()
+  const sku = 'H-401'
+  // SAP learns the articles on the first use of the shop: one renamed before that gets the published name
+  const data = sor.pimRows(d.s).find((x) => x.sku === 'H-402').data
+  d.step(sor.saveProduct(d.s, 'H-402', { ...data, name: 'Brightmart Irish Carrots' }), 'draft H-402')
+  d.step(sor.publishProduct(d.s, 'H-402'), 'publish H-402')
+  const old = d.order([{ sku, qty: 2 }])
+  check(d.s.sap.materials['H-402']?.text === 'Brightmart Irish Carrots', `SAP material H-402 is "${d.s.sap.materials['H-402']?.text}", the published name is Brightmart Irish Carrots`)
+  // a markdown: every channel sells at it, the order placed before keeps its price
+  d.step(sor.setPrice(d.s, sku, 1.9, 1.5), 'price change')
+  for (const channel of ['web', 'mobile']) {
+    const r = d.call({ type: 'product', sku, channel })
+    check(r.data?.price === 1.5 && r.data?.listPrice === 1.9, `${channel} product page shows ${r.data?.price} (list ${r.data?.listPrice}), expected 1.50 (list 1.90)`)
+  }
+  check(POS.itemOf(d.s, sku).price === 1.5, `the till rings ${sku} at ${POS.itemOf(d.s, sku).price}, expected 1.50`)
+  const pe = ev.eventsFor(d.s, { sku, type: 'price.changed' })[0]
+  check(pe?.produced && pe.copies.every((c) => c.status === 'delivered'), `price.changed on Kafka and delivered to every subscriber (${pe?.copies.map((c) => `${c.sub} ${c.status}`).join(', ')})`)
+  check((d.s.sap.docs ?? []).filter((x) => x.kind === 'cond' && x.matnr === sku).at(-1)?.amount === 1.5, 'SAP has a PR00 condition record of 1.50')
+  check(d.order0(old).items[0].price === 1.9 && d.pay(old).authorised === d.order0(old).total, `the order placed before keeps 1.90 (got ${d.order0(old).items[0].price}, authorised ${d.pay(old)?.authorised})`)
+  const now = d.order([{ sku, qty: 2 }])
+  check(d.order0(now).items[0].price === 1.5 && d.pay(now).authorised === d.order0(now).total, `a checkout after the change charges 1.50 (got ${d.order0(now).items[0].price})`)
+  for (const id of [old, now]) {
+    d.ship(id)
+    const invoice = (d.s.sap.docs ?? []).find((x) => x.kind === 'billing' && x.ref === d.order0(id).salesOrder)
+    const captured = ev.eventsFor(d.s, { orderId: id, type: 'payment.captured' })[0]?.payload.amount
+    check(near(invoice?.amount, d.order0(id).total) && near(captured, d.order0(id).total) && near(d.pay(id).captured, d.order0(id).total), `${id}: SAP invoice ${invoice?.amount}, captured ${captured} and PSP ${d.pay(id).captured} equal the order total ${d.order0(id).total}`)
+  }
+  // the till: the new price, and the running promotion of the department (FRESH10) without a code, the same amount on
+  // the receipt line, in SAP, on the payment and in the events
+  const till = (lines, method = 'card') => {
+    const r = POS.sale(d.s, { store: 'S-14', cashier: 'jade.murphy', lines, payment: { method, tendered: 50 } })
+    d.step(r, 'till sale')
+    const fi = d.s.sap.docs.find((x) => x.matnr === r.receipt.id && x.kind === 'fi')
+    const sold = ev.eventsFor(d.s, { orderId: r.receipt.id, type: POS.SALE_EVENT })[0]?.payload
+    return { rc: r.receipt, fi: fi?.amount, sold, paid: ev.eventsFor(d.s, { orderId: r.receipt.id, type: 'payment.captured' })[0]?.payload.amount }
+  }
+  let t = till([{ sku, qty: 2 }, { sku: 'H-100', qty: 1 }])
+  const line = t.rc.lines[0]
+  check(line.promo?.code === 'FRESH10' && near(line.promo.off, 0.3) && near(line.amount, 2.7) && !t.rc.lines[1].promo, `till: 2 x ${sku} at 1.50 with FRESH10 is 2.70 on the line, H-100 has no promotion (${line.amount}, ${line.promo?.code} ${line.promo?.off})`)
+  check(near(t.rc.total, 4.69) && near(t.fi, t.rc.total) && near(t.paid, t.rc.total) && near(t.sold?.total, t.rc.total), `till total ${t.rc.total} (expected 4.69), SAP FI ${t.fi}, payment.captured ${t.paid}, ${POS.SALE_EVENT} ${t.sold?.total}`)
+  check(t.sold?.items?.[0]?.promo === 'FRESH10' && near(t.sold.items[0].discount, 0.3), 'the sale event names the promotion and its discount on the line')
+  check(t.rc.lines[0].promo?.text === '10% off fruit, veg and bakery', `the receipt line shows the promotion "${t.rc.lines[0].promo?.text}"`)
+  // a promotion: described in words, charged while active, refused once ended
+  d.step(sor.savePromo(d.s, { code: 'APPLE20', kind: 'percent', value: 20, min: 0, department: 'fruit-veg' }), 'new promotion')
+  const promo = sor.promotions(d.s).find((x) => x.code === 'APPLE20')
+  check(promo?.text === '20% off fruit and veg', `the promotion reads "${promo?.text}", expected department names`)
+  const withCode = d.call({ type: 'checkout', items: [{ sku, qty: 2 }], promo: 'APPLE20' })
+  check(withCode.data?.discount === 0.6 && d.pay(withCode.data.orderId)?.authorised === withCode.data.total, `APPLE20 takes 0.60 off and the payment is the same total (${withCode.data?.discount}, ${withCode.data?.total})`)
+  t = till([{ sku, qty: 2 }], 'cash')
+  check(t.rc.lines[0].promo?.code === 'APPLE20' && near(t.rc.total, 2.4) && near(t.fi, 2.4), `till takes the promotion that saves most, APPLE20: ${t.rc.lines[0].promo?.code}, total ${t.rc.total}, SAP FI ${t.fi}`)
+  d.step(sor.togglePromo(d.s, 'APPLE20'), 'end promotion')
+  check(!d.call({ type: 'checkout', items: [{ sku, qty: 2 }], promo: 'APPLE20' }).data?.discount, 'an ended promotion gives no discount')
+  check(d.order0(withCode.data.orderId).discount === 0.6, 'an order placed with the promotion keeps its discount')
+  d.step(sor.togglePromo(d.s, 'FRESH10'), 'end FRESH10')
+  t = till([{ sku, qty: 2 }])
+  check(!t.rc.lines[0].promo && near(t.rc.total, 3) && near(t.fi, 3) && near(t.paid, 3), `with the promotions ended the till charges 3.00 (got ${t.rc.total}, ${t.rc.lines[0].promo?.code ?? 'no promotion'})`)
+  // background customers: the published catalogue and only the codes the engine runs now (FRESH10 ended above)
+  d.step(sor.setPrice(d.s, 'H-200', 2.8, 2.2), 'price H-200')
+  let bg = tr.setSeed(tr.setPace(d.s, 'busy'), 'merchandiser')
+  const loaf = sor.pimRows(bg).find((x) => x.sku === 'H-200').data
+  bg = sor.publishProduct(sor.saveProduct(bg, 'H-200', { ...loaf, name: 'Brightmart Country Sourdough' }).state, 'H-200').state
+  const known = new Set(bg.shop.orders.map((o) => o.orderId))
+  const once = (x) => JSON.stringify(tr.tick(x, 60).shop.orders)
+  check(once(bg) === once(bg), 'the same seed gives the same background orders')
+  for (let i = 0; i < 4; i++) bg = tr.tick(bg, 60)
+  const theirs = bg.shop.orders.filter((o) => !known.has(o.orderId) && o.customerId !== CUSTOMER.id)
+  check(theirs.length > 0, `background customers ordered (${theirs.length})`)
+  check(theirs.every((o) => !o.promo || o.promo === 'WELCOME5'), `background orders use only running codes (${theirs.map((o) => o.promo).filter(Boolean).join(', ') || 'none'})`)
+  // the seed 'merchandiser' puts H-200 in three of these orders: the check below must have lines to look at
+  const loaves = theirs.flatMap((o) => o.items).filter((i) => i.sku === 'H-200')
+  check(loaves.length > 0, 'with the seed merchandiser, background customers buy H-200 (the repriced and renamed article)')
+  check(loaves.every((i) => i.price === 2.2 && i.name === 'Brightmart Country Sourdough'), `background orders buy H-200 at the new price under the published name (${loaves.map((i) => `${i.price} ${i.name}`).join('; ')})`)
+  check(!tr.activityOf(bg).some((x) => /Sourdough Loaf/.test(x.text)), 'the activity feed uses the published name')
+  // product data: the published name and pack size everywhere the article is shown
+  const apples = sor.pimRows(d.s).find((x) => x.sku === sku).data
+  d.step(sor.saveProduct(d.s, sku, { ...apples, name: 'Brightmart Gala Apples Crisp', unit: 'Bag of 8' }), 'draft')
+  check(d.call({ type: 'product', sku }).data?.name === 'Brightmart Gala Apples', 'a draft does not reach the shop')
+  d.step(sor.publishProduct(d.s, sku), 'publish')
+  const inv = ctl.inventory(d.s).find((x) => x.sku === sku)
+  const item = POS.itemOf(d.s, sku)
+  check(d.call({ type: 'product', sku }).data?.name === 'Brightmart Gala Apples Crisp', 'the shop shows the published name')
+  check(item.name === 'Gala Apples Crisp' && item.unit === 'Bag of 8', `the till shows ${item.name}, ${item.unit}`)
+  check(inv.name === 'Gala Apples Crisp' && inv.unit === 'Bag of 8', `Inventory shows ${inv.name}, ${inv.unit}`)
+  check(d.s.sap.materials[sku].text === 'Brightmart Gala Apples Crisp', `SAP material text ${d.s.sap.materials[sku].text}`)
+  check(d.order0(old).items[0].name === 'Brightmart Gala Apples', 'an order placed before keeps the name it was sold under')
+})
+
+// ---------- 14. outages: nothing half done, the queued work completes once when the system is back ----------
+part('outages degrade and recover once', () => {
+  const d = driver()
+  const appLogs = (s, app) => s.apps.find((a) => a.name === app && a.env === 'Sandbox')?.logs ?? []
+  const errorIn = (s, app, re) => appLogs(s, app).some((l) => l.level === 'ERROR' && /^event:\S+ /.test(l.text) && re.test(l.text))
+  const tx856 = (s) => (s.b2b?.tx ?? []).filter((t) => t.dir === 'in' && t.type === '856' && t.status !== 'Failed').length
+  const asnsOf = (s, id) => (s.sap.pos[id].asns ?? []).length
+  const made = ctl.replenish(d.s, { sku: 'H-300', qty: 12 })
+  check(made.ok, `a purchase order to work on (${made.message})`)
+  d.s = made.state
+  const poId = Object.values(d.s.sap.pos).at(-1).ebeln
+
+  // SAP down: the shipping notice and the goods receipt are refused with the reason and logged; nothing is recorded
+  let s = setBackend(d.s, 'erp', { up: false })
+  const asn = IN.sendAsn(s, { poId })
+  check(!asn.ok && /SAP/.test(asn.summary) && asnsOf(asn.state, poId) === 0 && tx856(asn.state) === tx856(s), `SAP down: the shipping notice is refused before its 856 is taken (${asn.summary})`)
+  check(errorIn(asn.state, 'purchasing-prc-api', /refused with 503/), 'SAP down: purchasing-prc-api logs the refused notice with its correlation id')
+  const u0 = s.sap.materials['H-300'].unrestricted
+  const gr = ctl.receiveGoods(s, { sku: 'H-300', qty: 12, poId })
+  check(!gr.ok && /SAP/.test(gr.message) && gr.state.sap.materials['H-300'].unrestricted === u0 && !(gr.state.sap.pos[poId].receipts ?? []).length, `SAP down: the goods receipt books nothing (${gr.message})`)
+  check(errorIn(gr.state, 'warehouse-sys-api', /BAPI_GOODSMVT_CREATE/), 'SAP down: warehouse-sys-api logs the failed posting')
+  // the till: the sale is booked in the POS database, its SAP posting waits on the store server and goes once SAP is back
+  const gi = (x, id) => (x.sap.docs ?? []).filter((y) => y.matnr === id && (y.mvt ?? y.kind) === '251').length
+  const sale = POS.sale(s, { store: 'S-14', cashier: 'jade.murphy', lines: [{ sku: 'H-100', qty: 1 }], payment: { method: 'cash', tendered: 5 } })
+  const rid = sale.receipt?.id
+  check(sale.ok && !sale.offline && sale.receipt.pending.includes('sap') && gi(sale.state, rid) === 0, `SAP down: the till sale is booked and its goods issue waits (${sale.summary})`)
+  s = advance(sale.state, 20 * MINUTE)
+  check(gi(s, rid) === 0, 'SAP down: no goods issue while SAP does not answer')
+  s = advance(setBackend(s, 'erp', { up: true }), 10 * MINUTE)
+  check(gi(s, rid) === 1, `SAP back: store-ops-prc-api posts the waiting goods issue by itself (${gi(s, rid)} documents)`)
+  s = advance(s, HOUR)
+  check(gi(s, rid) === 1 && !POS.queueOf(s).some((r) => r.id === rid), `SAP back: the goods issue of ${rid} is posted once (${gi(s, rid)})`)
+  // with SQL Server down the till does not book into it: the sale waits in the till queue
+  const sql = structuredClone(s)
+  sql.databases.servers['brightmart-sql'].up = false
+  const off = POS.sale(sql, { store: 'S-14', cashier: 'jade.murphy', lines: [{ sku: 'H-100', qty: 1 }], payment: { method: 'cash', tendered: 5 } })
+  const booked = DB.tablesOf(DB.serverOf(DB.upgradeDatabases(structuredClone(off.state)), 'brightmart-sql'))?.['dbo.pos_sales']?.rows ?? []
+  check(off.ok && off.offline && !booked.some((x) => x.receipt_id === off.receipt.id), `SQL Server down: the till sale is queued, not booked (${off.summary})`)
+
+  // a cancellation: with the payment provider down nothing changes; with notifications-sys-api stopped the cancellation
+  // stands and its mail goes out once from the bus when the app runs again
+  const id = d.order([{ sku: 'H-603', qty: 1 }])
+  d.capture(id)
+  const linesOpen = (x) => x.sap.orders[x.shop.sales[id]]?.items.every((i) => !i.rejected)
+  const psp = shopCall(setBackend(d.s, 'psp', { up: false }), { type: 'cancel', orderId: id })
+  const o1 = psp.state.shop.orders.find((x) => x.orderId === id)
+  check(!psp.ok && o1.status !== 'CANCELLED' && !o1.released && linesOpen(psp.state) && stockOf(psp.state, 'H-603') === stockOf(d.s, 'H-603'), `PSP down: the cancel answers ${psp.status} and leaves the order, its reservation and its SAP lines as they were`)
+  const mails = (x) => (x.mailServer?.accounts?.[CUSTOMER.email]?.folders?.INBOX ?? []).filter((m) => m.subject === `Your Brightmart order ${id} is cancelled`).length
+  const nc = shopCall(stopApp(d.s, 'notifications-sys-api', 'Sandbox'), { type: 'cancel', orderId: id })
+  check(nc.ok && nc.state.shop.orders.find((x) => x.orderId === id).status === 'CANCELLED' && !linesOpen(nc.state), `notifications-sys-api stopped: the cancel still goes through (${nc.status})`)
+  let m = advance(nc.state, 5 * MINUTE)
+  check(mails(m) === 0, 'notifications-sys-api stopped: the cancel mail waits')
+  m = advance(finishDeploys(startApp(m, 'notifications-sys-api', 'Sandbox')), 5 * MINUTE)
+  m = advance(m, HOUR)
+  check(mails(m) === 1, `notifications-sys-api back: the cancel mail arrives once (${mails(m)})`)
+
+  // the WMS down after the 856 was taken: the notice fails and its 856 is marked Failed; sent again, it is recorded once
+  const wms = IN.sendAsn(setBackend(d.s, 'wms', { up: false }), { poId })
+  check(!wms.ok && asnsOf(wms.state, poId) === 0 && tx856(wms.state) === tx856(d.s), `WMS down: the shipping notice fails and leaves no 856 to act on (${wms.summary})`)
+  const again = IN.sendAsn(setBackend(wms.state, 'wms', { up: true }), { poId })
+  check(again.ok && asnsOf(again.state, poId) === 1 && tx856(again.state) === tx856(d.s) + 1, `WMS back: the notice sent again is recorded once (${again.summary})`)
+
+  // Partner Manager down: the purchase order is in SAP and its 850 is queued, sent once when it answers
+  const edi = ctl.replenish(setBackend(d.s, 'edi', { up: false }), { sku: 'H-500', qty: 10 })
+  const po2 = Object.values(edi.state.sap.pos).at(-1)?.ebeln
+  const n850 = (x) => (x.b2b?.tx ?? []).filter((t) => t.dir === 'out' && t.type === '850' && t.ref === po2).length
+  check(edi.ok && /queued/.test(edi.message) && n850(edi.state) === 0, `EDI down: the purchase order stands and its 850 is queued (${edi.message})`)
+  let e = advance(setBackend(edi.state, 'edi', { up: true }), 5 * MINUTE)
+  e = advance(e, HOUR)
+  check(n850(e) === 1, `EDI back: the 850 of ${po2} left once (${n850(e)})`)
+
+  // the nightly job with SAP down: an ERROR in its log and an incident; the next night orders once
+  let n = structuredClone(d.s)
+  n.sap = fillSap(n.sap)
+  n.sap.materials['H-100'] = { ...n.sap.materials['H-100'], unrestricted: 1 }
+  const ofH100 = (x) => Object.values(x.sap.pos ?? {}).filter((p) => p.items.some((i) => i.matnr === 'H-100')).length
+  const night = (Math.floor((n.clock - 2.5 * HOUR) / DAY) + 1) * DAY + 2.5 * HOUR
+  n = advance(setBackend(n, 'erp', { up: false }), night - n.clock + 10 * MINUTE)
+  const incs = (n.servicenow?.tables?.incident ?? []).filter((x) => /replenishment-nightly-job/.test(x.short_description ?? ''))
+  check(ofH100(n) === 0 && appLogs(n, IN.NIGHTLY_JOB).some((l) => l.level === 'ERROR' && /H-100/.test(l.text)) && incs.length === 1, `SAP down at 02:30: no purchase order, an ERROR in the job log and one incident (${incs.length})`)
+  n = advance(setBackend(n, 'erp', { up: true }), DAY)
+  check(ofH100(n) === 1, `SAP back: the next night orders H-100 once (${ofH100(n)})`)
+})
+
+const seconds =((performance.now() - started) / 1000).toFixed(1)
 if (failures.length) {
   console.error(`Brightmart: ${failures.length} failed, ${passed} passed (${seconds} s)`)
   for (const f of failures) console.error('  FAIL ' + f)

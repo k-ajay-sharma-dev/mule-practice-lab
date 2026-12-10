@@ -13,12 +13,16 @@ import { fillSap, orderedOf } from './platform-sap.js'
 import { defaultObservability, fill as fillObservability, loggingOf } from './platform-observability.js'
 import { EVENTS, publishAll } from './brightmart-events.js'
 import { parseX12 } from './platform-b2b.js'
+import { productIn } from './platform-shop.js'
 
 const ENV = 'Sandbox'
 const LOGGER = 'org.mule.runtime.core.internal.processor.LoggerMessageProcessor'
+const SAP_DOOR = 'inventory-sys-api' // the System API in front of SAP S/4HANA
 
 const products = () => shop.PRODUCTS ?? []
 const productOf = (sku) => products().find((p) => p.sku === sku)
+// the article as the PIM published it: Inventory and the purchase orders show the name and pack size the shop shows
+const publishedOf = (state, sku) => productIn(state?.systemsOfRecord, sku) ?? productOf(sku)
 const ordersOf = (state) => state?.shop?.orders ?? []
 const itemsOf = (order) => (Array.isArray(order?.items) ? order.items : [])
 const CLOSED = ['DELIVERED', 'COLLECTED', 'CANCELLED', 'RETURNED']
@@ -88,7 +92,7 @@ export function poLines(state, po) {
     const due = confirmed ?? ordered
     const received = legacy ? due : Number(i.received) || 0
     const shipped = (po.asns ?? []).reduce((n, a) => n + (a.lines ?? []).filter((l) => l.sku === i.matnr).reduce((k, l) => k + (Number(l.qty) || 0), 0), 0)
-    return { item: i.item, sku: i.matnr, name: String(productOf(i.matnr)?.name ?? i.matnr).replace(/^Brightmart /, ''), ordered, confirmed, due, received, open: Math.max(0, due - received), shipped, price: Number(i.price ?? netPriceOf(i.matnr)), invoiced: Number(i.invoiced) || 0 }
+    return { item: i.item, sku: i.matnr, name: String(publishedOf(state, i.matnr)?.name ?? i.matnr).replace(/^Brightmart /, ''), ordered, confirmed, due, received, open: Math.max(0, due - received), shipped, price: Number(i.price ?? netPriceOf(i.matnr)), invoiced: Number(i.invoiced) || 0 }
   })
 }
 
@@ -146,10 +150,11 @@ export function inventory(state) {
   const open = openPurchaseOrders(state)
   return products().map((p) => {
     const row = stockRow(state, p)
+    const shown = publishedOf(state, p.sku)
     const reorderPoint = reorderPointOf(p)
     const onOrder = open.reduce((n, po) => n + po.items.filter((i) => i.sku === p.sku).reduce((k, i) => k + i.qty, 0), 0)
     const status = row.available <= 0 ? 'out' : row.available <= reorderPoint ? 'low' : 'ok'
-    return { sku: p.sku, name: String(p.name ?? p.sku).replace(/^Brightmart /, ''), category: p.category ?? '', unit: p.unit ?? '', ...row, reorderPoint, onOrder, status, suggested: Math.max(1, reorderPoint * 3 - row.available - onOrder) }
+    return { sku: p.sku, name: String(shown.name ?? p.sku).replace(/^Brightmart /, ''), category: p.category ?? '', unit: shown.unit ?? '', ...row, reorderPoint, onOrder, status, suggested: Math.max(1, reorderPoint * 3 - row.available - onOrder) }
   })
 }
 
@@ -167,20 +172,20 @@ function prepared(state, sku) {
   s.shop = { orders: [], seq: 0, ...s.shop }
   s.shop.stock = { ...Object.fromEntries(products().map((p) => [p.sku, stockRow(state, p).available])), ...s.shop.stock }
   const p = productOf(sku)
-  s.sap.materials[sku] ??= { text: p.name, plant: '1000', sloc: '0001', unrestricted: orderedOf(s.sap, sku) + s.shop.stock[sku], lockedBy: null }
+  s.sap.materials[sku] ??= { text: String(publishedOf(state, sku)?.name ?? p.name).slice(0, 40), plant: '1000', sloc: '0001', unrestricted: orderedOf(s.sap, sku) + s.shop.stock[sku], lockedBy: null }
   return s
 }
 
-function writeLogs(s, lines, cid) {
+function writeLogs(s, lines, cid, level = 'INFO') {
   s.observability ??= defaultObservability(s.clock)
   const splunk = fillObservability(s.observability).splunk
   for (const [name, text] of lines) {
     const app = appNamed(s, name, ENV)
     if (!app) continue
-    app.logs.push({ t: s.clock, level: 'INFO', text: `event:${cid} ${text}`, logger: LOGGER, config: app.config, pod: replicaName(app) })
+    app.logs.push({ t: s.clock, level, text: `event:${cid} ${text}`, logger: LOGGER, config: app.config, pod: replicaName(app) })
     if (app.logs.length > 120) app.logs = app.logs.slice(-120)
     // an app with its own log4j2.xml forwards by itself
-    if (!loggingOf(app).custom) splunk.events.push({ _time: s.clock, index: 'mule', sourcetype: 'mule:app', source: 'http:mule-apps', host: name, app: name, env: ENV, level: 'INFO', loggerName: LOGGER, message: text.slice(0, 300), correlationId: cid })
+    if (!loggingOf(app).custom) splunk.events.push({ _time: s.clock, index: 'mule', sourcetype: 'mule:app', source: 'http:mule-apps', host: name, app: name, env: ENV, level, loggerName: LOGGER, message: text.slice(0, 300), correlationId: cid })
   }
   if (splunk.events.length > 250) splunk.events = splunk.events.slice(-250)
 }
@@ -191,6 +196,15 @@ function post(state, { sku, delta, owner, text, kind, after: then, event, more }
   if (!p) return no(state, 'Choose a product.')
   const app = appNamed(state, owner, ENV)
   if (app?.status !== 'Running') return no(state, `Not posted: ${owner} is ${(app?.status ?? 'not deployed').toLowerCase()} in ${ENV}.`)
+  // the posting is a synchronous BAPI call through inventory-sys-api: with SAP out of reach nothing is booked, the
+  // owner logs the error with its correlation id and the user is told to post again
+  const door = appNamed(state, SAP_DOOR, ENV)
+  const sapDown = state.backends?.erp?.up === false ? 'SAP S/4HANA (HRP) does not answer: RFC_COMMUNICATION_FAILURE' : door && door.status !== 'Running' ? `${SAP_DOOR} is ${door.status.toLowerCase()}` : null
+  if (sapDown) {
+    const s = deepClone(state)
+    writeLogs(s, [[owner, `BAPI_GOODSMVT_CREATE for ${delta > 0 ? '+' : ''}${delta} x ${sku} failed: ${sapDown}. Nothing was posted.`]], `${kind}-${Math.floor(s.clock / 1000).toString(16)}`, 'ERROR')
+    return no(s, `Not posted: ${sapDown}. Nothing was booked in SAP; post it again when SAP answers.`)
+  }
   const s = prepared(state, sku)
   const material = s.sap.materials[sku]
   if (material.lockedBy) return no(state, `Not posted: ${material.lockedBy} is changing material ${sku} in SAP.`)

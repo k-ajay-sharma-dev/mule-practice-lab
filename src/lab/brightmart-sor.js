@@ -426,7 +426,9 @@ export const savePromo = (state, promo) =>
     const p = pricingPart(s)
     need(!p.promos.some((x) => x.code === code), `${code} exists already.`)
     const min = Math.max(0, Number(promo.min) || 0)
-    const text = `${promo.kind === 'percent' ? `${value}% off` : `${money(value)} off`}${promo.department ? ` ${promo.department}` : ''}${min ? ` a basket of ${money(min)} or more` : ''}`
+    // the text is what the customer, the till file and the reports read: department names, not their ids
+    const where = String(promo.department ?? '').split(',').filter(Boolean).map((id) => (shop.departmentOf?.(id)?.name ?? id).toLowerCase()).join(' and ')
+    const text = `${promo.kind === 'percent' ? `${value}% off` : `${money(value)} off`}${where ? ` ${where}` : ''}${min ? ` a basket of ${money(min)} or more` : ''}`
     p.promos.push({ code, kind: promo.kind, value, min, department: promo.department ?? '', text, active: true })
     ctx.log(`Promotion engine event promotion.created code=${code}`, 'INFO', 'promotions-sys-api')
     ctx.emit('promotion.changed', { ...p.promos.at(-1), change: 'created' }, { source: 'promotions-sys-api' })

@@ -985,7 +985,9 @@ export const runNow = (state, name, flow) =>
 // advances itself (its calls move it on) runs no daily job.
 const DAILY_JOBS = []
 let inDailyJob = false
-// job = { id, app, env, at (ms after midnight), run(state) -> state }
+// job = { id, app, env, at (ms after midnight), run(state) -> state, every?, when?(state) -> boolean }
+// A job with `every` (ms, shorter than a day) is a retry loop of the app, such as a store-and-forward outbox: it runs
+// only while when(state) says there is work, at most once per call of advance (at the last period the clock passes).
 export function registerDailyJob(job) {
   const i = DAILY_JOBS.findIndex((j) => j.id === job.id)
   if (i >= 0) DAILY_JOBS[i] = job
@@ -996,9 +998,11 @@ function dueDailyJob(state, from, to) {
   let best = null
   for (const job of DAILY_JOBS) {
     if (!appNamed(state, job.app, job.env)) continue
+    if (job.when && !job.when(state)) continue
+    const every = job.every ?? DAY
     const last = state.dailyJobs?.[job.id]
-    const day = Math.max(Math.floor((from - job.at) / DAY) + 1, last === undefined ? -Infinity : last + 1)
-    const t = day * DAY + job.at
+    const day = Math.max(every < DAY ? Math.floor((to - job.at) / every) : Math.floor((from - job.at) / every) + 1, last === undefined ? -Infinity : last + 1)
+    const t = day * every + job.at
     if (t > from && t <= to && (!best || t < best.t)) best = { job, day, t }
   }
   return best

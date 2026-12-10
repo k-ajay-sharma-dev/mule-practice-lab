@@ -185,7 +185,7 @@ export const EVENTS = {
   'order.ready': { title: 'Ready for pickup', topic: TOPICS.orders, key: 'orderId', source: 'warehouse-sys-api', subs: ['crm', 'reporting', 'archive', 'store'] },
   'order.delivered': { title: 'Order delivered', topic: TOPICS.orders, key: 'orderId', source: 'shipments-prc-api', subs: [...ORDER_SUBS, 'carrier', 'pod'] },
   'order.collected': { title: 'Order collected', topic: TOPICS.orders, key: 'orderId', source: 'store-ops-prc-api', subs: ['sap', ...ORDER_SUBS, 'store'] },
-  'order.cancelled': { title: 'Order cancelled', topic: TOPICS.orders, key: 'orderId', source: 'orders-prc-api', subs: [...ORDER_SUBS, 'store'] },
+  'order.cancelled': { title: 'Order cancelled', topic: TOPICS.orders, key: 'orderId', source: 'orders-prc-api', subs: [...ORDER_SUBS, 'store', 'notify'] },
   'order.returned': { title: 'Order returned', topic: TOPICS.orders, key: 'orderId', source: 'returns-prc-api', subs: ['sap', ...ORDER_SUBS] },
   'payment.captured': { title: 'Payment captured', topic: TOPICS.payments, key: 'orderId', source: 'payments-sys-api', subs: ['sap', 'reporting', 'dw', 'archive'] },
   'payment.declined': { title: 'Payment declined', topic: TOPICS.payments, key: 'orderId', source: 'payments-sys-api', subs: ['crm', 'reporting', 'dw', 'archive', 'siem'] },
@@ -218,7 +218,8 @@ const WHEN = {
   edi: (ev) => (ev.type === 'order.shipped' ? byCarrier(ev.payload) : !ev.payload.ediSent),
   carrier: (ev) => byCarrier(ev.payload),
   pod: (ev) => byCarrier(ev.payload),
-  notify: (ev) => ev.type !== 'payment.refunded' || ev.payload.source === 'psp',
+  // a cancellation mails through the bus only when notifications-sys-api could not send it during the call
+  notify: (ev) => (ev.type === 'order.cancelled' ? Boolean(ev.payload.mailPending) : ev.type !== 'payment.refunded' || ev.payload.source === 'psp'),
   sap: (ev) => (ev.type.startsWith('stock.') || ev.topic === TOPICS.purchasing ? true : ev.type === 'price.changed' || ev.type === 'product.published' || Boolean(ev.payload.salesOrder) || ev.type.startsWith('payment.')),
 }
 
@@ -822,8 +823,9 @@ function writeDataverse(s, ev) {
 function writeMail(s, ev) {
   const p = ev.payload
   const to = p.email ?? customerOf(s, p.customerId ?? 'C-7').email ?? MAILS['C-7']
-  const subject = ev.type === 'payment.refunded' ? `Your Brightmart refund of ${money(p.amount)} is on its way` : ev.type === 'loyalty.points-adjusted' ? `Your Brightmart points: ${num(p.points) > 0 ? '+' : ''}${num(p.points)}` : `Brightmart: ${EVENTS[ev.type]?.title ?? ev.type}`
-  const text = ev.type === 'payment.refunded' ? `Hello,\n\nwe have refunded ${money(p.amount)} for order ${p.orderId} to your card. It shows on your statement in 3 to 5 working days.\n\nBrightmart` : `Hello,\n\nyour points balance is now ${p.balance}. ${p.reason ?? ''}\n\nBrightmart`
+  const cancelled = ev.type === 'order.cancelled'
+  const subject = cancelled ? `Your Brightmart order ${p.orderId} is cancelled` : ev.type === 'payment.refunded' ? `Your Brightmart refund of ${money(p.amount)} is on its way` : ev.type === 'loyalty.points-adjusted' ? `Your Brightmart points: ${num(p.points) > 0 ? '+' : ''}${num(p.points)}` : `Brightmart: ${EVENTS[ev.type]?.title ?? ev.type}`
+  const text = cancelled ? `Hello,\n\nyour order ${p.orderId} is cancelled. ${p.refundId ? `The refund ${p.refundId} goes back to your card.` : 'No money was taken from your card: the payment is released.'}\n\nBrightmart` : ev.type === 'payment.refunded' ? `Hello,\n\nwe have refunded ${money(p.amount)} for order ${p.orderId} to your card. It shows on your statement in 3 to 5 working days.\n\nBrightmart` : `Hello,\n\nyour points balance is now ${p.balance}. ${p.reason ?? ''}\n\nBrightmart`
   const r = webSend(s, 'no-reply@brightmart.example', { to: [to], subject, text })
   if (!r.result?.ok) fail(r.result?.error ?? r.result?.text ?? 'The mail server refused the message')
   swap(s, r.state)

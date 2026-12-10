@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CANCELLABLE, CUSTOMER, DEPARTMENTS, departmentOf, FULFILMENT, fulfilmentOf, productOf } from '../../lab/brightmart-shop.js'
 import { change, cleanLines, complaint, dayWords, departmentProducts, DepartmentArt, estimate, good, Icon, isClosed, itemCount, keep, kept, LINE_STATES, linesOf, livePromos, Logo, matches, MAX_QTY, money, offerOf, placedOn, plural, ProductArt, short, shown, statusLabel, statusTone, stepsOf, stockNote, storage, STORE, unitPrice, useCall, wayIcon, waysFor, WINDOWS, day } from './shop-parts.jsx'
 import { emailOk, LOCK_AFTER, LOCK_MINUTES, PRACTICE_ACCOUNT, RESET_NOTE, signOut, useCustomer, useSignInForm } from './customer.js'
+import useDrawerFocus from './useDrawerFocus.js'
 import './mobile.css'
 
 const KEY = 'bm.app.cart'
@@ -72,7 +73,8 @@ function Bones({ rows = 3 }) {
 
 function Sheet({ title, onClose, children }) {
   const ref = useRef(null)
-  useEffect(() => ref.current?.focus(), [])
+  // the focus goes to the sheet, Tab stays in it, and closing gives it back to the control that opened it
+  useDrawerFocus(true, ref, { focusPanel: true })
   return (
     <div className="mb-sheet-wrap" onClick={(e) => e.target === e.currentTarget && onClose()} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
       <div className="mb-sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}>

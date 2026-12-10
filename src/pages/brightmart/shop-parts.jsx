@@ -56,11 +56,15 @@ export function shown(sku, answers = {}, stock = {}, sor) {
   const base = liveProduct(sku, sor)
   if (!base) return null
   const a = answers[sku] ?? {}
-  const price = Number.isFinite(a.price) ? a.price : base.price
-  const list = Number.isFinite(a.listPrice) ? a.listPrice : base.listPrice
+  // The price book and the PIM are the systems of record: with the live catalogue, the name, texts and price come from
+  // it, as the checkout charges them. An answer of the product API is a copy from when the page was opened; after a
+  // price change or a publish it would show the old price on a basket line whose total is at the new one.
+  const copy = typeof live.productIn === 'function' ? {} : a
+  const price = Number.isFinite(copy.price) ? copy.price : base.price
+  const list = Number.isFinite(copy.listPrice) ? copy.listPrice : base.listPrice
   const listPrice = Number.isFinite(list) && list > price ? list : null
   const left = Number.isFinite(stock?.[sku]) ? stock[sku] : Number.isFinite(a.stock) ? a.stock : base.stock
-  return { ...base, name: a.name ?? base.name, about: a.description ?? base.about, unit: a.unit ?? base.unit, price, listPrice, left, storeShelf: a.storeShelf ?? base.store, answered: Boolean(answers[sku]) }
+  return { ...base, name: copy.name ?? base.name, about: copy.description ?? base.about, unit: copy.unit ?? base.unit, price, listPrice, left, storeShelf: a.storeShelf ?? base.store, answered: Boolean(answers[sku]) }
 }
 export const stockLeft = (stock, product) => (Number.isFinite(stock?.[product.sku]) ? stock[product.sku] : product.stock)
 export const stockNote = (left) => (left <= 0 ? { tone: 'bad', text: 'Out of stock' } : left <= 8 ? { tone: 'warn', text: `Only ${left} left` } : { tone: 'ok', text: 'In stock' })

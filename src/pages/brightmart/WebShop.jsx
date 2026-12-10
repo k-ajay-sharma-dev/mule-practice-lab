@@ -13,6 +13,7 @@ import { Added, CartPage, Checkout, Confirmation } from './WebShopCheckout.jsx'
 import { AccountFrame, Addresses, Details, Failure, OrderDetail, Orders, Overview, Payment, Returns } from './WebShopAccount.jsx'
 import { SignIn } from './WebShopSignIn.jsx'
 import { safeNext, signOut, useCustomer } from './customer.js'
+import useDrawerFocus from './useDrawerFocus.js'
 import './webshop.css'
 
 const HOST = 'www.brightmart.example'
@@ -268,6 +269,11 @@ export default function WebShop({ onAction, busy = false, orders = [], stock = {
   useEffect(() => {
     if (moved.current && !pending) main.current?.querySelector('h1')?.focus({ preventScroll: true })
   }, [visit, pending])
+  // the menu of a narrow screen: the focus goes into it, stays there and goes back to the button (a page it opens takes
+  // the focus to its heading, above)
+  const burger = useRef(null)
+  const drawerRef = useRef(null)
+  useDrawerFocus(drawer, drawerRef, { toggle: burger, onClose: () => setDrawer(false) })
   // set a moment later, so that the title of the page wins over the one of the application around it
   const pageTitle = routed ? titleOf(page, sor) : null
   // leaving the shop for another part of the site puts back the title it found
@@ -476,7 +482,7 @@ export default function WebShop({ onAction, busy = false, orders = [], stock = {
             </div>
 
             <div className="ws-masthead">
-              <button type="button" className="ws-iconbtn ws-only-narrow ws-burger" aria-expanded={drawer} aria-controls="ws-drawer" onClick={() => setDrawer(!drawer)} aria-label="Menu"><Icon name={drawer ? 'close' : 'menu'} /></button>
+              <button ref={burger} type="button" className="ws-iconbtn ws-only-narrow ws-burger" aria-expanded={drawer} aria-controls="ws-drawer" onClick={() => setDrawer(!drawer)} aria-label="Menu"><Icon name={drawer ? 'close' : 'menu'} /></button>
               <A className="ws-brand" to={{ name: 'home' }} aria-label="Brightmart home"><Logo /><span>brightmart</span></A>
               <button type="button" className="ws-dept-btn ws-only-wide" aria-expanded={menu} aria-controls="ws-mega" onClick={() => { setMenu(!menu); setPicker(false) }}><Icon name="grid" />Departments<Icon name="down" /></button>
               <Search key={page.name === 'search' ? `q-${page.id}` : 'q'} query={page.name === 'search' ? page.id : ''} go={go} answers={answers} sor={sor} />
@@ -501,7 +507,7 @@ export default function WebShop({ onAction, busy = false, orders = [], stock = {
               </A>
             </div>
 
-            <nav className={`ws-nav${drawer ? ' is-open' : ''}`} id="ws-drawer" aria-label="Departments">
+            <nav ref={drawerRef} className={`ws-nav${drawer ? ' is-open' : ''}`} id="ws-drawer" aria-label="Departments">
               <ul>
                 {DEPARTMENTS.map((d) => (
                   <li key={d.id}><A to={{ name: 'department', id: d.id }} aria-current={page.name === 'department' && page.id === d.id ? 'page' : undefined}>{d.name}</A></li>

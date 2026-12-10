@@ -9,6 +9,7 @@ import { useCustomer } from '../brightmart/customer.js'
 import { stampOf } from '../../lab/brightmart-events.js'
 import LiveTrace from '../brightmart/LiveTrace.jsx'
 import { useTraffic } from '../brightmart/useTraffic.js'
+import useDrawerFocus from '../brightmart/useDrawerFocus.js'
 import BrandedMail from './BrandedMail.jsx'
 import { DEFAULT_MAILBOX, FOLDERS, inFolder, mailboxesOf, messagesOf, moveTo, normal, purge, restore, search, setRead, unreadIn, usedBytes } from './mailbox.js'
 import './webmail.css'
@@ -369,6 +370,10 @@ export default function Webmail() {
   const [navOpen, setNavOpen] = useState(false)
   const [toast, setToast] = useState(null)
   const searchRef = useRef(null)
+  const burgerRef = useRef(null)
+  const navRef = useRef(null)
+  // on a narrow window the folders are a drawer: the focus goes into it, stays there and goes back to the button
+  useDrawerFocus(navOpen, navRef, { toggle: burgerRef, onClose: () => setNavOpen(false) })
 
   const boxes = useMemo(() => mailboxesOf(state), [state])
   const all = useMemo(() => messagesOf(state, box), [state, box])
@@ -510,7 +515,7 @@ export default function Webmail() {
   return (
     <div className={`wm${open ? ' is-reading' : ''}${navOpen ? ' is-nav' : ''}`}>
       <header className="wm-top">
-        <button type="button" className="wm-tool wm-burger" onClick={() => setNavOpen((o) => !o)} aria-label="Folders" aria-expanded={navOpen}>
+        <button ref={burgerRef} type="button" className="wm-tool wm-burger" onClick={() => setNavOpen((o) => !o)} aria-label="Folders" aria-expanded={navOpen} aria-controls="wm-folders">
           <Icon name="menu" />
         </button>
         <a className="wm-product" href="#/mail" aria-label={PRODUCT}>
@@ -534,7 +539,7 @@ export default function Webmail() {
         {PRODUCT}: {folderName} of {box}
       </h1>
       <div className="wm-body">
-        <nav className="wm-nav-pane" aria-label="Folders">
+        <nav ref={navRef} id="wm-folders" className="wm-nav-pane" aria-label="Folders">
           <ul>
             {FOLDERS.map((f) => {
               const n = f.id === 'inbox' ? unreadIn(all, 'inbox') : f.id === 'spam' ? unreadIn(all, 'spam') : inFolder(all, f.id).length

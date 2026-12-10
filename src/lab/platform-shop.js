@@ -273,8 +273,11 @@ export const SHOP_ROUTES = {
   'customers-prc-api': [route('PUT', '/customers/{customerId}/profile', [['customers-sys-api', 'PUT', '/customers/{customerId}']])],
   'customers-sys-api': [route('PUT', '/customers/{customerId}', [])],
   'orders-prc-api': [
-    // the money: a refund when it was captured, a void of the authorisation when not ({paymentCall}, see shopPath)
-    route('POST', '/orders/{orderId}/cancel', [['customers-sys-api', 'GET', '/customers/{customerId}'], ['orders-sys-api', 'GET', '/orders/{orderId}'], ['inventory-sys-api', 'DELETE', '/reservations/{orderId}'], ['payments-sys-api', 'POST', '/{paymentCall}'], ['orders-sys-api', 'PUT', '/orders/{orderId}'], ['notifications-sys-api', 'POST', '/emails']]),
+    // the money: a refund when it was captured, a void of the authorisation when not ({paymentCall}, see shopPath).
+    // The money goes first and the stock is released last, so a system that does not answer leaves nothing half done:
+    // the order stays open with its reservation and the customer can cancel again. The mail is a side effect: when
+    // notifications-sys-api fails the cancellation still stands.
+    route('POST', '/orders/{orderId}/cancel', [['customers-sys-api', 'GET', '/customers/{customerId}'], ['orders-sys-api', 'GET', '/orders/{orderId}'], ['payments-sys-api', 'POST', '/{paymentCall}'], ['orders-sys-api', 'PUT', '/orders/{orderId}'], ['inventory-sys-api', 'DELETE', '/reservations/{orderId}'], ['notifications-sys-api', 'POST', '/emails', 'fallback']]),
   ],
   'payments-sys-api': [route('POST', '/payments/{paymentId}/void', [])],
   'inventory-sys-api': [route('DELETE', '/reservations/{orderId}', [])],

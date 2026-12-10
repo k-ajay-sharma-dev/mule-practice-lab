@@ -8,7 +8,7 @@
 // keeps selling and queues the sales, and sends them when it is back. Sign-in is the shared Brightmart session.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { canOpen, checkSignIn, clearSession, PRACTICE_PASSWORD, recordAudit, saveSession, userOf, useSession } from '../enterprise/auth.js'
-import { catalog, DEFAULT_FLOAT, FLOOR_LIMIT, itemOf, lookup, MAX_QTY, memberOf, pointsFor, queueOf, receiptsOf, resumeSale, sale, storeOf, storeOfTeam, STORES, suspendedOf, suspendSale, syncQueue, tillClose, tillReport, totalsOf, voidSale } from '../../lab/brightmart-pos.js'
+import { catalog, DEFAULT_FLOAT, FLOOR_LIMIT, itemOf, lookup, MAX_QTY, memberOf, pointsFor, queueOf, receiptsOf, resumeSale, sale, storeOf, storeOfTeam, STORES, suspendedOf, suspendSale, syncQueue, tillClose, tillReport, totalsOf, voidSale, withPromotion } from '../../lab/brightmart-pos.js'
 import { DEPARTMENTS } from '../../lab/platform-shop.js'
 import LiveTrace from '../brightmart/LiveTrace.jsx'
 import { useTraffic } from '../brightmart/useTraffic.js'
@@ -32,13 +32,14 @@ const readBasket = () => {
 }
 const emptyBasket = () => ({ lines: [], loyalty: null })
 
-// the basket lines as the engine prices them, with the live prices of the price engine
+// the basket lines as the engine prices them, with the live prices and the running promotion of the price engine
 function pricedLines(state, lines) {
-  return lines.map((l) => {
+  const priced = lines.map((l) => {
     const item = itemOf(state, l.sku) ?? { name: l.sku, list: 0, price: 0 }
     const unit = l.override ? Number(l.override.price) : item.price
-    return { ...l, name: item.name, list: item.list, unit, amount: Math.round(unit * l.qty * 100) / 100 }
+    return { ...l, name: item.name, list: item.list, unit, amount: Math.round(unit * l.qty * 100) / 100, saving: Math.round((item.list - unit) * l.qty * 100) / 100 }
   })
+  return withPromotion(state, priced)
 }
 
 // ---------- signing in at the till ----------
@@ -469,6 +470,7 @@ function Till({ session, store, setStore, state, run, audit, waiting, down, onSi
                   <small>
                     {l.sku}
                     {l.override ? ` · price changed (${l.override.reason}, ${l.override.by})` : l.unit < l.list ? ` · offer, was ${eur(l.list)}` : ''}
+                    {l.promo ? ` · ${l.promo.code} ${l.promo.text}, -${eur(l.promo.off)}` : ''}
                     {l.void ? ' · VOID' : ''}
                   </small>
                 </span>

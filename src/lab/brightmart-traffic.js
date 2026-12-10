@@ -22,8 +22,12 @@ import { scanParcel } from './brightmart-sor.js'
 import { inventory, openPurchaseOrders, replenish } from './brightmart-control.js'
 import { orderPayload, publishAll } from './brightmart-events.js'
 import { sendAsn } from './brightmart-inbound.js'
+import { productIn, promosIn, quoteIn } from './platform-shop.js'
 // the receiving and putaway of the warehouse handheld: pure functions over the state, no screen
 import { putaway, putawayTasks, receive } from '../pages/handheld/tasks.js'
+
+// what customers see of an article: the name the PIM published (the shop shows the same)
+const articleName = (s, sku) => String(productIn(s.systemsOfRecord, sku)?.name ?? productOf(sku)?.name ?? sku).replace('Brightmart ', '')
 
 export const PACES = [
   { id: 'off', name: 'Off', orders: 0, steps: 0, blurb: 'Nobody else uses Brightmart' },
@@ -164,7 +168,7 @@ function placeOrder(s0, rng) {
   const look = shopCall(s, { type: 'product', channel, sku: first.sku })
   s = take(s, look.state)
   if (!look.ok) {
-    note(s, 'order', `${customer.name} could not open ${first.name.replace('Brightmart ', '')} in the ${ch.name}: ${look.status || 'no answer'}${failedText(look.step) ? ` (${failedText(look.step)})` : ''}`, false)
+    note(s, 'order', `${customer.name} could not open ${articleName(s, first.sku)} in the ${ch.name}: ${look.status || 'no answer'}${failedText(look.step) ? ` (${failedText(look.step)})` : ''}`, false)
     return s
   }
   const items = basketOf(rng, shopStock(s), fulfilment)
@@ -172,9 +176,15 @@ function placeOrder(s0, rng) {
     note(s, 'browse', `${customer.name} looked around the ${ch.name} and found nothing in stock to buy`)
     return s
   }
-  const sum = items.reduce((n, i) => n + (productOf(i.sku)?.price ?? 0) * i.qty, 0)
-  const fresh = items.some((i) => ['fruit-veg', 'bakery'].includes(productOf(i.sku)?.department))
-  const promo = rng() < 0.2 ? (sum >= 25 ? 'WELCOME5' : fresh ? 'FRESH10' : undefined) : undefined
+  // a customer with a code has one the price engine runs now and that fits the basket: the one that saves the most
+  // (quoteIn prices it with the live price book, as the checkout will). The same draw of rng as before, so a seed gives
+  // the same activity.
+  const best = promosIn(s.systemsOfRecord)
+    .filter((x) => x.active !== false)
+    .map((x) => ({ code: x.code, off: quoteIn(s.systemsOfRecord, items, fulfilment, x.code).discount }))
+    .filter((x) => x.off > 0)
+    .sort((a, b) => b.off - a.off)[0]
+  const promo = rng() < 0.2 ? best?.code : undefined
   const body = { cartId: `K-${200 + (s.bmTraffic.n % 800)}`, payment: rng() < 0.15 ? 'wallet' : 'card', customerId: customer.id, items, fulfilment, substitutions: rng() < 0.55, ...(promo && { promo }), ...(channel === 'mobile' && { channel }) }
   const trace = { steps: [] }
   const next = runStep(s, SHOP_ENV, {}, { kind: 'api', title: `${channel === 'mobile' ? 'Phone' : 'Web'}: ${customer.name} pays`, as: ch.as, app: ch.app, m: 'POST', p: () => '/checkout', keep: 6000, body: () => JSON.stringify(body) }, {}, trace)
@@ -193,7 +203,7 @@ function placeOrder(s0, rng) {
       : []
   const published = events.length ? publishAll(next, events) : next
   s = take(s, { ...published, shop: published.shop && { ...published.shop, stock: shopStock(published) } })
-  const lines = items.map((i) => `${i.qty} x ${productOf(i.sku).name.replace('Brightmart ', '')}`).join(', ')
+  const lines = items.map((i) => `${i.qty} x ${articleName(s, i.sku)}`).join(', ')
   if (order) {
     note(s, 'order', `${customer.name} ordered in the ${ch.name}: ${order.orderId}, ${lines}, ${fulfilment}, EUR ${Number(order.total).toFixed(2)}`)
     // what this customer will do later: a few cancel, a few send it back
@@ -314,7 +324,7 @@ function deliveries(s) {
   const { sku, asnQty: qty } = line
   const r = receive(s, { poId: po.id, sku, qty, user: DOCK })
   const after = take(s, r.state)
-  if (r.ok) note(after, 'receipt', `Northwind Supplies delivered ${qty} x ${productOf(sku)?.name.replace('Brightmart ', '') ?? sku} for ${po.id}`)
+  if (r.ok) note(after, 'receipt', `Northwind Supplies delivered ${qty} x ${articleName(after, sku)} for ${po.id}`)
   else {
     note(after, 'receipt', `The delivery of ${po.id} could not be booked: ${r.message}`, false)
     wait(after, po.id)

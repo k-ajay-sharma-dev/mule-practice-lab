@@ -19,6 +19,7 @@ import { estateDef } from './platform-enterprise-packages.js'
 import { sendTo } from './platform-jms.js'
 import { putFile } from './platform-systems.js'
 import { webSend } from './platform-mailserver.js'
+import { addIncident, ciId, fillServicenow, groupId } from './platform-servicenow.js'
 import { fill as fillObservability, defaultObservability, loggingOf } from './platform-observability.js'
 import { EVENTS, publishAll } from './brightmart-events.js'
 import { confirmationOf, inventory, isPoClosed, poLines, poStatus, replenish } from './brightmart-control.js'
@@ -168,6 +169,17 @@ const op = (id, app, title, blurb, fields, body) => ({
   },
 })
 
+// The documents of the supplier are recorded in SAP in the same call: with SAP out of reach purchasing-prc-api answers
+// 503 before it takes anything, so nothing is half recorded (no EDI document without its SAP record) and the supplier
+// sends it again later. Returns false (with the failed hop and the error in the log) when SAP does not answer.
+function sapAnswers(r, what, call, poId) {
+  if (r.s.backends?.erp?.up !== false) return true
+  const why = 'SAP S/4HANA (HRP) does not answer: RFC_COMMUNICATION_FAILURE'
+  r.hop(PORTAL, 'purchasing-prc-api', `${what}: ${call} answered 503, ${why}. Nothing was recorded: send it again when SAP answers`, false)
+  r.log('purchasing-prc-api', 'ERROR', `${call} for ${poId} refused with 503: ${why}. Nothing was taken or recorded (correlation ${r.cid})`)
+  return false
+}
+
 // a route of an API of the estate, so a call is made only where the API has it
 const hasRoute = (app, method, path) => Boolean(estateDef(app)?.routes?.some((x) => x.m === method && x.p === path))
 // the newest inbound EDI document of the supplier for a purchase order (an 856 carries the order in PRF, not in BSN)
@@ -204,6 +216,7 @@ function confirmBody(r, v) {
   // the supplier portal sends the confirmation to supplier-exp-api; before that API has the acknowledgement resource the
   // portal reads the purchase order (and its 855) and purchasing-prc-api records the answer
   const ackPath = '/purchase-orders/{poId}/acknowledgement'
+  if (!sapAnswers(r, 'Send the order confirmation', `POST /purchase-orders/${poId}/acknowledgement`, poId)) return ''
   const a = hasRoute('supplier-exp-api', 'POST', ackPath)
     ? r.call({ from: PORTAL, app: 'supplier-exp-api', method: 'POST', path: `/purchase-orders/${poId}/acknowledgement`, body: { poId, status: code, lines: lines.map((l, i) => ({ sku: l.sku, qty: l.qty, ordered: ordered[i] })), by }, as: SUPPLIER, token: 'valid', what: 'Send the order confirmation' })
     : r.call({ from: PORTAL, app: 'supplier-exp-api', method: 'GET', path: `/purchase-orders/${poId}`, as: SUPPLIER, token: 'valid', what: 'Read the purchase order and its 855' })
@@ -254,8 +267,22 @@ function asnBody(r, v) {
   const eta = String(v.eta ?? '').trim() || arrivalDefault(r.s.clock)
   need(/^\d{4}-\d{2}-\d{2}$/.test(eta), 'Give the arrival date.')
   need(eta >= practiceDay(r.s.clock), `The truck cannot arrive before today (${practiceDay(r.s.clock)}): give an arrival date from today on.`)
+  if (!sapAnswers(r, 'Send the shipping notice', 'POST /asn', poId)) return ''
+  const tx0 = new Set((r.s.b2b?.tx ?? []).map((t) => t.id))
   const a = r.call({ from: PORTAL, app: 'supplier-exp-api', method: 'POST', path: '/asn', body: { poId, cartons, eta, lines: given }, as: SUPPLIER, token: 'valid', what: 'Send the shipping notice (856 through edi-sys-api)' })
-  if (!a.ok) return ''
+  if (!a.ok) {
+    // the 856 went into Partner Manager before a later call of the chain failed: it is marked failed, so it is not
+    // taken for the notice the supplier sends again (no inbound delivery, no goods-in task was made for it)
+    const s = deepClone(r.s)
+    for (const t of s.b2b?.tx ?? [])
+      if (!tx0.has(t.id) && t.dir === 'in' && t.type === '856' && t.status !== 'Failed') {
+        t.status = 'Failed'
+        t.hist = [...(t.hist ?? []), { s: 'Failed', t: s.clock, note: `purchasing-prc-api answered ${a.status}: no inbound delivery was created for this notice. The supplier was told to send it again.` }]
+        r.log('edi-sys-api', 'ERROR', `856 ${t.id} for ${poId} set to Failed: purchasing-prc-api answered ${a.status} after it was received (correlation ${r.cid})`)
+      }
+    r.s = s
+    return ''
+  }
   const edi = ediTx(r.s, '856', poId)
   if (edi) r.record('b2b', 'Partner Manager', `X12 856 for ${poId}: interchange ${edi.isa ?? edi.id}`)
   let id = ''
@@ -324,6 +351,7 @@ function invoiceBody(r, v) {
   const m = checkInvoice(r.s, { poId, lines, amount })
   need(m.ok, m.error)
   const P = PORTAL
+  if (!sapAnswers(r, 'Upload the invoice', 'POST /invoices', poId)) return ''
   const path = `${stamp(r.s.clock).slice(0, 7).replace('-', '/')}/${number}.pdf`
   const stored = r.write({ from: P, to: 'Azure Blob Storage', what: 'Store the invoice', app: 'purchasing-prc-api', system: 'azblob', product: 'Azure Blob Storage' }, (s) => {
     const next = putFile(s, 'blob:brightmartstore/invoices', path, `Invoice ${number} for ${poId}\n${lines.map((l) => `${l.qty} x ${l.sku} at ${(l.price ?? '').toString() || 'PO price'}`).join('\n')}\nTotal EUR ${m.amount.toFixed(2)}`, { owner: 'brightmart' })
@@ -468,12 +496,14 @@ export function inboundWork(state) {
 export function nightlyReplenish(state) {
   let s = state
   const created = []
+  const failed = []
   for (const row of inventory(state).filter((x) => x.inSap && x.status !== 'ok' && x.onOrder === 0)) {
     const r = replenish(s, { sku: row.sku, qty: row.suggested })
     if (r.ok) s = r.state
+    else failed.push({ sku: row.sku, message: r.message })
     created.push(r.message)
   }
-  return { state: s, created }
+  return { state: s, created, failed }
 }
 
 // replenishment-nightly-job runs nightlyReplenish by itself every practice night at 02:30 while it is Running in
@@ -486,12 +516,20 @@ registerDailyJob({
   env: ENV,
   at: 2 * HOUR + 30 * MINUTE,
   run: (state) => {
-    const { state: next, created } = nightlyReplenish(state)
+    const { state: next, created, failed } = nightlyReplenish(state)
     const s = deepClone(next)
     const app = appNamed(s, NIGHTLY_JOB, ENV)
+    const cid = `${hex(`${s.clock}:nightly`)}-n1g7-11f1`
     if (app) {
       const text = created.length ? `Nightly replenishment: ${created.join(' ')}` : 'Nightly replenishment: every article is above its reorder point or already on order.'
-      app.logs = [...(app.logs ?? []), { t: s.clock, level: 'INFO', text, logger: LOGGER, config: app.config, pod: replicaName(app) }].slice(-120)
+      const skus = failed.map((x) => x.sku).join(', ')
+      app.logs = [...(app.logs ?? []), { t: s.clock, level: failed.length ? 'ERROR' : 'INFO', text: failed.length ? `event:${cid} ${text} Not ordered tonight: ${skus}; the next run orders them.` : text, logger: LOGGER, config: app.config, pod: replicaName(app) }].slice(-120)
+    }
+    // a batch run that could not order everything is an incident, as the job monitor raises it
+    if (failed.length) {
+      const y = (s.servicenow = fillServicenow(s.servicenow))
+      const skus = failed.map((x) => x.sku).join(', ')
+      addIncident(y, { short_description: `${NIGHTLY_JOB}: ${failed.length} purchase order(s) not created on ${practiceDay(s.clock)} (${skus})`.slice(0, 160), description: `The nightly replenishment could not order ${skus}. ${[...new Set(failed.map((x) => x.message))].join(' ')} Fix the cause; the next nightly run orders what is still low.`, category: 'software', impact: '2', urgency: '2', assignment_group: groupId(y, 'Integration Support'), cmdb_ci: ciId(y, 'BRIGHTMART-MULE-SBX'), correlation_id: cid }, s.clock, 'admin')
     }
     return s
   },
