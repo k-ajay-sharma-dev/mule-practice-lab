@@ -13,6 +13,7 @@ const JOBS = {
   'catalog-prc-api': 'Builds the product page: it joins the product, its price and its availability into one answer.',
   'availability-prc-api': 'Works out if the article is in stock, from the warehouse stock and the store stock.',
   'orders-prc-api': 'Runs the checkout: customer, payment, stock reservation, order, warehouse, parcel label and mail.',
+  'returns-prc-api': 'Runs a return: the warehouse books the parcel back, the payment provider refunds and the customer is mailed.',
   'shipments-prc-api': 'Answers "where is my parcel": it reads the order, then asks the carrier.',
   'products-sys-api': 'Reads the product data from the PIM, the system that holds product information.',
   'prices-sys-api': 'Asks the price and promotion engine what the article costs now.',

@@ -1,0 +1,61 @@
+/* "After the order": one order and its timeline. Works from 320px, in both themes through the app variables. */
+.oj { max-width: 760px; min-width: 0; color: var(--text); overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; }
+.oj p { margin: 0 0 8px; }
+.oj-title { margin: 0 0 4px; font-size: 18px; }
+.oj-intro, .oj-muted, .oj-when { color: var(--muted); }
+.oj-when { font-size: 12px; font-variant-numeric: tabular-nums; }
+.oj-empty { color: var(--muted); background: var(--surface); border: 1px dashed var(--border); border-radius: 8px; padding: 16px; }
+
+.oj button, .oj select { font: inherit; color: var(--text); }
+.oj button { cursor: pointer; }
+.oj button:focus-visible, .oj select:focus-visible, .oj summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.oj-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin: 0 0 16px; }
+.oj-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; font-weight: 600; }
+.oj-pick select { flex: 1 1 200px; min-width: 0; max-width: 100%; min-height: 36px; padding: 0 8px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; }
+.oj .oj-summary { font-weight: 600; }
+.oj-summary span { display: block; font-weight: 400; color: var(--muted); }
+
+.oj-status { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 0 0 16px; padding: 0; list-style: none; }
+.oj-status li { border-top: 4px solid var(--border); padding-top: 4px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.oj-status li.is-on { border-color: var(--success); color: var(--text); }
+
+.oj-action { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.oj-action span { color: var(--muted); }
+.oj .oj-move { min-height: 40px; padding: 0 16px; font-weight: 600; background: var(--accent); border: 1px solid var(--accent); border-radius: 8px; color: var(--surface); }
+.oj-action .oj-done { color: var(--success); font-weight: 600; }
+
+.oj-stock { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+.oj-stock .oj-pick { margin: 0; flex: 1 1 280px; }
+.oj-alert { margin-top: 12px; border-left: 4px solid var(--danger); padding-left: 8px; }
+.oj-card > :last-child { margin-bottom: 0; }
+
+.oj-line { margin: 0; padding: 0; list-style: none; }
+.oj-step { position: relative; display: flex; gap: 12px; padding-bottom: 16px; }
+.oj-step:not(:last-child)::before { content: ''; position: absolute; top: 28px; bottom: 0; left: 13px; width: 2px; background: var(--border); }
+.oj-step.is-done::before { background: var(--success); }
+.oj-dot { flex: none; display: grid; place-items: center; width: 28px; height: 28px; box-sizing: border-box; border: 2px solid var(--border); border-radius: 50%; background: var(--surface); font-size: 12px; font-weight: 600; color: var(--muted); }
+.is-done .oj-dot { border-color: var(--success); color: var(--success); }
+.is-next .oj-dot { border-color: var(--accent); color: var(--accent); }
+.is-blocked .oj-dot { border-color: var(--danger); color: var(--danger); }
+.oj-body { flex: 1; min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+.is-next .oj-body { border-color: var(--accent); }
+.is-blocked .oj-body { border-color: var(--danger); }
+.oj-body > :last-child, .oj-body > [role='alert'] > :last-child { margin-bottom: 0; }
+.oj-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 8px; margin-bottom: 4px; }
+.oj-head h4 { margin: 0; font-size: 14px; }
+.oj-state { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.is-done .oj-state { color: var(--success); }
+.is-next .oj-state { color: var(--accent); }
+.is-blocked .oj-state { color: var(--danger); }
+
+.oj-route { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
+.oj-route div { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; min-width: 0; }
+.oj-route dt { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.oj-route dd { margin: 0; }
+.oj .oj-note { border-left: 4px solid var(--border); padding-left: 8px; color: var(--muted); font-size: 12px; }
+.oj summary { cursor: pointer; color: var(--accent); margin-bottom: 8px; }
+.oj-records { margin: 0 0 8px; padding: 8px 8px 8px 24px; background: var(--surface-2); border-radius: 8px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.oj-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.oj .oj-link { min-height: 32px; padding: 4px 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; font-size: 12px; font-weight: 600; text-align: left; }
+.oj .oj-link:hover { border-color: var(--accent); }

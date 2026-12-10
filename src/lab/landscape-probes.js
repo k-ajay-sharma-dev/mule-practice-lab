@@ -17,7 +17,10 @@ export const viewOf = (state, env) => (env === PRD ? sideView(state, PRD) : stat
 
 const PROBES = {
   sap: (v) => [
-    ...Object.values(obj(v.sap?.orders)).map((o) => ({ k: `so${o.vbeln}`, text: `Sales order ${o.vbeln} for customer ${o.kunnr}, reference ${o.po || '-'}, ${list(o.items).length} item(s). SAP GUI: VA03` })),
+    ...Object.values(obj(v.sap?.orders)).map((o) => {
+      const gone = list(o.items).some((i) => i.rejected)
+      return { k: `so${o.vbeln}${gone ? 'x' : ''}`, text: `Sales order ${o.vbeln} for customer ${o.kunnr}, reference ${o.po || '-'}, ${list(o.items).length} item(s)${gone ? ', all rejected (cancelled)' : ''}. SAP GUI: VA03` }
+    }),
     ...list(v.sap?.idocs).map((d) => ({ k: `idoc${d.docnum}${d.dir}`, text: `IDoc ${d.docnum} ${d.idoctp}, ${d.dir === 'in' ? 'inbound' : 'outbound'}, status ${d.status}, reference ${d.ref ?? '-'}. SAP GUI: WE02` })),
   ],
   salesforce: (v, env) => {

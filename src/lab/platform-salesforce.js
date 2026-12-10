@@ -74,6 +74,7 @@
 // UI actions (pure, state in, new state out): see "UI actions" at the end. Seen keys of the screen: sf:home, sf:limits,
 // sf:bulk, sf:objects, sf:cdc, sf:login-history, sf:soql, sf:events, sf:apps, sf:accounts, sf:users, sf:permsets,
 // sf:profiles, sf:network, sf:job:<id>, sf:field:<Object>.<Field>.
+import { TRADE_ACCOUNTS } from './platform-shop.js'
 
 const MIN = 60000
 const HOUR = 60 * MIN
@@ -128,6 +129,7 @@ export function newObjects() {
         f('AccountNumber', 'Account Number', 'string', { length: 40 }),
         f('Type', 'Type', 'picklist', { values: ['Customer', 'Partner', 'Prospect', 'Other'] }),
         f('Phone', 'Account Phone', 'phone'),
+        f('BillingStreet', 'Billing Street', 'string', { length: 255 }),
         f('BillingCity', 'Billing City', 'string', { length: 40 }),
         f('BillingCountry', 'Billing Country', 'string', { length: 80 }),
         f('Industry', 'Industry', 'picklist', { values: ['Food and Beverage', 'Retail', 'Hospitality', 'Other'] }),
@@ -326,16 +328,29 @@ export const BRIGHTMART_CUSTOMERS = [
   ['Tess Harlow', 'C-8', 'Silver', 'Saltmere', 'Denmark', 'tess.harlow@mail.example'],
   ['Noel Brandt', 'C-9', null, 'Brightwater', 'Sweden', 'noel.brandt@mail.example'],
 ]
+// The business customers of the Partner portal (TRADE_ACCOUNTS of platform-shop.js): a business account with the account
+// number of Brightmart as External ID and the SAP sold-to party as Account Number, and its buyer as Contact.
+export const BRIGHTMART_BUSINESS = TRADE_ACCOUNTS.map((a) => ({
+  account: { Name: a.name, Type: 'Customer', Industry: 'Food and Beverage', AccountNumber: a.soldTo, BillingCity: a.city, BillingCountry: a.country, Brightmart_Customer_Id__c: a.id, Credit_Limit__c: 5000 },
+  contact: { FirstName: a.contact[0], LastName: a.contact[1], Email: a.email },
+}))
 function consoleOrgs(created) {
   const orgs = newSalesforce({ created }).orgs
   const t = iso(created - 20 * DAY)
-  for (const org of Object.values(orgs))
+  const stamped = { CreatedDate: t, LastModifiedDate: t, SystemModstamp: t }
+  for (const org of Object.values(orgs)) {
     for (const [name, hc, tier, city, country, email] of BRIGHTMART_CUSTOMERS) {
       const id = newId(org, 'Account')
       org.records.Account.push({ Id: id, Name: name, Type: 'Customer', BillingCity: city, BillingCountry: country, Brightmart_Customer_Id__c: hc, Loyalty_Tier__c: tier, CreatedDate: t, LastModifiedDate: t, SystemModstamp: t })
       const [first, last] = name.split(' ')
       org.records.Contact.push({ Id: newId(org, 'Contact'), FirstName: first, LastName: last, Email: email, AccountId: id, CreatedDate: t, LastModifiedDate: t, SystemModstamp: t })
     }
+    for (const b of BRIGHTMART_BUSINESS) {
+      const id = newId(org, 'Account')
+      org.records.Account.push({ Id: id, ...b.account, ...stamped })
+      org.records.Contact.push({ Id: newId(org, 'Contact'), ...b.contact, AccountId: id, ...stamped })
+    }
+  }
   return orgs
 }
 

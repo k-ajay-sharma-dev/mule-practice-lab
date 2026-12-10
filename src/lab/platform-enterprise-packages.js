@@ -4,6 +4,7 @@
 // platform-enterprise.js turns the same definitions into Exchange assets, API instances and applications.
 import { muleError, needs } from './platform-log.js'
 import { BACKENDS } from './platform-led.js'
+import { SHOP_ROUTES, shopAnswer, shopDone, shopPath, shopPrepare, shopRefusal, tradeAccountOf } from './platform-shop.js'
 
 // The systems of record behind the System APIs. They join the backends of the lab, so the Backends page can stop one
 // and Visualizer names them. Seven of them are systems of the Platform and systems tab: a call of the API client
@@ -310,7 +311,7 @@ const SAP_OP = CONNECTOR.sap.op
 
 function customerOf(ctx, env, id) {
   const sf = ctx.salesforce.withConfig(SF[env])
-  const a = sf.query(`SELECT Id, Name, Loyalty_Tier__c FROM Account WHERE Brightmart_Customer_Id__c = '${id}'`)
+  const a = sf.query(`SELECT Id, Name, Loyalty_Tier__c${ctx.shop ? ', Phone, BillingStreet, BillingCity' : ''} FROM Account WHERE Brightmart_Customer_Id__c = '${id}'`)
   if (!a.ok) return { error: a }
   const acc = a.records[0]
   if (!acc) return { none: true }
@@ -322,7 +323,21 @@ const readCustomer = (shape) => ({ ctx, env, params }) => {
   const r = customerOf(ctx, env, params.customerId)
   if (r.error) return failed(r.error, SF_OP)
   if (r.none) return notFound(`No customer ${params.customerId} in Salesforce`)
-  return { ms: 60, out: shape(params.customerId, r.acc, r.email) }
+  const more = ctx.shop ? { phone: r.acc.Phone ?? '', street: r.acc.BillingStreet ?? '', city: r.acc.BillingCity ?? '' } : null
+  return { ms: 60, out: { ...shape(params.customerId, r.acc, r.email), ...more } }
+}
+// the customer changed the profile in the shop or on the phone
+function saveCustomer({ ctx, env, params, body }) {
+  const r = customerOf(ctx, env, params.customerId)
+  if (r.error) return failed(r.error, SF_OP)
+  if (r.none) return notFound(`No customer ${params.customerId} in Salesforce`)
+  const text = (v) => String(v ?? '').trim()
+  const record = { Id: r.acc.Id, Name: text(body.name), Phone: text(body.phone), BillingStreet: text(body.street), BillingCity: text(body.city) }
+  const w = ctx.salesforce.withConfig(SF[env]).update('Account', [record])
+  const bad = w.ok === false ? w : w.items?.find((x) => !x.successful && !x.success)
+  const op = { name: 'Update', dsl: '<salesforce:update type="Account" doc:name="Update" config-ref="Salesforce_Config">' }
+  if (bad) return { fail: { type: bad.type ?? 'SALESFORCE:INVALID_INPUT', message: bad.error ?? bad.message ?? JSON.stringify(bad.errors ?? bad), ...op } }
+  return { ms: 90, out: { customerId: params.customerId, name: record.Name, email: r.email, phone: record.Phone, street: record.BillingStreet, city: record.BillingCity, salesforceId: r.acc.Id } }
 }
 
 // Per System API and route: what a call of the API client does in the real system. It returns { out, status } to
@@ -331,6 +346,7 @@ const readCustomer = (shape) => ({ ctx, env, params }) => {
 const REAL = {
   'customers-sys-api': {
     'GET /customers/{customerId}': readCustomer((id, acc, email) => ({ customerId: id, name: acc.Name, email, segment: String(acc.Loyalty_Tier__c ?? 'Standard').toUpperCase(), consent: { email: Boolean(email) }, salesforceId: acc.Id })),
+    'PUT /customers/{customerId}': saveCustomer,
     'GET /customers': ({ ctx, env }) => {
       const r = ctx.salesforce.withConfig(SF[env]).query('SELECT Brightmart_Customer_Id__c FROM Account')
       if (!r.ok) return failed(r, SF_OP)
@@ -352,13 +368,15 @@ const REAL = {
     },
     // the reservation is a sales order of the web shop: SAP counts its quantity as no longer available
     'POST /reservations': ({ ctx, body }) => {
-      const lines = linesOf(body)
+      const lines = linesOf(ctx.shop && Array.isArray(body.items) ? { lines: body.items } : body)
       const t = ctx.sap.begin(sapOf(ctx))
       if (!t.ok) return failed(t, SAP_OP)
       const ref = String(body.orderId ?? body.cartId ?? '').slice(0, 20)
+      // a trade customer orders under its own sold-to party, in the wholesale distribution channel 20
+      const trade = tradeAccountOf(String(body.customerId ?? ''))
       const r = ctx.sap.executeBapi(sapOf(ctx), 'BAPI_SALESORDER_CREATEFROMDAT2', {
-        ORDER_HEADER_IN: { DOC_TYPE: 'TA', SALES_ORG: '1000', DISTR_CHAN: '10', DIVISION: '00', PURCH_NO_C: ref },
-        ORDER_PARTNERS: [{ PARTN_ROLE: 'AG', PARTN_NUMB: SHOP_CUSTOMER }],
+        ORDER_HEADER_IN: { DOC_TYPE: 'TA', SALES_ORG: '1000', DISTR_CHAN: trade ? '20' : '10', DIVISION: '00', PURCH_NO_C: ref },
+        ORDER_PARTNERS: [{ PARTN_ROLE: 'AG', PARTN_NUMB: trade?.soldTo ?? SHOP_CUSTOMER }],
         ORDER_ITEMS_IN: lines.map((l, i) => ({ ITM_NUMBER: String((i + 1) * 10).padStart(6, '0'), MATERIAL: l.sku, TARGET_QTY: String(l.qty) })),
       }, { transaction: t.transaction })
       const bad = r.ok ? sapError(r) : null
@@ -369,6 +387,22 @@ const REAL = {
       ctx.sap.commit(t.transaction)
       const vbeln = r.export.SALESDOCUMENT
       return { ms: r.ms + 60, out: { reservationId: `RS-${Number(vbeln)}`, salesOrder: vbeln, orderId: ref || null, lines } }
+    },
+    // a cancelled order of the shop: SAP rejects the items of its sales order
+    'DELETE /reservations/{orderId}': ({ ctx, params }) => {
+      const order = ctx.shop?.orders.find((o) => o.orderId === params.orderId)
+      if (!order?.salesOrder) return null
+      const t = ctx.sap.begin(sapOf(ctx))
+      if (!t.ok) return failed(t, SAP_OP)
+      const items = order.items.map((_, i) => ({ ITM_NUMBER: String((i + 1) * 10).padStart(6, '0'), REASON_REJ: '10' }))
+      const r = ctx.sap.executeBapi(sapOf(ctx), 'BAPI_SALESORDER_CHANGE', { SALESDOCUMENT: order.salesOrder, ORDER_HEADER_INX: { UPDATEFLAG: 'U' }, ORDER_ITEM_IN: items, ORDER_ITEM_INX: items.map((x) => ({ ITM_NUMBER: x.ITM_NUMBER, UPDATEFLAG: 'U', REASON_REJ: 'X' })) }, { transaction: t.transaction })
+      const bad = r.ok ? sapError(r) : null
+      if (!r.ok || bad) {
+        ctx.sap.rollback(t.transaction)
+        return r.ok ? { status: 409, out: { message: bad.MESSAGE } } : failed(r, SAP_OP)
+      }
+      ctx.sap.commit(t.transaction)
+      return { ms: r.ms + 60, out: { orderId: order.orderId, salesOrder: order.salesOrder, status: 'REJECTED' } }
     },
   },
   'purchase-orders-sys-api': {
@@ -416,12 +450,29 @@ const REAL = {
       const name = body.name ?? body.fullName ?? 'customer'
       const order = body.orderId ?? SAMPLE.orderId
       const back = body.returnId ?? body.refundId
-      const [subject, text] = back
+      // an order of the web shop lists what was bought
+      const bought = ctx.shop && Array.isArray(body.items) ? `\n\n${body.items.map((i) => `${i.qty} x ${i.name}, EUR ${(i.price * i.qty).toFixed(2)}`).join('\n')}\nTotal EUR ${Number(body.total).toFixed(2)}` : ''
+      const [subject, text] = body.cancelled
+        ? [`Your Brightmart order ${order} is cancelled`, `Hello ${name},\n\nyour order ${order} is cancelled. The refund ${body.refundId ?? ''} goes back to your card.\n\nBrightmart`]
+        : back
         ? [`Your return for order ${order} is registered`, `Hello ${name},\n\nwe have registered your return for order ${order}. The refund ${body.refundId ?? ''} follows when the parcel reaches our warehouse.\n\nBrightmart`]
         : [`Your Brightmart order ${order} is confirmed`, `Hello ${name},\n\nthank you for your order ${order}. We are packing it now${body.trackingId ? ` and send it with tracking number ${body.trackingId}` : ''}.\n\nBrightmart`]
-      const r = ctx.mailbox.send(SMTP, { from: 'Brightmart <no-reply@brightmart.example>', to: [to], subject: body.subject ?? subject, text })
+      const r = ctx.mailbox.send(SMTP, { from: 'Brightmart <no-reply@brightmart.example>', to: [to], subject: body.subject ?? subject, text: bought ? text.replace('\n\nBrightmart', () => `${bought}\n\nBrightmart`) : text })
       if (!r.ok) return failed(r, CONNECTOR.email.op)
       return { ms: 90, out: { messageId: r.messageId, status: 'SENT', to } }
+    },
+  },
+  // a return of the shop: the warehouse books the goods back into the stock of SAP, once for an order
+  'warehouse-sys-api': {
+    'POST /receipts': ({ ctx, body }) => {
+      const order = ctx.shop?.orders.find((o) => o.orderId === body.orderId)
+      if (!order || order.restocked) return null
+      const r = ctx.sap.executeBapi(sapOf(ctx), 'BAPI_GOODSMVT_CREATE', { GOODSMVT_HEADER: { REF_DOC_NO: order.orderId }, GOODSMVT_ITEM: order.items.map((i) => ({ MATERIAL: i.sku, PLANT: '1000', MOVE_TYPE: '651', ENTRY_QNT: String(i.qty) })) })
+      if (!r.ok) return failed(r, SAP_OP)
+      const bad = sapError(r)
+      if (bad) return { status: 409, out: { message: bad.MESSAGE } }
+      order.restocked = true
+      return { ms: r.ms, out: { receiptId: `RC-${Number(order.orderId.slice(2)) - 2900}`, status: 'RECEIVED', orderId: order.orderId, materialDocument: r.export.MATERIALDOCUMENT } }
     },
   },
   'pos-sys-api': {
@@ -474,22 +525,40 @@ function toPackage(def) {
     sample: { method: first.m, path: fill(first.p, {}) },
     boot: needs(...callsOf(def).map(urlKey), ...(callsOf(def).length ? ['client.id', 'client.secret'] : []), ...(def.backend ? [def.backend.key, def.backend.secret] : [])),
     handle(ctx, req) {
-      const found = match(def.routes, req.method, req.path.split('?')[0])
+      // what the customers of the web shop and the phone did; steady traffic does not touch it
+      const shop = req.traced ? ctx.shop : null
+      // the master data of the systems of record (PIM, price engine, payment provider, loyalty), see brightmart-sor.js
+      const sor = shop ? ctx.sor : undefined
+      const found = match(def.routes, req.method, req.path.split('?')[0]) ?? (shop ? match(SHOP_ROUTES[def.name] ?? [], req.method, req.path.split('?')[0]) : null)
       if (!found) return { status: 404, ms: 8, flow: `${file}-main`, error: 'APIKIT:NOT_FOUND', body: json({ message: 'Resource not found' }) }
       const { route, params } = found
       const flow = flowOf(route.m, route.p)
       let ms = 12
+      const key = `${route.m} ${route.p}`
+      // the answers of the calls of this request, for the answers made from the shop data
+      const seen = {}
+      const own = (body, real) => (shop ? shopAnswer(def.name, key, { shop, sor, params, body, real, seen, now: ctx.now, day: ctx.day }) : null)
+      const sent = objectOf(req.body) ?? {}
+      // a request the shop data does not allow: the answer says why, and the log has it as an error
+      const refused = shop && shopRefusal(def.name, key, shop, sent, params, sor)
+      if (refused) {
+        const type = { 409: 'HTTP:CONFLICT', 404: 'HTTP:NOT_FOUND', 402: 'PSP:DECLINED' }[refused.status] ?? 'APIKIT:BAD_REQUEST'
+        return { status: refused.status, ms: ms + 8, flow, error: type, log: [muleError({ flow, file, at: 1, name: 'Validate request', dsl: '<validation:is-true doc:name="Validate request">', type, message: refused.out.message })], body: json(refused.out) }
+      }
       if (def.backend) {
         const fault = backendFault(ctx, def, flow)
-        if (fault) return { status: 500, ms: fault.type === 'HTTP:UNAUTHORIZED' ? 240 : 3000, flow, error: fault.type, log: loggedLately(ctx) ? undefined : [muleError(fault)], body: json({ message: 'Internal server error' }) }
+        if (fault) return { status: 500, ms: fault.type === 'HTTP:UNAUTHORIZED' ? 240 : 3000, flow, error: fault.type, log: !shop && loggedLately(ctx) ? undefined : [muleError(fault)], body: json({ message: 'Internal server error' }) }
         ms += ctx.backend(def.backend.id).ms
         ctx.say(`${ENTERPRISE_BACKENDS[def.backend.id].name} answered in ${ctx.backend(def.backend.id).ms} ms`)
         // A call of the API client, or a flow it started, reaches the system of the lab. Steady traffic gets the
         // example, so a week of the console writes nothing into the systems and fills none of them. When the system
         // cannot be reached (its state is missing, it is down or the logon fails) the API answers with the example too.
-        const real = req.traced && REAL[def.name]?.[`${route.m} ${route.p}`]
-        const r = real ? reach(real, { ctx, env: ctx.app.env, params, body: objectOf(req.body) ?? {} }) : null
-        if (r && !(r.fail && /:CONNECTIVITY$/.test(r.fail.type ?? ''))) {
+        const real = req.traced && REAL[def.name]?.[key]
+        const r = real ? reach(real, { ctx, env: ctx.app.env, params, body: sent }) : null
+        const reached = r && !(r.fail && /:CONNECTIVITY$/.test(r.fail.type ?? ''))
+        const mine = !(reached && r.fail) && own(sent, reached ? r : null)
+        if (mine) return { status: mine.status ?? r?.status ?? route.status, ms: ms + (reached ? r.ms ?? 0 : 0) + 8, flow, body: json(mine.out) }
+        if (reached) {
           ms += r.ms ?? 0
           if (r.fail) {
             const error = { flow, file, at: 2, name: r.fail.name, dsl: r.fail.dsl, type: r.fail.type, message: r.fail.message }
@@ -503,29 +572,39 @@ function toPackage(def) {
       let degraded = false
       const timeout = Number(ctx.props['http.timeout']) || 10000
       // the body of the request, with what earlier answers gave (see CARRY), and its plain values for the paths of the calls
-      const base = objectOf(req.body)
+      // a Process API of the shop puts the numbers of the order on the request, for all the calls that follow
+      const prepared = shop && def.layer === 'Process' ? shopPrepare(def.name, key, shop, sent, params, sor) : null
+      const base = prepared ?? objectOf(req.body)
       const carry = {}
       const vars = { ...Object.fromEntries(Object.entries(base ?? {}).filter(([, v]) => typeof v === 'string' && /^[\w-]+$/.test(v))), ...params }
       for (const [to, m, p, mode] of route.calls) {
         // an empty request still passes on what earlier answers gave, such as the email of the customer
         const body = base || Object.keys(carry).length ? json({ ...(base ?? {}), ...carry }) : req.body
-        const res = ctx.call(urlKey(to), { method: m, path: fill(p, vars), body, clientId: ctx.props['client.id'], clientSecret: ctx.props['client.secret'] }, timeout)
+        const path = shop ? shopPath(shop, vars.orderId, fill(p, vars)) : fill(p, vars)
+        const res = ctx.call(urlKey(to), { method: m, path, body, clientId: ctx.props['client.id'], clientSecret: ctx.props['client.secret'] }, timeout)
         ms += res.ms
-        if (res.error && mode === 'fallback') {
+        // the account of the shop opens without the loyalty points when the loyalty platform cannot be reached
+        if (res.error && (mode === 'fallback' || (shop && to === 'loyalty-sys-api'))) {
           degraded = true
           continue
         }
         if (res.error) {
-          const status = OUTCOME[res.error] ?? 500
+          const status = { 'HTTP:CONFLICT': 409, 'HTTP:PAYMENT_REQUIRED': 402 }[res.error] ?? OUTCOME[res.error] ?? 500
           const error = { flow, file, at: 2, name: `Call ${to}`, dsl: `<http:request method="${m}" doc:name="Call ${to}" config-ref="${configName(to)}" path="${res.path}">`, type: res.error, message: `HTTP ${m} on resource '${res.url}${res.path}' failed: ${res.text}.` }
-          return { status, ms: ms + 10, flow, error: res.error, log: status === 404 ? undefined : [muleError(error)], body: json({ message: status === 404 ? 'Not found' : { 504: 'A system did not answer in time', 503: 'A system is not available' }[status] ?? 'Internal server error' }) }
+          return { status, ms: ms + 10, flow, error: res.error, log: status === 404 ? undefined : [muleError(error)], body: status === 409 || status === 402 ? res.body : json({ message: status === 404 ? 'Not found' : { 504: 'A system did not answer in time', 503: 'A system is not available' }[status] ?? 'Internal server error' }) }
         }
         last = res
         const got = objectOf(res.body)
         if (got) for (const k of CARRY) if (got[k] !== undefined && got[k] !== null) carry[k] = got[k]
+        if (shop && got) Object.assign(seen, got)
       }
       // an Experience API passes on the answer of the Process API, so a degraded answer reaches the channel
       if (def.layer === 'Experience' && last) return { status: route.status, ms: ms + 8, flow, body: last.body }
+      if (shop && def.layer === 'Process') {
+        const done = shopDone(def.name, key, { shop, body: base ?? {}, params, seen, now: ctx.now })
+        const mine = done ? { out: done } : own(base ?? {})
+        if (mine) return { status: route.status, ms: ms + 8, flow, body: json(degraded ? { ...mine.out, ...def.fallback } : mine.out) }
+      }
       // the answer is the example, with the values of the request and of the answers before it
       const out = JSON.parse(fill(json(route.out), { ...vars, ...Object.fromEntries(Object.entries(carry).filter(([, v]) => typeof v === 'string' && /^[^"\\{}]*$/.test(v))) }))
       return { status: route.status, ms: ms + 8, flow, body: json(degraded ? { ...out, ...def.fallback } : out) }

@@ -34,3 +34,38 @@
   background: var(--surface-3);
   color: var(--text);
 }
+
+.bm-switch { flex-wrap: wrap; margin-bottom: 0; }
+.bm-split[hidden] { display: none; }
+.bm-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.bm-open { display: flex; flex-wrap: wrap; gap: 8px; }
+.bm-open a, .bm-alone-bar a { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; color: var(--accent); font-size: 13px; font-weight: 600; }
+
+/* an application in a tab of its own: no site around it, no pretend browser frame */
+.bm-alone { max-width: 1100px; margin: 0 auto; padding: 8px 12px 24px; }
+.bm-alone-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; color: var(--muted); font-size: 12px; }
+.bm-alone .ws { max-width: none; }
+.bm-alone .ws .ws-chrome { display: none; }
+
+/* an application in its own tab: its own header, as a product of its own */
+.bm-product { min-height: 100vh; }
+.bm-product-bar { position: sticky; top: 0; z-index: 40; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 8px 16px; background: #084c3b; color: #fff; }
+.bm-product-bar nav { display: flex; align-items: center; gap: 16px; font-size: 13px; font-weight: 600; }
+.bm-product-bar a, .bm-product-bar summary { color: inherit; cursor: pointer; }
+.bm-product-bar details { position: relative; }
+.bm-product-bar details ul { position: absolute; right: 0; top: calc(100% + 8px); width: 230px; max-height: 70vh; overflow-y: auto; margin: 0; padding: 6px; list-style: none; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: 0 12px 32px rgb(0 0 0 / 0.3); }
+.bm-product-bar details a { display: block; padding: 6px 8px; border-radius: 6px; color: var(--text); }
+.bm-product-bar details a:hover { background: var(--surface-3); }
+
+.bm-launcher { display: flex; flex-direction: column; gap: 20px; }
+.bm-launcher h3 { margin: 0 0 8px; color: var(--muted); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
+.bm-launcher ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.bm-launcher a { display: flex; align-items: center; gap: 12px; height: 100%; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); }
+.bm-launcher a:hover { border-color: var(--accent); }
+.bm-launcher small { display: block; color: var(--muted); font-size: 12px; }
+.bm-tile-mark { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 10px; color: #fff; font-weight: 700; font-size: 13px; }
+
+/* the shop fills the window like any website; the phone app sits on a plain background */
+.bm-alone.bm-alone-shop { max-width: none; min-height: 100vh; padding: 0; background: #f9fafb; }
+.bm-alone-shop .ws { min-height: 100vh; border: 0; border-radius: 0; box-shadow: none; }
+.bm-alone.bm-alone-phone { display: grid; place-items: center; max-width: none; min-height: 100vh; padding: 16px; }

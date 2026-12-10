@@ -2,6 +2,7 @@
 // It is built from the definitions of the estate (platform-enterprise-packages.js) and a table for the 24 integration
 // System APIs of go-live parts 1 to 7. Nothing here reads a lab state: the screen and the checks add the state.
 import { DEPLOYED, estateDef, SAMPLE } from './platform-enterprise-packages.js'
+import { SHOP_ROUTES } from './platform-shop.js'
 
 // the systems, with the console screen where each one lives
 export const SYSTEMS = {
@@ -119,7 +120,9 @@ const fill = (p, vars = {}) => p.replace(/\{(\w+)\}/g, (all, k) => vars[k] ?? SA
 const patternOf = (route) => new RegExp(`^${route.p.replace(/\{(\w+)\}/g, '([\\w-]+)')}$`)
 export const routeOf = (app, method, path) => {
   const clean = String(path).split('?')[0]
-  return defOf(app)?.routes.find((r) => r.m === method && patternOf(r).test(clean)) ?? null
+  const found = (routes) => routes?.find((r) => r.m === method && patternOf(r).test(clean))
+  // a route of the shop apps is not in the definitions of the estate (platform-shop.js)
+  return found(defOf(app)?.routes) ?? found(SHOP_ROUTES[app]) ?? null
 }
 // the tree of calls that a route makes, from the definitions: { app, m, p, system, children, soft }
 export function planOf(app, method, path, soft = false, depth = 0) {

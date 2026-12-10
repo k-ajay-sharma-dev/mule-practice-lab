@@ -1,0 +1,370 @@
+// "After the order": what happens to a Brightmart order once the customer has paid, later and without anyone waiting.
+// Each stage uses the practice console where it has the part (the order-events queue and its consumer, the warehouse,
+// carriers, shipments and notifications APIs, the mail server and SQL Server). What the console does not have (the
+// carrier's own side, the copy jobs) is done by the lab in their place, and the event says so.
+//
+// The path depends on order.fulfilment: 'delivery' (default) and 'ship' go by carrier; 'pickup' and 'curbside' are picked
+// up at the store, with the status READY and then DELIVERED, and the finer label in order.fulfilmentStep. While an order is
+// PICKING, outOfStock(state, orderId, sku) substitutes or refunds one line, recorded in order.substitutionLog.
+//
+// Pure: nextStage(state, orderId) -> { state, event }. The progress of an order is kept on the order itself (order.journey).
+// event: { stage, title, from, to, what, system, product, records: [text], links: [{label, place}], note, blocked, t }
+//   product: the console product to open; note: what the lab simulates; blocked: the step could not be done, status stays.
+import { advance, appNamed, callApi, MINUTE, stamp } from './platform.js'
+import { runSql } from './platform-db.js'
+import { PRODUCTS, productOf } from './platform-shop.js'
+import { orderPayload, publishAll, statusEvents } from './brightmart-events.js'
+
+const ENV = 'Sandbox'
+const QUEUE = 'order-events'
+const CONSUMER = 'warehouse-consumer'
+const DB = 'brightmart-sql'
+const CUSTOMER = { id: 'C-7', name: 'Mara Quinn', email: 'mara.quinn@mail.example' }
+
+const logsPlace = (app) => ({ product: 'Runtime Manager', app, tab: 'Logs' })
+const logLink = (app) => ({ label: `Logs of ${app}`, place: logsPlace(app) })
+const productLink = (product) => ({ label: `Open ${product}`, place: { product } })
+const money = (n) => `EUR ${Number(n ?? 0).toFixed(2)}`
+const cents = (n) => Math.round(n * 100) / 100
+const atStore = (order) => order?.fulfilment === 'pickup' || order?.fulfilment === 'curbside'
+const itemsText = (order) => (order.items ?? []).map((i) => `${i.qty} x ${i.name}`).join(', ') || 'no items listed'
+
+// One real request from an app of the console to another one, inside the private space, with the caller's client
+// credentials. The log lines it wrote in the target app are returned as records.
+function request(state, app, method, path, as, body) {
+  const client = state.clients.find((c) => c.name === as)
+  const before = appNamed(state, app, ENV)?.logs.at(-1)
+  const r = callApi(state, { env: ENV, app, method, path, body: body ? JSON.stringify(body) : '', client: client?.name, clientId: client?.clientId, clientSecret: client?.clientSecret, inside: true })
+  const { status, cid } = r.response
+  const logs = appNamed(r.state, app, ENV)?.logs ?? []
+  const fresh = logs.slice(logs.lastIndexOf(before) + 1).filter((l) => !cid || l.text.startsWith(`event:${cid} `))
+  const records = [`${as} called ${method} ${path} on ${app}: ${status || 'no answer'}${cid ? `, correlation ID ${cid}` : ''}`, ...fresh.slice(0, 6).map((l) => `${app} log: ${l.text.replace(/^event:\S+ /, '').replace(/https:\/\/([a-z0-9-]+)-lab1a2\.\S*?\/api/, '$1 ').slice(0, 180)}`)]
+  let data = null
+  try {
+    data = JSON.parse(r.response.body)
+  } catch {
+    // an answer that is not JSON has no data
+  }
+  return { state: r.state, ok: status >= 200 && status < 300, status, data, records }
+}
+
+const failedCall = (state, app, r) => ({
+  state,
+  blocked: true,
+  what: `${app} answered ${r.status || 'nothing'}, so this step did not happen and the order keeps its status. Look at the app, put it right and try again.`,
+  product: 'Runtime Manager',
+  links: [logLink(app), productLink('API Manager')],
+  records: r.records,
+})
+
+// ---------- the stages ----------
+
+const messageOf = (order) => `m-shop-${order.orderId}`
+
+function putEvent(state, order) {
+  const s = structuredClone(state)
+  const q = s.queues.find((x) => x.name === QUEUE)
+  if (!q) return null
+  const body = JSON.stringify({ type: 'order.confirmed', orderId: order.orderId, customerId: order.customerId, total: order.total, items: (order.items ?? []).map((i) => ({ sku: i.sku, qty: i.qty })) })
+  if (!q.messages.some((m) => m.id === messageOf(order))) q.messages.push({ id: messageOf(order), body, deliveries: 0, t: s.clock })
+  return { state: s, body, waiting: q.messages.length }
+}
+
+function publish(state, order) {
+  const put = putEvent(state, order)
+  if (!put) return { state, blocked: true, what: `There is no queue ${QUEUE} in Anypoint MQ, so the order event has nowhere to go. Create the queue and try again.`, product: 'MQ', records: [] }
+  return {
+    state: put.state,
+    what: `The order is confirmed and the customer has an answer. The rest happens without anyone waiting: an order event is now waiting on the queue ${QUEUE}.`,
+    note: 'The checkout of this lab does not publish an event itself, so the lab puts the message on the queue in place of orders-prc-api. The queue and its message are real: open MQ and look.',
+    product: 'MQ',
+    links: [productLink('MQ')],
+    records: [`Queue ${QUEUE}: message ${messageOf(order)}, ${put.waiting} waiting`, `Body: ${put.body}`],
+  }
+}
+
+const queued = (s, name, id) => s.queues.find((x) => x.name === name)?.messages.some((m) => m.id === id)
+
+function pick(state, order) {
+  const id = messageOf(order)
+  const dlq = state.queues.find((x) => x.name === QUEUE)?.dlq
+  const consumed = (s) => s.events.some((e) => e.k === 'msg' && e.app === CONSUMER && e.s === 'ok' && e.t >= (order.journey?.event?.t ?? 0))
+  let s = state
+  // if the message is gone and the consumer never took one (the queue was purged), it is sent again
+  if (!queued(s, QUEUE, id) && !queued(s, dlq, id) && !consumed(s)) s = putEvent(s, order)?.state ?? s
+  if (queued(s, QUEUE, id)) s = advance(s, 2 * MINUTE)
+  const links = [logLink(CONSUMER), productLink('MQ')]
+  if (queued(s, dlq, id)) return { state: s, blocked: true, what: `${CONSUMER} could not process the message, and after its attempts the message moved to ${dlq}. Fix the cause, then move the message back to ${QUEUE}.`, product: 'MQ', links, records: [`Queue ${dlq} holds message ${id}`] }
+  if (queued(s, QUEUE, id)) {
+    const app = appNamed(s, CONSUMER, ENV)
+    return { state: s, blocked: true, what: `The message is still waiting on ${QUEUE}: ${!app ? `${CONSUMER} is not deployed` : app.status !== 'Running' ? `${CONSUMER} is ${app.status.toLowerCase()}` : `${CONSUMER} has not managed to take it yet`}. Nothing is lost, the event waits until the warehouse side takes it.`, product: app ? 'Runtime Manager' : 'MQ', links, records: [`Queue ${QUEUE} holds message ${id}`] }
+  }
+  return {
+    state: s,
+    what: `${CONSUMER} took the order event off the queue and handed the order to the warehouse. The pickers collect ${itemsText(order)} and ${atStore(order) ? 'put the bags aside for the customer' : 'pack the parcel'}.`,
+    note: 'The picking in the warehouse itself is simulated by the lab.',
+    product: 'Runtime Manager',
+    links,
+    records: [`${CONSUMER} processed message ${id} from ${QUEUE}`, `Queue ${QUEUE}: ${s.queues.find((x) => x.name === QUEUE)?.messages.length ?? 0} waiting`],
+  }
+}
+
+function ship(state, order) {
+  const label = request(state, 'carriers-sys-api', 'GET', `/tracking/${order.trackingId}`, 'shipments-prc-api')
+  if (!label.ok) return failedCall(label.state, 'carriers-sys-api', label)
+  const told = request(label.state, 'shipments-prc-api', 'POST', '/shipment-events', 'web-shop-exp-api', { orderId: order.orderId, trackingId: order.trackingId, status: 'IN_TRANSIT' })
+  if (!told.ok) return failedCall(told.state, 'shipments-prc-api', told)
+  return {
+    state: advance(told.state, MINUTE),
+    what: `The carrier collected the parcel ${order.trackingId}. Shipments Process API reads the order and sends the customer a text message about it.`,
+    note: 'The van, and the carrier telling Brightmart about the pickup, are simulated by the lab: the carrier API of this console (carrier-exp-api) is not deployed. The two calls below are real.',
+    product: 'Runtime Manager',
+    links: [logLink('shipments-prc-api'), logLink('carriers-sys-api')],
+    records: [...label.records, ...told.records],
+  }
+}
+
+function sendOnItsWay(state, order) {
+  const r = request(state, 'notifications-sys-api', 'POST', '/emails', 'orders-prc-api', { email: CUSTOMER.email, name: CUSTOMER.name, orderId: order.orderId, trackingId: order.trackingId, subject: `Your Brightmart order ${order.orderId} is on its way` })
+  if (!r.ok) return failedCall(r.state, 'notifications-sys-api', r)
+  return {
+    state: advance(r.state, MINUTE),
+    what: `${CUSTOMER.name} gets an e-mail: the parcel is on its way, with the tracking number. The mail leaves through the Brightmart mail server.`,
+    note: 'The app has one text for order mails, so the body reads like the confirmation. The subject says the parcel is on its way.',
+    product: 'Mail server',
+    links: [productLink('Mail server'), logLink('notifications-sys-api')],
+    records: [`Mail to ${CUSTOMER.email}: "Your Brightmart order ${order.orderId} is on its way"${r.data?.messageId ? `, message ID ${r.data.messageId}` : ''}`, ...r.records],
+  }
+}
+
+function deliver(state, order) {
+  const r = request(state, 'shipments-prc-api', 'POST', '/shipment-events', 'web-shop-exp-api', { orderId: order.orderId, trackingId: order.trackingId, status: 'DELIVERED', signedBy: CUSTOMER.name })
+  if (!r.ok) return failedCall(r.state, 'shipments-prc-api', r)
+  return {
+    state: advance(r.state, MINUTE),
+    what: `The driver hands over the parcel and ${CUSTOMER.name} signs. The proof of delivery comes back to Brightmart and the customer is told.`,
+    note: 'The driver and the proof of delivery are simulated by the lab: this console has no app that stores the signature. The call to Shipments Process API is real.',
+    product: 'Runtime Manager',
+    links: [logLink('shipments-prc-api')],
+    records: [`Proof of delivery for ${order.trackingId}, signed by ${CUSTOMER.name}`, ...r.records],
+  }
+}
+
+// a mail through notifications-sys-api; it lists the articles and the total of the order as they are now
+const mailCustomer = (state, order, subject) => request(state, 'notifications-sys-api', 'POST', '/emails', 'orders-prc-api', { email: CUSTOMER.email, name: CUSTOMER.name, orderId: order.orderId, subject, items: order.items, total: order.total })
+const MAIL_NOTE = 'The app has one text for order mails, so the body reads like the confirmation, with the articles. The subject says what happened.'
+const mailRecord = (subject, r) => `Mail to ${CUSTOMER.email}: "${subject}"${r.data?.messageId ? `, message ID ${r.data.messageId}` : ''}`
+
+// ---------- pickup and curbside ----------
+
+function readyForPickup(state, order) {
+  const subject = `Your Brightmart order ${order.orderId} is ready for pickup`
+  const r = mailCustomer(state, order, subject)
+  if (!r.ok) return failedCall(r.state, 'notifications-sys-api', r)
+  const curbside = order.fulfilment === 'curbside'
+  return {
+    state: advance(r.state, MINUTE),
+    what: `The bags are waiting ${curbside ? 'for curbside pickup: the customer parks outside and a colleague brings them to the car' : 'at the pickup counter of the store'}. ${CUSTOMER.name} gets an e-mail that the order is ready.`,
+    note: MAIL_NOTE,
+    product: 'Mail server',
+    links: [productLink('Mail server'), logLink('notifications-sys-api')],
+    records: [mailRecord(subject, r), ...r.records],
+  }
+}
+
+function arrived(state, order) {
+  return {
+    state: advance(state, MINUTE),
+    what: `${CUSTOMER.name} has parked outside and tapped "I'm here". A colleague is told to bring order ${order.orderId} to the car.`,
+    note: 'The tap in the app and the message to the store are simulated by the lab.',
+    records: [`Order ${order.orderId}: the customer is here`],
+  }
+}
+
+function collect(state, order) {
+  return {
+    state: advance(state, MINUTE),
+    what: order.fulfilment === 'curbside' ? `A colleague puts the bags in the car and ${CUSTOMER.name} drives off. The order is collected.` : `${CUSTOMER.name} shows the order number at the counter and takes the bags. The order is collected.`,
+    note: 'The handover in the store is simulated by the lab.',
+    records: [`Order ${order.orderId} collected by ${CUSTOMER.name}`],
+  }
+}
+
+const quoted = (v) => `'${String(v ?? '').replace(/'/g, "''")}'`
+
+function copies(state, order) {
+  const id = String(order.orderId).slice(0, 12)
+  const now = stamp(state.clock)
+  let s = state
+  const records = []
+  let error = null
+  const sql = (text) => {
+    const r = runSql(s, DB, text)
+    s = r.state
+    if (r.out.error) error ??= r.out.messages[0]
+    return r.out.grids[0]?.rows ?? []
+  }
+  const has = (table, column, value) => sql(`SELECT * FROM ${table} WHERE ${column} = ${quoted(value)}`).length > 0
+  const customer = order.customerId ?? CUSTOMER.id
+  if (!has('dbo.customers', 'customer_id', customer)) sql(`INSERT INTO dbo.customers (customer_id, name, country, created_at) VALUES (${quoted(customer)}, ${quoted(CUSTOMER.name)}, 'IE', ${quoted(now)})`)
+  if (!error && !has('dbo.orders', 'order_id', id)) {
+    sql(`INSERT INTO dbo.orders (order_id, customer_id, status, total, created_at, shipped_at) VALUES (${quoted(id)}, ${quoted(customer)}, 'DELIVERED', ${Number(order.total) || 0}, ${quoted(now)}, ${atStore(order) ? 'NULL' : quoted(now)})`)
+    if (!error) records.push(`SQL Server, dbo.orders: ${id}, ${customer}, DELIVERED, ${money(order.total)}`)
+  } else if (!error) records.push(`SQL Server, dbo.orders: ${id} is already there`)
+  const payment = `P-${id}`.slice(0, 12)
+  if (!error && !has('dbo.payments', 'payment_id', payment)) {
+    sql(`INSERT INTO dbo.payments (payment_id, order_id, amount, status) VALUES (${quoted(payment)}, ${quoted(id)}, ${Number(order.total) || 0}, 'CAPTURED')`)
+    if (!error) records.push(`SQL Server, dbo.payments (ledger): ${payment}, ${money(order.total)}, CAPTURED`)
+  }
+  if (error) return { state, blocked: true, what: 'SQL Server did not take the copy, so reports and finance do not have this order yet. Look at the database and try again.', product: 'Databases', links: [productLink('Databases')], records: [error] }
+  return {
+    state: s,
+    what: 'The finished order is copied to the places that use it later: the order history for reports and the ledger for finance. The shop does not read these copies, so a late copy never slows a customer down.',
+    note: 'The lab writes the rows in place of the copy jobs, which this console does not run. The rows are real: query dbo.orders and dbo.payments of BrightmartOrders.',
+    product: 'Databases',
+    links: [productLink('Databases')],
+    records,
+  }
+}
+
+const EVENT = { id: 'event', status: 'CONFIRMED', title: 'Order event on the queue', from: 'orders-prc-api', to: `queue ${QUEUE}`, system: 'Anypoint MQ', run: publish }
+const PICK = { id: 'pick', status: 'PICKING', title: 'The warehouse picks the order', from: `queue ${QUEUE}`, to: CONSUMER, system: 'Anypoint MQ and the warehouse', run: pick }
+const COPIES = { id: 'copies', status: 'DELIVERED', title: 'Ledger and history copies', from: 'Copy jobs', to: 'SQL Server', system: 'SQL Server brightmart-sql', run: copies }
+const BY_CARRIER = [
+  EVENT,
+  PICK,
+  { id: 'ship', status: 'IN_TRANSIT', title: 'The carrier collects the parcel', from: 'Carrier', to: 'shipments-prc-api', system: 'Carrier APIs', run: ship },
+  { id: 'mail', status: 'IN_TRANSIT', title: 'The customer gets a mail', from: 'notifications-sys-api', to: CUSTOMER.email, system: 'Mail server', run: sendOnItsWay },
+  { id: 'pod', status: 'DELIVERED', title: 'Delivered, with proof of delivery', from: 'Carrier', to: 'shipments-prc-api', system: 'Carrier APIs', run: deliver },
+  COPIES,
+]
+const READY = { id: 'ready', status: 'READY', step: 'READY_FOR_PICKUP', title: 'Ready for pickup, the customer gets a mail', from: 'notifications-sys-api', to: CUSTOMER.email, system: 'Mail server', run: readyForPickup }
+const HERE = { id: 'here', status: 'READY', step: 'CUSTOMER_HERE', title: 'The customer says "I\'m here"', action: "Customer: I'm here", from: 'Customer', to: 'Store', system: 'Curbside pickup', run: arrived }
+const COLLECT = { id: 'collect', status: 'DELIVERED', step: 'COLLECTED', title: 'The order is collected', from: 'Store', to: 'Customer', system: 'Store', run: collect }
+const PATHS = {
+  delivery: BY_CARRIER,
+  ship: BY_CARRIER,
+  pickup: [EVENT, PICK, READY, COLLECT, COPIES],
+  curbside: [EVENT, PICK, READY, HERE, COLLECT, COPIES],
+}
+const pathOf = (order) => PATHS[order?.fulfilment] ?? BY_CARRIER
+
+// The statuses an order of this kind goes through.
+export const statusesOf = (order) => ['CONFIRMED', 'PICKING', atStore(order) ? 'READY' : 'IN_TRANSIT', 'DELIVERED']
+// a cancelled or returned order goes no further
+export const isClosed = (order) => order?.status === 'CANCELLED' || order?.status === 'RETURNED'
+
+const LABELS = { CONFIRMED: 'Confirmed', PICKING: 'Picking', IN_TRANSIT: 'In transit', READY: 'Ready for pickup', DELIVERED: 'Delivered', CANCELLED: 'Cancelled', RETURNED: 'Returned' }
+const labelOf = (order, status) => (status === 'DELIVERED' && atStore(order) ? 'Collected' : (LABELS[status] ?? status))
+// The words for a status of this order; without a status, the words for where the order is now.
+export function statusText(order, status) {
+  if (status) return labelOf(order, status)
+  if (order?.status === 'READY' && order.fulfilmentStep === 'CUSTOMER_HERE') return 'Customer is here'
+  return labelOf(order, order?.status ?? 'CONFIRMED')
+}
+
+export const orderOf = (state, orderId) => state.shop?.orders?.find((o) => o.orderId === orderId) ?? null
+const withOrder = (state, orderId, patch) => ({ ...state, shop: { ...state.shop, orders: state.shop.orders.map((o) => (o.orderId === orderId ? { ...o, ...patch(o) } : o)) } })
+
+// The stages of one order: { id, title, action?, from, to, system, status, done, next, event }. `status` is the status the
+// order has once the stage is done; `event` is what happened, when the stage was done here.
+export function stagesOf(state, order) {
+  const journey = order?.journey ?? {}
+  const rank = statusesOf(order)
+  // an order whose status moved without a journey: the stages up to that status are over
+  const moved = order?.journey ? -1 : rank.indexOf(order?.status ?? 'CONFIRMED')
+  const list = pathOf(order).map(({ id, title, action, from, to, system, status }) => ({ id, title, action, from, to, system, status, event: journey[id] ?? null, done: Boolean(journey[id]) || (moved > 0 && rank.indexOf(status) <= moved), next: false }))
+  const next = !isClosed(order) && list.find((x) => !x.done)
+  if (next) next.next = true
+  return list
+}
+
+const eventOf = (state, stage, result) => ({ stage: stage.id, title: stage.title, from: stage.from, to: stage.to, system: stage.system, note: null, blocked: false, links: [], t: state.clock, ...result })
+
+// Does the next stage of an order. Returns { state, event }; event is null when there is no such order or nothing left.
+export function nextStage(state, orderId) {
+  const order = orderOf(state, orderId)
+  const open = order && stagesOf(state, order).find((x) => x.next)
+  if (!open) return { state, event: null }
+  const stage = pathOf(order).find((x) => x.id === open.id)
+  // an order held in order management (brightmart-sor.js) goes no further until it is released there
+  if (order.hold) {
+    const reason = order.hold.reason || 'no reason given'
+    return { state, event: eventOf(state, stage, { blocked: true, what: `Order ${orderId} is on hold in order management (${reason}), so the next step (${stage.title}) cannot happen and the order keeps its status. Release the hold in the order management app and try again.`, records: [`Order management: order ${orderId} on hold, reason "${reason}"`] }) }
+  }
+  const { state: after, ...result } = stage.run(state, order)
+  const event = eventOf(after, stage, result)
+  if (event.blocked || !after.shop) return { state: after, event }
+  const moved = withOrder(after, orderId, (o) => ({ status: stage.status, ...(stage.step && { fulfilmentStep: stage.step }), journey: { ...o.journey, [stage.id]: event } }))
+  // a new status is a business event for every system that subscribes to it (brightmart-events.js)
+  const extra = stage.id === 'pod' ? { signedBy: CUSTOMER.name } : {}
+  return { state: order.status === stage.status ? moved : publishAll(moved, statusEvents(orderOf(moved, orderId), stage.status, extra, moved)), event }
+}
+
+// ---------- out of stock ----------
+
+// The lines the pickers can still report as missing: while the order is being picked, and not a substitute itself.
+export const missingChoices = (order) => (order?.status === 'PICKING' ? (order.items ?? []).filter((i) => !i.substitutedFor) : [])
+
+const stockLeft = (state, p) => state.shop.stock?.[p.sku] ?? p.stock
+// an article of the same department, in stock and not already in the order (vegan stays vegan): first the same kind of
+// pack, then the closest price
+function substituteFor(state, order, line) {
+  const wanted = productOf(line.sku)
+  if (!wanted) return null
+  const fits = (p) => p.department === wanted.department && p.sku !== line.sku && !order.items.some((i) => i.sku === p.sku) && !order.substitutionLog?.some((x) => x.sku === p.sku) && !(order.fulfilment === 'ship' && p.chilled) && !(wanted.tags.includes('Vegan') && !p.tags.includes('Vegan')) && stockLeft(state, p) >= line.qty
+  return PRODUCTS.filter(fits).sort((a, b) => (b.art.kind === wanted.art.kind) - (a.art.kind === wanted.art.kind) || Math.abs(a.price - line.price) - Math.abs(b.price - line.price))[0] ?? null
+}
+
+// An article of an order is out of stock. With order.substitutions the pickers take another one (never at a higher price),
+// otherwise, or when there is nothing suitable, the line is refunded. Refunding the only line cancels the order.
+// Returns { state, event }; event is null when this line cannot be reported.
+export function outOfStock(state, orderId, sku) {
+  const order = orderOf(state, orderId)
+  const line = missingChoices(order).find((i) => i.sku === sku)
+  if (!line) return { state, event: null }
+  const sub = order.substitutions === true ? substituteFor(state, order, line) : null
+  const price = sub && Math.min(sub.price, line.price)
+  const only = !sub && order.items.length === 1
+  const total = Number(order.total) || 0
+  const refund = sub ? cents((line.price - price) * line.qty) : only ? total : Math.min(cents(line.price * line.qty), total)
+  const items = sub ? order.items.map((i) => (i === line ? { sku: sub.sku, name: sub.name, qty: line.qty, price, substitutedFor: line.sku } : i)) : order.items.filter((i) => i !== line)
+  const changed = { ...order, items, total: cents(total - refund) }
+  const stage = { id: 'stock', title: `${line.name} is out of stock`, from: 'Pickers', to: CUSTOMER.email, system: refund ? 'Payments and mail' : 'Mail server' }
+
+  let s = state
+  const records = []
+  const links = []
+  const notes = []
+  let refundId = null
+  if (refund > 0) {
+    if (appNamed(s, 'payments-sys-api', ENV)) {
+      const r = request(s, 'payments-sys-api', 'POST', '/refunds', 'orders-prc-api', { orderId, amount: refund, total: refund, currency: 'EUR' })
+      if (!r.ok) return { state: r.state, event: eventOf(r.state, stage, failedCall(r.state, 'payments-sys-api', r)) }
+      s = r.state
+      refundId = r.data?.refundId ?? null
+      records.push(`Refund of ${money(refund)}${refundId ? `, ${refundId}` : ''}`, ...r.records)
+      links.push(logLink('payments-sys-api'))
+    } else {
+      records.push(`Refund of ${money(refund)} still to be made`)
+      notes.push('payments-sys-api is not deployed, so no money has moved: the lab only notes the refund on the order.')
+    }
+  }
+  const subject = only ? `Your Brightmart order ${orderId} is cancelled: ${line.name} is out of stock` : sub ? `Brightmart order ${orderId}: ${sub.name} replaces ${line.name}` : `Brightmart order ${orderId}: ${money(refund)} back for ${line.name}`
+  const mail = mailCustomer(s, changed, subject)
+  s = mail.state
+  records.push(...(mail.ok ? [mailRecord(subject, mail)] : [`No mail: notifications-sys-api answered ${mail.status || 'nothing'}`]), ...mail.records)
+  if (mail.ok) notes.push(MAIL_NOTE)
+  links.push(mail.ok ? productLink('Mail server') : logLink('notifications-sys-api'))
+  const what = sub
+    ? `${line.name} is not on the shelf. The customer allows substitutes, so the pickers take ${line.qty} x ${sub.name}${refund ? ` and ${money(refund)} goes back` : ', at the price already paid'}.`
+    : `${line.name} is not on the shelf. ${order.substitutions === true ? 'There is no suitable substitute' : 'The customer does not want substitutes'}, so ${money(refund)} goes back${only ? ' and, with nothing left to pick, the order is cancelled' : ' and the rest of the order goes on'}.`
+  const event = eventOf(s, stage, { what: mail.ok ? what : `${what} The mail to the customer did not leave.`, note: notes.join(' ') || null, product: 'Runtime Manager', links, records })
+  const entry = { sku: line.sku, name: line.name, qty: line.qty, outcome: sub ? 'substituted' : 'refunded', substitute: sub ? { sku: sub.sku, name: sub.name, price } : null, refund, refundId, t: event.t, event }
+  s = withOrder(s, orderId, (o) => ({ items, total: changed.total, substitutionLog: [...(o.substitutionLog ?? []), entry], ...(only && { status: 'CANCELLED' }) }))
+  if (sub) s = { ...s, shop: { ...s.shop, stock: { ...s.shop.stock, [sub.sku]: stockLeft(state, sub) - line.qty } } }
+  // the refund, and the cancellation when nothing is left to pick, go to the subscribing systems
+  const now = orderOf(s, orderId)
+  const events = [refund > 0 && { type: 'payment.refunded', source: 'payments-sys-api', payload: orderPayload(now, { amount: refund, refundId, reason: `Out of stock: ${line.name}`, source: 'short-pick' }) }, only && { type: 'order.cancelled', source: 'orders-prc-api', payload: orderPayload(now, { reason: `Out of stock: ${line.name}` }) }]
+  return { state: publishAll(s, events), event }
+}

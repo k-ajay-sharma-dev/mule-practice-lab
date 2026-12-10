@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import WideToggle from '../components/WideToggle.jsx'
+import { useTraffic } from './brightmart/useTraffic.js'
 import './lab/platform-skin.css'
 import './lab/platform-page.css'
 
@@ -45,6 +46,7 @@ const VIEWS = [
 ]
 
 export default function PlatformLabPage() {
+  useTraffic()
   // a lab or a lab group in the address (Back, Forward or a link) shows the Labs section
   const [params, setParams] = useSearchParams()
   const sys = params.get('sys') // a page of the Platform and systems tab

@@ -1,0 +1,409 @@
+.scn {
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.scn-title {
+  margin: 0 0 4px;
+}
+.scn-muted {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.scn-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.scn-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 860px) {
+  .scn-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- the list ---------- */
+.scn-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.scn-list li + li {
+  border-top: 1px solid var(--border);
+}
+.scn-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px 6px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.scn-item:hover {
+  background: var(--surface-2);
+}
+.scn-item.is-active {
+  background: var(--surface-2);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.scn-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.scn-num {
+  flex: none;
+  width: 1.4em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.scn-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.scn-level {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+.scn-count {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.scn-count.is-started {
+  color: var(--accent);
+  font-weight: 700;
+}
+.scn-count.is-complete {
+  color: var(--success);
+  font-weight: 700;
+}
+.scn-bar {
+  display: block;
+  width: calc(100% - 24px);
+  height: 4px;
+  margin: 0 12px 8px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--surface-2);
+  accent-color: var(--accent);
+  appearance: none;
+}
+.scn-bar::-webkit-progress-bar {
+  border-radius: 2px;
+  background: var(--surface-2);
+}
+.scn-bar::-webkit-progress-value {
+  border-radius: 2px;
+  background: var(--accent);
+}
+.scn-bar::-moz-progress-bar {
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+/* ---------- the scenario ---------- */
+.scn-card {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.scn-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.scn-label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.scn-h {
+  margin: 2px 0 8px;
+}
+.scn-summary {
+  margin: 0 0 8px;
+}
+.scn-roles {
+  margin: 0 0 12px;
+  font-size: 0.9rem;
+}
+.scn-roles .scn-label {
+  display: inline;
+  margin-right: 4px;
+}
+.scn-note {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.scn-done {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--success);
+  border-radius: 8px;
+}
+.scn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.scn-btn {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.scn-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.scn-btn:focus-visible,
+.scn-open:focus-visible,
+.scn-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.scn-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.scn-btn.is-main {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* ---------- the steps ---------- */
+.scn-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.scn-step {
+  position: relative;
+  padding: 0 0 12px 34px;
+}
+.scn-step::before {
+  content: '';
+  position: absolute;
+  top: 26px;
+  bottom: 2px;
+  left: 11px;
+  width: 2px;
+  background: var(--border);
+}
+.scn-step:last-child::before {
+  display: none;
+}
+.scn-step.is-done::before {
+  background: var(--success);
+}
+.scn-step-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+.scn-dot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.scn-step.is-done .scn-dot {
+  border-color: var(--success);
+  background: var(--success);
+  color: var(--surface);
+}
+.scn-step.is-current .scn-dot {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.scn-step-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.scn-step.is-todo .scn-step-title {
+  color: var(--muted);
+  font-weight: 500;
+}
+.scn-tag {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.scn-tag.is-done {
+  color: var(--success);
+}
+.scn-tag.is-current {
+  color: var(--accent);
+}
+.scn-link {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.scn-body {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.scn-body > p {
+  margin: 0 0 8px;
+}
+.scn-body > :last-child {
+  margin-bottom: 0;
+}
+.scn-as code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface);
+}
+.scn-opens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+.scn-open {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.scn-open:hover {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.scn-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 0 0 10px;
+}
+.scn-ask label {
+  flex-basis: 100%;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.scn-ask input {
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.scn-ask input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.scn-detail {
+  margin: 4px 0 0;
+  font-size: 0.9rem;
+}
+.scn-detail.is-ok {
+  color: var(--success);
+}
+.scn-body .scn-detail.is-live {
+  margin: 0 0 10px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--warning);
+  border-radius: 0 6px 6px 0;
+  background: var(--surface);
+}
+.scn-detail.is-live .scn-label {
+  display: inline;
+  margin-right: 4px;
+}
+.scn-hint {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  font-size: 0.9rem;
+}
+.scn-behind {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--success);
+  border-radius: 0 6px 6px 0;
+  background: var(--surface);
+}
+.scn-behind p:last-child {
+  margin: 4px 0 0;
+}

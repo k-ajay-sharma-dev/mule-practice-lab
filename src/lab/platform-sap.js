@@ -43,6 +43,11 @@ export const WEB_PARTNER = 'BRIGHTWEB'
 export const MULE_PORT = 'MULEPORT'
 export const MULE_DEST = 'MULE_BRIGHTMART_DEST'
 export const AREA = '1000/10/00'
+// the sold-to parties of the trade customers (Driftwood Cafes, Pelican Wholesale): sales area 1000/20/00 is wholesale
+export const TRADE_SOLD_TO = {
+  4720: { name: 'Driftwood Cafes', areas: ['1000/20/00'], changes: [] },
+  4721: { name: 'Pelican Wholesale', areas: ['1000/20/00'], changes: [] },
+}
 export const OPS_MAIL = 'ops@brightmart.example'
 const MINUTE = 60000
 // lab-made limits, so a saved console stays small
@@ -106,6 +111,8 @@ export function newSapSystem(now = 0, extra = {}) {
       4711: { name: 'Brightmart Web Shop', areas: [AREA], changes: [] },
       4712: { name: 'Quay Deli', areas: [AREA], changes: [] },
       4713: { name: 'Pier Cafe', areas: [AREA, '1000/20/00'], changes: [] },
+      // the trade customers of the Partner portal (TRADE_ACCOUNTS in platform-shop.js); they order in channel 20
+      ...structuredClone(TRADE_SOLD_TO),
     },
     materials: {
       'H-1250': { text: 'Brightmart deck chair', plant: '1000', sloc: '0001', unrestricted: 240, lockedBy: null },
@@ -250,7 +257,7 @@ export function ordersIdoc({ po, kunnr, area = AREA, items = [], sndprn = WEB_PA
 
 // ---------- the application: sales orders ----------
 
-const openQty = (y, matnr) => Object.values(y.orders).reduce((n, o) => n + o.items.filter((i) => i.matnr === matnr).reduce((k, i) => k + i.qty, 0), 0)
+const openQty = (y, matnr) => Object.values(y.orders).reduce((n, o) => n + o.items.filter((i) => i.matnr === matnr && !i.rejected).reduce((k, i) => k + i.qty, 0), 0)
 export const availableOf = (y, matnr) => Math.max(0, (y.materials[matnr]?.unrestricted ?? 0) - openQty(y, matnr))
 export const orderedOf = openQty
 
@@ -492,6 +499,32 @@ const FMS = {
       session.luw.push(order)
       RETURN.push(ret('S', 'V1', '311', MSG.saved(order.vbeln)))
       return { export: { SALESDOCUMENT: order.vbeln }, tables: { RETURN } }
+    },
+  },
+  // Lab made: only the rejection of items (REASON_REJ) is known, which is how an order is cancelled
+  BAPI_SALESORDER_CHANGE: {
+    text: 'Sales order: Change sales order',
+    imports: { SALESDOCUMENT: '0000012001', ORDER_HEADER_INX: { UPDATEFLAG: 'U' } },
+    tables: { ORDER_ITEM_IN: [{ ITM_NUMBER: '000010', REASON_REJ: '10' }], ORDER_ITEM_INX: [{ ITM_NUMBER: '000010', UPDATEFLAG: 'U', REASON_REJ: 'X' }], RETURN: [] },
+    run(y, session, p) {
+      const order = y.orders[vbelnOf(p.SALESDOCUMENT)]
+      if (!order) return { export: {}, tables: { RETURN: [ret('E', 'V1', '302', MSG.noDoc(word(p.SALESDOCUMENT)))] } }
+      const reasons = Object.fromEntries((p.ORDER_ITEM_IN ?? []).map((x) => [pad(word(x.ITM_NUMBER), 6), word(x.REASON_REJ)]))
+      session.luw.push({ ...order, items: order.items.map((i) => (reasons[i.posnr] ? { ...i, rejected: reasons[i.posnr] } : i)) })
+      return { export: {}, tables: { RETURN: [ret('S', 'V1', '311', `Standard Order ${Number(order.vbeln)} has been saved`)] } }
+    },
+  },
+  // Lab made: the goods receipt of a return (movement 651) is posted at once, without BAPI_TRANSACTION_COMMIT
+  BAPI_GOODSMVT_CREATE: {
+    text: 'Post goods movement',
+    imports: { GOODSMVT_HEADER: { REF_DOC_NO: 'O-3001' } },
+    tables: { GOODSMVT_ITEM: [{ MATERIAL: 'H-1250', PLANT: '1000', MOVE_TYPE: '651', ENTRY_QNT: '1' }], RETURN: [] },
+    run(y, session, p) {
+      const items = p.GOODSMVT_ITEM ?? []
+      const wrong = items.find((x) => !y.materials[word(x.MATERIAL)] || word(x.MOVE_TYPE) !== '651' || !(Number(x.ENTRY_QNT) > 0))
+      if (wrong || !items.length) return { export: { MATERIALDOCUMENT: '' }, tables: { RETURN: [ret('E', 'M7', '001', wrong ? `The goods receipt of ${word(wrong.MATERIAL)} cannot be posted` : 'No items were entered')] } }
+      for (const x of items) y.materials[word(x.MATERIAL)].unrestricted += Number(x.ENTRY_QNT)
+      return { export: { MATERIALDOCUMENT: String(4900000000 + (y.n = (y.n ?? 4711000) + 1)) }, tables: { RETURN: [] } }
     },
   },
   BAPI_TRANSACTION_COMMIT: {

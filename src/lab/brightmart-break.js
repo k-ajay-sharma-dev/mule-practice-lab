@@ -1,0 +1,708 @@
+// "Break it": production faults the learner puts into the Brightmart estate, sees in the shop, on the phone or in the
+// back office, finds in the trace, the logs and the screens of the systems, and fixes. Each fault comes as a support
+// ticket (number, priority, who reported it and how, the report in their own words, an SLA). Every fault is a real
+// change of the practice state, and isFixed (also called check) makes the same calls the apps make, or reads the system
+// the way its own screen does. Pure functions: state in, state out. The faults apply to Sandbox, where the apps run.
+// state.shopFault = { id, before, hints, answer, opened, openedAt?, solvedAt? } is the active ticket, so it survives a
+// tab switch and a reload. opened is the lab clock at the injection; openedAt and solvedAt are wall clock times the page
+// sets, for the SLA timer.
+import { advance, applyPolicy, callApi, deployApp, DAY, finishDeploys, MINUTE, setBackend, setContract, startApp, stopApp } from './platform.js'
+import { shopCall } from './brightmart-shop.js'
+import { countStock, holdOrder, orderOf, priceOf, quoteWith, savePromo, setDeclineMode, setPrice, binOf } from './brightmart-sor.js'
+import { endOf, produceMessage, startOf } from './platform-kafka.js'
+import { script, upgradeSnowflake } from './platform-snowflake.js'
+import * as bus from './brightmart-events.js'
+
+const ENV = 'Sandbox' // SHOP_ENV of brightmart-shop.js
+const WEB = { app: 'web-shop-exp-api', client: 'Brightmart Web Shop' }
+const PHONE = { app: 'mobile-app-exp-api', client: 'Brightmart Mobile App' }
+
+const PRODUCT = { method: 'GET', path: '/products/H-100' }
+const TRACKING = { method: 'GET', path: '/orders/O-2001/tracking' }
+const CHECKOUT = { method: 'POST', path: '/checkout', body: JSON.stringify({ cartId: 'K-55', payment: 'card', customerId: 'C-7', sku: 'H-100', qty: 1 }) }
+// the checkout as the shop sends it now, with a basket: the payment provider and the stock see the articles
+const BASKET = { method: 'POST', path: '/checkout', body: JSON.stringify({ cartId: 'K-55', payment: 'card', customerId: 'C-7', items: [{ sku: 'H-100', qty: 1 }], fulfilment: 'delivery' }) }
+
+// ---------- the event log of the estate ----------
+// brightmart-events.js (publish, eventsFor, backlog) is read through a namespace, and every function is checked before
+// it is called, so a version of it without one of them leaves the tickets and the tracer on their own data (the shop
+// trace, the Anypoint MQ queues, the logs). platform.js imports the file itself, so it is always there to import.
+const EVENTS = bus
+export const eventsModule = () => (typeof EVENTS?.eventsFor === 'function' ? EVENTS : null)
+// The events the estate recorded about one order (or anything eventsFor filters on), or null without the module.
+export function eventsFor(state, query) {
+  if (typeof EVENTS?.eventsFor !== 'function') return null
+  try {
+    const list = EVENTS.eventsFor(state, query)
+    return Array.isArray(list) ? list : null
+  } catch {
+    return null
+  }
+}
+
+// ---------- tickets ----------
+
+// The priorities of the Brightmart service desk, with the time to resolve. The lab timer runs on the wall clock.
+export const PRIORITIES = {
+  P1: { name: 'Critical', minutes: 60, text: 'Customers cannot buy, or money is at risk' },
+  P2: { name: 'High', minutes: 4 * 60, text: 'A channel or a business process is down' },
+  P3: { name: 'Moderate', minutes: 8 * 60, text: 'Some customers or one team are affected' },
+  P4: { name: 'Low', minutes: 24 * 60, text: 'An annoyance with a workaround' },
+}
+// The SLA of the active ticket at wall clock time `now`: { due, left (ms), breached, paused }
+export function slaOf(f, shopFault, now) {
+  const p = PRIORITIES[f?.ticket?.priority] ?? PRIORITIES.P3
+  if (!shopFault?.openedAt) return null
+  const due = shopFault.openedAt + p.minutes * MINUTE
+  const at = shopFault.solvedAt ?? now
+  return { due, left: due - at, breached: at > due, paused: Boolean(shopFault.solvedAt) }
+}
+
+// A text of a ticket may depend on what the injection found (the order number, the counted stock): a function of `before`.
+const resolve = (x, before) => (typeof x === 'function' ? x(before ?? {}) : x)
+// The ticket as the page shows it, with every text filled in for the state it was injected into.
+export function ticketView(f, state) {
+  const before = state.shopFault?.id === f.id ? state.shopFault.before : null
+  const r = (x) => resolve(x, before)
+  return {
+    ...f,
+    ticket: { ...f.ticket, subject: r(f.ticket.subject), report: r(f.ticket.report), thread: (r(f.ticket.thread) ?? []).map((m) => ({ ...m, text: r(m.text) })) },
+    symptom: r(f.symptom),
+    tryIt: r(f.tryIt),
+    where: r(f.where),
+    hints: r(f.hints).map(r),
+    answer: r(f.answer),
+    // api: 'self' is the API instance of the ticket, read from the state
+    look: (r(f.look) ?? []).map(r).map((l) => (l.place?.api === 'self' ? { ...l, place: { ...l.place, api: f.apiOf?.(state)?.id } } : l)),
+  }
+}
+
+// the calls run on a copy that is thrown away, so checking writes no order and uses up no quota of the learner
+function works(state, calls) {
+  let s = finishDeploys(state)
+  for (const [channel, req] of calls) {
+    const client = s.clients.find((c) => c.name === channel.client)
+    const r = callApi(s, { env: ENV, app: channel.app, ...req, client: client.name, clientId: client.clientId, clientSecret: client.clientSecret })
+    if (r.response.status < 200 || r.response.status >= 300) return false
+    s = r.state
+  }
+  return true
+}
+
+const appIn = (s, name) => s.apps.find((a) => a.name === name && a.env === ENV)
+const webApi = (s) => s.apis.find((a) => a.env === ENV && a.label === 'web-shop-exp-api-sbx')
+const phoneApi = (s) => s.apis.find((a) => a.env === ENV && a.label === 'mobile-app-exp-api-sbx')
+// the console functions work on the environment the console shows, so they run as Sandbox and the choice stays
+const inSandbox = (state, fn) => ({ ...fn({ ...state, env: ENV }), env: state.env })
+const change = (state, fn) => {
+  const s = structuredClone(state)
+  fn(s)
+  return s
+}
+// Apply Changes in Runtime Manager with one secure property changed, and the deployment finished
+const deploySecret = (state, name, key, value) =>
+  inSandbox(state, (s) => {
+    const app = appIn(s, name)
+    const r = deployApp(s, { name, editing: true, pkg: app.pkg, replicas: app.replicas, secrets: { ...app.secrets, [key]: value } })
+    return finishDeploys(r.state)
+  })
+const restoreSecret = (state, name, key, value) => (appIn(state, name).secrets[key] === value ? state : deploySecret(state, name, key, value))
+
+// apply() takes one fault at a time and remembers what it changed; undo() puts that back.
+// prepare(state) -> before; inject(state, before) -> state; healed(state, before) -> boolean; restore(state, before) -> state.
+// inject may also return { state, before } when what it remembers is only known once it ran.
+function fault({ prepare, inject, restore, healed, ...info }) {
+  const f = {
+    ...info,
+    apply(state) {
+      const active = FAULTS.find((x) => x.id === state.shopFault?.id)
+      const clean = active ? active.undo(state) : state
+      const prepared = prepare?.(clean) ?? null
+      const out = inject(clean, prepared)
+      const [next, before] = out?.state && 'before' in out ? [out.state, out.before] : [out, prepared]
+      return { ...next, shopFault: { id: f.id, before, hints: 0, answer: false, opened: clean.clock } }
+    },
+    // `before` is what the injection remembered; it is read from the active ticket unless given
+    isFixed: (state, before = state.shopFault?.id === f.id ? state.shopFault.before : null) => healed(state, before),
+    undo(state) {
+      if (state.shopFault?.id !== f.id) return state
+      const rest = { ...restore(state, state.shopFault.before) }
+      delete rest.shopFault
+      return rest
+    },
+  }
+  // the names of a ticket: inject it, check whether it is solved
+  f.inject = f.apply
+  f.check = f.isFixed
+  return f
+}
+
+// A ticket about an order needs one that is still open: the customer orders oat milk when there is none.
+const openOrders = (s) => (s.shop?.orders ?? []).filter((o) => o.status === 'CONFIRMED' && !o.hold)
+function withOpenOrder(state) {
+  if (openOrders(state).length) return state
+  const r = shopCall(state, { type: 'checkout', items: [{ sku: 'H-100', qty: 2 }] })
+  return advance(r.state, MINUTE)
+}
+// a page of Operations (the back office of Brightmart), which opens in a tab of its own after the sign-in
+const OPS = (path = '') => `#/signin?next=/ops${path ? `/${path}` : ''}`
+const logs = (app) => ({ label: `Runtime Manager, logs of ${app}`, place: { product: 'Runtime Manager', app, tab: 'Logs' } })
+
+const KEY_NAME = 'psp-apikey-sbx'
+const MAIL_SUBJECT = 'Your sandbox API key was rotated'
+const LIMIT_ID = 'break-limit'
+
+export const FAULTS = [
+  fault({
+    id: 'stock-app-stopped',
+    ticket: {
+      no: 'INC0041001',
+      priority: 'P1',
+      reporter: { name: 'Dana Whitfield', role: 'E-commerce duty manager' },
+      via: 'Phone call to the service desk',
+      subject: 'Web shop down, nobody can buy anything',
+      report: 'Hi, Dana from e-commerce. The web shop is basically down: product pages show "something went wrong" and every checkout fails. The app has the same problem on the product page. Started maybe ten minutes ago, Sunday evening is our busiest hour. Please treat as P1.',
+    },
+    look: [logs('web-shop-exp-api'), { label: 'Runtime Manager, inventory-sys-api (status)', place: { product: 'Runtime Manager', app: 'inventory-sys-api', tab: 'Dashboard' } }],
+    title: 'Nobody can buy anything',
+    symptom: 'The product page does not load, and paying ends in an error. It happens on the web and, for the product, on the phone.',
+    tryIt: 'In the web shop, open the product. Then try to pay.',
+    where: 'Follow the failed call in the trace down to the last app that was reached. Then look at that app in Runtime Manager.',
+    hints: [
+      'The Experience API answers, so the front door works. The failure is further down. Open "Behind the screen" and go to the failure.',
+      'The product page and the checkout both need the stock. Which System API reads and reserves it?',
+      'Look at the status of inventory-sys-api in Runtime Manager (Sandbox). An app that is not running writes no log for a request.',
+    ],
+    answer: 'inventory-sys-api was stopped in Sandbox, so every call that needs the stock got "service unavailable". Start it in Runtime Manager. In real work, then find out who stopped it and why (the audit log), and add an alert for a stopped application.',
+    place: { product: 'Runtime Manager', app: 'inventory-sys-api', tab: 'Dashboard' },
+    inject: (state) => inSandbox(state, (s) => stopApp(s, 'inventory-sys-api')),
+    healed: (state) => works(state, [[WEB, PRODUCT], [WEB, CHECKOUT]]),
+    restore: (state) => (appIn(state, 'inventory-sys-api').status === 'Running' ? state : inSandbox(state, (s) => finishDeploys(startApp(s, 'inventory-sys-api')))),
+  }),
+  fault({
+    id: 'payment-key',
+    ticket: {
+      no: 'INC0041002',
+      priority: 'P1',
+      reporter: { name: 'Ruth Okafor', role: 'Customer Care team lead' },
+      via: 'Customer Care queue',
+      subject: 'Payments failing on every order',
+      report: 'We have had 14 calls in half an hour. Customers fill the basket fine, but when they pay they get "Payment could not be completed, please try again". Tried with my own card on the web shop, same thing. Browsing and order tracking look normal.',
+    },
+    look: [logs('payments-sys-api'), { label: 'Inbox of the console', place: { product: 'Inbox' } }, { label: 'Key vault brightmart-kv', place: { product: 'Azure Key Vault' } }],
+    title: 'Every payment fails',
+    symptom: 'Customers can browse and track orders, but every payment ends in an error.',
+    tryIt: 'In the web shop, open the product (it works). Then pay.',
+    where: 'The logs of the app that calls the payment provider, then your inbox and the key vault.',
+    hints: [
+      'Only the checkout fails, so look for a system that only the checkout uses. Go to the failure in the trace.',
+      'Open the logs of payments-sys-api. What does the payment provider answer?',
+      '401 means the provider does not accept the key. Providers rotate keys: check the Inbox of the console.',
+      'The new key is in the key vault brightmart-kv, secret psp-apikey-sbx. The app reads it from the secure property psp.api.key.',
+    ],
+    answer: 'The payment provider rotated its sandbox key and payments-sys-api still had the old one, so it got 401. Copy the value of psp-apikey-sbx from the key vault brightmart-kv, put it in the property psp.api.key of payments-sys-api (Runtime Manager, Settings, Properties) and apply the changes. In real work, plan key rotations with an overlap of both keys and an expiry alert.',
+    place: { product: 'Runtime Manager', app: 'payments-sys-api', tab: 'Settings' },
+    prepare: (state) => appIn(state, 'payments-sys-api').secrets['psp.api.key'],
+    inject: (state) =>
+      change(deploySecret(state, 'payments-sys-api', 'psp.api.key', 'psp-sbx-2025'), (s) => {
+        const kv = s.systems?.vaults?.['brightmart-kv']
+        if (kv) kv.secrets[KEY_NAME] = { versions: [{ id: '7a3f19c2d4e84b6f9c015d2e8a41b7f0', value: 'psp-sbx-2026', created: s.clock, enabled: true, contentType: 'API key' }] }
+        s.mail.push({
+          t: s.clock,
+          to: 'you@brightmart.example',
+          subject: MAIL_SUBJECT,
+          body: 'Hello,\n\nwe rotated the API key of your sandbox account today. The old key is no longer accepted: requests that use it get 401.\n\nYour security team stored the new key in the key vault brightmart-kv as psp-apikey-sbx.\n\nTidewater Pay',
+          source: 'Tidewater Pay',
+        })
+      }),
+    healed: (state) => works(state, [[WEB, CHECKOUT]]),
+    restore: (state, before) =>
+      change(restoreSecret(state, 'payments-sys-api', 'psp.api.key', before), (s) => {
+        delete s.systems?.vaults?.['brightmart-kv']?.secrets[KEY_NAME]
+        s.mail = s.mail.filter((m) => m.subject !== MAIL_SUBJECT)
+      }),
+  }),
+  fault({
+    id: 'web-rate-limit',
+    ticket: {
+      no: 'INC0041003',
+      priority: 'P2',
+      reporter: { name: 'Owen Price', role: 'Customer (by e-mail)' },
+      via: 'E-mail to help@brightmart.example',
+      subject: 'Your website keeps giving me errors',
+      report: 'Hello, I opened your site this morning and looked at the oat milk, fine. Then I clicked anything else and it just says error, error, error. On my phone with your app it works perfectly. Is the website broken? Owen',
+    },
+    look: [{ label: 'API Manager, web-shop-exp-api, Policies', place: { product: 'API Manager', tab: 'Policies', api: 'self' } }],
+    title: 'The shop works once, then stops',
+    symptom: 'The first click of the day works. After it the web shop shows errors for everything. The phone app is fine.',
+    tryIt: 'In the web shop, open the product, then pay or open it again.',
+    where: 'The status code of the refused call, then the policies of the web shop API in API Manager.',
+    hints: [
+      'Look at the status code in the trace. No Process or System API was called.',
+      '429 means "too many requests". The gateway of web-shop-exp-api refused the call before the application saw it.',
+      'Open API Manager, web-shop-exp-api (Sandbox), Policies. Which policy was added, and what is its limit?',
+    ],
+    answer: 'A Rate Limiting policy on web-shop-exp-api allowed 1 request per hour for all callers together, so the shop got 429. Remove the policy, or raise the limit to what the shop really needs. In real work, size a limit from the measured traffic and use SLA tiers when each client needs its own quota.',
+    place: { product: 'API Manager', tab: 'Policies' },
+    apiOf: webApi,
+    inject: (state) =>
+      change(
+        inSandbox(state, (s) => applyPolicy(s, webApi(s).id, 'rate-limit', { requests: 1, periodMs: 3600000 })),
+        (s) => {
+          webApi(s).policies.at(-1).id = LIMIT_ID
+          delete s.gateways[webApi(s).id]
+        },
+      ),
+    healed: (state) => works(state, Array.from({ length: 8 }, () => [WEB, PRODUCT])),
+    restore: (state) =>
+      change(state, (s) => {
+        const api = webApi(s)
+        api.policies = api.policies.filter((p) => p.id !== LIMIT_ID)
+        delete s.gateways[api.id]
+      }),
+  }),
+  fault({
+    id: 'phone-contract',
+    ticket: {
+      no: 'INC0041004',
+      priority: 'P2',
+      reporter: { name: 'Mobile app store review, forwarded by Social Care', role: 'Customer' },
+      via: 'App store review',
+      subject: 'App shows nothing since this morning',
+      report: '1 star. "Updated nothing, but since this morning the app can\'t load any product and my order tracking is blank. Website works fine on the same wifi. Sort it out Brightmart."',
+    },
+    look: [{ label: 'API Manager, mobile-app-exp-api, Contracts', place: { product: 'API Manager', tab: 'Contracts', api: 'self' } }],
+    title: 'The phone app is locked out',
+    symptom: 'The phone app can no longer show products or tracking. The web shop works as always.',
+    tryIt: 'On the phone, open the product or track an order. Then open the product in the web shop and compare.',
+    where: 'The refused call in the trace, then who may call the mobile API in API Manager.',
+    hints: [
+      'The web shop works, so the Process and System APIs are healthy. The difference is the front door of the phone.',
+      'The call was refused by the client ID enforcement policy of mobile-app-exp-api. The app sends the same credentials as yesterday.',
+      'Open API Manager, mobile-app-exp-api (Sandbox), Contracts. Check the status of the contract of Brightmart Mobile App.',
+    ],
+    answer: 'The contract of the client application Brightmart Mobile App was revoked on mobile-app-exp-api, so its credentials are no longer accepted. Restore the contract in API Manager, Contracts. In real work, check who calls an API before you revoke a contract.',
+    place: { product: 'API Manager', tab: 'Contracts' },
+    apiOf: phoneApi,
+    inject: (state) => change(inSandbox(state, (s) => setContract(s, phoneApi(s).id, PHONE.client, { status: 'revoked' })), (s) => void delete s.gateways[phoneApi(s).id]),
+    healed: (state) => works(state, [[PHONE, PRODUCT], [PHONE, TRACKING]]),
+    restore: (state) => inSandbox(state, (s) => setContract(s, phoneApi(s).id, PHONE.client, { status: 'approved' })),
+  }),
+  fault({
+    id: 'slow-orders',
+    ticket: {
+      no: 'INC0041005',
+      priority: 'P2',
+      reporter: { name: 'Priyanka Shah', role: 'Customer Care agent' },
+      via: 'Customer Care queue',
+      subject: '"Where is my order" spins forever, then fails',
+      report: 'Customers say the tracking page loads for ages and then shows an error, on the app too. A couple also said paying took very long and failed. Product pages are quick. Can someone look?',
+    },
+    look: [logs('orders-prc-api'), { label: 'Backends (order management system)', place: { product: 'Backends' } }],
+    title: 'Tracking times out',
+    symptom: '"Where is my parcel" waits a long time and then fails, on the web and on the phone. Paying fails too. The product page is fine.',
+    tryIt: 'Track an order in the web shop or on the phone. Look at how long the call took.',
+    where: 'The bars of the trace: which call takes the time? Then the system behind that app.',
+    hints: [
+      'Compare the times in the trace. One caller gives up before the app below it has answered.',
+      'The error is a timeout, and the slow app is orders-sys-api. The app itself is running.',
+      'orders-sys-api waits for the order management system. Look at that system on the Backends page.',
+    ],
+    answer: 'The order management system answered in 8 seconds. The Process APIs wait at most 6 seconds (http.timeout), so they answered 504. Set the speed of the system back to Normal on the Backends page. In real work you cannot repair the other system yourself: you tell its owner, and meanwhile a fallback, a cache or a queue keeps the customer served. Raising every timeout only makes customers wait longer.',
+    place: { product: 'Backends' },
+    prepare: (state) => (state.backends?.oms ? { ...state.backends.oms } : null),
+    inject: (state) => setBackend(state, 'oms', { ms: 8000 }),
+    healed: (state) => works(state, [[WEB, TRACKING], [PHONE, TRACKING], [WEB, CHECKOUT]]),
+    restore: (state, before) =>
+      change(state, (s) => {
+        s.backends = { ...s.backends }
+        if (before) s.backends.oms = before
+        else delete s.backends.oms
+      }),
+  }),
+  fault({
+    id: 'bad-release',
+    ticket: {
+      no: 'INC0041006',
+      priority: 'P2',
+      reporter: { name: 'Ruth Okafor', role: 'Customer Care team lead' },
+      via: 'Customer Care queue',
+      subject: 'Order tracking broken since the release last night',
+      report: 'Since the maintenance window last night, "Track my order" shows an error for everybody, web and app. Customers can still buy. Was something changed?',
+    },
+    look: [logs('shipments-prc-api'), { label: 'Runtime Manager, shipments-prc-api, Configuration history', place: { product: 'Runtime Manager', app: 'shipments-prc-api', tab: 'History' } }],
+    title: 'Tracking broke after a change last night',
+    symptom: '"Where is my parcel" shows an error, on the web and on the phone. Browsing and paying work.',
+    tryIt: 'Track an order in the web shop or on the phone.',
+    where: 'The logs of the app that fails, then its configuration history in Runtime Manager.',
+    hints: [
+      'Both channels ask the same Process API for tracking. Go to the failure in the trace.',
+      'shipments-prc-api calls orders-sys-api and is answered 401 Unauthorized. Other apps can call orders-sys-api.',
+      'So the credentials shipments-prc-api sends are wrong. Someone applied a change to it: open its Configuration history.',
+    ],
+    answer: 'A change to shipments-prc-api set a wrong client.secret, so orders-sys-api refused it with 401. Roll back: in Runtime Manager, open Configuration history of shipments-prc-api and deploy the configuration before the change (or type the right secret in the properties). In real work, secrets come from the pipeline or a vault, and a smoke test after each deployment would have caught this.',
+    place: { product: 'Runtime Manager', app: 'shipments-prc-api', tab: 'History' },
+    prepare: (state) => appIn(state, 'shipments-prc-api').secrets['client.secret'],
+    inject: (state) => deploySecret(state, 'shipments-prc-api', 'client.secret', 'changeme-secret'),
+    healed: (state) => works(state, [[WEB, TRACKING], [PHONE, TRACKING]]),
+    restore: (state, before) => restoreSecret(state, 'shipments-prc-api', 'client.secret', before),
+  }),
+  fault({
+    id: 'psp-declines',
+    ticket: {
+      no: 'INC0041007',
+      priority: 'P1',
+      reporter: { name: 'Aisha Rahman', role: 'Customer (by e-mail, via Customer Care)' },
+      via: 'E-mail forwarded by Customer Care',
+      subject: 'Card declined on every attempt, but my bank says it is fine',
+      report: 'Hi, I have tried to pay for my shopping three times with two different cards and each time your site says "The card was declined by the bank". I rang my bank and they say they never even saw the payment. Other shops work. Please fix it, I need the delivery for Saturday. Aisha',
+      thread: [{ who: 'Ruth Okafor, Customer Care', text: 'Three more customers with the same message in the last 20 minutes. All different banks.' }],
+    },
+    look: [logs('payments-sys-api'), { label: 'Operations, Payments (provider settings)', href: OPS('payments') }],
+    title: 'Every card is declined',
+    symptom: 'Customers can fill the basket, but paying ends in "The card was declined by the bank", whatever card they use. The banks never see the payment.',
+    tryIt: 'Pay in the web shop or on the phone. Read the status code and the message in "Behind the screen".',
+    where: 'The answer of payments-sys-api in the trace and its logs, then the settings of the payment provider in Operations (Payments).',
+    hints: [
+      'The checkout fails at the payment. The status is 402 Payment Required, not 401 or 500: the provider answered, and it said no.',
+      'The bank "never saw the payment", so the decline does not come from a bank. Read the log lines of payments-sys-api: the provider logged a change of a setting just before the declines started.',
+      'The sandbox of Tidewater Pay has a test switch that declines every payment with a chosen reason. Someone left it on. Open Operations, Payments, and look at the decline mode.',
+    ],
+    answer: 'The decline mode of the payment provider (a test switch of its sandbox) was set to "Do not honour (05)", so Tidewater Pay declined every new payment with 402 and payments-sys-api passed that on. Set the decline mode back to "Off: approve payments" in Operations, Payments. The log line "PSP test setting declineMode=do_not_honour" of payments-sys-api shows when it changed. In real work, test switches belong in a separate test account, and a rise of declines is worth an alert: a decline rate that jumps from 3% to 100% is never the customers.',
+    place: { product: 'Operations', href: OPS('payments') },
+    prepare: (state) => state.systemsOfRecord?.psp?.declineMode ?? 'none',
+    inject: (state) => {
+      const r = setDeclineMode(state, 'do_not_honour')
+      return r.ok ? r.state : change(state, (s) => void ((s.systemsOfRecord ??= {}).psp = { ...s.systemsOfRecord.psp, declineMode: 'do_not_honour' }))
+    },
+    healed: (state) => works(state, [[WEB, BASKET]]),
+    restore: (state, before) => change(state, (s) => void ((s.systemsOfRecord ??= {}).psp = { ...s.systemsOfRecord.psp, declineMode: before ?? 'none' })),
+  }),
+  fault({
+    id: 'order-on-hold',
+    ticket: {
+      no: 'INC0041008',
+      priority: 'P3',
+      reporter: { name: 'Mara Quinn', role: 'Customer (by e-mail)' },
+      via: 'E-mail to help@brightmart.example',
+      subject: (b) => `Order ${b.orderId ?? ''} never sent`,
+      report: (b) => `Hello, I placed order ${b.orderId ?? ''} and paid straight away. The app still says "Confirmed" and nothing else happens: no "being picked", no parcel. My friend ordered after me and already has hers. Has my order been forgotten? Mara Quinn`,
+      thread: [{ who: 'Tom Reilly, Warehouse shift lead', text: (b) => `${b.orderId ?? 'That order'} is not on any pick list here. We can only pick what order management releases to us.` }],
+    },
+    look: (b) => [{ label: `Operations, Orders, ${b.orderId ?? ''}`, href: OPS(`orders/${b.orderId ?? ''}`) }, logs('orders-sys-api')],
+    title: 'An order is stuck at "Confirmed"',
+    symptom: (b) => `Order ${b.orderId ?? ''} was paid but never moves on. The warehouse does not see it, the customer sees "Confirmed" for days.`,
+    tryIt: (b) => `Open "After the order" and try to move ${b.orderId ?? 'the order'} on. Track it on the phone.`,
+    where: 'The next step of the order in "After the order", then the order in order management (Operations, Orders) and the log of orders-sys-api.',
+    hints: [
+      'The payment and the confirmation went through, so the checkout is not the problem. Something stops the order after it was created.',
+      (b) => `Try the next step of ${b.orderId ?? 'the order'} in "After the order": what does it say? The warehouse only picks what order management releases.`,
+      (b) => `orders-sys-api logged "OMS event order.held orderId=${b.orderId ?? ''}". Open Operations, Orders: the order is on hold, reason "Fraud suspicion", and nobody released it.`,
+    ],
+    answer: (b) =>
+      `Order ${b.orderId ?? ''} was put on hold in order management (reason "Fraud suspicion") and never released, so the warehouse could not pick it. Check the hold reason (the fraud check of the payment passed: the payment is authorised and the customer is known), then release the hold in Operations, Orders. The order goes on from where it stopped. In real work, a hold has an owner and an age alert: a work queue of "held for more than 24 hours" catches this before the customer writes in.`,
+    place: { product: 'Operations', href: OPS('orders') },
+    inject: (state) => {
+      const s = withOpenOrder(state)
+      const order = openOrders(s).at(-1)
+      if (!order) return { state: s, before: { orderId: null } }
+      const r = holdOrder(s, order.orderId, 'Fraud suspicion')
+      const held = r.ok ? r.state : change(s, (x) => void (x.shop.orders = x.shop.orders.map((o) => (o.orderId === order.orderId ? { ...o, hold: { reason: 'Fraud suspicion', t: x.clock } } : o))))
+      return { state: held, before: { orderId: order.orderId } }
+    },
+    healed: (state, before) => {
+      const o = before?.orderId && orderOf(state, before.orderId)
+      return Boolean(o && !o.hold && o.status !== 'CANCELLED')
+    },
+    restore: (state, before) => change(state, (s) => void (s.shop && (s.shop.orders = s.shop.orders.map((o) => (o.orderId === before?.orderId && o.hold ? { ...o, hold: null } : o))))),
+  }),
+  fault({
+    id: 'promo-overrides-price',
+    ticket: {
+      no: 'INC0041009',
+      priority: 'P2',
+      reporter: { name: 'Grace Moyo', role: 'Store associate, Brightmart Quay Street' },
+      via: 'Store support line',
+      subject: 'Oat milk price change not working online',
+      report: 'Hi, the new price of the oat milk (EUR 2.19) went up on our shelf labels on Monday. But customers who order online for pickup still pay a lot less, I see it on the pick slips: oat milk at EUR 1.31. One of them showed me the code OATWEEK, which was the launch week offer that ended on Sunday. Finance asked us to check.',
+    },
+    look: [{ label: 'Operations, Pricing (price book and promotions)', href: OPS('pricing') }],
+    title: 'A finished promotion still cuts the new price',
+    symptom: 'The price book has the new price of Oat Milk 1L (EUR 2.19), but with the code OATWEEK customers still pay 40% less. The offer was meant to end on Sunday.',
+    tryIt: 'Put Oat Milk 1L in the basket of the web shop, enter the code OATWEEK and look at the total. Then look at the product page.',
+    where: 'The quote of the checkout in the trace (the discount line), then the price book and the promotions of the price and promotion engine (Operations, Pricing).',
+    hints: [
+      'The product page shows EUR 2.19, so the price change did reach the channels. The difference is only at the checkout, with a code.',
+      'The checkout is priced by orders-prc-api with the price book and the promotions of the engine. Compare the subtotal and the discount in the answer of the checkout.',
+      'Open Operations, Pricing. The price is right. Look at the promotions: is OATWEEK still active?',
+    ],
+    answer: 'The price book was changed correctly (Oat Milk 1L now EUR 2.19), but the launch promotion OATWEEK (40% off drinks) was never ended, so every order with the code still got 40% off the new price. End the promotion in Operations, Pricing; do not touch the price. In real work, a promotion has an end date in the engine itself, and a price change is checked against the promotions that still run on that article.',
+    place: { product: 'Operations', href: OPS('pricing') },
+    prepare: (state) => ({ price: state.systemsOfRecord?.pricing?.prices?.['H-100'] ?? null, promos: state.systemsOfRecord?.pricing?.promos ?? null }),
+    inject: (state) => {
+      const priced = setPrice(state, 'H-100', 2.19, 2.19)
+      const promo = savePromo(priced.state, { code: 'OATWEEK', kind: 'percent', value: 40, min: 0, department: 'drinks' })
+      return promo.state
+    },
+    healed: (state) => priceOf(state, 'H-100').sale === 2.19 && quoteWith(state, [{ sku: 'H-100', qty: 1 }], 'pickup', 'OATWEEK').discount === 0,
+    restore: (state, before) =>
+      change(state, (s) => {
+        const p = s.systemsOfRecord?.pricing
+        if (!p) return
+        if (before?.price) p.prices = { ...p.prices, 'H-100': before.price }
+        else if (p.prices) delete p.prices['H-100']
+        if (before?.promos === null) delete p.promos
+        else if (p.promos) p.promos = p.promos.filter((x) => x.code !== 'OATWEEK')
+      }),
+  }),
+  fault({
+    id: 'consumer-stopped',
+    ticket: {
+      no: 'INC0041010',
+      priority: 'P2',
+      reporter: { name: 'Tom Reilly', role: 'Warehouse shift lead, Dock 01' },
+      via: 'Phone call to the service desk',
+      subject: 'No new pick lists since lunchtime',
+      report: 'Tom from the warehouse. Our pick screens have had nothing new since about lunchtime. The web shop is taking orders, I can see them on the dashboard in the office, but they never reach us. The pickers are standing around. Did something change?',
+    },
+    look: [{ label: 'MQ, queue order-events (messages in flight)', place: { product: 'MQ' } }, { label: 'Runtime Manager, warehouse-consumer', place: { product: 'Runtime Manager', app: 'warehouse-consumer', tab: 'Dashboard' } }],
+    title: 'Orders pile up on the queue',
+    symptom: 'Customers can order and get their confirmation, but no order reaches the warehouse. The order events wait on the queue order-events and there are more every minute.',
+    tryIt: 'Place an order, then open "After the order" and try to move it on. Look at the queue order-events in MQ.',
+    where: 'The depth of the queue order-events in Anypoint MQ, then the app that consumes it in Runtime Manager.',
+    hints: [
+      'The checkout works and answers at once: the warehouse part happens later, from a queue. Look at the queue, not at the trace of the checkout.',
+      'MQ shows messages waiting on order-events and nothing in flight. A queue that only grows has no consumer taking from it.',
+      'Which app listens on order-events? Its property queue.name says so. Look at its status in Runtime Manager (Sandbox).',
+    ],
+    answer: 'warehouse-consumer, the app that takes the order events off the queue order-events and hands them to the warehouse, was stopped. The checkout still published, so the queue grew and nothing was lost. Start warehouse-consumer in Runtime Manager: it works through the backlog in order. In real work, alert on the queue depth and the age of the oldest message, not only on the app status: a consumer can also be running and stuck.',
+    place: { product: 'Runtime Manager', app: 'warehouse-consumer', tab: 'Dashboard' },
+    inject: (state) => {
+      let s = withOpenOrder(state)
+      if (appIn(s, CONSUMER)?.status === 'Running') s = inSandbox(s, (x) => stopApp(x, CONSUMER))
+      const ids = []
+      s = change(s, (x) => {
+        const q = x.queues?.find((y) => y.name === EVENTS_QUEUE)
+        if (!q) return
+        // the events of the open orders, as orders-prc-api publishes them; brightmart-after.js picks them up by this id
+        for (const o of (x.shop?.orders ?? []).filter((y) => y.status === 'CONFIRMED' && !y.journey?.pick)) {
+          const id = `m-shop-${o.orderId}`
+          if (!q.messages.some((m) => m.id === id)) q.messages.push({ id, body: JSON.stringify({ type: 'order.confirmed', orderId: o.orderId, customerId: o.customerId, total: o.total, items: (o.items ?? []).map((i) => ({ sku: i.sku, qty: i.qty })) }), deliveries: 0, t: x.clock })
+          ids.push(id)
+        }
+      })
+      return { state: advance(s, 5 * MINUTE), before: { ids } }
+    },
+    // the consumer runs, and a few minutes later the waiting events are gone from the queue and its dead letter queue
+    healed: (state, before) => {
+      let s = finishDeploys(state)
+      if (appIn(s, CONSUMER)?.status !== 'Running') return false
+      s = advance(s, 3 * MINUTE)
+      const left = (s.queues ?? []).filter((q) => q.name === EVENTS_QUEUE || q.name === `${EVENTS_QUEUE}-dlq`).flatMap((q) => q.messages)
+      return !left.some((m) => (before?.ids ?? []).includes(m.id))
+    },
+    restore: (state, before) => {
+      const s = appIn(state, CONSUMER) && appIn(state, CONSUMER).status !== 'Running' ? inSandbox(state, (x) => finishDeploys(startApp(x, CONSUMER))) : state
+      return change(s, (x) => {
+        for (const q of x.queues ?? []) q.messages = q.messages.filter((m) => !(before?.ids ?? []).includes(m.id))
+      })
+    },
+  }),
+  fault({
+    id: 'sap-bad-count',
+    ticket: {
+      no: 'INC0041011',
+      priority: 'P3',
+      reporter: { name: 'Grace Moyo', role: 'Store associate, Brightmart Quay Street' },
+      via: 'Store support line',
+      subject: 'Ground coffee "out of stock" online, but we have it',
+      report: 'Customers keep asking why the Brightmart Ground Coffee is "out of stock" on the website and the app. The distribution centre sent us more on Tuesday and I can see bags in the DC stock list from yesterday. Is the website wrong?',
+      thread: [{ who: 'Tom Reilly, Warehouse shift lead', text: (b) => `We had a cycle count last night. The counter scanned the empty overflow bin by mistake and booked 0. I recounted the real bin ${binOf(SKU)} this morning: ${b.onHand ?? 'the'} bags are there.` }],
+    },
+    look: [{ label: 'SAP, stock of H-500 (MMBE)', place: { product: 'SAP' } }, logs('warehouse-sys-api'), { label: 'Operations, Inventory (stock count)', href: OPS('inventory') }],
+    title: 'Stock in SAP is wrong after a bad count',
+    symptom: 'Brightmart Ground Coffee (H-500) shows "out of stock" in the web shop and on the phone, while the bags are on the shelf of the distribution centre.',
+    tryIt: 'Open Ground Coffee in the web shop and try to buy it. Look at the stock the answer gives.',
+    where: 'The stock in the answer of the product, then the stock of the material in SAP and the last stock movement in the log of warehouse-sys-api.',
+    hints: [
+      'There is one stock figure: what SAP has available. The shop and the phone only show it.',
+      'warehouse-sys-api logged "WMS stock adjusted sku=H-500 ... reason=Cycle count" with a large minus. A count books the difference between the counted figure and the system figure.',
+      'The count was wrong, so book a new count with the real figure from the warehouse (in Operations, Inventory, or on the handheld), or correct the stock in SAP. Do not just add a guess.',
+    ],
+    answer: (b) =>
+      `A cycle count booked 0 for H-500 (the counter scanned the empty overflow bin), so warehouse-sys-api posted the difference to SAP and the available stock dropped to 0: the channels show "out of stock". Book a recount with the real figure, ${b.onHand ?? 'the counted quantity'} bags in bin ${binOf(SKU)}, in Operations, Inventory (or on the handheld). SAP and the shop move by the same amount. In real work, a count that changes the stock by more than a set percentage waits for a second count before it is posted.`,
+    place: { product: 'SAP' },
+    inject: (state) => {
+      let s = state.sap?.materials?.[SKU] ? state : shopCall(state, { type: 'product', sku: SKU }).state
+      const onHand = s.sap?.materials?.[SKU]?.unrestricted ?? 0
+      const counted = onHand > 0 ? onHand : 6
+      if (onHand === 0) s = change(s, (x) => void (x.sap.materials[SKU].unrestricted = counted))
+      const r = countStock(s, SKU, 0, 'Cycle count')
+      return { state: r.ok ? r.state : change(s, (x) => void (x.sap.materials[SKU].unrestricted = 0)), before: { onHand: counted } }
+    },
+    healed: (state, before) => state.sap?.materials?.[SKU]?.unrestricted === before?.onHand,
+    restore: (state, before) =>
+      change(state, (s) => {
+        const m = s.sap?.materials?.[SKU]
+        if (!m || before?.onHand === undefined) return
+        if (s.shop?.stock?.[SKU] !== undefined) s.shop.stock[SKU] = Math.max(0, s.shop.stock[SKU] + before.onHand - m.unrestricted)
+        m.unrestricted = before.onHand
+      }),
+  }),
+  fault({
+    id: 'client-secret-expired',
+    ticket: {
+      no: 'INC0041012',
+      priority: 'P1',
+      reporter: { name: 'Monitoring (Anypoint Monitoring alert)', role: 'Automatic alert, acknowledged by Dana Whitfield' },
+      via: 'Alert: web-shop-exp-api 5xx rate above 50% for 5 minutes',
+      subject: 'Web shop: every page fails, the app is fine',
+      report: 'ALERT web-shop-exp-api (Sandbox) answered 5xx to 100% of requests in the last 5 minutes. Dana: "Confirmed, the whole web shop shows an error page. The mobile app works. No deployment today as far as I know."',
+    },
+    look: [logs('web-shop-exp-api'), logs('catalog-prc-api'), { label: 'Exchange, My applications (client secrets)', place: { product: 'Exchange', page: 'My applications' } }, { label: 'Inbox of the console', place: { product: 'Inbox' } }, { label: 'Runtime Manager, web-shop-exp-api, Properties', place: { product: 'Runtime Manager', app: 'web-shop-exp-api', tab: 'Settings' } }],
+    title: 'The client secret of the web shop API expired',
+    symptom: 'The web shop shows an error for every page: products, checkout, tracking. The phone works, and no one deployed anything.',
+    tryIt: 'Open a product in the web shop, then the same product on the phone.',
+    where: 'The status that the Process APIs answer to web-shop-exp-api (in the trace and the logs), then the client application of web-shop-exp-api and the secret the app sends.',
+    hints: [
+      'The web shop answers 500, but look one level down in the trace: what do the Process APIs answer to web-shop-exp-api? The phone calls the same Process APIs and is fine.',
+      '401 from every Process API, for one caller only: the credentials of web-shop-exp-api are refused. The app has client.id and client.secret properties for these calls.',
+      'Check the Inbox of the console and Exchange, My applications: the client secret of the client application web-shop-exp-api is not the one in the properties of the app any more.',
+    ],
+    answer: 'The client secret of the client application web-shop-exp-api expired and a new one was issued, but the app still sent the old secret in client.secret, so every Process API refused it with 401 and the web shop answered 500. Copy the new secret from Exchange, My applications (web-shop-exp-api), put it in the property client.secret of web-shop-exp-api in Runtime Manager (Settings, Properties, protected) and apply the changes. In real work, secrets have an expiry alert weeks ahead, and the rotation keeps the old secret valid until every app has the new one.',
+    place: { product: 'Runtime Manager', app: 'web-shop-exp-api', tab: 'Settings' },
+    prepare: (state) => ({ client: state.clients.find((c) => c.name === WEB.app)?.clientSecret ?? null, app: appIn(state, WEB.app)?.secrets?.['client.secret'] ?? null }),
+    inject: (state, before) =>
+      change(state, (s) => {
+        const c = s.clients.find((x) => x.name === WEB.app)
+        if (!c) return
+        c.clientSecret = rotated(before.client)
+        s.mail.push({
+          t: s.clock,
+          to: 'you@brightmart.example',
+          subject: SECRET_MAIL,
+          body: `Hello,\n\nthe client secret of the client application ${WEB.app} reached its expiry date and was rotated. The previous secret is no longer accepted.\n\nThe new secret is shown in Exchange, My applications, ${WEB.app}. Update every application that authenticates with this client ID.\n\nAnypoint Platform`,
+          source: 'Anypoint Platform',
+        })
+      }),
+    healed: (state) => works(state, [[WEB, PRODUCT], [WEB, BASKET]]),
+    restore: (state, before) => {
+      const s = before?.app ? restoreSecret(state, WEB.app, 'client.secret', before.app) : state
+      return change(s, (x) => {
+        const c = x.clients.find((y) => y.name === WEB.app)
+        if (c && before?.client) c.clientSecret = before.client
+        x.mail = x.mail.filter((m) => m.subject !== SECRET_MAIL)
+      })
+    },
+  }),
+  fault({
+    id: 'kafka-sink-poison',
+    ticket: {
+      no: 'INC0041013',
+      priority: 'P3',
+      reporter: { name: 'Priya Natarajan', role: 'BI analyst, Data team' },
+      via: 'Service desk portal',
+      subject: 'Online orders missing in Snowflake since this morning',
+      report: 'The "online orders today" dashboard is flat since early morning, but the shop is clearly selling. ORDER_EVENTS in BRIGHTMART_DW.RAW has no new rows. The Kafka to Snowflake sink usually lands every order within a minute. Nothing changed on our side.',
+    },
+    look: [{ label: 'Kafka, consumer group snowflake-orders-sink (lag and events)', place: { product: 'Kafka' } }, { label: 'Snowflake, BRIGHTMART_DW.RAW.ORDER_EVENTS', place: { product: 'Snowflake' } }],
+    title: 'A bad record stops the Kafka sink to Snowflake',
+    symptom: 'New orders no longer land in Snowflake (BRIGHTMART_DW.RAW.ORDER_EVENTS). The shop works; the data team sees the gap.',
+    tryIt: 'In Snowflake, count the rows of BRIGHTMART_DW.RAW.ORDER_EVENTS. In Kafka, look at the consumer group snowflake-orders-sink on orders.v1.',
+    where: 'The lag and the events of the consumer group snowflake-orders-sink in Kafka, then the record at the offset where it stopped.',
+    hints: [
+      'The orders do reach Kafka: the topic orders.v1 has the new records. The sink, the consumer group snowflake-orders-sink, does not move on. Look at its lag per partition.',
+      'Read the events of the group: the sink failed on one record and stopped (errors.tolerance=none). Which partition and offset?',
+      (b) => `The record at partition ${b.partition ?? '?'}, offset ${b.offset ?? '?'} is not JSON: a CSV line from the store POS bridge. Every retry fails on it. Move the group past that one record (reset the offset of that partition to ${b.offset === undefined ? 'the next offset' : b.offset + 1}), and nothing else.`,
+    ],
+    answer: (b) =>
+      `The store POS bridge wrote one record in CSV (not JSON) to orders.v1, partition ${b.partition ?? '?'}, offset ${b.offset ?? '?'}. The Snowflake sink cannot convert it, and with errors.tolerance=none it stops at that record, so nothing after it reaches Snowflake. Reset the offsets of the group snowflake-orders-sink for partition ${b.partition ?? '?'} to ${b.offset === undefined ? 'the next offset' : b.offset + 1} (only while the group has no members), which skips that one record; the sink then loads the backlog. Do not reset to latest: that skips every good order too. In real work, give the sink a dead letter topic (errors.tolerance=all with errors.deadletterqueue.topic.name), and get the producer fixed or validated with the schema registry.`,
+    place: { product: 'Kafka' },
+    inject: (state) => sinkInject(state),
+    healed: (state, before) => {
+      const c = state.kafka?.clusters?.[KAFKA]
+      const t = c?.topics?.[TOPIC]
+      const g = c?.groups?.[SINK]
+      if (!t || !g || before?.partition === undefined) return false
+      // where the sink starts reading each partition: its committed offset, or the start of the log when that is later
+      const at = (p) => Math.max(g.offsets[TOPIC]?.[p.id] ?? startOf(p), startOf(p))
+      return t.partitions.every((p) => (p.id === before.partition ? at(p) === before.offset + 1 : at(p) <= (before.positions?.[p.id] ?? endOf(p))))
+    },
+    restore: (state) =>
+      change(state, (s) => {
+        const c = s.kafka?.clusters?.[KAFKA]
+        if (c?.groups) delete c.groups[SINK]
+        if (s.snowflake?.account) {
+          try {
+            script(s.snowflake, `DROP TABLE IF EXISTS ${SINK_TABLE}`, s.clock)
+          } catch {
+            // the table was dropped already
+          }
+        }
+      }),
+  }),
+]
+
+const CONSUMER = 'warehouse-consumer'
+const EVENTS_QUEUE = 'order-events'
+const SKU = 'H-500'
+const SECRET_MAIL = 'Client secret expired: web-shop-exp-api'
+// the next secret: the old one with a new suffix
+function rotated(old) {
+  const [, stem, n] = String(old ?? 'secret').match(/^(.*?)(?:-r(\d+))?$/)
+  return `${stem}-r${Number(n ?? 1) + 1}`
+}
+const KAFKA = 'brightmart-events'
+const TOPIC = 'orders.v1'
+const SINK = 'snowflake-orders-sink'
+const SINK_TABLE = 'BRIGHTMART_DW.RAW.ORDER_EVENTS'
+const sq = (v) => `'${String(v ?? '').replace(/'/g, "''")}'`
+const jsonOf = (text) => {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
+}
+
+// The Snowflake sink of orders.v1 (the Snowflake connector for Kafka, which runs in Kafka Connect, not in Mule): the
+// group snowflake-orders-sink has loaded everything so far into ORDER_EVENTS. Then the store POS bridge writes one CSV
+// record, the shop orders follow, and the sink stops at the bad record.
+function sinkInject(state) {
+  const filled = upgradeSnowflake(state)
+  let s = structuredClone(filled)
+  const c = s.kafka?.clusters?.[KAFKA]
+  const t = c?.topics?.[TOPIC]
+  if (!t) return { state, before: {} }
+  const loaded = t.partitions.flatMap((p) => p.messages.map((m) => ({ ...jsonOf(m.value), partition: p.id, offset: m.offset }))).filter((x) => x.orderId)
+  script(
+    s.snowflake,
+    [`CREATE TABLE IF NOT EXISTS ${SINK_TABLE} (ORDER_ID VARCHAR(20), CUSTOMER_ID VARCHAR(20), TOTAL NUMBER(10,2), KAFKA_PARTITION NUMBER(3,0), KAFKA_OFFSET NUMBER(10,0))`, ...(loaded.length ? [`INSERT INTO ${SINK_TABLE} (ORDER_ID, CUSTOMER_ID, TOTAL, KAFKA_PARTITION, KAFKA_OFFSET) VALUES ${loaded.map((x) => `(${sq(x.orderId)}, ${sq(x.customerId)}, ${Number(x.total) || 0}, ${x.partition}, ${x.offset})`).join(', ')}`] : [])].join(';\n'),
+    s.clock,
+  )
+  c.groups[SINK] = { members: [], offsets: { [TOPIC]: Object.fromEntries(t.partitions.map((p) => [p.id, endOf(p)])) }, positions: {}, topics: [TOPIC], state: 'Empty', generation: 6, history: [{ t: s.clock - DAY, generation: 6, why: 'Member connector-consumer-snowflake-orders-sink-0 joined. The sink loads orders.v1 into Snowflake.' }] }
+  // the bad record: a CSV line from the store POS bridge
+  const bad = produceMessage(s, KAFKA, TOPIC, { key: 'POS-S101-7781', value: 'POS-S101-7781;2026-12-10;C-12;7.45;EUR', headers: { source: 'store-pos-bridge', 'content-type': 'text/csv' } })
+  if (!bad.ok) return { state, before: {} }
+  s = advance(bad.state, MINUTE)
+  // the orders of the shop follow, as orders-prc-api publishes them
+  for (const o of s.shop?.orders ?? []) {
+    const r = produceMessage(s, KAFKA, TOPIC, { key: o.orderId, value: JSON.stringify({ orderId: o.orderId, customerId: o.customerId ?? 'C-7', total: o.total, currency: 'EUR' }), headers: { source: 'orders-prc-api', 'content-type': 'application/json' } })
+    if (r.ok) s = r.state
+  }
+  s = change(s, (x) => {
+    const g = x.kafka.clusters[KAFKA].groups[SINK]
+    g.offsets[TOPIC][bad.partition] = bad.offset
+    g.history.push(
+      { t: x.clock, generation: 6, why: `Task snowflake-orders-sink-0 failed: org.apache.kafka.connect.errors.DataException: Converting byte[] to Kafka Connect data failed due to serialization error of topic ${TOPIC} partition ${bad.partition} offset ${bad.offset}: Unrecognized token 'POS': was expecting JSON. Tolerance exceeded in error handler (errors.tolerance=none).` },
+      { t: x.clock, generation: 6, why: 'The last member left. The group is empty.' },
+    )
+  })
+  const positions = s.kafka.clusters[KAFKA].groups[SINK].offsets[TOPIC]
+  return { state: s, before: { partition: bad.partition, offset: bad.offset, positions: { ...positions } } }
+}
+
+export const faultById = (id) => FAULTS.find((f) => f.id === id)
+
+// the console page where the fault is fixed, for go(). The ID of an API instance is read from the state.
+export const placeOf = (f, state) => (f.apiOf ? { ...f.place, api: f.apiOf(state)?.id } : f.place)

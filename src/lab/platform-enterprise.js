@@ -16,7 +16,8 @@ import { at, callApi, newApi, newApp } from './platform.js'
 import { change, creds, OPS, policy } from './platform-kit.js'
 import { LAYER_PROPERTY } from './platform-led.js'
 import { callsOf, DEPLOYED, ESTATE, SAMPLE, secretOf, urlKey } from './platform-enterprise-packages.js'
-import { BRIGHTMART_CUSTOMERS, seedAccounts } from './platform-salesforce.js'
+import { BRIGHTMART_BUSINESS, BRIGHTMART_CUSTOMERS, seedAccounts } from './platform-salesforce.js'
+import { TRADE_SOLD_TO } from './platform-sap.js'
 
 const SPACE = 'brightmart-ps' // the private space of Brightmart, the same as PRIVATE_SPACE of platform-project.js
 const short = (env) => (env === 'Sandbox' ? 'sbx' : 'prd')
@@ -243,6 +244,20 @@ function estateCalls(state) {
       const [acc] = seedAccounts(s, org, [{ Name: name, Type: 'Customer', BillingCity: city, BillingCountry: country, Brightmart_Customer_Id__c: hc, Loyalty_Tier__c: tier }])
       const [first, last] = name.split(' ')
       if (acc?.id) seedAccounts(s, org, [{ FirstName: first, LastName: last, Email: email, AccountId: acc.id }], 'Contact')
+    }
+  }
+  // the trade customers of the Partner portal: their sold-to party in SAP and their business account in Salesforce
+  if (s.sap?.sid && Object.keys(TRADE_SOLD_TO).some((k) => !s.sap.customers?.[k])) {
+    if (s === state) s = structuredClone(state)
+    for (const [k, c] of Object.entries(TRADE_SOLD_TO)) s.sap.customers[k] ??= structuredClone(c)
+  }
+  for (const org of Object.keys(s.salesforce?.orgs ?? {})) {
+    const missing = BRIGHTMART_BUSINESS.filter((b) => !s.salesforce.orgs[org].records?.Account?.some((a) => a.Brightmart_Customer_Id__c === b.account.Brightmart_Customer_Id__c))
+    if (!missing.length) continue
+    if (s === state) s = structuredClone(state)
+    for (const b of missing) {
+      const [acc] = seedAccounts(s, org, [b.account])
+      if (acc?.id) seedAccounts(s, org, [{ ...b.contact, AccountId: acc.id }], 'Contact')
     }
   }
   return s

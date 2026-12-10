@@ -27,6 +27,10 @@ const CalmPage = lazy(() => import('./pages/CalmPage.jsx'))
 const StoriesPage = lazy(() => import('./pages/StoriesPage.jsx'))
 const FailureLabRedirect = lazy(() => import('./pages/FailureLabRedirect.jsx'))
 const StudioPage = lazy(() => import('./studio/StudioPage.jsx'))
+const BrightmartApp = lazy(() => import('./pages/brightmart/StandaloneApp.jsx'))
+const SignIn = lazy(() => import('./pages/enterprise/SignIn.jsx'))
+const EnterpriseApp = lazy(() => import('./pages/enterprise/Shell.jsx'))
+const Handheld = lazy(() => import('./pages/handheld/Handheld.jsx'))
 
 // A crash on one page shouldn't follow you to the next, so the boundary resets on navigation.
 function PageBoundary({ children }) {
@@ -40,6 +44,30 @@ export default function App() {
     <HashRouter>
       {/* last line of defence: if the header itself fails, still show a reload screen, never a blank page */}
       <ErrorBoundary>
+      <Routes>
+        {['/shop', '/shop/*', '/phone'].map((path) => (
+          <Route
+            key={path}
+            path={path}
+            element={
+              <Suspense fallback={<div className="workspace-loading muted small">Loading…</div>}>
+                <BrightmartApp appId={path.split('/')[1]} />
+              </Suspense>
+            }
+          />
+        ))}
+        {/* the enterprise apps of Brightmart: company sign-in, Operations, the Partner portal and the handheld */}
+        {[
+          ['/signin', <SignIn key="signin" />],
+          ['/ops', <EnterpriseApp key="ops" portal="ops" />],
+          ['/ops/*', <EnterpriseApp key="ops" portal="ops" />],
+          ['/partners', <EnterpriseApp key="partners" portal="partners" />],
+          ['/partners/*', <EnterpriseApp key="partners" portal="partners" />],
+          ['/handheld', <Handheld key="handheld" />],
+        ].map(([path, element]) => (
+          <Route key={path} path={path} element={<Suspense fallback={<div className="workspace-loading muted small">Loading…</div>}>{element}</Suspense>} />
+        ))}
+        <Route path="*" element={
       <Layout>
         <PageBoundary>
           <Suspense fallback={<div className="workspace-loading muted small">Loading…</div>}>
@@ -78,6 +106,8 @@ export default function App() {
           </Suspense>
         </PageBoundary>
       </Layout>
+        } />
+      </Routes>
       </ErrorBoundary>
     </HashRouter>
   )

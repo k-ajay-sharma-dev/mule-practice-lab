@@ -1001,9 +1001,23 @@ function Accounts({ org, orgName, plain }) {
           )
         })}
       </Card>
-      <Table heads={['Account Name', 'Brightmart Customer Id', 'Type', 'Billing City', 'Billing Country', 'Loyalty Tier', 'Last Modified']} rows={list.slice(-60).reverse().map((r) => [r.Name, r.Brightmart_Customer_Id__c ?? '', r.Type ?? '', r.BillingCity ?? '', r.BillingCountry ?? '', r.Loyalty_Tier__c ?? '', when(sf.timeOf(r.LastModifiedDate))])} />
+      <Table heads={['Account Name', 'Brightmart Customer Id', 'Type', 'Phone', 'Billing Street', 'Billing City', 'Billing Country', 'Loyalty Tier', 'Last Modified']} rows={list.slice(-60).reverse().map((r) => [r.Name, r.Brightmart_Customer_Id__c ?? '', r.Type ?? '', r.Phone ?? '', r.BillingStreet ?? '', r.BillingCity ?? '', r.BillingCountry ?? '', r.Loyalty_Tier__c ?? '', when(sf.timeOf(r.LastModifiedDate))])} />
       {list.length > 60 && <p className="sf-note">Showing the 60 most recent of {n(list.length)} accounts.</p>}
+      <Activity org={org} accounts={list} />
     </>
+  )
+}
+
+// the Tasks and Cases the integrations log on the accounts (the business events of brightmart-events.js)
+function Activity({ org, accounts }) {
+  const nameOf = (id) => accounts.find((a) => a.Id === id)?.Name ?? id ?? ''
+  const rows = [...sf.recordsOf(org, 'Task').map((r) => ({ ...r, kind: 'Task', on: r.WhatId })), ...sf.recordsOf(org, 'Case').map((r) => ({ ...r, kind: `Case ${r.CaseNumber ?? ''}`, on: r.AccountId }))]
+  if (!rows.length) return null
+  const recent = rows.sort((a, b) => sf.timeOf(b.CreatedDate) - sf.timeOf(a.CreatedDate)).slice(0, 40)
+  return (
+    <Card title={`Activity History (${rows.length})`}>
+      <Table heads={['Type', 'Subject', 'Account', 'Status', 'Created']} rows={recent.map((r) => [r.kind, r.Subject ?? '', nameOf(r.on), r.Status ?? '', when(sf.timeOf(r.CreatedDate))])} />
+    </Card>
   )
 }
 

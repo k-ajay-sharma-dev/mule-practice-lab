@@ -15,7 +15,7 @@ import { serviceBusCtx, serviceBusTick } from './platform-servicebus.js'
 import { jmsCtx, jmsTick } from './platform-jms.js'
 import { networkCtx, networkTick } from './platform-network.js'
 import { salesforceCtx, salesforceTick } from './platform-salesforce.js'
-import { sapCtx, sapTick } from './platform-sap.js'
+import { availableOf, sapCtx, sapTick } from './platform-sap.js'
 import { rtfDeploy, rtfDeployErrors, rtfEndpoint, rtfTick } from './platform-rtf.js'
 import { flexApiStatus, flexTick, FLEX_RUNTIME } from './platform-flex.js'
 import { b2bCtx, b2bTick } from './platform-b2b.js'
@@ -35,6 +35,7 @@ import { deployProblems, parseMule, problemText } from './platform-xml.js'
 import { addInstance, batchInstanceOf, stopInstance } from './platform-batch.js'
 import { replicaIds } from './platform-capacity.js'
 import { capacityHold, holdText, nodeOf, readyCount, setAllocations } from './platform-replicas.js'
+import { eventsTick } from './brightmart-events.js'
 
 export const MINUTE = 60000
 export const HOUR = 60 * MINUTE
@@ -468,8 +469,11 @@ function invoke(s, from, key, req, timeout, cid) {
   if (r.ms > timeout) return result({ error: 'HTTP:TIMEOUT', text: `Timeout exceeded after ${timeout} ms`, ms: timeout, status: 504 })
   if (r.status < 400) return result({ status: r.status, ms: r.ms, body: r.body })
   const names = { 400: 'BAD_REQUEST', 401: 'UNAUTHORIZED', 403: 'FORBIDDEN', 404: 'NOT_FOUND', 429: 'TOO_MANY_REQUESTS', 500: 'INTERNAL_SERVER_ERROR', 502: 'BAD_GATEWAY', 503: 'SERVICE_UNAVAILABLE', 504: 'GATEWAY_TIMEOUT' }
-  const name_ = names[r.status] ?? 'INTERNAL_SERVER_ERROR'
-  return result({ error: `HTTP:${name_}`, text: `${name_.toLowerCase().replace(/_/g, ' ')} (${r.status})`, status: r.status, ms: r.ms })
+  // a conflict of the shop (not enough stock, an order that moved on) and a declined payment keep their name and their
+  // message on the way back
+  const conflict = (r.status === 409 || r.status === 402) && s.shop
+  const name_ = conflict ? (r.status === 402 ? 'PAYMENT_REQUIRED' : 'CONFLICT') : names[r.status] ?? 'INTERNAL_SERVER_ERROR'
+  return result({ error: `HTTP:${name_}`, text: `${name_.toLowerCase().replace(/_/g, ' ')} (${r.status})`, status: r.status, ms: r.ms, ...(conflict && { body: r.body }) })
 }
 const newCid = (s) => `${((s.nextId++ * 2654435761) >>> 0).toString(16).padStart(8, '0')}-c7a1-11f1`
 
@@ -537,10 +541,14 @@ function callApp(s, target, req) {
   const lines = []
   const say = (text) => lines.push(info(`event:${cid} ${text}`))
   say(`${req.method} ${req.path} received`)
+  // the stock of the shop is what SAP has available, also after a goods movement made elsewhere
+  if (app.env === 'Sandbox' && s.shop?.stock) for (const sku of Object.keys(s.shop.stock)) if (s.sap?.materials?.[sku]) s.shop.stock[sku] = availableOf(s.sap, sku)
   const ctx = ctxOf(s, app, {
     node,
     perMinute,
     replica,
+    // the data of the Brightmart web shop, once it has been used (platform-shop.js); both apps of the shop use Sandbox
+    ...(app.env === 'Sandbox' && s.shop && { shop: s.shop, sor: s.systemsOfRecord, day: dateText }),
     memory: () => replicaMemory(real, replica),
     say,
     backend: (id) => backendOf(s, app, id),
@@ -1015,6 +1023,8 @@ export function advance(state, ms) {
       if (s.aws) awsTick(s)
       if (s.msgraph) msgraphTick(s)
       if (s.shopify) shopifyTick(s)
+      // the business events of the Brightmart apps that wait for a consumer (brightmart-events.js)
+      if (s.eventBus) eventsTick(s)
       // the systems of Production kept beside the Sandbox ones (platform-sides.js)
       eachSide(s, () => {
         if (s.sap) sapTick(s)

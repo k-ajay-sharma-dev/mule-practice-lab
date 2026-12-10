@@ -1,0 +1,70 @@
+/* the control of the background activity (TrafficControl.jsx) */
+.bm-traffic {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.bm-traffic-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.bm-traffic-pace {
+  display: grid;
+  gap: 4px;
+  font-weight: 600;
+}
+.bm-traffic-pace select {
+  min-height: 34px;
+  font: inherit;
+  font-weight: 400;
+}
+.bm-traffic-driver {
+  color: var(--muted);
+  font-size: 0.85em;
+}
+.bm-traffic-driver.is-this-tab,
+.bm-traffic-driver.is-another-tab {
+  color: var(--text);
+}
+.bm-traffic-last,
+.bm-traffic-log {
+  margin: 0;
+  font-size: 0.9em;
+}
+.bm-traffic-time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.bm-traffic-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+}
+.bm-traffic-counts div {
+  display: grid;
+}
+.bm-traffic-counts dt {
+  color: var(--muted);
+  font-size: 0.8em;
+}
+.bm-traffic-counts dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.bm-traffic-log {
+  display: grid;
+  gap: 2px;
+  padding: 0;
+  list-style: none;
+}
+.bm-traffic .is-failed,
+.bm-traffic .is-failed dd {
+  color: var(--danger);
+}

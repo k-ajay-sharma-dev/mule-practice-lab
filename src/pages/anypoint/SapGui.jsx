@@ -27,12 +27,16 @@ const TRANSACTIONS = {
   BD54: 'Logical Systems',
   VA03: 'Display Sales Order',
   MMBE: 'Stock Overview',
+  MB51: 'Material Document List',
+  FB03: 'Display Accounting Documents',
+  VK13: 'Display Condition Records',
   SE37: 'Function Builder',
   XD03: 'Display Customer',
   SU01: 'User Maintenance',
 }
 const MENU = [
-  ['Logistics', ['VA03', 'MMBE', 'XD03']],
+  ['Logistics', ['VA03', 'MMBE', 'MB51', 'XD03']],
+  ['Finance and pricing', ['FB03', 'VK13']],
   ['ALE and IDocs', ['WE02', 'WE05', 'BD87', 'WE19', 'WE20', 'WE21', 'BD54']],
   ['Communication', ['SM58', 'SM59', 'SMGW']],
   ['Development and users', ['SE37', 'SU01']],
@@ -136,6 +140,9 @@ export default function SapGui({ state, update, place }) {
             {tcode === 'BD54' && <Bd54 {...props} />}
             {tcode === 'VA03' && <Va03 {...props} />}
             {tcode === 'MMBE' && <Mmbe {...props} />}
+            {tcode === 'MB51' && <DocList {...props} kinds={['matdoc']} />}
+            {tcode === 'FB03' && <DocList {...props} kinds={['fi', 'billing', 'credit']} />}
+            {tcode === 'VK13' && <DocList {...props} kinds={['cond']} />}
             {tcode === 'SE37' && <Se37 {...props} />}
             {tcode === 'XD03' && <Xd03 {...props} />}
             {tcode === 'SU01' && <Su01 {...props} />}
@@ -797,11 +804,24 @@ function Va03({ y, update, msg }) {
             <div><dt>Created on</dt><dd>{stamp(o.t)}</dd></div>
             <div><dt>Created through</dt><dd>{o.source === 'IDoc' ? `IDoc ${o.by}` : `RFC by ${o.by} (${o.source})`}</dd></div>
           </dl>
-          <Table heads={['Item', 'Material', 'Order Quantity', 'Description']} rows={o.items.map((i) => <tr key={i.posnr}><td>{i.posnr}</td><td>{i.matnr}</td><td>{i.qty} PC</td><td>{y.materials[i.matnr]?.text}</td></tr>)} />
+          <Table heads={['Item', 'Material', 'Order Quantity', 'Description', 'Rejection reason']} rows={o.items.map((i) => <tr key={i.posnr}><td>{i.posnr}</td><td>{i.matnr}</td><td>{i.qty} PC</td><td>{y.materials[i.matnr]?.text}</td><td>{i.rejected ?? ''}</td></tr>)} />
+          {o.flow?.length > 0 && (
+            <>
+              <h3>Document flow</h3>
+              <Table heads={['Document', 'Number', 'Created on', 'Details']} rows={o.flow.map((d) => <tr key={d.doc + d.type}><td>{d.type}</td><td>{d.doc}</td><td>{stamp(d.t)}</td><td>{d.text}</td></tr>)} />
+            </>
+          )}
         </>
       )}
     </>
   )
+}
+
+// the documents the business events posted (brightmart-events.js): material documents, accounting documents, conditions
+function DocList({ y, kinds }) {
+  const list = (y.docs ?? []).filter((d) => kinds.includes(d.kind)).slice().reverse()
+  if (!list.length) return <p className="pc-empty">No documents yet.</p>
+  return <Table heads={['Number', 'Type', 'Reference', 'Posted on', 'By', 'Details']} rows={list.map((d) => <tr key={d.kind + d.number}><td>{d.number}</td><td>{d.type}</td><td>{d.ref ? n0(d.ref) : (d.matnr ?? '')}</td><td>{stamp(d.t)}</td><td>{d.by}</td><td>{d.text}</td></tr>)} />
 }
 
 function Mmbe({ y }) {

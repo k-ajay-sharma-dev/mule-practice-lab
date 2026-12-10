@@ -1,0 +1,34 @@
+// What the shop and the phone share, on the Platform Lab page and in a tab of their own: the practice environment,
+// and the calls the customer makes against it.
+import { useEffect } from 'react'
+import { advance, finishDeploys, MINUTE } from '../../lab/platform.js'
+import { ordersOf, shopCall, shopStock } from '../../lab/brightmart-shop.js'
+import { saveConsoleNow, useOpenConsole, useSaveConsole } from '../anypoint/OpenConsole.jsx'
+
+const KEEP = 12 // the actions the trace view remembers, in the state so every tab sees them
+const STARTING_MS = 6000
+
+export function useShop() {
+  const [state, setState] = useOpenConsole()
+  useSaveConsole(state)
+
+  // an app started from here or from another tab comes up, also when no console page is open to finish it
+  const starting = state.apps.some((a) => a.status === 'Starting')
+  useEffect(() => {
+    if (!starting) return undefined
+    const timer = setTimeout(() => setState(finishDeploys), STARTING_MS)
+    return () => clearTimeout(timer)
+  }, [starting, setState])
+
+  const act = (op) => {
+    const result = shopCall(state, op)
+    // a minute passes after a call, so the next one has its own time and correlation ID
+    const next = advance(result.state, MINUTE)
+    setState({ ...next, shopTrace: [...(next.shopTrace ?? []), result.step].slice(-KEEP) })
+    saveConsoleNow()
+    return result
+  }
+  // stock: what SAP has available of every article, the figure the checkout reserves against;
+  // sor: the back-office data (PIM names, price book, promotions) the pages show
+  return { state, setState, act, orders: ordersOf(state), stock: shopStock(state), sor: state.systemsOfRecord, steps: state.shopTrace ?? [] }
+}

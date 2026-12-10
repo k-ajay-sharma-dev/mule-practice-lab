@@ -1,511 +1,543 @@
-// The Brightmart web shop as its customer sees it: a pretend external website in a browser window. It owns only what
-// the customer is looking at; every call to the shop's API goes through onAction, which returns the shopCall result.
+// The Brightmart web shop as its customers see it. At /shop it is a website of its own with its own page addresses;
+// inside the Platform Lab it keeps its pages to itself, so the lab keeps its URL. It owns only what the customer is
+// looking at: every call to the shop's API goes through onAction, which returns { ok, status, data, step }.
+// orders: the customer's orders, stock: { sku: available }, sor: the back-office data (live names, prices, promotions).
 import { useEffect, useRef, useState } from 'react'
-import { CUSTOMER, PRODUCT } from '../../lab/brightmart-shop.js'
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
+import { CUSTOMER, DEPARTMENTS, departmentOf, fulfilmentOf, FULFILMENT, productOf } from '../../lab/brightmart-shop.js'
+import { A, addressOf, change, cleanLines, complaint, departmentProducts, estimate, good, Icon, itemCount, keep, kept, Logo, matches, money, NavContext, pageAt, ProductArt, short, shown, STORE, useCall, wayIcon } from './shop-parts.jsx'
+import { Detail, DetailSkeleton, Home, Listing, ShopContext } from './WebShopCatalog.jsx'
+import { Added, CartPage, Checkout, Confirmation } from './WebShopCheckout.jsx'
+import { AccountFrame, Addresses, Details, Failure, OrderDetail, Orders, Overview, Payment, Returns } from './WebShopAccount.jsx'
 import './webshop.css'
 
-const HOST = 'shop.brightmart.example'
-const MAX_QTY = 10
-const PENDING_MS = 400 // long enough to see that the shop is waiting for its API
-const CATEGORIES = ['Fruit & veg', 'Bakery', 'Household'] // on the menu like any grocer's, but this shop has nothing in them yet
+const HOST = 'www.brightmart.example'
+const CART_KEY = 'bm.cart'
+const SLOTS_KEY = 'bm.slots'
+const POPULAR = ['milk', 'bread', 'eggs', 'coffee', 'bananas', 'pasta']
+const ACCOUNT = ['account', 'orders', 'order', 'tracking', 'returns', 'addresses', 'payment', 'details']
 
-function money(amount, currency) {
-  try {
-    return new Intl.NumberFormat('en-IE', { style: 'currency', currency }).format(amount)
-  } catch {
-    return `${amount} ${currency ?? ''}`.trim()
+// ---------- the header ----------
+
+// The search box with suggestions: arrows move through them, Enter opens one or searches, Escape closes them
+function Search({ go, query, answers, sor }) {
+  const [text, setText] = useState(query)
+  const [open, setOpen] = useState(false)
+  const [at, setAt] = useState(-1)
+  const q = text.trim().toLowerCase()
+  const found = q
+    ? [
+        ...matches(q, answers, sor).slice(0, 6).map((p) => {
+          const x = shown(p.sku, answers, {}, sor)
+          return { key: p.sku, label: short(x.name), note: `${x.unit} · ${money(x.price)}`, product: x, to: { name: 'product', id: p.sku } }
+        }),
+        ...DEPARTMENTS.filter((d) => d.name.toLowerCase().includes(q)).map((d) => ({ key: d.id, label: d.name, note: 'Department', icon: 'grid', to: { name: 'department', id: d.id } })),
+        { key: '__all', label: `Search for “${text.trim()}”`, note: 'All results', icon: 'search', to: { name: 'search', id: text.trim() } },
+      ]
+    : POPULAR.map((w) => ({ key: w, label: w, note: 'Popular search', icon: 'search', to: { name: 'search', id: w } }))
+  const listOpen = open && found.length > 0
+  const pick = (to) => {
+    setOpen(false)
+    setAt(-1)
+    if (to.name !== 'search') setText('')
+    else setText(to.id)
+    go(to)
   }
-}
-
-// IN_TRANSIT -> In transit
-const words = (code) => (code ? String(code).replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase()) : 'Not known')
-
-function day(iso) {
-  const date = new Date(iso)
-  if (!iso || Number.isNaN(date.getTime())) return iso || 'Not known'
-  return date.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
-}
-
-function Carton() {
+  const onKey = (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      setOpen(true)
+      setAt((n) => (e.key === 'ArrowDown' ? (n + 1) % found.length : (n <= 0 ? found.length : n) - 1))
+    } else if (e.key === 'Escape') {
+      setOpen(false)
+      setAt(-1)
+    }
+  }
   return (
-    <svg className="ws-carton" viewBox="0 0 120 160" role="img" aria-label="A carton of oat milk">
-      <ellipse cx="62" cy="150" rx="42" ry="6" fill="#000" opacity="0.1" />
-      <path d="M28 46 L44 20 H82 L94 46 Z" fill="#e9dfc8" />
-      <path d="M82 20 L94 46 L104 40 L90 17 Z" fill="#d3c6a8" />
-      <rect x="44" y="12" width="38" height="9" rx="2" fill="#d3c6a8" />
-      <path d="M94 46 L104 40 V140 L94 148 Z" fill="#084c3b" />
-      <rect x="28" y="46" width="66" height="102" fill="#fbf6ea" />
-      <rect x="28" y="96" width="66" height="52" fill="#0b6b53" />
-      <text x="61" y="64" textAnchor="middle" fontSize="9" fontWeight="700" fill="#0b6b53">Brightmart</text>
-      <text x="61" y="82" textAnchor="middle" fontSize="17" fontWeight="800" fill="#22302b">OAT</text>
-      <text x="61" y="93" textAnchor="middle" fontSize="9" fill="#22302b">MILK</text>
-      <g stroke="#f2b705" strokeWidth="2" fill="#f2b705">
-        <path d="M61 136 V108" fill="none" />
-        {[112, 120, 128].map((y) => (
-          <g key={y} stroke="none">
-            <ellipse cx="55" cy={y} rx="6" ry="3" transform={`rotate(35 55 ${y})`} />
-            <ellipse cx="67" cy={y} rx="6" ry="3" transform={`rotate(-35 67 ${y})`} />
-          </g>
-        ))}
-      </g>
-      <text x="61" y="144" textAnchor="middle" fontSize="8" fill="#fff">1 L</text>
-    </svg>
+    <form
+      className="ws-search"
+      role="search"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (found[at] && open) pick(found[at].to)
+        else if (q) pick({ name: 'search', id: text.trim() })
+      }}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
+    >
+      <label htmlFor="ws-q" className="ws-sr">Search Brightmart</label>
+      <input
+        id="ws-q"
+        type="search"
+        value={text}
+        placeholder="Search products and departments"
+        role="combobox"
+        aria-expanded={listOpen}
+        aria-controls="ws-suggest"
+        aria-autocomplete="list"
+        aria-activedescendant={listOpen && at >= 0 ? `ws-s-${found[at]?.key}` : undefined}
+        autoComplete="off"
+        onFocus={() => setOpen(true)}
+        onChange={(e) => {
+          setText(e.target.value)
+          setOpen(true)
+          setAt(-1)
+        }}
+        onKeyDown={onKey}
+      />
+      {text && <button type="button" className="ws-search-clear" onClick={() => { setText(''); setAt(-1) }} aria-label="Clear search"><Icon name="close" /></button>}
+      <button type="submit" className="ws-search-go" aria-label="Search"><Icon name="search" /></button>
+      {listOpen && (
+        <ul className="ws-suggest" id="ws-suggest" role="listbox" aria-label={q ? 'Suggestions' : 'Popular searches'}>
+          {!q && <li className="ws-suggest-head" role="presentation">Popular searches</li>}
+          {found.map((s, i) => (
+            <li key={s.key} id={`ws-s-${s.key}`} role="option" aria-selected={i === at} className={i === at ? 'is-active' : ''} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(s.to)}>
+              <span className="ws-suggest-media">{s.product ? <ProductArt product={s.product} decorative /> : <Icon name={s.icon} />}</span>
+              <span className="ws-suggest-text"><span>{s.label}</span><small>{s.note}</small></span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </form>
   )
 }
 
-const ICONS = {
-  search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></>,
-  user: <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" /></>,
-  cart: <><path d="M3 4h2l2.4 11h10.2L20 8H6" /><circle cx="9" cy="20" r="1.4" /><circle cx="17" cy="20" r="1.4" /></>,
-  truck: <><path d="M3 6h11v10H3zM14 10h4l3 3v3h-7" /><circle cx="7" cy="18" r="1.8" /><circle cx="17" cy="18" r="1.8" /></>,
-  lock: <><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>,
-  check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
-  alert: <><path d="M12 4 2.5 20h19z" /><path d="M12 10v4M12 17v.5" /></>,
-  minus: <path d="M5 12h14" />,
-  plus: <path d="M12 5v14M5 12h14" />,
-  chevron: <path d="m9 6 6 6-6 6" />,
-}
-
-function Icon({ name }) {
-  return <svg className="ws-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">{ICONS[name]}</svg>
-}
-
-function Skeleton({ label, picture = false }) {
+// the departments menu: the departments on the left, what is in the one in focus on the right
+function MegaMenu({ onClose, sor }) {
+  const [active, setActive] = useState(DEPARTMENTS[0].id)
+  const d = departmentOf(active)
   return (
-    <div className={picture ? 'ws-skeleton ws-detail' : 'ws-skeleton'} role="status">
-      <span className="ws-sr">{label}</span>
-      {picture && <div className="ws-bone is-picture" />}
-      <div className="ws-stack">
-        <div className="ws-bone is-title" />
-        <div className="ws-bone" />
-        <div className="ws-bone is-short" />
-        <div className="ws-bone is-button" />
-      </div>
-    </div>
-  )
-}
-
-function Badge({ tone, children }) {
-  return <span className={`ws-badge is-${tone}`}>{children}</span>
-}
-
-function Steps({ current }) {
-  return (
-    <ol className="ws-steps" aria-label="Checkout progress">
-      {['Cart', 'Checkout', 'Confirmation'].map((label, i) => (
-        <li key={label} className={i < current ? 'is-done' : i === current ? 'is-now' : ''} aria-current={i === current ? 'step' : undefined}>
-          <span className="ws-step-dot">{i < current ? <Icon name="check" /> : i + 1}</span>
-          {label}
-        </li>
-      ))}
-    </ol>
-  )
-}
-
-// the shop charges the item price times the quantity: nothing is added for delivery, and the price includes VAT
-function Summary({ amount, currency, children }) {
-  return (
-    <section className="ws-card ws-stack" aria-label="Order summary">
-      <h3>Order summary</h3>
-      <dl className="ws-sums">
-        <dt>Subtotal</dt><dd>{money(amount, currency)}</dd>
-        <dt>Delivery</dt><dd>No extra charge</dd>
-        <dt>VAT</dt><dd>Included</dd>
-        <dt className="ws-grand">Total</dt><dd className="ws-grand">{money(amount, currency)}</dd>
-      </dl>
-      {children}
-    </section>
-  )
-}
-
-// built only from what the tracking call answered: a step is marked when the status says it happened
-function Timeline({ status }) {
-  const now = { IN_TRANSIT: 1, DELIVERED: 2 }[status] ?? 0
-  return (
-    <ol className="ws-timeline" aria-label="Delivery progress">
-      {['Order placed', 'In transit', 'Delivered'].map((label, i) => {
-        const state = i === 0 || i < now || status === 'DELIVERED' ? 'done' : i === now ? 'now' : 'next'
-        return (
-          <li key={label} className={`is-${state}`} aria-current={i === now ? 'step' : undefined}>
-            <span className="ws-step-dot">{state === 'done' && <Icon name="check" />}{state === 'now' && <Icon name="truck" />}</span>
-            <span>{label}<span className="ws-sr">{{ done: ', done', now: ', current', next: ', not reached' }[state]}</span></span>
+    <div className="ws-mega" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+      <ul className="ws-mega-list">
+        {DEPARTMENTS.map((x) => (
+          <li key={x.id}>
+            <A to={{ name: 'department', id: x.id }} className={x.id === active ? 'is-active' : ''} onMouseEnter={() => setActive(x.id)} onFocus={() => setActive(x.id)}>
+              {x.name}<Icon name="chevron" />
+            </A>
           </li>
-        )
-      })}
-    </ol>
-  )
-}
-
-function Failure({ title, status, onRetry, busy }) {
-  return (
-    <div className="ws-error" role="alert">
-      <Icon name="alert" />
-      <div>
-        <strong>{title}</strong>
-        <span>Please try again in a moment.</span>
-        <small>{status ? `Error: HTTP ${status}` : 'Error: no response'}</small>
-        <button type="button" className="ws-btn ws-btn-quiet" onClick={onRetry} disabled={busy}>Try again</button>
+        ))}
+      </ul>
+      <div className="ws-mega-panel">
+        <div className="ws-mega-panel-head">
+          <h2 className="ws-h3">{d.name}</h2>
+          <A to={{ name: 'department', id: d.id }} className="ws-link">Shop all {d.name.toLowerCase()}<Icon name="chevron" /></A>
+        </div>
+        <p className="ws-muted">{d.blurb}</p>
+        <ul className="ws-mega-products">
+          {departmentProducts(d.id).map((p) => {
+            const x = shown(p.sku, {}, {}, sor)
+            return (
+              <li key={p.sku}>
+                <A to={{ name: 'product', id: p.sku }}><ProductArt product={x} decorative /><span>{short(x.name)}</span></A>
+              </li>
+            )
+          })}
+        </ul>
       </div>
     </div>
   )
 }
 
-function Quantity({ value, onChange, disabled }) {
+// how the customer wants the order, chosen in the header: it carries into the product pages, the cart and the checkout
+function WayPicker({ fulfilment, setFulfilment, profile, onClose }) {
+  const first = useRef(null)
+  useEffect(() => first.current?.focus(), [])
   return (
-    <div className="ws-qty" role="group" aria-label="Quantity">
-      <button type="button" onClick={() => onChange(value - 1)} disabled={disabled || value <= 1} aria-label="One less"><Icon name="minus" /></button>
-      <output aria-live="polite">{value}</output>
-      <button type="button" onClick={() => onChange(value + 1)} disabled={disabled || value >= MAX_QTY} aria-label="One more"><Icon name="plus" /></button>
+    <div className="ws-pop" role="dialog" aria-label="How do you want your order?" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+      <h2 className="ws-h4">How do you want your order?</h2>
+      <ul className="ws-pop-list">
+        {FULFILMENT.map((f, i) => (
+          <li key={f.id}>
+            <button ref={i === 0 ? first : null} type="button" aria-pressed={fulfilment === f.id} onClick={() => { setFulfilment(f.id); onClose() }}>
+              <Icon name={wayIcon(f.id)} />
+              <span><strong>{f.name}</strong><small>{f.when}</small></span>
+              {fulfilment === f.id && <Icon name="check" />}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="ws-pop-foot">
+        <p><Icon name="store" /><span><strong>{STORE.name}</strong><small>{STORE.hours}</small></span></p>
+        <p><Icon name="pin" /><span><strong>Delivery address</strong><small>{profile?.street ? `${profile.street}, ${profile.city}` : 'Add it at checkout or in your account'}</small></span></p>
+      </div>
     </div>
   )
 }
 
-export default function WebShop({ onAction, busy = false }) {
-  const [page, setPage] = useState('home')
-  const [product, setProduct] = useState(null)
-  const [qty, setQty] = useState(1)
-  const [cartQty, setCartQty] = useState(0)
-  const [order, setOrder] = useState(null)
-  const [tracking, setTracking] = useState(null)
-  const [error, setError] = useState(null) // { type, status }
-  const [pending, setPending] = useState(null) // the type of the call the customer is waiting for
-  const heading = useRef(null)
-  const timer = useRef(null)
-  const moved = useRef(false)
+const TITLES = {
+  home: () => 'Brightmart | Groceries online: delivery, pickup and curbside',
+  department: (p) => departmentOf(p.id)?.name,
+  search: (p) => (p.id ? `Search results for “${p.id}”` : 'Search'),
+  product: (p) => short(productOf(p.id)?.name),
+  cart: () => 'Cart',
+  checkout: () => 'Checkout',
+  confirmation: (p) => `Order ${p.id} confirmed`,
+  account: () => 'Your account',
+  orders: () => 'Orders',
+  order: (p) => `Order ${p.id}`,
+  tracking: (p) => `Track order ${p.id}`,
+  returns: () => 'Returns',
+  addresses: () => 'Addresses',
+  payment: () => 'Payment methods',
+  details: () => 'Account details',
+  missing: () => 'Page not found',
+}
+const titleOf = (page, sor) => (page.name === 'home' ? TITLES.home() : `${page.name === 'product' ? short(shown(page.id, {}, {}, sor)?.name) : TITLES[page.name]?.(page) ?? 'Page not found'} | Brightmart`)
 
+export default function WebShop({ onAction, busy = false, orders = [], stock = {}, sor }) {
+  // at /shop the pages are addresses of the site; inside the Platform Lab they are kept here and the lab keeps its URL
+  const location = useLocation()
+  const navigate = useNavigate()
+  const how = useNavigationType()
+  const routed = location.pathname === '/shop' || location.pathname.startsWith('/shop/')
+  const [local, setLocal] = useState({ name: 'home', n: 0 })
+  const at = routed ? pageAt(location.pathname, location.search) : local
+  const unknown = (at.name === 'product' && !productOf(at.id)) || (at.name === 'department' && !departmentOf(at.id))
+  const page = unknown ? { name: 'missing' } : at
+  const visit = routed ? location.key : local.n
+
+  const [saved0] = useState(() => kept(CART_KEY, { cart: [], saved: [], fulfilment: 'delivery', substitutions: true, promo: '', slot: '' }))
+  const [cart, setCart] = useState(() => cleanLines(saved0.cart))
+  const [saved, setSaved] = useState(() => (Array.isArray(saved0.saved) ? saved0.saved.filter((sku) => productOf(sku)) : []))
+  const [fulfilment, setFulfilmentRaw] = useState(FULFILMENT.some((f) => f.id === saved0.fulfilment) ? saved0.fulfilment : 'delivery')
+  const [substitutions, setSubstitutions] = useState(saved0.substitutions !== false)
+  const [promo, setPromo] = useState(saved0.promo ?? '')
+  const [slot, setSlot] = useState(saved0.slot ?? '')
+  const [slots, setSlots] = useState(() => kept(SLOTS_KEY, {}))
+  const [answers, setAnswers] = useState({}) // sku -> the answer of the product call
+  const [profile, setProfile] = useState(null)
+  const [profileFailure, setProfileFailure] = useState(null)
+  const [tracking, setTracking] = useState({}) // orderId -> { data } or { failure }
+  const [result, setResult] = useState(null) // the last cancel or return
+  const [failure, setFailure] = useState(null) // of the product shown
+  const [refused, setRefused] = useState(null) // the last order that could not be placed
+  const [placed, setPlaced] = useState(null) // the answer of the last checkout
+  const [savedNote, setSavedNote] = useState(false)
+  const [menu, setMenu] = useState(false)
+  const [picker, setPicker] = useState(false)
+  const [drawer, setDrawer] = useState(false) // the navigation of a narrow screen
+  const [added, setAdded] = useState(null) // { sku, qty } just added
+  const [pending, call] = useCall(onAction)
+  const main = useRef(null)
+  const moved = useRef(false)
+  const addedTimer = useRef(null)
+
+  useEffect(() => keep(CART_KEY, { cart, saved, fulfilment, substitutions, promo, slot }), [cart, saved, fulfilment, substitutions, promo, slot])
+  useEffect(() => () => clearTimeout(addedTimer.current), [])
   // after the customer moves to another page, or an answer arrives, a keyboard or screen reader starts at its heading
   useEffect(() => {
-    if (moved.current && !pending) heading.current?.focus()
-  }, [page, pending])
+    if (moved.current && !pending) main.current?.querySelector('h1')?.focus({ preventScroll: true })
+  }, [visit, pending])
+  // set a moment later, so that the title of the page wins over the one of the application around it
+  const pageTitle = routed ? titleOf(page, sor) : null
+  // leaving the shop for another part of the site puts back the title it found
+  useEffect(() => {
+    if (!routed) return undefined
+    const before = document.title
+    return () => {
+      document.title = before
+    }
+  }, [routed])
+  useEffect(() => {
+    if (!pageTitle) return undefined
+    const timer = setTimeout(() => (document.title = pageTitle), 0)
+    return () => clearTimeout(timer)
+  }, [pageTitle])
 
-  useEffect(() => () => clearTimeout(timer.current), [])
+  const waiting = busy || pending != null
+  const count = itemCount(cart)
+  const sums = estimate(cart, fulfilment, promo, sor)
 
-  const waiting = busy || pending != null // nothing else can be clicked until the answer is shown
+  const setFulfilment = (f) => {
+    setFulfilmentRaw(f)
+    setSlot('')
+    setRefused(null)
+  }
+  const loadProduct = (sku) => {
+    setFailure(null)
+    call({ type: 'product', sku }, (r) => (good(r) ? setAnswers((x) => ({ ...x, [sku]: r.data })) : setFailure(complaint(r))))
+  }
+  const loadProfile = () => {
+    setProfileFailure(null)
+    call({ type: 'profile' }, (r) => (good(r) ? setProfile(r.data) : setProfileFailure(complaint(r))))
+  }
+  const track = (orderId) => call({ type: 'tracking', orderId }, (r) => setTracking((x) => ({ ...x, [orderId]: good(r) ? { data: r.data } : { failure: complaint(r) } })))
 
   const go = (next) => {
     moved.current = true
-    setError(null)
-    setPage(next)
+    setMenu(false)
+    setPicker(false)
+    setDrawer(false)
+    setAdded(null)
+    if (routed) navigate(addressOf(next))
+    else setLocal((p) => ({ ...next, n: p.n + 1 }))
   }
+  // every arrival at a page, also by Back, Forward or a reload, makes the call that page needs
+  /* eslint-disable react-hooks/exhaustive-deps */
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setMenu(false)
+      setPicker(false)
+      setDrawer(false)
+      setFailure(null)
+      setResult(null)
+      setSavedNote(false)
+      if (page.name !== 'checkout') setRefused(null)
+      if (page.name === 'product') loadProduct(page.id)
+      if (page.name === 'tracking' && orders.some((o) => o.orderId === page.id)) track(page.id)
+      if (['account', 'details', 'addresses'].includes(page.name) || (page.name === 'checkout' && !profile && cart.length)) loadProfile()
+    }, 0)
+    if (routed && how !== 'POP' && typeof window !== 'undefined') window.scrollTo(0, 0)
+    return () => clearTimeout(timer)
+    // only an arrival counts: what the page then shows may change without a new call
+  }, [visit])
+  /* eslint-enable react-hooks/exhaustive-deps */
 
-  // The call is made at once and the shop shows its answer a moment later.
-  // An answer counts only when it is a success with a body the shop can read
-  const call = (op, show) => {
-    moved.current = true
-    setError(null)
-    setPending(op.type)
-    const result = onAction(op)
-    const ok = Boolean(result?.ok && result.data)
-    timer.current = setTimeout(() => {
-      setPending(null)
-      if (!ok) setError({ type: op.type, status: result?.status ?? 0 })
-      show(ok ? result.data : null)
-    }, PENDING_MS)
+  const onQty = (sku, qty) => {
+    setCart((c) => change(c, sku, qty))
+    setRefused(null)
   }
-
-  const view = () => {
-    go('product')
-    call({ type: 'product' }, setProduct)
+  const onAdd = (sku, qty) => {
+    const have = cart.find((x) => x.sku === sku)?.qty ?? 0
+    setCart((c) => change(c, sku, have + qty))
+    setSaved((s) => s.filter((x) => x !== sku))
+    setRefused(null)
+    setAdded({ sku, qty })
+    clearTimeout(addedTimer.current)
+    addedTimer.current = setTimeout(() => setAdded(null), 6000)
   }
-
-  const addToCart = () => {
-    setCartQty(qty)
-    go('cart')
+  const onSave = (sku) => {
+    setCart((c) => change(c, sku, 0))
+    setSaved((s) => [sku, ...s.filter((x) => x !== sku)])
   }
+  const onUnsave = (sku) => {
+    setSaved((s) => s.filter((x) => x !== sku))
+    setCart((c) => (c.some((x) => x.sku === sku) ? c : change(c, sku, 1)))
+  }
+  const onDropSaved = (sku) => setSaved((s) => s.filter((x) => x !== sku))
 
-  const pay = () => {
-    const count = cartQty
-    call({ type: 'checkout', qty: count }, (data) => {
-      if (!data) return
-      setOrder({ ...data, qty: count, name, unit: price, currency: product?.currency })
-      setTracking(null)
-      setCartQty(0)
-      setQty(1)
-      go('confirmation')
+  const place = (estimateAtPay) => {
+    setRefused(null)
+    call({ type: 'checkout', items: cart, fulfilment, substitutions, ...(estimateAtPay.promo && { promo: estimateAtPay.promo }) }, (r) => {
+      if (!good(r)) return setRefused(complaint(r))
+      const next = { ...slots, ...(slot && { [r.data.orderId]: slot }) }
+      setSlots(next)
+      keep(SLOTS_KEY, next)
+      setPlaced(r.data)
+      setCart([])
+      setPromo('')
+      setSlot('')
+      go({ name: 'confirmation', id: r.data.orderId })
+    })
+  }
+  const changeOrder = (type, orderId) => {
+    setResult(null)
+    call({ type, orderId }, (r) => {
+      setResult(good(r) ? { type, data: r.data } : { type, failure: complaint(r) })
+      setTracking((x) => ({ ...x, [orderId]: undefined }))
+    })
+  }
+  const saveProfile = (details, then) => {
+    setSavedNote(false)
+    setRefused((x) => (x?.address ? null : x))
+    call({ type: 'updateProfile', ...details }, (r) => {
+      if (!good(r)) return page.name === 'checkout' ? setRefused({ ...complaint(r), address: true }) : setProfileFailure(complaint(r))
+      setProfile((p) => ({ ...p, ...r.data }))
+      setProfileFailure(null)
+      setSavedNote(true)
+      then?.()
     })
   }
 
-  const track = () => {
-    go('tracking')
-    call({ type: 'tracking', orderId: order.orderId }, setTracking)
-  }
-
-  const name = product?.name ?? PRODUCT.name
-  const price = typeof product?.price === 'number' ? product.price : null
-  const stock = product?.available
-  const path = {
-    home: '/',
-    product: `/products/${PRODUCT.sku}`,
-    cart: '/cart',
-    checkout: '/checkout',
-    confirmation: `/orders/${order?.orderId}`,
-    tracking: `/orders/${order?.orderId}/tracking`,
-  }[page]
-  const failed = (type) => error?.type === type
-  const title = (text) => <h2 ref={heading} tabIndex={-1}>{text}</h2>
-  const sku = product?.sku ?? PRODUCT.sku
-  const locked = pending != null
+  const order = orders.find((o) => o.orderId === page.id)
+  const path = addressOf(page).replace('/shop', '') || '/'
+  // after a reload the confirmation is made from the order itself
+  const done = placed?.orderId === page.id ? placed : order
+  const shop = { answers, stock, sor, cart, saved, onQty, onAdd, onSave, onUnsave, onDropSaved, fulfilment, setFulfilment, substitutions, setSubstitutions, promo, setPromo, slot, setSlot, go }
+  const p = page.name === 'product' ? shown(page.id, answers, stock, sor) : null
   const trail = {
-    home: [],
-    product: [['Drinks'], [name]],
-    cart: [['Cart']],
-    checkout: [['Cart', 'cart'], ['Checkout']],
-    confirmation: [['My order']],
-    tracking: [['My order', 'confirmation'], ['Tracking']],
-  }[page]
+    department: () => [[departmentOf(page.id)?.name]],
+    search: () => [['Search results']],
+    product: () => [[p.category, { name: 'department', id: p.department }], [short(p.name)]],
+    cart: () => [['Cart']],
+    checkout: () => [['Cart', { name: 'cart' }], ['Checkout']],
+    account: () => [['Your account']],
+    orders: () => [['Your account', { name: 'account' }], ['Orders']],
+    order: () => [['Your account', { name: 'account' }], ['Orders', { name: 'orders' }], [`Order ${page.id}`]],
+    tracking: () => [['Your account', { name: 'account' }], ['Orders', { name: 'orders' }], [`Order ${page.id}`, { name: 'order', id: page.id }], ['Tracking']],
+    returns: () => [['Your account', { name: 'account' }], ['Returns']],
+    addresses: () => [['Your account', { name: 'account' }], ['Addresses']],
+    payment: () => [['Your account', { name: 'account' }], ['Payment methods']],
+    details: () => [['Your account', { name: 'account' }], ['Account details']],
+  }[page.name]?.()
+  const firstName = (profile?.name ?? CUSTOMER.name).split(' ')[0]
+  const wayText = fulfilment === 'pickup' || fulfilment === 'curbside' ? STORE.short : profile?.city || 'your address'
+  const account = { profile, failure: profileFailure, pending, saved: savedNote, onLoad: loadProfile, onSave: saveProfile }
 
   return (
-    <div className="ws">
-      <div className="ws-chrome">
-        <span className="ws-dots" aria-hidden="true"><i /><i /><i /></span>
-        <div className="ws-address" aria-label={`Address: https://${HOST}${path}`}>
-          <Icon name="lock" />
-          <span><b>{HOST}</b>{path}</span>
-        </div>
-      </div>
-
-      <div className="ws-site">
-        <header className="ws-header">
-          <button type="button" className="ws-logo" onClick={() => go('home')} disabled={locked}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#0b6b53" /><circle cx="12" cy="12" r="5" fill="#f2b705" /></svg>
-            Brightmart
-          </button>
-          <div className="ws-search">
-            <Icon name="search" />
-            <input type="search" disabled placeholder="Search is unavailable" aria-label="Search products (unavailable)" />
-          </div>
-          <div className="ws-account">
-            <Icon name="user" />
-            <span><span className="ws-sr">Signed in as </span>{CUSTOMER.name}</span>
-          </div>
-          <button type="button" className="ws-cart" onClick={() => go('cart')} disabled={locked}>
-            <span className="ws-cart-icon"><Icon name="cart" /><span className="ws-count" aria-label={`${cartQty} items`}>{cartQty}</span></span>
-            <span className="ws-cart-label">Cart</span>
-          </button>
-        </header>
-
-        <nav className="ws-nav" aria-label="Shop">
-          <button type="button" onClick={() => go('home')} disabled={locked} aria-current={page === 'home' || page === 'product' ? 'true' : undefined}>All products</button>
-          {CATEGORIES.map((c) => <button key={c} type="button" className="ws-nav-off" disabled title="Not available in this shop yet">{c}</button>)}
-          {order && (
-            <button type="button" className="ws-nav-order" onClick={() => go('confirmation')} disabled={locked} aria-current={page === 'confirmation' || page === 'tracking' ? 'true' : undefined}>My order</button>
+    <NavContext.Provider value={go}>
+      <ShopContext.Provider value={shop}>
+        <div className={`ws${routed ? ' is-routed' : ' is-embedded'}`}>
+          {!routed && (
+            <div className="ws-chrome" aria-hidden="true">
+              <span className="ws-chrome-dots"><i /><i /><i /></span>
+              <span className="ws-chrome-url"><Icon name="lock" /><b>{HOST}</b>/shop{path === '/' ? '' : path}</span>
+            </div>
           )}
-        </nav>
+          <a className="ws-skip" href="#ws-main" onClick={(e) => { e.preventDefault(); main.current?.querySelector('h1')?.focus() }}>Skip to main content</a>
 
-        <main className="ws-main" aria-busy={waiting}>
-          {trail.length > 0 && (
-            <nav className="ws-crumbs" aria-label="Breadcrumb">
-              <ol>
-                <li><button type="button" onClick={() => go('home')} disabled={locked}>Home</button></li>
-                {trail.map(([label, to], i) => (
-                  <li key={label}>
-                    <Icon name="chevron" />
-                    {to ? <button type="button" onClick={() => go(to)} disabled={locked}>{label}</button> : <span aria-current={i === trail.length - 1 ? 'page' : undefined}>{label}</span>}
-                  </li>
+          <header className="ws-header">
+            <div className="ws-utility">
+              <p>Free delivery on orders over {money(30)} · Pickup and curbside always free</p>
+              <ul>
+                <li><A to={{ name: 'orders' }}><Icon name="truck" />Track an order</A></li>
+                <li><A to={{ name: 'returns' }}><Icon name="return" />Returns</A></li>
+                <li><span><Icon name="store" />{STORE.name} · {STORE.hours}</span></li>
+                <li><span><Icon name="phone" />Get the app</span></li>
+              </ul>
+            </div>
+
+            <div className="ws-masthead">
+              <button type="button" className="ws-iconbtn ws-only-narrow ws-burger" aria-expanded={drawer} aria-controls="ws-drawer" onClick={() => setDrawer(!drawer)} aria-label="Menu"><Icon name={drawer ? 'close' : 'menu'} /></button>
+              <A className="ws-brand" to={{ name: 'home' }} aria-label="Brightmart home"><Logo /><span>brightmart</span></A>
+              <button type="button" className="ws-dept-btn ws-only-wide" aria-expanded={menu} aria-controls="ws-mega" onClick={() => { setMenu(!menu); setPicker(false) }}><Icon name="grid" />Departments<Icon name="down" /></button>
+              <Search key={page.name === 'search' ? `q-${page.id}` : 'q'} query={page.name === 'search' ? page.id : ''} go={go} answers={answers} sor={sor} />
+              <div className="ws-way-wrap" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setPicker(false)}>
+                <button type="button" className="ws-head-btn ws-way-btn" aria-expanded={picker} onClick={() => { setPicker(!picker); setMenu(false) }}>
+                  <Icon name={wayIcon(fulfilment)} />
+                  <span><small>{fulfilmentOf(fulfilment).name}</small><b>{wayText}</b></span>
+                </button>
+                {picker && <WayPicker fulfilment={fulfilment} setFulfilment={setFulfilment} profile={profile} onClose={() => setPicker(false)} />}
+              </div>
+              <A className="ws-head-btn ws-account-btn" to={{ name: 'account' }} aria-current={ACCOUNT.includes(page.name) ? 'page' : undefined}>
+                <Icon name="user" />
+                <span><small>Hi, {firstName}</small><b>Account</b></span>
+              </A>
+              <A className="ws-head-btn ws-cart-btn" to={{ name: 'cart' }} aria-label={`Cart, ${count} ${count === 1 ? 'item' : 'items'}, ${money(sums.subtotal)}`} aria-current={page.name === 'cart' ? 'page' : undefined}>
+                <span className="ws-cart-icon"><Icon name="cart" />{count > 0 && <span className="ws-cart-count">{count > 99 ? '99+' : count}</span>}</span>
+                <span className="ws-only-wide"><small>Cart</small><b>{money(sums.subtotal)}</b></span>
+              </A>
+            </div>
+
+            <nav className={`ws-nav${drawer ? ' is-open' : ''}`} id="ws-drawer" aria-label="Departments">
+              <ul>
+                {DEPARTMENTS.map((d) => (
+                  <li key={d.id}><A to={{ name: 'department', id: d.id }} aria-current={page.name === 'department' && page.id === d.id ? 'page' : undefined}>{d.name}</A></li>
                 ))}
-              </ol>
+                <li className="ws-only-narrow"><A to={{ name: 'account' }}>Your account</A></li>
+                <li className="ws-only-narrow"><A to={{ name: 'orders' }}>Track an order</A></li>
+              </ul>
             </nav>
-          )}
-
-          {page === 'home' && (
-            <>
-              <div className="ws-hero">
-                {title('Fresh groceries, to your door')}
-                <p>Order today from your neighbourhood Brightmart.</p>
+            {menu && (
+              <div id="ws-mega" className="ws-mega-wrap" onClick={(e) => e.target === e.currentTarget && setMenu(false)}>
+                <MegaMenu onClose={() => setMenu(false)} sor={sor} />
               </div>
-              <h3>Drinks</h3>
-              <div className="ws-grid">
-                <article className="ws-card ws-tile">
-                  <div className="ws-picture"><Carton /></div>
-                  <h4>{PRODUCT.name}</h4>
-                  <p className="ws-muted">Dairy-free drink, 1 litre carton</p>
-                  <button type="button" className="ws-btn" onClick={view} disabled={waiting}>View product<span className="ws-sr">: {PRODUCT.name}</span></button>
-                </article>
+            )}
+          </header>
+
+          <main className="ws-main" id="ws-main" ref={main} aria-busy={waiting}>
+            {trail && (
+              <nav className="ws-crumbs" aria-label="Breadcrumb">
+                <ol>
+                  <li><A to={{ name: 'home' }}>Home</A></li>
+                  {trail.map(([text, to], i) => (
+                    <li key={`${text}-${i}`}>
+                      <Icon name="chevron" />
+                      {to ? <A to={to}>{text}</A> : <span aria-current="page">{text}</span>}
+                    </li>
+                  ))}
+                </ol>
+              </nav>
+            )}
+
+            {page.name === 'home' && <Home orders={orders} />}
+            {(page.name === 'department' || page.name === 'search') && <Listing key={path} department={page.name === 'department' ? page.id : null} query={page.name === 'search' ? page.id : null} />}
+            {page.name === 'product' && (
+              <>
+                {!answers[page.id] && (pending === 'product' || !failure) && <><h1 className="ws-sr" tabIndex={-1}>{short(p.name)}</h1><DetailSkeleton /></>}
+                {pending !== 'product' && failure && !answers[page.id] && (
+                  <>
+                    <h1 className="ws-h1" tabIndex={-1}>{short(p.name)}</h1>
+                    <Failure title="We couldn’t load this product" failure={failure} onRetry={() => loadProduct(page.id)} busy={waiting} />
+                  </>
+                )}
+                {answers[page.id] && <Detail key={page.id} sku={page.id} />}
+              </>
+            )}
+            {page.name === 'cart' && <CartPage />}
+            {page.name === 'checkout' && <Checkout profile={profile} profileFailure={profileFailure} onLoadProfile={loadProfile} onSaveAddress={saveProfile} onPlace={place} refused={refused} pending={pending} />}
+            {page.name === 'confirmation' && (done ? <Confirmation done={done} order={order} slot={slots[page.id]} /> : <NotFound title="We couldn’t find that order" to={{ name: 'orders' }} label="See your orders" />)}
+
+            {ACCOUNT.includes(page.name) && (
+              <AccountFrame page={page.name} profile={profile}>
+                {page.name === 'account' && <Overview orders={orders} profile={profile} />}
+                {page.name === 'orders' && <Orders orders={orders} />}
+                {(page.name === 'order' || page.name === 'tracking') &&
+                  (order ? (
+                    <OrderDetail
+                      key={order.orderId}
+                      order={order}
+                      tracking={tracking[order.orderId]}
+                      result={result}
+                      pending={pending}
+                      showTracking={page.name === 'tracking'}
+                      onTrack={() => (page.name === 'tracking' ? track(order.orderId) : go({ name: 'tracking', id: order.orderId }))}
+                      onChange={(type) => changeOrder(type, order.orderId)}
+                    />
+                  ) : (
+                    <NotFound title="We couldn’t find that order" to={{ name: 'orders' }} label="See your orders" />
+                  ))}
+                {page.name === 'returns' && <Returns orders={orders} />}
+                {page.name === 'addresses' && <Addresses {...account} />}
+                {page.name === 'payment' && <Payment />}
+                {page.name === 'details' && <Details {...account} />}
+              </AccountFrame>
+            )}
+            {page.name === 'missing' && <NotFound title="Sorry, we can’t find that page" to={{ name: 'home' }} label="Go to the home page" />}
+          </main>
+
+          <footer className="ws-footer">
+            <div className="ws-footer-cols">
+              <div>
+                <A className="ws-brand is-light" to={{ name: 'home' }} aria-label="Brightmart home"><Logo /><span>brightmart</span></A>
+                <p>Groceries and household essentials from your neighbourhood store, delivered or ready to collect.</p>
               </div>
-            </>
-          )}
-
-          {page === 'product' && (
-            <>
-              {pending === 'product' && <>{title('Product')}<Skeleton label="Loading the product" picture /></>}
-              {failed('product') && <>{title('Product')}<Failure title="We couldn't load this product" status={error.status} onRetry={view} busy={waiting} /></>}
-              {!locked && product && (
-                <div className="ws-detail">
-                  <div className="ws-picture is-large"><Carton /></div>
-                  <div className="ws-stack">
-                    <div>
-                      {title(name)}
-                      <p className="ws-muted">SKU {sku}</p>
-                    </div>
-                    <p className="ws-price">
-                      {price == null ? 'Price not available' : <>{money(price, product.currency)} <span>{product.currency}, VAT included</span></>}
-                    </p>
-                    <Badge tone={stock === true ? 'ok' : stock === false ? 'warn' : 'neutral'}>
-                      {stock === true ? 'In stock' : stock === false ? 'Out of stock' : 'Availability not known'}
-                    </Badge>
-                    <div className="ws-buy">
-                      <Quantity value={qty} onChange={setQty} disabled={waiting} />
-                      <button type="button" className="ws-btn" onClick={addToCart} disabled={waiting || price == null || stock !== true}>
-                        <Icon name="cart" />Add to cart
-                      </button>
-                    </div>
-                    <div className="ws-note"><Icon name="truck" /><span><strong>Home delivery</strong>Follow your parcel from your order page.</span></div>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-
-          {page === 'cart' && (
-            <>
-              {title('Your cart')}
-              {cartQty > 0 ? (
-                <div className="ws-columns">
-                  <div className="ws-card">
-                    <table className="ws-table">
-                      <caption className="ws-sr">Items in your cart</caption>
-                      <thead>
-                        <tr><th scope="col">Item</th><th scope="col">Quantity</th><th scope="col">Total</th></tr>
-                      </thead>
-                      <tbody>
-                        <tr>
-                          <td>
-                            <div className="ws-item">
-                              <div className="ws-thumb"><Carton /></div>
-                              <div>
-                                <strong>{name}</strong>
-                                <div className="ws-muted">SKU {sku}</div>
-                                <div className="ws-muted">{money(price, product?.currency)} each</div>
-                              </div>
-                            </div>
-                          </td>
-                          <td>
-                            <Quantity value={cartQty} onChange={setCartQty} disabled={waiting} />
-                            <button type="button" className="ws-link" onClick={() => setCartQty(0)} disabled={waiting}>Remove<span className="ws-sr"> {name}</span></button>
-                          </td>
-                          <td className="ws-amount">{money(price * cartQty, product?.currency)}</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                  <Summary amount={price * cartQty} currency={product?.currency}>
-                    <button type="button" className="ws-btn" onClick={() => go('checkout')} disabled={waiting}>Go to checkout</button>
-                  </Summary>
-                </div>
-              ) : (
-                <div className="ws-card ws-empty">
-                  <Icon name="cart" />
-                  <p>Your cart is empty.</p>
-                  <button type="button" className="ws-btn" onClick={() => go('home')}>Continue shopping</button>
-                </div>
-              )}
-            </>
-          )}
-
-          {page === 'checkout' && (
-            <>
-              <Steps current={1} />
-              {title('Checkout')}
-              <div className="ws-columns">
-                <div className="ws-stack">
-                  <section className="ws-card ws-stack">
-                    <h3><span className="ws-num">1</span>Delivery</h3>
-                    <dl className="ws-facts">
-                      <dt>Method</dt><dd>Home delivery</dd>
-                      <dt>Recipient</dt><dd>{CUSTOMER.name}</dd>
-                      <dt>Contact</dt><dd>{CUSTOMER.email}</dd>
-                    </dl>
-                  </section>
-                  <section className="ws-card ws-stack">
-                    <h3><span className="ws-num">2</span>Payment</h3>
-                    <div className="ws-pay">
-                      <span>•••• •••• •••• 4242</span>
-                      <Badge tone="warn">Test card</Badge>
-                    </div>
-                    <p className="ws-muted">A fixed pretend card. No real money is involved.</p>
-                  </section>
-                  <section className="ws-card ws-stack">
-                    <h3><span className="ws-num">3</span>Review</h3>
-                    <div className="ws-item">
-                      <div className="ws-thumb"><Carton /></div>
-                      <div>
-                        <strong>{name}</strong>
-                        <div className="ws-muted">Quantity {cartQty}, {money(price, product?.currency)} each</div>
-                      </div>
-                    </div>
-                  </section>
-                </div>
-                <Summary amount={price * cartQty} currency={product?.currency}>
-                  {failed('checkout') && <Failure title="We couldn't complete your order" status={error.status} onRetry={pay} busy={waiting} />}
-                  <button type="button" className="ws-btn" onClick={pay} disabled={waiting || cartQty < 1}>
-                    {waiting ? <><span className="ws-spinner" aria-hidden="true" />Please wait…</> : <><Icon name="lock" />Pay {money(price * cartQty, product?.currency)}</>}
-                  </button>
-                  <span className="ws-sr" role="status">{pending === 'checkout' ? 'Placing your order' : ''}</span>
-                </Summary>
+              <nav aria-label="Shop">
+                <h2>Shop</h2>
+                <ul>{DEPARTMENTS.slice(0, 5).map((d) => <li key={d.id}><A to={{ name: 'department', id: d.id }}>{d.name}</A></li>)}</ul>
+              </nav>
+              <nav aria-label="Help">
+                <h2>Help</h2>
+                <ul>
+                  <li><A to={{ name: 'orders' }}>Track an order</A></li>
+                  <li><A to={{ name: 'returns' }}>Returns and refunds</A></li>
+                  <li><A to={{ name: 'addresses' }}>Delivery addresses</A></li>
+                  <li><A to={{ name: 'account' }}>Your account</A></li>
+                </ul>
+              </nav>
+              <div>
+                <h2>Ways to shop</h2>
+                <ul className="ws-footer-ways">
+                  {FULFILMENT.map((f) => <li key={f.id}><Icon name={wayIcon(f.id)} />{f.name}</li>)}
+                </ul>
               </div>
-            </>
-          )}
+            </div>
+            <p className="ws-legal">© 2026 Brightmart. A fictional retailer for practice; no real orders, payments or deliveries.</p>
+          </footer>
 
-          {page === 'confirmation' && order && (
-            <>
-              <Steps current={2} />
-              <div className="ws-done">
-                <span className="ws-done-mark"><Icon name="check" /></span>
-                <div>
-                  {title('Thank you for your order')}
-                  <p className="ws-muted">Order {order.orderId}</p>
-                </div>
-              </div>
-              <section className="ws-card ws-stack">
-                <h3>Order summary</h3>
-                <dl className="ws-facts">
-                  <dt>Order</dt><dd>{order.orderId}</dd>
-                  <dt>Status</dt><dd><Badge tone="ok">{words(order.status)}</Badge></dd>
-                  <dt>Tracking number</dt><dd>{order.trackingId ?? 'Not known yet'}</dd>
-                  <dt>Items</dt><dd>{order.qty} × {order.name}</dd>
-                  {order.unit != null && <><dt>Delivery</dt><dd>No extra charge</dd><dt className="ws-grand">Total (VAT included)</dt><dd className="ws-grand">{money(order.unit * order.qty, order.currency)}</dd></>}
-                </dl>
-                <button type="button" className="ws-btn" onClick={track} disabled={waiting}><Icon name="truck" />Track order</button>
-              </section>
-            </>
-          )}
+          {added && page.name !== 'cart' && page.name !== 'checkout' && <Added sku={added.sku} qty={added.qty} onClose={() => setAdded(null)} />}
+        </div>
+      </ShopContext.Provider>
+    </NavContext.Provider>
+  )
+}
 
-          {page === 'tracking' && order && (
-            <>
-              {title('Track your order')}
-              {pending === 'tracking' && <div className="ws-card"><Skeleton label="Loading your tracking" /></div>}
-              {failed('tracking') && <Failure title="We couldn't get your tracking" status={error.status} onRetry={track} busy={waiting} />}
-              {!locked && tracking && (
-                <section className="ws-card ws-stack">
-                  {tracking.status === 'TRACKING_UNAVAILABLE' && (
-                    <div className="ws-note is-warn"><Icon name="alert" /><span>Live tracking is unavailable at the moment. Your order is placed; please check again later.</span></div>
-                  )}
-                  <dl className="ws-facts">
-                    <dt>Status</dt><dd><Badge tone={tracking.status === 'TRACKING_UNAVAILABLE' ? 'warn' : 'ok'}>{words(tracking.status)}</Badge></dd>
-                    <dt>Expected arrival</dt><dd>{day(tracking.eta)}</dd>
-                    <dt>Tracking number</dt><dd>{tracking.trackingId ?? order.trackingId ?? 'Not known yet'}</dd>
-                    <dt>Order</dt><dd>{tracking.orderId ?? order.orderId}</dd>
-                  </dl>
-                  <Timeline status={tracking.status} />
-                  <button type="button" className="ws-btn ws-btn-quiet" onClick={track} disabled={waiting}>Refresh</button>
-                </section>
-              )}
-            </>
-          )}
-        </main>
-
-        <footer className="ws-footer">
-          <div>
-            <strong>Brightmart</strong>
-            <p>Groceries from your neighbourhood store.</p>
-          </div>
-          <ul>
-            <li><Icon name="truck" />Home delivery</li>
-            <li><Icon name="lock" />Test payments only</li>
-          </ul>
-          <p className="ws-legal">© 2026 Brightmart. A made-up shop for practice.</p>
-        </footer>
-      </div>
+function NotFound({ title, to, label }) {
+  return (
+    <div className="ws-empty is-page">
+      <Icon name="search" />
+      <h1 className="ws-h2" tabIndex={-1}>{title}</h1>
+      <p>The link may be old, or the page has moved.</p>
+      <A to={to} className="ws-btn is-primary">{label}</A>
     </div>
   )
 }

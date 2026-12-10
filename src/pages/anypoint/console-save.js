@@ -100,6 +100,9 @@ export function writeMarks(id, marks) {
   }
 }
 
+// states that came from another tab: they are saved already
+export const fromElsewhere = new WeakSet()
+
 // a save after each click would write a large text many times, so it waits until the clicks pause
 export function useSaved(key, value) {
   const latest = useRef(value)
@@ -108,6 +111,10 @@ export function useSaved(key, value) {
   const written = useRef(value)
   useEffect(() => {
     if (written.current === value) return undefined
+    if (fromElsewhere.has(value)) {
+      written.current = value
+      return undefined
+    }
     const timer = setTimeout(() => {
       written.current = value
       write(key, value)
@@ -117,7 +124,7 @@ export function useSaved(key, value) {
   // leaving or reloading the page does not unmount: take what is still waiting, then write
   useEffect(() => {
     const save = () => {
-      if (written.current === latest.current) return
+      if (written.current === latest.current || fromElsewhere.has(latest.current)) return
       written.current = latest.current
       write(key, latest.current)
     }

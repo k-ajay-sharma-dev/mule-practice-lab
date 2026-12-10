@@ -27,7 +27,8 @@ import { defaultMsgraph } from '../../lab/platform-msgraph.js'
 import { defaultShopify } from '../../lab/platform-shopify.js'
 import { addEnterprise, enterpriseProjects, welcomeMail } from '../../lab/platform-enterprise.js'
 import AnypointConsole from './AnypointConsole.jsx'
-import { isState, read, useSaved } from './console-save.js'
+import { fromElsewhere, isState, read, useSaved, write } from './console-save.js'
+import { stampSchema, upgradeState } from '../../lab/state-upgrade.js'
 
 // parts of the console added later, filled in for older saves
 const LATER = { databases: defaultDatabases, mailServer: defaultMailServer, serviceBus: defaultServiceBus, jms: defaultJms, network: defaultNetwork, salesforce: defaultSalesforce, sap: defaultSap, rtf: defaultRtf, flex: defaultFlex, b2b: defaultB2b, governance: defaultGovernance, access: defaultAccess, observability: defaultObservability, release: defaultRelease, epic: defaultEpic, hl7: defaultHl7, workday: defaultWorkday, servicenow: defaultServicenow, snowflake: defaultSnowflake, aws: defaultAws, msgraph: defaultMsgraph, shopify: defaultShopify }
@@ -44,6 +45,19 @@ const setShared = (fn) => {
   shared = next
   listeners.forEach((l) => l(next))
 }
+// The shop, the phone and the console may be open in different tabs: what one saves, the others take over.
+if (typeof window !== 'undefined')
+  window.addEventListener?.('storage', (e) => {
+    if (e.key !== OPEN_KEY || !shared) return
+    const saved = read(OPEN_KEY)
+    if (!isState(saved)) return
+    fromElsewhere.add(saved)
+    setShared(upgradeState(saved))
+  })
+
+// saves at once, for an action another tab should see straight away
+export const saveConsoleNow = () => shared && write(OPEN_KEY, shared)
+
 export function useOpenConsole() {
   const [state, setState] = useState(() => (shared ??= loadConsole()))
   useEffect(() => {
@@ -54,11 +68,17 @@ export function useOpenConsole() {
   return [state, setShared]
 }
 
+// a fresh console has the shape of today's engine; a saved one gets what newer code needs added once (state-upgrade.js)
+const freshConsole = () => stampSchema(openConsole())
 function loadConsole() {
+  const saved = read(OPEN_KEY)
+  if (!isState(saved)) return freshConsole()
+  return upgradeState(upgradeLegacy(saved))
+}
+
+function upgradeLegacy(saved) {
   {
-    const saved = read(OPEN_KEY)
     // a console saved before the data center or the outside systems existed gets them
-    if (!isState(saved)) return openConsole()
     const withHybrid = saved.hybrid ? saved : { ...saved, hybrid: defaultHybrid() }
     const withSystems = withHybrid.systems ? withHybrid : { ...withHybrid, systems: defaultSystems(withHybrid.clock) }
     // and a console saved before Kafka gets the brightmart-events cluster
@@ -93,7 +113,7 @@ export default function OpenConsole({ route }) {
     <div className="pc-wrap">
       <div className="lab-row-head">
         <p className="muted small lab-grow">A working practice environment with the pages and steps of Anypoint Platform. The order project of Brightmart runs in it with three API layers: open Visualizer to see it. Change anything, break anything, then reset it.</p>
-        <button className="btn btn-sm btn-ghost" onClick={() => setState(openConsole())}>
+        <button className="btn btn-sm btn-ghost" onClick={() => setState(freshConsole())}>
           Reset the console
         </button>
       </div>

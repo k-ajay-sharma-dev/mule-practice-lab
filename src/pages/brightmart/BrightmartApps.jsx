@@ -1,65 +1,86 @@
-// The Brightmart apps tab of the Platform Lab: the web shop and the mobile app a customer uses, and next to them what
-// happens behind them.
-// It works on the same practice environment as the console, so an app stopped there breaks the shop here.
-import { useState } from 'react'
+// The Brightmart apps tab of the Platform Lab: the applications people use (customers, staff, partners), what happens
+// behind them, what happens to an order afterwards, and faults to find and fix.
 import { useSearchParams } from 'react-router-dom'
-import { advance, MINUTE } from '../../lab/platform.js'
-import { SHOP_ENV, shopCall } from '../../lab/brightmart-shop.js'
-import { useOpenConsole, useSaveConsole } from '../anypoint/OpenConsole.jsx'
+import { SHOP_ENV } from '../../lab/brightmart-shop.js'
 import { encodePlace } from '../anypoint/console-route.js'
+import { useShop } from './useShop.js'
 import WebShop from './WebShop.jsx'
 import MobileApp from './MobileApp.jsx'
 import BehindScreen from './BehindScreen.jsx'
+import OrderJourney from './OrderJourney.jsx'
+import BreakIt from './BreakIt.jsx'
+import OrderTracer from './OrderTracer.jsx'
+import Scenarios from './Scenarios.jsx'
+import TrafficControl from './TrafficControl.jsx'
 import './apps.css'
 
-const KEEP = 20 // the actions the trace view remembers
+const SECTIONS = [
+  ['web', 'Web shop'],
+  ['mobile', 'Mobile app'],
+  ['guided', 'Guided scenarios'],
+  ['trace', 'Trace an order'],
+  ['journey', 'After the order'],
+  ['break', 'Support tickets'],
+]
+
+const OPEN = [
+  ['#/signin?next=/ops', 'Operations', 'brightmart-ops'],
+  ['#/partners', 'Partner portal', 'brightmart-partners'],
+  ['#/handheld', 'Handheld', 'brightmart-handheld'],
+  ['#/shop', 'Web shop', 'brightmart-shop'],
+  ['#/phone', 'Mobile app', 'brightmart-phone'],
+]
 
 export default function BrightmartApps() {
-  const [state, setState] = useOpenConsole()
-  const [steps, setSteps] = useState([])
+  const { state, setState, act, orders, stock, steps } = useShop()
   const [params, setParams] = useSearchParams()
-  const [order, setOrder] = useState(null) // the order placed on the web, which the phone tracks too
-  const channel = params.get('apps') === 'mobile' ? 'mobile' : 'web'
-  useSaveConsole(state)
-
-  const act = (op) => {
-    const result = shopCall(state, op)
-    // a minute passes after a call, so the next one has its own time and correlation ID
-    setState(advance(result.state, MINUTE))
-    setSteps((list) => [...list, result.step].slice(-KEEP))
-    if (op.type === 'checkout' && result.ok && result.data) setOrder(result.data)
-    return result
-  }
+  const section = SECTIONS.some(([key]) => key === params.get('apps')) ? params.get('apps') : 'web'
   const go = (place) => {
-    // the shop runs in Sandbox, so the console opens on that environment
+    // the apps run in Sandbox, so the console opens on that environment
     setState((s) => (s.env === SHOP_ENV ? s : { ...s, env: SHOP_ENV }))
     setParams({ sys: 'Anypoint Platform', at: encodePlace(place) })
   }
+  const customer = section === 'web' || section === 'mobile'
 
   return (
     <div className="bm-apps">
       <p className="muted small">
-        Use Brightmart as a customer, on the web and on the phone. Every click is a real call through the APIs of the practice environment. Stop an app in Runtime Manager and try again to see what the customer sees.
+        Use Brightmart as its customers, staff and partners do. What you do reaches the APIs and the systems of the practice environment: look for it in the logs and in each system.
       </p>
-      <div className="bm-switch" role="tablist" aria-label="Brightmart app">
-        {[['web', 'Web shop'], ['mobile', 'Mobile app']].map(([key, label]) => (
-          <button key={key} type="button" role="tab" aria-selected={channel === key} onClick={() => setParams({ apps: key }, { replace: true })}>
-            {label}
-          </button>
-        ))}
+      <div className="bm-head">
+        <div className="bm-switch" role="tablist" aria-label="Brightmart apps">
+          {SECTIONS.map(([key, label]) => (
+            <button key={key} type="button" role="tab" aria-selected={section === key} onClick={() => setParams({ apps: key }, { replace: true })}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {/* every application of Brightmart opens in a tab of its own; staff and partners sign in first */}
+        <nav className="bm-open" aria-label="Open a Brightmart application in a new tab">
+          {OPEN.map(([href, label, target]) => (
+            <a key={href} href={href} target={target} rel="noopener">
+              {label}
+            </a>
+          ))}
+        </nav>
       </div>
-      <div className="bm-split">
-        {/* both stay mounted, so each keeps its page when you switch */}
+      {/* the shop and the phone stay mounted, so each keeps its page when you switch */}
+      <div className="bm-split" hidden={!customer}>
         <div>
-          <div hidden={channel !== 'web'}>
-            <WebShop onAction={act} />
+          <div hidden={section !== 'web'}>
+            <WebShop onAction={act} orders={orders} stock={stock} sor={state.systemsOfRecord} />
           </div>
-          <div hidden={channel !== 'mobile'}>
-            <MobileApp onAction={(op) => act({ ...op, channel: 'mobile' })} order={order} />
+          <div hidden={section !== 'mobile'}>
+            <MobileApp onAction={(op) => act({ ...op, channel: 'mobile' })} orders={orders} stock={stock} sor={state.systemsOfRecord} />
           </div>
         </div>
         <BehindScreen steps={steps} go={go} />
       </div>
+      {section === 'guided' && <TrafficControl lines={5} />}
+      {section === 'guided' && <Scenarios state={state} update={setState} go={go} />}
+      {section === 'trace' && <OrderTracer state={state} update={setState} go={go} />}
+      {section === 'journey' && <OrderJourney state={state} update={setState} go={go} />}
+      {section === 'break' && <BreakIt state={state} update={setState} go={go} />}
     </div>
   )
 }

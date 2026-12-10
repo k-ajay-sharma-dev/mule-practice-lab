@@ -226,9 +226,9 @@ export function runStep(s, env, sc, st, x, trace) {
     const r = callApi(cur, { env, app: st.app, method: st.m, path, body, token: st.token, ...cl })
     cur = r.state
     const res = r.response
-    step.req = { m: st.m, p: path, body: clip(body, 300), as: cl.client ?? (st.as ? st.as : 'no client (an internal smoke call)') }
+    step.req = { m: st.m, p: path, body: clip(body, st.keep ?? 300), as: cl.client ?? (st.as ? st.as : 'no client (an internal smoke call)') }
     step.cid = res.cid
-    step.res = { status: res.status, ms: res.ms, body: clip(res.body, 400), policy: res.policy }
+    step.res = { status: res.status, ms: res.ms, body: clip(res.body, st.keep ?? 400), policy: res.policy }
     const plain = defOf(st.app)
     const root = res.cid && plain ? hopOf(cur, env, st.app, st.m, path.split('?')[0] === path ? path : path, res.cid, {}) : null
     step.root = root ?? { app: st.app, layer: layerOf(st.app), m: st.m, p: path, systems: systemsOfApp(st.app), children: [], skipped: [], lines: logsFor(cur, st.app, env, t0), status: res.status, ms: res.ms }
