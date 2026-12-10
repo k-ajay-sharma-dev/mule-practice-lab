@@ -20,19 +20,24 @@ export function useShop() {
     return () => clearTimeout(timer)
   }, [starting, setState])
 
+  // on the newest state (setState of the shared console runs the updater at once), not the one of the last render, so a
+  // traffic tick or another tab's change in between is kept
   const act = (op) => {
-    const result = shopCall(state, op)
-    // a minute passes after a call, so the next one has its own time and correlation ID
-    const next = advance(result.state, MINUTE)
-    setState({ ...next, shopTrace: [...(next.shopTrace ?? []), result.step].slice(-KEEP) })
+    let result = null
+    setState((s) => {
+      result = shopCall(s, op)
+      // a minute passes after a call, so the next one has its own time and correlation ID
+      const next = advance(result.state, MINUTE)
+      return { ...next, shopTrace: [...(next.shopTrace ?? []), result.step].slice(-KEEP) }
+    })
     saveConsoleNow()
     return result
   }
   // a wrong password in the shop or the phone: the identity provider reports it (Splunk counts it, ServiceNow gets an
   // incident after 5 in 15 minutes); the attempt takes a minute. Returns the state after it, for the lock of the form.
   const failSignIn = (details) => {
-    const next = advance(signInFailed(state, details).state, MINUTE)
-    setState(next)
+    let next = null
+    setState((s) => (next = advance(signInFailed(s, details).state, MINUTE)))
     saveConsoleNow()
     return next
   }

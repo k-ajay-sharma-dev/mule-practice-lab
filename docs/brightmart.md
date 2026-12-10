@@ -1,0 +1,298 @@
+# Brightmart: the retailer simulator
+
+A guide for learners who practise with Brightmart and for contributors who change it.
+
+## What Brightmart is
+
+Brightmart is an invented grocery and household retailer that lives inside the practice environment of the Platform
+Lab. It has a web shop, a phone app, a back office, a partner portal, a warehouse scanner, a store till and a customer
+mailbox, and all of them run on the same simulated estate: the Anypoint console (Runtime Manager, API Manager,
+Visualizer), the API layers, and the systems of record such as SAP, Salesforce, SQL Server, Snowflake and Kafka.
+
+Everything happens in your browser. Nothing reaches a real cloud service, payment provider, carrier or mail server;
+names such as Tidewater Pay or `mara.quinn@mail.example` are made up. The point is to see integration work from both
+sides: act as a customer or a colleague, then find what it did in the logs, queues and systems, and the other way
+round.
+
+## The applications and their addresses
+
+Every application has its own hash route, so it can open in a tab of its own (routes are in `src/App.jsx`).
+
+| Address | Application | Who uses it | Sign-in |
+|---|---|---|---|
+| `#/shop` | Web shop | Customers | Optional customer sign-in |
+| `#/phone` | Mobile app | Customers | The same customer sign-in |
+| `#/signin` | Company sign-in | Staff and partners | Practice users (below) |
+| `#/ops` | Operations (back office) | Staff | Staff roles |
+| `#/partners` | Partner portal | Wholesale buyers, suppliers | Partner roles |
+| `#/handheld` | Warehouse handheld (RF scanner) | Warehouse | Warehouse operator or administrator |
+| `#/pos` | Store till (point of sale) | Store staff | Roles that may open the Store module |
+| `#/mail` | Customer webmail | Customers | None |
+
+**Customer sign-in.** The shop and the phone share one practice customer, Mara Quinn (customer `C-7`,
+`mara.quinn@mail.example`). The password is shown as a hint on the form (`PRACTICE_ACCOUNT` in
+`src/pages/brightmart/customer.js`). The session is kept in `localStorage` under `bm.customer`, so every tab shares it.
+After 5 wrong passwords the form locks for 15 practice minutes; failed sign-ins are counted in Splunk, and ServiceNow
+gets an incident after 5 in 15 minutes.
+
+**Staff sign-in.** One session for all staff apps, kept under `bm.session`. Sign-ins, sign-outs and failures are
+written to the sign-in audit, which the Administration module shows.
+
+**Webmail.** Shows the mailbox of the customer signed in to the shop (Mara Quinn when nobody is) and lets you open any
+other customer's mailbox. Order confirmations, ready-for-pickup notices, refunds and points mails arrive here as the
+mail server sends them.
+
+### The Brightmart apps tab of the Platform Lab
+
+Platform Lab (`#/platform-lab`) has a tab **Brightmart apps** (`src/pages/brightmart/BrightmartApps.jsx`). Its
+sections are chosen with `?apps=<key>`:
+
+| Section | Key | What it is for |
+|---|---|---|
+| Web shop | `web` | The shop, with **Behind the screen** next to it: the API hops of each action |
+| Mobile app | `mobile` | The phone app, with the same panel |
+| How it is wired | `map` | The architecture map with live status |
+| Guided scenarios | `guided` | Step-by-step scenarios, plus the background activity control |
+| Trace an order | `trace` | The order tracer |
+| After the order | `journey` | Move one order through its later stages, one step at a time |
+| Support tickets | `break` | Faults to find and fix |
+
+The header also has links that open each application in a tab of its own.
+
+## Roles and practice users
+
+Every staff and partner account uses the practice password **`brightmart`**. Roles, portals and modules come from
+`ROLES` and `USERS` in `src/pages/enterprise/auth.js`.
+
+| User | Name | Role | Portal | Modules |
+|---|---|---|---|---|
+| `priya.shah` | Priya Shah | Customer service agent | Operations | Home, Cases, Orders, Customers, Payments, Carts |
+| `tomas.reyes` | Tomas Reyes | Warehouse operator | Operations (+ handheld) | Home, Warehouse, Inventory, Shipments |
+| `ana.kowalski` | Ana Kowalski | Merchandiser | Operations | Home, Products, Pricing, Inventory |
+| `ben.osei` | Ben Osei | Finance analyst | Operations | Home, Payments, Supplier invoices, Orders |
+| `jade.murphy` | Jade Murphy | Store associate | Operations (+ till) | Home, Store, Inventory |
+| `lena.dorsey` | Lena Dorsey | Operations administrator | Operations, Partner portal (+ handheld, till) | Every Operations module, plus Monitoring, Integrations, Administration, Wholesale, Supply |
+| `buyer@driftwoodcafes.example` | Sam Carter | Wholesale buyer | Partner portal | Home, Wholesale |
+| `accounts@northwindsupplies.example` | Nadia Brooks | Supplier account manager | Partner portal | Home, Supply |
+
+The handheld accepts `tomas.reyes` and `lena.dorsey`. The till opens for any role that may open the Store module
+(the store associate and the administrator). The app switcher in each portal lists only the apps the session may use.
+
+## How it is connected
+
+### One shared practice state
+
+All Brightmart apps, the Anypoint console and the system screens read and write one practice state, saved in
+`localStorage` under **`pl.lab.anypoint2`** (`src/pages/anypoint/OpenConsole.jsx`). Open the shop in one tab and
+Runtime Manager in another: what one tab saves, the others take over. That is why a change on one side shows on the
+other without any refresh logic of its own.
+
+The Brightmart apps run in the **Sandbox** environment of the console.
+
+### The API layers
+
+The apps call real API applications of the console, deployed in Runtime Manager in three layers:
+
+- **Experience APIs**, one per channel: `web-shop-exp-api`, `mobile-app-exp-api`, `partner-b2b-exp-api`,
+  `store-tablet-exp-api`.
+- **Process APIs** that run the business flows: `orders-prc-api` (checkout and order to delivery),
+  `shipments-prc-api`, `returns-prc-api`, `customers-prc-api`, `catalog-prc-api`, `availability-prc-api`,
+  `purchasing-prc-api`, `store-ops-prc-api`.
+- **System APIs**, one door to each system: `customers-sys-api` (Salesforce), `inventory-sys-api` (SAP S/4HANA),
+  `payments-sys-api` (the payment provider), `orders-sys-api` (order management), `warehouse-sys-api` (WMS),
+  `carriers-sys-api`, `notifications-sys-api` (mail server), `pos-sys-api` (POS database) and others.
+
+Each request gets a correlation ID at the Experience API, and every API passes it on, so one ID finds the call in the
+logs of all three layers. Visualizer in the console draws the same graph.
+
+### The systems of record
+
+Systems with a console screen of their own: SAP S/4HANA (VA03 and friends), Salesforce, SQL Server (`brightmart-sql`),
+Oracle (carrier shipments), Snowflake (`BRIGHTMART_DW`), Kafka, Azure Service Bus, Azure Blob and Key Vault, AWS S3
+and SQS, Dynamics 365, ServiceNow, Splunk, the B2B Partner Manager (EDI), an SFTP server and the mail server.
+
+Systems without a screen of their own live in `src/lab/brightmart-sor.js`: order management, warehouse management,
+product information, the payment provider, carriers, loyalty, prices and promotions, and the commerce carts.
+Operations is their screen. A system can be stopped from the Backends page of the console.
+
+Stock has one figure: what SAP has available. The shop and the phone sell from it, so both channels see the same
+number.
+
+### The event backbone
+
+A business fact (an order placed, a parcel shipped, a price changed, a colleague hired) is published once on the
+Kafka cluster **`brightmart-events`**, keyed by the business id, on one of the domain topics:
+
+`brightmart.orders.v1`, `brightmart.payments.v1`, `brightmart.inventory.v1`, `brightmart.purchasing.v1`,
+`brightmart.catalog.v1`, `brightmart.customers.v1`, `brightmart.hr.v1`, `brightmart.security.v1`.
+
+Each subscribing system has its own consumer group and integration app (for example `reporting-cdc-sink` into SQL
+Server, `snowflake-sink`, `crm-activity-sync`, `sap-postings`, `edi-outbound`, `siem-forwarder`). The store systems
+subscribe through the Azure Service Bus topic `retail-events` in the namespace `brightmart-bus`. The event catalogue,
+the subscribers and the delivery rules are in `src/lab/brightmart-events.js`.
+
+Failures behave as they would in a real estate:
+
+- A **stopped consumer app** takes nothing: the message waits and the lag of its group grows.
+- A consumer that runs while **its system is down** retries every practice minute. After 10 attempts the message goes
+  to the dead-letter topic `<topic>.dlt` (Kafka) or the dead-letter queue (Service Bus), and ServiceNow gets an
+  incident.
+- If the **Kafka cluster is down**, the event stays in the outbox of the source app until it is back.
+
+### Live trace
+
+Every Brightmart app has a live trace drawer on its right edge. **Ctrl+.** (Cmd+. on a Mac) opens and closes it. It
+lists each business action, newest first, with the API hops it made, every system it reached (done, waiting or
+failed) and a link to the exact place in the console or in Operations. On a phone-sized screen it is a bottom sheet.
+
+### Cause and effect, both ways
+
+| You do this | You see this |
+|---|---|
+| Stop `inventory-sys-api` in Runtime Manager (Sandbox) | Product pages and checkout fail with service unavailable (503) in the shop and the phone |
+| Place an order in the shop | Log lines with its correlation ID in Runtime Manager, a record on `brightmart.orders.v1`, an SAP sales order, a Salesforce activity, rows in SQL Server and Snowflake, a confirmation in `#/mail` |
+| Put an order on hold in Operations | The customer's tracking shows it stuck; `order.held` goes out on Kafka |
+| Change a price or promotion in Operations | The shop shows the new price; a price file reaches the tills over SFTP |
+| Stop a consumer app | Its consumer group lag grows in Kafka; the reports fall behind |
+| Stop the mail server | No customer mail leaves; notifications retry and dead-letter |
+| Ring up a sale at the till | A row in the POS database, a goods issue in SAP, loyalty points, an event on Kafka |
+
+### Walk-through: one order through the systems
+
+This follows the guided scenario "Follow one order end to end".
+
+1. **Checkout.** Mara Quinn pays for a home delivery order in `#/shop`. The shop calls `web-shop-exp-api`
+   `POST /checkout`, which gives the request a correlation ID and hands it to `orders-prc-api`.
+2. **Process layer.** `orders-prc-api` calls the System APIs in turn: `customers-sys-api` reads the customer from
+   Salesforce, `payments-sys-api` authorises the card at the payment provider, `inventory-sys-api` creates an SAP
+   sales order that reserves the stock, `orders-sys-api` writes the order to order management, and
+   `notifications-sys-api` sends the confirmation mail from `no-reply@brightmart.example`. The order number looks like
+   `O-3001`.
+3. **Event.** `orders-prc-api` publishes `order.placed` on `brightmart.orders.v1`, keyed by the order number, with
+   the correlation ID in the `x-correlation-id` header. Salesforce, the reporting database, Snowflake and the event
+   archive each take a copy through their own consumer group; the store systems hear it on Service Bus.
+4. **Find it.** Operations > Orders shows the SAP sales order number; SAP VA03 shows the order. The same correlation
+   ID is in the logs of `web-shop-exp-api`, `orders-prc-api` and `inventory-sys-api`.
+5. **Warehouse.** `tomas.reyes` waves, releases, picks, packs and ships the order in Operations > Warehouse or on the
+   handheld, through `warehouse-sys-api`. Shipping posts the goods issue in SAP. `order.shipped` sends an EDI 856 ship
+   notice to the carrier, writes the parcel to Oracle, and `payment.captured` takes the money.
+6. **Delivery.** `lena.dorsey` scans the parcel Out for delivery and Delivered in Operations > Shipments.
+   `order.delivered` adds a Salesforce task, stores the proof of delivery in S3 with an SQS message, and adds rows to
+   the reporting copies.
+7. **Reporting.** `SELECT COUNT(*) FROM dbo.order_events WHERE order_id = '<order>'` on `brightmart-sql` gives one row
+   per business event of the order. Snowflake holds the same rows in `BRIGHTMART_DW.EVENTS.FACT_ORDER_EVENTS`.
+
+The **Trace an order** section shows all of this for any order number on one page.
+
+## How to practise
+
+**Guided scenarios** (Brightmart apps > Guided scenarios; `src/lab/brightmart-scenarios.js`). Each scenario is a list
+of steps you do in the real apps. Every step is checked against the shared state (an order status, an SAP sales order,
+a Kafka record, a SQL row, a log line), and some ask you to type what you found. Progress is kept in the practice
+state, so every tab sees it. Scenarios:
+
+- Follow one order end to end (start here)
+- Customer service: "Where is my order?"
+- Payment declined at checkout, and fixed
+- Click and collect, with a substitution
+- Wave, pick, pack and ship on the handheld
+- Supplier delivery: from purchase order to the shelf of the shop
+- A price change and a promotion reach the shop
+- A stopped consumer: the queue backs up
+- A Kafka consumer group falls behind
+
+**Support tickets** (Brightmart apps > Support tickets; `src/lab/brightmart-break.js`). Each ticket puts a real fault
+into Sandbox and arrives as an incident: number, priority, reporter, the report in their words and an SLA timer. You
+reproduce the symptom, find the cause in the trace, the logs and the system screens, and fix it where you would in real
+work. **Check my fix** makes the same calls the apps make. Hints come one at a time; you can reveal the answer or
+withdraw the ticket. Faults range from a stopped System API or a rotated payment provider key to a poison record
+stopping the Snowflake sink, a till stuck offline and a mail server that is down.
+
+**Background activity** (the control at the top of Guided scenarios; `src/pages/brightmart/TrafficControl.jsx`,
+engine `src/lab/brightmart-traffic.js`). Other customers shop, the warehouse works through orders, carriers scan
+parcels, suppliers deliver and the back office reorders. Paces: Off (the default), Quiet (about 2 orders an hour),
+Normal (about 6) and Busy (about 15). One real second is five practice seconds. A stopped app makes this traffic fail
+in the logs as real traffic would. The learner's own orders (customer `C-7`) are never touched. Leave it Off when you
+want a quiet estate: it grows the saved state.
+
+**The architecture map** (How it is wired). Channels, the three API layers, the topics, the Service Bus and the
+systems of record, each box with its live status (ok, warn, bad, off), lag and dead letters. Pick an event type to
+highlight its path.
+
+**The order tracer** (Trace an order). For an order number (`O-...`, or a wholesale `WO-...`), every system it
+reached, every subscriber of its events, a timeline and the log lines, with links into the console.
+
+**After the order.** Moves one order through its later stages one step at a time.
+
+**Monitoring and cases.** In Operations, **Monitoring** (administrator) shows the Sandbox APIs against their SLO,
+alerts, Kafka lag, dead letters and open ServiceNow incidents; fixes happen where its links open. **Cases** is the
+service console: SLA milestones, replies sent through the practice mail server, escalation to ServiceNow, refunds.
+
+**Resetting.** Platform Lab > Platform and systems > Anypoint Platform has **Reset the console**, which replaces the
+shared state with a fresh one: orders, faults, logs and scenario progress go. The sign-in sessions (`bm.session`,
+`bm.customer`) are kept in their own keys. A single scenario can be reset from its own **Reset** button.
+
+## For contributors
+
+### Where the engine lives
+
+The engine is plain JavaScript in `src/lab/`, pure functions of the shape `(state, ...) -> { state, ok, ... }`, so
+it runs in Node for the checks.
+
+| File | What it does |
+|---|---|
+| `platform-shop.js` | Articles, departments, fulfilment options, promotions, trade prices; what the APIs answer for the shop |
+| `brightmart-shop.js` | Shop and phone actions as real Experience API calls (`shopCall`), customer sign-in failures |
+| `brightmart-events.js` | Event catalogue, topics, subscribers, delivery, retries, dead letters, retention |
+| `brightmart-sor.js` | Systems of record without a screen of their own (OMS, WMS, PIM, PSP, carriers, loyalty, pricing, carts) |
+| `brightmart-after.js` | The stages of an order after payment |
+| `brightmart-control.js` | Inventory, shipments, replenishment and integration health for the staff screens |
+| `brightmart-inbound.js` | Supplier confirmation, shipping notice, goods receipt, three-way invoice match |
+| `brightmart-ops.js` | Back-office, store and partner operations |
+| `brightmart-pos.js` | The store till, offline queue, X and Z reports |
+| `brightmart-cases.js` | Customer service cases and SLA milestones |
+| `brightmart-scenarios.js` | Guided scenarios and their checks |
+| `brightmart-break.js` | Support tickets: inject, check, restore |
+| `brightmart-traffic.js` | Background activity |
+
+The screens are in `src/pages/brightmart/` (shop, phone, Platform Lab sections, live trace, architecture and tracer
+read models), `src/pages/enterprise/` (sign-in, portals, modules), `src/pages/handheld/`, `src/pages/pos/` and
+`src/pages/mail/`.
+
+### Modules and roles
+
+- `src/pages/enterprise/modules.js` is the registry of the Operations and Partner portal modules. Each module is one
+  file under `src/pages/enterprise/modules/` with a default export that receives
+  `{ state, update, act, user, portal, navigate, href, path, query, openPlatform }`. To add one, add a line to `LIST`
+  with its group and portals.
+- `src/pages/enterprise/auth.js` decides access. A module opens only for roles whose `modules` list names it; the
+  registry derives `roles` from `ROLES`, so nothing else needs changing. Add practice users to `USERS`.
+
+### State upgrades
+
+Learners keep their practice state in the browser, so code must cope with saves made by older code.
+`src/lab/state-upgrade.js` compares a loaded save with a fresh console and **adds** what is missing; it never changes
+a value that is there, and never adds back data (records, messages, logs, orders). If new code needs a save brought
+up again, raise `SCHEMA` there. Read new fields defensively: the scenario checks, for example, say they cannot see a
+step yet rather than throw.
+
+### Checks to run
+
+The checks are Node scripts in `scripts/`. The Brightmart regression suite drives the shop, warehouse, payment
+provider, bus, till and sign-in from a fresh console and checks what every system says afterwards:
+
+```sh
+npm run check-brightmart
+```
+
+Also useful when changing Brightmart or the systems it touches:
+
+```sh
+npm run check-landscape          # business events reach the right systems; stopped apps fail the expected hops
+node scripts/check-platform.js   # the Anypoint console and its guided labs
+node scripts/check-console-pages.js  # every console screen renders every lab's state
+npm run lint
+npm run build
+```
+
+Each `scripts/check-*.js` exits non-zero on failure.

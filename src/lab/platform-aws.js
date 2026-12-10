@@ -38,6 +38,7 @@
 //                    message `seconds` later when ok. A message that is visible again before its delete is received again.
 // A success is { ok: true, status, ms, ... }. A failure is { ok: false, status, code, error, type, text, ms }: code is the
 // AWS error code, type the Mule error type (lab-made names: <SERVICE>:FORBIDDEN, :NOT_FOUND, :CONNECTIVITY and so on).
+import { deepClone } from './clone.js'
 
 export const ACCOUNT = '210987654321'
 export const REGION = 'us-east-2'
@@ -964,7 +965,7 @@ export function awsTick(s) {
 // The console acts as brightmart-admin with AdministratorAccess. Lab-made: console actions skip the policy checks.
 
 const edit = (state, fn) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   s.aws = fillAws(s.aws)
   s.seen ??= {}
   const result = fn(s, s.aws, s.clock ?? 0)

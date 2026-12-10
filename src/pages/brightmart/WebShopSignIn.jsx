@@ -1,7 +1,7 @@
 // The sign-in page of the web shop (/shop/signin?next=...), with "Remember me" and a forgotten-password form.
 // auth: { state, fail } from the shop's state hook; onSignedIn runs after a good sign-in and goes back to `next`.
 // reason: why the page asked to sign in ('account' when an account page sent the customer here).
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { emailOk, LOCK_AFTER, LOCK_MINUTES, PRACTICE_ACCOUNT, RESET_NOTE, useSignInForm } from './customer.js'
 import { A, Icon } from './shop-parts.jsx'
 
@@ -12,6 +12,13 @@ export function SignIn({ auth, onSignedIn, reason, checkout = false }) {
   const [resetEmail, setResetEmail] = useState('')
   const [resetTried, setResetTried] = useState(false)
   const bad = (key) => form.tried && form.problems[key]
+  // a new step (forgot, sent, back to sign in) replaces the form: the focus goes to its heading instead of the page
+  const shown = useRef(mode)
+  useEffect(() => {
+    if (shown.current === mode) return
+    shown.current = mode
+    document.getElementById('ws-auth-h')?.focus()
+  }, [mode])
 
   if (mode === 'forgot' || mode === 'sent')
     return (

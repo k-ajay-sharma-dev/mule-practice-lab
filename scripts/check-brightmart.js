@@ -1,0 +1,529 @@
+// Brightmart regression suite: the business rules of the retailer that broke once and must stay fixed. Every section
+// starts from a fresh practice console, drives the shop, the warehouse, the payment provider, the bus, the till and the
+// sign-in the way the screens do, and checks what every system says afterwards. Runs every section even when one
+// fails, lists each failed assertion, and exits 1 if there was any.
+import assert from 'node:assert/strict'
+import { openConsole } from '../src/lab/platform-project.js'
+import { advance, MINUTE, setBackend } from '../src/lab/platform.js'
+import { shopCall, stockOf, PRODUCTS, CUSTOMER, signInFailed } from '../src/lab/brightmart-shop.js'
+import * as sor from '../src/lab/brightmart-sor.js'
+import * as after from '../src/lab/brightmart-after.js'
+import * as ctl from '../src/lab/brightmart-control.js'
+import * as ev from '../src/lab/brightmart-events.js'
+import * as ops from '../src/lab/brightmart-ops.js'
+import * as sc from '../src/lab/brightmart-scenarios.js'
+import * as tr from '../src/lab/brightmart-traffic.js'
+import * as POS from '../src/lab/brightmart-pos.js'
+import * as DB from '../src/lab/platform-db.js'
+import * as customer from '../src/pages/brightmart/customer.js'
+
+const started = performance.now()
+const failures = []
+let passed = 0
+let section = ''
+// check(cond, message): a failed check is listed, the section goes on
+const check = (cond, message) => {
+  if (cond) passed += 1
+  else failures.push(`[${section}] ${message}`)
+  return Boolean(cond)
+}
+// run one section: an exception fails the section, not the suite
+const part = (name, fn) => {
+  section = name
+  const t0 = performance.now()
+  try {
+    fn()
+  } catch (e) {
+    failures.push(`[${name}] threw: ${e?.stack?.split('\n').slice(0, 3).join(' | ') ?? e}`)
+  }
+  if (process.env.BM_TIMES) console.log(`${((performance.now() - t0) / 1000).toFixed(1)} s  ${name}`)
+}
+
+const near = (a, b) => Math.abs(Number(a) - Number(b)) < 0.005
+const money = (n) => Number(n ?? 0).toFixed(2)
+
+// a driver over one state: shop calls advance the clock a minute, like the screens
+function driver() {
+  const d = { s: openConsole() }
+  d.call = (op) => {
+    const r = shopCall(d.s, op)
+    d.s = advance(r.state, MINUTE)
+    return r
+  }
+  d.step = (r, label) => {
+    assert.ok(r?.ok, `${label} failed: ${r?.message ?? r?.summary ?? JSON.stringify(r).slice(0, 200)}`)
+    d.s = r.state
+  }
+  d.order = (items, extra = {}) => {
+    const r = d.call({ type: 'checkout', items, ...extra })
+    assert.ok(r.ok && r.data?.orderId, `checkout of ${JSON.stringify(items)} answered ${r.status} ${JSON.stringify(r.data)}`)
+    return r.data.orderId
+  }
+  d.pay = (id) => sor.payments(d.s).find((p) => p.orderId === id)
+  d.capture = (id) => {
+    const p = d.pay(id)
+    d.step(sor.capture(d.s, p.paymentId, p.authorised), `capture ${id}`)
+  }
+  d.toPicking = (id) => {
+    d.step(sor.createWave(d.s, [id]), `wave ${id}`)
+    d.step(sor.releaseWave(d.s, sor.wmsWaves(d.s)[0].id), `release wave of ${id}`)
+  }
+  d.ship = (id) => {
+    d.toPicking(id)
+    d.step(sor.confirmPick(d.s, id), `pick ${id}`)
+    d.step(sor.packOrder(d.s, id, 1, 2), `pack ${id}`)
+    d.step(sor.shipOrder(d.s, id), `ship ${id}`)
+  }
+  d.deliver = (id) => {
+    d.ship(id)
+    d.step(sor.scanParcel(d.s, id, 'delivered', 'Mara'), `delivery scan ${id}`)
+  }
+  d.sales = (id) => d.s.sap.orders[d.s.shop.sales[id]]
+  d.u = (sku) => d.s.sap.materials[sku]?.unrestricted
+  d.order0 = (id) => d.s.shop.orders.find((o) => o.orderId === id)
+  d.refundDocs = (refundIds) => (d.s.sap.docs ?? []).filter((x) => /Refund/.test(x.text ?? '') && refundIds.some((r) => (x.text ?? '').includes(r)))
+  return d
+}
+
+// the refund of one order is the same amount in the PSP, on the bus and in SAP FI, and never more than was captured
+function sameRefundEverywhere(d, id, label) {
+  const p = d.pay(id)
+  check(p, `${label}: ${id} has a payment`)
+  if (!p) return
+  check(p.refunded <= p.captured + 0.005, `${label}: ${id} refunded ${money(p.refunded)} but only ${money(p.captured)} was captured`)
+  // before the capture a short pick lowers what is due (a row without afterCapture): no money moves, nothing to compare
+  const real = p.captured > 0 ? p.refunds : []
+  const sumPsp = p.refunds.reduce((n, r) => n + r.amount, 0)
+  if (p.captured > 0) check(near(sumPsp, p.refunded), `${label}: ${id} PSP refund rows sum to ${money(sumPsp)}, refunded says ${money(p.refunded)}`)
+  for (const r of real) {
+    const evs = ev.eventsFor(d.s, { orderId: id, type: 'payment.refunded' }).filter((e) => e.payload.refundId === r.id)
+    check(evs.length === 1, `${label}: refund ${r.id} of ${id} has ${evs.length} payment.refunded events, expected 1`)
+    if (evs[0]) check(near(evs[0].payload.amount, r.amount), `${label}: refund ${r.id} event says ${money(evs[0].payload.amount)}, PSP says ${money(r.amount)}`)
+    const docs = d.refundDocs([r.id])
+    check(docs.length === 1, `${label}: refund ${r.id} has ${docs.length} SAP FI documents, expected 1`)
+    if (docs[0]) check(near(docs[0].amount, r.amount), `${label}: refund ${r.id} SAP FI says ${money(docs[0].amount)}, PSP says ${money(r.amount)}`)
+  }
+}
+const allRefundIds = (s) => sor.payments(s).flatMap((p) => p.refunds.map((r) => r.id))
+const uniqueIds = (s, label) => {
+  const ids = allRefundIds(s)
+  const dup = ids.filter((x, i) => ids.indexOf(x) !== i)
+  check(dup.length === 0, `${label}: refund ids used twice: ${[...new Set(dup)].join(', ')}`)
+}
+
+// inventory figures: Operations inventory = SAP unrestricted = WMS rows, reserved = allocated, available = what the shop sells
+function sameStock(d, label) {
+  const inv = ctl.inventory(d.s)
+  const rows = sor.stockRows(d.s)
+  const bad = []
+  for (const p of PRODUCTS) {
+    const m = d.s.sap?.materials?.[p.sku]
+    if (!m) continue
+    const i = inv.find((x) => x.sku === p.sku)
+    const w = rows.find((x) => x.sku === p.sku)
+    if (!i || !w) {
+      bad.push(`${p.sku} missing in ${!i ? 'inventory' : 'WMS rows'}`)
+      continue
+    }
+    if (!(i.onHand === m.unrestricted && w.onHand === m.unrestricted && i.reserved === w.allocated && i.available === stockOf(d.s, p.sku) && i.available >= 0))
+      bad.push(`${p.sku} inventory ${i.onHand}/${i.reserved}/${i.available}, SAP unrestricted ${m.unrestricted}, WMS ${w.onHand}/${w.allocated}, shop ${stockOf(d.s, p.sku)}`)
+  }
+  check(bad.length === 0, `stock figures differ after ${label}: ${bad.join('; ')}`)
+}
+
+// ---------- 1. refunds: capped, one amount everywhere, unique ids ----------
+part('refund after goodwill', () => {
+  const d = driver()
+  const id = d.order([{ sku: 'H-603', qty: 2 }])
+  d.deliver(id)
+  const p = d.pay(id)
+  d.step(sor.refund(d.s, p.paymentId, 5, 'Goodwill'), 'goodwill refund')
+  const r = d.call({ type: 'return', orderId: id })
+  check(r.ok, `return of ${id} answered ${r.status}`)
+  const left = p.captured - 5
+  check(near(r.data?.refunded, left), `return API refunded ${money(r.data?.refunded)}, expected captured minus goodwill ${money(left)}`)
+  const ev1 = ev.eventsFor(d.s, { orderId: id, type: 'payment.refunded' }).find((e) => e.payload.refundId === r.data?.refundId)
+  check(ev1 && near(ev1.payload.amount, r.data?.refunded), `payment.refunded of the return says ${money(ev1?.payload.amount)}, API says ${money(r.data?.refunded)}`)
+  const after2 = d.pay(id)
+  check(near(after2.refunded, after2.captured), `PSP refunded ${money(after2.refunded)} of ${money(after2.captured)} captured`)
+  sameRefundEverywhere(d, id, 'goodwill + return')
+  uniqueIds(d.s, 'goodwill + return')
+})
+
+part('refund above what is left is refused', () => {
+  const d = driver()
+  const id = d.order([{ sku: 'H-603', qty: 1 }])
+  d.deliver(id)
+  const p = d.pay(id)
+  const over = sor.refund(d.s, p.paymentId, p.captured + 1, 'Goodwill')
+  check(!over.ok, `a refund of ${money(p.captured + 1)} on ${money(p.captured)} captured was accepted`)
+})
+
+part('cancel after capture and goodwill', () => {
+  const d = driver()
+  d.call({ type: 'product', sku: 'H-100' })
+  d.s.shop.seq = 399 // a busy shop: the refund counter must not depend on the order counter
+  const a = d.order([{ sku: 'H-102', qty: 1 }])
+  const b = d.order([{ sku: 'H-102', qty: 2 }])
+  d.capture(a)
+  d.capture(b)
+  const pb = d.pay(b)
+  d.step(sor.refund(d.s, pb.paymentId, 0.5, 'Goodwill'), 'goodwill on b')
+  const ra = d.call({ type: 'cancel', orderId: a })
+  check(ra.ok && ra.data?.refundId, `cancel of captured ${a} gives a refund id (got ${JSON.stringify(ra.data)})`)
+  const rb = d.call({ type: 'cancel', orderId: b })
+  check(rb.ok && near(rb.data?.refunded, pb.captured - 0.5), `cancel of ${b} refunded ${money(rb.data?.refunded)}, expected ${money(pb.captured - 0.5)}`)
+  for (const id of [a, b]) sameRefundEverywhere(d, id, 'cancel after capture')
+  uniqueIds(d.s, 'cancel after capture')
+})
+
+part('partial store returns (Operations)', () => {
+  const d = driver()
+  const id = d.order([{ sku: 'H-200', qty: 1 }])
+  d.deliver(id)
+  const cap = d.pay(id).captured
+  const ret = (amount) => {
+    const out = ops.operationOf('store-return').run(d.s, { orderId: id, customerId: 'C-7', amount, reason: 'damaged' })
+    d.s = out.state
+    return out
+  }
+  let out = ret(2)
+  check(out.ok, `partial store return of 2.00 failed: ${out.summary}`)
+  check(near(d.pay(id).refunded, 2), `partial store refund is the entered 2.00 (PSP refunded ${money(d.pay(id).refunded)})`)
+  check(d.order0(id).status !== 'RETURNED', `a partial return leaves ${id} open (status ${d.order0(id).status})`)
+  out = ret(cap) // more than what is left
+  check(!out.ok, `store return of ${money(cap)} after 2.00 refunded was accepted (only ${money(cap - 2)} left)`)
+  check(near(d.pay(id).refunded, 2), `the refused return refunded nothing (PSP refunded ${money(d.pay(id).refunded)})`)
+  out = ret(Math.round((cap - 2) * 100) / 100)
+  check(out.ok, `store return of the rest ${money(cap - 2)} failed: ${out.summary}`)
+  check(near(d.pay(id).refunded, cap), `after the rest PSP refunded ${money(d.pay(id).refunded)} of ${money(cap)}`)
+  check(d.order0(id).status === 'RETURNED', `fully refunded ${id} is RETURNED (status ${d.order0(id).status})`)
+  out = ret(0.01)
+  check(!out.ok, 'a store return on a fully refunded order was accepted')
+  sameRefundEverywhere(d, id, 'store returns')
+  uniqueIds(d.s, 'store returns')
+  const big = driver()
+  const id2 = big.order([{ sku: 'H-200', qty: 1 }])
+  const o2 = ops.operationOf('store-return').run(big.s, { orderId: id2, customerId: 'C-7', amount: 500, reason: 'damaged' })
+  const p2 = sor.payments(o2.state).find((p) => p.orderId === id2)
+  check(p2.refunded <= p2.captured + 0.005, `store return of 500 refunded ${money(p2.refunded)} with ${money(p2.captured)} captured`)
+})
+
+// ---------- 2. cancel before capture: voided ----------
+part('cancel before capture', () => {
+  const d = driver()
+  const id = d.order([{ sku: 'H-102', qty: 1 }])
+  const r = d.call({ type: 'cancel', orderId: id })
+  check(r.ok, `cancel answered ${r.status}`)
+  check(r.data?.refundId == null, `cancel before capture has no refund id (got ${r.data?.refundId})`)
+  check(Number(r.data?.refunded ?? 0) === 0, `cancel before capture refunded ${r.data?.refunded}`)
+  const p = d.pay(id)
+  check(p.status === 'VOIDED' && p.captured === 0 && p.refunded === 0 && p.refunds.length === 0, `payment is VOIDED with nothing captured or refunded (got ${JSON.stringify({ status: p.status, captured: p.captured, refunded: p.refunded, refunds: p.refunds.length })})`)
+  const evs = ev.eventsFor(d.s, { orderId: id })
+  check(evs.filter((e) => e.type === 'payment.voided').length === 1, 'one payment.voided event')
+  check(!evs.some((e) => e.type === 'payment.refunded'), 'no payment.refunded event')
+  check(!d.order0(id).refundId, `the shop order has no refund id (${d.order0(id).refundId})`)
+  check(d.refundDocs(['RF-']).length === 0, 'no SAP refund document')
+})
+
+// ---------- 3. declined order ----------
+part('declined order number', () => {
+  const d = driver()
+  const first = d.order([{ sku: 'H-200', qty: 1 }])
+  const stock = stockOf(d.s, 'H-200')
+  d.s = sor.setDeclineMode(d.s, 'insufficient_funds').state
+  const r = d.call({ type: 'checkout', items: [{ sku: 'H-200', qty: 2 }] })
+  check(r.status === 402 && r.data?.status === 'DECLINED', `declined checkout answers 402 DECLINED (got ${r.status})`)
+  const declined = r.data?.orderId
+  check(!d.s.shop.orders.some((o) => o.orderId === declined), `declined ${declined} is not in the shop orders`)
+  check(!d.s.shop.sales?.[declined], `declined ${declined} has no SAP sales order`)
+  check(stockOf(d.s, 'H-200') === stock, `declined order reserved nothing (H-200 ${stock} -> ${stockOf(d.s, 'H-200')})`)
+  d.s = sor.setDeclineMode(d.s, 'none').state
+  const next = d.order([{ sku: 'H-200', qty: 1 }])
+  check(next !== declined && next !== first, `the next order ${next} does not reuse ${declined}`)
+  const pays = sor.payments(d.s).map((p) => p.orderId)
+  check(new Set(pays).size === pays.length, `one payment per order number (${pays.join(', ')})`)
+  check(ev.eventsFor(d.s, { orderId: declined }).every((e) => e.type === 'payment.declined'), `the bus has only payment.declined for ${declined}`)
+})
+
+// ---------- 4. open orders stay in the list ----------
+part('open orders kept', () => {
+  const d = driver()
+  const first = d.order([{ sku: 'H-203', qty: 2 }])
+  const before = stockOf(d.s, 'H-203')
+  for (let i = 0; i < 55; i++) d.order([{ sku: 'H-102', qty: 1 }]) // the shop keeps 50
+  check(d.s.shop.orders.some((o) => o.orderId === first), `open order ${first} dropped after 55 more orders`)
+  const r = d.call({ type: 'cancel', orderId: first })
+  check(r.ok, `cancel of ${first} after 55 more orders answered ${r.status} ${r.data?.message ?? ''}`)
+  check(stockOf(d.s, 'H-203') === before + 2, `cancel gave H-203 back (${before} -> ${stockOf(d.s, 'H-203')})`)
+})
+
+// ---------- 5. short picks and substitution ----------
+part('short pick of the only line', () => {
+  const d = driver()
+  const start = stockOf(d.s, 'H-200')
+  const a = d.order([{ sku: 'H-200', qty: 2 }], { substitutions: false })
+  d.toPicking(a)
+  d.s = after.outOfStock(d.s, a, 'H-200').state
+  check(after.orderOf(d.s, a).status === 'CANCELLED', `order ${a} is CANCELLED (got ${after.orderOf(d.s, a).status})`)
+  check(d.sales(a).items.every((i) => i.rejected), 'the SAP line is rejected, the reservation released')
+  check(stockOf(d.s, 'H-200') === start, `H-200 available is back to ${start} (got ${stockOf(d.s, 'H-200')})`)
+  const p = d.pay(a)
+  check(p.status === 'VOIDED' && p.captured === 0 && p.refunded === 0, `uncaptured payment voided, nothing refunded (${JSON.stringify({ status: p.status, captured: p.captured, refunded: p.refunded })})`)
+  sameStock(d, 'short pick, uncaptured')
+  // captured first: refunded in full, once
+  const b = d.order([{ sku: 'H-200', qty: 1 }])
+  d.toPicking(b)
+  d.capture(b)
+  d.s = after.outOfStock(d.s, b, 'H-200').state
+  const pb = d.pay(b)
+  check(after.orderOf(d.s, b).status === 'CANCELLED', `captured ${b} is CANCELLED`)
+  check(pb.status === 'REFUNDED' && near(pb.refunded, pb.captured) && pb.refunds.length === 1, `captured short pick refunded once in full (${JSON.stringify({ status: pb.status, captured: pb.captured, refunded: pb.refunded, refunds: pb.refunds.length })})`)
+  check(d.sales(b).items.every((i) => i.rejected), 'the SAP line of the captured order is rejected')
+  sameRefundEverywhere(d, b, 'captured short pick')
+  sameStock(d, 'short pick, captured')
+  // a partial short pick, then the customer cancels: every SAP line rejected, the payment voided
+  const c = d.order([{ sku: 'H-401', qty: 1 }, { sku: 'H-402', qty: 1 }, { sku: 'H-600', qty: 1 }], { substitutions: false })
+  d.toPicking(c)
+  d.s = after.outOfStock(d.s, c, 'H-401').state
+  d.s = after.outOfStock(d.s, c, 'H-402').state
+  const rc = d.call({ type: 'cancel', orderId: c })
+  check(rc.ok, `cancel of ${c} after two short picks answered ${rc.status}`)
+  check(d.sales(c).items.every((i) => i.rejected), 'every SAP line of the cancelled order is rejected')
+  const pc = d.pay(c)
+  check(pc.status === 'VOIDED' && pc.captured === 0 && pc.refunded === 0, `cancel after short picks voids (${JSON.stringify({ status: pc.status, captured: pc.captured, refunded: pc.refunded })})`)
+  uniqueIds(d.s, 'short picks')
+  sameStock(d, 'short picks then cancel')
+})
+
+part('substitution reaches SAP and the goods issue', () => {
+  const d = driver()
+  const b = d.order([{ sku: 'H-201', qty: 1 }, { sku: 'H-600', qty: 1 }], { substitutions: true })
+  d.toPicking(b)
+  d.s = after.outOfStock(d.s, b, 'H-201').state
+  const sub = after.orderOf(d.s, b).items[0].sku
+  check(sub !== 'H-201', `H-201 was substituted (first line is ${sub})`)
+  const sapSkus = d.sales(b).items.filter((i) => !i.rejected).map((i) => i.matnr)
+  check(sapSkus.includes(sub) && !sapSkus.includes('H-201'), `SAP open lines are ${sapSkus.join(', ')}, expected the substitute ${sub}`)
+  check(d.s.shop.stock[sub] === stockOf(d.s, sub), `the shop mirror of ${sub} equals SAP available`)
+  sameStock(d, 'substitution')
+  const before = { sub: d.u(sub), orig: d.u('H-201') }
+  d.step(sor.confirmPick(d.s, b), 'pick')
+  d.step(sor.packOrder(d.s, b, 1, 2), 'pack')
+  d.step(sor.shipOrder(d.s, b), 'ship')
+  check(d.u(sub) === before.sub - 1, `goods issue took 1 ${sub} (${before.sub} -> ${d.u(sub)})`)
+  check(d.u('H-201') === before.orig, `goods issue left H-201 alone (${before.orig} -> ${d.u('H-201')})`)
+  check(d.sales(b).items.filter((i) => !i.rejected).every((i) => i.delivered > 0 && !i.qty), `every open SAP line is delivered (${JSON.stringify(d.sales(b).items)})`)
+  sameStock(d, 'substitution shipped')
+})
+
+// ---------- 6. stock figures through a full order life ----------
+part('stock consistency through every step', () => {
+  const d = driver()
+  d.call({ type: 'product', sku: 'H-100' })
+  sameStock(d, 'start')
+  const u0 = { a: d.u('H-100'), b: d.u('H-200') }
+  const o1 = d.order([{ sku: 'H-100', qty: 2 }, { sku: 'H-200', qty: 1 }])
+  sameStock(d, 'order placed')
+  d.toPicking(o1)
+  sameStock(d, 'wave released')
+  d.step(sor.confirmPick(d.s, o1), 'pick')
+  sameStock(d, 'picked')
+  d.step(sor.packOrder(d.s, o1, 1, 2), 'pack')
+  sameStock(d, 'packed')
+  d.step(sor.shipOrder(d.s, o1), 'ship')
+  sameStock(d, 'warehouse ship')
+  check(d.u('H-100') === u0.a - 2 && d.u('H-200') === u0.b - 1, `ship issued the goods (H-100 ${u0.a} -> ${d.u('H-100')}, H-200 ${u0.b} -> ${d.u('H-200')})`)
+  // delivery through "After the order"
+  const u2 = d.u('H-300')
+  const o2 = d.order([{ sku: 'H-300', qty: 3 }])
+  for (let i = 0; i < 8; i++) {
+    const r = ctl.advanceShipment(d.s, o2)
+    if (!r.ok) break
+    d.s = r.state
+    sameStock(d, `delivery stage ${after.orderOf(d.s, o2).status}`)
+  }
+  check(after.orderOf(d.s, o2).status === 'DELIVERED' && d.u('H-300') === u2 - 3 && d.sales(o2)?.goodsIssued, `delivery: ${o2} DELIVERED, goods issued (H-300 ${u2} -> ${d.u('H-300')})`)
+  // pickup
+  const u3 = d.u('H-400')
+  const o3 = d.order([{ sku: 'H-400', qty: 1 }], { fulfilment: 'pickup' })
+  for (let i = 0; i < 8; i++) {
+    const r = ctl.advanceShipment(d.s, o3)
+    if (!r.ok) break
+    d.s = r.state
+    sameStock(d, `pickup stage ${after.orderOf(d.s, o3).status}`)
+  }
+  check(after.orderOf(d.s, o3).status === 'DELIVERED' && d.u('H-400') === u3 - 1, `pickup: ${o3} collected, H-400 ${u3} -> ${d.u('H-400')}`)
+  // carrier collection scan straight from the yard
+  const u4 = d.u('H-500')
+  const o4 = d.order([{ sku: 'H-500', qty: 1 }])
+  d.step(sor.scanParcel(d.s, o4, 'collected'), 'collected scan')
+  sameStock(d, 'carrier collection scan')
+  check(d.u('H-500') === u4 - 1, `collection scan issued the goods (H-500 ${u4} -> ${d.u('H-500')})`)
+  // return of the first order
+  for (let i = 0; i < 8; i++) {
+    const r = ctl.advanceShipment(d.s, o1)
+    if (!r.ok) break
+    d.s = r.state
+  }
+  const ur = d.u('H-100')
+  const ret = d.call({ type: 'return', orderId: o1 })
+  check(ret.ok, `return of ${o1} answered ${ret.status}`)
+  sameStock(d, 'return')
+  check(d.u('H-100') === ur + 2, `return put H-100 back (${ur} -> ${d.u('H-100')})`)
+  sameRefundEverywhere(d, o1, 'return')
+  // two open orders, one shipped
+  const a = d.order([{ sku: 'H-200', qty: 2 }])
+  d.order([{ sku: 'H-200', qty: 3 }])
+  sameStock(d, 'two open orders')
+  d.ship(a)
+  sameStock(d, 'one of two shipped')
+})
+
+// ---------- 7. dead letters ----------
+part('dead letters kept until replayed', () => {
+  let s = openConsole()
+  const placed = (id, cust) => ({ type: 'order.placed', payload: { orderId: id, customerId: cust, channel: 'web', fulfilment: 'delivery', items: [{ sku: 'H-100', qty: 1, price: 1.99 }], total: 1.99 } })
+  s = structuredClone(s)
+  s.databases.servers['brightmart-sql'].up = false
+  s = ev.publish(s, placed('O-9001', 'C-8')).state
+  for (let i = 0; i < 12; i++) s = advance(s, MINUTE)
+  check(ev.backlog(s).reporting?.dead === 1, `O-9001 dead-lettered at the reporting consumer (backlog ${JSON.stringify(ev.backlog(s).reporting)})`)
+  const incOpen = (st) => (st.servicenow?.tables?.incident ?? []).filter((x) => /dead-lettered/.test(x.short_description ?? '') && /O-9001/.test(x.short_description ?? ''))
+  check(incOpen(s).length === 1, `one incident for the dead letter (got ${incOpen(s).length})`)
+  s = structuredClone(s)
+  s.databases.servers['brightmart-sql'].up = true
+  for (let i = 0; i < 40; i++) s = ev.publish(s, placed(`O-${9100 + i}`, i % 2 ? 'C-9' : 'C-12')).state
+  for (let i = 0; i < 3; i++) s = advance(s, MINUTE)
+  check(ev.eventsFor(s, { orderId: 'O-9100' }).length === 0, 'the bus trimmed the oldest finished events (else this check proves nothing)')
+  check(ev.eventsFor(s, { orderId: 'O-9001' }).length === 1, 'the dead-lettered event is still on the bus after 40 newer events (25 finished ones per topic are kept)')
+  check(ev.backlog(s).reporting?.dead === 1, `still one dead letter waiting (backlog ${JSON.stringify(ev.backlog(s).reporting)})`)
+  const r = ev.replayDeadLetters(s, 'reporting')
+  check(r.replayed === 1, `replay took 1 dead letter (took ${r.replayed})`)
+  s = r.state
+  const copy = ev.eventsFor(s, { orderId: 'O-9001' })[0]?.copies.find((c) => c.sub === 'reporting')
+  check(copy?.status === 'delivered', `after the replay the reporting copy is delivered (${copy?.status})`)
+  check(!ev.backlog(s).reporting?.dead, 'no dead letter left')
+  const inc = incOpen(s)
+  check(inc.length === 1 && inc.every((x) => x.state === '6'), `the dead-letter incident is resolved after the replay (${inc.map((x) => `${x.number} state ${x.state}`).join(', ')})`)
+})
+
+// ---------- 8. scenarios ignore background customers ----------
+part('scenarios ignore background orders', () => {
+  let s = openConsole()
+  s = sc.startScenario(s, 'one-order')
+  s = tr.setPace(s, 'busy')
+  for (let i = 0; i < 6 && (s.shop?.orders ?? []).filter((o) => o.customerId !== CUSTOMER.id).length < 3; i++) s = tr.tick(s, 60)
+  const bg = (s.shop?.orders ?? []).filter((o) => o.customerId && o.customerId !== CUSTOMER.id)
+  check(bg.length > 0, 'the background traffic placed orders')
+  check(sc.progressOf(s, 'one-order').steps[0].status !== 'done', `step "place" is not done by background orders of ${[...new Set(bg.map((o) => o.customerId))].join(', ')}`)
+  const r = shopCall(s, { type: 'checkout', items: [{ sku: 'H-100', qty: 1 }], fulfilment: 'delivery' })
+  check(r.ok, `learner checkout answered ${r.status}`)
+  s = advance(r.state, MINUTE)
+  const p = sc.progressOf(s, 'one-order')
+  check(p.steps[0].status === 'done', `the learner's own order completes step "place" (${p.steps[0].status}: ${p.steps[0].detail})`)
+})
+
+// ---------- 9. customer mail ----------
+part('mail: own customer, one confirmation', () => {
+  let s = tr.setPace(openConsole(), 'busy')
+  for (let i = 0; i < 2; i++) s = tr.tick(s, 30)
+  const boxes = s.mailServer?.accounts ?? {}
+  const emailOf = Object.fromEntries([...tr.POOL, CUSTOMER].map((c) => [c.id, c.email]))
+  const orders = s.shop?.orders ?? []
+  check(orders.length > 0, 'the traffic placed orders')
+  const confirmations = {}
+  for (const [addr, acc] of Object.entries(boxes))
+    for (const m of acc.folders?.INBOX ?? []) {
+      const x = /order (O-\d+) is confirmed/.exec(m.subject ?? '')
+      if (x) (confirmations[x[1]] ??= []).push(addr)
+    }
+  for (const o of orders) {
+    const got = confirmations[o.orderId] ?? []
+    check(got.length === 1, `${o.orderId} has ${got.length} confirmation mails, expected 1`)
+    if (got.length) check(got[0] === emailOf[o.customerId], `confirmation of ${o.orderId} (${o.customerId}) went to ${got[0]}, expected ${emailOf[o.customerId]}`)
+  }
+  // a background customer returns a delivered order: the mail goes to them, not to the learner
+  const o = orders.find((x) => x.customerId !== CUSTOMER.id)
+  for (let i = 0; i < 8 && s.shop.orders.find((x) => x.orderId === o.orderId).status !== 'DELIVERED'; i++) s = after.nextStage(s, o.orderId)?.state ?? s
+  check(s.shop.orders.find((x) => x.orderId === o.orderId).status === 'DELIVERED', `${o.orderId} was delivered`)
+  const count = (st) => Object.fromEntries(Object.entries(st.mailServer?.accounts ?? {}).map(([a, acc]) => [a, (acc.folders?.INBOX ?? []).filter((m) => /return/i.test(m.subject ?? '') && (m.subject ?? '').includes(o.orderId)).length]))
+  const before = count(s)
+  const ret = shopCall(s, { type: 'return', orderId: o.orderId })
+  check(ret.ok, `return of ${o.orderId} answered ${ret.status}`)
+  const afterCount = count(ret.state)
+  const got = Object.keys(afterCount).filter((a) => afterCount[a] > (before[a] ?? 0))
+  check(got.length === 1 && got[0] === emailOf[o.customerId], `return mail of ${o.orderId} went to ${got.join(', ') || 'nobody'}, expected ${emailOf[o.customerId]}`)
+  const again = shopCall(ret.state, { type: 'return', orderId: o.orderId })
+  check(!again.ok, `a second return of ${o.orderId} is refused (answered ${again.status})`)
+  const twice = count(again.state)
+  check(Object.keys(twice).every((a) => twice[a] === afterCount[a]), 'the refused second return sends no mail')
+})
+
+// ---------- 10. the store till ----------
+part('till sale, offline queue', () => {
+  let s = openConsole()
+  const rows = (st, key) => DB.tablesOf(DB.serverOf(DB.upgradeDatabases(structuredClone(st)), 'brightmart-sql'))?.[key]?.rows ?? []
+const stockAt = (st, store, sku) => Number(rows(st, 'dbo.pos_store_stock').find((x) => x.store_id === store && x.sku === sku)?.on_hand)
+  // a first sale puts the article of the store in dbo.pos_store_stock
+  let r = POS.sale(s, { store: 'S-14', cashier: 'jade.murphy', lines: [{ sku: 'H-100', qty: 1 }], payment: { method: 'cash', tendered: 5 } })
+  check(r.ok, `first till sale booked (${r.summary})`)
+  s = r.state
+  const h100 = stockAt(s, 'S-14', 'H-100')
+  check(Number.isFinite(h100), 'the store stock of H-100 is in dbo.pos_store_stock after a sale')
+  r = POS.sale(s, { store: 'S-14', cashier: 'jade.murphy', lines: [{ sku: 'H-100', qty: 2 }], payment: { method: 'cash', tendered: 10 } })
+  check(r.ok && r.offline === false, `till sale booked online (${r.summary})`)
+  s = r.state
+  check(stockAt(s, 'S-14', 'H-100') === h100 - 2, `store stock of H-100 went ${h100} -> ${stockAt(s, 'S-14', 'H-100')}, expected ${h100 - 2}`)
+  const docs = s.sap.docs.filter((x) => x.matnr === r.receipt.id)
+  check(docs.some((x) => (x.mvt ?? x.kind) === '251') && docs.some((x) => (x.mvt ?? x.kind) === 'fi'), `the sale posted a 251 goods issue and an FI document to SAP (${docs.map((x) => x.mvt ?? x.kind).join(', ')})`)
+  check(rows(s, 'dbo.pos_sales').filter((x) => x.receipt_id === r.receipt.id).length === 1, 'one dbo.pos_sales row for the receipt')
+  // POS database down: the sale queues, nothing booked, then the queue syncs once
+  s = setBackend(s, 'posdb', { up: false })
+  r = POS.sale(s, { store: 'S-14', cashier: 'jade.murphy', lines: [{ sku: 'H-100', qty: 1 }], payment: { method: 'cash', tendered: 2 } })
+  check(r.ok && r.offline === true, 'with posdb down the sale is taken offline')
+  const queued = r.receipt.id
+  s = r.state
+  check(POS.queueOf(s, 'S-14').length === 1, 'one sale queued')
+  check(stockAt(s, 'S-14', 'H-100') === h100 - 2, 'no booking while posdb is down')
+  s = setBackend(s, 'posdb', { up: true })
+  r = POS.syncQueue(s, { store: 'S-14' })
+  check(r.synced?.length === 1, `the queue synced 1 sale (${r.summary})`)
+  s = r.state
+  check(POS.queueOf(s, 'S-14').length === 0, 'the queue is empty after the sync')
+  const again = POS.syncQueue(s, {})
+  check(again.synced.length === 0, 'a second sync books nothing')
+  s = again.state ?? s
+  check(stockAt(s, 'S-14', 'H-100') === h100 - 3, `after the sync store stock is ${h100 - 3} (got ${stockAt(s, 'S-14', 'H-100')})`)
+  check(rows(s, 'dbo.pos_sales').filter((x) => x.receipt_id === queued).length === 1, `queued receipt ${queued} booked once`)
+  check(s.sap.docs.filter((x) => x.matnr === queued && (x.mvt ?? x.kind) === '251').length === 1, `queued receipt ${queued} posted one goods issue to SAP`)
+})
+
+// ---------- 11. customer sign-in lockout ----------
+part('sign-in lockout', () => {
+  const memory = new Map()
+  globalThis.window ??= { localStorage: { getItem: (k) => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, String(v)), removeItem: (k) => memory.delete(k) }, addEventListener() {}, removeEventListener() {}, dispatchEvent() {} }
+  globalThis.Event ??= class { constructor(type) { this.type = type } }
+  let state = openConsole()
+  const fail = (details) => (state = advance(signInFailed(state, details).state, MINUTE))
+  const results = []
+  for (let i = 1; i <= 7; i++) results.push(customer.signIn({ email: CUSTOMER.email, password: `wrong-${i}`, channel: i % 2 ? 'web' : 'mobile' }, { state, fail }))
+  check(results.slice(0, 4).every((r) => !r.ok && !r.locked), 'the first 4 wrong passwords do not lock')
+  check(results[4].locked, 'the 5th wrong password locks the account')
+  check(results.slice(5).every((r) => r.locked), 'later attempts are refused by the lock')
+  const incidents = (state.servicenow?.tables?.incident ?? []).filter((r) => /password guessing/i.test(r.short_description ?? ''))
+  check(incidents.length === 1, `one ServiceNow incident for the lockout (got ${incidents.length})`)
+  const good = customer.signIn({ email: CUSTOMER.email, password: customer.PRACTICE_ACCOUNT.password }, { state, fail })
+  check(!good.ok && good.locked, 'the right password is refused while locked')
+  state = advance(state, customer.LOCK_MINUTES * MINUTE)
+  const later = customer.signIn({ email: CUSTOMER.email, password: customer.PRACTICE_ACCOUNT.password }, { state, fail })
+  check(later.ok, 'after the lock time the right password signs in')
+})
+
+const seconds = ((performance.now() - started) / 1000).toFixed(1)
+if (failures.length) {
+  console.error(`Brightmart: ${failures.length} failed, ${passed} passed (${seconds} s)`)
+  for (const f of failures) console.error('  FAIL ' + f)
+  process.exit(1)
+}
+console.log(`Brightmart: all ${passed} checks passed in ${seconds} s.`)

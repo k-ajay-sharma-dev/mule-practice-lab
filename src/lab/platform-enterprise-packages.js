@@ -2,9 +2,9 @@
 // three API-led layers. This file holds the definitions of the APIs and the Mule packages made from them. It imports only
 // platform-log.js and platform-led.js, so platform-packages.js can load it without an import cycle.
 // platform-enterprise.js turns the same definitions into Exchange assets, API instances and applications.
-import { muleError, needs } from './platform-log.js'
+import { line, muleError, needs } from './platform-log.js'
 import { BACKENDS } from './platform-led.js'
-import { SHOP_ROUTES, shopAnswer, shopDone, shopPath, shopPrepare, shopRefusal, tradeAccountOf } from './platform-shop.js'
+import { pspFailedCheckout, SHOP_ROUTES, SHOP_UNDO, shopAnswer, shopDone, shopPath, shopPrepare, shopRefusal, tradeAccountOf } from './platform-shop.js'
 
 // The systems of record behind the System APIs. They join the backends of the lab, so the Backends page can stop one
 // and Visualizer names them. Seven of them are systems of the Platform and systems tab: a call of the API client
@@ -106,6 +106,7 @@ export const ESTATE = [
   sys('edi-sys-api', 'EDI System API', 'Purchasing', 'Procurement team', 'System layer over Anypoint Partner Manager. Sends X12 850 purchase orders to Northwind Supplies over AS2 and reads their 855 acknowledgments and 856 ship notices. Called by purchasing-prc-api.', be('edi', 'edi.host', 'edi-test.brightmart.lab', 'edi.brightmart.lab', 'edi.as2.password'), [
     r('POST', '/documents/850', { poId: 'PO-7781', document: '850', status: 'SENT' }),
     r('GET', '/documents/855/{poId}', { poId: '{poId}', document: '855', status: 'ACCEPTED' }),
+    r('POST', '/documents/855', { poId: 'PO-7781', document: '855', status: 'RECEIVED' }),
     r('POST', '/documents/856', { poId: 'PO-7781', document: '856', status: 'RECEIVED' }),
   ], { type: 'EdiDocument', build: '1.0.9' }),
   sys('planning-sys-api', 'Planning System API', 'Planning', 'Planning team', 'Planned for phase 3. System layer over the demand forecasts in Snowflake. Will give forecasts and replenishment proposals to replenishment-prc-api.', be('planning', 'planning.url', 'https://planning-test.brightmart.lab', 'https://planning.brightmart.lab', 'planning.token'), [
@@ -151,16 +152,17 @@ export const ESTATE = [
   ], { type: 'Availability', build: '1.3.0', prd: [2, 0.2] }),
   prc('shipments-prc-api', 'Shipments Process API', 'Transport', 'Transport team', 'Process layer. Tracks shipments and tells the customer. When the carrier does not answer it answers with the order status only. Called by web-shop-exp-api and mobile-app-exp-api, and later by carrier-exp-api.', [
     r('GET', '/shipments/{orderId}', { orderId: '{orderId}', trackingId: 'BL-55102', status: 'IN_TRANSIT', eta: '2026-11-05' }, [['orders-sys-api', 'GET', '/orders/{orderId}'], ['carriers-sys-api', 'GET', '/tracking/BL-55102', 'fallback']]),
-    r('POST', '/shipment-events', { received: true }, [['orders-sys-api', 'GET', '/orders/O-2001'], ['notifications-sys-api', 'POST', '/sms']], 202),
+    r('POST', '/shipment-events', { received: true }, [['orders-sys-api', 'GET', '/orders/{orderId}'], ['notifications-sys-api', 'POST', '/sms']], 202),
   ], { type: 'Tracking', build: '1.5.2', fallback: { status: 'TRACKING_UNAVAILABLE', eta: null } }),
   prc('returns-prc-api', 'Returns Process API', 'Returns', 'Returns team', 'Process layer for reverse logistics: the return, the receipt in the warehouse and the refund. Called by store-tablet-exp-api. It still calls customers-sys-api v1.', [
-    r('POST', '/returns', { returnId: 'R-310', status: 'REFUND_PENDING' }, [['orders-sys-api', 'GET', '/orders/O-2001'], ['customers-sys-api-v1', 'GET', '/customers/C-7'], ['warehouse-sys-api', 'POST', '/receipts'], ['payments-sys-api', 'POST', '/refunds'], ['notifications-sys-api', 'POST', '/emails']]),
-    r('GET', '/returns/{returnId}', { returnId: '{returnId}', orderId: 'O-2001', status: 'REFUNDED' }, [['orders-sys-api', 'GET', '/orders/O-2001'], ['customers-sys-api-v1', 'GET', '/customers/C-7']]),
+    r('POST', '/returns', { returnId: 'R-310', status: 'REFUND_PENDING' }, [['orders-sys-api', 'GET', '/orders/{orderId}'], ['customers-sys-api-v1', 'GET', '/customers/{customerId}'], ['warehouse-sys-api', 'POST', '/receipts'], ['payments-sys-api', 'POST', '/refunds'], ['notifications-sys-api', 'POST', '/emails']]),
+    r('GET', '/returns/{returnId}', { returnId: '{returnId}', orderId: 'O-2001', status: 'REFUNDED' }, [['orders-sys-api', 'GET', '/orders/{orderId}'], ['customers-sys-api-v1', 'GET', '/customers/{customerId}']]),
   ], { type: 'Return', build: '1.3.0' }),
   prc('purchasing-prc-api', 'Purchasing Process API', 'Purchasing', 'Procurement team', 'Process layer. Purchase orders to suppliers with EDI 850, 855 and 856. Called by supplier-exp-api and replenishment-prc-api.', [
     r('GET', '/purchase-orders/{poId}', { poId: '{poId}', status: 'CONFIRMED', acknowledged: true }, [['purchase-orders-sys-api', 'GET', '/purchase-orders/{poId}'], ['edi-sys-api', 'GET', '/documents/855/{poId}']]),
     r('POST', '/purchase-orders', { poId: '{poId}', status: 'SENT' }, [['purchase-orders-sys-api', 'POST', '/purchase-orders'], ['edi-sys-api', 'POST', '/documents/850']]),
     r('POST', '/asn', { poId: 'PO-7781', asn: 'RECEIVED' }, [['edi-sys-api', 'POST', '/documents/856'], ['warehouse-sys-api', 'POST', '/receipts']]),
+    r('POST', '/purchase-orders/{poId}/acknowledgement', { poId: '{poId}', status: 'CONFIRMED' }, [['purchase-orders-sys-api', 'GET', '/purchase-orders/{poId}'], ['edi-sys-api', 'POST', '/documents/855']]),
   ], { type: 'PurchaseOrderStatus', build: '1.2.4' }),
   prc('replenishment-prc-api', 'Replenishment Process API', 'Planning', 'Planning team', 'Planned for phase 3. Process layer. Will turn the proposals of the planning platform into purchase orders. Until then replenishment-nightly-job loads them every night.', [
     r('POST', '/replenishment-runs', { runId: 'RUN-88', purchaseOrders: 1 }, [['planning-sys-api', 'GET', '/replenishment-proposals'], ['inventory-sys-api', 'GET', '/stock/H-100'], ['purchasing-prc-api', 'POST', '/purchase-orders']]),
@@ -170,7 +172,7 @@ export const ESTATE = [
   ], { type: 'StoreDashboard', build: '1.1.0' }),
   prc('finance-prc-api', 'Finance Process API', 'Finance', 'Finance Systems team', 'Planned for phase 3. Process layer for invoices and ERP postings. partner-b2b-exp-api will read B2B invoices through it.', [
     r('GET', '/invoices/{invoiceId}', { invoiceId: '{invoiceId}', total: 2490, status: 'OPEN' }, [['invoices-sys-api', 'GET', '/invoices/{invoiceId}']]),
-    r('POST', '/invoices', { invoiceId: 'INV-6601', status: 'POSTED' }, [['orders-sys-api', 'GET', '/orders/O-2001'], ['invoices-sys-api', 'POST', '/invoices'], ['invoices-sys-api', 'POST', '/postings']]),
+    r('POST', '/invoices', { invoiceId: 'INV-6601', status: 'POSTED' }, [['orders-sys-api', 'GET', '/orders/{orderId}'], ['invoices-sys-api', 'POST', '/invoices'], ['invoices-sys-api', 'POST', '/postings']]),
   ], { type: 'InvoiceView', build: '0.9.0', planned: true }),
 
   // ---------- Experience layer ----------
@@ -198,6 +200,7 @@ export const ESTATE = [
   exp('supplier-exp-api', 'Supplier Experience API', 'Purchasing', 'Procurement team', 'Experience layer for suppliers without EDI. They read purchase orders and send ship notices. JWT and SLA tiers. Called by Northwind Supplies and Marlow Paper Goods.', [
     r('GET', '/purchase-orders/{poId}', { poId: '{poId}', status: 'CONFIRMED' }, [['purchasing-prc-api', 'GET', '/purchase-orders/{poId}']]),
     r('POST', '/asn', { poId: 'PO-7781', asn: 'RECEIVED' }, [['purchasing-prc-api', 'POST', '/asn']]),
+    r('POST', '/purchase-orders/{poId}/acknowledgement', { poId: '{poId}', status: 'CONFIRMED' }, [['purchasing-prc-api', 'POST', '/purchase-orders/{poId}/acknowledgement']]),
   ], { type: 'SupplierOrder', build: '1.2.0' }),
   exp('carrier-exp-api', 'Carrier Experience API', 'Transport', 'Transport team', 'Planned for phase 3. Experience layer where the carriers will post shipment events. Bayline Logistics and Kestrel Parcel will call it.', [
     r('POST', '/shipment-events', { received: true }, [['shipments-prc-api', 'POST', '/shipment-events']], 202),
@@ -287,6 +290,7 @@ const SUPPLIER = { partner: 'northwind', vendor: '300100', name: 'Northwind Supp
 // the message flows edi-sys-api needs in Partner Manager
 const EDI_FLOWS = [
   { id: 'brightmart-850-out', name: 'Purchase order 850 to Northwind', partner: 'northwind', dir: 'outbound', type: '850', send: 'AS2', source: { kind: 'API', name: 'EDI System API', app: 'edi-sys-api' }, alerts: { rejected997: false, negativeMdn: false, to: '' }, ackWindowMin: null },
+  { id: 'nw-856-in', name: 'Northwind 856 to EDI System API', partner: 'northwind', dir: 'inbound', type: '856', receive: 'AS2', validate: true, ack997: true, target: { kind: 'API', name: 'EDI System API', app: 'edi-sys-api', url: 'https://edi-sys-api.internal.brightmart.example/api/documents/856' }, alerts: { rejected997: false, negativeMdn: false, to: '' }, ackWindowMin: null },
   { id: 'nw-855-in', name: 'Northwind 855 to EDI System API', partner: 'northwind', dir: 'inbound', type: '855', receive: 'AS2', validate: true, ack997: true, target: { kind: 'API', name: 'EDI System API', app: 'edi-sys-api', url: 'https://edi-sys-api.internal.brightmart.example/api/documents/855' }, alerts: { rejected997: false, negativeMdn: false, to: '' }, ackWindowMin: null },
 ]
 // the POS tables of the stores, made by pos-sys-api on its first call
@@ -389,12 +393,17 @@ const REAL = {
       return { ms: r.ms + 60, out: { reservationId: `RS-${Number(vbeln)}`, salesOrder: vbeln, orderId: ref || null, lines } }
     },
     // a cancelled order of the shop: SAP rejects the items of its sales order
-    'DELETE /reservations/{orderId}': ({ ctx, params }) => {
-      const order = ctx.shop?.orders.find((o) => o.orderId === params.orderId)
+    // A checkout that failed after the reservation has no order: orders-prc-api sends the items it reserved, and the
+    // sales order is the one SAP made for that order number (shop.sales)
+    'DELETE /reservations/{orderId}': ({ ctx, params, body }) => {
+      const sales = ctx.shop?.sales?.[params.orderId]
+      const order = ctx.shop?.orders.find((o) => o.orderId === params.orderId) ?? (sales && Array.isArray(body.items) ? { orderId: params.orderId, salesOrder: sales, items: body.items } : null)
       if (!order?.salesOrder) return null
       const t = ctx.sap.begin(sapOf(ctx))
       if (!t.ok) return failed(t, SAP_OP)
-      const items = order.items.map((_, i) => ({ ITM_NUMBER: String((i + 1) * 10).padStart(6, '0'), REASON_REJ: '10' }))
+      // every item the sales order was made with: a line refunded on a short pick is no longer in order.items
+      const lines = order.items.length + (order.substitutionLog ?? []).filter((x) => !x.substitute).length
+      const items = Array.from({ length: lines }, (_, i) => ({ ITM_NUMBER: String((i + 1) * 10).padStart(6, '0'), REASON_REJ: '10' }))
       const r = ctx.sap.executeBapi(sapOf(ctx), 'BAPI_SALESORDER_CHANGE', { SALESDOCUMENT: order.salesOrder, ORDER_HEADER_INX: { UPDATEFLAG: 'U' }, ORDER_ITEM_IN: items, ORDER_ITEM_INX: items.map((x) => ({ ITM_NUMBER: x.ITM_NUMBER, UPDATEFLAG: 'U', REASON_REJ: 'X' })) }, { transaction: t.transaction })
       const bad = r.ok ? sapError(r) : null
       if (!r.ok || bad) {
@@ -442,6 +451,37 @@ const REAL = {
       if (sent) return { ms: 30, out: { poId: params.poId, document: '855', status: 'PENDING', sent850: sent.status } }
       return params.poId === SAMPLE.poId ? null : notFound(`No 850 or 855 for ${params.poId} in Partner Manager`)
     },
+    // The order confirmation a supplier gave in the supplier portal (brightmart-inbound.js). Northwind's EDI answers every
+    // 850 with an 855 AC by itself: a confirmation as ordered is that 855; a changed or rejected one comes as a new 855.
+    // Lab made: Partner Manager receives it as if Northwind's system had sent it over AS2.
+    'POST /documents/855': ({ ctx, body }) => {
+      const po = String(body.poId ?? '')
+      const given = Array.isArray(body.lines) ? body.lines : []
+      if (!/^45\d{8}$/.test(po) || !given.length) return null
+      ctx.b2b.addFlows(EDI_FLOWS)
+      const status = ['AC', 'AE', 'RJ'].includes(body.status) ? body.status : 'AC'
+      ctx.b2b.receive('nw-855-in')
+      const auto = ctx.b2b.track(po).find((t) => t.dir === 'in' && t.type === '855' && t.ref === po && t.status !== 'Failed')
+      if (auto && status === 'AC') return { ms: 30, out: { poId: po, document: '855', status, transmission: auto.id, linked: true } }
+      const lines = given.map((l) => ({ qty: Number(l.ordered ?? l.qty), ackQty: Number(l.qty), uom: 'EA', price: l.price ?? '', part: `NW-${l.sku}`, item: l.sku }))
+      const r = ctx.b2b.partnerSends(SUPPLIER.partner, '855', { po, status, lines })
+      if (!r.ok) return { fail: { type: r.type ?? 'X12:VALIDATION', message: r.error ?? (r.errors ?? []).join('; '), name: 'Read 855', dsl: '<x12:read doc:name="Read 855" config-ref="X12_Config">' } }
+      ctx.b2b.receive('nw-855-in')
+      return { ms: 160, out: { poId: po, document: '855', status, interchange: r.isa, transmission: r.id } }
+    },
+    // The shipping notice of the supplier portal as the 856 of Northwind (lab made, like the 855 above)
+    'POST /documents/856': ({ ctx, body }) => {
+      const po = String(body.poId ?? '')
+      const given = Array.isArray(body.lines) ? body.lines : []
+      if (!/^45\d{8}$/.test(po) || !given.length) return null
+      ctx.b2b.addFlows(EDI_FLOWS)
+      const n = ctx.b2b.track(po).filter((t) => t.dir === 'in' && t.type === '856').length + 1
+      const shipment = `NW${po.slice(-6)}-${n}`
+      const r = ctx.b2b.partnerSends(SUPPLIER.partner, '856', { shipment, po, bol: `BOL-${po.slice(-6)}${n}`, carrier: 'NWFR', carrierName: 'Northwind Freight', shipTo: 'Brightmart DC East', shipToCode: 'DC01', lines: given.map((l) => ({ part: `NW-${l.sku}`, item: l.sku, qty: Number(l.qty), uom: 'EA' })) })
+      if (!r.ok) return { fail: { type: r.type ?? 'X12:VALIDATION', message: r.error ?? (r.errors ?? []).join('; '), name: 'Read 856', dsl: '<x12:read doc:name="Read 856" config-ref="X12_Config">' } }
+      ctx.b2b.receive('nw-856-in')
+      return { ms: 160, out: { poId: po, document: '856', status: 'RECEIVED', shipment, interchange: r.isa, transmission: r.id } }
+    },
   },
   'notifications-sys-api': {
     'POST /emails': ({ ctx, body }) => {
@@ -453,12 +493,19 @@ const REAL = {
       // an order of the web shop lists what was bought
       const bought = ctx.shop && Array.isArray(body.items) ? `\n\n${body.items.map((i) => `${i.qty} x ${i.name}, EUR ${(i.price * i.qty).toFixed(2)}`).join('\n')}\nTotal EUR ${Number(body.total).toFixed(2)}` : ''
       const [subject, text] = body.cancelled
-        ? [`Your Brightmart order ${order} is cancelled`, `Hello ${name},\n\nyour order ${order} is cancelled. The refund ${body.refundId ?? ''} goes back to your card.\n\nBrightmart`]
+        ? [`Your Brightmart order ${order} is cancelled`, `Hello ${name},\n\nyour order ${order} is cancelled. ${body.refundId ? `The refund ${body.refundId} goes back to your card.` : 'No money was taken from your card: the payment is released.'}\n\nBrightmart`]
         : back
         ? [`Your return for order ${order} is registered`, `Hello ${name},\n\nwe have registered your return for order ${order}. The refund ${body.refundId ?? ''} follows when the parcel reaches our warehouse.\n\nBrightmart`]
         : [`Your Brightmart order ${order} is confirmed`, `Hello ${name},\n\nthank you for your order ${order}. We are packing it now${body.trackingId ? ` and send it with tracking number ${body.trackingId}` : ''}.\n\nBrightmart`]
+      // One mail per order, mail type and address: a retry or a second run of the same order sends nothing new. The keys
+      // of what was sent are kept in the Object Store of the app (app.store), like an idempotent consumer. A request
+      // without an order number is the example order O-2001: its cart tells one checkout from another.
+      const sent = ((ctx.app.store ??= {}).mailed ??= {})
+      const key = `${to.toLowerCase()} ${body.subject ?? subject}${body.orderId ? '' : ` ${body.cartId ?? ''}`}`
+      if (sent[key]) return { ms: 12, out: { messageId: sent[key], status: 'ALREADY_SENT', to } }
       const r = ctx.mailbox.send(SMTP, { from: 'Brightmart <no-reply@brightmart.example>', to: [to], subject: body.subject ?? subject, text: bought ? text.replace('\n\nBrightmart', () => `${bought}\n\nBrightmart`) : text })
       if (!r.ok) return failed(r, CONNECTOR.email.op)
+      sent[key] = r.messageId
       return { ms: 90, out: { messageId: r.messageId, status: 'SENT', to } }
     },
   },
@@ -511,6 +558,46 @@ const objectOf = (text) => {
   } catch {
     return null
   }
+}
+
+// The compensation of a saga (SHOP_UNDO of platform-shop.js): a call failed, so the calls that went through are undone,
+// the last one first, each a call of its own with the correlation ID of the request. A call that cannot be undone is
+// logged with what it left behind, and one incident in ServiceNow tells the operations team what to clean up.
+function compensate(ctx, req, { did, base, carry, timeout, failed, failedAt }) {
+  const lines = []
+  const left = []
+  let voidLeft = null
+  let ms = 0
+  for (const { step, got } of [...did].reverse()) {
+    const values = { ...base, ...got }
+    const text = (t) => t.replace(/\{(\w+)\}/g, (all, k) => values[k] ?? all)
+    const [to, m, p] = step.call
+    const res = ctx.call(urlKey(to), { method: m, path: text(p), body: json({ ...base, ...carry, ...step.body, failedAt, ...(req.cid && { correlationId: req.cid }) }), clientId: ctx.props['client.id'], clientSecret: ctx.props['client.secret'] }, timeout)
+    ms += res.ms
+    if (!res.error) {
+      ctx.say(`Compensation: ${text(step.done)}`)
+      continue
+    }
+    left.push(text(step.left))
+    if (to === 'payments-sys-api') voidLeft = values.paymentId
+    lines.push(line('ERROR', `Compensation failed: ${m} ${res.url}${res.path} answered ${res.error} (${res.text}). Left dangling: ${text(step.left)}`))
+  }
+  if (!left.length) return { ms, lines }
+  const orderId = base.orderId ?? 'the order'
+  const r = ctx.servicenow?.incident?.({
+    short_description: `Checkout ${orderId} failed and could not be undone: ${left.length === 1 ? 'one record' : `${left.length} records`} to clean up`.slice(0, 160),
+    description: `orders-prc-api could not finish checkout ${orderId}: ${failed}. Its compensation failed, so these are left for an order that does not exist: ${left.join('; ')}. Release or void them by hand.`,
+    category: 'software',
+    impact: '2',
+    urgency: '2',
+    assignment_group: 'Integration Support',
+    ...(req.cid && { correlation_id: req.cid }),
+    correlation_display: 'orders-prc-api',
+  })
+  // Lab made: the payment provider shows the authorisation that is still open, with the incident about it
+  if (voidLeft && /^O-\d+$/.test(String(base.orderId ?? ''))) pspFailedCheckout(ctx.shop, ctx.sor, { paymentId: voidLeft, orderId: base.orderId, total: base.total, failedAt, cid: req.cid, now: ctx.now, incident: r?.number })
+  lines.push(line('ERROR', `Compensation failed for ${orderId}, left dangling: ${left.join('; ')}.${r?.number ? ` Incident ${r.number} raised in ServiceNow.` : ''}`))
+  return { ms, lines }
 }
 
 function toPackage(def) {
@@ -577,6 +664,9 @@ function toPackage(def) {
       const base = prepared ?? objectOf(req.body)
       const carry = {}
       const vars = { ...Object.fromEntries(Object.entries(base ?? {}).filter(([, v]) => typeof v === 'string' && /^[\w-]+$/.test(v))), ...params }
+      // the calls that went through and can be undone, for the compensation when a later one fails
+      const undo = shop ? SHOP_UNDO[`${def.name} ${key}`] : null
+      const did = []
       for (const [to, m, p, mode] of route.calls) {
         // an empty request still passes on what earlier answers gave, such as the email of the customer
         const body = base || Object.keys(carry).length ? json({ ...(base ?? {}), ...carry }) : req.body
@@ -591,12 +681,16 @@ function toPackage(def) {
         if (res.error) {
           const status = { 'HTTP:CONFLICT': 409, 'HTTP:PAYMENT_REQUIRED': 402 }[res.error] ?? OUTCOME[res.error] ?? 500
           const error = { flow, file, at: 2, name: `Call ${to}`, dsl: `<http:request method="${m}" doc:name="Call ${to}" config-ref="${configName(to)}" path="${res.path}">`, type: res.error, message: `HTTP ${m} on resource '${res.url}${res.path}' failed: ${res.text}.` }
-          return { status, ms: ms + 10, flow, error: res.error, log: status === 404 ? undefined : [muleError(error)], body: status === 409 || status === 402 ? res.body : json({ message: status === 404 ? 'Not found' : { 504: 'A system did not answer in time', 503: 'A system is not available' }[status] ?? 'Internal server error' }) }
+          const back = did.length ? compensate(ctx, req, { did, base: base ?? {}, carry, timeout, failed: `${m} ${to}${res.path} answered ${res.error}`, failedAt: `${to} ${m} ${p}` }) : { ms: 0, lines: [] }
+          ms += back.ms
+          const log = [...(status === 404 ? [] : [muleError(error)]), ...back.lines]
+          return { status, ms: ms + 10, flow, error: res.error, log: log.length ? log : undefined, body: status === 409 || status === 402 ? res.body : json({ message: status === 404 ? 'Not found' : { 504: 'A system did not answer in time', 503: 'A system is not available' }[status] ?? 'Internal server error' }) }
         }
         last = res
         const got = objectOf(res.body)
         if (got) for (const k of CARRY) if (got[k] !== undefined && got[k] !== null) carry[k] = got[k]
         if (shop && got) Object.assign(seen, got)
+        if (undo?.[`${to} ${m} ${p}`]) did.push({ step: undo[`${to} ${m} ${p}`], got: got ?? {} })
       }
       // an Experience API passes on the answer of the Process API, so a degraded answer reaches the channel
       if (def.layer === 'Experience' && last) return { status: route.status, ms: ms + 8, flow, body: last.body }

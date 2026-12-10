@@ -3,9 +3,10 @@
 // Pure: state in, new state out. The new fields are optional, so older saves keep working:
 //   blob.lease { duration }   blob.contentType, blob.disposition   blob.versions [{ id, t, content }] (older ones)
 //   account.cors [{ origins, methods, allowedHeaders, exposedHeaders, maxAge }]   account.lifecycle { rules }
+import { deepClone } from './clone.js'
 
 const edit = (state, account, fn) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   const acc = s.systems?.storage?.[account]
   if (!acc) return state
   const said = fn(acc, s)

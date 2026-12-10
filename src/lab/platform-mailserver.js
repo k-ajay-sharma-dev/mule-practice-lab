@@ -14,6 +14,7 @@
 // Each takes the connection config of the Email connector: { protocol: smtp | smtps | imap | imaps | pop3 | pop3s, host,
 // port, user, password, tls }. tls on smtp, imap or pop3 means STARTTLS (mail.smtp.starttls.enable=true).
 // A failure returns { ok: false, type: 'EMAIL:...', error, reply } with the Mule error type and the server reply.
+import { deepClone } from './clone.js'
 
 export const MAIL_HOST = 'mail.brightmart.lab'
 export const LOCAL_DOMAIN = 'brightmart.example'
@@ -495,7 +496,7 @@ export function mailServerTick(s) {
 // ---------- UI actions (pure: state in, new state out) ----------
 
 const edit = (state, fn) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   s.mailServer = fill(s.mailServer)
   fn(s, s.mailServer, s.clock ?? 0)
   return s

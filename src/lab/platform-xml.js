@@ -5,6 +5,7 @@
 //
 // ctx.xml in a package handler is parseMule(app.xml), or null when the app has no XML. Every helper takes the parse or the
 // text. The parse is cached by text, so a package must not change it.
+import { deepClone } from './clone.js'
 
 export const XML_FILE = 'mule-config.xml'
 
@@ -771,7 +772,7 @@ export function diffLines(before, after) {
 // Draft text of the editor, kept in state.xmlDrafts so it survives a change of screen
 export const draftOf = (state, name) => state.xmlDrafts?.[name] ?? null
 export const setDraft = (state, name, text) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   s.xmlDrafts = { ...s.xmlDrafts }
   if (text == null) delete s.xmlDrafts[name]
   else s.xmlDrafts[name] = text

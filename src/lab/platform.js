@@ -1,5 +1,6 @@
 // The Anypoint console of the Platform Lab: design, Exchange, Studio, API Manager, Runtime Manager, MQ and Monitoring on
 // one virtual clock. Pure: every action takes a state and returns a new one, so a lab can be played again in a check.
+import { deepClone } from './clone.js'
 import { parseRaml } from '../raml/parse.js'
 import { newRuntime, newTopology, send } from './engine.js'
 import { defaultSettings } from './policies.js'
@@ -98,7 +99,7 @@ export const newPlatform = (extra = {}) => ({
 })
 
 const edit = (state, fn) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   fn(s)
   return s
 }

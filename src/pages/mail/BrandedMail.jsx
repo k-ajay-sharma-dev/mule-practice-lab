@@ -124,7 +124,8 @@ export default function BrandedMail({ entry }) {
             <Glyph name={mail.icon} />
           </span>
           <p className="bme-eyebrow">{mail.eyebrow}</p>
-          <h1 className="bme-title">{mail.headline}</h1>
+          {/* h3: the page has the h1 and the subject of the mail is the h2 */}
+          <h3 className="bme-title">{mail.headline}</h3>
         </div>
         <div className="bme-body">
           {mail.greeting && <p className="bme-greeting">{mail.greeting}</p>}
@@ -169,7 +170,7 @@ export default function BrandedMail({ entry }) {
           <span>30 day returns</span>
         </div>
         <footer className="bme-foot">
-          <nav>
+          <nav aria-label="Your Brightmart account">
             <a href="#/shop/account/orders" {...out}>
               Orders
             </a>

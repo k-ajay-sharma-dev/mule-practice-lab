@@ -25,8 +25,9 @@ import { upgradeEpic } from './platform-epic.js'
 import { ackOf, adtMessage, parse, upgradeHl7 } from './platform-hl7.js'
 import { fill as fillObservability, defaultObservability, loggingOf } from './platform-observability.js'
 import { createBranch, openPullRequest, repoOf } from './github.js'
-import { publishAll } from './brightmart-events.js'
-import { FIRST_TRADE_ORDER, PRODUCTS, TRADE_ACCOUNTS, TRADE_PREFIX, tradeAccountOf, tradeQuoteIn } from './platform-shop.js'
+import { orderPayload, publishAll } from './brightmart-events.js'
+import { INBOUND_OPERATIONS } from './brightmart-inbound.js'
+import { FIRST_TRADE_ORDER, PRODUCTS, refundDueIn, TRADE_ACCOUNTS, TRADE_PREFIX, tradeAccountOf, tradeQuoteIn } from './platform-shop.js'
 
 const ENV = 'Sandbox'
 const LOGGER = 'org.mule.runtime.core.internal.processor.LoggerMessageProcessor'
@@ -300,17 +301,33 @@ export const OPERATIONS = [
     const customerId = textOf(v.customerId, 'the customer number')
     const amount = numberOf(v.amount, 'Refund amount', { min: 0.01, max: 10000, whole: false })
     const T = 'Store tablet'
+    // an order of the web shop or the phone: no more goes back than what is left on the card
+    const shopOrder = r.s.shop?.orders?.find((o) => o.orderId === orderId)
+    if (shopOrder?.status === 'DELIVERED') {
+      const due = refundDueIn(r.s.systemsOfRecord, shopOrder)
+      need(amount <= due, `At most ${due.toFixed(2)} can be refunded for ${orderId}: that is what was captured minus what was refunded already.`)
+      // the payment provider records a part refund in the systems of record
+      r.s = { ...r.s, systemsOfRecord: r.s.systemsOfRecord ?? {} }
+    }
     const sentBefore = mails(r.s)
-    const a = r.call({ from: T, app: 'store-tablet-exp-api', method: 'POST', path: '/returns', body: { orderId, customerId, reason: v.reason }, as: 'Store Tablet', what: 'Register the return' })
+    const a = r.call({ from: T, app: 'store-tablet-exp-api', method: 'POST', path: '/returns', body: { orderId, customerId, amount, reason: v.reason }, as: 'Store Tablet', what: 'Register the return' })
     if (!a.ok) return ''
-    const returnId = `R-${hex(`${orderId}${r.s.clock}`).slice(0, 5).toUpperCase()}`
-    const note = { returnId, orderId, customerId, amount, reason: v.reason }
+    // returns-prc-api returned the shop order itself: its return and refund are the ones of the answer. A part return
+    // leaves the order delivered; the return in full (the rest) makes it RETURNED.
+    const partial = Boolean(shopOrder && a.body.partial)
+    const returned = shopOrder && (partial ? r.s.shop.orders.find((o) => o.orderId === orderId) : r.s.shop.orders.find((o) => o.orderId === orderId && o.status === 'RETURNED' && o.returnId === a.body.returnId))
+    const returnId = returned ? a.body.returnId : `R-${hex(`${orderId}${r.s.clock}`).slice(0, 5).toUpperCase()}`
+    const refundId = returned ? (a.body.refundId ?? null) : null
+    const refunded = returned ? Number(a.body.refunded ?? 0) : amount
+    const note = { returnId, ...(refundId && { refundId }), orderId, customerId, amount: refunded, reason: v.reason }
     mailHop(r, sentBefore, 'The customer got the mail about the return')
-    r.write({ from: 'returns-prc-api', to: 'Anypoint MQ', what: 'Queue the refund request', app: 'returns-prc-api', system: 'mq', product: 'MQ' }, (s) => ({ state: mq(s, 'store-refunds', note), text: `Queue store-refunds: ${returnId}, ${amount.toFixed(2)} for ${orderId}` }))
+    r.write({ from: 'returns-prc-api', to: 'Anypoint MQ', what: 'Queue the refund request', app: 'returns-prc-api', system: 'mq', product: 'MQ' }, (s) => ({ state: mq(s, 'store-refunds', note), text: `Queue store-refunds: ${returnId}, ${refunded.toFixed(2)} for ${orderId}` }))
     r.write({ from: 'returns-prc-api', to: 'ActiveMQ', what: 'Send the refund to the finance ledger', app: 'returns-prc-api', system: 'activemq', product: 'ActiveMQ' }, (s) => ({ state: jms(s, 'REFUNDS.LEDGER', note), text: `${AMQ} queue REFUNDS.LEDGER: ${returnId}` }))
-    r.emit('order.returned', { orderId, customerId, channel: 'store', total: amount, returnId, reason: v.reason }, { source: 'returns-prc-api' })
-    r.emit('payment.refunded', { orderId, customerId, channel: 'store', amount, returnId, reason: v.reason, source: 'store' }, { source: 'payments-sys-api' })
-    return `Return ${returnId} taken for order ${orderId}. Refund of ${amount.toFixed(2)} requested.`
+    const about = returned ? orderPayload(returned, { channel: 'store', returnId, refundId, reason: v.reason, ...(partial && { partial: true }) }) : { orderId, customerId, channel: 'store', total: amount, returnId, reason: v.reason }
+    // a part return is a refund only: the order is returned once, when the rest goes back
+    if (!partial) r.emit('order.returned', about, { source: 'returns-prc-api' })
+    r.emit('payment.refunded', { ...about, amount: refunded, source: 'store' }, { source: 'payments-sys-api' })
+    return `${partial ? 'Part return' : 'Return'} ${returnId} taken for order ${orderId}. Refund ${refundId ? `${refundId} ` : ''}of ${refunded.toFixed(2)} requested.`
   }),
 
   op('close-till', 'Store tablet', 'Close the till', 'End of day: the sales of the store go to the legacy export, the database and the warehouse of data.', [f('storeId', 'Store', 'select', 'S-12', STORES), f('tickets', 'Receipts today', 'number', 340), f('revenue', 'Takings', 'number', 6120.5)], (r, v) => {
@@ -628,26 +645,8 @@ export const OPERATIONS = [
     return `Stock file uploaded: ${v.sku}, ${available} units.`
   }),
 
-  op('send-asn', 'Supplier portal', 'Send a shipping notice', 'The supplier says what is on the truck (ASN).', [f('poId', 'Purchase order', 'text', 'PO-7781'), f('cartons', 'Cartons', 'number', 40), f('eta', 'Arrives on', 'date', '2026-11-06')], (r, v) => {
-    const poId = textOf(v.poId, 'the purchase order')
-    const cartons = numberOf(v.cartons, 'Cartons', { min: 1, max: 10000 })
-    const P = 'Supplier portal'
-    const a = r.call({ from: P, app: 'supplier-exp-api', method: 'POST', path: '/asn', body: { poId, cartons, eta: v.eta }, as: 'Northwind Supplies', token: 'valid', what: 'Send the notice' })
-    if (!a.ok) return ''
-    r.write({ from: 'purchasing-prc-api', to: 'ActiveMQ', what: 'Plan the goods-in task', app: 'purchasing-prc-api', system: 'activemq', product: 'ActiveMQ' }, (s) => ({ state: jms(s, 'WAREHOUSE.TASKS', { task: 'GOODS_IN', po: poId, cartons, eta: v.eta }), text: `${AMQ} queue WAREHOUSE.TASKS: goods-in for ${poId}` }))
-    return `Shipping notice for ${poId} received: ${cartons} cartons.`
-  }),
-
-  op('supplier-invoice', 'Supplier portal', 'Upload an invoice', 'The supplier sends its invoice for payment.', [f('number', 'Invoice number', 'text', 'NW-10442'), f('amount', 'Amount', 'number', 442.8)], (r, v) => {
-    const number = textOf(v.number, 'the invoice number').replace(/[^a-z0-9-]+/gi, '-')
-    const amount = numberOf(v.amount, 'Amount', { min: 0.01, max: 10000000, whole: false })
-    const P = 'Supplier portal'
-    const path = `${dayOf(r.s.clock).slice(0, 7).replace('-', '/')}/${number}.pdf`
-    const ok = r.write({ from: P, to: 'Azure Blob Storage', what: 'Store the invoice', app: 'purchasing-prc-api', system: 'azblob', product: 'Azure Blob Storage' }, (s) => ({ state: file(s, 'blob:brightmartstore/invoices', path, `Invoice ${number} ${amount.toFixed(2)}`), text: `brightmartstore/invoices/${path}` }))
-    if (!ok) return ''
-    r.write({ from: 'purchasing-prc-api', to: 'Mail server', what: 'Tell accounts payable', app: 'purchasing-prc-api', system: 'mail', product: 'Mail server' }, (s) => ({ state: mailSend(s, 'no-reply@brightmart.example', 'ap-team@brightmart.example', `Invoice ${number} from Northwind Supplies`, `Amount ${amount.toFixed(2)}. File: invoices/${path}`), text: `Mail to ap-team@brightmart.example about ${number}` }))
-    return `Invoice ${number} received.`
-  }),
+  // the order confirmation, the shipping notice and the invoice with its three-way match (brightmart-inbound.js)
+  ...INBOUND_OPERATIONS,
 ]
 
 export const operationOf = (id) => OPERATIONS.find((x) => x.id === id)

@@ -21,6 +21,7 @@
     "check-flow-xml": "node scripts/check-flow-xml.js",
     "check-munit": "node scripts/check-munit.js",
     "check-failure-studio": "node scripts/check-failure-studio.js",
+    "check-brightmart": "node scripts/check-brightmart.js",
     "lint": "eslint ."
   },
   "dependencies": {

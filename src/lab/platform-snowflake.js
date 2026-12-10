@@ -30,6 +30,7 @@
 //   put(cfg, stage, file)           PUT of { name, content } to an internal stage, compressed to name.gz like the
 //                                   JDBC driver does. { ok, status: 'UPLOADED' | 'SKIPPED', target, ms }.
 // Lab-made error types: SNOWFLAKE:CONNECTIVITY for a failed login, SNOWFLAKE:QUERY_EXECUTION for a failed statement.
+import { deepClone } from './clone.js'
 
 export const ACCOUNT = 'BRIGHTMART-DW'
 export const SF_HOST = 'brightmart-dw.snowflakecomputing.com'
@@ -2589,7 +2590,7 @@ export function snowflakeTick(s) {
 // ---------- screen actions (pure: state in, new state out) ----------
 
 const edit = (state, fn) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   s.snowflake = fillSnowflake(s.snowflake)
   const result = fn(s, s.snowflake, s.clock ?? 0)
   return { state: s, result }

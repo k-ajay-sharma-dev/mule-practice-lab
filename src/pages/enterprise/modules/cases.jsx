@@ -368,7 +368,7 @@ function Conversation({ c }) {
   return (
     <div className="ent-timeline">
       <Tabs
-        label="Show"
+        label="Show messages"
         value={show}
         onChange={setShow}
         tabs={[
@@ -442,7 +442,7 @@ function Composer({ state, c, user, run }) {
   return (
     <form className="ent-note-form" onSubmit={send}>
       <Tabs
-        label="Write"
+        label="Write a reply or a note"
         value={mode}
         onChange={setMode}
         tabs={[

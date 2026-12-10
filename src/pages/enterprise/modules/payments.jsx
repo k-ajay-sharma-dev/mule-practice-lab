@@ -130,7 +130,7 @@ function PaymentsList({ state, user, navigate, query, run }) {
   const sum = (list, key) => cents(list.reduce((n, p) => n + (p[key] ?? 0), 0))
 
   const captureAll = async (list) => {
-    const open = list.filter((p) => p.status === 'AUTHORISED')
+    const open = list.filter((p) => p.status === 'AUTHORISED' && !p.noOrder)
     if (!may(user, 'capture')) return run(() => ({ ok: false, message: DENIED.capture }))
     if (!open.length) return run(() => ({ ok: false, message: 'None of the selected payments is authorised and not captured.' }))
     const ok = await confirm({ title: `Capture ${open.length} payment${open.length === 1 ? '' : 's'} in full?`, message: `${money(sum(open, 'authorised'))} is taken from the customers' cards. A capture cannot be undone, only refunded.`, confirmLabel: 'Capture' })
@@ -166,7 +166,7 @@ function PaymentsList({ state, user, navigate, query, run }) {
       variants={VARIANTS}
       initialVariant={query.get('view') ?? undefined}
       searchPlaceholder="Payment, order or customer"
-      searchText={(p) => `${p.paymentId} ${p.orderId} ${p.customer} ${p.reason ?? ''}`}
+      searchText={(p) => `${p.paymentId} ${p.orderId} ${p.customer} ${p.reason ?? ''} ${p.note ?? ''} ${p.cid ?? ''}`}
       onRowClick={(p) => p.kind !== 'declined' && navigate(p.paymentId)}
       emptyText={rows.length ? 'No payments match the filters. Clear the filters to see all.' : 'No payments yet. A payment is authorised when a customer places an order in the web shop or the mobile app.'}
       rowActions={(p) =>
@@ -174,7 +174,7 @@ function PaymentsList({ state, user, navigate, query, run }) {
           ? []
           : [
               { label: 'Open', onClick: () => navigate(p.paymentId) },
-              ...(p.status === 'AUTHORISED' && may(user, 'capture')
+              ...(p.status === 'AUTHORISED' && !p.noOrder && may(user, 'capture')
                 ? [
                     {
                       label: 'Capture in full',
@@ -187,10 +187,10 @@ function PaymentsList({ state, user, navigate, query, run }) {
               ...(left(p) > 0 && may(user, 'refund') ? [{ label: 'Refund...', onClick: () => navigate(`${p.paymentId}?refund=1`) }] : []),
             ]
       }
-      bulkActions={may(user, 'capture') ? [{ label: 'Capture in full', onClick: captureAll, disabled: (list) => !list.some((p) => p.status === 'AUTHORISED') }] : undefined}
+      bulkActions={may(user, 'capture') ? [{ label: 'Capture in full', onClick: captureAll, disabled: (list) => !list.some((p) => p.status === 'AUTHORISED' && !p.noOrder) }] : undefined}
       columns={[
         { key: 'paymentId', label: 'Payment', mono: true, nowrap: true },
-        { key: 'orderId', label: 'Order', mono: true },
+        { key: 'orderId', label: 'Order', mono: true, render: (p) => (p.noOrder ? `${p.orderId ?? '-'} (no order)` : p.orderId) },
         { key: 'customer', label: 'Customer' },
         { key: 'status', label: 'Status', render: (p) => <StatusBadge tone={tone(p.status)}>{label(p.status)}</StatusBadge> },
         { key: 'authorised', label: 'Authorised', align: 'end', render: (p) => (p.authorised === null ? '-' : money(p.authorised)) },
@@ -198,6 +198,9 @@ function PaymentsList({ state, user, navigate, query, run }) {
         { key: 'refunded', label: 'Refunded', align: 'end', render: (p) => (p.refunded === null ? '-' : money(p.refunded)) },
         { key: 'left', label: 'Left to refund', align: 'end', hidden: true, sortValue: (p) => (p.kind === 'declined' ? -1 : left(p)), render: (p) => (p.kind === 'declined' ? '-' : money(left(p))) },
         { key: 'reason', label: 'Decline reason', hidden: true, render: (p) => p.reason ?? '-' },
+        // a checkout that failed after the payment: what the compensation did, and a void that is still owed
+        { key: 'note', label: 'Note', render: (p) => (p.warning ? <><StatusBadge tone="danger">{p.warning}</StatusBadge> {p.note}</> : p.note ?? '') },
+        { key: 'cid', label: 'Correlation ID', hidden: true, mono: true, render: (p) => p.cid ?? '-' },
         { key: 'card', label: 'Card', hidden: true, mono: true },
         { key: 't', label: 'Authorised at', nowrap: true, render: (p) => when(p.t) },
       ]}
@@ -321,7 +324,7 @@ function PaymentPage({ state, user, id, navigate, query, run }) {
         <EmptyState title={`There is no payment ${id}`} text="It may belong to an order that was removed when the practice environment was reset." action={<Button onClick={() => navigate('')}>All payments</Button>} />
       </Page>
     )
-  const order = omsOrders(state).find((o) => o.orderId === p.orderId)
+  const order = p.noOrder ? null : omsOrders(state).find((o) => o.orderId === p.orderId)
   const up = isUp(state, 'psp')
   const remaining = left(p)
   const guard = (what) => {
@@ -352,7 +355,7 @@ function PaymentPage({ state, user, id, navigate, query, run }) {
     { id: 'auth', what: 'Authorisation', amount: p.authorised, t: p.t, ref: p.paymentId, text: `Card ${p.card}` },
     ...(p.captured ? [{ id: 'capture', what: p.captured < p.authorised ? 'Partial capture' : 'Capture', amount: p.captured, t: null, ref: p.paymentId, text: p.captured < p.authorised ? `${money(cents(p.authorised - p.captured))} of the authorisation released` : 'Taken when the goods left' }] : []),
     ...p.refunds.map((r) => ({ id: r.id, what: r.reason === 'Out of stock' ? 'Refund (substitution)' : 'Refund', amount: -r.amount, t: r.t, ref: r.id, text: r.reason })),
-    ...(p.status === 'VOIDED' ? [{ id: 'void', what: 'Void', amount: 0, t: null, ref: p.paymentId, text: 'Authorisation released, no money moved' }] : []),
+    ...(p.status === 'VOIDED' ? [{ id: 'void', what: 'Void', amount: 0, t: null, ref: p.paymentId, text: p.noOrder ? 'Voided by orders-prc-api when the checkout failed (compensation), no money moved' : 'Authorisation released, no money moved' }] : []),
   ]
   const timeline = [
     ...history.map((h) => ({ id: `h-${h.id}`, kind: 'event', title: `${h.what}${h.amount ? ` ${money(Math.abs(h.amount))}` : ''}`, text: h.text, author: 'Payment provider', when: h.t ? when(h.t) : undefined, t: h.t ?? (p.t ?? 0) + 1, tone: h.what === 'Void' ? 'warning' : undefined })),
@@ -364,11 +367,11 @@ function PaymentPage({ state, user, id, navigate, query, run }) {
   return (
     <ObjectPage
       title={p.paymentId}
-      subtitle={`Order ${p.orderId}, ${p.customer}`}
-      status={[{ label: label(p.status), tone: tone(p.status) }, ...(!up ? [{ label: 'Payment system stopped', tone: 'danger' }] : [])]}
+      subtitle={p.noOrder ? `Checkout ${p.orderId ?? ''} failed, there is no order. ${p.customer}` : `Order ${p.orderId}, ${p.customer}`}
+      status={[{ label: label(p.status), tone: tone(p.status) }, ...(p.warning ? [{ label: p.warning, tone: 'danger' }] : []), ...(!up ? [{ label: 'Payment system stopped', tone: 'danger' }] : [])]}
       actions={
         <>
-          {p.status === 'AUTHORISED' && may(user, 'capture') && (
+          {p.status === 'AUTHORISED' && !p.noOrder && may(user, 'capture') && (
             <Button variant="primary" onClick={doCapture}>
               Capture
             </Button>
@@ -385,12 +388,13 @@ function PaymentPage({ state, user, id, navigate, query, run }) {
         </>
       }
       facts={[
-        { label: 'Order', value: canOpen(user, 'orders') ? <Button variant="link" onClick={() => navigate(routeOf('orders', p.orderId))}>{p.orderId}</Button> : p.orderId },
+        { label: 'Order', value: p.noOrder ? `${p.orderId ?? '-'} (checkout failed, no order)` : canOpen(user, 'orders') ? <Button variant="link" onClick={() => navigate(routeOf('orders', p.orderId))}>{p.orderId}</Button> : p.orderId },
         { label: 'Customer', value: p.customer },
         { label: 'Card', value: <span className="ent-mono">{p.card}</span> },
         { label: 'Authorised at', value: when(p.t) },
         { label: 'Order status', value: order ? <StatusBadge>{order.status}</StatusBadge> : '-' },
         { label: 'Order total', value: money(p.due) },
+        ...(p.noOrder ? [{ label: 'Note', value: p.note }, { label: 'Correlation ID', value: <span className="ent-mono">{p.cid ?? '-'}</span> }] : []),
       ]}
       kpis={[
         { label: 'Authorised', value: money(p.authorised) },
@@ -442,7 +446,7 @@ function PaymentPage({ state, user, id, navigate, query, run }) {
           id: 'timeline',
           title: 'Activity',
           count: timeline.length,
-          content: <Timeline items={timeline} onAddNote={may(user, 'note') ? (text) => run(addNote, p.orderId, text) : undefined} noteLabel={`Add a note to order ${p.orderId}`} emptyText="Nothing has happened on this payment yet." />,
+          content: <Timeline items={timeline} onAddNote={may(user, 'note') && !p.noOrder ? (text) => run(addNote, p.orderId, text) : undefined} noteLabel={`Add a note to order ${p.orderId}`} emptyText="Nothing has happened on this payment yet." />,
         },
         ...(trail.length
           ? [

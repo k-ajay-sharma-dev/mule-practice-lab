@@ -57,12 +57,14 @@ export function useWarehouse() {
     const timer = setTimeout(() => setState(finishDeploys), STARTING_MS)
     return () => clearTimeout(timer)
   }, [starting, setState])
+  // on the newest state (setState of the shared console runs the updater at once, so the result is there to return)
   const run = (fn, ...args) => {
-    const result = fn(state, ...args)
-    if (result.ok && result.state !== state) {
-      setState(result.state)
-      saveConsoleNow()
-    }
+    let result = null
+    setState((s) => {
+      result = fn(s, ...args)
+      return result.ok ? result.state : s
+    })
+    if (result.ok) saveConsoleNow()
     return result
   }
   // update(fn: state => state) on the newest state, saved at once (the sign-in audit uses it)

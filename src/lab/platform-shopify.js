@@ -29,6 +29,7 @@
 //   wait(ms), elapsed()            time inside one run of a flow: calls and waits move it, the bucket restores with it.
 // Lab-made: Shopify pushes each webhook as an HTTPS POST. In the lab the app's flow takes its deliveries once a lab
 // minute through ctx.shopify.webhooks and answers each one as its HTTP listener would. The HMAC is a real HMAC-SHA256.
+import { deepClone } from './clone.js'
 
 export const SHOP = 'brightmart-goods.myshopify.com'
 export const SHOP_NAME = 'Brightmart Goods'
@@ -1054,7 +1055,7 @@ export function shopifyTick(s) {
 // ---------- screen actions (pure: state in, new state out) ----------
 
 const edit = (state, fn) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   s.shopify = fillShopify(s.shopify)
   const result = fn(s, s.shopify, s.clock ?? 0)
   return { state: s, result }

@@ -401,7 +401,7 @@ export function ReceiveFlow({ state, run, say, user, back, go }) {
           onScan={(v) => {
             const i = po.items.find((x) => T.same(v, x.sku))
             if (!i) return say('error', `${T.norm(v) || 'That item'} is not on PO ${po.id}. Set it aside for the buyer.`)
-            say('ok', `${i.sku} ${i.name}: ${i.qty} expected.`)
+            say('ok', `${i.sku} ${i.name}: ${i.asnQty ?? i.qty} expected${i.asnQty !== null && i.asnQty !== undefined ? ' on the shipping notice' : ''}${i.received ? `, ${i.received} received before` : ''}.`)
             setSku(i.sku)
           }}
         />
@@ -411,12 +411,12 @@ export function ReceiveFlow({ state, run, say, user, back, go }) {
           key="qty"
           numeric
           label="Key in quantity received"
-          hints={[...new Set([String(line.qty), String(Math.max(1, line.qty - 2))])]}
+          hints={[...new Set([String(line.asnQty || line.qty), String(Math.max(1, (line.asnQty || line.qty) - 2))])]}
           onScan={(v) => {
             const n = wholeOrNull(v)
             if (!n || n < 1) return say('error', 'Key in the quantity on the pallet, 1 or more.')
             if (n > line.qty) return say('error', `Over-receipt: PO ${po.id} has ${line.qty}. Refuse the extra ${n - line.qty}.`)
-            if (n === line.qty) return post(n)
+            if (n === (line.asnQty || line.qty)) return post(n)
             setQty(n)
             say('warn', `${n} of ${line.qty}: confirm the short receipt.`)
           }}

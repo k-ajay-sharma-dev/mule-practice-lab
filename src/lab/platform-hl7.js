@@ -33,6 +33,7 @@
 //   validate(parsed)            the Validate operation: a list of { code, loc, text } against HL7 v2.5.1 rules
 //   park(msg, reason)           writes a message to the error store
 // Lab-made simplifications are marked where they are made.
+import { deepClone } from './clone.js'
 
 export const EPIC_HOST = 'epic-bridges.bayview.lab'
 // lab-made: this name reaches the MLLP listener of any running Mule app, the way a load balancer would
@@ -755,7 +756,7 @@ export function hl7Tick(s) {
 // ---------- screen actions (pure: state in, new state out) ----------
 
 const edit = (state, fn) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   s.hl7 = fillHl7(s.hl7)
   const result = fn(s, s.hl7, s.clock ?? 0)
   return { state: s, result }

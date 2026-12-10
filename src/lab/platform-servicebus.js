@@ -12,6 +12,7 @@
 // 7 days; Standard tier entities are 1, 2, 3, 4 or 5 GB and a message is at most 256 KB; a session receiver locks one
 // session at a time and gets its messages in order; the Manage claim includes Send and Listen.
 // Lab choices are marked "lab" in the comments.
+import { deepClone } from './clone.js'
 
 const SECOND = 1000
 const MINUTE = 60 * SECOND
@@ -678,7 +679,7 @@ export function serviceBusCtx(s, app) {
 // ---------- portal actions: each takes the whole lab state and returns a new one ----------
 
 const edit = (state, ns, fn) => {
-  const s = upgradeServiceBus(structuredClone(state))
+  const s = upgradeServiceBus(deepClone(state))
   const n = namespaceOf(s, ns)
   if (!n) return s
   fn(n, s.clock ?? 0, s)

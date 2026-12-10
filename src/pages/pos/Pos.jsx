@@ -55,10 +55,10 @@ function SignIn({ session, onSignIn, onSignOut }) {
   return (
     <main className="pos-signin-page">
       <form className="pos-signin" onSubmit={submit}>
-        <div className="pos-brand">
+        <h1 className="pos-brand">
           <b>Brightmart</b>
           <span>Store till</span>
-        </div>
+        </h1>
         {session && (
           <p className="pos-error" role="alert">
             {session.name} is signed in as {session.role}, and that role cannot use the till.{' '}
@@ -395,10 +395,10 @@ function Till({ session, store, setStore, state, run, audit, waiting, down, onSi
   return (
     <div className="pos-app">
       <header className="pos-top">
-        <div className="pos-brand">
+        <h1 className="pos-brand">
           <b>Brightmart</b>
           <span>Till T01</span>
-        </div>
+        </h1>
         <label className="pos-store">
           <span className="pos-sr">Store</span>
           {session.role === 'Store associate' || basket.lines.length ? (
@@ -644,8 +644,11 @@ function Till({ session, store, setStore, state, run, audit, waiting, down, onSi
         </aside>
       </main>
 
-      <footer className={`pos-msg is-${message.kind}`} role={message.kind === 'error' ? 'alert' : 'status'}>
-        <span>{message.text}</span>
+      <footer className={`pos-msg is-${message.kind}`}>
+        {/* one live region that stays in the page (a role that changes is not announced): errors interrupt */}
+        <span role="status" aria-live={message.kind === 'error' ? 'assertive' : 'polite'}>
+          {message.text}
+        </span>
         <small>
           <kbd>Enter</kbd> add / pay · <kbd>↑</kbd>
           <kbd>↓</kbd> line · <kbd>F2</kbd> qty · <kbd>F3</kbd> void · <kbd>F4</kbd> price · <kbd>F6</kbd> card · <kbd>F7</kbd> suspend · <kbd>F8</kbd> void sale · <kbd>F9</kbd> items · <kbd>F10</kbd> pay · <kbd>Esc</kbd> back · <kbd>Ctrl</kbd>+<kbd>.</kbd> live trace

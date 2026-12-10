@@ -13,10 +13,18 @@
 //
 // The checks read the state defensively: a field another part of the lab renames makes a check say it cannot see the
 // step yet, never throw.
+//
+// A step may have after(state): what the scenario itself does once the step is first seen done, such as taking a
+// backend down for the steps that follow. latchScenario applies it, once.
 import { DECLINE_MODES } from './platform-shop.js'
-import { setDeclineMode } from './brightmart-sor.js'
-import { stopApp } from './platform.js'
+import { capture, payments, setDeclineMode } from './brightmart-sor.js'
+import { advance, MINUTE, setBackend, stopApp } from './platform.js'
 import { serverOf, tablesOf } from './platform-db.js'
+import { shopCall } from './brightmart-shop.js'
+import { inventory } from './brightmart-control.js'
+import { invoicesOf } from './brightmart-inbound.js'
+import { zReportsOf } from './brightmart-pos.js'
+import { caseOf, openCase, slaOf } from './brightmart-cases.js'
 
 export const SCENARIO_ENV = 'Sandbox' // the environment of the Brightmart apps
 const FIRST_ORDER = 3001
@@ -32,10 +40,12 @@ export const orderNo = (o) => {
   return Number.isFinite(n) ? n - FIRST_ORDER : null
 }
 const ordersOf = (state) => list(state?.shop?.orders)
-// the orders placed since the scenario started, oldest first
+const LEARNER = 'C-7' // the learner's customer; the background traffic orders as other customers
+// the learner's orders placed since the scenario started, oldest first
 export function ordersSince(state, run) {
   if (!run) return []
   return ordersOf(state).filter((o) => {
+    if (o?.customerId && o.customerId !== LEARNER) return false
     const n = orderNo(o)
     return n !== null && n >= 0 ? n >= (run.seq ?? 0) : (o.placedAt ?? -1) >= (run.start ?? 0)
   })
@@ -655,6 +665,182 @@ const SUPPLIER_DELIVERY = {
   ],
 }
 
+// the purchase orders since the scenario started, oldest first
+const posSince = (state, run) =>
+  Object.values(state?.sap?.pos ?? {})
+    .filter((p) => (p?.t ?? -1) >= (run?.start ?? 0))
+    .sort((a, b) => (a.t ?? 0) - (b.t ?? 0))
+const lowSku = (ctx) => norm(ctx.answer('low')).toUpperCase()
+const hasSku = (po, sku) => list(po?.items).some((i) => i?.matnr === sku)
+// what is still to come on a purchase order (the confirmed quantity once the supplier confirmed)
+const openQty = (po) => {
+  const due = list(po?.items).reduce((n, i) => {
+    const c = list(po?.confirmation?.lines).find((l) => l?.item === i.item || l?.sku === i.matnr)
+    return n + (c ? Number(c.qty) || 0 : Number(i.qty) || 0)
+  }, 0)
+  return Math.max(0, due - (Number(po?.receivedQty) || 0))
+}
+const invoicesFor = (state, po) => {
+  try {
+    return invoicesOf(state).filter((x) => x?.poId === po?.ebeln)
+  } catch {
+    return []
+  }
+}
+// the invoice above the purchase order price: blocked, or released since
+const priceBlocked = (state, po) => invoicesFor(state, po).find((x) => list(x.reasons).includes('PRICE') && x.status !== 'REJECTED') ?? null
+const SUPPLIER_INVOICE = {
+  id: 'supplier-invoice',
+  title: 'Supplier delivery end to end: confirmation, two deliveries and a blocked invoice',
+  level: 'Supply chain',
+  summary: 'An article runs low. Brightmart orders it, Northwind Supplies confirms and announces the truck, the warehouse receives it in two parts, and the invoice comes in above the agreed price: SAP blocks it until Finance releases it.',
+  roles: ['tomas.reyes or ana.kowalski (Operations, Inventory)', 'accounts@northwindsupplies.example, Supplier (Partner portal)', 'tomas.reyes (handheld)', 'ben.osei, Finance analyst (Operations, Supplier invoices)'],
+  // the newest purchase order of the scenario for the article found low
+  subject: (state, ctx) => {
+    const sku = lowSku(ctx)
+    return sku ? (posSince(state, ctx.run).filter((p) => hasSku(p, sku)).at(-1) ?? null) : null
+  },
+  steps: [
+    {
+      id: 'low',
+      title: 'Find an article that runs low',
+      do: 'Sign in to Operations as tomas.reyes (or ana.kowalski) and open Inventory. Find an article at or below its reorder point and type its article number.',
+      as: 'tomas.reyes',
+      open: [ops('inventory', 'Inventory')],
+      ask: { label: 'Article number', placeholder: 'for example H-500' },
+      hint: 'Filter Inventory on Low or Out. Ground Coffee (H-500) usually runs low. Available is what SAP has free after the reservations of open orders.',
+      behind: 'Inventory reads SAP through inventory-sys-api: unrestricted stock less what open sales orders reserve. The reorder point is the level at which the article must be ordered again; replenishment-nightly-job orders by itself at night, Operations can order now.',
+      check: (state, ctx) => {
+        const sku = lowSku(ctx)
+        if (!sku) return no('Type the article number of an article that runs low.')
+        const row = inventory(state).find((r) => r.sku === sku)
+        if (!row) return no(`${sku} is not an article of Brightmart.`)
+        if (row.status !== 'ok') return yes(`${row.name} (${sku}): ${row.available} available, reorder point ${row.reorderPoint}${row.onOrder ? `, ${row.onOrder} on order` : ''}.`)
+        if (ctx.subject) return yes(`${row.name} (${sku}) is on purchase order ${ctx.subject.ebeln}.`)
+        return no(`${row.name} has ${row.available} available, above its reorder point of ${row.reorderPoint}. Look for one marked Low or Out.`)
+      },
+    },
+    {
+      id: 'po',
+      title: 'Order more from the supplier',
+      do: 'In Inventory, open the article and order from the supplier (Replenish).',
+      as: 'tomas.reyes',
+      open: [ops('inventory', 'Inventory')],
+      hint: 'The quantity suggested fills the article up to three times its reorder point. Keep it at 10 or more, so it can arrive in two parts.',
+      behind: 'purchasing-prc-api creates the purchase order in SAP through purchase-orders-sys-api and sends it to Northwind as an X12 850 through edi-sys-api and Partner Manager. Inventory now shows the quantity as on order.',
+      check: (state, ctx) => {
+        const po = ctx.subject
+        if (po) return yes(`Purchase order ${po.ebeln}: ${list(po.items).map((i) => `${i.qty} x ${i.matnr}`).join(', ')}.`)
+        const other = posSince(state, ctx.run).at(-1)
+        return no(other ? `Purchase order ${other.ebeln} is for ${list(other.items).map((i) => i.matnr).join(', ')}, not ${lowSku(ctx)}.` : 'No purchase order in SAP since the scenario started.')
+      },
+    },
+    {
+      id: 'confirm',
+      title: 'The supplier confirms the order',
+      do: 'In another tab, sign in to the Partner portal as accounts@northwindsupplies.example. In Supply, open the purchase order and confirm it.',
+      as: 'accounts@northwindsupplies.example',
+      open: [partners('supply', 'Supply')],
+      hint: 'Supply > the purchase order > Confirm order. Confirm the quantity as ordered, or a lower one: the warehouse then expects what was confirmed.',
+      behind: 'The portal calls supplier-exp-api; purchasing-prc-api records the order confirmation on the purchase order in SAP and publishes purchase-order.confirmed. An 855 that Northwind\'s own EDI system sent for the 850 is linked to it, not counted twice.',
+      check: (state, ctx) => {
+        const po = ctx.subject
+        if (!po) return no('Order from the supplier first.')
+        const c = po.confirmation
+        if (!c) return no(`Purchase order ${po.ebeln} has no confirmation from the portal yet.`)
+        if (c.status === 'RJ') return no(`Northwind rejected ${po.ebeln}: nothing will come. Order again in Inventory and confirm the new purchase order.`)
+        return yes(`${po.ebeln} confirmed ${c.status === 'AC' ? 'as ordered' : 'with changes'}: ${list(c.lines).map((l) => `${l.qty} x ${l.sku}`).join(', ')}.`)
+      },
+    },
+    {
+      id: 'asn',
+      title: 'The supplier sends a shipping notice',
+      do: 'Still in the Partner portal, send a shipping notice for the purchase order with the lines on the truck. Announce only part of the quantity: the rest comes on a second truck.',
+      as: 'accounts@northwindsupplies.example',
+      open: [partners('supply', 'Supply')],
+      hint: 'Supply > the purchase order > Send shipping notice: article, quantity, cartons and the arrival date. A notice cannot announce more than is still due.',
+      behind: 'supplier-exp-api POST /asn goes to purchasing-prc-api: SAP gets an inbound delivery (VL31N) and the goods-in task goes on the ActiveMQ queue WAREHOUSE.TASKS. The handheld will not receive more than the notices announce.',
+      check: (state, ctx) => {
+        const po = ctx.subject
+        if (!po) return no('Order from the supplier first.')
+        const asns = list(po.asns)
+        if (!asns.length) return no(`No shipping notice for ${po.ebeln} yet.`)
+        const a = asns[0]
+        return yes(`Inbound delivery ${a.id} for ${po.ebeln}: ${list(a.lines).map((l) => `${l.qty} x ${l.sku}`).join(', ')}, arrives ${a.eta}.`)
+      },
+    },
+    {
+      id: 'part',
+      title: 'Receive the first part',
+      do: 'On the handheld as tomas.reyes, choose Receive: scan the purchase order and the article and enter what the first truck brought, less than the whole order.',
+      as: 'tomas.reyes',
+      open: [HANDHELD],
+      hint: 'The handheld shows the quantity announced. Receive that much or less; the purchase order stays open for the rest.',
+      behind: 'warehouse-sys-api posts the goods receipt in SAP (movement type 101) against the line of the purchase order. With something still to come the purchase order is Partially received, and Inventory shows only the rest as on order.',
+      check: (state, ctx) => {
+        const po = ctx.subject
+        if (!po) return no('Order from the supplier first.')
+        const receipts = list(po.receipts)
+        if (!receipts.length) return no(`Nothing received on ${po.ebeln} yet.`)
+        if (receipts.length === 1 && po.received) return no(`${po.ebeln} was received in one go. Order again in Inventory and receive the next delivery in two parts.`)
+        return yes(`${receipts[0].qty} x ${receipts[0].sku} received on ${po.ebeln} (${receipts[0].doc}).${po.received ? '' : ` ${openQty(po)} still to come.`}`)
+      },
+    },
+    {
+      id: 'rest',
+      title: 'Receive the rest',
+      do: 'The supplier announces the rest in the Partner portal (a second shipping notice). Receive it on the handheld.',
+      as: 'tomas.reyes',
+      open: [partners('supply', 'Supply'), HANDHELD],
+      hint: 'Without a second notice the handheld refuses more than the first one announced. Receive exactly what is still open: an over-receipt is refused too.',
+      behind: 'When every line is received in full the purchase order is closed in SAP and purchase-order.received goes out on brightmart.purchasing.v1. Each pallet still has its putaway task on the handheld.',
+      check: (state, ctx) => {
+        const po = ctx.subject
+        if (!po) return no('Order from the supplier first.')
+        if (po.received) return yes(`${po.ebeln} is received in full: ${po.receivedQty} in ${list(po.receipts).length} receipts.`)
+        return no(`${openQty(po)} still to come on ${po.ebeln}${list(po.asns).length < 2 ? '; it needs a second shipping notice' : ''}.`)
+      },
+    },
+    {
+      id: 'invoice',
+      title: 'The invoice comes in above the price',
+      do: 'In the Partner portal, upload the invoice for the purchase order with a unit price above the price of the purchase order.',
+      as: 'accounts@northwindsupplies.example',
+      open: [partners('supply', 'Supply')],
+      hint: 'Supply > the purchase order > Upload invoice. Lines are article:quantity:price, for example H-500:12:9.90. SAP lets a difference of 2% or EUR 5 a line through; go above both.',
+      behind: 'purchasing-prc-api stores the PDF in Azure Blob Storage and posts the invoice in SAP (MIRO) with the three-way match: the price against the purchase order, the quantity against the goods receipts. Outside the tolerances it is posted with payment block R, invoice.blocked goes out and accounts payable gets a mail.',
+      check: (state, ctx) => {
+        const po = ctx.subject
+        if (!po) return no('Order from the supplier first.')
+        const x = priceBlocked(state, po)
+        if (x) return yes(`Invoice ${x.number} (SAP ${x.doc}, EUR ${Number(x.amount ?? 0).toFixed(2)}) is blocked for payment: price variance EUR ${Number(x.variance ?? 0).toFixed(2)}.`)
+        const any = invoicesFor(state, po)[0]
+        return no(any ? `Invoice ${any.number} is ${String(any.status).toLowerCase()}${list(any.reasons).length ? ` (${any.reasons.join(', ')})` : ': it matched the price of the purchase order'}. Send one above the price.` : `No invoice for ${po.ebeln} yet.`)
+      },
+    },
+    {
+      id: 'release',
+      title: 'Finance releases the invoice',
+      do: 'Sign in to Operations as ben.osei (Finance analyst). In Supplier invoices, open the blocked invoice, check the variance and release it for payment.',
+      as: 'ben.osei',
+      open: [ops('invoices', 'Supplier invoices')],
+      hint: 'Only Finance can release or reject. Releasing lifts payment block R (MRBR); rejecting reverses the invoice and sends it back to the supplier, which is not this step.',
+      behind: 'The release changes the invoice in SAP from blocked to posted, free for the next payment run, and publishes invoice.matched with released: true, so reporting and Snowflake see it as paid at the higher price.',
+      check: (state, ctx) => {
+        const po = ctx.subject
+        if (!po) return no('Order from the supplier first.')
+        const x = priceBlocked(state, po)
+        if (!x) {
+          const gone = invoicesFor(state, po).find((y) => y.status === 'REJECTED')
+          return no(gone ? `Invoice ${gone.number} was rejected and went back to the supplier. Upload a new one above the price, then release it.` : 'Send the invoice first.')
+        }
+        if (x.status === 'POSTED' && x.released) return yes(`Invoice ${x.number} released for payment by ${x.released.by}.`)
+        return no(`Invoice ${x.number} (${x.doc}) waits for Finance: payment block R.`)
+      },
+    },
+  ],
+}
+
 const priceChange = (state, run) => list(state?.systemsOfRecord?.pricing?.history).filter((h) => (h?.t ?? -1) >= (run?.start ?? 0)).at(-1) ?? null
 const promoCreated = (state, run) => busEvents(state, { type: 'promotion.changed', since: run?.start ?? 0 }).filter((e) => e.payload?.change === 'created').at(-1) ?? null
 const PRICE_PROMO = {
@@ -908,7 +1094,290 @@ const LAGGING_GROUP = {
   ],
 }
 
-export const SCENARIOS = [ONE_ORDER, WHERE_IS_MY_ORDER, PAYMENT_DECLINED, CLICK_COLLECT, HANDHELD_WAVE, SUPPLIER_DELIVERY, PRICE_PROMO, STOPPED_CONSUMER, LAGGING_GROUP]
+const POS_APP = 'pos-sys-api'
+const TILL = { label: 'Store till', href: '#/pos' }
+const BACKENDS = product('Backends')
+const posdbDown = (state) => state?.backends?.posdb?.up === false
+// the till sales since the scenario started (or since the clock `since`), oldest first
+const salesSince = (state, since) => list(state?.pos?.receipts).filter((r) => (r?.t ?? -1) >= since)
+const breakAt = (ctx) => ctx.run.done?.sell ?? Infinity
+// the sales the till kept offline: still queued, or booked later than they were sold
+const offlineSales = (state, ctx) => salesSince(state, breakAt(ctx)).filter((r) => list(r.pending).includes('posdb') || (r.bookedAt ?? r.t) > r.t)
+const TILL_OFFLINE = {
+  id: 'till-offline',
+  title: 'The store till goes offline',
+  level: 'Stores',
+  summary: 'Sell at the till of Store 014. Then the scenario takes the POS database down: the till keeps selling and queues the sales. Find why in the logs, bring the database back, send the queue and close the day with a Z report that agrees.',
+  roles: ['jade.murphy, Store associate (Store till)', 'You, in Anypoint Platform'],
+  // the POS database answers when the scenario starts
+  setup: (state) => (posdbDown(state) ? setBackend(state, 'posdb', { up: true }) : state),
+  subject: (state, ctx) => salesSince(state, ctx.run.start)[0] ?? null,
+  steps: [
+    {
+      id: 'sell',
+      title: 'Sell at the till',
+      do: 'Open the Store till and sign in as jade.murphy (Store 014). Scan two or three articles and take the payment, cash or card.',
+      as: 'jade.murphy',
+      open: [TILL],
+      hint: 'Type an article number or a price look-up code (4011 is bananas). The receipt says Booked when the store server took it.',
+      behind: 'The till sends the sale to the store server, store-ops-prc-api, which books it in the POS database through pos-sys-api (SQL Server brightmart-sql, dbo.pos_sales), posts the goods issue and the takings to SAP and publishes the sale on Kafka. When this step is done, the scenario stops the POS database (backend posdb).',
+      after: (state) => setBackend(state, 'posdb', { up: false }),
+      check: (state, ctx) => {
+        const r = ctx.subject
+        if (!r) return no('No sale at a till since the scenario started.')
+        return list(r.pending).includes('posdb') ? no(`Sale ${r.id} is queued on the till (${r.lastError ?? 'not sent'}): the store server must book the first one.`) : yes(`Sale ${r.id} at ${r.store} by ${r.cashier}: EUR ${Number(r.total ?? 0).toFixed(2)} ${r.payment?.method ?? ''}, booked in the POS database.`)
+      },
+    },
+    {
+      id: 'queued',
+      title: 'Keep selling while the database is down',
+      do: 'The POS database is now down. Sell two more baskets at the till: the customers pay and get their receipt, and the till keeps the sales in its queue.',
+      as: 'jade.murphy',
+      open: [TILL],
+      hint: 'The status bar of the till turns Offline. A card is approved as usual while the card network answers; only the booking waits.',
+      behind: 'The till is store and forward: it finishes the sale for the customer and keeps it in its own journal, with its receipt number and correlation ID, until the store server can book it. Nothing is lost and the customer does not wait.',
+      check: (state, ctx) => {
+        if (!Number.isFinite(breakAt(ctx))) return no('Do the first sale first.')
+        const q = offlineSales(state, ctx)
+        if (q.length >= 2) return yes(`${q.map((r) => r.id).join(', ')} kept on the till: ${q[0].lastError ?? 'queued'}.`)
+        return no(`${q.length} of 2 sales queued on the till.${posdbDown(state) ? '' : ' The POS database answers again: the sales are booked at once.'}`)
+      },
+    },
+    {
+      id: 'why',
+      title: 'Find why in the logs',
+      do: 'Open Runtime Manager, the logs of pos-sys-api. Type the error type it gives when the store server asks for the shelf stock.',
+      open: [logs(POS_APP), logs('store-ops-prc-api')],
+      ask: { label: 'Error type', placeholder: 'for example HTTP:TIMEOUT' },
+      hint: 'store-ops-prc-api logs the sale it got and that pos-sys-api failed. The error type of a Mule error is NAMESPACE:IDENTIFIER.',
+      behind: 'Every app was running all along: store-ops-prc-api took the sales and pos-sys-api answered, with an error, because its database did not. A connector that cannot reach its system raises a CONNECTIVITY error, which is the kind worth retrying later.',
+      check: (state, ctx) => {
+        if (!ctx.answer('why')) return no('Type the error type you found.')
+        return norm(ctx.answer('why')).replace(/\s+/g, '') === 'db:connectivity' ? yes('DB:CONNECTIVITY: pos-sys-api cannot reach the POS database.') : no('That is not the error pos-sys-api logs. Look for the error type on its ERROR lines.')
+      },
+    },
+    {
+      id: 'start',
+      title: 'Bring the POS database back',
+      do: 'Open Backends and start the POS database (SQL Server brightmart-sql, POS).',
+      open: [BACKENDS],
+      hint: 'Backends lists the systems behind the System APIs. posdb is the one behind pos-sys-api.',
+      behind: 'pos-sys-api reaches its database again. The till does not know yet: it sends its queue at the next sale, or when asked to.',
+      check: (state) => (posdbDown(state) ? no('The POS database (posdb) does not answer.') : yes('The POS database answers again.')),
+    },
+    {
+      id: 'send',
+      title: 'Send the queue',
+      do: 'At the till, send the queue now (or ring up the next sale): the queued sales go to the store server in order.',
+      as: 'jade.murphy',
+      open: [TILL],
+      hint: 'The queue panel of the till has "Send queue now".',
+      behind: 'Each queued sale goes with its own receipt number and correlation ID, oldest first. A receipt the POS database has already is not booked twice, so sending again is safe.',
+      check: (state, ctx) => {
+        const q = offlineSales(state, ctx)
+        if (!q.length) return no('No sale was queued.')
+        const left = q.filter((r) => list(r.pending).includes('posdb'))
+        return left.length ? no(`${left.length} sale(s) still on the till: ${left[0].lastError ?? 'not sent yet'}.`) : yes(`${q.map((r) => r.id).join(', ')} booked in the POS database.`)
+      },
+    },
+    {
+      id: 'close',
+      title: 'Close the day with a Z report',
+      do: 'At the till, do the end of day: count the cash in the drawer and close the Z report, without forcing it.',
+      as: 'jade.murphy',
+      open: [TILL, logs('store-ops-prc-api')],
+      hint: 'The cash expected is the float plus the cash sales. A forced close is a supervisor decision that leaves receipts missing; it does not count here.',
+      behind: 'The Z report counts the takings per tender against the drawer and reconciles the till journal with dbo.pos_sales. Then the close-the-till operation sends the figures on: the legacy export, the daily sales and the data warehouse.',
+      check: (state, ctx) => {
+        const r = ctx.subject
+        const q = offlineSales(state, ctx)
+        if (!r || !q.length) return no('Sell at the till first.')
+        const z = zReportsOf(state, r.store).find((x) => q.every((y) => list(x.receipts).includes(y.id)))
+        if (!z) return no(`No Z report of ${r.store} with the queued sales yet.`)
+        if (z.forced || !z.reconciliation?.match) return no(`Z ${z.z} of ${r.store} does not reconcile${z.forced ? ': it was forced with sales still queued' : ''}. Those sales are closed now: start the scenario again.`)
+        return yes(`Z ${z.z} of ${r.store}: ${z.tickets} receipts, EUR ${Number(z.net ?? 0).toFixed(2)}; the POS database agrees.`)
+      },
+    },
+  ],
+}
+
+const MAIL = { label: 'Customer mail', href: '#/mail' }
+const CASE_INTAKE = 'Mail intake' // who opens the case of the scenario
+const CASE_AGE = 75 * MINUTE // a Gold customer, High: first response within an hour
+const GOLD = { id: 'C-7', name: 'Mara Quinn', email: 'mara.quinn@mail.example' }
+// an order of the customer with money taken and not refunded yet: its payment, or null
+function refundablePayment(state) {
+  let pays = []
+  try {
+    pays = payments(state)
+  } catch {
+    pays = []
+  }
+  const mine = new Set(ordersOf(state).filter((o) => (o?.customerId ?? GOLD.id) === GOLD.id).map((o) => o.orderId))
+  return pays.filter((p) => mine.has(p?.orderId) && !p.noOrder && Number(p.captured ?? 0) > Number(p.refunded ?? 0)).at(-1) ?? null
+}
+// The case of the scenario on an order of Mara Quinn that was paid for. Without one the scenario places an order and the
+// payment provider captures it, the way a shop that charges at checkout does.
+function openGoldCase(state) {
+  let s = state
+  if (!refundablePayment(s)) {
+    const r = shopCall(s, { type: 'checkout', items: [{ sku: 'H-300', qty: 1 }, { sku: 'H-601', qty: 1 }], fulfilment: 'delivery' })
+    s = advance(r.state, MINUTE)
+    const order = ordersOf(s).at(-1)
+    const pay = payments(s).find((p) => p.orderId === order?.orderId && p.status === 'AUTHORISED')
+    if (pay) {
+      const c = capture(s, pay.paymentId, pay.authorised)
+      if (c.ok) s = c.state
+    }
+  }
+  const pay = refundablePayment(s)
+  const order = pay && ordersOf(s).find((o) => o.orderId === pay.orderId)
+  const shipped = order && ['IN_TRANSIT', 'DELIVERED', 'READY'].includes(order.status)
+  const item = String(order?.items?.[0]?.name ?? 'the item').replace(/^Brightmart /, '')
+  const id = order?.orderId ?? 'my order'
+  const story = shipped
+    ? { subject: `Order ${id} arrived damaged`, description: `Hello, ${item} of order ${id} arrived broken, the box was crushed. I would like my money back, not a replacement. ${GOLD.name}`, category: 'Damaged item' }
+    : { subject: `Charged for order ${id}, please refund`, description: `Hello, my card was charged for order ${id} but I do not need it any more. Please cancel it and refund me. ${GOLD.name}`, category: 'Order change' }
+  const r = openCase(s, { ...story, customerId: GOLD.id, orderId: order?.orderId ?? null, channel: 'Email', priority: 'High' }, { name: CASE_INTAKE })
+  if (!r.ok) return s
+  // it came in 75 minutes ago and nobody took it
+  const next = structuredClone(r.state)
+  const c = caseOf(next, r.case.id)
+  const at = Math.max(0, (next.clock ?? 0) - CASE_AGE)
+  Object.assign(c, { createdAt: at, updatedAt: at })
+  for (const m of list(c.messages)) m.t = at
+  for (const h of list(c.history)) h.t = at
+  return next
+}
+const caseOfRun = (state) => list(state?.serviceCases?.cases).filter((c) => c?.history?.[0]?.by === CASE_INTAKE && c.customerId === GOLD.id).at(-1) ?? null
+const sentReplies = (c) => list(c?.messages).filter((m) => m?.dir === 'out' && m.delivery === 'sent')
+const sfCaseOf = (state, c) => list(state?.salesforce?.orgs?.[SCENARIO_ENV]?.records?.Case).find((r) => r.Id === c?.sf?.id) ?? null
+const CASE_SLA = {
+  id: 'case-sla',
+  title: 'A Gold customer\'s case breaches its SLA',
+  level: 'Customer service',
+  summary: 'Starting this scenario opens a case of Mara Quinn (Gold) that came in by mail 75 minutes ago and sits unassigned: its first response is breached. Take it, answer her with a template, refund the order and resolve it; then see the reply in her mailbox and the case in Salesforce.',
+  roles: ['priya.shah, Customer service agent (Operations, Cases)', 'Mara Quinn, Customer (webmail)', 'You, in Salesforce'],
+  setup: openGoldCase,
+  subject: (state) => caseOfRun(state),
+  steps: [
+    {
+      id: 'find',
+      title: 'Find the case that breaches',
+      do: 'Sign in to Operations as priya.shah. In Cases, find the case of Mara Quinn that breaches its SLA and type its number.',
+      as: 'priya.shah',
+      open: [ops('cases', 'Cases')],
+      ask: { label: 'Case number', placeholder: 'CS-....' },
+      hint: 'Filter on Breaching SLA, or on Unassigned. The case is in the Customer service queue: no owner, so it is not in "My cases".',
+      behind: 'Mara Quinn is a Gold member, so her cases have Premium support: half the targets of the priority. A High case must have a first response within 1 hour; this one came in 75 minutes ago.',
+      check: (state, ctx) => {
+        const c = ctx.subject
+        if (!c) return no('There is no case of the scenario. Start the scenario again.')
+        if (!ctx.answer('find')) return no('Type the number of the case.')
+        const a = norm(ctx.answer('find'))
+        if (a !== norm(c.id) && noZeros(a) !== noZeros(c.sf?.number)) return no('That is not the case of Mara Quinn that breaches.')
+        const sla = slaOf(state, c)
+        return yes(`${c.id}, ${c.priority}, ${sla.entitlement}: ${sla.milestones.map((m) => `${m.name} ${m.status.toLowerCase()}`).join(', ')}.`)
+      },
+    },
+    {
+      id: 'take',
+      title: 'Take the case',
+      do: 'Open the case and assign it to yourself.',
+      as: 'priya.shah',
+      open: [ops('cases', 'Cases')],
+      hint: 'The case page has Assign to me. A case with an owner leaves the queue and shows in My cases.',
+      behind: 'The owner is kept on the case of the service console and the case is Open. Every change is mirrored to the Case record of the Salesforce Sandbox org.',
+      check: (state, ctx) => {
+        const c = ctx.subject
+        if (!c) return no('There is no case of the scenario.')
+        return c.owner ? yes(`${c.id} is owned by ${c.owner.name}.`) : no(`${c.id} is still in the queue.`)
+      },
+    },
+    {
+      id: 'reply',
+      title: 'Answer the customer with a template',
+      do: 'Reply to Mara Quinn with a template (Acknowledge the case) and send it.',
+      as: 'priya.shah',
+      open: [ops('cases', 'Cases')],
+      hint: 'The reply box has the templates; they fill in her name, the case number and the order. The reply is sent when the mail server takes it.',
+      behind: 'The reply goes as real mail from service@brightmart.example through the practice mail server (submission on 587). The first response milestone stops when the mail leaves: late, so it stays Missed on the record.',
+      check: (state, ctx) => {
+        const c = ctx.subject
+        if (!c) return no('There is no case of the scenario.')
+        const out = sentReplies(c)
+        const failed = list(c.messages).find((m) => m?.dir === 'out' && m.delivery === 'failed')
+        if (!out.length) return no(failed ? `The reply was not delivered: ${failed.error ?? 'refused'}.` : `No reply sent on ${c.id} yet.`)
+        const tpl = out.find((m) => String(m.text).includes('Brightmart Customer Service'))
+        return tpl ? yes(`Reply sent to ${tpl.to}: "${String(tpl.subject).slice(0, 80)}".`) : no('The reply was not written from a template. Send one with a template.')
+      },
+    },
+    {
+      id: 'refund',
+      title: 'Refund the order',
+      do: 'From the case, refund the order of the case to her card.',
+      as: 'priya.shah',
+      open: [ops('cases', 'Cases'), ops('payments', 'Payments')],
+      hint: 'On the case page, More > Refund...: the full amount or part of it, with a reason. The refund goes to the card she paid with.',
+      behind: 'The refund is the refund of the payment provider, through payments-sys-api, on the payment of the order. The case gets an internal note with the payment and the amount.',
+      check: (state, ctx) => {
+        const c = ctx.subject
+        if (!c) return no('There is no case of the scenario.')
+        const h = list(c.history).find((x) => String(x?.text).startsWith('Refund of'))
+        return h ? yes(`${h.text} (${c.orderId}).`) : no(`No refund on ${c.orderId ?? 'the order'} from the case yet.`)
+      },
+    },
+    {
+      id: 'resolve',
+      title: 'Resolve the case',
+      do: 'Resolve the case with the reason "Resolved: refund issued" (or send the template Closing the case).',
+      as: 'priya.shah',
+      open: [ops('cases', 'Cases')],
+      hint: 'A resolved case opens again if the customer answers; Close ends it for good.',
+      behind: 'The resolution milestone stops. The Salesforce Case goes to Closed with the resolution in its description.',
+      check: (state, ctx) => {
+        const c = ctx.subject
+        if (!c) return no('There is no case of the scenario.')
+        return ['Resolved', 'Closed'].includes(c.status) ? yes(`${c.id} is ${c.status.toLowerCase()}: ${c.resolution?.reason ?? ''}.`) : no(`${c.id} is ${String(c.status).toLowerCase()}.`)
+      },
+    },
+    {
+      id: 'mail',
+      title: 'Read the reply as the customer',
+      do: 'Open the customer mail of Mara Quinn (mara.quinn@mail.example) and open the reply of customer service.',
+      open: [MAIL, product('Mail server')],
+      hint: 'The subject ends with the case number in brackets.',
+      behind: 'The mail went from service@brightmart.example to the mailbox of the customer on the practice mail server: the webmail shows what she really got, with the Message-ID the case keeps.',
+      check: (state, ctx) => {
+        const c = ctx.subject
+        if (!c) return no('There is no case of the scenario.')
+        const box = state?.webmail?.[GOLD.email]?.seen ?? {}
+        const inbox = list(state?.mailServer?.accounts?.[GOLD.email]?.folders?.INBOX)
+        const read = sentReplies(c).find((m) => m.messageId && (box[m.messageId] === true || inbox.some((x) => x?.messageId === m.messageId && list(x.flags).includes('\\Seen'))))
+        return read ? yes(`Mara Quinn opened "${String(read.subject).slice(0, 80)}".`) : no(sentReplies(c).length ? 'She has not opened the reply yet.' : 'Send the reply first.')
+      },
+    },
+    {
+      id: 'salesforce',
+      title: 'Find the case in Salesforce',
+      do: 'Open Salesforce, the Sandbox org, object Case, and find the mirror of the case. Type its Case Number.',
+      open: [product('Salesforce')],
+      ask: { label: 'Case Number', placeholder: 'for example 00000105' },
+      hint: 'The Subject of the Salesforce Case ends with the case number of the console in brackets.',
+      behind: 'The service console is the source of truth for the case; Salesforce keeps a mirror (Subject, Status, Priority, Account) so the account team and the reports see it. Leading zeros do not matter.',
+      check: (state, ctx) => {
+        const c = ctx.subject
+        const rec = sfCaseOf(state, c)
+        if (!c || !rec) return no('The case has no Salesforce mirror yet.')
+        if (!ctx.answer('salesforce')) return no('Type the Case Number you found.')
+        if (noZeros(ctx.answer('salesforce')) !== noZeros(rec.CaseNumber)) return no('That is not the Case Number of the mirror.')
+        return yes(`Salesforce Case ${rec.CaseNumber}: ${rec.Status}, priority ${rec.Priority}.`)
+      },
+    },
+  ],
+}
+
+export const SCENARIOS = [ONE_ORDER, WHERE_IS_MY_ORDER, PAYMENT_DECLINED, CLICK_COLLECT, HANDHELD_WAVE, SUPPLIER_DELIVERY, SUPPLIER_INVOICE, PRICE_PROMO, STOPPED_CONSUMER, LAGGING_GROUP, TILL_OFFLINE, CASE_SLA]
 export const scenarioOf = (id) => SCENARIOS.find((x) => x.id === id) ?? null
 
 // ---------- progress ----------
@@ -993,7 +1462,16 @@ export function latchScenario(state, id) {
   const fresh = p.steps.filter((x) => x.status === 'done' && (p.run.done?.[x.id] === undefined || p.run.done?.[x.id] === null))
   if (!fresh.length && !(p.complete && !p.run.completedAt)) return state
   const done = { ...p.run.done, ...Object.fromEntries(fresh.map((x) => [x.id, state.clock ?? 0])) }
-  return withRun(state, id, { ...p.run, done, completedAt: p.run.completedAt ?? (p.complete ? new Date().toISOString() : null) })
+  let s = withRun(state, id, { ...p.run, done, completedAt: p.run.completedAt ?? (p.complete ? new Date().toISOString() : null) })
+  // what the scenario does itself once a step is done
+  for (const st of fresh.filter((x) => x.after)) {
+    try {
+      s = st.after(s) ?? s
+    } catch {
+      // the step stays done; the world is left as it was
+    }
+  }
+  return s
 }
 
 // Latches every started scenario

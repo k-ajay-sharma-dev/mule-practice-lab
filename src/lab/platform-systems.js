@@ -69,6 +69,7 @@
 // knownHostsLine(host, server) the known_hosts line). The client computer keeps trusted keys in
 // systems.local.knownHosts { host: pub }. Server admin actions: addServerUser, setServerUser, lockServerUser,
 // setUserPassword, setUserKey, newUserKey, setServerSettings, regenerateHostKey, trustHostKey.
+import { deepClone } from './clone.js'
 
 // a firewall rule is one address or a CIDR range such as 203.0.113.0/24
 const inRange = (ip, rule) => {
@@ -159,7 +160,7 @@ const fill = (y) => {
   return y
 }
 const edit = (state, fn) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   s.systems = fill(s.systems)
   fn(s, s.systems, s.clock ?? 0)
   return s

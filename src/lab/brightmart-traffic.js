@@ -12,14 +12,17 @@
 //   counts: { [kind]: number }, log: [{ t, kind, text, ok }], plans: { [orderId]: plan }, waits: { [key]: t },
 //   seen: { [poId]: t }, pool: boolean, archived, ahead: ms the clock is ahead of the real time }
 // (state.traffic is taken: it is the list of steady API traffic flows of the console, see platform.js)
-import { advance, MINUTE } from './platform.js'
+import { advance, MINUTE, stamp } from './platform.js'
 import { runStep } from './landscape-run.js'
 import { ensureOrgs, seedAccounts } from './platform-salesforce.js'
 import { CANCELLABLE, CUSTOMER, PRODUCTS, productOf, SHOP_ENV, shopCall, shopStock } from './brightmart-shop.js'
 import { isClosed, nextStage, orderOf, stagesOf } from './brightmart-after.js'
 import { scanParcel } from './brightmart-sor.js'
-import { inventory, openPurchaseOrders, receiveGoods, replenish } from './brightmart-control.js'
+import { inventory, openPurchaseOrders, replenish } from './brightmart-control.js'
 import { orderPayload, publishAll } from './brightmart-events.js'
+import { sendAsn } from './brightmart-inbound.js'
+// the receiving and putaway of the warehouse handheld: pure functions over the state, no screen
+import { putaway, putawayTasks, receive } from '../pages/handheld/tasks.js'
 
 export const PACES = [
   { id: 'off', name: 'Off', orders: 0, steps: 0, blurb: 'Nobody else uses Brightmart' },
@@ -274,17 +277,41 @@ function changeOfMind(s, o) {
 
 // ---------- the back office and the suppliers ----------
 
-// A supplier delivers an open purchase order a few hours after it was sent
+// A supplier delivers an open purchase order a few hours after it was sent: first its shipping notice (EDI 856), then
+// the truck half an hour later, received at the door against the notice; the dock team puts the pallet away after that.
+// Pallets of the learner's own receipts are left for the learner.
+const DOCK = 'dock-team'
 function deliveries(s) {
   const open = openPurchaseOrders(s)
   const seen = { ...s.bmTraffic.seen }
   for (const po of open) seen[po.id] ??= s.clock
   for (const id of Object.keys(seen)) if (!open.some((po) => po.id === id)) delete seen[id]
   s.bmTraffic.seen = seen
+  const pallet = putawayTasks(s).find((t) => t.by === DOCK && s.clock - t.t >= 20 * MINUTE && !waiting(s, t.lpn))
+  if (pallet) {
+    const r = putaway(s, { lpn: pallet.lpn, bin: pallet.to, user: DOCK })
+    const after = take(s, r.state)
+    if (r.ok) note(after, 'putaway', `${pallet.lpn} put away in ${pallet.to}: ${pallet.qty} x ${pallet.name}`)
+    else {
+      note(after, 'putaway', `${pallet.lpn} could not be put away: ${r.message}`, false)
+      wait(after, pallet.lpn)
+    }
+    return after
+  }
   const po = open.find((x) => s.clock - seen[x.id] >= (120 + 120 * fixed(s.bmTraffic.seed, x.id)) * MINUTE && !waiting(s, x.id) && x.items.length)
   if (!po) return null
-  const { sku, qty } = po.items[0]
-  const r = receiveGoods(s, { sku, qty, poId: po.id, note: 'Northwind Supplies delivery' })
+  const line = po.items.find((i) => i.asnQty > 0)
+  // nothing announced that is not received yet: the supplier sends the notice of what is still due
+  if (!line) {
+    const a = sendAsn(s, { poId: po.id, eta: stamp(s.clock).slice(0, 10) })
+    const after = take(s, a.state)
+    note(after, 'asn', a.ok ? `Northwind Supplies announced a delivery for ${po.id}: ${a.summary}` : `The shipping notice of ${po.id} failed: ${a.summary}`, a.ok)
+    // the truck is on the road: the receipt follows on a later visit
+    wait(after, po.id)
+    return after
+  }
+  const { sku, asnQty: qty } = line
+  const r = receive(s, { poId: po.id, sku, qty, user: DOCK })
   const after = take(s, r.state)
   if (r.ok) note(after, 'receipt', `Northwind Supplies delivered ${qty} x ${productOf(sku)?.name.replace('Brightmart ', '') ?? sku} for ${po.id}`)
   else {

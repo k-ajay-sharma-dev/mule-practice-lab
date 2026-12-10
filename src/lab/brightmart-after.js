@@ -15,6 +15,8 @@ import { runSql } from './platform-db.js'
 import { BRIGHTMART_CUSTOMERS } from './platform-salesforce.js'
 import { PRODUCTS, productOf } from './platform-shop.js'
 import { orderPayload, publishAll, statusEvents } from './brightmart-events.js'
+import { availableOf } from './platform-sap.js'
+import { issueGoods } from './brightmart-sor.js'
 
 const ENV = 'Sandbox'
 const QUEUE = 'order-events'
@@ -312,9 +314,17 @@ export function nextStage(state, orderId) {
     const reason = order.hold.reason || 'no reason given'
     return { state, event: eventOf(state, stage, { blocked: true, what: `Order ${orderId} is on hold in order management (${reason}), so the next step (${stage.title}) cannot happen and the order keeps its status. Release the hold in the order management app and try again.`, records: [`Order management: order ${orderId} on hold, reason "${reason}"`] }) }
   }
-  const { state: after, ...result } = stage.run(state, order)
-  const event = eventOf(after, { ...stage, to: toOf(state, order, stage.to) }, result)
-  if (event.blocked || !after.shop) return { state: after, event }
+  const { state: ran, ...result } = stage.run(state, order)
+  const event = eventOf(ran, { ...stage, to: toOf(state, order, stage.to) }, result)
+  if (event.blocked || !ran.shop) return { state: ran, event }
+  // the goods leave the warehouse (to the carrier or to the store): SAP gets the goods issue, as when the warehouse ships
+  let after = ran
+  if ((stage.status === 'IN_TRANSIT' || stage.status === 'READY') && order.status !== stage.status && ran.sap?.orders) {
+    after = { ...ran, sap: structuredClone(ran.sap) }
+    const sales = issueGoods(after, orderId)
+    if (sales) event.records = [...(event.records ?? []), `SAP: goods issue posted for sales order ${sales}`]
+    else after = ran
+  }
   const moved = withOrder(after, orderId, (o) => ({ status: stage.status, ...(stage.step && { fulfilmentStep: stage.step }), journey: { ...o.journey, [stage.id]: event } }))
   // a new status is a business event for every system that subscribes to it (brightmart-events.js)
   const extra = stage.id === 'pod' ? { signedBy: customerOf(state, order).name } : {}
@@ -326,7 +336,22 @@ export function nextStage(state, orderId) {
 // The lines the pickers can still report as missing: while the order is being picked, and not a substitute itself.
 export const missingChoices = (order) => (order?.status === 'PICKING' ? (order.items ?? []).filter((i) => !i.substitutedFor) : [])
 
-const stockLeft = (state, p) => state.shop.stock?.[p.sku] ?? p.stock
+// what SAP has available (state.shop.stock is only its mirror)
+const stockLeft = (state, p) => (state.sap?.materials?.[p.sku] ? availableOf(state.sap, p.sku) : (state.shop.stock?.[p.sku] ?? p.stock))
+// The payment of an order at the payment provider (brightmart-sor.js), and what of it is captured
+export const paymentIdOf = (order) => `PAY-${9002 + Number(String(order.orderId).slice(2)) - 3001}`
+export const capturedOf = (state, order) => state.systemsOfRecord?.psp?.ops?.[paymentIdOf(order)]?.captured ?? 0
+// Changes the open item of the order's SAP sales order for `sku` (the reservation of the line): fn(item, salesOrder).
+function changeSalesLine(state, order, sku, fn) {
+  const vbeln = order.salesOrder ?? state.shop?.sales?.[order.orderId]
+  if (!state.sap?.orders?.[vbeln]) return state
+  const sap = structuredClone(state.sap)
+  const sales = sap.orders[vbeln]
+  const item = sales.items.find((i) => i.matnr === sku && !i.rejected && i.qty > 0)
+  if (item) fn(item, sales)
+  const mirror = Object.fromEntries([...new Set([sku, item?.matnr])].filter((x) => sap.materials[x]).map((x) => [x, availableOf(sap, x)]))
+  return { ...state, sap, shop: { ...state.shop, stock: { ...state.shop.stock, ...mirror } } }
+}
 // an article of the same department, in stock and not already in the order (vegan stays vegan): first the same kind of
 // pack, then the closest price
 function substituteFor(state, order, line) {
@@ -347,11 +372,15 @@ export function outOfStock(state, orderId, sku) {
   const price = sub && Math.min(sub.price, line.price)
   const only = !sub && order.items.length === 1
   const total = Number(order.total) || 0
-  const refund = sub ? cents((line.price - price) * line.qty) : only ? total : Math.min(cents(line.price * line.qty), total)
+  // money is taken when the goods leave: a cancelled order that was not captured yet has its authorisation voided, and
+  // nothing is refunded; one that was captured gets back what was captured
+  const captured = capturedOf(state, order)
+  const voids = only && !captured
+  const refund = sub ? cents((line.price - price) * line.qty) : only ? cents(Math.min(total, captured)) : Math.min(cents(line.price * line.qty), total)
   const items = sub ? order.items.map((i) => (i === line ? { sku: sub.sku, name: sub.name, qty: line.qty, price, substitutedFor: line.sku } : i)) : order.items.filter((i) => i !== line)
-  const changed = { ...order, items, total: cents(total - refund) }
+  const changed = { ...order, items, total: only ? 0 : cents(total - refund) }
   const who = customerOf(state, order)
-  const stage = { id: 'stock', title: `${line.name} is out of stock`, from: 'Pickers', to: MAIL_TO(who), system: refund ? 'Payments and mail' : 'Mail server' }
+  const stage = { id: 'stock', title: `${line.name} is out of stock`, from: 'Pickers', to: MAIL_TO(who), system: refund || voids ? 'Payments and mail' : 'Mail server' }
 
   let s = state
   const records = []
@@ -371,6 +400,13 @@ export function outOfStock(state, orderId, sku) {
       notes.push('payments-sys-api is not deployed, so no money has moved: the lab only notes the refund on the order.')
     }
   }
+  if (voids) {
+    const id = paymentIdOf(order)
+    const psp = s.systemsOfRecord?.psp ?? {}
+    s = { ...s, systemsOfRecord: { ...s.systemsOfRecord, psp: { ...psp, ops: { ...psp.ops, [id]: { ...psp.ops?.[id], voided: s.clock } } } } }
+    records.push(`Payment provider: authorisation ${id} of ${money(total)} voided, no money was taken`)
+    notes.push('The money is only taken when the goods leave, so the lab voids the authorisation at the payment provider: no refund is needed.')
+  }
   const subject = only ? `Your Brightmart order ${orderId} is cancelled: ${line.name} is out of stock` : sub ? `Brightmart order ${orderId}: ${sub.name} replaces ${line.name}` : `Brightmart order ${orderId}: ${money(refund)} back for ${line.name}`
   const mail = mailCustomer(s, changed, subject, who)
   s = mail.state
@@ -379,11 +415,16 @@ export function outOfStock(state, orderId, sku) {
   links.push(mail.ok ? productLink('Mail server') : logLink('notifications-sys-api'))
   const what = sub
     ? `${line.name} is not on the shelf. The customer allows substitutes, so the pickers take ${line.qty} x ${sub.name}${refund ? ` and ${money(refund)} goes back` : ', at the price already paid'}.`
-    : `${line.name} is not on the shelf. ${order.substitutions === true ? 'There is no suitable substitute' : 'The customer does not want substitutes'}, so ${money(refund)} goes back${only ? ' and, with nothing left to pick, the order is cancelled' : ' and the rest of the order goes on'}.`
+    : `${line.name} is not on the shelf. ${order.substitutions === true ? 'There is no suitable substitute' : 'The customer does not want substitutes'}, so ${voids ? `the authorisation of ${money(total)} is voided` : `${money(refund)} goes back`}${only ? ' and, with nothing left to pick, the order is cancelled' : ' and the rest of the order goes on'}.`
   const event = eventOf(s, stage, { what: mail.ok ? what : `${what} The mail to the customer did not leave.`, note: notes.join(' ') || null, product: 'Runtime Manager', links, records })
-  const entry = { sku: line.sku, name: line.name, qty: line.qty, outcome: sub ? 'substituted' : 'refunded', substitute: sub ? { sku: sub.sku, name: sub.name, price } : null, refund, refundId, t: event.t, event }
-  s = withOrder(s, orderId, (o) => ({ items, total: changed.total, substitutionLog: [...(o.substitutionLog ?? []), entry], ...(only && { status: 'CANCELLED' }) }))
-  if (sub) s = { ...s, shop: { ...s.shop, stock: { ...s.shop.stock, [sub.sku]: stockLeft(state, sub) - line.qty } } }
+  const entry = { sku: line.sku, name: line.name, qty: line.qty, outcome: sub ? 'substituted' : 'refunded', substitute: sub ? { sku: sub.sku, name: sub.name, price } : null, refund, refundId, ...(refund > 0 && captured > 0 && { afterCapture: true }), ...(voids && { voided: true }), t: event.t, event }
+  s = withOrder(s, orderId, (o) => ({ items, total: changed.total, substitutionLog: [...(o.substitutionLog ?? []), entry], ...(only && { status: 'CANCELLED', released: true }) }))
+  // SAP: the substitute takes the place of the article on the sales order, so the goods issue lowers the substitute; a
+  // refunded line is rejected, which releases its reservation (as DELETE /reservations/{orderId} of inventory-sys-api)
+  s = changeSalesLine(s, order, line.sku, (item) => {
+    if (sub) item.matnr = sub.sku
+    else item.rejected = '10'
+  })
   // the refund, and the cancellation when nothing is left to pick, go to the subscribing systems
   const now = orderOf(s, orderId)
   const events = [refund > 0 && { type: 'payment.refunded', source: 'payments-sys-api', payload: orderPayload(now, { amount: refund, refundId, reason: `Out of stock: ${line.name}`, source: 'short-pick' }) }, only && { type: 'order.cancelled', source: 'orders-prc-api', payload: orderPayload(now, { reason: `Out of stock: ${line.name}` }) }]

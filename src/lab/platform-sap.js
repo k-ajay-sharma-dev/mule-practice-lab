@@ -31,6 +31,7 @@
 //                                  from the pool, and that session ends after the call: work without COMMIT WORK is lost.
 //   commit(transaction), rollback(transaction)  BAPI_TRANSACTION_COMMIT or ROLLBACK in that session, then the session ends.
 // A failure returns { ok: false, type: 'SAP:CONNECTIVITY' | 'SAP:EXECUTION', error, ms }.
+import { deepClone } from './clone.js'
 
 export const SAP_HOST = 'sap.brightmart.lab'
 export const SID = 'HRP'
@@ -773,7 +774,7 @@ export function sapTick(s) {
 // ---------- screen actions (pure: state in, new state out) ----------
 
 const edit = (state, fn) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   s.sap = fillSap(s.sap)
   const result = fn(s, s.sap, s.clock ?? 0)
   return { state: s, result }

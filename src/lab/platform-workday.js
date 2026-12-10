@@ -28,6 +28,7 @@
 //                               query parameters. { ok, status, ms, rows, url } or { ok: false, type, status, error, ms }.
 //   soap(cfg, op, body)         POST /ccx/service/{tenant}/Human_Resources/v43.0. { ok, ms, ...result } or
 //                               { ok: false, type: 'WSC:SOAP_FAULT', error, fault: { code, string, errors }, ms }.
+import { deepClone } from './clone.js'
 
 export const WD_HOST = 'wd5-impl-services1.workday.lab'
 export const TENANT = 'brightmart1'
@@ -498,7 +499,7 @@ export const workdayTick = (s) => s
 // ---------- screen actions (pure: state in, new state out) ----------
 
 const edit = (state, fn) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   s.workday = fillWorkday(s.workday)
   const result = fn(s, s.workday, s.clock ?? 0)
   return { state: s, result }

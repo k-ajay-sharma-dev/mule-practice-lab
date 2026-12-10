@@ -3,10 +3,13 @@
 // alerts the rules raise (monitoring-model.js RULES), each API with its counts and a sparkline, the health of the
 // messaging (Kafka consumer lag and dead letters, Service Bus, Anypoint MQ), the systems of record and the open
 // ServiceNow incidents. Read-only: every fix happens where the link opens (Runtime Manager, Kafka, Backends,
-// ServiceNow); the only write is the acknowledgement of an alert (state.monitoring.acks).
+// ServiceNow); the writes are the acknowledgement of an alert (state.monitoring.acks) and the replay of the dead letters
+// of a subscriber once its cause is fixed (administrator only, recorded in state.monitoring.replays). Copies that topic
+// retention deleted (lost) cannot be replayed: they are listed apart, with the way to the system of record.
 import { when } from '../../../lab/brightmart-sor.js'
-import { acknowledge, ENV, monitoringView, RULES, SLO, unacknowledge } from '../monitoring-model.js'
-import { Button, DataTable, Kpi, KpiGroup, Page, Section, StatusBadge, statusTone } from '../ui.jsx'
+import { canOpen } from '../auth.js'
+import { acknowledge, ENV, mayReplay, monitoringView, replayDeadLetter, REPLAY_ROLE, RULES, SLO, unacknowledge } from '../monitoring-model.js'
+import { Button, DataTable, Kpi, KpiGroup, Page, Section, StatusBadge, statusTone, useConfirm, useToast } from '../ui.jsx'
 
 const SEVERITY_TONE = { Critical: 'danger', High: 'danger', Medium: 'warning', Low: 'info' }
 const SYSTEM_TONE = { Up: 'success', Slow: 'warning', Down: 'danger' }
@@ -39,6 +42,34 @@ function useOpen(openPlatform) {
 }
 
 const ack = (a) => (a.acked ? `Acknowledged by ${a.ack.by} at ${clock(a.ack.at)}` : 'Triggered')
+const replayText = (r) => (r ? `${clock(r.at)} by ${r.by}: ${r.delivered} delivered${r.failed ? `, ${r.failed} failed again` : ''}${r.waiting ? `, ${r.waiting} waiting` : ''}` : '-')
+
+// Replays the dead letters of one subscriber after a confirmation that says what is re-sent and whether it can work now
+function useReplay(act, user) {
+  const confirm = useConfirm()
+  const toast = useToast()
+  const allowed = canOpen(user, 'monitoring') && mayReplay(user)
+  const run = async (d) => {
+    if (!allowed) return toast(`Your role (${user?.role ?? 'none'}) may not replay dead letters. Ask an ${REPLAY_ROLE}.`, 'error')
+    const ok = await confirm({
+      title: `Replay ${d.dead} dead letter(s) of ${d.name}?`,
+      message: [
+        `The ${d.dead} event(s) in ${d.deadLetter ?? 'the dead letters'} go back to ${d.consumer ?? 'the consumer'} (${d.via === 'Kafka' ? `consumer group ${d.group}` : `subscription ${d.group}`}) with a fresh delivery count and are tried once now.`,
+        `Fix the cause first${d.lastError ? ` (last error: ${d.lastError})` : ''}: a message that fails again is retried every lab minute and goes back to the dead letters after the maximum delivery count.`,
+        d.blocker ? `Warning: ${d.blocker}` : null,
+      ]
+        .filter(Boolean)
+        .join(' '),
+      confirmLabel: d.blocker ? 'Replay anyway' : `Replay ${d.dead}`,
+      tone: d.blocker ? 'danger' : undefined,
+    })
+    if (!ok) return
+    const r = act(replayDeadLetter, d.id, user)
+    // act() reports a clean replay; one where messages failed again or wait is a warning
+    if (r?.ok && !r.clean) toast(r.summary, 'warning')
+  }
+  return { allowed, run }
+}
 
 export default function MonitoringModule({ state, act, user, openPlatform }) {
   const open = useOpen(openPlatform)
@@ -49,6 +80,10 @@ export default function MonitoringModule({ state, act, user, openPlatform }) {
   const down = v.apis.filter((a) => a.status === 'Stopped' || a.status === 'Failed').length
   const systemsDown = v.systems.filter((x) => x.status !== 'Up').length
   const by = user?.name ?? user?.user ?? 'admin'
+  const replay = useReplay(act, user)
+  const dead = v.deadLetters.filter((d) => d.dead > 0)
+  const lost = v.deadLetters.filter((d) => d.lost > 0)
+  const deadOf = (id) => dead.find((d) => d.id === id) ?? null
   return (
     <Page
       title="Monitoring"
@@ -147,6 +182,7 @@ export default function MonitoringModule({ state, act, user, openPlatform }) {
           rowActions={(c) => [
             { label: c.via === 'Kafka' ? 'Consumer group' : 'Service Bus', disabled: !open.allowed, onClick: () => open.to(c.place) },
             { label: 'Logs', disabled: !open.allowed || !c.app, onClick: () => open.to({ product: 'Runtime Manager', app: c.app, tab: 'Logs' }) },
+            ...(replay.allowed && deadOf(c.id) ? [{ label: `Replay ${c.dead} dead letter(s)`, onClick: () => replay.run(deadOf(c.id)) }] : []),
           ]}
           columns={[
             { key: 'name', label: 'Subscriber' },
@@ -161,6 +197,58 @@ export default function MonitoringModule({ state, act, user, openPlatform }) {
           ]}
         />
       </Section>
+      <Section
+        id="dead-letters"
+        title={`Dead letters to replay (${dead.reduce((n, d) => n + d.dead, 0)})`}
+        description={`Events a subscriber gave up on after the maximum delivery count. Fix the cause (start the system or the consumer), then replay them: each goes back to its consumer with a fresh delivery count.${replay.allowed ? '' : ` Only an ${REPLAY_ROLE} may replay.`}`}
+        flush
+      >
+        <DataTable
+          rowKey="id"
+          pageSize={0}
+          rows={dead}
+          emptyText="No subscriber has dead letters."
+          rowActions={(d) => [
+            ...(replay.allowed ? [{ label: `Replay ${d.dead} dead letter(s)`, onClick: () => replay.run(d) }] : []),
+            { label: d.via === 'Kafka' ? 'Consumer group' : 'Service Bus', disabled: !open.allowed, onClick: () => open.to(d.place) },
+            { label: d.systemLink, disabled: !open.allowed, onClick: () => open.to(d.systemPlace) },
+          ]}
+          columns={[
+            { key: 'name', label: 'Subscriber' },
+            { key: 'deadLetter', label: 'Dead-letter queue or topic', mono: true, render: (d) => d.deadLetter ?? '-' },
+            { key: 'dead', label: 'Dead letters', align: 'end', render: (d) => <StatusBadge tone="danger">{d.dead}</StatusBadge> },
+            { key: 'blocker', label: 'Can it work now', render: (d) => (d.blocker ? <StatusBadge tone="warning">{d.blocker}</StatusBadge> : <StatusBadge tone="success">Consumer and system up</StatusBadge>), sortValue: (d) => Number(Boolean(d.blocker)) },
+            { key: 'lastError', label: 'Last error', render: (d) => d.lastError ?? '-' },
+            { key: 'lastReplay', label: 'Last replay', render: (d) => replayText(d.lastReplay), sortValue: (d) => d.lastReplay?.at ?? -1 },
+          ]}
+        />
+        {replay.allowed && dead.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, padding: 12 }}>
+            {dead.map((d) => (
+              <Button key={d.id} size="sm" variant={d.blocker ? 'secondary' : 'primary'} onClick={() => replay.run(d)}>
+                {`Replay ${d.dead} dead letter(s): ${d.name}`}
+              </Button>
+            ))}
+          </div>
+        )}
+      </Section>
+      {lost.length > 0 && (
+        <Section id="lost" title={`Lost: replay from the system of record (${lost.reduce((n, d) => n + d.lost, 0)})`} description="Topic retention deleted these events before the consumer read them. They are not in any dead-letter queue and cannot be replayed from here: send them again from the system of record that holds the business data." flush>
+          <DataTable
+            rowKey="id"
+            pageSize={0}
+            rows={lost}
+            rowActions={(d) => [{ label: d.systemLink, disabled: !open.allowed, onClick: () => open.to(d.systemPlace) }]}
+            columns={[
+              { key: 'name', label: 'Subscriber' },
+              { key: 'group', label: 'Consumer group', mono: true },
+              { key: 'lost', label: 'Lost', align: 'end', render: (d) => <StatusBadge tone="danger">{d.lost}</StatusBadge> },
+              { key: 'lostKeys', label: 'Business keys', mono: true, render: (d) => (d.lostKeys.length > 6 ? `${d.lostKeys.slice(0, 6).join(', ')} and ${d.lostKeys.length - 6} more` : d.lostKeys.join(', ') || '-'), sortable: false },
+              { key: 'systemLink', label: 'Where to recover', render: (d) => (open.allowed ? <Button size="sm" variant="link" icon="external" onClick={() => open.to(d.systemPlace)}>{d.systemLink}</Button> : d.systemLink), sortable: false },
+            ]}
+          />
+        </Section>
+      )}
       <Section title="Queues and dead-letter topics" flush>
         <DataTable
           rowKey="key"

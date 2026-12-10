@@ -21,9 +21,11 @@
 //  - state.backends: a system of record stopped ({ up: false }) or slowed ({ ms }) on the Backends page;
 //  - state.servicenow: the incidents the monitoring and the consumers raised.
 //
-// State of its own: state.monitoring.acks = { [alertId]: { by, at } }, written by acknowledge() / unacknowledge().
+// State of its own: state.monitoring.acks = { [alertId]: { by, at } }, written by acknowledge() / unacknowledge();
+// state.monitoring.replays = [{ by, role, at, sub, name, replayed, delivered, failed, waiting }] (newest last), written by
+// replayDeadLetter(), the audit of who replayed which dead letters.
 import { HOUR, MINUTE } from '../../lab/platform.js'
-import { backlog, CLUSTER, LAG_ALERT_MS, SB_TOPIC, SUBSCRIBERS } from '../../lab/brightmart-events.js'
+import { backlog, CLUSTER, LAG_ALERT_MS, MAX_ATTEMPTS, productOfSystem, replayDeadLetters, SB_TOPIC, SUBSCRIBERS, systemName } from '../../lab/brightmart-events.js'
 import { lagOf, topicCount } from '../../lab/platform-kafka.js'
 import { countsOf, DLQ } from '../../lab/platform-servicebus.js'
 import { CHOICES, displayOf, rowsOf } from '../../lab/platform-servicenow.js'
@@ -324,10 +326,108 @@ export function monitoringView(state) {
   const msg = messaging(state)
   const sys = systems(state)
   const inc = incidents(state)
-  return { overview: overview(state), apis, messaging: msg, systems: sys, incidents: inc, alerts: alerts(state, { apis, messaging: msg, systems: sys, incidents: inc }) }
+  return { overview: overview(state), apis, messaging: msg, systems: sys, incidents: inc, alerts: alerts(state, { apis, messaging: msg, systems: sys, incidents: inc }), deadLetters: deadLetters(state) }
 }
 
-// ---------- the only writes: acknowledgements ----------
+// ---------- dead letters and their replay ----------
+
+export const REPLAY_ROLE = 'Operations administrator' // the only role that may replay dead letters
+export const mayReplay = (user) => user?.role === REPLAY_ROLE
+
+const SERVERS = { sql: 'brightmart-sql', oracle: 'brightmart-ora' }
+// where the records of a subscriber live: the Databases console on its server, or the console page of its system
+const systemPlace = (sub) => (SERVERS[sub.system] ? { product: 'Databases', server: SERVERS[sub.system] } : { product: productOfSystem(sub.system) })
+const systemLink = (sub) => (SERVERS[sub.system] ? `Open ${SERVERS[sub.system]} in Databases` : `Open ${productOfSystem(sub.system)}`)
+
+// Why a replay of the subscriber would fail again now, or null. A cheap look at what the engine checks when it delivers
+// (brightmart-events.js attempt): the consumer app must run and the system behind it must answer.
+function blockerOf(state, sub) {
+  const app = deployedConsumer(state, sub)
+  if (app && app.status !== 'Running') return `The consumer ${app.name} is ${String(app.status).toLowerCase()}: replayed messages wait until it runs again.`
+  if (sub.backend && state?.backends?.[sub.backend]?.up === false) return `${ENTERPRISE_BACKENDS[sub.backend]?.name ?? systemName(sub.system)} is still down: the replay will fail again.`
+  const server = SERVERS[sub.system]
+  if (server && state?.databases?.servers?.[server]?.up === false) return `The database ${server} is still down: the replay will fail again.`
+  return null
+}
+
+// One row per subscriber of the event backbone with dead-lettered or lost copies:
+// { id, name, group, via, dead, lost, deadLetter, lastError, lostKeys, blocker, consumer, place, systemPlace, systemLink,
+//   lastReplay }
+export function deadLetters(state) {
+  const by = {}
+  for (const e of state?.eventBus?.events ?? [])
+    for (const c of e.copies ?? []) {
+      if (!c.sub || !SUBSCRIBERS[c.sub] || (c.status !== 'dead' && c.status !== 'lost')) continue
+      const x = (by[c.sub] ??= { dead: 0, lost: 0, deadLetter: null, lastError: null, lastAt: -Infinity, lostKeys: [] })
+      if (c.status === 'dead') {
+        x.dead += 1
+        x.deadLetter ??= c.deadLetter ?? null
+        if ((c.at ?? 0) >= x.lastAt) Object.assign(x, { lastAt: c.at ?? 0, lastError: c.error ?? null })
+      } else {
+        x.lost += 1
+        if (e.key && !x.lostKeys.includes(e.key)) x.lostKeys.push(e.key)
+      }
+    }
+  const replays = state?.monitoring?.replays ?? []
+  return Object.entries(by).map(([id, x]) => {
+    const sub = SUBSCRIBERS[id]
+    const app = deployedConsumer(state, sub)
+    return {
+      id,
+      name: sub.name,
+      group: sub.group,
+      via: sub.via === 'servicebus' ? 'Service Bus' : 'Kafka',
+      dead: x.dead,
+      lost: x.lost,
+      deadLetter: x.deadLetter,
+      lastError: x.lastError,
+      lostKeys: x.lostKeys,
+      blocker: x.dead ? blockerOf(state, sub) : null,
+      consumer: app?.name ?? null,
+      place: sub.via === 'servicebus' ? places.serviceBus() : places.group(sub.group),
+      systemPlace: systemPlace(sub),
+      systemLink: systemLink(sub),
+      lastReplay: [...replays].reverse().find((r) => r.sub === id) ?? null,
+    }
+  })
+}
+
+// Replays the dead letters of one subscriber (brightmart-events.js replayDeadLetters): each goes back to its consumer
+// with a fresh delivery count and gets one attempt now. A copy that fails again is retried every lab minute and goes
+// back to the dead letters after MAX_ATTEMPTS. Records who replayed it (state.monitoring.replays). For act():
+// replayDeadLetter(state, subId, user) -> { state, ok, message, summary, clean, replayed, delivered, failed, waiting }
+export function replayDeadLetter(state, subId, user) {
+  if (!mayReplay(user)) return { state, ok: false, message: `Your role (${user?.role ?? 'none'}) may not replay dead letters. Ask an ${REPLAY_ROLE}.` }
+  const sub = SUBSCRIBERS[subId]
+  if (!sub) return { state, ok: false, message: `There is no subscriber ${subId}.` }
+  const keys = new Set()
+  for (const e of state?.eventBus?.events ?? []) for (const c of e.copies ?? []) if (c.sub === subId && c.status === 'dead') keys.add(e.id)
+  if (!keys.size) return { state, ok: false, message: `${sub.name} has no dead letters to replay.` }
+  const r = replayDeadLetters(state, subId)
+  const count = { delivered: 0, failed: 0, waiting: 0 }
+  for (const e of r.state.eventBus?.events ?? []) {
+    if (!keys.has(e.id)) continue
+    const c = e.copies.find((x) => x.sub === subId)
+    if (c?.status === 'delivered') count.delivered += 1
+    else if (c?.status === 'waiting') count.waiting += 1
+    else count.failed += 1
+  }
+  const at = r.state.clock ?? 0
+  const entry = { by: user?.user ?? user?.name ?? 'admin', role: user?.role ?? '', at, sub: subId, name: sub.name, replayed: r.replayed, ...count }
+  const replays = [...(r.state.monitoring?.replays ?? []), entry].slice(-50)
+  const next = { ...r.state, monitoring: { ...r.state.monitoring, replays } }
+  const parts = [
+    count.delivered && `${count.delivered} delivered`,
+    count.failed && `${count.failed} failed again (retried every lab minute, back to the dead letters after ${MAX_ATTEMPTS} attempts)`,
+    count.waiting && `${count.waiting} waiting for the consumer to run`,
+  ].filter(Boolean)
+  const summary = `Replayed ${r.replayed} dead letter(s) of ${sub.name}: ${parts.join(', ')}.`
+  // act() reports `message` as a success; a replay that did not deliver everything is left to the caller to report as a warning
+  const clean = count.delivered === r.replayed
+  return { state: next, ok: true, message: clean ? summary : null, summary, clean, replayed: r.replayed, ...count }
+}
+
+// ---------- the other writes: acknowledgements ----------
 
 export function acknowledge(state, alertId, by = 'admin') {
   if (!alertId) return { state, ok: false, message: 'No alert to acknowledge.' }

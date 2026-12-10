@@ -25,6 +25,7 @@
 //   runtimes:  { [apiId]: policy engine runtime (rate limit windows) }
 // }
 // An API on a gateway is an API Manager instance with runtime 'Flex Gateway', gateway, basePath, port and upstream.
+import { deepClone } from './clone.js'
 
 const MINUTE = 60000
 const BASE = Date.UTC(2026, 10, 2) // the epoch of the lab clock, the same as platform.js
@@ -130,7 +131,7 @@ export const isPlaceholder = (f) => Boolean(f) && !f.gateways
 // A console saved while this file was a placeholder gets the gateway on first use. Returns a new state.
 export function upgradeFlex(state) {
   if (!isPlaceholder(state?.flex)) return state
-  const s = structuredClone(state)
+  const s = deepClone(state)
   s.flex = { ...consoleFlex(s.clock), created: state.flex.created ?? s.clock }
   if (!s.apis.some((a) => a.id === OPEN_API)) s.apis.push(consoleApi(s.clock))
   syncAll(s)
@@ -138,12 +139,12 @@ export function upgradeFlex(state) {
 }
 // What a screen shows for a state without Flex Gateway: the console defaults, read only
 export function previewFlex(state) {
-  const s = structuredClone({ ...state, flex: { created: state.clock } })
+  const s = deepClone({ ...state, flex: { created: state.clock } })
   return upgradeFlex(s)
 }
 
 const edit = (state, fn) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   fn(s)
   return s
 }

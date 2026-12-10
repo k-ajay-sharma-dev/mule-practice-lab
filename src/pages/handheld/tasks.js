@@ -112,7 +112,10 @@ export function receive(state, { poId, sku, qty, user }) {
   if (!line) return fail(state, `${sku} is not on purchase order ${poId}.`)
   const n = Number(qty)
   if (!Number.isInteger(n) || n < 1) return fail(state, 'Enter the quantity received, 1 or more.')
-  if (n > line.qty) return fail(state, `Over-receipt: purchase order ${poId} has ${line.qty} of ${sku}. Refuse the extra or call the buyer.`)
+  // line.qty is what is still open on the purchase order (ordered or confirmed, less what was received before)
+  if (n > line.qty) return fail(state, `Over-receipt: purchase order ${poId} has ${line.qty} of ${sku} still to receive. Refuse the extra ${n - line.qty} or call the buyer.`)
+  // with a shipping notice the pallet is checked against what the notice announced
+  if (line.asnQty !== null && line.asnQty !== undefined && n > line.asnQty) return fail(state, line.asnQty ? `More than the shipping notice: ${line.asnQty} of ${sku} announced for ${poId}. Count again, or refuse the extra ${n - line.asnQty}.` : `No shipping notice announces more ${sku} for ${poId}. Ask the supplier for a notice before receiving.`)
   const r = control.receiveGoods(state, { sku, qty: n, poId, note: user ? `received by ${user}` : '' })
   if (!r.ok) return r
   let lpn = ''
@@ -122,7 +125,8 @@ export function receive(state, { poId, sku, qty, user }) {
     const doc = r.state.shop?.movements?.[0]?.doc ?? ''
     return { ...h, seq, putaway: [...h.putaway, { lpn, sku, name: line.name, qty: n, from: RECEIVING_DOOR, to: sor.binOf(sku), poId, doc, t: r.state.clock, by: user ?? '', done: null }] }
   })
-  return { state: next, ok: true, message: `${r.message} Pallet ${lpn} is waiting at ${RECEIVING_DOOR} for putaway.` }
+  const rest = line.qty - n
+  return { state: next, ok: true, message: `${r.message} Pallet ${lpn} is waiting at ${RECEIVING_DOOR} for putaway.${rest ? ` ${rest} of ${sku} still to come on ${poId}.` : ''}` }
 }
 
 export const putawayTasks = (state) => handheldOf(state).putaway.filter((t) => !t.done)

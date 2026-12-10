@@ -15,6 +15,7 @@
 // Mule Database connector: pooling-profile maxPoolSize default 5, maxWait 0 means wait with no limit, queryTimeout 0
 // means no timeout, Oracle JDBC fetch size default 10. Error types DB:CONNECTIVITY, DB:QUERY_EXECUTION, DB:BAD_SQL_SYNTAX.
 // Everything marked "lab-made" is a simplification of the lab and not how a real server behaves.
+import { deepClone } from './clone.js'
 
 const MINUTE = 60000
 export const SQLSERVER = 'sqlserver'
@@ -1424,7 +1425,7 @@ function recordDeadlock(srv, now, ids, victim, wanted) {
 }
 // A deadlock report added by a lab, for the deadlock graph view
 export function addDeadlock(state, name, d) {
-  const s = upgradeDatabases(structuredClone(state))
+  const s = upgradeDatabases(deepClone(state))
   const srv = ensureSeed(serverOf(s, name))
   if (!srv) return s
   srv.deadlocks.push({ id: `dl-${srv.deadlocks.length + 1}-${d.t}`, ...d })
@@ -1857,7 +1858,7 @@ export const splitScript = (text) =>
 
 // The query window: runs each statement of the script on the console session. Returns grids, messages and plans.
 export function runSql(state, name, text, { actualPlan = false } = {}) {
-  const s = upgradeDatabases(structuredClone(state))
+  const s = upgradeDatabases(deepClone(state))
   const srv = ensureSeed(serverOf(s, name))
   if (!srv) return { state, out: { grids: [], messages: [`Cannot connect to ${name}.`], error: true } }
   const out = { grids: [], messages: [], plans: [], error: false, ms: 0 }
@@ -1903,7 +1904,7 @@ export function runSql(state, name, text, { actualPlan = false } = {}) {
 
 // Display Estimated Execution Plan (SSMS) or Explain Plan (SQL Developer) for the first statement of the script
 export function showPlan(state, name, text) {
-  const s = upgradeDatabases(structuredClone(state))
+  const s = upgradeDatabases(deepClone(state))
   const srv = ensureSeed(serverOf(s, name))
   if (!srv) return { ok: false, state, text: `Cannot connect to ${name}.` }
   const sess = consoleOf(srv, s.clock)
@@ -1946,7 +1947,7 @@ function kill(s, srv, id, by, serial) {
 }
 // Activity Monitor, Kill Process
 export function killSession(state, name, id) {
-  const s = upgradeDatabases(structuredClone(state))
+  const s = upgradeDatabases(deepClone(state))
   const srv = ensureSeed(serverOf(s, name))
   if (!srv) return { ok: false, state, text: `Cannot connect to ${name}.` }
   const me = consoleOf(srv, s.clock)

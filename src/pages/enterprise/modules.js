@@ -23,6 +23,7 @@ const LIST = [
   { id: 'carts', name: 'Carts', group: 'service', portals: ['ops'], text: 'Carts customers have not checked out', component: lazy(() => import('./modules/carts.jsx')) },
   { id: 'warehouse', name: 'Warehouse', group: 'supply-chain', portals: ['ops'], text: 'Waves, picking, packing and shipping', component: lazy(() => import('./modules/warehouse.jsx')) },
   { id: 'inventory', name: 'Inventory', group: 'supply-chain', portals: ['ops'], text: 'Stock, reorder points, goods receipts', component: lazy(() => import('./modules/inventory.jsx')) },
+  { id: 'invoices', name: 'Supplier invoices', group: 'supply-chain', portals: ['ops'], text: 'Invoices of the suppliers, three-way match and payment blocks', component: lazy(() => import('./modules/invoices.jsx')) },
   { id: 'shipments', name: 'Shipments', group: 'supply-chain', portals: ['ops'], text: 'Parcels, carriers and scans', component: lazy(() => import('./modules/shipments.jsx')) },
   { id: 'products', name: 'Products', group: 'merchandising', portals: ['ops'], text: 'Product information and publishing', component: lazy(() => import('./modules/products.jsx')) },
   { id: 'pricing', name: 'Pricing', group: 'merchandising', portals: ['ops'], text: 'Price book and promotions', component: lazy(() => import('./modules/pricing.jsx')) },

@@ -4,6 +4,8 @@
 html.lt-docked body { margin-right: var(--lt-w, 440px); }
 /* full-window apps (the till) sit beside the drawer too */
 html.lt-docked .pos-app, html.lt-docked .wm { right: var(--lt-w, 440px); }
+/* pop-up notices of Operations stay beside the drawer, not under it */
+html.lt-docked .ent-toasts { right: calc(var(--lt-w, 440px) + 16px); }
 
 .lt-tab,
 .lt-drawer {
@@ -162,6 +164,7 @@ html.lt-docked .pos-app, html.lt-docked .wm { right: var(--lt-w, 440px); }
 @media (max-width: 640px) {
   html.lt-docked body { margin-right: 0; }
   html.lt-docked .pos-app, html.lt-docked .wm { right: 0; }
+  html.lt-docked .ent-toasts { right: 16px; }
   .lt-tab { top: auto; bottom: 88px; right: 8px; padding: 6px 10px; border: 1px solid var(--lt-line); border-radius: 16px; writing-mode: horizontal-tb; transform: none; }
   .lt-tab-count { transform: none; }
   .lt-drawer { top: auto; left: 0; width: 100%; height: 62vh; height: 62dvh; border-left: 0; border-top: 1px solid var(--lt-line); border-radius: 12px 12px 0 0; box-shadow: 0 -8px 24px rgb(0 0 0 / 0.4); }
@@ -179,4 +182,5 @@ html.lt-docked .pos-app, html.lt-docked .wm { right: var(--lt-w, 440px); }
   .lt-drawer { display: none; }
   html.lt-docked body { margin-right: 0; }
   html.lt-docked .pos-app, html.lt-docked .wm { right: 0; }
+  html.lt-docked .ent-toasts { right: 16px; }
 }

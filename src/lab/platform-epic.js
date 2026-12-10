@@ -27,6 +27,7 @@
 //   next(token, url)            the next page of a search, from the url of link next.
 //   wait(seconds)               lab-made: the app sleeps, for example the Retry-After of a 429. Later calls happen later.
 // A 4xx answer has an OperationOutcome as its body. The app side failure of the key store gives status 0 and an error.
+import { deepClone } from './clone.js'
 
 export const ORG = 'Bayview Health'
 export const HOST = 'fhir.bayview.example'
@@ -595,7 +596,7 @@ export function epicTick(s) {
 // ---------- screen actions (pure: state in, new state out) ----------
 
 const edit = (state, fn) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   s.epic = fillEpic(s.epic)
   const result = fn(s, s.epic, s.clock ?? 0)
   return { state: s, result }

@@ -427,6 +427,7 @@ function commitOn(s, c, topic, gid, partition, offset, app, principal = null) {
 }
 
 // Lag of each partition: the end offset less the committed one. A partition with no committed offset has no lag yet.
+// lab-made: records retention already deleted are not counted, only the ones the group can still read.
 export function lagOf(c, topic, gid) {
   const t = c?.topics[topic]
   const g = c?.groups[gid]
@@ -434,7 +435,7 @@ export function lagOf(c, topic, gid) {
   if (!g) return ERR.group(gid)
   const partitions = t.partitions.map((p) => {
     const committed = g.offsets[topic]?.[p.id] ?? null
-    return { partition: p.id, committed, start: startOf(p), end: endOf(p), lag: committed === null ? null : Math.max(0, endOf(p) - committed), member: ownerOf(g, topic, p.id)?.client ?? null }
+    return { partition: p.id, committed, start: startOf(p), end: endOf(p), lag: committed === null ? null : Math.max(0, endOf(p) - Math.max(committed, startOf(p))), member: ownerOf(g, topic, p.id)?.client ?? null }
   })
   return { ok: true, partitions, total: partitions.reduce((n, p) => n + (p.lag ?? 0), 0) }
 }

@@ -12,6 +12,7 @@
 // - promotions-sys-api failed its last deploy in Sandbox, loyalty-sys-api is stopped in Sandbox.
 // - five APIs of phase 3 are designed and published in Exchange as development versions, and not deployed yet.
 // - replenishment-nightly-job runs every night at 02:30.
+import { deepClone } from './clone.js'
 import { at, callApi, newApi, newApp } from './platform.js'
 import { change, creds, OPS, policy } from './platform-kit.js'
 import { LAYER_PROPERTY } from './platform-led.js'
@@ -162,7 +163,7 @@ const jarOf = (name, build) => ({ pkg: name, autodiscovery: { apiId: '${api.id}'
 
 // Adds the estate to the open console. The guided labs do not use it.
 export function addEnterprise(state) {
-  let s = structuredClone(state)
+  let s = deepClone(state)
   // v1 before v2, so Exchange shows the newest version of each asset first
   const order = ESTATE.map((d, i) => ({ d, i })).sort((a, b) => (a.d.asset && a.d.asset === b.d.asset ? (a.d.apiVersion < b.d.apiVersion ? -1 : 1) : a.i - b.i))
   s.assets.push(...order.map(({ d, i }) => assetOf(d, i)))
@@ -225,7 +226,7 @@ function estateCalls(state) {
     for (const env of ['Sandbox', 'Production']) {
       const app = s.apps.find((a) => a.name === from && a.env === env)
       if (!app || key in (app.props ?? {})) continue
-      if (s === state) s = structuredClone(state)
+      if (s === state) s = deepClone(state)
       s.apps.find((a) => a.name === from && a.env === env).props[key] = internal(to, env)
       const api = s.apis.find((a) => a.env === env && a.label === `${to}-${short(env)}`) // by label: older saves have older IDs
       if (api && !api.contracts.some((c) => c.client === from)) api.contracts.push(ok(from))
@@ -234,12 +235,12 @@ function estateCalls(state) {
   // systems filled before they held the records of the landscape: the article of the web shop in SAP, the retail
   // customers in Salesforce. A placeholder gets them when it fills.
   if (s.sap?.sid && !s.sap.materials?.['H-100']) {
-    if (s === state) s = structuredClone(state)
+    if (s === state) s = deepClone(state)
     s.sap.materials['H-100'] = { text: 'Brightmart Oat Milk 1L', plant: '1000', sloc: '0001', unrestricted: 340, lockedBy: null }
   }
   for (const org of Object.keys(s.salesforce?.orgs ?? {})) {
     if (s.salesforce.orgs[org].records?.Account?.some((a) => a.Brightmart_Customer_Id__c === BRIGHTMART_CUSTOMERS[0][1])) continue
-    if (s === state) s = structuredClone(state)
+    if (s === state) s = deepClone(state)
     for (const [name, hc, tier, city, country, email] of BRIGHTMART_CUSTOMERS) {
       const [acc] = seedAccounts(s, org, [{ Name: name, Type: 'Customer', BillingCity: city, BillingCountry: country, Brightmart_Customer_Id__c: hc, Loyalty_Tier__c: tier }])
       const [first, last] = name.split(' ')
@@ -248,13 +249,13 @@ function estateCalls(state) {
   }
   // the trade customers of the Partner portal: their sold-to party in SAP and their business account in Salesforce
   if (s.sap?.sid && Object.keys(TRADE_SOLD_TO).some((k) => !s.sap.customers?.[k])) {
-    if (s === state) s = structuredClone(state)
+    if (s === state) s = deepClone(state)
     for (const [k, c] of Object.entries(TRADE_SOLD_TO)) s.sap.customers[k] ??= structuredClone(c)
   }
   for (const org of Object.keys(s.salesforce?.orgs ?? {})) {
     const missing = BRIGHTMART_BUSINESS.filter((b) => !s.salesforce.orgs[org].records?.Account?.some((a) => a.Brightmart_Customer_Id__c === b.account.Brightmart_Customer_Id__c))
     if (!missing.length) continue
-    if (s === state) s = structuredClone(state)
+    if (s === state) s = deepClone(state)
     for (const b of missing) {
       const [acc] = seedAccounts(s, org, [b.account])
       if (acc?.id) seedAccounts(s, org, [{ ...b.contact, AccountId: acc.id }], 'Contact')

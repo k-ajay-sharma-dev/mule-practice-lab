@@ -30,7 +30,7 @@
 //   copy  = { sub, system, name, app, via, status, attempts, record: { id, text }, error, since, at, byLab, note }
 //   status: origin (written by the source system itself) | sync (written by the API call that made the event) |
 //           delivered | waiting (the consumer is not running, or the event waits in the outbox) | retrying | dead
-import { createTopic, endOf, kafkaCtx } from './platform-kafka.js'
+import { createTopic, endOf, kafkaCtx, startOf } from './platform-kafka.js'
 import { runSql, serverOf, tablesOf, upgradeDatabases } from './platform-db.js'
 import { fillSnowflake, script, asUser } from './platform-snowflake.js'
 import { addContainer, putFile } from './platform-systems.js'
@@ -189,10 +189,19 @@ export const EVENTS = {
   'payment.captured': { title: 'Payment captured', topic: TOPICS.payments, key: 'orderId', source: 'payments-sys-api', subs: ['sap', 'reporting', 'dw', 'archive'] },
   'payment.declined': { title: 'Payment declined', topic: TOPICS.payments, key: 'orderId', source: 'payments-sys-api', subs: ['crm', 'reporting', 'dw', 'archive', 'siem'] },
   'payment.refunded': { title: 'Payment refunded', topic: TOPICS.payments, key: 'orderId', source: 'payments-sys-api', subs: ['sap', 'crm', 'reporting', 'dw', 'archive', 'siem', 'notify'] },
+  // an order cancelled before the capture: no money was taken, so no refund document in SAP and no refund mail
+  'payment.voided': { title: 'Payment authorisation voided', topic: TOPICS.payments, key: 'orderId', source: 'payments-sys-api', subs: ['crm', 'reporting', 'dw', 'archive', 'siem'] },
   'stock.adjusted': { title: 'Stock adjusted', topic: TOPICS.inventory, key: 'sku', source: 'inventory-sys-api', subs: ['sap!', 'reporting', 'dw', 'archive', 'siem'] },
   'stock.counted': { title: 'Stock counted', topic: TOPICS.inventory, key: 'sku', source: 'warehouse-sys-api', subs: ['sap!', 'reporting', 'dw', 'archive'] },
   'stock.received': { title: 'Goods received', topic: TOPICS.inventory, key: 'sku', source: 'warehouse-sys-api', subs: ['sap!', 'reporting', 'dw', 'archive'] },
   'purchase-order.created': { title: 'Purchase order created', topic: TOPICS.purchasing, key: 'poId', source: 'purchasing-prc-api', subs: ['sap!', 'edi', 'reporting', 'dw', 'archive'] },
+  // the inbound supply chain (brightmart-inbound.js): SAP writes each document itself, the event announces it
+  'purchase-order.confirmed': { title: 'Purchase order confirmed', topic: TOPICS.purchasing, key: 'poId', source: 'purchasing-prc-api', subs: ['sap!', 'reporting', 'dw', 'archive'] },
+  'asn.received': { title: 'Shipping notice received', topic: TOPICS.purchasing, key: 'poId', source: 'purchasing-prc-api', subs: ['sap!', 'reporting', 'dw', 'archive'] },
+  'purchase-order.received': { title: 'Purchase order received in full', topic: TOPICS.purchasing, key: 'poId', source: 'warehouse-sys-api', subs: ['sap!', 'reporting', 'dw', 'archive'] },
+  'invoice.received': { title: 'Supplier invoice received', topic: TOPICS.purchasing, key: 'poId', source: 'purchasing-prc-api', subs: ['reporting', 'dw', 'archive'] },
+  'invoice.matched': { title: 'Supplier invoice matched', topic: TOPICS.purchasing, key: 'poId', source: 'purchasing-prc-api', subs: ['sap!', 'reporting', 'dw', 'archive'] },
+  'invoice.blocked': { title: 'Supplier invoice blocked for payment', topic: TOPICS.purchasing, key: 'poId', source: 'purchasing-prc-api', subs: ['sap!', 'reporting', 'dw', 'archive', 'siem'] },
   'price.changed': { title: 'Price changed', topic: TOPICS.catalog, key: 'sku', source: 'prices-sys-api', subs: ['sap', 'pos', 'dw', 'archive', 'siem'] },
   'promotion.changed': { title: 'Promotion changed', topic: TOPICS.catalog, key: 'code', source: 'promotions-sys-api', subs: ['pos', 'dw', 'archive'] },
   'product.published': { title: 'Product published', topic: TOPICS.catalog, key: 'sku', source: 'products-sys-api', subs: ['sap', 'pos', 'dw', 'archive'] },
@@ -209,7 +218,7 @@ const WHEN = {
   carrier: (ev) => byCarrier(ev.payload),
   pod: (ev) => byCarrier(ev.payload),
   notify: (ev) => ev.type !== 'payment.refunded' || ev.payload.source === 'psp',
-  sap: (ev) => (ev.type.startsWith('stock.') || ev.type === 'purchase-order.created' ? true : ev.type === 'price.changed' || ev.type === 'product.published' || Boolean(ev.payload.salesOrder) || ev.type.startsWith('payment.')),
+  sap: (ev) => (ev.type.startsWith('stock.') || ev.topic === TOPICS.purchasing ? true : ev.type === 'price.changed' || ev.type === 'product.published' || Boolean(ev.payload.salesOrder) || ev.type.startsWith('payment.')),
 }
 
 export const eventTypes = () => Object.keys(EVENTS)
@@ -337,6 +346,72 @@ function commit(s, ev, sub) {
     g.offsets[ev.topic][p.id] = open.length ? Math.min(...open) : endOf(p)
   }
 }
+// retention.bytes deletes the oldest records of a partition whether or not a group has read them. A copy still waiting
+// for its consumer whose record is gone can never be consumed: it is lost, as in real Kafka (the consumer gets
+// OffsetOutOfRange and resets), and the committed offset of its group moves on. Changes the draft.
+function loseTrimmed(s) {
+  const topics = s.kafka?.clusters?.[CLUSTER]?.topics
+  if (!topics) return
+  const lost = {} // per subscriber and topic: { n, app, parts: { [partition]: { from, to } } }
+  for (const ev of busOf(s).events) {
+    if (!ev.produced || ev.partition === null || ev.partition === undefined) continue
+    const p = topics[ev.topic]?.partitions?.[ev.partition]
+    if (!p || ev.offset >= startOf(p)) continue
+    for (const c of ev.copies) {
+      if (c.via !== 'kafka' || !isOpen(c)) continue
+      const app = c.app ?? SUBSCRIBERS[c.sub].group
+      Object.assign(c, { status: 'lost', at: s.clock, error: `Lost: retention.bytes of ${ev.topic} deleted partition ${ev.partition} offset ${ev.offset} before ${app} read it (the log now starts at offset ${startOf(p)}). The consumer will never see it.` })
+      logLine(s, c.app, 'ERROR', `${ev.type} ${ev.key}: ${c.error}`, ev.cid)
+      commit(s, ev, SUBSCRIBERS[c.sub])
+      lost[c.sub] ??= []
+      lost[c.sub].push({ topic: ev.topic, partition: ev.partition, offset: ev.offset, app })
+    }
+  }
+  // The lag incident of the subscriber says so, never "caught up": one work note with the running total of what this
+  // incident lost, kept up to date; resolved with it once nothing waits, else kept open In Progress.
+  const bus = busOf(s)
+  for (const [id, list] of Object.entries(lost)) {
+    const key = `lag:${id}`
+    // data loss always has an incident: the lag incident when one is open, else one opened under the same key, so a
+    // later lag alert of the subscriber finds it open and does not raise a second
+    const sub = SUBSCRIBERS[id]
+    const dataLoss = (t, topic) => `Data loss: ${t.n} message(s) of ${topic} deleted by retention before ${t.app} read them`
+    let rec = openIncident(s, key)
+    if (!rec) raise(s, key, { short_description: dataLoss({ n: list.length, app: list[0].app }, list[0].topic), description: `Consumer group ${sub.group} on ${list[0].topic} did not read its messages before retention.bytes deleted them.`, category: 'software', impact: '2', urgency: '2', correlation_id: key })
+    rec = openIncident(s, key)
+    if (!rec) continue
+    bus.lost ??= {}
+    if (bus.lost[id]?.incident !== rec.number) bus.lost[id] = { incident: rec.number, topics: {}, raised: rec.short_description.startsWith('Data loss:') }
+    for (const x of list) {
+      const t = (bus.lost[id].topics[x.topic] ??= { n: 0, app: x.app, parts: {} })
+      const r = (t.parts[x.partition] ??= { from: x.offset, to: x.offset })
+      Object.assign(r, { from: Math.min(r.from, x.offset), to: Math.max(r.to, x.offset) })
+      t.n += 1
+    }
+    // the data-loss incident keeps its headline up to date with the running total
+    if (bus.lost[id].raised) rec.short_description = Object.entries(bus.lost[id].topics).map(([topic, t]) => dataLoss(t, topic)).join('; ')
+    const text = lossText(bus, id)
+    const old = (rec.work_notes ?? []).find((n) => n.lost)
+    if (old) Object.assign(old, { t: stampOf(s.clock), text })
+    else rec.work_notes = [...(rec.work_notes ?? []), { t: stampOf(s.clock), by: 'integration.monitor', text, lost: true }]
+    const still = bus.events.some((e) => e.copies.some((c) => c.sub === id && isOpen(c)))
+    if (still) Object.assign(rec, { state: '2', sys_updated_on: stampOf(s.clock), sys_updated_by: 'integration.monitor' })
+    else resolve(s, key, text)
+  }
+}
+// what the lag incident of a subscriber lost to retention, or null
+function lossText(bus, id) {
+  const topics = Object.entries(bus.lost?.[id]?.topics ?? {})
+  if (!topics.length) return null
+  return topics
+    .map(([topic, t]) => {
+      const where = Object.entries(t.parts)
+        .map(([p, r]) => `partition ${p} offsets ${r.from}-${r.to}`)
+        .join(', ')
+      return `${t.n} message(s) lost: retention.bytes of ${topic} deleted them before ${t.app} read them (${where}). Data loss: replay from the system of record.`
+    })
+    .join(' ')
+}
 function deadLetterKafka(s, ev, sub, error) {
   const dlt = `${ev.topic}.dlt`
   if (!ensureTopic(s, dlt, 1)) return null
@@ -441,6 +516,13 @@ function originSap(s, ev) {
     const po = y.pos?.[p.poId]
     return { id: p.poId, text: po ? `Purchase order ${p.poId}: ${p.qty} x ${p.sku}, vendor ${po.vendor || 'Northwind'}` : `Purchase order ${p.poId}: ${p.qty} x ${p.sku}`, place: { product: 'SAP', tcode: 'SE37' } }
   }
+  if (ev.type === 'purchase-order.confirmed') return { id: p.poId, text: `Purchase order ${p.poId}: order confirmation ${p.status} (${(p.lines ?? []).map((l) => `${l.qty} x ${l.sku}`).join(', ')})`, place: { product: 'SAP', tcode: 'ME23N' } }
+  if (ev.type === 'asn.received') return { id: p.asn, text: `Inbound delivery ${p.asn} for purchase order ${p.poId}, arrives ${p.eta}`, place: { product: 'SAP', tcode: 'VL33N' } }
+  if (ev.type === 'purchase-order.received') return { id: p.poId, text: `Purchase order ${p.poId} received in full: delivery completed`, place: { product: 'SAP', tcode: 'ME23N' } }
+  if (ev.type === 'invoice.matched' || ev.type === 'invoice.blocked') {
+    const inv = y.invoices?.[p.doc]
+    return { id: p.doc, text: `Invoice document ${p.doc} (${p.number}, ${money(p.amount)}) for ${p.poId}: ${ev.type === 'invoice.matched' ? (p.released ? 'payment block released (MRBR)' : 'posted, free for payment') : `payment block R, ${(inv?.reasons ?? p.reasons ?? []).join(', ')}`}`, place: { product: 'SAP', tcode: ev.type === 'invoice.blocked' || p.released ? 'MRBR' : 'MIR4' } }
+  }
   const delta = num(p.delta)
   const mvt = ev.type === 'stock.received' ? (p.poId ? '101' : '501') : ev.type === 'stock.counted' ? (delta >= 0 ? '701' : '702') : delta >= 0 ? '501' : '551'
   const texts = { 101: 'Goods receipt for purchase order', 501: 'Receipt without purchase order', 551: 'Withdrawal for scrapping', 701: 'Inventory difference, gain', 702: 'Inventory difference, loss' }
@@ -530,7 +612,7 @@ function writeSalesforce(s, ev) {
     const tk = task(`Order ${p.orderId} placed, ${money(p.total)}`, `${(p.items ?? []).map((i) => `${i.qty} x ${i.name ?? i.sku}`).join(', ')}. ${p.channel ?? 'web'}, ${p.fulfilment ?? 'delivery'}.`)
     return { id: order.Id, text: `Order ${order.OrderNumber} (${p.orderId}) and Task ${tk.Id} on ${acc.Name}`, place }
   }
-  const words = { 'order.held': `Order ${p.orderId} on hold: ${p.reason ?? ''}`, 'order.released': `Order ${p.orderId} released`, 'order.shipped': `Order ${p.orderId} shipped, tracking ${p.trackingId ?? '-'}`, 'order.ready': `Order ${p.orderId} ready for pickup`, 'order.collected': `Order ${p.orderId} collected`, 'order.cancelled': `Order ${p.orderId} cancelled`, 'payment.declined': `Payment declined for ${p.orderId ?? 'a checkout'}: ${p.reason ?? ''}`, 'payment.refunded': `Refund ${p.refundId ?? ''} of ${money(p.amount)} for ${p.orderId}` }
+  const words = { 'order.held': `Order ${p.orderId} on hold: ${p.reason ?? ''}`, 'order.released': `Order ${p.orderId} released`, 'order.shipped': `Order ${p.orderId} shipped, tracking ${p.trackingId ?? '-'}`, 'order.ready': `Order ${p.orderId} ready for pickup`, 'order.collected': `Order ${p.orderId} collected`, 'order.cancelled': `Order ${p.orderId} cancelled`, 'payment.declined': `Payment declined for ${p.orderId ?? 'a checkout'}: ${p.reason ?? ''}`, 'payment.refunded': `Refund ${p.refundId ?? ''} of ${money(p.amount)} for ${p.orderId}`, 'payment.voided': `Payment authorisation of ${p.orderId} voided, no money taken` }
   const subject = words[ev.type] ?? `${EVENTS[ev.type]?.title ?? ev.type} ${p.orderId ?? ''}`
   const tk = task(subject, `Event ${ev.id}, correlation ID ${ev.cid}`, ev.type === 'payment.declined' || ev.type === 'order.held' ? 'High' : 'Normal')
   if (ev.type === 'order.cancelled') {
@@ -544,6 +626,7 @@ function writeSalesforce(s, ev) {
 const SQL_TABLES = {
   'dbo.order_events': 'CREATE TABLE dbo.order_events (event_id varchar(12) NOT NULL PRIMARY KEY, event_type varchar(32) NOT NULL, order_id varchar(12) NULL, customer_id varchar(12) NULL, status varchar(20) NULL, amount decimal(12,2) NULL, occurred_at datetime2 NOT NULL, correlation_id varchar(40) NULL)',
   'dbo.stock_movements': 'CREATE TABLE dbo.stock_movements (event_id varchar(12) NOT NULL PRIMARY KEY, event_type varchar(32) NOT NULL, sku varchar(12) NOT NULL, delta int NOT NULL, reference varchar(40) NULL, occurred_at datetime2 NOT NULL, correlation_id varchar(40) NULL)',
+  'dbo.purchasing_events': 'CREATE TABLE dbo.purchasing_events (event_id varchar(12) NOT NULL PRIMARY KEY, event_type varchar(32) NOT NULL, po_id varchar(12) NOT NULL, reference varchar(30) NULL, sku varchar(12) NULL, qty int NULL, amount decimal(12,2) NULL, status varchar(20) NULL, occurred_at datetime2 NOT NULL, correlation_id varchar(40) NULL)',
   'dbo.customer_events': 'CREATE TABLE dbo.customer_events (event_id varchar(12) NOT NULL PRIMARY KEY, event_type varchar(32) NOT NULL, customer_id varchar(12) NOT NULL, detail varchar(200) NULL, occurred_at datetime2 NOT NULL, correlation_id varchar(40) NULL)',
 }
 function sqlRun(s, server, text) {
@@ -563,6 +646,9 @@ function writeSql(s, ev) {
   if (ev.type.startsWith('order.') || ev.type.startsWith('payment.')) {
     table = 'dbo.order_events'
     values = `(${q(ev.id)}, ${q(ev.type)}, ${q(p.orderId ?? null)}, ${q(p.customerId ?? null)}, ${q(p.status ?? ev.type.split('.')[1].toUpperCase())}, ${num(p.amount ?? p.total)}, ${q(at)}, ${q(ev.cid)})`
+  } else if (ev.topic === TOPICS.purchasing && ev.type !== 'purchase-order.created') {
+    table = 'dbo.purchasing_events'
+    values = `(${q(ev.id)}, ${q(ev.type)}, ${q(p.poId)}, ${q(p.asn ?? p.doc ?? p.number ?? null)}, ${q(p.sku ?? null)}, ${p.qty === undefined ? 'NULL' : Math.trunc(num(p.qty))}, ${p.amount === undefined ? 'NULL' : num(p.amount)}, ${q(p.status ?? ev.type.split('.')[1].toUpperCase())}, ${q(at)}, ${q(ev.cid)})`
   } else if (ev.type.startsWith('stock.') || ev.type === 'purchase-order.created') {
     table = 'dbo.stock_movements'
     values = `(${q(ev.id)}, ${q(ev.type)}, ${q(p.sku)}, ${Math.trunc(num(ev.type === 'purchase-order.created' ? p.qty : p.delta))}, ${q(p.poId ?? p.doc ?? p.reason ?? null)}, ${q(at)}, ${q(ev.cid)})`
@@ -588,6 +674,7 @@ function detailOf(ev) {
 const DW_TABLES = {
   FACT_ORDER_EVENTS: 'EVENT_ID VARCHAR(12), EVENT_TYPE VARCHAR(32), ORDER_ID VARCHAR(12), CUSTOMER_ID VARCHAR(12), CHANNEL VARCHAR(10), AMOUNT NUMBER(10,2), OCCURRED_AT TIMESTAMP_NTZ',
   FACT_INVENTORY_MOVEMENTS: 'EVENT_ID VARCHAR(12), EVENT_TYPE VARCHAR(32), SKU VARCHAR(12), DELTA NUMBER(10,0), REFERENCE VARCHAR(40), OCCURRED_AT TIMESTAMP_NTZ',
+  FACT_PURCHASING_EVENTS: 'EVENT_ID VARCHAR(12), EVENT_TYPE VARCHAR(32), PO_ID VARCHAR(12), REFERENCE VARCHAR(30), SKU VARCHAR(12), QTY NUMBER(10,0), AMOUNT NUMBER(12,2), OCCURRED_AT TIMESTAMP_NTZ',
   FACT_CATALOG_CHANGES: 'EVENT_ID VARCHAR(12), EVENT_TYPE VARCHAR(32), ITEM VARCHAR(20), DETAIL VARCHAR(200), OCCURRED_AT TIMESTAMP_NTZ',
   DIM_CUSTOMER_HISTORY: 'EVENT_ID VARCHAR(12), EVENT_TYPE VARCHAR(32), CUSTOMER_ID VARCHAR(12), DETAIL VARCHAR(200), OCCURRED_AT TIMESTAMP_NTZ',
 }
@@ -603,6 +690,9 @@ function writeSnowflake(s, ev, consumer) {
   if (ev.type.startsWith('order.') || ev.type.startsWith('payment.')) {
     table = 'FACT_ORDER_EVENTS'
     values = [q(ev.id), q(ev.type), q(p.orderId ?? null), q(p.customerId ?? null), q(p.channel ?? null), num(p.amount ?? p.total), q(at)]
+  } else if (ev.topic === TOPICS.purchasing && ev.type !== 'purchase-order.created') {
+    table = 'FACT_PURCHASING_EVENTS'
+    values = [q(ev.id), q(ev.type), q(p.poId), q(p.asn ?? p.doc ?? p.number ?? null), q(p.sku ?? null), p.qty === undefined ? 'NULL' : Math.trunc(num(p.qty)), p.amount === undefined ? 'NULL' : num(p.amount), q(at)]
   } else if (ev.type.startsWith('stock.') || ev.type === 'purchase-order.created') {
     table = 'FACT_INVENTORY_MOVEMENTS'
     values = [q(ev.id), q(ev.type), q(p.sku), Math.trunc(num(ev.type === 'purchase-order.created' ? p.qty : p.delta)), q(p.poId ?? p.reason ?? null), q(at)]
@@ -894,6 +984,7 @@ export function publish(state, input) {
   const s = structuredClone(state)
   const ev = addEvent(s, input, def)
   deliverEvent(s, ev)
+  loseTrimmed(s)
   checkLag(s)
   return { state: s, event: ev, results: ev.copies.map(({ sub, system, name, status, record, error }) => ({ sub, system, name, status, record, error })) }
 }
@@ -929,10 +1020,10 @@ function addEvent(s, input, def) {
 }
 
 // The bus keeps the newest finished events of each topic, and those of the learner's customer for longer. An event that
-// is still being delivered stays until the hard limit.
+// is still being delivered, or has a dead-lettered copy waiting to be replayed, stays until the hard limit.
 function retainBus(bus) {
   const mine = (e) => e.refs?.customerId === LEARNER
-  const open = (e) => !e.produced || e.copies.some(isOpen)
+  const open = (e) => !e.produced || e.copies.some((c) => isOpen(c) || c.status === 'dead')
   const drop = new Set()
   const learner = bus.events.filter(mine)
   for (const e of learner.slice(0, Math.max(0, learner.length - BUS_LEARNER))) if (!open(e)) drop.add(e)
@@ -952,6 +1043,7 @@ export function eventsTick(s) {
   if (!bus?.events?.length) return s
   const open = bus.events.filter((e) => !e.produced || e.copies.some(isOpen))
   if (!open.length) return s
+  loseTrimmed(s)
   for (const ev of open) {
     // a cheap look first: only events with a copy that can move now cost a write
     const movable = !ev.produced || ev.copies.some((c) => isOpen(c) && (c.status === 'retrying' || canTake(s, c)))
@@ -980,7 +1072,11 @@ function checkLag(s) {
   }
   for (const id of Object.keys(SUBSCRIBERS)) {
     if (waiting[id]) continue
-    if (openIncident(s, `lag:${id}`)) resolve(s, `lag:${id}`, `The consumer caught up at ${stampOf(s.clock)}: every waiting event was delivered.`)
+    const rec = openIncident(s, `lag:${id}`)
+    if (!rec) continue
+    // messages lost to retention on the way (loseTrimmed) were not delivered
+    const loss = bus.lost?.[id]?.incident === rec.number ? lossText(bus, id) : null
+    resolve(s, `lag:${id}`, loss ? `The consumer caught up at ${stampOf(s.clock)}, but not every event was delivered. ${loss}` : `The consumer caught up at ${stampOf(s.clock)}: every waiting event was delivered.`)
   }
 }
 
@@ -1012,7 +1108,7 @@ export function replayDeadLetters(state, subId) {
 
 // ---------- the read model ----------
 
-const STATUS_TEXT = { origin: 'Posted by the source system', sync: 'Written by the API call', delivered: 'Delivered', waiting: 'Waiting', retrying: 'Retrying', dead: 'Dead-lettered' }
+const STATUS_TEXT = { origin: 'Posted by the source system', sync: 'Written by the API call', delivered: 'Delivered', waiting: 'Waiting', retrying: 'Retrying', dead: 'Dead-lettered', lost: 'Lost (deleted by topic retention)' }
 // The events about an order, an article or a customer, newest first, with where each copy landed:
 // eventsFor(state, { orderId } | { sku } | { customerId } | { type } | {}) ->
 //   [{ id, type, title, t, when, cid, source, topic, partition, offset, key, produced, payload,

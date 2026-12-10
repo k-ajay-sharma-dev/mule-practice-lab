@@ -32,14 +32,16 @@
   padding: 2px 5px;
   border: 1px solid currentColor;
   border-radius: 4px;
-  opacity: 0.7;
+  opacity: 0.85;
 }
 .pos-sr {
   position: absolute;
   width: 1px;
   height: 1px;
+  margin: -1px;
   overflow: hidden;
   clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 .pos-app button,
 .pos-signin-page button {
@@ -71,6 +73,9 @@
 .pos-brand {
   display: flex;
   flex-direction: column;
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
   line-height: 1.1;
 }
 .pos-brand b {
@@ -85,6 +90,7 @@
 }
 .pos-store select {
   font: inherit;
+  min-height: 44px;
   padding: 6px 8px;
   border-radius: 6px;
   border: 1px solid #4d6273;
@@ -110,7 +116,7 @@
   border-radius: 20px;
   border: 1px solid #4d6273;
   background: transparent;
-  min-height: 40px;
+  min-height: 44px;
 }
 .pos-net i {
   width: 10px;
@@ -209,6 +215,7 @@
 }
 .pos-member {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 12px;
   padding: 8px 14px;
@@ -220,6 +227,7 @@
 }
 .pos-member .pos-link {
   margin-left: auto;
+  min-height: 44px;
 }
 
 /* the lines */
@@ -278,8 +286,8 @@
   text-align: center;
 }
 .pos-line-qty button {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border-radius: 8px;
   border: 1px solid var(--pos-line);
   background: var(--pos-key);
@@ -295,6 +303,8 @@
 }
 .pos-totals {
   display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
   align-items: center;
   justify-content: space-between;
   padding: 12px 16px;
@@ -438,7 +448,8 @@
 .pos-form input,
 .pos-form select,
 .pos-signin input {
-  font: 500 20px/1.2 inherit;
+  font: 500 20px/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  min-height: 48px;
   padding: 10px 12px;
   border: 1px solid #9aa6b2;
   border-radius: 8px;
@@ -455,6 +466,7 @@
 .pos-dialog {
   width: min(480px, 100%);
   max-height: 90vh;
+  max-height: 90dvh;
   overflow: auto;
   background: #fff;
   border-radius: 14px;
@@ -495,7 +507,7 @@
   color: var(--pos-muted);
 }
 .pos-practice button {
-  min-height: 40px;
+  min-height: 44px;
   padding: 4px 10px;
   border-radius: 8px;
   border: 1px solid var(--pos-line);
@@ -518,7 +530,7 @@
   gap: 6px;
 }
 .pos-tabs button {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 10px;
   border-radius: 20px;
   border: 1px solid var(--pos-line);
@@ -814,6 +826,82 @@
   }
   .pos-line-unit {
     display: none;
+  }
+}
+/* ---------- a phone-size handheld ---------- */
+@media (max-width: 600px) {
+  .pos-top {
+    gap: 6px 12px;
+    padding: 6px 10px;
+  }
+  .pos-clock {
+    display: none;
+  }
+  .pos-top-actions {
+    margin-left: 0;
+    width: 100%;
+  }
+  .pos-top-actions button {
+    flex: 1;
+    padding: 0 8px;
+  }
+  .pos-main {
+    padding: 8px;
+    gap: 8px;
+  }
+  .pos-scan {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 8px;
+    padding: 10px;
+  }
+  .pos-scan label {
+    grid-column: 1 / -1;
+  }
+  .pos-scan input {
+    font-size: 20px;
+  }
+  /* a line on two rows: the name, then the quantity and the amount */
+  .pos-line {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    grid-template-areas: 'n name name' 'n qty amount';
+    gap: 4px 8px;
+    padding: 8px 10px;
+    font-size: 17px;
+  }
+  .pos-line-n {
+    grid-area: n;
+    align-self: start;
+  }
+  .pos-line-name {
+    grid-area: name;
+  }
+  .pos-line-qty {
+    grid-area: qty;
+  }
+  .pos-line-amount {
+    grid-area: amount;
+  }
+  .pos-totals b {
+    font-size: 32px;
+  }
+  .pos-due {
+    font-size: 38px;
+  }
+  .pos-fn {
+    font-size: 16px;
+    padding: 8px 10px;
+  }
+  .pos-journal-list button {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .pos-journal-list .pos-pill {
+    grid-column: 1 / -1;
+  }
+  .pos-dialog {
+    padding: 12px 14px 14px;
+  }
+  .pos-signin {
+    padding: 20px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -22,6 +22,7 @@
 // the app, so nothing is forwarded. With the box ticked, the file in the app is used, and Runtime Manager shows logs
 // only while that file keeps the Log4J2CloudhubLogAppender. CloudHub 2.0 handles its own log capture differently;
 // the lab applies the CloudHub 1.0 rule to every app. Source: cloudhub/custom-log-appender.
+import { deepClone } from './clone.js'
 
 export const SPLUNK_HOST = 'splunk.brightmart.lab'
 export const HEC_PORT = 8088
@@ -426,7 +427,7 @@ const empty = (events) => ({ events, count: 0, columns: null, rows: null, kind: 
 // ---------- Splunk actions (pure: state in, new state out) ----------
 
 const edit = (state, fn) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   s.observability = fill(s.observability ?? defaultObservability(s.clock ?? 0))
   s.seen ??= {}
   fn(s, s.observability, s.clock ?? 0)

@@ -1,10 +1,12 @@
 // Warehouse: the orders of the distribution centre by stage, the wave workbench and one object page per order with its
 // pick lines. Every action is an action of the warehouse management system (src/lab/brightmart-sor.js), so a wave, a
 // pick, a pack or a shipment shows in every other app, in SAP stock and in the logs of warehouse-sys-api.
-// Routes: '' orders (list report), 'waves' wave workbench, 'waves/<wave id>' one wave, '<order id>' one order.
+// Routes: '' orders (list report), 'waves' wave workbench, 'waves/<wave id>' one wave, 'inbound' the goods coming in
+// (shipping notices, receipts, putaway; src/lab/brightmart-inbound.js), '<order id>' one order.
 import { useState } from 'react'
 import { addNote, binOf, confirmPick, createWave, money, omsOrders, packOrder, releaseWave, shipOrder, shortPick, statusLabel, when, wmsOrders, wmsWaves } from '../../../lab/brightmart-sor.js'
 import { timeline } from '../../../lab/brightmart-control.js'
+import { inboundWork } from '../../../lab/brightmart-inbound.js'
 import { canOpen, canUseHandheld, USERS } from '../auth.js'
 import { routeOf } from '../modules.js'
 import { Button, DataTable, Dialog, EmptyState, FormField, Kpi, KpiGroup, ListReport, Menu, NumberInput, ObjectPage, Page, StatusBadge, Tabs, Timeline, useConfirm, useToast } from '../ui.jsx'
@@ -212,6 +214,7 @@ function Dashboard({ rows, waves }) {
 const TABS = [
   { id: 'orders', label: 'Orders' },
   { id: 'waves', label: 'Waves' },
+  { id: 'inbound', label: 'Inbound' },
 ]
 
 function HandheldLink({ user }) {
@@ -440,6 +443,87 @@ function WavePage({ state, update, user, navigate, id }) {
   )
 }
 
+// ---------- inbound: shipping notices, receipts and putaway ----------
+
+const linesOf = (lines) => lines.map((l) => `${l.qty} x ${l.sku}`).join(', ')
+
+function InboundPage({ state, user, navigate }) {
+  const work = inboundWork(state)
+  const open = work.pos.filter((p) => !['RECEIVED', 'REJECTED'].includes(p.status))
+  const noNotice = open.filter((p) => !p.asns.length)
+  const today = Math.floor((state.clock ?? 0) / 86400000)
+  const receivedToday = work.receipts.filter((x) => Math.floor((x.t ?? 0) / 86400000) === today)
+  return (
+    <Page title="Warehouse" subtitle="Goods coming in: the deliveries the suppliers announced, what was received and the pallets waiting at the door. Receive and put away on the handheld." actions={<HandheldLink user={user} />}>
+      <KpiGroup>
+        <Kpi label="Deliveries announced" value={work.expected.length} tone={work.expected.length ? 'info' : 'neutral'} hint="Shipping notices not fully received" />
+        <Kpi label="Units expected" value={work.expected.reduce((n, a) => n + a.open, 0)} />
+        <Kpi label="Purchase orders without a notice" value={noNotice.length} tone={noNotice.length ? 'warning' : 'neutral'} />
+        <Kpi label="Pallets to put away" value={work.putaway.length} tone={work.putaway.length ? 'warning' : 'neutral'} />
+        <Kpi label="Received today" value={receivedToday.reduce((n, x) => n + x.qty, 0)} unit="units" />
+      </KpiGroup>
+      <Tabs label="Warehouse" value="inbound" onChange={(id) => navigate(id === 'orders' ? '' : id)} tabs={TABS.map((t) => (t.id === 'inbound' ? { ...t, count: work.expected.length + work.putaway.length || undefined } : t))} />
+      <DataTable
+        title="Expected deliveries"
+        rows={work.expected}
+        initialSort={{ key: 'eta', dir: 'asc' }}
+        emptyText="No delivery is announced. A supplier's shipping notice shows here until everything on it is received."
+        columns={[
+          { key: 'id', label: 'Inbound delivery', mono: true },
+          { key: 'poId', label: 'Purchase order', mono: true },
+          { key: 'eta', label: 'Arrives', nowrap: true },
+          { key: 'lines', label: 'On the truck', render: (a) => linesOf(a.lines), sortable: false },
+          { key: 'cartons', label: 'Cartons', align: 'end' },
+          { key: 'open', label: 'Still to receive', align: 'end', render: (a) => `${a.open} of ${a.units}` },
+        ]}
+      />
+      <DataTable
+        title="Open purchase orders"
+        rows={open}
+        emptyText="No purchase order is open."
+        columns={[
+          { key: 'id', label: 'Purchase order', mono: true },
+          { key: 'status', label: 'Status', render: (p) => <StatusBadge tone={p.status === 'PARTIAL' ? 'warning' : p.status === 'SHIPPED' ? 'accent' : 'info'}>{{ OPEN: 'Open', CONFIRMED: 'Confirmed', SHIPPED: 'Shipped', PARTIAL: 'Partly received' }[p.status] ?? p.status}</StatusBadge> },
+          { key: 'lines', label: 'Still due', render: (p) => linesOf(p.lines.filter((l) => l.open).map((l) => ({ sku: l.sku, qty: l.open }))), sortable: false },
+          { key: 'received', label: 'Received', align: 'end', render: (p) => `${p.received} of ${p.due}` },
+          { key: 'notices', label: 'Shipping notices', align: 'end', render: (p) => p.asns.length, sortValue: (p) => p.asns.length },
+          { key: 't', label: 'Ordered', nowrap: true, render: (p) => when(p.t) },
+        ]}
+      />
+      <DataTable
+        title="Putaway queue"
+        rowKey="lpn"
+        rows={work.putaway}
+        emptyText="No pallet is waiting at the receiving door."
+        columns={[
+          { key: 'lpn', label: 'Pallet', mono: true },
+          { key: 'sku', label: 'Article', mono: true },
+          { key: 'name', label: 'Name' },
+          { key: 'qty', label: 'Quantity', align: 'end' },
+          { key: 'from', label: 'At', mono: true },
+          { key: 'to', label: 'Put away in', mono: true },
+          { key: 'poId', label: 'Purchase order', mono: true },
+          { key: 't', label: 'Received', nowrap: true, render: (t) => when(t.t) },
+        ]}
+      />
+      <DataTable
+        title="Goods receipts"
+        rowKey="key"
+        rows={work.receipts}
+        initialSort={{ key: 't', dir: 'desc' }}
+        emptyText="No goods received against a purchase order yet."
+        columns={[
+          { key: 'doc', label: 'Movement', mono: true },
+          { key: 'poId', label: 'Purchase order', mono: true },
+          { key: 'sku', label: 'Article', mono: true },
+          { key: 'qty', label: 'Quantity', align: 'end' },
+          { key: 't', label: 'Received', nowrap: true, render: (x) => when(x.t), sortValue: (x) => x.t ?? 0 },
+        ]}
+      />
+    </Page>
+  )
+}
+
 // ---------- object page: one order ----------
 
 function OrderPage({ state, update, user, navigate, id }) {
@@ -604,6 +688,7 @@ function OrderPage({ state, update, user, navigate, id }) {
 
 export default function WarehouseModule({ state, update, user, navigate, path, query }) {
   const [first, second] = path.split('/')
+  if (first === 'inbound') return <InboundPage state={state} user={user} navigate={navigate} />
   if (first === 'waves' && second) return <WavePage state={state} update={update} user={user} navigate={navigate} id={decodeURIComponent(second)} />
   if (first === 'waves') return <WavesPage state={state} update={update} user={user} navigate={navigate} />
   if (first) return <OrderPage state={state} update={update} user={user} navigate={navigate} id={decodeURIComponent(first)} />

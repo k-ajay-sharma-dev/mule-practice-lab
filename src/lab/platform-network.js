@@ -31,6 +31,7 @@
 // Pure helpers for labs: egressOf(state, app), resolve(state, app, host), reach(state, app, host, port), staticIpsOf.
 // UI actions (pure, state in, new state out): see "UI actions" below. Seen keys of the screen:
 //   ps:<space>, ps-vpn:<space>, ps-dns:<space>, ps-fw:<space>.
+import { deepClone } from './clone.js'
 
 const MIN = 60000
 export const DEFAULT_EGRESS = '203.0.113.24' // the same value as platform-systems.js uses when there is no network state
@@ -329,7 +330,7 @@ export function networkTick(s) {
 // ---------- UI actions (pure: state in, new state out) ----------
 
 const edit = (state, fn) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   if (!s.network) return s
   s.network = upgradeNetwork(s.network, s.clock)
   fn(s, s.network)

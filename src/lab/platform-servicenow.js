@@ -3,6 +3,7 @@
 // sys_audit, the REST transactions and the system log. Apps reach it through ctx.servicenow.table(cfg, method, table,
 // params, body), the way a Mule app calls the Table API with the HTTP Request operation. Screens call the pure actions
 // at the end of this file. The open console holds a { created } placeholder that is filled on first use.
+import { deepClone } from './clone.js'
 export const INSTANCE = 'brightmart.service-now.lab'
 export const INSTANCE_URL = `https://${INSTANCE}`
 export const ADMIN_USER = 'brightmart.admin'
@@ -598,6 +599,9 @@ export function servicenowCtx(s, app) {
       if (gate.blocked) return gate.blocked
       return importCall(y, user, { staging, body, now: now(), src: who })
     },
+    // Lab made: an incident filed as newIncident does, for an app whose error handler raises one (the compensation
+    // of a checkout that could not be undone). A real app would call the Table API with its integration user.
+    incident: (values) => fileIncident(sys(), values, now()),
   }
 }
 
@@ -607,7 +611,7 @@ export const servicenowTick = (s) => s
 // ---------- screen actions (pure: state in, new state out) ----------
 
 const edit = (state, fn) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   s.servicenow = fillServicenow(s.servicenow)
   const result = fn(s, s.servicenow, s.clock ?? 0)
   return { state: s, result }
@@ -654,13 +658,14 @@ export const updateSelected = (state, table, ids, values) =>
     }
     return { changed: n }
   })
-export const newIncident = (state, values) =>
-  edit(state, (s, y, now) => {
-    if (!word(values.short_description)) return { error: 'Short description is mandatory' }
-    const rec = addIncident(y, {}, now, ADMIN_USER)
-    writeFields(y, 'incident', rec, values, admin(y), now, true)
-    return { sysId: rec.sys_id, number: rec.number }
-  })
+// the incident form of the admin; servicenowCtx(...).incident files the same incident from inside a run of an app
+function fileIncident(y, values, now) {
+  if (!word(values.short_description)) return { error: 'Short description is mandatory' }
+  const rec = addIncident(y, {}, now, ADMIN_USER)
+  writeFields(y, 'incident', rec, values, admin(y), now, true)
+  return { sysId: rec.sys_id, number: rec.number }
+}
+export const newIncident = (state, values) => edit(state, (s, y, now) => fileIncident(y, values, now))
 
 // users and roles
 const NAME_OK = /^[a-z0-9._-]{3,40}$/i

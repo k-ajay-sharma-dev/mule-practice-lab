@@ -8,6 +8,7 @@
 // The router is lab-made. API Manager instances of the engine pair with an app through Autodiscovery and do not route by
 // their implementation URL, so the release engine puts a weighted load balancer in front of two CloudHub 2.0 apps. A
 // traffic flow with `router` set (see advance() in platform.js) asks routerTarget() which app takes each request.
+import { deepClone } from './clone.js'
 
 const MINUTE = 60000
 const BASE = Date.UTC(2026, 10, 2) // the lab clock starts on Monday 2 November 2026, the same as platform.js
@@ -48,10 +49,10 @@ export function upgradeRelease(r, now = 0) {
   x.gate ??= false
   return x
 }
-export const releaseOf = (s) => upgradeRelease(structuredClone(s?.release ?? { created: s?.clock ?? 0 }), s?.clock ?? 0)
+export const releaseOf = (s) => upgradeRelease(deepClone(s?.release ?? { created: s?.clock ?? 0 }), s?.clock ?? 0)
 
 const edit = (state, fn) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   s.release = upgradeRelease(s.release, s.clock)
   const out = fn(s, s.release)
   return out?.errors?.length ? { ...out, state } : { state: s, ...out }

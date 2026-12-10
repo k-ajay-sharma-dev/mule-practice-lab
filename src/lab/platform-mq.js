@@ -10,6 +10,7 @@
 // 10 if not set; the message browser gets 1 to 500 messages, 10 at most for a FIFO queue; returning a message from the
 // browser is a NACK and counts as a failed delivery; leaving the browser page returns the messages; standard queues
 // bind to a standard exchange and FIFO queues to a FIFO exchange, 450 bindings at most.
+import { deepClone } from './clone.js'
 
 export const SECOND = 1000
 export const MINUTE = 60 * SECOND
@@ -33,7 +34,7 @@ export const FIFO = 'FIFO queue'
 export const TIME_UNITS = { seconds: SECOND, minutes: MINUTE, hours: HOUR, days: DAY }
 
 const edit = (state, fn) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   fn(s)
   return s
 }

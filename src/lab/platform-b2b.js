@@ -18,6 +18,7 @@
 // ctx.b2b (b2bCtx) gives an app sendDocument(partner, type, payload), receive(flowId), ack(txId, code) and track(query).
 // A failure returns { ok: false, type, error }. The error types B2B:* are lab made: the X12 and AS2 connectors of Mule
 // have their own types, and Partner Manager reports problems in Tracking rather than as Mule errors.
+import { deepClone } from './clone.js'
 
 const MINUTE = 60000
 const HOUR = 60 * MINUTE
@@ -356,7 +357,7 @@ function buildBody(type, p, t) {
   if (type === '850')
     return { body: [['BEG', '00', 'SA', p.po, '', x12Date(t)], ['N1', 'ST', 'Brightmart DC East', '92', 'DC01'], ...lines.map((l, i) => ['PO1', String(i + 1), String(l.qty), l.uom ?? 'EA', l.price ?? '', '', 'VP', l.part ?? '', 'BP', l.item ?? '']), ['CTT', String(lines.length)]] }
   if (type === '855')
-    return { body: [['BAK', '00', p.status ?? 'AC', p.po, x12Date(t)], ...lines.flatMap((l, i) => [['PO1', String(i + 1), String(l.qty), l.uom, l.price ?? '', '', 'VP', l.part ?? '', 'BP', l.item ?? ''], ['ACK', p.status === 'RJ' ? 'IR' : 'IA', String(l.qty), l.uom]]), ['CTT', String(lines.length)]] }
+    return { body: [['BAK', '00', p.status ?? 'AC', p.po, x12Date(t)], ...lines.flatMap((l, i) => [['PO1', String(i + 1), String(l.qty), l.uom, l.price ?? '', '', 'VP', l.part ?? '', 'BP', l.item ?? ''], ['ACK', p.status === 'RJ' ? 'IR' : l.ackQty !== undefined && Number(l.ackQty) !== Number(l.qty) ? 'IQ' : 'IA', String(l.ackQty ?? l.qty), l.uom]]), ['CTT', String(lines.length)]] }
   if (type === '856') {
     const body = [['BSN', '00', p.shipment, x12Date(t), x12Time(t), '0001'], ['HL', '1', '', 'S'], ['TD5', 'B', '2', p.carrier ?? 'BYLN', 'M', p.carrierName ?? 'Bayline Ground'], ['REF', 'BM', p.bol ?? ''], ['DTM', '011', x12Date(t)], ['N1', 'ST', p.shipTo ?? '', '92', p.shipToCode ?? ''], ['HL', '2', '1', 'O'], ['PRF', p.po]]
     lines.forEach((l, i) => body.push(['HL', String(3 + i), '2', 'I'], ['LIN', String(i + 1), 'VP', l.part ?? l.item ?? ''], ['SN1', '', String(l.qty), l.uom ?? 'EA']))
@@ -567,6 +568,18 @@ function partnerAck(s, b, out) {
   receiveIn(s, b, partner.id, raw)
 }
 
+// A partner sends a document of its own (lab made: as if its ERP sent it, for the supplier portal of Brightmart), received
+// like any interchange: MDN, validation, 997 and delivery to the target of the inbound flow. Returns the transmission.
+export function partnerSends(s, key, type, src) {
+  const b = (s.b2b = fill(s.b2b))
+  const partner = partnerOf(b, key)
+  if (!partner || partner.host || !DOC_TYPES[type]) return null
+  const built = buildBody(type, src ?? {}, s.clock ?? 0)
+  if (built.error) return null
+  b.ctrl[partner.id] ??= 101
+  return receiveIn(s, b, partner.id, envelope(partner, hostOf(b), DOC_TYPES[type].fg, [wrapSet(type, built.body)], b.ctrl[partner.id]++, s.clock ?? 0), { src })
+}
+
 // Issues Brightmart can raise with a partner. Lab made: the partner answers by mail and fixes its side from the next
 // interchange when the issue is real; a code that is valid X12 is for Brightmart to accept.
 export const ISSUES = {
@@ -615,6 +628,11 @@ export function b2bCtx(s, app) {
       const set = parseX12(tx.raw).groups[0]?.sets[0] ?? []
       const lines = set.filter((p) => p[0] === 'PO1').map((p) => ({ qty: p[2], uom: p[3], price: p[4], part: p[7], item: p[9] }))
       return sendOut(s, x, tx.partner, '855', { po: tx.ref, status, lines }, { app: me })
+    },
+    // the supplier's own document (855, 856) for the supplier portal: { ok, id, isa, status } of the inbound transmission
+    partnerSends: (partner, type, src) => {
+      const tx = partnerSends(s, partner, String(type), src)
+      return tx ? { ok: tx.status !== 'Failed', id: tx.id, isa: tx.isa, status: tx.status, errors: tx.errors } : { ok: false, type: 'B2B:PARTNER_NOT_FOUND', error: `No trading partner "${partner}" or no ${type} payload` }
     },
     track: (query) => searchTx(b(), query).map((t) => ({ id: t.id, t: t.t, dir: t.dir, partner: t.partner, type: t.type, isa: t.isa, gs: t.gs, st: t.st, ref: t.ref, status: t.status, ack: t.ack?.code ?? null, mdn: t.as2?.mdn?.disposition ?? null })),
   }
@@ -673,7 +691,7 @@ export function searchTx(b, query) {
 // ---------- UI actions (pure: state in, new state out) ----------
 
 const edit = (state, fn) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   s.b2b = fill(s.b2b)
   fn(s, s.b2b, s.clock ?? 0)
   return s

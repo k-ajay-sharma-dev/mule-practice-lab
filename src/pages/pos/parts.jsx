@@ -38,6 +38,22 @@ export function Dialog({ title, children, onClose, wide = false }) {
         e.stopPropagation()
         onClose()
       }
+      // Tab stays in the dialog (it is modal): from the last control to the first and back
+      if (e.key === 'Tab' && box.current) {
+        const all = [...box.current.querySelectorAll('button, input, select, textarea, a[href]')].filter((el) => !el.disabled)
+        const first = all[0]
+        const last = all[all.length - 1]
+        if (!box.current.contains(document.activeElement)) {
+          e.preventDefault()
+          first?.focus()
+        } else if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault()
+          last?.focus()
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault()
+          first?.focus()
+        }
+      }
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)

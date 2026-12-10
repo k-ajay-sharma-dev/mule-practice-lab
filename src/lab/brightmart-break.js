@@ -7,10 +7,15 @@
 // tab switch and a reload. opened is the lab clock at the injection; openedAt and solvedAt are wall clock times the page
 // sets, for the SLA timer.
 import { advance, applyPolicy, callApi, deployApp, DAY, finishDeploys, MINUTE, setBackend, setContract, startApp, stopApp } from './platform.js'
-import { shopCall } from './brightmart-shop.js'
-import { countStock, holdOrder, orderOf, priceOf, quoteWith, savePromo, setDeclineMode, setPrice, binOf } from './brightmart-sor.js'
-import { endOf, produceMessage, startOf } from './platform-kafka.js'
+import { CUSTOMER, shopCall, signInFailed } from './brightmart-shop.js'
+import { countStock, holdOrder, members, orderOf, priceOf, quoteWith, savePromo, setDeclineMode, setPrice, binOf, toggleFreeze } from './brightmart-sor.js'
+import { endOf, produceMessage, setTopicConfig, startOf } from './platform-kafka.js'
 import { script, upgradeSnowflake } from './platform-snowflake.js'
+import { serverOf, tablesOf, upgradeDatabases } from './platform-db.js'
+import { setMailServer } from './platform-mailserver.js'
+import { queueOf, sale, zReportsOf } from './brightmart-pos.js'
+import { caseOf, openCase } from './brightmart-cases.js'
+import { nextStage, orderOf as journeyOf, stagesOf } from './brightmart-after.js'
 import * as bus from './brightmart-events.js'
 
 const ENV = 'Sandbox' // SHOP_ENV of brightmart-shop.js
@@ -641,9 +646,300 @@ export const FAULTS = [
         }
       }),
   }),
+  fault({
+    id: 'till-offline',
+    ticket: {
+      no: 'INC0041014',
+      priority: 'P2',
+      reporter: { name: 'Grace Moyo', role: 'Store associate, Store 014 Harbour Street' },
+      via: 'Store support line',
+      subject: 'Store 014: till says "sales queued", Z report will not close',
+      report: (b) => `Hi, Grace from Store 014. Since this afternoon the till shows "Offline" and every sale says it is kept in the till queue. Customers can still pay, cash and small card payments, so we kept serving. Now I want to do the end of day and the Z report refuses: "${b.ids?.length ?? 'some'} sale(s) are still queued on the till". The supervisor asked me not to force it. What do I do?`,
+      thread: [{ who: 'Tom Reilly, Store systems on-call', text: 'The other store (012) is quiet today, no sales to compare. The store server store-ops-prc-api shows as running in Runtime Manager.' }],
+    },
+    look: [{ label: 'Store till, Store 014 (status bar and queue)', href: '#/pos' }, logs('store-ops-prc-api'), logs('pos-sys-api'), { label: 'Backends (SQL Server brightmart-sql, POS)', place: { product: 'Backends' } }],
+    title: 'The till of Store 014 works offline and cannot close',
+    symptom: (b) => `The till of Store 014 keeps every sale in its own queue (${b.ids?.length ?? 'several'} waiting) and the Z report refuses to close the day. Sales still work for the customers.`,
+    tryIt: 'Open the Store till, sign in for Store 014, and look at the status bar and the queue. Try the end of day (Z report) with the counted cash.',
+    where: 'The reason the till gives in its status bar, then the logs of store-ops-prc-api and pos-sys-api, then the system behind pos-sys-api.',
+    hints: [
+      'The till is "store and forward": it finishes the sale for the customer and keeps it until the store server books it. The status bar of the till says why it cannot reach the server.',
+      'store-ops-prc-api is running and logs the sales it receives, but pos-sys-api cannot read the shelf stock. The POS database (SQL Server brightmart-sql, backend posdb) does not answer.',
+      'Bring the POS database back on the Backends page. Then send the queue from the till ("Send queue now"), and close the Z report again with the counted cash, without forcing it.',
+    ],
+    answer: (b) =>
+      `The POS database (posdb, SQL Server brightmart-sql behind pos-sys-api) stopped answering, so store-ops-prc-api could not book the sales and the till of Store 014 kept ${b.ids?.length ?? 'them'} sale(s) in its offline queue (${(b.ids ?? []).join(', ')}). The Z report refuses to close while sales are queued, because the reconciliation would show receipts the POS database does not have. Bring posdb back on the Backends page, send the queue from the till (each receipt keeps its number and correlation ID, so nothing is booked twice), and close the Z report: the till and the POS database then agree, and SAP gets the goods issues and the takings. Forcing the close is a supervisor decision that leaves the missing receipts to be reconciled by hand. In real work, alert on the depth of the till queues, not only on the status of the apps: the apps were running all along.`,
+    place: { product: 'Backends' },
+    prepare: (state) => ({ posdb: state.backends?.posdb ? { ...state.backends.posdb } : null, z: zReportsOf(state, TILL_STORE).length }),
+    inject: (state, prev) => {
+      let s = setBackend(state, 'posdb', { up: false })
+      const ids = []
+      for (const [lines, payment] of TILL_SALES) {
+        const r = sale(s, { store: TILL_STORE, till: 'T01', cashier: 'Grace Moyo', lines, payment })
+        if (!r.ok) continue
+        s = r.state
+        ids.push(r.receipt.id)
+      }
+      return { state: s, before: { ...prev, ids } }
+    },
+    // the queued sales are booked, and a Z report of Store 014 that was not forced has them and agrees with the database
+    healed: (state, before) => {
+      if (!before?.ids?.length) return false
+      if (queueOf(state, TILL_STORE).some((r) => before.ids.includes(r.id) && r.pending.includes('posdb'))) return false
+      const z = zReportsOf(state, TILL_STORE).find((x) => before.ids.every((id) => x.receipts.includes(id)))
+      return Boolean(z && !z.forced && z.reconciliation?.match)
+    },
+    restore: (state, before) =>
+      change(state, (s) => {
+        s.backends = { ...s.backends }
+        if (before?.posdb) s.backends.posdb = before.posdb
+        else delete s.backends.posdb
+        if (s.pos?.receipts) s.pos.receipts = s.pos.receipts.filter((r) => !(before?.ids ?? []).includes(r.id) || r.z !== null)
+      }),
+  }),
+  fault({
+    id: 'password-guessing',
+    ticket: {
+      no: 'INC0041015',
+      priority: 'P2',
+      reporter: { name: 'ServiceNow (Splunk correlation search)', role: 'Security alert, assigned to Integration Support' },
+      via: 'Alert: Splunk "Excessive Failed Logins"',
+      subject: (b) => `Possible password guessing on the account of ${b.email ?? 'a customer'}`,
+      report: (b) => `Splunk correlation search "Excessive Failed Logins" fired: ${b.failures ?? 'several'} failed sign-ins for ${b.email ?? 'one customer'} in 15 minutes on the shop. The sign-in form has paused the account for 15 minutes. Please investigate and decide what to do with the account.`,
+      thread: [{ who: 'Ruth Okafor, Customer Care team lead', text: 'Mara Quinn called us: she has not tried to sign in today, she was at work. She is worried about her points, she is saving them for Christmas.' }],
+    },
+    look: [{ label: 'Splunk, index=main sourcetype=brightmart:auth', place: { product: 'Splunk' } }, { label: 'ServiceNow, the incident "Possible password guessing"', place: { product: 'ServiceNow' } }, { label: 'Operations, Customers (loyalty account)', href: OPS('customers') }],
+    title: 'Someone is guessing a customer\'s password',
+    symptom: (b) => `ServiceNow has a security incident: ${b.failures ?? 'several'} failed sign-ins for ${b.email ?? 'a customer'} within 15 minutes. The customer says it was not her.`,
+    tryIt: 'Open the incident in ServiceNow. In Splunk, search index=main sourcetype=brightmart:auth and read the failures: which user, which address (src), which reason.',
+    where: 'The failed sign-ins in Splunk (sourcetype brightmart:auth), then the loyalty account of the customer in Operations, then the incident in ServiceNow.',
+    hints: [
+      (b) => `Search Splunk for sourcetype=brightmart:auth. Compare the src address of the failures for ${b.email ?? 'the customer'} with the addresses the customer normally uses (home broadband ${HOME_IP}, mobile ${MOBILE_IP}).`,
+      () => `All the failures come from ${ATTACK_IP}, through the app, and the same address also tried other e-mail addresses ("Unknown user"). That is a password guessing (credential stuffing) attack, not a customer who forgot her password.`,
+      'The sign-in lock only pauses the attack. What an attacker wants from a grocery account is the loyalty points. Freeze the loyalty account in Operations, Customers, so no points can be spent, then resolve the ServiceNow incident with a close note that says what you found and did.',
+    ],
+    answer: (b) =>
+      `The failed sign-ins for ${b.email ?? 'the customer'} all came from ${ATTACK_IP}, an address the customer never uses, and the same address tried other e-mail addresses too: credential stuffing. The shop's sign-in form paused the account after ${LOCK_FAILURES} failures, and the SIEM (Splunk, fed by the signin.failed events on brightmart.security.v1) opened the incident. Protect what the attacker is after: freeze the loyalty account in Operations, Customers (loyalty-sys-api logs account.frozen), so the points cannot be spent, and resolve the incident in ServiceNow with a close note (source address, the other accounts tried, the account frozen). Unfreeze it once the customer has a new password. In real work, the identity provider resets the password and can block the address; it is outside the Mule landscape here, which is why the loyalty freeze is the control you have.`,
+    place: { product: 'Operations', href: OPS('customers') },
+    prepare: (state) => ({ email: CUSTOMER.email, memberId: CUSTOMER.id, frozen: Boolean(members(state).find((m) => m.id === CUSTOMER.id)?.frozen) }),
+    inject: (state, prev) => {
+      let s = state
+      const tries = [
+        [CUSTOMER.email, 'Wrong password'],
+        ['tess.harlow@mail.example', 'Unknown user'],
+        [CUSTOMER.email, 'Wrong password'],
+        [CUSTOMER.email, 'Wrong password'],
+        ['noel.brandt@mail.example', 'Unknown user'],
+        [CUSTOMER.email, 'Wrong password'],
+        [CUSTOMER.email, 'Wrong password'],
+        [CUSTOMER.email, 'Wrong password'],
+      ]
+      for (const [email, reason] of tries) s = advance(signInFailed(s, { email, channel: 'mobile', ip: ATTACK_IP, reason }).state, MINUTE)
+      const failures = tries.filter(([email]) => email === CUSTOMER.email).length
+      return { state: s, before: { ...prev, failures, incident: s.eventBus?.incidents?.[`signin:${CUSTOMER.email}`] ?? null } }
+    },
+    // the loyalty account is frozen and the security incident is resolved or closed
+    healed: (state, before) => {
+      if (!before?.incident) return false
+      const frozen = Boolean(members(state).find((m) => m.id === before.memberId)?.frozen)
+      const rec = state.servicenow?.tables?.incident?.find((r) => r.number === before.incident)
+      return frozen && ['6', '7'].includes(String(rec?.state))
+    },
+    restore: (state, before) => {
+      let s = state
+      if (before && Boolean(members(s).find((m) => m.id === before.memberId)?.frozen) !== before.frozen) s = toggleFreeze(s, before.memberId).state
+      return change(s, (x) => {
+        // the attempts go, so the sign-in form of the customer is not locked
+        if (x.eventBus?.events) x.eventBus.events = x.eventBus.events.filter((e) => !(e.type === 'signin.failed' && e.payload?.ip === ATTACK_IP))
+        const rec = x.servicenow?.tables?.incident?.find((r) => r.number === before?.incident)
+        if (rec && !['6', '7'].includes(String(rec.state))) Object.assign(rec, { state: '7', close_code: 'No resolution provided', close_notes: 'Ticket withdrawn in the practice desk.' })
+        if (x.eventBus?.incidents && before?.email) delete x.eventBus.incidents[`signin:${before.email}`]
+      })
+    },
+  }),
+  fault({
+    id: 'case-unassigned',
+    ticket: {
+      no: 'INC0041016',
+      priority: 'P3',
+      reporter: { name: 'Ruth Okafor', role: 'Customer Care team lead' },
+      via: 'Teams message to the service desk',
+      subject: (b) => `Gold customer's case ${b.caseId ?? ''} breached its SLA, nobody picked it up`,
+      report: (b) => `The SLA board in Operations shows case ${b.caseId ?? ''} of Mara Quinn (Gold) in red: first response breached. It came in by e-mail more than an hour ago and is still Unassigned in the queue. Gold customers have Premium support, half the normal targets. Can someone take it, answer her and close it properly? She has written to us twice this month already.`,
+    },
+    look: (b) => [{ label: `Operations, Cases, ${b.caseId ?? ''}`, href: OPS('cases') }, { label: 'Customer mail of Mara Quinn', href: '#/mail' }, { label: 'Mail server (service@brightmart.example)', place: { product: 'Mail server' } }],
+    title: 'A Gold customer\'s case sits unassigned past its SLA',
+    symptom: (b) => `Case ${b.caseId ?? ''} (High, Premium support) has no owner and no reply. Its first response milestone is breached and the resolution clock keeps running.`,
+    tryIt: 'Open Operations, Cases. Filter on the cases that breach, open the case and look at its SLA milestones, owner and conversation.',
+    where: 'The case in Operations, Cases: owner, milestones, the customer 360 (tier and orders), then the reply and the resolution.',
+    hints: [
+      'A case in the queue has no owner, so no agent sees it in "My cases". Gold and Platinum customers get Premium support: the targets of the priority are halved.',
+      (b) => `Assign ${b.caseId ?? 'the case'} to yourself (or a colleague), then answer the customer: the template "Where is my order" fills in the order and the tracking number. The first response is met when the mail leaves through the mail server.`,
+      'Then resolve the case with a resolution reason. A case resolved without a reply has no first response: that does not count as handled.',
+    ],
+    answer: (b) =>
+      `Case ${b.caseId ?? ''} of Mara Quinn (Gold, Premium support: first response within 1 hour at High) came in by e-mail and stayed in the Customer service queue with no owner, so no agent worked it and the first response milestone breached. Assign it, reply to the customer (the reply goes as real mail from service@brightmart.example through the practice mail server and is mirrored to the Salesforce Case), and resolve it with a reason. The breach stays on the record as Missed: an SLA report should show it. In real work, a queue has an assignment rule (round robin or skills) and an alert when a Premium case is unassigned for a quarter of its target.`,
+    place: { product: 'Operations', href: OPS('cases') },
+    inject: (state) => {
+      const s = withOpenOrder(state)
+      const order = openOrders(s).at(-1)
+      const r = openCase(s, { subject: `Order ${order?.orderId ?? ''} has not arrived`, description: `Hello, I ordered ${order?.orderId ?? 'my shopping'} and paid for delivery, but it has not arrived and the tracking has not moved. I need it for the weekend. Mara Quinn`, customerId: CUSTOMER.id, orderId: order?.orderId ?? null, category: 'Late delivery', channel: 'Email', priority: 'High' })
+      if (!r.ok) return { state: s, before: { caseId: null } }
+      const id = r.case.id
+      // it came in 75 minutes ago and nobody touched it
+      const aged = change(r.state, (x) => {
+        const c = caseOf(x, id)
+        const at = x.clock - CASE_AGE
+        Object.assign(c, { createdAt: at, updatedAt: at })
+        for (const m of c.messages) m.t = at
+        for (const h of c.history) h.t = at
+      })
+      return { state: aged, before: { caseId: id } }
+    },
+    // the case has an owner, a reply the mail server sent, and is resolved or closed
+    healed: (state, before) => {
+      const c = before?.caseId && caseOf(state, before.caseId)
+      if (!c) return false
+      const replied = c.firstResponseAt !== null && c.firstResponseAt !== undefined && c.messages.some((m) => m.dir === 'out' && m.delivery === 'sent')
+      return Boolean(c.owner && replied && ['Resolved', 'Closed'].includes(c.status))
+    },
+    restore: (state, before) =>
+      change(state, (s) => {
+        const c = before?.caseId && caseOf(s, before.caseId)
+        if (!c) return
+        s.serviceCases.cases = s.serviceCases.cases.filter((x) => x.id !== c.id)
+        const org = s.salesforce?.orgs?.[ENV]
+        if (c.sf?.id && org?.records?.Case) org.records.Case = org.records.Case.filter((x) => x.Id !== c.sf.id)
+      }),
+  }),
+  fault({
+    id: 'retention-lost-orders',
+    ticket: {
+      no: 'INC0041017',
+      priority: 'P3',
+      reporter: { name: 'Priya Natarajan', role: 'BI analyst, Data team' },
+      via: 'Service desk portal',
+      subject: 'Orders missing in the reporting database since the maintenance',
+      report: (b) => `The daily sales report on the reporting database (dbo.order_events on brightmart-sql) is missing orders. Order management has ${b.orderIds?.join(' and ') ?? 'them'}, the customers got their confirmation, but the report has no "order.placed" row for them. ServiceNow also has an incident saying "Data loss". Finance closes the month on this report, so we need every order in it.`,
+      thread: [{ who: 'Kafka platform team', text: 'FYI: during the disk clean-up this morning we lowered retention.ms of brightmart.orders.v1 to 15 minutes. That should be plenty for consumers that are running.' }],
+    },
+    look: [{ label: 'Kafka, consumer group reporting-cdc-sink and topic brightmart.orders.v1 (config)', place: { product: 'Kafka' } }, { label: 'Runtime Manager, orders-nightly-load', place: { product: 'Runtime Manager', app: 'orders-nightly-load', tab: 'Dashboard' } }, { label: 'ServiceNow, the "Data loss" incident', place: { product: 'ServiceNow' } }, { label: 'Databases, brightmart-sql (dbo.order_events)', place: { product: 'Databases', server: 'brightmart-sql' } }, { label: 'Operations, Orders (the system of record)', href: OPS('orders') }],
+    title: 'Retention deleted orders before a stopped consumer read them',
+    symptom: (b) => `The reporting copy (SQL Server brightmart-sql, dbo.order_events) has no order.placed row for ${b.orderIds?.join(', ') ?? 'some orders'}. The orders exist in order management and in Salesforce.`,
+    tryIt: 'Query dbo.order_events on brightmart-sql in Databases. Then look at the consumer group reporting-cdc-sink on brightmart.orders.v1 in Kafka, and at "Where this went" of one of the orders in Operations.',
+    where: 'The copies of the order events ("Where this went"), the consumer group reporting-cdc-sink and its app, the config of the topic brightmart.orders.v1, and the "Data loss" incident.',
+    hints: [
+      'Each subscriber of brightmart.orders.v1 has its own consumer group. Salesforce got the orders, the reporting database did not: the problem is the reporting consumer, not the producer.',
+      (b) => `The consumer of reporting-cdc-sink is orders-nightly-load, and it is stopped. While it was stopped, retention.ms of the topic (15 minutes) deleted the records of ${b.orderIds?.join(', ') ?? 'the orders'}: their copies say "Lost (deleted by topic retention)". Starting the app reads on from the committed offset, so the lost records never come back.`,
+      (b) => `Start orders-nightly-load, and put retention.ms of brightmart.orders.v1 back to 7 days (604800000). Then replay from the system of record: for each lost order, insert its order.placed row into dbo.order_events on brightmart-sql (columns event_id, event_type, order_id, customer_id, status, amount, occurred_at, correlation_id), with the figures from Operations, Orders: ${(b.orders ?? []).map((o) => `${o.orderId} ${o.customerId} EUR ${o.total}`).join('; ')}.`,
+    ],
+    answer: (b) =>
+      `orders-nightly-load, the consumer of the groups reporting-cdc-sink (SQL Server) and snowflake-sink (Snowflake), was stopped, and retention.ms of brightmart.orders.v1 had been lowered to 15 minutes. Kafka deletes by time whether or not a group has read a record, so the order.placed records of ${b.orderIds?.join(', ') ?? 'the orders'} were gone before the consumer came back: their copies are "lost", the group's offset moved on, and ServiceNow got a Data loss incident. Restarting the consumer cannot bring them back. Start orders-nightly-load, restore retention.ms (7 days), and replay the missing orders from the system of record (order management) into dbo.order_events; the Snowflake copy needs the same. In real work, retention is sized to the longest outage a consumer may have (days, not minutes), consumer lag is alerted on in minutes, and a reconciliation job compares the reporting copy with the system of record.`,
+    place: { product: 'Databases', server: 'brightmart-sql' },
+    prepare: (state) => ({ retention: state.kafka?.clusters?.[bus.CLUSTER]?.topics?.[ORDERS_TOPIC]?.config?.['retention.ms'] ?? null, consumer: appIn(state, REPORTING_APP)?.status ?? null }),
+    inject: (state, prev) => {
+      let s = appIn(state, REPORTING_APP)?.status === 'Running' ? inSandbox(state, (x) => stopApp(x, REPORTING_APP)) : state
+      const r = setTopicConfig(s, bus.CLUSTER, ORDERS_TOPIC, 'retention.ms', String(RETENTION_MS))
+      s = r.state ?? s
+      const placed = []
+      for (const items of [[{ sku: 'H-100', qty: 2 }], [{ sku: 'H-400', qty: 3 }]]) {
+        const c = shopCall(s, { type: 'checkout', items })
+        s = advance(c.state, MINUTE)
+        if (c.ok && c.data?.orderId) placed.push(c.data.orderId)
+      }
+      // the consumer stays down for longer than the topic keeps its records
+      s = advance(s, RETENTION_MS + 5 * MINUTE)
+      const lost = placed.filter((id) => (eventsFor(s, { orderId: id }) ?? []).some((e) => e.type === 'order.placed' && e.copies.some((c) => c.sub === 'reporting' && c.status === 'lost')))
+      const orders = lost.map((id) => orderOf(s, id)).filter(Boolean).map((o) => ({ orderId: o.orderId, customerId: o.customerId ?? CUSTOMER.id, total: o.total }))
+      return { state: s, before: { ...prev, orderIds: lost, orders } }
+    },
+    // the consumer runs again and the reporting copy has an order.placed row for every lost order
+    healed: (state, before) => {
+      if (!before?.orderIds?.length || appIn(state, REPORTING_APP)?.status !== 'Running') return false
+      const rows = sqlRows(state, 'dbo.order_events')
+      return before.orderIds.every((id) => rows.some((r) => r.order_id === id && r.event_type === 'order.placed'))
+    },
+    restore: (state, before) => {
+      let s = before?.consumer === 'Running' && appIn(state, REPORTING_APP)?.status !== 'Running' ? inSandbox(state, (x) => finishDeploys(startApp(x, REPORTING_APP))) : state
+      if (s.kafka?.clusters?.[bus.CLUSTER]?.topics?.[ORDERS_TOPIC]) s = setTopicConfig(s, bus.CLUSTER, ORDERS_TOPIC, 'retention.ms', before?.retention ?? DEFAULT_RETENTION).state ?? s
+      return s
+    },
+  }),
+  fault({
+    id: 'no-order-mails',
+    ticket: {
+      no: 'INC0041018',
+      priority: 'P2',
+      reporter: { name: 'Ruth Okafor', role: 'Customer Care team lead' },
+      via: 'Customer Care queue',
+      subject: 'Customers get no mails from us: no confirmation, no "on its way"',
+      report: (b) => `Since about an hour ago customers call because they get no mails from Brightmart. Mara Quinn ordered ${b.orderId ?? 'this morning'}, paid, the app shows it as in transit, but her mailbox has nothing: no order confirmation, no "your order is on its way". The checkout itself works fine. Can you check, and make sure the customers get their mails?`,
+    },
+    look: [{ label: 'Customer mail of Mara Quinn', href: '#/mail' }, logs('notifications-sys-api'), logs('orders-prc-api'), { label: 'Mail server (status, log)', place: { product: 'Mail server' } }],
+    title: 'The mail server is down and no customer mail leaves',
+    symptom: (b) => `Orders go through, but no customer gets a mail: the confirmation and the "on its way" mail of ${b.orderId ?? 'the order'} never arrived.`,
+    tryIt: 'Open the customer webmail (Customer mail) of Mara Quinn and look for her latest order. Then place an order in the web shop and see whether the confirmation arrives.',
+    where: 'The log of notifications-sys-api, which sends the customer mail over SMTP, then the Mail server of the console.',
+    hints: [
+      'The checkout answers 201, and orders-prc-api logs that notifications-sys-api answered 202. So the call went through: what did notifications-sys-api do with it? Read its log.',
+      'notifications-sys-api logs "Mail server and SMS gateway could not be reached: ... Connection refused" for mail.brightmart.lab port 587. It answers 202 anyway, so the checkout is not held up, and the mail is gone.',
+      (b) => `Start the Mail server again (Mail server, settings: the server is up). Then make sure a mail really reaches the customer: move ${b.orderId ?? 'the order'} on in "After the order" until a step sends a mail ("The customer gets a mail"), and check her mailbox. If every mail step of the order already passed while the server was down, place a new order: its confirmation must arrive.`,
+    ],
+    answer: (b) =>
+      `The practice mail server (mail.brightmart.lab, Postfix on 587) was stopped. notifications-sys-api could not connect, logged the error and answered 202, so orders-prc-api and the shop carried on and the customer mail was silently lost: the mails of ${b.orderId ?? 'the order'} sent during the outage cannot be sent again. Start the mail server, then prove that mail flows: the next mail step of ${b.orderId ?? 'the order'} in "After the order" ("on its way") now arrives; if the order is past its last mail step, a new checkout's confirmation arrives. In real work, a mail that fails goes to an outbox or a queue and is retried, the mail server has its own monitor, and a rise of "could not be reached" lines in the log of notifications-sys-api is an alert.`,
+    place: { product: 'Mail server' },
+    prepare: (state) => ({ up: state.mailServer?.up !== false }),
+    inject: (state, prev) => {
+      let s = setMailServer(state, { up: false })
+      const c = shopCall(s, { type: 'checkout', items: [{ sku: 'H-100', qty: 1 }] })
+      s = advance(c.state, MINUTE)
+      const orderId = c.ok ? c.data?.orderId : null
+      // the order goes on to the carrier; the "on its way" mail is the next step
+      for (let i = 0; orderId && i < 4 && journeyOf(s, orderId)?.status !== 'IN_TRANSIT'; i++) {
+        const next = nextStage(s, orderId)
+        if (!next.event || next.event.blocked) break
+        s = next.state
+      }
+      return { state: s, before: { ...prev, orderId, at: s.clock } }
+    },
+    // The mail server runs and a mail reached the customer after the outage: one of the order (nothing arrives while the
+    // server is down, so any mail of the order is from after the restart), or, once the order has no mail step left, the
+    // confirmation of a new checkout. Any order of the learner's steps stays solvable.
+    healed: (state, before) => {
+      if (!before?.orderId || state.mailServer?.up === false) return false
+      const since = (inboxOf(state, CUSTOMER.email) ?? []).filter((m) => (m.date ?? 0) >= (before.at ?? 0))
+      if (since.some((m) => String(m.subject).includes(`order ${before.orderId} `))) return true
+      const order = journeyOf(state, before.orderId)
+      const mailLeft = order && stagesOf(state, order).some((x) => !x.done && x.system === 'Mail server')
+      return !mailLeft && since.some((m) => /^Your Brightmart order \S+ is confirmed$/.test(String(m.subject)))
+    },
+    restore: (state, before) => (before?.up === false || state.mailServer?.up !== false ? state : setMailServer(state, { up: true })),
+  }),
 ]
 
 const CONSUMER = 'warehouse-consumer'
+// the till ticket: Store 014, three sales the till keeps offline
+const TILL_STORE = 'S-14'
+const TILL_SALES = [
+  [[{ sku: 'H-100', qty: 2 }, { sku: 'H-400', qty: 1 }], { method: 'cash', tendered: 20 }],
+  [[{ sku: 'H-500', qty: 1 }], { method: 'card' }],
+  [[{ sku: 'H-401', qty: 3 }], { method: 'cash', tendered: 10 }],
+]
+// the password guessing ticket: where the customer signs in from (customer.js), and the address of the attack
+const HOME_IP = '198.51.100.23'
+const MOBILE_IP = '203.0.113.58'
+const ATTACK_IP = '192.0.2.77'
+const LOCK_FAILURES = 5
+// the case ticket: the case came in this long ago (High, Premium support: first response within 1 hour)
+const CASE_AGE = 75 * MINUTE
+// the retention ticket
+const ORDERS_TOPIC = bus.TOPICS?.orders ?? 'brightmart.orders.v1'
+const REPORTING_APP = 'orders-nightly-load'
+const RETENTION_MS = 15 * MINUTE
+const DEFAULT_RETENTION = '604800000'
+const sqlRows = (state, key) => tablesOf(serverOf(upgradeDatabases(structuredClone(state)), 'brightmart-sql'))?.[key]?.rows ?? []
+// the mail ticket: what the customer's mailbox holds
+const inboxOf = (state, address) => state.mailServer?.accounts?.[address]?.folders?.INBOX ?? []
 const EVENTS_QUEUE = 'order-events'
 const SKU = 'H-500'
 const SECRET_MAIL = 'Client secret expired: web-shop-exp-api'

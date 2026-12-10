@@ -10,6 +10,7 @@
 // vCore limit, memory in GB (request and limit, the Mule heap is part of it), "Enforce deploying replicas across nodes"
 // and last-mile security. app.store.rtfResidentMi is memory the app keeps resident (a cache), and a package that runs
 // a big job writes app.store.rtfPeakMi for the minute it runs, so the pod can pass its limit and be OOMKilled.
+import { deepClone } from './clone.js'
 
 const SECOND = 1000
 const MINUTE = 60 * SECOND
@@ -362,7 +363,7 @@ export function rtfDeploy(s, app) {
 
 // Lab action: the node group of the EKS cluster gets one more node, and the scheduler can use it at once
 export function addNode(state, name = RTF) {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   const inst = upgradeRtf(s).instances[name]
   if (!inst || inst.nodes.length >= MAX_NODES) return { state, error: `The node group of ${name} has its maximum of ${MAX_NODES} nodes.` }
   const [host, ip, zone] = MORE_NODES[inst.nodes.length - NODES.length] ?? MORE_NODES[0]
@@ -540,7 +541,7 @@ const logText = (lines, app) => lines.map((l) => `${l.level.padEnd(5)} ${logStam
 
 // One kubectl command against the cluster. Returns the next state, with the seen keys the labs check, and the output.
 export function kubectl(state, line, name = RTF) {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   const see = (key) => {
     if (s.seen && !s.seen[key]) s.seen[key] = s.clock
   }

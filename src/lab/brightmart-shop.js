@@ -83,7 +83,10 @@ export function shopCall(state, op) {
   const trace = { steps: [] }
   const channel = CHANNELS[op.channel ?? 'web']
   // keep: the trace shows these bodies whole, an order of several articles is longer than the trace keeps by default
-  const next = runStep(withShop(state), SHOP_ENV, {}, { kind: 'api', title: `${op.channel === 'mobile' ? 'Phone' : 'Web'}: ${title}`, as: channel.as, app: channel.app, m, p: () => path, keep: 6000, ...(body && { body: () => JSON.stringify(body) }) }, {}, trace)
+  // the systems of record are there for the APIs to write to, such as the payment provider voiding the authorisation
+  // of a checkout that failed (platform-shop.js)
+  const ready = withShop(state)
+  const next = runStep(ready.systemsOfRecord ? ready : { ...ready, systemsOfRecord: {} }, SHOP_ENV, {}, { kind: 'api', title: `${op.channel === 'mobile' ? 'Phone' : 'Web'}: ${title}`, as: channel.as, app: channel.app, m, p: () => path, keep: 6000, ...(body && { body: () => JSON.stringify(body) }) }, {}, trace)
   // a system fills with its records the first time something touches it; those are not caused by this call
   const step = { ...trace.steps[0], landed: trace.steps[0].landed.filter((r) => !/modified by -$/.test(r.text) && !(m === 'GET' && r.system === 'sql')) }
   const status = step.res?.status ?? 0
@@ -104,7 +107,10 @@ function eventsOf(state, op, { ok, status, data, step }) {
   if ((op.type === 'cancel' || op.type === 'return') && ok && order) {
     const type = op.type === 'cancel' ? 'order.cancelled' : 'order.returned'
     const p = orderPayload(order, { returnId: data.returnId ?? null, refundId: data.refundId ?? null, reason: op.type === 'return' ? 'not needed' : 'Cancelled by the customer' })
-    return [{ ...base, type, source: op.type === 'cancel' ? 'orders-prc-api' : 'returns-prc-api', sync, payload: p }, { ...base, type: 'payment.refunded', source: 'payments-sys-api', payload: { ...p, amount: data.refunded ?? order.total, source: op.type } }]
+    // the refund is what was left on the card (nothing for an order cancelled before the capture: it is voided)
+    const refunded = Number(data.refunded ?? 0)
+    const voided = data.paymentStatus === 'VOIDED' && { ...base, type: 'payment.voided', source: 'payments-sys-api', payload: { ...p, amount: 0, authorised: order.total, source: op.type } }
+    return [{ ...base, type, source: op.type === 'cancel' ? 'orders-prc-api' : 'returns-prc-api', sync, payload: p }, refunded > 0 && { ...base, type: 'payment.refunded', source: 'payments-sys-api', payload: { ...p, amount: refunded, source: op.type } }, voided].filter(Boolean)
   }
   if (op.type === 'updateProfile' && ok) return [{ ...base, type: 'customer.updated', source: 'customers-sys-api', sync, skip: sync.some((x) => x.system === 'salesforce') ? ['crm'] : [], payload: { customerId: CUSTOMER.id, name: op.name, phone: op.phone, street: op.street, city: op.city, email: data?.email ?? CUSTOMER.email } }]
   return []

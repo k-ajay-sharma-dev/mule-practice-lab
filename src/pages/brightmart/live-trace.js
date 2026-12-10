@@ -59,7 +59,7 @@ const okCode = (n) => n >= 200 && n < 400
 const RANK = { failed: 3, wait: 2, done: 1 }
 const worst = (list) => list.reduce((w, x) => (RANK[x] > RANK[w] ? x : w), 'done')
 function copyState(c) {
-  if (c.status === 'dead') return 'failed'
+  if (c.status === 'dead' || c.status === 'lost') return 'failed'
   if (c.status === 'waiting' || c.status === 'retrying') return 'wait'
   return c.error ? 'failed' : 'done'
 }
@@ -119,7 +119,8 @@ function eventSystems(state, e) {
       what = `${c.status === 'retrying' ? `Retrying (attempt ${c.attempts})` : 'Queued'}: ${how}${lag ? `, consumer lag ${lag}` : ''}${since !== null ? `, waiting ${since} min` : ''}`
       if (c.via === 'kafka' && sub) place = { product: 'Kafka', cluster: CLUSTER, view: 'consumers', group: sub.group }
       else if (c.via === 'servicebus') place = { product: 'Azure Service Bus' }
-    } else if (st === 'failed') what = c.deadLetter ? `Dead-lettered to ${c.deadLetter}${c.incident ? `, incident ${c.incident}` : ''}` : (c.record?.text ?? 'Failed')
+    } else if (c.status === 'lost') what = 'Lost (topic retention)'
+    else if (st === 'failed') what = c.deadLetter ? `Dead-lettered to ${c.deadLetter}${c.incident ? `, incident ${c.incident}` : ''}` : (c.record?.text ?? 'Failed')
     out.push({ name: c.name ?? LANDSCAPE[c.system]?.name ?? c.system, what, state: st, error: st === 'done' ? null : (c.error ?? null), app: c.app ?? null, href: place ? labHref(place) : null, link: place ? `Open ${place.product}` : null })
     // a dead letter opens an incident in ServiceNow
     if (c.incident) out.push({ name: 'ServiceNow', what: `Incident ${c.incident}`, state: 'failed', error: c.error ?? null, app: null, href: labHref({ product: 'ServiceNow', page: 'incident' }), link: 'Open ServiceNow' })

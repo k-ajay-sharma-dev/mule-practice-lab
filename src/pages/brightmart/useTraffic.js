@@ -52,6 +52,7 @@ let users = 0
 let timer = null
 let lastRun = 0
 let holding = false
+let waiting = false // a beat waits for the browser to be idle
 
 function beat(setState) {
   const had = holding
@@ -61,8 +62,18 @@ function beat(setState) {
     lastRun = now()
     return
   }
+  if (now() - lastRun < TICK_MS - 500 || waiting) return
+  // the activity runs when the browser has a moment, so it does not land in the middle of a click or of typing
+  waiting = true
+  const idle = typeof requestIdleCallback === 'function' ? (fn) => requestIdleCallback(fn, { timeout: 1000 }) : (fn) => fn()
+  idle(() => {
+    waiting = false
+    if (timer !== null && holding) run(setState)
+  })
+}
+
+function run(setState) {
   const elapsed = now() - lastRun
-  if (elapsed < TICK_MS - 500) return
   lastRun = now()
   const minutes = Math.min(MAX_MINUTES, (elapsed / 60000) * TIME_SCALE)
   let changed = false

@@ -223,12 +223,36 @@ const FIRST_ORDER = 3001
 const FIRST_TRACKING = 55201
 const DAY = 24 * 3600000
 const CUSTOMER_ID = 'C-7'
-const EMAIL = 'mara.quinn@mail.example'
 
 const orderOf = (shop, orderId) => shop.orders.find((o) => o.orderId === orderId)
 const parcelOf = (shop, trackingId) => shop.orders.find((o) => o.trackingId === trackingId)
 const stockLeft = (shop, sku) => shop.stock[sku] ?? 0
 const change = (shop, orderId, patch) => void (shop.orders = shop.orders.map((o) => (o.orderId === orderId ? { ...o, ...patch } : o)))
+// The next refund number. One counter for the shop and the payment provider, so no two refunds share an id.
+export const nextRefundId = (shop) => `RF-${301 + (shop.refundSeq = (shop.refundSeq ?? 0) + 1)}`
+// What can still go back to the card of a shop order: what was captured (by hand, or the whole total once the goods
+// left) minus what went back already (refunds of the provider, short picks after the capture). The Payments view of
+// brightmart-sor.js counts the same; an order cancelled before the capture has nothing to refund (it is voided).
+const paymentIdOf = (order) => `PAY-${9002 + Number(order.orderId.slice(2)) - FIRST_ORDER}`
+const SHIPPED = ['IN_TRANSIT', 'READY', 'DELIVERED', 'RETURNED']
+const capturedIn = (sor, order) => sor?.psp?.ops?.[paymentIdOf(order)]?.captured ?? (SHIPPED.includes(order.status) ? order.total : 0)
+export function refundDueIn(sor, order) {
+  const op = sor?.psp?.ops?.[paymentIdOf(order)] ?? {}
+  const captured = capturedIn(sor, order)
+  const short = (order.substitutionLog ?? []).filter((x) => x.refund > 0 && x.refundId && x.afterCapture)
+  const refunded = [...short.map((x) => x.refund), ...(op.refunds ?? []).map((r) => r.amount)].reduce((n, a) => n + a, 0)
+  return Math.max(0, money(captured - refunded))
+}
+// The shop keeps at most 50 orders: the oldest closed ones go first, an open order is never dropped
+const CLOSED = ['CANCELLED', 'RETURNED', 'DELIVERED']
+const keepOrders = (orders, max = 50) => {
+  let drop = orders.length - max
+  return orders.filter((o) => {
+    if (drop <= 0 || !CLOSED.includes(o.status)) return true
+    drop -= 1
+    return false
+  })
+}
 // the day the parcel is expected, or the day it arrived when that was earlier
 const etaOf = (order, now, day) => {
   const due = order.placedAt + fulfilmentOf(order.fulfilment).days * DAY
@@ -249,10 +273,24 @@ export const SHOP_ROUTES = {
   'customers-prc-api': [route('PUT', '/customers/{customerId}/profile', [['customers-sys-api', 'PUT', '/customers/{customerId}']])],
   'customers-sys-api': [route('PUT', '/customers/{customerId}', [])],
   'orders-prc-api': [
-    route('POST', '/orders/{orderId}/cancel', [['customers-sys-api', 'GET', '/customers/{customerId}'], ['orders-sys-api', 'GET', '/orders/{orderId}'], ['inventory-sys-api', 'DELETE', '/reservations/{orderId}'], ['payments-sys-api', 'POST', '/refunds'], ['orders-sys-api', 'PUT', '/orders/{orderId}'], ['notifications-sys-api', 'POST', '/emails']]),
+    // the money: a refund when it was captured, a void of the authorisation when not ({paymentCall}, see shopPath)
+    route('POST', '/orders/{orderId}/cancel', [['customers-sys-api', 'GET', '/customers/{customerId}'], ['orders-sys-api', 'GET', '/orders/{orderId}'], ['inventory-sys-api', 'DELETE', '/reservations/{orderId}'], ['payments-sys-api', 'POST', '/{paymentCall}'], ['orders-sys-api', 'PUT', '/orders/{orderId}'], ['notifications-sys-api', 'POST', '/emails']]),
   ],
+  'payments-sys-api': [route('POST', '/payments/{paymentId}/void', [])],
   'inventory-sys-api': [route('DELETE', '/reservations/{orderId}', [])],
   'orders-sys-api': [route('PUT', '/orders/{orderId}', [])],
+}
+
+// A checkout is a saga: when one of its calls fails, orders-prc-api undoes the calls that went through, the last one
+// first, and still answers the error. Per call that went through: the call that undoes it ([app, method, path], with
+// the values of the order and of the answers), what it adds to the body, what the log says when it worked and what is
+// left when it did not.
+export const SHOP_UNDO = {
+  'orders-prc-api POST /orders': {
+    'payments-sys-api POST /payments': { call: ['payments-sys-api', 'POST', '/payments/{paymentId}/void'], done: 'voided authorisation {paymentId} of {orderId}', left: 'authorisation {paymentId} of EUR {total} at Tidewater Pay (the card stays blocked until it expires)' },
+    'inventory-sys-api POST /reservations': { call: ['inventory-sys-api', 'DELETE', '/reservations/{orderId}'], done: 'released reservation of {orderId} (SAP sales order {salesOrder} rejected)', left: 'SAP sales order {salesOrder} of {orderId} with its stock reserved' },
+    'orders-sys-api POST /orders': { call: ['orders-sys-api', 'PUT', '/orders/{orderId}'], body: { cancelled: true }, done: 'cancelled order {orderId} in order management', left: 'order {orderId} in order management' },
+  },
 }
 
 const refuse = (message, extra, status = 409) => ({ status, out: { message, ...extra } })
@@ -267,9 +305,13 @@ export function shopRefusal(app, key, shop, body, params, sor) {
     if (!CANCELLABLE.includes(o.status)) return refuse(`Order ${orderId} cannot be cancelled: it is ${o.status.replace('_', ' ').toLowerCase()}`, { orderId, orderStatus: o.status })
   }
   if (app === 'returns-prc-api' && key === 'POST /returns' && o && o.status !== 'DELIVERED') return refuse(`Order ${orderId} can be returned once it is delivered`, { orderId, orderStatus: o.status })
+  // a return for an amount (a part return at the store) gets at most what is left on the card
+  if (app === 'returns-prc-api' && key === 'POST /returns' && o && body.amount !== undefined && Number(body.amount) > refundDueIn(sor, o)) return refuse(`At most ${refundDueIn(sor, o).toFixed(2)} can be refunded for ${orderId}`, { orderId, refundable: refundDueIn(sor, o) })
   if (app === 'customers-sys-api' && key === 'PUT /customers/{customerId}' && !String(body.name ?? '').trim()) return refuse('A name is needed', {}, 400)
   if (app === 'payments-sys-api' && key === 'POST /payments' && Array.isArray(body.items)) {
     const declined = paymentDeclineIn(sor)
+    // a declined checkout uses up its order number, as a real shop does, so the next order gets a new one
+    if (declined) shop.seq += 1
     if (declined) return { ...declined, out: { ...declined.out, orderId: body.orderId ?? null, amount: body.total ?? null } }
   }
   if (app !== 'inventory-sys-api' || key !== 'POST /reservations' || !Array.isArray(body.items)) return null
@@ -300,9 +342,20 @@ export function shopPrepare(app, key, shop, body, params, sor) {
   }
   const o = orderOf(shop, params.orderId ?? body.orderId)
   if (!o) return null
-  const about = { orderId: o.orderId, customerId: o.customerId, items: o.items, total: o.total, amount: o.total, currency: 'EUR', email: EMAIL }
-  if (app === 'orders-prc-api' && key === 'POST /orders/{orderId}/cancel') return { ...about, cancelled: true }
-  if (app === 'returns-prc-api' && key === 'POST /returns') return { ...about, returnId: `R-${310 + Number(o.orderId.slice(2)) - FIRST_ORDER + 1}` }
+  const about = { orderId: o.orderId, customerId: o.customerId, items: o.items, total: o.total, amount: o.total, currency: 'EUR', email: MEMBERS.find((m) => m.id === (o.customerId ?? CUSTOMER_ID))?.email }
+  // a cancellation or a return refunds what is left on the card, not the total again after an earlier refund
+  const refund = { amount: refundDueIn(sor, o) }
+  // a cancellation before the capture took no money: the authorisation is voided, nothing is refunded
+  if (app === 'orders-prc-api' && key === 'POST /orders/{orderId}/cancel') return capturedIn(sor, o) > 0 ? { ...about, ...refund, cancelled: true, paymentCall: 'refunds' } : { ...about, amount: 0, cancelled: true, voided: true, paymentCall: 'void' }
+  if (app === 'returns-prc-api' && key === 'POST /returns') {
+    const returnId = `R-${310 + Number(o.orderId.slice(2)) - FIRST_ORDER + 1}`
+    // a part return (an amount below what is left) refunds that amount; the payment provider records it as a part
+    // refund and the order stays delivered, so the rest can be returned later
+    const asked = money(Number(body.amount))
+    if (!(asked > 0 && asked < refund.amount && sor)) return { ...about, ...refund, returnId }
+    const parts = (sor.psp?.ops?.[paymentIdOf(o)]?.refunds ?? []).length
+    return { ...about, amount: asked, partial: true, reason: String(body.reason ?? 'Part return'), returnId: `${returnId}-${parts + 1}` }
+  }
   return null
 }
 
@@ -314,20 +367,35 @@ export function shopDone(app, key, { shop, body, params, seen, now }) {
     const { orderId, trackingId, items, total, subtotal, discount, delivery, promo, fulfilment, customerId = CUSTOMER_ID } = body
     const channel = body.channel === 'mobile' ? 'mobile' : 'web'
     const order = { orderId, trackingId, status: 'CONFIRMED', items, total, placedAt: now, customerId, channel, subtotal, discount, delivery, promo, fulfilment, substitutions: Boolean(body.substitutions), salesOrder: shop.sales?.[orderId] ?? null }
-    shop.orders = [...shop.orders, order].slice(-50)
+    shop.orders = keepOrders([...shop.orders, order])
     return { orderId, status: 'CONFIRMED', trackingId, total, subtotal, discount, delivery, fulfilment, currency: 'EUR', items }
   }
   if (app === 'orders-prc-api' && key === 'POST /orders/{orderId}/cancel') {
     change(shop, params.orderId, { status: 'CANCELLED', refundId: seen.refundId })
-    return { orderId: params.orderId, status: 'CANCELLED', refundId: seen.refundId ?? null, refunded: body.total, currency: 'EUR' }
+    return { orderId: params.orderId, status: 'CANCELLED', refundId: seen.refundId ?? null, refunded: body.amount, currency: 'EUR', ...(body.voided && { paymentStatus: 'VOIDED' }) }
+  }
+  if (app === 'returns-prc-api' && key === 'POST /returns' && body.returnId && body.partial && orderOf(shop, body.orderId)) {
+    return { orderId: body.orderId, returnId: body.returnId, status: orderOf(shop, body.orderId).status, partial: true, receiptId: seen.receiptId ?? null, refundId: seen.refundId ?? null, refunded: body.amount, currency: 'EUR' }
   }
   if (app === 'returns-prc-api' && key === 'POST /returns' && body.returnId && orderOf(shop, body.orderId)) {
     change(shop, body.orderId, { status: 'RETURNED', returnId: body.returnId, refundId: seen.refundId })
-    return { orderId: body.orderId, returnId: body.returnId, status: 'RETURNED', receiptId: seen.receiptId ?? null, refundId: seen.refundId ?? null, refunded: body.total, currency: 'EUR' }
+    return { orderId: body.orderId, returnId: body.returnId, status: 'RETURNED', receiptId: seen.receiptId ?? null, refundId: seen.refundId ?? null, refunded: body.amount, currency: 'EUR' }
   }
   if (app === 'customers-prc-api' && key === 'GET /customers/{customerId}/profile') return { ...profileOf({ ...seen, customerId: params.customerId }), tier: seen.tier ?? null, points: seen.points ?? null }
   if (app === 'customers-prc-api' && key === 'PUT /customers/{customerId}/profile') return profileOf({ ...seen, customerId: params.customerId })
   return null
+}
+
+// The authorisation of a checkout that failed, as the payment provider keeps it: voided by the compensation, or left
+// authorised when the void failed (with the incident that asks for it). The order number is used up, so the next
+// checkout does not get this payment again. brightmart-sor.js lists these as payments without an order.
+export function pspFailedCheckout(shop, sor, { paymentId, orderId, total, failedAt, cid, now, voided, incident }) {
+  if (shop && shop.seq <= Number(orderId.slice(2)) - FIRST_ORDER) shop.seq += 1
+  if (!sor) return
+  sor.psp ??= {}
+  sor.psp.ops ??= {}
+  const was = sor.psp.ops[paymentId] ?? {}
+  sor.psp.ops[paymentId] = { ...was, orderId, authorised: total ?? was.authorised ?? null, compensation: true, t: was.t ?? now, ...(failedAt && { failedAt }), ...(cid && { cid }), ...(voided ? { voided: now, voidFailed: false } : { voidFailed: true, incident: incident ?? null }) }
 }
 
 const ANSWERS = {
@@ -359,9 +427,19 @@ const ANSWERS = {
     return { out: real?.out ?? { reservationId: `RS-${500 + shop.seq}`, orderId: body.orderId ?? null, lines: body.items.map((i) => ({ sku: i.sku, qty: Number(i.qty) })) } }
   },
   // a cancelled order gives its articles back, once
-  'inventory-sys-api DELETE /reservations/{orderId}': ({ shop, params, real }) => {
+  'inventory-sys-api DELETE /reservations/{orderId}': ({ shop, params, body, real }) => {
     const o = orderOf(shop, params.orderId)
-    if (!o || real?.status >= 400) return null
+    if (real?.status >= 400) return null
+    // the compensation of a checkout that failed after the reservation: there is no order, the sales order is in
+    // shop.sales until it is released
+    const sales = !o && shop.sales?.[params.orderId]
+    if (sales && Array.isArray(body.items)) {
+      for (const i of body.items) shop.stock[i.sku] = stockLeft(shop, i.sku) + Number(i.qty)
+      const { [params.orderId]: gone, ...rest } = shop.sales
+      shop.sales = rest
+      return { status: 200, out: { orderId: params.orderId, salesOrder: gone, status: 'RELEASED', lines: body.items.map((i) => ({ sku: i.sku, qty: Number(i.qty) })) } }
+    }
+    if (!o) return null
     if (!o.released) {
       for (const i of o.items) shop.stock[i.sku] = stockLeft(shop, i.sku) + i.qty
       change(shop, o.orderId, { released: true })
@@ -381,7 +459,33 @@ const ANSWERS = {
     return { out: { sku: x.sku, name: x.name, description: x.about, price: x.price, ...(x.listPrice !== x.price && { listPrice: x.listPrice }), currency: 'EUR', unit: x.unit, available: left > 0, stock: left, storeShelf: seen.storeShelf ?? x.store, fulfilment: FULFILMENT.map((f) => ({ method: f.id, available: left > 0 && !(f.id === 'ship' && x.chilled) })) } }
   },
   'payments-sys-api POST /payments': ({ shop, body }) => Array.isArray(body.items) && { out: { paymentId: `PAY-${9002 + shop.seq}`, status: 'AUTHORIZED', amount: body.total, currency: body.currency, orderId: body.orderId } },
-  'payments-sys-api POST /refunds': ({ shop, body }) => orderOf(shop, body.orderId) && { out: { refundId: `RF-${301 + Number(body.orderId.slice(2)) - FIRST_ORDER + 1}`, status: 'PENDING', amount: body.total, currency: 'EUR', orderId: body.orderId } },
+  // the authorisation of an order cancelled before the capture is released: no money moves
+  'payments-sys-api POST /payments/{paymentId}/void': ({ shop, params, body, sor, now }) => {
+    const o = shop.orders.find((x) => paymentIdOf(x) === params.paymentId)
+    if (o) return { out: { paymentId: params.paymentId, status: 'VOIDED', orderId: o.orderId, amount: 0, currency: 'EUR' } }
+    // the compensation of a checkout that failed after the authorisation: there is no order, the provider keeps the void
+    const orderId = /^O-\d+$/.test(String(body.orderId ?? '')) ? body.orderId : null
+    if (!orderId || paymentIdOf({ orderId }) !== params.paymentId) return null
+    pspFailedCheckout(shop, sor, { paymentId: params.paymentId, orderId, total: body.total, failedAt: body.failedAt, cid: body.correlationId, now, voided: true })
+    return { out: { paymentId: params.paymentId, status: 'VOIDED', orderId, amount: 0, currency: 'EUR' } }
+  },
+  'payments-sys-api POST /refunds': ({ shop, sor, body, now }) => {
+    const o = orderOf(shop, body.orderId)
+    if (!o) return null
+    const amount = body.amount ?? body.total
+    // nothing was captured (an order cancelled before the goods left): the authorisation is voided, no refund is made
+    if (!(Number(amount) > 0)) return { out: { refundId: null, status: 'VOIDED', amount: 0, currency: 'EUR', orderId: body.orderId } }
+    const refundId = nextRefundId(shop)
+    // a part refund stays on the payment as one of its refunds (as a refund of the payment team does, brightmart-sor.js)
+    if (body.partial && sor) {
+      sor.psp ??= {}
+      sor.psp.ops ??= {}
+      const op = (sor.psp.ops[paymentIdOf(o)] ??= {})
+      op.captured ??= o.total
+      op.refunds = [...(op.refunds ?? []), { id: refundId, amount, reason: `Part return ${body.returnId ?? ''}: ${body.reason ?? ''}`.trim(), t: now }]
+    }
+    return { out: { refundId, status: 'PENDING', amount, currency: 'EUR', orderId: body.orderId } }
+  },
   'orders-sys-api POST /orders': ({ body }) => Array.isArray(body.items) && { out: { orderId: body.orderId, status: 'CREATED', total: body.total, currency: body.currency } },
   'orders-sys-api PUT /orders/{orderId}': ({ params, body }) => ({ out: { orderId: params.orderId, status: body.cancelled ? 'CANCELLED' : 'UPDATED' } }),
   'warehouse-sys-api POST /releases': ({ shop, body }) => Array.isArray(body.items) && { out: { releaseId: `W-${881 + shop.seq}`, wave: 'WV-14', status: 'RELEASED', orderId: body.orderId, lines: body.items.length } },
@@ -416,5 +520,6 @@ export function shopPath(shop, orderId, path) {
   const o = orderOf(shop, orderId)
   if (!o) return path
   if (path.startsWith('/tracking/')) return `/tracking/${o.trackingId}`
+  if (path === '/void') return `/payments/${paymentIdOf(o)}/void`
   return /^\/orders\/O-\d+$/.test(path) ? `/orders/${o.orderId}` : path
 }

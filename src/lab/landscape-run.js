@@ -169,20 +169,29 @@ function hopOf(state, env, name, m, p, cid, segsByApp) {
   if (err) node.error = (err.text.match(/Error type: (\S+)/) ?? [])[1]
   const route = routeOf(name, m, p)
   const called = seg.lines.map((l) => l.text.match(CALLED)).filter(Boolean)
+  // the calls of the route up to the one that failed; the calls after it undo the ones before (a saga, platform-shop.js
+  // SHOP_UNDO), with their method from the log of the app they called or from the line that says they failed
+  let made = called.length
   called.forEach((c, i) => {
-    const call = route?.calls[i]
-    const child = hopOf(state, env, c[1], call?.[1] ?? 'GET', c[2], cid, segsByApp)
+    const undoing = i >= made
+    const call = undoing ? null : route?.calls[i]
+    const theirs = undoing && (segsByApp[c[1]] ??= segmentsOf(appNamed(state, c[1], env), cid)).find((x) => !x.used && x.p === c[2])
+    const failedUndo = undoing && seg.lines.find((l) => l.text.startsWith('Compensation failed: ') && l.text.includes(`/api${c[2]} answered`))
+    const m = undoing ? theirs?.m ?? failedUndo?.text.split(' ')[2] ?? 'POST' : call?.[1] ?? 'GET'
+    const child = hopOf(state, env, c[1], m, c[2], cid, segsByApp)
     if (child.status === null) {
       child.status = /^\d+$/.test(c[3]) ? Number(c[3]) : 0
       child.ms = Number(c[4])
       child.error = /^\d+$/.test(c[3]) ? undefined : c[3]
     }
     child.soft = call?.[3] === 'fallback'
+    if (undoing) child.compensation = true
+    else if (!child.soft && (child.status === 0 || child.status >= 400)) made = i + 1
     node.children.push(child)
   })
   // what the route would have called next, and did not
   const failed = node.status >= 400 || node.status === null
-  if (failed && route) node.skipped = route.calls.slice(called.length).map((c) => ({ app: c[0], m: c[1], p: c[2] }))
+  if (failed && route) node.skipped = route.calls.slice(made).map((c) => ({ app: c[0], m: c[1], p: c[2] }))
   return node
 }
 

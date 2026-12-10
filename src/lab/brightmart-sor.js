@@ -13,7 +13,7 @@
 // the APIs answer with, so what is changed here is what the web shop and the phone get.
 import * as after from './brightmart-after.js'
 import * as shop from './brightmart-shop.js'
-import { DECLINE_MODES, declineIn, membersIn, paymentDeclineIn, priceIn, productIn, promosIn, quoteIn, TIERS } from './platform-shop.js'
+import { DECLINE_MODES, declineIn, membersIn, nextRefundId, paymentDeclineIn, priceIn, productIn, promosIn, quoteIn, TIERS } from './platform-shop.js'
 import { advance, appNamed, MINUTE, replicaName, stamp } from './platform.js'
 import { orderPayload, publishAll, statusEvents } from './brightmart-events.js'
 
@@ -141,12 +141,13 @@ export function cancelOrder(state, orderId, reason = 'Cancelled by customer serv
   return act(state, 'oms', (s, ctx) => {
     const o = mustOrder(s, orderId)
     need((shop.CANCELLABLE ?? ['CONFIRMED', 'PICKING']).includes(o.status), `Order ${orderId} cannot be cancelled: it is ${statusLabel(o).toLowerCase()}.`)
+    const captured = payments(s).find((p) => p.orderId === orderId)?.captured ?? 0
     // the same calls as a cancellation of the customer: stock released, money refunded, mail sent
     const r = shop.shopCall(s, { type: 'cancel', orderId })
     need(r.ok, `The cancellation did not go through the APIs (${r.status || 'no answer'}${r.data?.message ? `: ${r.data.message}` : ''}). Look at the logs.`)
     ctx.replace(r.state)
     ctx.log(`OMS event order.cancelled orderId=${orderId} reason="${reason}"`)
-    return `Order ${orderId} is cancelled. Stock is released and ${money(o.total)} is being refunded.`
+    return `Order ${orderId} is cancelled. Stock is released and ${captured ? `${money(captured)} is being refunded` : 'the card authorisation is voided: no money was taken'}.`
   })
 }
 
@@ -276,25 +277,36 @@ export const packOrder = (state, orderId, cartons, weight) =>
     return `Order ${orderId} is packed.`
   })
 
-// Goods leave the warehouse: SAP gets the goods issue (stock down, the sales order no longer open), the order moves on.
+// The goods issue of an order in SAP (stock down, the sales order no longer open), once. Every path on which the goods
+// leave the warehouse posts it here: the warehouse (shipOrder), the carrier's collection scan and "After the order".
+// Changes the SAP data of `s` (a copy); returns the sales order, or null when the order has none.
+export function issueGoods(s, orderId) {
+  const o = orderOf(s, orderId)
+  const salesOrder = o?.salesOrder ?? s.shop?.sales?.[orderId]
+  const sales = s.sap?.orders?.[salesOrder]
+  if (!sales) return null
+  if (!sales.goodsIssued) {
+    for (const item of sales.items.filter((i) => !i.rejected)) {
+      const m = s.sap.materials[item.matnr]
+      if (m) m.unrestricted -= item.qty
+      item.delivered = item.qty
+      item.qty = 0
+    }
+    sales.goodsIssued = s.clock
+  }
+  return salesOrder
+}
+
+// Goods leave the warehouse: SAP gets the goods issue, the order moves on.
 export const shipOrder = (state, orderId) =>
   act(state, 'wms', (s, ctx) => {
     const o = view(s, orderId)
     need(o?.stage === 'packed' && !o.hold, `Order ${orderId} is not ready to ship: pack it first, and it must not be on hold.`)
-    const sales = s.sap?.orders?.[o.salesOrder]
-    if (sales && !sales.goodsIssued) {
-      for (const item of sales.items.filter((i) => !i.rejected)) {
-        const m = s.sap.materials[item.matnr]
-        if (m) m.unrestricted -= item.qty
-        item.delivered = item.qty
-        item.qty = 0
-      }
-      sales.goodsIssued = s.clock
-    }
+    const sales = issueGoods(s, orderId)
     const status = atStore(o) ? 'READY' : 'IN_TRANSIT'
     moveOrder(s, orderId, status, 'the warehouse management system')
     jobOf(s, orderId).stage = 'shipped'
-    ctx.log(`WMS shipped orderId=${orderId} status=${status}${sales ? ` goodsIssue=${o.salesOrder}` : ''}`)
+    ctx.log(`WMS shipped orderId=${orderId} status=${status}${sales ? ` goodsIssue=${sales}` : ''}`)
     ctx.emitAll(statusEvents(orderOf(s, orderId), status, { weight: jobOf(s, orderId).weight ?? null }, s).map((e) => ({ ...e, source: 'warehouse-sys-api' })))
     return atStore(o) ? `Order ${orderId} is waiting at the store for the customer.` : `Order ${orderId} left the dock with tracking ${o.trackingId}.`
   })
@@ -440,22 +452,23 @@ export const declineMode = (state) => declineIn(sor(state))
 // What payments-sys-api answers while the provider is declining, or null to approve.
 export const paymentDecline = (state) => paymentDeclineIn(sor(state))
 
-const orderNo = (o) => Number(String(o.orderId).slice(2)) - 3001
-
 export function payments(state) {
   const ops = sor(state).psp?.ops ?? {}
-  return [...ordersOf(state)].reverse().map((o) => {
-    const paymentId = `PAY-${9002 + orderNo(o)}`
+  const rows = [...ordersOf(state)].reverse().map((o) => {
+    const paymentId = after.paymentIdOf(o)
     const op = ops[paymentId] ?? {}
     const authorised = cents((o.subtotal ?? o.total) - (o.discount ?? 0) + (o.delivery ?? 0))
-    // money is taken when the goods leave; a cancelled order that was refunded was taken first
+    // money is taken when the goods leave: an order cancelled before that (and not captured by hand) has its
+    // authorisation voided, with nothing to refund
     const shipped = ['IN_TRANSIT', 'READY', 'DELIVERED', 'RETURNED'].includes(o.status)
-    const captured = op.captured ?? (shipped || o.refundId ? o.total : 0)
+    const captured = op.captured ?? (shipped ? o.total : 0)
     const own = op.refunds ?? []
-    const short = (o.substitutionLog ?? []).filter((x) => x.refund > 0 && x.refundId).map((x) => ({ id: x.refundId, amount: x.refund, reason: 'Out of stock', t: x.t }))
-    const final = o.refundId ? [{ id: o.refundId, amount: Math.max(0, cents(captured - own.reduce((n, r) => n + r.amount, 0))), reason: o.status === 'CANCELLED' ? 'Order cancelled' : 'Order returned', t: null }] : []
+    // a short pick before the capture only lowers what is captured; one after the capture gives money back
+    const short = (o.substitutionLog ?? []).filter((x) => x.refund > 0 && x.refundId).map((x) => ({ id: x.refundId, amount: x.refund, reason: 'Out of stock', t: x.t, ...(x.afterCapture && { afterCapture: true }) }))
+    const taken = [...short.filter((r) => r.afterCapture), ...own]
+    const final = o.refundId && captured ? [{ id: o.refundId, amount: Math.max(0, cents(captured - taken.reduce((n, r) => n + r.amount, 0))), reason: o.status === 'CANCELLED' ? 'Order cancelled' : 'Order returned', t: null }] : []
     const refunds = [...short, ...own, ...final]
-    const refunded = cents([...own, ...final].reduce((n, r) => n + r.amount, 0))
+    const refunded = cents([...taken, ...final].reduce((n, r) => n + r.amount, 0))
     let status = 'AUTHORISED'
     if (op.voided || (o.status === 'CANCELLED' && !captured)) status = 'VOIDED'
     else if (refunded && refunded >= captured) status = 'REFUNDED'
@@ -463,6 +476,34 @@ export function payments(state) {
     else if (captured) status = captured < o.total ? 'PARTLY CAPTURED' : 'CAPTURED'
     return { paymentId, orderId: o.orderId, customer: customerName(o.customerId), authorised, due: o.total, captured, refunded, refunds, status, t: o.placedAt, card: '**** 4242' }
   })
+  // the authorisations of checkouts that failed after the payment (platform-shop.js pspFailedCheckout): their order
+  // number was used up and there is no order. The compensation voided them, or the void failed and an incident asks
+  // for it; a void by hand here closes them.
+  const known = new Set(rows.map((p) => p.paymentId))
+  const failed = Object.entries(ops)
+    .filter(([id, op]) => op.compensation && !known.has(id))
+    .map(([paymentId, op]) => {
+      const voided = Boolean(op.voided)
+      const at = op.failedAt ? op.failedAt.split(' ')[0] : 'a later step'
+      return {
+        paymentId,
+        orderId: op.orderId ?? null,
+        noOrder: true,
+        customer: customerName(shop.CUSTOMER.id),
+        authorised: cents(Number(op.authorised ?? 0)),
+        due: 0,
+        captured: 0,
+        refunded: 0,
+        refunds: [],
+        status: voided ? 'VOIDED' : 'AUTHORISED',
+        t: op.t ?? op.voided ?? null,
+        card: '**** 4242',
+        cid: op.cid ?? null,
+        note: voided ? `Checkout failed at ${at}, authorisation voided ${op.voidFailed ? `by hand (${op.incident ?? 'see the incident'})` : '(compensation)'}` : `Checkout failed at ${at}, the authorisation is still open`,
+        ...(op.voidFailed && !voided && { warning: `void failed, see ${op.incident ?? 'the incident in ServiceNow'}` }),
+      }
+    })
+  return failed.length ? [...rows, ...failed].sort((a, b) => (b.t ?? 0) - (a.t ?? 0)) : rows
 }
 
 const payment = (s, id) => {
@@ -485,6 +526,7 @@ export const capture = (state, id, amount) =>
   act(state, 'psp', (s, ctx) => {
     const p = payment(s, id)
     need(p.status === 'AUTHORISED', `${id} is ${p.status.toLowerCase()}, there is nothing to capture.`)
+    need(!p.noOrder, `${id} belongs to a checkout that failed: there is no order ${p.orderId} to ship. Void it instead.`)
     const n = amountOf(amount)
     need(n <= p.authorised, `At most ${money(p.authorised)} is authorised.`)
     pspOp(s, id).captured = n
@@ -509,7 +551,7 @@ export const refund = (state, id, amount, reason = 'Goodwill') =>
     need(left > 0, 'Nothing is left to refund. A payment must be captured before it can be refunded.')
     const n = amountOf(amount)
     need(n <= left, `At most ${money(left)} can be refunded.`)
-    const rid = `RF-${700 + nextNo(s)}`
+    const rid = nextRefundId(s.shop)
     const op = pspOp(s, id)
     op.captured ??= p.captured
     op.refunds = [...(op.refunds ?? []), { id: rid, amount: n, reason, t: s.clock }]
@@ -564,6 +606,7 @@ export const scanParcel = (state, orderId, scan, signedBy) =>
     const book = part(s, 'carriers')
     book[orderId] = [...(book[orderId] ?? []), { scan, name: info.name, place: info.place, t: s.clock, ...(scan === 'delivered' && { signedBy: signedBy.trim() }) }]
     if (scan === 'collected' && o.status !== 'IN_TRANSIT') {
+      issueGoods(s, orderId)
       moveOrder(s, orderId, 'IN_TRANSIT', 'the carrier system')
       ctx.emitAll(statusEvents(orderOf(s, orderId), 'IN_TRANSIT', {}, s).map((e) => ({ ...e, source: 'carriers-sys-api' })))
     }

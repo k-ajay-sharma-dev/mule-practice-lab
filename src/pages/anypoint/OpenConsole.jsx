@@ -37,32 +37,90 @@ const OLD_KEY = 'pl.lab.anypoint' // the console before it had the API-led proje
 
 // One practice environment for the Anypoint console tab and the Systems tab: both read and change this store.
 let shared = null
+// another tab saved a newer console while this tab was hidden: it is read when this tab next needs the console
+let stale = false
 const listeners = new Set()
-const setShared = (fn) => {
-  shared ??= loadConsole() // a screen can write before any reader loaded the store
-  const next = typeof fn === 'function' ? fn(shared) : fn
-  if (next === shared) return
+const publish = (next) => {
   shared = next
   listeners.forEach((l) => l(next))
 }
-// The shop, the phone and the console may be open in different tabs: what one saves, the others take over.
-if (typeof window !== 'undefined')
+// takes over the console another tab saved
+function takeSaved() {
+  stale = false
+  const saved = read(OPEN_KEY)
+  if (!isState(saved)) return
+  fromElsewhere.add(saved)
+  const next = upgradeState(saved)
+  if (next !== shared) publish(next)
+}
+// the newest console: what another tab saved meanwhile comes first, so a change of this tab is made on it
+function current() {
+  if (stale) takeSaved()
+  return (shared ??= loadConsole()) // a screen can write before any reader loaded the store
+}
+const setShared = (fn) => {
+  const base = current()
+  const next = typeof fn === 'function' ? fn(base) : fn
+  if (next === shared) return
+  publish(next)
+}
+
+// A save writes the whole console, a few megabytes after a day of traffic. saveConsoleNow writes it as soon as the
+// screen has shown the result of the action, not inside the click, and several saves asked for at once are written once.
+let saving = null
+function cancelSave() {
+  if (!saving) return
+  clearTimeout(saving.timer)
+  cancelAnimationFrame(saving.frame)
+  saving = null
+}
+function flushSave() {
+  if (!saving) return
+  cancelSave()
+  if (shared) write(OPEN_KEY, current())
+}
+const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
+
+// The shop, the phone and the console may be open in different tabs: what one saves, the others take over. A hidden tab
+// takes it over when it is shown again or changes the console itself, so it does not read every save of a busy tab.
+if (typeof window !== 'undefined') {
   window.addEventListener?.('storage', (e) => {
     if (e.key !== OPEN_KEY || !shared) return
-    const saved = read(OPEN_KEY)
-    if (!isState(saved)) return
-    fromElsewhere.add(saved)
-    setShared(upgradeState(saved))
+    // the other tab saved after this one's action: its save wins, as it would have if this tab had written first
+    cancelSave()
+    // only a console that is saved already waits: a change of this tab that the saving hook has not written yet is
+    // replaced at once, as before, so the hook does not write it over the newer save
+    if (hidden() && fromElsewhere.has(shared)) stale = true
+    else takeSaved()
   })
+  // leaving the page or hiding the tab writes a save that is still waiting
+  window.addEventListener?.('pagehide', flushSave)
+  document.addEventListener?.('visibilitychange', () => {
+    if (hidden()) flushSave()
+    else if (stale) takeSaved()
+  })
+}
 
-// saves at once, for an action another tab should see straight away
-export const saveConsoleNow = () => shared && write(OPEN_KEY, shared)
+// saves straight away, for an action another tab should see: right after the screen showed it
+export const saveConsoleNow = () => {
+  if (!shared) return
+  // the state that is written now: the saving hook (useSaveConsole) need not write it a second time
+  fromElsewhere.add(current())
+  if (saving) return
+  // a hidden tab (the one that drives the traffic, say) shows nothing and its timers are slowed down: it writes at once
+  if (hidden() || typeof requestAnimationFrame !== 'function') {
+    write(OPEN_KEY, shared)
+    return
+  }
+  // the frame with the result is painted first; the timer is there in case no frame comes
+  saving = { frame: requestAnimationFrame(() => setTimeout(flushSave, 0)), timer: setTimeout(flushSave, 100) }
+}
 
 export function useOpenConsole() {
-  const [state, setState] = useState(() => (shared ??= loadConsole()))
+  const [state, setState] = useState(current)
   useEffect(() => {
     listeners.add(setState)
-    setState(shared)
+    setState(current())
     return () => void listeners.delete(setState)
   }, [])
   return [state, setShared]

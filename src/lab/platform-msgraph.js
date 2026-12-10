@@ -31,6 +31,7 @@
 //                The size of an upload is body.size or the Content-Length header; fragments send Content-Range.
 // Seen keys a screen marks: 'msgraph:entra', `msgraph:app:${appId}`, `msgraph:table:${name}`, 'msgraph:appusers',
 // 'msgraph:roles', `msgraph:site:${id}`, `msgraph:drive:${id}`, 'msgraph:log'.
+import { deepClone } from './clone.js'
 
 const MINUTE = 60000
 const HOUR = 60 * MINUTE
@@ -759,7 +760,7 @@ const dupeRows = (m, table, cols) => {
 // ---------- screen actions (pure: state in, new state out) ----------
 
 const edit = (state, fn) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   s.msgraph = fillMsgraph(s.msgraph, s.clock ?? 0)
   const result = fn(s, s.msgraph, s.clock ?? 0)
   return { state: s, result }

@@ -717,6 +717,15 @@ a.ws-line-name:hover { text-decoration: underline; }
 .ws-auth-hint > .bm-icon { flex: none; width: 18px; height: 18px; color: var(--ws-info); }
 .ws-auth-hint p { display: flex; flex-direction: column; gap: 4px; }
 .ws-auth-hint code { padding: 1px 5px; border-radius: 4px; background: #fff; border: 1px solid var(--ws-line); font-size: 12.5px; }
+/* the shared field rule styles text, tel and search only: the e-mail and password fields of the sign-in got the
+   browser's small default field. 16px keeps phones from zooming into the field. Low specificity (:where) so the
+   hover, focus and error borders of the shared rules still win. */
+:where(.ws-auth) :is(input[type='email'], input[type='password'], .ws-password input) { min-height: 44px; padding: 0 12px; border: 1px solid #a9b1bb; border-radius: var(--ws-radius); background: #fff; font-size: 16px; }
+.ws-auth .ws-password input { padding-right: 72px; font-size: 16px; }
+.ws-auth .ws-password .ws-link { right: 4px; min-width: 44px; min-height: 40px; justify-content: center; }
+.ws-auth .ws-field-head .ws-link { min-height: 32px; }
+/* --ws-ink-3 is 4.3:1 on the grey of the hint: too light for 13px text */
+.ws-auth-hint .ws-muted { color: var(--ws-ink-2); }
 .ws-guest { display: flex; flex-direction: column; gap: 12px; }
 .ws-guest-head { display: flex; flex-direction: column; gap: 4px; }
 .ws-signed-as { display: flex; align-items: center; gap: 8px; color: var(--ws-ink-2); font-size: 14px; }

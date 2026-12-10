@@ -1,15 +1,17 @@
 // The staff control screens of Brightmart: inventory, shipments and the health of the integrations. Pure: every action
 // takes the state of the practice environment and returns { state, ok, message, apps }.
 //
-// Stock is read from SAP: `unrestricted` less the sales orders that are not rejected is what can still be sold. The lab
-// posts no goods issue, so the quantity of a shipped order is taken off "on hand" and "reserved" here.
+// Stock is read from SAP: `unrestricted` is on hand, the open (not rejected) quantity of the sales orders is reserved, and
+// the difference is what can still be sold. Every path on which an order leaves the warehouse posts the goods issue in
+// SAP (issueGoods of brightmart-sor.js), and short picks and substitutions change the sales order (brightmart-after.js).
 import * as after from './brightmart-after.js'
 import * as ops from './brightmart-ops.js'
 import * as shop from './brightmart-shop.js'
 import { advance, appNamed, MINUTE, replicaName } from './platform.js'
 import { fillSap, orderedOf } from './platform-sap.js'
 import { defaultObservability, fill as fillObservability, loggingOf } from './platform-observability.js'
-import { publish } from './brightmart-events.js'
+import { EVENTS, publishAll } from './brightmart-events.js'
+import { parseX12 } from './platform-b2b.js'
 
 const ENV = 'Sandbox'
 const LOGGER = 'org.mule.runtime.core.internal.processor.LoggerMessageProcessor'
@@ -18,7 +20,6 @@ const products = () => shop.PRODUCTS ?? []
 const productOf = (sku) => products().find((p) => p.sku === sku)
 const ordersOf = (state) => state?.shop?.orders ?? []
 const itemsOf = (order) => (Array.isArray(order?.items) ? order.items : [])
-const SHIPPED = ['IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERED', 'COLLECTED', 'RETURNED']
 const CLOSED = ['DELIVERED', 'COLLECTED', 'CANCELLED', 'RETURNED']
 
 export const isClosed = (status) => CLOSED.includes(status)
@@ -33,18 +34,94 @@ export const words = (status, order) => {
 
 export const reorderPointOf = (p) => p.reorderPoint ?? Math.max(5, Math.ceil((p.stock ?? 20) / 4))
 
-const qtyOf = (lines, sku) => lines.filter((i) => i.sku === sku).reduce((n, i) => n + (Number(i.qty) || 0), 0)
-const shippedOf = (state, sku) => qtyOf(ordersOf(state).filter((o) => SHIPPED.includes(o.status)).flatMap(itemsOf), sku)
-// A line the pickers did not find stays on its SAP sales order, and a substitute is on none
-const pickingOf = (state, sku) => {
-  const log = ordersOf(state).flatMap((o) => o.substitutionLog ?? [])
-  return { missing: qtyOf(log, sku), substitutes: qtyOf(log.filter((x) => x.substitute).map((x) => ({ sku: x.substitute.sku, qty: x.qty })), sku) }
+// ---------- purchase orders ----------
+//
+// A purchase order of SAP (state.sap.pos[ebeln]) has items { item, matnr, qty } and, as the supply chain works on it:
+//   confirmation { status 'AC'|'AE'|'RJ', lines: [{ item, sku, qty }], t, by, edi } the supplier's order confirmation
+//   asns [{ id, lines: [{ sku, qty }], eta, cartons, t, edi }] the shipping notices (inbound deliveries)
+//   items[].received, receivedQty, receipts [{ doc, t, sku, qty }] the goods receipts (movement type 101)
+//   items[].invoiced the quantity of the supplier invoices posted against it
+//   received: true once every line is received in full (the purchase order is closed)
+
+// The net purchase price of an article: what Brightmart pays Northwind for one unit (the 850 says 0.92 for H-100)
+export const netPriceOf = (sku) => Math.round((Number(productOf(sku)?.price) || 0) * 46) / 100
+
+// The order confirmation of a purchase order: the one the supplier sent (portal or EDI), else the 855 that Partner
+// Manager received for it (Northwind answers every 850 with one by itself). null when the supplier has not answered.
+export function confirmationOf(state, po) {
+  if (!po) return null
+  if (po.confirmation) return po.confirmation
+  const tx = [...(state?.b2b?.tx ?? [])].reverse().find((t) => t.dir === 'in' && t.type === '855' && t.ref === po.ebeln && t.status !== 'Failed')
+  if (!tx) return null
+  let set = []
+  try {
+    set = parseX12(tx.raw).groups[0]?.sets[0] ?? []
+  } catch {
+    set = []
+  }
+  const status = set.find((x) => x[0] === 'BAK')?.[2] || 'AC'
+  const acks = []
+  set.forEach((seg, i) => {
+    if (seg[0] !== 'PO1') return
+    const ack = set[i + 1]?.[0] === 'ACK' ? set[i + 1] : null
+    acks.push({ sku: seg[9] || null, qty: Number(ack?.[2] ?? seg[2]) })
+  })
+  const lines = (po.items ?? []).map((it, i) => {
+    const a = acks.find((x) => x.sku === it.matnr) ?? acks[i]
+    return { item: it.item, sku: it.matnr, qty: status === 'RJ' ? 0 : Number.isFinite(a?.qty) ? a.qty : Number(it.qty) || 0 }
+  })
+  return { status, lines, t: tx.t, by: 'EDI 855', edi: tx.id }
 }
 
+// The lines of a purchase order with what is confirmed, notified, received and invoiced. due: what the warehouse is to
+// receive (the confirmed quantity once the supplier confirmed, else the ordered one); open: what is still to come.
+export function poLines(state, po) {
+  const conf = confirmationOf(state, po)
+  const items = po?.items ?? []
+  // a purchase order of an older save was closed with one receipt and no figures per line
+  const legacy = Boolean(po?.received) && !items.some((i) => 'received' in i)
+  return items.map((i) => {
+    const ordered = Number(i.qty) || 0
+    const c = conf?.lines?.find((l) => l.item === i.item) ?? conf?.lines?.find((l) => l.sku === i.matnr)
+    const confirmed = conf?.status === 'RJ' ? 0 : c ? Number(c.qty) || 0 : conf ? ordered : null
+    const due = confirmed ?? ordered
+    const received = legacy ? due : Number(i.received) || 0
+    const shipped = (po.asns ?? []).reduce((n, a) => n + (a.lines ?? []).filter((l) => l.sku === i.matnr).reduce((k, l) => k + (Number(l.qty) || 0), 0), 0)
+    return { item: i.item, sku: i.matnr, name: String(productOf(i.matnr)?.name ?? i.matnr).replace(/^Brightmart /, ''), ordered, confirmed, due, received, open: Math.max(0, due - received), shipped, price: Number(i.price ?? netPriceOf(i.matnr)), invoiced: Number(i.invoiced) || 0 }
+  })
+}
+
+// OPEN, CONFIRMED (the supplier confirmed), SHIPPED (a shipping notice came), PARTIAL (some received), RECEIVED (every
+// line in full, the purchase order is closed) or REJECTED (the supplier will not deliver)
+export function poStatus(state, po) {
+  const conf = confirmationOf(state, po)
+  const lines = poLines(state, po)
+  const received = lines.some((l) => l.received > 0)
+  const nothingDue = lines.every((l) => l.open === 0)
+  if (po?.received || (received && nothingDue)) return 'RECEIVED'
+  // rejected, or confirmed with nothing to deliver
+  if (!received && conf && nothingDue) return 'REJECTED'
+  if (received) return 'PARTIAL'
+  if ((po?.asns ?? []).length) return 'SHIPPED'
+  if (conf) return 'CONFIRMED'
+  return 'OPEN'
+}
+export const isPoClosed = (status) => status === 'RECEIVED' || status === 'REJECTED'
+
+// The purchase orders the warehouse still receives against: each line with what is still open (qty) and, when a
+// shipping notice came, how much of what it announced is not received yet (asnQty, null without a notice)
 export const openPurchaseOrders = (state) =>
   Object.values(state?.sap?.pos ?? {})
-    .filter((po) => !po.received)
-    .map((po) => ({ id: po.ebeln, items: (po.items ?? []).map((i) => ({ sku: i.matnr, qty: Number(i.qty) || 0 })) }))
+    .map((po) => ({ po, status: poStatus(state, po) }))
+    .filter((x) => !isPoClosed(x.status))
+    .map(({ po, status }) => ({
+      id: po.ebeln,
+      status,
+      items: poLines(state, po)
+        .filter((l) => l.open > 0)
+        .map((l) => ({ item: l.item, sku: l.sku, qty: l.open, ordered: l.ordered, due: l.due, received: l.received, asnQty: l.shipped ? Math.max(0, Math.min(l.open, l.shipped - l.received)) : null })),
+    }))
+    .filter((po) => po.items.length)
 
 function stockRow(state, p) {
   const sap = state?.sap
@@ -53,11 +130,9 @@ function stockRow(state, p) {
   let reserved = 0
   let available
   if (material) {
-    const { missing, substitutes } = pickingOf(state, p.sku)
-    const ordered = (sap.orders ? orderedOf(sap, p.sku) : 0) + substitutes
-    reserved = Math.max(0, ordered - missing - shippedOf(state, p.sku))
-    available = Math.max(0, (material.unrestricted ?? 0) - ordered)
-    onHand = available + reserved
+    onHand = material.unrestricted ?? 0
+    reserved = sap.orders ? orderedOf(sap, p.sku) : 0
+    available = Math.max(0, onHand - reserved)
   } else {
     // SAP does not know the article yet: the shop's own figure
     available = state?.shop?.stock?.[p.sku] ?? p.stock ?? 0
@@ -110,7 +185,7 @@ function writeLogs(s, lines, cid) {
 }
 
 // A change of SAP stock, posted by the application `owner`, which has to be running
-function post(state, { sku, delta, owner, text, kind, after: then, event }) {
+function post(state, { sku, delta, owner, text, kind, after: then, event, more }) {
   const p = productOf(sku)
   if (!p) return no(state, 'Choose a product.')
   const app = appNamed(state, owner, ENV)
@@ -118,19 +193,22 @@ function post(state, { sku, delta, owner, text, kind, after: then, event }) {
   const s = prepared(state, sku)
   const material = s.sap.materials[sku]
   if (material.lockedBy) return no(state, `Not posted: ${material.lockedBy} is changing material ${sku} in SAP.`)
-  const free = material.unrestricted - orderedOf(s.sap, sku) - pickingOf(s, sku).substitutes
+  const free = material.unrestricted - orderedOf(s.sap, sku)
   if (free + delta < 0) return no(state, `Not posted: only ${Math.max(0, free)} can be taken off, the rest is reserved for orders.`)
   material.unrestricted += delta
   s.shop.stock[sku] = Math.max(0, s.shop.stock[sku] + delta)
-  then?.(s)
   const doc = `MD-${5000 + (s.shop.movementSeq = (s.shop.movementSeq ?? 0) + 1)}`
+  then?.(s, doc)
   s.shop.movements = [{ doc, t: s.clock, sku, delta, kind, text }, ...(s.shop.movements ?? [])].slice(0, 30)
   const line = `${doc}: ${text} Material ${sku}, plant 1000, unrestricted stock now ${material.unrestricted}.`
   const apps = [...new Set([owner, 'inventory-sys-api'])].filter((name) => appNamed(s, name, ENV))
   const cid = `${doc.toLowerCase()}-${Math.floor(s.clock / 1000).toString(16)}`
   writeLogs(s, apps.map((name) => [name, line]), cid)
   // the movement is a business event for every subscribing system (brightmart-events.js); SAP writes its material document
-  const published = event ? publish(s, { ...event, cid, source: owner, payload: { ...event.payload, sku, delta, doc } }).state : s
+  // more(s): the events that follow from the movement (a purchase order received in full); a type the event backbone
+  // does not know yet is left out
+  const list = [event && { ...event, cid, source: owner, payload: { ...event.payload, sku, delta, doc } }, ...(more?.(s) ?? []).map((x) => ({ cid, source: owner, ...x }))].filter((x) => x && EVENTS[x.type])
+  const published = list.length ? publishAll(s, list) : s
   return { state: advance(published, MINUTE), ok: true, message: `${doc} posted. ${text}`, apps }
 }
 
@@ -139,16 +217,40 @@ export function receiveGoods(state, { sku, qty, poId = '', note = '' }) {
   if (n === null) return no(state, 'Quantity is a whole number from 1 to 100000.')
   const po = poId ? openPurchaseOrders(state).find((x) => x.id === poId && x.items.some((i) => i.sku === sku)) : null
   if (poId && !po) return no(state, `Purchase order ${poId} is not open for ${sku}.`)
+  const open = po ? po.items.filter((i) => i.sku === sku).reduce((k, i) => k + i.qty, 0) : 0
+  // tolerance 0 for over-delivery (SAP: the over-delivery tolerance of the item is not set)
+  if (po && n > open) return no(state, `Over-receipt: purchase order ${po.id} has ${open} of ${sku} still to receive. Refuse the extra ${n - open} or ask the buyer to change the order.`)
   const ref = [po && `purchase order ${po.id}`, String(note).trim().slice(0, 100)].filter(Boolean).join(', ')
+  let closed = false
   return post(state, {
     sku,
     delta: n,
     owner: 'warehouse-sys-api',
     kind: 'receipt',
     text: `Goods receipt of ${n} x ${sku}${ref ? ` (${ref})` : ''}.`,
-    after: po && ((s) => void (s.sap.pos[po.id] = { ...s.sap.pos[po.id], received: true, receivedQty: n })),
+    after: po && ((s, doc) => void (closed = bookReceipt(s, po.id, sku, n, doc))),
     event: { type: 'stock.received', payload: { poId: po?.id ?? null, reason: String(note).trim().slice(0, 100) || null } },
+    more: (s) => (closed ? [{ type: 'purchase-order.received', payload: { poId: po.id, sku, qty: s.sap.pos[po.id].receivedQty, lines: poLines(s, s.sap.pos[po.id]).map((l) => ({ sku: l.sku, ordered: l.ordered, received: l.received })) } }] : []),
   })
+}
+
+// Books a goods receipt on the lines of the purchase order (the oldest open line of the article first). Returns true
+// when the purchase order is now received in full and closed.
+function bookReceipt(s, poId, sku, n, doc) {
+  const raw = s.sap.pos[poId]
+  const lines = poLines(s, raw)
+  let left = n
+  raw.items = raw.items.map((it, i) => {
+    const l = lines[i]
+    if (it.matnr !== sku || !left || !l.open) return { ...it, received: l.received }
+    const take = Math.min(left, l.open)
+    left -= take
+    return { ...it, received: l.received + take }
+  })
+  raw.receivedQty = raw.items.reduce((k, it) => k + (it.received || 0), 0)
+  raw.receipts = [...(raw.receipts ?? []), { doc, t: s.clock, sku, qty: n }].slice(-20)
+  raw.received = poLines(s, raw).every((l) => l.open === 0)
+  return raw.received
 }
 
 export function adjustStock(state, { sku, delta, reason = '' }) {
@@ -204,7 +306,9 @@ export function timeline(state, order) {
     if (stopped && !x.done) continue
     list.push({ id: x.id, title: x.title, t: x.event?.t, done: x.done, next: !stopped && x.next, what: x.event?.what ?? '' })
   }
-  if (order.status === 'CANCELLED') list.push({ id: 'cancelled', title: 'Order cancelled', done: true, what: order.refundId ? `Refund ${order.refundId}` : '' })
+  // a cancelled order was not captured unless someone captured it by hand: its authorisation is voided
+  const refunded = order.refundId && after.capturedOf?.(state, order)
+  if (order.status === 'CANCELLED') list.push({ id: 'cancelled', title: 'Order cancelled', done: true, what: refunded ? `Refund ${order.refundId}` : order.refundId ? 'Payment authorisation voided' : '' })
   if (order.status === 'RETURNED') list.push({ id: 'returned', title: 'Order returned', done: true, what: [order.returnId && `Return ${order.returnId}`, order.refundId && `refund ${order.refundId}`].filter(Boolean).join(', ') })
   for (const x of order.substitutionLog ?? []) list.push({ id: `stock-${x.sku}`, title: x.event?.title ?? `${x.name} out of stock`, t: x.t, done: true, what: x.event?.what ?? '' })
   return list

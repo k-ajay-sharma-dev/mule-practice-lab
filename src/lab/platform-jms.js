@@ -16,6 +16,7 @@
 // MULTICAST addresses are topics, each subscription is a queue under the address; JMS 2.0 shared subscriptions;
 // address settings and security settings reload while the broker runs.
 // Lab-made values are marked where they appear.
+import { deepClone } from './clone.js'
 
 const KB = 1024
 const MB = 1024 * KB
@@ -1048,7 +1049,7 @@ export function jmsTick(s) {
 // ---------- the web console: each action takes the lab state and returns { state, ok, text } ----------
 
 function act(state, name, fn) {
-  const s = upgradeJms(structuredClone(state))
+  const s = upgradeJms(deepClone(state))
   const b = brokerOf(s, name)
   if (!b) return { state, ok: false, text: `There is no broker named ${name}.` }
   const r = fn(b, s) ?? { ok: true }

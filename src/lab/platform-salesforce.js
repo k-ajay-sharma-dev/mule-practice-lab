@@ -74,6 +74,7 @@
 // UI actions (pure, state in, new state out): see "UI actions" at the end. Seen keys of the screen: sf:home, sf:limits,
 // sf:bulk, sf:objects, sf:cdc, sf:login-history, sf:soql, sf:events, sf:apps, sf:accounts, sf:users, sf:permsets,
 // sf:profiles, sf:network, sf:job:<id>, sf:field:<Object>.<Field>.
+import { deepClone } from './clone.js'
 import { TRADE_ACCOUNTS } from './platform-shop.js'
 
 const MIN = 60000
@@ -1580,7 +1581,7 @@ export function duplicateGroups(org, type = 'Account', key = 'Brightmart_Custome
 // ---------- UI actions (pure: state in, new state out) ----------
 
 const edit = (state, fn) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   if (!s.salesforce) return s
   ensureOrgs(s)
   fn(s, s.clock ?? 0)

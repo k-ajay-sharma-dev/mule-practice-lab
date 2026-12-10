@@ -19,6 +19,7 @@
 //
 // can(state, principal, action, env, bg) answers whether a user (its username) or a connected app ('app:<clientId>')
 // holds a permission in a business group and environment. Other engines may use it.
+import { deepClone } from './clone.js'
 
 const MAX_AUDIT = 60
 const MAX_RUNS = 8
@@ -145,7 +146,7 @@ function ensureAccess(s) {
   return s.access
 }
 const edit = (state, fn) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   const out = fn(s, ensureAccess(s))
   return out === undefined ? s : out
 }
@@ -577,7 +578,7 @@ export const toolCommand = ({ kind, op, algorithm, mode, key, value, file }) =>
 // the pipeline builds a new jar.
 export const secureApps = (s) => s.apps.filter((x) => x.secureFiles && Object.keys(x.secureFiles).length)
 export function saveSecureFile(state, name, env, file, text) {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   const app = s.apps.find((x) => x.name === name && x.env === env)
   if (!app?.secureFiles || !(file in app.secureFiles)) return state
   app.secureFiles[file] = text

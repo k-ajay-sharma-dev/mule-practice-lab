@@ -21,12 +21,14 @@ export function usePos(store) {
   }, [starting, setState])
 
   // run(fn, ...args): one action of the engine on the newest state; kept when it went through
+  // (setState of the shared console runs the updater at once, so the result is there to return)
   const run = (fn, ...args) => {
-    const result = fn(state, ...args)
-    if (result.ok && result.state !== state) {
-      setState(result.state)
-      saveConsoleNow()
-    }
+    let result = null
+    setState((s) => {
+      result = fn(s, ...args)
+      return result.ok ? result.state : s
+    })
+    if (result.ok) saveConsoleNow()
     return result
   }
   const update = (fn) => {

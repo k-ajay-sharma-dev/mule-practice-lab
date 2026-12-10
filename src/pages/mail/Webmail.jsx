@@ -133,10 +133,17 @@ function ToolButton({ icon, label, onClick, disabled, danger }) {
 function AccountMenu({ boxes, box, signedIn, onPick, counts }) {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
+  const btn = useRef(null)
   useEffect(() => {
     if (!open) return undefined
     const close = (e) => {
-      if (e.type === 'keydown' ? e.key === 'Escape' : !ref.current?.contains(e.target)) setOpen(false)
+      if (e.type === 'keydown') {
+        if (e.key !== 'Escape') return
+        // Escape closes the menu only (not the open message too) and gives the focus back to the button
+        e.stopPropagation()
+        setOpen(false)
+        btn.current?.focus()
+      } else if (!ref.current?.contains(e.target)) setOpen(false)
     }
     document.addEventListener('mousedown', close)
     document.addEventListener('keydown', close)
@@ -148,7 +155,7 @@ function AccountMenu({ boxes, box, signedIn, onPick, counts }) {
   const me = boxes.find((b) => b.email === box) ?? { email: box, name: box }
   return (
     <div className="wm-account" ref={ref}>
-      <button type="button" className="wm-account-btn" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button ref={btn} type="button" className="wm-account-btn" aria-label={`Mailbox: ${me.name}, ${me.email}`} aria-expanded={open} aria-controls="wm-account-menu" onClick={() => setOpen((o) => !o)}>
         <Avatar name={me.name} address={me.email} size={32} />
         <span className="wm-account-who">
           <b>{me.name}</b>
@@ -157,7 +164,7 @@ function AccountMenu({ boxes, box, signedIn, onPick, counts }) {
         <Icon name="chevron" />
       </button>
       {open && (
-        <div className="wm-menu" role="menu">
+        <div className="wm-menu" id="wm-account-menu">
           <div className="wm-menu-me">
             <Avatar name={me.name} address={me.email} size={48} />
             <b>{me.name}</b>
@@ -170,8 +177,7 @@ function AccountMenu({ boxes, box, signedIn, onPick, counts }) {
               <li key={b.email}>
                 <button
                   type="button"
-                  role="menuitemradio"
-                  aria-checked={b.email === box}
+                  aria-current={b.email === box ? 'true' : undefined}
                   className={b.email === box ? 'is-on' : ''}
                   onClick={() => {
                     onPick(b.email)
@@ -206,7 +212,7 @@ function MessageRow({ m, nowStamp, open, checked, onOpen, onCheck }) {
       <label className="wm-check" onClick={(e) => e.stopPropagation()}>
         <input type="checkbox" checked={checked} onChange={(e) => onCheck(m.key, e.target.checked)} aria-label={`Select: ${m.subject}`} />
       </label>
-      <button type="button" className="wm-row-main" onClick={() => onOpen(m.key)} aria-current={open ? 'true' : undefined}>
+      <button type="button" className="wm-row-main" data-key={m.key} onClick={() => onOpen(m.key)} aria-current={open ? 'true' : undefined}>
         <Avatar name={m.from.name} address={m.from.address} brand={m.mail.brand} />
         <span className="wm-row-text">
           <span className="wm-row-top">
@@ -216,7 +222,12 @@ function MessageRow({ m, nowStamp, open, checked, onOpen, onCheck }) {
             </time>
           </span>
           <span className="wm-row-subject">
-            {m.unread && <span className="wm-dot" aria-label="Unread" />}
+            {m.unread && (
+              <>
+                <span className="wm-dot" aria-hidden="true" />
+                <span className="wm-sr">Unread: </span>
+              </>
+            )}
             {m.subject}
             {m.attachments.length > 0 && <Icon name="clip" label="Has attachments" />}
           </span>
@@ -231,7 +242,12 @@ function MessageRow({ m, nowStamp, open, checked, onOpen, onCheck }) {
 
 function Reader({ m, folder, box, clock, onBack, onAct, onPrev, onNext }) {
   const [original, setOriginal] = useState(false)
+  const subject = useRef(null)
   useEffect(() => setOriginal(false), [m?.key])
+  // in a narrow window the list hides when a message opens: the focus goes to the message, not to the hidden row
+  useEffect(() => {
+    if (m?.key && !subject.current?.closest('.wm')?.querySelector('.wm-list-pane')?.offsetParent) subject.current?.focus({ preventScroll: true })
+  }, [m?.key])
   if (!m)
     return (
       <section className="wm-reader wm-reader-empty" aria-label="Reading pane">
@@ -284,8 +300,8 @@ function Reader({ m, folder, box, clock, onBack, onAct, onPrev, onNext }) {
           </button>
         </span>
       </div>
-      <div className="wm-reader-scroll">
-        <h2 className="wm-subject">
+      <div className="wm-reader-scroll" tabIndex={0} aria-label="Message">
+        <h2 className="wm-subject" ref={subject} tabIndex={-1}>
           {m.subject}
           <span className="wm-folder-tag">{FOLDERS.find((f) => f.id === folder)?.name}</span>
         </h2>
@@ -407,6 +423,13 @@ export default function Webmail() {
     setQuery('')
     setFolder('inbox')
   }
+  const backToList = () => {
+    const key = openKey
+    setOpenKey(null)
+    setTimeout(() => {
+      for (const el of document.querySelectorAll('.wm-row-main')) if (el.dataset.key === key && el.offsetParent) el.focus()
+    }, 0)
+  }
   const goFolder = (id) => {
     setFolder(id)
     setOpenKey(null)
@@ -450,7 +473,10 @@ export default function Webmail() {
     const next = at >= 0 && at < list.length - 1 ? () => openMessage(list[at + 1].key) : null
     const onKey = (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable) return
-      if (e.key === 'j' || e.key === 'ArrowDown') {
+      // the arrows scroll the message, the menu and the folders as usual; j and k work everywhere
+      if (/^Arrow/.test(e.key) && e.target?.closest?.('.wm-reader-scroll, .wm-menu, .wm-nav-pane')) return
+      if (e.key === 'Escape' && navOpen) setNavOpen(false)
+      else if (e.key === 'j' || e.key === 'ArrowDown') {
         if (next) next()
         else if (!open && list[0]) openMessage(list[0].key)
         else return
@@ -460,13 +486,13 @@ export default function Webmail() {
       } else if ((e.key === 'Delete' || e.key === '#') && open) act(folder === 'trash' ? 'purge' : 'trash', [open.key])
       else if (e.key === 'u' && open) act('unread', [open.key])
       else if (e.key === '/') searchRef.current?.focus()
-      else if (e.key === 'Escape' && open) setOpenKey(null)
+      else if (e.key === 'Escape' && open) backToList()
       else return
       e.preventDefault()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [act, folder, list, open, openMessage])
+  })
 
   const allChecked = list.length > 0 && list.every((m) => checked.has(m.key))
   const someChecked = list.some((m) => checked.has(m.key))
@@ -504,6 +530,9 @@ export default function Webmail() {
         <AccountMenu boxes={boxes} box={box} signedIn={customer} onPick={pickBox} counts={counts} />
       </header>
 
+      <h1 className="wm-sr">
+        {PRODUCT}: {folderName} of {box}
+      </h1>
       <div className="wm-body">
         <nav className="wm-nav-pane" aria-label="Folders">
           <ul>
@@ -590,11 +619,12 @@ export default function Webmail() {
           )}
         </section>
 
-        <Reader m={open} folder={folder} box={box} clock={state.clock ?? 0} onBack={() => setOpenKey(null)} onAct={act} onPrev={prev} onNext={next} />
+        <Reader m={open} folder={folder} box={box} clock={state.clock ?? 0} onBack={backToList} onAct={act} onPrev={prev} onNext={next} />
       </div>
 
-      {toast && (
-        <div className="wm-toast" role="status">
+      <div role="status" aria-live="polite">
+        {toast && (
+        <div className="wm-toast">
           <span>{toast.text}</span>
           {toast.open && (
             <button
@@ -623,7 +653,8 @@ export default function Webmail() {
             ×
           </button>
         </div>
-      )}
+        )}
+      </div>
       <LiveTrace app="mail" />
     </div>
   )

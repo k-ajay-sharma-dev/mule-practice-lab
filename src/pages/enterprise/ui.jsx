@@ -75,6 +75,7 @@ export const ICONS = {
   integrations: 'M8 3v5M16 3v5M6 8h12v4a6 6 0 01-12 0zM12 18v3',
   monitoring: 'M3 12h4l3-7 4 14 3-7h4',
   cases: 'M4 5h16v11H8l-4 4zM8 9h8M8 12h5',
+  invoices: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3',
   administration: 'M12 15a3 3 0 100-6 3 3 0 000 6zM19 12h2M3 12h2M12 3v2M12 19v2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4',
   wholesale: 'M3 7h18v13H3zM8 7V4h8v3M3 12h18',
   supply: 'M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8',
