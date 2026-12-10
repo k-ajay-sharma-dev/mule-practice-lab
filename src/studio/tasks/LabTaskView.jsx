@@ -76,15 +76,32 @@ export default function LabTaskView() {
         <div className="tk-side">
           {done && <div className="tk-solved" role="status"><span>{task.doneText ?? (task.build ? 'The project is built. The task is done.' : fix ? 'The flow is fixed. The task is done.' : 'The flow is built. The task is done.')}</span></div>}
           <div className="tk-bar"><b className="tk-count">{done ? results.length : passed} of {results.length} {task.countText ?? (task.build ? 'parts of the project in place' : fix ? 'conditions met' : 'parts of the flow in place')}</b></div>
-          {showHow && !done && <p className="tk-how-note">Work from top to bottom. Open <b>How to do it</b> under a line to see the file, the flow and the components to drag in. Some settings have no field on the canvas and are typed in Configuration XML. The canvas keeps them when you change something else.</p>}
+          {showHow && (
+            <p className="tk-how-note">
+              {done ? (
+                <>Every line keeps <b>How it was done</b>: open it to look back at the file, the flow and the XML of that part.</>
+              ) : (
+                <>Work from top to bottom. Open <b>How to do it</b> under a line for the file, the flow and the components to drag in. Some settings have no field on the canvas: type them in Configuration XML.</>
+              )}
+            </p>
+          )}
           <ul className="tk-reqs">
-            {results.map((r, i) => (
-              <li key={r.label + i} data-pass={done || r.pass} style={{ listStyle: 'none', color: done || r.pass ? 'var(--st-ok)' : 'inherit' }}>
-                {r.group && r.group !== results[i - 1]?.group && <div style={{ fontWeight: 700, color: 'var(--st-text)', margin: '10px 0 3px' }}>{r.group}</div>}
-                {done || r.pass ? '✔' : '○'} {r.label}
-                {showHow && !done && !r.pass && <How check={task.checks[i]} files={task.fixedFiles} next={i === next} />}
-              </li>
-            ))}
+            {results.map((r, i) => {
+              const ok = done || r.pass
+              return (
+                <li key={r.label + i} className="tk-req" data-pass={ok}>
+                  {r.group && r.group !== results[i - 1]?.group && <div className="tk-req-group">{r.group}</div>}
+                  <div className="tk-req-row">
+                    <span className={`tk-req-mark${ok ? ' is-ok' : i === next ? ' is-next' : ''}`} aria-label={ok ? 'Done' : i === next ? 'Next step' : 'To do'}>
+                      {ok ? '✓' : ''}
+                    </span>
+                    <span className="tk-req-label">{r.label}</span>
+                  </div>
+                  {/* the help stays after a line is ticked, so the learner can look back at how it was done */}
+                  {showHow && <How check={task.checks[i]} files={task.fixedFiles} next={!ok && i === next} done={ok} />}
+                </li>
+              )
+            })}
           </ul>
         </div>
       </div>
@@ -93,13 +110,14 @@ export default function LabTaskView() {
 }
 
 // where the line is done and with what; the XML of that part stays closed until asked for
-function How({ check, files, next }) {
+function How({ check, files, next, done }) {
   const [open, setOpen] = useState(false)
   const parts = open ? helpFor(check, files) : []
   return (
     <div className="tk-how">
-      <button type="button" className="tk-how-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? '▾' : '▸'} How to do it{next ? ' (next step)' : ''}
+      <button type="button" className={`tk-how-btn${done ? ' is-done' : ''}`} aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? '▾' : '▸'} {done ? 'How it was done' : 'How to do it'}
+        {next && <span className="tk-next">next step</span>}
       </button>
       {open && !parts.length && <div className="tk-how-part">Read the line above: it names the file or setting to change.</div>}
       {parts.map((p, i) => (

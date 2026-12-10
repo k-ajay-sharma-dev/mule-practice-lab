@@ -15,7 +15,7 @@
 // step yet, never throw.
 //
 // A step may have after(state): what the scenario itself does once the step is first seen done, such as taking a
-// backend down for the steps that follow. latchScenario applies it, once.
+// backend down for the steps that follow. tickScenarios applies it, once, in the tab that drives the background activity.
 import { DECLINE_MODES } from './platform-shop.js'
 import { capture, payments, setDeclineMode } from './brightmart-sor.js'
 import { advance, MINUTE, setBackend, stopApp } from './platform.js'
@@ -1456,15 +1456,18 @@ export function progressOf(state, id) {
 }
 
 // Keeps the steps now seen done, so they stay done. Returns the same state when nothing is new.
-export function latchScenario(state, id) {
+// With apply, also does what the scenario does itself (the after() of a done step), once: run.applied keeps the steps
+// whose after() ran. Only the tab that drives the background activity applies (tickScenarios), so two tabs cannot both.
+export function latchScenario(state, id, { apply = false } = {}) {
   const p = progressOf(state, id)
   if (!p?.started) return state
   const fresh = p.steps.filter((x) => x.status === 'done' && (p.run.done?.[x.id] === undefined || p.run.done?.[x.id] === null))
-  if (!fresh.length && !(p.complete && !p.run.completedAt)) return state
+  const due = apply ? p.steps.filter((x) => x.status === 'done' && x.after && !p.run.applied?.[x.id]) : []
+  if (!fresh.length && !due.length && !(p.complete && !p.run.completedAt)) return state
   const done = { ...p.run.done, ...Object.fromEntries(fresh.map((x) => [x.id, state.clock ?? 0])) }
-  let s = withRun(state, id, { ...p.run, done, completedAt: p.run.completedAt ?? (p.complete ? new Date().toISOString() : null) })
-  // what the scenario does itself once a step is done
-  for (const st of fresh.filter((x) => x.after)) {
+  const applied = { ...p.run.applied, ...Object.fromEntries(due.map((x) => [x.id, state.clock ?? 0])) }
+  let s = withRun(state, id, { ...p.run, done, ...(due.length && { applied }), completedAt: p.run.completedAt ?? (p.complete ? new Date().toISOString() : null) })
+  for (const st of due) {
     try {
       s = st.after(s) ?? s
     } catch {
@@ -1474,8 +1477,22 @@ export function latchScenario(state, id) {
   return s
 }
 
-// Latches every started scenario
+// Latches every started scenario (the Scenarios page: it does not apply the after() of the steps)
 export const latchAll = (state) => SCENARIOS.reduce((s, sc) => latchScenario(s, sc.id), state)
+
+// The beat of the background activity (useTraffic, in the one tab that drives it): latches the scenarios still running
+// and applies what they do themselves, wherever the learner is. Cheap when no scenario runs: the same state back.
+export function tickScenarios(state) {
+  const runs = state?.scenarios?.runs
+  if (!runs) return state
+  let s = state
+  for (const sc of SCENARIOS) {
+    const run = runs[sc.id]
+    if (!run || (run.completedAt && !sc.steps.some((x) => x.after && (run.done?.[x.id] ?? null) !== null && !run.applied?.[x.id]))) continue
+    s = latchScenario(s, sc.id, { apply: true })
+  }
+  return s
+}
 
 // the list of the scenarios with their progress: [{ id, title, level, summary, started, done, total, complete }]
 export const overview = (state) =>

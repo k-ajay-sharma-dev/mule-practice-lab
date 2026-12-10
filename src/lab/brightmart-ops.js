@@ -5,13 +5,14 @@
 // A hop is real when it is a call of an API of the console (callApi). A hop with `sim: true` is written by the lab with
 // the state functions of the system, because no application of the console does that step. A simulated step that names
 // an application is done only while that application runs.
+import { deepClone } from './clone.js'
 import { advance, appNamed, callApi, MINUTE, replicaName, sendMessage, stamp, startService, stopService } from './platform.js'
 import { seedAccounts, ensureOrgs, recordsOf } from './platform-salesforce.js'
 import { upgradeSap, availableOf, fillSap, orderedOf } from './platform-sap.js'
 import { hireWorker, upgradeWorkday } from './platform-workday.js'
 import { newIncident } from './platform-servicenow.js'
 import { runWorksheet } from './platform-snowflake.js'
-import { runSql, serverOf, tablesOf, upgradeDatabases } from './platform-db.js'
+import { runSql, tableOf } from './platform-db.js'
 import { createTopic, produceMessage } from './platform-kafka.js'
 import { sendTo } from './platform-jms.js'
 import { createQueue } from './platform-mq.js'
@@ -36,7 +37,7 @@ const AMQ = 'brightmart-artemis'
 const SQL = 'brightmart-sql'
 const ORA = 'brightmart-ora'
 
-const clone = (state) => structuredClone(state)
+const clone = (state) => deepClone(state)
 const q = (v) => `'${String(v ?? '').replace(/'/g, "''")}'`
 const need = (cond, message) => {
   if (!cond) throw new Error(message)
@@ -152,7 +153,7 @@ function sql(state, server, statements) {
   need(!r.out.error, r.out.messages.join(' ') || 'The statement failed')
   return r.state
 }
-const dbTable = (state, server, key) => tablesOf(serverOf(upgradeDatabases(clone(state)), server))[key]
+const dbTable = (state, server, key) => tableOf(state, server, key)
 
 function snow(state, statements) {
   const r = runWorksheet(state, statements)

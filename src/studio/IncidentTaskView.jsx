@@ -107,7 +107,8 @@ function Change({ change: c, number, next }) {
   // the change may be in another file than the one on screen, with much the same components in it
   const { state, openFile } = useStudio()
   const elsewhere = c.path && state.active !== c.path
-  const shown = open ?? next
+  // the next change opens its help by itself; a done one keeps it, closed until asked for
+  const shown = open ?? (next && !c.done)
   const where = c.component ? <> at <code>&lt;{c.component}&gt;</code></> : null
   return (
     <li data-state={c.done ? 'pass' : 'idle'}>
@@ -120,9 +121,10 @@ function Change({ change: c, number, next }) {
             <button type="button" className="tk-how-btn" onClick={() => openFile(c.path)}>Open {name(c.path)}</button>
           </div>
         )}
-        {!c.done && (
+        {/* the help stays after the change is made, to look back at how it was done */}
+        {(
           <div className="tk-how">
-            <button type="button" className="tk-how-btn" aria-expanded={shown} onClick={() => setOpen(!shown)}>{shown ? '▾' : '▸'} How to do it</button>
+            <button type="button" className={`tk-how-btn${c.done ? ' is-done' : ''}`} aria-expanded={shown} onClick={() => setOpen(!shown)}>{shown ? '▾' : '▸'} {c.done ? 'How it was done' : 'How to do it'}</button>
             {shown && (
               <div className="tk-how-part">
                 {c.inStudio && <InStudio how={c.inStudio} path={c.path} />}

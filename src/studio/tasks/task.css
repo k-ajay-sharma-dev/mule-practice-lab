@@ -49,10 +49,30 @@
 .tk-list li[data-state='fail'] .tk-label { color: var(--st-error); }
 .tk-hint { color: var(--st-muted); font-size: 11px; }
 
+/* the head wraps on a narrow panel instead of cutting the title */
+.tk-head { flex-wrap: wrap; row-gap: 3px; padding: 5px 8px; }
+.tk-head .tk-title { max-width: none; white-space: normal; flex: 1 1 160px; }
+
+/* the requirement lines: a mark, the text beside it, the help under the text */
+.tk-reqs { margin: 0; padding: 0; list-style: none; }
+.tk-req { list-style: none; padding: 5px 0; border-bottom: 1px solid color-mix(in srgb, var(--st-border) 60%, transparent); }
+.tk-req:last-child { border-bottom: 0; }
+.tk-req-group { margin: 10px 0 2px; padding-bottom: 3px; font-weight: 700; color: var(--st-text); border-bottom: 1px solid var(--st-border); }
+.tk-req:first-child .tk-req-group { margin-top: 2px; }
+.tk-req-row { display: flex; align-items: flex-start; gap: 8px; }
+.tk-req-mark { flex: none; display: grid; place-items: center; width: 15px; height: 15px; margin-top: 1px; border: 1.5px solid var(--st-muted); border-radius: 50%; font-size: 10px; font-weight: 700; line-height: 1; color: #fff; }
+.tk-req-mark.is-ok { border-color: var(--st-ok); background: var(--st-ok); }
+.tk-req-mark.is-next { border-color: var(--st-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--st-accent) 30%, transparent); }
+.tk-req-label { min-width: 0; overflow-wrap: anywhere; }
+.tk-req[data-pass='true'] .tk-req-label { color: var(--st-ok); }
+
 /* "How to do it" under a requirement */
-.tk-how-note { margin: 4px 0 8px; color: var(--st-muted); }
-.tk-how { margin: 2px 0 6px 16px; color: var(--st-text); }
-.tk-how-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--st-accent); cursor: pointer; }
+.tk-how-note { margin: 2px 0 8px; padding: 6px 8px; border-radius: 4px; background: var(--st-bar); color: var(--st-muted); }
+.tk-how { margin: 3px 0 0 23px; color: var(--st-text); }
+.tk-how-btn { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; font: inherit; color: var(--st-accent); cursor: pointer; }
+.tk-how-btn.is-done { color: var(--st-muted); }
+.tk-how-btn:hover { text-decoration: underline; }
+.tk-next { padding: 0 6px; border-radius: 8px; background: color-mix(in srgb, var(--st-accent) 18%, transparent); color: var(--st-accent); font-size: 10.5px; }
 .tk-how summary { color: var(--st-accent); cursor: pointer; }
 .tk-how-part { margin: 3px 0 0; padding-left: 8px; border-left: 2px solid var(--st-border); }
 .tk-how pre { margin: 4px 0 0; padding: 6px; max-height: 260px; overflow: auto; background: var(--st-bg); border: 1px solid var(--st-border); font-size: 11px; white-space: pre; user-select: text; }

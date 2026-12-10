@@ -12,6 +12,7 @@
 //   counts: { [kind]: number }, log: [{ t, kind, text, ok }], plans: { [orderId]: plan }, waits: { [key]: t },
 //   seen: { [poId]: t }, pool: boolean, archived, ahead: ms the clock is ahead of the real time }
 // (state.traffic is taken: it is the list of steady API traffic flows of the console, see platform.js)
+import { deepClone } from './clone.js'
 import { advance, MINUTE, stamp } from './platform.js'
 import { runStep } from './landscape-run.js'
 import { ensureOrgs, seedAccounts } from './platform-salesforce.js'
@@ -113,7 +114,7 @@ function withPool(s) {
   if (s.bmTraffic.pool) return s
   const t = { ...s.bmTraffic, pool: true }
   if (!s.salesforce) return withTraffic(s, t)
-  const d = structuredClone(s)
+  const d = deepClone(s)
   ensureOrgs(d)
   for (const [name, org] of Object.entries(d.salesforce.orgs ?? {})) {
     const known = new Set((org.records?.Account ?? []).map((a) => a.Brightmart_Customer_Id__c))

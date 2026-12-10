@@ -40,9 +40,10 @@ export default function StudioTask({ problem, checks, shown, passed, graded, sol
                   return (
                     <li key={i} style={{ listStyle: 'none', color: r?.pass ? 'var(--st-ok, var(--green, #2e7d32))' : r && graded ? 'var(--st-error, #c62828)' : 'inherit' }}>
                       {r?.pass ? '✔' : r && graded ? '✗' : '○'} {c.label}
-                      {hintFor && !r?.pass && (
-                        <details className="tk-how" open={graded && Boolean(r) ? true : undefined}>
-                          <summary>How to do it</summary>
+                      {/* the help stays after a requirement is met, to look back at how it was done */}
+                      {hintFor && (
+                        <details className="tk-how" open={graded && Boolean(r) && !r.pass ? true : undefined}>
+                          <summary>{r?.pass ? 'How it was done' : 'How to do it'}</summary>
                           <div className="tk-how-part">{hintFor(i)}</div>
                         </details>
                       )}

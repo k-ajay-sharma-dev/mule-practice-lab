@@ -1,6 +1,7 @@
 // What the Brightmart web shop and mobile app do when a customer uses them. Every action is a real call of the
 // channel's Experience API in the practice console, so it runs through the API layers into the systems, and the same trace the Landscape page draws
 // comes back with it. The shop data it works on is state.shop (see platform-shop.js).
+import { deepClone } from './clone.js'
 import { runStep } from './landscape-run.js'
 import { availableOf, fillSap, orderedOf } from './platform-sap.js'
 import { PRODUCTS, productOf } from './platform-shop.js'
@@ -37,7 +38,7 @@ const unready = (state) => !state.shop?.stock || PRODUCTS.some((p) => !state.sap
 // The shop data of the state, made on the first call. SAP learns the articles of the shop, so it can sell them.
 function withShop(state) {
   if (!unready(state)) return state
-  const s = structuredClone(state)
+  const s = deepClone(state)
   s.shop = { orders: [], seq: 0, ...s.shop }
   s.sap = fillSap(s.sap)
   for (const p of PRODUCTS) s.sap.materials[p.sku] ??= { text: p.name, plant: '1000', sloc: '0001', unrestricted: orderedOf(s.sap, p.sku) + p.stock, lockedBy: null }

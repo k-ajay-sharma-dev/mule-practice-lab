@@ -977,9 +977,59 @@ export const runNow = (state, name, flow) =>
 
 // ---------- time ----------
 
+// Daily jobs: work an application does by itself once a practice day at a time of day, while it is Running in its
+// environment (stopping it in Runtime Manager stops the job). Modules register them with registerDailyJob, so that
+// platform.js does not import the business modules: brightmart-inbound.js registers replenishment-nightly-job.
+// A job runs once for every practice day whose time the clock passes, at that time (a jump of several days runs it
+// once per day crossed), and state.dailyJobs[id] keeps the last day it ran, so no day runs twice. The clock a job
+// advances itself (its calls move it on) runs no daily job.
+const DAILY_JOBS = []
+let inDailyJob = false
+// job = { id, app, env, at (ms after midnight), run(state) -> state }
+export function registerDailyJob(job) {
+  const i = DAILY_JOBS.findIndex((j) => j.id === job.id)
+  if (i >= 0) DAILY_JOBS[i] = job
+  else DAILY_JOBS.push(job)
+}
+// the earliest time in (from, to] at which a job of a deployed app is due: { job, day, t }, or null
+function dueDailyJob(state, from, to) {
+  let best = null
+  for (const job of DAILY_JOBS) {
+    if (!appNamed(state, job.app, job.env)) continue
+    const last = state.dailyJobs?.[job.id]
+    const day = Math.max(Math.floor((from - job.at) / DAY) + 1, last === undefined ? -Infinity : last + 1)
+    const t = day * DAY + job.at
+    if (t > from && t <= to && (!best || t < best.t)) best = { job, day, t }
+  }
+  return best
+}
+
 export function advance(state, ms) {
+  const end = state.clock + Math.min(ms, MAX_STEP)
+  let s = state
+  if (!inDailyJob) {
+    for (let due = dueDailyJob(s, s.clock, end); due; due = dueDailyJob(s, s.clock, end)) {
+      s = step(s, due.t)
+      s = { ...s, dailyJobs: { ...s.dailyJobs, [due.job.id]: due.day } }
+      // a stopped app does not run its job; the day counts as passed
+      if (appNamed(s, due.job.app, due.job.env)?.status !== 'Running') continue
+      inDailyJob = true
+      try {
+        s = due.job.run(s) ?? s
+      } catch {
+        // a job that fails leaves the state as it was; the clock goes on
+      } finally {
+        inDailyJob = false
+      }
+    }
+  }
+  return step(s, end)
+}
+
+// moves the clock on to `until`, minute by minute
+function step(state, until) {
   return edit(state, (s) => {
-    const end = s.clock + Math.min(ms, MAX_STEP)
+    const end = Math.max(until, s.clock)
     for (let t = minuteAfter(s.clock); t <= end; t += MINUTE) {
       s.clock = t
       for (const app of s.apps) {

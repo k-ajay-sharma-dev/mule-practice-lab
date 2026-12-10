@@ -1991,3 +1991,12 @@ export { sqlTime, waitResource }
 // how long a plan takes, as text
 export const msText = (ms) => (ms >= 60000 ? `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s` : ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`)
 export const MINUTE_MS = MINUTE
+
+// A table of a server as the query window shows it, read without copying the state (for a look that changes nothing).
+// undefined when the server or the table is not there.
+export function tableOf(state, name, key) {
+  const db = state?.databases
+  const servers = db && !db.servers ? defaultDatabases(db.created ?? state.clock ?? 0).servers : db?.servers
+  const srv = servers?.[name]
+  return srv ? tablesOf(srv)[key] : undefined
+}

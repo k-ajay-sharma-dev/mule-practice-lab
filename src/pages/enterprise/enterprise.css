@@ -1249,6 +1249,8 @@ a.ent-btn-primary {
 }
 .ent-table-scroll {
   overflow-x: auto;
+  /* hidden labels (.ent-sr) inside a wide table are placed against this box, so they cannot widen the page on a phone */
+  position: relative;
 }
 .ent-table {
   width: 100%;

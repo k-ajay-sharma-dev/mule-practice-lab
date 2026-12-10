@@ -12,7 +12,8 @@
 // SAP keeps what this file writes on the purchase order (see brightmart-control.js) and in
 // state.sap.invoices[doc] = { doc, number, poId, vendor, lines, amount, net, variance, status 'POSTED'|'BLOCKED'|'REJECTED',
 //   block, reasons, t, by, released, rejected }.
-import { advance, appNamed, callApi, MINUTE, replicaName, stamp } from './platform.js'
+import { deepClone } from './clone.js'
+import { advance, appNamed, callApi, DAY, MINUTE, replicaName, stamp } from './platform.js'
 import { fillSap } from './platform-sap.js'
 import { estateDef } from './platform-enterprise-packages.js'
 import { sendTo } from './platform-jms.js'
@@ -125,7 +126,7 @@ function begin(state) {
   }
   const finish = (summary) => {
     const ok = run.hops.every((h) => h.ok)
-    let s = structuredClone(run.s)
+    let s = deepClone(run.s)
     s.observability ??= defaultObservability(s.clock)
     const sp = fillObservability(s.observability).splunk
     for (const [name, lines] of run.lines) {
@@ -212,7 +213,7 @@ function confirmBody(r, v) {
   const edi = ediTx(r.s, '855', poId)
   if (edi) r.record('b2b', 'Partner Manager', `X12 855 ${code} for ${poId}: interchange ${edi.isa ?? edi.id}${a.body?.linked ? ' (the 855 Northwind sent for the 850)' : ''}`)
   const ok = r.write({ from: 'purchasing-prc-api', to: 'SAP', what: 'Record the order confirmation on the purchase order', app: 'purchasing-prc-api', system: 'sap', product: 'SAP' }, (s) => {
-    const next = structuredClone(s)
+    const next = deepClone(s)
     next.sap = fillSap(next.sap)
     const raw = next.sap.pos[poId]
     raw.confirmation = { status: code, lines, t: next.clock, by, edi: edi?.id ?? null }
@@ -224,6 +225,10 @@ function confirmBody(r, v) {
 }
 
 // ---------- 2. the shipping notice ----------
+
+// today and the default arrival (two days on) as YYYY-MM-DD on the practice clock, not the real one
+export const practiceDay = (clock) => stamp(clock ?? 0).slice(0, 10)
+export const arrivalDefault = (clock) => practiceDay((clock ?? 0) + 2 * DAY)
 
 function asnBody(r, v) {
   const poId = String(v.poId ?? '').trim()
@@ -245,15 +250,17 @@ function asnBody(r, v) {
   }
   const cartons = v.cartons === '' || v.cartons === undefined ? Math.max(1, Math.ceil(given.reduce((n, l) => n + l.qty, 0) / 12)) : Number(v.cartons)
   need(Number.isInteger(cartons) && cartons >= 1 && cartons <= 10000, 'Cartons is a whole number from 1 to 10000.')
-  const eta = String(v.eta ?? '').trim()
+  // the arrival date is on the practice clock: by default two days from now, never before today
+  const eta = String(v.eta ?? '').trim() || arrivalDefault(r.s.clock)
   need(/^\d{4}-\d{2}-\d{2}$/.test(eta), 'Give the arrival date.')
+  need(eta >= practiceDay(r.s.clock), `The truck cannot arrive before today (${practiceDay(r.s.clock)}): give an arrival date from today on.`)
   const a = r.call({ from: PORTAL, app: 'supplier-exp-api', method: 'POST', path: '/asn', body: { poId, cartons, eta, lines: given }, as: SUPPLIER, token: 'valid', what: 'Send the shipping notice (856 through edi-sys-api)' })
   if (!a.ok) return ''
   const edi = ediTx(r.s, '856', poId)
   if (edi) r.record('b2b', 'Partner Manager', `X12 856 for ${poId}: interchange ${edi.isa ?? edi.id}`)
   let id = ''
   const ok = r.write({ from: 'purchasing-prc-api', to: 'SAP', what: 'Create the inbound delivery (VL31N)', app: 'purchasing-prc-api', system: 'sap', product: 'SAP' }, (s) => {
-    const next = structuredClone(s)
+    const next = deepClone(s)
     next.sap = fillSap(next.sap)
     next.sap.nextInbound ??= 180000100
     id = String(next.sap.nextInbound++)
@@ -327,7 +334,7 @@ function invoiceBody(r, v) {
   r.emit('invoice.received', { poId, number, amount: m.amount, supplier: SUPPLIER, sku: lines[0]?.sku, qty: lines.reduce((n, l) => n + l.qty, 0) }, { source: 'purchasing-prc-api' })
   let doc = ''
   const posted = r.write({ from: 'purchasing-prc-api', to: 'SAP', what: 'Post the invoice with the three-way match (MIRO)', app: 'purchasing-prc-api', system: 'sap', product: 'SAP' }, (s) => {
-    const next = structuredClone(s)
+    const next = deepClone(s)
     next.sap = fillSap(next.sap)
     next.sap.nextInvoice ??= 5105600100
     doc = String(next.sap.nextInvoice++)
@@ -356,7 +363,7 @@ function invoiceBody(r, v) {
 
 export const INBOUND_OPERATIONS = [
   op('confirm-po', PORTAL, 'Confirm a purchase order', 'The supplier confirms what it will deliver (EDI 855): as ordered, with changed quantities, or not at all.', [f('poId', 'Purchase order', 'text', ''), f('lines', 'Quantities (article:quantity, ...)', 'text', ''), f('by', 'Confirmed by', 'text', '')], confirmBody),
-  op('send-asn', PORTAL, 'Send a shipping notice', 'The supplier says what is on the truck (ASN, EDI 856): the articles and quantities of one delivery.', [f('poId', 'Purchase order', 'text', ''), f('lines', 'On the truck (article:quantity, ...)', 'text', ''), f('cartons', 'Cartons', 'number', ''), f('eta', 'Arrives on', 'date', '2026-11-06')], asnBody),
+  op('send-asn', PORTAL, 'Send a shipping notice', 'The supplier says what is on the truck (ASN, EDI 856): the articles and quantities of one delivery.', [f('poId', 'Purchase order', 'text', ''), f('lines', 'On the truck (article:quantity, ...)', 'text', ''), f('cartons', 'Cartons', 'number', ''), f('eta', 'Arrives on (empty: in two days)', 'date', '')], asnBody),
   op('supplier-invoice', PORTAL, 'Upload an invoice', 'The supplier invoices a purchase order. SAP matches it with the order and the goods receipts.', [f('poId', 'Purchase order', 'text', ''), f('number', 'Invoice number', 'text', 'NW-10442'), f('lines', 'Lines (article:quantity:price, ...)', 'text', ''), f('amount', 'Total amount (EUR)', 'number', '')], invoiceBody),
 ]
 export const inboundOperationOf = (id) => INBOUND_OPERATIONS.find((x) => x.id === id) ?? null
@@ -372,7 +379,7 @@ function decide(state, doc, by, fn) {
   const inv = state?.sap?.invoices?.[doc]
   if (!inv) return { state, ok: false, message: `There is no invoice document ${doc}.` }
   if (inv.status !== 'BLOCKED') return { state, ok: false, message: `Invoice ${inv.number} is ${inv.status.toLowerCase()}, not blocked.` }
-  const s = structuredClone(state)
+  const s = deepClone(state)
   const x = s.sap.invoices[doc]
   const who = String(by ?? '').trim() || 'Finance'
   const result = fn(s, x, who)

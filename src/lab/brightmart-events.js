@@ -30,6 +30,7 @@
 //   copy  = { sub, system, name, app, via, status, attempts, record: { id, text }, error, since, at, byLab, note }
 //   status: origin (written by the source system itself) | sync (written by the API call that made the event) |
 //           delivered | waiting (the consumer is not running, or the event waits in the outbox) | retrying | dead
+import { deepClone } from './clone.js'
 import { createTopic, endOf, kafkaCtx, startOf } from './platform-kafka.js'
 import { runSql, serverOf, tablesOf, upgradeDatabases } from './platform-db.js'
 import { fillSnowflake, script, asUser } from './platform-snowflake.js'
@@ -981,7 +982,7 @@ function deliverEvent(s, ev, only) {
 export function publish(state, input) {
   const def = EVENTS[input?.type]
   if (!def) return { state, event: null, results: [] }
-  const s = structuredClone(state)
+  const s = deepClone(state)
   const ev = addEvent(s, input, def)
   deliverEvent(s, ev)
   loseTrimmed(s)
@@ -1083,7 +1084,7 @@ function checkLag(s) {
 // Replay the dead letters of one subscriber (or of all): each goes back to its consumer with a fresh delivery count,
 // as a team does once the cause is fixed. Returns { state, replayed }.
 export function replayDeadLetters(state, subId) {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   let replayed = 0
   for (const ev of busOf(s).events)
     for (const c of ev.copies) {

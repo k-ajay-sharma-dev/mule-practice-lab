@@ -52,9 +52,9 @@ function Group({ title, rows, results, checked, hintFor }) {
               <span className="tk-line">
                 <span className="tk-label">{check.label}</span>
                 {state === 'fail' && <span className="tk-hint">{hintFor(index)}</span>}
-                {state === 'idle' && !/^Run:/.test(check.label) && (
+                {state !== 'fail' && !/^Run:/.test(check.label) && (
                   <details className="tk-how">
-                    <summary>How to do it</summary>
+                    <summary>{pass ? 'How it was done' : 'How to do it'}</summary>
                     <div className="tk-how-part">{hintFor(index)}</div>
                   </details>
                 )}

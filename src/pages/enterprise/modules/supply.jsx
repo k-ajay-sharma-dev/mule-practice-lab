@@ -5,7 +5,7 @@
 // the shared practice state as state.supply.records.
 // Routes: '' purchase orders, '<purchase order>' one order, 'documents' every document sent, 'documents/<id>' one document.
 import { useState } from 'react'
-import { checkInvoice, purchaseOrderViews } from '../../../lab/brightmart-inbound.js'
+import { arrivalDefault, checkInvoice, practiceDay, purchaseOrderViews } from '../../../lab/brightmart-inbound.js'
 import { money, when } from '../../../lab/brightmart-sor.js'
 import { canOpen } from '../auth.js'
 import { Button, DataTable, Dialog, FormField, formatDateTime, Kpi, KpiGroup, ListReport, Menu, NumberInput, ObjectPage, Select, StatusBadge, Tabs, TextInput, Timeline, useToast } from '../ui.jsx'
@@ -144,17 +144,20 @@ export function ConfirmDialog({ pos, initial, onClose, onSubmit }) {
   )
 }
 
-export function AsnDialog({ pos, initial, onClose, onSubmit }) {
+export function AsnDialog({ state, pos, initial, onClose, onSubmit }) {
   const choices = pos.filter(canShip)
   const [poId, setPoId] = useState(choices.some((p) => p.id === initial) ? initial : (choices[0]?.id ?? ''))
   const po = choices.find((p) => p.id === poId)
   const [qty, setQty] = useState({})
-  const [eta, setEta] = useState('2026-12-12')
+  // the dates are on the practice clock, not the real one
+  const today = practiceDay(state?.clock)
+  const [eta, setEta] = useState(() => arrivalDefault(state?.clock))
   const [cartons, setCartons] = useState('')
   const left = (l) => l.open - Math.max(0, l.shipped - l.received)
   const value = (l) => qty[`${poId}|${l.sku}`] ?? String(Math.max(0, left(l)))
   const lines = (po?.lines ?? []).map((l) => ({ sku: l.sku, qty: whole(value(l)), max: left(l) }))
-  const bad = !po || lines.some((l) => l.qty === null || l.qty > l.max) || !lines.some((l) => l.qty > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(eta) || (cartons !== '' && !(whole(cartons) >= 1))
+  const etaOk = /^\d{4}-\d{2}-\d{2}$/.test(eta) && eta >= today
+  const bad = !po || lines.some((l) => l.qty === null || l.qty > l.max) || !lines.some((l) => l.qty > 0) || !etaOk || (cartons !== '' && !(whole(cartons) >= 1))
   return (
     <Dialog
       open
@@ -181,8 +184,8 @@ export function AsnDialog({ pos, initial, onClose, onSubmit }) {
               { key: 'received', label: 'Received', align: 'end' },
               { key: 'qty', label: 'On this truck', align: 'end', sortable: false, render: (l) => <NumberInput aria-label={`Quantity of ${l.sku}`} min={0} max={left(l)} step={1} value={value(l)} onChange={(e) => setQty((q) => ({ ...q, [`${poId}|${l.sku}`]: e.target.value }))} /> },
             ])}
-          <FormField label="Arrives on" required hint="The date the truck arrives at the Brightmart warehouse.">
-            <TextInput type="date" value={eta} onChange={(e) => setEta(e.target.value)} />
+          <FormField label="Arrives on" required hint={`The date the truck arrives at the Brightmart warehouse. Today is ${today}.`} error={etaOk ? undefined : /^\d{4}-\d{2}-\d{2}$/.test(eta) ? `The truck cannot arrive before today (${today}).` : 'Give the arrival date.'}>
+            <TextInput type="date" min={today} value={eta} onChange={(e) => setEta(e.target.value)} />
           </FormField>
           <FormField label="Cartons" hint="Leave empty to count 12 units a carton.">
             <NumberInput min={1} step={1} value={cartons} onChange={(e) => setCartons(e.target.value)} />
@@ -547,7 +550,7 @@ export default function SupplyModule({ state, update, user, navigate, path, quer
   }
   let dialog = null
   if (form?.opId === 'confirm-po') dialog = <ConfirmDialog pos={pos} initial={form.poId} onClose={close} onSubmit={submit} />
-  else if (form?.opId === 'send-asn') dialog = <AsnDialog pos={pos} initial={form.poId} onClose={close} onSubmit={submit} />
+  else if (form?.opId === 'send-asn') dialog = <AsnDialog state={state} pos={pos} initial={form.poId} onClose={close} onSubmit={submit} />
   else if (form?.opId === 'supplier-invoice') dialog = <InvoiceDialog state={state} pos={pos} initial={form.poId} onClose={close} onSubmit={submit} />
   else if (form?.opId === 'stock-file')
     dialog = <OperationDialog open opId="stock-file" initial={form.initial ?? (form.sku ? { sku: form.sku } : {})} hints={{ available: 'What your warehouse can deliver today.' }} onClose={close} onSubmit={submit} />

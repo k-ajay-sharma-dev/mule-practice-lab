@@ -10,6 +10,7 @@
 // Pure: nextStage(state, orderId) -> { state, event }. The progress of an order is kept on the order itself (order.journey).
 // event: { stage, title, from, to, what, system, product, records: [text], links: [{label, place}], note, blocked, t }
 //   product: the console product to open; note: what the lab simulates; blocked: the step could not be done, status stays.
+import { deepClone } from './clone.js'
 import { advance, appNamed, callApi, MINUTE, stamp } from './platform.js'
 import { runSql } from './platform-db.js'
 import { BRIGHTMART_CUSTOMERS } from './platform-salesforce.js'
@@ -77,7 +78,7 @@ const failedCall = (state, app, r) => ({
 const messageOf = (order) => `m-shop-${order.orderId}`
 
 function putEvent(state, order) {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   const q = s.queues.find((x) => x.name === QUEUE)
   if (!q) return null
   const body = JSON.stringify({ type: 'order.confirmed', orderId: order.orderId, customerId: order.customerId, total: order.total, items: (order.items ?? []).map((i) => ({ sku: i.sku, qty: i.qty })) })
@@ -345,7 +346,7 @@ export const capturedOf = (state, order) => state.systemsOfRecord?.psp?.ops?.[pa
 function changeSalesLine(state, order, sku, fn) {
   const vbeln = order.salesOrder ?? state.shop?.sales?.[order.orderId]
   if (!state.sap?.orders?.[vbeln]) return state
-  const sap = structuredClone(state.sap)
+  const sap = deepClone(state.sap)
   const sales = sap.orders[vbeln]
   const item = sales.items.find((i) => i.matnr === sku && !i.rejected && i.qty > 0)
   if (item) fn(item, sales)

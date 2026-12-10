@@ -512,7 +512,7 @@ export function kafkaCtx(s, app, node) {
 // ---------- UI actions: each takes the whole lab state and returns { state, ok, error, text } ----------
 
 function act(state, cluster, fn) {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   const c = clusterOf(s, cluster)
   if (!c) return { state, ...ERR.noCluster(cluster) }
   heal(c)
@@ -721,7 +721,7 @@ export const setCompatibility = (state, cluster, subject, level) =>
 
 // A copy of the Kafka state with retention, compaction and members brought up to the lab clock, for the pages
 export function kafkaView(state) {
-  const s = { clock: state.clock, apps: state.apps, kafka: structuredClone(state.kafka ?? newKafka()) }
+  const s = { clock: state.clock, apps: state.apps, kafka: deepClone(state.kafka ?? newKafka()) }
   kafkaTick(s)
   return s.kafka
 }
@@ -779,3 +779,4 @@ export function brightmartKafka(now = 0) {
   ]
   return newKafka({ clusters: { 'brightmart-events': c } })
 }
+import { deepClone } from './clone.js'

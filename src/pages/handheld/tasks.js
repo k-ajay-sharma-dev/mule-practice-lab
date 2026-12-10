@@ -105,6 +105,28 @@ export function receiveQueue(state) {
   }))
 }
 
+const hasNotice = (line) => line.asnQty !== null && line.asnQty !== undefined
+
+// What this truck should bring of a line: what the shipping notice announced and is not received yet, or without a
+// notice what is still open on the purchase order (line.qty: ordered or confirmed, less what was received before)
+export const expectedQty = (line) => (hasNotice(line) ? line.asnQty : line.qty)
+
+// The check at the door, the same for the screen and the booking. kind: 'over' (refused, nothing is booked), 'short'
+// (booked after a confirmation; the rest stays open on the purchase order) or 'exact'
+export function receiptCheck(line, poId, n) {
+  const open = line.qty
+  if (hasNotice(line)) {
+    const asn = line.asnQty
+    if (!asn && n > 0) return { kind: 'over', message: `No shipping notice announces more ${line.sku} for ${poId}. Refuse the pallet or ask the supplier for a notice.` }
+    if (n > asn) return { kind: 'over', message: `Over receipt: ${n} but the shipping notice says ${asn}. Refuse the extra ${n - asn} or ask the buyer.` }
+    if (n < asn) return { kind: 'short', message: `Short against the notice: ${asn} expected, ${n} received. The rest stays open on the purchase order.` }
+    return { kind: 'exact', message: '' }
+  }
+  if (n > open) return { kind: 'over', message: `Over receipt: ${n} but purchase order ${poId} has ${open} of ${line.sku} still open. Refuse the extra ${n - open} or ask the buyer.` }
+  if (n < open) return { kind: 'short', message: `Short against the order: ${open} open, ${n} received. The rest stays open on the purchase order.` }
+  return { kind: 'exact', message: '' }
+}
+
 export function receive(state, { poId, sku, qty, user }) {
   const po = receiveQueue(state).find((p) => p.id === poId)
   if (!po) return fail(state, `Purchase order ${poId} is not open.`)
@@ -112,10 +134,9 @@ export function receive(state, { poId, sku, qty, user }) {
   if (!line) return fail(state, `${sku} is not on purchase order ${poId}.`)
   const n = Number(qty)
   if (!Number.isInteger(n) || n < 1) return fail(state, 'Enter the quantity received, 1 or more.')
-  // line.qty is what is still open on the purchase order (ordered or confirmed, less what was received before)
-  if (n > line.qty) return fail(state, `Over-receipt: purchase order ${poId} has ${line.qty} of ${sku} still to receive. Refuse the extra ${n - line.qty} or call the buyer.`)
-  // with a shipping notice the pallet is checked against what the notice announced
-  if (line.asnQty !== null && line.asnQty !== undefined && n > line.asnQty) return fail(state, line.asnQty ? `More than the shipping notice: ${line.asnQty} of ${sku} announced for ${poId}. Count again, or refuse the extra ${n - line.asnQty}.` : `No shipping notice announces more ${sku} for ${poId}. Ask the supplier for a notice before receiving.`)
+  // a pallet with more than the notice (or, without one, the purchase order) says is refused at the door
+  const check = receiptCheck(line, poId, n)
+  if (check.kind === 'over') return fail(state, check.message)
   const r = control.receiveGoods(state, { sku, qty: n, poId, note: user ? `received by ${user}` : '' })
   if (!r.ok) return r
   let lpn = ''

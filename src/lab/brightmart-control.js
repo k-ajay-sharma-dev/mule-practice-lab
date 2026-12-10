@@ -4,6 +4,7 @@
 // Stock is read from SAP: `unrestricted` is on hand, the open (not rejected) quantity of the sales orders is reserved, and
 // the difference is what can still be sold. Every path on which an order leaves the warehouse posts the goods issue in
 // SAP (issueGoods of brightmart-sor.js), and short picks and substitutions change the sales order (brightmart-after.js).
+import { deepClone } from './clone.js'
 import * as after from './brightmart-after.js'
 import * as ops from './brightmart-ops.js'
 import * as shop from './brightmart-shop.js'
@@ -161,7 +162,7 @@ const wholeNumber = (v, min, max) => {
 
 // A copy of the state in which SAP knows the article and the shop has its stock figures, so both stay in step
 function prepared(state, sku) {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   s.sap = fillSap(s.sap)
   s.shop = { orders: [], seq: 0, ...s.shop }
   s.shop.stock = { ...Object.fromEntries(products().map((p) => [p.sku, stockRow(state, p).available])), ...s.shop.stock }

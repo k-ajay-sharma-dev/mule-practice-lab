@@ -19,8 +19,9 @@
 // receipt = { id, store, till, cashier, t, cid, lines: [line], subtotal, savings, total, items, payment, loyaltyId,
 //             points, pending: ['posdb' | 'sap' | 'loyalty'], status: 'QUEUED' | 'POSTED', tries, lastError, z }
 // line    = { sku, name, qty, list, unit, amount, saving, override: { from, to, by, reason } | null, void }
+import { deepClone } from './clone.js'
 import { advance, appNamed, callApi, MINUTE, replicaName, stamp } from './platform.js'
-import { runSql, serverOf, tablesOf, upgradeDatabases } from './platform-db.js'
+import { runSql, tableOf } from './platform-db.js'
 import { fillSap } from './platform-sap.js'
 import { fill as fillObservability, defaultObservability, loggingOf } from './platform-observability.js'
 import { publishAll } from './brightmart-events.js'
@@ -136,7 +137,7 @@ export const queueOf = (state, store) => (state.pos?.receipts ?? []).filter((r) 
 // ---------- the run of one till action: hops, log lines and events, written at the end ----------
 
 function begin(state) {
-  const run = { s: structuredClone(state), hops: [], lines: new Map(), events: [], records: [] }
+  const run = { s: deepClone(state), hops: [], lines: new Map(), events: [], records: [] }
   run.hop = (from, to, what, ok, cid, sim = true) => run.hops.push({ from, to, what, ok, cid, ...(sim && { sim: true }) })
   run.log = (app, level, text, cid) => {
     if (!app) return
@@ -196,7 +197,7 @@ const POS_TABLES = {
   'dbo.pos_sale_lines': 'CREATE TABLE dbo.pos_sale_lines (receipt_id varchar(16) NOT NULL, line_no int NOT NULL, sku varchar(12) NOT NULL, qty int NOT NULL, unit_price decimal(10,2) NOT NULL, amount decimal(12,2) NOT NULL, override_by varchar(40) NULL, PRIMARY KEY (receipt_id, line_no))',
   'dbo.pos_store_stock': 'CREATE TABLE dbo.pos_store_stock (store_id varchar(8) NOT NULL, sku varchar(12) NOT NULL, on_hand int NOT NULL, counted_at datetime2 NULL, PRIMARY KEY (store_id, sku))',
 }
-const rowsOf = (s, key) => tablesOf(serverOf(upgradeDatabases(structuredClone(s)), SQL))?.[key]?.rows ?? null
+const rowsOf = (s, key) => tableOf(s, SQL, key)?.rows ?? null
 function sql(s, text) {
   const r = runSql(s, SQL, text)
   if (r.out?.error) throw new Error(r.out.messages?.filter(Boolean).join(' ') || 'The statement failed')
@@ -243,7 +244,7 @@ function sapDoc(y, kind, fields) {
 function postSap(s, rc) {
   if (!s.sap) throw new Error('There is no SAP system')
   if (s.backends?.erp?.up === false) throw new Error('SAP S/4HANA (HRP) does not answer: RFC_COMMUNICATION_FAILURE')
-  const next = structuredClone(s)
+  const next = deepClone(s)
   const y = (next.sap = fillSap(next.sap))
   const plant = storeOf(rc.store)?.plant ?? rc.store
   const items = rc.lines.filter((l) => !l.void).map((l, i) => ({ posnr: pad((i + 1) * 10, 6), matnr: l.sku, qty: l.qty, price: l.unit }))
@@ -505,7 +506,7 @@ export function voidSale(state, { store, cashier, lines = [], by = null, reason 
   } catch (e) {
     return refuse(state, e.message)
   }
-  const s = structuredClone(state)
+  const s = deepClone(state)
   posOf(s).voids.push({ store, cashier, by, reason, t: s.clock, kind: 'sale', items: totalsOf(priced).items, amount: totalsOf(priced).total, z: null })
   return { state: s, ok: true, summary: 'Sale voided.' }
 }
@@ -513,7 +514,7 @@ export function voidSale(state, { store, cashier, lines = [], by = null, reason 
 // Parks a basket so the till can serve the next customer; any till of the store can resume it.
 export function suspendSale(state, { store, cashier, lines = [], loyaltyId = null, label = '' }) {
   if (!lines.length) return refuse(state, 'There is nothing to suspend.')
-  const s = structuredClone(state)
+  const s = deepClone(state)
   const pos = posOf(s)
   const n = (pos.seq[`${store}:suspend`] = (pos.seq[`${store}:suspend`] ?? 0) + 1)
   const id = `S${String(store).slice(2)}-${pad(n, 3)}`
@@ -524,7 +525,7 @@ export const suspendedOf = (state, store) => (state.pos?.suspended ?? []).filter
 export function resumeSale(state, id) {
   const basket = (state.pos?.suspended ?? []).find((x) => x.id === id)
   if (!basket) return refuse(state, `There is no suspended sale ${id}.`)
-  const s = structuredClone(state)
+  const s = deepClone(state)
   s.pos.suspended = s.pos.suspended.filter((x) => x.id !== id)
   return { state: s, ok: true, basket, summary: `Sale ${id} resumed.` }
 }
@@ -610,7 +611,7 @@ export function tillClose(state, { store, cashier, counted, float, force = false
   }
   reconciliation.match = reconciliation.missing.length === 0 && report.posdb.tickets === report.tickets && Math.abs(report.posdb.revenue - report.net) < 0.005 && reconciliation.closeTill.ok
   const final = { ...report, closedBy: String(cashier).trim(), closedAt: s.clock, forced: Boolean(force && report.queued), reconciliation }
-  const next = structuredClone(s)
+  const next = deepClone(s)
   const pos = posOf(next)
   for (const r of pos.receipts) if (r.store === store && r.z === null) r.z = final.z
   for (const v of pos.voids) if (v.store === store && v.z === null) v.z = final.z

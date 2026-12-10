@@ -30,8 +30,9 @@ Every application has its own hash route, so it can open in a tab of its own (ro
 | `#/mail` | Customer webmail | Customers | None |
 
 **Customer sign-in.** The shop and the phone share one practice customer, Mara Quinn (customer `C-7`,
-`mara.quinn@mail.example`). The password is shown as a hint on the form (`PRACTICE_ACCOUNT` in
-`src/pages/brightmart/customer.js`). The session is kept in `localStorage` under `bm.customer`, so every tab shares it.
+`mara.quinn@mail.example`), with the practice password **`Groceries-2026`**, also shown as a hint on the form
+(`PRACTICE_ACCOUNT` in `src/pages/brightmart/customer.js`). It is the only customer account that can sign in.
+**Forgot password** sends no mail: use the practice password. The session is kept in `localStorage` under `bm.customer`, so every tab shares it.
 After 5 wrong passwords the form locks for 15 practice minutes; failed sign-ins are counted in Splunk, and ServiceNow
 gets an incident after 5 in 15 minutes.
 
@@ -61,8 +62,9 @@ The header also has links that open each application in a tab of its own.
 
 ## Roles and practice users
 
-Every staff and partner account uses the practice password **`brightmart`**. Roles, portals and modules come from
-`ROLES` and `USERS` in `src/pages/enterprise/auth.js`.
+Every staff and partner account uses the practice password **`brightmart`**, shown on the sign-in page. There is one
+practice user per role. Roles, portals and modules come from `ROLES` and `USERS` in `src/pages/enterprise/auth.js`.
+The customer account of the shop is separate (see Customer sign-in above).
 
 | User | Name | Role | Portal | Modules |
 |---|---|---|---|---|
@@ -77,6 +79,13 @@ Every staff and partner account uses the practice password **`brightmart`**. Rol
 
 The handheld accepts `tomas.reyes` and `lena.dorsey`. The till opens for any role that may open the Store module
 (the store associate and the administrator). The app switcher in each portal lists only the apps the session may use.
+
+Some actions inside a module are narrower than the module itself:
+
+- **Order from a supplier** (Inventory, Order more): warehouse operator, merchandiser, administrator.
+- **Post a goods receipt** (Inventory): warehouse operator and administrator.
+- **Release or reject a supplier invoice** (Supplier invoices): finance analyst and administrator.
+- **Replay dead letters** (Monitoring): the administrator only.
 
 ## How it is connected
 
@@ -139,6 +148,8 @@ Failures behave as they would in a real estate:
   incident.
 - If the **Kafka cluster is down**, the event stays in the outbox of the source app until it is back.
 
+Dead letters stay where they are until someone replays them (see Replaying dead letters below).
+
 ### Live trace
 
 Every Brightmart app has a live trace drawer on its right edge. **Ctrl+.** (Cmd+. on a Mac) opens and closes it. It
@@ -184,6 +195,50 @@ This follows the guided scenario "Follow one order end to end".
 
 The **Trace an order** section shows all of this for any order number on one page.
 
+### The supplier side, end to end
+
+Goods come in from the supplier Northwind Supplies. The engine is `src/lab/brightmart-inbound.js` (with the purchase
+order and the goods receipt in `src/lab/brightmart-control.js`); the screens are Inventory and Supplier invoices in
+Operations, Supply in the Partner portal, and the handheld. Every document is published on `brightmart.purchasing.v1`.
+
+1. **Purchase order.** In Operations > Inventory, **Order more** on an article (or **Order the suggested quantity**
+   for several) creates a purchase order in SAP and sends it to the supplier (`purchase-order.created`). The
+   suggestion brings stock to three times the reorder point.
+2. **Confirmation (EDI 855).** Sign in as `accounts@northwindsupplies.example` and open Partner portal > Supply. On a
+   purchase order, **Confirm order** accepts it as ordered (AC), with lower quantities (AE) or not at all (RJ). You can
+   confirm at most what was ordered, and only before anything is received. SAP keeps the confirmation on the order.
+3. **Shipping notice (EDI 856).** **Send shipping notice** says what is on the truck: articles, quantities, cartons
+   and the arrival date. The date is on the practice clock: by default two days from now, never before today. A
+   notice cannot announce more than is still due. SAP creates an inbound delivery, and a goods-in task goes to the
+   ActiveMQ queue `WAREHOUSE.TASKS`. Operations > Warehouse > Inbound lists the deliveries announced.
+4. **Receiving.** On the handheld (`tomas.reyes` or `lena.dorsey`), Receive, scan the purchase order, the article and
+   key in the quantity. The handheld checks it against the shipping notice, or without a notice against what is still
+   open on the order:
+   - **More than expected** is refused: nothing is booked. Refuse the extra or ask the buyer.
+   - **Less than expected** gives a warning you confirm with ENT. The receipt is booked and the rest stays open on
+     the purchase order (status Partly received).
+   - **Exactly as expected** is booked at once.
+
+   The receipt posts a goods receipt in SAP (movement type 101) and puts the pallet at door `RCV-01`.
+5. **Putaway.** On the handheld, Putaway: scan the pallet label, then the bin it should go to. A wrong bin is refused.
+   The stock was already booked by the receipt; the warehouse system notes the move.
+6. **Supplier invoice.** As the supplier, **Upload invoice** in Supply. It must name the purchase order; by default
+   it invoices what was received and not invoiced yet, at the order price. The form shows the match before you send
+   it. The file goes to Azure Blob (`brightmartstore/invoices`) and SAP posts it with a **three-way match**: the price
+   against the purchase order, the quantity against what was received. The invoice is blocked when:
+   - the price on a line is above the order price by more than **2%** or more than **EUR 5** (a lower price only
+     warns);
+   - more is invoiced than was received;
+   - an article is not on the order, or the total is not the sum of the lines.
+
+   A matched invoice is posted, free for payment (`invoice.matched`). A blocked one is posted with **payment block R**
+   (`invoice.blocked`) and accounts payable gets a mail. SAP refuses a second invoice with the same number.
+7. **Finance.** Sign in as `ben.osei` and open Operations > Supplier invoices (view Blocked for payment). Each invoice
+   shows its three-way match and why it was blocked. **Release for payment** lifts block R (MRBR). **Reject** asks for
+   a reason, reverses the invoice and sends it back to the supplier; its quantity counts as not invoiced again.
+
+Nightly restocking: (to be described)
+
 ## How to practise
 
 **Guided scenarios** (Brightmart apps > Guided scenarios; `src/lab/brightmart-scenarios.js`). Each scenario is a list
@@ -191,22 +246,40 @@ of steps you do in the real apps. Every step is checked against the shared state
 a Kafka record, a SQL row, a log line), and some ask you to type what you found. Progress is kept in the practice
 state, so every tab sees it. Scenarios:
 
-- Follow one order end to end (start here)
-- Customer service: "Where is my order?"
-- Payment declined at checkout, and fixed
-- Click and collect, with a substitution
-- Wave, pick, pack and ship on the handheld
-- Supplier delivery: from purchase order to the shelf of the shop
-- A price change and a promotion reach the shop
-- A stopped consumer: the queue backs up
-- A Kafka consumer group falls behind
+- **Follow one order end to end** (start here): place an order and find it in SAP, Kafka, the warehouse, the carrier
+  and the reports.
+- **Customer service: "Where is my order?"**: a held order; find why in Salesforce, release it, the warehouse picks it.
+- **Payment declined at checkout, and fixed**: the payment provider declines cards; find why and put it right.
+- **Click and collect, with a substitution**: a pickup order with a missing article, a substitute and a refund.
+- **Wave, pick, pack and ship on the handheld**: the warehouse floor, then the EDI ship notice the carrier got.
+- **Supplier delivery: from purchase order to the shelf of the shop**: order, shipping notice, receipt, putaway, sale.
+- **Supplier delivery end to end: confirmation, two deliveries and a blocked invoice**: the whole supplier side,
+  with a short delivery and an invoice above the price that Finance releases.
+- **A price change and a promotion reach the shop**: a new price and a code reach the APIs, the tills and checkout.
+- **A stopped consumer: the queue backs up**: one consumer app is stopped; find the queue, restart the app.
+- **A Kafka consumer group falls behind**: one integration app is stopped; find the lag and let it catch up.
+- **The store till goes offline**: the POS database goes down; the till queues sales until you bring it back and
+  close the day.
+- **A Gold customer's case breaches its SLA**: take an overdue case, answer, refund and resolve it.
+
+Some steps change the estate themselves once they are done; for example, after your first sale in "The store till goes
+offline" the scenario stops the POS database. This happens wherever you are, not only on the Scenarios page: while a
+Brightmart app or the Platform Lab is open in some tab, the tab that runs the background activity applies it (`tickScenarios`, called from
+`src/pages/brightmart/useTraffic.js`), even when the pace is Off.
 
 **Support tickets** (Brightmart apps > Support tickets; `src/lab/brightmart-break.js`). Each ticket puts a real fault
 into Sandbox and arrives as an incident: number, priority, reporter, the report in their words and an SLA timer. You
 reproduce the symptom, find the cause in the trace, the logs and the system screens, and fix it where you would in real
 work. **Check my fix** makes the same calls the apps make. Hints come one at a time; you can reveal the answer or
 withdraw the ticket. Faults range from a stopped System API or a rotated payment provider key to a poison record
-stopping the Snowflake sink, a till stuck offline and a mail server that is down.
+stopping the Snowflake sink, a till stuck offline and a mail server that is down. The newer tickets:
+
+- **INC0041014** (P2): the till of Store 014 works offline and the Z report will not close.
+- **INC0041015** (P2): Splunk sees someone guessing a customer's password, and the account is paused.
+- **INC0041016** (P3): a Gold customer's case sits unassigned past its SLA.
+- **INC0041017** (P3): orders missing in the reporting database: retention deleted them before a stopped consumer
+  read them.
+- **INC0041018** (P2): the mail server is down and no customer mail leaves.
 
 **Background activity** (the control at the top of Guided scenarios; `src/pages/brightmart/TrafficControl.jsx`,
 engine `src/lab/brightmart-traffic.js`). Other customers shop, the warehouse works through orders, carriers scan
@@ -227,6 +300,20 @@ reached, every subscriber of its events, a timeline and the log lines, with link
 **Monitoring and cases.** In Operations, **Monitoring** (administrator) shows the Sandbox APIs against their SLO,
 alerts, Kafka lag, dead letters and open ServiceNow incidents; fixes happen where its links open. **Cases** is the
 service console: SLA milestones, replies sent through the practice mail server, escalation to ServiceNow, refunds.
+
+**Replaying dead letters** (Operations > Monitoring; `src/pages/enterprise/monitoring-model.js`). The dead letters
+table has one row per subscriber that gave up on events: how many, the dead-letter topic or queue, the last error,
+and links to the consumer group and to the system behind it. It also shows copies lost to topic retention; those
+cannot be replayed. Only the **Operations administrator** (`lena.dorsey`) may replay; other roles are told to ask one.
+Fix the cause first (start the system or the consumer app). **Replay** asks for confirmation and warns you when the
+consumer is still stopped or its system still down. Each dead letter then goes back to its consumer with a fresh
+delivery count and is tried once right away:
+
+- delivered: done, and the dead-letter incident in ServiceNow is resolved once nothing is left;
+- failed again: retried every practice minute, back to the dead letters after 10 attempts;
+- waiting: the consumer app is not running; it takes them when it runs again.
+
+The row keeps the last replay: when, by whom, and how many were delivered, failed or wait.
 
 **Resetting.** Platform Lab > Platform and systems > Anypoint Platform has **Reset the console**, which replaces the
 shared state with a fresh one: orders, faults, logs and scenario progress go. The sign-in sessions (`bm.session`,

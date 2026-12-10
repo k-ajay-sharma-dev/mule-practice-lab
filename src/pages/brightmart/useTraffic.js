@@ -4,6 +4,7 @@
 // The other tabs see the activity through the saved console, like any other change.
 import { useEffect } from 'react'
 import { MAX_MINUTES, TIME_SCALE, tick } from '../../lab/brightmart-traffic.js'
+import { tickScenarios } from '../../lab/brightmart-scenarios.js'
 import { saveConsoleNow, useOpenConsole } from '../anypoint/OpenConsole.jsx'
 
 export const LEASE_KEY = 'bm.traffic.lease'
@@ -78,14 +79,20 @@ function run(setState) {
   const minutes = Math.min(MAX_MINUTES, (elapsed / 60000) * TIME_SCALE)
   let changed = false
   setState((s) => {
+    let next = s
     try {
-      const next = tick(s, minutes)
-      changed = next !== s
-      return next
+      next = tick(s, minutes)
     } catch (e) {
       console.warn('Brightmart background activity stopped for this beat:', e)
-      return s
     }
+    // the guided scenario under way: what it does itself once a step is done (only this tab, which holds the lease)
+    try {
+      next = tickScenarios(next)
+    } catch (e) {
+      console.warn('Brightmart guided scenario not checked this beat:', e)
+    }
+    changed = next !== s
+    return next
   })
   if (changed) saveConsoleNow()
 }

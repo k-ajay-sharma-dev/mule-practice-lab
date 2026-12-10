@@ -6,12 +6,13 @@
 // state.shopFault = { id, before, hints, answer, opened, openedAt?, solvedAt? } is the active ticket, so it survives a
 // tab switch and a reload. opened is the lab clock at the injection; openedAt and solvedAt are wall clock times the page
 // sets, for the SLA timer.
+import { deepClone } from './clone.js'
 import { advance, applyPolicy, callApi, deployApp, DAY, finishDeploys, MINUTE, setBackend, setContract, startApp, stopApp } from './platform.js'
 import { CUSTOMER, shopCall, signInFailed } from './brightmart-shop.js'
 import { countStock, holdOrder, members, orderOf, priceOf, quoteWith, savePromo, setDeclineMode, setPrice, binOf, toggleFreeze } from './brightmart-sor.js'
 import { endOf, produceMessage, setTopicConfig, startOf } from './platform-kafka.js'
 import { script, upgradeSnowflake } from './platform-snowflake.js'
-import { serverOf, tablesOf, upgradeDatabases } from './platform-db.js'
+import { tableOf } from './platform-db.js'
 import { setMailServer } from './platform-mailserver.js'
 import { queueOf, sale, zReportsOf } from './brightmart-pos.js'
 import { caseOf, openCase } from './brightmart-cases.js'
@@ -100,7 +101,7 @@ const phoneApi = (s) => s.apis.find((a) => a.env === ENV && a.label === 'mobile-
 // the console functions work on the environment the console shows, so they run as Sandbox and the choice stays
 const inSandbox = (state, fn) => ({ ...fn({ ...state, env: ENV }), env: state.env })
 const change = (state, fn) => {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   fn(s)
   return s
 }
@@ -937,7 +938,7 @@ const ORDERS_TOPIC = bus.TOPICS?.orders ?? 'brightmart.orders.v1'
 const REPORTING_APP = 'orders-nightly-load'
 const RETENTION_MS = 15 * MINUTE
 const DEFAULT_RETENTION = '604800000'
-const sqlRows = (state, key) => tablesOf(serverOf(upgradeDatabases(structuredClone(state)), 'brightmart-sql'))?.[key]?.rows ?? []
+const sqlRows = (state, key) => tableOf(state, 'brightmart-sql', key)?.rows ?? []
 // the mail ticket: what the customer's mailbox holds
 const inboxOf = (state, address) => state.mailServer?.accounts?.[address]?.folders?.INBOX ?? []
 const EVENTS_QUEUE = 'order-events'
@@ -966,7 +967,7 @@ const jsonOf = (text) => {
 // record, the shop orders follow, and the sink stops at the bad record.
 function sinkInject(state) {
   const filled = upgradeSnowflake(state)
-  let s = structuredClone(filled)
+  let s = deepClone(filled)
   const c = s.kafka?.clusters?.[KAFKA]
   const t = c?.topics?.[TOPIC]
   if (!t) return { state, before: {} }

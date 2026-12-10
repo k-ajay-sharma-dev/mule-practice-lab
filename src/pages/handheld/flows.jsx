@@ -401,7 +401,7 @@ export function ReceiveFlow({ state, run, say, user, back, go }) {
           onScan={(v) => {
             const i = po.items.find((x) => T.same(v, x.sku))
             if (!i) return say('error', `${T.norm(v) || 'That item'} is not on PO ${po.id}. Set it aside for the buyer.`)
-            say('ok', `${i.sku} ${i.name}: ${i.asnQty ?? i.qty} expected${i.asnQty !== null && i.asnQty !== undefined ? ' on the shipping notice' : ''}${i.received ? `, ${i.received} received before` : ''}.`)
+            say('ok', `${i.sku} ${i.name}: ${T.expectedQty(i)} expected${i.asnQty !== null && i.asnQty !== undefined ? ' on the shipping notice' : ''}${i.received ? `, ${i.received} received before` : ''}.`)
             setSku(i.sku)
           }}
         />
@@ -411,21 +411,22 @@ export function ReceiveFlow({ state, run, say, user, back, go }) {
           key="qty"
           numeric
           label="Key in quantity received"
-          hints={[...new Set([String(line.asnQty || line.qty), String(Math.max(1, (line.asnQty || line.qty) - 2))])]}
+          hints={T.expectedQty(line) > 0 ? [...new Set([String(T.expectedQty(line)), String(Math.max(1, T.expectedQty(line) - 2))])] : []}
           onScan={(v) => {
             const n = wholeOrNull(v)
             if (!n || n < 1) return say('error', 'Key in the quantity on the pallet, 1 or more.')
-            if (n > line.qty) return say('error', `Over-receipt: PO ${po.id} has ${line.qty}. Refuse the extra ${n - line.qty}.`)
-            if (n === (line.asnQty || line.qty)) return post(n)
+            const check = T.receiptCheck(line, po.id, n)
+            if (check.kind === 'over') return say('error', check.message)
+            if (check.kind === 'exact') return post(n)
             setQty(n)
-            say('warn', `${n} of ${line.qty}: confirm the short receipt.`)
+            say('warn', `${check.message} Confirm with ENT.`)
           }}
         />
       )}
       {line && qty !== null && (
         <div className="hh-confirm">
-          <b>Short receipt: {qty} of {line.qty}.</b>
-          <p>The purchase order closes with {qty}. Note the shortage on the delivery note before the driver leaves.</p>
+          <b>{T.receiptCheck(line, po.id, qty).message}</b>
+          <p>Note the shortage on the delivery note before the driver leaves.</p>
         </div>
       )}
       <Keys
@@ -452,7 +453,7 @@ export function PutawayFlow({ state, run, say, user, back }) {
   if (!task) {
     return (
       <>
-        <Title step={`${tasks.length} pallets`}>Putaway</Title>
+        <Title step={`${tasks.length} ${tasks.length === 1 ? 'pallet' : 'pallets'}`}>Putaway</Title>
         <ul className="hh-list">
           {tasks.map((t) => (
             <li key={t.lpn}>

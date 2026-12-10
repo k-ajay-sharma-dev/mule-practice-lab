@@ -1,5 +1,6 @@
 // Runs a business scenario through the real state of a lab and builds its trace: every hop with its answer, the logs of
 // each app for the correlation ID, the records that landed in each system, and what was not reached.
+import { deepClone } from './clone.js'
 import { advance, appNamed, callApi, mark, MINUTE, runNow, stamp } from './platform.js'
 import { CHANNELS as CLIENTS } from './platform-enterprise.js'
 import { putFile } from './platform-systems.js'
@@ -278,7 +279,7 @@ export function runStep(s, env, sc, st, x, trace) {
 // The playground is run again and again, so each run ends by cutting the histories to their newest lines, the way a new
 // day of the go-live does (golive.lab.js nextDay). Configuration and data stay.
 export function trimmed(state) {
-  const s = structuredClone(state)
+  const s = deepClone(state)
   const cut = (list, n) => (Array.isArray(list) && list.length > n ? list.slice(-n) : list)
   for (const a of s.apps) a.logs = cut(a.logs, 14)
   s.events = cut(s.events, 120)

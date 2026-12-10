@@ -23,6 +23,7 @@
 //            messages: [{ id, t, dir: 'in' | 'out' | 'note', author, channel, subject, text, delivery, messageId, error }],
 //            history: [{ t, by, text }] }
 // Every action is pure: (state, ...) -> { state, ok, message }; a refused action returns the state it was given.
+import { deepClone } from './clone.js'
 import { HOUR, MINUTE } from './platform.js'
 import { BRIGHTMART_CUSTOMERS, ensureOrgs, iso } from './platform-salesforce.js'
 import { newIncident } from './platform-servicenow.js'
@@ -205,7 +206,7 @@ const byName = (by) => by?.name ?? by?.user ?? 'System'
 // fn(s, c) changes the draft and returns the message; the case is mirrored to Salesforce afterwards
 function change(state, id, by, fn) {
   try {
-    let s = structuredClone(state)
+    let s = deepClone(state)
     s.serviceCases ??= { seq: 1000, cases: [] }
     const c = id ? caseOf(s, id) : null
     need(!id || c, `There is no case ${id}.`)
@@ -506,7 +507,7 @@ export function syncCases(state) {
   const known = new Set(allCases(state).map((c) => c.sf?.id).filter(Boolean))
   const intake = sfCases.filter((r) => !known.has(r.Id))
   if (book?.seeded && !intake.length) return state
-  const s = structuredClone(state)
+  const s = deepClone(state)
   s.serviceCases ??= { seq: 1000, cases: [] }
   if (!s.serviceCases.seeded) {
     if (!s.serviceCases.cases.length) seed(s)

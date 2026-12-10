@@ -11,6 +11,7 @@
 // For the shop to use the master data of these systems: productView / productsView (PIM and price), quoteWith (prices and
 // promotions) and paymentDecline (decline mode of the payment provider). They are the functions of platform-shop.js that
 // the APIs answer with, so what is changed here is what the web shop and the phone get.
+import { deepClone } from './clone.js'
 import * as after from './brightmart-after.js'
 import * as shop from './brightmart-shop.js'
 import { DECLINE_MODES, declineIn, membersIn, nextRefundId, paymentDeclineIn, priceIn, productIn, promosIn, quoteIn, TIERS } from './platform-shop.js'
@@ -66,7 +67,7 @@ function logTo(s, name, level, text) {
 function act(state, system, fn) {
   const info = systemOf(system)
   if (!isUp(state, system)) return { state, ok: false, message: `${info.name} is stopped (see Backends in the console), so nothing was changed.` }
-  let s = structuredClone(state)
+  let s = deepClone(state)
   s.systemsOfRecord ??= {}
   const lines = []
   const events = []
