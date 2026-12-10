@@ -10,3 +10,27 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.bm-switch {
+  display: inline-flex;
+  gap: 4px;
+  margin-bottom: 12px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.bm-switch button {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.bm-switch button[aria-selected='true'] {
+  background: var(--surface-3);
+  color: var(--text);
+}
