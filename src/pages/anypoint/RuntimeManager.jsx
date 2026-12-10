@@ -397,7 +397,7 @@ function Logs({ app, state, update }) {
         </div>
       </div>
       <Note>Logs are kept for 30 days or up to 100 MB per config. Times are shown in the lab time, UTC.</Note>
-      <LogLines rows={shown.map((l) => ({ ...l, replica: l.node ?? replicaName(app) }))} latest />
+      <LogLines rows={shown.map((l) => ({ ...l, replica: l.node ?? l.pod ?? replicaName(l.config === app.config ? app : { name: app.name, config: l.config }) }))} latest />
     </>
   )
 }

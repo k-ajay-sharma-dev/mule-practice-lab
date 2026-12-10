@@ -186,7 +186,7 @@ function schedulesOf(pkg, now) {
 
 // `node` is the server that wrote the line, for an application on the company's own servers
 const log = (s, app, lines, t = s.clock, node) => {
-  for (const l of lines) app.logs.push({ t, level: l.level, text: l.text, logger: l.logger, config: app.config, ...(node && { node }) })
+  for (const l of lines) app.logs.push({ t, level: l.level, text: l.text, logger: l.logger, config: app.config, pod: replicaName(app), ...(node && { node }) })
   if (app.logs.length > MAX_LOGS) app.logs.splice(0, app.logs.length - MAX_LOGS)
 }
 const event = (s, e) => {
