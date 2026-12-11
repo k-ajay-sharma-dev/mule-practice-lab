@@ -44,8 +44,31 @@ const col = (name, type, extra = {}) => ({ name, type, nullable: true, ...extra 
 const key = (name, type) => col(name, type, { nullable: false })
 const table = (schema, name, def) => ({ schema, name, columns: [], pk: [], fks: [], indexes: [], rows: [], count: 0, distinct: {}, spread: {}, changed: 0, ...def })
 
+// the sales and stock tables of the stores: there before pos-sys-api reads them, as the DBAs of a real estate have them
+function posTables() {
+  return {
+    'dbo.pos_store_stock': table('dbo', 'pos_store_stock', {
+      columns: [col('store_id', 'varchar(8)'), col('sku', 'varchar(12)'), col('on_hand', 'int'), col('counted_at', 'datetime2', { nullable: true })],
+      pk: ['store_id', 'sku'], pkName: 'PK_pos_store_stock', clustered: true,
+      rows: [
+        { store_id: 'S-12', sku: 'H-100', on_hand: 14, counted_at: '2026-11-03 06:00:00' },
+        { store_id: 'S-12', sku: 'H-200', on_hand: 31, counted_at: '2026-11-03 06:00:00' },
+        { store_id: 'S-14', sku: 'H-100', on_hand: 6, counted_at: '2026-11-03 06:00:00' },
+      ],
+    }),
+    'dbo.pos_daily_sales': table('dbo', 'pos_daily_sales', {
+      columns: [col('store_id', 'varchar(8)'), col('sales_date', 'date'), col('tickets', 'int'), col('revenue', 'decimal(12,2)')],
+      pk: ['store_id', 'sales_date'], pkName: 'PK_pos_daily_sales', clustered: true,
+      rows: [
+        { store_id: 'S-12', sales_date: '2026-11-03', tickets: 812, revenue: 14250 },
+        { store_id: 'S-14', sales_date: '2026-11-03', tickets: 455, revenue: 7980 },
+      ],
+    }),
+  }
+}
 function sqlTables() {
   return {
+    ...posTables(),
     'dbo.customers': table('dbo', 'customers', {
       columns: [key('customer_id', 'varchar(12)'), key('name', 'nvarchar(120)'), col('country', 'char(2)'), col('created_at', 'datetime2')],
       pk: ['customer_id'], pkName: 'PK_customers', clustered: true, count: 1200, distinct: { country: 14 },
@@ -205,7 +228,14 @@ const SEED_KEYS = ['tables', 'logins', 'users']
 const seedOf = (vendor) => (vendor === ORACLE ? newOracle() : newSqlServer())
 const SEEDS = {}
 const seedRead = (srv, key) => srv[key] ?? (SEEDS[srv.vendor] ??= seedOf(srv.vendor))[key]
-export const tablesOf = (srv) => seedRead(srv, 'tables')
+// a server saved before it had the tables of the stores still shows them
+const withPos = new WeakMap()
+export const tablesOf = (srv) => {
+  const t = seedRead(srv, 'tables')
+  if (srv.vendor === ORACLE || (t['dbo.pos_store_stock'] && t['dbo.pos_daily_sales'])) return t
+  if (!withPos.has(t)) withPos.set(t, { ...posTables(), ...t })
+  return withPos.get(t)
+}
 export const loginsOf = (srv) => seedRead(srv, 'logins')
 export const usersOf = (srv) => seedRead(srv, 'users')
 export function ensureSeed(srv) {
@@ -213,6 +243,8 @@ export function ensureSeed(srv) {
     const seed = seedOf(srv.vendor)
     for (const k of SEED_KEYS) srv[k] ??= seed[k]
   }
+  // and gets them when a statement runs on it
+  if (srv && srv.vendor !== ORACLE && !(srv.tables['dbo.pos_store_stock'] && srv.tables['dbo.pos_daily_sales'])) srv.tables = { ...posTables(), ...srv.tables }
   return srv
 }
 const lean = (srv) => Object.fromEntries(Object.entries(srv).filter(([k]) => !SEED_KEYS.includes(k)))
