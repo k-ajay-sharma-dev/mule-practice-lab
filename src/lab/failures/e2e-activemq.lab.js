@@ -10,9 +10,9 @@ import { addMonAlert, advance, at, deployXml, mark, MINUTE, newPlatform } from '
 import { ask, call, called, OPS, until } from '../platform-kit.js'
 import { addAuthEntry, addPolicyEntry, addUser, allowed, AMQ, brokerOf, classicBroker, createDestination, dlqNameOf, parseUrl, restartNode, retryMessage } from '../platform-jms.js'
 import { parseMule } from '../platform-xml.js'
-import { runSql } from '../platform-db.js'
+import { dbCtx, runSql } from '../platform-db.js'
 import { alerted, appOf, contracted, e2e, isSecret, linked, propsOf, PRD, rowsOf, SBX, sqlServer } from '../platform-e2e-kit.js'
-import { AMQ_PRD, API_PKG, ASSET, CAD, CURRENCIES, DATABASE, DB, DB_PRD, DB_USER, DLQ, FIXED_XML, GROUPS, QUEUE, REFUND, START_XML, TABLE, URL_PRD, URL_SBX, USERS, WRITER_PKG, writerConfig } from './e2e-activemq.pkg.js'
+import { AMQ_PRD, API_PKG, ASSET, CAD, CURRENCIES, DATABASE, DB, DB_PRD, DB_USER, DLQ, FIXED_XML, GROUPS, QUEUE, REFUND, START_XML, TABLE, URL_PRD, URL_SBX, USERS, WRITER_PKG, writerConfig, CURRENCIES_DEF, TABLE_DEF } from './e2e-activemq.pkg.js'
 
 const ALERTS = 'finance-integration@brightmart.example'
 const NAME = 'Refunds System API'
@@ -169,6 +169,8 @@ const lab = {
       ],
     })
     s = createDestination(s, AMQ_PRD, 'queue', QUEUE).state
+    // the finance database is there before the writer first uses it
+    for (const server of [DB, DB_PRD]) for (const [key, def] of [[CURRENCIES, CURRENCIES_DEF], [TABLE, TABLE_DEF]]) dbCtx(s).ensureTable(server, key, def)
     return until(s, at(1, 13, 50))
   },
   steps: [

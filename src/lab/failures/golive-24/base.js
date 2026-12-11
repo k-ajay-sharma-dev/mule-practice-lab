@@ -12,7 +12,7 @@ import { change, OPS } from '../../platform-kit.js'
 import { newTicketData } from '../../platform-release.js'
 import { createQueue } from '../../platform-mq.js'
 import { produceMessage } from '../../platform-kafka.js'
-import { addDeadlock, newSqlServer } from '../../platform-db.js'
+import { addDeadlock, newSqlServer, dbCtx } from '../../platform-db.js'
 import { lighten, PRD } from '../golive-18/base.js'
 import { BAD_VALUE, BAD_SKU, BAD_ROW, FIFO, FIFO_DLQ, HELD, OH, OH_VARIANT, RQ, RQ_VARIANT, SF, SF_VARIANT, SQL, WE, WE_VARIANT, ROWS } from './pkgs.js'
 
@@ -112,7 +112,12 @@ const reports = (t0) => [
   { t: t0 - 7 * MINUTE, source: 'Warehouse Dublin', subject: 'Some pick lists never move, even after the others catch up', body: 'After a while the pick lists of the pickers of aisle 2 stay empty, while every other aisle is fine. We looked at the orders of that aisle in the web shop, they exist.\nAoife, Dublin DC' },
 ]
 
-const sqlServer = () => newSqlServer(SQL, { host: SQL_HOST })
+// with the staging table the nightly stock load empties and fills
+const sqlServer = () => {
+  const srv = newSqlServer(SQL, { host: SQL_HOST })
+  dbCtx({ clock: 0, databases: { servers: { [SQL]: srv } } }).ensureTable(SQL, 'dbo.stock_staging', { columns: [['sku', 'varchar(16)'], ['warehouse', 'varchar(8)'], ['qty', 'int']], pk: ['sku'] })
+  return srv
+}
 
 // the morning, built from the solved state of part 16
 export function inject(prd) {

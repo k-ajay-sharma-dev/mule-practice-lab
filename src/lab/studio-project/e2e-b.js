@@ -205,10 +205,10 @@ output application/json
   port: "8081"
 kafka:
   bootstrapServers: "localhost:9092"
-  username: "order-api"
-  topic: "orders.created"
-  dlt: "orders.created.dlt"
-  groupId: "wms-order-consumer"
+  username: "svc-order-api"
+  topic: "order-events.v1"
+  dlt: "order-events.v1.DLT"
+  groupId: "warehouse-orders"
 retry:
   maxAttempts: "3"
   delayMs: "2000"
@@ -376,8 +376,8 @@ output application/json
   port: "8081"
 mq:
   url: "https://mq-eu-central-1.anypoint.mulesoft.com/api/v1"
-  queue: "return-requests"
-  dlq: "return-requests-dlq"
+  queue: "returns.requests"
+  dlq: "returns.requests.dlq"
 returns:
   reasons: "DAMAGED,WRONG_ITEM,NOT_AS_DESCRIBED,CHANGED_MIND"
 retry:
@@ -532,7 +532,7 @@ output application/json
     'src/main/resources/config.yaml': `http:
   port: "8081"
 sb:
-  namespace: "brightmart-pickups"
+  namespace: "brightmart-bus"
   keyName: "RootManageSharedAccessKey"
   topic: "store-pickups"
   subscription: "store-system"
@@ -716,13 +716,13 @@ read(payload.^raw, "application/csv", { separator: ";" }) map (line) -> {
     'src/main/resources/config.yaml': `http:
   port: "8081"
 sftp:
-  host: "sftp.glenmore.example"
+  host: "sftp.brightmart.lab"
   port: "22"
-  user: "stock-reader"
+  user: "mule_glenmore"
   knownHosts: "/opt/mule/known_hosts"
-  inDir: "/stock/in"
-  archiveDir: "/stock/archive"
-  errorDir: "/stock/error"
+  inDir: "/suppliers/glenmore/in"
+  archiveDir: "/suppliers/glenmore/archive"
+  errorDir: "/suppliers/glenmore/error"
   timeBetweenSizeCheck: "5"
   pollMs: "60000"
 db:
@@ -916,14 +916,14 @@ prices map (p) -> {
     'src/main/resources/config.yaml': `http:
   port: "8081"
 ftp:
-  host: "ftp.kestrel.example"
+  host: "ftp.brightmart.lab"
   port: "21"
-  user: "price-reader"
+  user: "mule_kestrel"
   passive: "true"
   transferMode: "BINARY"
-  inDir: "/prices/in"
-  doneDir: "/prices/done"
-  errorDir: "/prices/error"
+  inDir: "/partners/kestrel/prices"
+  doneDir: "/partners/kestrel/done"
+  errorDir: "/partners/kestrel/error"
   pollMs: "300000"
 db:
   host: "pricing-db.internal"
@@ -1100,8 +1100,8 @@ output application/csv header=false
     'src/main/resources/config.yaml': `http:
   port: "8081"
 blob:
-  account: "brightmartinvoices"
-  container: "invoices"
+  account: "brightmartfinsbx"
+  container: "finance-invoices"
   manifestDir: "manifests"
   retryMinutes: "5"
 retry:
@@ -1237,13 +1237,13 @@ payload map {
       <set-variable variableName="product" value="#[payload]"/>
       <try>
         <db:update config-ref="Catalog_DB">
-          <db:sql>UPDATE dbo.web_catalog SET name = :name, price = :price, status = :status, source_updated_at = :updatedAt, synced_at = SYSDATETIME() WHERE sku = :sku</db:sql>
+          <db:sql>UPDATE dbo.catalog_products SET name = :name, price = :price, status = :status, source_updated_at = :updatedAt, synced_at = SYSDATETIME() WHERE sku = :sku</db:sql>
           <db:input-parameters>#[vars.product]</db:input-parameters>
         </db:update>
         <choice>
           <when expression="#[payload.affectedRows == 0]">
             <db:insert config-ref="Catalog_DB">
-              <db:sql>INSERT INTO dbo.web_catalog (sku, name, price, status, source_updated_at) VALUES (:sku, :name, :price, :status, :updatedAt)</db:sql>
+              <db:sql>INSERT INTO dbo.catalog_products (sku, name, price, status, source_updated_at) VALUES (:sku, :name, :price, :status, :updatedAt)</db:sql>
               <db:input-parameters>#[vars.product]</db:input-parameters>
             </db:insert>
           </when>
@@ -1528,8 +1528,8 @@ const ORDER_FAR = { ...ORDER, orderId: 'O-50018', shipTo: { region: 'Overseas' }
 run('p-e2e-kafka', 'order-events-api', [['post', '/order-events', 'post-order-events'], ['get', '/order-events/{orderId}', 'get-order-event']], {
   scenario: { systems: { objectStore: { Order_Status_Store: { 'O-50001': 'ACCEPTED' } } }, properties: { 'secure::kafka.password': 'changeme' } },
   cases: [
-    { label: 'The Kafka broker is down', patch: queueDown('orders.created') },
-    { label: 'The dead letter topic cannot be written', patch: queueDown('orders.created.dlt') },
+    { label: 'The Kafka broker is down', patch: queueDown('order-events.v1') },
+    { label: 'The dead letter topic cannot be written', patch: queueDown('order-events.v1.DLT') },
     { label: 'Order O-50017 was parked earlier', patch: stored('Order_Status_Store', { 'O-50017': 'PARKED' }) },
   ],
   requests: [
@@ -1555,7 +1555,7 @@ const dead = { message: { kind: 'mq', destination: '${mq.dlq}', payload: RETURN 
 run('p-e2e-anypoint-mq', 'returns-experience-api', [['post', '/returns', 'post-returns'], ['get', '/returns/{returnId}', 'get-return']], {
   scenario: { systems: { objectStore: { Return_Status_Store: { 'RET-6000': 'QUEUED' } } }, properties: { 'secure::mq.clientId': 'returns-eapi', 'secure::mq.clientSecret': 'changeme' } },
   cases: [
-    { label: 'Anypoint MQ is down', patch: queueDown('return-requests') },
+    { label: 'Anypoint MQ is down', patch: queueDown('returns.requests') },
     { label: 'Return RET-7001 was queued before', patch: stored('Return_Status_Store', { 'RET-7001': 'QUEUED' }) },
     { label: 'Return RET-7001 failed all its attempts', patch: stored('Return_Status_Store', { 'RET-7001': 'FAILED' }) },
   ],
@@ -1604,7 +1604,7 @@ run('p-e2e-service-bus', 'store-pickups-api', [['post', '/pickups', 'post-pickup
 })
 
 // SFTP
-const STOCK_FILE = '/stock/in/glenmore_20261113.csv'
+const STOCK_FILE = '/suppliers/glenmore/in/glenmore_20261113.csv'
 const stockFile = { file: { path: STOCK_FILE } }
 const withFile = (path, content) => ({ systems: { files: { [path]: content } } })
 run('p-e2e-sftp', 'supplier-stock-files-system-api', [['get', '/stock-files', 'list-stock-files'], ['get', '/stock-files/{name}', 'get-stock-file'], ['post', '/stock-files/{name}/replay', 'replay-stock-file']], {
@@ -1613,8 +1613,8 @@ run('p-e2e-sftp', 'supplier-stock-files-system-api', [['get', '/stock-files', 'l
       db: { tables: { supplier_stock: { key: ['sku', 'warehouse'], rows: [{ sku: 'GLM-1001', warehouse: 'DUB-1', available: 5, supplier: 'GLENMORE', file_name: 'glenmore_20261112.csv', updated_at: '2026-11-12T06:00:00' }] } } },
       files: {
         [STOCK_FILE]: 'item_code;site;on_hand\n1001;D1;40\n1002;R2;12',
-        '/stock/archive/glenmore_20261112.csv': 'item_code;site;on_hand\n1001;D1;5',
-        '/stock/error/glenmore_20261111.csv': 'item_code;site;on_hand\n1001;X9;7',
+        '/suppliers/glenmore/archive/glenmore_20261112.csv': 'item_code;site;on_hand\n1001;D1;5',
+        '/suppliers/glenmore/error/glenmore_20261111.csv': 'item_code;site;on_hand\n1001;X9;7',
       },
     },
     properties: { 'secure::sftp.identityFile': '/opt/mule/keys/glenmore', 'secure::db.password': 'changeme' },
@@ -1623,7 +1623,7 @@ run('p-e2e-sftp', 'supplier-stock-files-system-api', [['get', '/stock-files', 'l
     { label: 'The stock database is down', patch: dbDown },
     { label: 'The file names a site nobody knows', patch: withFile(STOCK_FILE, 'item_code;site;on_hand\n1001;X9;40') },
     { label: 'The file has a header and no lines', patch: withFile(STOCK_FILE, 'item_code;site;on_hand') },
-    { label: 'The archived file is gone', patch: withFile('/stock/archive/glenmore_20261112.csv', null) },
+    { label: 'The archived file is gone', patch: withFile('/suppliers/glenmore/archive/glenmore_20261112.csv', null) },
   ],
   requests: [
     { label: 'A stock file arrives', trigger: stockFile },
@@ -1644,7 +1644,7 @@ run('p-e2e-sftp', 'supplier-stock-files-system-api', [['get', '/stock-files', 'l
 })
 
 // FTP. The simulator does not unzip: the content of a zip is given here as what Extract returns (entry name and text).
-const PRICE_ZIP = '/prices/in/kestrel_20261113.zip'
+const PRICE_ZIP = '/partners/kestrel/prices/kestrel_20261113.zip'
 const priceFile = { file: { path: PRICE_ZIP } }
 const zipOf = (rows) => ({ 'prices.csv': `ART_NO|NET_PRICE_CT|CURR|VALID_FROM\n${rows}` })
 run('p-e2e-ftp', 'partner-price-files-system-api', [['get', '/price-files', 'list-price-files'], ['get', '/price-files/{name}', 'get-price-file'], ['post', '/price-files/{name}/replay', 'replay-price-file']], {
@@ -1653,8 +1653,8 @@ run('p-e2e-ftp', 'partner-price-files-system-api', [['get', '/price-files', 'lis
       db: { tables: { SUPPLIER_PRICES: { key: 'SKU', rows: [{ SKU: 'KF-100', PRICE: 3.5, CURRENCY: 'EUR', VALID_FROM: '2026-11-01', FILE_NAME: 'kestrel_20261101.zip' }] } } },
       files: {
         [PRICE_ZIP]: zipOf('100|399|EUR|20261113\n200|1250|EUR|20261113'),
-        '/prices/done/kestrel_20261101.zip': 'PK zip of 2026-11-01',
-        '/prices/error/kestrel_20261110.zip': 'damaged',
+        '/partners/kestrel/done/kestrel_20261101.zip': 'PK zip of 2026-11-01',
+        '/partners/kestrel/error/kestrel_20261110.zip': 'damaged',
       },
     },
     properties: { 'secure::ftp.password': 'changeme', 'secure::db.password': 'changeme' },
@@ -1663,7 +1663,7 @@ run('p-e2e-ftp', 'partner-price-files-system-api', [['get', '/price-files', 'lis
     { label: 'Oracle is down', patch: dbDown },
     { label: 'The zip is damaged', patch: { systems: { files: { [PRICE_ZIP]: 'not a zip, sent in ASCII mode' } } } },
     { label: 'A newer price is already stored', patch: { systems: { db: { tables: { SUPPLIER_PRICES: { key: 'SKU', rows: [{ SKU: 'KF-100', PRICE: 4.1, CURRENCY: 'EUR', VALID_FROM: '2026-12-01', FILE_NAME: 'kestrel_20261201.zip' }] } } } } } },
-    { label: 'The file in the done folder is gone', patch: { systems: { files: { '/prices/done/kestrel_20261101.zip': null } } } },
+    { label: 'The file in the done folder is gone', patch: { systems: { files: { '/partners/kestrel/done/kestrel_20261101.zip': null } } } },
   ],
   requests: [
     { label: 'A price file arrives', trigger: priceFile },
@@ -1684,8 +1684,8 @@ run('p-e2e-ftp', 'partner-price-files-system-api', [['get', '/price-files', 'lis
 
 // Azure Blob
 const INVOICE = { invoiceId: 'INV-9001', customerId: 'C-1001', amount: 118.4, currency: 'EUR', issuedAt: '2026-11-13T09:00:00Z', pdf: 'JVBERi0xLjQ=' }
-const BLOB = '/invoices/invoices/{year}/{month}/{day}/{file}'
-const MANIFEST = '/invoices/manifests/{file}'
+const BLOB = '/finance-invoices/invoices/{year}/{month}/{day}/{file}'
+const MANIFEST = '/finance-invoices/manifests/{file}'
 const answers = (method, path, respond) => ({ systems: { http: [{ method, path, respond }] } })
 run('p-e2e-azure-blob', 'invoice-documents-system-api', [['post', '/invoices', 'post-invoices'], ['get', '/invoices/{invoiceId}', 'get-invoice']], {
   scenario: {
@@ -1695,7 +1695,7 @@ run('p-e2e-azure-blob', 'invoice-documents-system-api', [['post', '/invoices', '
         { method: 'PUT', path: MANIFEST, respond: { status: 201, body: '' } },
         { method: 'HEAD', path: BLOB, respond: { status: 200, body: '', headers: { 'content-length': '48213', 'last-modified': 'Thu, 12 Nov 2026 08:00:00 GMT' } } },
       ],
-      objectStore: { Invoice_Status_Store: { 'INV-8000': '/invoices/invoices/2026/11/12/INV-8000.pdf' } },
+      objectStore: { Invoice_Status_Store: { 'INV-8000': '/finance-invoices/invoices/2026/11/12/INV-8000.pdf' } },
     },
     properties: { 'secure::blob.sas': 'sv=2025-01-05&sig=example' },
   },
@@ -1737,7 +1737,7 @@ run('p-e2e-oracle', 'product-sync-api', [['get', '/sync/status', 'get-sync-statu
               { PRODUCT_ID: 102, SKU: 'BM-200', NAME: 'Toaster', PRICE: 39, STATUS: 'DISCONTINUED', UPDATED_AT: '2026-11-13 08:05:00' },
             ],
           },
-          web_catalog: { key: 'sku', rows: [{ sku: 'BM-100', name: 'Kettle', price: 22.95, status: 'live', source_updated_at: '2026-11-01 08:00:00', synced_at: '2026-11-01 08:05:00' }] },
+          catalog_products: { key: 'sku', rows: [{ sku: 'BM-100', name: 'Kettle', price: 22.95, status: 'live', source_updated_at: '2026-11-01 08:00:00', synced_at: '2026-11-01 08:05:00' }] },
           catalog_sync_errors: { rows: [] },
         },
       },
@@ -1746,7 +1746,7 @@ run('p-e2e-oracle', 'product-sync-api', [['get', '/sync/status', 'get-sync-statu
   },
   cases: [
     { label: 'Oracle is down', patch: dbDown },
-    { label: 'The catalog refuses a new product', patch: { systems: { db: { failWhen: [{ match: 'INSERT INTO dbo.web_catalog', fault: 'QUERY_EXECUTION', description: 'The CHECK constraint on price failed.' }] } } } },
+    { label: 'The catalog refuses a new product', patch: { systems: { db: { failWhen: [{ match: 'INSERT INTO dbo.catalog_products', fault: 'QUERY_EXECUTION', description: 'The CHECK constraint on price failed.' }] } } } },
     { label: 'No product changed since the watermark', patch: stored('Sync_Store', { productWatermark: { at: '2026-11-13 09:00:00', id: 999 } }) },
   ],
   requests: [

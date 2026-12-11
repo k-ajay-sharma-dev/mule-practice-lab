@@ -164,7 +164,7 @@ aws:
   accessKeyId: "ASIAEXAMPLEFAKE000001"
   sessionToken: "fake-session-token-from-a-laptop"
 s3:
-  bucket: "brightmart-product-images"
+  bucket: "brightmart-product-media"
 `
 
 const STS_YAML_FIXED = `# media-sync, S3 access
@@ -175,7 +175,7 @@ aws:
   accessKeyId: "AKIAEXAMPLEFAKE000001"
   roleArn: "arn:aws:iam::123456789012:role/media-sync-s3-read"
 s3:
-  bucket: "brightmart-product-images"
+  bucket: "brightmart-product-media"
 `
 const STS_SECURE = 'aws:\n  secretAccessKey: "![fakeEncryptedSecretAccessKey]"\n'
 
@@ -272,7 +272,7 @@ export const FIX = {
       chk(G_FIX, 'The project names the role to assume', { in: 'config.yaml', has: 'roleArn: "?arn:aws:iam::\\d+:role/media-sync-s3-read' }),
       chk(G_KEEP, 'The connection still reads the key from a property', { in: 'global.xml', has: 'accessKey="\\$\\{aws\\.accessKeyId\\}"' }),
       chk(G_KEEP, 'The secret key stays an encrypted value in config-secure.yaml', { in: 'config-secure.yaml', has: 'secretAccessKey:\\s*"!\\[' }),
-      chk(G_KEEP, 'The region and the bucket stay in config.yaml', { in: 'config.yaml', has: 'region: "eu-west-1".*bucket: "brightmart-product-images"' }),
+      chk(G_KEEP, 'The region and the bucket stay in config.yaml', { in: 'config.yaml', has: 'region: "eu-west-1".*bucket: "brightmart-product-media"' }),
       CALLS_LOG('media-sync-flow'),
       ...KEEP,
     ],

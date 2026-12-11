@@ -7,7 +7,7 @@ import {
   requestAccess, runNow, saveProject, setStudio,
 } from '../platform.js'
 import { ask, OPS } from '../platform-kit.js'
-import { newSqlServer, runSql, tablesOf } from '../platform-db.js'
+import { newSqlServer, runSql, tablesOf, dbCtx } from '../platform-db.js'
 import { ADMIN_ROLES, ADMIN_USER, brightmartOrders, newSnowflake, publicKeyOf, rowsOf, runWorksheet, script, tableAt } from '../platform-snowflake.js'
 import { SF_FLOW, SF_PKG } from './e2e-snowflake.pkg.js'
 
@@ -225,9 +225,14 @@ function account() {
   x.ws = { role: 'ACCOUNTADMIN', wh: 'COMPUTE_WH', db: DB, schema: SC, text: '' }
   return x
 }
+// the run log the Studio project of this lab reads and writes
+const LOAD_LOG = 'CREATE TABLE dbo.load_log (business_date date NOT NULL, rows_loaded int NOT NULL, status varchar(10) NOT NULL, loaded_at datetime2 NOT NULL)'
 function databases() {
   let s = { clock: at(0, 12), seen: {}, apps: [], databases: { created: 0, servers: { [SRC]: newSqlServer(), [SRC_PRD]: newSqlServer(SRC_PRD, { host: PRD.dbHost }) } } }
+  for (const name of [SRC, SRC_PRD]) s = runSql(s, name, LOAD_LOG).state
   s = runSql(s, SRC_PRD, `CREATE LOGIN ${DB_USER} WITH PASSWORD = '${PRD.dbPassword}'; CREATE USER ${DB_USER} FOR LOGIN ${DB_USER}; GRANT SELECT ON dbo.orders TO ${DB_USER}`).state
+  // the run log of the sync, made by the DBAs beside the source table
+  for (const server of [SRC, SRC_PRD]) dbCtx(s).ensureTable(server, 'dbo.load_log', { columns: [['business_date', 'date'], ['rows_loaded', 'int'], ['status', 'varchar(16)'], ['loaded_at', 'datetime2']], pk: ['business_date'] })
   return s.databases
 }
 

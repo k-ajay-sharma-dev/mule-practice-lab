@@ -599,7 +599,7 @@ const dbCfg = (name, key, base) => ({
   y: `${key}:\n  host: ${base}-db.brightmart.example\n  user: mule\n  password: set-in-runtime-manager`,
 })
 const CFG = {
-  SF: { x: '<salesforce:sfdc-config name="Salesforce_Config">\n    <salesforce:basic-connection username="${salesforce.user}" password="${salesforce.password}" securityToken="${salesforce.token}" url="${salesforce.url}"/>\n  </salesforce:sfdc-config>', y: 'salesforce:\n  url: https://login.salesforce.com/services/Soap/u/61.0\n  user: mule-integration@brightmart.example\n  password: set-in-runtime-manager\n  token: set-in-runtime-manager' },
+  SF: { x: '<salesforce:sfdc-config name="Salesforce_Config">\n    <salesforce:basic-connection username="${salesforce.user}" password="${salesforce.password}" securityToken="${salesforce.token}" url="${salesforce.url}"/>\n  </salesforce:sfdc-config>', y: 'salesforce:\n  url: https://login.salesforce.com/services/Soap/u/61.0\n  user: mule.integration@brightmart.example\n  password: set-in-runtime-manager\n  token: set-in-runtime-manager' },
   SFREST: httpCfg('Salesforce_REST', 'sfrest', 'brightmart.my.salesforce.com'),
   CUSTFILE: { x: '<file:config name="Customer_Master_Config">\n    <file:connection workingDir="${customer.dir}"/>\n  </file:config>', y: 'customer:\n  dir: /data/master' },
   CUSTHTTP: httpCfg('Customer_Master_Config', 'customer', 'customers.brightmart.example'),

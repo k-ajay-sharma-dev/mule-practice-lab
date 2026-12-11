@@ -9,9 +9,9 @@
 import { addMonAlert, advance, at, mark, MINUTE, newPlatform } from '../platform.js'
 import { ask, call, called, OPS, until } from '../platform-kit.js'
 import { addClientApp, clientApps, createQueue, DEFAULT_LOCK_TTL, DEFAULT_TTL, isFifo, moveBack } from '../platform-mq.js'
-import { runSql } from '../platform-db.js'
+import { dbCtx, runSql } from '../platform-db.js'
 import { alerted, appOf, contracted, e2e, isSecret, linked, propsOf, PRD, rowsOf, SBX, sqlServer } from '../platform-e2e-kit.js'
-import { ASSET, DATABASE, DB, DB_PRD, DB_PW, DB_USER, DLQ, EAPI_PKG, MQ_URL, NEW_STORE, PAPI_PKG, QUEUE, RETURN, STORES, TABLE } from './e2e-anypoint-mq.pkg.js'
+import { ASSET, DATABASE, DB, DB_PRD, DB_PW, DB_USER, DLQ, EAPI_PKG, MQ_URL, NEW_STORE, PAPI_PKG, QUEUE, RETURN, STORES, TABLE, STORES_DEF, TABLE_DEF } from './e2e-anypoint-mq.pkg.js'
 
 const ALERTS = 'returns-support@brightmart.example'
 const NAME = 'Returns Experience API'
@@ -159,6 +159,8 @@ const lab = {
         },
       ],
     })
+    // the tables of the returns team are there before the app first uses them
+    for (const server of [DB, DB_PRD]) for (const [key, def] of [[STORES, STORES_DEF], [TABLE, TABLE_DEF]]) dbCtx(s).ensureTable(server, key, def)
     return until(s, at(1, 10, 30))
   },
   steps: [

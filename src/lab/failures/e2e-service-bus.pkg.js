@@ -35,7 +35,7 @@ const clean = (v) => String(v ?? '').trim()
 const keep = (list, item, n = 200) => [...(list ?? []), item].slice(-n)
 export const serverFor = (props) => (/^ora-prd\./i.test(clean(props['db.host'])) ? DB_PRD : /^ora\./i.test(clean(props['db.host'])) ? DB : clean(props['db.host']) || DB)
 const cfgOf = (p) => ({ host: p['db.host'], port: '1521', service: p['db.service'], user: p['db.user'], password: p['db.password'], maxPoolSize: '2', maxWait: '10', queryTimeout: '10' })
-const TABLE_DEF = {
+export const TABLE_DEF = {
   columns: [['PICKUP_ID', 'VARCHAR2(20)'], ['ORDER_ID', 'VARCHAR2(20)'], ['STORE_ID', 'VARCHAR2(8)'], ['ITEM_COUNT', 'NUMBER(6)'], ['STATUS', 'VARCHAR2(12)'], ['CORRELATION_ID', 'VARCHAR2(64)', true]],
   pk: ['PICKUP_ID'],
 }

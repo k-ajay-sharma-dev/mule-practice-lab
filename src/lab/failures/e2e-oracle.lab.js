@@ -98,13 +98,13 @@ payload map {
   <foreach doc:name="For each product">
     <try doc:name="One product">
       <db:update config-ref="Catalog_DB" doc:name="Update catalog by sku">
-        <db:sql>UPDATE dbo.web_catalog SET name = :name, price = :price, status = :status, source_updated_at = :updatedAt, synced_at = SYSDATETIME() WHERE sku = :sku</db:sql>
+        <db:sql>UPDATE dbo.catalog_products SET name = :name, price = :price, status = :status, source_updated_at = :updatedAt, synced_at = SYSDATETIME() WHERE sku = :sku</db:sql>
         <db:input-parameters>#[payload]</db:input-parameters>
       </db:update>
       <choice doc:name="Row updated?">
         <when expression="#[payload.affectedRows == 0]">
           <db:insert config-ref="Catalog_DB" doc:name="Insert into catalog">
-            <db:sql>INSERT INTO dbo.web_catalog (sku, name, price, status, source_updated_at) VALUES (:sku, :name, :price, :status, :updatedAt)</db:sql>
+            <db:sql>INSERT INTO dbo.catalog_products (sku, name, price, status, source_updated_at) VALUES (:sku, :name, :price, :status, :updatedAt)</db:sql>
           </db:insert>
         </when>
       </choice>

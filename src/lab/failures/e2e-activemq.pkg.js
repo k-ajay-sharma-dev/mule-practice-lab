@@ -37,8 +37,8 @@ const clean = (v) => String(v ?? '').trim()
 const keep = (list, item, n = 200) => [...(list ?? []), item].slice(-n)
 export const serverFor = (props) => (/^sql-prd\./i.test(clean(props['db.host'])) ? DB_PRD : /^sql\./i.test(clean(props['db.host'])) ? DB : clean(props['db.host']) || DB)
 const cfgOf = (p) => ({ host: p['db.host'], database: p['db.database'], user: p['db.user'], password: p['db.password'], maxPoolSize: '2', maxWait: '10', queryTimeout: '10' })
-const CURRENCIES_DEF = { columns: [['currency_code', 'char(3)'], ['name', 'varchar(40)']], pk: ['currency_code'], rows: [{ currency_code: 'EUR', name: 'Euro' }, { currency_code: 'USD', name: 'US dollar' }, { currency_code: 'GBP', name: 'Pound sterling' }] }
-const TABLE_DEF = {
+export const CURRENCIES_DEF = { columns: [['currency_code', 'char(3)'], ['name', 'varchar(40)']], pk: ['currency_code'], rows: [{ currency_code: 'EUR', name: 'Euro' }, { currency_code: 'USD', name: 'US dollar' }, { currency_code: 'GBP', name: 'Pound sterling' }] }
+export const TABLE_DEF = {
   columns: [['refund_id', 'varchar(20)'], ['return_id', 'varchar(20)'], ['order_id', 'varchar(20)'], ['amount', 'decimal(12,2)'], ['currency_code', 'char(3)'], ['status', 'varchar(16)'], ['correlation_id', 'varchar(64)', true]],
   pk: ['refund_id'],
 }

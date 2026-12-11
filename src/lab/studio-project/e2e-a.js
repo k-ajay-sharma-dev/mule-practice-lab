@@ -669,8 +669,8 @@ PROJECT['p-e2e-servicenow'] = {
   assignmentGroup: "Store Systems"
   responseTimeout: "20000"
 mq:
-  retryQueue: "store-incident-retry"
-  dlq: "store-incident-dlq"
+  retryQueue: "store-incidents-retry"
+  dlq: "store-incidents-dlq"
 admin:
   port: "8082"
 `,
@@ -697,7 +697,7 @@ admin:
     chk(FAIL, 'Failure, an alert without store, device or problem (APP:BAD_REQUEST): log it and answer 400', { in: 'error-handling.xml', has: errHas('APP:BAD_REQUEST', 400) }),
     chk(FAIL, 'Failure, a message that keeps failing: incident-retry-subscriber-flow has its own on-error-propagate that logs it, so the message is not acknowledged and the queue moves it to the DLQ', { flow: 'incident-retry-subscriber-flow', has: '<on-error-propagate\\s+type="ANY">.*?<flow-ref\\s+name="log-error"' }),
     chk(PR, 'config.yaml: snow with assignmentGroup and responseTimeout 20000', { in: 'config.yaml', has: 'snow:\\s*assignmentGroup:.*?responseTimeout:\\s*"?20000' }),
-    chk(PR, 'config.yaml: mq with retryQueue store-incident-retry and dlq store-incident-dlq', { in: 'config.yaml', has: 'mq:\\s*retryQueue:\\s*"?store-incident-retry"?\\s*dlq:\\s*"?store-incident-dlq' }),
+    chk(PR, 'config.yaml: mq with retryQueue store-incidents-retry and dlq store-incidents-dlq', { in: 'config.yaml', has: 'mq:\\s*retryQueue:\\s*"?store-incidents-retry"?\\s*dlq:\\s*"?store-incidents-dlq' }),
     chk(PR, 'config.yaml: admin port 8082', { in: 'config.yaml', has: 'admin:\\s*port:\\s*"?8082' }),
   ],
 }
@@ -1424,11 +1424,11 @@ output application/json
       { t: 'APP:BAD_REQUEST', code: 400, msg: 'A POD needs shipment, order and deliveredAt', mode: 'continue' },
     ]),
     [RES]: `aws:
-  region: "eu-west-1"
+  region: "us-east-2"
 s3:
-  bucket: "brightmart-pod"
+  bucket: "brightmart-pod-archive"
 sqs:
-  queueUrl: "https://sqs.eu-west-1.amazonaws.com/123456789012/pod-events"
+  queueUrl: "https://sqs.us-east-2.amazonaws.com/210987654321/brightmart-pod-events"
   consumers: "2"
 retry:
   attempts: "3"
@@ -1739,7 +1739,7 @@ Object.assign(PROJECT['p-e2e-sap'], {
     systems: { objectStore: { Order_Status_Store: { 'WEB-0999': 'POSTED' } } },
     properties: {
       'sap.applicationServerHost': 'sap.brightmart.example',
-      'sap.username': 'MULE_RFC',
+      'sap.username': 'MULE_WEBSHOP',
       'secure::sap.password': 'changeme',
       'sap.gatewayHost': 'sap.brightmart.example',
       'sap.programId': 'MULE_ALEAUD',

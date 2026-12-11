@@ -863,12 +863,12 @@ feed:
 workday:
   host: "wd2-impl-services1.workday.com"
   tenant: "brightmart"
-  username: "ISU_Worker_Feed"
+  username: "ISU_BRIGHTMART_FEED"
   timeoutMs: 60000
   retryCount: 3
   retryWaitMs: 5000
 raas:
-  owner: "isu_worker_feed"
+  owner: "isu_brightmart_feed"
   report: "INT_Worker_Feed"
 hub:
   host: "hub.brightmart.example"
@@ -1022,7 +1022,7 @@ const snowYaml = `http:
   port: "8081"
 snow:
   instance: "brightmart.service-now.example"
-  username: "svc_mulesoft_alerts"
+  username: "svc_wms_alerts"
   assignmentGroup: "Warehouse Systems"
   timeoutMs: 15000
   retryCount: 3
@@ -1192,11 +1192,11 @@ wms:
   retryWaitMs: 5000
 snowflake:
   account: "brightmart-eu1"
-  warehouse: "LOAD_WH"
-  database: "SUPPLY_CHAIN"
-  schema: "STOCK"
-  role: "MULE_LOADER"
-  user: "SVC_MULE_STOCK"
+  warehouse: "STOCK_WH"
+  database: "BRIGHTMART_DW"
+  schema: "SUPPLY"
+  role: "STOCK_LOADER"
+  user: "MULE_STOCK_SVC"
   retryCount: 3
   retryWaitMs: 5000
 `
@@ -1357,12 +1357,12 @@ const awsErrors = mule(
 const awsYaml = `http:
   port: "8081"
 aws:
-  region: "eu-west-1"
+  region: "us-east-2"
   accessKeyId: "AKIABRIGHTMARTPOD"
 s3:
-  bucket: "brightmart-pod-documents"
+  bucket: "brightmart-pod-archive"
 sqs:
-  queueUrl: "https://sqs.eu-west-1.amazonaws.com/123456789012/pod-events"
+  queueUrl: "https://sqs.us-east-2.amazonaws.com/210987654321/brightmart-pod-events"
   visibilityTimeout: 60
   numberOfMessages: 5
   maxReceives: 3
@@ -1905,7 +1905,7 @@ const inTurn = (method, path, responses) => ({ method, path, responses })
 const web = (...http) => ({ systems: { http } })
 const post = (path, body, headers = {}) => ({ http: { method: 'POST', path, headers: { 'Content-Type': 'application/json', ...headers }, body } })
 
-const REPORT = '/ccx/service/customreport2/brightmart/isu_worker_feed/INT_Worker_Feed'
+const REPORT = '/ccx/service/customreport2/brightmart/isu_brightmart_feed/INT_Worker_Feed'
 const workers = ok({
   Report_Entry: [
     { Employee_ID: 'E-2001', Worker: 'Ana Silva', Email: 'ana.silva@brightmart.example', Location: 'Leeds DC' },
@@ -2001,7 +2001,7 @@ Object.assign(sfl, {
   ],
 })
 
-const QUEUE = 'https://sqs.eu-west-1.amazonaws.com/123456789012/pod-events'
+const QUEUE = 'https://sqs.us-east-2.amazonaws.com/210987654321/brightmart-pod-events'
 const pod = { shipment: 'SHP-7001', signedBy: 'M. Okafor', deliveredAt: '2026-11-13T09:40:00Z' }
 const DELIVERED = '/orders/{shipment}/delivered'
 const event = (payload) => ({ source: 'sqs-receive', payload, attributes: { receiptHandle: 'rh-7001' } })

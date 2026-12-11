@@ -32,7 +32,7 @@ const BROKER = /^https:\/\/mq-[a-z]{2}-[a-z]+-\d\.anypoint\.mulesoft\.com\/api\/
 // the Database config of the Process API. The lab has one server per environment, picked by the host.
 export const serverFor = (props) => (/^sql-prd\./i.test(clean(props['db.host'])) ? DB_PRD : /^sql\./i.test(clean(props['db.host'])) ? DB : clean(props['db.host']) || DB)
 const cfgOf = (p) => ({ host: p['db.host'], database: p['db.database'], user: p['db.user'], password: p['db.password'], maxPoolSize: '2', maxWait: '10', queryTimeout: '10' })
-const STORES_DEF = {
+export const STORES_DEF = {
   columns: [['store_id', 'varchar(8)'], ['name', 'varchar(60)'], ['region', 'varchar(12)']],
   pk: ['store_id'],
   rows: [
@@ -43,7 +43,7 @@ const STORES_DEF = {
     { store_id: 'S-14', name: 'Brightmart Cedar Point', region: 'west' },
   ],
 }
-const TABLE_DEF = {
+export const TABLE_DEF = {
   columns: [['return_id', 'varchar(20)'], ['order_id', 'varchar(20)'], ['store_id', 'varchar(8)'], ['sku', 'varchar(20)'], ['qty', 'int'], ['refund_amount', 'decimal(12,2)'], ['reason_code', 'varchar(20)'], ['status', 'varchar(16)'], ['correlation_id', 'varchar(64)', true]],
   pk: ['return_id'],
 }

@@ -1102,7 +1102,7 @@ const SIM = {
 const MULE = 'src/main/mule/'
 const COMMON = `${MULE}common.xml`
 const yml = (section, o) => `${section}:\n${Object.entries(o).map(([k, v]) => `  ${k}: "${v}"`).join('\n')}\n`
-const ydb = (key, url, driver) => yml(key, { url, driver, user: 'svc_mule', password: 'change-me' })
+const ydb = (key, url, driver, user = 'svc_mule') => yml(key, { url, driver, user, password: 'change-me' })
 const req = (name, key) => `<http:request-config name="${name}">\n  <http:request-connection protocol="HTTPS" host="\${${key}.host}" port="443"/>\n</http:request-config>`
 const dbc = (name, key) => `<db:config name="${name}">\n  <db:generic-connection url="\${${key}.url}" driverClassName="\${${key}.driver}" user="\${${key}.user}" password="\${${key}.password}"/>\n</db:config>`
 const awsc = (tag, name) => `<${tag}:config name="${name}">\n  <${tag}:basic-connection accessKey="\${aws.accessKey}" secretKey="\${aws.secretKey}" region="eu-west-1"/>\n</${tag}:config>`
@@ -1169,13 +1169,13 @@ const cron2 = { label: 'The schedule still starts the run at 02:00', has: 'cron 
 const PROJ = {
   'p-snowflake-copy': {
     globals: dbc('Snowflake_Config', 'snowflake'),
-    yaml: ydb('snowflake', SF_URL, SF_DRIVER),
+    yaml: ydb('snowflake', SF_URL, SF_DRIVER, 'MULE_ETL'),
     lift: lift('copy-pos-stage', /<db:execute-script[\s\S]*?<\/db:execute-script>/),
     checks: [cron2, { label: 'A failed COPY is still logged and fails the run', has: '<on-error-propagate[^>]*> <logger level="ERROR"' }],
   },
   'p-snowflake-merge': {
     globals: `${dbc('Snowflake_Config', 'snowflake')}\n\n${req('CRM_Config', 'crm')}`,
-    yaml: ydb('snowflake', SF_URL, SF_DRIVER) + yml('crm', { host: 'crm.brightmart.example' }),
+    yaml: ydb('snowflake', SF_URL, SF_DRIVER, 'MULE_ETL') + yml('crm', { host: 'crm.brightmart.example' }),
     lift: lift('merge-customers', /<db:execute-script config-ref="Snowflake_Config">\s*<db:sql>MERGE[\s\S]*?<\/db:execute-script>/),
     checks: [{ label: 'The staging table is still emptied before each load', has: 'TRUNCATE TABLE[^<]*CUSTOMER_CHANGES' }],
   },

@@ -124,7 +124,8 @@ const lab = {
   minutes: 60,
   scenario: `Brightmart sells through its Shopify store ${SHOP}. The order system ${OMS} must get each web order within a minute, and Shopify must show the stock the warehouse counts. You build ${APP}, a Mule app on CloudHub 2.0: it takes the orders/create webhooks, checks their HMAC, maps the order in DataWeave and puts it on the Anypoint MQ queue ${QUEUE}, which the order system reads; and its Store Stock API (PUT /stock/{sku}) sets the available quantity in Shopify with the GraphQL mutation inventorySetQuantities. An order travels: Shopify, webhook, HMAC check, DataWeave, queue, order system. Stock travels back: warehouse, API Manager, flow, GraphQL, Shopify. Take it from the request mail through design, build, Shopify and MQ setup, deployment, a traced order, a failure, an alert and Production.`,
   start() {
-    return newPlatform({
+    // the order team's Production queue is there already: the lab keeps one list of queues for every environment
+    return createQueue(newPlatform({
       clock: at(1, 9),
       studioPkgs: { [ASSET]: NAME },
       studioTasks: { [ASSET]: { xml: STUDIO } },
@@ -147,7 +148,7 @@ const lab = {
           source: 'Brightmart ecommerce team',
         },
       ],
-    })
+    }), { name: LIVE.queue })
   },
   steps: [
     { title: 'Read the request', how: 'Open the Inbox from the menu under Lab tools. Read both mails: both directions, the queue and its dead letter queue, the scopes, the error rule, the alert address and the live store.', done: (s) => Boolean(s.seen.inbox) },

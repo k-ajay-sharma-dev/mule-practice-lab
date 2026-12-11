@@ -10,8 +10,8 @@
 import { addMonAlert, advance, at, mark, MINUTE, newPlatform, runNow } from '../platform.js'
 import { ask, call, called, OPS, until, withProp } from '../platform-kit.js'
 import { addAcl, authorized, createTopic, newCluster, newKafka } from '../platform-kafka.js'
-import { runSql } from '../platform-db.js'
-import { API_PKG, API_USER, ASSET, bootstrapOf, CLUSTER, CLUSTER_PRD, CONSUMER_PKG, DATABASE, DB, DB_PRD, DB_USER, DLT, GROUP, NORTH, ORDER, PW, REPLAY_GROUP, ROUTES, routesOf, TABLE, TOPIC, WMS_USER, clusterOf } from './e2e-kafka.pkg.js'
+import { dbCtx, runSql } from '../platform-db.js'
+import { API_PKG, API_USER, ASSET, bootstrapOf, CLUSTER, CLUSTER_PRD, CONSUMER_PKG, DATABASE, DB, DB_PRD, DB_USER, DLT, GROUP, NORTH, ORDER, PW, REPLAY_GROUP, ROUTES, routesOf, TABLE, TOPIC, WMS_USER, clusterOf, TABLE_DEF } from './e2e-kafka.pkg.js'
 
 import { SBX, PRD, appOf, propsOf, isSecret, linked, contracted, alerted, rowsOf, sqlServer, e2e } from '../platform-e2e-kit.js'
 
@@ -199,6 +199,8 @@ const lab = {
     s = createTopic(s, CLUSTER_PRD, { name: DLT, partitions: 1, replicationFactor: 3, config: {} }).state
     const allow = (user, resource, name, operation, pattern = 'LITERAL') => ({ principal: `User:${user}`, resource, name, pattern, operation, permission: 'ALLOW', host: '*' })
     for (const a of [allow(API_USER, 'TOPIC', TOPIC, 'WRITE'), allow(WMS_USER, 'TOPIC', TOPIC, 'READ'), allow(WMS_USER, 'GROUP', GROUP, 'READ', 'PREFIXED'), allow(WMS_USER, 'TOPIC', DLT, 'WRITE'), allow(WMS_USER, 'TOPIC', DLT, 'READ')]) s = addAcl(s, CLUSTER_PRD, a).state
+    // the warehouse table is there before the consumer first writes
+    for (const server of [DB, DB_PRD]) for (const [key, def] of [[TABLE, TABLE_DEF]]) dbCtx(s).ensureTable(server, key, def)
     return until(s, at(1, 9))
   },
   steps: [

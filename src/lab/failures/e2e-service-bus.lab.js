@@ -8,9 +8,9 @@
 import { addMonAlert, advance, at, mark, MINUTE, newPlatform } from '../platform.js'
 import { ask, call, called, OPS, until } from '../platform-kit.js'
 import { addEntityPolicy, createSubscription, createTopic, entityConnectionString, entityPoliciesOf, namespaceOf, newNamespace, resendDeadLetters, SB_TIME } from '../platform-servicebus.js'
-import { newOracle, runSql } from '../platform-db.js'
+import { dbCtx, newOracle, runSql } from '../platform-db.js'
 import { alerted, appOf, contracted, e2e, isSecret, linked, propsOf, PRD, rowsOf, SBX } from '../platform-e2e-kit.js'
-import { API_PKG, ASSET, DB, DB_PRD, DB_PW, DB_USER, LISTEN_POLICY, NS, NS_PRD, PICKUP, SECOND, SEND_POLICY, SERVICE, SUB, SUB_PATH, SYNC_PKG, TABLE, TOPIC } from './e2e-service-bus.pkg.js'
+import { API_PKG, ASSET, DB, DB_PRD, DB_PW, DB_USER, LISTEN_POLICY, NS, NS_PRD, PICKUP, SECOND, SEND_POLICY, SERVICE, SUB, SUB_PATH, SYNC_PKG, TABLE, TOPIC, TABLE_DEF } from './e2e-service-bus.pkg.js'
 
 const ALERTS = 'stores-oncall@brightmart.example'
 const NAME = 'Store Pickups API'
@@ -171,6 +171,8 @@ const lab = {
     s = createTopic(s, NS_PRD, { name: TOPIC, ttlMs: 14 * SB_TIME.DAY, dupDetect: true, dupWindowMs: DUP_WINDOW, maxSizeMb: 1024 })
     s = createSubscription(s, NS_PRD, TOPIC, { name: SUB, lockMs: MINUTE, maxDelivery: MAX_DELIVERY, ttlMs: 14 * SB_TIME.DAY })
     s = addEntityPolicy(addEntityPolicy(s, NS_PRD, TOPIC, SEND_POLICY, ['Send']), NS_PRD, TOPIC, LISTEN_POLICY, ['Listen'])
+    // the pickup table is there before the store system first writes
+    for (const server of [DB, DB_PRD]) for (const [key, def] of [[TABLE, TABLE_DEF]]) dbCtx(s).ensureTable(server, key, def)
     return until(s, at(2, 10))
   },
   steps: [

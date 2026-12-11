@@ -501,9 +501,9 @@ const blobCommon = T`
 const blobYaml = `http:
   port: "8081"
 blob:
-  account: "brightmartdata"
+  account: "brightmartexports"
   timeout: "20000"
-  container: "crm-exports"
+  container: "customer-exports"
   prefix: "daily"
 crm:
   host: "crm-db.brightmart.example"
@@ -519,7 +519,7 @@ crm:
 kv:
   name: "brightmart-kv"
   secret:
-    name: "blob-sas-crm-exports"
+    name: "customer-export-sas"
   timeout: "10000"
   retry:
     count: "3"
@@ -664,8 +664,8 @@ const filesCommon = T`
 const filesYaml = `http:
   port: "8081"
 share:
-  account: "brightmartdub1"
-  name: "scanners"
+  account: "brightmartwarehouse"
+  name: "scanner-files"
   picksDir: "picks"
   scansDir: "scans"
   errorDir: "errors"
@@ -1412,12 +1412,12 @@ const CUSTOMERS = [
 ]
 const customerTable = (rows) => ({ customers: { key: 'customer_id', columns: ['customer_id', 'name', 'email', 'changed_at'], rows } })
 const vault = (extra) => ({ method: 'GET', path: '/secrets/{name}', ...extra })
-const goodBlob = { method: 'PUT', path: '/crm-exports/daily/{file}', respond: { status: 201 } }
+const goodBlob = { method: 'PUT', path: '/customer-exports/daily/{file}', respond: { status: 201 } }
 Object.assign(BLOB, {
   scenario: {
     systems: {
       db: { tables: customerTable(CUSTOMERS) },
-      http: [vault({ respond: { status: 200, body: { value: 'sv=2022-11-02&sig=test-only' } } }), goodBlob, { method: 'PUT', path: '/crm-exports/daily/rejects/{file}', respond: { status: 201 } }],
+      http: [vault({ respond: { status: 200, body: { value: 'sv=2022-11-02&sig=test-only' } } }), goodBlob, { method: 'PUT', path: '/customer-exports/daily/rejects/{file}', respond: { status: 201 } }],
     },
     properties: { 'mule.key': 'test-key', 'crm.password': 'test-only-password' },
   },
@@ -1441,16 +1441,16 @@ Object.assign(BLOB, {
   ],
 })
 
-const listing = { method: 'GET', path: '/scanners/scans', respond: { status: 200, body: { EnumerationResults: { Entries: { File: { Name: 'SCAN-0001.csv' } } } } } }
-const scan = (body) => ({ method: 'GET', path: '/scanners/scans/{file}', respond: { status: 200, body } })
+const listing = { method: 'GET', path: '/scanner-files/scans', respond: { status: 200, body: { EnumerationResults: { Entries: { File: { Name: 'SCAN-0001.csv' } } } } } }
+const scan = (body) => ({ method: 'GET', path: '/scanner-files/scans/{file}', respond: { status: 200, body } })
 Object.assign(FILES, {
   scenario: {
     systems: {
       http: [
         listing,
         scan('bin,sku,counted\nA-01-03,H-100,12\nA-02-11,H-200,3\n'),
-        { method: 'PUT', path: '/scanners/picks/picks.csv', respond: { status: 201 } },
-        { method: 'PUT', path: '/scanners/errors/{file}', respond: { status: 201 } },
+        { method: 'PUT', path: '/scanner-files/picks/picks.csv', respond: { status: 201 } },
+        { method: 'PUT', path: '/scanner-files/errors/{file}', respond: { status: 201 } },
       ],
     },
     properties: { 'mule.key': 'test-key', 'secure::share.sas': '?sv=2022-11-02&sig=test-only' },

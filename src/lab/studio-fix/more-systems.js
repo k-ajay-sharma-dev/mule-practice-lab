@@ -171,7 +171,7 @@ ${SECURE}
   <logger level="INFO" message="Copy finished"/>
 </sub-flow>`
 
-const SNOW_YAML = 'snowflake:\n  account: "brightmart-eu1"\n  user: "MULE_LOADER"\n'
+const SNOW_YAML = 'snowflake:\n  account: "brightmart-eu1"\n  user: "MULE_ETL"\n'
 
 // ---------- p-shopify-webhooks-removed ----------
 

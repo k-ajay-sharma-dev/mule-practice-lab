@@ -214,10 +214,10 @@ ${ERR_RESPONSE}
   port: "8081"
 kafka:
   bootstrapServers: "broker1.corp.local:9093,broker2.corp.local:9093"
-  username: "svc-orders"
-  topic: "orders.events"
-  groupId: "warehouse-order-loader"
-  dlt: "orders.events.dlt"
+  username: "svc-order-api"
+  topic: "order-events.v1"
+  groupId: "warehouse-orders"
+  dlt: "order-events.v1.DLT"
 ${YAML_DB.replace('Operations', 'WarehouseDB')}retry:
   maxAttempts: "3"
   delayMs: "2000"
@@ -387,8 +387,8 @@ ${ERR_RESPONSE}
   port: "8081"
 mq:
   url: "https://mq-us-east-1.anypoint.mulesoft.com/api/v1"
-  queue: "returns-refund"
-  dlq: "returns-refund-dlq"
+  queue: "returns-refunds"
+  dlq: "returns-refunds-dlq"
   maxDeliveries: "3"
 ${YAML_DB.replace('Operations', 'ReturnsDB')}retry:
   maxAttempts: "3"
@@ -571,9 +571,9 @@ ${ERR_RESPONSE}
   port: "8081"
 jms:
   url: "failover:(tcp://amq1.corp.local:61616,tcp://amq2.corp.local:61616)?randomize=false&jms.prefetchPolicy.queuePrefetch=1"
-  user: "svc_refunds"
-  queue: "ledger.refunds"
-  dlq: "ActiveMQ.DLQ"
+  user: "mule-refunds"
+  queue: "RETURNS.REFUNDS"
+  dlq: "DLQ.RETURNS.REFUNDS"
   maxRedelivery: "3"
 ${YAML_DB.replace('Operations', 'LedgerDB')}reconnect:
   frequencyMs: "5000"
@@ -918,11 +918,11 @@ ${ERR_RESPONSE}
     'src/main/resources/config.yaml': `http:
   port: "8081"
 sb:
-  namespace: "brightmart-pickups"
-  sendKeyName: "send-policy"
-  listenKeyName: "listen-policy"
-  queue: "pickup-notices"
-  dlq: "pickup-notices"
+  namespace: "brightmart-bus"
+  sendKeyName: "pickup-send"
+  listenKeyName: "pickup-listen"
+  queue: "pickup-ready"
+  dlq: "pickup-ready"
   maxDeliveryCount: "5"
 sms:
   host: "sms-gateway.corp.local"
@@ -956,7 +956,7 @@ Object.assign(kafka, {
     properties: { 'secure::kafka.password': 'changeme', 'secure::db.password': 'changeme', 'mule.key': 'demo-key' },
   },
   cases: [
-    { label: 'The Kafka brokers are down', patch: { systems: { queues: { 'orders.events': { fault: true } } } } },
+    { label: 'The Kafka brokers are down', patch: { systems: { queues: { 'order-events.v1': { fault: true } } } } },
     { label: 'The warehouse database is down', patch: { systems: { db: { failWhen: [{ match: 'MERGE', fault: 'CONNECTIVITY' }] } } } },
     { label: 'The order is already stored', patch: { systems: { db: { tables: { warehouse_orders: { rows: [{ order_id: 'SO-3001', status: 'NEW', total: 40 }] } } } } } },
   ],
@@ -991,7 +991,7 @@ Object.assign(mq, {
     properties: { 'secure::mq.clientId': 'client', 'secure::mq.clientSecret': 'secret', 'secure::db.password': 'changeme', 'mule.key': 'demo-key' },
   },
   cases: [
-    { label: 'Anypoint MQ is unreachable', patch: { systems: { queues: { 'returns-refund': { fault: true } } } } },
+    { label: 'Anypoint MQ is unreachable', patch: { systems: { queues: { 'returns-refunds': { fault: true } } } } },
     { label: 'The refunds database is busy', patch: { systems: { db: { failWhen: [{ match: 'INSERT INTO dbo.refunds', fault: 'CONNECTIVITY' }] } } } },
     { label: 'No refund is booked yet', patch: { systems: { db: { tables: { refunds: { rows: [] } } } } } },
   ],
@@ -1026,7 +1026,7 @@ Object.assign(activemq, {
     properties: { 'secure::jms.password': 'changeme', 'secure::db.password': 'changeme', 'mule.key': 'demo-key' },
   },
   cases: [
-    { label: 'The broker is down', patch: { systems: { queues: { 'ledger.refunds': { fault: true } } } } },
+    { label: 'The broker is down', patch: { systems: { queues: { 'RETURNS.REFUNDS': { fault: true } } } } },
     { label: 'The ledger database is down', patch: { systems: { db: { failWhen: [{ match: 'INSERT INTO dbo.ledger_refunds', fault: 'CONNECTIVITY' }] } } } },
     { label: 'No ledger entry yet', patch: { systems: { db: { tables: { ledger_refunds: { rows: [] } } } } } },
   ],

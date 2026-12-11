@@ -45,7 +45,7 @@ export const serverFor = (props) => (/^sql-prd\./i.test(clean(props['db.host']))
 const cfgOf = (p) => ({ host: p['db.host'], database: p['db.database'], user: p['db.user'], password: p['db.password'], maxPoolSize: '2', maxWait: '10', queryTimeout: '10' })
 // wms.warehouses: region:warehouse pairs, such as east:WH-E1,west:WH-W2
 export const routesOf = (props) => Object.fromEntries(clean(props['wms.warehouses']).split(',').map((x) => x.split(':').map((y) => y.trim().toLowerCase())).filter(([r, w]) => r && w).map(([r, w]) => [r, w.toUpperCase()]))
-const TABLE_DEF = {
+export const TABLE_DEF = {
   columns: [['order_id', 'varchar(20)'], ['customer_id', 'varchar(20)'], ['region', 'varchar(12)'], ['warehouse', 'varchar(8)'], ['line_count', 'int'], ['total', 'decimal(12,2)'], ['status', 'varchar(16)'], ['kafka_offset', 'varchar(40)', true], ['correlation_id', 'varchar(64)', true]],
   pk: ['order_id'],
 }
