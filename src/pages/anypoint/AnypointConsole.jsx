@@ -245,7 +245,7 @@ const PRD = 'Production'
 // `ticket` is the Jira ticket of a lab ({ issue, steps, done }), shown on the Jira board
 // `onBack` shows a button back to the list of labs in full screen, where the page around the console is hidden
 // `route` ({ at, popped, go }) keeps the page in the address; only the console the learner looks at gets one
-export default function AnypointConsole({ state, onChange: update, guide, title, start, bare, onBack, ticket, route }) {
+export default function AnypointConsole({ state, onChange: update, guide, title, start, bare, onBack, ticket, route, onPipeline }) {
   const [place, setPlaceNow] = useState(() => decodePlace(route?.at) ?? { product: start ?? 'Home' })
   // the pages seen before, for the Back button: each move to another page adds the page it leaves
   const [trail, setTrail] = useState([])
@@ -443,6 +443,14 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
                 close={() => setMenu(false)}
                 current={place.product}
               />
+              {onPipeline && !find && (
+                <div>
+                  <b>Deployments</b>
+                  <button type="button" onClick={() => { setMenu(false); onPipeline() }}>
+                    <Badge name="CI/CD" /> CI/CD pipeline
+                  </button>
+                </div>
+              )}
             </nav>
           )}
           {envs && (
