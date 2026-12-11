@@ -43,9 +43,23 @@ function changedFiles(before, after) {
 // what was done in the consoles: the lab's state now against its state at the start
 const NOISE = new Set(['clock', 'logs', 'mail', 'events', 'traffic', 'seen', 'studio', 'studioTasks', 'jira', 'history', 'metrics', 'audit', 'nextId', 'lastApi', 'lastCalls', 'gateways'])
 const SECRET = /secret|password|passphrase|token|accesskey|apikey/i
+// book keeping of the simulator that says nothing about the work: ids, times, owners, counters and the drafts of the screens
+const INTERNAL = new Set(['id', 't', 'owner', 'created', 'createdAt', 'updated', 'updatedAt', 'startedAt', 'lastUsed', 'credits', 'suspendedBy', 'ws', 'sha', 'etag'])
+const keep = (k, x) => {
+  if (k === 'secrets' && x && typeof x === 'object') return Object.keys(x)
+  if (SECRET.test(k) && typeof x === 'string' && x) return '(set)'
+  // empty settings are left out
+  if (NOISE.has(k) || INTERNAL.has(k) || x === null || x === '' || (typeof x === 'object' && !Object.keys(x).length)) return undefined
+  return x
+}
 const show = (v) => {
-  const text = JSON.stringify(v, (k, x) => (k === 'secrets' && x && typeof x === 'object' ? Object.keys(x) : SECRET.test(k) && typeof x === 'string' && x ? '(set)' : NOISE.has(k) ? undefined : x)) ?? 'nothing'
+  const text = JSON.stringify(v, keep) ?? 'nothing'
   return text.length > 400 ? `${text.slice(0, 400)}...` : text
+}
+// a statement run on a database is told as it was typed
+const ran = (q) => {
+  const sql = String(q.sql).replace(/\s+/g, ' ').trim()
+  return `ran SQL${q.error ? ' (it failed)' : ''}: ${sql.length > 300 ? `${sql.slice(0, 300)}...` : sql}`
 }
 const nameOf = (x, i) => x?.name ?? x?.id ?? x?.key ?? i
 
@@ -58,9 +72,9 @@ export function workDone(before, after, path = '', out = []) {
     const a = entries(before)
     const b = entries(after)
     for (const key of new Set([...a.keys(), ...b.keys()])) {
-      if (NOISE.has(key)) continue
+      if (NOISE.has(key) || INTERNAL.has(key)) continue
       const at = path ? `${path} > ${key}` : String(key)
-      if (!a.has(key)) out.push(`added ${at}: ${SECRET.test(key) ? '(set)' : show(b.get(key))}`)
+      if (!a.has(key)) out.push(b.get(key)?.sql ? ran(b.get(key)) : `added ${at}: ${SECRET.test(key) ? '(set)' : show(b.get(key))}`)
       else if (!b.has(key)) out.push(`removed ${at}`)
       else workDone(a.get(key), b.get(key), at, out)
     }
