@@ -1,4 +1,4 @@
-// The variants of five live apps that the production failures of go-live part 24 need. Each one is the package of the live app
+// The variants of five live apps that the production failures of go-live part 32 need. Each one is the package of the live app
 // with one more behaviour that fails for a real reason of the console: a FIFO queue with a message that cannot be read, a lock
 // that ends before the work does, a long transaction and two writers of two tables in opposite order on SQL Server, a bulk load
 // with one block for the whole file, and a consumer whose batch takes longer than max.poll.interval.ms. The apps reach the

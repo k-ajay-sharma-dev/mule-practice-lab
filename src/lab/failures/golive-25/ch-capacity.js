@@ -1,4 +1,4 @@
-// Chapter 2 of go-live part 25: the peak of the flash sale on availability-prc-api (one replica of 0.1 vCore answers with 503)
+// Chapter 2 of go-live part 33: the peak of the flash sale on availability-prc-api (one replica of 0.1 vCore answers with 503)
 // and the plan that the planner makes, which stays Pending because Production has no vCores left. Chained: the first fix shows
 // the second cause.
 import { ask, sawLogs } from '../../platform-kit.js'

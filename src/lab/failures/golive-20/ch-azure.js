@@ -1,4 +1,4 @@
-// Chapters 3 to 5 of go-live part 20: the scanner share (a SAS that lost its write right, then a scan file with a bad row),
+// Chapters 3 to 5 of go-live part 28: the scanner share (a SAS that lost its write right, then a scan file with a bad row),
 // the customer export (a SAS that ended, then a job in the wrong time zone) and the order history copy (an access policy that
 // is gone, then a pinned version that was disabled). Every cause is a credential or a setting of a system behind a System API.
 import { ask, sawLogs } from '../../platform-kit.js'

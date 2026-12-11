@@ -74,7 +74,7 @@ const ANSWERS = Object.fromEntries(STEPS.map((x, i) => [i, x.right]).filter(([i]
 const lab = {
   id: 'p-golive-24',
   group: 'Brightmart go-live',
-  title: 'Go-live part 24: Production failures of FIFO queues, SQL Server locks, bulk loads and Kafka rebalances',
+  title: 'Go-live part 32: Production failures of FIFO queues, SQL Server locks, bulk loads and Kafka rebalances',
   minutes: 160,
   scenario: `A bad Friday night after the go-live. Brightmart is live in Production and ${OPS} has five reports: the stock table of the morning is empty, the refunds of the returns portal have stopped and some are booked twice, the status of orders cannot be changed, the pick lists of Dublin are an hour behind and repeat themselves, and one aisle gets nothing at all. The causes sit in the queues and databases behind the System APIs: an Anypoint MQ FIFO queue, SQL Server and a Kafka consumer group. Find each cause in the console where its evidence is, fix it with the smallest change, prove it, and say how it is prevented. An emergency change covers the apps. Some causes hide behind others: the first fix shows the second.`,
   start() {

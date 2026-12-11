@@ -1,4 +1,4 @@
-// Chapters 9 and 10 of go-live part 20: the logs that stopped (a rotated HEC token, then a log4j2.xml with another index) and the
+// Chapters 9 and 10 of go-live part 28: the logs that stopped (a rotated HEC token, then a log4j2.xml with another index) and the
 // snapshot job that was paused. The logs of three apps and the schedule of a System API are the evidence.
 import { ask, sawLogs } from '../../platform-kit.js'
 import { DW_APP, DW_FLOW, HEC_TOKEN, LOGGED, NOTIFY, WEB, WEB_CLIENT } from './base.js'

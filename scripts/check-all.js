@@ -24,7 +24,7 @@ if (process.argv[2] === '--part') {
 }
 
 const slots = Number(process.env.CHECK_SLOTS) || Math.max(2, cpus().length - 1)
-const CHECKS = ['check-platform', 'check-lab', 'check-lab-platform', 'check-landscape', 'check-systems', 'check-incident-labs', 'check-undefined', 'check-jira', 'check-failure-sim', 'check-review-labs']
+const CHECKS = ['check-golive-27', 'check-platform', 'check-lab', 'check-lab-platform', 'check-landscape', 'check-systems', 'check-incident-labs', 'check-undefined', 'check-jira', 'check-failure-sim', 'check-review-labs', 'check-golive-26', 'check-golive-33']
 // each console-pages shard pays ~1 min of vite module loading, so few shards; brightmart sections start fast
 const CP_SHARDS = Number(process.env.CP_SHARDS) || 2
 const BM_SHARDS = Number(process.env.BM_SHARDS) || 3

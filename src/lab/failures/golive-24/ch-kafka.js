@@ -1,4 +1,4 @@
-// Chapters 6 and 7 of go-live part 24: the warehouse consumer group of Kafka. A batch takes longer than max.poll.interval.ms,
+// Chapters 6 and 7 of go-live part 32: the warehouse consumer group of Kafka. A batch takes longer than max.poll.interval.ms,
 // so the member is removed from the group and nothing is committed (a rebalance loop with duplicates and a growing lag). When
 // the loop is gone, one partition still does not move: a record that cannot be read stops the listener there.
 import { ask, sawLogs } from '../../platform-kit.js'

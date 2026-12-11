@@ -1,4 +1,4 @@
-// Chapter 4 of go-live part 25: the same cause in Sandbox. The release candidate of QA is sized like the test plan (2 replicas of
+// Chapter 4 of go-live part 33: the same cause in Sandbox. The release candidate of QA is sized like the test plan (2 replicas of
 // 1 vCore) and waits as Pending: each environment spends the vCores of its own allocation, and what Production has left is of
 // no help. If the learner moved vCores from Sandbox to Production in chapter 2, the candidate has even less room.
 import { ask } from '../../platform-kit.js'

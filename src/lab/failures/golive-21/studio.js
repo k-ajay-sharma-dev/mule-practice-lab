@@ -1,4 +1,4 @@
-// The Studio tasks of go-live part 21: two projects that hold a value from the old world. The project is the source of what
+// The Studio tasks of go-live part 29: two projects that hold a value from the old world. The project is the source of what
 // the pipeline deploys next, so a fix in Runtime Manager is lost at the next deploy if the project still says the old value.
 //   loyalty-crm-sys-api: the keystore of the Salesforce connection is typed in the XML and in config.yaml (2027)
 //   sap-orders-sys-api:  the program ID of the SAP listener has a typo in config.yaml and is typed again in the XML

@@ -74,7 +74,7 @@ const ANSWERS = Object.fromEntries(STEPS.map((x, i) => [i, x.right]).filter(([i]
 const lab = {
   id: 'p-golive-19',
   group: 'Brightmart go-live',
-  title: 'Go-live part 19: Production failures of the databases and the messaging',
+  title: 'Go-live part 27: Production failures of the databases and the messaging',
   minutes: 150,
   scenario: `A bad Thursday night after the go-live. Brightmart is live in Production and ${OPS} has six reports: the order history has stopped, the pick screens in Dublin are quiet, the carriers' scans are refused, the refunds of the returns portal are not booked, the refund ledger gets nothing, and customers get the pickup text five times. The causes sit in the systems behind the System APIs: SQL Server and its vault, Oracle, Kafka, Anypoint MQ, ActiveMQ and Azure Service Bus. Find each cause in the console where its evidence is, fix it with the smallest change, prove it, and say how it is prevented. An emergency change covers the apps. Some causes hide behind others: the first fix shows the second.`,
   start() {

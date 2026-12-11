@@ -117,3 +117,7 @@
   .drv-page { padding: 0; }
   .drv-phone { height: 100vh; height: 100dvh; border: 0; border-radius: 0; }
 }
+
+/* inside the step of a guided lab */
+.drv-page.is-embedded { min-height: 0; padding: 8px 0; background: none; }
+.drv-page.is-embedded .drv-phone { height: 560px; }

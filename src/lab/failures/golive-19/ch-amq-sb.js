@@ -1,4 +1,4 @@
-// Chapters 7 to 9 of go-live part 19: the refund ledger on ActiveMQ (a broker address with one host, then a poison refund that
+// Chapters 7 to 9 of go-live part 27: the refund ledger on ActiveMQ (a broker address with one host, then a poison refund that
 // is redelivered for ever) and the pickup notices on Azure Service Bus (a lock that ends before the work does).
 import { ask, sawLogs } from '../../platform-kit.js'
 import { AMQ, AMQ_DLQ, AMQ_FAILOVER, AMQ_POISON, AMQ_Q, PICKUPS, pickupBody, RL, SB_NS, SB_Q, SP, TEST_PICKUP } from './base.js'

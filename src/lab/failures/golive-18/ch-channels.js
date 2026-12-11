@@ -1,4 +1,4 @@
-// Chapters 2 and 3 of go-live part 18: the profile screen of the mobile app (a Sandbox address in Production) and the
+// Chapters 2 and 3 of go-live part 26: the profile screen of the mobile app (a Sandbox address in Production) and the
 // quota of a partner (a contract tier). Experience API symptoms, System API and policy causes.
 import { ask, sawLogs } from '../../platform-kit.js'
 import { LOY, LOY_KEY, LOY_PRD, LOY_SANDBOX, MOBILE, MOBILE_CLIENT, PARTNER, PARTNER_CLIENT } from './base.js'

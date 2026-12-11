@@ -1,4 +1,4 @@
-// Chapters 1 and 2 of go-live part 22: Workday (the password of the integration user, then a security change nobody activated)
+// Chapters 1 and 2 of go-live part 30: Workday (the password of the integration user, then a security change nobody activated)
 // and ServiceNow (a rate limit rule, then a field ACL). System API symptoms, causes in the system behind them.
 import { ask, sawLogs } from '../../platform-kit.js'
 import { SN, SN_ALERT, SN_USER, WD, WD_GROUP, WD_ISU, WD_TOUCHED } from './base.js'

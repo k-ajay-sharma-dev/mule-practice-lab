@@ -1,4 +1,4 @@
-// Chapters 2 and 3 of go-live part 23: the replica of an app that keeps running out of memory on CloudHub 2.0, and the
+// Chapters 2 and 3 of go-live part 31: the replica of an app that keeps running out of memory on CloudHub 2.0, and the
 // private space that reaches a name and an address of the company (DNS, a route and a static IP).
 import { ask, sawLogs } from '../../platform-kit.js'
 import { BAYLINE, BAYLINE_CONTACT, CARR, CAT, DNS_DOMAIN, ERP_HOST, ERP_NET, PO, SPACE } from './base.js'

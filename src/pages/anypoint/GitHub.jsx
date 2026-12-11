@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import '../lab/platform-skin.css'
 import SecretsPipeline, { RunLog } from './SecretsPipeline.jsx'
-import { deploySecrets } from '../../lab/brightmart-secrets.js'
+import { deploySecrets, secretKeysOf } from '../../lab/brightmart-secrets.js'
 import './skins/github-actions.css'
 import { dayText } from '../../lab/platform.js'
 import * as gh from '../../lab/github.js'
@@ -535,7 +535,7 @@ function Actions({ state, update, repo }) {
         </div>
       </div>
     )
-  const names = [...new Set(repo.apps.filter((a) => Object.keys(a.secrets ?? {}).length).map((a) => a.name))]
+  const names = [...new Set(repo.apps.filter((a) => secretKeysOf(state, a).length).map((a) => a.name))]
   const secretRuns = (state.secretRuns ?? []).filter((r) => names.includes(r.app))
   return (
     <>

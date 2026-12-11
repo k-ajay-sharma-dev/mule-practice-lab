@@ -1,4 +1,4 @@
-// Chapters 5 and 6 of go-live part 23: access and the pipeline (a team that lost a permission, a connected app whose scopes
+// Chapters 5 and 6 of go-live part 31: access and the pipeline (a team that lost a permission, a connected app whose scopes
 // were cut), and a bad release that is rolled back.
 import { ask, sawLogs } from '../../platform-kit.js'
 import { CARR, CHANGE, CICD, CI_PROJECT, INES, SHIP, TRACK_PATH, WEB, WEB_CLIENT } from './base.js'

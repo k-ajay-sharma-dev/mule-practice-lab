@@ -1,4 +1,4 @@
-// Chapter 1 of go-live part 18: the web shop checkout fails. A chain of two causes: the key of the payment provider,
+// Chapter 1 of go-live part 26: the web shop checkout fails. A chain of two causes: the key of the payment provider,
 // then the timeout of the hotfix. Experience API symptom, System API cause, Process API cause.
 import { ask, sawLogs } from '../../platform-kit.js'
 import { ORD, orderBody, PAY, PAY_KEY, PROVE_ORDER, WEB, WEB_CLIENT, WMS } from './base.js'

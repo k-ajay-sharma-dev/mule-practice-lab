@@ -9,8 +9,12 @@
 //
 // What still has to go out is not queued: it is the difference between the source and what was sent (state.merchSync),
 // so a hub, SAP or app outage waits by itself and applies once. A record the hub refuses goes to state.merch.rejects.
+//
+// The apps run in Sandbox. The lab of go-live part 23 (state.merchLab) also runs them in Production, against the Production
+// side of the state (platform-sides.js), where state.merchEnv says so.
 import { deepClone } from './clone.js'
 import { appNamed, MINUTE, newApp, registerDailyJob, replicaName, stamp } from './platform.js'
+import { sideView } from './platform-sides.js'
 import { LAYER_PROPERTY } from './platform-led.js'
 import { defaultObservability, fill as fillObservability, loggingOf } from './platform-observability.js'
 import { putFile } from './platform-systems.js'
@@ -63,21 +67,33 @@ const hex = (text) => {
   return h.toString(16).padStart(8, '0')
 }
 const cidFor = (s, what) => `${hex(`${what}:${s.clock}`)}-3mh1-11f1`
-const running = (s, name) => appNamed(s, name, ENV)?.status === 'Running'
+// the environment whose system side is the one at hand: Sandbox, or Production on the side of it
+const envOf = (s) => s.merchEnv ?? ENV
+const running = (s, name) => appNamed(s, name, envOf(s))?.status === 'Running'
+// the SFTP server the nightly job writes to: the one of its property
+const hostOf = (s) => appNamed(s, SALES_APP, envOf(s))?.props?.['sftp.host'] || SFTP_HOST
 const hubUp = (s) => s.merch?.up !== false
 const sapDown = (s) => s.backends?.erp?.up === false
-const sftpUp = (s) => s.systems?.servers?.[SFTP_HOST]?.up !== false
+const sftpUp = (s) => s.systems?.servers?.[hostOf(s)]?.up !== false
+// in the lab the job logs in with its own user, so a wrong password or host fails
+function sftpLogin(s) {
+  if (!s.merchLab) return true
+  const app = appNamed(s, SALES_APP, envOf(s))
+  const user = s.systems?.servers?.[hostOf(s)]?.users?.[app?.props?.['sftp.user']]
+  return Boolean(user) && user.password === app.secrets?.['sftp.password']
+}
 const vendorOf = (s, sku) => s.sap?.materials?.[sku]?.vendor ?? NORTHWIND
 
 // the lines of an app in Runtime Manager and, through the forwarder, in Splunk; changes the draft
 function log(s, name, level, text, cid) {
-  const app = appNamed(s, name, ENV)
+  const env = envOf(s)
+  const app = appNamed(s, name, env)
   if (!app) return
   app.logs = [...(app.logs ?? []), { t: s.clock, level, text: `event:${cid} ${text}`, logger: LOGGER, config: app.config, pod: replicaName(app) }].slice(-120)
   if (loggingOf(app).custom) return
   s.observability ??= defaultObservability(s.clock)
   const sp = fillObservability(s.observability).splunk
-  if (sp.up !== false) sp.events = [...sp.events, { _time: s.clock, index: 'mule', sourcetype: 'mule:app', source: 'http:mule-apps', host: name, app: name, env: ENV, level, loggerName: LOGGER, message: text.slice(0, 300), correlationId: cid }].slice(-250)
+  if (sp.up !== false) sp.events = [...sp.events, { _time: s.clock, index: 'mule', sourcetype: 'mule:app', source: 'http:mule-apps', host: name, app: name, env, level, loggerName: LOGGER, message: text.slice(0, 300), correlationId: cid }].slice(-250)
 }
 
 // ---------- the state of the integrations, and the apps ----------
@@ -174,7 +190,7 @@ function send(s, feed, app) {
     if (why) {
       out.rejected++
       addReject(s, feed, r.key, why)
-      log(s, app, 'ERROR', `Merchandise Hub refused ${feed} ${r.key} (422): ${why}`, cid)
+      log(s, app, 'ERROR', `Merchandise Hub refused ${feed} ${r.key} (${s.merchLab ? 400 : 422}): ${why}`, cid)
     } else {
       out.accepted++
       closeRejects(s, feed, r.key)
@@ -221,10 +237,10 @@ function syncMaster(state) {
 
 // ---------- sales and stock files ----------
 
-const fileList = (s, folder) => Object.keys(s.systems?.servers?.[SFTP_HOST]?.files ?? {}).filter((k) => k.startsWith(`${folder}/`))
+const fileList = (s, folder) => Object.keys(s.systems?.servers?.[hostOf(s)]?.files ?? {}).filter((k) => k.startsWith(`${folder}/`))
 const feedOfFile = (path) => path.split('/').pop().split('_')[0]
 const byTime = (a, b) => a.split('_').pop().localeCompare(b.split('_').pop())
-const rowsIn = (s, path) => Math.max(0, String(s.systems.servers[SFTP_HOST].files[path].content).trim().split('\n').length - 1)
+const rowsIn = (s, path) => Math.max(0, String(s.systems.servers[hostOf(s)].files[path].content).trim().split('\n').length - 1)
 const fileCounts = (s) => Object.fromEntries(['sales', 'stock'].map((f) => [f, fileList(s, OUT).filter((p) => feedOfFile(p) === f).reduce((n, p) => n + rowsIn(s, p), 0)]))
 
 // the lines sold since the last file
@@ -252,10 +268,10 @@ function writeFiles(state, feeds) {
   const put = (feed, header, rows) => {
     if (!rows.length) return log(s, SALES_APP, 'INFO', `No ${feed} to send`, cid)
     // a newer stock figure replaces one that still waits
-    if (feed === 'stock') for (const p of fileList(s, OUT).filter((x) => feedOfFile(x) === 'stock')) delete s.systems.servers[SFTP_HOST].files[p]
+    if (feed === 'stock') for (const p of fileList(s, OUT).filter((x) => feedOfFile(x) === 'stock')) delete s.systems.servers[hostOf(s)].files[p]
     const path = `${OUT}/${feed}_${stamp(s.clock).replace(/\D/g, '')}.csv`
-    s = putFile(s, SFTP_HOST, path, `${[header, ...rows.map((r) => r.join(','))].join('\n')}\n`, { owner: 'mule', who: SALES_APP })
-    log(s, SALES_APP, 'INFO', `Wrote ${rows.length} ${feed} row(s) to ${SFTP_HOST}${path}`, cid)
+    s = putFile(s, hostOf(s), path, `${[header, ...rows.map((r) => r.join(','))].join('\n')}\n`, { owner: 'mule', who: SALES_APP })
+    log(s, SALES_APP, 'INFO', `Wrote ${rows.length} ${feed} row(s) to ${hostOf(s)}${path}`, cid)
   }
   if (feeds.includes('sales')) {
     put('sales', 'channel,reference,sku,qty,amount,sold_at', salesRows(s).filter((r) => !refused.has(r[2])))
@@ -263,15 +279,20 @@ function writeFiles(state, feeds) {
   }
   if (feeds.includes('stock')) put('stock', 'sku,location,qty', stockRows(s).filter((r) => !refused.has(r[0])))
   const out = fileList(s, OUT).sort(byTime)
-  for (const p of out.slice(0, Math.max(0, out.length - KEEP_OUT))) delete s.systems.servers[SFTP_HOST].files[p]
+  for (const p of out.slice(0, Math.max(0, out.length - KEEP_OUT))) delete s.systems.servers[hostOf(s)].files[p]
   return s
 }
 
 function nightlyFiles(state) {
-  if (appNamed(state, SALES_APP, ENV)?.schedules?.some((x) => x.flow === SALES_FLOW && !x.enabled)) return state
+  if (appNamed(state, SALES_APP, envOf(state))?.schedules?.some((x) => x.flow === SALES_FLOW && !x.enabled)) return state
   if (!sftpUp(state)) {
     const s = deepClone(state)
-    log(s, SALES_APP, 'ERROR', `SFTP:CONNECTIVITY Could not connect to ${SFTP_HOST}:22. The next run sends the sales since the last file.`, cidFor(s, 'files'))
+    log(s, SALES_APP, 'ERROR', `SFTP:CONNECTIVITY Could not connect to ${hostOf(s)}:22. The next run sends the sales since the last file.`, cidFor(s, 'files'))
+    return s
+  }
+  if (!sftpLogin(state)) {
+    const s = deepClone(state)
+    log(s, SALES_APP, 'ERROR', `SFTP:INVALID_CREDENTIALS ${hostOf(s)} refused the login. Check sftp.user and the protected property sftp.password.`, cidFor(s, 'files'))
     return s
   }
   return writeFiles(state, ['sales', 'stock'])
@@ -286,7 +307,7 @@ function pickUp(state) {
   }
   const waiting = fileList(s, OUT).sort(byTime)
   if (!waiting.length) return state
-  const files = s.systems.servers[SFTP_HOST].files
+  const files = s.systems.servers[hostOf(s)].files
   for (const path of waiting) {
     const feed = feedOfFile(path)
     const rows = rowsIn(s, path)
@@ -319,6 +340,19 @@ function allocationsBlocked(s) {
 }
 const freeOf = (s, sku) => inventory(s).find((x) => x.sku === sku)?.available ?? 0
 
+// go-live part 23: purchase-orders-sys-api writes the order into SAP, once for a reference
+function sapOrder(state, { sku, qty, ref }) {
+  if (!state.sap?.materials?.[sku]) return { state, message: `SAP has no material ${sku}` }
+  const s = deepClone(state)
+  const pos = (s.sap.pos ??= {})
+  if (!Object.values(pos).some((x) => x.ref === ref)) {
+    s.sap.nextEbeln ??= 4500000101
+    const ebeln = String(s.sap.nextEbeln++)
+    pos[ebeln] = { ebeln, vendor: vendorOf(s, sku), ref, items: [{ item: '00010', matnr: sku, qty }], t: s.clock, by: ORDERS_APP }
+  }
+  return { state: s, message: '' }
+}
+
 // one approved proposal becomes a purchase order of SAP
 function order(state, id) {
   // marked first: the order flow moves the clock, and one proposal must not be ordered twice
@@ -328,10 +362,12 @@ function order(state, id) {
   p.status = 'sent'
   const cid = cidFor(draft, id)
   const vendor = vendorOf(draft, p.sku)
-  const r = vendor === NORTHWIND ? replenish(draft, { sku: p.sku, qty: p.qty }) : { state: draft, message: vendor ? `There is no order flow to supplier ${vendor}` : `${p.sku} has no supplier in the SAP material master` }
+  const buy = draft.merchLab ? sapOrder : replenish
+  const r = vendor === NORTHWIND ? buy(draft, { sku: p.sku, qty: p.qty, ref: id }) : { state: draft, message: vendor ? `There is no order flow to supplier ${vendor}` : `${p.sku} has no supplier in the SAP material master` }
   const s = deepClone(r.state)
   const row = s.merch.proposals.find((x) => x.id === id)
-  const po = Object.values(s.sap?.pos ?? {}).find((x) => !before.has(x.ebeln) && x.items.some((i) => i.matnr === p.sku))
+  // the lab's order carries the proposal ID, so one that is there already is found again and not created twice
+  const po = Object.values(s.sap?.pos ?? {}).find((x) => (s.merchLab ? x.ref === id : !before.has(x.ebeln)) && x.items.some((i) => i.matnr === p.sku))
   if (po) {
     Object.assign(row, { status: 'sent', po: po.ebeln, note: `Purchase order ${po.ebeln} in SAP` })
     count(s, 'proposals', 1)
@@ -410,13 +446,13 @@ function syncOrders(state) {
 export function runFeed(state, name, user) {
   const feed = FEEDS.find((f) => f.name === name)
   if (!feed) return no(state, `There is no feed ${name}.`)
-  if (!running(state, feed.app)) return no(state, `${feed.app} is not running in ${ENV}, so nothing was sent.`)
+  if (!running(state, feed.app)) return no(state, `${feed.app} is not running in ${envOf(state)}, so nothing was sent.`)
   const s = prepare(deepClone(state))
   log(s, feed.app, 'INFO', `Feed ${name} started by ${user ?? 'the planner'}`, cidFor(s, `run:${name}`))
   // a second run gets its own time, so its file has its own name
   const done = (next, message, ok = true) => ({ state: { ...next, clock: next.clock + 1000 }, ok, message })
   if (name === 'sales' || name === 'stock') {
-    if (!sftpUp(s)) return no(state, `${SFTP_HOST} refuses the connection, so no ${name} file was written.`)
+    if (!sftpUp(s) || !sftpLogin(s)) return no(state, `${hostOf(s)} refuses the connection, so no ${name} file was written.`)
     const written = writeFiles(s, [name])
     return done(pickUp(written), hubUp(written) ? `The ${name} figures are in Merchandise Hub.` : `The ${name} file waits on SFTP: Merchandise Hub does not answer.`)
   }
@@ -445,7 +481,7 @@ export function resendReject(state, id, user) {
   if (reject.status !== 'open') return no(state, `${id} was resent already.`)
   const feed = FEEDS.find((f) => f.name === reject.feed)
   if (!hubUp(state)) return no(state, 'Merchandise Hub does not answer. Resend it when it is back.')
-  if (!running(state, feed.app)) return no(state, `${feed.app} is not running in ${ENV}.`)
+  if (!running(state, feed.app)) return no(state, `${feed.app} is not running in ${envOf(state)}.`)
   const s = prepare(deepClone(state))
   log(s, feed.app, 'INFO', `${user ?? 'The planner'} resends ${reject.feed} ${reject.key}`, cidFor(s, id))
   if (reject.feed === 'proposals') {
@@ -475,3 +511,12 @@ registerDailyJob({ id: 'merch-masterdata', app: MASTER_APP, env: ENV, at: 0, eve
 registerDailyJob({ id: 'merch-files', app: SALES_APP, env: ENV, at: 90 * MINUTE, run: nightlyFiles })
 registerDailyJob({ id: 'merch-pickup', app: SALES_APP, env: ENV, at: 0, every: MINUTE, when: pickUpWork, run: pickUp })
 registerDailyJob({ id: 'merch-orders', app: ORDERS_APP, env: ENV, at: 0, every: MINUTE, when: orderWork, run: syncOrders })
+
+// the same jobs in Production, only in the lab that has a Production tenant of the hub
+const PRD = 'Production'
+const onPrd = (state, fn) => sideView(fn(sideView(state, PRD)), PRD)
+const prdWhen = (when) => (state) => Boolean(state.merchLab && state.sides?.[PRD]?.merch) && when(sideView(state, PRD))
+registerDailyJob({ id: 'merch-masterdata-prd', app: MASTER_APP, env: PRD, at: 0, every: MINUTE, when: prdWhen(masterWork), run: (s) => onPrd(s, syncMaster) })
+registerDailyJob({ id: 'merch-files-prd', app: SALES_APP, env: PRD, at: 90 * MINUTE, when: prdWhen(() => true), run: (s) => onPrd(s, nightlyFiles) })
+registerDailyJob({ id: 'merch-pickup-prd', app: SALES_APP, env: PRD, at: 0, every: MINUTE, when: prdWhen(pickUpWork), run: (s) => onPrd(s, pickUp) })
+registerDailyJob({ id: 'merch-orders-prd', app: ORDERS_APP, env: PRD, at: 0, every: MINUTE, when: prdWhen(orderWork), run: (s) => onPrd(s, syncOrders) })

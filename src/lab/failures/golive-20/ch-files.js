@@ -1,4 +1,4 @@
-// Chapters 1 and 2 of go-live part 20: the stock file of Brightline over SFTP (a half file, then a right that was taken
+// Chapters 1 and 2 of go-live part 28: the stock file of Brightline over SFTP (a half file, then a right that was taken
 // away, so the same file is loaded again and again) and the sales zips of the POS over FTP (closed passive ports, then
 // the ASCII mode). Both apps are System APIs that own the connection; the evidence is in their logs and in the server.
 import { ask, sawLogs } from '../../platform-kit.js'

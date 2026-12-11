@@ -1,4 +1,4 @@
-// Chapter 3 of go-live part 25: the identity provider rotated its signing key at 07:00. mobile-app-exp-api holds one pasted
+// Chapter 3 of go-live part 33: the identity provider rotated its signing key at 07:00. mobile-app-exp-api holds one pasted
 // public key and rejects the new tokens of the mobile app with 401, while the store tablets still carry tokens of the old key.
 import { ask, sawLogs } from '../../platform-kit.js'
 import { MOB } from './base.js'

@@ -1,4 +1,4 @@
-// Chapter 1 of go-live part 23: three patterns of the Process layer that go wrong in Production: retries that multiply into
+// Chapter 1 of go-live part 31: three patterns of the Process layer that go wrong in Production: retries that multiply into
 // a storm, a payment that is charged twice, and a trace that stops at the Process API.
 import { ask } from '../../platform-kit.js'
 import { CHANGE, CHECK_CID, ORD, PAY, TICKET_CID, WEB, WEB_CLIENT } from './base.js'

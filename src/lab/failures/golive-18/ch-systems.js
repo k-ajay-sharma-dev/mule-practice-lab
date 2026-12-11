@@ -1,4 +1,4 @@
-// Chapters 4 and 5 of go-live part 18: the warehouse events (a poison event and a dead letter topic that cannot be
+// Chapters 4 and 5 of go-live part 26: the warehouse events (a poison event and a dead letter topic that cannot be
 // written) and the stock file of a partner (a new SFTP host key). Backend causes behind System APIs.
 import { ask, sawLogs } from '../../platform-kit.js'
 import { K_APP, K_CLUSTER, K_DLT, K_GROUP, K_TOPIC, K_USER, POISON_PARTITION, SFTP_APP, SFTP_HOST, STOCK_FILE } from './base.js'

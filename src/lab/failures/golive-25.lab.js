@@ -75,7 +75,7 @@ const ANSWERS = Object.fromEntries(STEPS.map((x, i) => [i, x.right]).filter(([i]
 const lab = {
   id: 'p-golive-25',
   group: 'Brightmart go-live',
-  title: 'Go-live part 25: Production failures of capacity, replicas and token rotation',
+  title: 'Go-live part 33: Production failures of capacity, replicas and token rotation',
   minutes: 150,
   scenario: `The day before Black Friday. Brightmart is live in Production and ${OPS} has five reports: the scale-out of orders-sys-api for the sale does not give the capacity of three replicas, the flash sale of 09:00 overloads availability-prc-api, the mobile app is told that its session expired since 07:00, and the release candidate of QA waits in Sandbox. The causes sit in the replicas, the vCores of the environments and a signing key that the identity provider rotated: a replica in CrashLoopBackOff behind a status that says Running, a plan that waits for vCores, and a key pasted into a configuration. Find each cause in the console where its evidence is, fix it with the smallest change, prove it, and say how it is prevented. An emergency change covers the apps. Some causes hide behind others: the first fix shows the second.`,
   start() {

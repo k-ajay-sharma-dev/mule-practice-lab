@@ -58,7 +58,7 @@ const ANSWERS = Object.fromEntries(STEPS.map((x, i) => [i, x.right]).filter(([i]
 const lab = {
   id: 'p-golive-18',
   group: 'Brightmart go-live',
-  title: 'Go-live part 18: Production failures of the live landscape',
+  title: 'Go-live part 26: Production failures of the live landscape',
   minutes: 120,
   scenario: `A bad Thursday morning after the go-live. Brightmart is live in Production and ${OPS} has six reports and five alerts: customers cannot place an order on the web shop, the profile screen of the mobile app is empty, some orders never reach the Dublin pick screens, a wholesale partner gets quota errors, and a stock file of the supplier is not loaded. The Digital team, the Warehouse and the partners each tell their own story. Find the real cause of each one in the console where its evidence is, fix it with the smallest change, prove it, and say how it is prevented. An emergency change covers the apps. Two of the causes are chained: the first fix shows the second.`,
   start() {

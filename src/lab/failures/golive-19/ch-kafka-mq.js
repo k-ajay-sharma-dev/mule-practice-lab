@@ -1,4 +1,4 @@
-// Chapters 4 to 6 of go-live part 19: the order events on Kafka (a topic that asks for more in sync replicas than a broker
+// Chapters 4 to 6 of go-live part 27: the order events on Kafka (a topic that asks for more in sync replicas than a broker
 // failure leaves), and the returns on Anypoint MQ (a client secret that was regenerated, and a dead letter queue to redrive).
 import { ask, sawLogs } from '../../platform-kit.js'
 import { DLQ_GOOD, DLQ_POISON, K_CLUSTER, K_GROUP, K_TOPIC, MQ_CLIENT, OE, RQ, RQ_DLQ, RQ_QUEUE } from './base.js'

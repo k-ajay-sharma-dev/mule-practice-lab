@@ -68,7 +68,7 @@ const onPrd = (s, fn) => sideView(fn(sideView(s, PRD)), PRD)
 const lab = {
   id: 'p-golive-22',
   group: 'Brightmart go-live',
-  title: 'Go-live part 22: Production failures of the HR, service, commerce, healthcare and cloud systems',
+  title: 'Go-live part 30: Production failures of the HR, service, commerce, healthcare and cloud systems',
   minutes: 150,
   scenario: `A bad Friday morning after the go-live. Brightmart is live in Production and ${OPS} has seven reports: the worker feed of HR stopped, the warehouse alerts reach ServiceNow without a team and then not at all, no customer change reaches Dynamics 365, no Shopify order reaches the order system, the care roster of Bayview Health is empty, the LIS shows every admission twice and the proofs of delivery are not archived in S3. The causes sit in the systems behind the System APIs, each owned by another team. Find each one in the console of its own system, fix it with the smallest change, prove it, and say how it is prevented. An emergency change covers the apps. Five of the causes hide behind another one: the first fix shows the second.`,
   start() {

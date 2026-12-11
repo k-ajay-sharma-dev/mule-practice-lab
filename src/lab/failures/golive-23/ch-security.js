@@ -1,4 +1,4 @@
-// Chapter 4 of go-live part 23: two partners that are refused at the door. The first at the TLS handshake of a listener
+// Chapter 4 of go-live part 31: two partners that are refused at the door. The first at the TLS handshake of a listener
 // (a trust store that lacks the new root of the partner), the second by an IP allowlist policy of API Manager.
 import { ask, sawLogs } from '../../platform-kit.js'
 import { NW_IP, NW_RANGE, PARTNER, PARTNER_CLIENT, SUPPLIER, SUPPLIER_CLIENT, TRUST_NEW, TRUST_OLD } from './base.js'

@@ -1,4 +1,4 @@
-// Chapters 1 and 2 of go-live part 24: the returns on a FIFO Anypoint MQ queue. A return request that cannot be read holds back
+// Chapters 1 and 2 of go-live part 32: the returns on a FIFO Anypoint MQ queue. A return request that cannot be read holds back
 // its message group, which is the default group of the whole queue (a dead letter queue and a Message Group ID per customer fix
 // it). When the queue flows again, the refunds that take longer than the lock of the queue are booked twice (the acknowledgement
 // timeout fixes it, an idempotent booking protects it). Evidence is in the logs of the app and in the queue pages.

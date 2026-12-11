@@ -1,4 +1,4 @@
-// Chapters 5 and 6 of go-live part 22: Epic and the HL7 intake at Bayview Health (a stale kid in the release, then a scope that
+// Chapters 5 and 6 of go-live part 30: Epic and the HL7 intake at Bayview Health (a stale kid in the release, then a scope that
 // the registration lost; duplicate admissions after ACK timeouts) and the proof of delivery bridge on AWS (a policy with a typo).
 import { ask, sawLogs } from '../../platform-kit.js'
 import { AWS, AWS_BUCKET, AWS_POLICY, AWS_USER, EPIC, EPIC_APP, EPIC_KID, EPIC_OBS, HL7, HL7_IFACE } from './base.js'

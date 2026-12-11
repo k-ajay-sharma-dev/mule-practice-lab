@@ -71,7 +71,7 @@ const ANSWERS = Object.fromEntries(STEPS.map((x, i) => [i, x.right]).filter(([i]
 const lab = {
   id: 'p-golive-21',
   group: 'Brightmart go-live',
-  title: 'Go-live part 21: Production failures of Salesforce, SAP, EDI and the data platform',
+  title: 'Go-live part 29: Production failures of Salesforce, SAP, EDI and the data platform',
   minutes: 150,
   scenario: `A Friday morning after the go-live. The night work of other teams changed things under the integrations of Brightmart: security renewed certificates and trimmed rights, SAP Basis rotated a password and moved a transport, finance cut a cloud budget, and the partners of the EDI moved their own identity. ${OPS} has six reports and nine causes to find: the loyalty members are not updated in Salesforce, the web orders do not reach SAP, the invoices of SAP do not reach the ledger, Bayside Foods gets a 997 and no order, Northwind Supplies is refused with a 403, and the stock in Snowflake is stale. Find the real cause of each one in the console where its evidence is, fix it with the smallest change, prove it, and say how it is prevented. An emergency change covers the apps. Three of the causes are chained: the first fix shows the second.`,
   start() {

@@ -598,6 +598,19 @@ const FMS = {
       return { export: { POHEADER: { PO_NUMBER: po.ebeln, VENDOR: po.vendor, COLLECT_NO: po.ref } }, tables: { POITEM: po.items.map((x) => ({ PO_ITEM: x.item, MATERIAL: x.matnr, QUANTITY: String(x.qty) })), RETURN: [ret('S', '06', '000', `Purchase order ${po.ebeln} read`)] } } // lab-made wording
     },
   },
+  // Lab made: sets the supplier of a material, which a real system does in the purchasing master data
+  Z_MATERIAL_SET_VENDOR: {
+    text: 'Set the supplier (vendor) of a material (lab made)',
+    imports: { MATERIAL: 'H-1250', VENDOR: '300100' },
+    tables: { RETURN: [] },
+    run(y, session, p) {
+      const m = word(p.MATERIAL)
+      if (!y.materials[m]) return { export: {}, tables: { RETURN: [ret('E', 'M3', '305', MSG.noMaterial(m))] } }
+      if (!word(p.VENDOR)) return { export: {}, tables: { RETURN: [ret('E', 'ME', '083', 'Enter a vendor')] } }
+      y.materials[m].vendor = word(p.VENDOR)
+      return { export: {}, tables: { RETURN: [ret('S', 'M3', '801', `Material ${m} now has vendor ${word(p.VENDOR)}`)] } }
+    },
+  },
   RFC_PING: { text: 'Test RFC connection', imports: {}, tables: {}, run: () => ({ export: {}, tables: {} }) },
   IDOC_INBOUND_ASYNCHRONOUS: {
     text: 'Inbound IDocs over tRFC (called by the Send IDoc operation)',

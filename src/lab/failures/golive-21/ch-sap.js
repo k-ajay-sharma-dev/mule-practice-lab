@@ -1,4 +1,4 @@
-// Chapters 2 and 3 of go-live part 21: the web orders do not reach SAP (a locked RFC user, then a partner profile that went
+// Chapters 2 and 3 of go-live part 29: the web orders do not reach SAP (a locked RFC user, then a partner profile that went
 // with a transport) and the invoices of SAP do not reach Mule (a program ID with a typo, silent in the app).
 import { ask } from '../../platform-kit.js'
 import { SAP_APP, SAP_DEST, SAP_PARTNER, SAP_PID, SAP_PID_BAD, SAP_USER } from './base.js'

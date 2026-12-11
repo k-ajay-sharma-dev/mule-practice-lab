@@ -1,4 +1,4 @@
-// Chapter 1 of go-live part 21: the loyalty members are not updated in Salesforce. Two causes in a row, both behind the login
+// Chapter 1 of go-live part 29: the loyalty members are not updated in Salesforce. Two causes in a row, both behind the login
 // of loyalty-crm-sys-api: the certificate of the connected app was renewed, then the permission of a field was trimmed.
 import { ask } from '../../platform-kit.js'
 import { SF_APP, SF_CERT_NEW, SF_CERT_OLD, SF_CONNECTED, SF_FIELD, SF_KEY_PROP, SF_PERMSET, SF_USER } from './base.js'

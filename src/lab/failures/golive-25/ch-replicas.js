@@ -1,4 +1,4 @@
-// Chapter 1 of go-live part 25: the replicas of orders-sys-api. The app runs on three replicas and shows Running. One replica
+// Chapter 1 of go-live part 33: the replicas of orders-sys-api. The app runs on three replicas and shows Running. One replica
 // is in CrashLoopBackOff (the pools of the replicas need more connections than the login allows). The fix of the pools shows
 // the second cause: a replica sits on a node whose DNS resolver is down.
 import { ask, sawLogs } from '../../platform-kit.js'

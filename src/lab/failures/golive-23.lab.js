@@ -60,7 +60,7 @@ const ANSWERS = Object.fromEntries(STEPS.map((x, i) => [i, x.right]).filter(([i]
 const lab = {
   id: 'p-golive-23',
   group: 'Brightmart go-live',
-  title: 'Go-live part 23: Production failures of the platform, the security and the releases',
+  title: 'Go-live part 31: Production failures of the platform, the security and the releases',
   minutes: 150,
   scenario: `A Tuesday after the go-live. Brightmart is live in Production and ${OPS} has twelve reports: customers are charged twice, a ticket cannot be followed through the layers, the product pages go empty every ten minutes, a price list and a label push do not leave the private space, two partners are refused at the door, a colleague cannot deploy, the release pipeline is red, the tracking page is down after a release, and the payment provider threatens to suspend the live key. Each report belongs to a layer or to a platform setting, and each one has its evidence in another console. Find the real cause, fix it with the smallest change, prove it, and say how it is prevented. An emergency change covers the apps.`,
   start() {

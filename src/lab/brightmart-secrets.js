@@ -31,6 +31,7 @@ const NAMES = {
   'workday.password': 'workday-password',
   'sftp.password': 'sftp-password',
   'db.password': 'etldb-password',
+  'process.client.secret': 'process-apps-clientsecret', // the client of the Process layer, shared by its apps
 }
 // the key that holds a client secret -> the property with the client ID it belongs to
 const CLIENT_KEYS = { 'client.secret': 'client.id', 'papi.client_secret': 'papi.client_id', 'sapi.client_secret': 'sapi.client_id', 'merch.client.secret': 'merch.client.id' }
@@ -38,6 +39,14 @@ export const secretNameFor = (app, key, env) => {
   const stem = CLIENT_KEYS[key] ? `${app}-clientsecret` : (NAMES[key] ?? `${app}-${key.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`)
   return `${stem}-${SUFFIX[env]}`
 }
+
+// go-live part 23 (state.merchLab): its apps are deployed without any secret, and the pipeline sets the ones they need
+const LAB_KEYS = {
+  'merch-masterdata-sync': ['merch.client.secret', 'process.client.secret'],
+  'merch-sales-inventory-job': ['merch.client.secret', 'process.client.secret', 'sftp.password'],
+  'merch-orders-prc-api': ['merch.client.secret', 'process.client.secret'],
+}
+export const secretKeysOf = (state, app) => [...new Set([...Object.keys(app.secrets ?? {}), ...((state.merchLab && LAB_KEYS[app.name]) || [])])]
 
 const vaultOf = (state) => state.systems?.vaults?.[VAULT]
 const short = (id) => id?.slice(0, 8) ?? null
@@ -49,12 +58,13 @@ export function secretRows(state, { env, app } = {}) {
   return state.apps
     .filter((a) => (!env || env === 'all' || a.env === env) && (!app || a.name === app))
     .flatMap((a) =>
-      Object.entries(a.secrets ?? {}).map(([key, value]) => {
+      secretKeysOf(state, a).map((key) => {
+        const value = a.secrets?.[key]
         const name = secretNameFor(a.name, key, a.env)
         const versions = secrets[name]?.versions
         const latest = versions?.at(-1)
         const used = versions?.findLast((v) => v.value === value)
-        const status = !latest ? 'missing in the vault' : !latest.enabled ? 'disabled in the vault' : latest.value === value ? 'in sync' : used ? 'out of date' : 'not from the vault'
+        const status = !latest ? 'missing in the vault' : !latest.enabled ? 'disabled in the vault' : latest.value === value ? 'in sync' : value === undefined ? 'not set yet' : used ? 'out of date' : 'not from the vault'
         return { app: a.name, env: a.env, key, name, status, version: short(used?.id), latest: short(latest?.id) }
       }),
     )
@@ -110,7 +120,7 @@ export function deploySecrets(state, { env = 'all', app } = {}) {
   let failed = false
   say(`Run "Deploy secrets from Key Vault": ${app ?? 'all applications'}, ${env === 'all' ? 'Sandbox and Production' : env}`)
   say(`Sign in to Azure as ${PIPELINE} with OpenID Connect (federated credential). The pipeline stores no password.`)
-  const targets = s.apps.filter((a) => (env === 'all' || a.env === env) && (!app || a.name === app) && Object.keys(a.secrets ?? {}).length)
+  const targets = s.apps.filter((a) => (env === 'all' || a.env === env) && (!app || a.name === app) && secretKeysOf(s, a).length)
   if (!targets.length) {
     say(app ? `No application ${app} with protected properties in ${env === 'all' ? 'any environment' : env}.` : 'No application has protected properties.', 'ERROR')
     failed = true
@@ -122,7 +132,7 @@ export function deploySecrets(state, { env = 'all', app } = {}) {
     const a = s.apps.find((x) => x.name === target.name && x.env === target.env)
     const changes = {}
     let broken = false
-    for (const key of Object.keys(a.secrets)) {
+    for (const key of secretKeysOf(s, a)) {
       const name = secretNameFor(a.name, key, a.env)
       if (!read.has(name)) {
         const got = systemsCtx(s, { name: PIPELINE }).secret(VAULT, name, undefined, { principal: PIPELINE })
@@ -132,7 +142,7 @@ export function deploySecrets(state, { env = 'all', app } = {}) {
       }
       const got = read.get(name)
       if (!got.ok) broken = true
-      else if (got.value !== a.secrets[key]) changes[key] = got.value
+      else if (got.value !== a.secrets?.[key]) changes[key] = got.value
     }
     if (broken) {
       failed = true

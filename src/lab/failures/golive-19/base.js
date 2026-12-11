@@ -1,4 +1,4 @@
-// Production failures of the databases and the messaging of the live Brightmart landscape (go-live part 19): the names every
+// Production failures of the databases and the messaging of the live Brightmart landscape (go-live part 27): the names every
 // chapter shares and the start state of the morning.
 //
 // The start is the solved state of part 16 (see golive-18.lab.js). On top of it the engine's own mechanisms are put to work in
@@ -209,7 +209,7 @@ export function inject(prd) {
   return light(s)
 }
 
-// the apps of the incidents keep their newest log lines (cut short), the rest of the state is lightened as in part 18
+// the apps of the incidents keep their newest log lines (cut short), the rest of the state is lightened as in part 26
 export function light(state) {
   const mine = Object.fromEntries(CHANGED.map((n) => [n, appNamed(state, n, PRD)?.logs?.slice(-14).map((l) => ({ ...l, text: l.text.slice(0, 700) })) ?? []]))
   const s = lighten(state)

@@ -1,4 +1,4 @@
-// Chapters 3 and 4 of go-live part 22: Dynamics 365 with SharePoint (an expired client secret, then a wrong alternate key) and
+// Chapters 3 and 4 of go-live part 30: Dynamics 365 with SharePoint (an expired client secret, then a wrong alternate key) and
 // Shopify (webhooks removed by a reinstall, then a new API secret). The first fix of each shows the second cause.
 import { ask, called, sawLogs } from '../../platform-kit.js'
 import { DYN, DYN_BAD_KEY, SHB, SHO, SHP_APP } from './base.js'

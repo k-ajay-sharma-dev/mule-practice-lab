@@ -22,6 +22,9 @@
     "check-munit": "node scripts/check-munit.js",
     "check-failure-studio": "node scripts/check-failure-studio.js",
     "check-brightmart": "node scripts/check-brightmart.js",
+    "check-golive-26": "node scripts/check-golive-26.js",
+    "check-golive-27": "node scripts/check-golive-27.js",
+    "check-golive-33": "node scripts/check-golive-33.js",
     "check:all": "node scripts/check-all.js",
     "check:part": "node scripts/check-all.js --part",
     "lint": "eslint ."

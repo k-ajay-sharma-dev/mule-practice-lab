@@ -1,4 +1,4 @@
-// Chapters 1 to 3 of go-live part 19: the order history on SQL Server (a password that was rotated in the vault only), and the
+// Chapters 1 to 3 of go-live part 27: the order history on SQL Server (a password that was rotated in the vault only), and the
 // carrier events on Oracle (a user that a forgotten copy of the app locks, then a reporting session that holds a row while the
 // pool of the app has no query timeout). Evidence is in the logs of the apps, the Key Vault, and the Oracle console.
 import { ask, sawLogs } from '../../platform-kit.js'

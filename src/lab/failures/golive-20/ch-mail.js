@@ -1,4 +1,4 @@
-// Chapters 6 to 8 of go-live part 20: the mail of order-mail-sys-api. The confirmation that cannot start TLS, the returns that
+// Chapters 6 to 8 of go-live part 28: the mail of order-mail-sys-api. The confirmation that cannot start TLS, the returns that
 // stay unread because the folder Processed is gone, and the photos that the server refuses because of their size.
 import { ask, sawLogs } from '../../platform-kit.js'
 import { BIG_MAIL, BOX, CUSTOMER, MAIL_APP } from './base.js'

@@ -1,4 +1,4 @@
-// The variants of three live apps that the production failures of go-live part 25 need. Each one is the package of the live
+// The variants of three live apps that the production failures of go-live part 33 need. Each one is the package of the live
 // app with one more behaviour, driven by the properties and the size of the app:
 //  - orders-sys-api: every replica opens a connection pool to SQL Server, and the login allows 50 connections in all
 //    (replicaFault), and a replica can sit on a node whose DNS resolver is down.

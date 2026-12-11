@@ -1,4 +1,4 @@
-// Chapter 6 of go-live part 21: the stock load into Snowflake is stale. Two causes in a row: a role that lost INSERT on the
+// Chapter 6 of go-live part 29: the stock load into Snowflake is stale. Two causes in a row: a role that lost INSERT on the
 // table, then a resource monitor whose quota was cut below what the month had already used. Files pile up in the stage.
 import { ask } from '../../platform-kit.js'
 import { SNF_APP, SNF_MON, SNF_QUOTA_OK, SNF_ROLE, SNF_STAGE, SNF_TABLE, SNF_WH } from './base.js'

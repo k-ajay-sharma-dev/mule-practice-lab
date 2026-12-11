@@ -1,4 +1,4 @@
-// Chapters 4 and 5 of go-live part 21: the EDI of two partners. Bayside Foods gets a 997 A and no order (a unit that Partner
+// Chapters 4 and 5 of go-live part 29: the EDI of two partners. Bayside Foods gets a 997 A and no order (a unit that Partner
 // Manager cannot map), and Northwind Supplies is refused with HTTP 403 (a new AS2 ID).
 import { ask } from '../../platform-kit.js'
 import { B2B_APP, BAYSIDE_FLOW, NW_AS2_NEW, NW_AS2_OLD } from './base.js'

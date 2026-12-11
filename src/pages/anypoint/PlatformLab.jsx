@@ -13,6 +13,7 @@ import { noteSolve } from '../../store/solves.js'
 import { isState, keepRun, read, readMarks, runKey, useSaved, writeMarks } from './console-save.js'
 import { LAB_CHECKPOINT_KEY, onRemoteChange, writeLocal } from '../../store/local.js'
 import { review, withTicket } from '../../lab/jira.js'
+import { LabBench, LabPanel } from './LabPanels.jsx'
 
 const LAB_KEY = 'pl.lab.console' // the lab worked on last, which also goes to the account
 export const platformLabById = new Map(PLATFORM_LABS.map((l) => [l.id, l]))
@@ -167,7 +168,9 @@ export function PlatformLab({ lab: base, solved, onSolved, drill, onNewDrill, on
     guide = <Guide lab={lab} state={state} answers={answers} finished={finished} gaveUp={Boolean(oncall?.gaveUp)} onAnswer={answer} onRestart={restart} onExplain={onExplain} canReset={canReset} onResetStep={resetStep} />
   return (
     <>
-      <AnypointConsole key={round} state={state} onChange={update} title={drilling ? `On call: ${lab.title}` : lab.title} guide={guide} onBack={onBack} ticket={ticket} start="Jira" />
+      <LabBench.Provider value={{ state, update }}>
+        <AnypointConsole key={round} state={state} onChange={update} title={drilling ? `On call: ${lab.title}` : lab.title} guide={guide} onBack={onBack} ticket={ticket} start="Jira" />
+      </LabBench.Provider>
       {explain && <ExplainAloud lab={lab} onClose={() => setExplain(false)} />}
     </>
   )
@@ -496,6 +499,7 @@ function Step({ step, index, answer, onAnswer }) {
           <pre className="pc-pre">{step.code}</pre>
         </div>
       )}
+      {step.panel && <LabPanel id={step.panel} />}
     </div>
   )
 }

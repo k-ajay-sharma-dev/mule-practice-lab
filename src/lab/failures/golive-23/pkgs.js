@@ -1,4 +1,4 @@
-// The variants of five live apps that the production failures of go-live part 23 need. Each one is the package of the live
+// The variants of five live apps that the production failures of go-live part 31 need. Each one is the package of the live
 // app with one more behaviour: a nightly style job that fails for a real reason of the console (heap, DNS, a route, an IP
 // allowlist), a listener that plays a TLS handshake from its properties, or a release that breaks one route.
 // They are registered when this file loads. An app keeps its variant through Apply Changes, because the console sends the

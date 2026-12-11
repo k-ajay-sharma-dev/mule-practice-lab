@@ -237,7 +237,7 @@ export const Badge = ({ name }) => (
 )
 
 // the systems that keep a Production side of their own in a lab state (platform-sides.js), by product
-const SIDED = { SAP: 'sap', Workday: 'workday', ServiceNow: 'servicenow', Shopify: 'shopify', 'Partner Manager': 'b2b' }
+const SIDED = { SAP: 'sap', Workday: 'workday', ServiceNow: 'servicenow', Shopify: 'shopify', 'Partner Manager': 'b2b', 'Merchandise Hub': 'merch' }
 const PRD = 'Production'
 
 // `onChange` takes an updater. `guide` is drawn beside the pages, for a lab.

@@ -1,4 +1,4 @@
-// What the steps of the failures lab of go-live part 22 read from the state, and its Studio task.
+// What the steps of the failures lab of go-live part 30 read from the state, and its Studio task.
 import { appNamed, at, MINUTE } from '../../platform.js'
 import { canField, groupId, rowsOf as snRows, ruleFor, userOf, WIDE_ROLES } from '../../platform-servicenow.js'
 import { keyOn, regOf, rowsOf as dvRows } from '../../platform-msgraph.js'

@@ -1,4 +1,4 @@
-// Chapters 3 to 5 of go-live part 24: the order history on SQL Server (an archive job that keeps a transaction open while it calls
+// Chapters 3 to 5 of go-live part 32: the order history on SQL Server (an archive job that keeps a transaction open while it calls
 // another system, then two writers that take two tables in opposite order), and the nightly bulk load of the stock file (one
 // block and one transaction for the whole file). Evidence is in Activity Monitor, the system_health deadlock graph, the SQL
 // Server error log and the logs of the apps.

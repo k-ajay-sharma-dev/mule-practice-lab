@@ -114,17 +114,24 @@ function Stop({ stop, number, open, toggle, record, started }) {
 
 export default function Driver() {
   const [state, update] = useEnterpriseState()
+  return <DriverApp state={state} update={update} />
+}
+
+// The phone itself, on a state of its caller. A guided lab shows it inside its step, on the data of the lab (embedded:
+// without the page around it). `update` takes fn(state) => state and applies it at once.
+export function DriverApp({ state, update, embedded }) {
   const session = useSession()
   const [openId, setOpenId] = useState(null)
   const [msg, setMsg] = useState(null)
 
   useEffect(() => {
+    if (embedded) return undefined
     const before = document.title
     document.title = 'Brightmart Driver'
     return () => {
       document.title = before
     }
-  }, [])
+  }, [embedded])
 
   // one action of the engine on the newest state
   const run = (fn, args) => {
@@ -148,7 +155,7 @@ export default function Driver() {
   const online = D.isOnline(state)
 
   return (
-    <main className="drv-page">
+    <div className={embedded ? 'drv-page is-embedded' : 'drv-page'}>
       <div className="drv-phone">
         <header className="drv-status">
           <span>{when(state.clock).slice(11)}</span>
@@ -197,7 +204,7 @@ export default function Driver() {
               <h2>To deliver ({route.todo.length})</h2>
               {route.todo.length === 0 && (
                 <p className="drv-note">
-                  Nothing to deliver. Parcels appear here once the warehouse loads them: <a href="#/handheld" target="brightmart-handheld">handheld</a>, Pack and load.
+                  Nothing to deliver. Parcels appear here once the warehouse loads them: {embedded ? 'ship orders on the warehouse desk of the step before.' : <><a href="#/handheld" target="brightmart-handheld">handheld</a>, Pack and load.</>}
                 </p>
               )}
               <ol className="drv-list">
@@ -239,7 +246,7 @@ export default function Driver() {
           </>
         )}
       </div>
-      <LiveTrace app="driver" />
-    </main>
+      {!embedded && <LiveTrace app="driver" />}
+    </div>
   )
 }

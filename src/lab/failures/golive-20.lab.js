@@ -80,7 +80,7 @@ const checkout = (state, cid) => {
 const lab = {
   id: 'p-golive-20',
   group: 'Brightmart go-live',
-  title: 'Go-live part 20: Production failures of the files, the mail, the vault and the logs',
+  title: 'Go-live part 28: Production failures of the files, the mail, the vault and the logs',
   minutes: 150,
   scenario: `A bad Tuesday morning at Brightmart. ${OPS} has ten reports: the stock file of the supplier is only half loaded, the sales zips of the shops are not read, the handhelds of the warehouse get no pick list, the customer export of marketing is missing, the order history stopped, customers get no confirmation mail and return mails stay unread, the Splunk logs stopped at 03:00, and a stock snapshot job is silent. The files, the mail, the vault and the logs each have their own console. Find the real cause of each one in the console where its evidence is, fix it with the smallest change, prove it, and say how it is prevented. Four of the ten are chained: the first fix shows the second. An emergency change covers the apps.`,
   start() {
