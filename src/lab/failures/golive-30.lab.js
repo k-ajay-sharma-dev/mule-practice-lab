@@ -1,8 +1,8 @@
 // The guided lab p-golive-30: the returns and customer service go-live. See platform-labs.js for the shape of a lab.
 //
-// It starts from the solved state of part 16 with the five apps of the business area taken out (golive-30/base.js). The
+// It starts from the solved state of part 16 with the six apps of the business area taken out (golive-30/base.js). The
 // learner builds each one in Studio (golive-30/studio.js), deploys it to Sandbox, has the pipeline set the secrets from Key
-// Vault, proves it, and takes all five to Production under a change.
+// Vault, proves it, and takes all six to Production under a change.
 import { addMonAlert, callApi, deployApp, finishDeploys, jarsOf, mark } from '../platform.js'
 import { ask } from '../platform-kit.js'
 import { closeTicket, newTicket, playApprovers, requestApproval, startImplement, toReview } from '../platform-release.js'
@@ -48,7 +48,7 @@ const deployHow = (env, names) => `Switch the environment to ${env}. Runtime Man
 const steps = [
   {
     title: 'Read what Customer Service needs',
-    how: 'Open the Inbox (the button at the top of the console, or the menu under Lab tools). Two mails: what the business needs, and the plan of the lead with the five apps.',
+    how: 'Open the Inbox (the button at the top of the console, or the menu under Lab tools). Two mails: what the business needs, and the plan of the lead with the six apps.',
     done: (s) => seen(s, 'inbox'),
   },
   ask(
@@ -63,11 +63,12 @@ const steps = [
     1,
     'This is API-led connectivity. System APIs unlock one system each, Process APIs put them together into a business process, Experience APIs give each channel (tablet, mobile app) what it needs.',
   ),
-  studioStep('customers-sys-api', 'It is the only app of these five that talks to Salesforce.'),
+  studioStep('customers-sys-api', 'This is version 2 of the customer API. It reads the customer from Salesforce.'),
+  studioStep('customers-sys-api-v1', 'This is the old version 1 of the same API. It reads the same Salesforce, but returns-prc-api expects its old field names.'),
   studioStep('loyalty-sys-api', 'It is the only app that talks to the loyalty platform.'),
   studioStep('notifications-sys-api', 'It is the only app that sends mail and text messages.'),
   {
-    title: 'Deploy the three System APIs to Sandbox',
+    title: 'Deploy the four System APIs to Sandbox',
     how: deployHow(SBX, SYS),
     code: sheetOf(SYS, SBX),
     done: (s) => allDeployed(s, SYS, SBX),
@@ -81,6 +82,11 @@ const steps = [
     title: 'Prove customers-sys-api against Salesforce',
     how: `API client, environment Sandbox: customers-sys-api as ${PROCESS_CLIENT}, GET /customers/C-7: 200 with name, mail address and salesforceId. Then open Salesforce, Accounts, and find the same customer (Mara Quinn, number C-7). Her record there is what your flow read.`,
     done: (s) => customerProof(s),
+  },
+  {
+    title: 'Prove that customers-sys-api-v1 answers the old way',
+    how: `API client, environment Sandbox: customers-sys-api-v1 as ${PROCESS_CLIENT}, GET /customers/C-7: 200 with id, fullName and email. Version 2 gave the same person as customerId, name, email and segment. The names differ, so a consumer cannot switch without a change in its mapping.`,
+    done: (s) => hit(s, 'customers-sys-api-v1', SBX, 'GET', CUSTOMER_PATH, 200),
   },
   {
     title: 'Prove loyalty-sys-api',
@@ -133,7 +139,7 @@ const steps = [
     done: (s) => approved(s),
   },
   {
-    title: 'Deploy the three System APIs to Production',
+    title: 'Deploy the four System APIs to Production',
     how: deployHow(PRD, SYS),
     code: sheetOf(SYS, PRD),
     done: (s) => allDeployed(s, SYS, PRD),
@@ -155,13 +161,13 @@ const steps = [
     done: (s) => profileProof(s, PRD) && returnProof(s, PRD) && mails(s, RETURN_SUBJECT).length > 1,
   },
   {
-    title: 'Hypercare: watch the five apps',
+    title: 'Hypercare: watch the six apps',
     how: `Monitoring, Alerts, Create Alert in Production for each of ${APPS.join(', ')}: Resource Application, Metric Message Error Count, Above 0 for 1 minute, Severity High, Recipients ${OPS}.`,
     done: (s) => APPS.every((a) => alerted(s, a)),
   },
   ask(
     'The old customer API',
-    'returns-prc-api still calls customers-sys-api v1, which retires on 31 January 2027. What is the right next step?',
+    'returns-prc-api still calls customers-sys-api v1, which is deprecated and retires on 31 January 2027. Version 1 answers id, fullName and email. Version 2 answers customerId, name, email, segment and consent. What is the right next step?',
     [
       'Plan the move of returns-prc-api to v2: v2 answers name where v1 answers fullName, so map the field, test it, release it, then check in Visualizer that nothing calls v1 before it is switched off',
       'Switch v1 off on the day and see which calls fail, because then every consumer shows itself',
@@ -169,7 +175,7 @@ const steps = [
       'Keep v1 running forever, since it works and a working app costs nothing to keep',
     ],
     0,
-    'A deprecated version has a date, an owner per consumer and a proof that nobody calls it before it goes. The fields differ between the versions, so a move is a code change with tests.',
+    'Version 1 still runs because a consumer that reads fullName would break on version 2. To move, the returns team asks for access to version 2, points the property customers-sys-v1.url at it, maps the new names and tests. A deprecated version has a date, an owner per consumer and a proof that nobody calls it before it goes.',
   ),
   {
     title: 'Close the change',
@@ -204,6 +210,7 @@ function solve(first) {
   s = deploySecrets(s, { env: SBX }).state
   s = send(s, SBX, 'customers-sys-api', PROCESS_CLIENT, 'GET', '/customers/C-7')
   s = mark(s, 'sf:accounts')
+  s = send(s, SBX, 'customers-sys-api-v1', PROCESS_CLIENT, 'GET', '/customers/C-7')
   s = send(s, SBX, 'loyalty-sys-api', PROCESS_CLIENT, 'GET', '/members/C-7')
   s = send(s, SBX, 'loyalty-sys-api', PROCESS_CLIENT, 'POST', '/points', '{"customerId":"C-7","added":25}')
   s = send(s, SBX, 'notifications-sys-api', PROCESS_CLIENT, 'POST', '/emails', `{"email":"${CUSTOMER_MAIL}","orderId":"O-2001","subject":"Welcome to Brightmart"}`)
@@ -215,7 +222,7 @@ function solve(first) {
   // the change for Production
   const made = newTicket(s, {
     type: 'Normal', short: 'Returns and customer service go live', risk: 'Moderate',
-    impl: 'Deploy the three System APIs, then the two Process APIs, then set the secrets with the pipeline.',
+    impl: 'Deploy the four System APIs, then the two Process APIs, then set the secrets with the pipeline.',
     test: 'A profile in the mobile app and a return at a store, with the mail.',
     backout: 'Stop the new apps. The tablet goes back to booking returns by hand.',
     start: s.clock, end: s.clock + WEEK, rollbackMinutes: 30, cis: APPS,
@@ -230,7 +237,7 @@ function solve(first) {
   s = send(s, PRD, 'store-tablet-exp-api', TABLET, 'POST', '/returns', RETURN_BODY)
   for (const app of APPS) s = addMonAlert(s, { title: `${app} errors`, resource: 'Application', name_: app, metric: 'Message Error Count', severity: 'High', operator: 'Above', threshold: 0, minutes: 1, recipients: OPS })
   s = ok(toReview(s, made.id))
-  return ok(closeTicket(s, made.id, 'Successful', 'The five returns and customer service apps run in Sandbox and Production. Alerts on errors for each one mail ops.'))
+  return ok(closeTicket(s, made.id, 'Successful', 'The six returns and customer service apps run in Sandbox and Production. Alerts on errors for each one mail ops.'))
 }
 
 const ANSWERS = Object.fromEntries(steps.map((x, i) => [i, x.right]).filter(([i]) => steps[i].ask))
@@ -239,8 +246,8 @@ const lab = {
   id: 'p-golive-30',
   group: 'Brightmart go-live',
   title: 'Go-live part 20: returns and customer service',
-  minutes: 150,
-  scenario: `Brightmart is live, except for returns and customer service. Staff write returns down by hand and the mobile app cannot show a customer their points. The Inbox has the mails of Customer Service and of the lead. You build five apps in Studio (customers-sys-api, loyalty-sys-api, notifications-sys-api, customers-prc-api, returns-prc-api), deploy them to Sandbox, let the pipeline set every secret from Azure Key Vault, prove each one in the console of its system, and take them to Production under a change. The store tablet, the mobile app and the other apps they need already run.`,
+  minutes: 170,
+  scenario: `Brightmart is live, except for returns and customer service. Staff write returns down by hand and the mobile app cannot show a customer their points. The Inbox has the mails of Customer Service and of the lead. You build six apps in Studio (customers-sys-api, its old version customers-sys-api-v1, loyalty-sys-api, notifications-sys-api, customers-prc-api, returns-prc-api), deploy them to Sandbox, let the pipeline set every secret from Azure Key Vault, prove each one in the console of its system, and take them to Production under a change. The store tablet, the mobile app and the other apps they need already run.`,
   start: () => withProjects(start()),
   steps,
   why: 'You built a business area from the requirement to Production. Each System API owns one system and its secret, each Process API owns the order of the business steps and decides which failure stops the request and which one can follow later. The code, the configuration of each environment and the secrets are kept apart: one jar, config files and properties per environment, secrets from Key Vault set by the pipeline. Tests mock the systems so they run anywhere, a change covers Production, and alerts watch each app from the first day.',

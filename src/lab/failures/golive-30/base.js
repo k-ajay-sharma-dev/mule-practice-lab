@@ -1,5 +1,5 @@
 // Go-live part 20, returns and customer service: the names the lab shares and its starting state. It starts from the
-// solved state of part 16 (the whole landscape live) and takes the five apps of the business area out again, so the
+// solved state of part 16 (the whole landscape live) and takes the six apps of the business area out again, so the
 // learner builds them in Studio and brings them to Sandbox and Production. Their API instances and contracts stay, and
 // every secret of theirs is already in Azure Key Vault, where the pipeline reads it.
 import { secretRows, seedVaultSecrets } from '../../brightmart-secrets.js'
@@ -9,7 +9,7 @@ import { part16, thin } from '../golive-23/base.js'
 
 export const SBX = 'Sandbox'
 export const PRD = 'Production'
-export const SYS = ['customers-sys-api', 'loyalty-sys-api', 'notifications-sys-api']
+export const SYS = ['customers-sys-api', 'customers-sys-api-v1', 'loyalty-sys-api', 'notifications-sys-api']
 export const PRC = ['customers-prc-api', 'returns-prc-api']
 export const APPS = [...SYS, ...PRC]
 export const PROCESS_CLIENT = 'brightmart-process-apps'
@@ -52,13 +52,14 @@ ${SERVICE}`,
     t: t + 60000,
     to: OPS,
     source: LEAD,
-    subject: 'Go-live part 20: the five apps, how we build them and how they reach Production',
+    subject: 'Go-live part 20: the six apps, how we build them and how they reach Production',
     body: `Hello,
 
-five apps to build, in this order, bottom layer first:
+six apps to build, in this order, bottom layer first:
 
 System APIs (each one talks to one system, nothing else does):
 - customers-sys-api ${versionOf('customers-sys-api')}: reads the customer from Salesforce.
+- customers-sys-api-v1 ${versionOf('customers-sys-api-v1')}: version 1 of the same API (Exchange asset customers-sys-api), deprecated. It answers id, fullName and email.
 - loyalty-sys-api ${versionOf('loyalty-sys-api')}: reads the member and adds points on the loyalty platform.
 - notifications-sys-api ${versionOf('notifications-sys-api')}: sends mail and text messages.
 
@@ -68,7 +69,7 @@ Process APIs (they put the System APIs together):
 
 Each app: build it in Studio (its Task tab lists the work), write one MUnit test that passes, commit. Deploy to Sandbox, then run the pipeline "Deploy secrets from Key Vault" so nobody types a secret, and prove it. Then Production, under a change. Their API instances and contracts are already in API Manager and Exchange, and the secrets are already in the Key Vault brightmart-kv.
 
-One thing to know: returns-prc-api still calls customers-sys-api-v1. That old version stays live today and retires on 31 January 2027.
+One thing to know: returns-prc-api still calls customers-sys-api-v1. So the old version goes live with the others, and it retires on 31 January 2027.
 
 Lena`,
   },
@@ -81,7 +82,7 @@ export function start() {
     // every secret of every app is in the vault, and the pipeline may read them
     seedVaultSecrets(s)
     s.apps = s.apps.filter((a) => !APPS.includes(a.name))
-    // the jars of the five come from Studio only
+    // the jars of the six come from Studio only
     const mine = new Set(APPS)
     s.jars = (s.jars ?? []).filter((j) => !mine.has(typeof j === 'string' ? j : j.pkg))
     const about = (x) => APPS.includes(x.name_) || APPS.includes(x.app)

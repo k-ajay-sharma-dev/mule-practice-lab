@@ -1,5 +1,5 @@
 // Go-live part 17, "Browsing and prices": the start state. It is the practice environment of Brightmart (openConsole)
-// without the six apps of this go-live, so the learner builds, deploys and proves each of them. Everything they call
+// without the seven apps of this go-live, so the learner builds, deploys and proves each of them. Everything they call
 // (SAP and the store tills behind inventory-sys-api and pos-sys-api, orders-prc-api, shipments-prc-api) runs already.
 import { at, finishDeploys } from '../../platform.js'
 import { openConsole } from '../../platform-project.js'
@@ -7,12 +7,13 @@ import { VAULT } from '../../brightmart-secrets.js'
 import { OPS } from '../../platform-kit.js'
 
 export const PRODUCTS = 'products-sys-api'
+export const PRODUCTS_V1 = 'products-sys-api-v1' // the same Exchange asset at 1.3.0, API version v1
 export const PRICES = 'prices-sys-api'
 export const PROMOTIONS = 'promotions-sys-api'
 export const AVAILABILITY = 'availability-prc-api'
 export const CATALOG = 'catalog-prc-api'
 export const SHOP = 'web-shop-exp-api'
-export const SYSTEMS = [PRODUCTS, PRICES, PROMOTIONS]
+export const SYSTEMS = [PRODUCTS, PRODUCTS_V1, PRICES, PROMOTIONS]
 export const APPS = [...SYSTEMS, AVAILABILITY, CATALOG, SHOP]
 export const SBX = 'Sandbox'
 export const PRD = 'Production'
@@ -22,12 +23,13 @@ export const QA_ID = 'bqa-7c20'
 export const QA_SECRET = 'bqa-secret-31' // a practice value of the lab
 export const SPACE = 'brightmart-ps'
 const LEAD = 'Lena Dorsey, integration lead'
-const VERSIONS = { [PRODUCTS]: '2.0.1', [PRICES]: '1.4.0', [PROMOTIONS]: '1.1.0', [AVAILABILITY]: '1.3.0', [CATALOG]: '2.2.0', [SHOP]: '4.0.2' }
+const VERSIONS = { [PRODUCTS]: '2.0.1', [PRODUCTS_V1]: '1.3.0', [PRICES]: '1.4.0', [PROMOTIONS]: '1.1.0', [AVAILABILITY]: '1.3.0', [CATALOG]: '2.2.0', [SHOP]: '4.0.2' }
 export const versionOf = (name) => VERSIONS[name]
-export const SIZES = { [PRODUCTS]: [2, 0.2], [PRICES]: [1, 0.2], [PROMOTIONS]: [1, 0.2], [AVAILABILITY]: [2, 0.2], [CATALOG]: [2, 0.5], [SHOP]: [3, 0.5] }
+export const SIZES = { [PRODUCTS]: [2, 0.2], [PRODUCTS_V1]: [1, 0.1], [PRICES]: [1, 0.2], [PROMOTIONS]: [1, 0.2], [AVAILABILITY]: [2, 0.2], [CATALOG]: [2, 0.5], [SHOP]: [3, 0.5] }
 // the backend of each System API: [property, Sandbox, Production, the protected property, Production value of it]
 const BACKEND = {
   [PRODUCTS]: ['pim.host', 'pim-test.brightmart.lab', 'pim.brightmart.lab', 'pim.token', 'pim-prd-2026'],
+  [PRODUCTS_V1]: ['pim.host', 'pim-test.brightmart.lab', 'pim.brightmart.lab', 'pim.token', 'pim-prd-2026'],
   [PRICES]: ['price.engine.host', 'prices-test.brightmart.lab', 'prices.brightmart.lab', 'price.engine.token', 'pricing-prd-2026'],
   [PROMOTIONS]: ['promo.engine.url', 'https://promo-test.brightmart.lab', 'https://promo.brightmart.lab', 'promo.engine.key', 'pricing-prd-2026'],
 }
@@ -76,13 +78,14 @@ const mails = (sheets, t) => [
     body: [
       'Hello,',
       'The mobile app went live in phase 1. Next is the web shop, and its first piece is browsing: a customer opens a product page and sees the name of the product, the price and whether it can be bought. Nothing of this area runs yet in your environment. You build it, you deploy it to Sandbox, then to Production.',
-      'The six apps, from the bottom up:',
-      '1. products-sys-api (System API): asks the product information system (PIM) for the name, brand, pictures and attributes of a product. Version 1 of it stays as it is: store-ops-prc-api still calls it.',
-      '2. prices-sys-api (System API): asks the price engine for the list price and the sale price.',
-      '3. promotions-sys-api (System API): asks the promotion engine which discount a cart gets. The cart of phase 3 will call it, so you build it now and test it on its own.',
-      '4. availability-prc-api (Process API): how many we can sell. It asks inventory-sys-api (the stock in SAP) and pos-sys-api (the count on the shelf of store S-12).',
-      '5. catalog-prc-api (Process API): one product with everything: it joins products, prices and availability.',
-      '6. web-shop-exp-api (Experience API): what the web shop calls. It asks catalog-prc-api and gives back only what the page needs.',
+      'The seven apps, from the bottom up:',
+      '1. products-sys-api (System API): asks the product information system (PIM) for the name, brand, pictures and attributes of a product. This is version 2 of its API.',
+      '2. products-sys-api-v1 (System API): version 1 of the same API, over the same PIM. It answers only sku, name and category. The store dashboard (store-ops-prc-api) still calls it, so it goes live too. The stores move to version 2 this quarter, then version 1 is retired.',
+      '3. prices-sys-api (System API): asks the price engine for the list price and the sale price.',
+      '4. promotions-sys-api (System API): asks the promotion engine which discount a cart gets. The cart of phase 3 will call it, so you build it now and test it on its own.',
+      '5. availability-prc-api (Process API): how many we can sell. It asks inventory-sys-api (the stock in SAP) and pos-sys-api (the count on the shelf of store S-12).',
+      '6. catalog-prc-api (Process API): one product with everything: it joins products, prices and availability.',
+      '7. web-shop-exp-api (Experience API): what the web shop calls. It asks catalog-prc-api and gives back only what the page needs.',
       'Why three layers: a System API knows one system, a Process API joins systems, an Experience API shapes the answer for one channel. When the PIM is replaced, only products-sys-api changes.',
       'Rules: no password, key or token is typed into a project or into Runtime Manager. Azure Key Vault (brightmart-kv) holds them and the pipeline "Deploy secrets from Key Vault" sets them (GitHub, Secrets pipeline). Every flow logs the correlation ID. Every project has an MUnit test.',
       'Done means: GET /products/H-100 on the web shop answers with name, price and availability in Production, an unknown product answers 404, and we are told when it breaks.',
@@ -113,7 +116,7 @@ function build() {
   const sheets = sheetsOf(full)
   const s = structuredClone(full)
   s.apps = s.apps.filter((a) => !APPS.includes(a.name) && !(a.name === 'mobile-app-exp-api' && a.env === PRD))
-  // the only jars of the six apps are the ones the learner's commits build
+  // the only jars of the seven apps are the ones the learner's commits build
   s.jars = (s.jars ?? []).filter((j) => !APPS.includes(typeof j === 'string' ? j : j.pkg))
   s.traffic = []
   s.monAlerts = []
@@ -128,8 +131,8 @@ function build() {
   }
   // the QA client, for the calls of the testers
   s.clients.push({ name: QA_CLIENT, clientId: QA_ID, clientSecret: QA_SECRET })
-  for (const api of s.apis) if ([`${SHOP}-sbx`, `${PROMOTIONS}-sbx`, `${SHOP}-prd`].includes(api.label)) api.contracts.push({ client: QA_CLIENT, tier: '', status: 'approved', t: s.clock })
-  // every secret of the six apps is in Key Vault, in both environments
+  for (const api of s.apis) if ([`${SHOP}-sbx`, `${PRODUCTS_V1}-sbx`, `${PROMOTIONS}-sbx`, `${SHOP}-prd`].includes(api.label)) api.contracts.push({ client: QA_CLIENT, tier: '', status: 'approved', t: s.clock })
+  // every secret of the seven apps is in Key Vault, in both environments
   for (const [env, suffix] of [[SBX, 'sbx'], [PRD, 'prd']]) {
     addSecret(s, `anypoint-platform-clientsecret-${suffix}`, full.creds[env].secret)
     for (const name of [AVAILABILITY, CATALOG, SHOP]) addSecret(s, `${name}-clientsecret-${suffix}`, secretValueOf(full, name, env))

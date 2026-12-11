@@ -1,4 +1,4 @@
-// The five Studio projects of go-live part 20. Each project starts with its listener and empty flows; the Task tab lists
+// The six Studio projects of go-live part 20. Each project starts with its listener and empty flows; the Task tab lists
 // what the learner builds (configuration files, flows, error handling, logging and one MUnit test) and holds the model
 // answer. The step also needs the MUnit tests of the project to pass.
 import { fromXml } from '../../../flow/import.js'
@@ -19,14 +19,14 @@ const holder = (key) => `\\$\\{${rx(key)}\\}`
 
 // ---------- what every project has ----------
 
-const COMMON = (app) => `  <configuration-properties file="config.yaml"/>
+const COMMON = (app, asset = app) => `  <configuration-properties file="config.yaml"/>
   <configuration-properties file="config-@{mule.env}.yaml"/>
 
   <http:listener-config name="httpListenerConfig">
     <http:listener-connection host="0.0.0.0" port="@{http.port}"/>
   </http:listener-config>
 
-  <apikit:config name="${app}-config" api="resource::com.brightmart:${app}:${versionOf(app)}:raml:zip:${app}.raml" outboundHeadersMapName="outboundHeaders" httpStatusVarName="httpStatus"/>`
+  <apikit:config name="${app}-config" api="resource::com.brightmart:${asset}:${versionOf(app)}:raml:zip:${asset}.raml" outboundHeadersMapName="outboundHeaders" httpStatusVarName="httpStatus"/>`
 
 const MAIN_FLOW = (app) => `  <api-gateway:autodiscovery apiId="@{api.id}" flowRef="${app}-main"/>
 
@@ -172,6 +172,74 @@ GET /customers (flow ${cusList}): the customer numbers of all Accounts.`,
   ],
   processor: 'salesforce:query',
   flow: cusGet,
+}
+
+// ---------- customers-sys-api-v1: version 1 over the same Salesforce ----------
+
+const CUS1 = 'customers-sys-api-v1'
+const cus1Get = flowName(CUS1, 'get', '/customers/{customerId}')
+const cus1 = {
+  app: CUS1,
+  global: `${COMMON(CUS1, CUS)}
+
+  <salesforce:sfdc-config name="Salesforce_Config">
+    <salesforce:basic-connection username="@{crm.username}" password="@{crm.password}" url="https://@{crm.host}/services/Soap/u/61.0"/>
+  </salesforce:sfdc-config>`,
+  main: `${MAIN_FLOW(CUS1)}
+
+  <flow name="${cus1Get}">
+    ${log("GET customer (v1) ' ++ attributes.uriParams.customerId")}
+    <salesforce:query config-ref="Salesforce_Config">
+      <salesforce:salesforce-query>SELECT Id, Name, (SELECT Email FROM Contacts) FROM Account WHERE Brightmart_Customer_Id__c = ':id'</salesforce:salesforce-query>
+      <salesforce:parameters>#[{ id: attributes.uriParams.customerId }]</salesforce:parameters>
+    </salesforce:query>
+    <choice>
+      <when expression="#[isEmpty(payload)]">
+        <raise-error type="CUSTOMER:NOT_FOUND" description="#['No customer ' ++ attributes.uriParams.customerId]"/>
+      </when>
+    </choice>
+    <ee:transform>
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  id: attributes.uriParams.customerId,
+  fullName: payload[0].Name,
+  email: payload[0].Contacts.records[0].Email default null
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <error-handler>
+      <on-error-propagate type="CUSTOMER:NOT_FOUND">
+        <set-variable variableName="httpStatus" value="404"/>
+        <set-payload value='#[{ message: "Customer not found" }]'/>
+      </on-error-propagate>
+      <on-error-propagate type="SALESFORCE:CONNECTIVITY">
+${fail(503, 'Salesforce cannot be reached')}
+      </on-error-propagate>
+    </error-handler>
+  </flow>`,
+  yaml: cus.yaml,
+  suite: suite(CUS1, test({
+    name: 'get-customer-in-the-version-1-shape',
+    flow: cus1Get,
+    mocks: mock('salesforce:query', gives("[{ Id: '001A', Name: 'Mara Quinn', Contacts: { records: [{ Email: 'mara.quinn@mail.example' }] } }]")),
+    event: attributes("{ uriParams: { customerId: 'C-7' } }"),
+    asserts: equals('payload.fullName', "'Mara Quinn'"),
+  })),
+  about: 'It is version 1 of the customer API (the Exchange asset customers-sys-api 1.6.0), deprecated, and it retires on 31 January 2027. returns-prc-api still calls it. It reads the same customer from Salesforce as version 2, but answers the old field names id, fullName and email.',
+  operations: `GET /customers/{customerId} (flow ${cus1Get}): query the Account by Brightmart_Customer_Id__c with a parameter. No record: raise CUSTOMER:NOT_FOUND and answer 404. Salesforce out of reach: 503. Answer { id, fullName, email }: do not rename a field, a consumer of version 1 depends on these names.`,
+  setup: cus.setup,
+  test: 'One test of the GET flow: mock salesforce:query, call the flow with a flow-ref and assert payload.fullName.',
+  checks: [
+    ...cus.checks.slice(0, 3),
+    chk('GET /customers/{customerId}', 'The Account is queried by Brightmart_Customer_Id__c with a parameter', { has: inFlow(CUS1, 'get', '/customers/{customerId}', "<salesforce:query[^>]*>.*Brightmart_Customer_Id__c\\s*=\\s*'?:\\w+") }),
+    chk('GET /customers/{customerId}', 'The answer keeps the version 1 names, such as fullName', { has: inFlow(CUS1, 'get', '/customers/{customerId}', '<ee:transform(?:(?!</ee:transform>).)*fullName') }),
+    ...cus.checks.slice(4, 6),
+  ],
+  processor: 'salesforce:query',
+  flow: cus1Get,
 }
 
 // ---------- loyalty-sys-api: the loyalty platform ----------
@@ -514,12 +582,13 @@ GET /returns/{returnId} (flow ${retGet}): the status of the order of a return (q
   flow: retPost,
 }
 
-export const PROJECTS = { [CUS]: cus, [LOY]: loy, [NOT]: nots, [CPR]: cpr, [RET]: ret }
+export const PROJECTS = { [CUS]: cus, [CUS1]: cus1, [LOY]: loy, [NOT]: nots, [CPR]: cpr, [RET]: ret }
 
 // ---------- the project a learner starts with ----------
 
 const operationsOf = {
   [CUS]: [cusGet, cusList],
+  [CUS1]: [cus1Get],
   [LOY]: [loyGet, loyPost],
   [NOT]: [notMail, notSms],
   [CPR]: [cprGet],

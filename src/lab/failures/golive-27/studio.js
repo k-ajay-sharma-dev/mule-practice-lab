@@ -1,4 +1,4 @@
-// Go-live part 17: the six Studio projects. Each starts as the project APIkit makes from the spec in Exchange (every flow
+// Go-live part 17: the seven Studio projects. Each starts as the project APIkit makes from the spec in Exchange (every flow
 // answers with the example) and its Task tab says what to build: the connection, the flow, the error handling, the log
 // line and an MUnit test. The model answer is the files of `fixed`. A step is ticked when the task is done, the project
 // is committed and its MUnit tests pass.
@@ -7,7 +7,7 @@ import { studioFiles } from '../../../studio/scaffold.js'
 import { runSuites } from '../../../studio/munit.js'
 import { chk } from '../../studio-project/kit.js'
 import { loosened } from '../../loosen.js'
-import { AVAILABILITY, CATALOG, PRICES, PRODUCTS, PROMOTIONS, SHOP, versionOf } from './base.js'
+import { AVAILABILITY, CATALOG, PRICES, PRODUCTS, PRODUCTS_V1, PROMOTIONS, SHOP, versionOf } from './base.js'
 
 const mainOf = (name) => `src/main/mule/${name}.xml`
 export const GLOBAL = 'src/main/mule/global.xml'
@@ -105,7 +105,7 @@ ${tests.join('\n\n')}
 `
 const SKU_EVENT = `<munit:attributes value="#[{ uriParams: { sku: 'H-100' } }]"/>`
 
-// ---------- the six apps ----------
+// ---------- the seven apps ----------
 
 const PIM_DOC = 'Read the product from the PIM'
 const PIM_LIST = 'List the products of the PIM'
@@ -140,6 +140,17 @@ ${transform('The product of the contract', `{
     <http:request method="GET" config-ref="PIM_Request" path="/products" doc:name="${PIM_LIST}">
       ${bearer('pim.token')}
     </http:request>`],
+  ],
+  [PRODUCTS_V1]: [
+    ['get', '/products/{sku}', `${log("GET /products/' ++ attributes.uriParams.sku ++ '")}
+    <http:request method="GET" config-ref="PIM_Request" path="/products/{sku}" doc:name="${PIM_DOC}">
+      ${bearer('pim.token')}${SKU_URI}
+    </http:request>
+${transform('The product of version 1', `{
+  sku: payload.sku,
+  name: payload.name,
+  category: payload.category
+}`)}`],
   ],
   [PRICES]: [
     ['get', '/prices/{sku}', `${log("GET /prices/' ++ attributes.uriParams.sku ++ '")}
@@ -225,13 +236,17 @@ ${transform('What the product page shows', `{
 const requestConfig = (name, key) => `<http:request-config name="${name}">
   <http:request-connection protocol="HTTPS" host="\${${key}}" port="443"/>
 </http:request-config>`
-const CONFIGS = { [PRODUCTS]: requestConfig('PIM_Request', 'pim.host'), [PRICES]: requestConfig('Price_Engine_Request', 'price.engine.host') }
+const CONFIGS = { [PRODUCTS]: requestConfig('PIM_Request', 'pim.host'), [PRODUCTS_V1]: requestConfig('PIM_Request', 'pim.host'), [PRICES]: requestConfig('Price_Engine_Request', 'price.engine.host') }
 
 const ref = (name, path, method = 'get') => flowName(name, method, path)
 const SUITES = {
   [PRODUCTS]: [
     test('a-product-comes-back-with-the-contract-fields', { mocks: [mock(PIM_DOC, "#[{ sku: 'H-100', name: 'Oat Milk', category: 'Dairy alternatives' }]")], event: SKU_EVENT, flowRef: ref(PRODUCTS, '/products/{sku}'), asserts: [is('payload.name', "'Oat Milk'"), is('payload.brand', "'Brightmart'")] }),
     test('an-unknown-product-is-404', { mocks: [mockError(PIM_DOC, 'HTTP:NOT_FOUND')], event: SKU_EVENT, flowRef: ref(PRODUCTS, '/products/{sku}'), asserts: [is('vars.httpStatus as Number', '404')] }),
+  ],
+  [PRODUCTS_V1]: [
+    test('version-1-answers-only-the-old-fields', { mocks: [mock(PIM_DOC, "#[{ sku: 'H-100', name: 'Oat Milk', category: 'Dairy alternatives', brand: 'Brightmart' }]")], event: SKU_EVENT, flowRef: ref(PRODUCTS_V1, '/products/{sku}'), asserts: [is('payload.name', "'Oat Milk'"), is('payload.brand', 'null')] }),
+    test('an-unknown-product-is-404', { mocks: [mockError(PIM_DOC, 'HTTP:NOT_FOUND')], event: SKU_EVENT, flowRef: ref(PRODUCTS_V1, '/products/{sku}'), asserts: [is('vars.httpStatus as Number', '404')] }),
   ],
   [PRICES]: [
     test('without-a-sale-price-the-list-price-is-used', { mocks: [mock(PRICE_DOC, "#[{ sku: 'H-100', list: 2.49 }]")], event: SKU_EVENT, flowRef: ref(PRICES, '/prices/{sku}'), asserts: [is('payload.sale', '2.49'), is('payload.currency', "'EUR'")] }),
@@ -258,9 +273,13 @@ const SUITES = {
 
 const autodiscovery = (name) => `  <api-gateway:autodiscovery apiId="\${api.id}" flowRef="${name}-main" doc:name="API Autodiscovery"/>\n\n`
 
+// the Exchange asset of a project: version 1 of the products API is an older version of the same asset
+const assetOf = (name) => (name === PRODUCTS_V1 ? PRODUCTS : name)
+
 // the scaffold of APIkit with API Autodiscovery
 function mainStart(project) {
   const text = studioFiles({ ...project, files: undefined })[mainOf(project.name)]
+    .replace(`com.brightmart:${project.name}:${project.version}:raml:zip:${project.name}.raml`, `com.brightmart:${assetOf(project.name)}:${project.version}:raml:zip:${assetOf(project.name)}.raml`)
   return text.replace('\n      xmlns:doc=', '\n      xmlns:api-gateway="http://www.mulesoft.org/schema/mule/api-gateway"\n      xmlns:doc=').replace(`  <flow name="${project.name}-main">`, `${autodiscovery(project.name)}  <flow name="${project.name}-main">`)
 }
 function mainFixed(project) {
@@ -320,6 +339,14 @@ const CHECKS = {
     noTyped('pim(?:-test)?\\.brightmart\\.lab|pim-(?:sbx|prd)-'),
     ...common(PRODUCTS, '/products/{sku}'),
   ],
+  [PRODUCTS_V1]: [
+    chk(G_CONNECT, 'global.xml has an HTTP Request configuration with the host from pim.host', { in: 'global.xml', has: `<http:request-connection[^>]*host="${prop('pim.host')}"` }),
+    chk(G_CONNECT, 'The token pim.token is sent in the Authorization header', { has: `Authorization[^\\]]*${prop('pim.token')}` }),
+    request(PRODUCTS_V1, '/products/{sku}', '[^>]*path="/products/\\{sku\\}"', 'GET /products/{sku} asks the PIM for /products/{sku}'),
+    chk(G_FLOW, 'A Transform Message builds the version 1 contract: sku, name, category and no brand', { flow: flowName(PRODUCTS_V1, 'get', '/products/{sku}'), has: '(?=.*name)(?=.*category)(?=.*(?:payload|vars)\\.)<ee:transform', not: '<ee:set-payload>.*brand' }),
+    noTyped('pim(?:-test)?\\.brightmart\\.lab|pim-(?:sbx|prd)-'),
+    ...common(PRODUCTS_V1, '/products/{sku}'),
+  ],
   [PRICES]: [
     chk(G_CONNECT, 'global.xml has an HTTP Request configuration with the host from price.engine.host', { in: 'global.xml', has: `<http:request-connection[^>]*host="${prop('price.engine.host')}"` }),
     chk(G_CONNECT, 'The token price.engine.token is sent in the Authorization header', { has: `Authorization[^\\]]*${prop('price.engine.token')}` }),
@@ -374,6 +401,7 @@ const MUNIT = `MUnit: in the MUnit view, pick the flow and press "Add test for f
 
 const BRIEF = {
   [PRODUCTS]: `products-sys-api is the only app that knows the product information system (PIM). Anyone who needs a product name asks it.\n\nBuild:\n1. Global Elements: an HTTP Request configuration (PIM_Request) with protocol HTTPS, host \${pim.host}, port 443.\n2. GET /products/{sku}: an HTTP Request on it, path /products/{sku} with the URI parameter sku, and the header Authorization: Bearer plus the protected property pim.token (\${secure::pim.token}, or p('secure::pim.token') in an expression). Name it "${PIM_DOC}". Then a Transform Message with sku, name, category, brand (default "Brightmart"), images and attributes.\n3. GET /products: the same request to /products.`,
+  [PRODUCTS_V1]: `products-sys-api-v1 is version 1 of the products API, over the same PIM as products-sys-api. The store dashboard (store-ops-prc-api) still calls it, so it must go live until the stores move to version 2. Version 1 answers sku, name and category. Version 2 adds brand, images and attributes.\n\nBuild:\n1. Global Elements: an HTTP Request configuration (PIM_Request) with protocol HTTPS, host \${pim.host}, port 443.\n2. GET /products/{sku}: an HTTP Request on it, path /products/{sku} with the URI parameter sku, and the header Authorization: Bearer plus the protected property pim.token (\${secure::pim.token}, or p('secure::pim.token') in an expression). Name it "${PIM_DOC}". Then a Transform Message with sku, name and category only: a consumer of version 1 must get the same answer as before.`,
   [PRICES]: `prices-sys-api is the only app that knows the price engine.\n\nBuild:\n1. Global Elements: HTTP Request configuration Price_Engine_Request, HTTPS, host \${price.engine.host}, port 443.\n2. GET /prices/{sku}: HTTP Request "${PRICE_DOC}", path /prices/{sku}, header Authorization: Bearer plus the protected price.engine.token. Transform Message: sku, currency (default EUR), list, sale (default the list price).\n3. GET /price-lists: the same request to /price-lists.`,
   [PROMOTIONS]: `promotions-sys-api asks the promotion engine for the discount of a cart. Nothing calls it yet: the cart of phase 3 will.\n\nThe property promo.engine.url is a whole address (with https), so the HTTP Requests use it in the URL field and need no connection configuration.\n\nBuild:\n1. POST /promotions/evaluate: HTTP Request "${EVAL_DOC}", method POST, URL \${promo.engine.url}/promotions/evaluate, header x-api-key from the protected promo.engine.key. The cart (the payload) goes as the body. Then a Transform Message: cartId, discount (default 0), codes (default []).\n2. GET /promotions/{promotionId}: HTTP Request to \${promo.engine.url}/promotions/{promotionId} with the URI parameter.`,
   [AVAILABILITY]: `availability-prc-api says how many of a product can be sold. It joins two systems through their System APIs and never connects to SAP or the store database itself. inventory-sys-api and pos-sys-api already run.\n\nBuild GET /availability/{sku}:\n1. Save the sku in a variable. HTTP Request "${INV_DOC}": \${inventory-sys.url}/stock/{sku}, response timeout \${http.timeout}, headers client_id (p('client.id')) and client_secret (p('secure::client.secret')). Save the answer in a variable.\n2. In a Try: HTTP Request "${POS_DOC}": \${pos-sys.url}/stores/S-12/stock/{sku} with the same headers. On Error Continue sets the payload to { onHand: 0 }: a store system that is down must not stop the web shop.\n3. Transform Message: sku, atp and dc (the available stock of SAP), stores (onHand of the store).`,
@@ -381,15 +409,15 @@ const BRIEF = {
   [SHOP]: `web-shop-exp-api is the only app the web shop calls. It gives the product page what it shows, and nothing more.\n\nBuild GET /products/{sku}: HTTP Request "${CAT_DOC}" to \${catalog-prc.url}/products/{sku} with the timeout \${http.timeout} and the headers client_id and client_secret, then a Transform Message with sku, name, price and available only. POST /checkout and the tracking route stay as APIkit made them: they are other go-lives.`,
 }
 
-const TITLES = { [PRODUCTS]: 'The product information System API', [PRICES]: 'The price System API', [PROMOTIONS]: 'The promotion System API', [AVAILABILITY]: 'The availability Process API', [CATALOG]: 'The catalog Process API', [SHOP]: 'The web shop Experience API' }
-export const ORDER = [PRODUCTS, PRICES, PROMOTIONS, AVAILABILITY, CATALOG, SHOP]
+const TITLES = { [PRODUCTS]: 'The product information System API', [PRODUCTS_V1]: 'Version 1 of the product information System API', [PRICES]: 'The price System API', [PROMOTIONS]: 'The promotion System API', [AVAILABILITY]: 'The availability Process API', [CATALOG]: 'The catalog Process API', [SHOP]: 'The web shop Experience API' }
+export const ORDER = [PRODUCTS, PRODUCTS_V1, PRICES, PROMOTIONS, AVAILABILITY, CATALOG, SHOP]
 
 export function addProjects(state) {
   const s = structuredClone(state)
   s.studio = []
   s.studioTasks = {}
   for (const name of ORDER) {
-    const asset = s.assets.filter((a) => a.assetId === name).find((a) => a.version === versionOf(name))
+    const asset = s.assets.filter((a) => a.assetId === assetOf(name)).find((a) => a.version === versionOf(name))
     const project = { name, assetId: name, version: asset.version, raml: asset.raml, autodiscovery: { apiId: '${api.id}', flowRef: `${name}-main` }, jar: null, pkg: name }
     project.files = startFiles(project)
     s.studio.push(project)
