@@ -22,8 +22,9 @@ import { fillSnowflake } from './platform-snowflake.js'
 import { fillWorkday } from './platform-workday.js'
 import { newAccess } from './platform-access.js'
 import { ensureSeed } from './platform-db.js'
+import { seedVaultSecrets, VAULT } from './brightmart-secrets.js'
 
-export const SCHEMA = 4 // 3: settlement-nightly-job, the daily settlement of Finance. 4: Merchandise Hub (state.merch)
+export const SCHEMA = 5 // 3: settlement-nightly-job, the daily settlement of Finance. 4: Merchandise Hub (state.merch). 5: every app secret in brightmart-kv
 export const schemaOf = (state) => (Number.isFinite(state?.schema) ? state.schema : 0)
 // a state built by the engine of today: nothing to bring up
 export const stampSchema = (state) => (state && schemaOf(state) < SCHEMA ? { ...state, schema: SCHEMA } : state)
@@ -207,6 +208,8 @@ export function upgradeState(saved, make = openConsole) {
   const apis = addList(s, fresh, 'apis')
   renumberApis(s, apis.added, apps.added)
   for (const name of Object.keys(LISTS)) if (name !== 'apps' && name !== 'apis') addList(s, fresh, name)
+  // every secret of the apps in the key vault, from what this console was issued (brightmart-secrets.js)
+  if (isObj(s.systems?.vaults)) seedVaultSecrets(s, fresh.systems?.vaults?.[VAULT]?.secrets)
   // the systems: a placeholder in the fresh console is filled when the save has filled its own
   for (const [k, v] of Object.entries(fresh)) {
     if (SKIP.has(k) || LISTS[k] || !isObj(v) || !isObj(s[k])) continue

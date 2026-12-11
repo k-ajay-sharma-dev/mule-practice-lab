@@ -28,6 +28,7 @@ import { defaultAws } from './platform-aws.js'
 import { defaultMsgraph } from './platform-msgraph.js'
 import { defaultShopify } from './platform-shopify.js'
 import { addEnterprise, welcomeMail } from './platform-enterprise.js'
+import { seedVaultSecrets } from './brightmart-secrets.js'
 
 export const PRIVATE_SPACE = 'brightmart-ps'
 export const internal = (name, env = 'Sandbox') => `https://${name}-lab1a2.internal-${env === 'Sandbox' ? 'sbx' : 'prd'}.usa-e2.cloudhub.example/api`
@@ -238,5 +239,5 @@ export function openConsole() {
   s = addMonAlert(s, { ...alert, title: 'Customer export failed', name_: 'customer-export', metric: 'Message Error Count', threshold: 0 })
   for (const key of ['mobile', 'partner']) s.apis.find((a) => a.id === LED[key].id).alerts.push({ id: `led-al-${key}`, enabled: true, state: 'OK', name: 'Policy violations', severity: 'Warning', type: 'Policy Violation', policy: 'Any', atLeast: 3, periods: 1, period: 5, recipients: OPS })
   // the enterprise estate of Brightmart next to the project, and the welcome mail of the integration lead
-  return welcomeMail(until(addEnterprise(s), at(1, 9)))
+  return welcomeMail(until(seedVaultSecrets(addEnterprise(s)), at(1, 9)))
 }

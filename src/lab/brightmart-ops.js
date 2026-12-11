@@ -594,7 +594,7 @@ const OWN_OPERATIONS = [
       need(next.systems.vaults['brightmart-kv'].secrets[v.name]?.versions.at(-1).value === value, 'The vault did not store the version')
       return { state: next, text: `brightmart-kv/${v.name}: new version` }
     })
-    return `New version of ${v.name} stored. Apps use it after their property is updated.`
+    return `New version of ${v.name} stored. Apps use it after the pipeline "Deploy secrets from Key Vault" ran (GitHub, Secrets pipeline).`
   }),
 
   op('restart-server', 'Back office', 'Restart a data center server', 'Restart the Mule runtime on one of the Windows servers in the data center.', [f('host', 'Server', 'select', 'HBR-MULE-01', opts('HBR-MULE-01', 'HBR-MULE-02'))], (r, v) => {

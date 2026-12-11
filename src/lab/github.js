@@ -147,6 +147,31 @@ jobs:
           -Dmule.key=\${{ secrets.MULE_KEY }}
 `
 
+// The secrets are not in the repository and not in GitHub: the job signs in to Azure without a password (OpenID
+// Connect), reads them from Key Vault, masks them in the log and passes them to the deployment as protected properties
+const SECRETS_WORKFLOW = (repo) => `name: Deploy secrets from Key Vault
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write # lets the job ask GitHub for the token that Entra ID trusts
+  contents: read
+
+jobs:
+  deploy-secrets:
+    runs-on: ubuntu-latest
+    environment: Sandbox
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: \${{ vars.AZURE_CLIENT_ID }} # brightmart-cicd, an ID and not a secret
+          tenant-id: \${{ vars.AZURE_TENANT_ID }}
+          subscription-id: \${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Read the secrets of ${repo.name} and deploy them as protected properties
+        run: ./scripts/deploy-secrets.sh ${repo.name} brightmart-kv
+`
+
 const readmeOf = (repo) => {
   const envs = repo.apps.map((a) => `- ${a.env}: ${a.status}, ${a.jar}, ${a.target}`).join('\n') || '- Not deployed yet'
   return `# ${repo.name}
@@ -175,6 +200,7 @@ export function filesOf(state, repo) {
     'pom.xml': pomOf(repo),
     'mule-artifact.json': `{\n  "minMuleVersion": "${sandbox(repo)?.version ?? '4.9'}.0",\n  "secureProperties": [${Object.keys(sandbox(repo)?.secrets ?? {}).map((k) => `"${k}"`).join(', ')}]\n}\n`,
     '.github/workflows/release.yml': WORKFLOW(repo),
+    '.github/workflows/deploy-secrets.yml': SECRETS_WORKFLOW(repo),
     'src/main/mule/': null,
     'src/main/resources/config-sandbox.yaml': yamlOf(app('Sandbox')),
     'src/main/resources/config-production.yaml': yamlOf(app('Production')),

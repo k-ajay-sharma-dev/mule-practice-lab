@@ -1,5 +1,6 @@
 import { useContext } from 'react'
 import CodeEditor from '../CodeEditor.jsx'
+import { DwInput } from '../../studio/views/dw-input.jsx'
 import { CodeBlock } from '../CopyButton.jsx'
 import { Icon, IconButton } from '../designer/parts.jsx'
 import { COMPONENTS, GROUPS } from '../../flow/catalog.js'
@@ -145,7 +146,7 @@ function Setting({ field: f, value, plain, list, onChange }) {
     )
   }
   if (f.type === 'text') {
-    const input = <input className={`input${isExpression(value) ? ' mono' : ''}`} aria-label={f.label} value={value ?? ''} list={list} onChange={(e) => onChange(e.target.value)} />
+    const input = <DwInput colours={isExpression(value)} className={`input${isExpression(value) ? ' mono' : ''}`} aria-label={f.label} value={value ?? ''} list={list} onChange={(e) => onChange(e.target.value)} />
     // a <div>, not a <label>: a label would pass clicks on its text to the fx button
     return (
       <div className="ap-field">

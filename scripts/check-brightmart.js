@@ -37,6 +37,7 @@ import * as DRV from '../src/lab/brightmart-driver.js'
 import * as PR from '../src/lab/brightmart-pricing.js'
 import * as MH from '../src/lab/brightmart-merch.js'
 import * as MF from '../src/lab/brightmart-merch-feeds.js'
+import * as SEC from '../src/lab/brightmart-secrets.js'
 
 const started = performance.now()
 const failures = []
@@ -2169,6 +2170,88 @@ part('merchandise feeds', () => {
   go(10 * DAY)
   check(files('/archive/merch/').length <= 4 && files('/out/merch/').length === 0 && s.merch.rejects.length <= 40, `bounded (${files('/archive/merch/').length} files)`)
   check(!Object.keys(s.dailyJobErrors ?? {}).some((k) => k.startsWith('merch')), `no job failed (${JSON.stringify(s.dailyJobErrors)})`)
+})
+
+// ---------- secrets come from the vault: Key Vault is the master copy, the pipeline sets the protected properties ----------
+part('secrets come from the vault', () => {
+  const fresh = openConsole()
+  const kv = (s) => s.systems.vaults[SEC.VAULT]
+  const rows = SEC.secretRows(fresh)
+  const bad = (list) => list.filter((r) => r.status !== 'in sync').map((r) => `${r.env} ${r.app} ${r.key}: ${r.status}`)
+  const total = fresh.apps.reduce((n, a) => n + Object.keys(a.secrets).length, 0)
+  check(rows.length === total && total > 80, `every secret of every app has a row (${rows.length} of ${total})`)
+  check(bad(rows).length === 0, `a fresh console is in sync (${bad(rows).slice(0, 5).join('; ')})`)
+  check(rows.every((r) => /^[a-z0-9-]+-(sbx|prd)$/.test(r.name) && r.name.endsWith(r.env === 'Sandbox' ? '-sbx' : '-prd')), 'the naming rule <owner>-<kind>-<sbx|prd> holds')
+  const value = (name) => kv(fresh).secrets[name]?.versions.at(-1).value
+  const prd = rows.filter((r) => r.env === 'Production')
+  const same = prd.filter((r) => { const sbx = r.name.replace(r.app + '-', r.app + '-').replace(/-prd$/, '-sbx'); return value(sbx) !== undefined && value(sbx) === value(r.name) })
+  check(prd.length > 20 && same.length === 0, `Sandbox and Production have separate values (${same.map((r) => r.name).slice(0, 5).join(', ')})`)
+  check(fresh.apps.every((a) => Object.keys(a.props).every((k) => !/password|secret|token|apikey|api\.key/i.test(k))), 'no secret is an ordinary property')
+  check(['merch-masterdata-sync', 'hr-identity-sync', 'settlement-nightly-job', 'orders-nightly-load', 'mobile-orders-eapi'].every((n) => rows.some((r) => r.app === n)), 'the newer apps are covered')
+  check(JSON.stringify(kv(fresh).access[SEC.PIPELINE]) === '["get","list"]', `the pipeline identity may only get and list (${kv(fresh).access[SEC.PIPELINE]})`)
+
+  // a run: reads every secret, changes nothing when all is current, and never logs a value
+  const leaked = (run, s) => Object.values(kv(s).secrets).flatMap((x) => x.versions.map((v) => v.value)).filter((v) => v.length > 3 && run.lines.some((l) => l.text.includes(v)))
+  const noop = SEC.deploySecrets(fresh, {})
+  check(noop.run.status === 'succeeded' && noop.run.restarted.length === 0 && noop.state.apps.every((a, i) => a.config === fresh.apps[i].config), 'deploy all with nothing new restarts nothing')
+  check(leaked(noop.run, fresh).length === 0, 'no value in the log of a run')
+
+  // a new version in the vault: drift, then one app, then all of them
+  let s = SEC.addVersion(fresh, 'erp-password-sbx', 'erp-sbx-2027')
+  const drifted = SEC.secretRows(s).filter((r) => r.status === 'out of date')
+  check(drifted.map((r) => r.app).sort().join() === 'inventory-sys-api,purchase-orders-sys-api', `drift on the two apps of the secret (${drifted.map((r) => r.app)})`)
+  const one = SEC.deploySecrets(s, { app: 'inventory-sys-api', env: 'Sandbox' })
+  check(one.run.restarted.length === 1 && SEC.secretRows(one.state).filter((r) => r.status === 'out of date').length === 1, 'one app deployed, the other still drifts')
+  const all = SEC.deploySecrets(one.state, { env: 'Sandbox' })
+  const app = all.state.apps.find((a) => a.name === 'purchase-orders-sys-api' && a.env === 'Sandbox')
+  check(app.secrets['erp.password'] === 'erp-sbx-2027' && app.status === 'Running' && bad(SEC.secretRows(all.state)).length === 0, 'all in sync after the run, the app is running')
+  check(leaked(all.run, all.state).length === 0, 'no value in the log of a run that sets secrets')
+  check(all.state.env === s.env && all.state.secretRuns.length === 2, 'the environment on screen is unchanged, both runs are kept')
+
+  // without access the run fails and changes nothing
+  const denied = structuredClone(s)
+  delete denied.systems.vaults[SEC.VAULT].access[SEC.PIPELINE]
+  const no = SEC.deploySecrets(denied, { env: 'Sandbox' })
+  check(no.run.status === 'failed' && no.run.restarted.length === 0 && /403/.test(no.run.lines.map((l) => l.text).join()), 'no access policy: 403, nothing deployed')
+  let many = noop.state
+  for (let i = 0; i < 30; i++) many = SEC.deploySecrets(many, { env: 'Sandbox', app: 'inventory-sys-api' }).state
+  check(many.secretRuns.length <= 12, 'the run history is bounded')
+
+  // a console saved before: gets the vault entries, in sync, nothing of the learner changed
+  const old = structuredClone(fresh)
+  old.schema = 4
+  for (const n of Object.keys(kv(old).secrets)) if (/-(sbx|prd)$/.test(n) && n !== 'carrier-apikey-prd') delete kv(old).secrets[n]
+  delete kv(old).access[SEC.PIPELINE]
+  old.apps.find((a) => a.name === 'catalog-prc-api' && a.env === 'Production').secrets['client.secret'] = 'cb94-secret-93'
+  old.apps.find((a) => a.name === 'catalog-prc-api' && a.env === 'Production').props['client.id'] = old.clients.find((c) => c.name === 'catalog-prc-api').clientId
+  old.apps.find((a) => a.name === 'shipments-prc-api' && a.env === 'Sandbox').secrets['client.secret'] = 'changeme-secret'
+  const up = upgradeState(old)
+  check(bad(SEC.secretRows(up)).join() === 'Sandbox shipments-prc-api client.secret: not from the vault', `saved console: in sync except the fault it was saved with (${bad(SEC.secretRows(up)).slice(0, 4).join('; ')})`)
+  check(kv(up).access[SEC.PIPELINE]?.length === 2, 'saved console: the pipeline has access')
+
+  // the rotation ticket
+  const f = BRK.faultById('pim-token-rotated')
+  if (!check(f, 'there is a rotation ticket')) return
+  const broken = f.apply(fresh)
+  check(!f.isFixed(broken), 'the ticket starts unsolved')
+  check(SEC.secretRows(broken).filter((r) => r.status === 'out of date').length === 2, 'the vault is newer than two apps')
+  const half = SEC.deploySecrets(broken, { env: 'Sandbox', app: 'products-sys-api' }).state
+  check(!f.isFixed(half), 'one of the two apps is not enough')
+  const done = SEC.deploySecrets(broken, { env: 'Sandbox' }).state
+  check(f.isFixed(done), 'deploying the secrets from Key Vault solves it')
+  const reverted = SEC.addVersion(broken, 'pim-token-sbx', 'pim-sbx-2026')
+  check(!f.isFixed(reverted), 'putting the old value back in the vault does not solve it')
+  const back = f.undo(broken)
+  check(bad(SEC.secretRows(back)).length === 0 && !back.backends?.pim?.keys, 'reset to default puts it all back')
+
+  // the older rotation tickets leave the vault as the master copy
+  for (const id of ['payment-key', 'client-secret-expired', 'bad-release']) {
+    const t = BRK.faultById(id)
+    const x = t.apply(fresh)
+    check(!t.isFixed(x), `${id}: starts unsolved`)
+    check(t.isFixed(SEC.deploySecrets(x, { env: 'Sandbox' }).state), `${id}: the pipeline solves it`)
+    check(bad(SEC.secretRows(t.undo(x))).length === 0, `${id}: reset leaves apps and vault in step`)
+  }
 })
 
 const seconds =((performance.now() - started) / 1000).toFixed(1)

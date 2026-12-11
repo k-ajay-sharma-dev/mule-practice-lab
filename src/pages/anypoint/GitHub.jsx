@@ -4,6 +4,8 @@
 // ticket, a pull request, a review, a merge. No code is written in the lab.
 import { useState } from 'react'
 import '../lab/platform-skin.css'
+import SecretsPipeline, { RunLog } from './SecretsPipeline.jsx'
+import { deploySecrets } from '../../lab/brightmart-secrets.js'
 import './skins/github-actions.css'
 import { dayText } from '../../lab/platform.js'
 import * as gh from '../../lab/github.js'
@@ -19,7 +21,7 @@ const Mark = ({ status }) => {
 }
 const Who = ({ name }) => <span className={`gr-avatar${name === 'You' ? ' you' : ''}`} aria-hidden="true">{name === 'You' ? 'YO' : name.split(' ').map((w) => w[0]).join('')}</span>
 
-export default function GitHub({ state, update }) {
+export default function GitHub({ state, update, place, go }) {
   const [repoName, setRepoName] = useState(null)
   const [find, setFind] = useState('')
   const repos = gh.reposOf(state)
@@ -27,23 +29,18 @@ export default function GitHub({ state, update }) {
   return (
     <main className="pc-main ghc-app">
       <div className="gh gha-skin lab-skin-light ghc-frame">
-        {repo ? (
+        {place?.page === 'Secrets' ? (
+          <>
+            <OrgHeader repos={repos.length} on="Secrets" go={(next) => (setRepoName(null), go?.(next))} />
+            <div className="ghc-page">
+              <SecretsPipeline state={state} update={update} go={go} />
+            </div>
+          </>
+        ) : repo ? (
           <Repo key={repo.name} state={state} update={update} repo={repo} back={() => setRepoName(null)} />
         ) : (
           <>
-            <header className="gh-repo">
-              <div className="gh-repo-title">
-                <span className="ghc-org" aria-hidden="true">
-                  BF
-                </span>
-                <b>{gh.ORG}</b>
-              </div>
-              <nav className="gh-tabs" aria-label="Organization">
-                <span className="gh-tab gh-tab-on">Repositories {repos.length}</span>
-                <span className="gh-tab">People 4</span>
-                <span className="gh-tab">Settings</span>
-              </nav>
-            </header>
+            <OrgHeader repos={repos.length} go={go} />
             <div className="ghc-page">
               <input className="gh-input ghc-find" type="search" aria-label="Find a repository" placeholder="Find a repository..." value={find} onChange={(e) => setFind(e.target.value)} />
               {repos.length === 0 && <p className="gh-dim">No repositories yet. Each application deployed in Runtime Manager has one.</p>}
@@ -71,6 +68,30 @@ export default function GitHub({ state, update }) {
         )}
       </div>
     </main>
+  )
+}
+
+function OrgHeader({ repos, on = 'Repositories', go }) {
+  const tab = (name, page, text) => (
+    <button type="button" className={`gh-tab gr-tab${on === name ? ' gh-tab-on' : ''}`} aria-current={on === name ? 'page' : undefined} onClick={() => go?.(page ? { page } : {})}>
+      {text}
+    </button>
+  )
+  return (
+    <header className="gh-repo">
+      <div className="gh-repo-title">
+        <span className="ghc-org" aria-hidden="true">
+          BF
+        </span>
+        <b>{gh.ORG}</b>
+      </div>
+      <nav className="gh-tabs" aria-label="Organization">
+        {tab('Repositories', null, `Repositories ${repos}`)}
+        {tab('Secrets', 'Secrets', 'Secrets pipeline')}
+        <span className="gh-tab">People 4</span>
+        <span className="gh-tab">Settings</span>
+      </nav>
+    </header>
   )
 }
 
@@ -106,7 +127,7 @@ function Repo({ state, update, repo, back }) {
       <div className="ghc-page">
         {tab === 'code' && <Code state={state} update={update} repo={repo} mine={mine} openPulls={() => setTab('pulls')} />}
         {tab === 'pulls' && <Pulls state={state} update={update} repo={repo} mine={mine} />}
-        {tab === 'actions' && <Actions state={state} repo={repo} />}
+        {tab === 'actions' && <Actions state={state} update={update} repo={repo} />}
         {tab === 'settings' && <Settings />}
       </div>
     </>
@@ -486,7 +507,7 @@ function Pull({ state, update, repo, pr, back }) {
 
 // ---------- Actions and Settings ----------
 
-function Actions({ state, repo }) {
+function Actions({ state, update, repo }) {
   const [openId, setOpenId] = useState(null)
   const runs = gh.runsOf(state, repo)
   const run = runs.find((r) => r.id === openId)
@@ -514,7 +535,21 @@ function Actions({ state, repo }) {
         </div>
       </div>
     )
+  const names = [...new Set(repo.apps.filter((a) => Object.keys(a.secrets ?? {}).length).map((a) => a.name))]
+  const secretRuns = (state.secretRuns ?? []).filter((r) => names.includes(r.app))
   return (
+    <>
+    {names.length > 0 && (
+      <div className="gh-box gh-pad">
+        <button type="button" className="gh-btn gh-btn-green" onClick={() => update((s) => names.reduce((next, app) => deploySecrets(next, { app }).state, s))}>
+          Deploy secrets from Key Vault
+        </button>{' '}
+        <span className="gh-dim small">.github/workflows/deploy-secrets.yml, for this application only</span>
+      </div>
+    )}
+    {secretRuns.map((r, i) => (
+      <RunLog key={r.id} run={r} open={i === 0} />
+    ))}
     <div className="gh-box">
       <div className="gh-box-head">
         {runs.length} workflow {runs.length === 1 ? 'run' : 'runs'} · .github/workflows/release.yml
@@ -533,6 +568,7 @@ function Actions({ state, repo }) {
         </button>
       ))}
     </div>
+    </>
   )
 }
 

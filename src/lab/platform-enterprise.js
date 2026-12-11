@@ -91,13 +91,16 @@ const CHANNEL_CONTRACTS = {
   // Northwind asked to move from Bronze to Silver. Silver approves itself, so the lab shows it as a request to look at.
   'supplier-exp-api': (env) => [ok('Northwind Supplies', 'Bronze', env === 'Sandbox' ? { wanted: 'Silver', change: true } : {}), ok('Marlow Paper Goods', 'Silver')],
 }
-const clientOf = (def) => {
-  const h = hash(def.name)
-  return { name: def.name, clientId: `${h.slice(0, 4)}-${h.slice(4, 8)}`, clientSecret: `${h.slice(2, 6)}-secret-${parseInt(h.slice(6), 16) % 90 + 10}` }
+// Each environment has its own client application, so Sandbox and Production never share a client secret
+const clientName = (def, env) => (env === 'Production' && LIVE.has(def.name) ? `${def.name}-prd` : def.name)
+const clientOf = (def, env) => {
+  const name = clientName(def, env)
+  const h = hash(name)
+  return { name, clientId: `${h.slice(0, 4)}-${h.slice(4, 8)}`, clientSecret: `${h.slice(2, 6)}-secret-${parseInt(h.slice(6), 16) % 90 + 10}` }
 }
 const callers = DEPLOYED.filter((d) => callsOf(d).length)
 function apiOf(def, i, env) {
-  const contracts = [...(CHANNEL_CONTRACTS[def.name]?.(env) ?? []), ...callers.filter((c) => callsOf(c).includes(def.name)).map((c) => ok(c.name))]
+  const contracts = [...(CHANNEL_CONTRACTS[def.name]?.(env) ?? []), ...callers.filter((c) => callsOf(c).includes(def.name)).map((c) => ok(clientName(c, env)))]
   return newApi(apiIdOf(i, env), {
     name: def.title, assetId: def.asset ?? def.name, version: versionOf(def), apiVersion: def.apiVersion ?? 'v1', env, label: `${def.name}-${short(env)}`, seen: true, t: at(-30 + (i % 20), 11),
     policies: policiesOf(def), tiers: PARTNER.includes(def.name) ? structuredClone(TIERS) : [], contracts,
@@ -112,7 +115,7 @@ function appOf(s, def, i, env, build = def.build) {
   const [replicas, vCores] = sbx ? [1, 0.1] : (def.prd ?? [1, 0.2])
   const c = creds(s, env)
   const calls = callsOf(def)
-  const client = calls.length ? clientOf(def) : null
+  const client = calls.length ? clientOf(def, env) : null
   const b = def.backend
   return newApp(def.name, {
     env, replicas, vCores, target: SPACE, publicEndpoint: def.layer === 'Experience', jar: `${def.name}-${build}-mule-application.jar`, updated: at(-1 - ((i * 7) % 25), 9 + (i % 8)),
@@ -169,7 +172,7 @@ export function addEnterprise(state) {
   // v1 before v2, so Exchange shows the newest version of each asset first
   const order = ESTATE.map((d, i) => ({ d, i })).sort((a, b) => (a.d.asset && a.d.asset === b.d.asset ? (a.d.apiVersion < b.d.apiVersion ? -1 : 1) : a.i - b.i))
   s.assets.push(...order.map(({ d, i }) => assetOf(d, i)))
-  s.clients.push(...structuredClone(CHANNELS), ...callers.map(clientOf))
+  s.clients.push(...structuredClone(CHANNELS), ...callers.map((d) => clientOf(d)), ...callers.filter((d) => LIVE.has(d.name)).map((d) => clientOf(d, 'Production')))
   for (const env of ['Sandbox', 'Production']) {
     ESTATE.forEach((d, i) => {
       if (d.planned || (env === 'Production' && !LIVE.has(d.name))) return

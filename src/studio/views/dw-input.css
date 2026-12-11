@@ -1,0 +1,18 @@
+/* DataWeave colours: the coloured copy and the input share one font and padding, so the letters sit on each other */
+.dw-box { position: relative; flex: 1; min-width: 0; display: flex; }
+.dw-behind { position: absolute; inset: 0; overflow: hidden; white-space: pre; padding: 2px 4px; font: 13px/1.4 Consolas, monospace; pointer-events: none; color: var(--st-text, var(--text)); }
+.dw-box input, .dw-box textarea, .st-pp-ctl .st-tbox.st-fx .dw-box input, .st-pp-ctl .dw-box textarea { position: relative; flex: 1; width: 100%; min-width: 0; padding: 2px 4px; font: 13px/1.4 Consolas, monospace; color: transparent; background: transparent; caret-color: var(--st-text, var(--text)); }
+.dw-box input::placeholder, .dw-box textarea::placeholder { color: var(--st-muted, var(--muted)); }
+.dw-box.is-area { background: var(--st-panel, var(--surface)); }
+.dw-box.is-area .dw-behind { white-space: pre-wrap; overflow-wrap: break-word; border: 1px solid transparent; }
+.dw-box.is-area textarea { border: 1px solid var(--st-border, var(--border)); resize: vertical; }
+.dw-string { color: #4fae62; }
+.dw-keyword { color: #d8822f; }
+.dw-root { color: #b57bd6; }
+.dw-function { color: #3f9ae0; }
+.dw-number { color: #3fb0b0; }
+.dw-operator { color: #d8822f; }
+.dw-comment { color: var(--st-muted, var(--muted)); font-style: italic; }
+/* a literal value: the input shows its own text */
+.dw-box.is-plain .dw-behind { display: none; }
+.dw-box.is-plain input, .st-pp-ctl .st-tbox .dw-box.is-plain input { color: var(--st-text, var(--text)); font: inherit; background: var(--st-panel, var(--surface)); }

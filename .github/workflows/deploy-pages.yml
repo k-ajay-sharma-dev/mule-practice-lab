@@ -41,6 +41,8 @@ jobs:
       - run: npm run check-failure-studio
       # the build also validates every problem file and fails on a broken one, so a bad edit never goes live
       - run: npm run build
+      # a tab left open still asks for the files of its own build: keep them online (see the script)
+      - run: node scripts/keep-old-assets.js "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/" dist
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

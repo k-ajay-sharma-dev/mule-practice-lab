@@ -26,6 +26,19 @@ async function trim() {
   for (const req of keys.slice(0, Math.max(0, keys.length - MAX_FILES))) await cache.delete(req)
 }
 
+// A computer that has just woken from sleep often has no network for a moment, and a file that fails once stays failed
+// for the whole tab. So the request is tried again before it is given up.
+async function retry(req) {
+  for (const wait of [500, 1500, 3000]) {
+    try {
+      return await fetch(req)
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, wait))
+    }
+  }
+  return fetch(req)
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request
   if (req.method !== 'GET') return
@@ -56,7 +69,7 @@ self.addEventListener('fetch', (event) => {
       caches.open(FILES).then(async (cache) => {
         const saved = await cache.match(req)
         if (saved) return saved
-        const res = await fetch(req)
+        const res = await retry(req)
         if (res.ok) {
           cache.put(req, res.clone())
           event.waitUntil(trim())

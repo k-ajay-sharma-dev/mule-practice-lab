@@ -16,6 +16,7 @@ export const TICKET_PATH = [
       ['payment-key', 'Use the logs to learn what an outside provider answers.'],
       ['bad-release', 'Link a failure to a recent change and undo it safely.'],
       ['client-secret-expired', 'Find which caller is refused, one layer down, and why.'],
+      ['pim-token-rotated', 'Take a provider rotation from the key vault to every app that needs it.'],
     ],
   },
   {

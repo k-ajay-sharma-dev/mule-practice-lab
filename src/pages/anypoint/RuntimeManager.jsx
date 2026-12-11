@@ -12,6 +12,7 @@ import { NodeTable, ServersPage } from './Servers.jsx'
 import { Btn, Chart, Check, Dot, Errors, Field, Input, Link, Modal, Note, Select, SideNav, Table, Tabs } from './parts.jsx'
 import { bucketsOf, COLORS, lively } from './charts.js'
 import { DeployProgress, pendingLines, useDeployStage } from './deploy-progress.jsx'
+import { secretRows, VAULT } from '../../lab/brightmart-secrets.js'
 import './skins/runtime-manager.css'
 
 const MASK = '••••••'
@@ -93,6 +94,7 @@ function AppPage({ app, tab, state, update, go }) {
         {app.status === 'Stopped' ? <Btn onClick={() => update((s) => startApp(s, app.name))}>Start</Btn> : <Btn disabled={app.status === 'Starting'} onClick={() => update((s) => stopApp(s, app.name))}>Stop</Btn>}
         {app.status === 'Running' && <Btn onClick={() => update((s) => restartApp(s, app.name))}>Restart</Btn>}
       </div>
+      {(tab === 'Dashboard' || tab === 'Settings') && <VaultStatus app={app} state={state} go={go} />}
       {tab === 'Dashboard' && <Overview app={app} state={state} update={update} go={go} />}
       {tab === 'Logs' && <Logs app={app} state={state} update={update} />}
       {tab === 'Schedules' && <Schedules app={app} state={state} update={update} />}
@@ -100,6 +102,19 @@ function AppPage({ app, tab, state, update, go }) {
       {tab === 'Object Store' && <ObjectStore app={app} update={update} />}
       {tab === 'History' && <History app={app} state={state} update={update} go={go} />}
     </>
+  )
+}
+
+// Where the protected properties of the application come from, and whether the vault has something newer
+function VaultStatus({ app, state, go }) {
+  const rows = secretRows(state, { env: app.env, app: app.name })
+  if (!rows.length) return null
+  const behind = rows.filter((r) => r.status !== 'in sync')
+  return (
+    <p className={behind.length ? undefined : 'pc-dim'} role="status">
+      {behind.length ? `⚠ Secrets differ from Key Vault: ${behind.map((r) => `${r.key} ${r.status}`).join(', ')}. ` : `Secrets: ${rows.length} protected ${rows.length === 1 ? 'property' : 'properties'} from Key Vault ${VAULT}, in sync. `}
+      <Link onClick={() => go({ product: 'GitHub', page: 'Secrets' })}>Secrets pipeline</Link>
+    </p>
   )
 }
 

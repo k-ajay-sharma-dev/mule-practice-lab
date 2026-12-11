@@ -9,6 +9,7 @@ import { globalsOf, insertGlobal, rawGlobal, replaceGlobal } from '../editor/xml
 import { FormDialog } from '../editor/GlobalDialogs.jsx'
 import { editGlobal, prefixOf, typeForElement } from '../editor/global-types.js'
 import TransformEditor from './TransformEditor.jsx'
+import { DwInput } from './dw-input.jsx'
 
 const HEAVY = ['connectors', 'database', 'files', 'messaging', 'enterprise', 'modules']
 const isEmpty = (v) => v === undefined || v === null || String(v).trim() === ''
@@ -63,9 +64,9 @@ const unwrap = (v) => String(v ?? '').trim().replace(/^#\[\s*([\s\S]*?)\s*\]$/, 
 // the expression between the brackets, with the spaces as typed
 const inner = (v) => (isExprText(v) ? String(v).trim().slice(2, -1) : String(v))
 
-function Field({ field, value, onChange }) {
+function Field({ field, value, onChange, startFx = false }) {
   const v = value ?? ''
-  const [fxOn, setFxOn] = useState(field.type === 'expression' && isExprText(v))
+  const [fxOn, setFxOn] = useState(field.type === 'expression' && (isExprText(v) || (startFx && v === '')))
   const canFx = field.type === 'expression' || field.type === 'text'
   const fx = canFx && (fxOn || isExprText(v))
   const toggleFx = () => {
@@ -94,8 +95,11 @@ function Field({ field, value, onChange }) {
         </span>
       </span>
     )
-  else if (field.type === 'textarea')
-    input = <textarea id={id} rows={field.key === 'sql' ? 6 : 3} value={v} onChange={(e) => onChange(e.target.value)} aria-invalid={bad || undefined} />
+  else if (field.type === 'textarea') {
+    // SQL stays plain; an expression in a text area is coloured like the one-line fields
+    const props = { id, rows: field.key === 'sql' ? 6 : 3, value: v, onChange: (e) => onChange(e.target.value), 'aria-invalid': bad || undefined }
+    input = field.key !== 'sql' && (isExprText(v) || field.key === 'inputParameters') ? <DwInput area {...props} /> : <textarea {...props} />
+  }
   else if (field.type === 'number' && field.property)
     // digits are kept as a number, a ${property} as text
     input = <input id={id} type="text" value={v} onChange={(e) => onChange(/^\d+$/.test(e.target.value) ? Number(e.target.value) : e.target.value)} />
@@ -106,13 +110,13 @@ function Field({ field, value, onChange }) {
       // as in Studio, #[ and ] stay where they are and only the expression between them is typed
       <span className={fx ? 'st-tbox st-fx' : 'st-tbox'}>
         {fx && <span className="st-fx-mark" aria-hidden="true">#[</span>}
-        <input
+        <DwInput
+          colours={fx}
           id={id}
           type="text"
           value={fx ? inner(v) : v}
           list={fx ? `${id}-list` : undefined}
           placeholder={fx ? 'for example payload.id' : undefined}
-          spellCheck={fx ? false : undefined}
           autoComplete="off"
           onChange={(e) => onChange(fx && !isExprText(e.target.value) ? `#[${e.target.value}]` : e.target.value)}
           aria-invalid={bad || undefined}
@@ -202,14 +206,34 @@ function paramsToRows(v) {
 }
 const rowsToParams = (rows) => (rows.length ? `#[{ ${rows.map((r) => `${r.name.trim()}: ${r.value}`).join(', ')} }]` : '')
 
+// Input parameters as in Studio: one DataWeave expression, #[{ name: value }]. The table is the same value as rows, for
+// the simple shape; switching either way keeps what is typed.
 function ParamsTable({ field, value, onChange }) {
-  const [rows, setRows] = useState(() => paramsToRows(value))
-  if (rows === null) return <Field field={field} value={value} onChange={onChange} />
+  const [table, setTable] = useState(false)
+  const [rows, setRows] = useState([])
+  const parsed = paramsToRows(value)
   const change = (r) => {
     setRows(r)
     onChange(rowsToParams(r.filter((x) => x.name.trim())))
   }
-  return <KvTable title="Input Parameters" nameLabel="Name" valueLabel="Value" rows={rows} onChange={change} />
+  const toTable = () => {
+    setRows(parsed ?? [])
+    setTable(true)
+  }
+  return (
+    <>
+      <div className="st-params-mode" role="group" aria-label="How to write the input parameters">
+        <button type="button" aria-pressed={!table} onClick={() => setTable(false)}>Expression (fx)</button>
+        <button type="button" aria-pressed={table} disabled={parsed === null} title={parsed === null ? 'This expression is too complex for a table' : undefined} onClick={toTable}>Table</button>
+      </div>
+      {table ? (
+        <KvTable title="Input Parameters" nameLabel="Name" valueLabel="Value" rows={rows} onChange={change} />
+      ) : (
+        // an empty expression is no parameters at all
+        <Field field={field} value={value} startFx onChange={(v) => onChange(v === '#[]' ? '' : v)} />
+      )}
+    </>
+  )
 }
 
 // The Connector configuration of a connector component: the global elements of the file of its type, + opens the Create

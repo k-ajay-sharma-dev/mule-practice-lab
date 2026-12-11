@@ -206,13 +206,14 @@ export const FAULTS = [
       '401 means the provider does not accept the key. Providers rotate keys: check the Inbox of the console.',
       'The new key is in the key vault brightmart-kv, secret psp-apikey-sbx. The app reads it from the secure property psp.api.key.',
     ],
-    answer: 'The payment provider rotated its sandbox key and payments-sys-api still had the old one, so it got 401. Copy the value of psp-apikey-sbx from the key vault brightmart-kv, put it in the property psp.api.key of payments-sys-api (Runtime Manager, Settings, Properties) and apply the changes. In real work, plan key rotations with an overlap of both keys and an expiry alert.',
+    answer: 'The payment provider rotated its sandbox key and payments-sys-api still had the old one, so it got 401. The new key is already in the key vault brightmart-kv (psp-apikey-sbx), the master copy. Run the pipeline "Deploy secrets from Key Vault" for payments-sys-api (GitHub, Secrets pipeline): it sets the protected property psp.api.key and restarts the app. In real work, nobody types a key, and you plan key rotations with an overlap of both keys and an expiry alert.',
     place: { product: 'Runtime Manager', app: 'payments-sys-api', tab: 'Settings' },
     prepare: (state) => appIn(state, 'payments-sys-api').secrets['psp.api.key'],
     inject: (state) =>
       change(deploySecret(state, 'payments-sys-api', 'psp.api.key', 'psp-sbx-2025'), (s) => {
         const kv = s.systems?.vaults?.['brightmart-kv']
-        if (kv) kv.secrets[KEY_NAME] = { versions: [{ id: '7a3f19c2d4e84b6f9c015d2e8a41b7f0', value: 'psp-sbx-2026', created: s.clock, enabled: true, contentType: 'API key' }] }
+        // the security team stored it: normally the version the vault was filled with
+        if (kv && kv.secrets[KEY_NAME]?.versions.at(-1).value !== 'psp-sbx-2026') (kv.secrets[KEY_NAME] ??= { versions: [] }).versions.push({ id: '7a3f19c2d4e84b6f9c015d2e8a41b7f0', value: 'psp-sbx-2026', created: s.clock, enabled: true, contentType: 'API key' })
         s.mail.push({
           t: s.clock,
           to: 'you@brightmart.example',
@@ -224,7 +225,6 @@ export const FAULTS = [
     healed: (state) => works(state, [[WEB, CHECKOUT]]),
     restore: (state, before) =>
       change(restoreSecret(state, 'payments-sys-api', 'psp.api.key', before), (s) => {
-        delete s.systems?.vaults?.['brightmart-kv']?.secrets[KEY_NAME]
         s.mail = s.mail.filter((m) => m.subject !== MAIL_SUBJECT)
       }),
   }),
@@ -575,7 +575,7 @@ export const FAULTS = [
       '401 from every Process API, for one caller only: the credentials of web-shop-exp-api are refused. The app has client.id and client.secret properties for these calls.',
       'Check the Inbox of the console and Exchange, My applications: the client secret of the client application web-shop-exp-api is not the one in the properties of the app any more.',
     ],
-    answer: 'The client secret of the client application web-shop-exp-api expired and a new one was issued, but the app still sent the old secret in client.secret, so every Process API refused it with 401 and the web shop answered 500. Copy the new secret from Exchange, My applications (web-shop-exp-api), put it in the property client.secret of web-shop-exp-api in Runtime Manager (Settings, Properties, protected) and apply the changes. In real work, secrets have an expiry alert weeks ahead, and the rotation keeps the old secret valid until every app has the new one.',
+    answer: 'The client secret of the client application web-shop-exp-api expired and a new one was issued, but the app still sent the old secret in client.secret, so every Process API refused it with 401 and the web shop answered 500. The new secret was stored in the key vault brightmart-kv (web-shop-exp-api-clientsecret-sbx), the master copy. Run the pipeline "Deploy secrets from Key Vault" for web-shop-exp-api (GitHub, Secrets pipeline): it sets the protected property client.secret and restarts the app. In real work, secrets have an expiry alert weeks ahead, and the rotation keeps the old secret valid until every app has the new one.',
     place: { product: 'Runtime Manager', app: 'web-shop-exp-api', tab: 'Settings' },
     prepare: (state) => ({ client: state.clients.find((c) => c.name === WEB.app)?.clientSecret ?? null, app: appIn(state, WEB.app)?.secrets?.['client.secret'] ?? null }),
     inject: (state, before) =>
@@ -583,6 +583,7 @@ export const FAULTS = [
         const c = s.clients.find((x) => x.name === WEB.app)
         if (!c) return
         c.clientSecret = rotated(before.client)
+        s.systems?.vaults?.['brightmart-kv']?.secrets[WEB_SECRET]?.versions.push({ id: WEB_VERSION, value: c.clientSecret, created: s.clock, enabled: true, contentType: 'client secret' })
         s.mail.push({
           t: s.clock,
           to: 'you@brightmart.example',
@@ -597,6 +598,8 @@ export const FAULTS = [
       return change(s, (x) => {
         const c = x.clients.find((y) => y.name === WEB.app)
         if (c && before?.client) c.clientSecret = before.client
+        const stored = x.systems?.vaults?.['brightmart-kv']?.secrets[WEB_SECRET]
+        if (stored) stored.versions = stored.versions.filter((v) => v.id !== WEB_VERSION)
         x.mail = x.mail.filter((m) => m.subject !== SECRET_MAIL)
       })
     },
@@ -916,6 +919,55 @@ export const FAULTS = [
     },
     restore: (state, before) => (before?.up === false || state.mailServer?.up !== false ? state : setMailServer(state, { up: true })),
   }),
+  fault({
+    id: 'pim-token-rotated',
+    ticket: {
+      no: 'INC0041019',
+      priority: 'P2',
+      reporter: { name: 'Lena Dorsey', role: 'Integration lead' },
+      via: 'Service desk portal',
+      subject: 'Product pages fail since the PIM token rotation',
+      report: 'The PIM vendor rotated our test token this morning, as planned. The security team has already stored the new one in Key Vault. Since then product pages in the Sandbox web shop show an error. Please get the new token into the applications the proper way, and do not type it anywhere.',
+    },
+    look: [logs('products-sys-api'), { label: 'Key vault brightmart-kv', place: { product: 'Azure Key Vault' } }, { label: 'GitHub, Secrets pipeline', place: { product: 'GitHub', page: 'Secrets' } }],
+    title: 'A rotated token is in the vault, not in the apps',
+    symptom: 'Product pages fail in the web shop. The new token is already in the key vault.',
+    tryIt: 'In the web shop, open the product.',
+    where: 'The logs of products-sys-api, then the secret in the key vault and the status column of the Secrets pipeline.',
+    hints: [
+      'Follow the failed product call down the layers. What does the PIM answer?',
+      '401: the PIM no longer accepts the old token. The vault has a newer version of pim-token-sbx, but a running app keeps the properties it was deployed with.',
+      'Open GitHub, Secrets pipeline. Which applications show "out of date"? More than one uses this token.',
+    ],
+    answer: 'The vendor rotated the token and the new version was stored in brightmart-kv (pim-token-sbx), but products-sys-api and products-sys-api-v1 still ran with the old one, so the PIM answered 401. A new version in the vault reaches an app only when it is deployed again: run "Deploy secrets from Key Vault" for the Sandbox (GitHub, Secrets pipeline). In real work, a rotation is one step in the vault and one pipeline run, with an overlap where both tokens work.',
+    place: { product: 'GitHub', page: 'Secrets' },
+    prepare: (state) => ({ keys: state.backends?.pim?.keys ?? null, apps: PIM_APPS.map((n) => appIn(state, n)?.secrets['pim.token']) }),
+    inject: (state) =>
+      change(setBackend(state, 'pim', { keys: { Sandbox: PIM_NEW } }), (s) => {
+        s.systems?.vaults?.['brightmart-kv']?.secrets[PIM_SECRET]?.versions.push({ id: PIM_VERSION, value: PIM_NEW, created: s.clock, enabled: true, contentType: 'API key' })
+        s.mail.push({ t: s.clock, to: 'you@brightmart.example', subject: PIM_MAIL, body: 'Hello,\n\nwe rotated the API token of your test environment. The old token is no longer accepted. Your security team has stored the new one in the key vault brightmart-kv as pim-token-sbx.\n\nThe PIM team', source: 'PIM vendor' })
+      }),
+    // the product page works, and both apps hold what the vault holds today
+    healed: (state) => {
+      const current = state.systems?.vaults?.['brightmart-kv']?.secrets[PIM_SECRET]?.versions.at(-1)
+      return Boolean(current?.enabled) && PIM_APPS.every((n) => appIn(state, n)?.secrets['pim.token'] === current.value) && works(state, [[WEB, PRODUCT]])
+    },
+    restore: (state, before) => {
+      let s = change(state, (x) => {
+        if (x.backends?.pim) {
+          if (before?.keys) x.backends.pim.keys = before.keys
+          else delete x.backends.pim.keys
+        }
+        const stored = x.systems?.vaults?.['brightmart-kv']?.secrets[PIM_SECRET]
+        if (stored) stored.versions = stored.versions.filter((v) => v.value !== PIM_NEW)
+        x.mail = x.mail.filter((m) => m.subject !== PIM_MAIL)
+      })
+      PIM_APPS.forEach((n, i) => {
+        if (before?.apps?.[i]) s = restoreSecret(s, n, 'pim.token', before.apps[i])
+      })
+      return s
+    },
+  }),
 ]
 
 const CONSUMER = 'warehouse-consumer'
@@ -944,6 +996,14 @@ const inboxOf = (state, address) => state.mailServer?.accounts?.[address]?.folde
 const EVENTS_QUEUE = 'order-events'
 const SKU = 'H-500'
 const SECRET_MAIL = 'Client secret expired: web-shop-exp-api'
+const WEB_SECRET = 'web-shop-exp-api-clientsecret-sbx'
+const WEB_VERSION = 'c4d81e2a9b7f4c36a1e50d9f2b6a8c17'
+// the token rotation of the PIM: one vault secret, two apps
+const PIM_SECRET = 'pim-token-sbx'
+const PIM_APPS = ['products-sys-api', 'products-sys-api-v1']
+const PIM_NEW = 'pim-sbx-2027'
+const PIM_VERSION = 'e91b47d05c2a4f8bb36a7d1c58f0a924'
+const PIM_MAIL = 'Your API token for the test environment was rotated'
 // the next secret: the old one with a new suffix
 function rotated(old) {
   const [, stem, n] = String(old ?? 'secret').match(/^(.*?)(?:-r(\d+))?$/)

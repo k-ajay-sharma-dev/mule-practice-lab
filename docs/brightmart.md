@@ -407,6 +407,27 @@ A proposal or allocation is only marked when approved; the Mule app carries it o
 what has to go waits and is applied once. A record the hub refuses stays on Interfaces until the source is right and
 someone resends it. Engine: `src/lab/brightmart-merch.js` and `brightmart-merch-feeds.js`.
 
+## Secrets at Brightmart
+
+One rule: Azure Key Vault (`brightmart-kv`) holds the master copy of every secret. Applications get a copy at deploy time. Nobody types a secret into an application.
+
+```
+Key Vault  ->  CI/CD pipeline  ->  protected (hidden) property  ->  Mule application
+```
+
+- **Secret or not.** Passwords, API keys, tokens and client secrets are secrets. Hosts, URLs, folders and client IDs are ordinary properties and stay readable.
+- **Naming.** `<owner>-<kind>-<sbx|prd>`: `psp-apikey-sbx`, `erp-password-prd`, `catalog-prc-api-clientsecret-sbx`. The owner is the system that checks the secret, or the application for its own client secret. A credential that two applications use is stored once. Sandbox and Production have separate entries and separate values; each Production application that calls other APIs has its own client application (`...-prd`). The older entries without a suffix (`sftp-password`, `db-password`, `blob-sas-token`) belong to the guided exercises.
+- **The pipeline.** GitHub, Secrets pipeline: "Deploy all applications" or "Deploy" on one row. The log shows each secret read (value `***`), each protected property set and each restart. An application that already has the current values is not restarted.
+- **The pipeline's identity.** `brightmart-cicd`, an app registration with a federated credential (OpenID Connect): Entra ID trusts the short-lived token of the GitHub job, so no password is stored. On the vault it has only get and list. A pipeline running in Azure would use a managed identity the same way.
+- **Drift.** A running application keeps the properties it was deployed with. When the vault gets a new version, the pipeline page and the application page in Runtime Manager show "out of date" until the secrets are deployed again.
+- **Practise it.** Support ticket INC0041019: a provider rotates a token, the vault has the new one, and the applications still fail.
+
+### Interview answer
+
+*"How do you handle secrets in your Mule applications?"*
+
+"The master copy of every secret is in Azure Key Vault, one entry per credential and environment. The code and the repository hold no secret, only property names. At deploy time the pipeline signs in to the vault without a stored password, using a federated credential or a managed identity that can only get and list, reads the secrets and passes them to the application as protected properties, so Runtime Manager never shows them and the logs mask them. A rotation is a new version in the vault followed by a pipeline run that restarts the applications that use it. The trade-off is that a running application keeps the old value until it is redeployed, so I watch for drift and ask providers for an overlap period. If an application must pick up a new value without a deployment, it can read the vault at run time with its own identity, at the cost of a dependency on the vault while it runs."
+
 ## How to practise
 
 **Guided scenarios** (Brightmart apps > Guided scenarios; `src/lab/brightmart-scenarios.js`). Each scenario is a list

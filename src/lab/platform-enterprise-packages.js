@@ -264,8 +264,10 @@ function backendFault(ctx, def, flow) {
     if (own) return { ...at, ...own.op, type: own.type, message: own.down(host) }
     return { ...at, name: `Call ${ENTERPRISE_BACKENDS[b.id].name}`, dsl: `<http:request method="GET" doc:name="Call backend" config-ref="${configName(def.name)}">`, type: 'HTTP:CONNECTIVITY', message: `HTTP request to '${host}' failed: Connection refused.` }
   }
-  if (ctx.props[b.secret] !== secretOf(def, env) && own) return { ...at, ...own.op, type: own.type, message: own.login }
-  if (ctx.props[b.secret] !== secretOf(def, env))
+  // what the system accepts today: a rotation by its provider replaces the value it started with
+  const accepted = live.keys?.[env] ?? secretOf(def, env)
+  if (ctx.props[b.secret] !== accepted && own) return { ...at, ...own.op, type: own.type, message: own.login }
+  if (ctx.props[b.secret] !== accepted)
     return b.kind === 'db'
       ? { ...at, name: 'Select', dsl: '<db:select doc:name="Select" config-ref="Database_Config">', type: 'DB:CONNECTIVITY', message: `Login failed for user 'mule_${def.name.split('-')[0]}'.` }
       : { ...at, name: `Call ${ENTERPRISE_BACKENDS[b.id].name}`, dsl: `<http:request method="GET" doc:name="Call backend" config-ref="${configName(def.name)}">`, type: 'HTTP:UNAUTHORIZED', message: `HTTP GET on resource '${host}' failed: unauthorized (401). The API key is not valid or has expired.` }
