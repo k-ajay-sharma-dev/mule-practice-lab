@@ -27,7 +27,9 @@
     "check-golive-33": "node scripts/check-golive-33.js",
     "check:all": "node scripts/check-all.js",
     "check:part": "node scripts/check-all.js --part",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "build:app-code": "node scripts/build-app-code.js",
+    "check-app-code": "node scripts/check-app-code.js"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

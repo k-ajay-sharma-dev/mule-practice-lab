@@ -3456,3 +3456,32 @@ tr.ms-gr-bad td { color: #b10e1c; }
 /* Anypoint Studio inside the console */
 .pc-main.pc-studio { padding: 0; overflow: hidden; }
 .pc-main.pc-studio > .st-root.st-embedded { height: 100%; }
+
+/* the app picker above Studio in the practice console */
+.studio-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.studio-pick select {
+  min-width: 260px;
+  padding: 5px 8px;
+  border: 1px solid var(--pc-line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--pc-ink);
+  font: inherit;
+}
+.studio-browse {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.studio-browse > .pc-studio {
+  flex: 1;
+  min-height: 600px;
+}

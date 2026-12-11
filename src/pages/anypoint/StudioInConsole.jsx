@@ -8,15 +8,76 @@ import { autodiscoveryOf, studioFiles } from '../../studio/scaffold.js'
 // the project is marked as one whose finished task still needs its commit (or not any more)
 const withFlag = (s, name, needsCommit) => ({ ...s, studio: s.studio.map((p) => (p.name === name ? { ...p, needsCommit } : p)) })
 
+// The layers of the running apps, by the ending of their names
+const LAYERS = [
+  ['Experience APIs', /-(exp-api|eapi)(-v\d+)?$/],
+  ['Process APIs', /-(prc-api|papi)(-v\d+)?$/],
+  ['System APIs', /-(sys-api|sapi)(-v\d+)?$/],
+  ['Jobs and integrations', /./],
+]
+const grouped = (names) => {
+  const left = new Set(names)
+  return LAYERS.map(([label, re]) => {
+    const list = [...left].filter((n) => re.test(n))
+    list.forEach((n) => left.delete(n))
+    return [label, list]
+  }).filter(([, list]) => list.length)
+}
+// what the learner types into the code of a running app stays until the page is reloaded; nothing is deployed from it
+const typed = new Map()
+
+// In the practice console (no lab task) Studio also opens the code of every running app, chosen from a list above it.
+export default function StudioInConsole(props) {
+  const browsing = !props.state.studioTasks
+  const [code, setCode] = useState(null)
+  useEffect(() => {
+    if (browsing) import('../../lab/app-code.json').then((m) => setCode(m.default))
+  }, [browsing])
+  if (!browsing) return <Studio {...props} />
+  if (!code) return <p className="muted">Loading the code of the apps...</p>
+  const { state, place, go } = props
+  const own = state.studio.map((p) => p.name)
+  const names = Object.keys(code).filter((n) => !own.includes(n))
+  const picked = place.project && (code[place.project] || own.includes(place.project)) ? place.project : (own.at(-1) ?? names.find((n) => /-sys-api$/.test(n)) ?? names[0])
+  const running = own.includes(picked) ? null : picked
+  return (
+    <div className="studio-browse">
+      <div className="studio-pick">
+        <label>
+          Application{' '}
+          <select value={picked} onChange={(e) => go({ project: e.target.value })}>
+            {own.length > 0 && (
+              <optgroup label="Your projects">
+                {own.map((n) => (
+                  <option key={n}>{n}</option>
+                ))}
+              </optgroup>
+            )}
+            {grouped(names).map(([label, list]) => (
+              <optgroup key={label} label={label}>
+                {list.map((n) => (
+                  <option key={n}>{n}</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        {running && <span>The code of a running app, to read and learn from. Changes here are not deployed.</span>}
+      </div>
+      <Studio {...props} key={picked} shown={running ? { name: running, files: typed.get(running) ?? code[running].files } : null} />
+    </div>
+  )
+}
+
 // Anypoint Studio inside the Platform Lab. A Studio project is the project of the lab (state.studio): File > Import makes
 // it from an API published in Exchange, the files the learner edits are kept in it, API Autodiscovery in the main file
 // becomes the autodiscovery of the project, and Team > Commit and Push builds the jar through the release pipeline.
-export default function StudioInConsole({ state, update, place, go }) {
+function Studio({ state, update, place, go, shown }) {
   // With several projects, Studio opens the first one whose task is still open (not done, or not committed yet), chosen when
   // the page opens so the project does not change under the learner who has just finished its task. Else the last project.
   // (a task with noJar needs no commit)
   const [pending] = useState(() => state.studio.find((p) => state.studioTasks?.[p.assetId] && !(p.taskDone && (state.studioTasks[p.assetId].noJar || (p.jar && !p.needsCommit))))?.name)
-  const project = state.studio.find((p) => p.name === place.project) ?? state.studio.find((p) => p.name === pending) ?? state.studio.at(-1)
+  const project = shown ?? state.studio.find((p) => p.name === place.project) ?? state.studio.find((p) => p.name === pending) ?? state.studio.at(-1)
   const name = project?.name
   const live = useRef({ update, name })
   live.current = { update, name }
@@ -44,11 +105,15 @@ export default function StudioInConsole({ state, update, place, go }) {
   }, [mirror])
   const onFiles = useCallback(
     (files) => {
+      if (shown) {
+        typed.set(shown.name, files)
+        return
+      }
       latest.current = { name: live.current.name, files }
       clearTimeout(timer.current)
       timer.current = setTimeout(send, 400)
     },
-    [send],
+    [send, shown],
   )
   // an edit still waiting for the timer goes to the lab when Studio closes or the page unloads
   useEffect(() => {
@@ -61,7 +126,7 @@ export default function StudioInConsole({ state, update, place, go }) {
 
   const projectAssetId = project?.assetId
   // Studio is a window of its own: it opens maximized, and Restore Down puts it inside the console
-  const [big, setBig] = useState(() => sessionStorage.getItem('studio-lab-window') !== 'restored')
+  const [big, setBig] = useState(() => !shown && sessionStorage.getItem('studio-lab-window') !== 'restored')
   const resize = useCallback((value) => {
     sessionStorage.setItem('studio-lab-window', value ? 'maximized' : 'restored')
     setBig(value)
@@ -101,7 +166,7 @@ export default function StudioInConsole({ state, update, place, go }) {
     [assets, name, project?.jar, projectAssetId, project?.taskDone, state.studio, state.studioTasks, onFiles, send, mirror, update, go, big, resize],
   )
   const start = useMemo(
-    () => (project ? { project: { name: project.name, files: studioFiles(project) }, open: project.open ?? `src/main/mule/${project.name}.xml` } : { project: { name: 'workspace', files: {} }, open: null }),
+    () => (project ? { project: { name: project.name, files: shown ? shown.files : studioFiles(project) }, open: project.open ?? `src/main/mule/${project.name}.xml` } : { project: { name: 'workspace', files: {} }, open: null }),
     // the project is read once, when Studio opens it: later changes of the lab state must not reset what the learner is editing
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [name],
