@@ -7,6 +7,7 @@ import {
   removeFile, removeShare, sasState, secretUri, setNetwork, setSecretVersion, setSystemUp, setTier, setVaultAccess, setVaultModel, setVaultRoles, TIERS, VAULT_PERMS, VAULT_ROLES,
 } from '../../lab/platform-systems.js'
 import { copyBlob, makeCurrentVersion, moveShareFiles, parseLifecycle, setBlobHeaders, setCors, setLease, setLifecycle, setShareQuota, touchShareFiles } from '../../lab/platform-azure.js'
+import { PIPELINE } from '../../lab/brightmart-secrets.js'
 import { Check, Copy, Input, Select } from './parts.jsx'
 import './skins/azure-storage.css'
 
@@ -1312,7 +1313,7 @@ function VersionPane({ state, update, v, name, ver, onClose }) {
 }
 
 // the deployed apps, the app registrations a lab made before its app is deployed, and who already has access
-const principals = (state, v) => [...new Set([...state.apps.map((a) => a.name), ...(state.systems?.principals ?? []), ...Object.keys(v.access), ...Object.keys(v.roles)])]
+const principals = (state, v) => [...new Set([PIPELINE, ...state.apps.map((a) => a.name), ...(state.systems?.principals ?? []), ...Object.keys(v.access), ...Object.keys(v.roles)])]
 function Policies({ state, update, v }) {
   const [edit, setEdit] = useState(null) // { principal, perms, isNew }
   if (v.model !== ACCESS_MODELS[0])

@@ -3485,3 +3485,8 @@ tr.ms-gr-bad td { color: #b10e1c; }
   flex: 1;
   min-height: 600px;
 }
+
+.pl-vault { margin-top: 10px; padding: 8px 10px; border: 1px solid #1ba1e2; border-radius: 6px; }
+.pl-vault p { margin: 4px 0; }
+.pl-vault ol, .pl-vault ul { margin: 4px 0; padding-left: 18px; }
+.pl-vault code { word-break: break-all; }

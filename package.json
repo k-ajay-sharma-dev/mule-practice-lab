@@ -29,7 +29,9 @@
     "check:part": "node scripts/check-all.js --part",
     "lint": "eslint .",
     "build:app-code": "node scripts/build-app-code.js",
-    "check-app-code": "node scripts/check-app-code.js"
+    "check-app-code": "node scripts/check-app-code.js",
+    "build:vault-steps": "node scripts/build-vault-steps.js",
+    "check-vault-steps": "node scripts/check-vault-steps.js"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
