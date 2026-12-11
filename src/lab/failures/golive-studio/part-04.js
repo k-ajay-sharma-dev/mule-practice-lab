@@ -226,7 +226,7 @@ const files = {
   title: SCANNER_STUDIO_STEP,
   about: 'The share, the three folders and the SAS of the console step, as the System API uses them.',
   taskTitle: 'Connect the scanner files System API to the file share',
-  brief: `${FILES_APP} writes the pick lists of the warehouse to the Azure Files share and reads the scan files of the handheld scanners. The console step of the day made the share, its folders and a SAS, and the deployment sets share.account, share.name, share.picksDir, share.scansDir, share.errorDir and the protected share.sas. Build the app so that it uses exactly those names. CloudHub cannot mount the share, so it calls the File REST API with an HTTP Request over HTTPS, and the SAS goes at the end of the path as p('secure::share.sas'). The SAS typed in config.yaml must go. ${PICKS} writes a pick list every 15 minutes. ${SCANS} reads the scan files every minute and copies a file that cannot be read to the error folder.`,
+  brief: `${FILES_APP} writes the pick lists of the warehouse to the Azure Files share and reads the scan files of the handheld scanners. The console step of the day made the share, its folders and a SAS, and the deployment sets share.account, share.name, share.picksDir, share.scansDir, share.errorDir and the protected share.sas. Build the app so that it uses exactly those names. CloudHub cannot mount the share, so it calls the File REST API with an HTTP Request over HTTPS, and the SAS goes at the end of the path as p('secure::share.sas'). The SAS typed in config.yaml must go. ${PICKS} runs every 15 minutes: it gets the next pick list as CSV from the warehouse system (GET /api/pick-lists/next with an HTTP Request configuration Wms_Config, HTTPS to @{wms.host}; add wms.host "wms.brightmart.lab" to config.yaml) and writes it to the share. ${SCANS} runs every minute: it lists the scans folder (the SAS, then &restype=directory&comp=list), and in a For Each it reads each file with its own GET. When the first line of a file is not bin,sku,counted it raises APP:BAD_SCAN_FILE. A Try scope around one file has an On Error Continue that logs the problem and copies the file to the error folder, so the next file is still read. Remembering which files are already booked is left out of this task.`,
   starter: `<flow name="${PICKS}">
   <logger level="INFO" message="Pick list run"/>
 </flow>`,
@@ -242,9 +242,15 @@ share:
     chk('Properties', 'The SAS is not in config.yaml: it is the protected property share.sas', { in: 'config.yaml', not: 'sas\\s*:' }),
     chk('Global Elements', PROPS, { has: HAS_PROPS }),
     chk('Global Elements', 'An HTTP Request configuration Files_Config: HTTPS to the host of the account, ${share.account}.file.core.windows.net', { has: `<http:request-config[^>]*name="Files_Config".*?${at('http:request-connection', { protocol: 'HTTPS', host: `${ph('share.account')}\\.file\\.core\\.windows\\.net` })}` }),
+    chk('Properties', 'config.yaml has the warehouse system host: wms.host', { in: 'config.yaml', has: keys('wms', 'host') }),
+    chk('Global Elements', 'An HTTP Request configuration Wms_Config: HTTPS to the host ${wms.host}', { has: `<http:request-config[^>]*name="Wms_Config".*?${at('http:request-connection', { protocol: 'HTTPS', host: ph('wms.host') })}` }),
+    chk(`Flow ${PICKS}`, 'The pick list comes from the warehouse system: an HTTP Request GET with Wms_Config, before the PUT', { flow: PICKS, has: '<http:request(?=[^>]*method="GET")(?=[^>]*config-ref="Wms_Config").*?<http:request(?=[^>]*method="PUT")' }),
     chk(`Flow ${PICKS}`, 'A Scheduler every 15 minutes, then an HTTP Request PUT into the folder share.picksDir with the SAS', { flow: PICKS, has: '<scheduler>.*?frequency="15"\\s+timeUnit="MINUTES".*?<http:request(?=[^>]*method="PUT")(?=[^>]*share\\.picksDir)(?=[^>]*secure::share\\.sas)' }),
     chk(`Flow ${SCANS}`, 'A second flow, scans-flow, with a Scheduler every minute and an HTTP Request GET on the folder share.scansDir with the SAS', { flow: SCANS, has: '<scheduler>.*?frequency="1"\\s+timeUnit="MINUTES".*?<http:request(?=[^>]*method="GET")(?=[^>]*share\\.scansDir)(?=[^>]*secure::share\\.sas)' }),
-    chk(`Flow ${SCANS}`, 'A scan file that cannot be read is logged and copied (PUT) to the folder share.errorDir', { flow: SCANS, has: '<on-error-continue.*?<logger.*?<http:request(?=[^>]*method="PUT")(?=[^>]*share\\.errorDir)' }),
+    chk(`Flow ${SCANS}`, 'The GET on the folder lists its files (restype=directory&comp=list)', { flow: SCANS, has: '<http:request(?=[^>]*method="GET")(?=[^>]*comp=list)' }),
+    chk(`Flow ${SCANS}`, 'A For Each reads each file of the list with its own HTTP Request GET', { flow: SCANS, has: '<foreach.*?<http:request(?=[^>]*method="GET")(?=[^>]*share\\.scansDir)' }),
+    chk(`Flow ${SCANS}`, 'A file whose first line is not bin,sku,counted raises APP:BAD_SCAN_FILE', { flow: SCANS, has: 'bin,sku,counted.*?<raise-error[^>]*type="APP:BAD_SCAN_FILE"' }),
+    chk(`Flow ${SCANS}`, 'An On Error Continue logs a bad scan file and copies it (PUT) to the folder share.errorDir', { flow: SCANS, has: '<on-error-continue.*?<logger.*?<http:request(?=[^>]*method="PUT")(?=[^>]*share\\.errorDir)' }),
   ],
   fixed: {
     xml: `${SECURE_XML}
@@ -252,24 +258,39 @@ share:
   <http:request-connection protocol="HTTPS" host="@{share.account}.file.core.windows.net" port="443"/>
 </http:request-config>
 
+<http:request-config name="Wms_Config">
+  <http:request-connection protocol="HTTPS" host="@{wms.host}" port="443"/>
+</http:request-config>
+
 <flow name="${PICKS}">
   <scheduler><scheduling-strategy><fixed-frequency frequency="15" timeUnit="MINUTES"/></scheduling-strategy></scheduler>
-  <set-payload value="#['bin,sku,qty']"/>
+  <http:request method="GET" config-ref="Wms_Config" path="/api/pick-lists/next"/>
   <http:request method="PUT" config-ref="Files_Config" path="#['/' ++ p('share.name') ++ '/' ++ p('share.picksDir') ++ '/picks.csv' ++ p('secure::share.sas')]"/>
 </flow>
 
 <flow name="${SCANS}">
   <scheduler><scheduling-strategy><fixed-frequency frequency="1" timeUnit="MINUTES"/></scheduling-strategy></scheduler>
-  <http:request method="GET" config-ref="Files_Config" path="#['/' ++ p('share.name') ++ '/' ++ p('share.scansDir') ++ '/scan.csv' ++ p('secure::share.sas')]"/>
-  <set-variable variableName="scanFile" value="#[payload]"/>
-  <logger level="INFO" message="Scan file booked"/>
-  <error-handler>
-    <on-error-continue type="ANY">
-      <logger level="ERROR" message="#['Scan file kept aside: ' ++ (error.description default '')]"/>
-      <set-payload value="#[vars.scanFile default '']"/>
-      <http:request method="PUT" config-ref="Files_Config" path="#['/' ++ p('share.name') ++ '/' ++ p('share.errorDir') ++ '/scan.csv' ++ p('secure::share.sas')]"/>
-    </on-error-continue>
-  </error-handler>
+  <http:request method="GET" config-ref="Files_Config" path="#['/' ++ p('share.name') ++ '/' ++ p('share.scansDir') ++ p('secure::share.sas') ++ '&amp;restype=directory&amp;comp=list']"/>
+  <foreach collection="#[payload.EnumerationResults.Entries.*File default []]">
+    <set-variable variableName="scanName" value="#[payload.Name]"/>
+    <try>
+      <http:request method="GET" config-ref="Files_Config" outputMimeType="text/plain" path="#['/' ++ p('share.name') ++ '/' ++ p('share.scansDir') ++ '/' ++ vars.scanName ++ p('secure::share.sas')]"/>
+      <set-variable variableName="scanFile" value="#[payload]"/>
+      <choice>
+        <when expression="#[trim((payload splitBy '\\n')[0] default '') != 'bin,sku,counted']">
+          <raise-error type="APP:BAD_SCAN_FILE" description="The first line is not bin,sku,counted"/>
+        </when>
+      </choice>
+      <logger level="INFO" message="#['Scan file ' ++ vars.scanName ++ ' booked']"/>
+      <error-handler>
+        <on-error-continue type="ANY">
+          <logger level="ERROR" message="#['Scan file ' ++ vars.scanName ++ ' kept aside: ' ++ (error.description default '')]"/>
+          <set-payload value="#[vars.scanFile default '']"/>
+          <http:request method="PUT" config-ref="Files_Config" path="#['/' ++ p('share.name') ++ '/' ++ p('share.errorDir') ++ '/' ++ vars.scanName ++ p('secure::share.sas')]"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </foreach>
 </flow>`,
     yaml: `http:
   port: "8081"
@@ -279,6 +300,8 @@ share:
   picksDir: "picks"
   scansDir: "scans"
   errorDir: "errors"
+wms:
+  host: "wms.brightmart.lab"
 `,
   },
 }

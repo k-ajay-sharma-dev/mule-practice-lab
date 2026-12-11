@@ -137,7 +137,8 @@ function Studio({ state, update, place, go, shown }) {
       labBars: true, // the toolbar gets a button for the lab clock and the platform header
       window: { big, resize },
       assets,
-      hasProject: Boolean(name),
+      // a running app that is only being read has no repository to commit to
+      hasProject: !shown && Boolean(name),
       jar: project?.jar ?? null,
       // the Studio task of the lab for this project: { xml } (the model answer), and whether it is done
       task: (projectAssetId && state.studioTasks?.[projectAssetId]) ?? null,

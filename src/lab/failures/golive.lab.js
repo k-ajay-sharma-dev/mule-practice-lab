@@ -187,7 +187,7 @@ const INDEX = 'mule'
 const HEC_TOKEN = 'mule-golive'
 
 const PLAN = [
-  'Hello, welcome to the Brightmart go-live. We bring the whole integration landscape live one part a day, in sixteen parts. It is API-led from start to end: parts 1 to 7 are the System APIs, one for each system, and only a System API holds the connector and its credentials. From part 8 the Process and Experience APIs call the System APIs, never the backends:',
+  'Hello, welcome to the Brightmart go-live. We bring the whole integration landscape live one part a day, in twenty-four parts. It is API-led from start to end: parts 1 to 7 are the System APIs, one for each system, and only a System API holds the connector and its credentials. From part 8 the Process and Experience APIs call the System APIs, never the backends:',
   '1. Foundations: the team and its rights, the login of the release pipeline, the key vault and log forwarding to Splunk.',
   '2. Databases: SQL Server, Oracle and Snowflake.',
   '3. Messaging: Kafka, Anypoint MQ, ActiveMQ and Azure Service Bus.',
@@ -196,11 +196,12 @@ const PLAN = [
   '6. HR, service and commerce: Workday, ServiceNow, Dynamics with SharePoint, and Shopify.',
   '7. Brightmart Care and the cloud: Epic, the HL7 admissions and AWS.',
   '8. The API layers: the specs in Exchange, the API instances, the policies and the contracts.',
-  '9. Deploy: every application of the three layers in Sandbox, Running and Active.',
-  '10. The test run with QA.',
-  '11 and 12. Wave 1 to Production: the web shop and every API it calls, the smoke test and the sign-off.',
-  '13. Wave 2 to Production: the mobile app, the store tablets, the partners and the suppliers.',
-  '14 to 16. Wave 2 to Production: the System APIs of parts 1 to 7, over three days.',
+  '9 to 16. Build: every business area is built in Studio, deployed and released.',
+  '17. Deploy: every application of the three layers in Sandbox, Running and Active.',
+  '18. The test run with QA.',
+  '19 and 20. Wave 1 to Production: the web shop and every API it calls, the smoke test and the sign-off.',
+  '21. Wave 2 to Production: the mobile app, the store tablets, the partners and the suppliers.',
+  '22 to 24. Wave 2 to Production: the System APIs of parts 1 to 7, over three days.',
   `Today, part 1. Every application lives in the business group Ecommerce. Invite ${DEV}, our new integration developer (business group Ecommerce), and put her in a team called ${TEAM}: she builds and deploys in Sandbox and may only read Production. Nobody deploys to Production by hand: the release pipeline ${PIPELINE} does, with its own connected app ${CICD}, never a person's login. Its first run must be green.`,
   `The database team wants the password of ${KV_APP} in the key vault ${VAULT} as ${KV_SECRET} (practice value ${KV_PASSWORD}). The app registration is ${KV_CLIENT} with the client secret ${KV_CLIENT_SECRET}, and it reads the secret over HTTPS on each run.`,
   `Security wants every app log in Splunk: an index ${INDEX}, the HTTP Event Collector on, one token ${HEC_TOKEN} that writes only to ${INDEX}, and an alert on ERROR lines to ${OPS}. Deployment failures in Sandbox go to ${OPS} as well.`,
@@ -262,10 +263,10 @@ const part1 = {
   group: 'Brightmart go-live',
   title: 'Go-live part 1: foundations, access, secrets and logs',
   minutes: 45,
-  scenario: `Brightmart takes its whole integration landscape live, and you lead the go-live. Nothing is set up in Anypoint yet. Today is part 1 of 16: the people and their rights, the login of the release pipeline, the key vault for passwords and the forwarding of every log to Splunk. Everything after this builds on it. The apps of parts 1 to 7 are the System APIs of the Brightmart landscape: from part 8 the Process and Experience APIs call them, and only a System API holds the connection to its system and the credentials. The Inbox has the plan from ${LEAD}.`,
+  scenario: `Brightmart takes its whole integration landscape live, and you lead the go-live. Nothing is set up in Anypoint yet. Today is part 1 of 24: the people and their rights, the login of the release pipeline, the key vault for passwords and the forwarding of every log to Splunk. Everything after this builds on it. The apps of parts 1 to 7 are the System APIs of the Brightmart landscape: from part 8 the Process and Experience APIs call them, and only a System API holds the connection to its system and the credentials. The Inbox has the plan from ${LEAD}.`,
   start: part1Start,
   steps: [
-    { title: 'Read the go-live plan', how: 'Open the Inbox from the menu under Lab tools. The plan lists the sixteen parts, the team, the pipeline, the vault and the logging rules.', done: (s) => Boolean(s.seen.inbox) },
+    { title: 'Read the go-live plan', how: 'Open the Inbox from the menu under Lab tools. The plan lists the twenty-four parts, the team, the pipeline, the vault and the logging rules.', done: (s) => Boolean(s.seen.inbox) },
     {
       title: `Invite ${DEV}`,
       how: `Access Management from the console menu, Users, Invite user. Username ${DEV}, Name Ines Park, Business group Ecommerce.`,
@@ -1560,6 +1561,14 @@ const G_TEST = 'C-2001'
 const G_BAD = 'C-2002-BRIGHTMART-NORTH-WEST'
 const SHP_APP_NAME = 'Brightmart Order Bridge'
 const SHP_QUEUE = 'shopify-orders'
+const SHP_MQ_CLIENT = 'shopify-sys'
+const SHP_MQ_CLIENT_PRD = 'shopify-sys-prd'
+// both Shopify apps hold the client ID and secret of their Anypoint MQ client app as protected properties
+const mqSecrets = (s, env, name) => {
+  const c = mqClientApps(s, env).find((x) => x.name === name && !x.auto)
+  return { 'mq.clientId': c?.clientId, 'mq.clientSecret': c?.clientSecret }
+}
+const holdsMq = (a, want) => Object.entries(want).every(([k, v]) => v && a?.secrets?.[k] === v && a.props?.[k] === undefined)
 const ECOM_INT = 'ecommerce-integration@brightmart.example'
 
 const p6 = {
@@ -1647,7 +1656,7 @@ p6.shpDeployed = (s) => {
   const b = app(s, SHP_BRIDGE)
   const sec = b?.secrets ?? {}
   const pr = (k) => p6.prop(s, SHP_BRIDGE, k)
-  return p6.shpInstalled(s) && b?.status === 'Running' && pr('shopify.shop') === SHP_SHOP && pr('shopify.apiVersion') === SHP_API_VERSION && pr('orders.queue') === SHP_QUEUE && sec['shopify.accessToken'] === x.token && sec['shopify.apiSecret'] === x.secret && b.props['shopify.accessToken'] === undefined && b.props['shopify.apiSecret'] === undefined && running(s, SHP_ORDER_API) && p6.prop(s, SHP_ORDER_API, 'mq.queue') === SHP_QUEUE
+  return p6.shpInstalled(s) && b?.status === 'Running' && pr('shopify.shop') === SHP_SHOP && pr('shopify.apiVersion') === SHP_API_VERSION && pr('orders.queue') === SHP_QUEUE && sec['shopify.accessToken'] === x.token && sec['shopify.apiSecret'] === x.secret && b.props['shopify.accessToken'] === undefined && b.props['shopify.apiSecret'] === undefined && running(s, SHP_ORDER_API) && p6.prop(s, SHP_ORDER_API, 'mq.queue') === SHP_QUEUE && [SHP_BRIDGE, SHP_ORDER_API].every((n) => holdsMq(app(s, n), mqSecrets(s, 'Sandbox', SHP_MQ_CLIENT)))
 }
 p6.shpSub = (s) => (s.shopify?.webhooks ?? []).find((w) => {
   const to = shpAddressOf(w.address)
@@ -1765,7 +1774,7 @@ const part6 = {
     },
     {
       title: `Shopify: the queue, both System APIs and the webhook`,
-      how: `MQ, Destinations, + Add, Queue: ${SHP_QUEUE}, Standard queue. Deploy ${SHP_ORDER_API} with mq.queue ${SHP_QUEUE}. Deploy ${SHP_BRIDGE} with shopify.shop ${SHP_SHOP}, shopify.apiVersion ${SHP_API_VERSION}, orders.queue ${SHP_QUEUE}, and shopify.accessToken and shopify.apiSecret protected. Shopify, Apps, ${SHP_APP_NAME}, Webhooks, Create subscription: orders/create, JSON, API version ${SHP_API_VERSION}, URL the public endpoint of ${SHP_BRIDGE} followed by /api${SHP_BRIDGE_PATH}.`,
+      how: `MQ, Destinations, + Add, Queue: ${SHP_QUEUE}, Standard queue. Then MQ, Client Apps, create the client app ${SHP_MQ_CLIENT} and copy its client app ID and secret. Deploy ${SHP_ORDER_API} with mq.queue ${SHP_QUEUE}. Deploy ${SHP_BRIDGE} with shopify.shop ${SHP_SHOP}, shopify.apiVersion ${SHP_API_VERSION}, orders.queue ${SHP_QUEUE}, and shopify.accessToken and shopify.apiSecret protected. Both apps also get mq.clientId and mq.clientSecret of ${SHP_MQ_CLIENT} as protected properties. Shopify, Apps, ${SHP_APP_NAME}, Webhooks, Create subscription: orders/create, JSON, API version ${SHP_API_VERSION}, URL the public endpoint of ${SHP_BRIDGE} followed by /api${SHP_BRIDGE_PATH}.`,
       done: (s) => p6.shpDeployed(s) && Boolean(p6.shpSub(s)),
     },
     {
@@ -1829,8 +1838,10 @@ const part6 = {
     s = shpInstallApp(s, shop).state
     const r = shpRevealToken(s, shop)
     s = createMqQueue(r.state, { name: SHP_QUEUE, fifo: false, ttl: MQ_DEFAULT_TTL, lockTtl: MQ_DEFAULT_LOCK_TTL })
-    s = deploy(s, SHP_ORDER_API, { 'mq.queue': SHP_QUEUE })
-    s = finishDeploys(deployApp(s, { name: SHP_BRIDGE, pkg: SHP_BRIDGE, jar: SHP_BRIDGE_JAR, replicas: 1, vCores: 0.1, props: { 'shopify.shop': SHP_SHOP, 'shopify.apiVersion': SHP_API_VERSION, 'orders.queue': SHP_QUEUE }, secrets: { 'shopify.accessToken': r.result, 'shopify.apiSecret': p6.shopApp(s).secret } }).state)
+    s = mark(addMqClientApp(s, 'Sandbox', SHP_MQ_CLIENT), 'mq-clients')
+    const shpMq = mqSecrets(s, 'Sandbox', SHP_MQ_CLIENT)
+    s = deploy(s, SHP_ORDER_API, { 'mq.queue': SHP_QUEUE }, shpMq)
+    s = finishDeploys(deployApp(s, { name: SHP_BRIDGE, pkg: SHP_BRIDGE, jar: SHP_BRIDGE_JAR, replicas: 1, vCores: 0.1, props: { 'shopify.shop': SHP_SHOP, 'shopify.apiVersion': SHP_API_VERSION, 'orders.queue': SHP_QUEUE }, secrets: { ...shpMq, 'shopify.accessToken': r.result, 'shopify.apiSecret': p6.shopApp(s).secret } }).state)
     s = call(s, SHP_BRIDGE, null, '/health', 'GET').state
     s = shpCreateSubscription(s, shop, { topic: 'orders/create', address: `${endpointOf(app(s, SHP_BRIDGE))}/api${SHP_BRIDGE_PATH}`, format: 'json', apiVersion: SHP_API_VERSION }).state
     s = shpCreateTestOrder(s, { sku: 'H-1250', qty: 1 }).state
@@ -2425,7 +2436,7 @@ function part9Start() {
       {
         subject: 'Go-live part 17: the deploy sheet',
         body: [
-          `Good morning. The domain teams handed over their jars, and ours came out of Studio yesterday. Today every app of the ${DEPLOYED.length} goes to Sandbox, bottom up: the System APIs first, then Process, then Experience. Each app gets the properties of the sheet in the step: its layer for Visualizer, the ID of its API instance, the host of its system, the addresses of the APIs it calls with the client application of its layer and a timeout, and the client ID of the environment. The backend keys, the client secrets and the environment secret are protected properties.`,
+          `Good morning. (The lab clock of the release parts has its own calendar and starts on 11 November, earlier than the dates of the Studio parts.) The domain teams handed over their jars, and ours were built in Studio in parts 9 to 16. Today every app of the ${DEPLOYED.length} goes to Sandbox, bottom up: the System APIs first, then Process, then Experience. Each app gets the properties of the sheet in the step: its layer for Visualizer, the ID of its API instance, the host of its system, the addresses of the APIs it calls with the client application of its layer and a timeout, and the client ID of the environment. The backend keys, the client secrets and the environment secret are protected properties.`,
           `The System APIs over our own systems log on with the integration users we made: mule.integration in Salesforce, MULE_RFC in SAP, ${POS_LOGIN} on brightmart-sql, no-reply on the mail server and the Northwind flows of Partner Manager. Prove three of them with the API client as ${PROCESS_CLIENT}.`,
           `Then ${LOGGED.join(', ')} forward their logs to Splunk with the token ${HEC_TOKEN}, and each Process API alerts ${OPS} on errors.`,
           'Lena',
@@ -2442,7 +2453,7 @@ const part9 = {
   group: 'Brightmart go-live',
   title: 'Go-live part 17: every app deployed to Sandbox',
   minutes: 75,
-  scenario: `Day 9 of the Brightmart go-live. All ${DEPLOYED.length} API apps go to Sandbox with the properties of the deploy sheet, bottom up, each paired with its API instance and Active. Then the first calls through the three layers, Visualizer, log forwarding to Splunk and alerts on the Process layer.`,
+  scenario: `Day 17 of the Brightmart go-live. All ${DEPLOYED.length} API apps go to Sandbox with the properties of the deploy sheet, bottom up, each paired with its API instance and Active. Then the first calls through the three layers, Visualizer, log forwarding to Splunk and alerts on the Process layer.`,
   start: () => part9Start(),
   steps: [
     { title: 'Read the deploy sheet', how: 'Open the Inbox from the menu under Lab tools. The properties per app are in the deploy steps.', done: (s) => Boolean(s.seen.inbox) },
@@ -2601,7 +2612,7 @@ const part10 = {
   group: 'Brightmart go-live',
   title: 'Go-live part 18: the end to end test run',
   minutes: 60,
-  scenario: `Day 10 of the Brightmart go-live. QA runs the end to end test in Sandbox: one order of the web shop followed through the three layers into Salesforce, SAP, the order and warehouse systems, the carrier and the confirmation mail, then the other channels, the negative tests, a system that fails and comes back, and a load check.`,
+  scenario: `Day 18 of the Brightmart go-live. QA runs the end to end test in Sandbox: one order of the web shop followed through the three layers into Salesforce, SAP, the order and warehouse systems, the carrier and the confirmation mail, then the other channels, the negative tests, a system that fails and comes back, and a load check.`,
   start: () => part10Start(),
   steps: [
     { title: 'Read the test plan', how: 'Open the Inbox from the menu under Lab tools. QA lists five parts with the expected result of each.', done: (s) => Boolean(s.seen.inbox) },
@@ -2732,8 +2743,8 @@ const CHANGE_SHORT = 'Brightmart go-live wave 1: the web shop APIs to Production
 const CIS = WAVE1.map((d) => d.name)
 const CHANGE_PLANS = {
   impl: `Day 1: promote the ${W_LAYER('System').length} System API instances of the web shop with their policies and alerts, add the contracts of brightmart-process-apps, deploy the System apps with the Production sheet and prove three of them on the systems. Day 2: the same for the ${W_LAYER('Process').length} Process APIs and web-shop-exp-api, the contract of the web shop, the alerts of Production, then the smoke test.`,
-  test: 'Smoke test after the Experience layer: one real order of the web shop followed to SAP and the confirmation mail, and one tracking read. The signed Sandbox test report of day 10 is attached.',
-  backout: 'Until web-shop-exp-api is live in Production no channel calls it, so nothing is undone for the customers. After that: stop web-shop-exp-api and point the web shop back to the old checkout within 60 minutes. Orders taken meanwhile stay in SAP and are confirmed by hand.',
+  test: 'Smoke test after the Experience layer: one real order of the web shop followed to SAP and the confirmation mail, and one tracking read. The signed Sandbox test report of day 18 is attached.',
+  backout: 'Until the web shop is switched to web-shop-exp-api in Production, nothing is undone for the customers. After that: stop web-shop-exp-api and point the web shop back to the old checkout within 60 minutes. Orders taken meanwhile stay in SAP and are confirmed by hand.',
 }
 const p11 = {}
 p11.since = at(11, 0)
@@ -2785,7 +2796,7 @@ const part11 = {
   group: 'Brightmart go-live',
   title: 'Go-live part 19: the change and the System layer in Production',
   minutes: 55,
-  scenario: `Day 11 of the Brightmart go-live and the first day of the cutover of wave 1, the web shop. The release gate is on, so nothing reaches Production without an approved change. Open the change with its plans, window and configuration items, get it approved, then move the ${W_LAYER('System').length} System APIs of the web shop to Production: instances, contracts and apps with the Production values.`,
+  scenario: `Day 19 of the Brightmart go-live and the first day of the cutover of wave 1, the web shop. The release gate is on, so nothing reaches Production without an approved change. Open the change with its plans, window and configuration items, get it approved, then move the ${W_LAYER('System').length} System APIs of the web shop to Production: instances, contracts and apps with the Production values.`,
   start: () => part11Start(),
   steps: [
     { title: 'Read the cutover plan', how: 'Open the Inbox from the menu under Lab tools. Note the window, the plans, the apps of wave 1 and the order of the layers.', done: (s) => Boolean(s.seen.inbox) },
@@ -2794,12 +2805,12 @@ const part11 = {
       'In which order do the layers go to Production, and when do customers reach it?',
       [
         'Experience first, so the web shop sees it early',
-        'System, then Process, then Experience. Each layer is proven before the next goes on top, and nothing calls Production until web-shop-exp-api is live, so the inner layers can be fixed or redeployed without any customer noticing',
+        'System, then Process, then Experience. Each layer is proven before the next goes on top, and the web shop is not switched to Production until web-shop-exp-api is proven there, so the inner layers can be fixed or redeployed without a web shop customer noticing',
         'All at once, to keep the window short',
         'The order does not matter on CloudHub',
       ],
       1,
-      'The same bottom up order as in Sandbox. It also keeps the backout simple until the last step, because no channel calls Production yet.',
+      'The same bottom up order as in Sandbox. It also keeps the backout simple until the last step, because the web shop is not switched yet.',
     ),
     {
       title: 'Open the change',
@@ -2812,7 +2823,7 @@ const part11 = {
       'There is no older version of these apps in Production. What does the backout plan undo?',
       [
         'Nothing, a first go-live cannot be backed out',
-        'The switch of the web shop. The inner layers can stay deployed because nobody calls them, so the backout stops web-shop-exp-api and points the web shop back to the old checkout, inside the rollback window. Orders already taken stay in SAP and are handled by hand',
+        'The switch of the web shop. The inner layers can stay deployed because the web shop does not call them before the switch, so the backout stops web-shop-exp-api and points the web shop back to the old checkout, inside the rollback window. Orders already taken stay in SAP and are handled by hand',
         'It deletes every app and API instance in Production',
         'It restores a backup of SAP',
       ],
@@ -2943,7 +2954,7 @@ const part12 = {
   group: 'Brightmart go-live',
   title: 'Go-live part 20: the web shop live, smoke test and sign off',
   minutes: 50,
-  scenario: `Day 12 of the Brightmart go-live, the last one. The System layer of the web shop runs in Production. Put the Process APIs and web-shop-exp-api on top, with contracts, alerts and log forwarding of Production, prove it with one real order, then close the change and sign off the go-live.`,
+  scenario: `Day 20 of the Brightmart go-live and the last day of wave 1. The System layer of the web shop runs in Production. Put the Process APIs and web-shop-exp-api on top, with contracts, alerts and log forwarding of Production, prove it with one real order, then close the change and sign off the go-live.`,
   start: () => part12Start(),
   steps: [
     { title: 'Read the go-live runbook', how: 'Open the Inbox from the menu under Lab tools.', done: (s) => Boolean(s.seen.inbox) },
@@ -3067,7 +3078,7 @@ const W2_CHANNELS = CHANNEL_CONTRACTS.filter(([name]) => name !== 'web-shop-exp-
 const W2_PLANS = {
   impl: `The runbook of wave 1. Promote the ${W2_LAYER('System').length} System API instances, add the contracts of ${PROCESS_CLIENT}, deploy them with the Production sheet and prove the three over our systems. Then the ${W2_LAYER('Process').length} Process and ${W2_LAYER('Experience').length} Experience APIs with their contracts, the alerts of ops and the contracts of the channels, then one read per channel.`,
   test: 'Smoke test: one read per channel in Production. The mobile app reads a customer, the store tablet a store dashboard and a return, Driftwood Cafes a catalog item and Northwind Supplies a purchase order. Wave 1 keeps running, checked on its dashboard.',
-  backout: 'No channel calls the APIs of wave 2 in Production until the switch of each channel, so stopping the new Experience APIs and pointing the channels back to their old endpoints is the backout, within 60 minutes. The APIs of wave 1 are not changed by this change.',
+  backout: 'Each channel of wave 2 keeps its old endpoint until its switch, so stopping the new Experience APIs and pointing the channels back to their old endpoints is the backout, within 60 minutes. The APIs of wave 1 are not changed by this change.',
 }
 const W2_SMOKE = [
   ['mobile-app-exp-api', 'Brightmart Mobile App', '/me/C-7'],
@@ -3149,7 +3160,7 @@ const part13 = {
       'Wave 2 follows a runbook that already worked. Could it be a Standard change?',
       [
         'Yes, the runbook is proven',
-        'No. A Standard change is a low risk change from the catalog, done many times the same way, such as a redeploy of a known version. These apps have never run in Production and the mobile app has real customers, so the change board assesses and approves it as a Normal change',
+        'No. A Standard change is a low risk change from the catalog, done many times the same way, such as a redeploy of a known version. This is the first change that puts these channels on Production and the mobile app has real customers, so the change board assesses and approves it as a Normal change',
         'Yes, because wave 1 was approved',
         'Only an Emergency change can deploy several apps',
       ],
@@ -3871,7 +3882,7 @@ p16.shopApp = (s) => (p15.side(s, 'shopify')?.apps ?? []).find((a) => a.name.toL
 p16.shop = (s) => {
   const a = p16.shopApp(s)
   const bridge = prdApp(s, SHP_BRIDGE)
-  return Boolean(a?.installed ?? a) && (a?.scopes ?? []).join() === 'read_orders' && Boolean(s.queues.find((q) => q.name === SHP_QUEUE_PRD)) && p14.config(s, SHP_ORDER_API, { 'mq.queue': SHP_QUEUE_PRD }) && bridge?.props?.['shopify.shop'] === SHP_SHOP_PRD && bridge.props['orders.queue'] === SHP_QUEUE_PRD && Object.keys(prdApp(s, SHP_ORDER_API)?.store?.orders ?? {}).length > 0
+  return Boolean(a?.installed ?? a) && (a?.scopes ?? []).join() === 'read_orders' && Boolean(s.queues.find((q) => q.name === SHP_QUEUE_PRD)) && p14.config(s, SHP_ORDER_API, { 'mq.queue': SHP_QUEUE_PRD }) && bridge?.props?.['shopify.shop'] === SHP_SHOP_PRD && bridge.props['orders.queue'] === SHP_QUEUE_PRD && Object.keys(prdApp(s, SHP_ORDER_API)?.store?.orders ?? {}).length > 0 && [SHP_BRIDGE, SHP_ORDER_API].every((n) => holdsMq(prdApp(s, n), mqSecrets(s, PRD, SHP_MQ_CLIENT_PRD)))
 }
 p16.epicApp = (s) => (s.epic?.apps ?? []).find((a) => a.name === EPIC_APP)
 p16.epic = (s) => {
@@ -4001,7 +4012,7 @@ const part16 = {
     },
     {
       title: `Shopify: both System APIs, the webhook and a test order`,
-      how: `Production, Deploy application ${SHP_ORDER_API} with mq.queue ${SHP_QUEUE_PRD}, and ${SHP_BRIDGE} from ${SHP_BRIDGE_JAR} with shopify.shop ${SHP_SHOP_PRD}, shopify.apiVersion ${SHP_API_VERSION}, orders.queue ${SHP_QUEUE_PRD}, and the token and the API secret key as protected properties. Shopify Production, Settings, Notifications, Webhooks, Create webhook orders/create to the address of the Production ${SHP_BRIDGE} and ${SHP_BRIDGE_PATH}. Create a test order and move the clock 2 minutes.`,
+      how: `Production, Deploy application ${SHP_ORDER_API} with mq.queue ${SHP_QUEUE_PRD}, and ${SHP_BRIDGE} from ${SHP_BRIDGE_JAR} with shopify.shop ${SHP_SHOP_PRD}, shopify.apiVersion ${SHP_API_VERSION}, orders.queue ${SHP_QUEUE_PRD}, and the token and the API secret key as protected properties. Both apps also get mq.clientId and mq.clientSecret of the client app ${SHP_MQ_CLIENT_PRD} as protected properties: make it first under MQ, Client Apps, in Production. Shopify Production, Settings, Notifications, Webhooks, Create webhook orders/create to the address of the Production ${SHP_BRIDGE} and ${SHP_BRIDGE_PATH}. Create a test order and move the clock 2 minutes.`,
       done: (s) => p14.open(s) && p16.shop(s),
     },
     {
@@ -4063,8 +4074,10 @@ const part16 = {
     const apiSecret = r.state.shopify.apps.find((a) => a.id === shop).secret
     s = sideView(r.state, PRD)
     s = createMqQueue(s, { name: SHP_QUEUE_PRD, fifo: false, ttl: MQ_DEFAULT_TTL, lockTtl: MQ_DEFAULT_LOCK_TTL })
-    s = prdDeploy(s, SHP_ORDER_API, { 'mq.queue': SHP_QUEUE_PRD })
-    s = finishDeploys(deployApp(s, { name: SHP_BRIDGE, pkg: SHP_BRIDGE, jar: SHP_BRIDGE_JAR, replicas: 1, vCores: 0.1, props: { 'shopify.shop': SHP_SHOP_PRD, 'shopify.apiVersion': SHP_API_VERSION, 'orders.queue': SHP_QUEUE_PRD }, secrets: { 'shopify.accessToken': r.result, 'shopify.apiSecret': apiSecret } }).state)
+    s = addMqClientApp(s, PRD, SHP_MQ_CLIENT_PRD)
+    const shpMq = mqSecrets(s, PRD, SHP_MQ_CLIENT_PRD)
+    s = prdDeploy(s, SHP_ORDER_API, { 'mq.queue': SHP_QUEUE_PRD }, shpMq)
+    s = finishDeploys(deployApp(s, { name: SHP_BRIDGE, pkg: SHP_BRIDGE, jar: SHP_BRIDGE_JAR, replicas: 1, vCores: 0.1, props: { 'shopify.shop': SHP_SHOP_PRD, 'shopify.apiVersion': SHP_API_VERSION, 'orders.queue': SHP_QUEUE_PRD }, secrets: { ...shpMq, 'shopify.accessToken': r.result, 'shopify.apiSecret': apiSecret } }).state)
     v = sideView(s, PRD)
     v = shpCreateSubscription(v, shop, { topic: 'orders/create', address: `${endpointOf(prdApp(v, SHP_BRIDGE))}/api${SHP_BRIDGE_PATH}`, format: 'json', apiVersion: SHP_API_VERSION }).state
     v = shpCreateTestOrder(v, { sku: 'H-1250', qty: 1 }).state

@@ -35,30 +35,69 @@ const add = (state, fresh, name) => ({
   studioTasks: { ...state.studioTasks, [name]: structuredClone(fresh.studioTasks[name]) },
 })
 
-// the numbers from `at` on move one on
-const shift = (map, at) => Object.fromEntries(Object.entries(map).map(([i, v]) => [Number(i) >= at ? Number(i) + 1 : Number(i), v]))
-
 const wanted = (fresh, state, name) => !has(state, name) && has(fresh, name) && Boolean(fresh.studioTasks?.[name])
 
+// a number of the old run as it is today: one on for each step that went in at or before it (places are numbers of today)
+const moved = (places, i) => [...places].sort((x, y) => x - y).reduce((n, at) => (at >= 0 && n >= at ? n + 1 : n), Number(i))
+const moveKeys = (map, places) => Object.fromEntries(Object.entries(map).map(([i, v]) => [moved(places, i), v]))
+// where the Key Vault steps went in, for a state from before them
+// (vaultAt counts the steps without the step that picks up the ticket)
+const vaultPlaces = (lab, state) => (lab.vaultAt && state.vaultSteps !== lab.id ? lab.vaultAt.map((at) => at + (lab.steps[0]?.ticket ? 1 : 0)) : [])
+
+// Go-live part 24 had a Studio step for the ServiceNow app for a short time. A run saved then holds its project and task,
+// and has the ready made jar taken out of its files. gone is the number the step had in that run (-1: nothing to remove)
+const SN = 'servicenow-incidents-sys-api'
+const PART_24 = 'p-golive-16'
+const dropSn = (lab, state, fresh) => {
+  if (lab.id !== PART_24 || !has(state, SN) || has(fresh, SN)) return { state, gone: -1 }
+  const after = lab.steps.findIndex((s) => s.title.includes('on the Production tenant'))
+  const gone = after + 1 - vaultPlaces(lab, state).filter((at) => at < after).length
+  const studioTasks = { ...state.studioTasks }
+  delete studioTasks[SN]
+  const pkg = (j) => (typeof j === 'string' ? j : j.pkg)
+  const jars = state.jars ?? []
+  const back = jars.some((j) => pkg(j) === SN) ? [] : (fresh.jars ?? []).filter((j) => pkg(j) === SN)
+  return { state: { ...state, studio: state.studio.filter((p) => p.name !== SN), studioTasks, jars: [...jars, ...structuredClone(back)] }, gone }
+}
+const back = (gone, i) => (gone >= 0 && Number(i) > gone ? Number(i) - 1 : Number(i))
+
 export function addLateSteps(lab, { state, answers }, fresh) {
+  const dropped = dropSn(lab, state, fresh)
+  state = dropped.state
+  if (dropped.gone >= 0) answers = Object.fromEntries(Object.entries(answers).map(([i, v]) => [back(dropped.gone, i), v]))
+  const places = [...vaultPlaces(lab, state)]
+  if (places.length) state = { ...state, vaultSteps: lab.id }
   for (const { project, at } of lateIn(lab)) {
     if (!wanted(fresh, state, project)) continue
     state = add(state, fresh, project)
-    if (at >= 0) answers = shift(answers, at)
+    places.push(at)
   }
-  return { state, answers }
+  return { state, answers: moveKeys(answers, places) }
 }
 
-// the marks of "start this step again": { [step number]: the state as the step began }. `start` gives a fresh state, and
-// is called only when a mark is from before.
+// the marks of "start this step again": { [step number]: the state as the step began }. start gives a fresh state
 export function addLateMarks(lab, marks, start) {
   let fresh
-  for (const { project, at } of lateIn(lab)) {
-    const old = Object.values(marks).some((state) => !has(state, project))
-    if (!old || !has((fresh ??= start()), project)) continue
-    marks = Object.fromEntries(Object.entries(marks).map(([i, state]) => (has(state, project) ? [i, state] : [at >= 0 && Number(i) >= at ? Number(i) + 1 : i, add(state, fresh, project)])))
-  }
-  return marks
+  const late = lateIn(lab)
+  const entries = Object.entries(marks).map(([i, saved]) => {
+      let state = saved
+      let key = Number(i)
+      if (lab.id === PART_24 && has(state, SN)) {
+        const dropped = dropSn(lab, state, (fresh ??= start()))
+        state = dropped.state
+        key = back(dropped.gone, key)
+      }
+      const places = [...vaultPlaces(lab, state)]
+      if (places.length) state = { ...state, vaultSteps: lab.id }
+      for (const { project, at } of late) {
+        if (has(state, project) || !has((fresh ??= start()), project)) continue
+        state = add(state, fresh, project)
+        places.push(at)
+      }
+      return [moved(places, key), state]
+  })
+  // two marks can come to one number when a step is removed: the earlier one stays, as it is the state before that step
+  return Object.fromEntries(entries.reverse())
 }
 
 // A saved run is out of date when the lab has since got a Studio project or a Studio task that the save does not hold

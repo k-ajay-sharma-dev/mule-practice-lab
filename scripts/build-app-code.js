@@ -11,6 +11,35 @@ const OUT = new URL('../src/lab/app-code.json', import.meta.url)
 const LABS = [9, 15, 16, 26, 31, 33, 32, 29, 30, 27, 28].map((n) => `p-golive-${n}`)
 const running = new Set(openConsole().apps.map((a) => a.name))
 
+// The web shop lab builds the product page only: checkout and tracking are still the examples of APIkit in its project.
+// The running app calls the Process APIs for both, so its code is shown finished.
+const call = (method, url, doc) => `    <http:request method="${method}" url="${url}" responseTimeout="\${http.timeout}" doc:name="${doc}">
+      <http:headers>#[{ 'client_id': p('client.id'), 'client_secret': p('secure::client.secret'), 'X-Correlation-ID': correlationId }]</http:headers>`
+const log = (text) => `    <logger level="INFO" message="#['${text}' ++ ', correlationId ' ++ correlationId]" doc:name="Log the request"/>`
+const FINISHED = {
+  'web-shop-exp-api': {
+    'post:\\checkout': `${log('POST /checkout')}
+${call('POST', '${orders-prc.url}/orders', 'Place the order')}
+    </http:request>
+    <set-variable variableName="httpStatus" value="201"/>`,
+    'get:\\orders\\(orderId)\\tracking': `${log("GET /orders/' ++ attributes.uriParams.orderId ++ '/tracking")}
+${call('GET', '${shipments-prc.url}/shipments/{orderId}', 'Where the parcel is')}
+      <http:uri-params>#[{ orderId: attributes.uriParams.orderId }]</http:uri-params>
+    </http:request>`,
+  },
+}
+const finished = (name, files) => {
+  const path = `src/main/mule/${name}.xml`
+  for (const [route, body] of Object.entries(FINISHED[name] ?? {})) {
+    const open = `<flow name="${route}:${name}-config">`
+    const from = files[path].indexOf(open)
+    if (from < 0) throw new Error(`${name}: no flow ${route}`)
+    const to = files[path].indexOf('</flow>', from)
+    files[path] = `${files[path].slice(0, from + open.length)}\n${body}\n  ${files[path].slice(to)}`
+  }
+  return files
+}
+
 const code = {}
 for (const id of LABS) {
   const lab = PLATFORM_LABS.find((l) => l.id === id)
@@ -24,7 +53,7 @@ for (const id of LABS) {
     // the finished code is the model answer of the Studio task: the main flow file and the other files it changes
     const task = tasks[p.assetId]
     const files = { ...p.files, ...task?.fixedFiles, ...(task?.fixed && { [p.open ?? `src/main/mule/${p.name}.xml`]: task.fixed }) }
-    if (name && Object.keys(files).some((f) => /^src\/main\/mule\/.*\.xml$/.test(f))) code[name] = { from: id, files }
+    if (name && Object.keys(files).some((f) => /^src\/main\/mule\/.*\.xml$/.test(f))) code[name] = { from: id, files: finished(name, files) }
   }
 }
 

@@ -74,10 +74,10 @@ const sheetText = (sheets, env) =>
 const mails = (sheets, t) => [
   {
     t, to: OPS, source: LEAD,
-    subject: 'Go-live 27: customers can browse the web shop and see prices',
+    subject: 'Go-live part 9: customers can browse the web shop and see prices',
     body: [
       'Hello,',
-      'The mobile app went live in phase 1. Next is the web shop, and its first piece is browsing: a customer opens a product page and sees the name of the product, the price and whether it can be bought. Nothing of this area runs yet in your environment. You build it, you deploy it to Sandbox, then to Production.',
+      'The mobile app has its own team and its own releases. Our area is the web shop, and its first piece is browsing: a customer opens a product page and sees the name of the product, the price and whether it can be bought. Nothing of this area runs yet in your environment. You build it, you deploy it to Sandbox, then to Production.',
       'The seven apps, from the bottom up:',
       '1. products-sys-api (System API): asks the product information system (PIM) for the name, brand, pictures and attributes of a product. This is version 2 of its API.',
       '2. products-sys-api-v1 (System API): version 1 of the same API, over the same PIM. It answers only sku, name and category. The store dashboard (store-ops-prc-api) still calls it, so it goes live too. The stores move to version 2 this quarter, then version 1 is retired.',
@@ -94,12 +94,12 @@ const mails = (sheets, t) => [
   },
   {
     t: t + 60000, to: OPS, source: LEAD,
-    subject: 'Go-live 27: deploy sheet, Sandbox',
+    subject: 'Go-live part 9: deploy sheet, Sandbox',
     body: `Sandbox. Target: Private Space ${SPACE}. Type the plain properties as they are. For a protected property type the placeholder set-by-pipeline: the pipeline replaces it with the value of Key Vault.\n\n${sheetText(sheets, SBX)}`,
   },
   {
     t: t + 120000, to: OPS, source: LEAD,
-    subject: 'Go-live 27: deploy sheet, Production',
+    subject: 'Go-live part 9: deploy sheet, Production',
     body: `Production, only after QA signed Sandbox off. Target: Private Space ${SPACE}. The jar is the same one: only the properties differ.\n\n${sheetText(sheets, PRD)}`,
   },
 ]

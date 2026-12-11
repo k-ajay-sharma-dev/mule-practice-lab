@@ -73,13 +73,18 @@ const suite = (app, t) => `<?xml version="1.0" encoding="UTF-8"?>
 
 const path = (p) => p.replace(/\//g, '\\').replace(/\{(\w+)\}/g, '($1)')
 
+// A call of a layer below is signed with the client of the caller and has a timeout, both from properties
+const signed = (step) => step.replace(/<http:request ([^>]*?)\/>/g, (_, attrs) => `<http:request ${attrs} responseTimeout="\${http.timeout}">
+      <http:headers>#[{ 'client_id': p('client.id'), 'client_secret': p('secure::client.secret'), 'X-Correlation-ID': correlationId }]</http:headers>
+    </http:request>`)
+
 // d: { name, layer, version, apiKit, about, why, config, extra, yaml, keys, routes: [[method, path, steps]], onError:
 // [type, status, text], globalChecks, routeChecks: [[label, pattern]], notes, test }
 function build(d) {
   const { name } = d
   const kit = d.apiKit !== false
   const [errorType, errorStatus] = d.onError
-  const routes = d.routes.map(([m, p, body]) => ({ method: m.toUpperCase(), path: p, body, flow: kit ? `${m}:${path(p)}:${name}-config` : `${m}:${path(p)}` }))
+  const routes = d.routes.map(([m, p, steps]) => [m, p, d.client ? steps.map(signed) : steps]).map(([m, p, body]) => ({ method: m.toUpperCase(), path: p, body, flow: kit ? `${m}:${path(p)}:${name}-config` : `${m}:${path(p)}` }))
   const listen = (r) => `    <http:listener config-ref="HTTP_Listener_config" path="/api${r.path}" allowedMethods="${r.method}"/>`
   const head = `  <apikit:config name="${name}-config" api="resource::com.brightmart:${name}:${d.version}:raml:zip:${name}.raml" outboundHeadersMapName="outboundHeaders" httpStatusVarName="httpStatus"/>
 
@@ -97,7 +102,7 @@ function build(d) {
   const start = fileOf(routes.map((r) => flowXml(r.flow, [...(kit ? [] : [listen(r)]), todo])))
   const main = routes[d.test.route ?? 0]
   const test = { ...d.test, flow: main.flow }
-  const fixedFiles = { [GLOBAL]: wrapMule([LISTENER, ...d.config].join('\n\n')), [MAIN(name)]: done, [YAML]: yamlOf(d.yaml), [suiteOf(name)]: suite(name, test) }
+  const fixedFiles = { [GLOBAL]: wrapMule([LISTENER, ...d.config].join('\n\n')), [MAIN(name)]: done, [YAML]: yamlOf(d.client ? `  timeout: "${d.client.timeout}"\nclient:\n  id: "${d.client.id}"\n${d.yaml}` : d.yaml), [suiteOf(name)]: suite(name, test) }
   const files = { [MAIN(name)]: start, [GLOBAL]: wrapMule(LISTENER), [YAML]: yamlOf('') }
 
   const checks = [
@@ -106,18 +111,20 @@ function build(d) {
     ...routes.map((r, i) => chk(`The flow of ${r.method} ${r.path}`, d.routeChecks[i][0], { flow: r.flow, has: d.routeChecks[i][1] })),
     chk('Logging', 'Every flow of a route has a Logger with the correlationId', { has: routes.map((r) => `(?=.*<flow name="${lit(r.flow)}"(?:(?!</flow>).)*?<logger[^>]*correlationId)`).join('') }),
     chk('Error handling', `The flow of ${routes[0].method} ${routes[0].path} has an On Error Continue for ${errorType} that sets httpStatus ${errorStatus}`, { flow: routes[0].flow, has: `<on-error-continue[^>]*type="[^"]*${errorType}.*?variableName="httpStatus" value="${errorStatus}"` }),
+    ...(d.client ? [chk('The calls', 'Every call below sends client.id and the protected client.secret and takes its timeout from http.timeout', { has: 'responseTimeout="\\$\\{http\\.timeout\\}".*?client_id.*?secure::client\\.secret' })] : []),
     chk('MUnit', `A test in src/test/munit runs the flow of ${main.method} ${main.path}`, { in: 'munit', has: `<munit:test .*?<flow-ref name="${lit(main.flow)}"` }),
     chk('MUnit', `The test mocks ${test.processor}, so it needs no real system`, { in: 'munit', has: `<munit-tools:mock-when processor="${test.processor}"` }),
     chk('MUnit', 'The test checks the answer with Assert That', { in: 'munit', has: '<munit-tools:assert-that' }),
   ]
 
-  const n = d.notes.length
+  const notes = d.client ? [...d.notes, `Every HTTP Request to a layer below has the response timeout \${http.timeout} and the headers client_id (p('client.id')), client_secret (p('secure::client.secret')) and X-Correlation-ID. config.yaml has http.timeout ${d.client.timeout} and client.id ${d.client.id}.`] : d.notes
+  const n = notes.length
   const brief = `${d.about}
 
 This is a ${d.layer} API. ${d.why}
 
 Build it in this order:
-${d.notes.map((t, i) => `${i + 1}. ${t}`).join('\n')}
+${notes.map((t, i) => `${i + 1}. ${t}`).join('\n')}
 ${n + 1}. Logging: in every flow of a route a Logger whose message has the correlationId, for example #['[' ++ correlationId ++ '] Order received'].
 ${n + 2}. Error handling, first on the flow of ${routes[0].method} ${routes[0].path}: On Error Continue for ${errorType} with a Logger (level ERROR), Set Variable httpStatus ${errorStatus} and a Set Payload with a message. The other flows get the same.
 ${n + 3}. MUnit: open the MUnit view, choose the flow of ${main.method} ${main.path} and press Add test for flow (or write the file ${suiteOf(name)} yourself). In the test, mock ${test.processor} in munit:behavior and assert one field of the answer in munit:validation. Run it until it is green. Every test of the project has to be green.
@@ -254,6 +261,7 @@ export const APPS = Object.fromEntries(
     }),
     build({
       name: 'orders-prc-api',
+      client: { id: '334147a9c0d4', timeout: '6000' },
       layer: 'Process',
       version: '1.0.0',
       about: 'orders-prc-api runs the checkout. In order: read the customer, take the payment, reserve the stock in SAP, create the order, release it to the warehouse, book the parcel label and send the mail. The web shop and the B2B portal both use it.',
@@ -297,6 +305,7 @@ export const APPS = Object.fromEntries(
     }),
     build({
       name: 'mobile-app-exp-api',
+      client: { id: '382b81a9c0d4', timeout: '8000' },
       layer: 'Experience',
       version: '1.0.0',
       about: 'mobile-app-exp-api is the API of the Brightmart mobile app. It gives the phone short answers: a product, the customer account, the tracking of an order, and the checkout.',

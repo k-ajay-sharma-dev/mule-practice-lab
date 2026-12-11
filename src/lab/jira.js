@@ -43,16 +43,26 @@ const REPORTERS = ['Priya Nair', 'Mei Tanaka', 'Sam Okafor']
 const FIB = [1, 2, 3, 5, 8]
 const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24)
 
+// The place a lab had before the go-live parts were reordered: parts 9 to 16 came before the labs of parts 17 to 24 in the
+// list (ids 26 to 33). Ticket keys come from that place, so the mails and comments of saved runs keep their ticket.
+function keyPlace(lab, index) {
+  const n = Number(/^p-golive-(\d+)$/.exec(lab.id)?.[1])
+  if (n >= 9 && n <= 16) return index - 8
+  if (n >= 26 && n <= 33) return index + 8
+  return index
+}
+
 // The ticket of a lab: the one written in the lab, or one made from its title, scenario and group. `index` is the
-// lab's place in the list, so each lab keeps the same key.
+// lab's place in the list.
 export function ticketFor(lab, index) {
   if (lab.jira) return lab.jira
   const story = STORY_GROUPS.includes(lab.group)
+  const place = keyPlace(lab, index)
   return {
-    key: `${PROJECT.key}-${200 + index * 20}`,
+    key: `${PROJECT.key}-${200 + place * 20}`,
     type: story ? 'Story' : 'Bug',
     priority: story ? 'Medium' : 'High',
-    reporter: REPORTERS[index % REPORTERS.length],
+    reporter: REPORTERS[place % REPORTERS.length],
     summary: lab.title,
     description: [lab.scenario],
     acceptance: story

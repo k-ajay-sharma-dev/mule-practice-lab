@@ -15,7 +15,6 @@ import { LAB_CHECKPOINT_KEY, onRemoteChange, writeLocal } from '../../store/loca
 import { review, withTicket } from '../../lab/jira.js'
 import { addLateMarks, restoreRun } from '../../lab/late-steps.js'
 import { LabBench, LabPanel } from './LabPanels.jsx'
-import VaultSteps from './VaultSteps.jsx'
 
 const LAB_KEY = 'pl.lab.console' // the lab worked on last, which also goes to the account
 export const platformLabById = new Map(PLATFORM_LABS.map((l) => [l.id, l]))
@@ -241,7 +240,7 @@ function DrillGuide({ lab, state, answers, drill, onHint, onAnswer, onGiveUp }) 
                 {done[i] ? '✓ ' : ''}
                 {lab.steps[i].title}
               </b>
-              {drill.hints[i] > 1 && <Step step={lab.steps[i]} index={i} labId={lab.id} />}
+              {drill.hints[i] > 1 && <Step step={lab.steps[i]} index={i} />}
             </li>
           ))}
         </ol>
@@ -446,7 +445,7 @@ function Guide({ lab, state, answers, finished, gaveUp, onAnswer, onRestart, onE
                   </Btn>
                 </div>
               ) : (
-                <Step step={step} index={i} labId={lab.id} answer={answers[i]} onAnswer={(v) => onAnswer(i, v)} />
+                <Step step={step} index={i} answer={answers[i]} onAnswer={(v) => onAnswer(i, v)} />
               ))}
           </li>
         ))}
@@ -468,7 +467,7 @@ function readingOf(lab, shown, howHidden, finished) {
   return { label: 'Read the scenario', text: lab.scenario }
 }
 
-function Step({ step, index, labId, answer, onAnswer }) {
+function Step({ step, index, answer, onAnswer }) {
   if (step.ask)
     return (
       <div className="pc-step">
@@ -492,7 +491,6 @@ function Step({ step, index, labId, answer, onAnswer }) {
         </div>
       )}
       {step.panel && <LabPanel id={step.panel} />}
-      <VaultSteps labId={labId} title={step.title} />
     </div>
   )
 }

@@ -257,7 +257,7 @@ const ANSWERS = Object.fromEntries(STEPS.flatMap((x, i) => (x.ask ? [[i, x.right
 const requirement = () => ({
   to: OPS,
   source: LEAD,
-  subject: 'Go-live 29: warehouse and delivery',
+  subject: 'Go-live part 11: warehouse and delivery',
   body: [
     'Good morning. Today we go live with the part of Brightmart that gets an order from the warehouse to the front door. Four apps, all yours to build in Studio, and all four must run in Sandbox first and then in Production.',
     `1. ${WMS} (System API). It talks to the warehouse system. POST /releases, GET /releases/{releaseId}, POST /receipts. Host wms-test.brightmart.lab in Sandbox, wms.brightmart.lab in Production.`,

@@ -192,13 +192,13 @@ const G_START = projectOf(G_BRIDGE, '<flow name="upsert-customer-flow">\n  <logg
 const LISTENER = '<http:listener-config name="HTTP_Listener_config">\n  <http:listener-connection host="0.0.0.0" port="${http.port}"/>\n</http:listener-config>'
 const S_TASK = taskOf({
   title: 'Set the Shopify connection and the signed webhook flow',
-  brief: `${SHP_BRIDGE}, the Shopify webhooks System API, takes the orders/create webhook of Shopify at POST /api${SHP_PATH}, checks that the call is signed by Shopify and puts the order on the Anypoint MQ queue ${QUEUE}. The shop, the API version and the queue are properties in config.yaml. The access token and the API secret of the custom app are properties that Runtime Manager supplies, so the project holds neither. Shopify signs the raw body with the API secret and sends the result in the header X-Shopify-Hmac-Sha256: a call with another signature is answered 401 and nothing goes on the queue.\n\nThe values: shop ${SHOP}, API version ${API_VERSION}, queue ${QUEUE}.`,
+  brief: `${SHP_BRIDGE}, the Shopify webhooks System API, takes the orders/create webhook of Shopify at POST /api${SHP_PATH}, checks that the call is signed by Shopify and puts the order on the Anypoint MQ queue ${QUEUE}. The shop, the API version and the queue are properties in config.yaml. The access token and the API secret of the custom app, and the client ID and secret of Anypoint MQ (written \${secure::mq.clientId} and \${secure::mq.clientSecret}), are properties that Runtime Manager supplies, so the project holds none of them. Shopify signs the raw body with the API secret and sends the result in the header X-Shopify-Hmac-Sha256: a call with another signature is answered 401 and nothing goes on the queue.\n\nThe values: shop ${SHOP}, API version ${API_VERSION}, queue ${QUEUE}.`,
   checks: [
     chk(PROPS, `shopify in config.yaml: shop ${SHOP} and apiVersion ${API_VERSION}`, { in: 'config.yaml', has: yamlAll([['shopify.shop', re(SHOP)], ['shopify.apiVersion', re(API_VERSION)]]) }),
     chk(PROPS, `orders in config.yaml: queue ${QUEUE}, and mq with the url of the broker`, { in: 'config.yaml', has: yamlAll([['orders.queue', re(QUEUE)], ['mq.url', 'https://[\\w./-]+']]) }),
     chk(GLOBALS, 'Create the Configuration properties element that reads config.yaml', { has: tagWith('configuration-properties', 'file="config\\.yaml"') }),
-    chk(GLOBALS, 'Create the Anypoint MQ configuration Anypoint_MQ_Config on ${mq.url}, with the client app ID ${mq.clientId} and the client secret ${mq.clientSecret} from properties', {
-      has: `<anypoint-mq:config\\s(?=[^>]*name="Anypoint_MQ_Config").*?<anypoint-mq:connection\\s(?=[^>]*url="${ph('mq.url')}")(?=[^>]*clientId="${ph('mq.clientId')}")(?=[^>]*clientSecret="${ph('mq.clientSecret')}")`,
+    chk(GLOBALS, 'Create the Anypoint MQ configuration Anypoint_MQ_Config on ${mq.url}, with the protected properties ${secure::mq.clientId} and ${secure::mq.clientSecret}, plus a Secure Properties Config', {
+      has: `<anypoint-mq:config\\s(?=[^>]*name="Anypoint_MQ_Config").*?<anypoint-mq:connection\\s(?=[^>]*url="${ph('mq.url')}")(?=[^>]*clientId="${ph('secure::mq.clientId')}")(?=[^>]*clientSecret="${ph('secure::mq.clientSecret')}")`,
       not: 'clientSecret="(?!\\$\\{)',
     }),
     chk(GLOBALS, 'Create the HTTP Request configuration Shopify_Admin_Config: HTTPS on ${shopify.shop} with the default header X-Shopify-Access-Token from ${shopify.accessToken}', {
@@ -211,8 +211,11 @@ const S_TASK = taskOf({
   files: {
     [`${M}global.xml`]: X(`${LISTENER}
 <configuration-properties file="config.yaml"/>
+<secure-properties:config name="Secure_Properties" file="secure.yaml" key="@{mule.key}">
+  <secure-properties:encrypt algorithm="Blowfish"/>
+</secure-properties:config>
 <anypoint-mq:config name="Anypoint_MQ_Config">
-  <anypoint-mq:connection url="@{mq.url}" clientId="@{mq.clientId}" clientSecret="@{mq.clientSecret}"/>
+  <anypoint-mq:connection url="@{mq.url}" clientId="@{secure::mq.clientId}" clientSecret="@{secure::mq.clientSecret}"/>
 </anypoint-mq:config>
 <http:request-config name="Shopify_Admin_Config">
   <http:request-connection protocol="HTTPS" host="@{shopify.shop}" port="443"/>
@@ -256,12 +259,12 @@ S_START.files[`${M}global.xml`] = X(LISTENER)
 const O_FLOW = 'order-subscriber-flow'
 const O_TASK = taskOf({
   title: 'Set the queue subscriber and the order list',
-  brief: `${SHP_ORDERS}, the Shopify orders System API, takes each order from the Anypoint MQ queue ${QUEUE} and keeps it, and GET /orders lists them. The queue is the property mq.queue, which the console step also sets in Runtime Manager. The client ID and the client secret of Anypoint MQ are properties, so the project holds neither. The same order can come twice, so it is stored under its order number.\n\nThe values: queue ${QUEUE}, broker https://mq-us-east-1.anypoint.mulesoft.com/api/v1.`,
+  brief: `${SHP_ORDERS}, the Shopify orders System API, takes each order from the Anypoint MQ queue ${QUEUE} and keeps it, and GET /orders lists them. The queue is the property mq.queue, which the console step also sets in Runtime Manager. The client ID and the client secret of Anypoint MQ are protected properties of Runtime Manager (written \${secure::mq.clientId} and \${secure::mq.clientSecret}), so the project holds neither. The same order can come twice, so it is stored under its order number.\n\nThe values: queue ${QUEUE}, broker https://mq-us-east-1.anypoint.mulesoft.com/api/v1.`,
   checks: [
     chk(PROPS, `mq in config.yaml: queue ${QUEUE} and the url of the broker`, { in: 'config.yaml', has: yamlAll([['mq.queue', re(QUEUE)], ['mq.url', 'https://[\\w./-]+']]) }),
     chk(GLOBALS, 'Create the Configuration properties element that reads config.yaml', { has: tagWith('configuration-properties', 'file="config\\.yaml"') }),
-    chk(GLOBALS, 'Create the Anypoint MQ configuration Anypoint_MQ_Config on ${mq.url}, with the client app ID ${mq.clientId} and the client secret ${mq.clientSecret} from properties', {
-      has: `<anypoint-mq:config\\s(?=[^>]*name="Anypoint_MQ_Config").*?<anypoint-mq:connection\\s(?=[^>]*url="${ph('mq.url')}")(?=[^>]*clientId="${ph('mq.clientId')}")(?=[^>]*clientSecret="${ph('mq.clientSecret')}")`,
+    chk(GLOBALS, 'Create the Anypoint MQ configuration Anypoint_MQ_Config on ${mq.url}, with the protected properties ${secure::mq.clientId} and ${secure::mq.clientSecret}, plus a Secure Properties Config', {
+      has: `<anypoint-mq:config\\s(?=[^>]*name="Anypoint_MQ_Config").*?<anypoint-mq:connection\\s(?=[^>]*url="${ph('mq.url')}")(?=[^>]*clientId="${ph('secure::mq.clientId')}")(?=[^>]*clientSecret="${ph('secure::mq.clientSecret')}")`,
       not: 'clientSecret="(?!\\$\\{)',
     }),
     chk(FLOW, `Flow ${O_FLOW}: an Anypoint MQ Subscriber on the queue \${mq.queue}`, { flow: O_FLOW, has: `<anypoint-mq:subscriber\\s(?=[^>]*config-ref="Anypoint_MQ_Config")(?=[^>]*destination="${ph('mq.queue')}")` }),
@@ -271,8 +274,11 @@ const O_TASK = taskOf({
   files: {
     [`${M}global.xml`]: X(`${LISTENER}
 <configuration-properties file="config.yaml"/>
+<secure-properties:config name="Secure_Properties" file="secure.yaml" key="@{mule.key}">
+  <secure-properties:encrypt algorithm="Blowfish"/>
+</secure-properties:config>
 <anypoint-mq:config name="Anypoint_MQ_Config">
-  <anypoint-mq:connection url="@{mq.url}" clientId="@{mq.clientId}" clientSecret="@{mq.clientSecret}"/>
+  <anypoint-mq:connection url="@{mq.url}" clientId="@{secure::mq.clientId}" clientSecret="@{secure::mq.clientSecret}"/>
 </anypoint-mq:config>
 <os:object-store name="Order_Store" persistent="true"/>`),
     [`${M}${SHP_ORDERS}.xml`]: X(`<flow name="${O_FLOW}">

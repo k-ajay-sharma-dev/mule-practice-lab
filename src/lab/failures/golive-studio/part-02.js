@@ -201,6 +201,7 @@ const SNAPSHOT_TOP = `  <scheduler>
   <ee:transform doc:name="Stock to CSV snapshot">
     <ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/csv header=true
+// TEST ROWS: these lists stand in for the warehouse management system. A real app would read the stock from that system.
 var skus = ["H-1250", "H-1300", "H-2000", "H-2210", "H-3105", "H-4400"]
 var sites = ["DC-NORTH", "DC-SOUTH"]
 ---
@@ -274,7 +275,7 @@ ${SNAPSHOT_TOP}
   </error-handler>
 </flow>`)
 
-const SF_BRIEF = `The stock data warehouse System API ${STOCK_APP} loads a snapshot of the warehouse stock into Snowflake. Every 15 minutes ${STOCK_FLOW} writes the stock as a CSV file, PUTs it to the internal stage and runs COPY INTO STOCK_LEVELS. GET /health counts the rows of STOCK_LEVELS, so it proves the key pair login and the grants of the role. The listener, the schedule and the CSV file are there. Build the Snowflake part.
+const SF_BRIEF = `The stock data warehouse System API ${STOCK_APP} loads a snapshot of the warehouse stock into Snowflake. Every 15 minutes ${STOCK_FLOW} writes the stock as a CSV file, PUTs it to the internal stage and runs COPY INTO STOCK_LEVELS. GET /health counts the rows of STOCK_LEVELS, so it proves the key pair login and the grants of the role. The listener, the schedule and the CSV file are there. The stock rows in the Transform Message are made up test rows that stand in for the warehouse management system: a real app would read the stock from that system. You do not have to change them. Build the Snowflake part.
 
 The property names are the ones of the Runtime Manager step in the console, where you deploy this System API next: snowflake.account, snowflake.user, snowflake.role, snowflake.warehouse, snowflake.database, snowflake.schema, snowflake.stage and the protected snowflake.privateKey (written \${secure::snowflake.privateKey} in the project). The private key is never typed in the project.
 

@@ -42,9 +42,11 @@ function changedFiles(before, after) {
 
 // what was done in the consoles: the lab's state now against its state at the start
 const NOISE = new Set(['clock', 'logs', 'mail', 'events', 'traffic', 'seen', 'studio', 'studioTasks', 'jira', 'history', 'metrics', 'audit', 'nextId', 'lastApi', 'lastCalls', 'gateways'])
-const SECRET = /secret|password|passphrase|token|accesskey|apikey/i
+const SECRET = /secret|password|passphrase|token|accesskey|apikey|api\.key|(^|\.)(sas|key)$|^sas$|appPasswords|^versions$/i
+// a value anywhere under one of these is a secret, whatever its own name says
+const hidden = (path) => path.split(' > ').some((p) => SECRET.test(p))
 // book keeping of the simulator that says nothing about the work: ids, times, owners, counters and the drafts of the screens
-const INTERNAL = new Set(['id', 't', 'owner', 'created', 'createdAt', 'updated', 'updatedAt', 'startedAt', 'lastUsed', 'credits', 'suspendedBy', 'ws', 'sha', 'etag'])
+const INTERNAL = new Set(['id', 't', 'created', 'createdAt', 'updated', 'updatedAt', 'startedAt', 'lastUsed', 'credits', 'suspendedBy', 'ws', 'sha', 'etag'])
 const keep = (k, x) => {
   if (k === 'secrets' && x && typeof x === 'object') return Object.keys(x)
   if (SECRET.test(k) && typeof x === 'string' && x) return '(set)'
@@ -74,12 +76,12 @@ export function workDone(before, after, path = '', out = []) {
     for (const key of new Set([...a.keys(), ...b.keys()])) {
       if (NOISE.has(key) || INTERNAL.has(key)) continue
       const at = path ? `${path} > ${key}` : String(key)
-      if (!a.has(key)) out.push(b.get(key)?.sql ? ran(b.get(key)) : `added ${at}: ${SECRET.test(key) ? '(set)' : show(b.get(key))}`)
+      if (!a.has(key)) out.push(path.endsWith('queries') && b.get(key)?.sql ? ran(b.get(key)) : `added ${at}: ${hidden(at) ? '(set)' : show(b.get(key))}`)
       else if (!b.has(key)) out.push(`removed ${at}`)
       else workDone(a.get(key), b.get(key), at, out)
     }
   } else {
-    const secret = SECRET.test(path.split(' > ').at(-1))
+    const secret = hidden(path)
     out.push(`changed ${path}: ${secret ? '(set)' : `${show(before)} -> ${show(after)}`}`)
   }
   return out.slice(0, 120)

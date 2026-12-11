@@ -226,7 +226,7 @@ const b2b = {
   title: B2B_STUDIO_STEP,
   about: 'Partner Manager checks the X12 and sends the 997, and the System API takes the order as JSON.',
   taskTitle: 'Build the B2B orders System API',
-  brief: `${B2B_APP} is the order API for EDI partners. Partner Manager validates each X12 850, answers with the 997 and delivers the order as JSON {"orderNumber", "partner", "lines"} to POST /api/orders. The app never sees the X12, so it needs no EDI settings and no secret. Build the flow ${B2B_FLOW}: a listener on the port of the property http.port, a check that refuses an order without orderNumber or lines with 400, and for a good order a log line with the order number and the status 201.`,
+  brief: `${B2B_APP} is the order API for EDI partners. Partner Manager validates each X12 850, answers with the 997 and delivers the order as JSON {"orderNumber", "partner", "lines"} to POST /api/orders. The app never sees the X12, so it needs no EDI settings and no secret. A good order must not be lost: the app sends it on to orders-sys-api. Build the flow ${B2B_FLOW}: a listener on the port of the property http.port, a check that refuses an order without orderNumber or lines with 400, and for a good order an HTTP Request POST /api/orders to orders-sys-api (configuration Orders_API_Config, HTTPS to @{orders.host}; add orders.host "orders-sys-api.internal.brightmart.lab" to config.yaml), then a log line with the order number and the status 201.`,
   starter: `<flow name="${B2B_FLOW}">
   <logger level="INFO" message="Order received"/>
 </flow>`,
@@ -236,6 +236,9 @@ const b2b = {
   checks: [
     chk('Global Elements', 'config.yaml is read by a Configuration properties element', { has: '<configuration-properties[^>]*config\\.yaml' }),
     chk('Global Elements', 'An HTTP Listener configuration on the port ${http.port}', { has: at('http:listener-connection', { port: ph('http.port') }) }),
+    chk('Properties', 'config.yaml has the address of the orders System API: orders.host', { in: 'config.yaml', has: keys('orders', 'host') }),
+    chk('Global Elements', 'An HTTP Request configuration Orders_API_Config: HTTPS to the host ${orders.host}', { has: `<http:request-config[^>]*name="Orders_API_Config".*?${at('http:request-connection', { protocol: 'HTTPS', host: ph('orders.host') })}` }),
+    chk(`Flow ${B2B_FLOW}`, 'A good order is sent on with an HTTP Request POST /api/orders (Orders_API_Config), before the answer 201', { flow: B2B_FLOW, has: '<otherwise>.*?<http:request(?=[^>]*method="POST")(?=[^>]*config-ref="Orders_API_Config")(?=[^>]*path="/api/orders").*?value="201"' }),
     chk(`Flow ${B2B_FLOW}`, 'It starts with an HTTP Listener for POST /api/orders', { flow: B2B_FLOW, has: '<http:listener(?=[^>]*path="/api/orders")(?=[^>]*allowedMethods="POST")' }),
     chk(`Flow ${B2B_FLOW}`, 'A Choice refuses an order without orderNumber or lines with a WARN log line and the status 400', { flow: B2B_FLOW, has: '<choice>.*?isEmpty\\(payload\\.orderNumber\\).*?isEmpty\\(payload\\.lines\\).*?<logger[^>]*level="WARN".*?value="400"' }),
     chk(`Flow ${B2B_FLOW}`, 'A good order is logged with its order number and answered 201', { flow: B2B_FLOW, has: '<otherwise>.*?<logger[^>]*payload\\.orderNumber.*?value="201"' }),
@@ -246,6 +249,10 @@ const b2b = {
   <http:listener-connection host="0.0.0.0" port="@{http.port}"/>
 </http:listener-config>
 
+<http:request-config name="Orders_API_Config">
+  <http:request-connection protocol="HTTPS" host="@{orders.host}" port="443"/>
+</http:request-config>
+
 <flow name="${B2B_FLOW}">
   <http:listener config-ref="HTTP_Listener_config" path="/api/orders" allowedMethods="POST"/>
   <choice>
@@ -254,6 +261,7 @@ const b2b = {
       <set-variable variableName="httpStatus" value="400"/>
     </when>
     <otherwise>
+      <http:request method="POST" config-ref="Orders_API_Config" path="/api/orders"/>
       <logger level="INFO" message="#['Order ' ++ payload.orderNumber ++ ' created']"/>
       <set-variable variableName="httpStatus" value="201"/>
     </otherwise>
@@ -261,6 +269,8 @@ const b2b = {
 </flow>`,
     yaml: `http:
   port: "8081"
+orders:
+  host: "orders-sys-api.internal.brightmart.lab"
 `,
   },
 }

@@ -4,26 +4,26 @@ import { seedVaultSecrets } from './brightmart-secrets.js'
 
 export const STEP_NOTES = {
   'p-golive-2': {
-    'Snowflake: deploy stock-dw-sys-api and load a snapshot': 'The value of snowflake.privateKey is the private key of the DBA mail in the Inbox: lab-only-private-key-stock-loader.',
+    'Snowflake: deploy stock-dw-sys-api and load a snapshot': 'The real value (for Key Vault) of snowflake.privateKey is the private key of the DBA mail in the Inbox: lab-only-private-key-stock-loader.',
   },
   'p-golive-3': {
-    'Kafka: deploy the order events and the warehouse events System APIs': 'The values of kafka.password (they are also in the Inbox): oa-lab-26 for the user svc-order-api, wh-lab-26 for the user svc-warehouse.',
+    'Kafka: deploy the order events and the warehouse events System APIs': 'The real value (for Key Vault) of kafka.password (they are also in the Inbox): oa-lab-26 for the user svc-order-api, wh-lab-26 for the user svc-warehouse.',
     'Service Bus: deploy store-pickup-sys-api and prove both paths': 'Where the connection strings are: Azure, the Service Bus queue pickup-ready, Shared access policies. Open pickup-send and copy the Primary connection string, then do the same for pickup-listen.',
   },
   'p-golive-4': {
     'FTP: deploy pos-export-sys-api, a binary zip in, a damaged zip out': 'ftp.password is the password you gave the user mule_pos_export when you created it earlier in this lab.',
-    'Blob: the SAS in brightmart-kv, then deploy and export': 'The value of kv.client.secret is lab-practice-client-secret-42 (it is also in the Inbox).',
+    'Blob: the SAS in brightmart-kv, then deploy and export': 'The real value (for Key Vault) of kv.client.secret is lab-practice-client-secret-42 (it is also in the Inbox).',
     'Files: deploy scanner-files-sys-api and see both kinds of scan': 'share.sas is the SAS token you created for the file share earlier in this lab: copy it where you created it.',
   },
   'p-golive-5': {
-    'Salesforce: deploy loyalty-crm-sys-api and see the members': 'salesforce.keyStorePassword is lab-keystore, the practice password of the .jks file. Protect it.',
+    'Salesforce: deploy loyalty-crm-sys-api and see the members': 'The real value (for Key Vault) of salesforce.keyStorePassword is lab-keystore, the practice password of the .jks file.',
   },
   'p-golive-6': {
     'Shopify: the queue, both System APIs and the webhook': 'Both apps also need a client of Anypoint MQ: MQ, Client Apps, add shopify-sbx, then copy its ID and secret into the properties mq.clientId and mq.clientSecret of both apps, protected.',
   },
   'p-golive-7': {
-    'Epic: deploy epic-patients-sys-api and sync the patients': 'The value of epic.keystore.password is lab-practice-keystore-26 (from the Inbox mail). Protect it.',
-    'HL7: the interface BVH_ADT_LIS and hl7-adt-sys-api': 'The value of mllp.tls.keystorePassword is bvh-mllp-store-26 (from the Inbox mail). Protect it.',
+    'Epic: deploy epic-patients-sys-api and sync the patients': 'The real value (for Key Vault) of epic.keystore.password is lab-practice-keystore-26 (from the Inbox mail).',
+    'HL7: the interface BVH_ADT_LIS and hl7-adt-sys-api': 'The real value (for Key Vault) of mllp.tls.keystorePassword is bvh-mllp-store-26 (from the Inbox mail).',
     'HL7: start the interface and register a test patient': 'To finish the step, open the tab Bayview LIS: it lists the patient with MRN 990001.',
     'HL7: a message without PID-3 is answered AE and kept': 'To finish the step, open the tab Error store and look at the message kept there.',
   },
@@ -66,7 +66,7 @@ export const STEP_NOTES = {
 
 // The apps of earlier parts start with their secrets already in Key Vault: the learner of this part did that work in the
 // part that deployed them, so Runtime Manager has nothing to warn about.
-const EARLIER = /^p-golive-[2-8]$/
+const EARLIER = /^p-golive-(?!1$)\d+$/
 const withEarlierSecrets = (lab) => (EARLIER.test(lab.id) ? { ...lab, start: () => seedVaultSecrets(structuredClone(lab.start())) } : lab)
 
 export const withStepNotes = (given) => {

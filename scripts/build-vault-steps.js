@@ -10,11 +10,12 @@ import { setVaultAccess, setVaultRoles, vaultPerms } from '../src/lab/platform-s
 import { STEP_NOTES } from '../src/lab/step-notes.js'
 
 const FILE = new URL('../src/lab/vault-steps.json', import.meta.url)
-const SAID = /Deploy secrets from Key Vault|from-key-vault|Secrets pipeline/i
+const SAID = /Deploy secrets from Key Vault|from-key-vault|set-by-pipeline|Add no secret|nobody types|Secrets pipeline/i
 const out = {}
 const broken = []
 const lost = []
-for (const lab of PLATFORM_LABS) {
+for (const given of PLATFORM_LABS) {
+  const lab = given.base ?? given // without the steps made from this list
   const start = lab.start()
   const vault = start.systems?.vaults?.[VAULT]
   if (!vault || !lab.solve) continue
@@ -27,7 +28,7 @@ for (const lab of PLATFORM_LABS) {
   )
   if (!rows.length) continue
   // the step that sets a secret: the first that deploys the app (or protects the property), best one naming both
-  const texts = lab.steps.map((s) => (s.ask ? '' : `${s.title} ${s.how ?? ''} ${s.code ?? ''}`))
+  const texts = lab.steps.map((s) => (s.ask || /^Studio:/.test(s.title) ? '' : `${s.title} ${s.how ?? ''} ${s.code ?? ''}`))
   // the app by its whole name: `x-sys-api` is not `x-sys-api-v1`
   const names = (t, app) => new RegExp(`(^|[^a-z0-9-])${app}($|[^a-z0-9-]|-\\d+\\.)`).test(t)
   const production = (t) => /Production/.test(t)
@@ -68,8 +69,18 @@ for (const lab of PLATFORM_LABS) {
   }
   for (const app of new Set(rows.map((r) => `${r.env} ${r.app}`))) {
     const [env, name] = app.split(' ')
-    const { run } = deploySecrets(tried, { env, app: name })
-    if (run.status !== 'succeeded') broken.push(`${lab.id} ${app}: ${run.lines.find((l) => l.level === 'ERROR')?.text}`)
+    // the learner types a placeholder in Runtime Manager and the pipeline puts the value in: try exactly that
+    const typed = structuredClone(tried)
+    const mine = rows.filter((r) => r.env === env && r.app === name)
+    const target = typed.apps.find((a) => a.name === name && a.env === env)
+    for (const r of mine) target.secrets[r.key] = 'from-key-vault'
+    const { state: after, run } = deploySecrets(typed, { env, app: name })
+    const now = after.apps.find((a) => a.name === name && a.env === env)
+    const wrong = mine.filter((r) => now.secrets[r.key] !== String(r.value))
+    if (run.status === 'succeeded' && wrong.length) broken.push(`${lab.id} ${app}: the vault gives another value for ${wrong.map((r) => r.key).join(', ')}`)
+    // Production only changes under an approved change, which is closed again at the end of the lab
+    const gated = run.lines.filter((l) => l.level === 'ERROR').some((l) => /No approved change/.test(l.text))
+    if (run.status !== 'succeeded' && !gated) broken.push(`${lab.id} ${app}: ${run.lines.find((l) => l.level === 'ERROR')?.text}`)
   }
 }
 
