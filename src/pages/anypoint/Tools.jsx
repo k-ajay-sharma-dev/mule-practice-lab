@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { assetGroups, callApi, dayText, endpointOf, importSpec, mark, setBackend, setStudio, studioFlows } from '../../lab/platform.js'
 import * as gh from '../../lab/github.js'
+import { switchBackend } from '../../lab/brightmart-control.js'
 import { BACKENDS } from '../../lab/platform-led.js'
 import { ENTERPRISE_BACKENDS } from '../../lab/platform-enterprise-packages.js'
 import { packageOf } from '../../lab/platform-packages.js'
@@ -217,6 +218,7 @@ export function Backends({ state, update }) {
         heads={['System', 'Used by', 'State', 'Speed', <span key="action">Action</span>]}
         rows={shown.map(([id, b]) => {
           const now = { up: true, ms: b.ms, ...state.backends?.[id] }
+          if (id === 'posdb' && state.databases?.servers?.['brightmart-sql']?.up === false) now.up = false
           const users = state.apps.filter((a) => a.env === state.env && packageOf(a.pkg).backend === id).map((a) => a.name)
           return (
             <tr key={id}>
@@ -227,7 +229,7 @@ export function Backends({ state, update }) {
                 <Select aria-label={`Speed of ${b.name}`} value={now.ms === b.ms ? '' : String(now.ms)} onChange={(ms) => update((s) => setBackend(s, id, { ms: Number(ms) || b.ms }))} options={SPEEDS} />
               </td>
               <td>
-                <Btn aria-label={`${now.up ? 'Stop' : 'Start'} ${b.name}`} onClick={() => update((s) => setBackend(s, id, { up: !now.up }))}>{now.up ? 'Stop' : 'Start'}</Btn>
+                <Btn aria-label={`${now.up ? 'Stop' : 'Start'} ${b.name}`} onClick={() => update((s) => switchBackend(s, id, !now.up))}>{now.up ? 'Stop' : 'Start'}</Btn>
               </td>
             </tr>
           )

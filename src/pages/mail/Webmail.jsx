@@ -872,6 +872,8 @@ export default function Webmail() {
             type="button"
             className="wm-compose-btn"
             onClick={() => {
+              // the compose window gives the focus back to what had it: the Folders button, not this one in the closed drawer
+              if (navOpen) burgerRef.current?.focus()
               setNavOpen(false)
               write('new')
             }}

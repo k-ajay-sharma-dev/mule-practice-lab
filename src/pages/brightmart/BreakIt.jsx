@@ -4,7 +4,9 @@
 // they survive a tab switch and a reload.
 import { useEffect, useState } from 'react'
 import { finishDeploys } from '../../lab/platform.js'
-import { FAULTS, faultById, placeOf, PRIORITIES, slaOf, ticketView } from '../../lab/brightmart-break.js'
+import { faultById, placeOf, PRIORITIES, slaOf, ticketView } from '../../lab/brightmart-break.js'
+import { PATH_IDS, TICKET_PATH } from '../../lab/brightmart-ticket-path.js'
+import { markTicketSolved, useSolvedTickets } from '../../store/tickets.js'
 import './break.css'
 
 const OPS_HOME = '#/signin?next=/ops'
@@ -22,33 +24,70 @@ export default function BreakIt({ state, update, go }) {
       <h3 className="brk-title">Support tickets</h3>
       <p className="brk-muted">Each ticket puts a real production fault into the practice environment (Sandbox). Read what the user reports, reproduce it, find the cause in the trace, the logs and the screens of the systems, and fix it. One ticket at a time; the SLA clock runs while it is open.</p>
       {active && <Active key={active.id} fault={active} state={state} update={update} go={go} />}
-      <ul className="brk-list">
-        {FAULTS.map((f) => {
-          const t = ticketView(f, state).ticket
-          return (
-            <li key={f.id} className={`brk-item${f === active ? ' is-active' : ''}`}>
-              <span className={`brk-prio is-${t.priority.toLowerCase()}`} title={PRIORITIES[t.priority]?.name}>
-                {t.priority}
-              </span>
-              <span className="brk-name">
-                <span className="brk-no">{t.no}</span> {t.subject}
-                <span className="brk-from">
-                  {t.reporter.name}, {t.via}
-                </span>
-              </span>
-              {f === active ? (
-                <span className="brk-badge">Open</span>
-              ) : (
-                <button type="button" className="brk-btn" disabled={Boolean(active)} aria-label={`Take ticket ${t.no}: ${t.subject}`} onClick={() => open(f)}>
-                  Take it
-                </button>
-              )}
-            </li>
-          )
-        })}
-      </ul>
-      {active && <p className="brk-muted">Resolve or withdraw the open ticket to take another one.</p>}
+      <Path state={state} active={active} open={open} />
     </section>
+  )
+}
+
+// The guided path: the tickets grouped by skill, easiest first. The next one is the first not solved yet; any ticket can
+// still be taken. Only the group of the open or the next ticket starts unfolded.
+function Path({ state, active, open }) {
+  const solved = useSolvedTickets()
+  const next = PATH_IDS.find((id) => !solved[id])
+  const done = PATH_IDS.filter((id) => solved[id]).length
+  return (
+    <>
+      <p className="brk-progress">
+        <b>Guided path</b>
+        <span className="brk-muted">
+          {done} of {PATH_IDS.length} solved, easiest first.{active ? ' Resolve or withdraw the open ticket to take another one.' : ''}
+        </span>
+      </p>
+      {TICKET_PATH.map((g) => {
+        const ids = g.tickets.map(([id]) => id)
+        return (
+          <details key={g.skill} className="brk-group" open={ids.includes(active?.id ?? next)}>
+            <summary>
+              {g.skill}
+              <span className="brk-count">
+                {ids.filter((id) => solved[id]).length}/{ids.length} solved{ids.includes(next) ? ', next is here' : ''}
+              </span>
+            </summary>
+            <ol className="brk-list" start={PATH_IDS.indexOf(ids[0]) + 1}>
+              {g.tickets.map(([id, practise]) => {
+                const f = faultById(id)
+                const t = ticketView(f, state).ticket
+                return (
+                  <li key={id} className={`brk-item${f === active ? ' is-active' : ''}${id === next ? ' is-next' : ''}`}>
+                    <span className="brk-num" aria-hidden="true">
+                      {solved[id] ? <span className="brk-tick">✓</span> : PATH_IDS.indexOf(id) + 1}
+                    </span>
+                    <span className={`brk-prio is-${t.priority.toLowerCase()}`} title={PRIORITIES[t.priority]?.name}>
+                      {t.priority}
+                    </span>
+                    <span className="brk-name">
+                      <span className="brk-no">{t.no}</span> {t.subject}
+                      <span className="brk-from">
+                        {solved[id] && <b className="brk-tick">Solved. </b>}
+                        {id === next && <b className="brk-next">Next. </b>}
+                        {practise}
+                      </span>
+                    </span>
+                    {f === active ? (
+                      <span className="brk-badge">Open</span>
+                    ) : (
+                      <button type="button" className={`brk-btn${id === next && !active ? ' is-main' : ''}`} disabled={Boolean(active)} aria-label={`${solved[id] ? 'Take again' : 'Take ticket'} ${t.no}: ${t.subject}`} onClick={() => open(f)}>
+                        {solved[id] ? 'Again' : 'Take it'}
+                      </button>
+                    )}
+                  </li>
+                )
+              })}
+            </ol>
+          </details>
+        )
+      })}
+    </>
   )
 }
 
@@ -100,6 +139,7 @@ function Active({ fault, state, update, go }) {
     const fixed = fault.isFixed(settled)
     const next = fixed && !solvedAt ? { ...settled, shopFault: { ...settled.shopFault, solvedAt: Date.now() } } : settled
     if (next !== state) update(() => next)
+    if (fixed) markTicketSolved(fault.id)
     setChecked({ state: next, fixed })
   }
   const close = () =>

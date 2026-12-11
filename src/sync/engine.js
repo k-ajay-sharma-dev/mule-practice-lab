@@ -32,6 +32,7 @@ import { reloadFromStorage } from '../store/progress.js'
 import { EMULATOR_CONFIG, firebaseConfig, useEmulator } from './config.js'
 import { mergeEntry, sameEntry } from './merge.js'
 import { LAB_SOLVED_KEY, mergeSolvedLabs } from '../store/labs.js'
+import { mergeSolvedTickets, TICKET_SOLVED_KEY } from '../store/tickets.js'
 import { FAILURE_SOLVED_KEY, mergeSolvedFailures, readSolvedFailures } from '../store/failures.js'
 import { setStatus } from './status.js'
 
@@ -41,6 +42,7 @@ const ACTIVITY_KEY = 'pl.activity'
 const COMBINED = {
   [ACTIVITY_KEY]: (a, b) => mergeActivity(a, b),
   [LAB_SOLVED_KEY]: (a, b) => mergeSolvedLabs(a, b),
+  [TICKET_SOLVED_KEY]: (a, b) => mergeSolvedTickets(a, b),
   // a list, which readJson does not return: read this browser's copy here
   [FAILURE_SOLVED_KEY]: (_, b) => mergeSolvedFailures(readSolvedFailures(), b),
 }

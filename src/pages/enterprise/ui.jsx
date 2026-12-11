@@ -71,6 +71,7 @@ export const ICONS = {
   shipments: 'M2 6h12v10H2zM14 10h4l3 3v3h-7M6 19a2 2 0 100-4 2 2 0 000 4zM17 19a2 2 0 100-4 2 2 0 000 4z',
   products: 'M20 12l-8 8-9-9V3h8zM7.5 7.5h.01',
   pricing: 'M12 3v18M16 7h-6a3 3 0 000 6h4a3 3 0 010 6H7',
+  planning: 'M4 4v16h16M8 16v-5M12 16V8M16 16v-8',
   store: 'M4 9l1-5h14l1 5M4 9h16v11H4zM9 20v-6h6v6',
   integrations: 'M8 3v5M16 3v5M6 8h12v4a6 6 0 01-12 0zM12 18v3',
   monitoring: 'M3 12h4l3-7 4 14 3-7h4',

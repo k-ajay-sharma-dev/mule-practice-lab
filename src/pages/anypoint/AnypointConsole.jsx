@@ -56,6 +56,7 @@ const Snowflake = page(() => import('./Snowflake.jsx'))
 const AwsConsole = page(() => import('./AwsConsole.jsx'))
 const Dynamics = page(() => import('./Dynamics.jsx'))
 const Shopify = page(() => import('./Shopify.jsx'))
+const MerchHub = page(() => import('./MerchHub.jsx'))
 const Landscape = page(() => import('./Landscape.jsx'))
 const Jira = page(() => import('./Jira.jsx'))
 const GitHub = page(() => import('./GitHub.jsx'))
@@ -125,6 +126,7 @@ const PRODUCTS = {
   AWS: AwsConsole,
   'Dynamics and SharePoint': Dynamics,
   Shopify: Shopify,
+  'Merchandise Hub': MerchHub,
   Landscape,
   Jira,
   GitHub,
@@ -138,7 +140,7 @@ const MENU = [
   ['Monitoring', [['Landscape', 'Send a business event through every layer and system, and see what depends on what.'], ['Visualizer', 'The map of your applications.'], ['Monitoring', 'Dashboards, alerts and logs.'], ['Splunk', 'Search the logs that apps forward.']]],
   ['Messaging', [['MQ', 'Anypoint MQ: queues, exchanges and client apps.'], ['ActiveMQ', 'Apache ActiveMQ Classic and Artemis brokers for JMS: queues, topics, durable subscribers.'], ['Kafka', 'Apache Kafka: brokers, topics, consumer groups and schemas.'], ['Azure Service Bus', 'Queues, topics, subscriptions and sessions.'], ['Mail server', 'SMTP and IMAP mailboxes.']]],
   ['Files and data', [['SFTP and FTP', 'A file transfer client on the SFTP and FTP servers.'], ['Azure Blob Storage', 'Containers, blobs, SAS tokens and access keys.'], ['Azure Files', 'File shares of the storage account.'], ['Databases', 'SQL Server and Oracle: query, sessions, locks, plans.'], ['Snowflake', 'Warehouses, stages, loads and queries.']]],
-  ['Business systems', [['Salesforce', 'Salesforce Setup, objects, API usage, Bulk jobs and events.'], ['SAP', 'SAP GUI: IDocs, BAPIs and RFC destinations.'], ['Workday', 'Workers, business processes, reports and integration users.'], ['ServiceNow', 'Incidents, the Table API, users and ACLs.'], ['Dynamics and SharePoint', 'Dataverse tables, SharePoint sites and Entra app registrations.'], ['Shopify', 'Store admin, webhooks, apps and API limits.']]],
+  ['Business systems', [['Salesforce', 'Salesforce Setup, objects, API usage, Bulk jobs and events.'], ['SAP', 'SAP GUI: IDocs, BAPIs and RFC destinations.'], ['Workday', 'Workers, business processes, reports and integration users.'], ['ServiceNow', 'Incidents, the Table API, users and ACLs.'], ['Dynamics and SharePoint', 'Dataverse tables, SharePoint sites and Entra app registrations.'], ['Shopify', 'Store admin, webhooks, apps and API limits.'], ['Merchandise Hub', 'Merchandise planning: items, plan against actual, order proposals, allocations and interfaces.']]],
   ['Healthcare', [['Epic (FHIR)', 'Bayview Health Epic: FHIR R4 resources and backend apps.'], ['HL7 interfaces', 'HL7 v2 over MLLP: connections, messages, ACKs.']]],
   ['Cloud and security', [['AWS', 'S3, SQS, SNS and IAM.'], ['Azure Key Vault', 'Secrets, versions and access policies.'], ['Access Management', 'Business groups, users, roles and connected apps.'], ['Secure properties tool', 'Encrypt and decrypt property values with a key.']]],
   ['Lab tools', [['Jira', 'The team board: tickets, sub-tasks, comments and the sprint.'], ['GitHub', 'The repositories of the apps: branches, pull requests, Actions and secrets.'], ['API client', 'Send requests.'], ['Inbox', 'Mail that alerts send.'], ['Anypoint Studio', 'Build and fix Mule apps: import an API, edit flows, commit and push.'], ['Flow editor', 'The Mule configuration XML of an app.'], ['Backends', 'Stop or slow a system.'], ['Data center', 'Your Windows servers: files, PowerShell and the link to Anypoint.'], ['Capacity planner', 'Pick vCores and replicas for a load and a budget.']]],
@@ -223,6 +225,7 @@ const COLOR = {
   AWS: '#ff9900',
   'Dynamics and SharePoint': '#0078d4',
   Shopify: '#5e8e3e',
+  'Merchandise Hub': '#7a4b9d',
   Jira: '#0c66e4',
   Landscape: '#0f6e84',
   GitHub: '#24292f',

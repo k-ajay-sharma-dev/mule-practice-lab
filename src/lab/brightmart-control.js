@@ -4,6 +4,7 @@
 // Stock is read from SAP: `unrestricted` is on hand, the open (not rejected) quantity of the sales orders is reserved, and
 // the difference is what can still be sold. Every path on which an order leaves the warehouse posts the goods issue in
 // SAP (issueGoods of brightmart-sor.js), and short picks and substitutions change the sales order (brightmart-after.js).
+import { setBackend } from './platform.js'
 import { deepClone } from './clone.js'
 import * as after from './brightmart-after.js'
 import * as ops from './brightmart-ops.js'
@@ -390,4 +391,14 @@ export function integrations(state) {
     }
   }
   return [...rows.values()].map((r) => ({ ...r, appStatus: appNamed(state, r.api, ENV)?.status ?? 'Not deployed' }))
+}
+
+// Stop or Start of a backend in the lab's Backends tool. posdb is the SQL Server brightmart-sql itself, so the server
+// goes down and comes back with it, and its infrastructure alert and incident follow (infraTick of brightmart-events.js).
+export function switchBackend(state, id, up) {
+  const next = setBackend(state, id, { up })
+  if (id !== 'posdb' || !next.databases?.servers?.['brightmart-sql']) return next
+  const s = deepClone(next)
+  s.databases.servers['brightmart-sql'].up = up
+  return s
 }

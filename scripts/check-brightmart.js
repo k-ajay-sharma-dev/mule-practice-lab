@@ -32,8 +32,11 @@ import * as AUTH from '../src/pages/enterprise/auth.js'
 import * as ST from '../src/lab/brightmart-settlement.js'
 import { upgradeState } from '../src/lab/state-upgrade.js'
 import * as BRK from '../src/lab/brightmart-break.js'
+import { PATH_IDS, TICKET_PATH } from '../src/lab/brightmart-ticket-path.js'
 import * as DRV from '../src/lab/brightmart-driver.js'
 import * as PR from '../src/lab/brightmart-pricing.js'
+import * as MH from '../src/lab/brightmart-merch.js'
+import * as MF from '../src/lab/brightmart-merch-feeds.js'
 
 const started = performance.now()
 const failures = []
@@ -1957,6 +1960,215 @@ part('returns to suppliers', () => {
   s = advance(r.state, 3 * DAY)
   check(RET.returnsOf(s).some((x) => x.id === r.out.id && x.status === 'SENT') && s.sap.pos[poId], 'an open return stays, with its purchase order')
   check(RET.returnableLines(s, poId)[0].left === 7, 'what can still be returned is what was received less the returns')
+})
+
+part('ticket path', () => {
+  const ids = BRK.FAULTS.map((f) => f.id)
+  check(PATH_IDS.length === ids.length && ids.every((id) => PATH_IDS.filter((x) => x === id).length === 1), `every ticket is in the path exactly once (${ids.filter((id) => !PATH_IDS.includes(id)).join(', ') || 'none missing'})`)
+  check(PATH_IDS.every((id) => ids.includes(id)), `the path names only tickets (${PATH_IDS.filter((id) => !ids.includes(id)).join(', ')})`)
+  check(TICKET_PATH.every((g) => g.skill && g.tickets.length && g.tickets.every(([, line]) => line)), 'every group has a skill and every ticket a "what you practise" line')
+})
+
+// ---------- the Backends tool takes SQL Server down; store refunds that waited are queued once; refused parcels ----------
+part('SQL Server outage, pending store refund, refused parcel', () => {
+  const incs = (s) => (s.servicenow?.tables?.incident ?? []).filter((x) => x.correlation_id === 'infra:sql')
+  const alert = (s) => monitoringView(s).alerts.some((a) => a.id === 'infra-down:sql')
+  let s = advance(ctl.switchBackend(openConsole(), 'posdb', false), 20 * MINUTE)
+  check(alert(s) && incs(s).length === 1 && incs(s)[0].state === '1', `SQL Server stopped in Backends: one alert and one incident (${incs(s).length})`)
+  s = advance(ctl.switchBackend(s, 'posdb', true), 5 * MINUTE)
+  check(!alert(s) && incs(s).length === 1 && incs(s)[0].state === '6', 'SQL Server started: the incident is resolved, the alert is gone')
+
+  const d = driver()
+  const id = d.order([{ sku: 'H-603', qty: 1 }])
+  d.deliver(id)
+  const queued = (x) => [x.queues.find((q) => q.name === 'store-refunds')?.messages ?? [], x.jms.brokers['brightmart-artemis'].queues['REFUNDS.LEDGER']?.messages ?? []].map((m) => m.filter((y) => String(y.body).includes(id)).length).join()
+  const r = ops.operationOf('store-return').run(setBackend(d.s, 'psp', { up: false }), { orderId: id, customerId: d.order0(id).customerId, amount: d.pay(id).captured, reason: 'damaged' })
+  check(r.ok && /pending/.test(r.summary) && queued(r.state) === '0,0', `PSP down: the store return waits, nothing queued yet (${r.summary})`)
+  d.s = advance(setBackend(r.state, 'psp', { up: true }), 15 * MINUTE)
+  d.s = advance(d.s, HOUR)
+  check(!d.order0(id).refundPending && queued(d.s) === '1,1', `PSP back: the refund is queued once on each queue (${queued(d.s)})`)
+
+  const p = driver()
+  const refused = p.order([{ sku: 'H-100', qty: 1 }])
+  p.ship(refused)
+  p.step(DRV.startRoute(p.s, { user: 'pavel.marsh' }), 'route started')
+  p.step(DRV.recordStop(p.s, { orderId: refused, outcome: 'returned', reason: 'Refused at the door', user: 'pavel.marsh' }), 'refused at the door')
+  p.s = advance(p.s, HOUR)
+  const row = DB.tablesOf(DB.serverOf(DB.upgradeDatabases(structuredClone(p.s)), 'brightmart-ora'))?.['BRIGHTMART.SHIPMENTS']?.rows.find((x) => x.ORDER_ID === refused)
+  check(sor.parcels(p.s).find((x) => x.orderId === refused)?.status === 'Returned' && row?.STATUS === 'RETURNED', `Shipments and Oracle show the refused parcel as returned (${row?.STATUS})`)
+})
+
+part('merchandise hub core', () => {
+  let s = openConsole()
+  const step = (r, label) => {
+    check(r?.ok, `${label}: ${r?.message}`)
+    s = r.state
+    return r
+  }
+  check(s.merch?.up === true && !s.merch.rejects.length && MH.ensureMerch(s) === s, 'a fresh console has a healthy hub')
+  const old = openConsole()
+  delete old.merch
+  old.schema = 3
+  check(upgradeState(old).merch?.up === true, 'a console saved before gets state.merch')
+
+  // what the feeds deliver, written here by hand
+  for (const p of PRODUCTS) s.merch.items[p.sku] = { sku: p.sku, name: p.name, department: MH.DEPARTMENT_OF[p.department], category: p.category, supplier: p.sku === 'H-200' ? '' : 'NW', cost: ctl.netPriceOf(p.sku), price: p.price }
+  s.merch.suppliers = { NW: { id: 'NW', name: 'Northwind Supplies' } }
+  s.merch.stores = Object.fromEntries(POS.STORES.map((x) => [x.id, { id: x.id, name: x.name }]))
+  s = MH.ensureMerch(s)
+  const month = MH.monthOf(s)
+  const depts = Object.keys(s.merch.plan)
+  check(depts.length === 4 && depts.every((d) => s.merch.plan[d][month].salesPlan > 0 && Number.isFinite(s.merch.plan[d][month].openToBuy)), 'a plan per department')
+  check(POS.STORES.every((x) => s.merch.assortment[x.id]?.length === PRODUCTS.length), 'every store carries every article at first')
+  s = shopCall(s, { type: 'checkout', items: [{ sku: 'H-100', qty: 2 }] }).state
+  const grocery = MH.actuals(s, 'Grocery', month)
+  check(grocery.sales > 0 && grocery.margin > 0 && grocery.margin < 1, `the web order is an actual (${JSON.stringify(grocery)})`)
+
+  s = MH.proposeOrders(s)
+  const proposals = () => s.merch.proposals
+  check(Object.keys(s.merch.forecast).length === PRODUCTS.length && proposals().length > 1 && proposals().every((p) => p.status === 'proposed' && p.qty % 12 === 0), 'forecast and order proposals in whole cases')
+  check(!proposals().some((p) => p.sku === 'H-200'), 'no proposal for an article without supplier')
+  const [p, q] = proposals()
+  const dept = s.merch.items[p.sku].department
+  const otb = MH.actuals(s, dept, month).openToBuy
+  step(MH.approveProposal(s, p.id, 'Ana Kowalski'), 'approve')
+  check(proposals().find((x) => x.id === p.id).status === 'approved' && !s.sap.pos?.[p.po] && MH.actuals(s, dept, month).openToBuy < otb && s.merch.plan[dept][month].openToBuy < otb, 'approving marks it and lowers the open-to-buy')
+  check(!MH.approveProposal(s, p.id, 'x').ok, 'approved once')
+  step(MH.rejectProposal(s, q.id, 'Ana Kowalski'), 'reject')
+  const al = s.merch.allocations[0]
+  check(al && Object.values(al.split).every((n) => n > 0), 'an allocation proposal')
+  if (al) step(MH.approveAllocation(s, al.id, 'Ana Kowalski'), 'approve the allocation')
+
+  step(MH.setAssortment(s, 'S-12', 'H-703', false), 'delist')
+  s = MH.proposeOrders(s)
+  check(!s.merch.assortment['S-12'].includes('H-703') && s.merch.assortment['S-14'].includes('H-703'), 'a delisted article stays delisted')
+  check(new Set(proposals().map((x) => x.id)).size === proposals().length && proposals().some((x) => x.id === p.id && x.status === 'approved'), 'a new run keeps the decided proposals, ids stay unique')
+
+  s = MH.setHubUp(s, false).state
+  const open = proposals().find((x) => x.status === 'proposed')
+  check(!MH.approveProposal(s, open?.id, 'x').ok && !MH.setAssortment(s, 'S-12', 'H-100', false).ok && MH.proposeOrders(s) === s, 'hub down: nothing changes')
+  check(MH.setHubUp(s, true).state.merch.up, 'hub back')
+  s = MH.setHubUp(s, true).state
+  for (let i = 0; i < 30; i++) s = MH.proposeOrders(s)
+  check(s.merch.proposals.length <= 40 && s.merch.allocations.length <= 20, 'bounded')
+})
+// ---------- Merchandise Hub: the feeds of the Mule apps and what comes back ----------
+part('merchandise feeds', () => {
+  const APPS = ['merch-masterdata-sync', 'merch-sales-inventory-job', 'merch-orders-prc-api']
+  const HOST = 'sftp.brightmart.lab'
+  let s = openConsole()
+  const go = (ms = 2 * MINUTE) => void (s = advance(s, ms))
+  const step = (r, label) => {
+    check(r?.ok, `${label}: ${r?.message}`)
+    s = r.state
+    return r
+  }
+  const files = (folder) => Object.keys(s.systems?.servers?.[HOST]?.files ?? {}).filter((k) => k.startsWith(folder))
+  const feed = (name) => s.merch.feeds[name]
+  check(APPS.every((a) => s.apps.find((x) => x.name === a && x.env === 'Sandbox')?.status === 'Running'), 'the three merchandise apps run in a fresh console')
+  check(MF.FEEDS.every((f) => feed(f.name)?.rejected === 0 && APPS.includes(f.app)), 'every feed is listed, nothing rejected')
+  go()
+  check(PRODUCTS.every((p) => s.merch.items[p.sku]?.supplier === '300100' && s.merch.items[p.sku].price > 0 && s.merch.items[p.sku].cost > 0), 'the hub has every article with supplier, price and cost')
+  check(s.merch.suppliers['300100'] && POS.STORES.every((x) => s.merch.stores[x.id]), 'the hub has the supplier and the stores')
+  check(s.apps.find((a) => a.name === APPS[0] && a.env === 'Sandbox').logs.some((l) => /^event:\S+ /.test(l.text)), 'the app logs with a correlation id')
+  const sent = feed('items').sent
+  go(10 * MINUTE)
+  check(feed('items').sent === sent, 'an unchanged article is not sent again')
+
+  step(sor.setPrice(s, 'H-100', 2.5, 2.2), 'new price')
+  go()
+  check(s.merch.items['H-100'].price === 2.2, `the price change reaches the hub (${s.merch.items['H-100'].price})`)
+
+  s = shopCall(s, { type: 'checkout', items: [{ sku: 'H-100', qty: 2 }] }).state
+  go(DAY)
+  check(feed('sales').accepted > 0 && feed('stock').accepted > PRODUCTS.length, `the nightly sales and stock files arrive (${feed('sales').accepted}, ${feed('stock').accepted})`)
+  check(files('/out/merch/').length === 0 && files('/archive/merch/').length >= 2, 'the hub picked up and archived the files')
+
+  step(ctl.replenish(s, { sku: 'H-300', qty: 24 }), 'a purchase order of the back office')
+  const po = Object.keys(s.sap.pos).at(-1)
+  go()
+  const before = feed('receipts').accepted
+  check(feed('purchase-orders').accepted > 0, 'the purchase order reaches the hub')
+  step(ctl.receiveGoods(s, { sku: 'H-300', qty: 24, poId: po }), 'goods receipt')
+  go()
+  check(feed('receipts').accepted === before + 1, 'the goods receipt reaches the hub')
+
+  // an approved proposal becomes a purchase order of SAP, once
+  const ordersFor = (sku) => Object.values(s.sap.pos ?? {}).filter((x) => x.items.some((i) => i.matnr === sku)).length
+  s = MH.proposeOrders(s)
+  const [p1, p2] = s.merch.proposals.filter((p) => p.status === 'proposed')
+  const proposal = (p) => s.merch.proposals.find((x) => x.id === p.id)
+  let n = ordersFor(p1.sku)
+  step(MH.approveProposal(s, p1.id, 'Ana Kowalski'), 'approve')
+  go()
+  go(HOUR)
+  check(proposal(p1).status === 'sent' && s.sap.pos[proposal(p1).po]?.items[0].qty === p1.qty && ordersFor(p1.sku) === n + 1, `one SAP purchase order for the approved proposal (${proposal(p1).status} ${proposal(p1).note})`)
+
+  // SAP down: the approved proposal waits and is ordered once
+  step(MH.approveProposal(s, p2.id, 'Ana Kowalski'), 'approve with SAP down next')
+  s = setBackend(s, 'erp', { up: false })
+  n = ordersFor(p2.sku)
+  go(10 * MINUTE)
+  check(proposal(p2).status === 'approved' && ordersFor(p2.sku) === n && feed('proposals').waiting === 1, 'SAP down: the proposal waits')
+  s = setBackend(s, 'erp', { up: true })
+  go(10 * MINUTE)
+  check(proposal(p2).status === 'sent' && ordersFor(p2.sku) === n + 1, 'SAP back: ordered once')
+
+  // an approved allocation leaves the distribution centre for the shelves
+  s = MH.proposeOrders(s)
+  const al = s.merch.allocations.find((a) => a.status === 'proposed')
+  if (check(al, 'there is an allocation to approve')) {
+    const total = Object.values(al.split).reduce((k, q) => k + q, 0)
+    const shelf = (id) => Number(DB.tablesOf(DB.serverOf(s, 'brightmart-sql'))['dbo.pos_store_stock']?.rows.find((r) => r.store_id === id && r.sku === al.sku)?.on_hand ?? PRODUCTS.find((p) => p.sku === al.sku).store)
+    const had = Object.keys(al.split).map(shelf)
+    const dc = s.sap.materials[al.sku]?.unrestricted ?? stockOf(s, al.sku)
+    step(MH.approveAllocation(s, al.id, 'Ana Kowalski'), 'approve the allocation')
+    go()
+    go(HOUR)
+    check(s.merch.allocations.find((a) => a.id === al.id).status === 'sent', 'the allocation is sent')
+    check(Object.keys(al.split).every((id, i) => shelf(id) === had[i] + al.split[id]), 'each store got its share, once')
+    check(s.sap.materials[al.sku].unrestricted === dc - total, 'the distribution centre stock is lower by the total')
+  }
+
+  // an article without a supplier is rejected with the reason, and can be sent again
+  s = { ...s, sap: structuredClone(fillSap(s.sap)) }
+  s.sap.materials['H-200'] = { text: 'Sourdough Loaf', plant: '1000', sloc: '0001', unrestricted: 20, lockedBy: null, ...s.sap.materials['H-200'], vendor: '' }
+  go()
+  go()
+  const rejects = () => s.merch.rejects.filter((r) => r.feed === 'items' && r.key === 'H-200')
+  check(rejects().length === 1 && rejects()[0].status === 'open' && /supplier/i.test(rejects()[0].reason), 'rejected once: no supplier')
+  const still = MF.resendReject(s, rejects()[0]?.id, 'merch.admin')
+  check(!still.ok && /supplier/i.test(still.message), 'resending it as it is fails')
+  s = structuredClone(still.state)
+  delete s.sap.materials['H-200'].vendor
+  step(MF.resendReject(s, rejects()[0]?.id, 'merch.admin'), 'resend after the fix')
+  check(rejects()[0].status === 'resent' && !MF.resendReject(s, rejects()[0].id, 'merch.admin').ok, 'resent once')
+
+  // the hub down: everything waits and is applied once
+  // the planning runs since then made new proposals
+  const p3 = s.merch.proposals.find((p) => p.status === 'proposed')
+  step(MH.approveProposal(s, p3?.id, 'Ana Kowalski'), 'approve before the hub goes down')
+  s = MH.setHubUp(s, false).state
+  step(sor.setPrice(s, 'H-100', 2.5, 2.1), 'new price with the hub down')
+  n = ordersFor(p3.sku)
+  const accepted = feed('prices').accepted
+  go(DAY)
+  check(s.merch.items['H-100'].price === 2.2 && proposal(p3).status === 'approved' && ordersFor(p3.sku) === n, 'hub down: nothing arrives, nothing is ordered')
+  check(feed('prices').waiting === 1 && feed('sales').waiting + feed('stock').waiting > 0 && files('/out/merch/').length > 0, 'what waits is counted, the files stay on SFTP')
+  check(!MF.runFeed(s, 'prices', 'merch.admin').ok, 'run now says the hub does not answer')
+  s = MH.setHubUp(s, true).state
+  go()
+  go(HOUR)
+  check(s.merch.items['H-100'].price === 2.1 && feed('prices').accepted === accepted + 1 && proposal(p3).status === 'sent' && ordersFor(p3.sku) === n + 1, 'hub back: applied once')
+  check(files('/out/merch/').length === 0 && feed('prices').waiting === 0 && feed('stock').waiting === 0, 'nothing waits any more')
+
+  step(MF.runFeed(s, 'stock', 'merch.admin'), 'run the stock feed now')
+  check(!MF.runFeed(s, 'nothing', 'x').ok, 'an unknown feed')
+  s = stopApp(s, 'merch-masterdata-sync')
+  check(!MF.runFeed(s, 'items', 'x').ok, 'a stopped app sends nothing')
+  go(10 * DAY)
+  check(files('/archive/merch/').length <= 4 && files('/out/merch/').length === 0 && s.merch.rejects.length <= 40, `bounded (${files('/archive/merch/').length} files)`)
+  check(!Object.keys(s.dailyJobErrors ?? {}).some((k) => k.startsWith('merch')), `no job failed (${JSON.stringify(s.dailyJobErrors)})`)
 })
 
 const seconds =((performance.now() - started) / 1000).toFixed(1)

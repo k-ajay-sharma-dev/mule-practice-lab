@@ -781,3 +781,12 @@ ENTERPRISE_PACKAGES['hr-identity-sync'] = {
   boot: needs('workday.host', 'workday.tenant', 'workday.username', 'workday.password', 'raas.owner', 'raas.report'),
   run: {},
 }
+
+// The apps of Merchandise Hub; brightmart-merch-feeds.js does their work.
+const merchApp = (note, boot, extra = {}) => ({ note, layer: 'Process', boot: needs('merch.hub.url', 'merch.client.id', 'merch.client.secret', ...boot), run: {}, ...extra })
+ENTERPRISE_PACKAGES['merch-masterdata-sync'] = merchApp('Sends suppliers, stores, items and prices from SAP and the price engine to the API of Merchandise Hub within a minute of a change. A record the hub refuses is listed in its Interfaces tab.', [])
+ENTERPRISE_PACKAGES['merch-sales-inventory-job'] = merchApp('Nightly job. At 01:30 writes the sales of the web shop, the app and the tills and the stock as CSV files to /out/merch on SFTP, where Merchandise Hub picks them up.', ['sftp.host', 'sftp.password', 'merch.folder'], {
+  schedules: [{ flow: 'merch-sales-inventory-flow', type: 'cron', value: '0 30 1 * * ?', tz: 'UTC', enabled: true }],
+  run: { 'merch-sales-inventory-flow': ({ props }) => ({ ok: true, ms: 30000, log: [{ level: 'INFO', text: `Starting merch-sales-inventory-flow: writing to ${props['merch.folder']} on ${props['sftp.host']}`, logger: 'org.mule.runtime.core.internal.processor.LoggerMessageProcessor' }] }) },
+})
+ENTERPRISE_PACKAGES['merch-orders-prc-api'] = merchApp('Sends purchase orders and goods receipts to Merchandise Hub. Turns approved order proposals into SAP purchase orders to the supplier and moves the stock of approved allocations to the stores.', [])

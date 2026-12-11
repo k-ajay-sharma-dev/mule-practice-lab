@@ -23,7 +23,7 @@ import { fillWorkday } from './platform-workday.js'
 import { newAccess } from './platform-access.js'
 import { ensureSeed } from './platform-db.js'
 
-export const SCHEMA = 3 // 3: settlement-nightly-job, the daily settlement of Finance
+export const SCHEMA = 4 // 3: settlement-nightly-job, the daily settlement of Finance. 4: Merchandise Hub (state.merch)
 export const schemaOf = (state) => (Number.isFinite(state?.schema) ? state.schema : 0)
 // a state built by the engine of today: nothing to bring up
 export const stampSchema = (state) => (state && schemaOf(state) < SCHEMA ? { ...state, schema: SCHEMA } : state)

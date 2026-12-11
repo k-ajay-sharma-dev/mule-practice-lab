@@ -24,6 +24,7 @@ export const BACKUP_KEYS = [
   'pl.wrong',
   'pl.stories',
   'pl.lab.solved',
+  'pl.lab.tickets',
   'fl.solved',
   'pl.lab.review',
 ]

@@ -17,13 +17,13 @@ export const PORTALS = {
   driver: { id: 'driver', name: 'Driver app', product: 'Brightmart Driver', base: '/driver' },
 }
 
-const OPS_MODULES = ['home', 'cases', 'orders', 'customers', 'payments', 'carts', 'warehouse', 'inventory', 'invoices', 'shipments', 'products', 'pricing', 'store', 'integrations', 'administration']
+const OPS_MODULES = ['home', 'cases', 'orders', 'customers', 'payments', 'carts', 'warehouse', 'inventory', 'invoices', 'shipments', 'products', 'pricing', 'planning', 'store', 'integrations', 'administration']
 
 // role -> portal and the modules it may open. The registry (modules.js) and the shell read this; nothing else decides access.
 export const ROLES = [
   { id: 'Customer service agent', portal: 'ops', modules: ['home', 'cases', 'orders', 'customers', 'payments', 'carts'], text: 'Answers customers, holds, releases and cancels orders, refunds payments.' },
   { id: 'Warehouse operator', portal: 'ops', modules: ['home', 'warehouse', 'inventory', 'shipments'], handheld: true, text: 'Waves, picking, packing and shipping; counts stock.' },
-  { id: 'Merchandiser', portal: 'ops', modules: ['home', 'products', 'pricing', 'inventory'], text: 'Product data, prices and promotions.' },
+  { id: 'Merchandiser', portal: 'ops', modules: ['home', 'products', 'pricing', 'planning', 'inventory'], text: 'Product data, prices, promotions and merchandise planning.' },
   { id: 'Finance analyst', portal: 'ops', modules: ['home', 'payments', 'invoices', 'orders'], text: 'Captures, voids and refunds; checks what was charged; matches and releases supplier invoices.' },
   { id: 'Store associate', portal: 'ops', modules: ['home', 'store', 'inventory'], text: 'Click and collect at the store, stock on the shelf.' },
   { id: 'Operations administrator', portal: 'ops', modules: [...OPS_MODULES, 'monitoring', 'wholesale', 'supply'], handheld: true, platform: true, partners: true, text: 'Every module, the integrations, users and the sign-in audit.' },

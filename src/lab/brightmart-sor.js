@@ -601,7 +601,7 @@ export function parcels(state) {
     .map((o) => {
       const list = scans[o.orderId] ?? []
       const last = list.at(-1)?.scan
-      const status = o.status === 'CANCELLED' ? 'Cancelled' : o.status === 'DELIVERED' || o.status === 'RETURNED' ? 'Delivered' : (PARCEL_STATUS[last] ?? (o.status === 'IN_TRANSIT' ? 'In network' : 'Label created'))
+      const status = o.status === 'CANCELLED' ? 'Cancelled' : o.status === 'DELIVERED' ? 'Delivered' : o.status === 'RETURNED' ? 'Returned' : (PARCEL_STATUS[last] ?? (o.status === 'IN_TRANSIT' ? 'In network' : 'Label created'))
       return { orderId: o.orderId, trackingId: o.trackingId, carrier: o.fulfilment === 'ship' ? 'Kestrel Parcel' : 'Bayline Logistics', service: o.fulfilment === 'ship' ? 'Parcel, 3 days' : 'Home delivery, 2 days', to: customerName(o.customerId), items: o.items, hold: o.hold, status, scans: list, orderStatus: o.status, placedAt: o.placedAt }
     })
 }
@@ -612,7 +612,7 @@ export const scanParcel = (state, orderId, scan, signedBy, { cid, reason } = {})
     const trace = { source: 'carriers-sys-api', ...(cid && { cid }) }
     const o = mustOrder(s, orderId)
     const p = parcels(s).find((x) => x.orderId === orderId)
-    need(p && !['Cancelled', 'Delivered'].includes(p.status), `Parcel of ${orderId} takes no more scans.`)
+    need(p && !['Cancelled', 'Delivered', 'Returned'].includes(p.status), `Parcel of ${orderId} takes no more scans.`)
     need(!o.hold, `Order ${orderId} is on hold, the warehouse has not handed it over.`)
     const info = SCANS.find((x) => x.id === scan)
     need(info, 'Unknown scan.')

@@ -188,7 +188,7 @@ export const EVENTS = {
   'order.delivery-failed': { title: 'Delivery attempt failed', topic: TOPICS.orders, key: 'orderId', source: 'carriers-sys-api', subs: [...ORDER_SUBS, 'carrier', 'notify'] },
   'order.collected': { title: 'Order collected', topic: TOPICS.orders, key: 'orderId', source: 'store-ops-prc-api', subs: ['sap', ...ORDER_SUBS, 'store', 'notify'] },
   'order.cancelled': { title: 'Order cancelled', topic: TOPICS.orders, key: 'orderId', source: 'orders-prc-api', subs: [...ORDER_SUBS, 'store', 'notify'] },
-  'order.returned': { title: 'Order returned', topic: TOPICS.orders, key: 'orderId', source: 'returns-prc-api', subs: ['sap', ...ORDER_SUBS, 'notify'] },
+  'order.returned': { title: 'Order returned', topic: TOPICS.orders, key: 'orderId', source: 'returns-prc-api', subs: ['sap', ...ORDER_SUBS, 'carrier', 'notify'] },
   'payment.captured': { title: 'Payment captured', topic: TOPICS.payments, key: 'orderId', source: 'payments-sys-api', subs: ['sap', 'reporting', 'dw', 'archive'] },
   'payment.declined': { title: 'Payment declined', topic: TOPICS.payments, key: 'orderId', source: 'payments-sys-api', subs: ['crm', 'reporting', 'dw', 'archive', 'siem'] },
   'payment.refunded': { title: 'Payment refunded', topic: TOPICS.payments, key: 'orderId', source: 'payments-sys-api', subs: ['sap', 'crm', 'reporting', 'dw', 'archive', 'siem', 'notify'] },
@@ -858,7 +858,7 @@ function writeCarrier(s, ev) {
     return { id: String(id), text: `Oracle ${ORA}, BRIGHTMART.SHIPMENTS: ${p.orderId} IN_TRANSIT`, place: { product: 'Databases', server: ORA } }
   }
   // a failed attempt is an exception of the shipment; the next attempt delivers it
-  const status = ev.type === 'order.delivery-failed' ? 'EXCEPTION' : 'DELIVERED'
+  const status = ev.type === 'order.delivery-failed' ? 'EXCEPTION' : ev.type === 'order.returned' ? 'RETURNED' : 'DELIVERED'
   sqlRun(s, ORA, `UPDATE BRIGHTMART.SHIPMENTS SET STATUS = '${status}' WHERE ORDER_ID = ${q(p.orderId)}`)
   sqlRun(s, ORA, 'COMMIT')
   return { id: p.orderId, text: `Oracle ${ORA}, BRIGHTMART.SHIPMENTS: ${p.orderId} ${status}`, place: { product: 'Databases', server: ORA } }

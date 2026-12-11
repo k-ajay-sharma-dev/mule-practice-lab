@@ -27,6 +27,7 @@ const LIST = [
   { id: 'shipments', name: 'Shipments', group: 'supply-chain', portals: ['ops'], text: 'Parcels, carriers and scans', component: lazy(() => import('./modules/shipments.jsx')) },
   { id: 'products', name: 'Products', group: 'merchandising', portals: ['ops'], text: 'Product information and publishing', component: lazy(() => import('./modules/products.jsx')) },
   { id: 'pricing', name: 'Pricing', group: 'merchandising', portals: ['ops'], text: 'Price book and promotions', component: lazy(() => import('./modules/pricing.jsx')) },
+  { id: 'planning', name: 'Merchandise planning', group: 'merchandising', portals: ['ops'], text: 'Plan against actual, order proposals and allocations', component: lazy(() => import('./modules/planning.jsx')) },
   { id: 'store', name: 'Store', group: 'stores', portals: ['ops'], text: 'Click and collect at the store', component: lazy(() => import('./modules/store.jsx')) },
   { id: 'integrations', name: 'Integrations', group: 'platform', portals: ['ops'], text: 'The APIs and links between the systems', component: lazy(() => import('./modules/integrations.jsx')) },
   { id: 'monitoring', name: 'Monitoring', group: 'platform', portals: ['ops'], text: 'Health of the APIs, messaging and systems; alerts and incidents', component: lazy(() => import('./modules/monitoring.jsx')) },

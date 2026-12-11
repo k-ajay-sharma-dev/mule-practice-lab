@@ -184,12 +184,15 @@ export function OrderDetail({ order, tracking, result, pending, onTrack, onChang
         <Badge order={order} />
       </div>
 
-      {result?.data && (
-        <div className={`ws-alert ${result.data.status === 'REFUND_PENDING' ? 'is-warn' : 'is-ok'}`} role="status">
-          <Icon name={result.data.status === 'REFUND_PENDING' ? 'info' : 'check'} />
-          <div><p><strong>{CHANGES[result.type].done}.</strong> {result.data.status === 'REFUND_PENDING' ? `Your refund of ${money(result.data.refundPending)} is delayed: our payment provider is not answering. It goes back to your card automatically and we’ll email you when it does.` : `Refund ${result.data.refundId ?? ''} of ${money(result.data.refunded)} is on its way to your card. We’ve sent you an email.`}</p></div>
-        </div>
-      )}
+      {/* the region is always there: a screen reader announces what appears in it, not a region that arrives filled */}
+      <div className="ws-live" role="status">
+        {result?.data && (
+          <div className={`ws-alert ${result.data.status === 'REFUND_PENDING' ? 'is-warn' : 'is-ok'}`}>
+            <Icon name={result.data.status === 'REFUND_PENDING' ? 'info' : 'check'} />
+            <div><p><strong>{CHANGES[result.type].done}.</strong> {result.data.status === 'REFUND_PENDING' ? `Your refund of ${money(result.data.refundPending)} is delayed: our payment provider is not answering. It goes back to your card automatically and we’ll email you when it does.` : `Refund ${result.data.refundId ?? ''} of ${money(result.data.refunded)} is on its way to your card. We’ve sent you an email.`}</p></div>
+          </div>
+        )}
+      </div>
       {result?.failure && <Failure title={result.type === 'cancel' ? 'We couldn’t cancel your order' : 'We couldn’t start your return'} failure={result.failure} />}
       {order.hold && !isClosed(order) && (
         <div className="ws-alert is-warn" role="status">

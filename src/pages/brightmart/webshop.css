@@ -142,6 +142,8 @@
 .ws-badge.is-bad { background: var(--ws-bad-bg); color: var(--ws-bad); }
 .ws-badge.is-warn { background: var(--ws-warn-bg); color: var(--ws-warn); }
 .ws-badge.is-neutral { background: var(--ws-line-2); color: var(--ws-ink-2); }
+/* an empty live region takes no gap in its column */
+.ws-live:empty { position: absolute; }
 .ws-alert { display: flex; gap: 12px; padding: 12px 16px; border: 1px solid; border-radius: var(--ws-radius); }
 .ws-alert > .bm-icon { margin-top: 1px; }
 .ws-alert > div, .ws-alert > p { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-width: 0; }

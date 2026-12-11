@@ -72,7 +72,7 @@ The customer account of the shop is separate (see Customer sign-in above).
 |---|---|---|---|---|
 | `priya.shah` | Priya Shah | Customer service agent | Operations | Home, Cases, Orders, Customers, Payments, Carts |
 | `tomas.reyes` | Tomas Reyes | Warehouse operator | Operations (+ handheld) | Home, Warehouse, Inventory, Shipments |
-| `ana.kowalski` | Ana Kowalski | Merchandiser | Operations | Home, Products, Pricing, Inventory |
+| `ana.kowalski` | Ana Kowalski | Merchandiser | Operations | Home, Products, Pricing, Merchandise planning, Inventory |
 | `ben.osei` | Ben Osei | Finance analyst | Operations | Home, Payments, Supplier invoices, Orders |
 | `jade.murphy` | Jade Murphy | Store associate | Operations (+ till) | Home, Store, Inventory |
 | `lena.dorsey` | Lena Dorsey | Operations administrator | Operations, Partner portal (+ handheld, till) | Every Operations module, plus Monitoring, Integrations, Administration, Wholesale, Supply |
@@ -158,7 +158,7 @@ logs of all three layers. Visualizer in the console draws the same graph.
 
 Systems with a console screen of their own: SAP S/4HANA (VA03 and friends), Salesforce, SQL Server (`brightmart-sql`),
 Oracle (carrier shipments), Snowflake (`BRIGHTMART_DW`), Kafka, Azure Service Bus, Azure Blob and Key Vault, AWS S3
-and SQS, Dynamics 365, ServiceNow, Splunk, the B2B Partner Manager (EDI), an SFTP server and the mail server.
+and SQS, Dynamics 365, ServiceNow, Merchandise Hub, Splunk, the B2B Partner Manager (EDI), an SFTP server and the mail server.
 
 Systems without a screen of their own live in `src/lab/brightmart-sor.js`: order management, warehouse management,
 product information, the payment provider, carriers, loyalty, prices and promotions, and the commerce carts.
@@ -371,6 +371,41 @@ delivery and parcel order the handheld loaded. Start the route (carrier scan out
 delivered (name of the receiver), failed (`order.delivery-failed`, the order stays in transit) or returned (the return of
 `returns-prc-api`: refund, SAP returns order, mail). When `carriers-sys-api`, the carriers backend or `returns-prc-api`
 does not answer, the action stays on the device and `driver-sync` sends it once. Engine: `src/lab/brightmart-driver.js`.
+
+## How merchandise planning works at Brightmart
+
+Merchandise planning decides what Brightmart sells, how much of it to buy and which store gets it. The plan lives in
+**Merchandise Hub**, an invented outside system (Platform and systems, Business systems). SAP, the shop, the tills and
+the stores tell it what really happened.
+
+| Term | In plain words |
+|---|---|
+| Item hierarchy | Items are grouped like folders: department (Fresh), category (bakery), then the single item with its SKU. Plans are made per department. |
+| Open-to-buy | The budget still free to order stock in a month: the planned sales at cost, less what has arrived and what is on order. Below zero means the department has bought more than planned. |
+| Assortment | The list of items each store sells. |
+| Forecast | How many units of an item are expected to sell in a week. When stock will not cover the coming weeks, the hub proposes an order. |
+| Allocation | How one lot of stock in the distribution centre is shared between the stores. |
+
+### Which data goes each way
+
+| Mule app (Sandbox) | Direction | What it carries | When |
+|---|---|---|---|
+| `merch-masterdata-sync` | Into the hub | Suppliers, stores, items, prices and costs | Within a practice minute of a change |
+| `merch-sales-inventory-job` | Into the hub | Sales (web, app, till) and stock, as CSV files on `sftp.brightmart.lab` `/out/merch`, archived in `/archive/merch` | 01:30; a new stock file starts a planning run |
+| `merch-orders-prc-api` | Into the hub | SAP purchase orders and goods receipts | When they change |
+| `merch-orders-prc-api` | Out of the hub | Approved proposals, which become SAP purchase orders; approved allocations, which move stock to the store shelves | After approval |
+
+### Where to work
+
+- **Merchandise Hub**: items, suppliers and stores, plan and actual, assortment, forecast and order proposals,
+  allocations, and **Interfaces** (the feeds, **Run now**, rejected records with their reason and **Resend**).
+  **Make unavailable (lab)** stops the hub.
+- **Operations > Merchandise planning** (`ana.kowalski`, or the administrator): plan and actual per department, approve
+  or reject order proposals, approve allocations.
+
+A proposal or allocation is only marked when approved; the Mule app carries it out. With the hub, SAP or the app down,
+what has to go waits and is applied once. A record the hub refuses stays on Interfaces until the source is right and
+someone resends it. Engine: `src/lab/brightmart-merch.js` and `brightmart-merch-feeds.js`.
 
 ## How to practise
 

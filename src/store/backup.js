@@ -1,5 +1,6 @@
 import { BACKUP_KEYS, writeLocal } from './local.js'
 import { LAB_SOLVED_KEY, mergeSolvedLabs, readSolvedLabs, writeSolvedLabs } from './labs.js'
+import { mergeSolvedTickets, readSolvedTickets, TICKET_SOLVED_KEY, writeSolvedTickets } from './tickets.js'
 import { FAILURE_SOLVED_KEY, mergeSolvedFailures, readSolvedFailures, writeSolvedFailures } from './failures.js'
 
 // A backup file you keep yourself: everything that cloud sync carries except the runner settings, in one JSON file.
@@ -65,12 +66,15 @@ export async function importBackup(file) {
   // a lab solved before stays solved
   const labs = parse(data[LAB_SOLVED_KEY])
   if (isObject(labs)) writeSolvedLabs(mergeSolvedLabs(readSolvedLabs(), labs))
+  // and a solved support ticket
+  const tickets = parse(data[TICKET_SOLVED_KEY])
+  if (isObject(tickets)) writeSolvedTickets(mergeSolvedTickets(readSolvedTickets(), tickets))
   // and so does a failure of the Failure Lab
   const failures = parse(data[FAILURE_SOLVED_KEY])
   if (Array.isArray(failures)) writeSolvedFailures(mergeSolvedFailures(readSolvedFailures(), failures))
 
   for (const key of BACKUP_KEYS) {
-    if (key === 'pl.progress' || key === 'pl.activity' || key === LAB_SOLVED_KEY || key === FAILURE_SOLVED_KEY) continue
+    if (key === 'pl.progress' || key === 'pl.activity' || key === LAB_SOLVED_KEY || key === TICKET_SOLVED_KEY || key === FAILURE_SOLVED_KEY) continue
     if (typeof data[key] === 'string') writeLocal(key, data[key])
   }
   return problems

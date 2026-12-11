@@ -200,6 +200,26 @@ function bus(state, path, body, props = {}) {
   return { state: r.state, note: '' }
 }
 
+// The two messages a refund of a store return puts on the queues: the request on Anypoint MQ and the finance ledger on
+// ActiveMQ. A refund that waited for the payment provider sends them when it is made (brightmart-after.js retryRefunds).
+const refundHops = (note) => [
+  [{ from: 'returns-prc-api', to: 'Anypoint MQ', what: 'Queue the refund request', app: 'returns-prc-api', system: 'mq', product: 'MQ' }, (s) => ({ state: mq(s, 'store-refunds', note), text: `Queue store-refunds: ${note.returnId}, ${note.amount.toFixed(2)} for ${note.orderId}` })],
+  [{ from: 'returns-prc-api', to: 'ActiveMQ', what: 'Send the refund to the finance ledger', app: 'returns-prc-api', system: 'activemq', product: 'ActiveMQ' }, (s) => ({ state: jms(s, 'REFUNDS.LEDGER', note), text: `${AMQ} queue REFUNDS.LEDGER: ${note.returnId}` })],
+]
+// -> { state, failed: [text] }
+export function queueRefund(state, note) {
+  let s = state
+  const failed = []
+  for (const [hop, write] of refundHops(note)) {
+    try {
+      s = write(s).state
+    } catch (e) {
+      failed.push(`${hop.what}: ${e.message}`)
+    }
+  }
+  return { state: s, failed }
+}
+
 function mailSend(state, from, to, subject, text) {
   const r = webSend(state, from, { to: [to], subject, text })
   need(r.result?.ok, r.result?.text ?? r.result?.error ?? 'The mail server refused the message')
@@ -334,10 +354,9 @@ const OWN_OPERATIONS = [
     const pending = Boolean(returned && a.body.status === 'REFUND_PENDING')
     const note = { returnId, ...(refundId && { refundId }), orderId, customerId, amount: refunded, reason: v.reason }
     mailHop(r, sentBefore, 'The customer got the mail about the return')
-    if (!pending) {
-      r.write({ from: 'returns-prc-api', to: 'Anypoint MQ', what: 'Queue the refund request', app: 'returns-prc-api', system: 'mq', product: 'MQ' }, (s) => ({ state: mq(s, 'store-refunds', note), text: `Queue store-refunds: ${returnId}, ${refunded.toFixed(2)} for ${orderId}` }))
-      r.write({ from: 'returns-prc-api', to: 'ActiveMQ', what: 'Send the refund to the finance ledger', app: 'returns-prc-api', system: 'activemq', product: 'ActiveMQ' }, (s) => ({ state: jms(s, 'REFUNDS.LEDGER', note), text: `${AMQ} queue REFUNDS.LEDGER: ${returnId}` }))
-    }
+    if (!pending) for (const [hop, write] of refundHops(note)) r.write(hop, write)
+    // a pending refund keeps its message on the order: it is queued once, when the refund is made
+    else r.s = { ...r.s, shop: { ...r.s.shop, orders: r.s.shop.orders.map((o) => (o.orderId === orderId && o.refundPending ? { ...o, refundPending: { ...o.refundPending, queue: { ...note, amount: o.refundPending.amount } } } : o)) } }
     // the mail notifications-sys-api could not send goes from the bus: with the return, or else with the refund
     const mailPending = Boolean(returned && a.body.mailPending)
     const about = returned ? orderPayload(returned, { channel: 'store', returnId, refundId, reason: v.reason, ...(partial && { partial: true }), ...(pending && { refundPending: a.body.refundPending }) }) : { orderId, customerId, channel: 'store', total: amount, returnId, reason: v.reason }

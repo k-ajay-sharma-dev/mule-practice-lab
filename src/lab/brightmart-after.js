@@ -18,6 +18,7 @@ import { PRODUCTS, productOf } from './platform-shop.js'
 import { orderPayload, publishAll, statusEvents } from './brightmart-events.js'
 import { availableOf } from './platform-sap.js'
 import { issueGoods } from './brightmart-sor.js'
+import { queueRefund } from './brightmart-ops.js'
 
 const ENV = 'Sandbox'
 const QUEUE = 'order-events'
@@ -476,6 +477,11 @@ export function retryRefunds(state) {
     s = withOrder(s, o.orderId, () => ({ refundPending: null, ...(!p.partial && { refundId }) }))
     logLine(s, RETURNS_APP, 'INFO', `Refund ${refundId} of ${money(p.amount)} for return ${p.returnId} of ${o.orderId} made at attempt ${(p.tries ?? 1) + 1}`, cid)
     done.push(o.orderId)
+    if (p.queue) {
+      const queued = queueRefund(s, { ...p.queue, refundId })
+      s = queued.state
+      for (const text of queued.failed) logLine(s, RETURNS_APP, 'ERROR', `${text} (return ${p.returnId})`, cid)
+    }
     s = publishAll(s, [{ type: 'payment.refunded', cid, source: 'payments-sys-api', payload: orderPayload(orderOf(s, o.orderId), { amount: p.amount, refundId, returnId: p.returnId, reason: p.reason ?? 'Return', source: 'return', mailPending: true, ...(p.partial && { partial: true }) }) }])
   }
   return { state: s, done, left: pendingRefunds(s).length }

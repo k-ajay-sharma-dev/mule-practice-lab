@@ -17,6 +17,8 @@ import { at, callApi, newApi, newApp } from './platform.js'
 import { change, creds, OPS, policy } from './platform-kit.js'
 import { LAYER_PROPERTY } from './platform-led.js'
 import { callsOf, DEPLOYED, ESTATE, SAMPLE, secretOf, urlKey } from './platform-enterprise-packages.js'
+import { ensureMerch } from './brightmart-merch.js'
+import { merchApps } from './brightmart-merch-feeds.js'
 import { BRIGHTMART_BUSINESS, BRIGHTMART_CUSTOMERS, seedAccounts } from './platform-salesforce.js'
 import { TRADE_SOLD_TO } from './platform-sap.js'
 import { HCM_ISU, TENANT, WD_HOST } from './platform-workday.js'
@@ -201,7 +203,7 @@ export function addEnterprise(state) {
 // Design Center: one API project for each asset of the landscape, so every API has the project it was published from.
 // It adds only the projects that are missing, so it can run on a console saved before the projects existed.
 export function enterpriseProjects(state) {
-  state = hrSync(estateCalls(state))
+  state = ensureMerch(merchApps(hrSync(estateCalls(state)))) // state.merch and the apps of Merchandise Hub
   const have = new Set(state.projects.map((p) => p.assetId).filter(Boolean))
   const add = []
   for (const assetId of new Set(ESTATE.map((d) => d.asset ?? d.name))) {

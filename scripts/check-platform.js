@@ -38,7 +38,7 @@ const copy = structuredClone(before)
 const later = advance(before, 60 * 60000)
 assert.deepEqual(before, copy)
 assert.ok(later.clock === before.clock + 60 * 60000 && nextJob(later) > later.clock)
-assert.ok(JSON.stringify(advance(before, 5 * 24 * 3600000)).length < 400000, 'a week of the open console stays small')
+assert.ok(JSON.stringify(advance(before, 5 * 24 * 3600000)).length < 450000, 'a week of the open console stays small') // Merchandise Hub and its three apps are part of it
 assert.ok(queryLogs(before, 'log-level: ERROR AND appId: customer-export').every((l) => l.level === 'ERROR' && l.app === 'customer-export'))
 assert.ok(queryLogs(before, 'log-level: ERROR').length > 0)
 

@@ -48,14 +48,14 @@ function useRun({ state, update, user }) {
 
 // ---------- words ----------
 
-const STATUSES = ['Label created', 'In network', 'Out for delivery', 'Attempt failed', 'Delivered', 'Cancelled']
+const STATUSES = ['Label created', 'In network', 'Out for delivery', 'Attempt failed', 'Delivered', 'Returned', 'Cancelled']
 const CARRIERS = ['Bayline Logistics', 'Kestrel Parcel']
-const ParcelStatus = ({ p }) => (p.hold && !['Delivered', 'Cancelled'].includes(p.status) ? <StatusBadge tone="warning">On hold</StatusBadge> : <StatusBadge tone={p.status === 'Cancelled' ? 'neutral' : statusTone(p.status)}>{p.status}</StatusBadge>)
+const ParcelStatus = ({ p }) => (p.hold && !['Delivered', 'Returned', 'Cancelled'].includes(p.status) ? <StatusBadge tone="warning">On hold</StatusBadge> : <StatusBadge tone={['Cancelled', 'Returned'].includes(p.status) ? 'neutral' : statusTone(p.status)}>{p.status}</StatusBadge>)
 const unitsOf = (p) => (p.items ?? []).reduce((n, i) => n + (Number(i.qty) || 0), 0)
 
 // the scans a parcel can take now: once the warehouse has shipped it (the order is in transit), collected first
 function scansFor(p) {
-  if (!p || ['Cancelled', 'Delivered'].includes(p.status) || p.hold || p.orderStatus !== 'IN_TRANSIT') return []
+  if (!p || ['Cancelled', 'Delivered', 'Returned'].includes(p.status) || p.hold || p.orderStatus !== 'IN_TRANSIT') return []
   return SCANS.filter((s) => s.id !== 'collected' || !p.scans.length)
 }
 
@@ -157,6 +157,7 @@ const VARIANTS = [
   { id: 'out-for-delivery', name: 'Out for delivery', filters: { status: 'Out for delivery' } },
   { id: 'failed', name: 'Delivery attempt failed', filters: { status: 'Attempt failed' } },
   { id: 'delivered', name: 'Delivered', filters: { status: 'Delivered' } },
+  { id: 'returned', name: 'Returned', filters: { status: 'Returned' } },
   ...CARRIERS.map((c) => ({ id: c.toLowerCase().replace(/\s+/g, '-'), name: c, filters: { carrier: c } })),
 ]
 // the 'in transit' view: every parcel the carrier has, as the work queue of the home page counts them
@@ -254,7 +255,7 @@ function ParcelPage({ state, update, user, navigate, id }) {
   const canScan = may(user, 'scan') && scansFor(p).length > 0
   const canAdvance = may(user, 'advance') && p.next && !p.hold
   // after delivery the next steps are back-office ones (copies, ledger): offered in the menu, not as the main action
-  const advanceFirst = canAdvance && !canScan && p.status !== 'Delivered'
+  const advanceFirst = canAdvance && !canScan && !['Delivered', 'Returned'].includes(p.status)
   const more = [
     canAdvance && !advanceFirst && { label: `Next step: ${p.next.title}`, onClick: () => a.advance(p) },
     canOpen(user, 'warehouse') && { label: 'Open in Warehouse', onClick: () => navigate(routeOf('warehouse', p.orderId)) },
