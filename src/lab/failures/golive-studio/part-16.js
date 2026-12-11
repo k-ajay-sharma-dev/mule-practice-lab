@@ -1,13 +1,10 @@
 // Studio for go-live part 24 (day 3: the last integrations in Production and the sign-off): see index.js for the shape.
-// Identities stay per environment, and the last review looks at what the Production app writes to its logs. Three projects:
+// Identities stay per environment, and the last review looks at what the Production app writes to its logs. Two projects:
 //   web-shop-exp-api       the API ID of API Autodiscovery and the client identity of its call, as properties
 //   notifications-sys-api  log4j2.xml for Production: Splunk with a token from the platform, INFO, and the CloudHub appender
-//   servicenow-incidents-sys-api  built from its start, before the console step that deploys it to Production
+//   servicenow-incidents-sys-api is not built again: Production gets the package built and tested earlier
 import { chk, G_FIX, G_KEEP, GLOBAL, LOG4J, mainFile, mainOf, studioStep, studioTasks, YAML } from './p1516-kit.js'
 import { globalFixed, sendFlow, yamlFixed, yamlStart } from './p1516-files.js'
-import { solveProject, studioDone, withProject, withoutJar } from '../../studio-kit-lifecycle.js'
-import { SN_STUDIO_STEP } from '../../late-steps.js'
-import { SN_APP, snProject, snTask } from './sn-incidents.js'
 
 // ---------- web-shop-exp-api ----------
 const CHECKOUT = 'post:\\checkout:web-shop-exp-api-config'
@@ -151,18 +148,9 @@ Open log4j2.xml and config.yaml from the Package Explorer, and the flow post:\\e
 const tasks = studioTasks([shopTask, logTask])
 
 export default {
-  // the ready made jar of the ServiceNow app leaves the list of files: it comes from the commit in Studio
-  start: (state) => withProject(withoutJar(tasks.start(state), SN_APP), snProject(), snTask()),
-  solve: (state) => solveProject(tasks.solve(state), SN_APP),
+  start: tasks.start,
+  solve: tasks.solve,
   steps: [
-    {
-      after: 'on the Production tenant',
-      step: {
-        title: SN_STUDIO_STEP,
-        how: `Open Anypoint Studio from the console menu and open the project ${SN_APP}: do the task in its Task tab, the ServiceNow connection and the two flows. Then Project, Team, Commit and Push, so the pipeline builds the jar the next step deploys.`,
-        done: studioDone(SN_APP),
-      },
-    },
     { after: 'One tenant, two registrations', step: studioStep({ title: 'Studio: the API ID and the client identity of web-shop-exp-api', name: 'web-shop-exp-api', about: 'each environment has its own API instance and client identity, so the jar holds neither' }) },
     { after: 'Alert the owners in Production', step: studioStep({ title: 'Studio: the logging of notifications-sys-api before the sign-off', name: 'notifications-sys-api', about: 'the last review of what the app writes to Splunk and to Runtime Manager' }) },
   ],

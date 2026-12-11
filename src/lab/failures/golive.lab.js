@@ -3973,7 +3973,7 @@ const part16 = {
     },
     {
       title: `ServiceNow: ${SN_WMS} and a test incident`,
-      how: `Production, Deploy application ${SN_WMS} from ${SN_WMS_JAR} with the values below. API client, POST /alerts with the test alert below. ServiceNow, System of Production, Incidents: the new incident, created by ${SN_SVC}, in ${SN_GROUP}.`,
+      how: `Production, Deploy application ${SN_WMS} from ${SN_WMS_JAR}, the same package you built and tested in part 6 (build once, deploy many), with the values below. API client, POST /alerts with the test alert below. ServiceNow, System of Production, Incidents: the new incident, created by ${SN_SVC}, in ${SN_GROUP}.`,
       code: `${prdSheet(SN_WMS, snPrd.props, snPrd.secrets)}\n\n# test alert\n${SN_WMS_ALERT}`,
       done: (s) => p14.open(s) && p16.sn(s),
     },
