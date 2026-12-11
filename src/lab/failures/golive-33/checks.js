@@ -1,4 +1,4 @@
-// What the steps of go-live part 24 read from the state: the deployments, the secrets set by the pipeline, and the data,
+// What the steps of go-live part 16 read from the state: the deployments, the secrets set by the pipeline, and the data,
 // files and messages that the three apps left in the systems.
 import { appNamed, HOUR, mark } from '../../platform.js'
 import { secretRows } from '../../brightmart-secrets.js'

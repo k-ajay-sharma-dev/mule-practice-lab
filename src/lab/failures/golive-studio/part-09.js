@@ -59,7 +59,7 @@ const WEB_SHOP = {
   brief: [
     'The order path forwards its logs to Splunk: web-shop-exp-api, orders-prc-api and notifications-sys-api. Today you set it up for web-shop-exp-api in the code, and the other two get the same file. The project has the log4j2.xml that Studio makes: it writes to a file, which CloudHub does not read.',
     'Open src/main/resources/log4j2.xml from the Package Explorer. Add an Http appender named SPLUNK that posts to the HEC address of Splunk with the index mule. Its Authorization header reads the token from the system property splunk.hec.token, which you add in Runtime Manager as a protected property. Put an Async appender SPLUNK_ASYNC in front of it, so a slow Splunk never slows an order, and keep the CLOUDHUB appender of the platform. The root logger writes to both.',
-    'The pattern of the lines keeps the correlation ID, so one order can be searched across the apps in part 10. It is a text file: type the lines in the editor.',
+    'The pattern of the lines keeps the correlation ID, so one order can be searched across the apps in part 18. It is a text file: type the lines in the editor.',
     'When every line is ticked, use Project, Team, Commit and Push. In Runtime Manager the Splunk step then ticks Disable CloudHub logs and adds the token.',
   ].join('\n\n'),
   checks: [

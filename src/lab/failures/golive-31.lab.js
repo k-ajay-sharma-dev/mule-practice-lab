@@ -346,7 +346,7 @@ function solve(start) {
 const lab = {
   id: 'p-golive-31',
   group: 'Brightmart go-live',
-  title: 'Go-live part 21: stores, till data, stock, replenishment and end-of-day money',
+  title: 'Go-live part 13: stores, till data, stock, replenishment and end-of-day money',
   minutes: 150,
   scenario: `Brightmart takes the stores live. The store staff look up stock and sales on a tablet, the suppliers send stock lists as files, running low articles are ordered every night and the card money is matched with SAP every morning. You build the six apps behind this, one by one, in Anypoint Studio with an MUnit test each, deploy them to Sandbox and Production with every secret from Azure Key Vault, and prove each one in a system. ${LEAD} has the plan and the deploy sheet in the Inbox.`,
   start: start31,

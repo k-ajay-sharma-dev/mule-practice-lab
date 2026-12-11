@@ -1,10 +1,10 @@
-// Studio for go-live part 12: the web shop goes live. Each project of the order path gets the change the day asks for:
+// Studio for go-live part 20: the web shop goes live. Each project of the order path gets the change the day asks for:
 // web-shop-exp-api its Production properties and the Splunk appender, orders-prc-api errors that the alert of ops can count,
 // notifications-sys-api a hotfix so that no customer address reaches the logs that now go to Splunk.
 import { chk } from '../../studio-project/kit.js'
 import { apiFlow, apiHead, studioPart } from './gl-task-kit.js'
 
-const G = 'Studio, go-live part 12'
+const G = 'Studio, go-live part 20'
 const SBX_URL = (name) => `https://${name}-lab1a2.internal-sbx.usa-e2.cloudhub.example/api`
 const PRD_URL = (name) => `https://${name}-lab1a2.internal-prd.usa-e2.cloudhub.example/api`
 

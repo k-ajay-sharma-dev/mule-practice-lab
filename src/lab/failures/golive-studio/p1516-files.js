@@ -1,5 +1,5 @@
 // The files of notifications-sys-api that parts 15 and 16 of the go-live both use: the SMTP connection and the flow that
-// sends the customer mail. In part 15 the connection still holds the values of Sandbox; in part 16 it already reads them
+// sends the customer mail. In part 23 the connection still holds the values of Sandbox; in part 24 it already reads them
 // from properties and the task is about the logging.
 import { wrapMule } from '../../../studio/lab-task.js'
 

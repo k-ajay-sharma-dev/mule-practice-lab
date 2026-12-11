@@ -1,7 +1,7 @@
 // Production failures of the databases and the messaging of the live Brightmart landscape (go-live part 27): the names every
 // chapter shares and the start state of the morning.
 //
-// The start is the solved state of part 16 (see golive-18.lab.js). On top of it the engine's own mechanisms are put to work in
+// The start is the solved state of part 24 (see golive-18.lab.js). On top of it the engine's own mechanisms are put to work in
 // the order of a night: a rotated secret, a Kafka broker and a topic setting, a forgotten copy of an app that locks an Oracle
 // user, a reporting session that holds a row, a regenerated client secret, a broker failover, a lock duration of Service Bus.
 // The failures are not scripted: the apps, the pools and the brokers of the engine produce the logs and the screens.
@@ -119,7 +119,7 @@ const reports = (t0) => [
   { t: t0 - 9 * MINUTE, source: 'Store operations', subject: 'Customers get the pickup SMS five times, others none', body: 'Four customers wrote that they got the "your order is ready" text five times in a row. The pickup desk of S-10 says that the notices of the last hour are not all on their screen.\nDara, Store operations' },
 ]
 
-// the morning, built from the solved state of part 16
+// the morning, built from the solved state of part 24
 export function inject(prd) {
   let s = trim(prd)
   s.env = PRD

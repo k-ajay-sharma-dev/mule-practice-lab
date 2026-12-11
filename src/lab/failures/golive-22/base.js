@@ -1,7 +1,7 @@
 // Production failures of the HR, service, commerce, healthcare and cloud systems (go-live part 30): the start state and the
 // names every chapter shares.
 //
-// The start is the solved state of part 16 (everything live in Production), cut down to the configuration and the data of
+// The start is the solved state of part 24 (everything live in Production), cut down to the configuration and the data of
 // the systems, and then one bad morning is put on top of it with the engine's own state: twelve failures in the System APIs
 // workday-workers-sys-api, servicenow-incidents-sys-api, dynamics-customers-sys-api, shopify-webhooks-sys-api, epic-patients-sys-api,
 // hl7-adt-sys-api and pod-aws-sys-api. Some of them hide behind another one, so the first fix shows the second.
@@ -178,7 +178,7 @@ const reports = (t0) => [
   { t: t0 - 10 * MINUTE, source: 'Logistics platform team', subject: 'The proofs of delivery are not archived', body: 'The carriers post their proofs of delivery, and the API answers 500. The archive in S3 has nothing from this morning and the delivery events are not sent either.\nOmar, Logistics platform' },
 ]
 
-// the morning, built from the solved state of part 16
+// the morning, built from the solved state of part 24
 export function inject(prd) {
   let s = trim(prd)
   s.env = PRD

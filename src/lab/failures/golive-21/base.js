@@ -1,7 +1,7 @@
 // Production failures of Salesforce, SAP, EDI and the data platform (go-live part 29): the start state and the names every
 // chapter shares.
 //
-// The start is the solved state of part 16 (everything live in Production). It is built lazily by golive-21.lab.js. On top of
+// The start is the solved state of part 24 (everything live in Production). It is built lazily by golive-21.lab.js. On top of
 // it the failures of one bad morning are injected with the engine's own functions, and the Brightmart traffic keeps running.
 import { advance, appNamed, at, MINUTE } from '../../platform.js'
 import { change, OPS } from '../../platform-kit.js'
@@ -143,7 +143,7 @@ const reports = (t0) => [
   { t: t0 - 6 * MINUTE, source: 'Supply planning', subject: 'The stock in the data warehouse is stale', body: 'The stock levels in Snowflake have not changed since about 05:45 and the dashboard of supply planning shows yesterday evening. The load runs every 15 minutes, so we expect a new snapshot every quarter of an hour.\nHelena, Supply planning' },
 ]
 
-// the morning, built from the solved state of part 16
+// the morning, built from the solved state of part 24
 export function inject(prd) {
   let s = trim(prd)
   s.env = PRD

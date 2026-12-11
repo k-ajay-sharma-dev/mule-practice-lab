@@ -1,4 +1,4 @@
-// Studio for go-live part 11: the change and the System layer in Production. The projects start as part 10 left them. The tasks are
+// Studio for go-live part 19: the change and the System layer in Production. The projects start as part 18 left them. The tasks are
 // the two things the change needs from the code: notifications-sys-api, the System API of wave 1 that goes to Production today,
 // must survive a mail gateway that restarts, and web-shop-exp-api gets the switch that the backout plan uses. See index.js.
 import { at } from '../../platform.js'
@@ -18,7 +18,7 @@ const NOTIFICATIONS = {
     'notifications-sys-api is the System API of wave 1 that goes to Production today. The mail gateway of Production restarts for patches at night and is slow now and then. As the first version is written, the first failed call fails the mail, and the caller gets a 500 with the raw error of the connector.',
     'The change board asks for two things before the deploy. A short retry, so a restart of a few seconds does not lose a mail: in the flow post:\\emails put the HTTP Request into an Until Successful scope, 2 to 5 retries with at least 1000 ms between them. And an answer that the Process layer understands when the gateway still does not answer: a 503 with a message and the correlationId, not a 500.',
     'Make the answer once for the whole app. In Global Elements create a Global Error Handler, and in it an On Error Propagate for MULE:RETRY_EXHAUSTED (the error of Until Successful) and the connection errors, HTTP:CONNECTIVITY and HTTP:TIMEOUT. It logs at ERROR with the correlationId, sets the variable httpStatus to 503 and answers with the message. Then create a Configuration element that makes it the default error handler.',
-    'The subject that names the order and the Logger without the address of the customer stay as part 10 left them. When every line is ticked, use Project, Team, Commit and Push, so the jar that goes to Production has the change.',
+    'The subject that names the order and the Logger without the address of the customer stay as part 18 left them. When every line is ticked, use Project, Team, Commit and Push, so the jar that goes to Production has the change.',
   ].join('\n\n'),
   checks: [
     chk('Retry', 'The HTTP Request of post:\\emails runs inside an Until Successful scope', { flow: EMAILS, has: '<until-successful[^>]*>(?:(?!</until-successful>).)*<http:request' }),
@@ -60,7 +60,7 @@ const ORDERS_TASK = {
   brief: [
     'orders-prc-api reserves the stock and then sends the confirmation mail through notifications-sys-api. Since the change of today, that System API answers 503 when the mail gateway of Production is down. As the flow is written, that 503 reaches the error handler of the flow, and a customer whose stock is already reserved gets a failed order.',
     'The mail is a side effect, not the order. In the flow post:\\orders put the call to notifications-sys-api into a Try scope. In its error handler add an On Error Continue for HTTP:SERVICE_UNAVAILABLE, HTTP:CONNECTIVITY and HTTP:TIMEOUT. It logs at WARN that the order is confirmed and the mail was not sent, with the order ID and the correlationId, and then the flow goes on to answer 201 CONFIRMED.',
-    'The call that reserves the stock stays outside the Try, so a failed reservation still fails the order. The error handler of the flow stays as part 10 left it. When every line is ticked, use Project, Team, Commit and Push.',
+    'The call that reserves the stock stays outside the Try, so a failed reservation still fails the order. The error handler of the flow stays as part 18 left it. When every line is ticked, use Project, Team, Commit and Push.',
   ].join('\n\n'),
   checks: [
     chk('The Try', 'The call to notifications-sys-api runs inside a Try scope', { flow: ORDERS, has: `<try[^>]*>(?:(?!</try>).)*<http:request[^>]*url="${MAIL_CALL}` }),

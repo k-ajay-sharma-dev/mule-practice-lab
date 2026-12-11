@@ -1,7 +1,7 @@
 // The guided lab p-golive-25: Production failures of the capacity, the replicas and the signing keys. See platform-labs.js for the
 // shape of a lab.
 //
-// It starts from the solved state of part 16 (everything live in Production, built lazily from golive.lab.js) and puts one
+// It starts from the solved state of part 24 (everything live in Production, built lazily from golive.lab.js) and puts one
 // bad day on top of it, the day before Black Friday: a replica of orders-sys-api that never becomes ready (and a second cause
 // that its fix shows), a flash sale that overloads availability-prc-api and a plan that waits for vCores, an identity provider
 // that rotated its signing key, and a release candidate that waits for vCores in Sandbox. The engine itself runs the replicas,

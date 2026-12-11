@@ -13,17 +13,11 @@ import { noteSolve } from '../../store/solves.js'
 import { isState, keepRun, read, readMarks, runKey, useSaved, writeMarks } from './console-save.js'
 import { LAB_CHECKPOINT_KEY, onRemoteChange, writeLocal } from '../../store/local.js'
 import { review, withTicket } from '../../lab/jira.js'
+import { addLateMarks, restoreRun } from '../../lab/late-steps.js'
 import { LabBench, LabPanel } from './LabPanels.jsx'
 
 const LAB_KEY = 'pl.lab.console' // the lab worked on last, which also goes to the account
 export const platformLabById = new Map(PLATFORM_LABS.map((l) => [l.id, l]))
-
-// A saved run is out of date when the lab has since got a Studio project or a Studio task that the save does not hold
-export function studioMissing(lab, saved) {
-  const fresh = lab.start()
-  const projects = (saved.studio ?? []).map((p) => p.name)
-  return (fresh.studio ?? []).some((p) => !projects.includes(p.name)) || Object.entries(fresh.studioTasks ?? {}).some(([k, t]) => !(saved.studioTasks ?? {})[k] || Boolean(t.build) !== Boolean(saved.studioTasks[k].build))
-}
 
 // On call drill scoring: 100 to start, less for each hint, each wrong answer and each minute past the lab's time
 const HINT_COST = [5, 10] // the next step's title, then its how text
@@ -49,12 +43,8 @@ export function PlatformLab({ lab: base, solved, onSolved, drill, onNewDrill, on
     // the last lab, which another device may have brought, else the own save of this lab
     const last = read(LAB_KEY)
     const saved = last?.id === lab.id ? last : read(runKey(lab.id))
-    if (drill || saved?.id !== lab.id || !isState(saved.state)) return { id: lab.id, state: lab.start(), answers: {}, ticketed: true }
-    // a run saved before the lab got its Studio project or task has nothing to open, and its answers are one step off: start again
-    if (studioMissing(lab, saved.state)) return { id: lab.id, state: lab.start(), answers: {}, ticketed: true }
-    // a save from before the tickets has its answers one step earlier, as the step that picks up the ticket came first
-    const answers = saved.ticketed ? (saved.answers ?? {}) : Object.fromEntries(Object.entries(saved.answers ?? {}).map(([i, v]) => [Number(i) + 1, v]))
-    return { id: lab.id, state: saved.state, answers, ticketed: true }
+    const kept = !drill && saved?.id === lab.id && isState(saved.state) ? restoreRun(lab, saved) : null
+    return kept ?? { id: lab.id, state: lab.start(), answers: {}, ticketed: true }
   })
   const [round, setRound] = useState(0)
   const [oncall, setOncall] = useState(() => (drill ? { startedAt: drill.startedAt, hints: {}, wrong: 0, gaveUp: false, result: null, view: 'drill' } : null))
@@ -95,8 +85,9 @@ export function PlatformLab({ lab: base, solved, onSolved, drill, onNewDrill, on
     return onRemoteChange((key) => {
       if (key !== LAB_CHECKPOINT_KEY) return
       const saved = read(LAB_CHECKPOINT_KEY)
-      if (saved?.id !== lab.id || !isState(saved.state) || studioMissing(lab, saved.state)) return
-      setRun({ id: lab.id, state: saved.state, answers: saved.answers ?? {}, ticketed: true })
+      const kept = saved?.id === lab.id && isState(saved.state) ? restoreRun(lab, saved) : null
+      if (!kept) return
+      setRun(kept)
       setRound((n) => n + 1)
     })
   }, [drill, lab])
@@ -110,13 +101,13 @@ export function PlatformLab({ lab: base, solved, onSolved, drill, onNewDrill, on
     const m = marks.current
     if (m.id !== lab.id) {
       m.id = lab.id
-      m.map = readMarks(lab.id)
+      m.map = addLateMarks(lab, readMarks(lab.id), lab.start)
     }
     if (m.map[current]) return
     m.map[current] = checkpoint.current.run.state
     writeMarks(lab.id, m.map)
     setMarked((n) => n + 1)
-  }, [drill, lab.id, current])
+  }, [drill, lab, current])
   const canReset = (i) => !drill && marks.current.id === lab.id && Boolean(marks.current.map[i])
   function resetStep(i) {
     const m = marks.current.map[i]

@@ -217,7 +217,7 @@ function solve(start) {
 const lab = {
   id: 'p-golive-27',
   group: 'Brightmart go-live',
-  title: 'Go-live part 17: browsing and prices, the product page from the requirement to Production',
+  title: 'Go-live part 9: browsing and prices, the product page from the requirement to Production',
   minutes: 200,
   scenario: `The web shop of Brightmart goes live, and it starts with browsing: a customer opens a product and sees its name, its price and whether it can be bought. You build all six apps behind that page, and version 1 of the products API that the stores still use, in Anypoint Studio (products-sys-api, products-sys-api-v1, prices-sys-api, promotions-sys-api, availability-prc-api, catalog-prc-api and web-shop-exp-api), with MUnit tests, release them to Sandbox, take every secret from Azure Key Vault, go to Production, prove it and watch it. The Inbox has the requirement and the deploy sheets in plain English.`,
   start() {

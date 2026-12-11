@@ -1,4 +1,4 @@
-// The behaviour of the stock file job of go-live part 21, for the jar the learner builds. The stock-file-poll of the open
+// The behaviour of the stock file job of go-live part 13, for the jar the learner builds. The stock-file-poll of the open
 // console only logs a line; this one really polls /in on the SFTP server, loads dbo.stock and moves the file to /archive.
 // It is registered when this file loads and used only by the jar of the lab's Studio project (registerBuild).
 import { info, line, needs } from '../../platform-log.js'

@@ -1,5 +1,5 @@
 // The guided lab p-golive-33: the staff, finance and nightly data apps, built from the requirement to Production. See
-// platform-labs.js for the shape of a lab. It starts from the solved state of part 16 and the learner builds three apps that
+// platform-labs.js for the shape of a lab. It starts from the solved state of part 24 and the learner builds three apps that
 // nobody calls: hr-identity-sync, orders-nightly-load and customer-export (golive-33/).
 import { addMonAlert, advance, appNamed, at, deployApp, finishDeploys, mark, runNow } from '../platform.js'
 import { ask, OPS } from '../platform-kit.js'
@@ -187,7 +187,7 @@ function solve(start) {
 const lab = {
   id: 'p-golive-33',
   group: 'Brightmart go-live',
-  title: 'Go-live part 24: staff, finance and nightly data',
+  title: 'Go-live part 16: staff, finance and nightly data',
   minutes: 180,
   scenario: `Brightmart takes three small apps live that nobody calls: ${HR} gives staff their access from Workday every 5 minutes, ${LOAD} books the takings of the stores for Finance every night, and ${EXPORT} writes the customer list for the marketing agency every night. None of them is built. You read the requirement, build each one in Studio with its tests, release it through Sandbox to Production with the secrets from Key Vault, check the result in the systems themselves and watch the first night.`,
   start() {

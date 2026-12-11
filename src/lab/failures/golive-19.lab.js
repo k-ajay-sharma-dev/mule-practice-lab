@@ -1,7 +1,7 @@
 // The guided lab p-golive-19: Production failures of the databases and the messaging of the live Brightmart landscape.
 // See platform-labs.js for the shape of a lab.
 //
-// It starts from the solved state of part 16 (everything live in Production, built lazily from golive.lab.js) and puts one bad
+// It starts from the solved state of part 24 (everything live in Production, built lazily from golive.lab.js) and puts one bad
 // night on top of it: nine failures in SQL Server, Oracle, Kafka, Anypoint MQ, ActiveMQ and Azure Service Bus, each one found
 // in the console of its own system, with two chains where the first fix shows the second.
 import { addMonAlert, advance, mark, MINUTE, stopApp } from '../platform.js'
@@ -23,7 +23,7 @@ import { oracle, pool, sql } from './golive-19/ch-sql-oracle.js'
 
 const saved = (s) => JSON.parse(JSON.stringify(s))
 let SOLVED = null
-// part 16 solved, played once: the first start of the lab takes a few seconds
+// part 24 solved, played once: the first start of the lab takes a few seconds
 const part16 = () => {
   if (!SOLVED) {
     const l = GOLIVE.find((x) => x.id === 'p-golive-16')

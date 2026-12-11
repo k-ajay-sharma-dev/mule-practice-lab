@@ -1,9 +1,13 @@
 // Studio for go-live part 02 (databases): see index.js for the shape.
 //   1. carrier-events-sys-api: the Oracle connection and the flows, before the console step that deploys the app
 //   2. pos-sys-api: the read only SQL Server connection and its flows, after the console step that makes the read only login
-// (Snowflake has no form in Studio yet, so its connection is not a task here)
-// The Oracle app gets its jar from Commit and Push, so the Application File of the deploy form exists after the Studio step.
-import { GLOBAL, MAIN, chk, projectOf, solveProject, studioDone, taskOf, withProject, withoutJar, wrapMule } from '../../studio-kit-lifecycle.js'
+//   3. stock-dw-sys-api: the Snowflake connection and the flows, before the console step that deploys the app
+// The Oracle and the Snowflake app get their jar from Commit and Push, so the Application File of the deploy form exists after
+// the Studio step.
+import { GLOBAL, MAIN, YAML, chk, projectOf, solveProject, studioDone, taskOf, withProject, withoutJar, wrapMule } from '../../studio-kit-lifecycle.js'
+import { STOCK_STUDIO_STEP } from '../../late-steps.js'
+import { yamlAll } from './kit-678.js'
+import { STOCK_APP, STOCK_FLOW } from '../snowflake-setup.pkg.js'
 import { EVENTS, NAME as ORA_APP, SHIPMENTS } from '../setup-oracle.pkg.js'
 
 // ---------- 1. the Oracle app ----------
@@ -153,7 +157,7 @@ const POS_MAIN_FIXED = wrapMule(`${ORA_LISTENER}
   ${ROWS('payload map { storeId: $.store_id, date: $.sales_date, tickets: $.tickets, revenue: $.revenue }')}
 </flow>`)
 
-const POS_BRIEF = `The app ${POS} is the System API over the POS tables of the stores on SQL Server brightmart-sql. It follows in part 9, when the API layers are deployed, but its project is built today, with the login the DBAs made in the step before: ${POS_LOGIN}, a read only login (db_datareader). The project must never ask the database for more than that login can do. The listener and the two flows are there, with a Logger each.
+const POS_BRIEF = `The app ${POS} is the System API over the POS tables of the stores on SQL Server brightmart-sql. It follows in part 17, when the API layers are deployed, but its project is built today, with the login the DBAs made in the step before: ${POS_LOGIN}, a read only login (db_datareader). The project must never ask the database for more than that login can do. The listener and the two flows are there, with a Logger each.
 
 The property names follow the estate: pos.db.host and pos.db.password (protected, written \${secure::pos.db.password} in the project). The login name and the database are not secrets and are typed.
 
@@ -163,7 +167,7 @@ Work in this order:
 3. In ${SALES_FLOW}: a Select on dbo.pos_daily_sales for the store (WHERE store_id = :storeId, newest day first) and a Transform Message that maps the rows.
 4. No Insert, Update, Delete, Bulk or Execute script operation anywhere in the project. A flow that wrote to a POS table would fail at run time with a permission error on this login, and nobody wants a System API that tries.
 
-This project has no jar to deploy today: the deploy of ${POS} is part of the API layers in part 9.`
+This project has no jar to deploy today: the deploy of ${POS} is part of the API layers in part 17.`
 
 const POS_CHECKS = [
   chk('The database connection', 'POS_Database_Config has a SQL Server connection with the host from the property pos.db.host', { in: 'global.xml', has: '<db:config name="POS_Database_Config">\\s*<db:mssql-connection(?=[^>]*host="\\$\\{pos\\.db\\.host\\}")' }),
@@ -175,6 +179,137 @@ const POS_CHECKS = [
   chk(`The flow ${SALES_FLOW}`, 'A Select reads dbo.pos_daily_sales for the store', { flow: SALES_FLOW, has: '<db:select.*FROM dbo\\.pos_daily_sales WHERE store_id = :storeId' }),
   chk('Read only', 'The project has no Insert, Update, Delete, Bulk or Execute script operation', { has: '<db:select', not: '<db:(?:insert|update|delete|bulk-[a-z]+|execute-script|execute-ddl|stored-procedure)' }),
 ]
+
+// ---------- 3. the Snowflake app ----------
+const SF_HEALTH_FLOW = 'get-health'
+const SF_SETTINGS = [
+  ['snowflake.account', 'brightmart-dw'],
+  ['snowflake.user', 'MULE_STOCK_SVC'],
+  ['snowflake.role', 'STOCK_LOADER'],
+  ['snowflake.warehouse', 'STOCK_WH'],
+  ['snowflake.database', 'BRIGHTMART_DW'],
+  ['snowflake.schema', 'SUPPLY'],
+  ['snowflake.stage', 'STOCK_STAGE'],
+]
+const SF_YAML_START = 'http:\n  port: "8081"\n'
+const SF_YAML_FIXED = `${SF_YAML_START}snowflake:\n${SF_SETTINGS.map(([k, v]) => `  ${k.split('.')[1]}: "${v}"`).join('\n')}\n`
+
+// the part of the snapshot flow that the team has: the schedule and the CSV file of the stock
+const SNAPSHOT_TOP = `  <scheduler>
+    <scheduling-strategy><fixed-frequency frequency="15" timeUnit="MINUTES"/></scheduling-strategy>
+  </scheduler>
+  <ee:transform doc:name="Stock to CSV snapshot">
+    <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/csv header=true
+var skus = ["H-1250", "H-1300", "H-2000", "H-2210", "H-3105", "H-4400"]
+var sites = ["DC-NORTH", "DC-SOUTH"]
+---
+skus flatMap ((sku, i) -> sites map ((site, k) -> {
+  SKU: sku,
+  WAREHOUSE_CODE: site,
+  QTY: (i * 37 + k * 11) mod 200,
+  SNAPSHOT_AT: now() as String { format: "yyyy-MM-dd HH:mm:ss" }
+}))]]></ee:set-payload></ee:message>
+  </ee:transform>
+  <set-variable variableName="fileName" value="#['stock_' ++ (now() as String { format: 'yyyyMMddHHmmss' }) ++ '.csv']"/>
+  <file:write path="#['/tmp/' ++ vars.fileName]"/>`
+
+const SF_MAIN_START = wrapMule(`${ORA_LISTENER}
+
+<flow name="${STOCK_FLOW}">
+${SNAPSHOT_TOP}
+  <logger level="INFO" message="Stock snapshot written"/>
+</flow>
+
+<flow name="${SF_HEALTH_FLOW}">
+  <http:listener config-ref="HTTP_Listener_config" path="/health" allowedMethods="GET"/>
+  <logger level="INFO" message="Health check"/>
+</flow>`)
+
+const SF_GLOBAL_FIXED = wrapMule(`<configuration-properties file="config.yaml"/>
+
+<db:config name="Snowflake_Config">
+  <db:generic-connection url="jdbc:snowflake://\${snowflake.account}.snowflakecomputing.com/?warehouse=\${snowflake.warehouse}&amp;db=\${snowflake.database}&amp;schema=\${snowflake.schema}&amp;role=\${snowflake.role}" driverClassName="net.snowflake.client.jdbc.SnowflakeDriver" user="\${snowflake.user}">
+    <db:connection-properties>
+      <db:connection-property key="private_key_base64" value="\${secure::snowflake.privateKey}"/>
+    </db:connection-properties>
+  </db:generic-connection>
+</db:config>`)
+
+const SF_MAIN_FIXED = wrapMule(`${ORA_LISTENER}
+
+<flow name="${STOCK_FLOW}">
+${SNAPSHOT_TOP}
+  <db:execute-script config-ref="Snowflake_Config" doc:name="PUT stock file">
+    <db:sql>#["PUT file:///tmp/" ++ vars.fileName ++ " @" ++ p('snowflake.stage') ++ " AUTO_COMPRESS = FALSE"]</db:sql>
+  </db:execute-script>
+  <db:select config-ref="Snowflake_Config" doc:name="COPY INTO STOCK_LEVELS">
+    <db:sql>#["COPY INTO STOCK_LEVELS FROM @" ++ p('snowflake.stage') ++ " FILES = ('" ++ vars.fileName ++ "') ON_ERROR = CONTINUE"]</db:sql>
+  </db:select>
+  <logger level="INFO" message="#['Stock snapshot loaded: ' ++ (payload[0].rows_loaded default 0) ++ ' rows']"/>
+  <choice>
+    <when expression="#[(payload[0].errors_seen default 0) > 0]">
+      <raise-error type="APP:REJECTED_ROWS" description="Some rows of the stock file were rejected"/>
+    </when>
+  </choice>
+  <error-handler>
+    <on-error-propagate type="ANY">
+      <logger level="ERROR" message="#['Stock load failed: ' ++ error.description]"/>
+    </on-error-propagate>
+  </error-handler>
+</flow>
+
+<flow name="${SF_HEALTH_FLOW}">
+  <http:listener config-ref="HTTP_Listener_config" path="/health" allowedMethods="GET"/>
+  <db:select config-ref="Snowflake_Config">
+    <db:sql>SELECT COUNT(*) AS ROWS_NOW FROM STOCK_LEVELS</db:sql>
+  </db:select>
+  <set-payload value='{ "status": "UP" }'/>
+  <error-handler>
+    <on-error-continue type="DB:CONNECTIVITY, DB:QUERY_EXECUTION">
+      <logger level="ERROR" message="#['Snowflake unavailable: ' ++ error.description]"/>
+      <set-variable variableName="httpStatus" value="503"/>
+      <set-payload value='{ "status": "DOWN" }'/>
+    </on-error-continue>
+  </error-handler>
+</flow>`)
+
+const SF_BRIEF = `The stock data warehouse System API ${STOCK_APP} loads a snapshot of the warehouse stock into Snowflake. Every 15 minutes ${STOCK_FLOW} writes the stock as a CSV file, PUTs it to the internal stage and runs COPY INTO STOCK_LEVELS. GET /health counts the rows of STOCK_LEVELS, so it proves the key pair login and the grants of the role. The listener, the schedule and the CSV file are there. Build the Snowflake part.
+
+The property names are the ones of the Runtime Manager step in the console, where you deploy this System API next: snowflake.account, snowflake.user, snowflake.role, snowflake.warehouse, snowflake.database, snowflake.schema, snowflake.stage and the protected snowflake.privateKey (written \${secure::snowflake.privateKey} in the project). The private key is never typed in the project.
+
+Work in this order:
+1. src/main/resources/config.yaml: under snowflake add ${SF_SETTINGS.map(([k, v]) => `${k.split('.')[1]} "${v}"`).join(', ')}.
+2. global.xml, Configuration XML tab: a configuration-properties element for config.yaml, and a db:config named Snowflake_Config with a db:generic-connection. URL jdbc:snowflake://\${snowflake.account}.snowflakecomputing.com/?warehouse=\${snowflake.warehouse}&amp;db=\${snowflake.database}&amp;schema=\${snowflake.schema}&amp;role=\${snowflake.role}, driver class net.snowflake.client.jdbc.SnowflakeDriver, user \${snowflake.user}, and the connection property private_key_base64 with the value \${secure::snowflake.privateKey}.
+3. In ${STOCK_FLOW}, in place of the Logger: a Database Execute script with PUT file:///tmp/ and the variable fileName to the stage of the property snowflake.stage (AUTO_COMPRESS = FALSE), then a Select with COPY INTO STOCK_LEVELS from that stage, that file only, ON_ERROR = CONTINUE. Log rows_loaded. When errors_seen is above 0, raise APP:REJECTED_ROWS, and give the flow an On Error Propagate that logs at ERROR, so the alert of the owners fires.
+4. In ${SF_HEALTH_FLOW}: a Select on Snowflake_Config that counts the rows of STOCK_LEVELS, and an On Error Continue for DB:CONNECTIVITY, DB:QUERY_EXECUTION that sets the status 503.
+
+When every line is ticked, use Project, Team, Commit and Push: the pipeline builds the jar that the console step deploys.`
+
+const SF_CHECKS = [
+  chk('Properties (config.yaml)', 'The Snowflake account, user, role, warehouse, database, schema and stage of the deploy step are under snowflake', { in: 'config.yaml', has: yamlAll(SF_SETTINGS), not: 'privateKey' }),
+  chk('Global elements', 'config.yaml is read by a Configuration properties element', { in: 'global.xml', has: '<configuration-properties[^>]*file="config\\.yaml"' }),
+  chk('Global elements', 'Snowflake_Config has a Generic Connection with the account, warehouse, database, schema and role from properties', { in: 'global.xml', has: '<db:config name="Snowflake_Config">\\s*<db:generic-connection(?=[^>]*url="jdbc:snowflake://\\$\\{snowflake\\.account\\})(?=[^>]*\\$\\{snowflake\\.warehouse\\})(?=[^>]*\\$\\{snowflake\\.database\\})(?=[^>]*\\$\\{snowflake\\.schema\\})(?=[^>]*\\$\\{snowflake\\.role\\})' }),
+  chk('Global elements', 'The Snowflake driver class and the user from the property snowflake.user', { in: 'global.xml', has: '<db:generic-connection(?=[^>]*driverClassName="net\\.snowflake\\.client\\.jdbc\\.SnowflakeDriver")(?=[^>]*user="\\$\\{snowflake\\.user\\}")' }),
+  chk('Global elements', 'The private key is the protected property snowflake.privateKey, and no key or password is typed', { in: 'global.xml', has: '<db:connection-property(?=[^>]*key="private_key_base64")(?=[^>]*value="\\$\\{secure::snowflake\\.privateKey\\}")', not: 'lab-only-private-key|password="' }),
+  chk(`The flow ${STOCK_FLOW}`, 'It still runs every 15 minutes', { flow: STOCK_FLOW, has: '<scheduler>.*<fixed-frequency(?=[^>]*frequency="15")(?=[^>]*timeUnit="MINUTES")' }),
+  chk(`The flow ${STOCK_FLOW}`, 'An Execute script PUTs the file to the stage of the property snowflake.stage', { flow: STOCK_FLOW, has: '<db:execute-script(?=[^>]*config-ref="Snowflake_Config").*PUT file:.*vars\\.fileName.*snowflake\\.stage' }),
+  chk(`The flow ${STOCK_FLOW}`, 'COPY INTO STOCK_LEVELS loads that file with ON_ERROR = CONTINUE', { flow: STOCK_FLOW, has: '<db:select(?=[^>]*config-ref="Snowflake_Config").*COPY INTO STOCK_LEVELS.*vars\\.fileName.*ON_ERROR = CONTINUE' }),
+  chk(`The flow ${STOCK_FLOW}`, 'The rows loaded are logged, and rejected rows raise APP:REJECTED_ROWS', { flow: STOCK_FLOW, has: '<logger[^>]*rows_loaded.*errors_seen.*<raise-error[^>]*type="APP:REJECTED_ROWS"' }),
+  chk(`The flow ${STOCK_FLOW}`, 'A failed load is logged at ERROR and goes up (On Error Propagate)', { flow: STOCK_FLOW, has: '<on-error-propagate.*<logger[^>]*level="ERROR"' }),
+  chk(`The flow ${SF_HEALTH_FLOW}`, 'A Select on Snowflake_Config reads STOCK_LEVELS', { flow: SF_HEALTH_FLOW, has: '<db:select(?=[^>]*config-ref="Snowflake_Config").*STOCK_LEVELS' }),
+  chk(`The flow ${SF_HEALTH_FLOW}`, 'A Snowflake that does not answer or refuses the query gives 503 and an ERROR log line', { flow: SF_HEALTH_FLOW, has: '<on-error-continue(?=[^>]*type="DB:CONNECTIVITY).*<logger[^>]*level="ERROR".*value="503"' }),
+]
+
+const stockProject = () => projectOf({ name: STOCK_APP, pkg: STOCK_APP, files: { [MAIN(STOCK_APP)]: SF_MAIN_START, [GLOBAL]: wrapMule(''), [YAML]: SF_YAML_START } })
+const stockTask = () => taskOf({
+  title: 'The Snowflake connection and the flows',
+  brief: SF_BRIEF,
+  checks: SF_CHECKS,
+  fixedFiles: { [GLOBAL]: SF_GLOBAL_FIXED, [MAIN(STOCK_APP)]: SF_MAIN_FIXED, [YAML]: SF_YAML_FIXED },
+  doneText: 'The Snowflake part is built. The task is done.',
+  countText: 'conditions met',
+})
 
 const oraProject = () => projectOf({ name: ORA_APP, pkg: ORA_APP, files: { [MAIN(ORA_APP)]: ORA_MAIN_START, [GLOBAL]: wrapMule('') } })
 const posProject = () => projectOf({ name: POS, files: { [MAIN(POS)]: POS_MAIN_START, [GLOBAL]: wrapMule('') } })
@@ -200,7 +335,8 @@ const posTask = () => taskOf({
 export default {
   // the projects in the order of the lab: Studio opens the first one whose task is still open
   start(state) {
-    return withProject(withProject(withoutJar(state, ORA_APP), posProject(), posTask()), oraProject(), oraTask())
+    const ready = withoutJar(withoutJar(state, ORA_APP), STOCK_APP)
+    return withProject(withProject(withProject(ready, posProject(), posTask()), oraProject(), oraTask()), stockProject(), stockTask())
   },
   steps: [
     {
@@ -219,6 +355,14 @@ export default {
         done: studioDone(ORA_APP),
       },
     },
+    {
+      after: 'the key pair user',
+      step: {
+        title: STOCK_STUDIO_STEP,
+        how: `Open Anypoint Studio from the console menu. It opens ${STOCK_APP}: do the task in its Task tab, the Snowflake connection and the two flows. Then Project, Team, Commit and Push, so the pipeline builds the jar the next step deploys.`,
+        done: studioDone(STOCK_APP),
+      },
+    },
   ],
-  solve: (s) => solveProject(solveProject(s, POS, { commit: false }), ORA_APP),
+  solve: (s) => solveProject(solveProject(solveProject(s, POS, { commit: false }), ORA_APP), STOCK_APP),
 }

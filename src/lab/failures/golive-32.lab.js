@@ -1,6 +1,6 @@
 // The guided lab p-golive-32: Suppliers, purchasing and partners. See platform-labs.js for the shape of a lab.
 //
-// It starts from the solved state of part 16 with the six applications of this area not deployed (golive-32/base.js). The
+// It starts from the solved state of part 24 with the six applications of this area not deployed (golive-32/base.js). The
 // learner builds each one in Studio (golive-32/projects.js), tests it, deploys it with its secrets from Key Vault, proves it
 // in SAP and Partner Manager, and takes all six to Production (golive-32/steps.js).
 import { addMonAlert, advance, callApi,deployApp, finishDeploys, jarsOf, mark, MINUTE, saveStudioFiles, markStudioTask } from '../platform.js'
@@ -37,7 +37,7 @@ const solveSap = (s, number) => {
 const lab = {
   id: 'p-golive-32',
   group: 'Brightmart go-live',
-  title: 'Go-live part 22: suppliers, purchasing and partners',
+  title: 'Go-live part 14: suppliers, purchasing and partners',
   minutes: 240,
   scenario: `Brightmart buys its stock from suppliers and sells to wholesale customers. Six APIs do this work and none of them is built yet: ${APPS.join(', ')}. You build each one in Anypoint Studio from the specification, with its configuration, error handling, logging and an MUnit test. You deploy it to Sandbox with its secrets from Azure Key Vault, prove it in SAP and Partner Manager, and take all six to Production under an approved change. The Inbox explains what each application does and why.`,
   start() {

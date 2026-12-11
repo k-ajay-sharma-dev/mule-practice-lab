@@ -1,4 +1,4 @@
-// The six Mule projects of go-live part 22: what the learner finds in Studio (the specification and an almost empty
+// The six Mule projects of go-live part 14: what the learner finds in Studio (the specification and an almost empty
 // project), the model answer (global.xml, the flows, config.yaml, an MUnit suite) and the checks of the Task tab.
 import { chk } from '../../studio-project/kit.js'
 import { loosened } from '../../loosen.js'

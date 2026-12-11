@@ -1,6 +1,6 @@
 // The guided lab p-golive-21: Production failures of Salesforce, SAP, EDI and the data platform. See platform-labs.js for the shape of a lab.
 //
-// It starts from the solved state of part 16 (everything live in Production, built lazily from golive.lab.js) and puts one
+// It starts from the solved state of part 24 (everything live in Production, built lazily from golive.lab.js) and puts one
 // bad morning of the integrations on top of it: nine causes in six chapters, three of them chained behind another one.
 import { advance, mark, MINUTE } from '../platform.js'
 import { ask, OPS } from '../platform-kit.js'
@@ -22,7 +22,7 @@ import { solveStudio, startStudio } from './golive-21/studio.js'
 
 const saved = (s) => JSON.parse(JSON.stringify(s))
 let SOLVED = null
-// part 16 solved, played once: the first start of the lab takes a few seconds
+// part 24 solved, played once: the first start of the lab takes a few seconds
 const part16 = () => {
   if (!SOLVED) {
     const l = GOLIVE.find((x) => x.id === 'p-golive-16')

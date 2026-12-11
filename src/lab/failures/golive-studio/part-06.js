@@ -1,14 +1,17 @@
 // Studio for go-live part 06: Workday, ServiceNow, Dynamics with SharePoint, and Shopify. See index.js for the shape.
-// Three small tasks, each on the connection of one system the day sets up in its console: the Workday workers System API, the
-// Microsoft connection of the Dynamics customers System API, and the signed Shopify webhook. Each project is the package of the System API, so
-// Commit and Push builds the jar that the deploy step of the console then uses.
+// Five small tasks, one for each app the day deploys: the Workday workers System API, the ServiceNow incidents System API,
+// the Microsoft connection of the Dynamics customers System API, the signed Shopify webhook and the Shopify orders System
+// API. Each project is the package of the System API, so Commit and Push builds the jar that the deploy step then uses.
 import { FEED, FEED_FLOW } from '../wd-setup.pkg.js'
 import { BRIDGE as G_BRIDGE } from '../graph-setup.pkg.js'
-import { BRIDGE as SHP_BRIDGE, BRIDGE_FLOW as SHP_FLOW, BRIDGE_PATH as SHP_PATH } from '../shopify-setup.pkg.js'
+import { ORDER_API as SHP_ORDERS, BRIDGE as SHP_BRIDGE, BRIDGE_FLOW as SHP_FLOW, BRIDGE_PATH as SHP_PATH } from '../shopify-setup.pkg.js'
 import { WD_HOST, TENANT as WD_TENANT, SCREEN_USER } from '../../platform-workday.js'
 import { ORG_URL, SP_HOST, TENANT_ID } from '../../platform-msgraph.js'
 import { API_VERSION, SHOP } from '../../platform-shopify.js'
 import { chk, committed, M, ph, projectOf, RES, solved, startWith, tagWith, taskOf, X, yamlAll } from './kit-678.js'
+import { solveProject, studioDone } from '../../studio-kit-lifecycle.js'
+import { SHP_ORDERS_STUDIO_STEP, SN_STUDIO_STEP } from '../../late-steps.js'
+import { SN_APP, snProject, snTask } from './sn-incidents.js'
 
 const WD_ISU = 'ISU_BRIGHTMART_FEED'
 const WD_REPORT = 'INT_Worker_Feed'
@@ -248,19 +251,68 @@ mq:
 const S_START = projectOf(SHP_BRIDGE, `<flow name="${SHP_FLOW}">\n  <http:listener config-ref="HTTP_Listener_config" path="/api${SHP_PATH}" allowedMethods="POST"/>\n  <logger level="INFO" message="Webhook received"/>\n</flow>`)
 S_START.files[`${M}global.xml`] = X(LISTENER)
 
+// ---------- Shopify: the orders System API ----------
+
+const O_FLOW = 'order-subscriber-flow'
+const O_TASK = taskOf({
+  title: 'Set the queue subscriber and the order list',
+  brief: `${SHP_ORDERS}, the Shopify orders System API, takes each order from the Anypoint MQ queue ${QUEUE} and keeps it, and GET /orders lists them. The queue is the property mq.queue, which the console step also sets in Runtime Manager. The client ID and the client secret of Anypoint MQ are properties, so the project holds neither. The same order can come twice, so it is stored under its order number.\n\nThe values: queue ${QUEUE}, broker https://mq-us-east-1.anypoint.mulesoft.com/api/v1.`,
+  checks: [
+    chk(PROPS, `mq in config.yaml: queue ${QUEUE} and the url of the broker`, { in: 'config.yaml', has: yamlAll([['mq.queue', re(QUEUE)], ['mq.url', 'https://[\\w./-]+']]) }),
+    chk(GLOBALS, 'Create the Configuration properties element that reads config.yaml', { has: tagWith('configuration-properties', 'file="config\\.yaml"') }),
+    chk(GLOBALS, 'Create the Anypoint MQ configuration Anypoint_MQ_Config on ${mq.url}, with the client app ID ${mq.clientId} and the client secret ${mq.clientSecret} from properties', {
+      has: `<anypoint-mq:config\\s(?=[^>]*name="Anypoint_MQ_Config").*?<anypoint-mq:connection\\s(?=[^>]*url="${ph('mq.url')}")(?=[^>]*clientId="${ph('mq.clientId')}")(?=[^>]*clientSecret="${ph('mq.clientSecret')}")`,
+      not: 'clientSecret="(?!\\$\\{)',
+    }),
+    chk(FLOW, `Flow ${O_FLOW}: an Anypoint MQ Subscriber on the queue \${mq.queue}`, { flow: O_FLOW, has: `<anypoint-mq:subscriber\\s(?=[^>]*config-ref="Anypoint_MQ_Config")(?=[^>]*destination="${ph('mq.queue')}")` }),
+    chk(FLOW, `Flow ${O_FLOW}: an Object Store Store keeps the order under its order number`, { flow: O_FLOW, has: '<os:store\\s(?=[^>]*key="#\\[payload\\.order\\]")' }),
+    chk(FLOW, 'Flow get-orders: an HTTP Listener for GET /orders, then an Object Store Retrieve all', { flow: 'get-orders', has: '<http:listener\\s(?=[^>]*path="/orders")(?=[^>]*allowedMethods="GET").*?<os:retrieve-all\\s' }),
+  ],
+  files: {
+    [`${M}global.xml`]: X(`${LISTENER}
+<configuration-properties file="config.yaml"/>
+<anypoint-mq:config name="Anypoint_MQ_Config">
+  <anypoint-mq:connection url="@{mq.url}" clientId="@{mq.clientId}" clientSecret="@{mq.clientSecret}"/>
+</anypoint-mq:config>
+<os:object-store name="Order_Store" persistent="true"/>`),
+    [`${M}${SHP_ORDERS}.xml`]: X(`<flow name="${O_FLOW}">
+  <anypoint-mq:subscriber config-ref="Anypoint_MQ_Config" destination="@{mq.queue}"/>
+  <os:store key="#[payload.order]" objectStore="Order_Store">
+    <os:value>#[payload]</os:value>
+  </os:store>
+  <logger level="INFO" message="#['Order ' ++ payload.order ++ ' stored']"/>
+</flow>
+
+<flow name="get-orders">
+  <http:listener config-ref="HTTP_Listener_config" path="/orders" allowedMethods="GET"/>
+  <os:retrieve-all objectStore="Order_Store"/>
+</flow>`),
+    [`${RES}config.yaml`]: `http:
+  port: "8081"
+mq:
+  url: "https://mq-us-east-1.anypoint.mulesoft.com/api/v1"
+  queue: "${QUEUE}"
+`,
+  },
+})
+const O_START = projectOf(SHP_ORDERS, `<flow name="${O_FLOW}">\n  <logger level="INFO" message="Order received"/>\n</flow>`)
+O_START.files[`${M}global.xml`] = X(LISTENER)
+
 const HOW = (what) => `Open Anypoint Studio from the console menu and do the task in its Task tab: ${what}. Then Project, Team, Commit and Push: the jar it builds is the one you deploy next.`
 
 export default {
   start: (state) =>
     startWith(state, {
-      projects: [WD_START, G_START, S_START],
-      tasks: { [FEED]: WD_TASK, [G_BRIDGE]: G_TASK, [SHP_BRIDGE]: S_TASK },
-      drop: [FEED, G_BRIDGE, SHP_BRIDGE],
+      projects: [WD_START, snProject(), G_START, S_START, O_START],
+      tasks: { [FEED]: WD_TASK, [SN_APP]: snTask(), [G_BRIDGE]: G_TASK, [SHP_BRIDGE]: S_TASK, [SHP_ORDERS]: O_TASK },
+      drop: [FEED, SN_APP, G_BRIDGE, SHP_BRIDGE, SHP_ORDERS],
     }),
   steps: [
     { after: 'Workday: the report', step: { title: `Workday: the connection of ${FEED} in Studio`, how: HOW('the Workday connection from properties and the worker flow'), done: (s) => committed(s, [FEED]) } },
+    { after: 'ServiceNow: the web service user', step: { title: SN_STUDIO_STEP, how: HOW('the ServiceNow connection and the two flows'), done: studioDone(SN_APP) } },
     { after: 'Dynamics: the application user', step: { title: `Dynamics: the Microsoft connection of ${G_BRIDGE} in Studio`, how: HOW('the connection to Dataverse and SharePoint, and the two customer flows'), done: (s) => committed(s, [G_BRIDGE]) } },
     { after: 'Shopify: the custom app', step: { title: `Shopify: the signed webhook of ${SHP_BRIDGE} in Studio`, how: HOW('the connection to the queue and the check of the Shopify signature'), done: (s) => committed(s, [SHP_BRIDGE]) } },
+    { after: 'Shopify: the custom app', step: { title: SHP_ORDERS_STUDIO_STEP, how: HOW('the connection to the queue, the subscriber and the order list'), done: (s) => committed(s, [SHP_ORDERS]) } },
   ],
-  solve: (s) => solved(s, [FEED, G_BRIDGE, SHP_BRIDGE]),
+  solve: (s) => solveProject(solved(s, [FEED, G_BRIDGE, SHP_BRIDGE, SHP_ORDERS]), SN_APP),
 }

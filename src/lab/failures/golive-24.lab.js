@@ -1,7 +1,7 @@
 // The guided lab p-golive-24: Production failures of FIFO queues, SQL Server locks, bulk loads and Kafka rebalances.
 // See platform-labs.js for the shape of a lab.
 //
-// It starts from the solved state of part 16 (everything live in Production, built lazily from golive.lab.js) and puts one bad
+// It starts from the solved state of part 24 (everything live in Production, built lazily from golive.lab.js) and puts one bad
 // night on top of it: seven failures in Anypoint MQ, SQL Server and Kafka, each one found in the console of its own system, with
 // three chains where the first fix shows the second. The apps are variants of the live apps (golive-24/pkgs.js) and the
 // engine produces the logs and the screens.
@@ -20,7 +20,7 @@ import { poison, rebalance } from './golive-24/ch-kafka.js'
 
 const saved = (s) => JSON.parse(JSON.stringify(s))
 let SOLVED = null
-// part 16 solved, played once: the first start of the lab takes a few seconds
+// part 24 solved, played once: the first start of the lab takes a few seconds
 const part16 = () => {
   if (!SOLVED) {
     const l = GOLIVE.find((x) => x.id === 'p-golive-16')

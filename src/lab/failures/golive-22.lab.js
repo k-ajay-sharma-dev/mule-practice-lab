@@ -1,7 +1,7 @@
 // The guided lab p-golive-22: Production failures of the HR, service, commerce, healthcare and cloud systems. See platform-labs.js
 // for the shape of a lab.
 //
-// It starts from the solved state of part 16 (everything live in Production, built lazily from golive.lab.js) and puts one bad
+// It starts from the solved state of part 24 (everything live in Production, built lazily from golive.lab.js) and puts one bad
 // morning on top of it: twelve failures in seven System APIs (Workday, ServiceNow, Dynamics 365, Shopify, Epic, HL7, AWS), five of
 // them hiding behind another one. The causes are in the systems behind the System APIs, so each is found in the console of its system.
 import { advance, appNamed, endpointOf, mark, MINUTE, runNow } from '../platform.js'
@@ -25,7 +25,7 @@ import { reports, servicenow, workday } from './golive-22/ch-hr.js'
 
 const saved = (s) => JSON.parse(JSON.stringify(s))
 let SOLVED = null
-// part 16 solved, played once: the first start of the lab takes a few seconds
+// part 24 solved, played once: the first start of the lab takes a few seconds
 const part16 = () => {
   if (!SOLVED) {
     const l = GOLIVE.find((x) => x.id === 'p-golive-16')

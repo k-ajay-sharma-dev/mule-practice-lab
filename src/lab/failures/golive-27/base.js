@@ -1,4 +1,4 @@
-// Go-live part 17, "Browsing and prices": the start state. It is the practice environment of Brightmart (openConsole)
+// Go-live part 9, "Browsing and prices": the start state. It is the practice environment of Brightmart (openConsole)
 // without the seven apps of this go-live, so the learner builds, deploys and proves each of them. Everything they call
 // (SAP and the store tills behind inventory-sys-api and pos-sys-api, orders-prc-api, shipments-prc-api) runs already.
 import { at, finishDeploys } from '../../platform.js'

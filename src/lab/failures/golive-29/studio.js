@@ -1,4 +1,4 @@
-// The four Studio projects of go-live part 19: what each starts as, the task of its Task tab with the model answer, and
+// The four Studio projects of go-live part 11: what each starts as, the task of its Task tab with the model answer, and
 // the MUnit test. A step of the lab is done when the task is done, the project is committed (the jar exists) and every
 // MUnit test of the project passes, run the way Run As > MUnit Test runs them.
 import { fromXml } from '../../../flow/import.js'

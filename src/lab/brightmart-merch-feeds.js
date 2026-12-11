@@ -10,7 +10,7 @@
 // What still has to go out is not queued: it is the difference between the source and what was sent (state.merchSync),
 // so a hub, SAP or app outage waits by itself and applies once. A record the hub refuses goes to state.merch.rejects.
 //
-// The apps run in Sandbox. The lab of go-live part 23 (state.merchLab) also runs them in Production, against the Production
+// The apps run in Sandbox. The lab of go-live part 15 (state.merchLab) also runs them in Production, against the Production
 // side of the state (platform-sides.js), where state.merchEnv says so.
 import { deepClone } from './clone.js'
 import { appNamed, MINUTE, newApp, registerDailyJob, replicaName, stamp } from './platform.js'
@@ -340,7 +340,7 @@ function allocationsBlocked(s) {
 }
 const freeOf = (s, sku) => inventory(s).find((x) => x.sku === sku)?.available ?? 0
 
-// go-live part 23: purchase-orders-sys-api writes the order into SAP, once for a reference
+// go-live part 15: purchase-orders-sys-api writes the order into SAP, once for a reference
 function sapOrder(state, { sku, qty, ref }) {
   if (!state.sap?.materials?.[sku]) return { state, message: `SAP has no material ${sku}` }
   const s = deepClone(state)

@@ -1,5 +1,5 @@
-// Go-live of the staff, finance and nightly data apps (part 24): the names, the values and the start state. The start is
-// the solved state of part 16 (the whole estate is live) with the three apps still to build: their folders on the FTP
+// Go-live of the staff, finance and nightly data apps (part 16): the names, the values and the start state. The start is
+// the solved state of part 24 (the whole estate is live) with the three apps still to build: their folders on the FTP
 // servers, the Production database and data warehouse, the secrets that the owners stored in Key Vault, one hire in
 // Production Workday, the approved change of the release and the requirement mails.
 import { at } from '../../platform.js'

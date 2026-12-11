@@ -1,4 +1,4 @@
-// The three Studio projects of go-live part 23: the Mule apps of Merchandise Hub. Each project starts as the team leaves it
+// The three Studio projects of go-live part 15: the Mule apps of Merchandise Hub. Each project starts as the team leaves it
 // (flows with a Logger), the Task tab lists what must be in it, and the model answer is a whole app with its MUnit suite.
 //   @{name} in the XML below stands for the property placeholder ${name}
 import { chk, GLOBAL, MAIN, P, projectOf, S, taskOf, wrapMule, YAML } from '../../studio-kit-lifecycle.js'

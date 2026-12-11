@@ -1,4 +1,4 @@
-// Names shared by the files of go-live part 21 (stores: till, stock, replenishment and end-of-day money)
+// Names shared by the files of go-live part 13 (stores: till, stock, replenishment and end-of-day money)
 export const POS = 'pos-sys-api'
 export const OPS_API = 'store-ops-prc-api'
 export const TAB = 'store-tablet-exp-api'

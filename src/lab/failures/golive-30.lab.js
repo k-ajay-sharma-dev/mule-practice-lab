@@ -1,6 +1,6 @@
 // The guided lab p-golive-30: the returns and customer service go-live. See platform-labs.js for the shape of a lab.
 //
-// It starts from the solved state of part 16 with the six apps of the business area taken out (golive-30/base.js). The
+// It starts from the solved state of part 24 with the six apps of the business area taken out (golive-30/base.js). The
 // learner builds each one in Studio (golive-30/studio.js), deploys it to Sandbox, has the pipeline set the secrets from Key
 // Vault, proves it, and takes all six to Production under a change.
 import { addMonAlert, callApi, deployApp, finishDeploys, jarsOf, mark } from '../platform.js'
@@ -245,7 +245,7 @@ const ANSWERS = Object.fromEntries(steps.map((x, i) => [i, x.right]).filter(([i]
 const lab = {
   id: 'p-golive-30',
   group: 'Brightmart go-live',
-  title: 'Go-live part 20: returns and customer service',
+  title: 'Go-live part 12: returns and customer service',
   minutes: 170,
   scenario: `Brightmart is live, except for returns and customer service. Staff write returns down by hand and the mobile app cannot show a customer their points. The Inbox has the mails of Customer Service and of the lead. You build six apps in Studio (customers-sys-api, its old version customers-sys-api-v1, loyalty-sys-api, notifications-sys-api, customers-prc-api, returns-prc-api), deploy them to Sandbox, let the pipeline set every secret from Azure Key Vault, prove each one in the console of its system, and take them to Production under a change. The store tablet, the mobile app and the other apps they need already run.`,
   start: () => withProjects(start()),

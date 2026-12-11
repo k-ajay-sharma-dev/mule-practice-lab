@@ -1,4 +1,4 @@
-// Go-live part 25: the playground. The whole Brightmart landscape runs in Production (the solved state of part 16) and the
+// Go-live part 25: the playground. The whole Brightmart landscape runs in Production (the solved state of part 24) and the
 // learner sends business events through it, reads the trace of each hop, finds the record in each system, breaks one piece
 // and sees which channels and scenarios stop. The screen is Landscape in the console (src/pages/anypoint/Landscape.jsx).
 import { LABS as GOLIVE } from './golive.lab.js'
@@ -13,7 +13,7 @@ import { objectSolve, objectSteps } from './golive-17/objects.js'
 const LEAD = 'Lena Dorsey, integration lead'
 const saved = (s) => JSON.parse(JSON.stringify(s))
 
-// the solved state of part 16, played once and kept; taken from the registered labs when the lab starts, so no import cycle
+// the solved state of part 24, played once and kept; taken from the registered labs when the lab starts, so no import cycle
 let SOLVED = null
 const solved16 = () => {
   if (!SOLVED) {

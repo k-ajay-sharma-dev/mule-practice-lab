@@ -101,7 +101,7 @@ const solvedOf = (lab) => {
 // The next morning of the go-live: the clock moves to 09:00 of that day, the console forgets what the learner opened,
 // and old logs, events and calls go, so each part stays small. Configuration, data and system state stay.
 // Lab simplification: the night between two parts is skipped, the schedules of the apps do not run in it.
-// From part 9 on the landscape is big, so the apps start the day with an empty log and only the newest mail stays.
+// From part 17 on the landscape is big, so the apps start the day with an empty log and only the newest mail stays.
 function nextDay(state, day, { mail = [], jars = [], logs = 2, keepMail = 2, ...extra } = {}) {
   const s = structuredClone(state)
   s.clock = at(day, 8, 55)
@@ -135,7 +135,7 @@ function nextDay(state, day, { mail = [], jars = [], logs = 2, keepMail = 2, ...
   if (s.access) s.access.audit = cut(s.access.audit)
   if (s.observability?.splunk) s.observability.splunk.events = cut(s.observability.splunk.events, 20)
   if (s.observability) s.observability.traces = cut(s.observability.traces, 1)
-  // from part 9 on (logs 0) the other histories of the systems keep only their newest lines too
+  // from part 17 on (logs 0) the other histories of the systems keep only their newest lines too
   if (!logs) {
     if (s.mailServer) s.mailServer.log = cut(s.mailServer.log, 2)
     if (s.observability?.splunk) s.observability.splunk.events = cut(s.observability.splunk.events, 5)
@@ -325,7 +325,7 @@ const part1 = {
     },
     {
       title: `Create the token ${HEC_TOKEN} for ${INDEX} only`,
-      how: `HTTP Event Collector, New Token: name ${HEC_TOKEN}, Next. Then source type mule:app, allowed index ${INDEX} and nothing else, default index ${INDEX}, Review, Submit. The apps get its value as the protected property splunk.hec.token when they are deployed in part 9.`,
+      how: `HTTP Event Collector, New Token: name ${HEC_TOKEN}, Next. Then source type mule:app, allowed index ${INDEX} and nothing else, default index ${INDEX}, Review, Submit. The apps get its value as the protected property splunk.hec.token when they are deployed in part 17.`,
       done: (s) => Boolean(p1.token(s)),
     },
     {
@@ -487,7 +487,7 @@ function part2Start() {
         subject: 'Go-live part 2: databases',
         body: [
           'Good morning. Today the databases. The DBAs handed over three of them.',
-          `SQL Server ${POS_DB} (sql.brightmart.lab, database BrightmartOrders) holds the POS tables of the stores. pos-sys-api reads stock and sales there in part 9 with the login ${POS_LOGIN}, password ${POS_PASSWORD} (the value of the vault ticket). The login only reads, it never writes and never changes the schema.`,
+          `SQL Server ${POS_DB} (sql.brightmart.lab, database BrightmartOrders) holds the POS tables of the stores. pos-sys-api reads stock and sales there in part 17 with the login ${POS_LOGIN}, password ${POS_PASSWORD} (the value of the vault ticket). The login only reads, it never writes and never changes the schema.`,
           `Oracle ${ORA_DB} (ora.brightmart.lab, listener 1521, service BRIGHTMARTPDB; the old jobs use the SID BRIGHTMARTCDB, do not copy that). ${ORA_APP}, the System API of the carrier events, writes the tracking events of the carriers as ${ORA_USER}, password ${ORA_PASSWORD}, profile APP_USERS: it inserts and reads ${ORA_EVENTS} and reads and updates the STATUS of ${ORA_SHIPMENTS}. About 300 events a minute at peak, 10 ms each. Query timeout 5 seconds. Alerts to ${LOGISTICS}.`,
           `Snowflake BRIGHTMART-DW (brightmart-dw.snowflakecomputing.com). ${STOCK_APP}, the System API of the stock data warehouse, loads the stock snapshots of the warehouses: warehouse ${SF_WH} X-Small with auto suspend 60 seconds and auto resume, file format ${SF_FORMAT} (CSV, 1 header line), internal stage ${SF_STAGE}, role ${SF_ROLE} with only what the System API needs, and service user ${SF_USER} with key pair only. Public key: ${SF_PUBLIC_KEY}. Private key (lab value): ${SF_PRIVATE_KEY}, as a protected property and nowhere else. Alerts to ${SUPPLY_DATA}.`,
           'Lena',
@@ -1316,7 +1316,7 @@ function part5Start() {
       {
         subject: 'Go-live part 5: Salesforce, SAP, mail and EDI',
         body: [
-          'Good morning. Today the core business systems. The System APIs of part 9 log on with the integration users that exist: mule.integration in the Salesforce sandbox, MULE_RFC in SAP, no-reply on the mail server. Today we add four more System APIs that run next to them, each with its own identity.',
+          'Good morning. Today the core business systems. The System APIs of part 17 log on with the integration users that exist: mule.integration in the Salesforce sandbox, MULE_RFC in SAP, no-reply on the mail server. Today we add four more System APIs that run next to them, each with its own identity.',
           `Salesforce, the sandbox org (test.salesforce.com, users end in .uat). ${SF_APP}, the Salesforce loyalty System API, sends the loyalty members as Accounts, upserted on Brightmart_Customer_Id__c. It logs on with OAuth JWT bearer as a new API only user ${SF_LOYALTY_USER} (profile ${SF_PROFILE}) through a connected app ${SF_CAPP} with the certificate ${SF_CERT}. The user may read, create and edit Account and edit the two loyalty fields, nothing more. Alerts to ${CRM_INT}.`,
           `SAP HRP client ${SAP_CLIENT} on ${SAP_HOST}. Basis wants a System user ${SAP_RFC_USER} with the password ${RFC_PASSWORD} from the vault ticket: the System APIs and ${SAP_BRIDGE} share it. ${SAP_BRIDGE} is the SAP orders System API of the web shop: it registers program ID ${SAP_PROGRAM_ID} at the gateway ${SAP_GW_SERVICE}, posts ORDERS IDocs from the logical system ${SAP_WEB_PARTNER} and receives INVOIC02. Alerts to ${SAP_TEAM}.`,
           `Mail server ${MAIL_HOST}. ${MAIL_APP}, the order mail System API, sends the order confirmations from ${MAIL_BOX} and reads what customers write to it: a new mailbox with the folders Processed and Error and its own app password, SMTP on 587 with STARTTLS and IMAPS on 993. QA reads ${MAIL_TEST}. Alerts to ${SERVICE_DESK}.`,
@@ -2292,7 +2292,7 @@ const part8 = {
       done: (s) => p8.webAlert(s),
     },
   ],
-  why: 'API-led connectivity is a set of contracts before it is code. The domain teams and the go-live team publish the specs to Exchange, so every consumer and every implementer works against the same contract, and Studio scaffolds the implementation from it with API Autodiscovery on a property. Every API gets an instance per environment. The inner layers trust nobody: an IP allowlist and a client ID with a contract per calling app. The outer layer sells capacity in SLA tiers, with a manual gate on the largest one. The contracts now document who calls whom, which the deploy of part 9 uses.',
+  why: 'API-led connectivity is a set of contracts before it is code. The domain teams and the go-live team publish the specs to Exchange, so every consumer and every implementer works against the same contract, and Studio scaffolds the implementation from it with API Autodiscovery on a property. Every API gets an instance per environment. The inner layers trust nobody: an IP allowlist and a client ID with a contract per calling app. The outer layer sells capacity in SLA tiers, with a manual gate on the largest one. The contracts now document who calls whom, which the deploy of part 17 uses.',
   docs: 'https://docs.mulesoft.com/api-manager/latest/',
   solve(start) {
     let s = mark(mark(start, 'inbox'), 'asset:customers-sys-api')
@@ -2333,7 +2333,7 @@ const part8 = {
   answers: { 5: 1, 9: 1, 14: 1 },
 }
 
-// ---------- part 9: every app deployed ----------
+// ---------- part 17: every app deployed ----------
 
 const TIMEOUT = { Experience: '8000', Process: '6000', System: '4000' }
 const internalUrl = (name, env) => `https://${name}-lab1a2.internal-${shortEnv(env)}.usa-e2.cloudhub.example/api`
@@ -2423,7 +2423,7 @@ function part9Start() {
     jars: DEPLOYED.filter((d) => !LEARNER.includes(d.name)).map(estateJar),
     mail: [
       {
-        subject: 'Go-live part 9: the deploy sheet',
+        subject: 'Go-live part 17: the deploy sheet',
         body: [
           `Good morning. The domain teams handed over their jars, and ours came out of Studio yesterday. Today every app of the ${DEPLOYED.length} goes to Sandbox, bottom up: the System APIs first, then Process, then Experience. Each app gets the properties of the sheet in the step: its layer for Visualizer, the ID of its API instance, the host of its system, the addresses of the APIs it calls with the client application of its layer and a timeout, and the client ID of the environment. The backend keys, the client secrets and the environment secret are protected properties.`,
           `The System APIs over our own systems log on with the integration users we made: mule.integration in Salesforce, MULE_RFC in SAP, ${POS_LOGIN} on brightmart-sql, no-reply on the mail server and the Northwind flows of Partner Manager. Prove three of them with the API client as ${PROCESS_CLIENT}.`,
@@ -2440,7 +2440,7 @@ const deployHow = (list) => `Runtime Manager, Sandbox, Deploy application: Appli
 const part9 = {
   id: 'p-golive-9',
   group: 'Brightmart go-live',
-  title: 'Go-live part 9: every app deployed to Sandbox',
+  title: 'Go-live part 17: every app deployed to Sandbox',
   minutes: 75,
   scenario: `Day 9 of the Brightmart go-live. All ${DEPLOYED.length} API apps go to Sandbox with the properties of the deploy sheet, bottom up, each paired with its API instance and Active. Then the first calls through the three layers, Visualizer, log forwarding to Splunk and alerts on the Process layer.`,
   start: () => part9Start(),
@@ -2486,7 +2486,7 @@ const part9 = {
         'Hosts change more often',
       ],
       1,
-      'Configuration lives outside the jar, secrets are protected, and the values differ per environment. Production gets its own sheet with its own hosts and keys in part 11.',
+      'Configuration lives outside the jar, secrets are protected, and the values differ per environment. Production gets its own sheet with its own hosts and keys in part 19.',
     ),
     {
       title: `The ${ofLayer('Process').length} Process APIs`,
@@ -2537,7 +2537,7 @@ const part9 = {
   answers: { 1: 1, 6: 1 },
 }
 
-// ---------- part 10: the test run ----------
+// ---------- part 18: the test run ----------
 
 const QA_LEAD = 'Priya Nand, QA lead'
 const TEST_ORDER = 'O-3001'
@@ -2581,7 +2581,7 @@ function part10Start() {
     mail: [
       {
         source: QA_LEAD,
-        subject: 'Go-live part 10: the test plan',
+        subject: 'Go-live part 18: the test plan',
         body: [
           'Good morning. Everything is deployed, so today the end to end test before we ask for the Production change. One order, followed through every layer and every system it touches, then the other channels, then the negative tests and the failure of a system.',
           `1. Happy path. POST /checkout to web-shop-exp-api as Brightmart Web Shop with the body ${orderBody(TEST_ORDER)}. Expect 201. Follow its X-Correlation-ID through the logs and Visualizer, find the sales order in SAP (VA03), the confirmation mail to ${CUSTOMER_MAIL} in the mail server log, and the events of the order in Splunk.`,
@@ -2599,7 +2599,7 @@ function part10Start() {
 const part10 = {
   id: 'p-golive-10',
   group: 'Brightmart go-live',
-  title: 'Go-live part 10: the end to end test run',
+  title: 'Go-live part 18: the end to end test run',
   minutes: 60,
   scenario: `Day 10 of the Brightmart go-live. QA runs the end to end test in Sandbox: one order of the web shop followed through the three layers into Salesforce, SAP, the order and warehouse systems, the carrier and the confirmation mail, then the other channels, the negative tests, a system that fails and comes back, and a load check.`,
   start: () => part10Start(),
@@ -2668,7 +2668,7 @@ const part10 = {
       'Every test of the plan passed. Who signs off the test run before the Production change is requested?',
       [
         'The developer who deployed the apps',
-        'The QA lead signs the test report with its evidence, and the business owner of the web shop accepts it. The people who built it do not mark their own work, and the change board in part 11 sees the signed report before it approves',
+        'The QA lead signs the test report with its evidence, and the business owner of the web shop accepts it. The people who built it do not mark their own work, and the change board in part 19 sees the signed report before it approves',
         'Nobody, a green test is enough',
         'The SAP team',
       ],
@@ -2708,7 +2708,7 @@ const part10 = {
   answers: { 5: 1, 13: 1 },
 }
 
-// ---------- part 11: the change and the System layer in Production ----------
+// ---------- part 19: the change and the System layer in Production ----------
 
 // Wave 1 of the cutover is the web shop: web-shop-exp-api and every API it reaches. The other channels and the system
 // integrations of parts 1 to 7 follow in wave 2 with the same runbook (lab: one saved state holds only one wave).
@@ -2764,7 +2764,7 @@ function part11Start() {
     keepMail: 1,
     mail: [
       {
-        subject: 'Go-live part 11: the cutover of wave 1',
+        subject: 'Go-live part 19: the cutover of wave 1',
         body: [
           `Good morning. QA signed the test report, so we cut over. Wave 1 is the web shop: web-shop-exp-api and the ${WAVE1.length - 1} APIs it reaches. Wave 2 (${WAVE2.map((d) => d.name).join(', ')}, and the system integrations) follows with this runbook once wave 1 is stable.`,
           `The change board turned on the release gate: a deploy to Production is refused unless an approved change covers the app and its window is open. Open a Normal change "${CHANGE_SHORT}" with risk High, the plans below, the window ${whenText(WINDOW_START)} to ${whenText(WINDOW_END)}, a rollback window of ${ROLLBACK_MINUTES} minutes and the ${CIS.length} apps of wave 1 as configuration items.`,
@@ -2783,7 +2783,7 @@ function part11Start() {
 const part11 = {
   id: 'p-golive-11',
   group: 'Brightmart go-live',
-  title: 'Go-live part 11: the change and the System layer in Production',
+  title: 'Go-live part 19: the change and the System layer in Production',
   minutes: 55,
   scenario: `Day 11 of the Brightmart go-live and the first day of the cutover of wave 1, the web shop. The release gate is on, so nothing reaches Production without an approved change. Open the change with its plans, window and configuration items, get it approved, then move the ${W_LAYER('System').length} System APIs of the web shop to Production: instances, contracts and apps with the Production values.`,
   start: () => part11Start(),
@@ -2896,7 +2896,7 @@ const part11 = {
   answers: { 1: 1, 3: 1, 9: 1 },
 }
 
-// ---------- part 12: the web shop goes live ----------
+// ---------- part 20: the web shop goes live ----------
 
 const PRD_TOKEN = 'mule-golive-prd'
 const LIVE_ORDER = 'O-5001'
@@ -2926,7 +2926,7 @@ function part12Start() {
     keepMail: 1,
     mail: [
       {
-        subject: 'Go-live part 12: the web shop goes live',
+        subject: 'Go-live part 20: the web shop goes live',
         body: [
           `Good morning. The System layer of wave 1 runs in Production and the change is still in Implement until ${whenText(WINDOW_END)}. Today the rest, top down from what we built yesterday: the Process APIs ${W_LAYER('Process').map((d) => d.name).join(', ')}, then web-shop-exp-api.`,
           `Promote the instances, give ${PROCESS_CLIENT} and ${EXPERIENCE_CLIENT} their contracts and the Brightmart Web Shop its Gold contract in Production. The Process APIs alert ${OPS} in Production before any customer arrives. Splunk gets a token of its own for Production, ${PRD_TOKEN} on the index ${INDEX}, for ${LOGGED.join(', ')}.`,
@@ -2941,7 +2941,7 @@ function part12Start() {
 const part12 = {
   id: 'p-golive-12',
   group: 'Brightmart go-live',
-  title: 'Go-live part 12: the web shop live, smoke test and sign off',
+  title: 'Go-live part 20: the web shop live, smoke test and sign off',
   minutes: 50,
   scenario: `Day 12 of the Brightmart go-live, the last one. The System layer of the web shop runs in Production. Put the Process APIs and web-shop-exp-api on top, with contracts, alerts and log forwarding of Production, prove it with one real order, then close the change and sign off the go-live.`,
   start: () => part12Start(),
@@ -3051,7 +3051,7 @@ const part12 = {
   answers: { 8: 1, 11: 1 },
 }
 
-// ---------- part 13: wave 2, the other channels ----------
+// ---------- part 21: wave 2, the other channels ----------
 
 // The apps of wave 2 that are APIs: the mobile app, the store tablets, the partners and the suppliers, with the Process
 // and System APIs only they call. They also call APIs of wave 1, which run in Production already.
@@ -3101,7 +3101,7 @@ function part13Start() {
     keepMail: 1,
     mail: [
       {
-        subject: 'Go-live part 13: wave 2, the other channels',
+        subject: 'Go-live part 21: wave 2, the other channels',
         body: [
           `Good morning. Wave 1 ran a week in hypercare without an incident, so wave 2 starts today with the same runbook. First the other channels: the mobile app, the store tablets, Driftwood Cafes and Northwind Supplies. That is ${WAVE2.length} APIs: ${W2_CIS.join(', ')}. They also call APIs of wave 1, which run in Production already and are not part of this change.`,
           `Open a Normal change "${W2_SHORT}" with risk Moderate, the plans below, the window ${whenText(W2_START)} to ${whenText(W2_END)}, a rollback window of 60 minutes and the ${W2_CIS.length} apps as configuration items. The gate is still on.`,
@@ -3120,7 +3120,7 @@ function part13Start() {
 const part13 = {
   id: 'p-golive-13',
   group: 'Brightmart go-live',
-  title: 'Go-live part 13: wave 2, the other channels in Production',
+  title: 'Go-live part 21: wave 2, the other channels in Production',
   minutes: 60,
   scenario: `A week after the web shop went live, wave 2 of the Brightmart cutover starts. Open a second change, then move the ${WAVE2.length} APIs of the mobile app, the store tablets, the partners and the suppliers to Production with the runbook of wave 1: bottom up, contracts per environment, alerts before the first call, and one read per channel as the smoke test.`,
   start: () => part13Start(),
@@ -3310,7 +3310,7 @@ const tested = (s, name, done = (st, id) => (st.done ?? []).includes(id)) => {
 const prdAlerted = (s, name, to) => s.monAlerts.some((x) => x.enabled && x.env === PRD && x.resource === 'Application' && x.name_ === name && x.metric === 'Message Error Count' && String(x.recipients ?? '').toLowerCase().includes(to))
 const prdDeploy = (s, name, props, secrets, extra) => deploy({ ...s, env: PRD }, name, props, secrets, extra)
 
-// ---------- part 14: data and messaging ----------
+// ---------- part 22: data and messaging ----------
 
 const VAULT_PRD = 'brightmart-kv-prd'
 const KV_PRD = { props: { 'kv.name': VAULT_PRD, 'kv.secret.name': KV_SECRET, 'kv.client.id': 'lab-app-registration-0078', 'db.host': 'orders-db-prd.brightmart.lab', 'db.name': 'OrderHistory' }, secrets: { 'kv.client.secret': 'lab-practice-client-secret-78' } }
@@ -3390,7 +3390,7 @@ function part14Start() {
     keepMail: 1,
     mail: [
       {
-        subject: 'Go-live part 14: day 1 of the integrations, data and messaging',
+        subject: 'Go-live part 22: day 1 of the integrations, data and messaging',
         body: [
           `Good morning. The channels of wave 2 run in Production. Now the ${INT_APPS.length} System APIs of parts 1 to 7, over three days under one change. They are the only apps that hold the connectors and credentials of the backends, so the Process and Experience APIs that are already live keep calling them and nothing else changes for them. Open a Normal change "${I_SHORT}" with risk High (customer, payment and patient data move), the plans below, the window ${whenText(I_START)} to ${whenText(I_END)}, a rollback window of 60 minutes and the ${INT_APPS.length} System APIs as configuration items: ${INT_APPS.join(', ')}.`,
           `Implementation plan: ${I_PLANS.impl}`,
@@ -3434,7 +3434,7 @@ function part14Start() {
 const part14 = {
   id: 'p-golive-14',
   group: 'Brightmart go-live',
-  title: 'Go-live part 14: the integrations in Production, data and messaging',
+  title: 'Go-live part 22: the integrations in Production, data and messaging',
   minutes: 70,
   scenario: `Day 1 of three for the integrations of wave 2. Open the change for all ${INT_APPS.length} System APIs of parts 1 to 7, then move the data and messaging ones to Production: the order history System API on the key vault, the carrier events System API on Oracle, the stock data warehouse System API on Snowflake, the order events and warehouse events System APIs on Kafka, the returns queue System API on Anypoint MQ, the refund ledger System API on ActiveMQ and the store pickup System API on Service Bus. The system teams built their side; you add what the integration team owns, deploy with the Production values and follow one test record into each system.`,
   start: () => part14Start(),
@@ -3583,7 +3583,7 @@ const part14 = {
   answers: { 1: 1, 7: 1 },
 }
 
-// ---------- part 15: files, Salesforce, SAP, mail and EDI ----------
+// ---------- part 23: files, Salesforce, SAP, mail and EDI ----------
 
 const SFTP_HOST_PRD = 'sftp-prd.brightmart.lab'
 const SFTP_KEY_PRD = 'mule_brightline-prd.pem'
@@ -3700,7 +3700,7 @@ function part15Start() {
       t: at(16, 8, 30),
       to: OPS,
       source: LEAD,
-      subject: 'Go-live part 15: day 2 of the integrations, files and the core business systems',
+      subject: 'Go-live part 23: day 2 of the integrations, files and the core business systems',
       body: [
         'Good morning. Day 1 is in the change. Today the files, Salesforce, SAP, mail and EDI, with the handovers of the system teams below.',
         `SFTP ${SFTP_HOST_PRD}: ${SFTP_USER} with the same folders and the key file ${SFTP_KEY_PRD} on your computer; the known_hosts line is on the Server tab. FTP ${FTP_HOST_PRD}: ${FTP_USER} with the password ${FTP_PASSWORD_PRD}, passive ports open. Test files: ${SFTP_TEST} and ${FTP_TEST}.`,
@@ -3717,7 +3717,7 @@ function part15Start() {
 const part15 = {
   id: 'p-golive-15',
   group: 'Brightmart go-live',
-  title: 'Go-live part 15: the integrations in Production, files and core systems',
+  title: 'Go-live part 23: the integrations in Production, files and core systems',
   minutes: 70,
   scenario: 'Day 2 of three for the integrations of wave 2. Move the four file System APIs, the Salesforce loyalty System API, the SAP orders System API, the order mail System API and the B2B orders System API (EDI) to Production. The Process and Experience APIs that call them are already live. Most of the Production side comes from the system teams; the SAS tokens are yours. SAP and Partner Manager now show a Sandbox and a Production side: switch with the System of buttons at the top of their screens.',
   start: () => part15Start(),
@@ -3840,7 +3840,7 @@ const part15 = {
   answers: { 5: 1, 8: 1 },
 }
 
-// ---------- part 16: HR, service, commerce, care and cloud ----------
+// ---------- part 24: HR, service, commerce, care and cloud ----------
 
 const WD_PRD = { host: 'wd5-services1.workday.lab', tenant: 'brightmart', password: 'Feed-Prd-Pass-1117' } // practice values of the lab
 const SN_PRD = { instance: 'brightmart-prod.service-now.lab', password: 'Wms-Bridge-Prd-2611' }
@@ -3942,7 +3942,7 @@ function part16Start() {
       t: at(17, 8, 30),
       to: OPS,
       source: LEAD,
-      subject: 'Go-live part 16: day 3 of the integrations, the last ones',
+      subject: 'Go-live part 24: day 3 of the integrations, the last ones',
       body: [
         'Good morning. Day 2 is in the change. Today the last seven integrations, then the change closes.',
         `Workday Production: host ${WD_PRD.host}, tenant ${WD_PRD.tenant}. Security made ${WD_ISU} (password ${WD_PRD.password}) in ${WD_GROUP} and the report ${WD_REPORT} as a web service, the same as in the implementation tenant. ServiceNow Production: https://${SN_PRD.instance}, the user ${SN_SVC} with the password ${SN_PRD.password}.`,
@@ -3959,7 +3959,7 @@ function part16Start() {
 const part16 = {
   id: 'p-golive-16',
   group: 'Brightmart go-live',
-  title: 'Go-live part 16: the last integrations in Production and the sign-off',
+  title: 'Go-live part 24: the last integrations in Production and the sign-off',
   minutes: 75,
   scenario: 'Day 3 of three for the integrations of wave 2, and the last day of the go-live. Move the last seven System APIs to Production: the Workday workers System API, the ServiceNow incidents System API, the Dynamics customers System API, the two Shopify System APIs, the Epic patients System API, the HL7 ADT System API and the AWS proof of delivery System API. Then close the change: the whole Brightmart landscape, System, Process and Experience APIs, runs in Production. Workday, ServiceNow and Shopify now show a Sandbox and a Production side.',
   start: () => part16Start(),

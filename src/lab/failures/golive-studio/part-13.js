@@ -1,4 +1,4 @@
-// Studio for go-live part 13: wave 2, the other channels. The three projects of the order path get the change that a second
+// Studio for go-live part 21: wave 2, the other channels. The three projects of the order path get the change that a second
 // wave asks for: notifications-sys-api pairs with the instance of its own environment, orders-prc-api is safe against the
 // retries of a partner channel, web-shop-exp-api calls the layer below with its client application of Production.
 import { chk } from '../../studio-project/kit.js'

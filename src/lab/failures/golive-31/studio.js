@@ -1,4 +1,4 @@
-// The six Studio projects of go-live part 21: each one starts as a skeleton (the sources and a Logger) and has a task with
+// The six Studio projects of go-live part 13: each one starts as a skeleton (the sources and a Logger) and has a task with
 // the checks on its files. The model answer, which "How to do it" shows and the solved lab commits, has the global
 // configuration, the flows, the error handling, the logging and one MUnit suite.
 import { chk, GLOBAL, MAIN, projectOf, solveProject, taskOf, withProject, wrapMule, YAML } from '../../studio-kit-lifecycle.js'

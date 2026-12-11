@@ -1,7 +1,7 @@
 // The guided lab p-golive-20: Production failures of the files, the mail, the vault and the logs. See platform-labs.js for the
 // shape of a lab.
 //
-// It starts from the solved state of part 16 (everything live in Production, built lazily from golive.lab.js) and puts one
+// It starts from the solved state of part 24 (everything live in Production, built lazily from golive.lab.js) and puts one
 // bad Tuesday morning on top of it: ten incidents, each in another system behind a System API, three of them chained.
 import { advance, callApi, DAY, MINUTE, mark, runNow, setSchedule } from '../platform.js'
 import { ask, change, OPS } from '../platform-kit.js'
@@ -23,7 +23,7 @@ import { splunk, scheduler } from './golive-20/ch-logs.js'
 
 const saved = (s) => JSON.parse(JSON.stringify(s))
 let SOLVED = null
-// part 16 solved, played once: the first start of the lab takes a few seconds
+// part 24 solved, played once: the first start of the lab takes a few seconds
 const part16 = () => {
   if (!SOLVED) {
     const l = GOLIVE.find((x) => x.id === 'p-golive-16')

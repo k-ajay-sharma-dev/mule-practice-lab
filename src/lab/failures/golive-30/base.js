@@ -1,5 +1,5 @@
-// Go-live part 20, returns and customer service: the names the lab shares and its starting state. It starts from the
-// solved state of part 16 (the whole landscape live) and takes the six apps of the business area out again, so the
+// Go-live part 12, returns and customer service: the names the lab shares and its starting state. It starts from the
+// solved state of part 24 (the whole landscape live) and takes the six apps of the business area out again, so the
 // learner builds them in Studio and brings them to Sandbox and Production. Their API instances and contracts stay, and
 // every secret of theirs is already in Azure Key Vault, where the pipeline reads it.
 import { secretRows, seedVaultSecrets } from '../../brightmart-secrets.js'
@@ -52,7 +52,7 @@ ${SERVICE}`,
     t: t + 60000,
     to: OPS,
     source: LEAD,
-    subject: 'Go-live part 20: the six apps, how we build them and how they reach Production',
+    subject: 'Go-live part 12: the six apps, how we build them and how they reach Production',
     body: `Hello,
 
 six apps to build, in this order, bottom layer first:

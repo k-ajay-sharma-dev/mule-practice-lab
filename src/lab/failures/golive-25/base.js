@@ -1,5 +1,5 @@
 // Production failures of the capacity, the replicas and the signing keys (go-live part 33): the names every chapter shares and
-// the bad day that is put on top of the solved state of part 16. The real engine runs the replicas, the load and the vCores
+// the bad day that is put on top of the solved state of part 24. The real engine runs the replicas, the load and the vCores
 // of the environments (platform-replicas.js, the variants of pkgs.js); the lines that the consoles show are the ones the
 // engine writes while the clock runs from the night window to 09:30.
 import { advance, appNamed, at, deployApp, finishDeploys } from '../../platform.js'
@@ -78,7 +78,7 @@ const reports = () => {
   ].sort((x, y) => x.t - y.t)
 }
 
-// the day, built from the solved state of part 16
+// the day, built from the solved state of part 24
 export function inject(prd) {
   let s = trim(prd)
   s.env = PRD

@@ -1,5 +1,5 @@
 // Production failures of the platform, the security and the releases (go-live part 31): the names every chapter shares and the
-// bad week that is put on top of the solved state of part 16. Everything the learner reads is made here: the real engine
+// bad week that is put on top of the solved state of part 24. Everything the learner reads is made here: the real engine
 // runs the jobs, the traffic and the deploys of the five variant apps (pkgs.js), and the rest is written as the lines
 // the apps and the consoles would hold.
 import { advance, appNamed, at, deployApp, finishDeploys, setApi } from '../../platform.js'
@@ -59,7 +59,7 @@ export const TRACK_PATH = '/orders/O-2001/tracking'
 
 const saved = (s) => JSON.parse(JSON.stringify(s))
 let SOLVED = null
-// part 16 solved, played once: the first start of the lab takes a few seconds
+// part 24 solved, played once: the first start of the lab takes a few seconds
 export const part16 = () => {
   if (!SOLVED) {
     const l = GOLIVE.find((x) => x.id === 'p-golive-16')
@@ -187,7 +187,7 @@ const network = (allow) =>
     internet: { [BAYLINE]: { ip: '192.0.2.90', ports: [443], owner: 'Bayline Logistics', contact: BAYLINE_CONTACT, allow } },
   })
 
-// the morning, built from the solved state of part 16
+// the morning, built from the solved state of part 24
 export function inject(prd) {
   let s = trim(prd)
   s.env = PRD

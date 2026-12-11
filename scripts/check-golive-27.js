@@ -1,4 +1,4 @@
-// Go-live part 17, browsing and prices: the six Studio tasks (nothing but the kept line ticks at the start, the model
+// Go-live part 9, browsing and prices: the six Studio tasks (nothing but the kept line ticks at the start, the model
 // answers tick every line and their MUnit suites pass in the simulator, and fail when a flow is wrong), and the state the
 // steps rely on. The walk through every step is also part of check-platform.js.
 import assert from 'node:assert/strict'

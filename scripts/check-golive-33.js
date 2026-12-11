@@ -1,4 +1,4 @@
-// Checks the Studio projects of go-live part 24: the model answers tick every line of their tasks, the empty projects tick
+// Checks the Studio projects of go-live part 16: the model answers tick every line of their tasks, the empty projects tick
 // none, and the MUnit tests of the model answers pass in the simulator. The steps themselves are checked by check-platform.
 import assert from 'node:assert/strict'
 import '../src/lab/platform-labs.js'
@@ -31,4 +31,4 @@ for (const project of state.studio) {
     }
   }
 }
-console.log(`Go-live part 24: ${state.studio.length} Studio projects, ${tests} MUnit tests. All checks passed.`)
+console.log(`Go-live part 16: ${state.studio.length} Studio projects, ${tests} MUnit tests. All checks passed.`)

@@ -1,4 +1,4 @@
-// Go-live part 23, Merchandise Hub from requirement to Production: the Studio tasks (the starting projects tick nothing, the
+// Go-live part 15, Merchandise Hub from requirement to Production: the Studio tasks (the starting projects tick nothing, the
 // model answers tick every line and their MUnit suites pass in the simulator, and fail when the flow is wrong), and the
 // behaviour the steps rely on. The walk through every step is check-platform.js.
 import assert from 'node:assert/strict'
@@ -92,4 +92,4 @@ assert.equal(later.dailyJobErrors, undefined)
   assert.ok(!appNamed(advance(t, 5 * MINUTE), MASTER_APP, 'Sandbox'))
   assert.ok(!appNamed(t, ORDERS_APP, 'Production'))
 }
-console.log(`Go-live part 23: ${lab.steps.length} steps, 3 Studio tasks, MUnit and the behaviour of the apps. All checks passed.`)
+console.log(`Go-live part 15: ${lab.steps.length} steps, 3 Studio tasks, MUnit and the behaviour of the apps. All checks passed.`)

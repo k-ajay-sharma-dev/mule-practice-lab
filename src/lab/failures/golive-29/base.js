@@ -1,4 +1,4 @@
-// Go-live part 19, warehouse and delivery: the names every file of the lab shares and the state it starts from. It is the
+// Go-live part 11, warehouse and delivery: the names every file of the lab shares and the state it starts from. It is the
 // Brightmart console as it is, with three orders that wait for the warehouse, and without the four apps of the warehouse
 // area: the learner builds those. Their Exchange assets, API instances, queues, passwords in the key vault, the SFTP
 // users and the MQ client apps are there from the start.

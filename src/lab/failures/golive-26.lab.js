@@ -1,6 +1,6 @@
 // The guided lab p-golive-26: Merchandise Hub, from the requirement to Production. See platform-labs.js for the shape of a lab.
 //
-// It starts from the solved state of part 16 (everything live, built lazily from golive.lab.js). The learner builds the three
+// It starts from the solved state of part 24 (everything live, built lazily from golive.lab.js). The learner builds the three
 // apps of Merchandise Hub in Studio (golive-26/studio.js), deploys them to Sandbox with every secret set by the pipeline from
 // Key Vault, proves the three flows, releases a change through Git and goes to Production under an approved change. The apps
 // do their work in brightmart-merch-feeds.js; the hub is brightmart-merch.js.
@@ -224,7 +224,7 @@ const ANSWERS = Object.fromEntries(STEPS.map((x, i) => [i, x.right]).filter(([i]
 const lab = {
   id: 'p-golive-26',
   group: 'Brightmart go-live',
-  title: 'Go-live part 23: Merchandise Hub, from requirement to Production',
+  title: 'Go-live part 15: Merchandise Hub, from requirement to Production',
   minutes: 150,
   scenario: `Brightmart is live, and the business has bought Merchandise Hub to plan its buying. You connect it from the first mail to Production: read the requirement, build three Mule apps in Studio with MUnit, deploy them to Sandbox with every secret from Azure Key Vault through the pipeline, prove that items, sales, stock and purchase orders arrive once and only once, release a change through Git, take the apps to Production under an approved change, and watch the first night.`,
   start: start26,

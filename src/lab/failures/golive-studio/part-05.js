@@ -1,8 +1,12 @@
 // Studio for go-live part 05 (business systems): see index.js for the shape and golive-345-kit.js for the projects. Three
 // small projects, each the System API of a console step of the day: the Salesforce loyalty System API (JWT bearer, no password), the SAP
 // orders System API (the RFC user, the gateway and the registered program ID) and the order mail System API (STARTTLS, IMAPS, the folders).
-// The EDI partner has no Studio project: Partner Manager holds its settings, not a Mule project.
+// The settings of the EDI partner are in Partner Manager. The B2B orders System API that takes its orders is a fourth
+// project, and its jar comes from Commit and Push.
 import { at, chk, keys, ph, studioPart } from './golive-345-kit.js'
+import { withoutJar } from '../../studio-kit-lifecycle.js'
+import { B2B_STUDIO_STEP } from '../../late-steps.js'
+import { FLOW as B2B_FLOW, NAME as B2B_APP } from '../b2b-setup.pkg.js'
 
 const PROPS = 'Load config.yaml with a Configuration properties element and add a Secure Properties Config, so the ${secure::...} values resolve'
 const HAS_PROPS = '<configuration-properties[^>]*config\\.yaml.*?<secure-properties:config|<secure-properties:config.*?<configuration-properties[^>]*config\\.yaml'
@@ -216,4 +220,51 @@ mail:
   },
 }
 
-export default studioPart([sf, sap, mail])
+const b2b = {
+  app: B2B_APP,
+  after: 'EDI: Bayside Foods as a partner',
+  title: B2B_STUDIO_STEP,
+  about: 'Partner Manager checks the X12 and sends the 997, and the System API takes the order as JSON.',
+  taskTitle: 'Build the B2B orders System API',
+  brief: `${B2B_APP} is the order API for EDI partners. Partner Manager validates each X12 850, answers with the 997 and delivers the order as JSON {"orderNumber", "partner", "lines"} to POST /api/orders. The app never sees the X12, so it needs no EDI settings and no secret. Build the flow ${B2B_FLOW}: a listener on the port of the property http.port, a check that refuses an order without orderNumber or lines with 400, and for a good order a log line with the order number and the status 201.`,
+  starter: `<flow name="${B2B_FLOW}">
+  <logger level="INFO" message="Order received"/>
+</flow>`,
+  yaml: `http:
+  port: "8081"
+`,
+  checks: [
+    chk('Global Elements', 'config.yaml is read by a Configuration properties element', { has: '<configuration-properties[^>]*config\\.yaml' }),
+    chk('Global Elements', 'An HTTP Listener configuration on the port ${http.port}', { has: at('http:listener-connection', { port: ph('http.port') }) }),
+    chk(`Flow ${B2B_FLOW}`, 'It starts with an HTTP Listener for POST /api/orders', { flow: B2B_FLOW, has: '<http:listener(?=[^>]*path="/api/orders")(?=[^>]*allowedMethods="POST")' }),
+    chk(`Flow ${B2B_FLOW}`, 'A Choice refuses an order without orderNumber or lines with a WARN log line and the status 400', { flow: B2B_FLOW, has: '<choice>.*?isEmpty\\(payload\\.orderNumber\\).*?isEmpty\\(payload\\.lines\\).*?<logger[^>]*level="WARN".*?value="400"' }),
+    chk(`Flow ${B2B_FLOW}`, 'A good order is logged with its order number and answered 201', { flow: B2B_FLOW, has: '<otherwise>.*?<logger[^>]*payload\\.orderNumber.*?value="201"' }),
+  ],
+  fixed: {
+    xml: `<configuration-properties file="config.yaml"/>
+<http:listener-config name="HTTP_Listener_config">
+  <http:listener-connection host="0.0.0.0" port="@{http.port}"/>
+</http:listener-config>
+
+<flow name="${B2B_FLOW}">
+  <http:listener config-ref="HTTP_Listener_config" path="/api/orders" allowedMethods="POST"/>
+  <choice>
+    <when expression="#[isEmpty(payload.orderNumber) or isEmpty(payload.lines)]">
+      <logger level="WARN" message="Order refused: orderNumber and lines are required"/>
+      <set-variable variableName="httpStatus" value="400"/>
+    </when>
+    <otherwise>
+      <logger level="INFO" message="#['Order ' ++ payload.orderNumber ++ ' created']"/>
+      <set-variable variableName="httpStatus" value="201"/>
+    </otherwise>
+  </choice>
+</flow>`,
+    yaml: `http:
+  port: "8081"
+`,
+  },
+}
+
+const part = studioPart([sf, sap, mail, b2b])
+
+export default { ...part, start: (state) => withoutJar(part.start(state), B2B_APP) }

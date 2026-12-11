@@ -1,4 +1,4 @@
-// The three System APIs of the "My orders" screen as go-live part 18 builds them: they read and write the systems of the
+// The three System APIs of the "My orders" screen as go-live part 10 builds them: they read and write the systems of the
 // console (SQL Server, Oracle, the SFTP server), so what the learner sees there is what the API answers. An app without
 // the properties of this lab (db.user, sftp.user) behaves as before (platform-led.js), so the API-led labs are unchanged.
 import { LED_PACKAGES } from '../../platform-led.js'

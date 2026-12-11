@@ -1,4 +1,4 @@
-// The six Studio projects of go-live part 20. Each project starts with its listener and empty flows; the Task tab lists
+// The six Studio projects of go-live part 12. Each project starts with its listener and empty flows; the Task tab lists
 // what the learner builds (configuration files, flows, error handling, logging and one MUnit test) and holds the model
 // answer. The step also needs the MUnit tests of the project to pass.
 import { fromXml } from '../../../flow/import.js'

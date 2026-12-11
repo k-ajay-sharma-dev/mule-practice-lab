@@ -1,6 +1,6 @@
 // The guided lab p-golive-28: checkout and orders. See platform-labs.js for the shape of a lab.
 //
-// It starts from the solved state of part 16 with the ten applications of the checkout area taken away (golive-28/base.js).
+// It starts from the solved state of part 24 with the ten applications of the checkout area taken away (golive-28/base.js).
 // The learner builds each one in Studio from the requirement mail (golive-28/apps.js), releases it to Sandbox, proves it in
 // the shop, the phone, SAP and the databases, and releases it to Production under a change.
 import { addMonAlert, advance, appNamed, callApi, deployApp, finishDeploys, mark, MINUTE } from '../platform.js'
@@ -236,7 +236,7 @@ function solve(start) {
 const lab = {
   id: 'p-golive-28',
   group: 'Brightmart go-live',
-  title: 'Go-live part 18: checkout and orders, built and released',
+  title: 'Go-live part 10: checkout and orders, built and released',
   minutes: 420,
   scenario: `The checkout of Brightmart is yours. A customer pays in the web shop or on the phone: the money, the stock in SAP and the order must go together, and "My orders" must show what was bought. None of the ten applications behind this is deployed. Mei Tanaka, the integration lead, wrote down what each one does. Build every one in Studio with its configuration, logging, error handling and an MUnit test, release it to Sandbox and then Production, with every password coming from Azure Key Vault, and show a real result in the shop, the phone, SAP and the database.`,
   start: () => startState(),

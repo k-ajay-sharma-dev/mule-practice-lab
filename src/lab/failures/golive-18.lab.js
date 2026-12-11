@@ -1,6 +1,6 @@
 // The guided lab p-golive-18: Production failures of the live Brightmart landscape. See platform-labs.js for the shape of a lab.
 //
-// It starts from the solved state of part 16 (everything live in Production, built lazily from golive.lab.js) and puts one
+// It starts from the solved state of part 24 (everything live in Production, built lazily from golive.lab.js) and puts one
 // bad morning on top of it: six failures, each in another layer and system, two of them chained.
 import { addMonAlert, advance, mark, MINUTE, setContract } from '../platform.js'
 import { ask, call, OPS } from '../platform-kit.js'
@@ -18,7 +18,7 @@ import { events, stock } from './golive-18/ch-systems.js'
 
 const saved = (s) => JSON.parse(JSON.stringify(s))
 let SOLVED = null
-// part 16 solved, played once: the first start of the lab takes a few seconds
+// part 24 solved, played once: the first start of the lab takes a few seconds
 const part16 = () => {
   if (!SOLVED) {
     const l = GOLIVE.find((x) => x.id === 'p-golive-16')

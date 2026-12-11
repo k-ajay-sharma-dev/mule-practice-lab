@@ -116,7 +116,7 @@ const TEMPLATE_MAIN = wrapMule(`<flow name="template-flow">
 
 const LOG_BRIEF = `Every Brightmart API, System, Process or Experience, starts from the project ${TEMPLATE} and keeps its log4j2.xml. Security wants all application logs in Splunk: the index mule, the HTTP Event Collector on splunk.brightmart.lab port 8088 and the token mule-golive that you made in the Splunk console. The Mule logs must also stay in Runtime Manager, so the CloudHub appender stays.
 
-The token is a password for writing into Splunk. It never goes into the file. The file reads it from the system property splunk.hec.token, and Runtime Manager passes the properties of an app as system properties, so one jar can run with the Sandbox token and the Production token. You set that property when the apps are deployed, in part 9.
+The token is a password for writing into Splunk. It never goes into the file. The file reads it from the system property splunk.hec.token, and Runtime Manager passes the properties of an app as system properties, so one jar can run with the Sandbox token and the Production token. You set that property when the apps are deployed, in part 17.
 
 Open src/main/resources/log4j2.xml (Package Explorer) and add:
 1. An Http appender named Splunk with the url https://splunk.brightmart.lab:8088/services/collector/raw?index=mule&amp;sourcetype=mule:app, and inside it a Property Authorization with the value Splunk \${sys:splunk.hec.token} and a JsonLayout.

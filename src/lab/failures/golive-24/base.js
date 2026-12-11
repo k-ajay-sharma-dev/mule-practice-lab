@@ -1,7 +1,7 @@
 // Production failures of FIFO queues, SQL Server locks, bulk loads and Kafka rebalances (go-live part 32): the names every
 // chapter shares and the start state of the morning.
 //
-// The start is the solved state of part 16 (everything live in Production, built lazily from golive.lab.js). On top of it the
+// The start is the solved state of part 24 (everything live in Production, built lazily from golive.lab.js). On top of it the
 // night is played with the engine: a nightly bulk load that rolls back, a FIFO queue that gets a return request that cannot be
 // read, an order history whose archive job keeps a transaction open and whose two writers deadlock, and a consumer group that
 // is removed from its group every minute. The failures are not scripted: the apps, the queues, SQL Server and Kafka of the
@@ -119,7 +119,7 @@ const sqlServer = () => {
   return srv
 }
 
-// the morning, built from the solved state of part 16
+// the morning, built from the solved state of part 24
 export function inject(prd) {
   let s = trim(prd)
   s.env = PRD

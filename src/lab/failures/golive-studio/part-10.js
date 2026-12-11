@@ -1,4 +1,4 @@
-// Studio for go-live part 10: the end to end test run. The three projects start as part 9 left them, with the properties and the
+// Studio for go-live part 18: the end to end test run. The three projects start as part 17 left them, with the properties and the
 // Splunk appender, and the tasks are what the test plan would find in the code: one correlation ID, a mail that names its order,
 // and an order that fails when a system fails. See index.js for the shape.
 import { at } from '../../platform.js'
@@ -17,7 +17,7 @@ const WEB_SHOP = {
   brief: [
     'QA follows one order by its X-Correlation-ID. In Splunk the search finds the line `POST /checkout received` of web-shop-exp-api, and next to it the lines of orders-prc-api and notifications-sys-api with the same ID. Read the checkout flow of web-shop-exp-api against that plan before the test run.',
     'Mule gives each request a correlation ID and sends it on in the X-Correlation-ID header of every HTTP request the flow makes, so the next app logs the same ID. The checkout flow of the first version breaks that: its call to orders-prc-api sets the header to a new uuid(), so orders-prc-api logs another ID and the trace stops at the web shop. The flow also writes no line that says an order arrived.',
-    'In the flow post:\\checkout, change the Headers of the HTTP Request so the header of the correlation ID is no longer set by the flow, and add a Logger as the first component. Its message is `POST /checkout received` and the order ID, taken from the payload, with the level INFO. The log4j2.xml of part 9 already writes the correlation ID in every line.',
+    'In the flow post:\\checkout, change the Headers of the HTTP Request so the header of the correlation ID is no longer set by the flow, and add a Logger as the first component. Its message is `POST /checkout received` and the order ID, taken from the payload, with the level INFO. The log4j2.xml of part 17 already writes the correlation ID in every line.',
     'When every line is ticked, use Project, Team, Commit and Push.',
   ].join('\n\n'),
   checks: [
@@ -36,7 +36,7 @@ const NOTIFICATIONS = {
   brief: [
     'QA finds the confirmation mail of the test order in the log of the mail server by its subject, and the lines the apps write in Splunk. Two things in notifications-sys-api would fail that. The subject is the same words for every order, and the Logger of the flow writes the address of the customer into the log, a personal address in every log line of the estate.',
     'In the flow post:\\emails, change the DataWeave of the Transform Message so the subject names the order: `Your Brightmart order O-3001 is confirmed`, with the order ID from the payload, orderId. Then change the Logger so it names the order and not the address.',
-    'The mail still goes out through the properties of part 9, and API Autodiscovery stays as it is. When every line is ticked, use Project, Team, Commit and Push.',
+    'The mail still goes out through the properties of part 17, and API Autodiscovery stays as it is. When every line is ticked, use Project, Team, Commit and Push.',
   ].join('\n\n'),
   checks: [
     chk('The mail', 'The subject of the mail uses payload.orderId', { flow: EMAILS, has: 'subject:[^}]*payload\\.orderId' }),

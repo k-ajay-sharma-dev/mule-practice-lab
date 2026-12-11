@@ -1,4 +1,4 @@
-// The package of warehouse-consumer that go-live part 19 builds: the same app as the one of the console (it takes the order
+// The package of warehouse-consumer that go-live part 11 builds: the same app as the one of the console (it takes the order
 // events off the queue), that also writes one pick file for each order to the warehouse SFTP folder. The queue, the MQ
 // client app, the SFTP user and the folder are those of the consoles, so what the app does shows there. It is registered
 // when this file loads; Studio builds the jar of this package under the app name warehouse-consumer.

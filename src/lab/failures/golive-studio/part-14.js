@@ -1,4 +1,4 @@
-// Studio for go-live part 14: data and messaging in Production, in the layers of API-led connectivity. Only a System API holds a
+// Studio for go-live part 22: data and messaging in Production, in the layers of API-led connectivity. Only a System API holds a
 // connector and its credentials, a Process API calls System APIs over HTTP and an Experience API calls Process APIs:
 //   notifications-sys-api  the audit row in SQL Server (a connector of its own System API)
 //   order-events-sys-api   the Kafka producer of Production (the System API that owns the connector)

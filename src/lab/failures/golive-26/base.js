@@ -1,6 +1,6 @@
-// Merchandise Hub from requirement to Production (go-live part 23): the names every step shares and the start state.
+// Merchandise Hub from requirement to Production (go-live part 15): the names every step shares and the start state.
 //
-// The start is the solved state of part 16 (the whole landscape live, built lazily from golive.lab.js), a month later. On top
+// The start is the solved state of part 24 (the whole landscape live, built lazily from golive.lab.js), a month later. On top
 // of it: the hub (empty), its Production tenant (state.sides.Production, shown by the screen of the hub), the records of SAP
 // and the web shop that feed it, the SFTP user of the nightly job on both servers, the secrets in Key Vault, the three
 // Studio projects and the mail with the requirement. brightmart-merch-feeds.js does the work of the apps once they run;
@@ -37,7 +37,7 @@ const tier = (env) => (env === PRD ? 'prd' : 'sbx')
 export const urlOf = (api, env) => `https://${api}-lab1a2.internal-${tier(env)}.usa-e2.cloudhub.example/api`
 export const HUB_URL = { [SBX]: 'https://merchandise-hub-sbx.brightmart.lab/api', [PRD]: 'https://merchandise-hub.brightmart.lab/api' }
 export const PROCESS_APP = 'brightmart-process-apps'
-const PROCESS_ID = '334147a9c0d4' // its client ID, as part 16 leaves it
+const PROCESS_ID = '334147a9c0d4' // its client ID, as the end of the first go-live leaves it
 
 // the plain properties of an app in an environment
 export function propsOf(state, app, env) {

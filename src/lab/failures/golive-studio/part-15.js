@@ -1,4 +1,4 @@
-// Studio for go-live part 15 (day 2: the files, Salesforce, SAP, mail and EDI in Production): see index.js for the shape.
+// Studio for go-live part 23 (day 2: the files, Salesforce, SAP, mail and EDI in Production): see index.js for the shape.
 // The jar goes to Production without a change, so what differs between the environments must be a property. Two projects:
 //   orders-prc-api         the addresses of the System APIs (the stock reservation in SAP is one of them) and the timeout
 //   notifications-sys-api  the SMTP connection of the mail, with its password as a protected property

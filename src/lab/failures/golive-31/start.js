@@ -1,4 +1,4 @@
-// The start state of go-live part 21: the whole Brightmart of the practice console on the evening of a trading day, without
+// The start state of go-live part 13: the whole Brightmart of the practice console on the evening of a trading day, without
 // the six store apps. The learner builds and deploys those. A few till sales of the day are already booked, so the nightly
 // settlement has something to settle, one article is low in SAP, and the planning export is on the SFTP server.
 import { openConsole } from '../../platform-project.js'
@@ -112,7 +112,7 @@ function build() {
     a.logs = (a.logs ?? []).slice(-2)
     delete a.history
   }
-  s.mail = [{ t: START - 8 * HOUR, to: OPS, source: LEAD, subject: 'Go-live part 21: the stores (till, stock, replenishment, end-of-day money)', body: briefMail(s) }]
+  s.mail = [{ t: START - 8 * HOUR, to: OPS, source: LEAD, subject: 'Go-live part 13: the stores (till, stock, replenishment, end-of-day money)', body: briefMail(s) }]
   return withStudioProjects(s)
 }
 

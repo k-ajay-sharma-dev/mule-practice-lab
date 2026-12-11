@@ -40,7 +40,7 @@ export const secretNameFor = (app, key, env) => {
   return `${stem}-${SUFFIX[env]}`
 }
 
-// go-live part 23 (state.merchLab): its apps are deployed without any secret, and the pipeline sets the ones they need
+// go-live part 15 (state.merchLab): its apps are deployed without any secret, and the pipeline sets the ones they need
 const LAB_KEYS = {
   'merch-masterdata-sync': ['merch.client.secret', 'process.client.secret'],
   'merch-sales-inventory-job': ['merch.client.secret', 'process.client.secret', 'sftp.password'],

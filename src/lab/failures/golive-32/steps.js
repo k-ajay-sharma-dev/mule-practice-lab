@@ -1,4 +1,4 @@
-// The steps of go-live part 22 and what each of them reads from the state.
+// The steps of go-live part 14 and what each of them reads from the state.
 import { appNamed, mark, MINUTE } from '../../platform.js'
 import { secretRows } from '../../brightmart-secrets.js'
 import { ticketOf } from '../../platform-release.js'

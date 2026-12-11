@@ -1,4 +1,4 @@
-// The Studio projects of go-live part 24: one project for each app, with the flows to build, the configuration files and the
+// The Studio projects of go-live part 16: one project for each app, with the flows to build, the configuration files and the
 // MUnit tests. `fixedFiles` of each task is the model answer.
 import { chk, GLOBAL, MAIN, projectOf, taskOf, withProject, wrapMule, YAML } from '../../studio-kit-lifecycle.js'
 import { EXPORT, EXPORT_PKG, HR, HR_PKG, LOAD, LOAD_PKG } from './pkgs.js'

@@ -1,4 +1,4 @@
-// The ten applications of go-live part 18 as the learner builds them in Studio: for each one the files the lead hands
+// The ten applications of go-live part 10 as the learner builds them in Studio: for each one the files the lead hands
 // over, the model answer, the lines of the Task tab and the MUnit test. The names, addresses and routes are the ones of
 // the Brightmart engine (platform-enterprise-packages.js and platform-led.js).
 import { chk, GLOBAL, MAIN, P, projectOf, S, taskOf, wrapMule, YAML } from '../../studio-kit-lifecycle.js'

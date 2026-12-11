@@ -1,4 +1,4 @@
-// Go-live part 17: the seven Studio projects. Each starts as the project APIkit makes from the spec in Exchange (every flow
+// Go-live part 9: the seven Studio projects. Each starts as the project APIkit makes from the spec in Exchange (every flow
 // answers with the example) and its Task tab says what to build: the connection, the flow, the error handling, the log
 // line and an MUnit test. The model answer is the files of `fixed`. A step is ticked when the task is done, the project
 // is committed and its MUnit tests pass.

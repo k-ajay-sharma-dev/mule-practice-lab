@@ -1,5 +1,5 @@
-// The start of go-live part 18 (checkout and orders): the names, the property sheets and the day itself. It starts from
-// the solved state of part 16 (everything live) with the ten applications of the checkout area taken away: the learner
+// The start of go-live part 10 (checkout and orders): the names, the property sheets and the day itself. It starts from
+// the solved state of part 24 (everything live) with the ten applications of the checkout area taken away: the learner
 // builds each in Studio and releases it. Their API instances, contracts and the secrets in Key Vault are there.
 import { seedVaultSecrets, secretNameFor, VAULT } from '../../brightmart-secrets.js'
 import { newTicketData } from '../../platform-release.js'
@@ -103,7 +103,7 @@ Thanks, Mei`,
 
 const saved = (s) => JSON.parse(JSON.stringify(s))
 
-// part 16 solved, played once. Its own copy: a lab that changes the shared one in place cannot change this start.
+// part 24 solved, played once. Its own copy: a lab that changes the shared one in place cannot change this start.
 let SOLVED = null
 const part16 = () => {
   if (!SOLVED) {

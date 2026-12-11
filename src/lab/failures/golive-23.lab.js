@@ -1,7 +1,7 @@
 // The guided lab p-golive-23: Production failures of the platform, the security and the releases. See platform-labs.js for the
 // shape of a lab.
 //
-// It starts from the solved state of part 16 (everything live in Production, built lazily from golive.lab.js) and puts one
+// It starts from the solved state of part 24 (everything live in Production, built lazily from golive.lab.js) and puts one
 // bad morning on top of it: eleven incidents of the Process layer, the replicas, the private space, TLS and policies, access,
 // the pipeline and a release. Most of the evidence comes from the engine itself (jobs, traffic, deploys, policies); the rest
 // is written as the lines the apps and the consoles would hold.

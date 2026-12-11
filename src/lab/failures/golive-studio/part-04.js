@@ -1,8 +1,11 @@
 // Studio for go-live part 04 (files): see index.js for the shape and golive-345-kit.js for the projects. Three small
 // projects, each the app of a console step of the day: the SFTP intake (key pair and known hosts), the FTP intake (passive
 // mode and binary transfer) and the Blob export (the SAS comes from the vault, never from a property).
-// Azure Files has no Studio project: its share SAS works like the one of the Blob export.
+// The scanner files System API (a SAS on Azure Files) is a fourth project. Its jar comes from Commit and Push.
 import { at, chk, keys, ph, studioPart } from './golive-345-kit.js'
+import { withoutJar } from '../../studio-kit-lifecycle.js'
+import { SCANNER_STUDIO_STEP } from '../../late-steps.js'
+import { NAME as FILES_APP, PICKS, SCANS } from '../setup-azure-files.pkg.js'
 
 const PROPS = 'Load config.yaml with a Configuration properties element and add a Secure Properties Config, so the ${secure::...} values resolve'
 const HAS_PROPS = '<configuration-properties[^>]*config\\.yaml.*?<secure-properties:config|<secure-properties:config.*?<configuration-properties[^>]*config\\.yaml'
@@ -217,4 +220,69 @@ kv:
   },
 }
 
-export default studioPart([sftp, ftp, blob])
+const files = {
+  app: FILES_APP,
+  after: 'Files: the share',
+  title: SCANNER_STUDIO_STEP,
+  about: 'The share, the three folders and the SAS of the console step, as the System API uses them.',
+  taskTitle: 'Connect the scanner files System API to the file share',
+  brief: `${FILES_APP} writes the pick lists of the warehouse to the Azure Files share and reads the scan files of the handheld scanners. The console step of the day made the share, its folders and a SAS, and the deployment sets share.account, share.name, share.picksDir, share.scansDir, share.errorDir and the protected share.sas. Build the app so that it uses exactly those names. CloudHub cannot mount the share, so it calls the File REST API with an HTTP Request over HTTPS, and the SAS goes at the end of the path as p('secure::share.sas'). The SAS typed in config.yaml must go. ${PICKS} writes a pick list every 15 minutes. ${SCANS} reads the scan files every minute and copies a file that cannot be read to the error folder.`,
+  starter: `<flow name="${PICKS}">
+  <logger level="INFO" message="Pick list run"/>
+</flow>`,
+  yaml: `http:
+  port: "8081"
+share:
+  account: "brightmartwarehouse"
+  name: "scanner-files"
+  sas: "?practice-only-sas"
+`,
+  checks: [
+    chk('Properties', 'config.yaml has the share settings account, name, picksDir, scansDir and errorDir', { in: 'config.yaml', has: keys('share', 'account', 'name', 'picksDir', 'scansDir', 'errorDir') }),
+    chk('Properties', 'The SAS is not in config.yaml: it is the protected property share.sas', { in: 'config.yaml', not: 'sas\\s*:' }),
+    chk('Global Elements', PROPS, { has: HAS_PROPS }),
+    chk('Global Elements', 'An HTTP Request configuration Files_Config: HTTPS to the host of the account, ${share.account}.file.core.windows.net', { has: `<http:request-config[^>]*name="Files_Config".*?${at('http:request-connection', { protocol: 'HTTPS', host: `${ph('share.account')}\\.file\\.core\\.windows\\.net` })}` }),
+    chk(`Flow ${PICKS}`, 'A Scheduler every 15 minutes, then an HTTP Request PUT into the folder share.picksDir with the SAS', { flow: PICKS, has: '<scheduler>.*?frequency="15"\\s+timeUnit="MINUTES".*?<http:request(?=[^>]*method="PUT")(?=[^>]*share\\.picksDir)(?=[^>]*secure::share\\.sas)' }),
+    chk(`Flow ${SCANS}`, 'A second flow, scans-flow, with a Scheduler every minute and an HTTP Request GET on the folder share.scansDir with the SAS', { flow: SCANS, has: '<scheduler>.*?frequency="1"\\s+timeUnit="MINUTES".*?<http:request(?=[^>]*method="GET")(?=[^>]*share\\.scansDir)(?=[^>]*secure::share\\.sas)' }),
+    chk(`Flow ${SCANS}`, 'A scan file that cannot be read is logged and copied (PUT) to the folder share.errorDir', { flow: SCANS, has: '<on-error-continue.*?<logger.*?<http:request(?=[^>]*method="PUT")(?=[^>]*share\\.errorDir)' }),
+  ],
+  fixed: {
+    xml: `${SECURE_XML}
+<http:request-config name="Files_Config">
+  <http:request-connection protocol="HTTPS" host="@{share.account}.file.core.windows.net" port="443"/>
+</http:request-config>
+
+<flow name="${PICKS}">
+  <scheduler><scheduling-strategy><fixed-frequency frequency="15" timeUnit="MINUTES"/></scheduling-strategy></scheduler>
+  <set-payload value="#['bin,sku,qty']"/>
+  <http:request method="PUT" config-ref="Files_Config" path="#['/' ++ p('share.name') ++ '/' ++ p('share.picksDir') ++ '/picks.csv' ++ p('secure::share.sas')]"/>
+</flow>
+
+<flow name="${SCANS}">
+  <scheduler><scheduling-strategy><fixed-frequency frequency="1" timeUnit="MINUTES"/></scheduling-strategy></scheduler>
+  <http:request method="GET" config-ref="Files_Config" path="#['/' ++ p('share.name') ++ '/' ++ p('share.scansDir') ++ '/scan.csv' ++ p('secure::share.sas')]"/>
+  <set-variable variableName="scanFile" value="#[payload]"/>
+  <logger level="INFO" message="Scan file booked"/>
+  <error-handler>
+    <on-error-continue type="ANY">
+      <logger level="ERROR" message="#['Scan file kept aside: ' ++ (error.description default '')]"/>
+      <set-payload value="#[vars.scanFile default '']"/>
+      <http:request method="PUT" config-ref="Files_Config" path="#['/' ++ p('share.name') ++ '/' ++ p('share.errorDir') ++ '/scan.csv' ++ p('secure::share.sas')]"/>
+    </on-error-continue>
+  </error-handler>
+</flow>`,
+    yaml: `http:
+  port: "8081"
+share:
+  account: "brightmartwarehouse"
+  name: "scanner-files"
+  picksDir: "picks"
+  scansDir: "scans"
+  errorDir: "errors"
+`,
+  },
+}
+
+const part = studioPart([sftp, ftp, blob, files])
+
+export default { ...part, start: (state) => withoutJar(part.start(state), FILES_APP) }

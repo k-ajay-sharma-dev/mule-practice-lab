@@ -1,4 +1,4 @@
-// Go-live part 22: suppliers, purchasing and partners. The start of the lab: the solved state of part 16 (everything live,
+// Go-live part 14: suppliers, purchasing and partners. The start of the lab: the solved state of part 24 (everything live,
 // built lazily from golive.lab.js) with the six applications of this business area taken out of Runtime Manager. The
 // systems behind them stay (SAP, Partner Manager, the warehouse), as do the API instances and contracts, the secrets in
 // Azure Key Vault, and a platform sheet with the settings of each application in each environment.
@@ -34,7 +34,7 @@ const DAY = 19
 
 const saved = (s) => JSON.parse(JSON.stringify(s))
 
-// part 16 solved, played for this lab alone: a state that other labs also hold may have gained their data (a web shop with
+// part 24 solved, played for this lab alone: a state that other labs also hold may have gained their data (a web shop with
 // orders), which changes how the System APIs answer
 const part16 = () => {
   const l = GOLIVE.find((x) => x.id === 'p-golive-16')

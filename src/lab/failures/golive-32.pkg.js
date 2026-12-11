@@ -1,4 +1,4 @@
-// The package of partner-orders-eapi in the Brightmart landscape (go-live part 22): the status of an order for a partner
+// The package of partner-orders-eapi in the Brightmart landscape (go-live part 14): the status of an order for a partner
 // system, read from orders-prc-api. Only the order number, the status and the tracking number leave the building.
 import { needs } from '../platform-log.js'
 

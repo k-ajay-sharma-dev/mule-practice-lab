@@ -333,7 +333,7 @@ function solve(first) {
 const lab = {
   id: 'p-golive-29',
   group: 'Brightmart go-live',
-  title: 'Go-live part 19: warehouse and delivery',
+  title: 'Go-live part 11: warehouse and delivery',
   minutes: 180,
   scenario: `An order is paid. Now somebody must pick it from the shelf, pack it, hand it to a carrier and bring it to the door, and the customer wants to know where it is. Brightmart has no apps for that yet in this go-live: you build ${WMS}, ${CARRIERS}, ${SHIPMENTS} and ${CONSUMER} in Studio, each with its configuration, error handling, logs and an MUnit test. You deploy them to Sandbox, set their secrets from Key Vault with the pipeline, run a warehouse day and a delivery day on them, and then take them to Production. The Inbox has the requirement. The environments are ${ENVS.join(' and ')}, and the names of the secrets end in ${short(SBX)} and ${short(PRD)}.`,
   start,

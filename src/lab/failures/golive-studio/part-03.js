@@ -1,13 +1,128 @@
-// Studio for go-live part 03 (messaging): see index.js for the shape and golive-345-kit.js for the projects. Three small
-// projects, each the System API of a console step of the day: the warehouse events System API (a Kafka consumer with manual commit and the dead letter topic), the
-// refund ledger System API on ActiveMQ (the failover URL, the local transaction) and the store pickup System API on Service Bus (a Send and a Listen policy).
-// Anypoint MQ has no Studio project: its client app and dead letter queue work like the ActiveMQ ones.
+// Studio for go-live part 03 (messaging): see index.js for the shape and golive-345-kit.js for the projects. Five small
+// projects, each the System API of a console step of the day: the order events System API (the Kafka producer), the warehouse
+// events System API (a Kafka consumer with manual commit and the dead letter topic), the returns queue System API on Anypoint MQ
+// (publish and subscribe), the refund ledger System API on ActiveMQ (the failover URL, the local transaction) and the store
+// pickup System API on Service Bus (a Send and a Listen policy).
+// The order events and the returns queue app get their jar from Commit and Push, so the ready made one leaves the list of files.
 import { at, chk, keys, ph, studioPart } from './golive-345-kit.js'
-import { BOOTSTRAP, CONSUMER, CONSUMER_USER, DLT, GROUP, TOPIC } from '../setup-kafka.pkg.js'
+import { withoutJar } from '../../studio-kit-lifecycle.js'
+import { EVENTS_STUDIO_STEP, RETURNS_STUDIO_STEP } from '../../late-steps.js'
+import { BOOTSTRAP, CONSUMER, CONSUMER_USER, DLT, GROUP, PRODUCER, PRODUCER_USER, TOPIC } from '../setup-kafka.pkg.js'
+import { APP as MQ_APP, CLIENT as MQ_CLIENT, MQ_URL, QUEUE as MQ_QUEUE } from '../setup-anypoint-mq.pkg.js'
 
 const AMQ_URL = 'failover:(tcp://amq1.brightmart.lab:61616,tcp://amq2.brightmart.lab:61616)?randomize=false&jms.prefetchPolicy.queuePrefetch=1'
 const PROPS = 'Load config.yaml with a Configuration properties element and add a Secure Properties Config, so the ${secure::...} values resolve'
 const HAS_PROPS = '<configuration-properties[^>]*config\\.yaml.*?<secure-properties:config|<secure-properties:config.*?<configuration-properties[^>]*config\\.yaml'
+
+const events = {
+  app: PRODUCER,
+  after: 'Kafka: one ACL per need',
+  title: EVENTS_STUDIO_STEP,
+  about: 'It is the producer of the topic: the property names it shares with the console step that deploys it, the acknowledgement and the record key.',
+  taskTitle: 'Build the order events System API on Kafka',
+  brief: `${PRODUCER}, the order events System API, puts one event for each new order on the topic ${TOPIC} as the user ${PRODUCER_USER}. The project has a stub flow publish-order-event and a config.yaml with a password in plain text. Build the producer so that it uses the names the console sets in Runtime Manager: kafka.bootstrapServers, kafka.topic, kafka.username, kafka.acks, kafka.key and the protected kafka.password. The password must not be in config.yaml. The producer waits for all in sync replicas, and the order id is the record key, so the events of one order stay in one partition. A publish that fails is logged and goes up to the caller.`,
+  starter: `<flow name="publish-order-event">
+  <logger level="INFO" message="Order event to publish"/>
+</flow>`,
+  yaml: `http:
+  port: "8081"
+kafka:
+  bootstrapServers: "${BOOTSTRAP}"
+  username: "${PRODUCER_USER}"
+  password: "practice-only-password"
+`,
+  checks: [
+    chk('Properties', 'config.yaml has the kafka settings bootstrapServers, topic, username, acks and key', { in: 'config.yaml', has: keys('kafka', 'bootstrapServers', 'topic', 'username', 'acks', 'key') }),
+    chk('Properties', 'acks is ALL and the key is #[payload.orderId]', { in: 'config.yaml', has: '^(?=.*acks: "?ALL)(?=.*key: "?#\\[payload\\.orderId\\])' }),
+    chk('Properties', 'The password is not in config.yaml: it is the protected property kafka.password', { in: 'config.yaml', not: 'password\\s*:' }),
+    chk('Global Elements', PROPS, { has: HAS_PROPS }),
+    chk('Global Elements', 'A Kafka Producer configuration with the servers from ${kafka.bootstrapServers} and the acks from ${kafka.acks}', { has: `<kafka:producer-config(?=.*?bootstrapServers="${ph('kafka.bootstrapServers')}")(?=.*?acks="${ph('kafka.acks')}")` }),
+    chk('Global Elements', 'The producer logs in as ${kafka.username} with the password ${secure::kafka.password}', { has: at('kafka:producer-sasl-scram-connection', { username: ph('kafka.username'), password: ph('secure::kafka.password') }) }),
+    chk('Flow publish-order-event', 'The flow publish-order-event publishes to ${kafka.topic} with the record key ${kafka.key}', { flow: 'publish-order-event', has: `<kafka:publish(?=[^>]*topic="${ph('kafka.topic')}")(?=[^>]*key="${ph('kafka.key')}")` }),
+    chk('Flow publish-order-event', 'An on-error-propagate logs the failed publish at ERROR and lets the error go on', { flow: 'publish-order-event', has: '<on-error-propagate.*?<logger[^>]*level="ERROR"' }),
+  ],
+  fixed: {
+    xml: `<configuration-properties file="config.yaml"/>
+<secure-properties:config name="Secure_Properties" file="secure.yaml" key="@{mule.key}">
+  <secure-properties:encrypt algorithm="Blowfish"/>
+</secure-properties:config>
+
+<kafka:producer-config name="Kafka_Producer_Config">
+  <kafka:producer-sasl-scram-connection username="@{kafka.username}" password="@{secure::kafka.password}" bootstrapServers="@{kafka.bootstrapServers}" encryptionType="SHA256" acks="@{kafka.acks}"/>
+</kafka:producer-config>
+
+<flow name="publish-order-event">
+  <logger level="INFO" message="#['Order event ' ++ payload.orderId]"/>
+  <kafka:publish config-ref="Kafka_Producer_Config" topic="@{kafka.topic}" key="@{kafka.key}"/>
+  <error-handler>
+    <on-error-propagate type="ANY">
+      <logger level="ERROR" message="#['Order event not published: ' ++ (error.description default '')]"/>
+    </on-error-propagate>
+  </error-handler>
+</flow>`,
+    yaml: `http:
+  port: "8081"
+kafka:
+  bootstrapServers: "${BOOTSTRAP}"
+  topic: "${TOPIC}"
+  username: "${PRODUCER_USER}"
+  acks: "ALL"
+  key: "#[payload.orderId]"
+`,
+  },
+}
+
+const mq = {
+  app: MQ_APP,
+  after: 'Anypoint MQ: returns-refunds',
+  title: RETURNS_STUDIO_STEP,
+  about: 'The queue and the client app of the console step, as the System API uses them.',
+  taskTitle: 'Connect the returns queue System API to Anypoint MQ',
+  brief: `${MQ_APP} takes return requests, puts each one on the Anypoint MQ queue ${MQ_QUEUE} and books the refund with a Subscriber on the same queue. The console step of the day made the queue, its dead letter queue and the client app ${MQ_CLIENT}, and the deployment sets mq.url, mq.queue and the protected mq.clientId and mq.clientSecret. Build the app so that it uses exactly those names, with no client ID or secret in a file. The Subscriber acknowledges AUTO: a request that cannot be read is delivered again, and after the last try the queue moves it to the dead letter queue.`,
+  starter: `<flow name="accept-return">
+  <logger level="INFO" message="Return request received"/>
+</flow>`,
+  yaml: `http:
+  port: "8081"
+mq:
+  clientId: "practice-only-client-id"
+  clientSecret: "practice-only-secret"
+`,
+  checks: [
+    chk('Properties', 'config.yaml has the mq settings url and queue', { in: 'config.yaml', has: keys('mq', 'url', 'queue') }),
+    chk('Properties', 'No client ID or secret is in config.yaml: they are protected properties', { in: 'config.yaml', not: 'client(?:Id|Secret)\\s*:' }),
+    chk('Global Elements', PROPS, { has: HAS_PROPS }),
+    chk('Global Elements', 'An Anypoint MQ Config on ${mq.url} with ${secure::mq.clientId} and ${secure::mq.clientSecret}', { has: at('anypoint-mq:connection', { url: ph('mq.url'), clientId: ph('secure::mq.clientId'), clientSecret: ph('secure::mq.clientSecret') }) }),
+    chk('Flow accept-return', 'The flow accept-return publishes the request to ${mq.queue}', { flow: 'accept-return', has: `<anypoint-mq:publish[^>]*destination="${ph('mq.queue')}"` }),
+    chk('Flow refund-subscriber-flow', 'A second flow, refund-subscriber-flow, starts with an Anypoint MQ Subscriber on ${mq.queue} with the acknowledgement mode AUTO and logs the refund', { flow: 'refund-subscriber-flow', has: `<anypoint-mq:subscriber(?=[^>]*destination="${ph('mq.queue')}")(?=[^>]*acknowledgementMode="AUTO").*?<logger` }),
+  ],
+  fixed: {
+    xml: `<configuration-properties file="config.yaml"/>
+<secure-properties:config name="Secure_Properties" file="secure.yaml" key="@{mule.key}">
+  <secure-properties:encrypt algorithm="Blowfish"/>
+</secure-properties:config>
+
+<anypoint-mq:config name="Anypoint_MQ_Config">
+  <anypoint-mq:connection url="@{mq.url}" clientId="@{secure::mq.clientId}" clientSecret="@{secure::mq.clientSecret}"/>
+</anypoint-mq:config>
+
+<flow name="accept-return">
+  <logger level="INFO" message="#['Return ' ++ payload.returnId ++ ' received']"/>
+  <anypoint-mq:publish config-ref="Anypoint_MQ_Config" destination="@{mq.queue}"/>
+</flow>
+
+<flow name="refund-subscriber-flow">
+  <anypoint-mq:subscriber config-ref="Anypoint_MQ_Config" destination="@{mq.queue}" acknowledgementMode="AUTO"/>
+  <logger level="INFO" message="#['Refund booked for ' ++ payload.returnId]"/>
+</flow>`,
+    yaml: `http:
+  port: "8081"
+mq:
+  url: "${MQ_URL}"
+  queue: "${MQ_QUEUE}"
+`,
+  },
+}
 
 const kafka = {
   app: CONSUMER,
@@ -214,4 +329,6 @@ sb:
   },
 }
 
-export default studioPart([kafka, amq, sb])
+const part = studioPart([events, kafka, mq, amq, sb])
+
+export default { ...part, start: (state) => withoutJar(withoutJar(part.start(state), PRODUCER), MQ_APP) }

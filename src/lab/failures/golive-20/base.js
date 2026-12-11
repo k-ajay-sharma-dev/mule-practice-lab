@@ -1,7 +1,7 @@
 // Production failures of the files, the mail, the vault and the logs (go-live part 28): the names every chapter shares and
 // the start state.
 //
-// The start is the solved state of part 16 (everything live in Production). On top of it one bad Tuesday morning is put in
+// The start is the solved state of part 24 (everything live in Production). On top of it one bad Tuesday morning is put in
 // place with the engine's own functions: files that arrive over SFTP and FTP, Azure Files and Blob, the mail server, Key
 // Vault, Splunk and the schedules. It reads golive-18/base.js (editApp and lighten) and changes nothing there.
 import { advance, appNamed, at, MINUTE, setSchedule } from '../../platform.js'
@@ -159,7 +159,7 @@ const reports = (t0) => [
   { t: t0 - 7 * MINUTE, source: 'Supply planning', subject: 'The stock levels in the data warehouse are from Monday', body: `The stock snapshot in Snowflake was not refreshed since Monday afternoon. The app ${DW_APP} is Running.\nHelena, Supply planning` },
 ]
 
-// the morning, built from the solved state of part 16
+// the morning, built from the solved state of part 24
 export function inject(prd0) {
   let s = trim(prd0)
   s.env = PRD
