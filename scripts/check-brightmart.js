@@ -17,6 +17,7 @@ import * as tr from '../src/lab/brightmart-traffic.js'
 import * as POS from '../src/lab/brightmart-pos.js'
 import * as DB from '../src/lab/platform-db.js'
 import * as IN from '../src/lab/brightmart-inbound.js'
+import * as RET from '../src/lab/brightmart-supplier-returns.js'
 import * as customer from '../src/pages/brightmart/customer.js'
 import * as SB from '../src/lab/platform-servicebus.js'
 import * as SN from '../src/lab/platform-servicenow.js'
@@ -31,6 +32,8 @@ import * as AUTH from '../src/pages/enterprise/auth.js'
 import * as ST from '../src/lab/brightmart-settlement.js'
 import { upgradeState } from '../src/lab/state-upgrade.js'
 import * as BRK from '../src/lab/brightmart-break.js'
+import * as DRV from '../src/lab/brightmart-driver.js'
+import * as PR from '../src/lab/brightmart-pricing.js'
 
 const started = performance.now()
 const failures = []
@@ -1519,8 +1522,8 @@ part('staff access follows Workday', () => {
   let s = WD.upgradeWorkday(openConsole())
   check(s.apps.find((a) => a.name === APP && a.env === 'Sandbox')?.status === 'Running', `${APP} runs in Sandbox`)
   const seeded = STAFF.staffAccounts(s)
-  check(seeded.length === 8 && seeded.every((a) => a.status === 'Active' && a.source === 'Workday'), `the 8 practice accounts are seeded from Workday (${seeded.length})`)
-  check(AUTH.USERS.map((u) => `${u.user} ${u.role}`).join() === seeded.map((a) => `${a.user} ${a.role}`).join(), 'the seeded accounts are the practice accounts of the sign-in page')
+  check(seeded.length === 9 && seeded.every((a) => a.status === 'Active' && a.source === 'Workday'), `the 9 practice accounts are seeded from Workday (${seeded.length})`)
+  check(AUTH.USERS.map((u) => `${u.user} ${u.role}`).sort().join() === seeded.map((a) => `${a.user} ${a.role}`).sort().join(), 'the seeded accounts are the practice accounts of the sign-in page')
   check(AUTH.USERS.every((u) => signIn(s, u.user).ok), 'every seeded practice account signs in')
 
   // joiner: Hire Employee on the Workday screen; Workday tells the sync at once
@@ -1692,6 +1695,268 @@ part('state stays bounded', () => {
     const q = k.jms.brokers['brightmart-artemis'].queues
     check(!q['WAREHOUSE.TASKS'].messages.some((m) => m.id === 'ID:old') && !q.ExpiryQueue.messages.some((m) => m.id === 'ID:old'), 'a warehouse task older than two days expires and is removed')
   }
+})
+
+part('price changes reach the shelf', () => {
+  const d = driver()
+  d.order([{ sku: 'H-100', qty: 1 }])
+  const inDays = (n, s = d.s) => ST.dayOf(s.clock + n * DAY)
+  const web = (s, channel = 'web') => shopCall(s, { type: 'product', sku: 'H-100', channel }).data?.price
+  const till = (s, sku = 'H-100') => POS.itemOf(s, sku).price
+  const label = (s, store, sku = 'H-100') => PR.labelRows(s, store).find((x) => x.sku === sku)
+  const row = (s, sku = 'H-100') => (DB.tableOf(s, 'brightmart-sql', 'dbo.pos_prices')?.rows ?? []).filter((x) => x.sku === sku)
+  const changes = (s, sku = 'H-100') => ev.eventsFor(s, { sku, type: 'price.changed' })
+  const planOf = (s, sku) => PR.pricePlans(s).find((p) => p.sku === sku)
+  const everywhere = (s, price, sku = 'H-100') => POS.STORES.every((x) => label(s, x.id, sku).price === price && label(s, x.id, sku).till === price && label(s, x.id, sku).status === 'MATCH')
+  const plan = (s, sku, list, sale, days) => PR.planPrice(s, { sku, list, sale, date: inDays(days, s), by: 'ana.kowalski' })
+  const old = till(d.s)
+  check(everywhere(d.s, old), 'before any change every shelf label matches the till')
+
+  // planning: held in SAP, nothing changes before the date
+  check(!plan(d.s, 'H-100', 2.1, 1.99, -1).ok, 'a date in the past is refused')
+  check(!plan(d.s, 'H-100', 1.5, 1.99, 1).ok, 'a selling price above the list price is refused')
+  check(!plan(setBackend(d.s, 'erp', { up: false }), 'H-100', 2.1, 1.99, 1).ok, 'with SAP down nothing is planned')
+  d.step(plan(d.s, 'H-100', 2.1, 1.99, 1), 'plan H-100')
+  const mine = planOf(d.s, 'H-100')
+  check(mine?.status === 'PLANNED' && d.s.sap.pricePlans.length === 1, `SAP holds the planned change (${mine?.status})`)
+  check(web(d.s) === old && !changes(d.s).length && everywhere(d.s, old), 'before its date no channel has the new price')
+
+  // the date: every channel, once
+  let s = advance(d.s, DAY)
+  check(planOf(s, 'H-100').status === 'PUBLISHED', `published on its date (${planOf(s, 'H-100').status})`)
+  check(web(s) === 1.99 && web(s, 'mobile') === 1.99 && till(s) === 1.99, `web ${web(s)}, phone ${web(s, 'mobile')}, till ${till(s)} are 1.99`)
+  check(row(s).length === 1 && Number(row(s)[0].sale_price) === 1.99, `the store database holds 1.99 (${JSON.stringify(row(s))})`)
+  check(everywhere(s, 1.99), 'the shelf labels of both stores show 1.99 and match the till')
+  const e = changes(s)
+  check(e.length === 1 && e[0].cid === mine.cid && e[0].copies.every((c) => c.status === 'delivered' || c.status === 'origin'), `one price.changed with the correlation id of the plan, delivered (${e.length}: ${e[0]?.copies.map((c) => `${c.sub} ${c.status}`)})`)
+  check(['dw', 'sap'].every((x) => e[0]?.copies.some((c) => c.sub === x)), 'it reaches SAP and Snowflake')
+  for (const name of ['prices-sys-api', 'store-ops-prc-api']) check(s.apps.find((a) => a.name === name && a.env === 'Sandbox').logs.some((l) => l.text.includes(mine.cid)), `${name} logs it with the correlation id`)
+  s = advance(s, 2 * DAY)
+  check(changes(s).length === 1 && row(s).length === 1, 'it is published only once')
+
+  // the price engine down on the date: the change waits and applies once
+  s = advance(setBackend(plan(s, 'H-200', 2.8, 2.2, 1).state, 'pricing', { up: false }), 2 * DAY)
+  check(planOf(s, 'H-200').status === 'PLANNED' && !changes(s, 'H-200').length, 'with the price engine down the change waits')
+  s = advance(advance(setBackend(s, 'pricing', { up: true }), 10 * MINUTE), DAY)
+  check(planOf(s, 'H-200').status === 'PUBLISHED' && changes(s, 'H-200').length === 1 && everywhere(s, 2.2, 'H-200'), `back up, it is applied once (${changes(s, 'H-200').length})`)
+  // SAP down, and the app stopped: the same
+  s = advance(setBackend(plan(s, 'H-401', 1.9, 1.6, 1).state, 'erp', { up: false }), 2 * DAY)
+  check(!changes(s, 'H-401').length, 'with SAP down the change waits')
+  s = advance(setBackend(s, 'erp', { up: true }), 10 * MINUTE)
+  check(changes(s, 'H-401').length === 1, 'SAP back, it is published')
+  s = advance(stopApp(plan(s, 'H-402', 1.5, 1.2, 1).state, 'prices-sys-api'), 2 * DAY)
+  check(!changes(s, 'H-402').length, 'with prices-sys-api stopped nothing is published')
+  s = advance(finishDeploys(startApp(s, 'prices-sys-api')), 10 * MINUTE)
+  check(changes(s, 'H-402').length === 1 && everywhere(s, 1.2, 'H-402'), 'started again, it is published once')
+  // today's date is published within the minute
+  const now = plan(s, 'H-500', 3, 2.5, 0)
+  s = advance(now.state, MINUTE)
+  check(now.ok && till(s, 'H-500') === 2.5 && everywhere(s, 2.5, 'H-500'), 'a change dated today is published at once')
+
+  // the label gateway down: labels wait (the till does not), then catch up; a price changed on screen reaches them too
+  s = advance(sor.setPrice(PR.setGateway(s, false), 'H-100', 2.1, 1.79).state, 10 * MINUTE)
+  check(label(s, 'S-14').price === 1.99 && label(s, 'S-14').till === 1.79 && label(s, 'S-14').status === 'WAITING', `gateway down: label ${label(s, 'S-14').price}, till ${label(s, 'S-14').till}, ${label(s, 'S-14').status}`)
+  s = advance(PR.setGateway(s, true), 5 * MINUTE)
+  check(everywhere(s, 1.79), 'gateway back: the labels catch up')
+  // the store database down
+  s = advance(sor.setPrice(setBackend(s, 'posdb', { up: false }), 'H-100', 2.1, 1.69).state, 10 * MINUTE)
+  check(Number(row(s)[0].sale_price) === 1.79, 'store database down: its row waits')
+  s = advance(setBackend(s, 'posdb', { up: true }), 5 * MINUTE)
+  check(row(s).length === 1 && Number(row(s)[0].sale_price) === 1.69 && everywhere(s, 1.69), 'back up: one row with the new price')
+  // one label that does not answer: failed, resend
+  s = advance(sor.setPrice(PR.setLabelReachable(s, 'S-14', 'H-100', false), 'H-100', 2.1, 1.89).state, 10 * MINUTE)
+  check(label(s, 'S-14').status === 'FAILED' && label(s, 'S-14').price === 1.69 && label(s, 'S-12').price === 1.89, `the unreachable label fails, the other store updates (${label(s, 'S-14').status})`)
+  check(!PR.resendLabel(s, 'S-14', 'H-100').ok, 'a resend to a label that still does not answer fails')
+  s = advance(PR.setLabelReachable(s, 'S-14', 'H-100', true), 5 * MINUTE)
+  check(label(s, 'S-14').status === 'FAILED', 'a failed label is not retried by itself')
+  d.step(PR.resendFailed(s, 'S-14'), 'resend')
+  check(everywhere(d.s, 1.89), 'resent, every label matches')
+
+  // cancel, and the plans stay bounded
+  d.step(plan(d.s, 'H-100', 2.1, 1.5, 5), 'plan to cancel')
+  d.step(PR.cancelPlan(d.s, PR.pricePlans(d.s).find((p) => p.status === 'PLANNED').id, 'ana.kowalski'), 'cancel')
+  check(!changes(advance(d.s, 6 * DAY)).some((x) => x.payload.sale === 1.5), 'a cancelled change is never published')
+  let many = d.s
+  for (let i = 0; i < 25; i++) {
+    const a = plan(many, 'H-100', 2.1, 1.5, 9)
+    many = PR.cancelPlan(a.state, PR.pricePlans(a.state).find((p) => p.status === 'PLANNED').id, 'ana.kowalski').state
+  }
+  check(many.sap.pricePlans.length <= 20, `finished plans are capped (${many.sap.pricePlans.length})`)
+})
+
+// ---------- the driver app (brightmart-driver.js): the loaded route, each stop reaching every system, outages ----------
+part('driver deliveries', () => {
+  const d = driver()
+  const logsOf = (s, name) => s.apps.find((a) => a.name === name && a.env === 'Sandbox')?.logs ?? []
+  const events = (s, id, type) => ev.eventsFor(s, { orderId: id, type })
+  const inbox = (s) => s.mailServer?.accounts?.[CUSTOMER.email]?.folders?.INBOX ?? []
+  const mails = (s, re) => inbox(s).filter((m) => re.test(m.subject ?? '')).length
+
+  // the Workday driver gets the Driver role, which opens the driver app and nothing else
+  AUTH.setDirectory(STAFF.staffAccounts(d.s), { quiet: true })
+  const sign = AUTH.checkSignIn('pavel.marsh', AUTH.PRACTICE_PASSWORD)
+  check(sign.ok && sign.session.role === 'Driver' && sign.session.portal === 'driver', `pavel.marsh signs in as Driver (${JSON.stringify(sign.session ?? sign.reason)})`)
+  const who = sign.session ?? { role: 'Driver' }
+  check(AUTH.canUseDriver(who) && !AUTH.canUsePortal(who, 'ops') && !AUTH.canUsePortal(who, 'partners') && !AUTH.canUseHandheld(who) && !AUTH.canOpenPlatform(who) && !AUTH.modulesOf(who.role).length, 'the Driver role opens the driver app only')
+  check(AUTH.appsFor(who).map((a) => a.id).join() === 'driver,shop', `apps of a driver (${AUTH.appsFor(who).map((a) => a.id)})`)
+  check(STAFF.staffAccounts({ identity: { accounts: { 21101: { user: 'priya.shah' } } } }).some((a) => a.user === 'pavel.marsh'), 'a save with an older directory has the driver account too')
+
+  const A = d.order([{ sku: 'H-100', qty: 1 }])
+  const B = d.order([{ sku: 'H-400', qty: 1 }])
+  const C = d.order([{ sku: 'H-100', qty: 1 }])
+  const E = d.order([{ sku: 'H-400', qty: 1 }], { fulfilment: 'ship' })
+  const F = d.order([{ sku: 'H-100', qty: 1 }])
+  const P = d.order([{ sku: 'H-100', qty: 1 }], { fulfilment: 'pickup' })
+  const G = d.order([{ sku: 'H-100', qty: 1 }])
+  for (const id of [A, B, C, E, F, P]) d.ship(id)
+  const todo = () => DRV.routeOf(d.s).todo.map((x) => x.orderId)
+  check([A, B, C, E, F].every((id) => todo().includes(id)) && !todo().includes(P) && !todo().includes(G), `the route has the loaded delivery and parcel orders only (${todo()})`)
+
+  check(!DRV.recordStop(d.s, { orderId: A, outcome: 'delivered', receiver: 'Mara', user: 'pavel.marsh' }).ok, 'no outcome before the route is started')
+  d.step(DRV.startRoute(d.s, { user: 'pavel.marsh' }), 'start the route')
+  check([A, B, C, E, F].every((id) => (d.s.systemsOfRecord.carriers[id] ?? []).filter((x) => x.scan === 'out').length === 1), 'starting the route scans every stop out for delivery, once')
+  check(!DRV.startRoute(d.s, { user: 'pavel.marsh' }).ok, 'a started route is not started again')
+
+  // delivered: every system hears of it, with one correlation id
+  check(!DRV.recordStop(d.s, { orderId: A, outcome: 'delivered', receiver: ' ', user: 'pavel.marsh' }).ok, 'delivered needs the name of the receiver')
+  let r = DRV.recordStop(d.s, { orderId: A, outcome: 'delivered', receiver: 'Mara Quinn', user: 'pavel.marsh' })
+  d.step(r, 'delivered A')
+  d.s = advance(d.s, 2 * MINUTE)
+  let e = events(d.s, A, 'order.delivered')
+  check(d.order0(A).status === 'DELIVERED' && e.length === 1 && e[0].cid === r.cid && e[0].payload.signedBy === 'Mara Quinn', `${A} delivered, one event with the correlation id (${d.order0(A).status} ${e.length})`)
+  const got = new Set(e[0]?.copies.filter((c) => c.status === 'delivered').map((c) => c.system))
+  check(['kafka', 'salesforce', 'sql', 'snowflake', 'oracle', 'mail'].every((x) => got.has(x)), `delivered reaches Kafka, Salesforce, SQL, Snowflake, Oracle and the mail server (${[...got]})`)
+  check(logsOf(d.s, 'carriers-sys-api').some((l) => l.text.startsWith(`event:${r.cid} `) && l.text.includes(A)), 'carriers-sys-api logs the stop with the correlation id')
+  check(mails(d.s, new RegExp(`order ${A} is delivered`)) === 1, 'one delivered mail')
+  check(!DRV.recordStop(d.s, { orderId: A, outcome: 'delivered', receiver: 'Mara', user: 'pavel.marsh' }).ok, 'a delivered stop takes nothing more')
+
+  // nobody home: the order stays in transit, the customer is told, the stop leaves today's to do
+  const before = inbox(d.s).length
+  r = DRV.recordStop(d.s, { orderId: B, outcome: 'failed', reason: 'Nobody home', user: 'pavel.marsh' })
+  d.step(r, 'failed B')
+  d.s = advance(d.s, 2 * MINUTE)
+  e = events(d.s, B, 'order.delivery-failed')
+  check(d.order0(B).status === 'IN_TRANSIT' && e.length === 1 && e[0].cid === r.cid && e[0].payload.reason === 'Nobody home', `${B} failed: one event with reason (${d.order0(B).status} ${e.length})`)
+  check(inbox(d.s).length === before + 1, 'the customer gets the mail of the missed delivery')
+  check(!todo().includes(B) && DRV.routeOf(d.s).done.find((x) => x.orderId === B)?.outcome === 'failed', 'the failed stop is done for today')
+
+  // refused at the door: the return of the existing life cycle, refund and SAP returns order
+  r = DRV.recordStop(d.s, { orderId: C, outcome: 'returned', reason: 'Refused by the customer', user: 'pavel.marsh' })
+  d.step(r, 'returned C')
+  d.s = advance(d.s, 2 * MINUTE)
+  e = events(d.s, C, 'order.returned')
+  check(d.order0(C).status === 'RETURNED' && d.order0(C).refundId && e.length === 1 && e[0].cid === r.cid, `${C} is returned with a refund (${d.order0(C).status} ${e.length})`)
+  check(e[0]?.copies.some((c) => c.system === 'sap' && c.status === 'delivered'), 'SAP posts the return')
+  check(logsOf(d.s, 'returns-prc-api').some((l) => l.text.startsWith(`event:${r.cid} `)), 'returns-prc-api logs it with the correlation id')
+  check(mails(d.s, new RegExp(`return for order ${C}`)) === 1, 'one return mail')
+  sameRefundEverywhere(d, C, 'refused at the door')
+
+  // the carrier system is down: the stop is kept on the device and applied once when it is back
+  d.s = setBackend(d.s, 'carriers', { up: false })
+  r = DRV.recordStop(d.s, { orderId: E, outcome: 'delivered', receiver: 'Neighbour', user: 'pavel.marsh' })
+  d.step(r, 'delivered E offline')
+  check(r.queued && d.order0(E).status === 'IN_TRANSIT' && DRV.driverOutbox(d.s).length === 1 && !todo().includes(E), `offline: ${E} waits on the device (${d.order0(E).status})`)
+  check(!DRV.recordStop(d.s, { orderId: E, outcome: 'failed', reason: 'Nobody home', user: 'pavel.marsh' }).ok, 'a stop waiting to be sent takes no second outcome')
+  d.s = advance(d.s, 10 * MINUTE)
+  check(events(d.s, E, 'order.delivered').length === 0, 'nothing sent while down')
+  d.s = advance(setBackend(d.s, 'carriers', { up: true }), 3 * MINUTE)
+  d.s = advance(d.s, HOUR)
+  e = events(d.s, E, 'order.delivered')
+  check(d.order0(E).status === 'DELIVERED' && e.length === 1 && e[0].cid === r.cid && !DRV.driverOutbox(d.s).length, `back up: applied once (${d.order0(E).status} ${e.length})`)
+
+  // the returns app is stopped: the return waits, then is taken once
+  d.s = stopApp(d.s, 'returns-prc-api', 'Sandbox')
+  r = DRV.recordStop(d.s, { orderId: F, outcome: 'returned', reason: 'Parcel damaged', user: 'pavel.marsh' })
+  d.step(r, 'returned F while returns-prc-api is stopped')
+  check(r.queued && d.order0(F).status === 'IN_TRANSIT', 'the return waits for returns-prc-api')
+  d.s = advance(finishDeploys(startApp(d.s, 'returns-prc-api', 'Sandbox')), 5 * MINUTE)
+  d.s = advance(d.s, HOUR)
+  check(d.order0(F).status === 'RETURNED' && events(d.s, F, 'order.returned').length === 1 && events(d.s, F, 'payment.refunded').length === 1 && !DRV.driverOutbox(d.s).length, `started again: returned once (${d.order0(F).status})`)
+  AUTH.setDirectory(STAFF.staffAccounts(openConsole()), { quiet: true })
+})
+
+// ---------- returns to suppliers: movement 122, the supplier acknowledges, a credit memo reduces what is owed ----------
+part('returns to suppliers', () => {
+  const SUPPLIER_MAIL = 'accounts@northwindsupplies.example'
+  const NOTIFY = 'notifications-sys-api'
+  const made = ctl.replenish(openConsole(), { sku: 'H-300', qty: 12 })
+  const poId = Object.values(made.state.sap.pos).at(-1).ebeln
+  let s = ctl.receiveGoods(made.state, { sku: 'H-300', qty: 12, poId }).state
+  s = IN.matchInvoice(s, { poId, number: 'NW-9001' }).state
+  const unit = ctl.poLines(s, s.sap.pos[poId])[0].price
+  const mat = (x) => x.sap.materials['H-300']
+  const u0 = mat(s).unrestricted
+  const owed0 = RET.owedToSuppliers(s).owed
+  check(near(owed0, unit * 12), `the invoice is owed (${money(owed0)})`)
+  const mails = (x, to, re) => (x.mailServer?.accounts?.[to]?.folders?.INBOX ?? []).concat((x.mailServer?.outbound ?? []).filter((m) => JSON.stringify(m.to ?? m.rcpt ?? '').includes(to))).filter((m) => re.test(m.subject ?? '')).length
+  const mvts = (x) => (x.sap.docs ?? []).filter((d) => d.mvt === '122').length
+  const rows = (x, table) => JSON.stringify(x).split(table).length > 1
+
+  // damaged goods are blocked first (344), and only what is there can be blocked or returned
+  let r = RET.blockStock(s, { sku: 'H-300', qty: 3, reason: 'Crushed cartons', by: 'Tomas Reyes' })
+  check(r.ok && mat(r.state).blocked === 3 && mat(r.state).unrestricted === u0 - 3, `3 go to blocked stock (${r.message})`)
+  s = r.state
+  check(!RET.blockStock(s, { sku: 'H-300', qty: 100000, reason: 'x' }).ok, 'more than the free stock cannot be blocked')
+  check(!RET.postSupplierReturn(s, { poId, from: 'blocked', reason: 'DAMAGED', lines: [{ sku: 'H-300', qty: 4 }] }).ok, 'more than the blocked stock cannot be returned')
+  check(!RET.postSupplierReturn(s, { poId, from: 'unrestricted', reason: 'SURPLUS', lines: [{ sku: 'H-300', qty: 13 }] }).ok, 'more than was received cannot be returned')
+
+  // SAP down and the warehouse app stopped: refused, nothing booked
+  const down = RET.postSupplierReturn(setBackend(s, 'erp', { up: false }), { poId, from: 'blocked', reason: 'DAMAGED', lines: [{ sku: 'H-300', qty: 3 }] })
+  check(!down.ok && /SAP/.test(down.message) && mat(down.state).blocked === 3 && !RET.returnsOf(down.state).length, `SAP down: nothing booked (${down.message})`)
+  check(!RET.postSupplierReturn(stopApp(s, 'warehouse-sys-api', 'Sandbox'), { poId, from: 'blocked', reason: 'DAMAGED', lines: [{ sku: 'H-300', qty: 3 }] }).ok, 'warehouse-sys-api stopped: nothing booked')
+
+  r = RET.postSupplierReturn(s, { poId, from: 'blocked', reason: 'DAMAGED', lines: [{ sku: 'H-300', qty: 3 }], by: 'Tomas Reyes' })
+  check(r.ok && r.out?.id, `the return is posted (${r.message})`)
+  s = r.state
+  const id = r.out?.id
+  const doc = () => RET.returnsOf(s).find((x) => x.id === id)
+  check(doc()?.status === 'SENT' && near(doc().amount, unit * 3) && doc().vendor === s.sap.pos[poId].vendor, 'return delivery in SAP with its value')
+  check(mat(s).blocked === 0 && mat(s).unrestricted === u0 - 3 && mvts(s) === 1, `movement 122 out of blocked stock (${mat(s).blocked}, ${mvts(s)})`)
+  const evt = (type) => ev.eventsFor(s, { poId, type })
+  const posted = evt('supplier-return.posted')[0]
+  check(posted && ['sap', 'reporting', 'dw', 'archive'].every((k) => posted.copies.some((c) => c.sub === k && ['delivered', 'origin'].includes(c.status))), 'every subscriber has the posting')
+  check(rows(s, 'dbo.purchasing_events') && rows(s, 'FACT_PURCHASING_EVENTS'), 'SQL Server and Snowflake have their tables')
+  const logged = (app, cid) => s.apps.find((a) => a.name === app && a.env === 'Sandbox').logs.some((l) => l.text.startsWith(`event:${cid} `))
+  check(logged('warehouse-sys-api', posted?.cid), 'warehouse-sys-api logs it with the correlation id')
+  check(mails(s, SUPPLIER_MAIL, new RegExp(id)) === 1, 'the supplier is mailed once')
+  check(near(RET.owedToSuppliers(s).owed, owed0), 'nothing less is owed before the credit memo')
+  check(!RET.creditReturn(s, { id, number: 'CN-1' }).ok, 'no credit note before the supplier acknowledged')
+
+  // the supplier acknowledges while the reporting database and the mail server are down: queued, applied once
+  s = setMailServer(s, { up: false })
+  s.databases.servers['brightmart-sql'].up = false
+  const sapOff = RET.acknowledgeReturn(setBackend(s, 'erp', { up: false }), { id, by: 'Nadia Brooks' })
+  check(!sapOff.ok && RET.returnsOf(sapOff.state)[0].status === 'SENT', 'SAP down: the acknowledgement is refused')
+  r = RET.acknowledgeReturn(s, { id, by: 'Nadia Brooks' })
+  check(r.ok, `acknowledged (${r.message})`)
+  s = r.state
+  check(doc()?.status === 'ACKNOWLEDGED' && !RET.acknowledgeReturn(s, { id }).ok, 'once only')
+  const ack = () => evt('supplier-return.acknowledged')[0]
+  check(ack()?.copies.some((c) => c.sub === 'reporting' && c.status !== 'delivered'), 'SQL Server down: its copy waits')
+  r = RET.creditReturn(s, { id, number: 'CN-1', by: 'Nadia Brooks' })
+  check(r.ok, `credit note posted (${r.message})`)
+  s = r.state
+  check(doc()?.status === 'CREDITED' && doc().credit?.doc && near(doc().credit.amount, unit * 3), 'SAP credit memo for the value of the return')
+  check(!RET.creditReturn(s, { id, number: 'CN-2' }).ok, 'credited once')
+  const o = RET.owedToSuppliers(s)
+  check(near(o.credited, unit * 3) && near(o.owed, owed0 - unit * 3), `the credit memo reduces what is owed (${money(o.owed)})`)
+  const re = /credit/i
+  check(mails(s, 'ap-team@brightmart.example', re) === 0, 'mail server down: no mail yet')
+  s.databases.servers['brightmart-sql'].up = true
+  s = advance(setMailServer(s, { up: true }), 5 * MINUTE)
+  check(mails(s, 'ap-team@brightmart.example', re) === 1, `accounts payable is mailed once the server is back (${mails(s, 'ap-team@brightmart.example', re)})`)
+  s = advance(s, HOUR)
+  const sqlRows = (type) => DB.tablesOf(DB.serverOf(s, 'brightmart-sql'))?.['dbo.purchasing_events']?.rows.filter((x) => x.event_type === type).length
+  check(['posted', 'acknowledged', 'credited'].every((k) => sqlRows(`supplier-return.${k}`) === 1), 'each step is in SQL Server once')
+  check(mails(s, 'ap-team@brightmart.example', re) === 1 && logged('purchasing-prc-api', evt('supplier-return.credited')[0]?.cid), 'one mail, and purchasing-prc-api logs the credit memo')
+  check(s.apps.some((a) => a.name === NOTIFY), 'notifications-sys-api carries the waiting mail')
+
+  // surplus from unrestricted stock; the housekeeping keeps the open return and its purchase order
+  r = RET.postSupplierReturn(s, { poId, from: 'unrestricted', reason: 'SURPLUS', lines: [{ sku: 'H-300', qty: 2 }] })
+  check(r.ok && mat(r.state).unrestricted === u0 - 5, `surplus returned from stock (${r.message})`)
+  s = advance(r.state, 3 * DAY)
+  check(RET.returnsOf(s).some((x) => x.id === r.out.id && x.status === 'SENT') && s.sap.pos[poId], 'an open return stays, with its purchase order')
+  check(RET.returnableLines(s, poId)[0].left === 7, 'what can still be returned is what was received less the returns')
 })
 
 const seconds =((performance.now() - started) / 1000).toFixed(1)

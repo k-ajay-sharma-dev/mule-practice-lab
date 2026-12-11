@@ -12,6 +12,7 @@ import './enterprise.css'
 const safeNext = (next) => (typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/signin') ? next : '')
 const destination = (next) => {
   if (next.startsWith('/partners')) return PORTALS.partners.product
+  if (next.startsWith('/driver')) return PORTALS.driver.product
   if (next.startsWith('/handheld')) return 'Brightmart Handheld'
   if (next.startsWith('/ops')) return PORTALS.ops.product
   return 'Brightmart'
@@ -149,7 +150,7 @@ export default function SignIn() {
               </tr>
             </thead>
             <tbody>
-              {['ops', 'partners'].map((portal) => [
+              {['ops', 'partners', 'driver'].map((portal) => [
                 <tr key={portal} className="ent-row-group">
                   <th colSpan={4} scope="colgroup">
                     {PORTALS[portal].product}

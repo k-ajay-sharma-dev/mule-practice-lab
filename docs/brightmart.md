@@ -76,6 +76,7 @@ The customer account of the shop is separate (see Customer sign-in above).
 | `ben.osei` | Ben Osei | Finance analyst | Operations | Home, Payments, Supplier invoices, Orders |
 | `jade.murphy` | Jade Murphy | Store associate | Operations (+ till) | Home, Store, Inventory |
 | `lena.dorsey` | Lena Dorsey | Operations administrator | Operations, Partner portal (+ handheld, till) | Every Operations module, plus Monitoring, Integrations, Administration, Wholesale, Supply |
+| `pavel.marsh` | Pavel Marsh | Driver | Driver app only | Today's route at #/driver |
 | `buyer@driftwoodcafes.example` | Sam Carter | Wholesale buyer | Partner portal | Home, Wholesale |
 | `accounts@northwindsupplies.example` | Nadia Brooks | Supplier account manager | Partner portal | Home, Supply |
 
@@ -91,7 +92,7 @@ Some actions inside a module are narrower than the module itself:
 
 ### Staff access follows Workday
 
-Nobody creates a Brightmart account by hand: Workday decides who works here and in which job. The eight practice users
+Nobody creates a Brightmart account by hand: Workday decides who works here and in which job. The nine practice users
 above are seeded workers of the Workday tenant (employee IDs 21101 to 21108; the two partner users are contingent
 workers). The Mule app `hr-identity-sync` (Sandbox, Runtime Manager) turns a business process into access:
 
@@ -301,6 +302,22 @@ Operations, Supply in the Partner portal, and the handheld. Every document is pu
 
 **Nightly restocking.** You don't have to reorder everything yourself. Every practice night at 02:30 the Mule app `replenishment-nightly-job` (Sandbox) checks each article against its reorder point. It orders what is below it through the same calls as a manual reorder: an SAP purchase order, an EDI 850 to the supplier, `purchase-order.created` on the event bus, and logs with a correlation ID in Runtime Manager. It runs once for every night the clock passes, never twice on the same night. Stop the app in Runtime Manager and the nightly orders stop; start it again and the next night orders what is low.
 
+### Returns to suppliers
+
+Goods that came with a purchase order can go back (`src/lab/brightmart-supplier-returns.js`):
+
+1. **Warehouse** (`tomas.reyes`): in Operations > Warehouse > Returns to suppliers, **Block damaged stock** moves
+   damaged goods to blocked stock (movement 344), then **Return to supplier** posts the return delivery (movement 122)
+   from blocked stock (damaged) or from stock (surplus). The handheld does the same under **Return to supplier**.
+   The supplier gets a mail.
+2. **Supplier** (`accounts@northwindsupplies.example`): Partner portal > Supply > Returns, **Acknowledge**, then
+   **Send credit note**.
+3. **Finance** (`ben.osei`): Operations > Supplier invoices > Returns and credit memos. SAP posts a credit memo, which
+   reduces what is owed to the supplier.
+
+Each step is an event (`stock.blocked`, `supplier-return.posted`, `.acknowledged`, `.credited`). With SAP or the
+posting app down nothing is booked; a subscriber or the mail server that is down gets its copy once when it is back.
+
 ### Daily settlement: Finance closes the card payments
 
 Every capture, refund and void of the practice day is in the journal of the payment provider, Tidewater Pay, at the moment the money moved (a refund of a payment that was never captured moved no money and is not there). Each night the provider puts the settlement report of the day before on `sftp.brightmart.lab` in `/in/settlement` (`tidewater-settlement-<day>.csv`): one line per transaction with the merchant reference (order or till receipt), the payment and refund IDs, the fee (online 1.4% + EUR 0.25, at the till 0.9% + EUR 0.05 per capture) and a PAYOUT line with the net paid to the bank.
@@ -308,6 +325,16 @@ Every capture, refund and void of the practice day is in the journal of the paym
 At 04:00 the Mule app `settlement-nightly-job` (Sandbox) picks the file up and matches every line with the line items of the card clearing account 113100 in SAP FI (the incoming payments and refunds that the SAP postings of `payment.captured` and `payment.refunded` wrote) and with order management and the tills. It posts the provider fees (479100) and the payout to bank clearing 113200 in SAP, moves the file to `/archive/settlement` and logs the run with its correlation ID. After a clean day the card clearing account is at zero for that day. What does not match becomes an exception: in the report and not in SAP, in SAP and not in the report, amount differs, refund without a capture, duplicate, or a reference no order system knows. SAP or SFTP down at 04:00: nothing is posted, the job log has an ERROR, ServiceNow gets an incident and the next night settles the day. A stopped app (or its schedule disabled in Runtime Manager) settles nothing; started again, the next run catches up every day it missed, up to a week.
 
 To practise: sign in to Operations as `ben.osei` (or the operations administrator), open Payments > **Daily settlement**. Ship an order, refund some of another, sell by card at the till, then let the clock run past 04:00: the day shows the report and SAP side by side and agrees. For an exception, stop `inventory-sys-api` in Runtime Manager (it consumes the SAP postings of the bus) before you ship an order and start it after 04:00. On the day page, **Explain** an exception with a note, **Post correction** to put a manual FI document on 113100, or **Match again** once a late posting reached SAP. Every run and decision is in the audit trail. Engine: `src/lab/brightmart-settlement.js`; checks: part `daily settlement reconciles` of `scripts/check-brightmart.js`.
+
+### Price changes with an effective date
+
+A merchandiser (Operations, Pricing, an article) enters the new price and an **effective date**; SAP holds the change
+(`state.sap.pricePlans`, Pricing > Planned changes). On that date `prices-sys-api` publishes it like any price change (price
+engine for the web shop, phone and till; `price.changed` to SAP, the SFTP files, Snowflake, the archive and Splunk).
+`store-ops-prc-api` then updates `brightmart-sql` `dbo.pos_prices` and the electronic shelf labels, for planned and immediate
+changes alike. With SAP, the price engine, the database, the label gateway or an app down, the change waits and applies
+once. Operations > Store > Shelf labels shows label against till per store; a label that did not answer is resent there.
+The engine is `src/lab/brightmart-pricing.js`; check part `price changes reach the shelf`.
 
 ### Returns at the till
 
@@ -336,6 +363,14 @@ The X and Z reports count returns and refunds per tender. The expected cash is t
 - Payment provider down: no card refund. The till offers cash or store credit, or keeps the card refund pending. `store-ops-prc-api` then retries it with the next sync, once.
 
 Engine: `returnSale`, `exchange`, `onlineReturn` in `src/lab/brightmart-pos.js`. Checks: part `till returns` of `scripts/check-brightmart.js`.
+
+### Driver app (home delivery and parcels)
+
+`#/driver`: sign in as `pavel.marsh` (Workday job Driver, role Driver, which opens only this app). The route is every
+delivery and parcel order the handheld loaded. Start the route (carrier scan out for delivery), then end each stop
+delivered (name of the receiver), failed (`order.delivery-failed`, the order stays in transit) or returned (the return of
+`returns-prc-api`: refund, SAP returns order, mail). When `carriers-sys-api`, the carriers backend or `returns-prc-api`
+does not answer, the action stays on the device and `driver-sync` sends it once. Engine: `src/lab/brightmart-driver.js`.
 
 ## How to practise
 
@@ -445,6 +480,7 @@ it runs in Node for the checks.
 | `brightmart-after.js` | The stages of an order after payment |
 | `brightmart-control.js` | Inventory, shipments, replenishment and integration health for the staff screens |
 | `brightmart-inbound.js` | Supplier confirmation, shipping notice, goods receipt, three-way invoice match |
+| `brightmart-supplier-returns.js` | Returns to suppliers: blocked stock, return delivery, acknowledgement, credit memo |
 | `brightmart-ops.js` | Back-office, store and partner operations |
 | `brightmart-pos.js` | The store till, returns and exchanges, offline queue, X and Z reports |
 | `brightmart-cases.js` | Customer service cases and SLA milestones |

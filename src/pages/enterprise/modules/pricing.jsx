@@ -1,10 +1,12 @@
 // Pricing: the price book and the promotions of the price and promotion engine (src/lab/brightmart-sor.js). A new price
 // or promotion is what the web shop and the mobile app charge straight away, and it is logged by prices-sys-api and
 // promotions-sys-api.
-// Routes: '' price book, 'promotions' promotions, 'changes' log of price changes, '<sku>' price of one article.
+// Routes: '' price book, 'planned' changes with a later effective date (src/lab/brightmart-pricing.js), 'promotions'
+// promotions, 'changes' log of price changes, '<sku>' price of one article.
 import { useState } from 'react'
 import { isUp, money, priceHistory, productsView, promotions, savePromo, setPrice, togglePromo, when } from '../../../lab/brightmart-sor.js'
 import { DEPARTMENTS, departmentOf, productOf } from '../../../lab/brightmart-shop.js'
+import { cancelPlan, planPrice, pricePlans, today } from '../../../lab/brightmart-pricing.js'
 import { canOpen } from '../auth.js'
 import { routeOf } from '../modules.js'
 import { Button, DataTable, Dialog, EmptyState, FormField, ListReport, NumberInput, ObjectPage, Page, Select, StatusBadge, Tabs, TextInput, Timeline, useConfirm, useToast } from '../ui.jsx'
@@ -52,6 +54,7 @@ function hintOf(r) {
 
 const TABS = [
   { id: '', label: 'Price book' },
+  { id: 'planned', label: 'Planned changes' },
   { id: 'promotions', label: 'Promotions' },
   { id: 'changes', label: 'Price changes' },
 ]
@@ -278,6 +281,38 @@ function Changes({ state, navigate, counts }) {
   )
 }
 
+// ---------- changes planned for a date ----------
+
+const PLAN_TONE = { PLANNED: 'info', PUBLISHED: 'success', CANCELLED: 'neutral', FAILED: 'danger' }
+
+function Planned({ state, user, navigate, counts, run }) {
+  const rows = pricePlans(state).map((p) => ({ ...p, name: productOf(p.sku)?.name ?? p.sku }))
+  return (
+    <Page title="Pricing" subtitle="Held in SAP. prices-sys-api publishes each change on its effective date to every channel and the stores.">
+      <PricingTabs value="planned" navigate={(id) => navigate(tabId(id))} counts={counts} />
+      <DataTable
+        title="Planned price changes"
+        rows={rows}
+        rowKey="id"
+        onRowClick={(p) => navigate(p.sku)}
+        rowActions={(p) => (p.status === 'PLANNED' && may(user) ? [{ label: 'Cancel', tone: 'danger', onClick: () => run(cancelPlan, p.id, user.name) }] : [])}
+        emptyText="Nothing is planned. Open an article, enter the new price and an effective date."
+        columns={[
+          { key: 'id', label: 'Plan', mono: true },
+          { key: 'date', label: 'Effective date', nowrap: true },
+          { key: 'sku', label: 'Article', mono: true },
+          { key: 'name', label: 'Name' },
+          { key: 'list', label: 'List price', align: 'end', render: (p) => money(p.list) },
+          { key: 'sale', label: 'Selling price', align: 'end', render: (p) => money(p.sale) },
+          { key: 'by', label: 'Planned by' },
+          { key: 'status', label: 'Status', render: (p) => <StatusBadge tone={PLAN_TONE[p.status]}>{p.status === 'PLANNED' && p.noted ? `Waiting: ${p.noted}` : p.status.charAt(0) + p.status.slice(1).toLowerCase()}</StatusBadge> },
+          { key: 'cid', label: 'Correlation ID', mono: true, hidden: true },
+        ]}
+      />
+    </Page>
+  )
+}
+
 // ---------- the price of one article ----------
 
 function PricePage({ state, user, sku, navigate, run }) {
@@ -285,6 +320,7 @@ function PricePage({ state, user, sku, navigate, run }) {
   const row = priceRows(state).find((r) => r.sku === sku)
   const [list, setList] = useState(() => String(row?.list ?? ''))
   const [sale, setSale] = useState(() => String(row?.sale ?? ''))
+  const [date, setDate] = useState('')
   if (!row)
     return (
       <Page title="Article not found">
@@ -308,6 +344,13 @@ function PricePage({ state, user, sku, navigate, run }) {
   const save = async () => {
     if (!editable) return run(() => ({ ok: false, message: DENIED }))
     if (error || !dirty) return
+    if (date) {
+      if (run(planPrice, { sku, list: nList, sale: nSale, date, by: user.name })?.ok) {
+        reset()
+        navigate('planned')
+      }
+      return
+    }
     const down = nSale < row.sale
     const ok = await confirm({
       title: `Change the price of ${row.name}?`,
@@ -320,6 +363,7 @@ function PricePage({ state, user, sku, navigate, run }) {
   const reset = () => {
     setList(String(row.list))
     setSale(String(row.sale))
+    setDate('')
   }
 
   return (
@@ -359,6 +403,9 @@ function PricePage({ state, user, sku, navigate, run }) {
               <FormField label="Selling price (EUR)" required error={dirty ? error : null} hint={dirty && !error ? `Markdown after the change: ${pct(preview)}. ${hintOf({ markdown: preview, vsBase: row.base ? (nList - row.base) / row.base : 0 }).text}.` : 'What the customer pays.'}>
                 <NumberInput min="0.01" step="0.01" value={sale} onChange={(e) => setSale(e.target.value)} />
               </FormField>
+              <FormField label="Effective date" hint="Leave empty to change the price now. With a date, SAP holds the change and it is published on that day.">
+                <TextInput type="date" min={today(state)} value={date} onChange={(e) => setDate(e.target.value)} />
+              </FormField>
             </div>
           ) : (
             <EmptyState icon="lock" title="Read only" text={DENIED} />
@@ -396,7 +443,7 @@ function PricePage({ state, user, sku, navigate, run }) {
           <>
             <Button onClick={reset}>Discard</Button>
             <Button variant="primary" disabled={Boolean(error)} onClick={save}>
-              Save price
+              {date ? 'Plan price change' : 'Save price'}
             </Button>
           </>
         )
@@ -409,8 +456,9 @@ export default function PricingModule({ state, update, act, user, navigate, path
   const run = useRun(act, update)
   const first = decodeURIComponent(path.split('/')[0] ?? '')
   const view = query.get('view')
-  const counts = { promotions: promotions(state).filter((p) => p.active !== false).length || undefined, changes: priceHistory(state).length || undefined }
+  const counts = { planned: pricePlans(state).filter((p) => p.status === 'PLANNED').length || undefined, promotions: promotions(state).filter((p) => p.active !== false).length || undefined, changes: priceHistory(state).length || undefined }
   if (first === 'promotions' || (!first && (view === 'active' || view === 'ended'))) return <Promotions state={state} user={user} navigate={navigate} query={query} counts={counts} run={run} />
+  if (first === 'planned') return <Planned state={state} user={user} navigate={navigate} counts={counts} run={run} />
   if (first === 'changes') return <Changes state={state} navigate={navigate} counts={counts} />
   if (first) return <PricePage key={first} state={state} user={user} sku={first} navigate={navigate} run={run} />
   return <PriceBook state={state} user={user} navigate={navigate} query={query} counts={counts} run={run} />

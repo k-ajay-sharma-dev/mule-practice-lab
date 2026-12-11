@@ -12,6 +12,7 @@ import { operationOf } from '../../../lab/brightmart-ops.js'
 import { advanceShipment, nextStepOf, timeline as orderTimeline } from '../../../lab/brightmart-control.js'
 import { addNote, money, omsOrders, statusLabel, when } from '../../../lab/brightmart-sor.js'
 import { canOpen } from '../auth.js'
+import ShelfLabels from './shelf-labels.jsx'
 import { Button, DataTable, Dialog, EmptyState, FormField, formatDateTime, ListReport, NumberInput, ObjectPage, Page, Select, StatusBadge, Tabs, TextArea, TextInput, Timeline, useConfirm, useToast } from '../ui.jsx'
 
 // ---------- the event log of another part of the lab, when it is there ----------
@@ -284,7 +285,7 @@ const OPS = {
   tills: { opId: 'close-till', prefix: 'TC', name: 'Till closings', single: 'Till closing', button: 'Close the till' },
   pharmacy: { opId: 'pharmacy-registration', prefix: 'PR', name: 'Pharmacy registrations', single: 'Pharmacy registration', button: 'Register a patient' },
 }
-const TABS = [{ id: 'collect', label: 'Click and collect' }, ...Object.entries(OPS).map(([id, o]) => ({ id, label: o.name }))]
+const TABS = [{ id: 'collect', label: 'Click and collect' }, ...Object.entries(OPS).map(([id, o]) => ({ id, label: o.name })), { id: 'labels', label: 'Shelf labels' }]
 const tabOfOp = (opId) => Object.keys(OPS).find((k) => OPS[k].opId === opId)
 
 const atStore = (o) => o.fulfilment === 'pickup' || o.fulfilment === 'curbside'
@@ -534,7 +535,7 @@ export default function StoreModule({ state, update, user, navigate, path, query
   const [form, setForm] = useState(null) // { tab, initial }
   const [first, second] = path.split('/')
   const tab = TABS.some((t) => t.id === first) ? first : 'collect'
-  const tabs = <Tabs label="Store" value={tab} onChange={(id) => navigate(id === 'collect' ? '' : id)} tabs={TABS.map((t) => (t.id === 'collect' ? t : { ...t, count: recordsIn(state, 'store').filter((r) => r.op === OPS[t.id].opId).length || undefined }))} />
+  const tabs = <Tabs label="Store" value={tab} onChange={(id) => navigate(id === 'collect' ? '' : id)} tabs={TABS.map((t) => (!OPS[t.id] ? t : { ...t, count: recordsIn(state, 'store').filter((r) => r.op === OPS[t.id].opId).length || undefined }))} />
   const dialog = form && (
     <OperationDialog
       open
@@ -572,7 +573,8 @@ export default function StoreModule({ state, update, user, navigate, path, query
     ) : (
       <NotFoundPage what={OPS[first].single} onBack={() => navigate(first)} backLabel={`All ${OPS[first].name.toLowerCase()}`} />
     )
-  } else if (tab === 'collect') content = <CollectList state={state} actions={actions} navigate={navigate} query={query} tabs={tabs} />
+  } else if (tab === 'labels') content = <ShelfLabels state={state} update={update} user={user} tabs={tabs} />
+  else if (tab === 'collect') content = <CollectList state={state} actions={actions} navigate={navigate} query={query} tabs={tabs} />
   else content = <RecordList state={state} tab={tab} actions={actions} navigate={navigate} query={query} tabs={tabs} onNew={(initial) => setForm({ tab, initial })} />
 
   return (

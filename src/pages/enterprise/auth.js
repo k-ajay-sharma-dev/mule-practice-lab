@@ -14,6 +14,7 @@ const AUDIT_KEEP = 300
 export const PORTALS = {
   ops: { id: 'ops', name: 'Operations', product: 'Brightmart Operations', base: '/ops' },
   partners: { id: 'partners', name: 'Partner portal', product: 'Brightmart Partner Portal', base: '/partners' },
+  driver: { id: 'driver', name: 'Driver app', product: 'Brightmart Driver', base: '/driver' },
 }
 
 const OPS_MODULES = ['home', 'cases', 'orders', 'customers', 'payments', 'carts', 'warehouse', 'inventory', 'invoices', 'shipments', 'products', 'pricing', 'store', 'integrations', 'administration']
@@ -28,6 +29,7 @@ export const ROLES = [
   { id: 'Operations administrator', portal: 'ops', modules: [...OPS_MODULES, 'monitoring', 'wholesale', 'supply'], handheld: true, platform: true, partners: true, text: 'Every module, the integrations, users and the sign-in audit.' },
   { id: 'Wholesale buyer', portal: 'partners', modules: ['home', 'wholesale'], text: 'A business customer: orders in bulk at trade prices.' },
   { id: 'Supplier account manager', portal: 'partners', modules: ['home', 'supply'], text: 'A supplier: confirms and ships purchase orders.' },
+  { id: 'Driver', portal: 'driver', modules: [], driver: true, text: 'Delivers the loaded route in the driver app.' },
 ]
 export const roleOf = (id) => ROLES.find((r) => r.id === id) ?? null
 
@@ -64,6 +66,7 @@ export const canOpen = (session, moduleId) => Boolean(session) && modulesOf(sess
 // whether the session may use a portal at all: its own, and the administrator both
 export const canUsePortal = (session, portal) => Boolean(session) && (roleOf(session.role)?.portal === portal || (portal === 'partners' && roleOf(session.role)?.partners === true))
 export const canUseHandheld = (session) => Boolean(roleOf(session?.role)?.handheld)
+export const canUseDriver = (session) => Boolean(roleOf(session?.role)?.driver)
 export const canOpenPlatform = (session) => Boolean(roleOf(session?.role)?.platform)
 
 // The applications of the app switcher a session may open. href is a hash route; newTab opens it beside this one.
@@ -74,6 +77,7 @@ export function appsFor(session) {
   if (canUsePortal(session, 'partners')) list.push({ id: 'partners', name: 'Partner portal', text: 'Wholesale customers and suppliers', href: '#/partners', newTab: false })
   if (canUseHandheld(session)) list.push({ id: 'handheld', name: 'Handheld', text: 'Scanner app of the warehouse', href: '#/handheld', newTab: true })
   if (canOpen(session, 'store')) list.push({ id: 'pos', name: 'Store till', text: 'Point of sale of the store', href: '#/pos', newTab: true })
+  if (canUseDriver(session)) list.push({ id: 'driver', name: 'Driver app', text: 'Route of the delivery driver', href: '#/driver', newTab: true })
   list.push({ id: 'shop', name: 'Web shop', text: 'What customers see', href: '#/shop', newTab: true })
   return list
 }

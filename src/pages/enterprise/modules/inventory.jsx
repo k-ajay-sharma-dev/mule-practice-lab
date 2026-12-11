@@ -302,7 +302,7 @@ function StockList({ state, update, user, navigate, query }) {
 
 // ---------- object page: one article ----------
 
-const KIND = { receipt: 'Goods receipt', adjustment: 'Stock adjustment' }
+const KIND = { receipt: 'Goods receipt', adjustment: 'Stock adjustment', blocked: 'Moved to blocked stock', 'vendor-return': 'Returned to supplier' }
 
 function ArticlePage({ state, update, user, navigate, sku }) {
   const a = useStockActions({ state, update, user })

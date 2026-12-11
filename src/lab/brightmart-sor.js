@@ -406,7 +406,8 @@ const pricingPart = (s) => {
   return p
 }
 
-export const setPrice = (state, sku, list, sale) =>
+// extra: the correlation ID of a change planned ahead (brightmart-pricing.js)
+export const setPrice = (state, sku, list, sale, extra = {}) =>
   act(state, 'pricing', (s, ctx) => {
     need(baseProduct(sku), `There is no article ${sku}.`)
     const next = { list: cents(Number(list)), sale: cents(Number(sale)) }
@@ -417,7 +418,7 @@ export const setPrice = (state, sku, list, sale) =>
     p.prices[sku] = next
     p.history = [...p.history, { t: s.clock, sku, from: old.sale, to: next.sale }].slice(-30)
     ctx.log(`Price engine event price.changed sku=${sku} list=${next.list.toFixed(2)} sale=${next.sale.toFixed(2)}`)
-    ctx.emit('price.changed', { sku, list: next.list, sale: next.sale, from: old.sale })
+    ctx.emit('price.changed', { sku, list: next.list, sale: next.sale, from: old.sale }, extra)
     return `${sku} now sells at ${money(next.sale)}.`
   })
 
@@ -605,8 +606,10 @@ export function parcels(state) {
     })
 }
 
-export const scanParcel = (state, orderId, scan, signedBy) =>
+// cid, reason: of the driver app (brightmart-driver.js), carried by the events and the log line of the scan
+export const scanParcel = (state, orderId, scan, signedBy, { cid, reason } = {}) =>
   act(state, 'carriers', (s, ctx) => {
+    const trace = { source: 'carriers-sys-api', ...(cid && { cid }) }
     const o = mustOrder(s, orderId)
     const p = parcels(s).find((x) => x.orderId === orderId)
     need(p && !['Cancelled', 'Delivered'].includes(p.status), `Parcel of ${orderId} takes no more scans.`)
@@ -622,15 +625,15 @@ export const scanParcel = (state, orderId, scan, signedBy) =>
       issueGoods(s, orderId)
       moveOrder(s, orderId, 'IN_TRANSIT', 'the carrier system')
       // moveOrder marked the mail stage done: the "on its way" mail goes from the bus
-      ctx.emitAll(statusEvents(orderOf(s, orderId), 'IN_TRANSIT', { mailPending: true }, s).map((e) => ({ ...e, source: 'carriers-sys-api' })))
+      ctx.emitAll(statusEvents(orderOf(s, orderId), 'IN_TRANSIT', { mailPending: true }, s).map((e) => ({ ...e, ...trace })))
     }
     // nobody in: the order stays in transit for the next attempt, the customer and the systems are told
-    if (scan === 'failed') ctx.emit('order.delivery-failed', orderPayload(orderOf(s, orderId), { attempt: book[orderId].filter((x) => x.scan === 'failed').length }), { source: 'carriers-sys-api' })
+    if (scan === 'failed') ctx.emit('order.delivery-failed', orderPayload(orderOf(s, orderId), { attempt: book[orderId].filter((x) => x.scan === 'failed').length, ...(reason && { reason }) }), trace)
     if (scan === 'delivered') {
       moveOrder(s, orderId, 'DELIVERED', 'the carrier system')
-      ctx.emitAll(statusEvents(orderOf(s, orderId), 'DELIVERED', { signedBy: signedBy.trim() }, s).map((e) => ({ ...e, source: 'carriers-sys-api' })))
+      ctx.emitAll(statusEvents(orderOf(s, orderId), 'DELIVERED', { signedBy: signedBy.trim() }, s).map((e) => ({ ...e, ...trace })))
     }
-    ctx.log(`Carrier event ${scan} trackingId=${o.trackingId} orderId=${orderId}`, scan === 'failed' ? 'WARN' : 'INFO')
+    ctx.log(`${cid ? `event:${cid} ` : ''}Carrier event ${scan} trackingId=${o.trackingId} orderId=${orderId}${reason ? ` reason="${reason}"` : ''}`, scan === 'failed' ? 'WARN' : 'INFO')
     return `${info.name}: ${o.trackingId}.`
   })
 

@@ -7,12 +7,13 @@ import { appStatus, isUp, when } from '../../lab/brightmart-sor.js'
 import { beep, useWarehouse } from './feedback.js'
 import { CountFlow, LookupFlow, PackFlow, PickFlow, PutawayFlow, ReceiveFlow } from './flows.jsx'
 import { Keys } from './parts.jsx'
+import { ReturnFlow } from './return-flow.jsx'
 import { PASSWORD, readSession, signIn, signOut, USERS, withAudit } from './session.js'
 import * as T from './tasks.js'
 import './handheld.css'
 import LiveTrace from '../brightmart/LiveTrace.jsx'
 
-const FLOWS = { pick: PickFlow, pack: PackFlow, receive: ReceiveFlow, putaway: PutawayFlow, count: CountFlow, lookup: LookupFlow }
+const FLOWS = { pick: PickFlow, pack: PackFlow, receive: ReceiveFlow, putaway: PutawayFlow, count: CountFlow, lookup: LookupFlow, return: ReturnFlow }
 
 function menuOf(state) {
   const pick = T.pickWork(state)
@@ -23,6 +24,7 @@ function menuOf(state) {
     { id: 'putaway', name: 'Putaway', count: T.putawayTasks(state).length, note: 'pallets at the dock' },
     { id: 'count', name: 'Cycle count', count: null, note: T.countTasks(state).length ? `next ${T.countTasks(state)[0].bin}` : 'no records yet' },
     { id: 'lookup', name: 'Lookup', count: null, note: 'item or location' },
+    { id: 'return', name: 'Return to supplier', count: null, note: 'damaged or surplus' },
   ]
 }
 
@@ -215,7 +217,7 @@ export default function Handheld() {
         <h1>Brightmart RF handheld</h1>
         <p>The scanner of the warehouse team. Each confirmation is posted to the warehouse management system or to SAP of the practice environment: open the Brightmart apps, SAP stock or the logs of warehouse-sys-api in another tab to see it arrive.</p>
         <p>
-          Keyboard: <kbd>Enter</kbd> confirm, <kbd>Esc</kbd> back, <kbd>F2</kbd>–<kbd>F4</kbd> soft keys, <kbd>1</kbd>–<kbd>6</kbd> menu. The SCAN trigger reads the label you should scan; tap a label in reach to scan a wrong one.
+          Keyboard: <kbd>Enter</kbd> confirm, <kbd>Esc</kbd> back, <kbd>F2</kbd>–<kbd>F4</kbd> soft keys, <kbd>1</kbd>–<kbd>{menuOf(state).length}</kbd> menu. The SCAN trigger reads the label you should scan; tap a label in reach to scan a wrong one.
         </p>
         <p>
           <a href="#/platform-lab?apps=apps">Brightmart apps</a>

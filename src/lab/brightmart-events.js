@@ -205,6 +205,11 @@ export const EVENTS = {
   'invoice.received': { title: 'Supplier invoice received', topic: TOPICS.purchasing, key: 'poId', source: 'purchasing-prc-api', subs: ['reporting', 'dw', 'archive'] },
   'invoice.matched': { title: 'Supplier invoice matched', topic: TOPICS.purchasing, key: 'poId', source: 'purchasing-prc-api', subs: ['sap!', 'reporting', 'dw', 'archive'] },
   'invoice.blocked': { title: 'Supplier invoice blocked for payment', topic: TOPICS.purchasing, key: 'poId', source: 'purchasing-prc-api', subs: ['sap!', 'reporting', 'dw', 'archive', 'siem'] },
+  // returns to suppliers (brightmart-supplier-returns.js): SAP posts each step itself
+  'stock.blocked': { title: 'Stock moved to blocked stock', topic: TOPICS.inventory, key: 'sku', source: 'warehouse-sys-api', subs: ['sap!', 'reporting', 'dw', 'archive', 'siem'] },
+  'supplier-return.posted': { title: 'Goods returned to the supplier', topic: TOPICS.purchasing, key: 'poId', source: 'warehouse-sys-api', subs: ['sap!', 'reporting', 'dw', 'archive'] },
+  'supplier-return.acknowledged': { title: 'Return acknowledged by the supplier', topic: TOPICS.purchasing, key: 'poId', source: 'purchasing-prc-api', subs: ['sap!', 'reporting', 'dw', 'archive'] },
+  'supplier-return.credited': { title: 'Supplier credit memo posted', topic: TOPICS.purchasing, key: 'poId', source: 'purchasing-prc-api', subs: ['sap!', 'reporting', 'dw', 'archive'] },
   'price.changed': { title: 'Price changed', topic: TOPICS.catalog, key: 'sku', source: 'prices-sys-api', subs: ['sap', 'pos', 'dw', 'archive', 'siem'] },
   'promotion.changed': { title: 'Promotion changed', topic: TOPICS.catalog, key: 'code', source: 'promotions-sys-api', subs: ['pos', 'dw', 'archive'] },
   'product.published': { title: 'Product published', topic: TOPICS.catalog, key: 'sku', source: 'products-sys-api', subs: ['sap', 'pos', 'dw', 'archive'] },
@@ -567,6 +572,10 @@ function originSap(s, ev) {
     const inv = y.invoices?.[p.doc]
     return { id: p.doc, text: `Invoice document ${p.doc} (${p.number}, ${money(p.amount)}) for ${p.poId}: ${ev.type === 'invoice.matched' ? (p.released ? 'payment block released (MRBR)' : 'posted, free for payment') : `payment block R, ${(inv?.reasons ?? p.reasons ?? []).join(', ')}`}`, place: { product: 'SAP', tcode: ev.type === 'invoice.blocked' || p.released ? 'MRBR' : 'MIR4' } }
   }
+  if (ev.type === 'stock.blocked') return { id: p.doc, text: `Material document ${p.doc}: movement type 344, ${p.qty} x ${p.sku} to blocked stock`, place: { product: 'SAP', tcode: 'MB51' } }
+  if (ev.type === 'supplier-return.posted') return { id: p.matDoc, text: `Return delivery ${p.doc} for ${p.poId}: material document ${p.matDoc}, movement type 122`, place: { product: 'SAP', tcode: 'MB51' } }
+  if (ev.type === 'supplier-return.acknowledged') return { id: p.doc, text: `Return delivery ${p.doc} for ${p.poId} acknowledged by the supplier`, place: { product: 'SAP', tcode: 'ME23N' } }
+  if (ev.type === 'supplier-return.credited') return { id: p.doc, text: `Credit memo ${p.doc} (${p.number}, ${money(p.amount)}) for return delivery ${p.returnId}`, place: { product: 'SAP', tcode: 'MIR4' } }
   const delta = num(p.delta)
   const mvt = ev.type === 'stock.received' ? (p.poId ? '101' : '501') : ev.type === 'stock.counted' ? (delta >= 0 ? '701' : '702') : delta >= 0 ? '501' : '551'
   const texts = { 101: 'Goods receipt for purchase order', 501: 'Receipt without purchase order', 551: 'Withdrawal for scrapping', 701: 'Inventory difference, gain', 702: 'Inventory difference, loss' }

@@ -31,6 +31,7 @@ const OPEN = [
   ['#/partners', 'Partner portal', 'brightmart-partners'],
   ['#/handheld', 'Handheld', 'brightmart-handheld'],
   ['#/pos', 'Store till', 'brightmart-pos'],
+  ['#/driver', 'Driver app', 'brightmart-driver'],
   ['#/mail', 'Customer mail', 'brightmart-mail'],
   ['#/shop', 'Web shop', 'brightmart-shop'],
   ['#/phone', 'Mobile app', 'brightmart-phone'],

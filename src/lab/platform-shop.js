@@ -370,7 +370,8 @@ export function shopRefusal(app, key, shop, body, params, sor) {
     // an order nobody collected in the pickup window is cancelled by the store (brightmart-sor.js), not by the customer
     if (!CANCELLABLE.includes(o.status) && !(o.status === 'READY' && body.uncollected)) return refuse(`Order ${orderId} cannot be cancelled: it is ${o.status.replace('_', ' ').toLowerCase()}`, { orderId, orderStatus: o.status })
   }
-  if (app === 'returns-prc-api' && key === 'POST /returns' && o && o.status !== 'DELIVERED') return refuse(`Order ${orderId} can be returned once it is delivered`, { orderId, orderStatus: o.status })
+  // body.refused: the driver brings a parcel back from the door (brightmart-driver.js)
+  if (app === 'returns-prc-api' && key === 'POST /returns' && o && o.status !== 'DELIVERED' && !(body.refused && o.status === 'IN_TRANSIT')) return refuse(`Order ${orderId} can be returned once it is delivered`, { orderId, orderStatus: o.status })
   if (app === 'returns-prc-api' && key === 'POST /returns' && o?.refundPending) return refuse(`The refund of return ${o.refundPending.returnId} for ${orderId} is still pending: the next return can be taken once it is made`, { orderId, refundPending: o.refundPending.amount })
   // a return for an amount (a part return at the store) gets at most what is left on the card
   if (app === 'returns-prc-api' && key === 'POST /returns' && o && body.amount !== undefined && Number(body.amount) > refundDueIn(sor, o)) return refuse(`At most ${refundDueIn(sor, o).toFixed(2)} can be refunded for ${orderId}`, { orderId, refundable: refundDueIn(sor, o) })

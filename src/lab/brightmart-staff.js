@@ -31,10 +31,11 @@ const KINDS = ['Hire', 'Terminate', 'Change Job'] // the business processes that
 const CHANGES_KEEP = 200
 const EVERY = 5 * MINUTE
 
-// The mapping table: Workday job profile -> Brightmart role. A job profile that is not here gets no account (HR,
-// drivers and the integration developers work in Workday and Anypoint, not in Operations).
+// The mapping table: Workday job profile -> Brightmart role. A job profile that is not here gets no account (HR
+// and the integration developers work in Workday and Anypoint, not in Operations).
 export const ROLE_OF_JOB = {
   JP_CS_AGENT: 'Customer service agent',
+  JP_DRIVER: 'Driver',
   JP_WAREHOUSE_OPERATOR: 'Warehouse operator',
   JP_PICKER: 'Warehouse operator',
   JP_WAREHOUSE_LEAD: 'Warehouse operator',
@@ -65,6 +66,8 @@ export const STAFF = [
   { id: '21106', user: 'lena.dorsey', name: 'Lena Dorsey', job: 'JP_IT_OPS_ADMIN', loc: 'LOC_BRIGHTMART_HQ', org: 'Information Technology', team: 'IT operations' },
   { id: '21107', user: 'buyer@driftwoodcafes.example', name: 'Sam Carter', job: 'JP_PARTNER_BUYER', loc: 'LOC_PARTNER_SITE', org: 'Driftwood Cafes', team: 'Driftwood Cafes' },
   { id: '21108', user: 'accounts@northwindsupplies.example', name: 'Nadia Brooks', job: 'JP_PARTNER_SUPPLIER', loc: 'LOC_PARTNER_SITE', org: 'Northwind Supplies', team: 'Northwind Supplies' },
+  // a seeded worker of the tenant already: the driver app (#/driver)
+  { id: '21006', user: 'pavel.marsh', name: 'Pavel Marsh', job: 'JP_DRIVER', loc: 'LOC_DOCK_01', org: 'Warehouse', team: 'Home delivery' },
 ]
 
 const hex = (text) => {
@@ -78,7 +81,7 @@ const emailOf = (x) => (x.user.includes('@') ? x.user : `${x.user}@brightmart.ex
 
 const seedAccounts = () => Object.fromEntries(STAFF.map((x) => [x.id, { user: x.user, name: x.name, role: roleOfJob(x.job), team: x.team, loc: x.loc, job: x.job, status: 'Active', reason: '', source: 'Workday', since: null, sync: null, cid: null }]))
 // every account, with its employee ID; the seeded ones until the first run of the sync wrote the directory
-export const staffAccounts = (state) => Object.entries(state?.identity?.accounts ?? seedAccounts()).map(([employeeId, a]) => ({ ...a, employeeId }))
+export const staffAccounts = (state) => Object.entries({ ...seedAccounts(), ...state?.identity?.accounts }).map(([employeeId, a]) => ({ ...a, employeeId }))
 export const accessChanges = (state) => state?.identity?.changes ?? []
 export const syncInfo = (state) => ({ app: appNamed(state, SYNC_APP, ENV) ?? null, ...(state?.identity?.sync ?? {}) })
 
@@ -149,7 +152,8 @@ export function runSync(state, { trigger = 'Schedule, every 5 minutes' } = {}) {
   const y = (s.workday = fillWorkday(s.workday))
   seedStaff(y)
   const id = (s.identity ??= {})
-  id.accounts ??= seedAccounts()
+  // a directory saved before a practice account was seeded gets it
+  id.accounts = { ...seedAccounts(), ...id.accounts }
   id.sync ??= { watermark: null, pending: [] }
   id.sync.pending ??= []
   id.changes ??= []

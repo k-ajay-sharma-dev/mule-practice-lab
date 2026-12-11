@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { addNote, binOf, confirmPick, createWave, money, omsOrders, packOrder, releaseWave, shipOrder, shortPick, statusLabel, when, wmsOrders, wmsWaves } from '../../../lab/brightmart-sor.js'
 import { timeline } from '../../../lab/brightmart-control.js'
 import { inboundWork } from '../../../lab/brightmart-inbound.js'
+import { WarehouseReturns } from './returns-ui.jsx'
 import { canOpen, canUseHandheld, USERS } from '../auth.js'
 import { routeOf } from '../modules.js'
 import { Button, DataTable, Dialog, EmptyState, FormField, Kpi, KpiGroup, ListReport, Menu, NumberInput, ObjectPage, Page, StatusBadge, Tabs, Timeline, useConfirm, useToast } from '../ui.jsx'
@@ -215,6 +216,7 @@ const TABS = [
   { id: 'orders', label: 'Orders' },
   { id: 'waves', label: 'Waves' },
   { id: 'inbound', label: 'Inbound' },
+  { id: 'returns', label: 'Returns to suppliers' },
 ]
 
 function HandheldLink({ user }) {
@@ -688,6 +690,7 @@ function OrderPage({ state, update, user, navigate, id }) {
 
 export default function WarehouseModule({ state, update, user, navigate, path, query }) {
   const [first, second] = path.split('/')
+  if (first === 'returns') return <WarehouseReturns state={state} update={update} user={user} actions={<HandheldLink user={user} />} tabs={<Tabs label="Warehouse" value="returns" onChange={(id) => navigate(id === 'orders' ? '' : id)} tabs={TABS} />} />
   if (first === 'inbound') return <InboundPage state={state} user={user} navigate={navigate} />
   if (first === 'waves' && second) return <WavePage state={state} update={update} user={user} navigate={navigate} id={decodeURIComponent(second)} />
   if (first === 'waves') return <WavesPage state={state} update={update} user={user} navigate={navigate} />

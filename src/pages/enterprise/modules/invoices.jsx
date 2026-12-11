@@ -6,7 +6,8 @@ import { invoicesOf, purchaseOrderViews, rejectInvoice, releaseInvoice } from '.
 import { money, when } from '../../../lab/brightmart-sor.js'
 import { canOpen } from '../auth.js'
 import { routeOf } from '../modules.js'
-import { Button, DataTable, EmptyState, Kpi, KpiGroup, ListReport, ObjectPage, Page, useConfirm, useToast } from '../ui.jsx'
+import { Button, DataTable, EmptyState, Kpi, KpiGroup, ListReport, ObjectPage, Page, Tabs, useConfirm, useToast } from '../ui.jsx'
+import { FinanceReturns } from './returns-ui.jsx'
 import { InvoiceBadge, MatchTable, PoBadge, reasonText, toleranceText } from './inbound-ui.jsx'
 
 const FINANCE = ['Finance analyst', 'Operations administrator']
@@ -32,6 +33,10 @@ function useDecide({ state, update, user }) {
   return { release, reject }
 }
 
+const tabsOf = (value, navigate) => (
+  <Tabs label="Supplier invoices" value={value} onChange={(id) => navigate(id === 'invoices' ? '' : id)} tabs={[{ id: 'invoices', label: 'Invoices' }, { id: 'returns', label: 'Returns and credit memos' }]} />
+)
+
 function InvoiceList({ state, update, user, navigate, query }) {
   const rows = invoicesOf(state)
   const d = useDecide({ state, update, user })
@@ -42,12 +47,15 @@ function InvoiceList({ state, update, user, navigate, query }) {
       title="Supplier invoices"
       subtitle={`Invoices of the suppliers, matched in SAP with the purchase order and the goods receipts. ${toleranceText}`}
       headerContent={
+        <>
+        {tabsOf('invoices', navigate)}
         <KpiGroup>
           <Kpi label="Blocked for payment" value={blocked.length} tone={blocked.length ? 'danger' : 'neutral'} hint="Payment block R" />
           <Kpi label="Blocked amount" value={money(blocked.reduce((n, x) => n + x.amount, 0))} />
           <Kpi label="Posted, free for payment" value={rows.filter((x) => x.status === 'POSTED').length} tone="success" />
           <Kpi label="Rejected" value={rows.filter((x) => x.status === 'REJECTED').length} />
         </KpiGroup>
+        </>
       }
       rows={rows}
       rowKey="doc"
@@ -167,6 +175,7 @@ function InvoicePage({ state, update, user, navigate, doc }) {
 
 export default function InvoicesModule({ state, update, user, navigate, path, query }) {
   const [first] = path.split('/')
+  if (first === 'returns') return <FinanceReturns state={state} tabs={tabsOf('returns', navigate)} />
   if (first) return <InvoicePage state={state} update={update} user={user} navigate={navigate} doc={decodeURIComponent(first)} />
   return <InvoiceList state={state} update={update} user={user} navigate={navigate} query={query} />
 }

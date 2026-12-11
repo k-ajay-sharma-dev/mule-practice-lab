@@ -25,6 +25,9 @@ import { EVENTS, fileOrQueue, publishAll } from './brightmart-events.js'
 import { confirmationOf, inventory, isPoClosed, poLines, poStatus, replenish } from './brightmart-control.js'
 // the nightly settlement of Finance (settlement-nightly-job, 04:00) is registered wherever the nightly replenishment is
 import './brightmart-settlement.js'
+import './brightmart-driver.js'
+// and the price changes planned ahead (prices-sys-api, store-ops-prc-api)
+import './brightmart-pricing.js'
 
 const ENV = 'Sandbox'
 const LOGGER = 'org.mule.runtime.core.internal.processor.LoggerMessageProcessor'

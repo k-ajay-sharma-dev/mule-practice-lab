@@ -10,6 +10,7 @@ import { money, when } from '../../../lab/brightmart-sor.js'
 import { canOpen } from '../auth.js'
 import { Button, DataTable, Dialog, FormField, formatDateTime, Kpi, KpiGroup, ListReport, Menu, NumberInput, ObjectPage, Select, StatusBadge, Tabs, TextInput, Timeline, useToast } from '../ui.jsx'
 import { loggedEvents, NotFoundPage, noteRecord, OperationDialog, recordsIn, ResultBadge, resultOf, RunPage } from './store.jsx'
+import { SupplierReturns } from './returns-ui.jsx'
 import { CONFIRMATION, InvoiceBadge, linesText, MatchTable, PO_STATUS, PoBadge, reasonText, runInbound, toleranceText } from './inbound-ui.jsx'
 
 const NS = 'supply'
@@ -22,6 +23,7 @@ const DOCS = {
 const TABS = [
   { id: 'orders', label: 'Purchase orders' },
   { id: 'documents', label: 'Documents sent' },
+  { id: 'returns', label: 'Returns' },
 ]
 const poOf = (rec) => rec.values?.poId ?? rec.meta?.poId ?? ''
 function detailOf(rec) {
@@ -509,12 +511,13 @@ export default function SupplyModule({ state, update, user, navigate, path, quer
       return p
     }
   })
-  const tab = first === 'documents' ? 'documents' : 'orders'
+  const tab = first === 'documents' || first === 'returns' ? first : 'orders'
   const tabs = <Tabs label="Supply" value={tab} onChange={(id) => navigate(id === 'orders' ? '' : id)} tabs={TABS.map((t) => (t.id === 'documents' ? { ...t, count: recordsIn(state, NS).length || undefined } : t))} />
   const pos = purchaseOrders(state)
 
   let content
-  if (first === 'documents' && second) {
+  if (first === 'returns') content = <SupplierReturns state={state} update={update} user={user} tabs={tabs} allowed={s.allowed} />
+  else if (first === 'documents' && second) {
     const rec = recordsIn(state, NS).find((d) => d.id === second)
     const out = rec?.meta?.out
     content = rec ? (
