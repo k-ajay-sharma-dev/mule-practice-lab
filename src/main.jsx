@@ -10,14 +10,16 @@ import './practice.css'
 
 // After a redeploy, an open tab may ask for chunk files that no longer exist. Reload once to pick up the
 // new build; the session flag stops a reload loop if the files are genuinely unreachable (e.g. offline).
-window.addEventListener('vite:preloadError', (event) => {
+window.addEventListener('vite:preloadError', () => {
   try {
     if (sessionStorage.getItem('pl.reloadedForUpdate')) return
     sessionStorage.setItem('pl.reloadedForUpdate', '1')
   } catch {
     return
   }
-  event.preventDefault()
+  // The event is not cancelled: a cancelled one makes the import give back nothing, and the screen then fails with
+  // "Cannot read properties of undefined (reading 'default')". Left alone, the import fails with its real reason, the
+  // error boundary says a newer version is out, and the reload follows.
   // the saved copy of the page (public/sw.js) may point at files of the old build: drop it, so the reload is fresh
   const fresh = window.caches ? caches.delete('pl-page-v1').catch(() => {}) : Promise.resolve()
   fresh.finally(() => location.reload())

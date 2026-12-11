@@ -1,7 +1,7 @@
 // Keeps a copy of the site's own files in the browser, so a visit after the first draws at once from that copy, even
 // on a slow or flaky connection, while any update is fetched in the background.
 //  - built files (assets/…, named by their content, so they never change): from the copy, fetched once
-//  - the page itself: from the copy straight away, refreshed from the network for the next visit
+//  - the page itself: from the network, from the copy when the network fails or is slow
 // Only this site's own files are kept. Calls to other sites (the account, the runner, the code editor's CDN) are
 // left alone, and nothing personal is stored here.
 const PAGE = 'pl-page-v1'
@@ -33,21 +33,19 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return
 
   if (req.mode === 'navigate') {
-    // the page: the saved copy at once, and a fresh one saved for next time
+    // the page: from the network, so that after a redeploy it names files that exist; the saved copy when the network
+    // fails or has not answered in 3 seconds
     event.respondWith(
       caches.open(PAGE).then(async (cache) => {
         const saved = await cache.match('page')
-        const fresh = fetch(req)
-          .then((res) => {
-            if (res.ok) cache.put('page', res.clone())
-            return res
-          })
-          .catch(() => saved)
-        if (saved) {
-          event.waitUntil(fresh)
-          return saved
-        }
-        return fresh
+        const fresh = fetch(req).then((res) => {
+          if (res.ok) cache.put('page', res.clone())
+          return res
+        })
+        if (!saved) return fresh
+        event.waitUntil(fresh.catch(() => {}))
+        const slow = new Promise((resolve) => setTimeout(() => resolve(saved), 3000))
+        return Promise.race([fresh.catch(() => saved), slow])
       }),
     )
     return

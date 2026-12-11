@@ -3,7 +3,7 @@ import { Component } from 'react'
 // Catches a render error in one page so the header and tabs keep working instead of a blank screen.
 // A failed chunk import usually means a new deploy replaced the old files: reloading fetches the new ones.
 const isChunkError = (error) =>
-  /dynamically imported module|Importing a module script failed|Failed to fetch|error loading dynamically/i.test(
+  /dynamically imported module|Importing a module script failed|Failed to fetch|error loading dynamically|Unable to preload/i.test(
     String(error?.message ?? error),
   )
 
