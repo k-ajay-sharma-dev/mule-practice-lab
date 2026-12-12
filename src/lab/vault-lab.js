@@ -10,7 +10,7 @@ const vaultOf = (s) => s.systems?.vaults?.[VAULT]
 const stored = (s, name) => Boolean(vaultOf(s)?.secrets[name]?.versions.at(-1)?.enabled)
 const allowed = (s) => Boolean(vaultOf(s)) && vaultPerms(vaultOf(s), PIPELINE).includes('get')
 const ACCESS =
-  'Let the pipeline read the vault, if brightmart-cicd is not listed yet: Access policies, Create, Principal brightmart-cicd, secret permissions Get and List. (With role-based access instead: Access control (IAM), Add role assignment, Key Vault Secrets User, brightmart-cicd.)'
+  'Access policies: create brightmart-cicd with Get and List.'
 
 // rows: [app, env, property, name in the vault, 1 when the vault already holds it, 1 when the pipeline may read it]
 function vaultStep(rows, title) {
@@ -18,8 +18,8 @@ function vaultStep(rows, title) {
   return {
     title,
     how: missing.length
-      ? `Do this before you deploy, so that nobody types a secret into Runtime Manager. 1. Azure, Key vaults, brightmart-kv, Secrets, Generate/Import: create each name of the list below. Its value is the one the next step gives for that property (a name that is already there needs nothing). 2. ${ACCESS}`
-      : `The vault brightmart-kv already holds the secrets of this deploy. ${ACCESS}`,
+      ? `Azure, Key vaults, brightmart-kv, Secrets, Generate/Import: create the missing secrets below with the listed values. ${ACCESS}`
+      : `Azure, Key vaults, brightmart-kv, Secrets: verify the required secrets exist. ${ACCESS}`,
     ...(missing.length && { code: missing.map(([app, env, key, name]) => `${name}\n   value of ${key} (${app}, ${env})`).join('\n') }),
     done: (s) => allowed(s) && rows.every((r) => stored(s, r[3])),
     vaultStep: true,
@@ -27,7 +27,7 @@ function vaultStep(rows, title) {
 }
 
 const deployNote = (rows) =>
-  `Secrets: in Runtime Manager type from-key-vault, not the real value, for ${unique(rows.map((r) => r[2])).join(', ')}, and press Protect. After Deploy open GitHub, Secrets pipeline, choose ${unique(rows.map((r) => r[1])).join(' and then ')} and press Deploy all applications: it puts in the real values. Then do the rest of this step.`
+  `Runtime Manager: set ${unique(rows.map((r) => r[2])).join(', ')} to from-key-vault and press Protect. GitHub, Secrets pipeline: choose ${unique(rows.map((r) => r[1])).join(' and then ')} and press Deploy all applications.`
 
 // what the solution of the lab leaves in the vault
 function solveVault(state, rows) {
