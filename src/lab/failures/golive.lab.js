@@ -527,7 +527,7 @@ const part2 = {
     },
     {
       title: `Oracle: deploy ${ORA_APP} with the service name`,
-      how: `Runtime Manager, Deploy application. Name ${ORA_APP}, file ${ORA_APP}-1.0.0-mule-application.jar. Properties db.url ${ORA_URL}, db.user ${ORA_USER}, db.pool.max 5, db.queryTimeout 5, and db.password with Protect. Deploy, then API client, ${ORA_APP}, GET /health answers 200 when the session runs as ${ORA_USER}.`,
+      how: `Runtime Manager, Deploy application. Name ${ORA_APP}, file ${ORA_APP}-1.0.0-mule-application.jar. Properties db.url ${ORA_URL}, db.user ${ORA_USER}, db.pool.max 5, db.queryTimeout 5, and db.password as a protected property. Do not enter the Oracle password. Deploy, then API client, ${ORA_APP}, GET /health answers 200 when the session runs as ${ORA_USER}.`,
       done: (s) => p2.oraDeployed(s) && called(s, ORA_APP, 200, 'GET', /^\/health/),
     },
     {
@@ -568,7 +568,7 @@ const part2 = {
     },
     {
       title: `Snowflake: deploy ${STOCK_APP} and load a snapshot`,
-      how: `Runtime Manager, Deploy application, name ${STOCK_APP}, file ${STOCK_JAR}. Properties snowflake.account brightmart-dw, snowflake.user ${SF_USER}, snowflake.role ${SF_ROLE}, snowflake.warehouse ${SF_WH}, snowflake.database ${SF_DB}, snowflake.schema ${SF_SC}, snowflake.stage STOCK_STAGE, and snowflake.privateKey with Protect. Deploy. API client GET /health answers 200. Then Schedules, ${STOCK_FLOW}, Run, and in the worksheet SELECT COUNT(*) FROM ${SF_TABLE}; matches the rows in Copy history.`,
+      how: `Runtime Manager, Deploy application, name ${STOCK_APP}, file ${STOCK_JAR}. Properties snowflake.account brightmart-dw, snowflake.user ${SF_USER}, snowflake.role ${SF_ROLE}, snowflake.warehouse ${SF_WH}, snowflake.database ${SF_DB}, snowflake.schema ${SF_SC}, snowflake.stage STOCK_STAGE, and snowflake.privateKey as a protected property. Do not enter the private key. Deploy. API client GET /health answers 200. Then Schedules, ${STOCK_FLOW}, Run, and in the worksheet SELECT COUNT(*) FROM ${SF_TABLE}; matches the rows in Copy history.`,
       done: (s) => {
         const c = p2.firstLoad(s)
         return p2.sfDeployed(s) && called(s, STOCK_APP, 200, 'GET', /^\/health/) && Boolean(c) && sfCountOf(p2.y(s), SF_TABLE) >= c.loaded && (p2.y(s).queries ?? []).some((q) => q.ok && q.user === SF_ADMIN_USER && /COUNT/i.test(q.sql) && /STOCK_LEVELS/i.test(q.sql) && q.t >= c.t && Number(q.first) >= c.loaded)
@@ -3796,7 +3796,7 @@ const part15 = {
     ),
     {
       title: `Mail: ${MAIL_APP} with the Production mailbox`,
-      how: `Production, Deploy application ${MAIL_APP} with the values below and the app password from the mail as smtp.password and imap.password (protected). API client, POST /orders/O-5003/confirmation with {"email":"${MAIL_TEST}","name":"QA shop"}: 202, and the mail is in the inbox of ${MAIL_TEST}.`,
+      how: `Production, Deploy application ${MAIL_APP} with the values below and smtp.password and imap.password as protected properties. API client, POST /orders/O-5003/confirmation with {"email":"${MAIL_TEST}","name":"QA shop"}: 202, and the mail is in the inbox of ${MAIL_TEST}.`,
       code: prdSheet(MAIL_APP, mailPrd, { 'smtp.password': '<app password from the mail>', 'imap.password': '<app password from the mail>' }),
       done: (s) => p14.open(s) && p15.mail(s),
     },
@@ -3990,7 +3990,7 @@ const part16 = {
     },
     {
       title: `Dynamics: ${G_BRIDGE} and a test customer`,
-      how: `Production, Deploy application ${G_BRIDGE} from ${G_BRIDGE_JAR}: the values of Sandbox with azure.clientId the Application ID of ${G_REG_PRD} and azure.clientSecret its secret from the mail (protected). API client, POST /customers with {"accountNumber":"${G_TEST_PRD}","name":"Brightmart Test Customer","city":"Leeds"}.`,
+      how: `Production, Deploy application ${G_BRIDGE} from ${G_BRIDGE_JAR}: the values of Sandbox with azure.clientId the Application ID of ${G_REG_PRD} and azure.clientSecret as a protected property. API client, POST /customers with {"accountNumber":"${G_TEST_PRD}","name":"Brightmart Test Customer","city":"Leeds"}.`,
       done: (s) => p14.open(s) && p16.g(s),
     },
     ask(

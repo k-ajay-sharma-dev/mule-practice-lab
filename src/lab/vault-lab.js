@@ -27,7 +27,7 @@ function vaultStep(rows, title) {
 }
 
 const deployNote = (rows) =>
-  `Runtime Manager: set ${unique(rows.map((r) => r[2])).join(', ')} to from-key-vault and press Protect. GitHub, Secrets pipeline: choose ${unique(rows.map((r) => r[1])).join(' and then ')} and press Deploy all applications.`
+  `Runtime Manager: set ${unique(rows.map((r) => r[2])).join(', ')} to from-key-vault, press Protect, and do not enter the real secret. GitHub, Secrets pipeline: choose ${unique(rows.map((r) => r[1])).join(' and then ')} and press Deploy all applications.`
 
 // what the solution of the lab leaves in the vault
 function solveVault(state, rows) {
@@ -95,7 +95,17 @@ export function withVaultSteps(lab) {
       vaultAt.push(steps.length)
       steps.push(vaultStep(rows, title))
     }
-    steps.push({ ...step, how: `${deployNote(rows)} ${step.how ?? ''}` })
+    const protectedKeys = new Set(rows.map((r) => r[2]))
+    const code = typeof step.code === 'string'
+      ? step.code
+          .split('\n')
+          .map((line) => {
+            const match = line.match(/^(\s*)([A-Za-z][A-Za-z0-9_.-]*)=(.*)$/)
+            return match && protectedKeys.has(match[2]) ? `${match[1]}${match[2]}=from-key-vault` : line
+          })
+          .join('\n')
+      : step.code
+    steps.push({ ...step, how: `${deployNote(rows)} ${step.how ?? ''}`, ...(code !== undefined && { code }) })
   }
   const all = Object.values(mine).flat()
   const move = (i) => vaultAt.reduce((n, at) => (n >= at ? n + 1 : n), i)

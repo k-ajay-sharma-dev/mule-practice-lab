@@ -78,7 +78,7 @@ const ORA_MAIN_FIXED = wrapMule(`${ORA_LISTENER}
 const ORA_BRIEF = `The carrier events System API ${ORA_APP} writes the tracking events of the carriers into Oracle. POST /tracking-events inserts one row into ${EVENTS} and sets the STATUS of the shipment in ${SHIPMENTS}, and GET /health reads one row, so the health check proves the login and its grants. The listener and the two flows are there, with a Logger each. Build the database part.
 
 The property names are the ones of the Runtime Manager step in the console, where you deploy this System API next:
-db.url (the JDBC URL with the service name), db.user, db.password (protected, written \${secure::db.password} in the project), db.pool.max and db.queryTimeout (seconds). Nothing about the database is typed in the project.
+db.url (the JDBC URL with the service name), db.user, db.password (protected, written \${secure::db.password} in the project), db.pool.max and db.queryTimeout (seconds). Studio does not read Key Vault: the deployment pipeline supplies the protected value from Key Vault. Nothing about the password or database is typed in the project.
 
 Work in this order:
 1. Global Elements: Create, Database, Database Config. Connection: Generic Connection. URL \${db.url}, Driver class name oracle.jdbc.OracleDriver, User \${db.user}, Password \${secure::db.password}. Name it Oracle_Config. On the Pooling profile tab set the Max pool size to \${db.pool.max}.
@@ -159,7 +159,7 @@ const POS_MAIN_FIXED = wrapMule(`${ORA_LISTENER}
 
 const POS_BRIEF = `The app ${POS} is the System API over the POS tables of the stores on SQL Server brightmart-sql. It follows in part 17, when the API layers are deployed, but its project is built today, with the login the DBAs made in the step before: ${POS_LOGIN}, a read only login (db_datareader). The project must never ask the database for more than that login can do. The listener and the two flows are there, with a Logger each.
 
-The property names follow the estate: pos.db.host and pos.db.password (protected, written \${secure::pos.db.password} in the project). The login name and the database are not secrets and are typed.
+The property names follow the estate: pos.db.host and pos.db.password (protected, written \${secure::pos.db.password} in the project). Studio does not read Key Vault: the deployment pipeline supplies the protected password. The login name and the database are not secrets and are typed.
 
 Work in this order:
 1. Global Elements: Create, Database, Database Config named POS_Database_Config. Connection: SQL Server. Host \${pos.db.host}, Port 1433, Database name BrightmartOrders, User ${POS_LOGIN}, Password \${secure::pos.db.password}.
@@ -277,7 +277,7 @@ ${SNAPSHOT_TOP}
 
 const SF_BRIEF = `The stock data warehouse System API ${STOCK_APP} loads a snapshot of the warehouse stock into Snowflake. Every 15 minutes ${STOCK_FLOW} writes the stock as a CSV file, PUTs it to the internal stage and runs COPY INTO STOCK_LEVELS. GET /health counts the rows of STOCK_LEVELS, so it proves the key pair login and the grants of the role. The listener, the schedule and the CSV file are there. The stock rows in the Transform Message are made up test rows that stand in for the warehouse management system: a real app would read the stock from that system. You do not have to change them. Build the Snowflake part.
 
-The property names are the ones of the Runtime Manager step in the console, where you deploy this System API next: snowflake.account, snowflake.user, snowflake.role, snowflake.warehouse, snowflake.database, snowflake.schema, snowflake.stage and the protected snowflake.privateKey (written \${secure::snowflake.privateKey} in the project). The private key is never typed in the project.
+The property names are the ones of the Runtime Manager step in the console, where you deploy this System API next: snowflake.account, snowflake.user, snowflake.role, snowflake.warehouse, snowflake.database, snowflake.schema, snowflake.stage and the protected snowflake.privateKey (written \${secure::snowflake.privateKey} in the project). Studio does not read Key Vault: the deployment pipeline supplies the protected private key. The private key is never typed in the project.
 
 Work in this order:
 1. src/main/resources/config.yaml: under snowflake add ${SF_SETTINGS.map(([k, v]) => `${k.split('.')[1]} "${v}"`).join(', ')}.

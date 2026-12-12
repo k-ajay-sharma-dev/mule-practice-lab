@@ -30,7 +30,7 @@ export const orders = [
   ),
   {
     title: `Put the new password into ${SAP_APP}`,
-    how: `Runtime Manager, Applications, Production, ${SAP_APP}, Settings, Properties. The protected property sap.password gets the new password from the mail of SAP Basis (type it again, the value is hidden). Apply Changes.`,
+    how: `Runtime Manager, Applications, Production, ${SAP_APP}, Settings, Properties. Set the protected property sap.password using the preceding secret-management step (the value is hidden). Apply Changes.`,
     done: rfcPasswordFixed,
   },
   {

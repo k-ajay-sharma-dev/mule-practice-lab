@@ -53,11 +53,15 @@ export default function PlatformLabPage() {
   const apps = params.has('apps') // the Brightmart apps tab
   const inUrl = params.get('lab') ?? params.get('group') ?? (params.has('incidents') ? 'incidents' : null)
   const [view, setView] = useState(sys ? 'systems' : apps ? 'apps' : 'labs')
+  const [loaded, setLoaded] = useState(() => new Set([sys ? 'systems' : apps ? 'apps' : 'labs']))
   useEffect(() => {
     if (inUrl) setView('labs')
     else if (sys) setView('systems')
     else if (apps) setView('apps')
   }, [inUrl, sys, apps])
+  useEffect(() => {
+    setLoaded((current) => (current.has(view) ? current : new Set([...current, view])))
+  }, [view])
   const open = (key) => {
     setView(key)
     if (key === 'apps') setParams({ apps: 'web' })
@@ -78,11 +82,10 @@ export default function PlatformLabPage() {
         <WideToggle />
       </header>
 
-      {/* every screen stays mounted so its clock and results survive a tab change */}
+      {/* Load a tab only when first opened, then keep it mounted so its clock and results survive tab changes. */}
       {VIEWS.map(([key, , Screen]) => (
         <div key={key} role="tabpanel" hidden={view !== key}>
-          {/* an address of another tab is not for this one to answer, also before the tab has switched */}
-          <Screen active={view === key && !(key === 'systems' && (apps || inUrl))} />
+          {loaded.has(key) && <Screen active={view === key && !(key === 'systems' && (apps || inUrl))} />}
         </div>
       ))}
 
