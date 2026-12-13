@@ -546,3 +546,55 @@
   .bmw-controls select { width: 100%; }
   .bmw-controls .bmw-search input { min-width: 0; }
 }
+
+/* Orientation above the map: give the learner a mental model before individual lines. */
+.bmw-overview {
+  margin: 0 0 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--surface), color-mix(in srgb, var(--accent) 7%, var(--surface)));
+}
+.bmw-overview-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.bmw-kicker { margin: 0 0 3px; color: var(--accent); font-size: 0.68rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
+.bmw-overview h4 { margin: 0; font-size: 1rem; }
+.bmw-overview-note { color: var(--muted); font-size: 0.72rem; white-space: nowrap; }
+.bmw-overview-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.bmw-overview-card { display: flex; gap: 9px; min-width: 0; padding: 10px; border: 1px solid var(--border); border-radius: 9px; background: color-mix(in srgb, var(--surface) 88%, transparent); }
+.bmw-overview-card > div { min-width: 0; }
+.bmw-overview-card strong { display: block; font-size: 0.82rem; }
+.bmw-overview-card p { margin: 2px 0; font-size: 0.78rem; font-weight: 700; }
+.bmw-overview-card small { display: block; color: var(--muted); font-size: 0.71rem; line-height: 1.35; }
+.bmw-card-icon { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 14%, var(--surface)); color: var(--accent); font-size: 0.62rem; font-weight: 800; }
+.bmw-card-icon.is-ok { background: color-mix(in srgb, var(--success) 14%, var(--surface)); color: var(--success); }
+.bmw-card-icon.is-warn { background: color-mix(in srgb, var(--warning) 14%, var(--surface)); color: var(--warning); }
+.bmw-card-icon.is-bad { background: color-mix(in srgb, var(--danger) 14%, var(--surface)); color: var(--danger); }
+.bmw-guide, .bmw-inventory { margin: 0 0 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.bmw-guide summary, .bmw-inventory summary { padding: 10px 12px; color: var(--text); cursor: pointer; font-size: 0.82rem; font-weight: 700; }
+.bmw-guide summary:focus-visible, .bmw-inventory summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.bmw-guide-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0 12px 12px; }
+.bmw-guide-grid div { display: grid; gap: 3px; padding: 9px; border-left: 2px solid var(--accent); background: var(--surface-2, var(--surface)); }
+.bmw-guide-grid b { font-size: 0.76rem; }
+.bmw-guide-grid span { color: var(--muted); font-size: 0.72rem; line-height: 1.35; }
+.bmw-inventory summary span { margin-left: 5px; color: var(--muted); font-size: 0.72rem; font-weight: 400; }
+.bmw-inventory-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 0 12px 12px; }
+.bmw-inventory-grid h5 { margin: 0 0 5px; color: var(--muted); font-size: 0.69rem; letter-spacing: 0.05em; text-transform: uppercase; }
+.bmw-inventory-grid ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.bmw-inventory-grid button { display: flex; align-items: center; gap: 5px; width: 100%; padding: 4px 5px; border: 0; border-radius: 5px; background: transparent; color: var(--text); cursor: pointer; font: inherit; font-size: 0.72rem; text-align: left; }
+.bmw-inventory-grid button:hover, .bmw-inventory-grid button:focus-visible { background: var(--surface-3); outline: none; }
+.bmw-inventory-grid button small { margin-left: auto; color: var(--muted); font-size: 0.64rem; }
+.bmw-inventory-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+.bmw-inventory-dot.is-ok { background: var(--success); }
+.bmw-inventory-dot.is-warn { background: var(--warning); }
+.bmw-inventory-dot.is-bad { background: var(--danger); }
+
+@media (max-width: 900px) {
+  .bmw-overview-grid, .bmw-guide-grid { grid-template-columns: 1fr; }
+  .bmw-inventory-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .bmw-overview-head { flex-direction: column; gap: 4px; }
+  .bmw-overview-note { white-space: normal; }
+  .bmw-inventory-grid { grid-template-columns: 1fr; }
+  .bmw-inventory summary span { display: block; margin: 3px 0 0; }
+}

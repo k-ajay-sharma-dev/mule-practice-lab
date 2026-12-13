@@ -106,6 +106,14 @@ export default function Architecture({ state, update, go }) {
 
   const s = model.summary
   const byTopic = eventTypes().reduce((acc, t) => ((acc[EVENTS[t].topic] ??= []).push(t), acc), {})
+  const apiNodes = model.nodes.filter((n) => n.kind === 'app')
+  const topicNodes = model.nodes.filter((n) => n.kind === 'topic' || n.kind === 'bus')
+  const systemNodes = model.nodes.filter((n) => n.kind === 'system')
+  const layers = ['Experience', 'Process', 'System'].map((layer) => ({ layer, count: apiNodes.filter((n) => n.layer === layer).length }))
+  const focusNode = (id) => {
+    setSelected(id)
+    requestAnimationFrame(() => canvas.current?.querySelector(`[data-id="${CSS.escape(id)}"]`)?.focus())
+  }
 
   return (
     <section className="bmw" aria-labelledby={`${uid}-title`}>
@@ -115,6 +123,51 @@ export default function Architecture({ state, update, go }) {
       <p className="bmw-muted">
         See how Brightmart apps, APIs, events, and systems connect. Select a component to highlight its dependencies, inspect its health, simulate an outage, or open the related console screen.
       </p>
+
+      <div className="bmw-overview" aria-label="Architecture overview">
+        <div className="bmw-overview-head">
+          <div>
+            <p className="bmw-kicker">Sandbox architecture</p>
+            <h4>One request, three API layers, many systems</h4>
+          </div>
+          <span className="bmw-overview-note">Live from the practice state</span>
+        </div>
+        <div className="bmw-overview-grid">
+          <article className="bmw-overview-card">
+            <span className="bmw-card-icon">API</span>
+            <div><strong>Request path</strong><p>{layers.map((x) => `${x.count} ${x.layer}`).join(' → ')}</p><small>Channels enter through Experience APIs, then business logic and System APIs.</small></div>
+          </article>
+          <article className="bmw-overview-card">
+            <span className={`bmw-card-icon ${s.waiting || s.dead ? 'is-warn' : 'is-ok'}`}>EVT</span>
+            <div><strong>Async backbone</strong><p>{topicNodes.length} topics and brokers</p><small>{s.waiting ? `${s.waiting} event${s.waiting === 1 ? '' : 's'} waiting` : 'No event backlog'}{s.dead ? ` · ${s.dead} dead-lettered` : ''}</small></div>
+          </article>
+          <article className="bmw-overview-card">
+            <span className={`bmw-card-icon ${s.systemsDown.length ? 'is-bad' : 'is-ok'}`}>DATA</span>
+            <div><strong>Data ownership</strong><p>{systemNodes.length} systems of record</p><small>{s.systemsDown.length ? `${s.systemsDown.length} system${s.systemsDown.length === 1 ? '' : 's'} need attention` : 'All visible systems are responding'}</small></div>
+          </article>
+        </div>
+      </div>
+
+      <details className="bmw-guide">
+        <summary>How to read this architecture</summary>
+        <div className="bmw-guide-grid">
+          <div><b>1. Follow the solid lines</b><span>Synchronous HTTP calls move left to right through the API layers.</span></div>
+          <div><b>2. Follow the coloured lines</b><span>Publish and consume lines show work that continues after the request ends.</span></div>
+          <div><b>3. Read the status first</b><span>Green is healthy, amber means waiting or lagging, and red marks a broken dependency.</span></div>
+        </div>
+      </details>
+
+      <details className="bmw-inventory">
+        <summary>Component inventory <span>{apiNodes.length} APIs · {topicNodes.length} messaging components · {systemNodes.length} systems</span></summary>
+        <div className="bmw-inventory-grid">
+          {[['Experience APIs', apiNodes.filter((n) => n.layer === 'Experience')], ['Process APIs', apiNodes.filter((n) => n.layer === 'Process')], ['System APIs', apiNodes.filter((n) => n.layer === 'System')], ['Events and systems', [...topicNodes, ...systemNodes]]].map(([title, items]) => (
+            <div key={title}>
+              <h5>{title}</h5>
+              <ul>{items.map((n) => <li key={n.id}><button type="button" onClick={() => focusNode(n.id)}><span className={`bmw-inventory-dot is-${n.status}`} />{n.label}<small>{n.statusText}</small></button></li>)}</ul>
+            </div>
+          ))}
+        </div>
+      </details>
 
       <div className="bmw-controls" role="toolbar" aria-label="Architecture controls">
         <label className="bmw-search"><span>Find a component</span><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search APIs or systems" /></label>
