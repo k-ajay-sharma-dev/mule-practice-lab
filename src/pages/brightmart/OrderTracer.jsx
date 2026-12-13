@@ -2,6 +2,7 @@
 // time order and the log lines with its correlation IDs. The data comes from order-trace.js (the event log of the estate
 // when brightmart-events.js is there, otherwise the shop trace, the journey of the order and the app logs).
 import { useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { money, statusLabel, when } from '../../lab/brightmart-sor.js'
 import { timeText } from '../../lab/platform.js'
 import { traceOrder, tradeOrders } from './order-trace.js'
@@ -30,19 +31,20 @@ const labelOf = (o) => o.statusText ?? statusLabel(o)
 const placedOn = (o) => (o.channel === 'partner' ? `partner portal by ${o.byName ?? o.partner} for ${o.partner}` : o.channel === 'mobile' ? 'phone' : 'web shop')
 
 export default function OrderTracer({ state, go }) {
+  const [params] = useSearchParams()
   const orders = useMemo(() => [...(state.shop?.orders ?? [])].reverse(), [state.shop?.orders])
   const trade = useMemo(() => tradeOrders(state), [state])
-  const [picked, setPicked] = useState('')
+  const [picked, setPicked] = useState(() => params.get('order') ?? '')
   const all = [...orders, ...trade]
   const orderId = all.some((o) => o.orderId === picked) ? picked : (orders[0]?.orderId ?? trade[0]?.orderId ?? '')
   const trace = useMemo(() => (orderId ? traceOrder(state, orderId) : null), [state, orderId])
 
   return (
     <section className="trc" aria-label="Order tracer">
-      <h3 className="trc-title">Order tracer</h3>
-      <p className="trc-muted">Follow one order through the estate: the systems it reached, what each one says about it now, and the calls, events and log lines on the way.</p>
+      <h3 className="trc-title">Trace an order</h3>
+      <p className="trc-muted">Choose an order to see its current status, connected systems, API calls, events, and logs.</p>
       {!all.length ? (
-        <p className="trc-empty">No orders yet. Place one in the web shop, on the phone or in the partner portal, then come back.</p>
+        <p className="trc-empty">No orders yet. Place an order in the Web Shop, Mobile App, or Partner Portal, then return here.</p>
       ) : (
         <>
           <label className="trc-pick">

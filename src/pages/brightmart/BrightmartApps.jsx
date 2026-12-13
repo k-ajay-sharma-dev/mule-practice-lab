@@ -14,11 +14,15 @@ import OrderTracer from './OrderTracer.jsx'
 import Scenarios from './Scenarios.jsx'
 import Architecture from './Architecture.jsx'
 import TrafficControl from './TrafficControl.jsx'
+import AppLauncher from './AppLauncher.jsx'
+import OperationsCenter from './OperationsCenter.jsx'
 import './apps.css'
 
 const SECTIONS = [
+  ['home', 'App launcher'],
   ['web', 'Web shop'],
   ['mobile', 'Mobile app'],
+  ['ops', 'Operations center'],
   ['map', 'How it is wired'],
   ['guided', 'Guided scenarios'],
   ['trace', 'Trace an order'],
@@ -41,22 +45,23 @@ export default function BrightmartApps() {
   const { state, setState, act, orders, stock, steps, failSignIn } = useShop()
   const [params, setParams] = useSearchParams()
   const { pathname } = useLocation()
-  const section = SECTIONS.some(([key]) => key === params.get('apps')) ? params.get('apps') : 'web'
+  const section = SECTIONS.some(([key]) => key === params.get('apps')) ? params.get('apps') : 'home'
   const go = (place) => {
     // the apps run in Sandbox, so the console opens on that environment
     setState((s) => (s.env === SHOP_ENV ? s : { ...s, env: SHOP_ENV }))
     setParams({ sys: 'Anypoint Platform', at: encodePlace(place) })
   }
   const customer = section === 'web' || section === 'mobile'
+  const openTrace = (orderId) => setParams({ apps: 'trace', order: orderId })
 
   return (
     <div className="bm-apps">
       <div className="bm-intro">
         <p className="muted small">
-          Use Brightmart as its customers, staff and partners do. What you do reaches the APIs and the systems of the practice environment: look for it in the logs and in each system.
+          Use Brightmart as a customer, colleague, or partner. Your actions run through the Sandbox APIs and appear in the logs and connected systems.
         </p>
-        <button type="button" className="btn btn-sm btn-ghost" onClick={confirmReset} title="Every system working again, no support ticket or scenario active, no orders yet">
-          Reset to default
+        <button type="button" className="btn btn-sm btn-ghost" onClick={confirmReset} title="Restore the practice data and remove active orders, incidents, and scenarios">
+          Reset practice data
         </button>
       </div>
       <div className="bm-head">
@@ -80,7 +85,7 @@ export default function BrightmartApps() {
         </div>
         {/* every application of Brightmart opens in a tab of its own; staff and partners sign in first */}
         <nav className="bm-open" aria-label="Open a Brightmart application in a new tab">
-          <span className="bm-open-label">Open in a new tab</span>
+          <span className="bm-open-label">Open apps in new tabs</span>
           {OPEN.map(([href, label, target]) => (
             <a key={href} href={href} target={target} rel="noopener" aria-label={`${label} (opens in a new tab)`}>
               {label}
@@ -91,6 +96,8 @@ export default function BrightmartApps() {
           ))}
         </nav>
       </div>
+      {section === 'home' && <AppLauncher state={state} go={go} />}
+      {section === 'ops' && <OperationsCenter state={state} go={go} onTrace={openTrace} />}
       {/* the shop and the phone stay mounted, so each keeps its page when you switch */}
       <div className="bm-split" hidden={!customer}>
         <div>

@@ -82,7 +82,7 @@ export default function BehindScreen({ steps = [], go }) {
     return (
       <section className="bs">
         <h3 className="bs-title">Behind the screen</h3>
-        <p className="bs-empty">Nothing to show yet. Do something in the web shop or on the phone (open the product, pay, track an order, open the profile), then come back here to see what the APIs and systems did.</p>
+        <p className="bs-empty">Nothing to show yet. Open a product, place an order, track a delivery, or open your profile in the Web Shop or Mobile App. Then return here to see the API calls and systems involved.</p>
       </section>
     )
   }

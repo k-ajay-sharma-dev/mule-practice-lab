@@ -4,6 +4,8 @@
 // an app on its logs in Runtime Manager, a topic, a queue or a system on its console screen.
 import { useId, useMemo, useRef, useState } from 'react'
 import { EVENTS, eventTypes } from '../../lab/brightmart-events.js'
+import { BACKEND_SYSTEM } from '../../lab/landscape-model.js'
+import { setBackend, startApp, stopApp } from '../../lab/platform.js'
 import { BOX_H, BOX_W, architecture, edgePath, eventPath } from './architecture-model.js'
 import './architecture.css'
 
@@ -34,8 +36,8 @@ function labelOf(model, n) {
   return `${n.label}, ${what}: ${n.statusText}${metrics ? `, ${metrics}` : ''} (${STATUS_WORD[n.status]}). ${lines} ${open}`
 }
 
-function Box({ model, node, lit, dim, onEnter, onLeave, go }) {
-  const cls = `bmw-box is-${node.status} k-${node.kind}${lit ? ' is-lit' : ''}${dim ? ' is-dim' : ''}`
+function Box({ model, node, lit, dim, selected, onEnter, onLeave, onSelect, go }) {
+  const cls = `bmw-box is-${node.status} k-${node.kind}${lit ? ' is-lit' : ''}${dim ? ' is-dim' : ''}${selected ? ' is-selected' : ''}`
   const style = { left: node.x, top: node.y, width: BOX_W, height: BOX_H }
   const body = (
     <>
@@ -53,41 +55,36 @@ function Box({ model, node, lit, dim, onEnter, onLeave, go }) {
       </span>
     </>
   )
-  const common = { className: cls, style, 'data-id': node.id, 'aria-label': labelOf(model, node), onMouseEnter: () => onEnter(node.id), onMouseLeave: onLeave, onFocus: () => onEnter(node.id), onBlur: onLeave }
-  if (node.kind === 'channel')
-    return (
-      <a {...common} href={node.href} target={node.target} rel="noopener">
-        {body}
-      </a>
-    )
+  const common = { className: cls, style, 'data-id': node.id, 'aria-label': labelOf(model, node), onMouseEnter: () => onEnter(node.id), onMouseLeave: onLeave, onFocus: () => onEnter(node.id), onBlur: onLeave, onClick: (e) => { if (!plain(e)) return; e.preventDefault(); onSelect(node.id) } }
+  if (node.kind === 'channel') return <a {...common} href={node.href} target={node.target} rel="noopener">{body}</a>
   return (
-    <a
-      {...common}
-      href={node.href}
-      onClick={(e) => {
-        if (!plain(e) || !node.place) return
-        e.preventDefault()
-        go(node.place)
-      }}
-    >
-      {body}
-    </a>
+    <a {...common} href={node.href}>{body}</a>
   )
 }
 
-export default function Architecture({ state, go }) {
+export default function Architecture({ state, update, go }) {
   const model = useMemo(() => architecture(state), [state])
   const [hover, setHover] = useState(null)
+  const [selected, setSelected] = useState(null)
   const [type, setType] = useState('')
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState('all')
   const canvas = useRef(null)
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const path = useMemo(() => (type ? eventPath(model, type) : null), [model, type])
 
   // what to light: the box under the pointer (or in focus) and its lines, else the path of the event type
-  const focus = hover && model.adjacency.has(hover) ? model.adjacency.get(hover) : path
+  const focus = selected && model.adjacency.has(selected) ? model.adjacency.get(selected) : hover && model.adjacency.has(hover) ? model.adjacency.get(hover) : path
   const litNode = (id) => Boolean(focus?.nodes.has(id))
   const litEdge = (id) => Boolean(focus?.edges.has(id))
   const edges = focus ? [...model.edges].sort((a, b) => litEdge(a.id) - litEdge(b.id)) : model.edges
+  const selectedNode = selected ? model.byId.get(selected) : null
+  const matches = (node) => {
+    const q = query.trim().toLowerCase()
+    const text = `${node.label} ${node.sub} ${node.kind} ${node.layer ?? ''}`.toLowerCase()
+    const kind = filter === 'api' ? node.kind === 'app' : filter === 'messaging' ? ['bus', 'topic'].includes(node.kind) : filter === 'systems' ? node.kind === 'system' : filter === 'attention' ? ['warn', 'bad'].includes(node.status) : true
+    return kind && (!q || text.includes(q))
+  }
 
   // arrow keys move between the boxes: up and down in a column, left and right to the nearest box of the next column
   const onKeyDown = (e) => {
@@ -116,8 +113,13 @@ export default function Architecture({ state, go }) {
         How Brightmart is wired
       </h3>
       <p className="bmw-muted">
-        Every application of Brightmart, the APIs it calls, the events they publish and the systems that keep the data, live from the practice environment (Sandbox). Hover or focus a box to light up its lines, or pick an event to see every hop it takes; click a box to open it.
+        See how Brightmart apps, APIs, events, and systems connect. Select a component to highlight its dependencies, inspect its health, simulate an outage, or open the related console screen.
       </p>
+
+      <div className="bmw-controls" role="toolbar" aria-label="Architecture controls">
+        <label className="bmw-search"><span>Find a component</span><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search APIs or systems" /></label>
+        <label><span>Filter</span><select value={filter} onChange={(e) => setFilter(e.target.value)}><option value="all">All components</option><option value="api">APIs only</option><option value="messaging">Messaging only</option><option value="systems">Systems only</option><option value="attention">Needs attention</option></select></label>
+      </div>
 
       <dl className="bmw-sum" aria-label="Status of the estate">
         <div>
@@ -146,9 +148,9 @@ export default function Architecture({ state, go }) {
 
       <div className="bmw-tools">
         <label className="bmw-pick">
-          <span>Show the path of</span>
+          <span>Trace an event</span>
           <select value={type} onChange={(e) => setType(e.target.value)}>
-            <option value="">No event: hover a box to see its lines</option>
+            <option value="">Choose an event to show its path</option>
             {Object.entries(byTopic).map(([topic, types]) => (
               <optgroup key={topic} label={topic}>
                 {types.map((t) => (
@@ -162,7 +164,7 @@ export default function Architecture({ state, go }) {
         </label>
         {type && (
           <button type="button" className="bmw-clear" onClick={() => setType('')}>
-            Clear
+            Clear path
           </button>
         )}
       </div>
@@ -175,6 +177,10 @@ export default function Architecture({ state, go }) {
             </li>
           ))}
         </ol>
+      )}
+
+      {selectedNode && (
+        <NodeDetails node={selectedNode} model={model} state={state} go={go} update={update} onClose={() => setSelected(null)} />
       )}
 
       <div className="bmw-legend" aria-label="Legend">
@@ -225,11 +231,31 @@ export default function Architecture({ state, go }) {
           </svg>
           {model.order.flat().map((id) => {
             const n = model.byId.get(id)
-            return <Box key={id} model={model} node={n} lit={litNode(id)} dim={Boolean(focus) && !litNode(id)} onEnter={setHover} onLeave={() => setHover(null)} go={go} />
+            return <Box key={id} model={model} node={n} lit={litNode(id)} dim={!matches(n) || Boolean(focus) && !litNode(id)} selected={selected === id} onEnter={setHover} onLeave={() => setHover(null)} onSelect={setSelected} go={go} />
           })}
         </div>
       </div>
 
     </section>
+  )
+}
+
+const backendForSystem = Object.fromEntries(Object.entries(BACKEND_SYSTEM).map(([backend, system]) => [system, backend]))
+
+function NodeDetails({ node, model, state, go, update, onClose }) {
+  const app = node.app ? state.apps?.find((x) => x.name === node.app && x.env === 'Sandbox') : null
+  const connected = [...(model.adjacency.get(node.id)?.nodes ?? [])].filter((id) => id !== node.id).map((id) => model.byId.get(id)).filter(Boolean)
+  const backend = node.kind === 'system' ? backendForSystem[node.id.replace(/^sys:/, '')] : null
+  const canSimulate = Boolean(app || backend)
+  const apply = (up) => update((s) => app ? (up ? startApp(s, app.name) : stopApp(s, app.name)) : setBackend(s, backend, { up }))
+  return (
+    <aside className="bmw-details" aria-label={`Details for ${node.label}`}>
+      <div className="bmw-details-head"><div><span className="bmw-details-kind">{node.kind === 'app' ? `${node.layer} API` : node.kind}</span><h4>{node.label}</h4><p>{node.sub}</p></div><button type="button" className="bmw-close" onClick={onClose} aria-label="Close details">×</button></div>
+      <div className="bmw-detail-grid"><div><span>Status</span><b className={`t-${node.status}`}>{node.statusText}</b></div><div><span>Scope</span><b>Sandbox</b></div>{app && <><div><span>Replicas</span><b>{app.replicas ?? 1}</b></div><div><span>Capacity</span><b>{app.vCores ?? 0.1} vCores</b></div><div><span>Recent errors</span><b>{(app.logs ?? []).filter((x) => x.level === 'ERROR').length}</b></div></>}</div>
+      <h5>Dependency impact</h5><p className="bmw-detail-note">Selecting this component highlights the path that depends on it. {connected.length ? `${connected.length} connected component${connected.length === 1 ? '' : 's'} are shown below.` : 'No connected components are currently shown.'}</p>
+      <div className="bmw-connected">{connected.slice(0, 12).map((x) => <button key={x.id} type="button" onClick={() => document.querySelector(`[data-id="${CSS.escape(x.id)}"]`)?.focus()}>{x.label}<small>{x.statusText}</small></button>)}</div>
+      <div className="bmw-detail-actions">{node.place && <button type="button" className="bmw-detail-btn is-main" onClick={() => go(node.place)}>Open {node.place.product}</button>}{canSimulate && <><button type="button" className="bmw-detail-btn is-danger" onClick={() => apply(false)}>Stop for practice</button><button type="button" className="bmw-detail-btn" onClick={() => apply(true)}>Restore</button></>}</div>
+      {canSimulate && <p className="bmw-detail-note">This changes only the practice state. Restore the component when you finish testing.</p>}
+    </aside>
   )
 }
