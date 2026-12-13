@@ -4,26 +4,26 @@ import { seedVaultSecrets } from './brightmart-secrets.js'
 
 export const STEP_NOTES = {
   'p-golive-2': {
-    'Snowflake: deploy stock-dw-sys-api and load a snapshot': 'For the Key Vault secret, copy the private-key value from the DBA mail in Inbox.',
+    'Snowflake: deploy stock-dw-sys-api and load a snapshot': 'Prerequisite: in the Key Vault step immediately before this one, use the private-key value from the DBA mail in Inbox.',
   },
   'p-golive-3': {
-    'Kafka: deploy the order events and the warehouse events System APIs': 'For the Key Vault secret, copy the two Kafka passwords from Inbox: one for svc-order-api and one for svc-warehouse.',
+    'Kafka: deploy the order events and the warehouse events System APIs': 'Prerequisite: in the Key Vault step immediately before this one, use the two Kafka passwords from Inbox: one for svc-order-api and one for svc-warehouse.',
     'Service Bus: deploy store-pickup-sys-api and prove both paths': 'Where the connection strings are: Azure, the Service Bus queue pickup-ready, Shared access policies. Open pickup-send and copy the Primary connection string, then do the same for pickup-listen.',
   },
   'p-golive-4': {
     'FTP: deploy pos-export-sys-api, a binary zip in, a damaged zip out': 'ftp.password is the password you gave the user mule_pos_export when you created it earlier in this lab.',
-    'Blob: the SAS in brightmart-kv, then deploy and export': 'For the Key Vault secret, copy kv.client.secret from Inbox.',
+    'Blob: the SAS in brightmart-kv, then deploy and export': 'Prerequisite: in the Key Vault step immediately before this one, use kv.client.secret from Inbox.',
     'Files: deploy scanner-files-sys-api and see both kinds of scan': 'share.sas is the SAS token you created for the file share earlier in this lab: copy it where you created it.',
   },
   'p-golive-5': {
-    'Salesforce: deploy loyalty-crm-sys-api and see the members': 'For the Key Vault secret, use the practice password of the .jks file.',
+    'Salesforce: deploy loyalty-crm-sys-api and see the members': 'Prerequisite: in the Key Vault step immediately before this one, use the practice password of the .jks file.',
   },
   'p-golive-6': {
     'Shopify: the queue, both System APIs and the webhook': 'Both apps also need a client of Anypoint MQ: MQ, Client Apps, add shopify-sbx, then copy its ID and secret into the properties mq.clientId and mq.clientSecret of both apps, protected.',
   },
   'p-golive-7': {
-    'Epic: deploy epic-patients-sys-api and sync the patients': 'For the Key Vault secret, copy the keystore password from Inbox.',
-    'HL7: the interface BVH_ADT_LIS and hl7-adt-sys-api': 'For the Key Vault secret, copy the keystore password from Inbox.',
+    'Epic: deploy epic-patients-sys-api and sync the patients': 'Prerequisite: in the Key Vault step immediately before this one, use the keystore password from Inbox.',
+    'HL7: the interface BVH_ADT_LIS and hl7-adt-sys-api': 'Prerequisite: in the Key Vault step immediately before this one, use the keystore password from Inbox.',
     'HL7: start the interface and register a test patient': 'To finish the step, open the tab Bayview LIS: it lists the patient with MRN 990001.',
     'HL7: a message without PID-3 is answered AE and kept': 'To finish the step, open the tab Error store and look at the message kept there.',
   },

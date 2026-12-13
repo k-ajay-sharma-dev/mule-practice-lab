@@ -483,7 +483,7 @@ function Step({ step, index, answer, onAnswer }) {
     )
   return (
     <div className="pc-step">
-      <p>{step.how}</p>
+      <p className="pc-step-how">{step.how}</p>
       {step.code && (
         <div className="pc-code">
           <Copy text={step.code} />

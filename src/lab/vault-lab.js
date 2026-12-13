@@ -26,8 +26,17 @@ function vaultStep(rows, title) {
   }
 }
 
-const deployNote = (rows) =>
-  `Runtime Manager: set ${unique(rows.map((r) => r[2])).join(', ')} to from-key-vault, press Protect, and do not enter the real secret. GitHub, Secrets pipeline: choose ${unique(rows.map((r) => r[1])).join(' and then ')} and press Deploy all applications.`
+const deployNote = (rows) => {
+  const apps = unique(rows.map((r) => r[0]))
+  const envs = unique(rows.map((r) => r[1]))
+  const keys = unique(rows.map((r) => r[2]))
+  const appText = apps.length === 1 ? apps[0] : apps.join(' and ')
+  return [
+    `Secrets prerequisite: the real values are already in brightmart-kv. Do not copy a secret into Runtime Manager.`,
+    `Runtime Manager: deploy or open ${appText}. Set protected ${keys.join(', ')} to from-key-vault and press Protect.`,
+    `GitHub, Secrets pipeline: choose ${envs.join(' and ')} and press Deploy on the row for ${appText}. Do not use Deploy all applications.`,
+  ].join('\n\n')
+}
 
 // what the solution of the lab leaves in the vault
 function solveVault(state, rows) {
