@@ -36,7 +36,7 @@ function labelOf(model, n) {
   return `${n.label}, ${what}: ${n.statusText}${metrics ? `, ${metrics}` : ''} (${STATUS_WORD[n.status]}). ${lines} ${open}`
 }
 
-function Box({ model, node, lit, dim, selected, onEnter, onLeave, onSelect, go }) {
+function Box({ model, node, lit, dim, selected, onEnter, onLeave, onSelect }) {
   const cls = `bmw-box is-${node.status} k-${node.kind}${lit ? ' is-lit' : ''}${dim ? ' is-dim' : ''}${selected ? ' is-selected' : ''}`
   const style = { left: node.x, top: node.y, width: BOX_W, height: BOX_H }
   const body = (
@@ -231,7 +231,7 @@ export default function Architecture({ state, update, go }) {
           </svg>
           {model.order.flat().map((id) => {
             const n = model.byId.get(id)
-            return <Box key={id} model={model} node={n} lit={litNode(id)} dim={!matches(n) || Boolean(focus) && !litNode(id)} selected={selected === id} onEnter={setHover} onLeave={() => setHover(null)} onSelect={setSelected} go={go} />
+            return <Box key={id} model={model} node={n} lit={litNode(id)} dim={!matches(n) || Boolean(focus) && !litNode(id)} selected={selected === id} onEnter={setHover} onLeave={() => setHover(null)} onSelect={setSelected} />
           })}
         </div>
       </div>
