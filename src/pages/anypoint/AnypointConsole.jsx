@@ -1,5 +1,6 @@
 import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react'
 import { useKeepClear } from '../../lib/keepClear.js'
+import InboxWindow from './InboxWindow.jsx'
 import { advance, dayText, ENVS, finishDeploys, HOUR, MINUTE, nextJob } from '../../lab/platform.js'
 import { hasSide, sideView } from '../../lab/platform-sides.js'
 import { Btn } from './parts.jsx'
@@ -506,19 +507,11 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
           </aside>
         )}
         {mailOpen && (
-          <aside className="pc-inbox" aria-label="Inbox">
-            <div className="pc-inbox-bar">
-              <b>Inbox</b>
-              <button type="button" className="lab-btn" onClick={() => setMailOpen(false)}>
-                Close
-              </button>
-            </div>
-            <div className="pc-inbox-body">
-              <Suspense fallback={<p className="pc-empty">Opening the Inbox.</p>}>
-                <Inbox state={state} update={update} go={go} />
-              </Suspense>
-            </div>
-          </aside>
+          <InboxWindow onClose={() => setMailOpen(false)}>
+            <Suspense fallback={<p className="pc-empty">Opening the Inbox.</p>}>
+              <Inbox state={state} update={update} go={go} />
+            </Suspense>
+          </InboxWindow>
         )}
       </div>
     </div>

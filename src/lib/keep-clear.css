@@ -12,8 +12,8 @@ html .db .db-menu-back { right: var(--keep-right, 0px); }
 html .st-task-dock { z-index: 81; }
 
 /* the Inbox beside whatever is open, dialogs included */
-.pc-inbox { position: fixed; top: 0; bottom: 0; right: var(--keep-right, 0px); z-index: 1100; width: min(560px, calc(100vw - var(--keep-right, 0px))); display: flex; flex-direction: column; background: var(--pc-bg, var(--bg)); border-left: 1px solid var(--pc-line, var(--border)); box-shadow: -8px 0 24px rgb(0 0 0 / 0.35); }
-.pc-inbox-bar { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--pc-line, var(--border)); }
+.pc-inbox { position: fixed; top: 60px; right: var(--keep-right, 0px); z-index: 1100; width: min(560px, calc(100vw - var(--keep-right, 0px))); height: min(720px, calc(100vh - 80px)); min-width: 300px; min-height: 220px; max-width: 100vw; max-height: 100vh; resize: both; overflow: hidden; display: flex; flex-direction: column; background: var(--pc-bg, var(--bg)); border: 1px solid var(--pc-line, var(--border)); border-radius: 8px; box-shadow: 0 10px 34px rgb(0 0 0 / 0.45); }
+.pc-inbox-bar { cursor: move; touch-action: none; user-select: none; display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--pc-line, var(--border)); }
 .pc-inbox-body { flex: 1; min-height: 0; overflow: auto; }
 .pc-guide-mail { display: flex; justify-content: flex-end; padding: 6px 8px 0; }
-.st-task-dock-title .st-task-mail { margin-left: auto; margin-right: 8px; }
+html .st-task-dock-title .st-task-mail { margin-left: auto; margin-right: 10px; width: auto; height: auto; padding: 1px 8px; font-size: 12px; line-height: 18px; border: 1px solid var(--st-line, #8a8f98); border-radius: 4px; }
