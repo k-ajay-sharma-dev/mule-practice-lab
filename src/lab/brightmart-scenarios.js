@@ -1377,7 +1377,373 @@ const CASE_SLA = {
   ],
 }
 
-export const SCENARIOS = [ONE_ORDER, WHERE_IS_MY_ORDER, PAYMENT_DECLINED, CLICK_COLLECT, HANDHELD_WAVE, SUPPLIER_DELIVERY, SUPPLIER_INVOICE, PRICE_PROMO, STOPPED_CONSUMER, LAGGING_GROUP, TILL_OFFLINE, CASE_SLA]
+// ---------- the driver, wholesale, returns, hiring and stock counts ----------
+
+const DRIVER = { label: 'Driver app', href: '#/driver' }
+const delivery = (state, ctx) => ctx.orders.find(byCarrier) ?? null
+const since = (ctx) => ctx.run.start ?? 0
+const eventOf = (state, ctx, type, fits = () => true) => busEvents(state, { type, since: since(ctx) }).find(fits) ?? null
+const shippedCheck = (state, ctx) => {
+  const o = ctx.subject
+  if (!o) return no('Place the order first.')
+  return reached(o, 'IN_TRANSIT') ? yes(`Order ${o.orderId} is ${statusWords(o)}.`) : no(`Order ${o.orderId} is ${statusWords(o)}.`)
+}
+const placeStep = (words) => ({
+  id: 'place',
+  title: 'Place a home delivery order',
+  do: words,
+  open: [SHOP, PHONE],
+  hint: 'Choose Home delivery and pay with the card that is filled in.',
+  behind: 'The shop calls its Experience API, which hands the order to orders-prc-api: SAP reserves the stock, the payment is authorised and order.placed goes out.',
+  check: placed('home delivery order', byCarrier, 'for home delivery'),
+})
+const shipStep = {
+  id: 'ship',
+  title: 'Get the parcel on its way',
+  do: 'Sign in to Operations as tomas.reyes. In Warehouse, release the order in a wave, pick, pack and ship it. The handheld does the same.',
+  as: 'tomas.reyes',
+  open: [ops('warehouse', 'Warehouse'), HANDHELD],
+  hint: 'Warehouse > Create wave > Release, then pick every line, pack and ship.',
+  behind: 'warehouse-sys-api drives the warehouse system. Shipping posts the goods issue in SAP, gives the carrier the parcel and captures the payment.',
+  check: shippedCheck,
+}
+
+const DRIVER_DAY = {
+  id: 'driver-day',
+  title: 'The driver delivers a parcel',
+  level: 'Delivery',
+  summary: 'Follow a parcel onto the van: the driver starts the route, hands it over, and the customer sees it.',
+  roles: ['Customer (web shop)', 'tomas.reyes, Warehouse operator', 'pavel.marsh, Driver'],
+  subject: delivery,
+  steps: [
+    placeStep('Place a home delivery order in the web shop.'),
+    shipStep,
+    {
+      id: 'route',
+      title: 'Start the route',
+      do: 'Sign in to the Driver app as pavel.marsh and start the route.',
+      as: 'pavel.marsh',
+      open: [DRIVER],
+      hint: 'Start route scans every loaded parcel out for delivery.',
+      behind: 'The phone of the driver keeps each scan and sends it to the carrier system through carriers-sys-api. Without a connection the scan waits on the device.',
+      check: (state, ctx) => {
+        const o = ctx.subject
+        if (!o) return no('Place the order first.')
+        const out = list(state?.systemsOfRecord?.carriers?.[o.orderId]).some((x) => x.scan === 'out')
+        return out || reached(o, 'DELIVERED') ? yes(`${o.orderId} is out for delivery.`) : no(`${o.orderId} is not scanned out for delivery yet.`)
+      },
+    },
+    {
+      id: 'handover',
+      title: 'Hand the parcel over',
+      do: 'In the Driver app, open the stop of your order, choose Delivered and type who received it.',
+      as: 'pavel.marsh',
+      open: [DRIVER],
+      hint: 'Type Mara Quinn as the receiver.',
+      behind: 'order.delivered goes out: the proof of delivery is stored, Salesforce gets a task, and the reporting copies are updated.',
+      check: (state, ctx) => {
+        const o = ctx.subject
+        if (!o) return no('Place the order first.')
+        const stop = state?.driver?.stops?.[o.orderId]
+        return reached(o, 'DELIVERED') ? yes(`${o.orderId} delivered${stop?.receiver ? ` to ${stop.receiver}` : ''}.`) : no(`${o.orderId} is ${statusWords(o)}.`)
+      },
+    },
+    {
+      id: 'tracking',
+      title: 'The customer sees it',
+      do: 'Back in the web shop, open your orders and look at the tracking of the parcel.',
+      open: [SHOP],
+      hint: 'Open the order, then its tracking.',
+      behind: 'The shop asks its Experience API for the tracking: the shipment comes from the carrier system, not from a copy in the shop.',
+      check: (state, ctx) => {
+        const o = ctx.subject
+        if (!o) return no('Place the order first.')
+        const done = state?.driver?.stops?.[o.orderId]?.t ?? since(ctx)
+        return calls(state, SHOP_APPS, `/orders/${o.orderId}/tracking`, done).length ? yes(`The shop read the tracking of ${o.orderId}.`) : no(`Nobody opened the tracking of ${o.orderId} since the delivery.`)
+      },
+    },
+  ],
+}
+
+const tradeOrder = (state, ctx) => list(state?.wholesale?.orders).find((o) => (o.t ?? 0) >= since(ctx) && o.salesOrder) ?? null
+const WHOLESALE = {
+  id: 'wholesale-order',
+  title: 'A wholesale order from a business customer',
+  level: 'Partners',
+  summary: 'A trade customer orders in the partner portal at trade prices and pays on invoice. Find the order in SAP and in the order database.',
+  roles: ['buyer@driftwoodcafes.example, Wholesale buyer', 'lena.dorsey, Operations administrator'],
+  subject: tradeOrder,
+  steps: [
+    {
+      id: 'order',
+      title: 'Place the order in the partner portal',
+      do: 'Sign in to the partner portal as buyer@driftwoodcafes.example. In Wholesale, place a new order.',
+      as: 'buyer@driftwoodcafes.example',
+      open: [partners('wholesale', 'Wholesale')],
+      hint: 'The article and quantity that are filled in will do.',
+      behind: 'The portal calls partner-b2b-exp-api with the token of the partner. The trade price, SAP, the order database, Kafka and SQS follow.',
+      check: (state, ctx) => {
+        const o = ctx.subject
+        return o ? yes(`Order ${o.orderId}: ${o.qty} x ${o.sku}, EUR ${Number(o.total).toFixed(2)} on invoice.`) : no('No wholesale order since the scenario started.')
+      },
+    },
+    {
+      id: 'sap',
+      title: 'Find the SAP sales order',
+      do: 'Open SAP, transaction VA03, and find the sales order of your wholesale order. Type its number.',
+      open: [product('SAP', { tcode: 'VA03' }), ops('orders', 'Orders')],
+      ask: { label: 'SAP sales order number', placeholder: 'for example 12004' },
+      hint: 'The order number WO-... is the purchase order number of the SAP sales order.',
+      behind: 'The sales order is for the sold-to account of the trade customer, not for a web shop customer.',
+      check: (state, ctx) => {
+        const o = ctx.subject
+        if (!o) return no('Place the order first.')
+        if (!ctx.answer('sap')) return no('Type the number you found.')
+        return noZeros(ctx.answer('sap')) === noZeros(o.salesOrder) ? yes(`Sales order ${o.salesOrder} carries ${o.orderId}.`) : no('That is not the sales order of your order.')
+      },
+    },
+    {
+      id: 'database',
+      title: 'Find the row in the order database',
+      do: 'Open Databases, brightmart-sql, table dbo.orders. Find your order number and type its total.',
+      open: [product('Databases')],
+      ask: { label: 'Total in dbo.orders', placeholder: 'for example 39.12' },
+      hint: 'SELECT * FROM dbo.orders, then look for the WO- number.',
+      behind: 'orders-prc-api keeps the order in SQL Server. Reports and the back office read it from there.',
+      check: (state, ctx) => {
+        const o = ctx.subject
+        if (!o) return no('Place the order first.')
+        const row = sqlRows(state, 'dbo.orders').find((x) => x.order_id === o.orderId)
+        if (!row) return no(`No row of ${o.orderId} in dbo.orders.`)
+        return Math.abs(Number(norm(ctx.answer('database')).replace(/[^0-9.]/g, '')) - Number(row.total)) < 0.005 ? yes(`dbo.orders holds ${o.orderId} with ${Number(row.total).toFixed(2)}.`) : no(ctx.answer('database') ? 'That is not the total of your order.' : 'Type the total you found.')
+      },
+    },
+  ],
+}
+
+const refundOf = (state, ctx) => ctx.subject && eventOf(state, ctx, 'payment.refunded', (e) => e.payload?.orderId === ctx.subject.orderId)
+const CUSTOMER_RETURN = {
+  id: 'customer-return',
+  title: 'A customer returns an order and gets a refund',
+  level: 'Customer service',
+  summary: 'Deliver an order, return it as the customer and follow the money back.',
+  roles: ['Customer (web shop)', 'tomas.reyes, Warehouse operator', 'lena.dorsey, Operations administrator'],
+  subject: delivery,
+  steps: [
+    placeStep('Place a home delivery order in the web shop.'),
+    shipStep,
+    {
+      id: 'deliver',
+      title: 'Deliver it',
+      do: 'Deliver the parcel: in the Driver app (pavel.marsh), or in Operations > Shipments (lena.dorsey).',
+      open: [DRIVER, ops('shipments', 'Shipments')],
+      hint: 'Start the route, or scan Out for delivery, then Delivered.',
+      behind: 'Only a delivered order can be returned.',
+      check: (state, ctx) => {
+        const o = ctx.subject
+        if (!o) return no('Place the order first.')
+        return reached(o, 'DELIVERED') ? yes(`${o.orderId} is delivered.`) : no(`${o.orderId} is ${statusWords(o)}.`)
+      },
+    },
+    {
+      id: 'return',
+      title: 'Return it as the customer',
+      do: 'In the web shop, open the order and return it.',
+      open: [SHOP],
+      hint: 'Your orders > the order > Return.',
+      behind: 'The shop calls its Experience API, which hands the return to returns-prc-api.',
+      check: (state, ctx) => {
+        const o = ctx.subject
+        if (!o) return no('Place the order first.')
+        return o.status === 'RETURNED' || eventOf(state, ctx, 'order.returned', (e) => e.payload?.orderId === o.orderId) ? yes(`${o.orderId} is returned.`) : no(`${o.orderId} is ${statusWords(o)}.`)
+      },
+    },
+    {
+      id: 'refund',
+      title: 'Follow the money back',
+      do: 'Find the refund of your order: in Operations > Payments, or on the Kafka topic of the payments. Type the refunded amount.',
+      open: [ops('payments', 'Payments'), product('Kafka')],
+      ask: { label: 'Refunded amount in EUR', placeholder: 'for example 7.40' },
+      hint: 'Look for the payment of your order number and its refund.',
+      behind: 'payments-sys-api asks the payment provider to give the money back, and payment.refunded tells SAP, Salesforce and the reporting copies.',
+      check: (state, ctx) => {
+        const e = refundOf(state, ctx)
+        if (!e) return no('No refund of the order yet.')
+        const a = Number(norm(ctx.answer('refund')).replace(/[^0-9.]/g, ''))
+        return Math.abs(a - Number(e.payload.amount)) < 0.005 ? yes(`EUR ${Number(e.payload.amount).toFixed(2)} refunded.`) : no(ctx.answer('refund') ? 'That is not the refunded amount.' : 'Type the amount you found.')
+      },
+    },
+  ],
+}
+
+const newPo = (state, ctx) => eventOf(state, ctx, 'purchase-order.created')?.payload ?? null
+const vendorReturn = (state, ctx) => Object.values(state?.sap?.vendorReturns ?? {}).find((x) => (x.t ?? 0) >= since(ctx)) ?? null
+const returnStep = (id, title, words, as, open, hint, behind, ok, said) => ({
+  id, title, do: words, as, open, hint, behind,
+  check: (state, ctx) => {
+    const x = vendorReturn(state, ctx)
+    if (!x) return no('Send goods back first.')
+    return ok(x) ? yes(said(x)) : no(`Return ${x.id} is ${String(x.status).toLowerCase()}.`)
+  },
+})
+const SUPPLIER_RETURN = {
+  id: 'supplier-return',
+  title: 'Send goods back to the supplier',
+  level: 'Supply',
+  summary: 'Goods arrive, some go back: the return posts in SAP, the supplier acknowledges it and sends a credit note.',
+  roles: ['lena.dorsey, Operations administrator', 'tomas.reyes, Warehouse operator', 'accounts@northwindsupplies.example, Supplier'],
+  steps: [
+    {
+      id: 'order',
+      title: 'Order from the supplier',
+      do: 'In Operations > Inventory, reorder an article (or create a purchase order).',
+      as: 'lena.dorsey',
+      open: [ops('inventory', 'Inventory')],
+      hint: 'Any article and quantity.',
+      behind: 'purchasing-prc-api creates the purchase order in SAP and sends it to the supplier.',
+      check: (state, ctx) => {
+        const p = newPo(state, ctx)
+        return p ? yes(`Purchase order ${p.poId} created.`) : no('No purchase order since the scenario started.')
+      },
+    },
+    {
+      id: 'receive',
+      title: 'Receive the goods',
+      do: 'On the handheld, sign in as tomas.reyes and receive the purchase order.',
+      as: 'tomas.reyes',
+      open: [HANDHELD],
+      hint: 'Receive > your purchase order > confirm the quantity.',
+      behind: 'warehouse-sys-api posts the goods receipt in SAP, so the stock is there to send back.',
+      check: (state, ctx) => {
+        const p = newPo(state, ctx)
+        if (!p) return no('Order from the supplier first.')
+        return eventOf(state, ctx, 'stock.received', (e) => e.payload?.poId === p.poId) ? yes(`Goods of ${p.poId} received.`) : no(`Nothing of ${p.poId} is received yet.`)
+      },
+    },
+    {
+      id: 'send',
+      title: 'Send some of it back',
+      do: 'On the handheld choose Return to supplier (or Operations > Warehouse > Returns to suppliers) and send part of the delivery back.',
+      as: 'tomas.reyes',
+      open: [HANDHELD, ops('warehouse/returns', 'Returns to suppliers')],
+      hint: 'Pick the purchase order, the quantity and the reason.',
+      behind: 'SAP posts the return delivery (movement type 122): the stock leaves the books and the supplier gets a mail.',
+      check: (state, ctx) => {
+        const x = vendorReturn(state, ctx)
+        return x ? yes(`Return ${x.id} of ${x.poId}, EUR ${Number(x.amount).toFixed(2)}.`) : no('No return to the supplier since the scenario started.')
+      },
+    },
+    returnStep('acknowledge', 'The supplier acknowledges it', 'Sign in to the partner portal as accounts@northwindsupplies.example and acknowledge the return.', 'accounts@northwindsupplies.example', [partners('supply/returns', 'Returns')], 'Supply > Returns > Acknowledge.', 'The supplier goes through supplier-exp-api to purchasing-prc-api, which records it in SAP.', (x) => x.status !== 'SENT', (x) => `Return ${x.id} acknowledged.`),
+    returnStep('credit', 'The supplier sends the credit note', 'Still in the partner portal, send the credit note of the return.', 'accounts@northwindsupplies.example', [partners('supply/returns', 'Returns')], 'Type any credit note number, such as CN-1001.', 'The credit note posts in SAP, so finance owes the supplier less.', (x) => x.status === 'CREDITED', (x) => `Credit note ${x.credit?.number} posted for return ${x.id}.`),
+  ],
+}
+
+const hired = (state, ctx) => {
+  const c = list(state?.identity?.changes).find((x) => (x.t ?? 0) >= since(ctx) && String(x.what).startsWith('Account created'))
+  return c ? (state.identity.accounts?.[c.employeeId] ?? null) : null
+}
+const NEW_EMPLOYEE = {
+  id: 'new-employee',
+  title: 'HR hires someone and the account appears',
+  level: 'Operations',
+  summary: 'Nobody creates a Brightmart account by hand: hire in Workday, and the integration gives the new colleague a sign-in with the role of the job.',
+  roles: ['HR, in Workday', 'lena.dorsey, Operations administrator', 'The new colleague'],
+  subject: hired,
+  steps: [
+    {
+      id: 'hire',
+      title: 'Hire a person in Workday',
+      do: 'Open Workday and run Hire Employee with today as the hire date and a job such as Cashier or Picker.',
+      open: [product('Workday')],
+      hint: 'Keep the hire date today: a later date makes an account that is not active yet.',
+      behind: 'Workday tells hr-identity-sync, which reads the worker, maps the job profile to a Brightmart role and creates the account. It also publishes staff.access-changed.',
+      check: (state, ctx) => (ctx.subject ? yes(`Account ${ctx.subject.user} created with role ${ctx.subject.role}.`) : no('No new account since the scenario started. Is hr-identity-sync running?')),
+    },
+    {
+      id: 'account',
+      title: 'Find the new account',
+      do: 'In Operations > Administration, find the new person. Type the user name.',
+      as: 'lena.dorsey',
+      open: [ops('administration', 'Administration'), logs('hr-identity-sync')],
+      ask: { label: 'New user name', placeholder: 'first.last' },
+      hint: 'The access changes list shows what the sync created.',
+      behind: 'The sign-in reads these accounts, so a leaver can no longer get in and a mover gets the screens of the new role.',
+      check: (state, ctx) => {
+        const a = ctx.subject
+        if (!a) return no('Hire someone first.')
+        return norm(ctx.answer('account')) === norm(a.user) ? yes(`${a.name}, ${a.role}.`) : no(ctx.answer('account') ? 'That is not the new user name.' : 'Type the user name you found.')
+      },
+    },
+    {
+      id: 'signin',
+      title: 'The new colleague signs in',
+      do: 'Sign out, then sign in with the new user name and the practice password.',
+      open: [ops('', 'Home')],
+      hint: 'The practice password is the one shown on the sign-in page.',
+      behind: 'The role decides which screens open. Every sign-in is written to the audit.',
+      check: (state, ctx) => {
+        const a = ctx.subject
+        if (!a) return no('Hire someone first.')
+        const ok = list(state?.identity?.audit).some((x) => x.who === a.user && x.when >= ctx.run.startedAt && /^success|^signed in/i.test(x.result))
+        return ok ? yes(`${a.user} signed in.`) : no(`${a.user} has not signed in yet.`)
+      },
+    },
+  ],
+}
+
+const counted = (state, ctx) => busEvents(state, { type: 'stock.counted', since: since(ctx) }).filter((e) => e.payload?.storeId).at(-1)?.payload ?? null
+const STOCK_COUNT = {
+  id: 'stock-count',
+  title: 'A store counts its stock',
+  level: 'Stores',
+  summary: 'Count a shelf in a store and find the figure in the database and the file on the stock share.',
+  roles: ['jade.murphy, Store associate', 'You, in the system screens'],
+  subject: counted,
+  steps: [
+    {
+      id: 'count',
+      title: 'Count a product',
+      do: 'Sign in to Operations as jade.murphy. In Store, choose Stock counts and count one product.',
+      as: 'jade.murphy',
+      open: [ops('store/counts', 'Stock counts')],
+      hint: 'Choose a store, a product and the units on the shelf.',
+      behind: 'store-tablet-exp-api shows the stock, then the count goes to the database, a file share, Service Bus and Kafka.',
+      check: (state, ctx) => (ctx.subject ? yes(`${ctx.subject.storeId}: ${ctx.subject.qty} x ${ctx.subject.sku} counted.`) : no('No stock count since the scenario started.')),
+    },
+    {
+      id: 'database',
+      title: 'Find the figure in the database',
+      do: 'Open Databases, brightmart-sql, table dbo.pos_store_stock. Type the on_hand of your store and product.',
+      open: [product('Databases')],
+      ask: { label: 'on_hand', placeholder: 'a number' },
+      hint: 'SELECT * FROM dbo.pos_store_stock',
+      behind: 'This is the table the tills read the stock of their store from.',
+      check: (state, ctx) => {
+        const c = ctx.subject
+        if (!c) return no('Count a product first.')
+        return ctx.answer('database') && Number(norm(ctx.answer('database'))) === Number(c.qty) ? yes(`on_hand is ${c.qty}.`) : no(ctx.answer('database') ? 'That is not the figure of your count.' : 'Type the figure you found.')
+      },
+    },
+    {
+      id: 'file',
+      title: 'Find the count file',
+      do: 'Open Azure Files, account brightmartstore, share stock-share, folder counts. Type the name of your file.',
+      open: [product('Azure Files')],
+      ask: { label: 'File name', placeholder: 'S-12-H-100-...csv' },
+      hint: 'The name starts with the store and the product.',
+      behind: 'An older system of the stores picks the counts up as files. The same count, a second way out.',
+      check: (state, ctx) => {
+        const c = ctx.subject
+        if (!c) return no('Count a product first.')
+        const a = norm(ctx.answer('file')).split('/').at(-1)
+        if (!a) return no('Type the file name you found.')
+        return a.startsWith(norm(`${c.storeId}-${c.sku}-`)) && a.endsWith('.csv') ? yes(a) : no('That is not the file of your count.')
+      },
+    },
+  ],
+}
+
+export const SCENARIOS = [ONE_ORDER, WHERE_IS_MY_ORDER, PAYMENT_DECLINED, CLICK_COLLECT, HANDHELD_WAVE, SUPPLIER_DELIVERY, SUPPLIER_INVOICE, PRICE_PROMO, STOPPED_CONSUMER, LAGGING_GROUP, TILL_OFFLINE, CASE_SLA, DRIVER_DAY, WHOLESALE, CUSTOMER_RETURN, SUPPLIER_RETURN, NEW_EMPLOYEE, STOCK_COUNT]
 export const scenarioOf = (id) => SCENARIOS.find((x) => x.id === id) ?? null
 
 // ---------- progress ----------
