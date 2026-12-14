@@ -14,8 +14,7 @@ import { Button, EmptyState, EnterpriseProvider, formatDateTime, Icon, useToast 
 import './enterprise.css'
 import LiveTrace from '../brightmart/LiveTrace.jsx'
 import useDrawerFocus from '../brightmart/useDrawerFocus.js'
-import { viewCall } from '../../lab/brightmart-shop.js'
-import { screenCall } from './screen-calls.js'
+import { portalCall, useScreenCall } from '../brightmart/screen-calls.js'
 
 const NAV_KEY = 'bm.nav.collapsed'
 // at this width and below the navigation is a drawer (enterprise.css, @media (max-width: 900px))
@@ -107,14 +106,7 @@ function Shell({ portal, session }) {
     [update, toast],
   )
   // opening a screen reads through its API, once each time you come to it, so Live trace shows it
-  const call = allowed ? screenCall(portal, module.id, path ? path.split('/') : []) : null
-  const callKey = call ? `${call.app} ${call.path}` : ''
-  const called = useRef('')
-  useEffect(() => {
-    if (called.current === callKey) return
-    called.current = callKey
-    if (callKey) update((s) => viewCall(s, call))
-  }, [callKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  useScreenCall(allowed ? portalCall(portal, module.id, path ? path.split('/') : []) : null, update)
   const platform = canOpenPlatform(session) ? (place) => openPlatformAt(update, place) : null
 
   const signOut = () => {

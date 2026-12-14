@@ -12,6 +12,7 @@ import { PASSWORD, readSession, signIn, signOut, USERS, withAudit } from './sess
 import * as T from './tasks.js'
 import './handheld.css'
 import LiveTrace from '../brightmart/LiveTrace.jsx'
+import { callOf, useScreenCall } from '../brightmart/screen-calls.js'
 
 const FLOWS = { pick: PickFlow, pack: PackFlow, receive: ReceiveFlow, putaway: PutawayFlow, count: CountFlow, lookup: LookupFlow, return: ReturnFlow }
 
@@ -112,6 +113,27 @@ function Menu({ state, open, session, onOut, sound, setSound }) {
   )
 }
 
+// what a screen of the handheld reads: the order to pick or pack, the delivery to receive, else the stock of the article
+function handheldCall(screen, state) {
+  const api = 'warehouse-handheld-exp-api'
+  if (screen === 'pick') {
+    const work = T.pickWork(state)
+    const id = (work.tasks[0] ?? work.waiting[0])?.orderId
+    return callOf('handheld', api, 'the order to pick', id, `/orders/${id}`)
+  }
+  if (screen === 'pack') {
+    const id = (T.packQueue(state)[0] ?? T.loadQueue(state)[0])?.orderId
+    return callOf('handheld', api, 'the order to pack', id, `/orders/${id}`)
+  }
+  if (screen === 'receive') {
+    const id = T.receiveQueue(state)[0]?.id
+    return callOf('handheld', api, 'the purchase order', id, `/purchase-orders/${id}`)
+  }
+  if (screen === 'menu') return null
+  const sku = T.countTasks(state)[0]?.sku ?? 'H-100'
+  return callOf('handheld', api, 'the stock of', sku, `/availability/${sku}`)
+}
+
 export default function Handheld() {
   const { state, run, update } = useWarehouse()
   const audit = useCallback((entry) => update((s) => withAudit(s, entry)), [update])
@@ -127,6 +149,8 @@ export default function Handheld() {
       document.title = before
     }
   }, [])
+
+  useScreenCall(session ? handheldCall(screen, state) : null, update)
 
   const say = useCallback(
     (kind, text) => {

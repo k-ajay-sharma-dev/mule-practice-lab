@@ -16,7 +16,7 @@ import { deepClone } from './clone.js'
 import { at, callApi, newApi, newApp } from './platform.js'
 import { change, creds, OPS, policy } from './platform-kit.js'
 import { LAYER_PROPERTY } from './platform-led.js'
-import { callsOf, DEPLOYED, ESTATE, OPERATIONS_API, SAMPLE, secretOf, urlKey } from './platform-enterprise-packages.js'
+import { callsOf, DEPLOYED, ESTATE, CHANNEL_APIS, SAMPLE, secretOf, urlKey } from './platform-enterprise-packages.js'
 import { ensureMerch } from './brightmart-merch.js'
 import { merchApps } from './brightmart-merch-feeds.js'
 import { BRIGHTMART_BUSINESS, BRIGHTMART_CUSTOMERS, seedAccounts } from './platform-salesforce.js'
@@ -85,7 +85,7 @@ const CHANNEL_CONTRACTS = {
   'web-shop-exp-api': () => [ok('Brightmart Web Shop')],
   'mobile-app-exp-api': () => [ok('Brightmart Mobile App')],
   'store-tablet-exp-api': () => [ok('Store Tablet')],
-  'operations-exp-api': () => [ok('Brightmart Operations')],
+  ...Object.fromEntries(CHANNEL_APIS.map((d) => [d.name, () => [ok(d.client.name)]])),
   'carrier-exp-api': () => [ok('Bayline Logistics'), ok('Kestrel Parcel')],
   // a new partner is waiting in Sandbox: Gold needs a manual approval
   'partner-b2b-exp-api': (env) => [ok('Driftwood Cafes', 'Gold'), ...(env === 'Sandbox' ? [{ client: 'Pelican Wholesale', tier: 'Gold', status: 'pending', t: at(0, 16, 20) }] : [])],
@@ -129,19 +129,16 @@ function appOf(s, def, i, env, build = def.build) {
   })
 }
 
-// ---------- the Operations portal ----------
+// ---------- the staff and driver apps ----------
 
-export const OPERATIONS_CLIENT = { name: 'Brightmart Operations', clientId: 'bop-7f42', clientSecret: 'bop-secret-19' }
-
-// Adds operations-exp-api to a Sandbox that runs the estate: the API, the application, its own client and the contracts
-// on the APIs it calls, and the client of the portal. A state that has it comes back as it is.
-export function withOperations(state) {
-  const def = OPERATIONS_API
+// Adds the Experience API of one of these apps to a Sandbox that runs the estate: the API, the application, its own
+// client and the contracts on the APIs it calls, and the client of the app. A state that has it comes back as it is.
+export function withChannelApi(state, def) {
   if (state.apps.some((a) => a.name === def.name && a.env === 'Sandbox') || !state.apps.some((a) => a.name === 'orders-prc-api')) return state
   const s = deepClone(state)
-  const at = ESTATE.length
+  const at = ESTATE.length + CHANNEL_APIS.indexOf(def)
   s.assets.push(assetOf(def, at))
-  s.clients.push(structuredClone(OPERATIONS_CLIENT), clientOf(def))
+  s.clients.push(structuredClone(def.client), clientOf(def))
   s.apis.push(apiOf(def, at, 'Sandbox'))
   s.apps.push(appOf(s, def, at, 'Sandbox'))
   for (const name of callsOf(def)) s.apis.find((a) => a.env === 'Sandbox' && a.label === `${name}-sbx`)?.contracts.push(ok(def.name))

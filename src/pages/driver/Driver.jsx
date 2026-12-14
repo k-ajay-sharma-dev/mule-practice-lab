@@ -7,6 +7,7 @@ import { when } from '../../lab/brightmart-sor.js'
 import LiveTrace from '../brightmart/LiveTrace.jsx'
 import { canUseDriver, checkSignIn, clearSession, PRACTICE_PASSWORD, recordAudit, saveSession, useSession } from '../enterprise/auth.js'
 import { useEnterpriseState } from '../enterprise/useEnterprise.js'
+import { callOf, useScreenCall } from '../brightmart/screen-calls.js'
 import './driver.css'
 
 const OUTCOMES = { delivered: 'Delivered', failed: 'Failed', returned: 'Returned' }
@@ -132,6 +133,9 @@ export function DriverApp({ state, update, embedded }) {
       document.title = before
     }
   }, [embedded])
+
+  // opening a stop reads the parcel; inside a lab the phone is on the data of the lab, which reading must not change
+  useScreenCall(!embedded && session && openId ? callOf('driver', 'driver-exp-api', 'the stop', openId, `/shipments/${openId}`) : null, update)
 
   // one action of the engine on the newest state
   const run = (fn, args) => {

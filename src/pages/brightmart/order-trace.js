@@ -25,7 +25,7 @@ const okStatus = (n) => n >= 200 && n < 400
 // the shop calls of this order: the checkout that made it, and every call that named it
 export function stepsOf(state, orderId) {
   const quoted = `"orderId":"${orderId}"`
-  return (state.shopTrace ?? []).filter((st) => st.channel !== 'screen' && String(st.req?.p ?? '').includes(`/${orderId}`) || String(st.req?.body ?? '').includes(quoted) || String(st.res?.body ?? '').includes(quoted))
+  return (state.shopTrace ?? []).filter((st) => !st.screen && st.channel !== 'screen' && String(st.req?.p ?? '').includes(`/${orderId}`) || String(st.req?.body ?? '').includes(quoted) || String(st.res?.body ?? '').includes(quoted))
 }
 
 function hopRows(hop, t, depth, rows) {

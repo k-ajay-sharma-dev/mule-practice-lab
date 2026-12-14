@@ -209,21 +209,41 @@ export const ESTATE = [
     r('POST', '/shipment-events', { received: true }, [['shipments-prc-api', 'POST', '/shipment-events']], 202),
   ], { type: 'ShipmentEvent', build: '0.9.0', planned: true }),
 ]
-// The Experience API of the Operations portal. It is not part of the estate the labs build: the Brightmart apps put it
-// in place when a screen first reads through it (platform-enterprise.js withOperations).
-const read = (path, sample, app, theirs = path) => r('GET', path, sample, [[app, 'GET', theirs]])
-export const OPERATIONS_API = exp('operations-exp-api', 'Operations Experience API', 'Operations', 'Operations team', 'Experience layer for the screens of the Operations portal. Called by the Brightmart Operations client.', [
-  read('/orders/{orderId}', { orderId: '{orderId}', status: 'SHIPPED' }, 'orders-prc-api'),
-  read('/customers', { customers: 1 }, 'customers-sys-api'),
-  read('/customers/{customerId}', { customerId: '{customerId}', tier: 'Gold' }, 'customers-prc-api', '/customers/{customerId}/profile'),
-  read('/products', { products: 1 }, 'catalog-prc-api'),
-  read('/products/{sku}', { sku: '{sku}' }, 'catalog-prc-api'),
-  read('/price-lists', { priceLists: 1 }, 'prices-sys-api'),
-  read('/prices/{sku}', { sku: '{sku}', price: 1.99 }, 'prices-sys-api'),
-  read('/availability/{sku}', { sku: '{sku}', atp: 332 }, 'availability-prc-api'),
-  read('/shipments/{orderId}', { orderId: '{orderId}', status: 'IN_TRANSIT' }, 'shipments-prc-api'),
-], { type: 'OperationsView', build: '1.0.0' })
-export const estateDef = (name) => (name === OPERATIONS_API.name ? OPERATIONS_API : ESTATE.find((d) => d.name === name))
+// The Experience APIs of the staff and driver apps. They are not part of the estate the labs build: the Brightmart apps
+// put them in place when a screen first reads through them (platform-enterprise.js withChannelApis). flows names the
+// flow of each route in the Studio project, client the application that calls the API.
+const channelApi = (name, title, domain, team, who, client, reads, type) => ({
+  ...exp(name, title, domain, team, who, reads.map(([, path, sample, app, theirs = path]) => r('GET', path, sample, [[app, 'GET', theirs]])), { type, build: '1.0.0' }),
+  client,
+  flows: Object.fromEntries(reads.map(([flow, path]) => [path, flow])),
+})
+export const OPERATIONS_API = channelApi('operations-exp-api', 'Operations Experience API', 'Operations', 'Operations team', 'Experience layer for the screens of the Operations portal. Called by the Brightmart Operations client.', { name: 'Brightmart Operations', clientId: 'bop-7f42', clientSecret: 'bop-secret-19' }, [
+  ['get-order', '/orders/{orderId}', { orderId: '{orderId}', status: 'SHIPPED' }, 'orders-prc-api'],
+  ['get-customers', '/customers', { customers: 1 }, 'customers-sys-api'],
+  ['get-customer', '/customers/{customerId}', { customerId: '{customerId}', tier: 'Gold' }, 'customers-prc-api', '/customers/{customerId}/profile'],
+  ['get-products', '/products', { products: 1 }, 'catalog-prc-api'],
+  ['get-product', '/products/{sku}', { sku: '{sku}' }, 'catalog-prc-api'],
+  ['get-price-lists', '/price-lists', { priceLists: 1 }, 'prices-sys-api'],
+  ['get-price', '/prices/{sku}', { sku: '{sku}', price: 1.99 }, 'prices-sys-api'],
+  ['get-availability', '/availability/{sku}', { sku: '{sku}', atp: 332 }, 'availability-prc-api'],
+  ['get-shipment', '/shipments/{orderId}', { orderId: '{orderId}', status: 'IN_TRANSIT' }, 'shipments-prc-api'],
+], 'OperationsView')
+export const TILL_API = channelApi('store-till-exp-api', 'Store Till Experience API', 'Stores', 'Store Systems team', 'Experience layer for the tills of the stores. Called by the Brightmart Till client.', { name: 'Brightmart Till', clientId: 'btl-2c85', clientSecret: 'btl-secret-33' }, [
+  ['get-store-dashboard', '/stores/{storeId}/dashboard', { storeId: '{storeId}', revenue: 14250 }, 'store-ops-prc-api'],
+  ['get-store-stock', '/stores/{storeId}/stock/{sku}', { storeId: '{storeId}', sku: '{sku}', onHand: 14 }, 'pos-sys-api'],
+  ['get-product', '/products/{sku}', { sku: '{sku}' }, 'catalog-prc-api'],
+], 'TillView')
+export const HANDHELD_API = channelApi('warehouse-handheld-exp-api', 'Warehouse Handheld Experience API', 'Warehouse', 'Warehouse team', 'Experience layer for the handhelds of the warehouse floor. Called by the Brightmart Handheld client.', { name: 'Brightmart Handheld', clientId: 'bhh-9a17', clientSecret: 'bhh-secret-64' }, [
+  ['get-order', '/orders/{orderId}', { orderId: '{orderId}', status: 'PICKING' }, 'orders-prc-api'],
+  ['get-purchase-order', '/purchase-orders/{poId}', { poId: '{poId}', status: 'CONFIRMED' }, 'purchasing-prc-api'],
+  ['get-availability', '/availability/{sku}', { sku: '{sku}', atp: 332 }, 'availability-prc-api'],
+], 'HandheldView')
+export const DRIVER_API = channelApi('driver-exp-api', 'Driver Experience API', 'Transport', 'Transport team', 'Experience layer for the phone of the delivery drivers. Called by the Brightmart Driver client.', { name: 'Brightmart Driver', clientId: 'bdr-5e40', clientSecret: 'bdr-secret-27' }, [
+  ['get-shipment', '/shipments/{orderId}', { orderId: '{orderId}', status: 'IN_TRANSIT' }, 'shipments-prc-api'],
+  ['get-order', '/orders/{orderId}', { orderId: '{orderId}', status: 'SHIPPED' }, 'orders-prc-api'],
+], 'DriverView')
+export const CHANNEL_APIS = [OPERATIONS_API, TILL_API, HANDHELD_API, DRIVER_API]
+export const estateDef = (name) => CHANNEL_APIS.find((d) => d.name === name) ?? ESTATE.find((d) => d.name === name)
 // the property that holds the address of an app: orders-prc-api is called through orders-prc.url
 export const urlKey = (name) => `${name.replace('-api', '')}.url`
 // a planned API is designed and published in Exchange, and not deployed yet
@@ -791,7 +811,7 @@ export const ENTERPRISE_PACKAGES = { ...Object.fromEntries(DEPLOYED.map((d) => [
 
 // The joiner, mover and leaver sync of the staff; brightmart-staff.js does its work. Workday tells it of each Hire,
 // Change Job and Terminate, and every 5 minutes it looks for effective dates that came due.
-ENTERPRISE_PACKAGES[OPERATIONS_API.name] = toPackage(OPERATIONS_API)
+for (const def of CHANNEL_APIS) ENTERPRISE_PACKAGES[def.name] = toPackage(def)
 ENTERPRISE_PACKAGES['hr-identity-sync'] = {
   note: 'Joiner, mover and leaver sync. Reads the business process events of Workday with the custom report raas.report of raas.owner (RaaS) and the job of each worker with Get_Workers, both as workday.username with the secure workday.password, and creates, changes or disables the account in the Brightmart sign-in. The role comes from the job profile.',
   layer: 'Process',

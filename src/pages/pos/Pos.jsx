@@ -13,6 +13,7 @@ import { canOpen, checkSignIn, clearSession, PRACTICE_PASSWORD, recordAudit, sav
 import { catalog, DEFAULT_FLOAT, exchange, pendingText, FLOOR_LIMIT, itemOf, lookup, MAX_QTY, memberOf, onlineReturn, pointsFor, queueOf, quoteReturn, NO_RECEIPT_CASH_LIMIT, receiptsOf, resumeSale, RETURN_REASONS, returnSale, sale, storeOf, storeOfTeam, STORES, suspendedOf, suspendSale, syncQueue, tillClose, tillReport, totalsOf, voidSale, withPromotion } from '../../lab/brightmart-pos.js'
 import { DEPARTMENTS } from '../../lab/platform-shop.js'
 import LiveTrace from '../brightmart/LiveTrace.jsx'
+import { callOf, useScreenCall } from '../brightmart/screen-calls.js'
 import { useTraffic } from '../brightmart/useTraffic.js'
 import { usePos } from './usePos.js'
 import { at, Dialog, eur, Keypad, Receipt, ReturnDialog, SupervisorDialog, TillReport } from './parts.jsx'
@@ -114,6 +115,8 @@ export default function Pos() {
   }, [])
 
   const audit = useCallback((entry) => update((s) => recordAudit(s, { portal: 'pos', ...entry })), [update])
+  // the till reads the figures of its store when it opens, and again for another store
+  useScreenCall(allowed ? callOf('pos', 'store-till-exp-api', 'the store', store, `/stores/${store}/dashboard`) : null, update)
   const signIn = (name, password) => {
     const r = checkSignIn(name, password)
     if (!r.ok) {
@@ -135,16 +138,19 @@ export default function Pos() {
   }
 
   if (!allowed) return <SignIn session={session} onSignIn={signIn} onSignOut={signOut} />
-  return <Till key={session.user} session={session} store={store} setStore={setStore} state={state} run={run} audit={audit} waiting={waiting} down={down} onSignOut={signOut} />
+  return <Till key={session.user} session={session} store={store} setStore={setStore} state={state} run={run} update={update} audit={audit} waiting={waiting} down={down} onSignOut={signOut} />
 }
 
-function Till({ session, store, setStore, state, run, audit, waiting, down, onSignOut }) {
+function Till({ session, store, setStore, state, run, update, audit, waiting, down, onSignOut }) {
   const [basket, setBasket] = useState(() => {
     const b = readBasket()
     return b && b.store === store ? { lines: b.lines, loyalty: b.loyalty ?? null, ret: b.ret ?? null } : emptyBasket()
   })
   const [selected, setSelected] = useState(() => Math.max(0, (readBasket()?.lines?.length ?? 0) - 1))
   const [input, setInput] = useState('')
+  // the article scanned last: the till reads what the store has of it
+  const sku = basket.lines.at(-1)?.sku
+  useScreenCall(callOf('pos', 'store-till-exp-api', 'the store stock of', sku, `/stores/${store}/stock/${sku}`), update)
   const [mode, setMode] = useState('sale') // sale | pay | receipt | items | eod | journal
   const [dialog, setDialog] = useState(null)
   const [message, setMessage] = useState({ kind: 'info', text: 'Scan an item or key in its code, then Enter.' })

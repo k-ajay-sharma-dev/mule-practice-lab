@@ -1,7 +1,8 @@
 // What the Brightmart web shop and mobile app do when a customer uses them. Every action is a real call of the
 // channel's Experience API in the practice console, so it runs through the API layers into the systems, and the same trace the Landscape page draws
 // comes back with it. The shop data it works on is state.shop (see platform-shop.js).
-import { OPERATIONS_CLIENT, withOperations } from './platform-enterprise.js'
+import { withChannelApi } from './platform-enterprise.js'
+import { estateDef } from './platform-enterprise-packages.js'
 import { deepClone } from './clone.js'
 import { runStep } from './landscape-run.js'
 import { availableOf, fillSap, orderedOf } from './platform-sap.js'
@@ -77,14 +78,17 @@ const parse = (text) => {
 
 export const TRACE_KEEP = 30 // the calls Live trace remembers, in the state so every tab sees them
 
-// A screen of Operations or the partner portal reads through its API: the same run as a call of the shop, kept in the
-// trace. call: { title, app, path } (pages/enterprise/screen-calls.js)
-export function viewCall(state, { title, app, path }) {
+// A screen of a staff app, the driver app or the partner portal reads through its API: the same run as a call of the
+// shop, kept in the trace. call: { title, app, path, screen } (pages/brightmart/screen-calls.js)
+export function viewCall(state, { title, app, path, screen }) {
   const trace = { steps: [] }
-  const ready = withOperations(withShop(state))
-  const next = runStep(ready.systemsOfRecord ? ready : { ...ready, systemsOfRecord: {} }, SHOP_ENV, {}, { kind: 'api', title, as: OPERATIONS_CLIENT.name, app, m: 'GET', p: () => path, keep: 600 }, {}, trace)
+  const def = estateDef(app)
+  const ready = def?.client ? withChannelApi(withShop(state), def) : withShop(state)
+  // the app's own client, or for a partner API the partner that has a contract, with its token
+  const as = def?.client?.name ?? ready.apis.find((a) => a.env === SHOP_ENV && a.label === `${app}-sbx`)?.contracts.find((c) => c.status === 'approved')?.client
+  const next = runStep(ready.systemsOfRecord ? ready : { ...ready, systemsOfRecord: {} }, SHOP_ENV, {}, { kind: 'api', title, as, app, m: 'GET', p: () => path, keep: 600, ...(!def?.client && { token: 'valid' }) }, {}, trace)
   // reading changes nothing in the systems
-  const step = { ...trace.steps[0], landed: [], channel: 'screen' }
+  const step = { ...trace.steps[0], landed: [], screen }
   return { ...next, shopTrace: [...(next.shopTrace ?? []), step].slice(-TRACE_KEEP) }
 }
 

@@ -171,7 +171,7 @@ function titleOf(e) {
   if (t === 'signin.failed') return `Sign-in failed for ${p.user ?? e.key}`
   return `${e.title ?? t} (${e.key})`
 }
-const channelOf = (step) => (step.channel === 'screen' ? 'ops' : /^Phone:/.test(step.title ?? '') || step.root?.app === 'mobile-app-exp-api' ? 'phone' : 'shop')
+const channelOf = (step) => (step.screen ? step.screen : step.channel === 'screen' ? 'ops' : /^Phone:/.test(step.title ?? '') || step.root?.app === 'mobile-app-exp-api' ? 'phone' : 'shop')
 const stepTitle = (step) => String(step.title ?? `${step.req?.m} ${step.req?.p}`).replace(/^(Web|Phone):\s*/, '')
 
 function refsOf(e) {
