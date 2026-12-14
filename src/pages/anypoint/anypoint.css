@@ -3486,3 +3486,5 @@ tr.ms-gr-bad td { color: #b10e1c; }
   flex: 1;
   min-height: 600px;
 }
+.pl-how { margin: 8px 0; padding-left: 18px; display: grid; gap: 6px; list-style: decimal; }
+.pl-how > li { display: list-item !important; border: 0 !important; background: none !important; padding: 0 !important; margin: 0; }

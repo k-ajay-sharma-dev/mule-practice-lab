@@ -14,6 +14,7 @@ import { isState, keepRun, read, readMarks, runKey, useSaved, writeMarks } from 
 import { LAB_CHECKPOINT_KEY, onRemoteChange, writeLocal } from '../../store/local.js'
 import { review, withTicket } from '../../lab/jira.js'
 import { addLateMarks, restoreRun } from '../../lab/late-steps.js'
+import { sentences } from '../../lab/vault-lab.js'
 import { LabBench, LabPanel } from './LabPanels.jsx'
 
 const LAB_KEY = 'pl.lab.console' // the lab worked on last, which also goes to the account
@@ -467,6 +468,19 @@ function readingOf(lab, shown, howHidden, finished) {
   return { label: 'Read the scenario', text: lab.scenario }
 }
 
+// a long step is read one action at a time
+function How({ text }) {
+  const lines = sentences(text)
+  if (lines.length < 3) return <p className="pc-step-how">{text}</p>
+  return (
+    <ol className="pl-how">
+      {lines.map((line, i) => (
+        <li key={i}>{line}</li>
+      ))}
+    </ol>
+  )
+}
+
 function Step({ step, index, answer, onAnswer }) {
   if (step.ask)
     return (
@@ -483,7 +497,7 @@ function Step({ step, index, answer, onAnswer }) {
     )
   return (
     <div className="pc-step">
-      <p className="pc-step-how">{step.how}</p>
+      <How text={step.how} />
       {step.code && (
         <div className="pc-code">
           <Copy text={step.code} />

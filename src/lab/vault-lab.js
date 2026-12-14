@@ -2,6 +2,7 @@
 // deploy: put the secret in the vault. The deploy step then says to type the placeholder and run the Secrets pipeline.
 // Which steps these are is worked out from the labs (scripts/build-vault-steps.js writes vault-steps.json).
 import STEPS from './vault-steps.json' with { type: 'json' }
+import { STEP_NOTES } from './step-notes.js'
 import { addVersion, PIPELINE, PIPELINE_ROLE, VAULT } from './brightmart-secrets.js'
 import { setVaultAccess, setVaultRoles, vaultPerms } from './platform-systems.js'
 
@@ -18,24 +19,31 @@ function vaultStep(rows, title) {
   return {
     title,
     how: missing.length
-      ? `Azure, Key vaults, brightmart-kv, Secrets, Generate/Import: create the missing secrets below with the listed values. ${ACCESS}`
+      ? `Azure, Key vaults, brightmart-kv, Secrets, Generate/Import: create the missing secrets below with the listed values. Where it says your own value, it is one you made or copied earlier (a client secret is in Exchange, My applications). ${ACCESS}`
       : `Azure, Key vaults, brightmart-kv, Secrets: verify the required secrets exist. ${ACCESS}`,
-    ...(missing.length && { code: missing.map(([app, env, key, name]) => `${name}\n   value of ${key} (${app}, ${env})`).join('\n') }),
+    ...(missing.length && { code: missing.map(([app, env, key, name, , , value]) => `${name}\n   ${value ? `value: ${value}` : `your own value`} (${key}, ${app}, ${env})`).join('\n') }),
     done: (s) => allowed(s) && rows.every((r) => stored(s, r[3])),
     vaultStep: true,
   }
 }
 
-const deployNote = (rows) => {
-  const apps = unique(rows.map((r) => r[0]))
-  const envs = unique(rows.map((r) => r[1]))
+// a step text as its sentences: the panel shows one numbered line for each
+export const sentences = (text) => String(text ?? '').split(/(?<=[.;])\s+(?=[A-Z0-9(])|\n+/).map((x) => x.trim()).filter(Boolean)
+
+// The deploy step in the order it is done: what to type for a secret comes first, the Secrets pipeline right after the
+// Deploy, and nothing that reads as "type the real value here".
+function deployHow(how, rows) {
+  const apps = unique(rows.map((r) => r[0])).join(' and ')
+  const envs = unique(rows.map((r) => r[1])).join(' and ')
   const keys = unique(rows.map((r) => r[2]))
-  const appText = apps.length === 1 ? apps[0] : apps.join(' and ')
-  return [
-    `Secrets prerequisite: the real values are already in brightmart-kv. Do not copy a secret into Runtime Manager.`,
-    `Runtime Manager: deploy or open ${appText}. Set protected ${keys.join(', ')} to from-key-vault and press Protect.`,
-    `GitHub, Secrets pipeline: choose ${envs.join(' and ')} and press Deploy on the row for ${appText}. Do not use Deploy all applications.`,
-  ].join('\n\n')
+  let text = String(how ?? '').replace(/Deploy, then /g, 'Deploy. Then ')
+  for (const key of keys) text = text.replace(new RegExp(`${key.replace(/\./g, '\\.')}( with Protect| as a protected property| \\(protected\\))`, 'g'), `${key} = from-key-vault with Protect`)
+  const lines = sentences(text).filter((x) => !/^Do not (enter|type) the /.test(x))
+  const pipeline = `Now GitHub, Secrets pipeline: choose ${envs} and press Deploy on the row of ${apps} (not Deploy all applications). The app gets the real value only now, so do this before any test.`
+  let at = lines.findIndex((x) => /^(Then )?Deploy( Application| application)?\.$/.test(x))
+  if (at < 0) at = lines.findLastIndex((x) => keys.some((k) => x.includes(k)) || /propert/i.test(x))
+  lines.splice(at < 0 ? lines.length : at + 1, 0, pipeline)
+  return [`In Runtime Manager never type the real secret: for ${keys.join(', ')} type from-key-vault and press Protect.`, ...lines].join('\n')
 }
 
 // what the solution of the lab leaves in the vault
@@ -92,6 +100,7 @@ export function withVaultSteps(lab) {
   const vaultAt = [] // where the new steps are, to move the answers of a run saved before they were there
   for (const step of lab.steps) {
     const rows = mine[step.title]
+    const note = STEP_NOTES[lab.id]?.[step.title]
     if (!rows) {
       steps.push(step)
       continue
@@ -102,8 +111,13 @@ export function withVaultSteps(lab) {
       while (titles.has(title)) title += ' (again)'
       titles.add(title)
       vaultAt.push(steps.length)
-      steps.push(vaultStep(rows, title))
+      const made = vaultStep(rows, title)
+      // where the values are found belongs to the step that stores them, not to the deploy
+      steps.push(note ? { ...made, how: `${made.how} ${note}` } : made)
     }
+    // the note moves only when there is a Key Vault step to take it
+    const moves = note && rows.some((r) => !r[4] || !r[5])
+    const plain = moves ? String(step.how ?? '').replace(note, '').trim() : step.how
     const protectedKeys = new Set(rows.map((r) => r[2]))
     const code = typeof step.code === 'string'
       ? step.code
@@ -114,7 +128,7 @@ export function withVaultSteps(lab) {
           })
           .join('\n')
       : step.code
-    steps.push({ ...step, how: `${deployNote(rows)} ${step.how ?? ''}`, ...(code !== undefined && { code }) })
+    steps.push({ ...step, how: deployHow(plain, rows), ...(code !== undefined && { code }) })
   }
   const all = Object.values(mine).flat()
   const move = (i) => vaultAt.reduce((n, at) => (n >= at ? n + 1 : n), i)

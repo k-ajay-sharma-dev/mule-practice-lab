@@ -46,6 +46,8 @@ for (const given of PLATFORM_LABS) {
   }
   // the pipeline reads the vault with its own identity, which a lab has to give it once
   const allowed = vaultPerms(vault, PIPELINE).includes('get') ? 1 : 0
+  // a value the lab itself states (a sheet, a mail, a step) is repeated in the Key Vault step; one the learner makes is not
+  const stated = JSON.stringify([start.mail, start.jira, lab.scenario, lab.steps.map((s) => [s.title, s.how, s.code])])
   let tried = setVaultRoles(setVaultAccess(end, VAULT, PIPELINE, ['get', 'list']), VAULT, PIPELINE, [PIPELINE_ROLE])
   for (const r of rows) if (!tried.systems.vaults[VAULT].secrets[r.name]) tried = addVersion(tried, r.name, String(r.value))
   for (const r of rows) {
@@ -57,14 +59,14 @@ for (const given of PLATFORM_LABS) {
     const step = lab.steps[i]
     if (SAID.test(texts[i])) continue
     const list = ((out[lab.id] ??= {})[step.title] ??= [])
-    const add = (key, name) => list.some((x) => x[3] === name) || list.push([r.app, r.env, key, name, vault.secrets[name] ? 1 : 0, allowed])
-    add(r.key, r.name)
+    const add = (key, name, value) => list.some((x) => x[3] === name) || list.push([r.app, r.env, key, name, vault.secrets[name] ? 1 : 0, allowed, ...(!vault.secrets[name] && stated.includes(String(value)) ? [String(value)] : [])])
+    add(r.key, r.name, r.value)
     // the pipeline reads every secret of the app, so an older one that the vault lacks has to be stored too
     for (const [key, value] of Object.entries(end.apps.find((a) => a.name === r.app && a.env === r.env).secrets ?? {})) {
       const name = secretNameFor(r.app, key, r.env)
       if (vault.secrets[name]) continue
       if (!tried.systems.vaults[VAULT].secrets[name]) tried = addVersion(tried, name, String(value))
-      add(key, name)
+      add(key, name, value)
     }
   }
   for (const app of new Set(rows.map((r) => `${r.env} ${r.app}`))) {
