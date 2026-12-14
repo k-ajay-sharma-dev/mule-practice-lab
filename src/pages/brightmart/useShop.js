@@ -2,10 +2,9 @@
 // and the calls the customer makes against it.
 import { useEffect } from 'react'
 import { advance, finishDeploys, MINUTE } from '../../lab/platform.js'
-import { ordersOf, shopCall, shopStock, signInFailed } from '../../lab/brightmart-shop.js'
+import { ordersOf, shopCall, shopStock, signInFailed, TRACE_KEEP } from '../../lab/brightmart-shop.js'
 import { saveConsoleNow, useOpenConsole, useSaveConsole } from '../anypoint/OpenConsole.jsx'
 
-const KEEP = 12 // the actions the trace view remembers, in the state so every tab sees them
 const STARTING_MS = 6000
 
 export function useShop() {
@@ -28,7 +27,7 @@ export function useShop() {
       result = shopCall(s, op)
       // a minute passes after a call, so the next one has its own time and correlation ID
       const next = advance(result.state, MINUTE)
-      return { ...next, shopTrace: [...(next.shopTrace ?? []), result.step].slice(-KEEP) }
+      return { ...next, shopTrace: [...(next.shopTrace ?? []), result.step].slice(-TRACE_KEEP) }
     })
     saveConsoleNow()
     return result

@@ -1,6 +1,7 @@
 // What the Brightmart web shop and mobile app do when a customer uses them. Every action is a real call of the
 // channel's Experience API in the practice console, so it runs through the API layers into the systems, and the same trace the Landscape page draws
 // comes back with it. The shop data it works on is state.shop (see platform-shop.js).
+import { OPERATIONS_CLIENT, withOperations } from './platform-enterprise.js'
 import { deepClone } from './clone.js'
 import { runStep } from './landscape-run.js'
 import { availableOf, fillSap, orderedOf } from './platform-sap.js'
@@ -72,6 +73,19 @@ const parse = (text) => {
   } catch {
     return null
   }
+}
+
+export const TRACE_KEEP = 30 // the calls Live trace remembers, in the state so every tab sees them
+
+// A screen of Operations or the partner portal reads through its API: the same run as a call of the shop, kept in the
+// trace. call: { title, app, path } (pages/enterprise/screen-calls.js)
+export function viewCall(state, { title, app, path }) {
+  const trace = { steps: [] }
+  const ready = withOperations(withShop(state))
+  const next = runStep(ready.systemsOfRecord ? ready : { ...ready, systemsOfRecord: {} }, SHOP_ENV, {}, { kind: 'api', title, as: OPERATIONS_CLIENT.name, app, m: 'GET', p: () => path, keep: 600 }, {}, trace)
+  // reading changes nothing in the systems
+  const step = { ...trace.steps[0], landed: [], channel: 'screen' }
+  return { ...next, shopTrace: [...(next.shopTrace ?? []), step].slice(-TRACE_KEEP) }
 }
 
 // shopCall(state, op) -> { state, step, ok, status, data }

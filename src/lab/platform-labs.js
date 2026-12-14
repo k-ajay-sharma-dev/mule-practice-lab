@@ -8,7 +8,9 @@ import {
 } from './platform.js'
 import { app, ask, asset, call, called, change, CLIENTS, creds, OPS, policy, propsValue, recent, sawLogs, until, withProp, withSecret } from './platform-kit.js'
 import { LED_LABS } from './platform-led-labs.js'
+
 import { FAILURE_LABS } from './platform-failure-labs.js'
+import { LABS as OPS_LABS } from './failures/golive-ops.lab.js'
 import { STUDIO_LABS } from './studio-task-labs.js'
 import { infuseStudio } from './studio-infuse.js'
 import { infuseStudioFix } from './studio-fix.js'
@@ -840,7 +842,7 @@ const badDeploy = {
   answers: { 3: 1 },
 }
 
-const ALL_LABS = [fullLifeCycle, promote, ...LED_LABS, nightly, disabled, overlap, batch, sftp, silent, dlq, memory, zone, badDeploy, unregistered, wrongCreds, clientCredentials, quota, errors500, slow, attack, ...FAILURE_LABS, ...STUDIO_LABS].map(infuseStudio).map(infuseStudioFix).map(upgradeStudioTasks)
+const ALL_LABS = [fullLifeCycle, promote, ...LED_LABS, nightly, disabled, overlap, batch, sftp, silent, dlq, memory, zone, badDeploy, unregistered, wrongCreds, clientCredentials, quota, errors500, slow, attack, ...FAILURE_LABS, ...STUDIO_LABS, ...OPS_LABS].map(infuseStudio).map(infuseStudioFix).map(upgradeStudioTasks)
 // every lab that deploys an app by hand ends with the release through Git and the pipeline
 export const PLATFORM_LABS = ALL_LABS.map(withRelease)
 

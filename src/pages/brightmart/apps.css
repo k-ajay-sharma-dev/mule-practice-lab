@@ -73,7 +73,7 @@
 .bm-tile-mark { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 10px; color: #fff; font-weight: 700; font-size: 13px; }
 
 /* the shop fills the window like any website; the phone app sits on a plain background */
-.bm-alone.bm-alone-shop { max-width: none; min-height: 100vh; padding: 0; background: #f9fafb; }
+.bm-alone.bm-alone-shop { max-width: none; min-height: 100vh; padding: 0; background: #12151a; }
 .bm-alone-shop .ws { min-height: 100vh; border: 0; border-radius: 0; box-shadow: none; }
 .bm-alone.bm-alone-phone { display: grid; place-items: center; max-width: none; min-height: 100vh; padding: 16px; }
 

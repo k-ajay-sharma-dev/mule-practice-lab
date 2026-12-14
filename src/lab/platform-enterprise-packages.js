@@ -209,7 +209,21 @@ export const ESTATE = [
     r('POST', '/shipment-events', { received: true }, [['shipments-prc-api', 'POST', '/shipment-events']], 202),
   ], { type: 'ShipmentEvent', build: '0.9.0', planned: true }),
 ]
-export const estateDef = (name) => ESTATE.find((d) => d.name === name)
+// The Experience API of the Operations portal. It is not part of the estate the labs build: the Brightmart apps put it
+// in place when a screen first reads through it (platform-enterprise.js withOperations).
+const read = (path, sample, app, theirs = path) => r('GET', path, sample, [[app, 'GET', theirs]])
+export const OPERATIONS_API = exp('operations-exp-api', 'Operations Experience API', 'Operations', 'Operations team', 'Experience layer for the screens of the Operations portal. Called by the Brightmart Operations client.', [
+  read('/orders/{orderId}', { orderId: '{orderId}', status: 'SHIPPED' }, 'orders-prc-api'),
+  read('/customers', { customers: 1 }, 'customers-sys-api'),
+  read('/customers/{customerId}', { customerId: '{customerId}', tier: 'Gold' }, 'customers-prc-api', '/customers/{customerId}/profile'),
+  read('/products', { products: 1 }, 'catalog-prc-api'),
+  read('/products/{sku}', { sku: '{sku}' }, 'catalog-prc-api'),
+  read('/price-lists', { priceLists: 1 }, 'prices-sys-api'),
+  read('/prices/{sku}', { sku: '{sku}', price: 1.99 }, 'prices-sys-api'),
+  read('/availability/{sku}', { sku: '{sku}', atp: 332 }, 'availability-prc-api'),
+  read('/shipments/{orderId}', { orderId: '{orderId}', status: 'IN_TRANSIT' }, 'shipments-prc-api'),
+], { type: 'OperationsView', build: '1.0.0' })
+export const estateDef = (name) => (name === OPERATIONS_API.name ? OPERATIONS_API : ESTATE.find((d) => d.name === name))
 // the property that holds the address of an app: orders-prc-api is called through orders-prc.url
 export const urlKey = (name) => `${name.replace('-api', '')}.url`
 // a planned API is designed and published in Exchange, and not deployed yet
@@ -777,6 +791,7 @@ export const ENTERPRISE_PACKAGES = { ...Object.fromEntries(DEPLOYED.map((d) => [
 
 // The joiner, mover and leaver sync of the staff; brightmart-staff.js does its work. Workday tells it of each Hire,
 // Change Job and Terminate, and every 5 minutes it looks for effective dates that came due.
+ENTERPRISE_PACKAGES[OPERATIONS_API.name] = toPackage(OPERATIONS_API)
 ENTERPRISE_PACKAGES['hr-identity-sync'] = {
   note: 'Joiner, mover and leaver sync. Reads the business process events of Workday with the custom report raas.report of raas.owner (RaaS) and the job of each worker with Get_Workers, both as workday.username with the secure workday.password, and creates, changes or disables the account in the Brightmart sign-in. The role comes from the job profile.',
   layer: 'Process',

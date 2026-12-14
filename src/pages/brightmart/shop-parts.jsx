@@ -361,7 +361,7 @@ const Panel = ({ x, y, w, h, text, ink = '#1b2430', r = 4 }) => (
   </g>
 )
 
-// Every pack is drawn the same way: lit from the upper left, on the floor of a light studio backdrop.
+// Every pack is drawn the same way: lit from the upper left, on the floor of a dark studio backdrop.
 // body: the gradient fill of the pack, c: its colour, t: the short label.
 const ART = {
   carton: ({ body, c, t }) => <><path d="M58 46 68 28h24l10 18z" fill="#e9e1cf" /><rect x="66" y="20" width="28" height="9" rx="2" fill={shade(c, -0.2)} /><rect x="58" y="46" width="44" height="88" rx="3" fill="#faf6ec" /><rect x="58" y="90" width="44" height="44" fill={body} /><path d="M102 46h8l-8-18z" fill="#d6cdb8" /><rect x="102" y="46" width="8" height="88" fill={shade(c, -0.35)} opacity=".55" /><Panel x={62} y={54} w={36} h={30} text={t} /></>,
@@ -402,12 +402,12 @@ export function ProductArt({ product, view = 'front', className = 'bm-art', deco
           <stop offset="1" stopColor={shade(colour, -0.28)} />
         </linearGradient>
         <radialGradient id={`${id}s`} cx="0.5" cy="0.38" r="0.75">
-          <stop offset="0" stopColor="#ffffff" />
-          <stop offset="1" stopColor={shade(tint, 0.86)} />
+          <stop offset="0" stopColor={shade(tint, -0.58)} />
+          <stop offset="1" stopColor={shade(tint, -0.84)} />
         </radialGradient>
       </defs>
       <rect width="160" height="160" fill={`url(#${id}s)`} />
-      {view === 'front' && <><ellipse cx="80" cy="140" rx="46" ry="6" fill="#000" opacity="0.1" />{draw}</>}
+      {view === 'front' && <><ellipse cx="80" cy="140" rx="46" ry="6" fill="#000" opacity="0.4" />{draw}</>}
       {view === 'close' && <g transform="translate(-80 -86) scale(2)">{draw}</g>}
       {view === 'back' && (
         <g>
