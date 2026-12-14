@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react'
 import { defaultHybrid, openConsole } from '../../lab/platform-project.js'
 import { defaultSystems } from '../../lab/platform-systems.js'
 import { brightmartKafka } from '../../lab/platform-kafka.js'
-import { withSampleData } from '../../lab/brightmart-sample.js'
 import { defaultDatabases } from '../../lab/platform-db.js'
 import { defaultMailServer } from '../../lab/platform-mailserver.js'
 import { defaultServiceBus } from '../../lab/platform-servicebus.js'
@@ -133,12 +132,11 @@ export function useOpenConsole() {
 }
 
 // a fresh console has the shape of today's engine; a saved one gets what newer code needs added once (state-upgrade.js)
-const freshConsole = () => stampSchema(withSampleData(openConsole()))
+const freshConsole = () => stampSchema(openConsole())
 function loadConsole() {
   const saved = read(OPEN_KEY)
   if (!isState(saved)) return freshConsole()
-  // a console in which nobody has ordered yet gets the sample work once (brightmart-sample.js)
-  return withSampleData(upgradeState(upgradeLegacy(saved)))
+  return upgradeState(upgradeLegacy(saved))
 }
 
 function upgradeLegacy(saved) {
@@ -164,7 +162,7 @@ function upgradeLegacy(saved) {
 const PRACTICE_KEYS = ['bm.cart', 'bm.app.cart', 'bm.slots', 'bm.livetrace']
 
 // Back to the default practice environment: every system up, every app running, no support ticket or scenario
-// active, the sample orders only. Written at once, so the other tabs take it over too, and the page starts again on it.
+// active, no orders yet. Written at once, so the other tabs take it over too, and the page starts again on it.
 export function resetPractice() {
   const fresh = freshConsole()
   cancelSave()
@@ -180,7 +178,7 @@ export function resetPractice() {
 }
 
 export const confirmReset = () =>
-  window.confirm('Reset the practice environment to its default state?\n\nEvery system and app starts again working, support tickets and scenarios are cleared, and your orders, mails and logs are replaced by the sample data. Your study progress and points are kept.') && resetPractice()
+  window.confirm('Reset the practice environment to its default state?\n\nEvery system and app starts again working, support tickets and scenarios are cleared, and orders, mails and logs are removed. Your study progress and points are kept.') && resetPractice()
 
 // saves the shared console; the Platform and systems tab calls it once, so a change made on any system is kept
 export function useSaveConsole(state) {
