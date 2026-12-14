@@ -1,5 +1,6 @@
 // Guided labs of the Anypoint console. A lab has a starting platform and steps. Each step reads the state, so it is met by
 // any route that gets there. `solve` plays a full solution through the same engine, for scripts/check-platform.js.
+import { TICKED } from './tick-step.js'
 import {
   addApi, addApiAlert, addMonAlert, addRmAlert, addTier, advance, apiById, apiStatus, appNamed, applyPolicy, at, cpuOf, createClient, createProject, DAY, deployApp,
   finishDeploys, HOUR, importSpec, jarsOf, mark, MINUTE, mockCall, newApi, newApp, newPlatform, nextRun, packageJar, pairing, promoteApi, publish, ramlErrors, requestAccess, runNow, saveProject, setContract,
@@ -843,5 +844,5 @@ const ALL_LABS = [fullLifeCycle, promote, ...LED_LABS, nightly, disabled, overla
 // every lab that deploys an app by hand ends with the release through Git and the pipeline
 export const PLATFORM_LABS = ALL_LABS.map(withRelease)
 
-export const stepDone = (step, index, state, answers) => (step.ask ? answers[index] === step.right : Boolean(step.done(state)))
+export const stepDone = (step, index, state, answers) => (step.ask ? answers[index] === step.right : answers[index] === TICKED || Boolean(step.done(state)))
 export const labDone = (lab, state, answers) => lab.steps.every((step, i) => stepDone(step, i, state, answers))

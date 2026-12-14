@@ -1312,6 +1312,8 @@ button.pc-method {
   position: relative;
 }
 .pc-reset-wrap {
+  display: flex;
+  gap: 4px;
   position: absolute;
   top: 5px;
   right: 6px;
@@ -1336,6 +1338,9 @@ button.pc-method {
 }
 .pc-todo li:has(.pc-reset-wrap) > button {
   padding-right: 40px;
+}
+.pc-todo li:has(.pc-tick):has(.pc-reset + .pc-reset) > button {
+  padding-right: 70px;
 }
 .pc-reset-ask {
   border-top: 1px solid var(--pc-line);

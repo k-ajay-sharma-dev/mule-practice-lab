@@ -15,6 +15,7 @@ import { LAB_CHECKPOINT_KEY, onRemoteChange, writeLocal } from '../../store/loca
 import { review, withTicket } from '../../lab/jira.js'
 import { addLateMarks, restoreRun } from '../../lab/late-steps.js'
 import { sentences } from '../../lab/vault-lab.js'
+import { fillStep, TICKED } from '../../lab/tick-step.js'
 import { LabBench, LabPanel } from './LabPanels.jsx'
 
 const LAB_KEY = 'pl.lab.console' // the lab worked on last, which also goes to the account
@@ -118,6 +119,19 @@ export function PlatformLab({ lab: base, solved, onSolved, drill, onNewDrill, on
     setRun((r) => ({ ...r, state: m, answers: Object.fromEntries(Object.entries(r.answers).filter(([k]) => Number(k) < i)) }))
     setRound((n) => n + 1)
   }
+  // the tick button: the step counts, and the consoles get what it needs. false: only the mark could be set
+  function tickStep(i) {
+    const step = lab.steps[i]
+    const filled = step.ask ? null : fillStep(lab, state, i)
+    setRun((r) => ({
+      ...r,
+      state: filled ? (base.settle ? base.settle(filled) : filled) : r.state,
+      answers: { ...r.answers, [i]: step.ask ? step.right : TICKED },
+    }))
+    // you stay on your screen; only new Studio files need the console opened again, so an open editor cannot undo them
+    if (filled && JSON.stringify(filled.studio) !== JSON.stringify(state.studio)) setRound((n) => n + 1)
+    return Boolean(step.ask || filled)
+  }
   const workDone = Boolean(state.jira?.started) && lab.steps.every((step, i) => step.ticket || done[i])
   const ticket = { issue: lab.jira, steps: lab.steps, done }
   useEffect(() => {
@@ -157,7 +171,7 @@ export function PlatformLab({ lab: base, solved, onSolved, drill, onNewDrill, on
   else if (oncall && oncall.view === 'drill' && oncall.result)
     guide = <DrillResult lab={lab} result={oncall.result} onExplain={onExplain} onSteps={() => setOncall((d) => ({ ...d, view: 'steps' }))} onNewDrill={onNewDrill} />
   else
-    guide = <Guide lab={lab} state={state} answers={answers} finished={finished} gaveUp={Boolean(oncall?.gaveUp)} onAnswer={answer} onRestart={restart} onExplain={onExplain} canReset={canReset} onResetStep={resetStep} />
+    guide = <Guide lab={lab} state={state} answers={answers} finished={finished} gaveUp={Boolean(oncall?.gaveUp)} onAnswer={answer} onRestart={restart} onExplain={onExplain} canReset={canReset} onResetStep={resetStep} onTickStep={drill ? null : tickStep} />
   return (
     <>
       <LabBench.Provider value={{ state, update }}>
@@ -343,12 +357,14 @@ function DrillResult({ lab, result, onExplain, onSteps, onNewDrill }) {
   )
 }
 
-function Guide({ lab, state, answers, finished, gaveUp, onAnswer, onRestart, onExplain, canReset, onResetStep }) {
+function Guide({ lab, state, answers, finished, gaveUp, onAnswer, onRestart, onExplain, canReset, onResetStep, onTickStep }) {
   const done = lab.steps.map((step, i) => stepDone(step, i, state, answers))
   const current = done.indexOf(false)
   const [open, setOpen] = useState(null)
   const [asking, setAsking] = useState(-1) // the step whose reset waits for a yes
   const [howShown, setHowShown] = useState({})
+  const [ticking, setTicking] = useState(-1) // the step the tick button asks about
+  const [onlyMarked, setOnlyMarked] = useState(-1)
   const hideHow = useHideHow()
   const shown = open ?? current
   const count = done.filter(Boolean).length
@@ -415,12 +431,39 @@ function Guide({ lab, state, answers, finished, gaveUp, onAnswer, onRestart, onE
               <i>{done[i] ? '✓' : i + 1}</i>
               {step.title}
             </button>
-            {shown === i && canReset?.(i) && (
+            {shown === i && (canReset?.(i) || (onTickStep && !done[i])) && (
               <span className="pc-reset-wrap">
-                <button type="button" className="pc-reset" title="Start this step again" aria-label={`Start step ${i + 1} again`} onClick={() => setAsking(asking === i ? -1 : i)}>
+                {onTickStep && !done[i] && (
+                  <button type="button" className="pc-reset pc-tick" title="Mark this step as done" aria-label={`Mark step ${i + 1} as done`} onClick={() => (setAsking(-1), setTicking(ticking === i ? -1 : i))}>
+                    ✓
+                  </button>
+                )}
+                {canReset?.(i) && (
+                <button type="button" className="pc-reset" title="Start this step again" aria-label={`Start step ${i + 1} again`} onClick={() => (setTicking(-1), setAsking(asking === i ? -1 : i))}>
                   ↻
                 </button>
+                )}
               </span>
+            )}
+            {shown === i && ticking === i && !done[i] && (
+              <div className="pc-step pc-reset-ask" role="alertdialog" aria-label="Mark this step as done">
+                <p>
+                  <b>Mark this step as done?</b> The lab puts what this step needs into the consoles for you. Your work for it may be replaced.
+                </p>
+                <div className="pc-reset-actions">
+                  <Btn kind="primary" onClick={() => (setTicking(-1), setOnlyMarked(onTickStep(i) ? -1 : i))}>
+                    Mark as done
+                  </Btn>
+                  <Btn kind="outline" onClick={() => setTicking(-1)}>
+                    Not yet
+                  </Btn>
+                </div>
+              </div>
+            )}
+            {shown === i && onlyMarked === i && (
+              <p className="pl-name-note" role="status">
+                Marked as done, but the lab could not fill the consoles for this step. A later step may need this work.
+              </p>
             )}
             {shown === i && asking === i && (
               <div className="pc-step pc-reset-ask" role="alertdialog" aria-label="Start this step again">
