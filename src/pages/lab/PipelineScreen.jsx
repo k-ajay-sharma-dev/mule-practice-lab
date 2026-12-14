@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useKeepClear } from '../../lib/keepClear.js'
 import { pipelineLabDone, pipelineStepDone } from '../../lab/pipeline-labs.js'
 import { isSnapshot, versionsOf } from '../../lab/exchange.js'
 import {
@@ -629,12 +630,20 @@ function Icon({ name }) {
 
 // The steps of a guided lab, beside the page. Each step ticks off when the pipeline shows it was done.
 function LabSteps({ lab, ctx, finished, onAnswer }) {
+  const keep = useKeepClear()
   const done = lab.steps.map((s, i) => pipelineStepDone(s, i, ctx))
   const current = done.indexOf(false)
   const [open, setOpen] = useState(null)
   const shown = open ?? current
   const count = done.filter(Boolean).length
   const box = useRef(null)
+  const guideRef = useCallback(
+    (el) => {
+      box.current = el
+      keep(el)
+    },
+    [keep],
+  )
   const hideHow = useHideHow()
   const [howShown, setHowShown] = useState({})
   const [explain, setExplain] = useState(false)
@@ -646,7 +655,7 @@ function LabSteps({ lab, ctx, finished, onAnswer }) {
   }, [current])
 
   return (
-    <aside ref={box} className="gh-guide" aria-label="Lab steps">
+    <aside ref={guideRef} className="gh-guide" aria-label="Lab steps">
       <div className="gh-guide-head">
         <span className="gh-dim small">Guided lab</span>
         <b>{lab.title}</b>

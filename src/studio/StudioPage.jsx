@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { failureOf, systemOf } from '../failure-lab/systems/index.js'
 import { StudioProvider, useStudio } from './store.js'
+import { useKeepClear } from '../lib/keepClear.js'
 import { HostCtx, TaskPanelCtx, useHost } from './host.js'
 import TitleBar from './chrome/TitleBar.jsx'
 import MenuBar from './chrome/MenuBar.jsx'
@@ -37,6 +38,7 @@ function FailureFromUrl() {
 // The Anypoint Studio screen: title bar, menu bar, toolbar, Package Explorer on the left, the editor in the middle with
 // the Mule Properties, Problems and Console views under it, the Mule Palette on the right, and the status bar.
 function Screen({ embedded }) {
+  const dockRef = useKeepClear()
   const { state, undo, redo, toggle, setView, setBottom } = useStudio()
   const host = useHost()
   // the task a page shows inside the Studio it embeds (a flow design problem in full screen)
@@ -181,9 +183,14 @@ function Screen({ embedded }) {
           </div>
         </section>
         {hasTask && taskDock ? (
-          <aside className="st-task-dock" aria-label="Anypoint Task">
+          <aside ref={dockRef} className="st-task-dock" aria-label="Anypoint Task">
             <div className="st-task-dock-title">
               <span>Anypoint Task</span>
+              {host?.task && (
+                <button type="button" className="st-task-mail" title="Open or close the Inbox of the lab" onClick={() => window.dispatchEvent(new Event('pc-toggle-inbox'))}>
+                  Inbox
+                </button>
+              )}
               <button type="button" title="Close the task (the Anypoint Task button opens it again)" aria-label="Close the task" onClick={() => setTaskDock(false)}>×</button>
             </div>
             <div className="st-task-dock-body">

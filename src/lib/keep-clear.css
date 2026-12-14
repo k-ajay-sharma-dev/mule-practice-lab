@@ -1,0 +1,19 @@
+/* dialogs and side panels end where the steps (or the Studio task) begin */
+html .pc-modal-back,
+html .sy-az-paneback,
+html .jr-modal-back,
+html .gha-skin .gr-modal-back,
+html .st-dialog-back,
+html .st-xml-overlay,
+html .pl-explain-back,
+html .st-cv-quick-back,
+html .db .db-menu-back { right: var(--keep-right, 0px); }
+/* the boxes drawn inside Studio stay under its task panel */
+html .st-task-dock { z-index: 81; }
+
+/* the Inbox beside whatever is open, dialogs included */
+.pc-inbox { position: fixed; top: 0; bottom: 0; right: var(--keep-right, 0px); z-index: 1100; width: min(560px, calc(100vw - var(--keep-right, 0px))); display: flex; flex-direction: column; background: var(--pc-bg, var(--bg)); border-left: 1px solid var(--pc-line, var(--border)); box-shadow: -8px 0 24px rgb(0 0 0 / 0.35); }
+.pc-inbox-bar { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--pc-line, var(--border)); }
+.pc-inbox-body { flex: 1; min-height: 0; overflow: auto; }
+.pc-guide-mail { display: flex; justify-content: flex-end; padding: 6px 8px 0; }
+.st-task-dock-title .st-task-mail { margin-left: auto; margin-right: 8px; }

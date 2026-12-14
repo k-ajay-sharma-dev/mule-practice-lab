@@ -1,4 +1,5 @@
 import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react'
+import { useKeepClear } from '../../lib/keepClear.js'
 import { advance, dayText, ENVS, finishDeploys, HOUR, MINUTE, nextJob } from '../../lab/platform.js'
 import { hasSide, sideView } from '../../lab/platform-sides.js'
 import { Btn } from './parts.jsx'
@@ -280,6 +281,14 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
   }
   const backTitle = trail.length ? 'Back to the page before' : 'No page before this one'
   const [menu, setMenu] = useState(false)
+  // the Inbox opened beside the page, over a dialog too
+  const [mailOpen, setMailOpen] = useState(false)
+  const guideRef = useKeepClear()
+  useEffect(() => {
+    const toggle = () => setMailOpen((v) => !v)
+    window.addEventListener('pc-toggle-inbox', toggle)
+    return () => window.removeEventListener('pc-toggle-inbox', toggle)
+  }, [])
   // the search at the top of the product menu: a name, a group or a word of what the product does
   const [find, setFind] = useState('')
   useEffect(() => {
@@ -369,7 +378,7 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
               ← Back
             </button>
             {!bare && (
-              <button type="button" className="lab-btn" onClick={() => go({ product: 'Inbox' })}>
+              <button type="button" className="lab-btn" aria-expanded={mailOpen} onClick={() => setMailOpen(!mailOpen)}>
                 Inbox{unread > 0 ? ` (${unread})` : ''}
               </button>
             )}
@@ -484,7 +493,33 @@ export default function AnypointConsole({ state, onChange: update, guide, title,
             <Home go={setPlace} title={title} />
           )}
         </div>
-        {guide && showGuide && <aside className="pc-guide">{guide}</aside>}
+        {guide && showGuide && (
+          <aside ref={guideRef} className="pc-guide">
+            {!bare && (
+              <div className="pc-guide-mail">
+                <button type="button" className="lab-btn" aria-expanded={mailOpen} onClick={() => setMailOpen(!mailOpen)}>
+                  {mailOpen ? 'Close Inbox' : unread > 0 ? `Inbox (${unread})` : 'Inbox'}
+                </button>
+              </div>
+            )}
+            {guide}
+          </aside>
+        )}
+        {mailOpen && (
+          <aside className="pc-inbox" aria-label="Inbox">
+            <div className="pc-inbox-bar">
+              <b>Inbox</b>
+              <button type="button" className="lab-btn" onClick={() => setMailOpen(false)}>
+                Close
+              </button>
+            </div>
+            <div className="pc-inbox-body">
+              <Suspense fallback={<p className="pc-empty">Opening the Inbox.</p>}>
+                <Inbox state={state} update={update} go={go} />
+              </Suspense>
+            </div>
+          </aside>
+        )}
       </div>
     </div>
   )
