@@ -128,14 +128,18 @@ function eventSystems(state, e) {
   return out
 }
 
-// the apps an event went through: the producer, then each consumer app that took (or waits to take) its copy
+// what each consumer of an event does, shown in place of the app that happens to do it
+const CONSUMER = { sap: 'SAP postings', crm: 'Salesforce records', reporting: 'Reporting database', dw: 'Data warehouse', archive: 'Event archive', store: 'Store fulfilment', edi: 'Notices to carriers and suppliers', pos: 'Till and shelf-label files', carrier: 'Carrier shipments', pod: 'Proof of delivery', dataverse: 'Dynamics contacts', notify: 'Customer mail', itsm: 'IT service tickets', siem: 'Security monitoring' }
+
+// the apps an event went through: the producer, then each consumer app that took (or waits to take) its copy. It all
+// happens after the request is answered (after: true)
 function eventHops(e) {
-  const hops = [{ depth: 0, app: e.source?.app ?? null, layer: 'System', m: 'PUBLISH', p: `${e.topic}${e.produced ? ` [${e.partition}] @${e.offset}` : ''}`, code: null, ms: null, cid: e.cid ?? null, state: e.produced === false ? 'wait' : 'done', error: e.produced === false ? 'The event waits in the outbox' : null, href: e.source?.app ? labHref(logsPlace(e.source.app)) : null }]
+  const hops = [{ after: true, depth: 0, app: e.source?.app ?? null, layer: 'System', m: 'PUBLISH', p: `${e.topic}${e.produced ? ` [${e.partition}] @${e.offset}` : ''}`, code: null, ms: null, cid: e.cid ?? null, state: e.produced === false ? 'wait' : 'done', error: e.produced === false ? 'The event waits in the outbox' : null, href: e.source?.app ? labHref(logsPlace(e.source.app)) : null }]
   for (const c of e.copies ?? []) {
     if (!c.sub || c.sub === 'kafka') continue
     const sub = SUBSCRIBERS[c.sub]
     const app = c.app ?? sub?.apps?.[0] ?? null
-    hops.push({ depth: 1, app: app ?? sub?.name ?? c.sub, layer: app ? 'System' : null, m: c.via === 'servicebus' ? 'RECEIVE' : c.via === 'origin' ? 'POST' : 'CONSUME', p: c.via === 'servicebus' ? `retail-events/${sub?.group ?? c.sub}` : `${e.topic} (${sub?.group ?? c.sub})`, code: null, ms: null, cid: e.cid ?? null, state: copyState(c), error: copyState(c) === 'done' ? null : (c.error ?? null), href: app ? labHref(logsPlace(app)) : null })
+    hops.push({ after: true, label: CONSUMER[c.sub] ?? sub?.name ?? c.sub, depth: 1, app: app ?? sub?.name ?? c.sub, layer: app ? 'System' : null, m: c.via === 'servicebus' ? 'RECEIVE' : c.via === 'origin' ? 'POST' : 'CONSUME', p: c.via === 'servicebus' ? `retail-events/${sub?.group ?? c.sub}` : `${e.topic} (${sub?.group ?? c.sub})`, code: null, ms: null, cid: e.cid ?? null, state: copyState(c), error: copyState(c) === 'done' ? null : (c.error ?? null), href: app ? labHref(logsPlace(app)) : null })
   }
   return hops
 }
@@ -246,7 +250,7 @@ function finish(a, logs) {
   a.logs = a.cids.flatMap((cid) => logs.get(cid) ?? []).sort((x, y) => x.t - y.t).slice(-40)
   a.status = worst([...a.hops.map((h) => h.state), ...a.systems.map((s) => s.state)])
   a.when = when(a.t)
-  a.text = [a.title, a.detail, a.orderId, ...a.cids, ...a.hops.map((h) => `${h.app} ${h.m} ${h.p}`), ...a.systems.map((s) => `${s.name} ${s.what}`)].filter(Boolean).join(' ').toLowerCase()
+  a.text = [a.title, a.detail, a.orderId, ...a.cids, ...a.hops.map((h) => `${h.label ?? ''} ${h.app} ${h.m} ${h.p}`), ...a.systems.map((s) => `${s.name} ${s.what}`)].filter(Boolean).join(' ').toLowerCase()
   return a
 }
 

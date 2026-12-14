@@ -142,6 +142,7 @@ html.lt-sheet .ws-added { margin-bottom: var(--lt-bar); }
 
 .lt-body { display: grid; gap: 10px; padding: 2px 12px 12px 27px; }
 .lt-body h4 { margin: 0 0 4px; color: var(--lt-muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+.lt-reached summary { cursor: pointer; color: var(--lt-muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
 .lt-body ul { margin: 0; padding: 0; list-style: none; }
 .lt-detail { margin: 0; color: var(--lt-muted); font-size: 12px; overflow-wrap: anywhere; }
 .lt-drawer code { font-family: var(--lt-mono); font-size: 11.5px; color: #c9d1d9; background: transparent; padding: 0; overflow-wrap: anywhere; }

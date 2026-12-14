@@ -301,6 +301,12 @@ function Link({ href, children, toLab }) {
   )
 }
 
+// the two halves of what an action did: [made after the answer?, heading]
+const HOP_PARTS = [
+  [false, 'The request'],
+  [true, 'Afterwards, side by side'],
+]
+
 // one action, folded to its title or opened on its hops, systems and log lines
 export function Action({ a, origin, open, onFlip, isNew, toLab }) {
   const counts = { done: 0, wait: 0, failed: 0 }
@@ -348,35 +354,44 @@ export function Action({ a, origin, open, onFlip, isNew, toLab }) {
               ))}
             </p>
           )}
-          {a.hops.length > 0 && (
-            <section>
-              <h4>API hops</h4>
-              <ul className="lt-hops">
-                {a.hops.map((h, i) => (
-                  <li key={i} className={`lt-hop lt-${h.state}`} style={{ '--lt-depth': h.depth }}>
-                    <span className={`lt-layer lt-layer-${String(h.layer ?? 'other').toLowerCase()}`}>{h.layer ? h.layer[0] : '·'}</span>
-                    <span className="lt-hop-main">
-                      <span className="lt-hop-line">
-                        <b>{h.app}</b> <code>{`${h.m} ${h.p}`.trim()}</code>
-                      </span>
-                      <span className="lt-hop-meta">
-                        {h.code && <span className={`lt-code${h.state === 'failed' ? ' is-bad' : ''}`}>{h.code}</span>}
-                        {h.ms !== null && h.ms !== undefined && <span>{h.ms} ms</span>}
-                        {h.state !== 'done' && <span className={`lt-pill lt-pill-${h.state}`}>{STATE_TEXT[h.state]}</span>}
-                        <Link href={h.href} toLab={toLab}>
-                          Logs
-                        </Link>
-                      </span>
-                      {h.error && <span className="lt-error">{h.error}</span>}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+          {HOP_PARTS.map(([after, title]) => {
+            const hops = a.hops.filter((h) => Boolean(h.after) === after)
+            return (
+              hops.length > 0 && (
+                <section key={title}>
+                  <h4>{title}</h4>
+                  <ul className="lt-hops">
+                    {hops.map((h, i) => (
+                      <li key={i} className={`lt-hop lt-${h.state}`} style={{ '--lt-depth': h.depth }}>
+                        <span className={`lt-layer lt-layer-${String(h.layer ?? 'other').toLowerCase()}`}>{h.layer ? h.layer[0] : '·'}</span>
+                        <span className="lt-hop-main">
+                          <span className="lt-hop-line">
+                            <b>{h.label ?? h.app}</b> <code>{`${h.m} ${h.p}`.trim()}</code>
+                          </span>
+                          <span className="lt-hop-meta">
+                            {h.code && <span className={`lt-code${h.state === 'failed' ? ' is-bad' : ''}`}>{h.code}</span>}
+                            {h.ms !== null && h.ms !== undefined && <span>{h.ms} ms</span>}
+                            {h.state !== 'done' && <span className={`lt-pill lt-pill-${h.state}`}>{STATE_TEXT[h.state]}</span>}
+                            <Link href={h.href} toLab={toLab}>
+                              {h.label ? `Logs of ${h.app}` : 'Logs'}
+                            </Link>
+                          </span>
+                          {h.error && <span className="lt-error">{h.error}</span>}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )
+            )
+          })}
           {a.systems.length > 0 && (
-            <section>
-              <h4>Systems reached</h4>
+            <details className="lt-reached">
+              <summary>
+                Systems reached ({a.systems.length})
+                {counts.wait > 0 && <em className="lt-n-wait"> {counts.wait} waiting</em>}
+                {counts.failed > 0 && <em className="lt-n-failed"> {counts.failed} failed</em>}
+              </summary>
               <ul className="lt-systems">
                 {a.systems.map((s, i) => (
                   <li key={i} className={`lt-sys lt-${s.state}`}>
@@ -392,7 +407,7 @@ export function Action({ a, origin, open, onFlip, isNew, toLab }) {
                   </li>
                 ))}
               </ul>
-            </section>
+            </details>
           )}
           {a.logs.length > 0 && (
             <details className="lt-logs">
