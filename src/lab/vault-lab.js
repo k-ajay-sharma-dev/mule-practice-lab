@@ -36,7 +36,8 @@ function deployHow(how, rows) {
   const apps = unique(rows.map((r) => r[0])).join(' and ')
   const envs = unique(rows.map((r) => r[1])).join(' and ')
   const keys = unique(rows.map((r) => r[2]))
-  let text = String(how ?? '').replace(/Deploy, then /g, 'Deploy. Then ')
+  let text = String(how ?? '').replace(/Deploy, (then|wait) /g, (m, word) => `Deploy. ${word === 'then' ? 'Then' : 'Wait'} `)
+  for (const key of keys) text = text.replace(new RegExp(`${key.replace(/\./g, '\\.')}( with the value)? from the mail`, 'g'), `${key} with the value from-key-vault`)
   for (const key of keys) text = text.replace(new RegExp(`${key.replace(/\./g, '\\.')}( with Protect| as a protected property| \\(protected\\))`, 'g'), `${key} = from-key-vault with Protect`)
   const lines = sentences(text).filter((x) => !/^Do not (enter|type) the /.test(x))
   const pipeline = `Now GitHub, Secrets pipeline: choose ${envs} and press Deploy on the row of ${apps} (not Deploy all applications). The app gets the real value only now, so do this before any test.`
