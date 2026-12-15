@@ -12,6 +12,13 @@ export const CATEGORIES = [
     blurb: 'Hands-on DataWeave 2.0 transformations, executed on the real engine and graded against hidden test cases.',
   },
   {
+    slug: 'java',
+    eyebrow: 'run & graded · system design',
+    label: 'Java Lab',
+    kind: 'java',
+    blurb: 'Data structures and algorithms in Java, run and graded in your browser, and system design exercises.',
+  },
+  {
     slug: 'mulesoft',
     eyebrow: 'quizzes · explain it',
     label: 'Platform & Runtime',

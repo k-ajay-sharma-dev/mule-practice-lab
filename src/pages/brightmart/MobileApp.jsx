@@ -5,6 +5,7 @@
 // for the customer sign-in: Orders and Account need a signed-in customer (customer.js), the cart and a guest checkout
 // do not. The session is the one of the web shop, so signing in on either signs in both.
 import { useEffect, useRef, useState } from 'react'
+import NextStep from './NextStep.jsx'
 import { CANCELLABLE, CUSTOMER, DEPARTMENTS, departmentOf, FULFILMENT, fulfilmentOf, productOf } from '../../lab/brightmart-shop.js'
 import { change, cleanLines, complaint, dayWords, departmentProducts, DepartmentArt, estimate, good, Icon, isClosed, itemCount, keep, kept, LINE_STATES, linesOf, livePromos, Logo, matches, MAX_QTY, money, offerOf, placedOn, plural, ProductArt, short, shown, statusLabel, statusTone, stepsOf, stockNote, storage, STORE, unitPrice, useCall, wayIcon, waysFor, WINDOWS, day } from './shop-parts.jsx'
 import { emailOk, LOCK_AFTER, LOCK_MINUTES, PRACTICE_ACCOUNT, RESET_NOTE, signOut, useCustomer, useSignInForm } from './customer.js'
@@ -890,6 +891,7 @@ function OrderScreen({ order, tracking, pending, failure, changeFailure, onTrack
           ))}
         </ol>
       )}
+      <NextStep order={order} className="mb-guide" />
       {pending === 'tracking' && <div className="mb-bone" role="status" aria-label="Getting the latest tracking" />}
       {failure && <Trouble title="Tracking isn’t available right now" failure={failure} onRetry={onTrack} busy={pending != null} />}
       {tracking?.status === 'TRACKING_UNAVAILABLE' && <p className="mb-fine">Live tracking is unavailable right now. Your order is safe.</p>}

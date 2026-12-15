@@ -3,6 +3,7 @@
 import { useEffect } from 'react'
 import { finishDeploys } from '../../lab/platform.js'
 import { queueOf, reach, syncQueue } from '../../lab/brightmart-pos.js'
+import { viaApi } from '../../lab/brightmart-shop.js'
 import { saveConsoleNow, useOpenConsole, useSaveConsole } from '../anypoint/OpenConsole.jsx'
 
 const STARTING_MS = 6000
@@ -26,7 +27,7 @@ export function usePos(store) {
     let result = null
     setState((s) => {
       result = fn(s, ...args)
-      return result.ok ? result.state : s
+      return result.ok ? viaApi(s, result.state, 'pos') : s
     })
     if (result.ok) saveConsoleNow()
     return result

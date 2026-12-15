@@ -5,7 +5,7 @@ import { categoryBySlug } from './categories.js'
 export function exerciseOf(problem) {
   if (problem.exercise) return problem.exercise // already worked out in the problem index
   const kind = categoryBySlug.get(problem.category)?.kind
-  if (kind === 'code' || kind === 'flow' || kind === 'raml') return kind
+  if (kind === 'code' || kind === 'flow' || kind === 'raml' || kind === 'java') return kind
   if (problem.diagram) return 'diagram'
   if (problem.investigation) return 'investigation'
   if (problem.quiz) return 'quiz'
@@ -14,6 +14,7 @@ export function exerciseOf(problem) {
 
 export const EXERCISE_LABELS = {
   code: 'Code',
+  java: 'Code',
   flow: 'Flow design',
   raml: 'RAML',
   diagram: 'Architecture',

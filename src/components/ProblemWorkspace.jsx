@@ -5,6 +5,7 @@ import { useProblem } from '../data/problems.js'
 // Each workspace (code editor, flow designer, architecture designer, quiz…) is its own chunk.
 const WORKSPACES = {
   code: lazy(() => import('../workspaces/DataWeaveWorkspace.jsx')),
+  java: lazy(() => import('../workspaces/JavaWorkspace.jsx')),
   flow: lazy(() => import('../workspaces/FlowWorkspace.jsx')),
   raml: lazy(() => import('../workspaces/RamlWorkspace.jsx')),
   diagram: lazy(() => import('../workspaces/ArchWorkspace.jsx')),

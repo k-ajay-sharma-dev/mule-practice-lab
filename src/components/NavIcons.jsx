@@ -75,6 +75,7 @@ const PATHS = {
       <path d="M8 13h8" />
     </>
   ),
+  java: <path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10h1.5a2.5 2.5 0 0 1 0 5H16M4 21h14M9 3v3M13 3v3" />,
   dataweave: <path d="M8 6l-5 6 5 6M16 6l5 6-5 6M14 4l-4 16" />,
   logging: (
     <>

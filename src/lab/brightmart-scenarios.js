@@ -1421,7 +1421,7 @@ const DRIVER_DAY = {
     {
       id: 'route',
       title: 'Start the route',
-      do: 'Sign in to the Driver app as pavel.marsh and start the route.',
+      do: 'Sign in to the Driver app as pavel.marsh and press Start route.',
       as: 'pavel.marsh',
       open: [DRIVER],
       hint: 'Start route scans every loaded parcel out for delivery.',
@@ -1548,7 +1548,7 @@ const CUSTOMER_RETURN = {
     {
       id: 'return',
       title: 'Return it as the customer',
-      do: 'In the web shop, open the order and return it.',
+      do: 'In the web shop, open the order, press Return items and confirm.',
       open: [SHOP],
       hint: 'Your orders > the order > Return.',
       behind: 'The shop calls its Experience API, which hands the return to returns-prc-api.',
@@ -1653,7 +1653,7 @@ const NEW_EMPLOYEE = {
     {
       id: 'hire',
       title: 'Hire a person in Workday',
-      do: 'Open Workday and run Hire Employee with today as the hire date and a job such as Cashier or Picker.',
+      do: 'Open Workday, type Hire Employee in its search box, and hire someone with today as the hire date and a job such as Cashier or Picker.',
       open: [product('Workday')],
       hint: 'Keep the hire date today: a later date makes an account that is not active yet.',
       behind: 'Workday tells hr-identity-sync, which reads the worker, maps the job profile to a Brightmart role and creates the account. It also publishes staff.access-changed.',

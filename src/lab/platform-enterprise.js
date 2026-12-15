@@ -133,8 +133,17 @@ function appOf(s, def, i, env, build = def.build) {
 
 // Adds the Experience API of one of these apps to a Sandbox that runs the estate: the API, the application, its own
 // client and the contracts on the APIs it calls, and the client of the app. A state that has it comes back as it is.
+// an app put in place by an earlier version may lack the contract on an API it calls now
+function withContracts(state, def) {
+  const missing = callsOf(def).filter((name) => state.apis.some((a) => a.env === 'Sandbox' && a.label === `${name}-sbx` && !a.contracts.some((c) => c.client === def.name)))
+  if (!missing.length) return state
+  const s = deepClone(state)
+  for (const name of missing) s.apis.find((a) => a.env === 'Sandbox' && a.label === `${name}-sbx`).contracts.push(ok(def.name))
+  return s
+}
 export function withChannelApi(state, def) {
-  if (state.apps.some((a) => a.name === def.name && a.env === 'Sandbox') || !state.apps.some((a) => a.name === 'orders-prc-api')) return state
+  if (!state.apps.some((a) => a.name === 'orders-prc-api')) return state
+  if (state.apps.some((a) => a.name === def.name && a.env === 'Sandbox')) return withContracts(state, def)
   const s = deepClone(state)
   const at = ESTATE.length + CHANNEL_APIS.indexOf(def)
   s.assets.push(assetOf(def, at))

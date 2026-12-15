@@ -8,6 +8,7 @@ import LiveTrace from '../brightmart/LiveTrace.jsx'
 import { canUseDriver, checkSignIn, clearSession, PRACTICE_PASSWORD, recordAudit, saveSession, useSession } from '../enterprise/auth.js'
 import { useEnterpriseState } from '../enterprise/useEnterprise.js'
 import { callOf, useScreenCall } from '../brightmart/screen-calls.js'
+import { viaApi } from '../../lab/brightmart-shop.js'
 import './driver.css'
 
 const OUTCOMES = { delivered: 'Delivered', failed: 'Failed', returned: 'Returned' }
@@ -142,7 +143,7 @@ export function DriverApp({ state, update, embedded }) {
     let r = null
     update((s) => {
       r = fn(s, { ...args, user: session.user })
-      return r.ok ? r.state : s
+      return r.ok ? (embedded ? r.state : viaApi(s, r.state, 'driver')) : s
     })
     setMsg({ ok: r.ok, text: r.message })
     return r

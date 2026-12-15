@@ -32,7 +32,7 @@ const DOWN = callsOf(DEF)
 const [FIRST_CALL, ...MORE] = cfg.proof
 
 // ---------- the Studio project ----------
-const ROUTES = DEF.routes.map((x) => ({ flow: DEF.flows[x.p], path: x.p, app: x.calls[0][0], theirs: x.calls[0][2], params: [...x.p.matchAll(/\{(\w+)\}/g)].map((m) => m[1]) }))
+const ROUTES = DEF.routes.map((x) => ({ flow: DEF.flows[x.p], m: x.m, path: x.p, app: x.calls[0][0], theirs: x.calls[0][2], params: [...x.p.matchAll(/\{(\w+)\}/g)].map((m) => m[1]) }))
 const FIRST = ROUTES[0]
 const PARAM = FIRST.params.at(-1)
 const sample = `{ ${FIRST.params.map((p) => `${p}: '${SAMPLE[p]}'`).join(', ')} }`
@@ -43,11 +43,11 @@ const LISTENER = `<http:listener-config name="HTTP_Listener_config">
 </http:listener-config>`
 const LINKED = `<api-gateway:autodiscovery apiId="\${api.id}" flowRef="${FIRST.flow}" doc:name="API Autodiscovery"/>`
 const CREDS = `<http:headers><![CDATA[#[{ client_id: p('client.id'), client_secret: p('secure::client.secret') }]]]></http:headers>`
-const listener = (x) => `  <http:listener config-ref="HTTP_Listener_config" path="${x.path}" allowedMethods="GET"/>`
+const listener = (x) => `  <http:listener config-ref="HTTP_Listener_config" path="${x.path}" allowedMethods="${x.m}"/>`
 const flow = (x) => `<flow name="${x.flow}">
 ${listener(x)}
   <logger level="INFO" message="#['${cfg.portal} ${x.flow}, correlation ' ++ correlationId]"/>
-  <http:request method="GET" doc:name="${x.flow}" url="\${${urlKey(x.app)}}${x.theirs}">${x.params.length ? `
+  <http:request method="${x.m}" doc:name="${x.flow}" url="\${${urlKey(x.app)}}${x.theirs}">${x.params.length ? `
     <http:uri-params><![CDATA[#[{ ${x.params.map((p) => `${p}: attributes.uriParams.${p}`).join(', ')} }]]]></http:uri-params>` : ''}
     ${CREDS}
   </http:request>

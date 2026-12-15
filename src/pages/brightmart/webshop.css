@@ -736,3 +736,8 @@ a.ws-line-name:hover { text-decoration: underline; }
   .ws-auth { grid-template-columns: minmax(0, 1fr); }
   .ws-auth-card { padding: 20px; }
 }
+
+/* the practice guide of an order */
+.ws-guide { display: grid; gap: 4px; margin: 0 0 20px; padding: 14px 16px; border: 1px dashed var(--ws-brand); border-radius: var(--ws-radius); background: var(--ws-surface); }
+.ws-guide a { color: var(--ws-brand-text); font-weight: 600; }
+.ws-summary .ws-panel > .ws-h3:not(:first-child) { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--ws-line); }

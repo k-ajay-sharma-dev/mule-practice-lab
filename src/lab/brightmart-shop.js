@@ -78,6 +78,40 @@ const parse = (text) => {
 
 export const TRACE_KEEP = 30 // the calls Live trace remembers, in the state so every tab sees them
 
+// What a staff or driver app does goes through its API too: the event it made says which call that was
+const WRITES = {
+  driver: { 'order.delivered': ['driver-exp-api', '/deliveries', (p) => ({ orderId: p.orderId, status: 'DELIVERED' })] },
+  handheld: {
+    'stock.received': ['warehouse-handheld-exp-api', '/receipts', (p) => ({ poId: p.poId, sku: p.sku, qty: p.qty ?? p.delta })],
+  },
+  // a return of a part of an order refunds money and returns no order
+  pos: Object.fromEntries(['order.returned', 'payment.refunded'].map((type) => [type, ['store-till-exp-api', '/returns', (p) => ({ orderId: p.orderId, customerId: p.customerId, amount: p.amount ?? p.total, reason: p.reason ?? 'not wanted' })]])),
+}
+
+// releasing a wave makes no event: the orders that went to picking say it happened
+function released(before, after) {
+  const was = new Map((before.shop?.orders ?? []).map((o) => [o.orderId, o.status]))
+  const o = (after.shop?.orders ?? []).find((x) => x.status === 'PICKING' && was.get(x.orderId) === 'CONFIRMED')
+  return o && ['warehouse-handheld-exp-api', '/releases', { orderId: o.orderId }, { title: `Handheld releases the wave with order ${o.orderId}`, cid: null }]
+}
+
+// Adds that call to the trace of the event an action just made. before and after: the state around the action. The
+// work is done already: the call changes nothing in the systems, it shows the way it took.
+export function viaApi(before, after, screen) {
+  const seen = new Set((before.eventBus?.events ?? []).map((e) => e.id))
+  const event = (after.eventBus?.events ?? []).find((e) => !seen.has(e.id) && WRITES[screen]?.[e.type])
+  const call = event ? [WRITES[screen][event.type][0], WRITES[screen][event.type][1], WRITES[screen][event.type][2](event.payload ?? {}), { title: WRITES[screen][event.type][1], cid: event.cid }] : screen === 'handheld' && released(before, after)
+  if (!call) return after
+  const [app, path, body, { title, cid }] = call
+  const def = estateDef(app)
+  const ready = withChannelApi(withShop(after), def)
+  if (!ready.apps.some((a) => a.name === app)) return after
+  const trace = { steps: [] }
+  const next = runStep(ready.systemsOfRecord ? ready : { ...ready, systemsOfRecord: {} }, SHOP_ENV, {}, { kind: 'api', title, as: def.client.name, app, m: 'POST', p: () => path, body: () => body, keep: 600 }, {}, trace)
+  const step = { ...trace.steps[0], ...(cid && { cid }), landed: [], screen }
+  return { ...ready, apps: next.apps, shopTrace: [...(ready.shopTrace ?? []), step].slice(-TRACE_KEEP) }
+}
+
 // A screen of a staff app, the driver app or the partner portal reads through its API: the same run as a call of the
 // shop, kept in the trace. call: { title, app, path, screen } (pages/brightmart/screen-calls.js)
 export function viewCall(state, { title, app, path, screen }) {

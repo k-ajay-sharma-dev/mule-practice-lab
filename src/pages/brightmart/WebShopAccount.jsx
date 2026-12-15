@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { CANCELLABLE, CUSTOMER, fulfilmentOf, productOf } from '../../lab/brightmart-shop.js'
 import { A, day, Icon, isClosed, itemCount, LINE_STATES, linesOf, money, offerOf, placedOn, plural, ProductArt, short, statusLabel, statusTone, stepsOf, STORE, wayIcon } from './shop-parts.jsx'
+import NextStep from './NextStep.jsx'
 import { AddressForm } from './WebShopCheckout.jsx'
 
 // a return whose refund waits for the payment provider shows as a warning, in words too ("Returned, refund pending")
@@ -201,6 +202,8 @@ export function OrderDetail({ order, tracking, result, pending, onTrack, onChang
         </div>
       )}
 
+      <NextStep order={order} className="ws-guide" />
+
       <div className="ws-cols">
         <div className="ws-stack">
           <section className="ws-panel" aria-labelledby="ws-status">
@@ -220,7 +223,8 @@ export function OrderDetail({ order, tracking, result, pending, onTrack, onChang
                     <dl className="ws-facts">
                       <div><dt>Latest status</dt><dd><Badge order={order} status={t.status} /></dd></div>
                       <div><dt>{collect ? 'Ready' : 'Expected'}</dt><dd>{isClosed(order) ? 'Not applicable' : day(t.eta, true)}</dd></div>
-                      <div><dt>Tracking number</dt><dd>{t.trackingId ?? order.trackingId}</dd></div>
+                      {/* a pickup order has no parcel to track: the store holds it */}
+                      {!collect && <div><dt>Tracking number</dt><dd>{t.trackingId ?? order.trackingId}</dd></div>}
                     </dl>
                   </>
                 )}

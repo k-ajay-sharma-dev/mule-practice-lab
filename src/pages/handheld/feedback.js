@@ -1,5 +1,6 @@
 // The sounds and buzz of the scanner: a short high beep for a good scan, a rising pair when a task is done, a low
 // double buzz for an error (a picker hears it without looking at the screen).
+import { viaApi } from '../../lab/brightmart-shop.js'
 import { useEffect } from 'react'
 import { finishDeploys } from '../../lab/platform.js'
 import { saveConsoleNow, useOpenConsole, useSaveConsole } from '../anypoint/OpenConsole.jsx'
@@ -62,7 +63,7 @@ export function useWarehouse() {
     let result = null
     setState((s) => {
       result = fn(s, ...args)
-      return result.ok ? result.state : s
+      return result.ok ? viaApi(s, result.state, 'handheld') : s
     })
     if (result.ok) saveConsoleNow()
     return result
