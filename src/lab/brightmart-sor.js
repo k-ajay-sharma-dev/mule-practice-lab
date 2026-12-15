@@ -77,6 +77,8 @@ function act(state, system, fn) {
     const message = fn(s, ctx)
     for (const [app, level, text] of lines) logTo(s, app, level, text)
     if (events.length) s = publishAll(s, events)
+    // an action that sends no business event (planning a wave, picking one line) would leave no mark in Live trace: keep a short note of it
+    else if (typeof message === 'string') (s.systemsOfRecord ??= {}).work = [...(s.systemsOfRecord.work ?? []), { t: s.clock, system: info.name, text: message }].slice(-40)
     return { state: advance(s, MINUTE), ok: true, message }
   } catch (e) {
     if (!(e instanceof Refused)) throw e

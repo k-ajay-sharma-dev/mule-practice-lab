@@ -112,7 +112,7 @@ export default function BrightmartApps() {
       </div>
       {section === 'map' && <Architecture state={state} update={setState} go={go} />}
       {section === 'guided' && <TrafficControl lines={5} />}
-      {section === 'guided' && <Scenarios state={state} update={setState} go={go} />}
+      {section === 'guided' && <Scenarios state={state} update={setState} />}
       {section === 'trace' && <OrderTracer state={state} update={setState} go={go} />}
       {section === 'journey' && <OrderJourney state={state} update={setState} go={go} />}
       {section === 'break' && <BreakIt state={state} update={setState} go={go} />}

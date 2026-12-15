@@ -291,6 +291,13 @@ export function actions(state, { since = null, app = null, mine = null, limit = 
     out.push(a)
   }
 
+  // what a screen of Operations did without sending an event: planning a wave, picking one line
+  ;(state.systemsOfRecord?.work ?? []).forEach((w, i) => {
+    const orderId = /\bO-\d+\b/.exec(w.text)?.[0] ?? null
+    const refs = { orderId, sku: null, customerId: null, poId: null }
+    out.push({ id: `work:${w.t}:${i}`, t: w.t ?? 0, kind: 'event', title: `${w.system}: ${w.text}`, detail: `${w.system}, done in Operations`, app: null, traffic: false, orderId, refs, cids: [], hops: [], systems: [{ name: w.system, what: w.text, state: 'done', error: null, href: opsHref('warehouse'), link: 'Warehouse in Operations' }], links: opsLinks(refs), eventIds: [] })
+  })
+
   // the stages of "After the order": joined to the event of the same order and time, or an action of their own
   const hosts = new Map()
   for (const a of out) if (a.orderId && !hosts.has(`${a.orderId}|${a.t}`)) hosts.set(`${a.orderId}|${a.t}`, a)

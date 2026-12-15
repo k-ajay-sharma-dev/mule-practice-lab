@@ -4,6 +4,7 @@
 // in lab/brightmart-scenarios.js; the progress lives in state.scenarios, so it survives a reload.
 import { useEffect, useState } from 'react'
 import { answerStep, latchAll, leaveScenario, overview, progressOf, startScenario } from '../../lab/brightmart-scenarios.js'
+import { labHref } from './live-trace.js'
 import './scenarios.css'
 
 // the window each app opens in, the same names as the links of the Brightmart apps tab
@@ -16,7 +17,7 @@ const targetOf = (href) => {
   return 'brightmart-journey'
 }
 
-function OpenLink({ item, go }) {
+function OpenLink({ item }) {
   if (item.href)
     return (
       <a className="scn-open" href={item.href} target={targetOf(item.href)} rel="noopener">
@@ -24,16 +25,18 @@ function OpenLink({ item, go }) {
         <span className="scn-sr"> (opens in a new tab)</span>
       </a>
     )
+  // a place of the Anypoint console opens in a tab of its own, so the steps stay in view
   return (
-    <button type="button" className="scn-open" onClick={() => go(item.place)}>
+    <a className="scn-open" href={labHref(item.place)} target="brightmart-console" rel="noopener">
       {item.label}
-    </button>
+      <span className="scn-sr"> (opens in a new tab)</span>
+    </a>
   )
 }
 
 const MARK = { done: 'Done', current: 'Now', todo: '' }
 
-export default function Scenarios({ state, update, go }) {
+export default function Scenarios({ state, update }) {
   const list = overview(state)
   const [picked, setPicked] = useState(null)
   const selected = picked ?? list.find((x) => x.started && !x.complete)?.id ?? list[0].id
@@ -66,13 +69,13 @@ export default function Scenarios({ state, update, go }) {
             </li>
           ))}
         </ol>
-        <Scenario key={selected} id={selected} state={state} update={update} go={go} />
+        <Scenario key={selected} id={selected} state={state} update={update} />
       </div>
     </section>
   )
 }
 
-function Scenario({ id, state, update, go }) {
+function Scenario({ id, state, update }) {
   const p = progressOf(state, id)
   const sc = p.scenario
   const [confirmReset, setConfirmReset] = useState(false)
@@ -131,7 +134,7 @@ function Scenario({ id, state, update, go }) {
       )}
       <ol className="scn-steps">
         {p.steps.map((st, i) => (
-          <Step key={st.id} n={i + 1} step={st} fresh={st.status === 'done' && (p.steps[i + 1]?.status ?? 'current') !== 'done'} started={p.started} scenarioId={id} state={state} update={update} go={go} />
+          <Step key={st.id} n={i + 1} step={st} fresh={st.status === 'done' && (p.steps[i + 1]?.status ?? 'current') !== 'done'} started={p.started} scenarioId={id} state={state} update={update} />
         ))}
       </ol>
     </article>
@@ -139,7 +142,7 @@ function Scenario({ id, state, update, go }) {
 }
 
 // fresh: the step done last, opened by itself so its behind-the-screen note is read
-function Step({ n, step, fresh, started, scenarioId, state, update, go }) {
+function Step({ n, step, fresh, started, scenarioId, state, update }) {
   const current = started && step.status === 'current'
   const done = step.status === 'done'
   const [toggled, setOpen] = useState(null) // null: as the step's status has it
@@ -174,7 +177,7 @@ function Step({ n, step, fresh, started, scenarioId, state, update, go }) {
           {step.open?.length > 0 && (
             <div className="scn-opens" aria-label="Open the app">
               {step.open.map((item) => (
-                <OpenLink key={item.label} item={item} go={go} />
+                <OpenLink key={item.label} item={item} />
               ))}
             </div>
           )}

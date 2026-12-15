@@ -559,7 +559,7 @@ function OrderPage({ state, update, user, navigate, id }) {
     o.wave && { id: 'wave', kind: 'event', title: `In wave ${o.wave}`, author: 'Warehouse management', t: wmsWaves(state).find((w) => w.id === o.wave)?.t },
     o.cartons && { id: 'packed', kind: 'event', title: `Packed in ${o.cartons} carton${o.cartons === 1 ? '' : 's'}, ${o.weight} kg`, author: 'Warehouse management' },
   ].filter(Boolean)
-  const flow = eventsFor(state, { orderId: o.orderId }).map((e, i) => ({ id: `flow-${i}`, kind: 'event', title: e.title ?? e.what ?? e.text ?? 'Event', text: e.title ? (e.text ?? e.what ?? e.detail) : undefined, author: e.system ?? e.app ?? e.source ?? 'Integration', t: e.t ?? e.when }))
+  const flow = eventsFor(state, { orderId: o.orderId }).map((e, i) => ({ id: `flow-${i}`, kind: 'event', title: e.title ?? e.what ?? e.text ?? 'Event', text: e.title ? (e.text ?? e.what ?? e.detail) : undefined, author: e.system ?? e.app ?? e.source?.app ?? 'Integration', t: e.t ?? e.when }))
   const items = [...notes, ...steps, ...extra, ...flow].sort((x, y) => (Number(y.t) || 0) - (Number(x.t) || 0)).map((x) => ({ ...x, when: x.t ? when(x.t) : undefined }))
 
   const more = [
