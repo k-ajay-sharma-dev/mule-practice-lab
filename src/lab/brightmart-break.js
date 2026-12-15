@@ -157,6 +157,26 @@ const logs = (app) => ({ label: `Runtime Manager, logs of ${app}`, place: { prod
 const KEY_NAME = 'psp-apikey-sbx'
 const MAIL_SUBJECT = 'Your sandbox API key was rotated'
 const LIMIT_ID = 'break-limit'
+const PHONE_LIMIT_ID = 'break-phone-limit'
+
+// A ticket where one application of Sandbox was stopped: it is fixed by starting it. `calls` are the calls that must work.
+function stoppedApp({ id, no, priority, reporter, via, subject, report, app, title, symptom, tryIt, where, hints, answer, calls }) {
+  return fault({
+    id,
+    ticket: { no, priority, reporter, via, subject, report },
+    look: [logs('web-shop-exp-api'), { label: `Runtime Manager, ${app} (status)`, place: { product: 'Runtime Manager', app, tab: 'Dashboard' } }],
+    title,
+    symptom,
+    tryIt,
+    where,
+    hints,
+    answer,
+    place: { product: 'Runtime Manager', app, tab: 'Dashboard' },
+    inject: (state) => inSandbox(state, (s) => stopApp(s, app)),
+    healed: (state) => works(state, calls),
+    restore: (state) => (appIn(state, app).status === 'Running' ? state : inSandbox(state, (s) => finishDeploys(startApp(s, app)))),
+  })
+}
 
 export const FAULTS = [
   fault({
@@ -967,6 +987,157 @@ export const FAULTS = [
       })
       return s
     },
+  }),
+  // ---------- more tickets: one application stopped, a contract revoked, a limit set on the phone ----------
+  stoppedApp({
+    id: 'catalog-app-stopped',
+    no: 'INC0041020',
+    priority: 'P2',
+    reporter: { name: 'Hannah Becker', role: 'Merchandising manager' },
+    via: 'Chat message to the service desk',
+    subject: 'Product pages are empty on the shop and in the app',
+    report: 'Hi, I am checking the new autumn range and every product page says "something went wrong", on the website and in the app. The order status page is fine and I could pay for a test basket an hour ago. It is only the product pages.',
+    app: 'catalog-prc-api',
+    title: 'Product pages do not load',
+    symptom: 'Products do not open on the web or on the phone. Tracking an order still works, and so does paying.',
+    tryIt: 'Open the product in the web shop, then on the phone. Then track an order.',
+    where: 'The failed call in the trace: the last app it reached. Then that app in Runtime Manager.',
+    hints: [
+      'Order tracking works, so the Experience APIs and the gateway are fine. What do only the product pages call?',
+      'Follow the failed product call in "Behind the screen" down the layers. Which Process API does it reach last?',
+      'Open Runtime Manager (Sandbox) and look at the status of catalog-prc-api.',
+    ],
+    answer: 'catalog-prc-api was stopped in Sandbox, so every call for a product got "service unavailable", on both channels. Start it in Runtime Manager. In real work, find out who stopped it (the audit log) and set an alert on a stopped application.',
+    calls: [[WEB, PRODUCT], [PHONE, PRODUCT]],
+  }),
+  stoppedApp({
+    id: 'tracking-app-stopped',
+    no: 'INC0041021',
+    priority: 'P2',
+    reporter: { name: 'Priyanka Shah', role: 'Customer Care agent' },
+    via: 'Customer Care queue',
+    subject: '"Where is my order" shows an error for everybody',
+    report: 'Since lunch every customer who opens order tracking gets an error, in the app and on the web. Browsing works and I placed a test order with no problem. Only tracking is broken, and it is most of our calls today.',
+    app: 'shipments-prc-api',
+    title: 'Order tracking fails for everyone',
+    symptom: 'Order tracking shows an error on the web and on the phone. Browsing and paying work.',
+    tryIt: 'Track an order on the phone, then in the web shop. Then open the product.',
+    where: 'The failed tracking call in the trace, down to the last app it reached, then that app in Runtime Manager.',
+    hints: [
+      'Only tracking fails. Open "Behind the screen" on a tracking call and go to the failure.',
+      'Tracking needs the parcel and the order. Which Process API gives the parcel status?',
+      'Look at the status of shipments-prc-api in Runtime Manager (Sandbox).',
+    ],
+    answer: 'shipments-prc-api was stopped in Sandbox, so tracking got "service unavailable" on both channels while products and checkout kept working. Start it in Runtime Manager. In real work, find out who stopped it and add an alert for a stopped application.',
+    calls: [[WEB, TRACKING], [PHONE, TRACKING]],
+  }),
+  stoppedApp({
+    id: 'orders-app-stopped',
+    no: 'INC0041022',
+    priority: 'P1',
+    reporter: { name: 'Dana Whitfield', role: 'E-commerce duty manager' },
+    via: 'Phone call to the service desk',
+    subject: 'Checkout fails, but the shop looks fine',
+    report: 'Dana here. People can browse and track, and the payment page loads. The moment they press "Place order" they get an error. We have lost a lot of orders in the last quarter of an hour. P1 please.',
+    app: 'orders-prc-api',
+    title: 'Placing an order fails',
+    symptom: 'Browsing and tracking work. Pressing "Place order" ends in an error, with status 503.',
+    tryIt: 'In the web shop, open the product (it works). Then pay.',
+    where: 'The failed checkout in the trace, then the logs and the status of the app where it stops.',
+    hints: [
+      'The status is 503, not 401 or 402: something did not answer at all. Read the checkout in "Behind the screen".',
+      'The checkout is orchestrated by one Process API, which is the first app that cannot be reached. Which one?',
+      'Open Runtime Manager (Sandbox) and look at the status of orders-prc-api.',
+    ],
+    answer: 'orders-prc-api, which coordinates the checkout, was stopped in Sandbox, so placing an order got "service unavailable". Start it in Runtime Manager. In real work, an alert on the status of the checkout path tells you before the customers do.',
+    calls: [[WEB, CHECKOUT]],
+  }),
+  stoppedApp({
+    id: 'warehouse-app-stopped',
+    no: 'INC0041023',
+    priority: 'P2',
+    reporter: { name: 'Tom Reilly', role: 'Warehouse shift lead' },
+    via: 'E-mail to the service desk',
+    subject: 'Orders fail when stock is reserved',
+    report: 'Customers say the shop accepts their basket and then fails at the last step, but the product pages show stock. Our own warehouse screens still work. It started after the night maintenance window.',
+    app: 'warehouse-sys-api',
+    title: 'The order fails at the stock reservation',
+    symptom: 'Products open and tracking works. Placing an order fails with 503 after the basket is accepted.',
+    tryIt: 'In the web shop, open the product, then pay.',
+    where: 'The trace of the failed checkout: which call is the last one that got no answer. Then Runtime Manager.',
+    hints: [
+      'The checkout calls several Process and System APIs. Go to the failure and read which one did not answer.',
+      'The reservation of the stock is done by a System API of the warehouse, not by the stock overview.',
+      'Open Runtime Manager (Sandbox) and look at the status of warehouse-sys-api.',
+    ],
+    answer: 'warehouse-sys-api, which reserves the stock, was stopped in Sandbox, so the checkout failed at the reservation with 503. Start it in Runtime Manager. In real work, check what the maintenance window changed and add a check of the application status to the release steps.',
+    calls: [[WEB, CHECKOUT]],
+  }),
+  fault({
+    id: 'web-contract-revoked',
+    ticket: {
+      no: 'INC0041024',
+      priority: 'P2',
+      reporter: { name: 'Owen Price', role: 'Customer (by e-mail)' },
+      via: 'E-mail to help@brightmart.example',
+      subject: 'Website will not show me anything, the app is fine',
+      report: 'Hello, since this morning your website shows an error on every page I open, even the home page products. My phone with your app works perfectly on the same wifi. I tried two browsers. Owen',
+    },
+    look: [{ label: 'API Manager, web-shop-exp-api, Contracts', place: { product: 'API Manager', tab: 'Contracts', api: 'self' } }],
+    title: 'The web shop is locked out',
+    symptom: 'The web shop shows errors for everything. The phone app works.',
+    tryIt: 'Open the product in the web shop, then the same product on the phone.',
+    where: 'The refused call in the trace and its status code, then who may call the web shop API in API Manager.',
+    hints: [
+      'The phone works, so the Process and System APIs are healthy. Look at the status code of the refused web call.',
+      'The call is refused at the gateway, before the application sees it, and the shop did not change its credentials.',
+      'Open API Manager, web-shop-exp-api (Sandbox), Contracts. Check the status of the contract of Brightmart Web Shop.',
+    ],
+    answer: 'The contract of the client application Brightmart Web Shop was revoked on web-shop-exp-api, so its credentials were no longer accepted. Restore the contract in API Manager, Contracts. In real work, check who calls an API before you revoke a contract.',
+    place: { product: 'API Manager', tab: 'Contracts' },
+    apiOf: webApi,
+    inject: (state) => change(inSandbox(state, (s) => setContract(s, webApi(s).id, WEB.client, { status: 'revoked' })), (s) => void delete s.gateways[webApi(s).id]),
+    healed: (state) => works(state, [[WEB, PRODUCT], [WEB, CHECKOUT]]),
+    restore: (state) => inSandbox(state, (s) => setContract(s, webApi(s).id, WEB.client, { status: 'approved' })),
+  }),
+  fault({
+    id: 'phone-rate-limit',
+    ticket: {
+      no: 'INC0041025',
+      priority: 'P3',
+      reporter: { name: 'Social Care', role: 'Customer (app store review)' },
+      via: 'App store review',
+      subject: 'App works for one tap, then nothing',
+      report: '2 stars. "Open the app, first screen loads, tap anything and it fails. Close and reopen, same. The website is fine. Brightmart please fix your app."',
+    },
+    look: [{ label: 'API Manager, mobile-app-exp-api, Policies', place: { product: 'API Manager', tab: 'Policies', api: 'self' } }],
+    title: 'The app works once, then stops',
+    symptom: 'The first call of the phone app works. After it, every call fails. The web shop is fine.',
+    tryIt: 'On the phone, open the product, then track an order.',
+    where: 'The status code of the refused call, then the policies of the phone API in API Manager.',
+    hints: [
+      'Read the status code in the trace. No Process or System API was called.',
+      '429 means "too many requests": the gateway of mobile-app-exp-api refused the call.',
+      'Open API Manager, mobile-app-exp-api (Sandbox), Policies. Which policy was added, and what is its limit?',
+    ],
+    answer: 'A Rate Limiting policy on mobile-app-exp-api allowed 1 request per hour for all callers together, so the app got 429. Remove the policy, or raise the limit to what the app really needs. In real work, size a limit from the measured traffic.',
+    place: { product: 'API Manager', tab: 'Policies' },
+    apiOf: phoneApi,
+    inject: (state) =>
+      change(
+        inSandbox(state, (s) => applyPolicy(s, phoneApi(s).id, 'rate-limit', { requests: 1, periodMs: 3600000 })),
+        (s) => {
+          phoneApi(s).policies.at(-1).id = PHONE_LIMIT_ID
+          delete s.gateways[phoneApi(s).id]
+        },
+      ),
+    healed: (state) => works(state, Array.from({ length: 8 }, () => [PHONE, PRODUCT])),
+    restore: (state) =>
+      change(state, (s) => {
+        const api = phoneApi(s)
+        api.policies = api.policies.filter((p) => p.id !== PHONE_LIMIT_ID)
+        delete s.gateways[api.id]
+      }),
   }),
 ]
 

@@ -8,6 +8,17 @@ export const TICKET_PATH = [
       ['web-rate-limit', 'Tell where a call was refused from its status code.'],
       ['phone-contract', 'Compare a channel that works with one that does not.'],
       ['slow-orders', 'Read the timings of a trace to see who gives up first.'],
+      ['web-contract-revoked', 'Tell which channel is refused at the gateway and why, by comparing two channels.'],
+      ['phone-rate-limit', 'Read a refused call from the phone and find the policy that limits it.'],
+    ],
+  },
+  {
+    skill: 'Stopped applications',
+    tickets: [
+      ['catalog-app-stopped', 'Find which Process API only the product pages depend on.'],
+      ['tracking-app-stopped', 'Find the app behind one feature when everything else works.'],
+      ['orders-app-stopped', 'Follow a failed checkout to the app that orchestrates it.'],
+      ['warehouse-app-stopped', 'Find the System API at the end of a long call chain that did not answer.'],
     ],
   },
   {

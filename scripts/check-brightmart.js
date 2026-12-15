@@ -1968,6 +1968,28 @@ part('ticket path', () => {
   check(PATH_IDS.length === ids.length && ids.every((id) => PATH_IDS.filter((x) => x === id).length === 1), `every ticket is in the path exactly once (${ids.filter((id) => !PATH_IDS.includes(id)).join(', ') || 'none missing'})`)
   check(PATH_IDS.every((id) => ids.includes(id)), `the path names only tickets (${PATH_IDS.filter((id) => !ids.includes(id)).join(', ')})`)
   check(TICKET_PATH.every((g) => g.skill && g.tickets.length && g.tickets.every(([, line]) => line)), 'every group has a skill and every ticket a "what you practise" line')
+
+  // the tickets about one stopped application, a revoked contract and a limit on the phone: each starts unsolved, is
+  // solved by the fix a learner makes, and a reset puts the console back
+  const fresh = openConsole()
+  const sbx = (s, name) => s.apps.find((a) => a.name === name && a.env === 'Sandbox')
+  const NEW_STOPPED = { 'catalog-app-stopped': 'catalog-prc-api', 'tracking-app-stopped': 'shipments-prc-api', 'orders-app-stopped': 'orders-prc-api', 'warehouse-app-stopped': 'warehouse-sys-api' }
+  for (const [id, app] of Object.entries(NEW_STOPPED)) {
+    const t = BRK.faultById(id)
+    const x = t.apply(fresh)
+    check(t.isFixed(fresh, null), `${id}: the shop works before the ticket`)
+    check(sbx(x, app).status !== 'Running' && !t.isFixed(x), `${id}: ${app} is stopped and the ticket is unsolved`)
+    check(t.isFixed(finishDeploys(startApp({ ...x, env: 'Sandbox' }, app))), `${id}: starting ${app} solves it`)
+    const back = t.undo(x)
+    check(sbx(back, app).status === 'Running' && !back.shopFault && t.isFixed(back, null), `${id}: reset starts ${app} again`)
+  }
+  for (const id of ['web-contract-revoked', 'phone-rate-limit']) {
+    const t = BRK.faultById(id)
+    const x = t.apply(fresh)
+    check(!t.isFixed(x), `${id}: starts unsolved`)
+    const back = t.undo(x)
+    check(!back.shopFault && t.isFixed(back, null), `${id}: reset solves it and clears the ticket`)
+  }
 })
 
 // ---------- the Backends tool takes SQL Server down; store refunds that waited are queued once; refused parcels ----------
