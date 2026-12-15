@@ -117,7 +117,9 @@ function fileOp(prefix, op, c, d) {
 // What a file listener does with a file once read, and how long it waits for the file to stop growing
 const postAction = (c) => ({
   autoDelete: c.postAction === 'delete' ? 'true' : undefined,
-  moveToDirectory: c.postAction === 'move' ? c.moveTo : undefined,
+  // kept whenever one is typed (Studio has no "After reading" choice, and a value must not vanish while it is typed);
+  // reading the XML back turns a directory into "move"
+  moveToDirectory: c.postAction === 'move' || (c.moveTo && c.postAction !== 'delete') ? c.moveTo : undefined,
   renameTo: c.postAction === 'rename' ? c.renameTo : undefined,
   timeBetweenSizeCheck: c.timeBetweenSizeCheck,
   timeBetweenSizeCheckUnit: c.timeBetweenSizeCheck ? (c.timeBetweenSizeCheckUnit ?? 'MILLISECONDS') : undefined,
