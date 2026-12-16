@@ -18,6 +18,7 @@ export const BACKUP_KEYS = [
   'pl.playground',
   'pl.plan',
   'pl.week',
+  'pl.week.hours',
   'pl.focus.history',
   'pl.focus.goal',
   'pl.logging',

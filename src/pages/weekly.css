@@ -15,9 +15,7 @@
 .wk-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .wk-next { display: inline-flex; gap: 10px; max-width: min(100%, 460px); border-radius: 10px; }
 .wk-next span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wk-hours { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
-.wk-hours button { border: 0; background: none; color: var(--muted); padding: 5px 12px; border-radius: 7px; cursor: pointer; font: inherit; font-size: 0.85rem; }
-.wk-hours button.active { background: var(--accent); color: var(--accent-contrast); font-weight: 600; }
+.wk-hours { font-size: 0.85rem; color: var(--muted); }
 
 .wk-ring { width: 132px; height: 132px; flex: none; }
 .wk-ring circle { fill: none; stroke-width: 10; }

@@ -1,7 +1,9 @@
 // The weekly plan of the 6-month path (pages/WeeklyPage.jsx). Pure: the page passes in what exists and what is
 // solved, so anything already solved is never planned again.
 export const WEEKS = 26
-export const HOURS = [6, 10, 14, 20, 30]
+export const MIN_HOURS = 3
+export const MAX_HOURS = 60
+export const cleanHours = (h) => (Number.isInteger(h) && h >= MIN_HOURS && h <= MAX_HOURS ? h : null)
 export const DEFAULT_HOURS = 10
 // raise it when the way a week is picked changes: a saved week is then picked again, keeping what is done
 export const VERSION = 2
@@ -95,18 +97,20 @@ const list = (v) => (Array.isArray(v) ? v : [])
 
 export function cleanPlan(v) {
   const date = /^\d{4}-\d{2}-\d{2}$/
-  if (!isObject(v) || !date.test(v.start) || !date.test(v.week) || !HOURS.includes(v.hours)) return null
+  if (!isObject(v) || !date.test(v.start) || !date.test(v.week) || !cleanHours(v.hours)) return null
   const items = list(v.items).filter((i) => isObject(i) && typeof i.id === 'string' && typeof i.kind === 'string')
   const strings = (a) => list(a).filter((x) => typeof x === 'string')
-  return { v: v.v ?? 1, start: v.start, week: v.week, hours: v.hours, items, ticked: strings(v.ticked), seen: strings(v.seen) }
+  return { v: v.v ?? 1, at: Number(v.at) || 0, start: v.start, week: v.week, hours: v.hours, items, ticked: strings(v.ticked), seen: strings(v.seen) }
 }
 
-// Two devices: the plan began on the earlier date, the later week is the current one, and ticks are combined.
+// Two devices: the plan began on the earlier date, the later week is the current one (in the same week, the one saved
+// last, so an old copy from the account cannot undo a change), and ticks are combined.
 export function mergePlans(a, b) {
   const x = cleanPlan(a)
   const y = cleanPlan(b)
   if (!x || !y) return x ?? y
-  const [older, newer] = y.week >= x.week ? [x, y] : [y, x]
+  const later = x.week === y.week ? y.at >= x.at : y.week > x.week
+  const [older, newer] = later ? [x, y] : [y, x]
   const union = (p, q) => [...new Set([...p, ...q])]
   return {
     ...newer,

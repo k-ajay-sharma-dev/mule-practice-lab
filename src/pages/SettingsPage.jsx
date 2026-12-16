@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { AccountCard, BackupCard } from '../components/AccountCard.jsx'
 import { checkRunner, getRunnerSettings, runnerMaySleep, saveRunnerSettings } from '../runner/client.js'
 import { useSyncStatus } from '../sync/status.js'
+import { saveWeekHours, useWeekHours } from '../store/week-hours.js'
+import { DEFAULT_HOURS, MAX_HOURS, MIN_HOURS } from '../study/week.js'
 import { useTheme } from '../theme.jsx'
 
 export default function SettingsPage() {
@@ -38,6 +41,8 @@ export default function SettingsPage() {
       <h1>Settings</h1>
 
       <AccountCard />
+
+      <WeeklyHours />
 
       <section className="settings-card">
         <h2>DataWeave runner</h2>
@@ -97,5 +102,38 @@ export default function SettingsPage() {
 
       <BackupCard />
     </div>
+  )
+}
+
+// saved as you choose; the Weekly Plan picks its tasks again for the new number and keeps what is done
+function WeeklyHours() {
+  const hours = useWeekHours() ?? DEFAULT_HOURS
+  const [typed, setTyped] = useState(null)
+  const value = typed ?? String(hours)
+  const valid = Number.isInteger(Number(value)) && Number(value) >= MIN_HOURS && Number(value) <= MAX_HOURS
+
+  function change(text) {
+    setTyped(text)
+    saveWeekHours(Number(text))
+  }
+
+  return (
+    <section className="settings-card">
+      <h2>Weekly Plan</h2>
+      <p className="muted small">
+        How many hours you study in a week. The plan loads that much work: the more hours, the more problems. Leave
+        some of the time for revising and for building your own flows.
+      </p>
+      <label className="field">
+        <span>Hours per week</span>
+        <input className="input" type="number" min={MIN_HOURS} max={MAX_HOURS} value={value} onChange={(e) => change(e.target.value)} onBlur={() => setTyped(null)} />
+      </label>
+      <div className="settings-actions">
+        <Link className="btn btn-primary" to="/weekly">
+          Open Weekly Plan
+        </Link>
+        {valid ? <span className="ok-text small">✓ Saved</span> : <span className="err-text small">Enter {MIN_HOURS} to {MAX_HOURS} hours</span>}
+      </div>
+    </section>
   )
 }

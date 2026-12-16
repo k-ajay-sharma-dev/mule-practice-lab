@@ -10,7 +10,8 @@ import { readSolvedLabs } from '../store/labs.js'
 import { onRemoteChange, writeLocal } from '../store/local.js'
 import { statusOf, todayKey, useActivity, useProgress, useReview } from '../store/progress.js'
 import { useSolvedTickets } from '../store/tickets.js'
-import { buildWeek, cleanPlan, DEFAULT_HOURS, groupOf, HOURS, isDone, keyOf, manualOf, mondayOf, monthOf, stageOf, STAGES, VERSION, weekDays, weekNumber, WEEKS } from '../study/week.js'
+import { useWeekHours } from '../store/week-hours.js'
+import { buildWeek, cleanPlan, DEFAULT_HOURS, groupOf, isDone, keyOf, manualOf, mondayOf, monthOf, stageOf, STAGES, VERSION, weekDays, weekNumber, WEEKS } from '../study/week.js'
 import './weekly.css'
 
 const PLAN_KEY = 'pl.week'
@@ -157,18 +158,20 @@ export default function WeeklyPage() {
     [progress, solvedLabs, solvedTickets],
   )
   const week = mondayOf()
+  const chosen = useWeekHours()
+  const hours = chosen ?? local?.hours ?? DEFAULT_HOURS
 
   function save(next) {
-    setLocal(next)
-    writeLocal(PLAN_KEY, JSON.stringify(next))
+    const saved = { ...next, at: Date.now() }
+    setLocal(saved)
+    writeLocal(PLAN_KEY, JSON.stringify(saved))
   }
 
-  // a new week: what was not finished is still open, so it is picked again first
-  const stale = !local || local.week !== week || local.v !== VERSION
+  // picked again for a new week (what was not finished is still open, so it comes first) or when the hours change
+  const stale = !local || local.week !== week || local.v !== VERSION || local.hours !== hours
   useEffect(() => {
     if (!stale) return
     const start = local?.start ?? week
-    const hours = local?.hours ?? DEFAULT_HOURS
     const sameWeek = local?.week === week
     const ticked = sameWeek ? local.ticked : []
     const seen = [...new Set([...(local?.seen ?? []), ...(sameWeek ? [] : (local?.ticked ?? []))])]
@@ -206,11 +209,6 @@ export default function WeeklyPage() {
 
   const toggle = (key) => save({ ...local, ticked: local.ticked.includes(key) ? local.ticked.filter((x) => x !== key) : [...local.ticked, key] })
 
-  function changeHours(hours) {
-    const keep = items.filter(done)
-    save({ ...local, hours, items: buildWeek({ number, hours, context, seen: local.seen, keep }) })
-  }
-
   function addMore() {
     const extra = buildWeek({ number, hours: local.hours, context, seen: [...local.seen, ...local.ticked] }).filter(
       (i) => i.kind !== 'do' && !done(i) && !local.items.some((x) => keyOf(x) === keyOf(i)),
@@ -238,13 +236,9 @@ export default function WeeklyPage() {
                 {left.length ? 'Add more' : 'Week finished. Add more'}
               </button>
             )}
-            <div className="wk-hours" role="group" aria-label="Hours this week">
-              {HOURS.map((h) => (
-                <button key={h} className={h === local.hours ? 'active' : ''} aria-pressed={h === local.hours} onClick={() => changeHours(h)}>
-                  {h}h
-                </button>
-              ))}
-            </div>
+            <Link className="wk-hours" to="/settings">
+              {local.hours} hours a week · Change
+            </Link>
           </div>
         </div>
         <Ring value={percent} />
