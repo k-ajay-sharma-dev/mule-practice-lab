@@ -3,6 +3,10 @@
 export const WEEKS = 26
 export const HOURS = [6, 10, 14]
 export const DEFAULT_HOURS = 10
+// raise it when the way a week is picked changes: a saved week is then picked again, keeping what is done
+export const VERSION = 2
+// newer topics that a job search does not need first
+const later = (p) => (p.tags?.includes('ai-agents') ? 1 : 0)
 
 // The six months: what the month is for, and how much of each kind a 10 hour week holds.
 export const STAGES = [
@@ -63,7 +67,7 @@ function open(kind, context, seen) {
   if (MANUAL[kind]) return [{ kind: 'do', id: kind }]
   return context.problems
     .filter((p) => p.category === kind && context.progress[p.id]?.status !== 'solved')
-    .sort((a, b) => LEVEL_ORDER.indexOf(a.level) - LEVEL_ORDER.indexOf(b.level) || a.id.localeCompare(b.id))
+    .sort((a, b) => later(a) - later(b) || LEVEL_ORDER.indexOf(a.level) - LEVEL_ORDER.indexOf(b.level) || a.id.localeCompare(b.id))
     .map((p) => ({ kind: 'problem', id: p.id }))
 }
 
@@ -94,7 +98,7 @@ export function cleanPlan(v) {
   if (!isObject(v) || !date.test(v.start) || !date.test(v.week) || !HOURS.includes(v.hours)) return null
   const items = list(v.items).filter((i) => isObject(i) && typeof i.id === 'string' && typeof i.kind === 'string')
   const strings = (a) => list(a).filter((x) => typeof x === 'string')
-  return { start: v.start, week: v.week, hours: v.hours, items, ticked: strings(v.ticked), seen: strings(v.seen) }
+  return { v: v.v ?? 1, start: v.start, week: v.week, hours: v.hours, items, ticked: strings(v.ticked), seen: strings(v.seen) }
 }
 
 // Two devices: the plan began on the earlier date, the later week is the current one, and ticks are combined.

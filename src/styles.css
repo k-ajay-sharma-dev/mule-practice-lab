@@ -4495,18 +4495,3 @@ body.dragging-split {
     display: inline;
   }
 }
-
-/* the weekly plan: the whole week on one screen */
-.week-head { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.week-head h1 { margin: 0 0 4px; }
-.week-head p { margin: 2px 0; }
-.week-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.week-progress { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
-.week-progress .progress-bar { flex: 1; }
-.week-grid { columns: 3 280px; column-gap: 12px; }
-.week-card { break-inside: avoid; border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; }
-.week-card h2 { display: flex; justify-content: space-between; font-size: 0.95rem; margin: 0 0 4px; }
-.week-card ul { list-style: none; margin: 0; padding: 0; }
-.week-card li { display: flex; align-items: center; gap: 8px; padding: 2px 0; font-size: 0.87rem; min-width: 0; }
-.week-card li > a, .week-card li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.week-card li.done > a, .week-card li.done > span { text-decoration: line-through; opacity: 0.6; }
