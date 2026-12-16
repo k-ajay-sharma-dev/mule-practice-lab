@@ -274,10 +274,10 @@ const WHERE_IS_MY_ORDER = {
     {
       id: 'reason',
       title: 'Find why it is stuck',
-      do: 'As the agent, look up the customer Mara Quinn in Salesforce (or Operations > Customers). The newest task tells why the order is held. Type the reason.',
-      open: [product('Salesforce'), ops('customers', 'Customers')],
+      do: 'As the agent, look up the customer Mara Quinn in Salesforce, Sandbox org (or Operations > Customers). The newest task tells why the order is held. Type the reason.',
+      open: [product('Salesforce', { org: 'Sandbox' }), ops('customers', 'Customers')],
       ask: { label: 'Reason of the hold', placeholder: 'as the task says it' },
-      hint: 'Salesforce > Accounts > Mara Quinn > Activity: the task "Order O-30.. on hold: ...".',
+      hint: 'Open Salesforce in the Sandbox org (the org list at the top; the apps write there, Production stays empty). Under Accounts, scroll below the account list to Activity History: the task "Order O-30.. on hold: ..." on Mara Quinn.',
       behind: 'The agent works in the CRM, not in order management. Salesforce knows about the hold because its consumer group (crm-activity-sync, run by customers-sys-api) took the order.held event from Kafka and wrote a task. One event, many systems kept in step.',
       check: (state, ctx) => {
         const o = ctx.subject
@@ -350,7 +350,7 @@ const PAYMENT_DECLINED = {
       id: 'find',
       title: 'Find the reason',
       do: 'Find why the card was declined: the task in Salesforce, the logs of payments-sys-api, or Splunk. Type the reason the provider gave.',
-      open: [product('Salesforce'), logs('payments-sys-api'), product('Splunk')],
+      open: [product('Salesforce', { org: 'Sandbox' }), logs('payments-sys-api'), product('Splunk')],
       ask: { label: 'Decline reason', placeholder: 'the reason or its code' },
       hint: 'The task on Mara Quinn reads "Payment declined for O-30..: <reason>". The provider answer carries the same reason.',
       behind: 'Each system tells a part of the story: the API log has the 402, Salesforce has the task for the agent, Splunk has the audit event. They all carry the same correlation ID.',
@@ -1361,7 +1361,7 @@ const CASE_SLA = {
       id: 'salesforce',
       title: 'Find the case in Salesforce',
       do: 'Open Salesforce, the Sandbox org, object Case, and find the mirror of the case. Type its Case Number.',
-      open: [product('Salesforce')],
+      open: [product('Salesforce', { org: 'Sandbox' })],
       ask: { label: 'Case Number', placeholder: 'for example 00000105' },
       hint: 'The Subject of the Salesforce Case ends with the case number of the console in brackets.',
       behind: 'The service console is the source of truth for the case; Salesforce keeps a mirror (Subject, Status, Priority, Account) so the account team and the reports see it. Leading zeros do not matter.',
