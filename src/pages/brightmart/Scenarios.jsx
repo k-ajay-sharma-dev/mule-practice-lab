@@ -4,6 +4,8 @@
 // in lab/brightmart-scenarios.js; the progress lives in state.scenarios, so it survives a reload.
 import { useEffect, useState } from 'react'
 import { answerStep, latchAll, leaveScenario, overview, progressOf, startScenario } from '../../lab/brightmart-scenarios.js'
+import { SHOP_ENV } from '../../lab/brightmart-shop.js'
+import { saveConsoleNow } from '../anypoint/OpenConsole.jsx'
 import { labHref } from './live-trace.js'
 import './scenarios.css'
 
@@ -17,7 +19,12 @@ const targetOf = (href) => {
   return 'brightmart-journey'
 }
 
-function OpenLink({ item }) {
+function toSandbox(update) {
+  update((s) => (s.env === SHOP_ENV ? s : { ...s, env: SHOP_ENV }))
+  saveConsoleNow()
+}
+
+function OpenLink({ item, update }) {
   if (item.href)
     return (
       <a className="scn-open" href={item.href} target={targetOf(item.href)} rel="noopener">
@@ -25,9 +32,9 @@ function OpenLink({ item }) {
         <span className="scn-sr"> (opens in a new tab)</span>
       </a>
     )
-  // a place of the Anypoint console opens in a tab of its own, so the steps stay in view
+  // a place of the Anypoint console opens in a tab of its own, so the steps stay in view; the apps run on Sandbox, so the console opens on that environment
   return (
-    <a className="scn-open" href={labHref(item.place)} target="brightmart-console" rel="noopener">
+    <a className="scn-open" href={labHref(item.place)} target="brightmart-console" rel="noopener" onClick={() => toSandbox(update)}>
       {item.label}
       <span className="scn-sr"> (opens in a new tab)</span>
     </a>
@@ -177,7 +184,7 @@ function Step({ n, step, fresh, started, scenarioId, state, update }) {
           {step.open?.length > 0 && (
             <div className="scn-opens" aria-label="Open the app">
               {step.open.map((item) => (
-                <OpenLink key={item.label} item={item} />
+                <OpenLink key={item.label} item={item} update={update} />
               ))}
             </div>
           )}
