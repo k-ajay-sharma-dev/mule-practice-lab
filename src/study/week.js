@@ -1,7 +1,7 @@
 // The weekly plan of the 6-month path (pages/WeeklyPage.jsx). Pure: the page passes in what exists and what is
 // solved, so anything already solved is never planned again.
 export const WEEKS = 26
-export const HOURS = [6, 10, 14]
+export const HOURS = [6, 10, 14, 20, 30]
 export const DEFAULT_HOURS = 10
 // raise it when the way a week is picked changes: a saved week is then picked again, keeping what is done
 export const VERSION = 2
