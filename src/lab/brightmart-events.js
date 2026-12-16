@@ -625,7 +625,7 @@ function writeSalesforce(s, ev) {
   const customerId = p.customerId ?? 'C-7'
   const acc = sfAccount(org, customerId, p, t)
   sfOrderStatus(org, ev, t)
-  const place = { product: 'Salesforce' }
+  const place = { product: 'Salesforce', org: 'Sandbox' } // the apps write to the Sandbox org; Production has none of it
   const task = (subject, description, priority = 'Normal') => {
     const rec = sfStamp({ Id: sfId(org, 'Task'), Subject: subject.slice(0, 255), Status: 'Completed', Priority: priority, ActivityDate: dayOf(t), WhatId: acc.Id, Description: description, Brightmart_Event_Id__c: ev.id }, t)
     org.records.Task.push(rec)

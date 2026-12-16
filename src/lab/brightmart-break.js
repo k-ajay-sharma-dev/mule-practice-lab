@@ -388,6 +388,7 @@ export const FAULTS = [
     title: 'Every card is declined',
     symptom: 'Customers can fill the basket, but paying ends in "The card was declined by the bank", whatever card they use. The banks never see the payment.',
     tryIt: 'Pay in the web shop or on the phone. Read the status code and the message in "Behind the screen".',
+    account: 'lena.dorsey (Operations administrator): only that role can change the provider settings',
     where: 'The answer of payments-sys-api in the trace and its logs, then the settings of the payment provider in Operations (Payments).',
     hints: [
       'The checkout fails at the payment. The status is 402 Payment Required, not 401 or 500: the provider answered, and it said no.',
@@ -419,6 +420,7 @@ export const FAULTS = [
     title: 'An order is stuck at "Confirmed"',
     symptom: (b) => `Order ${b.orderId ?? ''} was paid but never moves on. The warehouse does not see it, the customer sees "Confirmed" for days.`,
     tryIt: (b) => `Open "After the order" and try to move ${b.orderId ?? 'the order'} on. Track it on the phone.`,
+    account: 'priya.shah (Customer service agent) or lena.dorsey: the roles that can release a hold',
     where: 'The next step of the order in "After the order", then the order in order management (Operations, Orders) and the log of orders-sys-api.',
     hints: [
       'The payment and the confirmation went through, so the checkout is not the problem. Something stops the order after it was created.',
@@ -456,6 +458,7 @@ export const FAULTS = [
     title: 'A finished promotion still cuts the new price',
     symptom: 'The price book has the new price of Oat Milk 1L (EUR 2.19), but with the code OATWEEK customers still pay 40% less. The offer was meant to end on Sunday.',
     tryIt: 'Put Oat Milk 1L in the basket of the web shop, enter the code OATWEEK and look at the total. Then look at the product page.',
+    account: 'ana.kowalski (Merchandiser) or lena.dorsey: the roles that can change prices and promotions',
     where: 'The quote of the checkout in the trace (the discount line), then the price book and the promotions of the price and promotion engine (Operations, Pricing).',
     hints: [
       'The product page shows EUR 2.19, so the price change did reach the channels. The difference is only at the checkout, with a code.',
@@ -549,6 +552,7 @@ export const FAULTS = [
     title: 'Stock in SAP is wrong after a bad count',
     symptom: 'Brightmart Ground Coffee (H-500) shows "out of stock" in the web shop and on the phone, while the bags are on the shelf of the distribution centre.',
     tryIt: 'Open Ground Coffee in the web shop and try to buy it. Look at the stock the answer gives.',
+    account: 'tomas.reyes (Warehouse operator) or lena.dorsey: the roles that can book a stock count',
     where: 'The stock in the answer of the product, then the stock of the material in SAP and the last stock movement in the log of warehouse-sys-api.',
     hints: [
       'There is one stock figure: what SAP has available. The shop and the phone only show it.',
@@ -736,6 +740,7 @@ export const FAULTS = [
     title: 'Someone is guessing a customer\'s password',
     symptom: (b) => `ServiceNow has a security incident: ${b.failures ?? 'several'} failed sign-ins for ${b.email ?? 'a customer'} within 15 minutes. The customer says it was not her.`,
     tryIt: 'Open the incident in ServiceNow. In Splunk, search index=main sourcetype=brightmart:auth and read the failures: which user, which address (src), which reason.',
+    account: 'priya.shah (Customer service agent) or lena.dorsey: the roles that can freeze a loyalty account',
     where: 'The failed sign-ins in Splunk (sourcetype brightmart:auth), then the loyalty account of the customer in Operations, then the incident in ServiceNow.',
     hints: [
       (b) => `Search Splunk for sourcetype=brightmart:auth. Compare the src address of the failures for ${b.email ?? 'the customer'} with the addresses the customer normally uses (home broadband ${HOME_IP}, mobile ${MOBILE_IP}).`,
@@ -795,6 +800,7 @@ export const FAULTS = [
     title: 'A Gold customer\'s case sits unassigned past its SLA',
     symptom: (b) => `Case ${b.caseId ?? ''} (High, Premium support) has no owner and no reply. Its first response milestone is breached and the resolution clock keeps running.`,
     tryIt: 'Open Operations, Cases. Filter on the cases that breach, open the case and look at its SLA milestones, owner and conversation.',
+    account: 'priya.shah (Customer service agent)',
     where: 'The case in Operations, Cases: owner, milestones, the customer 360 (tier and orders), then the reply and the resolution.',
     hints: [
       'A case in the queue has no owner, so no agent sees it in "My cases". Gold and Platinum customers get Premium support: the targets of the priority are halved.',
@@ -903,6 +909,7 @@ export const FAULTS = [
     title: 'The mail server is down and the customer mails ended in the dead letters',
     symptom: (b) => `Orders go through, but no customer gets a mail: the confirmation and the "on its way" mail of ${b.orderId ?? 'the order'} never arrived.`,
     tryIt: 'Open the customer webmail (Customer mail) of Mara Quinn and look for her latest order. Then look at Operations, Monitoring: the systems and the dead letters.',
+    account: 'lena.dorsey (Operations administrator): only that role opens Monitoring',
     where: 'The log of notifications-sys-api, which sends the customer mail over SMTP, the Mail server of the console, and the dead letters in Monitoring.',
     hints: [
       'The checkout answers 201: the mail is a side effect and never fails the order. What did notifications-sys-api do with the mail? Read its log.',

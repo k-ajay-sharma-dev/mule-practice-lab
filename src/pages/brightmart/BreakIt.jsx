@@ -200,6 +200,12 @@ function Active({ fault, state, update, go }) {
         <dd>{view.tryIt}</dd>
         <dt>Where to start</dt>
         <dd>{view.where}</dd>
+        {view.account && (
+          <>
+            <dt>Account in Operations</dt>
+            <dd>{view.account}</dd>
+          </>
+        )}
       </dl>
 
       {hints > 0 && (

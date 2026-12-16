@@ -566,7 +566,7 @@ function CasePage({ state, update, user, navigate, caseId, openPlatform }) {
                   order && ordersOpen && { label: `Open order ${order.orderId}`, onClick: () => navigate(routeOf('orders', order.orderId)) },
                   pay && !closed && { label: 'Refund...', onClick: () => setDialog('refund') },
                   openPlatform && c.escalation && { label: `ServiceNow ${c.escalation.incident}`, onClick: () => openPlatform({ product: 'ServiceNow' }) },
-                  openPlatform && { label: 'Salesforce Case', onClick: () => openPlatform({ product: 'Salesforce' }) },
+                  openPlatform && { label: 'Salesforce Case', onClick: () => openPlatform({ product: 'Salesforce', org: 'Sandbox' }) },
                   openPlatform && { label: 'Mail server', onClick: () => openPlatform({ product: 'Mail server' }) },
                   { label: 'Back to all cases', onClick: () => navigate('') },
                 ].filter(Boolean)}

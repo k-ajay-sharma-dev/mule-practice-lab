@@ -32,7 +32,8 @@ const QUEUE = 'order-events'
 // ---------- links ----------
 
 // a place of the practice console ({ product, ... }) in a tab of the Platform Lab
-export const labHref = (place) => `#/platform-lab?${new URLSearchParams({ sys: 'Anypoint Platform', at: encodePlace(place) })}`
+// the Brightmart apps write to the Sandbox org of Salesforce: a link there opens that org, not Production (the page default)
+export const labHref = (place) => `#/platform-lab?${new URLSearchParams({ sys: 'Anypoint Platform', at: encodePlace(place?.product === 'Salesforce' && !place.org ? { ...place, org: 'Sandbox' } : place) })}`
 export const opsHref = (path) => `#/ops/${path}`
 const logsPlace = (app) => ({ product: 'Runtime Manager', app, tab: 'Logs' })
 export const when = (t) => (Number.isFinite(t) ? String(stamp(t)).replace('T', ' ').slice(0, 19) : '')

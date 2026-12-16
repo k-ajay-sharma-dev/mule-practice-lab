@@ -464,7 +464,7 @@ function CustomerPage({ state, update, user, navigate, customerId, openPlatform 
                 may(user, 'freeze') && m && { label: m.frozen ? 'Unfreeze account' : 'Freeze account...', tone: m.frozen ? undefined : 'danger', onClick: () => freeze(c) },
                 ordersOpen && c.orderCount > 0 && { label: 'Open orders list', onClick: () => navigate(routeOf('orders')) },
                 openPlatform && { label: 'Logs of loyalty-sys-api', onClick: () => openPlatform({ product: 'Runtime Manager', app: 'loyalty-sys-api', tab: 'Logs' }) },
-                openPlatform && a && { label: 'Open Salesforce', onClick: () => openPlatform({ product: 'Salesforce' }) },
+                openPlatform && a && { label: 'Open Salesforce', onClick: () => openPlatform({ product: 'Salesforce', org: 'Sandbox' }) },
                 { label: 'Back to all customers', onClick: () => navigate('') },
               ].filter(Boolean)}
             />
