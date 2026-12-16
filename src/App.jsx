@@ -23,6 +23,7 @@ const ReadinessPage = lazy(() => import('./pages/ReadinessPage.jsx'))
 const CheatSheetsPage = lazy(() => import('./pages/CheatSheetsPage.jsx'))
 const PlatformLabPage = lazy(() => import('./pages/PlatformLabPage.jsx'))
 const ProjectsPage = lazy(() => import('./pages/ProjectsPage.jsx'))
+const WeeklyPage = lazy(() => import('./pages/WeeklyPage.jsx'))
 const CalmPage = lazy(() => import('./pages/CalmPage.jsx'))
 const StoriesPage = lazy(() => import('./pages/StoriesPage.jsx'))
 const FailureLabRedirect = lazy(() => import('./pages/FailureLabRedirect.jsx'))
@@ -104,6 +105,7 @@ export default function App() {
               <Route path="/projects/:projectId" element={<ProjectsPage />} />
               <Route path="/stories" element={<StoriesPage />} />
               <Route path="/stories/:storyId" element={<StoriesPage />} />
+              <Route path="/weekly" element={<WeeklyPage />} />
               <Route path="/calm" element={<CalmPage />} />
               <Route path="/:category" element={<CategoryPage />} />
               <Route path="/:category/:problemId" element={<ProblemPage />} />

@@ -1,5 +1,6 @@
 // Line icons for the sidebar (24×24, stroke = currentColor), one per destination.
 const PATHS = {
+  weekly: <path d="M4 6h16v14H4zM4 10h16M8 4v4M16 4v4M8 15l2 2 5-4" />,
   dashboard: <path d="M4 20h16M7 16v-4M12 16V8M17 16v-7" />,
   path: <path d="M4 19h4l3-7 3 4 2-3 4 6M4 5h16" />,
   tracks: (
