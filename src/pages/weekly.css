@@ -89,3 +89,4 @@ a.wk-stat:hover { border-color: var(--accent); text-decoration: none; }
   .wk ol.wk-road { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wk-tasks { columns: 1; }
 }
+.wk .wk-before { margin: -6px 0 10px; font-size: 0.75rem; color: var(--success); }

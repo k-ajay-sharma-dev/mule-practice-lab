@@ -278,6 +278,9 @@ export default function WeeklyPage() {
           {[...groups].map(([group, list]) => {
             const [label, icon, tone] = groupLook(group)
             const complete = list.filter(done).length
+            const area = areas.find((a) => a.slug === (group === 'ticket' ? null : group))
+            // solved work of this kind that is not in the list: the ones ticked here are already counted on the card
+            const before = (group === 'ticket' ? Object.keys(solvedTickets).length : (area?.solved ?? 0)) - complete
             return (
               <section key={group} className="wk-card wk-group" style={{ '--tone': `var(--g-${tone})` }}>
                 <h2>
@@ -289,6 +292,7 @@ export default function WeeklyPage() {
                     {complete}/{list.length}
                   </span>
                 </h2>
+                {before > 0 && <p className="wk-before">{before} already solved, left out of this list</p>}
                 <div className="wk-meter">
                   <span style={{ width: `${share(complete, list.length)}%` }} />
                 </div>
