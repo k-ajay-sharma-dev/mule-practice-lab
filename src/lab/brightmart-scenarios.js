@@ -328,7 +328,7 @@ const PAYMENT_DECLINED = {
   title: 'Payment declined at checkout, and fixed',
   level: 'Service',
   summary: 'Starting this scenario sets the payment provider of Sandbox to decline cards. The customer cannot pay; you find why, put the provider right and the customer pays.',
-  roles: ['Customer (web shop)', 'ben.osei, Finance analyst'],
+  roles: ['Customer (web shop)', 'lena.dorsey, Operations administrator'],
   setup: (state) => {
     const r = setDeclineMode(state, 'insufficient_funds')
     return r.ok ? r.state : state
@@ -368,8 +368,8 @@ const PAYMENT_DECLINED = {
     {
       id: 'fix',
       title: 'Put the provider right',
-      do: 'Sign in to Operations as ben.osei. In Payments, set the test setting of the provider back to "Off: approve payments".',
-      as: 'ben.osei',
+      do: 'Sign in to Operations as lena.dorsey (only an operations administrator can change the provider settings). In Payments, open Provider settings and set the test setting of the provider back to "Off: approve payments".',
+      as: 'lena.dorsey',
       open: [ops('payments', 'Payments')],
       hint: 'Payments has the provider test settings. In real life the customer would use another card; here the provider itself is switched back.',
       behind: 'The setting lives in the payment provider, behind payments-sys-api. Nothing in the shop or the Experience API changes: the System API is the only thing that talks to the provider.',
