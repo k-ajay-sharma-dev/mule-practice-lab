@@ -92,3 +92,6 @@
   .sg-app .sg-line, .sg-app .sg-form .pc-field, .sg-app .sg-select .pc-field { grid-template-columns: 1fr; gap: 2px; }
   .sg-app .sg-grid-head, .sg-app .sg-grid-row { grid-template-columns: 1fr; }
 }
+
+/* the page is a grid: rows keep their full height and the page scrolls, or a short screen squeezes the window and hides its lower part */
+.pc-main.sg-app { grid-auto-rows: max-content; align-content: start; }
