@@ -3,12 +3,13 @@
 // SM59 the RFC destinations, SMGW the gateway, WE20, WE21 and BD54 the ALE setup, VA03, MMBE and XD03 the business
 // data, SE37 runs function modules and SU01 keeps the users. The tab "In the Mule app" maps all of it to the SAP
 // connector configuration of each app. A lab tool: one dialog user, BRIGHT_DEV, does everything.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import './skins/sap.css'
+import { Sm59, ToolIcon } from './SapFrame.jsx'
 import { mark, stamp, timeText } from '../../lab/platform.js'
 import {
-  addInbound, addOutbound, AREA, areaText, availableOf, createDestination, createLogicalSystem, createPartner, createPort, createUser, deleteDestination, deleteLuws, executeLuws, FUNCTION_MODULES, GW_SERVICE, IDOC_TYPES,
-  isFilled, MSG, orderedOf, partnerOf, processIdocs, PROCESS_CODES, registration, removeInbound, removeOutbound, requestSalesArea, SAP_HOST, sapCtx, setInboundTrigger, setNoFurther, statusLight, statusText, testDestination,
+  addInbound, addOutbound, AREA, areaText, availableOf, createLogicalSystem, createPartner, createPort, createUser, deleteLuws, executeLuws, FUNCTION_MODULES, GW_SERVICE, IDOC_TYPES,
+  isFilled, MSG, orderedOf, partnerOf, processIdocs, PROCESS_CODES, registration, removeInbound, removeOutbound, requestSalesArea, SAP_HOST, sapCtx, setInboundTrigger, setNoFurther, statusLight, statusText,
   testFunction, testInbound, testOutbound, unlockUser, upgradeSap, vbelnOf,
 } from '../../lab/platform-sap.js'
 import { Btn, Check, Field, Input, Select, Tabs, Table } from './parts.jsx'
@@ -54,6 +55,7 @@ export default function SapGui({ state, update, place }) {
   const [tcode, setTcode] = useState(TRANSACTIONS[place?.tcode] ? place.tcode : 'SMEN')
   const [cmd, setCmd] = useState('')
   const [bar, setBar] = useState(null)
+  const body = useRef(null)
 
   // a save from before SAP was built, or the open console, holds a placeholder: build the system on first open
   useEffect(() => {
@@ -88,6 +90,19 @@ export default function SapGui({ state, update, place }) {
     return r.result
   }
   const props = { y, state, update, act, msg, go }
+  // Save, Back and Cancel of the standard toolbar press the matching button of the screen that is open
+  const press = (what) => {
+    const button = body.current?.querySelector(`[data-${what}]`)
+    button?.click()
+    return Boolean(button)
+  }
+  const save = () => {
+    if (press('save')) return
+    const forms = body.current?.querySelectorAll('form') ?? []
+    if (forms.length === 1) forms[0].requestSubmit()
+    else msg('W', 'Use the button of the entry you want to save')
+  }
+  const back = () => press('back') || go('SMEN')
 
   return (
     <main className="pc-main sg-app">
@@ -112,13 +127,14 @@ export default function SapGui({ state, update, place }) {
               setCmd('')
             }}
           >
-            <input className="sg-cmd" value={cmd} onChange={(e) => setCmd(e.target.value)} placeholder="Command field, such as WE02" aria-label="Command field" />
-            <button type="submit" className="sg-tool" title="Enter">
-              Enter
-            </button>
-            <button type="button" className="sg-tool" onClick={() => go('SMEN')} disabled={tcode === 'SMEN'}>
-              Back
-            </button>
+            <ToolIcon name="enter" label="Enter" type="submit" />
+            <input className="sg-cmd" value={cmd} onChange={(e) => setCmd(e.target.value)} placeholder="/nSM59" aria-label="Command field" />
+            <span className="sg-sep" />
+            <ToolIcon name="save" label="Save" onClick={save} disabled={tcode === 'SMEN'} />
+            <span className="sg-sep" />
+            <ToolIcon name="back" label="Back" onClick={back} disabled={tcode === 'SMEN'} />
+            <ToolIcon name="exit" label="Exit" onClick={() => go('SMEN')} disabled={tcode === 'SMEN'} />
+            <ToolIcon name="cancel" label="Cancel" onClick={() => press('cancel') || go('SMEN')} disabled={tcode === 'SMEN'} />
             <span className="sg-sys">
               {y.sid} ({y.client}) {SAP_HOST}
             </span>
@@ -127,13 +143,13 @@ export default function SapGui({ state, update, place }) {
             {TRANSACTIONS[tcode]}
             {tcode !== 'SMEN' && <small> {tcode}</small>}
           </h2>
-          <div className="sg-body">
+          <div className="sg-body" ref={body}>
             {tcode === 'SMEN' && <Home go={go} />}
             {(tcode === 'WE02' || tcode === 'WE05') && <IdocList key={tcode} {...props} />}
             {tcode === 'BD87' && <Bd87 {...props} />}
             {tcode === 'WE19' && <We19 {...props} />}
             {tcode === 'SM58' && <Sm58 {...props} />}
-            {tcode === 'SM59' && <Sm59 {...props} />}
+            {tcode === 'SM59' && <Sm59 key="sm59" {...props} />}
             {tcode === 'SMGW' && <Smgw {...props} />}
             {tcode === 'WE20' && <We20 {...props} />}
             {tcode === 'WE21' && <We21 {...props} />}
@@ -549,96 +565,6 @@ function Sm58({ y, act, msg }) {
         ))}
       />
     </>
-  )
-}
-
-function Sm59({ y, act, msg }) {
-  const [pick, setPick] = useState(y.dests[0]?.name ?? '')
-  const [test, setTest] = useState(null)
-  const [f, setF] = useState(null)
-  const d = y.dests.find((x) => x.name === pick)
-  return (
-    <div className="sg-split">
-      <section>
-        <div className="sg-actions">
-          <Btn onClick={() => setF({ name: '', text: '', programId: '', gwhost: '', gwserv: '' })}>Create</Btn>
-        </div>
-        {[['3', 'ABAP Connections'], ['T', 'TCP/IP Connections']].map(([t, label]) => (
-          <div key={t} className="sg-tree">
-            <b>{label}</b>
-            {y.dests.filter((x) => x.type === t).map((x) => (
-              <button key={x.name} type="button" className={`sg-node${x.name === pick ? ' on' : ''}`} onClick={() => (setPick(x.name), setTest(null), setF(null))}>
-                {x.name} <span>{x.text}</span>
-              </button>
-            ))}
-          </div>
-        ))}
-      </section>
-      <section>
-        {f ? (
-          <form
-            className="sg-form"
-            onSubmit={(e) => {
-              e.preventDefault()
-              const r = act((s) => createDestination(s, f))
-              msg(r.ok ? 'S' : 'E', r.text)
-              if (r.ok) setPick(f.name.trim().toUpperCase()), setF(null)
-            }}
-          >
-            <h3>New RFC destination, connection type T</h3>
-            <Field label="RFC Destination"><Input value={f.name} onChange={(name) => setF({ ...f, name })} /></Field>
-            <Field label="Connection Type"><span className="sg-ro">T TCP/IP Connection</span></Field>
-            <Field label="Description"><Input value={f.text} onChange={(text) => setF({ ...f, text })} /></Field>
-            <div className="sg-tabstrip" aria-hidden="true">
-              <span className="on">Technical Settings</span>
-            </div>
-            <Field label="Activation Type"><span className="sg-ro">Registered Server Program</span></Field>
-            <Field label="Program ID"><Input value={f.programId} onChange={(programId) => setF({ ...f, programId })} /></Field>
-            <Field label="Gateway Host"><Input value={f.gwhost} onChange={(gwhost) => setF({ ...f, gwhost })} /></Field>
-            <Field label="Gateway Service"><Input value={f.gwserv} onChange={(gwserv) => setF({ ...f, gwserv })} /></Field>
-            <div className="sg-actions">
-              <Btn kind="primary" type="submit">Save</Btn>
-              <Btn onClick={() => setF(null)}>Cancel</Btn>
-            </div>
-          </form>
-        ) : d ? (
-          <>
-            <h3>
-              {d.name} <small>Connection type {d.type}</small>
-            </h3>
-            <dl className="sg-dl">
-              <div><dt>Connection Type</dt><dd>{d.type === 'T' ? 'T TCP/IP Connection' : '3 ABAP Connection'}</dd></div>
-              <div><dt>Description</dt><dd>{d.text}</dd></div>
-            </dl>
-            <div className="sg-tabstrip" aria-hidden="true">
-              <span className="on">Technical Settings</span>
-            </div>
-            <dl className="sg-dl">
-              {d.type === 'T' ? (
-                <>
-                  <div><dt>Activation Type</dt><dd>{d.activation ?? 'Registered Server Program'}</dd></div>
-                  <div><dt>Program ID</dt><dd>{d.programId}</dd></div>
-                  <div><dt>Gateway Host</dt><dd>{d.gwhost || '(this system)'}</dd></div>
-                  <div><dt>Gateway Service</dt><dd>{d.gwserv || '(this system)'}</dd></div>
-                </>
-              ) : (
-                <div><dt>Target Host</dt><dd>{d.host}</dd></div>
-              )}
-            </dl>
-            <div className="sg-actions">
-              <Btn kind="primary" onClick={() => setTest(act((s) => testDestination(s, d.name)))}>Connection Test</Btn>
-              {d.type === 'T' && <Btn onClick={() => { const r = act((s) => deleteDestination(s, d.name)); msg(r.ok ? 'S' : 'E', r.text) }}>Delete</Btn>}
-            </div>
-            {test && (
-              <div className={`sg-result ${test.ok ? 'sg-ok' : 'sg-err'}`}>
-                <b>{test.text}</b>
-                {test.rows && <Table heads={['Action', 'Result']} rows={test.rows.map(([a, b]) => <tr key={a}><td>{a}</td><td>{b}</td></tr>)} />}
-              </div>
-            )}
-          </>
-        ) : null}
-      </section>
-    </div>
   )
 }
 

@@ -1422,7 +1422,7 @@ const part5 = {
     },
     {
       title: 'SAP: destination, port and partner profile',
-      how: `SM59, Create: connection type T, Registered Server Program, program ID ${SAP_PROGRAM_ID}, gateway host ${SAP_HOST}, gateway service ${SAP_GW_SERVICE}. WE21, Transactional RFC, Create: MULEPORT on that destination. BD54: logical system ${SAP_WEB_PARTNER}. WE20: partner ${SAP_WEB_PARTNER} of type LS with inbound ORDERS, process code ORDE, trigger immediately, and outbound INVOIC, basic type INVOIC02, to MULEPORT.`,
+      how: `SM59, Create: RFC Destination MULE_BRIGHTMART_DEST, connection type T, Registered Server Program, program ID ${SAP_PROGRAM_ID}, gateway host ${SAP_HOST}, gateway service ${SAP_GW_SERVICE}. WE21, Transactional RFC, Create: MULEPORT on that destination. BD54: logical system ${SAP_WEB_PARTNER}. WE20: partner ${SAP_WEB_PARTNER} of type LS with inbound ORDERS, process code ORDE, trigger immediately, and outbound INVOIC, basic type INVOIC02, to MULEPORT.`,
       done: p5.alePartnerOk,
     },
     {
