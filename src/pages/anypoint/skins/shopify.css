@@ -57,3 +57,6 @@
   .shp-skin .shp-store { margin-left: auto; }
   .shp-skin .shp-nav-end { margin-top: 0; padding-top: 0; border-top: 0; display: flex; }
 }
+
+/* the page is a grid: the top bar keeps its own height and the shell takes what is left */
+.shp-app.shp-skin { grid-template-rows: auto 1fr; }
