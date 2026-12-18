@@ -757,11 +757,11 @@ export function brightmartKafka(now = 0) {
   }
   s.clock = now - 30 * MINUTE
   ctx.produce('brightmart-events', 'customers.v1', { key: 'C-7', value: { id: 'C-7', name: 'Maple Deli', tier: 'Gold' } })
-  // warehouse-consumer committed part of each partition earlier, so it has lag
+  // warehouse-consumer read all of each partition and then left, so the group is empty and has no lag: the morning starts healthy
   const g = (c.groups['warehouse-consumer'] = newGroup())
   g.topics = ['orders.v1']
   g.generation = 4
-  g.offsets['orders.v1'] = Object.fromEntries(c.topics['orders.v1'].partitions.map((p) => [p.id, Math.max(0, endOf(p) - 1)]))
+  g.offsets['orders.v1'] = Object.fromEntries(c.topics['orders.v1'].partitions.map((p) => [p.id, endOf(p)]))
   g.history.push({ t: now - 20 * MINUTE, generation: 4, why: 'The last member left. The group is empty.' })
   const reg = c.schemaRegistry
   const put = (subject, schema) => {

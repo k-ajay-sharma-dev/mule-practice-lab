@@ -39,8 +39,14 @@ const later = advance(before, 60 * 60000)
 assert.deepEqual(before, copy)
 assert.ok(later.clock === before.clock + 60 * 60000 && nextJob(later) > later.clock)
 assert.ok(JSON.stringify(advance(before, 5 * 24 * 3600000)).length < 450000, 'a week of the open console stays small') // Merchandise Hub and its three apps are part of it
-assert.ok(queryLogs(before, 'log-level: ERROR AND appId: customer-export').every((l) => l.level === 'ERROR' && l.app === 'customer-export'))
-assert.ok(queryLogs(before, 'log-level: ERROR').length > 0)
+// the morning starts healthy: no app has an error line yet
+assert.equal(queryLogs(before, 'log-level: ERROR').length, 0)
+// log search: a nightly job with a wrong container name fails, and the error lines are found by level and by app
+{
+  const failing = advance(newPlatform({ clock: at(0, 12), apps: [newApp('customer-export', { props: { 'blob.account': 'a', 'blob.container': 'wrong' } })] }), 2 * 24 * 3600000)
+  assert.ok(queryLogs(failing, 'log-level: ERROR AND appId: customer-export').every((l) => l.level === 'ERROR' && l.app === 'customer-export'))
+  assert.ok(queryLogs(failing, 'log-level: ERROR').length > 0)
+}
 
 // a steady week: a failing nightly job gives one mail per failed night, not one per minute
 {

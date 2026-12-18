@@ -194,7 +194,7 @@ export function openConsole() {
   let s = ledProject({ clock: at(0, 12), traffic: [{ ...MOBILE_TRAFFIC, every: 5 }, { ...PARTNER_TRAFFIC, every: 10 }, { ...MOBILE_TRAFFIC, method: 'POST', path: '/my-orders', every: 30 }] })
   s.apps.push(
     newApp('orders-nightly-load', { props: { 'db.host': 'sql01.brightmart.lab', 'db.port': '1433', 'db.user': 'mule_etl' }, secrets: { 'db.password': 'Nightly-2026' } }),
-    newApp('customer-export', { props: { 'blob.account': 'brightmartstore', 'blob.container': 'customer-exports' } }),
+    newApp('customer-export', { props: { 'blob.account': 'brightmartstore', 'blob.container': 'customer-export' } }),
     newApp('stock-file-poll', { props: { 'sftp.host': 'sftp.brightmart.lab' }, secrets: { 'sftp.password': 'lab' } }),
   )
   // each app of the order project was last deployed at its own time, not all at the same second
