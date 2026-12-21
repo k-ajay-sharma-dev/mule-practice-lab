@@ -1,7 +1,9 @@
 // "Behind the screen": what happened inside Brightmart's APIs after one action in the web shop or the mobile app. It reads the steps that
 // shopCall returns (src/lab/brightmart-shop.js) and changes nothing.
 import { useEffect, useId, useState } from 'react'
+import { exchangeOf } from '../../lab/call-exchange.js'
 import { SYSTEMS } from '../../lab/landscape-model.js'
+import CallExchange from './CallExchange.jsx'
 import './behind.css'
 
 // the job of each app that the product, checkout and tracking pages reach
@@ -232,7 +234,7 @@ function StepView({ step, go }) {
         </div>
         <ul className="bs-tree">
           {roots.map((h, i) => (
-            <Node key={i} hop={h} depth={0} order={order} at={at} onPick={show} time={time} jobs={jobs} />
+            <Node key={i} hop={h} depth={0} order={order} at={at} onPick={show} time={time} jobs={jobs} step={step} />
           ))}
         </ul>
         <p className="bs-muted bs-small">A bar is as long as the call took, including the calls below it. Where it starts follows the order of the calls.</p>
@@ -359,8 +361,10 @@ function HopDetail({ hop, from, number, step, go, tab, setTab }) {
 }
 
 // one row of the waterfall, with the rows of the calls it made below it
-function Node({ hop, depth, order, at, onPick, time, jobs }) {
+function Node({ hop, depth, order, at, onPick, time, jobs, step }) {
   const index = order.findIndex((o) => o.hop === hop)
+  const http = /^(GET|POST|PUT|PATCH|DELETE)$/.test(hop.m ?? '')
+  const data = http ? exchangeOf({ app: hop.app, m: hop.m, p: hop.p, code: hop.status, ms: hop.ms, error: errorText(hop) }, { cid: step.cid, caller: order[index]?.from, isFirst: hop === step.root, rootReq: step.req, rootRes: step.res }) : null
   const layer = layerName(hop)
   const start = time.spans.get(hop) ?? 0
   const measured = hop.ms !== null && hop.ms !== undefined
@@ -368,7 +372,7 @@ function Node({ hop, depth, order, at, onPick, time, jobs }) {
   const below = { '--depth': Math.min(depth + 1, 5) }
   return (
     <li>
-      <button type="button" className={`bs-node bs-l-${layer.toLowerCase()} bs-t-${tone(hop)}${index === at ? ' is-active' : ''}`} aria-current={index === at ? 'step' : undefined} title={jobOf(hop)} onClick={() => onPick(index)}>
+      <button type="button" className={`bs-node bs-l-${layer.toLowerCase()} bs-t-${tone(hop)}${index === at ? ' is-active' : ''}`} aria-current={index === at ? 'step' : undefined} title={data ? `${data.summary}\nClick to see the request and the response` : jobOf(hop)} onClick={() => onPick(index)}>
         <span className="bs-node-name" style={indent}>
           <span className="bs-num">{index + 1}</span>
           <span className="bs-tag" title={LAYER_JOBS[layer]}>{layer}</span>
@@ -383,6 +387,7 @@ function Node({ hop, depth, order, at, onPick, time, jobs }) {
         </span>
         {jobs && jobOf(hop) && <span className="bs-job" style={indent}>{jobOf(hop)}</span>}
       </button>
+      {data && index === at && <CallExchange data={data} />}
       {(hop.children.length > 0 || hop.skipped?.length > 0 || hop.systems?.length > 0) && (
         <ul>
           {hop.systems?.map((id) => (
@@ -391,7 +396,7 @@ function Node({ hop, depth, order, at, onPick, time, jobs }) {
             </li>
           ))}
           {hop.children.map((c, i) => (
-            <Node key={`${c.app}${i}`} hop={c} depth={depth + 1} order={order} at={at} onPick={onPick} time={time} jobs={jobs} />
+            <Node key={`${c.app}${i}`} hop={c} depth={depth + 1} order={order} at={at} onPick={onPick} time={time} jobs={jobs} step={step} />
           ))}
           {hop.skipped?.map((x, i) => (
             <li key={`skip${i}`}>

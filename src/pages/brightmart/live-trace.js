@@ -278,7 +278,7 @@ export function actions(state, { since = null, app = null, mine = null, limit = 
     })
     const failedCalls = (st.failed ?? []).map((f) => ({ name: f.app, what: f.stopped ? `Not running (${f.stopped})` : `Answered ${f.status}`, state: 'failed', error: f.error ?? (f.stopped ? `${f.app} is ${String(f.stopped).toLowerCase()}` : null), href: labHref(logsPlace(f.app)), link: `Logs of ${f.app}` }))
     const systems = dedupe([...failedCalls, ...(evs.length ? [] : landed), ...evs.flatMap((e) => eventSystems(state, e)), ...(main?.type === 'order.placed' ? [mqRow(state, refs.orderId)].filter(Boolean) : [])])
-    const a = { id: `call:${st.cid ?? `${st.t}:${st.req?.m}:${st.req?.p}`}`, t: st.t ?? 0, kind: 'call', title, detail: `${st.req?.m ?? ''} ${st.req?.p ?? ''} answered ${code || 'nothing'}${st.res?.ms ? ` in ${st.res.ms} ms` : ''}`, app: channelOf(st), traffic: false, orderId: refs.orderId, refs, cids: [st.cid].filter(Boolean), hops, systems, links: opsLinks(refs, main?.type ?? ''), eventIds: evs.map((e) => e.id) }
+    const a = { id: `call:${st.cid ?? `${st.t}:${st.req?.m}:${st.req?.p}`}`, t: st.t ?? 0, kind: 'call', title, detail: `${st.req?.m ?? ''} ${st.req?.p ?? ''} answered ${code || 'nothing'}${st.res?.ms ? ` in ${st.res.ms} ms` : ''}`, app: channelOf(st), traffic: false, orderId: refs.orderId, refs, cids: [st.cid].filter(Boolean), req: st.req ?? null, res: st.res ?? null, hops, systems, links: opsLinks(refs, main?.type ?? ''), eventIds: evs.map((e) => e.id) }
     out.push(a)
     if (st.cid) byCid.set(st.cid, a)
   }

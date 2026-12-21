@@ -6,6 +6,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { SHOP_ENV } from '../../lab/brightmart-shop.js'
 import { saveConsoleNow, useOpenConsole } from '../anypoint/OpenConsole.jsx'
+import { exchangeOf } from '../../lab/call-exchange.js'
+import CallExchange from './CallExchange.jsx'
 import { actions as readActions, matches } from './live-trace.js'
 import './livetrace.css'
 
@@ -310,6 +312,7 @@ const HOP_PARTS = [
 // one action, folded to its title or opened on its hops, systems and log lines
 export function Action({ a, origin, open, onFlip, isNew, toLab }) {
   const counts = { done: 0, wait: 0, failed: 0 }
+  const [shownHop, setShownHop] = useState(null) // the hop whose request and response are open
   for (const s of a.systems) counts[s.state] += 1
   return (
     <li className={`lt-action lt-${a.status}${isNew ? ' is-new' : ''}`}>
@@ -361,13 +364,27 @@ export function Action({ a, origin, open, onFlip, isNew, toLab }) {
                 <section key={title}>
                   <h4>{title}</h4>
                   <ul className="lt-hops">
-                    {hops.map((h, i) => (
+                    {hops.map((h, i) => {
+                      const http = /^(GET|POST|PUT|PATCH|DELETE)$/.test(h.m) && !h.label
+                      const key = `${title}${i}`
+                      const isOpen = http && shownHop === key
+                      // the call that made this one: the nearest hop above it that is one level up
+                      const caller = h.depth > 0 ? hops.slice(0, i).reverse().find((x) => x.depth === h.depth - 1)?.app : null
+                      const data = http ? exchangeOf(h, { cid: h.cid, caller, isFirst: !after && i === 0, rootReq: a.req, rootRes: a.res }) : null
+                      return (
                       <li key={i} className={`lt-hop lt-${h.state}`} style={{ '--lt-depth': h.depth }}>
                         <span className={`lt-layer lt-layer-${String(h.layer ?? 'other').toLowerCase()}`}>{h.layer ? h.layer[0] : '·'}</span>
                         <span className="lt-hop-main">
+                          {http ? (
+                            <button type="button" className="lt-hop-line lt-hop-toggle" aria-expanded={isOpen} title={`${data.summary}\nClick to see the request and the response`} onClick={() => setShownHop(isOpen ? null : key)}>
+                              <b>{h.label ?? h.app}</b> <code>{`${h.m} ${h.p}`.trim()}</code>
+                              <span className="lt-hop-chev" aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
+                            </button>
+                          ) : (
                           <span className="lt-hop-line">
                             <b>{h.label ?? h.app}</b> <code>{`${h.m} ${h.p}`.trim()}</code>
                           </span>
+                          )}
                           <span className="lt-hop-meta">
                             {h.code && <span className={`lt-code${h.state === 'failed' ? ' is-bad' : ''}`}>{h.code}</span>}
                             {h.ms !== null && h.ms !== undefined && <span>{h.ms} ms</span>}
@@ -377,9 +394,11 @@ export function Action({ a, origin, open, onFlip, isNew, toLab }) {
                             </Link>
                           </span>
                           {h.error && <span className="lt-error">{h.error}</span>}
+                          {isOpen && <CallExchange data={data} />}
                         </span>
                       </li>
-                    ))}
+                      )
+                    })}
                   </ul>
                 </section>
               )

@@ -29,6 +29,10 @@ html.lt-sheet .wm-toast,
 html.lt-sheet .ws-added { margin-bottom: var(--lt-bar); }
 
 .lt-tab,
+.lt-hop-toggle { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.lt-hop-toggle:hover b { text-decoration: underline; }
+.lt-hop-toggle:focus-visible { outline: 2px solid #4da3ff; outline-offset: 2px; border-radius: 3px; }
+.lt-hop-chev { margin-left: 6px; opacity: 0.6; }
 .lt-drawer {
   --lt-bg: #17191d;
   --lt-bg-2: #1f2228;
