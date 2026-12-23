@@ -120,3 +120,8 @@
   .bs-axis > :last-child { text-align: right; }
   .bs-axis-time { display: flex; justify-content: space-between; gap: 4px; text-transform: none; }
 }
+
+/* the request and response card sits inside the waterfall: give it room and a clear edge */
+.bs .cx { margin: 8px 8px 8px calc(var(--depth, 0) * 8px + 8px); background: var(--surface-2); border-color: var(--border); }
+.bs .cx-side { background: var(--surface); border-color: var(--border); }
+.bs .cx-body { background: var(--code-bg, var(--surface-2)); color: var(--text); }
